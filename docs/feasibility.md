@@ -19,8 +19,8 @@
 
 | Périmètre | Recommandation provisoire | Condition (§8, §10) |
 |---|---|---|
-| Chats 1:1 avec un partenaire | A (A1) | E1, E2 et E6 passent |
-| Chats de groupe créés par un collaborateur | A (A1) | E4 et E6 passent |
+| Chats 1:1 avec un partenaire | A (A1) | E1, E2 et E6 (ou E6b) passent |
+| Chats de groupe créés par un collaborateur | A (A1) | E4 et E6 (ou E6b) passent |
 | Chats de groupe créés par un partenaire | Indéterminée ; au mieux A partielle | E5 |
 | Tenants partenaires | A (A1) | Tout l'essai, avec deux tenants indépendants ; confirmée au Lot 4 avec le tenant du commanditaire |
 | Suppression future des licences Teams | C, signal précoce ; le Lot 5 décide | Aucune |
@@ -268,43 +268,43 @@ Code lu le 2026-11-13 aux commits suivants, auxquels valent les références `fi
 
 ### 8.1 Ce que l'essai établit
 
-Un compte A du tenant de test discute avec un compte P d'un tenant partenaire indépendant, créé par Linagora pour l'essai ; le tenant du commanditaire reste pour le Lot 4. A agit par Graph Explorer, P par le client Teams.
+Un compte X du tenant de test, qui tient le rôle d'un collaborateur, discute avec un compte P d'un tenant partenaire indépendant, créé par Linagora pour l'essai ; le tenant du commanditaire reste pour le Lot 4. X agit par Graph Explorer, P par le client Teams. Y, et Z au besoin, sont d'autres comptes du tenant de test.
 
 | Id | Question | Documentation |
 |---|---|---|
-| E1 | A liste et lit le 1:1 avec P | « supports federation » pour lister ; lecture non documentée |
-| E2 | A envoie dans ce 1:1, P reçoit le message sous le nom de A | Non documenté |
-| E3 | A crée le 1:1 avec P, puis la même requête renvoie le même chat | Documenté (Example 7) |
-| E4 | A crée un groupe avec B, y ajoute P, et tous échangent | Documenté (Example 6) ; échanges non documentés |
-| E5 | Dans un groupe créé par P, A lit, envoie et liste les membres | Liste des membres refusée ; le reste non documenté |
-| E6 | Un abonnement délégué de A signale les messages de P | Non documenté |
-| E6b | Si E6 échoue : un abonnement sur le seul chat 1:1 | Documentation contradictoire (§4.4) |
-| E7 | Facultatif : A trouve P par son adresse e-mail | Aucune recherche documentée |
+| E1 | X liste et lit le 1:1 avec P | « supports federation » pour lister ; lecture non documentée |
+| E2 | X envoie dans ce 1:1, P reçoit le message sous le nom de X | Non documenté |
+| E3 | X crée le 1:1 avec P, puis la même requête renvoie le même chat | Documenté (Example 7) |
+| E4 | X crée un groupe avec Y, y ajoute P, et tous échangent | Documenté (Example 6) ; échanges non documentés |
+| E5 | Dans un groupe créé par P, X lit, envoie et liste les membres | Liste des membres refusée ; le reste non documenté |
+| E6 | Un abonnement délégué de X signale les messages de P, et se renouvelle | Renouvellement documenté ; messages de P non documentés |
+| E6b | Là où E6 échoue : un abonnement sur ce seul chat | Documentation contradictoire (§4.4) |
+| E7 | Facultatif : X trouve P par son adresse e-mail | Aucune recherche documentée |
 
-Un résultat n'est PASS qu'après cet essai sur de vrais tenants, et l'inter-tenant seulement avec deux tenants indépendants ([AGENTS.md](../AGENTS.md), section Evidence). L'essai passe par Graph Explorer, une application de Microsoft, et non par l'application du bridge ; le ticket [#22](https://github.com/linagora/twake-teams-connect/issues/22) rejoue les échanges avec l'application du bridge.
+Un résultat n'est PASS qu'après cet essai sur de vrais tenants, et l'inter-tenant seulement avec deux tenants indépendants ([AGENTS.md](../AGENTS.md), section Evidence). L'essai passe par Graph Explorer, une application de Microsoft, et non par l'application du bridge ; le ticket [#24](https://github.com/linagora/twake-teams-connect/issues/24) rejoue les scénarios 1:1 et de groupe avec l'application du bridge, face aux partenaires du tenant du commanditaire.
 
 ### 8.2 Prérequis : point d'arrêt
 
 L'essai ne commence que lorsque tous ces points sont réunis. Les actions correspondantes sont au §11.
 
-1. **Tenant de test** : deux comptes A et B sous une licence qui inclut Teams, pas une licence « (no Teams) » (§4.11), chacun connecté une fois à Teams. Un troisième compte C sert seulement si Graph refuse un groupe de deux membres.
-2. **Tenant partenaire** : un tenant Microsoft 365 indépendant (son propre annuaire Entra), avec un compte P sous une licence qui inclut Teams. Les façons de l'obtenir sont au §11, action 7.
+1. **Tenant de test** : deux comptes X et Y sous une licence qui inclut Teams, pas une licence « (no Teams) » (§4.11), chacun connecté une fois à Teams. Un troisième compte Z sert seulement si Graph refuse un groupe de deux membres.
+2. **Tenant partenaire** : un tenant Microsoft 365 indépendant (son propre annuaire Entra), avec un compte P sous une licence qui inclut Teams, connecté une fois à Teams. Les façons de l'obtenir sont au §11, action 7.
 3. **Accès externe** : chaque tenant autorise l'autre dans sa configuration d'accès externe Teams, ouverte à tous les domaines par défaut. Si l'un des deux tenants n'a que des essais, l'autre autorise les tenants d'essai ; si aucun des deux n'a de licence achetée, les deux le font (§4.12).
-4. **Consentement Graph Explorer** : A consent à `Chat.ReadWrite`, qui couvre toutes ses requêtes de l'essai sans consentement administrateur (§4.2). Si le tenant de test restreint le consentement des utilisateurs, un administrateur qui a l'un des rôles cités au §4.12 consent pour A. A, B et P consentent aussi à `User.Read` en se connectant, pour l'étape 1.
+4. **Consentement Graph Explorer** : X consent à `Chat.ReadWrite`, qui couvre ses requêtes à partir de l'étape 2 sans consentement administrateur (§4.2), sauf la recherche facultative de l'étape 10. Celle-ci lit un autre utilisateur que X, ce que `User.Read` ne permet pas ([Get user](https://learn.microsoft.com/en-us/graph/api/user-get), 2025-07-23) : X consent aussi à `User.ReadBasic.All`, qui ne demande pas non plus de consentement administrateur ([Permissions reference](https://learn.microsoft.com/en-us/graph/permissions-reference), 2026-11-07). Si le tenant de test restreint le consentement des utilisateurs, un administrateur du tenant qui a l'un des rôles cités au §4.12 consent pour X. X, Y et P consentent aussi à `User.Read` en se connectant, pour l'étape 1.
 5. **Récepteur de notifications**, fourni hors du dépôt (§11) : une URL HTTPS publique et temporaire qui renvoie le `validationToken` en `text/plain` dans les 10 secondes, répond 2xx à chaque notification dans les 3 secondes, et ne consigne que l'heure, l'identifiant d'abonnement, le type de changement, le chemin `resource` et l'accord du `clientState` reçu avec celui de l'abonnement, jamais sa valeur.
 
 Pendant l'essai, aucun jeton ne sort de Graph Explorer : l'onglet « Access token » ne se copie nulle part. Le rapport masque les identifiants, dont il ne garde que les quatre premiers caractères.
 
 ### 8.3 Protocole pas à pas
 
-Graph Explorer : <https://developer.microsoft.com/graph/graph-explorer/>. Chaque compte s'y connecte dans son propre tenant. Les requêtes visent `v1.0` sauf mention contraire, et `Chat.ReadWrite` couvre toutes celles de A à partir de l'étape 2. Pour chaque requête, noter le code HTTP, et le message d'erreur s'il y en a un.
+Graph Explorer : <https://developer.microsoft.com/graph/graph-explorer/>. Chaque compte s'y connecte dans son propre tenant. Les requêtes visent `v1.0` sauf mention contraire, et `Chat.ReadWrite` couvre toutes celles de X à partir de l'étape 2, sauf l'étape 10 (§8.2, point 4). Pour chaque requête, noter le code HTTP, et le message d'erreur s'il y en a un.
 
 **Étape 1. Relever les identifiants.**
 
-- A, B et P exécutent chacun `GET https://graph.microsoft.com/v1.0/me?$select=id,userPrincipalName` ; on obtient `<id-A>`, `<id-B>` et `<id-P>`.
-- P exécute `GET https://graph.microsoft.com/v1.0/organization?$select=id` (permission `User.Read`) ; on obtient `<tenant-P>`.
+- X, Y et P exécutent chacun `GET https://graph.microsoft.com/v1.0/me?$select=id,userPrincipalName` ; on obtient `<id-X>`, `<id-Y>` et `<id-P>`.
+- P exécute `GET https://graph.microsoft.com/v1.0/organization?$select=id` ; on obtient `<tenant-P>`. Avec `User.Read`, cette requête ne lit que `id`, `displayName` et `verifiedDomains` ([Get organization](https://learn.microsoft.com/en-us/graph/api/organization-get), 2026-05-19).
 
-**Étape 2. Abonner A à ses messages (E6).** A :
+**Étape 2. Abonner X à ses messages (E6).** X :
 
 ```http
 POST https://graph.microsoft.com/v1.0/subscriptions
@@ -313,15 +313,15 @@ Content-Type: application/json
 {
   "changeType": "created",
   "notificationUrl": "<url-du-récepteur>",
-  "resource": "/users/<id-A>/chats/getAllMessages",
+  "resource": "/users/<id-X>/chats/getAllMessages",
   "expirationDateTime": "<heure UTC actuelle + 55 minutes>",
   "clientState": "<valeur aléatoire propre à l'essai>"
 }
 ```
 
-Avec le récepteur fourni pour l'essai, `<url-du-récepteur>` vaut `https://<tunnel>/notifications`. Attendu : `201 Created`, une fois que le récepteur a répondu à la validation. Noter `<id-abonnement>`. Si `v1.0` refuse, refaire la requête sur `https://graph.microsoft.com/beta/subscriptions` et le noter. Une expiration à moins d'une heure dispense de `lifecycleNotificationUrl`.
+Avec le récepteur fourni pour l'essai, `<url-du-récepteur>` vaut `https://<tunnel>/notifications`. Attendu : `201 Created`, une fois que le récepteur a répondu à la validation. Noter `<id-abonnement>`. Si `v1.0` refuse, refaire la requête sur `https://graph.microsoft.com/beta/subscriptions` et le noter. Une expiration à moins d'une heure dispense de `lifecycleNotificationUrl` ; l'étape 6 renouvelle l'abonnement avant cette échéance.
 
-**Étape 3. A crée le 1:1 avec P (E3) et écrit (E2).** A :
+**Étape 3. X crée le 1:1 avec P (E3) et écrit (E2).** X :
 
 ```http
 POST https://graph.microsoft.com/v1.0/chats
@@ -333,7 +333,7 @@ Content-Type: application/json
     {
       "@odata.type": "#microsoft.graph.aadUserConversationMember",
       "roles": ["owner"],
-      "user@odata.bind": "https://graph.microsoft.com/v1.0/users('<id-A>')"
+      "user@odata.bind": "https://graph.microsoft.com/v1.0/users('<id-X>')"
     },
     {
       "@odata.type": "#microsoft.graph.aadUserConversationMember",
@@ -345,28 +345,39 @@ Content-Type: application/json
 }
 ```
 
-Attendu : `201 Created` ; noter `<id-chat-1>`. Puis A :
+Attendu : `201 Created` ; noter `<id-chat-1>`. Puis X :
 
 ```http
 POST https://graph.microsoft.com/v1.0/chats/<id-chat-1>/messages
 Content-Type: application/json
 
-{"body": {"content": "Essai Lot 0 : 1:1, message 1 de A"}}
+{"body": {"content": "Essai Lot 0 : 1:1, message 1 de X"}}
 ```
 
-Attendu : `201 Created`. P, dans Teams : le message apparaît dans un chat avec A, sous le nom de A. Noter si Teams demande à P d'accepter la conversation. Noter si le récepteur reçoit une notification pour ce message de A.
+Attendu : `201 Created`. P, dans Teams : le message apparaît dans un chat avec X, sous le nom de X. Noter si Teams demande à P d'accepter ce chat. Noter si le récepteur reçoit une notification pour ce message de X.
 
-**Étape 4. P répond, A lit (E1, E6).** P écrit dans Teams « Essai Lot 0 : 1:1, message 1 de P ».
+**Étape 4. P répond, X lit (E1, E6).** P écrit dans Teams « Essai Lot 0 : 1:1, message 1 de P ».
 
 - Récepteur : noter l'heure de la notification et `<id-message>`, lu dans `resource`. La latence maximale documentée est d'une minute.
-- `GET https://graph.microsoft.com/v1.0/chats/<id-chat-1>/messages/<id-message>` : attendu `200`, avec `from.user.id` égal à `<id-P>`. Noter `from.user.tenantId` et `from.user.userIdentityType`.
+- `GET https://graph.microsoft.com/v1.0/chats/<id-chat-1>/messages/<id-message>` ([Get chatMessage](https://learn.microsoft.com/en-us/graph/api/chatmessage-get), 2025-07-23) : attendu `200`, avec `from.user.id` égal à `<id-P>`. Noter `from.user.tenantId` et `from.user.userIdentityType`.
 - `GET https://graph.microsoft.com/v1.0/me/chats?$orderby=lastMessagePreview/createdDateTime desc&$top=10` : attendu `200`, avec `<id-chat-1>` en tête et `chatType` à `oneOnOne`.
 - `GET https://graph.microsoft.com/v1.0/chats/<id-chat-1>/messages?$top=10` : attendu `200`, avec les deux messages.
 - `GET https://graph.microsoft.com/v1.0/chats/<id-chat-1>/members` : attendu `200`, avec P et `tenantId` égal à `<tenant-P>`. Noter si `email` est renseigné.
 
-**Étape 5. Reprendre le 1:1 (E3).** A renvoie exactement la requête `POST /chats` de l'étape 3. Attendu : la réponse porte `<id-chat-1>`. Noter le code.
+**Étape 5. Reprendre le 1:1 (E3).** X renvoie exactement la requête `POST /chats` de l'étape 3. Attendu : la réponse porte `<id-chat-1>`. Noter le code.
 
-**Étape 6. Groupe créé par A (E4).** A :
+**Étape 6. Renouveler l'abonnement (E6).** X, avant l'échéance fixée à l'étape 2 :
+
+```http
+PATCH https://graph.microsoft.com/v1.0/subscriptions/<id-abonnement>
+Content-Type: application/json
+
+{"expirationDateTime": "<heure UTC actuelle + 55 minutes>"}
+```
+
+Attendu : `200 OK`, avec la nouvelle échéance. Un `404 Not Found` signifie que l'abonnement a expiré ou a été supprimé : le noter, puis le recréer comme à l'étape 2 ([Update subscription](https://learn.microsoft.com/en-us/graph/api/subscription-update), 2026-08-04). Refaire ce renouvellement avant chaque nouvelle échéance, jusqu'au nettoyage de l'étape 11.
+
+**Étape 7. Groupe créé par X (E4).** X :
 
 ```http
 POST https://graph.microsoft.com/v1.0/chats
@@ -374,26 +385,26 @@ Content-Type: application/json
 
 {
   "chatType": "group",
-  "topic": "Essai Lot 0 : groupe de A",
+  "topic": "Essai Lot 0 : groupe de X",
   "members": [
     {
       "@odata.type": "#microsoft.graph.aadUserConversationMember",
       "roles": ["owner"],
-      "user@odata.bind": "https://graph.microsoft.com/v1.0/users('<id-A>')"
+      "user@odata.bind": "https://graph.microsoft.com/v1.0/users('<id-X>')"
     },
     {
       "@odata.type": "#microsoft.graph.aadUserConversationMember",
       "roles": ["owner"],
-      "user@odata.bind": "https://graph.microsoft.com/v1.0/users('<id-B>')"
+      "user@odata.bind": "https://graph.microsoft.com/v1.0/users('<id-Y>')"
     }
   ]
 }
 ```
 
-Attendu : `201 Created` ; noter `<id-groupe-A>`. Si Graph refuse un groupe de deux membres, noter le code et le message, puis recommencer avec C comme troisième membre. A ajoute ensuite P :
+Attendu : `201 Created` ; noter `<id-groupe-X>`. Si Graph refuse un groupe de deux membres, noter le code et le message, puis recommencer avec Z comme troisième membre. X ajoute ensuite P :
 
 ```http
-POST https://graph.microsoft.com/v1.0/chats/<id-groupe-A>/members
+POST https://graph.microsoft.com/v1.0/chats/<id-groupe-X>/members
 Content-Type: application/json
 
 {
@@ -406,42 +417,43 @@ Content-Type: application/json
 
 Attendu : `201 Created`. Ensuite :
 
-- A envoie « Essai Lot 0 : groupe de A, message 1 de A » (requête de l'étape 3, sur `<id-groupe-A>`) ; P et B le voient dans Teams.
-- P répond « Essai Lot 0 : groupe de A, message 1 de P » ; B le voit ; le récepteur reçoit une notification ; A le lit par `GET /chats/<id-groupe-A>/messages/<id-message>`.
-- `GET https://graph.microsoft.com/v1.0/chats/<id-groupe-A>/members` : attendu `200`, avec P.
+- X envoie « Essai Lot 0 : groupe de X, message 1 de X » (requête de l'étape 3, sur `<id-groupe-X>`) ; P et Y le voient dans Teams.
+- P répond « Essai Lot 0 : groupe de X, message 1 de P » ; Y le voit ; le récepteur reçoit une notification ; X le lit par `GET /chats/<id-groupe-X>/messages/<id-message>`.
+- `GET https://graph.microsoft.com/v1.0/chats/<id-groupe-X>/members` : attendu `200`, avec P.
 
-**Étape 7. Groupe créé par P (E5).** P, dans Teams, crée un chat de groupe avec A et B en les cherchant par adresse e-mail, le nomme « Essai Lot 0 : groupe de P », puis écrit « Essai Lot 0 : groupe de P, message 1 de P ». Puis :
+**Étape 8. Groupe créé par P (E5).** P, dans Teams, crée un chat de groupe avec X et Y en les cherchant par adresse e-mail, le nomme « Essai Lot 0 : groupe de P », puis écrit « Essai Lot 0 : groupe de P, message 1 de P ». Puis :
 
 - Récepteur : noter si une notification arrive.
 - `GET https://graph.microsoft.com/v1.0/me/chats?$orderby=lastMessagePreview/createdDateTime desc&$top=10` : le groupe apparaît-il ? Noter `<id-groupe-P>`.
 - `GET https://graph.microsoft.com/v1.0/chats/<id-groupe-P>/messages?$top=10` : noter le code ; le message de P est-il lisible ?
-- A envoie « Essai Lot 0 : groupe de P, message 1 de A » : noter le code ; P et B le voient-ils ?
+- X envoie « Essai Lot 0 : groupe de P, message 1 de X » : noter le code ; P et Y le voient-ils ?
 - `GET https://graph.microsoft.com/v1.0/chats/<id-groupe-P>/members` : la documentation annonce un refus ; noter le code et le message.
 
-**Étape 8. Abonnement par chat (E6b), seulement si E6 a échoué.** A refait l'étape 2 avec `"resource": "/chats/<id-chat-1>/messages"`, puis P écrit un nouveau message dans le 1:1. Noter si la notification arrive. Le délai d'expiration suffit à clore cet abonnement : la page Delete subscription ne prévoit pas sa suppression en délégué.
+**Étape 9. Abonnement par chat (E6b), seulement dans les chats où E6 a échoué.** Pour chacun d'eux, `<id-chat-1>`, `<id-groupe-X>` ou `<id-groupe-P>`, X refait l'étape 2 avec `"resource": "/chats/<id-du-chat>/messages"`, puis P écrit un nouveau message dans ce chat. Noter si la notification arrive. Le délai d'expiration suffit à clore ces abonnements : les pages Update subscription et Delete subscription ne prévoient ni leur renouvellement ni leur suppression en délégué (§4.4).
 
-**Étape 9. Recherche par adresse e-mail (E7), facultative.** `GET https://graph.microsoft.com/v1.0/users/<adresse-de-P>` : noter le code.
+**Étape 10. Recherche par adresse e-mail (E7), facultative.** `GET https://graph.microsoft.com/v1.0/users/<adresse-de-P>` ([Get user](https://learn.microsoft.com/en-us/graph/api/user-get), 2025-07-23), avec `User.ReadBasic.All` (§8.2, point 4) : noter le code.
 
-**Étape 10. Nettoyage.** `DELETE https://graph.microsoft.com/v1.0/subscriptions/<id-abonnement>` : attendu `204`. Arrêter le récepteur. Retirer ensuite les consentements accordés à Graph Explorer (§11).
+**Étape 11. Nettoyage.** `DELETE https://graph.microsoft.com/v1.0/subscriptions/<id-abonnement>` : attendu `204`. Arrêter le récepteur. Retirer ensuite les consentements accordés à Graph Explorer (§11).
 
 ### 8.4 Résultats
 
 À remplir après l'essai : date, licences des comptes, version de Graph utilisée pour l'abonnement. Verdicts : PASS, FAIL ou BLOCKED.
 
-| Étape | Requête ou action | Attendu | Code et observation | Verdict |
+| Id | Requête ou action | Attendu | Code et observation | Verdict |
 |---|---|---|---|---|
-| E6 | Abonnement `/users/<id-A>/chats/getAllMessages` | `201` | | |
+| E6 | Abonnement `/users/<id-X>/chats/getAllMessages` | `201` | | |
 | E3 | `POST /chats`, 1:1 | `201` | | |
-| E2 | Message de A ; P le voit sous le nom de A | `201` | | |
+| E2 | Message de X ; P le voit sous le nom de X | `201` | | |
 | E6 | Notification du message de P dans le 1:1 | En moins d'une minute | | |
 | E1 | Message, liste des chats, messages et membres du 1:1 | `200` | | |
 | E3 | `POST /chats` répété | Même identifiant | | |
-| E4 | `POST /chats`, groupe de A | `201` | | |
-| E4 | Ajout de P au groupe de A | `201` | | |
-| E4 | Échanges, notification et membres dans le groupe de A | `201`, notification, `200` | | |
+| E6 | Renouvellement par `PATCH /subscriptions/<id-abonnement>` | `200` | | |
+| E4 | `POST /chats`, groupe de X | `201` | | |
+| E4 | Ajout de P au groupe de X | `201` | | |
+| E4 | Échanges, notification et membres dans le groupe de X | `201`, notification, `200` | | |
 | E5 | Groupe de P : liste, lecture, envoi, notification | Non documenté | | |
 | E5 | Groupe de P : membres | Refus documenté | | |
-| E6b | Abonnement par chat, si E6 a échoué | `201`, notification | | |
+| E6b | Abonnement par chat, là où E6 a échoué | `201`, notification | | |
 | E7 | Recherche de P par adresse e-mail | Non documenté | | |
 
 ## 9. Tests requis
@@ -456,7 +468,7 @@ Attendu : `201 Created`. Ensuite :
 **A (voie A1), conditionnelle à l'essai**, avec une réception par notifications de changement déléguées au niveau de chaque collaborateur lié. Par périmètre :
 
 - **Chats 1:1 avec un partenaire.** A si E1, E2 et E6 (ou E6b) passent. Si E3 échoue, ouvrir un chat depuis Twake Chat devient `UNSUPPORTED`, et le reste tient. Si E1, E2, ou à la fois E6 et E6b échouent : C.
-- **Chats de groupe créés par un collaborateur.** A si E4 et E6 passent.
+- **Chats de groupe créés par un collaborateur.** A si E4 et E6 (ou E6b) passent.
 - **Chats de groupe créés par un partenaire.** Si E5 lit et envoie mais ne liste pas les membres, A partielle : les messages passent, la liste des membres est `UNSUPPORTED` et le salon portail l'annonce. Si E5 ne lit ou n'envoie pas : C pour ces groupes, que le collaborateur suit dans Teams.
 - **Tenants partenaires.** A si l'essai entre deux tenants indépendants passe, à confirmer au Lot 4 avec le tenant du commanditaire, dont les politiques (accès conditionnel, consentement) peuvent différer.
 - **Suppression future des licences Teams.** Signal précoce de C, par inférence : A1 agit à travers le compte Teams de chaque collaborateur, et la clause 3(b)(13) interdit de contourner le besoin d'une licence ; aucune autre voie ne fait mieux (§4.11). Le Lot 5 décide, comme le prévoit son critère d'acceptation dans le [PRD](prd.md).
@@ -476,24 +488,22 @@ Les interfaces internes de Teams ne sont pas une alternative : elles restent une
 **Décisions**
 
 1. Accepter ou amender la recommandation provisoire (§10), puis la recommandation finale après l'essai.
-2. Choisir où tourne le récepteur de notifications de l'essai (§8.2, point 5). Il est écrit, hors du dépôt ; il reste à l'exposer derrière une URL HTTPS publique temporaire.
+2. Choisir où tourne le récepteur de notifications de l'essai (§8.2, point 5). Il est écrit, hors du dépôt : un script Node.js sans dépendance, `graph-receiver.mjs`, qui écoute sur `127.0.0.1`. Le lancer par `CLIENT_STATE='<clientState de l'étape 2>' PORT=8787 node graph-receiver.mjs`, l'exposer par un tunnel HTTPS temporaire vers ce port, et donner `https://<tunnel>/notifications` comme `notificationUrl` ; `https://<tunnel>/lifecycle` ne sert qu'à un abonnement de plus d'une heure.
 3. Obtenir l'accord écrit du commanditaire au titre de la clause 3(b)(3) des conditions d'utilisation des API Microsoft, soumettre à son délégué à la protection des données la copie des messages des partenaires dans Twake Chat, et faire lire par un juriste la portée du paragraphe 14(b) des engagements européens pour le bridge (§4.13).
 
 **Tenant de test (Linagora)**
 
-4. Fournir les comptes A et B, sous une licence qui inclut Teams, et prévoir C si Graph refuse un groupe de deux membres.
-5. Vérifier que l'accès externe Teams autorise le tenant partenaire : centre d'administration Teams, « Users > External access », ligne « Teams and Skype for Business users in external organizations », où « Allow all external domains » est le réglage par défaut. Si le tenant partenaire n'a que des essais, un administrateur Teams exécute aussi `Set-CsTenantFederationConfiguration -ExternalAccessWithTrialTenants "Allowed"`, avec le module PowerShell MicrosoftTeams 6.4.0 ou plus (§4.12). Faire ces changements avant le jour de l'essai : leur délai d'application n'est pas documenté.
-6. Faire consentir Graph Explorer à `Chat.ReadWrite` pour A, par A lui-même ou, si le tenant restreint le consentement des utilisateurs, par un administrateur qui a au moins le rôle Cloud Application Administrator (§4.12).
+4. Fournir les comptes X et Y, sous une licence qui inclut Teams, chacun connecté une fois à Teams, et prévoir un troisième compte, Z, si Graph refuse un groupe de deux membres.
+5. Vérifier que l'accès externe Teams autorise le tenant partenaire : centre d'administration Teams, « Users > External access », ligne « Teams and Skype for Business users in external organizations », où « Allow all external domains » est le réglage par défaut. Si le tenant partenaire n'a que des essais, un administrateur du tenant qui a le rôle Teams Administrator exécute aussi `Set-CsTenantFederationConfiguration -ExternalAccessWithTrialTenants "Allowed"`, avec le module PowerShell MicrosoftTeams 6.4.0 ou plus (§4.12). Faire ces changements avant le jour de l'essai : leur délai d'application n'est pas documenté.
+6. Faire consentir Graph Explorer, pour X, à `Chat.ReadWrite` et, pour l'étape 10, facultative, à `User.ReadBasic.All` : par X lui-même ou, si le tenant restreint le consentement des utilisateurs, par un administrateur du tenant qui a au moins le rôle Cloud Application Administrator (§4.12).
 
 **Tenant partenaire (créé par Linagora)**
 
-7. Créer le tenant, indépendant du tenant de test, et le compte P, sous une licence qui inclut Teams. Trois façons de l'obtenir (§4.11) :
-   - un abonnement payant d'une licence : le tenant de test n'a pas à autoriser les tenants d'essai, et ce tenant resservira aux essais avec l'application du bridge ([#22](https://github.com/linagora/twake-teams-connect/issues/22)) ;
+7. Créer le tenant, indépendant du tenant de test, et le compte P, sous une licence qui inclut Teams, connecté une fois à Teams. Trois façons de l'obtenir (§4.11) :
+   - un abonnement payant d'une licence : le tenant de test n'a pas à autoriser les tenants d'essai, et le tenant ne dépend pas de la durée d'un essai ;
    - un essai gratuit de Microsoft 365 Business Basic, Standard ou Premium : il demande le réglage des tenants d'essai (action 5) et expire au bout de 30 jours ;
    - un bac à sable du Microsoft 365 Developer Program, si Linagora y est éligible : 25 comptes avec Teams pendant 90 jours au plus, avec le même réglage, par inférence.
-
-   Inférence : au Lot 4, un tenant partenaire qui n'a que des essais obligerait aussi l'administrateur du tenant du commanditaire à autoriser les tenants d'essai.
-8. Vérifier que l'accès externe Teams autorise le tenant de test, par le même chemin qu'à l'action 5. Si le tenant de test n'a que des essais, exécuter aussi dans ce tenant la commande de l'action 5.
+8. Vérifier que l'accès externe Teams du tenant partenaire autorise le tenant de test, par le même chemin qu'à l'action 5. Si le tenant de test n'a que des essais, un administrateur du tenant partenaire exécute aussi la commande de l'action 5.
 
 **Après l'essai**
 
