@@ -1,0 +1,603 @@
+# Étude de faisabilité (Lot 0)
+
+**Statut : provisoire.** L'essai manuel sur deux tenants (§8) reste à faire. La recommandation (§10) reste conditionnelle jusqu'à ce que l'essai ait eu lieu et que l'utilisateur l'ait acceptée. Ticket : [#2](https://github.com/linagora/twake-teams-connect/issues/2).
+
+**Sources.** Toutes ont été consultées le 2026-11-13. La date entre parenthèses après un lien est celle de la dernière mise à jour de la page ; pour une page Microsoft Learn, c'est sa métadonnée `updated_at`. « Inférence » marque une lecture qu'aucune source n'énonce ; « non trouvé », un fait cherché sans succès. Le détail des recherches est dans [docs/research/](research/), et l'annexe A reprend toutes les sources.
+
+**Vocabulaire.** Celui de [GLOSSARY.md](../GLOSSARY.md). Le glossaire donne lui-même collaborateur, partenaire, commanditaire, liaison, liste d'autorisation et fantôme ; ce document traduit les autres termes : administrateur du bridge (bridge admin), administrateur du tenant (tenant admin), tenant d'accueil (home tenant), tenant partenaire (partner tenant), tenant de test (test tenant), salon portail (portal room), chat Teams (Teams chat).
+
+## 1. Synthèse
+
+- **Voie retenue à titre provisoire : A1**, Microsoft Graph en délégué. Le bridge agit avec le compte Teams de chaque collaborateur lié ([ADR 0001](adr/0001-act-through-each-internal-users-teams-account.md)). C'est la seule voie documentée qui envoie un message au nom de la personne, en 1:1 comme en groupe.
+- **La réception doit passer par des notifications de changement, pas par une interrogation périodique.** Microsoft limite le polling à une fois par jour, et le classe au-delà comme une violation des conditions d'utilisation de ses API (§4.3). L'[ADR 0005](adr/0005-subscribe-to-each-linked-users-chat-messages.md), proposée, remplace donc l'[ADR 0002](adr/0002-poll-each-linked-users-chats.md), qui interrogeait chaque liaison toutes les quelques secondes. La spec [#1](https://github.com/linagora/twake-teams-connect/issues/1) et les tickets qui reposent sur ce polling seront révisés après l'essai.
+- **Rien n'est documenté sur l'envoi, la lecture et les notifications en délégué dans un chat avec un partenaire.** Seul un essai entre deux tenants indépendants tranche (§8).
+- **Les chats de groupe créés par un partenaire ont une limite documentée** : Graph ne liste les membres d'un chat de groupe que depuis le tenant de l'utilisateur qui l'a créé (§4.5).
+- **Les autres voies sont écartées.** Un bot Teams (A2) ne peut pas entrer dans un 1:1 avec un partenaire et parle en son propre nom. Graph sans utilisateur (A3) n'envoie de message que pour une migration. Le seul bridge existant qui traite les comptes professionnels (B) repose sur des interfaces Teams non documentées et sur l'identifiant client de Microsoft.
+- **Les engagements européens de Microsoft n'ouvrent pas les chats Teams à un concurrent** : la Commission a refusé une interopérabilité de message à message. Ils garantissent en revanche l'export des données Teams d'un client de l'EEE, dont la portée pour le bridge demande une lecture juridique (§4.13).
+- **Coût** : une licence Teams par collaborateur lié ; les API Teams ne sont plus facturées à l'appel depuis le 25 août 2025 (§4.11).
+- **Décisions et actions attendues de l'utilisateur** : §11.
+
+| Périmètre | Recommandation provisoire | Condition (§8, §10) |
+|---|---|---|
+| Chats 1:1 avec un partenaire | A (A1) | E1, E2 et E6 (ou E6b) passent |
+| Chats de groupe créés par un collaborateur | A (A1) | E4 et E6 (ou E6b) passent |
+| Chats de groupe créés par un partenaire | Indéterminée ; au mieux A partielle | E5 |
+| Tenants partenaires | A (A1) | Tout l'essai, avec deux tenants indépendants ; confirmée au Lot 4 avec le tenant du commanditaire |
+| Suppression future des licences Teams | C, signal précoce ; le Lot 5 décide | Aucune |
+
+## 2. Périmètre et méthode
+
+- **Besoin** ([PRD](prd.md)) : environ 200 collaborateurs passent à Twake Chat et gardent leurs chats Teams 1:1 et de groupe avec environ 600 partenaires d'autres tenants Microsoft 365, en texte brut, sans que les partenaires installent quoi que ce soit. Fichiers, canaux, réunions et appels sont hors périmètre.
+- **Méthode** : lecture de la documentation Microsoft actuelle (Microsoft Learn, conditions d'utilisation des API), du code des bridges existants et des dépôts Twake publics. Aucun appel à un tenant n'a encore été fait. Un fait Microsoft vient de la documentation ou d'un essai daté ; un README est une affirmation à tester.
+- **Règles du projet qui filtrent les voies** ([AGENTS.md](../AGENTS.md), section Security) : le bridge se connecte uniquement par des flux Microsoft documentés, auxquels l'administrateur du tenant et l'utilisateur ont consenti ; MFA, accès conditionnel et CAPTCHA restent actifs ; une interface Teams non documentée reste une piste de recherche, jamais la base du bridge ; un collaborateur n'atteint un chat Teams qu'à travers une liaison qu'il a faite lui-même.
+
+## 3. Voies étudiées
+
+| Voie | Principe | Statut |
+|---|---|---|
+| A1 | Graph délégué : le bridge agit avec le jeton de chaque collaborateur lié | Retenue sous condition d'essai |
+| A2 | Bot Teams : une application Teams installée dans les chats | Écartée comme base (§4.7) |
+| A3 | Graph sans utilisateur : permissions d'application | Écartée (§4.8) |
+| B | Bridge Matrix–Teams existant | Écartée (§6) |
+| Recherche | Interfaces internes des clients Teams | Hors socle (§12) |
+
+## 4. Faits Microsoft
+
+### 4.1 Envoyer un message
+
+- [Send chatMessage in a chat](https://learn.microsoft.com/en-us/graph/api/chat-post-messages) (2026-05-19) : permission déléguée `ChatMessage.Send`, la moins privilégiée, ou `Chat.ReadWrite`, `Group.ReadWrite.All`. La seule permission d'application est `Teamwork.Migrate.All`, qui sert à importer des messages (« Example 2: Import a message »). Comptes Microsoft personnels : « Not supported. »
+- Corps minimal `{"body":{"content":"Hello world"}}`, réponse `201 Created` (même page, Example 1).
+- La page avertit : « It's a violation of the terms of use to use Microsoft Teams as a log file. »
+- Non trouvé : une phrase de cette page sur l'envoi dans un chat dont un membre appartient à un autre tenant.
+
+### 4.2 Créer ou reprendre un chat
+
+- [Create chat](https://learn.microsoft.com/en-us/graph/api/chat-post) (2025-12-03) : `Chat.Create`, en délégué et en application ; réponse `201 Created`. « Only one one-on-one chat can exist between two members. If a one-on-one chat already exists, this operation returns the existing chat and doesn't create a new one. »
+- Membres, même page : « Every user who will participate in the chat, including the user who initiates the create request, must be specified in this list. » et « Out-of-tenant external users must be assigned with `owner` role. »
+- Example 7, « Create a one-on-one chat with a federated user (outside of own organization) », désigne le partenaire par son identifiant et son `tenantId`. Example 2 crée un groupe de trois membres. Non trouvé : un nombre minimal de membres pour un groupe.
+- [Add member to a chat](https://learn.microsoft.com/en-us/graph/api/chat-post-members) (2025-07-23) : permission déléguée `ChatMember.ReadWrite`. Example 6, « Add an out-of-tenant external user to a chat, sharing no chat history », passe l'identifiant, le `tenantId` et le rôle `owner`.
+- [Permissions reference](https://learn.microsoft.com/en-us/graph/permissions-reference) (2026-11-07), en délégué : consentement administrateur requis pour `ChatMember.ReadWrite` et `CrossTenantInformation.ReadBasic.All` ; non requis pour `ChatMessage.Send`, `Chat.ReadWrite`, `Chat.Read` et `Chat.Create`.
+- `Chat.ReadWrite` figure parmi les permissions plus privilégiées acceptées pour lister, lire et envoyer des messages, créer un chat, ajouter un membre et s'abonner (pages citées aux §4.1, §4.2 et §4.4). Inférence : elle couvre donc les opérations de A1 sur les chats sans consentement administrateur, au prix d'un droit plus large que la somme des permissions minimales.
+
+### 4.3 Recevoir : le polling est limité à une fois par jour
+
+- [Use the Microsoft Graph API to work with Microsoft Teams](https://learn.microsoft.com/en-us/graph/api/resources/teams-api-overview), section « Polling requirements » (2024-11-21) : « If your app polls to see whether a resource has changed, you can only do that once per day. […] If you need to hear about changes more frequently than that, you should create a subscription to that resource and receive change notifications (webhooks). »
+- Même section : « Polling is doing a GET operation on a resource over and over again to see if that resource has changed. You're allowed to GET the same resource multiple times a day, as long as it's not polling. » Puis : « Apps that don't follow these polling requirements will be considered in violation of the Microsoft APIs Terms of Use. This may result in additional throttling or the suspension or termination of your use of the Microsoft APIs. »
+- Même section : « When polling for new messages, you must specify a date range where supported. »
+- En délégué, `delta` et `getAllMessages` ne sont pas disponibles pour les messages de chat ([chatMessage: delta](https://learn.microsoft.com/en-us/graph/api/chatmessage-delta), 2025-11-01 ; [chats: getAllMessages](https://learn.microsoft.com/en-us/graph/api/chats-getallmessages), 2026-11-07).
+- **Conséquence.** L'ADR 0002 lisait les chats de chaque liaison « every few seconds » : c'est un polling au sens de cette page. La réception passe donc par les notifications de changement (§4.4), avec une réconciliation au plus une fois par jour ([ADR 0005](adr/0005-subscribe-to-each-linked-users-chat-messages.md)). Inférence : un GET déclenché par une notification, ou par la reprise du bridge après une interruption, n'est pas un polling, puisque la page vise la répétition en boucle.
+
+### 4.4 Recevoir : notifications de changement
+
+- [Create subscription](https://learn.microsoft.com/en-us/graph/api/subscription-post-subscriptions) (2026-04-07), permissions pour `chatMessage` :
+  - `/users/{id}/chats/getAllMessages`, « chat messages for all chats a particular user is part of » : délégué `Chat.Read`, `Chat.ReadWrite` ;
+  - `/chats/{id}/messages` : délégué `Chat.Read`, `Chat.ReadWrite` ;
+  - `/chats/getAllMessages`, toute l'organisation : délégué « Not supported », application `Chat.Read.All`.
+- Contradiction : [Delete subscription](https://learn.microsoft.com/en-us/graph/api/subscription-delete) (2026-04-07) et [Update subscription](https://learn.microsoft.com/en-us/graph/api/subscription-update) (2026-08-04) donnent « Not supported » en délégué pour `/chats/{id}/messages`, alors que Delete accepte `Chat.Read` pour `/users/{id}/chats/getAllMessages`. La page [Chat message notifications](https://learn.microsoft.com/en-us/graph/teams-changenotifications-chatmessage) (2026-04-03) donne son exemple au niveau utilisateur sur `/beta/subscriptions`. Inférence : l'abonnement au niveau utilisateur est le seul cohérent en délégué ; l'essai le teste (E6).
+- Sans données de ressource, la notification ne porte que des identifiants et aucun certificat n'est nécessaire ; « GET calls always return the current state of the message. » (même page). Avec données de ressource, `encryptionCertificate` est « required when includeResourceData is true » ([Resource data](https://learn.microsoft.com/en-us/graph/change-notifications-with-resource-data), 2026-04-17).
+- [Subscription resource](https://learn.microsoft.com/en-us/graph/api/resources/subscription) (2026-09-17) : durée maximale « 4,320 minutes (three days) » pour Teams `chatMessage` ; toute expiration à moins de 45 minutes est portée à 45 minutes ; `lifecycleNotificationUrl` est « Required for Teams resources if the `expirationDateTime` value is more than 1 hour from now » ; latence pour `chatMessage` : « Less than 10 seconds » en moyenne, « 1 minute » au plus.
+- [Change notifications overview](https://learn.microsoft.com/en-us/graph/change-notifications-overview) (2026-04-07), quotas pour `chatMessage` : « Per app and channel or chat combination: 1 subscription », « Per user (for subscriptions tracking chat messages in all chats the user is part of): 10 subscriptions », « Per organization: 10,000 total subscriptions ». Ce plafond est « shared cumulatively across **all Teams change notification subscriptions** in the tenant » ; au-delà, la création échoue en `403 Forbidden`.
+- [Webhook delivery](https://learn.microsoft.com/en-us/graph/change-notifications-delivery-webhooks) (2026-04-22) : un point de terminaison « publicly accessible, HTTPS-secured » ; la validation répond « HTTP 200 OK », en « text/plain », avec le `validationToken` décodé, « within 10 seconds » ; chaque notification attend un 2xx « within 3 seconds » ; les nouvelles tentatives durent « up to 4 hours » ; un jeton d'accès expiré arrête la livraison. La page Overview cite aussi Event Hubs et Event Grid ; leur prise en charge de `chatMessage` : non trouvée.
+- [Lifecycle events](https://learn.microsoft.com/en-us/graph/change-notifications-lifecycle-events) (2026-04-07) : `reauthorizationRequired` arrive notamment « When the access token is about to expire » ; `subscriptionRemoved` couvre Teams `chatMessage` ; `missed` n'existe que pour Outlook. Après un `subscriptionRemoved`, « The app needs to fetch those changes on its own. »
+- Non trouvé : le comportement d'un abonnement délégué pour un message écrit par un partenaire. L'essai le mesure (E6).
+- ADR 068 prévoit ce cas. Un service annexe apprend l'activité du produit « from the product's webhooks, from a plugin in the product that publishes to RabbitMQ, or by polling the admin API when the product offers neither », et son entrée HTTP comprend « the product's webhooks » ([ADR 068](https://github.com/linagora/twake-adr/blob/e0eab7fb96cec04cb04064aba3efaa2ab3cfe923/adrs/adr-068.md)). Inférence : `clientState`, renvoyé dans chaque notification, tient lieu de la signature que l'ADR 068 vérifie.
+- Inférence, dimensionnement : un abonnement par collaborateur lié, soit environ 200 pour le commanditaire, renouvelés au plus tous les trois jours. La part du quota de 10 000 déjà prise par d'autres applications du tenant d'accueil reste à mesurer.
+
+### 4.5 Chats avec des partenaires
+
+- [List members of a chat](https://learn.microsoft.com/en-us/graph/api/chat-list-members) (2026-06-19) : « This method supports federation. For one-on-one chats, at least one chat member must belong to the tenant the request initiates from. For group chats, the chat must be initiated by a user in the tenant the request initiates from. »
+- [Get chat](https://learn.microsoft.com/en-us/graph/api/chat-get) (2026-06-19) : « This method supports federation. To access a chat, at least one chat member must belong to the tenant the request initiated from. »
+- [List chats](https://learn.microsoft.com/en-us/graph/api/chat-list) (2026-04-13) : « This method supports federation. » ; `$orderby` n'accepte que `lastMessagePreview/createdDateTime` décroissant ; `$top` vaut au plus 50 ; avec `$expand=members`, la réponse s'arrête à « a maximum of **25 member items** ».
+- [List messages in a chat](https://learn.microsoft.com/en-us/graph/api/chat-list-messages) (2025-07-23) : sa phrase sur la fédération ne vise que le contexte applicatif. `$filter` porte sur `lastModifiedDateTime` (`gt`, `lt`) ou `createdDateTime` (`lt`), et « the `$filter` query option is ignored » si `$orderby` ne porte pas sur la même propriété.
+- [External access](https://learn.microsoft.com/en-us/microsoftteams/communicate-with-users-from-other-organizations) (2026-08-07) : un utilisateur en accès externe peut « Be added to a group chat | Yes ».
+- Un [aadUserConversationMember](https://learn.microsoft.com/en-us/graph/api/resources/aaduserconversationmember) expose `userId`, `email` et `tenantId` (2025-11-04). L'expéditeur d'un message est un [teamworkUserIdentity](https://learn.microsoft.com/en-us/graph/api/resources/teamworkuseridentity), avec un `tenantId` facultatif et le type `federatedUser` (2025-12-03).
+- **Conséquence**, inférence : depuis le tenant d'accueil, le bridge ne peut pas lister les membres d'un chat de groupe créé par un partenaire. La lecture et l'envoi de messages dans ce groupe ne sont pas documentés ; l'essai les mesure (E5).
+- Non trouvé : une phrase qui garantit l'envoi ou les notifications en délégué dans un chat avec un membre d'un autre tenant.
+
+### 4.6 Identité : d'une adresse e-mail à un partenaire
+
+- Non trouvé : une recherche Graph documentée qui mène d'une adresse e-mail à l'identifiant et au `tenantId` d'un utilisateur d'un autre tenant. Example 7 de Create chat utilise des GUID. Un modérateur de Microsoft Q&A a écrit le 2025-07-08 : « Microsoft does not currently provide official documentation on this issue » ([question 2285616](https://learn.microsoft.com/en-us/answers/questions/2285616/how-to-create-a-one-on-one-chat-with-an-external-u)).
+- D'un domaine à un tenant seulement : [findTenantInformationByDomainName](https://learn.microsoft.com/en-us/graph/api/tenantrelationship-findtenantinformationbydomainname) (2025-11-13) prend le « Primary domain name of a Microsoft Entra tenant » et renvoie son `tenantId`, avec la permission déléguée `CrossTenantInformation.ReadBasic.All`, qui demande un consentement administrateur.
+- Le client Teams cherche un partenaire « Only by email or Session Initiation Protocol (SIP) address » (page External access) ; aucun équivalent Graph n'est documenté.
+- Inférence : un partenaire devient joignable par Graph une fois qu'un chat existe avec lui ; ses identifiants se lisent alors dans les membres et dans les expéditeurs. C'est ce que prévoit le ticket [#13](https://github.com/linagora/twake-teams-connect/issues/13) : une adresse jamais vue reçoit `UNSUPPORTED`.
+
+### 4.7 Bots Teams (voie A2)
+
+- [Apps for external users](https://learn.microsoft.com/en-us/microsoftteams/apps-external-users) (2026-06-25) : « Apps in one-on-one chat with external users aren't supported. » ; « External users don't have access to the Teams app store of the host organization and can't add apps in chats. » ; « Native users can add and use apps in group chats with external users. » ; « A native user is a signed-in Teams user who creates a chat or a meeting. »
+- Inférence : dans un groupe créé par un partenaire, c'est le collaborateur que Microsoft range parmi les « external users », et il ne peut pas y ajouter le bot.
+- [Receive all chat messages](https://learn.microsoft.com/en-us/microsoftteams/platform/agents-in-teams/enable-receive-all-chat-messages) (2026-10-28) : sans permission RSC, un bot ne reçoit que les messages où il est mentionné ; avec `ChatMessage.Read.Chat`, il reçoit « all user messages in the group chat where the app is installed ». Non trouvé : ce comportement dans un groupe avec des utilisateurs en accès externe.
+- [Send proactive messages](https://learn.microsoft.com/en-us/microsoftteams/platform/bots/how-to/conversations/send-proactive-messages) (2026-10-13) : « For a group chat or team, the app that contains your agent must be first installed in that location. »
+- [teamsAppSettings](https://learn.microsoft.com/en-us/graph/api/resources/teamsappsettings?view=graph-rest-beta) (beta, 2025-06-14) : `isChatResourceSpecificConsentEnabled` à false « blocks the installation of any Teams app that requires resource-specific permissions in a chat or a meeting ».
+- [App permissions](https://learn.microsoft.com/en-us/microsoftteams/app-permissions) (2026-05-22) : « By default, bots don't have the ability to act on behalf of the user ». Un message envoyé par un bot porte l'application comme expéditeur ([chatMessageFromIdentitySet](https://learn.microsoft.com/en-us/graph/api/resources/chatmessagefromidentityset), 2024-11-21).
+- Conséquence : A2 ne couvre pas le 1:1 avec un partenaire, et le partenaire lit le bot, pas la personne. Par l'inférence ci-dessus, A2 ne couvre pas non plus les groupes créés par un partenaire.
+
+### 4.8 Graph sans utilisateur (voie A3)
+
+- Envoi : la seule permission d'application est `Teamwork.Migrate.All`, pour l'import de messages (§4.1).
+- Réception : un abonnement `/chats/getAllMessages` couvre toute l'organisation avec `Chat.Read.All` (§4.4).
+- [Export Teams content](https://learn.microsoft.com/en-us/microsoftteams/export-teams-content) (2026-08-18) : « Teams APIs in Microsoft Graph that access sensitive data are considered protected APIs. You can call these APIs as long as the requirements for accessing without a user are met. » Les anciennes pages d'approbation des API protégées redirigent vers l'accueil Graph ou renvoient 404 (voir [docs/research](research/2026-11-13-graph-delegated-chats.md)).
+- Conséquence, inférence : A3 n'envoie rien en temps réel, et sa réception lit tous les chats du tenant, au-delà des liaisons consenties et des permissions minimales exigées par les conditions d'utilisation (§4.13).
+
+### 4.9 Consentement et durée de vie des jetons
+
+- [Configure user consent](https://learn.microsoft.com/en-us/entra/identity/enterprise-apps/configure-user-consent) (2026-08-04) : un tenant peut n'autoriser le consentement des utilisateurs « only for permissions that you classify as low impact ».
+- [Refresh tokens](https://learn.microsoft.com/en-us/entra/identity-platform/refresh-tokens) et [Configurable token lifetimes](https://learn.microsoft.com/en-us/entra/identity-platform/configurable-token-lifetimes) (2026-06-15) : un jeton d'actualisation dure « 90 days for all other scenarios » et se renouvelle « upon every use » ; la durée d'inactivité maximale est de 90 jours ; l'utilisateur ou un administrateur peut le révoquer ; une réinitialisation du mot de passe par un administrateur révoque les jetons des clients confidentiels, un changement de mot de passe par l'utilisateur lui-même non.
+- [Session lifetime](https://learn.microsoft.com/en-us/entra/identity/conditional-access/concept-session-lifetime) (2026-11-02) : « On confidential clients, the system defers sign-in frequency enforcement on non-interactive sign-ins until the next interactive sign-in. »
+- [Continuous access evaluation](https://learn.microsoft.com/en-us/entra/identity-platform/app-resilience-continuous-access-evaluation) (2026-06-15) : les jetons durent « up to 28 hours » ; un jeton révoqué reçoit « a 401 status and a WWW-Authenticate header ». Non trouvé : l'effet sur les appels Teams et sur les abonnements existants.
+- Inférence : le bridge renouvelle les jetons, réautorise les abonnements à chaque `reauthorizationRequired`, et offre une reliaison quand le jeton est perdu (ticket [#10](https://github.com/linagora/twake-teams-connect/issues/10)).
+
+### 4.10 Limites de débit
+
+[Throttling limits](https://learn.microsoft.com/en-us/graph/throttling-limits) (2026-09-17), section Teams, par application et par tenant :
+
+| Requête | Par application et tenant | Par ressource | Par utilisateur |
+|---|---|---|---|
+| `GET /me/chats` | 20 rps | – | 1 rps |
+| `POST /chats` | 20 rps | – | – |
+| `GET /chats/{id}/messages` | 20 rps | 1 rps par chat | – |
+| `POST /chats/{id}/messages` | 20 rps | 1 rps par chat | 1 rps |
+| `POST` ou `DELETE /chats/{id}/members` | 30 rps | 4 requêtes par minute et par chat | – |
+| Abonnements : `POST`, `PATCH`, `DELETE` | 500 requêtes par 20 s | – | – |
+
+- Même page : « A sustained limit of approximately 83 percent of the listed value is also evaluated over a longer window ».
+- [Throttling](https://learn.microsoft.com/en-us/graph/throttling) (2025-08-06) : « The failed response includes the Retry-After response header » ; sans cet en-tête, recul exponentiel.
+
+### 4.11 Licences et coûts
+
+- [Metered APIs](https://learn.microsoft.com/en-us/graph/metered-api-list) (2026-04-03) : « Starting August 25, 2025, the Teams APIs are no longer metered, and no billing configuration is required to use these APIs. »
+- [Manage user access to Microsoft Teams](https://learn.microsoft.com/en-us/microsoftteams/user-access) (2026-07-02) : « Except for joining Teams meetings anonymously, each user in your organization must have a Teams license before they can use Teams. »
+- Même page : depuis le 1er avril 2024, et dès le 1er octobre 2023 dans l'Espace économique européen et en Suisse, un nouveau client Enterprise achète « one E1/E3/E5 (no Teams) suite and one Teams standalone » ; les suites Business existent « in versions both with and without Teams ». Une licence dont le nom porte « (no Teams) » ne suffit donc pas à un compte de l'essai.
+- A1 suppose que chaque collaborateur garde un compte Teams sous licence dans le tenant d'accueil (ADR 0001) : environ 200 licences pour le commanditaire. Les conditions d'utilisation interdisent de rendre une application disponible « in a manner that circumvents the need for users to obtain a valid license » (§4.13, clause 3(b)(13)).
+- Le [PRD](prd.md) prévient que « le maintien de quelques licences Microsoft ne garantit pas la représentation de 200 identités » (§3, point 4). Inférence : aucune voie ne fait mieux qu'une licence Teams par collaborateur. Un bot (A2) n'entre dans un groupe avec des partenaires que par l'utilisateur Teams qui a créé ce groupe (§4.7) : avec quelques comptes sous licence, les partenaires ne verraient que ces comptes et le bot. Les chats avec les partenaires que lirait Graph sans utilisateur (A3) restent ceux des comptes Teams des collaborateurs, qui gardent donc leur licence.
+- Tenants pour l'essai :
+  - [Try or buy a Microsoft 365 for business subscription](https://learn.microsoft.com/en-us/microsoft-365/commerce/try-or-buy-microsoft-365) (2026-04-23) : un essai gratuit de 30 jours de Microsoft 365 Business Basic, Standard ou Premium ; « Trial-only tenants are limited to 30 days and 300 GB. »
+  - [Microsoft 365 Developer Program](https://learn.microsoft.com/en-us/office/developer-program/microsoft-365-developer-program) (2026-09-08) : un bac à sable E5 pour les abonnés Visual Studio Professional ou Enterprise, les membres d'ISV Success ou d'un niveau éligible du Microsoft AI Cloud Partner Program, et les clients d'un contrat Premier ou Unified Support. Sa [FAQ](https://learn.microsoft.com/en-us/office/developer-program/microsoft-365-developer-program-faq) (2026-11-06) : « pre-provisioned with Microsoft Teams, SharePoint, Outlook, and Office; 24 test users plus one admin », et « good for up to 90 days ».
+  - Un tenant d'essai seul est coupé par défaut de l'accès externe des autres tenants (§4.12). Non trouvé : si un bac à sable compte comme tel. Inférence : il n'a pas de licence achetée, et l'essai le traite comme un tenant d'essai seul.
+
+### 4.12 Administration des tenants
+
+**Accès externe Teams**, d'après [Manage external meetings and chat](https://learn.microsoft.com/en-us/microsoftteams/trusted-organizations-external-meetings-chat) (2026-08-07) sauf mention contraire :
+
+- « By default, all external domains are allowed. » La confiance est mutuelle : « the organizations that you trust must also trust your organization, and their users must be enabled for external access. » Le réglage de l'organisation et la stratégie des utilisateurs doivent tous deux l'autoriser, et « Both the organization settings and user policies are turned on by default. »
+- Le réglage se trouve dans le centre d'administration Teams, sous « Users > External access », à la ligne « Teams and Skype for Business users in external organizations ». Le rôle Teams Administrator peut « Manage all org-wide settings, including federation » ([Teams admin roles](https://learn.microsoft.com/en-us/microsoftteams/using-admin-roles), 2026-07-28).
+- Les « Teams trial-only tenants (that don't have any purchased licenses) » sont bloqués par défaut. Le tenant qui veut les joindre exécute `Set-CsTenantFederationConfiguration -ExternalAccessWithTrialTenants "Allowed"`, avec le module PowerShell MicrosoftTeams « at least version 6.4.0 ». « Two tenants with only trial subscriptions can federate with each other if the -ExternalAccessWithTrialTenants parameter value is Allowed by both tenants. » Revenir à `Blocked` retire aussi les utilisateurs du tenant d'essai des chats existants.
+- Non trouvé : le délai d'application d'un changement d'accès externe.
+- Inférence : les partenaires qui discutent déjà avec les collaborateurs n'ont rien à changer, puisque le bridge passe par les mêmes comptes ; un partenaire en accès externe peut être ajouté à un chat de groupe (§4.5).
+
+**Consentement et enregistrement d'une application**
+
+- Un consentement administrateur à des permissions déléguées de Graph peut venir d'un Privileged Role Administrator, ou d'un « Cloud Application Administrator, AI Administrator, or Application Administrator », qui consentent à toute permission « except Microsoft Graph app roles (application permissions) » ([Grant tenant-wide admin consent](https://learn.microsoft.com/en-us/entra/identity/enterprise-apps/grant-admin-consent), 2026-08-27). Il se donne dans le centre d'administration Entra, par le bouton « Grant admin consent » de la page « Permissions » de l'application d'entreprise, ou par l'URL `https://login.microsoftonline.com/{organization}/adminconsent?client_id={client-id}`.
+- « Assignment required » : « If this option is set to Yes, then users and other applications or services must first be assigned this application before being able to access it. » Un Global Administrator s'y connecte quel que soit ce réglage ([Properties of an enterprise application](https://learn.microsoft.com/en-us/entra/identity/enterprise-apps/application-properties), 2026-10-21). Inférence : l'administrateur du tenant d'accueil peut réserver l'application du bridge aux collaborateurs appelés à se lier.
+- Par défaut, « Member users can register applications » ; régler « Register applications » sur No réserve l'enregistrement aux titulaires du rôle Application Developer ([Default user permissions](https://learn.microsoft.com/en-us/entra/fundamentals/users-default-permissions), 2026-06-23).
+
+**Accès conditionnel**
+
+- Microsoft recommande de s'approcher d'un « unilateral block on device code flow », par une stratégie qui coche « Device code flow » sous « Conditions > Authentication Flows » et choisit « Block access » ([Block authentication flows](https://learn.microsoft.com/en-us/entra/identity/conditional-access/policy-block-authentication-flows), 2026-04-07). La condition reste marquée « Authentication flows (preview) » ([Conditions in Conditional Access](https://learn.microsoft.com/en-us/entra/identity/conditional-access/concept-conditional-access-conditions), 2026-09-28).
+- Inférence : un tenant qui suit ce conseil ferme la connexion par code d'appareil de YourSandwich/mautrix-teams (§6), mais pas la connexion par redirection que prévoit A1, dont [AGENTS.md](../AGENTS.md) cite le « Microsoft sign-in callback ».
+
+**Graph Explorer**
+
+- L'utilisateur ou l'administrateur consent permission par permission, par l'onglet « Modify permissions », encore en préversion, ou par « Consent to permissions » sous l'avatar ([Graph Explorer features](https://learn.microsoft.com/en-us/graph/graph-explorer/graph-explorer-features), 2025-08-06). Microsoft conseille un tenant de développement plutôt que le tenant de production et prévient : « If you choose to sign in with your organizational account, running any write request in Graph Explorer might affect the data in the tenant. » ([Graph Explorer overview](https://learn.microsoft.com/en-us/graph/graph-explorer/graph-explorer-overview), 2025-08-06).
+
+### 4.13 Conditions d'utilisation et conformité
+
+[Microsoft APIs Terms of Use](https://learn.microsoft.com/en-us/legal/microsoft-apis/terms-of-use) (2025-10-30, « Last Updated: October 2025 ») :
+
+- 2(b) : « If registration is required, you must register your Application with Microsoft. » et, pour les identifiants d'accès, « Do not try to circumvent them. »
+- 3(a) : « You may use the Microsoft APIs only as expressly permitted in these API Terms. »
+- 3(b)(3) : ne pas utiliser les API « for the purpose of migrating Customers away from a Microsoft Offering unless approved by Customers ». « Customer(s) » désigne le titulaire de la licence du service en ligne Microsoft, y compris ses administrateurs et ses utilisateurs (1(a)).
+- 3(b)(4) : pas de copie des données « except as necessary to enable an intended usage scenario for your Application ».
+- 3(b)(5) : pas plus que « the minimum amount of data, or more than the minimum permissions ».
+- 3(b)(7) : « Attempt to circumvent the limitations Microsoft sets on your use of the Microsoft APIs. »
+- 3(b)(8) : pas d'usage qui « works around any technical limitations of the Microsoft APIs or of the accessed Microsoft Offering ».
+- 3(b)(13) : ne pas rendre l'application disponible « in a manner that circumvents the need for users to obtain a valid license ».
+- 4 : Microsoft surveille notamment « user impersonation, application impersonation, or illicit consent grant(s) ».
+- 5(a) à 5(d) : consentements préalables, données locales tenues à jour, politiques de conservation et de suppression « including deleting all data when your user abandons your Application », déclaration de confidentialité écrite.
+- 11(j) : si une disposition de ces conditions, « including Microsoft Graph service-specific throttling limits », contredit les engagements pris devant la Commission européenne dans l'affaire AT.40721, « the obligations set forth in those EU Commitments will control », y compris pour les sections 3(b)(7), 6, 9 et 10.
+
+[Engagements de Microsoft](https://ec.europa.eu/competition/antitrust/cases1/202537/AT_40721_7173.pdf) dans les affaires AT.40721 et AT.40873, rendus obligatoires par la [décision de la Commission du 2025-09-12](https://ec.europa.eu/competition/antitrust/cases1/202548/AT_40873_965.pdf) (article 1) :
+
+- Les « Interoperability APIs » relient les concurrents de Teams aux autres produits de Microsoft : Exchange Online, SharePoint Online et OneDrive, présence, flux d'activité et notifications, Entra ID (paragraphe 8). Leur primauté sur les conditions d'utilisation, 3(b)(7) compris, vaut « with respect to Interoperability APIs » (paragraphe 10).
+- La Commission a refusé d'y ajouter la « message-to-message interoperability » avec Teams : « the requested expansion would be disproportionate » (décision, considérants 207 et 208).
+- Microsoft permet aux « EEA Customers (or entities acting on behalf of EEA Customers) » d'extraire « all their Teams messaging data », dont les « direct, group, and meeting chats », par des « Data Export APIs » qu'il s'engage à maintenir ; pour ces API, les engagements priment sur les conditions d'utilisation là où ils les contredisent (paragraphe 14(a)). L'export est gratuit pour quitter Teams, une fois Microsoft informé de cette intention ; « in parallel use with a communication and collaboration solution offered by a Teams Competitor », il coûte au plus « COGS », le coût de revient (paragraphe 14(b)).
+- Un « EEA Customer » a son adresse de facturation dans l'EEE et achète ses suites, avec ou sans Teams, sur une liste de prix d'un pays de l'EEE (paragraphe 2(a)). Un « Teams Competitor » est un éditeur qui fournit des « communication and collaboration solutions in competition with Microsoft Teams » ; il peut porter un différend devant le mandataire chargé du contrôle, puis en arbitrage, ou directement devant la Commission (paragraphe 16).
+- Ces engagements durent dix ans à compter de la notification de la décision à Microsoft (paragraphes 1(f) et 1(j)). Non trouvé : la date de cette notification.
+- Non trouvé : la liste des « Data Export APIs ». Inférence : elles comprennent l'API d'export `GET /users/{id}/chats/getAllMessages`, en permissions d'application, que décrit la page [Export Teams content](https://learn.microsoft.com/en-us/microsoftteams/export-teams-content) (§4.8).
+
+Conséquences pour A1, par inférence :
+
+- Le commanditaire, titulaire de la licence du tenant d'accueil, donne son accord écrit au titre de 3(b)(3), puisque le bridge accompagne le passage de ses collaborateurs à Twake Chat.
+- Le bridge garde des identifiants, pas les corps de message ([ADR 0003](adr/0003-unencrypted-portal-rooms-created-by-the-bridge.md)), demande les permissions déléguées minimales, n'interroge pas Graph en boucle (§4.3) et efface les données d'une liaison quand elle prend fin.
+- Les messages des partenaires sont copiés dans la Synapse du commanditaire. L'[ADR 039](https://github.com/linagora/twake-adr/blob/e0eab7fb96cec04cb04064aba3efaa2ab3cfe923/adrs/adr-039.md) dit d'un transfert comparable par la fédération Matrix : « Product and legal decision, not infra. » La question relève du délégué à la protection des données du commanditaire.
+- Les engagements n'ouvrent ni l'envoi dans Teams ni un relais en temps réel. Le bridge reste soumis aux conditions ordinaires, dont la règle du polling (§4.3) ; l'ADR 0005 n'en dépend pas.
+- Le paragraphe 14(b) vise l'usage des données Teams en parallèle d'une messagerie concurrente, ce que fait le bridge en lecture. Savoir si ses lectures déléguées relèvent des Data Export APIs, et ce que cela change aux limites des conditions d'utilisation, demande une lecture juridique, à mener avec l'accord du 3(b)(3).
+
+## 5. Côté Twake Chat et Matrix
+
+Détail : [docs/research/2026-11-13-twake-matrix-side.md](research/2026-11-13-twake-matrix-side.md).
+
+- **Une Synapse par organisation cliente** : « The control plane provisions one Synapse per tenant in our Kubernetes cluster. » ([ADR 039](https://github.com/linagora/twake-adr/blob/e0eab7fb96cec04cb04064aba3efaa2ab3cfe923/adrs/adr-039.md), acceptée ; « tenant » y désigne une organisation cliente de Twake). Inférence : une instance du bridge et un enregistrement d'application service par Synapse du commanditaire.
+- **Enregistrement lu au démarrage** : twake-chat-side-service liste son fichier dans `app_service_config_files`, Synapse ne le lit qu'au démarrage, et le jeton reste « as secret as an admin token » (`docs/deploy.md:318-336`).
+- **Comptes** : « The Synapse account is materialized by the OIDC mapping provider on first SSO connection to Twake Chat. » et « A user is not addressable in chat until they log in at least once » ([ADR 057](https://github.com/linagora/twake-adr/blob/e0eab7fb96cec04cb04064aba3efaa2ab3cfe923/adrs/adr-057.md), proposée, qui veut changer ce point). Inférence : un collaborateur ne peut se lier qu'après une première connexion à Twake Chat.
+- **Chiffrement** : twake-on-matrix crée ses groupes sans chiffrement par défaut (`lib/pages/new_group/states/group_privacy_state.dart:12`) et ses chats directs sans `initialState` de chiffrement (`lib/data/direct_chat/datasources_impl/direct_chat_datasource_impl.dart:50-54`) ; Synapse v1.160.0 règle `encryption_enabled_by_default_for_room_type` sur `off` (`config_documentation.md:3989-4001`). Non trouvé : une configuration Linagora lisible qui change ce réglage ; une surcharge en production ne peut donc pas être exclue. D'où l'ADR 0003 : le bridge crée des salons portails non chiffrés.
+- **Précédents d'application service** : twake-harness reçoit les transactions par l'`Appservice` de matrix-bot-sdk, avec une table `pendingTransactions` en mémoire (`src/matrix/pushes.ts:32, 114-119` ; inférence : les identifiants de transaction ne sont pas persistés) ; ToM-Bridge utilise `matrix-appservice-bridge` (`package.json:47`) sans relayer de messages (`onEvent: () => {}`, `src/bridge.ts:225`) ; twake-chat-side-service ne reçoit aucune transaction (`url: null`, `registration.example.yaml:2-3, 8-9`).
+- **Entrées HTTP** : avec les notifications de changement, le bridge reçoit trois flux entrants (les transactions du homeserver, le retour de connexion Microsoft, les notifications Graph). `docs/architecture.md` consignera chaque écart à l'ADR 068 avant que le code ne s'en serve ([AGENTS.md](../AGENTS.md)).
+
+## 6. Bridges existants (voie B)
+
+Détail : [docs/research/2026-11-13-existing-bridges.md](research/2026-11-13-existing-bridges.md). Aucun n'a été exécuté contre un tenant. Non trouvé : un audit indépendant de l'un d'eux. Aucun bridge Teams n'est publié dans les organisations GitHub mautrix, matrix-org ou element-hq.
+
+Element documente un bridge Teams pour Element Server Suite Classic ([Setting Up the Teams Bridge](https://docs.element.io/latest/element-server-suite-classic/integrations/setting-up-the-teams-bridge/), non daté) : une application Entra enregistrée par le client, avec un secret, des permissions déléguées (dont `ChatMessage.Send` et `offline_access`) et d'application (dont `Chat.Read.All`), puis « Grant admin consent » ; un compte Teams sert de « bot » « to send messages on behalf of Matrix users » ; la configuration désigne des équipes Teams (`teams_bridged_groups`). Non trouvé : son code source et sa licence. Faute de code public, il reste hors de l'audit des bridges Open Source que demande le PRD (Lot 0, action 3).
+
+Code lu le 2026-11-13 aux commits suivants, auxquels valent les références `fichier:ligne` : YourSandwich `d4bd9b8`, ionutrohonel `6308061`, gekiclaws `657a759`, beeper `f6007a4`, palpo-im `673adab`, neilsb `f58d76d`, matterbridge `ef72d19`.
+
+| Bridge | Licence | Dernier push | État | Authentification | Limite pour ce projet |
+|---|---|---|---|---|---|
+| [YourSandwich/mautrix-teams](https://github.com/YourSandwich/mautrix-teams) | AGPL-3.0-or-later | 2026-11-13 | « Functional », 247 tests, CI verte, un seul mainteneur | Code d'appareil, avec un identifiant client de Microsoft (ci-dessous) | Interfaces internes, identifiant client de Microsoft, partenaires hors périmètre |
+| [ionutrohonel/mautrix-teams](https://github.com/ionutrohonel/mautrix-teams) | AGPL-3.0 | 2026-03-18 | « # init » | `client_credentials`, avec l'application de l'exploitant (`pkg/teamsconnector/graph.go:63`, `pkg/teamsconnector/config.go:13-15`) | Graph sans utilisateur (§4.8) |
+| [gekiclaws/matrix-teams](https://github.com/gekiclaws/matrix-teams) et sa copie [beeper/teams](https://github.com/beeper/teams) | AGPL-3.0 | 2026-09-02 ; copie 2026-09-16 | « experimental » | Code d'appareil seulement (`pkg/connector/connector.go:66`), avec l'identifiant de « Microsoft's native public client registration » (`internal/teams/auth/device_code.go:21-25`) ; la copie garde ces fichiers | Teams grand public (teams.live.com) seulement |
+| [palpo-im/matrix-bridge-teams](https://github.com/palpo-im/matrix-bridge-teams) | Apache-2.0 | 2026-03-18 | Squelette, CI en échec | Code d'autorisation, avec l'application de l'exploitant (`src/teams/oauth.rs:73`) ; son README demande des permissions d'application et « Grant admin consent » (`README.md:125-131`) | Inachevé |
+| [neilsb/mx-puppet-teams](https://github.com/neilsb/mx-puppet-teams) | Apache-2.0 | 2022-04-21 | « no longer being updated » | Code d'autorisation par redirection, avec l'application Azure de l'exploitant (`src/index.ts:115`, `src/auth/auth-provider.ts:112`) | Abandonné |
+| [matterbridge](https://github.com/matterbridge-org/matterbridge) | AGPL-3.0 | 2026-10-24 | Relais maintenu | Code d'appareil, avec l'application Azure de l'exploitant (`bridge/msteams/msteams.go:46`) ; consentement administrateur selon sa documentation (`docs/protocols/msteams/account.md:75`) | Canaux d'équipe seulement |
+
+**YourSandwich/mautrix-teams**, le seul candidat qui envoie et reçoit des chats de comptes professionnels :
+
+- Connexion par code d'appareil (`StartDeviceCode` et `PollDeviceCode`, `pkg/msteams/auth.go:605-731`) avec l'identifiant client `1fec8e78-bce4-4aaf-ab1b-5451cc387264`, commenté « OAuth client IDs owned by Microsoft for the Teams web client » (`pkg/msteams/auth.go:31-34`) ; la page Microsoft [Register Tab with Microsoft Entra ID](https://learn.microsoft.com/en-us/microsoftteams/platform/tabs/how-to/authentication/tab-sso-register-aad) (2026-11-03) le range parmi les « Microsoft 365 client application », comme « Teams desktop, mobile ». Son README met en avant l'absence de « Azure app registration, tenant admin consent » (`README.md:7-8`).
+- Interfaces internes de Teams pour les messages : envoi par `chatsvc` avec un jeton Skype, réception par Trouter (`pkg/msteams/client.go:31-34`), en-têtes de clients Microsoft (`SkypeOfficialClient`, `client.go:41` ; `TeamsCDL`, `pkg/msteams/trouter.go:232`). Graph n'y sert qu'à la présence, aux réponses automatiques et aux fichiers (`pkg/msteams/status.go:39, 99`, `pkg/msteams/messages.go:801`). Sa propre documentation prévient : « Any path, header or field can change or disappear without notice » (`docs/openapi/README.md:14-15`).
+- « Guest / federated / external tenant access (out of scope for v1) » (`ROADMAP.md:93`).
+- **Écarté.** Il contredit la section Security d'AGENTS.md : flux non consenti par l'administrateur du tenant, interfaces non documentées comme base. Inférence : il heurte aussi les clauses 2(b), 3(b)(8) et la surveillance de l'« application impersonation » (§4.13), et un tenant qui bloque le code d'appareil, comme Microsoft le recommande, lui ferme la porte (§4.12).
+
+## 7. Matrice de capacités
+
+« Documenté » : une page Microsoft le dit. « À tester » : rien ne le garantit ; l'essai du §8 le mesure. Les références renvoient au §4.
+
+| Capacité | A1 Graph délégué | A2 Bot Teams | A3 Graph sans utilisateur | B YourSandwich |
+|---|---|---|---|---|
+| 1:1 avec un partenaire | Documenté pour la création (§4.2) ; envoi et lecture à tester (E1, E2) | Impossible : « Apps in one-on-one chat with external users aren't supported » (§4.7) | Pas d'envoi (§4.8) | Partenaires hors périmètre de sa v1 (§6) |
+| Groupe | Création et ajout d'un partenaire documentés (§4.2) ; dans un groupe créé par un partenaire, membres non listables (§4.5), messages à tester (E4, E5) | Groupes créés par un collaborateur seulement ; réception complète avec RSC, non documentée en présence de partenaires (§4.7) | Lecture seulement | Selon son README ; non vérifié |
+| Réception | Notifications déléguées au niveau utilisateur (§4.4) ; polling limité à une fois par jour (§4.3) ; avec un partenaire, à tester (E6) | Mentions, ou tous les messages avec RSC dans les groupes où il est installé | Abonnement sur tout le tenant, API protégée | Trouter, interface interne |
+| Émission | `ChatMessage.Send` délégué (§4.1) | Au nom du bot | Import de migration seulement | `chatsvc`, interface interne |
+| Identité vue par le partenaire | Le collaborateur lui-même | Le bot | Aucune | Le collaborateur |
+| Inter-tenant | « supports federation » pour lister chats et membres, avec la limite des groupes (§4.5) ; envoi et notifications à tester | Ni 1:1, ni groupes créés par un partenaire | Chats vus du tenant d'accueil, sans envoi | Hors périmètre de sa v1 |
+| Création, reprise | Le 1:1 existant est renvoyé (§4.2) ; il faut l'identifiant et le tenant du partenaire, sans recherche par e-mail documentée (§4.6) | Pas de création au nom d'un utilisateur | `Chat.Create` en application, sans envoi | Utilisateurs déjà joignables par le tenant |
+| Droits de l'administrateur du tenant | Enregistrement de l'application ; consentement administrateur si le tenant restreint celui des utilisateurs, ou pour `ChatMember.ReadWrite` si le bridge la préfère à `Chat.ReadWrite` (§4.2) ; « Assignment required » au choix, pour réserver l'application aux collaborateurs ; accès externe des deux côtés, ouvert par défaut (§4.12) ; webhook public | Application installée dans chaque groupe ; RSC des chats autorisé par le tenant (§4.7) | Consentement administrateur pour `Chat.Read.All` sur tout le tenant | Aucun, ce que le projet refuse ; bloqué là où l'accès conditionnel interdit le code d'appareil (§4.12) |
+| Nombre de licences | Une licence Teams par collaborateur lié ; API gratuites (§4.11) | Inférence : une licence Teams par collaborateur qui crée un groupe et y installe le bot ; avec quelques comptes, les partenaires ne voient qu'eux et le bot (§4.11) | Inférence : aucune pour le bridge ; les chats lus avec les partenaires restent ceux des comptes Teams des collaborateurs, sous licence (§4.11) | Une licence Teams par collaborateur |
+| Conformité | Conforme sous conditions : pas de polling, permissions minimales, accord du commanditaire, question RGPD (§4.13) | Conforme ; identité non préservée | Lit tous les chats du tenant, au-delà des liaisons | Contraire aux règles du projet |
+
+## 8. Essai manuel sur deux tenants
+
+### 8.1 Ce que l'essai établit
+
+Un compte X du tenant de test, qui tient le rôle d'un collaborateur, discute avec un compte P d'un tenant partenaire indépendant, créé par Linagora pour l'essai ; le tenant du commanditaire reste pour le Lot 4. X agit par Graph Explorer, P par le client Teams. Y, et Z au besoin, sont d'autres comptes du tenant de test.
+
+| Id | Question | Documentation |
+|---|---|---|
+| E1 | X liste et lit le 1:1 avec P | « supports federation » pour lister ; lecture non documentée |
+| E2 | X envoie dans ce 1:1, P reçoit le message sous le nom de X | Non documenté |
+| E3 | X crée le 1:1 avec P, puis la même requête renvoie le même chat | Documenté (Example 7) |
+| E4 | X crée un groupe avec Y, y ajoute P, et tous échangent | Documenté (Example 6) ; échanges non documentés |
+| E5 | Dans un groupe créé par P, X lit, envoie et liste les membres | Liste des membres refusée ; le reste non documenté |
+| E6 | Un abonnement délégué de X signale les messages de P, et se renouvelle | Renouvellement documenté ; messages de P non documentés |
+| E6b | Là où E6 échoue : un abonnement sur ce seul chat | Documentation contradictoire (§4.4) |
+| E7 | Facultatif : X trouve P par son adresse e-mail | Aucune recherche documentée |
+
+Un résultat n'est PASS qu'après cet essai sur de vrais tenants, et l'inter-tenant seulement avec deux tenants indépendants ([AGENTS.md](../AGENTS.md), section Evidence). L'essai passe par Graph Explorer, une application de Microsoft, et non par l'application du bridge ; le ticket [#24](https://github.com/linagora/twake-teams-connect/issues/24) rejoue les scénarios 1:1 et de groupe avec l'application du bridge, face aux partenaires du tenant du commanditaire.
+
+### 8.2 Prérequis : point d'arrêt
+
+L'essai ne commence que lorsque tous ces points sont réunis. Les actions correspondantes sont au §11.
+
+1. **Tenant de test** : deux comptes X et Y sous une licence qui inclut Teams, pas une licence « (no Teams) » (§4.11), chacun connecté une fois à Teams. Un troisième compte Z sert seulement si Graph refuse un groupe de deux membres.
+2. **Tenant partenaire** : un tenant Microsoft 365 indépendant (son propre annuaire Entra), avec un compte P sous une licence qui inclut Teams, connecté une fois à Teams. Les façons de l'obtenir sont au §11, action 7.
+3. **Accès externe** : chaque tenant autorise l'autre dans sa configuration d'accès externe Teams, ouverte à tous les domaines par défaut. Si l'un des deux tenants n'a que des essais, l'autre autorise les tenants d'essai ; si aucun des deux n'a de licence achetée, les deux le font (§4.12).
+4. **Consentement Graph Explorer** : X consent à `Chat.ReadWrite`, qui couvre ses requêtes à partir de l'étape 2 sans consentement administrateur (§4.2), sauf la recherche facultative de l'étape 10. Celle-ci lit un autre utilisateur que X, ce que `User.Read` ne permet pas ([Get user](https://learn.microsoft.com/en-us/graph/api/user-get), 2025-07-23) : X consent aussi à `User.ReadBasic.All`, qui ne demande pas non plus de consentement administrateur ([Permissions reference](https://learn.microsoft.com/en-us/graph/permissions-reference), 2026-11-07). Si le tenant de test restreint le consentement des utilisateurs, un administrateur du tenant qui a l'un des rôles cités au §4.12 consent pour X. X, Y et P consentent aussi à `User.Read` en se connectant, pour l'étape 1.
+5. **Récepteur de notifications**, fourni hors du dépôt (§11) : une URL HTTPS publique et temporaire qui renvoie le `validationToken` en `text/plain` dans les 10 secondes, répond 2xx à chaque notification dans les 3 secondes, et ne consigne que l'heure, l'identifiant d'abonnement, le type de changement, le chemin `resource` et l'accord du `clientState` reçu avec celui de l'abonnement, jamais sa valeur.
+
+Pendant l'essai, aucun jeton ne sort de Graph Explorer : l'onglet « Access token » ne se copie nulle part. Le rapport masque les identifiants, dont il ne garde que les quatre premiers caractères.
+
+### 8.3 Protocole pas à pas
+
+Graph Explorer : <https://developer.microsoft.com/graph/graph-explorer/>. Chaque compte s'y connecte dans son propre tenant. Les requêtes visent `v1.0` sauf mention contraire, et `Chat.ReadWrite` couvre toutes celles de X à partir de l'étape 2, sauf l'étape 10 (§8.2, point 4). Pour chaque requête, noter le code HTTP, et le message d'erreur s'il y en a un.
+
+**Étape 1. Relever les identifiants.**
+
+- X, Y et P exécutent chacun `GET https://graph.microsoft.com/v1.0/me?$select=id,userPrincipalName` ; on obtient `<id-X>`, `<id-Y>` et `<id-P>`.
+- P exécute `GET https://graph.microsoft.com/v1.0/organization?$select=id` ; on obtient `<tenant-P>`. Avec `User.Read`, cette requête ne lit que `id`, `displayName` et `verifiedDomains` ([Get organization](https://learn.microsoft.com/en-us/graph/api/organization-get), 2026-05-19).
+
+**Étape 2. Abonner X à ses messages (E6).** X :
+
+```http
+POST https://graph.microsoft.com/v1.0/subscriptions
+Content-Type: application/json
+
+{
+  "changeType": "created",
+  "notificationUrl": "<url-du-récepteur>",
+  "resource": "/users/<id-X>/chats/getAllMessages",
+  "expirationDateTime": "<heure UTC actuelle + 55 minutes>",
+  "clientState": "<valeur aléatoire propre à l'essai>"
+}
+```
+
+Avec le récepteur fourni pour l'essai, `<url-du-récepteur>` vaut `https://<tunnel>/notifications`. Attendu : `201 Created`, une fois que le récepteur a répondu à la validation. Noter `<id-abonnement>`. Si `v1.0` refuse, refaire la requête sur `https://graph.microsoft.com/beta/subscriptions` et le noter. Une expiration à moins d'une heure dispense de `lifecycleNotificationUrl` ; l'étape 6 renouvelle l'abonnement avant cette échéance.
+
+**Étape 3. X crée le 1:1 avec P (E3) et écrit (E2).** X :
+
+```http
+POST https://graph.microsoft.com/v1.0/chats
+Content-Type: application/json
+
+{
+  "chatType": "oneOnOne",
+  "members": [
+    {
+      "@odata.type": "#microsoft.graph.aadUserConversationMember",
+      "roles": ["owner"],
+      "user@odata.bind": "https://graph.microsoft.com/v1.0/users('<id-X>')"
+    },
+    {
+      "@odata.type": "#microsoft.graph.aadUserConversationMember",
+      "roles": ["owner"],
+      "user@odata.bind": "https://graph.microsoft.com/v1.0/users('<id-P>')",
+      "tenantId": "<tenant-P>"
+    }
+  ]
+}
+```
+
+Attendu : `201 Created` ; noter `<id-chat-1>`. Puis X :
+
+```http
+POST https://graph.microsoft.com/v1.0/chats/<id-chat-1>/messages
+Content-Type: application/json
+
+{"body": {"content": "Essai Lot 0 : 1:1, message 1 de X"}}
+```
+
+Attendu : `201 Created`. P, dans Teams : le message apparaît dans un chat avec X, sous le nom de X. Noter si Teams demande à P d'accepter ce chat. Noter si le récepteur reçoit une notification pour ce message de X.
+
+**Étape 4. P répond, X lit (E1, E6).** P écrit dans Teams « Essai Lot 0 : 1:1, message 1 de P ».
+
+- Récepteur : noter l'heure de la notification et `<id-message>`, lu dans `resource`. La latence maximale documentée est d'une minute.
+- `GET https://graph.microsoft.com/v1.0/chats/<id-chat-1>/messages/<id-message>` ([Get chatMessage](https://learn.microsoft.com/en-us/graph/api/chatmessage-get), 2025-07-23) : attendu `200`, avec `from.user.id` égal à `<id-P>`. Noter `from.user.tenantId` et `from.user.userIdentityType`.
+- `GET https://graph.microsoft.com/v1.0/me/chats?$orderby=lastMessagePreview/createdDateTime desc&$top=10` : attendu `200`, avec `<id-chat-1>` en tête et `chatType` à `oneOnOne`.
+- `GET https://graph.microsoft.com/v1.0/chats/<id-chat-1>/messages?$top=10` : attendu `200`, avec les deux messages.
+- `GET https://graph.microsoft.com/v1.0/chats/<id-chat-1>/members` : attendu `200`, avec P et `tenantId` égal à `<tenant-P>`. Noter si `email` est renseigné.
+
+**Étape 5. Reprendre le 1:1 (E3).** X renvoie exactement la requête `POST /chats` de l'étape 3. Attendu : la réponse porte `<id-chat-1>`. Noter le code.
+
+**Étape 6. Renouveler l'abonnement (E6).** X, avant l'échéance fixée à l'étape 2 :
+
+```http
+PATCH https://graph.microsoft.com/v1.0/subscriptions/<id-abonnement>
+Content-Type: application/json
+
+{"expirationDateTime": "<heure UTC actuelle + 55 minutes>"}
+```
+
+Attendu : `200 OK`, avec la nouvelle échéance. Un `404 Not Found` signifie que l'abonnement a expiré ou a été supprimé : le noter, puis le recréer comme à l'étape 2 ([Update subscription](https://learn.microsoft.com/en-us/graph/api/subscription-update), 2026-08-04). Refaire ce renouvellement avant chaque nouvelle échéance, jusqu'au nettoyage de l'étape 11.
+
+**Étape 7. Groupe créé par X (E4).** X :
+
+```http
+POST https://graph.microsoft.com/v1.0/chats
+Content-Type: application/json
+
+{
+  "chatType": "group",
+  "topic": "Essai Lot 0 : groupe de X",
+  "members": [
+    {
+      "@odata.type": "#microsoft.graph.aadUserConversationMember",
+      "roles": ["owner"],
+      "user@odata.bind": "https://graph.microsoft.com/v1.0/users('<id-X>')"
+    },
+    {
+      "@odata.type": "#microsoft.graph.aadUserConversationMember",
+      "roles": ["owner"],
+      "user@odata.bind": "https://graph.microsoft.com/v1.0/users('<id-Y>')"
+    }
+  ]
+}
+```
+
+Attendu : `201 Created` ; noter `<id-groupe-X>`. Si Graph refuse un groupe de deux membres, noter le code et le message, puis recommencer avec Z comme troisième membre. X ajoute ensuite P :
+
+```http
+POST https://graph.microsoft.com/v1.0/chats/<id-groupe-X>/members
+Content-Type: application/json
+
+{
+  "@odata.type": "#microsoft.graph.aadUserConversationMember",
+  "user@odata.bind": "https://graph.microsoft.com/v1.0/users/<id-P>",
+  "roles": ["owner"],
+  "tenantId": "<tenant-P>"
+}
+```
+
+Attendu : `201 Created`. Ensuite :
+
+- X envoie « Essai Lot 0 : groupe de X, message 1 de X » (requête de l'étape 3, sur `<id-groupe-X>`) ; P et Y le voient dans Teams.
+- P répond « Essai Lot 0 : groupe de X, message 1 de P » ; Y le voit ; le récepteur reçoit une notification ; X le lit par `GET /chats/<id-groupe-X>/messages/<id-message>`.
+- `GET https://graph.microsoft.com/v1.0/chats/<id-groupe-X>/members` : attendu `200`, avec P.
+
+**Étape 8. Groupe créé par P (E5).** P, dans Teams, crée un chat de groupe avec X et Y en les cherchant par adresse e-mail, le nomme « Essai Lot 0 : groupe de P », puis écrit « Essai Lot 0 : groupe de P, message 1 de P ». Puis :
+
+- Récepteur : noter si une notification arrive.
+- `GET https://graph.microsoft.com/v1.0/me/chats?$orderby=lastMessagePreview/createdDateTime desc&$top=10` : le groupe apparaît-il ? Noter `<id-groupe-P>`.
+- `GET https://graph.microsoft.com/v1.0/chats/<id-groupe-P>/messages?$top=10` : noter le code ; le message de P est-il lisible ?
+- X envoie « Essai Lot 0 : groupe de P, message 1 de X » : noter le code ; P et Y le voient-ils ?
+- `GET https://graph.microsoft.com/v1.0/chats/<id-groupe-P>/members` : la documentation annonce un refus ; noter le code et le message.
+
+**Étape 9. Abonnement par chat (E6b), seulement dans les chats où E6 a échoué.** Pour chacun d'eux, `<id-chat-1>`, `<id-groupe-X>` ou `<id-groupe-P>`, X refait l'étape 2 avec `"resource": "/chats/<id-du-chat>/messages"`, puis P écrit un nouveau message dans ce chat. Noter si la notification arrive. Le délai d'expiration suffit à clore ces abonnements : les pages Update subscription et Delete subscription ne prévoient ni leur renouvellement ni leur suppression en délégué (§4.4).
+
+**Étape 10. Recherche par adresse e-mail (E7), facultative.** `GET https://graph.microsoft.com/v1.0/users/<adresse-de-P>` ([Get user](https://learn.microsoft.com/en-us/graph/api/user-get), 2025-07-23), avec `User.ReadBasic.All` (§8.2, point 4) : noter le code.
+
+**Étape 11. Nettoyage.** `DELETE https://graph.microsoft.com/v1.0/subscriptions/<id-abonnement>` : attendu `204`. Arrêter le récepteur. Retirer ensuite les consentements accordés à Graph Explorer (§11).
+
+### 8.4 Résultats
+
+À remplir après l'essai : date, licences des comptes, version de Graph utilisée pour l'abonnement. Verdicts : PASS, FAIL ou BLOCKED.
+
+| Id | Requête ou action | Attendu | Code et observation | Verdict |
+|---|---|---|---|---|
+| E6 | Abonnement `/users/<id-X>/chats/getAllMessages` | `201` | | |
+| E3 | `POST /chats`, 1:1 | `201` | | |
+| E2 | Message de X ; P le voit sous le nom de X | `201` | | |
+| E6 | Notification du message de P dans le 1:1 | En moins d'une minute | | |
+| E1 | Message, liste des chats, messages et membres du 1:1 | `200` | | |
+| E3 | `POST /chats` répété | Même identifiant | | |
+| E6 | Renouvellement par `PATCH /subscriptions/<id-abonnement>` | `200` | | |
+| E4 | `POST /chats`, groupe de X | `201` | | |
+| E4 | Ajout de P au groupe de X | `201` | | |
+| E4 | Échanges, notification et membres dans le groupe de X | `201`, notification, `200` | | |
+| E5 | Groupe de P : liste, lecture, envoi, notification | Non documenté | | |
+| E5 | Groupe de P : membres | Refus documenté | | |
+| E6b | Abonnement par chat, là où E6 a échoué | `201`, notification | | |
+| E7 | Recherche de P par adresse e-mail | Non documenté | | |
+
+## 9. Tests requis
+
+1. **Essai manuel du §8**, au Lot 0 : il conditionne la recommandation.
+2. **Suite de contrat du `TeamsAdapter`** contre le simulateur Teams, du Lot 1 au Lot 3 : elle prouve le routage seulement, jamais l'interopérabilité.
+3. **Scénarios T01 à T10 du PRD sur de vrais tenants**, consignés PASS, FAIL ou BLOCKED dans `docs/test-report.md` : [#22](https://github.com/linagora/twake-teams-connect/issues/22) au Lot 2 (T01, T02, T04, T05, T06, T07, T09, T10), [#23](https://github.com/linagora/twake-teams-connect/issues/23) au Lot 3 (T03, T07 en groupe), [#24](https://github.com/linagora/twake-teams-connect/issues/24) au Lot 4 (T08), [#25](https://github.com/linagora/twake-teams-connect/issues/25) au Lot 4 avec le tenant du commanditaire comme tenant d'accueil.
+4. **Réception par notifications**, à ajouter à la spec révisée : validation du webhook, contrôle du `clientState`, renouvellement avant trois jours, réponse à `reauthorizationRequired` et à `subscriptionRemoved`, rattrapage daté après une interruption, réconciliation au plus quotidienne.
+
+## 10. Recommandation
+
+**A (voie A1), conditionnelle à l'essai**, avec une réception par notifications de changement déléguées au niveau de chaque collaborateur lié. Par périmètre :
+
+- **Chats 1:1 avec un partenaire.** A si E1, E2 et E6 (ou E6b) passent. Si E3 échoue, ouvrir un chat depuis Twake Chat devient `UNSUPPORTED`, et le reste tient. Si E1, E2, ou à la fois E6 et E6b échouent : C.
+- **Chats de groupe créés par un collaborateur.** A si E4 et E6 (ou E6b) passent.
+- **Chats de groupe créés par un partenaire.** Si E5 lit et envoie mais ne liste pas les membres, A partielle : les messages passent, la liste des membres est `UNSUPPORTED` et le salon portail l'annonce. Si E5 ne lit ou n'envoie pas : C pour ces groupes, que le collaborateur suit dans Teams.
+- **Tenants partenaires.** A si l'essai entre deux tenants indépendants passe, à confirmer au Lot 4 avec le tenant du commanditaire, dont les politiques (accès conditionnel, consentement) peuvent différer.
+- **Suppression future des licences Teams.** Signal précoce de C, par inférence : A1 agit à travers le compte Teams de chaque collaborateur, et la clause 3(b)(13) interdit de contourner le besoin d'une licence ; aucune autre voie ne fait mieux (§4.11). Le Lot 5 décide, comme le prévoit son critère d'acceptation dans le [PRD](prd.md).
+
+**Alternatives explicites en cas de C** :
+
+1. Le collaborateur garde le client Teams pour les chats avec les partenaires et Twake Chat pour le reste.
+2. Un bot Teams (A2) dans les groupes créés par un collaborateur : il relaie, mais au nom du bot, et ne couvre ni le 1:1 ni les groupes créés par un partenaire.
+3. Les partenaires rejoignent Twake Chat, par la fédération Matrix ou un compte invité, ce qui contredit l'objectif de ne rien leur faire installer.
+
+Les interfaces internes de Teams ne sont pas une alternative : elles restent une piste de recherche (§12).
+
+**Décision prise le 2026-11-13** : l'ADR 0005, proposée, remplace l'ADR 0002 par la réception par notifications. La spec #1 et les tickets qui reposent sur le polling seront révisés après l'essai. Le Lot 1 ne démarre qu'après l'essai et l'acceptation de cette recommandation. La recommandation provisoire est acceptée le même jour ; la recommandation finale reste à accepter après l'essai.
+
+## 11. Actions attendues de l'utilisateur
+
+**Décisions**
+
+1. Accepter ou amender la recommandation provisoire (§10), puis la recommandation finale après l'essai.
+2. Choisir où tourne le récepteur de notifications de l'essai (§8.2, point 5). Il est écrit, hors du dépôt : un script Node.js sans dépendance, `graph-receiver.mjs`, qui écoute sur `127.0.0.1`. Le lancer par `CLIENT_STATE='<clientState de l'étape 2>' PORT=8787 node graph-receiver.mjs`, l'exposer par un tunnel HTTPS temporaire vers ce port, et donner `https://<tunnel>/notifications` comme `notificationUrl` ; `https://<tunnel>/lifecycle` ne sert qu'à un abonnement de plus d'une heure. Choix du 2026-11-13 : une machine de test, derrière un proxy HTTPS, plutôt qu'un tunnel.
+3. Obtenir l'accord écrit du commanditaire au titre de la clause 3(b)(3) des conditions d'utilisation des API Microsoft, soumettre à son délégué à la protection des données la copie des messages des partenaires dans Twake Chat, et faire lire par un juriste la portée du paragraphe 14(b) des engagements européens pour le bridge (§4.13).
+
+**Tenant de test (Linagora)**
+
+4. Fournir les comptes X et Y, sous une licence qui inclut Teams, chacun connecté une fois à Teams, et prévoir un troisième compte, Z, si Graph refuse un groupe de deux membres.
+5. Vérifier que l'accès externe Teams autorise le tenant partenaire : centre d'administration Teams, « Users > External access », ligne « Teams and Skype for Business users in external organizations », où « Allow all external domains » est le réglage par défaut. Si le tenant partenaire n'a que des essais, un administrateur du tenant qui a le rôle Teams Administrator exécute aussi `Set-CsTenantFederationConfiguration -ExternalAccessWithTrialTenants "Allowed"`, avec le module PowerShell MicrosoftTeams 6.4.0 ou plus (§4.12). Faire ces changements avant le jour de l'essai : leur délai d'application n'est pas documenté.
+6. Faire consentir Graph Explorer, pour X, à `Chat.ReadWrite` et, pour l'étape 10, facultative, à `User.ReadBasic.All` : par X lui-même ou, si le tenant restreint le consentement des utilisateurs, par un administrateur du tenant qui a au moins le rôle Cloud Application Administrator (§4.12).
+
+**Tenant partenaire (créé par Linagora)**
+
+7. Créer le tenant, indépendant du tenant de test, et le compte P, sous une licence qui inclut Teams, connecté une fois à Teams. Trois façons de l'obtenir (§4.11) ; la première est retenue le 2026-11-13 :
+   - un abonnement payant d'une licence : le tenant de test n'a pas à autoriser les tenants d'essai, et le tenant ne dépend pas de la durée d'un essai ;
+   - un essai gratuit de Microsoft 365 Business Basic, Standard ou Premium : il demande le réglage des tenants d'essai (action 5) et expire au bout de 30 jours ;
+   - un bac à sable du Microsoft 365 Developer Program, si Linagora y est éligible : 25 comptes avec Teams pendant 90 jours au plus, avec le même réglage, par inférence.
+8. Vérifier que l'accès externe Teams du tenant partenaire autorise le tenant de test, par le même chemin qu'à l'action 5. Si le tenant de test n'a que des essais, un administrateur du tenant partenaire exécute aussi la commande de l'action 5.
+
+**Après l'essai**
+
+9. Remplir le tableau du §8.4, ou transmettre codes et observations, identifiants masqués, pour qu'ils y soient reportés.
+10. Retirer les consentements accordés à Graph Explorer dans les deux tenants.
+
+## 12. Pistes de recherche, hors socle
+
+- **Interfaces internes des clients Teams** (`chatsvc`, Trouter, jeton Skype), celles de YourSandwich/mautrix-teams : exclues comme base par AGENTS.md et, par inférence, par les clauses 2(b) et 3(b)(8). Ni testées ni utilisées.
+- **Notifications avec données de ressource** : elles évitent un GET par message, au prix d'un certificat et du déchiffrement (§4.4). À peser au Lot 5 pour 200 collaborateurs.
+- **Export des données Teams** (engagements européens, paragraphe 14, §4.13) : l'historique des chats des collaborateurs, exportable sans frais si le commanditaire est un « EEA Customer » qui quitte Teams. À peser au Lot 5, avec une lecture juridique.
+
+## Annexe A. Sources
+
+Toutes consultées le 2026-11-13. Date de mise à jour de la page entre parenthèses.
+
+**Microsoft Graph**
+
+- [Send chatMessage in a chat](https://learn.microsoft.com/en-us/graph/api/chat-post-messages) (2026-05-19)
+- [Create chat](https://learn.microsoft.com/en-us/graph/api/chat-post) (2025-12-03)
+- [Add member to a chat](https://learn.microsoft.com/en-us/graph/api/chat-post-members) (2025-07-23)
+- [List members of a chat](https://learn.microsoft.com/en-us/graph/api/chat-list-members) (2026-06-19)
+- [Get chat](https://learn.microsoft.com/en-us/graph/api/chat-get) (2026-06-19)
+- [List chats](https://learn.microsoft.com/en-us/graph/api/chat-list) (2026-04-13)
+- [List messages in a chat](https://learn.microsoft.com/en-us/graph/api/chat-list-messages) (2025-07-23)
+- [Get chatMessage](https://learn.microsoft.com/en-us/graph/api/chatmessage-get) (2025-07-23)
+- [chatMessage: delta](https://learn.microsoft.com/en-us/graph/api/chatmessage-delta) (2025-11-01)
+- [chats: getAllMessages](https://learn.microsoft.com/en-us/graph/api/chats-getallmessages) (2026-11-07)
+- [Get organization](https://learn.microsoft.com/en-us/graph/api/organization-get) (2026-05-19)
+- [Get user](https://learn.microsoft.com/en-us/graph/api/user-get) (2025-07-23)
+- [aadUserConversationMember](https://learn.microsoft.com/en-us/graph/api/resources/aaduserconversationmember) (2025-11-04)
+- [teamworkUserIdentity](https://learn.microsoft.com/en-us/graph/api/resources/teamworkuseridentity) (2025-12-03)
+- [chatMessageFromIdentitySet](https://learn.microsoft.com/en-us/graph/api/resources/chatmessagefromidentityset) (2024-11-21)
+- [teamsAppSettings](https://learn.microsoft.com/en-us/graph/api/resources/teamsappsettings?view=graph-rest-beta), beta (2025-06-14)
+- [findTenantInformationByDomainName](https://learn.microsoft.com/en-us/graph/api/tenantrelationship-findtenantinformationbydomainname) (2025-11-13)
+- [Use the Microsoft Graph API to work with Microsoft Teams](https://learn.microsoft.com/en-us/graph/api/resources/teams-api-overview) (2024-11-21)
+- [Create subscription](https://learn.microsoft.com/en-us/graph/api/subscription-post-subscriptions) (2026-04-07)
+- [Update subscription](https://learn.microsoft.com/en-us/graph/api/subscription-update) (2026-08-04)
+- [Delete subscription](https://learn.microsoft.com/en-us/graph/api/subscription-delete) (2026-04-07)
+- [Subscription resource](https://learn.microsoft.com/en-us/graph/api/resources/subscription) (2026-09-17)
+- [Change notifications overview](https://learn.microsoft.com/en-us/graph/change-notifications-overview) (2026-04-07)
+- [Chat message notifications](https://learn.microsoft.com/en-us/graph/teams-changenotifications-chatmessage) (2026-04-03)
+- [Change notifications with resource data](https://learn.microsoft.com/en-us/graph/change-notifications-with-resource-data) (2026-04-17)
+- [Webhook delivery](https://learn.microsoft.com/en-us/graph/change-notifications-delivery-webhooks) (2026-04-22)
+- [Lifecycle events](https://learn.microsoft.com/en-us/graph/change-notifications-lifecycle-events) (2026-04-07)
+- [Throttling limits](https://learn.microsoft.com/en-us/graph/throttling-limits) (2026-09-17)
+- [Throttling](https://learn.microsoft.com/en-us/graph/throttling) (2025-08-06)
+- [Metered APIs](https://learn.microsoft.com/en-us/graph/metered-api-list) (2026-04-03)
+- [Permissions reference](https://learn.microsoft.com/en-us/graph/permissions-reference) (2026-11-07)
+- [Graph Explorer overview](https://learn.microsoft.com/en-us/graph/graph-explorer/graph-explorer-overview) (2025-08-06)
+- [Graph Explorer features](https://learn.microsoft.com/en-us/graph/graph-explorer/graph-explorer-features) (2025-08-06)
+
+**Microsoft Teams et Entra**
+
+- [Apps for external users](https://learn.microsoft.com/en-us/microsoftteams/apps-external-users) (2026-06-25)
+- [External access](https://learn.microsoft.com/en-us/microsoftteams/communicate-with-users-from-other-organizations) (2026-08-07)
+- [Receive all chat messages](https://learn.microsoft.com/en-us/microsoftteams/platform/agents-in-teams/enable-receive-all-chat-messages) (2026-10-28)
+- [Send proactive messages](https://learn.microsoft.com/en-us/microsoftteams/platform/bots/how-to/conversations/send-proactive-messages) (2026-10-13)
+- [App permissions](https://learn.microsoft.com/en-us/microsoftteams/app-permissions) (2026-05-22)
+- [Register Tab with Microsoft Entra ID](https://learn.microsoft.com/en-us/microsoftteams/platform/tabs/how-to/authentication/tab-sso-register-aad) (2026-11-03)
+- [Export Teams content](https://learn.microsoft.com/en-us/microsoftteams/export-teams-content) (2026-08-18)
+- [Manage external meetings and chat](https://learn.microsoft.com/en-us/microsoftteams/trusted-organizations-external-meetings-chat) (2026-08-07)
+- [Teams admin roles](https://learn.microsoft.com/en-us/microsoftteams/using-admin-roles) (2026-07-28)
+- [Manage user access to Microsoft Teams](https://learn.microsoft.com/en-us/microsoftteams/user-access) (2026-07-02)
+- [Configure user consent](https://learn.microsoft.com/en-us/entra/identity/enterprise-apps/configure-user-consent) (2026-08-04)
+- [Grant tenant-wide admin consent](https://learn.microsoft.com/en-us/entra/identity/enterprise-apps/grant-admin-consent) (2026-08-27)
+- [Properties of an enterprise application](https://learn.microsoft.com/en-us/entra/identity/enterprise-apps/application-properties) (2026-10-21)
+- [Default user permissions](https://learn.microsoft.com/en-us/entra/fundamentals/users-default-permissions) (2026-06-23)
+- [Block authentication flows](https://learn.microsoft.com/en-us/entra/identity/conditional-access/policy-block-authentication-flows) (2026-04-07)
+- [Conditions in Conditional Access](https://learn.microsoft.com/en-us/entra/identity/conditional-access/concept-conditional-access-conditions) (2026-09-28)
+- [Refresh tokens](https://learn.microsoft.com/en-us/entra/identity-platform/refresh-tokens) (2026-06-15)
+- [Configurable token lifetimes](https://learn.microsoft.com/en-us/entra/identity-platform/configurable-token-lifetimes) (2026-06-15)
+- [Session lifetime](https://learn.microsoft.com/en-us/entra/identity/conditional-access/concept-session-lifetime) (2026-11-02)
+- [Continuous access evaluation](https://learn.microsoft.com/en-us/entra/identity-platform/app-resilience-continuous-access-evaluation) (2026-06-15)
+- [Microsoft Q&A, question 2285616](https://learn.microsoft.com/en-us/answers/questions/2285616/how-to-create-a-one-on-one-chat-with-an-external-u), réponse du 2025-07-08
+
+**Tenants pour l'essai**
+
+- [Try or buy a Microsoft 365 for business subscription](https://learn.microsoft.com/en-us/microsoft-365/commerce/try-or-buy-microsoft-365) (2026-04-23)
+- [Microsoft 365 Developer Program](https://learn.microsoft.com/en-us/office/developer-program/microsoft-365-developer-program) (2026-09-08)
+- [Microsoft 365 Developer Program FAQ](https://learn.microsoft.com/en-us/office/developer-program/microsoft-365-developer-program-faq) (2026-11-06)
+
+**Conditions et décisions**
+
+- [Microsoft APIs Terms of Use](https://learn.microsoft.com/en-us/legal/microsoft-apis/terms-of-use) (2025-10-30)
+- [Engagements de Microsoft, affaires AT.40721 et AT.40873](https://ec.europa.eu/competition/antitrust/cases1/202537/AT_40721_7173.pdf), non datés
+- [Décision de la Commission C(2025) 6031 final](https://ec.europa.eu/competition/antitrust/cases1/202548/AT_40873_965.pdf) (2025-09-12)
+
+**Twake et Matrix**
+
+- [ADR 039](https://github.com/linagora/twake-adr/blob/e0eab7fb96cec04cb04064aba3efaa2ab3cfe923/adrs/adr-039.md), [ADR 057](https://github.com/linagora/twake-adr/blob/e0eab7fb96cec04cb04064aba3efaa2ab3cfe923/adrs/adr-057.md), [ADR 068](https://github.com/linagora/twake-adr/blob/e0eab7fb96cec04cb04064aba3efaa2ab3cfe923/adrs/adr-068.md), au commit `e0eab7f`
+- Dépôts lus à leur tête de branche par défaut : [twake-on-matrix](https://github.com/linagora/twake-on-matrix) `f2244d4`, [twake-chat-side-service](https://github.com/linagora/twake-chat-side-service) `a80e692`, [ToM-Bridge](https://github.com/linagora/ToM-Bridge) `7307dcc`, [twake-harness](https://github.com/linagora/twake-harness) `5908a1b`
+
+**Bridges existants**
+
+- Dépôts du §6, lus à leur tête de branche par défaut aux commits qu'il cite ; détail dans [docs/research/2026-11-13-existing-bridges.md](research/2026-11-13-existing-bridges.md).
+- [Element, Setting Up the Teams Bridge](https://docs.element.io/latest/element-server-suite-classic/integrations/setting-up-the-teams-bridge/), non daté
