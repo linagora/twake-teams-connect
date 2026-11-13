@@ -2,7 +2,7 @@
 
 **Statut : provisoire.** L'essai manuel sur deux tenants (§8) reste à faire. La recommandation (§10) reste conditionnelle jusqu'à ce que l'essai ait eu lieu et que l'utilisateur l'ait acceptée. Ticket : [#2](https://github.com/linagora/twake-teams-connect/issues/2).
 
-**Sources.** Toutes ont été consultées le 2026-11-13. La date entre parenthèses après un lien est celle de la dernière mise à jour de la page. « Inférence » marque une lecture qu'aucune source n'énonce ; « non trouvé », un fait cherché sans succès. Le détail des recherches est dans [docs/research/](research/), et l'annexe A reprend toutes les sources.
+**Sources.** Toutes ont été consultées le 2026-11-13. La date entre parenthèses après un lien est celle de la dernière mise à jour de la page ; pour une page Microsoft Learn, c'est sa métadonnée `updated_at`. « Inférence » marque une lecture qu'aucune source n'énonce ; « non trouvé », un fait cherché sans succès. Le détail des recherches est dans [docs/research/](research/), et l'annexe A reprend toutes les sources.
 
 **Vocabulaire.** Celui de [GLOSSARY.md](../GLOSSARY.md) : collaborateur, partenaire, commanditaire, administrateur du bridge, administrateur du tenant, tenant d'accueil, tenant partenaire, tenant de test, liaison, liste d'autorisation, fantôme, salon portail, chat Teams.
 
@@ -57,7 +57,7 @@
 - Example 7, « Create a one-on-one chat with a federated user (outside of own organization) », désigne le partenaire par son identifiant et son `tenantId`. Example 2 crée un groupe de trois membres. Non trouvé : un nombre minimal de membres pour un groupe.
 - [Add member to a chat](https://learn.microsoft.com/en-us/graph/api/chat-post-members) (2025-07-23) : permission déléguée `ChatMember.ReadWrite`. Example 6, « Add an out-of-tenant external user to a chat, sharing no chat history », passe l'identifiant, le `tenantId` et le rôle `owner`.
 - [Permissions reference](https://learn.microsoft.com/en-us/graph/permissions-reference) (2026-11-07), en délégué : consentement administrateur requis pour `ChatMember.ReadWrite` et `CrossTenantInformation.ReadBasic.All` ; non requis pour `ChatMessage.Send`, `Chat.ReadWrite`, `Chat.Read` et `Chat.Create`.
-- `Chat.ReadWrite` figure parmi les permissions plus privilégiées acceptées pour lister, lire et envoyer des messages, créer un chat, ajouter un membre et s'abonner (pages citées aux §4.1, §4.2 et §4.4). Elle couvre donc tout ce que fait A1 sans consentement administrateur, au prix d'un droit plus large que la somme des permissions minimales.
+- `Chat.ReadWrite` figure parmi les permissions plus privilégiées acceptées pour lister, lire et envoyer des messages, créer un chat, ajouter un membre et s'abonner (pages citées aux §4.1, §4.2 et §4.4). Inférence : elle couvre donc les opérations de A1 sur les chats sans consentement administrateur, au prix d'un droit plus large que la somme des permissions minimales.
 
 ### 4.3 Recevoir : le polling est limité à une fois par jour
 
@@ -96,7 +96,7 @@
 
 ### 4.6 Identité : d'une adresse e-mail à un partenaire
 
-- Non trouvé : une recherche Graph documentée qui mène d'une adresse e-mail à l'identifiant et au `tenantId` d'un utilisateur d'un autre tenant. Example 7 de Create chat utilise des GUID. Un modérateur de Microsoft Q&A a écrit le 2025-07-08 : « Microsoft does not currently provide official documentation on this issue » ([question 2285616](https://learn.microsoft.com/en-us/answers/questions/2285616)).
+- Non trouvé : une recherche Graph documentée qui mène d'une adresse e-mail à l'identifiant et au `tenantId` d'un utilisateur d'un autre tenant. Example 7 de Create chat utilise des GUID. Un modérateur de Microsoft Q&A a écrit le 2025-07-08 : « Microsoft does not currently provide official documentation on this issue » ([question 2285616](https://learn.microsoft.com/en-us/answers/questions/2285616/how-to-create-a-one-on-one-chat-with-an-external-u)).
 - D'un domaine à un tenant seulement : [findTenantInformationByDomainName](https://learn.microsoft.com/en-us/graph/api/tenantrelationship-findtenantinformationbydomainname) (2025-11-13) prend le « Primary domain name of a Microsoft Entra tenant » et renvoie son `tenantId`, avec la permission déléguée `CrossTenantInformation.ReadBasic.All`, qui demande un consentement administrateur.
 - Le client Teams cherche un utilisateur externe « Only by email or Session Initiation Protocol (SIP) address » (page External access) ; aucun équivalent Graph n'est documenté.
 - Inférence : un partenaire devient joignable par Graph une fois qu'un chat existe avec lui ; ses identifiants se lisent alors dans les membres et dans les expéditeurs. C'est ce que prévoit le ticket [#13](https://github.com/linagora/twake-teams-connect/issues/13) : une adresse jamais vue reçoit `UNSUPPORTED`.
@@ -109,7 +109,7 @@
 - [Send proactive messages](https://learn.microsoft.com/en-us/microsoftteams/platform/bots/how-to/conversations/send-proactive-messages) (2026-10-13) : « For a group chat or team, the app that contains your agent must be first installed in that location. »
 - [teamsAppSettings](https://learn.microsoft.com/en-us/graph/api/resources/teamsappsettings?view=graph-rest-beta) (beta, 2025-06-14) : `isChatResourceSpecificConsentEnabled` à false « blocks the installation of any Teams app that requires resource-specific permissions in a chat or a meeting ».
 - [App permissions](https://learn.microsoft.com/en-us/microsoftteams/app-permissions) (2026-05-22) : « By default, bots don't have the ability to act on behalf of the user ». Un message envoyé par un bot porte l'application comme expéditeur ([chatMessageFromIdentitySet](https://learn.microsoft.com/en-us/graph/api/resources/chatmessagefromidentityset), 2024-11-21).
-- Conséquence : A2 ne couvre ni le 1:1 avec un partenaire ni les groupes créés par un partenaire, et le partenaire lit le bot, pas la personne.
+- Conséquence : A2 ne couvre pas le 1:1 avec un partenaire, et le partenaire lit le bot, pas la personne. Par l'inférence ci-dessus, A2 ne couvre pas non plus les groupes créés par un partenaire.
 
 ### 4.8 Graph sans utilisateur (voie A3)
 
@@ -218,8 +218,8 @@ Détail : [docs/research/2026-11-13-twake-matrix-side.md](research/2026-11-13-tw
 - **Une Synapse par organisation cliente** : « The control plane provisions one Synapse per tenant in our Kubernetes cluster. » ([ADR 039](https://github.com/linagora/twake-adr/blob/e0eab7fb96cec04cb04064aba3efaa2ab3cfe923/adrs/adr-039.md), acceptée ; « tenant » y désigne une organisation cliente de Twake). Inférence : une instance du bridge et un enregistrement d'application service par Synapse du commanditaire.
 - **Enregistrement lu au démarrage** : twake-chat-side-service liste son fichier dans `app_service_config_files`, Synapse ne le lit qu'au démarrage, et le jeton reste « as secret as an admin token » (`docs/deploy.md:318-336`).
 - **Comptes** : « The Synapse account is materialized by the OIDC mapping provider on first SSO connection to Twake Chat. » et « A user is not addressable in chat until they log in at least once » ([ADR 057](https://github.com/linagora/twake-adr/blob/e0eab7fb96cec04cb04064aba3efaa2ab3cfe923/adrs/adr-057.md), proposée, qui veut changer ce point). Inférence : un collaborateur ne peut se lier qu'après une première connexion à Twake Chat.
-- **Chiffrement** : twake-on-matrix crée ses groupes et ses chats directs sans chiffrement par défaut, et Synapse v1.160.0 règle `encryption_enabled_by_default_for_room_type` sur `off`. Aucune configuration Linagora lisible ne change ce réglage, mais une surcharge en production ne peut pas être exclue. D'où l'ADR 0003 : le bridge crée des salons portails non chiffrés.
-- **Précédents d'application service** : twake-harness reçoit les transactions par l'`Appservice` de matrix-bot-sdk, avec une table en mémoire (inférence : les identifiants de transaction ne sont pas persistés) ; ToM-Bridge utilise `matrix-appservice-bridge` sans relayer de messages ; twake-chat-side-service ne reçoit aucune transaction.
+- **Chiffrement** : twake-on-matrix crée ses groupes sans chiffrement par défaut (`lib/pages/new_group/states/group_privacy_state.dart:12`) et ses chats directs sans `initialState` de chiffrement (`lib/data/direct_chat/datasources_impl/direct_chat_datasource_impl.dart:50-54`) ; Synapse v1.160.0 règle `encryption_enabled_by_default_for_room_type` sur `off` (`config_documentation.md:3989-4001`). Non trouvé : une configuration Linagora lisible qui change ce réglage ; une surcharge en production ne peut donc pas être exclue. D'où l'ADR 0003 : le bridge crée des salons portails non chiffrés.
+- **Précédents d'application service** : twake-harness reçoit les transactions par l'`Appservice` de matrix-bot-sdk, avec une table `pendingTransactions` en mémoire (`src/matrix/pushes.ts:32, 114-119` ; inférence : les identifiants de transaction ne sont pas persistés) ; ToM-Bridge utilise `matrix-appservice-bridge` (`package.json:47`) sans relayer de messages (`onEvent: () => {}`, `src/bridge.ts:225`) ; twake-chat-side-service ne reçoit aucune transaction (`url: null`, `registration.example.yaml:2-3, 8-9`).
 - **Entrées HTTP** : avec les notifications de changement, le bridge reçoit trois flux entrants (les transactions du homeserver, le retour de connexion Microsoft, les notifications Graph). `docs/architecture.md` consignera chaque écart à l'ADR 068 avant que le code ne s'en serve ([AGENTS.md](../AGENTS.md)).
 
 ## 6. Bridges existants (voie B)
@@ -562,7 +562,7 @@ Toutes consultées le 2026-11-13. Date de mise à jour de la page entre parenth�
 - [Configurable token lifetimes](https://learn.microsoft.com/en-us/entra/identity-platform/configurable-token-lifetimes) (2026-06-15)
 - [Session lifetime](https://learn.microsoft.com/en-us/entra/identity/conditional-access/concept-session-lifetime) (2026-11-02)
 - [Continuous access evaluation](https://learn.microsoft.com/en-us/entra/identity-platform/app-resilience-continuous-access-evaluation) (2026-06-15)
-- [Microsoft Q&A, question 2285616](https://learn.microsoft.com/en-us/answers/questions/2285616), réponse du 2025-07-08
+- [Microsoft Q&A, question 2285616](https://learn.microsoft.com/en-us/answers/questions/2285616/how-to-create-a-one-on-one-chat-with-an-external-u), réponse du 2025-07-08
 
 **Tenants pour l'essai**
 
