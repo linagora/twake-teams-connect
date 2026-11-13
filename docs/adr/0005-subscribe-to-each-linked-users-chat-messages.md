@@ -4,9 +4,16 @@ status: proposed
 
 # The bridge receives Teams messages through one change notification subscription per linked user
 
-For each internal user with a link, the bridge keeps one Microsoft Graph subscription to `/users/{id}/chats/getAllMessages`, created with that user's delegated token and without resource data. A notification carries ids only: the bridge checks its `clientState`, writes it to its inbox, answers within three seconds, then reads the message with a GET. Microsoft allows an app to poll a Teams resource "once per day" and treats more frequent polling as a violation of the Microsoft APIs Terms of Use, which rules out ADR 0002; ADR 068, too, polls a product only when it offers no webhook. The cost: a public HTTPS endpoint, a renewal of every subscription within three days, answers to the `reauthorizationRequired` and `subscriptionRemoved` lifecycle events, and, since Teams has no `missed` event, a catch-up read bounded by date after an outage or a lost subscription, with a reconciliation pass at most once a day. Two hundred links take 200 of the 10,000 Teams subscriptions a tenant shares among all its apps. Whether the subscription reports a partner's messages is undocumented: the manual run of Lot 0 tests it, with the per-chat subscription below as the fallback.
+For each internal user with a link, the bridge keeps one Microsoft Graph subscription to `/users/{id}/chats/getAllMessages`, created with that user's delegated token and without resource data. Microsoft allows an app to poll a Teams resource "once per day" and treats more frequent polling as a violation of the Microsoft APIs Terms of Use, which rules out ADR 0002; ADR 068, too, polls a product only when it offers no webhook. Whether the subscription reports a partner's messages is undocumented: the manual run of Lot 0 tests it, with the per-chat subscription below as the fallback.
 
 Supersedes [ADR 0002](0002-poll-each-linked-users-chats.md).
+
+## Consequences
+
+- A notification carries ids only: the bridge checks its `clientState`, writes it to its inbox, answers within three seconds, then reads the message with a GET.
+- The bridge exposes a public HTTPS endpoint, renews every subscription within three days and answers the `reauthorizationRequired` and `subscriptionRemoved` lifecycle events.
+- Teams has no `missed` event, so after an outage or a lost subscription the bridge catches up with a read bounded by date, with a reconciliation pass at most once a day.
+- Two hundred links take 200 of the 10,000 Teams subscriptions a tenant shares among all its apps.
 
 ## Considered Options
 
