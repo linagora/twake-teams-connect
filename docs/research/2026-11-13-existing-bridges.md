@@ -1,8 +1,8 @@
 # Existing Matrix–Teams bridges (option B)
 
-Read on 2026-11-13: code on each default branch, GitHub metadata, one Microsoft Learn page. Nothing was run against a tenant, and no independent audit of any bridge was found. "Inference" marks a reading no source states. This file feeds the option B part of `docs/feasibility.md`.
+Read on 2026-11-13: code on each default branch, GitHub metadata, one Microsoft Learn page, one Element documentation page. Nothing was run against a tenant, and no independent audit of any bridge was found. "Inference" marks a reading no source states. This file feeds the option B part of `docs/feasibility.md`.
 
-No official bridge exists: none in the mautrix, matrix-org or element-hq organizations, and Element's Teams bridge is proprietary.
+No Teams bridge is published in the mautrix, matrix-org or element-hq GitHub organizations. Element documents one for Element Server Suite Classic ([Setting Up the Teams Bridge](https://docs.element.io/latest/element-server-suite-classic/integrations/setting-up-the-teams-bridge/), undated), with an Entra app the customer registers and "Grant admin consent". Not found: its source code and licence.
 
 | Bridge | Licence | Created | Last push | Commits since 2026-08-13 | Contributors | Stars | Tests, CI | README status |
 |---|---|---|---|---|---|---|---|---|
