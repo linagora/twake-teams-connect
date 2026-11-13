@@ -40,3 +40,17 @@ A step that needs an admin consent, a licence, a test account or a second tenant
 - Comments explain a why or a constraint the code cannot show.
 - `LICENSE` comes once the dependencies are checked against AGPL-3.0 and LINAGORA has validated the licence.
 - From Lot 1 on, run the repository's check (`npm run check` under ADR 068) before pushing and paste its result.
+
+## Agent skills
+
+### Issue tracker
+
+Issues and specs live in GitHub Issues on `linagora/twake-teams-connect`, through `gh`. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+The five default labels: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context: `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/agents/domain.md`.
