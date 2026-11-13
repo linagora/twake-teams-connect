@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: superseded by ADR-0005
 ---
 
 # The bridge receives Teams messages by polling each linked user's chats
