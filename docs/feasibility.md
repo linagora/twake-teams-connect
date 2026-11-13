@@ -481,14 +481,14 @@ Attendu : `201 Created`. Ensuite :
 
 Les interfaces internes de Teams ne sont pas une alternative : elles restent une piste de recherche (§12).
 
-**Décision prise le 2026-11-13** : l'ADR 0005, proposée, remplace l'ADR 0002 par la réception par notifications. La spec #1 et les tickets qui reposent sur le polling seront révisés après l'essai. Le Lot 1 ne démarre qu'après l'essai et l'acceptation de cette recommandation.
+**Décision prise le 2026-11-13** : l'ADR 0005, proposée, remplace l'ADR 0002 par la réception par notifications. La spec #1 et les tickets qui reposent sur le polling seront révisés après l'essai. Le Lot 1 ne démarre qu'après l'essai et l'acceptation de cette recommandation. La recommandation provisoire est acceptée le même jour ; la recommandation finale reste à accepter après l'essai.
 
 ## 11. Actions attendues de l'utilisateur
 
 **Décisions**
 
 1. Accepter ou amender la recommandation provisoire (§10), puis la recommandation finale après l'essai.
-2. Choisir où tourne le récepteur de notifications de l'essai (§8.2, point 5). Il est écrit, hors du dépôt : un script Node.js sans dépendance, `graph-receiver.mjs`, qui écoute sur `127.0.0.1`. Le lancer par `CLIENT_STATE='<clientState de l'étape 2>' PORT=8787 node graph-receiver.mjs`, l'exposer par un tunnel HTTPS temporaire vers ce port, et donner `https://<tunnel>/notifications` comme `notificationUrl` ; `https://<tunnel>/lifecycle` ne sert qu'à un abonnement de plus d'une heure.
+2. Choisir où tourne le récepteur de notifications de l'essai (§8.2, point 5). Il est écrit, hors du dépôt : un script Node.js sans dépendance, `graph-receiver.mjs`, qui écoute sur `127.0.0.1`. Le lancer par `CLIENT_STATE='<clientState de l'étape 2>' PORT=8787 node graph-receiver.mjs`, l'exposer par un tunnel HTTPS temporaire vers ce port, et donner `https://<tunnel>/notifications` comme `notificationUrl` ; `https://<tunnel>/lifecycle` ne sert qu'à un abonnement de plus d'une heure. Choix du 2026-11-13 : une machine de test, derrière un proxy HTTPS, plutôt qu'un tunnel.
 3. Obtenir l'accord écrit du commanditaire au titre de la clause 3(b)(3) des conditions d'utilisation des API Microsoft, soumettre à son délégué à la protection des données la copie des messages des partenaires dans Twake Chat, et faire lire par un juriste la portée du paragraphe 14(b) des engagements européens pour le bridge (§4.13).
 
 **Tenant de test (Linagora)**
@@ -499,7 +499,7 @@ Les interfaces internes de Teams ne sont pas une alternative : elles restent une
 
 **Tenant partenaire (créé par Linagora)**
 
-7. Créer le tenant, indépendant du tenant de test, et le compte P, sous une licence qui inclut Teams, connecté une fois à Teams. Trois façons de l'obtenir (§4.11) :
+7. Créer le tenant, indépendant du tenant de test, et le compte P, sous une licence qui inclut Teams, connecté une fois à Teams. Trois façons de l'obtenir (§4.11) ; la première est retenue le 2026-11-13 :
    - un abonnement payant d'une licence : le tenant de test n'a pas à autoriser les tenants d'essai, et le tenant ne dépend pas de la durée d'un essai ;
    - un essai gratuit de Microsoft 365 Business Basic, Standard ou Premium : il demande le réglage des tenants d'essai (action 5) et expire au bout de 30 jours ;
    - un bac à sable du Microsoft 365 Developer Program, si Linagora y est éligible : 25 comptes avec Teams pendant 90 jours au plus, avec le même réglage, par inférence.
