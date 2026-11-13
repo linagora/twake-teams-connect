@@ -21,4 +21,4 @@ If the concept you need isn't in the glossary yet, that's a signal: either you'r
 
 If your output contradicts an existing ADR, surface it explicitly rather than silently overriding:
 
-> _Contradicts ADR 0002 (poll each linked user's chats), but worth reopening because…_
+> _Contradicts ADR 0003 (unencrypted portal rooms created by the bridge), but worth reopening because…_
