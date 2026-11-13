@@ -225,21 +225,25 @@ Détail : [docs/research/2026-11-13-twake-matrix-side.md](research/2026-11-13-tw
 
 ## 6. Bridges existants (voie B)
 
-Détail : [docs/research/2026-11-13-existing-bridges.md](research/2026-11-13-existing-bridges.md). Aucun n'a été exécuté contre un tenant, et aucun audit indépendant n'a été trouvé. Aucun bridge officiel n'existe dans les organisations mautrix, matrix-org ou element-hq, et le bridge Teams d'Element est propriétaire.
+Détail : [docs/research/2026-11-13-existing-bridges.md](research/2026-11-13-existing-bridges.md). Aucun n'a été exécuté contre un tenant. Non trouvé : un audit indépendant de l'un d'eux. Aucun bridge Teams n'est publié dans les organisations GitHub mautrix, matrix-org ou element-hq.
 
-| Bridge | Licence | Dernier push | État | Limite pour ce projet |
-|---|---|---|---|---|
-| [YourSandwich/mautrix-teams](https://github.com/YourSandwich/mautrix-teams) | AGPL-3.0-or-later | 2026-11-13 | « Functional », 247 tests, CI verte, un seul mainteneur | Interfaces internes, identifiant client de Microsoft, partenaires hors périmètre |
-| [ionutrohonel/mautrix-teams](https://github.com/ionutrohonel/mautrix-teams) | AGPL-3.0 | 2026-03-18 | « # init » | Graph sans utilisateur (`client_credentials`) |
-| [gekiclaws/matrix-teams](https://github.com/gekiclaws/matrix-teams) et sa copie [beeper/teams](https://github.com/beeper/teams) | AGPL-3.0 | 2026-09-02 ; copie 2026-09-16 | « experimental » | Teams grand public (teams.live.com) seulement |
-| [palpo-im/matrix-bridge-teams](https://github.com/palpo-im/matrix-bridge-teams) | Apache-2.0 | 2026-03-18 | Squelette, CI en échec | Inachevé |
-| [neilsb/mx-puppet-teams](https://github.com/neilsb/mx-puppet-teams) | Apache-2.0 | 2022-04-21 | « no longer being updated » | Abandonné |
-| [matterbridge](https://github.com/matterbridge-org/matterbridge) | AGPL-3.0 | 2026-10-24 | Relais maintenu | Canaux d'équipe seulement |
+Element documente un bridge Teams pour Element Server Suite Classic ([Setting Up the Teams Bridge](https://docs.element.io/latest/element-server-suite-classic/integrations/setting-up-the-teams-bridge/), non daté) : une application Entra enregistrée par le client, avec un secret, des permissions déléguées (dont `ChatMessage.Send` et `offline_access`) et d'application (dont `Chat.Read.All`), puis « Grant admin consent » ; un compte Teams sert de « bot » « to send messages on behalf of Matrix users » ; la configuration désigne des équipes Teams (`teams_bridged_groups`). Non trouvé : son code source et sa licence. Faute de code public, il reste hors de l'audit des bridges Open Source que demande le PRD (Lot 0, action 3).
+
+Code lu le 2026-11-13 aux commits suivants, auxquels valent les références `fichier:ligne` : YourSandwich `d4bd9b8`, ionutrohonel `6308061`, gekiclaws `657a759`, beeper `f6007a4`, palpo-im `673adab`, neilsb `f58d76d`, matterbridge `ef72d19`.
+
+| Bridge | Licence | Dernier push | État | Authentification | Limite pour ce projet |
+|---|---|---|---|---|---|
+| [YourSandwich/mautrix-teams](https://github.com/YourSandwich/mautrix-teams) | AGPL-3.0-or-later | 2026-11-13 | « Functional », 247 tests, CI verte, un seul mainteneur | Code d'appareil, avec un identifiant client de Microsoft (ci-dessous) | Interfaces internes, identifiant client de Microsoft, partenaires hors périmètre |
+| [ionutrohonel/mautrix-teams](https://github.com/ionutrohonel/mautrix-teams) | AGPL-3.0 | 2026-03-18 | « # init » | `client_credentials`, avec l'application de l'exploitant (`pkg/teamsconnector/graph.go:63`, `pkg/teamsconnector/config.go:13-15`) | Graph sans utilisateur (§4.8) |
+| [gekiclaws/matrix-teams](https://github.com/gekiclaws/matrix-teams) et sa copie [beeper/teams](https://github.com/beeper/teams) | AGPL-3.0 | 2026-09-02 ; copie 2026-09-16 | « experimental » | Code d'appareil seulement (`pkg/connector/connector.go:66`), avec l'identifiant de « Microsoft's native public client registration » (`internal/teams/auth/device_code.go:21-25`) ; la copie garde ces fichiers | Teams grand public (teams.live.com) seulement |
+| [palpo-im/matrix-bridge-teams](https://github.com/palpo-im/matrix-bridge-teams) | Apache-2.0 | 2026-03-18 | Squelette, CI en échec | Code d'autorisation, avec l'application de l'exploitant (`src/teams/oauth.rs:73`) ; son README demande des permissions d'application et « Grant admin consent » (`README.md:125-131`) | Inachevé |
+| [neilsb/mx-puppet-teams](https://github.com/neilsb/mx-puppet-teams) | Apache-2.0 | 2022-04-21 | « no longer being updated » | Code d'autorisation par redirection, avec l'application Azure de l'exploitant (`src/index.ts:115`, `src/auth/auth-provider.ts:112`) | Abandonné |
+| [matterbridge](https://github.com/matterbridge-org/matterbridge) | AGPL-3.0 | 2026-10-24 | Relais maintenu | Code d'appareil, avec l'application Azure de l'exploitant (`bridge/msteams/msteams.go:46`) ; consentement administrateur selon sa documentation (`docs/protocols/msteams/account.md:75`) | Canaux d'équipe seulement |
 
 **YourSandwich/mautrix-teams**, le seul candidat qui envoie et reçoit des chats de comptes professionnels :
 
-- Connexion par code d'appareil avec l'identifiant client `1fec8e78-bce4-4aaf-ab1b-5451cc387264`, commenté « OAuth client IDs owned by Microsoft for the Teams web client » (`pkg/msteams/auth.go:31-34`) ; la page Microsoft `tab-sso-register-aad` (2026-11-03) le liste comme « Teams desktop, mobile ». Son README met en avant l'absence de « Azure app registration, tenant admin consent » (`README.md:6-10`).
-- Interfaces internes de Teams, pas Graph : envoi par `chatsvc` avec un jeton Skype, réception par Trouter, en-têtes de clients Microsoft (`SkypeOfficialClient`, `TeamsCDL`). Sa propre documentation prévient : « Any path, header or field can change or disappear without notice. »
+- Connexion par code d'appareil (`StartDeviceCode` et `PollDeviceCode`, `pkg/msteams/auth.go:605-731`) avec l'identifiant client `1fec8e78-bce4-4aaf-ab1b-5451cc387264`, commenté « OAuth client IDs owned by Microsoft for the Teams web client » (`pkg/msteams/auth.go:31-34`) ; la page Microsoft [Register Tab with Microsoft Entra ID](https://learn.microsoft.com/en-us/microsoftteams/platform/tabs/how-to/authentication/tab-sso-register-aad) (2026-11-03) le range parmi les « Microsoft 365 client application », comme « Teams desktop, mobile ». Son README met en avant l'absence de « Azure app registration, tenant admin consent » (`README.md:7-8`).
+- Interfaces internes de Teams pour les messages : envoi par `chatsvc` avec un jeton Skype, réception par Trouter (`pkg/msteams/client.go:31-34`), en-têtes de clients Microsoft (`SkypeOfficialClient`, `client.go:41` ; `TeamsCDL`, `pkg/msteams/trouter.go:232`). Graph n'y sert qu'à la présence, aux réponses automatiques et aux fichiers (`pkg/msteams/status.go:39, 99`, `pkg/msteams/messages.go:801`). Sa propre documentation prévient : « Any path, header or field can change or disappear without notice » (`docs/openapi/README.md:14-15`).
 - « Guest / federated / external tenant access (out of scope for v1) » (`ROADMAP.md:93`).
 - **Écarté.** Il contredit la section Security d'AGENTS.md : flux non consenti par l'administrateur du tenant, interfaces non documentées comme base. Inférence : il heurte aussi les clauses 2(b), 3(b)(8) et la surveillance de l'« application impersonation » (§4.13), et un tenant qui bloque le code d'appareil, comme Microsoft le recommande, lui ferme la porte (§4.12).
 
@@ -549,6 +553,7 @@ Toutes consultées le 2026-11-13. Date de mise à jour de la page entre parenth�
 - [Receive all chat messages](https://learn.microsoft.com/en-us/microsoftteams/platform/agents-in-teams/enable-receive-all-chat-messages) (2026-10-28)
 - [Send proactive messages](https://learn.microsoft.com/en-us/microsoftteams/platform/bots/how-to/conversations/send-proactive-messages) (2026-10-13)
 - [App permissions](https://learn.microsoft.com/en-us/microsoftteams/app-permissions) (2026-05-22)
+- [Register Tab with Microsoft Entra ID](https://learn.microsoft.com/en-us/microsoftteams/platform/tabs/how-to/authentication/tab-sso-register-aad) (2026-11-03)
 - [Export Teams content](https://learn.microsoft.com/en-us/microsoftteams/export-teams-content) (2026-08-18)
 - [Manage external meetings and chat](https://learn.microsoft.com/en-us/microsoftteams/trusted-organizations-external-meetings-chat) (2026-08-07)
 - [Teams admin roles](https://learn.microsoft.com/en-us/microsoftteams/using-admin-roles) (2026-07-28)
@@ -582,4 +587,7 @@ Toutes consultées le 2026-11-13. Date de mise à jour de la page entre parenth�
 - [ADR 039](https://github.com/linagora/twake-adr/blob/e0eab7fb96cec04cb04064aba3efaa2ab3cfe923/adrs/adr-039.md), [ADR 057](https://github.com/linagora/twake-adr/blob/e0eab7fb96cec04cb04064aba3efaa2ab3cfe923/adrs/adr-057.md), [ADR 068](https://github.com/linagora/twake-adr/blob/e0eab7fb96cec04cb04064aba3efaa2ab3cfe923/adrs/adr-068.md), au commit `e0eab7f`
 - Dépôts lus à leur tête de branche par défaut : [twake-on-matrix](https://github.com/linagora/twake-on-matrix) `f2244d4`, [twake-chat-side-service](https://github.com/linagora/twake-chat-side-service) `a80e692`, [ToM-Bridge](https://github.com/linagora/ToM-Bridge) `7307dcc`, [twake-harness](https://github.com/linagora/twake-harness) `5908a1b`
 
-**Bridges existants** : liens du §6, lus à leur branche par défaut ; détail dans [docs/research/2026-11-13-existing-bridges.md](research/2026-11-13-existing-bridges.md).
+**Bridges existants**
+
+- Dépôts du §6, lus à leur tête de branche par défaut aux commits qu'il cite ; détail dans [docs/research/2026-11-13-existing-bridges.md](research/2026-11-13-existing-bridges.md).
+- [Element, Setting Up the Teams Bridge](https://docs.element.io/latest/element-server-suite-classic/integrations/setting-up-the-teams-bridge/), non daté
