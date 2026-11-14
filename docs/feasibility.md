@@ -1,6 +1,6 @@
 # Étude de faisabilité (Lot 0)
 
-**Statut : essai fait, recommandation finale à accepter.** L'essai manuel sur deux tenants (§8) a eu lieu le 2026-11-14 ; ses résultats sont au §8.4. La recommandation finale (§10) attend l'acceptation de l'utilisateur. Ticket : [#2](https://github.com/linagora/twake-teams-connect/issues/2).
+**Statut : recommandation acceptée pour la migration, essai d'un compte invité à faire.** L'essai manuel sur deux tenants (§8) a eu lieu le 2026-11-14 ; ses résultats sont au §8.4. Le même jour, l'utilisateur a accepté la recommandation finale (§10) pour la phase de migration, ce qui ouvre le Lot 1, et retenu pour l'après-licence l'essai d'un compte invité (§4.14). Ticket : [#2](https://github.com/linagora/twake-teams-connect/issues/2).
 
 **Sources.** Toutes ont été consultées le 2026-11-13, sauf mention d'une lecture le 2026-11-14. Un fait observé pendant l'essai renvoie au §8.4. La date entre parenthèses après un lien est celle de la dernière mise à jour de la page ; pour une page Microsoft Learn, c'est sa métadonnée `updated_at`. « Inférence » marque une lecture qu'aucune source n'énonce ; « non trouvé », un fait cherché sans succès. Le détail des recherches est dans [docs/research/](research/), et l'annexe A reprend toutes les sources.
 
@@ -8,15 +8,15 @@
 
 ## 1. Synthèse
 
-- **Voie recommandée : A1**, Microsoft Graph en délégué. Le bridge agit avec le compte Teams de chaque collaborateur lié ([ADR 0001](adr/0001-act-through-each-internal-users-teams-account.md)). C'est la seule voie documentée qui envoie un message au nom de la personne, en 1:1 comme en groupe, et l'essai du 2026-11-14 l'a vérifiée entre deux tenants indépendants (§8.4).
-- **La réception doit passer par des notifications de changement, pas par une interrogation périodique.** Microsoft limite le polling à une fois par jour, et le classe au-delà comme une violation des conditions d'utilisation de ses API (§4.3). L'[ADR 0005](adr/0005-subscribe-to-each-linked-users-chat-messages.md), proposée, remplace donc l'[ADR 0002](adr/0002-poll-each-linked-users-chats.md), qui interrogeait chaque liaison toutes les quelques secondes. La spec [#1](https://github.com/linagora/twake-teams-connect/issues/1) et les tickets qui reposent sur ce polling seront révisés une fois la recommandation finale acceptée.
+- **Voie recommandée pendant la migration : A1**, Microsoft Graph en délégué, acceptée le 2026-11-14. Le bridge agit avec le compte Teams de chaque collaborateur lié, tant que celui-ci garde sa licence ([ADR 0001](adr/0001-act-through-each-internal-users-teams-account.md)). C'est la seule voie documentée qui envoie un message au nom de la personne, en 1:1 comme en groupe, et l'essai du 2026-11-14 l'a vérifiée entre deux tenants indépendants (§8.4).
+- **La réception doit passer par des notifications de changement, pas par une interrogation périodique.** Microsoft limite le polling à une fois par jour, et le classe au-delà comme une violation des conditions d'utilisation de ses API (§4.3). L'[ADR 0005](adr/0005-subscribe-to-each-linked-users-chat-messages.md), acceptée le 2026-11-14, remplace donc l'[ADR 0002](adr/0002-poll-each-linked-users-chats.md), qui interrogeait chaque liaison toutes les quelques secondes. La spec [#1](https://github.com/linagora/twake-teams-connect/issues/1) et les tickets qui reposent sur ce polling sont à réviser avant le Lot 1.
 - **L'essai a tranché ce que la documentation taisait** sur l'envoi, la lecture et les notifications en délégué dans un chat avec un partenaire (§8.4). Depuis le tenant de test, X a créé le 1:1 et un groupe avec P, y a envoyé et lu des messages, et son abonnement a signalé chaque message en moins d'une seconde, y compris dans un groupe créé par P.
 - **La limite documentée des groupes créés par un partenaire ne s'est pas vérifiée.** Selon Microsoft, Graph ne liste les membres d'un chat de groupe que depuis le tenant de l'utilisateur qui l'a créé ; X a pourtant listé ceux du groupe créé par P (§4.5). Ce résultat, contraire à la documentation, peut changer : si Graph refuse un jour cette liste, elle devient `UNSUPPORTED` sans arrêter les messages (§10).
 - **Get user ne trouve pas un partenaire par son adresse e-mail** : `404` depuis le tenant de test (E7), et aucune autre recherche n'est documentée (§4.6). Le bridge atteint un partenaire par les identifiants lus dans un chat existant, comme le prévoit le ticket [#13](https://github.com/linagora/twake-teams-connect/issues/13).
 - **Les autres voies sont écartées.** Un bot Teams (A2) ne peut pas entrer dans un 1:1 avec un partenaire et parle en son propre nom. Graph sans utilisateur (A3) n'envoie de message que pour une migration. Le seul bridge existant qui traite les comptes professionnels (B) repose sur des interfaces Teams non documentées et sur l'identifiant client de Microsoft.
 - **Les engagements européens de Microsoft n'ouvrent pas les chats Teams à un concurrent** : la Commission a refusé une interopérabilité de message à message. Ils garantissent en revanche l'export des données Teams d'un client de l'EEE, dont la portée pour le bridge demande une lecture juridique (§4.13).
 - **Après le retrait de sa licence, un collaborateur n'a plus de voie documentée sans action du partenaire** (§4.14). Azure Communication Services se limite aux réunions, le chat par simple adresse e-mail n'est pas sorti, Teams Free exige un compte Microsoft personnel, et un bot installé chez le partenaire lui fait écrire au bot, pas à la personne. La voie la plus proche est un compte invité dans chaque tenant partenaire, sans licence, où le partenaire voit la personne ; Microsoft ne documente pas qu'un invité se serve des API de chat de Graph.
-- **Coût** : une licence Teams par collaborateur lié ; les API Teams ne sont plus facturées à l'appel depuis le 25 août 2025 (§4.11).
+- **Coût** : une licence Teams par collaborateur lié, celle qu'il garde pendant la migration ; les API Teams ne sont plus facturées à l'appel depuis le 25 août 2025 (§4.11).
 - **Décisions et actions attendues de l'utilisateur** : §11.
 
 | Périmètre | Recommandation | Essai du 2026-11-14 (§8.4) |
@@ -26,7 +26,7 @@
 | Chats de groupe créés par un partenaire | A (A1) | E5 passe, liste des membres comprise, contre la documentation |
 | Premier chat avec un partenaire jamais vu | `UNSUPPORTED` (ticket [#13](https://github.com/linagora/twake-teams-connect/issues/13)) | E7 échoue : Get user ne trouve pas son adresse |
 | Tenants partenaires | A (A1) | Passe entre deux tenants indépendants ; à confirmer au Lot 4 avec le tenant du commanditaire |
-| Après le retrait des licences Teams | C sans action du partenaire ; compte invité, voie la plus proche (§4.14) ; le Lot 5 décide | Sans objet |
+| Après le retrait des licences Teams | C sans action du partenaire ; compte invité, voie la plus proche (§4.14) ; le Lot 5 décide | Hors de cet essai ; essai d'un compte invité à faire |
 
 ## 2. Périmètre et méthode
 
@@ -38,12 +38,12 @@
 
 | Voie | Principe | Statut |
 |---|---|---|
-| A1 | Graph délégué : le bridge agit avec le jeton de chaque collaborateur lié | Recommandée ; essai passé le 2026-11-14 (§8.4) |
+| A1 | Graph délégué : le bridge agit avec le jeton de chaque collaborateur lié | Acceptée le 2026-11-14 pour la migration ; essai passé le même jour (§8.4) |
 | A2 | Bot Teams : une application Teams installée dans les chats | Écartée comme base (§4.7) |
 | A3 | Graph sans utilisateur : permissions d'application | Écartée (§4.8) |
 | B | Bridge Matrix–Teams existant | Écartée (§6) |
 | Recherche | Interfaces internes des clients Teams | Hors socle (§12) |
-| Après-licence | Sans compte Microsoft ni licence : ACS, chat par adresse e-mail, Teams Free, bot chez le partenaire, compte invité | Aucune sans action du partenaire ; compte invité, voie la plus proche (§4.14) |
+| Après-licence | Sans compte Microsoft ni licence : ACS, chat par adresse e-mail, Teams Free, bot chez le partenaire, compte invité | Aucune sans action du partenaire ; compte invité, voie la plus proche, à essayer (§4.14) |
 
 ## 4. Faits Microsoft
 
@@ -514,7 +514,7 @@ Verdicts : PASS, FAIL ou BLOCKED ; « Sans objet » pour une étape conditionnel
 
 ## 10. Recommandation
 
-**Recommandation finale : A (voie A1)**, avec une réception par notifications de changement déléguées au niveau de chaque collaborateur lié. L'essai du 2026-11-14 remplit les conditions que posait la recommandation provisoire (§8.4). Il est passé par Graph Explorer : l'application du bridge rejoue les scénarios au Lot 4 (ticket [#24](https://github.com/linagora/twake-teams-connect/issues/24)). Par périmètre :
+**Recommandation finale pour la migration : A (voie A1)**, pour chaque collaborateur lié qui garde sa licence Teams, avec une réception par notifications de changement déléguées au niveau de chacun. L'essai du 2026-11-14 remplit les conditions que posait la recommandation provisoire (§8.4). Il est passé par Graph Explorer : l'application du bridge rejoue les scénarios au Lot 4 (ticket [#24](https://github.com/linagora/twake-teams-connect/issues/24)). Par périmètre :
 
 - **Chats 1:1 avec un partenaire.** A : E1, E2, E3 et E6 passent.
 - **Chats de groupe créés par un collaborateur.** A : E4 et E6 passent.
@@ -534,13 +534,15 @@ Les interfaces internes de Teams ne sont pas une alternative : elles restent une
 
 **Décision prise le 2026-11-13** : l'ADR 0005, proposée, remplace l'ADR 0002 par la réception par notifications ; la recommandation provisoire est acceptée le même jour.
 
-**À décider** : l'utilisateur accepte ou amende cette recommandation finale. Le Lot 1 ne démarre qu'après cette acceptation ; la spec #1 et les tickets qui reposent sur le polling sont révisés ensuite.
+**Décisions prises le 2026-11-14** : l'utilisateur accepte la recommandation finale pour la phase de migration, ce qui ouvre le Lot 1 sur A1 et fait passer les ADR 0001 et 0005 à « acceptée ». Pour l'après-licence, l'essai d'un compte invité dans le tenant de test est retenu : il dira si Graph laisse un invité sans licence créer un chat, y envoyer, y lire et s'y abonner en délégué (§4.14).
+
+**Suite** : la spec #1 et les tickets qui reposent sur le polling sont à réviser avant le Lot 1. Le résultat de l'essai du compte invité s'ajoutera aux §7 et §8, et le Lot 5 décide de l'après-licence.
 
 ## 11. Actions attendues de l'utilisateur
 
 **Décisions**
 
-1. Accepter ou amender la recommandation finale (§10). La recommandation provisoire est acceptée le 2026-11-13.
+1. Accepter ou amender la recommandation finale (§10). La recommandation provisoire est acceptée le 2026-11-13, la finale le 2026-11-14 pour la phase de migration.
 2. Choisir où tourne le récepteur de notifications de l'essai (§8.2, point 5). Il est écrit, hors du dépôt : un script Node.js sans dépendance, `graph-receiver.mjs`, qui écoute sur `127.0.0.1`. Le lancer par `CLIENT_STATE='<clientState de l'étape 2>' PORT=8787 node graph-receiver.mjs`, l'exposer par un tunnel HTTPS temporaire vers ce port, et donner `https://<tunnel>/notifications` comme `notificationUrl` ; `https://<tunnel>/lifecycle` ne sert qu'à un abonnement de plus d'une heure. Choix du 2026-11-13 : une machine de test, derrière un proxy HTTPS, plutôt qu'un tunnel. Fait ; retiré après l'essai, le 2026-11-14.
 3. Obtenir l'accord écrit du commanditaire au titre de la clause 3(b)(3) des conditions d'utilisation des API Microsoft, soumettre à son délégué à la protection des données la copie des messages des partenaires dans Twake Chat, et faire lire par un juriste la portée du paragraphe 14(b) des engagements européens pour le bridge (§4.13). Pour l'après-licence, demander aussi à Microsoft si les clauses 3(b)(13) et 3(b)(14) visent un relais par compte invité (§4.14).
 
