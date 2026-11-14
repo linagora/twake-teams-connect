@@ -1,10 +1,10 @@
 ---
-status: proposed
+status: accepted
 ---
 
 # The bridge receives Teams messages through one change notification subscription per linked user
 
-For each internal user with a link, the bridge keeps one Microsoft Graph subscription to `/users/{id}/chats/getAllMessages`, created with that user's delegated token and without resource data. Microsoft allows an app to poll a Teams resource "once per day" and treats more frequent polling as a violation of the Microsoft APIs Terms of Use, which rules out ADR 0002; ADR 068, too, polls a product only when it offers no webhook. Whether the subscription reports a partner's messages is undocumented: the manual run of Lot 0 tests it, with the per-chat subscription below as the fallback.
+For each internal user with a link, the bridge keeps one Microsoft Graph subscription to `/users/{id}/chats/getAllMessages`, created with that user's delegated token and without resource data. Microsoft allows an app to poll a Teams resource "once per day" and treats more frequent polling as a violation of the Microsoft APIs Terms of Use, which rules out ADR 0002; ADR 068, too, polls a product only when it offers no webhook. Whether the subscription reports a partner's messages is undocumented; the manual run of Lot 0 saw it report each of them on 2026-11-14, in a 1:1 and in two groups, one of them created by the partner ([feasibility study](../feasibility.md), §8.4).
 
 Supersedes [ADR 0002](0002-poll-each-linked-users-chats.md).
 
@@ -18,7 +18,7 @@ Supersedes [ADR 0002](0002-poll-each-linked-users-chats.md).
 ## Considered Options
 
 - Polling each link's chats every few seconds (ADR 0002): it catches up after an outage on its own, but Microsoft's polling requirements forbid it beyond once a day.
-- One subscription per chat on `/chats/{id}/messages`: it needs a new subscription for every chat and a way to learn about new chats, counts once per chat against the tenant's quota, and Microsoft's pages contradict each other on updating and deleting it in delegated mode. It stays the fallback the manual run tests if the per-user subscription fails.
+- One subscription per chat on `/chats/{id}/messages`: it needs a new subscription for every chat and a way to learn about new chats, counts once per chat against the tenant's quota, and Microsoft's pages contradict each other on updating and deleting it in delegated mode. It stays the fallback if the per-user subscription fails.
 - Notifications with resource data: no GET per message, at the price of an encryption certificate, decryption in the bridge and message bodies on the webhook path. Lot 5 weighs it for 200 users.
 - One application subscription on `/chats/getAllMessages`: a single subscription for the tenant, but it reads every chat in the tenant, beyond the users who made a link.
 
