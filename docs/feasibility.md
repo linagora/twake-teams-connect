@@ -15,6 +15,7 @@
 - **Get user ne trouve pas un partenaire par son adresse e-mail** : `404` depuis le tenant de test (E7), et aucune autre recherche n'est documentée (§4.6). Le bridge atteint un partenaire par les identifiants lus dans un chat existant, comme le prévoit le ticket [#13](https://github.com/linagora/twake-teams-connect/issues/13).
 - **Les autres voies sont écartées.** Un bot Teams (A2) ne peut pas entrer dans un 1:1 avec un partenaire et parle en son propre nom. Graph sans utilisateur (A3) n'envoie de message que pour une migration. Le seul bridge existant qui traite les comptes professionnels (B) repose sur des interfaces Teams non documentées et sur l'identifiant client de Microsoft.
 - **Les engagements européens de Microsoft n'ouvrent pas les chats Teams à un concurrent** : la Commission a refusé une interopérabilité de message à message. Ils garantissent en revanche l'export des données Teams d'un client de l'EEE, dont la portée pour le bridge demande une lecture juridique (§4.13).
+- **Après le retrait de sa licence, un collaborateur n'a plus de voie documentée sans action du partenaire** (§4.14). Azure Communication Services se limite aux réunions, le chat par simple adresse e-mail n'est pas sorti, Teams Free exige un compte Microsoft personnel, et un bot installé chez le partenaire lui fait écrire au bot, pas à la personne. La voie la plus proche est un compte invité dans chaque tenant partenaire, sans licence, où le partenaire voit la personne ; Microsoft ne documente pas qu'un invité se serve des API de chat de Graph.
 - **Coût** : une licence Teams par collaborateur lié ; les API Teams ne sont plus facturées à l'appel depuis le 25 août 2025 (§4.11).
 - **Décisions et actions attendues de l'utilisateur** : §11.
 
@@ -25,7 +26,7 @@
 | Chats de groupe créés par un partenaire | A (A1) | E5 passe, liste des membres comprise, contre la documentation |
 | Premier chat avec un partenaire jamais vu | `UNSUPPORTED` (ticket [#13](https://github.com/linagora/twake-teams-connect/issues/13)) | E7 échoue : Get user ne trouve pas son adresse |
 | Tenants partenaires | A (A1) | Passe entre deux tenants indépendants ; à confirmer au Lot 4 avec le tenant du commanditaire |
-| Suppression future des licences Teams | C, signal précoce ; le Lot 5 décide | Sans objet |
+| Après le retrait des licences Teams | C sans action du partenaire ; compte invité, voie la plus proche (§4.14) ; le Lot 5 décide | Sans objet |
 
 ## 2. Périmètre et méthode
 
@@ -42,6 +43,7 @@
 | A3 | Graph sans utilisateur : permissions d'application | Écartée (§4.8) |
 | B | Bridge Matrix–Teams existant | Écartée (§6) |
 | Recherche | Interfaces internes des clients Teams | Hors socle (§12) |
+| Après-licence | Sans compte Microsoft ni licence : ACS, chat par adresse e-mail, Teams Free, bot chez le partenaire, compte invité | Aucune sans action du partenaire ; compte invité, voie la plus proche (§4.14) |
 
 ## 4. Faits Microsoft
 
@@ -216,6 +218,20 @@ Conséquences pour A1, par inférence :
 - Les messages des partenaires sont copiés dans la Synapse du commanditaire. L'[ADR 039](https://github.com/linagora/twake-adr/blob/e0eab7fb96cec04cb04064aba3efaa2ab3cfe923/adrs/adr-039.md) dit d'un transfert comparable par la fédération Matrix : « Product and legal decision, not infra. » La question relève du délégué à la protection des données du commanditaire.
 - Les engagements n'ouvrent ni l'envoi dans Teams ni un relais en temps réel. Le bridge reste soumis aux conditions ordinaires, dont la règle du polling (§4.3) ; l'ADR 0005 n'en dépend pas.
 - Le paragraphe 14(b) vise l'usage des données Teams en parallèle d'une messagerie concurrente, ce que fait le bridge en lecture. Savoir si ses lectures déléguées relèvent des Data Export APIs, et ce que cela change aux limites des conditions d'utilisation, demande une lecture juridique, à mener avec l'accord du 3(b)(3).
+
+### 4.14 Personnes sans compte Microsoft ni licence
+
+Lu le 2026-11-14 ; détail et toutes les sources : [docs/research/2026-11-14-people-without-a-teams-licence.md](research/2026-11-14-people-without-a-teams-licence.md). La question vient de l'après-migration : un collaborateur dont la licence Teams est retirée n'a plus que Twake Chat, et ses partenaires doivent pouvoir lui écrire depuis Teams. Microsoft donne trois « Alternative Options for External Users » : la fédération entre comptes gérés, le chat avec des comptes Teams non gérés et la « B2B Guest Invitation in their tenant » ([Chat with people not using Teams](https://learn.microsoft.com/en-us/microsoftteams/chat-with-people-not-using-teams), 2025-11-14).
+
+- **Azure Communication Services (ACS)** : ses utilisateurs « don't need to have Microsoft Entra identities or Teams licenses » ([Teams interoperability](https://learn.microsoft.com/en-us/azure/communication-services/concepts/teams-interop), 2026-10-26), mais seulement dans une réunion Teams : « Join Teams 1:1 or group chat » n'est pas pris en charge ([Teams external user](https://learn.microsoft.com/en-us/azure/communication-services/concepts/interop/guest/overview), 2026-09-23), et l'utilisateur ACS perd le chat de la réunion quand il la quitte ou qu'elle se termine ([Join a Teams meeting](https://learn.microsoft.com/en-us/azure/communication-services/concepts/join-teams-meeting), 2026-09-23). Microsoft retire en outre ACS Chat, interopérabilité Teams comprise : « On September 23, 2026, Microsoft announced the retirement of Azure Communication Services (ACS) as a standalone offering, effective September 30, 2028. » ([Retirement and breaking changes guide](https://learn.microsoft.com/en-us/azure/communication-services/acs-retirement-and-breaking-changes-guide), 2026-10-29).
+- **Chat avec une simple adresse e-mail** : Microsoft le décrit en préversion ; seul l'utilisateur du tenant engage le chat, et le destinataire devient un invité B2B de ce tenant (Chat with people not using Teams). Le Message Center écrit le 2026-05-08 : « We are not releasing this feature at this time. » (MC1182004, lu sur une [archive tierce](https://mc.merill.net/message/MC1182004)). Non trouvé : une API qui engage un chat à partir d'une adresse seule.
+- **Comptes Teams non gérés (Teams Free)** : l'accès externe les joint en 1:1 et en groupe ([Add or invite people outside your org to a chat](https://support.microsoft.com/en-us/office/add-or-invite-people-outside-your-org-to-a-chat-in-microsoft-teams-6897ab47-9f60-4db6-8b95-18599714fe57), 2026-10-07), mais ils reposent sur un compte Microsoft personnel ([Manage external meetings and chat](https://learn.microsoft.com/en-us/microsoftteams/trusted-organizations-external-meetings-chat), 2026-08-07), pour lequel Graph répond « Not supported » (§4.1). Non trouvé : une voie par bot ou par API.
+- **Bot installé dans le tenant partenaire** : documenté de bout en bout ; le bot reçoit les messages et en envoie de lui-même ([Send proactive messages](https://learn.microsoft.com/en-us/microsoftteams/platform/bots/how-to/conversations/send-proactive-messages), 2026-10-13). Le tenant partenaire installe l'application, et le partenaire écrit au bot, pas à la personne ; « Apps in one-on-one chat with external users aren't supported » (§4.7). Dans un groupe, le bot ne reçoit que les messages qui le mentionnent ([Channel and group conversations](https://learn.microsoft.com/en-us/microsoftteams/platform/bots/how-to/conversations/channel-and-group-conversations), 2026-10-28), sauf si le propriétaire du chat consent aux permissions RSC à l'installation ([Receive all chat messages](https://learn.microsoft.com/en-us/microsoftteams/platform/agents-in-teams/enable-receive-all-chat-messages), 2026-10-28). Pour d'autres tenants, la voie documentée est le Store, qui exige notamment la vérification de l'éditeur et l'attribution de chaque message à l'utilisateur qui l'a déclenché ([Teams Store validation guidelines](https://learn.microsoft.com/en-us/microsoftteams/platform/concepts/deploy-and-publish/appsource/prepare/teams-store-validation-guidelines), 2026-10-23). Non trouvé : une règle Microsoft pour diffuser un bot mono-tenant à d'autres tenants.
+- **Compte invité (B2B) dans le tenant partenaire** : « Anyone with a business or consumer email account, such as Outlook, Gmail, or others, can participate as a guest in Teams. » ; qui n'a pas de compte professionnel ou scolaire dans Entra ID reçoit un code à usage unique ; « No extra Microsoft 365 license is necessary. » ([Guest access in Teams](https://learn.microsoft.com/en-us/microsoftteams/guest-access), 2026-08-07). Le partenaire voit la personne, son nom suivi de « (Guest) », et un invité participe aux chats privés ([Guest experience in Teams](https://learn.microsoft.com/en-us/microsoftteams/guest-experience), 2026-02-04). En contrepartie, le compte invité est créé dans l'Entra ID du tenant qui invite, d'où un compte par tenant partenaire, et « All Guests must be added to at least one Team before guest access features and functionality will be available to the guest account. » (Guest experience in Teams). Non trouvé : une page Microsoft qui dise si un invité peut envoyer, lire et s'abonner par les API de chat de Graph. Seules deux réponses communautaires en parlent : l'une voit un invité envoyer des messages par `/v1.0/chats` ([Tech Community](https://techcommunity.microsoft.com/discussions/teamsdeveloper/guest-user-can-not-edit-message/4206531), 2024-07-31) ; l'autre le voit refusé, en `403`, quand il liste les membres d'un chat ([Microsoft Q&A](https://learn.microsoft.com/en-us/answers/questions/1165593/guest-users-got-403-when-fetching-chat-channel-mem), 2023-01-31).
+- **Engagements européens** : aucune API de chat parmi les « Interoperability APIs » (§4.13), et leur note 11 range « chatting » parmi les fonctions que les concurrents de Teams « would and could develop themselves ».
+- **Conditions d'utilisation** : outre 3(b)(13) (§4.13), 3(b)(14) interdit de « Redistribute or resell, or sublicense access to, the Microsoft APIs, any data obtained using the Microsoft APIs », et 3(b)(15) de présenter faussement le besoin d'une licence. Inférence : un compte invité ne demande pas de licence en plus, donc 3(b)(13) ne joue pas ; relayer ses messages dans Matrix peut se lire comme une redistribution au sens de 3(b)(14), ce que seul Microsoft peut trancher.
+
+Conséquence, par inférence : sans action du partenaire, l'après-licence relève de C. Le compte invité est la seule voie où le partenaire écrit à la personne elle-même dans un chat Teams sans qu'elle ait de licence ni de compte Microsoft personnel ; reste à savoir si Graph accepte un invité comme utilisateur délégué.
 
 ## 5. Côté Twake Chat et Matrix
 
@@ -505,13 +521,14 @@ Verdicts : PASS, FAIL ou BLOCKED ; « Sans objet » pour une étape conditionnel
 - **Chats de groupe créés par un partenaire.** A : E5 passe, liste des membres comprise, alors que la documentation la refuse (§4.5). Ce comportement peut changer sans préavis : si Graph refuse un jour cette liste, elle devient `UNSUPPORTED` et le salon portail l'annonce, sans arrêter les messages.
 - **Premier chat avec un partenaire jamais vu.** `UNSUPPORTED` : Get user ne trouve pas un partenaire par son adresse (E7), et aucune autre recherche n'est documentée (§4.6). Le bridge atteint un partenaire par les identifiants lus dans un chat existant (ticket [#13](https://github.com/linagora/twake-teams-connect/issues/13)).
 - **Tenants partenaires.** A : l'essai passe entre deux tenants indépendants. À confirmer au Lot 4 avec le tenant du commanditaire, dont les politiques (accès conditionnel, consentement) peuvent différer, et face à des partenaires qui ont des licences achetées, là où celui de l'essai était un tenant d'essai mis en liste blanche.
-- **Suppression future des licences Teams.** Signal précoce de C, par inférence : A1 agit à travers le compte Teams de chaque collaborateur, et la clause 3(b)(13) interdit de contourner le besoin d'une licence ; aucune autre voie ne fait mieux (§4.11). Le Lot 5 décide, comme le prévoit son critère d'acceptation dans le [PRD](prd.md).
+- **Après le retrait des licences Teams.** C sans action du partenaire : A1 agit à travers le compte Teams de chaque collaborateur, la clause 3(b)(13) interdit de contourner le besoin d'une licence (§4.11), et aucune voie documentée ne relie à un chat Teams une personne sans compte Microsoft ni licence (§4.14). Deux voies demandent une action du partenaire : un bot installé dans son tenant, auquel il écrit à la place de la personne, et un compte invité par personne et par tenant partenaire, sans licence, dont l'usage par Graph n'est pas documenté. Le Lot 5 décide, comme le prévoit son critère d'acceptation dans le [PRD](prd.md).
 
 **Alternatives explicites en cas de C** :
 
 1. Le collaborateur garde le client Teams pour les chats avec les partenaires et Twake Chat pour le reste.
 2. Un bot Teams (A2) dans les groupes créés par un collaborateur : il relaie, mais au nom du bot, et ne couvre ni le 1:1 ni les groupes créés par un partenaire.
 3. Les partenaires rejoignent Twake Chat, par la fédération Matrix ou un compte invité, ce qui contredit l'objectif de ne rien leur faire installer.
+4. Un bot installé dans chaque tenant partenaire : le partenaire écrit au bot, pas à la personne, et le 1:1 entre deux personnes reste hors d'atteinte (§4.14).
 
 Les interfaces internes de Teams ne sont pas une alternative : elles restent une piste de recherche (§12).
 
@@ -525,7 +542,7 @@ Les interfaces internes de Teams ne sont pas une alternative : elles restent une
 
 1. Accepter ou amender la recommandation finale (§10). La recommandation provisoire est acceptée le 2026-11-13.
 2. Choisir où tourne le récepteur de notifications de l'essai (§8.2, point 5). Il est écrit, hors du dépôt : un script Node.js sans dépendance, `graph-receiver.mjs`, qui écoute sur `127.0.0.1`. Le lancer par `CLIENT_STATE='<clientState de l'étape 2>' PORT=8787 node graph-receiver.mjs`, l'exposer par un tunnel HTTPS temporaire vers ce port, et donner `https://<tunnel>/notifications` comme `notificationUrl` ; `https://<tunnel>/lifecycle` ne sert qu'à un abonnement de plus d'une heure. Choix du 2026-11-13 : une machine de test, derrière un proxy HTTPS, plutôt qu'un tunnel. Fait ; retiré après l'essai, le 2026-11-14.
-3. Obtenir l'accord écrit du commanditaire au titre de la clause 3(b)(3) des conditions d'utilisation des API Microsoft, soumettre à son délégué à la protection des données la copie des messages des partenaires dans Twake Chat, et faire lire par un juriste la portée du paragraphe 14(b) des engagements européens pour le bridge (§4.13).
+3. Obtenir l'accord écrit du commanditaire au titre de la clause 3(b)(3) des conditions d'utilisation des API Microsoft, soumettre à son délégué à la protection des données la copie des messages des partenaires dans Twake Chat, et faire lire par un juriste la portée du paragraphe 14(b) des engagements européens pour le bridge (§4.13). Pour l'après-licence, demander aussi à Microsoft si les clauses 3(b)(13) et 3(b)(14) visent un relais par compte invité (§4.14).
 
 **Tenant de test (Linagora)**
 
@@ -621,6 +638,22 @@ Consultées le 2026-11-13, sauf mention d'une lecture le 2026-11-14. Date de mis
 - [Session lifetime](https://learn.microsoft.com/en-us/entra/identity/conditional-access/concept-session-lifetime) (2026-11-02)
 - [Continuous access evaluation](https://learn.microsoft.com/en-us/entra/identity-platform/app-resilience-continuous-access-evaluation) (2026-06-15)
 - [Microsoft Q&A, question 2285616](https://learn.microsoft.com/en-us/answers/questions/2285616/how-to-create-a-one-on-one-chat-with-an-external-u), réponse du 2025-07-08
+
+**Personnes sans compte Microsoft ni licence** (lues le 2026-11-14)
+
+- [Chat with people not using Teams](https://learn.microsoft.com/en-us/microsoftteams/chat-with-people-not-using-teams) (2025-11-14)
+- [ACS Teams interoperability](https://learn.microsoft.com/en-us/azure/communication-services/concepts/teams-interop) (2026-10-26)
+- [ACS Teams external user](https://learn.microsoft.com/en-us/azure/communication-services/concepts/interop/guest/overview) (2026-09-23)
+- [ACS Join a Teams meeting](https://learn.microsoft.com/en-us/azure/communication-services/concepts/join-teams-meeting) (2026-09-23)
+- [ACS Retirement and breaking changes guide](https://learn.microsoft.com/en-us/azure/communication-services/acs-retirement-and-breaking-changes-guide) (2026-10-29)
+- [MC1182004, archive tierce du Message Center](https://mc.merill.net/message/MC1182004) (mise à jour du 2026-05-08)
+- [Add or invite people outside your org to a chat](https://support.microsoft.com/en-us/office/add-or-invite-people-outside-your-org-to-a-chat-in-microsoft-teams-6897ab47-9f60-4db6-8b95-18599714fe57) (2026-10-07)
+- [Channel and group conversations](https://learn.microsoft.com/en-us/microsoftteams/platform/bots/how-to/conversations/channel-and-group-conversations) (2026-10-28)
+- [Teams Store validation guidelines](https://learn.microsoft.com/en-us/microsoftteams/platform/concepts/deploy-and-publish/appsource/prepare/teams-store-validation-guidelines) (2026-10-23)
+- [Guest access in Teams](https://learn.microsoft.com/en-us/microsoftteams/guest-access) (2026-08-07)
+- [Guest experience in Teams](https://learn.microsoft.com/en-us/microsoftteams/guest-experience) (2026-02-04)
+- [Microsoft Q&A, question 1165593](https://learn.microsoft.com/en-us/answers/questions/1165593/guest-users-got-403-when-fetching-chat-channel-mem), réponse du 2023-01-31
+- [Tech Community, « guest user can not edit message »](https://techcommunity.microsoft.com/discussions/teamsdeveloper/guest-user-can-not-edit-message/4206531), fil du 2024-07-31
 
 **Tenants pour l'essai**
 
