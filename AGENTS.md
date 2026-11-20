@@ -18,6 +18,7 @@ A step that needs an admin consent, a licence, a test account or a second tenant
 - Twake Chat deployment: [ADR 039](https://github.com/linagora/twake-adr/blob/e0eab7fb96cec04cb04064aba3efaa2ab3cfe923/adrs/adr-039.md) (one Synapse per customer organization) and [ADR 057](https://github.com/linagora/twake-adr/blob/e0eab7fb96cec04cb04064aba3efaa2ab3cfe923/adrs/adr-057.md) (when a user's Synapse account exists). Open them before deciding where the bridge registers or how it finds a Twake Chat user.
 - Platform decisions: the [ADR index](https://github.com/linagora/twake-adr/blob/e0eab7fb96cec04cb04064aba3efaa2ab3cfe923/README.md).
 - Conventions: the [twake-guidelines](https://github.com/linagora/twake-guidelines/tree/a3036d6b17b2240413f6c3a33b2db0d4c2b2eccf) plugin, `twake-typescript-conventions` and `twake-git-conventions` first.
+- Decisions: `docs/decisions.md`, mandatory. Search it before asking a question or proposing a change; record every decision there, in the commit that applies it (skill `twake-decisions`).
 
 ## Evidence
 
