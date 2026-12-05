@@ -58,8 +58,16 @@ The consented association between an internal user's Matrix account and one of t
 _Avoid_: puppet, login, binding
 
 **Allowlist**:
-The pairs of a Matrix account and a Teams account it may link, kept by the bridge admin. French: liste d'autorisation.
+The internal users who may link, kept by the bridge admin in the bridge's configuration: for each one, their Matrix account, the email address their Teams accounts carry, and the tenants where they have one. French: liste d'autorisation.
 _Avoid_: whitelist, ACL
+
+**Sign-in URL**:
+The address the bridge bot sends an internal user for one tenant of their allowlist entry without a link. Each visit opens a sign-in at that tenant, until the tenant is linked. French: adresse de connexion.
+_Avoid_: sign-in link, login URL
+
+**Bridge bot**:
+The Matrix user owned by the bridge that talks with each internal user in a direct chat: it sends the sign-in URLs and answers the commands. French: bot de la passerelle.
+_Avoid_: bridge account, service bot
 
 **Ghost**:
 A Matrix user owned by the bridge that stands in Twake Chat for one Teams user without a link. French: fantôme.
