@@ -115,6 +115,10 @@ export const CHAT_TYPES = ['oneOnOne', 'group'] as const;
 
 export type ChatType = (typeof CHAT_TYPES)[number];
 
+export function isChatType(chatType: string): chatType is ChatType {
+	return (CHAT_TYPES as readonly string[]).includes(chatType);
+}
+
 export interface TeamsUser {
 	readonly tenantId: string;
 	readonly teamsUserId: string;

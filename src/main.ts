@@ -1,5 +1,4 @@
 import * as Sentry from '@sentry/node';
-import type { FastifyInstance } from 'fastify';
 
 import { listTenants, loadConfig, type Config } from './config.js';
 import { makeHomeserverGateway } from './homeserver/gateway.js';
@@ -9,7 +8,7 @@ import { makeSecretBox } from './infra/crypto.js';
 import { connectDatabase, migrateUnderLock } from './infra/db.js';
 import { summarizeError } from './infra/errors.js';
 import { makeHttpServer, makeReadinessCheck } from './infra/http.js';
-import { installShutdown } from './infra/lifecycle.js';
+import { installShutdown, type ShutdownStep } from './infra/lifecycle.js';
 import { makeLogger, type Logger } from './infra/logger.js';
 import { makeMetrics, makeMetricsServer } from './infra/metrics.js';
 import { makeBotEventHandler } from './modules/bot/handlers.js';
@@ -21,6 +20,7 @@ import { makeLinkCommands } from './modules/link/commands.js';
 import { makeRedirectUri, registerSignInRoutes } from './modules/link/sign-in.js';
 import { deleteEndedSubscriptions } from './modules/subscription/calls.js';
 import { makeSubscriptionManager } from './modules/subscription/manager.js';
+import { makeGraphAdapter } from './product/graph/adapter.js';
 import type { TeamsAdapter } from './product/port.js';
 import { makeSimulatorAdapter } from './product/simulator/adapter.js';
 import { SimulatedChats } from './product/simulator/chats.js';
@@ -39,9 +39,9 @@ async function start(config: Config, logger: Logger): Promise<void> {
 	const stuckAfterMs = config.workerStuckMs;
 	const relay = makeHomeserverOutboxRelay({ database, gateway, logger, metrics, stuckAfterMs });
 	const allowlist = makeAllowlist(config.tenants, config.allowlist);
-	const simulator = makeSimulator(config);
+	const product = makeProductSide(config, logger);
 	const secretBox = makeSecretBox(config.tokenEncryptionKey);
-	const subscriptionCalls = { adapter: simulator.adapter, secretBox, logger, metrics };
+	const subscriptionCalls = { adapter: product.adapter, secretBox, logger, metrics };
 	const subscriptionManager = makeSubscriptionManager({
 		...subscriptionCalls,
 		database,
@@ -74,7 +74,7 @@ async function start(config: Config, logger: Logger): Promise<void> {
 			{
 				database: () => database.isAnswering(),
 				homeserver: () => gateway.isTokenAccepted(),
-				teams: () => simulator.adapter.isHealthy()
+				teams: () => product.adapter.isHealthy()
 			},
 			() => shuttingDown,
 			READINESS_TIMEOUT_MS
@@ -82,7 +82,7 @@ async function start(config: Config, logger: Logger): Promise<void> {
 	});
 	registerSignInRoutes(app, {
 		database,
-		adapter: simulator.adapter,
+		adapter: product.adapter,
 		allowlist,
 		secretBox,
 		logger,
@@ -123,7 +123,7 @@ async function start(config: Config, logger: Logger): Promise<void> {
 	const metricsServer = makeMetricsServer(metrics.registry);
 
 	await metricsServer.listen({ host: config.httpHost, port: config.metricsPort });
-	await simulator.server.listen({ host: config.httpHost, port: config.simulator.port });
+	await product.start();
 	await app.listen({ host: config.httpHost, port: config.httpPort });
 	relay.start();
 	subscriptionManager.start();
@@ -139,7 +139,7 @@ async function start(config: Config, logger: Logger): Promise<void> {
 			{ name: 'subscription manager', run: () => subscriptionManager.stop() },
 			{ name: 'inbox worker', run: () => inboxWorker.stop() },
 			{ name: 'http', run: async () => await app.close() },
-			{ name: 'simulator', run: async () => await simulator.server.close() },
+			...product.shutdownSteps,
 			{ name: 'metrics', run: async () => await metricsServer.close() },
 			{ name: 'database', run: () => database.close() },
 			{
@@ -153,20 +153,37 @@ async function start(config: Config, logger: Logger): Promise<void> {
 	logger.info({ httpPort: config.httpPort, metricsPort: config.metricsPort }, 'bridge started');
 }
 
-interface Simulator {
+// What plays Microsoft Teams, the bridge's product side: its adapter, and what starts and stops
+// with the bridge, the simulator's sign-in pages and control surface.
+interface ProductSide {
 	readonly adapter: TeamsAdapter;
-	readonly server: FastifyInstance;
+	start(): Promise<void>;
+	readonly shutdownSteps: readonly ShutdownStep[];
+}
+
+function makeProductSide(config: Config, logger: Logger): ProductSide {
+	switch (config.teamsAdapter) {
+		case 'graph':
+			return {
+				adapter: makeGraphAdapter({ client: config.microsoft, logger }),
+				start: () => Promise.resolve(),
+				shutdownSteps: []
+			};
+		case 'simulator':
+			return makeSimulator(config);
+	}
 }
 
 // The simulator plays the declared tenants, which know the bridge as their app registration. It
 // lives in the bridge's process; only its pages and control surface have a port of their own.
-function makeSimulator(config: Config): Simulator {
+function makeSimulator(config: Config): ProductSide {
 	const microsoft = new SimulatedMicrosoft(
 		{ ...config.microsoft, redirectUri: makeRedirectUri(config.publicUrl) },
 		listTenants(config.tenants)
 	);
 	const graph = new SimulatedGraph(microsoft);
 	const chats = new SimulatedChats(microsoft, graph);
+	const server = makeSimulatorServer(microsoft, graph, chats);
 	return {
 		adapter: makeSimulatorAdapter({
 			microsoft,
@@ -175,7 +192,10 @@ function makeSimulator(config: Config): Simulator {
 			publicUrl: config.simulator.publicUrl,
 			client: config.microsoft
 		}),
-		server: makeSimulatorServer(microsoft, graph, chats)
+		start: async () => {
+			await server.listen({ host: config.httpHost, port: config.simulator.port });
+		},
+		shutdownSteps: [{ name: 'simulator', run: async () => await server.close() }]
 	};
 }
 

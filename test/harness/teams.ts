@@ -64,6 +64,7 @@ export function makeTeamsEnv(teams: TestTeams): BridgeEnv {
 	});
 	return {
 		TWAKE_CHAT_URL: teams.twakeChatUrl,
+		TEAMS_ADAPTER: 'simulator',
 		MICROSOFT_CLIENT_ID: teams.clientId,
 		MICROSOFT_CLIENT_SECRET: teams.clientSecret,
 		TOKEN_ENCRYPTION_KEY: teams.encryptionKey,

@@ -2,7 +2,7 @@
 
 A bridge between Twake Chat (Matrix) and Microsoft Teams chats, so that people who moved to Twake Chat keep chatting with the people who stay on Teams, partners in other Microsoft 365 tenants included. It is a proof of concept: [docs/prd.md](docs/prd.md) is its brief and [docs/feasibility.md](docs/feasibility.md) its feasibility study. The words it uses are in [GLOSSARY.md](GLOSSARY.md).
 
-So far, the bridge bot answers its commands in a direct chat, and an internal user links a Teams account through the Teams simulator. Messages come with the next tickets of Lot 1.
+So far, the bridge bot answers its commands in a direct chat, an internal user links a Teams account, and a Teams user's message to them opens a 1:1 portal room. `TEAMS_ADAPTER` chooses what plays Teams: the simulator, or Microsoft Graph, whose run against a real tenant is still to come (#19).
 
 ## Run the stack
 

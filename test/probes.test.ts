@@ -50,6 +50,18 @@ describe('the probes and the metrics', () => {
 		expect(await fetchReadiness(bridge.httpUrl)).toEqual({ ready: false, failing: ['homeserver'] });
 	});
 
+	// The simulator's control surface mints Teams accounts. Were it served, it would listen before
+	// the bridge answers its probes.
+	it('serves neither the simulator sign-in pages nor its control surface when it runs on Graph', async () => {
+		const bridge = await stack().startExtraBridge({
+			DATABASE_URL: await createDatabase(inject('postgresAdminUrl')),
+			TEAMS_ADAPTER: 'graph'
+		});
+
+		await waitUntil(() => isLive(bridge.httpUrl), 'the bridge to be live');
+		expect(await fetchStatus(bridge.simulatorUrl)).toBeNull();
+	});
+
 	it('is not ready while its database does not answer, and ready again once it does', async () => {
 		const postgres = await startPostgres();
 		try {

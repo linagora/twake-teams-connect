@@ -62,6 +62,7 @@ services:
       <<: *bridge-environment
       PUBLIC_URL: http://localhost:8080
       TWAKE_CHAT_URL: https://chat.example
+      TEAMS_ADAPTER: simulator
       SIMULATOR_PUBLIC_URL: http://localhost:8090
       MICROSOFT_CLIENT_ID: 00000000-0000-0000-0000-000000000001
       MICROSOFT_CLIENT_SECRET: development-only-client-secret

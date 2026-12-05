@@ -1,6 +1,6 @@
 # Microsoft events and calls
 
-What Microsoft posts to the bridge and the calls the bridge makes to it, as ADR 068 asks of every event consumed and every API call. The TeamsAdapter makes every call: the simulator's, until the Graph adapter comes (#19). A change that alters one of them updates this page in the same pull request.
+What Microsoft posts to the bridge and the calls the bridge makes to it, as ADR 068 asks of every event consumed and every API call. The TeamsAdapter makes every call: the Graph adapter's are below, and the simulator plays them in memory. A change that alters one of them updates this page in the same pull request.
 
 ## Events consumed
 
@@ -21,14 +21,18 @@ None: the bridge publishes no event on a message broker.
 
 ## Calls to Microsoft
 
-| Operation | Request | When |
-| --- | --- | --- |
-| Connect | The token endpoint, `{tenant}/oauth2/v2.0/token`, with the authorization code grant | A sign-in completes |
-| Refresh access | The token endpoint, with the refresh token grant | Before each subscription call, and once per link in each pass of the inbox worker |
-| List capabilities | Defined with the Graph adapter (#19) | Before a subscription is created: a link that cannot list members keeps none |
-| Read a message | `GET /chats/{chat-id}/messages/{message-id}` (feasibility study, §8.4) | The inbox worker handles a notification of a new message it has not mapped yet |
-| List members | `GET /chats/{chat-id}/members` (feasibility study, §8.4), with the chat's type, as the Graph adapter will read it (#19) | Right after, for a message that is not a system event |
-| Create a subscription | `POST /subscriptions`, to `/users/{id}/chats/getAllMessages`, for `created,updated,deleted`, without resource data, with both URLs and a `clientState` | A link is made, or Graph has lost its subscription |
-| Renew a subscription | `PATCH /subscriptions/{id}`, with a new `expirationDateTime` | Every `SUBSCRIPTION_RENEWAL_SECONDS`, and at once on `reauthorizationRequired` |
-| Delete a subscription | `DELETE /subscriptions/{id}` | Once an `unlink` commits, or when a renewal finds its link ended |
-| Health check | Defined with the Graph adapter (#19) | Each readiness check |
+The token endpoint is `https://login.microsoftonline.com/{tenant}/oauth2/v2.0/token`, at the link's tenant, and the bridge calls it as a confidential client, with its client secret and the sign-in's scopes. Graph's requests go to `https://graph.microsoft.com/v1.0`, with the link's access token; the permission column names the least privileged of the sign-in's delegated permissions that allows each, from each request's page.
+
+| Operation | Request | Permission | When |
+| --- | --- | --- | --- |
+| Connect | The token endpoint, with the authorization code grant and the PKCE verifier; then `GET /me?$select=id,userType,mail,userPrincipalName` and `GET /organization?$select=id` | `User.Read` | A sign-in completes |
+| Refresh access | The token endpoint, with the refresh token grant | `offline_access` | Before each subscription call, and once per link in each pass of the inbox worker |
+| List capabilities | None: Graph offers receive events and list members to every link | | Before a subscription is created: a link that cannot list members keeps none |
+| Read a message | `GET /chats/{chat-id}/messages/{message-id}` | `Chat.Read` | The inbox worker handles a notification of a new message it has not mapped yet |
+| List members | `GET /chats/{chat-id}` for the chat's type, then `GET /chats/{chat-id}/members`, following `@odata.nextLink` | `Chat.Read` | Right after, for a message that is not a system event |
+| Create a subscription | `POST /subscriptions`, to `/users/{id}/chats/getAllMessages`, for `created,updated,deleted`, without resource data, with both URLs and a `clientState` | `Chat.Read` | A link is made, or Graph has lost its subscription |
+| Renew a subscription | `PATCH /subscriptions/{id}`, with a new `expirationDateTime` | `Chat.Read` | Every `SUBSCRIPTION_RENEWAL_SECONDS`, and at once on `reauthorizationRequired` |
+| Delete a subscription | `DELETE /subscriptions/{id}` | `Chat.Read` | Once an `unlink` commits, or when a renewal finds its link ended |
+| Health check | `GET https://login.microsoftonline.com/organizations/v2.0/.well-known/openid-configuration`, without a token | | Each readiness check |
+
+The pages, read on 2026-12-05: [Get chatMessage](https://learn.microsoft.com/en-us/graph/api/chatmessage-get) (updated 2025-07-23) and [Create subscription](https://learn.microsoft.com/en-us/graph/api/subscription-post-subscriptions) (updated 2026-04-07) give `Chat.Read`; [Get chat](https://learn.microsoft.com/en-us/graph/api/chat-get) and [List members of a chat](https://learn.microsoft.com/en-us/graph/api/chat-list-members) (both updated 2026-06-19) give `Chat.ReadBasic`, which the sign-in does not ask for, and `Chat.Read` above it. `GET /me` and `GET /organization` need `User.Read` ([Get user](https://learn.microsoft.com/en-us/graph/api/user-get), [Get organization](https://learn.microsoft.com/en-us/graph/api/organization-get); feasibility study, §8.3).

@@ -19,7 +19,8 @@ describe('the configuration', () => {
 			APPSERVICE_AS_TOKEN: 'short',
 			HTTP_PORT: canary,
 			LOG_LEVEL: canary,
-			BOT_LOCALPART: `Teams ${canary}`
+			BOT_LOCALPART: `Teams ${canary}`,
+			TEAMS_ADAPTER: canary
 		});
 
 		expect(await bridge.waitForExit()).toBe(1);
@@ -41,6 +42,7 @@ describe('the configuration', () => {
 			'MICROSOFT_CLIENT_ID',
 			'MICROSOFT_CLIENT_SECRET',
 			'PUBLIC_URL',
+			'TEAMS_ADAPTER',
 			'TENANTS',
 			'TOKEN_ENCRYPTION_KEY',
 			'TWAKE_CHAT_URL'
