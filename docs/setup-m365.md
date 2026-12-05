@@ -1,0 +1,74 @@
+# Microsoft 365 setup
+
+What the sponsor and each tenant admin set up so that internal users can link their Teams accounts (T09), and how to run the TeamsAdapter's contract suite against Graph. Microsoft's pages below were read on 2026-12-05; a date in brackets is the page's own.
+
+## The bridge's app registration
+
+The sponsor registers one app, which every tenant consents to (spec [#1](https://github.com/linagora/twake-teams-connect/issues/1)). In the proof of concept, the test tenant hosts it. In the Microsoft Entra admin center, under App registrations:
+
+1. **New registration**, with "Accounts in any organizational directory" as its supported account types: the app is multi-tenant ([Convert single-tenant app to multitenant](https://learn.microsoft.com/en-us/entra/identity-platform/howto-convert-app-to-be-multi-tenant) [2026-12-05]).
+2. **Redirect URI**, platform Web: `${PUBLIC_URL}/signin/callback`, the bridge's sign-in callback, in HTTPS. A contract run against Graph adds `http://localhost/signin/callback`: "The HTTP scheme (http://) is supported only for localhost URIs", and the port of a localhost redirect URI is ignored when Entra matches it ([Redirect URI best practices](https://learn.microsoft.com/en-us/entra/identity-platform/reply-url) [2026-12-05]).
+3. **Client secret**, under Certificates & secrets: it goes to `MICROSOFT_CLIENT_SECRET`, in the secret manager, and the application (client) ID to `MICROSOFT_CLIENT_ID`.
+4. **API permissions**: Microsoft Graph, delegated, these six and no other, which the sign-in asks for (`SIGN_IN_SCOPES` in `src/product/port.ts`).
+
+| Permission | Why the bridge needs it |
+| --- | --- |
+| `User.Read` | Read, at sign-in, the account's id, type and email address, and its organization's id |
+| `offline_access` | Receive a refresh token, so that the link outlives its first access token |
+| `Chat.Read` | Read the messages and members of the account's chats, and subscribe to their change notifications |
+| `ChatMessage.Send` | Send in Teams what the internal user writes in a portal room (#6) |
+| `Chat.Create` | Open a Teams chat from Twake Chat, by email (#13, #18) |
+| `ChatMember.ReadWrite` | Add and remove the members of a group chat from Twake Chat (#15) |
+
+[microsoft-events.md](microsoft-events.md) lists the calls they allow, so far those of linking and receiving.
+
+The bridge asks for no application permission, such as `Chat.Read.All`: it acts only in the name of an internal user who linked. It asks neither for `CrossTenantInformation.ReadBasic.All`, since it looks up no other tenant, nor for `openid`: it reads the account through Graph. Its sign-in never uses the device code flow.
+
+## In each tenant
+
+The tenant admin of the home tenant and of each partner tenant where internal users have a guest account does the same three things.
+
+1. **Consent for the whole tenant**, at `https://login.microsoftonline.com/{tenant-id}/adminconsent?client_id={client-id}`, as a Privileged Role Administrator, a Cloud Application Administrator, an AI Administrator or an Application Administrator, since the six permissions are delegated ones ([Grant tenant-wide admin consent](https://learn.microsoft.com/en-us/entra/identity/enterprise-apps/grant-admin-consent) [2026-08-27]). Consenting creates the app's enterprise application, its service principal, in the tenant (Convert single-tenant app to multitenant). "By default, granting tenant-wide admin consent to an application allows all users to access the application unless otherwise restricted" (Grant tenant-wide admin consent), hence the next step.
+2. **Require assignment**: in the enterprise application's properties, Assignment required set to Yes, so that "users and other applications or services must first be assigned this application before being able to access it" ([Properties of an enterprise application](https://learn.microsoft.com/en-us/entra/identity/enterprise-apps/application-properties) [2026-10-21]), an OAuth 2.0 app such as the bridge's included. "Users with a Global Administrator role can sign in to applications, regardless of the assignment required settings" (same page). Such an app admits no user consent: "Applications that require users to be assigned to the application must have their permissions consented by an administrator" ([Assign users and groups to an application](https://learn.microsoft.com/en-us/entra/identity/enterprise-apps/assign-user-or-group-access-portal) [2026-10-06]).
+3. **Assign the accounts concerned**, and them only: under Users and groups, Add user/group, each account of an internal user on the allowlist for this tenant, then Assign (same page). Assigning a group needs Microsoft Entra ID P1 or P2.
+
+In a partner tenant, the internal user's account is a guest account, which its tenant admin makes first.
+
+1. **Invite it**: Users, New user, Invite external user, with the email address the allowlist names for the internal user ([Add B2B collaboration users](https://learn.microsoft.com/en-us/entra/external-id/add-users-administrator) [2026-05-08]). "An email invitation is automatically sent to the user", who redeems it (same page).
+2. **Add it to a team**: a guest "must be added to at least one Team before guest access features and functionality will be available", and "it can take up to 12 hours for them to have access" ([Guest access in Microsoft Teams](https://learn.microsoft.com/en-us/microsoftteams/guest-access) [2026-08-07]). A team owner adds it with More team options, Add member, its address, then Add as a guest ([Add guests to a team in Microsoft Teams](https://support.microsoft.com/en-us/office/add-guests-to-a-team-in-microsoft-teams-fccb4fa6-f864-4508-bdde-256e7384a14f) [undated]).
+3. **Assign it** to the app, as above.
+
+## Run the contract suite against Graph
+
+The contract suite, which CI runs against the simulator, runs against Graph by hand, with three accounts of the test tenant, each assigned to the app: a guest account, a licensed account, and a second licensed account, the writer. The writer plays the Teams user who writes: it opens a 1:1 chat with each of the two others and writes in it, and its chat with the licensed account is the one the guest account must be refused.
+
+1. Add `http://localhost/signin/callback` to the app registration's redirect URIs.
+2. Give the run a receiver at a public HTTPS URL, since Graph validates the URLs of each subscription the run creates. Either:
+   - the run's own receiver: pick a free local port for `CONTRACT_RECEIVER_PORT`, and make a public HTTPS URL reach `http://127.0.0.1:<port>` on the machine that runs the suite, through a temporary HTTPS tunnel or a reverse proxy; that URL is `CONTRACT_RECEIVER_URL`;
+   - or a receiver of your own at `CONTRACT_RECEIVER_URL`, without `CONTRACT_RECEIVER_PORT`. It answers each validation request posted to `/notifications` and `/lifecycle` with the decoded `validationToken`, as plain text, within 10 seconds (feasibility study, §4.4), and fails the ones posted to `/refusing`.
+3. Write the settings in `.env.graph`, at the repository's root, which git ignores. An empty setting is unset:
+
+```sh
+# The app registration, as for the bridge.
+MICROSOFT_CLIENT_ID=
+MICROSOFT_CLIENT_SECRET=
+# The test tenant's id, and the address each account carries: for the guest account, the one it
+# was invited with.
+CONTRACT_TENANT_ID=
+CONTRACT_GUEST_EMAIL=
+CONTRACT_LICENSED_EMAIL=
+CONTRACT_WRITER_EMAIL=
+# The receiver's public HTTPS URL, and the local port of the run's own receiver, when it runs one.
+CONTRACT_RECEIVER_URL=
+CONTRACT_RECEIVER_PORT=
+# The local port of the sign-in callback (default 8765).
+CONTRACT_CALLBACK_PORT=
+# A command, as a JSON array, that opens a sign-in page, its URL added last, such as
+# ["open", "-na", "Google Chrome", "--args", "--incognito"]. Without it, the run prints the URL.
+CONTRACT_BROWSER_COMMAND=
+```
+
+4. Run `npm run test:graph`. A sign-in page opens for the writer first, then each time a test needs a sign-in, and the run prints the address to sign in as: sign in there, as that address. Without a browser command, the run prints the page's URL too.
+5. Record what the run shows of a guest account: the email address it carries, and whether the six permissions sufficed for it (#19).
+
+Each run writes a message in the writer's 1:1 chat with each of the two other accounts, Graph's existing one if there is one, and creates subscriptions that it deletes, or that expire within two hours.

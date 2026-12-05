@@ -50,16 +50,20 @@ export interface ContractTarget {
 	// Signs in as the given address on the page the URL opens, and returns where that page sends
 	// the browser: the redirect URI, with the authorization code and the state.
 	signIn(url: string, email: string): Promise<URL>;
-	makeOneOnOneChat(account: LinkedAccount): Promise<ContractChat>;
+	// Graph gives an in-tenant guest account another role in a chat than a member account.
+	makeOneOnOneChat(account: LinkedAccount, type: TeamsUserType): Promise<ContractChat>;
 	close(): Promise<void>;
 }
 
 const HOUR_MS = 60 * 60_000;
 
-interface Authorization {
+export interface Authorization {
 	readonly code: string;
 	readonly codeVerifier: string;
 }
+
+// What a sign-in needs of a target: its adapter, its redirect URI, and someone at the sign-in page.
+export type ContractSignIn = Pick<ContractTarget, 'adapter' | 'redirectUri' | 'signIn'>;
 
 // The TeamsAdapter's contract, for any adapter: CI runs it against the simulator; it runs against
 // Graph by hand, with accounts of a real tenant.
@@ -69,6 +73,7 @@ export function describeTeamsAdapterContract(
 ): void {
 	describe(`the TeamsAdapter contract: ${name}`, () => {
 		let target: ContractTarget | null = null;
+		const links: KeptLinks = new Map();
 		beforeAll(async () => {
 			target = await makeTarget();
 		});
@@ -79,6 +84,8 @@ export function describeTeamsAdapterContract(
 			if (target === null) throw new Error('The contract target did not start');
 			return target;
 		};
+		const fetchLinkedAccess = (account: ContractAccount): Promise<LinkedAccess> =>
+			fetchKeptAccess(current(), links, account);
 
 		it('connects a licensed account, and reads its id, tenant, type and email address', async () => {
 			const { adapter, licensed } = current();
@@ -145,12 +152,8 @@ export function describeTeamsAdapterContract(
 
 		it('lists, for a link, only capabilities of the port', async () => {
 			const { adapter, guest } = current();
-			const { account } = expectSuccess(
-				await connect(adapter, current(), guest, await authorize(current(), guest))
-			);
-			const capabilities = expectSuccess(
-				await adapter.listCapabilities({ tenantId: account.tenantId, teamsUserId: account.id })
-			);
+			const { link } = await fetchLinkedAccess(guest);
+			const capabilities = expectSuccess(await adapter.listCapabilities(link));
 
 			expect(capabilities.filter((capability) => !isKnownCapability(capability))).toEqual([]);
 		});
@@ -179,7 +182,7 @@ export function describeTeamsAdapterContract(
 
 		it('subscribes to the chat messages of a link, renews the subscription, then deletes it', async () => {
 			const { adapter, guest } = current();
-			const { link, access } = await fetchLinkedAccess(current(), guest);
+			const { link, access } = await fetchLinkedAccess(guest);
 			const expiresAt = new Date(Date.now() + HOUR_MS);
 			const later = new Date(Date.now() + 2 * HOUR_MS);
 
@@ -204,7 +207,7 @@ export function describeTeamsAdapterContract(
 
 		it('refuses a subscription whose notification URL fails its validation request', async () => {
 			const { adapter, guest, refusingUrl } = current();
-			const { access } = await fetchLinkedAccess(current(), guest);
+			const { access } = await fetchLinkedAccess(guest);
 			const request = makeSubscriptionRequest(current(), new Date(Date.now() + HOUR_MS));
 
 			expect(
@@ -214,8 +217,8 @@ export function describeTeamsAdapterContract(
 
 		it('reads the message a Teams user wrote in a 1:1, with its sender and its body, and tells a system event apart', async () => {
 			const { adapter, guest } = current();
-			const { link, access } = await fetchLinkedAccess(current(), guest);
-			const chat = await current().makeOneOnOneChat(link);
+			const { link, access } = await fetchLinkedAccess(guest);
+			const chat = await current().makeOneOnOneChat(link, guest.type);
 
 			const message = expectSuccess(await adapter.readMessage(access, chat.chatId, chat.messageId));
 			const event = expectSuccess(
@@ -239,8 +242,8 @@ export function describeTeamsAdapterContract(
 
 		it("lists the members of a 1:1 chat, with their tenant and display name, and the chat's type", async () => {
 			const { adapter, guest } = current();
-			const { link, access } = await fetchLinkedAccess(current(), guest);
-			const chat = await current().makeOneOnOneChat(link);
+			const { link, access } = await fetchLinkedAccess(guest);
+			const chat = await current().makeOneOnOneChat(link, guest.type);
 
 			const listed = expectSuccess(await adapter.listMembers(access, chat.chatId));
 
@@ -253,9 +256,9 @@ export function describeTeamsAdapterContract(
 
 		it('refuses to read a chat, or list its members, for an account that is not one of them', async () => {
 			const { adapter, guest, licensed } = current();
-			const { link: member } = await fetchLinkedAccess(current(), licensed);
-			const { access } = await fetchLinkedAccess(current(), guest);
-			const chat = await current().makeOneOnOneChat(member);
+			const { link: member } = await fetchLinkedAccess(licensed);
+			const { access } = await fetchLinkedAccess(guest);
+			const chat = await current().makeOneOnOneChat(member, licensed.type);
 			const refused = { ok: false, failure: 'REFUSED' };
 
 			expect(await adapter.readMessage(access, chat.chatId, chat.messageId)).toEqual(refused);
@@ -266,7 +269,7 @@ export function describeTeamsAdapterContract(
 			const account = current().withoutReceiveEvents;
 			if (account === null) return context.skip('The target has no account without receiveEvents');
 			const { adapter } = current();
-			const { link, access } = await fetchLinkedAccess(current(), account);
+			const { link, access } = await fetchLinkedAccess(account);
 			const expiresAt = new Date(Date.now() + HOUR_MS);
 			const unsupported = { ok: false, failure: 'UNSUPPORTED' };
 
@@ -283,7 +286,7 @@ export function describeTeamsAdapterContract(
 			const account = current().withoutListMembers;
 			if (account === null) return context.skip('The target has no account without listMembers');
 			const { adapter } = current();
-			const { link, access } = await fetchLinkedAccess(current(), account);
+			const { link, access } = await fetchLinkedAccess(account);
 
 			expect(expectSuccess(await adapter.listCapabilities(link))).not.toContain('listMembers');
 			expect(await adapter.listMembers(access, 'any')).toEqual({
@@ -299,19 +302,31 @@ interface LinkedAccess {
 	readonly access: LinkAccess;
 }
 
-// Signs the account in, then refreshes the link's access, as the bridge does before each call.
-async function fetchLinkedAccess(
+interface KeptLink {
+	readonly link: LinkedAccount;
+	readonly refreshToken: string;
+}
+
+type KeptLinks = Map<ContractAccount, KeptLink>;
+
+// Each account signs in once, since a person signs in against Graph. Each test then refreshes the
+// link's access, as the bridge does before each call, and keeps the refresh token that replaces
+// the one it used.
+async function fetchKeptAccess(
 	target: ContractTarget,
+	links: KeptLinks,
 	account: ContractAccount
 ): Promise<LinkedAccess> {
-	const connection = expectSuccess(
-		await connect(target.adapter, target, account, await authorize(target, account))
-	);
-	const link = toLink(connection);
-	const refreshed = expectSuccess(
-		await target.adapter.refreshAccess(link, connection.refreshToken)
-	);
-	return { link, access: refreshed.access };
+	let kept = links.get(account) ?? null;
+	if (kept === null) {
+		const connection = expectSuccess(
+			await connect(target.adapter, target, account, await authorize(target, account))
+		);
+		kept = { link: toLink(connection), refreshToken: connection.refreshToken };
+	}
+	const refreshed = expectSuccess(await target.adapter.refreshAccess(kept.link, kept.refreshToken));
+	links.set(account, { link: kept.link, refreshToken: refreshed.refreshToken });
+	return { link: kept.link, access: refreshed.access };
 }
 
 function toLink(connection: Connection): LinkedAccount {
@@ -332,7 +347,10 @@ function expectAbout(actual: Date, expected: Date): void {
 	expect(Math.abs(actual.getTime() - expected.getTime())).toBeLessThan(60_000);
 }
 
-async function authorize(target: ContractTarget, account: ContractAccount): Promise<Authorization> {
+export async function authorize(
+	target: ContractSignIn,
+	account: ContractAccount
+): Promise<Authorization> {
 	const codeVerifier = randomBytes(32).toString('base64url');
 	const state = randomBytes(32).toString('base64url');
 	const url = target.adapter.makeAuthorizeUrl({
@@ -350,9 +368,9 @@ async function authorize(target: ContractTarget, account: ContractAccount): Prom
 	return { code, codeVerifier };
 }
 
-async function connect(
+export async function connect(
 	adapter: TeamsAdapter,
-	target: ContractTarget,
+	target: Pick<ContractTarget, 'redirectUri'>,
 	account: ContractAccount,
 	authorization: Authorization
 ): Promise<AdapterResult<Connection>> {
