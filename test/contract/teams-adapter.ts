@@ -4,10 +4,13 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
 	CAPABILITIES,
 	type AdapterResult,
+	type ChatActivity,
 	type ChatMember,
 	type Connection,
 	type LinkAccess,
 	type LinkedAccount,
+	type ListedMessage,
+	type Period,
 	type SubscriptionRequest,
 	type TeamsAdapter,
 	type TeamsUserType
@@ -52,10 +55,18 @@ export interface ContractTarget {
 	signIn(url: string, email: string): Promise<URL>;
 	// Graph gives an in-tenant guest account another role in a chat than a member account.
 	makeOneOnOneChat(account: LinkedAccount, type: TeamsUserType): Promise<ContractChat>;
+	// The chat's Teams user without a link writes again; the new message's id.
+	postAnotherMessage(chat: ContractChat): Promise<string>;
 	close(): Promise<void>;
 }
 
 const HOUR_MS = 60 * 60_000;
+// The run's clock is taken to be within an hour of Microsoft's: the catch-up tests list what came
+// within an hour of the run's time, then bound a list with the times Microsoft gave.
+const RECENT_MS = HOUR_MS;
+// How soon Graph lists what it just took is for the run against Graph to find out: the tests wait
+// up to a minute for it.
+const LIST_POLL = { timeout: 60_000, interval: 2_000 };
 
 export interface Authorization {
 	readonly code: string;
@@ -254,23 +265,94 @@ export function describeTeamsAdapterContract(
 			expect(listed.members).toContainEqual({ ...link, displayName: expect.any(String) });
 		});
 
-		it('refuses to read a chat, or list its members, for an account that is not one of them', async () => {
+		it('lists the chats of a link whose last message came after a date, newest first', async () => {
+			const { adapter, guest } = current();
+			const { link, access } = await fetchLinkedAccess(guest);
+			const chat = await current().makeOneOnOneChat(link, guest.type);
+			const fetchChats = async (since: Date): Promise<readonly ChatActivity[]> =>
+				expectSuccess(await adapter.listChatsSince(access, since));
+			const findChat = async (since: Date): Promise<ChatActivity | null> =>
+				(await fetchChats(since)).find(({ chatId }) => chatId === chat.chatId) ?? null;
+			const recent = new Date(Date.now() - RECENT_MS);
+
+			await expect.poll(() => findChat(recent), LIST_POLL).not.toBeNull();
+			const listed = await fetchChats(recent);
+			const lastMessageAt = listed.find(({ chatId }) => chatId === chat.chatId)?.lastMessageAt;
+			if (lastMessageAt === undefined) throw new Error('The chat left the list');
+
+			const times = listed.map((activity) => activity.lastMessageAt.getTime());
+			expect(times.every((time) => time > recent.getTime())).toBe(true);
+			expect(times).toEqual([...times].sort((a, b) => b - a));
+			expect(await findChat(new Date(lastMessageAt.getTime() - 1))).toEqual({
+				chatId: chat.chatId,
+				lastMessageAt
+			});
+			expect(await findChat(lastMessageAt)).toBeNull();
+		});
+
+		it('reads the messages of a chat modified within a period without its ends, oldest first', async () => {
+			const { adapter, guest } = current();
+			const { link, access } = await fetchLinkedAccess(guest);
+			const chat = await current().makeOneOnOneChat(link, guest.type);
+			const nextMessageId = await current().postAnotherMessage(chat);
+			const fetchMessages = async (period: Period): Promise<readonly ListedMessage[]> =>
+				expectSuccess(await adapter.listMessagesModified(access, chat.chatId, period));
+			const fetchIds = async (period: Period): Promise<string[]> =>
+				(await fetchMessages(period)).map(({ id }) => id);
+			const recent = {
+				after: new Date(Date.now() - RECENT_MS),
+				before: new Date(Date.now() + RECENT_MS)
+			};
+
+			await expect.poll(() => fetchIds(recent), LIST_POLL).toContain(nextMessageId);
+			const read = await fetchMessages(recent);
+			const first = expectListed(read, chat.messageId);
+			const next = expectListed(read, nextMessageId);
+			// A time between the two messages', from Microsoft's own times.
+			const split = new Date(
+				Math.floor((first.lastModifiedAt.getTime() + next.lastModifiedAt.getTime()) / 2)
+			);
+			const later = await fetchIds({ after: split, before: recent.before });
+			const earlier = await fetchIds({
+				after: recent.after,
+				before: new Date(split.getTime() + 1)
+			});
+
+			expect(first).toMatchObject({
+				chatId: chat.chatId,
+				sender: { tenantId: chat.other.tenantId, teamsUserId: chat.other.teamsUserId },
+				isSystemEvent: false,
+				body: { contentType: 'html' }
+			});
+			const times = read.map(({ lastModifiedAt }) => lastModifiedAt.getTime());
+			expect(times).toEqual([...times].sort((a, b) => a - b));
+			expect(first.lastModifiedAt.getTime()).toBeLessThan(next.lastModifiedAt.getTime());
+			expect(later).toContain(nextMessageId);
+			expect(later).not.toContain(chat.messageId);
+			expect(earlier).toContain(chat.messageId);
+			expect(earlier).not.toContain(nextMessageId);
+		});
+
+		it("refuses to read a chat's messages or members for an account that is not one of them", async () => {
 			const { adapter, guest, licensed } = current();
 			const { link: member } = await fetchLinkedAccess(licensed);
 			const { access } = await fetchLinkedAccess(guest);
 			const chat = await current().makeOneOnOneChat(member, licensed.type);
 			const refused = { ok: false, failure: 'REFUSED' };
+			const period = { after: new Date(Date.now() - HOUR_MS), before: new Date() };
 
 			expect(await adapter.readMessage(access, chat.chatId, chat.messageId)).toEqual(refused);
 			expect(await adapter.listMembers(access, chat.chatId)).toEqual(refused);
+			expect(await adapter.listMessagesModified(access, chat.chatId, period)).toEqual(refused);
 		});
 
-		it('answers UNSUPPORTED to the subscription operations of a link without receiveEvents, and leaves it out of the capabilities', async (context) => {
+		it('answers UNSUPPORTED to each receiveEvents operation of a link without it, and leaves it out of the capabilities', async (context) => {
 			const account = current().withoutReceiveEvents;
 			if (account === null) return context.skip('The target has no account without receiveEvents');
 			const { adapter } = current();
 			const { link, access } = await fetchLinkedAccess(account);
 			const expiresAt = new Date(Date.now() + HOUR_MS);
+			const period = { after: new Date(Date.now() - HOUR_MS), before: new Date() };
 			const unsupported = { ok: false, failure: 'UNSUPPORTED' };
 
 			expect(expectSuccess(await adapter.listCapabilities(link))).not.toContain('receiveEvents');
@@ -280,6 +362,8 @@ export function describeTeamsAdapterContract(
 			expect(await adapter.renewSubscription(access, 'any', expiresAt)).toEqual(unsupported);
 			expect(await adapter.deleteSubscription(access, 'any')).toEqual(unsupported);
 			expect(await adapter.readMessage(access, 'any', 'any')).toEqual(unsupported);
+			expect(await adapter.listChatsSince(access, period.after)).toEqual(unsupported);
+			expect(await adapter.listMessagesModified(access, 'any', period)).toEqual(unsupported);
 		});
 
 		it('answers UNSUPPORTED to list members for a link without listMembers, and leaves it out of the capabilities', async (context) => {
@@ -385,6 +469,12 @@ export async function connect(
 function expectSuccess<T>(result: AdapterResult<T>): T {
 	if (!result.ok) throw new Error(`The adapter answered ${result.failure}`);
 	return result.value;
+}
+
+function expectListed(messages: readonly ListedMessage[], id: string): ListedMessage {
+	const listed = messages.find((message) => message.id === id);
+	if (listed === undefined) throw new Error(`The list lacks message ${id}`);
+	return listed;
 }
 
 function isKnownCapability(capability: string): boolean {

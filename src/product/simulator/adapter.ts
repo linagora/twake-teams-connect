@@ -4,13 +4,20 @@ import {
 	makeAuthorizeUrlAt,
 	type AdapterResult,
 	type Capability,
+	type ChatActivity,
 	type ChatMembers,
 	type LinkedAccount,
+	type ListedMessage,
 	type Subscription,
 	type TeamsAdapter,
 	type TeamsMessage
 } from '../port.js';
-import type { ChatWithMembers, SimulatedChats, SimulatedMessage } from './chats.js';
+import type {
+	ChatWithLastMessage,
+	ChatWithMembers,
+	SimulatedChats,
+	SimulatedMessage
+} from './chats.js';
 import type { GraphAnswer, SimulatedGraph, SimulatedSubscription } from './graph.js';
 import type { SimulatedMicrosoft } from './microsoft.js';
 
@@ -118,23 +125,56 @@ export function makeSimulatorAdapter(options: SimulatorAdapterOptions): TeamsAda
 			ifCapable(access, 'listMembers', async () =>
 				toChatMembers(await chats.readChat(access.accessToken, chatId))
 			),
+		listChatsSince: (access, since) =>
+			ifCapable(access, 'receiveEvents', async () =>
+				toChatActivities(await chats.listChats(access.accessToken), since)
+			),
+		listMessagesModified: (access, chatId, period) =>
+			ifCapable(access, 'receiveEvents', async () =>
+				toListedMessages(await chats.listMessages(access.accessToken, chatId, period))
+			),
 		isHealthy: async () => microsoft.isHealthy
 	};
 }
 
 function toTeamsMessage(answer: GraphAnswer<SimulatedMessage>): AdapterResult<TeamsMessage> {
 	if (!('value' in answer)) return toAdapterFailure(answer.status);
-	const { id, chatId, from, body, eventDetail } = answer.value;
+	return { ok: true, value: normalizeMessage(answer.value) };
+}
+
+// Graph lists a chat's messages newest first; the port gives the oldest first.
+function toListedMessages(
+	answer: GraphAnswer<readonly SimulatedMessage[]>
+): AdapterResult<readonly ListedMessage[]> {
+	if (!('value' in answer)) return toAdapterFailure(answer.status);
+	const listed = answer.value.map((message) => ({
+		...normalizeMessage(message),
+		lastModifiedAt: message.lastModifiedAt
+	}));
+	return { ok: true, value: listed.reverse() };
+}
+
+function normalizeMessage(message: SimulatedMessage): TeamsMessage {
+	const { id, chatId, from, body, eventDetail } = message;
 	return {
-		ok: true,
-		value: {
-			id,
-			chatId,
-			sender: from === null ? null : { tenantId: from.tenantId, teamsUserId: from.id },
-			isSystemEvent: eventDetail !== null,
-			body
-		}
+		id,
+		chatId,
+		sender: from === null ? null : { tenantId: from.tenantId, teamsUserId: from.id },
+		isSystemEvent: eventDetail !== null,
+		body
 	};
+}
+
+// The chats whose last message came after the date, in Graph's order, newest first.
+function toChatActivities(
+	answer: GraphAnswer<readonly ChatWithLastMessage[]>,
+	since: Date
+): AdapterResult<readonly ChatActivity[]> {
+	if (!('value' in answer)) return toAdapterFailure(answer.status);
+	const active = answer.value.flatMap(({ chat, lastMessage }) =>
+		lastMessage.createdAt > since ? [{ chatId: chat.id, lastMessageAt: lastMessage.createdAt }] : []
+	);
+	return { ok: true, value: active };
 }
 
 function toChatMembers(answer: GraphAnswer<ChatWithMembers>): AdapterResult<ChatMembers> {

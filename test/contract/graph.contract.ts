@@ -93,6 +93,8 @@ describeTeamsAdapterContract('Graph', async () => {
 		withoutReceiveEvents: null,
 		withoutListMembers: null,
 		makeOneOnOneChat: (account, type) => makeOneOnOneChat(writer, account, type),
+		postAnotherMessage: async (chat) =>
+			postMessage(await writer.fetchAccess(), chat.chatId, `Hello again from ${randomUUID()}`),
 		close: async () => {
 			await callbacks.close();
 			await receiver?.close();
@@ -156,20 +158,28 @@ async function makeOneOnOneChat(
 			]
 		})
 	);
-	const messagesPath = `/chats/${encodeURIComponent(chat.id)}/messages`;
 	const messageText = `Hello from ${randomUUID()}`;
-	const message = createdSchema.parse(
-		await fetchGraphJson(access, 'POST', messagesPath, {
-			body: { contentType: 'html', content: `<p>${messageText}</p>` }
-		})
-	);
+	const messageId = await postMessage(access, chat.id, messageText);
 	return {
 		chatId: chat.id,
 		other: writer.member,
-		messageId: message.id,
+		messageId,
 		messageText,
-		systemEventId: await fetchOldestSystemEventId(access, `${messagesPath}?$top=50`)
+		systemEventId: await fetchOldestSystemEventId(
+			access,
+			`/chats/${encodeURIComponent(chat.id)}/messages?$top=50`
+		)
 	};
+}
+
+// The writer writes the text in the chat, in HTML as the Teams client does; the message's id.
+async function postMessage(access: LinkAccess, chatId: string, text: string): Promise<string> {
+	const posted = createdSchema.parse(
+		await fetchGraphJson(access, 'POST', `/chats/${encodeURIComponent(chatId)}/messages`, {
+			body: { contentType: 'html', content: `<p>${text}</p>` }
+		})
+	);
+	return posted.id;
 }
 
 // Graph lists a chat's messages newest first, page after page.

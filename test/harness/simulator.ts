@@ -48,13 +48,14 @@ export type CreatedChat = z.infer<typeof createdChat>;
 
 const repeated = z.object({ deliveries: z.array(delivery) });
 const read = z.object({
-	operation: z.enum(['readMessage', 'listMembers']),
-	chatId: z.string(),
+	operation: z.enum(['readMessage', 'listMembers', 'listChatsSince', 'listMessagesModified']),
+	chatId: z.string().nullable(),
 	messageId: z.string().nullable()
 });
 const reads = z.object({ reads: z.array(read) });
 
-// A read of a chat the bridge made at Graph.
+// A read the bridge made at Graph, under the port's operation that made it. Listing the link's
+// chats names no chat.
 export type GraphRead = z.infer<typeof read>;
 
 export class SimulatorControl {
@@ -116,7 +117,7 @@ export class SimulatorControl {
 		return repeated.parse(await response.json()).deliveries;
 	}
 
-	// Every read of a chat the bridge made, in order.
+	// Every read the bridge made at Graph, in order.
 	async listReads(): Promise<GraphRead[]> {
 		const response = await fetch(`${this.#url}/_control/reads`);
 		return reads.parse(await response.json()).reads;
