@@ -42,16 +42,17 @@ export async function migrateUnderLock(database: DatabaseHandle): Promise<void> 
 	);
 }
 
-export async function withAdvisoryLock(
+// Waits for the lock, runs the work under it, and returns what the work returns.
+export async function withAdvisoryLock<T>(
 	sql: Sql,
 	name: string,
-	work: () => Promise<void>
-): Promise<void> {
+	work: () => Promise<T>
+): Promise<T> {
 	const connection = await sql.reserve();
 	try {
 		await connection`select pg_advisory_lock(hashtextextended(${name}, 0))`;
 		try {
-			await work();
+			return await work();
 		} finally {
 			await connection`select pg_advisory_unlock(hashtextextended(${name}, 0))`;
 		}
