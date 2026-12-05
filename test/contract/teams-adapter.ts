@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
 	CAPABILITIES,
 	type AdapterResult,
+	type ChatMember,
 	type Connection,
 	type LinkAccess,
 	type LinkedAccount,
@@ -18,6 +19,17 @@ export interface ContractAccount {
 	readonly type: TeamsUserType;
 }
 
+// A 1:1 chat between a linked account and a Teams user without a link, who wrote one message in it
+// after the system event of its creation.
+export interface ContractChat {
+	readonly chatId: string;
+	readonly other: ChatMember;
+	readonly messageId: string;
+	// A text the message's body holds.
+	readonly messageText: string;
+	readonly systemEventId: string;
+}
+
 // What the contract suite needs from an adapter under test, and from the Microsoft it reaches.
 export interface ContractTarget {
 	readonly adapter: TeamsAdapter;
@@ -28,6 +40,8 @@ export interface ContractTarget {
 	readonly guest: ContractAccount;
 	// An account whose links lack receiveEvents, or null when the target has none.
 	readonly withoutReceiveEvents: ContractAccount | null;
+	// An account whose links lack listMembers, or null when the target has none.
+	readonly withoutListMembers: ContractAccount | null;
 	// A receiver that answers the validation requests of change notification subscriptions.
 	readonly notificationUrl: string;
 	readonly lifecycleNotificationUrl: string;
@@ -36,6 +50,7 @@ export interface ContractTarget {
 	// Signs in as the given address on the page the URL opens, and returns where that page sends
 	// the browser: the redirect URI, with the authorization code and the state.
 	signIn(url: string, email: string): Promise<URL>;
+	makeOneOnOneChat(account: LinkedAccount): Promise<ContractChat>;
 	close(): Promise<void>;
 }
 
@@ -197,6 +212,56 @@ export function describeTeamsAdapterContract(
 			).toEqual({ ok: false, failure: 'REFUSED' });
 		});
 
+		it('reads the message a Teams user wrote in a 1:1, with its sender and its body, and tells a system event apart', async () => {
+			const { adapter, guest } = current();
+			const { link, access } = await fetchLinkedAccess(current(), guest);
+			const chat = await current().makeOneOnOneChat(link);
+
+			const message = expectSuccess(await adapter.readMessage(access, chat.chatId, chat.messageId));
+			const event = expectSuccess(
+				await adapter.readMessage(access, chat.chatId, chat.systemEventId)
+			);
+
+			expect(message).toMatchObject({
+				id: chat.messageId,
+				chatId: chat.chatId,
+				sender: { tenantId: chat.other.tenantId, teamsUserId: chat.other.teamsUserId },
+				isSystemEvent: false,
+				body: { contentType: 'html' }
+			});
+			expect(message.body.content).toContain(chat.messageText);
+			expect(event).toMatchObject({ chatId: chat.chatId, sender: null, isSystemEvent: true });
+			expect(await adapter.readMessage(access, chat.chatId, `${chat.messageId}0`)).toEqual({
+				ok: false,
+				failure: 'NOT_FOUND'
+			});
+		});
+
+		it("lists the members of a 1:1 chat, with their tenant and display name, and the chat's type", async () => {
+			const { adapter, guest } = current();
+			const { link, access } = await fetchLinkedAccess(current(), guest);
+			const chat = await current().makeOneOnOneChat(link);
+
+			const listed = expectSuccess(await adapter.listMembers(access, chat.chatId));
+
+			expect(expectSuccess(await adapter.listCapabilities(link))).toContain('listMembers');
+			expect(listed.chatType).toBe('oneOnOne');
+			expect(listed.members).toHaveLength(2);
+			expect(listed.members).toContainEqual(chat.other);
+			expect(listed.members).toContainEqual({ ...link, displayName: expect.any(String) });
+		});
+
+		it('refuses to read a chat, or list its members, for an account that is not one of them', async () => {
+			const { adapter, guest, licensed } = current();
+			const { link: member } = await fetchLinkedAccess(current(), licensed);
+			const { access } = await fetchLinkedAccess(current(), guest);
+			const chat = await current().makeOneOnOneChat(member);
+			const refused = { ok: false, failure: 'REFUSED' };
+
+			expect(await adapter.readMessage(access, chat.chatId, chat.messageId)).toEqual(refused);
+			expect(await adapter.listMembers(access, chat.chatId)).toEqual(refused);
+		});
+
 		it('answers UNSUPPORTED to the subscription operations of a link without receiveEvents, and leaves it out of the capabilities', async (context) => {
 			const account = current().withoutReceiveEvents;
 			if (account === null) return context.skip('The target has no account without receiveEvents');
@@ -211,6 +276,20 @@ export function describeTeamsAdapterContract(
 			).toEqual(unsupported);
 			expect(await adapter.renewSubscription(access, 'any', expiresAt)).toEqual(unsupported);
 			expect(await adapter.deleteSubscription(access, 'any')).toEqual(unsupported);
+			expect(await adapter.readMessage(access, 'any', 'any')).toEqual(unsupported);
+		});
+
+		it('answers UNSUPPORTED to list members for a link without listMembers, and leaves it out of the capabilities', async (context) => {
+			const account = current().withoutListMembers;
+			if (account === null) return context.skip('The target has no account without listMembers');
+			const { adapter } = current();
+			const { link, access } = await fetchLinkedAccess(current(), account);
+
+			expect(expectSuccess(await adapter.listCapabilities(link))).not.toContain('listMembers');
+			expect(await adapter.listMembers(access, 'any')).toEqual({
+				ok: false,
+				failure: 'UNSUPPORTED'
+			});
 		});
 	});
 }

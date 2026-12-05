@@ -2,15 +2,23 @@ import { fastify, type FastifyInstance, type FastifyReply } from 'fastify';
 import { z } from 'zod';
 
 import { escapeHtml } from '../../infra/html.js';
-import { CAPABILITIES, LIFECYCLE_EVENTS } from '../port.js';
+import { CAPABILITIES, CHAT_TYPES, LIFECYCLE_EVENTS } from '../port.js';
+import type { PostedMessage, SimulatedChats } from './chats.js';
 import type { SimulatedGraph, SimulatedSubscription } from './graph.js';
 import type { SimulatedMicrosoft } from './microsoft.js';
 
 const newUser = z.object({
 	email: z.email(),
 	type: z.enum(['Member', 'Guest']),
+	displayName: z.string().min(1).max(256).optional(),
 	lacks: z.array(z.enum(CAPABILITIES)).default([])
 });
+const newChat = z.object({
+	chatType: z.enum(CHAT_TYPES),
+	members: z.array(z.string().min(1)).min(2)
+});
+const newMessage = z.object({ from: z.string().min(1), content: z.string().min(1) });
+const systemEvent = z.object({ eventDetail: z.string().min(1) });
 const health = z.object({ healthy: z.boolean() });
 const delay = z.object({ ms: z.number().int().min(0) });
 const notification = z.object({ clientState: z.string().nullable().default(null) });
@@ -26,7 +34,8 @@ export interface SubscriptionView extends Omit<SimulatedSubscription, 'accessTok
 // control surface tests and developers drive. It serves only the simulator.
 export function makeSimulatorServer(
 	microsoft: SimulatedMicrosoft,
-	graph: SimulatedGraph
+	graph: SimulatedGraph,
+	chats: SimulatedChats
 ): FastifyInstance {
 	const app = fastify({ logger: false });
 
@@ -73,7 +82,11 @@ export function makeSimulatorServer(
 		async (request, reply) => {
 			const parsed = newUser.safeParse(request.body);
 			if (!parsed.success) return reply.code(400).send({ error: 'Expected an email and a type' });
-			const user = microsoft.addUser(request.params.tenantId, parsed.data);
+			const { displayName, ...rest } = parsed.data;
+			const user = microsoft.addUser(request.params.tenantId, {
+				...rest,
+				displayName: displayName ?? rest.email.split('@')[0] ?? rest.email
+			});
 			if (user === null) return reply.code(404).send({ error: 'Unknown tenant' });
 			return reply.code(201).send({ id: user.id });
 		}
@@ -130,7 +143,70 @@ export function makeSimulatorServer(
 		return reply.code(204).send();
 	});
 
+	app.post('/_control/chats', async (request, reply) => {
+		const parsed = newChat.safeParse(request.body);
+		if (!parsed.success) return reply.code(400).send({ error: 'Expected a chat type and members' });
+		const created = await chats.createChat(parsed.data.chatType, parsed.data.members);
+		if (created === null) {
+			return reply
+				.code(400)
+				.send({ error: 'Unknown or repeated members, or a 1:1 of other than two' });
+		}
+		return reply.code(201).send({ id: created.chat.id, ...makePostedView(created.creation) });
+	});
+
+	app.post<{ Params: { chatId: string } }>(
+		'/_control/chats/:chatId/messages',
+		async (request, reply) => {
+			const parsed = newMessage.safeParse(request.body);
+			if (!parsed.success)
+				return reply.code(400).send({ error: 'Expected a sender and a content' });
+			const posted = await chats.postMessage(
+				request.params.chatId,
+				parsed.data.from,
+				parsed.data.content
+			);
+			if (posted === null) return reply.code(404).send({ error: 'Unknown chat or sender' });
+			return reply.code(201).send(makePostedView(posted));
+		}
+	);
+
+	app.post<{ Params: { chatId: string } }>(
+		'/_control/chats/:chatId/events',
+		async (request, reply) => {
+			const parsed = systemEvent.safeParse(request.body);
+			if (!parsed.success) return reply.code(400).send({ error: 'Expected an event detail' });
+			const posted = await chats.postSystemEvent(request.params.chatId, parsed.data.eventDetail);
+			if (posted === null) return reply.code(404).send({ error: 'Unknown chat' });
+			return reply.code(201).send(makePostedView(posted));
+		}
+	);
+
+	app.post<{ Params: { chatId: string; messageId: string } }>(
+		'/_control/chats/:chatId/messages/:messageId/notifications',
+		async (request, reply) => {
+			const deliveries = await chats.repeatNotification(
+				request.params.chatId,
+				request.params.messageId
+			);
+			if (deliveries === null) return reply.code(404).send({ error: 'Unknown chat or message' });
+			return { deliveries };
+		}
+	);
+
+	app.get('/_control/reads', async () => ({ reads: chats.listReads() }));
+
 	return app;
+}
+
+// What tests learn of a message the simulator posted: its id, and how each notification of it went.
+function makePostedView(posted: PostedMessage): PostedView {
+	return { messageId: posted.message.id, deliveries: posted.deliveries };
+}
+
+interface PostedView {
+	readonly messageId: string;
+	readonly deliveries: PostedMessage['deliveries'];
 }
 
 function makeSubscriptionView(subscription: SimulatedSubscription): SubscriptionView {

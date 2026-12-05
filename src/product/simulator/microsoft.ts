@@ -21,6 +21,7 @@ export interface SimulatedUser {
 	readonly tenantId: string;
 	readonly type: TeamsUserType;
 	readonly email: string;
+	readonly displayName: string;
 	// The operations the account's links lack.
 	readonly lacks: readonly Capability[];
 }
@@ -28,6 +29,7 @@ export interface SimulatedUser {
 export interface NewUser {
 	readonly email: string;
 	readonly type: TeamsUserType;
+	readonly displayName: string;
 	readonly lacks: readonly Capability[];
 }
 
@@ -105,6 +107,11 @@ export class SimulatedMicrosoft {
 
 	findUser(tenantId: string, userId: string): SimulatedUser | null {
 		return this.#users.find((user) => user.tenantId === tenantId && user.id === userId) ?? null;
+	}
+
+	// A user's id is unique across tenants, as an Entra object id is.
+	findUserById(userId: string): SimulatedUser | null {
+		return this.#users.find((user) => user.id === userId) ?? null;
 	}
 
 	// What is wrong with an authorization request the sign-in page receives, or null.
