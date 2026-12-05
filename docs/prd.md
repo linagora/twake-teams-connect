@@ -122,7 +122,7 @@ Pour le bridge, privilégier un **adaptateur Teams interchangeable** pour isoler
 
 ### Lot 1 — Environnement de test et squelette
 
-**Prérequis :** l'essai du compte invité réussit (Lot 0, action 6). Les Lots 1 à 4 construisent le bridge du cas 1 ([ADR 0006](adr/0006-act-through-a-guest-account-in-each-partner-tenant.md)).
+**Prérequis :** l'essai du compte invité réussit (Lot 0, action 6). Il a passé tous ses points le 2026-12-05, sauf la tenue sur trois jours, et le Lot 1 démarre le même jour sans l'attendre (`docs/feasibility.md`, §10). Les Lots 1 à 4 construisent le bridge du cas 1 ([ADR 0006](adr/0006-act-through-a-guest-account-in-each-partner-tenant.md)).
 
 **Actions :**
 
