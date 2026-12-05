@@ -20,7 +20,7 @@ None: the bridge publishes no event on a message broker.
 
 ## Calls to the homeserver
 
-The bridge calls the Client-Server API as the bridge bot, with the registration's `as_token`. Every call but the readiness check goes through the homeserver outbox.
+The bridge calls the Client-Server API with the registration's `as_token`, as the bridge bot or as a ghost. The bridge bot's calls, but the readiness check, go through the homeserver outbox.
 
 | Call | When |
 | --- | --- |
@@ -28,3 +28,12 @@ The bridge calls the Client-Server API as the bridge bot, with the registration'
 | `POST /_matrix/client/v3/rooms/{roomId}/leave` | The bridge bot declines any other invite |
 | `PUT /_matrix/client/v3/rooms/{roomId}/send/m.room.message/{txnId}` with msgtype `m.notice` | The bridge bot answers, confirms a link or tells of its limits, with the Matrix transaction id of the outbox entry |
 | `GET /_matrix/client/v3/account/whoami` | Each readiness check: the homeserver must accept the bridge's token |
+
+The inbox worker makes the ghosts' calls itself, as it handles a notification, with the ghost's id in the `user_id` query parameter, but for the registration:
+
+| Call | When |
+| --- | --- |
+| `POST /_matrix/client/v3/register` with type `m.login.application_service` and `inhibit_login` | A Teams user's message is relayed for the first time since the bridge started; `M_USER_IN_USE` means the ghost exists |
+| `PUT /_matrix/client/v3/profile/{ghostId}/displayname` | Right after, with the Teams display name followed by "(Teams)" |
+| `POST /_matrix/client/v3/createRoom` with the `private_chat` preset, `is_direct` and the linked internal user invited | The first message relayed from a 1:1 Teams chat |
+| `PUT /_matrix/client/v3/rooms/{roomId}/send/m.room.message/{txnId}` with msgtype `m.text` | Each relayed message, as plain text, with a Matrix transaction id derived from the Teams chat and message |

@@ -16,6 +16,13 @@ import { inbox, type InboxKind } from './schema.js';
 const NOTIFICATION_PATH = 'graph/notifications';
 const LIFECYCLE_PATH = 'graph/lifecycle';
 
+// A notification names a chat message by its chat and its own id, as in
+// chats('19:…@unq.gbl.spaces')/messages('1612289765949') (Chat message notifications, Microsoft
+// Learn, updated 2026-04-03, read 2026-12-05). The page shows no notification of a subscription to
+// one user's chats, which may put more in front: the chat and the message are looked for anywhere
+// in the resource.
+const CHAT_MESSAGE_RESOURCE = /chats\('([^']{1,512})'\)\/messages\('([^']{1,256})'\)/;
+
 const subscriptionId = z.string().min(1).max(256);
 const clientState = z.string().max(256).optional();
 const envelope = z.object({ value: z.array(z.unknown()) });
@@ -31,7 +38,7 @@ const lifecycleNotification = z.object({
 	lifecycleEvent: z.enum(LIFECYCLE_EVENTS)
 });
 
-type InboxEvent = Pick<typeof inbox.$inferInsert, 'event' | 'resource'>;
+type InboxEvent = Pick<typeof inbox.$inferInsert, 'event' | 'resource' | 'chatId' | 'messageId'>;
 
 // What every item Graph posts carries: its subscription, and that subscription's clientState.
 interface SubscriptionItem {
@@ -59,8 +66,8 @@ export interface NotificationEndpointDeps {
 	readonly secretBox: SecretBox;
 	readonly logger: Logger;
 	readonly metrics: Metrics;
-	// Called once what Graph posted waits in the inbox, with its kind: a lifecycle event waits for
-	// the subscription manager.
+	// Called once what Graph posted waits in the inbox, with its kind: a notification waits for the
+	// inbox worker, a lifecycle event for the subscription manager.
 	readonly onStored: (kind: InboxKind) => void;
 }
 
@@ -84,7 +91,10 @@ export function registerNotificationRoutes(
 		path: NOTIFICATION_PATH,
 		kind: 'notification',
 		schema: changeNotification,
-		toInboxEvent: (item) => ({ event: item.changeType, resource: item.resource }),
+		toInboxEvent: (item) => {
+			const [, chatId = null, messageId = null] = CHAT_MESSAGE_RESOURCE.exec(item.resource) ?? [];
+			return { event: item.changeType, resource: item.resource, chatId, messageId };
+		},
 		drop: (ids) => {
 			deps.logger.warn(ids, 'notification dropped');
 			deps.metrics.notifications.inc({ outcome: 'rejected' });

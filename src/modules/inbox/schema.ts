@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { bigserial, index, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
+import { bigserial, index, integer, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
 
 import { CHANGE_TYPES, LIFECYCLE_EVENTS } from '../../product/port.js';
 import { links } from '../link/schema.js';
@@ -11,9 +11,10 @@ export type InboxKind = (typeof INBOX_KINDS)[number];
 // A notification's change type, or a lifecycle event.
 const INBOX_EVENTS = [...CHANGE_TYPES, ...LIFECYCLE_EVENTS] as const;
 
-// What Graph posted to the notification and lifecycle URLs, stored before the bridge answers. The
-// resource names the chat and the message a notification is about. No message body comes with
-// them.
+// What Graph posted to the notification and lifecycle URLs, stored before the bridge answers. A
+// notification's resource names the message it is about, without the message's body; the chat and
+// the message are read from it. The inbox worker takes the notifications of each chat in the order
+// they came, and an entry it could not handle waits for its next attempt.
 export const inbox = pgTable(
 	'inbox',
 	{
@@ -25,14 +26,21 @@ export const inbox = pgTable(
 		subscriptionId: text('subscription_id').notNull(),
 		event: text('event', { enum: INBOX_EVENTS }).notNull(),
 		resource: text('resource'),
-		state: text('state', { enum: ['pending', 'done'] })
+		chatId: text('chat_id'),
+		messageId: text('message_id'),
+		state: text('state', { enum: ['pending', 'done', 'failed'] })
 			.notNull()
 			.default('pending'),
+		attempts: integer('attempts').notNull().default(0),
+		nextAttemptAt: timestamp('next_attempt_at', { withTimezone: true }).notNull().defaultNow(),
 		receivedAt: timestamp('received_at', { withTimezone: true }).notNull().defaultNow()
 	},
 	(table) => [
 		index('inbox_pending')
 			.on(table.kind, table.id)
+			.where(sql`state = 'pending'`),
+		index('inbox_pending_chats')
+			.on(table.chatId, table.id)
 			.where(sql`state = 'pending'`)
 	]
 );

@@ -22,6 +22,13 @@
       "when": 1796480775463,
       "tag": "0002_subscription",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796483560342,
+      "tag": "0003_portal_room",
+      "breakpoints": true
     }
   ]
 }

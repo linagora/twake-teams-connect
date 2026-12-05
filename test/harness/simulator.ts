@@ -1,11 +1,14 @@
 import { z } from 'zod';
 
 // The simulator's control surface, as tests play Microsoft: tenants' accounts, health, the tokens
-// it issued, and Graph's subscriptions with their notifications and lifecycle events.
+// it issued, Graph's subscriptions with their notifications and lifecycle events, and Teams chats
+// with their messages.
 
 export type TeamsUserType = 'Member' | 'Guest';
 
 export type LifecycleEvent = 'reauthorizationRequired' | 'subscriptionRemoved';
+
+export type ChatType = 'oneOnOne' | 'group';
 
 const issuedTokens = z.object({ tokens: z.array(z.string()) });
 const addedUser = z.object({ id: z.string() });
@@ -33,6 +36,27 @@ const delivery = z.object({ status: z.number().nullable(), durationMs: z.number(
 
 export type Delivery = z.infer<typeof delivery>;
 
+const postedMessage = z.object({ messageId: z.string(), deliveries: z.array(delivery) });
+
+// A message the simulator posted, and how each subscription's notification of it went.
+export type PostedMessage = z.infer<typeof postedMessage>;
+
+const createdChat = postedMessage.extend({ id: z.string() });
+
+// A chat the simulator created; its messageId is the system event of its creation.
+export type CreatedChat = z.infer<typeof createdChat>;
+
+const repeated = z.object({ deliveries: z.array(delivery) });
+const read = z.object({
+	operation: z.enum(['readMessage', 'listMembers']),
+	chatId: z.string(),
+	messageId: z.string().nullable()
+});
+const reads = z.object({ reads: z.array(read) });
+
+// A read of a chat the bridge made at Graph.
+export type GraphRead = z.infer<typeof read>;
+
 export class SimulatorControl {
 	readonly #url: string;
 
@@ -40,19 +64,62 @@ export class SimulatorControl {
 		this.#url = url;
 	}
 
-	// Adds an account and returns its Teams user id.
+	// Adds an account and returns its Teams user id. Without a display name, the account gets the
+	// local part of its address.
 	async addUser(
 		tenantId: string,
 		email: string,
 		type: TeamsUserType,
-		lacks: readonly string[] = []
+		lacks: readonly string[] = [],
+		displayName: string | null = null
 	): Promise<string> {
 		const response = await this.#send(
 			'POST',
 			`/_control/tenants/${encodeURIComponent(tenantId)}/users`,
-			{ email, type, lacks }
+			{ email, type, lacks, ...(displayName === null ? {} : { displayName }) }
 		);
 		return addedUser.parse(await response.json()).id;
+	}
+
+	// The first member creates the chat, which notifies the system event of its creation.
+	async createChat(chatType: ChatType, memberIds: readonly string[]): Promise<CreatedChat> {
+		const response = await this.#send('POST', '/_control/chats', {
+			chatType,
+			members: memberIds
+		});
+		return createdChat.parse(await response.json());
+	}
+
+	// A member writes in the chat, in HTML as the Teams client does.
+	async postMessage(chatId: string, fromId: string, html: string): Promise<PostedMessage> {
+		const response = await this.#send(
+			'POST',
+			`/_control/chats/${encodeURIComponent(chatId)}/messages`,
+			{ from: fromId, content: html }
+		);
+		return postedMessage.parse(await response.json());
+	}
+
+	async postSystemEvent(chatId: string, eventDetail: string): Promise<PostedMessage> {
+		const response = await this.#send(
+			'POST',
+			`/_control/chats/${encodeURIComponent(chatId)}/events`,
+			{ eventDetail }
+		);
+		return postedMessage.parse(await response.json());
+	}
+
+	// Notifies the message again, as Graph does when a notification went unanswered.
+	async repeatNotification(chatId: string, messageId: string): Promise<Delivery[]> {
+		const path = `/_control/chats/${encodeURIComponent(chatId)}/messages/${encodeURIComponent(messageId)}/notifications`;
+		const response = await this.#send('POST', path, {});
+		return repeated.parse(await response.json()).deliveries;
+	}
+
+	// Every read of a chat the bridge made, in order.
+	async listReads(): Promise<GraphRead[]> {
+		const response = await fetch(`${this.#url}/_control/reads`);
+		return reads.parse(await response.json()).reads;
 	}
 
 	async setHealthy(healthy: boolean): Promise<void> {

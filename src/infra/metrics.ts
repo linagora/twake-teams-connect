@@ -55,7 +55,7 @@ export function makeMetrics(): Metrics {
 		}),
 		notifications: new Counter({
 			name: 'teams_connect_notifications_total',
-			help: 'Change notifications received, by outcome (rejected)',
+			help: 'Change notifications, by outcome: rejected on receipt; relayed, duplicate, system_event, not_bridged, unsupported, not_found, link_ended or failed once the inbox worker handled them',
 			labelNames: ['outcome'],
 			registers: [registry]
 		}),
