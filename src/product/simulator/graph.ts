@@ -1,5 +1,6 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 
+import type { SubscriptionCreation } from '../graph/protocol.js';
 import type { LifecycleEvent, NotificationUrls } from '../port.js';
 import type { SimulatedMicrosoft } from './microsoft.js';
 
@@ -11,15 +12,6 @@ const MAX_SUBSCRIPTION_MS = 3 * 24 * 60 * 60_000;
 // notification, after which it counts the notification as failed (feasibility study, §4.4).
 const VALIDATION_TIMEOUT_MS = 10_000;
 const DELIVERY_TIMEOUT_MS = 3_000;
-
-// The body of a subscription request, as Graph receives it.
-export interface SubscriptionCreation extends NotificationUrls {
-	readonly changeType: string;
-	readonly resource: string;
-	readonly expirationDateTime: string;
-	readonly clientState: string;
-	readonly includeResourceData: boolean;
-}
 
 export interface SimulatedSubscription extends SubscriptionCreation {
 	readonly id: string;

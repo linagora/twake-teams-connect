@@ -3,6 +3,11 @@ import { z } from 'zod';
 const LOG_LEVELS = ['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'] as const;
 export type LogLevel = (typeof LOG_LEVELS)[number];
 
+// The TeamsAdapter the bridge runs on. The setting has no default: a deployment that forgot it
+// would otherwise serve the simulator, whose control surface mints accounts.
+const TEAMS_ADAPTERS = ['simulator', 'graph'] as const;
+export type TeamsAdapterKind = (typeof TEAMS_ADAPTERS)[number];
+
 // An empty variable, as `.env.example` leaves them, means the setting is not set.
 function setting<T extends z.ZodType>(schema: T): z.ZodPreprocess<T> {
 	return z.preprocess((value) => (value === '' ? undefined : value), schema);
@@ -126,6 +131,7 @@ const bridgeSchema = z
 		SHUTDOWN_DEADLINE_MS: setting(z.coerce.number().int().positive().default(10_000)),
 		PUBLIC_URL: setting(httpUrl),
 		TWAKE_CHAT_URL: setting(httpUrl),
+		TEAMS_ADAPTER: setting(z.enum(TEAMS_ADAPTERS, 'Neither simulator nor graph')),
 		MICROSOFT_CLIENT_ID: setting(z.guid('Not a client id')),
 		MICROSOFT_CLIENT_SECRET: setting(z.string()),
 		TOKEN_ENCRYPTION_KEY: setting(encryptionKey),
@@ -231,6 +237,7 @@ export interface Config extends RegistrationSettings {
 	// the notification and lifecycle URLs of the subscriptions.
 	readonly publicUrl: string;
 	readonly twakeChatUrl: string;
+	readonly teamsAdapter: TeamsAdapterKind;
 	readonly microsoft: MicrosoftClient;
 	readonly tokenEncryptionKey: Buffer;
 	readonly signInTimeoutMs: number;
@@ -279,6 +286,7 @@ export function loadConfig(env: NodeJS.ProcessEnv): SettingsResult<Config> {
 			sentry: toSentrySettings(values),
 			publicUrl: values.PUBLIC_URL,
 			twakeChatUrl: values.TWAKE_CHAT_URL,
+			teamsAdapter: values.TEAMS_ADAPTER,
 			microsoft: {
 				clientId: values.MICROSOFT_CLIENT_ID,
 				clientSecret: values.MICROSOFT_CLIENT_SECRET

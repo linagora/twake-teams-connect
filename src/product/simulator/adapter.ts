@@ -1,6 +1,6 @@
 import type { MicrosoftClient } from '../../config.js';
+import { makeSubscriptionCreation, toAdapterFailure } from '../graph/protocol.js';
 import {
-	CHANGE_TYPES,
 	makeAuthorizeUrlAt,
 	type AdapterResult,
 	type Capability,
@@ -93,15 +93,10 @@ export function makeSimulatorAdapter(options: SimulatorAdapterOptions): TeamsAda
 		createSubscription: (access, request) =>
 			ifCapable(access, 'receiveEvents', async () =>
 				toSubscription(
-					await graph.createSubscription(access.accessToken, {
-						changeType: CHANGE_TYPES.join(','),
-						notificationUrl: request.notificationUrl,
-						lifecycleNotificationUrl: request.lifecycleNotificationUrl,
-						resource: `/users/${access.teamsUserId}/chats/getAllMessages`,
-						expirationDateTime: request.expiresAt.toISOString(),
-						clientState: request.clientState,
-						includeResourceData: false
-					})
+					await graph.createSubscription(
+						access.accessToken,
+						makeSubscriptionCreation(access, request)
+					)
 				)
 			),
 		renewSubscription: (access, subscriptionId, expiresAt) =>
@@ -113,7 +108,7 @@ export function makeSimulatorAdapter(options: SimulatorAdapterOptions): TeamsAda
 		deleteSubscription: (access, subscriptionId) =>
 			ifCapable(access, 'receiveEvents', async (): Promise<AdapterResult<null>> => {
 				const answer = await graph.deleteSubscription(access.accessToken, subscriptionId);
-				return 'value' in answer ? { ok: true, value: null } : toFailure(answer.status);
+				return 'value' in answer ? { ok: true, value: null } : toAdapterFailure(answer.status);
 			}),
 		readMessage: (access, chatId, messageId) =>
 			ifCapable(access, 'receiveEvents', async () =>
@@ -128,7 +123,7 @@ export function makeSimulatorAdapter(options: SimulatorAdapterOptions): TeamsAda
 }
 
 function toTeamsMessage(answer: GraphAnswer<SimulatedMessage>): AdapterResult<TeamsMessage> {
-	if (!('value' in answer)) return toFailure(answer.status);
+	if (!('value' in answer)) return toAdapterFailure(answer.status);
 	const { id, chatId, from, body, eventDetail } = answer.value;
 	return {
 		ok: true,
@@ -143,7 +138,7 @@ function toTeamsMessage(answer: GraphAnswer<SimulatedMessage>): AdapterResult<Te
 }
 
 function toChatMembers(answer: GraphAnswer<ChatWithMembers>): AdapterResult<ChatMembers> {
-	if (!('value' in answer)) return toFailure(answer.status);
+	if (!('value' in answer)) return toAdapterFailure(answer.status);
 	return {
 		ok: true,
 		value: {
@@ -158,15 +153,9 @@ function toChatMembers(answer: GraphAnswer<ChatWithMembers>): AdapterResult<Chat
 }
 
 function toSubscription(answer: GraphAnswer<SimulatedSubscription>): AdapterResult<Subscription> {
-	if (!('value' in answer)) return toFailure(answer.status);
+	if (!('value' in answer)) return toAdapterFailure(answer.status);
 	return {
 		ok: true,
 		value: { id: answer.value.id, expiresAt: new Date(answer.value.expirationDateTime) }
 	};
-}
-
-// Graph answers 404 for a subscription that expired or was deleted (feasibility study, §8.3, from
-// Update subscription).
-function toFailure(status: number): AdapterResult<never> {
-	return { ok: false, failure: status === 404 ? 'NOT_FOUND' : 'REFUSED' };
 }
