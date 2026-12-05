@@ -3,7 +3,7 @@ import type { FastifyInstance } from 'fastify';
 
 import { listTenants, loadConfig, type Config } from './config.js';
 import { makeHomeserverGateway } from './homeserver/gateway.js';
-import { HomeserverOutboxRelay } from './homeserver/outbox.js';
+import { makeHomeserverOutboxRelay } from './homeserver/outbox.js';
 import { registerTransactionRoutes } from './homeserver/transactions.js';
 import { connectDatabase, migrateUnderLock } from './infra/db.js';
 import { summarizeError } from './infra/errors.js';
@@ -29,7 +29,7 @@ async function start(config: Config, logger: Logger): Promise<void> {
 	await migrateUnderLock(database);
 	const metrics = makeMetrics();
 	const gateway = makeHomeserverGateway(config);
-	const relay = new HomeserverOutboxRelay({ database, gateway, logger, metrics });
+	const relay = makeHomeserverOutboxRelay({ database, gateway, logger, metrics });
 	const allowlist = makeAllowlist(config.tenants, config.allowlist);
 	const simulator = makeSimulator(config);
 
