@@ -64,7 +64,53 @@ export interface LinkedAccount {
 	readonly teamsUserId: string;
 }
 
-export type AdapterFailure = 'REFUSED' | 'UNSUPPORTED';
+// A link's access token, which stays in memory.
+export interface LinkAccess extends LinkedAccount {
+	readonly accessToken: string;
+}
+
+// The refresh token replaces the one the refresh used: the bridge stores it before it uses the
+// access token.
+export interface RefreshedAccess {
+	readonly access: LinkAccess;
+	readonly refreshToken: string;
+}
+
+// Where Microsoft posts a subscription's change notifications and lifecycle events. It validates
+// both before it creates or renews the subscription.
+export interface NotificationUrls {
+	readonly notificationUrl: string;
+	readonly lifecycleNotificationUrl: string;
+}
+
+// A change notification subscription to the chat messages of a link's account, without resource
+// data.
+export interface SubscriptionRequest extends NotificationUrls {
+	readonly clientState: string;
+	readonly expiresAt: Date;
+}
+
+export interface Subscription {
+	readonly id: string;
+	readonly expiresAt: Date;
+}
+
+// The change types a subscription asks for: a chat message's creation, edit and deletion.
+export const CHANGE_TYPES = ['created', 'updated', 'deleted'] as const;
+
+export type ChangeType = (typeof CHANGE_TYPES)[number];
+
+// The lifecycle events Microsoft sends about a subscription to Teams chat messages.
+export const LIFECYCLE_EVENTS = ['reauthorizationRequired', 'subscriptionRemoved'] as const;
+
+export type LifecycleEvent = (typeof LIFECYCLE_EVENTS)[number];
+
+export function isLifecycleEvent(event: string): event is LifecycleEvent {
+	return (LIFECYCLE_EVENTS as readonly string[]).includes(event);
+}
+
+// NOT_FOUND: what the operation names, such as a subscription, no longer exists.
+export type AdapterFailure = 'REFUSED' | 'UNSUPPORTED' | 'NOT_FOUND';
 
 export type AdapterResult<T> =
 	| { readonly ok: true; readonly value: T }
@@ -75,7 +121,19 @@ export interface TeamsAdapter {
 	makeAuthorizeUrl(request: SignInRequest): string;
 	// Redeems the code of a completed sign-in and reads the account that signed in.
 	connect(signIn: CompletedSignIn): Promise<AdapterResult<Connection>>;
+	refreshAccess(link: LinkedAccount, refreshToken: string): Promise<AdapterResult<RefreshedAccess>>;
 	listCapabilities(link: LinkedAccount): Promise<AdapterResult<readonly Capability[]>>;
+	// receiveEvents: the subscription operations.
+	createSubscription(
+		access: LinkAccess,
+		request: SubscriptionRequest
+	): Promise<AdapterResult<Subscription>>;
+	renewSubscription(
+		access: LinkAccess,
+		subscriptionId: string,
+		expiresAt: Date
+	): Promise<AdapterResult<Subscription>>;
+	deleteSubscription(access: LinkAccess, subscriptionId: string): Promise<AdapterResult<null>>;
 	// Whether the adapter reaches Microsoft, whatever the state of each link: readiness depends on it.
 	isHealthy(): Promise<boolean>;
 }

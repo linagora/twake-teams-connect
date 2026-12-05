@@ -5,6 +5,7 @@ import { listTenants, loadConfig, type Config } from './config.js';
 import { makeHomeserverGateway } from './homeserver/gateway.js';
 import { makeHomeserverOutboxRelay } from './homeserver/outbox.js';
 import { registerTransactionRoutes } from './homeserver/transactions.js';
+import { makeSecretBox } from './infra/crypto.js';
 import { connectDatabase, migrateUnderLock } from './infra/db.js';
 import { summarizeError } from './infra/errors.js';
 import { makeHttpServer, makeReadinessCheck } from './infra/http.js';
@@ -12,12 +13,15 @@ import { installShutdown } from './infra/lifecycle.js';
 import { makeLogger, type Logger } from './infra/logger.js';
 import { makeMetrics, makeMetricsServer } from './infra/metrics.js';
 import { makeBotEventHandler } from './modules/bot/handlers.js';
-import { makeSecretBox } from './infra/crypto.js';
+import { makeNotificationUrls, registerNotificationRoutes } from './modules/inbox/endpoint.js';
 import { makeAllowlist } from './modules/link/allowlist.js';
 import { makeLinkCommands } from './modules/link/commands.js';
 import { makeRedirectUri, registerSignInRoutes } from './modules/link/sign-in.js';
+import { deleteEndedSubscriptions } from './modules/subscription/calls.js';
+import { makeSubscriptionManager } from './modules/subscription/manager.js';
 import type { TeamsAdapter } from './product/port.js';
 import { makeSimulatorAdapter } from './product/simulator/adapter.js';
+import { SimulatedGraph } from './product/simulator/graph.js';
 import { SimulatedMicrosoft } from './product/simulator/microsoft.js';
 import { makeSimulatorServer } from './product/simulator/server.js';
 
@@ -29,13 +33,30 @@ async function start(config: Config, logger: Logger): Promise<void> {
 	await migrateUnderLock(database);
 	const metrics = makeMetrics();
 	const gateway = makeHomeserverGateway(config);
-	const relay = makeHomeserverOutboxRelay({ database, gateway, logger, metrics });
+	const stuckAfterMs = config.workerStuckMs;
+	const relay = makeHomeserverOutboxRelay({ database, gateway, logger, metrics, stuckAfterMs });
 	const allowlist = makeAllowlist(config.tenants, config.allowlist);
 	const simulator = makeSimulator(config);
+	const secretBox = makeSecretBox(config.tokenEncryptionKey);
+	const subscriptionCalls = { adapter: simulator.adapter, secretBox, logger, metrics };
+	const subscriptionManager = makeSubscriptionManager({
+		...subscriptionCalls,
+		database,
+		settings: config.subscriptions,
+		urls: makeNotificationUrls(config.publicUrl),
+		stuckAfterMs,
+		findTenantName: (tenantId) => allowlist.findTenant(tenantId)?.name ?? tenantId,
+		onNoticeQueued: () => relay.wake()
+	});
+	// A homeserver transaction or a link may leave calls for both workers.
+	const wakeWorkers = (): void => {
+		relay.wake();
+		subscriptionManager.wake();
+	};
 
 	let shuttingDown = false;
 	const app = makeHttpServer({
-		isLive: () => !relay.isStuck(),
+		isLive: () => !relay.isStuck() && !subscriptionManager.isStuck(),
 		checkReadiness: makeReadinessCheck(
 			{
 				database: () => database.isAnswering(),
@@ -50,12 +71,12 @@ async function start(config: Config, logger: Logger): Promise<void> {
 		database,
 		adapter: simulator.adapter,
 		allowlist,
-		secretBox: makeSecretBox(config.tokenEncryptionKey),
+		secretBox,
 		logger,
 		publicUrl: config.publicUrl,
 		twakeChatUrl: config.twakeChatUrl,
 		signInTimeoutMs: config.signInTimeoutMs,
-		onLinked: () => relay.wake()
+		onLinked: wakeWorkers
 	});
 	registerTransactionRoutes(app, {
 		database,
@@ -67,10 +88,23 @@ async function start(config: Config, logger: Logger): Promise<void> {
 			makeBotEventHandler({
 				botUserId: gateway.botUserId,
 				homeserverName: config.homeserverName,
-				linkCommands: makeLinkCommands({ allowlist, publicUrl: config.publicUrl })
+				linkCommands: makeLinkCommands({
+					allowlist,
+					publicUrl: config.publicUrl,
+					deleteEndedSubscriptions: (ended) => deleteEndedSubscriptions(subscriptionCalls, ended)
+				})
 			})
 		],
-		onApplied: () => relay.wake()
+		onApplied: wakeWorkers
+	});
+	registerNotificationRoutes(app, {
+		database,
+		secretBox,
+		logger,
+		metrics,
+		onStored: (kind) => {
+			if (kind === 'lifecycle') subscriptionManager.wake();
+		}
 	});
 	const metricsServer = makeMetricsServer(metrics.registry);
 
@@ -78,6 +112,7 @@ async function start(config: Config, logger: Logger): Promise<void> {
 	await simulator.server.listen({ host: config.httpHost, port: config.simulator.port });
 	await app.listen({ host: config.httpHost, port: config.httpPort });
 	relay.start();
+	subscriptionManager.start();
 	installShutdown({
 		logger,
 		deadlineMs: config.shutdownDeadlineMs,
@@ -86,6 +121,7 @@ async function start(config: Config, logger: Logger): Promise<void> {
 		},
 		steps: [
 			{ name: 'homeserver outbox', run: () => relay.stop() },
+			{ name: 'subscription manager', run: () => subscriptionManager.stop() },
 			{ name: 'http', run: async () => await app.close() },
 			{ name: 'simulator', run: async () => await simulator.server.close() },
 			{ name: 'metrics', run: async () => await metricsServer.close() },
@@ -113,13 +149,15 @@ function makeSimulator(config: Config): Simulator {
 		{ ...config.microsoft, redirectUri: makeRedirectUri(config.publicUrl) },
 		listTenants(config.tenants)
 	);
+	const graph = new SimulatedGraph(microsoft);
 	return {
 		adapter: makeSimulatorAdapter({
 			microsoft,
+			graph,
 			publicUrl: config.simulator.publicUrl,
 			client: config.microsoft
 		}),
-		server: makeSimulatorServer(microsoft)
+		server: makeSimulatorServer(microsoft, graph)
 	};
 }
 

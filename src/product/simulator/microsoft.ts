@@ -1,7 +1,8 @@
 import { randomBytes, randomUUID } from 'node:crypto';
+import { setTimeout as sleep } from 'node:timers/promises';
 
 import type { MicrosoftClient } from '../../config.js';
-import { makeCodeChallenge, SIGN_IN_SCOPES, type TeamsUserType } from '../port.js';
+import { makeCodeChallenge, SIGN_IN_SCOPES, type Capability, type TeamsUserType } from '../port.js';
 
 const CODE_LIFETIME_MS = 5 * 60_000;
 
@@ -20,17 +21,24 @@ export interface SimulatedUser {
 	readonly tenantId: string;
 	readonly type: TeamsUserType;
 	readonly email: string;
+	// The operations the account's links lack.
+	readonly lacks: readonly Capability[];
 }
 
 export interface NewUser {
 	readonly email: string;
 	readonly type: TeamsUserType;
+	readonly lacks: readonly Capability[];
 }
 
 export interface CodeRedemption extends MicrosoftClient {
 	readonly code: string;
 	readonly codeVerifier: string;
 	readonly redirectUri: string;
+}
+
+export interface TokenRefresh extends MicrosoftClient {
+	readonly refreshToken: string;
 }
 
 export type SignInOutcome =
@@ -49,8 +57,9 @@ interface IssuedCode {
 	readonly expiresAt: number;
 }
 
-// Microsoft as the simulator plays it, in memory: tenants with their members and guest accounts,
-// the sign-in page's decisions, the token endpoint and the account each access token reads.
+// Microsoft's identity side as the simulator plays it, in memory: tenants with their members and
+// guest accounts, the sign-in page's decisions, the token endpoint, and the account each access
+// token reads.
 export class SimulatedMicrosoft {
 	readonly #app: SimulatedApp;
 	readonly #tenants: ReadonlyMap<string, SimulatedTenant>;
@@ -59,6 +68,7 @@ export class SimulatedMicrosoft {
 	readonly #accessTokens = new Map<string, SimulatedUser>();
 	readonly #refreshTokens = new Map<string, SimulatedUser>();
 	#healthy = true;
+	#delayMs = 0;
 
 	constructor(app: SimulatedApp, tenants: readonly SimulatedTenant[]) {
 		this.#app = app;
@@ -73,15 +83,28 @@ export class SimulatedMicrosoft {
 		this.#healthy = healthy;
 	}
 
+	// How long the token endpoint and Graph take to answer, as a slow Microsoft would.
+	setDelay(delayMs: number): void {
+		this.#delayMs = delayMs;
+	}
+
+	async waitToAnswer(): Promise<void> {
+		if (this.#delayMs > 0) await sleep(this.#delayMs);
+	}
+
 	findTenant(tenantId: string): SimulatedTenant | null {
 		return this.#tenants.get(tenantId) ?? null;
 	}
 
 	addUser(tenantId: string, user: NewUser): SimulatedUser | null {
 		if (!this.#tenants.has(tenantId)) return null;
-		const added = { id: randomUUID(), tenantId, type: user.type, email: user.email };
+		const added = { id: randomUUID(), tenantId, ...user };
 		this.#users.push(added);
 		return added;
+	}
+
+	findUser(tenantId: string, userId: string): SimulatedUser | null {
+		return this.#users.find((user) => user.tenantId === tenantId && user.id === userId) ?? null;
 	}
 
 	// What is wrong with an authorization request the sign-in page receives, or null.
@@ -123,12 +146,7 @@ export class SimulatedMicrosoft {
 	// tenant's endpoint receives it, so that the bridge's own check of the tenant is what refuses
 	// an account of another tenant.
 	redeemCode(redemption: CodeRedemption): RedemptionOutcome {
-		if (
-			redemption.clientId !== this.#app.clientId ||
-			redemption.clientSecret !== this.#app.clientSecret
-		) {
-			return { ok: false, error: 'invalid_client' };
-		}
+		if (!this.#isOwnClient(redemption)) return { ok: false, error: 'invalid_client' };
 		const issued = this.#codes.get(redemption.code);
 		this.#codes.delete(redemption.code);
 		if (
@@ -140,11 +158,18 @@ export class SimulatedMicrosoft {
 		) {
 			return { ok: false, error: 'invalid_grant' };
 		}
-		const accessToken = randomBytes(32).toString('base64url');
-		const refreshToken = randomBytes(32).toString('base64url');
-		this.#accessTokens.set(accessToken, issued.user);
-		this.#refreshTokens.set(refreshToken, issued.user);
-		return { ok: true, accessToken, refreshToken };
+		return this.#issueTokens(issued.user);
+	}
+
+	// The token endpoint's refresh grant. A refresh token serves once: the new one replaces it, so
+	// a bridge that keeps an old one loses the link.
+	async refresh(refresh: TokenRefresh): Promise<RedemptionOutcome> {
+		await this.waitToAnswer();
+		if (!this.#isOwnClient(refresh)) return { ok: false, error: 'invalid_client' };
+		const user = this.#refreshTokens.get(refresh.refreshToken);
+		this.#refreshTokens.delete(refresh.refreshToken);
+		if (user === undefined) return { ok: false, error: 'invalid_grant' };
+		return this.#issueTokens(user);
 	}
 
 	findAccount(accessToken: string): SimulatedUser | null {
@@ -154,5 +179,17 @@ export class SimulatedMicrosoft {
 	// Every token issued, for tests to hide them as canaries.
 	listIssuedTokens(): string[] {
 		return [...this.#accessTokens.keys(), ...this.#refreshTokens.keys()];
+	}
+
+	#isOwnClient(client: MicrosoftClient): boolean {
+		return client.clientId === this.#app.clientId && client.clientSecret === this.#app.clientSecret;
+	}
+
+	#issueTokens(user: SimulatedUser): RedemptionOutcome {
+		const accessToken = randomBytes(32).toString('base64url');
+		const refreshToken = randomBytes(32).toString('base64url');
+		this.#accessTokens.set(accessToken, user);
+		this.#refreshTokens.set(refreshToken, user);
+		return { ok: true, accessToken, refreshToken };
 	}
 }

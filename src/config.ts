@@ -131,11 +131,33 @@ const bridgeSchema = z
 		TOKEN_ENCRYPTION_KEY: setting(encryptionKey),
 		SIGN_IN_TIMEOUT_SECONDS: setting(z.coerce.number().int().min(1).max(900).default(600)),
 		SIMULATOR_PORT: setting(port.default(8090)),
-		SIMULATOR_PUBLIC_URL: setting(httpUrl.default('http://localhost:8090'))
+		SIMULATOR_PUBLIC_URL: setting(httpUrl.default('http://localhost:8090')),
+		// Microsoft keeps a Teams chatMessage subscription between 45 minutes and three days
+		// (feasibility study, §4.4).
+		SUBSCRIPTION_LIFETIME_SECONDS: setting(
+			z.coerce
+				.number()
+				.int()
+				.min(45 * 60)
+				.max(3 * 24 * 60 * 60)
+				.default(24 * 60 * 60)
+		),
+		SUBSCRIPTION_RENEWAL_SECONDS: setting(
+			z.coerce
+				.number()
+				.int()
+				.min(1)
+				.default(45 * 60)
+		),
+		WORKER_STUCK_SECONDS: setting(z.coerce.number().int().min(1).default(120))
 	})
 	.refine((env) => env.HTTP_PORT !== env.METRICS_PORT, {
 		path: ['METRICS_PORT'],
 		error: 'Same as HTTP_PORT'
+	})
+	.refine((env) => env.SUBSCRIPTION_RENEWAL_SECONDS < env.SUBSCRIPTION_LIFETIME_SECONDS, {
+		path: ['SUBSCRIPTION_RENEWAL_SECONDS'],
+		error: 'Not shorter than SUBSCRIPTION_LIFETIME_SECONDS'
 	})
 	.refine((env) => ![env.HTTP_PORT, env.METRICS_PORT].includes(env.SIMULATOR_PORT), {
 		path: ['SIMULATOR_PORT'],
@@ -191,6 +213,11 @@ export interface SimulatorSettings {
 	readonly publicUrl: string;
 }
 
+export interface SubscriptionSettings {
+	readonly lifetimeMs: number;
+	readonly renewalMs: number;
+}
+
 export interface Config extends RegistrationSettings {
 	readonly databaseUrl: string;
 	readonly homeserverUrl: string;
@@ -200,13 +227,17 @@ export interface Config extends RegistrationSettings {
 	readonly logLevel: LogLevel;
 	readonly shutdownDeadlineMs: number;
 	readonly sentry: SentrySettings | null;
-	// Where browsers reach the bridge: the sign-in URLs and the sign-in callback.
+	// Where browsers and Microsoft reach the bridge: the sign-in URLs, the sign-in callback, and
+	// the notification and lifecycle URLs of the subscriptions.
 	readonly publicUrl: string;
 	readonly twakeChatUrl: string;
 	readonly microsoft: MicrosoftClient;
 	readonly tokenEncryptionKey: Buffer;
 	readonly signInTimeoutMs: number;
 	readonly simulator: SimulatorSettings;
+	readonly subscriptions: SubscriptionSettings;
+	// How long a pass of a worker may run before live turns false.
+	readonly workerStuckMs: number;
 	readonly tenants: Tenants;
 	readonly allowlist: readonly AllowlistEntry[];
 }
@@ -255,6 +286,11 @@ export function loadConfig(env: NodeJS.ProcessEnv): SettingsResult<Config> {
 			tokenEncryptionKey: values.TOKEN_ENCRYPTION_KEY,
 			signInTimeoutMs: values.SIGN_IN_TIMEOUT_SECONDS * 1_000,
 			simulator: { port: values.SIMULATOR_PORT, publicUrl: values.SIMULATOR_PUBLIC_URL },
+			subscriptions: {
+				lifetimeMs: values.SUBSCRIPTION_LIFETIME_SECONDS * 1_000,
+				renewalMs: values.SUBSCRIPTION_RENEWAL_SECONDS * 1_000
+			},
+			workerStuckMs: values.WORKER_STUCK_SECONDS * 1_000,
 			tenants: directory.data.tenants,
 			allowlist: directory.data.allowlist
 		}

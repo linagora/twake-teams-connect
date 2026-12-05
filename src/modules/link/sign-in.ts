@@ -10,6 +10,7 @@ import type { Logger } from '../../infra/logger.js';
 import { makeUrlUnder } from '../../infra/url.js';
 import type { LinkKind } from '../../notices.js';
 import { makeCodeChallenge, type TeamsAdapter } from '../../product/port.js';
+import { addSubscription } from '../subscription/subscriptions.js';
 import { findTenantById, type Allowlist } from './allowlist.js';
 import {
 	describeCallbackOutcome,
@@ -19,6 +20,7 @@ import {
 	UNKNOWN_SIGN_IN_URL,
 	type CallbackOutcomeKind
 } from './pages.js';
+import { sealRefreshToken } from './refresh-token.js';
 import { links, pendingSignIns, signInUrls } from './schema.js';
 
 export interface SignInRoutesDeps {
@@ -30,7 +32,8 @@ export interface SignInRoutesDeps {
 	readonly publicUrl: string;
 	readonly twakeChatUrl: string;
 	readonly signInTimeoutMs: number;
-	// A link made queued its confirmation in the homeserver outbox.
+	// A link made queued its confirmation in the homeserver outbox, and its subscription for the
+	// subscription manager.
 	readonly onLinked: () => void;
 }
 
@@ -180,9 +183,10 @@ async function completeSignIn(
 		return makeOutcome('other account', tenant);
 	}
 	const kind: LinkKind = account.type === 'Guest' ? 'guest' : 'licensed';
-	const sealed = deps.secretBox.seal(
-		refreshToken,
-		makeRefreshTokenContext(user.matrixUserId, tenant.id)
+	const sealed = sealRefreshToken(
+		deps.secretBox,
+		{ matrixUserId: user.matrixUserId, tenantId: tenant.id },
+		refreshToken
 	);
 	const linkId = await db.transaction(async (tx) => {
 		const [link] = await tx
@@ -193,11 +197,13 @@ async function completeSignIn(
 				kind,
 				teamsUserId: account.id,
 				refreshToken: sealed.ciphertext,
-				keyId: sealed.keyId
+				keyId: sealed.keyId,
+				roomId: pending.roomId
 			})
 			.onConflictDoNothing()
 			.returning({ id: links.id });
 		if (link === undefined) return null;
+		await addSubscription(tx, link.id);
 		await enqueueHomeserverAction(tx, {
 			kind: 'notice',
 			roomId: pending.roomId,
@@ -212,11 +218,6 @@ async function completeSignIn(
 
 function makeOutcome(kind: CallbackOutcomeKind, tenant: Tenant | null = null): CallbackOutcome {
 	return { kind, tenantId: tenant?.id ?? null, tenantName: tenant?.name ?? null, linkId: null };
-}
-
-// A refresh token opens only for the link it was sealed for.
-function makeRefreshTokenContext(matrixUserId: string, tenantId: string): string {
-	return `refresh-token:${matrixUserId}:${tenantId}`;
 }
 
 export function makeRedirectUri(publicUrl: string): string {

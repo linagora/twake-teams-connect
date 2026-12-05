@@ -15,6 +15,13 @@
       "when": 1796463712316,
       "tag": "0001_link",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796480775463,
+      "tag": "0002_subscription",
+      "breakpoints": true
     }
   ]
 }

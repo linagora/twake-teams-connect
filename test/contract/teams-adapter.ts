@@ -1,10 +1,13 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import {
 	CAPABILITIES,
 	type AdapterResult,
 	type Connection,
+	type LinkAccess,
+	type LinkedAccount,
+	type SubscriptionRequest,
 	type TeamsAdapter,
 	type TeamsUserType
 } from '../../src/product/port.js';
@@ -23,10 +26,20 @@ export interface ContractTarget {
 	readonly redirectUri: string;
 	readonly licensed: ContractAccount;
 	readonly guest: ContractAccount;
+	// An account whose links lack receiveEvents, or null when the target has none.
+	readonly withoutReceiveEvents: ContractAccount | null;
+	// A receiver that answers the validation requests of change notification subscriptions.
+	readonly notificationUrl: string;
+	readonly lifecycleNotificationUrl: string;
+	// A URL that fails every validation request.
+	readonly refusingUrl: string;
 	// Signs in as the given address on the page the URL opens, and returns where that page sends
 	// the browser: the redirect URI, with the authorization code and the state.
 	signIn(url: string, email: string): Promise<URL>;
+	close(): Promise<void>;
 }
+
+const HOUR_MS = 60 * 60_000;
 
 interface Authorization {
 	readonly code: string;
@@ -43,6 +56,9 @@ export function describeTeamsAdapterContract(
 		let target: ContractTarget | null = null;
 		beforeAll(async () => {
 			target = await makeTarget();
+		});
+		afterAll(async () => {
+			await target?.close();
 		});
 		const current = (): ContractTarget => {
 			if (target === null) throw new Error('The contract target did not start');
@@ -127,7 +143,114 @@ export function describeTeamsAdapterContract(
 		it('passes its health check', async () => {
 			expect(await current().adapter.isHealthy()).toBe(true);
 		});
+
+		it('refreshes the access of a link, with a refresh token that replaces the one it used', async () => {
+			const { adapter, guest } = current();
+			const connection = expectSuccess(
+				await connect(adapter, current(), guest, await authorize(current(), guest))
+			);
+			const refreshed = expectSuccess(
+				await adapter.refreshAccess(toLink(connection), connection.refreshToken)
+			);
+
+			expect(refreshed.access).toEqual({
+				tenantId: guest.tenantId,
+				teamsUserId: connection.account.id,
+				accessToken: expect.any(String)
+			});
+			expect(refreshed.refreshToken).not.toBe('');
+			expect(refreshed.refreshToken).not.toBe(connection.refreshToken);
+		});
+
+		it('subscribes to the chat messages of a link, renews the subscription, then deletes it', async () => {
+			const { adapter, guest } = current();
+			const { link, access } = await fetchLinkedAccess(current(), guest);
+			const expiresAt = new Date(Date.now() + HOUR_MS);
+			const later = new Date(Date.now() + 2 * HOUR_MS);
+
+			expect(expectSuccess(await adapter.listCapabilities(link))).toContain('receiveEvents');
+			const created = expectSuccess(
+				await adapter.createSubscription(access, makeSubscriptionRequest(current(), expiresAt))
+			);
+			expect(created.id).not.toBe('');
+			expectAbout(created.expiresAt, expiresAt);
+			const renewed = expectSuccess(await adapter.renewSubscription(access, created.id, later));
+			expect(renewed.id).toBe(created.id);
+			expectAbout(renewed.expiresAt, later);
+			expect(await adapter.deleteSubscription(access, created.id)).toEqual({
+				ok: true,
+				value: null
+			});
+			expect(await adapter.renewSubscription(access, created.id, later)).toEqual({
+				ok: false,
+				failure: 'NOT_FOUND'
+			});
+		});
+
+		it('refuses a subscription whose notification URL fails its validation request', async () => {
+			const { adapter, guest, refusingUrl } = current();
+			const { access } = await fetchLinkedAccess(current(), guest);
+			const request = makeSubscriptionRequest(current(), new Date(Date.now() + HOUR_MS));
+
+			expect(
+				await adapter.createSubscription(access, { ...request, notificationUrl: refusingUrl })
+			).toEqual({ ok: false, failure: 'REFUSED' });
+		});
+
+		it('answers UNSUPPORTED to the subscription operations of a link without receiveEvents, and leaves it out of the capabilities', async (context) => {
+			const account = current().withoutReceiveEvents;
+			if (account === null) return context.skip('The target has no account without receiveEvents');
+			const { adapter } = current();
+			const { link, access } = await fetchLinkedAccess(current(), account);
+			const expiresAt = new Date(Date.now() + HOUR_MS);
+			const unsupported = { ok: false, failure: 'UNSUPPORTED' };
+
+			expect(expectSuccess(await adapter.listCapabilities(link))).not.toContain('receiveEvents');
+			expect(
+				await adapter.createSubscription(access, makeSubscriptionRequest(current(), expiresAt))
+			).toEqual(unsupported);
+			expect(await adapter.renewSubscription(access, 'any', expiresAt)).toEqual(unsupported);
+			expect(await adapter.deleteSubscription(access, 'any')).toEqual(unsupported);
+		});
 	});
+}
+
+interface LinkedAccess {
+	readonly link: LinkedAccount;
+	readonly access: LinkAccess;
+}
+
+// Signs the account in, then refreshes the link's access, as the bridge does before each call.
+async function fetchLinkedAccess(
+	target: ContractTarget,
+	account: ContractAccount
+): Promise<LinkedAccess> {
+	const connection = expectSuccess(
+		await connect(target.adapter, target, account, await authorize(target, account))
+	);
+	const link = toLink(connection);
+	const refreshed = expectSuccess(
+		await target.adapter.refreshAccess(link, connection.refreshToken)
+	);
+	return { link, access: refreshed.access };
+}
+
+function toLink(connection: Connection): LinkedAccount {
+	return { tenantId: connection.account.tenantId, teamsUserId: connection.account.id };
+}
+
+function makeSubscriptionRequest(target: ContractTarget, expiresAt: Date): SubscriptionRequest {
+	return {
+		notificationUrl: target.notificationUrl,
+		lifecycleNotificationUrl: target.lifecycleNotificationUrl,
+		clientState: randomBytes(32).toString('base64url'),
+		expiresAt
+	};
+}
+
+// Microsoft may round an expiry it accepts.
+function expectAbout(actual: Date, expected: Date): void {
+	expect(Math.abs(actual.getTime() - expected.getTime())).toBeLessThan(60_000);
 }
 
 async function authorize(target: ContractTarget, account: ContractAccount): Promise<Authorization> {
