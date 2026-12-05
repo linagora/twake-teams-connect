@@ -75,6 +75,47 @@ describe('the error reports', () => {
 			}
 		);
 	});
+
+	it('reports a sign-in that fails, and tells the browser in a page', async () => {
+		const postgres = await startPostgres();
+		const logGuard = new LogGuard();
+		const [token, state, code] = [
+			logGuard.makeCanary(),
+			logGuard.makeCanary(),
+			logGuard.makeCanary()
+		];
+
+		await withReportingBridge(
+			await createDatabase(postgres.adminUrl),
+			async ({ bridge, sentry }) => {
+				await postgres.container.remove();
+				await waitUntil(
+					async () => sentry.envelopes.some((envelope) => envelope.includes('"exception"')),
+					'the report of the database failure'
+				);
+
+				const pages = [
+					await fetch(new URL(`signin/${token}`, bridge.httpUrl)),
+					await fetch(new URL(`signin/callback?state=${state}&code=${code}`, bridge.httpUrl))
+				];
+
+				for (const page of pages) {
+					expect(page.status).toBe(500);
+					expect(page.headers.get('content-type')).toContain('text/html');
+					expect(await page.text()).toContain('La passerelle n’a pas pu traiter votre connexion');
+				}
+				for (const operation of ['sign-in start failed', 'sign-in callback failed']) {
+					await waitUntil(
+						async () => sentry.envelopes.some((envelope) => envelope.includes(operation)),
+						`the report of a ${operation}`
+					);
+				}
+				const reportLines = sentry.envelopes.flatMap((envelope) => envelope.split('\n'));
+				expect(logGuard.findViolations({ stdout: [], stderr: reportLines })).toEqual([]);
+				expect(logGuard.findViolations(bridge.process)).toEqual([]);
+			}
+		);
+	});
 });
 
 interface ReportingBridge {

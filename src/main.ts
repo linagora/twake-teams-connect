@@ -1,6 +1,7 @@
 import * as Sentry from '@sentry/node';
+import type { FastifyInstance } from 'fastify';
 
-import { loadConfig, type Config } from './config.js';
+import { listTenants, loadConfig, type Config } from './config.js';
 import { makeHomeserverGateway } from './homeserver/gateway.js';
 import { HomeserverOutboxRelay } from './homeserver/outbox.js';
 import { registerTransactionRoutes } from './homeserver/transactions.js';
@@ -11,6 +12,14 @@ import { installShutdown } from './infra/lifecycle.js';
 import { makeLogger, type Logger } from './infra/logger.js';
 import { makeMetrics, makeMetricsServer } from './infra/metrics.js';
 import { makeBotEventHandler } from './modules/bot/handlers.js';
+import { makeSecretBox } from './infra/crypto.js';
+import { makeAllowlist } from './modules/link/allowlist.js';
+import { makeLinkCommands } from './modules/link/commands.js';
+import { makeRedirectUri, registerSignInRoutes } from './modules/link/sign-in.js';
+import type { TeamsAdapter } from './product/port.js';
+import { makeSimulatorAdapter } from './product/simulator/adapter.js';
+import { SimulatedMicrosoft } from './product/simulator/microsoft.js';
+import { makeSimulatorServer } from './product/simulator/server.js';
 
 const READINESS_TIMEOUT_MS = 3_000;
 const SENTRY_FLUSH_TIMEOUT_MS = 2_000;
@@ -21,15 +30,32 @@ async function start(config: Config, logger: Logger): Promise<void> {
 	const metrics = makeMetrics();
 	const gateway = makeHomeserverGateway(config);
 	const relay = new HomeserverOutboxRelay({ database, gateway, logger, metrics });
+	const allowlist = makeAllowlist(config.tenants, config.allowlist);
+	const simulator = makeSimulator(config);
 
 	let shuttingDown = false;
 	const app = makeHttpServer({
 		isLive: () => !relay.isStuck(),
 		checkReadiness: makeReadinessCheck(
-			{ database: () => database.isAnswering(), homeserver: () => gateway.isTokenAccepted() },
+			{
+				database: () => database.isAnswering(),
+				homeserver: () => gateway.isTokenAccepted(),
+				teams: () => simulator.adapter.isHealthy()
+			},
 			() => shuttingDown,
 			READINESS_TIMEOUT_MS
 		)
+	});
+	registerSignInRoutes(app, {
+		database,
+		adapter: simulator.adapter,
+		allowlist,
+		secretBox: makeSecretBox(config.tokenEncryptionKey),
+		logger,
+		publicUrl: config.publicUrl,
+		twakeChatUrl: config.twakeChatUrl,
+		signInTimeoutMs: config.signInTimeoutMs,
+		onLinked: () => relay.wake()
 	});
 	registerTransactionRoutes(app, {
 		database,
@@ -38,13 +64,18 @@ async function start(config: Config, logger: Logger): Promise<void> {
 		metrics,
 		isBridgeUser: (userId) => gateway.isBridgeUser(userId),
 		handlers: [
-			makeBotEventHandler({ botUserId: gateway.botUserId, homeserverName: config.homeserverName })
+			makeBotEventHandler({
+				botUserId: gateway.botUserId,
+				homeserverName: config.homeserverName,
+				linkCommands: makeLinkCommands({ allowlist, publicUrl: config.publicUrl })
+			})
 		],
 		onApplied: () => relay.wake()
 	});
 	const metricsServer = makeMetricsServer(metrics.registry);
 
 	await metricsServer.listen({ host: config.httpHost, port: config.metricsPort });
+	await simulator.server.listen({ host: config.httpHost, port: config.simulator.port });
 	await app.listen({ host: config.httpHost, port: config.httpPort });
 	relay.start();
 	installShutdown({
@@ -56,6 +87,7 @@ async function start(config: Config, logger: Logger): Promise<void> {
 		steps: [
 			{ name: 'homeserver outbox', run: () => relay.stop() },
 			{ name: 'http', run: async () => await app.close() },
+			{ name: 'simulator', run: async () => await simulator.server.close() },
 			{ name: 'metrics', run: async () => await metricsServer.close() },
 			{ name: 'database', run: () => database.close() },
 			{
@@ -67,6 +99,28 @@ async function start(config: Config, logger: Logger): Promise<void> {
 		]
 	});
 	logger.info({ httpPort: config.httpPort, metricsPort: config.metricsPort }, 'bridge started');
+}
+
+interface Simulator {
+	readonly adapter: TeamsAdapter;
+	readonly server: FastifyInstance;
+}
+
+// The simulator plays the declared tenants, which know the bridge as their app registration. It
+// lives in the bridge's process; only its pages and control surface have a port of their own.
+function makeSimulator(config: Config): Simulator {
+	const microsoft = new SimulatedMicrosoft(
+		{ ...config.microsoft, redirectUri: makeRedirectUri(config.publicUrl) },
+		listTenants(config.tenants)
+	);
+	return {
+		adapter: makeSimulatorAdapter({
+			microsoft,
+			publicUrl: config.simulator.publicUrl,
+			client: config.microsoft
+		}),
+		server: makeSimulatorServer(microsoft)
+	};
 }
 
 const loaded = loadConfig(process.env);

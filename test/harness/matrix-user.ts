@@ -36,11 +36,15 @@ export class TestMatrixUser {
 	}
 
 	static async register(homeserverUrl: string, name: string): Promise<TestMatrixUser> {
+		return TestMatrixUser.registerAs(homeserverUrl, `${name}-${randomUUID().slice(0, 8)}`);
+	}
+
+	static async registerAs(homeserverUrl: string, localpart: string): Promise<TestMatrixUser> {
 		const response = await fetch(`${homeserverUrl}/_matrix/client/v3/register`, {
 			method: 'POST',
 			headers: { 'content-type': 'application/json' },
 			body: JSON.stringify({
-				username: `${name}-${randomUUID().slice(0, 8)}`,
+				username: localpart,
 				password: randomUUID(),
 				auth: { type: 'm.login.dummy' }
 			})

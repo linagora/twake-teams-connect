@@ -177,10 +177,12 @@ export class HomeserverOutboxRelay {
 		}
 	}
 
+	// A finished call keeps no notice parameters: a sign-in URL or an email address stays in the
+	// database only while its notice waits.
 	async #finish(id: number, state: 'done' | 'failed'): Promise<void> {
 		await this.#deps.database.db
 			.update(homeserverOutbox)
-			.set({ state, finishedAt: new Date() })
+			.set({ state, finishedAt: new Date(), notice: null })
 			.where(eq(homeserverOutbox.id, id));
 	}
 }

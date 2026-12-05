@@ -2,7 +2,7 @@
 
 A bridge between Twake Chat (Matrix) and Microsoft Teams chats, so that people who moved to Twake Chat keep chatting with the people who stay on Teams, partners in other Microsoft 365 tenants included. It is a proof of concept: [docs/prd.md](docs/prd.md) is its brief and [docs/feasibility.md](docs/feasibility.md) its feasibility study. The words it uses are in [GLOSSARY.md](GLOSSARY.md).
 
-So far, the bridge bot joins a direct chat it is invited to and answers its commands. The Teams side comes with the next tickets of Lot 1.
+So far, the bridge bot answers its commands in a direct chat, and an internal user links a Teams account through the Teams simulator. Messages come with the next tickets of Lot 1.
 
 ## Run the stack
 
@@ -17,6 +17,19 @@ Synapse answers at `http://localhost:8008`, with the server name `localhost` and
 The bridge serves `/health/live` and `/health/ready` at `http://localhost:8080` and its Prometheus metrics at `http://localhost:9464/metrics`. Its logs are JSON lines on its standard output: `docker compose logs bridge`.
 
 `docker compose down --volumes` stops the stack and deletes its data. The tokens and passwords in `docker-compose.yml` serve this stack only.
+
+### Link a Teams account through the simulator
+
+In the stack, the bridge runs on the Teams simulator, which plays two tenants: Contoso, the home tenant, and Fabrikam, a partner tenant. The allowlist names `@alice:localhost`, whose Teams accounts carry `alice@contoso.test`. Sign up as `alice` on Synapse, then give her an account in each tenant through the simulator's control surface:
+
+```sh
+curl -X POST http://localhost:8090/_control/tenants/11111111-1111-1111-1111-111111111111/users \
+  -H 'content-type: application/json' -d '{"email": "alice@contoso.test", "type": "Member"}'
+curl -X POST http://localhost:8090/_control/tenants/22222222-2222-2222-2222-222222222222/users \
+  -H 'content-type: application/json' -d '{"email": "alice@contoso.test", "type": "Guest"}'
+```
+
+Send `link` to the bridge bot: it answers with one sign-in URL per tenant. Each opens the simulator's sign-in page with her address filled in; signing in there links the account, and the bot confirms the link in the direct chat. `status` shows her links, and `unlink` ends them.
 
 ## Develop
 

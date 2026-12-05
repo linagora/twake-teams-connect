@@ -2,6 +2,7 @@ import { describe, expect, inject, it } from 'vitest';
 
 import { makeToken } from './harness/bridge-process.js';
 import { createDatabase, startPostgres } from './harness/postgres.js';
+import { SimulatorControl } from './harness/simulator.js';
 import { fetchStatus, isLive, isReady, useStack } from './harness/stack.js';
 import { waitUntil } from './harness/wait.js';
 
@@ -24,6 +25,19 @@ describe('the probes and the metrics', () => {
 			'# TYPE teams_connect_homeserver_transactions_total counter'
 		);
 		expect(await fetchStatus(`${httpUrl}/metrics`)).toBe(404);
+	});
+
+	it('is not ready while the Teams adapter fails its health check, and ready again once it passes', async () => {
+		const bridge = await stack().startExtraBridge({
+			DATABASE_URL: await createDatabase(inject('postgresAdminUrl'))
+		});
+		const simulator = new SimulatorControl(bridge.simulatorUrl);
+		await waitUntil(() => isReady(bridge.httpUrl), 'the bridge to be ready');
+
+		await simulator.setHealthy(false);
+		expect(await fetchReadiness(bridge.httpUrl)).toEqual({ ready: false, failing: ['teams'] });
+		await simulator.setHealthy(true);
+		expect(await fetchReadiness(bridge.httpUrl)).toEqual({ ready: true, failing: [] });
 	});
 
 	it('is live but not ready while the homeserver refuses its token', async () => {
