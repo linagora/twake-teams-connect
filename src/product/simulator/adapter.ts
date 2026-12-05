@@ -4,19 +4,23 @@ import {
 	makeAuthorizeUrlAt,
 	type AdapterResult,
 	type Capability,
+	type ChatMembers,
 	type LinkedAccount,
 	type Subscription,
-	type TeamsAdapter
+	type TeamsAdapter,
+	type TeamsMessage
 } from '../port.js';
+import type { ChatWithMembers, SimulatedChats, SimulatedMessage } from './chats.js';
 import type { GraphAnswer, SimulatedGraph, SimulatedSubscription } from './graph.js';
 import type { SimulatedMicrosoft } from './microsoft.js';
 
 // The operations the simulator offers, for a link whose account does not lack them.
-const SIMULATED_CAPABILITIES: readonly Capability[] = ['receiveEvents'];
+const SIMULATED_CAPABILITIES: readonly Capability[] = ['receiveEvents', 'listMembers'];
 
 export interface SimulatorAdapterOptions {
 	readonly microsoft: SimulatedMicrosoft;
 	readonly graph: SimulatedGraph;
+	readonly chats: SimulatedChats;
 	// Where browsers reach the simulator's sign-in pages.
 	readonly publicUrl: string;
 	readonly client: MicrosoftClient;
@@ -25,15 +29,21 @@ export interface SimulatorAdapterOptions {
 // The TeamsAdapter on the simulator: it calls the simulated Microsoft as the Graph adapter calls
 // Microsoft, as a confidential client.
 export function makeSimulatorAdapter(options: SimulatorAdapterOptions): TeamsAdapter {
-	const { microsoft, graph, client } = options;
+	const { microsoft, graph, chats, client } = options;
 	const findCapabilities = (link: LinkedAccount): readonly Capability[] | null => {
 		const user = microsoft.findUser(link.tenantId, link.teamsUserId);
 		if (user === null) return null;
 		return SIMULATED_CAPABILITIES.filter((capability) => !user.lacks.includes(capability));
 	};
 	// An operation the link lacks answers UNSUPPORTED before it reaches Graph.
-	const hasCapability = (link: LinkedAccount, capability: Capability): boolean =>
-		findCapabilities(link)?.includes(capability) ?? false;
+	const ifCapable = async <T extends object | null>(
+		link: LinkedAccount,
+		capability: Capability,
+		operation: () => Promise<AdapterResult<T>>
+	): Promise<AdapterResult<T>> =>
+		(findCapabilities(link)?.includes(capability) ?? false)
+			? operation()
+			: { ok: false, failure: 'UNSUPPORTED' };
 	return {
 		makeAuthorizeUrl: (request) => makeAuthorizeUrlAt(options.publicUrl, client.clientId, request),
 		connect: async (signIn) => {
@@ -80,32 +90,70 @@ export function makeSimulatorAdapter(options: SimulatorAdapterOptions): TeamsAda
 				? { ok: false, failure: 'REFUSED' }
 				: { ok: true, value: capabilities };
 		},
-		createSubscription: async (access, request) => {
-			if (!hasCapability(access, 'receiveEvents')) return { ok: false, failure: 'UNSUPPORTED' };
-			return toSubscription(
-				await graph.createSubscription(access.accessToken, {
-					changeType: CHANGE_TYPES.join(','),
-					notificationUrl: request.notificationUrl,
-					lifecycleNotificationUrl: request.lifecycleNotificationUrl,
-					resource: `/users/${access.teamsUserId}/chats/getAllMessages`,
-					expirationDateTime: request.expiresAt.toISOString(),
-					clientState: request.clientState,
-					includeResourceData: false
-				})
-			);
-		},
-		renewSubscription: async (access, subscriptionId, expiresAt) => {
-			if (!hasCapability(access, 'receiveEvents')) return { ok: false, failure: 'UNSUPPORTED' };
-			return toSubscription(
-				await graph.renewSubscription(access.accessToken, subscriptionId, expiresAt.toISOString())
-			);
-		},
-		deleteSubscription: async (access, subscriptionId) => {
-			if (!hasCapability(access, 'receiveEvents')) return { ok: false, failure: 'UNSUPPORTED' };
-			const answer = await graph.deleteSubscription(access.accessToken, subscriptionId);
-			return 'value' in answer ? { ok: true, value: null } : toFailure(answer.status);
-		},
+		createSubscription: (access, request) =>
+			ifCapable(access, 'receiveEvents', async () =>
+				toSubscription(
+					await graph.createSubscription(access.accessToken, {
+						changeType: CHANGE_TYPES.join(','),
+						notificationUrl: request.notificationUrl,
+						lifecycleNotificationUrl: request.lifecycleNotificationUrl,
+						resource: `/users/${access.teamsUserId}/chats/getAllMessages`,
+						expirationDateTime: request.expiresAt.toISOString(),
+						clientState: request.clientState,
+						includeResourceData: false
+					})
+				)
+			),
+		renewSubscription: (access, subscriptionId, expiresAt) =>
+			ifCapable(access, 'receiveEvents', async () =>
+				toSubscription(
+					await graph.renewSubscription(access.accessToken, subscriptionId, expiresAt.toISOString())
+				)
+			),
+		deleteSubscription: (access, subscriptionId) =>
+			ifCapable(access, 'receiveEvents', async (): Promise<AdapterResult<null>> => {
+				const answer = await graph.deleteSubscription(access.accessToken, subscriptionId);
+				return 'value' in answer ? { ok: true, value: null } : toFailure(answer.status);
+			}),
+		readMessage: (access, chatId, messageId) =>
+			ifCapable(access, 'receiveEvents', async () =>
+				toTeamsMessage(await chats.readMessage(access.accessToken, chatId, messageId))
+			),
+		listMembers: (access, chatId) =>
+			ifCapable(access, 'listMembers', async () =>
+				toChatMembers(await chats.readChat(access.accessToken, chatId))
+			),
 		isHealthy: async () => microsoft.isHealthy
+	};
+}
+
+function toTeamsMessage(answer: GraphAnswer<SimulatedMessage>): AdapterResult<TeamsMessage> {
+	if (!('value' in answer)) return toFailure(answer.status);
+	const { id, chatId, from, body, eventDetail } = answer.value;
+	return {
+		ok: true,
+		value: {
+			id,
+			chatId,
+			sender: from === null ? null : { tenantId: from.tenantId, teamsUserId: from.id },
+			isSystemEvent: eventDetail !== null,
+			body
+		}
+	};
+}
+
+function toChatMembers(answer: GraphAnswer<ChatWithMembers>): AdapterResult<ChatMembers> {
+	if (!('value' in answer)) return toFailure(answer.status);
+	return {
+		ok: true,
+		value: {
+			chatType: answer.value.chat.chatType,
+			members: answer.value.members.map((user) => ({
+				tenantId: user.tenantId,
+				teamsUserId: user.id,
+				displayName: user.displayName
+			}))
+		}
 	};
 }
 

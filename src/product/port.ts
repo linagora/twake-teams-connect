@@ -109,6 +109,43 @@ export function isLifecycleEvent(event: string): event is LifecycleEvent {
 	return (LIFECYCLE_EVENTS as readonly string[]).includes(event);
 }
 
+// The Teams chats the bridge reads: 1:1 and group chats. Graph also accepts a group of two members
+// (feasibility study, §8.4), so only the type tells a 1:1 apart.
+export const CHAT_TYPES = ['oneOnOne', 'group'] as const;
+
+export type ChatType = (typeof CHAT_TYPES)[number];
+
+export interface TeamsUser {
+	readonly tenantId: string;
+	readonly teamsUserId: string;
+}
+
+export interface ChatMember extends TeamsUser {
+	readonly displayName: string;
+}
+
+export interface ChatMembers {
+	readonly chatType: ChatType;
+	readonly members: readonly ChatMember[];
+}
+
+// HTML for what the Teams client writes, text for what Graph sends without a content type
+// (feasibility study, §8.4).
+export interface MessageBody {
+	readonly contentType: 'html' | 'text';
+	readonly content: string;
+}
+
+// A chat message as Teams stores it. A system event, such as a chat's creation or a member added,
+// comes like a message, without a sender and with an eventDetail (feasibility study, §8.4).
+export interface TeamsMessage {
+	readonly id: string;
+	readonly chatId: string;
+	readonly sender: TeamsUser | null;
+	readonly isSystemEvent: boolean;
+	readonly body: MessageBody;
+}
+
 // NOT_FOUND: what the operation names, such as a subscription, no longer exists.
 export type AdapterFailure = 'REFUSED' | 'UNSUPPORTED' | 'NOT_FOUND';
 
@@ -134,6 +171,14 @@ export interface TeamsAdapter {
 		expiresAt: Date
 	): Promise<AdapterResult<Subscription>>;
 	deleteSubscription(access: LinkAccess, subscriptionId: string): Promise<AdapterResult<null>>;
+	// receiveEvents: the message a notification names, read with the access of a link whose account
+	// is in the chat.
+	readMessage(
+		access: LinkAccess,
+		chatId: string,
+		messageId: string
+	): Promise<AdapterResult<TeamsMessage>>;
+	listMembers(access: LinkAccess, chatId: string): Promise<AdapterResult<ChatMembers>>;
 	// Whether the adapter reaches Microsoft, whatever the state of each link: readiness depends on it.
 	isHealthy(): Promise<boolean>;
 }

@@ -123,30 +123,37 @@ export class SimulatedGraph {
 		return this.#subscriptions.delete(subscriptionId);
 	}
 
-	// Posts a change notification for a new message in a chat, as Graph does without resource
-	// data. The clientState defaults to the subscription's.
+	// Posts a change notification for a message of a chat Graph does not hold. The clientState
+	// defaults to the subscription's.
 	async notify(subscriptionId: string, clientState: string | null): Promise<Delivery | null> {
 		const subscription = this.#subscriptions.get(subscriptionId);
 		if (subscription === undefined) return null;
 		const chatId = `19:${randomUUID()}@unq.gbl.spaces`;
 		const messageId = String(Date.now());
-		return this.#post(subscription.notificationUrl, {
-			value: [
-				{
-					subscriptionId,
-					subscriptionExpirationDateTime: subscription.expirationDateTime,
-					changeType: 'created',
-					resource: `chats('${chatId}')/messages('${messageId}')`,
-					resourceData: {
-						id: messageId,
-						'@odata.type': '#Microsoft.Graph.chatMessage',
-						'@odata.id': `chats('${chatId}')/messages('${messageId}')`
-					},
-					clientState: clientState ?? subscription.clientState,
-					tenantId: subscription.tenantId
-				}
-			]
-		});
+		return this.#postChange(
+			subscription,
+			chatId,
+			messageId,
+			clientState ?? subscription.clientState
+		);
+	}
+
+	// Posts a change notification for a new message of the chat to each subscription of the given
+	// users: a subscription to a user's chat messages reports their own messages too (feasibility
+	// study, §8.4).
+	async notifyMessage(
+		userIds: readonly string[],
+		chatId: string,
+		messageId: string
+	): Promise<Delivery[]> {
+		const reached = [...this.#subscriptions.values()].filter(({ userId }) =>
+			userIds.includes(userId)
+		);
+		return Promise.all(
+			reached.map((subscription) =>
+				this.#postChange(subscription, chatId, messageId, subscription.clientState)
+			)
+		);
 	}
 
 	// Posts a lifecycle event. Graph removes a subscription before it says so.
@@ -223,6 +230,33 @@ export class SimulatedGraph {
 		} catch {
 			return false;
 		}
+	}
+
+	// As Graph posts it without resource data: the resource names the chat and the message.
+	async #postChange(
+		subscription: SimulatedSubscription,
+		chatId: string,
+		messageId: string,
+		clientState: string
+	): Promise<Delivery> {
+		const resource = `chats('${chatId}')/messages('${messageId}')`;
+		return this.#post(subscription.notificationUrl, {
+			value: [
+				{
+					subscriptionId: subscription.id,
+					subscriptionExpirationDateTime: subscription.expirationDateTime,
+					changeType: 'created',
+					resource,
+					resourceData: {
+						id: messageId,
+						'@odata.type': '#Microsoft.Graph.chatMessage',
+						'@odata.id': resource
+					},
+					clientState,
+					tenantId: subscription.tenantId
+				}
+			]
+		});
 	}
 
 	async #post(url: string, payload: object): Promise<Delivery> {

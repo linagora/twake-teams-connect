@@ -21,6 +21,7 @@ import { deleteEndedSubscriptions } from './modules/subscription/calls.js';
 import { makeSubscriptionManager } from './modules/subscription/manager.js';
 import type { TeamsAdapter } from './product/port.js';
 import { makeSimulatorAdapter } from './product/simulator/adapter.js';
+import { SimulatedChats } from './product/simulator/chats.js';
 import { SimulatedGraph } from './product/simulator/graph.js';
 import { SimulatedMicrosoft } from './product/simulator/microsoft.js';
 import { makeSimulatorServer } from './product/simulator/server.js';
@@ -150,14 +151,16 @@ function makeSimulator(config: Config): Simulator {
 		listTenants(config.tenants)
 	);
 	const graph = new SimulatedGraph(microsoft);
+	const chats = new SimulatedChats(microsoft, graph);
 	return {
 		adapter: makeSimulatorAdapter({
 			microsoft,
 			graph,
+			chats,
 			publicUrl: config.simulator.publicUrl,
 			client: config.microsoft
 		}),
-		server: makeSimulatorServer(microsoft, graph)
+		server: makeSimulatorServer(microsoft, graph, chats)
 	};
 }
 
