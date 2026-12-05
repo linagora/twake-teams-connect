@@ -9,14 +9,14 @@ const TEAMS_ADAPTERS = ['simulator', 'graph'] as const;
 export type TeamsAdapterKind = (typeof TEAMS_ADAPTERS)[number];
 
 // An empty variable, as `.env.example` leaves them, means the setting is not set.
-function setting<T extends z.ZodType>(schema: T): z.ZodPreprocess<T> {
+export function setting<T extends z.ZodType>(schema: T): z.ZodPreprocess<T> {
 	return z.preprocess((value) => (value === '' ? undefined : value), schema);
 }
 
 const httpUrl = z.url({ protocol: /^https?$/, error: 'Not an http(s) URL' });
 const token = z.string().min(32, 'Shorter than 32 characters');
 const localpart = z.string().regex(/^[a-z0-9._=\-/]+$/, 'Not a Matrix localpart');
-const port = z.coerce.number().int().min(1).max(65535);
+export const port = z.coerce.number().int().min(1).max(65535);
 const encryptionKey = z
 	.string()
 	.regex(/^[A-Za-z0-9+/]+={0,2}$/, 'Not base64')
@@ -24,7 +24,7 @@ const encryptionKey = z
 	.refine((key) => key.length === 32, 'Not 32 bytes');
 
 // A JSON setting: its problems name where they are in the document, never what it holds.
-function jsonSetting<T extends z.ZodType>(
+export function jsonSetting<T extends z.ZodType>(
 	schema: T
 ): z.ZodPipe<z.ZodPipe<z.ZodString, z.ZodTransform<unknown, string>>, T> {
 	return z
