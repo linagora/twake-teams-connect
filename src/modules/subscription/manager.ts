@@ -13,7 +13,7 @@ import type {
 	Subscription
 } from '../../product/port.js';
 import { inbox } from '../inbox/schema.js';
-import { fetchFreshAccess, getLinkCredentials, sealRefreshToken } from '../link/refresh-token.js';
+import { refreshLinkAccess } from '../link/access.js';
 import { links } from '../link/schema.js';
 import {
 	countSubscriptionCall,
@@ -92,7 +92,6 @@ async function keepSubscriptions(
 	}
 }
 
-// The new refresh token is stored before the access token serves: Entra replaces it on every use.
 async function keep(
 	deps: SubscriptionManagerDeps,
 	subscription: SubscriptionRow,
@@ -102,27 +101,26 @@ async function keep(
 	const operation: SubscriptionOperation =
 		subscription.subscriptionId === null ? 'create' : 'renew';
 	try {
-		const refreshed = await fetchFreshAccess(deps, getLinkCredentials(link), ids);
-		if (!refreshed.ok) {
-			countSubscriptionCall(deps.metrics, operation, refreshed);
-			await saveFailure(deps, subscription, link, ids, refreshed.failure);
+		const fresh = await refreshLinkAccess(deps, subscription.linkId, ids);
+		if (fresh.kind === 'failed') {
+			countSubscriptionCall(deps.metrics, operation, { ok: false, failure: fresh.failure });
+			await saveFailure(deps, subscription, link, ids, fresh.failure);
 			return;
 		}
-		const { access, refreshToken } = refreshed.value;
-		if (!(await saveRefreshToken(deps, link, refreshToken))) {
+		if (fresh.kind === 'ended') {
 			// The link ended after this pass read it. Unlink deletes the subscription too, but with the
 			// refresh token it read, which this refresh may have used up.
-			if (subscription.subscriptionId !== null) {
-				await deleteSubscriptionWithAccess(deps, access, subscription.subscriptionId, ids);
+			if (fresh.access !== null && subscription.subscriptionId !== null) {
+				await deleteSubscriptionWithAccess(deps, fresh.access, subscription.subscriptionId, ids);
 			}
 			return;
 		}
-		const kept = await renewOrCreate(deps, subscription, access, ids);
+		const kept = await renewOrCreate(deps, subscription, fresh.access, ids);
 		if (!kept.ok) {
 			await saveFailure(deps, subscription, link, ids, kept.failure);
 			return;
 		}
-		await saveKept(deps, subscription, access, kept.value, ids);
+		await saveKept(deps, subscription, fresh.access, kept.value, ids);
 	} catch (error: unknown) {
 		reportError(deps.logger, error, ids, 'subscription call failed');
 		deps.metrics.subscriptionCalls.inc({ operation, result: 'failed' });
@@ -256,22 +254,6 @@ async function postpone(
 		.set({ attempts, nextAttemptAt: new Date(Date.now() + delayMs) })
 		.where(eq(subscriptions.linkId, subscription.linkId));
 	deps.logger.warn({ ...ids, failure, attempts, delayMs }, 'subscription call postponed');
-}
-
-// Tells whether the link still lasts. Unlink deletes the link's row under its lock, which this
-// update waits for.
-async function saveRefreshToken(
-	deps: SubscriptionManagerDeps,
-	link: LinkRow,
-	refreshToken: string
-): Promise<boolean> {
-	const sealed = sealRefreshToken(deps.secretBox, link, refreshToken);
-	const updated = await deps.database.db
-		.update(links)
-		.set({ refreshToken: sealed.ciphertext, keyId: sealed.keyId })
-		.where(eq(links.id, link.id))
-		.returning({ id: links.id });
-	return updated.length > 0;
 }
 
 async function updateGauges(deps: SubscriptionManagerDeps): Promise<void> {
