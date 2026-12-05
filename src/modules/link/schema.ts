@@ -30,7 +30,8 @@ export const pendingSignIns = pgTable(
 );
 
 // An internal user's link with a tenant: at most one per tenant, and a Teams account links once.
-// The refresh token is sealed with the token encryption key, whose id it keeps.
+// The refresh token is sealed with the token encryption key, whose id it keeps. The bridge bot
+// tells of the link's limits in the direct chat where it confirmed the link.
 export const links = pgTable(
 	'links',
 	{
@@ -41,6 +42,7 @@ export const links = pgTable(
 		teamsUserId: text('teams_user_id').notNull(),
 		refreshToken: text('refresh_token').notNull(),
 		keyId: text('key_id').notNull(),
+		roomId: text('room_id').notNull(),
 		linkedAt: timestamp('linked_at', { withTimezone: true }).notNull().defaultNow()
 	},
 	(table) => [

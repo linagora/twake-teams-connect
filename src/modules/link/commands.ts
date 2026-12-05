@@ -1,9 +1,13 @@
-import { and, eq } from 'drizzle-orm';
+import { and, eq, inArray, type SQL } from 'drizzle-orm';
 
+import type { AfterCommit } from '../../homeserver/transactions.js';
 import { hashToken, makeRandomToken } from '../../infra/crypto.js';
 import type { DatabaseTransaction } from '../../infra/db.js';
 import { makeUrlUnder } from '../../infra/url.js';
 import type { Notice } from '../../notices.js';
+import type { EndedSubscription } from '../subscription/calls.js';
+import { subscriptions } from '../subscription/schema.js';
+import { fetchEndedSubscriptions } from '../subscription/subscriptions.js';
 import { findTenantByName, type Allowlist } from './allowlist.js';
 import { links, signInUrls } from './schema.js';
 
@@ -11,6 +15,12 @@ export interface LinkCommandsDeps {
 	readonly allowlist: Allowlist;
 	// Where browsers reach the bridge.
 	readonly publicUrl: string;
+	readonly deleteEndedSubscriptions: (ended: readonly EndedSubscription[]) => Promise<void>;
+}
+
+interface EndedLinks {
+	readonly tenantIds: readonly string[];
+	readonly subscriptions: readonly EndedSubscription[];
 }
 
 // The bridge bot's commands about links. Each runs in the transaction that applies the message,
@@ -20,8 +30,14 @@ export interface LinkCommands {
 	issueSignInUrls(tx: DatabaseTransaction, userId: string, roomId: string): Promise<Notice>;
 	fetchStatus(tx: DatabaseTransaction, userId: string): Promise<Notice>;
 	// Ends the link with the named tenant, or every link when no tenant is named. The sealed
-	// refresh token goes with the link's row.
-	unlink(tx: DatabaseTransaction, userId: string, tenantName: string | null): Promise<Notice>;
+	// refresh token goes with the link's row; once that commits, the link's subscription is deleted
+	// at Graph with the token, which only memory keeps meanwhile.
+	unlink(
+		tx: DatabaseTransaction,
+		userId: string,
+		tenantName: string | null,
+		afterCommit: AfterCommit
+	): Promise<Notice>;
 }
 
 export function makeLinkCommands(deps: LinkCommandsDeps): LinkCommands {
@@ -30,44 +46,50 @@ export function makeLinkCommands(deps: LinkCommandsDeps): LinkCommands {
 			const user = deps.allowlist.findUser(userId);
 			if (user === null) return { kind: 'notOnAllowlist' };
 			const rows = await tx
-				.select({ tenantId: links.tenantId, kind: links.kind })
+				.select({
+					tenantId: links.tenantId,
+					kind: links.kind,
+					subscriptionState: subscriptions.state
+				})
 				.from(links)
+				.leftJoin(subscriptions, eq(subscriptions.linkId, links.id))
 				.where(eq(links.matrixUserId, userId));
-			const kinds = new Map(rows.map((row) => [row.tenantId, row.kind]));
+			const found = new Map(rows.map((row) => [row.tenantId, row]));
 			return {
 				kind: 'linkStatus',
-				tenants: user.tenants.map((tenant) => ({
-					tenant: tenant.name,
-					linkKind: kinds.get(tenant.id) ?? null
-				}))
+				tenants: user.tenants.map((tenant) => {
+					const link = found.get(tenant.id);
+					return {
+						tenant: tenant.name,
+						linkKind: link?.kind ?? null,
+						receivesEvents: link?.subscriptionState !== 'unsupported'
+					};
+				})
 			};
 		},
-		unlink: async (tx, userId, tenantName) => {
+		unlink: async (tx, userId, tenantName, afterCommit) => {
 			const user = deps.allowlist.findUser(userId);
 			if (user === null) return { kind: 'notOnAllowlist' };
-			if (tenantName === null) {
-				const ended = await tx
-					.delete(links)
-					.where(eq(links.matrixUserId, userId))
-					.returning({ tenantId: links.tenantId });
-				if (ended.length === 0) return { kind: 'noLink', tenant: null };
-				return {
-					kind: 'unlinked',
-					tenants: ended.map(
-						({ tenantId }) => deps.allowlist.findTenant(tenantId)?.name ?? tenantId
-					)
-				};
-			}
-			const tenant = findTenantByName(user, tenantName);
-			if (tenant === null) {
+			const tenant = tenantName === null ? null : findTenantByName(user, tenantName);
+			if (tenantName !== null && tenant === null) {
 				return { kind: 'unknownTenant', tenants: user.tenants.map(({ name }) => name) };
 			}
-			const ended = await tx
-				.delete(links)
-				.where(and(eq(links.matrixUserId, userId), eq(links.tenantId, tenant.id)))
-				.returning({ tenantId: links.tenantId });
-			if (ended.length === 0) return { kind: 'noLink', tenant: tenant.name };
-			return { kind: 'unlinked', tenants: [tenant.name] };
+			const ended = await endLinks(
+				tx,
+				tenant === null
+					? eq(links.matrixUserId, userId)
+					: and(eq(links.matrixUserId, userId), eq(links.tenantId, tenant.id))
+			);
+			if (ended.tenantIds.length === 0) return { kind: 'noLink', tenant: tenant?.name ?? null };
+			if (ended.subscriptions.length > 0) {
+				afterCommit(() => deps.deleteEndedSubscriptions(ended.subscriptions));
+			}
+			return {
+				kind: 'unlinked',
+				tenants: ended.tenantIds.map(
+					(tenantId) => deps.allowlist.findTenant(tenantId)?.name ?? tenantId
+				)
+			};
 		},
 		issueSignInUrls: async (tx, userId, roomId) => {
 			const user = deps.allowlist.findUser(userId);
@@ -89,6 +111,21 @@ export function makeLinkCommands(deps: LinkCommandsDeps): LinkCommands {
 			return { kind: 'signInUrls', urls };
 		}
 	};
+}
+
+// Locks the links first, as the subscription manager does before it stores a link's new refresh
+// token or subscription: the ended subscriptions then come with the latest of both.
+async function endLinks(tx: DatabaseTransaction, condition: SQL | undefined): Promise<EndedLinks> {
+	const ended = await tx.select().from(links).where(condition).for('update');
+	if (ended.length === 0) return { tenantIds: [], subscriptions: [] };
+	const endedSubscriptions = await fetchEndedSubscriptions(tx, ended);
+	await tx.delete(links).where(
+		inArray(
+			links.id,
+			ended.map((link) => link.id)
+		)
+	);
+	return { tenantIds: ended.map((link) => link.tenantId), subscriptions: endedSubscriptions };
 }
 
 async function fetchLinkedTenantIds(tx: DatabaseTransaction, userId: string): Promise<Set<string>> {

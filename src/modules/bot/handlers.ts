@@ -2,7 +2,7 @@ import { and, eq } from 'drizzle-orm';
 
 import { enqueueHomeserverAction } from '../../homeserver/outbox.js';
 import type { InviteEvent, TextEvent } from '../../homeserver/events.js';
-import type { EventHandler } from '../../homeserver/transactions.js';
+import type { AfterCommit, EventHandler } from '../../homeserver/transactions.js';
 import type { DatabaseTransaction } from '../../infra/db.js';
 import type { Notice } from '../../notices.js';
 import type { LinkCommands } from '../link/commands.js';
@@ -18,12 +18,12 @@ export interface BotContext {
 // The bridge bot works in direct chats with users of its own homeserver, and declines any other
 // invite.
 export function makeBotEventHandler(context: BotContext): EventHandler {
-	return async (tx, event) => {
+	return async (tx, event, afterCommit) => {
 		switch (event.kind) {
 			case 'invite':
 				return handleInvite(tx, context, event);
 			case 'text':
-				return handleText(tx, context, event);
+				return handleText(tx, context, event, afterCommit);
 		}
 	};
 }
@@ -48,7 +48,8 @@ async function handleInvite(
 async function handleText(
 	tx: DatabaseTransaction,
 	context: BotContext,
-	message: TextEvent
+	message: TextEvent,
+	afterCommit: AfterCommit
 ): Promise<void> {
 	const chats = await tx
 		.select({ roomId: botDirectChats.roomId })
@@ -61,7 +62,7 @@ async function handleText(
 	await enqueueHomeserverAction(tx, {
 		kind: 'notice',
 		roomId: message.roomId,
-		notice: await applyCommand(tx, context, message)
+		notice: await applyCommand(tx, context, message, afterCommit)
 	});
 }
 
@@ -69,7 +70,8 @@ async function handleText(
 async function applyCommand(
 	tx: DatabaseTransaction,
 	context: BotContext,
-	message: TextEvent
+	message: TextEvent,
+	afterCommit: AfterCommit
 ): Promise<Notice> {
 	const command = parseCommand(message.text);
 	if (command === null) return { kind: 'unknownCommand' };
@@ -84,7 +86,8 @@ async function applyCommand(
 			return context.linkCommands.unlink(
 				tx,
 				message.sender,
-				command.argument === '' ? null : command.argument
+				command.argument === '' ? null : command.argument,
+				afterCommit
 			);
 		case 'chat':
 			return { kind: 'commandNotAvailableYet', command: command.name };

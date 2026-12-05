@@ -12,7 +12,6 @@ const RELAY_LOCK = 'twake-teams-connect:homeserver-outbox';
 const BATCH_SIZE = 50;
 const POLL_INTERVAL_MS = 1_000;
 const MAX_BACKOFF_MS = 60_000;
-const STUCK_AFTER_MS = 120_000;
 
 export type HomeserverAction =
 	| { readonly kind: 'join'; readonly roomId: string }
@@ -38,6 +37,7 @@ export interface OutboxRelayDeps {
 	readonly gateway: HomeserverGateway;
 	readonly logger: Logger;
 	readonly metrics: Metrics;
+	readonly stuckAfterMs: number;
 }
 
 // Runs the outbox's calls in id order, so that a room's join comes before its notices. A call
@@ -49,7 +49,7 @@ export function makeHomeserverOutboxRelay(deps: OutboxRelayDeps): Worker {
 		logger: deps.logger,
 		lock: RELAY_LOCK,
 		pollIntervalMs: POLL_INTERVAL_MS,
-		stuckAfterMs: STUCK_AFTER_MS,
+		stuckAfterMs: deps.stuckAfterMs,
 		failureMessage: 'homeserver outbox pass failed',
 		runPass: (isStopping) => relay(deps, isStopping)
 	});

@@ -42,8 +42,13 @@ export async function startSignIn(
 
 export async function completeSignIn(stack: Stack, callback: URL): Promise<Page> {
 	const page = await visit(callback);
-	for (const token of await stack.simulator.listIssuedTokens()) stack.logGuard.addCanary(token);
+	await hideIssuedTokens(stack);
 	return page;
+}
+
+// Every token and validation token the simulator issued joins the canaries.
+export async function hideIssuedTokens(stack: Stack): Promise<void> {
+	for (const token of await stack.simulator.listIssuedTokens()) stack.logGuard.addCanary(token);
 }
 
 // Sends a message to the bridge bot and returns its answer: the bot's next message in the room.
@@ -100,4 +105,17 @@ export function readSignInUrls(stack: Stack, body: string | null): Map<string, s
 		stack.logGuard.addCanary(new URL(url).pathname.split('/').at(-1) ?? '');
 	}
 	return urls;
+}
+
+// Links the user's account in the tenant through its sign-in URL, and returns the direct chat
+// where the bridge bot confirmed it.
+export async function linkAccount(
+	stack: Stack,
+	user: InternalUser,
+	tenantName: string
+): Promise<string> {
+	const { roomId, urls } = await requestSignInUrls(stack, user);
+	await signIn(stack, urls.get(tenantName) ?? '', user.entry.email);
+	await waitForBotMessage(stack, user, roomId, /^Liaison établie/);
+	return roomId;
 }

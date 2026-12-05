@@ -24,7 +24,14 @@ const noticeSchema = z.discriminatedUnion('kind', [
 	z.object({ kind: z.literal('allLinked') }),
 	z.object({
 		kind: z.literal('linkStatus'),
-		tenants: z.array(z.object({ tenant: z.string(), linkKind: z.enum(LINK_KINDS).nullable() }))
+		// receivesEvents is false for a link whose account cannot receive Teams messages.
+		tenants: z.array(
+			z.object({
+				tenant: z.string(),
+				linkKind: z.enum(LINK_KINDS).nullable(),
+				receivesEvents: z.boolean()
+			})
+		)
 	}),
 	z.object({ kind: z.literal('unlinked'), tenants: z.array(z.string()) }),
 	z.object({ kind: z.literal('noLink'), tenant: z.string().nullable() }),
@@ -34,7 +41,8 @@ const noticeSchema = z.discriminatedUnion('kind', [
 		tenant: z.string(),
 		linkKind: z.enum(LINK_KINDS),
 		email: z.string()
-	})
+	}),
+	z.object({ kind: z.literal('cannotReceiveEvents'), tenant: z.string() })
 ]);
 
 export type Notice = z.infer<typeof noticeSchema>;
@@ -73,11 +81,11 @@ export function renderNotice(notice: Notice): string {
 		case 'linkStatus':
 			return [
 				'État de vos liaisons :',
-				...notice.tenants.map(({ tenant, linkKind }) =>
-					linkKind === null
-						? `• ${tenant} : aucune`
-						: `• ${tenant} : active (${ACCOUNT_KINDS[linkKind]})`
-				)
+				...notice.tenants.map(({ tenant, linkKind, receivesEvents }) => {
+					if (linkKind === null) return `• ${tenant} : aucune`;
+					const active = `• ${tenant} : active (${ACCOUNT_KINDS[linkKind]})`;
+					return receivesEvents ? active : `${active}, sans réception des messages Teams`;
+				})
 			].join('\n');
 		case 'unlinked':
 			return `${notice.tenants.length > 1 ? 'Liaisons supprimées' : 'Liaison supprimée'} : ${notice.tenants.join(', ')}.`;
@@ -89,6 +97,8 @@ export function renderNotice(notice: Notice): string {
 			return `Aucun de vos tenants ne porte ce nom. Vos tenants : ${notice.tenants.join(', ')}.`;
 		case 'linked':
 			return `Liaison établie avec ${notice.tenant} : la passerelle agit dans Teams par votre ${ACCOUNT_KINDS[notice.linkKind]} ${notice.email}.`;
+		case 'cannotReceiveEvents':
+			return `${notice.tenant} : ce compte Teams ne permet pas de recevoir les messages Teams ; ils n’arriveront pas dans Twake Chat.`;
 	}
 }
 

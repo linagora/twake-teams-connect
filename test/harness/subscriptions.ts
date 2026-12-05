@@ -1,0 +1,65 @@
+import { hideIssuedTokens, linkAccount } from './linking.js';
+import type { SimulatedSubscription } from './simulator.js';
+import type { InternalUser, Stack } from './stack.js';
+import { waitForValue } from './wait.js';
+
+// An internal user whose guest account of the partner tenant is linked.
+export interface LinkedGuest {
+	readonly user: InternalUser;
+	readonly teamsUserId: string;
+	// The bridge bot's direct chat, where the link was made.
+	readonly roomId: string;
+}
+
+// Registers the internal user, adds their guest account to the partner tenant, lacking the given
+// capabilities, and links it.
+export async function linkPartnerGuest(
+	stack: Stack,
+	name: string,
+	lacks: readonly string[] = []
+): Promise<LinkedGuest> {
+	const user = await stack.registerInternalUser(name);
+	const { partner } = stack.teams;
+	const teamsUserId = await stack.simulator.addUser(partner.id, user.entry.email, 'Guest', lacks);
+	const roomId = await linkAccount(stack, user, partner.name);
+	return { user, teamsUserId, roomId };
+}
+
+// The simulator's subscription for the Teams account, other than the given one, once the bridge
+// has made it. Its clientState and the validation tokens join the canaries.
+export async function waitForSubscription(
+	stack: Stack,
+	teamsUserId: string,
+	otherThan: string | null = null
+): Promise<SimulatedSubscription> {
+	const subscription = await waitForValue(
+		async () =>
+			(await fetchSubscriptions(stack, teamsUserId)).find(({ id }) => id !== otherThan) ?? null,
+		'the subscription of the link'
+	);
+	stack.logGuard.addCanary(subscription.clientState);
+	await hideIssuedTokens(stack);
+	return subscription;
+}
+
+// The simulator's subscription, once it matches.
+export async function waitForSubscriptionState(
+	stack: Stack,
+	subscriptionId: string,
+	isReached: (subscription: SimulatedSubscription) => boolean,
+	description: string
+): Promise<SimulatedSubscription> {
+	return waitForValue(async () => {
+		const subscriptions = await stack.simulator.listSubscriptions();
+		const subscription = subscriptions.find(({ id }) => id === subscriptionId);
+		return subscription !== undefined && isReached(subscription) ? subscription : null;
+	}, description);
+}
+
+export async function fetchSubscriptions(
+	stack: Stack,
+	teamsUserId: string
+): Promise<SimulatedSubscription[]> {
+	const subscriptions = await stack.simulator.listSubscriptions();
+	return subscriptions.filter((subscription) => subscription.userId === teamsUserId);
+}

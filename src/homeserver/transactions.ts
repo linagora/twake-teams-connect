@@ -11,10 +11,19 @@ import { homeserverTransactions } from './schema.js';
 // A homeserver batches at most a hundred events per transaction, each up to 64 KiB.
 const TRANSACTION_BODY_LIMIT = 16 * 1024 * 1024;
 
+// Leaves work for after the commit, such as a call to Microsoft: it runs only once the
+// transaction is applied, without holding the homeserver's answer, and its failure is reported.
+export type AfterCommit = (action: () => Promise<void>) => void;
+
 // A handler only writes to the database, in the transaction that records the homeserver
-// transaction's id; calls to the homeserver go through the outbox. It fails by throwing, which
-// rolls the transaction back: the homeserver then delivers it again.
-export type EventHandler = (tx: DatabaseTransaction, event: InboundEvent) => Promise<void>;
+// transaction's id; calls to the homeserver go through the outbox, and any other call waits for
+// the commit. It fails by throwing, which rolls the transaction back: the homeserver then delivers
+// it again.
+export type EventHandler = (
+	tx: DatabaseTransaction,
+	event: InboundEvent,
+	afterCommit: AfterCommit
+) => Promise<void>;
 
 export interface TransactionRouteDeps {
 	readonly database: DatabaseHandle;
@@ -27,6 +36,11 @@ export interface TransactionRouteDeps {
 }
 
 type TransactionOutcome = 'applied' | 'duplicate';
+
+interface AppliedTransaction {
+	readonly outcome: TransactionOutcome;
+	readonly afterCommit: ReadonlyArray<() => Promise<void>>;
+}
 
 // The inbound half of the homeserver gateway: the Application Service transactions endpoint.
 export function registerTransactionRoutes(app: FastifyInstance, deps: TransactionRouteDeps): void {
@@ -48,13 +62,18 @@ export function registerTransactionRoutes(app: FastifyInstance, deps: Transactio
 			}
 			const events = transaction.events.filter((event) => !deps.isBridgeUser(event.sender));
 			try {
-				const outcome = await applyTransaction(deps, transactionId, events);
+				const { outcome, afterCommit } = await applyTransaction(deps, transactionId, events);
 				deps.metrics.homeserverTransactions.inc({ outcome });
 				deps.logger.info(
 					{ transactionId, outcome, events: events.length, ignored: transaction.ignored },
 					'homeserver transaction'
 				);
 				if (outcome === 'applied') deps.onApplied();
+				for (const action of afterCommit) {
+					action().catch((error: unknown) => {
+						reportError(deps.logger, error, { transactionId }, 'work after the commit failed');
+					});
+				}
 				return reply.send({});
 			} catch (error: unknown) {
 				deps.metrics.homeserverTransactions.inc({ outcome: 'failed' });
@@ -69,8 +88,12 @@ async function applyTransaction(
 	deps: TransactionRouteDeps,
 	transactionId: string,
 	events: readonly InboundEvent[]
-): Promise<TransactionOutcome> {
-	return deps.database.db.transaction(async (tx) => {
+): Promise<AppliedTransaction> {
+	const afterCommit: Array<() => Promise<void>> = [];
+	const leave: AfterCommit = (action) => {
+		afterCommit.push(action);
+	};
+	const outcome = await deps.database.db.transaction(async (tx): Promise<TransactionOutcome> => {
 		const recorded = await tx
 			.insert(homeserverTransactions)
 			.values({ id: transactionId })
@@ -78,10 +101,11 @@ async function applyTransaction(
 			.returning({ id: homeserverTransactions.id });
 		if (recorded.length === 0) return 'duplicate';
 		for (const event of events) {
-			for (const handle of deps.handlers) await handle(tx, event);
+			for (const handle of deps.handlers) await handle(tx, event, leave);
 		}
 		return 'applied';
 	});
+	return { outcome, afterCommit };
 }
 
 // The homeserver sends its token as a bearer token; older ones put it in the query string.

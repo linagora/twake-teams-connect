@@ -26,5 +26,5 @@ The bridge calls the Client-Server API as the bridge bot, with the registration'
 | --- | --- |
 | `POST /_matrix/client/v3/rooms/{roomId}/join` | The bridge bot accepts an invite to a direct chat |
 | `POST /_matrix/client/v3/rooms/{roomId}/leave` | The bridge bot declines any other invite |
-| `PUT /_matrix/client/v3/rooms/{roomId}/send/m.room.message/{txnId}` with msgtype `m.notice` | The bridge bot answers, with the Matrix transaction id of the outbox entry |
+| `PUT /_matrix/client/v3/rooms/{roomId}/send/m.room.message/{txnId}` with msgtype `m.notice` | The bridge bot answers, confirms a link or tells of its limits, with the Matrix transaction id of the outbox entry |
 | `GET /_matrix/client/v3/account/whoami` | Each readiness check: the homeserver must accept the bridge's token |

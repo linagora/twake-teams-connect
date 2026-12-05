@@ -6,6 +6,11 @@ export interface Metrics {
 	readonly homeserverTransactions: Counter<'outcome'>;
 	readonly homeserverActions: Counter<'kind' | 'outcome'>;
 	readonly homeserverOutboxPending: Gauge;
+	readonly subscriptions: Gauge<'state'>;
+	readonly subscriptionCalls: Counter<'operation' | 'result'>;
+	readonly lifecycleEvents: Counter<'event' | 'result'>;
+	readonly notifications: Counter<'outcome'>;
+	readonly inboxPending: Gauge;
 }
 
 export function makeMetrics(): Metrics {
@@ -28,6 +33,35 @@ export function makeMetrics(): Metrics {
 		homeserverOutboxPending: new Gauge({
 			name: 'teams_connect_homeserver_outbox_pending',
 			help: 'Calls to the homeserver waiting in the outbox',
+			registers: [registry]
+		}),
+		subscriptions: new Gauge({
+			name: 'teams_connect_subscriptions',
+			help: 'Subscriptions of the links, by state (pending, active, unsupported)',
+			labelNames: ['state'],
+			registers: [registry]
+		}),
+		subscriptionCalls: new Counter({
+			name: 'teams_connect_subscription_calls_total',
+			help: 'Calls to Microsoft about subscriptions, renewals included, by operation (create, renew, delete) and result (done, not_found, refused, unsupported, failed)',
+			labelNames: ['operation', 'result'],
+			registers: [registry]
+		}),
+		lifecycleEvents: new Counter({
+			name: 'teams_connect_lifecycle_events_total',
+			help: 'Lifecycle events of the subscriptions, by event and result (applied, ignored, rejected)',
+			labelNames: ['event', 'result'],
+			registers: [registry]
+		}),
+		notifications: new Counter({
+			name: 'teams_connect_notifications_total',
+			help: 'Change notifications received, by outcome (rejected)',
+			labelNames: ['outcome'],
+			registers: [registry]
+		}),
+		inboxPending: new Gauge({
+			name: 'teams_connect_inbox_pending',
+			help: 'Notifications and lifecycle events waiting in the inbox',
 			registers: [registry]
 		})
 	};
