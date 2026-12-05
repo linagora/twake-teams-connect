@@ -1,0 +1,160 @@
+import { afterAll, afterEach, beforeAll, expect, inject } from 'vitest';
+
+import {
+	findFreePort,
+	makeToken,
+	runRegistrationCli,
+	startBridge,
+	type BridgeEnv,
+	type RunningBridge
+} from './bridge-process.js';
+import { LogGuard } from './log-guard.js';
+import { TestMatrixUser, type TimelineMessage } from './matrix-user.js';
+import { createDatabase } from './postgres.js';
+import { HOST_FROM_CONTAINERS, SERVER_NAME, startSynapse } from './synapse.js';
+import { waitForValue, waitUntil } from './wait.js';
+
+const BOT_LOCALPART = 'teamsbot';
+
+// Synapse runs in a container. Docker Desktop forwards the host name it is given to the host's
+// loopback; on Linux, it leads to the Docker bridge, so the bridge must listen beyond loopback.
+const BRIDGE_HOST = process.platform === 'linux' ? '0.0.0.0' : '127.0.0.1';
+
+export interface Stack {
+	readonly homeserverUrl: string;
+	readonly botUserId: string;
+	readonly bridge: RunningBridge;
+	readonly logGuard: LogGuard;
+	registerUser(name: string): Promise<TestMatrixUser>;
+	// A direct chat between the user and the bridge bot, once the bot has joined it.
+	openDirectChat(user: TestMatrixUser): Promise<string>;
+	// The bridge bot's first message in the room.
+	waitForAnswer(user: TestMatrixUser, roomId: string): Promise<TimelineMessage>;
+	putTransaction(
+		transactionId: string,
+		events: readonly object[],
+		token?: string | null
+	): Promise<number>;
+	// Another bridge process on the same homeserver, with its own ports; the stack stops it.
+	startExtraBridge(overrides: BridgeEnv): Promise<RunningBridge>;
+	findLogViolations(): string[];
+	stop(): Promise<void>;
+}
+
+// The bridge as a black box: its own database, a disposable Synapse loading the registration the
+// bridge produced from its configuration, and the bridge process itself.
+export async function startStack(): Promise<Stack> {
+	const httpPort = await findFreePort();
+	const registrationEnv = {
+		HOMESERVER_NAME: SERVER_NAME,
+		APPSERVICE_ID: 'teams-connect-test',
+		APPSERVICE_URL: `http://${HOST_FROM_CONTAINERS}:${httpPort}`,
+		APPSERVICE_AS_TOKEN: makeToken(),
+		APPSERVICE_HS_TOKEN: makeToken(),
+		BOT_LOCALPART
+	};
+	const synapse = await startSynapse(await runRegistrationCli(registrationEnv));
+	const env = {
+		...registrationEnv,
+		DATABASE_URL: await createDatabase(inject('postgresAdminUrl')),
+		HOMESERVER_URL: synapse.url,
+		HTTP_HOST: BRIDGE_HOST,
+		LOG_LEVEL: 'debug'
+	};
+	const bridges: RunningBridge[] = [];
+	const startTracked = async (overrides: BridgeEnv, port: number): Promise<RunningBridge> => {
+		const running = await startBridge({ ...env, ...overrides }, port);
+		bridges.push(running);
+		return running;
+	};
+	const logGuard = new LogGuard();
+	const bridge = await startTracked({}, httpPort);
+	await waitUntil(() => isReady(bridge.httpUrl), 'the bridge to be ready', { timeoutMs: 60_000 });
+	const botUserId = `@${BOT_LOCALPART}:${SERVER_NAME}`;
+
+	return {
+		homeserverUrl: synapse.url,
+		botUserId,
+		bridge,
+		logGuard,
+		registerUser: (name) => TestMatrixUser.register(synapse.url, name),
+		openDirectChat: async (user) => {
+			const roomId = await user.createDirectChat(botUserId);
+			await waitUntil(
+				async () => (await user.fetchMembership(roomId, botUserId)) === 'join',
+				'the bridge bot to join'
+			);
+			return roomId;
+		},
+		waitForAnswer: (user, roomId) =>
+			waitForValue(
+				async () => (await user.fetchMessages(roomId, botUserId))[0] ?? null,
+				'the answer of the bridge bot'
+			),
+		putTransaction: (transactionId, events, token = registrationEnv.APPSERVICE_HS_TOKEN) =>
+			putTransaction(bridge.httpUrl, transactionId, events, token),
+		startExtraBridge: async (overrides) => startTracked(overrides, await findFreePort()),
+		findLogViolations: () => bridges.flatMap((running) => logGuard.findViolations(running.process)),
+		stop: async () => {
+			const exitCodes = await Promise.all(bridges.map((running) => running.process.stop()));
+			await synapse.remove();
+			if (exitCodes.some((code) => code !== 0)) {
+				throw new Error(`A bridge stopped with an exit code other than 0: ${exitCodes.join(', ')}`);
+			}
+		}
+	};
+}
+
+// Starts one stack for the test file, stops it after the file, and checks the bridges' logs after
+// each test.
+export function useStack(): () => Stack {
+	let stack: Stack | null = null;
+	beforeAll(async () => {
+		stack = await startStack();
+	});
+	afterAll(async () => {
+		await stack?.stop();
+	});
+	afterEach(() => {
+		if (stack !== null) expect(stack.findLogViolations()).toEqual([]);
+	});
+	return () => {
+		if (stack === null) throw new Error('The stack did not start');
+		return stack;
+	};
+}
+
+// Plays the homeserver: sends a transaction to the bridge with the given token, if any.
+export async function putTransaction(
+	httpUrl: string,
+	transactionId: string,
+	events: readonly object[],
+	token: string | null
+): Promise<number> {
+	const path = `/_matrix/app/v1/transactions/${encodeURIComponent(transactionId)}`;
+	const response = await fetch(`${httpUrl}${path}`, {
+		method: 'PUT',
+		headers: {
+			'content-type': 'application/json',
+			...(token === null ? {} : { authorization: `Bearer ${token}` })
+		},
+		body: JSON.stringify({ events })
+	});
+	return response.status;
+}
+
+export async function isReady(httpUrl: string): Promise<boolean> {
+	return (await fetchStatus(`${httpUrl}/health/ready`)) === 200;
+}
+
+export async function isLive(httpUrl: string): Promise<boolean> {
+	return (await fetchStatus(`${httpUrl}/health/live`)) === 200;
+}
+
+export async function fetchStatus(url: string): Promise<number | null> {
+	try {
+		return (await fetch(url)).status;
+	} catch {
+		return null;
+	}
+}

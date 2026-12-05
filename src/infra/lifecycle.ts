@@ -1,0 +1,51 @@
+import { summarizeError } from './errors.js';
+import type { Logger } from './logger.js';
+
+export interface ShutdownStep {
+	readonly name: string;
+	readonly run: () => Promise<void>;
+}
+
+export interface ShutdownOptions {
+	readonly logger: Logger;
+	readonly deadlineMs: number;
+	readonly onStart: () => void;
+	readonly steps: readonly ShutdownStep[];
+}
+
+// On SIGTERM or SIGINT, readiness turns false, then each step runs in order. A deadline forces
+// exit 1 when a step hangs.
+export function installShutdown(options: ShutdownOptions): void {
+	let started = false;
+	const shutdown = async (signal: NodeJS.Signals): Promise<void> => {
+		if (started) return;
+		started = true;
+		const { logger } = options;
+		logger.info({ signal }, 'bridge stopping');
+		options.onStart();
+		const deadline = setTimeout(() => {
+			logger.error({ deadlineMs: options.deadlineMs }, 'shutdown deadline passed');
+			process.exit(1);
+		}, options.deadlineMs);
+		let exitCode = 0;
+		for (const step of options.steps) {
+			try {
+				await step.run();
+			} catch (error: unknown) {
+				logger.error({ step: step.name, error: summarizeError(error) }, 'shutdown step failed');
+				exitCode = 1;
+			}
+		}
+		clearTimeout(deadline);
+		logger.info({ exitCode }, 'bridge stopped');
+		process.exit(exitCode);
+	};
+	for (const signal of ['SIGTERM', 'SIGINT'] as const) {
+		process.once(signal, (received) => {
+			shutdown(received).catch((error: unknown) => {
+				options.logger.fatal({ error: summarizeError(error) }, 'shutdown failed');
+				process.exit(1);
+			});
+		});
+	}
+}

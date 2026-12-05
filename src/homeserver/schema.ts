@@ -1,0 +1,43 @@
+import { sql } from 'drizzle-orm';
+import {
+	bigserial,
+	index,
+	integer,
+	jsonb,
+	pgTable,
+	text,
+	timestamp,
+	uuid
+} from 'drizzle-orm/pg-core';
+
+// The homeserver transactions already applied. A transaction's id commits in the same database
+// transaction as its effects, so a transaction the homeserver resends changes nothing.
+export const homeserverTransactions = pgTable('homeserver_transactions', {
+	id: text('id').primaryKey(),
+	appliedAt: timestamp('applied_at', { withTimezone: true }).notNull().defaultNow()
+});
+
+// The calls to the homeserver that applied transactions decided, run in id order by the relay.
+// A notice keeps its key and parameters, rendered from the catalogue when it is sent.
+export const homeserverOutbox = pgTable(
+	'homeserver_outbox',
+	{
+		id: bigserial('id', { mode: 'number' }).primaryKey(),
+		kind: text('kind', { enum: ['join', 'leave', 'notice'] }).notNull(),
+		roomId: text('room_id').notNull(),
+		notice: jsonb('notice'),
+		matrixTransactionId: uuid('matrix_transaction_id').notNull().defaultRandom(),
+		state: text('state', { enum: ['pending', 'done', 'failed'] })
+			.notNull()
+			.default('pending'),
+		attempts: integer('attempts').notNull().default(0),
+		nextAttemptAt: timestamp('next_attempt_at', { withTimezone: true }).notNull().defaultNow(),
+		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+		finishedAt: timestamp('finished_at', { withTimezone: true })
+	},
+	(table) => [
+		index('homeserver_outbox_pending')
+			.on(table.id)
+			.where(sql`state = 'pending'`)
+	]
+);

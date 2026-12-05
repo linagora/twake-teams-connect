@@ -1,0 +1,79 @@
+# The development stack: the bridge, its Postgres and a disposable Synapse that loads the bridge's
+# registration. Every token and password here is a throwaway for this stack only.
+name: twake-teams-connect
+
+x-bridge-environment: &bridge-environment
+  HOMESERVER_URL: http://synapse:8008
+  HOMESERVER_NAME: localhost
+  APPSERVICE_ID: teams-connect
+  APPSERVICE_URL: http://bridge:8080
+  APPSERVICE_AS_TOKEN: development-only-as-token-0000000000000000
+  APPSERVICE_HS_TOKEN: development-only-hs-token-0000000000000000
+  DATABASE_URL: postgres://bridge:development-only@postgres:5432/bridge
+
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: bridge
+      POSTGRES_PASSWORD: development-only
+      POSTGRES_DB: bridge
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD', 'pg_isready', '--username', 'bridge', '--dbname', 'bridge']
+      interval: 2s
+      retries: 30
+
+  # Writes the main registration, which the bridge produces from its configuration, for Synapse
+  # to load. It runs as root because the volume it writes to belongs to root.
+  registration:
+    build: .
+    user: '0'
+    environment: *bridge-environment
+    command:
+      ['sh', '-c', 'node dist/homeserver/registration-cli.js > /registration/registration.yaml']
+    volumes:
+      - registration:/registration
+
+  synapse:
+    image: matrixdotorg/synapse:v1.160.0
+    entrypoint: ['sh', '/config/start.sh']
+    depends_on:
+      registration:
+        condition: service_completed_successfully
+    ports:
+      - '127.0.0.1:8008:8008'
+    volumes:
+      - ./dev/synapse:/config:ro
+      - registration:/registration:ro
+      - synapse-data:/data
+    healthcheck:
+      test: ['CMD', 'curl', '-fSs', 'http://localhost:8008/health']
+      interval: 2s
+      retries: 60
+
+  bridge:
+    build: .
+    environment: *bridge-environment
+    depends_on:
+      postgres:
+        condition: service_healthy
+      synapse:
+        condition: service_healthy
+    ports:
+      - '127.0.0.1:8080:8080'
+      - '127.0.0.1:9464:9464'
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - --eval
+        - "fetch('http://127.0.0.1:8080/health/ready').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"
+      interval: 2s
+      retries: 30
+
+volumes:
+  postgres-data:
+  synapse-data:
+  registration:

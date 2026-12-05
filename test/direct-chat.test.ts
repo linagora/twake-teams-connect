@@ -1,0 +1,59 @@
+import { describe, expect, it } from 'vitest';
+
+import { useStack } from './harness/stack.js';
+import { waitUntil } from './harness/wait.js';
+
+describe('the bridge bot in a direct chat', () => {
+	const stack = useStack();
+
+	it('joins a direct chat it is invited to and answers help with its commands, in French', async () => {
+		const alice = await stack().registerUser('alice');
+		const roomId = await stack().openDirectChat(alice);
+
+		await alice.sendText(roomId, 'help');
+
+		const answer = await stack().waitForAnswer(alice, roomId);
+		expect(answer.msgtype).toBe('m.notice');
+		expect(answer.body).toMatch(/^Commandes/);
+		for (const command of [
+			'link',
+			'unlink [<tenant>]',
+			'status',
+			'chat <email> [<email> ...]',
+			'help'
+		]) {
+			expect(answer.body).toContain(command);
+		}
+	});
+
+	it('answers a message that is no command, and keeps its text out of the logs', async () => {
+		const bob = await stack().registerUser('bob');
+		const roomId = await stack().openDirectChat(bob);
+
+		await bob.sendText(roomId, `Bonjour ${stack().logGuard.makeCanary()}`);
+
+		const answer = await stack().waitForAnswer(bob, roomId);
+		expect(answer.msgtype).toBe('m.notice');
+		expect(answer.body).toMatch(/^Commande inconnue/);
+	});
+
+	it('says a command is not available yet, and keeps the address it names out of the logs', async () => {
+		const carol = await stack().registerUser('carol');
+		const roomId = await stack().openDirectChat(carol);
+
+		await carol.sendText(roomId, 'chat partner@example.org');
+
+		const answer = await stack().waitForAnswer(carol, roomId);
+		expect(answer.body).toMatch(/chat .*pas encore disponible/);
+	});
+
+	it('declines an invite to a room that is not a direct chat', async () => {
+		const dave = await stack().registerUser('dave');
+		const roomId = await dave.createRoom([stack().botUserId]);
+
+		await waitUntil(
+			async () => (await dave.fetchMembership(roomId, stack().botUserId)) === 'leave',
+			'the bridge bot to decline'
+		);
+	});
+});
