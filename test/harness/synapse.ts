@@ -1,0 +1,57 @@
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import { runContainer } from './docker.js';
+import { waitUntil } from './wait.js';
+
+const SYNAPSE_IMAGE = 'matrixdotorg/synapse:v1.160.0';
+const SYNAPSE_CONFIG_DIR = fileURLToPath(new URL('../../dev/synapse', import.meta.url));
+
+export const SERVER_NAME = 'localhost';
+
+// Synapse reaches the bridge, which runs on the host, through this name.
+export const HOST_FROM_CONTAINERS = 'host.docker.internal';
+
+export interface Synapse {
+	readonly url: string;
+	remove(): Promise<void>;
+}
+
+export async function startSynapse(registrationYaml: string): Promise<Synapse> {
+	const registrationDir = await mkdtemp(join(tmpdir(), 'teams-connect-registration-'));
+	await writeFile(join(registrationDir, 'registration.yaml'), registrationYaml);
+	const container = await runContainer([
+		`--add-host=${HOST_FROM_CONTAINERS}:host-gateway`,
+		'--publish',
+		'127.0.0.1::8008',
+		'--volume',
+		`${SYNAPSE_CONFIG_DIR}:/config:ro`,
+		'--volume',
+		`${registrationDir}:/registration:ro`,
+		'--tmpfs',
+		'/data',
+		'--entrypoint',
+		'sh',
+		SYNAPSE_IMAGE,
+		'/config/start.sh'
+	]);
+	const url = `http://127.0.0.1:${await container.fetchHostPort(8008)}`;
+	await waitUntil(() => isHealthy(url), 'Synapse to answer', { timeoutMs: 90_000 });
+	return {
+		url,
+		remove: async () => {
+			await container.remove();
+			await rm(registrationDir, { recursive: true, force: true });
+		}
+	};
+}
+
+async function isHealthy(url: string): Promise<boolean> {
+	try {
+		return (await fetch(`${url}/health`)).ok;
+	} catch {
+		return false;
+	}
+}

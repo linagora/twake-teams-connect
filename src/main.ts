@@ -1,0 +1,86 @@
+import * as Sentry from '@sentry/node';
+
+import { loadConfig, type Config } from './config.js';
+import { makeHomeserverGateway } from './homeserver/gateway.js';
+import { HomeserverOutboxRelay } from './homeserver/outbox.js';
+import { registerTransactionRoutes } from './homeserver/transactions.js';
+import { connectDatabase, migrateUnderLock } from './infra/db.js';
+import { summarizeError } from './infra/errors.js';
+import { makeHttpServer, makeReadinessCheck } from './infra/http.js';
+import { installShutdown } from './infra/lifecycle.js';
+import { makeLogger, type Logger } from './infra/logger.js';
+import { makeMetrics, makeMetricsServer } from './infra/metrics.js';
+import { makeBotEventHandler } from './modules/bot/handlers.js';
+
+const READINESS_TIMEOUT_MS = 3_000;
+const SENTRY_FLUSH_TIMEOUT_MS = 2_000;
+
+async function start(config: Config, logger: Logger): Promise<void> {
+	const database = connectDatabase(config.databaseUrl);
+	await migrateUnderLock(database);
+	const metrics = makeMetrics();
+	const gateway = makeHomeserverGateway(config);
+	const relay = new HomeserverOutboxRelay({ database, gateway, logger, metrics });
+
+	let shuttingDown = false;
+	const app = makeHttpServer({
+		isLive: () => !relay.isStuck(),
+		checkReadiness: makeReadinessCheck(
+			{ database: () => database.isAnswering(), homeserver: () => gateway.isTokenAccepted() },
+			() => shuttingDown,
+			READINESS_TIMEOUT_MS
+		)
+	});
+	registerTransactionRoutes(app, {
+		database,
+		hsToken: config.hsToken,
+		logger,
+		metrics,
+		isBridgeUser: (userId) => gateway.isBridgeUser(userId),
+		handlers: [
+			makeBotEventHandler({ botUserId: gateway.botUserId, homeserverName: config.homeserverName })
+		],
+		onApplied: () => relay.wake()
+	});
+	const metricsServer = makeMetricsServer(metrics.registry);
+
+	await metricsServer.listen({ host: config.httpHost, port: config.metricsPort });
+	await app.listen({ host: config.httpHost, port: config.httpPort });
+	relay.start();
+	installShutdown({
+		logger,
+		deadlineMs: config.shutdownDeadlineMs,
+		onStart: () => {
+			shuttingDown = true;
+		},
+		steps: [
+			{ name: 'homeserver outbox', run: () => relay.stop() },
+			{ name: 'http', run: async () => await app.close() },
+			{ name: 'metrics', run: async () => await metricsServer.close() },
+			{ name: 'database', run: () => database.close() },
+			{
+				name: 'sentry',
+				run: async () => {
+					await Sentry.close(SENTRY_FLUSH_TIMEOUT_MS);
+				}
+			}
+		]
+	});
+	logger.info({ httpPort: config.httpPort, metricsPort: config.metricsPort }, 'bridge started');
+}
+
+const loaded = loadConfig(process.env);
+if (loaded.ok) {
+	const logger = makeLogger(loaded.value.logLevel);
+	try {
+		await start(loaded.value, logger);
+	} catch (error: unknown) {
+		logger.fatal({ error: summarizeError(error) }, 'bridge failed to start');
+		Sentry.captureException(error);
+		await Sentry.close(SENTRY_FLUSH_TIMEOUT_MS);
+		process.exit(1);
+	}
+} else {
+	makeLogger('info').fatal({ invalidSettings: loaded.invalid }, 'invalid environment');
+	process.exitCode = 1;
+}

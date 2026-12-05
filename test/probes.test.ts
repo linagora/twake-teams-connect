@@ -1,0 +1,61 @@
+import { describe, expect, inject, it } from 'vitest';
+
+import { makeToken } from './harness/bridge-process.js';
+import { createDatabase, startPostgres } from './harness/postgres.js';
+import { fetchStatus, isLive, isReady, useStack } from './harness/stack.js';
+import { waitUntil } from './harness/wait.js';
+
+async function fetchReadiness(httpUrl: string): Promise<unknown> {
+	return (await fetch(`${httpUrl}/health/ready`)).json();
+}
+
+describe('the probes and the metrics', () => {
+	const stack = useStack();
+
+	it('answers live and ready, and serves Prometheus metrics on a port of their own', async () => {
+		const { httpUrl, metricsUrl } = stack().bridge;
+
+		expect(await fetchStatus(`${httpUrl}/health/live`)).toBe(200);
+		expect(await fetchStatus(`${httpUrl}/health/ready`)).toBe(200);
+		const metrics = await fetch(`${metricsUrl}/metrics`);
+		expect(metrics.status).toBe(200);
+		expect(metrics.headers.get('content-type')).toMatch(/^text\/plain/);
+		expect(await metrics.text()).toContain(
+			'# TYPE teams_connect_homeserver_transactions_total counter'
+		);
+		expect(await fetchStatus(`${httpUrl}/metrics`)).toBe(404);
+	});
+
+	it('is live but not ready while the homeserver refuses its token', async () => {
+		const bridge = await stack().startExtraBridge({
+			DATABASE_URL: await createDatabase(inject('postgresAdminUrl')),
+			APPSERVICE_AS_TOKEN: makeToken()
+		});
+
+		await waitUntil(() => isLive(bridge.httpUrl), 'the bridge to be live');
+		expect(await fetchReadiness(bridge.httpUrl)).toEqual({ ready: false, failing: ['homeserver'] });
+	});
+
+	it('is not ready while its database does not answer, and ready again once it does', async () => {
+		const postgres = await startPostgres();
+		try {
+			const bridge = await stack().startExtraBridge({
+				DATABASE_URL: await createDatabase(postgres.adminUrl)
+			});
+			await waitUntil(() => isReady(bridge.httpUrl), 'the bridge to be ready');
+
+			await postgres.container.pause();
+			await waitUntil(
+				async () => (await fetchStatus(`${bridge.httpUrl}/health/ready`)) === 503,
+				'the bridge to turn not ready'
+			);
+			expect(await fetchReadiness(bridge.httpUrl)).toEqual({ ready: false, failing: ['database'] });
+
+			await postgres.container.unpause();
+			await waitUntil(() => isReady(bridge.httpUrl), 'the bridge to be ready again');
+			expect(await bridge.process.stop()).toBe(0);
+		} finally {
+			await postgres.container.remove();
+		}
+	});
+});
