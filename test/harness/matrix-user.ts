@@ -2,9 +2,38 @@ import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 
 const registered = z.object({ user_id: z.string(), access_token: z.string() });
+const registeredGhost = z.object({ user_id: z.string() });
 const createdRoom = z.object({ room_id: z.string() });
 const sentEvent = z.object({ event_id: z.string() });
 const member = z.object({ membership: z.string() });
+const memberEvents = z.object({
+	chunk: z.array(
+		z.object({
+			state_key: z.string(),
+			content: z.object({ membership: z.string(), displayname: z.string().nullish() })
+		})
+	)
+});
+const profile = z.object({ displayname: z.string().nullish() });
+const strippedState = z.object({
+	type: z.string(),
+	state_key: z.string(),
+	sender: z.string(),
+	content: z.record(z.string(), z.unknown())
+});
+const invitedRoom = z.object({ invite_state: z.object({ events: z.array(strippedState) }) });
+const sync = z.object({
+	next_batch: z.string(),
+	rooms: z
+		.object({
+			invite: z.record(z.string(), invitedRoom).optional(),
+			join: z.record(z.string(), z.unknown()).optional(),
+			leave: z.record(z.string(), z.unknown()).optional()
+		})
+		.optional()
+});
+// How long a sync after the first one waits for news.
+const SYNC_WAIT_MS = 1_000;
 const timeline = z.object({
 	chunk: z.array(
 		z.object({
@@ -23,16 +52,57 @@ export interface TimelineMessage {
 	readonly body: string | null;
 }
 
+// A room the user is invited to, as their sync shows it.
+export interface Invite {
+	readonly roomId: string;
+	readonly inviter: string;
+	readonly isDirect: boolean;
+}
+
+export interface RoomMember {
+	readonly userId: string;
+	readonly membership: string;
+	readonly displayName: string | null;
+}
+
 // A Matrix user of the test homeserver, driven through the Client-Server API as a client would.
 export class TestMatrixUser {
 	readonly userId: string;
 	readonly #homeserverUrl: string;
 	readonly #accessToken: string;
+	// For a user of the application service: the token is the application service's, and each
+	// request names the user it acts as.
+	readonly #actsAs: boolean;
+	// Where the last sync ended, and the invites the syncs showed so far.
+	#syncToken: string | null = null;
+	readonly #invites = new Map<string, Invite>();
 
-	constructor(homeserverUrl: string, userId: string, accessToken: string) {
+	constructor(homeserverUrl: string, userId: string, accessToken: string, actsAs = false) {
 		this.#homeserverUrl = homeserverUrl;
 		this.userId = userId;
 		this.#accessToken = accessToken;
+		this.#actsAs = actsAs;
+	}
+
+	// Registers a user in the application service's exclusive namespace, as the bridge registers a
+	// ghost, and acts as that user with the application service's token.
+	static async registerGhost(
+		homeserverUrl: string,
+		asToken: string,
+		localpart: string
+	): Promise<TestMatrixUser> {
+		const response = await fetch(`${homeserverUrl}/_matrix/client/v3/register`, {
+			method: 'POST',
+			headers: { authorization: `Bearer ${asToken}`, 'content-type': 'application/json' },
+			body: JSON.stringify({
+				type: 'm.login.application_service',
+				username: localpart,
+				inhibit_login: true
+			})
+		});
+		if (!response.ok) throw new Error(`Ghost registration failed with ${response.status}`);
+		const { user_id: userId } = registeredGhost.parse(await response.json());
+		return new TestMatrixUser(homeserverUrl, userId, asToken, true);
 	}
 
 	static async register(homeserverUrl: string, name: string): Promise<TestMatrixUser> {
@@ -72,8 +142,12 @@ export class TestMatrixUser {
 		return room.room_id;
 	}
 
-	async sendText(roomId: string, body: string): Promise<string> {
-		const path = `/rooms/${encodeURIComponent(roomId)}/send/m.room.message/${randomUUID()}`;
+	async sendText(
+		roomId: string,
+		body: string,
+		transactionId: string = randomUUID()
+	): Promise<string> {
+		const path = `/rooms/${encodeURIComponent(roomId)}/send/m.room.message/${encodeURIComponent(transactionId)}`;
 		return sentEvent.parse(await this.#request('PUT', path, { msgtype: 'm.text', body })).event_id;
 	}
 
@@ -81,6 +155,61 @@ export class TestMatrixUser {
 		const path = `/rooms/${encodeURIComponent(roomId)}/state/m.room.member/${encodeURIComponent(userId)}`;
 		const content = await this.#request('GET', path, null);
 		return content === null ? null : member.parse(content).membership;
+	}
+
+	// The rooms the user is invited to now. Synapse keeps the answer to a sync that does not wait
+	// for two minutes, and gives it again to the same request: only the first sync is a full one,
+	// and each later one waits for news since the one before.
+	async fetchInvites(): Promise<Invite[]> {
+		const path =
+			this.#syncToken === null
+				? '/sync?timeout=0'
+				: `/sync?timeout=${SYNC_WAIT_MS}&since=${encodeURIComponent(this.#syncToken)}`;
+		const response = sync.parse(await this.#request('GET', path, null));
+		this.#syncToken = response.next_batch;
+		for (const [roomId, room] of Object.entries(response.rooms?.invite ?? {})) {
+			const own = room.invite_state.events.find(
+				(event) => event.type === 'm.room.member' && event.state_key === this.userId
+			);
+			if (own === undefined) continue;
+			this.#invites.set(roomId, {
+				roomId,
+				inviter: own.sender,
+				isDirect: own.content['is_direct'] === true
+			});
+		}
+		for (const roomId of [
+			...Object.keys(response.rooms?.join ?? {}),
+			...Object.keys(response.rooms?.leave ?? {})
+		]) {
+			this.#invites.delete(roomId);
+		}
+		return [...this.#invites.values()];
+	}
+
+	async joinRoom(roomId: string): Promise<void> {
+		await this.#request('POST', `/rooms/${encodeURIComponent(roomId)}/join`, {});
+	}
+
+	// Every member of a room the user is in, whatever their membership.
+	async fetchMembers(roomId: string): Promise<RoomMember[]> {
+		const page = memberEvents.parse(
+			await this.#request('GET', `/rooms/${encodeURIComponent(roomId)}/members`, null)
+		);
+		return page.chunk.map((event) => ({
+			userId: event.state_key,
+			membership: event.content.membership,
+			displayName: event.content.displayname ?? null
+		}));
+	}
+
+	async fetchDisplayName(userId: string): Promise<string | null> {
+		const content = await this.#request(
+			'GET',
+			`/profile/${encodeURIComponent(userId)}/displayname`,
+			null
+		);
+		return content === null ? null : (profile.parse(content).displayname ?? null);
 	}
 
 	async fetchMessages(roomId: string, sender: string): Promise<TimelineMessage[]> {
@@ -98,7 +227,9 @@ export class TestMatrixUser {
 	}
 
 	async #request(method: string, path: string, body: object | null): Promise<unknown> {
-		const response = await fetch(`${this.#homeserverUrl}/_matrix/client/v3${path}`, {
+		const url = new URL(`${this.#homeserverUrl}/_matrix/client/v3${path}`);
+		if (this.#actsAs) url.searchParams.set('user_id', this.userId);
+		const response = await fetch(url, {
 			method,
 			headers: {
 				authorization: `Bearer ${this.#accessToken}`,

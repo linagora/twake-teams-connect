@@ -12,7 +12,6 @@ import type {
 	NotificationUrls,
 	Subscription
 } from '../../product/port.js';
-import { inbox } from '../inbox/schema.js';
 import { refreshLinkAccess } from '../link/access.js';
 import { links } from '../link/schema.js';
 import {
@@ -55,8 +54,7 @@ type Kept =
 
 // Keeps one subscription per link at Graph: creates it once the link is made, renews it with a
 // freshly refreshed token at each renewal interval and at once on reauthorizationRequired, and
-// creates a new one when Graph has lost it. Until the inbox has a worker of its own, it also counts
-// the inbox.
+// creates a new one when Graph has lost it.
 export function makeSubscriptionManager(deps: SubscriptionManagerDeps): Worker {
 	return makeWorker({
 		database: deps.database,
@@ -115,7 +113,7 @@ async function keep(
 			}
 			return;
 		}
-		const kept = await renewOrCreate(deps, subscription, fresh.access, ids);
+		const kept = await renewOrCreate(deps, subscription, link, fresh.access, ids);
 		if (!kept.ok) {
 			await saveFailure(deps, subscription, link, ids, kept.failure);
 			return;
@@ -132,6 +130,7 @@ async function keep(
 async function renewOrCreate(
 	deps: SubscriptionManagerDeps,
 	subscription: SubscriptionRow,
+	link: LinkRow,
 	access: LinkAccess,
 	ids: LogIds
 ): Promise<AdapterResult<Kept>> {
@@ -147,6 +146,11 @@ async function renewOrCreate(
 		if (renewed.failure !== 'NOT_FOUND') return renewed;
 		deps.logger.info(ids, 'subscription not found at its renewal');
 	}
+	// The members of a chat tell whether the bridge relays its messages: a link that cannot list
+	// them cannot receive Teams messages either.
+	const capabilities = await deps.adapter.listCapabilities(link);
+	if (!capabilities.ok) return capabilities;
+	if (!capabilities.value.includes('listMembers')) return { ok: false, failure: 'UNSUPPORTED' };
 	const clientState = makeClientState(deps.secretBox, subscription.linkId);
 	const created = await deps.adapter.createSubscription(access, {
 		...deps.urls,
@@ -266,11 +270,6 @@ async function updateGauges(deps: SubscriptionManagerDeps): Promise<void> {
 		const counted = byState.find((row) => row.state === state);
 		deps.metrics.subscriptions.set({ state }, counted?.count ?? 0);
 	}
-	const [pending] = await db
-		.select({ count: sql<number>`count(*)::int` })
-		.from(inbox)
-		.where(eq(inbox.state, 'pending'));
-	deps.metrics.inboxPending.set(pending?.count ?? 0);
 }
 
 function makeIds(subscription: SubscriptionRow): LogIds {

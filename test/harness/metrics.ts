@@ -1,3 +1,8 @@
+// How many notifications the bridge counted with this outcome.
+export async function fetchNotificationCount(metricsUrl: string, outcome: string): Promise<number> {
+	return (await fetchMetric(metricsUrl, 'teams_connect_notifications_total', { outcome })) ?? 0;
+}
+
 // The value of a Prometheus sample from the bridge's metrics, with these labels among its own, or
 // null when the bridge has no such sample yet.
 export async function fetchMetric(

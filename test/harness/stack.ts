@@ -38,6 +38,8 @@ export interface Stack {
 	readonly homeserverUrl: string;
 	readonly databaseUrl: string;
 	readonly botUserId: string;
+	// The token the bridge calls the homeserver with, for tests that act as one of its ghosts.
+	readonly appserviceToken: string;
 	readonly bridge: RunningBridge;
 	readonly logGuard: LogGuard;
 	readonly teams: TestTeams;
@@ -98,6 +100,7 @@ export async function startStack(options: StackOptions = {}): Promise<Stack> {
 		homeserverUrl: synapse.url,
 		databaseUrl: env.DATABASE_URL,
 		botUserId,
+		appserviceToken: registrationEnv.APPSERVICE_AS_TOKEN,
 		bridge,
 		logGuard,
 		teams,

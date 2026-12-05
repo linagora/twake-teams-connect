@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { askBot, hideIssuedTokens, waitForBotMessage } from './harness/linking.js';
-import { fetchMetric } from './harness/metrics.js';
+import { fetchMetric, fetchNotificationCount } from './harness/metrics.js';
 import { dumpDatabase } from './harness/postgres.js';
 import { useStack, type Stack } from './harness/stack.js';
 import {
@@ -17,7 +17,7 @@ const DAY_MS = 24 * 60 * 60_000;
 
 describe('the subscription of each link', () => {
 	const stack = useStack({
-		internalUsers: ['alice', 'bob', 'carol', 'dave', 'erin', 'frank', 'grace']
+		internalUsers: ['alice', 'bob', 'carol', 'dave', 'erin', 'frank', 'grace', 'heidi']
 	});
 	// The validation tokens of a test join the canaries before its logs are checked.
 	afterEach(async () => {
@@ -69,8 +69,9 @@ describe('the subscription of each link', () => {
 		const { teamsUserId } = await linkPartnerGuest(stack(), 'bob');
 		const subscription = await waitForSubscription(stack(), teamsUserId);
 		const { metricsUrl } = stack().bridge;
-		const pending = ((await fetchMetric(metricsUrl, 'teams_connect_inbox_pending')) ?? 0) + 1;
-		const rejected = (await fetchRejected(metricsUrl)) + 2;
+		// The simulator notifies a message of a chat it does not hold: the inbox worker finds nothing.
+		const notFound = (await fetchNotificationCount(metricsUrl, 'not_found')) + 1;
+		const rejected = (await fetchNotificationCount(metricsUrl, 'rejected')) + 2;
 
 		const delivered = await stack().simulator.notify(subscription.id);
 		const forged = await stack().simulator.notify(subscription.id, stack().logGuard.makeCanary());
@@ -82,9 +83,9 @@ describe('the subscription of each link', () => {
 		expect(unknown).toBe(202);
 		await waitUntil(
 			async () =>
-				(await fetchMetric(metricsUrl, 'teams_connect_inbox_pending')) === pending &&
-				(await fetchRejected(metricsUrl)) === rejected,
-			'the inbox to hold one notification more, and two to be rejected'
+				(await fetchNotificationCount(metricsUrl, 'not_found')) === notFound &&
+				(await fetchNotificationCount(metricsUrl, 'rejected')) === rejected,
+			'the inbox worker to take one notification, and two to be rejected'
 		);
 		const dropped = stack().bridge.process.stdout.filter((line) =>
 			line.includes('"msg":"notification dropped"')
@@ -152,33 +153,43 @@ describe('the subscription of each link', () => {
 		).toBe(1);
 	});
 
-	it('makes no subscription for a link that cannot receive events, tells the user once where the link was made, and shows it in status', async () => {
-		const { user, teamsUserId, roomId } = await linkPartnerGuest(stack(), 'frank', [
-			'receiveEvents'
-		]);
-		const { name } = stack().teams.partner;
-		const limitation = /ne permet pas de recevoir les messages Teams/;
+	// Without the members of a chat, the bridge cannot tell whether it relays its messages.
+	it.each([
+		{ capability: 'receiveEvents', internalUser: 'frank' },
+		{ capability: 'listMembers', internalUser: 'heidi' }
+	] as const)(
+		'makes no subscription for a link without $capability, tells the user once where the link was made that Teams messages will not arrive, and shows it in status',
+		async ({ capability, internalUser }) => {
+			const { metricsUrl } = stack().bridge;
+			const labels = { state: 'unsupported' };
+			const unsupported =
+				(await fetchMetric(metricsUrl, 'teams_connect_subscriptions', labels)) ?? 0;
+			const { user, teamsUserId, roomId } = await linkPartnerGuest(stack(), internalUser, [
+				capability
+			]);
+			const { name } = stack().teams.partner;
+			const limitation = /ne permet pas de recevoir les messages Teams/;
 
-		const notice = await waitForBotMessage(stack(), user, roomId, limitation);
-		const status = await askBot(stack(), user, roomId, 'status');
+			const notice = await waitForBotMessage(stack(), user, roomId, limitation);
+			const status = await askBot(stack(), user, roomId, 'status');
 
-		expect(notice.body).toBe(
-			`${name} : ce compte Teams ne permet pas de recevoir les messages Teams ; ils n’arriveront pas dans Twake Chat.`
-		);
-		expect(status).toContain(
-			`• ${name} : active (compte invité), sans réception des messages Teams`
-		);
-		const messages = await user.matrix.fetchMessages(roomId, stack().botUserId);
-		expect(messages.filter((message) => limitation.test(message.body ?? ''))).toHaveLength(1);
-		await waitUntil(
-			async () =>
-				(await fetchMetric(stack().bridge.metricsUrl, 'teams_connect_subscriptions', {
-					state: 'unsupported'
-				})) === 1,
-			'the subscription to count as unsupported'
-		);
-		expect(await fetchSubscriptions(stack(), teamsUserId)).toEqual([]);
-	});
+			expect(notice.body).toBe(
+				`${name} : ce compte Teams ne permet pas de recevoir les messages Teams ; ils n’arriveront pas dans Twake Chat.`
+			);
+			expect(status).toContain(
+				`• ${name} : active (compte invité), sans réception des messages Teams`
+			);
+			const messages = await user.matrix.fetchMessages(roomId, stack().botUserId);
+			expect(messages.filter((message) => limitation.test(message.body ?? ''))).toHaveLength(1);
+			await waitUntil(
+				async () =>
+					(await fetchMetric(metricsUrl, 'teams_connect_subscriptions', labels)) ===
+					unsupported + 1,
+				'the subscription to count as unsupported'
+			);
+			expect(await fetchSubscriptions(stack(), teamsUserId)).toEqual([]);
+		}
+	);
 
 	it('keeps no clientState, token or validation token in its database', async () => {
 		const { teamsUserId } = await linkPartnerGuest(stack(), 'grace');
@@ -191,11 +202,6 @@ describe('the subscription of each link', () => {
 		}, 'a database dump without any secret');
 	});
 });
-
-async function fetchRejected(metricsUrl: string): Promise<number> {
-	const labels = { outcome: 'rejected' };
-	return (await fetchMetric(metricsUrl, 'teams_connect_notifications_total', labels)) ?? 0;
-}
 
 // Posts a notification to the bridge as Graph would, for a subscription the simulator never made.
 async function postNotification(

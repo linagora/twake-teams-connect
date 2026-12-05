@@ -13,7 +13,9 @@ import { installShutdown } from './infra/lifecycle.js';
 import { makeLogger, type Logger } from './infra/logger.js';
 import { makeMetrics, makeMetricsServer } from './infra/metrics.js';
 import { makeBotEventHandler } from './modules/bot/handlers.js';
+import { GhostDirectory } from './modules/bridging/ghosts.js';
 import { makeNotificationUrls, registerNotificationRoutes } from './modules/inbox/endpoint.js';
+import { makeInboxWorker } from './modules/inbox/worker.js';
 import { makeAllowlist } from './modules/link/allowlist.js';
 import { makeLinkCommands } from './modules/link/commands.js';
 import { makeRedirectUri, registerSignInRoutes } from './modules/link/sign-in.js';
@@ -49,6 +51,16 @@ async function start(config: Config, logger: Logger): Promise<void> {
 		findTenantName: (tenantId) => allowlist.findTenant(tenantId)?.name ?? tenantId,
 		onNoticeQueued: () => relay.wake()
 	});
+	const inboxWorker = makeInboxWorker({
+		...subscriptionCalls,
+		database,
+		gateway,
+		ghosts: new GhostDirectory(gateway, {
+			localpartPrefix: config.ghostLocalpartPrefix,
+			homeserverName: config.homeserverName
+		}),
+		stuckAfterMs
+	});
 	// A homeserver transaction or a link may leave calls for both workers.
 	const wakeWorkers = (): void => {
 		relay.wake();
@@ -57,7 +69,7 @@ async function start(config: Config, logger: Logger): Promise<void> {
 
 	let shuttingDown = false;
 	const app = makeHttpServer({
-		isLive: () => !relay.isStuck() && !subscriptionManager.isStuck(),
+		isLive: () => !relay.isStuck() && !subscriptionManager.isStuck() && !inboxWorker.isStuck(),
 		checkReadiness: makeReadinessCheck(
 			{
 				database: () => database.isAnswering(),
@@ -105,6 +117,7 @@ async function start(config: Config, logger: Logger): Promise<void> {
 		metrics,
 		onStored: (kind) => {
 			if (kind === 'lifecycle') subscriptionManager.wake();
+			else inboxWorker.wake();
 		}
 	});
 	const metricsServer = makeMetricsServer(metrics.registry);
@@ -114,6 +127,7 @@ async function start(config: Config, logger: Logger): Promise<void> {
 	await app.listen({ host: config.httpHost, port: config.httpPort });
 	relay.start();
 	subscriptionManager.start();
+	inboxWorker.start();
 	installShutdown({
 		logger,
 		deadlineMs: config.shutdownDeadlineMs,
@@ -123,6 +137,7 @@ async function start(config: Config, logger: Logger): Promise<void> {
 		steps: [
 			{ name: 'homeserver outbox', run: () => relay.stop() },
 			{ name: 'subscription manager', run: () => subscriptionManager.stop() },
+			{ name: 'inbox worker', run: () => inboxWorker.stop() },
 			{ name: 'http', run: async () => await app.close() },
 			{ name: 'simulator', run: async () => await simulator.server.close() },
 			{ name: 'metrics', run: async () => await metricsServer.close() },
