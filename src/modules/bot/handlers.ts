@@ -5,12 +5,14 @@ import type { InviteEvent, TextEvent } from '../../homeserver/events.js';
 import type { EventHandler } from '../../homeserver/transactions.js';
 import type { DatabaseTransaction } from '../../infra/db.js';
 import type { Notice } from '../../notices.js';
-import { findCommandName } from './commands.js';
+import type { LinkCommands } from '../link/commands.js';
+import { parseCommand } from './commands.js';
 import { botDirectChats } from './schema.js';
 
 export interface BotContext {
 	readonly botUserId: string;
 	readonly homeserverName: string;
+	readonly linkCommands: LinkCommands;
 }
 
 // The bridge bot works in direct chats with users of its own homeserver, and declines any other
@@ -21,7 +23,7 @@ export function makeBotEventHandler(context: BotContext): EventHandler {
 			case 'invite':
 				return handleInvite(tx, context, event);
 			case 'text':
-				return handleText(tx, event);
+				return handleText(tx, context, event);
 		}
 	};
 }
@@ -43,7 +45,11 @@ async function handleInvite(
 	await enqueueHomeserverAction(tx, { kind: 'join', roomId: invite.roomId });
 }
 
-async function handleText(tx: DatabaseTransaction, message: TextEvent): Promise<void> {
+async function handleText(
+	tx: DatabaseTransaction,
+	context: BotContext,
+	message: TextEvent
+): Promise<void> {
 	const chats = await tx
 		.select({ roomId: botDirectChats.roomId })
 		.from(botDirectChats)
@@ -55,13 +61,32 @@ async function handleText(tx: DatabaseTransaction, message: TextEvent): Promise<
 	await enqueueHomeserverAction(tx, {
 		kind: 'notice',
 		roomId: message.roomId,
-		notice: computeAnswer(message.text)
+		notice: await applyCommand(tx, context, message)
 	});
 }
 
-function computeAnswer(text: string): Notice {
-	const command = findCommandName(text);
+// Runs the message's command, if it is one, and returns the notice that answers it.
+async function applyCommand(
+	tx: DatabaseTransaction,
+	context: BotContext,
+	message: TextEvent
+): Promise<Notice> {
+	const command = parseCommand(message.text);
 	if (command === null) return { kind: 'unknownCommand' };
-	if (command === 'help') return { kind: 'help' };
-	return { kind: 'commandNotAvailableYet', command };
+	switch (command.name) {
+		case 'help':
+			return { kind: 'help' };
+		case 'link':
+			return context.linkCommands.issueSignInUrls(tx, message.sender, message.roomId);
+		case 'status':
+			return context.linkCommands.fetchStatus(tx, message.sender);
+		case 'unlink':
+			return context.linkCommands.unlink(
+				tx,
+				message.sender,
+				command.argument === '' ? null : command.argument
+			);
+		case 'chat':
+			return { kind: 'commandNotAvailableYet', command: command.name };
+	}
 }

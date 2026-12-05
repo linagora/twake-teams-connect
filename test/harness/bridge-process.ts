@@ -5,6 +5,8 @@ import { createServer } from 'node:net';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 
+import { makeTeamsEnv, makeTestTeams } from './teams.js';
+
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const STOP_TIMEOUT_MS = 15_000;
 
@@ -22,6 +24,7 @@ export interface RunningBridge {
 	readonly process: BridgeProcess;
 	readonly httpUrl: string;
 	readonly metricsUrl: string;
+	readonly simulatorUrl: string;
 }
 
 // The bridge runs from its sources, with only the environment the test gives it.
@@ -29,20 +32,28 @@ export function startBridgeProcess(env: BridgeEnv): BridgeProcess {
 	return spawnFromSources(['--import', './src/instrument.ts', 'src/main.ts'], env);
 }
 
+// Browsers reach the bridge and the simulator's sign-in pages on loopback.
 export async function startBridge(env: BridgeEnv, httpPort: number): Promise<RunningBridge> {
 	const metricsPort = await findFreePort();
+	const simulatorPort = await findFreePort();
+	const httpUrl = `http://127.0.0.1:${httpPort}`;
+	const simulatorUrl = `http://127.0.0.1:${simulatorPort}`;
 	return {
 		process: startBridgeProcess({
+			PUBLIC_URL: httpUrl,
+			SIMULATOR_PUBLIC_URL: simulatorUrl,
 			...env,
 			HTTP_PORT: String(httpPort),
-			METRICS_PORT: String(metricsPort)
+			METRICS_PORT: String(metricsPort),
+			SIMULATOR_PORT: String(simulatorPort)
 		}),
-		httpUrl: `http://127.0.0.1:${httpPort}`,
-		metricsUrl: `http://127.0.0.1:${metricsPort}`
+		httpUrl,
+		metricsUrl: `http://127.0.0.1:${metricsPort}`,
+		simulatorUrl
 	};
 }
 
-// A complete environment for a bridge without a running homeserver.
+// A complete environment for a bridge without a running homeserver, nor anyone on its allowlist.
 export function makeStandaloneEnv(databaseUrl: string): BridgeEnv {
 	return {
 		DATABASE_URL: databaseUrl,
@@ -53,7 +64,8 @@ export function makeStandaloneEnv(databaseUrl: string): BridgeEnv {
 		APPSERVICE_AS_TOKEN: makeToken(),
 		APPSERVICE_HS_TOKEN: makeToken(),
 		HTTP_HOST: '127.0.0.1',
-		LOG_LEVEL: 'debug'
+		LOG_LEVEL: 'debug',
+		...makeTeamsEnv(makeTestTeams([]))
 	};
 }
 

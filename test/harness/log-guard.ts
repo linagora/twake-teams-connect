@@ -13,9 +13,19 @@ export class LogGuard {
 	readonly #canaries: string[] = [];
 
 	makeCanary(): string {
-		const canary = `canary${randomUUID().replaceAll('-', '')}`;
-		this.#canaries.push(canary);
-		return canary;
+		return this.addCanary(`canary${randomUUID().replaceAll('-', '')}`);
+	}
+
+	get canaries(): readonly string[] {
+		return this.#canaries;
+	}
+
+	// A secret the bridge made, such as a token or a state, that a test came to see.
+	addCanary(secret: string): string {
+		if (secret.length < 16)
+			throw new Error('A canary shorter than 16 characters matches by chance');
+		this.#canaries.push(secret);
+		return secret;
 	}
 
 	findViolations(output: CapturedOutput): string[] {

@@ -11,7 +11,9 @@ import {
 import { LogGuard } from './log-guard.js';
 import { TestMatrixUser, type TimelineMessage } from './matrix-user.js';
 import { createDatabase } from './postgres.js';
+import { SimulatorControl } from './simulator.js';
 import { HOST_FROM_CONTAINERS, SERVER_NAME, startSynapse } from './synapse.js';
+import { makeTeamsEnv, makeTestTeams, type AllowlistedUser, type TestTeams } from './teams.js';
 import { waitForValue, waitUntil } from './wait.js';
 
 const BOT_LOCALPART = 'teamsbot';
@@ -20,12 +22,29 @@ const BOT_LOCALPART = 'teamsbot';
 // loopback; on Linux, it leads to the Docker bridge, so the bridge must listen beyond loopback.
 const BRIDGE_HOST = process.platform === 'linux' ? '0.0.0.0' : '127.0.0.1';
 
+export interface StackOptions {
+	// The internal users on the bridge's allowlist, by name: each may link an account in the home
+	// tenant and a guest account in the partner tenant.
+	readonly internalUsers?: readonly string[];
+	readonly env?: BridgeEnv;
+}
+
+export interface InternalUser {
+	readonly matrix: TestMatrixUser;
+	readonly entry: AllowlistedUser;
+}
+
 export interface Stack {
 	readonly homeserverUrl: string;
+	readonly databaseUrl: string;
 	readonly botUserId: string;
 	readonly bridge: RunningBridge;
 	readonly logGuard: LogGuard;
+	readonly teams: TestTeams;
+	readonly simulator: SimulatorControl;
 	registerUser(name: string): Promise<TestMatrixUser>;
+	// Registers the Matrix account of an internal user of the options.
+	registerInternalUser(name: string): Promise<InternalUser>;
 	// A direct chat between the user and the bridge bot, once the bot has joined it.
 	openDirectChat(user: TestMatrixUser): Promise<string>;
 	// The bridge bot's first message in the room.
@@ -43,7 +62,9 @@ export interface Stack {
 
 // The bridge as a black box: its own database, a disposable Synapse loading the registration the
 // bridge produced from its configuration, and the bridge process itself.
-export async function startStack(): Promise<Stack> {
+export async function startStack(options: StackOptions = {}): Promise<Stack> {
+	const logGuard = new LogGuard();
+	const teams = makeTestTeams(options.internalUsers ?? [], logGuard.makeCanary());
 	const httpPort = await findFreePort();
 	const registrationEnv = {
 		HOMESERVER_NAME: SERVER_NAME,
@@ -59,7 +80,9 @@ export async function startStack(): Promise<Stack> {
 		DATABASE_URL: await createDatabase(inject('postgresAdminUrl')),
 		HOMESERVER_URL: synapse.url,
 		HTTP_HOST: BRIDGE_HOST,
-		LOG_LEVEL: 'debug'
+		LOG_LEVEL: 'debug',
+		...makeTeamsEnv(teams),
+		...options.env
 	};
 	const bridges: RunningBridge[] = [];
 	const startTracked = async (overrides: BridgeEnv, port: number): Promise<RunningBridge> => {
@@ -67,17 +90,24 @@ export async function startStack(): Promise<Stack> {
 		bridges.push(running);
 		return running;
 	};
-	const logGuard = new LogGuard();
 	const bridge = await startTracked({}, httpPort);
 	await waitUntil(() => isReady(bridge.httpUrl), 'the bridge to be ready', { timeoutMs: 60_000 });
 	const botUserId = `@${BOT_LOCALPART}:${SERVER_NAME}`;
 
 	return {
 		homeserverUrl: synapse.url,
+		databaseUrl: env.DATABASE_URL,
 		botUserId,
 		bridge,
 		logGuard,
+		teams,
+		simulator: new SimulatorControl(bridge.simulatorUrl),
 		registerUser: (name) => TestMatrixUser.register(synapse.url, name),
+		registerInternalUser: async (name) => {
+			const entry = teams.allowlist.find((candidate) => candidate.name === name);
+			if (entry === undefined) throw new Error(`${name} is not an internal user of the stack`);
+			return { matrix: await TestMatrixUser.registerAs(synapse.url, entry.localpart), entry };
+		},
 		openDirectChat: async (user) => {
 			const roomId = await user.createDirectChat(botUserId);
 			await waitUntil(
@@ -107,10 +137,10 @@ export async function startStack(): Promise<Stack> {
 
 // Starts one stack for the test file, stops it after the file, and checks the bridges' logs after
 // each test.
-export function useStack(): () => Stack {
+export function useStack(options: StackOptions = {}): () => Stack {
 	let stack: Stack | null = null;
 	beforeAll(async () => {
-		stack = await startStack();
+		stack = await startStack(options);
 	});
 	afterAll(async () => {
 		await stack?.stop();

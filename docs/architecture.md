@@ -29,15 +29,34 @@ ADR 068's outbox publishes events to RabbitMQ. The bridge's holds calls to the h
 - Synapse keys an application service's transaction ids by request path, not by user: a ghost that sent with the bridge bot's transaction id in the same room got the bot's event back (checked on 2026-12-05). A transaction id is therefore unique per call, whoever sends.
 - A call that fails for now (no answer, `401`, `408`, `429` or `5xx`) is retried with an exponential backoff of up to one minute, and stops the pass, so that no later call overtakes it: a room's join always comes before its notices. Any other failure marks the call failed, with a warning in the logs.
 - The order is one for all rooms, and attempts have no cap: a call that keeps failing for now in one room holds back the calls of every other room. The pending-entries gauge and the retried-calls counter show it. An order per room, with a cap, is due before the outbox carries more than the bridge bot's calls.
-- A notice keeps its key in the notice catalogue and its parameters, and is written when it is sent. No message body is stored.
+- A notice keeps its key in the notice catalogue and its parameters, and is written when it is sent. A finished call drops its parameters: a sign-in URL or an email address stays in the database only while its notice waits. No message body is stored.
 - The catalogue, `src/notices.ts`, sits outside ADR 068's tree: the modules, which write notices, and the relay, which renders them, both depend on it, and it depends on nothing. It holds the command names, which the help lists.
+
+## The TeamsAdapter and the simulator
+
+The TeamsAdapter, in `src/product/port.ts` as ADR 068 places the product port, holds what the bridge asks of Teams. It starts with the sign-in: the address of a tenant's sign-in page for an authorization code request with PKCE, and connect, which redeems the code as a confidential client and reads the account that signed in. List capabilities answers, for a link, which of the operations a link may lack the adapter offers; each later operation answers `UNSUPPORTED` when it is lacking. Failures come back typed.
+
+- The health check is the adapter's own, not a link's: readiness depends on it, and one link that breaks must not take the bridge out of service.
+- The simulator is ADR 068's in-memory fake, in `src/product/simulator/`, a folder rather than `fake.ts` because it also serves pages. It runs in the bridge's process, the only adapter until the Graph adapter (#19) and the setting that chooses between them. The adapter calls a simulated Microsoft as the Graph adapter will call Microsoft: tenants with their members and guest accounts, a sign-in page that fills in the login hint, a token endpoint that checks the client secret, the redirect URI and the PKCE verifier, and the account each access token reads.
+- The simulator's sign-in pages and its control surface answer on a port of their own, `SIMULATOR_PORT`: browsers reach the pages, and tests and developers create accounts, turn the health check off and list the tokens issued. Whoever reaches the control surface can mint accounts: the Compose stack publishes its port on loopback only, and no deployment may expose it.
+- A code holds the tenant it was issued for, whichever tenant redeems it, so that the bridge's own check of the tenant is what refuses an account of another tenant. Whether Microsoft refuses such a code first is for the contract suite to find out against Graph.
+
+## Sign-in
+
+The sign-in adds two routes that browsers reach, next to the transactions and the probes: ADR 068's inbound HTTP has no browser. `GET /signin/{token}` opens a sign-in, and `GET /signin/callback`, the redirect URI of the app registration, makes the link. Both answer pages in French that no cache keeps and that send no referrer, since a sign-in URL's token is in their address.
+
+- A sign-in URL outlives the state of each visit. The bridge bot sends it once, in a message the user may open hours later (#37), and again after a broken link (#10); one that expired within minutes would send the user back to the bot each time. The URL grants nothing by itself: only a sign-in that passes the callback's check makes a link, and its tenant's link ends its use. So the URL's token, bound to a Matrix account and a tenant, keeps opening sign-ins until that tenant is linked, then says so.
+- Each visit gets its own state, single use, bound to the URL's account and tenant, which expires after `SIGN_IN_TIMEOUT_SECONDS` (ten minutes by default), with a PKCE verifier of its own. A replayed or late callback is refused, and the user opens the URL again.
+- The callback links the account only if its tenant is the URL's and its email address the allowlist entry's. Another account's tokens are dropped, and an internal user has at most one link per tenant.
+- The store keeps a SHA-256 hash of each URL token and each state, never the token or the state. The PKCE verifier and the refresh token are sealed with AES-256-GCM under `TOKEN_ENCRYPTION_KEY`, with the key's fingerprint as its id, and authenticated with what they belong to, so a sealed value opens only in its own row. Access tokens are never stored.
+- A route that fails is logged and reported like a transaction, with the request's id, and its page says so: Fastify's own answer would show the error's message.
 
 ## Probes, shutdown and observability
 
-- Ready means the database answers, the homeserver accepts the bridge's token, and the bridge is not stopping. The TeamsAdapter's health check joins them with the adapter.
+- Ready means the database answers, the homeserver accepts the bridge's token, the TeamsAdapter passes its health check, and the bridge is not stopping.
 - Live turns false when a pass of the outbox relay has run for more than two minutes.
 - On `SIGTERM`, readiness turns false, the relay finishes its call in flight, the HTTP server drains, then the metrics server, the database and Sentry close. A deadline forces exit 1.
-- Logs carry ids only: transaction, room and outbox entry. Neither a body, a token, an email nor a Matrix user id; an error shows its type and codes, and its causes', never its message, since the homeserver's carry user ids and the database's the parameters of the failed query.
+- Logs carry ids only: transaction, room, outbox entry, tenant and link. Neither a body, a token, an email nor a Matrix user id; an error shows its type and codes, and its causes', never its message, since the homeserver's carry user ids and the database's the parameters of the failed query.
 - Sentry gets the errors under the same rule. The SDK collects no request or response body, header, query parameter, user, database data or local variable, and the bridge drops the request, the user, the extra data, the breadcrumbs and the error messages of each event; the error's type and codes go in its context. Each event carries the operation that failed in its fingerprint: Sentry drops an event equal to the one before it, and a database failure looks the same in every operation.
 
 ## Settings
@@ -46,7 +65,9 @@ ADR 068's outbox publishes events to RabbitMQ. The bridge's holds calls to the h
 
 ## Tests
 
-The tests follow the two seams of spec [#1](https://github.com/linagora/twake-teams-connect/issues/1) rather than ADR 068's tests next to the code. The black-box suite, in `test/`, starts Postgres and a disposable Synapse in Docker, runs the bridge from its sources as a separate process, and drives it with test Matrix clients or as the homeserver. It asserts only what leaves the bridge, and fails a test when a log line holds a canary string the test registered, or an email address. The TeamsAdapter's contract suite comes with the adapter.
+The tests follow the two seams of spec [#1](https://github.com/linagora/twake-teams-connect/issues/1) rather than ADR 068's tests next to the code. The black-box suite, in `test/`, starts Postgres and a disposable Synapse in Docker, runs the bridge from its sources as a separate process, and drives it with test Matrix clients or as the homeserver. It asserts only what leaves the bridge, and fails a test when a log line holds a canary string the test registered, or an email address. The sign-in's URL tokens, states, codes and tokens are canaries too, and one test checks that a dump of the database holds none of them.
+
+The TeamsAdapter's contract suite, in `test/contract/`, runs against the port in the test's process. `describeTeamsAdapterContract` takes a target: the adapter, the same adapter with a wrong client secret, a licensed account and a guest account, and a way to sign in on the page an authorization URL opens. CI runs it against the simulator; a target for Graph runs it by hand (#19).
 
 ## Dependency audit
 

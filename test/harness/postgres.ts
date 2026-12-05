@@ -43,6 +43,25 @@ export async function createDatabase(adminUrl: string): Promise<string> {
 	return url.toString();
 }
 
+// Every row of every table of the database, as text: what a dump of it would hand out.
+export async function dumpDatabase(url: string): Promise<string> {
+	const sql = postgres(url, { max: 1, onnotice: () => undefined });
+	try {
+		const tables = await sql<{ name: string }[]>`
+			select table_schema || '.' || table_name as name from information_schema.tables
+			where table_schema not in ('pg_catalog', 'information_schema')`;
+		const dumps = [];
+		for (const { name } of tables) {
+			const [schema = '', table = ''] = name.split('.');
+			const rows = await sql`select * from ${sql(schema)}.${sql(table)}`;
+			dumps.push(`${name}\n${JSON.stringify(rows)}`);
+		}
+		return dumps.join('\n');
+	} finally {
+		await sql.end();
+	}
+}
+
 async function canQuery(url: string): Promise<boolean> {
 	const sql = postgres(url, { max: 1, connect_timeout: 2, onnotice: () => undefined });
 	try {
