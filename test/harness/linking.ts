@@ -1,0 +1,103 @@
+import { followRedirect, makeSubmissionUrl, readForm, visit, type Page } from './browser.js';
+import type { TimelineMessage } from './matrix-user.js';
+import type { InternalUser, Stack } from './stack.js';
+import { waitForValue } from './wait.js';
+
+export interface SignInUrls {
+	readonly roomId: string;
+	// Each tenant's sign-in URL by tenant name, in the order of the bot's notice.
+	readonly urls: ReadonlyMap<string, string>;
+}
+
+// Follows a sign-in URL to the simulator's page, signs in there with the address, and returns the
+// page of the bridge's callback. The state, the code and the tokens join the canaries.
+export async function signIn(
+	stack: Stack,
+	url: string,
+	email: string,
+	atTenantId: string | null = null
+): Promise<Page> {
+	return completeSignIn(stack, await startSignIn(stack, url, email, atTenantId));
+}
+
+// Signs in on the simulator's page and returns the callback URL the page sends the browser to.
+export async function startSignIn(
+	stack: Stack,
+	url: string,
+	email: string,
+	// Another tenant's sign-in page than the URL's, as someone who edits the address would reach.
+	atTenantId: string | null = null
+): Promise<URL> {
+	const authorize = await followRedirect(url);
+	if (atTenantId !== null) {
+		authorize.pathname = authorize.pathname.replace(/^\/[^/]+\//, `/${atTenantId}/`);
+	}
+	const form = readForm((await visit(authorize)).html, authorize);
+	const callback = await followRedirect(makeSubmissionUrl(form, { login: email }));
+	for (const name of ['state', 'code']) {
+		stack.logGuard.addCanary(callback.searchParams.get(name) ?? '');
+	}
+	return callback;
+}
+
+export async function completeSignIn(stack: Stack, callback: URL): Promise<Page> {
+	const page = await visit(callback);
+	for (const token of await stack.simulator.listIssuedTokens()) stack.logGuard.addCanary(token);
+	return page;
+}
+
+// Sends a message to the bridge bot and returns its answer: the bot's next message in the room.
+export async function askBot(
+	stack: Stack,
+	user: InternalUser,
+	roomId: string,
+	text: string
+): Promise<string> {
+	const before = (await user.matrix.fetchMessages(roomId, stack.botUserId)).length;
+	await user.matrix.sendText(roomId, text);
+	const answer = await waitForValue(
+		async () => (await user.matrix.fetchMessages(roomId, stack.botUserId))[before] ?? null,
+		`the bridge bot's answer to ${text}`
+	);
+	return answer.body ?? '';
+}
+
+// The bridge bot's nth message in the room that matches.
+export async function waitForBotMessage(
+	stack: Stack,
+	user: InternalUser,
+	roomId: string,
+	pattern: RegExp,
+	nth = 1
+): Promise<TimelineMessage> {
+	return waitForValue(
+		async () => {
+			const messages = await user.matrix.fetchMessages(roomId, stack.botUserId);
+			return messages.filter((message) => pattern.test(message.body ?? ''))[nth - 1] ?? null;
+		},
+		`the bridge bot's message ${String(pattern)}`
+	);
+}
+
+// Sends link to the bridge bot in a new direct chat, and returns the chat and the sign-in URLs.
+export async function requestSignInUrls(stack: Stack, user: InternalUser): Promise<SignInUrls> {
+	const roomId = await stack.openDirectChat(user.matrix);
+	await user.matrix.sendText(roomId, 'link');
+	const answer = await stack.waitForAnswer(user.matrix, roomId);
+	return { roomId, urls: readSignInUrls(stack, answer.body) };
+}
+
+// The sign-in URLs of a notice by tenant name, one per line as "• <tenant> : <URL>". Each URL's
+// token joins the canaries: no log line may hold it.
+export function readSignInUrls(stack: Stack, body: string | null): Map<string, string> {
+	const urls = new Map(
+		[...(body ?? '').matchAll(/^• (.+) : (\S+)$/gm)].map(([, tenant = '', url = '']) => [
+			tenant,
+			url
+		])
+	);
+	for (const url of urls.values()) {
+		stack.logGuard.addCanary(new URL(url).pathname.split('/').at(-1) ?? '');
+	}
+	return urls;
+}
