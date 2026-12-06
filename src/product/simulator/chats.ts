@@ -118,6 +118,11 @@ export class SimulatedChats {
 		return this.#post(chat, null, SYSTEM_EVENT_BODY, eventDetail);
 	}
 
+	// The chat's messages, oldest first, as tests see them, whoever asks.
+	findChatMessages(chatId: string): readonly SimulatedMessage[] | null {
+		return this.#messages.get(chatId) ?? null;
+	}
+
 	// Notifies a message again, as Graph does when a notification went unanswered.
 	async repeatNotification(chatId: string, messageId: string): Promise<Delivery[] | null> {
 		const chat = this.#chats.get(chatId);
@@ -142,16 +147,21 @@ export class SimulatedChats {
 	// POST /chats/{chat-id}/messages, for a member of the chat: the message comes from the access
 	// token's account, and is notified like any other. The simulator answers an account outside the
 	// chat 403, as Graph does when it reads one of the chat's messages (contract run, 2026-12-06):
-	// what Graph answers to this send is for #39's run against Graph.
+	// what Graph answers to this send is for #39's run against Graph. The answer's delay comes after
+	// the message is held and notified, so that tests can make the bridge meet the notification of
+	// its own send before the answer: whether Graph ever does so is not known.
 	async sendMessage(
 		accessToken: string,
 		chatId: string,
 		body: MessageBody
 	): Promise<GraphAnswer<SimulatedMessage>> {
-		await this.#microsoft.waitToAnswer();
 		const found = this.#findAccountInChat(accessToken, chatId);
-		if (!('chat' in found)) return found;
+		if (!('chat' in found)) {
+			await this.#microsoft.waitToAnswer();
+			return found;
+		}
 		const posted = await this.#post(found.chat, toSender(found.user), body, null);
+		await this.#microsoft.waitToAnswer();
 		return { status: 201, value: posted.message };
 	}
 

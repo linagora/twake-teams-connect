@@ -9,6 +9,7 @@ import {
 	makeWorker,
 	type Worker
 } from '../../infra/worker.js';
+import { withChatLock } from '../bridging/chat-lock.js';
 import { saveMessageMapping, type MappedMessage } from '../bridging/message-map.js';
 import {
 	bridgeNotifiedMessage,
@@ -110,16 +111,18 @@ async function handleEntry(
 		return;
 	}
 	try {
-		const handling: Handling = await bridgeNotifiedMessage(
-			deps,
-			{ linkId: entry.linkId, changeType: entry.event, chatId, messageId },
-			accesses
-		);
-		if (handling.kind === 'postponed') {
-			await postpone(deps, entry, handling.reason, { ...ids, ...handling.ids });
-		} else {
-			await finish(deps, entry, handling.outcome, handling.relayed, { ...ids, ...handling.ids });
-		}
+		await withChatLock(deps.database, chatId, async () => {
+			const handling: Handling = await bridgeNotifiedMessage(
+				deps,
+				{ linkId: entry.linkId, changeType: entry.event, chatId, messageId },
+				accesses
+			);
+			if (handling.kind === 'postponed') {
+				await postpone(deps, entry, handling.reason, { ...ids, ...handling.ids });
+			} else {
+				await finish(deps, entry, handling.outcome, handling.relayed, { ...ids, ...handling.ids });
+			}
+		});
 	} catch (error: unknown) {
 		reportError(deps.logger, error, ids, 'notification handling failed');
 		await postpone(deps, entry, 'error', ids);

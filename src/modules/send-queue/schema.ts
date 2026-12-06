@@ -1,0 +1,35 @@
+import { sql } from 'drizzle-orm';
+import { bigserial, index, integer, pgTable, text, timestamp } from 'drizzle-orm/pg-core';
+
+import { portalRooms } from '../bridging/schema.js';
+
+export const SEND_STATES = ['pending', 'sending', 'sent', 'failed'] as const;
+
+export type SendState = (typeof SEND_STATES)[number];
+
+// Each Matrix message of a portal room the bridge sends to Teams, queued once, keyed by its event
+// id, in the transaction that applies its homeserver transaction. No message body: the text is
+// read again from the homeserver when it is sent. An entry turns sending before the call to Teams,
+// and is never sent again from there: Teams makes a new message of each send.
+export const sendQueue = pgTable(
+	'send_queue',
+	{
+		eventId: text('event_id').primaryKey(),
+		// The order the bridge received the events in, which the sends of a chat follow.
+		position: bigserial('position', { mode: 'number' }),
+		roomId: text('room_id').notNull(),
+		teamsChatId: text('teams_chat_id')
+			.notNull()
+			.references(() => portalRooms.teamsChatId, { onDelete: 'cascade' }),
+		sender: text('sender').notNull(),
+		state: text('state', { enum: SEND_STATES }).notNull().default('pending'),
+		attempts: integer('attempts').notNull().default(0),
+		nextAttemptAt: timestamp('next_attempt_at', { withTimezone: true }).notNull().defaultNow(),
+		queuedAt: timestamp('queued_at', { withTimezone: true }).notNull().defaultNow()
+	},
+	(table) => [
+		index('send_queue_pending_chats')
+			.on(table.teamsChatId, table.position)
+			.where(sql`state = 'pending'`)
+	]
+);

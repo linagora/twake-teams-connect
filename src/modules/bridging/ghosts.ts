@@ -24,7 +24,7 @@ export class GhostDirectory {
 	// localpart may hold. An Entra object id is a GUID whatever its case, so it is lowercased; any
 	// other character becomes "=" and its UTF-8 bytes in hexadecimal, as the Matrix specification
 	// suggests for ids from other systems.
-	#makeGhostUserId(teamsUserId: string): string {
+	makeGhostUserId(teamsUserId: string): string {
 		const encoded = [...teamsUserId.toLowerCase()]
 			.map((character) =>
 				/[a-z0-9.-]/.test(character)
@@ -43,7 +43,7 @@ export class GhostDirectory {
 		teamsUserId: string,
 		displayName: string
 	): Promise<HomeserverCallResult & { readonly ghostUserId: string }> {
-		const ghostUserId = this.#makeGhostUserId(teamsUserId);
+		const ghostUserId = this.makeGhostUserId(teamsUserId);
 		const ghostDisplayName = `${displayName} (Teams)`;
 		if (this.#displayNames.get(ghostUserId) === ghostDisplayName) return { ok: true, ghostUserId };
 		const ensured = await this.#gateway.ensureGhost(ghostUserId, ghostDisplayName);

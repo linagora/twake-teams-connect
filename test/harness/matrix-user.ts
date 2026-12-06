@@ -147,8 +147,21 @@ export class TestMatrixUser {
 		body: string,
 		transactionId: string = randomUUID()
 	): Promise<string> {
+		return this.sendMessage(roomId, { msgtype: 'm.text', body }, transactionId);
+	}
+
+	// An m.room.message event with the given content, such as an edit; its event id.
+	async sendMessage(
+		roomId: string,
+		content: object,
+		transactionId: string = randomUUID()
+	): Promise<string> {
 		const path = `/rooms/${encodeURIComponent(roomId)}/send/m.room.message/${encodeURIComponent(transactionId)}`;
-		return sentEvent.parse(await this.#request('PUT', path, { msgtype: 'm.text', body })).event_id;
+		return sentEvent.parse(await this.#request('PUT', path, content)).event_id;
+	}
+
+	async inviteUser(roomId: string, userId: string): Promise<void> {
+		await this.#request('POST', `/rooms/${encodeURIComponent(roomId)}/invite`, { user_id: userId });
 	}
 
 	async fetchMembership(roomId: string, userId: string): Promise<string | null> {

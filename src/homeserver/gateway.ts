@@ -2,7 +2,8 @@ import { Appservice, LogService } from '@vector-im/matrix-bot-sdk';
 import { z } from 'zod';
 
 import type { Config } from '../config.js';
-import { summarizeError } from '../infra/errors.js';
+import { summarizeError, type LogIds } from '../infra/errors.js';
+import { roomEventSchema, type EventContent } from './events.js';
 import { makeRegistration } from './registration.js';
 
 const REQUEST_TIMEOUT_MS = 15_000;
@@ -17,13 +18,16 @@ export interface HomeserverFailure {
 export type HomeserverCallResult =
 	{ readonly ok: true } | { readonly ok: false; readonly failure: HomeserverFailure };
 
-// A call that makes a room or an event: its id.
-export type HomeserverIdResult =
-	| { readonly ok: true; readonly value: string }
+export type HomeserverResult<T> =
+	| { readonly ok: true; readonly value: T }
 	| { readonly ok: false; readonly failure: HomeserverFailure };
+
+// A call that makes a room or an event: its id.
+export type HomeserverIdResult = HomeserverResult<string>;
 
 const roomCreated = z.object({ room_id: z.string() }).transform((answer) => answer.room_id);
 const eventSent = z.object({ event_id: z.string() }).transform((answer) => answer.event_id);
+const eventFetched = roomEventSchema.pick({ type: true, content: true });
 
 // The homeserver answered, but without the id the specification gives: the same call would get the
 // same answer.
@@ -52,7 +56,18 @@ export interface HomeserverGateway {
 		text: string,
 		matrixTransactionId: string
 	): Promise<HomeserverIdResult>;
+	// A room event, read as the ghost, which must be in the room. Its content lives in memory only.
+	fetchEvent(
+		ghostUserId: string,
+		roomId: string,
+		eventId: string
+	): Promise<HomeserverResult<EventContent>>;
 	isTokenAccepted(): Promise<boolean>;
+}
+
+// A failed call's status and errcode, for the log line of what it failed.
+export function makeFailureIds(failure: HomeserverFailure, ids: LogIds): LogIds {
+	return { ...ids, status: failure.status ?? 'none', errcode: failure.errcode ?? 'none' };
 }
 
 export function makeHomeserverGateway(config: Config): HomeserverGateway {
@@ -88,10 +103,10 @@ export function makeHomeserverGateway(config: Config): HomeserverGateway {
 		const result = await request({ method, path, body, ghostUserId });
 		return result.ok ? { ok: true } : result;
 	};
-	const requestId = async (
+	const requestParsed = async <T extends string | EventContent>(
 		homeserverRequest: HomeserverRequest,
-		schema: z.ZodType<string>
-	): Promise<HomeserverIdResult> => {
+		schema: z.ZodType<T>
+	): Promise<HomeserverResult<T>> => {
 		const result = await request(homeserverRequest);
 		if (!result.ok) return result;
 		const parsed = schema.safeParse(result.answer);
@@ -126,7 +141,7 @@ export function makeHomeserverGateway(config: Config): HomeserverGateway {
 			);
 		},
 		createDirectRoom: (ghostUserId, inviteeUserId) =>
-			requestId(
+			requestParsed(
 				{
 					method: 'POST',
 					path: '/_matrix/client/v3/createRoom',
@@ -136,7 +151,7 @@ export function makeHomeserverGateway(config: Config): HomeserverGateway {
 				roomCreated
 			),
 		sendText: (ghostUserId, roomId, text, matrixTransactionId) =>
-			requestId(
+			requestParsed(
 				{
 					method: 'PUT',
 					path: send(roomId, matrixTransactionId),
@@ -144,6 +159,16 @@ export function makeHomeserverGateway(config: Config): HomeserverGateway {
 					ghostUserId
 				},
 				eventSent
+			),
+		fetchEvent: (ghostUserId, roomId, eventId) =>
+			requestParsed(
+				{
+					method: 'GET',
+					path: `${room(roomId)}/event/${encodeURIComponent(eventId)}`,
+					body: null,
+					ghostUserId
+				},
+				eventFetched
 			),
 		isTokenAccepted: async () => (await call('GET', '/_matrix/client/v3/account/whoami', null)).ok
 	};

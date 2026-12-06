@@ -26,10 +26,11 @@ The token endpoint is `https://login.microsoftonline.com/{tenant}/oauth2/v2.0/to
 | Operation | Request | Permission | When |
 | --- | --- | --- | --- |
 | Connect | The token endpoint, with the authorization code grant and the PKCE verifier; then `GET /me?$select=id,userType,mail,userPrincipalName` and `GET /organization?$select=id` | `User.Read` | A sign-in completes |
-| Refresh access | The token endpoint, with the refresh token grant | `offline_access` | Before each subscription call, and once per link in each pass of the inbox worker |
+| Refresh access | The token endpoint, with the refresh token grant | `offline_access` | Before each subscription call, and once per link in each pass of the inbox worker and of the send queue |
 | List capabilities | None: Graph offers receive events and list members to every link | | Before a subscription is created: a link that cannot list members keeps none |
 | Read a message | `GET /chats/{chat-id}/messages/{message-id}` | `Chat.Read` | The inbox worker handles a notification of a new message it has not mapped yet |
-| List members | `GET /chats/{chat-id}` for the chat's type, then `GET /chats/{chat-id}/members`, following `@odata.nextLink` | `Chat.Read` | Right after, for a message that is not a system event |
+| List members | `GET /chats/{chat-id}` for the chat's type, then `GET /chats/{chat-id}/members`, following `@odata.nextLink` | `Chat.Read` | Right after, for a message that is not a system event; and before each send, with the sender's links, until one is among the chat's members |
+| Send a message | None yet: the Graph adapter answers `UNSUPPORTED` until #39 | | The send queue sends an internal user's message |
 | List chats since | `GET /me/chats?$expand=lastMessagePreview&$orderby=lastMessagePreview/createdDateTime desc&$top=50`, following `@odata.nextLink` 1.25 seconds apart, up to the first page that holds a chat whose last message came by the date | `Chat.Read` | Nothing calls it yet: the catch-up of #8, and #38 for a new link |
 | List messages modified | `GET /chats/{chat-id}/messages?$top=50&$orderby=lastModifiedDateTime desc&$filter=lastModifiedDateTime gt {after} and lastModifiedDateTime lt {before}`, following `@odata.nextLink` 1.25 seconds apart | `Chat.Read` | Nothing calls it yet: the catch-up of #8 |
 | Create a subscription | `POST /subscriptions`, to `/users/{id}/chats/getAllMessages`, for `created,updated,deleted`, without resource data, with both URLs and a `clientState` | `Chat.Read` | A link is made, or Graph has lost its subscription |

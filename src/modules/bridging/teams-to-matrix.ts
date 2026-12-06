@@ -1,10 +1,11 @@
 import { createHash } from 'node:crypto';
 import { and, eq, or, sql } from 'drizzle-orm';
 
-import type {
-	HomeserverFailure,
-	HomeserverGateway,
-	HomeserverIdResult
+import {
+	makeFailureIds,
+	type HomeserverFailure,
+	type HomeserverGateway,
+	type HomeserverIdResult
 } from '../../homeserver/gateway.js';
 import type { LogIds } from '../../infra/errors.js';
 import {
@@ -18,13 +19,14 @@ import {
 import { fetchCachedAccess, type AccessCache, type LinkAccessDeps } from '../link/access.js';
 import { links } from '../link/schema.js';
 import type { GhostDirectory } from './ghosts.js';
-import type { MappedMessage } from './message-map.js';
-import { messageMappings, portalRooms } from './schema.js';
+import { findMappedDirection, type MappedMessage } from './message-map.js';
+import { portalRooms } from './schema.js';
 import { computePlainText } from './text.js';
 
 export const NOTIFICATION_OUTCOMES = [
 	'relayed',
 	'duplicate',
+	'own_send',
 	'system_event',
 	'not_bridged',
 	'unsupported',
@@ -76,7 +78,10 @@ export async function bridgeNotifiedMessage(
 	const ids: LogIds = { linkId: notified.linkId, messageId: notified.messageId };
 	// Edits and deletions wait for #11.
 	if (notified.changeType !== 'created') return makeHandled('unsupported', ids);
-	if (await isMapped(deps, notified)) return makeHandled('duplicate', ids);
+	const mapped = await findMappedDirection(deps.database, notified.chatId, notified.messageId);
+	if (mapped !== null) {
+		return makeHandled(mapped === 'matrix_to_teams' ? 'own_send' : 'duplicate', ids);
+	}
 	const fresh = await fetchCachedAccess(deps, notified.linkId, accesses, ids);
 	if (fresh.kind === 'ended') return makeHandled('link_ended', ids);
 	if (fresh.kind === 'failed') return makePostponed(`refresh ${fresh.failure}`, ids);
@@ -145,7 +150,8 @@ async function relay(
 		relayed: {
 			teamsChatId: notified.chatId,
 			teamsMessageId: notified.messageId,
-			eventId: sent.value
+			eventId: sent.value,
+			direction: 'teams_to_matrix'
 		},
 		ids: { ...roomIds, eventId: sent.value }
 	};
@@ -172,19 +178,6 @@ async function ensurePortalRoom(
 			.values({ teamsChatId: chatId, roomId: created.value, chatType: 'oneOnOne' });
 	}
 	return created;
-}
-
-async function isMapped(deps: TeamsToMatrixDeps, notified: NotifiedMessage): Promise<boolean> {
-	const mapped = await deps.database.db
-		.select({ eventId: messageMappings.eventId })
-		.from(messageMappings)
-		.where(
-			and(
-				eq(messageMappings.teamsChatId, notified.chatId),
-				eq(messageMappings.teamsMessageId, notified.messageId)
-			)
-		);
-	return mapped.length > 0;
 }
 
 // The links of the chat's members, checked on every message.
@@ -228,11 +221,7 @@ function handleReadFailure(failure: AdapterFailure, step: string, ids: LogIds): 
 }
 
 function handleHomeserverFailure(failure: HomeserverFailure, step: string, ids: LogIds): Handling {
-	const failureIds = {
-		...ids,
-		status: failure.status ?? 'none',
-		errcode: failure.errcode ?? 'none'
-	};
+	const failureIds = makeFailureIds(failure, ids);
 	return failure.kind === 'transient'
 		? makePostponed(`${step} failed`, failureIds)
 		: makeHandled('failed', failureIds);
