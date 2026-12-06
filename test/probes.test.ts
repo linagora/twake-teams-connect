@@ -1,10 +1,14 @@
 import { describe, expect, inject, it } from 'vitest';
 
 import { makeToken } from './harness/bridge-process.js';
-import { createDatabase, startPostgres } from './harness/postgres.js';
+import { createDatabase, endConnectionsFor, startPostgres } from './harness/postgres.js';
 import { SimulatorControl } from './harness/simulator.js';
 import { fetchStatus, isLive, isReady, useStack } from './harness/stack.js';
 import { waitUntil } from './harness/wait.js';
+
+// Long enough for the database to end connections in the middle of the workers' passes, each
+// second.
+const ENDING_CONNECTIONS_MS = 10_000;
 
 async function fetchReadiness(httpUrl: string): Promise<unknown> {
 	return (await fetch(`${httpUrl}/health/ready`)).json();
@@ -78,6 +82,28 @@ describe('the probes and the metrics', () => {
 			expect(await fetchReadiness(bridge.httpUrl)).toEqual({ ready: false, failing: ['database'] });
 
 			await postgres.container.unpause();
+			await waitUntil(() => isReady(bridge.httpUrl), 'the bridge to be ready again');
+			expect(await bridge.process.stop()).toBe(0);
+		} finally {
+			await postgres.container.remove();
+		}
+	});
+
+	it('stays up while its database ends its connections again and again, and is ready again afterwards', async () => {
+		const postgres = await startPostgres();
+		try {
+			const databaseUrl = await createDatabase(postgres.adminUrl);
+			const bridge = await stack().startExtraBridge({ DATABASE_URL: databaseUrl });
+			await waitUntil(() => isReady(bridge.httpUrl), 'the bridge to be ready');
+
+			await endConnectionsFor(
+				postgres.adminUrl,
+				databaseUrl,
+				ENDING_CONNECTIONS_MS,
+				() => bridge.process.exitCode !== null
+			);
+
+			expect(bridge.process.exitCode).toBeNull();
 			await waitUntil(() => isReady(bridge.httpUrl), 'the bridge to be ready again');
 			expect(await bridge.process.stop()).toBe(0);
 		} finally {

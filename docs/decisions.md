@@ -80,3 +80,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: the agent, on the night of 2026-12-06, under the autonomy the maintainer gave it for #13; applied in [PR #72](https://github.com/linagora/twake-teams-connect/pull/72); the maintainer may revisit it in review.
 - Why: opening the chat calls Teams and the homeserver, which the transaction that applies the command must not wait for, and an answer before the chat opens would tell the user nothing they can act on. The user waits for that answer, so a request gives up within a minute; and the partner's display name would have waited in the database with the notice, which holds ids and addresses only.
 - Scope: the bridge bot's `chat` command (#13).
+
+## 2026-12-06, [Tech] The bridge runs on postgres.js 4
+
+- Decision: the bridge moves from postgres.js 3.4.10 to 4.2.0, whose queries on a connection the server closed reject instead of stopping the process.
+- Decided by: agent (session, [PR #71](https://github.com/linagora/twake-teams-connect/pull/71)), to be confirmed by the maintainer
+- Why: with 3.4.10, a bridge whose database ends its connections exits on an uncaught `TypeError: Cannot read properties of null (reading 'write')`, in one CI run and in the black-box test this change adds, three runs out of three. The maintainer of postgres.js fixed it in 4.x only: "3.x won't get further fixes, so please upgrade" (porsager/postgres#1358, 2026-11-29; also #1208 and #1248).
+- Scope: the database client. The changes 4.0 lists that reach the bridge leave it as it was: the server now decides each parameter's type, and every date the bridge writes goes to a `timestamptz` column.

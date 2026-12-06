@@ -1,10 +1,12 @@
 import { randomUUID } from 'node:crypto';
+import { setTimeout as sleep } from 'node:timers/promises';
 import postgres from 'postgres';
 
 import { runContainer, type Container } from './docker.js';
 import { waitUntil } from './wait.js';
 
 const POSTGRES_IMAGE = 'postgres:17';
+const KILL_INTERVAL_MS = 20;
 
 export interface PostgresServer {
 	readonly adminUrl: string;
@@ -41,6 +43,28 @@ export async function createDatabase(adminUrl: string): Promise<string> {
 	const url = new URL(adminUrl);
 	url.pathname = `/${name}`;
 	return url.toString();
+}
+
+// Ends every connection to the database again and again for the duration, as a restart or a
+// failover of Postgres would, whatever query each one runs; stops early once told to.
+export async function endConnectionsFor(
+	adminUrl: string,
+	databaseUrl: string,
+	durationMs: number,
+	shouldStop: () => boolean
+): Promise<void> {
+	const sql = postgres(adminUrl, { max: 1, onnotice: () => undefined });
+	const database = new URL(databaseUrl).pathname.slice(1);
+	try {
+		const until = Date.now() + durationMs;
+		while (Date.now() < until && !shouldStop()) {
+			await sql`select pg_terminate_backend(pid) from pg_stat_activity
+				where datname = ${database} and pid <> pg_backend_pid()`;
+			await sleep(KILL_INTERVAL_MS);
+		}
+	} finally {
+		await sql.end();
+	}
 }
 
 // Every row of every table of the database, as text: what a dump of it would hand out.
