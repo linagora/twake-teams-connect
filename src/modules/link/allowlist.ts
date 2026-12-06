@@ -47,3 +47,9 @@ export function findTenantByName(user: AllowedUser, name: string): Tenant | null
 export function findTenantById(user: AllowedUser, tenantId: string): Tenant | null {
 	return user.tenants.find((tenant) => tenant.id === tenantId) ?? null;
 }
+
+// Whether the address belongs to one of the tenant's email domains, which compare in lowercase.
+export function hasEmailDomain(tenant: Tenant, email: string): boolean {
+	const domain = email.slice(email.lastIndexOf('@') + 1).toLowerCase();
+	return tenant.emailDomains.some((tenantDomain) => tenantDomain.toLowerCase() === domain);
+}

@@ -74,8 +74,12 @@ A Matrix user owned by the bridge that stands in Twake Chat for one Teams user w
 _Avoid_: puppet, virtual user, bridged user
 
 **Portal room**:
-The Matrix room that mirrors one Teams chat.
+The Matrix room that mirrors one Teams chat. French: salon.
 _Avoid_: bridged room, mirror room
+
+**Chat request**:
+An internal user's `chat <email>` that the bridge bot took and has yet to answer, once the bridge opened the 1:1 Teams chat with the person the address names, or found it could not. French: demande de discussion.
+_Avoid_: chat invite, chat order
 
 **Teams chat**:
 A 1:1 or group chat in Teams. Channels and meeting chats are not Teams chats here.

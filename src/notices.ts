@@ -15,7 +15,6 @@ export type LinkKind = (typeof LINK_KINDS)[number];
 const noticeSchema = z.discriminatedUnion('kind', [
 	z.object({ kind: z.literal('help') }),
 	z.object({ kind: z.literal('unknownCommand') }),
-	z.object({ kind: z.literal('commandNotAvailableYet'), command: z.enum(COMMAND_NAMES) }),
 	z.object({ kind: z.literal('notOnAllowlist') }),
 	z.object({
 		kind: z.literal('signInUrls'),
@@ -42,7 +41,13 @@ const noticeSchema = z.discriminatedUnion('kind', [
 		linkKind: z.enum(LINK_KINDS),
 		email: z.string()
 	}),
-	z.object({ kind: z.literal('cannotReceiveEvents'), tenant: z.string() })
+	z.object({ kind: z.literal('cannotReceiveEvents'), tenant: z.string() }),
+	z.object({ kind: z.literal('chatUsage') }),
+	z.object({ kind: z.literal('groupChatNotYet') }),
+	// The address the user gave: a display name never waits in the database.
+	z.object({ kind: z.literal('chatOpened'), email: z.string() }),
+	z.object({ kind: z.literal('chatUnsupported'), email: z.string() }),
+	z.object({ kind: z.literal('chatFailed'), email: z.string() })
 ]);
 
 export type Notice = z.infer<typeof noticeSchema>;
@@ -67,8 +72,6 @@ export function renderNotice(notice: Notice): string {
 			return HELP;
 		case 'unknownCommand':
 			return 'Commande inconnue. Envoyez help pour voir les commandes.';
-		case 'commandNotAvailableYet':
-			return `La commande ${notice.command} n’est pas encore disponible.`;
 		case 'notOnAllowlist':
 			return 'Votre compte n’est pas sur la liste d’autorisation de la passerelle : demandez à l’administrateur de la passerelle de vous y ajouter.';
 		case 'signInUrls':
@@ -99,6 +102,16 @@ export function renderNotice(notice: Notice): string {
 			return `Liaison établie avec ${notice.tenant} : la passerelle agit dans Teams par votre ${ACCOUNT_KINDS[notice.linkKind]} ${notice.email}.`;
 		case 'cannotReceiveEvents':
 			return `${notice.tenant} : ce compte Teams ne permet pas de recevoir les messages Teams ; ils n’arriveront pas dans Twake Chat.`;
+		case 'chatUsage':
+			return 'Indiquez l’adresse de la personne : chat <email>.';
+		case 'groupChatNotYet':
+			return 'Les discussions de groupe ne sont pas encore disponibles : indiquez une seule adresse.';
+		case 'chatOpened':
+			return `La discussion Teams avec ${notice.email} est prête : écrivez-lui dans le salon qui porte son nom.`;
+		case 'chatUnsupported':
+			return `La passerelle ne peut pas ouvrir de discussion Teams avec ${notice.email} depuis Twake Chat : demandez à cette personne de vous écrire depuis Teams, la discussion apparaîtra alors ici.`;
+		case 'chatFailed':
+			return `La passerelle n’a pas pu ouvrir la discussion Teams avec ${notice.email} : réessayez plus tard.`;
 	}
 }
 

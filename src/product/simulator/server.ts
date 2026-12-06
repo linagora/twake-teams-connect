@@ -205,6 +205,12 @@ export function makeSimulatorServer(
 
 	app.get('/_control/reads', async () => ({ reads: chats.listReads() }));
 
+	app.get<{ Params: { userId: string } }>('/_control/users/:userId/chats', async (request) => ({
+		chats: chats
+			.listChatsOf(request.params.userId)
+			.map(({ id, chatType, memberIds }) => ({ id, chatType, memberIds }))
+	}));
+
 	return app;
 }
 

@@ -45,14 +45,14 @@ describe('the bridge bot in a direct chat', () => {
 		expect(answer.body).toMatch(/^Commande inconnue/);
 	});
 
-	it('says a command is not available yet, and keeps the address it names out of the logs', async () => {
+	it('answers chat from a user off the allowlist that they are not on it, and keeps the address it names out of the logs', async () => {
 		const carol = await stack().registerUser('carol');
 		const roomId = await stack().openDirectChat(carol);
 
 		await carol.sendText(roomId, 'chat partner@example.org');
 
 		const answer = await stack().waitForAnswer(carol, roomId);
-		expect(answer.body).toMatch(/chat .*pas encore disponible/);
+		expect(answer.body).toMatch(/^Votre compte n’est pas sur la liste d’autorisation/);
 	});
 
 	it('declines an invite to a room that is not a direct chat', async () => {
