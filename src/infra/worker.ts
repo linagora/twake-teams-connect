@@ -33,6 +33,30 @@ export function computeBackoffMs(attempts: number, maxMs: number): number {
 	return Math.min(maxMs, 1_000 * 2 ** attempts);
 }
 
+// A pass that works through a backlog stops halfway to being stuck, so that a long backlog, such
+// as the one Graph sends after an outage, never turns live false: the next pass goes on with it.
+export function makePassDeadline(stuckAfterMs: number, isStopping: () => boolean): () => boolean {
+	const endsAt = Date.now() + stuckAfterMs / 2;
+	return () => isStopping() || Date.now() >= endsAt;
+}
+
+// A handled or postponed entry is no longer due: each round takes the next ones, until none is due
+// or the pass is over.
+export async function handleDueEntries<Entry extends object>(
+	fetchDue: () => Promise<readonly Entry[]>,
+	handle: (entry: Entry) => Promise<void>,
+	isOver: () => boolean
+): Promise<void> {
+	for (;;) {
+		const entries = await fetchDue();
+		if (entries.length === 0) return;
+		for (const entry of entries) {
+			if (isOver()) return;
+			await handle(entry);
+		}
+	}
+}
+
 // A background loop of passes: one at each poll interval, and one at once when woken.
 export function makeWorker(options: WorkerOptions): Worker {
 	let loop: Promise<void> | null = null;

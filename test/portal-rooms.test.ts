@@ -3,29 +3,24 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { hideIssuedTokens } from './harness/linking.js';
-import { TestMatrixUser, type Invite, type TimelineMessage } from './harness/matrix-user.js';
+import { TestMatrixUser } from './harness/matrix-user.js';
 import { fetchMetric, fetchNotificationCount } from './harness/metrics.js';
+import {
+	addTeamsUser,
+	linkGuestWithSubscription,
+	waitForInvite,
+	waitForMessages
+} from './harness/portal-rooms.js';
 import { dumpDatabase } from './harness/postgres.js';
 import type { GraphRead } from './harness/simulator.js';
 import { isLive, useStack, type Stack } from './harness/stack.js';
-import {
-	linkPartnerGuest,
-	waitForSubscription,
-	type LinkedGuest
-} from './harness/subscriptions.js';
 import { SERVER_NAME } from './harness/synapse.js';
-import { waitForValue, waitUntil } from './harness/wait.js';
+import { waitUntil } from './harness/wait.js';
 
 // Short enough to wait for a stuck pass of the inbox worker.
 const STUCK_SECONDS = 1;
 // Three of the inbox worker's polls, one second apart.
 const THREE_POLLS_MS = 3_000;
-
-// A Teams user without a link, in the home tenant.
-interface TeamsUser {
-	readonly id: string;
-	readonly displayName: string;
-}
 
 describe('a 1:1 portal room', () => {
 	const stack = useStack({
@@ -266,40 +261,6 @@ describe('a 1:1 portal room', () => {
 		expect(await ghost.fetchMessages(roomId, ghost.userId)).toHaveLength(1);
 	});
 });
-
-async function linkGuestWithSubscription(stack: Stack, name: string): Promise<LinkedGuest> {
-	const guest = await linkPartnerGuest(stack, name);
-	await waitForSubscription(stack, guest.teamsUserId);
-	return guest;
-}
-
-// The display name is a canary: logs and the database never hold it.
-async function addTeamsUser(stack: Stack, name: string): Promise<TeamsUser> {
-	const { home } = stack.teams;
-	const displayName = `${name} ${stack.logGuard.makeCanary()}`;
-	const email = `${name.toLowerCase()}-${randomUUID().slice(0, 8)}@${home.emailDomain}`;
-	const id = await stack.simulator.addUser(home.id, email, 'Member', [], displayName);
-	return { id, displayName };
-}
-
-async function waitForInvite(guest: LinkedGuest): Promise<Invite> {
-	return waitForValue(
-		async () => (await guest.user.matrix.fetchInvites())[0] ?? null,
-		'an invite to a portal room'
-	);
-}
-
-// The messages of the portal room's ghost, once there are as many as expected.
-async function waitForMessages(
-	guest: LinkedGuest,
-	invite: Invite,
-	expected = 1
-): Promise<TimelineMessage[]> {
-	return waitForValue(async () => {
-		const messages = await guest.user.matrix.fetchMessages(invite.roomId, invite.inviter);
-		return messages.length >= expected ? messages : null;
-	}, `${expected} message(s) in the portal room`);
-}
 
 async function fetchReads(stack: Stack, chatId: string): Promise<GraphRead[]> {
 	return (await stack.simulator.listReads()).filter((read) => read.chatId === chatId);
