@@ -1,3 +1,4 @@
+import { setTimeout as sleep } from 'node:timers/promises';
 import { and, asc, eq, lte, sql } from 'drizzle-orm';
 
 import { findMessageText, stripReplyFallback, type MessageText } from '../../homeserver/events.js';
@@ -12,19 +13,29 @@ import {
 	makeWorker,
 	type Worker
 } from '../../infra/worker.js';
-import { isSameTeamsUser, type ChatMember, type LinkAccess } from '../../product/port.js';
+import {
+	isSameTeamsUser,
+	type AdapterResult,
+	type ChatMember,
+	type LinkAccess,
+	type SentMessage
+} from '../../product/port.js';
 import { withChatLock } from '../bridging/chat-lock.js';
 import type { GhostDirectory } from '../bridging/ghosts.js';
 import { saveMessageMapping } from '../bridging/message-map.js';
 import type { MessageDirection } from '../bridging/schema.js';
 import { fetchCachedAccess, type AccessCache, type LinkAccessDeps } from '../link/access.js';
 import { links } from '../link/schema.js';
+import { makeSendPacer, type PacedSend, type SendPacer } from './pacing.js';
 import { sendQueue } from './schema.js';
 
 const SEND_QUEUE_LOCK = 'twake-teams-connect:send-queue-worker';
 const BATCH_SIZE = 50;
 const POLL_INTERVAL_MS = 1_000;
 const MAX_BACKOFF_MS = 60_000;
+// A wait for the pace up to this is spent at once, so that the tenant's, 60 ms, never makes a
+// message read its chat and its text again.
+const LONGEST_PACE_SLEEP_MS = 100;
 const TO_TEAMS: MessageDirection = 'matrix_to_teams';
 
 export interface SendQueueWorkerDeps extends LinkAccessDeps {
@@ -46,12 +57,7 @@ type NotSentOutcome = 'unsupported' | 'failed';
 
 // What a send needs, once a link of the sender is found in the chat and the text read again.
 type Preparation =
-	| {
-			readonly kind: 'ready';
-			readonly access: LinkAccess;
-			readonly text: string;
-			readonly ids: LogIds;
-	  }
+	| ReadySend
 	| {
 			readonly kind: 'not_sent';
 			readonly outcome: NotSentOutcome;
@@ -60,13 +66,31 @@ type Preparation =
 	  }
 	| { readonly kind: 'postponed'; readonly reason: string; readonly ids: LogIds };
 
+interface ReadySend {
+	readonly kind: 'ready';
+	readonly linkId: string;
+	readonly access: LinkAccess;
+	readonly text: string;
+	readonly ids: LogIds;
+}
+
+// What the sends of a pass share. The accesses last the pass; the pacing outlives it.
+interface SendPass {
+	readonly accesses: AccessCache;
+	readonly pacer: SendPacer;
+	// Runs a pass once a message that waits for its pace falls due. It only arms a timer, which
+	// cannot fail.
+	readonly wakeAfter: (delayMs: number) => void;
+}
+
 // Sends the queued messages to Teams, each chat's in the order they came, through a link of their
-// sender whose Teams account is in the chat, checked on every message. An entry that cannot be
-// sent yet waits for its next attempt, with an exponential backoff and no cap until #9, and holds
-// back the rest of its chat meanwhile. Until #9 tells Teams' failures apart, a send Teams fails is
-// not tried again.
+// sender whose Teams account is in the chat, checked on every message, at Graph's pace. An entry
+// that cannot be sent yet waits for its next attempt, with an exponential backoff and no cap until
+// #9, and holds back the rest of its chat meanwhile. Until #9 tells Teams' failures apart, a send
+// Teams fails is not tried again.
 export function makeSendQueueWorker(deps: SendQueueWorkerDeps): Worker {
-	return makeWorker({
+	const pacer = makeSendPacer();
+	const worker: Worker = makeWorker({
 		database: deps.database,
 		logger: deps.logger,
 		lock: SEND_QUEUE_LOCK,
@@ -74,14 +98,21 @@ export function makeSendQueueWorker(deps: SendQueueWorkerDeps): Worker {
 		stuckAfterMs: deps.stuckAfterMs,
 		failureMessage: 'send queue pass failed',
 		runPass: async (isStopping) => {
-			const accesses: AccessCache = new Map();
+			const pass: SendPass = {
+				accesses: new Map(),
+				pacer,
+				wakeAfter: (delayMs) => {
+					setTimeout(() => worker.wake(), delayMs).unref();
+				}
+			};
 			await handleDueEntries(
 				() => fetchDueChatHeads(deps),
-				(entry) => sendEntry(deps, entry, accesses),
+				(entry) => sendEntry(deps, entry, pass),
 				makePassDeadline(deps.stuckAfterMs, isStopping)
 			);
 		}
 	});
+	return worker;
 }
 
 export async function countWaitingMessages(database: DatabaseHandle): Promise<number> {
@@ -123,16 +154,19 @@ async function fetchDueChatHeads(deps: SendQueueWorkerDeps): Promise<SendEntry[]
 }
 
 // The send holds the chat's lock until its message is mapped. Its logs name the portal room, not
-// the chat: a 1:1's id reads like an email address.
+// the chat: a 1:1's id reads like an email address. The chat's pace is known before the message is
+// prepared, its link's and its tenant's only after.
 async function sendEntry(
 	deps: SendQueueWorkerDeps,
 	entry: SendEntry,
-	accesses: AccessCache
+	pass: SendPass
 ): Promise<void> {
 	const ids: LogIds = { eventId: entry.eventId, roomId: entry.roomId };
 	try {
+		const computeChatWaitMs = (): number => pass.pacer.computeChatWaitMs(entry.teamsChatId);
+		if (!(await waitOrDefer(deps, entry, pass, computeChatWaitMs, ids))) return;
 		await withChatLock(deps.database, entry.teamsChatId, async () => {
-			const prepared = await prepareSend(deps, entry, accesses, ids);
+			const prepared = await prepareSend(deps, entry, pass.accesses, ids);
 			if (prepared.kind === 'postponed') {
 				await postpone(deps, entry, prepared.reason, prepared.ids);
 				return;
@@ -141,12 +175,15 @@ async function sendEntry(
 				await finishNotSent(deps, entry, prepared.outcome, prepared.reason, prepared.ids);
 				return;
 			}
+			const paced: PacedSend = {
+				teamsChatId: entry.teamsChatId,
+				linkId: prepared.linkId,
+				tenantId: prepared.access.tenantId
+			};
+			const computeWaitMs = (): number => pass.pacer.computeWaitMs(paced);
+			if (!(await waitOrDefer(deps, entry, pass, computeWaitMs, prepared.ids))) return;
 			if (!(await markSending(deps, entry))) return;
-			const sent = await deps.adapter.sendMessage(
-				prepared.access,
-				entry.teamsChatId,
-				prepared.text
-			);
+			const sent = await sendAndRecord(deps, pass.pacer, paced, prepared);
 			if (!sent.ok) {
 				const outcome = sent.failure === 'UNSUPPORTED' ? 'unsupported' : 'failed';
 				await finishNotSent(deps, entry, outcome, `send ${sent.failure}`, prepared.ids);
@@ -157,6 +194,49 @@ async function sendEntry(
 	} catch (error: unknown) {
 		reportError(deps.logger, error, ids, 'send failed');
 		await postpone(deps, entry, 'error', ids);
+	}
+}
+
+// Tells whether the message may go now. A short wait is spent at once, and checked again since a
+// timer may end a little early. A longer one would hold back every other chat: the message falls
+// due again once it is over instead, which counts as no attempt. Its due time is set on the
+// database's clock, which the woken pass compares it with: the bridge's may be ahead.
+async function waitOrDefer(
+	deps: SendQueueWorkerDeps,
+	entry: SendEntry,
+	pass: SendPass,
+	computeWaitMs: () => number,
+	ids: LogIds
+): Promise<boolean> {
+	for (let waitMs = computeWaitMs(); waitMs > 0; waitMs = computeWaitMs()) {
+		const delayMs = Math.ceil(waitMs);
+		if (delayMs > LONGEST_PACE_SLEEP_MS) {
+			await deps.database.db
+				.update(sendQueue)
+				.set({ nextAttemptAt: sql`now() + make_interval(secs => ${delayMs / 1_000})` })
+				.where(and(eq(sendQueue.eventId, entry.eventId), eq(sendQueue.state, 'pending')));
+			pass.wakeAfter(delayMs);
+			deps.logger.debug({ ...ids, delayMs }, 'send paced');
+			return false;
+		}
+		await sleep(delayMs);
+	}
+	return true;
+}
+
+// Every send the adapter answers counts toward the pace, whatever the answer: the bridge does not
+// know whether Graph counts a refused call against its limits, and pacing one it did not costs only
+// a delay. An UNSUPPORTED answer, which makes no call, costs the same delay.
+async function sendAndRecord(
+	deps: SendQueueWorkerDeps,
+	pacer: SendPacer,
+	paced: PacedSend,
+	prepared: ReadySend
+): Promise<AdapterResult<SentMessage>> {
+	try {
+		return await deps.adapter.sendMessage(prepared.access, paced.teamsChatId, prepared.text);
+	} finally {
+		pacer.recordSend(paced);
 	}
 }
 
@@ -191,7 +271,13 @@ async function prepareSend(
 		}
 		const { members } = listed.value;
 		if (members.some((member) => isSameTeamsUser(member, fresh.access))) {
-			return fetchTextToSend(deps, entry, fresh.access, members, linkIds);
+			return fetchTextToSend(
+				deps,
+				entry,
+				{ linkId: link.id, access: fresh.access },
+				members,
+				linkIds
+			);
 		}
 	}
 	return refused ?? makeNotSent('failed', 'no link of the sender in the chat', ids);
@@ -202,11 +288,11 @@ async function prepareSend(
 async function fetchTextToSend(
 	deps: SendQueueWorkerDeps,
 	entry: SendEntry,
-	access: LinkAccess,
+	link: Pick<ReadySend, 'linkId' | 'access'>,
 	members: readonly ChatMember[],
 	ids: LogIds
 ): Promise<Preparation> {
-	const other = members.find((member) => !isSameTeamsUser(member, access));
+	const other = members.find((member) => !isSameTeamsUser(member, link.access));
 	if (other === undefined) return makeNotSent('failed', 'no other member in the chat', ids);
 	const ghostUserId = deps.ghosts.makeGhostUserId(other.teamsUserId);
 	const read = await deps.gateway.fetchEvent(ghostUserId, entry.roomId, entry.eventId);
@@ -220,7 +306,7 @@ async function fetchTextToSend(
 	const text = message === null ? '' : computeTeamsText(message);
 	// The message was redacted since it was queued, or it is a reply that only quotes.
 	if (text === '') return makeNotSent('failed', 'no text left', ids);
-	return { kind: 'ready', access, text, ids };
+	return { kind: 'ready', ...link, text, ids };
 }
 
 // A reply crosses as a plain message, without the fallback that quotes its message. Teams has no

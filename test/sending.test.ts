@@ -20,6 +20,11 @@ import { waitForValue, waitUntil } from './harness/wait.js';
 const ANSWER_DELAY_MS = 1_500;
 // Short enough to wait for a stuck pass of the send queue.
 const STUCK_SECONDS = 1;
+// Graph's limits on posting a chat message are one a second per chat and per user, and 20 a second
+// for the app in a tenant; sends keep to about 83 % of each, the level Graph sustains (Throttling
+// limits, updated 2026-09-17, read 2026-11-13: feasibility study, §4.10).
+const CHAT_AND_LINK_SPACING_MS = 1_200;
+const TENANT_SPACING_MS = 60;
 
 interface MessageCounts {
 	readonly relayed: number;
@@ -39,7 +44,21 @@ interface OpenPortalRoom {
 
 describe('a message an internal user writes in a 1:1 portal room', () => {
 	const stack = useStack({
-		internalUsers: ['alice', 'bob', 'carol', 'dave', 'erin', 'frank', 'gina', 'hugo', 'ivan'],
+		internalUsers: [
+			'alice',
+			'bob',
+			'carol',
+			'dave',
+			'erin',
+			'frank',
+			'gina',
+			'hugo',
+			'ivan',
+			'judy',
+			'kate',
+			'leo',
+			'mia'
+		],
 		env: { WORKER_STUCK_SECONDS: String(STUCK_SECONDS) }
 	});
 	// The tokens the bridge's refreshes got join the canaries before the logs of a test are checked.
@@ -61,25 +80,35 @@ describe('a message an internal user writes in a 1:1 portal room', () => {
 		// The bridge sends a chat's messages in order: once the later one is there, the first was handled.
 		await waitForTeamsMessages(stack(), portal, 2);
 
+		const createdDateTime = expect.any(String);
 		expect(await stack().simulator.listMessages(portal.chat.id)).toEqual([
-			{ id: portal.chat.messageId, fromId: null, body: expect.anything(), isSystemEvent: true },
+			{
+				id: portal.chat.messageId,
+				fromId: null,
+				body: expect.anything(),
+				isSystemEvent: true,
+				createdDateTime
+			},
 			{
 				id: portal.firstMessageId,
 				fromId: portal.teamsUser.id,
 				body: expect.anything(),
-				isSystemEvent: false
+				isSystemEvent: false,
+				createdDateTime
 			},
 			{
 				id: expect.any(String),
 				fromId: guest.teamsUserId,
 				body: { contentType: 'text', content: text },
-				isSystemEvent: false
+				isSystemEvent: false,
+				createdDateTime
 			},
 			{
 				id: expect.any(String),
 				fromId: guest.teamsUserId,
 				body: { contentType: 'text', content: later },
-				isSystemEvent: false
+				isSystemEvent: false,
+				createdDateTime
 			}
 		]);
 		// Teams holds a message before the bridge counts it. The ghost's message, relayed from Teams,
@@ -222,6 +251,48 @@ describe('a message an internal user writes in a 1:1 portal room', () => {
 		expect(sent.map(({ body }) => body.content)).toEqual([reply, ownQuote, lookalike]);
 	});
 
+	it("keeps a chat's sends 1.2 seconds apart, under Graph's limit per chat", async () => {
+		const guest = await linkGuestWithSubscription(stack(), 'judy');
+		const portal = await openPortalRoom(stack(), guest, 'Quentin');
+
+		for (let count = 0; count < 3; count += 1) {
+			await guest.user.matrix.sendText(portal.roomId, stack().logGuard.makeCanary());
+		}
+		const [first, second, third] = await waitForTeamsMessages(stack(), portal, 3);
+
+		expect(computeGapMs(first, second)).toBeGreaterThanOrEqual(CHAT_AND_LINK_SPACING_MS);
+		expect(computeGapMs(second, third)).toBeGreaterThanOrEqual(CHAT_AND_LINK_SPACING_MS);
+	});
+
+	it("keeps a link's sends 1.2 seconds apart across its chats, under Graph's limit per user", async () => {
+		const guest = await linkGuestWithSubscription(stack(), 'kate');
+		const portal = await openPortalRoom(stack(), guest, 'Rupert');
+		const otherPortal = await openPortalRoom(stack(), guest, 'Sybil');
+
+		await guest.user.matrix.sendText(portal.roomId, stack().logGuard.makeCanary());
+		await guest.user.matrix.sendText(otherPortal.roomId, stack().logGuard.makeCanary());
+		const [inOne] = await waitForTeamsMessages(stack(), portal, 1);
+		const [inOther] = await waitForTeamsMessages(stack(), otherPortal, 1);
+
+		expect(Math.abs(computeGapMs(inOne, inOther))).toBeGreaterThanOrEqual(CHAT_AND_LINK_SPACING_MS);
+	});
+
+	it("keeps the sends of a tenant's links 60 milliseconds apart, under Graph's limit for the app in a tenant", async () => {
+		const leo = await linkGuestWithSubscription(stack(), 'leo');
+		const mia = await linkGuestWithSubscription(stack(), 'mia');
+		const leoPortal = await openPortalRoom(stack(), leo, 'Trent');
+		const miaPortal = await openPortalRoom(stack(), mia, 'Uma');
+
+		await Promise.all([
+			leo.user.matrix.sendText(leoPortal.roomId, stack().logGuard.makeCanary()),
+			mia.user.matrix.sendText(miaPortal.roomId, stack().logGuard.makeCanary())
+		]);
+		const [fromLeo] = await waitForTeamsMessages(stack(), leoPortal, 1);
+		const [fromMia] = await waitForTeamsMessages(stack(), miaPortal, 1);
+
+		expect(Math.abs(computeGapMs(fromLeo, fromMia))).toBeGreaterThanOrEqual(TENANT_SPACING_MS);
+	});
+
 	it('sends neither an edit nor a message the homeserver delivers again in another transaction', async () => {
 		const guest = await linkGuestWithSubscription(stack(), 'erin');
 		const portal = await openPortalRoom(stack(), guest, 'Mallory');
@@ -252,6 +323,12 @@ describe('a message an internal user writes in a 1:1 portal room', () => {
 		expect(sent.map(({ body }) => body.content)).toEqual([text, later]);
 	});
 });
+
+// The time between two messages Teams created, as the simulator stamped them.
+function computeGapMs(earlier: ChatMessage | undefined, later: ChatMessage | undefined): number {
+	if (earlier === undefined || later === undefined) throw new Error('A message is missing');
+	return Date.parse(later.createdDateTime) - Date.parse(earlier.createdDateTime);
+}
 
 async function fetchMessageCounts(metricsUrl: string): Promise<MessageCounts> {
 	return {

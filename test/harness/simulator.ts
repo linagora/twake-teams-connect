@@ -50,7 +50,8 @@ const chatMessage = z.object({
 	id: z.string(),
 	fromId: z.string().nullable(),
 	body: z.object({ contentType: z.enum(['html', 'text']), content: z.string() }),
-	isSystemEvent: z.boolean()
+	isSystemEvent: z.boolean(),
+	createdDateTime: z.iso.datetime()
 });
 const chatMessages = z.object({ messages: z.array(chatMessage) });
 
