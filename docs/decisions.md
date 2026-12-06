@@ -45,3 +45,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: the maintainer, in a session with the agent on 2026-12-06; applied in [PR #63](https://github.com/linagora/twake-teams-connect/pull/63)
 - Why: nothing posts under an internal user's own account before #7, and a first exchange on the development platform needs the main registration only.
 - Scope: #21, #7 and `docs/deploy.md`.
+
+## 2026-12-06, [Tech] The bridge registers its bot before it reports ready
+
+- Decision: the readiness check registers the bridge bot until the homeserver has accepted it once, `M_USER_IN_USE` included, and the bridge is not ready before; the bot keeps its localpart as display name.
+- Decided by: agent (session, [PR #65](https://github.com/linagora/twake-teams-connect/pull/65)), to be confirmed by the maintainer
+- Why: the homeserver lets the bot act unregistered but serves no profile for it, and Twake Chat opens a direct chat only with a user whose profile it reads (development platform, 2026-12-06). matrix-bot-sdk's `Appservice.begin()`, which the bridge does not call, registers its bot the same way.
+- Scope: the readiness check and the homeserver gateway.
