@@ -47,8 +47,6 @@ export interface ContractTarget {
 	readonly withoutListMembers: ContractAccount | null;
 	// An account whose links lack sendMessage, or null when the target has none.
 	readonly withoutSendMessage: ContractAccount | null;
-	// Whether the adapter sends messages: Graph's waits for #39.
-	readonly sendsMessages: boolean;
 	// A receiver that answers the validation requests of change notification subscriptions.
 	readonly notificationUrl: string;
 	readonly lifecycleNotificationUrl: string;
@@ -368,8 +366,7 @@ export function describeTeamsAdapterContract(
 				.toEqual({ ok: false, failure: 'REFUSED' });
 		});
 
-		it("sends a text message in a 1:1 chat from the link's account, once, as plain text", async (context) => {
-			if (!current().sendsMessages) return context.skip('The target sends no message yet (#39)');
+		it("sends a text message in a 1:1 chat from the link's account, once, as plain text", async () => {
 			const { adapter, guest } = current();
 			const { link, access } = await fetchLinkedAccess(guest);
 			const chat = await current().makeOneOnOneChat(link, guest.type);
@@ -397,9 +394,7 @@ export function describeTeamsAdapterContract(
 			expect(copies.map(({ id }) => id)).toEqual([sent.id]);
 		});
 
-		// The simulator's answers to the next two sends wait for #39's run against Graph to be checked.
-		it('does not find a chat that does not exist to send in it', async (context) => {
-			if (!current().sendsMessages) return context.skip('The target sends no message yet (#39)');
+		it('does not find a chat that does not exist to send in it', async () => {
 			const { access } = await fetchLinkedAccess(current().guest);
 
 			expect(await current().adapter.sendMessage(access, makeUnknownChatId(), 'Bonjour')).toEqual({
@@ -408,8 +403,7 @@ export function describeTeamsAdapterContract(
 			});
 		});
 
-		it('refuses to send in a chat for an account outside it, and posts nothing', async (context) => {
-			if (!current().sendsMessages) return context.skip('The target sends no message yet (#39)');
+		it('refuses to send in a chat for an account outside it, and posts nothing', async () => {
 			const { adapter, guest, licensed } = current();
 			const member = await fetchLinkedAccess(licensed);
 			const { access } = await fetchLinkedAccess(guest);

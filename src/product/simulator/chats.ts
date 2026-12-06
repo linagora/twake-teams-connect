@@ -145,11 +145,10 @@ export class SimulatedChats {
 	}
 
 	// POST /chats/{chat-id}/messages, for a member of the chat: the message comes from the access
-	// token's account, and is notified like any other. The simulator answers an account outside the
-	// chat 403, as Graph does when it reads one of the chat's messages (contract run, 2026-12-06):
-	// what Graph answers to this send is for #39's run against Graph. The answer's delay comes after
-	// the message is held and notified, so that tests can make the bridge meet the notification of
-	// its own send before the answer: whether Graph ever does so is not known.
+	// token's account, and is notified like any other. Graph answers a send in a chat that does not
+	// exist 404, and an account outside the chat 403 (contract run, 2026-12-06). The answer's delay
+	// comes after the message is held and notified, so that tests can make the bridge meet the
+	// notification of its own send before the answer: whether Graph ever does so is not known.
 	async sendMessage(
 		accessToken: string,
 		chatId: string,

@@ -20,12 +20,13 @@ import {
 	type MicrosoftAnswer,
 	type MicrosoftDeps
 } from './client.js';
-import { makeSubscriptionCreation, toAdapterFailure } from './protocol.js';
+import { makeMessageCreation, makeSubscriptionCreation, toAdapterFailure } from './protocol.js';
 
-// Graph offers these to every link: in the guest account run of 2026-12-05, a guest account was
-// notified of its chat messages and listed a chat's members (spec #1, its gate). Sending a message
-// waits for #39.
-const GRAPH_CAPABILITIES: readonly Capability[] = ['receiveEvents', 'listMembers'];
+// Graph offers these to every link: in the contract runs against Graph of 2026-12-06, signed in
+// with the sign-in's scopes alone, a guest account sent in a 1:1, subscribed to its chat messages
+// and listed a chat's members, as it did in the guest account run of 2026-12-05 (feasibility
+// study, §8.5) under Chat.ReadWrite.
+const GRAPH_CAPABILITIES: readonly Capability[] = ['sendMessage', 'receiveEvents', 'listMembers'];
 
 // A tenant's OpenID Connect discovery document needs no token ("a publicly accessible endpoint",
 // OpenID Connect on the Microsoft identity platform, 2026-12-05). The readiness check waits 3
@@ -55,6 +56,10 @@ const dateTimeSchema = z
 	.string()
 	.refine((value) => !Number.isNaN(Date.parse(value)))
 	.transform((value) => new Date(value));
+
+// Sending "returns a 201 Created response code and a new chatMessage object" (Send message in a
+// chat, read 2026-12-06).
+const sentMessageSchema = z.object({ id: z.string().min(1) });
 
 const subscriptionSchema = z
 	.object({ id: z.string().min(1), expirationDateTime: dateTimeSchema })
@@ -185,7 +190,20 @@ export function makeGraphAdapter(deps: MicrosoftDeps): TeamsAdapter {
 			};
 		},
 		listCapabilities: async () => ({ ok: true, value: GRAPH_CAPABILITIES }),
-		sendMessage: async () => UNSUPPORTED,
+		sendMessage: async (access, chatId, text) => {
+			const sent = await fetchGraph(
+				deps,
+				'sendMessage',
+				access.accessToken,
+				{
+					method: 'POST',
+					path: `/chats/${encodeURIComponent(chatId)}/messages`,
+					body: makeMessageCreation(text)
+				},
+				sentMessageSchema
+			);
+			return sent.ok ? { ok: true, value: { id: sent.value.id } } : toAdapterFailure(sent.status);
+		},
 		createSubscription: async (access, request) =>
 			toSubscriptionResult(
 				await fetchGraph(
