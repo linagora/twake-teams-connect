@@ -25,6 +25,11 @@ export type HomeserverResult<T> =
 // A call that makes a room or an event: its id.
 export type HomeserverIdResult = HomeserverResult<string>;
 
+// What became of a ghost's display name. A homeserver may refuse it for good: Twake's platform
+// refuses every change (Synapse's enable_set_displayname off), and the ghost keeps its localpart.
+export type GhostNaming =
+	{ readonly named: true } | { readonly named: false; readonly failure: HomeserverFailure };
+
 const roomCreated = z.object({ room_id: z.string() }).transform((answer) => answer.room_id);
 const eventSent = z.object({ event_id: z.string() }).transform((answer) => answer.event_id);
 const eventFetched = roomEventSchema.pick({ type: true, content: true });
@@ -45,14 +50,19 @@ export interface HomeserverGateway {
 		text: string,
 		matrixTransactionId: string
 	): Promise<HomeserverCallResult>;
-	// Registers the ghost unless it exists, and gives it the display name.
-	ensureGhost(ghostUserId: string, displayName: string): Promise<HomeserverCallResult>;
+	// Registers the ghost unless it exists, and gives it the display name, which the homeserver may
+	// refuse for good.
+	ensureGhost(ghostUserId: string, displayName: string): Promise<HomeserverResult<GhostNaming>>;
 	// Registers the bridge bot unless it exists; once it is, answers without a call. The homeserver
 	// lets the bot act unregistered, but serves no profile for it, and a client reads a user's
 	// profile before it opens a direct chat with them. The bot keeps its localpart as display name.
 	ensureBot(): Promise<HomeserverCallResult>;
-	// A direct chat the ghost creates, inviting the user; its room id.
-	createDirectRoom(ghostUserId: string, inviteeUserId: string): Promise<HomeserverIdResult>;
+	// A direct chat the ghost creates and names, inviting the user; its room id.
+	createDirectRoom(
+		ghostUserId: string,
+		inviteeUserId: string,
+		name: string
+	): Promise<HomeserverIdResult>;
 	// A text message the ghost sends; its event id.
 	sendText(
 		ghostUserId: string,
@@ -146,12 +156,16 @@ export function makeHomeserverGateway(config: Config): HomeserverGateway {
 		ensureGhost: async (ghostUserId, displayName) => {
 			const registered = await ensureRegistered(ghostUserId);
 			if (!registered.ok) return registered;
-			return call(
+			const named = await call(
 				'PUT',
 				`/_matrix/client/v3/profile/${encodeURIComponent(ghostUserId)}/displayname`,
 				{ displayname: displayName },
 				ghostUserId
 			);
+			if (named.ok) return { ok: true, value: { named: true } };
+			return named.failure.kind === 'permanent'
+				? { ok: true, value: { named: false, failure: named.failure } }
+				: named;
 		},
 		ensureBot: async () => {
 			if (botRegistered) return { ok: true };
@@ -159,12 +173,12 @@ export function makeHomeserverGateway(config: Config): HomeserverGateway {
 			botRegistered = registered.ok;
 			return registered;
 		},
-		createDirectRoom: (ghostUserId, inviteeUserId) =>
+		createDirectRoom: (ghostUserId, inviteeUserId, name) =>
 			requestParsed(
 				{
 					method: 'POST',
 					path: '/_matrix/client/v3/createRoom',
-					body: { preset: 'private_chat', is_direct: true, invite: [inviteeUserId] },
+					body: { preset: 'private_chat', is_direct: true, invite: [inviteeUserId], name },
 					ghostUserId
 				},
 				roomCreated

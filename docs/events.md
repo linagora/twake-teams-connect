@@ -36,7 +36,7 @@ The inbox worker and the send queue make the ghosts' calls themselves, with the 
 | Call | When |
 | --- | --- |
 | `POST /_matrix/client/v3/register` with type `m.login.application_service` and `inhibit_login` | A Teams user's message is relayed for the first time since the bridge started; `M_USER_IN_USE` means the ghost exists |
-| `PUT /_matrix/client/v3/profile/{ghostId}/displayname` | Right after, with the Teams display name followed by "(Teams)" |
-| `POST /_matrix/client/v3/createRoom` with the `private_chat` preset, `is_direct` and the linked internal user invited | The first message relayed from a 1:1 Teams chat |
+| `PUT /_matrix/client/v3/profile/{ghostId}/displayname` | Right after, with the Teams display name followed by "(Teams)". A homeserver may refuse it for good: the ghost keeps its localpart, and the relay goes on |
+| `POST /_matrix/client/v3/createRoom` with the `private_chat` preset, `is_direct`, the ghost's display name as `name` and the linked internal user invited | The first message relayed from a 1:1 Teams chat |
 | `PUT /_matrix/client/v3/rooms/{roomId}/send/m.room.message/{txnId}` with msgtype `m.text` | Each relayed message, as plain text, with a Matrix transaction id derived from the Teams chat and message |
 | `GET /_matrix/client/v3/rooms/{roomId}/event/{eventId}` | The send queue sends a queued message: it reads its text again, as the ghost of the chat's other member, who is in the portal room |

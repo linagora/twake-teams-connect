@@ -18,7 +18,7 @@ import {
 import { fetchCachedAccess, type AccessCache, type LinkAccessDeps } from '../link/access.js';
 import { links } from '../link/schema.js';
 import { makeTeamsCorrelationId } from './correlation.js';
-import type { GhostDirectory } from './ghosts.js';
+import type { Ghost, GhostDirectory } from './ghosts.js';
 import { findMappedDirection, type MappedMessage } from './message-map.js';
 import { portalRooms } from './schema.js';
 import { computePlainText } from './text.js';
@@ -132,15 +132,19 @@ async function relay(
 	ids: LogIds
 ): Promise<Handling> {
 	const { sender, recipient } = decision;
-	const ghost = await deps.ghosts.ensureGhost(sender.teamsUserId, sender.displayName);
-	if (!ghost.ok) return handleHomeserverFailure(ghost.failure, 'ghost', ids);
-	const room = await ensurePortalRoom(deps, notified.chatId, ghost.ghostUserId, recipient);
+	const ensured = await deps.ghosts.ensureGhost(sender.teamsUserId, sender.displayName);
+	if (!ensured.ok) return handleHomeserverFailure(ensured.failure, 'ghost', ids);
+	const { ghost, refusal } = ensured.value;
+	if (refusal !== null) {
+		deps.logger.info(makeFailureIds(refusal, ids), 'ghost display name refused');
+	}
+	const room = await ensurePortalRoom(deps, notified.chatId, ghost, recipient);
 	if (!room.ok) return handleHomeserverFailure(room.failure, 'room', ids);
 	const roomIds = { ...ids, roomId: room.value };
 	// The same Teams message always gets the same transaction id, its correlation id: a send the
 	// bridge repeats after a stop then gets the event the homeserver already made (architecture.md).
 	const transactionId = makeTeamsCorrelationId(notified.chatId, notified.messageId);
-	const sent = await deps.gateway.sendText(ghost.ghostUserId, room.value, text, transactionId);
+	const sent = await deps.gateway.sendText(ghost.userId, room.value, text, transactionId);
 	if (!sent.ok) return handleHomeserverFailure(sent.failure, 'send', roomIds);
 	return {
 		kind: 'handled',
@@ -157,10 +161,12 @@ async function relay(
 
 // The portal room is recorded as soon as the homeserver created it. A stop between the two leaves
 // an empty room behind, and the next attempt creates another: accepted for the proof of concept.
+// The room carries the ghost's display name, which tells the user who writes even where the
+// homeserver refused that name to the ghost.
 async function ensurePortalRoom(
 	deps: TeamsToMatrixDeps,
 	chatId: string,
-	ghostUserId: string,
+	ghost: Ghost,
 	recipient: LinkRow
 ): Promise<HomeserverIdResult> {
 	const { db } = deps.database;
@@ -169,7 +175,11 @@ async function ensurePortalRoom(
 		.from(portalRooms)
 		.where(eq(portalRooms.teamsChatId, chatId));
 	if (existing !== undefined) return { ok: true, value: existing.roomId };
-	const created = await deps.gateway.createDirectRoom(ghostUserId, recipient.matrixUserId);
+	const created = await deps.gateway.createDirectRoom(
+		ghost.userId,
+		recipient.matrixUserId,
+		ghost.displayName
+	);
 	if (created.ok) {
 		await db
 			.insert(portalRooms)
