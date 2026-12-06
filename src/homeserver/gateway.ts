@@ -47,6 +47,10 @@ export interface HomeserverGateway {
 	): Promise<HomeserverCallResult>;
 	// Registers the ghost unless it exists, and gives it the display name.
 	ensureGhost(ghostUserId: string, displayName: string): Promise<HomeserverCallResult>;
+	// Registers the bridge bot unless it exists; once it is, answers without a call. The homeserver
+	// lets the bot act unregistered, but serves no profile for it, and a client reads a user's
+	// profile before it opens a direct chat with them. The bot keeps its localpart as display name.
+	ensureBot(): Promise<HomeserverCallResult>;
 	// A direct chat the ghost creates, inviting the user; its room id.
 	createDirectRoom(ghostUserId: string, inviteeUserId: string): Promise<HomeserverIdResult>;
 	// A text message the ghost sends; its event id.
@@ -115,6 +119,19 @@ export function makeHomeserverGateway(config: Config): HomeserverGateway {
 			: { ok: false, failure: UNEXPECTED_ANSWER };
 	};
 
+	// Registers a user of the bridge's namespace; one that exists already counts as registered.
+	const ensureRegistered = async (userId: string): Promise<HomeserverCallResult> => {
+		const registered = await call('POST', '/_matrix/client/v3/register', {
+			type: 'm.login.application_service',
+			username: getLocalpart(userId),
+			inhibit_login: true
+		});
+		return !registered.ok && registered.failure.errcode === 'M_USER_IN_USE'
+			? { ok: true }
+			: registered;
+	};
+	let botRegistered = false;
+
 	const room = (roomId: string): string => `/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}`;
 	const send = (roomId: string, matrixTransactionId: string): string =>
 		`${room(roomId)}/send/m.room.message/${encodeURIComponent(matrixTransactionId)}`;
@@ -127,18 +144,20 @@ export function makeHomeserverGateway(config: Config): HomeserverGateway {
 		sendNotice: (roomId, text, matrixTransactionId) =>
 			call('PUT', send(roomId, matrixTransactionId), { msgtype: 'm.notice', body: text }),
 		ensureGhost: async (ghostUserId, displayName) => {
-			const registered = await call('POST', '/_matrix/client/v3/register', {
-				type: 'm.login.application_service',
-				username: getLocalpart(ghostUserId),
-				inhibit_login: true
-			});
-			if (!registered.ok && registered.failure.errcode !== 'M_USER_IN_USE') return registered;
+			const registered = await ensureRegistered(ghostUserId);
+			if (!registered.ok) return registered;
 			return call(
 				'PUT',
 				`/_matrix/client/v3/profile/${encodeURIComponent(ghostUserId)}/displayname`,
 				{ displayname: displayName },
 				ghostUserId
 			);
+		},
+		ensureBot: async () => {
+			if (botRegistered) return { ok: true };
+			const registered = await ensureRegistered(appservice.botUserId);
+			botRegistered = registered.ok;
+			return registered;
 		},
 		createDirectRoom: (ghostUserId, inviteeUserId) =>
 			requestParsed(

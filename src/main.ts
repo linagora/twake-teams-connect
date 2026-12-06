@@ -83,7 +83,7 @@ async function start(config: Config, logger: Logger): Promise<void> {
 		checkReadiness: makeReadinessCheck(
 			{
 				database: () => database.isAnswering(),
-				homeserver: () => gateway.isTokenAccepted(),
+				homeserver: async () => (await gateway.ensureBot()).ok && (await gateway.isTokenAccepted()),
 				teams: () => product.adapter.isHealthy()
 			},
 			() => shuttingDown,

@@ -6,6 +6,14 @@ import { waitUntil } from './harness/wait.js';
 describe('the bridge bot in a direct chat', () => {
 	const stack = useStack();
 
+	// Twake Chat reads a user's profile before it opens a direct chat with them, and opens none when
+	// the homeserver has no profile for that user (development platform, 2026-12-06).
+	it('has a profile once the bridge is ready, under its localpart, for a client to open a direct chat with it', async () => {
+		const erin = await stack().registerUser('erin');
+
+		expect(await erin.fetchDisplayName(stack().botUserId)).toBe('teamsbot');
+	});
+
 	it('joins a direct chat it is invited to and answers help with its commands, in French', async () => {
 		const alice = await stack().registerUser('alice');
 		const roomId = await stack().openDirectChat(alice);

@@ -21,7 +21,7 @@ None: the bridge publishes no event on a message broker.
 
 ## Calls to the homeserver
 
-The bridge calls the Client-Server API with the registration's `as_token`, as the bridge bot or as a ghost. The bridge bot's calls, but the readiness check, go through the homeserver outbox.
+The bridge calls the Client-Server API with the registration's `as_token`, as the bridge bot or as a ghost. The bridge bot's calls, but the readiness check's, go through the homeserver outbox.
 
 | Call | When |
 | --- | --- |
@@ -29,6 +29,7 @@ The bridge calls the Client-Server API with the registration's `as_token`, as th
 | `POST /_matrix/client/v3/rooms/{roomId}/leave` | The bridge bot declines any other invite |
 | `PUT /_matrix/client/v3/rooms/{roomId}/send/m.room.message/{txnId}` with msgtype `m.notice` | The bridge bot answers, confirms a link or tells of its limits, with the Matrix transaction id of the outbox entry |
 | `GET /_matrix/client/v3/account/whoami` | Each readiness check: the homeserver must accept the bridge's token |
+| `POST /_matrix/client/v3/register` with type `m.login.application_service`, `inhibit_login` and the bridge bot's localpart | The readiness checks, until the homeserver has accepted it once; `M_USER_IN_USE` means the bot exists |
 
 The inbox worker and the send queue make the ghosts' calls themselves, with the ghost's id in the `user_id` query parameter, but for the registration:
 
