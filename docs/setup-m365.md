@@ -40,7 +40,7 @@ In a partner tenant, the internal user's account is a guest account, which its t
 
 ## Run the contract suite against Graph
 
-The contract suite, which CI runs against the simulator, runs against Graph by hand, with three accounts of the test tenant, each assigned to the app: a guest account, a licensed account, and a second licensed account, the writer. The writer plays the Teams user who writes: it opens a 1:1 chat with each of the two others and writes in it, and its chat with the licensed account is the one the guest account must be refused.
+The contract suite, which CI runs against the simulator, runs against Graph by hand, with three accounts of the test tenant, each assigned to the app: a guest account, a licensed account, and a second licensed account, the writer. The writer plays the Teams user who writes: it opens a 1:1 chat with each of the two others and writes in it, and its chat with the licensed account is the one the guest account must be refused. It is also the partner the two others open a 1:1 with by address: its address must be its user principal name.
 
 1. Add `http://localhost/signin/callback` to the app registration's redirect URIs.
 2. Give the run a receiver at a public HTTPS URL, since Graph validates the URLs of each subscription the run creates. Either:

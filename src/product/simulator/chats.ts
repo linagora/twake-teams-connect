@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 
+import { GRAPH_USERS_URL, type ChatCreation, type CreationRole } from '../graph/protocol.js';
 import type { ChatType, MessageBody, Period } from '../port.js';
 import type { Delivery, GraphAnswer, SimulatedGraph } from './graph.js';
 import type { SimulatedMicrosoft, SimulatedUser } from './microsoft.js';
@@ -102,6 +103,42 @@ export class SimulatedChats {
 			'membersAddedEventMessageDetail'
 		);
 		return { chat, creation };
+	}
+
+	// POST /chats for a 1:1, by the access token's account. The page asks that each member, its
+	// creator included, be listed, and take the role owner, or guest for an in-tenant guest; an
+	// existing 1:1 comes back (Create chat, updated 2025-12-03, read 2026-12-06; feasibility study,
+	// E3). It names no status for a body that breaks those rules, nor for a user it does not find:
+	// the simulator answers 400 and 404 until a run against Graph tells.
+	async createChatAs(
+		accessToken: string,
+		creation: ChatCreation
+	): Promise<GraphAnswer<SimulatedChat>> {
+		await this.#microsoft.waitToAnswer();
+		const account = this.#microsoft.findAccount(accessToken);
+		if (account === null) return { status: 401 };
+		const members: { user: SimulatedUser; roles: readonly CreationRole[] }[] = [];
+		for (const member of creation.members) {
+			const user = this.#findBoundUser(account.tenantId, member['user@odata.bind']);
+			if (user === null) return { status: 404 };
+			members.push({ user, roles: member.roles });
+		}
+		const [first, second, ...others] = members;
+		if (
+			creation.chatType !== 'oneOnOne' ||
+			first === undefined ||
+			second === undefined ||
+			others.length > 0 ||
+			first.user.id === second.user.id ||
+			(first.user.id !== account.id && second.user.id !== account.id) ||
+			members.some(({ user, roles }) => !hasCreationRole(user, roles))
+		) {
+			return { status: 400 };
+		}
+		const existing = this.#findOneOnOne(first.user.id, second.user.id);
+		if (existing !== null) return { status: 201, value: existing };
+		const created = await this.createChat('oneOnOne', [first.user.id, second.user.id]);
+		return created === null ? { status: 400 } : { status: 201, value: created.chat };
 	}
 
 	// A member writes, as the Teams client does: in HTML.
@@ -232,6 +269,29 @@ export class SimulatedChats {
 		return { chat, user };
 	}
 
+	// A binding names a user of Graph's users by id, or by user principal name in the tenant.
+	#findBoundUser(tenantId: string, binding: string): SimulatedUser | null {
+		const prefix = `${GRAPH_USERS_URL}('`;
+		if (!binding.startsWith(prefix) || !binding.endsWith("')")) return null;
+		const reference = binding.slice(prefix.length, -2).replaceAll("''", "'");
+		const byId = this.#microsoft.findUserById(reference);
+		if (byId !== null) return byId.tenantId === tenantId ? byId : null;
+		return this.#microsoft.findUserByPrincipalName(tenantId, reference);
+	}
+
+	#findOneOnOne(oneId: string, otherId: string): SimulatedChat | null {
+		for (const chat of this.#chats.values()) {
+			if (
+				chat.chatType === 'oneOnOne' &&
+				chat.memberIds.includes(oneId) &&
+				chat.memberIds.includes(otherId)
+			) {
+				return chat;
+			}
+		}
+		return null;
+	}
+
 	#findMessage(chatId: string, messageId: string): SimulatedMessage | null {
 		return this.#messages.get(chatId)?.find((message) => message.id === messageId) ?? null;
 	}
@@ -259,6 +319,11 @@ export class SimulatedChats {
 		const deliveries = await this.#graph.notifyMessage(chat.memberIds, chat.id, message.id);
 		return { message, deliveries };
 	}
+}
+
+function hasCreationRole(user: SimulatedUser, roles: readonly CreationRole[]): boolean {
+	const [role] = roles;
+	return roles.length === 1 && role === (user.type === 'Guest' ? 'guest' : 'owner');
 }
 
 function toSender(user: SimulatedUser): SimulatedSender {

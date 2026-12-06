@@ -26,6 +26,20 @@ describeTeamsAdapterContract('the simulator', async () => {
 	const displayName = 'Alice';
 	microsoft.addUser(home.id, { email, type: 'Member', displayName, lacks: [] });
 	microsoft.addUser(partner.id, { email, type: 'Guest', displayName, lacks: [] });
+	const erin = microsoft.addUser(partner.id, {
+		email: 'erin@fabrikam.test',
+		type: 'Member',
+		displayName: 'Erin',
+		lacks: []
+	});
+	if (erin === null) throw new Error('The simulator refused the partner');
+	const withoutChatCreation = 'frank@fabrikam.test';
+	microsoft.addUser(partner.id, {
+		email: withoutChatCreation,
+		type: 'Guest',
+		displayName: 'Frank',
+		lacks: ['resolveIdentity', 'createChat']
+	});
 	microsoft.addUser(partner.id, {
 		email: withoutEvents,
 		type: 'Guest',
@@ -66,6 +80,8 @@ describeTeamsAdapterContract('the simulator', async () => {
 		redirectUri: app.redirectUri,
 		licensed: { tenantId: home.id, email, type: 'Member' },
 		guest: { tenantId: partner.id, email, type: 'Guest' },
+		partner: { email: erin.email, teamsUserId: erin.id },
+		withoutCreateChat: { tenantId: partner.id, email: withoutChatCreation, type: 'Guest' },
 		withoutReceiveEvents: { tenantId: partner.id, email: withoutEvents, type: 'Guest' },
 		withoutListMembers: { tenantId: partner.id, email: withoutMembers, type: 'Guest' },
 		withoutSendMessage: { tenantId: partner.id, email: withoutSending, type: 'Guest' },

@@ -114,6 +114,19 @@ export class SimulatedMicrosoft {
 		return this.#users.find((user) => user.id === userId) ?? null;
 	}
 
+	// A member's user principal name is their address here; a B2B guest's holds #EXT# (User
+	// properties, updated 2026-12-01, read 2026-12-06), so no address names one.
+	findUserByPrincipalName(tenantId: string, name: string): SimulatedUser | null {
+		return (
+			this.#users.find(
+				(user) =>
+					user.tenantId === tenantId &&
+					user.type === 'Member' &&
+					user.email.toLowerCase() === name.toLowerCase()
+			) ?? null
+		);
+	}
+
 	// What is wrong with an authorization request the sign-in page receives, or null.
 	findRequestProblem(tenantId: string, request: URLSearchParams): string | null {
 		if (!this.#tenants.has(tenantId)) return 'unknown tenant';
