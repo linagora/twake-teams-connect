@@ -46,6 +46,17 @@ const createdChat = postedMessage.extend({ id: z.string() });
 // A chat the simulator created; its messageId is the system event of its creation.
 export type CreatedChat = z.infer<typeof createdChat>;
 
+const chatMessage = z.object({
+	id: z.string(),
+	fromId: z.string().nullable(),
+	body: z.object({ contentType: z.enum(['html', 'text']), content: z.string() }),
+	isSystemEvent: z.boolean()
+});
+const chatMessages = z.object({ messages: z.array(chatMessage) });
+
+// A chat's message as the simulator holds it: system events have no writer.
+export type ChatMessage = z.infer<typeof chatMessage>;
+
 const repeated = z.object({ deliveries: z.array(delivery) });
 const read = z.object({
 	operation: z.enum(['readMessage', 'listMembers', 'listChatsSince', 'listMessagesModified']),
@@ -108,6 +119,15 @@ export class SimulatorControl {
 			{ eventDetail }
 		);
 		return postedMessage.parse(await response.json());
+	}
+
+	// The chat's messages, oldest first, system events included.
+	async listMessages(chatId: string): Promise<ChatMessage[]> {
+		const response = await fetch(
+			`${this.#url}/_control/chats/${encodeURIComponent(chatId)}/messages`
+		);
+		if (!response.ok) throw new Error(`Listing the chat's messages failed with ${response.status}`);
+		return chatMessages.parse(await response.json()).messages;
 	}
 
 	// Notifies the message again, as Graph does when a notification went unanswered.

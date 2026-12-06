@@ -2,8 +2,8 @@ import { fastify, type FastifyInstance, type FastifyReply } from 'fastify';
 import { z } from 'zod';
 
 import { escapeHtml } from '../../infra/html.js';
-import { CAPABILITIES, CHAT_TYPES, LIFECYCLE_EVENTS } from '../port.js';
-import type { PostedMessage, SimulatedChats } from './chats.js';
+import { CAPABILITIES, CHAT_TYPES, LIFECYCLE_EVENTS, type MessageBody } from '../port.js';
+import type { PostedMessage, SimulatedChats, SimulatedMessage } from './chats.js';
 import type { SimulatedGraph, SimulatedSubscription } from './graph.js';
 import type { SimulatedMicrosoft } from './microsoft.js';
 
@@ -171,6 +171,15 @@ export function makeSimulatorServer(
 		}
 	);
 
+	app.get<{ Params: { chatId: string } }>(
+		'/_control/chats/:chatId/messages',
+		async (request, reply) => {
+			const messages = chats.findChatMessages(request.params.chatId);
+			if (messages === null) return reply.code(404).send({ error: 'Unknown chat' });
+			return { messages: messages.map(makeMessageView) };
+		}
+	);
+
 	app.post<{ Params: { chatId: string } }>(
 		'/_control/chats/:chatId/events',
 		async (request, reply) => {
@@ -207,6 +216,23 @@ function makePostedView(posted: PostedMessage): PostedView {
 interface PostedView {
 	readonly messageId: string;
 	readonly deliveries: PostedMessage['deliveries'];
+}
+
+// A chat's message as tests see it: who wrote it, and what it holds, without the writer's name.
+function makeMessageView(message: SimulatedMessage): MessageView {
+	return {
+		id: message.id,
+		fromId: message.from?.id ?? null,
+		body: message.body,
+		isSystemEvent: message.eventDetail !== null
+	};
+}
+
+interface MessageView {
+	readonly id: string;
+	readonly fromId: string | null;
+	readonly body: MessageBody;
+	readonly isSystemEvent: boolean;
 }
 
 function makeSubscriptionView(subscription: SimulatedSubscription): SubscriptionView {

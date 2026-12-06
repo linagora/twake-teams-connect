@@ -19,6 +19,8 @@ import { makeAllowlist } from './modules/link/allowlist.js';
 import { makeLinkCommands } from './modules/link/commands.js';
 import { makeRedirectUri, registerSignInRoutes } from './modules/link/sign-in.js';
 import { deleteEndedSubscriptions } from './modules/subscription/calls.js';
+import { makeSendQueueHandler } from './modules/send-queue/handlers.js';
+import { makeSendQueueWorker } from './modules/send-queue/worker.js';
 import { makeSubscriptionManager } from './modules/subscription/manager.js';
 import { makeGraphAdapter } from './product/graph/adapter.js';
 import type { TeamsAdapter } from './product/port.js';
@@ -51,25 +53,27 @@ async function start(config: Config, logger: Logger): Promise<void> {
 		findTenantName: (tenantId) => allowlist.findTenant(tenantId)?.name ?? tenantId,
 		onNoticeQueued: () => relay.wake()
 	});
-	const inboxWorker = makeInboxWorker({
-		...subscriptionCalls,
-		database,
-		gateway,
-		ghosts: new GhostDirectory(gateway, {
-			localpartPrefix: config.ghostLocalpartPrefix,
-			homeserverName: config.homeserverName
-		}),
-		stuckAfterMs
+	const ghosts = new GhostDirectory(gateway, {
+		localpartPrefix: config.ghostLocalpartPrefix,
+		homeserverName: config.homeserverName
 	});
-	// A homeserver transaction or a link may leave calls for both workers.
+	const bridgingDeps = { ...subscriptionCalls, database, gateway, ghosts, stuckAfterMs };
+	const inboxWorker = makeInboxWorker(bridgingDeps);
+	const sendQueueWorker = makeSendQueueWorker(bridgingDeps);
+	// A homeserver transaction or a link may leave work for each of these workers.
 	const wakeWorkers = (): void => {
 		relay.wake();
 		subscriptionManager.wake();
+		sendQueueWorker.wake();
 	};
 
 	let shuttingDown = false;
 	const app = makeHttpServer({
-		isLive: () => !relay.isStuck() && !subscriptionManager.isStuck() && !inboxWorker.isStuck(),
+		isLive: () =>
+			!relay.isStuck() &&
+			!subscriptionManager.isStuck() &&
+			!inboxWorker.isStuck() &&
+			!sendQueueWorker.isStuck(),
 		checkReadiness: makeReadinessCheck(
 			{
 				database: () => database.isAnswering(),
@@ -106,7 +110,8 @@ async function start(config: Config, logger: Logger): Promise<void> {
 					publicUrl: config.publicUrl,
 					deleteEndedSubscriptions: (ended) => deleteEndedSubscriptions(subscriptionCalls, ended)
 				})
-			})
+			}),
+			makeSendQueueHandler()
 		],
 		onApplied: wakeWorkers
 	});
@@ -128,6 +133,7 @@ async function start(config: Config, logger: Logger): Promise<void> {
 	relay.start();
 	subscriptionManager.start();
 	inboxWorker.start();
+	sendQueueWorker.start();
 	installShutdown({
 		logger,
 		deadlineMs: config.shutdownDeadlineMs,
@@ -138,6 +144,7 @@ async function start(config: Config, logger: Logger): Promise<void> {
 			{ name: 'homeserver outbox', run: () => relay.stop() },
 			{ name: 'subscription manager', run: () => subscriptionManager.stop() },
 			{ name: 'inbox worker', run: () => inboxWorker.stop() },
+			{ name: 'send queue', run: () => sendQueueWorker.stop() },
 			{ name: 'http', run: async () => await app.close() },
 			...product.shutdownSteps,
 			{ name: 'metrics', run: async () => await metricsServer.close() },

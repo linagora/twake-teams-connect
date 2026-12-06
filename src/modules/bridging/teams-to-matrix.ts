@@ -1,29 +1,32 @@
 import { createHash } from 'node:crypto';
 import { and, eq, or, sql } from 'drizzle-orm';
 
-import type {
-	HomeserverFailure,
-	HomeserverGateway,
-	HomeserverIdResult
+import {
+	makeFailureIds,
+	type HomeserverFailure,
+	type HomeserverGateway,
+	type HomeserverIdResult
 } from '../../homeserver/gateway.js';
-import type { DatabaseTransaction } from '../../infra/db.js';
 import type { LogIds } from '../../infra/errors.js';
-import type {
-	AdapterFailure,
-	ChatMember,
-	ChatMembers,
-	TeamsMessage,
-	TeamsUser
+import {
+	isSameTeamsUser,
+	type AdapterFailure,
+	type ChatMember,
+	type ChatMembers,
+	type TeamsMessage,
+	type TeamsUser
 } from '../../product/port.js';
-import { refreshLinkAccess, type FreshAccess, type LinkAccessDeps } from '../link/access.js';
+import { fetchCachedAccess, type AccessCache, type LinkAccessDeps } from '../link/access.js';
 import { links } from '../link/schema.js';
 import type { GhostDirectory } from './ghosts.js';
-import { messageMappings, portalRooms } from './schema.js';
+import { findMappedDirection, type MappedMessage } from './message-map.js';
+import { portalRooms } from './schema.js';
 import { computePlainText } from './text.js';
 
 export const NOTIFICATION_OUTCOMES = [
 	'relayed',
 	'duplicate',
+	'own_send',
 	'system_event',
 	'not_bridged',
 	'unsupported',
@@ -47,21 +50,15 @@ export interface NotifiedMessage {
 	readonly messageId: string;
 }
 
-// The ids that map a relayed Teams message to the Matrix event it became.
-export type RelayedMessage = typeof messageMappings.$inferInsert;
-
 // What became of a notified message; a postponed one may pass on a later attempt.
 export type Handling =
 	| {
 			readonly kind: 'handled';
 			readonly outcome: NotificationOutcome;
-			readonly relayed: RelayedMessage | null;
+			readonly relayed: MappedMessage | null;
 			readonly ids: LogIds;
 	  }
 	| { readonly kind: 'postponed'; readonly reason: string; readonly ids: LogIds };
-
-// The access of each link, refreshed once per pass of the inbox worker.
-export type AccessCache = Map<string, FreshAccess>;
 
 type LinkRow = typeof links.$inferSelect;
 
@@ -81,8 +78,11 @@ export async function bridgeNotifiedMessage(
 	const ids: LogIds = { linkId: notified.linkId, messageId: notified.messageId };
 	// Edits and deletions wait for #11.
 	if (notified.changeType !== 'created') return makeHandled('unsupported', ids);
-	if (await isMapped(deps, notified)) return makeHandled('duplicate', ids);
-	const fresh = await fetchAccess(deps, notified.linkId, accesses, ids);
+	const mapped = await findMappedDirection(deps.database, notified.chatId, notified.messageId);
+	if (mapped !== null) {
+		return makeHandled(mapped === 'matrix_to_teams' ? 'own_send' : 'duplicate', ids);
+	}
+	const fresh = await fetchCachedAccess(deps, notified.linkId, accesses, ids);
 	if (fresh.kind === 'ended') return makeHandled('link_ended', ids);
 	if (fresh.kind === 'failed') return makePostponed(`refresh ${fresh.failure}`, ids);
 	const read = await deps.adapter.readMessage(fresh.access, notified.chatId, notified.messageId);
@@ -100,15 +100,6 @@ export async function bridgeNotifiedMessage(
 	return relay(deps, notified, text, decision, ids);
 }
 
-// Stores the mapping of a relayed message in the transaction that stores its inbox entry's state:
-// a notification handled again, or repeated by Graph, then finds the message mapped.
-export async function saveMessageMapping(
-	tx: DatabaseTransaction,
-	relayed: RelayedMessage
-): Promise<void> {
-	await tx.insert(messageMappings).values(relayed).onConflictDoNothing();
-}
-
 // A chat is bridged when it has at least one linked internal user and at least one member without
 // a link. Group chats wait for #14, and messages a linked user writes in Teams for #7.
 async function decide(
@@ -118,7 +109,7 @@ async function decide(
 ): Promise<Decision> {
 	const linked = await fetchMemberLinks(deps, chat.members);
 	const isLinked = (member: TeamsUser): boolean =>
-		linked.some((link) => isSameAccount(link, member));
+		linked.some((link) => isSameTeamsUser(link, member));
 	const unlinked = chat.members.filter((member) => !isLinked(member));
 	const [recipient] = linked;
 	if (recipient === undefined || unlinked.length === 0)
@@ -128,7 +119,7 @@ async function decide(
 	const member =
 		sender === null
 			? null
-			: (unlinked.find((candidate) => isSameAccount(candidate, sender)) ?? null);
+			: (unlinked.find((candidate) => isSameTeamsUser(candidate, sender)) ?? null);
 	if (member === null) return { kind: 'skip', outcome: 'unsupported' };
 	return { kind: 'relay', sender: member, recipient };
 }
@@ -159,7 +150,8 @@ async function relay(
 		relayed: {
 			teamsChatId: notified.chatId,
 			teamsMessageId: notified.messageId,
-			eventId: sent.value
+			eventId: sent.value,
+			direction: 'teams_to_matrix'
 		},
 		ids: { ...roomIds, eventId: sent.value }
 	};
@@ -188,32 +180,6 @@ async function ensurePortalRoom(
 	return created;
 }
 
-async function isMapped(deps: TeamsToMatrixDeps, notified: NotifiedMessage): Promise<boolean> {
-	const mapped = await deps.database.db
-		.select({ eventId: messageMappings.eventId })
-		.from(messageMappings)
-		.where(
-			and(
-				eq(messageMappings.teamsChatId, notified.chatId),
-				eq(messageMappings.teamsMessageId, notified.messageId)
-			)
-		);
-	return mapped.length > 0;
-}
-
-async function fetchAccess(
-	deps: TeamsToMatrixDeps,
-	linkId: string,
-	accesses: AccessCache,
-	ids: LogIds
-): Promise<FreshAccess> {
-	const cached = accesses.get(linkId);
-	if (cached !== undefined) return cached;
-	const fresh = await refreshLinkAccess(deps, linkId, ids);
-	accesses.set(linkId, fresh);
-	return fresh;
-}
-
 // The links of the chat's members, checked on every message.
 async function fetchMemberLinks(
 	deps: TeamsToMatrixDeps,
@@ -233,14 +199,6 @@ async function fetchMemberLinks(
 				)
 			)
 		);
-}
-
-// Tenant and Entra object ids are GUIDs, whatever their case.
-function isSameAccount(one: TeamsUser, other: TeamsUser): boolean {
-	return (
-		one.tenantId.toLowerCase() === other.tenantId.toLowerCase() &&
-		one.teamsUserId.toLowerCase() === other.teamsUserId.toLowerCase()
-	);
 }
 
 // The same Teams message always gets the same transaction id: a send the bridge repeats after a
@@ -263,11 +221,7 @@ function handleReadFailure(failure: AdapterFailure, step: string, ids: LogIds): 
 }
 
 function handleHomeserverFailure(failure: HomeserverFailure, step: string, ids: LogIds): Handling {
-	const failureIds = {
-		...ids,
-		status: failure.status ?? 'none',
-		errcode: failure.errcode ?? 'none'
-	};
+	const failureIds = makeFailureIds(failure, ids);
 	return failure.kind === 'transient'
 		? makePostponed(`${step} failed`, failureIds)
 		: makeHandled('failed', failureIds);

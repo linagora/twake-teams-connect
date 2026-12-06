@@ -124,6 +124,14 @@ export interface TeamsUser {
 	readonly teamsUserId: string;
 }
 
+// Tenant and Entra object ids are GUIDs, whatever their case.
+export function isSameTeamsUser(one: TeamsUser, other: TeamsUser): boolean {
+	return (
+		one.tenantId.toLowerCase() === other.tenantId.toLowerCase() &&
+		one.teamsUserId.toLowerCase() === other.teamsUserId.toLowerCase()
+	);
+}
+
 export interface ChatMember extends TeamsUser {
 	readonly displayName: string;
 }

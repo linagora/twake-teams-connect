@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 const transactionSchema = z.object({ events: z.array(z.unknown()) });
 
-const roomEventSchema = z.object({
+export const roomEventSchema = z.object({
 	type: z.string(),
 	room_id: z.string(),
 	event_id: z.string(),
@@ -11,7 +11,10 @@ const roomEventSchema = z.object({
 	content: z.record(z.string(), z.unknown())
 });
 
-type RoomEvent = z.infer<typeof roomEventSchema>;
+export type RoomEvent = z.infer<typeof roomEventSchema>;
+
+// What a room event carries, whoever sent it.
+export type EventContent = Pick<RoomEvent, 'type' | 'content'>;
 
 export interface RoomEventIds {
 	readonly roomId: string;
@@ -69,13 +72,28 @@ function toInboundEvent(event: RoomEvent): InboundEvent | null {
 			isDirect: event.content['is_direct'] === true
 		};
 	}
-	const body = event.content['body'];
-	if (
-		event.type === 'm.room.message' &&
-		event.content['msgtype'] === 'm.text' &&
-		typeof body === 'string'
-	) {
-		return { kind: 'text', ...ids, text: body };
-	}
-	return null;
+	const text = findMessageText(event);
+	return text === null ? null : { kind: 'text', ...ids, text };
+}
+
+// The text of a text message, other than an edit. An edit is a text message whose body is a
+// fallback for clients that do not apply it, marked by an m.replace relation (Matrix
+// specification, Event replacements, matrix-org/matrix-spec f7fb1a6, read 2026-12-06): edits wait
+// for #11.
+export function findMessageText(event: EventContent): string | null {
+	const { content } = event;
+	const body = content['body'];
+	if (event.type !== 'm.room.message' || content['msgtype'] !== 'm.text') return null;
+	if (typeof body !== 'string' || isEdit(content)) return null;
+	return body;
+}
+
+function isEdit(content: Readonly<Record<string, unknown>>): boolean {
+	const relation = content['m.relates_to'];
+	return (
+		typeof relation === 'object' &&
+		relation !== null &&
+		'rel_type' in relation &&
+		relation.rel_type === 'm.replace'
+	);
 }

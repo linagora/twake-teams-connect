@@ -22,6 +22,22 @@ export type FreshAccess =
 	| { readonly kind: 'ended'; readonly access: LinkAccess | null }
 	| { readonly kind: 'failed'; readonly failure: AdapterFailure };
 
+// The access of each link, refreshed once per pass of a worker.
+export type AccessCache = Map<string, FreshAccess>;
+
+export async function fetchCachedAccess(
+	deps: LinkAccessDeps,
+	linkId: string,
+	accesses: AccessCache,
+	ids: LogIds
+): Promise<FreshAccess> {
+	const cached = accesses.get(linkId);
+	if (cached !== undefined) return cached;
+	const fresh = await refreshLinkAccess(deps, linkId, ids);
+	accesses.set(linkId, fresh);
+	return fresh;
+}
+
 // A new access token for the link. Entra replaces the refresh token on every use, so the refreshes
 // of one link take turns under its advisory lock, across the bridge's processes: each reads the
 // refresh token the one before stored, and stores the new one before the access token serves.
