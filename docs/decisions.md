@@ -38,3 +38,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: agent (session, [PR #62](https://github.com/linagora/twake-teams-connect/pull/62)), to be confirmed by the maintainer
 - Why: a chart `<version>` would take the release image's tag in the same repository, and the chart main published for the tagged commit already runs that image.
 - Scope: the image workflow and the chart.
+
+## 2026-12-06, [Infra] The double-puppeting registration comes with #7
+
+- Decision: shipping the bridge (#21) gives the platform the main registration only; the double-puppeting registration, and the guide's step that loads it, come with #7, which uses it.
+- Decided by: the maintainer, in a session with the agent on 2026-12-06; applied in [PR #63](https://github.com/linagora/twake-teams-connect/pull/63)
+- Why: nothing posts under an internal user's own account before #7, and a first exchange on the development platform needs the main registration only.
+- Scope: #21, #7 and `docs/deploy.md`.

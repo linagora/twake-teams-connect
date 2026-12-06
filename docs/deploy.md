@@ -1,0 +1,69 @@
+# Deploying the bridge
+
+What the bridge admin and the platform do to run the bridge from its chart, next to a Synapse homeserver. [setup-m365.md](setup-m365.md) covers Microsoft's side: the bridge's app registration, and what each tenant admin does.
+
+## The build
+
+Each build of `main` publishes the image `ghcr.io/linagora/twake-teams-connect:sha-<X>` and the chart `oci://ghcr.io/linagora/twake-teams-connect`, version `0.1.0-sha-<X>`, where `<X>` is the first seven characters of the commit ([architecture.md](architecture.md#delivery)). A deployment pins both from one build: the chart's version `0.1.0-sha-<X>`, and `image.tag: sha-<X>` in the release's values.
+
+The chart runs one process at a time, as non-root, on a read-only root filesystem, and always with the Graph adapter.
+
+## The platform's actions
+
+1. **Access to the package**: on 2026-12-06, `ghcr.io` refused an anonymous pull of `linagora/twake-teams-connect`. The cluster pulls the image with a pull secret for `ghcr.io`, named in `imagePullSecrets`, and whoever installs the chart runs `helm registry login ghcr.io` first, as for `docker run` below.
+2. **A database**: a Postgres database of the bridge's own. The bridge migrates it when it starts, under a lock.
+3. **The secrets**, in the platform's secret manager, as one Secret whose name goes in `existingSecret`, or under `secretEnv` when the platform fills the release's values from its secret manager. Never in a repository in clear.
+
+   | Variable | Value |
+   | --- | --- |
+   | `APPSERVICE_AS_TOKEN` | At least 32 random characters, such as `openssl rand -hex 32`'s |
+   | `APPSERVICE_HS_TOKEN` | The same, another value |
+   | `DATABASE_URL` | The database's `postgres://` URL |
+   | `MICROSOFT_CLIENT_SECRET` | The app registration's client secret ([setup-m365.md](setup-m365.md)) |
+   | `TOKEN_ENCRYPTION_KEY` | `openssl rand -base64 32`, kept: a value sealed under another key no longer opens, the links' refresh tokens included |
+   | `SENTRY_DSN` | Optional: where Sentry receives the errors |
+
+4. **The registration**, before the release: the bridge is ready only once the homeserver accepts its token, so the homeserver loads the registration first. The image renders it from the settings the release will have, in an environment file, here `registration.env`: `HOMESERVER_NAME`, `APPSERVICE_ID` (the chart's default is `teams-connect`), `APPSERVICE_URL` (by default the bridge's Service, `http://<release>.<namespace>.svc:8080`, where a homeserver in the same cluster reaches it), `BOT_LOCALPART` and `GHOST_LOCALPART_PREFIX` when the release sets them, and the two tokens, with the values the Secret holds.
+
+   ```sh
+   docker run --rm --env-file registration.env ghcr.io/linagora/twake-teams-connect:sha-<X> \
+     node dist/homeserver/registration-cli.js > teams-connect.yaml
+   ```
+
+   `teams-connect.yaml` names the bridge bot and the ghosts as the bridge's exclusive users, and holds both tokens, as `registration.env` does: the platform keeps both the way it keeps secrets. Synapse loads the files listed under `app_service_config_files` in its configuration ([Registering an Application Service](https://github.com/element-hq/synapse/blob/develop/docs/application_services.md), read 2026-12-06), when it starts ([feasibility study](feasibility.md), §5): the platform adds `teams-connect.yaml` to the list, then restarts the homeserver. The second registration, for double puppeting, comes with #7, which adds its step here.
+5. **The release's values**: the build, the pull secret and the Secret, then under `config` the homeserver's client URL and server name, the Twake Chat URL, the app registration's client ID, the tenants and the allowlist, written as YAML. `.env.example` describes each setting; its key under `config` is its variable's name in camel case, `homeserverUrl` for `HOMESERVER_URL`.
+
+   ```yaml
+   image:
+     tag: sha-<X>
+   imagePullSecrets:
+     - name: <the pull secret for ghcr.io>
+   existingSecret: teams-connect-secrets
+   config:
+     homeserverUrl: http://synapse.<namespace>.svc:8008
+     homeserverName: example.org
+     twakeChatUrl: https://chat.example.org
+     microsoftClientId: <application (client) ID>
+     tenants:
+       home: { id: <tenant id>, name: Contoso, emailDomains: [contoso.com] }
+       partners:
+         - { id: <tenant id>, name: Fabrikam, emailDomains: [fabrikam.com] }
+     allowlist:
+       - { matrixUserId: '@alice:example.org', email: alice@contoso.com, tenants: [Contoso, Fabrikam] }
+   ingress:
+     enabled: true
+     className: <the cluster's ingress class>
+     host: teams.example.org
+     annotations: {} # such as the certificate issuer's
+     tlsSecretName: teams-connect-tls
+   ```
+
+6. **One public HTTPS address**: a DNS name for the Ingress's host, and a certificate for it in `tlsSecretName`. Browsers open the sign-in URLs there, and Entra sends them back to `/signin/callback`; Graph posts its change notifications to `/graph/notifications` and its lifecycle events to `/graph/lifecycle`. Graph needs an endpoint "publicly accessible, HTTPS-secured" that answers its validation "within 10 seconds" and each notification "within 3 seconds" ([Webhook delivery](https://learn.microsoft.com/en-us/graph/change-notifications-delivery-webhooks), updated 2026-04-22: [feasibility study](feasibility.md), §4.4). The Ingress routes `/signin` and `/graph` only: the homeserver's transactions, the probes and the metrics stay inside the cluster.
+7. **The redirect URI**: the sponsor adds `https://<host>/signin/callback` to the app registration's redirect URIs ([setup-m365.md](setup-m365.md), step 2).
+8. **The network**. Out of the bridge: HTTPS to `login.microsoftonline.com`, for the sign-ins, the tokens and the readiness check, and to `graph.microsoft.com`; the homeserver; the database; Sentry's host, when `SENTRY_DSN` is set. Into it, on port 8080: the homeserver, which sends its transactions to the bridge's Service, and the ingress controller; on port 9464, Prometheus, if it scrapes the bridge's metrics.
+
+## Checking the deployment
+
+1. **Ready**: `kubectl -n <namespace> port-forward deploy/<release> 8080`, then `curl -s localhost:8080/health/ready` answers `{"ready":true,"failing":[]}`. Until then, `failing` names what does not answer: `database`; `homeserver`, out of reach or refusing the bridge's token, when the registration is not loaded or its tokens are not the Secret's; `teams`, when `login.microsoftonline.com` is out of reach.
+2. **The bridge bot**: a Twake Chat user invites `@teamsbot:<server name>` (`config.botLocalpart` names it otherwise) to a direct chat. The bot joins, and answers `help` with its commands.
+3. **Graph**: an internal user on the allowlist writes `link` to the bot, then signs in at each sign-in URL it sends, one for each of their tenants not linked yet: two for Alice above. The bridge then subscribes to the account's chat messages, and its logs, `kubectl -n <namespace> logs deploy/<release>`, show `subscription created` once Graph has validated the notification URL through the public address, or `subscription call postponed`, with the failure, until it does.

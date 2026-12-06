@@ -31,6 +31,10 @@ curl -X POST http://localhost:8090/_control/tenants/22222222-2222-2222-2222-2222
 
 Send `link` to the bridge bot: it answers with one sign-in URL per tenant. Each opens the simulator's sign-in page with her address filled in; signing in there links the account, and the bot confirms the link in the direct chat. `status` shows her links, and `unlink` ends them.
 
+## Deploy
+
+Each build of `main` publishes the image and the Helm chart. [docs/deploy.md](docs/deploy.md) lists what the platform does to run the bridge from them, and [docs/setup-m365.md](docs/setup-m365.md) what the sponsor and each tenant admin set up on Microsoft's side.
+
 ## Develop
 
 The bridge needs Node 24 (`.nvmrc`). `npm run check` runs the lint, the format check, the type check, the tests and the build; the tests start Postgres and Synapse in Docker.
