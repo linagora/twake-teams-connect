@@ -92,6 +92,8 @@ describeTeamsAdapterContract('Graph', async () => {
 		guest: { tenantId, email: settings.CONTRACT_GUEST_EMAIL, type: 'Guest' },
 		withoutReceiveEvents: null,
 		withoutListMembers: null,
+		withoutSendMessage: null,
+		sendsMessages: false,
 		makeOneOnOneChat: (account, type) => makeOneOnOneChat(writer, account, type),
 		postAnotherMessage: async (chat) =>
 			postMessage(await writer.fetchAccess(), chat.chatId, `Hello again from ${randomUUID()}`),

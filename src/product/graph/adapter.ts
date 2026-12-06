@@ -23,7 +23,8 @@ import {
 import { makeSubscriptionCreation, toAdapterFailure } from './protocol.js';
 
 // Graph offers these to every link: in the guest account run of 2026-12-05, a guest account was
-// notified of its chat messages and listed a chat's members (spec #1, its gate).
+// notified of its chat messages and listed a chat's members (spec #1, its gate). Sending a message
+// waits for #39.
 const GRAPH_CAPABILITIES: readonly Capability[] = ['receiveEvents', 'listMembers'];
 
 // A tenant's OpenID Connect discovery document needs no token ("a publicly accessible endpoint",
@@ -184,6 +185,7 @@ export function makeGraphAdapter(deps: MicrosoftDeps): TeamsAdapter {
 			};
 		},
 		listCapabilities: async () => ({ ok: true, value: GRAPH_CAPABILITIES }),
+		sendMessage: async () => UNSUPPORTED,
 		createSubscription: async (access, request) =>
 			toSubscriptionResult(
 				await fetchGraph(

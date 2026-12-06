@@ -150,6 +150,12 @@ export interface TeamsMessage {
 	readonly body: MessageBody;
 }
 
+// The id Teams gave a message the bridge sent. Graph notifies that message too (feasibility study,
+// §8.4): the bridge tells its own sends apart by this id.
+export interface SentMessage {
+	readonly id: string;
+}
+
 // A chat as a link's chat list shows it, with the time its last message came. That last message
 // may be a system event or a deleted message, as Graph's preview of it (List chats, updated
 // 2026-04-13, read 2026-12-05).
@@ -187,6 +193,12 @@ export interface TeamsAdapter {
 	connect(signIn: CompletedSignIn): Promise<AdapterResult<Connection>>;
 	refreshAccess(link: LinkedAccount, refreshToken: string): Promise<AdapterResult<RefreshedAccess>>;
 	listCapabilities(link: LinkedAccount): Promise<AdapterResult<readonly Capability[]>>;
+	// sendMessage: a message from the link's account in the chat, as plain text.
+	sendMessage(
+		access: LinkAccess,
+		chatId: string,
+		text: string
+	): Promise<AdapterResult<SentMessage>>;
 	// receiveEvents: the subscription operations.
 	createSubscription(
 		access: LinkAccess,

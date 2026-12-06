@@ -109,8 +109,7 @@ export class SimulatedChats {
 		const chat = this.#chats.get(chatId);
 		const sender = this.#microsoft.findUserById(senderId);
 		if (chat === undefined || sender === null || !chat.memberIds.includes(senderId)) return null;
-		const from = { id: sender.id, tenantId: sender.tenantId, displayName: sender.displayName };
-		return this.#post(chat, from, { contentType: 'html', content: html }, null);
+		return this.#post(chat, toSender(sender), { contentType: 'html', content: html }, null);
 	}
 
 	async postSystemEvent(chatId: string, eventDetail: string): Promise<PostedMessage | null> {
@@ -134,10 +133,26 @@ export class SimulatedChats {
 	): Promise<GraphAnswer<SimulatedMessage>> {
 		await this.#microsoft.waitToAnswer();
 		this.#reads.push({ operation: 'readMessage', chatId, messageId });
-		const found = this.#findOwnChat(accessToken, chatId);
+		const found = this.#findAccountInChat(accessToken, chatId);
 		if (!('chat' in found)) return found;
 		const message = this.#findMessage(chatId, messageId);
 		return message === null ? { status: 404 } : { status: 200, value: message };
+	}
+
+	// POST /chats/{chat-id}/messages, for a member of the chat: the message comes from the access
+	// token's account, and is notified like any other. The simulator answers an account outside the
+	// chat 403, as Graph does when it reads one of the chat's messages (contract run, 2026-12-06):
+	// what Graph answers to this send is for #39's run against Graph.
+	async sendMessage(
+		accessToken: string,
+		chatId: string,
+		body: MessageBody
+	): Promise<GraphAnswer<SimulatedMessage>> {
+		await this.#microsoft.waitToAnswer();
+		const found = this.#findAccountInChat(accessToken, chatId);
+		if (!('chat' in found)) return found;
+		const posted = await this.#post(found.chat, toSender(found.user), body, null);
+		return { status: 201, value: posted.message };
 	}
 
 	// The chat with its members, for a member of the chat. Graph answers an account outside the chat
@@ -145,7 +160,7 @@ export class SimulatedChats {
 	async readChat(accessToken: string, chatId: string): Promise<GraphAnswer<ChatWithMembers>> {
 		await this.#microsoft.waitToAnswer();
 		this.#reads.push({ operation: 'listMembers', chatId, messageId: null });
-		const found = this.#findOwnChat(accessToken, chatId);
+		const found = this.#findAccountInChat(accessToken, chatId);
 		if (!('chat' in found)) return found.status === 403 ? { status: 404 } : found;
 		const members = found.chat.memberIds.flatMap((id) => {
 			const user = this.#microsoft.findUserById(id);
@@ -182,7 +197,7 @@ export class SimulatedChats {
 	): Promise<GraphAnswer<readonly SimulatedMessage[]>> {
 		await this.#microsoft.waitToAnswer();
 		this.#reads.push({ operation: 'listMessagesModified', chatId, messageId: null });
-		const found = this.#findOwnChat(accessToken, chatId);
+		const found = this.#findAccountInChat(accessToken, chatId);
 		if (!('chat' in found)) return found;
 		const messages = (this.#messages.get(chatId) ?? []).filter(
 			({ lastModifiedAt }) => lastModifiedAt > period.after && lastModifiedAt < period.before
@@ -194,16 +209,18 @@ export class SimulatedChats {
 		return [...this.#reads];
 	}
 
-	#findOwnChat(
+	#findAccountInChat(
 		accessToken: string,
 		chatId: string
-	): { readonly chat: SimulatedChat } | { readonly status: 401 | 403 | 404 } {
+	):
+		| { readonly chat: SimulatedChat; readonly user: SimulatedUser }
+		| { readonly status: 401 | 403 | 404 } {
 		const user = this.#microsoft.findAccount(accessToken);
 		if (user === null) return { status: 401 };
 		const chat = this.#chats.get(chatId);
 		if (chat === undefined) return { status: 404 };
 		if (!chat.memberIds.includes(user.id)) return { status: 403 };
-		return { chat };
+		return { chat, user };
 	}
 
 	#findMessage(chatId: string, messageId: string): SimulatedMessage | null {
@@ -233,4 +250,8 @@ export class SimulatedChats {
 		const deliveries = await this.#graph.notifyMessage(chat.memberIds, chat.id, message.id);
 		return { message, deliveries };
 	}
+}
+
+function toSender(user: SimulatedUser): SimulatedSender {
+	return { id: user.id, tenantId: user.tenantId, displayName: user.displayName };
 }
