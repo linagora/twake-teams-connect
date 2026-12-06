@@ -4,3 +4,5 @@ package-lock.json
 drizzle
 docs
 *.md
+# Go templates that render YAML, which Prettier cannot parse
+charts/*/templates

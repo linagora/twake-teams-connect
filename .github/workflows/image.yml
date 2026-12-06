@@ -17,10 +17,24 @@ env:
   BRIDGE_IMAGE: ghcr.io/linagora/twake-teams-connect:latest
 
 jobs:
+  # Main publishes neither the image nor the chart unless the chart passes its check.
+  chart:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-helm@v4
+      - run: |
+          curl -sSfL https://github.com/yannh/kubeconform/releases/download/v0.8.0/kubeconform-linux-amd64.tar.gz |
+            tar -xz -C "$RUNNER_TEMP" kubeconform
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+      - run: charts/check-chart.sh
+
   # Only an image the development stack ran is pushed (ADR 068): it is built once and loaded into
   # the runner's Docker, where the stack runs it and from where main pushes it, as latest and as
-  # sha- followed by the commit's first seven characters, the tag a deployment pins.
+  # sha- followed by the commit's first seven characters, the tag a deployment pins, then the chart
+  # of the same commit, which names that image.
   image:
+    needs: chart
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -61,3 +75,16 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
       - if: github.event_name == 'push'
         run: docker push --all-tags "$IMAGE"
+      - if: github.event_name == 'push'
+        uses: azure/setup-helm@v4
+      # As twake-harness does: the chart's version is 0.1.0-sha- and the seven characters, its
+      # appVersion the image's tag, so no later build changes what a deployment pinned.
+      - if: github.event_name == 'push'
+        run: |
+          commit="${GITHUB_SHA::7}"
+          helm package charts/twake-teams-connect --version "0.1.0-sha-$commit" \
+            --app-version "sha-$commit" --destination "$RUNNER_TEMP/chart"
+          helm registry login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<< "$GITHUB_TOKEN"
+          helm push "$RUNNER_TEMP/chart/twake-teams-connect-0.1.0-sha-$commit.tgz" oci://ghcr.io/linagora
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

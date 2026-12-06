@@ -1,0 +1,88 @@
+{{- if not (or .Values.existingSecret .Values.secretEnv) }}
+{{- fail "existingSecret or secretEnv gives the bridge its secret settings" }}
+{{- end }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Release.Name }}
+  labels:
+    {{- include "twake-teams-connect.labels" . | nindent 4 }}
+spec:
+  # One process at a time, upgrades included: the send queue paces its calls to Graph in its
+  # process's memory (docs/architecture.md)
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "twake-teams-connect.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "twake-teams-connect.labels" . | nindent 8 }}
+      annotations:
+        {{- if and .Values.secretEnv (not .Values.existingSecret) }}
+        checksum/env: {{ include (print $.Template.BasePath "/secret.yaml") . | sha256sum }}
+        {{- end }}
+        {{- with .Values.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      serviceAccountName: {{ .Release.Name }}
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10000
+        runAsGroup: 10000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: bridge
+          image: {{ include "twake-teams-connect.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          env:
+            {{- include "twake-teams-connect.env" . | nindent 12 }}
+          envFrom:
+            - secretRef:
+                name: {{ include "twake-teams-connect.secretName" . }}
+          ports:
+            - name: http
+              containerPort: 8080
+            - name: metrics
+              containerPort: 9464
+          # The bridge migrates its database before it listens
+          startupProbe:
+            httpGet:
+              path: /health/live
+              port: http
+            periodSeconds: 5
+            failureThreshold: 24
+          # Live fails when a worker's pass runs too long; ready, when the database, the homeserver or
+          # Microsoft does not answer, so that a first install stays unready until the homeserver
+          # loads the bridge's registration
+          livenessProbe:
+            httpGet:
+              path: /health/live
+              port: http
+            periodSeconds: 30
+          readinessProbe:
+            httpGet:
+              path: /health/ready
+              port: http
+            periodSeconds: 10
+            # Each check behind it gives up after 3 seconds (READINESS_TIMEOUT_MS in src/main.ts)
+            timeoutSeconds: 5
+          {{- with .Values.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}

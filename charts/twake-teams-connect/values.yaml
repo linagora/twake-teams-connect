@@ -1,0 +1,66 @@
+# Each key under config sets the variable of the same name in camel case, which .env.example
+# describes: homeserverUrl sets HOMESERVER_URL. A key left empty is not set, and the bridge's
+# default applies.
+
+image:
+  repository: ghcr.io/linagora/twake-teams-connect
+  # Defaults to the chart's appVersion: a chart CI publishes names the image of its own commit.
+  tag: ''
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+
+config:
+  homeserverUrl: ''
+  homeserverName: ''
+  appserviceId: teams-connect
+  # Defaults to the bridge's Service, where a homeserver in the same cluster reaches it.
+  appserviceUrl: ''
+  botLocalpart: ''
+  ghostLocalpartPrefix: ''
+  # Defaults to https:// and the Ingress's host.
+  publicUrl: ''
+  twakeChatUrl: ''
+  microsoftClientId: ''
+  # TENANTS and ALLOWLIST, written as YAML: {home: {id, name, emailDomains}, partners: [...]}
+  # and [{matrixUserId, email, tenants}].
+  tenants: {}
+  allowlist: []
+  logLevel: info
+  signInTimeoutSeconds: ''
+  subscriptionLifetimeSeconds: ''
+  subscriptionRenewalSeconds: ''
+  workerStuckSeconds: ''
+  shutdownDeadlineMs: ''
+  sentryEnvironment: ''
+
+# The secret settings: APPSERVICE_AS_TOKEN, APPSERVICE_HS_TOKEN, DATABASE_URL,
+# MICROSOFT_CLIENT_SECRET, TOKEN_ENCRYPTION_KEY and, for Sentry, SENTRY_DSN. They come from the
+# Secret named here, which the platform's secret manager fills, or else from secretEnv, which the
+# chart turns into a Secret of its own: its values come from the secret manager too, never from a
+# repository in clear.
+existingSecret: ''
+secretEnv: {}
+
+service:
+  port: 8080
+  metricsPort: 9464
+
+# The public HTTPS address: it takes browsers to the sign-in pages and Graph to its notification
+# URLs, and nothing else.
+ingress:
+  enabled: false
+  className: ''
+  host: ''
+  annotations: {}
+  tlsSecretName: ''
+
+# On 2026-12-06, the bridge used 234 MiB when idle in the development stack. The memory request
+# and limit are twake-harness's.
+resources:
+  requests:
+    cpu: 50m
+    memory: 256Mi
+  limits:
+    memory: 1Gi
+
+podAnnotations: {}
