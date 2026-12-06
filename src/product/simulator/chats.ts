@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 
-import type { ChatType, MessageBody } from '../port.js';
+import type { ChatType, MessageBody, Period } from '../port.js';
 import type { Delivery, GraphAnswer, SimulatedGraph } from './graph.js';
 import type { SimulatedMicrosoft, SimulatedUser } from './microsoft.js';
 
@@ -27,6 +27,13 @@ export interface SimulatedMessage {
 	readonly body: MessageBody;
 	// What a system event reports, such as membersAddedEventMessageDetail; null for a message.
 	readonly eventDetail: string | null;
+	readonly createdAt: Date;
+	readonly lastModifiedAt: Date;
+}
+
+export interface ChatWithLastMessage {
+	readonly chat: SimulatedChat;
+	readonly lastMessage: SimulatedMessage;
 }
 
 export interface PostedMessage {
@@ -45,10 +52,12 @@ export interface ChatWithMembers {
 	readonly members: readonly SimulatedUser[];
 }
 
-// A Graph read of a chat, for tests to check that the bridge reads only what a notification names.
+// A Graph read of chats, under the port's operation that made it, for tests to check that the
+// bridge reads only what a notification names, or catches up when it may have lost some. Listing
+// a user's chats names no chat.
 export interface SimulatedRead {
-	readonly operation: 'readMessage' | 'listMembers';
-	readonly chatId: string;
+	readonly operation: 'readMessage' | 'listMembers' | 'listChatsSince' | 'listMessagesModified';
+	readonly chatId: string | null;
 	readonly messageId: string | null;
 }
 
@@ -144,6 +153,42 @@ export class SimulatedChats {
 		return { status: 200, value: { chat: found.chat, members } };
 	}
 
+	// GET /me/chats with each chat's last message, newest first, as Graph sorts them on
+	// lastMessagePreview/createdDateTime (List chats, updated 2026-04-13, read 2026-12-05). A
+	// simulated chat holds at least the system event of its creation.
+	async listChats(accessToken: string): Promise<GraphAnswer<readonly ChatWithLastMessage[]>> {
+		await this.#microsoft.waitToAnswer();
+		this.#reads.push({ operation: 'listChatsSince', chatId: null, messageId: null });
+		const user = this.#microsoft.findAccount(accessToken);
+		if (user === null) return { status: 401 };
+		const listed = [...this.#chats.values()].flatMap((chat) => {
+			const lastMessage = this.#messages.get(chat.id)?.at(-1);
+			return chat.memberIds.includes(user.id) && lastMessage !== undefined
+				? [{ chat, lastMessage }]
+				: [];
+		});
+		const lastAt = ({ lastMessage }: ChatWithLastMessage): number =>
+			lastMessage.createdAt.getTime();
+		return { status: 200, value: listed.sort((a, b) => lastAt(b) - lastAt(a)) };
+	}
+
+	// GET /chats/{chat-id}/messages filtered on lastModifiedDateTime with gt and lt, newest first,
+	// for a member of the chat (List messages in a chat, updated 2025-07-23, read 2026-12-05).
+	async listMessages(
+		accessToken: string,
+		chatId: string,
+		period: Period
+	): Promise<GraphAnswer<readonly SimulatedMessage[]>> {
+		await this.#microsoft.waitToAnswer();
+		this.#reads.push({ operation: 'listMessagesModified', chatId, messageId: null });
+		const found = this.#findOwnChat(accessToken, chatId);
+		if (!('chat' in found)) return found;
+		const messages = (this.#messages.get(chatId) ?? []).filter(
+			({ lastModifiedAt }) => lastModifiedAt > period.after && lastModifiedAt < period.before
+		);
+		return { status: 200, value: messages.reverse() };
+	}
+
 	listReads(): readonly SimulatedRead[] {
 		return [...this.#reads];
 	}
@@ -173,7 +218,16 @@ export class SimulatedChats {
 		eventDetail: string | null
 	): Promise<PostedMessage> {
 		this.#lastMessageId = Math.max(Date.now(), this.#lastMessageId + 1);
-		const message = { id: String(this.#lastMessageId), chatId: chat.id, from, body, eventDetail };
+		const at = new Date(this.#lastMessageId);
+		const message = {
+			id: String(this.#lastMessageId),
+			chatId: chat.id,
+			from,
+			body,
+			eventDetail,
+			createdAt: at,
+			lastModifiedAt: at
+		};
 		this.#messages.get(chat.id)?.push(message);
 		const deliveries = await this.#graph.notifyMessage(chat.memberIds, chat.id, message.id);
 		return { message, deliveries };

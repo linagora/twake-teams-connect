@@ -1,3 +1,4 @@
+import { setTimeout as sleep } from 'node:timers/promises';
 import { z } from 'zod';
 
 import type { MicrosoftClient } from '../../config.js';
@@ -106,15 +107,26 @@ export async function fetchGraph<S extends z.ZodType>(
 	return normalizeAnswer(deps, operation, answer, schema);
 }
 
-// Every item of a Graph collection, page after page. A next page is followed only on Graph, the
+// How fetchGraphItems reads the pages of a collection.
+export interface PageReading<S extends z.ZodType> {
+	// In a collection Graph sorts, an item past the range the caller wants means no later page
+	// holds one it wants: the page that holds it is the last read.
+	readonly isPastRange?: (item: z.output<S>) => boolean;
+	// The wait before each next page, for a request whose rate Graph limits per user or per chat.
+	readonly intervalMs?: number;
+}
+
+// The items of a Graph collection, page after page. A next page is followed only on Graph, the
 // one host the link's token goes to: any other is an unexpected answer, not the end of the list.
 export async function fetchGraphItems<S extends z.ZodType>(
 	deps: MicrosoftDeps,
 	operation: Operation,
 	accessToken: string,
 	request: GraphRequest,
-	itemSchema: S
+	itemSchema: S,
+	reading: PageReading<S> = {}
 ): Promise<MicrosoftAnswer<readonly z.output<S>[]>> {
+	const { isPastRange = () => false, intervalMs = 0 } = reading;
 	const items: z.output<S>[] = [];
 	let url: string | null = makeGraphUrl(request);
 	while (url !== null) {
@@ -125,9 +137,11 @@ export async function fetchGraphItems<S extends z.ZodType>(
 		const parsed = z.array(itemSchema).safeParse(value);
 		if (!parsed.success) return reportUnexpected(deps, operation, answer);
 		items.push(...parsed.data);
+		if (parsed.data.some(isPastRange)) break;
 		if (nextLink !== null && !nextLink.startsWith(`${GRAPH_URL}/`)) {
 			return reportUnexpected(deps, operation, answer);
 		}
+		if (nextLink !== null) await sleep(intervalMs);
 		url = nextLink;
 	}
 	return { ok: true, value: items };

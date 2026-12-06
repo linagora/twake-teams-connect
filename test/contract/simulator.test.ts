@@ -46,6 +46,12 @@ describeTeamsAdapterContract('the simulator', async () => {
 			client: { clientId: app.clientId, clientSecret }
 		});
 	const receiver = await startReceiver();
+	// A member writes the text in the chat, in HTML as the Teams client does; the message's id.
+	const postMessage = async (chatId: string, senderId: string, text: string): Promise<string> => {
+		const posted = await chats.postMessage(chatId, senderId, `<p>${text}</p>`);
+		if (posted === null) throw new Error('The simulator refused the message');
+		return posted.message.id;
+	};
 
 	return {
 		adapter: makeAdapter(app.clientSecret),
@@ -74,20 +80,18 @@ describeTeamsAdapterContract('the simulator', async () => {
 			});
 			if (other === null) throw new Error('The simulator refused the chat partner');
 			const created = await chats.createChat('oneOnOne', [other.id, account.teamsUserId]);
+			if (created === null) throw new Error('The simulator refused the chat');
 			const messageText = `Hello from ${randomUUID()}`;
-			const posted =
-				created === null
-					? null
-					: await chats.postMessage(created.chat.id, other.id, `<p>${messageText}</p>`);
-			if (created === null || posted === null) throw new Error('The simulator refused the chat');
 			return {
 				chatId: created.chat.id,
 				other: { tenantId: home.id, teamsUserId: other.id, displayName: other.displayName },
-				messageId: posted.message.id,
+				messageId: await postMessage(created.chat.id, other.id, messageText),
 				messageText,
 				systemEventId: created.creation.message.id
 			};
 		},
+		postAnotherMessage: (chat) =>
+			postMessage(chat.chatId, chat.other.teamsUserId, `Hello again from ${randomUUID()}`),
 		close: () => receiver.close()
 	};
 });
