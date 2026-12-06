@@ -37,17 +37,31 @@ export class LogGuard {
 			if (EMAIL.test(line)) violations.push(`an email address in: ${line}`);
 		}
 		for (const line of output.stdout) {
-			if (!isJsonObject(line)) violations.push(`not a JSON log line: ${line}`);
+			if (parseJsonObject(line) === null) violations.push(`not a JSON log line: ${line}`);
 		}
 		return violations;
 	}
 }
 
-function isJsonObject(line: string): boolean {
+// A log line of the bridge, as pino wrote it.
+export type LogLine = Readonly<Record<string, unknown>>;
+
+export function parseLogLines(output: CapturedOutput): LogLine[] {
+	return output.stdout.flatMap((line) => {
+		const parsed = parseJsonObject(line);
+		return parsed === null ? [] : [parsed];
+	});
+}
+
+function parseJsonObject(line: string): LogLine | null {
 	try {
 		const value: unknown = JSON.parse(line);
-		return typeof value === 'object' && value !== null && !Array.isArray(value);
+		return isLogLine(value) ? value : null;
 	} catch {
-		return false;
+		return null;
 	}
+}
+
+function isLogLine(value: unknown): value is LogLine {
+	return typeof value === 'object' && value !== null && !Array.isArray(value);
 }

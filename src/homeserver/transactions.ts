@@ -22,7 +22,8 @@ export type AfterCommit = (action: () => Promise<void>) => void;
 export type EventHandler = (
 	tx: DatabaseTransaction,
 	event: InboundEvent,
-	afterCommit: AfterCommit
+	afterCommit: AfterCommit,
+	transactionId: string
 ) => Promise<void>;
 
 export interface TransactionRouteDeps {
@@ -101,7 +102,7 @@ async function applyTransaction(
 			.returning({ id: homeserverTransactions.id });
 		if (recorded.length === 0) return 'duplicate';
 		for (const event of events) {
-			for (const handle of deps.handlers) await handle(tx, event, leave);
+			for (const handle of deps.handlers) await handle(tx, event, leave, transactionId);
 		}
 		return 'applied';
 	});

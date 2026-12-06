@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { hideIssuedTokens, linkAccount } from './harness/linking.js';
+import { parseLogLines, type LogLine } from './harness/log-guard.js';
 import { fetchMessageCount, fetchMetric, fetchNotificationCount } from './harness/metrics.js';
 import {
 	addTeamsUser,
@@ -57,7 +58,8 @@ describe('a message an internal user writes in a 1:1 portal room', () => {
 			'judy',
 			'kate',
 			'leo',
-			'mia'
+			'mia',
+			'nina'
 		],
 		env: { WORKER_STUCK_SECONDS: String(STUCK_SECONDS) }
 	});
@@ -293,6 +295,56 @@ describe('a message an internal user writes in a 1:1 portal room', () => {
 		expect(Math.abs(computeGapMs(fromLeo, fromMia))).toBeGreaterThanOrEqual(TENANT_SPACING_MS);
 	});
 
+	it('follows each message with its own correlation id, from each notification or transaction that brought it in to its delivery', async () => {
+		const guest = await linkGuestWithSubscription(stack(), 'nina');
+		const portal = await openPortalRoom(stack(), guest, 'Victor');
+		const { matrix } = guest.user;
+		const next = await stack().simulator.postMessage(
+			portal.chat.id,
+			portal.teamsUser.id,
+			`<p>${stack().logGuard.makeCanary()}</p>`
+		);
+		const text = stack().logGuard.makeCanary();
+		const eventId = await matrix.sendText(portal.roomId, text);
+		await waitForTeamsMessages(stack(), portal, 1);
+
+		const again = {
+			type: 'm.room.message',
+			room_id: portal.roomId,
+			event_id: eventId,
+			sender: matrix.userId,
+			content: { msgtype: 'm.text', body: text }
+		};
+		expect(await stack().putTransaction(randomUUID(), [again])).toBe(200);
+		const storedAndHandled = ['inbox item stored', 'notification handled'];
+		const first = await waitForLogLines(
+			stack(),
+			'messageId',
+			portal.firstMessageId,
+			storedAndHandled
+		);
+		const second = await waitForLogLines(stack(), 'messageId', next.messageId, storedAndHandled);
+		const toTeams = await waitForLogLines(stack(), 'eventId', eventId, [
+			'message queued',
+			'message already queued',
+			'message sent'
+		]);
+
+		const firstCorrelation = findOnlyCorrelation(first);
+		expect(firstCorrelation).toEqual(expect.any(String));
+		expect(findOnlyCorrelation(second)).toEqual(expect.any(String));
+		expect(findOnlyCorrelation(second)).not.toBe(firstCorrelation);
+		expect(findOnlyCorrelation(toTeams)).toBe(eventId);
+		const transactionIds = findHomeserverTransactionIds(stack());
+		const queued = toTeams.filter(
+			({ msg }) => msg === 'message queued' || msg === 'message already queued'
+		);
+		expect(queued.map(({ transactionId }) => transactionIds.has(transactionId))).toEqual([
+			true,
+			true
+		]);
+	});
+
 	it('sends neither an edit nor a message the homeserver delivers again in another transaction', async () => {
 		const guest = await linkGuestWithSubscription(stack(), 'erin');
 		const portal = await openPortalRoom(stack(), guest, 'Mallory');
@@ -323,6 +375,37 @@ describe('a message an internal user writes in a 1:1 portal room', () => {
 		expect(sent.map(({ body }) => body.content)).toEqual([text, later]);
 	});
 });
+
+// The bridge's log lines that name the message by this id, once the expected ones are among them.
+async function waitForLogLines(
+	stack: Stack,
+	key: 'messageId' | 'eventId',
+	value: string,
+	expected: readonly string[]
+): Promise<LogLine[]> {
+	return waitForValue(
+		async () => {
+			const lines = parseLogLines(stack.bridge.process).filter((line) => line[key] === value);
+			const messages = new Set(lines.map((line) => line['msg']));
+			return expected.every((message) => messages.has(message)) ? lines : null;
+		},
+		`the log lines ${expected.join(', ')}`
+	);
+}
+
+// The correlation id every line carries, or null when they do not all carry the same.
+function findOnlyCorrelation(lines: readonly LogLine[]): unknown {
+	const correlations = new Set(lines.map((line) => line['correlationId']));
+	return correlations.size === 1 ? [...correlations][0] : null;
+}
+
+// The ids of the homeserver transactions the bridge logged.
+function findHomeserverTransactionIds(stack: Stack): Set<unknown> {
+	const lines = parseLogLines(stack.bridge.process).filter(
+		({ msg }) => msg === 'homeserver transaction'
+	);
+	return new Set(lines.map(({ transactionId }) => transactionId));
+}
 
 // The time between two messages Teams created, as the simulator stamped them.
 function computeGapMs(earlier: ChatMessage | undefined, later: ChatMessage | undefined): number {
