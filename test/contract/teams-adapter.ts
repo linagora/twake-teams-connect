@@ -333,17 +333,24 @@ export function describeTeamsAdapterContract(
 			expect(earlier).not.toContain(nextMessageId);
 		});
 
-		it("refuses to read a chat's messages or members for an account that is not one of them", async () => {
+		it("refuses an account outside a chat the chat's messages, and does not find the chat to list its members", async () => {
 			const { adapter, guest, licensed } = current();
 			const { link: member } = await fetchLinkedAccess(licensed);
 			const { access } = await fetchLinkedAccess(guest);
 			const chat = await current().makeOneOnOneChat(member, licensed.type);
-			const refused = { ok: false, failure: 'REFUSED' };
 			const period = { after: new Date(Date.now() - HOUR_MS), before: new Date() };
 
-			expect(await adapter.readMessage(access, chat.chatId, chat.messageId)).toEqual(refused);
-			expect(await adapter.listMembers(access, chat.chatId)).toEqual(refused);
-			expect(await adapter.listMessagesModified(access, chat.chatId, period)).toEqual(refused);
+			// A run against Graph costs three sign-ins: it reports each answer, whatever the one before it
+			// gave.
+			expect
+				.soft(await adapter.readMessage(access, chat.chatId, chat.messageId))
+				.toEqual({ ok: false, failure: 'REFUSED' });
+			expect
+				.soft(await adapter.listMembers(access, chat.chatId))
+				.toEqual({ ok: false, failure: 'NOT_FOUND' });
+			expect
+				.soft(await adapter.listMessagesModified(access, chat.chatId, period))
+				.toEqual({ ok: false, failure: 'REFUSED' });
 		});
 
 		it('answers UNSUPPORTED to each receiveEvents operation of a link without it, and leaves it out of the capabilities', async (context) => {
