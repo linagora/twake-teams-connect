@@ -95,3 +95,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: the agent, on the night of 2026-12-06, under the autonomy the maintainer gave it for #13; applied in [PR #74](https://github.com/linagora/twake-teams-connect/pull/74); the maintainer may revisit it in review.
 - Why: #13 asks the bridge to find first a person the internal user already chatted with. Teams knows them by id, and only by id an in-tenant guest, whose user principal name holds `#EXT#`. Create chat names both members in the link's tenant, so a person of another tenant, whom a licensed link could reach by id and tenant as in the Lot 0 run (feasibility study, §8.4, E3), waits for #76.
 - Scope: the people seen, the bridge bot's `chat` command and the chat request worker (#13). A person shows once a listing does: until #38 opens a new link's recent chats, one the user chatted with only before their link is found after a message of that chat crosses the bridge.
+
+## 2026-12-06, [Product] A chat Teams forbids is unsupported
+
+- Decision: create chat reads Graph's `403` as `UNSUPPORTED`, in both adapters, so that the bridge bot answers that it cannot open the chat from Twake Chat, with the advice to start it from Teams; a `404` stays not found, and any other refusal a failure.
+- Decided by: the agent, on the night of 2026-12-06, under the autonomy the maintainer gave it for #39; applied in [PR #75](https://github.com/linagora/twake-teams-connect/pull/75); the maintainer may revisit it in review.
+- Why: #39 asks that "a refusal returns `UNSUPPORTED`". A `403` says the account may not open that chat, by a tenant's policy or a consent, which no later attempt changes, where a failure tells the user to try again. No run has met one yet.
+- Scope: create chat in both adapters (#39).

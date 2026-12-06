@@ -40,7 +40,7 @@ In a partner tenant, the internal user's account is a guest account, which its t
 
 ## Run the contract suite against Graph
 
-The contract suite, which CI runs against the simulator, runs against Graph by hand, with three accounts of the test tenant, each assigned to the app: a guest account, a licensed account, and a second licensed account, the writer. The writer plays the Teams user who writes: it opens a 1:1 chat with each of the two others and writes in it, and its chat with the licensed account is the one the guest account must be refused. It is also the partner the two others open a 1:1 with by address: its address must be its user principal name.
+The contract suite, which CI runs against the simulator, runs against Graph by hand, with three accounts of the test tenant, each assigned to the app: a guest account, a licensed account, and a second licensed account, the writer. The writer plays the Teams user who writes: it opens a 1:1 chat with each of the two others and writes in it, and its chat with the licensed account is the one the guest account must be refused. It is also the partner the two others open a 1:1 with by address: its address, the `mail` Graph lists for it, must be its user principal name, which the two others take it for.
 
 1. Add `http://localhost/signin/callback` to the app registration's redirect URIs.
 2. Give the run a receiver at a public HTTPS URL, since Graph validates the URLs of each subscription the run creates. Either:
@@ -69,6 +69,6 @@ CONTRACT_BROWSER_COMMAND=
 ```
 
 4. Run `npm run test:graph`. A sign-in page opens for the writer first, then each time a test needs a sign-in, and the run prints the address to sign in as: sign in there, as that address. Without a browser command, the run prints the page's URL too.
-5. Record what the run shows of a guest account: the email address it carries, whether the six permissions sufficed for it (#19), and Graph's answers to its sends (#39).
+5. Record what the run shows of a guest account: the email address it carries, whether the six permissions sufficed for it (#19), and Graph's answers to its sends (#39). For #39, record too whether creating an existing 1:1 gives it back, and Graph's status and error code for an address that names no one: the test that opens a chat with an unknown address fails if Graph answers anything but `404`, and the warning the run prints says what Graph answered. The roles of a 1:1 a guest account opens were seen in the guest account run: the member `owner`, the guest account `guest` (feasibility study, §8.5, I3 and I5); the run sees those of the 1:1 it gets back.
 
 Each run writes a message in the writer's 1:1 chat with each of the two other accounts, Graph's existing one if there is one, and creates subscriptions that it deletes, or that expire within two hours.

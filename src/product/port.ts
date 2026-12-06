@@ -147,10 +147,10 @@ export interface ChatMembers {
 	readonly members: readonly ChatMember[];
 }
 
-// A Teams user a link's account can open a 1:1 with, as create chat names them: by a Teams user id, or
-// by the address the internal user gave, taken as a user principal name in the link's tenant
-// without a call, so that only the chat's creation tells whether Teams knows it (docs/decisions.md,
-// 2026-12-06).
+// A Teams user a link's account can open a 1:1 with, as create chat names them: by a Teams user
+// id, or by the address the internal user gave, taken as a user principal name in the link's
+// tenant without a call, so that only the chat's creation tells whether Teams knows it
+// (docs/decisions.md, 2026-12-06).
 export interface ResolvedIdentity {
 	readonly tenantId: string;
 	// A Teams user id or a user principal name.
@@ -160,6 +160,12 @@ export interface ResolvedIdentity {
 	readonly type: TeamsUserType;
 	// Whether Teams showed the person in the tenant, such as among a chat's members.
 	readonly isVerified: boolean;
+}
+
+// The person an address names in the link's tenant, unchecked, as every adapter resolves it
+// (docs/decisions.md, "An address names a partner by user principal name, unchecked").
+export function makeUnverifiedIdentity(link: LinkedAccount, email: string): ResolvedIdentity {
+	return { tenantId: link.tenantId, userReference: email, type: 'Member', isVerified: false };
 }
 
 // A 1:1 chat that create chat opened, or found open: "Only one one-on-one chat can exist between
