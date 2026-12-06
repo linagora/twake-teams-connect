@@ -10,3 +10,31 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: agent (session, [PR #61](https://github.com/linagora/twake-teams-connect/pull/61)), to be confirmed by the maintainer
 - Why: a release then runs the very image the development stack ran, as ADR 068 asks of every image CI pushes.
 - Scope: the image and release workflows.
+
+## 2026-12-06, [Infra] The chart runs one bridge process at a time
+
+- Decision: the chart runs one replica and replaces it on an upgrade (strategy `Recreate`), never two processes at once.
+- Decided by: agent (session, [PR #62](https://github.com/linagora/twake-teams-connect/pull/62)), to be confirmed by the maintainer
+- Why: the send queue paces its calls to Graph in its process's memory, so that two processes would each pace only their own.
+- Scope: the chart.
+
+## 2026-12-06, [Infra] The chart runs the Graph adapter only
+
+- Decision: the chart sets `TEAMS_ADAPTER` to `graph` and offers no other value; the simulator runs on a developer's machine and in tests only.
+- Decided by: agent (session, [PR #62](https://github.com/linagora/twake-teams-connect/pull/62)), to be confirmed by the maintainer
+- Why: the simulator's control surface hands out tokens to whoever reaches its port, and every pod of a cluster reaches it.
+- Scope: the chart.
+
+## 2026-12-06, [Infra] Only the sign-in pages and Graph's notification URLs are public
+
+- Decision: the chart's Ingress routes `/signin` and `/graph` and nothing else; the homeserver's transactions, the probes and the metrics stay inside the cluster.
+- Decided by: agent (session, [PR #62](https://github.com/linagora/twake-teams-connect/pull/62)), to be confirmed by the maintainer
+- Why: browsers and Microsoft need nothing else, and the homeserver reaches the bridge through its Service.
+- Scope: the chart; a route made public is added to its Ingress on purpose.
+
+## 2026-12-06, [Infra] Each build of main publishes the chart, a release none
+
+- Decision: main publishes the chart as `0.1.0-sha-<7>`, with the image's `sha-<7>` as its appVersion, in the image's repository `ghcr.io/linagora/twake-teams-connect`, as twake-harness does, and only once it passed its check; a release tag publishes no chart.
+- Decided by: agent (session, [PR #62](https://github.com/linagora/twake-teams-connect/pull/62)), to be confirmed by the maintainer
+- Why: a chart `<version>` would take the release image's tag in the same repository, and the chart main published for the tagged commit already runs that image.
+- Scope: the image workflow and the chart.
