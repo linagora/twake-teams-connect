@@ -26,9 +26,11 @@ services:
       retries: 30
 
   # Writes the main registration, which the bridge produces from its configuration, for Synapse
-  # to load. It runs as root because the volume it writes to belongs to root.
+  # to load. It runs as root because the volume it writes to belongs to root. CI names the image it
+  # built in BRIDGE_IMAGE, and runs the stack with it before pushing it.
   registration:
     build: .
+    image: ${BRIDGE_IMAGE:-twake-teams-connect:dev}
     user: '0'
     environment: *bridge-environment
     command:
@@ -58,6 +60,7 @@ services:
   # in this stack: the sign-in's last page links to a placeholder.
   bridge:
     build: .
+    image: ${BRIDGE_IMAGE:-twake-teams-connect:dev}
     environment:
       <<: *bridge-environment
       PUBLIC_URL: http://localhost:8080
