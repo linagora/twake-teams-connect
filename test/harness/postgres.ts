@@ -1,12 +1,14 @@
 import { randomUUID } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
-import postgres from 'postgres';
+import postgres, { type Sql } from 'postgres';
 
 import { runContainer, type Container } from './docker.js';
 import { waitUntil } from './wait.js';
 
 const POSTGRES_IMAGE = 'postgres:17';
-const KILL_INTERVAL_MS = 20;
+// Short enough that most of the bridge's queries, transactions and locks meet the end of their
+// connection.
+const END_INTERVAL_MS = 20;
 
 export interface PostgresServer {
 	readonly adminUrl: string;
@@ -34,15 +36,15 @@ export async function startPostgres(): Promise<PostgresServer> {
 
 export async function createDatabase(adminUrl: string): Promise<string> {
 	const name = `bridge_${randomUUID().replaceAll('-', '')}`;
-	const sql = postgres(adminUrl, { max: 1, onnotice: () => undefined });
-	try {
-		await sql.unsafe(`create database ${name}`);
-	} finally {
-		await sql.end();
-	}
+	await withConnection(adminUrl, (sql) => sql.unsafe(`create database ${name}`));
 	const url = new URL(adminUrl);
 	url.pathname = `/${name}`;
 	return url.toString();
+}
+
+export interface ConnectionEnding {
+	readonly durationMs: number;
+	readonly shouldStop: () => boolean;
 }
 
 // Ends every connection to the database again and again for the duration, as a restart or a
@@ -50,27 +52,23 @@ export async function createDatabase(adminUrl: string): Promise<string> {
 export async function endConnectionsFor(
 	adminUrl: string,
 	databaseUrl: string,
-	durationMs: number,
-	shouldStop: () => boolean
+	ending: ConnectionEnding
 ): Promise<void> {
-	const sql = postgres(adminUrl, { max: 1, onnotice: () => undefined });
 	const database = new URL(databaseUrl).pathname.slice(1);
-	try {
-		const until = Date.now() + durationMs;
-		while (Date.now() < until && !shouldStop()) {
+	await withConnection(adminUrl, async (sql) => {
+		const until = Date.now() + ending.durationMs;
+		while (Date.now() < until && !ending.shouldStop()) {
+			// pg_terminate_backend ends the connection of the server process it names.
 			await sql`select pg_terminate_backend(pid) from pg_stat_activity
 				where datname = ${database} and pid <> pg_backend_pid()`;
-			await sleep(KILL_INTERVAL_MS);
+			await sleep(END_INTERVAL_MS);
 		}
-	} finally {
-		await sql.end();
-	}
+	});
 }
 
 // Every row of every table of the database, as text: what a dump of it would hand out.
 export async function dumpDatabase(url: string): Promise<string> {
-	const sql = postgres(url, { max: 1, onnotice: () => undefined });
-	try {
+	return withConnection(url, async (sql) => {
 		const tables = await sql<{ name: string }[]>`
 			select table_schema || '.' || table_name as name from information_schema.tables
 			where table_schema not in ('pg_catalog', 'information_schema')`;
@@ -81,6 +79,13 @@ export async function dumpDatabase(url: string): Promise<string> {
 			dumps.push(`${name}\n${JSON.stringify(rows)}`);
 		}
 		return dumps.join('\n');
+	});
+}
+
+async function withConnection<T>(url: string, work: (sql: Sql) => Promise<T>): Promise<T> {
+	const sql = postgres(url, { max: 1, onnotice: () => undefined });
+	try {
+		return await work(sql);
 	} finally {
 		await sql.end();
 	}

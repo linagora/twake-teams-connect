@@ -1,14 +1,17 @@
+import { randomUUID } from 'node:crypto';
 import { describe, expect, inject, it } from 'vitest';
 
 import { makeToken } from './harness/bridge-process.js';
 import { createDatabase, endConnectionsFor, startPostgres } from './harness/postgres.js';
 import { SimulatorControl } from './harness/simulator.js';
-import { fetchStatus, isLive, isReady, useStack } from './harness/stack.js';
+import { fetchStatus, isLive, isReady, putTransaction, useStack } from './harness/stack.js';
 import { waitUntil } from './harness/wait.js';
 
-// Long enough for the database to end connections in the middle of the workers' passes, each
-// second.
-const ENDING_CONNECTIONS_MS = 10_000;
+// Long enough for each worker, which polls every second, to meet the end of its connection a few
+// times.
+const END_DURATION_MS = 10_000;
+// A bridge started apart took up to 20 seconds to turn ready on a loaded machine.
+const READY_WAIT = { timeoutMs: 60_000 };
 
 async function fetchReadiness(httpUrl: string): Promise<unknown> {
 	return (await fetch(`${httpUrl}/health/ready`)).json();
@@ -89,25 +92,56 @@ describe('the probes and the metrics', () => {
 		}
 	});
 
-	it('stays up while its database ends its connections again and again, and is ready again afterwards', async () => {
+	it('stays up while its database ends its connections again and again, in the middle of its transactions too, and is ready again afterwards', async () => {
 		const postgres = await startPostgres();
 		try {
 			const databaseUrl = await createDatabase(postgres.adminUrl);
-			const bridge = await stack().startExtraBridge({ DATABASE_URL: databaseUrl });
-			await waitUntil(() => isReady(bridge.httpUrl), 'the bridge to be ready');
+			const homeserverToken = makeToken();
+			const bridge = await stack().startExtraBridge({
+				DATABASE_URL: databaseUrl,
+				APPSERVICE_HS_TOKEN: homeserverToken
+			});
+			await waitUntil(() => isReady(bridge.httpUrl), 'the bridge to be ready', READY_WAIT);
+			const hasExited = (): boolean => bridge.process.exitCode !== null;
 
-			await endConnectionsFor(
-				postgres.adminUrl,
-				databaseUrl,
-				ENDING_CONNECTIONS_MS,
-				() => bridge.process.exitCode !== null
+			let isEnding = true;
+			const putting = putTransactionsWhile(
+				bridge.httpUrl,
+				homeserverToken,
+				() => isEnding && !hasExited()
 			);
+			await endConnectionsFor(postgres.adminUrl, databaseUrl, {
+				durationMs: END_DURATION_MS,
+				shouldStop: hasExited
+			});
+			isEnding = false;
+			const statuses = await putting;
 
 			expect(bridge.process.exitCode).toBeNull();
-			await waitUntil(() => isReady(bridge.httpUrl), 'the bridge to be ready again');
+			expect(statuses).toContain(500);
+			await waitUntil(() => isReady(bridge.httpUrl), 'the bridge to be ready again', READY_WAIT);
+			expect(await putTransaction(bridge.httpUrl, randomUUID(), [], homeserverToken)).toBe(200);
 			expect(await bridge.process.stop()).toBe(0);
 		} finally {
 			await postgres.container.remove();
 		}
 	});
 });
+
+// Puts empty homeserver transactions, one after the other, while told to, and returns their
+// statuses, 0 for no answer: the bridge records each in a database transaction.
+async function putTransactionsWhile(
+	httpUrl: string,
+	token: string,
+	shouldGoOn: () => boolean
+): Promise<number[]> {
+	const statuses: number[] = [];
+	while (shouldGoOn()) {
+		try {
+			statuses.push(await putTransaction(httpUrl, randomUUID(), [], token));
+		} catch {
+			statuses.push(0);
+		}
+	}
+	return statuses;
+}
