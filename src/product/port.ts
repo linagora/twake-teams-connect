@@ -172,7 +172,8 @@ export interface Period {
 	readonly before: Date;
 }
 
-// NOT_FOUND: what the operation names, such as a subscription, no longer exists.
+// NOT_FOUND: what the operation names, such as a subscription, no longer exists, or the link's
+// account does not see it, such as a chat it is not in when it lists the chat's members.
 export type AdapterFailure = 'REFUSED' | 'UNSUPPORTED' | 'NOT_FOUND';
 
 export type AdapterResult<T> =

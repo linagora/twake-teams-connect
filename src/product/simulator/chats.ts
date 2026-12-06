@@ -140,12 +140,13 @@ export class SimulatedChats {
 		return message === null ? { status: 404 } : { status: 200, value: message };
 	}
 
-	// The chat with its members, for a member of the chat.
+	// The chat with its members, for a member of the chat. Graph answers an account outside the chat
+	// 404 here, where it answers 403 to read one of the chat's messages (contract run, 2026-12-06).
 	async readChat(accessToken: string, chatId: string): Promise<GraphAnswer<ChatWithMembers>> {
 		await this.#microsoft.waitToAnswer();
 		this.#reads.push({ operation: 'listMembers', chatId, messageId: null });
 		const found = this.#findOwnChat(accessToken, chatId);
-		if (!('chat' in found)) return found;
+		if (!('chat' in found)) return found.status === 403 ? { status: 404 } : found;
 		const members = found.chat.memberIds.flatMap((id) => {
 			const user = this.#microsoft.findUserById(id);
 			return user === null ? [] : [user];
