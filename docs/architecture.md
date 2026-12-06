@@ -138,3 +138,7 @@ The TeamsAdapter's contract suite, in `test/contract/`, runs against the port in
 ## Dependency audit
 
 CI runs `npm audit --omit=dev`, then `npm audit --audit-level=high`, rather than ADR 068's `npm audit`. On 2026-12-05, drizzle-kit 0.31.11, its latest stable release, pulls esbuild 0.18 through `@esbuild-kit/esm-loader`, which a moderate advisory covers (GHSA-67mh-4wv8-2f99): it concerns esbuild's development server, which drizzle-kit does not start, and drizzle-kit only runs on a developer's machine. CI goes back to `npm audit` once drizzle-kit 1.0 is stable: its release candidate 1.0.0-rc.6 depends on no such loader.
+
+## Delivery
+
+The `image` workflow builds the image once and runs the development stack on it, which waits until the bridge is ready; only then does main push it to `ghcr.io/linagora/twake-teams-connect`, as `latest` (ADR 068) and as `sha-` followed by the commit's first seven characters, the tag a deployment pins, as twake-harness does. Main's runs go one after the other, so that `latest` names the last commit's image. A pull request builds and runs it without pushing. The `release` workflow, on a tag `v<version>` that matches `package.json`, names main's image of the tagged commit `<version>`, a copy with the same digest, without building it again, so that a release runs the image the stack ran; a tag on a commit main does not hold fails at once.

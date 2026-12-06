@@ -1,0 +1,58 @@
+name: release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+env:
+  IMAGE: ghcr.io/linagora/twake-teams-connect
+
+jobs:
+  # A tag v<version> must match package.json (ADR 068). The release names the image main built and
+  # ran for the tagged commit, without building it again; when the tag comes with that commit, it
+  # waits up to half an hour for main's image.
+  release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: version
+        run: |
+          version=$(jq -r .version package.json)
+          if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::The tag $GITHUB_REF_NAME does not match package.json's version $version"
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor HEAD origin/main; then
+            echo "::error::The tag $GITHUB_REF_NAME names a commit main does not hold: main built no image of it"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - env:
+          VERSION: ${{ steps.version.outputs.version }}
+        # Without --prefer-index=false, imagetools wraps a single image in a list of its own, and
+        # the release would not have the digest of the image main pinned.
+        run: |
+          built="$IMAGE:sha-$(git rev-parse HEAD | cut -c1-7)"
+          for _ in $(seq 60); do
+            if docker buildx imagetools inspect "$built" > /dev/null; then
+              docker buildx imagetools create --prefer-index=false --tag "$IMAGE:$VERSION" "$built"
+              exit 0
+            fi
+            sleep 30
+          done
+          echo "::error::Main published no image $built within half an hour"
+          exit 1
