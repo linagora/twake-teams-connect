@@ -4,6 +4,11 @@ import type { Logger } from './logger.js';
 
 // How many causes a summary follows: drizzle wraps the database's error, which holds the code.
 const MAX_CAUSES = 2;
+// Sentry reports an error object once, and marks it with this property (@sentry/core 11.23.0,
+// checkOrSetAlreadyCaught). postgres.js 4 fails the queries that one connection failure holds
+// up with copies of the error it gave the first, own properties included, that mark among them
+// (probe of 2026-12-06): Sentry would drop the report of every copy.
+const SENTRY_REPORTED_MARK = '__sentry_captured__';
 
 // What a log line or an error report may say about an error: its kind and codes, and its cause's.
 // Messages stay out, since the homeserver's and the database's carry user ids and values.
@@ -26,6 +31,9 @@ export function reportError(logger: Logger, error: unknown, ids: LogIds, message
 	logger.error({ ...ids, error: summary }, message);
 	// Sentry drops an event equal to the one before, and a database failure looks the same in
 	// every operation: the message sets the operations apart, in grouping too, so each one reports.
+	if (typeof error === 'object' && error !== null) {
+		Reflect.deleteProperty(error, SENTRY_REPORTED_MARK);
+	}
 	Sentry.captureException(error, {
 		tags: ids,
 		fingerprint: ['{{ default }}', message],
