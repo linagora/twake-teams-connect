@@ -1,5 +1,9 @@
 import type { MicrosoftClient } from '../../config.js';
-import { makeSubscriptionCreation, toAdapterFailure } from '../graph/protocol.js';
+import {
+	makeMessageCreation,
+	makeSubscriptionCreation,
+	toAdapterFailure
+} from '../graph/protocol.js';
 import {
 	makeAuthorizeUrlAt,
 	type AdapterResult,
@@ -105,10 +109,7 @@ export function makeSimulatorAdapter(options: SimulatorAdapterOptions): TeamsAda
 		sendMessage: (access, chatId, text) =>
 			ifCapable(access, 'sendMessage', async () =>
 				toSentMessage(
-					await chats.sendMessage(access.accessToken, chatId, {
-						contentType: 'text',
-						content: text
-					})
+					await chats.sendMessage(access.accessToken, chatId, makeMessageCreation(text).body)
 				)
 			),
 		createSubscription: (access, request) =>

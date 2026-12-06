@@ -69,7 +69,6 @@ describeTeamsAdapterContract('the simulator', async () => {
 		withoutReceiveEvents: { tenantId: partner.id, email: withoutEvents, type: 'Guest' },
 		withoutListMembers: { tenantId: partner.id, email: withoutMembers, type: 'Guest' },
 		withoutSendMessage: { tenantId: partner.id, email: withoutSending, type: 'Guest' },
-		sendsMessages: true,
 		notificationUrl: receiver.notificationUrl,
 		lifecycleNotificationUrl: receiver.lifecycleNotificationUrl,
 		refusingUrl: receiver.refusingUrl,

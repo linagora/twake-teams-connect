@@ -93,7 +93,6 @@ describeTeamsAdapterContract('Graph', async () => {
 		withoutReceiveEvents: null,
 		withoutListMembers: null,
 		withoutSendMessage: null,
-		sendsMessages: false,
 		makeOneOnOneChat: (account, type) => makeOneOnOneChat(writer, account, type),
 		postAnotherMessage: async (chat) =>
 			postMessage(await writer.fetchAccess(), chat.chatId, `Hello again from ${randomUUID()}`),

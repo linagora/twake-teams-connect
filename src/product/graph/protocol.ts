@@ -2,12 +2,23 @@ import {
 	CHANGE_TYPES,
 	type AdapterResult,
 	type LinkAccess,
+	type MessageBody,
 	type NotificationUrls,
 	type SubscriptionRequest
 } from '../port.js';
 
 // What the bridge sends Graph and how it reads Graph's statuses, which the simulator plays as Graph
 // does: both adapters build their requests and map their failures here.
+
+// The body of a message the bridge sends, as Graph receives it: plain text, which Graph gives
+// back as sent (contract run against Graph, 2026-12-06).
+export interface MessageCreation {
+	readonly body: MessageBody;
+}
+
+export function makeMessageCreation(text: string): MessageCreation {
+	return { body: { contentType: 'text', content: text } };
+}
 
 // The body of a subscription request, as Graph receives it.
 export interface SubscriptionCreation extends NotificationUrls {

@@ -20,7 +20,7 @@ The sponsor registers one app, which every tenant consents to (spec [#1](https:/
 | `Chat.Create` | Open a Teams chat from Twake Chat, by email (#13, #18) |
 | `ChatMember.ReadWrite` | Add and remove the members of a group chat from Twake Chat (#15) |
 
-[microsoft-events.md](microsoft-events.md) lists the calls they allow, so far those of linking and receiving.
+[microsoft-events.md](microsoft-events.md) lists the calls they allow, so far those of linking, receiving and sending.
 
 The bridge asks for no application permission, such as `Chat.Read.All`: it acts only in the name of an internal user who linked. It asks neither for `CrossTenantInformation.ReadBasic.All`, since it looks up no other tenant, nor for `openid`: it reads the account through Graph. Its sign-in never uses the device code flow.
 
@@ -69,6 +69,6 @@ CONTRACT_BROWSER_COMMAND=
 ```
 
 4. Run `npm run test:graph`. A sign-in page opens for the writer first, then each time a test needs a sign-in, and the run prints the address to sign in as: sign in there, as that address. Without a browser command, the run prints the page's URL too.
-5. Record what the run shows of a guest account: the email address it carries, and whether the six permissions sufficed for it (#19).
+5. Record what the run shows of a guest account: the email address it carries, whether the six permissions sufficed for it (#19), and Graph's answers to its sends (#39).
 
 Each run writes a message in the writer's 1:1 chat with each of the two other accounts, Graph's existing one if there is one, and creates subscriptions that it deletes, or that expire within two hours.
