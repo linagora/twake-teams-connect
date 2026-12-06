@@ -1,0 +1,49 @@
+# twake-teams-connect
+
+A bridge between Twake Chat (Matrix) and Microsoft Teams chats, so that people who moved to Twake Chat keep chatting with the people who stay on Teams, partners in other Microsoft 365 tenants included. It is a proof of concept: [docs/prd.md](docs/prd.md) is its brief and [docs/feasibility.md](docs/feasibility.md) its feasibility study. The words it uses are in [GLOSSARY.md](GLOSSARY.md).
+
+So far, the bridge bot answers its commands in a direct chat, an internal user links a Teams account, and a Teams user's message to them opens a 1:1 portal room. `TEAMS_ADAPTER` chooses what plays Teams: the simulator, or Microsoft Graph, whose run against a real tenant is still to come (#19).
+
+## Run the stack
+
+With Docker, one command starts the bridge, its Postgres, and a disposable Synapse that loads the registration the bridge produces from its configuration:
+
+```sh
+docker compose up --build
+```
+
+Synapse answers at `http://localhost:8008`, with the server name `localhost` and open registration. Sign up there with any Matrix client, start a direct chat with `@teamsbot:localhost`, and send `help`: the bridge bot joins and lists its commands, in French.
+
+The bridge serves `/health/live` and `/health/ready` at `http://localhost:8080` and its Prometheus metrics at `http://localhost:9464/metrics`. Its logs are JSON lines on its standard output: `docker compose logs bridge`.
+
+`docker compose down --volumes` stops the stack and deletes its data. The tokens and passwords in `docker-compose.yml` serve this stack only.
+
+### Link a Teams account through the simulator
+
+In the stack, the bridge runs on the Teams simulator, which plays two tenants: Contoso, the home tenant, and Fabrikam, a partner tenant. The allowlist names `@alice:localhost`, whose Teams accounts carry `alice@contoso.test`. Sign up as `alice` on Synapse, then give her an account in each tenant through the simulator's control surface:
+
+```sh
+curl -X POST http://localhost:8090/_control/tenants/11111111-1111-1111-1111-111111111111/users \
+  -H 'content-type: application/json' -d '{"email": "alice@contoso.test", "type": "Member"}'
+curl -X POST http://localhost:8090/_control/tenants/22222222-2222-2222-2222-222222222222/users \
+  -H 'content-type: application/json' -d '{"email": "alice@contoso.test", "type": "Guest"}'
+```
+
+Send `link` to the bridge bot: it answers with one sign-in URL per tenant. Each opens the simulator's sign-in page with her address filled in; signing in there links the account, and the bot confirms the link in the direct chat. `status` shows her links, and `unlink` ends them.
+
+## Develop
+
+The bridge needs Node 24 (`.nvmrc`). `npm run check` runs the lint, the format check, the type check, the tests and the build; the tests start Postgres and Synapse in Docker.
+
+```sh
+npm ci
+npm run check
+```
+
+The bridge reads its settings from the environment only: [.env.example](.env.example) lists them all. With a `.env` file next to it:
+
+- `npm run registration` prints the main registration for the homeserver;
+- `npm run dev` starts the bridge from its sources;
+- `npm run db:generate` writes the migration of a schema change into `drizzle/`.
+
+[docs/architecture.md](docs/architecture.md) records how the bridge departs from ADR 068, the architecture of Twake side services, and [AGENTS.md](AGENTS.md) the rules of the repository.

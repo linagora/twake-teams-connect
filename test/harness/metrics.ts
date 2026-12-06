@@ -1,0 +1,32 @@
+// How many notifications the bridge counted with this outcome.
+export async function fetchNotificationCount(metricsUrl: string, outcome: string): Promise<number> {
+	return (await fetchMetric(metricsUrl, 'teams_connect_notifications_total', { outcome })) ?? 0;
+}
+
+// How many messages the bridge counted in this direction with this outcome.
+export async function fetchMessageCount(
+	metricsUrl: string,
+	direction: string,
+	outcome: string
+): Promise<number> {
+	const labels = { direction, outcome };
+	return (await fetchMetric(metricsUrl, 'teams_connect_messages_total', labels)) ?? 0;
+}
+
+// The value of a Prometheus sample from the bridge's metrics, with these labels among its own, or
+// null when the bridge has no such sample yet.
+export async function fetchMetric(
+	metricsUrl: string,
+	name: string,
+	labels: Readonly<Record<string, string>> = {}
+): Promise<number | null> {
+	const text = await (await fetch(`${metricsUrl}/metrics`)).text();
+	const wanted = Object.entries(labels).map(([label, value]) => `${label}="${value}"`);
+	for (const line of text.split('\n')) {
+		const match = /^([a-z_]+)(?:\{(.*)\})? (\S+)$/.exec(line);
+		if (match?.[1] !== name) continue;
+		const own = (match[2] ?? '').split(',');
+		if (wanted.every((label) => own.includes(label))) return Number(match[3]);
+	}
+	return null;
+}

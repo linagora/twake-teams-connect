@@ -1,0 +1,371 @@
+import { z } from 'zod';
+
+import {
+	isChatType,
+	makeAuthorizeUrlAt,
+	type AdapterResult,
+	type Capability,
+	type ChatMember,
+	type LinkAccess,
+	type ListedMessage,
+	type Subscription,
+	type TeamsAdapter,
+	type TeamsMessage
+} from '../port.js';
+import {
+	AUTHORITY_URL,
+	fetchGraph,
+	fetchGraphItems,
+	fetchTokens,
+	type MicrosoftAnswer,
+	type MicrosoftDeps
+} from './client.js';
+import { makeSubscriptionCreation, toAdapterFailure } from './protocol.js';
+
+// Graph offers these to every link: in the guest account run of 2026-12-05, a guest account was
+// notified of its chat messages and listed a chat's members (spec #1, its gate). Sending a message
+// waits for #39.
+const GRAPH_CAPABILITIES: readonly Capability[] = ['receiveEvents', 'listMembers'];
+
+// A tenant's OpenID Connect discovery document needs no token ("a publicly accessible endpoint",
+// OpenID Connect on the Microsoft identity platform, 2026-12-05). The readiness check waits 3
+// seconds; the timeout frees the request after them.
+const DISCOVERY_URL = `${AUTHORITY_URL}/organizations/v2.0/.well-known/openid-configuration`;
+const HEALTH_TIMEOUT_MS = 3_000;
+
+const REFUSED = { ok: false, failure: 'REFUSED' } as const;
+const UNSUPPORTED = { ok: false, failure: 'UNSUPPORTED' } as const;
+
+// A guest account's user principal name is its address followed by #EXT# and the tenant's
+// domain (User properties, 2026-12-01): the address it carries is in mail, when set.
+const meSchema = z.object({
+	id: z.string().min(1),
+	userType: z.string().nullish(),
+	mail: z.string().nullish(),
+	userPrincipalName: z.string()
+});
+
+// With User.Read, Graph gives the organization's id, display name and verified domains (feasibility
+// study, §8.3, from Get organization).
+const organizationSchema = z
+	.object({ value: z.tuple([z.object({ id: z.string().min(1) })]) })
+	.transform(({ value: [organization] }) => organization);
+
+const dateTimeSchema = z
+	.string()
+	.refine((value) => !Number.isNaN(Date.parse(value)))
+	.transform((value) => new Date(value));
+
+const subscriptionSchema = z
+	.object({ id: z.string().min(1), expirationDateTime: dateTimeSchema })
+	.transform((subscription): Subscription => ({
+		id: subscription.id,
+		expiresAt: subscription.expirationDateTime
+	}));
+
+// A sender is a teamworkUserIdentity, whose tenant id Graph may leave out (feasibility study,
+// §4.5). A system event has no sender and an eventDetail (§8.4).
+const messageSchema = z.object({
+	id: z.string().min(1),
+	from: z
+		.object({
+			user: z.object({ id: z.string().min(1), tenantId: z.string().nullish() }).nullish()
+		})
+		.nullish(),
+	body: z.object({ contentType: z.enum(['html', 'text']), content: z.string() }),
+	eventDetail: z.record(z.string(), z.unknown()).nullish()
+});
+
+const chatSchema = z.object({ chatType: z.string() });
+
+// An aadUserConversationMember names the user and their tenant (feasibility study, §4.5).
+const memberSchema = z.object({
+	userId: z.string().nullish(),
+	tenantId: z.string().nullish(),
+	displayName: z.string().nullish()
+});
+
+// A chat as List chats gives it, with the time of its last message, null for a chat without one.
+interface ListedChat {
+	readonly chatId: string;
+	readonly lastMessageAt: Date | null;
+}
+
+// List chats expands the preview of a chat's last message and sorts on it. Its page says nothing
+// of a chat without a message (List chats, updated 2026-04-13, read 2026-12-05).
+const listedChatSchema = z
+	.object({
+		id: z.string().min(1),
+		lastMessagePreview: z.object({ createdDateTime: dateTimeSchema }).nullish()
+	})
+	.transform(({ id, lastMessagePreview }): ListedChat => ({
+		chatId: id,
+		lastMessageAt: lastMessagePreview?.createdDateTime ?? null
+	}));
+
+// A deleted message has its deletion time, "or null if not deleted" (chatMessage, updated
+// 2026-08-05, read 2026-12-05). Whether List messages gives one, and with what body, its page does
+// not say: a deleted message is told apart before its body is read, and comes out null.
+const listedMessageSchema = z.union([
+	z.object({ deletedDateTime: z.string().min(1) }).transform(() => null),
+	messageSchema.extend({ lastModifiedDateTime: dateTimeSchema })
+]);
+
+// Graph sorts a link's chats by their last message, and a chat's messages by their last
+// modification, newest first only, at most 50 a page (List chats, updated 2026-04-13; List
+// messages in a chat, updated 2025-07-23; both read 2026-12-05).
+const PAGE_SIZE = 50;
+
+// Graph lets a user list their chats, and anyone list a chat's messages, once a second, and
+// "approximately 83 percent" of that over a longer window (feasibility study, §4.10): the pages of
+// one list come further apart.
+const PAGE_INTERVAL_MS = 1_250;
+
+// The TeamsAdapter on Microsoft Graph: the sponsor's multi-tenant app signs each account in as a
+// confidential client, at the authority of the link's tenant, and calls Graph with the link's
+// delegated token.
+export function makeGraphAdapter(deps: MicrosoftDeps): TeamsAdapter {
+	return {
+		makeAuthorizeUrl: (request) => makeAuthorizeUrlAt(AUTHORITY_URL, deps.client.clientId, request),
+		connect: async (signIn) => {
+			const tokens = await fetchTokens(deps, 'connect', signIn.tenantId, {
+				grant_type: 'authorization_code',
+				code: signIn.code,
+				redirect_uri: signIn.redirectUri,
+				code_verifier: signIn.codeVerifier
+			});
+			if (!tokens.ok) return REFUSED;
+			const { accessToken, refreshToken } = tokens.value;
+			const me = await fetchGraph(
+				deps,
+				'connect',
+				accessToken,
+				{ method: 'GET', path: '/me', query: { $select: 'id,userType,mail,userPrincipalName' } },
+				meSchema
+			);
+			if (!me.ok) return REFUSED;
+			const organization = await fetchGraph(
+				deps,
+				'connect',
+				accessToken,
+				{ method: 'GET', path: '/organization', query: { $select: 'id' } },
+				organizationSchema
+			);
+			if (!organization.ok) return REFUSED;
+			const { id, userType, mail, userPrincipalName } = me.value;
+			return {
+				ok: true,
+				value: {
+					account: {
+						id,
+						tenantId: organization.value.id,
+						type: userType === 'Guest' ? 'Guest' : 'Member',
+						email: mail === null || mail === undefined || mail === '' ? userPrincipalName : mail
+					},
+					refreshToken
+				}
+			};
+		},
+		refreshAccess: async (link, refreshToken) => {
+			const tokens = await fetchTokens(deps, 'refreshAccess', link.tenantId, {
+				grant_type: 'refresh_token',
+				refresh_token: refreshToken
+			});
+			if (!tokens.ok) return REFUSED;
+			return {
+				ok: true,
+				value: {
+					access: {
+						tenantId: link.tenantId,
+						teamsUserId: link.teamsUserId,
+						accessToken: tokens.value.accessToken
+					},
+					refreshToken: tokens.value.refreshToken
+				}
+			};
+		},
+		listCapabilities: async () => ({ ok: true, value: GRAPH_CAPABILITIES }),
+		sendMessage: async () => UNSUPPORTED,
+		createSubscription: async (access, request) =>
+			toSubscriptionResult(
+				await fetchGraph(
+					deps,
+					'createSubscription',
+					access.accessToken,
+					{
+						method: 'POST',
+						path: '/subscriptions',
+						body: makeSubscriptionCreation(access, request)
+					},
+					subscriptionSchema
+				)
+			),
+		renewSubscription: async (access, subscriptionId, expiresAt) =>
+			toSubscriptionResult(
+				await fetchGraph(
+					deps,
+					'renewSubscription',
+					access.accessToken,
+					{
+						method: 'PATCH',
+						path: `/subscriptions/${encodeURIComponent(subscriptionId)}`,
+						body: { expirationDateTime: expiresAt.toISOString() }
+					},
+					subscriptionSchema
+				)
+			),
+		deleteSubscription: async (access, subscriptionId) => {
+			const deleted = await fetchGraph(
+				deps,
+				'deleteSubscription',
+				access.accessToken,
+				{ method: 'DELETE', path: `/subscriptions/${encodeURIComponent(subscriptionId)}` },
+				z.unknown()
+			);
+			return deleted.ok ? { ok: true, value: null } : toAdapterFailure(deleted.status);
+		},
+		readMessage: async (access, chatId, messageId) => {
+			const message = await fetchGraph(
+				deps,
+				'readMessage',
+				access.accessToken,
+				{
+					method: 'GET',
+					path: `/chats/${encodeURIComponent(chatId)}/messages/${encodeURIComponent(messageId)}`
+				},
+				messageSchema
+			);
+			if (!message.ok) return toAdapterFailure(message.status);
+			return { ok: true, value: normalizeMessage(message.value, chatId, access) };
+		},
+		listMembers: async (access, chatId) => {
+			const path = `/chats/${encodeURIComponent(chatId)}`;
+			const chat = await fetchGraph(
+				deps,
+				'listMembers',
+				access.accessToken,
+				{ method: 'GET', path },
+				chatSchema
+			);
+			if (!chat.ok) return toAdapterFailure(chat.status);
+			// A meeting's chat is not one the bridge reads.
+			const { chatType } = chat.value;
+			if (!isChatType(chatType)) return UNSUPPORTED;
+			const members = await fetchGraphItems(
+				deps,
+				'listMembers',
+				access.accessToken,
+				{ method: 'GET', path: `${path}/members` },
+				memberSchema
+			);
+			if (!members.ok) return toAdapterFailure(members.status);
+			// Without each member's user id and tenant, the bridge could not tell whether it bridges
+			// the chat.
+			const named = members.value.flatMap(toChatMember);
+			if (named.length < members.value.length) return UNSUPPORTED;
+			return { ok: true, value: { chatType, members: named } };
+		},
+		listChatsSince: async (access, since) => {
+			const chats = await fetchGraphItems(
+				deps,
+				'listChatsSince',
+				access.accessToken,
+				{
+					method: 'GET',
+					path: '/me/chats',
+					query: {
+						$expand: 'lastMessagePreview',
+						$orderby: 'lastMessagePreview/createdDateTime desc',
+						$top: String(PAGE_SIZE)
+					}
+				},
+				listedChatSchema,
+				{
+					isPastRange: ({ lastMessageAt }) => lastMessageAt !== null && lastMessageAt <= since,
+					intervalMs: PAGE_INTERVAL_MS
+				}
+			);
+			if (!chats.ok) return toAdapterFailure(chats.status);
+			// A chat of any type is kept, a meeting's included: the catch-up then finds it unsupported
+			// when it lists its members, as a notification from it does.
+			const active = chats.value.flatMap(({ chatId, lastMessageAt }) =>
+				lastMessageAt !== null && lastMessageAt > since ? [{ chatId, lastMessageAt }] : []
+			);
+			return { ok: true, value: active };
+		},
+		listMessagesModified: async (access, chatId, { after, before }) => {
+			// Without $orderby on the filter's property, "the $filter query option is ignored", and
+			// the page's example leaves the date-times unquoted (List messages in a chat, updated
+			// 2025-07-23, read 2026-12-05).
+			const messages = await fetchGraphItems(
+				deps,
+				'listMessagesModified',
+				access.accessToken,
+				{
+					method: 'GET',
+					path: `/chats/${encodeURIComponent(chatId)}/messages`,
+					query: {
+						$top: String(PAGE_SIZE),
+						$orderby: 'lastModifiedDateTime desc',
+						$filter: `lastModifiedDateTime gt ${after.toISOString()} and lastModifiedDateTime lt ${before.toISOString()}`
+					}
+				},
+				listedMessageSchema,
+				{ intervalMs: PAGE_INTERVAL_MS }
+			);
+			if (!messages.ok) return toAdapterFailure(messages.status);
+			const listed = messages.value.flatMap((message): ListedMessage[] =>
+				message === null
+					? []
+					: [
+							{
+								...normalizeMessage(message, chatId, access),
+								lastModifiedAt: message.lastModifiedDateTime
+							}
+						]
+			);
+			return { ok: true, value: listed.reverse() };
+		},
+		isHealthy: async () => {
+			try {
+				const response = await fetch(DISCOVERY_URL, {
+					signal: AbortSignal.timeout(HEALTH_TIMEOUT_MS)
+				});
+				return response.ok;
+			} catch {
+				return false;
+			}
+		}
+	};
+}
+
+function normalizeMessage(
+	message: z.output<typeof messageSchema>,
+	chatId: string,
+	access: LinkAccess
+): TeamsMessage {
+	const { id, from, body, eventDetail } = message;
+	const user = from?.user ?? null;
+	return {
+		id,
+		chatId,
+		// Without the tenant of its sender, a message is taken to come from the tenant the link
+		// reads it in.
+		sender:
+			user === null ? null : { tenantId: user.tenantId ?? access.tenantId, teamsUserId: user.id },
+		isSystemEvent: eventDetail !== null && eventDetail !== undefined,
+		body
+	};
+}
+
+function toChatMember(member: z.output<typeof memberSchema>): ChatMember[] {
+	const { userId, tenantId, displayName } = member;
+	if (userId === null || userId === undefined || tenantId === null || tenantId === undefined) {
+		return [];
+	}
+	return [{ tenantId, teamsUserId: userId, displayName: displayName ?? '' }];
+}
+
+function toSubscriptionResult(answer: MicrosoftAnswer<Subscription>): AdapterResult<Subscription> {
+	return answer.ok ? answer : toAdapterFailure(answer.status);
+}

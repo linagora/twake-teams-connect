@@ -1,0 +1,201 @@
+import { z } from 'zod';
+
+// The simulator's control surface, as tests play Microsoft: tenants' accounts, health, the tokens
+// it issued, Graph's subscriptions with their notifications and lifecycle events, and Teams chats
+// with their messages.
+
+export type TeamsUserType = 'Member' | 'Guest';
+
+export type LifecycleEvent = 'reauthorizationRequired' | 'subscriptionRemoved';
+
+export type ChatType = 'oneOnOne' | 'group';
+
+const issuedTokens = z.object({ tokens: z.array(z.string()) });
+const addedUser = z.object({ id: z.string() });
+
+const subscription = z.object({
+	id: z.string(),
+	tenantId: z.string(),
+	userId: z.string(),
+	resource: z.string(),
+	changeType: z.string(),
+	includeResourceData: z.boolean(),
+	notificationUrl: z.string(),
+	lifecycleNotificationUrl: z.string(),
+	clientState: z.string(),
+	expirationDateTime: z.string(),
+	renewals: z.number(),
+	validations: z.number(),
+	accessTokenCount: z.number()
+});
+const subscriptions = z.object({ subscriptions: z.array(subscription) });
+
+export type SimulatedSubscription = z.infer<typeof subscription>;
+
+const delivery = z.object({ status: z.number().nullable(), durationMs: z.number() });
+
+export type Delivery = z.infer<typeof delivery>;
+
+const postedMessage = z.object({ messageId: z.string(), deliveries: z.array(delivery) });
+
+// A message the simulator posted, and how each subscription's notification of it went.
+export type PostedMessage = z.infer<typeof postedMessage>;
+
+const createdChat = postedMessage.extend({ id: z.string() });
+
+// A chat the simulator created; its messageId is the system event of its creation.
+export type CreatedChat = z.infer<typeof createdChat>;
+
+const chatMessage = z.object({
+	id: z.string(),
+	fromId: z.string().nullable(),
+	body: z.object({ contentType: z.enum(['html', 'text']), content: z.string() }),
+	isSystemEvent: z.boolean(),
+	createdDateTime: z.iso.datetime()
+});
+const chatMessages = z.object({ messages: z.array(chatMessage) });
+
+// A chat's message as the simulator holds it: system events have no writer.
+export type ChatMessage = z.infer<typeof chatMessage>;
+
+const repeated = z.object({ deliveries: z.array(delivery) });
+const read = z.object({
+	operation: z.enum(['readMessage', 'listMembers', 'listChatsSince', 'listMessagesModified']),
+	chatId: z.string().nullable(),
+	messageId: z.string().nullable()
+});
+const reads = z.object({ reads: z.array(read) });
+
+// A read the bridge made at Graph, under the port's operation that made it. Listing the link's
+// chats names no chat.
+export type GraphRead = z.infer<typeof read>;
+
+export class SimulatorControl {
+	readonly #url: string;
+
+	constructor(url: string) {
+		this.#url = url;
+	}
+
+	// Adds an account and returns its Teams user id. Without a display name, the account gets the
+	// local part of its address.
+	async addUser(
+		tenantId: string,
+		email: string,
+		type: TeamsUserType,
+		lacks: readonly string[] = [],
+		displayName: string | null = null
+	): Promise<string> {
+		const response = await this.#send(
+			'POST',
+			`/_control/tenants/${encodeURIComponent(tenantId)}/users`,
+			{ email, type, lacks, ...(displayName === null ? {} : { displayName }) }
+		);
+		return addedUser.parse(await response.json()).id;
+	}
+
+	// The first member creates the chat, which notifies the system event of its creation.
+	async createChat(chatType: ChatType, memberIds: readonly string[]): Promise<CreatedChat> {
+		const response = await this.#send('POST', '/_control/chats', {
+			chatType,
+			members: memberIds
+		});
+		return createdChat.parse(await response.json());
+	}
+
+	// A member writes in the chat, in HTML as the Teams client does.
+	async postMessage(chatId: string, fromId: string, html: string): Promise<PostedMessage> {
+		const response = await this.#send(
+			'POST',
+			`/_control/chats/${encodeURIComponent(chatId)}/messages`,
+			{ from: fromId, content: html }
+		);
+		return postedMessage.parse(await response.json());
+	}
+
+	async postSystemEvent(chatId: string, eventDetail: string): Promise<PostedMessage> {
+		const response = await this.#send(
+			'POST',
+			`/_control/chats/${encodeURIComponent(chatId)}/events`,
+			{ eventDetail }
+		);
+		return postedMessage.parse(await response.json());
+	}
+
+	// The chat's messages, oldest first, system events included.
+	async listMessages(chatId: string): Promise<ChatMessage[]> {
+		const response = await fetch(
+			`${this.#url}/_control/chats/${encodeURIComponent(chatId)}/messages`
+		);
+		if (!response.ok) throw new Error(`Listing the chat's messages failed with ${response.status}`);
+		return chatMessages.parse(await response.json()).messages;
+	}
+
+	// Notifies the message again, as Graph does when a notification went unanswered.
+	async repeatNotification(chatId: string, messageId: string): Promise<Delivery[]> {
+		const path = `/_control/chats/${encodeURIComponent(chatId)}/messages/${encodeURIComponent(messageId)}/notifications`;
+		const response = await this.#send('POST', path, {});
+		return repeated.parse(await response.json()).deliveries;
+	}
+
+	// Every read the bridge made at Graph, in order.
+	async listReads(): Promise<GraphRead[]> {
+		const response = await fetch(`${this.#url}/_control/reads`);
+		return reads.parse(await response.json()).reads;
+	}
+
+	async setHealthy(healthy: boolean): Promise<void> {
+		await this.#send('PUT', '/_control/health', { healthy });
+	}
+
+	// How long Microsoft takes to answer the bridge's calls.
+	async setDelay(ms: number): Promise<void> {
+		await this.#send('PUT', '/_control/delay', { ms });
+	}
+
+	async listIssuedTokens(): Promise<string[]> {
+		const response = await fetch(`${this.#url}/_control/tokens`);
+		return issuedTokens.parse(await response.json()).tokens;
+	}
+
+	async listSubscriptions(): Promise<SimulatedSubscription[]> {
+		const response = await fetch(`${this.#url}/_control/subscriptions`);
+		return subscriptions.parse(await response.json()).subscriptions;
+	}
+
+	// Posts a change notification for a new message, with another client state if given.
+	async notify(subscriptionId: string, clientState: string | null = null): Promise<Delivery> {
+		const response = await this.#send(
+			'POST',
+			`/_control/subscriptions/${encodeURIComponent(subscriptionId)}/notifications`,
+			{ clientState }
+		);
+		return delivery.parse(await response.json());
+	}
+
+	async sendLifecycleEvent(subscriptionId: string, event: LifecycleEvent): Promise<Delivery> {
+		const response = await this.#send(
+			'POST',
+			`/_control/subscriptions/${encodeURIComponent(subscriptionId)}/lifecycle`,
+			{ event }
+		);
+		return delivery.parse(await response.json());
+	}
+
+	// Drops the subscription without telling the bridge: its next renewal gets 404.
+	async forgetSubscription(subscriptionId: string): Promise<void> {
+		const path = `/_control/subscriptions/${encodeURIComponent(subscriptionId)}`;
+		const response = await fetch(`${this.#url}${path}`, { method: 'DELETE' });
+		if (!response.ok) throw new Error(`DELETE ${path} answered ${response.status}`);
+	}
+
+	async #send(method: string, path: string, body: object): Promise<Response> {
+		const response = await fetch(`${this.#url}${path}`, {
+			method,
+			headers: { 'content-type': 'application/json' },
+			body: JSON.stringify(body)
+		});
+		if (!response.ok) throw new Error(`${method} ${path} answered ${response.status}`);
+		return response;
+	}
+}

@@ -1,0 +1,109 @@
+import { z } from 'zod';
+
+// The one catalogue of what the bridge writes in Matrix: in French, the internal users' language,
+// with the glossary's French terms. Command names stay short English words.
+
+export const COMMAND_NAMES = ['link', 'unlink', 'status', 'chat', 'help'] as const;
+
+export type CommandName = (typeof COMMAND_NAMES)[number];
+
+// A link acts through a guest account in a partner tenant, or through a licensed account.
+export const LINK_KINDS = ['guest', 'licensed'] as const;
+
+export type LinkKind = (typeof LINK_KINDS)[number];
+
+const noticeSchema = z.discriminatedUnion('kind', [
+	z.object({ kind: z.literal('help') }),
+	z.object({ kind: z.literal('unknownCommand') }),
+	z.object({ kind: z.literal('commandNotAvailableYet'), command: z.enum(COMMAND_NAMES) }),
+	z.object({ kind: z.literal('notOnAllowlist') }),
+	z.object({
+		kind: z.literal('signInUrls'),
+		urls: z.array(z.object({ tenant: z.string(), url: z.string() }))
+	}),
+	z.object({ kind: z.literal('allLinked') }),
+	z.object({
+		kind: z.literal('linkStatus'),
+		// receivesEvents is false for a link whose account cannot receive Teams messages.
+		tenants: z.array(
+			z.object({
+				tenant: z.string(),
+				linkKind: z.enum(LINK_KINDS).nullable(),
+				receivesEvents: z.boolean()
+			})
+		)
+	}),
+	z.object({ kind: z.literal('unlinked'), tenants: z.array(z.string()) }),
+	z.object({ kind: z.literal('noLink'), tenant: z.string().nullable() }),
+	z.object({ kind: z.literal('unknownTenant'), tenants: z.array(z.string()) }),
+	z.object({
+		kind: z.literal('linked'),
+		tenant: z.string(),
+		linkKind: z.enum(LINK_KINDS),
+		email: z.string()
+	}),
+	z.object({ kind: z.literal('cannotReceiveEvents'), tenant: z.string() })
+]);
+
+export type Notice = z.infer<typeof noticeSchema>;
+
+const ACCOUNT_KINDS: Readonly<Record<LinkKind, string>> = {
+	guest: 'compte invité',
+	licensed: 'compte sous licence'
+};
+
+const HELP = [
+	'Commandes de la passerelle Teams :',
+	'• link : renvoie vos adresses de connexion, pour chaque tenant sans liaison active',
+	'• unlink [<tenant>] : supprime votre liaison avec ce tenant, ou toutes vos liaisons',
+	'• status : donne l’état de vos liaisons, tenant par tenant',
+	'• chat <email> [<email> ...] : ouvre une discussion Teams avec ces personnes',
+	'• help : affiche cette aide'
+].join('\n');
+
+export function renderNotice(notice: Notice): string {
+	switch (notice.kind) {
+		case 'help':
+			return HELP;
+		case 'unknownCommand':
+			return 'Commande inconnue. Envoyez help pour voir les commandes.';
+		case 'commandNotAvailableYet':
+			return `La commande ${notice.command} n’est pas encore disponible.`;
+		case 'notOnAllowlist':
+			return 'Votre compte n’est pas sur la liste d’autorisation de la passerelle : demandez à l’administrateur de la passerelle de vous y ajouter.';
+		case 'signInUrls':
+			return [
+				'Pour lier vos comptes Teams, ouvrez l’adresse de chaque tenant et connectez-vous :',
+				...notice.urls.map(({ tenant, url }) => `• ${tenant} : ${url}`)
+			].join('\n');
+		case 'allLinked':
+			return 'Chacun de vos tenants a déjà une liaison active : envoyez status pour les voir.';
+		case 'linkStatus':
+			return [
+				'État de vos liaisons :',
+				...notice.tenants.map(({ tenant, linkKind, receivesEvents }) => {
+					if (linkKind === null) return `• ${tenant} : aucune`;
+					const active = `• ${tenant} : active (${ACCOUNT_KINDS[linkKind]})`;
+					return receivesEvents ? active : `${active}, sans réception des messages Teams`;
+				})
+			].join('\n');
+		case 'unlinked':
+			return `${notice.tenants.length > 1 ? 'Liaisons supprimées' : 'Liaison supprimée'} : ${notice.tenants.join(', ')}.`;
+		case 'noLink':
+			return notice.tenant === null
+				? 'Vous n’avez aucune liaison.'
+				: `Vous n’avez pas de liaison avec ${notice.tenant}.`;
+		case 'unknownTenant':
+			return `Aucun de vos tenants ne porte ce nom. Vos tenants : ${notice.tenants.join(', ')}.`;
+		case 'linked':
+			return `Liaison établie avec ${notice.tenant} : la passerelle agit dans Teams par votre ${ACCOUNT_KINDS[notice.linkKind]} ${notice.email}.`;
+		case 'cannotReceiveEvents':
+			return `${notice.tenant} : ce compte Teams ne permet pas de recevoir les messages Teams ; ils n’arriveront pas dans Twake Chat.`;
+	}
+}
+
+// A notice read back from the database is checked like any external data.
+export function parseNotice(value: unknown): Notice | null {
+	const parsed = noticeSchema.safeParse(value);
+	return parsed.success ? parsed.data : null;
+}

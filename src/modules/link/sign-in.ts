@@ -1,0 +1,230 @@
+import { and, eq, lt } from 'drizzle-orm';
+import type { FastifyInstance } from 'fastify';
+
+import type { Tenant } from '../../config.js';
+import { enqueueHomeserverAction } from '../../homeserver/outbox.js';
+import { hashToken, makeRandomToken, type SecretBox } from '../../infra/crypto.js';
+import type { DatabaseHandle } from '../../infra/db.js';
+import { reportError } from '../../infra/errors.js';
+import type { Logger } from '../../infra/logger.js';
+import { makeUrlUnder } from '../../infra/url.js';
+import type { LinkKind } from '../../notices.js';
+import { makeCodeChallenge, type TeamsAdapter } from '../../product/port.js';
+import { addSubscription } from '../subscription/subscriptions.js';
+import { findTenantById, type Allowlist } from './allowlist.js';
+import {
+	describeCallbackOutcome,
+	describeLinkedUrl,
+	sendPage,
+	SIGN_IN_FAILED,
+	UNKNOWN_SIGN_IN_URL,
+	type CallbackOutcomeKind
+} from './pages.js';
+import { sealRefreshToken } from './refresh-token.js';
+import { links, pendingSignIns, signInUrls } from './schema.js';
+
+export interface SignInRoutesDeps {
+	readonly database: DatabaseHandle;
+	readonly adapter: TeamsAdapter;
+	readonly allowlist: Allowlist;
+	readonly secretBox: SecretBox;
+	readonly logger: Logger;
+	readonly publicUrl: string;
+	readonly twakeChatUrl: string;
+	readonly signInTimeoutMs: number;
+	// A link made queued its confirmation in the homeserver outbox, and its subscription for the
+	// subscription manager.
+	readonly onLinked: () => void;
+}
+
+// The sign-in, as browsers reach it: a sign-in URL opens a sign-in at its tenant, with a state of
+// its own for each visit; the callback makes the link. A failure is reported, and its page says so
+// rather than Fastify's, which would show the error's message.
+export function registerSignInRoutes(app: FastifyInstance, deps: SignInRoutesDeps): void {
+	const redirectUri = makeRedirectUri(deps.publicUrl);
+
+	app.get('/signin/callback', async (request, reply) => {
+		try {
+			const query = new URL(request.url, 'http://bridge').searchParams;
+			const outcome = await completeSignIn(deps, redirectUri, query);
+			deps.logger.info(
+				{ tenantId: outcome.tenantId, linkId: outcome.linkId, outcome: outcome.kind },
+				'sign-in callback'
+			);
+			const page = describeCallbackOutcome(outcome.kind, outcome.tenantName, deps.twakeChatUrl);
+			return await sendPage(reply, page);
+		} catch (error: unknown) {
+			reportError(deps.logger, error, { requestId: request.id }, 'sign-in callback failed');
+			return sendPage(reply, SIGN_IN_FAILED);
+		}
+	});
+
+	app.get<{ Params: { token: string } }>('/signin/:token', async (request, reply) => {
+		try {
+			const started = await startSignIn(deps, redirectUri, request.params.token);
+			switch (started.kind) {
+				case 'unknown url':
+					return await sendPage(reply, UNKNOWN_SIGN_IN_URL);
+				case 'tenant linked':
+					return await sendPage(reply, describeLinkedUrl(started.tenant.name));
+				case 'started':
+					deps.logger.info({ tenantId: started.tenant.id }, 'sign-in started');
+					return reply
+						.headers({ 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' })
+						.redirect(started.authorizeUrl, 302);
+			}
+		} catch (error: unknown) {
+			reportError(deps.logger, error, { requestId: request.id }, 'sign-in start failed');
+			return sendPage(reply, SIGN_IN_FAILED);
+		}
+	});
+}
+
+type StartOutcome =
+	| { readonly kind: 'unknown url' }
+	| { readonly kind: 'tenant linked'; readonly tenant: Tenant }
+	| { readonly kind: 'started'; readonly tenant: Tenant; readonly authorizeUrl: string };
+
+// Opens a sign-in at the URL's tenant, with a state and a PKCE verifier of its own, unless the URL
+// is unknown, its account or tenant left the allowlist, or the tenant is linked.
+async function startSignIn(
+	deps: SignInRoutesDeps,
+	redirectUri: string,
+	token: string
+): Promise<StartOutcome> {
+	const { db } = deps.database;
+	const [url] = await db
+		.select()
+		.from(signInUrls)
+		.where(eq(signInUrls.tokenHash, hashToken(token)))
+		.limit(1);
+	if (url === undefined) return { kind: 'unknown url' };
+	const user = deps.allowlist.findUser(url.matrixUserId);
+	const tenant = user === null ? null : findTenantById(user, url.tenantId);
+	if (user === null || tenant === null) return { kind: 'unknown url' };
+	const [linked] = await db
+		.select({ id: links.id })
+		.from(links)
+		.where(and(eq(links.matrixUserId, user.matrixUserId), eq(links.tenantId, tenant.id)))
+		.limit(1);
+	if (linked !== undefined) return { kind: 'tenant linked', tenant };
+	const state = makeRandomToken();
+	const codeVerifier = makeRandomToken();
+	const stateHash = hashToken(state);
+	const sealed = deps.secretBox.seal(codeVerifier, makeVerifierContext(stateHash));
+	await db.transaction(async (tx) => {
+		await tx.delete(pendingSignIns).where(lt(pendingSignIns.expiresAt, new Date()));
+		await tx.insert(pendingSignIns).values({
+			stateHash,
+			matrixUserId: user.matrixUserId,
+			tenantId: tenant.id,
+			roomId: url.roomId,
+			codeVerifier: sealed.ciphertext,
+			keyId: sealed.keyId,
+			expiresAt: new Date(Date.now() + deps.signInTimeoutMs)
+		});
+	});
+	return {
+		kind: 'started',
+		tenant,
+		authorizeUrl: deps.adapter.makeAuthorizeUrl({
+			tenantId: tenant.id,
+			state,
+			codeChallenge: makeCodeChallenge(codeVerifier),
+			loginHint: user.email,
+			redirectUri
+		})
+	};
+}
+
+interface CallbackOutcome {
+	readonly kind: CallbackOutcomeKind;
+	readonly tenantId: string | null;
+	readonly tenantName: string | null;
+	readonly linkId: string | null;
+}
+
+// Takes the visit's state, once, then links the account that signed in if it is the one the
+// allowlist expects in the URL's tenant. Any other account's tokens are dropped.
+async function completeSignIn(
+	deps: SignInRoutesDeps,
+	redirectUri: string,
+	query: URLSearchParams
+): Promise<CallbackOutcome> {
+	const { db } = deps.database;
+	const stateHash = hashToken(query.get('state') ?? '');
+	const [pending] = await db
+		.delete(pendingSignIns)
+		.where(eq(pendingSignIns.stateHash, stateHash))
+		.returning();
+	const codeVerifier =
+		pending === undefined || pending.expiresAt.getTime() < Date.now()
+			? null
+			: deps.secretBox.open(
+					{ ciphertext: pending.codeVerifier, keyId: pending.keyId },
+					makeVerifierContext(stateHash)
+				);
+	if (pending === undefined || codeVerifier === null) return makeOutcome('expired');
+	const user = deps.allowlist.findUser(pending.matrixUserId);
+	const tenant = user === null ? null : findTenantById(user, pending.tenantId);
+	if (user === null || tenant === null) return makeOutcome('not on allowlist');
+	const code = query.get('code');
+	if (code === null || query.has('error')) return makeOutcome('not completed', tenant);
+	const connected = await deps.adapter.connect({
+		tenantId: tenant.id,
+		code,
+		codeVerifier,
+		redirectUri
+	});
+	if (!connected.ok) return makeOutcome('not confirmed', tenant);
+	const { account, refreshToken } = connected.value;
+	if (account.tenantId !== tenant.id) return makeOutcome('other tenant', tenant);
+	if (account.email.toLowerCase() !== user.email.toLowerCase()) {
+		return makeOutcome('other account', tenant);
+	}
+	const kind: LinkKind = account.type === 'Guest' ? 'guest' : 'licensed';
+	const sealed = sealRefreshToken(
+		deps.secretBox,
+		{ matrixUserId: user.matrixUserId, tenantId: tenant.id },
+		refreshToken
+	);
+	const linkId = await db.transaction(async (tx) => {
+		const [link] = await tx
+			.insert(links)
+			.values({
+				matrixUserId: user.matrixUserId,
+				tenantId: tenant.id,
+				kind,
+				teamsUserId: account.id,
+				refreshToken: sealed.ciphertext,
+				keyId: sealed.keyId,
+				roomId: pending.roomId
+			})
+			.onConflictDoNothing()
+			.returning({ id: links.id });
+		if (link === undefined) return null;
+		await addSubscription(tx, link.id);
+		await enqueueHomeserverAction(tx, {
+			kind: 'notice',
+			roomId: pending.roomId,
+			notice: { kind: 'linked', tenant: tenant.name, linkKind: kind, email: account.email }
+		});
+		return link.id;
+	});
+	if (linkId === null) return makeOutcome('already linked', tenant);
+	deps.onLinked();
+	return { ...makeOutcome('linked', tenant), linkId };
+}
+
+function makeOutcome(kind: CallbackOutcomeKind, tenant: Tenant | null = null): CallbackOutcome {
+	return { kind, tenantId: tenant?.id ?? null, tenantName: tenant?.name ?? null, linkId: null };
+}
+
+export function makeRedirectUri(publicUrl: string): string {
+	return makeUrlUnder(publicUrl, 'signin/callback').toString();
+}
+
+// A verifier opens only for the state it was sealed with.
+function makeVerifierContext(stateHash: string): string {
+	return `code-verifier:${stateHash}`;
+}

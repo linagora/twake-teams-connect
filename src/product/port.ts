@@ -1,0 +1,274 @@
+import { createHash } from 'node:crypto';
+
+import { makeUrlUnder } from '../infra/url.js';
+
+// The TeamsAdapter, the brief's product port: what the bridge asks of Microsoft Teams. Two
+// adapters implement it: the simulator, and Graph (#19).
+
+// The delegated permissions the bridge asks for at sign-in, and no other.
+export const SIGN_IN_SCOPES = [
+	'User.Read',
+	'offline_access',
+	'Chat.Read',
+	'ChatMessage.Send',
+	'Chat.Create',
+	'ChatMember.ReadWrite'
+] as const;
+
+// The operations an adapter may lack for a link. Each answers UNSUPPORTED when it does, never a
+// simulated success.
+export const CAPABILITIES = [
+	'sendMessage',
+	'receiveEvents',
+	'resolveIdentity',
+	'createChat',
+	'listMembers',
+	'addMember',
+	'removeMember'
+] as const;
+
+export type Capability = (typeof CAPABILITIES)[number];
+
+export type TeamsUserType = 'Member' | 'Guest';
+
+// The Teams account a sign-in gave, with the email address it carries.
+export interface TeamsAccount {
+	readonly id: string;
+	readonly tenantId: string;
+	readonly type: TeamsUserType;
+	readonly email: string;
+}
+
+export interface SignInRequest {
+	readonly tenantId: string;
+	readonly state: string;
+	readonly codeChallenge: string;
+	readonly loginHint: string;
+	readonly redirectUri: string;
+}
+
+export interface CompletedSignIn {
+	readonly tenantId: string;
+	readonly code: string;
+	readonly codeVerifier: string;
+	readonly redirectUri: string;
+}
+
+export interface Connection {
+	readonly account: TeamsAccount;
+	readonly refreshToken: string;
+}
+
+export interface LinkedAccount {
+	readonly tenantId: string;
+	readonly teamsUserId: string;
+}
+
+// A link's access token, which stays in memory.
+export interface LinkAccess extends LinkedAccount {
+	readonly accessToken: string;
+}
+
+// The refresh token replaces the one the refresh used: the bridge stores it before it uses the
+// access token.
+export interface RefreshedAccess {
+	readonly access: LinkAccess;
+	readonly refreshToken: string;
+}
+
+// Where Microsoft posts a subscription's change notifications and lifecycle events. It validates
+// both before it creates or renews the subscription.
+export interface NotificationUrls {
+	readonly notificationUrl: string;
+	readonly lifecycleNotificationUrl: string;
+}
+
+// A change notification subscription to the chat messages of a link's account, without resource
+// data.
+export interface SubscriptionRequest extends NotificationUrls {
+	readonly clientState: string;
+	readonly expiresAt: Date;
+}
+
+export interface Subscription {
+	readonly id: string;
+	readonly expiresAt: Date;
+}
+
+// The change types a subscription asks for: a chat message's creation, edit and deletion.
+export const CHANGE_TYPES = ['created', 'updated', 'deleted'] as const;
+
+export type ChangeType = (typeof CHANGE_TYPES)[number];
+
+// The lifecycle events Microsoft sends about a subscription to Teams chat messages.
+export const LIFECYCLE_EVENTS = ['reauthorizationRequired', 'subscriptionRemoved'] as const;
+
+export type LifecycleEvent = (typeof LIFECYCLE_EVENTS)[number];
+
+export function isLifecycleEvent(event: string): event is LifecycleEvent {
+	return (LIFECYCLE_EVENTS as readonly string[]).includes(event);
+}
+
+// The Teams chats the bridge reads: 1:1 and group chats. Graph also accepts a group of two members
+// (feasibility study, §8.4), so only the type tells a 1:1 apart.
+export const CHAT_TYPES = ['oneOnOne', 'group'] as const;
+
+export type ChatType = (typeof CHAT_TYPES)[number];
+
+export function isChatType(chatType: string): chatType is ChatType {
+	return (CHAT_TYPES as readonly string[]).includes(chatType);
+}
+
+export interface TeamsUser {
+	readonly tenantId: string;
+	readonly teamsUserId: string;
+}
+
+// Tenant and Entra object ids are GUIDs, whatever their case.
+export function isSameTeamsUser(one: TeamsUser, other: TeamsUser): boolean {
+	return (
+		one.tenantId.toLowerCase() === other.tenantId.toLowerCase() &&
+		one.teamsUserId.toLowerCase() === other.teamsUserId.toLowerCase()
+	);
+}
+
+export interface ChatMember extends TeamsUser {
+	readonly displayName: string;
+}
+
+export interface ChatMembers {
+	readonly chatType: ChatType;
+	readonly members: readonly ChatMember[];
+}
+
+// HTML for what the Teams client writes, text for what Graph sends without a content type
+// (feasibility study, §8.4).
+export interface MessageBody {
+	readonly contentType: 'html' | 'text';
+	readonly content: string;
+}
+
+// A chat message as Teams stores it. A system event, such as a chat's creation or a member added,
+// comes like a message, without a sender and with an eventDetail (feasibility study, §8.4).
+export interface TeamsMessage {
+	readonly id: string;
+	readonly chatId: string;
+	readonly sender: TeamsUser | null;
+	readonly isSystemEvent: boolean;
+	readonly body: MessageBody;
+}
+
+// The id Teams gave a message the bridge sent. Graph notifies that message too (feasibility study,
+// §8.4): the bridge tells its own sends apart by this id.
+export interface SentMessage {
+	readonly id: string;
+}
+
+// A chat as a link's chat list shows it, with the time its last message came. That last message
+// may be a system event or a deleted message, as Graph's preview of it (List chats, updated
+// 2026-04-13, read 2026-12-05).
+export interface ChatActivity {
+	readonly chatId: string;
+	readonly lastMessageAt: Date;
+}
+
+// A message as a chat's message list gives it, with when Teams last modified it: its creation, or
+// a change since, "including when a reaction is added or removed" (chatMessage, updated
+// 2026-08-05, read 2026-12-05).
+export interface ListedMessage extends TeamsMessage {
+	readonly lastModifiedAt: Date;
+}
+
+// A period of time without its two ends, as Graph's gt and lt take them on a message's last
+// modification (List messages in a chat, updated 2025-07-23, read 2026-12-05).
+export interface Period {
+	readonly after: Date;
+	readonly before: Date;
+}
+
+// NOT_FOUND: what the operation names, such as a subscription, no longer exists, or the link's
+// account does not see it, such as a chat it is not in when it lists the chat's members.
+export type AdapterFailure = 'REFUSED' | 'UNSUPPORTED' | 'NOT_FOUND';
+
+export type AdapterResult<T> =
+	| { readonly ok: true; readonly value: T }
+	| { readonly ok: false; readonly failure: AdapterFailure };
+
+export interface TeamsAdapter {
+	// The address of the tenant's sign-in page for this authorization code request.
+	makeAuthorizeUrl(request: SignInRequest): string;
+	// Redeems the code of a completed sign-in and reads the account that signed in.
+	connect(signIn: CompletedSignIn): Promise<AdapterResult<Connection>>;
+	refreshAccess(link: LinkedAccount, refreshToken: string): Promise<AdapterResult<RefreshedAccess>>;
+	listCapabilities(link: LinkedAccount): Promise<AdapterResult<readonly Capability[]>>;
+	// sendMessage: a message from the link's account in the chat, as plain text.
+	sendMessage(
+		access: LinkAccess,
+		chatId: string,
+		text: string
+	): Promise<AdapterResult<SentMessage>>;
+	// receiveEvents: the subscription operations.
+	createSubscription(
+		access: LinkAccess,
+		request: SubscriptionRequest
+	): Promise<AdapterResult<Subscription>>;
+	renewSubscription(
+		access: LinkAccess,
+		subscriptionId: string,
+		expiresAt: Date
+	): Promise<AdapterResult<Subscription>>;
+	deleteSubscription(access: LinkAccess, subscriptionId: string): Promise<AdapterResult<null>>;
+	// receiveEvents: the message a notification names, read with the access of a link whose account
+	// is in the chat.
+	readMessage(
+		access: LinkAccess,
+		chatId: string,
+		messageId: string
+	): Promise<AdapterResult<TeamsMessage>>;
+	listMembers(access: LinkAccess, chatId: string): Promise<AdapterResult<ChatMembers>>;
+	// receiveEvents: the catch-up read, when notifications may have been lost (#8) and when a link
+	// starts (#38). The link's chats, of any type, whose last message came after the date, newest
+	// first.
+	listChatsSince(access: LinkAccess, since: Date): Promise<AdapterResult<readonly ChatActivity[]>>;
+	// receiveEvents: the chat's messages last modified within the period, oldest modification
+	// first, system events included and deleted messages left out (#11 settles what a deletion
+	// gives).
+	listMessagesModified(
+		access: LinkAccess,
+		chatId: string,
+		period: Period
+	): Promise<AdapterResult<readonly ListedMessage[]>>;
+	// Whether the adapter reaches Microsoft, whatever the state of each link: readiness depends on it.
+	isHealthy(): Promise<boolean>;
+}
+
+// The authorization endpoint's address and parameters under the OAuth 2.0 authorization code flow
+// with PKCE (RFC 7636), at the given authority. The Graph adapter's contract run (#19) checks them
+// against the Microsoft identity platform.
+export function makeAuthorizeUrlAt(
+	authority: string,
+	clientId: string,
+	request: SignInRequest
+): string {
+	const url = makeUrlUnder(
+		authority,
+		`${encodeURIComponent(request.tenantId)}/oauth2/v2.0/authorize`
+	);
+	url.search = new URLSearchParams({
+		client_id: clientId,
+		response_type: 'code',
+		redirect_uri: request.redirectUri,
+		response_mode: 'query',
+		scope: SIGN_IN_SCOPES.join(' '),
+		state: request.state,
+		code_challenge: request.codeChallenge,
+		code_challenge_method: 'S256',
+		login_hint: request.loginHint
+	}).toString();
+	return url.toString();
+}
+
+// The S256 code challenge of a PKCE verifier (RFC 7636).
+export function makeCodeChallenge(codeVerifier: string): string {
+	return createHash('sha256').update(codeVerifier).digest('base64url');
+}

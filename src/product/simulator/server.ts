@@ -1,0 +1,258 @@
+import { fastify, type FastifyInstance, type FastifyReply } from 'fastify';
+import { z } from 'zod';
+
+import { escapeHtml } from '../../infra/html.js';
+import { CAPABILITIES, CHAT_TYPES, LIFECYCLE_EVENTS, type MessageBody } from '../port.js';
+import type { PostedMessage, SimulatedChats, SimulatedMessage } from './chats.js';
+import type { SimulatedGraph, SimulatedSubscription } from './graph.js';
+import type { SimulatedMicrosoft } from './microsoft.js';
+
+const newUser = z.object({
+	email: z.email(),
+	type: z.enum(['Member', 'Guest']),
+	displayName: z.string().min(1).max(256).optional(),
+	lacks: z.array(z.enum(CAPABILITIES)).default([])
+});
+const newChat = z.object({
+	chatType: z.enum(CHAT_TYPES),
+	members: z.array(z.string().min(1)).min(2)
+});
+const newMessage = z.object({ from: z.string().min(1), content: z.string().min(1) });
+const systemEvent = z.object({ eventDetail: z.string().min(1) });
+const health = z.object({ healthy: z.boolean() });
+const delay = z.object({ ms: z.number().int().min(0) });
+const notification = z.object({ clientState: z.string().nullable().default(null) });
+const lifecycle = z.object({ event: z.enum(LIFECYCLE_EVENTS) });
+
+// A subscription as tests see it: the number of distinct access tokens shows whether each renewal
+// came with a fresh one.
+export interface SubscriptionView extends Omit<SimulatedSubscription, 'accessTokens'> {
+	readonly accessTokenCount: number;
+}
+
+// The simulator's HTTP side, on a port of its own: the sign-in pages browsers reach, and the
+// control surface tests and developers drive. It serves only the simulator.
+export function makeSimulatorServer(
+	microsoft: SimulatedMicrosoft,
+	graph: SimulatedGraph,
+	chats: SimulatedChats
+): FastifyInstance {
+	const app = fastify({ logger: false });
+
+	app.get<{ Params: { tenantId: string } }>(
+		'/:tenantId/oauth2/v2.0/authorize',
+		async (request, reply) => {
+			const { tenantId } = request.params;
+			const query = readQuery(request.url);
+			const problem = microsoft.findRequestProblem(tenantId, query);
+			const tenant = microsoft.findTenant(tenantId);
+			if (problem !== null || tenant === null) {
+				return sendHtml(reply, 400, `<p>${escapeHtml(problem ?? 'unknown tenant')}</p>`);
+			}
+			const hidden = [...query]
+				.filter(([name]) => name !== 'login_hint')
+				.map(([name, value]) => makeInputHtml('hidden', name, value));
+			return sendHtml(
+				reply,
+				200,
+				[
+					`<h1>Sign in to ${escapeHtml(tenant.name)}</h1>`,
+					'<form method="get" action="login">',
+					makeInputHtml('email', 'login', query.get('login_hint') ?? ''),
+					...hidden,
+					'<button type="submit">Sign in</button>',
+					'</form>'
+				].join('\n')
+			);
+		}
+	);
+
+	app.get<{ Params: { tenantId: string } }>(
+		'/:tenantId/oauth2/v2.0/login',
+		async (request, reply) => {
+			const query = readQuery(request.url);
+			const outcome = microsoft.signIn(request.params.tenantId, query, query.get('login') ?? '');
+			if (!outcome.ok) return sendHtml(reply, 400, `<p>${escapeHtml(outcome.problem)}</p>`);
+			return reply.redirect(outcome.redirectTo, 302);
+		}
+	);
+
+	app.post<{ Params: { tenantId: string } }>(
+		'/_control/tenants/:tenantId/users',
+		async (request, reply) => {
+			const parsed = newUser.safeParse(request.body);
+			if (!parsed.success) return reply.code(400).send({ error: 'Expected an email and a type' });
+			const { displayName, ...rest } = parsed.data;
+			const user = microsoft.addUser(request.params.tenantId, {
+				...rest,
+				displayName: displayName ?? rest.email.split('@')[0] ?? rest.email
+			});
+			if (user === null) return reply.code(404).send({ error: 'Unknown tenant' });
+			return reply.code(201).send({ id: user.id });
+		}
+	);
+
+	app.put('/_control/health', async (request, reply) => {
+		const parsed = health.safeParse(request.body);
+		if (!parsed.success) return reply.code(400).send({ error: 'Expected healthy' });
+		microsoft.setHealthy(parsed.data.healthy);
+		return reply.code(204).send();
+	});
+
+	app.put('/_control/delay', async (request, reply) => {
+		const parsed = delay.safeParse(request.body);
+		if (!parsed.success) return reply.code(400).send({ error: 'Expected ms' });
+		microsoft.setDelay(parsed.data.ms);
+		return reply.code(204).send();
+	});
+
+	app.get('/_control/tokens', async () => ({
+		tokens: [...microsoft.listIssuedTokens(), ...graph.listValidationTokens()]
+	}));
+
+	app.get('/_control/subscriptions', async () => ({
+		subscriptions: graph.listSubscriptions().map(makeSubscriptionView)
+	}));
+
+	app.post<{ Params: { id: string } }>(
+		'/_control/subscriptions/:id/notifications',
+		async (request, reply) => {
+			const parsed = notification.safeParse(request.body ?? {});
+			if (!parsed.success) return reply.code(400).send({ error: 'Expected a client state' });
+			const delivery = await graph.notify(request.params.id, parsed.data.clientState);
+			if (delivery === null) return reply.code(404).send({ error: 'Unknown subscription' });
+			return delivery;
+		}
+	);
+
+	app.post<{ Params: { id: string } }>(
+		'/_control/subscriptions/:id/lifecycle',
+		async (request, reply) => {
+			const parsed = lifecycle.safeParse(request.body);
+			if (!parsed.success) return reply.code(400).send({ error: 'Expected an event' });
+			const delivery = await graph.sendLifecycleEvent(request.params.id, parsed.data.event);
+			if (delivery === null) return reply.code(404).send({ error: 'Unknown subscription' });
+			return delivery;
+		}
+	);
+
+	app.delete<{ Params: { id: string } }>('/_control/subscriptions/:id', async (request, reply) => {
+		if (!graph.forgetSubscription(request.params.id)) {
+			return reply.code(404).send({ error: 'Unknown subscription' });
+		}
+		return reply.code(204).send();
+	});
+
+	app.post('/_control/chats', async (request, reply) => {
+		const parsed = newChat.safeParse(request.body);
+		if (!parsed.success) return reply.code(400).send({ error: 'Expected a chat type and members' });
+		const created = await chats.createChat(parsed.data.chatType, parsed.data.members);
+		if (created === null) {
+			return reply
+				.code(400)
+				.send({ error: 'Unknown or repeated members, or a 1:1 of other than two' });
+		}
+		return reply.code(201).send({ id: created.chat.id, ...makePostedView(created.creation) });
+	});
+
+	app.post<{ Params: { chatId: string } }>(
+		'/_control/chats/:chatId/messages',
+		async (request, reply) => {
+			const parsed = newMessage.safeParse(request.body);
+			if (!parsed.success)
+				return reply.code(400).send({ error: 'Expected a sender and a content' });
+			const posted = await chats.postMessage(
+				request.params.chatId,
+				parsed.data.from,
+				parsed.data.content
+			);
+			if (posted === null) return reply.code(404).send({ error: 'Unknown chat or sender' });
+			return reply.code(201).send(makePostedView(posted));
+		}
+	);
+
+	app.get<{ Params: { chatId: string } }>(
+		'/_control/chats/:chatId/messages',
+		async (request, reply) => {
+			const messages = chats.findChatMessages(request.params.chatId);
+			if (messages === null) return reply.code(404).send({ error: 'Unknown chat' });
+			return { messages: messages.map(makeMessageView) };
+		}
+	);
+
+	app.post<{ Params: { chatId: string } }>(
+		'/_control/chats/:chatId/events',
+		async (request, reply) => {
+			const parsed = systemEvent.safeParse(request.body);
+			if (!parsed.success) return reply.code(400).send({ error: 'Expected an event detail' });
+			const posted = await chats.postSystemEvent(request.params.chatId, parsed.data.eventDetail);
+			if (posted === null) return reply.code(404).send({ error: 'Unknown chat' });
+			return reply.code(201).send(makePostedView(posted));
+		}
+	);
+
+	app.post<{ Params: { chatId: string; messageId: string } }>(
+		'/_control/chats/:chatId/messages/:messageId/notifications',
+		async (request, reply) => {
+			const deliveries = await chats.repeatNotification(
+				request.params.chatId,
+				request.params.messageId
+			);
+			if (deliveries === null) return reply.code(404).send({ error: 'Unknown chat or message' });
+			return { deliveries };
+		}
+	);
+
+	app.get('/_control/reads', async () => ({ reads: chats.listReads() }));
+
+	return app;
+}
+
+// What tests learn of a message the simulator posted: its id, and how each notification of it went.
+function makePostedView(posted: PostedMessage): PostedView {
+	return { messageId: posted.message.id, deliveries: posted.deliveries };
+}
+
+interface PostedView {
+	readonly messageId: string;
+	readonly deliveries: PostedMessage['deliveries'];
+}
+
+// A chat's message as tests see it: who wrote it, and what it holds, without the writer's name.
+function makeMessageView(message: SimulatedMessage): MessageView {
+	return {
+		id: message.id,
+		fromId: message.from?.id ?? null,
+		body: message.body,
+		isSystemEvent: message.eventDetail !== null,
+		createdDateTime: message.createdAt.toISOString()
+	};
+}
+
+interface MessageView {
+	readonly id: string;
+	readonly fromId: string | null;
+	readonly body: MessageBody;
+	readonly isSystemEvent: boolean;
+	readonly createdDateTime: string;
+}
+
+function makeSubscriptionView(subscription: SimulatedSubscription): SubscriptionView {
+	const { accessTokens, ...rest } = subscription;
+	return { ...rest, accessTokenCount: new Set(accessTokens).size };
+}
+
+function readQuery(url: string): URLSearchParams {
+	return new URL(url, 'http://simulator').searchParams;
+}
+
+function makeInputHtml(type: string, name: string, value: string): string {
+	return `<input type="${type}" name="${escapeHtml(name)}" value="${escapeHtml(value)}">`;
+}
+
+async function sendHtml(reply: FastifyReply, status: number, body: string): Promise<FastifyReply> {
+	return reply
+		.code(status)
+		.type('text/html; charset=utf-8')
+		.send(`<!doctype html>\n<html lang="en">\n<meta charset="utf-8">\n${body}\n</html>\n`);
+}

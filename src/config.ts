@@ -1,0 +1,365 @@
+import { z } from 'zod';
+
+const LOG_LEVELS = ['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'] as const;
+export type LogLevel = (typeof LOG_LEVELS)[number];
+
+// The TeamsAdapter the bridge runs on. The setting has no default: a deployment that forgot it
+// would otherwise serve the simulator, whose control surface mints accounts.
+const TEAMS_ADAPTERS = ['simulator', 'graph'] as const;
+export type TeamsAdapterKind = (typeof TEAMS_ADAPTERS)[number];
+
+// An empty variable, as `.env.example` leaves them, means the setting is not set.
+export function setting<T extends z.ZodType>(schema: T): z.ZodPreprocess<T> {
+	return z.preprocess((value) => (value === '' ? undefined : value), schema);
+}
+
+const httpUrl = z.url({ protocol: /^https?$/, error: 'Not an http(s) URL' });
+const token = z.string().min(32, 'Shorter than 32 characters');
+const localpart = z.string().regex(/^[a-z0-9._=\-/]+$/, 'Not a Matrix localpart');
+export const port = z.coerce.number().int().min(1).max(65535);
+const encryptionKey = z
+	.string()
+	.regex(/^[A-Za-z0-9+/]+={0,2}$/, 'Not base64')
+	.transform((text) => Buffer.from(text, 'base64'))
+	.refine((key) => key.length === 32, 'Not 32 bytes');
+
+// A JSON setting: its problems name where they are in the document, never what it holds.
+export function jsonSetting<T extends z.ZodType>(
+	schema: T
+): z.ZodPipe<z.ZodPipe<z.ZodString, z.ZodTransform<unknown, string>>, T> {
+	return z
+		.string()
+		.transform((text, context): unknown => {
+			try {
+				return JSON.parse(text);
+			} catch {
+				context.addIssue({ code: 'custom', message: 'Not JSON' });
+				return z.NEVER;
+			}
+		})
+		.pipe(schema);
+}
+
+const tenantSchema = z.object({
+	// In lowercase, as Postgres gives a uuid back: the bridge matches the configured ids with the
+	// ones its store holds.
+	id: z.guid('Not a tenant id').transform((id) => id.toLowerCase()),
+	name: z.string().trim().min(1, 'No name'),
+	emailDomains: z
+		.array(z.string().regex(/^[a-z0-9-]+(\.[a-z0-9-]+)+$/i, 'Not a domain'))
+		.min(1, 'No email domain')
+});
+
+const tenantsSchema = z
+	.object({ home: tenantSchema, partners: z.array(tenantSchema).default([]) })
+	.refine((tenants) => isUnique(listTenants(tenants).map((tenant) => tenant.id)), {
+		error: 'Two tenants with the same id'
+	})
+	.refine((tenants) => isUnique(listTenants(tenants).map((tenant) => normalizeName(tenant.name))), {
+		error: 'Two tenants with the same name'
+	});
+
+const allowlistSchema = z
+	.array(
+		z.object({
+			matrixUserId: z.string().regex(/^@[^:\s]+:\S+$/, 'Not a Matrix user id'),
+			email: z.email('Not an email address'),
+			tenants: z.array(z.string()).min(1, 'No tenant')
+		})
+	)
+	.refine((entries) => isUnique(entries.map((entry) => entry.matrixUserId)), {
+		error: 'Two entries for the same Matrix account'
+	})
+	.refine((entries) => isUnique(entries.map((entry) => entry.email.toLowerCase())), {
+		error: 'Two entries with the same email address'
+	});
+
+// The tenants and the allowlist are checked together: an entry names tenants the other declares.
+const directorySchema = z
+	.object({
+		TENANTS: setting(jsonSetting(tenantsSchema)),
+		ALLOWLIST: setting(jsonSetting(allowlistSchema))
+	})
+	.transform(({ TENANTS, ALLOWLIST }, context) => {
+		const tenants = listTenants(TENANTS);
+		const allowlist = ALLOWLIST.map((entry, index) => {
+			const tenantIds = entry.tenants.map(
+				(name) => tenants.find((tenant) => normalizeName(tenant.name) === normalizeName(name))?.id
+			);
+			if (tenantIds.includes(undefined)) {
+				context.addIssue({
+					code: 'custom',
+					path: ['ALLOWLIST', index, 'tenants'],
+					message: 'Names an undeclared tenant'
+				});
+			}
+			return {
+				matrixUserId: entry.matrixUserId,
+				email: entry.email,
+				tenantIds: tenantIds.filter((id) => id !== undefined)
+			};
+		});
+		return { tenants: { home: TENANTS.home, partners: TENANTS.partners }, allowlist };
+	});
+
+const registrationShape = {
+	HOMESERVER_NAME: setting(z.string()),
+	APPSERVICE_ID: setting(z.string()),
+	APPSERVICE_URL: setting(httpUrl),
+	APPSERVICE_AS_TOKEN: setting(token),
+	APPSERVICE_HS_TOKEN: setting(token),
+	BOT_LOCALPART: setting(localpart.default('teamsbot')),
+	GHOST_LOCALPART_PREFIX: setting(localpart.default('teams_'))
+};
+
+const sentryShape = {
+	SENTRY_DSN: setting(z.url().optional()),
+	SENTRY_ENVIRONMENT: setting(z.string().optional()),
+	SENTRY_RELEASE: setting(z.string().optional())
+};
+
+const bridgeSchema = z
+	.object({
+		...registrationShape,
+		...sentryShape,
+		DATABASE_URL: setting(z.url({ protocol: /^postgres(ql)?$/, error: 'Not a postgres URL' })),
+		HOMESERVER_URL: setting(httpUrl),
+		HTTP_HOST: setting(z.string().default('0.0.0.0')),
+		HTTP_PORT: setting(port.default(8080)),
+		METRICS_PORT: setting(port.default(9464)),
+		LOG_LEVEL: setting(z.enum(LOG_LEVELS).default('info')),
+		SHUTDOWN_DEADLINE_MS: setting(z.coerce.number().int().positive().default(10_000)),
+		PUBLIC_URL: setting(httpUrl),
+		TWAKE_CHAT_URL: setting(httpUrl),
+		TEAMS_ADAPTER: setting(z.enum(TEAMS_ADAPTERS, 'Neither simulator nor graph')),
+		MICROSOFT_CLIENT_ID: setting(z.guid('Not a client id')),
+		MICROSOFT_CLIENT_SECRET: setting(z.string()),
+		TOKEN_ENCRYPTION_KEY: setting(encryptionKey),
+		SIGN_IN_TIMEOUT_SECONDS: setting(z.coerce.number().int().min(1).max(900).default(600)),
+		SIMULATOR_PORT: setting(port.default(8090)),
+		SIMULATOR_PUBLIC_URL: setting(httpUrl.default('http://localhost:8090')),
+		// Microsoft keeps a Teams chatMessage subscription between 45 minutes and three days
+		// (feasibility study, §4.4).
+		SUBSCRIPTION_LIFETIME_SECONDS: setting(
+			z.coerce
+				.number()
+				.int()
+				.min(45 * 60)
+				.max(3 * 24 * 60 * 60)
+				.default(24 * 60 * 60)
+		),
+		SUBSCRIPTION_RENEWAL_SECONDS: setting(
+			z.coerce
+				.number()
+				.int()
+				.min(1)
+				.default(45 * 60)
+		),
+		WORKER_STUCK_SECONDS: setting(z.coerce.number().int().min(1).default(120))
+	})
+	.refine((env) => env.HTTP_PORT !== env.METRICS_PORT, {
+		path: ['METRICS_PORT'],
+		error: 'Same as HTTP_PORT'
+	})
+	.refine((env) => env.SUBSCRIPTION_RENEWAL_SECONDS < env.SUBSCRIPTION_LIFETIME_SECONDS, {
+		path: ['SUBSCRIPTION_RENEWAL_SECONDS'],
+		error: 'Not shorter than SUBSCRIPTION_LIFETIME_SECONDS'
+	})
+	.refine((env) => ![env.HTTP_PORT, env.METRICS_PORT].includes(env.SIMULATOR_PORT), {
+		path: ['SIMULATOR_PORT'],
+		error: 'Same as HTTP_PORT or METRICS_PORT'
+	});
+
+export interface RegistrationSettings {
+	readonly homeserverName: string;
+	readonly appserviceId: string;
+	readonly appserviceUrl: string;
+	readonly asToken: string;
+	readonly hsToken: string;
+	readonly botLocalpart: string;
+	readonly ghostLocalpartPrefix: string;
+}
+
+export interface SentrySettings {
+	readonly dsn: string;
+	readonly environment: string | null;
+	readonly release: string | null;
+}
+
+export interface Tenant {
+	readonly id: string;
+	readonly name: string;
+	readonly emailDomains: readonly string[];
+}
+
+export interface Tenants {
+	readonly home: Tenant;
+	readonly partners: readonly Tenant[];
+}
+
+export function listTenants(tenants: Tenants): readonly Tenant[] {
+	return [tenants.home, ...tenants.partners];
+}
+
+// An internal user the bridge admin allows to link: their Matrix account, the address their
+// Teams accounts carry, and the tenants where they have one.
+export interface AllowlistEntry {
+	readonly matrixUserId: string;
+	readonly email: string;
+	readonly tenantIds: readonly string[];
+}
+
+export interface MicrosoftClient {
+	readonly clientId: string;
+	readonly clientSecret: string;
+}
+
+export interface SimulatorSettings {
+	readonly port: number;
+	readonly publicUrl: string;
+}
+
+export interface SubscriptionSettings {
+	readonly lifetimeMs: number;
+	readonly renewalMs: number;
+}
+
+export interface Config extends RegistrationSettings {
+	readonly databaseUrl: string;
+	readonly homeserverUrl: string;
+	readonly httpHost: string;
+	readonly httpPort: number;
+	readonly metricsPort: number;
+	readonly logLevel: LogLevel;
+	readonly shutdownDeadlineMs: number;
+	readonly sentry: SentrySettings | null;
+	// Where browsers and Microsoft reach the bridge: the sign-in URLs, the sign-in callback, and
+	// the notification and lifecycle URLs of the subscriptions.
+	readonly publicUrl: string;
+	readonly twakeChatUrl: string;
+	readonly teamsAdapter: TeamsAdapterKind;
+	readonly microsoft: MicrosoftClient;
+	readonly tokenEncryptionKey: Buffer;
+	readonly signInTimeoutMs: number;
+	readonly simulator: SimulatorSettings;
+	readonly subscriptions: SubscriptionSettings;
+	// How long a pass of a worker may run before live turns false.
+	readonly workerStuckMs: number;
+	readonly tenants: Tenants;
+	readonly allowlist: readonly AllowlistEntry[];
+}
+
+// A problem names the variable and what is wrong with it, never its value: some are secrets.
+export interface InvalidSetting {
+	readonly key: string;
+	readonly problem: string;
+}
+
+export type SettingsResult<T extends RegistrationSettings> =
+	| { readonly ok: true; readonly value: T }
+	| { readonly ok: false; readonly invalid: readonly InvalidSetting[] };
+
+export function loadConfig(env: NodeJS.ProcessEnv): SettingsResult<Config> {
+	const parsed = bridgeSchema.safeParse(env);
+	const directory = directorySchema.safeParse(env);
+	if (!parsed.success || !directory.success) {
+		return {
+			ok: false,
+			invalid: [
+				...(parsed.success ? [] : listInvalidSettings(env, parsed.error)),
+				...(directory.success ? [] : listInvalidSettings(env, directory.error))
+			]
+		};
+	}
+	const values = parsed.data;
+	return {
+		ok: true,
+		value: {
+			...toRegistrationSettings(values),
+			databaseUrl: values.DATABASE_URL,
+			homeserverUrl: values.HOMESERVER_URL,
+			httpHost: values.HTTP_HOST,
+			httpPort: values.HTTP_PORT,
+			metricsPort: values.METRICS_PORT,
+			logLevel: values.LOG_LEVEL,
+			shutdownDeadlineMs: values.SHUTDOWN_DEADLINE_MS,
+			sentry: toSentrySettings(values),
+			publicUrl: values.PUBLIC_URL,
+			twakeChatUrl: values.TWAKE_CHAT_URL,
+			teamsAdapter: values.TEAMS_ADAPTER,
+			microsoft: {
+				clientId: values.MICROSOFT_CLIENT_ID,
+				clientSecret: values.MICROSOFT_CLIENT_SECRET
+			},
+			tokenEncryptionKey: values.TOKEN_ENCRYPTION_KEY,
+			signInTimeoutMs: values.SIGN_IN_TIMEOUT_SECONDS * 1_000,
+			simulator: { port: values.SIMULATOR_PORT, publicUrl: values.SIMULATOR_PUBLIC_URL },
+			subscriptions: {
+				lifetimeMs: values.SUBSCRIPTION_LIFETIME_SECONDS * 1_000,
+				renewalMs: values.SUBSCRIPTION_RENEWAL_SECONDS * 1_000
+			},
+			workerStuckMs: values.WORKER_STUCK_SECONDS * 1_000,
+			tenants: directory.data.tenants,
+			allowlist: directory.data.allowlist
+		}
+	};
+}
+
+export function loadRegistrationSettings(
+	env: NodeJS.ProcessEnv
+): SettingsResult<RegistrationSettings> {
+	const parsed = z.object(registrationShape).safeParse(env);
+	if (!parsed.success) return { ok: false, invalid: listInvalidSettings(env, parsed.error) };
+	return { ok: true, value: toRegistrationSettings(parsed.data) };
+}
+
+// Sentry starts before the rest of the configuration is read; an invalid value leaves it off, and
+// the bridge then stops on the full list of invalid settings.
+export function loadSentrySettings(env: NodeJS.ProcessEnv): SentrySettings | null {
+	const parsed = z.object(sentryShape).safeParse(env);
+	return parsed.success ? toSentrySettings(parsed.data) : null;
+}
+
+type RegistrationValues = z.infer<z.ZodObject<typeof registrationShape>>;
+type SentryValues = z.infer<z.ZodObject<typeof sentryShape>>;
+
+function toRegistrationSettings(values: RegistrationValues): RegistrationSettings {
+	return {
+		homeserverName: values.HOMESERVER_NAME,
+		appserviceId: values.APPSERVICE_ID,
+		appserviceUrl: values.APPSERVICE_URL,
+		asToken: values.APPSERVICE_AS_TOKEN,
+		hsToken: values.APPSERVICE_HS_TOKEN,
+		botLocalpart: values.BOT_LOCALPART,
+		ghostLocalpartPrefix: values.GHOST_LOCALPART_PREFIX
+	};
+}
+
+function toSentrySettings(values: SentryValues): SentrySettings | null {
+	if (values.SENTRY_DSN === undefined) return null;
+	return {
+		dsn: values.SENTRY_DSN,
+		environment: values.SENTRY_ENVIRONMENT ?? null,
+		release: values.SENTRY_RELEASE ?? null
+	};
+}
+
+function listInvalidSettings(env: NodeJS.ProcessEnv, error: z.ZodError): InvalidSetting[] {
+	return error.issues.map((issue) => {
+		const [first, ...within] = issue.path;
+		const key = String(first);
+		const value = env[key];
+		if (value === undefined || value === '') return { key, problem: 'Missing' };
+		const where = within.length > 0 ? ` at ${within.map(String).join('.')}` : '';
+		return { key, problem: `${issue.message}${where}` };
+	});
+}
+
+function isUnique(values: readonly string[]): boolean {
+	return new Set(values).size === values.length;
+}
+
+// Tenant names are compared as people type them in commands.
+export function normalizeName(name: string): string {
+	return name.trim().toLowerCase();
+}

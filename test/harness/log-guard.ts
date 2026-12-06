@@ -1,0 +1,53 @@
+import { randomUUID } from 'node:crypto';
+
+const EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}/;
+
+export interface CapturedOutput {
+	readonly stdout: readonly string[];
+	readonly stderr: readonly string[];
+}
+
+// Logs carry ids only: a test registers the canaries it hides in bodies and secrets, and any
+// captured line holding one, or an email address, is a violation.
+export class LogGuard {
+	readonly #canaries: string[] = [];
+
+	makeCanary(): string {
+		return this.addCanary(`canary${randomUUID().replaceAll('-', '')}`);
+	}
+
+	get canaries(): readonly string[] {
+		return this.#canaries;
+	}
+
+	// A secret the bridge made, such as a token or a state, that a test came to see.
+	addCanary(secret: string): string {
+		if (secret.length < 16)
+			throw new Error('A canary shorter than 16 characters matches by chance');
+		this.#canaries.push(secret);
+		return secret;
+	}
+
+	findViolations(output: CapturedOutput): string[] {
+		const violations: string[] = [];
+		for (const line of [...output.stdout, ...output.stderr]) {
+			if (this.#canaries.some((canary) => line.includes(canary))) {
+				violations.push(`a canary in: ${line}`);
+			}
+			if (EMAIL.test(line)) violations.push(`an email address in: ${line}`);
+		}
+		for (const line of output.stdout) {
+			if (!isJsonObject(line)) violations.push(`not a JSON log line: ${line}`);
+		}
+		return violations;
+	}
+}
+
+function isJsonObject(line: string): boolean {
+	try {
+		const value: unknown = JSON.parse(line);
+		return typeof value === 'object' && value !== null && !Array.isArray(value);
+	} catch {
+		return false;
+	}
+}

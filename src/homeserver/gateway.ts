@@ -1,0 +1,213 @@
+import { Appservice, LogService } from '@vector-im/matrix-bot-sdk';
+import { z } from 'zod';
+
+import type { Config } from '../config.js';
+import { summarizeError, type LogIds } from '../infra/errors.js';
+import { roomEventSchema, type EventContent } from './events.js';
+import { makeRegistration } from './registration.js';
+
+const REQUEST_TIMEOUT_MS = 15_000;
+
+export interface HomeserverFailure {
+	// A transient failure may pass on a later try; a permanent one never will.
+	readonly kind: 'transient' | 'permanent';
+	readonly status: number | null;
+	readonly errcode: string | null;
+}
+
+export type HomeserverCallResult =
+	{ readonly ok: true } | { readonly ok: false; readonly failure: HomeserverFailure };
+
+export type HomeserverResult<T> =
+	| { readonly ok: true; readonly value: T }
+	| { readonly ok: false; readonly failure: HomeserverFailure };
+
+// A call that makes a room or an event: its id.
+export type HomeserverIdResult = HomeserverResult<string>;
+
+const roomCreated = z.object({ room_id: z.string() }).transform((answer) => answer.room_id);
+const eventSent = z.object({ event_id: z.string() }).transform((answer) => answer.event_id);
+const eventFetched = roomEventSchema.pick({ type: true, content: true });
+
+// The homeserver answered, but without the id the specification gives: the same call would get the
+// same answer.
+const UNEXPECTED_ANSWER: HomeserverFailure = { kind: 'permanent', status: null, errcode: null };
+
+// The outbound half of the homeserver gateway: every call the bridge makes to the homeserver. The
+// bridge bot makes those without a sender; a ghost, those that name it.
+export interface HomeserverGateway {
+	readonly botUserId: string;
+	isBridgeUser(userId: string): boolean;
+	joinRoom(roomId: string): Promise<HomeserverCallResult>;
+	leaveRoom(roomId: string): Promise<HomeserverCallResult>;
+	sendNotice(
+		roomId: string,
+		text: string,
+		matrixTransactionId: string
+	): Promise<HomeserverCallResult>;
+	// Registers the ghost unless it exists, and gives it the display name.
+	ensureGhost(ghostUserId: string, displayName: string): Promise<HomeserverCallResult>;
+	// A direct chat the ghost creates, inviting the user; its room id.
+	createDirectRoom(ghostUserId: string, inviteeUserId: string): Promise<HomeserverIdResult>;
+	// A text message the ghost sends; its event id.
+	sendText(
+		ghostUserId: string,
+		roomId: string,
+		text: string,
+		matrixTransactionId: string
+	): Promise<HomeserverIdResult>;
+	// A room event, read as the ghost, which must be in the room. Its content lives in memory only.
+	fetchEvent(
+		ghostUserId: string,
+		roomId: string,
+		eventId: string
+	): Promise<HomeserverResult<EventContent>>;
+	isTokenAccepted(): Promise<boolean>;
+}
+
+// A failed call's status and errcode, for the log line of what it failed.
+export function makeFailureIds(failure: HomeserverFailure, ids: LogIds): LogIds {
+	return { ...ids, status: failure.status ?? 'none', errcode: failure.errcode ?? 'none' };
+}
+
+export function makeHomeserverGateway(config: Config): HomeserverGateway {
+	silenceSdkLogs();
+	// The SDK's own HTTP listener never starts: Fastify receives the transactions, so that their
+	// ids commit with their effects. The SDK serves the calls to the homeserver only.
+	const appservice = new Appservice({
+		homeserverName: config.homeserverName,
+		homeserverUrl: config.homeserverUrl,
+		port: config.httpPort,
+		bindAddress: config.httpHost,
+		registration: makeRegistration(config)
+	});
+	const bot = appservice.botClient;
+
+	// A call that names a ghost is made in the ghost's name, with the application service's token.
+	const request = async (homeserverRequest: HomeserverRequest): Promise<HomeserverAnswer> => {
+		const { method, path, body, ghostUserId } = homeserverRequest;
+		const query = ghostUserId === null ? null : { user_id: ghostUserId };
+		try {
+			const answer: unknown = await bot.doRequest(method, path, query, body, REQUEST_TIMEOUT_MS);
+			return { ok: true, answer };
+		} catch (error: unknown) {
+			return { ok: false, failure: classifyFailure(error) };
+		}
+	};
+	const call = async (
+		method: HomeserverRequest['method'],
+		path: string,
+		body: object | null,
+		ghostUserId: string | null = null
+	): Promise<HomeserverCallResult> => {
+		const result = await request({ method, path, body, ghostUserId });
+		return result.ok ? { ok: true } : result;
+	};
+	const requestParsed = async <T extends string | EventContent>(
+		homeserverRequest: HomeserverRequest,
+		schema: z.ZodType<T>
+	): Promise<HomeserverResult<T>> => {
+		const result = await request(homeserverRequest);
+		if (!result.ok) return result;
+		const parsed = schema.safeParse(result.answer);
+		return parsed.success
+			? { ok: true, value: parsed.data }
+			: { ok: false, failure: UNEXPECTED_ANSWER };
+	};
+
+	const room = (roomId: string): string => `/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}`;
+	const send = (roomId: string, matrixTransactionId: string): string =>
+		`${room(roomId)}/send/m.room.message/${encodeURIComponent(matrixTransactionId)}`;
+
+	return {
+		botUserId: appservice.botUserId,
+		isBridgeUser: (userId) => appservice.isNamespacedUser(userId),
+		joinRoom: (roomId) => call('POST', `${room(roomId)}/join`, {}),
+		leaveRoom: (roomId) => call('POST', `${room(roomId)}/leave`, {}),
+		sendNotice: (roomId, text, matrixTransactionId) =>
+			call('PUT', send(roomId, matrixTransactionId), { msgtype: 'm.notice', body: text }),
+		ensureGhost: async (ghostUserId, displayName) => {
+			const registered = await call('POST', '/_matrix/client/v3/register', {
+				type: 'm.login.application_service',
+				username: getLocalpart(ghostUserId),
+				inhibit_login: true
+			});
+			if (!registered.ok && registered.failure.errcode !== 'M_USER_IN_USE') return registered;
+			return call(
+				'PUT',
+				`/_matrix/client/v3/profile/${encodeURIComponent(ghostUserId)}/displayname`,
+				{ displayname: displayName },
+				ghostUserId
+			);
+		},
+		createDirectRoom: (ghostUserId, inviteeUserId) =>
+			requestParsed(
+				{
+					method: 'POST',
+					path: '/_matrix/client/v3/createRoom',
+					body: { preset: 'private_chat', is_direct: true, invite: [inviteeUserId] },
+					ghostUserId
+				},
+				roomCreated
+			),
+		sendText: (ghostUserId, roomId, text, matrixTransactionId) =>
+			requestParsed(
+				{
+					method: 'PUT',
+					path: send(roomId, matrixTransactionId),
+					body: { msgtype: 'm.text', body: text },
+					ghostUserId
+				},
+				eventSent
+			),
+		fetchEvent: (ghostUserId, roomId, eventId) =>
+			requestParsed(
+				{
+					method: 'GET',
+					path: `${room(roomId)}/event/${encodeURIComponent(eventId)}`,
+					body: null,
+					ghostUserId
+				},
+				eventFetched
+			),
+		isTokenAccepted: async () => (await call('GET', '/_matrix/client/v3/account/whoami', null)).ok
+	};
+}
+
+interface HomeserverRequest {
+	readonly method: 'GET' | 'POST' | 'PUT';
+	readonly path: string;
+	readonly body: object | null;
+	// The ghost the call is made as, or null for the bridge bot.
+	readonly ghostUserId: string | null;
+}
+
+type HomeserverAnswer =
+	| { readonly ok: true; readonly answer: unknown }
+	| { readonly ok: false; readonly failure: HomeserverFailure };
+
+function getLocalpart(userId: string): string {
+	return userId.slice(1, userId.indexOf(':'));
+}
+
+function classifyFailure(error: unknown): HomeserverFailure {
+	const { status, errcode } = summarizeError(error);
+	// No status means the request did not complete. A 401 means the bridge's own token was
+	// refused, which a corrected deployment fixes, never the call itself.
+	const transient =
+		status === null || status === 401 || status === 408 || status === 429 || status >= 500;
+	return { kind: transient ? 'transient' : 'permanent', status, errcode };
+}
+
+// The SDK logs request and response bodies and user ids. The bridge logs each failure itself,
+// with ids only.
+function silenceSdkLogs(): void {
+	const discard = (): void => undefined;
+	LogService.setLogger({
+		info: discard,
+		warn: discard,
+		error: discard,
+		debug: discard,
+		trace: discard
+	});
+}

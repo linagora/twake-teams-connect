@@ -1,0 +1,293 @@
+import { execFile } from 'node:child_process';
+import { randomBytes, randomUUID } from 'node:crypto';
+import { createServer, type Server } from 'node:http';
+import { z } from 'zod';
+
+import { jsonSetting, port, setting } from '../../src/config.js';
+import { makeLogger } from '../../src/infra/logger.js';
+import { makeGraphAdapter } from '../../src/product/graph/adapter.js';
+import type {
+	ChatMember,
+	LinkAccess,
+	LinkedAccount,
+	TeamsAdapter,
+	TeamsUserType
+} from '../../src/product/port.js';
+import { makeReceiverUrls, startReceiver } from './receiver.js';
+import {
+	authorize,
+	connect,
+	describeTeamsAdapterContract,
+	type ContractAccount,
+	type ContractChat,
+	type ContractSignIn
+} from './teams-adapter.js';
+
+// The contract suite against Graph, run by hand with accounts of the test tenant, from the
+// settings docs/setup-m365.md lists. A person signs each account in when its sign-in page opens.
+
+const GRAPH_URL = 'https://graph.microsoft.com/v1.0';
+const SIGN_IN_TIMEOUT_MS = 5 * 60_000;
+
+const settingsSchema = z.object({
+	MICROSOFT_CLIENT_ID: setting(z.guid()),
+	MICROSOFT_CLIENT_SECRET: setting(z.string().min(1)),
+	CONTRACT_TENANT_ID: setting(z.guid()),
+	CONTRACT_GUEST_EMAIL: setting(z.email()),
+	CONTRACT_LICENSED_EMAIL: setting(z.email()),
+	CONTRACT_WRITER_EMAIL: setting(z.email()),
+	CONTRACT_RECEIVER_URL: setting(z.url({ protocol: /^https$/ })),
+	CONTRACT_RECEIVER_PORT: setting(port.optional()),
+	CONTRACT_CALLBACK_PORT: setting(port.default(8765)),
+	CONTRACT_BROWSER_COMMAND: setting(jsonSetting(z.array(z.string().min(1)).min(1)).optional())
+});
+
+const createdSchema = z.object({ id: z.string().min(1) });
+const messagesPageSchema = z.object({
+	value: z.array(z.object({ id: z.string(), eventDetail: z.unknown() })),
+	'@odata.nextLink': z.string().optional()
+});
+const displayNameSchema = z.object({ displayName: z.string() });
+const graphErrorSchema = z.object({ error: z.object({ code: z.string() }) });
+
+describeTeamsAdapterContract('Graph', async () => {
+	const settings = settingsSchema.parse(process.env);
+	const tenantId = settings.CONTRACT_TENANT_ID;
+	const makeAdapter = (clientSecret: string): TeamsAdapter =>
+		makeGraphAdapter({
+			client: { clientId: settings.MICROSOFT_CLIENT_ID, clientSecret },
+			logger: makeLogger('warn', process.stderr.fd)
+		});
+	const adapter = makeAdapter(settings.MICROSOFT_CLIENT_SECRET);
+	// The run starts its own receiver when given a port, for the public URL to reach.
+	const receiver =
+		settings.CONTRACT_RECEIVER_PORT === undefined
+			? null
+			: await startReceiver(settings.CONTRACT_RECEIVER_PORT);
+	const callbacks = await startCallbackServer(settings.CONTRACT_CALLBACK_PORT);
+	const signInTarget: ContractSignIn = {
+		adapter,
+		// The app registration holds http://localhost/signin/callback: Entra ignores the port of a
+		// localhost redirect URI (Redirect URI best practices, 2026-12-05).
+		redirectUri: `http://localhost:${settings.CONTRACT_CALLBACK_PORT}/signin/callback`,
+		signIn: async (url, email) => {
+			const state = new URL(url).searchParams.get('state');
+			if (state === null) throw new Error('The sign-in URL holds no state');
+			const redirect = callbacks.waitFor(state);
+			openSignInPage(settings.CONTRACT_BROWSER_COMMAND, url, email);
+			return redirect;
+		}
+	};
+	const writer = await signInWriter(signInTarget, {
+		tenantId,
+		email: settings.CONTRACT_WRITER_EMAIL,
+		type: 'Member'
+	});
+
+	return {
+		...signInTarget,
+		...makeReceiverUrls(settings.CONTRACT_RECEIVER_URL),
+		adapterWithWrongSecret: makeAdapter(randomBytes(32).toString('base64url')),
+		licensed: { tenantId, email: settings.CONTRACT_LICENSED_EMAIL, type: 'Member' },
+		guest: { tenantId, email: settings.CONTRACT_GUEST_EMAIL, type: 'Guest' },
+		withoutReceiveEvents: null,
+		withoutListMembers: null,
+		withoutSendMessage: null,
+		sendsMessages: false,
+		makeOneOnOneChat: (account, type) => makeOneOnOneChat(writer, account, type),
+		postAnotherMessage: async (chat) =>
+			postMessage(await writer.fetchAccess(), chat.chatId, `Hello again from ${randomUUID()}`),
+		close: async () => {
+			await callbacks.close();
+			await receiver?.close();
+		}
+	};
+});
+
+// A licensed account that stays on Teams: it plays the Teams user who opens the 1:1 chats and
+// writes in them.
+interface Writer {
+	readonly member: ChatMember;
+	fetchAccess(): Promise<LinkAccess>;
+}
+
+async function signInWriter(target: ContractSignIn, account: ContractAccount): Promise<Writer> {
+	const connected = await connect(
+		target.adapter,
+		target,
+		account,
+		await authorize(target, account)
+	);
+	if (!connected.ok) throw new Error(`The writer did not connect: ${connected.failure}`);
+	const link: LinkedAccount = {
+		tenantId: account.tenantId,
+		teamsUserId: connected.value.account.id
+	};
+	let refreshToken = connected.value.refreshToken;
+	const fetchAccess = async (): Promise<LinkAccess> => {
+		const refreshed = await target.adapter.refreshAccess(link, refreshToken);
+		if (!refreshed.ok) throw new Error(`The writer's refresh failed: ${refreshed.failure}`);
+		refreshToken = refreshed.value.refreshToken;
+		return refreshed.value.access;
+	};
+	const { displayName } = displayNameSchema.parse(
+		await fetchGraphJson(await fetchAccess(), 'GET', '/me?$select=displayName')
+	);
+	return { member: { ...link, displayName }, fetchAccess };
+}
+
+// The writer opens the 1:1 with the account and writes in it. "If a one-on-one chat already
+// exists, this operation returns the existing chat", and "In-tenant guest users must be assigned
+// the guest role" (Create chat, updated 2025-12-03, read 2026-12-05). Creating a chat leaves a
+// system event in it (feasibility study, §8.4): the oldest one of the chat.
+async function makeOneOnOneChat(
+	writer: Writer,
+	account: LinkedAccount,
+	type: TeamsUserType
+): Promise<ContractChat> {
+	const access = await writer.fetchAccess();
+	const toMember = (userId: string, role: 'owner' | 'guest'): object => ({
+		'@odata.type': '#microsoft.graph.aadUserConversationMember',
+		roles: [role],
+		'user@odata.bind': `${GRAPH_URL}/users('${userId}')`
+	});
+	const chat = createdSchema.parse(
+		await fetchGraphJson(access, 'POST', '/chats', {
+			chatType: 'oneOnOne',
+			members: [
+				toMember(writer.member.teamsUserId, 'owner'),
+				toMember(account.teamsUserId, type === 'Guest' ? 'guest' : 'owner')
+			]
+		})
+	);
+	const messageText = `Hello from ${randomUUID()}`;
+	const messageId = await postMessage(access, chat.id, messageText);
+	return {
+		chatId: chat.id,
+		other: writer.member,
+		messageId,
+		messageText,
+		systemEventId: await fetchOldestSystemEventId(
+			access,
+			`/chats/${encodeURIComponent(chat.id)}/messages?$top=50`
+		)
+	};
+}
+
+// The writer writes the text in the chat, in HTML as the Teams client does; the message's id.
+async function postMessage(access: LinkAccess, chatId: string, text: string): Promise<string> {
+	const posted = createdSchema.parse(
+		await fetchGraphJson(access, 'POST', `/chats/${encodeURIComponent(chatId)}/messages`, {
+			body: { contentType: 'html', content: `<p>${text}</p>` }
+		})
+	);
+	return posted.id;
+}
+
+// Graph lists a chat's messages newest first, page after page.
+async function fetchOldestSystemEventId(access: LinkAccess, firstPath: string): Promise<string> {
+	let found: string | null = null;
+	let next: string | null = `${GRAPH_URL}${firstPath}`;
+	while (next !== null) {
+		const page = messagesPageSchema.parse(await fetchGraphJson(access, 'GET', next));
+		const events = page.value.filter(
+			({ eventDetail }) => eventDetail !== null && eventDetail !== undefined
+		);
+		found = events.at(-1)?.id ?? found;
+		next = page['@odata.nextLink'] ?? null;
+	}
+	if (found === null) throw new Error('The chat holds no system event');
+	return found;
+}
+
+// A Graph call of the target's own, which throws on any failure: the contract checks the adapter,
+// not these calls. The error names Graph's code and request id, never what the answer holds.
+async function fetchGraphJson(
+	access: LinkAccess,
+	method: 'GET' | 'POST',
+	pathOrUrl: string,
+	body?: object
+): Promise<unknown> {
+	const url = pathOrUrl.startsWith(GRAPH_URL) ? pathOrUrl : `${GRAPH_URL}${pathOrUrl}`;
+	const response = await fetch(url, {
+		method,
+		headers: {
+			authorization: `Bearer ${access.accessToken}`,
+			...(body === undefined ? {} : { 'content-type': 'application/json' })
+		},
+		...(body === undefined ? {} : { body: JSON.stringify(body) })
+	});
+	const answer = parseJson(await response.text());
+	if (!response.ok) {
+		const code = graphErrorSchema.safeParse(answer).data?.error.code ?? 'without a code';
+		const requestId = response.headers.get('request-id') ?? 'none';
+		throw new Error(
+			`Graph answered ${method} with ${response.status} ${code}, request ${requestId}`
+		);
+	}
+	return answer;
+}
+
+function parseJson(text: string): unknown {
+	try {
+		return JSON.parse(text);
+	} catch {
+		return null;
+	}
+}
+
+interface CallbackServer {
+	// The redirect URI's address, with its query, once a sign-in with this state comes back.
+	waitFor(state: string): Promise<URL>;
+	close(): Promise<void>;
+}
+
+// Plays the bridge's sign-in callback for the run: the browser comes back to it from Microsoft.
+async function startCallbackServer(callbackPort: number): Promise<CallbackServer> {
+	const waiting = new Map<string, (url: URL) => void>();
+	const server: Server = createServer((request, response) => {
+		const url = new URL(request.url ?? '/', `http://localhost:${callbackPort}`);
+		const resolve = waiting.get(url.searchParams.get('state') ?? '');
+		if (url.pathname !== '/signin/callback' || resolve === undefined) {
+			response.writeHead(404).end();
+			return;
+		}
+		resolve(url);
+		response
+			.writeHead(200, { 'content-type': 'text/plain; charset=utf-8' })
+			.end('Sign-in received by the contract run: this tab can be closed.');
+	});
+	await new Promise<void>((resolve) => server.listen(callbackPort, '127.0.0.1', resolve));
+	return {
+		waitFor: (state) =>
+			new Promise<URL>((resolve, reject) => {
+				const timer = setTimeout(() => {
+					waiting.delete(state);
+					reject(new Error('No sign-in came back in time'));
+				}, SIGN_IN_TIMEOUT_MS);
+				waiting.set(state, (url) => {
+					clearTimeout(timer);
+					waiting.delete(state);
+					resolve(url);
+				});
+			}),
+		close: () =>
+			new Promise<void>((resolve, reject) => {
+				server.close((error) => (error === undefined ? resolve() : reject(error)));
+			})
+	};
+}
+
+// Opening a browser is best effort, so nothing to return: without one, the run prints the page's
+// address, and waits for the sign-in all the same.
+function openSignInPage(command: readonly string[] | undefined, url: string, email: string): void {
+	process.stderr.write(`Sign in as ${email}.\n`);
+	if (command === undefined) {
+		process.stderr.write(`${url}\n`);
+		return;
+	}
+	const [program = '', ...args] = command;
+	execFile(program, [...args, url], (error) => {
+		if (error !== null) process.stderr.write(`No browser opened: ${url}\n`);
+	});
+}

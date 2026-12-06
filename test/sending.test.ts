@@ -1,0 +1,399 @@
+import { randomUUID } from 'node:crypto';
+import { afterEach, describe, expect, it } from 'vitest';
+
+import { hideIssuedTokens, linkAccount } from './harness/linking.js';
+import { fetchMessageCount, fetchMetric, fetchNotificationCount } from './harness/metrics.js';
+import {
+	addTeamsUser,
+	linkGuestWithSubscription,
+	waitForInvite,
+	waitForMessages,
+	type TeamsUser
+} from './harness/portal-rooms.js';
+import { dumpDatabase } from './harness/postgres.js';
+import type { ChatMessage, CreatedChat } from './harness/simulator.js';
+import { isLive, useStack, type Stack } from './harness/stack.js';
+import { waitForSubscription, type LinkedGuest } from './harness/subscriptions.js';
+import { waitForValue, waitUntil } from './harness/wait.js';
+
+// Long enough for the inbox worker to meet the notification of a send before Teams answers it.
+const ANSWER_DELAY_MS = 1_500;
+// Short enough to wait for a stuck pass of the send queue.
+const STUCK_SECONDS = 1;
+// Graph's limits on posting a chat message are one a second per chat and per user, and 20 a second
+// for the app in a tenant; sends keep to about 83 % of each, the level Graph sustains (Throttling
+// limits, updated 2026-09-17, read 2026-11-13: feasibility study, §4.10).
+const CHAT_AND_LINK_SPACING_MS = 1_200;
+const TENANT_SPACING_MS = 60;
+
+interface MessageCounts {
+	readonly relayed: number;
+	readonly sent: number;
+	readonly failedSends: number;
+}
+
+// A 1:1 portal room the internal user joined, after the Teams user's first message.
+interface OpenPortalRoom {
+	readonly guest: LinkedGuest;
+	readonly teamsUser: TeamsUser;
+	readonly chat: CreatedChat;
+	readonly firstMessageId: string;
+	readonly roomId: string;
+	readonly ghostUserId: string;
+}
+
+describe('a message an internal user writes in a 1:1 portal room', () => {
+	const stack = useStack({
+		internalUsers: [
+			'alice',
+			'bob',
+			'carol',
+			'dave',
+			'erin',
+			'frank',
+			'gina',
+			'hugo',
+			'ivan',
+			'judy',
+			'kate',
+			'leo',
+			'mia'
+		],
+		env: { WORKER_STUCK_SECONDS: String(STUCK_SECONDS) }
+	});
+	// The tokens the bridge's refreshes got join the canaries before the logs of a test are checked.
+	afterEach(async () => {
+		await hideIssuedTokens(stack());
+	});
+
+	it("reaches the Teams chat once, as plain text, from the account of the sender's link, and the ghost's messages never go back", async () => {
+		const { metricsUrl } = stack().bridge;
+		const counts = await fetchMessageCounts(metricsUrl);
+		const guest = await linkGuestWithSubscription(stack(), 'alice');
+		const portal = await openPortalRoom(stack(), guest, 'Grace');
+		const word = stack().logGuard.makeCanary();
+		const text = `Bonjour <b>Grace</b> & ${word}\nà bientôt`;
+		const later = stack().logGuard.makeCanary();
+
+		await guest.user.matrix.sendText(portal.roomId, text);
+		await guest.user.matrix.sendText(portal.roomId, later);
+		// The bridge sends a chat's messages in order: once the later one is there, the first was handled.
+		await waitForTeamsMessages(stack(), portal, 2);
+
+		const createdDateTime = expect.any(String);
+		expect(await stack().simulator.listMessages(portal.chat.id)).toEqual([
+			{
+				id: portal.chat.messageId,
+				fromId: null,
+				body: expect.anything(),
+				isSystemEvent: true,
+				createdDateTime
+			},
+			{
+				id: portal.firstMessageId,
+				fromId: portal.teamsUser.id,
+				body: expect.anything(),
+				isSystemEvent: false,
+				createdDateTime
+			},
+			{
+				id: expect.any(String),
+				fromId: guest.teamsUserId,
+				body: { contentType: 'text', content: text },
+				isSystemEvent: false,
+				createdDateTime
+			},
+			{
+				id: expect.any(String),
+				fromId: guest.teamsUserId,
+				body: { contentType: 'text', content: later },
+				isSystemEvent: false,
+				createdDateTime
+			}
+		]);
+		// Teams holds a message before the bridge counts it. The ghost's message, relayed from Teams,
+		// was never queued: it would have failed to go back.
+		const expected = {
+			relayed: counts.relayed + 1,
+			sent: counts.sent + 2,
+			failedSends: counts.failedSends
+		};
+		const counted = await waitForValue(async () => {
+			const now = await fetchMessageCounts(metricsUrl);
+			return now.relayed >= expected.relayed && now.sent >= expected.sent ? now : null;
+		}, 'the messages counted');
+		expect(counted).toEqual(expected);
+		expect(await dumpDatabase(stack().databaseUrl)).not.toContain(word);
+	});
+
+	it('is not live while a pass of the send queue runs too long, and counts the messages it holds meanwhile', async () => {
+		const guest = await linkGuestWithSubscription(stack(), 'ivan');
+		const portal = await openPortalRoom(stack(), guest, 'Peggy');
+		const { httpUrl, metricsUrl } = stack().bridge;
+		const fetchDepth = (): Promise<number | null> =>
+			fetchMetric(metricsUrl, 'teams_connect_send_queue_pending');
+
+		await stack().simulator.setDelay(3 * STUCK_SECONDS * 1_000);
+		try {
+			await guest.user.matrix.sendText(portal.roomId, stack().logGuard.makeCanary());
+			await waitUntil(async () => !(await isLive(httpUrl)), 'the bridge not to be live');
+			// Nothing reached Teams yet, so no notification of it can hold the inbox worker up.
+			expect(await listTeamsMessages(stack(), portal)).toEqual([]);
+			// A message that comes after the pass got stuck counts too.
+			await guest.user.matrix.sendText(portal.roomId, stack().logGuard.makeCanary());
+			await waitUntil(async () => (await fetchDepth()) === 2, 'two messages in the send queue');
+		} finally {
+			await stack().simulator.setDelay(0);
+		}
+
+		await waitUntil(() => isLive(httpUrl), 'the bridge to be live again');
+		await waitForTeamsMessages(stack(), portal, 2);
+		await waitUntil(async () => (await fetchDepth()) === 0, 'the send queue to be empty');
+	});
+
+	it("posts nothing in Matrix for the notification of the bridge's own Teams message, even when Teams notifies it before answering the send", async () => {
+		const guest = await linkGuestWithSubscription(stack(), 'bob');
+		const portal = await openPortalRoom(stack(), guest, 'Heidi');
+		const { metricsUrl } = stack().bridge;
+		const ownSends = await fetchNotificationCount(metricsUrl, 'own_send');
+
+		// Each Graph call now takes this long to answer, the send's included, whose message the
+		// simulator holds and notifies before the delay.
+		await stack().simulator.setDelay(ANSWER_DELAY_MS);
+		try {
+			await guest.user.matrix.sendText(portal.roomId, stack().logGuard.makeCanary());
+			await waitForOwnSends(metricsUrl, ownSends + 1);
+		} finally {
+			await stack().simulator.setDelay(0);
+		}
+		const sent = await waitForFirstTeamsMessage(stack(), portal);
+		await stack().simulator.repeatNotification(portal.chat.id, sent.id);
+		await waitForOwnSends(metricsUrl, ownSends + 2);
+
+		expect(await guest.user.matrix.fetchMessages(portal.roomId, portal.ghostUserId)).toHaveLength(
+			1
+		);
+	});
+
+	it('sends nothing for a member of the portal room whose links do not reach the Teams chat', async () => {
+		const guest = await linkGuestWithSubscription(stack(), 'carol');
+		const portal = await openPortalRoom(stack(), guest, 'Ivan');
+		const dave = await linkGuestWithSubscription(stack(), 'dave');
+		await guest.user.matrix.inviteUser(portal.roomId, dave.user.matrix.userId);
+		await dave.user.matrix.joinRoom(portal.roomId);
+		const word = stack().logGuard.makeCanary();
+
+		await dave.user.matrix.sendText(portal.roomId, word);
+		await guest.user.matrix.sendText(portal.roomId, stack().logGuard.makeCanary());
+		await waitForTeamsMessages(stack(), portal, 1);
+
+		const messages = await stack().simulator.listMessages(portal.chat.id);
+		expect(messages.filter(({ fromId }) => fromId === dave.teamsUserId)).toEqual([]);
+		expect(messages.filter(({ body }) => body.content.includes(word))).toEqual([]);
+	});
+
+	it("goes through the sender's link whose account is in the Teams chat, when their older link's is not", async () => {
+		const user = await stack().registerInternalUser('frank');
+		const { home, partner } = stack().teams;
+		const memberId = await stack().simulator.addUser(home.id, user.entry.email, 'Member', []);
+		await linkAccount(stack(), user, home.name);
+		await waitForSubscription(stack(), memberId);
+		const guestId = await stack().simulator.addUser(partner.id, user.entry.email, 'Guest', []);
+		const roomId = await linkAccount(stack(), user, partner.name);
+		await waitForSubscription(stack(), guestId);
+		const portal = await openPortalRoom(stack(), { user, teamsUserId: guestId, roomId }, 'Judy');
+		const text = stack().logGuard.makeCanary();
+
+		await user.matrix.sendText(portal.roomId, text);
+		const sent = await waitForTeamsMessages(stack(), portal, 1);
+
+		expect(sent.map(({ body }) => body.content)).toEqual([text]);
+	});
+
+	it('sends an emote after an asterisk, as Matrix clients show one', async () => {
+		const guest = await linkGuestWithSubscription(stack(), 'gina');
+		const portal = await openPortalRoom(stack(), guest, 'Niaj');
+		const emote = stack().logGuard.makeCanary();
+
+		await guest.user.matrix.sendMessage(portal.roomId, { msgtype: 'm.emote', body: emote });
+		const sent = await waitForTeamsMessages(stack(), portal, 1);
+
+		expect(sent.map(({ body }) => body.content)).toEqual([`* ${emote}`]);
+	});
+
+	it('sends a reply without the fallback that quotes its message, and keeps any other quote', async () => {
+		const guest = await linkGuestWithSubscription(stack(), 'hugo');
+		const portal = await openPortalRoom(stack(), guest, 'Olivia');
+		const { matrix } = guest.user;
+		const [first] = await matrix.fetchMessages(portal.roomId, portal.ghostUserId);
+		const inReplyTo = { 'm.in_reply_to': { event_id: first?.eventId } };
+		const original = stack().logGuard.makeCanary();
+		const reply = stack().logGuard.makeCanary();
+		const ownQuote = `> ${stack().logGuard.makeCanary()}\n${stack().logGuard.makeCanary()}`;
+		const lookalike = `> <${portal.ghostUserId}> ${stack().logGuard.makeCanary()}\n\nok`;
+
+		// The fallback of the Matrix specification until v1.13: the quoted message after its sender,
+		// a blank line of it trimmed to ">", then an empty line before the reply.
+		await matrix.sendMessage(portal.roomId, {
+			msgtype: 'm.text',
+			body: `> <${portal.ghostUserId}> ${original}\n>\n> ${original}\n\n${reply}`,
+			'm.relates_to': inReplyTo
+		});
+		// A client that sends no fallback, whose reply starts with a quote of its own.
+		await matrix.sendMessage(portal.roomId, {
+			msgtype: 'm.text',
+			body: ownQuote,
+			'm.relates_to': inReplyTo
+		});
+		await matrix.sendText(portal.roomId, lookalike);
+		const sent = await waitForTeamsMessages(stack(), portal, 3);
+
+		expect(sent.map(({ body }) => body.content)).toEqual([reply, ownQuote, lookalike]);
+	});
+
+	it("keeps a chat's sends 1.2 seconds apart, under Graph's limit per chat", async () => {
+		const guest = await linkGuestWithSubscription(stack(), 'judy');
+		const portal = await openPortalRoom(stack(), guest, 'Quentin');
+
+		for (let count = 0; count < 3; count += 1) {
+			await guest.user.matrix.sendText(portal.roomId, stack().logGuard.makeCanary());
+		}
+		const [first, second, third] = await waitForTeamsMessages(stack(), portal, 3);
+
+		expect(computeGapMs(first, second)).toBeGreaterThanOrEqual(CHAT_AND_LINK_SPACING_MS);
+		expect(computeGapMs(second, third)).toBeGreaterThanOrEqual(CHAT_AND_LINK_SPACING_MS);
+	});
+
+	it("keeps a link's sends 1.2 seconds apart across its chats, under Graph's limit per user", async () => {
+		const guest = await linkGuestWithSubscription(stack(), 'kate');
+		const portal = await openPortalRoom(stack(), guest, 'Rupert');
+		const otherPortal = await openPortalRoom(stack(), guest, 'Sybil');
+
+		await guest.user.matrix.sendText(portal.roomId, stack().logGuard.makeCanary());
+		await guest.user.matrix.sendText(otherPortal.roomId, stack().logGuard.makeCanary());
+		const [inOne] = await waitForTeamsMessages(stack(), portal, 1);
+		const [inOther] = await waitForTeamsMessages(stack(), otherPortal, 1);
+
+		expect(Math.abs(computeGapMs(inOne, inOther))).toBeGreaterThanOrEqual(CHAT_AND_LINK_SPACING_MS);
+	});
+
+	it("keeps the sends of a tenant's links 60 milliseconds apart, under Graph's limit for the app in a tenant", async () => {
+		const leo = await linkGuestWithSubscription(stack(), 'leo');
+		const mia = await linkGuestWithSubscription(stack(), 'mia');
+		const leoPortal = await openPortalRoom(stack(), leo, 'Trent');
+		const miaPortal = await openPortalRoom(stack(), mia, 'Uma');
+
+		await Promise.all([
+			leo.user.matrix.sendText(leoPortal.roomId, stack().logGuard.makeCanary()),
+			mia.user.matrix.sendText(miaPortal.roomId, stack().logGuard.makeCanary())
+		]);
+		const [fromLeo] = await waitForTeamsMessages(stack(), leoPortal, 1);
+		const [fromMia] = await waitForTeamsMessages(stack(), miaPortal, 1);
+
+		expect(Math.abs(computeGapMs(fromLeo, fromMia))).toBeGreaterThanOrEqual(TENANT_SPACING_MS);
+	});
+
+	it('sends neither an edit nor a message the homeserver delivers again in another transaction', async () => {
+		const guest = await linkGuestWithSubscription(stack(), 'erin');
+		const portal = await openPortalRoom(stack(), guest, 'Mallory');
+		const { matrix } = guest.user;
+		const text = stack().logGuard.makeCanary();
+		const edited = stack().logGuard.makeCanary();
+		const later = stack().logGuard.makeCanary();
+		const eventId = await matrix.sendText(portal.roomId, text);
+		await waitForTeamsMessages(stack(), portal, 1);
+
+		await matrix.sendMessage(portal.roomId, {
+			msgtype: 'm.text',
+			body: `* ${edited}`,
+			'm.new_content': { msgtype: 'm.text', body: edited },
+			'm.relates_to': { rel_type: 'm.replace', event_id: eventId }
+		});
+		const again = {
+			type: 'm.room.message',
+			room_id: portal.roomId,
+			event_id: eventId,
+			sender: matrix.userId,
+			content: { msgtype: 'm.text', body: text }
+		};
+		expect(await stack().putTransaction(randomUUID(), [again])).toBe(200);
+		await matrix.sendText(portal.roomId, later);
+		const sent = await waitForTeamsMessages(stack(), portal, 2);
+
+		expect(sent.map(({ body }) => body.content)).toEqual([text, later]);
+	});
+});
+
+// The time between two messages Teams created, as the simulator stamped them.
+function computeGapMs(earlier: ChatMessage | undefined, later: ChatMessage | undefined): number {
+	if (earlier === undefined || later === undefined) throw new Error('A message is missing');
+	return Date.parse(later.createdDateTime) - Date.parse(earlier.createdDateTime);
+}
+
+async function fetchMessageCounts(metricsUrl: string): Promise<MessageCounts> {
+	return {
+		relayed: await fetchMessageCount(metricsUrl, 'teams_to_matrix', 'relayed'),
+		sent: await fetchMessageCount(metricsUrl, 'matrix_to_teams', 'sent'),
+		failedSends: await fetchMessageCount(metricsUrl, 'matrix_to_teams', 'failed')
+	};
+}
+
+async function waitForOwnSends(metricsUrl: string, expected: number): Promise<void> {
+	await waitUntil(
+		async () => (await fetchNotificationCount(metricsUrl, 'own_send')) === expected,
+		`${expected} notification(s) of the bridge's own sends`
+	);
+}
+
+// A Teams user writes to the linked internal user, who joins the portal room their ghost opens.
+async function openPortalRoom(
+	stack: Stack,
+	guest: LinkedGuest,
+	teamsUserName: string
+): Promise<OpenPortalRoom> {
+	const teamsUser = await addTeamsUser(stack, teamsUserName);
+	const chat = await stack.simulator.createChat('oneOnOne', [teamsUser.id, guest.teamsUserId]);
+	const posted = await stack.simulator.postMessage(
+		chat.id,
+		teamsUser.id,
+		`<p>${stack.logGuard.makeCanary()}</p>`
+	);
+	const invite = await waitForInvite(guest);
+	await guest.user.matrix.joinRoom(invite.roomId);
+	await waitForMessages(guest, invite);
+	return {
+		guest,
+		teamsUser,
+		chat,
+		firstMessageId: posted.messageId,
+		roomId: invite.roomId,
+		ghostUserId: invite.inviter
+	};
+}
+
+// The messages the linked internal user's account wrote in the Teams chat.
+async function listTeamsMessages(stack: Stack, portal: OpenPortalRoom): Promise<ChatMessage[]> {
+	const messages = await stack.simulator.listMessages(portal.chat.id);
+	return messages.filter(({ fromId }) => fromId === portal.guest.teamsUserId);
+}
+
+async function waitForTeamsMessages(
+	stack: Stack,
+	portal: OpenPortalRoom,
+	expected: number
+): Promise<ChatMessage[]> {
+	return waitForValue(async () => {
+		const sent = await listTeamsMessages(stack, portal);
+		return sent.length >= expected ? sent : null;
+	}, `${expected} message(s) of the internal user in the Teams chat`);
+}
+
+async function waitForFirstTeamsMessage(
+	stack: Stack,
+	portal: OpenPortalRoom
+): Promise<ChatMessage> {
+	return waitForValue(
+		async () => (await listTeamsMessages(stack, portal))[0] ?? null,
+		'a message of the internal user in the Teams chat'
+	);
+}
