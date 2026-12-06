@@ -59,7 +59,7 @@ export interface MemberCreation {
 	readonly 'user@odata.bind': string;
 }
 
-// The body of a 1:1 chat's creation, as Graph receives it: the link's account and the partner.
+// The body of a 1:1 chat's creation, as Graph receives it: the link's account and the person.
 export interface ChatCreation {
 	readonly chatType: 'oneOnOne';
 	readonly members: readonly MemberCreation[];
@@ -71,13 +71,13 @@ export const GRAPH_USERS_URL = 'https://graph.microsoft.com/v1.0/users';
 export function makeChatCreation(
 	access: LinkAccess,
 	accountType: TeamsUserType,
-	partner: ResolvedIdentity
+	person: ResolvedIdentity
 ): ChatCreation {
 	return {
 		chatType: 'oneOnOne',
 		members: [
 			makeMemberCreation(access.teamsUserId, computeCreationRole(accountType)),
-			makeMemberCreation(partner.userReference, computeCreationRole(partner.type))
+			makeMemberCreation(person.userReference, computeCreationRole(person.type))
 		]
 	};
 }

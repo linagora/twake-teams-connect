@@ -10,7 +10,8 @@ export const chatRequests = pgTable('chat_requests', {
 	matrixUserId: text('matrix_user_id').notNull(),
 	// The bridge bot's direct chat, where the answer goes.
 	roomId: text('room_id').notNull(),
-	// The guest link in the tenant the address's domain belongs to.
+	// The link the chat goes through: the one that saw the address, or a guest link in the tenant
+	// the address's domain belongs to.
 	linkId: uuid('link_id')
 		.notNull()
 		.references(() => links.id, { onDelete: 'cascade' }),

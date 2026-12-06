@@ -16,6 +16,7 @@ import {
 } from '../../product/port.js';
 import { fetchCachedAccess, type AccessCache, type LinkAccessDeps } from '../link/access.js';
 import { links } from '../link/schema.js';
+import { fetchMembersAndSavePeopleSeen } from '../people-seen/people.js';
 import { makeTeamsCorrelationId } from './correlation.js';
 import type { GhostDirectory } from './ghosts.js';
 import { findMappedDirection, type MappedMessage } from './message-map.js';
@@ -88,7 +89,12 @@ export async function bridgeNotifiedMessage(
 	if (!read.ok) return handleReadFailure(read.failure, 'read', ids);
 	const message = read.value;
 	if (message.isSystemEvent) return makeHandled('system_event', ids);
-	const listed = await deps.adapter.listMembers(fresh.access, notified.chatId);
+	const listed = await fetchMembersAndSavePeopleSeen(
+		deps,
+		notified.linkId,
+		fresh.access,
+		notified.chatId
+	);
 	if (!listed.ok) return handleReadFailure(listed.failure, 'members', ids);
 	const decision = await decide(deps, message, listed.value);
 	if (decision.kind === 'skip') return makeHandled(decision.outcome, ids);

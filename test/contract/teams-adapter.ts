@@ -468,6 +468,24 @@ export function describeTeamsAdapterContract(
 			);
 		});
 
+		it('opens the same 1:1 with a partner named by their Teams user id as by their address', async () => {
+			const { adapter, guest, partner } = current();
+			const { link, access } = await fetchLinkedAccess(guest);
+			const byAddress = expectSuccess(await adapter.resolveIdentity(link, partner.email));
+			const byId: ResolvedIdentity = {
+				tenantId: link.tenantId,
+				userReference: partner.teamsUserId,
+				type: 'Member',
+				isVerified: true
+			};
+
+			const opened = expectSuccess(await adapter.createChat(access, guest.type, byId));
+
+			expect(opened).toEqual(
+				expectSuccess(await adapter.createChat(access, guest.type, byAddress))
+			);
+		});
+
 		it('gives back the 1:1 the other member opened, to the account that opens it by their address', async () => {
 			const { adapter, licensed } = current();
 			const { link, access } = await fetchLinkedAccess(licensed);

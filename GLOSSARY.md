@@ -81,6 +81,10 @@ _Avoid_: bridged room, mirror room
 An internal user's `chat <email>` that the bridge bot took and has yet to answer, once the bridge opened the 1:1 Teams chat with the person the address names, or found it could not. French: demande de discussion.
 _Avoid_: chat invite, chat order
 
+**People seen**:
+The Teams users of a link's tenant whom the link saw among the members of its chats, each with the address Teams lists for them, by which a chat request finds them. French: personnes vues.
+_Avoid_: contacts, address book, directory
+
 **Teams chat**:
 A 1:1 or group chat in Teams. Channels and meeting chats are not Teams chats here.
 _Avoid_: conversation, channel

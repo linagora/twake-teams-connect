@@ -11,10 +11,18 @@ import {
 	type Worker
 } from '../../infra/worker.js';
 import type { Notice } from '../../notices.js';
-import { isSameTeamsUser, type AdapterFailure } from '../../product/port.js';
+import {
+	isSameTeamsUser,
+	type AdapterFailure,
+	type AdapterResult,
+	type LinkAccess,
+	type ResolvedIdentity
+} from '../../product/port.js';
 import { withChatLock } from '../bridging/chat-lock.js';
 import { ensurePortalRoom, type PortalRoomDeps } from '../bridging/portal-room.js';
 import { fetchCachedAccess, type AccessCache, type LinkAccessDeps } from '../link/access.js';
+import { links } from '../link/schema.js';
+import { fetchMembersAndSavePeopleSeen, findPersonSeen } from '../people-seen/people.js';
 import { chatRequests } from './schema.js';
 
 const CHAT_REQUEST_LOCK = 'twake-teams-connect:chat-request-worker';
@@ -44,9 +52,9 @@ type Opening =
 	  }
 	| { readonly kind: 'postponed'; readonly reason: string; readonly ids: LogIds };
 
-// Opens the 1:1 of each request through its guest link, or finds the one Teams holds, and its
-// portal room, which the partner's ghost creates as for a message they write first, then answers
-// in the bridge bot's direct chat. Its logs carry ids only: neither the address, nor the chat's id,
+// Opens the 1:1 of each request through its link, or finds the one Teams holds, and its portal
+// room, which the other member's ghost creates as for a message they write first, then answers in
+// the bridge bot's direct chat. Its logs carry ids only: neither the address, nor the chat's id,
 // which reads like an address.
 export function makeChatRequestWorker(deps: ChatRequestWorkerDeps): Worker {
 	return makeWorker({
@@ -95,7 +103,7 @@ async function handleRequest(
 	}
 }
 
-// Create chat names only the chat: its members tell who the partner is, for their ghost.
+// Create chat names only the chat: its members tell who the other member is, for their ghost.
 async function openChat(
 	deps: ChatRequestWorkerDeps,
 	request: ChatRequest,
@@ -103,24 +111,35 @@ async function openChat(
 	ids: LogIds
 ): Promise<Opening> {
 	const { email } = request;
-	const fresh = await fetchCachedAccess(deps, request.linkId, accesses, ids);
 	// The link is gone, and its request with it: finish finds nothing left to answer.
-	if (fresh.kind === 'ended') return makeAnswered('link_ended', { kind: 'chatFailed', email }, ids);
+	const ended = makeAnswered('link_ended', { kind: 'chatFailed', email }, ids);
+	const [link] = await deps.database.db
+		.select({ kind: links.kind })
+		.from(links)
+		.where(eq(links.id, request.linkId));
+	if (link === undefined) return ended;
+	const fresh = await fetchCachedAccess(deps, request.linkId, accesses, ids);
+	if (fresh.kind === 'ended') return ended;
 	if (fresh.kind === 'failed') return makePostponed(`refresh ${fresh.failure}`, ids);
 	const { access } = fresh;
-	const resolved = await deps.adapter.resolveIdentity(access, email);
+	const resolved = await resolveAddress(deps, request.linkId, access, email);
 	if (!resolved.ok) return handleAdapterFailure(resolved.failure, 'resolve', email, ids);
-	const opened = await deps.adapter.createChat(access, 'Guest', resolved.value);
+	const accountType = link.kind === 'guest' ? 'Guest' : 'Member';
+	const opened = await deps.adapter.createChat(access, accountType, resolved.value);
 	if (!opened.ok) return handleAdapterFailure(opened.failure, 'create', email, ids);
 	const { chatId } = opened.value;
-	const listed = await deps.adapter.listMembers(access, chatId);
+	const listed = await fetchMembersAndSavePeopleSeen(deps, request.linkId, access, chatId);
 	if (!listed.ok) return handleAdapterFailure(listed.failure, 'members', email, ids);
-	const partner = listed.value.members.find((member) => !isSameTeamsUser(member, access));
-	if (partner === undefined) {
-		return makeAnswered('failed', { kind: 'chatFailed', email }, { ...ids, reason: 'no partner' });
+	const otherMember = listed.value.members.find((member) => !isSameTeamsUser(member, access));
+	if (otherMember === undefined) {
+		return makeAnswered(
+			'failed',
+			{ kind: 'chatFailed', email },
+			{ ...ids, reason: 'no other member' }
+		);
 	}
 	const room = await withChatLock(deps.database, chatId, () =>
-		ensurePortalRoom(deps, chatId, partner, request.matrixUserId, ids)
+		ensurePortalRoom(deps, chatId, otherMember, request.matrixUserId, ids)
 	);
 	if (!room.ok) return handleHomeserverFailure(room.failure, room.step, email, ids);
 	return makeAnswered(
@@ -128,6 +147,17 @@ async function openChat(
 		{ kind: 'chatOpened', email },
 		{ ...ids, portalRoomId: room.roomId }
 	);
+}
+
+// A person the link saw is named by their Teams user id, anyone else by the address.
+async function resolveAddress(
+	deps: ChatRequestWorkerDeps,
+	linkId: string,
+	access: LinkAccess,
+	email: string
+): Promise<AdapterResult<ResolvedIdentity>> {
+	const seen = await findPersonSeen(deps.database, linkId, email);
+	return seen === null ? deps.adapter.resolveIdentity(access, email) : { ok: true, value: seen };
 }
 
 // UNSUPPORTED: the link cannot open the chat; NOT_FOUND from create chat: Teams does not know the
