@@ -11,6 +11,7 @@ export interface Metrics {
 	readonly lifecycleEvents: Counter<'event' | 'result'>;
 	readonly notifications: Counter<'outcome'>;
 	readonly inboxPending: Gauge;
+	readonly messages: Counter<'direction' | 'outcome'>;
 }
 
 export function makeMetrics(): Metrics {
@@ -62,6 +63,12 @@ export function makeMetrics(): Metrics {
 		inboxPending: new Gauge({
 			name: 'teams_connect_inbox_pending',
 			help: 'Notifications and lifecycle events waiting in the inbox',
+			registers: [registry]
+		}),
+		messages: new Counter({
+			name: 'teams_connect_messages_total',
+			help: 'Messages, by direction (teams_to_matrix, matrix_to_teams) and outcome: relayed to Matrix or sent to Teams, failed, or unsupported. From Teams, the notifications of new messages',
+			labelNames: ['direction', 'outcome'],
 			registers: [registry]
 		})
 	};

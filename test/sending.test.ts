@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { hideIssuedTokens, linkAccount } from './harness/linking.js';
-import { fetchNotificationCount } from './harness/metrics.js';
+import { fetchMessageCount, fetchNotificationCount } from './harness/metrics.js';
 import {
 	addTeamsUser,
 	linkGuestWithSubscription,
@@ -18,6 +18,12 @@ import { waitForValue, waitUntil } from './harness/wait.js';
 
 // Long enough for the inbox worker to meet the notification of a send before Teams answers it.
 const ANSWER_DELAY_MS = 1_500;
+
+interface MessageCounts {
+	readonly relayed: number;
+	readonly sent: number;
+	readonly failedSends: number;
+}
 
 // A 1:1 portal room the internal user joined, after the Teams user's first message.
 interface OpenPortalRoom {
@@ -39,6 +45,8 @@ describe('a message an internal user writes in a 1:1 portal room', () => {
 	});
 
 	it("reaches the Teams chat once, as plain text, from the account of the sender's link, and the ghost's messages never go back", async () => {
+		const { metricsUrl } = stack().bridge;
+		const counts = await fetchMessageCounts(metricsUrl);
 		const guest = await linkGuestWithSubscription(stack(), 'alice');
 		const portal = await openPortalRoom(stack(), guest, 'Grace');
 		const word = stack().logGuard.makeCanary();
@@ -71,6 +79,18 @@ describe('a message an internal user writes in a 1:1 portal room', () => {
 				isSystemEvent: false
 			}
 		]);
+		// Teams holds a message before the bridge counts it. The ghost's message, relayed from Teams,
+		// was never queued: it would have failed to go back.
+		const expected = {
+			relayed: counts.relayed + 1,
+			sent: counts.sent + 2,
+			failedSends: counts.failedSends
+		};
+		const counted = await waitForValue(async () => {
+			const now = await fetchMessageCounts(metricsUrl);
+			return now.relayed >= expected.relayed && now.sent >= expected.sent ? now : null;
+		}, 'the messages counted');
+		expect(counted).toEqual(expected);
 		expect(await dumpDatabase(stack().databaseUrl)).not.toContain(word);
 	});
 
@@ -204,6 +224,14 @@ describe('a message an internal user writes in a 1:1 portal room', () => {
 		expect(sent.map(({ body }) => body.content)).toEqual([text, later]);
 	});
 });
+
+async function fetchMessageCounts(metricsUrl: string): Promise<MessageCounts> {
+	return {
+		relayed: await fetchMessageCount(metricsUrl, 'teams_to_matrix', 'relayed'),
+		sent: await fetchMessageCount(metricsUrl, 'matrix_to_teams', 'sent'),
+		failedSends: await fetchMessageCount(metricsUrl, 'matrix_to_teams', 'failed')
+	};
+}
 
 async function waitForOwnSends(metricsUrl: string, expected: number): Promise<void> {
 	await waitUntil(
