@@ -10,7 +10,7 @@ The homeserver pushes its transactions to `PUT /_matrix/app/v1/transactions/{txn
 | --- | --- | --- |
 | `m.room.member` with membership `invite`, for the bridge bot | The invite is marked `is_direct` and comes from a user of the bridge's homeserver | Records the direct chat with its user, and joins the room |
 | | Otherwise | Leaves the room |
-| `m.room.message` with msgtype `m.text` | In a direct chat recorded with its sender | Answers with a notice |
+| `m.room.message` with msgtype `m.text` | In a direct chat recorded with its sender | Answers with a notice; `chat <email>` may store a chat request instead, which the chat request worker answers |
 | `m.room.message` with msgtype `m.text` or `m.emote` | In a portal room | Queues it for its Teams chat, keyed by its event id |
 
 Every other event is counted as ignored, and so is an edit, a message with an `m.replace` relation, until #11. The text of a message stays in memory while its transaction is applied, and while the send queue sends it: it is neither stored nor logged.
@@ -31,14 +31,14 @@ The bridge calls the Client-Server API with the registration's `as_token`, as th
 | `GET /_matrix/client/v3/account/whoami` | Each readiness check: the homeserver must accept the bridge's token |
 | `POST /_matrix/client/v3/register` with type `m.login.application_service`, `inhibit_login` and the bridge bot's localpart | The readiness checks, until the homeserver has accepted it once; `M_USER_IN_USE` means the bot exists |
 
-The inbox worker and the send queue make the ghosts' calls themselves, with the ghost's id in the `user_id` query parameter, but for the registration:
+The inbox worker, the send queue and the chat request worker make the ghosts' calls themselves, with the ghost's id in the `user_id` query parameter, but for the registration:
 
 | Call | When |
 | --- | --- |
-| `POST /_matrix/client/v3/register` with type `m.login.application_service` and `inhibit_login` | A Teams user's message is relayed for the first time since the bridge started; `M_USER_IN_USE` means the ghost exists |
+| `POST /_matrix/client/v3/register` with type `m.login.application_service` and `inhibit_login` | A Teams user's message is relayed, or a chat request opens a chat with them, for the first time since the bridge started; `M_USER_IN_USE` means the ghost exists |
 | `PUT /_matrix/client/v3/profile/{ghostId}/displayname` | Right after, with the Teams display name followed by "(Teams)". A homeserver may refuse it for good: the ghost keeps its localpart, and the relay goes on |
-| `POST /_matrix/client/v3/createRoom` with the `private_chat` preset, `is_direct`, the ghost's display name as `name` and the linked internal user invited | The first message relayed from a 1:1 Teams chat |
-| `GET /_matrix/client/v3/rooms/{roomId}/state/m.room.member/{ghostId}` | The first message a process relays into a portal room under a given display name, and the next one after a transient failure: the ghost's member event in that room |
+| `POST /_matrix/client/v3/createRoom` with the `private_chat` preset, `is_direct`, the ghost's display name as `name` and the linked internal user invited | The first message relayed from a 1:1 Teams chat, or the chat request that opens it, whichever comes first |
+| `GET /_matrix/client/v3/rooms/{roomId}/state/m.room.member/{ghostId}` | The first message a process relays into a portal room, or the first chat request it answers with it, under a given display name, and the next one after a transient failure: the ghost's member event in that room |
 | `PUT /_matrix/client/v3/rooms/{roomId}/state/m.room.member/{ghostId}` with the member event's content, its membership included, and the ghost's display name | Right after, when the member event shows another name. A failure is logged, and the relay goes on |
 | `PUT /_matrix/client/v3/rooms/{roomId}/send/m.room.message/{txnId}` with msgtype `m.text` | Each relayed message, as plain text, with a Matrix transaction id derived from the Teams chat and message |
 | `GET /_matrix/client/v3/rooms/{roomId}/event/{eventId}` | The send queue sends a queued message: it reads its text again, as the ghost of the chat's other member, who is in the portal room |

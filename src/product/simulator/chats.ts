@@ -155,6 +155,11 @@ export class SimulatedChats {
 		return this.#post(chat, null, SYSTEM_EVENT_BODY, eventDetail);
 	}
 
+	// The chats the user is a member of, for tests to find a chat the bridge created.
+	listChatsOf(userId: string): readonly SimulatedChat[] {
+		return [...this.#chats.values()].filter((chat) => chat.memberIds.includes(userId));
+	}
+
 	// The chat's messages, oldest first, as tests see them, whoever asks.
 	findChatMessages(chatId: string): readonly SimulatedMessage[] | null {
 		return this.#messages.get(chatId) ?? null;

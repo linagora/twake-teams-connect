@@ -5,6 +5,8 @@ import type { InviteEvent, TextEvent } from '../../homeserver/events.js';
 import type { AfterCommit, EventHandler } from '../../homeserver/transactions.js';
 import type { DatabaseTransaction } from '../../infra/db.js';
 import type { Notice } from '../../notices.js';
+import { requestChat } from '../chat-request/command.js';
+import type { Allowlist } from '../link/allowlist.js';
 import type { LinkCommands } from '../link/commands.js';
 import { parseCommand } from './commands.js';
 import { botDirectChats } from './schema.js';
@@ -12,6 +14,7 @@ import { botDirectChats } from './schema.js';
 export interface BotContext {
 	readonly botUserId: string;
 	readonly homeserverName: string;
+	readonly allowlist: Allowlist;
 	readonly linkCommands: LinkCommands;
 }
 
@@ -62,20 +65,19 @@ async function handleText(
 		)
 		.limit(1);
 	if (chats.length === 0) return;
-	await enqueueHomeserverAction(tx, {
-		kind: 'notice',
-		roomId: message.roomId,
-		notice: await applyCommand(tx, context, message, afterCommit)
-	});
+	const notice = await applyCommand(tx, context, message, afterCommit);
+	if (notice === null) return;
+	await enqueueHomeserverAction(tx, { kind: 'notice', roomId: message.roomId, notice });
 }
 
-// Runs the message's command, if it is one, and returns the notice that answers it.
+// Runs the message's command, if it is one, and returns the notice that answers it, or null for a
+// command that a worker answers later.
 async function applyCommand(
 	tx: DatabaseTransaction,
 	context: BotContext,
 	message: TextEvent,
 	afterCommit: AfterCommit
-): Promise<Notice> {
+): Promise<Notice | null> {
 	const command = parseCommand(message.text);
 	if (command === null) return { kind: 'unknownCommand' };
 	switch (command.name) {
@@ -93,6 +95,10 @@ async function applyCommand(
 				afterCommit
 			);
 		case 'chat':
-			return { kind: 'commandNotAvailableYet', command: command.name };
+			return requestChat(tx, context.allowlist, {
+				userId: message.sender,
+				roomId: message.roomId,
+				argument: command.argument
+			});
 	}
 }

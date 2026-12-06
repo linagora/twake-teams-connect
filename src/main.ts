@@ -13,6 +13,7 @@ import { makeLogger, type Logger } from './infra/logger.js';
 import { makeMetrics, makeMetricsServer, registerReadGauge } from './infra/metrics.js';
 import { makeBotEventHandler } from './modules/bot/handlers.js';
 import { GhostDirectory } from './modules/bridging/ghosts.js';
+import { makeChatRequestWorker } from './modules/chat-request/worker.js';
 import { makeNotificationUrls, registerNotificationRoutes } from './modules/inbox/endpoint.js';
 import { makeInboxWorker } from './modules/inbox/worker.js';
 import { makeAllowlist } from './modules/link/allowlist.js';
@@ -60,6 +61,10 @@ async function start(config: Config, logger: Logger): Promise<void> {
 	const bridgingDeps = { ...subscriptionCalls, database, gateway, ghosts, stuckAfterMs };
 	const inboxWorker = makeInboxWorker(bridgingDeps);
 	const sendQueueWorker = makeSendQueueWorker(bridgingDeps);
+	const chatRequestWorker = makeChatRequestWorker({
+		...bridgingDeps,
+		onNoticeQueued: () => relay.wake()
+	});
 	registerReadGauge(metrics.registry, {
 		name: 'teams_connect_send_queue_pending',
 		help: 'Messages waiting in the send queue, read at each scrape',
@@ -71,6 +76,7 @@ async function start(config: Config, logger: Logger): Promise<void> {
 		relay.wake();
 		subscriptionManager.wake();
 		sendQueueWorker.wake();
+		chatRequestWorker.wake();
 	};
 
 	let shuttingDown = false;
@@ -79,7 +85,8 @@ async function start(config: Config, logger: Logger): Promise<void> {
 			!relay.isStuck() &&
 			!subscriptionManager.isStuck() &&
 			!inboxWorker.isStuck() &&
-			!sendQueueWorker.isStuck(),
+			!sendQueueWorker.isStuck() &&
+			!chatRequestWorker.isStuck(),
 		checkReadiness: makeReadinessCheck(
 			{
 				database: () => database.isAnswering(),
@@ -111,6 +118,7 @@ async function start(config: Config, logger: Logger): Promise<void> {
 			makeBotEventHandler({
 				botUserId: gateway.botUserId,
 				homeserverName: config.homeserverName,
+				allowlist,
 				linkCommands: makeLinkCommands({
 					allowlist,
 					publicUrl: config.publicUrl,
@@ -140,6 +148,7 @@ async function start(config: Config, logger: Logger): Promise<void> {
 	subscriptionManager.start();
 	inboxWorker.start();
 	sendQueueWorker.start();
+	chatRequestWorker.start();
 	installShutdown({
 		logger,
 		deadlineMs: config.shutdownDeadlineMs,
@@ -151,6 +160,7 @@ async function start(config: Config, logger: Logger): Promise<void> {
 			{ name: 'subscription manager', run: () => subscriptionManager.stop() },
 			{ name: 'inbox worker', run: () => inboxWorker.stop() },
 			{ name: 'send queue', run: () => sendQueueWorker.stop() },
+			{ name: 'chat requests', run: () => chatRequestWorker.stop() },
 			{ name: 'http', run: async () => await app.close() },
 			...product.shutdownSteps,
 			{ name: 'metrics', run: async () => await metricsServer.close() },

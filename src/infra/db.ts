@@ -18,11 +18,11 @@ export interface DatabaseHandle {
 }
 
 export function connectDatabase(url: string): DatabaseHandle {
-	// An advisory lock holds a connection of its own, out of the pool, while it lasts: up to nine at
-	// once (architecture.md, Sending). The pool keeps at least as many for the queries made meanwhile
-	// and for the HTTP routes. postgres.js prints server notices on stdout by default, which would
-	// break the JSON log stream.
-	const sql = postgres(url, { max: 20, onnotice: () => undefined });
+	// An advisory lock holds a connection of its own, out of the pool, while it lasts: up to eleven
+	// at once (architecture.md, Sending). The pool keeps at least as many for the queries made
+	// meanwhile and for the HTTP routes. postgres.js prints server notices on stdout by default,
+	// which would break the JSON log stream.
+	const sql = postgres(url, { max: 22, onnotice: () => undefined });
 	return {
 		sql,
 		db: drizzle(sql),

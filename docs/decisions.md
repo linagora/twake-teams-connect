@@ -73,3 +73,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: the maintainer, in a session with the agent on 2026-12-06; applied in [PR #70](https://github.com/linagora/twake-teams-connect/pull/70) for the port and the simulator, then in the bridge bot's `chat` command and in the Graph adapter (#39)
 - Why: the guest account run created a 1:1 from a member's user principal name (feasibility study, §8.5, I3), and a partner Teams does not know is found out when the chat is created, without a permission more.
 - Scope: resolve identity and create chat in both adapters, and the bridge bot's answer to `chat <email>` (#13).
+
+## 2026-12-06, [UX] The bridge bot answers chat once, when the chat is open or cannot be
+
+- Decision: the bridge bot answers `chat <email>` with one message, sent once the bridge opened the 1:1 and its portal room or found it could not, and answers at once only what it can tell without Teams: a user without a link hears they have none, rather than the advice to start the chat from Teams, which no link would bring to Twake Chat. The address's domain picks the partner tenant, among those where the user has a guest link, by the tenant's email domains. A request that Teams' token endpoint or the homeserver holds back is tried seven times, about a minute in all, then answered as failed. The answer names the address the user gave.
+- Decided by: the agent, on the night of 2026-12-06, under the autonomy the maintainer gave it for #13; applied in [PR #72](https://github.com/linagora/twake-teams-connect/pull/72); the maintainer may revisit it in review.
+- Why: opening the chat calls Teams and the homeserver, which the transaction that applies the command must not wait for, and an answer before the chat opens would tell the user nothing they can act on. The user waits for that answer, so a request gives up within a minute; and the partner's display name would have waited in the database with the notice, which holds ids and addresses only.
+- Scope: the bridge bot's `chat` command (#13).
