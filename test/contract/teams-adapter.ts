@@ -45,6 +45,10 @@ export interface ContractTarget {
 	readonly withoutReceiveEvents: ContractAccount | null;
 	// An account whose links lack listMembers, or null when the target has none.
 	readonly withoutListMembers: ContractAccount | null;
+	// An account whose links lack sendMessage, or null when the target has none.
+	readonly withoutSendMessage: ContractAccount | null;
+	// Whether the adapter sends messages: Graph's waits for #39.
+	readonly sendsMessages: boolean;
 	// A receiver that answers the validation requests of change notification subscriptions.
 	readonly notificationUrl: string;
 	readonly lifecycleNotificationUrl: string;
@@ -97,6 +101,17 @@ export function describeTeamsAdapterContract(
 		};
 		const fetchLinkedAccess = (account: ContractAccount): Promise<LinkedAccess> =>
 			fetchKeptAccess(current(), links, account);
+		// The chat's messages modified within an hour of the run's time, as the access lists them.
+		const fetchRecentMessages = async (
+			access: LinkAccess,
+			chatId: string
+		): Promise<readonly ListedMessage[]> =>
+			expectSuccess(
+				await current().adapter.listMessagesModified(access, chatId, {
+					after: new Date(Date.now() - RECENT_MS),
+					before: new Date(Date.now() + RECENT_MS)
+				})
+			);
 
 		it('connects a licensed account, and reads its id, tenant, type and email address', async () => {
 			const { adapter, licensed } = current();
@@ -353,6 +368,77 @@ export function describeTeamsAdapterContract(
 				.toEqual({ ok: false, failure: 'REFUSED' });
 		});
 
+		it("sends a text message in a 1:1 chat from the link's account, once, as plain text", async (context) => {
+			if (!current().sendsMessages) return context.skip('The target sends no message yet (#39)');
+			const { adapter, guest } = current();
+			const { link, access } = await fetchLinkedAccess(guest);
+			const chat = await current().makeOneOnOneChat(link, guest.type);
+			const text = `Bonjour ${randomBytes(4).toString('hex')}\n<b>pas du HTML</b> & co`;
+
+			const sent = expectSuccess(await adapter.sendMessage(access, chat.chatId, text));
+
+			expect(expectSuccess(await adapter.listCapabilities(link))).toContain('sendMessage');
+			expect(expectSuccess(await adapter.readMessage(access, chat.chatId, sent.id))).toEqual({
+				id: sent.id,
+				chatId: chat.chatId,
+				sender: link,
+				isSystemEvent: false,
+				body: { contentType: 'text', content: text }
+			});
+			await expect
+				.poll(
+					async () => (await fetchRecentMessages(access, chat.chatId)).map(({ id }) => id),
+					LIST_POLL
+				)
+				.toContain(sent.id);
+			const copies = (await fetchRecentMessages(access, chat.chatId)).filter(
+				({ body }) => body.content === text
+			);
+			expect(copies.map(({ id }) => id)).toEqual([sent.id]);
+		});
+
+		// The simulator's answers to the next two sends wait for #39's run against Graph to be checked.
+		it('does not find a chat that does not exist to send in it', async (context) => {
+			if (!current().sendsMessages) return context.skip('The target sends no message yet (#39)');
+			const { access } = await fetchLinkedAccess(current().guest);
+
+			expect(await current().adapter.sendMessage(access, makeUnknownChatId(), 'Bonjour')).toEqual({
+				ok: false,
+				failure: 'NOT_FOUND'
+			});
+		});
+
+		it('refuses to send in a chat for an account outside it, and posts nothing', async (context) => {
+			if (!current().sendsMessages) return context.skip('The target sends no message yet (#39)');
+			const { adapter, guest, licensed } = current();
+			const member = await fetchLinkedAccess(licensed);
+			const { access } = await fetchLinkedAccess(guest);
+			const chat = await current().makeOneOnOneChat(member.link, licensed.type);
+			const text = `Bonjour ${randomBytes(4).toString('hex')}`;
+
+			expect(await adapter.sendMessage(access, chat.chatId, text)).toEqual({
+				ok: false,
+				failure: 'REFUSED'
+			});
+			const posted = (await fetchRecentMessages(member.access, chat.chatId)).filter(({ body }) =>
+				body.content.includes(text)
+			);
+			expect(posted).toEqual([]);
+		});
+
+		it('answers UNSUPPORTED to send a message for a link without sendMessage, and leaves it out of the capabilities', async (context) => {
+			const account = current().withoutSendMessage;
+			if (account === null) return context.skip('The target has no account without sendMessage');
+			const { adapter } = current();
+			const { link, access } = await fetchLinkedAccess(account);
+
+			expect(expectSuccess(await adapter.listCapabilities(link))).not.toContain('sendMessage');
+			expect(await adapter.sendMessage(access, 'any', 'Bonjour')).toEqual({
+				ok: false,
+				failure: 'UNSUPPORTED'
+			});
+		});
+
 		it('answers UNSUPPORTED to each receiveEvents operation of a link without it, and leaves it out of the capabilities', async (context) => {
 			const account = current().withoutReceiveEvents;
 			if (account === null) return context.skip('The target has no account without receiveEvents');
@@ -476,6 +562,11 @@ export async function connect(
 function expectSuccess<T>(result: AdapterResult<T>): T {
 	if (!result.ok) throw new Error(`The adapter answered ${result.failure}`);
 	return result.value;
+}
+
+// A group chat's id, of the form Graph gives one (feasibility study, §8.4), that names no chat.
+function makeUnknownChatId(): string {
+	return `19:${randomBytes(16).toString('hex')}@thread.v2`;
 }
 
 function expectListed(messages: readonly ListedMessage[], id: string): ListedMessage {

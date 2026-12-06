@@ -8,6 +8,7 @@ import {
 	type ChatMembers,
 	type LinkedAccount,
 	type ListedMessage,
+	type SentMessage,
 	type Subscription,
 	type TeamsAdapter,
 	type TeamsMessage
@@ -22,7 +23,11 @@ import type { GraphAnswer, SimulatedGraph, SimulatedSubscription } from './graph
 import type { SimulatedMicrosoft } from './microsoft.js';
 
 // The operations the simulator offers, for a link whose account does not lack them.
-const SIMULATED_CAPABILITIES: readonly Capability[] = ['receiveEvents', 'listMembers'];
+const SIMULATED_CAPABILITIES: readonly Capability[] = [
+	'sendMessage',
+	'receiveEvents',
+	'listMembers'
+];
 
 export interface SimulatorAdapterOptions {
 	readonly microsoft: SimulatedMicrosoft;
@@ -97,6 +102,15 @@ export function makeSimulatorAdapter(options: SimulatorAdapterOptions): TeamsAda
 				? { ok: false, failure: 'REFUSED' }
 				: { ok: true, value: capabilities };
 		},
+		sendMessage: (access, chatId, text) =>
+			ifCapable(access, 'sendMessage', async () =>
+				toSentMessage(
+					await chats.sendMessage(access.accessToken, chatId, {
+						contentType: 'text',
+						content: text
+					})
+				)
+			),
 		createSubscription: (access, request) =>
 			ifCapable(access, 'receiveEvents', async () =>
 				toSubscription(
@@ -135,6 +149,11 @@ export function makeSimulatorAdapter(options: SimulatorAdapterOptions): TeamsAda
 			),
 		isHealthy: async () => microsoft.isHealthy
 	};
+}
+
+function toSentMessage(answer: GraphAnswer<SimulatedMessage>): AdapterResult<SentMessage> {
+	if (!('value' in answer)) return toAdapterFailure(answer.status);
+	return { ok: true, value: { id: answer.value.id } };
 }
 
 function toTeamsMessage(answer: GraphAnswer<SimulatedMessage>): AdapterResult<TeamsMessage> {

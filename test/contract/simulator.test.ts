@@ -22,6 +22,7 @@ describeTeamsAdapterContract('the simulator', async () => {
 	const email = 'alice@contoso.test';
 	const withoutEvents = 'bob@contoso.test';
 	const withoutMembers = 'carol@contoso.test';
+	const withoutSending = 'dan@contoso.test';
 	const displayName = 'Alice';
 	microsoft.addUser(home.id, { email, type: 'Member', displayName, lacks: [] });
 	microsoft.addUser(partner.id, { email, type: 'Guest', displayName, lacks: [] });
@@ -36,6 +37,12 @@ describeTeamsAdapterContract('the simulator', async () => {
 		type: 'Guest',
 		displayName: 'Carol',
 		lacks: ['listMembers']
+	});
+	microsoft.addUser(partner.id, {
+		email: withoutSending,
+		type: 'Guest',
+		displayName: 'Dan',
+		lacks: ['sendMessage']
 	});
 	const makeAdapter = (clientSecret: string): ReturnType<typeof makeSimulatorAdapter> =>
 		makeSimulatorAdapter({
@@ -61,6 +68,8 @@ describeTeamsAdapterContract('the simulator', async () => {
 		guest: { tenantId: partner.id, email, type: 'Guest' },
 		withoutReceiveEvents: { tenantId: partner.id, email: withoutEvents, type: 'Guest' },
 		withoutListMembers: { tenantId: partner.id, email: withoutMembers, type: 'Guest' },
+		withoutSendMessage: { tenantId: partner.id, email: withoutSending, type: 'Guest' },
+		sendsMessages: true,
 		notificationUrl: receiver.notificationUrl,
 		lifecycleNotificationUrl: receiver.lifecycleNotificationUrl,
 		refusingUrl: receiver.refusingUrl,
