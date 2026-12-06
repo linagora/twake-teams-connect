@@ -28,13 +28,23 @@ export interface InviteEvent extends RoomEventIds {
 	readonly isDirect: boolean;
 }
 
-// The text lives in memory only, while the transaction is applied: it is never stored or logged.
+// The body of a text message or an emote, which lives in memory only: it is never stored or logged.
+export interface MessageText {
+	readonly kind: 'text' | 'emote';
+	readonly text: string;
+}
+
 export interface TextEvent extends RoomEventIds {
 	readonly kind: 'text';
 	readonly text: string;
 }
 
-export type InboundEvent = InviteEvent | TextEvent;
+export interface EmoteEvent extends RoomEventIds {
+	readonly kind: 'emote';
+	readonly text: string;
+}
+
+export type InboundEvent = InviteEvent | TextEvent | EmoteEvent;
 
 export interface ParsedTransaction {
 	readonly events: readonly InboundEvent[];
@@ -72,20 +82,26 @@ function toInboundEvent(event: RoomEvent): InboundEvent | null {
 			isDirect: event.content['is_direct'] === true
 		};
 	}
-	const text = findMessageText(event);
-	return text === null ? null : { kind: 'text', ...ids, text };
+	const message = findMessageText(event);
+	return message === null ? null : { ...ids, ...message };
 }
 
-// The text of a text message, other than an edit. An edit is a text message whose body is a
-// fallback for clients that do not apply it, marked by an m.replace relation (Matrix
-// specification, Event replacements, matrix-org/matrix-spec f7fb1a6, read 2026-12-06): edits wait
-// for #11.
-export function findMessageText(event: EventContent): string | null {
+// A text message or an emote, other than an edit. An edit is a message whose body is a fallback
+// for clients that do not apply it, marked by an m.replace relation (Matrix specification, Event
+// replacements, matrix-org/matrix-spec f7fb1a6, read 2026-12-06): edits wait for #11.
+export function findMessageText(event: EventContent): MessageText | null {
 	const { content } = event;
 	const body = content['body'];
-	if (event.type !== 'm.room.message' || content['msgtype'] !== 'm.text') return null;
+	const kind = findMessageKind(content['msgtype']);
+	if (event.type !== 'm.room.message' || kind === null) return null;
 	if (typeof body !== 'string' || isEdit(content)) return null;
-	return body;
+	return { kind, text: body };
+}
+
+function findMessageKind(msgtype: unknown): MessageText['kind'] | null {
+	if (msgtype === 'm.text') return 'text';
+	if (msgtype === 'm.emote') return 'emote';
+	return null;
 }
 
 function isEdit(content: Readonly<Record<string, unknown>>): boolean {

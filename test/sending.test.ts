@@ -30,7 +30,9 @@ interface OpenPortalRoom {
 }
 
 describe('a message an internal user writes in a 1:1 portal room', () => {
-	const stack = useStack({ internalUsers: ['alice', 'bob', 'carol', 'dave', 'erin', 'frank'] });
+	const stack = useStack({
+		internalUsers: ['alice', 'bob', 'carol', 'dave', 'erin', 'frank', 'gina', 'hugo']
+	});
 	// The tokens the bridge's refreshes got join the canaries before the logs of a test are checked.
 	afterEach(async () => {
 		await hideIssuedTokens(stack());
@@ -129,6 +131,17 @@ describe('a message an internal user writes in a 1:1 portal room', () => {
 		const sent = await waitForTeamsMessages(stack(), portal, 1);
 
 		expect(sent.map(({ body }) => body.content)).toEqual([text]);
+	});
+
+	it('sends an emote after an asterisk, as Matrix clients show one', async () => {
+		const guest = await linkGuestWithSubscription(stack(), 'gina');
+		const portal = await openPortalRoom(stack(), guest, 'Niaj');
+		const emote = stack().logGuard.makeCanary();
+
+		await guest.user.matrix.sendMessage(portal.roomId, { msgtype: 'm.emote', body: emote });
+		const sent = await waitForTeamsMessages(stack(), portal, 1);
+
+		expect(sent.map(({ body }) => body.content)).toEqual([`* ${emote}`]);
 	});
 
 	it('sends neither an edit nor a message the homeserver delivers again in another transaction', async () => {

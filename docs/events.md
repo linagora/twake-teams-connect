@@ -11,9 +11,9 @@ The homeserver pushes its transactions to `PUT /_matrix/app/v1/transactions/{txn
 | `m.room.member` with membership `invite`, for the bridge bot | The invite is marked `is_direct` and comes from a user of the bridge's homeserver | Records the direct chat with its user, and joins the room |
 | | Otherwise | Leaves the room |
 | `m.room.message` with msgtype `m.text` | In a direct chat recorded with its sender | Answers with a notice |
-| | In a portal room | Queues it for its Teams chat, keyed by its event id |
+| `m.room.message` with msgtype `m.text` or `m.emote` | In a portal room | Queues it for its Teams chat, keyed by its event id |
 
-Every other event is counted as ignored, and so is an edit, a text message with an `m.replace` relation, until #11. The text of a message stays in memory while its transaction is applied, and while the send queue sends it: it is neither stored nor logged.
+Every other event is counted as ignored, and so is an edit, a message with an `m.replace` relation, until #11. The text of a message stays in memory while its transaction is applied, and while the send queue sends it: it is neither stored nor logged.
 
 ## Events published
 
