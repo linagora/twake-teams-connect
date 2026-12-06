@@ -144,6 +144,36 @@ describe('a message an internal user writes in a 1:1 portal room', () => {
 		expect(sent.map(({ body }) => body.content)).toEqual([`* ${emote}`]);
 	});
 
+	it('sends a reply without the fallback that quotes its message, and keeps any other quote', async () => {
+		const guest = await linkGuestWithSubscription(stack(), 'hugo');
+		const portal = await openPortalRoom(stack(), guest, 'Olivia');
+		const { matrix } = guest.user;
+		const [first] = await matrix.fetchMessages(portal.roomId, portal.ghostUserId);
+		const inReplyTo = { 'm.in_reply_to': { event_id: first?.eventId } };
+		const original = stack().logGuard.makeCanary();
+		const reply = stack().logGuard.makeCanary();
+		const ownQuote = `> ${stack().logGuard.makeCanary()}\n${stack().logGuard.makeCanary()}`;
+		const lookalike = `> <${portal.ghostUserId}> ${stack().logGuard.makeCanary()}\n\nok`;
+
+		// The fallback of the Matrix specification until v1.13: the quoted message after its sender,
+		// a blank line of it trimmed to ">", then an empty line before the reply.
+		await matrix.sendMessage(portal.roomId, {
+			msgtype: 'm.text',
+			body: `> <${portal.ghostUserId}> ${original}\n>\n> ${original}\n\n${reply}`,
+			'm.relates_to': inReplyTo
+		});
+		// A client that sends no fallback, whose reply starts with a quote of its own.
+		await matrix.sendMessage(portal.roomId, {
+			msgtype: 'm.text',
+			body: ownQuote,
+			'm.relates_to': inReplyTo
+		});
+		await matrix.sendText(portal.roomId, lookalike);
+		const sent = await waitForTeamsMessages(stack(), portal, 3);
+
+		expect(sent.map(({ body }) => body.content)).toEqual([reply, ownQuote, lookalike]);
+	});
+
 	it('sends neither an edit nor a message the homeserver delivers again in another transaction', async () => {
 		const guest = await linkGuestWithSubscription(stack(), 'erin');
 		const portal = await openPortalRoom(stack(), guest, 'Mallory');

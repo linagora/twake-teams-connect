@@ -1,6 +1,6 @@
 import { and, asc, eq, lte, sql } from 'drizzle-orm';
 
-import { findMessageText, type MessageText } from '../../homeserver/events.js';
+import { findMessageText, stripReplyFallback, type MessageText } from '../../homeserver/events.js';
 import { makeFailureIds, type HomeserverGateway } from '../../homeserver/gateway.js';
 import { reportError, type LogIds } from '../../infra/errors.js';
 import {
@@ -204,14 +204,17 @@ async function fetchTextToSend(
 			: makeNotSent('failed', 'event read failed', failureIds);
 	}
 	const message = findMessageText(read.value);
-	// The message was redacted since it was queued.
-	if (message === null) return makeNotSent('failed', 'no text left', ids);
-	return { kind: 'ready', access, text: computeTeamsText(message), ids };
+	const text = message === null ? '' : computeTeamsText(message);
+	// The message was redacted since it was queued, or it is a reply that only quotes.
+	if (text === '') return makeNotSent('failed', 'no text left', ids);
+	return { kind: 'ready', access, text, ids };
 }
 
-// Teams has no emote: one reads as Matrix clients show it, after an asterisk.
+// A reply crosses as a plain message, without the fallback that quotes its message. Teams has no
+// emote: one reads as Matrix clients show it, after an asterisk.
 function computeTeamsText(message: MessageText): string {
-	return message.kind === 'emote' ? `* ${message.text}` : message.text;
+	const text = message.isReply ? stripReplyFallback(message.text) : message.text;
+	return message.kind === 'emote' ? `* ${text}` : text;
 }
 
 // Teams makes a new message of each send: an entry left sending is never sent again (#8). Only a
