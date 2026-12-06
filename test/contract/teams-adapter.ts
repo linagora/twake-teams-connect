@@ -16,6 +16,7 @@ import {
 	type TeamsAdapter,
 	type TeamsUserType
 } from '../../src/product/port.js';
+import type { CallingOperation, ScriptedFault } from '../../src/product/simulator/microsoft.js';
 
 export interface ContractAccount {
 	readonly tenantId: string;
@@ -57,6 +58,10 @@ export interface ContractTarget {
 	readonly withoutListMembers: ContractAccount | null;
 	// An account whose links lack sendMessage, or null when the target has none.
 	readonly withoutSendMessage: ContractAccount | null;
+	// Scripts the faults the next calls of an operation meet on their way to Microsoft, or null for a
+	// target that cannot: Graph throttles and fails when it does, not when a test asks.
+	readonly scriptFaults:
+		((operation: CallingOperation, faults: readonly ScriptedFault[]) => void) | null;
 	// A receiver that answers the validation requests of change notification subscriptions.
 	readonly notificationUrl: string;
 	readonly lifecycleNotificationUrl: string;
@@ -435,6 +440,107 @@ export function describeTeamsAdapterContract(
 				body.content.includes(text)
 			);
 			expect(posted).toEqual([]);
+		});
+
+		it('answers RATE_LIMITED to a send Microsoft throttles, with the wait it asks for when it names one, and posts nothing', async (context) => {
+			const { adapter, guest, scriptFaults } = current();
+			if (scriptFaults === null) return context.skip('The target cannot script faults');
+			const { link, access } = await fetchLinkedAccess(guest);
+			const chat = await current().makeOneOnOneChat(link, guest.type);
+			const text = `Bonjour ${randomBytes(4).toString('hex')}`;
+			scriptFaults('sendMessage', [
+				{ kind: 'rate_limited', retryAfterSeconds: 7 },
+				{ kind: 'rate_limited', retryAfterSeconds: null }
+			]);
+
+			expect(await adapter.sendMessage(access, chat.chatId, text)).toEqual({
+				ok: false,
+				failure: 'RATE_LIMITED',
+				retryAfterMs: 7_000
+			});
+			expect(await adapter.sendMessage(access, chat.chatId, text)).toEqual({
+				ok: false,
+				failure: 'RATE_LIMITED'
+			});
+			const posted = (await fetchRecentMessages(access, chat.chatId)).filter(
+				({ body }) => body.content === text
+			);
+			expect(posted).toEqual([]);
+		});
+
+		it('answers TRANSIENT to a send that never reaches Microsoft, which posts nothing, and sends it on the next attempt', async (context) => {
+			const { adapter, guest, scriptFaults } = current();
+			if (scriptFaults === null) return context.skip('The target cannot script faults');
+			const { link, access } = await fetchLinkedAccess(guest);
+			const chat = await current().makeOneOnOneChat(link, guest.type);
+			const text = `Bonjour ${randomBytes(4).toString('hex')}`;
+			scriptFaults('sendMessage', [{ kind: 'unsent' }]);
+
+			expect(await adapter.sendMessage(access, chat.chatId, text)).toEqual({
+				ok: false,
+				failure: 'TRANSIENT'
+			});
+			const sent = expectSuccess(await adapter.sendMessage(access, chat.chatId, text));
+			const posted = (await fetchRecentMessages(access, chat.chatId)).filter(
+				({ body }) => body.content === text
+			);
+			expect(posted.map(({ id }) => id)).toEqual([sent.id]);
+		});
+
+		it('answers UNKNOWN to a send whose answer is lost, which reached the chat', async (context) => {
+			const { adapter, guest, scriptFaults } = current();
+			if (scriptFaults === null) return context.skip('The target cannot script faults');
+			const { link, access } = await fetchLinkedAccess(guest);
+			const chat = await current().makeOneOnOneChat(link, guest.type);
+			const text = `Bonjour ${randomBytes(4).toString('hex')}`;
+			scriptFaults('sendMessage', [{ kind: 'unanswered' }]);
+
+			expect(await adapter.sendMessage(access, chat.chatId, text)).toEqual({
+				ok: false,
+				failure: 'UNKNOWN'
+			});
+			const posted = (await fetchRecentMessages(access, chat.chatId)).filter(
+				({ body }) => body.content === text
+			);
+			expect(posted).toHaveLength(1);
+		});
+
+		it('answers RATE_LIMITED to a read Microsoft throttles, and TRANSIENT to one that never reaches it or whose answer is lost', async (context) => {
+			const { adapter, guest, scriptFaults } = current();
+			if (scriptFaults === null) return context.skip('The target cannot script faults');
+			const { link, access } = await fetchLinkedAccess(guest);
+			const chat = await current().makeOneOnOneChat(link, guest.type);
+			const readMessage = (): Promise<AdapterResult<unknown>> =>
+				adapter.readMessage(access, chat.chatId, chat.messageId);
+			scriptFaults('readMessage', [
+				{ kind: 'rate_limited', retryAfterSeconds: 2 },
+				{ kind: 'unsent' },
+				{ kind: 'unanswered' }
+			]);
+
+			expect(await readMessage()).toEqual({
+				ok: false,
+				failure: 'RATE_LIMITED',
+				retryAfterMs: 2_000
+			});
+			expect(await readMessage()).toEqual({ ok: false, failure: 'TRANSIENT' });
+			expect(await readMessage()).toEqual({ ok: false, failure: 'TRANSIENT' });
+			expect(expectSuccess(await readMessage())).toMatchObject({ id: chat.messageId });
+		});
+
+		it('answers TRANSIENT to a 1:1 creation whose answer is lost, and gives the same chat on each later attempt', async (context) => {
+			const { adapter, guest, partner, scriptFaults } = current();
+			if (scriptFaults === null) return context.skip('The target cannot script faults');
+			const { link, access } = await fetchLinkedAccess(guest);
+			const resolved = expectSuccess(await adapter.resolveIdentity(link, partner.email));
+			scriptFaults('createChat', [{ kind: 'unanswered' }]);
+
+			expect(await adapter.createChat(access, guest.type, resolved)).toEqual({
+				ok: false,
+				failure: 'TRANSIENT'
+			});
+			const opened = expectSuccess(await adapter.createChat(access, guest.type, resolved));
+			expect(expectSuccess(await adapter.createChat(access, guest.type, resolved))).toEqual(opened);
 		});
 
 		it("opens a 1:1 with a partner their address names in the guest account's tenant, gives the guest account the role guest, and gives the same chat back", async () => {

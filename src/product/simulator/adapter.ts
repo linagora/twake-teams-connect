@@ -4,7 +4,9 @@ import {
 	makeMessageCreation,
 	makeSubscriptionCreation,
 	toAdapterFailure,
-	toChatCreationFailure
+	toChatCreationFailure,
+	toSendFailure,
+	type CallFailure
 } from '../graph/protocol.js';
 import {
 	makeAuthorizeUrlAt,
@@ -28,7 +30,7 @@ import type {
 	SimulatedMessage
 } from './chats.js';
 import type { GraphAnswer, SimulatedGraph, SimulatedSubscription } from './graph.js';
-import type { SimulatedMicrosoft } from './microsoft.js';
+import type { CallingOperation, ScriptedFault, SimulatedMicrosoft } from './microsoft.js';
 
 // The operations the simulator offers, for a link whose account does not lack them.
 const SIMULATED_CAPABILITIES: readonly Capability[] = [
@@ -48,6 +50,8 @@ export interface SimulatorAdapterOptions {
 	readonly client: MicrosoftClient;
 }
 
+type FailureReading = (failure: CallFailure) => AdapterResult<never>;
+
 // The TeamsAdapter on the simulator: it calls the simulated Microsoft as the Graph adapter calls
 // Microsoft, as a confidential client.
 export function makeSimulatorAdapter(options: SimulatorAdapterOptions): TeamsAdapter {
@@ -66,46 +70,61 @@ export function makeSimulatorAdapter(options: SimulatorAdapterOptions): TeamsAda
 		(findCapabilities(link)?.includes(capability) ?? false)
 			? operation()
 			: { ok: false, failure: 'UNSUPPORTED' };
+	// A call meets the fault the tests scripted for it, read as the Graph adapter reads the same
+	// failure: a 429, or a request that never reaches Microsoft, takes no effect; an answer is lost
+	// once Microsoft acted.
+	const callMicrosoft = async <T extends object | null>(
+		operation: CallingOperation,
+		readFailure: FailureReading,
+		call: () => Promise<AdapterResult<T>>
+	): Promise<AdapterResult<T>> => {
+		const fault = microsoft.takeFault(operation);
+		if (fault !== null && fault.kind !== 'unanswered') return readFailure(makeFaultFailure(fault));
+		const result = await call();
+		return fault?.kind === 'unanswered' ? readFailure({ kind: 'unanswered' }) : result;
+	};
 	return {
 		makeAuthorizeUrl: (request) => makeAuthorizeUrlAt(options.publicUrl, client.clientId, request),
-		connect: async (signIn) => {
-			const redeemed = microsoft.redeemCode({
-				...client,
-				code: signIn.code,
-				codeVerifier: signIn.codeVerifier,
-				redirectUri: signIn.redirectUri
-			});
-			if (!redeemed.ok) return { ok: false, failure: 'REFUSED' };
-			const account = microsoft.findAccount(redeemed.accessToken);
-			if (account === null) return { ok: false, failure: 'REFUSED' };
-			return {
-				ok: true,
-				value: {
-					account: {
-						id: account.id,
-						tenantId: account.tenantId,
-						type: account.type,
-						email: account.email
-					},
-					refreshToken: redeemed.refreshToken
+		connect: (signIn) =>
+			callMicrosoft('connect', toAdapterFailure, async () => {
+				const redeemed = microsoft.redeemCode({
+					...client,
+					code: signIn.code,
+					codeVerifier: signIn.codeVerifier,
+					redirectUri: signIn.redirectUri
+				});
+				if (!redeemed.ok) return { ok: false, failure: 'REFUSED' };
+				const account = microsoft.findAccount(redeemed.accessToken);
+				if (account === null) return { ok: false, failure: 'REFUSED' };
+				return {
+					ok: true,
+					value: {
+						account: {
+							id: account.id,
+							tenantId: account.tenantId,
+							type: account.type,
+							email: account.email
+						},
+						refreshToken: redeemed.refreshToken
+					}
+				};
+			}),
+		refreshAccess: (link, refreshToken) =>
+			callMicrosoft('refreshAccess', toAdapterFailure, async () => {
+				const refreshed = await microsoft.refresh({ ...client, refreshToken });
+				if (!refreshed.ok) return { ok: false, failure: 'REFUSED' };
+				const account = microsoft.findAccount(refreshed.accessToken);
+				if (account?.tenantId !== link.tenantId || account.id !== link.teamsUserId) {
+					return { ok: false, failure: 'REFUSED' };
 				}
-			};
-		},
-		refreshAccess: async (link, refreshToken) => {
-			const refreshed = await microsoft.refresh({ ...client, refreshToken });
-			if (!refreshed.ok) return { ok: false, failure: 'REFUSED' };
-			const account = microsoft.findAccount(refreshed.accessToken);
-			if (account?.tenantId !== link.tenantId || account.id !== link.teamsUserId) {
-				return { ok: false, failure: 'REFUSED' };
-			}
-			return {
-				ok: true,
-				value: {
-					access: { ...link, accessToken: refreshed.accessToken },
-					refreshToken: refreshed.refreshToken
-				}
-			};
-		},
+				return {
+					ok: true,
+					value: {
+						access: { ...link, accessToken: refreshed.accessToken },
+						refreshToken: refreshed.refreshToken
+					}
+				};
+			}),
 		listCapabilities: async (link) => {
 			const capabilities = findCapabilities(link);
 			return capabilities === null
@@ -118,68 +137,116 @@ export function makeSimulatorAdapter(options: SimulatorAdapterOptions): TeamsAda
 				value: makeUnverifiedIdentity(link, email)
 			})),
 		createChat: (access, accountType, person) =>
-			ifCapable(access, 'createChat', async (): Promise<AdapterResult<OpenedChat>> => {
-				const answer = await chats.createChatAs(
-					access.accessToken,
-					makeChatCreation(access, accountType, person)
-				);
-				return 'value' in answer
-					? { ok: true, value: { chatId: answer.value.id } }
-					: toChatCreationFailure(answer.status);
-			}),
+			ifCapable(access, 'createChat', () =>
+				callMicrosoft(
+					'createChat',
+					toChatCreationFailure,
+					async (): Promise<AdapterResult<OpenedChat>> => {
+						const answer = await chats.createChatAs(
+							access.accessToken,
+							makeChatCreation(access, accountType, person)
+						);
+						return 'value' in answer
+							? { ok: true, value: { chatId: answer.value.id } }
+							: toChatCreationFailure(makeStatusFailure(answer.status));
+					}
+				)
+			),
 		sendMessage: (access, chatId, text) =>
-			ifCapable(access, 'sendMessage', async () =>
-				toSentMessage(
-					await chats.sendMessage(access.accessToken, chatId, makeMessageCreation(text).body)
+			ifCapable(access, 'sendMessage', () =>
+				callMicrosoft('sendMessage', toSendFailure, async () =>
+					toSentMessage(
+						await chats.sendMessage(access.accessToken, chatId, makeMessageCreation(text).body)
+					)
 				)
 			),
 		createSubscription: (access, request) =>
-			ifCapable(access, 'receiveEvents', async () =>
-				toSubscription(
-					await graph.createSubscription(
-						access.accessToken,
-						makeSubscriptionCreation(access, request)
+			ifCapable(access, 'receiveEvents', () =>
+				callMicrosoft('createSubscription', toAdapterFailure, async () =>
+					toSubscription(
+						await graph.createSubscription(
+							access.accessToken,
+							makeSubscriptionCreation(access, request)
+						)
 					)
 				)
 			),
 		renewSubscription: (access, subscriptionId, expiresAt) =>
-			ifCapable(access, 'receiveEvents', async () =>
-				toSubscription(
-					await graph.renewSubscription(access.accessToken, subscriptionId, expiresAt.toISOString())
+			ifCapable(access, 'receiveEvents', () =>
+				callMicrosoft('renewSubscription', toAdapterFailure, async () =>
+					toSubscription(
+						await graph.renewSubscription(
+							access.accessToken,
+							subscriptionId,
+							expiresAt.toISOString()
+						)
+					)
 				)
 			),
 		deleteSubscription: (access, subscriptionId) =>
-			ifCapable(access, 'receiveEvents', async (): Promise<AdapterResult<null>> => {
-				const answer = await graph.deleteSubscription(access.accessToken, subscriptionId);
-				return 'value' in answer ? { ok: true, value: null } : toAdapterFailure(answer.status);
-			}),
+			ifCapable(access, 'receiveEvents', () =>
+				callMicrosoft(
+					'deleteSubscription',
+					toAdapterFailure,
+					async (): Promise<AdapterResult<null>> => {
+						const answer = await graph.deleteSubscription(access.accessToken, subscriptionId);
+						return 'value' in answer
+							? { ok: true, value: null }
+							: toAdapterFailure(makeStatusFailure(answer.status));
+					}
+				)
+			),
 		readMessage: (access, chatId, messageId) =>
-			ifCapable(access, 'receiveEvents', async () =>
-				toTeamsMessage(await chats.readMessage(access.accessToken, chatId, messageId))
+			ifCapable(access, 'receiveEvents', () =>
+				callMicrosoft('readMessage', toAdapterFailure, async () =>
+					toTeamsMessage(await chats.readMessage(access.accessToken, chatId, messageId))
+				)
 			),
 		listMembers: (access, chatId) =>
-			ifCapable(access, 'listMembers', async () =>
-				toChatMembers(await chats.readChat(access.accessToken, chatId))
+			ifCapable(access, 'listMembers', () =>
+				callMicrosoft('listMembers', toAdapterFailure, async () =>
+					toChatMembers(await chats.readChat(access.accessToken, chatId))
+				)
 			),
 		listChatsSince: (access, since) =>
-			ifCapable(access, 'receiveEvents', async () =>
-				toChatActivities(await chats.listChats(access.accessToken), since)
+			ifCapable(access, 'receiveEvents', () =>
+				callMicrosoft('listChatsSince', toAdapterFailure, async () =>
+					toChatActivities(await chats.listChats(access.accessToken), since)
+				)
 			),
 		listMessagesModified: (access, chatId, period) =>
-			ifCapable(access, 'receiveEvents', async () =>
-				toListedMessages(await chats.listMessages(access.accessToken, chatId, period))
+			ifCapable(access, 'receiveEvents', () =>
+				callMicrosoft('listMessagesModified', toAdapterFailure, async () =>
+					toListedMessages(await chats.listMessages(access.accessToken, chatId, period))
+				)
 			),
 		isHealthy: async () => microsoft.isHealthy
 	};
 }
 
+// The simulated Graph's statuses name no wait.
+function makeStatusFailure(status: number): CallFailure {
+	return { kind: 'answered', status, retryAfterMs: null };
+}
+
+// A fault that befalls a call before Microsoft acts on it, as Graph's answer would read.
+function makeFaultFailure(fault: Exclude<ScriptedFault, { kind: 'unanswered' }>): CallFailure {
+	if (fault.kind === 'unsent') return { kind: 'unsent' };
+	const { retryAfterSeconds } = fault;
+	return {
+		kind: 'answered',
+		status: 429,
+		retryAfterMs: retryAfterSeconds === null ? null : retryAfterSeconds * 1_000
+	};
+}
+
 function toSentMessage(answer: GraphAnswer<SimulatedMessage>): AdapterResult<SentMessage> {
-	if (!('value' in answer)) return toAdapterFailure(answer.status);
+	if (!('value' in answer)) return toSendFailure(makeStatusFailure(answer.status));
 	return { ok: true, value: { id: answer.value.id } };
 }
 
 function toTeamsMessage(answer: GraphAnswer<SimulatedMessage>): AdapterResult<TeamsMessage> {
-	if (!('value' in answer)) return toAdapterFailure(answer.status);
+	if (!('value' in answer)) return toAdapterFailure(makeStatusFailure(answer.status));
 	return { ok: true, value: normalizeMessage(answer.value) };
 }
 
@@ -187,7 +254,7 @@ function toTeamsMessage(answer: GraphAnswer<SimulatedMessage>): AdapterResult<Te
 function toListedMessages(
 	answer: GraphAnswer<readonly SimulatedMessage[]>
 ): AdapterResult<readonly ListedMessage[]> {
-	if (!('value' in answer)) return toAdapterFailure(answer.status);
+	if (!('value' in answer)) return toAdapterFailure(makeStatusFailure(answer.status));
 	const listed = answer.value.map((message) => ({
 		...normalizeMessage(message),
 		lastModifiedAt: message.lastModifiedAt
@@ -211,7 +278,7 @@ function toChatActivities(
 	answer: GraphAnswer<readonly ChatWithLastMessage[]>,
 	since: Date
 ): AdapterResult<readonly ChatActivity[]> {
-	if (!('value' in answer)) return toAdapterFailure(answer.status);
+	if (!('value' in answer)) return toAdapterFailure(makeStatusFailure(answer.status));
 	const active = answer.value.flatMap(({ chat, lastMessage }) =>
 		lastMessage.createdAt > since ? [{ chatId: chat.id, lastMessageAt: lastMessage.createdAt }] : []
 	);
@@ -219,7 +286,7 @@ function toChatActivities(
 }
 
 function toChatMembers(answer: GraphAnswer<ChatWithMembers>): AdapterResult<ChatMembers> {
-	if (!('value' in answer)) return toAdapterFailure(answer.status);
+	if (!('value' in answer)) return toAdapterFailure(makeStatusFailure(answer.status));
 	return {
 		ok: true,
 		value: {
@@ -238,7 +305,7 @@ function toChatMembers(answer: GraphAnswer<ChatWithMembers>): AdapterResult<Chat
 }
 
 function toSubscription(answer: GraphAnswer<SimulatedSubscription>): AdapterResult<Subscription> {
-	if (!('value' in answer)) return toAdapterFailure(answer.status);
+	if (!('value' in answer)) return toAdapterFailure(makeStatusFailure(answer.status));
 	return {
 		ok: true,
 		value: { id: answer.value.id, expiresAt: new Date(answer.value.expirationDateTime) }

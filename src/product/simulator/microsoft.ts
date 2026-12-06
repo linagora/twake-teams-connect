@@ -2,9 +2,40 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
 
 import type { MicrosoftClient } from '../../config.js';
-import { makeCodeChallenge, SIGN_IN_SCOPES, type Capability, type TeamsUserType } from '../port.js';
+import {
+	makeCodeChallenge,
+	SIGN_IN_SCOPES,
+	type Capability,
+	type TeamsAdapter,
+	type TeamsUserType
+} from '../port.js';
 
 const CODE_LIFETIME_MS = 5 * 60_000;
+
+// The port's operations that call Microsoft, each of which tests may script faults on.
+export const CALLING_OPERATIONS = [
+	'connect',
+	'refreshAccess',
+	'createChat',
+	'sendMessage',
+	'createSubscription',
+	'renewSubscription',
+	'deleteSubscription',
+	'readMessage',
+	'listMembers',
+	'listChatsSince',
+	'listMessagesModified'
+] as const satisfies readonly (keyof TeamsAdapter)[];
+
+export type CallingOperation = (typeof CALLING_OPERATIONS)[number];
+
+// What may befall a call on its way to Microsoft: a 429, with the seconds of its Retry-After or
+// without one; a request that never reaches Microsoft; or one whose answer is lost once Microsoft
+// acted on it.
+export type ScriptedFault =
+	| { readonly kind: 'rate_limited'; readonly retryAfterSeconds: number | null }
+	| { readonly kind: 'unsent' }
+	| { readonly kind: 'unanswered' };
 
 // The bridge's app registration, as the simulated tenants know it.
 export interface SimulatedApp extends MicrosoftClient {
@@ -69,6 +100,7 @@ export class SimulatedMicrosoft {
 	readonly #codes = new Map<string, IssuedCode>();
 	readonly #accessTokens = new Map<string, SimulatedUser>();
 	readonly #refreshTokens = new Map<string, SimulatedUser>();
+	readonly #faults = new Map<CallingOperation, ScriptedFault[]>();
 	#healthy = true;
 	#delayMs = 0;
 
@@ -92,6 +124,16 @@ export class SimulatedMicrosoft {
 
 	async waitToAnswer(): Promise<void> {
 		if (this.#delayMs > 0) await sleep(this.#delayMs);
+	}
+
+	// Each fault befalls one call of the operation, after those scripted before it.
+	scriptFaults(operation: CallingOperation, faults: readonly ScriptedFault[]): void {
+		this.#faults.set(operation, [...(this.#faults.get(operation) ?? []), ...faults]);
+	}
+
+	// The fault that befalls this call of the operation, if one is left.
+	takeFault(operation: CallingOperation): ScriptedFault | null {
+		return this.#faults.get(operation)?.shift() ?? null;
 	}
 
 	findTenant(tenantId: string): SimulatedTenant | null {

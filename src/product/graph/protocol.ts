@@ -97,17 +97,56 @@ function makeMemberCreation(userReference: string, role: CreationRole): MemberCr
 	};
 }
 
+// How a call to Microsoft failed: an answer with a status other than a success, and the wait its
+// Retry-After header asked for; an answer the bridge did not expect; or none, for a request that
+// never left the bridge or one whose answer did not come.
+export type CallFailure =
+	| { readonly kind: 'answered'; readonly status: number; readonly retryAfterMs: number | null }
+	| { readonly kind: 'unexpected' }
+	| { readonly kind: 'unsent' }
+	| { readonly kind: 'unanswered' };
+
+export type CallResult<T> =
+	{ readonly ok: true; readonly value: T } | { readonly ok: false; readonly failure: CallFailure };
+
 // Graph answers 404 for a subscription that expired or was deleted (feasibility study, §8.3, from
-// Update subscription), and for a message it does not hold, as the contract suite checks. Any other
-// failure, no answer included, is refused until #9 and #10 tell transient and broken links apart.
-export function toAdapterFailure(status: number | null): AdapterResult<never> {
+// Update subscription), and for a message it does not hold, as the contract suite checks. A request
+// it throttles gets "429 Too Many Requests and the requests fail", to be tried again after "the
+// number of seconds specified in the Retry-After header" (Throttling, updated 2025-08-06, read
+// 2026-12-07); a 503's "request after a delay, the length of which can be specified in a
+// Retry-After header" (Microsoft Graph error responses, updated 2025-08-06, read 2026-12-07). Any
+// failure of Microsoft's, or no answer, leaves the operation to a later attempt; an unexpected
+// answer, like any other status, would come again.
+export function toAdapterFailure(failure: CallFailure): AdapterResult<never> {
+	if (failure.kind === 'unsent' || failure.kind === 'unanswered') {
+		return { ok: false, failure: 'TRANSIENT' };
+	}
+	if (failure.kind === 'unexpected') return { ok: false, failure: 'REFUSED' };
+	const { status, retryAfterMs } = failure;
+	const wait = retryAfterMs === null ? {} : { retryAfterMs };
+	if (status === 429) return { ok: false, failure: 'RATE_LIMITED', ...wait };
+	if (status >= 500) return { ok: false, failure: 'TRANSIENT', ...wait };
 	return { ok: false, failure: status === 404 ? 'NOT_FOUND' : 'REFUSED' };
+}
+
+// A message sent twice shows twice in the chat: a send that Microsoft failed, or whose answer did
+// not come or was unexpected, may have reached it, and is not made again (#9). A throttled send,
+// or one that never left the bridge, took no effect.
+export function toSendFailure(failure: CallFailure): AdapterResult<never> {
+	const mayHaveReached =
+		failure.kind === 'unanswered' ||
+		failure.kind === 'unexpected' ||
+		(failure.kind === 'answered' && failure.status >= 500);
+	return mayHaveReached ? { ok: false, failure: 'UNKNOWN' } : toAdapterFailure(failure);
 }
 
 // Create chat's 403 says the account may not open that chat, which no later attempt would change,
 // whether a tenant's policy or a consent withholds it: UNSUPPORTED, so that the bridge bot advises
 // to start the chat from Teams (#39). No run has met one yet, nor shown which status Graph gives
-// for a user principal name that names no one: until then, only a 404 is not found.
-export function toChatCreationFailure(status: number | null): AdapterResult<never> {
-	return status === 403 ? { ok: false, failure: 'UNSUPPORTED' } : toAdapterFailure(status);
+// for a user principal name that names no one: until then, only a 404 is not found. Creating a 1:1
+// again gives the same chat (feasibility study, §8.4, E3), so a creation may be made again.
+export function toChatCreationFailure(failure: CallFailure): AdapterResult<never> {
+	return failure.kind === 'answered' && failure.status === 403
+		? { ok: false, failure: 'UNSUPPORTED' }
+		: toAdapterFailure(failure);
 }

@@ -116,3 +116,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: the agent, on the night of 2026-12-06, under the autonomy the maintainer gave it for media; applied in [PR #83](https://github.com/linagora/twake-teams-connect/pull/83); the maintainer may revisit it in review.
 - Why: `docs/research/2026-12-06-media-both-ways.md`: the image is the one kind Graph documents both ways, as a hosted content, read with `Chat.Read` and sent with a permission the pages disagree on, which run R5 settles; no Graph page the note read names a GIF or a picker GIF; reading a file needs a Files permission the sign-in lacks; and the note infers that a guest account has no OneDrive in the partner tenant, which runs R6 and R7 check.
 - Scope: #78 to #82, with the runs R1 to R11 of the note's section 10.
+
+## 2026-12-07, [Architecture] A send that may have reached the chat is unknown
+
+- Decision: both adapters read a `429` as rate limited, with the wait of its `Retry-After`, and a `5xx` or a missing answer as transient, except for a send, where a `5xx`, a lost answer or an unexpected one reads as unknown, and a request counts as never sent only when its DNS lookup or its connection failed.
+- Decided by: agent (session, [PR #84](https://github.com/linagora/twake-teams-connect/pull/84)), to be confirmed by the maintainer
+- Why: #9 asks that "A send that times out after sending, or gets a `5xx`, turns "unknown" with a notice, and is not resent", and a message sent twice shows twice; only a failed lookup or connection shows that a request never left (probe on Node 24.21, 2026-12-07), and any other operation may be made again, creating a 1:1 again giving the same chat (feasibility study, §8.4, E3).
+- Scope: the failures of both adapters (#9); the send queue, the reads and the renewals act on them in the changes that follow.

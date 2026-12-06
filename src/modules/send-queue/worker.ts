@@ -89,8 +89,8 @@ interface SendPass {
 // Sends the queued messages to Teams, each chat's in the order they came, through a link of their
 // sender whose Teams account is in the chat, checked on every message, at Graph's pace. An entry
 // that cannot be sent yet waits for its next attempt, with an exponential backoff and no cap until
-// #9, and holds back the rest of its chat meanwhile. Until #9 tells Teams' failures apart, a send
-// Teams fails is not tried again.
+// #9 bounds it, and holds back the rest of its chat meanwhile. Until #9 retries a send Teams
+// throttled, or that never left the bridge, a send that fails is not tried again.
 export function makeSendQueueWorker(deps: SendQueueWorkerDeps): Worker {
 	const pacer = makeSendPacer();
 	const worker: Worker = makeWorker({
@@ -247,8 +247,8 @@ async function sendAndRecord(
 }
 
 // A link of the sender reaches the chat when Teams lists its account among the chat's members. The
-// links are tried oldest first; one that Teams refused postpones the message only when no other
-// reaches the chat.
+// links are tried oldest first; one whose refresh or listing failed, which may pass later, postpones
+// the message only when no other reaches the chat.
 async function prepareSend(
 	deps: SendQueueWorkerDeps,
 	entry: SendEntry,
@@ -260,13 +260,13 @@ async function prepareSend(
 		.from(links)
 		.where(eq(links.matrixUserId, entry.sender))
 		.orderBy(asc(links.linkedAt));
-	let refused: Preparation | null = null;
+	let postponed: Preparation | null = null;
 	for (const link of senderLinks) {
 		const linkIds = { ...ids, linkId: link.id };
 		const fresh = await fetchCachedAccess(deps, link.id, accesses, linkIds);
 		if (fresh.kind === 'ended') continue;
 		if (fresh.kind === 'failed') {
-			refused ??= makePostponed(`refresh ${fresh.failure}`, linkIds);
+			postponed ??= makePostponed(`refresh ${fresh.failure}`, linkIds);
 			continue;
 		}
 		const listed = await fetchMembersAndSavePeopleSeen(
@@ -275,9 +275,12 @@ async function prepareSend(
 			fresh.access,
 			entry.teamsChatId
 		);
-		// NOT_FOUND: the link's account is not in the chat. UNSUPPORTED: the link cannot tell.
+		// NOT_FOUND: the link's account is not in the chat. UNSUPPORTED: the link cannot tell. Any
+		// other failure may pass on a later attempt.
 		if (!listed.ok) {
-			if (listed.failure === 'REFUSED') refused ??= makePostponed('members REFUSED', linkIds);
+			if (listed.failure !== 'NOT_FOUND' && listed.failure !== 'UNSUPPORTED') {
+				postponed ??= makePostponed(`members ${listed.failure}`, linkIds);
+			}
 			continue;
 		}
 		const { members } = listed.value;
@@ -291,7 +294,7 @@ async function prepareSend(
 			);
 		}
 	}
-	return refused ?? makeNotSent('failed', 'no link of the sender in the chat', ids);
+	return postponed ?? makeNotSent('failed', 'no link of the sender in the chat', ids);
 }
 
 // No message body is stored: the text is read again from the homeserver, as the ghost of the

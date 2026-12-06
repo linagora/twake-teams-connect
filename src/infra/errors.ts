@@ -58,7 +58,7 @@ function summarize(error: unknown, causesLeft: number): ErrorSummary {
 	};
 }
 
-function readField(error: unknown, key: string): unknown {
+export function readField(error: unknown, key: string): unknown {
 	return typeof error === 'object' && error !== null && key in error
 		? Reflect.get(error, key)
 		: null;
