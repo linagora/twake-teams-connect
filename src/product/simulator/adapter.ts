@@ -203,10 +203,14 @@ function toChatMembers(answer: GraphAnswer<ChatWithMembers>): AdapterResult<Chat
 		ok: true,
 		value: {
 			chatType: answer.value.chat.chatType,
+			// The runs listed a member as an owner and a guest account as a guest (feasibility study,
+			// §8.4, E5, and §8.5, I5).
 			members: answer.value.members.map((user) => ({
 				tenantId: user.tenantId,
 				teamsUserId: user.id,
-				displayName: user.displayName
+				displayName: user.displayName,
+				email: user.email,
+				roles: [user.type === 'Guest' ? 'guest' : 'owner']
 			}))
 		}
 	};

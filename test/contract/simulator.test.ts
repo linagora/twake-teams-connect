@@ -92,7 +92,13 @@ describeTeamsAdapterContract('the simulator', async () => {
 			const messageText = `Hello from ${randomUUID()}`;
 			return {
 				chatId: created.chat.id,
-				other: { tenantId: home.id, teamsUserId: other.id, displayName: other.displayName },
+				other: {
+					tenantId: home.id,
+					teamsUserId: other.id,
+					displayName: other.displayName,
+					email: other.email,
+					roles: ['owner']
+				},
 				messageId: await postMessage(created.chat.id, other.id, messageText),
 				messageText,
 				systemEventId: created.creation.message.id
