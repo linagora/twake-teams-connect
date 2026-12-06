@@ -7,6 +7,7 @@ import {
 } from '../graph/protocol.js';
 import {
 	makeAuthorizeUrlAt,
+	makeUnverifiedIdentity,
 	type AdapterResult,
 	type Capability,
 	type ChatActivity,
@@ -110,11 +111,10 @@ export function makeSimulatorAdapter(options: SimulatorAdapterOptions): TeamsAda
 				? { ok: false, failure: 'REFUSED' }
 				: { ok: true, value: capabilities };
 		},
-		// The address names a member without a call (docs/decisions.md, 2026-12-06).
 		resolveIdentity: (link, email) =>
 			ifCapable(link, 'resolveIdentity', async () => ({
 				ok: true,
-				value: { tenantId: link.tenantId, userReference: email, type: 'Member', isVerified: false }
+				value: makeUnverifiedIdentity(link, email)
 			})),
 		createChat: (access, accountType, person) =>
 			ifCapable(access, 'createChat', async (): Promise<AdapterResult<OpenedChat>> => {
