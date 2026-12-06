@@ -193,6 +193,9 @@ export function makeGraphAdapter(deps: MicrosoftDeps): TeamsAdapter {
 			};
 		},
 		listCapabilities: async () => ({ ok: true, value: GRAPH_CAPABILITIES }),
+		// They wait for #39.
+		resolveIdentity: async () => UNSUPPORTED,
+		createChat: async () => UNSUPPORTED,
 		sendMessage: async (access, chatId, text) => {
 			const sent = await fetchGraph(
 				deps,

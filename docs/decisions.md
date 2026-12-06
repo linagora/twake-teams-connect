@@ -66,3 +66,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: the maintainer, in a session with the agent on 2026-12-06; applied in [PR #68](https://github.com/linagora/twake-teams-connect/pull/68)
 - Why: Twake's platform refuses a ghost a display name of its own, so the first trial showed the Teams user's messages under `teams_<object id>`; Synapse accepts a display name in the member event there (development platform, 2026-12-06).
 - Scope: the portal rooms; the room keeps its name, from the previous entry.
+
+## 2026-12-06, [Product] An address names a partner by user principal name, unchecked
+
+- Decision: resolve identity names a partner the bridge has not seen by the address the internal user gave, as an unchecked user principal name in the link's tenant, which create chat binds and answers `NOT_FOUND` to when Teams does not find the partner, the bridge bot then answering `UNSUPPORTED` with the advice to start the chat from Teams, with the sign-in's scopes unchanged and the simulator doing the same.
+- Decided by: the maintainer, in a session with the agent on 2026-12-06; applied in [PR #70](https://github.com/linagora/twake-teams-connect/pull/70) for the port and the simulator, then in the bridge bot's `chat` command and in the Graph adapter (#39)
+- Why: the guest account run created a 1:1 from a member's user principal name (feasibility study, §8.5, I3), and a partner Teams does not know is found out when the chat is created, without a permission more.
+- Scope: resolve identity and create chat in both adapters, and the bridge bot's answer to `chat <email>` (#13).

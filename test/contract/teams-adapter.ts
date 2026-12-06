@@ -11,6 +11,7 @@ import {
 	type LinkedAccount,
 	type ListedMessage,
 	type Period,
+	type ResolvedIdentity,
 	type SubscriptionRequest,
 	type TeamsAdapter,
 	type TeamsUserType
@@ -20,6 +21,12 @@ export interface ContractAccount {
 	readonly tenantId: string;
 	readonly email: string;
 	readonly type: TeamsUserType;
+}
+
+// A member of the guest account's tenant, whom their address names there.
+export interface ContractPartner {
+	readonly email: string;
+	readonly teamsUserId: string;
 }
 
 // A 1:1 chat between a linked account and a Teams user without a link, who wrote one message in it
@@ -41,6 +48,9 @@ export interface ContractTarget {
 	readonly redirectUri: string;
 	readonly licensed: ContractAccount;
 	readonly guest: ContractAccount;
+	readonly partner: ContractPartner;
+	// An account whose links lack resolveIdentity and createChat, or null when the target has none.
+	readonly withoutCreateChat: ContractAccount | null;
 	// An account whose links lack receiveEvents, or null when the target has none.
 	readonly withoutReceiveEvents: ContractAccount | null;
 	// An account whose links lack listMembers, or null when the target has none.
@@ -425,6 +435,84 @@ export function describeTeamsAdapterContract(
 				body.content.includes(text)
 			);
 			expect(posted).toEqual([]);
+		});
+
+		it("opens a 1:1 with a partner their address names in the guest account's tenant, gives the guest account the role guest, and gives the same chat back", async () => {
+			const { adapter, guest, partner } = current();
+			const { link, access } = await fetchLinkedAccess(guest);
+
+			const resolved = expectSuccess(await adapter.resolveIdentity(link, partner.email));
+			const opened = expectSuccess(await adapter.createChat(access, guest.type, resolved));
+			const again = expectSuccess(await adapter.createChat(access, guest.type, resolved));
+
+			expect(expectSuccess(await adapter.listCapabilities(link))).toEqual(
+				expect.arrayContaining(['resolveIdentity', 'createChat'])
+			);
+			expect(resolved).toEqual({
+				tenantId: link.tenantId,
+				userReference: partner.email,
+				type: 'Member',
+				isVerified: false
+			});
+			expect(again).toEqual(opened);
+			const listed = expectSuccess(await adapter.listMembers(access, opened.chatId));
+			expect(listed.chatType).toBe('oneOnOne');
+			expect(listed.members).toHaveLength(2);
+			expect(listed.members).toContainEqual(expect.objectContaining({ ...link, roles: ['guest'] }));
+			expect(listed.members).toContainEqual(
+				expect.objectContaining({
+					tenantId: link.tenantId,
+					teamsUserId: partner.teamsUserId,
+					roles: ['owner']
+				})
+			);
+		});
+
+		it('gives back the 1:1 the other member opened, to the account that opens it by their address', async () => {
+			const { adapter, licensed } = current();
+			const { link, access } = await fetchLinkedAccess(licensed);
+			const chat = await current().makeOneOnOneChat(link, licensed.type);
+			const { email } = chat.other;
+			if (email === null) throw new Error("The chat's other member has no address");
+
+			const resolved = expectSuccess(await adapter.resolveIdentity(link, email));
+			const opened = expectSuccess(await adapter.createChat(access, licensed.type, resolved));
+
+			expect(opened).toEqual({ chatId: chat.chatId });
+		});
+
+		it('does not find a partner whom their address does not name in the tenant, to open a 1:1 with', async () => {
+			const { adapter, guest, partner } = current();
+			const { link, access } = await fetchLinkedAccess(guest);
+			const domain = partner.email.slice(partner.email.indexOf('@'));
+			const unknown = `nobody-${randomBytes(4).toString('hex')}${domain}`;
+
+			const resolved = expectSuccess(await adapter.resolveIdentity(link, unknown));
+
+			expect(await adapter.createChat(access, guest.type, resolved)).toEqual({
+				ok: false,
+				failure: 'NOT_FOUND'
+			});
+		});
+
+		it('answers UNSUPPORTED to resolve an identity and to create a chat for a link without them, and leaves them out of the capabilities', async (context) => {
+			const account = current().withoutCreateChat;
+			if (account === null) return context.skip('The target has no account without createChat');
+			const { adapter, partner } = current();
+			const { link, access } = await fetchLinkedAccess(account);
+			const unsupported = { ok: false, failure: 'UNSUPPORTED' };
+			const named: ResolvedIdentity = {
+				tenantId: link.tenantId,
+				userReference: partner.email,
+				type: 'Member',
+				isVerified: false
+			};
+
+			const capabilities = expectSuccess(await adapter.listCapabilities(link));
+			expect(capabilities).not.toContain('resolveIdentity');
+			expect(capabilities).not.toContain('createChat');
+			expect(await adapter.resolveIdentity(link, partner.email)).toEqual(unsupported);
+			expect(await adapter.createChat(access, account.type, named)).toEqual(unsupported);
 		});
 
 		it('answers UNSUPPORTED to send a message for a link without sendMessage, and leaves it out of the capabilities', async (context) => {

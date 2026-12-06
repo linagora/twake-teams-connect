@@ -4,7 +4,9 @@ import {
 	type LinkAccess,
 	type MessageBody,
 	type NotificationUrls,
-	type SubscriptionRequest
+	type ResolvedIdentity,
+	type SubscriptionRequest,
+	type TeamsUserType
 } from '../port.js';
 
 // What the bridge sends Graph and how it reads Graph's statuses, which the simulator plays as Graph
@@ -42,6 +44,56 @@ export function makeSubscriptionCreation(
 		expirationDateTime: request.expiresAt.toISOString(),
 		clientState: request.clientState,
 		includeResourceData: false
+	};
+}
+
+// A chat member's role at its creation: "Each member must be assigned a role of owner or guest",
+// and "In-tenant guest users must be assigned the guest role" (Create chat, updated 2025-12-03,
+// read 2026-12-06).
+export type CreationRole = 'owner' | 'guest';
+
+export interface MemberCreation {
+	readonly '@odata.type': '#microsoft.graph.aadUserConversationMember';
+	readonly roles: readonly CreationRole[];
+	// The user, bound by id or by user principal name, as the page's examples bind them.
+	readonly 'user@odata.bind': string;
+}
+
+// The body of a 1:1 chat's creation, as Graph receives it: the link's account and the partner.
+export interface ChatCreation {
+	readonly chatType: 'oneOnOne';
+	readonly members: readonly MemberCreation[];
+}
+
+// Graph's users, which a member's binding names whatever adapter sends it.
+export const GRAPH_USERS_URL = 'https://graph.microsoft.com/v1.0/users';
+
+export function makeChatCreation(
+	access: LinkAccess,
+	accountType: TeamsUserType,
+	partner: ResolvedIdentity
+): ChatCreation {
+	return {
+		chatType: 'oneOnOne',
+		members: [
+			makeMemberCreation(access.teamsUserId, computeCreationRole(accountType)),
+			makeMemberCreation(partner.userReference, computeCreationRole(partner.type))
+		]
+	};
+}
+
+function computeCreationRole(type: TeamsUserType): CreationRole {
+	return type === 'Guest' ? 'guest' : 'owner';
+}
+
+// The binding puts the reference between single quotes, where a quote is written twice: "if any
+// parameter values also contain single quotes, they should be double escaped" (Use query
+// parameters, updated 2026-03-07, read 2026-12-06), which the page shows in a $filter.
+function makeMemberCreation(userReference: string, role: CreationRole): MemberCreation {
+	return {
+		'@odata.type': '#microsoft.graph.aadUserConversationMember',
+		roles: [role],
+		'user@odata.bind': `${GRAPH_USERS_URL}('${userReference.replaceAll("'", "''")}')`
 	};
 }
 

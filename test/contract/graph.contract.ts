@@ -90,6 +90,11 @@ describeTeamsAdapterContract('Graph', async () => {
 		adapterWithWrongSecret: makeAdapter(randomBytes(32).toString('base64url')),
 		licensed: { tenantId, email: settings.CONTRACT_LICENSED_EMAIL, type: 'Member' },
 		guest: { tenantId, email: settings.CONTRACT_GUEST_EMAIL, type: 'Guest' },
+		// The writer, a member, whose address is their user principal name. Teams keeps a 1:1 once
+		// opened: once another test, or an earlier run, opened theirs with the guest account, the run
+		// sees Teams give it back rather than open it.
+		partner: { email: settings.CONTRACT_WRITER_EMAIL, teamsUserId: writer.member.teamsUserId },
+		withoutCreateChat: null,
 		withoutReceiveEvents: null,
 		withoutListMembers: null,
 		withoutSendMessage: null,

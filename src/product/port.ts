@@ -147,6 +147,27 @@ export interface ChatMembers {
 	readonly members: readonly ChatMember[];
 }
 
+// A partner a link's account can open a 1:1 with, as create chat names them: by a Teams user id, or
+// by the address the internal user gave, taken as a user principal name in the link's tenant
+// without a call, so that only the chat's creation tells whether Teams knows it (docs/decisions.md,
+// 2026-12-06).
+export interface ResolvedIdentity {
+	readonly tenantId: string;
+	// A Teams user id or a user principal name.
+	readonly userReference: string;
+	// A guest takes the role guest in the chat. An address names a member: a B2B guest's user
+	// principal name holds #EXT# (User properties, updated 2026-12-01, read 2026-12-06).
+	readonly type: TeamsUserType;
+	// Whether a call found the partner in the tenant.
+	readonly isVerified: boolean;
+}
+
+// A 1:1 chat that create chat opened, or found open: "Only one one-on-one chat can exist between
+// two members" (Create chat, updated 2025-12-03, read 2026-12-06).
+export interface OpenedChat {
+	readonly chatId: string;
+}
+
 // HTML for what the Teams client writes, text for what Graph sends without a content type
 // (feasibility study, §8.4).
 export interface MessageBody {
@@ -207,6 +228,17 @@ export interface TeamsAdapter {
 	connect(signIn: CompletedSignIn): Promise<AdapterResult<Connection>>;
 	refreshAccess(link: LinkedAccount, refreshToken: string): Promise<AdapterResult<RefreshedAccess>>;
 	listCapabilities(link: LinkedAccount): Promise<AdapterResult<readonly Capability[]>>;
+	// resolveIdentity: the partner an address names in the link's tenant.
+	resolveIdentity(link: LinkedAccount, email: string): Promise<AdapterResult<ResolvedIdentity>>;
+	// createChat: the 1:1 between the link's account, of the given type, and the partner, which
+	// Teams opens once and gives back after: "If a one-on-one chat already exists, this operation
+	// returns the existing chat" (Create chat, updated 2025-12-03, read 2026-12-06). NOT_FOUND when
+	// Teams does not know the partner.
+	createChat(
+		access: LinkAccess,
+		accountType: TeamsUserType,
+		partner: ResolvedIdentity
+	): Promise<AdapterResult<OpenedChat>>;
 	// sendMessage: a message from the link's account in the chat, as plain text.
 	sendMessage(
 		access: LinkAccess,

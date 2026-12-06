@@ -1,5 +1,6 @@
 import type { MicrosoftClient } from '../../config.js';
 import {
+	makeChatCreation,
 	makeMessageCreation,
 	makeSubscriptionCreation,
 	toAdapterFailure
@@ -12,6 +13,7 @@ import {
 	type ChatMembers,
 	type LinkedAccount,
 	type ListedMessage,
+	type OpenedChat,
 	type SentMessage,
 	type Subscription,
 	type TeamsAdapter,
@@ -30,6 +32,8 @@ import type { SimulatedMicrosoft } from './microsoft.js';
 const SIMULATED_CAPABILITIES: readonly Capability[] = [
 	'sendMessage',
 	'receiveEvents',
+	'resolveIdentity',
+	'createChat',
 	'listMembers'
 ];
 
@@ -106,6 +110,22 @@ export function makeSimulatorAdapter(options: SimulatorAdapterOptions): TeamsAda
 				? { ok: false, failure: 'REFUSED' }
 				: { ok: true, value: capabilities };
 		},
+		// The address names a member without a call (docs/decisions.md, 2026-12-06).
+		resolveIdentity: (link, email) =>
+			ifCapable(link, 'resolveIdentity', async () => ({
+				ok: true,
+				value: { tenantId: link.tenantId, userReference: email, type: 'Member', isVerified: false }
+			})),
+		createChat: (access, accountType, partner) =>
+			ifCapable(access, 'createChat', async (): Promise<AdapterResult<OpenedChat>> => {
+				const answer = await chats.createChatAs(
+					access.accessToken,
+					makeChatCreation(access, accountType, partner)
+				);
+				return 'value' in answer
+					? { ok: true, value: { chatId: answer.value.id } }
+					: toAdapterFailure(answer.status);
+			}),
 		sendMessage: (access, chatId, text) =>
 			ifCapable(access, 'sendMessage', async () =>
 				toSentMessage(
