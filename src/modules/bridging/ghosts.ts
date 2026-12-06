@@ -1,6 +1,10 @@
 import { Buffer } from 'node:buffer';
 
-import type { HomeserverCallResult, HomeserverGateway } from '../../homeserver/gateway.js';
+import type {
+	HomeserverFailure,
+	HomeserverGateway,
+	HomeserverResult
+} from '../../homeserver/gateway.js';
 
 export interface GhostSettings {
 	// The prefix of the bridge's exclusive users namespace.
@@ -8,8 +12,23 @@ export interface GhostSettings {
 	readonly homeserverName: string;
 }
 
-// The ghosts this process registered, with the display name it gave each. Display names stay out
-// of the database; after a restart, each ghost is registered again, which changes nothing.
+export interface Ghost {
+	readonly userId: string;
+	// The Teams display name followed by "(Teams)", which also names the portal rooms the ghost
+	// opens: a homeserver may refuse it to the ghost.
+	readonly displayName: string;
+}
+
+// A ghost made ready to post, with the homeserver's refusal of its display name when this call
+// met it, and null otherwise.
+export interface EnsuredGhost {
+	readonly ghost: Ghost;
+	readonly refusal: HomeserverFailure | null;
+}
+
+// The ghosts this process registered, with the display name it gave or tried to give each.
+// Display names stay out of the database; after a restart, each ghost is registered again, which
+// changes nothing.
 export class GhostDirectory {
 	readonly #gateway: HomeserverGateway;
 	readonly #settings: GhostSettings;
@@ -38,16 +57,22 @@ export class GhostDirectory {
 	}
 
 	// Registers the Teams user's ghost and gives it their display name, followed by "(Teams)",
-	// unless this process already did; its Matrix id.
+	// unless this process already did, or already met the homeserver's refusal.
 	async ensureGhost(
 		teamsUserId: string,
 		displayName: string
-	): Promise<HomeserverCallResult & { readonly ghostUserId: string }> {
-		const ghostUserId = this.makeGhostUserId(teamsUserId);
-		const ghostDisplayName = `${displayName} (Teams)`;
-		if (this.#displayNames.get(ghostUserId) === ghostDisplayName) return { ok: true, ghostUserId };
-		const ensured = await this.#gateway.ensureGhost(ghostUserId, ghostDisplayName);
-		if (ensured.ok) this.#displayNames.set(ghostUserId, ghostDisplayName);
-		return { ...ensured, ghostUserId };
+	): Promise<HomeserverResult<EnsuredGhost>> {
+		const ghost: Ghost = {
+			userId: this.makeGhostUserId(teamsUserId),
+			displayName: `${displayName} (Teams)`
+		};
+		if (this.#displayNames.get(ghost.userId) === ghost.displayName) {
+			return { ok: true, value: { ghost, refusal: null } };
+		}
+		const ensured = await this.#gateway.ensureGhost(ghost.userId, ghost.displayName);
+		if (!ensured.ok) return ensured;
+		this.#displayNames.set(ghost.userId, ghost.displayName);
+		const refusal = ensured.value.named ? null : ensured.value.failure;
+		return { ok: true, value: { ghost, refusal } };
 	}
 }

@@ -52,3 +52,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: agent (session, [PR #65](https://github.com/linagora/twake-teams-connect/pull/65)), to be confirmed by the maintainer
 - Why: the homeserver lets the bot act unregistered but serves no profile for it, and Twake Chat opens a direct chat only with a user whose profile it reads (development platform, 2026-12-06). matrix-bot-sdk's `Appservice.begin()`, which the bridge does not call, registers its bot the same way.
 - Scope: the readiness check and the homeserver gateway.
+
+## 2026-12-06, [UX] A portal room carries the Teams user's name
+
+- Decision: the ghost names each 1:1 portal room it opens after itself, the Teams display name followed by "(Teams)", and a homeserver that refuses the ghost's display name no longer stops the message: the ghost keeps its localpart.
+- Decided by: the maintainer, in a session with the agent on 2026-12-06; applied in [PR #66](https://github.com/linagora/twake-teams-connect/pull/66)
+- Why: Twake's platform refuses every display name change, the ghosts' included, so the first Teams message on the development platform was dropped; the room's name still tells the internal user who writes.
+- Scope: the portal rooms, and the disposable homeserver of development and of the black-box suite, which now refuses display names too.

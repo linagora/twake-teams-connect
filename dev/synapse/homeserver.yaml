@@ -26,6 +26,9 @@ trusted_key_servers: []
 suppress_key_server_warning: true
 enable_registration: true
 enable_registration_without_verification: true
+# Twake's platform refuses display name changes, the ghosts' included, with 400 M_FORBIDDEN
+# (development platform, 2026-12-06): this homeserver refuses them too.
+enable_set_displayname: false
 app_service_config_files:
   - /registration/registration.yaml
 rc_message:

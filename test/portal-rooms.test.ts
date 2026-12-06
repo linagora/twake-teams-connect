@@ -32,7 +32,7 @@ describe('a 1:1 portal room', () => {
 		await hideIssuedTokens(stack());
 	});
 
-	it('opens when a Teams user without a link writes to a linked internal user: their ghost invites them to a direct chat, where the message shows once, as plain text', async () => {
+	it('opens when a Teams user without a link writes to a linked internal user: their ghost invites them to a direct chat named after the Teams user, where the message shows once, as plain text', async () => {
 		const alice = await linkGuestWithSubscription(stack(), 'alice');
 		const grace = await addTeamsUser(stack(), 'Grace');
 		const chat = await stack().simulator.createChat('oneOnOne', [grace.id, alice.teamsUserId]);
@@ -53,7 +53,11 @@ describe('a 1:1 portal room', () => {
 
 		const ghost = `@teams_${grace.id}:${SERVER_NAME}`;
 		expect(invite).toEqual({ roomId: invite.roomId, inviter: ghost, isDirect: true });
-		expect(await alice.user.matrix.fetchDisplayName(ghost)).toBe(`${grace.displayName} (Teams)`);
+		// The homeserver refuses the ghost a display name, as Twake's platform does: the room's name
+		// tells the user who writes.
+		expect(await alice.user.matrix.fetchRoomName(invite.roomId)).toBe(
+			`${grace.displayName} (Teams)`
+		);
 		const members = await alice.user.matrix.fetchMembers(invite.roomId);
 		expect(members.map(({ userId, membership }) => ({ userId, membership }))).toEqual(
 			expect.arrayContaining([
@@ -142,7 +146,7 @@ describe('a 1:1 portal room', () => {
 
 		expect(invite.inviter).toBe(ghost.userId);
 		expect(messages.map((message) => message.body)).toEqual(words);
-		expect(await gina.user.matrix.fetchDisplayName(ghost.userId)).toBe(
+		expect(await gina.user.matrix.fetchRoomName(invite.roomId)).toBe(
 			`${kevin.displayName} (Teams)`
 		);
 		expect(await gina.user.matrix.fetchInvites()).toEqual([]);
