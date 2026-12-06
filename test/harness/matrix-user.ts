@@ -46,6 +46,17 @@ const timeline = z.object({
 	)
 });
 
+const eventContext = z.object({
+	event: z.object({ sender: z.string() }),
+	state: z.array(
+		z.object({
+			type: z.string(),
+			state_key: z.string(),
+			content: z.record(z.string(), z.unknown())
+		})
+	)
+});
+
 export interface TimelineMessage {
 	readonly eventId: string;
 	readonly sender: string;
@@ -248,6 +259,18 @@ export class TestMatrixUser {
 				msgtype: typeof event.content['msgtype'] === 'string' ? event.content['msgtype'] : null,
 				body: typeof event.content['body'] === 'string' ? event.content['body'] : null
 			}));
+	}
+
+	// The name a client shows for an event's sender: their display name in the room's state at that
+	// event, or null when they have none there.
+	async fetchSenderName(roomId: string, eventId: string): Promise<string | null> {
+		const path = `/rooms/${encodeURIComponent(roomId)}/context/${encodeURIComponent(eventId)}?limit=0`;
+		const context = eventContext.parse(await this.#request('GET', path, null));
+		const member = context.state.find(
+			(event) => event.type === 'm.room.member' && event.state_key === context.event.sender
+		);
+		const name = member?.content['displayname'];
+		return typeof name === 'string' ? name : null;
 	}
 
 	async #request(method: string, path: string, body: object | null): Promise<unknown> {

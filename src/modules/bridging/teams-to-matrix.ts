@@ -68,8 +68,8 @@ type Decision =
 
 // Relays a message a Teams user without a link wrote in a 1:1 with a linked internal user: the
 // ghost of the Teams user creates the portal room once, as a direct chat with the internal user,
-// and posts the message there as plain text. The bridge reads only what the notification names,
-// with the access of the link whose subscription sent it.
+// carries the Teams user's name there, and posts the message as plain text. The bridge reads only
+// what the notification names, with the access of the link whose subscription sent it.
 export async function bridgeNotifiedMessage(
 	deps: TeamsToMatrixDeps,
 	notified: NotifiedMessage,
@@ -141,6 +141,12 @@ async function relay(
 	const room = await ensurePortalRoom(deps, notified.chatId, ghost, recipient);
 	if (!room.ok) return handleHomeserverFailure(room.failure, 'room', ids);
 	const roomIds = { ...ids, roomId: room.value };
+	// The ghost's name in the room only tells who writes: a failure to give it holds no message
+	// back.
+	const named = await deps.ghosts.ensureRoomName(ghost, room.value);
+	if (!named.ok) {
+		deps.logger.warn(makeFailureIds(named.failure, roomIds), 'ghost room name not set');
+	}
 	// The same Teams message always gets the same transaction id, its correlation id: a send the
 	// bridge repeats after a stop then gets the event the homeserver already made (architecture.md).
 	const transactionId = makeTeamsCorrelationId(notified.chatId, notified.messageId);
