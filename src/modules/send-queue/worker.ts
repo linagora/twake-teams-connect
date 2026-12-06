@@ -2,6 +2,7 @@ import { and, asc, eq, lte, sql } from 'drizzle-orm';
 
 import { findMessageText, stripReplyFallback, type MessageText } from '../../homeserver/events.js';
 import { makeFailureIds, type HomeserverGateway } from '../../homeserver/gateway.js';
+import type { DatabaseHandle } from '../../infra/db.js';
 import { reportError, type LogIds } from '../../infra/errors.js';
 import type { Metrics } from '../../infra/metrics.js';
 import {
@@ -81,6 +82,14 @@ export function makeSendQueueWorker(deps: SendQueueWorkerDeps): Worker {
 			);
 		}
 	});
+}
+
+export async function countWaitingMessages(database: DatabaseHandle): Promise<number> {
+	const [waiting] = await database.db
+		.select({ count: sql<number>`count(*)::int` })
+		.from(sendQueue)
+		.where(eq(sendQueue.state, 'pending'));
+	return waiting?.count ?? 0;
 }
 
 async function fetchDueChatHeads(deps: SendQueueWorkerDeps): Promise<SendEntry[]> {

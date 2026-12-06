@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { hideIssuedTokens, linkAccount } from './harness/linking.js';
-import { fetchMessageCount, fetchNotificationCount } from './harness/metrics.js';
+import { fetchMessageCount, fetchMetric, fetchNotificationCount } from './harness/metrics.js';
 import {
 	addTeamsUser,
 	linkGuestWithSubscription,
@@ -12,12 +12,14 @@ import {
 } from './harness/portal-rooms.js';
 import { dumpDatabase } from './harness/postgres.js';
 import type { ChatMessage, CreatedChat } from './harness/simulator.js';
-import { useStack, type Stack } from './harness/stack.js';
+import { isLive, useStack, type Stack } from './harness/stack.js';
 import { waitForSubscription, type LinkedGuest } from './harness/subscriptions.js';
 import { waitForValue, waitUntil } from './harness/wait.js';
 
 // Long enough for the inbox worker to meet the notification of a send before Teams answers it.
 const ANSWER_DELAY_MS = 1_500;
+// Short enough to wait for a stuck pass of the send queue.
+const STUCK_SECONDS = 1;
 
 interface MessageCounts {
 	readonly relayed: number;
@@ -37,7 +39,8 @@ interface OpenPortalRoom {
 
 describe('a message an internal user writes in a 1:1 portal room', () => {
 	const stack = useStack({
-		internalUsers: ['alice', 'bob', 'carol', 'dave', 'erin', 'frank', 'gina', 'hugo']
+		internalUsers: ['alice', 'bob', 'carol', 'dave', 'erin', 'frank', 'gina', 'hugo', 'ivan'],
+		env: { WORKER_STUCK_SECONDS: String(STUCK_SECONDS) }
 	});
 	// The tokens the bridge's refreshes got join the canaries before the logs of a test are checked.
 	afterEach(async () => {
@@ -92,6 +95,31 @@ describe('a message an internal user writes in a 1:1 portal room', () => {
 		}, 'the messages counted');
 		expect(counted).toEqual(expected);
 		expect(await dumpDatabase(stack().databaseUrl)).not.toContain(word);
+	});
+
+	it('is not live while a pass of the send queue runs too long, and counts the messages it holds meanwhile', async () => {
+		const guest = await linkGuestWithSubscription(stack(), 'ivan');
+		const portal = await openPortalRoom(stack(), guest, 'Peggy');
+		const { httpUrl, metricsUrl } = stack().bridge;
+		const fetchDepth = (): Promise<number | null> =>
+			fetchMetric(metricsUrl, 'teams_connect_send_queue_pending');
+
+		await stack().simulator.setDelay(3 * STUCK_SECONDS * 1_000);
+		try {
+			await guest.user.matrix.sendText(portal.roomId, stack().logGuard.makeCanary());
+			await waitUntil(async () => !(await isLive(httpUrl)), 'the bridge not to be live');
+			// Nothing reached Teams yet, so no notification of it can hold the inbox worker up.
+			expect(await listTeamsMessages(stack(), portal)).toEqual([]);
+			// A message that comes after the pass got stuck counts too.
+			await guest.user.matrix.sendText(portal.roomId, stack().logGuard.makeCanary());
+			await waitUntil(async () => (await fetchDepth()) === 2, 'two messages in the send queue');
+		} finally {
+			await stack().simulator.setDelay(0);
+		}
+
+		await waitUntil(() => isLive(httpUrl), 'the bridge to be live again');
+		await waitForTeamsMessages(stack(), portal, 2);
+		await waitUntil(async () => (await fetchDepth()) === 0, 'the send queue to be empty');
 	});
 
 	it("posts nothing in Matrix for the notification of the bridge's own Teams message, even when Teams notifies it before answering the send", async () => {

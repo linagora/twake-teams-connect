@@ -10,7 +10,7 @@ import { summarizeError } from './infra/errors.js';
 import { makeHttpServer, makeReadinessCheck } from './infra/http.js';
 import { installShutdown, type ShutdownStep } from './infra/lifecycle.js';
 import { makeLogger, type Logger } from './infra/logger.js';
-import { makeMetrics, makeMetricsServer } from './infra/metrics.js';
+import { makeMetrics, makeMetricsServer, registerReadGauge } from './infra/metrics.js';
 import { makeBotEventHandler } from './modules/bot/handlers.js';
 import { GhostDirectory } from './modules/bridging/ghosts.js';
 import { makeNotificationUrls, registerNotificationRoutes } from './modules/inbox/endpoint.js';
@@ -20,7 +20,7 @@ import { makeLinkCommands } from './modules/link/commands.js';
 import { makeRedirectUri, registerSignInRoutes } from './modules/link/sign-in.js';
 import { deleteEndedSubscriptions } from './modules/subscription/calls.js';
 import { makeSendQueueHandler } from './modules/send-queue/handlers.js';
-import { makeSendQueueWorker } from './modules/send-queue/worker.js';
+import { countWaitingMessages, makeSendQueueWorker } from './modules/send-queue/worker.js';
 import { makeSubscriptionManager } from './modules/subscription/manager.js';
 import { makeGraphAdapter } from './product/graph/adapter.js';
 import type { TeamsAdapter } from './product/port.js';
@@ -60,6 +60,12 @@ async function start(config: Config, logger: Logger): Promise<void> {
 	const bridgingDeps = { ...subscriptionCalls, database, gateway, ghosts, stuckAfterMs };
 	const inboxWorker = makeInboxWorker(bridgingDeps);
 	const sendQueueWorker = makeSendQueueWorker(bridgingDeps);
+	registerReadGauge(metrics.registry, {
+		name: 'teams_connect_send_queue_pending',
+		help: 'Messages waiting in the send queue, read at each scrape',
+		read: () => countWaitingMessages(database),
+		logger
+	});
 	// A homeserver transaction or a link may leave work for each of these workers.
 	const wakeWorkers = (): void => {
 		relay.wake();
