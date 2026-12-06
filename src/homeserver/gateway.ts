@@ -33,6 +33,12 @@ export type GhostNaming =
 const roomCreated = z.object({ room_id: z.string() }).transform((answer) => answer.room_id);
 const eventSent = z.object({ event_id: z.string() }).transform((answer) => answer.event_id);
 const eventFetched = roomEventSchema.pick({ type: true, content: true });
+// A member event's content: its display name, and the other keys a change of name keeps.
+const memberContent = z
+	.object({ membership: z.string(), displayname: z.string().nullish() })
+	.loose();
+
+type MemberContent = z.infer<typeof memberContent>;
 
 // The homeserver answered, but without the id the specification gives: the same call would get the
 // same answer.
@@ -57,6 +63,14 @@ export interface HomeserverGateway {
 	// lets the bot act unregistered, but serves no profile for it, and a client reads a user's
 	// profile before it opens a direct chat with them. The bot keeps its localpart as display name.
 	ensureBot(): Promise<HomeserverCallResult>;
+	// Gives the ghost the display name in the room, through its member event there, unless the event
+	// shows it already: a homeserver that refuses the ghost a display name of its own accepts one
+	// per room.
+	ensureGhostRoomName(
+		ghostUserId: string,
+		roomId: string,
+		displayName: string
+	): Promise<HomeserverCallResult>;
 	// A direct chat the ghost creates and names, inviting the user; its room id.
 	createDirectRoom(
 		ghostUserId: string,
@@ -117,7 +131,7 @@ export function makeHomeserverGateway(config: Config): HomeserverGateway {
 		const result = await request({ method, path, body, ghostUserId });
 		return result.ok ? { ok: true } : result;
 	};
-	const requestParsed = async <T extends string | EventContent>(
+	const requestParsed = async <T extends string | EventContent | MemberContent>(
 		homeserverRequest: HomeserverRequest,
 		schema: z.ZodType<T>
 	): Promise<HomeserverResult<T>> => {
@@ -172,6 +186,17 @@ export function makeHomeserverGateway(config: Config): HomeserverGateway {
 			const registered = await ensureRegistered(appservice.botUserId);
 			botRegistered = registered.ok;
 			return registered;
+		},
+		ensureGhostRoomName: async (ghostUserId, roomId, displayName) => {
+			const path = `${room(roomId)}/state/m.room.member/${encodeURIComponent(ghostUserId)}`;
+			const member = await requestParsed(
+				{ method: 'GET', path, body: null, ghostUserId },
+				memberContent
+			);
+			if (!member.ok) return member;
+			if (member.value.displayname === displayName) return { ok: true };
+			// The membership read is written back: the homeserver takes another one as a join or a leave.
+			return call('PUT', path, { ...member.value, displayname: displayName }, ghostUserId);
 		},
 		createDirectRoom: (ghostUserId, inviteeUserId, name) =>
 			requestParsed(

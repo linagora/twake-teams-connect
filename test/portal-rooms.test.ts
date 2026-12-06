@@ -32,7 +32,7 @@ describe('a 1:1 portal room', () => {
 		await hideIssuedTokens(stack());
 	});
 
-	it('opens when a Teams user without a link writes to a linked internal user: their ghost invites them to a direct chat named after the Teams user, where the message shows once, as plain text', async () => {
+	it('opens when a Teams user without a link writes to a linked internal user: their ghost invites them to a direct chat named after the Teams user, carries that name in the room, and posts the message there once, as plain text', async () => {
 		const alice = await linkGuestWithSubscription(stack(), 'alice');
 		const grace = await addTeamsUser(stack(), 'Grace');
 		const chat = await stack().simulator.createChat('oneOnOne', [grace.id, alice.teamsUserId]);
@@ -53,19 +53,23 @@ describe('a 1:1 portal room', () => {
 
 		const ghost = `@teams_${grace.id}:${SERVER_NAME}`;
 		expect(invite).toEqual({ roomId: invite.roomId, inviter: ghost, isDirect: true });
-		// The homeserver refuses the ghost a display name, as Twake's platform does: the room's name
-		// tells the user who writes.
+		// The homeserver refuses the ghost a display name of its own, as Twake's platform does: the
+		// room's name, and the ghost's name in the room, tell the user who writes.
 		expect(await alice.user.matrix.fetchRoomName(invite.roomId)).toBe(
 			`${grace.displayName} (Teams)`
 		);
 		const members = await alice.user.matrix.fetchMembers(invite.roomId);
-		expect(members.map(({ userId, membership }) => ({ userId, membership }))).toEqual(
+		expect(members).toEqual(
 			expect.arrayContaining([
-				{ userId: ghost, membership: 'join' },
-				{ userId: alice.user.matrix.userId, membership: 'join' }
+				{ userId: ghost, membership: 'join', displayName: `${grace.displayName} (Teams)` },
+				expect.objectContaining({ userId: alice.user.matrix.userId, membership: 'join' })
 			])
 		);
 		expect(members).toHaveLength(2);
+		// The name is there before the first message, which a client shows under it.
+		expect(await alice.user.matrix.fetchSenderName(invite.roomId, messages[0]?.eventId ?? '')).toBe(
+			`${grace.displayName} (Teams)`
+		);
 		expect(messages).toEqual([
 			{
 				eventId: messages[0]?.eventId,
@@ -121,7 +125,7 @@ describe('a 1:1 portal room', () => {
 		expect(await fetchNotificationCount(metricsUrl, 'relayed')).toBeGreaterThanOrEqual(1);
 	});
 
-	it("keeps a chat's messages in its one portal room, in the order they were written, under a ghost that already exists", async () => {
+	it("keeps a chat's messages in its one portal room, in the order they were written, under a ghost that already exists and carries the Teams user's name", async () => {
 		const gina = await linkGuestWithSubscription(stack(), 'gina');
 		const kevin = await addTeamsUser(stack(), 'Kevin');
 		// As after a restart: the ghost exists, and registering it again answers M_USER_IN_USE.
@@ -147,6 +151,9 @@ describe('a 1:1 portal room', () => {
 		expect(invite.inviter).toBe(ghost.userId);
 		expect(messages.map((message) => message.body)).toEqual(words);
 		expect(await gina.user.matrix.fetchRoomName(invite.roomId)).toBe(
+			`${kevin.displayName} (Teams)`
+		);
+		expect(await gina.user.matrix.fetchSenderName(invite.roomId, messages[0]?.eventId ?? '')).toBe(
 			`${kevin.displayName} (Teams)`
 		);
 		expect(await gina.user.matrix.fetchInvites()).toEqual([]);

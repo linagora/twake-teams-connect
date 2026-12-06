@@ -1,6 +1,7 @@
 import { Buffer } from 'node:buffer';
 
 import type {
+	HomeserverCallResult,
 	HomeserverFailure,
 	HomeserverGateway,
 	HomeserverResult
@@ -26,13 +27,16 @@ export interface EnsuredGhost {
 	readonly refusal: HomeserverFailure | null;
 }
 
-// The ghosts this process registered, with the display name it gave or tried to give each.
-// Display names stay out of the database; after a restart, each ghost is registered again, which
-// changes nothing.
+// The ghosts this process registered, with the display name it gave or tried to give each, and
+// the name it gave or tried to give each in each portal room. Display names stay out of the
+// database; after a restart, each ghost is registered again, which changes nothing, and its name in
+// a room is read again before it is written.
 export class GhostDirectory {
 	readonly #gateway: HomeserverGateway;
 	readonly #settings: GhostSettings;
 	readonly #displayNames = new Map<string, string>();
+	// The ghost's name in each room, keyed by room id and ghost id.
+	readonly #roomNames = new Map<string, string>();
 
 	constructor(gateway: HomeserverGateway, settings: GhostSettings) {
 		this.#gateway = gateway;
@@ -74,5 +78,16 @@ export class GhostDirectory {
 		this.#displayNames.set(ghost.userId, ghost.displayName);
 		const refusal = ensured.value.named ? null : ensured.value.failure;
 		return { ok: true, value: { ghost, refusal } };
+	}
+
+	// Gives the ghost its display name in the room, unless this process already did under that
+	// name, or already met a permanent failure, which every later call would meet too; after a
+	// transient failure, the next call tries again. Only the ghost changes its own member event.
+	async ensureRoomName(ghost: Ghost, roomId: string): Promise<HomeserverCallResult> {
+		const key = `${roomId} ${ghost.userId}`;
+		if (this.#roomNames.get(key) === ghost.displayName) return { ok: true };
+		const named = await this.#gateway.ensureGhostRoomName(ghost.userId, roomId, ghost.displayName);
+		if (named.ok || named.failure.kind === 'permanent') this.#roomNames.set(key, ghost.displayName);
+		return named;
 	}
 }

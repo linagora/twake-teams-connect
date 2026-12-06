@@ -59,3 +59,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: the maintainer, in a session with the agent on 2026-12-06; applied in [PR #66](https://github.com/linagora/twake-teams-connect/pull/66)
 - Why: Twake's platform refuses every display name change, the ghosts' included, so the first Teams message on the development platform was dropped; the room's name still tells the internal user who writes.
 - Scope: the portal rooms, and the disposable homeserver of development and of the black-box suite, which now refuses display names too.
+
+## 2026-12-06, [UX] A ghost carries the Teams user's name in each portal room
+
+- Decision: in each portal room, the ghost carries its display name, the Teams display name followed by "(Teams)", in its member event; the bridge sets it when the event shows another name, and a failure is logged without holding the message back.
+- Decided by: the maintainer, in a session with the agent on 2026-12-06; applied in [PR #68](https://github.com/linagora/twake-teams-connect/pull/68)
+- Why: Twake's platform refuses a ghost a display name of its own, so the first trial showed the Teams user's messages under `teams_<object id>`; Synapse accepts a display name in the member event there (development platform, 2026-12-06).
+- Scope: the portal rooms; the room keeps its name, from the previous entry.
