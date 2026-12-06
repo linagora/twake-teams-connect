@@ -102,3 +102,17 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: the agent, on the night of 2026-12-06, under the autonomy the maintainer gave it for #39; applied in [PR #75](https://github.com/linagora/twake-teams-connect/pull/75); the maintainer may revisit it in review.
 - Why: #39 asks that "a refusal returns `UNSUPPORTED`". A `403` says the account may not open that chat, by a tenant's policy or a consent, which no later attempt changes, where a failure tells the user to try again. No run has met one yet.
 - Scope: create chat in both adapters (#39).
+
+## 2026-12-06, [Product] Media cross both ways
+
+- Decision: the proof of concept carries images, animated GIFs and documents, such as a PDF or a PowerPoint, both ways between Teams chats and portal rooms.
+- Decided by: the maintainer, in a session with the agent on 2026-12-06 ("il faudrait pouvoir gérer les médias, images, GIF, et éventuellement aussi les documents, donc un PowerPoint, un PDF, et bien sûr dans les deux sens"); recorded in [PR #83](https://github.com/linagora/twake-teams-connect/pull/83).
+- Why: users exchange media in their chats, which the brief left out (`docs/prd.md`: "Aucun transfert de fichier […] n'est demandé", "Périmètre initial : **texte brut**, sans pièce jointe").
+- Scope: #77 and its sub-issues. For media, this replaces the line of #1's Out of Scope "Carrying attachments, […]: only the notices above". Until a kind of media crosses, #11's notice tells the internal user that it did not; today the bridge drops a Matrix media event, and the image of a Teams message, without a word.
+
+## 2026-12-06, [Product] Images cross first, then GIFs and documents as runs allow
+
+- Decision: images cross first, as a hosted content both ways; a GIF, one from the Teams picker included, crosses as an animated image, a still image or a URL, as runs show what Graph gives; a document from Teams waits for a run and for the maintainer's choice of a Files permission; a document to Teams crosses as a URL whose access the maintainer decides, unless a run shows that a guest account can attach a file.
+- Decided by: the agent, on the night of 2026-12-06, under the autonomy the maintainer gave it for media; applied in [PR #83](https://github.com/linagora/twake-teams-connect/pull/83); the maintainer may revisit it in review.
+- Why: `docs/research/2026-12-06-media-both-ways.md`: the image is the one kind Graph documents both ways, as a hosted content, read with `Chat.Read` and sent with a permission the pages disagree on, which run R5 settles; no Graph page the note read names a GIF or a picker GIF; reading a file needs a Files permission the sign-in lacks; and the note infers that a guest account has no OneDrive in the partner tenant, which runs R6 and R7 check.
+- Scope: #78 to #82, with the runs R1 to R11 of the note's section 10.
