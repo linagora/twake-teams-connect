@@ -1,6 +1,7 @@
 import { and, eq, lte, sql } from 'drizzle-orm';
 
 import { reportError, type LogIds } from '../../infra/errors.js';
+import { withLogContext } from '../../infra/logger.js';
 import type { Metrics } from '../../infra/metrics.js';
 import {
 	computeBackoffMs,
@@ -10,6 +11,7 @@ import {
 	type Worker
 } from '../../infra/worker.js';
 import { withChatLock } from '../bridging/chat-lock.js';
+import { makeTeamsCorrelationId } from '../bridging/correlation.js';
 import { saveMessageMapping, type MappedMessage } from '../bridging/message-map.js';
 import type { MessageDirection } from '../bridging/schema.js';
 import {
@@ -118,23 +120,29 @@ async function handleEntry(
 		await finish(deps, entry, 'failed', null, { ...ids, reason: 'resource names no chat message' });
 		return;
 	}
-	try {
-		await withChatLock(deps.database, chatId, async () => {
-			const handling: Handling = await bridgeNotifiedMessage(
-				deps,
-				{ linkId: entry.linkId, changeType: entry.event, chatId, messageId },
-				accesses
-			);
-			if (handling.kind === 'postponed') {
-				await postpone(deps, entry, handling.reason, { ...ids, ...handling.ids });
-			} else {
-				await finish(deps, entry, handling.outcome, handling.relayed, { ...ids, ...handling.ids });
-			}
-		});
-	} catch (error: unknown) {
-		reportError(deps.logger, error, ids, 'notification handling failed');
-		await postpone(deps, entry, 'error', ids);
-	}
+	const correlationId = makeTeamsCorrelationId(chatId, messageId);
+	await withLogContext({ correlationId }, async () => {
+		try {
+			await withChatLock(deps.database, chatId, async () => {
+				const handling: Handling = await bridgeNotifiedMessage(
+					deps,
+					{ linkId: entry.linkId, changeType: entry.event, chatId, messageId },
+					accesses
+				);
+				if (handling.kind === 'postponed') {
+					await postpone(deps, entry, handling.reason, { ...ids, ...handling.ids });
+				} else {
+					await finish(deps, entry, handling.outcome, handling.relayed, {
+						...ids,
+						...handling.ids
+					});
+				}
+			});
+		} catch (error: unknown) {
+			reportError(deps.logger, error, ids, 'notification handling failed');
+			await postpone(deps, entry, 'error', ids);
+		}
+	});
 }
 
 async function finish(

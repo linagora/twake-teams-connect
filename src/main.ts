@@ -117,7 +117,7 @@ async function start(config: Config, logger: Logger): Promise<void> {
 					deleteEndedSubscriptions: (ended) => deleteEndedSubscriptions(subscriptionCalls, ended)
 				})
 			}),
-			makeSendQueueHandler()
+			makeSendQueueHandler(logger)
 		],
 		onApplied: wakeWorkers
 	});

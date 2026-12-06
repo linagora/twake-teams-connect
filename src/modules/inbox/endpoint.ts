@@ -9,6 +9,7 @@ import type { Logger } from '../../infra/logger.js';
 import type { Metrics } from '../../infra/metrics.js';
 import { makeUrlUnder } from '../../infra/url.js';
 import { CHANGE_TYPES, LIFECYCLE_EVENTS, type NotificationUrls } from '../../product/port.js';
+import { makeTeamsCorrelationId } from '../bridging/correlation.js';
 import { subscriptions } from '../subscription/schema.js';
 import { isExpectedClientState } from '../subscription/subscriptions.js';
 import { inbox, type InboxKind } from './schema.js';
@@ -46,13 +47,14 @@ interface SubscriptionItem {
 	readonly clientState?: string | undefined;
 }
 
-// One of the two URLs Graph posts to: what it accepts, what the inbox keeps of it, and how it
-// counts what it drops.
+// One of the two URLs Graph posts to: what it accepts, what the inbox keeps of it, the ids that log
+// what was kept, and how it counts what it drops.
 interface InboxRoute<T extends SubscriptionItem> {
 	readonly path: string;
 	readonly kind: InboxKind;
 	readonly schema: z.ZodType<T>;
 	readonly toInboxEvent: (item: T) => InboxEvent;
+	readonly makeStoredIds: (event: InboxEvent) => LogIds;
 	readonly drop: (ids: LogIds, item: T | null) => void;
 }
 
@@ -95,6 +97,11 @@ export function registerNotificationRoutes(
 			const [, chatId = null, messageId = null] = CHAT_MESSAGE_RESOURCE.exec(item.resource) ?? [];
 			return { event: item.changeType, resource: item.resource, chatId, messageId };
 		},
+		// A chat message's correlation id starts with its notification.
+		makeStoredIds: ({ chatId, messageId }): LogIds =>
+			typeof chatId === 'string' && typeof messageId === 'string'
+				? { messageId, correlationId: makeTeamsCorrelationId(chatId, messageId) }
+				: {},
 		drop: (ids) => {
 			deps.logger.warn(ids, 'notification dropped');
 			deps.metrics.notifications.inc({ outcome: 'rejected' });
@@ -105,6 +112,7 @@ export function registerNotificationRoutes(
 		kind: 'lifecycle',
 		schema: lifecycleNotification,
 		toInboxEvent: (item) => ({ event: item.lifecycleEvent }),
+		makeStoredIds: ({ event }) => ({ lifecycleEvent: event }),
 		drop: (ids, item) => {
 			deps.logger.warn(ids, 'lifecycle event dropped');
 			deps.metrics.lifecycleEvents.inc({
@@ -126,7 +134,7 @@ function registerInboxRoute<T extends SubscriptionItem>(
 		const received = envelope.safeParse(request.body);
 		if (!received.success) return reply.code(400).send({ error: 'Expected a value array' });
 		try {
-			await saveInboxItems(deps, route, received.data.value);
+			await saveInboxItems(deps, route, received.data.value, request.id);
 			return await reply.code(202).send();
 		} catch (error: unknown) {
 			const ids = { requestId: request.id, kind: route.kind };
@@ -154,18 +162,22 @@ async function sendValidationToken(reply: FastifyReply, token: string): Promise<
 async function saveInboxItems<T extends SubscriptionItem>(
 	deps: NotificationEndpointDeps,
 	route: InboxRoute<T>,
-	items: readonly unknown[]
+	items: readonly unknown[],
+	requestId: string
 ): Promise<void> {
 	const admitted = await admit(deps, parseEach(route.schema, items), route.drop);
 	if (admitted.length === 0) return;
-	await deps.database.db.insert(inbox).values(
-		admitted.map(({ item, linkId }) => ({
-			kind: route.kind,
-			linkId,
-			subscriptionId: item.subscriptionId,
-			...route.toInboxEvent(item)
-		}))
-	);
+	const rows = admitted.map(({ item, linkId }) => ({
+		kind: route.kind,
+		linkId,
+		subscriptionId: item.subscriptionId,
+		...route.toInboxEvent(item)
+	}));
+	await deps.database.db.insert(inbox).values(rows);
+	for (const row of rows) {
+		const ids = { requestId, kind: route.kind, linkId: row.linkId, ...route.makeStoredIds(row) };
+		deps.logger.info(ids, 'inbox item stored');
+	}
 	deps.onStored(route.kind);
 }
 

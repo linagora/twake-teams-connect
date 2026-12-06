@@ -5,6 +5,7 @@ import { findMessageText, stripReplyFallback, type MessageText } from '../../hom
 import { makeFailureIds, type HomeserverGateway } from '../../homeserver/gateway.js';
 import type { DatabaseHandle } from '../../infra/db.js';
 import { reportError, type LogIds } from '../../infra/errors.js';
+import { withLogContext } from '../../infra/logger.js';
 import type { Metrics } from '../../infra/metrics.js';
 import {
 	computeBackoffMs,
@@ -21,6 +22,7 @@ import {
 	type SentMessage
 } from '../../product/port.js';
 import { withChatLock } from '../bridging/chat-lock.js';
+import { makeMatrixCorrelationId } from '../bridging/correlation.js';
 import type { GhostDirectory } from '../bridging/ghosts.js';
 import { saveMessageMapping } from '../bridging/message-map.js';
 import type { MessageDirection } from '../bridging/schema.js';
@@ -107,7 +109,10 @@ export function makeSendQueueWorker(deps: SendQueueWorkerDeps): Worker {
 			};
 			await handleDueEntries(
 				() => fetchDueChatHeads(deps),
-				(entry) => sendEntry(deps, entry, pass),
+				(entry) =>
+					withLogContext({ correlationId: makeMatrixCorrelationId(entry.eventId) }, () =>
+						sendEntry(deps, entry, pass)
+					),
 				makePassDeadline(deps.stuckAfterMs, isStopping)
 			);
 		}

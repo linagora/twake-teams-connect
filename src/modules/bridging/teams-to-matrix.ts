@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { and, eq, or, sql } from 'drizzle-orm';
 
 import {
@@ -18,6 +17,7 @@ import {
 } from '../../product/port.js';
 import { fetchCachedAccess, type AccessCache, type LinkAccessDeps } from '../link/access.js';
 import { links } from '../link/schema.js';
+import { makeTeamsCorrelationId } from './correlation.js';
 import type { GhostDirectory } from './ghosts.js';
 import { findMappedDirection, type MappedMessage } from './message-map.js';
 import { portalRooms } from './schema.js';
@@ -137,12 +137,10 @@ async function relay(
 	const room = await ensurePortalRoom(deps, notified.chatId, ghost.ghostUserId, recipient);
 	if (!room.ok) return handleHomeserverFailure(room.failure, 'room', ids);
 	const roomIds = { ...ids, roomId: room.value };
-	const sent = await deps.gateway.sendText(
-		ghost.ghostUserId,
-		room.value,
-		text,
-		makeMatrixTransactionId(notified)
-	);
+	// The same Teams message always gets the same transaction id, its correlation id: a send the
+	// bridge repeats after a stop then gets the event the homeserver already made (architecture.md).
+	const transactionId = makeTeamsCorrelationId(notified.chatId, notified.messageId);
+	const sent = await deps.gateway.sendText(ghost.ghostUserId, room.value, text, transactionId);
 	if (!sent.ok) return handleHomeserverFailure(sent.failure, 'send', roomIds);
 	return {
 		kind: 'handled',
@@ -199,14 +197,6 @@ async function fetchMemberLinks(
 				)
 			)
 		);
-}
-
-// The same Teams message always gets the same transaction id: a send the bridge repeats after a
-// stop then gets the event the homeserver already made (architecture.md).
-function makeMatrixTransactionId(notified: NotifiedMessage): string {
-	return createHash('sha256')
-		.update(`${notified.chatId}\n${notified.messageId}`)
-		.digest('base64url');
 }
 
 function handleReadFailure(failure: AdapterFailure, step: string, ids: LogIds): Handling {
