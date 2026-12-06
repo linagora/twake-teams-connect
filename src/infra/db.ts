@@ -1,7 +1,7 @@
 import { drizzle, type PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import { migrate } from 'drizzle-orm/postgres-js/migrator';
 import { fileURLToPath } from 'node:url';
-import postgres, { type Sql } from 'postgres';
+import postgres, { type ReservedSql, type Sql } from 'postgres';
 
 const MIGRATIONS_FOLDER = fileURLToPath(new URL('../../drizzle', import.meta.url));
 const MIGRATION_LOCK = 'twake-teams-connect:migrations';
@@ -57,7 +57,7 @@ export async function withAdvisoryLock<T>(
 		try {
 			return await work();
 		} finally {
-			await connection`select pg_advisory_unlock(hashtextextended(${name}, 0))`;
+			await unlock(connection, name);
 		}
 	} finally {
 		connection.release();
@@ -78,10 +78,22 @@ export async function withAdvisoryLockIfFree(
 		try {
 			await work();
 		} finally {
-			await connection`select pg_advisory_unlock(hashtextextended(${name}, 0))`;
+			await unlock(connection, name);
 		}
 		return true;
 	} finally {
 		connection.release();
+	}
+}
+
+// Postgres releases a session's advisory locks when its connection ends, and only then does an
+// unlock fail: the work's outcome, success or failure, stays the caller's. Tells whether the
+// unlock went through.
+async function unlock(connection: ReservedSql, name: string): Promise<boolean> {
+	try {
+		await connection`select pg_advisory_unlock(hashtextextended(${name}, 0))`;
+		return true;
+	} catch {
+		return false;
 	}
 }
