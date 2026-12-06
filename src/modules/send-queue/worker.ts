@@ -2,7 +2,9 @@ import { and, asc, eq, lte, sql } from 'drizzle-orm';
 
 import { findMessageText, stripReplyFallback, type MessageText } from '../../homeserver/events.js';
 import { makeFailureIds, type HomeserverGateway } from '../../homeserver/gateway.js';
+import type { DatabaseHandle } from '../../infra/db.js';
 import { reportError, type LogIds } from '../../infra/errors.js';
+import type { Metrics } from '../../infra/metrics.js';
 import {
 	computeBackoffMs,
 	handleDueEntries,
@@ -14,6 +16,7 @@ import { isSameTeamsUser, type ChatMember, type LinkAccess } from '../../product
 import { withChatLock } from '../bridging/chat-lock.js';
 import type { GhostDirectory } from '../bridging/ghosts.js';
 import { saveMessageMapping } from '../bridging/message-map.js';
+import type { MessageDirection } from '../bridging/schema.js';
 import { fetchCachedAccess, type AccessCache, type LinkAccessDeps } from '../link/access.js';
 import { links } from '../link/schema.js';
 import { sendQueue } from './schema.js';
@@ -22,10 +25,12 @@ const SEND_QUEUE_LOCK = 'twake-teams-connect:send-queue-worker';
 const BATCH_SIZE = 50;
 const POLL_INTERVAL_MS = 1_000;
 const MAX_BACKOFF_MS = 60_000;
+const TO_TEAMS: MessageDirection = 'matrix_to_teams';
 
 export interface SendQueueWorkerDeps extends LinkAccessDeps {
 	readonly gateway: HomeserverGateway;
 	readonly ghosts: GhostDirectory;
+	readonly metrics: Metrics;
 	readonly stuckAfterMs: number;
 }
 
@@ -77,6 +82,14 @@ export function makeSendQueueWorker(deps: SendQueueWorkerDeps): Worker {
 			);
 		}
 	});
+}
+
+export async function countWaitingMessages(database: DatabaseHandle): Promise<number> {
+	const [waiting] = await database.db
+		.select({ count: sql<number>`count(*)::int` })
+		.from(sendQueue)
+		.where(eq(sendQueue.state, 'pending'));
+	return waiting?.count ?? 0;
 }
 
 async function fetchDueChatHeads(deps: SendQueueWorkerDeps): Promise<SendEntry[]> {
@@ -239,10 +252,11 @@ async function finishSent(
 			teamsChatId: entry.teamsChatId,
 			teamsMessageId,
 			eventId: entry.eventId,
-			direction: 'matrix_to_teams'
+			direction: TO_TEAMS
 		});
 		await tx.update(sendQueue).set({ state: 'sent' }).where(eq(sendQueue.eventId, entry.eventId));
 	});
+	deps.metrics.messages.inc({ direction: TO_TEAMS, outcome: 'sent' });
 	deps.logger.info({ ...ids, messageId: teamsMessageId, outcome: 'sent' }, 'message sent');
 }
 
@@ -257,6 +271,7 @@ async function finishNotSent(
 		.update(sendQueue)
 		.set({ state: 'failed' })
 		.where(eq(sendQueue.eventId, entry.eventId));
+	deps.metrics.messages.inc({ direction: TO_TEAMS, outcome });
 	const level = outcome === 'failed' ? 'error' : 'warn';
 	deps.logger[level]({ ...ids, outcome, reason }, 'message not sent');
 }

@@ -3,6 +3,16 @@ export async function fetchNotificationCount(metricsUrl: string, outcome: string
 	return (await fetchMetric(metricsUrl, 'teams_connect_notifications_total', { outcome })) ?? 0;
 }
 
+// How many messages the bridge counted in this direction with this outcome.
+export async function fetchMessageCount(
+	metricsUrl: string,
+	direction: string,
+	outcome: string
+): Promise<number> {
+	const labels = { direction, outcome };
+	return (await fetchMetric(metricsUrl, 'teams_connect_messages_total', labels)) ?? 0;
+}
+
 // The value of a Prometheus sample from the bridge's metrics, with these labels among its own, or
 // null when the bridge has no such sample yet.
 export async function fetchMetric(

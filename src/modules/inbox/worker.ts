@@ -11,6 +11,7 @@ import {
 } from '../../infra/worker.js';
 import { withChatLock } from '../bridging/chat-lock.js';
 import { saveMessageMapping, type MappedMessage } from '../bridging/message-map.js';
+import type { MessageDirection } from '../bridging/schema.js';
 import {
 	bridgeNotifiedMessage,
 	type Handling,
@@ -25,6 +26,13 @@ const BATCH_SIZE = 50;
 const POLL_INTERVAL_MS = 1_000;
 // The longest a notification that could not be handled waits for its next attempt.
 const MAX_BACKOFF_MS = 60_000;
+// The outcomes that tell what became of a new Teams message; the others, that it was not one to
+// carry.
+const MESSAGE_OUTCOMES: ReadonlySet<NotificationOutcome> = new Set([
+	'relayed',
+	'failed',
+	'unsupported'
+]);
 
 export interface InboxWorkerDeps extends TeamsToMatrixDeps {
 	readonly metrics: Metrics;
@@ -144,6 +152,10 @@ async function finish(
 			.where(eq(inbox.id, entry.id));
 	});
 	deps.metrics.notifications.inc({ outcome });
+	// An edit or a deletion is no new message.
+	if (entry.event === 'created' && MESSAGE_OUTCOMES.has(outcome)) {
+		deps.metrics.messages.inc({ direction: 'teams_to_matrix' satisfies MessageDirection, outcome });
+	}
 	if (outcome === 'failed') {
 		deps.logger.error({ ...ids, outcome }, 'notification failed');
 	} else {
