@@ -3,6 +3,7 @@ import { z } from 'zod';
 import {
 	isChatType,
 	makeAuthorizeUrlAt,
+	makeUnverifiedIdentity,
 	type AdapterResult,
 	type Capability,
 	type ChatMember,
@@ -20,13 +21,28 @@ import {
 	type MicrosoftAnswer,
 	type MicrosoftDeps
 } from './client.js';
-import { makeMessageCreation, makeSubscriptionCreation, toAdapterFailure } from './protocol.js';
+import {
+	makeChatCreation,
+	makeMessageCreation,
+	makeSubscriptionCreation,
+	toAdapterFailure,
+	toChatCreationFailure
+} from './protocol.js';
 
 // Graph offers these to every link: in the contract runs against Graph of 2026-12-06, signed in
 // with the sign-in's scopes alone, a guest account sent in a 1:1, subscribed to its chat messages
 // and listed a chat's members, as it did in the guest account run of 2026-12-05 (feasibility
-// study, §8.5) under Chat.ReadWrite.
-const GRAPH_CAPABILITIES: readonly Capability[] = ['sendMessage', 'receiveEvents', 'listMembers'];
+// study, §8.5) under Chat.ReadWrite. That run's guest account also created a 1:1 with a member of
+// its tenant by their user principal name (I3); the sign-in asks for Chat.Create, the permission
+// Create chat names (§4.2), and the contract run of #39 checks the creation under the sign-in's
+// scopes. Resolving an address calls nothing.
+const GRAPH_CAPABILITIES: readonly Capability[] = [
+	'sendMessage',
+	'receiveEvents',
+	'resolveIdentity',
+	'createChat',
+	'listMembers'
+];
 
 // A tenant's OpenID Connect discovery document needs no token ("a publicly accessible endpoint",
 // OpenID Connect on the Microsoft identity platform, 2026-12-05). The readiness check waits 3
@@ -57,9 +73,11 @@ const dateTimeSchema = z
 	.refine((value) => !Number.isNaN(Date.parse(value)))
 	.transform((value) => new Date(value));
 
-// Sending "returns a 201 Created response code and a new chatMessage object" (Send message in a
-// chat, read 2026-12-06).
-const sentMessageSchema = z.object({ id: z.string().min(1) });
+// What a creation gives back, of which the bridge keeps the id. Sending "returns a 201 Created
+// response code and a new chatMessage object" (Send message in a chat, read 2026-12-06); creating a
+// chat answers 201 Created with the chat (feasibility study, §4.2, from Create chat, updated
+// 2025-12-03), and 201 again with the chat that exists (§8.4, E3, run of 2026-11-14).
+const createdSchema = z.object({ id: z.string().min(1) });
 
 const subscriptionSchema = z
 	.object({ id: z.string().min(1), expirationDateTime: dateTimeSchema })
@@ -193,9 +211,22 @@ export function makeGraphAdapter(deps: MicrosoftDeps): TeamsAdapter {
 			};
 		},
 		listCapabilities: async () => ({ ok: true, value: GRAPH_CAPABILITIES }),
-		// They wait for #39.
-		resolveIdentity: async () => UNSUPPORTED,
-		createChat: async () => UNSUPPORTED,
+		resolveIdentity: async (link, email) => ({
+			ok: true,
+			value: makeUnverifiedIdentity(link, email)
+		}),
+		createChat: async (access, accountType, person) => {
+			const created = await fetchGraph(
+				deps,
+				'createChat',
+				access.accessToken,
+				{ method: 'POST', path: '/chats', body: makeChatCreation(access, accountType, person) },
+				createdSchema
+			);
+			return created.ok
+				? { ok: true, value: { chatId: created.value.id } }
+				: toChatCreationFailure(created.status);
+		},
 		sendMessage: async (access, chatId, text) => {
 			const sent = await fetchGraph(
 				deps,
@@ -206,7 +237,7 @@ export function makeGraphAdapter(deps: MicrosoftDeps): TeamsAdapter {
 					path: `/chats/${encodeURIComponent(chatId)}/messages`,
 					body: makeMessageCreation(text)
 				},
-				sentMessageSchema
+				createdSchema
 			);
 			return sent.ok ? { ok: true, value: { id: sent.value.id } } : toAdapterFailure(sent.status);
 		},

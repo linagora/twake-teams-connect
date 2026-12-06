@@ -103,3 +103,11 @@ function makeMemberCreation(userReference: string, role: CreationRole): MemberCr
 export function toAdapterFailure(status: number | null): AdapterResult<never> {
 	return { ok: false, failure: status === 404 ? 'NOT_FOUND' : 'REFUSED' };
 }
+
+// Create chat's 403 says the account may not open that chat, which no later attempt would change,
+// whether a tenant's policy or a consent withholds it: UNSUPPORTED, so that the bridge bot advises
+// to start the chat from Teams (#39). No run has met one yet, nor shown which status Graph gives
+// for a user principal name that names no one: until then, only a 404 is not found.
+export function toChatCreationFailure(status: number | null): AdapterResult<never> {
+	return status === 403 ? { ok: false, failure: 'UNSUPPORTED' } : toAdapterFailure(status);
+}

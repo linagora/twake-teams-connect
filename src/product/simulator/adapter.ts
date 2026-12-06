@@ -3,7 +3,8 @@ import {
 	makeChatCreation,
 	makeMessageCreation,
 	makeSubscriptionCreation,
-	toAdapterFailure
+	toAdapterFailure,
+	toChatCreationFailure
 } from '../graph/protocol.js';
 import {
 	makeAuthorizeUrlAt,
@@ -124,7 +125,7 @@ export function makeSimulatorAdapter(options: SimulatorAdapterOptions): TeamsAda
 				);
 				return 'value' in answer
 					? { ok: true, value: { chatId: answer.value.id } }
-					: toAdapterFailure(answer.status);
+					: toChatCreationFailure(answer.status);
 			}),
 		sendMessage: (access, chatId, text) =>
 			ifCapable(access, 'sendMessage', async () =>
