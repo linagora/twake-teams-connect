@@ -83,11 +83,14 @@ const messageSchema = z.object({
 
 const chatSchema = z.object({ chatType: z.string() });
 
-// An aadUserConversationMember names the user and their tenant (feasibility study, §4.5).
+// An aadUserConversationMember names the user and their tenant (feasibility study, §4.5), with
+// their address and roles (aadUserConversationMember, updated 2025-11-04, read 2026-12-06).
 const memberSchema = z.object({
 	userId: z.string().nullish(),
 	tenantId: z.string().nullish(),
-	displayName: z.string().nullish()
+	displayName: z.string().nullish(),
+	email: z.string().nullish(),
+	roles: z.array(z.string()).nullish()
 });
 
 // A chat as List chats gives it, with the time of its last message, null for a chat without one.
@@ -377,11 +380,19 @@ function normalizeMessage(
 }
 
 function toChatMember(member: z.output<typeof memberSchema>): ChatMember[] {
-	const { userId, tenantId, displayName } = member;
+	const { userId, tenantId, displayName, email, roles } = member;
 	if (userId === null || userId === undefined || tenantId === null || tenantId === undefined) {
 		return [];
 	}
-	return [{ tenantId, teamsUserId: userId, displayName: displayName ?? '' }];
+	return [
+		{
+			tenantId,
+			teamsUserId: userId,
+			displayName: displayName ?? '',
+			email: email ?? null,
+			roles: roles ?? []
+		}
+	];
 }
 
 function toSubscriptionResult(answer: MicrosoftAnswer<Subscription>): AdapterResult<Subscription> {

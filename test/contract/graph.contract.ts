@@ -132,7 +132,14 @@ async function signInWriter(target: ContractSignIn, account: ContractAccount): P
 	const { displayName } = displayNameSchema.parse(
 		await fetchGraphJson(await fetchAccess(), 'GET', '/me?$select=displayName')
 	);
-	return { member: { ...link, displayName }, fetchAccess };
+	// The writer opens each 1:1 as its owner.
+	const member: ChatMember = {
+		...link,
+		displayName,
+		email: connected.value.account.email,
+		roles: ['owner']
+	};
+	return { member, fetchAccess };
 }
 
 // The writer opens the 1:1 with the account and writes in it. "If a one-on-one chat already

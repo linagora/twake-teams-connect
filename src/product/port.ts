@@ -132,8 +132,14 @@ export function isSameTeamsUser(one: TeamsUser, other: TeamsUser): boolean {
 	);
 }
 
+// A chat member's address, null when Graph gives none, and roles: "The roles of the user such as
+// owner, member, or guest" (aadUserConversationMember, updated 2025-11-04, read 2026-12-06), none
+// for "a basic member" (conversationMember, updated 2024-12-23, read 2026-12-06). The runs listed a
+// member as an owner and a guest account as a guest (feasibility study, §8.4, E5, and §8.5, I5).
 export interface ChatMember extends TeamsUser {
 	readonly displayName: string;
+	readonly email: string | null;
+	readonly roles: readonly string[];
 }
 
 export interface ChatMembers {

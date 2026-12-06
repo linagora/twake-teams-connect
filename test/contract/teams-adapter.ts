@@ -264,7 +264,7 @@ export function describeTeamsAdapterContract(
 			});
 		});
 
-		it("lists the members of a 1:1 chat, with their tenant and display name, and the chat's type", async () => {
+		it("lists the members of a 1:1 chat, with their tenant, display name, address and roles, and the chat's type", async () => {
 			const { adapter, guest } = current();
 			const { link, access } = await fetchLinkedAccess(guest);
 			const chat = await current().makeOneOnOneChat(link, guest.type);
@@ -275,7 +275,14 @@ export function describeTeamsAdapterContract(
 			expect(listed.chatType).toBe('oneOnOne');
 			expect(listed.members).toHaveLength(2);
 			expect(listed.members).toContainEqual(chat.other);
-			expect(listed.members).toContainEqual({ ...link, displayName: expect.any(String) });
+			// "if the member is an in-tenant guest, the roles property contains guest"
+			// (conversationMember, updated 2024-12-23, read 2026-12-06).
+			expect(listed.members).toContainEqual({
+				...link,
+				displayName: expect.any(String),
+				email: expect.any(String),
+				roles: ['guest']
+			});
 		});
 
 		it('lists the chats of a link whose last message came after a date, newest first', async () => {
