@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 ---
 
 # The bridge acts through a guest account in each partner tenant

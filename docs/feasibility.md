@@ -1,6 +1,6 @@
 # Étude de faisabilité (Lot 0)
 
-**Statut : objectif révisé le 2026-12-04 ; essai d'un compte invité et prototype de l'onglet Twake Chat à faire.** L'essai manuel sur deux tenants (§8) a eu lieu le 2026-11-14 ; ses résultats sont au §8.4. Le même jour, l'utilisateur a accepté la recommandation finale (§10) pour la phase de migration et retenu pour l'après-licence l'essai d'un compte invité (§4.14), dont le protocole est au §8.5. Le 2026-12-04, il a fixé l'objectif à la réduction maximale des licences Teams : le Lot 1 attend le résultat de cet essai, et un prototype de l'onglet Twake Chat avance en parallèle (§10). Ticket : [#2](https://github.com/linagora/twake-teams-connect/issues/2).
+**Statut : essai d'un compte invité passé le 2026-12-05, sauf le test de trois jours, en cours jusqu'au 2026-12-08 ; Lot 1 ouvert le même jour ; prototype de l'onglet Twake Chat à faire.** L'essai manuel sur deux tenants (§8) a eu lieu le 2026-11-14 ; ses résultats sont au §8.4. Le même jour, l'utilisateur a accepté la recommandation finale (§10) pour la phase de migration et retenu pour l'après-licence l'essai d'un compte invité (§4.14), dont le protocole est au §8.5. Le 2026-12-04, il a fixé l'objectif à la réduction maximale des licences Teams, gelé le Lot 1 jusqu'au résultat de cet essai et lancé en parallèle un prototype de l'onglet Twake Chat (§10). Le 2026-12-05, l'essai a passé tous ses points sauf I8, les trois jours, et l'utilisateur a ouvert le Lot 1 sans attendre I8 (§8.5, §10). Ticket : [#2](https://github.com/linagora/twake-teams-connect/issues/2).
 
 **Sources.** Toutes ont été consultées le 2026-11-13, sauf mention d'une lecture le 2026-11-14. Un fait observé pendant l'essai renvoie au §8.4. La date entre parenthèses après un lien est celle de la dernière mise à jour de la page ; pour une page Microsoft Learn, c'est sa métadonnée `updated_at`. « Inférence » marque une lecture qu'aucune source n'énonce ; « non trouvé », un fait cherché sans succès. Le détail des recherches est dans [docs/research/](research/), et l'annexe A reprend toutes les sources.
 
@@ -8,15 +8,15 @@
 
 ## 1. Synthèse
 
-- **Objectif révisé le 2026-12-04 : réduire au maximum les licences Teams**, sans quoi passer à Twake Chat n'a pas d'intérêt (§10). Pour les partenaires, le bridge agirait par un compte invité de chaque collaborateur dans chaque tenant partenaire ([ADR 0006](adr/0006-act-through-a-guest-account-in-each-partner-tenant.md), proposée), seulement si l'essai du §8.5 réussit. Pour les collègues restés sur Teams dans la même organisation, Twake Chat s'afficherait dans un onglet Teams ([ADR 0007](adr/0007-teams-colleagues-chat-in-a-twake-chat-tab.md), proposée). Le Lot 1 attend le résultat de l'essai.
+- **Objectif révisé le 2026-12-04 : réduire au maximum les licences Teams**, sans quoi passer à Twake Chat n'a pas d'intérêt (§10). Pour les partenaires, le bridge agit par un compte invité de chaque collaborateur dans chaque tenant partenaire ([ADR 0006](adr/0006-act-through-a-guest-account-in-each-partner-tenant.md), acceptée le 2026-12-05) : l'essai du §8.5 a montré qu'un tel compte envoie, lit et reçoit les notifications des messages, en 1:1 et en groupe, y compris avec un partenaire d'un autre tenant ; reste I8, la tenue sur trois jours, jusqu'au 2026-12-08. Pour les collègues restés sur Teams dans la même organisation, Twake Chat s'afficherait dans un onglet Teams ([ADR 0007](adr/0007-teams-colleagues-chat-in-a-twake-chat-tab.md), proposée). Le Lot 1 démarre le 2026-12-05 (§10).
 - **A1, Microsoft Graph en délégué, est vérifiée**, et acceptée le 2026-11-14 pour la phase de migration : le bridge agit avec le compte Teams de chaque collaborateur lié ([ADR 0001](adr/0001-act-through-each-internal-users-teams-account.md)). C'est la seule voie documentée qui envoie un message au nom de la personne, en 1:1 comme en groupe, et l'essai du 2026-11-14 l'a vérifiée entre deux tenants indépendants (§8.4). Elle garde une licence par collaborateur lié : depuis le 2026-12-04, elle n'est plus que le dernier recours.
-- **La réception doit passer par des notifications de changement, pas par une interrogation périodique.** Microsoft limite le polling à une fois par jour, et le classe au-delà comme une violation des conditions d'utilisation de ses API (§4.3). L'[ADR 0005](adr/0005-subscribe-to-each-linked-users-chat-messages.md), acceptée le 2026-11-14, remplace donc l'[ADR 0002](adr/0002-poll-each-linked-users-chats.md), qui interrogeait chaque liaison toutes les quelques secondes. La spec [#1](https://github.com/linagora/twake-teams-connect/issues/1) et les tickets qui reposent sur ce polling sont à réviser avant le Lot 1.
+- **La réception doit passer par des notifications de changement, pas par une interrogation périodique.** Microsoft limite le polling à une fois par jour, et le classe au-delà comme une violation des conditions d'utilisation de ses API (§4.3). L'[ADR 0005](adr/0005-subscribe-to-each-linked-users-chat-messages.md), acceptée le 2026-11-14, remplace donc l'[ADR 0002](adr/0002-poll-each-linked-users-chats.md), qui interrogeait chaque liaison toutes les quelques secondes. La spec [#1](https://github.com/linagora/twake-teams-connect/issues/1) est révisée en ce sens le 2026-12-05, et ses tickets le même jour (§10).
 - **L'essai a tranché ce que la documentation taisait** sur l'envoi, la lecture et les notifications en délégué dans un chat avec un partenaire (§8.4). Depuis le tenant de test, X a créé le 1:1 et un groupe avec P, y a envoyé et lu des messages, et son abonnement a signalé chaque message en moins d'une seconde, y compris dans un groupe créé par P.
 - **La limite documentée des groupes créés par un partenaire ne s'est pas vérifiée.** Selon Microsoft, Graph ne liste les membres d'un chat de groupe que depuis le tenant de l'utilisateur qui l'a créé ; X a pourtant listé ceux du groupe créé par P (§4.5). Ce résultat, contraire à la documentation, peut changer : si Graph refuse un jour cette liste, elle devient `UNSUPPORTED` sans arrêter les messages (§10).
 - **Get user ne trouve pas un partenaire par son adresse e-mail** : `404` depuis le tenant de test (E7), et aucune autre recherche n'est documentée (§4.6). Le bridge atteint un partenaire par les identifiants lus dans un chat existant, comme le prévoit le ticket [#13](https://github.com/linagora/twake-teams-connect/issues/13).
 - **Les autres voies sont écartées.** Un bot Teams (A2) ne peut pas entrer dans un 1:1 avec un partenaire et parle en son propre nom. Graph sans utilisateur (A3) n'envoie de message que pour une migration. Le seul bridge existant qui traite les comptes professionnels (B) repose sur des interfaces Teams non documentées et sur l'identifiant client de Microsoft.
 - **Les engagements européens de Microsoft n'ouvrent pas les chats Teams à un concurrent** : la Commission a refusé une interopérabilité de message à message. Ils garantissent en revanche l'export des données Teams d'un client de l'EEE, dont la portée pour le bridge demande une lecture juridique (§4.13).
-- **Après le retrait de sa licence, un collaborateur n'a plus de voie documentée sans action du partenaire** (§4.14). Azure Communication Services se limite aux réunions, le chat par simple adresse e-mail n'est pas sorti, Teams Free exige un compte Microsoft personnel, et un bot installé chez le partenaire lui fait écrire au bot, pas à la personne. La voie la plus proche est un compte invité dans chaque tenant partenaire, sans licence, où le partenaire voit la personne ; Microsoft ne documente pas qu'un invité se serve des API de chat de Graph. Le 2026-12-04, l'utilisateur retient cette voie, avec l'action de l'administrateur de chaque tenant partenaire, sous réserve de l'essai (§10).
+- **Après le retrait de sa licence, un collaborateur n'a plus de voie documentée sans action du partenaire** (§4.14). Azure Communication Services se limite aux réunions, le chat par simple adresse e-mail n'est pas sorti, Teams Free exige un compte Microsoft personnel, et un bot installé chez le partenaire lui fait écrire au bot, pas à la personne. La voie la plus proche est un compte invité dans chaque tenant partenaire, sans licence, où le partenaire voit la personne ; Microsoft ne documente pas qu'un invité se serve des API de chat de Graph, ce que l'essai du 2026-12-05 a observé (§8.5). Le 2026-12-04, l'utilisateur retient cette voie, avec l'action de l'administrateur de chaque tenant partenaire, sous réserve de l'essai, et l'accepte le 2026-12-05 (§10).
 - **Coût** : aucune licence Teams pour un collaborateur qui passe par des comptes invités, si l'essai réussit ; les invités entrent dans la facturation d'External ID du tenant partenaire, gratuite jusqu'à 50 000 utilisateurs actifs par mois (§8.5, point 5). Une licence Teams par collaborateur qui garde un compte sous licence, en dernier recours. Les API Teams ne sont plus facturées à l'appel depuis le 25 août 2025 (§4.11).
 - **Décisions et actions attendues de l'utilisateur** : §11.
 
@@ -25,9 +25,9 @@
 | Chats 1:1 avec un partenaire | A (A1) | E1, E2, E3 et E6 passent |
 | Chats de groupe créés par un collaborateur | A (A1) | E4 et E6 passent |
 | Chats de groupe créés par un partenaire | A (A1) | E5 passe, liste des membres comprise, contre la documentation |
-| Premier chat avec un partenaire jamais vu | `UNSUPPORTED` (ticket [#13](https://github.com/linagora/twake-teams-connect/issues/13)) | E7 échoue : Get user ne trouve pas son adresse |
+| Premier chat avec un partenaire jamais vu | Par son UPN depuis un compte invité dans son tenant (I3, §8.5) ; sinon `UNSUPPORTED` (ticket [#13](https://github.com/linagora/twake-teams-connect/issues/13)) | E7 échoue : Get user ne trouve pas son adresse |
 | Tenants partenaires | A (A1) | Passe entre deux tenants indépendants ; à confirmer au Lot 4 avec le tenant du commanditaire |
-| Sans licence Teams, objectif du 2026-12-04 | Compte invité par collaborateur et par tenant partenaire, si l'essai réussit (ADR 0006) ; sinon Twake Chat par lien, puis une licence | Hors de cet essai ; essai d'un compte invité à faire (§8.5) |
+| Sans licence Teams, objectif du 2026-12-04 | Compte invité par collaborateur et par tenant partenaire (ADR 0006, acceptée le 2026-12-05) ; sinon Twake Chat par lien, puis une licence | Hors de cet essai ; essai d'un compte invité du 2026-12-05 : tout passe sauf I8, les trois jours, en cours (§8.5) |
 | Collègues Teams de la même organisation | Onglet Twake Chat dans Teams (ADR 0007) | Hors de cet essai ; prototype à faire (§10) |
 
 ## 2. Périmètre et méthode
@@ -45,7 +45,7 @@
 | A3 | Graph sans utilisateur : permissions d'application | Écartée (§4.8) |
 | B | Bridge Matrix–Teams existant | Écartée (§6) |
 | Recherche | Interfaces internes des clients Teams | Hors socle (§12) |
-| Après-licence | Sans compte Microsoft ni licence : ACS, chat par adresse e-mail, Teams Free, bot chez le partenaire, compte invité | Aucune sans action du partenaire ; compte invité, voie la plus proche, à essayer (§4.14) |
+| Après-licence | Sans compte Microsoft ni licence : ACS, chat par adresse e-mail, Teams Free, bot chez le partenaire, compte invité | Aucune sans action du partenaire ; compte invité, voie la plus proche, retenu le 2026-12-05 après son essai (§4.14, §8.5, §10) |
 
 ## 4. Faits Microsoft
 
@@ -516,7 +516,7 @@ Verdicts : PASS, FAIL ou BLOCKED ; « Sans objet » pour une étape conditionnel
 
 ### 8.5 Essai d'un compte invité
 
-**À faire, scripté.** Sources lues le 2026-11-14, et le 2026-12-04 pour l'application d'essai, la connexion par code d'appareil et l'abonnement de trois jours. L'essai dit si Graph laisse un compte invité sans licence, connecté par un code à usage unique, faire ce que fait avec A1 le compte d'un collaborateur : envoyer, lire et s'abonner en délégué, dans un 1:1 et dans un groupe (§4.14, §10), et si cela tient plusieurs jours sans nouveau code. Un compte invité appartient au tenant qui invite (§4.14) ; le tenant de test tient donc ici le rôle du tenant partenaire. X, son administrateur, a invité G, une personne sans compte Microsoft, et l'a ajouté à une équipe ; Y tient le rôle du partenaire, dans le client Teams. G agit par l'application d'essai, que X inscrit dans le tenant de test et à laquelle il consent, comme l'administrateur d'un tenant partenaire le ferait pour l'application du bridge ([ADR 0006](adr/0006-act-through-a-guest-account-in-each-partner-tenant.md)). Un script envoie les requêtes de G depuis la machine de test de l'action 2 du §11 : l'utilisateur ne fait que les connexions, le consentement de X et les gestes dans Teams.
+**Fait le 2026-12-05, scripté ; I8, les trois jours, court jusqu'au 2026-12-08.** Sources lues le 2026-11-14, et le 2026-12-04 pour l'application d'essai, la connexion par code d'appareil et l'abonnement de trois jours. L'essai dit si Graph laisse un compte invité sans licence, connecté par un code à usage unique, faire ce que fait avec A1 le compte d'un collaborateur : envoyer, lire et s'abonner en délégué, dans un 1:1 et dans un groupe (§4.14, §10), et si cela tient plusieurs jours sans nouveau code. Un compte invité appartient au tenant qui invite (§4.14) ; le tenant de test tient donc ici le rôle du tenant partenaire. X, son administrateur, a invité G, une personne sans compte Microsoft, et l'a ajouté à une équipe ; Y tient le rôle du partenaire, dans le client Teams. G agit par l'application d'essai, que X inscrit dans le tenant de test et à laquelle il consent, comme l'administrateur d'un tenant partenaire le ferait pour l'application du bridge ([ADR 0006](adr/0006-act-through-a-guest-account-in-each-partner-tenant.md)). Un script envoie les requêtes de G depuis la machine de test de l'action 2 du §11 : l'utilisateur ne fait que les connexions, le consentement de X et les gestes dans Teams.
 
 **Déjà fait.** Les actions 12 à 14 du §11 ont eu lieu le 2026-11-15 : G a accepté l'invitation par un code reçu par e-mail, est entré dans l'équipe (I1), puis s'est connecté à Graph Explorer dans le tenant de test. Le 2026-11-18, l'essai s'est arrêté avant que X accorde `Chat.ReadWrite` à G ; le 2026-12-04, il reprend avec l'application d'essai à la place de Graph Explorer (§10, décision 11). Les observations de ces journées iront avec les résultats.
 
@@ -624,29 +624,46 @@ Create chat (§4.2) : « Each member must be assigned a role of owner or guest. 
 
 **Étape 8. Nettoyage.** `DELETE https://graph.microsoft.com/v1.0/subscriptions/<id-abonnement-G>` : attendu `204`. Arrêter le script et le récepteur, puis effacer le fichier du jeton. La suite est au §11, action 16.
 
-**Résultats**, à remplir après l'essai ; verdicts PASS, FAIL ou BLOCKED, comme au §8.4.
+**Résultats** ; verdicts PASS, FAIL ou BLOCKED, comme au §8.4. Les lignes de I8 se remplissent jusqu'au 2026-12-08.
+
+**Conditions.** Étapes 1 à 6 le 2026-12-05, de 06:29 à 06:56 UTC, sur Graph `v1.0`, par le script et l'application d'essai inscrite dans le tenant de test (`<client-id>` `4616…`), consentie par X et attribuée à G seul. Le tenant de test n'a aucune politique d'accès conditionnel (point 8, relevé à 06:07 UTC). Le domaine du tenant partenaire est de nouveau dans la liste blanche des tenants d'essai depuis 06:11 UTC, seul de la liste (point 10). Y, X et P agissent dans le client web de Teams, chacun dans sa propre session de navigateur. Identifiants masqués comme au §8.4.
 
 | Id | Requête ou action | Attendu | Code et observation | Verdict |
 |---|---|---|---|---|
-| I1 | Acceptation de l'invitation, entrée dans l'équipe | Code reçu par e-mail, puis l'équipe | | |
-| I2 | Code d'appareil, connexion de G, `GET /me` | Jetons ; `200`, `userType` à `Guest` | | |
-| I7 | Abonnement `/users/<id-G>/chats/getAllMessages` | `201` | | |
-| I3 | `POST /chats`, 1:1 par l'UPN de Y | `201` | | |
-| I4 | Message de G, réponse de Y, liste des chats, lecture | `201`, puis `200` ; Y voit G avec « (Guest) » | | |
-| I7 | Notifications du message de G et de la réponse de Y | En moins d'une minute | | |
-| I5 | Membres du 1:1 | Non documenté | | |
-| I6 | Groupe de Y avec X : lecture, envoi, notifications | Non documenté | | |
-| I9 | Groupe de Y avec P : création, lecture, envoi, notifications | Non documenté | | |
-| I8 | Jour 1 : actualisations, message, notification, lecture | Sans nouveau code ; notification en moins d'une minute | | |
-| I8 | Jour 2 : actualisations, message, notification, lecture | Sans nouveau code ; notification en moins d'une minute | | |
-| I8 | Jour 3 : actualisations, message, notification, lecture ; politiques du point 8 | Sans nouveau code ; notification en moins d'une minute | | |
+| I1 | Acceptation de l'invitation, entrée dans l'équipe | Code reçu par e-mail, puis l'équipe | Le 2026-11-15 : invitation acceptée par un code reçu par e-mail ; G entre dans l'équipe une quinzaine de minutes après son ajout, une fois les cookies tiers permis dans sa fenêtre privée | PASS |
+| I2 | Code d'appareil, connexion de G, `GET /me` | Jetons ; `200`, `userType` à `Guest` | Jetons : `200`, portée accordée `Chat.ReadWrite User.Read profile openid email`, jeton d'actualisation reçu, `expires_in` à 4594. `GET /me` : `200`, `userType` à `Guest`, `<id-G>` `0020…`. G se connecte avec son adresse et le code reçu par e-mail ; son UPN d'invité, `…#EXT#@…`, donne « We couldn't find an account with that username » | PASS |
+| I7 | Abonnement `/users/<id-G>/chats/getAllMessages` | `201` | `201` en 7 s ; `<id-abonnement-G>` `7aaa…`, échéance à 24 heures | PASS |
+| I3 | `POST /chats`, 1:1 par l'UPN de Y | `201` | `201` du premier coup ; identifiant de la forme `19:<id-G>_<id-Y>@unq.gbl.spaces` | PASS |
+| I4 | Message de G, réponse de Y, liste des chats, lecture | `201`, puis `200` ; Y voit G avec « (Guest) » | Message de G : `201` ; Y le voit sous « Essai invité G », avec un badge « Guest », sans chat à accepter. Réponse de Y lue : `200`, `from.user.id` à `<id-Y>`, `aadUser`. Liste des chats : `200`, avec le 1:1. Messages : `200`, ceux de G et de Y et l'événement système de la création | PASS |
+| I7 | Notifications du message de G et de la réponse de Y | En moins d'une minute | 0,90 s et 0,70 s | PASS |
+| I5 | Membres du 1:1 | Non documenté | `200` : Y en `owner`, G en `guest`, `email` renseigné pour les deux ; pas de `403` | PASS |
+| I6 | Groupe de Y avec X : lecture, envoi, notifications | Non documenté | Groupe trouvé par son sujet, `19:0b06…@thread.v2`. Message de Y : notifié en 0,56 s, lu (`200`). Envoi de G : `201`, notifié en 1,18 s, vu par Y et X sous « Essai invité G », avec une icône d'invité | PASS |
+| I9 | Groupe de Y avec P : création, lecture, envoi, notifications | Non documenté | Teams crée le groupe, `19:9bf1…@thread.v2`. Message de Y : notifié en 0,74 s, lu (`200`). Envoi de G : `201`, notifié en 0,80 s, vu par Y et P. Réponse de P : notifiée en 0,65 s, lue (`200`), `from.user.tenantId` à `<tenant-P>`. Membres : `200`, Y et P en `owner`, G en `guest` | PASS |
+| I8 | Jour 1 : actualisations, message, notification, lecture | Sans nouveau code ; notification en moins d'une minute | En cours ; message du jour 1 le 2026-12-06 à 06:34 UTC | |
+| I8 | Jour 2 : actualisations, message, notification, lecture | Sans nouveau code ; notification en moins d'une minute | En cours | |
+| I8 | Jour 3 : actualisations, message, notification, lecture ; politiques du point 8 | Sans nouveau code ; notification en moins d'une minute | En cours | |
+
+**Écarts au protocole**
+
+- Point 10 : Y et P ont vérifié la liste blanche le jour même, à 06:46 et 06:52 UTC, et non la veille ; l'étape 6 a suivi à 06:54 UTC.
+- Étape 3 : la notification du premier message de G a montré un `clientState` qui ne correspondait pas, parce que le récepteur comparait à une valeur restée de l'essai du 2026-11-15, et non à celle de l'abonnement. Relancé à 06:36 UTC avec la bonne valeur, il l'a trouvée dans chaque notification suivante.
+- Les gestes de X dans le portail Entra ont eu lieu dans une fenêtre privée : dans son profil de navigateur habituel, la connexion échouait par `AADSTS50020`, de cause non établie.
+
+**Faits observés pour le bridge**
+
+1. **Un compte invité fait tout ce que fait A1 dans les chats de son tenant partenaire** : créer un 1:1 à partir d'un UPN, envoyer, lire, lister ses chats et les membres, s'abonner, y compris dans un groupe avec un partenaire d'un autre tenant, avec le seul consentement administrateur du tenant et une attribution.
+2. **Connexion.** Un invité se connecte avec sa propre adresse et le code à usage unique reçu par e-mail, pas avec son UPN d'invité. Conséquence : la page de connexion du bridge arrive avec l'adresse du collaborateur déjà saisie.
+3. **Rôles.** G a le rôle `guest`, Y et P le rôle `owner`, dans le 1:1 comme dans le groupe avec P ; `email` est renseigné pour chaque membre.
+4. **Acceptation.** Y n'a aucun chat à accepter, à la différence de P devant le premier chat d'un compte externe le 2026-11-14 (§8.4, fait 7).
+5. **Affichage.** Teams montre G sous le nom que X a saisi en l'ajoutant, avec un badge « Guest » dans le 1:1 et une icône d'invité dans les groupes, et non suivi de « (Guest) » comme l'annonce Guest access in Teams. Le client de P nomme G « Unknown User » dans la ligne qui annonce son ajout au groupe, mais affiche son nom sur ses messages.
+6. **Notifications.** Un seul abonnement de G signale, en 0,56 à 1,18 s, ses propres envois et les messages de Y et de P dans les trois chats. Les événements système s'y lisent comme au §8.4, fait 2.
 
 ## 9. Tests requis
 
-1. **Essai manuel sur deux tenants (§8.1 à 8.4)**, au Lot 0 : fait le 2026-11-14 (§8.4), il fonde la recommandation pour la migration. L'essai d'un compte invité (§8.5), à faire, décide depuis le 2026-12-04 si les Lots 1 à 4 démarrent.
+1. **Essai manuel sur deux tenants (§8.1 à 8.4)**, au Lot 0 : fait le 2026-11-14 (§8.4), il fonde la recommandation pour la migration. L'essai d'un compte invité (§8.5), passé le 2026-12-05 sauf I8, en cours, a ouvert les Lots 1 à 4 (§10).
 2. **Suite de contrat du `TeamsAdapter`** contre le simulateur Teams, du Lot 1 au Lot 3 : elle prouve le routage seulement, jamais l'interopérabilité.
-3. **Scénarios T01 à T10 du PRD sur de vrais tenants**, consignés PASS, FAIL ou BLOCKED dans `docs/test-report.md` : [#22](https://github.com/linagora/twake-teams-connect/issues/22) au Lot 2 (T01, T02, T04, T05, T06, T07, T09, T10), [#23](https://github.com/linagora/twake-teams-connect/issues/23) au Lot 3 (T03, T07 en groupe), [#24](https://github.com/linagora/twake-teams-connect/issues/24) au Lot 4 (T08), [#25](https://github.com/linagora/twake-teams-connect/issues/25) au Lot 4 avec le tenant du commanditaire comme tenant d'accueil. Ajoutés le 2026-12-04, sans ticket encore : T11 et T12 au Lot 4, T13 au Lot 3, T14 et T15 au Lot 6.
-4. **Réception par notifications**, à ajouter à la spec révisée : validation du webhook, à la création comme à chaque renouvellement, contrôle du `clientState`, renouvellement avant trois jours, réponse à `reauthorizationRequired` et à `subscriptionRemoved`, rattrapage daté après une interruption, réconciliation au plus quotidienne, tri des événements système et des envois du bridge lui-même (§8.4).
+3. **Scénarios T01 à T10 du PRD sur de vrais tenants**, consignés PASS, FAIL ou BLOCKED dans `docs/test-report.md` : [#22](https://github.com/linagora/twake-teams-connect/issues/22) au Lot 2 (T01, T02, T04, T05, T06, T07, T09, T10), [#23](https://github.com/linagora/twake-teams-connect/issues/23) au Lot 3 (T03, T07 en groupe, T13), [#24](https://github.com/linagora/twake-teams-connect/issues/24) au Lot 4 (T08 avec un second tenant partenaire, T12), [#25](https://github.com/linagora/twake-teams-connect/issues/25) au Lot 4 avec le tenant du commanditaire comme tenant d'accueil (T08 avec un compte sous licence, T11). T14 et T15, ajoutés le 2026-12-04, attendent le Lot 6, sans ticket encore.
+4. **Réception par notifications**, reprise par la spec #1 révisée le 2026-12-05 : validation du webhook, à la création comme à chaque renouvellement, contrôle du `clientState`, renouvellement avant trois jours, réponse à `reauthorizationRequired` et à `subscriptionRemoved`, rattrapage daté après une interruption, réconciliation au plus quotidienne, tri des événements système et des envois du bridge lui-même (§8.4).
 
 ## 10. Recommandation
 
@@ -688,7 +705,13 @@ Les interfaces internes de Teams ne sont pas une alternative : elles restent une
 10. Le dépôt ne nomme pas le groupe du cas 2.
 11. L'essai du compte invité passe par une application d'essai inscrite dans le tenant de test, avec le consentement administrateur de X et une attribution réservée à G, plutôt que par Graph Explorer. Son script tourne trois jours sur la machine de test de l'action 2 du §11. Le groupe avec un partenaire d'un autre tenant a lieu au plus tard le 2026-12-10, faute de quoi il est noté BLOCKED.
 
-**Suite** : l'essai du compte invité suit le protocole du §8.5, complété le 2026-12-04 ; le prototype de l'onglet avance en parallèle. Leurs résultats s'ajouteront au §8.5, au §7 et à cette section. La spec #1 et les tickets du Lot 1 attendent le résultat de l'essai.
+**Décisions prises le 2026-12-05** :
+
+1. L'essai du compte invité passe tous ses points, principaux et secondaires, sauf I8, qui court jusqu'au 2026-12-08 (§8.5). L'ADR 0006 passe à « acceptée », et l'ADR 0001 à « remplacée » (décision 5 du 2026-12-04).
+2. Le Lot 1 démarre sans attendre I8 ni le prototype de l'onglet, dont seul dépend le Lot 6 du PRD. Le bridge fait les appels Graph de l'essai, et I8 dit seulement si la liaison d'un compte invité tient sans nouvelle connexion. Si I8 échoue, chaque actualisation refusée casse la liaison et le bridge demande une nouvelle connexion, T12 est noté BLOCKED avec sa cause, et l'utilisateur décide si les comptes invités restent la voie (PRD, Lot 0).
+3. La décision 2 du 2026-12-04 est levée. La spec [#1](https://github.com/linagora/twake-teams-connect/issues/1) est révisée sur les ADR 0005 et 0006 ; les tickets du Lot 1 le sont sur la spec avant d'être pris. L'action 20 du §11 est abandonnée.
+
+**Suite** : I8 se termine le 2026-12-08 ; son résultat et le nettoyage (§11, action 16) s'ajouteront au §8.5, la conclusion de l'essai au §7 et à cette section. Le prototype de l'onglet avance en parallèle. Les tickets #3 à #25 sont révisés sur la spec #1 le même jour, et six s'y ajoutent, #36 à #41 ; le Lot 1 commence par #3.
 
 ## 11. Actions attendues de l'utilisateur
 
@@ -733,7 +756,7 @@ Les interfaces internes de Teams ne sont pas une alternative : elles restent une
 17. Avant l'essai du compte invité, X inscrit l'application d'essai et y consent (§8.5, point 7), relève les politiques qui visent le code d'appareil (point 8), puis l'UPN et l'« Object ID » de Y (protocole). Pour I9, il remet le domaine du tenant partenaire dans la liste blanche des tenants d'essai (action 5) au plus tard le 2026-12-10, l'essai de ce tenant expirant le 2026-12-13 (point 10). L'essai se lance ensuite par le script (action 15), qui ne demande que de se connecter, de consentir et de vérifier dans Teams.
 18. Monter le prototype de l'onglet : une pile Twake Chat locale, avec le client web modifié pour que Teams l'affiche, exposée en HTTPS par la machine de test de l'action 2 ; X charge l'application Teams du prototype dans le tenant de test.
 19. Transmettre à l'équipe Twake Chat la demande d'accueil par un lien de personnes extérieures à l'organisation, que Claude Code rédige.
-20. Retirer l'étiquette `ready-for-agent` de la spec #1 et des tickets du Lot 1, avec un commentaire qui renvoie au §10.
+20. Retirer l'étiquette `ready-for-agent` de la spec #1 et des tickets du Lot 1, avec un commentaire qui renvoie au §10. Abandonnée le 2026-12-05 : le Lot 1 démarre (§10).
 
 ## 12. Pistes de recherche, hors socle
 
