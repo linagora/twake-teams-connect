@@ -28,13 +28,23 @@ export interface InviteEvent extends RoomEventIds {
 	readonly isDirect: boolean;
 }
 
-// The text lives in memory only, while the transaction is applied: it is never stored or logged.
-export interface TextEvent extends RoomEventIds {
-	readonly kind: 'text';
+// The body of a text message or an emote, which lives in memory only: it is never stored or logged.
+export interface MessageText {
+	readonly kind: 'text' | 'emote';
 	readonly text: string;
+	// A reply's text may start with a fallback that quotes the message it answers.
+	readonly isReply: boolean;
 }
 
-export type InboundEvent = InviteEvent | TextEvent;
+export interface TextEvent extends RoomEventIds, MessageText {
+	readonly kind: 'text';
+}
+
+export interface EmoteEvent extends RoomEventIds, MessageText {
+	readonly kind: 'emote';
+}
+
+export type InboundEvent = InviteEvent | TextEvent | EmoteEvent;
 
 export interface ParsedTransaction {
 	readonly events: readonly InboundEvent[];
@@ -72,28 +82,61 @@ function toInboundEvent(event: RoomEvent): InboundEvent | null {
 			isDirect: event.content['is_direct'] === true
 		};
 	}
-	const text = findMessageText(event);
-	return text === null ? null : { kind: 'text', ...ids, text };
+	const message = findMessageText(event);
+	return message === null ? null : { ...ids, ...message };
 }
 
-// The text of a text message, other than an edit. An edit is a text message whose body is a
-// fallback for clients that do not apply it, marked by an m.replace relation (Matrix
-// specification, Event replacements, matrix-org/matrix-spec f7fb1a6, read 2026-12-06): edits wait
-// for #11.
-export function findMessageText(event: EventContent): string | null {
+// A text message or an emote, other than an edit. An edit is a message whose body is a fallback
+// for clients that do not apply it, marked by an m.replace relation (Matrix specification, Event
+// replacements, matrix-org/matrix-spec f7fb1a6, read 2026-12-06): edits wait for #11.
+export function findMessageText(event: EventContent): MessageText | null {
 	const { content } = event;
 	const body = content['body'];
-	if (event.type !== 'm.room.message' || content['msgtype'] !== 'm.text') return null;
+	const kind = findMessageKind(content['msgtype']);
+	if (event.type !== 'm.room.message' || kind === null) return null;
 	if (typeof body !== 'string' || isEdit(content)) return null;
-	return body;
+	return { kind, text: body, isReply: isReply(content) };
+}
+
+// A reply's text without the fallback that quotes its message, which the specification asks
+// clients to strip (Rich replies, matrix-org/matrix-spec 974b0b7, read 2026-12-06). The fallback's
+// format, until v1.13 (1d35e7a, v1.12), opens with the quoted message's sender and ends with an
+// empty line: a reply from a client that sends none keeps a quote of its own.
+export function stripReplyFallback(text: string): string {
+	const lines = text.split('\n');
+	if (!FALLBACK_FIRST_LINE.test(lines[0] ?? '')) return text;
+	const replyStart = lines.findIndex((line) => !isFallbackLine(line));
+	if (replyStart === -1) return '';
+	const reply = lines.slice(replyStart);
+	if (reply[0] === '') reply.shift();
+	return reply.join('\n');
+}
+
+// `> <@alice:example.org> …`, or `> * <@alice:example.org> …` when it quotes an emote.
+const FALLBACK_FIRST_LINE = /^> (?:\* )?<@[^>\s]+>/;
+
+// A blank line of the quoted message is the prefix `> ` alone, which trimming leaves as `>`.
+function isFallbackLine(line: string): boolean {
+	return line.startsWith('> ') || line === '>';
+}
+
+function findMessageKind(msgtype: unknown): MessageText['kind'] | null {
+	if (msgtype === 'm.text') return 'text';
+	if (msgtype === 'm.emote') return 'emote';
+	return null;
 }
 
 function isEdit(content: Readonly<Record<string, unknown>>): boolean {
+	const relation = findRelation(content);
+	return relation !== null && 'rel_type' in relation && relation.rel_type === 'm.replace';
+}
+
+function isReply(content: Readonly<Record<string, unknown>>): boolean {
+	const relation = findRelation(content);
+	return relation !== null && 'm.in_reply_to' in relation;
+}
+
+function findRelation(content: Readonly<Record<string, unknown>>): object | null {
 	const relation = content['m.relates_to'];
-	return (
-		typeof relation === 'object' &&
-		relation !== null &&
-		'rel_type' in relation &&
-		relation.rel_type === 'm.replace'
-	);
+	return typeof relation === 'object' && relation !== null ? relation : null;
 }
