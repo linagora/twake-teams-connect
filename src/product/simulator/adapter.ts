@@ -116,11 +116,11 @@ export function makeSimulatorAdapter(options: SimulatorAdapterOptions): TeamsAda
 				ok: true,
 				value: { tenantId: link.tenantId, userReference: email, type: 'Member', isVerified: false }
 			})),
-		createChat: (access, accountType, partner) =>
+		createChat: (access, accountType, person) =>
 			ifCapable(access, 'createChat', async (): Promise<AdapterResult<OpenedChat>> => {
 				const answer = await chats.createChatAs(
 					access.accessToken,
-					makeChatCreation(access, accountType, partner)
+					makeChatCreation(access, accountType, person)
 				);
 				return 'value' in answer
 					? { ok: true, value: { chatId: answer.value.id } }

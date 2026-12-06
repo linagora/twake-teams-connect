@@ -28,6 +28,7 @@ import { saveMessageMapping } from '../bridging/message-map.js';
 import type { MessageDirection } from '../bridging/schema.js';
 import { fetchCachedAccess, type AccessCache, type LinkAccessDeps } from '../link/access.js';
 import { links } from '../link/schema.js';
+import { fetchMembersAndSavePeopleSeen } from '../people-seen/people.js';
 import { makeSendPacer, type PacedSend, type SendPacer } from './pacing.js';
 import { sendQueue } from './schema.js';
 
@@ -268,7 +269,12 @@ async function prepareSend(
 			refused ??= makePostponed(`refresh ${fresh.failure}`, linkIds);
 			continue;
 		}
-		const listed = await deps.adapter.listMembers(fresh.access, entry.teamsChatId);
+		const listed = await fetchMembersAndSavePeopleSeen(
+			deps,
+			link.id,
+			fresh.access,
+			entry.teamsChatId
+		);
 		// NOT_FOUND: the link's account is not in the chat. UNSUPPORTED: the link cannot tell.
 		if (!listed.ok) {
 			if (listed.failure === 'REFUSED') refused ??= makePostponed('members REFUSED', linkIds);

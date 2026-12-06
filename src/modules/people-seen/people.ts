@@ -1,0 +1,129 @@
+import { and, asc, eq, sql } from 'drizzle-orm';
+
+import type { DatabaseHandle, DatabaseTransaction } from '../../infra/db.js';
+import { reportError } from '../../infra/errors.js';
+import type { Logger } from '../../infra/logger.js';
+import {
+	isSameTeamsUser,
+	type AdapterResult,
+	type ChatMember,
+	type ChatMembers,
+	type LinkAccess,
+	type ResolvedIdentity,
+	type TeamsAdapter,
+	type TeamsUserType
+} from '../../product/port.js';
+import { links } from '../link/schema.js';
+import { peopleSeen } from './schema.js';
+
+export interface PeopleSeenDeps {
+	readonly database: DatabaseHandle;
+	readonly adapter: TeamsAdapter;
+	readonly logger: Logger;
+}
+
+type PersonSeen = typeof peopleSeen.$inferInsert;
+
+// Lists the chat's members with the link's access, and saves the people the link sees among them.
+// Saving them serves the chat command only: a failure, such as a link that ended meanwhile, is
+// reported, and the listing goes on.
+export async function fetchMembersAndSavePeopleSeen(
+	deps: PeopleSeenDeps,
+	linkId: string,
+	access: LinkAccess,
+	chatId: string
+): Promise<AdapterResult<ChatMembers>> {
+	const listed = await deps.adapter.listMembers(access, chatId);
+	if (!listed.ok) return listed;
+	try {
+		await savePeopleSeen(deps.database, linkId, access, listed.value.members);
+	} catch (error: unknown) {
+		reportError(deps.logger, error, { linkId }, 'people seen not saved');
+	}
+	return listed;
+}
+
+// The oldest link of the user that saw a person with that address.
+export async function findLinkThatSaw(
+	tx: DatabaseTransaction,
+	matrixUserId: string,
+	email: string
+): Promise<string | null> {
+	const [row] = await tx
+		.select({ linkId: peopleSeen.linkId })
+		.from(peopleSeen)
+		.innerJoin(links, eq(links.id, peopleSeen.linkId))
+		.where(and(eq(links.matrixUserId, matrixUserId), eq(peopleSeen.email, email.toLowerCase())))
+		.orderBy(asc(links.linkedAt))
+		.limit(1);
+	return row?.linkId ?? null;
+}
+
+// The person the link saw with that address, named by their Teams user id in the link's tenant.
+export async function findPersonSeen(
+	database: DatabaseHandle,
+	linkId: string,
+	email: string
+): Promise<ResolvedIdentity | null> {
+	const [person] = await database.db
+		.select({
+			tenantId: links.tenantId,
+			teamsUserId: peopleSeen.teamsUserId,
+			type: peopleSeen.type
+		})
+		.from(peopleSeen)
+		.innerJoin(links, eq(links.id, peopleSeen.linkId))
+		.where(and(eq(peopleSeen.linkId, linkId), eq(peopleSeen.email, email.toLowerCase())))
+		.limit(1);
+	if (person === undefined) return null;
+	return {
+		tenantId: person.tenantId,
+		userReference: person.teamsUserId,
+		type: person.type,
+		isVerified: true
+	};
+}
+
+// The members of the link's own tenant who have an address, its own account aside: create chat
+// reaches no one in another tenant. A row that has not changed is not written again.
+async function savePeopleSeen(
+	database: DatabaseHandle,
+	linkId: string,
+	access: LinkAccess,
+	members: readonly ChatMember[]
+): Promise<void> {
+	const people = new Map<string, PersonSeen>();
+	for (const member of members) {
+		if (
+			member.email === null ||
+			member.tenantId.toLowerCase() !== access.tenantId.toLowerCase() ||
+			isSameTeamsUser(member, access)
+		) {
+			continue;
+		}
+		const email = member.email.toLowerCase();
+		// One statement may not write a row twice: of two members with one address, the first wins.
+		if (!people.has(email)) {
+			people.set(email, {
+				linkId,
+				email,
+				teamsUserId: member.teamsUserId.toLowerCase(),
+				type: computeMemberType(member)
+			});
+		}
+	}
+	if (people.size === 0) return;
+	await database.db
+		.insert(peopleSeen)
+		.values([...people.values()])
+		.onConflictDoUpdate({
+			target: [peopleSeen.linkId, peopleSeen.email],
+			set: { teamsUserId: sql`excluded.teams_user_id`, type: sql`excluded.type` },
+			setWhere: sql`(${peopleSeen.teamsUserId}, ${peopleSeen.type}) is distinct from (excluded.teams_user_id, excluded.type)`
+		});
+}
+
+// A chat lists an in-tenant guest with the role guest (feasibility study, §8.5, I5).
+function computeMemberType(member: ChatMember): TeamsUserType {
+	return member.roles.includes('guest') ? 'Guest' : 'Member';
+}

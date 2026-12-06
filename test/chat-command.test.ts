@@ -2,8 +2,13 @@ import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 
 import { askBot, linkAccount } from './harness/linking.js';
-import { linkGuestWithSubscription, waitForInvite } from './harness/portal-rooms.js';
+import {
+	linkGuestWithSubscription,
+	waitForInvite,
+	waitForMessages
+} from './harness/portal-rooms.js';
 import { useStack, type Stack } from './harness/stack.js';
+import { waitForSubscription } from './harness/subscriptions.js';
 import type { TestTenant } from './harness/teams.js';
 import { waitForValue } from './harness/wait.js';
 
@@ -26,8 +31,8 @@ async function addTeamsMember(
 	return { id, email, displayName };
 }
 
-function makeOpenedAnswer(member: TeamsMember): string {
-	return `La discussion Teams avec ${member.email} est prête : écrivez-lui dans le salon qui porte son nom.`;
+function makeOpenedAnswer(email: string): string {
+	return `La discussion Teams avec ${email} est prête : écrivez-lui dans le salon qui porte son nom.`;
 }
 
 function makeUnsupportedAnswer(email: string): string {
@@ -35,7 +40,9 @@ function makeUnsupportedAnswer(email: string): string {
 }
 
 describe('the chat command', () => {
-	const stack = useStack({ internalUsers: ['iris', 'jade', 'kim', 'lea', 'noa'] });
+	const stack = useStack({
+		internalUsers: ['iris', 'jade', 'kim', 'lea', 'mia', 'noa', 'owen']
+	});
 
 	it("opens a 1:1 Teams chat with a partner their address names, in a portal room where the internal user's first message reaches them, and gives the same back when asked again", async () => {
 		const guest = await linkGuestWithSubscription(stack(), 'iris');
@@ -48,8 +55,8 @@ describe('the chat command', () => {
 		await guest.user.matrix.sendText(invite.roomId, text);
 		const again = await askBot(stack(), guest.user, guest.roomId, `chat ${erin.email}`);
 
-		expect(answer).toBe(makeOpenedAnswer(erin));
-		expect(again).toBe(makeOpenedAnswer(erin));
+		expect(answer).toBe(makeOpenedAnswer(erin.email));
+		expect(again).toBe(makeOpenedAnswer(erin.email));
 		expect(invite.isDirect).toBe(true);
 		expect(await guest.user.matrix.fetchRoomName(invite.roomId)).toBe(
 			`${erin.displayName} (Teams)`
@@ -65,6 +72,60 @@ describe('the chat command', () => {
 			return messages.find(({ fromId }) => fromId === guest.teamsUserId) ?? null;
 		}, "the internal user's message in Teams");
 		expect(sent.body.content).toContain(text);
+		expect(stack().logGuard.findViolations(stack().bridge.process)).toEqual([]);
+	});
+
+	it('finds a Teams user who wrote to the internal user by the address Teams lists for them, and gives back their 1:1 and its portal room', async () => {
+		const mia = await stack().registerInternalUser('mia');
+		const { home } = stack().teams;
+		const memberId = await stack().simulator.addUser(home.id, mia.entry.email, 'Member', []);
+		const roomId = await linkAccount(stack(), mia, home.name);
+		await waitForSubscription(stack(), memberId);
+		const grace = await addTeamsMember(stack(), home, 'Grace');
+		const chat = await stack().simulator.createChat('oneOnOne', [grace.id, memberId]);
+		await stack().simulator.postMessage(
+			chat.id,
+			grace.id,
+			`<p>${stack().logGuard.makeCanary()}</p>`
+		);
+		const linked = { user: mia, teamsUserId: memberId, roomId };
+		const invite = await waitForInvite(linked);
+		await mia.matrix.joinRoom(invite.roomId);
+		await waitForMessages(linked, invite);
+		const typed = grace.email.toUpperCase();
+
+		const answer = await askBot(stack(), mia, roomId, `chat ${typed}`);
+
+		expect(answer).toBe(makeOpenedAnswer(typed));
+		expect((await stack().simulator.listChatsOf(grace.id)).map(({ id }) => id)).toEqual([chat.id]);
+		expect(await mia.matrix.fetchInvites()).toEqual([]);
+		expect(stack().logGuard.findViolations(stack().bridge.process)).toEqual([]);
+	});
+
+	it("names a guest of the link's tenant who wrote to the internal user by their Teams user id, which their address is not, with the role guest", async () => {
+		const owen = await stack().registerInternalUser('owen');
+		const { home } = stack().teams;
+		const memberId = await stack().simulator.addUser(home.id, owen.entry.email, 'Member', []);
+		const roomId = await linkAccount(stack(), owen, home.name);
+		await waitForSubscription(stack(), memberId);
+		// A B2B guest's user principal name holds #EXT#: create chat finds them by id only.
+		const paula = `paula-${randomUUID().slice(0, 8)}@example.org`;
+		const paulaId = await stack().simulator.addUser(home.id, paula, 'Guest', []);
+		const chat = await stack().simulator.createChat('oneOnOne', [paulaId, memberId]);
+		await stack().simulator.postMessage(
+			chat.id,
+			paulaId,
+			`<p>${stack().logGuard.makeCanary()}</p>`
+		);
+		const linked = { user: owen, teamsUserId: memberId, roomId };
+		const invite = await waitForInvite(linked);
+		await owen.matrix.joinRoom(invite.roomId);
+		await waitForMessages(linked, invite);
+
+		const answer = await askBot(stack(), owen, roomId, `chat ${paula}`);
+
+		expect(answer).toBe(makeOpenedAnswer(paula));
+		expect((await stack().simulator.listChatsOf(paulaId)).map(({ id }) => id)).toEqual([chat.id]);
 		expect(stack().logGuard.findViolations(stack().bridge.process)).toEqual([]);
 	});
 
@@ -92,7 +153,7 @@ describe('the chat command', () => {
 		expect(stack().logGuard.findViolations(stack().bridge.process)).toEqual([]);
 	});
 
-	it('answers that it cannot open the chat with a colleague in the home tenant to an internal user whose link there is licensed', async () => {
+	it('answers that it cannot open the chat with a colleague in the home tenant whom no link saw, to an internal user whose link there is licensed', async () => {
 		const noa = await stack().registerInternalUser('noa');
 		const { home } = stack().teams;
 		await stack().simulator.addUser(home.id, noa.entry.email, 'Member', []);
