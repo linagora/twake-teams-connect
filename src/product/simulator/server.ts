@@ -224,7 +224,8 @@ function makeMessageView(message: SimulatedMessage): MessageView {
 		id: message.id,
 		fromId: message.from?.id ?? null,
 		body: message.body,
-		isSystemEvent: message.eventDetail !== null
+		isSystemEvent: message.eventDetail !== null,
+		createdDateTime: message.createdAt.toISOString()
 	};
 }
 
@@ -233,6 +234,7 @@ interface MessageView {
 	readonly fromId: string | null;
 	readonly body: MessageBody;
 	readonly isSystemEvent: boolean;
+	readonly createdDateTime: string;
 }
 
 function makeSubscriptionView(subscription: SimulatedSubscription): SubscriptionView {
