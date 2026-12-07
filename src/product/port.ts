@@ -293,6 +293,14 @@ export interface TeamsAdapter {
 		image: ImageContent,
 		caption: string
 	): Promise<AdapterResult<SentMessage>>;
+	// sendMessage: a message from the link's account in the chat that replies to one of the chat's
+	// messages with a quote of it, its text as plain text.
+	sendReply(
+		access: LinkAccess,
+		chatId: string,
+		quotedMessageId: string,
+		text: string
+	): Promise<AdapterResult<SentMessage>>;
 	// receiveEvents: the subscription operations.
 	createSubscription(
 		access: LinkAccess,

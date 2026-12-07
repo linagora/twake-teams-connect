@@ -187,6 +187,24 @@ export function makeImageMessageCreation(caption: string, image: ImageContent): 
 	};
 }
 
+// A reply with a quote of one of the chat's messages, as replyWithQuote takes it: messageIds, "List
+// of message IDs in a chat that are replied to with a quote.", and replyMessage, "The message body
+// for the reply." Its example sends a body without a contentType, and answers a message whose HTML
+// body names the quoted message in an attachment element before the text (chatMessage:
+// replyWithQuote, updated 2026-05-12, read 2026-12-07): the text goes as HTML, which keeps it as
+// written, as a caption does. Run R16 of docs/research/2026-12-07-beyond-plain-text.md checks it.
+export interface ReplyCreation {
+	readonly messageIds: readonly string[];
+	readonly replyMessage: MessageCreation;
+}
+
+export function makeReplyCreation(quotedMessageId: string, text: string): ReplyCreation {
+	return {
+		messageIds: [quotedMessageId],
+		replyMessage: { body: { contentType: 'html', content: makeHtmlParagraph(text) } }
+	};
+}
+
 // Plain text as an HTML paragraph that shows it as written, its line breaks included.
 function makeHtmlParagraph(text: string): string {
 	return `<p>${escapeHtml(text).replaceAll('\n', '<br>')}</p>`;

@@ -456,6 +456,38 @@ export function describeTeamsAdapterContract(
 				.toEqual({ ok: false, failure: 'REFUSED' });
 		});
 
+		it("sends a reply in a 1:1 chat from the link's account, once, quoting the message it answers, its text as written", async () => {
+			const { adapter, guest } = current();
+			const { link, access } = await fetchLinkedAccess(guest);
+			const chat = await current().makeOneOnOneChat(link, guest.type);
+			const word = randomBytes(4).toString('hex');
+			const text = `Réponse ${word} & <b>pas du HTML</b>`;
+
+			const sent = expectSuccess(
+				await adapter.sendReply(access, chat.chatId, chat.messageId, text)
+			);
+			const reply = expectSuccess(await adapter.readMessage(access, chat.chatId, sent.id));
+
+			expect(reply).toMatchObject({
+				id: sent.id,
+				chatId: chat.chatId,
+				sender: link,
+				isSystemEvent: false,
+				quotedMessageIds: [chat.messageId]
+			});
+			expect(reply.body.content).toContain(`Réponse ${word} &amp; &lt;b&gt;pas du HTML&lt;/b&gt;`);
+			await expect
+				.poll(
+					async () => (await fetchRecentMessages(access, chat.chatId)).map(({ id }) => id),
+					LIST_POLL
+				)
+				.toContain(sent.id);
+			const copies = (await fetchRecentMessages(access, chat.chatId)).filter(({ body }) =>
+				body.content.includes(word)
+			);
+			expect(copies.map(({ id }) => id)).toEqual([sent.id]);
+		});
+
 		it("sends a text message in a 1:1 chat from the link's account, once, as plain text", async () => {
 			const { adapter, guest } = current();
 			const { link, access } = await fetchLinkedAccess(guest);
@@ -746,6 +778,10 @@ export function describeTeamsAdapterContract(
 				failure: 'UNSUPPORTED'
 			});
 			expect(await adapter.sendImage(access, 'any', CONTRACT_IMAGE, '')).toEqual({
+				ok: false,
+				failure: 'UNSUPPORTED'
+			});
+			expect(await adapter.sendReply(access, 'any', 'any', 'Bonjour')).toEqual({
 				ok: false,
 				failure: 'UNSUPPORTED'
 			});

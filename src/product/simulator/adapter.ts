@@ -7,6 +7,7 @@ import {
 	makeChatCreation,
 	makeImageMessageCreation,
 	makeMessageCreation,
+	makeReplyCreation,
 	makeSubscriptionCreation,
 	toAdapterFailure,
 	toChatCreationFailure,
@@ -176,6 +177,18 @@ export function makeSimulatorAdapter(options: SimulatorAdapterOptions): TeamsAda
 							access.accessToken,
 							chatId,
 							makeImageMessageCreation(caption, image)
+						)
+					)
+				)
+			),
+		sendReply: (access, chatId, quotedMessageId, text) =>
+			ifCapable(access, 'sendMessage', () =>
+				callMicrosoft('sendReply', toSendFailure, async () =>
+					toSentMessage(
+						await chats.replyWithQuote(
+							access.accessToken,
+							chatId,
+							makeReplyCreation(quotedMessageId, text)
 						)
 					)
 				)

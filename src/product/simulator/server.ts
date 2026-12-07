@@ -2,8 +2,15 @@ import { fastify, type FastifyInstance, type FastifyReply } from 'fastify';
 import { z } from 'zod';
 
 import { escapeHtml } from '../../infra/html.js';
+import { getQuotedMessageIds } from '../graph/protocol.js';
 import { CAPABILITIES, CHAT_TYPES, LIFECYCLE_EVENTS, type MessageBody } from '../port.js';
-import type { PastedImage, PostedMessage, SimulatedChats, SimulatedMessage } from './chats.js';
+import {
+	MAX_QUOTED_MESSAGES,
+	type PastedImage,
+	type PostedMessage,
+	type SimulatedChats,
+	type SimulatedMessage
+} from './chats.js';
 import type { SimulatedGraph, SimulatedSubscription } from './graph.js';
 import { CALLING_OPERATIONS, type SimulatedMicrosoft } from './microsoft.js';
 
@@ -34,12 +41,10 @@ const messageContent = z.object({
 	content: z.string(),
 	images: z.array(pastedImage).max(10).default([])
 });
-// A reply quotes 10 messages at most (chatMessage: replyWithQuote, updated 2026-05-12, read
-// 2026-12-07).
 const newMessage = messageContent
 	.extend({
 		from: z.string().min(1),
-		quotedMessageIds: z.array(z.string().min(1)).max(10).default([])
+		quotedMessageIds: z.array(z.string().min(1)).max(MAX_QUOTED_MESSAGES).default([])
 	})
 	.refine(({ content, images }) => content !== '' || images.length > 0);
 
@@ -315,6 +320,7 @@ function makeMessageView(message: SimulatedMessage): MessageView {
 			contentType,
 			base64: Buffer.from(bytes).toString('base64')
 		})),
+		quotedMessageIds: getQuotedMessageIds(message.attachments),
 		isSystemEvent: message.eventDetail !== null,
 		createdDateTime: message.createdAt.toISOString()
 	};
@@ -326,6 +332,8 @@ interface MessageView {
 	readonly body: MessageBody;
 	// The images the message hosts, as tests see them.
 	readonly images: readonly { readonly contentType: string; readonly base64: string }[];
+	// The messages it replies to with a quote.
+	readonly quotedMessageIds: readonly string[];
 	readonly isSystemEvent: boolean;
 	readonly createdDateTime: string;
 }
