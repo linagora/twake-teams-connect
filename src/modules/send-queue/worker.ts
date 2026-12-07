@@ -2,7 +2,12 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { and, asc, eq, lte, sql } from 'drizzle-orm';
 
 import type { RetrySettings } from '../../config.js';
-import { findMessageText, stripReplyFallback, type MessageText } from '../../homeserver/events.js';
+import {
+	findOutgoingMessage,
+	stripReplyFallback,
+	type MatrixImage,
+	type MessageText
+} from '../../homeserver/events.js';
 import { makeFailureIds, type HomeserverGateway } from '../../homeserver/gateway.js';
 import { enqueueHomeserverAction, type HomeserverAction } from '../../homeserver/outbox.js';
 import { withAdvisoryLock, type DatabaseHandle } from '../../infra/db.js';
@@ -12,9 +17,11 @@ import type { Metrics } from '../../infra/metrics.js';
 import { handleDueEntries, makePassDeadline, makeWorker, type Worker } from '../../infra/worker.js';
 import type { Notice } from '../../notices.js';
 import {
+	MAX_SENT_IMAGE_BYTES,
 	isSameTeamsUser,
 	type AdapterFailure,
 	type AdapterResult,
+	type ImageContent,
 	type LinkAccess,
 	type SentMessage
 } from '../../product/port.js';
@@ -79,6 +86,8 @@ interface NotSent {
 	readonly ids: LogIds;
 	// Whether a notice answers it: a message redacted since, or with no text left, gets none.
 	readonly notifies: boolean;
+	// The notice that answers it when it says more than its outcome's.
+	readonly notice?: Notice;
 }
 
 // How a message ends, by outcome: its state, its log line's level, and the notice in reply.
@@ -104,9 +113,14 @@ interface ReadySend {
 	readonly kind: 'ready';
 	readonly linkId: string;
 	readonly access: LinkAccess;
-	readonly text: string;
+	readonly content: SentContent;
 	readonly ids: LogIds;
 }
+
+// What a send carries to Teams: a text, or an image with its caption.
+type SentContent =
+	| { readonly kind: 'text'; readonly text: string }
+	| { readonly kind: 'image'; readonly image: ImageContent; readonly caption: string };
 
 // What the sends of a pass share. The accesses last the pass; the pacing outlives it.
 interface SendPass {
@@ -260,7 +274,8 @@ async function sendEntry(
 				return;
 			}
 			const reason = `send ${sent.failure}`;
-			const call = makeFailedCall('sendMessage', sent);
+			const operation = prepared.content.kind === 'image' ? 'sendImage' : 'sendMessage';
+			const call = makeFailedCall(operation, sent);
 			countRateLimited(deps.metrics, call);
 			const outcome = computeSendFailureOutcome(sent.failure);
 			if (outcome === 'retry') {
@@ -329,8 +344,11 @@ async function sendAndRecord(
 	paced: PacedSend,
 	prepared: ReadySend
 ): Promise<AdapterResult<SentMessage>> {
+	const { access, content } = prepared;
 	try {
-		return await deps.adapter.sendMessage(prepared.access, paced.teamsChatId, prepared.text);
+		return content.kind === 'image'
+			? await deps.adapter.sendImage(access, paced.teamsChatId, content.image, content.caption)
+			: await deps.adapter.sendMessage(access, paced.teamsChatId, content.text);
 	} finally {
 		pacer.recordSend(paced);
 	}
@@ -384,7 +402,7 @@ async function prepareSend(
 		const ghostUserId = deps.ghosts.makeGhostUserId(other.teamsUserId);
 		await ensureBotInRoom(deps, ghostUserId, entry.roomId, linkIds);
 		const sender = { linkId: link.id, access: fresh.access };
-		return fetchTextToSend(deps, entry, sender, ghostUserId, linkIds);
+		return fetchMessageToSend(deps, entry, sender, ghostUserId, linkIds);
 	}
 	return postponed ?? makeNotSent('failed', 'no link of the sender in the chat', ids);
 }
@@ -404,9 +422,9 @@ async function ensureBotInRoom(
 	}
 }
 
-// No message body is stored: the text is read again from the homeserver, as the ghost of the
+// No message body is stored: the message is read again from the homeserver, as the ghost of the
 // chat's other member, who is in the portal room.
-async function fetchTextToSend(
+async function fetchMessageToSend(
 	deps: SendQueueWorkerDeps,
 	entry: SendEntry,
 	link: Pick<ReadySend, 'linkId' | 'access'>,
@@ -420,13 +438,56 @@ async function fetchTextToSend(
 			? makePostponed({ reason: 'event read failed', call: null }, failureIds)
 			: makeNotSent('failed', 'event read failed', failureIds);
 	}
-	const message = findMessageText(read.value);
+	const message = findOutgoingMessage(read.value);
+	if (message?.kind === 'image') return fetchImageToSend(deps, link, message, ids);
 	const text = message === null ? '' : computeTeamsText(message);
 	// The message was redacted since it was queued, or it is a reply that only quotes: no notice.
 	if (text === '') {
 		return { kind: 'not_sent', outcome: 'failed', reason: 'no text left', ids, notifies: false };
 	}
-	return { kind: 'ready', ...link, text, ids };
+	return { kind: 'ready', ...link, content: { kind: 'text', text }, ids };
+}
+
+// The image is downloaded with the application service's token, for an event of a portal room
+// only, since the homeserver checks no room membership for it. One larger than Teams hosts gets a
+// notice that says so, and is downloaded no further than that.
+async function fetchImageToSend(
+	deps: SendQueueWorkerDeps,
+	link: Pick<ReadySend, 'linkId' | 'access'>,
+	image: MatrixImage,
+	ids: LogIds
+): Promise<Preparation> {
+	const tooLarge: Preparation = {
+		kind: 'not_sent',
+		outcome: 'unsupported',
+		reason: 'image too large',
+		ids,
+		notifies: true,
+		notice: { kind: 'imageTooLarge', maxMegabytes: MAX_SENT_IMAGE_BYTES / 1_000_000 }
+	};
+	if (image.size !== null && image.size > MAX_SENT_IMAGE_BYTES) return tooLarge;
+	const downloaded = await deps.gateway.downloadMedia(image.contentUri, MAX_SENT_IMAGE_BYTES);
+	if (!downloaded.ok) {
+		const failureIds = makeFailureIds(downloaded.failure, ids);
+		return downloaded.failure.kind === 'transient'
+			? makePostponed({ reason: 'image download failed', call: null }, failureIds)
+			: makeNotSent('failed', 'image download failed', failureIds);
+	}
+	if (downloaded.value.kind === 'too_large') return tooLarge;
+	const { bytes, contentType } = downloaded.value;
+	const type = computeImageType(contentType, image.mimetype);
+	if (type === null) return makeNotSent('failed', 'not an image', ids);
+	// A reply's caption may open with the fallback that quotes its message, as a text does.
+	const caption = image.isReply ? stripReplyFallback(image.caption) : image.caption;
+	const content: SentContent = { kind: 'image', image: { bytes, contentType: type }, caption };
+	return { kind: 'ready', ...link, content, ids };
+}
+
+// The type the homeserver serves the content as, or, when it names none, the one the event gives;
+// null when that is not an image.
+function computeImageType(served: string, declared: string | null): string | null {
+	const named = served === '' || served === 'application/octet-stream' ? declared : served;
+	return named?.startsWith('image/') === true ? named : null;
 }
 
 // A reply crosses as a plain message, without the fallback that quotes its message. Teams has no
@@ -475,7 +536,8 @@ async function finishNotSent(
 	notSent: NotSent
 ): Promise<void> {
 	const { outcome, reason, ids, notifies } = notSent;
-	const { state, level, notice } = ENDINGS[outcome];
+	const { state, level } = ENDINGS[outcome];
+	const notice = notSent.notice ?? ENDINGS[outcome].notice;
 	const ended = await deps.database.db.transaction(async (tx) => {
 		const updated = await tx
 			.update(sendQueue)

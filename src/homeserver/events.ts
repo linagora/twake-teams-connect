@@ -44,7 +44,25 @@ export interface EmoteEvent extends RoomEventIds, MessageText {
 	readonly kind: 'emote';
 }
 
-export type InboundEvent = InviteEvent | TextEvent | EmoteEvent;
+// An image a Matrix user sends, unencrypted: the content to download, what its event says of it,
+// and its caption, empty for none. Its body is a caption when the event names its file apart: "If
+// the filename is present, and its value is different than body, then body is considered to be a
+// caption" (m.image, v1.19, read 2026-12-06: docs/research/2026-12-06-media-both-ways.md, C.3).
+export interface MatrixImage {
+	readonly kind: 'image';
+	readonly contentUri: string;
+	readonly mimetype: string | null;
+	readonly size: number | null;
+	readonly caption: string;
+	readonly isReply: boolean;
+}
+
+export interface ImageEvent extends RoomEventIds, MatrixImage {}
+
+// What a Matrix user writes that the bridge carries to Teams.
+export type OutgoingMessage = MessageText | MatrixImage;
+
+export type InboundEvent = InviteEvent | TextEvent | EmoteEvent | ImageEvent;
 
 export interface ParsedTransaction {
 	readonly events: readonly InboundEvent[];
@@ -82,9 +100,40 @@ function toInboundEvent(event: RoomEvent): InboundEvent | null {
 			isDirect: event.content['is_direct'] === true
 		};
 	}
-	const message = findMessageText(event);
+	const message = findOutgoingMessage(event);
 	return message === null ? null : { ...ids, ...message };
 }
+
+// A text message, an emote or an image, other than an edit.
+export function findOutgoingMessage(event: EventContent): OutgoingMessage | null {
+	if (event.type === 'm.room.message' && event.content['msgtype'] === 'm.image') {
+		return isEdit(event.content) ? null : findImage(event.content);
+	}
+	return findMessageText(event);
+}
+
+// An encrypted image names its file in `file` rather than `url`: portal rooms stay unencrypted.
+function findImage(content: Readonly<Record<string, unknown>>): MatrixImage | null {
+	const url = content['url'];
+	if (typeof url !== 'string' || !url.startsWith('mxc://')) return null;
+	const body = typeof content['body'] === 'string' ? content['body'] : '';
+	const fileName = content['filename'];
+	const info = imageInfoSchema.safeParse(content['info']);
+	return {
+		kind: 'image',
+		contentUri: url,
+		mimetype: info.success ? (info.data.mimetype ?? null) : null,
+		size: info.success ? (info.data.size ?? null) : null,
+		caption: typeof fileName === 'string' && fileName !== body ? body : '',
+		isReply: isReply(content)
+	};
+}
+
+// What an image's info gives the bridge; a field of another type reads as absent.
+const imageInfoSchema = z.object({
+	mimetype: z.string().optional().catch(undefined),
+	size: z.number().int().nonnegative().optional().catch(undefined)
+});
 
 // A text message or an emote, other than an edit. An edit is a message whose body is a fallback
 // for clients that do not apply it, marked by an m.replace relation (Matrix specification, Event

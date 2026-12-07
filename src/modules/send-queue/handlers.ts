@@ -6,7 +6,7 @@ import { makeMatrixCorrelationId } from '../bridging/correlation.js';
 import { portalRooms } from '../bridging/schema.js';
 import { sendQueue } from './schema.js';
 
-// Queues each text message and emote of a portal room for its Teams chat, once, in the transaction
+// Queues each text message, emote and image of a portal room for its Teams chat, once, in the transaction
 // that applies its homeserver transaction. The bridge's own events never come here: the
 // transactions endpoint leaves out those of its bot and its ghosts. An event the homeserver
 // delivers again, in another transaction, is logged and queued no more.

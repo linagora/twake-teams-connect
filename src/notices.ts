@@ -52,6 +52,8 @@ const noticeSchema = z.discriminatedUnion('kind', [
 	z.object({ kind: z.literal('sendFailed') }),
 	z.object({ kind: z.literal('sendUnsupported') }),
 	z.object({ kind: z.literal('sendUnknown') }),
+	// In reply to an image larger than the bridge sends to Teams, in megabytes.
+	z.object({ kind: z.literal('imageTooLarge'), maxMegabytes: z.number().int().positive() }),
 	// After what crossed of a Teams message, or alone when nothing did.
 	z.object({ kind: z.literal('imagesNotShown'), count: z.number().int().positive() })
 ]);
@@ -124,6 +126,8 @@ export function renderNotice(notice: Notice): string {
 			return 'Ce message n’a pas été envoyé : votre compte Teams ne permet pas à la passerelle d’envoyer des messages.';
 		case 'sendUnknown':
 			return 'Teams n’a pas confirmé ce message : vérifiez dans Teams s’il est arrivé. La passerelle ne le renvoie pas, pour ne pas le doubler.';
+		case 'imageTooLarge':
+			return `Cette image n’a pas été envoyée dans Teams : elle dépasse ${notice.maxMegabytes} Mo, la taille que la passerelle peut y envoyer.`;
 		case 'imagesNotShown':
 			return notice.count === 1
 				? 'Une image envoyée dans Teams n’a pas pu être transmise : ouvrez Teams pour la voir.'

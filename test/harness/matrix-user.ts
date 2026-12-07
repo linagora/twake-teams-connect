@@ -5,6 +5,7 @@ const registered = z.object({ user_id: z.string(), access_token: z.string() });
 const registeredGhost = z.object({ user_id: z.string() });
 const createdRoom = z.object({ room_id: z.string() });
 const sentEvent = z.object({ event_id: z.string() });
+const uploaded = z.object({ content_uri: z.string() });
 const member = z.object({ membership: z.string() });
 const memberEvents = z.object({
 	chunk: z.array(
@@ -290,6 +291,20 @@ export class TestMatrixUser {
 				sentAt: event.origin_server_ts,
 				content: event.content
 			}));
+	}
+
+	// Uploads the content as the user, as a client does before it sends an image; its mxc URI.
+	async uploadMedia(bytes: Uint8Array, contentType: string, fileName: string): Promise<string> {
+		const url = new URL(`${this.#homeserverUrl}/_matrix/media/v3/upload`);
+		url.searchParams.set('filename', fileName);
+		if (this.#actsAs) url.searchParams.set('user_id', this.userId);
+		const response = await fetch(url, {
+			method: 'POST',
+			headers: { authorization: `Bearer ${this.#accessToken}`, 'content-type': contentType },
+			body: Buffer.from(bytes)
+		});
+		if (!response.ok) throw new Error(`The upload failed with ${response.status}`);
+		return uploaded.parse(await response.json()).content_uri;
 	}
 
 	// The bytes of an mxc URI, through the authenticated media a client of the homeserver uses.
