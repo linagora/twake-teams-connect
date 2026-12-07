@@ -351,6 +351,20 @@ export interface TeamsAdapter {
 		quotedMessageId: string,
 		text: string
 	): Promise<AdapterResult<SentMessage>>;
+	// sendMessage: the link's account's reaction to one of the chat's messages, an emoji, set, or
+	// taken back.
+	setReaction(
+		access: LinkAccess,
+		chatId: string,
+		messageId: string,
+		reactionType: string
+	): Promise<AdapterResult<null>>;
+	unsetReaction(
+		access: LinkAccess,
+		chatId: string,
+		messageId: string,
+		reactionType: string
+	): Promise<AdapterResult<null>>;
 	// receiveEvents: the subscription operations.
 	createSubscription(
 		access: LinkAccess,

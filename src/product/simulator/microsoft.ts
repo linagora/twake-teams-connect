@@ -22,6 +22,8 @@ export const CALLING_OPERATIONS = [
 	'sendMessage',
 	'sendImage',
 	'sendReply',
+	'setReaction',
+	'unsetReaction',
 	'createSubscription',
 	'renewSubscription',
 	'deleteSubscription',

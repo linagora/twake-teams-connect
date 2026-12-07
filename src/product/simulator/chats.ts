@@ -313,6 +313,45 @@ export class SimulatedChats {
 		);
 	}
 
+	// POST /chats/{chat-id}/messages/{message-id}/setReaction and unsetReaction, for a member of the
+	// chat: the access token's account sets its reaction, once per type, or takes it back, and the
+	// simulator notifies the message as updated; both answer 204 No Content (chatMessage: setReaction and
+	// unsetReaction, updated 2024-11-27 and 2024-11-23, read 2026-12-07). The pages name no answer
+	// for a message the chat does not hold, for which the simulator answers 404.
+	async setReactionAs(
+		accessToken: string,
+		chatId: string,
+		messageId: string,
+		reactionType: string
+	): Promise<GraphAnswer<null>> {
+		return this.#reactAs(accessToken, chatId, (userId) =>
+			this.addReaction(chatId, messageId, userId, reactionType)
+		);
+	}
+
+	async unsetReactionAs(
+		accessToken: string,
+		chatId: string,
+		messageId: string,
+		reactionType: string
+	): Promise<GraphAnswer<null>> {
+		return this.#reactAs(accessToken, chatId, (userId) =>
+			this.removeReaction(chatId, messageId, userId, reactionType)
+		);
+	}
+
+	async #reactAs(
+		accessToken: string,
+		chatId: string,
+		change: (userId: string) => Promise<PostedMessage | null>
+	): Promise<GraphAnswer<null>> {
+		await this.#microsoft.waitToAnswer();
+		const found = this.#findAccountInChat(accessToken, chatId);
+		if (!('chat' in found)) return found;
+		const changed = await change(found.user.id);
+		return changed === null ? { status: 404 } : { status: 204, value: null };
+	}
+
 	// The member takes the reaction back, and the simulator notifies the message again, as updated.
 	async removeReaction(
 		chatId: string,

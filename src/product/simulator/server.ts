@@ -380,6 +380,10 @@ function makeMessageView(message: SimulatedMessage): MessageView {
 			base64: Buffer.from(bytes).toString('base64')
 		})),
 		quotedMessageIds: getQuotedMessageIds(message.attachments),
+		reactions: message.reactions.map(({ reactionType, user }) => ({
+			reactionType,
+			fromId: user.id
+		})),
 		isSystemEvent: message.eventDetail !== null,
 		createdDateTime: message.createdAt.toISOString()
 	};
@@ -393,6 +397,8 @@ interface MessageView {
 	readonly images: readonly { readonly contentType: string; readonly base64: string }[];
 	// The messages it replies to with a quote.
 	readonly quotedMessageIds: readonly string[];
+	// The reactions set on it, and who set each.
+	readonly reactions: readonly { readonly reactionType: string; readonly fromId: string }[];
 	readonly isSystemEvent: boolean;
 	readonly createdDateTime: string;
 }
