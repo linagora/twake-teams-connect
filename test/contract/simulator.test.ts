@@ -145,6 +145,15 @@ describeTeamsAdapterContract('the simulator', async () => {
 			if (posted === null) throw new Error('The simulator refused the reply');
 			return posted.message.id;
 		},
+		addReaction: async (chat, messageId, reactionType) => {
+			const changed = await chats.addReaction(
+				chat.chatId,
+				messageId,
+				chat.other.teamsUserId,
+				reactionType
+			);
+			if (changed === null) throw new Error('The simulator refused the reaction');
+		},
 		close: () => receiver.close()
 	};
 });

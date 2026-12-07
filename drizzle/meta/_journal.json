@@ -78,6 +78,13 @@
       "when": 1796650421111,
       "tag": "0010_relayed_images",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1796669868762,
+      "tag": "0011_relayed_reactions",
+      "breakpoints": true
     }
   ]
 }

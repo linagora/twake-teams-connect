@@ -203,6 +203,38 @@ export class SimulatorControl {
 		return postedMessage.parse(await response.json());
 	}
 
+	// A member reacts to a message of the chat, as the Teams client does: the simulator notifies it,
+	// updated, as the research note infers Graph does.
+	async addReaction(
+		chatId: string,
+		messageId: string,
+		fromId: string,
+		reactionType: string
+	): Promise<PostedMessage> {
+		const response = await this.#send(
+			'POST',
+			`/_control/chats/${encodeURIComponent(chatId)}/messages/${encodeURIComponent(messageId)}/reactions`,
+			{ from: fromId, reactionType }
+		);
+		return postedMessage.parse(await response.json());
+	}
+
+	// The member takes the reaction back: the simulator notifies the message, updated.
+	async removeReaction(
+		chatId: string,
+		messageId: string,
+		fromId: string,
+		reactionType: string
+	): Promise<PostedMessage> {
+		const [chat, message, from, type] = [chatId, messageId, fromId, reactionType].map((part) =>
+			encodeURIComponent(part)
+		);
+		const path = `/_control/chats/${chat}/messages/${message}/reactions/${from}/${type}`;
+		const response = await fetch(`${this.#url}${path}`, { method: 'DELETE' });
+		if (!response.ok) throw new Error(`Removing the reaction failed with ${response.status}`);
+		return postedMessage.parse(await response.json());
+	}
+
 	async postSystemEvent(chatId: string, eventDetail: string): Promise<PostedMessage> {
 		const response = await this.#send(
 			'POST',

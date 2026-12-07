@@ -58,6 +58,7 @@ function toPastedImages(images: readonly PastedImageInput[]): PastedImage[] {
 	}));
 }
 const systemEvent = z.object({ eventDetail: z.string().min(1) });
+const newReaction = z.object({ from: z.string().min(1), reactionType: z.string().min(1) });
 const health = z.object({ healthy: z.boolean() });
 const delay = z.object({ ms: z.number().int().min(0) });
 const notification = z.object({ clientState: z.string().nullable().default(null) });
@@ -254,6 +255,33 @@ export function makeSimulatorServer(
 			);
 			if (updated === null) return reply.code(404).send({ error: 'Unknown chat or message' });
 			return makePostedView(updated);
+		}
+	);
+
+	app.post<{ Params: { chatId: string; messageId: string } }>(
+		'/_control/chats/:chatId/messages/:messageId/reactions',
+		async (request, reply) => {
+			const parsed = newReaction.safeParse(request.body);
+			if (!parsed.success) return reply.code(400).send({ error: 'Expected a member and a type' });
+			const { chatId, messageId } = request.params;
+			const { from, reactionType } = parsed.data;
+			const changed = await chats.addReaction(chatId, messageId, from, reactionType);
+			if (changed === null)
+				return reply.code(404).send({ error: 'Unknown chat, message or member' });
+			return reply.code(201).send(makePostedView(changed));
+		}
+	);
+
+	app.delete<{
+		Params: { chatId: string; messageId: string; userId: string; reactionType: string };
+	}>(
+		'/_control/chats/:chatId/messages/:messageId/reactions/:userId/:reactionType',
+		async (request, reply) => {
+			const { chatId, messageId, userId, reactionType } = request.params;
+			const changed = await chats.removeReaction(chatId, messageId, userId, reactionType);
+			if (changed === null)
+				return reply.code(404).send({ error: 'Unknown chat, message or member' });
+			return makePostedView(changed);
 		}
 	);
 

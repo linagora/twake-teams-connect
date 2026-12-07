@@ -12,7 +12,8 @@ import {
 	type ListedMessage,
 	type Subscription,
 	type TeamsAdapter,
-	type TeamsMessage
+	type TeamsMessage,
+	type TeamsUser
 } from '../port.js';
 import {
 	AUTHORITY_URL,
@@ -106,6 +107,19 @@ const messageSchema = z.object({
 	body: z.object({ contentType: z.enum(['html', 'text']), content: z.string() }),
 	attachments: z
 		.array(z.object({ id: z.string().nullish(), contentType: z.string().nullish() }))
+		.nullish(),
+	reactions: z
+		.array(
+			z.object({
+				reactionType: z.string(),
+				user: z
+					.object({
+						user: z.object({ id: z.string().min(1), tenantId: z.string().nullish() }).nullish()
+					})
+					.nullish(),
+				createdDateTime: dateTimeSchema
+			})
+		)
 		.nullish(),
 	eventDetail: z.record(z.string(), z.unknown()).nullish(),
 	createdDateTime: dateTimeSchema
@@ -462,19 +476,28 @@ function normalizeMessage(
 	chatId: string,
 	access: LinkAccess
 ): TeamsMessage {
-	const { id, from, body, attachments, eventDetail, createdDateTime } = message;
-	const user = from?.user ?? null;
+	const { id, from, body, attachments, reactions, eventDetail, createdDateTime } = message;
+	// Without the tenant of a user, a message or a reaction is taken to come from the tenant the
+	// link reads it in.
+	const toTeamsUser = (
+		user: { readonly id: string; readonly tenantId?: string | null | undefined } | null | undefined
+	): TeamsUser | null =>
+		user === null || user === undefined
+			? null
+			: { tenantId: user.tenantId ?? access.tenantId, teamsUserId: user.id };
 	return {
 		id,
 		chatId,
-		// Without the tenant of its sender, a message is taken to come from the tenant the link
-		// reads it in.
-		sender:
-			user === null ? null : { tenantId: user.tenantId ?? access.tenantId, teamsUserId: user.id },
+		sender: toTeamsUser(from?.user),
 		isSystemEvent: eventDetail !== null && eventDetail !== undefined,
 		body,
 		images: getHostedImages(body),
 		quotedMessageIds: getQuotedMessageIds(attachments ?? []),
+		reactions: (reactions ?? []).map((reaction) => ({
+			reactionType: reaction.reactionType,
+			user: toTeamsUser(reaction.user?.user),
+			createdAt: reaction.createdDateTime
+		})),
 		createdAt: createdDateTime
 	};
 }

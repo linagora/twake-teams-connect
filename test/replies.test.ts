@@ -1,10 +1,13 @@
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { hideIssuedTokens } from './harness/linking.js';
-import { joinPortalRoom, startChat, waitForContents } from './harness/portal-rooms.js';
-import { fetchSendState } from './harness/postgres.js';
+import {
+	joinPortalRoom,
+	startChat,
+	waitForContents,
+	waitForTeamsCopy
+} from './harness/portal-rooms.js';
 import { useStack } from './harness/stack.js';
-import { waitForValue, waitUntil } from './harness/wait.js';
 
 // A GIF of one pixel.
 const GIF = Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', 'base64');
@@ -50,17 +53,9 @@ describe('a reply a Teams user writes in a 1:1', () => {
 		const room = await joinPortalRoom(guest);
 		await waitForContents(guest, room, 1);
 		const asked = await guest.user.matrix.sendText(room.roomId, 'Une question de Bea');
-		// The bridge holds the Teams id of the internal user's message once its send is recorded.
-		await waitUntil(
-			async () => (await fetchSendState(stack().databaseUrl, asked)) === 'sent',
-			"the internal user's message sent"
-		);
-		const sent = await waitForValue(async () => {
-			const messages = await stack().simulator.listMessages(chat.id);
-			return messages.find(({ fromId }) => fromId === guest.teamsUserId) ?? null;
-		}, "the internal user's message in Teams");
+		const sent = await waitForTeamsCopy(stack(), chat.id, guest, asked);
 
-		await stack().simulator.postReply(chat.id, teamsUser.id, [sent.id], '<p>La réponse</p>');
+		await stack().simulator.postReply(chat.id, teamsUser.id, [sent], '<p>La réponse</p>');
 		const [, reply] = await waitForContents(guest, room, 2);
 
 		expect(reply?.content['m.relates_to']).toEqual({ 'm.in_reply_to': { event_id: asked } });

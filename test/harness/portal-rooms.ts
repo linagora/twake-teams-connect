@@ -1,10 +1,11 @@
 import { randomUUID } from 'node:crypto';
 
 import type { Invite, TimelineContent, TimelineMessage, TimelineNotice } from './matrix-user.js';
+import { fetchSendState } from './postgres.js';
 import type { CreatedChat } from './simulator.js';
 import type { Stack } from './stack.js';
 import { linkPartnerGuest, waitForSubscription, type LinkedGuest } from './subscriptions.js';
-import { waitForValue } from './wait.js';
+import { waitForValue, waitUntil } from './wait.js';
 
 // A Teams user without a link, in the home tenant.
 export interface TeamsUser {
@@ -40,6 +41,24 @@ export async function joinPortalRoom(guest: LinkedGuest): Promise<JoinedRoom> {
 	const invite = await waitForInvite(guest);
 	await guest.user.matrix.joinRoom(invite.roomId);
 	return { roomId: invite.roomId, ghostUserId: invite.inviter };
+}
+
+// The Teams id of the internal user's message, once the bridge recorded its send, with which it maps
+// the message: a reply or a reaction to it then finds it in the message map.
+export async function waitForTeamsCopy(
+	stack: Stack,
+	chatId: string,
+	guest: LinkedGuest,
+	eventId: string
+): Promise<string> {
+	await waitUntil(
+		async () => (await fetchSendState(stack.databaseUrl, eventId)) === 'sent',
+		"the internal user's message sent"
+	);
+	const messages = await stack.simulator.listMessages(chatId);
+	const sent = messages.find(({ fromId }) => fromId === guest.teamsUserId);
+	if (sent === undefined) throw new Error("The internal user's message is not in Teams");
+	return sent.id;
 }
 
 // The bridge bot's notices in the room, once there is one.

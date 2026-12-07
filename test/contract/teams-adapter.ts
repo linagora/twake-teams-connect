@@ -80,6 +80,8 @@ export interface ContractTarget {
 	// The chat's Teams user without a link replies with a quote of each of the messages; the reply's
 	// id.
 	postReply(chat: ContractChat, quotedMessageIds: readonly string[], text: string): Promise<string>;
+	// The chat's Teams user without a link reacts to the message with the emoji.
+	addReaction(chat: ContractChat, messageId: string, reactionType: string): Promise<void>;
 	close(): Promise<void>;
 }
 
@@ -319,6 +321,30 @@ export function describeTeamsAdapterContract(
 			expect(reply.body.content).toContain(text);
 		});
 
+		it('reads the reactions a Teams user set on a message, with their type, who set them and when', async () => {
+			const { adapter, guest } = current();
+			const { link, access } = await fetchLinkedAccess(guest);
+			const chat = await current().makeOneOnOneChat(link, guest.type);
+			const before = Date.now() - RECENT_MS;
+
+			await current().addReaction(chat, chat.messageId, '👍');
+			await expect
+				.poll(
+					async () => expectSuccess(await adapter.readMessage(access, chat.chatId, chat.messageId)),
+					LIST_POLL
+				)
+				.toMatchObject({ reactions: [{ reactionType: '👍' }] });
+			const read = expectSuccess(await adapter.readMessage(access, chat.chatId, chat.messageId));
+			expect(read.reactions).toEqual([
+				{
+					reactionType: '👍',
+					user: { tenantId: chat.other.tenantId, teamsUserId: chat.other.teamsUserId },
+					createdAt: expect.any(Date)
+				}
+			]);
+			expect(read.reactions[0]?.createdAt.getTime()).toBeGreaterThan(before);
+		});
+
 		it('reads an image a Teams user pasted in a message: its id and size from the message, then its bytes and type', async () => {
 			const { adapter, guest } = current();
 			const { link, access } = await fetchLinkedAccess(guest);
@@ -505,6 +531,7 @@ export function describeTeamsAdapterContract(
 				body: { contentType: 'text', content: text },
 				images: [],
 				quotedMessageIds: [],
+				reactions: [],
 				createdAt: expect.any(Date)
 			});
 			await expect

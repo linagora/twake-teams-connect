@@ -307,7 +307,7 @@ function toListedMessages(
 }
 
 function normalizeMessage(message: SimulatedMessage): TeamsMessage {
-	const { id, chatId, from, body, attachments, eventDetail, createdAt } = message;
+	const { id, chatId, from, body, attachments, reactions, eventDetail, createdAt } = message;
 	return {
 		id,
 		chatId,
@@ -316,6 +316,11 @@ function normalizeMessage(message: SimulatedMessage): TeamsMessage {
 		body,
 		images: getHostedImages(body),
 		quotedMessageIds: getQuotedMessageIds(attachments),
+		reactions: reactions.map(({ reactionType, user, createdAt: reactedAt }) => ({
+			reactionType,
+			user: { tenantId: user.tenantId, teamsUserId: user.id },
+			createdAt: reactedAt
+		})),
 		createdAt
 	};
 }

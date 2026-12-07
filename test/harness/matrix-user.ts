@@ -82,6 +82,22 @@ export interface TimelineNotice {
 
 const replyRelation = z.object({ 'm.in_reply_to': z.object({ event_id: z.string() }) });
 
+// An m.reaction that still holds its key: who set it, the event it annotates, and its key.
+export interface TimelineReaction {
+	readonly eventId: string;
+	readonly sender: string;
+	readonly relatesTo: string;
+	readonly key: string;
+}
+
+const annotation = z.object({
+	'm.relates_to': z.object({
+		rel_type: z.literal('m.annotation'),
+		event_id: z.string(),
+		key: z.string()
+	})
+});
+
 // A room the user is invited to, as their sync shows it.
 export interface Invite {
 	readonly roomId: string;
@@ -277,6 +293,21 @@ export class TestMatrixUser {
 				msgtype: typeof event.content['msgtype'] === 'string' ? event.content['msgtype'] : null,
 				body: typeof event.content['body'] === 'string' ? event.content['body'] : null
 			}));
+	}
+
+	// The room's reactions that were not redacted, oldest first: a redacted one keeps no content.
+	async fetchReactions(roomId: string): Promise<TimelineReaction[]> {
+		const path = `/rooms/${encodeURIComponent(roomId)}/messages?dir=b&limit=100`;
+		const page = timeline.parse(await this.#request('GET', path, null));
+		return page.chunk
+			.filter((event) => event.type === 'm.reaction')
+			.reverse()
+			.flatMap((event) => {
+				const parsed = annotation.safeParse(event.content);
+				if (!parsed.success) return [];
+				const { event_id: relatesTo, key } = parsed.data['m.relates_to'];
+				return [{ eventId: event.event_id, sender: event.sender, relatesTo, key }];
+			});
 	}
 
 	// The sender's m.room.message events in the room, oldest first, with their whole content.

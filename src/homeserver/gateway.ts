@@ -61,6 +61,13 @@ const contentUploaded = z
 	.object({ content_uri: z.string().startsWith('mxc://') })
 	.transform((answer) => answer.content_uri);
 const eventFetched = roomEventSchema.pick({ type: true, content: true });
+// A page of the relations endpoint, and a reaction among its events: who set it, and its key.
+const relationsPage = z.object({ chunk: z.array(z.unknown()) });
+const annotation = z.object({
+	event_id: z.string(),
+	sender: z.string(),
+	content: z.object({ 'm.relates_to': z.object({ key: z.string() }) })
+});
 // A member event's content: its display name, and the other keys a change of name keeps.
 const memberContent = z
 	.object({ membership: z.string(), displayname: z.string().nullish() })
@@ -131,6 +138,28 @@ export interface HomeserverGateway {
 		matrixTransactionId: string,
 		inReplyTo: string | null
 	): Promise<HomeserverIdResult>;
+	// A reaction the ghost sets on an event of the room, as an m.reaction; its event id.
+	sendReaction(
+		ghostUserId: string,
+		roomId: string,
+		eventId: string,
+		key: string,
+		matrixTransactionId: string
+	): Promise<HomeserverIdResult>;
+	// The event of the ghost's reaction with the key to an event of the room, or null for none.
+	findReactionEvent(
+		ghostUserId: string,
+		roomId: string,
+		eventId: string,
+		key: string
+	): Promise<HomeserverResult<string | null>>;
+	// The ghost redacts one of its own events of the room.
+	redactEvent(
+		ghostUserId: string,
+		roomId: string,
+		eventId: string,
+		matrixTransactionId: string
+	): Promise<HomeserverCallResult>;
 	// A room event, read as the ghost, which must be in the room. Its content lives in memory only.
 	fetchEvent(
 		ghostUserId: string,
@@ -321,6 +350,50 @@ export function makeHomeserverGateway(config: Config): HomeserverGateway {
 					ghostUserId
 				},
 				eventSent
+			),
+		// A reaction annotates its event with its key: an m.reaction whose m.relates_to has the
+		// rel_type m.annotation, the event_id and the key (Matrix specification v1.19, Reactions, read
+		// 2026-12-07: docs/research/2026-12-07-beyond-plain-text.md, C.3).
+		sendReaction: (ghostUserId, roomId, eventId, key, matrixTransactionId) =>
+			requestParsed(
+				{
+					method: 'PUT',
+					path: `${room(roomId)}/send/m.reaction/${encodeURIComponent(matrixTransactionId)}`,
+					body: { 'm.relates_to': { rel_type: 'm.annotation', event_id: eventId, key } },
+					ghostUserId
+				},
+				eventSent
+			),
+		// The annotations of an event, as the relations endpoint lists them (Matrix specification
+		// v1.19, Relationships, read 2026-12-07): a 1:1's few reactions fit its first page.
+		findReactionEvent: async (ghostUserId, roomId, eventId, key) => {
+			const listed = await request({
+				method: 'GET',
+				path: `/_matrix/client/v1/rooms/${encodeURIComponent(roomId)}/relations/${encodeURIComponent(eventId)}/m.annotation/m.reaction?limit=100`,
+				body: null,
+				ghostUserId
+			});
+			if (!listed.ok) return listed;
+			const page = relationsPage.safeParse(listed.answer);
+			if (!page.success) return { ok: false, failure: UNEXPECTED_ANSWER };
+			// A redacted reaction keeps no key, and is not the one sought.
+			const found = page.data.chunk.find((raw) => {
+				const reaction = annotation.safeParse(raw);
+				return (
+					reaction.success &&
+					reaction.data.sender === ghostUserId &&
+					reaction.data.content['m.relates_to'].key === key
+				);
+			});
+			const event = annotation.safeParse(found);
+			return { ok: true, value: event.success ? event.data.event_id : null };
+		},
+		redactEvent: (ghostUserId, roomId, eventId, matrixTransactionId) =>
+			call(
+				'PUT',
+				`${room(roomId)}/redact/${encodeURIComponent(eventId)}/${encodeURIComponent(matrixTransactionId)}`,
+				{},
+				ghostUserId
 			),
 		fetchEvent: (ghostUserId, roomId, eventId) =>
 			requestParsed(
