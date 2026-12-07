@@ -47,10 +47,11 @@ export function computeNextAttempt(
 	settings: RetrySettings,
 	attemptsBefore: number,
 	start: Date,
-	cause: TemporaryFailure
+	cause: TemporaryFailure,
+	maxBackoffMs: number = MAX_BACKOFF_MS
 ): NextAttempt {
 	const attempts = attemptsBefore + 1;
-	const delayMs = cause.call?.retryAfterMs ?? computeBackoffMs(attemptsBefore, MAX_BACKOFF_MS);
+	const delayMs = cause.call?.retryAfterMs ?? computeBackoffMs(attemptsBefore, maxBackoffMs);
 	const isPastBounds =
 		attempts >= settings.maxAttempts || Date.now() + delayMs > start.getTime() + settings.maxMs;
 	return { attempts, delayMs: isPastBounds ? null : delayMs };

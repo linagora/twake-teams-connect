@@ -1,7 +1,9 @@
 import { randomUUID } from 'node:crypto';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 
 import { askBot, linkAccount } from './harness/linking.js';
+import { parseLogLines, type LogLine } from './harness/log-guard.js';
+import { fetchMetric } from './harness/metrics.js';
 import {
 	linkGuestWithSubscription,
 	waitForInvite,
@@ -31,6 +33,14 @@ async function addTeamsMember(
 	return { id, email, displayName };
 }
 
+const RATE_LIMITED_METRIC = 'teams_connect_teams_rate_limited_total';
+const RETRIES_METRIC = 'teams_connect_teams_retries_total';
+
+// When pino stamped the bridge's log line.
+function computeLogTimeMs(line: LogLine | undefined): number {
+	return typeof line?.['time'] === 'string' ? Date.parse(line['time']) : Number.NaN;
+}
+
 function makeOpenedAnswer(email: string): string {
 	return `La discussion Teams avec ${email} est prête : écrivez-lui dans le salon qui porte son nom.`;
 }
@@ -41,7 +51,39 @@ function makeUnsupportedAnswer(email: string): string {
 
 describe('the chat command', () => {
 	const stack = useStack({
-		internalUsers: ['iris', 'jade', 'kim', 'lea', 'mia', 'noa', 'owen']
+		internalUsers: ['iris', 'jade', 'kim', 'lea', 'mia', 'noa', 'owen', 'pia']
+	});
+	// A fault a test left behind befalls no later test.
+	afterEach(async () => {
+		await stack().simulator.clearFaults();
+	});
+
+	it('opens the chat once the wait Teams asks for is over, when Teams throttles its creation', async () => {
+		const guest = await linkGuestWithSubscription(stack(), 'pia');
+		const quentin = await addTeamsMember(stack(), stack().teams.partner, 'Quentin');
+		const { metricsUrl } = stack().bridge;
+		const labels = { operation: 'createChat' };
+		const rateLimited = (await fetchMetric(metricsUrl, RATE_LIMITED_METRIC, labels)) ?? 0;
+		const retries = (await fetchMetric(metricsUrl, RETRIES_METRIC, labels)) ?? 0;
+		await stack().simulator.scriptFaults('createChat', [
+			{ kind: 'rate_limited', retryAfterSeconds: 2 }
+		]);
+
+		const answer = await askBot(stack(), guest.user, guest.roomId, `chat ${quentin.email}`);
+
+		expect(answer).toBe(makeOpenedAnswer(quentin.email));
+		const lines = parseLogLines(stack().bridge.process);
+		const postponed = lines.find(
+			(line) => line['msg'] === 'chat request postponed' && line['reason'] === 'create RATE_LIMITED'
+		);
+		const answered = lines.find(
+			(line) =>
+				line['msg'] === 'chat request answered' && line['requestId'] === postponed?.['requestId']
+		);
+		expect(postponed).toMatchObject({ attempts: 1, delayMs: 2_000 });
+		expect(computeLogTimeMs(answered) - computeLogTimeMs(postponed)).toBeGreaterThanOrEqual(2_000);
+		expect(await fetchMetric(metricsUrl, RATE_LIMITED_METRIC, labels)).toBe(rateLimited + 1);
+		expect(await fetchMetric(metricsUrl, RETRIES_METRIC, labels)).toBe(retries + 1);
 	});
 
 	it("opens a 1:1 Teams chat with a partner their address names, in a portal room where the internal user's first message reaches them, and gives the same back when asked again", async () => {

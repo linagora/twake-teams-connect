@@ -151,3 +151,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: agent (session, [PR #90](https://github.com/linagora/twake-teams-connect/pull/90)), to be confirmed by the maintainer
 - Why: #9 asks that renewals "honour `Retry-After` and retry within the same bounds", a refusal would come again (`port.ts`), and a link whose subscription the bridge gave up on would receive no message at all, where a later renewal may pass.
 - Scope: the subscription manager (#9).
+
+## 2026-12-07, [UX] A chat request tries again what Teams throttled, and answers a refusal at once
+
+- Decision: Replaces the decision of 2026-12-06, "The bridge bot answers chat once, when the chat is open or cannot be", for Teams' calls: a chat request whose call to Teams was throttled, or may pass later, waits as Teams asks, within seven attempts and two minutes of the request, and one Teams refused, a refresh included, is answered as a failure at once.
+- Decided by: agent (session, [PR #91](https://github.com/linagora/twake-teams-connect/pull/91)), to be confirmed by the maintainer
+- Why: the adapters now tell a failure that may pass from a refusal (#84), retrying a refusal only delays the answer the user waits for, two minutes bound that wait whatever Teams asks, and creating a 1:1 again gives the same chat (feasibility study, §8.4, E3, and the contract run against Graph of 2026-12-07).
+- Scope: the chat request worker (#9, #13).

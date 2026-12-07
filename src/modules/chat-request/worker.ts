@@ -3,23 +3,25 @@ import { eq, lte, sql } from 'drizzle-orm';
 import { makeFailureIds, type HomeserverFailure } from '../../homeserver/gateway.js';
 import { enqueueHomeserverAction } from '../../homeserver/outbox.js';
 import { reportError, type LogIds } from '../../infra/errors.js';
-import {
-	computeBackoffMs,
-	handleDueEntries,
-	makePassDeadline,
-	makeWorker,
-	type Worker
-} from '../../infra/worker.js';
+import { handleDueEntries, makePassDeadline, makeWorker, type Worker } from '../../infra/worker.js';
 import type { Notice } from '../../notices.js';
 import {
 	isSameTeamsUser,
-	type AdapterFailure,
 	type AdapterResult,
 	type LinkAccess,
 	type ResolvedIdentity
 } from '../../product/port.js';
 import { withChatLock } from '../bridging/chat-lock.js';
 import { ensurePortalRoom, type PortalRoomDeps } from '../bridging/portal-room.js';
+import {
+	computeNextAttempt,
+	countRateLimited,
+	countRetry,
+	isTemporary,
+	makeFailedCall,
+	type FailedCall,
+	type TemporaryFailure
+} from '../bridging/retry.js';
 import { fetchCachedAccess, type AccessCache, type LinkAccessDeps } from '../link/access.js';
 import { links } from '../link/schema.js';
 import { fetchMembersAndSavePeopleSeen, findPersonSeen } from '../people-seen/people.js';
@@ -29,9 +31,10 @@ const CHAT_REQUEST_LOCK = 'twake-teams-connect:chat-request-worker';
 const BATCH_SIZE = 20;
 const POLL_INTERVAL_MS = 1_000;
 // The user waits for the answer: seven attempts, the last six after 1, 2, 4, 8, 16 and 30 seconds,
-// take about a minute.
+// take about a minute; with the waits Teams asks for, the last falls within two minutes of the
+// request, or the request is answered as failed at once.
 const MAX_BACKOFF_MS = 30_000;
-const MAX_ATTEMPTS = 7;
+const REQUEST_BOUNDS = { maxAttempts: 7, maxMs: 2 * 60_000 } as const;
 
 export interface ChatRequestWorkerDeps extends LinkAccessDeps, PortalRoomDeps {
 	readonly stuckAfterMs: number;
@@ -50,7 +53,7 @@ type Opening =
 			readonly notice: Notice;
 			readonly ids: LogIds;
 	  }
-	| { readonly kind: 'postponed'; readonly reason: string; readonly ids: LogIds };
+	| { readonly kind: 'postponed'; readonly cause: TemporaryFailure; readonly ids: LogIds };
 
 // Opens the 1:1 of each request through its link, or finds the one Teams holds, and its portal
 // room, which the other member's ghost creates as for a message they write first, then answers in
@@ -93,13 +96,13 @@ async function handleRequest(
 	try {
 		const opening = await openChat(deps, request, accesses, ids);
 		if (opening.kind === 'postponed') {
-			await postpone(deps, request, opening.reason, opening.ids);
+			await postpone(deps, request, opening.cause, opening.ids);
 		} else {
 			await finish(deps, request, opening);
 		}
 	} catch (error: unknown) {
 		reportError(deps.logger, error, ids, 'chat request failed');
-		await postpone(deps, request, 'error', ids);
+		await postpone(deps, request, { reason: 'error', call: null }, ids);
 	}
 }
 
@@ -120,16 +123,31 @@ async function openChat(
 	if (link === undefined) return ended;
 	const fresh = await fetchCachedAccess(deps, request.linkId, accesses, ids);
 	if (fresh.kind === 'ended') return ended;
-	if (fresh.kind === 'failed') return makePostponed(`refresh ${fresh.failure}`, ids);
+	if (fresh.kind === 'failed') {
+		// The refresh counted its own 429, where the token endpoint answered.
+		return handleAdapterFailure(makeFailedCall('refreshAccess', fresh), 'refresh', email, ids);
+	}
 	const { access } = fresh;
 	const resolved = await resolveAddress(deps, request.linkId, access, email);
-	if (!resolved.ok) return handleAdapterFailure(resolved.failure, 'resolve', email, ids);
+	if (!resolved.ok) {
+		const call = makeFailedCall('resolveIdentity', resolved);
+		countRateLimited(deps.metrics, call);
+		return handleAdapterFailure(call, 'resolve', email, ids);
+	}
 	const accountType = link.kind === 'guest' ? 'Guest' : 'Member';
 	const opened = await deps.adapter.createChat(access, accountType, resolved.value);
-	if (!opened.ok) return handleAdapterFailure(opened.failure, 'create', email, ids);
+	if (!opened.ok) {
+		const call = makeFailedCall('createChat', opened);
+		countRateLimited(deps.metrics, call);
+		return handleAdapterFailure(call, 'create', email, ids);
+	}
 	const { chatId } = opened.value;
 	const listed = await fetchMembersAndSavePeopleSeen(deps, request.linkId, access, chatId);
-	if (!listed.ok) return handleAdapterFailure(listed.failure, 'members', email, ids);
+	if (!listed.ok) {
+		const call = makeFailedCall('listMembers', listed);
+		countRateLimited(deps.metrics, call);
+		return handleAdapterFailure(call, 'members', email, ids);
+	}
 	const otherMember = listed.value.members.find((member) => !isSameTeamsUser(member, access));
 	if (otherMember === undefined) {
 		return makeAnswered(
@@ -160,19 +178,26 @@ async function resolveAddress(
 	return seen === null ? deps.adapter.resolveIdentity(access, email) : { ok: true, value: seen };
 }
 
-// UNSUPPORTED: the link cannot open the chat; NOT_FOUND from create chat: Teams does not know the
-// address. Any other failure is answered at once, until #9 tries again what may pass later.
+// UNSUPPORTED from resolve, create or members: the link cannot open the chat; NOT_FOUND from
+// resolve or create: Teams does not know the address. A call Teams throttled, or that may pass
+// later, goes again (#9): creating a 1:1 again gives the same chat (feasibility study, §8.4, E3,
+// and the contract run against Graph of 2026-12-07). Any other failure, a refusal that would come
+// again included, is answered as a failure at once.
 function handleAdapterFailure(
-	failure: AdapterFailure,
-	step: 'resolve' | 'create' | 'members',
+	call: FailedCall,
+	step: 'refresh' | 'resolve' | 'create' | 'members',
 	email: string,
 	ids: LogIds
 ): Opening {
-	const failureIds = { ...ids, reason: `${step} ${failure}` };
-	if (failure === 'UNSUPPORTED' || (failure === 'NOT_FOUND' && step !== 'members')) {
-		return makeAnswered('unsupported', { kind: 'chatUnsupported', email }, failureIds);
+	const reason = `${step} ${call.failure}`;
+	const isUnsupported =
+		(call.failure === 'UNSUPPORTED' && step !== 'refresh') ||
+		(call.failure === 'NOT_FOUND' && (step === 'resolve' || step === 'create'));
+	if (isUnsupported) {
+		return makeAnswered('unsupported', { kind: 'chatUnsupported', email }, { ...ids, reason });
 	}
-	return makeAnswered('failed', { kind: 'chatFailed', email }, failureIds);
+	if (isTemporary(call.failure)) return makePostponed({ reason, call }, ids);
+	return makeAnswered('failed', { kind: 'chatFailed', email }, { ...ids, reason });
 }
 
 function handleHomeserverFailure(
@@ -183,7 +208,7 @@ function handleHomeserverFailure(
 ): Opening {
 	const failureIds = makeFailureIds(failure, ids);
 	return failure.kind === 'transient'
-		? makePostponed(`${step} failed`, failureIds)
+		? makePostponed({ reason: `${step} failed`, call: null }, failureIds)
 		: makeAnswered('failed', { kind: 'chatFailed', email }, { ...failureIds, reason: step });
 }
 
@@ -220,15 +245,23 @@ async function finish(
 	}
 }
 
-// Postponed with an exponential backoff, and answered as failed once its attempts are spent.
+// Postponed after the wait Teams asked for, or an exponential backoff, and answered as failed once
+// past the request's bounds: the user waits for the answer.
 async function postpone(
 	deps: ChatRequestWorkerDeps,
 	request: ChatRequest,
-	reason: string,
+	cause: TemporaryFailure,
 	ids: LogIds
 ): Promise<void> {
-	const attempts = request.attempts + 1;
-	if (attempts >= MAX_ATTEMPTS) {
+	const { reason, call } = cause;
+	const { attempts, delayMs } = computeNextAttempt(
+		REQUEST_BOUNDS,
+		request.attempts,
+		request.requestedAt,
+		cause,
+		MAX_BACKOFF_MS
+	);
+	if (delayMs === null) {
 		await finish(deps, request, {
 			kind: 'answered',
 			outcome: 'failed',
@@ -237,11 +270,11 @@ async function postpone(
 		});
 		return;
 	}
-	const delayMs = computeBackoffMs(request.attempts, MAX_BACKOFF_MS);
 	await deps.database.db
 		.update(chatRequests)
 		.set({ attempts, nextAttemptAt: new Date(Date.now() + delayMs) })
 		.where(eq(chatRequests.id, request.id));
+	countRetry(deps.metrics, call);
 	deps.logger.warn({ ...ids, reason, attempts, delayMs }, 'chat request postponed');
 }
 
@@ -249,6 +282,6 @@ function makeAnswered(outcome: ChatRequestOutcome, notice: Notice, ids: LogIds):
 	return { kind: 'answered', outcome, notice, ids };
 }
 
-function makePostponed(reason: string, ids: LogIds): Opening {
-	return { kind: 'postponed', reason, ids };
+function makePostponed(cause: TemporaryFailure, ids: LogIds): Opening {
+	return { kind: 'postponed', cause, ids };
 }
