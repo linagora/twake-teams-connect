@@ -8,6 +8,7 @@ import { handleDueEntries, makePassDeadline, makeWorker, type Worker } from '../
 import { withChatLock } from '../bridging/chat-lock.js';
 import { makeTeamsCorrelationId } from '../bridging/correlation.js';
 import { saveHandledImages, saveMessageMapping } from '../bridging/message-map.js';
+import { NO_REACTION_CHANGES, saveReactionChanges } from '../bridging/reactions.js';
 import {
 	computeNextAttempt,
 	computeUnboundedDelayMs,
@@ -157,20 +158,30 @@ async function handleEntry(
 	});
 }
 
-// What a notification ends with: its outcome, the message it relayed, and the images it handled.
-type Ending = Pick<Extract<Handling, { kind: 'handled' }>, 'outcome' | 'relayed' | 'images'>;
+// What a notification ends with: its outcome, the message it relayed, the images it handled, and
+// the reactions it showed or took back.
+type Ending = Pick<
+	Extract<Handling, { kind: 'handled' }>,
+	'outcome' | 'relayed' | 'images' | 'reactions'
+>;
 
-const FAILED: Ending = { outcome: 'failed', relayed: null, images: [] };
+const FAILED: Ending = {
+	outcome: 'failed',
+	relayed: null,
+	images: [],
+	reactions: NO_REACTION_CHANGES
+};
 
 async function finish(
 	deps: InboxWorkerDeps,
 	entry: InboxEntry,
-	{ outcome, relayed, images }: Ending,
+	{ outcome, relayed, images, reactions }: Ending,
 	ids: LogIds
 ): Promise<void> {
 	await deps.database.db.transaction(async (tx) => {
 		if (relayed !== null) await saveMessageMapping(tx, relayed);
 		await saveHandledImages(tx, images);
+		await saveReactionChanges(tx, reactions);
 		await tx
 			.update(inbox)
 			.set({ state: outcome === 'failed' ? 'failed' : 'done' })

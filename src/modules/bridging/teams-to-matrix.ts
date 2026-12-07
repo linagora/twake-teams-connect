@@ -32,7 +32,8 @@ import {
 	type HandledImage,
 	type MappedMessage
 } from './message-map.js';
-import { ensurePortalRoom } from './portal-room.js';
+import { ensurePortalRoom, fetchPortalRoomId } from './portal-room.js';
+import { NO_REACTION_CHANGES, relayReactions, type ReactionChanges } from './reactions.js';
 import {
 	countRateLimited,
 	isTemporary,
@@ -56,6 +57,8 @@ const IMAGE_EXTENSIONS: ReadonlyMap<string, string> = new Map([
 
 export const NOTIFICATION_OUTCOMES = [
 	'relayed',
+	// The reactions the portal room shows of a message the bridge carried changed.
+	'reactions',
 	'duplicate',
 	'own_send',
 	'system_event',
@@ -87,14 +90,15 @@ export interface NotifiedMessage {
 // attempt, within its retry bounds.
 export type MayWait = (call: FailedCall) => boolean;
 
-// What became of a notified message, and of each image it handled; a postponed one may pass on a
-// later attempt.
+// What became of a notified message, of each image it handled, and of the reactions the portal room
+// shows of it; a postponed one may pass on a later attempt.
 export type Handling =
 	| {
 			readonly kind: 'handled';
 			readonly outcome: NotificationOutcome;
 			readonly relayed: MappedMessage | null;
 			readonly images: readonly HandledImage[];
+			readonly reactions: ReactionChanges;
 			readonly ids: LogIds;
 	  }
 	| { readonly kind: 'postponed'; readonly cause: TemporaryFailure; readonly ids: LogIds };
@@ -174,7 +178,7 @@ export async function bridgeNotifiedMessage(
 	const isUpdate = notified.changeType === 'updated';
 	if (notified.changeType !== 'created' && !isUpdate) return makeHandled('unsupported', ids);
 	const mapped = await findMappedDirection(deps.database, notified.chatId, notified.messageId);
-	if (mapped === 'matrix_to_teams') return makeHandled('own_send', ids);
+	if (mapped === 'matrix_to_teams' && !isUpdate) return makeHandled('own_send', ids);
 	if (mapped === 'teams_to_matrix' && !isUpdate) return makeHandled('duplicate', ids);
 	const fresh = await fetchCachedAccess(deps, notified.linkId, accesses, ids);
 	if (fresh.kind === 'ended') return makeHandled('link_ended', ids);
@@ -189,6 +193,7 @@ export async function bridgeNotifiedMessage(
 	}
 	const message = read.value;
 	if (message.isSystemEvent) return makeHandled('system_event', ids);
+	if (mapped === 'matrix_to_teams') return relayMappedReactions(deps, message, ids);
 	const isRelayed = mapped !== null;
 	const createdBeforeMs = notified.receivedAt.getTime() - message.createdAt.getTime();
 	if (isUpdate && !isRelayed && createdBeforeMs > RECENT_UPDATE_MS) {
@@ -215,14 +220,16 @@ export async function bridgeNotifiedMessage(
 	// Of a message relayed already, only its new images cross. A message with neither text nor an
 	// image Teams hosts, such as a file alone, waits for #81.
 	const text = isRelayed ? '' : computePlainText(message.body);
-	if (text === '' && images.length === 0) return makeHandled('unsupported', ids);
+	if (text === '' && images.length === 0) {
+		return isRelayed ? relayMappedReactions(deps, message, ids) : makeHandled('unsupported', ids);
+	}
 	// A reply answers the event of the first message it quotes that the bridge carried; a reply that
 	// quotes none of them shows as a message of its own.
 	const inReplyTo = isRelayed
 		? null
 		: await fetchFirstMappedEventId(deps.database, message.chatId, message.quotedMessageIds);
 	const relayed = { access: fresh.access, message, isRelayed, images, inReplyTo, mayWait, ids };
-	return relay(deps, relayed, text, decision);
+	return withReactions(deps, message, await relay(deps, relayed, text, decision), isRelayed);
 }
 
 // A chat is bridged when it has at least one linked internal user and at least one member without
@@ -343,7 +350,59 @@ async function relay(
 						direction: 'teams_to_matrix'
 					},
 		images: [...shownImages, ...missed.map(({ key }) => makeHandledImage(message, key, null))],
+		reactions: NO_REACTION_CHANGES,
 		ids: eventId === null ? handledIds : { ...handledIds, eventId }
+	};
+}
+
+// Shows the reactions of a message the bridge carried either way, on the event the message map holds
+// for it, in its chat's portal room: an internal user's message changes in Teams by its reactions
+// only, and a Teams user's message by its reactions as by its images. Teams lists a message's
+// reactions as they are, so a missed notification costs a reaction no more than until the next one
+// of the message.
+async function relayMappedReactions(
+	deps: TeamsToMatrixDeps,
+	message: TeamsMessage,
+	ids: LogIds
+): Promise<Handling> {
+	return withReactions(deps, message, makeHandled('unsupported', ids), true);
+}
+
+// Keeps the portal room's reactions to a message the bridge carried in step with the ones Teams
+// lists, on the event the message map holds for it, or on the first event this handling posted, so
+// that a read that brings an image and a reaction, or a message's first relay, shows its reactions
+// too. A failure that may pass later holds the notification back, whose sends go again with the same
+// transaction ids.
+async function withReactions(
+	deps: TeamsToMatrixDeps,
+	message: TeamsMessage,
+	handled: Handling,
+	isRelayed: boolean
+): Promise<Handling> {
+	if (handled.kind === 'postponed') return handled;
+	if (!isRelayed && message.reactions.length === 0) return handled;
+	const [eventId, roomId] = await Promise.all([
+		isRelayed
+			? fetchFirstMappedEventId(deps.database, message.chatId, [message.id])
+			: (handled.relayed?.eventId ?? null),
+		fetchPortalRoomId(deps.database, message.chatId)
+	]);
+	if (eventId === null || roomId === null) return handled;
+	const roomIds = { ...handled.ids, roomId };
+	const reactors = message.reactions.flatMap(({ user }) => (user === null ? [] : [user]));
+	const isLinked = makeIsLinked(await fetchMemberLinks(deps, reactors));
+	const synced = await relayReactions(deps, { message, roomId, eventId, ids: roomIds }, isLinked);
+	if (synced.kind === 'postponed')
+		return handleHomeserverFailure(synced.failure, 'reaction', roomIds);
+	const { shown, hidden } = synced.changes;
+	const changed = shown.length + hidden.length > 0;
+	return {
+		...handled,
+		outcome: changed && handled.outcome === 'unsupported' ? 'reactions' : handled.outcome,
+		reactions: synced.changes,
+		ids: changed
+			? { ...roomIds, reactionsShown: shown.length, reactionsHidden: hidden.length }
+			: handled.ids
 	};
 }
 
@@ -486,7 +545,14 @@ function handleHomeserverFailure(failure: HomeserverFailure, step: string, ids: 
 }
 
 function makeHandled(outcome: NotificationOutcome, ids: LogIds): Handling {
-	return { kind: 'handled', outcome, relayed: null, images: [], ids };
+	return {
+		kind: 'handled',
+		outcome,
+		relayed: null,
+		images: [],
+		reactions: NO_REACTION_CHANGES,
+		ids
+	};
 }
 
 function makePostponed(cause: TemporaryFailure, ids: LogIds): Postponed {

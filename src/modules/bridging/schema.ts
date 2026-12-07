@@ -49,3 +49,25 @@ export const relayedImages = pgTable(
 	},
 	(table) => [primaryKey({ columns: [table.teamsChatId, table.teamsMessageId, table.imageKey] })]
 );
+
+// Each reaction of a Teams user the portal room shows, as that user's ghost's m.reaction: who set
+// it, a digest of its key, and the event it became. A reaction Teams no longer lists is redacted,
+// and its row goes with it.
+export const relayedReactions = pgTable(
+	'relayed_reactions',
+	{
+		teamsChatId: text('teams_chat_id')
+			.notNull()
+			.references(() => portalRooms.teamsChatId, { onDelete: 'cascade' }),
+		teamsMessageId: text('teams_message_id').notNull(),
+		teamsUserId: text('teams_user_id').notNull(),
+		reactionKey: text('reaction_key').notNull(),
+		eventId: text('event_id').notNull(),
+		relayedAt: timestamp('relayed_at', { withTimezone: true }).notNull().defaultNow()
+	},
+	(table) => [
+		primaryKey({
+			columns: [table.teamsChatId, table.teamsMessageId, table.teamsUserId, table.reactionKey]
+		})
+	]
+);
