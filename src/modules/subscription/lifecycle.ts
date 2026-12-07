@@ -33,7 +33,12 @@ export async function applyLifecycleEvents(deps: LifecycleDeps): Promise<void> {
 			const updated = isLifecycleEvent(event.event)
 				? await tx
 						.update(subscriptions)
-						.set({ ...makeLifecycleChange(event.event), attempts: 0, nextAttemptAt: new Date() })
+						.set({
+							...makeLifecycleChange(event.event),
+							attempts: 0,
+							teamsFailedAt: null,
+							nextAttemptAt: new Date()
+						})
 						.where(eq(subscriptions.subscriptionId, event.subscriptionId))
 						.returning({ linkId: subscriptions.linkId })
 				: [];

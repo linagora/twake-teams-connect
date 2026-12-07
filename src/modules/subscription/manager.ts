@@ -283,11 +283,13 @@ async function postpone(
 	const { reason, call } = cause;
 	const { renewalMs } = deps.settings;
 	const isRetried = call !== null && isTemporary(call.failure);
-	const teamsFailedAt = isRetried ? (subscription.teamsFailedAt ?? new Date()) : null;
-	const retryDelayMs =
-		teamsFailedAt === null
-			? null
-			: computeNextAttempt(deps.retries, subscription.attempts, teamsFailedAt, cause).delayMs;
+	// A failure that may pass later opens the bounds' window, which only a success closes: a refusal
+	// or an error of the bridge's leaves it as it is, as the inbox does.
+	const start = subscription.teamsFailedAt ?? new Date();
+	const teamsFailedAt = isRetried ? start : subscription.teamsFailedAt;
+	const retryDelayMs = isRetried
+		? computeNextAttempt(deps.retries, subscription.attempts, start, cause).delayMs
+		: null;
 	const attempts = subscription.attempts + 1;
 	let delayMs: number;
 	if (retryDelayMs !== null) {
