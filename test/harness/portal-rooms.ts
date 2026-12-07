@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
-import type { Invite, TimelineContent, TimelineMessage } from './matrix-user.js';
+import type { Invite, TimelineContent, TimelineMessage, TimelineNotice } from './matrix-user.js';
 import type { CreatedChat } from './simulator.js';
 import type { Stack } from './stack.js';
 import { linkPartnerGuest, waitForSubscription, type LinkedGuest } from './subscriptions.js';
@@ -40,6 +40,18 @@ export async function joinPortalRoom(guest: LinkedGuest): Promise<JoinedRoom> {
 	const invite = await waitForInvite(guest);
 	await guest.user.matrix.joinRoom(invite.roomId);
 	return { roomId: invite.roomId, ghostUserId: invite.inviter };
+}
+
+// The bridge bot's notices in the room, once there is one.
+export async function waitForNotices(
+	stack: Stack,
+	guest: LinkedGuest,
+	room: JoinedRoom
+): Promise<TimelineNotice[]> {
+	return waitForValue(async () => {
+		const notices = await guest.user.matrix.fetchNotices(room.roomId, stack.botUserId);
+		return notices.length > 0 ? notices : null;
+	}, 'a notice of the bridge bot');
 }
 
 // The ghost's messages in the room, once there are as many as expected.
