@@ -51,7 +51,9 @@ const noticeSchema = z.discriminatedUnion('kind', [
 	// In reply to a message of a portal room that did not reach Teams, or may have.
 	z.object({ kind: z.literal('sendFailed') }),
 	z.object({ kind: z.literal('sendUnsupported') }),
-	z.object({ kind: z.literal('sendUnknown') })
+	z.object({ kind: z.literal('sendUnknown') }),
+	// After what crossed of a Teams message, or alone when nothing did.
+	z.object({ kind: z.literal('imagesNotShown'), count: z.number().int().positive() })
 ]);
 
 export type Notice = z.infer<typeof noticeSchema>;
@@ -122,6 +124,10 @@ export function renderNotice(notice: Notice): string {
 			return 'Ce message n’a pas été envoyé : votre compte Teams ne permet pas à la passerelle d’envoyer des messages.';
 		case 'sendUnknown':
 			return 'Teams n’a pas confirmé ce message : vérifiez dans Teams s’il est arrivé. La passerelle ne le renvoie pas, pour ne pas le doubler.';
+		case 'imagesNotShown':
+			return notice.count === 1
+				? 'Une image envoyée dans Teams n’a pas pu être transmise : ouvrez Teams pour la voir.'
+				: `${notice.count} images envoyées dans Teams n’ont pas pu être transmises : ouvrez Teams pour les voir.`;
 	}
 }
 

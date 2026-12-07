@@ -25,6 +25,25 @@ export type HomeserverResult<T> =
 // A call that makes a room or an event: its id.
 export type HomeserverIdResult = HomeserverResult<string>;
 
+// Content a ghost uploads to the homeserver's media repository.
+export interface MediaUpload {
+	readonly bytes: Uint8Array;
+	readonly contentType: string;
+	readonly fileName: string;
+}
+
+// An image the ghost sends: an uploaded content, with what a client needs to show it before it
+// downloads it.
+export interface ImageMessage {
+	readonly contentUri: string;
+	readonly fileName: string;
+	readonly mimetype: string;
+	readonly size: number;
+	// The size to show the image at, when known.
+	readonly width: number | null;
+	readonly height: number | null;
+}
+
 // What became of a ghost's display name. A homeserver may refuse it for good: Twake's platform
 // refuses every change (Synapse's enable_set_displayname off), and the ghost keeps its localpart.
 export type GhostNaming =
@@ -32,6 +51,9 @@ export type GhostNaming =
 
 const roomCreated = z.object({ room_id: z.string() }).transform((answer) => answer.room_id);
 const eventSent = z.object({ event_id: z.string() }).transform((answer) => answer.event_id);
+const contentUploaded = z
+	.object({ content_uri: z.string().startsWith('mxc://') })
+	.transform((answer) => answer.content_uri);
 const eventFetched = roomEventSchema.pick({ type: true, content: true });
 // A member event's content: its display name, and the other keys a change of name keeps.
 const memberContent = z
@@ -53,13 +75,13 @@ export interface HomeserverGateway {
 	leaveRoom(roomId: string): Promise<HomeserverCallResult>;
 	// The ghost invites the bridge bot to a room it is in.
 	inviteBot(ghostUserId: string, roomId: string): Promise<HomeserverCallResult>;
-	// A notice that answers an event replies to it.
+	// A notice that answers an event replies to it; its event id.
 	sendNotice(
 		roomId: string,
 		text: string,
 		matrixTransactionId: string,
 		inReplyTo: string | null
-	): Promise<HomeserverCallResult>;
+	): Promise<HomeserverIdResult>;
 	// Registers the ghost unless it exists, and gives it the display name, which the homeserver may
 	// refuse for good.
 	ensureGhost(ghostUserId: string, displayName: string): Promise<HomeserverResult<GhostNaming>>;
@@ -86,6 +108,15 @@ export interface HomeserverGateway {
 		ghostUserId: string,
 		roomId: string,
 		text: string,
+		matrixTransactionId: string
+	): Promise<HomeserverIdResult>;
+	// Content the ghost uploads; its mxc URI.
+	uploadMedia(ghostUserId: string, upload: MediaUpload): Promise<HomeserverResult<string>>;
+	// An image the ghost sends, as an m.image; its event id.
+	sendImage(
+		ghostUserId: string,
+		roomId: string,
+		image: ImageMessage,
 		matrixTransactionId: string
 	): Promise<HomeserverIdResult>;
 	// A room event, read as the ghost, which must be in the room. Its content lives in memory only.
@@ -175,13 +206,21 @@ export function makeHomeserverGateway(config: Config): HomeserverGateway {
 		// specification no longer asks for since v1.13 (Rich replies, matrix-org/matrix-spec
 		// 974b0b7, read 2026-12-06).
 		sendNotice: (roomId, text, matrixTransactionId, inReplyTo) =>
-			call('PUT', send(roomId, matrixTransactionId), {
-				msgtype: 'm.notice',
-				body: text,
-				...(inReplyTo === null
-					? {}
-					: { 'm.relates_to': { 'm.in_reply_to': { event_id: inReplyTo } } })
-			}),
+			requestParsed(
+				{
+					method: 'PUT',
+					path: send(roomId, matrixTransactionId),
+					body: {
+						msgtype: 'm.notice',
+						body: text,
+						...(inReplyTo === null
+							? {}
+							: { 'm.relates_to': { 'm.in_reply_to': { event_id: inReplyTo } } })
+					},
+					ghostUserId: null
+				},
+				eventSent
+			),
 		ensureGhost: async (ghostUserId, displayName) => {
 			const registered = await ensureRegistered(ghostUserId);
 			if (!registered.ok) return registered;
@@ -229,6 +268,51 @@ export function makeHomeserverGateway(config: Config): HomeserverGateway {
 					method: 'PUT',
 					path: send(roomId, matrixTransactionId),
 					body: { msgtype: 'm.text', body: text },
+					ghostUserId
+				},
+				eventSent
+			),
+		// The upload takes the ghost's user_id, as every call of the application service does, and its
+		// bytes as they are (Content repository, v1.19, read 2026-12-06:
+		// docs/research/2026-12-06-media-both-ways.md, C.1).
+		uploadMedia: async (ghostUserId, upload) => {
+			try {
+				const answer: unknown = await bot.doRequest(
+					'POST',
+					'/_matrix/media/v3/upload',
+					{ user_id: ghostUserId, filename: upload.fileName },
+					Buffer.from(upload.bytes),
+					REQUEST_TIMEOUT_MS,
+					false,
+					upload.contentType
+				);
+				const parsed = contentUploaded.safeParse(answer);
+				return parsed.success
+					? { ok: true, value: parsed.data }
+					: { ok: false, failure: UNEXPECTED_ANSWER };
+			} catch (error: unknown) {
+				return { ok: false, failure: classifyFailure(error) };
+			}
+		},
+		// The body is the image's file name, without a caption: the message's text goes as a message
+		// of its own. The size to show the image at is info's w and h (m.image, v1.19, read 2026-12-06:
+		// the media note, C.3).
+		sendImage: (ghostUserId, roomId, image, matrixTransactionId) =>
+			requestParsed(
+				{
+					method: 'PUT',
+					path: send(roomId, matrixTransactionId),
+					body: {
+						msgtype: 'm.image',
+						body: image.fileName,
+						url: image.contentUri,
+						info: {
+							mimetype: image.mimetype,
+							size: image.size,
+							...(image.width === null ? {} : { w: image.width }),
+							...(image.height === null ? {} : { h: image.height })
+						}
+					},
 					ghostUserId
 				},
 				eventSent

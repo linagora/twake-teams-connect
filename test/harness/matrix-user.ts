@@ -41,6 +41,7 @@ const timeline = z.object({
 			type: z.string(),
 			sender: z.string(),
 			event_id: z.string(),
+			origin_server_ts: z.number(),
 			content: z.record(z.string(), z.unknown())
 		})
 	)
@@ -62,6 +63,13 @@ export interface TimelineMessage {
 	readonly sender: string;
 	readonly msgtype: string | null;
 	readonly body: string | null;
+}
+
+// An event with its whole content, and when the homeserver received it, in milliseconds.
+export interface TimelineContent {
+	readonly eventId: string;
+	readonly sentAt: number;
+	readonly content: Readonly<Record<string, unknown>>;
 }
 
 // An m.notice, with the event it answers, or null.
@@ -268,6 +276,31 @@ export class TestMatrixUser {
 				msgtype: typeof event.content['msgtype'] === 'string' ? event.content['msgtype'] : null,
 				body: typeof event.content['body'] === 'string' ? event.content['body'] : null
 			}));
+	}
+
+	// The sender's m.room.message events in the room, oldest first, with their whole content.
+	async fetchMessageContents(roomId: string, sender: string): Promise<TimelineContent[]> {
+		const path = `/rooms/${encodeURIComponent(roomId)}/messages?dir=b&limit=100`;
+		const page = timeline.parse(await this.#request('GET', path, null));
+		return page.chunk
+			.filter((event) => event.type === 'm.room.message' && event.sender === sender)
+			.reverse()
+			.map((event) => ({
+				eventId: event.event_id,
+				sentAt: event.origin_server_ts,
+				content: event.content
+			}));
+	}
+
+	// The bytes of an mxc URI, through the authenticated media a client of the homeserver uses.
+	async downloadMedia(contentUri: string): Promise<Buffer> {
+		const { host, pathname } = new URL(contentUri.replace(/^mxc:/, 'https:'));
+		const response = await fetch(
+			`${this.#homeserverUrl}/_matrix/client/v1/media/download/${host}${pathname}`,
+			{ headers: { authorization: `Bearer ${this.#accessToken}` } }
+		);
+		if (!response.ok) throw new Error(`The download failed with ${response.status}`);
+		return Buffer.from(await response.arrayBuffer());
 	}
 
 	// The notices the sender posted in the room, oldest first.
