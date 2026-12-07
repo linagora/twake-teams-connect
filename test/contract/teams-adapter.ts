@@ -77,6 +77,9 @@ export interface ContractTarget {
 	// The chat's Teams user without a link writes a message with the image pasted in it, which Teams
 	// hosts, shown at the image's size; the new message's id.
 	postImageMessage(chat: ContractChat, image: ContractImage): Promise<string>;
+	// The chat's Teams user without a link replies with a quote of each of the messages; the reply's
+	// id.
+	postReply(chat: ContractChat, quotedMessageIds: readonly string[], text: string): Promise<string>;
 	close(): Promise<void>;
 }
 
@@ -294,11 +297,26 @@ export function describeTeamsAdapterContract(
 			});
 			expect(message.body.content).toContain(chat.messageText);
 			expect(message.images).toEqual([]);
+			expect(message.quotedMessageIds).toEqual([]);
 			expect(event).toMatchObject({ chatId: chat.chatId, sender: null, isSystemEvent: true });
 			expect(await adapter.readMessage(access, chat.chatId, `${chat.messageId}0`)).toEqual({
 				ok: false,
 				failure: 'NOT_FOUND'
 			});
+		});
+
+		it('reads the messages a reply of a Teams user quotes, in order, with its text', async () => {
+			const { adapter, guest } = current();
+			const { link, access } = await fetchLinkedAccess(guest);
+			const chat = await current().makeOneOnOneChat(link, guest.type);
+			const otherId = await current().postAnotherMessage(chat);
+			const text = `A reply from ${randomBytes(8).toString('hex')}`;
+			const replyId = await current().postReply(chat, [otherId, chat.messageId], text);
+
+			const reply = expectSuccess(await adapter.readMessage(access, chat.chatId, replyId));
+
+			expect(reply.quotedMessageIds).toEqual([otherId, chat.messageId]);
+			expect(reply.body.content).toContain(text);
 		});
 
 		it('reads an image a Teams user pasted in a message: its id and size from the message, then its bytes and type', async () => {
@@ -454,6 +472,7 @@ export function describeTeamsAdapterContract(
 				isSystemEvent: false,
 				body: { contentType: 'text', content: text },
 				images: [],
+				quotedMessageIds: [],
 				createdAt: expect.any(Date)
 			});
 			await expect
