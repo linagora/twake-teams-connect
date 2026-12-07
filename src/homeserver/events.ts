@@ -32,8 +32,9 @@ export interface InviteEvent extends RoomEventIds {
 export interface MessageText {
 	readonly kind: 'text' | 'emote';
 	readonly text: string;
-	// A reply's text may start with a fallback that quotes the message it answers.
-	readonly isReply: boolean;
+	// The event a reply answers, null for a message that answers none. A reply's text may start with
+	// a fallback that quotes the message it answers.
+	readonly inReplyTo: string | null;
 }
 
 export interface TextEvent extends RoomEventIds, MessageText {
@@ -54,7 +55,7 @@ export interface MatrixImage {
 	readonly mimetype: string | null;
 	readonly size: number | null;
 	readonly caption: string;
-	readonly isReply: boolean;
+	readonly inReplyTo: string | null;
 }
 
 export interface ImageEvent extends RoomEventIds, MatrixImage {}
@@ -125,7 +126,7 @@ function findImage(content: Readonly<Record<string, unknown>>): MatrixImage | nu
 		mimetype: info.success ? (info.data.mimetype ?? null) : null,
 		size: info.success ? (info.data.size ?? null) : null,
 		caption: typeof fileName === 'string' && fileName !== body ? body : '',
-		isReply: isReply(content)
+		inReplyTo: findInReplyTo(content)
 	};
 }
 
@@ -144,7 +145,7 @@ export function findMessageText(event: EventContent): MessageText | null {
 	const kind = findMessageKind(content['msgtype']);
 	if (event.type !== 'm.room.message' || kind === null) return null;
 	if (typeof body !== 'string' || isEdit(content)) return null;
-	return { kind, text: body, isReply: isReply(content) };
+	return { kind, text: body, inReplyTo: findInReplyTo(content) };
 }
 
 // A reply's text without the fallback that quotes its message, which the specification asks
@@ -180,10 +181,14 @@ function isEdit(content: Readonly<Record<string, unknown>>): boolean {
 	return relation !== null && 'rel_type' in relation && relation.rel_type === 'm.replace';
 }
 
-function isReply(content: Readonly<Record<string, unknown>>): boolean {
-	const relation = findRelation(content);
-	return relation !== null && 'm.in_reply_to' in relation;
+// A reply names the event it answers in m.relates_to's m.in_reply_to (Rich replies,
+// matrix-org/matrix-spec 974b0b7, read 2026-12-06).
+function findInReplyTo(content: Readonly<Record<string, unknown>>): string | null {
+	const parsed = replyRelationSchema.safeParse(findRelation(content));
+	return parsed.success ? parsed.data['m.in_reply_to'].event_id : null;
 }
+
+const replyRelationSchema = z.object({ 'm.in_reply_to': z.object({ event_id: z.string() }) });
 
 function findRelation(content: Readonly<Record<string, unknown>>): object | null {
 	const relation = content['m.relates_to'];

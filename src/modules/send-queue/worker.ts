@@ -478,7 +478,7 @@ async function fetchImageToSend(
 	const type = computeImageType(contentType, image.mimetype);
 	if (type === null) return makeNotSent('failed', 'not an image', ids);
 	// A reply's caption may open with the fallback that quotes its message, as a text does.
-	const caption = image.isReply ? stripReplyFallback(image.caption) : image.caption;
+	const caption = image.inReplyTo === null ? image.caption : stripReplyFallback(image.caption);
 	const content: SentContent = { kind: 'image', image: { bytes, contentType: type }, caption };
 	return { kind: 'ready', ...link, content, ids };
 }
@@ -493,7 +493,7 @@ function computeImageType(served: string, declared: string | null): string | nul
 // A reply crosses as a plain message, without the fallback that quotes its message. Teams has no
 // emote: one reads as Matrix clients show it, after an asterisk.
 function computeTeamsText(message: MessageText): string {
-	const text = message.isReply ? stripReplyFallback(message.text) : message.text;
+	const text = message.inReplyTo === null ? message.text : stripReplyFallback(message.text);
 	return message.kind === 'emote' ? `* ${text}` : text;
 }
 
