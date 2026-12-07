@@ -18,6 +18,7 @@ import { fetchCachedAccess, type AccessCache, type LinkAccessDeps } from '../lin
 import { links } from '../link/schema.js';
 import { fetchMembersAndSavePeopleSeen } from '../people-seen/people.js';
 import { makeTeamsCorrelationId } from './correlation.js';
+import type { BridgeBotRooms } from './bot-rooms.js';
 import type { GhostDirectory } from './ghosts.js';
 import { findMappedDirection, type MappedMessage } from './message-map.js';
 import { ensurePortalRoom } from './portal-room.js';
@@ -40,6 +41,7 @@ export type NotificationOutcome = (typeof NOTIFICATION_OUTCOMES)[number];
 export interface TeamsToMatrixDeps extends LinkAccessDeps {
 	readonly gateway: HomeserverGateway;
 	readonly ghosts: GhostDirectory;
+	readonly botRooms: BridgeBotRooms;
 }
 
 // The message a notification named.

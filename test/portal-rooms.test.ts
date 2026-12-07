@@ -32,7 +32,7 @@ describe('a 1:1 portal room', () => {
 		await hideIssuedTokens(stack());
 	});
 
-	it('opens when a Teams user without a link writes to a linked internal user: their ghost invites them to a direct chat named after the Teams user, carries that name in the room, and posts the message there once, as plain text', async () => {
+	it('opens when a Teams user without a link writes to a linked internal user: their ghost invites them to a direct chat named after the Teams user, carries that name in the room, brings the bridge bot in, and posts the message there once, as plain text', async () => {
 		const alice = await linkGuestWithSubscription(stack(), 'alice');
 		const grace = await addTeamsUser(stack(), 'Grace');
 		const chat = await stack().simulator.createChat('oneOnOne', [grace.id, alice.teamsUserId]);
@@ -58,14 +58,16 @@ describe('a 1:1 portal room', () => {
 		expect(await alice.user.matrix.fetchRoomName(invite.roomId)).toBe(
 			`${grace.displayName} (Teams)`
 		);
+		// The bridge bot is there for its notices.
 		const members = await alice.user.matrix.fetchMembers(invite.roomId);
 		expect(members).toEqual(
 			expect.arrayContaining([
 				{ userId: ghost, membership: 'join', displayName: `${grace.displayName} (Teams)` },
-				expect.objectContaining({ userId: alice.user.matrix.userId, membership: 'join' })
+				expect.objectContaining({ userId: alice.user.matrix.userId, membership: 'join' }),
+				expect.objectContaining({ userId: stack().botUserId, membership: 'join' })
 			])
 		);
-		expect(members).toHaveLength(2);
+		expect(members).toHaveLength(3);
 		// The name is there before the first message, which a client shows under it.
 		expect(await alice.user.matrix.fetchSenderName(invite.roomId, messages[0]?.eventId ?? '')).toBe(
 			`${grace.displayName} (Teams)`

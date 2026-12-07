@@ -12,6 +12,7 @@ import { installShutdown, type ShutdownStep } from './infra/lifecycle.js';
 import { makeLogger, type Logger } from './infra/logger.js';
 import { makeMetrics, makeMetricsServer, registerReadGauge } from './infra/metrics.js';
 import { makeBotEventHandler } from './modules/bot/handlers.js';
+import { BridgeBotRooms } from './modules/bridging/bot-rooms.js';
 import { GhostDirectory } from './modules/bridging/ghosts.js';
 import { makeChatRequestWorker } from './modules/chat-request/worker.js';
 import { makeNotificationUrls, registerNotificationRoutes } from './modules/inbox/endpoint.js';
@@ -58,7 +59,8 @@ async function start(config: Config, logger: Logger): Promise<void> {
 		localpartPrefix: config.ghostLocalpartPrefix,
 		homeserverName: config.homeserverName
 	});
-	const bridgingDeps = { ...subscriptionCalls, database, gateway, ghosts, stuckAfterMs };
+	const botRooms = new BridgeBotRooms(gateway);
+	const bridgingDeps = { ...subscriptionCalls, database, gateway, ghosts, botRooms, stuckAfterMs };
 	const inboxWorker = makeInboxWorker(bridgingDeps);
 	const sendQueueWorker = makeSendQueueWorker(bridgingDeps);
 	const chatRequestWorker = makeChatRequestWorker({

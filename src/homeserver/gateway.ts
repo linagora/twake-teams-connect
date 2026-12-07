@@ -51,6 +51,8 @@ export interface HomeserverGateway {
 	isBridgeUser(userId: string): boolean;
 	joinRoom(roomId: string): Promise<HomeserverCallResult>;
 	leaveRoom(roomId: string): Promise<HomeserverCallResult>;
+	// The ghost invites the bridge bot to a room it is in.
+	inviteBot(ghostUserId: string, roomId: string): Promise<HomeserverCallResult>;
 	sendNotice(
 		roomId: string,
 		text: string,
@@ -165,6 +167,8 @@ export function makeHomeserverGateway(config: Config): HomeserverGateway {
 		isBridgeUser: (userId) => appservice.isNamespacedUser(userId),
 		joinRoom: (roomId) => call('POST', `${room(roomId)}/join`, {}),
 		leaveRoom: (roomId) => call('POST', `${room(roomId)}/leave`, {}),
+		inviteBot: (ghostUserId, roomId) =>
+			call('POST', `${room(roomId)}/invite`, { user_id: appservice.botUserId }, ghostUserId),
 		sendNotice: (roomId, text, matrixTransactionId) =>
 			call('PUT', send(roomId, matrixTransactionId), { msgtype: 'm.notice', body: text }),
 		ensureGhost: async (ghostUserId, displayName) => {
