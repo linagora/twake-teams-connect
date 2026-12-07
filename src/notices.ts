@@ -55,7 +55,9 @@ const noticeSchema = z.discriminatedUnion('kind', [
 	// In reply to an image larger than the bridge sends to Teams, in megabytes.
 	z.object({ kind: z.literal('imageTooLarge'), maxMegabytes: z.number().int().positive() }),
 	// After what crossed of a Teams message, or alone when nothing did.
-	z.object({ kind: z.literal('imagesNotShown'), count: z.number().int().positive() })
+	z.object({ kind: z.literal('imagesNotShown'), count: z.number().int().positive() }),
+	z.object({ kind: z.literal('reactionNotSent') }),
+	z.object({ kind: z.literal('reactionNotTakenBack') })
 ]);
 
 export type Notice = z.infer<typeof noticeSchema>;
@@ -144,6 +146,10 @@ export function renderNotice(notice: Notice | ContentNotice): string {
 			return notice.names.length === 1
 				? `Le fichier ${quoteNames(notice.names)}, envoyé dans Teams, n’a pas pu être transmis : ouvrez Teams pour le voir.`
 				: `Les fichiers ${quoteNames(notice.names)}, envoyés dans Teams, n’ont pas pu être transmis : ouvrez Teams pour les voir.`;
+		case 'reactionNotSent':
+			return 'Votre réaction à ce message n’a pas pu être transmise à Teams.';
+		case 'reactionNotTakenBack':
+			return 'Votre réaction à ce message n’a pas pu être retirée dans Teams : retirez-la depuis Teams.';
 	}
 }
 

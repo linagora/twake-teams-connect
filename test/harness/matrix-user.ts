@@ -206,6 +206,19 @@ export class TestMatrixUser {
 		return sentEvent.parse(await this.#request('PUT', path, content)).event_id;
 	}
 
+	// Reacts to the event with the key, as a client does; the reaction's event id.
+	async sendReaction(roomId: string, eventId: string, key: string): Promise<string> {
+		const path = `/rooms/${encodeURIComponent(roomId)}/send/m.reaction/${encodeURIComponent(randomUUID())}`;
+		const content = { 'm.relates_to': { rel_type: 'm.annotation', event_id: eventId, key } };
+		return sentEvent.parse(await this.#request('PUT', path, content)).event_id;
+	}
+
+	// Redacts the event, as a client takes a reaction back; the redaction's event id.
+	async redact(roomId: string, eventId: string): Promise<string> {
+		const path = `/rooms/${encodeURIComponent(roomId)}/redact/${encodeURIComponent(eventId)}/${encodeURIComponent(randomUUID())}`;
+		return sentEvent.parse(await this.#request('PUT', path, {})).event_id;
+	}
+
 	async inviteUser(roomId: string, userId: string): Promise<void> {
 		await this.#request('POST', `/rooms/${encodeURIComponent(roomId)}/invite`, { user_id: userId });
 	}

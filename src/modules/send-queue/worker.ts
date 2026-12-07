@@ -1,12 +1,14 @@
 import { setTimeout as sleep } from 'node:timers/promises';
-import { and, asc, eq, lte, sql } from 'drizzle-orm';
+import { and, asc, eq, lte, ne, sql } from 'drizzle-orm';
 
 import type { RetrySettings } from '../../config.js';
 import {
+	findOutgoingChange,
 	findOutgoingMessage,
 	stripReplyFallback,
 	type MatrixImage,
-	type MessageText
+	type MessageText,
+	type OutgoingChange
 } from '../../homeserver/events.js';
 import { makeFailureIds, type HomeserverGateway } from '../../homeserver/gateway.js';
 import { enqueueHomeserverAction, type HomeserverAction } from '../../homeserver/outbox.js';
@@ -30,7 +32,14 @@ import type { BridgeBotRooms } from '../bridging/bot-rooms.js';
 import { withChatLock } from '../bridging/chat-lock.js';
 import { makeMatrixCorrelationId } from '../bridging/correlation.js';
 import type { GhostDirectory } from '../bridging/ghosts.js';
-import { fetchMappedTeamsMessageId, saveMessageMapping } from '../bridging/message-map.js';
+import {
+	deleteSentReaction,
+	fetchMappedTeamsMessageId,
+	fetchSentReaction,
+	saveMessageMapping,
+	saveSentReaction
+} from '../bridging/message-map.js';
+import { findEmoji } from '../bridging/reactions.js';
 import {
 	computeNextAttempt,
 	countRateLimited,
@@ -44,7 +53,7 @@ import { fetchCachedAccess, type AccessCache, type LinkAccessDeps } from '../lin
 import { links } from '../link/schema.js';
 import { fetchMembersAndSavePeopleSeen } from '../people-seen/people.js';
 import { makeSendPacer, type PacedSend, type SendPacer } from './pacing.js';
-import { sendQueue, type SendState } from './schema.js';
+import { sendQueue, type SendKind, type SendState } from './schema.js';
 
 const SEND_QUEUE_LOCK = 'twake-teams-connect:send-queue-worker';
 const BATCH_SIZE = 50;
@@ -69,6 +78,8 @@ interface SendEntry {
 	readonly eventId: string;
 	readonly roomId: string;
 	readonly teamsChatId: string;
+	readonly kind: SendKind;
+	readonly annotatedEventId: string | null;
 	readonly sender: string;
 	readonly attempts: number;
 	readonly queuedAt: Date;
@@ -119,18 +130,39 @@ interface ReadySend {
 }
 
 // What a send carries to Teams: a text, a text that replies to a Teams message with a quote of it,
-// or an image with its caption.
+// an image with its caption, or a reaction to a Teams message, set or taken back.
 type SentContent =
 	| { readonly kind: 'text'; readonly text: string }
 	| { readonly kind: 'reply'; readonly quotedMessageId: string; readonly text: string }
-	| { readonly kind: 'image'; readonly image: ImageContent; readonly caption: string };
+	| { readonly kind: 'image'; readonly image: ImageContent; readonly caption: string }
+	| SentReaction;
+
+// A reaction to the Teams message of the event it annotates, set, or taken back by the redaction
+// of the reaction's event.
+interface SentReaction {
+	readonly kind: ReactionKind;
+	readonly reactionEventId: string;
+	readonly messageId: string;
+	readonly reactionType: string;
+}
+
+type ReactionKind = Exclude<SendKind, 'message'>;
 
 // The adapter's operation that sends each content, which names a failed send.
 const SEND_OPERATIONS = {
 	text: 'sendMessage',
 	reply: 'sendReply',
-	image: 'sendImage'
+	image: 'sendImage',
+	reaction: 'setReaction',
+	reaction_removal: 'unsetReaction'
 } as const satisfies Record<SentContent['kind'], keyof TeamsAdapter>;
+
+// The notice of a reaction that did not reach Teams, whatever stopped it, in reply to the event it
+// annotates: a client shows no reaction event (docs/research/2026-12-07-beyond-plain-text.md, C.5).
+const REACTION_NOTICES: Readonly<Record<ReactionKind, Notice>> = {
+	reaction: { kind: 'reactionNotSent' },
+	reaction_removal: { kind: 'reactionNotTakenBack' }
+};
 
 // What the sends of a pass share. The accesses last the pass; the pacing outlives it.
 interface SendPass {
@@ -176,15 +208,20 @@ export function makeSendQueueWorker(deps: SendQueueWorkerDeps): Worker {
 	return worker;
 }
 
-// An entry left sending by a process that stopped, or met an error, before Teams' answer was
+// A message left sending by a process that stopped, or met an error, before Teams' answer was
 // recorded may be in the chat: at startup, before the workers run, it turns unknown, with the
-// notice in reply to its message, and is never sent again (#8). The settling waits for the send
-// queue's lock, which a pass holds while its sends are in flight, so that it leaves alone an entry
-// another process is sending, however many processes run.
+// notice in reply to its message, and is never sent again (#8). A reaction left sending goes
+// again: setting or taking back a reaction twice leaves Teams as once (INFERENCE). The settling
+// waits for the send queue's lock, which a pass holds while its sends are in flight, so that it
+// leaves alone an entry another process is sending, however many processes run.
 export async function settleInterruptedSends(deps: SendQueueWorkerDeps): Promise<void> {
 	const { state, level, notice } = ENDINGS.unknown;
 	const settled = await withAdvisoryLock(deps.database.sql, SEND_QUEUE_LOCK, () =>
 		deps.database.db.transaction(async (tx) => {
+			await tx
+				.update(sendQueue)
+				.set({ state: 'pending' })
+				.where(and(eq(sendQueue.state, 'sending'), ne(sendQueue.kind, 'message')));
 			const entries = await tx
 				.update(sendQueue)
 				.set({ state })
@@ -224,6 +261,8 @@ async function fetchDueChatHeads(deps: SendQueueWorkerDeps): Promise<SendEntry[]
 			position: sendQueue.position,
 			roomId: sendQueue.roomId,
 			teamsChatId: sendQueue.teamsChatId,
+			kind: sendQueue.kind,
+			annotatedEventId: sendQueue.annotatedEventId,
 			sender: sendQueue.sender,
 			attempts: sendQueue.attempts,
 			queuedAt: sendQueue.queuedAt,
@@ -238,6 +277,8 @@ async function fetchDueChatHeads(deps: SendQueueWorkerDeps): Promise<SendEntry[]
 			eventId: heads.eventId,
 			roomId: heads.roomId,
 			teamsChatId: heads.teamsChatId,
+			kind: heads.kind,
+			annotatedEventId: heads.annotatedEventId,
 			sender: heads.sender,
 			attempts: heads.attempts,
 			queuedAt: heads.queuedAt
@@ -278,21 +319,16 @@ async function sendEntry(
 			const computeWaitMs = (): number => pass.pacer.computeWaitMs(paced);
 			if (!(await waitOrDefer(deps, entry, pass, computeWaitMs, prepared.ids))) return;
 			if (!(await markSending(deps, entry))) return;
-			const sent = await sendAndRecord(deps, pass.pacer, paced, prepared);
-			if (sent.ok) {
-				await finishSent(deps, entry, sent.value.id, prepared.ids);
+			const { content } = prepared;
+			if (isReactionContent(content)) {
+				const changed = await changeReaction(deps, pass.pacer, paced, prepared.access, content);
+				if (changed.ok) await finishReaction(deps, entry, prepared.linkId, content, prepared.ids);
+				else await endFailedSend(deps, entry, content, changed, prepared.ids);
 				return;
 			}
-			const reason = `send ${sent.failure}`;
-			const call = makeFailedCall(SEND_OPERATIONS[prepared.content.kind], sent);
-			countRateLimited(deps.metrics, call);
-			const outcome = computeSendFailureOutcome(sent.failure);
-			if (outcome === 'retry') {
-				await postpone(deps, entry, 'sending', { reason, call }, prepared.ids);
-				return;
-			}
-			const notSent = { outcome, reason, ids: prepared.ids, notifies: true };
-			await finishNotSent(deps, entry, 'sending', notSent);
+			const sent = await sendAndRecord(deps, pass.pacer, paced, prepared.access, content);
+			if (sent.ok) await finishSent(deps, entry, sent.value.id, prepared.ids);
+			else await endFailedSend(deps, entry, content, sent, prepared.ids);
 		});
 	} catch (error: unknown) {
 		reportError(deps.logger, error, ids, 'send failed');
@@ -351,9 +387,9 @@ async function sendAndRecord(
 	deps: SendQueueWorkerDeps,
 	pacer: SendPacer,
 	paced: PacedSend,
-	prepared: ReadySend
+	access: LinkAccess,
+	content: Exclude<SentContent, SentReaction>
 ): Promise<AdapterResult<SentMessage>> {
-	const { access, content } = prepared;
 	const chatId = paced.teamsChatId;
 	try {
 		switch (content.kind) {
@@ -367,6 +403,48 @@ async function sendAndRecord(
 	} finally {
 		pacer.recordSend(paced);
 	}
+}
+
+// A reaction is paced as a message.
+async function changeReaction(
+	deps: SendQueueWorkerDeps,
+	pacer: SendPacer,
+	paced: PacedSend,
+	access: LinkAccess,
+	reaction: SentReaction
+): Promise<AdapterResult<null>> {
+	const { messageId, reactionType } = reaction;
+	try {
+		return reaction.kind === 'reaction'
+			? await deps.adapter.setReaction(access, paced.teamsChatId, messageId, reactionType)
+			: await deps.adapter.unsetReaction(access, paced.teamsChatId, messageId, reactionType);
+	} finally {
+		pacer.recordSend(paced);
+	}
+}
+
+// A send Teams throttled, or that may pass later, waits for its next attempt; another ends with the
+// notice of its outcome.
+async function endFailedSend(
+	deps: SendQueueWorkerDeps,
+	entry: SendEntry,
+	content: SentContent,
+	failed: { readonly failure: AdapterFailure; readonly retryAfterMs?: number },
+	ids: LogIds
+): Promise<void> {
+	const reason = `send ${failed.failure}`;
+	const call = makeFailedCall(SEND_OPERATIONS[content.kind], failed);
+	countRateLimited(deps.metrics, call);
+	const outcome = computeSendFailureOutcome(failed.failure);
+	if (outcome === 'retry') {
+		await postpone(deps, entry, 'sending', { reason, call }, ids);
+		return;
+	}
+	await finishNotSent(deps, entry, 'sending', { outcome, reason, ids, notifies: true });
+}
+
+function isReactionContent(content: SentContent): content is SentReaction {
+	return content.kind === 'reaction' || content.kind === 'reaction_removal';
 }
 
 // A link of the sender reaches the chat when Teams lists its account among the chat's members. The
@@ -453,6 +531,9 @@ async function fetchMessageToSend(
 			? makePostponed({ reason: 'event read failed', call: null }, failureIds)
 			: makeNotSent('failed', 'event read failed', failureIds);
 	}
+	if (entry.kind !== 'message') {
+		return fetchReactionToSend(deps, entry, link, findOutgoingChange(read.value), ids);
+	}
 	const message = findOutgoingMessage(read.value);
 	if (message?.kind === 'image') return fetchImageToSend(deps, link, message, ids);
 	const text = message === null ? '' : computeTeamsText(message);
@@ -469,6 +550,56 @@ async function fetchMessageToSend(
 			: await fetchMappedTeamsMessageId(deps.database, entry.teamsChatId, inReplyTo);
 	const content: SentContent =
 		quotedMessageId === null ? { kind: 'text', text } : { kind: 'reply', quotedMessageId, text };
+	return { kind: 'ready', ...link, content, ids };
+}
+
+// A reaction goes to the Teams message the bridge carried as the event it annotates, or from it, and
+// the redaction of a reaction the bridge set takes it back. A reaction to another event gets a
+// notice, in reply to that event, that it did not reach Teams. The redaction of anything else is
+// left as it is: a deletion from Twake Chat needs a permission the sign-in lacks
+// (docs/research/2026-12-07-beyond-plain-text.md, B.5). A reaction redacted since it was queued
+// reads as no change at all, and is not sent.
+async function fetchReactionToSend(
+	deps: SendQueueWorkerDeps,
+	entry: SendEntry,
+	link: Pick<ReadySend, 'linkId' | 'access'>,
+	change: OutgoingChange | null,
+	ids: LogIds
+): Promise<Preparation> {
+	if (entry.kind === 'reaction') {
+		// A redacted reaction keeps no relation: taken back before its turn, it goes nowhere.
+		if (change?.kind !== 'reaction') return makeQuietEnd('reaction taken back since queued', ids);
+		const reactionType = findEmoji(change.key);
+		if (reactionType === null) return makeNotSent('unsupported', 'reaction key is no emoji', ids);
+		const messageId = await fetchMappedTeamsMessageId(
+			deps.database,
+			entry.teamsChatId,
+			change.relatesTo
+		);
+		if (messageId === null) {
+			return makeNotSent('unsupported', 'reaction to an event not carried', ids);
+		}
+		const content: SentReaction = {
+			kind: 'reaction',
+			reactionEventId: entry.eventId,
+			messageId,
+			reactionType
+		};
+		return { kind: 'ready', ...link, content, ids };
+	}
+	if (change?.kind !== 'redaction') return makeQuietEnd('no redaction left', ids);
+	const sent = await fetchSentReaction(deps.database, change.redacts);
+	// The reaction never reached Teams: it was taken back before its turn, or did not cross.
+	if (sent === null) return makeQuietEnd('reaction not set in Teams', ids);
+	if (sent.linkId !== link.linkId) {
+		return makeNotSent('unsupported', 'reaction set by another link', ids);
+	}
+	const content: SentReaction = {
+		kind: 'reaction_removal',
+		reactionEventId: sent.eventId,
+		messageId: sent.teamsMessageId,
+		reactionType: sent.reactionType
+	};
 	return { kind: 'ready', ...link, content, ids };
 }
 
@@ -551,6 +682,34 @@ async function finishSent(
 	deps.logger.info({ ...ids, messageId: teamsMessageId, outcome: 'sent' }, 'message sent');
 }
 
+// A reaction set in Teams is recorded by its event, for its redaction to take it back; one taken back
+// leaves the record, in the transaction that ends the entry.
+async function finishReaction(
+	deps: SendQueueWorkerDeps,
+	entry: SendEntry,
+	linkId: string,
+	reaction: SentReaction,
+	ids: LogIds
+): Promise<void> {
+	await deps.database.db.transaction(async (tx) => {
+		if (reaction.kind === 'reaction') {
+			await saveSentReaction(tx, {
+				eventId: reaction.reactionEventId,
+				relatesTo: entry.annotatedEventId ?? entry.eventId,
+				teamsChatId: entry.teamsChatId,
+				teamsMessageId: reaction.messageId,
+				linkId,
+				reactionType: reaction.reactionType
+			});
+		} else {
+			await deleteSentReaction(tx, reaction.reactionEventId);
+		}
+		await tx.update(sendQueue).set({ state: 'sent' }).where(eq(sendQueue.eventId, entry.eventId));
+	});
+	const message = reaction.kind === 'reaction' ? 'reaction sent' : 'reaction taken back';
+	deps.logger.info({ ...ids, messageId: reaction.messageId, outcome: 'sent' }, message);
+}
+
 // The entry ends, failed or unknown, from the state the pass left it in, with the notice that
 // answers it, in one transaction. An entry in another state was not this pass's to end.
 async function finishNotSent(
@@ -561,7 +720,11 @@ async function finishNotSent(
 ): Promise<void> {
 	const { outcome, reason, ids, notifies } = notSent;
 	const { state, level } = ENDINGS[outcome];
-	const notice = notSent.notice ?? ENDINGS[outcome].notice;
+	// A reaction's notice answers the event it annotates, whatever stopped it.
+	const notice =
+		entry.kind === 'message'
+			? (notSent.notice ?? ENDINGS[outcome].notice)
+			: REACTION_NOTICES[entry.kind];
 	const ended = await deps.database.db.transaction(async (tx) => {
 		const updated = await tx
 			.update(sendQueue)
@@ -574,7 +737,7 @@ async function finishNotSent(
 				kind: 'notice',
 				roomId: entry.roomId,
 				notice,
-				inReplyTo: entry.eventId
+				inReplyTo: entry.annotatedEventId ?? entry.eventId
 			};
 			await enqueueHomeserverAction(tx, action);
 		}
@@ -585,8 +748,18 @@ async function finishNotSent(
 		return;
 	}
 	if (notifies) deps.onNoticeQueued();
+	if (entry.kind !== 'message') {
+		// A reaction ending without a word, such as one taken back before its turn, is no failure.
+		deps.logger[notifies ? level : 'info']({ ...ids, outcome, reason }, 'reaction not sent');
+		return;
+	}
 	deps.metrics.messages.inc({ direction: TO_TEAMS, outcome });
 	deps.logger[level]({ ...ids, outcome, reason }, 'message not sent');
+}
+
+// A reaction that goes nowhere, and ends without a notice.
+function makeQuietEnd(reason: string, ids: LogIds): Preparation {
+	return { kind: 'not_sent', outcome: 'unsupported', reason, ids, notifies: false };
 }
 
 // The message waits for its next attempt within the retry bounds, counted from when it was

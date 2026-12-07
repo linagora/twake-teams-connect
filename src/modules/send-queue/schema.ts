@@ -8,11 +8,16 @@ export const SEND_STATES = ['pending', 'sending', 'sent', 'failed', 'unknown'] a
 
 export type SendState = (typeof SEND_STATES)[number];
 
-// Each Matrix message of a portal room the bridge sends to Teams, queued once, keyed by its event
-// id, in the transaction that applies its homeserver transaction. No message body: the text is
-// read again from the homeserver when it is sent. An entry turns sending before the call to Teams,
-// and is never sent again from there, unless Teams throttled the send or it stayed in the bridge:
-// Teams makes a new message of each send.
+// What an entry carries to Teams: a message, a reaction, or the taking back of one.
+export const SEND_KINDS = ['message', 'reaction', 'reaction_removal'] as const;
+
+export type SendKind = (typeof SEND_KINDS)[number];
+
+// Each Matrix message of a portal room the bridge sends to Teams, and each reaction set or taken
+// back there, queued once, keyed by its event id, in the transaction that applies its homeserver
+// transaction. No message body: the text is read again from the homeserver when it is sent. A
+// message's entry turns sending before the call to Teams, and is never sent again from there,
+// unless Teams throttled the send or it stayed in the bridge: Teams makes a new message of each send.
 export const sendQueue = pgTable(
 	'send_queue',
 	{
@@ -23,6 +28,9 @@ export const sendQueue = pgTable(
 		teamsChatId: text('teams_chat_id')
 			.notNull()
 			.references(() => portalRooms.teamsChatId, { onDelete: 'cascade' }),
+		kind: text('kind', { enum: SEND_KINDS }).notNull().default('message'),
+		// For a reaction, or its taking back, the event it annotates, which its notices answer.
+		annotatedEventId: text('annotated_event_id'),
 		sender: text('sender').notNull(),
 		state: text('state', { enum: SEND_STATES }).notNull().default('pending'),
 		attempts: integer('attempts').notNull().default(0),

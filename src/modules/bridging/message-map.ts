@@ -2,7 +2,10 @@ import { createHash } from 'node:crypto';
 import { and, eq, inArray } from 'drizzle-orm';
 
 import type { DatabaseHandle, DatabaseTransaction } from '../../infra/db.js';
-import { messageMappings, relayedImages, type MessageDirection } from './schema.js';
+import { messageMappings, relayedImages, sentReactions, type MessageDirection } from './schema.js';
+
+// A reaction the bridge set in Teams for an internal user, by its event.
+export type RecordedReaction = typeof sentReactions.$inferSelect;
 
 // An image or a file of a Teams message the bridge handled, and the event it became, or null when
 // it did not cross. A file keeps the images' table, under a key of its own.
@@ -129,4 +132,29 @@ export async function fetchFirstMappedEventId(
 		if (eventId !== undefined) return eventId;
 	}
 	return null;
+}
+
+// The reaction the bridge set in Teams as the event; null when it set none.
+export async function fetchSentReaction(
+	database: DatabaseHandle,
+	eventId: string
+): Promise<RecordedReaction | null> {
+	const [sent] = await database.db
+		.select()
+		.from(sentReactions)
+		.where(eq(sentReactions.eventId, eventId));
+	return sent ?? null;
+}
+
+// Records a reaction set in Teams, with its send queue entry's state.
+export async function saveSentReaction(
+	tx: DatabaseTransaction,
+	reaction: typeof sentReactions.$inferInsert
+): Promise<void> {
+	await tx.insert(sentReactions).values(reaction).onConflictDoNothing();
+}
+
+// Forgets a reaction taken back in Teams, with its send queue entry's state.
+export async function deleteSentReaction(tx: DatabaseTransaction, eventId: string): Promise<void> {
+	await tx.delete(sentReactions).where(eq(sentReactions.eventId, eventId));
 }
