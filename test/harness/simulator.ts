@@ -1,8 +1,10 @@
 import { z } from 'zod';
 
+import type { CallingOperation, ScriptedFault } from '../../src/product/simulator/microsoft.js';
+
 // The simulator's control surface, as tests play Microsoft: tenants' accounts, health, the tokens
-// it issued, Graph's subscriptions with their notifications and lifecycle events, and Teams chats
-// with their messages.
+// it issued, Graph's subscriptions with their notifications and lifecycle events, Teams chats with
+// their messages, and the faults calls meet on their way.
 
 export type TeamsUserType = 'Member' | 'Guest';
 
@@ -168,6 +170,17 @@ export class SimulatorControl {
 	// How long Microsoft takes to answer the bridge's calls.
 	async setDelay(ms: number): Promise<void> {
 		await this.#send('PUT', '/_control/delay', { ms });
+	}
+
+	// The faults the next calls of an operation meet on their way to Microsoft, one per call.
+	async scriptFaults(operation: CallingOperation, faults: readonly ScriptedFault[]): Promise<void> {
+		await this.#send('POST', '/_control/faults', { operation, faults });
+	}
+
+	// Drops the faults no call met, so that none befalls a later test.
+	async clearFaults(): Promise<void> {
+		const response = await fetch(`${this.#url}/_control/faults`, { method: 'DELETE' });
+		if (!response.ok) throw new Error(`DELETE /_control/faults answered ${response.status}`);
 	}
 
 	async listIssuedTokens(): Promise<string[]> {

@@ -62,7 +62,11 @@ async function start(config: Config, logger: Logger): Promise<void> {
 	const botRooms = new BridgeBotRooms(gateway);
 	const bridgingDeps = { ...subscriptionCalls, database, gateway, ghosts, botRooms, stuckAfterMs };
 	const inboxWorker = makeInboxWorker(bridgingDeps);
-	const sendQueueWorker = makeSendQueueWorker(bridgingDeps);
+	const sendQueueWorker = makeSendQueueWorker({
+		...bridgingDeps,
+		retries: config.retries,
+		onNoticeQueued: () => relay.wake()
+	});
 	const chatRequestWorker = makeChatRequestWorker({
 		...bridgingDeps,
 		onNoticeQueued: () => relay.wake()

@@ -136,6 +136,11 @@ export class SimulatedMicrosoft {
 		return this.#faults.get(operation)?.shift() ?? null;
 	}
 
+	// No call meets a fault any more, so that one a test left behind befalls no later test.
+	clearFaults(): void {
+		this.#faults.clear();
+	}
+
 	findTenant(tenantId: string): SimulatedTenant | null {
 		return this.#tenants.get(tenantId) ?? null;
 	}

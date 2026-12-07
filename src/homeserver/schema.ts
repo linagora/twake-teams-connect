@@ -18,7 +18,8 @@ export const homeserverTransactions = pgTable('homeserver_transactions', {
 });
 
 // The calls to the homeserver that applied transactions decided, run in id order by the relay.
-// A notice keeps its key and parameters, rendered from the catalogue when it is sent.
+// A notice keeps its key and parameters, rendered from the catalogue when it is sent, and the
+// event it answers, if any.
 export const homeserverOutbox = pgTable(
 	'homeserver_outbox',
 	{
@@ -26,6 +27,7 @@ export const homeserverOutbox = pgTable(
 		kind: text('kind', { enum: ['join', 'leave', 'notice'] }).notNull(),
 		roomId: text('room_id').notNull(),
 		notice: jsonb('notice'),
+		inReplyTo: text('in_reply_to'),
 		matrixTransactionId: uuid('matrix_transaction_id').notNull().defaultRandom(),
 		state: text('state', { enum: ['pending', 'done', 'failed'] })
 			.notNull()

@@ -47,7 +47,11 @@ const noticeSchema = z.discriminatedUnion('kind', [
 	// The address the user gave: a display name never waits in the database.
 	z.object({ kind: z.literal('chatOpened'), email: z.string() }),
 	z.object({ kind: z.literal('chatUnsupported'), email: z.string() }),
-	z.object({ kind: z.literal('chatFailed'), email: z.string() })
+	z.object({ kind: z.literal('chatFailed'), email: z.string() }),
+	// In reply to a message of a portal room that did not reach Teams, or may have.
+	z.object({ kind: z.literal('sendFailed') }),
+	z.object({ kind: z.literal('sendUnsupported') }),
+	z.object({ kind: z.literal('sendUnknown') })
 ]);
 
 export type Notice = z.infer<typeof noticeSchema>;
@@ -112,6 +116,12 @@ export function renderNotice(notice: Notice): string {
 			return `La passerelle ne peut pas ouvrir de discussion Teams avec ${notice.email} depuis Twake Chat : demandez à cette personne de vous écrire depuis Teams, la discussion apparaîtra alors ici.`;
 		case 'chatFailed':
 			return `La passerelle n’a pas pu ouvrir la discussion Teams avec ${notice.email} : réessayez plus tard.`;
+		case 'sendFailed':
+			return 'Ce message n’a pas pu être envoyé dans Teams.';
+		case 'sendUnsupported':
+			return 'Ce message n’a pas été envoyé : votre compte Teams ne permet pas à la passerelle d’envoyer des messages.';
+		case 'sendUnknown':
+			return 'Teams n’a pas confirmé ce message : vérifiez dans Teams s’il est arrivé. La passerelle ne le renvoie pas, pour ne pas le doubler.';
 	}
 }
 

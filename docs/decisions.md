@@ -130,3 +130,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: the maintainer, in a session with the agent on 2026-12-06; applied in [PR #85](https://github.com/linagora/twake-teams-connect/pull/85)
 - Why: #9's notices, and later #11's, answer in the portal room, from the bridge bot rather than from the Teams user's ghost.
 - Scope: the portal rooms (#9, #11); a 1:1 portal room then has three members, and its name, after the Teams user (#66), still tells the internal user who writes.
+
+## 2026-12-06, [Product] A message to Teams is tried 8 times within 10 minutes
+
+- Decision: a message to Teams whose send, or whose preparation, failed in a way that may pass later, a send Teams throttled included, is tried again after the wait Teams asked for in `Retry-After`, or an exponential backoff otherwise, at most 8 times, the last within 10 minutes of the message, both bounds being settings, and then ends with a notice in reply to it.
+- Decided by: the maintainer, in a session with the agent on 2026-12-06; applied in [PR #87](https://github.com/linagora/twake-teams-connect/pull/87)
+- Why: #9 asks that such a send be "retried, honouring `Retry-After` and backing off exponentially otherwise, within a configured number of attempts and total time. After the last attempt, a failure notice answers the event."
+- Scope: the send queue (#9), its attempts before the send included; the reads and the renewals follow with the same bounds.

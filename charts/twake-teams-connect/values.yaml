@@ -30,6 +30,8 @@ config:
   subscriptionLifetimeSeconds: ''
   subscriptionRenewalSeconds: ''
   workerStuckSeconds: ''
+  teamsRetryAttempts: ''
+  teamsRetrySeconds: ''
   shutdownDeadlineMs: ''
   sentryEnvironment: ''
 

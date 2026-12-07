@@ -53,10 +53,12 @@ export interface HomeserverGateway {
 	leaveRoom(roomId: string): Promise<HomeserverCallResult>;
 	// The ghost invites the bridge bot to a room it is in.
 	inviteBot(ghostUserId: string, roomId: string): Promise<HomeserverCallResult>;
+	// A notice that answers an event replies to it.
 	sendNotice(
 		roomId: string,
 		text: string,
-		matrixTransactionId: string
+		matrixTransactionId: string,
+		inReplyTo: string | null
 	): Promise<HomeserverCallResult>;
 	// Registers the ghost unless it exists, and gives it the display name, which the homeserver may
 	// refuse for good.
@@ -169,8 +171,17 @@ export function makeHomeserverGateway(config: Config): HomeserverGateway {
 		leaveRoom: (roomId) => call('POST', `${room(roomId)}/leave`, {}),
 		inviteBot: (ghostUserId, roomId) =>
 			call('POST', `${room(roomId)}/invite`, { user_id: appservice.botUserId }, ghostUserId),
-		sendNotice: (roomId, text, matrixTransactionId) =>
-			call('PUT', send(roomId, matrixTransactionId), { msgtype: 'm.notice', body: text }),
+		// A reply names its event in m.relates_to, without the fallback that quotes it, which the
+		// specification no longer asks for since v1.13 (Rich replies, matrix-org/matrix-spec
+		// 974b0b7, read 2026-12-06).
+		sendNotice: (roomId, text, matrixTransactionId, inReplyTo) =>
+			call('PUT', send(roomId, matrixTransactionId), {
+				msgtype: 'm.notice',
+				body: text,
+				...(inReplyTo === null
+					? {}
+					: { 'm.relates_to': { 'm.in_reply_to': { event_id: inReplyTo } } })
+			}),
 		ensureGhost: async (ghostUserId, displayName) => {
 			const registered = await ensureRegistered(ghostUserId);
 			if (!registered.ok) return registered;
