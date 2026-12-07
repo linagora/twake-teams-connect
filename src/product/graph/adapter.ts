@@ -12,7 +12,8 @@ import {
 	type ListedMessage,
 	type Subscription,
 	type TeamsAdapter,
-	type TeamsMessage
+	type TeamsMessage,
+	type TeamsUser
 } from '../port.js';
 import {
 	AUTHORITY_URL,
@@ -463,14 +464,18 @@ function normalizeMessage(
 	access: LinkAccess
 ): TeamsMessage {
 	const { id, from, body, attachments, eventDetail, createdDateTime } = message;
-	const user = from?.user ?? null;
+	// Without the tenant of a user, a message or a reaction is taken to come from the tenant the
+	// link reads it in.
+	const toTeamsUser = (
+		user: { readonly id: string; readonly tenantId?: string | null | undefined } | null | undefined
+	): TeamsUser | null =>
+		user === null || user === undefined
+			? null
+			: { tenantId: user.tenantId ?? access.tenantId, teamsUserId: user.id };
 	return {
 		id,
 		chatId,
-		// Without the tenant of its sender, a message is taken to come from the tenant the link
-		// reads it in.
-		sender:
-			user === null ? null : { tenantId: user.tenantId ?? access.tenantId, teamsUserId: user.id },
+		sender: toTeamsUser(from?.user),
 		isSystemEvent: eventDetail !== null && eventDetail !== undefined,
 		body,
 		images: getHostedImages(body),

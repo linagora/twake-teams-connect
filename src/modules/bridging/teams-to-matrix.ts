@@ -233,8 +233,7 @@ async function decide(
 	chat: ChatMembers
 ): Promise<Decision> {
 	const linked = await fetchMemberLinks(deps, chat.members);
-	const isLinked = (member: TeamsUser): boolean =>
-		linked.some((link) => isSameTeamsUser(link, member));
+	const isLinked = makeIsLinked(linked);
 	const unlinked = chat.members.filter((member) => !isLinked(member));
 	const [recipient] = linked;
 	if (recipient === undefined || unlinked.length === 0)
@@ -434,10 +433,15 @@ function toImageMessage(
 	};
 }
 
-// The links of the chat's members, checked on every message.
+// Whether a Teams user is the account of one of the links.
+function makeIsLinked(linked: readonly LinkRow[]): (user: TeamsUser) => boolean {
+	return (user) => linked.some((link) => isSameTeamsUser(link, user));
+}
+
+// The links of Teams users, the chat's members or those who reacted, checked on every message.
 async function fetchMemberLinks(
 	deps: TeamsToMatrixDeps,
-	members: readonly ChatMember[]
+	members: readonly TeamsUser[]
 ): Promise<LinkRow[]> {
 	if (members.length === 0) return [];
 	return deps.database.db

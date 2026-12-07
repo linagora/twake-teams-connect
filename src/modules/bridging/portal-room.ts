@@ -27,6 +27,18 @@ export type EnsuredPortalRoom =
 	| { readonly ok: true; readonly ghost: Ghost; readonly roomId: string }
 	| { readonly ok: false; readonly step: 'ghost' | 'room'; readonly failure: HomeserverFailure };
 
+// The portal room of the Teams chat, or null when the bridge opened none.
+export async function fetchPortalRoomId(
+	database: DatabaseHandle,
+	teamsChatId: string
+): Promise<string | null> {
+	const [room] = await database.db
+		.select({ roomId: portalRooms.roomId })
+		.from(portalRooms)
+		.where(eq(portalRooms.teamsChatId, teamsChatId));
+	return room?.roomId ?? null;
+}
+
 // The portal room of a 1:1 between a linked internal user and a Teams user without a link, under
 // the chat's lock, which the caller holds: the Teams user's ghost, registered and named after
 // them, creates it once, carries their name in it, and brings the bridge bot in for its notices.
@@ -69,19 +81,15 @@ async function ensureRoom(
 	ghost: Ghost,
 	matrixUserId: string
 ): Promise<HomeserverIdResult> {
-	const { db } = deps.database;
-	const [existing] = await db
-		.select({ roomId: portalRooms.roomId })
-		.from(portalRooms)
-		.where(eq(portalRooms.teamsChatId, chatId));
-	if (existing !== undefined) return { ok: true, value: existing.roomId };
+	const existing = await fetchPortalRoomId(deps.database, chatId);
+	if (existing !== null) return { ok: true, value: existing };
 	const created = await deps.gateway.createDirectRoom(
 		ghost.userId,
 		matrixUserId,
 		ghost.displayName
 	);
 	if (created.ok) {
-		await db
+		await deps.database.db
 			.insert(portalRooms)
 			.values({ teamsChatId: chatId, roomId: created.value, chatType: 'oneOnOne' });
 	}

@@ -11,7 +11,12 @@ export type HandledImage = typeof relayedImages.$inferInsert;
 // The key of an image among its message's: a digest of its hosted content's id, which holds where
 // Teams keeps the image, so that neither the database nor a transaction id holds that place.
 export function makeImageKey(imageId: string): string {
-	return createHash('sha256').update(imageId).digest('base64url').slice(0, 22);
+	return computeDigest(imageId);
+}
+
+// A short digest that stands for a value the database and transaction ids must not hold as it is.
+export function computeDigest(value: string): string {
+	return createHash('sha256').update(value).digest('base64url').slice(0, 22);
 }
 
 // Stores the images a handling of the message showed or announced, with its inbox entry's state.

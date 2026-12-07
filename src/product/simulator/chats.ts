@@ -233,26 +233,16 @@ export class SimulatedChats {
 		html: string,
 		images: readonly PastedImage[] = []
 	): Promise<PostedMessage | null> {
-		const chat = this.#chats.get(chatId);
-		const messages = this.#messages.get(chatId);
-		const index = messages?.findIndex((message) => message.id === messageId) ?? -1;
-		const message = messages?.[index];
-		if (chat === undefined || messages === undefined || message === undefined) return null;
 		// A reply keeps its quotes, in its attachments and its body alike.
-		const content = makeQuoteTags(message.attachments) + html;
-		const updated: SimulatedMessage = {
+		return this.#replaceMessage(chatId, messageId, (message) => ({
 			...message,
-			...hostImages(chatId, messageId, { contentType: 'html', content }, images),
-			lastModifiedAt: new Date()
-		};
-		messages[index] = updated;
-		const deliveries = await this.#graph.notifyMessage(
-			chat.memberIds,
-			chatId,
-			messageId,
-			'updated'
-		);
-		return { message: updated, deliveries };
+			...hostImages(
+				chatId,
+				messageId,
+				{ contentType: 'html', content: makeQuoteTags(message.attachments) + html },
+				images
+			)
+		}));
 	}
 
 	async postSystemEvent(chatId: string, eventDetail: string): Promise<PostedMessage | null> {
@@ -461,6 +451,28 @@ export class SimulatedChats {
 			}
 		}
 		return null;
+	}
+
+	// Replaces a message of the chat, moves its lastModifiedAt and notifies it as updated.
+	async #replaceMessage(
+		chatId: string,
+		messageId: string,
+		change: (message: SimulatedMessage) => SimulatedMessage
+	): Promise<PostedMessage | null> {
+		const chat = this.#chats.get(chatId);
+		const messages = this.#messages.get(chatId);
+		const index = messages?.findIndex((message) => message.id === messageId) ?? -1;
+		const message = messages?.[index];
+		if (chat === undefined || messages === undefined || message === undefined) return null;
+		const updated: SimulatedMessage = { ...change(message), lastModifiedAt: new Date() };
+		messages[index] = updated;
+		const deliveries = await this.#graph.notifyMessage(
+			chat.memberIds,
+			chatId,
+			messageId,
+			'updated'
+		);
+		return { message: updated, deliveries };
 	}
 
 	#findMessage(chatId: string, messageId: string): SimulatedMessage | null {
