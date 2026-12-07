@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 
 import type { DatabaseHandle, DatabaseTransaction } from '../../infra/db.js';
 import { messageMappings, relayedImages, type MessageDirection } from './schema.js';
@@ -73,4 +73,29 @@ export async function findMappedDirection(
 			)
 		);
 	return mapped?.direction ?? null;
+}
+
+// The event of the first of the messages, in their order, that the bridge carried either way; null
+// when it carried none of them.
+export async function fetchFirstMappedEventId(
+	database: DatabaseHandle,
+	teamsChatId: string,
+	teamsMessageIds: readonly string[]
+): Promise<string | null> {
+	if (teamsMessageIds.length === 0) return null;
+	const rows = await database.db
+		.select({ teamsMessageId: messageMappings.teamsMessageId, eventId: messageMappings.eventId })
+		.from(messageMappings)
+		.where(
+			and(
+				eq(messageMappings.teamsChatId, teamsChatId),
+				inArray(messageMappings.teamsMessageId, [...teamsMessageIds])
+			)
+		);
+	const events = new Map(rows.map(({ teamsMessageId, eventId }) => [teamsMessageId, eventId]));
+	for (const teamsMessageId of teamsMessageIds) {
+		const eventId = events.get(teamsMessageId);
+		if (eventId !== undefined) return eventId;
+	}
+	return null;
 }
