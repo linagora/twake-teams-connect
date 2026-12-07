@@ -1,0 +1,1 @@
+ALTER TABLE "inbox" ADD COLUMN "teams_failed_at" timestamp with time zone;

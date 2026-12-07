@@ -40,20 +40,25 @@ export function isTemporary(failure: AdapterFailure): boolean {
 }
 
 // The next attempt comes after the wait Teams asked for, or an exponential backoff, within the
-// retry bounds: as many attempts as the settings allow, the last within their time of the message.
-// The bound on time compares the bridge's clock with a time the database stamped, which may differ
-// by seconds on a bound of minutes.
+// retry bounds: as many attempts as the settings allow, the last within their time of the start,
+// when the message was queued or its first call failed. The bound on time compares the bridge's
+// clock with a time the database stamped, which may differ by seconds on a bound of minutes.
 export function computeNextAttempt(
 	settings: RetrySettings,
 	attemptsBefore: number,
-	messageAt: Date,
+	start: Date,
 	cause: TemporaryFailure
 ): NextAttempt {
 	const attempts = attemptsBefore + 1;
 	const delayMs = cause.call?.retryAfterMs ?? computeBackoffMs(attemptsBefore, MAX_BACKOFF_MS);
 	const isPastBounds =
-		attempts >= settings.maxAttempts || Date.now() + delayMs > messageAt.getTime() + settings.maxMs;
+		attempts >= settings.maxAttempts || Date.now() + delayMs > start.getTime() + settings.maxMs;
 	return { attempts, delayMs: isPastBounds ? null : delayMs };
+}
+
+// The backoff before the next attempt of a failure that has no bound, the homeserver's.
+export function computeUnboundedDelayMs(attemptsBefore: number): number {
+	return computeBackoffMs(attemptsBefore, MAX_BACKOFF_MS);
 }
 
 // A call Teams throttled counts by operation, where Teams answered, whatever comes of it after; a

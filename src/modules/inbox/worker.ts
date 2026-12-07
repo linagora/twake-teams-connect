@@ -1,18 +1,19 @@
 import { and, eq, lte, sql } from 'drizzle-orm';
 
+import type { RetrySettings } from '../../config.js';
 import { reportError, type LogIds } from '../../infra/errors.js';
 import { withLogContext } from '../../infra/logger.js';
 import type { Metrics } from '../../infra/metrics.js';
-import {
-	computeBackoffMs,
-	handleDueEntries,
-	makePassDeadline,
-	makeWorker,
-	type Worker
-} from '../../infra/worker.js';
+import { handleDueEntries, makePassDeadline, makeWorker, type Worker } from '../../infra/worker.js';
 import { withChatLock } from '../bridging/chat-lock.js';
 import { makeTeamsCorrelationId } from '../bridging/correlation.js';
 import { saveMessageMapping, type MappedMessage } from '../bridging/message-map.js';
+import {
+	computeNextAttempt,
+	computeUnboundedDelayMs,
+	countRetry,
+	type TemporaryFailure
+} from '../bridging/retry.js';
 import type { MessageDirection } from '../bridging/schema.js';
 import {
 	bridgeNotifiedMessage,
@@ -26,8 +27,6 @@ import { inbox } from './schema.js';
 const INBOX_LOCK = 'twake-teams-connect:inbox-worker';
 const BATCH_SIZE = 50;
 const POLL_INTERVAL_MS = 1_000;
-// The longest a notification that could not be handled waits for its next attempt.
-const MAX_BACKOFF_MS = 60_000;
 // The outcomes that tell what became of a new Teams message; the others, that it was not one to
 // carry.
 const MESSAGE_OUTCOMES: ReadonlySet<NotificationOutcome> = new Set([
@@ -39,6 +38,7 @@ const MESSAGE_OUTCOMES: ReadonlySet<NotificationOutcome> = new Set([
 export interface InboxWorkerDeps extends TeamsToMatrixDeps {
 	readonly metrics: Metrics;
 	readonly stuckAfterMs: number;
+	readonly retries: RetrySettings;
 }
 
 interface InboxEntry {
@@ -48,12 +48,13 @@ interface InboxEntry {
 	readonly chatId: string | null;
 	readonly messageId: string | null;
 	readonly attempts: number;
+	readonly teamsFailedAt: Date | null;
 }
 
 // Takes the notifications from the inbox, each chat's in the order they came: the next one of a
 // chat waits until the one before is handled, so that its messages show in their Teams order. A
-// notification that could not be handled waits for its next attempt, with an exponential backoff,
-// and holds back the rest of its chat meanwhile. Nothing reads Teams but a notification.
+// notification that could not be handled waits for its next attempt, and holds back the rest of
+// its chat meanwhile. Nothing reads Teams but a notification.
 export function makeInboxWorker(deps: InboxWorkerDeps): Worker {
 	return makeWorker({
 		database: deps.database,
@@ -87,6 +88,7 @@ async function fetchDueChatHeads(deps: InboxWorkerDeps): Promise<InboxEntry[]> {
 			chatId: inbox.chatId,
 			messageId: inbox.messageId,
 			attempts: inbox.attempts,
+			teamsFailedAt: inbox.teamsFailedAt,
 			nextAttemptAt: inbox.nextAttemptAt
 		})
 		.from(inbox)
@@ -100,7 +102,8 @@ async function fetchDueChatHeads(deps: InboxWorkerDeps): Promise<InboxEntry[]> {
 			event: heads.event,
 			chatId: heads.chatId,
 			messageId: heads.messageId,
-			attempts: heads.attempts
+			attempts: heads.attempts,
+			teamsFailedAt: heads.teamsFailedAt
 		})
 		.from(heads)
 		.where(lte(heads.nextAttemptAt, sql`now()`))
@@ -130,7 +133,7 @@ async function handleEntry(
 					accesses
 				);
 				if (handling.kind === 'postponed') {
-					await postpone(deps, entry, handling.reason, { ...ids, ...handling.ids });
+					await postpone(deps, entry, handling.cause, { ...ids, ...handling.ids });
 				} else {
 					await finish(deps, entry, handling.outcome, handling.relayed, {
 						...ids,
@@ -140,7 +143,7 @@ async function handleEntry(
 			});
 		} catch (error: unknown) {
 			reportError(deps.logger, error, ids, 'notification handling failed');
-			await postpone(deps, entry, 'error', ids);
+			await postpone(deps, entry, { reason: 'error', call: null }, ids);
 		}
 	});
 }
@@ -171,18 +174,32 @@ async function finish(
 	}
 }
 
+// A call to Teams that may pass later goes again within the retry bounds, counted from its first
+// failure, past which the notification ends failed, logged with its ids and counted, for a later
+// catch-up to read its message again (#8, #9). A homeserver that does not answer, or an error of
+// the bridge's, has no bound: a homeserver's restart must not lose the messages that wait on it.
 async function postpone(
 	deps: InboxWorkerDeps,
 	entry: InboxEntry,
-	reason: string,
+	cause: TemporaryFailure,
 	ids: LogIds
 ): Promise<void> {
-	const attempts = entry.attempts + 1;
-	const delayMs = computeBackoffMs(entry.attempts, MAX_BACKOFF_MS);
+	const { reason, call } = cause;
+	const teamsFailedAt = call === null ? entry.teamsFailedAt : (entry.teamsFailedAt ?? new Date());
+	const next =
+		teamsFailedAt === null
+			? { attempts: entry.attempts + 1, delayMs: computeUnboundedDelayMs(entry.attempts) }
+			: computeNextAttempt(deps.retries, entry.attempts, teamsFailedAt, cause);
+	const { attempts, delayMs } = next;
+	if (delayMs === null) {
+		await finish(deps, entry, 'failed', null, { ...ids, reason, attempts });
+		return;
+	}
 	await deps.database.db
 		.update(inbox)
-		.set({ attempts, nextAttemptAt: new Date(Date.now() + delayMs) })
+		.set({ attempts, nextAttemptAt: new Date(Date.now() + delayMs), teamsFailedAt })
 		.where(eq(inbox.id, entry.id));
+	countRetry(deps.metrics, call);
 	deps.logger.warn({ ...ids, reason, attempts, delayMs }, 'notification postponed');
 }
 

@@ -3,33 +3,64 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { hideIssuedTokens } from './harness/linking.js';
+import { parseLogLines, type LogLine } from './harness/log-guard.js';
 import { TestMatrixUser } from './harness/matrix-user.js';
 import { fetchMetric, fetchNotificationCount } from './harness/metrics.js';
 import {
 	addTeamsUser,
 	linkGuestWithSubscription,
 	waitForInvite,
-	waitForMessages
+	waitForMessages,
+	type TeamsUser
 } from './harness/portal-rooms.js';
 import { dumpDatabase } from './harness/postgres.js';
-import type { GraphRead } from './harness/simulator.js';
+import type { CreatedChat, GraphRead } from './harness/simulator.js';
 import { isLive, useStack, type Stack } from './harness/stack.js';
 import { SERVER_NAME } from './harness/synapse.js';
-import { waitUntil } from './harness/wait.js';
+import type { LinkedGuest } from './harness/subscriptions.js';
+import { waitForValue, waitUntil } from './harness/wait.js';
 
 // Short enough to wait for a stuck pass of the inbox worker.
 const STUCK_SECONDS = 1;
 // Three of the inbox worker's polls, one second apart.
 const THREE_POLLS_MS = 3_000;
+// Few enough attempts, one second then two apart, to wait for a read's last.
+const RETRY_ATTEMPTS = 3;
+
+// A 1:1 portal room the internal user joined, after the Teams user's first message.
+interface OpenRoom {
+	readonly guest: LinkedGuest;
+	readonly teamsUser: TeamsUser;
+	readonly chat: CreatedChat;
+	readonly roomId: string;
+	readonly ghostUserId: string;
+}
 
 describe('a 1:1 portal room', () => {
 	const stack = useStack({
-		internalUsers: ['alice', 'bob', 'carol', 'dave', 'erin', 'frank', 'gina', 'hugo', 'iris'],
-		env: { WORKER_STUCK_SECONDS: String(STUCK_SECONDS) }
+		internalUsers: [
+			'alice',
+			'bob',
+			'carol',
+			'dave',
+			'erin',
+			'frank',
+			'gina',
+			'hugo',
+			'iris',
+			'jack',
+			'kim'
+		],
+		env: {
+			WORKER_STUCK_SECONDS: String(STUCK_SECONDS),
+			TEAMS_RETRY_ATTEMPTS: String(RETRY_ATTEMPTS)
+		}
 	});
-	// The tokens the bridge's refreshes got join the canaries before the logs of a test are checked.
+	// The tokens the bridge's refreshes got join the canaries before the logs of a test are checked,
+	// and a fault a test left behind befalls no later test.
 	afterEach(async () => {
 		await hideIssuedTokens(stack());
+		await stack().simulator.clearFaults();
 	});
 
 	it('opens when a Teams user without a link writes to a linked internal user: their ghost invites them to a direct chat named after the Teams user, carries that name in the room, brings the bridge bot in, and posts the message there once, as plain text', async () => {
@@ -273,7 +304,99 @@ describe('a 1:1 portal room', () => {
 		expect(second).toBe(first);
 		expect(await ghost.fetchMessages(roomId, ghost.userId)).toHaveLength(1);
 	});
+
+	it('relays a message whose read Teams throttles once the wait Teams asks for is over, and counts the 429 and the retry', async () => {
+		const room = await openRoom(stack(), 'jack', 'Rita');
+		const { metricsUrl } = stack().bridge;
+		const before = await fetchReadRetryCounts(metricsUrl);
+		const text = stack().logGuard.makeCanary();
+		await stack().simulator.scriptFaults('readMessage', [
+			{ kind: 'rate_limited', retryAfterSeconds: 2 }
+		]);
+
+		const posted = await stack().simulator.postMessage(
+			room.chat.id,
+			room.teamsUser.id,
+			`<p>${text}</p>`
+		);
+		const relayed = await waitForValue(async () => {
+			const messages = await room.guest.user.matrix.fetchMessages(room.roomId, room.ghostUserId);
+			return messages.find(({ body }) => body === text) ?? null;
+		}, 'the second message in the portal room');
+		const postponed = await waitForLogLine(stack(), posted.messageId, 'notification postponed');
+
+		expect(relayed.body).toBe(text);
+		expect(postponed).toMatchObject({ reason: 'read RATE_LIMITED', attempts: 1, delayMs: 2_000 });
+		expect(await fetchReadRetryCounts(metricsUrl)).toEqual({
+			rateLimited: before.rateLimited + 1,
+			retries: before.retries + 1
+		});
+	});
+
+	it('marks failed, logs and counts a notification whose read meets a network error past the retry bounds', async () => {
+		const room = await openRoom(stack(), 'kim', 'Sam');
+		const { metricsUrl } = stack().bridge;
+		const failed = await fetchNotificationCount(metricsUrl, 'failed');
+		const unsent = Array.from({ length: RETRY_ATTEMPTS }, () => ({ kind: 'unsent' }) as const);
+		await stack().simulator.scriptFaults('readMessage', unsent);
+
+		const posted = await stack().simulator.postMessage(
+			room.chat.id,
+			room.teamsUser.id,
+			`<p>${stack().logGuard.makeCanary()}</p>`
+		);
+		const line = await waitForLogLine(stack(), posted.messageId, 'notification failed');
+
+		expect(line).toMatchObject({
+			outcome: 'failed',
+			reason: 'read TRANSIENT',
+			attempts: RETRY_ATTEMPTS
+		});
+		expect(await fetchNotificationCount(metricsUrl, 'failed')).toBe(failed + 1);
+		expect(await room.guest.user.matrix.fetchMessages(room.roomId, room.ghostUserId)).toHaveLength(
+			1
+		);
+	});
 });
+
+// A Teams user writes to the linked internal user, who joins the portal room their ghost opens:
+// the notifications of the chat's creation and of the first message are handled by then.
+async function openRoom(
+	stack: Stack,
+	internalUser: string,
+	teamsUserName: string
+): Promise<OpenRoom> {
+	const guest = await linkGuestWithSubscription(stack, internalUser);
+	const teamsUser = await addTeamsUser(stack, teamsUserName);
+	const chat = await stack.simulator.createChat('oneOnOne', [teamsUser.id, guest.teamsUserId]);
+	await stack.simulator.postMessage(chat.id, teamsUser.id, `<p>${stack.logGuard.makeCanary()}</p>`);
+	const invite = await waitForInvite(guest);
+	await guest.user.matrix.joinRoom(invite.roomId);
+	await waitForMessages(guest, invite);
+	return { guest, teamsUser, chat, roomId: invite.roomId, ghostUserId: invite.inviter };
+}
+
+// The bridge's log line with this message by the message's id, once it came.
+async function waitForLogLine(stack: Stack, messageId: string, message: string): Promise<LogLine> {
+	return waitForValue(
+		async () =>
+			parseLogLines(stack.bridge.process).find(
+				(line) => line['messageId'] === messageId && line['msg'] === message
+			) ?? null,
+		`the log line ${message}`
+	);
+}
+
+async function fetchReadRetryCounts(
+	metricsUrl: string
+): Promise<{ readonly rateLimited: number; readonly retries: number }> {
+	const labels = { operation: 'readMessage' };
+	return {
+		rateLimited:
+			(await fetchMetric(metricsUrl, 'teams_connect_teams_rate_limited_total', labels)) ?? 0,
+		retries: (await fetchMetric(metricsUrl, 'teams_connect_teams_retries_total', labels)) ?? 0
+	};
+}
 
 async function fetchReads(stack: Stack, chatId: string): Promise<GraphRead[]> {
 	return (await stack.simulator.listReads()).filter((read) => read.chatId === chatId);

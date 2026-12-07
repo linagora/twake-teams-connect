@@ -137,3 +137,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: the maintainer, in a session with the agent on 2026-12-06; applied in [PR #87](https://github.com/linagora/twake-teams-connect/pull/87)
 - Why: #9 asks that such a send be "retried, honouring `Retry-After` and backing off exponentially otherwise, within a configured number of attempts and total time. After the last attempt, a failure notice answers the event."
 - Scope: the send queue (#9), its attempts before the send included; the reads and the renewals follow with the same bounds.
+
+## 2026-12-07, [Architecture] A notification's bounds count from its first failure at Teams
+
+- Decision: a notification's read, listing or link refresh that may pass later is tried again within the sends' bounds counted from its first failed call to Teams, a call Teams refused fails the notification at once, and a homeserver that does not answer keeps the notification waiting without bound.
+- Decided by: agent (session, [PR #88](https://github.com/linagora/twake-teams-connect/pull/88)), to be confirmed by the maintainer
+- Why: Graph throttles most after an outage, when the backlog's notifications are already older than the bounds; a refusal would come again (`port.ts`); and #9 bounds the reads, not a homeserver's restart, which must lose no message while the catch-up of #8 does not exist.
+- Scope: the inbox worker (#9).

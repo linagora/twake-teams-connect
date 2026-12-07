@@ -33,7 +33,9 @@ export const inbox = pgTable(
 			.default('pending'),
 		attempts: integer('attempts').notNull().default(0),
 		nextAttemptAt: timestamp('next_attempt_at', { withTimezone: true }).notNull().defaultNow(),
-		receivedAt: timestamp('received_at', { withTimezone: true }).notNull().defaultNow()
+		receivedAt: timestamp('received_at', { withTimezone: true }).notNull().defaultNow(),
+		// When a call to Teams first failed for it, from which its retry bounds count.
+		teamsFailedAt: timestamp('teams_failed_at', { withTimezone: true })
 	},
 	(table) => [
 		index('inbox_pending')
