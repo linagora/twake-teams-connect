@@ -52,7 +52,7 @@ export async function ensurePortalRoom(
 	if (!named.ok) {
 		deps.logger.warn(makeFailureIds(named.failure, roomIds), 'ghost room name not set');
 	}
-	const botJoined = await deps.botRooms.ensureBotIn(ghost, room.value);
+	const botJoined = await deps.botRooms.ensureBotIn(ghost.userId, room.value);
 	if (!botJoined.ok) {
 		deps.logger.warn(makeFailureIds(botJoined.failure, roomIds), 'bridge bot not in portal room');
 	}
