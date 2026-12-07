@@ -181,14 +181,30 @@ export interface MessageBody {
 	readonly content: string;
 }
 
-// A chat message as Teams stores it. A system event, such as a chat's creation or a member added,
-// comes like a message, without a sender and with an eventDetail (feasibility study, §8.4).
+// An image pasted in a message, which Teams hosts: the id the bridge reads it by, and the size the
+// message shows it at, when its body gives one.
+export interface MessageImage {
+	readonly id: string;
+	readonly width: number | null;
+	readonly height: number | null;
+}
+
+// An image's bytes, with the media type Teams serves them as.
+export interface ImageContent {
+	readonly bytes: Uint8Array;
+	readonly contentType: string;
+}
+
+// A chat message as Teams stores it, with the images pasted in it. A system event, such as a
+// chat's creation or a member added, comes like a message, without a sender and with an
+// eventDetail (feasibility study, §8.4).
 export interface TeamsMessage {
 	readonly id: string;
 	readonly chatId: string;
 	readonly sender: TeamsUser | null;
 	readonly isSystemEvent: boolean;
 	readonly body: MessageBody;
+	readonly images: readonly MessageImage[];
 }
 
 // The id Teams gave a message the bridge sent. Graph notifies that message too (feasibility study,
@@ -275,6 +291,14 @@ export interface TeamsAdapter {
 		chatId: string,
 		messageId: string
 	): Promise<AdapterResult<TeamsMessage>>;
+	// receiveEvents: an image of the message, read as readMessage reads the message. Graph serves a
+	// chat's images at a limited rate, which the adapter keeps to.
+	readImage(
+		access: LinkAccess,
+		chatId: string,
+		messageId: string,
+		imageId: string
+	): Promise<AdapterResult<ImageContent>>;
 	listMembers(access: LinkAccess, chatId: string): Promise<AdapterResult<ChatMembers>>;
 	// receiveEvents: the catch-up read, when notifications may have been lost (#8) and when a link
 	// starts (#38). The link's chats, of any type, whose last message came after the date, newest

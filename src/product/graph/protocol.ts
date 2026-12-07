@@ -1,8 +1,11 @@
+import { Parser } from 'htmlparser2';
+
 import {
 	CHANGE_TYPES,
 	type AdapterResult,
 	type LinkAccess,
 	type MessageBody,
+	type MessageImage,
 	type NotificationUrls,
 	type ResolvedIdentity,
 	type SubscriptionRequest,
@@ -11,6 +14,70 @@ import {
 
 // What the bridge sends Graph and how it reads Graph's statuses, which the simulator plays as Graph
 // does: both adapters build their requests and map their failures here.
+
+// Graph serves a hosted content's bytes "1 rps per chat", with "a sustained limit of approximately
+// 83 percent of the listed value" over a longer window (Throttling limits, updated 2026-11-19, read
+// 2026-12-06: docs/research/2026-12-06-media-both-ways.md, A.2): an adapter keeps a chat's image
+// reads 1.2 seconds apart.
+export const IMAGE_READ_SPACING_MS = 1_200;
+
+// The address Graph gives an image it hosts in a message, in the message's body: the $value of the
+// message's hosted content (List messages in a chat, updated 2025-07-23, read 2026-12-06: the media
+// note, A.1).
+export function makeHostedContentUrl(chatId: string, messageId: string, imageId: string): string {
+	return `https://graph.microsoft.com/v1.0/chats/${chatId}/messages/${messageId}/hostedContents/${imageId}/$value`;
+}
+
+const GRAPH_HOST = 'graph.microsoft.com';
+const HOSTED_CONTENT_PATH =
+	/^\/(?:v1\.0|beta)\/chats\/[^/]+\/messages\/[^/]+\/hostedContents\/([^/]+)\/\$value$/;
+
+// The images Teams hosts in a message, in the order its body shows them: each is an img whose src
+// is its hosted content's $value at Graph, beside an empty attachments (the media note, A.1). An img
+// of another source, such as a picture of another site, is not one, nor is a custom emoji, which
+// Teams holds in the same store but writes as a customemoji element.
+export function getHostedImages(body: MessageBody): MessageImage[] {
+	if (body.contentType !== 'html') return [];
+	const images: MessageImage[] = [];
+	const parser = new Parser(
+		{
+			onopentag: (name, attributes) => {
+				if (name !== 'img') return;
+				const id = readHostedContentId(attributes['src']);
+				if (id === null || images.some((image) => image.id === id)) return;
+				images.push({
+					id,
+					width: parseDimension(attributes['width']),
+					height: parseDimension(attributes['height'])
+				});
+			}
+		},
+		{ decodeEntities: true, recognizeSelfClosing: true }
+	);
+	parser.write(body.content);
+	parser.end();
+	return images;
+}
+
+function readHostedContentId(src: string | undefined): string | null {
+	if (src === undefined || !URL.canParse(src)) return null;
+	const url = new URL(src);
+	if (url.protocol !== 'https:' || url.hostname !== GRAPH_HOST) return null;
+	const segment = HOSTED_CONTENT_PATH.exec(url.pathname)?.[1];
+	if (segment === undefined) return null;
+	try {
+		return decodeURIComponent(segment);
+	} catch {
+		return null;
+	}
+}
+
+// The width or height an img's attribute gives, in pixels.
+function parseDimension(value: string | undefined): number | null {
+	if (value === undefined || !/^\d+$/.test(value)) return null;
+	const pixels = Number(value);
+	return pixels > 0 ? pixels : null;
+}
 
 // The body of a message the bridge sends, as Graph receives it: plain text, which Graph gives
 // back as sent (contract run against Graph, 2026-12-06).

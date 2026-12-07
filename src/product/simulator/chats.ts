@@ -1,12 +1,43 @@
 import { randomBytes } from 'node:crypto';
 
-import { GRAPH_USERS_URL, type ChatCreation, type CreationRole } from '../graph/protocol.js';
+import { escapeHtml } from '../../infra/html.js';
+import {
+	GRAPH_USERS_URL,
+	makeHostedContentUrl,
+	type ChatCreation,
+	type CreationRole
+} from '../graph/protocol.js';
 import type { ChatType, MessageBody, Period } from '../port.js';
 import type { Delivery, GraphAnswer, SimulatedGraph } from './graph.js';
 import type { SimulatedMicrosoft, SimulatedUser } from './microsoft.js';
 
 // Graph gives a system event no sender, and this body (feasibility study, §8.4).
 const SYSTEM_EVENT_BODY: MessageBody = { contentType: 'html', content: '<systemEventMessage/>' };
+
+// Graph serves a chat's hosted contents "1 rps per chat" (docs/research/2026-12-06-media-both-ways.md,
+// A.2).
+const IMAGE_READ_LIMIT_MS = 1_000;
+
+// An image a member pastes in a message, which the simulator hosts as Teams does.
+export interface PastedImage {
+	// The hosted content's id, or null for the simulator to make one up.
+	readonly id: string | null;
+	readonly contentType: string;
+	readonly bytes: Uint8Array;
+	readonly width: number | null;
+	readonly height: number | null;
+	// Whether Graph serves it. Developers reported a 400, "Provided hosted content identifier is
+	// invalid", for a sticker and for an image Teams holds outside its store (Q&A posts of 2025-03-26
+	// and 2025-04-22, read 2026-12-06: the media note, A.1, item 3), a claim no run has checked yet.
+	readonly isReadable: boolean;
+}
+
+export interface SimulatedHostedContent {
+	readonly id: string;
+	readonly contentType: string;
+	readonly bytes: Uint8Array;
+	readonly isReadable: boolean;
+}
 
 export interface SimulatedChat {
 	readonly id: string;
@@ -26,6 +57,8 @@ export interface SimulatedMessage {
 	readonly chatId: string;
 	readonly from: SimulatedSender | null;
 	readonly body: MessageBody;
+	// The images the body shows, which Graph serves apart.
+	readonly hostedContents: readonly SimulatedHostedContent[];
 	// What a system event reports, such as membersAddedEventMessageDetail; null for a message.
 	readonly eventDetail: string | null;
 	readonly createdAt: Date;
@@ -57,7 +90,8 @@ export interface ChatWithMembers {
 // bridge reads only what a notification names, or catches up when it may have lost some. Listing
 // a user's chats names no chat.
 export interface SimulatedRead {
-	readonly operation: 'readMessage' | 'listMembers' | 'listChatsSince' | 'listMessagesModified';
+	readonly operation:
+		'readMessage' | 'readImage' | 'listMembers' | 'listChatsSince' | 'listMessagesModified';
 	readonly chatId: string | null;
 	readonly messageId: string | null;
 }
@@ -70,6 +104,8 @@ export class SimulatedChats {
 	readonly #chats = new Map<string, SimulatedChat>();
 	readonly #messages = new Map<string, SimulatedMessage[]>();
 	readonly #reads: SimulatedRead[] = [];
+	// When each chat's images were last read.
+	readonly #imageReads = new Map<string, number>();
 	#lastMessageId = 0;
 
 	constructor(microsoft: SimulatedMicrosoft, graph: SimulatedGraph) {
@@ -142,12 +178,17 @@ export class SimulatedChats {
 		return created === null ? { status: 400 } : { status: 201, value: created.chat };
 	}
 
-	// A member writes, as the Teams client does: in HTML.
-	async postMessage(chatId: string, senderId: string, html: string): Promise<PostedMessage | null> {
+	// A member writes, as the Teams client does: in HTML, followed by the images pasted in it.
+	async postMessage(
+		chatId: string,
+		senderId: string,
+		html: string,
+		images: readonly PastedImage[] = []
+	): Promise<PostedMessage | null> {
 		const chat = this.#chats.get(chatId);
 		const sender = this.#microsoft.findUserById(senderId);
 		if (chat === undefined || sender === null || !chat.memberIds.includes(senderId)) return null;
-		return this.#post(chat, toSender(sender), { contentType: 'html', content: html }, null);
+		return this.#post(chat, toSender(sender), { contentType: 'html', content: html }, null, images);
 	}
 
 	async postSystemEvent(chatId: string, eventDetail: string): Promise<PostedMessage | null> {
@@ -185,6 +226,29 @@ export class SimulatedChats {
 		if (!('chat' in found)) return found;
 		const message = this.#findMessage(chatId, messageId);
 		return message === null ? { status: 404 } : { status: 200, value: message };
+	}
+
+	// GET /chats/{chat-id}/messages/{message-id}/hostedContents/{id}/$value, for a member of the
+	// chat: a read that comes sooner than Graph's limit after the chat's last one gets 429.
+	async readHostedContent(
+		accessToken: string,
+		chatId: string,
+		messageId: string,
+		imageId: string
+	): Promise<GraphAnswer<SimulatedHostedContent>> {
+		await this.#microsoft.waitToAnswer();
+		this.#reads.push({ operation: 'readImage', chatId, messageId });
+		const found = this.#findAccountInChat(accessToken, chatId);
+		if (!('chat' in found)) return found;
+		const now = Date.now();
+		const lastRead = this.#imageReads.get(chatId);
+		this.#imageReads.set(chatId, now);
+		if (lastRead !== undefined && now - lastRead < IMAGE_READ_LIMIT_MS) return { status: 429 };
+		const content = this.#findMessage(chatId, messageId)?.hostedContents.find(
+			({ id }) => id === imageId
+		);
+		if (content === undefined) return { status: 404 };
+		return content.isReadable ? { status: 200, value: content } : { status: 400 };
 	}
 
 	// POST /chats/{chat-id}/messages, for a member of the chat: the message comes from the access
@@ -303,20 +367,36 @@ export class SimulatedChats {
 	}
 
 	// A message's id is the time of its creation in milliseconds, as in the run (feasibility study,
-	// §8.4), made unique here.
+	// §8.4), made unique here. Its body shows each image it hosts as Graph's List messages does
+	// (docs/research/2026-12-06-media-both-ways.md, A.1).
 	async #post(
 		chat: SimulatedChat,
 		from: SimulatedSender | null,
 		body: MessageBody,
-		eventDetail: string | null
+		eventDetail: string | null,
+		images: readonly PastedImage[] = []
 	): Promise<PostedMessage> {
 		this.#lastMessageId = Math.max(Date.now(), this.#lastMessageId + 1);
 		const at = new Date(this.#lastMessageId);
+		const id = String(this.#lastMessageId);
+		const hostedContents = images.map((image): SimulatedHostedContent => ({
+			id: image.id ?? randomBytes(32).toString('base64url'),
+			contentType: image.contentType,
+			bytes: image.bytes,
+			isReadable: image.isReadable
+		}));
+		const imagesHtml = images.map((image, index) => {
+			const src = makeHostedContentUrl(chat.id, id, hostedContents[index]?.id ?? '');
+			const width = image.width === null ? '' : ` width="${image.width}"`;
+			const height = image.height === null ? '' : ` height="${image.height}"`;
+			return `<p><span><img src="${escapeHtml(src)}"${width}${height}></span></p>`;
+		});
 		const message = {
-			id: String(this.#lastMessageId),
+			id,
 			chatId: chat.id,
 			from,
-			body,
+			body: { ...body, content: body.content + imagesHtml.join('') },
+			hostedContents,
 			eventDetail,
 			createdAt: at,
 			lastModifiedAt: at

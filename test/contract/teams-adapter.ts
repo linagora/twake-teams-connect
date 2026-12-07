@@ -74,8 +74,29 @@ export interface ContractTarget {
 	makeOneOnOneChat(account: LinkedAccount, type: TeamsUserType): Promise<ContractChat>;
 	// The chat's Teams user without a link writes again; the new message's id.
 	postAnotherMessage(chat: ContractChat): Promise<string>;
+	// The chat's Teams user without a link writes a message with the image pasted in it, which Teams
+	// hosts, shown at the image's size; the new message's id.
+	postImageMessage(chat: ContractChat, image: ContractImage): Promise<string>;
 	close(): Promise<void>;
 }
+
+export interface ContractImage {
+	readonly bytes: Uint8Array;
+	readonly contentType: string;
+	readonly width: number;
+	readonly height: number;
+}
+
+// A PNG of one transparent pixel, shown at 2 by 3 pixels.
+export const CONTRACT_IMAGE: ContractImage = {
+	bytes: Buffer.from(
+		'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
+		'base64'
+	),
+	contentType: 'image/png',
+	width: 2,
+	height: 3
+};
 
 const HOUR_MS = 60 * 60_000;
 // The run's clock is taken to be within an hour of Microsoft's: the catch-up tests list what came
@@ -272,11 +293,40 @@ export function describeTeamsAdapterContract(
 				body: { contentType: 'html' }
 			});
 			expect(message.body.content).toContain(chat.messageText);
+			expect(message.images).toEqual([]);
 			expect(event).toMatchObject({ chatId: chat.chatId, sender: null, isSystemEvent: true });
 			expect(await adapter.readMessage(access, chat.chatId, `${chat.messageId}0`)).toEqual({
 				ok: false,
 				failure: 'NOT_FOUND'
 			});
+		});
+
+		it('reads an image a Teams user pasted in a message: its id and size from the message, then its bytes and type', async () => {
+			const { adapter, guest } = current();
+			const { link, access } = await fetchLinkedAccess(guest);
+			const chat = await current().makeOneOnOneChat(link, guest.type);
+			const messageId = await current().postImageMessage(chat, CONTRACT_IMAGE);
+
+			const message = expectSuccess(await adapter.readMessage(access, chat.chatId, messageId));
+			const [image, ...others] = message.images;
+			if (image === undefined) throw new Error('The message holds no image');
+			const content = expectSuccess(
+				await adapter.readImage(access, chat.chatId, messageId, image.id)
+			);
+
+			expect(others).toEqual([]);
+			expect(image).toEqual({
+				id: expect.any(String),
+				width: CONTRACT_IMAGE.width,
+				height: CONTRACT_IMAGE.height
+			});
+			expect(content.contentType).toBe(CONTRACT_IMAGE.contentType);
+			expect(Buffer.from(content.bytes).equals(Buffer.from(CONTRACT_IMAGE.bytes))).toBe(true);
+			expect(await adapter.readImage(access, chat.chatId, messageId, `${image.id}0`)).toMatchObject(
+				{
+					ok: false
+				}
+			);
 		});
 
 		it("lists the members of a 1:1 chat, with their tenant, display name, address and roles, and the chat's type", async () => {
@@ -402,7 +452,8 @@ export function describeTeamsAdapterContract(
 				chatId: chat.chatId,
 				sender: link,
 				isSystemEvent: false,
-				body: { contentType: 'text', content: text }
+				body: { contentType: 'text', content: text },
+				images: []
 			});
 			await expect
 				.poll(
@@ -668,6 +719,7 @@ export function describeTeamsAdapterContract(
 			expect(await adapter.renewSubscription(access, 'any', expiresAt)).toEqual(unsupported);
 			expect(await adapter.deleteSubscription(access, 'any')).toEqual(unsupported);
 			expect(await adapter.readMessage(access, 'any', 'any')).toEqual(unsupported);
+			expect(await adapter.readImage(access, 'any', 'any', 'any')).toEqual(unsupported);
 			expect(await adapter.listChatsSince(access, period.after)).toEqual(unsupported);
 			expect(await adapter.listMessagesModified(access, 'any', period)).toEqual(unsupported);
 		});

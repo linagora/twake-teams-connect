@@ -17,7 +17,26 @@ const newChat = z.object({
 	chatType: z.enum(CHAT_TYPES),
 	members: z.array(z.string().min(1)).min(2)
 });
-const newMessage = z.object({ from: z.string().min(1), content: z.string().min(1) });
+// An image pasted in a message: its bytes in base64, and the size the message shows it at.
+const pastedImage = z.object({
+	id: z
+		.string()
+		.regex(/^[\w-]{16,}$/)
+		.nullable()
+		.default(null),
+	contentType: z.string().min(1),
+	base64: z.base64(),
+	width: z.number().int().positive().nullable().default(null),
+	height: z.number().int().positive().nullable().default(null),
+	readable: z.boolean().default(true)
+});
+const newMessage = z
+	.object({
+		from: z.string().min(1),
+		content: z.string(),
+		images: z.array(pastedImage).max(10).default([])
+	})
+	.refine(({ content, images }) => content !== '' || images.length > 0);
 const systemEvent = z.object({ eventDetail: z.string().min(1) });
 const health = z.object({ healthy: z.boolean() });
 const delay = z.object({ ms: z.number().int().min(0) });
@@ -189,11 +208,16 @@ export function makeSimulatorServer(
 		async (request, reply) => {
 			const parsed = newMessage.safeParse(request.body);
 			if (!parsed.success)
-				return reply.code(400).send({ error: 'Expected a sender and a content' });
+				return reply.code(400).send({ error: 'Expected a sender and a content or images' });
 			const posted = await chats.postMessage(
 				request.params.chatId,
 				parsed.data.from,
-				parsed.data.content
+				parsed.data.content,
+				parsed.data.images.map(({ base64, readable, ...image }) => ({
+					...image,
+					bytes: Buffer.from(base64, 'base64'),
+					isReadable: readable
+				}))
 			);
 			if (posted === null) return reply.code(404).send({ error: 'Unknown chat or sender' });
 			return reply.code(201).send(makePostedView(posted));

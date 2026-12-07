@@ -63,6 +63,20 @@ const pageSchema = z.object({
 	'@odata.nextLink': z.string().optional()
 });
 
+// What a resource that holds content rather than JSON, such as a hosted content's $value, gives:
+// its bytes, and their media type, which the content-type header specifies (Get chatMessage
+// hostedContent, updated 2026-08-05, read 2026-12-06: docs/research/2026-12-06-media-both-ways.md,
+// A.2).
+export interface GraphContent {
+	readonly bytes: Uint8Array;
+	readonly contentType: string;
+}
+
+const contentSchema = z.object({ bytes: z.instanceof(Uint8Array), contentType: z.string().min(1) });
+
+// How a successful answer's body is read: as JSON, or as content.
+type BodyReading = 'json' | 'content';
+
 interface RawAnswer {
 	readonly status: number;
 	readonly body: unknown;
@@ -111,6 +125,17 @@ export async function fetchGraph<S extends z.ZodType>(
 	const url = makeGraphUrl(request);
 	const answer = await fetchRawGraphAnswer(deps, operation, accessToken, url, request);
 	return normalizeAnswer(deps, operation, answer, schema);
+}
+
+export async function fetchGraphContent(
+	deps: MicrosoftDeps,
+	operation: Operation,
+	accessToken: string,
+	request: GraphRequest
+): Promise<CallResult<GraphContent>> {
+	const url = makeGraphUrl(request);
+	const answer = await fetchRawGraphAnswer(deps, operation, accessToken, url, request, 'content');
+	return normalizeAnswer(deps, operation, answer, contentSchema);
 }
 
 // How fetchGraphItems reads the pages of a collection.
@@ -166,31 +191,43 @@ async function fetchRawGraphAnswer(
 	operation: Operation,
 	accessToken: string,
 	url: string,
-	request: GraphRequest
+	request: GraphRequest,
+	reading: BodyReading = 'json'
 ): Promise<RawAnswer | NoAnswer> {
-	return fetchRawAnswer(deps, operation, url, {
-		method: request.method,
-		headers: {
-			authorization: `Bearer ${accessToken}`,
-			...(request.body === undefined ? {} : { 'content-type': 'application/json' })
+	return fetchRawAnswer(
+		deps,
+		operation,
+		url,
+		{
+			method: request.method,
+			headers: {
+				authorization: `Bearer ${accessToken}`,
+				...(request.body === undefined ? {} : { 'content-type': 'application/json' })
+			},
+			...(request.body === undefined ? {} : { body: JSON.stringify(request.body) })
 		},
-		...(request.body === undefined ? {} : { body: JSON.stringify(request.body) })
-	});
+		reading
+	);
 }
 
-// Microsoft's answer, or a log line when none came.
+// Microsoft's answer, or a log line when none came. A refusal's body is JSON, whatever the
+// resource.
 async function fetchRawAnswer(
 	deps: MicrosoftDeps,
 	operation: Operation,
 	url: string,
-	init: RequestInit
+	init: RequestInit,
+	reading: BodyReading = 'json'
 ): Promise<RawAnswer | NoAnswer> {
 	try {
 		const response = await fetch(url, { ...init, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
-		const text = await response.text();
+		const body =
+			reading === 'content' && response.ok
+				? await readContent(response)
+				: parseJson(await response.text());
 		return {
 			status: response.status,
-			body: parseJson(text),
+			body,
 			requestId: response.headers.get('request-id'),
 			retryAfterMs: parseRetryAfterMs(response.headers.get('retry-after'))
 		};
@@ -264,6 +301,15 @@ function describeError(body: unknown): Readonly<Record<string, string | readonly
 	const token = tokenErrorSchema.safeParse(body);
 	if (token.success) return { code: token.data.error, errorCodes: token.data.error_codes ?? [] };
 	return {};
+}
+
+// The media type without its parameters, or an empty one, which the content's schema refuses.
+async function readContent(response: Response): Promise<GraphContent> {
+	const [mediaType = ''] = (response.headers.get('content-type') ?? '').split(';');
+	return {
+		bytes: new Uint8Array(await response.arrayBuffer()),
+		contentType: mediaType.trim().toLowerCase()
+	};
 }
 
 function parseJson(text: string): unknown {
