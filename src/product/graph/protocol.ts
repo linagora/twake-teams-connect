@@ -59,6 +59,54 @@ export function getHostedImages(body: MessageBody): MessageImage[] {
 	return images;
 }
 
+// Where an img source that is no hosted content Graph serves points, by kind only.
+export type ImageSourceKind =
+	| 'graph-hosted-content'
+	| 'graph'
+	| 'teams-media'
+	| 'sharepoint'
+	| 'other-site'
+	| 'data'
+	| 'relative'
+	| 'none';
+
+const MAX_SOURCE_KINDS = 5;
+
+// The kind of each img source of the body that is no hosted content Graph serves, so that a log
+// line tells what a pasted image looks like to the bridge without any part of its address: #78
+// asks that logs hold "neither the image, nor its URL".
+export function computeOtherImageSourceKinds(body: MessageBody): ImageSourceKind[] {
+	if (body.contentType !== 'html') return [];
+	const kinds: ImageSourceKind[] = [];
+	const parser = new Parser(
+		{
+			onopentag: (name, attributes) => {
+				if (name !== 'img' || kinds.length >= MAX_SOURCE_KINDS) return;
+				const src = attributes['src'];
+				if (readHostedContentId(src) === null) kinds.push(computeSourceKind(src));
+			}
+		},
+		{ decodeEntities: true, recognizeSelfClosing: true }
+	);
+	parser.write(body.content);
+	parser.end();
+	return kinds;
+}
+
+function computeSourceKind(src: string | undefined): ImageSourceKind {
+	if (src === undefined || src === '') return 'none';
+	if (src.startsWith('data:')) return 'data';
+	if (!URL.canParse(src)) return 'relative';
+	const { hostname, pathname } = new URL(src);
+	if (hostname === GRAPH_HOST) {
+		return pathname.includes('/hostedContents/') ? 'graph-hosted-content' : 'graph';
+	}
+	if (hostname.endsWith('.asm.skype.com') || hostname.endsWith('.teams.microsoft.com')) {
+		return 'teams-media';
+	}
+	return hostname.includes('.sharepoint.') ? 'sharepoint' : 'other-site';
+}
+
 function readHostedContentId(src: string | undefined): string | null {
 	if (src === undefined || !URL.canParse(src)) return null;
 	const url = new URL(src);
