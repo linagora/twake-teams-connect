@@ -2,6 +2,7 @@ import { eq } from 'drizzle-orm';
 
 import { withAdvisoryLock, type DatabaseHandle } from '../../infra/db.js';
 import type { LogIds } from '../../infra/errors.js';
+import type { Metrics } from '../../infra/metrics.js';
 import type { AdapterFailure, LinkAccess } from '../../product/port.js';
 import {
 	fetchFreshAccess,
@@ -13,14 +14,16 @@ import { links } from './schema.js';
 
 export interface LinkAccessDeps extends AccessRefreshDeps {
 	readonly database: DatabaseHandle;
+	readonly metrics: Metrics;
 }
 
 // ended: the link was gone before the refresh, or went while it ran; in the latter case, the
-// access token it gave still serves, to delete what the link left at Graph.
+// access token it gave still serves, to delete what the link left at Graph. failed: with the wait
+// the token endpoint asked for, when it named one.
 export type FreshAccess =
 	| { readonly kind: 'fresh'; readonly access: LinkAccess }
 	| { readonly kind: 'ended'; readonly access: LinkAccess | null }
-	| { readonly kind: 'failed'; readonly failure: AdapterFailure };
+	| { readonly kind: 'failed'; readonly failure: AdapterFailure; readonly retryAfterMs?: number };
 
 // The access of each link, refreshed once per pass of a worker.
 export type AccessCache = Map<string, FreshAccess>;
@@ -53,7 +56,14 @@ export async function refreshLinkAccess(
 			const [link] = await deps.database.db.select().from(links).where(eq(links.id, linkId));
 			if (link === undefined) return { kind: 'ended', access: null };
 			const refreshed = await fetchFreshAccess(deps, getLinkCredentials(link), ids);
-			if (!refreshed.ok) return { kind: 'failed', failure: refreshed.failure };
+			if (!refreshed.ok) {
+				const { failure, retryAfterMs } = refreshed;
+				// Counted here, where the token endpoint answered, however many messages wait on it.
+				if (failure === 'RATE_LIMITED') {
+					deps.metrics.teamsRateLimited.inc({ operation: 'refreshAccess' });
+				}
+				return { kind: 'failed', failure, ...(retryAfterMs === undefined ? {} : { retryAfterMs }) };
+			}
 			const { access, refreshToken } = refreshed.value;
 			return (await saveRefreshToken(deps, link, refreshToken))
 				? { kind: 'fresh', access }

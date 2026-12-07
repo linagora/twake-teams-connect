@@ -3,14 +3,16 @@ import { bigserial, index, integer, pgTable, text, timestamp } from 'drizzle-orm
 
 import { portalRooms } from '../bridging/schema.js';
 
-export const SEND_STATES = ['pending', 'sending', 'sent', 'failed'] as const;
+// unknown: the send may have reached the chat, Teams having failed or its answer not having come.
+export const SEND_STATES = ['pending', 'sending', 'sent', 'failed', 'unknown'] as const;
 
 export type SendState = (typeof SEND_STATES)[number];
 
 // Each Matrix message of a portal room the bridge sends to Teams, queued once, keyed by its event
 // id, in the transaction that applies its homeserver transaction. No message body: the text is
 // read again from the homeserver when it is sent. An entry turns sending before the call to Teams,
-// and is never sent again from there: Teams makes a new message of each send.
+// and is never sent again from there, unless Teams throttled the send or it stayed in the bridge:
+// Teams makes a new message of each send.
 export const sendQueue = pgTable(
 	'send_queue',
 	{

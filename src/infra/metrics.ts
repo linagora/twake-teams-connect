@@ -22,6 +22,8 @@ export interface Metrics {
 	readonly notifications: Counter<'outcome'>;
 	readonly inboxPending: Gauge;
 	readonly messages: Counter<'direction' | 'outcome'>;
+	readonly teamsRateLimited: Counter<'operation'>;
+	readonly teamsRetries: Counter<'operation'>;
 }
 
 export function makeMetrics(): Metrics {
@@ -77,8 +79,20 @@ export function makeMetrics(): Metrics {
 		}),
 		messages: new Counter({
 			name: 'teams_connect_messages_total',
-			help: 'Messages, by direction (teams_to_matrix, matrix_to_teams) and outcome: relayed to Matrix or sent to Teams, failed, or unsupported. From Teams, the notifications of new messages',
+			help: 'Messages, by direction (teams_to_matrix, matrix_to_teams) and outcome: relayed to Matrix or sent to Teams, failed, unsupported, or unknown, a send that may have reached Teams. From Teams, the notifications of new messages',
 			labelNames: ['direction', 'outcome'],
+			registers: [registry]
+		}),
+		teamsRateLimited: new Counter({
+			name: 'teams_connect_teams_rate_limited_total',
+			help: 'Calls Teams throttled, answering 429, by operation of the TeamsAdapter',
+			labelNames: ['operation'],
+			registers: [registry]
+		}),
+		teamsRetries: new Counter({
+			name: 'teams_connect_teams_retries_total',
+			help: 'Calls to Teams tried again after a failure that may pass, by operation of the TeamsAdapter',
+			labelNames: ['operation'],
 			registers: [registry]
 		})
 	};

@@ -1,41 +1,46 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 import { and, asc, eq, lte, sql } from 'drizzle-orm';
 
+import type { RetrySettings } from '../../config.js';
 import { findMessageText, stripReplyFallback, type MessageText } from '../../homeserver/events.js';
 import { makeFailureIds, type HomeserverGateway } from '../../homeserver/gateway.js';
+import { enqueueHomeserverAction, type HomeserverAction } from '../../homeserver/outbox.js';
 import type { DatabaseHandle } from '../../infra/db.js';
 import { reportError, type LogIds } from '../../infra/errors.js';
 import { withLogContext } from '../../infra/logger.js';
 import type { Metrics } from '../../infra/metrics.js';
-import {
-	computeBackoffMs,
-	handleDueEntries,
-	makePassDeadline,
-	makeWorker,
-	type Worker
-} from '../../infra/worker.js';
+import { handleDueEntries, makePassDeadline, makeWorker, type Worker } from '../../infra/worker.js';
+import type { Notice } from '../../notices.js';
 import {
 	isSameTeamsUser,
+	type AdapterFailure,
 	type AdapterResult,
-	type ChatMember,
 	type LinkAccess,
 	type SentMessage
 } from '../../product/port.js';
+import type { BridgeBotRooms } from '../bridging/bot-rooms.js';
 import { withChatLock } from '../bridging/chat-lock.js';
 import { makeMatrixCorrelationId } from '../bridging/correlation.js';
 import type { GhostDirectory } from '../bridging/ghosts.js';
 import { saveMessageMapping } from '../bridging/message-map.js';
+import {
+	computeNextAttempt,
+	countRateLimited,
+	countRetry,
+	isTemporary,
+	makeFailedCall,
+	type TemporaryFailure
+} from '../bridging/retry.js';
 import type { MessageDirection } from '../bridging/schema.js';
 import { fetchCachedAccess, type AccessCache, type LinkAccessDeps } from '../link/access.js';
 import { links } from '../link/schema.js';
 import { fetchMembersAndSavePeopleSeen } from '../people-seen/people.js';
 import { makeSendPacer, type PacedSend, type SendPacer } from './pacing.js';
-import { sendQueue } from './schema.js';
+import { sendQueue, type SendState } from './schema.js';
 
 const SEND_QUEUE_LOCK = 'twake-teams-connect:send-queue-worker';
 const BATCH_SIZE = 50;
 const POLL_INTERVAL_MS = 1_000;
-const MAX_BACKOFF_MS = 60_000;
 // A wait for the pace up to this is spent at once, so that the tenant's, 60 ms, never makes a
 // message read its chat and its text again.
 const LONGEST_PACE_SLEEP_MS = 100;
@@ -44,8 +49,12 @@ const TO_TEAMS: MessageDirection = 'matrix_to_teams';
 export interface SendQueueWorkerDeps extends LinkAccessDeps {
 	readonly gateway: HomeserverGateway;
 	readonly ghosts: GhostDirectory;
+	readonly botRooms: BridgeBotRooms;
 	readonly metrics: Metrics;
 	readonly stuckAfterMs: number;
+	readonly retries: RetrySettings;
+	// Wakes the outbox relay once a notice waits there.
+	readonly onNoticeQueued: () => void;
 }
 
 interface SendEntry {
@@ -54,20 +63,42 @@ interface SendEntry {
 	readonly teamsChatId: string;
 	readonly sender: string;
 	readonly attempts: number;
+	readonly queuedAt: Date;
 }
 
-type NotSentOutcome = 'unsupported' | 'failed';
+// unknown: the message may be in the chat.
+type NotSentOutcome = 'unsupported' | 'failed' | 'unknown';
+
+// The states a pass holds an entry in, from which it moves it on.
+type HeldState = Extract<SendState, 'pending' | 'sending'>;
+
+// A message that ends without being sent, or without knowing whether it was.
+interface NotSent {
+	readonly outcome: NotSentOutcome;
+	readonly reason: string;
+	readonly ids: LogIds;
+	// Whether a notice answers it: a message redacted since, or with no text left, gets none.
+	readonly notifies: boolean;
+}
+
+// How a message ends, by outcome: its state, its log line's level, and the notice in reply.
+interface Ending {
+	readonly state: SendState;
+	readonly level: 'error' | 'warn';
+	readonly notice: Notice;
+}
+
+const ENDINGS: Readonly<Record<NotSentOutcome, Ending>> = {
+	failed: { state: 'failed', level: 'error', notice: { kind: 'sendFailed' } },
+	unsupported: { state: 'failed', level: 'warn', notice: { kind: 'sendUnsupported' } },
+	unknown: { state: 'unknown', level: 'error', notice: { kind: 'sendUnknown' } }
+};
 
 // What a send needs, once a link of the sender is found in the chat and the text read again.
 type Preparation =
 	| ReadySend
-	| {
-			readonly kind: 'not_sent';
-			readonly outcome: NotSentOutcome;
-			readonly reason: string;
-			readonly ids: LogIds;
-	  }
-	| { readonly kind: 'postponed'; readonly reason: string; readonly ids: LogIds };
+	| ({ readonly kind: 'not_sent' } & NotSent)
+	| { readonly kind: 'postponed'; readonly cause: TemporaryFailure; readonly ids: LogIds };
 
 interface ReadySend {
 	readonly kind: 'ready';
@@ -88,9 +119,9 @@ interface SendPass {
 
 // Sends the queued messages to Teams, each chat's in the order they came, through a link of their
 // sender whose Teams account is in the chat, checked on every message, at Graph's pace. An entry
-// that cannot be sent yet waits for its next attempt, with an exponential backoff and no cap until
-// #9 bounds it, and holds back the rest of its chat meanwhile. Until #9 retries a send Teams
-// throttled, or that never left the bridge, a send that fails is not tried again.
+// that cannot be sent yet, or whose send Teams throttled or that stayed in the bridge, waits for
+// its next attempt within the retry bounds, and holds back the rest of its chat meanwhile. A
+// message that ends unsent, or that may be in the chat, gets a notice in reply.
 export function makeSendQueueWorker(deps: SendQueueWorkerDeps): Worker {
 	const pacer = makeSendPacer();
 	const worker: Worker = makeWorker({
@@ -139,6 +170,7 @@ async function fetchDueChatHeads(deps: SendQueueWorkerDeps): Promise<SendEntry[]
 			teamsChatId: sendQueue.teamsChatId,
 			sender: sendQueue.sender,
 			attempts: sendQueue.attempts,
+			queuedAt: sendQueue.queuedAt,
 			nextAttemptAt: sendQueue.nextAttemptAt
 		})
 		.from(sendQueue)
@@ -151,7 +183,8 @@ async function fetchDueChatHeads(deps: SendQueueWorkerDeps): Promise<SendEntry[]
 			roomId: heads.roomId,
 			teamsChatId: heads.teamsChatId,
 			sender: heads.sender,
-			attempts: heads.attempts
+			attempts: heads.attempts,
+			queuedAt: heads.queuedAt
 		})
 		.from(heads)
 		.where(lte(heads.nextAttemptAt, sql`now()`))
@@ -174,11 +207,11 @@ async function sendEntry(
 		await withChatLock(deps.database, entry.teamsChatId, async () => {
 			const prepared = await prepareSend(deps, entry, pass.accesses, ids);
 			if (prepared.kind === 'postponed') {
-				await postpone(deps, entry, prepared.reason, prepared.ids);
+				await postpone(deps, entry, 'pending', prepared.cause, prepared.ids);
 				return;
 			}
 			if (prepared.kind === 'not_sent') {
-				await finishNotSent(deps, entry, prepared.outcome, prepared.reason, prepared.ids);
+				await finishNotSent(deps, entry, 'pending', prepared);
 				return;
 			}
 			const paced: PacedSend = {
@@ -190,16 +223,41 @@ async function sendEntry(
 			if (!(await waitOrDefer(deps, entry, pass, computeWaitMs, prepared.ids))) return;
 			if (!(await markSending(deps, entry))) return;
 			const sent = await sendAndRecord(deps, pass.pacer, paced, prepared);
-			if (!sent.ok) {
-				const outcome = sent.failure === 'UNSUPPORTED' ? 'unsupported' : 'failed';
-				await finishNotSent(deps, entry, outcome, `send ${sent.failure}`, prepared.ids);
+			if (sent.ok) {
+				await finishSent(deps, entry, sent.value.id, prepared.ids);
 				return;
 			}
-			await finishSent(deps, entry, sent.value.id, prepared.ids);
+			const reason = `send ${sent.failure}`;
+			const call = makeFailedCall('sendMessage', sent);
+			countRateLimited(deps.metrics, call);
+			const outcome = computeSendFailureOutcome(sent.failure);
+			if (outcome === 'retry') {
+				await postpone(deps, entry, 'sending', { reason, call }, prepared.ids);
+				return;
+			}
+			const notSent = { outcome, reason, ids: prepared.ids, notifies: true };
+			await finishNotSent(deps, entry, 'sending', notSent);
 		});
 	} catch (error: unknown) {
 		reportError(deps.logger, error, ids, 'send failed');
-		await postpone(deps, entry, 'error', ids);
+		await postpone(deps, entry, 'pending', { reason: 'error', call: null }, ids);
+	}
+}
+
+// A send Teams throttled, or whose request stayed in the bridge, took no effect and goes again;
+// one that may be in the chat is never sent again (#9).
+function computeSendFailureOutcome(failure: AdapterFailure): 'retry' | NotSentOutcome {
+	switch (failure) {
+		case 'RATE_LIMITED':
+		case 'TRANSIENT':
+			return 'retry';
+		case 'UNKNOWN':
+			return 'unknown';
+		case 'UNSUPPORTED':
+			return 'unsupported';
+		case 'REFUSED':
+		case 'NOT_FOUND':
+			return 'failed';
 	}
 }
 
@@ -247,8 +305,9 @@ async function sendAndRecord(
 }
 
 // A link of the sender reaches the chat when Teams lists its account among the chat's members. The
-// links are tried oldest first; one whose refresh or listing failed, which may pass later, postpones
-// the message only when no other reaches the chat.
+// links are tried oldest first. One whose refresh or listing failed in a way that may pass later
+// postpones the message, unless another reaches the chat; one Teams refused, or that does not see
+// the chat, is passed over. A throttled call counts when it happens, whatever comes of the message.
 async function prepareSend(
 	deps: SendQueueWorkerDeps,
 	entry: SendEntry,
@@ -266,7 +325,10 @@ async function prepareSend(
 		const fresh = await fetchCachedAccess(deps, link.id, accesses, linkIds);
 		if (fresh.kind === 'ended') continue;
 		if (fresh.kind === 'failed') {
-			postponed ??= makePostponed(`refresh ${fresh.failure}`, linkIds);
+			const call = makeFailedCall('refreshAccess', fresh);
+			if (isTemporary(call.failure)) {
+				postponed ??= makePostponed({ reason: `refresh ${call.failure}`, call }, linkIds);
+			}
 			continue;
 		}
 		const listed = await fetchMembersAndSavePeopleSeen(
@@ -275,26 +337,39 @@ async function prepareSend(
 			fresh.access,
 			entry.teamsChatId
 		);
-		// NOT_FOUND: the link's account is not in the chat. UNSUPPORTED: the link cannot tell. Any
-		// other failure may pass on a later attempt.
 		if (!listed.ok) {
-			if (listed.failure !== 'NOT_FOUND' && listed.failure !== 'UNSUPPORTED') {
-				postponed ??= makePostponed(`members ${listed.failure}`, linkIds);
+			const call = makeFailedCall('listMembers', listed);
+			countRateLimited(deps.metrics, call);
+			if (isTemporary(call.failure)) {
+				postponed ??= makePostponed({ reason: `members ${call.failure}`, call }, linkIds);
 			}
 			continue;
 		}
 		const { members } = listed.value;
-		if (members.some((member) => isSameTeamsUser(member, fresh.access))) {
-			return fetchTextToSend(
-				deps,
-				entry,
-				{ linkId: link.id, access: fresh.access },
-				members,
-				linkIds
-			);
-		}
+		if (!members.some((member) => isSameTeamsUser(member, fresh.access))) continue;
+		const other = members.find((member) => !isSameTeamsUser(member, fresh.access));
+		if (other === undefined) return makeNotSent('failed', 'no other member in the chat', linkIds);
+		const ghostUserId = deps.ghosts.makeGhostUserId(other.teamsUserId);
+		await ensureBotInRoom(deps, ghostUserId, entry.roomId, linkIds);
+		const sender = { linkId: link.id, access: fresh.access };
+		return fetchTextToSend(deps, entry, sender, ghostUserId, linkIds);
 	}
 	return postponed ?? makeNotSent('failed', 'no link of the sender in the chat', ids);
+}
+
+// The bridge bot answers the message in its room if it does not go: a portal room opened before
+// the bot joined each one gets it now. A failure holds the message back no more than in a room the
+// bridge opens.
+async function ensureBotInRoom(
+	deps: SendQueueWorkerDeps,
+	ghostUserId: string,
+	roomId: string,
+	ids: LogIds
+): Promise<void> {
+	const botJoined = await deps.botRooms.ensureBotIn(ghostUserId, roomId);
+	if (!botJoined.ok) {
+		deps.logger.warn(makeFailureIds(botJoined.failure, ids), 'bridge bot not in portal room');
+	}
 }
 
 // No message body is stored: the text is read again from the homeserver, as the ghost of the
@@ -303,23 +378,22 @@ async function fetchTextToSend(
 	deps: SendQueueWorkerDeps,
 	entry: SendEntry,
 	link: Pick<ReadySend, 'linkId' | 'access'>,
-	members: readonly ChatMember[],
+	ghostUserId: string,
 	ids: LogIds
 ): Promise<Preparation> {
-	const other = members.find((member) => !isSameTeamsUser(member, link.access));
-	if (other === undefined) return makeNotSent('failed', 'no other member in the chat', ids);
-	const ghostUserId = deps.ghosts.makeGhostUserId(other.teamsUserId);
 	const read = await deps.gateway.fetchEvent(ghostUserId, entry.roomId, entry.eventId);
 	if (!read.ok) {
 		const failureIds = makeFailureIds(read.failure, ids);
 		return read.failure.kind === 'transient'
-			? makePostponed('event read failed', failureIds)
+			? makePostponed({ reason: 'event read failed', call: null }, failureIds)
 			: makeNotSent('failed', 'event read failed', failureIds);
 	}
 	const message = findMessageText(read.value);
 	const text = message === null ? '' : computeTeamsText(message);
-	// The message was redacted since it was queued, or it is a reply that only quotes.
-	if (text === '') return makeNotSent('failed', 'no text left', ids);
+	// The message was redacted since it was queued, or it is a reply that only quotes: no notice.
+	if (text === '') {
+		return { kind: 'not_sent', outcome: 'failed', reason: 'no text left', ids, notifies: false };
+	}
 	return { kind: 'ready', ...link, text, ids };
 }
 
@@ -360,48 +434,88 @@ async function finishSent(
 	deps.logger.info({ ...ids, messageId: teamsMessageId, outcome: 'sent' }, 'message sent');
 }
 
+// The entry ends, failed or unknown, from the state the pass left it in, with the notice that
+// answers it, in one transaction. An entry in another state was not this pass's to end.
 async function finishNotSent(
 	deps: SendQueueWorkerDeps,
 	entry: SendEntry,
-	outcome: NotSentOutcome,
-	reason: string,
-	ids: LogIds
+	from: HeldState,
+	notSent: NotSent
 ): Promise<void> {
-	await deps.database.db
-		.update(sendQueue)
-		.set({ state: 'failed' })
-		.where(eq(sendQueue.eventId, entry.eventId));
+	const { outcome, reason, ids, notifies } = notSent;
+	const { state, level, notice } = ENDINGS[outcome];
+	const ended = await deps.database.db.transaction(async (tx) => {
+		const updated = await tx
+			.update(sendQueue)
+			.set({ state })
+			.where(and(eq(sendQueue.eventId, entry.eventId), eq(sendQueue.state, from)))
+			.returning({ eventId: sendQueue.eventId });
+		if (updated.length === 0) return false;
+		if (notifies) {
+			const action: HomeserverAction = {
+				kind: 'notice',
+				roomId: entry.roomId,
+				notice,
+				inReplyTo: entry.eventId
+			};
+			await enqueueHomeserverAction(tx, action);
+		}
+		return true;
+	});
+	if (!ended) {
+		deps.logger.error({ ...ids, reason }, 'send outcome unknown');
+		return;
+	}
+	if (notifies) deps.onNoticeQueued();
 	deps.metrics.messages.inc({ direction: TO_TEAMS, outcome });
-	const level = outcome === 'failed' ? 'error' : 'warn';
 	deps.logger[level]({ ...ids, outcome, reason }, 'message not sent');
 }
 
-// Only a pending entry waits for another attempt. One already sending stays as it is: whether
-// Teams got it is unknown, and it is never sent again (#8, #9).
+// The message waits for its next attempt within the retry bounds, counted from when it was
+// queued, past which it ends failed. Only a pending entry waits, or a sending one whose send took
+// no effect: one sending otherwise stays as it is, whether Teams got it being unknown, and is
+// never sent again (#8, #9).
 async function postpone(
 	deps: SendQueueWorkerDeps,
 	entry: SendEntry,
-	reason: string,
+	from: HeldState,
+	cause: TemporaryFailure,
 	ids: LogIds
 ): Promise<void> {
-	const attempts = entry.attempts + 1;
-	const delayMs = computeBackoffMs(entry.attempts, MAX_BACKOFF_MS);
+	const { reason, call } = cause;
+	const { attempts, delayMs } = computeNextAttempt(
+		deps.retries,
+		entry.attempts,
+		entry.queuedAt,
+		cause
+	);
+	if (delayMs === null) {
+		const notSent = {
+			outcome: 'failed',
+			reason,
+			ids: { ...ids, attempts },
+			notifies: true
+		} as const;
+		await finishNotSent(deps, entry, from, notSent);
+		return;
+	}
 	const postponed = await deps.database.db
 		.update(sendQueue)
-		.set({ attempts, nextAttemptAt: new Date(Date.now() + delayMs) })
-		.where(and(eq(sendQueue.eventId, entry.eventId), eq(sendQueue.state, 'pending')))
+		.set({ state: 'pending', attempts, nextAttemptAt: new Date(Date.now() + delayMs) })
+		.where(and(eq(sendQueue.eventId, entry.eventId), eq(sendQueue.state, from)))
 		.returning({ eventId: sendQueue.eventId });
 	if (postponed.length === 0) {
 		deps.logger.error({ ...ids, reason }, 'send outcome unknown');
 		return;
 	}
+	countRetry(deps.metrics, call);
 	deps.logger.warn({ ...ids, reason, attempts, delayMs }, 'send postponed');
 }
 
 function makeNotSent(outcome: NotSentOutcome, reason: string, ids: LogIds): Preparation {
-	return { kind: 'not_sent', outcome, reason, ids };
+	return { kind: 'not_sent', outcome, reason, ids, notifies: true };
 }
 
-function makePostponed(reason: string, ids: LogIds): Preparation {
-	return { kind: 'postponed', reason, ids };
+function makePostponed(cause: TemporaryFailure, ids: LogIds): Preparation {
+	return { kind: 'postponed', cause, ids };
 }

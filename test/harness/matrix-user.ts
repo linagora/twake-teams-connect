@@ -64,6 +64,15 @@ export interface TimelineMessage {
 	readonly body: string | null;
 }
 
+// An m.notice, with the event it answers, or null.
+export interface TimelineNotice {
+	readonly eventId: string;
+	readonly body: string | null;
+	readonly inReplyTo: string | null;
+}
+
+const replyRelation = z.object({ 'm.in_reply_to': z.object({ event_id: z.string() }) });
+
 // A room the user is invited to, as their sync shows it.
 export interface Invite {
 	readonly roomId: string;
@@ -259,6 +268,28 @@ export class TestMatrixUser {
 				msgtype: typeof event.content['msgtype'] === 'string' ? event.content['msgtype'] : null,
 				body: typeof event.content['body'] === 'string' ? event.content['body'] : null
 			}));
+	}
+
+	// The notices the sender posted in the room, oldest first.
+	async fetchNotices(roomId: string, sender: string): Promise<TimelineNotice[]> {
+		const path = `/rooms/${encodeURIComponent(roomId)}/messages?dir=b&limit=100`;
+		const page = timeline.parse(await this.#request('GET', path, null));
+		return page.chunk
+			.filter(
+				(event) =>
+					event.type === 'm.room.message' &&
+					event.sender === sender &&
+					event.content['msgtype'] === 'm.notice'
+			)
+			.reverse()
+			.map((event) => {
+				const relation = replyRelation.safeParse(event.content['m.relates_to']);
+				return {
+					eventId: event.event_id,
+					body: typeof event.content['body'] === 'string' ? event.content['body'] : null,
+					inReplyTo: relation.success ? relation.data['m.in_reply_to'].event_id : null
+				};
+			});
 	}
 
 	// The name a client shows for an event's sender: their display name in the room's state at that

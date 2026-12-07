@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { hideIssuedTokens, linkAccount } from './harness/linking.js';
 import { parseLogLines, type LogLine } from './harness/log-guard.js';
+import type { TimelineNotice } from './harness/matrix-user.js';
 import { fetchMessageCount, fetchMetric, fetchNotificationCount } from './harness/metrics.js';
 import {
 	addTeamsUser,
@@ -21,6 +22,11 @@ import { waitForValue, waitUntil } from './harness/wait.js';
 const ANSWER_DELAY_MS = 1_500;
 // Short enough to wait for a stuck pass of the send queue.
 const STUCK_SECONDS = 1;
+// Few enough attempts, one second then two apart, to wait for a send's last.
+const RETRY_ATTEMPTS = 3;
+const SEND_FAILED = 'Ce message n’a pas pu être envoyé dans Teams.';
+const SEND_UNKNOWN =
+	'Teams n’a pas confirmé ce message : vérifiez dans Teams s’il est arrivé. La passerelle ne le renvoie pas, pour ne pas le doubler.';
 // Graph's limits on posting a chat message are one a second per chat and per user, and 20 a second
 // for the app in a tenant; sends keep to about 83 % of each, the level Graph sustains (Throttling
 // limits, updated 2026-09-17, read 2026-11-13: feasibility study, §4.10).
@@ -59,13 +65,20 @@ describe('a message an internal user writes in a 1:1 portal room', () => {
 			'kate',
 			'leo',
 			'mia',
-			'nina'
+			'nina',
+			'olga',
+			'paul',
+			'quinn'
 		],
-		env: { WORKER_STUCK_SECONDS: String(STUCK_SECONDS) }
+		env: {
+			WORKER_STUCK_SECONDS: String(STUCK_SECONDS),
+			TEAMS_RETRY_ATTEMPTS: String(RETRY_ATTEMPTS)
+		}
 	});
 	// The tokens the bridge's refreshes got join the canaries before the logs of a test are checked.
 	afterEach(async () => {
 		await hideIssuedTokens(stack());
+		await stack().simulator.clearFaults();
 	});
 
 	it("reaches the Teams chat once, as plain text, from the account of the sender's link, and the ghost's messages never go back", async () => {
@@ -374,7 +387,113 @@ describe('a message an internal user writes in a 1:1 portal room', () => {
 
 		expect(sent.map(({ body }) => body.content)).toEqual([text, later]);
 	});
+
+	it('goes again after the wait Teams asks for when Teams throttles its send, reaches the chat once, and counts the 429 and the retry', async () => {
+		const guest = await linkGuestWithSubscription(stack(), 'olga');
+		const portal = await openPortalRoom(stack(), guest, 'Rita');
+		const { metricsUrl } = stack().bridge;
+		const before = await fetchSendRetryCounts(metricsUrl);
+		const text = stack().logGuard.makeCanary();
+		await stack().simulator.scriptFaults('sendMessage', [
+			{ kind: 'rate_limited', retryAfterSeconds: 2 }
+		]);
+
+		const eventId = await guest.user.matrix.sendText(portal.roomId, text);
+		const lines = await waitForLogLines(stack(), 'eventId', eventId, [
+			'send postponed',
+			'message sent'
+		]);
+
+		const postponed = lines.find(({ msg }) => msg === 'send postponed');
+		const sent = lines.find(({ msg }) => msg === 'message sent');
+		expect(postponed).toMatchObject({ reason: 'send RATE_LIMITED', attempts: 1, delayMs: 2_000 });
+		expect(computeLogGapMs(postponed, sent)).toBeGreaterThanOrEqual(2_000);
+		expect((await listTeamsMessages(stack(), portal)).map(({ body }) => body.content)).toEqual([
+			text
+		]);
+		expect(await fetchSendRetryCounts(metricsUrl)).toEqual({
+			rateLimited: before.rateLimited + 1,
+			retries: before.retries + 1
+		});
+	});
+
+	it('gets a notice in reply once its last attempt meets a network error before Teams, and stays out of the chat', async () => {
+		const guest = await linkGuestWithSubscription(stack(), 'paul');
+		const portal = await openPortalRoom(stack(), guest, 'Sam');
+		const { metricsUrl } = stack().bridge;
+		const failed = await fetchMessageCount(metricsUrl, 'matrix_to_teams', 'failed');
+		const unsent = Array.from({ length: RETRY_ATTEMPTS }, () => ({ kind: 'unsent' }) as const);
+		await stack().simulator.scriptFaults('sendMessage', unsent);
+
+		const eventId = await guest.user.matrix.sendText(portal.roomId, stack().logGuard.makeCanary());
+		const notice = await waitForNotice(stack(), portal, eventId);
+		const lines = await waitForLogLines(stack(), 'eventId', eventId, ['message not sent']);
+
+		expect(notice.body).toBe(SEND_FAILED);
+		expect(lines.filter(({ msg }) => msg === 'send postponed')).toHaveLength(RETRY_ATTEMPTS - 1);
+		expect(lines.find(({ msg }) => msg === 'message not sent')).toMatchObject({
+			reason: 'send TRANSIENT',
+			attempts: RETRY_ATTEMPTS
+		});
+		expect(await listTeamsMessages(stack(), portal)).toEqual([]);
+		expect(await fetchMessageCount(metricsUrl, 'matrix_to_teams', 'failed')).toBe(failed + 1);
+	});
+
+	it('gets a notice in reply that it may have reached Teams when Teams acts on its send but the answer is lost, and is not sent again', async () => {
+		const guest = await linkGuestWithSubscription(stack(), 'quinn');
+		const portal = await openPortalRoom(stack(), guest, 'Tina');
+		const { metricsUrl } = stack().bridge;
+		const unknown = await fetchMessageCount(metricsUrl, 'matrix_to_teams', 'unknown');
+		const first = stack().logGuard.makeCanary();
+		const later = stack().logGuard.makeCanary();
+		await stack().simulator.scriptFaults('sendMessage', [{ kind: 'unanswered' }]);
+
+		const eventId = await guest.user.matrix.sendText(portal.roomId, first);
+		const notice = await waitForNotice(stack(), portal, eventId);
+		// The chat's next message goes once the first one ended.
+		await guest.user.matrix.sendText(portal.roomId, later);
+		const sent = await waitForTeamsMessages(stack(), portal, 2);
+
+		expect(notice.body).toBe(SEND_UNKNOWN);
+		expect(sent.map(({ body }) => body.content)).toEqual([first, later]);
+		expect(await fetchMessageCount(metricsUrl, 'matrix_to_teams', 'unknown')).toBe(unknown + 1);
+	});
 });
+
+// The bridge bot's one notice in the portal room that answers the event.
+async function waitForNotice(
+	stack: Stack,
+	portal: OpenPortalRoom,
+	eventId: string
+): Promise<TimelineNotice> {
+	const notices = await waitForValue(async () => {
+		const posted = await portal.guest.user.matrix.fetchNotices(portal.roomId, stack.botUserId);
+		const answers = posted.filter(({ inReplyTo }) => inReplyTo === eventId);
+		return answers.length > 0 ? answers : null;
+	}, 'the bridge bot’s notice in reply to the message');
+	expect(notices).toHaveLength(1);
+	const [notice] = notices;
+	if (notice === undefined) throw new Error('No notice answers the message');
+	return notice;
+}
+
+// The time between two log lines of the bridge, as pino stamped them.
+function computeLogGapMs(earlier: LogLine | undefined, later: LogLine | undefined): number {
+	const time = (line: LogLine | undefined): number =>
+		typeof line?.['time'] === 'string' ? Date.parse(line['time']) : Number.NaN;
+	return time(later) - time(earlier);
+}
+
+async function fetchSendRetryCounts(
+	metricsUrl: string
+): Promise<{ readonly rateLimited: number; readonly retries: number }> {
+	const labels = { operation: 'sendMessage' };
+	return {
+		rateLimited:
+			(await fetchMetric(metricsUrl, 'teams_connect_teams_rate_limited_total', labels)) ?? 0,
+		retries: (await fetchMetric(metricsUrl, 'teams_connect_teams_retries_total', labels)) ?? 0
+	};
+}
 
 // The bridge's log lines that name the message by this id, once the expected ones are among them.
 async function waitForLogLines(

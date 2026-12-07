@@ -43,6 +43,8 @@ Graph: the simulator's control surface, which hands out tokens, would answer any
   "SUBSCRIPTION_LIFETIME_SECONDS" $config.subscriptionLifetimeSeconds
   "SUBSCRIPTION_RENEWAL_SECONDS" $config.subscriptionRenewalSeconds
   "WORKER_STUCK_SECONDS" $config.workerStuckSeconds
+  "TEAMS_RETRY_ATTEMPTS" $config.teamsRetryAttempts
+  "TEAMS_RETRY_SECONDS" $config.teamsRetrySeconds
   "SHUTDOWN_DEADLINE_MS" $config.shutdownDeadlineMs
   "SENTRY_ENVIRONMENT" $config.sentryEnvironment
   "SENTRY_RELEASE" (.Values.image.tag | default .Chart.AppVersion)

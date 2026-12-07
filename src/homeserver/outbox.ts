@@ -13,10 +13,16 @@ const BATCH_SIZE = 50;
 const POLL_INTERVAL_MS = 1_000;
 const MAX_BACKOFF_MS = 60_000;
 
+// A notice may answer an event of its room, as a reply to it.
 export type HomeserverAction =
 	| { readonly kind: 'join'; readonly roomId: string }
 	| { readonly kind: 'leave'; readonly roomId: string }
-	| { readonly kind: 'notice'; readonly roomId: string; readonly notice: Notice };
+	| {
+			readonly kind: 'notice';
+			readonly roomId: string;
+			readonly notice: Notice;
+			readonly inReplyTo?: string;
+	  };
 
 type OutboxRow = typeof homeserverOutbox.$inferSelect;
 
@@ -28,7 +34,8 @@ export async function enqueueHomeserverAction(
 	await tx.insert(homeserverOutbox).values({
 		kind: action.kind,
 		roomId: action.roomId,
-		notice: action.kind === 'notice' ? action.notice : null
+		notice: action.kind === 'notice' ? action.notice : null,
+		inReplyTo: action.kind === 'notice' ? (action.inReplyTo ?? null) : null
 	});
 }
 
@@ -121,7 +128,12 @@ async function call(
 		case 'notice': {
 			const notice = parseNotice(row.notice);
 			if (notice === null) return null;
-			return gateway.sendNotice(row.roomId, renderNotice(notice), row.matrixTransactionId);
+			return gateway.sendNotice(
+				row.roomId,
+				renderNotice(notice),
+				row.matrixTransactionId,
+				row.inReplyTo
+			);
 		}
 	}
 }

@@ -155,7 +155,9 @@ const bridgeSchema = z
 				.min(1)
 				.default(45 * 60)
 		),
-		WORKER_STUCK_SECONDS: setting(z.coerce.number().int().min(1).default(120))
+		WORKER_STUCK_SECONDS: setting(z.coerce.number().int().min(1).default(120)),
+		TEAMS_RETRY_ATTEMPTS: setting(z.coerce.number().int().min(1).max(100).default(8)),
+		TEAMS_RETRY_SECONDS: setting(z.coerce.number().int().min(1).default(600))
 	})
 	.refine((env) => env.HTTP_PORT !== env.METRICS_PORT, {
 		path: ['METRICS_PORT'],
@@ -224,6 +226,13 @@ export interface SubscriptionSettings {
 	readonly renewalMs: number;
 }
 
+// How far the bridge tries again a message whose call to Teams may pass later: at most this many
+// attempts, the last within this time of the message.
+export interface RetrySettings {
+	readonly maxAttempts: number;
+	readonly maxMs: number;
+}
+
 export interface Config extends RegistrationSettings {
 	readonly databaseUrl: string;
 	readonly homeserverUrl: string;
@@ -243,6 +252,7 @@ export interface Config extends RegistrationSettings {
 	readonly signInTimeoutMs: number;
 	readonly simulator: SimulatorSettings;
 	readonly subscriptions: SubscriptionSettings;
+	readonly retries: RetrySettings;
 	// How long a pass of a worker may run before live turns false.
 	readonly workerStuckMs: number;
 	readonly tenants: Tenants;
@@ -297,6 +307,10 @@ export function loadConfig(env: NodeJS.ProcessEnv): SettingsResult<Config> {
 			subscriptions: {
 				lifetimeMs: values.SUBSCRIPTION_LIFETIME_SECONDS * 1_000,
 				renewalMs: values.SUBSCRIPTION_RENEWAL_SECONDS * 1_000
+			},
+			retries: {
+				maxAttempts: values.TEAMS_RETRY_ATTEMPTS,
+				maxMs: values.TEAMS_RETRY_SECONDS * 1_000
 			},
 			workerStuckMs: values.WORKER_STUCK_SECONDS * 1_000,
 			tenants: directory.data.tenants,

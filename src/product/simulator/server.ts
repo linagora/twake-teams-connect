@@ -5,7 +5,7 @@ import { escapeHtml } from '../../infra/html.js';
 import { CAPABILITIES, CHAT_TYPES, LIFECYCLE_EVENTS, type MessageBody } from '../port.js';
 import type { PostedMessage, SimulatedChats, SimulatedMessage } from './chats.js';
 import type { SimulatedGraph, SimulatedSubscription } from './graph.js';
-import type { SimulatedMicrosoft } from './microsoft.js';
+import { CALLING_OPERATIONS, type SimulatedMicrosoft } from './microsoft.js';
 
 const newUser = z.object({
 	email: z.email(),
@@ -23,6 +23,22 @@ const health = z.object({ healthy: z.boolean() });
 const delay = z.object({ ms: z.number().int().min(0) });
 const notification = z.object({ clientState: z.string().nullable().default(null) });
 const lifecycle = z.object({ event: z.enum(LIFECYCLE_EVENTS) });
+const scriptedFaults = z.object({
+	operation: z.enum(CALLING_OPERATIONS),
+	faults: z
+		.array(
+			z.discriminatedUnion('kind', [
+				z.object({
+					kind: z.literal('rate_limited'),
+					retryAfterSeconds: z.number().int().min(0).nullable().default(null)
+				}),
+				z.object({ kind: z.literal('unsent') }),
+				z.object({ kind: z.literal('unanswered') })
+			])
+		)
+		.min(1)
+		.max(100)
+});
 
 // A subscription as tests see it: the number of distinct access tokens shows whether each renewal
 // came with a fresh one.
@@ -103,6 +119,18 @@ export function makeSimulatorServer(
 		const parsed = delay.safeParse(request.body);
 		if (!parsed.success) return reply.code(400).send({ error: 'Expected ms' });
 		microsoft.setDelay(parsed.data.ms);
+		return reply.code(204).send();
+	});
+
+	app.post('/_control/faults', async (request, reply) => {
+		const parsed = scriptedFaults.safeParse(request.body);
+		if (!parsed.success) return reply.code(400).send({ error: 'Expected an operation and faults' });
+		microsoft.scriptFaults(parsed.data.operation, parsed.data.faults);
+		return reply.code(204).send();
+	});
+
+	app.delete('/_control/faults', async (_request, reply) => {
+		microsoft.clearFaults();
 		return reply.code(204).send();
 	});
 
