@@ -1,5 +1,7 @@
 import { performance } from 'node:perf_hooks';
 
+import { makeSpacing } from '../../infra/spacing.js';
+
 // Graph's limits on posting a chat message are one a second per chat and per user, and 20 a second
 // for the app in a tenant, with "a sustained limit of approximately 83 percent of the listed value"
 // over a longer window (Throttling limits, updated 2026-09-17, read 2026-11-13: feasibility study,
@@ -48,31 +50,6 @@ export function makeSendPacer(): SendPacer {
 			chats.record(send.teamsChatId, endedAt);
 			links.record(send.linkId, endedAt);
 			tenants.record(send.tenantId, endedAt);
-		}
-	};
-}
-
-interface Spacing {
-	computeWaitMs(key: string, now: number): number;
-	record(key: string, endedAt: number): void;
-}
-
-// The keys stay in the order of their last send, so those whose spacing is over come first and
-// leave as soon as another send is recorded.
-function makeSpacing(spacingMs: number): Spacing {
-	const lastSends = new Map<string, number>();
-	return {
-		computeWaitMs: (key, now) => {
-			const endedAt = lastSends.get(key);
-			return endedAt === undefined ? 0 : Math.max(0, endedAt + spacingMs - now);
-		},
-		record: (key, endedAt) => {
-			lastSends.delete(key);
-			lastSends.set(key, endedAt);
-			for (const [oldKey, oldEndedAt] of lastSends) {
-				if (oldEndedAt + spacingMs > endedAt) break;
-				lastSends.delete(oldKey);
-			}
 		}
 	};
 }
