@@ -30,6 +30,7 @@ import {
 	makeChatCreation,
 	makeImageMessageCreation,
 	makeMessageCreation,
+	makeReplyCreation,
 	makeSubscriptionCreation,
 	toAdapterFailure,
 	toChatCreationFailure,
@@ -265,6 +266,23 @@ export function makeGraphAdapter(deps: MicrosoftDeps): TeamsAdapter {
 					method: 'POST',
 					path: `/chats/${encodeURIComponent(chatId)}/messages`,
 					body: makeImageMessageCreation(caption, image)
+				},
+				createdSchema
+			);
+			return sent.ok ? { ok: true, value: { id: sent.value.id } } : toSendFailure(sent.failure);
+		},
+		// replyWithQuote names ChatMessage.Send as its least privileged delegated permission, and no
+		// higher one (chatMessage: replyWithQuote, updated 2026-05-12, read 2026-12-07); "If
+		// successful, this method returns a 201 Created response code and a new chatMessage object".
+		sendReply: async (access, chatId, quotedMessageId, text) => {
+			const sent = await fetchGraph(
+				deps,
+				'sendReply',
+				access.accessToken,
+				{
+					method: 'POST',
+					path: `/chats/${encodeURIComponent(chatId)}/messages/replyWithQuote`,
+					body: makeReplyCreation(quotedMessageId, text)
 				},
 				createdSchema
 			);

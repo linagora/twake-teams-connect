@@ -6,7 +6,8 @@ import {
 	makeHostedContentUrl,
 	type ChatCreation,
 	type CreationRole,
-	type MessageCreation
+	type MessageCreation,
+	type ReplyCreation
 } from '../graph/protocol.js';
 import type { ChatType, MessageBody, Period } from '../port.js';
 import type { Delivery, GraphAnswer, SimulatedGraph } from './graph.js';
@@ -18,6 +19,10 @@ const SYSTEM_EVENT_BODY: MessageBody = { contentType: 'html', content: '<systemE
 // Graph serves a chat's hosted contents "1 rps per chat" (docs/research/2026-12-06-media-both-ways.md,
 // A.2).
 const IMAGE_READ_LIMIT_MS = 1_000;
+
+// "When replying with a quote to multiple messages, a maximum of 10 messages can be used for the
+// reply." (chatMessage: replyWithQuote, updated 2026-05-12, read 2026-12-07).
+export const MAX_QUOTED_MESSAGES = 10;
 
 // An image a member pastes in a message, which the simulator hosts as Teams does.
 export interface PastedImage {
@@ -207,12 +212,8 @@ export class SimulatedChats {
 		const chat = this.#chats.get(chatId);
 		const sender = this.#microsoft.findUserById(senderId);
 		if (chat === undefined || sender === null || !chat.memberIds.includes(senderId)) return null;
-		const references: SimulatedAttachment[] = [];
-		for (const quotedMessageId of quotedMessageIds) {
-			const quoted = this.#findMessage(chatId, quotedMessageId);
-			if (quoted === null) return null;
-			references.push(makeMessageReference(quoted));
-		}
+		const references = this.#findQuotes(chatId, quotedMessageIds);
+		if (references === null) return null;
 		const body: MessageBody = { contentType: 'html', content: makeQuoteTags(references) + html };
 		return this.#post(
 			chat,
@@ -335,6 +336,42 @@ export class SimulatedChats {
 		return { status: 201, value: posted.message };
 	}
 
+	// POST /chats/{chat-id}/messages/replyWithQuote, for a member of the chat: the reply comes from the
+	// access token's account, holds a messageReference attachment for each quoted message, and its
+	// HTML body names each before the text, as the page's answer shows (chatMessage: replyWithQuote,
+	// updated 2026-05-12, read 2026-12-07), which allows 10 at most. The page names no answer for a
+	// reply that quotes none, for which the simulator answers 400, nor for a quoted id the chat does
+	// not hold, for which it answers 404, as for a message it does not find. A plain text body goes
+	// into the HTML as written.
+	async replyWithQuote(
+		accessToken: string,
+		chatId: string,
+		creation: ReplyCreation
+	): Promise<GraphAnswer<SimulatedMessage>> {
+		const found = this.#findAccountInChat(accessToken, chatId);
+		const answer = async (status: 400 | 401 | 403 | 404): Promise<GraphAnswer<never>> => {
+			await this.#microsoft.waitToAnswer();
+			return { status };
+		};
+		if (!('chat' in found)) return answer(found.status);
+		const { messageIds, replyMessage } = creation;
+		if (messageIds.length === 0 || messageIds.length > MAX_QUOTED_MESSAGES) return answer(400);
+		const references = this.#findQuotes(chatId, messageIds);
+		if (references === null) return answer(404);
+		const { body } = replyMessage;
+		const html = body.contentType === 'html' ? body.content : escapeHtml(body.content);
+		const content = makeQuoteTags(references) + html;
+		const posted = await this.#post(
+			found.chat,
+			toSender(found.user),
+			hostNothing({ contentType: 'html', content }),
+			null,
+			references
+		);
+		await this.#microsoft.waitToAnswer();
+		return { status: 201, value: posted.message };
+	}
+
 	// The chat with its members, for a member of the chat. Graph answers an account outside the chat
 	// 404 here, where it answers 403 to read one of the chat's messages (contract run, 2026-12-06).
 	async readChat(accessToken: string, chatId: string): Promise<GraphAnswer<ChatWithMembers>> {
@@ -428,6 +465,17 @@ export class SimulatedChats {
 
 	#findMessage(chatId: string, messageId: string): SimulatedMessage | null {
 		return this.#messages.get(chatId)?.find((message) => message.id === messageId) ?? null;
+	}
+
+	// The quote of each of the chat's messages, in their order; null when the chat holds one not.
+	#findQuotes(chatId: string, messageIds: readonly string[]): SimulatedAttachment[] | null {
+		const references: SimulatedAttachment[] = [];
+		for (const messageId of messageIds) {
+			const quoted = this.#findMessage(chatId, messageId);
+			if (quoted === null) return null;
+			references.push(makeMessageReference(quoted));
+		}
+		return references;
 	}
 
 	// A message's id is the time of its creation in milliseconds, as in the run (feasibility study,

@@ -64,6 +64,7 @@ const chatMessage = z.object({
 	fromId: z.string().nullable(),
 	body: z.object({ contentType: z.enum(['html', 'text']), content: z.string() }),
 	images: z.array(z.object({ contentType: z.string(), base64: z.string() })),
+	quotedMessageIds: z.array(z.string()),
 	isSystemEvent: z.boolean(),
 	createdDateTime: z.iso.datetime()
 });

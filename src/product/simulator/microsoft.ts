@@ -19,6 +19,7 @@ export const CALLING_OPERATIONS = [
 	'createChat',
 	'sendMessage',
 	'sendImage',
+	'sendReply',
 	'createSubscription',
 	'renewSubscription',
 	'deleteSubscription',

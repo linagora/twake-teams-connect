@@ -2,16 +2,14 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { hideIssuedTokens } from './harness/linking.js';
 import { parseLogLines, type LogLine } from './harness/log-guard.js';
-import type { TimelineNotice } from './harness/matrix-user.js';
 import { fetchMessageCount, fetchMetric } from './harness/metrics.js';
 import {
 	joinPortalRoom,
 	startChat,
 	waitForContents,
-	type JoinedRoom
+	waitForNotices
 } from './harness/portal-rooms.js';
 import { useStack, type Stack } from './harness/stack.js';
-import type { LinkedGuest } from './harness/subscriptions.js';
 import { waitForValue, waitUntil } from './harness/wait.js';
 
 // A PNG of one transparent pixel, and a GIF of one.
@@ -342,17 +340,6 @@ describe('images a Teams user pastes in a 1:1', () => {
 		).toEqual([]);
 	});
 });
-
-async function waitForNotices(
-	stack: Stack,
-	guest: LinkedGuest,
-	room: JoinedRoom
-): Promise<TimelineNotice[]> {
-	return waitForValue(async () => {
-		const notices = await guest.user.matrix.fetchNotices(room.roomId, stack.botUserId);
-		return notices.length > 0 ? notices : null;
-	}, 'a notice of the bridge bot');
-}
 
 // The bridge's nth log line with this message by the Teams message's id, once it came.
 async function waitForLogLine(

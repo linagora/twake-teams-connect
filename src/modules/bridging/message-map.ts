@@ -75,6 +75,25 @@ export async function findMappedDirection(
 	return mapped?.direction ?? null;
 }
 
+// The Teams message the bridge carried as the event, or from it, in the chat: the message's first
+// event, or one of its images shown after it; null when it carried none.
+export async function fetchMappedTeamsMessageId(
+	database: DatabaseHandle,
+	teamsChatId: string,
+	eventId: string
+): Promise<string | null> {
+	const [mapped] = await database.db
+		.select({ teamsMessageId: messageMappings.teamsMessageId })
+		.from(messageMappings)
+		.where(and(eq(messageMappings.teamsChatId, teamsChatId), eq(messageMappings.eventId, eventId)));
+	if (mapped !== undefined) return mapped.teamsMessageId;
+	const [image] = await database.db
+		.select({ teamsMessageId: relayedImages.teamsMessageId })
+		.from(relayedImages)
+		.where(and(eq(relayedImages.teamsChatId, teamsChatId), eq(relayedImages.eventId, eventId)));
+	return image?.teamsMessageId ?? null;
+}
+
 // The event of the first of the messages, in their order, that the bridge carried either way; null
 // when it carried none of them.
 export async function fetchFirstMappedEventId(
