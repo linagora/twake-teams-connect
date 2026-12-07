@@ -207,3 +207,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: agent (session, [PR #104](https://github.com/linagora/twake-teams-connect/pull/104)), to be confirmed by the maintainer
 - Why: #103 asks that "A reply that quotes several messages replies to the first one the map holds"; a Matrix reply names one event where Teams quotes up to ten messages (docs/research/2026-12-07-beyond-plain-text.md, A.3); the specification no longer asks for the fallback since v1.13, and Twake Chat draws the quote from `m.in_reply_to` alone (the note, C.3 and C.5); and a message the bridge never carried has no event to name.
 - Scope: the inbox worker's relay (#103).
+
+## 2026-12-07, [Architecture] A reply from Twake Chat quotes in Teams the message it answers
+
+- Decision: a text or an emote of a portal room that replies to an event the message map holds, whichever way the bridge carried its message, or to an image the bridge showed after a Teams message's text, crosses with `replyWithQuote`, quoting that Teams message, its text without the fallback, as an HTML paragraph that shows it as written; a reply to another event crosses as a plain message, and an image that replies as an image, without the quote.
+- Decided by: agent (session, [PR #105](https://github.com/linagora/twake-teams-connect/pull/105)), to be confirmed by the maintainer
+- Why: #99 asks for "`POST /chats/{chat-id}/messages/replyWithQuote`, quoting that Teams message, from the link's account, its text without the reply fallback, under `ChatMessage.Send`", which [chatMessage: replyWithQuote](https://learn.microsoft.com/en-us/graph/api/chatmessage-replywithquote) (updated 2026-05-12, read 2026-12-07) names as the least privileged delegated permission; the page's example sends a body without a `contentType` and answers HTML that names the quoted message before the text, so the text goes as HTML, escaped as a caption is, which run R16 checks; a Matrix reply names one event, so one message is quoted; and an event the bridge did not carry has no Teams message to quote.
+- Scope: the send queue (#99).

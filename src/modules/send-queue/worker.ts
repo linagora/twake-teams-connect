@@ -23,13 +23,14 @@ import {
 	type AdapterResult,
 	type ImageContent,
 	type LinkAccess,
-	type SentMessage
+	type SentMessage,
+	type TeamsAdapter
 } from '../../product/port.js';
 import type { BridgeBotRooms } from '../bridging/bot-rooms.js';
 import { withChatLock } from '../bridging/chat-lock.js';
 import { makeMatrixCorrelationId } from '../bridging/correlation.js';
 import type { GhostDirectory } from '../bridging/ghosts.js';
-import { saveMessageMapping } from '../bridging/message-map.js';
+import { fetchMappedTeamsMessageId, saveMessageMapping } from '../bridging/message-map.js';
 import {
 	computeNextAttempt,
 	countRateLimited,
@@ -117,10 +118,19 @@ interface ReadySend {
 	readonly ids: LogIds;
 }
 
-// What a send carries to Teams: a text, or an image with its caption.
+// What a send carries to Teams: a text, a text that replies to a Teams message with a quote of it,
+// or an image with its caption.
 type SentContent =
 	| { readonly kind: 'text'; readonly text: string }
+	| { readonly kind: 'reply'; readonly quotedMessageId: string; readonly text: string }
 	| { readonly kind: 'image'; readonly image: ImageContent; readonly caption: string };
+
+// The adapter's operation that sends each content, which names a failed send.
+const SEND_OPERATIONS = {
+	text: 'sendMessage',
+	reply: 'sendReply',
+	image: 'sendImage'
+} as const satisfies Record<SentContent['kind'], keyof TeamsAdapter>;
 
 // What the sends of a pass share. The accesses last the pass; the pacing outlives it.
 interface SendPass {
@@ -274,8 +284,7 @@ async function sendEntry(
 				return;
 			}
 			const reason = `send ${sent.failure}`;
-			const operation = prepared.content.kind === 'image' ? 'sendImage' : 'sendMessage';
-			const call = makeFailedCall(operation, sent);
+			const call = makeFailedCall(SEND_OPERATIONS[prepared.content.kind], sent);
 			countRateLimited(deps.metrics, call);
 			const outcome = computeSendFailureOutcome(sent.failure);
 			if (outcome === 'retry') {
@@ -345,10 +354,16 @@ async function sendAndRecord(
 	prepared: ReadySend
 ): Promise<AdapterResult<SentMessage>> {
 	const { access, content } = prepared;
+	const chatId = paced.teamsChatId;
 	try {
-		return content.kind === 'image'
-			? await deps.adapter.sendImage(access, paced.teamsChatId, content.image, content.caption)
-			: await deps.adapter.sendMessage(access, paced.teamsChatId, content.text);
+		switch (content.kind) {
+			case 'image':
+				return await deps.adapter.sendImage(access, chatId, content.image, content.caption);
+			case 'reply':
+				return await deps.adapter.sendReply(access, chatId, content.quotedMessageId, content.text);
+			case 'text':
+				return await deps.adapter.sendMessage(access, chatId, content.text);
+		}
 	} finally {
 		pacer.recordSend(paced);
 	}
@@ -442,10 +457,19 @@ async function fetchMessageToSend(
 	if (message?.kind === 'image') return fetchImageToSend(deps, link, message, ids);
 	const text = message === null ? '' : computeTeamsText(message);
 	// The message was redacted since it was queued, or it is a reply that only quotes: no notice.
-	if (text === '') {
+	if (message === null || text === '') {
 		return { kind: 'not_sent', outcome: 'failed', reason: 'no text left', ids, notifies: false };
 	}
-	return { kind: 'ready', ...link, content: { kind: 'text', text }, ids };
+	// A reply quotes the Teams message the bridge carried as the event it answers, or from it; one
+	// that answers another event, such as a notice of the bridge bot, goes as a message of its own.
+	const { inReplyTo } = message;
+	const quotedMessageId =
+		inReplyTo === null
+			? null
+			: await fetchMappedTeamsMessageId(deps.database, entry.teamsChatId, inReplyTo);
+	const content: SentContent =
+		quotedMessageId === null ? { kind: 'text', text } : { kind: 'reply', quotedMessageId, text };
+	return { kind: 'ready', ...link, content, ids };
 }
 
 // The image is downloaded with the application service's token, for an event of a portal room
@@ -490,8 +514,8 @@ function computeImageType(served: string, declared: string | null): string | nul
 	return named?.startsWith('image/') === true ? named : null;
 }
 
-// A reply crosses as a plain message, without the fallback that quotes its message. Teams has no
-// emote: one reads as Matrix clients show it, after an asterisk.
+// A reply's text crosses without the fallback that quotes its message. Teams has no emote: one
+// reads as Matrix clients show it, after an asterisk.
 function computeTeamsText(message: MessageText): string {
 	const text = message.inReplyTo === null ? message.text : stripReplyFallback(message.text);
 	return message.kind === 'emote' ? `* ${text}` : text;

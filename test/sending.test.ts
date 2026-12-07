@@ -248,7 +248,7 @@ describe('a message an internal user writes in a 1:1 portal room', () => {
 		expect(sent.map(({ body }) => body.content)).toEqual([`* ${emote}`]);
 	});
 
-	it('sends a reply without the fallback that quotes its message, and keeps any other quote', async () => {
+	it('sends a reply that quotes its message in Teams, without the fallback that quotes it in Matrix, and keeps any other quote', async () => {
 		const guest = await linkGuestWithSubscription(stack(), 'hugo');
 		const portal = await openPortalRoom(stack(), guest, 'Olivia');
 		const { matrix } = guest.user;
@@ -256,8 +256,12 @@ describe('a message an internal user writes in a 1:1 portal room', () => {
 		const inReplyTo = { 'm.in_reply_to': { event_id: first?.eventId } };
 		const original = stack().logGuard.makeCanary();
 		const reply = stack().logGuard.makeCanary();
-		const ownQuote = `> ${stack().logGuard.makeCanary()}\n${stack().logGuard.makeCanary()}`;
+		const quoted = stack().logGuard.makeCanary();
+		const after = stack().logGuard.makeCanary();
+		const ownQuote = `> ${quoted}\n${after}`;
 		const lookalike = `> <${portal.ghostUserId}> ${stack().logGuard.makeCanary()}\n\nok`;
+		// Teams shows the quote of the message a reply names before its text.
+		const quote = `<attachment id="${portal.firstMessageId}"></attachment>`;
 
 		// The fallback of the Matrix specification until v1.13: the quoted message after its sender,
 		// a blank line of it trimmed to ">", then an empty line before the reply.
@@ -275,7 +279,17 @@ describe('a message an internal user writes in a 1:1 portal room', () => {
 		await matrix.sendText(portal.roomId, lookalike);
 		const sent = await waitForTeamsMessages(stack(), portal, 3);
 
-		expect(sent.map(({ body }) => body.content)).toEqual([reply, ownQuote, lookalike]);
+		expect(sent.map(({ body, quotedMessageIds }) => ({ body, quotedMessageIds }))).toEqual([
+			{
+				body: { contentType: 'html', content: `${quote}<p>${reply}</p>` },
+				quotedMessageIds: [portal.firstMessageId]
+			},
+			{
+				body: { contentType: 'html', content: `${quote}<p>&gt; ${quoted}<br>${after}</p>` },
+				quotedMessageIds: [portal.firstMessageId]
+			},
+			{ body: { contentType: 'text', content: lookalike }, quotedMessageIds: [] }
+		]);
 	});
 
 	it("keeps a chat's sends 1.2 seconds apart, under Graph's limit per chat", async () => {
