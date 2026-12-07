@@ -186,6 +186,9 @@ function handleReadFailure(failure: AdapterFailure, step: string, ids: LogIds): 
 		case 'UNSUPPORTED':
 			return makeHandled('unsupported', ids);
 		case 'REFUSED':
+		case 'RATE_LIMITED':
+		case 'TRANSIENT':
+		case 'UNKNOWN':
 			return makePostponed(`${step} ${failure}`, ids);
 	}
 }

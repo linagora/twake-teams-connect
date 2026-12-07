@@ -219,13 +219,19 @@ export interface Period {
 	readonly before: Date;
 }
 
+// REFUSED: Teams refused the operation, and would again. UNSUPPORTED: the link lacks it.
 // NOT_FOUND: what the operation names, such as a subscription, no longer exists, or the link's
 // account does not see it, such as a chat it is not in when it lists the chat's members.
-export type AdapterFailure = 'REFUSED' | 'UNSUPPORTED' | 'NOT_FOUND';
+// RATE_LIMITED: Teams throttled the operation, which took no effect. TRANSIENT: the request did not
+// reach Teams, or Teams failed or did not answer an operation the bridge may make again. UNKNOWN: a
+// send that may have reached the chat unheard, Teams having failed or its answer not having come.
+export type AdapterFailure =
+	'REFUSED' | 'UNSUPPORTED' | 'NOT_FOUND' | 'RATE_LIMITED' | 'TRANSIENT' | 'UNKNOWN';
 
+// retryAfterMs: the wait Teams asked for before another attempt, in its Retry-After header.
 export type AdapterResult<T> =
 	| { readonly ok: true; readonly value: T }
-	| { readonly ok: false; readonly failure: AdapterFailure };
+	| { readonly ok: false; readonly failure: AdapterFailure; readonly retryAfterMs?: number };
 
 export interface TeamsAdapter {
 	// The address of the tenant's sign-in page for this authorization code request.

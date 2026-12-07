@@ -161,7 +161,7 @@ async function resolveAddress(
 }
 
 // UNSUPPORTED: the link cannot open the chat; NOT_FOUND from create chat: Teams does not know the
-// address. A refusal is not tried again until #9 tells Teams' failures apart.
+// address. Any other failure is answered at once, until #9 tries again what may pass later.
 function handleAdapterFailure(
 	failure: AdapterFailure,
 	step: 'resolve' | 'create' | 'members',

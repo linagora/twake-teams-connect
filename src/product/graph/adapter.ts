@@ -18,7 +18,6 @@ import {
 	fetchGraph,
 	fetchGraphItems,
 	fetchTokens,
-	type MicrosoftAnswer,
 	type MicrosoftDeps
 } from './client.js';
 import {
@@ -26,7 +25,9 @@ import {
 	makeMessageCreation,
 	makeSubscriptionCreation,
 	toAdapterFailure,
-	toChatCreationFailure
+	toChatCreationFailure,
+	toSendFailure,
+	type CallResult
 } from './protocol.js';
 
 // Graph offers these to every link: in the contract runs against Graph of 2026-12-06, signed in
@@ -50,7 +51,6 @@ const GRAPH_CAPABILITIES: readonly Capability[] = [
 const DISCOVERY_URL = `${AUTHORITY_URL}/organizations/v2.0/.well-known/openid-configuration`;
 const HEALTH_TIMEOUT_MS = 3_000;
 
-const REFUSED = { ok: false, failure: 'REFUSED' } as const;
 const UNSUPPORTED = { ok: false, failure: 'UNSUPPORTED' } as const;
 
 // A guest account's user principal name is its address followed by #EXT# and the tenant's
@@ -160,7 +160,7 @@ export function makeGraphAdapter(deps: MicrosoftDeps): TeamsAdapter {
 				redirect_uri: signIn.redirectUri,
 				code_verifier: signIn.codeVerifier
 			});
-			if (!tokens.ok) return REFUSED;
+			if (!tokens.ok) return toAdapterFailure(tokens.failure);
 			const { accessToken, refreshToken } = tokens.value;
 			const me = await fetchGraph(
 				deps,
@@ -169,7 +169,7 @@ export function makeGraphAdapter(deps: MicrosoftDeps): TeamsAdapter {
 				{ method: 'GET', path: '/me', query: { $select: 'id,userType,mail,userPrincipalName' } },
 				meSchema
 			);
-			if (!me.ok) return REFUSED;
+			if (!me.ok) return toAdapterFailure(me.failure);
 			const organization = await fetchGraph(
 				deps,
 				'connect',
@@ -177,7 +177,7 @@ export function makeGraphAdapter(deps: MicrosoftDeps): TeamsAdapter {
 				{ method: 'GET', path: '/organization', query: { $select: 'id' } },
 				organizationSchema
 			);
-			if (!organization.ok) return REFUSED;
+			if (!organization.ok) return toAdapterFailure(organization.failure);
 			const { id, userType, mail, userPrincipalName } = me.value;
 			return {
 				ok: true,
@@ -197,7 +197,7 @@ export function makeGraphAdapter(deps: MicrosoftDeps): TeamsAdapter {
 				grant_type: 'refresh_token',
 				refresh_token: refreshToken
 			});
-			if (!tokens.ok) return REFUSED;
+			if (!tokens.ok) return toAdapterFailure(tokens.failure);
 			return {
 				ok: true,
 				value: {
@@ -225,7 +225,7 @@ export function makeGraphAdapter(deps: MicrosoftDeps): TeamsAdapter {
 			);
 			return created.ok
 				? { ok: true, value: { chatId: created.value.id } }
-				: toChatCreationFailure(created.status);
+				: toChatCreationFailure(created.failure);
 		},
 		sendMessage: async (access, chatId, text) => {
 			const sent = await fetchGraph(
@@ -239,7 +239,7 @@ export function makeGraphAdapter(deps: MicrosoftDeps): TeamsAdapter {
 				},
 				createdSchema
 			);
-			return sent.ok ? { ok: true, value: { id: sent.value.id } } : toAdapterFailure(sent.status);
+			return sent.ok ? { ok: true, value: { id: sent.value.id } } : toSendFailure(sent.failure);
 		},
 		createSubscription: async (access, request) =>
 			toSubscriptionResult(
@@ -277,7 +277,7 @@ export function makeGraphAdapter(deps: MicrosoftDeps): TeamsAdapter {
 				{ method: 'DELETE', path: `/subscriptions/${encodeURIComponent(subscriptionId)}` },
 				z.unknown()
 			);
-			return deleted.ok ? { ok: true, value: null } : toAdapterFailure(deleted.status);
+			return deleted.ok ? { ok: true, value: null } : toAdapterFailure(deleted.failure);
 		},
 		readMessage: async (access, chatId, messageId) => {
 			const message = await fetchGraph(
@@ -290,7 +290,7 @@ export function makeGraphAdapter(deps: MicrosoftDeps): TeamsAdapter {
 				},
 				messageSchema
 			);
-			if (!message.ok) return toAdapterFailure(message.status);
+			if (!message.ok) return toAdapterFailure(message.failure);
 			return { ok: true, value: normalizeMessage(message.value, chatId, access) };
 		},
 		listMembers: async (access, chatId) => {
@@ -302,7 +302,7 @@ export function makeGraphAdapter(deps: MicrosoftDeps): TeamsAdapter {
 				{ method: 'GET', path },
 				chatSchema
 			);
-			if (!chat.ok) return toAdapterFailure(chat.status);
+			if (!chat.ok) return toAdapterFailure(chat.failure);
 			// A meeting's chat is not one the bridge reads.
 			const { chatType } = chat.value;
 			if (!isChatType(chatType)) return UNSUPPORTED;
@@ -313,7 +313,7 @@ export function makeGraphAdapter(deps: MicrosoftDeps): TeamsAdapter {
 				{ method: 'GET', path: `${path}/members` },
 				memberSchema
 			);
-			if (!members.ok) return toAdapterFailure(members.status);
+			if (!members.ok) return toAdapterFailure(members.failure);
 			// Without each member's user id and tenant, the bridge could not tell whether it bridges
 			// the chat.
 			const named = members.value.flatMap(toChatMember);
@@ -340,7 +340,7 @@ export function makeGraphAdapter(deps: MicrosoftDeps): TeamsAdapter {
 					intervalMs: PAGE_INTERVAL_MS
 				}
 			);
-			if (!chats.ok) return toAdapterFailure(chats.status);
+			if (!chats.ok) return toAdapterFailure(chats.failure);
 			// A chat of any type is kept, a meeting's included: the catch-up then finds it unsupported
 			// when it lists its members, as a notification from it does.
 			const active = chats.value.flatMap(({ chatId, lastMessageAt }) =>
@@ -368,7 +368,7 @@ export function makeGraphAdapter(deps: MicrosoftDeps): TeamsAdapter {
 				listedMessageSchema,
 				{ intervalMs: PAGE_INTERVAL_MS }
 			);
-			if (!messages.ok) return toAdapterFailure(messages.status);
+			if (!messages.ok) return toAdapterFailure(messages.failure);
 			const listed = messages.value.flatMap((message): ListedMessage[] =>
 				message === null
 					? []
@@ -429,6 +429,6 @@ function toChatMember(member: z.output<typeof memberSchema>): ChatMember[] {
 	];
 }
 
-function toSubscriptionResult(answer: MicrosoftAnswer<Subscription>): AdapterResult<Subscription> {
-	return answer.ok ? answer : toAdapterFailure(answer.status);
+function toSubscriptionResult(answer: CallResult<Subscription>): AdapterResult<Subscription> {
+	return answer.ok ? answer : toAdapterFailure(answer.failure);
 }

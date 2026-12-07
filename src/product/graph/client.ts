@@ -2,9 +2,10 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { z } from 'zod';
 
 import type { MicrosoftClient } from '../../config.js';
-import { summarizeError } from '../../infra/errors.js';
+import { readField, summarizeError } from '../../infra/errors.js';
 import type { Logger } from '../../infra/logger.js';
 import { SIGN_IN_SCOPES, type TeamsAdapter } from '../port.js';
+import type { CallFailure, CallResult } from './protocol.js';
 
 // The Microsoft identity platform, and Graph's v1.0 endpoint, where the run of 2026-12-05 made its
 // calls.
@@ -23,11 +24,6 @@ export interface MicrosoftDeps {
 // A call is logged under the port's operation that made it, never with the id of a chat or a
 // message: a Teams chat id looks like an email address.
 export type Operation = keyof TeamsAdapter;
-
-// The answer a call expected, or else the status Microsoft gave, null when no answer came or when
-// it could not be read.
-export type MicrosoftAnswer<T> =
-	{ readonly ok: true; readonly value: T } | { readonly ok: false; readonly status: number | null };
 
 export interface Tokens {
 	readonly accessToken: string;
@@ -71,7 +67,17 @@ interface RawAnswer {
 	readonly status: number;
 	readonly body: unknown;
 	readonly requestId: string | null;
+	readonly retryAfterMs: number | null;
 }
+
+type NoAnswer = Extract<CallFailure, { readonly kind: 'unsent' | 'unanswered' }>;
+
+// A request that met the system error of a DNS lookup or of a connection, or undici's connect
+// timeout, never left the bridge; the addresses of a host tried in turn fail together, in an
+// AggregateError. An abort at the timeout, or a socket closed, may come once Microsoft received the
+// request (probe on Node 24.21, 2026-12-07).
+const UNSENT_SYSCALLS: ReadonlySet<unknown> = new Set(['getaddrinfo', 'connect']);
+const CONNECT_TIMEOUT_CODE = 'UND_ERR_CONNECT_TIMEOUT';
 
 // The tenant's token endpoint, as a confidential client, for the scopes the sign-in asked for.
 export async function fetchTokens(
@@ -79,7 +85,7 @@ export async function fetchTokens(
 	operation: Operation,
 	tenantId: string,
 	grant: Readonly<Record<string, string>>
-): Promise<MicrosoftAnswer<Tokens>> {
+): Promise<CallResult<Tokens>> {
 	const url = `${AUTHORITY_URL}/${encodeURIComponent(tenantId)}/oauth2/v2.0/token`;
 	const body = new URLSearchParams({
 		client_id: deps.client.clientId,
@@ -101,7 +107,7 @@ export async function fetchGraph<S extends z.ZodType>(
 	accessToken: string,
 	request: GraphRequest,
 	schema: S
-): Promise<MicrosoftAnswer<z.output<S>>> {
+): Promise<CallResult<z.output<S>>> {
 	const url = makeGraphUrl(request);
 	const answer = await fetchRawGraphAnswer(deps, operation, accessToken, url, request);
 	return normalizeAnswer(deps, operation, answer, schema);
@@ -125,12 +131,13 @@ export async function fetchGraphItems<S extends z.ZodType>(
 	request: GraphRequest,
 	itemSchema: S,
 	reading: PageReading<S> = {}
-): Promise<MicrosoftAnswer<readonly z.output<S>[]>> {
+): Promise<CallResult<readonly z.output<S>[]>> {
 	const { isPastRange = () => false, intervalMs = 0 } = reading;
 	const items: z.output<S>[] = [];
 	let url: string | null = makeGraphUrl(request);
 	while (url !== null) {
 		const answer = await fetchRawGraphAnswer(deps, operation, accessToken, url, request);
+		if (isNoAnswer(answer)) return { ok: false, failure: answer };
 		const page = normalizeAnswer(deps, operation, answer, pageSchema);
 		if (!page.ok) return page;
 		const { value, '@odata.nextLink': nextLink = null } = page.value;
@@ -160,7 +167,7 @@ async function fetchRawGraphAnswer(
 	accessToken: string,
 	url: string,
 	request: GraphRequest
-): Promise<RawAnswer | null> {
+): Promise<RawAnswer | NoAnswer> {
 	return fetchRawAnswer(deps, operation, url, {
 		method: request.method,
 		headers: {
@@ -171,46 +178,67 @@ async function fetchRawGraphAnswer(
 	});
 }
 
-// Null, and a log line, when no answer came.
+// Microsoft's answer, or a log line when none came.
 async function fetchRawAnswer(
 	deps: MicrosoftDeps,
 	operation: Operation,
 	url: string,
 	init: RequestInit
-): Promise<RawAnswer | null> {
+): Promise<RawAnswer | NoAnswer> {
 	try {
 		const response = await fetch(url, { ...init, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
 		const text = await response.text();
 		return {
 			status: response.status,
 			body: parseJson(text),
-			requestId: response.headers.get('request-id')
+			requestId: response.headers.get('request-id'),
+			retryAfterMs: parseRetryAfterMs(response.headers.get('retry-after'))
 		};
 	} catch (error: unknown) {
-		deps.logger.warn({ operation, error: summarizeError(error) }, 'microsoft did not answer');
-		return null;
+		const kind = isUnsent(error) ? 'unsent' : 'unanswered';
+		deps.logger.warn({ operation, kind, error: summarizeError(error) }, 'microsoft did not answer');
+		return { kind };
 	}
+}
+
+function isNoAnswer(answer: RawAnswer | NoAnswer): answer is NoAnswer {
+	return 'kind' in answer;
+}
+
+function isUnsent(error: unknown): boolean {
+	const cause = readField(error, 'cause');
+	if (readField(cause, 'code') === CONNECT_TIMEOUT_CODE) return true;
+	const causes: readonly unknown[] = cause instanceof AggregateError ? cause.errors : [cause];
+	return causes.length > 0 && causes.every((one) => UNSENT_SYSCALLS.has(readField(one, 'syscall')));
+}
+
+// Retry-After holds a number of seconds, as Graph gives it, or an HTTP date, which ends with GMT
+// (RFC 9110, §5.6.7 and §10.2.3): anything else names no wait, since Date.parse reads a date into
+// a number such as "1.5".
+function parseRetryAfterMs(value: string | null): number | null {
+	if (value === null) return null;
+	const trimmed = value.trim();
+	if (/^\d+$/.test(trimmed)) return Number(trimmed) * 1_000;
+	if (!trimmed.endsWith(' GMT')) return null;
+	const date = Date.parse(trimmed);
+	return Number.isNaN(date) ? null : Math.max(0, date - Date.now());
 }
 
 // The answer the schema expects, or the failure; a refusal and an unexpected answer are logged.
 function normalizeAnswer<S extends z.ZodType>(
 	deps: MicrosoftDeps,
 	operation: Operation,
-	answer: RawAnswer | null,
+	answer: RawAnswer | NoAnswer,
 	schema: S
-): MicrosoftAnswer<z.output<S>> {
-	if (answer === null) return { ok: false, status: null };
-	if (answer.status < 200 || answer.status > 299) {
+): CallResult<z.output<S>> {
+	if (isNoAnswer(answer)) return { ok: false, failure: answer };
+	const { status, requestId, retryAfterMs } = answer;
+	if (status < 200 || status > 299) {
 		deps.logger.warn(
-			{
-				operation,
-				status: answer.status,
-				requestId: answer.requestId,
-				...describeError(answer.body)
-			},
+			{ operation, status, requestId, retryAfterMs, ...describeError(answer.body) },
 			'microsoft refused a call'
 		);
-		return { ok: false, status: answer.status };
+		return { ok: false, failure: { kind: 'answered', status, retryAfterMs } };
 	}
 	const parsed = schema.safeParse(answer.body);
 	return parsed.success
@@ -221,13 +249,13 @@ function normalizeAnswer<S extends z.ZodType>(
 function reportUnexpected(
 	deps: MicrosoftDeps,
 	operation: Operation,
-	answer: RawAnswer | null
-): MicrosoftAnswer<never> {
+	answer: RawAnswer
+): CallResult<never> {
 	deps.logger.warn(
-		{ operation, status: answer?.status ?? null, requestId: answer?.requestId ?? null },
+		{ operation, status: answer.status, requestId: answer.requestId },
 		'microsoft gave an unexpected answer'
 	);
-	return { ok: false, status: null };
+	return { ok: false, failure: { kind: 'unexpected' } };
 }
 
 function describeError(body: unknown): Readonly<Record<string, string | readonly number[]>> {
