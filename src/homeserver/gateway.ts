@@ -212,21 +212,12 @@ export function makeHomeserverGateway(config: Config): HomeserverGateway {
 		leaveRoom: (roomId) => call('POST', `${room(roomId)}/leave`, {}),
 		inviteBot: (ghostUserId, roomId) =>
 			call('POST', `${room(roomId)}/invite`, { user_id: appservice.botUserId }, ghostUserId),
-		// A reply names its event in m.relates_to, without the fallback that quotes it, which the
-		// specification no longer asks for since v1.13 (Rich replies, matrix-org/matrix-spec
-		// 974b0b7, read 2026-12-06).
 		sendNotice: (roomId, text, matrixTransactionId, inReplyTo) =>
 			requestParsed(
 				{
 					method: 'PUT',
 					path: send(roomId, matrixTransactionId),
-					body: {
-						msgtype: 'm.notice',
-						body: text,
-						...(inReplyTo === null
-							? {}
-							: { 'm.relates_to': { 'm.in_reply_to': { event_id: inReplyTo } } })
-					},
+					body: { msgtype: 'm.notice', body: text, ...makeReplyRelation(inReplyTo) },
 					ghostUserId: null
 				},
 				eventSent
@@ -424,6 +415,13 @@ async function fetchBodyUpTo(response: Response, maxBytes: number): Promise<Uint
 
 function getLocalpart(userId: string): string {
 	return userId.slice(1, userId.indexOf(':'));
+}
+
+// A reply names its event in m.relates_to, without the fallback that quotes it, which the
+// specification no longer asks for since v1.13 (Rich replies, matrix-org/matrix-spec 974b0b7, read
+// 2026-12-06).
+function makeReplyRelation(inReplyTo: string | null): Record<string, unknown> {
+	return inReplyTo === null ? {} : { 'm.relates_to': { 'm.in_reply_to': { event_id: inReplyTo } } };
 }
 
 function classifyFailure(error: unknown): HomeserverFailure {
