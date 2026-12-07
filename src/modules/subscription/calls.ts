@@ -3,6 +3,7 @@ import { reportError, type LogIds } from '../../infra/errors.js';
 import type { Logger } from '../../infra/logger.js';
 import type { Metrics } from '../../infra/metrics.js';
 import type { AdapterResult, LinkAccess, TeamsAdapter } from '../../product/port.js';
+import { countRateLimited, makeFailedCall } from '../bridging/retry.js';
 import { fetchFreshAccess, type LinkCredentials } from '../link/refresh-token.js';
 
 export type SubscriptionOperation = 'create' | 'renew' | 'delete';
@@ -36,6 +37,7 @@ export async function deleteEndedSubscriptions(
 			const refreshed = await fetchFreshAccess(deps, credentials, ids);
 			if (!refreshed.ok) {
 				countSubscriptionCall(deps.metrics, 'delete', refreshed);
+				countRateLimited(deps.metrics, makeFailedCall('refreshAccess', refreshed));
 				deps.logger.warn({ ...ids, failure: refreshed.failure }, 'subscription left to expire');
 				continue;
 			}
@@ -56,6 +58,7 @@ export async function deleteSubscriptionWithAccess(
 ): Promise<void> {
 	const deleted = await deps.adapter.deleteSubscription(access, subscriptionId);
 	countSubscriptionCall(deps.metrics, 'delete', deleted);
+	if (!deleted.ok) countRateLimited(deps.metrics, makeFailedCall('deleteSubscription', deleted));
 	if (deleted.ok || deleted.failure === 'NOT_FOUND') {
 		deps.logger.info({ ...ids, result: deleted.ok ? 'done' : 'not found' }, 'subscription deleted');
 		return;

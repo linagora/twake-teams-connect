@@ -20,7 +20,10 @@ export const subscriptions = pgTable(
 		expiresAt: timestamp('expires_at', { withTimezone: true }),
 		renewedAt: timestamp('renewed_at', { withTimezone: true }),
 		attempts: integer('attempts').notNull().default(0),
-		nextAttemptAt: timestamp('next_attempt_at', { withTimezone: true }).notNull().defaultNow()
+		nextAttemptAt: timestamp('next_attempt_at', { withTimezone: true }).notNull().defaultNow(),
+		// When a call to Teams that may pass later first failed since the last success, from which
+		// the retry bounds count.
+		teamsFailedAt: timestamp('teams_failed_at', { withTimezone: true })
 	},
 	(table) => [index('subscriptions_next_attempt').on(table.nextAttemptAt)]
 );

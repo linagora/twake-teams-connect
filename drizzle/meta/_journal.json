@@ -64,6 +64,13 @@
       "when": 1796629885350,
       "tag": "0008_inbox_teams_failed_at",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1796632368582,
+      "tag": "0009_subscription_teams_failed_at",
+      "breakpoints": true
     }
   ]
 }
