@@ -1,8 +1,10 @@
 import { Parser } from 'htmlparser2';
 
+import { escapeHtml } from '../../infra/html.js';
 import {
 	CHANGE_TYPES,
 	type AdapterResult,
+	type ImageContent,
 	type LinkAccess,
 	type MessageBody,
 	type MessageImage,
@@ -128,13 +130,46 @@ function parseDimension(value: string | undefined): number | null {
 }
 
 // The body of a message the bridge sends, as Graph receives it: plain text, which Graph gives
-// back as sent (contract run against Graph, 2026-12-06).
+// back as sent (contract run against Graph, 2026-12-06), or HTML that shows the images it hosts.
 export interface MessageCreation {
 	readonly body: MessageBody;
+	readonly hostedContents?: readonly HostedContentCreation[];
 }
+
+// An image a message hosts, which its body names by a temporary id: "The temporaryId in the
+// hostedContents collection is a random ID but must be the same across the body and hostedContents
+// elements", and "contentBytes must be set to binary string Base64-encoded bytes" (Send
+// chatMessage, Example 6, updated 2026-05-19, read 2026-12-06:
+// docs/research/2026-12-06-media-both-ways.md, B.1).
+export interface HostedContentCreation {
+	readonly '@microsoft.graph.temporaryId': string;
+	readonly contentBytes: string;
+	readonly contentType: string;
+}
+
+const IMAGE_TEMPORARY_ID = '1';
 
 export function makeMessageCreation(text: string): MessageCreation {
 	return { body: { contentType: 'text', content: text } };
+}
+
+// The image after its caption, when there is one, as Example 6 sends an inline image (B.1).
+export function makeImageMessageCreation(caption: string, image: ImageContent): MessageCreation {
+	const captionHtml =
+		caption === '' ? '' : `<p>${escapeHtml(caption).replaceAll('\n', '<br>')}</p>`;
+	return {
+		body: {
+			contentType: 'html',
+			content: `${captionHtml}<p><img src="../hostedContents/${IMAGE_TEMPORARY_ID}/$value"></p>`
+		},
+		hostedContents: [
+			{
+				'@microsoft.graph.temporaryId': IMAGE_TEMPORARY_ID,
+				contentBytes: Buffer.from(image.bytes).toString('base64'),
+				contentType: image.contentType
+			}
+		]
+	};
 }
 
 // The body of a subscription request, as Graph receives it.

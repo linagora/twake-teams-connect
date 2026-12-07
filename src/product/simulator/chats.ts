@@ -5,7 +5,8 @@ import {
 	GRAPH_USERS_URL,
 	makeHostedContentUrl,
 	type ChatCreation,
-	type CreationRole
+	type CreationRole,
+	type MessageCreation
 } from '../graph/protocol.js';
 import type { ChatType, MessageBody, Period } from '../port.js';
 import type { Delivery, GraphAnswer, SimulatedGraph } from './graph.js';
@@ -135,7 +136,7 @@ export class SimulatedChats {
 		const creation = await this.#post(
 			chat,
 			null,
-			SYSTEM_EVENT_BODY,
+			hostNothing(SYSTEM_EVENT_BODY),
 			'membersAddedEventMessageDetail'
 		);
 		return { chat, creation };
@@ -188,7 +189,13 @@ export class SimulatedChats {
 		const chat = this.#chats.get(chatId);
 		const sender = this.#microsoft.findUserById(senderId);
 		if (chat === undefined || sender === null || !chat.memberIds.includes(senderId)) return null;
-		return this.#post(chat, toSender(sender), { contentType: 'html', content: html }, null, images);
+		const body: MessageBody = { contentType: 'html', content: html };
+		return this.#post(
+			chat,
+			toSender(sender),
+			(hostChatId, messageId) => hostImages(hostChatId, messageId, body, images),
+			null
+		);
 	}
 
 	// The writer changes a message, and Graph notifies it again, as updated: a message with a pasted
@@ -223,7 +230,7 @@ export class SimulatedChats {
 	async postSystemEvent(chatId: string, eventDetail: string): Promise<PostedMessage | null> {
 		const chat = this.#chats.get(chatId);
 		if (chat === undefined) return null;
-		return this.#post(chat, null, SYSTEM_EVENT_BODY, eventDetail);
+		return this.#post(chat, null, hostNothing(SYSTEM_EVENT_BODY), eventDetail);
 	}
 
 	// The chats the user is a member of, for tests to find a chat the bridge created.
@@ -288,14 +295,15 @@ export class SimulatedChats {
 	async sendMessage(
 		accessToken: string,
 		chatId: string,
-		body: MessageBody
+		creation: MessageCreation
 	): Promise<GraphAnswer<SimulatedMessage>> {
 		const found = this.#findAccountInChat(accessToken, chatId);
 		if (!('chat' in found)) {
 			await this.#microsoft.waitToAnswer();
 			return found;
 		}
-		const posted = await this.#post(found.chat, toSender(found.user), body, null);
+		const sender = toSender(found.user);
+		const posted = await this.#post(found.chat, sender, hostSentContents(creation), null);
 		await this.#microsoft.waitToAnswer();
 		return { status: 201, value: posted.message };
 	}
@@ -401,9 +409,8 @@ export class SimulatedChats {
 	async #post(
 		chat: SimulatedChat,
 		from: SimulatedSender | null,
-		body: MessageBody,
-		eventDetail: string | null,
-		images: readonly PastedImage[] = []
+		host: Hosting,
+		eventDetail: string | null
 	): Promise<PostedMessage> {
 		this.#lastMessageId = Math.max(Date.now(), this.#lastMessageId + 1);
 		const at = new Date(this.#lastMessageId);
@@ -412,7 +419,7 @@ export class SimulatedChats {
 			id,
 			chatId: chat.id,
 			from,
-			...hostImages(chat.id, id, body, images),
+			...host(chat.id, id),
 			eventDetail,
 			createdAt: at,
 			lastModifiedAt: at
@@ -421,6 +428,38 @@ export class SimulatedChats {
 		const deliveries = await this.#graph.notifyMessage(chat.memberIds, chat.id, message.id);
 		return { message, deliveries };
 	}
+}
+
+// A message's body and the contents it hosts, once its id is known.
+type Hosting = (
+	chatId: string,
+	messageId: string
+) => Pick<SimulatedMessage, 'body' | 'hostedContents'>;
+
+function hostNothing(body: MessageBody): Hosting {
+	return () => ({ body, hostedContents: [] });
+}
+
+// The body of a message sent through Graph, each hosted content it names by a temporary id given
+// its own address, as Graph's answer to Send chatMessage's Example 6 shows it
+// (docs/research/2026-12-06-media-both-ways.md, B.1).
+function hostSentContents(creation: MessageCreation): Hosting {
+	return (chatId, messageId) => {
+		let { content } = creation.body;
+		const hostedContents = (creation.hostedContents ?? []).map((sent): SimulatedHostedContent => {
+			const id = randomBytes(32).toString('base64url');
+			const src = escapeHtml(makeHostedContentUrl(chatId, messageId, id));
+			const temporaryId = sent['@microsoft.graph.temporaryId'];
+			content = content.replaceAll(`../hostedContents/${temporaryId}/$value`, src);
+			return {
+				id,
+				contentType: sent.contentType,
+				bytes: Buffer.from(sent.contentBytes, 'base64'),
+				isReadable: true
+			};
+		});
+		return { body: { ...creation.body, content }, hostedContents };
+	};
 }
 
 // The body with each pasted image shown after it, as Graph's List messages shows a hosted content

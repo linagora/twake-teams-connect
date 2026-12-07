@@ -468,6 +468,30 @@ export function describeTeamsAdapterContract(
 			expect(copies.map(({ id }) => id)).toEqual([sent.id]);
 		});
 
+		it("sends an image in a 1:1 chat from the link's account, after its caption, which Teams hosts", async () => {
+			const { adapter, guest } = current();
+			const { link, access } = await fetchLinkedAccess(guest);
+			const chat = await current().makeOneOnOneChat(link, guest.type);
+			const caption = `Une image ${randomBytes(4).toString('hex')} & co`;
+
+			const sent = expectSuccess(
+				await adapter.sendImage(access, chat.chatId, CONTRACT_IMAGE, caption)
+			);
+			const message = expectSuccess(await adapter.readMessage(access, chat.chatId, sent.id));
+			const [image, ...others] = message.images;
+			if (image === undefined) throw new Error('The message holds no image');
+			const content = expectSuccess(
+				await adapter.readImage(access, chat.chatId, sent.id, image.id)
+			);
+
+			expect(message).toMatchObject({ sender: link, body: { contentType: 'html' } });
+			expect(message.body.content).toContain('Une image');
+			expect(message.body.content).toContain('&amp; co');
+			expect(others).toEqual([]);
+			expect(content.contentType).toBe(CONTRACT_IMAGE.contentType);
+			expect(Buffer.from(content.bytes).equals(Buffer.from(CONTRACT_IMAGE.bytes))).toBe(true);
+		});
+
 		it('does not find a chat that does not exist to send in it', async () => {
 			const { access } = await fetchLinkedAccess(current().guest);
 
@@ -699,6 +723,10 @@ export function describeTeamsAdapterContract(
 
 			expect(expectSuccess(await adapter.listCapabilities(link))).not.toContain('sendMessage');
 			expect(await adapter.sendMessage(access, 'any', 'Bonjour')).toEqual({
+				ok: false,
+				failure: 'UNSUPPORTED'
+			});
+			expect(await adapter.sendImage(access, 'any', CONTRACT_IMAGE, '')).toEqual({
 				ok: false,
 				failure: 'UNSUPPORTED'
 			});

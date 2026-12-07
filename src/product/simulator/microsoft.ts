@@ -18,6 +18,7 @@ export const CALLING_OPERATIONS = [
 	'refreshAccess',
 	'createChat',
 	'sendMessage',
+	'sendImage',
 	'createSubscription',
 	'renewSubscription',
 	'deleteSubscription',
