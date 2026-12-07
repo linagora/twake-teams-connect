@@ -27,6 +27,7 @@ import {
 	computeOtherImageSourceKinds,
 	getHostedImages,
 	makeChatCreation,
+	makeImageMessageCreation,
 	makeMessageCreation,
 	makeSubscriptionCreation,
 	toAdapterFailure,
@@ -243,6 +244,23 @@ export function makeGraphAdapter(deps: MicrosoftDeps): TeamsAdapter {
 					method: 'POST',
 					path: `/chats/${encodeURIComponent(chatId)}/messages`,
 					body: makeMessageCreation(text)
+				},
+				createdSchema
+			);
+			return sent.ok ? { ok: true, value: { id: sent.value.id } } : toSendFailure(sent.failure);
+		},
+		// ChatMessage.Send sends a message with hosted contents, as Send message in a chat lists it;
+		// Send chatMessage's examples page lists other permissions, which run R5 settles
+		// (docs/research/2026-12-06-media-both-ways.md, B.1).
+		sendImage: async (access, chatId, image, caption) => {
+			const sent = await fetchGraph(
+				deps,
+				'sendImage',
+				access.accessToken,
+				{
+					method: 'POST',
+					path: `/chats/${encodeURIComponent(chatId)}/messages`,
+					body: makeImageMessageCreation(caption, image)
 				},
 				createdSchema
 			);

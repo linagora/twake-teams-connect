@@ -186,3 +186,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: agent (session, [PR #96](https://github.com/linagora/twake-teams-connect/pull/96)), to be confirmed by the maintainer
 - Why: on the development platform, Graph notified a message with a pasted image created, read then with no hosted image in it, then twice updated within two seconds (2026-12-07), so that the bridge showed the text without the image; a reaction updates a message too, which must not show its images twice; and a message created long before belongs to a chat the bridge did not bridge then.
 - Scope: the inbox worker's relay (#78).
+
+## 2026-12-07, [Architecture] An image sent in a portal room reaches Teams hosted, after its caption, 3 MB at most
+
+- Decision: an unencrypted `m.image` of a portal room crosses as a message of the link's account whose body shows its caption, when the event has one, then the image as a hosted content; the bridge downloads it through the authenticated media with the application service's token, for an event of the portal room only, and an image past 3,000,000 bytes gets a notice in reply rather than a send.
+- Decided by: agent (session, [PR #97](https://github.com/linagora/twake-teams-connect/pull/97)), to be confirmed by the maintainer
+- Why: #79 asks for "a hosted content of a message from the link's account (`POST /chats/{chat-id}/messages` with `hostedContents`), with its caption", which Graph documents with `ChatMessage.Send`, one of the six scopes; Send chatMessage writes "The maximum possible size of hosted content is 4 MB" under a card's example, without saying whether in bytes or in base64, decimal or binary, which 3,000,000 bytes, 4,000,000 characters of base64, keeps under every way; and the homeserver checks no room membership on a download, so the event of the portal room is what allows it.
+- Scope: the send queue (#79).

@@ -4,6 +4,7 @@ import {
 	IMAGE_READ_SPACING_MS,
 	getHostedImages,
 	makeChatCreation,
+	makeImageMessageCreation,
 	makeMessageCreation,
 	makeSubscriptionCreation,
 	toAdapterFailure,
@@ -162,7 +163,19 @@ export function makeSimulatorAdapter(options: SimulatorAdapterOptions): TeamsAda
 			ifCapable(access, 'sendMessage', () =>
 				callMicrosoft('sendMessage', toSendFailure, async () =>
 					toSentMessage(
-						await chats.sendMessage(access.accessToken, chatId, makeMessageCreation(text).body)
+						await chats.sendMessage(access.accessToken, chatId, makeMessageCreation(text))
+					)
+				)
+			),
+		sendImage: (access, chatId, image, caption) =>
+			ifCapable(access, 'sendMessage', () =>
+				callMicrosoft('sendImage', toSendFailure, async () =>
+					toSentMessage(
+						await chats.sendMessage(
+							access.accessToken,
+							chatId,
+							makeImageMessageCreation(caption, image)
+						)
 					)
 				)
 			),

@@ -13,7 +13,7 @@ import {
 import type { CreatedChat } from './harness/simulator.js';
 import { useStack, type Stack } from './harness/stack.js';
 import type { LinkedGuest } from './harness/subscriptions.js';
-import { waitForValue } from './harness/wait.js';
+import { waitForValue, waitUntil } from './harness/wait.js';
 
 // A PNG of one transparent pixel, and a GIF of one.
 const PNG = Buffer.from(
@@ -42,7 +42,19 @@ interface JoinedRoom {
 
 describe('images a Teams user pastes in a 1:1', () => {
 	const stack = useStack({
-		internalUsers: ['olga', 'paul', 'quinn', 'rita', 'sam', 'tess', 'uma', 'vic'],
+		internalUsers: [
+			'olga',
+			'paul',
+			'quinn',
+			'rita',
+			'sam',
+			'tess',
+			'uma',
+			'vic',
+			'wes',
+			'xia',
+			'yan'
+		],
 		env: { TEAMS_RETRY_ATTEMPTS: String(RETRY_ATTEMPTS) }
 	});
 	// The tokens the bridge's refreshes got join the canaries before the logs of a test are checked,
@@ -128,7 +140,7 @@ describe('images a Teams user pastes in a 1:1', () => {
 		expect(notices).toEqual([
 			{ eventId: expect.any(String), body: ONE_IMAGE_NOT_SHOWN, inReplyTo: contents[0]?.eventId }
 		]);
-		expect(await fetchMessageCount(metricsUrl, 'teams_to_matrix', 'relayed')).toBe(relayed + 1);
+		await waitForRelayedCount(metricsUrl, relayed + 1);
 	});
 
 	it('leave only the notice when a message holds nothing else and Teams will not serve its image, and post it once when Graph notifies the message again', async () => {
@@ -249,7 +261,99 @@ describe('images a Teams user pastes in a 1:1', () => {
 		expect(contents.map(({ content }) => [content['msgtype'], content['body']])).toEqual([
 			['m.image', 'image-1.png']
 		]);
-		expect(await fetchMessageCount(metricsUrl, 'teams_to_matrix', 'relayed')).toBe(relayed + 1);
+		await waitForRelayedCount(metricsUrl, relayed + 1);
+	});
+
+	it("reach the Teams chat from the internal user's account when they send one in the portal room, after its caption, hosted by Teams", async () => {
+		const { guest, teamsUser, chat } = await startChat(stack(), 'wes', 'Nora');
+		await stack().simulator.postMessage(chat.id, teamsUser.id, '<p>Bonjour</p>');
+		const room = await joinPortalRoom(guest);
+		await waitForContents(guest, room, 1);
+		// The caption is a canary: logs and the database never hold it.
+		const caption = stack().logGuard.makeCanary();
+
+		const url = await guest.user.matrix.uploadMedia(PNG, 'image/png', 'photo.png');
+		await guest.user.matrix.sendMessage(room.roomId, {
+			msgtype: 'm.image',
+			body: caption,
+			filename: 'photo.png',
+			url,
+			info: { mimetype: 'image/png', size: PNG.length }
+		});
+		const sent = await waitForValue(
+			async () =>
+				(await stack().simulator.listMessages(chat.id)).find(
+					({ fromId, images }) => fromId === guest.teamsUserId && images.length > 0
+				) ?? null,
+			'the image in the Teams chat'
+		);
+
+		const fromGuest = (await stack().simulator.listMessages(chat.id)).filter(
+			({ fromId }) => fromId === guest.teamsUserId
+		);
+
+		expect(fromGuest).toHaveLength(1);
+		expect(sent.images).toEqual([{ contentType: 'image/png', base64: PNG.toString('base64') }]);
+		// The caption, then the image.
+		const { content } = sent.body;
+		expect(content.indexOf(caption)).toBeGreaterThanOrEqual(0);
+		expect(content.indexOf(caption)).toBeLessThan(content.indexOf('<img'));
+	});
+
+	it('answer an image Teams refuses with the failure notice in reply', async () => {
+		const { guest, teamsUser, chat } = await startChat(stack(), 'yan', 'Pia');
+		await stack().simulator.postMessage(chat.id, teamsUser.id, '<p>Bonjour</p>');
+		const room = await joinPortalRoom(guest);
+		await waitForContents(guest, room, 1);
+		await stack().simulator.scriptFaults('sendImage', [{ kind: 'refused' }]);
+
+		const url = await guest.user.matrix.uploadMedia(PNG, 'image/png', 'photo.png');
+		const eventId = await guest.user.matrix.sendMessage(room.roomId, {
+			msgtype: 'm.image',
+			body: 'photo.png',
+			url,
+			info: { mimetype: 'image/png', size: PNG.length }
+		});
+		const notices = await waitForNotices(stack(), guest, room);
+
+		expect(notices).toEqual([
+			{
+				eventId: expect.any(String),
+				body: 'Ce message n’a pas pu être envoyé dans Teams.',
+				inReplyTo: eventId
+			}
+		]);
+	});
+
+	it('answer an image larger than Teams hosts with a notice in reply, and do not reach Teams', async () => {
+		const { guest, teamsUser, chat } = await startChat(stack(), 'xia', 'Olga');
+		await stack().simulator.postMessage(chat.id, teamsUser.id, '<p>Bonjour</p>');
+		const room = await joinPortalRoom(guest);
+		await waitForContents(guest, room, 1);
+
+		// The event declares no size: the bridge finds it past 3,000,000 bytes as it downloads it.
+		const big = Buffer.alloc(3_000_001, 1);
+		const url = await guest.user.matrix.uploadMedia(big, 'image/png', 'big.png');
+		const eventId = await guest.user.matrix.sendMessage(room.roomId, {
+			msgtype: 'm.image',
+			body: 'big.png',
+			url,
+			info: { mimetype: 'image/png' }
+		});
+		const notices = await waitForNotices(stack(), guest, room);
+
+		expect(notices).toEqual([
+			{
+				eventId: expect.any(String),
+				body: 'Cette image n’a pas été envoyée dans Teams : elle dépasse 3 Mo, la taille que la passerelle peut y envoyer.',
+				inReplyTo: eventId
+			}
+		]);
+		expect(
+			(await stack().simulator.listMessages(chat.id)).filter(
+				({ fromId }) => fromId === guest.teamsUserId
+			)
+		).toEqual([]);
 	});
 });
 
@@ -327,6 +431,14 @@ async function waitForLogLines(
 // When pino stamped the bridge's log line.
 function computeLogTimeMs(line: LogLine): number {
 	return typeof line['time'] === 'string' ? Date.parse(line['time']) : Number.NaN;
+}
+
+// The bridge counts a message once its notification is handled, after what it posted shows.
+async function waitForRelayedCount(metricsUrl: string, expected: number): Promise<void> {
+	await waitUntil(
+		async () => (await fetchMessageCount(metricsUrl, 'teams_to_matrix', 'relayed')) === expected,
+		`${expected} message(s) counted relayed`
+	);
 }
 
 // The image reads Teams throttled so far.

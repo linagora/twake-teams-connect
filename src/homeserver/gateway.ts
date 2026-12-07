@@ -44,6 +44,12 @@ export interface ImageMessage {
 	readonly height: number | null;
 }
 
+// A Matrix user's file as the bridge downloads it: its bytes and type, or that it is larger than
+// the bridge takes.
+export type MediaDownload =
+	| { readonly kind: 'downloaded'; readonly bytes: Uint8Array; readonly contentType: string }
+	| { readonly kind: 'too_large' };
+
 // What became of a ghost's display name. A homeserver may refuse it for good: Twake's platform
 // refuses every change (Synapse's enable_set_displayname off), and the ghost keeps its localpart.
 export type GhostNaming =
@@ -112,6 +118,10 @@ export interface HomeserverGateway {
 	): Promise<HomeserverIdResult>;
 	// Content the ghost uploads; its mxc URI.
 	uploadMedia(ghostUserId: string, upload: MediaUpload): Promise<HomeserverResult<string>>;
+	// The content an mxc URI names, up to the given size, through the authenticated media a client
+	// uses, with the application service's token. The homeserver checks no room membership for it:
+	// the caller downloads only what an event of a portal room names.
+	downloadMedia(contentUri: string, maxBytes: number): Promise<HomeserverResult<MediaDownload>>;
 	// An image the ghost sends, as an m.image; its event id.
 	sendImage(
 		ghostUserId: string,
@@ -294,6 +304,7 @@ export function makeHomeserverGateway(config: Config): HomeserverGateway {
 				return { ok: false, failure: classifyFailure(error) };
 			}
 		},
+		downloadMedia: (contentUri, maxBytes) => fetchMedia(config, contentUri, maxBytes),
 		// The body is the image's file name, without a caption: the message's text goes as a message
 		// of its own. The size to show the image at is info's w and h (m.image, v1.19, read 2026-12-06:
 		// the media note, C.3).
@@ -342,6 +353,74 @@ interface HomeserverRequest {
 type HomeserverAnswer =
 	| { readonly ok: true; readonly answer: unknown }
 	| { readonly ok: false; readonly failure: HomeserverFailure };
+
+// The unauthenticated download endpoints are frozen since v1.12, and Synapse answers 404 there for
+// media stored since it turned authenticated media on: a client downloads under
+// /_matrix/client/v1/media/, following redirects (docs/research/2026-12-06-media-both-ways.md,
+// C.2). A file larger than the bridge takes is not read further than that.
+async function fetchMedia(
+	config: Config,
+	contentUri: string,
+	maxBytes: number
+): Promise<HomeserverResult<MediaDownload>> {
+	const match = MXC_URI.exec(contentUri);
+	if (match === null) return { ok: false, failure: UNEXPECTED_ANSWER };
+	const [, serverName = '', mediaId = ''] = match;
+	const url = `${config.homeserverUrl}/_matrix/client/v1/media/download/${encodeURIComponent(serverName)}/${encodeURIComponent(mediaId)}`;
+	try {
+		const response = await fetch(url, {
+			headers: { authorization: `Bearer ${config.asToken}` },
+			signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
+		});
+		if (!response.ok) {
+			await response.body?.cancel();
+			const { status } = response;
+			const transient = status === 401 || status === 408 || status === 429 || status >= 500;
+			const failure = {
+				kind: transient ? 'transient' : 'permanent',
+				status: response.status,
+				errcode: null
+			} as const;
+			return { ok: false, failure };
+		}
+		const declared = Number(response.headers.get('content-length') ?? Number.NaN);
+		if (declared > maxBytes) {
+			await response.body?.cancel();
+			return { ok: true, value: { kind: 'too_large' } };
+		}
+		const bytes = await fetchBodyUpTo(response, maxBytes);
+		if (bytes === null) return { ok: true, value: { kind: 'too_large' } };
+		const [mediaType = ''] = (response.headers.get('content-type') ?? '').split(';');
+		return {
+			ok: true,
+			value: { kind: 'downloaded', bytes, contentType: mediaType.trim().toLowerCase() }
+		};
+	} catch {
+		return { ok: false, failure: { kind: 'transient', status: null, errcode: null } };
+	}
+}
+
+// The bridge downloads an mxc URI only when its server name and its media id hold none but the
+// characters Synapse gives them, so that no path of the homeserver other than the media's own can be
+// reached through an event's content, such as `mxc://../config`.
+const MXC_URI = /^mxc:\/\/([A-Za-z0-9.:[\]-]+)\/([A-Za-z0-9_-]+)$/;
+
+// The body's bytes, or null once they pass the limit.
+async function fetchBodyUpTo(response: Response, maxBytes: number): Promise<Uint8Array | null> {
+	const reader = response.body?.getReader();
+	if (reader === undefined) return new Uint8Array();
+	const chunks: Uint8Array[] = [];
+	let total = 0;
+	for (let read = await reader.read(); !read.done; read = await reader.read()) {
+		total += read.value.byteLength;
+		if (total > maxBytes) {
+			await reader.cancel();
+			return null;
+		}
+		chunks.push(read.value);
+	}
+	return Buffer.concat(chunks);
+}
 
 function getLocalpart(userId: string): string {
 	return userId.slice(1, userId.indexOf(':'));

@@ -195,6 +195,14 @@ export interface ImageContent {
 	readonly contentType: string;
 }
 
+// The largest image an adapter sends. "The maximum possible size of hosted content is 4 MB", a
+// sentence Send chatMessage writes under Example 7, a card with inline images, so that it governs
+// Example 6 too is an inference; whether it counts bytes or base64, and in decimal or binary
+// megabytes, the page does not say (updated 2026-05-19, read 2026-12-06:
+// docs/research/2026-12-06-media-both-ways.md, B.1). An image of 3,000,000 bytes is 4,000,000
+// characters of base64, under it every way.
+export const MAX_SENT_IMAGE_BYTES = 3_000_000;
+
 // A chat message as Teams stores it, with the images pasted in it. A system event, such as a
 // chat's creation or a member added, comes like a message, without a sender and with an
 // eventDetail (feasibility study, §8.4).
@@ -273,6 +281,14 @@ export interface TeamsAdapter {
 		access: LinkAccess,
 		chatId: string,
 		text: string
+	): Promise<AdapterResult<SentMessage>>;
+	// sendMessage: a message from the link's account in the chat that shows the image, which Teams
+	// hosts, after its caption, when it has one.
+	sendImage(
+		access: LinkAccess,
+		chatId: string,
+		image: ImageContent,
+		caption: string
 	): Promise<AdapterResult<SentMessage>>;
 	// receiveEvents: the subscription operations.
 	createSubscription(

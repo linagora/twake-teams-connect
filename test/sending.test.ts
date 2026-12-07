@@ -105,6 +105,7 @@ describe('a message an internal user writes in a 1:1 portal room', () => {
 				id: portal.chat.messageId,
 				fromId: null,
 				body: expect.anything(),
+				images: [],
 				isSystemEvent: true,
 				createdDateTime
 			},
@@ -112,6 +113,7 @@ describe('a message an internal user writes in a 1:1 portal room', () => {
 				id: portal.firstMessageId,
 				fromId: portal.teamsUser.id,
 				body: expect.anything(),
+				images: [],
 				isSystemEvent: false,
 				createdDateTime
 			},
@@ -119,6 +121,7 @@ describe('a message an internal user writes in a 1:1 portal room', () => {
 				id: expect.any(String),
 				fromId: guest.teamsUserId,
 				body: { contentType: 'text', content: text },
+				images: [],
 				isSystemEvent: false,
 				createdDateTime
 			},
@@ -126,6 +129,7 @@ describe('a message an internal user writes in a 1:1 portal room', () => {
 				id: expect.any(String),
 				fromId: guest.teamsUserId,
 				body: { contentType: 'text', content: later },
+				images: [],
 				isSystemEvent: false,
 				createdDateTime
 			}

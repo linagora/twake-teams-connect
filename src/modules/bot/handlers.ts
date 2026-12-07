@@ -27,8 +27,9 @@ export function makeBotEventHandler(context: BotContext): EventHandler {
 				return handleInvite(tx, context, event);
 			case 'text':
 				return handleText(tx, context, event, afterCommit);
-			// An emote is no command.
+			// An emote or an image is no command.
 			case 'emote':
+			case 'image':
 				return;
 		}
 	};

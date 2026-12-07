@@ -305,6 +305,10 @@ function makeMessageView(message: SimulatedMessage): MessageView {
 		id: message.id,
 		fromId: message.from?.id ?? null,
 		body: message.body,
+		images: message.hostedContents.map(({ contentType, bytes }) => ({
+			contentType,
+			base64: Buffer.from(bytes).toString('base64')
+		})),
 		isSystemEvent: message.eventDetail !== null,
 		createdDateTime: message.createdAt.toISOString()
 	};
@@ -314,6 +318,8 @@ interface MessageView {
 	readonly id: string;
 	readonly fromId: string | null;
 	readonly body: MessageBody;
+	// The images the message hosts, as tests see them.
+	readonly images: readonly { readonly contentType: string; readonly base64: string }[];
 	readonly isSystemEvent: boolean;
 	readonly createdDateTime: string;
 }
