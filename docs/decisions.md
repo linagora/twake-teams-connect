@@ -161,7 +161,7 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 
 ## 2026-12-07, [Architecture] Sends left in flight are settled at startup, under the send queue's lock
 
-- Decision: at startup, before any worker runs, the bridge turns every send queue entry still sending into unknown, with the notice in reply that tells its author to check Teams, under the send queue's advisory lock.
+- Decision: at startup, before its HTTP server and its workers start, the bridge turns every send queue entry still sending into unknown, with the notice in reply that tells its author to check Teams, under the send queue's advisory lock; a change that sends outside a pass of the send queue keeps that lock over the send.
 - Decided by: agent (session, [PR #92](https://github.com/linagora/twake-teams-connect/pull/92)), to be confirmed by the maintainer
 - Why: #8 asks that "A send queue entry still "sending" at startup turns "unknown", is not resent, and gets a notice in reply that tells its author to check Teams", and a pass holds that lock while its sends are in flight, so that an entry still sending while the lock is free belongs to no live process, however many processes run.
-- Scope: the send queue (#8); a later change that sends outside a pass of the send queue must keep the lock over the send.
+- Scope: the send queue and the bridge's startup (#8).

@@ -159,9 +159,11 @@ async function start(config: Config, logger: Logger): Promise<void> {
 
 	await metricsServer.listen({ host: config.httpHost, port: config.metricsPort });
 	await product.start();
-	await app.listen({ host: config.httpHost, port: config.httpPort });
-	// Before any worker runs: a failure here stops the process with no call cut short.
+	// Before any worker runs: a failure here stops the process with no call cut short. Before the
+	// HTTP server too, so that the process is not ready, and nobody stops it, until it installed its
+	// shutdown: a SIGTERM while it waits for the send queue's lock would end it without one.
 	await settleInterruptedSends(sendQueueDeps);
+	await app.listen({ host: config.httpHost, port: config.httpPort });
 	relay.start();
 	subscriptionManager.start();
 	inboxWorker.start();
