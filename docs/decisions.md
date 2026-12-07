@@ -144,3 +144,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: agent (session, [PR #88](https://github.com/linagora/twake-teams-connect/pull/88)), to be confirmed by the maintainer
 - Why: Graph throttles most after an outage, when the backlog's notifications are already older than the bounds; a refusal would come again (`port.ts`); and #9 bounds the reads, not a homeserver's restart, which must lose no message while the catch-up of #8 does not exist.
 - Scope: the inbox worker (#9).
+
+## 2026-12-07, [Architecture] A renewal past the retry bounds goes on at its interval
+
+- Decision: a subscription's creation or renewal whose call to Teams was throttled, or may pass later, is tried again after the wait Teams asked for in `Retry-After`, or a backoff, within `TEAMS_RETRY_ATTEMPTS` and `TEAMS_RETRY_SECONDS` from its first failure, and past them, or after a refusal, at each renewal interval, or after Teams' wait when longer, as long as the link lasts.
+- Decided by: agent (session, [PR #90](https://github.com/linagora/twake-teams-connect/pull/90)), to be confirmed by the maintainer
+- Why: #9 asks that renewals "honour `Retry-After` and retry within the same bounds", a refusal would come again (`port.ts`), and a link whose subscription the bridge gave up on would receive no message at all, where a later renewal may pass.
+- Scope: the subscription manager (#9).

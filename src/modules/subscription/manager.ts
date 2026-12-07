@@ -1,17 +1,20 @@
 import { and, asc, eq, lte, ne, sql } from 'drizzle-orm';
 
-import type { SubscriptionSettings } from '../../config.js';
+import type { RetrySettings, SubscriptionSettings } from '../../config.js';
 import { enqueueHomeserverAction } from '../../homeserver/outbox.js';
 import type { DatabaseHandle } from '../../infra/db.js';
 import { reportError, type LogIds } from '../../infra/errors.js';
 import { computeBackoffMs, makeWorker, type Worker } from '../../infra/worker.js';
-import type {
-	AdapterFailure,
-	AdapterResult,
-	LinkAccess,
-	NotificationUrls,
-	Subscription
-} from '../../product/port.js';
+import type { LinkAccess, NotificationUrls, Subscription } from '../../product/port.js';
+import {
+	computeNextAttempt,
+	countRateLimited,
+	countRetry,
+	isTemporary,
+	makeFailedCall,
+	type FailedCall,
+	type TemporaryFailure
+} from '../bridging/retry.js';
 import { refreshLinkAccess } from '../link/access.js';
 import { links } from '../link/schema.js';
 import {
@@ -31,6 +34,7 @@ const POLL_INTERVAL_MS = 1_000;
 export interface SubscriptionManagerDeps extends SubscriptionCallDeps {
 	readonly database: DatabaseHandle;
 	readonly settings: SubscriptionSettings;
+	readonly retries: RetrySettings;
 	readonly urls: NotificationUrls;
 	readonly stuckAfterMs: number;
 	// The name the bridge bot gives the tenant.
@@ -101,8 +105,9 @@ async function keep(
 	try {
 		const fresh = await refreshLinkAccess(deps, subscription.linkId, ids);
 		if (fresh.kind === 'failed') {
+			// The refresh counted its own 429, where the token endpoint answered.
 			countSubscriptionCall(deps.metrics, operation, { ok: false, failure: fresh.failure });
-			await saveFailure(deps, subscription, link, ids, fresh.failure);
+			await saveFailure(deps, subscription, link, ids, makeFailedCall('refreshAccess', fresh));
 			return;
 		}
 		if (fresh.kind === 'ended') {
@@ -115,25 +120,28 @@ async function keep(
 		}
 		const kept = await renewOrCreate(deps, subscription, link, fresh.access, ids);
 		if (!kept.ok) {
-			await saveFailure(deps, subscription, link, ids, kept.failure);
+			await saveFailure(deps, subscription, link, ids, kept.call);
 			return;
 		}
 		await saveKept(deps, subscription, fresh.access, kept.value, ids);
 	} catch (error: unknown) {
 		reportError(deps.logger, error, ids, 'subscription call failed');
 		deps.metrics.subscriptionCalls.inc({ operation, result: 'failed' });
-		await postpone(deps, subscription, ids, 'failed');
+		await postpone(deps, subscription, ids, { reason: 'error', call: null });
 	}
 }
 
-// A subscription Graph no longer has is created again, with a new clientState.
+// A subscription Graph no longer has is created again, with a new clientState. A failure names
+// the call that met it, a 429 counted where Teams answered.
 async function renewOrCreate(
 	deps: SubscriptionManagerDeps,
 	subscription: SubscriptionRow,
 	link: LinkRow,
 	access: LinkAccess,
 	ids: LogIds
-): Promise<AdapterResult<Kept>> {
+): Promise<
+	{ readonly ok: true; readonly value: Kept } | { readonly ok: false; readonly call: FailedCall }
+> {
 	const expiresAt = new Date(Date.now() + deps.settings.lifetimeMs);
 	if (subscription.subscriptionId !== null) {
 		const renewed = await deps.adapter.renewSubscription(
@@ -143,14 +151,19 @@ async function renewOrCreate(
 		);
 		countSubscriptionCall(deps.metrics, 'renew', renewed);
 		if (renewed.ok) return { ok: true, value: { operation: 'renew', subscription: renewed.value } };
-		if (renewed.failure !== 'NOT_FOUND') return renewed;
+		const call = makeFailedCall('renewSubscription', renewed);
+		countRateLimited(deps.metrics, call);
+		if (renewed.failure !== 'NOT_FOUND') return { ok: false, call };
 		deps.logger.info(ids, 'subscription not found at its renewal');
 	}
 	// The members of a chat tell whether the bridge relays its messages: a link that cannot list
 	// them cannot receive Teams messages either.
 	const capabilities = await deps.adapter.listCapabilities(link);
-	if (!capabilities.ok) return capabilities;
-	if (!capabilities.value.includes('listMembers')) return { ok: false, failure: 'UNSUPPORTED' };
+	if (!capabilities.ok)
+		return { ok: false, call: makeFailedCall('listCapabilities', capabilities) };
+	if (!capabilities.value.includes('listMembers')) {
+		return { ok: false, call: makeFailedCall('listCapabilities', { failure: 'UNSUPPORTED' }) };
+	}
 	const clientState = makeClientState(deps.secretBox, subscription.linkId);
 	const created = await deps.adapter.createSubscription(access, {
 		...deps.urls,
@@ -158,7 +171,11 @@ async function renewOrCreate(
 		expiresAt
 	});
 	countSubscriptionCall(deps.metrics, 'create', created);
-	if (!created.ok) return created;
+	if (!created.ok) {
+		const call = makeFailedCall('createSubscription', created);
+		countRateLimited(deps.metrics, call);
+		return { ok: false, call };
+	}
 	return { ok: true, value: { operation: 'create', subscription: created.value, clientState } };
 }
 
@@ -193,7 +210,8 @@ async function saveKept(
 				expiresAt,
 				renewedAt: new Date(now),
 				attempts: 0,
-				nextAttemptAt: new Date(now + deps.settings.renewalMs)
+				nextAttemptAt: new Date(now + deps.settings.renewalMs),
+				teamsFailedAt: null
 			})
 			.where(eq(subscriptions.linkId, subscription.linkId));
 		return true;
@@ -217,10 +235,10 @@ async function saveFailure(
 	subscription: SubscriptionRow,
 	link: LinkRow,
 	ids: LogIds,
-	failure: AdapterFailure
+	call: FailedCall
 ): Promise<void> {
-	if (failure !== 'UNSUPPORTED') {
-		await postpone(deps, subscription, ids, failure);
+	if (call.failure !== 'UNSUPPORTED') {
+		await postpone(deps, subscription, ids, { reason: `${call.operation} ${call.failure}`, call });
 		return;
 	}
 	await deps.database.db.transaction(async (tx) => {
@@ -244,20 +262,40 @@ async function saveFailure(
 	deps.logger.info(ids, 'link cannot receive events');
 }
 
-// Soon after a first failure, then less and less often, but at least once per renewal interval.
+// A call Teams throttled, or that may pass later, goes again after the wait Teams asked for, or a
+// backoff, within the retry bounds counted from its first failure since the last success (#9).
+// Past them, or after a refusal, which would come again, the subscription waits for its renewal
+// interval, or Teams' wait when longer, as long as the link lasts: a link has no other way to
+// receive its messages. An error of the bridge's keeps a backoff up to that interval.
 async function postpone(
 	deps: SubscriptionManagerDeps,
 	subscription: SubscriptionRow,
 	ids: LogIds,
-	failure: AdapterFailure | 'failed'
+	cause: TemporaryFailure
 ): Promise<void> {
+	const { reason, call } = cause;
+	const { renewalMs } = deps.settings;
+	const isRetried = call !== null && isTemporary(call.failure);
+	const teamsFailedAt = isRetried ? (subscription.teamsFailedAt ?? new Date()) : null;
+	const retryDelayMs =
+		teamsFailedAt === null
+			? null
+			: computeNextAttempt(deps.retries, subscription.attempts, teamsFailedAt, cause).delayMs;
 	const attempts = subscription.attempts + 1;
-	const delayMs = computeBackoffMs(subscription.attempts, deps.settings.renewalMs);
+	let delayMs: number;
+	if (retryDelayMs !== null) {
+		delayMs = retryDelayMs;
+		countRetry(deps.metrics, call);
+	} else if (call === null) {
+		delayMs = computeBackoffMs(subscription.attempts, renewalMs);
+	} else {
+		delayMs = Math.max(renewalMs, call.retryAfterMs ?? 0);
+	}
 	await deps.database.db
 		.update(subscriptions)
-		.set({ attempts, nextAttemptAt: new Date(Date.now() + delayMs) })
+		.set({ attempts, nextAttemptAt: new Date(Date.now() + delayMs), teamsFailedAt })
 		.where(eq(subscriptions.linkId, subscription.linkId));
-	deps.logger.warn({ ...ids, failure, attempts, delayMs }, 'subscription call postponed');
+	deps.logger.warn({ ...ids, reason, attempts, delayMs }, 'subscription call postponed');
 }
 
 async function updateGauges(deps: SubscriptionManagerDeps): Promise<void> {

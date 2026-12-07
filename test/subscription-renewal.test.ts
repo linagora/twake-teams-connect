@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { hideIssuedTokens } from './harness/linking.js';
+import { parseLogLines, type LogLine } from './harness/log-guard.js';
 import { fetchMetric } from './harness/metrics.js';
 import { isLive, useStack } from './harness/stack.js';
 import {
@@ -8,7 +9,7 @@ import {
 	waitForSubscription,
 	waitForSubscriptionState
 } from './harness/subscriptions.js';
-import { waitUntil } from './harness/wait.js';
+import { waitForValue, waitUntil } from './harness/wait.js';
 
 // Short enough to wait for several renewals, and for a stuck pass.
 const RENEWAL_SECONDS = 2;
@@ -16,15 +17,17 @@ const STUCK_SECONDS = 1;
 
 describe('the renewal of each subscription', () => {
 	const stack = useStack({
-		internalUsers: ['alice', 'bob', 'carol'],
+		internalUsers: ['alice', 'bob', 'carol', 'dave'],
 		env: {
 			SUBSCRIPTION_RENEWAL_SECONDS: String(RENEWAL_SECONDS),
 			WORKER_STUCK_SECONDS: String(STUCK_SECONDS)
 		}
 	});
-	// The validation tokens of a test join the canaries before its logs are checked.
+	// The validation tokens of a test join the canaries before its logs are checked, and a fault a
+	// test left behind befalls no later test.
 	afterEach(async () => {
 		await hideIssuedTokens(stack());
+		await stack().simulator.clearFaults();
 	});
 
 	it('renews the subscription at each renewal interval, each time with a freshly refreshed token', async () => {
@@ -80,4 +83,59 @@ describe('the renewal of each subscription', () => {
 
 		await waitUntil(() => isLive(httpUrl), 'the bridge to be live again');
 	});
+
+	it('renews again after the wait Teams asks for when Teams throttles a renewal, and counts the 429 and the retry', async () => {
+		const { teamsUserId } = await linkPartnerGuest(stack(), 'dave');
+		await waitForSubscription(stack(), teamsUserId);
+		const { metricsUrl } = stack().bridge;
+		const before = await fetchRenewalRetryCounts(metricsUrl);
+
+		// Whichever link renews first meets the 429: each one renews every two seconds.
+		await stack().simulator.scriptFaults('renewSubscription', [
+			{ kind: 'rate_limited', retryAfterSeconds: 3 }
+		]);
+		const postponed = await waitForValue(
+			async () =>
+				parseLogLines(stack().bridge.process).find(
+					(line) =>
+						line['msg'] === 'subscription call postponed' &&
+						line['reason'] === 'renewSubscription RATE_LIMITED'
+				) ?? null,
+			'a renewal postponed after its 429'
+		);
+		// The same link's next renewal, once Teams' wait is over.
+		const renewed = await waitForValue(
+			async () =>
+				parseLogLines(stack().bridge.process).find(
+					(line) =>
+						line['msg'] === 'subscription renewed' &&
+						line['linkId'] === postponed['linkId'] &&
+						computeLogTimeMs(line) > computeLogTimeMs(postponed)
+				) ?? null,
+			'the renewal after the wait'
+		);
+
+		expect(postponed).toMatchObject({ attempts: 1, delayMs: 3_000 });
+		expect(computeLogTimeMs(renewed) - computeLogTimeMs(postponed)).toBeGreaterThanOrEqual(3_000);
+		expect(await fetchRenewalRetryCounts(metricsUrl)).toEqual({
+			rateLimited: before.rateLimited + 1,
+			retries: before.retries + 1
+		});
+	});
 });
+
+// When pino stamped the bridge's log line.
+function computeLogTimeMs(line: LogLine): number {
+	return typeof line['time'] === 'string' ? Date.parse(line['time']) : Number.NaN;
+}
+
+async function fetchRenewalRetryCounts(
+	metricsUrl: string
+): Promise<{ readonly rateLimited: number; readonly retries: number }> {
+	const labels = { operation: 'renewSubscription' };
+	return {
+		rateLimited:
+			(await fetchMetric(metricsUrl, 'teams_connect_teams_rate_limited_total', labels)) ?? 0,
+		retries: (await fetchMetric(metricsUrl, 'teams_connect_teams_retries_total', labels)) ?? 0
+	};
+}

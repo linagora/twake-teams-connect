@@ -50,6 +50,7 @@ async function start(config: Config, logger: Logger): Promise<void> {
 		...subscriptionCalls,
 		database,
 		settings: config.subscriptions,
+		retries: config.retries,
 		urls: makeNotificationUrls(config.publicUrl),
 		stuckAfterMs,
 		findTenantName: (tenantId) => allowlist.findTenant(tenantId)?.name ?? tenantId,
