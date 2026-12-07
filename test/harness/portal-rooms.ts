@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
-import type { Invite, TimelineMessage } from './matrix-user.js';
+import type { Invite, TimelineContent, TimelineMessage } from './matrix-user.js';
+import type { CreatedChat } from './simulator.js';
 import type { Stack } from './stack.js';
 import { linkPartnerGuest, waitForSubscription, type LinkedGuest } from './subscriptions.js';
 import { waitForValue } from './wait.js';
@@ -9,6 +10,48 @@ import { waitForValue } from './wait.js';
 export interface TeamsUser {
 	readonly id: string;
 	readonly displayName: string;
+}
+
+// A 1:1 between a linked internal user and a Teams user without a link, before either wrote.
+export interface StartedChat {
+	readonly guest: LinkedGuest;
+	readonly teamsUser: TeamsUser;
+	readonly chat: CreatedChat;
+}
+
+// The portal room the internal user joined, and the ghost that invited them.
+export interface JoinedRoom {
+	readonly roomId: string;
+	readonly ghostUserId: string;
+}
+
+export async function startChat(
+	stack: Stack,
+	internalUser: string,
+	teamsUserName: string
+): Promise<StartedChat> {
+	const guest = await linkGuestWithSubscription(stack, internalUser);
+	const teamsUser = await addTeamsUser(stack, teamsUserName);
+	const chat = await stack.simulator.createChat('oneOnOne', [teamsUser.id, guest.teamsUserId]);
+	return { guest, teamsUser, chat };
+}
+
+export async function joinPortalRoom(guest: LinkedGuest): Promise<JoinedRoom> {
+	const invite = await waitForInvite(guest);
+	await guest.user.matrix.joinRoom(invite.roomId);
+	return { roomId: invite.roomId, ghostUserId: invite.inviter };
+}
+
+// The ghost's messages in the room, once there are as many as expected.
+export async function waitForContents(
+	guest: LinkedGuest,
+	room: JoinedRoom,
+	expected: number
+): Promise<TimelineContent[]> {
+	return waitForValue(async () => {
+		const contents = await guest.user.matrix.fetchMessageContents(room.roomId, room.ghostUserId);
+		return contents.length >= expected ? contents : null;
+	}, `${expected} message(s) of the ghost`);
 }
 
 export async function linkGuestWithSubscription(stack: Stack, name: string): Promise<LinkedGuest> {
