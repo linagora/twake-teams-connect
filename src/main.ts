@@ -22,7 +22,11 @@ import { makeLinkCommands } from './modules/link/commands.js';
 import { makeRedirectUri, registerSignInRoutes } from './modules/link/sign-in.js';
 import { deleteEndedSubscriptions } from './modules/subscription/calls.js';
 import { makeSendQueueHandler } from './modules/send-queue/handlers.js';
-import { countWaitingMessages, makeSendQueueWorker } from './modules/send-queue/worker.js';
+import {
+	countWaitingMessages,
+	makeSendQueueWorker,
+	settleInterruptedSends
+} from './modules/send-queue/worker.js';
 import { makeSubscriptionManager } from './modules/subscription/manager.js';
 import { makeGraphAdapter } from './product/graph/adapter.js';
 import type { TeamsAdapter } from './product/port.js';
@@ -71,10 +75,8 @@ async function start(config: Config, logger: Logger): Promise<void> {
 		retries: config.retries
 	};
 	const inboxWorker = makeInboxWorker(bridgingDeps);
-	const sendQueueWorker = makeSendQueueWorker({
-		...bridgingDeps,
-		onNoticeQueued: () => relay.wake()
-	});
+	const sendQueueDeps = { ...bridgingDeps, onNoticeQueued: () => relay.wake() };
+	const sendQueueWorker = makeSendQueueWorker(sendQueueDeps);
 	const chatRequestWorker = makeChatRequestWorker({
 		...bridgingDeps,
 		onNoticeQueued: () => relay.wake()
@@ -157,6 +159,10 @@ async function start(config: Config, logger: Logger): Promise<void> {
 
 	await metricsServer.listen({ host: config.httpHost, port: config.metricsPort });
 	await product.start();
+	// Before any worker runs: a failure here stops the process with no call cut short. Before the
+	// HTTP server too, so that the process is not ready, and nobody stops it, until it installed its
+	// shutdown: a SIGTERM while it waits for the send queue's lock would end it without one.
+	await settleInterruptedSends(sendQueueDeps);
 	await app.listen({ host: config.httpHost, port: config.httpPort });
 	relay.start();
 	subscriptionManager.start();

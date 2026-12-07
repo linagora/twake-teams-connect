@@ -158,3 +158,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: agent (session, [PR #91](https://github.com/linagora/twake-teams-connect/pull/91)), to be confirmed by the maintainer
 - Why: the adapters now tell a failure that may pass from a refusal (#84), retrying a refusal only delays the answer the user waits for, two minutes bound that wait whatever Teams asks, and creating a 1:1 again gives the same chat (feasibility study, §8.4, E3, and the contract run against Graph of 2026-12-07).
 - Scope: the chat request worker (#9, #13).
+
+## 2026-12-07, [Architecture] Sends left in flight are settled at startup, under the send queue's lock
+
+- Decision: at startup, before its HTTP server and its workers start, the bridge turns every send queue entry still sending into unknown, with the notice in reply that tells its author to check Teams, under the send queue's advisory lock; a change that sends outside a pass of the send queue keeps that lock over the send.
+- Decided by: agent (session, [PR #92](https://github.com/linagora/twake-teams-connect/pull/92)), to be confirmed by the maintainer
+- Why: #8 asks that "A send queue entry still "sending" at startup turns "unknown", is not resent, and gets a notice in reply that tells its author to check Teams", and a pass holds that lock while its sends are in flight, so that an entry still sending while the lock is free belongs to no live process, however many processes run.
+- Scope: the send queue and the bridge's startup (#8).

@@ -82,6 +82,24 @@ export async function dumpDatabase(url: string): Promise<string> {
 	});
 }
 
+// Puts a send back in flight, as a process leaves it when it stops, or meets an error, before
+// Teams' answer is recorded: no interface of the bridge's brings an entry there on demand.
+export async function leaveSendInFlight(url: string, eventId: string): Promise<void> {
+	await withConnection(url, async (sql) => {
+		await sql`update send_queue set state = 'sending' where event_id = ${eventId}`;
+	});
+}
+
+// A send's state in the send queue, or null when the queue holds no entry for the event.
+export async function fetchSendState(url: string, eventId: string): Promise<string | null> {
+	return withConnection(url, async (sql) => {
+		const [row] = await sql<{ state: string }[]>`
+			select state from send_queue where event_id = ${eventId}
+		`;
+		return row?.state ?? null;
+	});
+}
+
 async function withConnection<T>(url: string, work: (sql: Sql) => Promise<T>): Promise<T> {
 	const sql = postgres(url, { max: 1, onnotice: () => undefined });
 	try {

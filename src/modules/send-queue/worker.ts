@@ -5,7 +5,7 @@ import type { RetrySettings } from '../../config.js';
 import { findMessageText, stripReplyFallback, type MessageText } from '../../homeserver/events.js';
 import { makeFailureIds, type HomeserverGateway } from '../../homeserver/gateway.js';
 import { enqueueHomeserverAction, type HomeserverAction } from '../../homeserver/outbox.js';
-import type { DatabaseHandle } from '../../infra/db.js';
+import { withAdvisoryLock, type DatabaseHandle } from '../../infra/db.js';
 import { reportError, type LogIds } from '../../infra/errors.js';
 import { withLogContext } from '../../infra/logger.js';
 import type { Metrics } from '../../infra/metrics.js';
@@ -150,6 +150,38 @@ export function makeSendQueueWorker(deps: SendQueueWorkerDeps): Worker {
 		}
 	});
 	return worker;
+}
+
+// An entry left sending by a process that stopped, or met an error, before Teams' answer was
+// recorded may be in the chat: at startup, before the workers run, it turns unknown, with the
+// notice in reply to its message, and is never sent again (#8). The settling waits for the send
+// queue's lock, which a pass holds while its sends are in flight, so that it leaves alone an entry
+// another process is sending, however many processes run.
+export async function settleInterruptedSends(deps: SendQueueWorkerDeps): Promise<void> {
+	const { state, level, notice } = ENDINGS.unknown;
+	const settled = await withAdvisoryLock(deps.database.sql, SEND_QUEUE_LOCK, () =>
+		deps.database.db.transaction(async (tx) => {
+			const entries = await tx
+				.update(sendQueue)
+				.set({ state })
+				.where(eq(sendQueue.state, 'sending'))
+				.returning({ eventId: sendQueue.eventId, roomId: sendQueue.roomId });
+			for (const { eventId, roomId } of entries) {
+				const action: HomeserverAction = { kind: 'notice', roomId, notice, inReplyTo: eventId };
+				await enqueueHomeserverAction(tx, action);
+			}
+			return entries;
+		})
+	);
+	if (settled.length === 0) return;
+	deps.onNoticeQueued();
+	for (const ids of settled) {
+		deps.metrics.messages.inc({ direction: TO_TEAMS, outcome: 'unknown' });
+		deps.logger[level](
+			{ ...ids, outcome: 'unknown', reason: 'sending at startup' },
+			'message not sent'
+		);
+	}
 }
 
 export async function countWaitingMessages(database: DatabaseHandle): Promise<number> {

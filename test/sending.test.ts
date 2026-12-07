@@ -12,7 +12,7 @@ import {
 	waitForMessages,
 	type TeamsUser
 } from './harness/portal-rooms.js';
-import { dumpDatabase } from './harness/postgres.js';
+import { dumpDatabase, fetchSendState, leaveSendInFlight } from './harness/postgres.js';
 import type { ChatMessage, CreatedChat } from './harness/simulator.js';
 import { isLive, useStack, type Stack } from './harness/stack.js';
 import { waitForSubscription, type LinkedGuest } from './harness/subscriptions.js';
@@ -32,6 +32,8 @@ const SEND_UNKNOWN =
 // limits, updated 2026-09-17, read 2026-11-13: feasibility study, §4.10).
 const CHAT_AND_LINK_SPACING_MS = 1_200;
 const TENANT_SPACING_MS = 60;
+// Long enough for a second bridge process to start while a send waits for Teams' answer.
+const IN_FLIGHT_DELAY_MS = 5_000;
 
 interface MessageCounts {
 	readonly relayed: number;
@@ -68,7 +70,9 @@ describe('a message an internal user writes in a 1:1 portal room', () => {
 			'nina',
 			'olga',
 			'paul',
-			'quinn'
+			'quinn',
+			'rosa',
+			'sami'
 		],
 		env: {
 			WORKER_STUCK_SECONDS: String(STUCK_SECONDS),
@@ -457,6 +461,78 @@ describe('a message an internal user writes in a 1:1 portal room', () => {
 		expect(notice.body).toBe(SEND_UNKNOWN);
 		expect(sent.map(({ body }) => body.content)).toEqual([first, later]);
 		expect(await fetchMessageCount(metricsUrl, 'matrix_to_teams', 'unknown')).toBe(unknown + 1);
+	});
+
+	it('gets a notice in reply that it may have reached Teams when a bridge process starts with its send left in flight, and is not sent again', async () => {
+		const guest = await linkGuestWithSubscription(stack(), 'rosa');
+		const portal = await openPortalRoom(stack(), guest, 'Uma');
+		const text = stack().logGuard.makeCanary();
+		const eventId = await guest.user.matrix.sendText(portal.roomId, text);
+		// The entry is recorded sent before it is put back in flight.
+		await waitForLogLines(stack(), 'eventId', eventId, ['message sent']);
+
+		await leaveSendInFlight(stack().databaseUrl, eventId);
+		// A second process on the same database while the first runs, as when a pod replaces one
+		// that drains: the starting process settles the entry, once.
+		const started = await stack().startExtraBridge({});
+		const notice = await waitForNotice(stack(), portal, eventId);
+		const settled = parseLogLines(started.process).filter(
+			(line) => line['eventId'] === eventId && line['msg'] === 'message not sent'
+		);
+		const unknown = await fetchMessageCount(started.metricsUrl, 'matrix_to_teams', 'unknown');
+		expect(await started.process.stop()).toBe(0);
+
+		expect(notice.body).toBe(SEND_UNKNOWN);
+		expect(settled).toEqual([
+			expect.objectContaining({ outcome: 'unknown', reason: 'sending at startup' })
+		]);
+		expect(unknown).toBe(1);
+		// The starting process plays Teams in its own memory, where a send would not show: its logs
+		// tell that it made none.
+		expect(
+			parseLogLines(started.process).filter(
+				(line) => line['eventId'] === eventId && line['msg'] === 'message sent'
+			)
+		).toEqual([]);
+	});
+
+	it('is left to the process that has it in flight when another bridge process starts, and ends sent, without a notice', async () => {
+		const guest = await linkGuestWithSubscription(stack(), 'sami');
+		const portal = await openPortalRoom(stack(), guest, 'Vera');
+		const { databaseUrl } = stack();
+
+		// Each answer of Teams comes late, so that the first process holds the send queue's lock
+		// while the second one starts.
+		await stack().simulator.setDelay(IN_FLIGHT_DELAY_MS);
+		try {
+			const eventId = await guest.user.matrix.sendText(
+				portal.roomId,
+				stack().logGuard.makeCanary()
+			);
+			await waitUntil(
+				async () => (await fetchSendState(databaseUrl, eventId)) === 'sending',
+				'the send to be in flight'
+			);
+			const started = await stack().startExtraBridge({});
+			await waitUntil(
+				async () => parseLogLines(started.process).some((line) => line['msg'] === 'bridge started'),
+				'the second process to start its workers'
+			);
+			const settled = parseLogLines(started.process).filter(
+				(line) => line['eventId'] === eventId && line['msg'] === 'message not sent'
+			);
+			expect(await started.process.stop()).toBe(0);
+
+			expect(settled).toEqual([]);
+			expect(await fetchSendState(databaseUrl, eventId)).toBe('sent');
+			expect(
+				(await guest.user.matrix.fetchNotices(portal.roomId, stack().botUserId)).filter(
+					({ inReplyTo }) => inReplyTo === eventId
+				)
+			).toEqual([]);
+		} finally {
+			await stack().simulator.setDelay(0);
+		}
 	});
 });
 
