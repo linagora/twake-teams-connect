@@ -35,8 +35,8 @@ import {
 // and listed a chat's members, as it did in the guest account run of 2026-12-05 (feasibility
 // study, §8.5) under Chat.ReadWrite. That run's guest account also created a 1:1 with a member of
 // its tenant by their user principal name (I3); the sign-in asks for Chat.Create, the permission
-// Create chat names (§4.2), and the contract run of #39 checks the creation under the sign-in's
-// scopes. Resolving an address calls nothing.
+// Create chat names (§4.2), and create chat answered with the sign-in's scopes alone in the
+// contract run against Graph of 2026-12-07. Resolving an address calls nothing.
 const GRAPH_CAPABILITIES: readonly Capability[] = [
 	'sendMessage',
 	'receiveEvents',

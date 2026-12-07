@@ -108,8 +108,9 @@ export class SimulatedChats {
 	// POST /chats for a 1:1, by the access token's account. The page asks that each member, its
 	// creator included, be listed, and take the role owner, or guest for an in-tenant guest; an
 	// existing 1:1 comes back (Create chat, updated 2025-12-03, read 2026-12-06; feasibility study,
-	// E3). It names no status for a body that breaks those rules, nor for a user it does not find:
-	// the simulator answers 400 and 404 until a run against Graph tells.
+	// E3). For a user it does not find, the simulator answers 404, as Graph did in the contract run
+	// of 2026-12-07; the page names no status for a body that breaks those rules, for which the
+	// simulator answers 400.
 	async createChatAs(
 		accessToken: string,
 		creation: ChatCreation
