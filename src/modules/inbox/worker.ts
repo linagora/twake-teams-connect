@@ -12,6 +12,7 @@ import {
 	computeNextAttempt,
 	computeUnboundedDelayMs,
 	countRetry,
+	type NextAttempt,
 	type TemporaryFailure
 } from '../bridging/retry.js';
 import type { MessageDirection } from '../bridging/schema.js';
@@ -130,7 +131,9 @@ async function handleEntry(
 				const handling: Handling = await bridgeNotifiedMessage(
 					deps,
 					{ linkId: entry.linkId, changeType: entry.event, chatId, messageId },
-					accesses
+					accesses,
+					(call) =>
+						computeEntryNextAttempt(deps, entry, { reason: call.operation, call }).delayMs !== null
 				);
 				if (handling.kind === 'postponed') {
 					await postpone(deps, entry, handling.cause, { ...ids, ...handling.ids });
@@ -185,12 +188,7 @@ async function postpone(
 	ids: LogIds
 ): Promise<void> {
 	const { reason, call } = cause;
-	const teamsFailedAt = call === null ? entry.teamsFailedAt : (entry.teamsFailedAt ?? new Date());
-	const next =
-		teamsFailedAt === null
-			? { attempts: entry.attempts + 1, delayMs: computeUnboundedDelayMs(entry.attempts) }
-			: computeNextAttempt(deps.retries, entry.attempts, teamsFailedAt, cause);
-	const { attempts, delayMs } = next;
+	const { attempts, delayMs, teamsFailedAt } = computeEntryNextAttempt(deps, entry, cause);
 	if (delayMs === null) {
 		await finish(deps, entry, 'failed', null, { ...ids, reason, attempts });
 		return;
@@ -201,6 +199,22 @@ async function postpone(
 		.where(eq(inbox.id, entry.id));
 	countRetry(deps.metrics, call);
 	deps.logger.warn({ ...ids, reason, attempts, delayMs }, 'notification postponed');
+}
+
+// The entry's next attempt after the failure, with the start of its bounds, which the first failed
+// call to Teams opens and an error of the bridge's leaves as it is; without one, no bound.
+function computeEntryNextAttempt(
+	deps: InboxWorkerDeps,
+	entry: InboxEntry,
+	cause: TemporaryFailure
+): NextAttempt & { readonly teamsFailedAt: Date | null } {
+	const { call } = cause;
+	const teamsFailedAt = call === null ? entry.teamsFailedAt : (entry.teamsFailedAt ?? new Date());
+	const next =
+		teamsFailedAt === null
+			? { attempts: entry.attempts + 1, delayMs: computeUnboundedDelayMs(entry.attempts) }
+			: computeNextAttempt(deps.retries, entry.attempts, teamsFailedAt, cause);
+	return { ...next, teamsFailedAt };
 }
 
 // The inbox's depth: notifications and lifecycle events still waiting.

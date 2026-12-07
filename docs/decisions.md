@@ -172,3 +172,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: agent (session, [PR #94](https://github.com/linagora/twake-teams-connect/pull/94)), to be confirmed by the maintainer
 - Why: a refusal at a restart of the bridge, such as a notification URL that failed its validation, left a new link without messages for a whole renewal interval; a wait Teams named past the interval parked the subscription for that long, years for an absurd value; and a wait past the subscription's expiry let it lapse.
 - Scope: the subscription manager (#9).
+
+## 2026-12-07, [Architecture] A Teams message's images follow its text, one m.image each
+
+- Decision: the images Teams hosts in a message cross after its text, each as an `m.image` of the ghost named after its place in the message, with the size the message shows it at; the bridge reads and uploads them all before it posts anything, a read Teams throttles holding the message back while the notification's retry bounds allow, and an image that will not cross, past those bounds included, leaves the rest of the message to cross, followed by a notice of the bridge bot in reply to its first event, or alone, standing for the message in the message map, when nothing else crossed.
+- Decided by: agent (session, [PR #93](https://github.com/linagora/twake-teams-connect/pull/93)), to be confirmed by the maintainer
+- Why: #78 asks that "the message's text crosses as it does now" and that "the internal user sees that an image did not"; a caption (Matrix v1.10) would tie the text to one image of several; and a read Teams throttles then holds the message back whole, rather than showing its text alone for a while.
+- Scope: the inbox worker's relay (#78); images sent from Twake Chat come with #79.

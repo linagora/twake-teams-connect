@@ -12,6 +12,17 @@ export type LifecycleEvent = 'reauthorizationRequired' | 'subscriptionRemoved';
 
 export type ChatType = 'oneOnOne' | 'group';
 
+// An image a member pastes in a message, which the simulator hosts. Without an id, the simulator
+// makes one up; one it cannot read gets Graph's 400.
+export interface PastedImage {
+	readonly id?: string;
+	readonly contentType: string;
+	readonly bytes: Uint8Array;
+	readonly width?: number;
+	readonly height?: number;
+	readonly readable?: boolean;
+}
+
 const issuedTokens = z.object({ tokens: z.array(z.string()) });
 const addedUser = z.object({ id: z.string() });
 
@@ -72,7 +83,13 @@ export type ListedChat = z.infer<typeof listedChat>;
 
 const repeated = z.object({ deliveries: z.array(delivery) });
 const read = z.object({
-	operation: z.enum(['readMessage', 'listMembers', 'listChatsSince', 'listMessagesModified']),
+	operation: z.enum([
+		'readMessage',
+		'readImage',
+		'listMembers',
+		'listChatsSince',
+		'listMessagesModified'
+	]),
 	chatId: z.string().nullable(),
 	messageId: z.string().nullable()
 });
@@ -115,12 +132,24 @@ export class SimulatorControl {
 		return createdChat.parse(await response.json());
 	}
 
-	// A member writes in the chat, in HTML as the Teams client does.
-	async postMessage(chatId: string, fromId: string, html: string): Promise<PostedMessage> {
+	// A member writes in the chat, in HTML as the Teams client does, and pastes the images after it.
+	async postMessage(
+		chatId: string,
+		fromId: string,
+		html: string,
+		images: readonly PastedImage[] = []
+	): Promise<PostedMessage> {
 		const response = await this.#send(
 			'POST',
 			`/_control/chats/${encodeURIComponent(chatId)}/messages`,
-			{ from: fromId, content: html }
+			{
+				from: fromId,
+				content: html,
+				images: images.map(({ bytes, ...image }) => ({
+					...image,
+					base64: Buffer.from(bytes).toString('base64')
+				}))
+			}
 		);
 		return postedMessage.parse(await response.json());
 	}

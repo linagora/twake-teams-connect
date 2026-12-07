@@ -1,5 +1,8 @@
 import type { MicrosoftClient } from '../../config.js';
+import { callSpaced, makeSpacing } from '../../infra/spacing.js';
 import {
+	IMAGE_READ_SPACING_MS,
+	getHostedImages,
 	makeChatCreation,
 	makeMessageCreation,
 	makeSubscriptionCreation,
@@ -15,6 +18,7 @@ import {
 	type Capability,
 	type ChatActivity,
 	type ChatMembers,
+	type ImageContent,
 	type LinkedAccount,
 	type ListedMessage,
 	type OpenedChat,
@@ -27,6 +31,7 @@ import type {
 	ChatWithLastMessage,
 	ChatWithMembers,
 	SimulatedChats,
+	SimulatedHostedContent,
 	SimulatedMessage
 } from './chats.js';
 import type { GraphAnswer, SimulatedGraph, SimulatedSubscription } from './graph.js';
@@ -83,6 +88,7 @@ export function makeSimulatorAdapter(options: SimulatorAdapterOptions): TeamsAda
 		const result = await call();
 		return fault?.kind === 'unanswered' ? readFailure({ kind: 'unanswered' }) : result;
 	};
+	const imageReads = makeSpacing(IMAGE_READ_SPACING_MS);
 	return {
 		makeAuthorizeUrl: (request) => makeAuthorizeUrlAt(options.publicUrl, client.clientId, request),
 		connect: (signIn) =>
@@ -202,6 +208,16 @@ export function makeSimulatorAdapter(options: SimulatorAdapterOptions): TeamsAda
 					toTeamsMessage(await chats.readMessage(access.accessToken, chatId, messageId))
 				)
 			),
+		readImage: (access, chatId, messageId, imageId) =>
+			ifCapable(access, 'receiveEvents', () =>
+				callSpaced(imageReads, chatId, () =>
+					callMicrosoft('readImage', toAdapterFailure, async () =>
+						toImageContent(
+							await chats.readHostedContent(access.accessToken, chatId, messageId, imageId)
+						)
+					)
+				)
+			),
 		listMembers: (access, chatId) =>
 			ifCapable(access, 'listMembers', () =>
 				callMicrosoft('listMembers', toAdapterFailure, async () =>
@@ -270,8 +286,15 @@ function normalizeMessage(message: SimulatedMessage): TeamsMessage {
 		chatId,
 		sender: from === null ? null : { tenantId: from.tenantId, teamsUserId: from.id },
 		isSystemEvent: eventDetail !== null,
-		body
+		body,
+		images: getHostedImages(body)
 	};
+}
+
+function toImageContent(answer: GraphAnswer<SimulatedHostedContent>): AdapterResult<ImageContent> {
+	if (!('value' in answer)) return toAdapterFailure(makeStatusFailure(answer.status));
+	const { bytes, contentType } = answer.value;
+	return { ok: true, value: { bytes, contentType } };
 }
 
 // The chats whose last message came after the date, in Graph's order, newest first.

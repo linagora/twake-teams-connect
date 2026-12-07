@@ -26,7 +26,7 @@ export interface SimulatedSubscription extends SubscriptionCreation {
 // Graph's answer: its status, with the subscription when it has one.
 export type GraphAnswer<T> =
 	| { readonly status: 200 | 201 | 204; readonly value: T }
-	| { readonly status: 400 | 401 | 403 | 404 };
+	| { readonly status: 400 | 401 | 403 | 404 | 429 };
 
 export interface Delivery {
 	// The bridge's status, or null when it did not answer in time.

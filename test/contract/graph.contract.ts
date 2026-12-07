@@ -20,6 +20,7 @@ import {
 	describeTeamsAdapterContract,
 	type ContractAccount,
 	type ContractChat,
+	type ContractImage,
 	type ContractSignIn
 } from './teams-adapter.js';
 
@@ -102,6 +103,8 @@ describeTeamsAdapterContract('Graph', async () => {
 		makeOneOnOneChat: (account, type) => makeOneOnOneChat(writer, account, type),
 		postAnotherMessage: async (chat) =>
 			postMessage(await writer.fetchAccess(), chat.chatId, `Hello again from ${randomUUID()}`),
+		postImageMessage: async (chat, image) =>
+			postImageMessage(await writer.fetchAccess(), chat.chatId, image),
 		close: async () => {
 			await callbacks.close();
 			await receiver?.close();
@@ -191,6 +194,33 @@ async function postMessage(access: LinkAccess, chatId: string, text: string): Pr
 	const posted = createdSchema.parse(
 		await fetchGraphJson(access, 'POST', `/chats/${encodeURIComponent(chatId)}/messages`, {
 			body: { contentType: 'html', content: `<p>${text}</p>` }
+		})
+	);
+	return posted.id;
+}
+
+// The writer pastes the image in a message, as Send chatMessage's Example 6 sends inline images: the
+// body names a hosted content by a temporary id, which Graph replaces with the content's own (Send
+// chatMessage in a channel or a chat, updated 2026-05-19, read 2026-12-06:
+// docs/research/2026-12-06-media-both-ways.md, B.1); the message's id.
+async function postImageMessage(
+	access: LinkAccess,
+	chatId: string,
+	image: ContractImage
+): Promise<string> {
+	const posted = createdSchema.parse(
+		await fetchGraphJson(access, 'POST', `/chats/${encodeURIComponent(chatId)}/messages`, {
+			body: {
+				contentType: 'html',
+				content: `<p>An image from ${randomUUID()}</p><p><img src="../hostedContents/1/$value" width="${image.width}" height="${image.height}"></p>`
+			},
+			hostedContents: [
+				{
+					'@microsoft.graph.temporaryId': '1',
+					contentBytes: Buffer.from(image.bytes).toString('base64'),
+					contentType: image.contentType
+				}
+			]
 		})
 	);
 	return posted.id;

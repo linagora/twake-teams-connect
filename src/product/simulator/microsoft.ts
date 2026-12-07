@@ -22,6 +22,7 @@ export const CALLING_OPERATIONS = [
 	'renewSubscription',
 	'deleteSubscription',
 	'readMessage',
+	'readImage',
 	'listMembers',
 	'listChatsSince',
 	'listMessagesModified'

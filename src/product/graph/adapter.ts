@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { callSpaced, makeSpacing } from '../../infra/spacing.js';
 import {
 	isChatType,
 	makeAuthorizeUrlAt,
@@ -16,11 +17,14 @@ import {
 import {
 	AUTHORITY_URL,
 	fetchGraph,
+	fetchGraphContent,
 	fetchGraphItems,
 	fetchTokens,
 	type MicrosoftDeps
 } from './client.js';
 import {
+	IMAGE_READ_SPACING_MS,
+	getHostedImages,
 	makeChatCreation,
 	makeMessageCreation,
 	makeSubscriptionCreation,
@@ -151,6 +155,7 @@ const PAGE_INTERVAL_MS = 1_250;
 // confidential client, at the authority of the link's tenant, and calls Graph with the link's
 // delegated token.
 export function makeGraphAdapter(deps: MicrosoftDeps): TeamsAdapter {
+	const imageReads = makeSpacing(IMAGE_READ_SPACING_MS);
 	return {
 		makeAuthorizeUrl: (request) => makeAuthorizeUrlAt(AUTHORITY_URL, deps.client.clientId, request),
 		connect: async (signIn) => {
@@ -293,6 +298,15 @@ export function makeGraphAdapter(deps: MicrosoftDeps): TeamsAdapter {
 			if (!message.ok) return toAdapterFailure(message.failure);
 			return { ok: true, value: normalizeMessage(message.value, chatId, access) };
 		},
+		// Chat.Read reads a hosted content (Get chatMessageHostedContent, updated 2026-08-05, read
+		// 2026-12-06: docs/research/2026-12-06-media-both-ways.md, A.2).
+		readImage: async (access, chatId, messageId, imageId) => {
+			const path = `/chats/${encodeURIComponent(chatId)}/messages/${encodeURIComponent(messageId)}/hostedContents/${encodeURIComponent(imageId)}/$value`;
+			const content = await callSpaced(imageReads, chatId, () =>
+				fetchGraphContent(deps, 'readImage', access.accessToken, { method: 'GET', path })
+			);
+			return content.ok ? content : toAdapterFailure(content.failure);
+		},
 		listMembers: async (access, chatId) => {
 			const path = `/chats/${encodeURIComponent(chatId)}`;
 			const chat = await fetchGraph(
@@ -409,7 +423,8 @@ function normalizeMessage(
 		sender:
 			user === null ? null : { tenantId: user.tenantId ?? access.tenantId, teamsUserId: user.id },
 		isSystemEvent: eventDetail !== null && eventDetail !== undefined,
-		body
+		body,
+		images: getHostedImages(body)
 	};
 }
 
