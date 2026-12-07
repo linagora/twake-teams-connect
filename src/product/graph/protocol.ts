@@ -171,8 +171,7 @@ export function makeMessageCreation(text: string): MessageCreation {
 
 // The image after its caption, when there is one, as Example 6 sends an inline image (B.1).
 export function makeImageMessageCreation(caption: string, image: ImageContent): MessageCreation {
-	const captionHtml =
-		caption === '' ? '' : `<p>${escapeHtml(caption).replaceAll('\n', '<br>')}</p>`;
+	const captionHtml = caption === '' ? '' : makeHtmlParagraph(caption);
 	return {
 		body: {
 			contentType: 'html',
@@ -186,6 +185,11 @@ export function makeImageMessageCreation(caption: string, image: ImageContent): 
 			}
 		]
 	};
+}
+
+// Plain text as an HTML paragraph that shows it as written, its line breaks included.
+function makeHtmlParagraph(text: string): string {
+	return `<p>${escapeHtml(text).replaceAll('\n', '<br>')}</p>`;
 }
 
 // The body of a subscription request, as Graph receives it.
