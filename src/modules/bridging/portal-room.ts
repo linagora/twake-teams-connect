@@ -10,6 +10,7 @@ import type { DatabaseHandle } from '../../infra/db.js';
 import type { LogIds } from '../../infra/errors.js';
 import type { Logger } from '../../infra/logger.js';
 import type { ChatMember } from '../../product/port.js';
+import type { BridgeBotRooms } from './bot-rooms.js';
 import type { Ghost, GhostDirectory } from './ghosts.js';
 import { portalRooms } from './schema.js';
 
@@ -17,6 +18,7 @@ export interface PortalRoomDeps {
 	readonly database: DatabaseHandle;
 	readonly gateway: HomeserverGateway;
 	readonly ghosts: GhostDirectory;
+	readonly botRooms: BridgeBotRooms;
 	readonly logger: Logger;
 }
 
@@ -27,7 +29,7 @@ export type EnsuredPortalRoom =
 
 // The portal room of a 1:1 between a linked internal user and a Teams user without a link, under
 // the chat's lock, which the caller holds: the Teams user's ghost, registered and named after
-// them, creates it once, and carries their name in it.
+// them, creates it once, carries their name in it, and brings the bridge bot in for its notices.
 export async function ensurePortalRoom(
 	deps: PortalRoomDeps,
 	chatId: string,
@@ -43,11 +45,16 @@ export async function ensurePortalRoom(
 	}
 	const room = await ensureRoom(deps, chatId, ghost, matrixUserId);
 	if (!room.ok) return { ok: false, step: 'room', failure: room.failure };
-	// The ghost's name in the room only tells who writes: a failure to give it holds nothing back.
+	const roomIds = { ...ids, roomId: room.value };
+	// The ghost's name in the room only tells who writes, and the bridge bot is there for its
+	// notices: a failure to give either holds nothing back.
 	const named = await deps.ghosts.ensureRoomName(ghost, room.value);
 	if (!named.ok) {
-		const roomIds = { ...ids, roomId: room.value };
 		deps.logger.warn(makeFailureIds(named.failure, roomIds), 'ghost room name not set');
+	}
+	const botJoined = await deps.botRooms.ensureBotIn(ghost, room.value);
+	if (!botJoined.ok) {
+		deps.logger.warn(makeFailureIds(botJoined.failure, roomIds), 'bridge bot not in portal room');
 	}
 	return { ok: true, ghost, roomId: room.value };
 }

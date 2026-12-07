@@ -123,3 +123,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: agent (session, [PR #84](https://github.com/linagora/twake-teams-connect/pull/84)), to be confirmed by the maintainer
 - Why: #9 asks that "A send that times out after sending, or gets a `5xx`, turns "unknown" with a notice, and is not resent", and a message sent twice shows twice; only a failed lookup or connection shows that a request never left (probe on Node 24.21, 2026-12-07), and any other operation may be made again, creating a 1:1 again giving the same chat (feasibility study, §8.4, E3).
 - Scope: the failures of both adapters (#9); the send queue, the reads and the renewals act on them in the changes that follow.
+
+## 2026-12-06, [UX] The bridge bot joins every portal room
+
+- Decision: the bridge bot joins every portal room and posts its notices there as `m.notice`, the room keeping the Teams user's name.
+- Decided by: the maintainer, in a session with the agent on 2026-12-06; applied in [PR #85](https://github.com/linagora/twake-teams-connect/pull/85)
+- Why: #9's notices, and later #11's, answer in the portal room, from the bridge bot rather than from the Teams user's ghost.
+- Scope: the portal rooms (#9, #11); a 1:1 portal room then has three members, and its name, after the Teams user (#66), still tells the internal user who writes.

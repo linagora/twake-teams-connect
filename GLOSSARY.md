@@ -66,7 +66,7 @@ The address the bridge bot sends an internal user for one tenant of their allowl
 _Avoid_: sign-in link, login URL
 
 **Bridge bot**:
-The Matrix user owned by the bridge that talks with each internal user in a direct chat: it sends the sign-in URLs and answers the commands. French: bot de la passerelle.
+The Matrix user owned by the bridge that talks with each internal user in a direct chat, where it sends the sign-in URLs and answers the commands, and that posts the bridge's notices in each portal room. French: bot de la passerelle.
 _Avoid_: bridge account, service bot
 
 **Ghost**:
