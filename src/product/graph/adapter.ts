@@ -108,6 +108,19 @@ const messageSchema = z.object({
 	attachments: z
 		.array(z.object({ id: z.string().nullish(), contentType: z.string().nullish() }))
 		.nullish(),
+	reactions: z
+		.array(
+			z.object({
+				reactionType: z.string(),
+				user: z
+					.object({
+						user: z.object({ id: z.string().min(1), tenantId: z.string().nullish() }).nullish()
+					})
+					.nullish(),
+				createdDateTime: dateTimeSchema
+			})
+		)
+		.nullish(),
 	eventDetail: z.record(z.string(), z.unknown()).nullish(),
 	createdDateTime: dateTimeSchema
 });
@@ -463,7 +476,7 @@ function normalizeMessage(
 	chatId: string,
 	access: LinkAccess
 ): TeamsMessage {
-	const { id, from, body, attachments, eventDetail, createdDateTime } = message;
+	const { id, from, body, attachments, reactions, eventDetail, createdDateTime } = message;
 	// Without the tenant of a user, a message or a reaction is taken to come from the tenant the
 	// link reads it in.
 	const toTeamsUser = (
@@ -480,6 +493,11 @@ function normalizeMessage(
 		body,
 		images: getHostedImages(body),
 		quotedMessageIds: getQuotedMessageIds(attachments ?? []),
+		reactions: (reactions ?? []).map((reaction) => ({
+			reactionType: reaction.reactionType,
+			user: toTeamsUser(reaction.user?.user),
+			createdAt: reaction.createdDateTime
+		})),
 		createdAt: createdDateTime
 	};
 }

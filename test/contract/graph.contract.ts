@@ -107,6 +107,8 @@ describeTeamsAdapterContract('Graph', async () => {
 			postImageMessage(await writer.fetchAccess(), chat.chatId, image),
 		postReply: async (chat, quotedMessageIds, text) =>
 			postReply(await writer.fetchAccess(), chat.chatId, quotedMessageIds, text),
+		addReaction: async (chat, messageId, reactionType) =>
+			addReaction(await writer.fetchAccess(), chat.chatId, messageId, reactionType),
 		close: async () => {
 			await callbacks.close();
 			await receiver?.close();
@@ -249,6 +251,23 @@ async function postReply(
 		)
 	);
 	return posted.id;
+}
+
+// The writer reacts to the message: setReaction takes "the reactionType as unicode" and answers
+// 204 No Content (chatMessage: setReaction, updated 2024-11-27, read 2026-12-07:
+// docs/research/2026-12-07-beyond-plain-text.md, B.3).
+async function addReaction(
+	access: LinkAccess,
+	chatId: string,
+	messageId: string,
+	reactionType: string
+): Promise<void> {
+	await fetchGraphJson(
+		access,
+		'POST',
+		`/chats/${encodeURIComponent(chatId)}/messages/${encodeURIComponent(messageId)}/setReaction`,
+		{ reactionType }
+	);
 }
 
 // Graph lists a chat's messages newest first, page after page.

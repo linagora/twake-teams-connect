@@ -80,10 +80,18 @@ export interface SimulatedMessage {
 	// The images the body shows, which Graph serves apart.
 	readonly hostedContents: readonly SimulatedHostedContent[];
 	readonly attachments: readonly SimulatedAttachment[];
+	readonly reactions: readonly SimulatedReaction[];
 	// What a system event reports, such as membersAddedEventMessageDetail; null for a message.
 	readonly eventDetail: string | null;
 	readonly createdAt: Date;
 	readonly lastModifiedAt: Date;
+}
+
+// A reaction set on a message, as Graph lists it: its type, who set it, and when.
+export interface SimulatedReaction {
+	readonly reactionType: string;
+	readonly user: SimulatedSender;
+	readonly createdAt: Date;
 }
 
 export interface ChatWithLastMessage {
@@ -234,7 +242,7 @@ export class SimulatedChats {
 		images: readonly PastedImage[] = []
 	): Promise<PostedMessage | null> {
 		// A reply keeps its quotes, in its attachments and its body alike.
-		return this.#replaceMessage(chatId, messageId, (message) => ({
+		return this.#replaceMessage(chatId, messageId, null, (message) => ({
 			...message,
 			...hostImages(
 				chatId,
@@ -243,6 +251,37 @@ export class SimulatedChats {
 				images
 			)
 		}));
+	}
+
+	// A member of the chat reacts to one of its messages, as the Teams client does, once per type,
+	// and the simulator notifies the message again, as updated: a subscription hears "reactions to
+	// them" (chatMessage, updated 2026-08-05, read 2026-12-07), and that Graph notifies them as
+	// updated is inferred (docs/research/2026-12-07-beyond-plain-text.md, A.5), which run R17 checks.
+	async addReaction(
+		chatId: string,
+		messageId: string,
+		userId: string,
+		reactionType: string
+	): Promise<PostedMessage | null> {
+		const user = this.#microsoft.findUserById(userId);
+		if (user === null) return null;
+		return this.#changeReactions(chatId, messageId, userId, (reactions) =>
+			reactions.some((reaction) => isReactionOf(reaction, userId, reactionType))
+				? reactions
+				: [...reactions, { reactionType, user: toSender(user), createdAt: new Date() }]
+		);
+	}
+
+	// The member takes the reaction back, and the simulator notifies the message again, as updated.
+	async removeReaction(
+		chatId: string,
+		messageId: string,
+		userId: string,
+		reactionType: string
+	): Promise<PostedMessage | null> {
+		return this.#changeReactions(chatId, messageId, userId, (reactions) =>
+			reactions.filter((reaction) => !isReactionOf(reaction, userId, reactionType))
+		);
 	}
 
 	async postSystemEvent(chatId: string, eventDetail: string): Promise<PostedMessage | null> {
@@ -453,10 +492,28 @@ export class SimulatedChats {
 		return null;
 	}
 
-	// Replaces a message of the chat, moves its lastModifiedAt and notifies it as updated.
+	// Changes the reactions of a message of a chat the user is a member of, moves its
+	// lastModifiedDateTime, "Timestamp when the chat message is created (initial setting) or
+	// modified, including when a reaction is added or removed." (chatMessage, updated 2026-08-05,
+	// read 2026-12-07), and notifies it as updated.
+	async #changeReactions(
+		chatId: string,
+		messageId: string,
+		userId: string,
+		change: (reactions: readonly SimulatedReaction[]) => readonly SimulatedReaction[]
+	): Promise<PostedMessage | null> {
+		return this.#replaceMessage(chatId, messageId, userId, (message) => ({
+			...message,
+			reactions: change(message.reactions)
+		}));
+	}
+
+	// Replaces a message of the chat, for a member when one is named, moves its lastModifiedAt and
+	// notifies it as updated.
 	async #replaceMessage(
 		chatId: string,
 		messageId: string,
+		memberId: string | null,
 		change: (message: SimulatedMessage) => SimulatedMessage
 	): Promise<PostedMessage | null> {
 		const chat = this.#chats.get(chatId);
@@ -464,6 +521,7 @@ export class SimulatedChats {
 		const index = messages?.findIndex((message) => message.id === messageId) ?? -1;
 		const message = messages?.[index];
 		if (chat === undefined || messages === undefined || message === undefined) return null;
+		if (memberId !== null && !chat.memberIds.includes(memberId)) return null;
 		const updated: SimulatedMessage = { ...change(message), lastModifiedAt: new Date() };
 		messages[index] = updated;
 		const deliveries = await this.#graph.notifyMessage(
@@ -509,6 +567,7 @@ export class SimulatedChats {
 			from,
 			...host(chat.id, id),
 			attachments,
+			reactions: [],
 			eventDetail,
 			createdAt: at,
 			lastModifiedAt: at
@@ -601,4 +660,8 @@ function hasCreationRole(user: SimulatedUser, roles: readonly CreationRole[]): b
 
 function toSender(user: SimulatedUser): SimulatedSender {
 	return { id: user.id, tenantId: user.tenantId, displayName: user.displayName };
+}
+
+function isReactionOf(reaction: SimulatedReaction, userId: string, reactionType: string): boolean {
+	return reaction.user.id === userId && reaction.reactionType === reactionType;
 }

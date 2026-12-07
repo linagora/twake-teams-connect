@@ -216,6 +216,17 @@ export interface TeamsMessage {
 	// The messages it replies to with a quote, in the order Teams lists them; empty for a message
 	// that replies to none.
 	readonly quotedMessageIds: readonly string[];
+	readonly reactions: readonly MessageReaction[];
+	readonly createdAt: Date;
+}
+
+// A reaction to a message, as Graph lists it: its type, "Unicode characters, custom, and some
+// backward-compatible reaction types, such as like, angry, sad, laugh, heart, and surprised", who
+// set it, when Teams names them, and when (chatMessageReaction, updated 2024-11-27, read
+// 2026-12-07: docs/research/2026-12-07-beyond-plain-text.md, A.3).
+export interface MessageReaction {
+	readonly reactionType: string;
+	readonly user: TeamsUser | null;
 	readonly createdAt: Date;
 }
 
