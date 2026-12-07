@@ -7,7 +7,7 @@ import type { Metrics } from '../../infra/metrics.js';
 import { handleDueEntries, makePassDeadline, makeWorker, type Worker } from '../../infra/worker.js';
 import { withChatLock } from '../bridging/chat-lock.js';
 import { makeTeamsCorrelationId } from '../bridging/correlation.js';
-import { saveMessageMapping, type MappedMessage } from '../bridging/message-map.js';
+import { saveHandledImages, saveMessageMapping } from '../bridging/message-map.js';
 import {
 	computeNextAttempt,
 	computeUnboundedDelayMs,
@@ -50,6 +50,7 @@ interface InboxEntry {
 	readonly messageId: string | null;
 	readonly attempts: number;
 	readonly teamsFailedAt: Date | null;
+	readonly receivedAt: Date;
 }
 
 // Takes the notifications from the inbox, each chat's in the order they came: the next one of a
@@ -90,6 +91,7 @@ async function fetchDueChatHeads(deps: InboxWorkerDeps): Promise<InboxEntry[]> {
 			messageId: inbox.messageId,
 			attempts: inbox.attempts,
 			teamsFailedAt: inbox.teamsFailedAt,
+			receivedAt: inbox.receivedAt,
 			nextAttemptAt: inbox.nextAttemptAt
 		})
 		.from(inbox)
@@ -104,7 +106,8 @@ async function fetchDueChatHeads(deps: InboxWorkerDeps): Promise<InboxEntry[]> {
 			chatId: heads.chatId,
 			messageId: heads.messageId,
 			attempts: heads.attempts,
-			teamsFailedAt: heads.teamsFailedAt
+			teamsFailedAt: heads.teamsFailedAt,
+			receivedAt: heads.receivedAt
 		})
 		.from(heads)
 		.where(lte(heads.nextAttemptAt, sql`now()`))
@@ -121,7 +124,7 @@ async function handleEntry(
 	const ids: LogIds = { inboxId: entry.id, linkId: entry.linkId };
 	if (chatId === null || messageId === null) {
 		// The inbox keeps the resource as Graph sent it, to find out what it names.
-		await finish(deps, entry, 'failed', null, { ...ids, reason: 'resource names no chat message' });
+		await finish(deps, entry, FAILED, { ...ids, reason: 'resource names no chat message' });
 		return;
 	}
 	const correlationId = makeTeamsCorrelationId(chatId, messageId);
@@ -130,7 +133,13 @@ async function handleEntry(
 			await withChatLock(deps.database, chatId, async () => {
 				const handling: Handling = await bridgeNotifiedMessage(
 					deps,
-					{ linkId: entry.linkId, changeType: entry.event, chatId, messageId },
+					{
+						linkId: entry.linkId,
+						changeType: entry.event,
+						chatId,
+						messageId,
+						receivedAt: entry.receivedAt
+					},
 					accesses,
 					(call) =>
 						computeEntryNextAttempt(deps, entry, { reason: call.operation, call }).delayMs !== null
@@ -138,10 +147,7 @@ async function handleEntry(
 				if (handling.kind === 'postponed') {
 					await postpone(deps, entry, handling.cause, { ...ids, ...handling.ids });
 				} else {
-					await finish(deps, entry, handling.outcome, handling.relayed, {
-						...ids,
-						...handling.ids
-					});
+					await finish(deps, entry, handling, { ...ids, ...handling.ids });
 				}
 			});
 		} catch (error: unknown) {
@@ -151,23 +157,30 @@ async function handleEntry(
 	});
 }
 
+// What a notification ends with: its outcome, the message it relayed, and the images it handled.
+type Ending = Pick<Extract<Handling, { kind: 'handled' }>, 'outcome' | 'relayed' | 'images'>;
+
+const FAILED: Ending = { outcome: 'failed', relayed: null, images: [] };
+
 async function finish(
 	deps: InboxWorkerDeps,
 	entry: InboxEntry,
-	outcome: NotificationOutcome,
-	relayed: MappedMessage | null,
+	{ outcome, relayed, images }: Ending,
 	ids: LogIds
 ): Promise<void> {
 	await deps.database.db.transaction(async (tx) => {
 		if (relayed !== null) await saveMessageMapping(tx, relayed);
+		await saveHandledImages(tx, images);
 		await tx
 			.update(inbox)
 			.set({ state: outcome === 'failed' ? 'failed' : 'done' })
 			.where(eq(inbox.id, entry.id));
 	});
 	deps.metrics.notifications.inc({ outcome });
-	// An edit or a deletion is no new message.
-	if (entry.event === 'created' && MESSAGE_OUTCOMES.has(outcome)) {
+	// A message counts as created, and again when an update first relays it: one that came empty,
+	// then filled with an image, counts unsupported, then relayed. An edit or a deletion is no new
+	// message.
+	if ((entry.event === 'created' || relayed !== null) && MESSAGE_OUTCOMES.has(outcome)) {
 		deps.metrics.messages.inc({ direction: 'teams_to_matrix' satisfies MessageDirection, outcome });
 	}
 	if (outcome === 'failed') {
@@ -190,7 +203,7 @@ async function postpone(
 	const { reason, call } = cause;
 	const { attempts, delayMs, teamsFailedAt } = computeEntryNextAttempt(deps, entry, cause);
 	if (delayMs === null) {
-		await finish(deps, entry, 'failed', null, { ...ids, reason, attempts });
+		await finish(deps, entry, FAILED, { ...ids, reason, attempts });
 		return;
 	}
 	await deps.database.db

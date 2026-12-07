@@ -1,7 +1,48 @@
+import { createHash } from 'node:crypto';
 import { and, eq } from 'drizzle-orm';
 
 import type { DatabaseHandle, DatabaseTransaction } from '../../infra/db.js';
-import { messageMappings, type MessageDirection } from './schema.js';
+import { messageMappings, relayedImages, type MessageDirection } from './schema.js';
+
+// An image of a Teams message the bridge handled, and the event it became, or null when it did not
+// cross.
+export type HandledImage = typeof relayedImages.$inferInsert;
+
+// The key of an image among its message's: a digest of its hosted content's id, which holds where
+// Teams keeps the image, so that neither the database nor a transaction id holds that place.
+export function makeImageKey(imageId: string): string {
+	return createHash('sha256').update(imageId).digest('base64url').slice(0, 22);
+}
+
+// Stores the images a handling of the message showed or announced, with its inbox entry's state.
+export async function saveHandledImages(
+	tx: DatabaseTransaction,
+	images: readonly HandledImage[]
+): Promise<void> {
+	if (images.length === 0) return;
+	await tx
+		.insert(relayedImages)
+		.values([...images])
+		.onConflictDoNothing();
+}
+
+// The keys of the message's images the bridge handled already.
+export async function fetchHandledImageKeys(
+	database: DatabaseHandle,
+	teamsChatId: string,
+	teamsMessageId: string
+): Promise<ReadonlySet<string>> {
+	const rows = await database.db
+		.select({ imageKey: relayedImages.imageKey })
+		.from(relayedImages)
+		.where(
+			and(
+				eq(relayedImages.teamsChatId, teamsChatId),
+				eq(relayedImages.teamsMessageId, teamsMessageId)
+			)
+		);
+	return new Set(rows.map(({ imageKey }) => imageKey));
+}
 
 // The ids that map a Teams message to a Matrix event, and which way the bridge carried it.
 export type MappedMessage = typeof messageMappings.$inferInsert;

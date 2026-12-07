@@ -154,6 +154,28 @@ export class SimulatorControl {
 		return postedMessage.parse(await response.json());
 	}
 
+	// The writer changes the message, as Teams did when a pasted image came after its message: Graph
+	// notifies it again, as updated.
+	async updateMessage(
+		chatId: string,
+		messageId: string,
+		html: string,
+		images: readonly PastedImage[] = []
+	): Promise<PostedMessage> {
+		const response = await this.#send(
+			'PATCH',
+			`/_control/chats/${encodeURIComponent(chatId)}/messages/${encodeURIComponent(messageId)}`,
+			{
+				content: html,
+				images: images.map(({ bytes, ...image }) => ({
+					...image,
+					base64: Buffer.from(bytes).toString('base64')
+				}))
+			}
+		);
+		return postedMessage.parse(await response.json());
+	}
+
 	async postSystemEvent(chatId: string, eventDetail: string): Promise<PostedMessage> {
 		const response = await this.#send(
 			'POST',

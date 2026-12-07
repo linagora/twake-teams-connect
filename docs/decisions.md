@@ -179,3 +179,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: agent (session, [PR #93](https://github.com/linagora/twake-teams-connect/pull/93)), to be confirmed by the maintainer
 - Why: #78 asks that "the message's text crosses as it does now" and that "the internal user sees that an image did not"; a caption (Matrix v1.10) would tie the text to one image of several; and a read Teams throttles then holds the message back whole, rather than showing its text alone for a while.
 - Scope: the inbox worker's relay (#78); images sent from Twake Chat come with #79.
+
+## 2026-12-07, [Architecture] An update of a Teams message shows the images it did not show yet
+
+- Decision: an update of a Teams message shows the images in it the bridge has not handled yet, each handled once, and relays a message the bridge never relayed when Teams created it shortly before; an edit of a message's text, like a deletion, still waits for #11.
+- Decided by: agent (session, [PR #96](https://github.com/linagora/twake-teams-connect/pull/96)), to be confirmed by the maintainer
+- Why: on the development platform, Graph notified a message with a pasted image created, read then with no hosted image in it, then twice updated within two seconds (2026-12-07), so that the bridge showed the text without the image; a reaction updates a message too, which must not show its images twice; and a message created long before belongs to a chat the bridge did not bridge then.
+- Scope: the inbox worker's relay (#78).

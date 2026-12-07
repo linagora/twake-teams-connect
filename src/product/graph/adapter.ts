@@ -24,6 +24,7 @@ import {
 } from './client.js';
 import {
 	IMAGE_READ_SPACING_MS,
+	computeOtherImageSourceKinds,
 	getHostedImages,
 	makeChatCreation,
 	makeMessageCreation,
@@ -100,7 +101,8 @@ const messageSchema = z.object({
 		})
 		.nullish(),
 	body: z.object({ contentType: z.enum(['html', 'text']), content: z.string() }),
-	eventDetail: z.record(z.string(), z.unknown()).nullish()
+	eventDetail: z.record(z.string(), z.unknown()).nullish(),
+	createdDateTime: dateTimeSchema
 });
 
 const chatSchema = z.object({ chatType: z.string() });
@@ -296,6 +298,13 @@ export function makeGraphAdapter(deps: MicrosoftDeps): TeamsAdapter {
 				messageSchema
 			);
 			if (!message.ok) return toAdapterFailure(message.failure);
+			// What a pasted image looks like as Graph serves it to a guest account is for runs to tell
+			// (docs/research/2026-12-06-media-both-ways.md, R1): an img the bridge takes for no hosted
+			// content leaves the kind of its source in the logs.
+			const otherImages = computeOtherImageSourceKinds(message.value.body);
+			if (otherImages.length > 0) {
+				deps.logger.info({ operation: 'readMessage', otherImages }, 'message shows other images');
+			}
 			return { ok: true, value: normalizeMessage(message.value, chatId, access) };
 		},
 		// Chat.Read reads a hosted content (Get chatMessageHostedContent, updated 2026-08-05, read
@@ -413,7 +422,7 @@ function normalizeMessage(
 	chatId: string,
 	access: LinkAccess
 ): TeamsMessage {
-	const { id, from, body, eventDetail } = message;
+	const { id, from, body, eventDetail, createdDateTime } = message;
 	const user = from?.user ?? null;
 	return {
 		id,
@@ -424,7 +433,8 @@ function normalizeMessage(
 			user === null ? null : { tenantId: user.tenantId ?? access.tenantId, teamsUserId: user.id },
 		isSystemEvent: eventDetail !== null && eventDetail !== undefined,
 		body,
-		images: getHostedImages(body)
+		images: getHostedImages(body),
+		createdAt: createdDateTime
 	};
 }
 
