@@ -32,6 +32,7 @@ const scriptedFaults = z.object({
 					kind: z.literal('rate_limited'),
 					retryAfterSeconds: z.number().int().min(0).nullable().default(null)
 				}),
+				z.object({ kind: z.literal('refused') }),
 				z.object({ kind: z.literal('unsent') }),
 				z.object({ kind: z.literal('unanswered') })
 			])

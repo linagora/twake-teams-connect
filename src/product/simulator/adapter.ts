@@ -232,6 +232,7 @@ function makeStatusFailure(status: number): CallFailure {
 // A fault that befalls a call before Microsoft acts on it, as Graph's answer would read.
 function makeFaultFailure(fault: Exclude<ScriptedFault, { kind: 'unanswered' }>): CallFailure {
 	if (fault.kind === 'unsent') return { kind: 'unsent' };
+	if (fault.kind === 'refused') return makeStatusFailure(400);
 	const { retryAfterSeconds } = fault;
 	return {
 		kind: 'answered',

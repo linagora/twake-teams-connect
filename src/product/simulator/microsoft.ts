@@ -30,10 +30,12 @@ export const CALLING_OPERATIONS = [
 export type CallingOperation = (typeof CALLING_OPERATIONS)[number];
 
 // What may befall a call on its way to Microsoft: a 429, with the seconds of its Retry-After or
-// without one; a request that never reaches Microsoft; or one whose answer is lost once Microsoft
-// acted on it.
+// without one; a 400 Microsoft refuses it with, as it refuses a subscription whose notification
+// URL failed its validation; a request that never reaches Microsoft; or one whose answer is lost
+// once Microsoft acted on it.
 export type ScriptedFault =
 	| { readonly kind: 'rate_limited'; readonly retryAfterSeconds: number | null }
+	| { readonly kind: 'refused' }
 	| { readonly kind: 'unsent' }
 	| { readonly kind: 'unanswered' };
 
