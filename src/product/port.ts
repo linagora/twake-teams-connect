@@ -205,6 +205,7 @@ export interface TeamsMessage {
 	readonly isSystemEvent: boolean;
 	readonly body: MessageBody;
 	readonly images: readonly MessageImage[];
+	readonly createdAt: Date;
 }
 
 // The id Teams gave a message the bridge sent. Graph notifies that message too (feasibility study,

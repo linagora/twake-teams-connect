@@ -100,7 +100,8 @@ const messageSchema = z.object({
 		})
 		.nullish(),
 	body: z.object({ contentType: z.enum(['html', 'text']), content: z.string() }),
-	eventDetail: z.record(z.string(), z.unknown()).nullish()
+	eventDetail: z.record(z.string(), z.unknown()).nullish(),
+	createdDateTime: dateTimeSchema
 });
 
 const chatSchema = z.object({ chatType: z.string() });
@@ -413,7 +414,7 @@ function normalizeMessage(
 	chatId: string,
 	access: LinkAccess
 ): TeamsMessage {
-	const { id, from, body, eventDetail } = message;
+	const { id, from, body, eventDetail, createdDateTime } = message;
 	const user = from?.user ?? null;
 	return {
 		id,
@@ -424,7 +425,8 @@ function normalizeMessage(
 			user === null ? null : { tenantId: user.tenantId ?? access.tenantId, teamsUserId: user.id },
 		isSystemEvent: eventDetail !== null && eventDetail !== undefined,
 		body,
-		images: getHostedImages(body)
+		images: getHostedImages(body),
+		createdAt: createdDateTime
 	};
 }
 

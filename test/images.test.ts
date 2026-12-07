@@ -42,7 +42,7 @@ interface JoinedRoom {
 
 describe('images a Teams user pastes in a 1:1', () => {
 	const stack = useStack({
-		internalUsers: ['olga', 'paul', 'quinn', 'rita', 'sam', 'tess'],
+		internalUsers: ['olga', 'paul', 'quinn', 'rita', 'sam', 'tess', 'uma', 'vic'],
 		env: { TEAMS_RETRY_ATTEMPTS: String(RETRY_ATTEMPTS) }
 	});
 	// The tokens the bridge's refreshes got join the canaries before the logs of a test are checked,
@@ -195,6 +195,62 @@ describe('images a Teams user pastes in a 1:1', () => {
 		]);
 		expect(await fetchThrottledReads(stack())).toBe(throttled + RETRY_ATTEMPTS);
 	});
+
+	it('show an image that comes with an update of its message, after the text the message showed first, and nothing again at a later update', async () => {
+		const { guest, teamsUser, chat } = await startChat(stack(), 'uma', 'Rosa');
+		const pasted = {
+			id: stack().logGuard.makeCanary(),
+			contentType: 'image/png',
+			bytes: PNG
+		};
+
+		// The message comes with its text first, then an update brings its image, as on the
+		// development platform.
+		const posted = await stack().simulator.postMessage(chat.id, teamsUser.id, '<p>Une capture</p>');
+		const room = await joinPortalRoom(guest);
+		await waitForContents(guest, room, 1);
+		await stack().simulator.updateMessage(chat.id, posted.messageId, '<p>Une capture</p>', [
+			pasted
+		]);
+		const [text, image, ...others] = await waitForContents(guest, room, 2);
+		// A later update, as a reaction brings, finds the image shown already.
+		await stack().simulator.updateMessage(chat.id, posted.messageId, '<p>Une capture</p>', [
+			pasted
+		]);
+		const handled = await waitForLogLines(stack(), posted.messageId, 'notification handled', 3);
+
+		expect(others).toEqual([]);
+		expect(text?.content).toMatchObject({ msgtype: 'm.text', body: 'Une capture' });
+		expect(image?.content).toMatchObject({ msgtype: 'm.image', body: 'image-1.png' });
+		expect(handled).toEqual([
+			expect.objectContaining({ outcome: 'relayed', images: 0 }),
+			expect.objectContaining({ outcome: 'relayed', images: 1, imagesShown: 1 }),
+			expect.objectContaining({ outcome: 'unsupported' })
+		]);
+		expect(
+			await guest.user.matrix.fetchMessageContents(room.roomId, room.ghostUserId)
+		).toHaveLength(2);
+	});
+
+	it('show a message the Teams client posts empty, then fills with an image alone', async () => {
+		const { guest, teamsUser, chat } = await startChat(stack(), 'vic', 'Iris');
+		const { metricsUrl } = stack().bridge;
+		const relayed = await fetchMessageCount(metricsUrl, 'teams_to_matrix', 'relayed');
+
+		const posted = await stack().simulator.postMessage(chat.id, teamsUser.id, '<p></p>');
+		const [created] = await waitForLogLines(stack(), posted.messageId, 'notification handled', 1);
+		await stack().simulator.updateMessage(chat.id, posted.messageId, '', [
+			{ id: stack().logGuard.makeCanary(), contentType: 'image/png', bytes: PNG }
+		]);
+		const room = await joinPortalRoom(guest);
+		const contents = await waitForContents(guest, room, 1);
+
+		expect(created).toMatchObject({ outcome: 'unsupported' });
+		expect(contents.map(({ content }) => [content['msgtype'], content['body']])).toEqual([
+			['m.image', 'image-1.png']
+		]);
+		expect(await fetchMessageCount(metricsUrl, 'teams_to_matrix', 'relayed')).toBe(relayed + 1);
+	});
 });
 
 async function startChat(
@@ -251,6 +307,21 @@ async function waitForLogLine(
 			)[nth - 1] ?? null,
 		`the log line ${message}`
 	);
+}
+
+// The bridge's log lines with this message by the Teams message's id, once there are as many.
+async function waitForLogLines(
+	stack: Stack,
+	messageId: string,
+	message: string,
+	expected: number
+): Promise<LogLine[]> {
+	return waitForValue(async () => {
+		const lines = parseLogLines(stack.bridge.process).filter(
+			(line) => line['messageId'] === messageId && line['msg'] === message
+		);
+		return lines.length >= expected ? lines : null;
+	}, `${expected} log line(s) ${message}`);
 }
 
 // When pino stamped the bridge's log line.

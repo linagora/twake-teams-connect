@@ -453,7 +453,8 @@ export function describeTeamsAdapterContract(
 				sender: link,
 				isSystemEvent: false,
 				body: { contentType: 'text', content: text },
-				images: []
+				images: [],
+				createdAt: expect.any(Date)
 			});
 			await expect
 				.poll(

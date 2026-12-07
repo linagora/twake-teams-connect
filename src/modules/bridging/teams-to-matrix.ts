@@ -24,7 +24,13 @@ import { fetchMembersAndSavePeopleSeen } from '../people-seen/people.js';
 import { makeTeamsCorrelationId } from './correlation.js';
 import type { BridgeBotRooms } from './bot-rooms.js';
 import type { GhostDirectory } from './ghosts.js';
-import { findMappedDirection, type MappedMessage } from './message-map.js';
+import {
+	fetchHandledImageKeys,
+	findMappedDirection,
+	makeImageKey,
+	type HandledImage,
+	type MappedMessage
+} from './message-map.js';
 import { ensurePortalRoom } from './portal-room.js';
 import {
 	countRateLimited,
@@ -34,6 +40,12 @@ import {
 	type TemporaryFailure
 } from './retry.js';
 import { computePlainText } from './text.js';
+
+// How lately Teams created a message the bridge never relayed for an update of it to show it: the
+// Teams client's updates of a message with a pasted image came within two seconds (dev platform
+// run, 2026-12-07), and a message older than this is one the bridge did not bridge, before its
+// link or its portal room.
+const RECENT_UPDATE_MS = 10 * 60_000;
 
 // The extension of an image's file name is its media type's subtype, but for these.
 const IMAGE_EXTENSIONS: ReadonlyMap<string, string> = new Map([
@@ -61,41 +73,51 @@ export interface TeamsToMatrixDeps extends LinkAccessDeps {
 	readonly botRooms: BridgeBotRooms;
 }
 
-// The message a notification named.
+// The message a notification named, and when the notification came.
 export interface NotifiedMessage {
 	readonly linkId: string;
 	readonly changeType: string;
 	readonly chatId: string;
 	readonly messageId: string;
+	readonly receivedAt: Date;
 }
 
 // Whether a notification that met this temporary failure at Teams may still wait for a later
 // attempt, within its retry bounds.
 export type MayWait = (call: FailedCall) => boolean;
 
-// What became of a notified message; a postponed one may pass on a later attempt.
+// What became of a notified message, and of each image it handled; a postponed one may pass on a
+// later attempt.
 export type Handling =
 	| {
 			readonly kind: 'handled';
 			readonly outcome: NotificationOutcome;
 			readonly relayed: MappedMessage | null;
+			readonly images: readonly HandledImage[];
 			readonly ids: LogIds;
 	  }
 	| { readonly kind: 'postponed'; readonly cause: TemporaryFailure; readonly ids: LogIds };
 
 type Postponed = Extract<Handling, { readonly kind: 'postponed' }>;
 
-// An image of the message, read and uploaded, with its place among the message's images.
-interface UploadedImage {
+// An image of the message the bridge has not handled yet, with its place among the message's
+// images and its key.
+interface PendingImage {
 	readonly index: number;
-	readonly image: ImageMessage;
+	readonly image: MessageImage;
+	readonly key: string;
+}
+
+// An image of the message, read and uploaded.
+interface UploadedImage extends PendingImage {
+	readonly upload: ImageMessage;
 }
 
 interface UploadedImages {
 	readonly kind: 'uploaded';
 	readonly uploaded: readonly UploadedImage[];
 	// The images that will not cross: Teams refused their read, or the homeserver their upload.
-	readonly missed: number;
+	readonly missed: readonly PendingImage[];
 }
 
 // What became of one image: uploaded, missed, or waiting with its message.
@@ -106,11 +128,14 @@ type ImageUpload =
 
 const MISSED: ImageUpload = { kind: 'missed' };
 
-// The message to relay, read with the link's access, and whether its notification may wait for a
-// read Teams did not serve yet.
+// The message to relay, read with the link's access, whether the bridge relayed it already, the
+// images it has not handled yet, and whether its notification may wait for a read Teams did not
+// serve yet.
 interface RelayedMessage {
 	readonly access: LinkAccess;
 	readonly message: TeamsMessage;
+	readonly isRelayed: boolean;
+	readonly images: readonly PendingImage[];
 	readonly mayWait: MayWait;
 	readonly ids: LogIds;
 }
@@ -131,6 +156,12 @@ type Decision =
 // carries the Teams user's name there, and posts the message's text as plain text, then each image
 // pasted in it. The bridge reads only what the notification names, with the access of the link
 // whose subscription sent it.
+//
+// Graph notified a message with a pasted image created, read then with no hosted image in it, then
+// twice updated within two seconds (development platform run, 2026-12-07): the image came with an
+// update, presumably once the Teams client had uploaded it. An update shows the images the message
+// did not show yet; it shows a message the bridge never relayed only when Teams created it lately,
+// as an image alone may come. Edits of a message's text, and deletions, wait for #11.
 export async function bridgeNotifiedMessage(
 	deps: TeamsToMatrixDeps,
 	notified: NotifiedMessage,
@@ -138,12 +169,11 @@ export async function bridgeNotifiedMessage(
 	mayWait: MayWait
 ): Promise<Handling> {
 	const ids: LogIds = { linkId: notified.linkId, messageId: notified.messageId };
-	// Edits and deletions wait for #11.
-	if (notified.changeType !== 'created') return makeHandled('unsupported', ids);
+	const isUpdate = notified.changeType === 'updated';
+	if (notified.changeType !== 'created' && !isUpdate) return makeHandled('unsupported', ids);
 	const mapped = await findMappedDirection(deps.database, notified.chatId, notified.messageId);
-	if (mapped !== null) {
-		return makeHandled(mapped === 'matrix_to_teams' ? 'own_send' : 'duplicate', ids);
-	}
+	if (mapped === 'matrix_to_teams') return makeHandled('own_send', ids);
+	if (mapped === 'teams_to_matrix' && !isUpdate) return makeHandled('duplicate', ids);
 	const fresh = await fetchCachedAccess(deps, notified.linkId, accesses, ids);
 	if (fresh.kind === 'ended') return makeHandled('link_ended', ids);
 	if (fresh.kind === 'failed') {
@@ -157,6 +187,11 @@ export async function bridgeNotifiedMessage(
 	}
 	const message = read.value;
 	if (message.isSystemEvent) return makeHandled('system_event', ids);
+	const isRelayed = mapped !== null;
+	const createdBeforeMs = notified.receivedAt.getTime() - message.createdAt.getTime();
+	if (isUpdate && !isRelayed && createdBeforeMs > RECENT_UPDATE_MS) {
+		return makeHandled('unsupported', ids);
+	}
 	const listed = await fetchMembersAndSavePeopleSeen(
 		deps,
 		notified.linkId,
@@ -170,10 +205,17 @@ export async function bridgeNotifiedMessage(
 	}
 	const decision = await decide(deps, message, listed.value);
 	if (decision.kind === 'skip') return makeHandled(decision.outcome, ids);
-	// A message with neither text nor an image Teams hosts, such as a file alone, waits for #81.
-	const text = computePlainText(message.body);
-	if (text === '' && message.images.length === 0) return makeHandled('unsupported', ids);
-	return relay(deps, { access: fresh.access, message, mayWait, ids }, text, decision);
+	const handled = await fetchHandledImageKeys(deps.database, message.chatId, message.id);
+	const images = message.images.flatMap((image, index): PendingImage[] => {
+		const key = makeImageKey(image.id);
+		return handled.has(key) ? [] : [{ index, image, key }];
+	});
+	// Of a message relayed already, only its new images cross. A message with neither text nor an
+	// image Teams hosts, such as a file alone, waits for #81.
+	const text = isRelayed ? '' : computePlainText(message.body);
+	if (text === '' && images.length === 0) return makeHandled('unsupported', ids);
+	const relayed = { access: fresh.access, message, isRelayed, images, mayWait, ids };
+	return relay(deps, relayed, text, decision);
 }
 
 // A chat is bridged when it has at least one linked internal user and at least one member without
@@ -229,29 +271,36 @@ async function relay(
 		if (!sent.ok) return handleHomeserverFailure(sent.failure, 'send', roomIds);
 		shownIds.push(sent.value);
 	}
-	let { missed } = images;
-	let imagesShown = 0;
-	for (const { index, image } of images.uploaded) {
-		const imageTransactionId = `${transactionId}.image${index}`;
-		const sent = await deps.gateway.sendImage(ghostUserId, room.roomId, image, imageTransactionId);
+	const missed: PendingImage[] = [...images.missed];
+	const shownImages: HandledImage[] = [];
+	for (const uploaded of images.uploaded) {
+		// An image's transaction id holds its key, which a later version of the message keeps.
+		const imageTransactionId = `${transactionId}.image.${uploaded.key}`;
+		const sent = await deps.gateway.sendImage(
+			ghostUserId,
+			room.roomId,
+			uploaded.upload,
+			imageTransactionId
+		);
 		if (sent.ok) {
 			shownIds.push(sent.value);
-			imagesShown += 1;
+			shownImages.push(makeHandledImage(message, uploaded.key, sent.value));
 		} else if (sent.failure.kind === 'transient') {
 			return handleHomeserverFailure(sent.failure, 'send image', roomIds);
 		} else {
-			missed += 1;
+			missed.push(uploaded);
 			deps.logger.warn(
-				{ ...makeFailureIds(sent.failure, roomIds), image: index },
+				{ ...makeFailureIds(sent.failure, roomIds), image: uploaded.index },
 				'image not sent'
 			);
 		}
 	}
 	const [shown = null] = shownIds;
 	let noticeId: string | null = null;
-	if (missed > 0) {
-		const notice = renderNotice({ kind: 'imagesNotShown', count: missed });
-		const noticeTransactionId = `${transactionId}.notice`;
+	const [firstMissed] = missed;
+	if (firstMissed !== undefined) {
+		const notice = renderNotice({ kind: 'imagesNotShown', count: missed.length });
+		const noticeTransactionId = `${transactionId}.notice.${firstMissed.key}`;
 		const sent = await deps.gateway.sendNotice(room.roomId, notice, noticeTransactionId, shown);
 		if (sent.ok) noticeId = sent.value;
 		else if (sent.failure.kind === 'transient') {
@@ -259,12 +308,16 @@ async function relay(
 		} else deps.logger.warn(makeFailureIds(sent.failure, roomIds), 'notice not sent');
 	}
 	const eventId = shown ?? noticeId;
-	const handledIds = { ...roomIds, images: message.images.length, imagesShown };
+	const handledIds = {
+		...roomIds,
+		images: message.images.length,
+		imagesShown: shownImages.length
+	};
 	return {
 		kind: 'handled',
 		outcome: shown === null ? 'unsupported' : 'relayed',
 		relayed:
-			eventId === null
+			relayed.isRelayed || eventId === null
 				? null
 				: {
 						teamsChatId: message.chatId,
@@ -272,8 +325,17 @@ async function relay(
 						eventId,
 						direction: 'teams_to_matrix'
 					},
+		images: [...shownImages, ...missed.map(({ key }) => makeHandledImage(message, key, null))],
 		ids: eventId === null ? handledIds : { ...handledIds, eventId }
 	};
+}
+
+function makeHandledImage(
+	message: TeamsMessage,
+	imageKey: string,
+	eventId: string | null
+): HandledImage {
+	return { teamsChatId: message.chatId, teamsMessageId: message.id, imageKey, eventId };
 }
 
 // Reads each image of the message and uploads it as the ghost. A read Teams refuses, content of
@@ -286,12 +348,12 @@ async function uploadImages(
 	source: ImageSource
 ): Promise<UploadedImages | Postponed> {
 	const uploaded: UploadedImage[] = [];
-	let missed = 0;
-	for (const [index, image] of source.message.images.entries()) {
-		const upload = await uploadImage(deps, source, index, image);
+	const missed: PendingImage[] = [];
+	for (const pending of source.images) {
+		const upload = await uploadImage(deps, source, pending);
 		if (upload.kind === 'postponed') return upload;
-		if (upload.kind === 'missed') missed += 1;
-		else uploaded.push({ index, image: upload.image });
+		if (upload.kind === 'missed') missed.push(pending);
+		else uploaded.push({ ...pending, upload: upload.image });
 	}
 	return { kind: 'uploaded', uploaded, missed };
 }
@@ -299,8 +361,7 @@ async function uploadImages(
 async function uploadImage(
 	deps: TeamsToMatrixDeps,
 	{ access, message, ghostUserId, mayWait, ids }: ImageSource,
-	index: number,
-	image: MessageImage
+	{ index, image }: PendingImage
 ): Promise<ImageUpload> {
 	const imageIds = { ...ids, image: index };
 	const read = await deps.adapter.readImage(access, message.chatId, message.id, image.id);
@@ -403,7 +464,7 @@ function handleHomeserverFailure(failure: HomeserverFailure, step: string, ids: 
 }
 
 function makeHandled(outcome: NotificationOutcome, ids: LogIds): Handling {
-	return { kind: 'handled', outcome, relayed: null, ids };
+	return { kind: 'handled', outcome, relayed: null, images: [], ids };
 }
 
 function makePostponed(cause: TemporaryFailure, ids: LogIds): Postponed {

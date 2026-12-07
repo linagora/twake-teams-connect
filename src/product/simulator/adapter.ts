@@ -280,14 +280,15 @@ function toListedMessages(
 }
 
 function normalizeMessage(message: SimulatedMessage): TeamsMessage {
-	const { id, chatId, from, body, eventDetail } = message;
+	const { id, chatId, from, body, eventDetail, createdAt } = message;
 	return {
 		id,
 		chatId,
 		sender: from === null ? null : { tenantId: from.tenantId, teamsUserId: from.id },
 		isSystemEvent: eventDetail !== null,
 		body,
-		images: getHostedImages(body)
+		images: getHostedImages(body),
+		createdAt
 	};
 }
 

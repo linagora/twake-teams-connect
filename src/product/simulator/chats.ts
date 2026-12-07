@@ -191,6 +191,35 @@ export class SimulatedChats {
 		return this.#post(chat, toSender(sender), { contentType: 'html', content: html }, null, images);
 	}
 
+	// The writer changes a message, and Graph notifies it again, as updated: a message with a pasted
+	// image was notified created, read then with no hosted image in it, then twice updated within
+	// two seconds (development platform run, 2026-12-07).
+	async updateMessage(
+		chatId: string,
+		messageId: string,
+		html: string,
+		images: readonly PastedImage[] = []
+	): Promise<PostedMessage | null> {
+		const chat = this.#chats.get(chatId);
+		const messages = this.#messages.get(chatId);
+		const index = messages?.findIndex((message) => message.id === messageId) ?? -1;
+		const message = messages?.[index];
+		if (chat === undefined || messages === undefined || message === undefined) return null;
+		const updated: SimulatedMessage = {
+			...message,
+			...hostImages(chatId, messageId, { contentType: 'html', content: html }, images),
+			lastModifiedAt: new Date()
+		};
+		messages[index] = updated;
+		const deliveries = await this.#graph.notifyMessage(
+			chat.memberIds,
+			chatId,
+			messageId,
+			'updated'
+		);
+		return { message: updated, deliveries };
+	}
+
 	async postSystemEvent(chatId: string, eventDetail: string): Promise<PostedMessage | null> {
 		const chat = this.#chats.get(chatId);
 		if (chat === undefined) return null;
@@ -379,24 +408,11 @@ export class SimulatedChats {
 		this.#lastMessageId = Math.max(Date.now(), this.#lastMessageId + 1);
 		const at = new Date(this.#lastMessageId);
 		const id = String(this.#lastMessageId);
-		const hostedContents = images.map((image): SimulatedHostedContent => ({
-			id: image.id ?? randomBytes(32).toString('base64url'),
-			contentType: image.contentType,
-			bytes: image.bytes,
-			isReadable: image.isReadable
-		}));
-		const imagesHtml = images.map((image, index) => {
-			const src = makeHostedContentUrl(chat.id, id, hostedContents[index]?.id ?? '');
-			const width = image.width === null ? '' : ` width="${image.width}"`;
-			const height = image.height === null ? '' : ` height="${image.height}"`;
-			return `<p><span><img src="${escapeHtml(src)}"${width}${height}></span></p>`;
-		});
 		const message = {
 			id,
 			chatId: chat.id,
 			from,
-			body: { ...body, content: body.content + imagesHtml.join('') },
-			hostedContents,
+			...hostImages(chat.id, id, body, images),
 			eventDetail,
 			createdAt: at,
 			lastModifiedAt: at
@@ -405,6 +421,29 @@ export class SimulatedChats {
 		const deliveries = await this.#graph.notifyMessage(chat.memberIds, chat.id, message.id);
 		return { message, deliveries };
 	}
+}
+
+// The body with each pasted image shown after it, as Graph's List messages shows a hosted content
+// (docs/research/2026-12-06-media-both-ways.md, A.1), and the images it hosts.
+function hostImages(
+	chatId: string,
+	messageId: string,
+	body: MessageBody,
+	images: readonly PastedImage[]
+): Pick<SimulatedMessage, 'body' | 'hostedContents'> {
+	const hostedContents = images.map((image): SimulatedHostedContent => ({
+		id: image.id ?? randomBytes(32).toString('base64url'),
+		contentType: image.contentType,
+		bytes: image.bytes,
+		isReadable: image.isReadable
+	}));
+	const imagesHtml = images.map((image, index) => {
+		const src = makeHostedContentUrl(chatId, messageId, hostedContents[index]?.id ?? '');
+		const width = image.width === null ? '' : ` width="${image.width}"`;
+		const height = image.height === null ? '' : ` height="${image.height}"`;
+		return `<p><span><img src="${escapeHtml(src)}"${width}${height}></span></p>`;
+	});
+	return { body: { ...body, content: body.content + imagesHtml.join('') }, hostedContents };
 }
 
 function hasCreationRole(user: SimulatedUser, roles: readonly CreationRole[]): boolean {

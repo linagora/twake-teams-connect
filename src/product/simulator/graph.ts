@@ -1,7 +1,7 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 
 import type { SubscriptionCreation } from '../graph/protocol.js';
-import type { LifecycleEvent, NotificationUrls } from '../port.js';
+import type { ChangeType, LifecycleEvent, NotificationUrls } from '../port.js';
 import type { SimulatedMicrosoft } from './microsoft.js';
 
 // Microsoft's limits for a Teams chatMessage subscription: an expiry under 45 minutes is raised
@@ -130,20 +130,21 @@ export class SimulatedGraph {
 		);
 	}
 
-	// Posts a change notification for a new message of the chat to each subscription of the given
-	// users: a subscription to a user's chat messages reports their own messages too (feasibility
-	// study, §8.4).
+	// Posts a change notification for a new or changed message of the chat to each subscription of
+	// the given users: a subscription to a user's chat messages reports their own messages too
+	// (feasibility study, §8.4).
 	async notifyMessage(
 		userIds: readonly string[],
 		chatId: string,
-		messageId: string
+		messageId: string,
+		changeType: ChangeType = 'created'
 	): Promise<Delivery[]> {
 		const reached = [...this.#subscriptions.values()].filter(({ userId }) =>
 			userIds.includes(userId)
 		);
 		return Promise.all(
 			reached.map((subscription) =>
-				this.#postChange(subscription, chatId, messageId, subscription.clientState)
+				this.#postChange(subscription, chatId, messageId, subscription.clientState, changeType)
 			)
 		);
 	}
@@ -229,7 +230,8 @@ export class SimulatedGraph {
 		subscription: SimulatedSubscription,
 		chatId: string,
 		messageId: string,
-		clientState: string
+		clientState: string,
+		changeType: ChangeType = 'created'
 	): Promise<Delivery> {
 		const resource = `chats('${chatId}')/messages('${messageId}')`;
 		return this.#post(subscription.notificationUrl, {
@@ -237,7 +239,7 @@ export class SimulatedGraph {
 				{
 					subscriptionId: subscription.id,
 					subscriptionExpirationDateTime: subscription.expirationDateTime,
-					changeType: 'created',
+					changeType,
 					resource,
 					resourceData: {
 						id: messageId,
