@@ -12,7 +12,7 @@ import {
 	waitForMessages,
 	type TeamsUser
 } from './harness/portal-rooms.js';
-import { dumpDatabase } from './harness/postgres.js';
+import { dumpDatabase, leaveSendInFlight } from './harness/postgres.js';
 import type { ChatMessage, CreatedChat } from './harness/simulator.js';
 import { isLive, useStack, type Stack } from './harness/stack.js';
 import { waitForSubscription, type LinkedGuest } from './harness/subscriptions.js';
@@ -68,7 +68,8 @@ describe('a message an internal user writes in a 1:1 portal room', () => {
 			'nina',
 			'olga',
 			'paul',
-			'quinn'
+			'quinn',
+			'rosa'
 		],
 		env: {
 			WORKER_STUCK_SECONDS: String(STUCK_SECONDS),
@@ -457,6 +458,35 @@ describe('a message an internal user writes in a 1:1 portal room', () => {
 		expect(notice.body).toBe(SEND_UNKNOWN);
 		expect(sent.map(({ body }) => body.content)).toEqual([first, later]);
 		expect(await fetchMessageCount(metricsUrl, 'matrix_to_teams', 'unknown')).toBe(unknown + 1);
+	});
+
+	it('gets a notice in reply that it may have reached Teams when a bridge process starts with its send left in flight, and is not sent again', async () => {
+		const guest = await linkGuestWithSubscription(stack(), 'rosa');
+		const portal = await openPortalRoom(stack(), guest, 'Uma');
+		const text = stack().logGuard.makeCanary();
+		const eventId = await guest.user.matrix.sendText(portal.roomId, text);
+		// The entry is recorded sent before it is put back in flight.
+		await waitForLogLines(stack(), 'eventId', eventId, ['message sent']);
+
+		await leaveSendInFlight(stack().databaseUrl, eventId);
+		// A second process on the same database while the first runs, as when a pod replaces one
+		// that drains: the starting process settles the entry, once.
+		const started = await stack().startExtraBridge({});
+		const notice = await waitForNotice(stack(), portal, eventId);
+		const settled = parseLogLines(started.process).filter(
+			(line) => line['eventId'] === eventId && line['msg'] === 'message not sent'
+		);
+		const unknown = await fetchMessageCount(started.metricsUrl, 'matrix_to_teams', 'unknown');
+		expect(await started.process.stop()).toBe(0);
+
+		expect(notice.body).toBe(SEND_UNKNOWN);
+		expect(settled).toEqual([
+			expect.objectContaining({ outcome: 'unknown', reason: 'sending at startup' })
+		]);
+		expect(unknown).toBe(1);
+		expect((await listTeamsMessages(stack(), portal)).map(({ body }) => body.content)).toEqual([
+			text
+		]);
 	});
 });
 
