@@ -109,12 +109,13 @@ export interface HomeserverGateway {
 		inviteeUserId: string,
 		name: string
 	): Promise<HomeserverIdResult>;
-	// A text message the ghost sends; its event id.
+	// A text message the ghost sends, in reply to an event or to none; its event id.
 	sendText(
 		ghostUserId: string,
 		roomId: string,
 		text: string,
-		matrixTransactionId: string
+		matrixTransactionId: string,
+		inReplyTo: string | null
 	): Promise<HomeserverIdResult>;
 	// Content the ghost uploads; its mxc URI.
 	uploadMedia(ghostUserId: string, upload: MediaUpload): Promise<HomeserverResult<string>>;
@@ -122,12 +123,13 @@ export interface HomeserverGateway {
 	// uses, with the application service's token. The homeserver checks no room membership for it:
 	// the caller downloads only what an event of a portal room names.
 	downloadMedia(contentUri: string, maxBytes: number): Promise<HomeserverResult<MediaDownload>>;
-	// An image the ghost sends, as an m.image; its event id.
+	// An image the ghost sends, as an m.image, in reply to an event or to none; its event id.
 	sendImage(
 		ghostUserId: string,
 		roomId: string,
 		image: ImageMessage,
-		matrixTransactionId: string
+		matrixTransactionId: string,
+		inReplyTo: string | null
 	): Promise<HomeserverIdResult>;
 	// A room event, read as the ghost, which must be in the room. Its content lives in memory only.
 	fetchEvent(
@@ -212,21 +214,12 @@ export function makeHomeserverGateway(config: Config): HomeserverGateway {
 		leaveRoom: (roomId) => call('POST', `${room(roomId)}/leave`, {}),
 		inviteBot: (ghostUserId, roomId) =>
 			call('POST', `${room(roomId)}/invite`, { user_id: appservice.botUserId }, ghostUserId),
-		// A reply names its event in m.relates_to, without the fallback that quotes it, which the
-		// specification no longer asks for since v1.13 (Rich replies, matrix-org/matrix-spec
-		// 974b0b7, read 2026-12-06).
 		sendNotice: (roomId, text, matrixTransactionId, inReplyTo) =>
 			requestParsed(
 				{
 					method: 'PUT',
 					path: send(roomId, matrixTransactionId),
-					body: {
-						msgtype: 'm.notice',
-						body: text,
-						...(inReplyTo === null
-							? {}
-							: { 'm.relates_to': { 'm.in_reply_to': { event_id: inReplyTo } } })
-					},
+					body: { msgtype: 'm.notice', body: text, ...makeReplyRelation(inReplyTo) },
 					ghostUserId: null
 				},
 				eventSent
@@ -272,12 +265,12 @@ export function makeHomeserverGateway(config: Config): HomeserverGateway {
 				},
 				roomCreated
 			),
-		sendText: (ghostUserId, roomId, text, matrixTransactionId) =>
+		sendText: (ghostUserId, roomId, text, matrixTransactionId, inReplyTo) =>
 			requestParsed(
 				{
 					method: 'PUT',
 					path: send(roomId, matrixTransactionId),
-					body: { msgtype: 'm.text', body: text },
+					body: { msgtype: 'm.text', body: text, ...makeReplyRelation(inReplyTo) },
 					ghostUserId
 				},
 				eventSent
@@ -308,7 +301,7 @@ export function makeHomeserverGateway(config: Config): HomeserverGateway {
 		// The body is the image's file name, without a caption: the message's text goes as a message
 		// of its own. The size to show the image at is info's w and h (m.image, v1.19, read 2026-12-06:
 		// the media note, C.3).
-		sendImage: (ghostUserId, roomId, image, matrixTransactionId) =>
+		sendImage: (ghostUserId, roomId, image, matrixTransactionId, inReplyTo) =>
 			requestParsed(
 				{
 					method: 'PUT',
@@ -322,7 +315,8 @@ export function makeHomeserverGateway(config: Config): HomeserverGateway {
 							size: image.size,
 							...(image.width === null ? {} : { w: image.width }),
 							...(image.height === null ? {} : { h: image.height })
-						}
+						},
+						...makeReplyRelation(inReplyTo)
 					},
 					ghostUserId
 				},
@@ -424,6 +418,13 @@ async function fetchBodyUpTo(response: Response, maxBytes: number): Promise<Uint
 
 function getLocalpart(userId: string): string {
 	return userId.slice(1, userId.indexOf(':'));
+}
+
+// A reply names its event in m.relates_to, without the fallback that quotes it, which the
+// specification no longer asks for since v1.13 (Rich replies, matrix-org/matrix-spec 974b0b7, read
+// 2026-12-06).
+function makeReplyRelation(inReplyTo: string | null): Record<string, unknown> {
+	return inReplyTo === null ? {} : { 'm.relates_to': { 'm.in_reply_to': { event_id: inReplyTo } } };
 }
 
 function classifyFailure(error: unknown): HomeserverFailure {

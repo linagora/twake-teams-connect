@@ -26,6 +26,7 @@ import {
 	IMAGE_READ_SPACING_MS,
 	computeOtherImageSourceKinds,
 	getHostedImages,
+	getQuotedMessageIds,
 	makeChatCreation,
 	makeImageMessageCreation,
 	makeMessageCreation,
@@ -102,6 +103,9 @@ const messageSchema = z.object({
 		})
 		.nullish(),
 	body: z.object({ contentType: z.enum(['html', 'text']), content: z.string() }),
+	attachments: z
+		.array(z.object({ id: z.string().nullish(), contentType: z.string().nullish() }))
+		.nullish(),
 	eventDetail: z.record(z.string(), z.unknown()).nullish(),
 	createdDateTime: dateTimeSchema
 });
@@ -440,7 +444,7 @@ function normalizeMessage(
 	chatId: string,
 	access: LinkAccess
 ): TeamsMessage {
-	const { id, from, body, eventDetail, createdDateTime } = message;
+	const { id, from, body, attachments, eventDetail, createdDateTime } = message;
 	const user = from?.user ?? null;
 	return {
 		id,
@@ -452,6 +456,7 @@ function normalizeMessage(
 		isSystemEvent: eventDetail !== null && eventDetail !== undefined,
 		body,
 		images: getHostedImages(body),
+		quotedMessageIds: getQuotedMessageIds(attachments ?? []),
 		createdAt: createdDateTime
 	};
 }

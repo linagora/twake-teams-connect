@@ -128,9 +128,21 @@ describeTeamsAdapterContract('the simulator', async () => {
 				chat.chatId,
 				chat.other.teamsUserId,
 				`<p>An image from ${randomUUID()}</p>`,
-				[{ ...image, id: null, isReadable: true }]
+				{ images: [{ ...image, id: null, isReadable: true }] }
 			);
 			if (posted === null) throw new Error('The simulator refused the message');
+			return posted.message.id;
+		},
+		postReply: async (chat, quotedMessageIds, text) => {
+			const posted = await chats.postMessage(
+				chat.chatId,
+				chat.other.teamsUserId,
+				`<p>${text}</p>`,
+				{
+					quotedMessageIds
+				}
+			);
+			if (posted === null) throw new Error('The simulator refused the reply');
 			return posted.message.id;
 		},
 		close: () => receiver.close()

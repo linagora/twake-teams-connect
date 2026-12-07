@@ -213,6 +213,9 @@ export interface TeamsMessage {
 	readonly isSystemEvent: boolean;
 	readonly body: MessageBody;
 	readonly images: readonly MessageImage[];
+	// The messages it replies to with a quote, in the order Teams lists them; empty for a message
+	// that replies to none.
+	readonly quotedMessageIds: readonly string[];
 	readonly createdAt: Date;
 }
 

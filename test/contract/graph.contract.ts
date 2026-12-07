@@ -105,6 +105,8 @@ describeTeamsAdapterContract('Graph', async () => {
 			postMessage(await writer.fetchAccess(), chat.chatId, `Hello again from ${randomUUID()}`),
 		postImageMessage: async (chat, image) =>
 			postImageMessage(await writer.fetchAccess(), chat.chatId, image),
+		postReply: async (chat, quotedMessageIds, text) =>
+			postReply(await writer.fetchAccess(), chat.chatId, quotedMessageIds, text),
 		close: async () => {
 			await callbacks.close();
 			await receiver?.close();
@@ -222,6 +224,29 @@ async function postImageMessage(
 				}
 			]
 		})
+	);
+	return posted.id;
+}
+
+// The writer replies with a quote of each of the messages, whose ids replyWithQuote takes as "List of
+// message IDs in a chat that are replied to with a quote." (chatMessage: replyWithQuote, updated
+// 2026-05-12, read 2026-12-07: docs/research/2026-12-07-beyond-plain-text.md, B.2); the reply's id.
+async function postReply(
+	access: LinkAccess,
+	chatId: string,
+	quotedMessageIds: readonly string[],
+	text: string
+): Promise<string> {
+	const posted = createdSchema.parse(
+		await fetchGraphJson(
+			access,
+			'POST',
+			`/chats/${encodeURIComponent(chatId)}/messages/replyWithQuote`,
+			{
+				messageIds: quotedMessageIds,
+				replyMessage: { body: { contentType: 'html', content: `<p>${text}</p>` } }
+			}
+		)
 	);
 	return posted.id;
 }

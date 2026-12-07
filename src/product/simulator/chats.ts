@@ -53,6 +53,20 @@ export interface SimulatedSender {
 	readonly displayName: string;
 }
 
+// An attachment Graph lists with a message, such as a reply's quote of another message.
+export interface SimulatedAttachment {
+	readonly id: string;
+	readonly contentType: string;
+	readonly content: string;
+}
+
+// What a member's message holds besides its HTML: the images pasted after it, and the messages of
+// the chat it replies to with a quote.
+export interface MessageExtras {
+	readonly images?: readonly PastedImage[];
+	readonly quotedMessageIds?: readonly string[];
+}
+
 export interface SimulatedMessage {
 	readonly id: string;
 	readonly chatId: string;
@@ -60,6 +74,7 @@ export interface SimulatedMessage {
 	readonly body: MessageBody;
 	// The images the body shows, which Graph serves apart.
 	readonly hostedContents: readonly SimulatedHostedContent[];
+	readonly attachments: readonly SimulatedAttachment[];
 	// What a system event reports, such as membersAddedEventMessageDetail; null for a message.
 	readonly eventDetail: string | null;
 	readonly createdAt: Date;
@@ -179,22 +194,32 @@ export class SimulatedChats {
 		return created === null ? { status: 400 } : { status: 201, value: created.chat };
 	}
 
-	// A member writes, as the Teams client does: in HTML, followed by the images pasted in it.
+	// A member writes, as the Teams client does: in HTML, followed by the images pasted in it, and in
+	// reply to the messages of the chat it quotes, if any. A reply's body names each quoted message
+	// in an attachment tag before its text (chatMessage: replyWithQuote, updated 2026-05-12, read
+	// 2026-12-07: docs/research/2026-12-07-beyond-plain-text.md, A.3).
 	async postMessage(
 		chatId: string,
 		senderId: string,
 		html: string,
-		images: readonly PastedImage[] = []
+		{ images = [], quotedMessageIds = [] }: MessageExtras = {}
 	): Promise<PostedMessage | null> {
 		const chat = this.#chats.get(chatId);
 		const sender = this.#microsoft.findUserById(senderId);
 		if (chat === undefined || sender === null || !chat.memberIds.includes(senderId)) return null;
-		const body: MessageBody = { contentType: 'html', content: html };
+		const references: SimulatedAttachment[] = [];
+		for (const quotedMessageId of quotedMessageIds) {
+			const quoted = this.#findMessage(chatId, quotedMessageId);
+			if (quoted === null) return null;
+			references.push(makeMessageReference(quoted));
+		}
+		const body: MessageBody = { contentType: 'html', content: makeQuoteTags(references) + html };
 		return this.#post(
 			chat,
 			toSender(sender),
 			(hostChatId, messageId) => hostImages(hostChatId, messageId, body, images),
-			null
+			null,
+			references
 		);
 	}
 
@@ -212,9 +237,11 @@ export class SimulatedChats {
 		const index = messages?.findIndex((message) => message.id === messageId) ?? -1;
 		const message = messages?.[index];
 		if (chat === undefined || messages === undefined || message === undefined) return null;
+		// A reply keeps its quotes, in its attachments and its body alike.
+		const content = makeQuoteTags(message.attachments) + html;
 		const updated: SimulatedMessage = {
 			...message,
-			...hostImages(chatId, messageId, { contentType: 'html', content: html }, images),
+			...hostImages(chatId, messageId, { contentType: 'html', content }, images),
 			lastModifiedAt: new Date()
 		};
 		messages[index] = updated;
@@ -410,7 +437,8 @@ export class SimulatedChats {
 		chat: SimulatedChat,
 		from: SimulatedSender | null,
 		host: Hosting,
-		eventDetail: string | null
+		eventDetail: string | null,
+		attachments: readonly SimulatedAttachment[] = []
 	): Promise<PostedMessage> {
 		this.#lastMessageId = Math.max(Date.now(), this.#lastMessageId + 1);
 		const at = new Date(this.#lastMessageId);
@@ -420,6 +448,7 @@ export class SimulatedChats {
 			chatId: chat.id,
 			from,
 			...host(chat.id, id),
+			attachments,
 			eventDetail,
 			createdAt: at,
 			lastModifiedAt: at
@@ -483,6 +512,26 @@ function hostImages(
 		return `<p><span><img src="${escapeHtml(src)}"${width}${height}></span></p>`;
 	});
 	return { body: { ...body, content: body.content + imagesHtml.join('') }, hostedContents };
+}
+
+// A reply's quote of a message, as Graph lists it with the reply: a messageReference attachment
+// whose id is the quoted message's, and whose content holds that id, a preview and the sender
+// (docs/research/2026-12-07-beyond-plain-text.md, A.3). Nothing reads the content: the simulator
+// keeps the id alone in it.
+function makeMessageReference(quoted: SimulatedMessage): SimulatedAttachment {
+	return {
+		id: quoted.id,
+		contentType: 'messageReference',
+		content: JSON.stringify({ messageId: quoted.id })
+	};
+}
+
+// The empty element by which a reply's body names each message it quotes, before its text.
+function makeQuoteTags(attachments: readonly SimulatedAttachment[]): string {
+	return attachments
+		.filter(({ contentType }) => contentType === 'messageReference')
+		.map(({ id }) => `<attachment id="${escapeHtml(id)}"></attachment>`)
+		.join('');
 }
 
 function hasCreationRole(user: SimulatedUser, roles: readonly CreationRole[]): boolean {

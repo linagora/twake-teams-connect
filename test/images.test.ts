@@ -2,15 +2,14 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { hideIssuedTokens } from './harness/linking.js';
 import { parseLogLines, type LogLine } from './harness/log-guard.js';
-import type { TimelineContent, TimelineNotice } from './harness/matrix-user.js';
+import type { TimelineNotice } from './harness/matrix-user.js';
 import { fetchMessageCount, fetchMetric } from './harness/metrics.js';
 import {
-	addTeamsUser,
-	linkGuestWithSubscription,
-	waitForInvite,
-	type TeamsUser
+	joinPortalRoom,
+	startChat,
+	waitForContents,
+	type JoinedRoom
 } from './harness/portal-rooms.js';
-import type { CreatedChat } from './harness/simulator.js';
 import { useStack, type Stack } from './harness/stack.js';
 import type { LinkedGuest } from './harness/subscriptions.js';
 import { waitForValue, waitUntil } from './harness/wait.js';
@@ -26,19 +25,6 @@ const ONE_IMAGE_NOT_SHOWN =
 	'Une image envoyée dans Teams n’a pas pu être transmise : ouvrez Teams pour la voir.';
 // Few enough attempts for a read Teams keeps throttling to reach its last within a test.
 const RETRY_ATTEMPTS = 2;
-
-// A 1:1 between a linked internal user and a Teams user without a link, before either wrote.
-interface StartedChat {
-	readonly guest: LinkedGuest;
-	readonly teamsUser: TeamsUser;
-	readonly chat: CreatedChat;
-}
-
-// The portal room the internal user joined, and the ghost that invited them.
-interface JoinedRoom {
-	readonly roomId: string;
-	readonly ghostUserId: string;
-}
 
 describe('images a Teams user pastes in a 1:1', () => {
 	const stack = useStack({
@@ -356,35 +342,6 @@ describe('images a Teams user pastes in a 1:1', () => {
 		).toEqual([]);
 	});
 });
-
-async function startChat(
-	stack: Stack,
-	internalUser: string,
-	teamsUserName: string
-): Promise<StartedChat> {
-	const guest = await linkGuestWithSubscription(stack, internalUser);
-	const teamsUser = await addTeamsUser(stack, teamsUserName);
-	const chat = await stack.simulator.createChat('oneOnOne', [teamsUser.id, guest.teamsUserId]);
-	return { guest, teamsUser, chat };
-}
-
-async function joinPortalRoom(guest: LinkedGuest): Promise<JoinedRoom> {
-	const invite = await waitForInvite(guest);
-	await guest.user.matrix.joinRoom(invite.roomId);
-	return { roomId: invite.roomId, ghostUserId: invite.inviter };
-}
-
-// The ghost's messages in the room, once there are as many as expected.
-async function waitForContents(
-	guest: LinkedGuest,
-	room: JoinedRoom,
-	expected: number
-): Promise<TimelineContent[]> {
-	return waitForValue(async () => {
-		const contents = await guest.user.matrix.fetchMessageContents(room.roomId, room.ghostUserId);
-		return contents.length >= expected ? contents : null;
-	}, `${expected} message(s) of the ghost`);
-}
 
 async function waitForNotices(
 	stack: Stack,

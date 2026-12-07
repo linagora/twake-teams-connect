@@ -155,6 +155,31 @@ export class SimulatorControl {
 		return postedMessage.parse(await response.json());
 	}
 
+	// A member replies in the chat with a quote of each of the messages, as the Teams client does,
+	// and pastes the images after its text.
+	async postReply(
+		chatId: string,
+		fromId: string,
+		quotedMessageIds: readonly string[],
+		html: string,
+		images: readonly PastedImage[] = []
+	): Promise<PostedMessage> {
+		const response = await this.#send(
+			'POST',
+			`/_control/chats/${encodeURIComponent(chatId)}/messages`,
+			{
+				from: fromId,
+				content: html,
+				images: images.map(({ bytes, ...image }) => ({
+					...image,
+					base64: Buffer.from(bytes).toString('base64')
+				})),
+				quotedMessageIds
+			}
+		);
+		return postedMessage.parse(await response.json());
+	}
+
 	// The writer changes the message, as Teams did when a pasted image came after its message: Graph
 	// notifies it again, as updated.
 	async updateMessage(

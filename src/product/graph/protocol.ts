@@ -61,6 +61,22 @@ export function getHostedImages(body: MessageBody): MessageImage[] {
 	return images;
 }
 
+// An attachment of a message, as Graph lists it with the message.
+export interface MessageAttachment {
+	readonly id?: string | null | undefined;
+	readonly contentType?: string | null | undefined;
+}
+
+// The messages a reply quotes: "An attachment object contains a message when a chat includes a
+// reply to a specific message", of contentType messageReference, whose id is the quoted message's
+// (Working with Microsoft Teams messaging APIs in Microsoft Graph, updated 2026-05-02, read
+// 2026-12-07: docs/research/2026-12-07-beyond-plain-text.md, A.3).
+export function getQuotedMessageIds(attachments: readonly MessageAttachment[]): string[] {
+	return attachments.flatMap(({ id, contentType }) =>
+		contentType === 'messageReference' && typeof id === 'string' && id !== '' ? [id] : []
+	);
+}
+
 // Where an img source that is no hosted content Graph serves points, by kind only.
 export type ImageSourceKind =
 	| 'graph-hosted-content'

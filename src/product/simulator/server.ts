@@ -34,8 +34,13 @@ const messageContent = z.object({
 	content: z.string(),
 	images: z.array(pastedImage).max(10).default([])
 });
+// A reply quotes 10 messages at most (chatMessage: replyWithQuote, updated 2026-05-12, read
+// 2026-12-07).
 const newMessage = messageContent
-	.extend({ from: z.string().min(1) })
+	.extend({
+		from: z.string().min(1),
+		quotedMessageIds: z.array(z.string().min(1)).max(10).default([])
+	})
 	.refine(({ content, images }) => content !== '' || images.length > 0);
 
 type PastedImageInput = z.infer<typeof pastedImage>;
@@ -219,13 +224,14 @@ export function makeSimulatorServer(
 			const parsed = newMessage.safeParse(request.body);
 			if (!parsed.success)
 				return reply.code(400).send({ error: 'Expected a sender and a content or images' });
-			const posted = await chats.postMessage(
-				request.params.chatId,
-				parsed.data.from,
-				parsed.data.content,
-				toPastedImages(parsed.data.images)
-			);
-			if (posted === null) return reply.code(404).send({ error: 'Unknown chat or sender' });
+			const { from, content, images, quotedMessageIds } = parsed.data;
+			const posted = await chats.postMessage(request.params.chatId, from, content, {
+				images: toPastedImages(images),
+				quotedMessageIds
+			});
+			if (posted === null) {
+				return reply.code(404).send({ error: 'Unknown chat, sender or quoted message' });
+			}
 			return reply.code(201).send(makePostedView(posted));
 		}
 	);

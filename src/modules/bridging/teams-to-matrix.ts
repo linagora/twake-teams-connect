@@ -25,6 +25,7 @@ import { makeTeamsCorrelationId } from './correlation.js';
 import type { BridgeBotRooms } from './bot-rooms.js';
 import type { GhostDirectory } from './ghosts.js';
 import {
+	fetchFirstMappedEventId,
 	fetchHandledImageKeys,
 	findMappedDirection,
 	makeImageKey,
@@ -129,13 +130,14 @@ type ImageUpload =
 const MISSED: ImageUpload = { kind: 'missed' };
 
 // The message to relay, read with the link's access, whether the bridge relayed it already, the
-// images it has not handled yet, and whether its notification may wait for a read Teams did not
-// serve yet.
+// images it has not handled yet, the event its first event answers, for a reply, and whether its
+// notification may wait for a read Teams did not serve yet.
 interface RelayedMessage {
 	readonly access: LinkAccess;
 	readonly message: TeamsMessage;
 	readonly isRelayed: boolean;
 	readonly images: readonly PendingImage[];
+	readonly inReplyTo: string | null;
 	readonly mayWait: MayWait;
 	readonly ids: LogIds;
 }
@@ -154,8 +156,8 @@ type Decision =
 // Relays a message a Teams user without a link wrote in a 1:1 with a linked internal user: the
 // ghost of the Teams user creates the portal room once, as a direct chat with the internal user,
 // carries the Teams user's name there, and posts the message's text as plain text, then each image
-// pasted in it. The bridge reads only what the notification names, with the access of the link
-// whose subscription sent it.
+// pasted in it, the first of them in reply to the event of a message it quotes. The bridge reads
+// only what the notification names, with the access of the link whose subscription sent it.
 //
 // Graph notified a message with a pasted image created, read then with no hosted image in it, then
 // twice updated within two seconds (development platform run, 2026-12-07): the image came with an
@@ -214,7 +216,12 @@ export async function bridgeNotifiedMessage(
 	// image Teams hosts, such as a file alone, waits for #81.
 	const text = isRelayed ? '' : computePlainText(message.body);
 	if (text === '' && images.length === 0) return makeHandled('unsupported', ids);
-	const relayed = { access: fresh.access, message, isRelayed, images, mayWait, ids };
+	// A reply answers the event of the first message it quotes that the bridge carried; a reply that
+	// quotes none of them shows as a message of its own.
+	const inReplyTo = isRelayed
+		? null
+		: await fetchFirstMappedEventId(deps.database, message.chatId, message.quotedMessageIds);
+	const relayed = { access: fresh.access, message, isRelayed, images, inReplyTo, mayWait, ids };
 	return relay(deps, relayed, text, decision);
 }
 
@@ -266,10 +273,19 @@ async function relay(
 	// (architecture.md).
 	const transactionId = makeTeamsCorrelationId(message.chatId, message.id);
 	const shownIds: string[] = [];
+	// Only the message's first event answers the quoted one.
+	let { inReplyTo } = relayed;
 	if (text !== '') {
-		const sent = await deps.gateway.sendText(ghostUserId, room.roomId, text, transactionId);
+		const sent = await deps.gateway.sendText(
+			ghostUserId,
+			room.roomId,
+			text,
+			transactionId,
+			inReplyTo
+		);
 		if (!sent.ok) return handleHomeserverFailure(sent.failure, 'send', roomIds);
 		shownIds.push(sent.value);
+		inReplyTo = null;
 	}
 	const missed: PendingImage[] = [...images.missed];
 	const shownImages: HandledImage[] = [];
@@ -280,10 +296,12 @@ async function relay(
 			ghostUserId,
 			room.roomId,
 			uploaded.upload,
-			imageTransactionId
+			imageTransactionId,
+			inReplyTo
 		);
 		if (sent.ok) {
 			shownIds.push(sent.value);
+			inReplyTo = null;
 			shownImages.push(makeHandledImage(message, uploaded.key, sent.value));
 		} else if (sent.failure.kind === 'transient') {
 			return handleHomeserverFailure(sent.failure, 'send image', roomIds);

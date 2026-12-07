@@ -3,6 +3,7 @@ import { callSpaced, makeSpacing } from '../../infra/spacing.js';
 import {
 	IMAGE_READ_SPACING_MS,
 	getHostedImages,
+	getQuotedMessageIds,
 	makeChatCreation,
 	makeImageMessageCreation,
 	makeMessageCreation,
@@ -293,7 +294,7 @@ function toListedMessages(
 }
 
 function normalizeMessage(message: SimulatedMessage): TeamsMessage {
-	const { id, chatId, from, body, eventDetail, createdAt } = message;
+	const { id, chatId, from, body, attachments, eventDetail, createdAt } = message;
 	return {
 		id,
 		chatId,
@@ -301,6 +302,7 @@ function normalizeMessage(message: SimulatedMessage): TeamsMessage {
 		isSystemEvent: eventDetail !== null,
 		body,
 		images: getHostedImages(body),
+		quotedMessageIds: getQuotedMessageIds(attachments),
 		createdAt
 	};
 }
