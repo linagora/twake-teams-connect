@@ -30,6 +30,10 @@ import { makeClientState, type ClientState } from './subscriptions.js';
 const MANAGER_LOCK = 'twake-teams-connect:subscription-manager';
 const BATCH_SIZE = 50;
 const POLL_INTERVAL_MS = 1_000;
+// How long before a subscription expires its last attempt comes, for the call to reach Graph, and
+// the shortest wait in its last minute.
+const EXPIRY_MARGIN_MS = 60_000;
+const MIN_LAST_WAIT_MS = 1_000;
 
 export interface SubscriptionManagerDeps extends SubscriptionCallDeps {
 	readonly database: DatabaseHandle;
@@ -264,9 +268,12 @@ async function saveFailure(
 
 // A call Teams throttled, or that may pass later, goes again after the wait Teams asked for, or a
 // backoff, within the retry bounds counted from its first failure since the last success (#9).
-// Past them, or after a refusal, which would come again, the subscription waits for its renewal
-// interval, or Teams' wait when longer, as long as the link lasts: a link has no other way to
-// receive its messages. An error of the bridge's keeps a backoff up to that interval.
+// Past them, after a refusal, or after an error of the bridge's, the subscription waits for a
+// backoff that grows from one second with its failures since the last success, or for Teams' wait
+// when longer, up to its renewal interval, as long as the link lasts: a link has no other way to
+// receive its messages, and a refusal at a restart of the bridge, such as a notification URL that
+// failed its validation, may pass a second later. An active subscription is tried again before it
+// expires, whatever the wait.
 async function postpone(
 	deps: SubscriptionManagerDeps,
 	subscription: SubscriptionRow,
@@ -276,26 +283,42 @@ async function postpone(
 	const { reason, call } = cause;
 	const { renewalMs } = deps.settings;
 	const isRetried = call !== null && isTemporary(call.failure);
-	const teamsFailedAt = isRetried ? (subscription.teamsFailedAt ?? new Date()) : null;
-	const retryDelayMs =
-		teamsFailedAt === null
-			? null
-			: computeNextAttempt(deps.retries, subscription.attempts, teamsFailedAt, cause).delayMs;
+	// A failure that may pass later opens the bounds' window, which only a success closes: a refusal
+	// or an error of the bridge's leaves it as it is, as the inbox does.
+	const start = subscription.teamsFailedAt ?? new Date();
+	const teamsFailedAt = isRetried ? start : subscription.teamsFailedAt;
+	const retryDelayMs = isRetried
+		? computeNextAttempt(deps.retries, subscription.attempts, start, cause).delayMs
+		: null;
 	const attempts = subscription.attempts + 1;
 	let delayMs: number;
 	if (retryDelayMs !== null) {
 		delayMs = retryDelayMs;
 		countRetry(deps.metrics, call);
-	} else if (call === null) {
-		delayMs = computeBackoffMs(subscription.attempts, renewalMs);
 	} else {
-		delayMs = Math.max(renewalMs, call.retryAfterMs ?? 0);
+		const backoffMs = computeBackoffMs(subscription.attempts, renewalMs);
+		delayMs = Math.min(renewalMs, Math.max(backoffMs, call?.retryAfterMs ?? 0));
 	}
+	delayMs = computeWaitBeforeExpiry(subscription, delayMs);
 	await deps.database.db
 		.update(subscriptions)
 		.set({ attempts, nextAttemptAt: new Date(Date.now() + delayMs), teamsFailedAt })
 		.where(eq(subscriptions.linkId, subscription.linkId));
 	deps.logger.warn({ ...ids, reason, attempts, delayMs }, 'subscription call postponed');
+}
+
+// The wait, cut so that the next attempt comes a minute before the subscription expires, and in
+// its last minute halfway to its expiry, a second at least: once a subscription lapses, its link
+// receives nothing until a new one is created.
+function computeWaitBeforeExpiry(subscription: SubscriptionRow, delayMs: number): number {
+	if (subscription.expiresAt === null) return delayMs;
+	const leftMs = subscription.expiresAt.getTime() - Date.now();
+	if (leftMs <= 0) return delayMs;
+	const cutMs =
+		leftMs > EXPIRY_MARGIN_MS
+			? leftMs - EXPIRY_MARGIN_MS
+			: Math.max(MIN_LAST_WAIT_MS, Math.round(leftMs / 2));
+	return Math.min(delayMs, cutMs);
 }
 
 async function updateGauges(deps: SubscriptionManagerDeps): Promise<void> {

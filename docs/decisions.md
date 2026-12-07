@@ -165,3 +165,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: agent (session, [PR #92](https://github.com/linagora/twake-teams-connect/pull/92)), to be confirmed by the maintainer
 - Why: #8 asks that "A send queue entry still "sending" at startup turns "unknown", is not resent, and gets a notice in reply that tells its author to check Teams", and a pass holds that lock while its sends are in flight, so that an entry still sending while the lock is free belongs to no live process, however many processes run.
 - Scope: the send queue and the bridge's startup (#8).
+
+## 2026-12-07, [Architecture] A subscription call that will not pass soon backs off up to the renewal interval
+
+- Decision: Replaces the decision of 2026-12-07, "A renewal past the retry bounds goes on at its interval". Past the retry bounds, after a refusal, or after an error of the bridge's, a subscription's creation or renewal waits for a backoff that grows from one second with its failures since the last success, or for the wait Teams asked for when longer, up to the renewal interval, as long as the link lasts; an active subscription is tried again a minute before it expires, and in its last minute halfway to its expiry, whatever the wait. The bounds count from the first failure that may pass later since the last success, through a refusal or an error of the bridge's, and a lifecycle event starts them again.
+- Decided by: agent (session, [PR #94](https://github.com/linagora/twake-teams-connect/pull/94)), to be confirmed by the maintainer
+- Why: a refusal at a restart of the bridge, such as a notification URL that failed its validation, left a new link without messages for a whole renewal interval; a wait Teams named past the interval parked the subscription for that long, years for an absurd value; and a wait past the subscription's expiry let it lapse.
+- Scope: the subscription manager (#9).

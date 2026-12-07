@@ -17,7 +17,7 @@ const STUCK_SECONDS = 1;
 
 describe('the renewal of each subscription', () => {
 	const stack = useStack({
-		internalUsers: ['alice', 'bob', 'carol', 'dave'],
+		internalUsers: ['alice', 'bob', 'carol', 'dave', 'erin', 'frank'],
 		env: {
 			SUBSCRIPTION_RENEWAL_SECONDS: String(RENEWAL_SECONDS),
 			WORKER_STUCK_SECONDS: String(STUCK_SECONDS)
@@ -121,6 +121,66 @@ describe('the renewal of each subscription', () => {
 			rateLimited: before.rateLimited + 1,
 			retries: before.retries + 1
 		});
+	});
+
+	it('creates the subscription again a second after Teams refuses its creation, on a backoff that grows up to the renewal interval', async () => {
+		await stack().simulator.scriptFaults('createSubscription', [
+			{ kind: 'refused' },
+			{ kind: 'refused' },
+			{ kind: 'refused' }
+		]);
+
+		const { teamsUserId } = await linkPartnerGuest(stack(), 'erin');
+		await waitForSubscription(stack(), teamsUserId);
+		const postponed = parseLogLines(stack().bridge.process).filter(
+			(line) =>
+				line['msg'] === 'subscription call postponed' &&
+				line['reason'] === 'createSubscription REFUSED'
+		);
+
+		// One second, then two, then the renewal interval, two seconds in this stack.
+		expect(postponed.map(({ attempts, delayMs }) => ({ attempts, delayMs }))).toEqual([
+			{ attempts: 1, delayMs: 1_000 },
+			{ attempts: 2, delayMs: 2_000 },
+			{ attempts: 3, delayMs: RENEWAL_SECONDS * 1_000 }
+		]);
+	});
+
+	it('renews again within the renewal interval when Teams asks for a wait past the retry bounds', async () => {
+		const { teamsUserId } = await linkPartnerGuest(stack(), 'frank');
+		await waitForSubscription(stack(), teamsUserId);
+		const scriptedAt = Date.now();
+
+		// A day, past the ten minutes of TEAMS_RETRY_SECONDS; whichever link renews first meets it.
+		await stack().simulator.scriptFaults('renewSubscription', [
+			{ kind: 'rate_limited', retryAfterSeconds: 24 * 60 * 60 }
+		]);
+		const postponed = await waitForValue(
+			async () =>
+				parseLogLines(stack().bridge.process).find(
+					(line) =>
+						line['msg'] === 'subscription call postponed' &&
+						line['reason'] === 'renewSubscription RATE_LIMITED' &&
+						computeLogTimeMs(line) >= scriptedAt
+				) ?? null,
+			'a renewal postponed after its 429'
+		);
+		const renewed = await waitForValue(
+			async () =>
+				parseLogLines(stack().bridge.process).find(
+					(line) =>
+						line['msg'] === 'subscription renewed' &&
+						line['linkId'] === postponed['linkId'] &&
+						computeLogTimeMs(line) > computeLogTimeMs(postponed)
+				) ?? null,
+			'the renewal after the renewal interval'
+		);
+
+		const waitedMs = computeLogTimeMs(renewed) - computeLogTimeMs(postponed);
+		expect(postponed).toMatchObject({ attempts: 1, delayMs: RENEWAL_SECONDS * 1_000 });
+		expect(waitedMs).toBeGreaterThanOrEqual(RENEWAL_SECONDS * 1_000);
+		// The manager looks for due renewals every second.
+		expect(waitedMs).toBeLessThan(RENEWAL_SECONDS * 1_000 + 2_000);
 	});
 });
 
