@@ -8,7 +8,6 @@ import {
 import type { LogIds } from '../../infra/errors.js';
 import {
 	isSameTeamsUser,
-	type AdapterFailure,
 	type ChatMember,
 	type ChatMembers,
 	type TeamsMessage,
@@ -22,6 +21,12 @@ import type { BridgeBotRooms } from './bot-rooms.js';
 import type { GhostDirectory } from './ghosts.js';
 import { findMappedDirection, type MappedMessage } from './message-map.js';
 import { ensurePortalRoom } from './portal-room.js';
+import {
+	countRateLimited,
+	makeFailedCall,
+	type FailedCall,
+	type TemporaryFailure
+} from './retry.js';
 import { computePlainText } from './text.js';
 
 export const NOTIFICATION_OUTCOMES = [
@@ -60,7 +65,7 @@ export type Handling =
 			readonly relayed: MappedMessage | null;
 			readonly ids: LogIds;
 	  }
-	| { readonly kind: 'postponed'; readonly reason: string; readonly ids: LogIds };
+	| { readonly kind: 'postponed'; readonly cause: TemporaryFailure; readonly ids: LogIds };
 
 type LinkRow = typeof links.$inferSelect;
 
@@ -86,9 +91,15 @@ export async function bridgeNotifiedMessage(
 	}
 	const fresh = await fetchCachedAccess(deps, notified.linkId, accesses, ids);
 	if (fresh.kind === 'ended') return makeHandled('link_ended', ids);
-	if (fresh.kind === 'failed') return makePostponed(`refresh ${fresh.failure}`, ids);
+	if (fresh.kind === 'failed') {
+		return handleTeamsFailure(makeFailedCall('refreshAccess', fresh), 'refresh', ids);
+	}
 	const read = await deps.adapter.readMessage(fresh.access, notified.chatId, notified.messageId);
-	if (!read.ok) return handleReadFailure(read.failure, 'read', ids);
+	if (!read.ok) {
+		const call = makeFailedCall('readMessage', read);
+		countRateLimited(deps.metrics, call);
+		return handleTeamsFailure(call, 'read', ids);
+	}
 	const message = read.value;
 	if (message.isSystemEvent) return makeHandled('system_event', ids);
 	const listed = await fetchMembersAndSavePeopleSeen(
@@ -97,7 +108,11 @@ export async function bridgeNotifiedMessage(
 		fresh.access,
 		notified.chatId
 	);
-	if (!listed.ok) return handleReadFailure(listed.failure, 'members', ids);
+	if (!listed.ok) {
+		const call = makeFailedCall('listMembers', listed);
+		countRateLimited(deps.metrics, call);
+		return handleTeamsFailure(call, 'members', ids);
+	}
 	const decision = await decide(deps, message, listed.value);
 	if (decision.kind === 'skip') return makeHandled(decision.outcome, ids);
 	// A message with nothing a text message can carry, such as a picture alone, waits for a later
@@ -181,24 +196,29 @@ async function fetchMemberLinks(
 		);
 }
 
-function handleReadFailure(failure: AdapterFailure, step: string, ids: LogIds): Handling {
-	switch (failure) {
+// A call Teams throttled, or that may pass later, waits for its next attempt (#9). One Teams refused
+// would meet the same refusal again (port.ts): the notification fails at once, as a send's link
+// Teams refused is passed over.
+function handleTeamsFailure(call: FailedCall, step: string, ids: LogIds): Handling {
+	const reason = `${step} ${call.failure}`;
+	switch (call.failure) {
 		case 'NOT_FOUND':
 			return makeHandled('not_found', ids);
 		case 'UNSUPPORTED':
 			return makeHandled('unsupported', ids);
 		case 'REFUSED':
+		case 'UNKNOWN':
+			return makeHandled('failed', { ...ids, reason });
 		case 'RATE_LIMITED':
 		case 'TRANSIENT':
-		case 'UNKNOWN':
-			return makePostponed(`${step} ${failure}`, ids);
+			return makePostponed({ reason, call }, ids);
 	}
 }
 
 function handleHomeserverFailure(failure: HomeserverFailure, step: string, ids: LogIds): Handling {
 	const failureIds = makeFailureIds(failure, ids);
 	return failure.kind === 'transient'
-		? makePostponed(`${step} failed`, failureIds)
+		? makePostponed({ reason: `${step} failed`, call: null }, failureIds)
 		: makeHandled('failed', failureIds);
 }
 
@@ -206,6 +226,6 @@ function makeHandled(outcome: NotificationOutcome, ids: LogIds): Handling {
 	return { kind: 'handled', outcome, relayed: null, ids };
 }
 
-function makePostponed(reason: string, ids: LogIds): Handling {
-	return { kind: 'postponed', reason, ids };
+function makePostponed(cause: TemporaryFailure, ids: LogIds): Handling {
+	return { kind: 'postponed', cause, ids };
 }
