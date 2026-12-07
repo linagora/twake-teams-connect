@@ -90,6 +90,16 @@ export async function leaveSendInFlight(url: string, eventId: string): Promise<v
 	});
 }
 
+// A send's state in the send queue, or null when the queue holds no entry for the event.
+export async function fetchSendState(url: string, eventId: string): Promise<string | null> {
+	return withConnection(url, async (sql) => {
+		const [row] = await sql<{ state: string }[]>`
+			select state from send_queue where event_id = ${eventId}
+		`;
+		return row?.state ?? null;
+	});
+}
+
 async function withConnection<T>(url: string, work: (sql: Sql) => Promise<T>): Promise<T> {
 	const sql = postgres(url, { max: 1, onnotice: () => undefined });
 	try {
