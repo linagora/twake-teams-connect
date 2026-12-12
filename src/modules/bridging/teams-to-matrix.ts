@@ -7,7 +7,7 @@ import {
 	type ImageMessage
 } from '../../homeserver/gateway.js';
 import type { LogIds } from '../../infra/errors.js';
-import { renderNotice } from '../../notices.js';
+import { renderNotice, type ContentNotice, type Notice } from '../../notices.js';
 import {
 	isSameTeamsUser,
 	type ChatMember,
@@ -28,6 +28,7 @@ import {
 	fetchFirstMappedEventId,
 	fetchHandledImageKeys,
 	findMappedDirection,
+	makeFileKey,
 	makeImageKey,
 	type HandledImage,
 	type MappedMessage
@@ -42,6 +43,7 @@ import {
 	type MayWait,
 	type TemporaryFailure
 } from './retry.js';
+import { isShownAsImage, uploadFiles, type PendingFile } from './teams-files.js';
 import { computePlainText } from './text.js';
 
 // How lately Teams created a message the bridge never relayed for an update of it to show it: the
@@ -130,14 +132,18 @@ type ImageUpload =
 
 const MISSED: ImageUpload = { kind: 'missed' };
 
-// The message to relay, read with the link's access, whether the bridge relayed it already, the
-// images it has not handled yet, the event its first event answers, for a reply, and whether its
-// notification may wait for a read Teams did not serve yet.
+// The message to relay, read with the access of the link whose subscription notified it, whether
+// the bridge relayed it already, the images and files it has not handled yet, the event its first
+// event answers, for a reply, and whether its notification may wait for a read Teams did not serve
+// yet.
 interface RelayedMessage {
+	readonly linkId: string;
+	readonly accesses: AccessCache;
 	readonly access: LinkAccess;
 	readonly message: TeamsMessage;
 	readonly isRelayed: boolean;
 	readonly images: readonly PendingImage[];
+	readonly files: readonly PendingFile[];
 	readonly inReplyTo: string | null;
 	readonly mayWait: MayWait;
 	readonly ids: LogIds;
@@ -157,14 +163,15 @@ type Decision =
 // Relays a message a Teams user without a link wrote in a 1:1 with a linked internal user: the
 // ghost of the Teams user creates the portal room once, as a direct chat with the internal user,
 // carries the Teams user's name there, and posts the message's text as plain text, then each image
-// pasted in it, the first of them in reply to the event of a message it quotes. The bridge reads
-// only what the notification names, with the access of the link whose subscription sent it.
+// pasted in it and each file attached to it, the first of them in reply to the event of a message
+// it quotes. The bridge reads only what the notification names, with the accesses of the link whose
+// subscription sent it.
 //
 // Graph notified a message with a pasted image created, read then with no hosted image in it, then
 // twice updated within two seconds (development platform run, 2026-12-07): the image came with an
-// update, presumably once the Teams client had uploaded it. An update shows the images the message
-// did not show yet; it shows a message the bridge never relayed only when Teams created it lately,
-// as an image alone may come. Edits of a message's text, and deletions, wait for #11.
+// update, presumably once the Teams client had uploaded it. An update shows the images and files
+// the message did not show yet; it shows a message the bridge never relayed only when Teams created
+// it lately, as an image alone may come. Edits of a message's text, and deletions, wait for #11.
 export async function bridgeNotifiedMessage(
 	deps: TeamsToMatrixDeps,
 	notified: NotifiedMessage,
@@ -214,10 +221,13 @@ export async function bridgeNotifiedMessage(
 		const key = makeImageKey(image.id);
 		return handled.has(key) ? [] : [{ index, image, key }];
 	});
-	// Of a message relayed already, only its new images cross. A message with neither text nor an
-	// image Teams hosts, such as a file alone, waits for #81.
+	const files = message.files.flatMap((file, index): PendingFile[] => {
+		const key = makeFileKey(file.id);
+		return handled.has(key) ? [] : [{ index, file, key }];
+	});
+	// Of a message relayed already, only its new images and files cross.
 	const text = isRelayed ? '' : computePlainText(message.body);
-	if (text === '' && images.length === 0) {
+	if (text === '' && images.length === 0 && files.length === 0) {
 		return isRelayed ? relayMappedReactions(deps, message, ids) : makeHandled('unsupported', ids);
 	}
 	// A reply answers the event of the first message it quotes that the bridge carried; a reply that
@@ -225,7 +235,18 @@ export async function bridgeNotifiedMessage(
 	const inReplyTo = isRelayed
 		? null
 		: await fetchFirstMappedEventId(deps.database, message.chatId, message.quotedMessageIds);
-	const relayed = { access: fresh.access, message, isRelayed, images, inReplyTo, mayWait, ids };
+	const relayed = {
+		linkId: notified.linkId,
+		accesses,
+		access: fresh.access,
+		message,
+		isRelayed,
+		images,
+		files,
+		inReplyTo,
+		mayWait,
+		ids
+	};
 	return withReactions(deps, message, await relay(deps, relayed, text, decision), isRelayed);
 }
 
@@ -252,11 +273,12 @@ async function decide(
 	return { kind: 'relay', sender: member, recipient };
 }
 
-// The images are read and uploaded before anything is posted, so that a read Teams throttles holds
-// the message back whole while its notification may wait. An image that will not cross leaves the
-// rest of the message to cross, followed by a notice of the bridge bot in reply to its first
-// event. That event stands for the message in the message map, or the notice when nothing else
-// crossed, so that a notification Graph repeats posts nothing twice.
+// The images and files are read and uploaded before anything is posted, so that a read Teams
+// throttles holds the message back whole while its notification may wait. An image or a file that
+// will not cross leaves the rest of the message to cross, followed by a notice of the bridge bot in
+// reply to its first event, one for the images and one that names the files. That event stands for
+// the message in the message map, or the first notice when nothing else crossed, so that a
+// notification Graph repeats posts nothing twice.
 async function relay(
 	deps: TeamsToMatrixDeps,
 	relayed: RelayedMessage,
@@ -271,6 +293,8 @@ async function relay(
 	const roomIds = { ...ids, roomId: room.roomId };
 	const images = await uploadImages(deps, { ...relayed, ghostUserId, ids: roomIds });
 	if (images.kind === 'postponed') return images;
+	const files = await uploadFiles(deps, { ...relayed, ghostUserId, ids: roomIds });
+	if (files.kind === 'postponed') return files;
 	// The same Teams message always gets the same transaction ids, from its correlation id: a send
 	// the bridge repeats after a stop then gets the event the homeserver already made
 	// (architecture.md).
@@ -316,23 +340,78 @@ async function relay(
 			);
 		}
 	}
+	const missedFiles: PendingFile[] = [...files.missed];
+	const shownFiles: HandledImage[] = [];
+	for (const uploaded of files.uploaded) {
+		const fileTransactionId = `${transactionId}.file.${uploaded.key}`;
+		const sent = isShownAsImage(uploaded.upload)
+			? await deps.gateway.sendImage(
+					ghostUserId,
+					room.roomId,
+					{ ...uploaded.upload, width: null, height: null },
+					fileTransactionId,
+					inReplyTo
+				)
+			: await deps.gateway.sendFile(
+					ghostUserId,
+					room.roomId,
+					uploaded.upload,
+					fileTransactionId,
+					inReplyTo
+				);
+		if (sent.ok) {
+			shownIds.push(sent.value);
+			inReplyTo = null;
+			shownFiles.push(makeHandledImage(message, uploaded.key, sent.value));
+		} else if (sent.failure.kind === 'transient') {
+			return handleHomeserverFailure(sent.failure, 'send file', roomIds);
+		} else {
+			missedFiles.push(uploaded);
+			deps.logger.warn(
+				{ ...makeFailureIds(sent.failure, roomIds), file: uploaded.index },
+				'file not sent'
+			);
+		}
+	}
 	const [shown = null] = shownIds;
-	let noticeId: string | null = null;
+	// A notice's transaction id holds the key of the first image or file it names.
+	const notices: { readonly key: string; readonly notice: Notice | ContentNotice }[] = [];
 	const [firstMissed] = missed;
 	if (firstMissed !== undefined) {
-		const notice = renderNotice({ kind: 'imagesNotShown', count: missed.length });
-		const noticeTransactionId = `${transactionId}.notice.${firstMissed.key}`;
-		const sent = await deps.gateway.sendNotice(room.roomId, notice, noticeTransactionId, shown);
-		if (sent.ok) noticeId = sent.value;
+		notices.push({
+			key: firstMissed.key,
+			notice: { kind: 'imagesNotShown', count: missed.length }
+		});
+	}
+	const [firstMissedFile] = missedFiles;
+	if (firstMissedFile !== undefined) {
+		notices.push({
+			key: firstMissedFile.key,
+			notice: { kind: 'filesNotShown', names: missedFiles.map(({ file }) => file.name) }
+		});
+	}
+	const noticeIds: string[] = [];
+	for (const { key, notice } of notices) {
+		const noticeTransactionId = `${transactionId}.notice.${key}`;
+		const sent = await deps.gateway.sendNotice(
+			room.roomId,
+			renderNotice(notice),
+			noticeTransactionId,
+			shown
+		);
+		if (sent.ok) noticeIds.push(sent.value);
 		else if (sent.failure.kind === 'transient') {
 			return handleHomeserverFailure(sent.failure, 'notice', roomIds);
 		} else deps.logger.warn(makeFailureIds(sent.failure, roomIds), 'notice not sent');
 	}
-	const eventId = shown ?? noticeId;
+	const [firstNoticeId = null] = noticeIds;
+	const eventId = shown ?? firstNoticeId;
 	const handledIds = {
 		...roomIds,
 		images: message.images.length,
-		imagesShown: shownImages.length
+		imagesShown: shownImages.length,
+		files: message.files.length,
+		filesShown: shownFiles.length
 	};
 	return {
 		kind: 'handled',
@@ -346,7 +425,11 @@ async function relay(
 						eventId,
 						direction: 'teams_to_matrix'
 					},
-		images: [...shownImages, ...missed.map(({ key }) => makeHandledImage(message, key, null))],
+		images: [
+			...shownImages,
+			...shownFiles,
+			...[...missed, ...missedFiles].map(({ key }) => makeHandledImage(message, key, null))
+		],
 		reactions: NO_REACTION_CHANGES,
 		ids: eventId === null ? handledIds : { ...handledIds, eventId }
 	};

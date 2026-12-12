@@ -5,9 +5,11 @@ import type { LogIds } from '../../infra/errors.js';
 import type { Metrics } from '../../infra/metrics.js';
 import type { AdapterFailure, LinkAccess } from '../../product/port.js';
 import {
+	ACCESS_REFRESHES,
 	fetchFreshAccess,
 	getLinkCredentials,
 	sealRefreshToken,
+	type AccessKind,
 	type AccessRefreshDeps
 } from './refresh-token.js';
 import { links } from './schema.js';
@@ -25,19 +27,21 @@ export type FreshAccess =
 	| { readonly kind: 'ended'; readonly access: LinkAccess | null }
 	| { readonly kind: 'failed'; readonly failure: AdapterFailure; readonly retryAfterMs?: number };
 
-// The access of each link, refreshed once per pass of a worker.
-export type AccessCache = Map<string, FreshAccess>;
+// The accesses of each link, refreshed once per pass of a worker, by their kind and the link's id.
+export type AccessCache = Map<`${AccessKind} ${string}`, FreshAccess>;
 
 export async function fetchCachedAccess(
 	deps: LinkAccessDeps,
 	linkId: string,
 	accesses: AccessCache,
-	ids: LogIds
+	ids: LogIds,
+	kind: AccessKind = 'chats'
 ): Promise<FreshAccess> {
-	const cached = accesses.get(linkId);
+	const key = `${kind} ${linkId}` as const;
+	const cached = accesses.get(key);
 	if (cached !== undefined) return cached;
-	const fresh = await refreshLinkAccess(deps, linkId, ids);
-	accesses.set(linkId, fresh);
+	const fresh = await refreshLinkAccess(deps, linkId, ids, kind);
+	accesses.set(key, fresh);
 	return fresh;
 }
 
@@ -47,7 +51,8 @@ export async function fetchCachedAccess(
 export async function refreshLinkAccess(
 	deps: LinkAccessDeps,
 	linkId: string,
-	ids: LogIds
+	ids: LogIds,
+	kind: AccessKind = 'chats'
 ): Promise<FreshAccess> {
 	return withAdvisoryLock<FreshAccess>(
 		deps.database.sql,
@@ -55,12 +60,12 @@ export async function refreshLinkAccess(
 		async () => {
 			const [link] = await deps.database.db.select().from(links).where(eq(links.id, linkId));
 			if (link === undefined) return { kind: 'ended', access: null };
-			const refreshed = await fetchFreshAccess(deps, getLinkCredentials(link), ids);
+			const refreshed = await fetchFreshAccess(deps, getLinkCredentials(link), ids, kind);
 			if (!refreshed.ok) {
 				const { failure, retryAfterMs } = refreshed;
 				// Counted here, where the token endpoint answered, however many messages wait on it.
 				if (failure === 'RATE_LIMITED') {
-					deps.metrics.teamsRateLimited.inc({ operation: 'refreshAccess' });
+					deps.metrics.teamsRateLimited.inc({ operation: ACCESS_REFRESHES[kind] });
 				}
 				return { kind: 'failed', failure, ...(retryAfterMs === undefined ? {} : { retryAfterMs }) };
 			}

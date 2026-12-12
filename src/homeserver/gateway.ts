@@ -32,13 +32,17 @@ export interface MediaUpload {
 	readonly fileName: string;
 }
 
-// An image the ghost sends: an uploaded content, with what a client needs to show it before it
-// downloads it.
-export interface ImageMessage {
+// A file the ghost sends: an uploaded content, with its name, type and size.
+export interface FileMessage {
 	readonly contentUri: string;
 	readonly fileName: string;
 	readonly mimetype: string;
 	readonly size: number;
+}
+
+// An image the ghost sends: an uploaded content, with what a client needs to show it before it
+// downloads it.
+export interface ImageMessage extends FileMessage {
 	// The size to show the image at, when known.
 	readonly width: number | null;
 	readonly height: number | null;
@@ -135,6 +139,14 @@ export interface HomeserverGateway {
 		ghostUserId: string,
 		roomId: string,
 		image: ImageMessage,
+		matrixTransactionId: string,
+		inReplyTo: string | null
+	): Promise<HomeserverIdResult>;
+	// A file the ghost sends, as an m.file, in reply to an event or to none; its event id.
+	sendFile(
+		ghostUserId: string,
+		roomId: string,
+		file: FileMessage,
 		matrixTransactionId: string,
 		inReplyTo: string | null
 	): Promise<HomeserverIdResult>;
@@ -345,6 +357,27 @@ export function makeHomeserverGateway(config: Config): HomeserverGateway {
 							...(image.width === null ? {} : { w: image.width }),
 							...(image.height === null ? {} : { h: image.height })
 						},
+						...makeReplyRelation(inReplyTo)
+					},
+					ghostUserId
+				},
+				eventSent
+			),
+		// The body is the file's name, and so is its filename, so that no client takes the body for a
+		// caption: "If the filename is present, and its value is different than body, then body is
+		// considered to be a caption, otherwise body is a filename." (m.file, v1.19, read 2026-12-06:
+		// the media note, C.3).
+		sendFile: (ghostUserId, roomId, file, matrixTransactionId, inReplyTo) =>
+			requestParsed(
+				{
+					method: 'PUT',
+					path: send(roomId, matrixTransactionId),
+					body: {
+						msgtype: 'm.file',
+						body: file.fileName,
+						filename: file.fileName,
+						url: file.contentUri,
+						info: { mimetype: file.mimetype, size: file.size },
 						...makeReplyRelation(inReplyTo)
 					},
 					ghostUserId

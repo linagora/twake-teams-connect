@@ -23,6 +23,13 @@ export interface PastedImage {
 	readonly readable?: boolean;
 }
 
+// A file a member attaches to a message, which the simulator keeps in their OneDrive.
+export interface AttachedFile {
+	readonly name: string;
+	readonly contentType: string;
+	readonly bytes: Uint8Array;
+}
+
 const issuedTokens = z.object({ tokens: z.array(z.string()) });
 const addedUser = z.object({ id: z.string() });
 
@@ -134,12 +141,14 @@ export class SimulatorControl {
 		return createdChat.parse(await response.json());
 	}
 
-	// A member writes in the chat, in HTML as the Teams client does, and pastes the images after it.
+	// A member writes in the chat, in HTML as the Teams client does, pastes the images after it and
+	// attaches the files to it.
 	async postMessage(
 		chatId: string,
 		fromId: string,
 		html: string,
-		images: readonly PastedImage[] = []
+		images: readonly PastedImage[] = [],
+		files: readonly AttachedFile[] = []
 	): Promise<PostedMessage> {
 		const response = await this.#send(
 			'POST',
@@ -150,10 +159,21 @@ export class SimulatorControl {
 				images: images.map(({ bytes, ...image }) => ({
 					...image,
 					base64: Buffer.from(bytes).toString('base64')
+				})),
+				files: files.map(({ bytes, ...file }) => ({
+					...file,
+					base64: Buffer.from(bytes).toString('base64')
 				}))
 			}
 		);
 		return postedMessage.parse(await response.json());
+	}
+
+	// The tenant's admin consents to the bridge reading files, or takes the consent back.
+	async setFileConsent(tenantId: string, granted: boolean): Promise<void> {
+		await this.#send('PUT', `/_control/tenants/${encodeURIComponent(tenantId)}/file-consent`, {
+			granted
+		});
 	}
 
 	// A member replies in the chat with a quote of each of the messages, as the Teams client does,
@@ -187,7 +207,8 @@ export class SimulatorControl {
 		chatId: string,
 		messageId: string,
 		html: string,
-		images: readonly PastedImage[] = []
+		images: readonly PastedImage[] = [],
+		files: readonly AttachedFile[] = []
 	): Promise<PostedMessage> {
 		const response = await this.#send(
 			'PATCH',
@@ -196,6 +217,10 @@ export class SimulatorControl {
 				content: html,
 				images: images.map(({ bytes, ...image }) => ({
 					...image,
+					base64: Buffer.from(bytes).toString('base64')
+				})),
+				files: files.map(({ bytes, ...file }) => ({
+					...file,
 					base64: Buffer.from(bytes).toString('base64')
 				}))
 			}

@@ -250,7 +250,7 @@ export class SimulatedChats {
 		if (chat === undefined || sender === null || !chat.memberIds.includes(senderId)) return null;
 		const references = this.#findQuotes(chatId, quotedMessageIds);
 		if (references === null) return null;
-		const attached = files.map((file) => this.#keepFile(chat, sender, file));
+		const attached = files.map((file) => this.#keepFile(chatId, senderId, file));
 		const body: MessageBody = {
 			contentType: 'html',
 			content: makeQuoteTags(references) + html + makeFileTags(attached)
@@ -266,26 +266,32 @@ export class SimulatedChats {
 
 	// The writer changes a message, and Graph notifies it again, as updated: a message with a pasted
 	// image was notified created, read then with no hosted image in it, then twice updated within
-	// two seconds (development platform run, 2026-12-07).
+	// two seconds (development platform run, 2026-12-07); the files given join the ones it attaches.
 	async updateMessage(
 		chatId: string,
 		messageId: string,
 		html: string,
-		images: readonly PastedImage[] = []
+		images: readonly PastedImage[] = [],
+		files: readonly AttachedFile[] = []
 	): Promise<PostedMessage | null> {
 		// A message keeps its quotes and its files, in its attachments and its body alike.
-		return this.#replaceMessage(chatId, messageId, null, (message) => ({
-			...message,
-			...hostImages(
-				chatId,
-				messageId,
-				{
-					contentType: 'html',
-					content: makeQuoteTags(message.attachments) + html + makeFileTags(message.attachments)
-				},
-				images
-			)
-		}));
+		return this.#replaceMessage(chatId, messageId, null, (message) => {
+			const attached = files.map((file) => this.#keepFile(chatId, message.from?.id ?? '', file));
+			const attachments = [...message.attachments, ...attached];
+			return {
+				...message,
+				attachments,
+				...hostImages(
+					chatId,
+					messageId,
+					{
+						contentType: 'html',
+						content: makeQuoteTags(attachments) + html + makeFileTags(attachments)
+					},
+					images
+				)
+			};
+		});
 	}
 
 	// A member of the chat reacts to one of its messages, as the Teams client does, once per type,
@@ -586,14 +592,10 @@ export class SimulatedChats {
 	// Keeps the file in the sender's OneDrive, shared with the chat's members, and names it in a
 	// reference attachment, whose id is a GUID as the eTag of a drive item holds one (the media
 	// note, B.2).
-	#keepFile(chat: SimulatedChat, sender: SimulatedUser, file: AttachedFile): SimulatedAttachment {
+	#keepFile(chatId: string, senderId: string, file: AttachedFile): SimulatedAttachment {
 		const id = randomUUID();
-		const location = `https://simulator-my.sharepoint.test/personal/${sender.id}/Documents/Microsoft%20Teams%20Chat%20Files/${id}/${encodeURIComponent(file.name)}`;
-		this.#files.set(location, {
-			chatId: chat.id,
-			contentType: file.contentType,
-			bytes: file.bytes
-		});
+		const location = `https://simulator-my.sharepoint.test/personal/${encodeURIComponent(senderId)}/Documents/Microsoft%20Teams%20Chat%20Files/${id}/${encodeURIComponent(file.name)}`;
+		this.#files.set(location, { chatId, contentType: file.contentType, bytes: file.bytes });
 		return { id, contentType: 'reference', content: null, contentUrl: location, name: file.name };
 	}
 

@@ -60,6 +60,14 @@ const noticeSchema = z.discriminatedUnion('kind', [
 
 export type Notice = z.infer<typeof noticeSchema>;
 
+// A notice that names a message's content: the files of a Teams message that did not cross, one
+// name at least. The bridge bot posts it at once, and the database never holds it: the homeserver
+// outbox, which keeps a notice until the homeserver took it, takes a Notice only.
+export interface ContentNotice {
+	readonly kind: 'filesNotShown';
+	readonly names: readonly string[];
+}
+
 const ACCOUNT_KINDS: Readonly<Record<LinkKind, string>> = {
 	guest: 'compte invité',
 	licensed: 'compte sous licence'
@@ -74,7 +82,7 @@ const HELP = [
 	'• help : affiche cette aide'
 ].join('\n');
 
-export function renderNotice(notice: Notice): string {
+export function renderNotice(notice: Notice | ContentNotice): string {
 	switch (notice.kind) {
 		case 'help':
 			return HELP;
@@ -132,7 +140,18 @@ export function renderNotice(notice: Notice): string {
 			return notice.count === 1
 				? 'Une image envoyée dans Teams n’a pas pu être transmise : ouvrez Teams pour la voir.'
 				: `${notice.count} images envoyées dans Teams n’ont pas pu être transmises : ouvrez Teams pour les voir.`;
+		case 'filesNotShown':
+			return notice.names.length === 1
+				? `Le fichier ${quoteNames(notice.names)}, envoyé dans Teams, n’a pas pu être transmis : ouvrez Teams pour le voir.`
+				: `Les fichiers ${quoteNames(notice.names)}, envoyés dans Teams, n’ont pas pu être transmis : ouvrez Teams pour les voir.`;
 	}
+}
+
+// The names between French quotation marks, in the order given: « a », « b » et « c ».
+function quoteNames(names: readonly string[]): string {
+	return new Intl.ListFormat('fr', { type: 'conjunction' }).format(
+		names.map((name) => `« ${name} »`)
+	);
 }
 
 // A notice read back from the database is checked like any external data.

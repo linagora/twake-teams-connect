@@ -73,7 +73,7 @@ describe('a reaction a Teams user sets in a 1:1', () => {
 
 	it('shows the reactions a message holds with its first relay, and none on a message the bridge did not carry', async () => {
 		const { guest, teamsUser, chat } = await startChat(stack(), 'max', 'Una');
-		// A message with nothing the bridge shows, as a file alone until #81, does not cross.
+		// A message with nothing the bridge shows, neither text nor an image nor a file, does not cross.
 		const empty = await stack().simulator.postMessage(chat.id, teamsUser.id, '<p></p>');
 		await stack().simulator.addReaction(chat.id, empty.messageId, teamsUser.id, '😢');
 		const later = await stack().simulator.postMessage(chat.id, teamsUser.id, '<p></p>');
