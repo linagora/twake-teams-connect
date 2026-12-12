@@ -65,6 +65,10 @@ _Avoid_: whitelist, ACL
 The address the bridge bot sends an internal user for one tenant of their allowlist entry without a link. Each visit opens a sign-in at that tenant, until the tenant is linked. French: adresse de connexion.
 _Avoid_: sign-in link, login URL
 
+**File URL**:
+The address the bridge serves for one file an internal user sent in a portal room, which a Teams message carries and which opens the file for whoever has it, until it expires or the file's event is deleted. French: adresse de fichier.
+_Avoid_: file link, download link
+
 **Bridge bot**:
 The Matrix user owned by the bridge that talks with each internal user in a direct chat, where it sends the sign-in URLs and answers the commands, and that posts the bridge's notices in each portal room. French: bot de la passerelle.
 _Avoid_: bridge account, service bot
