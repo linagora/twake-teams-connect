@@ -2,6 +2,7 @@ import type { MicrosoftClient } from '../../config.js';
 import { callSpaced, makeSpacing } from '../../infra/spacing.js';
 import {
 	IMAGE_READ_SPACING_MS,
+	getAttachedFiles,
 	getHostedImages,
 	getQuotedMessageIds,
 	makeChatCreation,
@@ -15,16 +16,21 @@ import {
 	type CallFailure
 } from '../graph/protocol.js';
 import {
+	FILE_SCOPES,
+	MAX_RECEIVED_FILE_BYTES,
+	SIGN_IN_SCOPES,
 	makeAuthorizeUrlAt,
 	makeUnverifiedIdentity,
 	type AdapterResult,
 	type Capability,
 	type ChatActivity,
 	type ChatMembers,
+	type FileContent,
 	type ImageContent,
 	type LinkedAccount,
 	type ListedMessage,
 	type OpenedChat,
+	type RefreshedAccess,
 	type SentMessage,
 	type Subscription,
 	type TeamsAdapter,
@@ -34,6 +40,7 @@ import type {
 	ChatWithLastMessage,
 	ChatWithMembers,
 	SimulatedChats,
+	SimulatedFile,
 	SimulatedHostedContent,
 	SimulatedMessage
 } from './chats.js';
@@ -91,6 +98,32 @@ export function makeSimulatorAdapter(options: SimulatorAdapterOptions): TeamsAda
 		const result = await call();
 		return fault?.kind === 'unanswered' ? readFailure({ kind: 'unanswered' }) : result;
 	};
+	const refreshLink = (
+		operation: 'refreshAccess' | 'refreshFileAccess',
+		scopes: readonly string[],
+		link: LinkedAccount,
+		refreshToken: string
+	): Promise<AdapterResult<RefreshedAccess>> =>
+		callMicrosoft(operation, toAdapterFailure, async () => {
+			const refreshed = await microsoft.refresh({ ...client, refreshToken, scopes });
+			if (!refreshed.ok) {
+				return {
+					ok: false,
+					failure: refreshed.error === 'consent_required' ? 'UNSUPPORTED' : 'REFUSED'
+				};
+			}
+			const account = microsoft.findAccount(refreshed.accessToken);
+			if (account?.tenantId !== link.tenantId || account.id !== link.teamsUserId) {
+				return { ok: false, failure: 'REFUSED' };
+			}
+			return {
+				ok: true,
+				value: {
+					access: { ...link, accessToken: refreshed.accessToken },
+					refreshToken: refreshed.refreshToken
+				}
+			};
+		});
 	const imageReads = makeSpacing(IMAGE_READ_SPACING_MS);
 	return {
 		makeAuthorizeUrl: (request) => makeAuthorizeUrlAt(options.publicUrl, client.clientId, request),
@@ -119,21 +152,9 @@ export function makeSimulatorAdapter(options: SimulatorAdapterOptions): TeamsAda
 				};
 			}),
 		refreshAccess: (link, refreshToken) =>
-			callMicrosoft('refreshAccess', toAdapterFailure, async () => {
-				const refreshed = await microsoft.refresh({ ...client, refreshToken });
-				if (!refreshed.ok) return { ok: false, failure: 'REFUSED' };
-				const account = microsoft.findAccount(refreshed.accessToken);
-				if (account?.tenantId !== link.tenantId || account.id !== link.teamsUserId) {
-					return { ok: false, failure: 'REFUSED' };
-				}
-				return {
-					ok: true,
-					value: {
-						access: { ...link, accessToken: refreshed.accessToken },
-						refreshToken: refreshed.refreshToken
-					}
-				};
-			}),
+			refreshLink('refreshAccess', SIGN_IN_SCOPES, link, refreshToken),
+		refreshFileAccess: (link, refreshToken) =>
+			refreshLink('refreshFileAccess', FILE_SCOPES, link, refreshToken),
 		listCapabilities: async (link) => {
 			const capabilities = findCapabilities(link);
 			return capabilities === null
@@ -245,6 +266,10 @@ export function makeSimulatorAdapter(options: SimulatorAdapterOptions): TeamsAda
 					)
 				)
 			),
+		readFile: (access, file) =>
+			callMicrosoft('readFile', toAdapterFailure, async () =>
+				toFileContent(await chats.readFile(access.accessToken, file.location))
+			),
 		listMembers: (access, chatId) =>
 			ifCapable(access, 'listMembers', () =>
 				callMicrosoft('listMembers', toAdapterFailure, async () =>
@@ -269,7 +294,7 @@ export function makeSimulatorAdapter(options: SimulatorAdapterOptions): TeamsAda
 
 // The simulated Graph's statuses name no wait.
 function makeStatusFailure(status: number): CallFailure {
-	return { kind: 'answered', status, retryAfterMs: null };
+	return { kind: 'answered', status, retryAfterMs: null, errorCodes: [] };
 }
 
 // A fault that befalls a call before Microsoft acts on it, as Graph's answer would read.
@@ -280,7 +305,8 @@ function makeFaultFailure(fault: Exclude<ScriptedFault, { kind: 'unanswered' }>)
 	return {
 		kind: 'answered',
 		status: 429,
-		retryAfterMs: retryAfterSeconds === null ? null : retryAfterSeconds * 1_000
+		retryAfterMs: retryAfterSeconds === null ? null : retryAfterSeconds * 1_000,
+		errorCodes: []
 	};
 }
 
@@ -315,6 +341,7 @@ function normalizeMessage(message: SimulatedMessage): TeamsMessage {
 		isSystemEvent: eventDetail !== null,
 		body,
 		images: getHostedImages(body),
+		files: getAttachedFiles(attachments),
 		quotedMessageIds: getQuotedMessageIds(attachments),
 		reactions: reactions.map(({ reactionType, user, createdAt: reactedAt }) => ({
 			reactionType,
@@ -328,6 +355,13 @@ function normalizeMessage(message: SimulatedMessage): TeamsMessage {
 function toImageContent(answer: GraphAnswer<SimulatedHostedContent>): AdapterResult<ImageContent> {
 	if (!('value' in answer)) return toAdapterFailure(makeStatusFailure(answer.status));
 	const { bytes, contentType } = answer.value;
+	return { ok: true, value: { bytes, contentType } };
+}
+
+function toFileContent(answer: GraphAnswer<SimulatedFile>): AdapterResult<FileContent> {
+	if (!('value' in answer)) return toAdapterFailure(makeStatusFailure(answer.status));
+	const { bytes, contentType } = answer.value;
+	if (bytes.byteLength > MAX_RECEIVED_FILE_BYTES) return { ok: false, failure: 'UNSUPPORTED' };
 	return { ok: true, value: { bytes, contentType } };
 }
 

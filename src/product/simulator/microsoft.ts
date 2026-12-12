@@ -3,6 +3,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 
 import type { MicrosoftClient } from '../../config.js';
 import {
+	FILE_SCOPES,
 	makeCodeChallenge,
 	SIGN_IN_SCOPES,
 	type Capability,
@@ -16,6 +17,7 @@ const CODE_LIFETIME_MS = 5 * 60_000;
 export const CALLING_OPERATIONS = [
 	'connect',
 	'refreshAccess',
+	'refreshFileAccess',
 	'createChat',
 	'sendMessage',
 	'sendImage',
@@ -25,6 +27,7 @@ export const CALLING_OPERATIONS = [
 	'deleteSubscription',
 	'readMessage',
 	'readImage',
+	'readFile',
 	'listMembers',
 	'listChatsSince',
 	'listMessagesModified'
@@ -77,15 +80,17 @@ export interface CodeRedemption extends MicrosoftClient {
 
 export interface TokenRefresh extends MicrosoftClient {
 	readonly refreshToken: string;
+	readonly scopes: readonly string[];
 }
 
 export type SignInOutcome =
 	| { readonly ok: true; readonly redirectTo: string }
 	| { readonly ok: false; readonly problem: string };
 
+// consent_required: the refresh asked for a permission the tenant admin did not consent to.
 export type RedemptionOutcome =
 	| { readonly ok: true; readonly accessToken: string; readonly refreshToken: string }
-	| { readonly ok: false; readonly error: 'invalid_client' | 'invalid_grant' };
+	| { readonly ok: false; readonly error: 'invalid_client' | 'invalid_grant' | 'consent_required' };
 
 interface IssuedCode {
 	readonly user: SimulatedUser;
@@ -106,6 +111,10 @@ export class SimulatedMicrosoft {
 	readonly #accessTokens = new Map<string, SimulatedUser>();
 	readonly #refreshTokens = new Map<string, SimulatedUser>();
 	readonly #faults = new Map<CallingOperation, ScriptedFault[]>();
+	// The tenants whose tenant admin consented to FILE_SCOPES, which no sign-in asks for.
+	readonly #fileConsents = new Set<string>();
+	// The access tokens that read files.
+	readonly #fileAccessTokens = new Set<string>();
 	#healthy = true;
 	#delayMs = 0;
 
@@ -148,6 +157,14 @@ export class SimulatedMicrosoft {
 
 	findTenant(tenantId: string): SimulatedTenant | null {
 		return this.#tenants.get(tenantId) ?? null;
+	}
+
+	// The tenant admin consents to the bridge reading files, or takes the consent back.
+	setFileConsent(tenantId: string, isGranted: boolean): boolean {
+		if (!this.#tenants.has(tenantId)) return false;
+		if (isGranted) this.#fileConsents.add(tenantId);
+		else this.#fileConsents.delete(tenantId);
+		return true;
 	}
 
 	addUser(tenantId: string, user: NewUser): SimulatedUser | null {
@@ -234,23 +251,50 @@ export class SimulatedMicrosoft {
 	}
 
 	// The token endpoint's refresh grant. A refresh token serves once: the new one replaces it, so
-	// a bridge that keeps an old one loses the link.
+	// a bridge that keeps an old one loses the link. One that asks for a permission the tenant admin
+	// did not consent to fails, and leaves the refresh token to serve (run R11, 2026-12-12).
 	async refresh(refresh: TokenRefresh): Promise<RedemptionOutcome> {
 		await this.waitToAnswer();
 		if (!this.#isOwnClient(refresh)) return { ok: false, error: 'invalid_client' };
 		const user = this.#refreshTokens.get(refresh.refreshToken);
-		this.#refreshTokens.delete(refresh.refreshToken);
 		if (user === undefined) return { ok: false, error: 'invalid_grant' };
-		return this.#issueTokens(user);
+		const consented = this.#listConsentedScopes(user.tenantId);
+		if (refresh.scopes.some((scope) => !consented.has(scope))) {
+			return { ok: false, error: 'consent_required' };
+		}
+		this.#refreshTokens.delete(refresh.refreshToken);
+		const issued = this.#issueTokens(user);
+		if (issued.ok && FILE_SCOPES.every((scope) => refresh.scopes.includes(scope))) {
+			this.#fileAccessTokens.add(issued.accessToken);
+		}
+		return issued;
 	}
 
 	findAccount(accessToken: string): SimulatedUser | null {
 		return this.#accessTokens.get(accessToken) ?? null;
 	}
 
+	// Whether the access token came from a refresh that asked for FILE_SCOPES. Entra put every scope
+	// the tenant consented to in the token of a refresh that asked for FILE_SCOPES alone (run R11,
+	// 2026-12-12), so the access of a link's chats may read files too where the tenant consented,
+	// which no run checked; the simulator lets only the access asked for them read files, the one
+	// run R11 saw read them.
+	hasFileAccess(accessToken: string): boolean {
+		return this.#fileAccessTokens.has(accessToken);
+	}
+
 	// Every token issued, for tests to hide them as canaries.
 	listIssuedTokens(): string[] {
 		return [...this.#accessTokens.keys(), ...this.#refreshTokens.keys()];
+	}
+
+	// The sign-in's scopes, which each account consents to as it signs in, and FILE_SCOPES once the
+	// tenant admin consented to them.
+	#listConsentedScopes(tenantId: string): ReadonlySet<string> {
+		const scopes: readonly string[] = this.#fileConsents.has(tenantId)
+			? [...SIGN_IN_SCOPES, ...FILE_SCOPES]
+			: SIGN_IN_SCOPES;
+		return new Set(scopes);
 	}
 
 	#isOwnClient(client: MicrosoftClient): boolean {

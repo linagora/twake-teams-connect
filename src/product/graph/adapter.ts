@@ -2,6 +2,8 @@ import { z } from 'zod';
 
 import { callSpaced, makeSpacing } from '../../infra/spacing.js';
 import {
+	FILE_SCOPES,
+	MAX_RECEIVED_FILE_BYTES,
 	SIGN_IN_SCOPES,
 	isChatType,
 	makeAuthorizeUrlAt,
@@ -22,6 +24,7 @@ import {
 	AUTHORITY_URL,
 	fetchGraph,
 	fetchGraphContent,
+	fetchGraphDownload,
 	fetchGraphItems,
 	fetchTokens,
 	type MicrosoftDeps,
@@ -30,7 +33,9 @@ import {
 import {
 	IMAGE_READ_SPACING_MS,
 	computeOtherImageSourceKinds,
+	getAttachedFiles,
 	getHostedImages,
+	makeShareId,
 	getQuotedMessageIds,
 	makeChatCreation,
 	makeImageMessageCreation,
@@ -39,6 +44,7 @@ import {
 	makeSubscriptionCreation,
 	toAdapterFailure,
 	toChatCreationFailure,
+	toFileAccessFailure,
 	toSendFailure,
 	type CallFailure,
 	type CallResult
@@ -111,7 +117,14 @@ const messageSchema = z.object({
 		.nullish(),
 	body: z.object({ contentType: z.enum(['html', 'text']), content: z.string() }),
 	attachments: z
-		.array(z.object({ id: z.string().nullish(), contentType: z.string().nullish() }))
+		.array(
+			z.object({
+				id: z.string().nullish(),
+				contentType: z.string().nullish(),
+				contentUrl: z.string().nullish(),
+				name: z.string().nullish()
+			})
+		)
 		.nullish(),
 	reactions: z
 		.array(
@@ -131,6 +144,9 @@ const messageSchema = z.object({
 });
 
 const chatSchema = z.object({ chatType: z.string() });
+
+// A drive item's size, in bytes (run R3, 2026-12-12).
+const driveItemSchema = z.object({ size: z.number().int().nonnegative() });
 
 // An aadUserConversationMember names the user and their tenant (feasibility study, §4.5), with
 // their address and roles (aadUserConversationMember, updated 2025-11-04, read 2026-12-06).
@@ -189,6 +205,12 @@ const ACCESS_REFRESH: TokenRefreshing = {
 	operation: 'refreshAccess',
 	scopes: SIGN_IN_SCOPES,
 	readFailure: toAdapterFailure
+};
+
+const FILE_ACCESS_REFRESH: TokenRefreshing = {
+	operation: 'refreshFileAccess',
+	scopes: FILE_SCOPES,
+	readFailure: toFileAccessFailure
 };
 
 // A refresh of the link's tokens, at the authority of the link's tenant.
@@ -264,6 +286,8 @@ export function makeGraphAdapter(deps: MicrosoftDeps): TeamsAdapter {
 		},
 		refreshAccess: (link, refreshToken) =>
 			refreshLinkTokens(deps, ACCESS_REFRESH, link, refreshToken),
+		refreshFileAccess: (link, refreshToken) =>
+			refreshLinkTokens(deps, FILE_ACCESS_REFRESH, link, refreshToken),
 		listCapabilities: async () => ({ ok: true, value: GRAPH_CAPABILITIES }),
 		resolveIdentity: async (link, email) => ({
 			ok: true,
@@ -397,6 +421,24 @@ export function makeGraphAdapter(deps: MicrosoftDeps): TeamsAdapter {
 			);
 			return content.ok ? content : toAdapterFailure(content.failure);
 		},
+		// The drive item's size comes first, so that a file too large is never downloaded.
+		readFile: async (access, file) => {
+			const path = `/shares/${makeShareId(file.location)}/driveItem`;
+			const item = await fetchGraph(
+				deps,
+				'readFile',
+				access.accessToken,
+				{ method: 'GET', path, query: { $select: 'size' } },
+				driveItemSchema
+			);
+			if (!item.ok) return toAdapterFailure(item.failure);
+			if (item.value.size > MAX_RECEIVED_FILE_BYTES) return UNSUPPORTED;
+			const content = await fetchGraphDownload(deps, 'readFile', access.accessToken, {
+				method: 'GET',
+				path: `${path}/content`
+			});
+			return content.ok ? content : toAdapterFailure(content.failure);
+		},
 		listMembers: async (access, chatId) => {
 			const path = `/chats/${encodeURIComponent(chatId)}`;
 			const chat = await fetchGraph(
@@ -519,6 +561,7 @@ function normalizeMessage(
 		isSystemEvent: eventDetail !== null && eventDetail !== undefined,
 		body,
 		images: getHostedImages(body),
+		files: getAttachedFiles(attachments ?? []),
 		quotedMessageIds: getQuotedMessageIds(attachments ?? []),
 		reactions: (reactions ?? []).map((reaction) => ({
 			reactionType: reaction.reactionType,

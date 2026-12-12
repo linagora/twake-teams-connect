@@ -99,12 +99,14 @@ describeTeamsAdapterContract('Graph', async () => {
 		withoutReceiveEvents: null,
 		withoutListMembers: null,
 		withoutSendMessage: null,
+		withoutFileConsent: null,
 		scriptFaults: null,
 		makeOneOnOneChat: (account, type) => makeOneOnOneChat(writer, account, type),
 		postAnotherMessage: async (chat) =>
 			postMessage(await writer.fetchAccess(), chat.chatId, `Hello again from ${randomUUID()}`),
 		postImageMessage: async (chat, image) =>
 			postImageMessage(await writer.fetchAccess(), chat.chatId, image),
+		postFileMessage: null,
 		postReply: async (chat, quotedMessageIds, text) =>
 			postReply(await writer.fetchAccess(), chat.chatId, quotedMessageIds, text),
 		addReaction: async (chat, messageId, reactionType) =>

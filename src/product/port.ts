@@ -15,6 +15,14 @@ export const SIGN_IN_SCOPES = [
 	'ChatMember.ReadWrite'
 ] as const;
 
+// The delegated permission the bridge asks for apart, to read the files that messages of a link's
+// chats attach, with offline_access for the refresh token that replaces the one the refresh used
+// (docs/decisions.md, 2026-12-12). With it, a guest account read a file a member attached in their
+// 1:1 (run R3, 2026-12-12). The sign-in leaves it out, so that a tenant whose tenant admin does not
+// consent to it still links: a refresh for a scope the tenant never consented to fails, and leaves
+// the refresh token to serve (run R11, 2026-12-12, with another scope).
+export const FILE_SCOPES = ['Files.Read.All', 'offline_access'] as const;
+
 // The operations an adapter may lack for a link. Each answers UNSUPPORTED when it does, never a
 // simulated success.
 export const CAPABILITIES = [
@@ -195,6 +203,30 @@ export interface ImageContent {
 	readonly contentType: string;
 }
 
+// A file attached to a message, which Teams keeps in its sender's OneDrive and shares with the
+// chat's members: the message names it in an attachment of contentType reference, "and the
+// contentUrl property contains the file URL" (Working with Microsoft Teams messaging APIs in
+// Microsoft Graph, updated 2026-05-02, read 2026-12-06: docs/research/2026-12-06-media-both-ways.md,
+// A.3; run R3, 2026-12-12). Its id in the message, its name, and where it is kept, for the adapter
+// to read it.
+export interface MessageFile {
+	readonly id: string;
+	readonly name: string;
+	readonly location: string;
+}
+
+// A file's bytes, with their media type.
+export interface FileContent {
+	readonly bytes: Uint8Array;
+	readonly contentType: string;
+}
+
+// The largest file an adapter reads: the largest upload the development platform's homeserver
+// takes, max_upload_size "50M", which Synapse 1.160 reads as 50 × 1024 × 1024 bytes (its
+// homeserver.yaml and its parse_size, read in its pod 2026-12-12). A larger file would not reach
+// the portal room, and the bridge does not hold it in memory.
+export const MAX_RECEIVED_FILE_BYTES = 50 * 1024 * 1024;
+
 // The largest image an adapter sends. "The maximum possible size of hosted content is 4 MB", a
 // sentence Send chatMessage writes under Example 7, a card with inline images, so that it governs
 // Example 6 too is an inference; whether it counts bytes or base64, and in decimal or binary
@@ -213,6 +245,7 @@ export interface TeamsMessage {
 	readonly isSystemEvent: boolean;
 	readonly body: MessageBody;
 	readonly images: readonly MessageImage[];
+	readonly files: readonly MessageFile[];
 	// The messages it replies to with a quote, in the order Teams lists them; empty for a message
 	// that replies to none.
 	readonly quotedMessageIds: readonly string[];
@@ -278,6 +311,12 @@ export interface TeamsAdapter {
 	// Redeems the code of a completed sign-in and reads the account that signed in.
 	connect(signIn: CompletedSignIn): Promise<AdapterResult<Connection>>;
 	refreshAccess(link: LinkedAccount, refreshToken: string): Promise<AdapterResult<RefreshedAccess>>;
+	// The link's access to the files attached in its chats, which a refresh asks for with
+	// FILE_SCOPES, apart from the access of its chats; its refresh token replaces the one it used.
+	refreshFileAccess(
+		link: LinkedAccount,
+		refreshToken: string
+	): Promise<AdapterResult<RefreshedAccess>>;
 	listCapabilities(link: LinkedAccount): Promise<AdapterResult<readonly Capability[]>>;
 	// resolveIdentity: the Teams user an address names in the link's tenant.
 	resolveIdentity(link: LinkedAccount, email: string): Promise<AdapterResult<ResolvedIdentity>>;
@@ -338,6 +377,9 @@ export interface TeamsAdapter {
 		messageId: string,
 		imageId: string
 	): Promise<AdapterResult<ImageContent>>;
+	// A file attached to a message, read with the access refreshFileAccess gave. UNSUPPORTED for a
+	// file larger than MAX_RECEIVED_FILE_BYTES, which the adapter does not download.
+	readFile(access: LinkAccess, file: MessageFile): Promise<AdapterResult<FileContent>>;
 	listMembers(access: LinkAccess, chatId: string): Promise<AdapterResult<ChatMembers>>;
 	// receiveEvents: the catch-up read, when notifications may have been lost (#8) and when a link
 	// starts (#38). The link's chats, of any type, whose last message came after the date, newest

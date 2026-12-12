@@ -16,7 +16,11 @@ describeTeamsAdapterContract('the simulator', async () => {
 	};
 	const home = { id: randomUUID(), name: 'Contoso' };
 	const partner = { id: randomUUID(), name: 'Fabrikam' };
-	const microsoft = new SimulatedMicrosoft(app, [home, partner]);
+	// A tenant whose admin did not consent to the bridge reading files.
+	const withoutFiles = { id: randomUUID(), name: 'Northwind' };
+	const microsoft = new SimulatedMicrosoft(app, [home, partner, withoutFiles]);
+	microsoft.setFileConsent(home.id, true);
+	microsoft.setFileConsent(partner.id, true);
 	const graph = new SimulatedGraph(microsoft);
 	const chats = new SimulatedChats(microsoft, graph);
 	const email = 'alice@contoso.test';
@@ -58,6 +62,7 @@ describeTeamsAdapterContract('the simulator', async () => {
 		displayName: 'Dan',
 		lacks: ['sendMessage']
 	});
+	microsoft.addUser(withoutFiles.id, { email, type: 'Guest', displayName, lacks: [] });
 	const makeAdapter = (clientSecret: string): ReturnType<typeof makeSimulatorAdapter> =>
 		makeSimulatorAdapter({
 			microsoft,
@@ -85,6 +90,7 @@ describeTeamsAdapterContract('the simulator', async () => {
 		withoutReceiveEvents: { tenantId: partner.id, email: withoutEvents, type: 'Guest' },
 		withoutListMembers: { tenantId: partner.id, email: withoutMembers, type: 'Guest' },
 		withoutSendMessage: { tenantId: partner.id, email: withoutSending, type: 'Guest' },
+		withoutFileConsent: { tenantId: withoutFiles.id, email, type: 'Guest' },
 		scriptFaults: (operation, faults) => microsoft.scriptFaults(operation, faults),
 		notificationUrl: receiver.notificationUrl,
 		lifecycleNotificationUrl: receiver.lifecycleNotificationUrl,
@@ -129,6 +135,16 @@ describeTeamsAdapterContract('the simulator', async () => {
 				chat.other.teamsUserId,
 				`<p>An image from ${randomUUID()}</p>`,
 				{ images: [{ ...image, id: null, isReadable: true }] }
+			);
+			if (posted === null) throw new Error('The simulator refused the message');
+			return posted.message.id;
+		},
+		postFileMessage: async (chat, file) => {
+			const posted = await chats.postMessage(
+				chat.chatId,
+				chat.other.teamsUserId,
+				`<p>A file from ${randomUUID()}</p>`,
+				{ files: [file] }
 			);
 			if (posted === null) throw new Error('The simulator refused the message');
 			return posted.message.id;

@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 
 import { escapeHtml } from '../../infra/html.js';
 import {
@@ -58,17 +58,36 @@ export interface SimulatedSender {
 	readonly displayName: string;
 }
 
-// An attachment Graph lists with a message, such as a reply's quote of another message.
+// An attachment Graph lists with a message: a reply's quote of another message, or a file, of
+// contentType reference, which the attachment names by its URL.
 export interface SimulatedAttachment {
 	readonly id: string;
 	readonly contentType: string;
-	readonly content: string;
+	readonly content: string | null;
+	readonly contentUrl: string | null;
+	readonly name: string | null;
 }
 
-// What a member's message holds besides its HTML: the images pasted after it, and the messages of
-// the chat it replies to with a quote.
+// A file a member attaches to a message.
+export interface AttachedFile {
+	readonly name: string;
+	readonly contentType: string;
+	readonly bytes: Uint8Array;
+}
+
+// A file the simulator keeps in its sender's OneDrive, as the Teams client does, and the chat whose
+// members it is shared with.
+export interface SimulatedFile {
+	readonly chatId: string;
+	readonly contentType: string;
+	readonly bytes: Uint8Array;
+}
+
+// What a member's message holds besides its HTML: the images pasted after it, the files attached to
+// it, and the messages of the chat it replies to with a quote.
 export interface MessageExtras {
 	readonly images?: readonly PastedImage[];
+	readonly files?: readonly AttachedFile[];
 	readonly quotedMessageIds?: readonly string[];
 }
 
@@ -120,7 +139,12 @@ export interface ChatWithMembers {
 // a user's chats names no chat.
 export interface SimulatedRead {
 	readonly operation:
-		'readMessage' | 'readImage' | 'listMembers' | 'listChatsSince' | 'listMessagesModified';
+		| 'readMessage'
+		| 'readImage'
+		| 'readFile'
+		| 'listMembers'
+		| 'listChatsSince'
+		| 'listMessagesModified';
 	readonly chatId: string | null;
 	readonly messageId: string | null;
 }
@@ -135,6 +159,8 @@ export class SimulatedChats {
 	readonly #reads: SimulatedRead[] = [];
 	// When each chat's images were last read.
 	readonly #imageReads = new Map<string, number>();
+	// The files members attached, by their URL.
+	readonly #files = new Map<string, SimulatedFile>();
 	#lastMessageId = 0;
 
 	constructor(microsoft: SimulatedMicrosoft, graph: SimulatedGraph) {
@@ -207,28 +233,34 @@ export class SimulatedChats {
 		return created === null ? { status: 400 } : { status: 201, value: created.chat };
 	}
 
-	// A member writes, as the Teams client does: in HTML, followed by the images pasted in it, and in
-	// reply to the messages of the chat it quotes, if any. A reply's body names each quoted message
-	// in an attachment tag before its text (chatMessage: replyWithQuote, updated 2026-05-12, read
-	// 2026-12-07: docs/research/2026-12-07-beyond-plain-text.md, A.3).
+	// A member writes, as the Teams client does: in HTML, followed by the images pasted in it and the
+	// files attached to it, and in reply to the messages of the chat it quotes, if any. A reply's
+	// body names each quoted message in an attachment tag before its text (chatMessage:
+	// replyWithQuote, updated 2026-05-12, read 2026-12-07:
+	// docs/research/2026-12-07-beyond-plain-text.md, A.3); a message names each file it attaches in
+	// one after its text (run R3, 2026-12-12).
 	async postMessage(
 		chatId: string,
 		senderId: string,
 		html: string,
-		{ images = [], quotedMessageIds = [] }: MessageExtras = {}
+		{ images = [], files = [], quotedMessageIds = [] }: MessageExtras = {}
 	): Promise<PostedMessage | null> {
 		const chat = this.#chats.get(chatId);
 		const sender = this.#microsoft.findUserById(senderId);
 		if (chat === undefined || sender === null || !chat.memberIds.includes(senderId)) return null;
 		const references = this.#findQuotes(chatId, quotedMessageIds);
 		if (references === null) return null;
-		const body: MessageBody = { contentType: 'html', content: makeQuoteTags(references) + html };
+		const attached = files.map((file) => this.#keepFile(chat, sender, file));
+		const body: MessageBody = {
+			contentType: 'html',
+			content: makeQuoteTags(references) + html + makeFileTags(attached)
+		};
 		return this.#post(
 			chat,
 			toSender(sender),
 			(hostChatId, messageId) => hostImages(hostChatId, messageId, body, images),
 			null,
-			references
+			[...references, ...attached]
 		);
 	}
 
@@ -241,13 +273,16 @@ export class SimulatedChats {
 		html: string,
 		images: readonly PastedImage[] = []
 	): Promise<PostedMessage | null> {
-		// A reply keeps its quotes, in its attachments and its body alike.
+		// A message keeps its quotes and its files, in its attachments and its body alike.
 		return this.#replaceMessage(chatId, messageId, null, (message) => ({
 			...message,
 			...hostImages(
 				chatId,
 				messageId,
-				{ contentType: 'html', content: makeQuoteTags(message.attachments) + html },
+				{
+					contentType: 'html',
+					content: makeQuoteTags(message.attachments) + html + makeFileTags(message.attachments)
+				},
 				images
 			)
 		}));
@@ -342,6 +377,21 @@ export class SimulatedChats {
 		);
 		if (content === undefined) return { status: 404 };
 		return content.isReadable ? { status: 200, value: content } : { status: 400 };
+	}
+
+	// GET /shares/{share-id}/driveItem/content, by the file's URL, for an account whose access reads
+	// files and who is a member of the chat the file was attached in.
+	async readFile(accessToken: string, location: string): Promise<GraphAnswer<SimulatedFile>> {
+		await this.#microsoft.waitToAnswer();
+		const file = this.#files.get(location);
+		this.#reads.push({ operation: 'readFile', chatId: file?.chatId ?? null, messageId: null });
+		const user = this.#microsoft.findAccount(accessToken);
+		if (user === null) return { status: 401 };
+		if (!this.#microsoft.hasFileAccess(accessToken)) return { status: 403 };
+		if (file === undefined) return { status: 404 };
+		const chat = this.#chats.get(file.chatId);
+		if (chat === undefined || !chat.memberIds.includes(user.id)) return { status: 403 };
+		return { status: 200, value: file };
 	}
 
 	// POST /chats/{chat-id}/messages, for a member of the chat: the message comes from the access
@@ -533,6 +583,20 @@ export class SimulatedChats {
 		return { message: updated, deliveries };
 	}
 
+	// Keeps the file in the sender's OneDrive, shared with the chat's members, and names it in a
+	// reference attachment, whose id is a GUID as the eTag of a drive item holds one (the media
+	// note, B.2).
+	#keepFile(chat: SimulatedChat, sender: SimulatedUser, file: AttachedFile): SimulatedAttachment {
+		const id = randomUUID();
+		const location = `https://simulator-my.sharepoint.test/personal/${sender.id}/Documents/Microsoft%20Teams%20Chat%20Files/${id}/${encodeURIComponent(file.name)}`;
+		this.#files.set(location, {
+			chatId: chat.id,
+			contentType: file.contentType,
+			bytes: file.bytes
+		});
+		return { id, contentType: 'reference', content: null, contentUrl: location, name: file.name };
+	}
+
 	#findMessage(chatId: string, messageId: string): SimulatedMessage | null {
 		return this.#messages.get(chatId)?.find((message) => message.id === messageId) ?? null;
 	}
@@ -641,14 +705,28 @@ function makeMessageReference(quoted: SimulatedMessage): SimulatedAttachment {
 	return {
 		id: quoted.id,
 		contentType: 'messageReference',
-		content: JSON.stringify({ messageId: quoted.id })
+		content: JSON.stringify({ messageId: quoted.id }),
+		contentUrl: null,
+		name: null
 	};
 }
 
 // The empty element by which a reply's body names each message it quotes, before its text.
 function makeQuoteTags(attachments: readonly SimulatedAttachment[]): string {
+	return makeAttachmentTags(attachments, 'messageReference');
+}
+
+// The empty element by which a message's body names each file it attaches, after its text.
+function makeFileTags(attachments: readonly SimulatedAttachment[]): string {
+	return makeAttachmentTags(attachments, 'reference');
+}
+
+function makeAttachmentTags(
+	attachments: readonly SimulatedAttachment[],
+	contentType: string
+): string {
 	return attachments
-		.filter(({ contentType }) => contentType === 'messageReference')
+		.filter((attachment) => attachment.contentType === contentType)
 		.map(({ id }) => `<attachment id="${escapeHtml(id)}"></attachment>`)
 		.join('');
 }
