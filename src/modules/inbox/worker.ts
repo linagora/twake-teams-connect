@@ -13,6 +13,7 @@ import {
 	computeNextAttempt,
 	computeUnboundedDelayMs,
 	countRetry,
+	isBounded,
 	type NextAttempt,
 	type TemporaryFailure
 } from '../bridging/retry.js';
@@ -142,8 +143,7 @@ async function handleEntry(
 						receivedAt: entry.receivedAt
 					},
 					accesses,
-					(call) =>
-						computeEntryNextAttempt(deps, entry, { reason: call.operation, call }).delayMs !== null
+					(cause) => computeEntryNextAttempt(deps, entry, cause).delayMs !== null
 				);
 				if (handling.kind === 'postponed') {
 					await postpone(deps, entry, handling.cause, { ...ids, ...handling.ids });
@@ -203,8 +203,10 @@ async function finish(
 
 // A call to Teams that may pass later goes again within the retry bounds, counted from its first
 // failure, past which the notification ends failed, logged with its ids and counted, for a later
-// catch-up to read its message again (#8, #9). A homeserver that does not answer, or an error of
-// the bridge's, has no bound: a homeserver's restart must not lose the messages that wait on it.
+// catch-up to read its message again (#8, #9); a media upload the homeserver answered with a server
+// error counts toward the same bounds, past which its message crosses without it (#102). A
+// homeserver that does not answer, or an error of the bridge's, has no bound: a homeserver's
+// restart must not lose the messages that wait on it.
 async function postpone(
 	deps: InboxWorkerDeps,
 	entry: InboxEntry,
@@ -225,15 +227,17 @@ async function postpone(
 	deps.logger.warn({ ...ids, reason, attempts, delayMs }, 'notification postponed');
 }
 
-// The entry's next attempt after the failure, with the start of its bounds, which the first failed
-// call to Teams opens and an error of the bridge's leaves as it is; without one, no bound.
+// The entry's next attempt after the failure, with the start of its bounds, which the first bounded
+// failure opens, a call to Teams or an upload the homeserver answered with a server error, and a
+// failure without a bound leaves as it is; without one, no bound.
 function computeEntryNextAttempt(
 	deps: InboxWorkerDeps,
 	entry: InboxEntry,
 	cause: TemporaryFailure
 ): NextAttempt & { readonly teamsFailedAt: Date | null } {
-	const { call } = cause;
-	const teamsFailedAt = call === null ? entry.teamsFailedAt : (entry.teamsFailedAt ?? new Date());
+	const teamsFailedAt = isBounded(cause)
+		? (entry.teamsFailedAt ?? new Date())
+		: entry.teamsFailedAt;
 	const next =
 		teamsFailedAt === null
 			? { attempts: entry.attempts + 1, delayMs: computeUnboundedDelayMs(entry.attempts) }

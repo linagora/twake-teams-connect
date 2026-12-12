@@ -8,8 +8,10 @@ import type { LinkAccess, MessageFile } from '../../product/port.js';
 import { fetchCachedAccess, type AccessCache, type LinkAccessDeps } from '../link/access.js';
 import {
 	countRateLimited,
+	isBounded,
 	isTemporary,
 	makeFailedCall,
+	makeUploadFailure,
 	type MayWait,
 	type TemporaryFailure
 } from './retry.js';
@@ -87,9 +89,10 @@ const MAX_FILE_BYTES = 100 * 1024 * 1024;
 // 2026-12-12), and uploads it as the ghost, under its name. A file Teams will not serve, as in a
 // tenant whose tenant admin did not consent to the files access, a file past the homeserver's
 // upload limit or the bridge's, which the adapter does not download, and a file whose upload the
-// homeserver refuses for good are missed. A failure that may pass later postpones the message
-// while its notification may wait, and misses the file past its bounds, so that the rest of the
-// message crosses.
+// homeserver refuses for good are missed. A failure at Teams that may pass later, or an upload the
+// homeserver answered with a server error, postpones the message while its notification may wait,
+// and misses the file past its bounds, so that the rest of the message crosses; an upload the
+// homeserver did not answer postpones it with no bound.
 export async function uploadFiles(deps: FileRelayDeps, source: FileSource): Promise<FileUploads> {
 	const { files, ids } = source;
 	if (files.length === 0) return { kind: 'uploaded', uploaded: [], missed: [] };
@@ -97,9 +100,8 @@ export async function uploadFiles(deps: FileRelayDeps, source: FileSource): Prom
 	if (fresh.kind !== 'fresh') {
 		if (fresh.kind === 'failed') {
 			const call = makeFailedCall('refreshFileAccess', fresh);
-			if (isTemporary(call.failure) && source.mayWait(call)) {
-				return makePostponed({ reason: `file access ${call.failure}`, call }, ids);
-			}
+			const cause = { reason: `file access ${call.failure}`, call };
+			if (isTemporary(call.failure) && source.mayWait(cause)) return makePostponed(cause, ids);
 			deps.logger.warn({ ...ids, failure: call.failure }, 'files not read');
 		}
 		return { kind: 'uploaded', uploaded: [], missed: files };
@@ -139,9 +141,8 @@ async function uploadFile(
 	if (!read.ok) {
 		const call = makeFailedCall('readFile', read);
 		countRateLimited(deps.metrics, call);
-		if (isTemporary(call.failure) && mayWait(call)) {
-			return makePostponed({ reason: `file ${call.failure}`, call }, ids);
-		}
+		const cause = { reason: `file ${call.failure}`, call };
+		if (isTemporary(call.failure) && mayWait(cause)) return makePostponed(cause, ids);
 		deps.logger.warn({ ...fileIds, failure: read.failure }, 'file not read');
 		return MISSED;
 	}
@@ -164,7 +165,8 @@ async function uploadFile(
 	}
 	const failureIds = makeFailureIds(upload.failure, fileIds);
 	if (upload.failure.kind === 'transient') {
-		return makePostponed({ reason: 'upload failed', call: null }, failureIds);
+		const cause = makeUploadFailure(upload.failure.status);
+		if (!isBounded(cause) || mayWait(cause)) return makePostponed(cause, failureIds);
 	}
 	deps.logger.warn(failureIds, 'file not uploaded');
 	return MISSED;

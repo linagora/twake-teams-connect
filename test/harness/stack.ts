@@ -8,6 +8,7 @@ import {
 	type BridgeEnv,
 	type RunningBridge
 } from './bridge-process.js';
+import { startHomeserverProxy, type HomeserverProxy } from './homeserver-proxy.js';
 import { LogGuard } from './log-guard.js';
 import { TestMatrixUser, type TimelineMessage } from './matrix-user.js';
 import { createDatabase } from './postgres.js';
@@ -29,6 +30,8 @@ export interface StackOptions {
 	readonly env?: BridgeEnv;
 	// The homeserver's max_upload_size, in Synapse's notation; its default otherwise.
 	readonly maxUploadSize?: string;
+	// Whether the bridge reaches the homeserver through a proxy whose faults a test sets.
+	readonly homeserverProxy?: boolean;
 }
 
 export interface InternalUser {
@@ -46,6 +49,8 @@ export interface Stack {
 	readonly logGuard: LogGuard;
 	readonly teams: TestTeams;
 	readonly simulator: SimulatorControl;
+	// The proxy between the bridge and the homeserver, when the options ask for one.
+	readonly homeserverProxy: HomeserverProxy | null;
 	registerUser(name: string): Promise<TestMatrixUser>;
 	// Registers the Matrix account of an internal user of the options.
 	registerInternalUser(name: string): Promise<InternalUser>;
@@ -82,10 +87,12 @@ export async function startStack(options: StackOptions = {}): Promise<Stack> {
 		await runRegistrationCli(registrationEnv),
 		options.maxUploadSize === undefined ? {} : { maxUploadSize: options.maxUploadSize }
 	);
+	const homeserverProxy =
+		options.homeserverProxy === true ? await startHomeserverProxy(synapse.url) : null;
 	const env = {
 		...registrationEnv,
 		DATABASE_URL: await createDatabase(inject('postgresAdminUrl')),
-		HOMESERVER_URL: synapse.url,
+		HOMESERVER_URL: homeserverProxy?.url ?? synapse.url,
 		HTTP_HOST: BRIDGE_HOST,
 		LOG_LEVEL: 'debug',
 		...makeTeamsEnv(teams),
@@ -110,6 +117,7 @@ export async function startStack(options: StackOptions = {}): Promise<Stack> {
 		logGuard,
 		teams,
 		simulator: new SimulatorControl(bridge.simulatorUrl),
+		homeserverProxy,
 		registerUser: (name) => TestMatrixUser.register(synapse.url, name),
 		registerInternalUser: async (name) => {
 			const entry = teams.allowlist.find((candidate) => candidate.name === name);
@@ -135,6 +143,7 @@ export async function startStack(options: StackOptions = {}): Promise<Stack> {
 		findLogViolations: () => bridges.flatMap((running) => logGuard.findViolations(running.process)),
 		stop: async () => {
 			const exitCodes = await Promise.all(bridges.map((running) => running.process.stop()));
+			await homeserverProxy?.close();
 			await synapse.remove();
 			if (exitCodes.some((code) => code !== 0)) {
 				throw new Error(`A bridge stopped with an exit code other than 0: ${exitCodes.join(', ')}`);
