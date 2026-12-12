@@ -2,33 +2,54 @@ import { createServer, request, type IncomingMessage, type ServerResponse } from
 import type { AddressInfo } from 'node:net';
 
 const UPLOAD_PATH = '/_matrix/media/v3/upload';
+const DOWNLOAD_PATH = '/_matrix/client/v1/media/download/';
 
 // What the bridge's media uploads meet on their way to the homeserver: nothing, the server error a
 // homeserver whose media store fails answers, no answer at all, as from a homeserver that is down,
 // or an answer that never comes, as from a homeserver that hangs.
 export type UploadFault = 'none' | 'server_error' | 'no_answer' | 'stall';
 
-// Stands between the bridge and the homeserver, passing every request on but the uploads a fault
-// befalls. Synapse never calls it: it reaches the bridge directly.
+// What the bridge's media downloads meet: nothing, a server error, no answer at all, or a wait
+// until the test releases them, for it to act in between.
+export type DownloadFault = 'none' | 'server_error' | 'no_answer' | 'held';
+
+// Stands between the bridge and the homeserver, passing every request on but the uploads and the
+// downloads a fault befalls. Synapse never calls it: it reaches the bridge directly.
 export interface HomeserverProxy {
 	readonly url: string;
 	setUploadFault(fault: UploadFault): void;
+	setDownloadFault(fault: DownloadFault): void;
 	// The uploads a fault befell so far.
 	countFaultedUploads(): number;
+	countHeldDownloads(): number;
+	// Passes the held downloads on to the homeserver.
+	releaseDownloads(): void;
 	close(): Promise<void>;
 }
 
 export async function startHomeserverProxy(homeserverUrl: string): Promise<HomeserverProxy> {
 	const target = new URL(homeserverUrl);
-	let fault: UploadFault = 'none';
-	let faulted = 0;
+	let uploadFault: UploadFault = 'none';
+	let downloadFault: DownloadFault = 'none';
+	let faultedUploads = 0;
+	const heldDownloads: (() => void)[] = [];
+	const findFault = (incoming: IncomingMessage): UploadFault | DownloadFault => {
+		const path = incoming.url ?? '';
+		if (incoming.method === 'POST' && path.startsWith(UPLOAD_PATH)) return uploadFault;
+		if (incoming.method === 'GET' && path.startsWith(DOWNLOAD_PATH)) return downloadFault;
+		return 'none';
+	};
 	const server = createServer((incoming, outgoing) => {
-		const isUpload = incoming.method === 'POST' && (incoming.url ?? '').startsWith(UPLOAD_PATH);
-		if (!isUpload || fault === 'none') {
+		const fault = findFault(incoming);
+		if (fault === 'none') {
 			forward(target, incoming, outgoing);
 			return;
 		}
-		faulted += 1;
+		if (fault === 'held') {
+			heldDownloads.push(() => forward(target, incoming, outgoing));
+			return;
+		}
+		if (incoming.method === 'POST') faultedUploads += 1;
 		if (fault === 'no_answer') {
 			incoming.socket.destroy();
 			return;
@@ -46,9 +67,16 @@ export async function startHomeserverProxy(homeserverUrl: string): Promise<Homes
 	return {
 		url: `http://127.0.0.1:${port}`,
 		setUploadFault: (next) => {
-			fault = next;
+			uploadFault = next;
 		},
-		countFaultedUploads: () => faulted,
+		setDownloadFault: (next) => {
+			downloadFault = next;
+		},
+		countFaultedUploads: () => faultedUploads,
+		countHeldDownloads: () => heldDownloads.length,
+		releaseDownloads: () => {
+			for (const pass of heldDownloads.splice(0)) pass();
+		},
 		close: () =>
 			new Promise<void>((resolve, reject) => {
 				server.closeAllConnections();

@@ -11,9 +11,10 @@ The homeserver pushes its transactions to `PUT /_matrix/app/v1/transactions/{txn
 | `m.room.member` with membership `invite`, for the bridge bot | The invite is marked `is_direct` and comes from a user of the bridge's homeserver | Records the direct chat with its user, and joins the room |
 | | Otherwise | Leaves the room |
 | `m.room.message` with msgtype `m.text` | In a direct chat recorded with its sender | Answers with a notice; `chat <email>` may store a chat request instead, which the chat request worker answers |
-| `m.room.message` with msgtype `m.text` or `m.emote` | In a portal room | Queues it for its Teams chat, keyed by its event id |
+| `m.room.message` with msgtype `m.text`, `m.emote`, `m.image`, `m.file`, `m.video` or `m.audio` | In a portal room | Queues it for its Teams chat, keyed by its event id |
 | `m.reaction` with an `m.annotation` | In a portal room | Queues it for its Teams chat, as a reaction, with the event it annotates |
 | `m.room.redaction` | In a portal room, of a reaction the queue holds | Queues it, as the taking back of that reaction, after it in the chat's order; `redacts` is read from the content, or from the top of the event before room version 11 |
+| | Of an event of the same room that has a file URL | Deletes the file URL, which answers the `404` page from then on |
 
 Every other event is counted as ignored, and so is an edit, a message with an `m.replace` relation, until #11. The text of a message stays in memory while its transaction is applied, and while the send queue sends it: it is neither stored nor logged.
 
@@ -47,4 +48,5 @@ The inbox worker, the send queue and the chat request worker make the ghosts' ca
 | `PUT /_matrix/client/v3/rooms/{roomId}/send/m.reaction/{txnId}` with an `m.annotation` of the message's event and the emoji as key | A Teams user's reaction the portal room does not show yet, by the ghost of the user who reacted, with a transaction id derived from the Teams chat and message, the user, the key and when Teams says it was set |
 | `GET /_matrix/client/v1/rooms/{roomId}/relations/{eventId}/m.annotation/m.reaction` | The homeserver refused that reaction as `M_DUPLICATE_ANNOTATION`: the ghost's reaction with the key is found among the event's annotations |
 | `PUT /_matrix/client/v3/rooms/{roomId}/redact/{eventId}/{txnId}` | A reaction the portal room shows that Teams no longer lists, by the ghost that set it |
-| `GET /_matrix/client/v3/rooms/{roomId}/event/{eventId}` | The send queue sends a queued message or reaction: it reads the event again, as the ghost of the chat's other member, who is in the portal room |
+| `GET /_matrix/client/v3/rooms/{roomId}/event/{eventId}` | The send queue sends a queued message or reaction: it reads the event again, as the ghost of the chat's other member, who is in the portal room, or as the bridge bot in a group's; once more after it saved a file URL for it, to delete the URL if the event was redacted meanwhile |
+| `GET /_matrix/client/v1/media/download/{serverName}/{mediaId}` | The send queue sends an image of a portal room's event, read up to 3 MB; a file URL opens, its media streamed to the reader. A `404` or `410` ends the file URL's opening with the `404` page, any other failure with the `503` page |

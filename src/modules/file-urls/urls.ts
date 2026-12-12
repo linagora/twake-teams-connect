@@ -1,3 +1,5 @@
+import { eq } from 'drizzle-orm';
+
 import { hashToken, makeRandomToken } from '../../infra/crypto.js';
 import type { DatabaseHandle } from '../../infra/db.js';
 import { makeUrlUnder } from '../../infra/url.js';
@@ -53,6 +55,10 @@ export async function saveFileUrl(
 	if (saved === undefined) throw new Error('The file URL was not saved');
 	const url = makeUrlUnder(settings.publicUrl, `files/${secret}`).href;
 	return { id: saved.id, url, expiresAt: stored.expiresAt };
+}
+
+export async function deleteFileUrl(database: DatabaseHandle, id: string): Promise<void> {
+	await database.db.delete(fileUrls).where(eq(fileUrls.id, id));
 }
 
 // What the Teams message says of a file after its name: its size, when the event gives one, and

@@ -189,6 +189,12 @@ export function useStack(options: StackOptions = {}): () => Stack {
 	};
 }
 
+// The proxy between the bridge and the homeserver of a stack whose options ask for one.
+export function getHomeserverProxy(running: Stack): HomeserverProxy {
+	if (running.homeserverProxy === null) throw new Error('The stack has no homeserver proxy');
+	return running.homeserverProxy;
+}
+
 // Plays the homeserver: sends a transaction to the bridge with the given token, if any.
 export async function putTransaction(
 	httpUrl: string,

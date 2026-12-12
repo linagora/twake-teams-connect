@@ -1,6 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
 
-import type { HomeserverProxy } from './harness/homeserver-proxy.js';
 import { hideIssuedTokens } from './harness/linking.js';
 import { waitForLogLine } from './harness/log-lines.js';
 import { PNG } from './harness/media.js';
@@ -10,7 +9,7 @@ import {
 	waitForContents,
 	waitForNotices
 } from './harness/portal-rooms.js';
-import { useStack, type Stack } from './harness/stack.js';
+import { getHomeserverProxy, useStack } from './harness/stack.js';
 import { waitUntil } from './harness/wait.js';
 
 const PDF = Buffer.from('%PDF-1.4\n% A file a Teams user attached.\n%%EOF\n');
@@ -30,12 +29,12 @@ describe('media uploads the homeserver keeps failing', () => {
 	// and a fault a test left behind befalls no later test.
 	afterEach(async () => {
 		await hideIssuedTokens(stack());
-		findProxy(stack()).setUploadFault('none');
+		getHomeserverProxy(stack()).setUploadFault('none');
 	});
 
 	it("leave out an image whose upload the homeserver answers with a server error once the retry bounds are reached, tell it in the notice, and let the chat's next message follow", async () => {
 		const { guest, teamsUser, chat } = await startChat(stack(), 'olga', 'Grace');
-		const proxy = findProxy(stack());
+		const proxy = getHomeserverProxy(stack());
 		proxy.setUploadFault('server_error');
 		const faulted = proxy.countFaultedUploads();
 
@@ -65,7 +64,7 @@ describe('media uploads the homeserver keeps failing', () => {
 	it('leave out a file whose upload the homeserver answers with a server error once the retry bounds are reached, and name it in the notice', async () => {
 		const { guest, teamsUser, chat } = await startChat(stack(), 'paul', 'Hedy');
 		await stack().simulator.setFileConsent(stack().teams.partner.id, true);
-		const proxy = findProxy(stack());
+		const proxy = getHomeserverProxy(stack());
 		proxy.setUploadFault('server_error');
 		// The file's name is a canary: logs and the database never hold it.
 		const name = `Rapport ${stack().logGuard.makeCanary()}.pdf`;
@@ -97,7 +96,7 @@ describe('media uploads the homeserver keeps failing', () => {
 
 	it('hold back an image whose upload the homeserver does not answer past the retry bounds, and show it once the homeserver answers', async () => {
 		const { guest, teamsUser, chat } = await startChat(stack(), 'quinn', 'Ines');
-		const proxy = findProxy(stack());
+		const proxy = getHomeserverProxy(stack());
 		proxy.setUploadFault('no_answer');
 		const faulted = proxy.countFaultedUploads();
 
@@ -117,8 +116,3 @@ describe('media uploads the homeserver keeps failing', () => {
 		expect(await guest.user.matrix.fetchNotices(room.roomId, stack().botUserId)).toEqual([]);
 	});
 });
-
-function findProxy(running: Stack): HomeserverProxy {
-	if (running.homeserverProxy === null) throw new Error('The stack has no homeserver proxy');
-	return running.homeserverProxy;
-}

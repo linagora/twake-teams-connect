@@ -16,6 +16,8 @@ import { BridgeBotRooms } from './modules/bridging/bot-rooms.js';
 import { GhostDirectory } from './modules/bridging/ghosts.js';
 import { makeChatRequestWorker } from './modules/chat-request/worker.js';
 import { registerFileUrlRoutes } from './modules/file-urls/endpoint.js';
+import { makeFileUrlHandler } from './modules/file-urls/handlers.js';
+import { makeFileUrlPurge } from './modules/file-urls/purge.js';
 import { makeNotificationUrls, registerNotificationRoutes } from './modules/inbox/endpoint.js';
 import { makeInboxWorker } from './modules/inbox/worker.js';
 import { makeAllowlist } from './modules/link/allowlist.js';
@@ -86,6 +88,12 @@ async function start(config: Config, logger: Logger): Promise<void> {
 		...bridgingDeps,
 		onNoticeQueued: () => relay.wake()
 	});
+	const fileUrlPurge = makeFileUrlPurge({
+		database,
+		logger,
+		lifetimeMs: config.fileUrlLifetimeMs,
+		stuckAfterMs
+	});
 	registerReadGauge(metrics.registry, {
 		name: 'teams_connect_send_queue_pending',
 		help: 'Messages waiting in the send queue, read at each scrape',
@@ -107,7 +115,8 @@ async function start(config: Config, logger: Logger): Promise<void> {
 			!subscriptionManager.isStuck() &&
 			!inboxWorker.isStuck() &&
 			!sendQueueWorker.isStuck() &&
-			!chatRequestWorker.isStuck(),
+			!chatRequestWorker.isStuck() &&
+			!fileUrlPurge.isStuck(),
 		checkReadiness: makeReadinessCheck(
 			{
 				database: () => database.isAnswering(),
@@ -146,11 +155,12 @@ async function start(config: Config, logger: Logger): Promise<void> {
 					deleteEndedSubscriptions: (ended) => deleteEndedSubscriptions(subscriptionCalls, ended)
 				})
 			}),
-			makeSendQueueHandler(logger)
+			makeSendQueueHandler(logger),
+			makeFileUrlHandler(logger)
 		],
 		onApplied: wakeWorkers
 	});
-	registerFileUrlRoutes(app, { database, gateway, logger });
+	registerFileUrlRoutes(app, { database, gateway, logger, metrics });
 	registerNotificationRoutes(app, {
 		database,
 		secretBox,
@@ -175,6 +185,7 @@ async function start(config: Config, logger: Logger): Promise<void> {
 	inboxWorker.start();
 	sendQueueWorker.start();
 	chatRequestWorker.start();
+	fileUrlPurge.start();
 	installShutdown({
 		logger,
 		deadlineMs: config.shutdownDeadlineMs,
@@ -187,6 +198,7 @@ async function start(config: Config, logger: Logger): Promise<void> {
 			{ name: 'inbox worker', run: () => inboxWorker.stop() },
 			{ name: 'send queue', run: () => sendQueueWorker.stop() },
 			{ name: 'chat requests', run: () => chatRequestWorker.stop() },
+			{ name: 'file URL purge', run: () => fileUrlPurge.stop() },
 			{ name: 'http', run: async () => await app.close() },
 			...product.shutdownSteps,
 			{ name: 'metrics', run: async () => await metricsServer.close() },

@@ -11,7 +11,11 @@ import {
 	type MessageText,
 	type OutgoingChange
 } from '../../homeserver/events.js';
-import { makeFailureIds, type HomeserverGateway } from '../../homeserver/gateway.js';
+import {
+	makeFailureIds,
+	type HomeserverFailure,
+	type HomeserverGateway
+} from '../../homeserver/gateway.js';
 import { enqueueHomeserverAction, type HomeserverAction } from '../../homeserver/outbox.js';
 import { withAdvisoryLock, type DatabaseHandle } from '../../infra/db.js';
 import { reportError, type LogIds } from '../../infra/errors.js';
@@ -42,7 +46,12 @@ import {
 	saveSentReaction
 } from '../bridging/message-map.js';
 import { findEmoji } from '../bridging/reactions.js';
-import { describeServedFile, saveFileUrl, type FileUrlSettings } from '../file-urls/urls.js';
+import {
+	deleteFileUrl,
+	describeServedFile,
+	saveFileUrl,
+	type FileUrlSettings
+} from '../file-urls/urls.js';
 import {
 	computeNextAttempt,
 	countRateLimited,
@@ -87,6 +96,12 @@ interface SendEntry {
 	readonly sender: string;
 	readonly attempts: number;
 	readonly queuedAt: Date;
+}
+
+// An entry, with the account that reads its event from the homeserver: the ghost of a 1:1's other
+// member, or the bridge bot, null, in a group's portal room.
+interface EventReader extends SendEntry {
+	readonly ghostUserId: string | null;
 }
 
 // unknown: the message may be in the chat.
@@ -537,18 +552,14 @@ async function fetchMessageToSend(
 	ids: LogIds
 ): Promise<Preparation> {
 	const read = await deps.gateway.fetchEvent(ghostUserId, entry.roomId, entry.eventId);
-	if (!read.ok) {
-		const failureIds = makeFailureIds(read.failure, ids);
-		return read.failure.kind === 'transient'
-			? makePostponed({ reason: 'event read failed', call: null }, failureIds)
-			: makeNotSent('failed', 'event read failed', failureIds);
-	}
+	if (!read.ok) return makeEventReadFailure(read.failure, ids);
 	if (entry.kind !== 'message') {
 		return fetchReactionToSend(deps, entry, link, findOutgoingChange(read.value), ids);
 	}
 	const message = findOutgoingMessage(read.value);
-	if (message?.kind === 'image') return fetchImageToSend(deps, entry, link, message, ids);
-	if (message?.kind === 'file') return fetchFileToSend(deps, entry, link, message, ids);
+	const reader = { ...entry, ghostUserId };
+	if (message?.kind === 'image') return fetchImageToSend(deps, reader, link, message, ids);
+	if (message?.kind === 'file') return fetchFileToSend(deps, reader, link, message, ids);
 	const text = message === null ? '' : computeTeamsText(message);
 	// The message was redacted since it was queued, or it is a reply that only quotes: no notice.
 	if (message === null || text === '') {
@@ -622,7 +633,7 @@ async function fetchReactionToSend(
 // size or that limit.
 async function fetchImageToSend(
 	deps: SendQueueWorkerDeps,
-	entry: SendEntry,
+	entry: EventReader,
 	link: Pick<ReadySend, 'linkId' | 'access'>,
 	image: MatrixImage,
 	ids: LogIds
@@ -655,7 +666,7 @@ async function fetchImageToSend(
 // service's token as an image is, for an event of a portal room only (ADR 0008).
 async function fetchFileToSend(
 	deps: SendQueueWorkerDeps,
-	entry: SendEntry,
+	entry: EventReader,
 	link: Pick<ReadySend, 'linkId' | 'access'>,
 	file: MatrixMedia,
 	ids: LogIds
@@ -665,6 +676,16 @@ async function fetchFileToSend(
 		roomId: entry.roomId,
 		contentUri: file.contentUri
 	});
+	// The redaction of the event deletes its URL when it reaches the transactions endpoint, which
+	// found none if it came between the event's read and the URL's save: the event is read again,
+	// and a URL saved for a redacted one deleted. A redaction this read does not show yet comes to
+	// the endpoint once the URL is saved.
+	const reread = await deps.gateway.fetchEvent(entry.ghostUserId, entry.roomId, entry.eventId);
+	if (!reread.ok) return makeEventReadFailure(reread.failure, ids);
+	if (findOutgoingMessage(reread.value) === null) {
+		await deleteFileUrl(deps.database, saved.id);
+		return makeQuietEnd('redacted meanwhile', { ...ids, fileUrlId: saved.id });
+	}
 	const served: ServedFile = {
 		name: file.name,
 		url: saved.url,
@@ -850,4 +871,11 @@ function makeNotSent(outcome: NotSentOutcome, reason: string, ids: LogIds): Prep
 
 function makePostponed(cause: TemporaryFailure, ids: LogIds): Preparation {
 	return { kind: 'postponed', cause, ids };
+}
+
+function makeEventReadFailure(failure: HomeserverFailure, ids: LogIds): Preparation {
+	const failureIds = makeFailureIds(failure, ids);
+	return failure.kind === 'transient'
+		? makePostponed({ reason: 'event read failed', call: null }, failureIds)
+		: makeNotSent('failed', 'event read failed', failureIds);
 }
