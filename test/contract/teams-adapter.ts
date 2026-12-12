@@ -15,6 +15,7 @@ import {
 	type ResolvedIdentity,
 	type SubscriptionRequest,
 	type TeamsAdapter,
+	type TeamsMessage,
 	type TeamsUserType
 } from '../../src/product/port.js';
 import type { CallingOperation, ScriptedFault } from '../../src/product/simulator/microsoft.js';
@@ -387,6 +388,27 @@ export function describeTeamsAdapterContract(
 				}
 			]);
 			expect(read.reactions[0]?.createdAt.getTime()).toBeGreaterThan(before);
+		});
+
+		it("sets the link's account's reaction on a message of a 1:1 chat, then takes it back", async () => {
+			const { adapter, guest } = current();
+			const { link, access } = await fetchLinkedAccess(guest);
+			const chat = await current().makeOneOnOneChat(link, guest.type);
+			const readReactions = async (): Promise<TeamsMessage['reactions']> =>
+				expectSuccess(await adapter.readMessage(access, chat.chatId, chat.messageId)).reactions;
+
+			expect(await adapter.setReaction(access, chat.chatId, chat.messageId, '👍')).toEqual({
+				ok: true,
+				value: null
+			});
+			await expect.poll(readReactions, LIST_POLL).toMatchObject([{ reactionType: '👍' }]);
+			expect((await readReactions())[0]?.user).toEqual(link);
+
+			expect(await adapter.unsetReaction(access, chat.chatId, chat.messageId, '👍')).toEqual({
+				ok: true,
+				value: null
+			});
+			await expect.poll(readReactions, LIST_POLL).toEqual([]);
 		});
 
 		it('reads an image a Teams user pasted in a message: its id and size from the message, then its bytes and type', async () => {
@@ -899,6 +921,14 @@ export function describeTeamsAdapterContract(
 				failure: 'UNSUPPORTED'
 			});
 			expect(await adapter.sendReply(access, 'any', 'any', 'Bonjour')).toEqual({
+				ok: false,
+				failure: 'UNSUPPORTED'
+			});
+			expect(await adapter.setReaction(access, 'any', 'any', '👍')).toEqual({
+				ok: false,
+				failure: 'UNSUPPORTED'
+			});
+			expect(await adapter.unsetReaction(access, 'any', 'any', '👍')).toEqual({
 				ok: false,
 				failure: 'UNSUPPORTED'
 			});

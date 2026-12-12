@@ -57,19 +57,22 @@ const LEGACY_REACTIONS: ReadonlyMap<string, string> = new Map([
 	['angry', '😡']
 ]);
 
-const EMOJI_PRESENTATION_SELECTOR = '️';
+const EMOJI_PRESENTATION_SELECTOR = String.fromCodePoint(0xfe0f);
 // A whole fully qualified emoji, a sequence included; the v flag gives the property of strings.
 const RGI_EMOJI = new RegExp('^\\p{RGI_Emoji}$', 'v');
 
 // The key of the m.reaction a Teams reaction becomes: its emoji, or for a legacy type the table's;
-// null for a custom reaction, or a type that is not one whole emoji. A lone emoji with a text
-// presentation too gets the presentation selector first: "it should include the unicode emoji
-// presentation selector (️) for codepoints which allow it" (Matrix specification v1.19,
-// Reactions, read 2026-12-07: the note, C.3).
+// null for a custom reaction, or a type that is not one whole emoji.
 function computeReactionKey(reactionType: string): string | null {
-	const legacy = LEGACY_REACTIONS.get(reactionType);
-	if (legacy !== undefined) return legacy;
-	const codePoints = [...reactionType];
+	return LEGACY_REACTIONS.get(reactionType) ?? findEmoji(reactionType);
+}
+
+// The text as one whole fully qualified emoji, or null when it is not one. A lone emoji with a text
+// presentation too gets the presentation selector first: "it should include the unicode emoji
+// presentation selector ([U+FE0F]) for codepoints which allow it" (Matrix specification v1.19,
+// Reactions, read 2026-12-07: docs/research/2026-12-07-beyond-plain-text.md, C.3).
+export function findEmoji(text: string): string | null {
+	const codePoints = [...text];
 	const [only] = codePoints;
 	const qualified =
 		codePoints.length === 1 &&
@@ -77,7 +80,7 @@ function computeReactionKey(reactionType: string): string | null {
 		/\p{Emoji}/u.test(only) &&
 		!/\p{Emoji_Presentation}/u.test(only)
 			? `${only}${EMOJI_PRESENTATION_SELECTOR}`
-			: reactionType;
+			: text;
 	return RGI_EMOJI.test(qualified) ? qualified : null;
 }
 

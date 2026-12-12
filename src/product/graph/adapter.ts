@@ -353,6 +353,10 @@ export function makeGraphAdapter(deps: MicrosoftDeps): TeamsAdapter {
 			);
 			return sent.ok ? { ok: true, value: { id: sent.value.id } } : toSendFailure(sent.failure);
 		},
+		setReaction: (access, chatId, messageId, reactionType) =>
+			changeReaction(deps, 'setReaction', access, { chatId, messageId, reactionType }),
+		unsetReaction: (access, chatId, messageId, reactionType) =>
+			changeReaction(deps, 'unsetReaction', access, { chatId, messageId, reactionType }),
 		createSubscription: async (access, request) =>
 			toSubscriptionResult(
 				await fetchGraph(
@@ -570,6 +574,39 @@ function normalizeMessage(
 		})),
 		createdAt: createdDateTime
 	};
+}
+
+// A reaction of the link's account to a message of the chat.
+interface ReactionChange {
+	readonly chatId: string;
+	readonly messageId: string;
+	readonly reactionType: string;
+}
+
+// setReaction and unsetReaction take "the reactionType as unicode" and answer 204 No Content, under
+// the permissions "Chat.ReadWrite, ChatMessage.Send" (chatMessage: setReaction and unsetReaction,
+// updated 2024-11-27 and 2024-11-23, read 2026-12-07: docs/research/2026-12-07-beyond-plain-text.md,
+// B.3), which run R17 checks with ChatMessage.Send alone. Setting a reaction again leaves one, and
+// taking back one that is gone leaves none (INFERENCE): a call whose answer was lost may be made
+// again, so its failures read as a read's do, not as a send's.
+async function changeReaction(
+	deps: MicrosoftDeps,
+	operation: 'setReaction' | 'unsetReaction',
+	access: LinkAccess,
+	{ chatId, messageId, reactionType }: ReactionChange
+): Promise<AdapterResult<null>> {
+	const changed = await fetchGraph(
+		deps,
+		operation,
+		access.accessToken,
+		{
+			method: 'POST',
+			path: `/chats/${encodeURIComponent(chatId)}/messages/${encodeURIComponent(messageId)}/${operation}`,
+			body: { reactionType }
+		},
+		z.unknown()
+	);
+	return changed.ok ? { ok: true, value: null } : toAdapterFailure(changed.failure);
 }
 
 function toChatMember(member: z.output<typeof memberSchema>): ChatMember[] {

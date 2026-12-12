@@ -8,13 +8,15 @@ export const roomEventSchema = z.object({
 	event_id: z.string(),
 	sender: z.string(),
 	state_key: z.string().optional(),
-	content: z.record(z.string(), z.unknown())
+	content: z.record(z.string(), z.unknown()),
+	// A redaction's event, at the top of the event before room version 11.
+	redacts: z.string().optional()
 });
 
 export type RoomEvent = z.infer<typeof roomEventSchema>;
 
 // What a room event carries, whoever sent it.
-export type EventContent = Pick<RoomEvent, 'type' | 'content'>;
+export type EventContent = Pick<RoomEvent, 'type' | 'content' | 'redacts'>;
 
 export interface RoomEventIds {
 	readonly roomId: string;
@@ -63,7 +65,28 @@ export interface ImageEvent extends RoomEventIds, MatrixImage {}
 // What a Matrix user writes that the bridge carries to Teams.
 export type OutgoingMessage = MessageText | MatrixImage;
 
-export type InboundEvent = InviteEvent | TextEvent | EmoteEvent | ImageEvent;
+// A reaction a Matrix user sets on an event: the event it annotates and its key.
+export interface MatrixReaction {
+	readonly kind: 'reaction';
+	readonly relatesTo: string;
+	readonly key: string;
+}
+
+// A redaction: the event it takes back, such as a reaction.
+export interface MatrixRedaction {
+	readonly kind: 'redaction';
+	readonly redacts: string;
+}
+
+// What a Matrix user changes of an event that the bridge may carry to Teams.
+export type OutgoingChange = MatrixReaction | MatrixRedaction;
+
+export interface ReactionEvent extends RoomEventIds, MatrixReaction {}
+
+export interface RedactionEvent extends RoomEventIds, MatrixRedaction {}
+
+export type InboundEvent =
+	InviteEvent | TextEvent | EmoteEvent | ImageEvent | ReactionEvent | RedactionEvent;
 
 export interface ParsedTransaction {
 	readonly events: readonly InboundEvent[];
@@ -101,9 +124,32 @@ function toInboundEvent(event: RoomEvent): InboundEvent | null {
 			isDirect: event.content['is_direct'] === true
 		};
 	}
-	const message = findOutgoingMessage(event);
+	const message = findOutgoingMessage(event) ?? findOutgoingChange(event);
 	return message === null ? null : { ...ids, ...message };
 }
+
+// A reaction annotates its event with its key, an m.annotation (Matrix specification v1.19,
+// Reactions, read 2026-12-07: docs/research/2026-12-07-beyond-plain-text.md, C.3). A redaction
+// names its event in its content from room version 11 and at the top of the event before; the
+// homeserver adds each to the other room versions' events ("Client should look for the redacts key
+// under content", room version 11, matrix-org/matrix-spec, read 2026-12-07).
+export function findOutgoingChange(event: EventContent): OutgoingChange | null {
+	if (event.type === 'm.reaction') {
+		const parsed = annotationSchema.safeParse(event.content['m.relates_to']);
+		if (!parsed.success) return null;
+		return { kind: 'reaction', relatesTo: parsed.data.event_id, key: parsed.data.key };
+	}
+	if (event.type !== 'm.room.redaction') return null;
+	const inContent = event.content['redacts'];
+	const redacts = typeof inContent === 'string' ? inContent : event.redacts;
+	return redacts === undefined ? null : { kind: 'redaction', redacts };
+}
+
+const annotationSchema = z.object({
+	rel_type: z.literal('m.annotation'),
+	event_id: z.string(),
+	key: z.string()
+});
 
 // A text message, an emote or an image, other than an edit.
 export function findOutgoingMessage(event: EventContent): OutgoingMessage | null {

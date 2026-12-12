@@ -214,6 +214,20 @@ export function makeSimulatorAdapter(options: SimulatorAdapterOptions): TeamsAda
 					)
 				)
 			),
+		setReaction: (access, chatId, messageId, reactionType) =>
+			ifCapable(access, 'sendMessage', () =>
+				callMicrosoft('setReaction', toAdapterFailure, async () =>
+					toNothing(await chats.setReactionAs(access.accessToken, chatId, messageId, reactionType))
+				)
+			),
+		unsetReaction: (access, chatId, messageId, reactionType) =>
+			ifCapable(access, 'sendMessage', () =>
+				callMicrosoft('unsetReaction', toAdapterFailure, async () =>
+					toNothing(
+						await chats.unsetReactionAs(access.accessToken, chatId, messageId, reactionType)
+					)
+				)
+			),
 		createSubscription: (access, request) =>
 			ifCapable(access, 'receiveEvents', () =>
 				callMicrosoft('createSubscription', toAdapterFailure, async () =>
@@ -313,6 +327,12 @@ function makeFaultFailure(fault: Exclude<ScriptedFault, { kind: 'unanswered' }>)
 function toSentMessage(answer: GraphAnswer<SimulatedMessage>): AdapterResult<SentMessage> {
 	if (!('value' in answer)) return toSendFailure(makeStatusFailure(answer.status));
 	return { ok: true, value: { id: answer.value.id } };
+}
+
+// An answer that carries nothing but its status, as setReaction's 204.
+function toNothing(answer: GraphAnswer<null>): AdapterResult<null> {
+	if (!('value' in answer)) return toAdapterFailure(makeStatusFailure(answer.status));
+	return { ok: true, value: null };
 }
 
 function toTeamsMessage(answer: GraphAnswer<SimulatedMessage>): AdapterResult<TeamsMessage> {
