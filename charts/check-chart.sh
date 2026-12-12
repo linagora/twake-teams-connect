@@ -67,6 +67,8 @@ expect 'unset sign-in timeout' "$(env_value SIGN_IN_TIMEOUT_SECONDS)" ''
 expect 'sign-in timeout' "$(env_value SIGN_IN_TIMEOUT_SECONDS --set config.signInTimeoutSeconds=900)" '"900"'
 expect 'unset file URL lifetime' "$(env_value FILE_URL_LIFETIME_SECONDS)" ''
 expect 'file URL lifetime' "$(env_value FILE_URL_LIFETIME_SECONDS --set config.fileUrlLifetimeSeconds=86400)" '"86400"'
+expect 'unset file URLs' "$(env_value FILE_URLS_ENABLED)" ''
+expect 'file URLs off' "$(env_value FILE_URLS_ENABLED --set config.fileUrlsEnabled=false)" '"false"'
 
 # The simulator never runs in a cluster: its control surface hands out tokens.
 expect 'Teams adapter' "$(env_value TEAMS_ADAPTER)" '"graph"'

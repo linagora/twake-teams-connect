@@ -66,7 +66,7 @@ The address the bridge bot sends an internal user for one tenant of their allowl
 _Avoid_: sign-in link, login URL
 
 **File URL**:
-The address the bridge serves for one file an internal user sent in a portal room, which a Teams message carries and which opens the file for whoever has it, until it expires or the file's event is deleted. French: adresse de fichier.
+The address the bridge serves for one file an internal user sent in a portal room, which a Teams message carries and which opens the file for whoever has it while the bridge admin leaves file URLs on, until it expires or the file's event is deleted. French: adresse de fichier.
 _Avoid_: file link, download link
 
 **Bridge bot**:

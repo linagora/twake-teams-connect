@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
 import postgres, { type Sql } from 'postgres';
 
@@ -107,6 +107,27 @@ export async function countFileUrls(url: string, eventId: string): Promise<numbe
 			select count(*)::int as count from file_urls where event_id = ${eventId}
 		`;
 		return row?.count ?? 0;
+	});
+}
+
+export interface FileUrlRecord {
+	readonly secret: string;
+	readonly eventId: string;
+	readonly roomId: string;
+	readonly contentUri: string;
+	readonly expiresAt: Date;
+}
+
+// Stores a file URL as the bridge stores the one it makes, a SHA-256 hash of its secret in
+// base64url, for the tests of a bridge that makes none.
+export async function saveFileUrlRecord(url: string, record: FileUrlRecord): Promise<void> {
+	const secretHash = createHash('sha256').update(record.secret, 'utf8').digest('base64url');
+	await withConnection(url, async (sql) => {
+		await sql`
+			insert into file_urls (secret_hash, event_id, room_id, content_uri, expires_at)
+			values (${secretHash}, ${record.eventId}, ${record.roomId}, ${record.contentUri},
+				${record.expiresAt})
+		`;
 	});
 }
 

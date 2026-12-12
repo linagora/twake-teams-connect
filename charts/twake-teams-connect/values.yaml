@@ -28,6 +28,7 @@ config:
   logLevel: info
   signInTimeoutSeconds: ''
   fileUrlLifetimeSeconds: ''
+  fileUrlsEnabled: ''
   subscriptionLifetimeSeconds: ''
   subscriptionRenewalSeconds: ''
   workerStuckSeconds: ''

@@ -41,6 +41,7 @@ Graph: the simulator's control surface, which hands out tokens, would answer any
   "LOG_LEVEL" $config.logLevel
   "SIGN_IN_TIMEOUT_SECONDS" $config.signInTimeoutSeconds
   "FILE_URL_LIFETIME_SECONDS" $config.fileUrlLifetimeSeconds
+  "FILE_URLS_ENABLED" $config.fileUrlsEnabled
   "SUBSCRIPTION_LIFETIME_SECONDS" $config.subscriptionLifetimeSeconds
   "SUBSCRIPTION_RENEWAL_SECONDS" $config.subscriptionRenewalSeconds
   "WORKER_STUCK_SECONDS" $config.workerStuckSeconds

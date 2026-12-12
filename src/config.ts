@@ -146,6 +146,9 @@ const bridgeSchema = z
 				.max(31 * 24 * 60 * 60)
 				.default(7 * 24 * 60 * 60)
 		),
+		// On by default (ADR 0008); off for an organization that refuses addresses that open for
+		// whoever has them.
+		FILE_URLS_ENABLED: setting(z.stringbool().default(true)),
 		SIMULATOR_PORT: setting(port.default(8090)),
 		SIMULATOR_PUBLIC_URL: setting(httpUrl.default('http://localhost:8090')),
 		// Microsoft keeps a Teams chatMessage subscription between 45 minutes and three days
@@ -261,6 +264,7 @@ export interface Config extends RegistrationSettings {
 	readonly tokenEncryptionKey: Buffer;
 	readonly signInTimeoutMs: number;
 	readonly fileUrlLifetimeMs: number;
+	readonly fileUrlsEnabled: boolean;
 	readonly simulator: SimulatorSettings;
 	readonly subscriptions: SubscriptionSettings;
 	readonly retries: RetrySettings;
@@ -315,6 +319,7 @@ export function loadConfig(env: NodeJS.ProcessEnv): SettingsResult<Config> {
 			tokenEncryptionKey: values.TOKEN_ENCRYPTION_KEY,
 			signInTimeoutMs: values.SIGN_IN_TIMEOUT_SECONDS * 1_000,
 			fileUrlLifetimeMs: values.FILE_URL_LIFETIME_SECONDS * 1_000,
+			fileUrlsEnabled: values.FILE_URLS_ENABLED,
 			simulator: { port: values.SIMULATOR_PORT, publicUrl: values.SIMULATOR_PUBLIC_URL },
 			subscriptions: {
 				lifetimeMs: values.SUBSCRIPTION_LIFETIME_SECONDS * 1_000,
