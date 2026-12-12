@@ -298,3 +298,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: agent (session, #14), to be confirmed by the maintainer
 - Why: #14 names the bot as the creator and asks that every member be the bot, a ghost or a linked internal user of the chat, which a member's invite would break, as the black-box suite saw with the preset's own power levels. In a group, the chat's other members may be linked internal users, who have no ghost, or Teams users whose ghost is not in the room yet, so no ghost reads every event.
 - Scope: the inbox worker's relay and the send queue (#14).
+
+## 2026-12-12, [Architecture] A file sent from Twake Chat reaches Teams as a link the bridge serves
+
+- Decision: A file an internal user sends in a portal room reaches the Teams chat as a link to it, which the bridge serves at an address no one can guess, for a limited time. The bridge uploads nothing to OneDrive or SharePoint and asks no Files permission to send.
+- Decided by: the maintainer, in a session with the agent on 2026-12-12 ("Va pour le lien servi par le pont pour #82"), as the agent recommended, over a file put in the library of a team where the guest account is a member, as R6 did
+- Why: a licence-less guest account has no OneDrive and attaches no file from the Teams client (R7); a file of a team's library reaches a member of the team as a file card (R6), but needs `Files.ReadWrite.All`, which a token of the link then carries even when asked for reading only (R11), a team the guest account belongs to, a share to each chat member outside the team, which no run tried, and, for a member of another tenant, that tenant's external sharing settings (`docs/research/2026-12-06-media-both-ways.md`, results of 2026-12-12, afternoon). A link needs no Microsoft permission and is meant to open for a member of any tenant, at the cost of a link rather than a file card in Teams, and of files the bridge keeps until their links expire.
+- Scope: #82. How long a link lasts, who may open it, and what the Teams message shows are left to #82's design.
