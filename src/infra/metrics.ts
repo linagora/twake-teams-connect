@@ -25,6 +25,9 @@ export interface Metrics {
 	readonly teamsRateLimited: Counter<'operation'>;
 	readonly teamsRetries: Counter<'operation'>;
 	readonly fileUrlOpenings: Counter<'outcome'>;
+	readonly catchUpReads: Counter<'reason' | 'outcome'>;
+	readonly catchUpChatsLeftOut: Counter<'failure'>;
+	readonly caughtUpChanges: Counter<'outcome'>;
 }
 
 export function makeMetrics(): Metrics {
@@ -99,6 +102,24 @@ export function makeMetrics(): Metrics {
 		fileUrlOpenings: new Counter({
 			name: 'teams_connect_file_url_openings_total',
 			help: 'Openings of file URLs, and of any other address under /files, by outcome: served, not_found (unknown, expired, deleted or purged, or any while file URLs are off) or unavailable (the homeserver or the bridge failed)',
+			labelNames: ['outcome'],
+			registers: [registry]
+		}),
+		catchUpReads: new Counter({
+			name: 'teams_connect_catch_ups_total',
+			help: "Catch-up reads of a link's chats, by reason (reconciliation) and outcome: read, once what it read reached the inbox, or postponed, when a call failed and the read waits for its next attempt",
+			labelNames: ['reason', 'outcome'],
+			registers: [registry]
+		}),
+		catchUpChatsLeftOut: new Counter({
+			name: 'teams_connect_catch_up_chats_left_out_total',
+			help: 'Chats a catch-up left out of its read, their messages unread, by the failure Teams answered the listing of their messages with: refused, not_found or unsupported',
+			labelNames: ['failure'],
+			registers: [registry]
+		}),
+		caughtUpChanges: new Counter({
+			name: 'teams_connect_caught_up_total',
+			help: 'Changes of messages a catch-up read, by outcome once the inbox worker handled them, as for change notifications: relayed counts the messages whose notification never came, or came late',
 			labelNames: ['outcome'],
 			registers: [registry]
 		})

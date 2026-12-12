@@ -44,9 +44,11 @@ export interface InboxWorkerDeps extends TeamsToMatrixDeps {
 	readonly retries: RetrySettings;
 }
 
+// A notification, or a change a catch-up read, which comes without a subscription.
 interface InboxEntry {
 	readonly id: number;
 	readonly linkId: string;
+	readonly subscriptionId: string | null;
 	readonly event: string;
 	readonly chatId: string | null;
 	readonly messageId: string | null;
@@ -58,7 +60,8 @@ interface InboxEntry {
 // Takes the notifications from the inbox, each chat's in the order they came: the next one of a
 // chat waits until the one before is handled, so that its messages show in their Teams order. A
 // notification that could not be handled waits for its next attempt, and holds back the rest of
-// its chat meanwhile. Nothing reads Teams but a notification.
+// its chat meanwhile. Teams is read for a notification only, or for a change a catch-up stored as
+// one.
 export function makeInboxWorker(deps: InboxWorkerDeps): Worker {
 	return makeWorker({
 		database: deps.database,
@@ -88,6 +91,7 @@ async function fetchDueChatHeads(deps: InboxWorkerDeps): Promise<InboxEntry[]> {
 		.selectDistinctOn([inbox.chatId], {
 			id: inbox.id,
 			linkId: inbox.linkId,
+			subscriptionId: inbox.subscriptionId,
 			event: inbox.event,
 			chatId: inbox.chatId,
 			messageId: inbox.messageId,
@@ -104,6 +108,7 @@ async function fetchDueChatHeads(deps: InboxWorkerDeps): Promise<InboxEntry[]> {
 		.select({
 			id: heads.id,
 			linkId: heads.linkId,
+			subscriptionId: heads.subscriptionId,
 			event: heads.event,
 			chatId: heads.chatId,
 			messageId: heads.messageId,
@@ -187,7 +192,10 @@ async function finish(
 			.set({ state: outcome === 'failed' ? 'failed' : 'done' })
 			.where(eq(inbox.id, entry.id));
 	});
-	deps.metrics.notifications.inc({ outcome });
+	// What a catch-up read counts apart from what Graph sent.
+	const counted =
+		entry.subscriptionId === null ? deps.metrics.caughtUpChanges : deps.metrics.notifications;
+	counted.inc({ outcome });
 	// A message counts as created, and again when an update first relays it: one that came empty,
 	// then filled with an image, counts unsupported, then relayed. An edit or a deletion is no new
 	// message.

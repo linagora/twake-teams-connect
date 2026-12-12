@@ -4,13 +4,12 @@ import type { RetrySettings, SubscriptionSettings } from '../../config.js';
 import { enqueueHomeserverAction } from '../../homeserver/outbox.js';
 import type { DatabaseHandle } from '../../infra/db.js';
 import { reportError, type LogIds } from '../../infra/errors.js';
-import { computeBackoffMs, makeWorker, type Worker } from '../../infra/worker.js';
+import { makeWorker, type Worker } from '../../infra/worker.js';
 import type { LinkAccess, NotificationUrls, Subscription } from '../../product/port.js';
 import {
-	computeNextAttempt,
+	computeLinkNextAttempt,
 	countRateLimited,
 	countRetry,
-	isTemporary,
 	makeFailedCall,
 	type FailedCall,
 	type TemporaryFailure
@@ -266,45 +265,29 @@ async function saveFailure(
 	deps.logger.info(ids, 'link cannot receive events');
 }
 
-// A call Teams throttled, or that may pass later, goes again after the wait Teams asked for, or a
-// backoff, within the retry bounds counted from its first failure since the last success (#9).
-// Past them, after a refusal, or after an error of the bridge's, the subscription waits for a
-// backoff that grows from one second with its failures since the last success, or for Teams' wait
-// when longer, up to its renewal interval, as long as the link lasts: a link has no other way to
-// receive its messages, and a refusal at a restart of the bridge, such as a notification URL that
-// failed its validation, may pass a second later. An active subscription is tried again before it
-// expires, whatever the wait.
+// A call that may pass later goes again within the retry bounds (#9), then the subscription waits
+// for a backoff up to its renewal interval (retry.ts), as long as the link lasts: a link has no
+// other way to receive its messages, and a refusal at a restart of the bridge, such as a
+// notification URL that failed its validation, may pass a second later. An active subscription is
+// tried again before it expires, whatever the wait.
 async function postpone(
 	deps: SubscriptionManagerDeps,
 	subscription: SubscriptionRow,
 	ids: LogIds,
 	cause: TemporaryFailure
 ): Promise<void> {
-	const { reason, call } = cause;
-	const { renewalMs } = deps.settings;
-	const isRetried = call !== null && isTemporary(call.failure);
-	// A failure that may pass later opens the bounds' window, which only a success closes: a refusal
-	// or an error of the bridge's leaves it as it is, as the inbox does.
-	const start = subscription.teamsFailedAt ?? new Date();
-	const teamsFailedAt = isRetried ? start : subscription.teamsFailedAt;
-	const retryDelayMs = isRetried
-		? computeNextAttempt(deps.retries, subscription.attempts, start, cause).delayMs
-		: null;
-	const attempts = subscription.attempts + 1;
-	let delayMs: number;
-	if (retryDelayMs !== null) {
-		delayMs = retryDelayMs;
-		countRetry(deps.metrics, call);
-	} else {
-		const backoffMs = computeBackoffMs(subscription.attempts, renewalMs);
-		delayMs = Math.min(renewalMs, Math.max(backoffMs, call?.retryAfterMs ?? 0));
-	}
-	delayMs = computeWaitBeforeExpiry(subscription, delayMs);
+	const next = computeLinkNextAttempt(deps.retries, subscription, cause, deps.settings.renewalMs);
+	if (next.isRetried) countRetry(deps.metrics, cause.call);
+	const { attempts, teamsFailedAt } = next;
+	const delayMs = computeWaitBeforeExpiry(subscription, next.delayMs);
 	await deps.database.db
 		.update(subscriptions)
 		.set({ attempts, nextAttemptAt: new Date(Date.now() + delayMs), teamsFailedAt })
 		.where(eq(subscriptions.linkId, subscription.linkId));
-	deps.logger.warn({ ...ids, reason, attempts, delayMs }, 'subscription call postponed');
+	deps.logger.warn(
+		{ ...ids, reason: cause.reason, attempts, delayMs },
+		'subscription call postponed'
+	);
 }
 
 // The wait, cut so that the next attempt comes a minute before the subscription expires, and in
