@@ -102,6 +102,8 @@ describeTeamsAdapterContract('Graph', async () => {
 		withoutFileConsent: null,
 		scriptFaults: null,
 		makeOneOnOneChat: (account, type) => makeOneOnOneChat(writer, account, type),
+		// The run's writer opens group chats with #20, which covers them against Graph.
+		makeGroupChat: null,
 		postAnotherMessage: async (chat) =>
 			postMessage(await writer.fetchAccess(), chat.chatId, `Hello again from ${randomUUID()}`),
 		postImageMessage: async (chat, image) =>
