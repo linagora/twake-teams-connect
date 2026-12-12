@@ -4,8 +4,9 @@ import type { AddressInfo } from 'node:net';
 const UPLOAD_PATH = '/_matrix/media/v3/upload';
 
 // What the bridge's media uploads meet on their way to the homeserver: nothing, the server error a
-// homeserver whose media store fails answers, or no answer at all, as from a homeserver that is down.
-export type UploadFault = 'none' | 'server_error' | 'no_answer';
+// homeserver whose media store fails answers, no answer at all, as from a homeserver that is down,
+// or an answer that never comes, as from a homeserver that hangs.
+export type UploadFault = 'none' | 'server_error' | 'no_answer' | 'stall';
 
 // Stands between the bridge and the homeserver, passing every request on but the uploads a fault
 // befalls. Synapse never calls it: it reaches the bridge directly.
@@ -33,6 +34,8 @@ export async function startHomeserverProxy(homeserverUrl: string): Promise<Homes
 			return;
 		}
 		incoming.resume();
+		// The request stays open until the bridge gives up on it or the proxy closes.
+		if (fault === 'stall') return;
 		incoming.on('end', () => {
 			outgoing.writeHead(500, { 'content-type': 'application/json' });
 			outgoing.end(JSON.stringify({ errcode: 'M_UNKNOWN', error: 'Internal server error' }));

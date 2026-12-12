@@ -14,7 +14,7 @@ export interface ShutdownOptions {
 }
 
 // On SIGTERM or SIGINT, readiness turns false, then each step runs in order. A deadline forces
-// exit 1 when a step hangs.
+// exit 1 when a step hangs, and names that step.
 export function installShutdown(options: ShutdownOptions): void {
 	let started = false;
 	const shutdown = async (signal: NodeJS.Signals): Promise<void> => {
@@ -23,12 +23,17 @@ export function installShutdown(options: ShutdownOptions): void {
 		const { logger } = options;
 		logger.info({ signal }, 'bridge stopping');
 		options.onStart();
+		let runningStep: string | null = null;
 		const deadline = setTimeout(() => {
-			logger.error({ deadlineMs: options.deadlineMs }, 'shutdown deadline passed');
+			logger.error(
+				{ deadlineMs: options.deadlineMs, step: runningStep },
+				'shutdown deadline passed'
+			);
 			process.exit(1);
 		}, options.deadlineMs);
 		let exitCode = 0;
 		for (const step of options.steps) {
+			runningStep = step.name;
 			try {
 				await step.run();
 			} catch (error: unknown) {
