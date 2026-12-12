@@ -161,23 +161,43 @@ export function findOutgoingMessage(event: EventContent): OutgoingMessage | null
 
 // An encrypted image names its file in `file` rather than `url`: portal rooms stay unencrypted.
 function findImage(content: Readonly<Record<string, unknown>>): MatrixImage | null {
-	const url = content['url'];
-	if (typeof url !== 'string' || !url.startsWith('mxc://')) return null;
-	const body = typeof content['body'] === 'string' ? content['body'] : '';
-	const fileName = content['filename'];
-	const info = imageInfoSchema.safeParse(content['info']);
+	const media = findMedia(content);
+	if (media === null) return null;
+	const info = mediaInfoSchema.safeParse(content['info']);
 	return {
 		kind: 'image',
-		contentUri: url,
+		contentUri: media.contentUri,
 		mimetype: info.success ? (info.data.mimetype ?? null) : null,
 		size: info.success ? (info.data.size ?? null) : null,
-		caption: typeof fileName === 'string' && fileName !== body ? body : '',
+		caption: media.caption,
 		inReplyTo: findInReplyTo(content)
 	};
 }
 
-// What an image's info gives the bridge; a field of another type reads as absent.
-const imageInfoSchema = z.object({
+// What a media event names: its content, its body, its filename when it gives one, and the
+// caption its body is when the filename differs from it.
+interface MediaContent {
+	readonly contentUri: string;
+	readonly body: string;
+	readonly fileName: string | null;
+	readonly caption: string;
+}
+
+function findMedia(content: Readonly<Record<string, unknown>>): MediaContent | null {
+	const url = content['url'];
+	if (typeof url !== 'string' || !url.startsWith('mxc://')) return null;
+	const body = typeof content['body'] === 'string' ? content['body'] : '';
+	const fileName = typeof content['filename'] === 'string' ? content['filename'] : null;
+	return {
+		contentUri: url,
+		body,
+		fileName,
+		caption: fileName !== null && fileName !== body ? body : ''
+	};
+}
+
+// What a media event's info gives the bridge; a field of another type reads as absent.
+const mediaInfoSchema = z.object({
 	mimetype: z.string().optional().catch(undefined),
 	size: z.number().int().nonnegative().optional().catch(undefined)
 });

@@ -509,10 +509,8 @@ async function fetchMedia(
 	contentUri: string,
 	maxBytes: number
 ): Promise<HomeserverResult<MediaDownload>> {
-	const match = MXC_URI.exec(contentUri);
-	if (match === null) return { ok: false, failure: UNEXPECTED_ANSWER };
-	const [, serverName = '', mediaId = ''] = match;
-	const url = `${config.homeserverUrl}/_matrix/client/v1/media/download/${encodeURIComponent(serverName)}/${encodeURIComponent(mediaId)}`;
+	const url = makeMediaDownloadUrl(config, contentUri);
+	if (url === null) return { ok: false, failure: UNEXPECTED_ANSWER };
 	try {
 		const response = await fetch(url, {
 			headers: { authorization: `Bearer ${config.asToken}` },
@@ -520,14 +518,7 @@ async function fetchMedia(
 		});
 		if (!response.ok) {
 			await response.body?.cancel();
-			const { status } = response;
-			const transient = status === 401 || status === 408 || status === 429 || status >= 500;
-			const failure = {
-				kind: transient ? 'transient' : 'permanent',
-				status: response.status,
-				errcode: null
-			} as const;
-			return { ok: false, failure };
+			return { ok: false, failure: classifyMediaStatus(response.status) };
 		}
 		const declared = Number(response.headers.get('content-length') ?? Number.NaN);
 		if (declared > maxBytes) {
@@ -544,6 +535,19 @@ async function fetchMedia(
 	} catch {
 		return { ok: false, failure: { kind: 'transient', status: null, errcode: null } };
 	}
+}
+
+// The download URL of an mxc URI, or null for one the bridge does not download.
+function makeMediaDownloadUrl(config: Config, contentUri: string): string | null {
+	const match = MXC_URI.exec(contentUri);
+	if (match === null) return null;
+	const [, serverName = '', mediaId = ''] = match;
+	return `${config.homeserverUrl}/_matrix/client/v1/media/download/${encodeURIComponent(serverName)}/${encodeURIComponent(mediaId)}`;
+}
+
+function classifyMediaStatus(status: number): HomeserverFailure {
+	const transient = status === 401 || status === 408 || status === 429 || status >= 500;
+	return { kind: transient ? 'transient' : 'permanent', status, errcode: null };
 }
 
 // The bridge downloads an mxc URI only when its server name and its media id hold none but the
