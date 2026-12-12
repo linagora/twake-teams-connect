@@ -344,13 +344,13 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 ## 2026-12-12, [Architecture] An image past 3 MB crosses at its file URL, and its message gives no size its event understated
 
 - Decision: Replaces the decision of 2026-12-07, "An image sent in a portal room reaches Teams hosted, after its caption, 3 MB at most", for an image past 3,000,000 bytes: it crosses at its file URL, as the decision of 2026-12-12, "A file URL serves a file sent from Twake Chat to whoever has it, for seven days", has it, rather than with a notice in reply. One whose event declares more than the limit is not downloaded; one the bridge finds larger as it downloads it is read no further than the limit, and its message gives no size, since its event gave none or a smaller one. An image of 3,000,000 bytes or less still crosses hosted by Teams.
-- Decided by: agent (session, #125, whose criteria send such an image at its file URL without saying what its message gives for its size), to be confirmed by the maintainer
+- Decided by: agent (session, #125, whose criteria send such an image at its file URL without saying what its message gives for its size); confirmed by the maintainer on 2026-12-12 ("Décisions"), as the agent recommended
 - Why: the bridge knows a file's size from its event only; a size the event understated is wrong, and the message gives none rather than a wrong one.
 - Scope: the send queue (#125).
 
 ## 2026-12-12, [Architecture] The redaction of a file's event deletes its file URL, and only a media the homeserver says is gone gets the page of an unknown URL
 
 - Decision: the transaction that applies a homeserver transaction deletes the file URL of each event a redaction in it names, from the same room. The send queue reads the event once more after it saved a URL for it, and deletes the URL if the event was redacted meanwhile. A media the homeserver answers with a `404` or a `410` answers the page of an unknown URL, its record kept until it expires; any other failure of the homeserver answers the page asking to retry, and counts as unavailable.
-- Decided by: agent (session, #126, whose criteria end the URL at the deletion and give the purged media the `404` page without saying how the bridge tells it), to be confirmed by the maintainer
+- Decided by: agent (session, #126, whose criteria end the URL at the deletion and give the purged media the `404` page without saying how the bridge tells it); confirmed by the maintainer on 2026-12-12 ("Décisions"), as the agent recommended
 - Why: a redaction that came between the event's read and the URL's save found no URL to delete; an image whose event understates its size keeps that span open for its download, up to 3 MB. The read after the save closes it: a redaction it does not show yet reaches the transactions endpoint once the URL is saved. A `403` or an unknown endpoint may come from the bridge's own setup, which a page saying the file is gone would hide from the admin, while the count of unavailable openings shows it.
 - Scope: the file URLs and the send queue (#126).
