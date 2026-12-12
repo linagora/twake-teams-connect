@@ -6,9 +6,12 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { hideIssuedTokens } from './harness/linking.js';
 import { countFileUrls, dumpDatabase } from './harness/postgres.js';
 import {
+	addTeamsUser,
 	joinPortalRoom,
+	linkGuestWithSubscription,
 	startChat,
 	waitForContents,
+	waitForInvite,
 	waitForNotices,
 	type JoinedRoom
 } from './harness/portal-rooms.js';
@@ -25,10 +28,16 @@ const PAGE = Buffer.from('<!doctype html><title>page</title><script>document.tit
 // 2,5 ko and 1 ko.
 const VIDEO = Buffer.concat([Buffer.from('\0\0\0\x18ftypmp42'), Buffer.alloc(2_488, 0)]);
 const SOUND = Buffer.concat([Buffer.from('OggS'), Buffer.alloc(996, 0)]);
+// The largest image the bridge sends to Teams, and one a byte past it, which the message gives as
+// 3 Mo.
+const LARGEST_SENT_IMAGE = Buffer.alloc(3_000_000, 1);
+const LARGE_IMAGE = Buffer.alloc(3_000_001, 1);
 const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1_000;
 
-describe('files an internal user sends in a 1:1', () => {
-	const stack = useStack({ internalUsers: ['ada', 'bea', 'cid', 'dan', 'eve', 'fay', 'hal'] });
+describe('files an internal user sends in a portal room', () => {
+	const stack = useStack({
+		internalUsers: ['ada', 'bea', 'cid', 'dan', 'eve', 'fay', 'hal', 'ivy', 'jon']
+	});
 	// The tokens the bridge's refreshes got join the canaries before the logs of a test are checked,
 	// and a fault a test left behind befalls no later test.
 	afterEach(async () => {
@@ -71,7 +80,7 @@ describe('files an internal user sends in a 1:1', () => {
 		const name = `${stack().logGuard.makeCanary()} été.html`;
 		const sentAfter = new Date();
 
-		await sendFile(room, { bytes: PAGE, type: 'text/html', name, declaresSize: false });
+		await sendFile(room, { bytes: PAGE, type: 'text/html', name, declaredSize: null });
 		const message = await waitForFileMessage(stack(), room, name);
 		const sentBefore = new Date();
 		const opened = await fetch(message.href);
@@ -202,6 +211,83 @@ describe('files an internal user sends in a 1:1', () => {
 		expect([openedVideo, openedSound].map(readFileName)).toEqual([videoName, soundName]);
 		expect(await room.guest.user.matrix.fetchNotices(room.roomId, stack().botUserId)).toEqual([]);
 	});
+
+	it('reach the Teams chat at its file URL, with no notice, when an image is past the 3 MB the bridge sends, whether its event says so or the bridge finds it as it downloads it, and show it to whoever opens it, while an image of 3 MB still shows in its message', async () => {
+		const room = await openPortalRoom(stack(), 'ivy', 'Uma');
+		const caption = stack().logGuard.makeCanary();
+		const declaredName = `${stack().logGuard.makeCanary()}.png`;
+		const unsizedName = `${stack().logGuard.makeCanary()}.png`;
+		const understatedName = `${stack().logGuard.makeCanary()}.png`;
+		const sentAfter = new Date();
+
+		const large = { msgtype: 'm.image', bytes: LARGE_IMAGE, type: 'image/png' } as const;
+		await sendFile(room, { ...large, name: declaredName, caption });
+		await sendFile(room, { ...large, name: unsizedName, declaredSize: null });
+		await sendFile(room, { ...large, name: understatedName, declaredSize: 1_000 });
+		await sendFile(room, {
+			msgtype: 'm.image',
+			bytes: LARGEST_SENT_IMAGE,
+			type: 'image/png',
+			name: 'plan.png'
+		});
+		const declared = await waitForFileMessage(stack(), room, declaredName);
+		const unsized = await waitForFileMessage(stack(), room, unsizedName);
+		const understated = await waitForFileMessage(stack(), room, understatedName);
+		const shown = await waitForValue(
+			async () =>
+				(await stack().simulator.listMessages(room.chatId)).find(
+					({ fromId, images }) => fromId === room.guest.teamsUserId && images.length > 0
+				) ?? null,
+			'the image of 3 MB in the Teams chat'
+		);
+		const sentBefore = new Date();
+		const opened = await fetch(declared.href);
+
+		expect(declared.caption).toBe(caption);
+		expect(describeDetailsBetween('3 Mo', sentAfter, sentBefore)).toContain(declared.details);
+		expect(describeDetailsBetween(null, sentAfter, sentBefore)).toContain(unsized.details);
+		expect(describeDetailsBetween(null, sentAfter, sentBefore)).toContain(understated.details);
+		expect(opened.status).toBe(200);
+		expect((await readBytes(opened)).equals(LARGE_IMAGE)).toBe(true);
+		expect(readSafetyHeaders(opened)).toEqual({
+			type: 'image/png',
+			disposition: 'inline',
+			...SAFETY_HEADERS
+		});
+		expect(shown.images).toEqual([
+			{ contentType: 'image/png', base64: LARGEST_SENT_IMAGE.toString('base64') }
+		]);
+		expect(await room.guest.user.matrix.fetchNotices(room.roomId, stack().botUserId)).toEqual([]);
+	});
+
+	it("reach a group chat from its portal room the same way, a file, a video, a sound and a large image, from the internal user's account", async () => {
+		const room = await openGroupPortalRoom(stack(), 'jon');
+		const files: readonly FileToSend[] = [
+			{ msgtype: 'm.file', bytes: PDF, type: 'application/pdf', name: 'ordre-du-jour.pdf' },
+			{ msgtype: 'm.video', bytes: VIDEO, type: 'video/mp4', name: 'atelier.mp4' },
+			{ msgtype: 'm.audio', bytes: SOUND, type: 'audio/ogg', name: 'message.ogg' },
+			{ msgtype: 'm.image', bytes: LARGE_IMAGE, type: 'image/png', name: 'plan.png' }
+		];
+		const sizes = ['12,3 ko', '2,5 ko', '1 ko', '3 Mo'];
+		const sentAfter = new Date();
+
+		for (const file of files) await sendFile(room, file);
+		const messages = await Promise.all(
+			files.map(async ({ name }) => waitForFileMessage(stack(), room, name))
+		);
+		const sentBefore = new Date();
+		const served = await Promise.all(
+			messages.map(async ({ href }) => readBytes(await fetch(href)))
+		);
+
+		for (const [index, message] of messages.entries()) {
+			expect(describeDetailsBetween(sizes[index] ?? null, sentAfter, sentBefore)).toContain(
+				message.details
+			);
+			expect(served[index]?.equals(files[index]?.bytes ?? Buffer.alloc(0))).toBe(true);
+		}
+		expect(await room.guest.user.matrix.fetchNotices(room.roomId, stack().botUserId)).toEqual([]);
+	});
 });
 
 describe('file URLs past the lifetime the bridge admin sets', () => {
@@ -255,17 +341,33 @@ async function openPortalRoom(
 	return { guest: started.guest, chatId: started.chat.id, ...room };
 }
 
+// A group chat's portal room the internal user joined, once the bridge bot invited them to it.
+async function openGroupPortalRoom(stack: Stack, internalUser: string): Promise<PortalRoom> {
+	const guest = await linkGuestWithSubscription(stack, internalUser);
+	const kurt = await addTeamsUser(stack, 'Kurt');
+	const lena = await addTeamsUser(stack, 'Lena');
+	const chat = await stack.simulator.createChat(
+		'group',
+		[kurt.id, lena.id, guest.teamsUserId],
+		'Équipe'
+	);
+	await stack.simulator.postMessage(chat.id, kurt.id, '<p>Bonjour</p>');
+	const invite = await waitForInvite(guest);
+	await guest.user.matrix.joinRoom(invite.roomId);
+	return { guest, chatId: chat.id, roomId: invite.roomId };
+}
+
 interface FileToSend {
 	// The message type, m.file unless told otherwise.
-	readonly msgtype?: 'm.file' | 'm.video' | 'm.audio';
+	readonly msgtype?: 'm.file' | 'm.video' | 'm.audio' | 'm.image';
 	readonly bytes: Buffer;
 	readonly type: string;
 	readonly name: string;
 	// The body, when it is no caption but the file's name.
 	readonly caption?: string;
 	readonly inReplyTo?: string;
-	// Whether the event's info gives the file's size, as it does unless told otherwise.
-	readonly declaresSize?: boolean;
+	// The size the event's info gives, none for null: the file's unless told otherwise.
+	readonly declaredSize?: number | null;
 }
 
 // The internal user uploads the file and sends it; its event id.
@@ -276,7 +378,8 @@ async function sendFile(to: PortalRoom, file: FileToSend): Promise<string> {
 		file.inReplyTo === undefined
 			? {}
 			: { 'm.relates_to': { 'm.in_reply_to': { event_id: file.inReplyTo } } };
-	const size = file.declaresSize === false ? {} : { size: file.bytes.length };
+	const declared = file.declaredSize === undefined ? file.bytes.length : file.declaredSize;
+	const size = declared === null ? {} : { size: declared };
 	return matrix.sendMessage(to.roomId, {
 		msgtype: file.msgtype ?? 'm.file',
 		body: file.caption ?? file.name,

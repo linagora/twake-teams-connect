@@ -340,3 +340,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: the agent, in a session on #124, whose criteria give the default lifetime and the pages' languages but neither a bound nor the words of the `404` page; confirmed by the maintainer on 2026-12-12 ("Décisions"), as the agent recommended
 - Why: the Teams message names the day the URL expires without its year, which a lifetime of a month at most leaves plain. ADR 0008 has a dead URL's page tell the reader to ask the sender again; the same page answers an unknown URL, so it says the address may have expired without saying that it existed.
 - Scope: the file URLs (#124). Until #126, a homeserver that does not serve the file, a media it no longer has included, gets the second page.
+
+## 2026-12-12, [Architecture] An image past 3 MB crosses at its file URL, and its message gives no size its event understated
+
+- Decision: Replaces the decision of 2026-12-07, "An image sent in a portal room reaches Teams hosted, after its caption, 3 MB at most", for an image past 3,000,000 bytes: it crosses at its file URL, as the decision of 2026-12-12, "A file URL serves a file sent from Twake Chat to whoever has it, for seven days", has it, rather than with a notice in reply. One whose event declares more than the limit is not downloaded; one the bridge finds larger as it downloads it is read no further than the limit, and its message gives no size, since its event gave none or a smaller one. An image of 3,000,000 bytes or less still crosses hosted by Teams.
+- Decided by: agent (session, #125, whose criteria send such an image at its file URL without saying what its message gives for its size), to be confirmed by the maintainer
+- Why: the bridge knows a file's size from its event only; a size the event understated is wrong, and the message gives none rather than a wrong one.
+- Scope: the send queue (#125).

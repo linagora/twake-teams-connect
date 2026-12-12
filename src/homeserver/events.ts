@@ -50,10 +50,13 @@ export interface EmoteEvent extends RoomEventIds, MessageText {
 // An image a Matrix user sends, unencrypted: the content to download, what its event says of it,
 // and its caption, empty for none. Its body is a caption when the event names its file apart: "If
 // the filename is present, and its value is different than body, then body is considered to be a
-// caption" (m.image, v1.19, read 2026-12-06: docs/research/2026-12-06-media-both-ways.md, C.3).
+// caption" (m.image, v1.19, read 2026-12-06: docs/research/2026-12-06-media-both-ways.md, C.3). Its
+// name is a file's, for an image past the 3 MB the bridge sends to Teams, which crosses as a file
+// does.
 export interface MatrixImage {
 	readonly kind: 'image';
 	readonly contentUri: string;
+	readonly name: string;
 	readonly mimetype: string | null;
 	readonly size: number | null;
 	readonly caption: string;
@@ -78,6 +81,9 @@ export interface MatrixFile {
 }
 
 export interface FileEvent extends RoomEventIds, MatrixFile {}
+
+// What a file URL can serve: a file, or an image past what the bridge sends to Teams.
+export type MatrixMedia = MatrixImage | MatrixFile;
 
 // What a Matrix user writes that the bridge carries to Teams.
 export type OutgoingMessage = MessageText | MatrixImage | MatrixFile;
@@ -187,39 +193,26 @@ const FILE_MSGTYPES: ReadonlySet<unknown> = new Set(['m.file', 'm.video', 'm.aud
 // An encrypted image names its file in `file` rather than `url`: portal rooms stay unencrypted.
 function findImage(content: Readonly<Record<string, unknown>>): MatrixImage | null {
 	const media = findMedia(content);
-	if (media === null) return null;
-	const info = mediaInfoSchema.safeParse(content['info']);
-	return {
-		kind: 'image',
-		contentUri: media.contentUri,
-		mimetype: info.success ? (info.data.mimetype ?? null) : null,
-		size: info.success ? (info.data.size ?? null) : null,
-		caption: media.caption,
-		inReplyTo: findInReplyTo(content)
-	};
+	return media === null ? null : { kind: 'image', ...media };
 }
 
 function findFile(content: Readonly<Record<string, unknown>>): MatrixFile | null {
 	const media = findMedia(content);
 	if (media === null) return null;
-	const info = mediaInfoSchema.safeParse(content['info']);
-	return {
-		kind: 'file',
-		contentUri: media.contentUri,
-		name: media.fileName ?? media.body,
-		size: info.success ? (info.data.size ?? null) : null,
-		caption: media.caption,
-		inReplyTo: findInReplyTo(content)
-	};
+	const { contentUri, name, size, caption, inReplyTo } = media;
+	return { kind: 'file', contentUri, name, size, caption, inReplyTo };
 }
 
-// What a media event names: its content, its body, its filename when it gives one, and the
-// caption its body is when the filename differs from it.
+// What a media event gives the bridge: its content; its name, the filename or else the body; the
+// type and size its info gives; the caption its body is when the filename differs from it; and
+// the event it replies to.
 interface MediaContent {
 	readonly contentUri: string;
-	readonly body: string;
-	readonly fileName: string | null;
+	readonly name: string;
+	readonly mimetype: string | null;
+	readonly size: number | null;
 	readonly caption: string;
+	readonly inReplyTo: string | null;
 }
 
 function findMedia(content: Readonly<Record<string, unknown>>): MediaContent | null {
@@ -227,11 +220,14 @@ function findMedia(content: Readonly<Record<string, unknown>>): MediaContent | n
 	if (typeof url !== 'string' || !url.startsWith('mxc://')) return null;
 	const body = typeof content['body'] === 'string' ? content['body'] : '';
 	const fileName = typeof content['filename'] === 'string' ? content['filename'] : null;
+	const info = mediaInfoSchema.safeParse(content['info']);
 	return {
 		contentUri: url,
-		body,
-		fileName,
-		caption: fileName !== null && fileName !== body ? body : ''
+		name: fileName ?? body,
+		mimetype: info.success ? (info.data.mimetype ?? null) : null,
+		size: info.success ? (info.data.size ?? null) : null,
+		caption: fileName !== null && fileName !== body ? body : '',
+		inReplyTo: findInReplyTo(content)
 	};
 }
 
