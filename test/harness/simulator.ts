@@ -133,11 +133,17 @@ export class SimulatorControl {
 		return addedUser.parse(await response.json()).id;
 	}
 
-	// The first member creates the chat, which notifies the system event of its creation.
-	async createChat(chatType: ChatType, memberIds: readonly string[]): Promise<CreatedChat> {
+	// The first member creates the chat, which notifies the system event of its creation. A group
+	// chat may have a topic.
+	async createChat(
+		chatType: ChatType,
+		memberIds: readonly string[],
+		topic: string | null = null
+	): Promise<CreatedChat> {
 		const response = await this.#send('POST', '/_control/chats', {
 			chatType,
-			members: memberIds
+			members: memberIds,
+			topic
 		});
 		return createdChat.parse(await response.json());
 	}

@@ -5,9 +5,10 @@ import { fetchSendState } from './postgres.js';
 import type { CreatedChat } from './simulator.js';
 import type { Stack } from './stack.js';
 import { linkPartnerGuest, waitForSubscription, type LinkedGuest } from './subscriptions.js';
+import type { TestTenant } from './teams.js';
 import { waitForValue, waitUntil } from './wait.js';
 
-// A Teams user without a link, in the home tenant.
+// A Teams user without a link.
 export interface TeamsUser {
 	readonly id: string;
 	readonly displayName: string;
@@ -91,12 +92,16 @@ export async function linkGuestWithSubscription(stack: Stack, name: string): Pro
 	return guest;
 }
 
-// The display name is a canary: logs and the database never hold it.
-export async function addTeamsUser(stack: Stack, name: string): Promise<TeamsUser> {
-	const { home } = stack.teams;
+// A member of the tenant, the home tenant unless another is given. The display name is a canary:
+// logs and the database never hold it.
+export async function addTeamsUser(
+	stack: Stack,
+	name: string,
+	tenant: TestTenant = stack.teams.home
+): Promise<TeamsUser> {
 	const displayName = `${name} ${stack.logGuard.makeCanary()}`;
-	const email = `${name.toLowerCase()}-${randomUUID().slice(0, 8)}@${home.emailDomain}`;
-	const id = await stack.simulator.addUser(home.id, email, 'Member', [], displayName);
+	const email = `${name.toLowerCase()}-${randomUUID().slice(0, 8)}@${tenant.emailDomain}`;
+	const id = await stack.simulator.addUser(tenant.id, email, 'Member', [], displayName);
 	return { id, displayName };
 }
 

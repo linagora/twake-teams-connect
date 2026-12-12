@@ -152,6 +152,8 @@ export interface ChatMember extends TeamsUser {
 
 export interface ChatMembers {
 	readonly chatType: ChatType;
+	// The subject a group chat's members may give it; null for a 1:1, and for a group without one.
+	readonly topic: string | null;
 	readonly members: readonly ChatMember[];
 }
 

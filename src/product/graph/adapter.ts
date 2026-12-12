@@ -142,7 +142,17 @@ const messageSchema = z.object({
 	createdDateTime: dateTimeSchema
 });
 
-const chatSchema = z.object({ chatType: z.string() });
+// A chat's type, and its topic, which Get chat's examples give as a string for a group chat and as
+// null for a 1:1 (updated 2026-06-19, read 2026-12-12). A missing or blank topic counts as none.
+const chatSchema = z.object({
+	chatType: z.string(),
+	topic: z
+		.string()
+		.nullish()
+		.transform((topic) =>
+			topic === undefined || topic === null || topic.trim() === '' ? null : topic
+		)
+});
 
 // A drive item's size, in bytes (run R3, 2026-12-12).
 const driveItemSchema = z.object({ size: z.number().int().nonnegative() });
@@ -453,7 +463,7 @@ export function makeGraphAdapter(deps: MicrosoftDeps): TeamsAdapter {
 			);
 			if (!chat.ok) return toAdapterFailure(chat.failure);
 			// A meeting's chat is not one the bridge reads.
-			const { chatType } = chat.value;
+			const { chatType, topic } = chat.value;
 			if (!isChatType(chatType)) return UNSUPPORTED;
 			const members = await fetchGraphItems(
 				deps,
@@ -467,7 +477,7 @@ export function makeGraphAdapter(deps: MicrosoftDeps): TeamsAdapter {
 			// the chat.
 			const named = members.value.flatMap(toChatMember);
 			if (named.length < members.value.length) return UNSUPPORTED;
-			return { ok: true, value: { chatType, members: named } };
+			return { ok: true, value: { chatType, topic, members: named } };
 		},
 		listChatsSince: async (access, since) => {
 			const chats = await fetchGraphItems(

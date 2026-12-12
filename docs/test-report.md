@@ -16,7 +16,7 @@ The status of the brief's test scenarios ([prd.md §6](prd.md)). A scenario is P
 | --- | --- | --- |
 | T01 Matrix → Teams in a 1:1 | PASS | Run of 2026-12-06: the internal user's reply in the portal room showed once in Teams, from their guest account. The bridge logged one `message sent`, and counted the notification of its own send `own_send`. |
 | T02 Teams → Matrix in a 1:1 | PASS | Run of 2026-12-06: the member's message showed once in Twake Chat, from the member's ghost, in a direct chat named after them (`relayed`). |
-| T03 Group chat | BLOCKED | Group chats wait for #14: the bridge counts their messages unsupported. |
+| T03 Group chat | BLOCKED | No run against a real tenant yet. In simulation, a group chat's messages cross both ways (`test/group-chats.test.ts`, #14). |
 | T04 Bridge restart | BLOCKED | No run against a real tenant yet. |
 | T05 Authentication failure | BLOCKED | No run against a real tenant yet. |
 | T06 API limit or network failure | BLOCKED | No run against a real tenant yet. |

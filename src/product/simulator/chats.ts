@@ -49,6 +49,8 @@ export interface SimulatedChat {
 	readonly id: string;
 	readonly chatType: ChatType;
 	readonly memberIds: readonly string[];
+	// A group chat's subject, or null.
+	readonly topic: string | null;
 }
 
 // Who wrote a message, as Graph's from.user gives it.
@@ -168,14 +170,19 @@ export class SimulatedChats {
 		this.#graph = graph;
 	}
 
-	// A 1:1 holds two members, and its id has the form Graph gave in the run, with both members'
+	// A 1:1 holds two members and no topic, which Get chat's example gives as null (updated
+	// 2026-06-19, read 2026-12-12), and its id has the form Graph gave in the run, with both members'
 	// ids; a group's ends in @thread.v2 (feasibility study, §8.4).
-	async createChat(chatType: ChatType, memberIds: readonly string[]): Promise<CreatedChat | null> {
+	async createChat(
+		chatType: ChatType,
+		memberIds: readonly string[],
+		topic: string | null = null
+	): Promise<CreatedChat | null> {
 		if (
 			memberIds.length === 0 ||
 			new Set(memberIds).size !== memberIds.length ||
 			memberIds.some((id) => this.#microsoft.findUserById(id) === null) ||
-			(chatType === 'oneOnOne' && memberIds.length !== 2)
+			(chatType === 'oneOnOne' && (memberIds.length !== 2 || topic !== null))
 		) {
 			return null;
 		}
@@ -184,7 +191,7 @@ export class SimulatedChats {
 				? `19:${memberIds.join('_')}@unq.gbl.spaces`
 				: `19:${randomBytes(16).toString('hex')}@thread.v2`;
 		if (this.#chats.has(id)) return null;
-		const chat = { id, chatType, memberIds: [...memberIds] };
+		const chat = { id, chatType, memberIds: [...memberIds], topic };
 		this.#chats.set(id, chat);
 		this.#messages.set(id, []);
 		const creation = await this.#post(
