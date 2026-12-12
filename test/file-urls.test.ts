@@ -18,7 +18,7 @@ import {
 import type { ChatMessage } from './harness/simulator.js';
 import { useStack, type Stack } from './harness/stack.js';
 import type { LinkedGuest } from './harness/subscriptions.js';
-import { waitForValue } from './harness/wait.js';
+import { waitForValue, waitUntil } from './harness/wait.js';
 
 // The bytes of a PDF, 12,345 of them, which the Teams message gives as 12,3 ko.
 const PDF = Buffer.concat([Buffer.from('%PDF-1.4\n'), Buffer.alloc(12_336, 0x25)]);
@@ -351,11 +351,11 @@ describe('file URLs past the lifetime the bridge admin sets', () => {
 		await hideIssuedTokens(stack());
 	});
 
-	it('answer the page of an unknown URL once expired', async () => {
+	it('answer the page of an unknown URL once expired, and forget its record', async () => {
 		const room = await openPortalRoom(stack(), 'gil', 'Nora');
 		const name = `${stack().logGuard.makeCanary()}.pdf`;
 
-		await sendFile(room, { bytes: PDF, type: 'application/pdf', name });
+		const eventId = await sendFile(room, { bytes: PDF, type: 'application/pdf', name });
 		const message = await waitForFileMessage(stack(), room, name);
 		// The URL was made before its message reached Teams.
 		const expiredBy = Date.now() + LIFETIME_SECONDS * 1_000;
@@ -368,6 +368,10 @@ describe('file URLs past the lifetime the bridge admin sets', () => {
 		expect(served.status).toBe(200);
 		expect(expired.status).toBe(404);
 		expect(await expired.text()).toBe(await unknown.text());
+		await waitUntil(
+			async () => (await countFileUrls(stack().databaseUrl, eventId)) === 0,
+			"the expired URL's record to go"
+		);
 	});
 });
 
