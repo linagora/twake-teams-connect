@@ -12,6 +12,7 @@ import {
 import type { ChatType, MessageBody, Period } from '../port.js';
 import type { Delivery, GraphAnswer, SimulatedGraph } from './graph.js';
 import type { SimulatedMicrosoft, SimulatedUser } from './microsoft.js';
+import { replaceEntries, replaceItems } from './replace.js';
 
 // Graph gives a system event no sender, and this body (feasibility study, §8.4).
 const SYSTEM_EVENT_BODY: MessageBody = { contentType: 'html', content: '<systemEventMessage/>' };
@@ -149,6 +150,17 @@ export interface SimulatedRead {
 		| 'listMessagesModified';
 	readonly chatId: string | null;
 	readonly messageId: string | null;
+}
+
+// What Teams holds of its chats, which outlasts the bridge's process when the simulator keeps a
+// state file, with the reads tests check.
+export interface ChatsState {
+	readonly chats: ReadonlyMap<string, SimulatedChat>;
+	readonly messages: ReadonlyMap<string, readonly SimulatedMessage[]>;
+	readonly reads: readonly SimulatedRead[];
+	readonly imageReads: ReadonlyMap<string, number>;
+	readonly files: ReadonlyMap<string, SimulatedFile>;
+	readonly lastMessageId: number;
 }
 
 // Teams chats as the simulator plays them, in memory: their members and their messages. Each
@@ -555,6 +567,30 @@ export class SimulatedChats {
 
 	listReads(): readonly SimulatedRead[] {
 		return [...this.#reads];
+	}
+
+	getState(): ChatsState {
+		return {
+			chats: this.#chats,
+			messages: this.#messages,
+			reads: this.#reads,
+			imageReads: this.#imageReads,
+			files: this.#files,
+			lastMessageId: this.#lastMessageId
+		};
+	}
+
+	restoreState(state: ChatsState): void {
+		replaceEntries(this.#chats, state.chats);
+		// Each chat's messages grow as members write.
+		replaceEntries(
+			this.#messages,
+			new Map([...state.messages].map(([chatId, messages]) => [chatId, [...messages]]))
+		);
+		replaceItems(this.#reads, state.reads);
+		replaceEntries(this.#imageReads, state.imageReads);
+		replaceEntries(this.#files, state.files);
+		this.#lastMessageId = state.lastMessageId;
 	}
 
 	#findAccountInChat(

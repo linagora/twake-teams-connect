@@ -3,6 +3,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import type { SubscriptionCreation } from '../graph/protocol.js';
 import type { ChangeType, LifecycleEvent, NotificationUrls } from '../port.js';
 import type { SimulatedMicrosoft } from './microsoft.js';
+import { replaceEntries, replaceItems } from './replace.js';
 
 // Microsoft's limits for a Teams chatMessage subscription: an expiry under 45 minutes is raised
 // to 45 minutes, and one beyond three days is refused (feasibility study, §4.4).
@@ -34,6 +35,22 @@ export interface Delivery {
 	readonly durationMs: number;
 }
 
+// A change notification of a message, to the subscription it was meant for when Graph made it,
+// which Graph may send late.
+export interface MessageNotification {
+	readonly subscription: SimulatedSubscription;
+	readonly chatId: string;
+	readonly messageId: string;
+	readonly changeType: ChangeType;
+}
+
+// What Graph holds, which outlasts the bridge's process when the simulator keeps a state file.
+export interface GraphState {
+	readonly subscriptions: ReadonlyMap<string, SimulatedSubscription>;
+	readonly validationTokens: readonly string[];
+	readonly held: readonly MessageNotification[];
+}
+
 // Graph's change notification subscriptions as the simulator plays them, in memory: it validates
 // both URLs at creation and at each renewal, and posts notifications and lifecycle events to them.
 export class SimulatedGraph {
@@ -42,7 +59,7 @@ export class SimulatedGraph {
 	readonly #validationTokens: string[] = [];
 	#dropsLeft = 0;
 	#holdsLeft = 0;
-	readonly #held: Array<() => Promise<Delivery>> = [];
+	readonly #held: MessageNotification[] = [];
 
 	constructor(microsoft: SimulatedMicrosoft) {
 		this.#microsoft = microsoft;
@@ -142,21 +159,20 @@ export class SimulatedGraph {
 		messageId: string,
 		changeType: ChangeType = 'created'
 	): Promise<Delivery[]> {
-		const posts: Array<() => Promise<Delivery>> = [];
+		const notifications: MessageNotification[] = [];
 		for (const subscription of this.#subscriptions.values()) {
 			if (!userIds.includes(subscription.userId)) continue;
-			const post = (): Promise<Delivery> =>
-				this.#postChange(subscription, chatId, messageId, subscription.clientState, changeType);
+			const notification = { subscription, chatId, messageId, changeType };
 			if (this.#dropsLeft > 0) {
 				this.#dropsLeft -= 1;
 			} else if (this.#holdsLeft > 0) {
 				this.#holdsLeft -= 1;
-				this.#held.push(post);
+				this.#held.push(notification);
 			} else {
-				posts.push(post);
+				notifications.push(notification);
 			}
 		}
-		return Promise.all(posts.map((post) => post()));
+		return Promise.all(notifications.map((notification) => this.#postNotification(notification)));
 	}
 
 	// The next change notifications of messages, one per subscription they go to, are lost, as ones
@@ -173,7 +189,22 @@ export class SimulatedGraph {
 
 	async releaseHeldNotifications(): Promise<Delivery[]> {
 		const held = this.#held.splice(0);
-		return Promise.all(held.map((post) => post()));
+		return Promise.all(held.map((notification) => this.#postNotification(notification)));
+	}
+
+	// What a test scripts for the next notifications, drops and holds, is left out.
+	getState(): GraphState {
+		return {
+			subscriptions: this.#subscriptions,
+			validationTokens: this.#validationTokens,
+			held: this.#held
+		};
+	}
+
+	restoreState(state: GraphState): void {
+		replaceEntries(this.#subscriptions, state.subscriptions);
+		replaceItems(this.#validationTokens, state.validationTokens);
+		replaceItems(this.#held, state.held);
 	}
 
 	// Posts a lifecycle event. Graph removes a subscription before it says so.
@@ -250,6 +281,11 @@ export class SimulatedGraph {
 		} catch {
 			return false;
 		}
+	}
+
+	async #postNotification(notification: MessageNotification): Promise<Delivery> {
+		const { subscription, chatId, messageId, changeType } = notification;
+		return this.#postChange(subscription, chatId, messageId, subscription.clientState, changeType);
 	}
 
 	// As Graph posts it without resource data: the resource names the chat and the message.

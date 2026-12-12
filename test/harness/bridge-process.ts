@@ -20,8 +20,15 @@ export interface BridgeProcess {
 	stop(): Promise<number | null>;
 }
 
+export interface BridgePorts {
+	readonly http: number;
+	readonly metrics: number;
+	readonly simulator: number;
+}
+
 export interface RunningBridge {
 	readonly process: BridgeProcess;
+	readonly ports: BridgePorts;
 	readonly httpUrl: string;
 	readonly metricsUrl: string;
 	readonly simulatorUrl: string;
@@ -32,23 +39,31 @@ export function startBridgeProcess(env: BridgeEnv): BridgeProcess {
 	return spawnFromSources(['--import', './src/instrument.ts', 'src/main.ts'], env);
 }
 
-// Browsers reach the bridge and the simulator's sign-in pages on loopback.
 export async function startBridge(env: BridgeEnv, httpPort: number): Promise<RunningBridge> {
-	const metricsPort = await findFreePort();
-	const simulatorPort = await findFreePort();
-	const httpUrl = `http://127.0.0.1:${httpPort}`;
-	const simulatorUrl = `http://127.0.0.1:${simulatorPort}`;
+	return startBridgeOn(env, await findBridgePorts(httpPort));
+}
+
+export async function findBridgePorts(httpPort: number): Promise<BridgePorts> {
+	return { http: httpPort, metrics: await findFreePort(), simulator: await findFreePort() };
+}
+
+// Browsers reach the bridge and the simulator's sign-in pages on loopback. A bridge started again
+// takes the ports of the one before, which the homeserver and the tests know.
+export function startBridgeOn(env: BridgeEnv, ports: BridgePorts): RunningBridge {
+	const httpUrl = `http://127.0.0.1:${ports.http}`;
+	const simulatorUrl = `http://127.0.0.1:${ports.simulator}`;
 	return {
 		process: startBridgeProcess({
 			PUBLIC_URL: httpUrl,
 			SIMULATOR_PUBLIC_URL: simulatorUrl,
 			...env,
-			HTTP_PORT: String(httpPort),
-			METRICS_PORT: String(metricsPort),
-			SIMULATOR_PORT: String(simulatorPort)
+			HTTP_PORT: String(ports.http),
+			METRICS_PORT: String(ports.metrics),
+			SIMULATOR_PORT: String(ports.simulator)
 		}),
+		ports,
 		httpUrl,
-		metricsUrl: `http://127.0.0.1:${metricsPort}`,
+		metricsUrl: `http://127.0.0.1:${ports.metrics}`,
 		simulatorUrl
 	};
 }

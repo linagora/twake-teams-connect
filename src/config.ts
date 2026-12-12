@@ -151,6 +151,7 @@ const bridgeSchema = z
 		FILE_URLS_ENABLED: setting(z.stringbool().default(true)),
 		SIMULATOR_PORT: setting(port.default(8090)),
 		SIMULATOR_PUBLIC_URL: setting(httpUrl.default('http://localhost:8090')),
+		SIMULATOR_STATE_FILE: setting(z.string().optional()),
 		// Microsoft keeps a Teams chatMessage subscription between 45 minutes and three days
 		// (feasibility study, §4.4).
 		SUBSCRIPTION_LIFETIME_SECONDS: setting(
@@ -241,6 +242,8 @@ export interface MicrosoftClient {
 export interface SimulatorSettings {
 	readonly port: number;
 	readonly publicUrl: string;
+	// Where the simulator keeps what Microsoft holds from one process to the next, or null.
+	readonly stateFile: string | null;
 }
 
 export interface SubscriptionSettings {
@@ -331,7 +334,11 @@ export function loadConfig(env: NodeJS.ProcessEnv): SettingsResult<Config> {
 			signInTimeoutMs: values.SIGN_IN_TIMEOUT_SECONDS * 1_000,
 			fileUrlLifetimeMs: values.FILE_URL_LIFETIME_SECONDS * 1_000,
 			fileUrlsEnabled: values.FILE_URLS_ENABLED,
-			simulator: { port: values.SIMULATOR_PORT, publicUrl: values.SIMULATOR_PUBLIC_URL },
+			simulator: {
+				port: values.SIMULATOR_PORT,
+				publicUrl: values.SIMULATOR_PUBLIC_URL,
+				stateFile: values.SIMULATOR_STATE_FILE ?? null
+			},
 			subscriptions: {
 				lifetimeMs: values.SUBSCRIPTION_LIFETIME_SECONDS * 1_000,
 				renewalMs: values.SUBSCRIPTION_RENEWAL_SECONDS * 1_000

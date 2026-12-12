@@ -40,6 +40,11 @@ import { SimulatedChats } from './product/simulator/chats.js';
 import { SimulatedGraph } from './product/simulator/graph.js';
 import { SimulatedMicrosoft } from './product/simulator/microsoft.js';
 import { makeSimulatorServer } from './product/simulator/server.js';
+import {
+	restoreSimulatorState,
+	saveSimulatorState,
+	type SimulatorParts
+} from './product/simulator/state-file.js';
 
 const READINESS_TIMEOUT_MS = 3_000;
 const SENTRY_FLUSH_TIMEOUT_MS = 2_000;
@@ -258,7 +263,9 @@ function makeProductSide(config: Config, logger: Logger): ProductSide {
 }
 
 // The simulator plays the declared tenants, which know the bridge as their app registration. It
-// lives in the bridge's process; only its pages and control surface have a port of their own.
+// lives in the bridge's process; only its pages and control surface have a port of their own. With a
+// state file, it takes up what Microsoft held when the last process stopped, before any worker
+// calls it, and writes it again once the workers and its control surface have stopped.
 function makeSimulator(config: Config): ProductSide {
 	const microsoft = new SimulatedMicrosoft(
 		{ ...config.microsoft, redirectUri: makeRedirectUri(config.publicUrl) },
@@ -266,19 +273,28 @@ function makeSimulator(config: Config): ProductSide {
 	);
 	const graph = new SimulatedGraph(microsoft);
 	const chats = new SimulatedChats(microsoft, graph);
+	const parts: SimulatorParts = { microsoft, graph, chats };
 	const server = makeSimulatorServer(microsoft, graph, chats);
+	const { stateFile } = config.simulator;
 	return {
 		adapter: makeSimulatorAdapter({
-			microsoft,
-			graph,
-			chats,
+			...parts,
 			publicUrl: config.simulator.publicUrl,
 			client: config.microsoft
 		}),
 		start: async () => {
+			if (stateFile !== null) await restoreSimulatorState(stateFile, parts);
 			await server.listen({ host: config.httpHost, port: config.simulator.port });
 		},
-		shutdownSteps: [{ name: 'simulator', run: async () => await server.close() }]
+		shutdownSteps: [
+			{
+				name: 'simulator',
+				run: async () => {
+					await server.close();
+					if (stateFile !== null) await saveSimulatorState(stateFile, parts);
+				}
+			}
+		]
 	};
 }
 
