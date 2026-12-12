@@ -74,6 +74,15 @@ The sign-in adds two routes that browsers reach, next to the transactions and th
 - The store keeps a SHA-256 hash of each URL token and each state, never the token or the state. The PKCE verifier and the refresh token are sealed with AES-256-GCM under `TOKEN_ENCRYPTION_KEY`, with the key's fingerprint as its id, and authenticated with what they belong to, so a sealed value opens only in its own row. Access tokens are never stored.
 - A route that fails is logged and reported like a transaction, with the request's id, and its page says so: Fastify's own answer would show the error's message.
 
+## File URLs
+
+File URLs add a third route that browsers reach (ADR 0008): `GET /files/{secret}` serves a file an internal user sent in a portal room, as an `m.file`, an `m.video`, an `m.audio`, or an `m.image` past the 3 MB the bridge sends to Teams, to whoever has the URL, for seven days by default, a span the bridge admin sets (`docs/decisions.md`, 2026-12-12). The Ingress opens `/files` beside `/signin` and `/graph`.
+
+- The store keeps a SHA-256 hash of each URL's secret, with the media, the room, the event and the expiry, never the secret, the file's name or its bytes. Each opening reads the bytes from the homeserver with the application service token, which downloads any media it names without a room check ([the media note](research/2026-12-06-media-both-ways.md), C.2): the route serves only the media of a URL the bridge made for an event of a portal room.
+- The answer streams the bytes. A PDF and a PNG, JPEG, GIF or WebP image show in the browser, and any other type downloads; every answer forbids type sniffing and running content, no cache keeps it and it sends no referrer, since the secret is in its address.
+- An expired, deleted or unknown URL, and a media the homeserver no longer has, answer the same page in French and English with a `404`; a homeserver that does not answer, a page asking to retry, with a `503`. The redaction of the file's event deletes its URL.
+- The bridge admin can turn file URLs off: the bridge then makes none and serves none, and a file sent from Twake Chat gets a notice to its author. A metric counts the openings served and refused, and a log line names the URL's id, never its secret or the file's name.
+
 ## Change notifications
 
 Each link keeps one change notification subscription to its account's chat messages, without resource data (ADR 0005). Graph posts the notifications and the subscription's lifecycle events over public HTTPS, to `POST /graph/notifications` and `POST /graph/lifecycle` under `PUBLIC_URL`: inbound HTTP from Microsoft, the product's webhooks that ADR 068 allows.
