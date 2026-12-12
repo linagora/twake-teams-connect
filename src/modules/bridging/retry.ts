@@ -13,6 +13,10 @@ export interface FailedCall {
 	readonly retryAfterMs: number | null;
 }
 
+// Whether a notification that met this temporary failure at Teams may still wait for a later
+// attempt, within its retry bounds.
+export type MayWait = (call: FailedCall) => boolean;
+
 // A failure that may pass on a later attempt: the TeamsAdapter call that failed, or null when the
 // homeserver or the bridge failed.
 export interface TemporaryFailure {

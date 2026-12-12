@@ -39,6 +39,7 @@ import {
 	isTemporary,
 	makeFailedCall,
 	type FailedCall,
+	type MayWait,
 	type TemporaryFailure
 } from './retry.js';
 import { computePlainText } from './text.js';
@@ -85,10 +86,6 @@ export interface NotifiedMessage {
 	readonly messageId: string;
 	readonly receivedAt: Date;
 }
-
-// Whether a notification that met this temporary failure at Teams may still wait for a later
-// attempt, within its retry bounds.
-export type MayWait = (call: FailedCall) => boolean;
 
 // What became of a notified message, of each image it handled, and of the reactions the portal room
 // shows of it; a postponed one may pass on a later attempt.
