@@ -62,11 +62,12 @@ export interface MatrixImage {
 
 export interface ImageEvent extends RoomEventIds, MatrixImage {}
 
-// A file a Matrix user sends, unencrypted: the content to serve, its name, its size when the event
-// gives one, and its caption, empty for none. Its name is its filename, or else its body, which
-// the specification recommends "be the filename of the original upload"; its body is a caption by
-// the rule of an image's (m.file, v1.19, read 2026-12-06: docs/research/2026-12-06-media-both-ways.md,
-// C.3).
+// A file a Matrix user sends, unencrypted, an m.file, an m.video or an m.audio: the content to
+// serve, its name, its size when the event gives one, and its caption, empty for none. Its name is
+// its filename, or else its body, which the specification recommends "be the filename of the
+// original upload"; its body is a caption by the rule of an image's (m.file, v1.19, read
+// 2026-12-06: docs/research/2026-12-06-media-both-ways.md, C.3), which m.video and m.audio follow
+// too (matrix-org/matrix-spec a083d4e, their event schemas, read 2026-12-12).
 export interface MatrixFile {
 	readonly kind: 'file';
 	readonly contentUri: string;
@@ -173,11 +174,15 @@ export function findOutgoingMessage(event: EventContent): OutgoingMessage | null
 	if (event.type === 'm.room.message' && content['msgtype'] === 'm.image') {
 		return isEdit(content) ? null : findImage(content);
 	}
-	if (event.type === 'm.room.message' && content['msgtype'] === 'm.file') {
+	if (event.type === 'm.room.message' && FILE_MSGTYPES.has(content['msgtype'])) {
 		return isEdit(content) ? null : findFile(content);
 	}
 	return findMessageText(event);
 }
+
+// A video and a sound are files the guest account cannot attach either: they reach Teams at their
+// file URL (ADR 0008).
+const FILE_MSGTYPES: ReadonlySet<unknown> = new Set(['m.file', 'm.video', 'm.audio']);
 
 // An encrypted image names its file in `file` rather than `url`: portal rooms stay unencrypted.
 function findImage(content: Readonly<Record<string, unknown>>): MatrixImage | null {

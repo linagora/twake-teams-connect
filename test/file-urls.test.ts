@@ -21,10 +21,14 @@ import { waitForValue } from './harness/wait.js';
 const PDF = Buffer.concat([Buffer.from('%PDF-1.4\n'), Buffer.alloc(12_336, 0x25)]);
 // A page that would change its title if a browser ran it.
 const PAGE = Buffer.from('<!doctype html><title>page</title><script>document.title="ran"</script>');
+// The bytes of a video and of a sound, 2,500 and 1,000 of them, which the Teams message gives as
+// 2,5 ko and 1 ko.
+const VIDEO = Buffer.concat([Buffer.from('\0\0\0\x18ftypmp42'), Buffer.alloc(2_488, 0)]);
+const SOUND = Buffer.concat([Buffer.from('OggS'), Buffer.alloc(996, 0)]);
 const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1_000;
 
 describe('files an internal user sends in a 1:1', () => {
-	const stack = useStack({ internalUsers: ['ada', 'bea', 'cid', 'dan', 'eve', 'fay'] });
+	const stack = useStack({ internalUsers: ['ada', 'bea', 'cid', 'dan', 'eve', 'fay', 'hal'] });
 	// The tokens the bridge's refreshes got join the canaries before the logs of a test are checked,
 	// and a fault a test left behind befalls no later test.
 	afterEach(async () => {
@@ -164,6 +168,40 @@ describe('files an internal user sends in a 1:1', () => {
 
 		expect(message.caption).toBe(caption);
 	});
+
+	it('reach the Teams chat at their file URLs when they send a video or a sound, which download under their names', async () => {
+		const room = await openPortalRoom(stack(), 'hal', 'Tara');
+		const caption = stack().logGuard.makeCanary();
+		const videoName = `${stack().logGuard.makeCanary()}.mp4`;
+		const soundName = `${stack().logGuard.makeCanary()}.ogg`;
+		const sentAfter = new Date();
+
+		await sendFile(room, {
+			msgtype: 'm.video',
+			bytes: VIDEO,
+			type: 'video/mp4',
+			name: videoName,
+			caption
+		});
+		await sendFile(room, { msgtype: 'm.audio', bytes: SOUND, type: 'audio/ogg', name: soundName });
+		const video = await waitForFileMessage(stack(), room, videoName);
+		const sound = await waitForFileMessage(stack(), room, soundName);
+		const sentBefore = new Date();
+		const openedVideo = await fetch(video.href);
+		const openedSound = await fetch(sound.href);
+
+		expect([video.caption, sound.caption]).toEqual([caption, '']);
+		expect(describeDetailsBetween('2,5 ko', sentAfter, sentBefore)).toContain(video.details);
+		expect(describeDetailsBetween('1 ko', sentAfter, sentBefore)).toContain(sound.details);
+		expect((await readBytes(openedVideo)).equals(VIDEO)).toBe(true);
+		expect((await readBytes(openedSound)).equals(SOUND)).toBe(true);
+		expect([openedVideo, openedSound].map(readSafetyHeaders)).toEqual([
+			{ type: 'video/mp4', disposition: 'attachment', ...SAFETY_HEADERS },
+			{ type: 'audio/ogg', disposition: 'attachment', ...SAFETY_HEADERS }
+		]);
+		expect([openedVideo, openedSound].map(readFileName)).toEqual([videoName, soundName]);
+		expect(await room.guest.user.matrix.fetchNotices(room.roomId, stack().botUserId)).toEqual([]);
+	});
 });
 
 describe('file URLs past the lifetime the bridge admin sets', () => {
@@ -218,6 +256,8 @@ async function openPortalRoom(
 }
 
 interface FileToSend {
+	// The message type, m.file unless told otherwise.
+	readonly msgtype?: 'm.file' | 'm.video' | 'm.audio';
 	readonly bytes: Buffer;
 	readonly type: string;
 	readonly name: string;
@@ -228,7 +268,7 @@ interface FileToSend {
 	readonly declaresSize?: boolean;
 }
 
-// The internal user uploads the file and sends it as an m.file; its event id.
+// The internal user uploads the file and sends it; its event id.
 async function sendFile(to: PortalRoom, file: FileToSend): Promise<string> {
 	const { matrix } = to.guest.user;
 	const url = await matrix.uploadMedia(file.bytes, file.type, file.name);
@@ -238,7 +278,7 @@ async function sendFile(to: PortalRoom, file: FileToSend): Promise<string> {
 			: { 'm.relates_to': { 'm.in_reply_to': { event_id: file.inReplyTo } } };
 	const size = file.declaresSize === false ? {} : { size: file.bytes.length };
 	return matrix.sendMessage(to.roomId, {
-		msgtype: 'm.file',
+		msgtype: file.msgtype ?? 'm.file',
 		body: file.caption ?? file.name,
 		filename: file.name,
 		url,
