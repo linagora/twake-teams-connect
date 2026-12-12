@@ -3,7 +3,6 @@ import { z } from 'zod';
 import { callSpaced, makeSpacing } from '../../infra/spacing.js';
 import {
 	FILE_SCOPES,
-	MAX_RECEIVED_FILE_BYTES,
 	SIGN_IN_SCOPES,
 	isChatType,
 	makeAuthorizeUrlAt,
@@ -426,7 +425,7 @@ export function makeGraphAdapter(deps: MicrosoftDeps): TeamsAdapter {
 			return content.ok ? content : toAdapterFailure(content.failure);
 		},
 		// The drive item's size comes first, so that a file too large is never downloaded.
-		readFile: async (access, file) => {
+		readFile: async (access, file, maxBytes) => {
 			const path = `/shares/${makeShareId(file.location)}/driveItem`;
 			const item = await fetchGraph(
 				deps,
@@ -436,7 +435,7 @@ export function makeGraphAdapter(deps: MicrosoftDeps): TeamsAdapter {
 				driveItemSchema
 			);
 			if (!item.ok) return toAdapterFailure(item.failure);
-			if (item.value.size > MAX_RECEIVED_FILE_BYTES) return UNSUPPORTED;
+			if (item.value.size > maxBytes) return UNSUPPORTED;
 			const content = await fetchGraphDownload(deps, 'readFile', access.accessToken, {
 				method: 'GET',
 				path: `${path}/content`

@@ -221,12 +221,6 @@ export interface FileContent {
 	readonly contentType: string;
 }
 
-// The largest file an adapter reads: the largest upload the development platform's homeserver
-// takes, max_upload_size "50M", which Synapse 1.160 reads as 50 × 1024 × 1024 bytes (its
-// homeserver.yaml and its parse_size, read in its pod 2026-12-12). A larger file would not reach
-// the portal room, and the bridge does not hold it in memory.
-export const MAX_RECEIVED_FILE_BYTES = 50 * 1024 * 1024;
-
 // The largest image an adapter sends. "The maximum possible size of hosted content is 4 MB", a
 // sentence Send chatMessage writes under Example 7, a card with inline images, so that it governs
 // Example 6 too is an inference; whether it counts bytes or base64, and in decimal or binary
@@ -392,8 +386,12 @@ export interface TeamsAdapter {
 		imageId: string
 	): Promise<AdapterResult<ImageContent>>;
 	// A file attached to a message, read with the access refreshFileAccess gave. UNSUPPORTED for a
-	// file larger than MAX_RECEIVED_FILE_BYTES, which the adapter does not download.
-	readFile(access: LinkAccess, file: MessageFile): Promise<AdapterResult<FileContent>>;
+	// file larger than maxBytes, which the adapter does not download.
+	readFile(
+		access: LinkAccess,
+		file: MessageFile,
+		maxBytes: number
+	): Promise<AdapterResult<FileContent>>;
 	listMembers(access: LinkAccess, chatId: string): Promise<AdapterResult<ChatMembers>>;
 	// receiveEvents: the catch-up read, when notifications may have been lost (#8) and when a link
 	// starts (#38). The link's chats, of any type, whose last message came after the date, newest

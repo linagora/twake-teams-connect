@@ -17,7 +17,6 @@ import {
 } from '../graph/protocol.js';
 import {
 	FILE_SCOPES,
-	MAX_RECEIVED_FILE_BYTES,
 	SIGN_IN_SCOPES,
 	makeAuthorizeUrlAt,
 	makeUnverifiedIdentity,
@@ -280,9 +279,9 @@ export function makeSimulatorAdapter(options: SimulatorAdapterOptions): TeamsAda
 					)
 				)
 			),
-		readFile: (access, file) =>
+		readFile: (access, file, maxBytes) =>
 			callMicrosoft('readFile', toAdapterFailure, async () =>
-				toFileContent(await chats.readFile(access.accessToken, file.location))
+				toFileContent(await chats.readFile(access.accessToken, file.location), maxBytes)
 			),
 		listMembers: (access, chatId) =>
 			ifCapable(access, 'listMembers', () =>
@@ -378,10 +377,13 @@ function toImageContent(answer: GraphAnswer<SimulatedHostedContent>): AdapterRes
 	return { ok: true, value: { bytes, contentType } };
 }
 
-function toFileContent(answer: GraphAnswer<SimulatedFile>): AdapterResult<FileContent> {
+function toFileContent(
+	answer: GraphAnswer<SimulatedFile>,
+	maxBytes: number
+): AdapterResult<FileContent> {
 	if (!('value' in answer)) return toAdapterFailure(makeStatusFailure(answer.status));
 	const { bytes, contentType } = answer.value;
-	if (bytes.byteLength > MAX_RECEIVED_FILE_BYTES) return { ok: false, failure: 'UNSUPPORTED' };
+	if (bytes.byteLength > maxBytes) return { ok: false, failure: 'UNSUPPORTED' };
 	return { ok: true, value: { bytes, contentType } };
 }
 

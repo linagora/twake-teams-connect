@@ -64,6 +64,9 @@ const eventSent = z.object({ event_id: z.string() }).transform((answer) => answe
 const contentUploaded = z
 	.object({ content_uri: z.string().startsWith('mxc://') })
 	.transform((answer) => answer.content_uri);
+const mediaConfig = z
+	.object({ 'm.upload.size': z.number().int().nonnegative().nullish() })
+	.transform((answer) => answer['m.upload.size'] ?? null);
 const eventFetched = roomEventSchema.pick({ type: true, content: true, redacts: true });
 // A page of the relations endpoint, and a reaction among its events: who set it, and its key.
 const relationsPage = z.object({ chunk: z.array(z.unknown()) });
@@ -134,6 +137,9 @@ export interface HomeserverGateway {
 	// uses, with the application service's token. The homeserver checks no room membership for it:
 	// the caller downloads only what an event of a portal room names.
 	downloadMedia(contentUri: string, maxBytes: number): Promise<HomeserverResult<MediaDownload>>;
+	// The largest upload the homeserver takes, in bytes, as its media configuration names it, or
+	// null when it names none.
+	fetchUploadLimit(): Promise<HomeserverResult<number | null>>;
 	// An image the ghost sends, as an m.image, in reply to an event or to none; its event id.
 	sendImage(
 		ghostUserId: string,
@@ -339,6 +345,21 @@ export function makeHomeserverGateway(config: Config): HomeserverGateway {
 			}
 		},
 		downloadMedia: (contentUri, maxBytes) => fetchMedia(config, contentUri, maxBytes),
+		// m.upload.size of the media configuration a client reads, which a reverse proxy may undercut
+		// (docs/research/2026-12-06-media-both-ways.md, C.1): an upload it refuses is refused for good.
+		fetchUploadLimit: async () => {
+			const answered = await request({
+				method: 'GET',
+				path: '/_matrix/client/v1/media/config',
+				body: null,
+				ghostUserId: null
+			});
+			if (!answered.ok) return answered;
+			const parsed = mediaConfig.safeParse(answered.answer);
+			return parsed.success
+				? { ok: true, value: parsed.data }
+				: { ok: false, failure: UNEXPECTED_ANSWER };
+		},
 		// The body is the image's file name, without a caption: the message's text goes as a message
 		// of its own. The size to show the image at is info's w and h (m.image, v1.19, read 2026-12-06:
 		// the media note, C.3).

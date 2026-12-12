@@ -17,9 +17,14 @@ const PDF = Buffer.from('%PDF-1.4\n% A file a Teams user attached.\n%%EOF\n');
 const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 const PPTX = 'application/vnd.openxmlformats-officedocument.presentationml.presentation';
 
+// The largest upload the suite's homeserver takes, in Synapse's notation and in bytes.
+const MAX_UPLOAD_SIZE = '64K';
+const MAX_UPLOAD_BYTES = 64 * 1024;
+
 describe('files a Teams user attaches in a 1:1', () => {
 	const stack = useStack({
-		internalUsers: ['olga', 'paul', 'quinn', 'rita', 'sam', 'tess', 'uma']
+		internalUsers: ['olga', 'paul', 'quinn', 'rita', 'sam', 'tess', 'uma', 'vera'],
+		maxUploadSize: MAX_UPLOAD_SIZE
 	});
 	// The tokens the bridge's refreshes got join the canaries before the logs of a test are checked,
 	// and a fault a test left behind befalls no later test.
@@ -145,6 +150,35 @@ describe('files a Teams user attaches in a 1:1', () => {
 				inReplyTo: file?.eventId
 			}
 		]);
+	});
+
+	it('leave a file larger than the homeserver takes to a notice that names it, without reading it', async () => {
+		const { guest, teamsUser, chat } = await startChat(stack(), 'vera', 'Kate');
+		await stack().simulator.setFileConsent(stack().teams.partner.id, true);
+		const name = `Rapport ${stack().logGuard.makeCanary()}.pdf`;
+
+		const posted = await stack().simulator.postMessage(
+			chat.id,
+			teamsUser.id,
+			'<p>Le rapport</p>',
+			[],
+			[{ name, contentType: 'application/pdf', bytes: Buffer.alloc(MAX_UPLOAD_BYTES + 1) }]
+		);
+		const room = await joinPortalRoom(guest);
+		const notices = await waitForNotices(stack(), guest, room);
+		const [text, ...others] = await waitForContents(guest, room, 1);
+		const notRead = await waitForLogLine(stack(), posted.messageId, 'file not read');
+
+		expect(others).toEqual([]);
+		expect(notices).toEqual([
+			{
+				eventId: expect.any(String),
+				body: `Le fichier « ${name} », envoyé dans Teams, n’a pas pu être transmis : ouvrez Teams pour le voir.`,
+				inReplyTo: text?.eventId
+			}
+		]);
+		// The adapter refused the file by its size, which it reads before any byte of the file.
+		expect(notRead).toMatchObject({ failure: 'UNSUPPORTED' });
 	});
 
 	it('show each file once when Graph notifies the message again, and when Teams updates it', async () => {
