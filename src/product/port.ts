@@ -205,6 +205,15 @@ export interface ImageContent {
 	readonly contentType: string;
 }
 
+// A file the bridge serves at its file URL, as a message gives it: the file's name, which opens the
+// URL, and what the bridge says of the file after it, such as its size and the day the URL expires
+// (ADR 0008).
+export interface ServedFile {
+	readonly name: string;
+	readonly url: string;
+	readonly details: string;
+}
+
 // A file attached to a message, which Teams keeps in its sender's OneDrive and shares with the
 // chat's members: the message names it in an attachment of contentType reference, "and the
 // contentUrl property contains the file URL" (Working with Microsoft Teams messaging APIs in
@@ -337,6 +346,14 @@ export interface TeamsAdapter {
 		access: LinkAccess,
 		chatId: string,
 		image: ImageContent,
+		caption: string
+	): Promise<AdapterResult<SentMessage>>;
+	// sendMessage: a message from the link's account in the chat that gives a file at its file URL,
+	// after its caption, when it has one: a guest account attaches no file in Teams (ADR 0008).
+	sendFileUrl(
+		access: LinkAccess,
+		chatId: string,
+		file: ServedFile,
 		caption: string
 	): Promise<AdapterResult<SentMessage>>;
 	// sendMessage: a message from the link's account in the chat that replies to one of the chat's
