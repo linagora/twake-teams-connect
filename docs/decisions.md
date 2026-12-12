@@ -284,3 +284,17 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: agent (session, [#102](https://github.com/linagora/twake-teams-connect/issues/102), whose acceptance criteria name the bound), to be confirmed by the maintainer
 - Why: on 2026-12-07 the development platform's Synapse answered `500 M_UNKNOWN` to every upload, its media store's bucket missing, which would have held a Teams message with an image, and every later message of its chat, back without end; a homeserver that restarts answers nothing at all, and must still lose no message.
 - Scope: the inbox worker's relay (#102).
+
+## 2026-12-12, [UX] A group chat's portal room is named after its topic, or else after its Teams users
+
+- Decision: the bridge bot creates a Teams group chat's portal room, not as a direct chat, named after the chat's topic, or, for a chat without one, after the display names of its Teams users without a link, in the order Teams lists them, joined by commas, without the "(Teams)" their ghosts carry. The name is set once, when the room is created.
+- Decided by: agent (session, #14, whose first criterion names the topic and leaves a chat without one open), to be confirmed by the maintainer
+- Why: the name tells the internal user which chat the room mirrors, as a 1:1's does; a topic is the name the chat's members gave it, and without one the Teams users' names tell who writes there, which their ghosts' "(Teams)" in the member list already marks.
+- Scope: the inbox worker's relay (#14). A topic changed in Teams after the room's creation waits for a later slice of #14.
+
+## 2026-12-12, [Architecture] The bridge bot holds a group chat's portal room
+
+- Decision: the bridge bot creates a group chat's portal room, where the ghosts of the chat's Teams users join on its invite and the chat's linked internal users share one room. Only the bot invites, its power level of 100 being the one the room's `invite` level asks, and the send queue reads the room's events as the bot. A 1:1's portal room stays the ghost's, as before.
+- Decided by: agent (session, #14), to be confirmed by the maintainer
+- Why: #14 names the bot as the creator and asks that every member be the bot, a ghost or a linked internal user of the chat, which a member's invite would break, as the black-box suite saw with the preset's own power levels. In a group, the chat's other members may be linked internal users, who have no ghost, or Teams users whose ghost is not in the room yet, so no ghost reads every event.
+- Scope: the inbox worker's relay and the send queue (#14).

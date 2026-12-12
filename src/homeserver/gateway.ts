@@ -123,6 +123,10 @@ export interface HomeserverGateway {
 		inviteeUserId: string,
 		name: string
 	): Promise<HomeserverIdResult>;
+	// A room the bridge bot creates and names, inviting the users; its room id.
+	createGroupRoom(name: string, inviteeUserIds: readonly string[]): Promise<HomeserverIdResult>;
+	// The ghost joins a room it is invited to, or is in already.
+	joinRoomAsGhost(ghostUserId: string, roomId: string): Promise<HomeserverCallResult>;
 	// A text message the ghost sends, in reply to an event or to none; its event id.
 	sendText(
 		ghostUserId: string,
@@ -178,9 +182,10 @@ export interface HomeserverGateway {
 		eventId: string,
 		matrixTransactionId: string
 	): Promise<HomeserverCallResult>;
-	// A room event, read as the ghost, which must be in the room. Its content lives in memory only.
+	// A room event, read as the ghost, or as the bridge bot for null, which must be in the room. Its
+	// content lives in memory only.
 	fetchEvent(
-		ghostUserId: string,
+		ghostUserId: string | null,
 		roomId: string,
 		eventId: string
 	): Promise<HomeserverResult<EventContent>>;
@@ -312,6 +317,26 @@ export function makeHomeserverGateway(config: Config): HomeserverGateway {
 				},
 				roomCreated
 			),
+		// Only the bridge bot, the room's creator, invites: with the preset's own power levels, the
+		// homeserver let a member invite, and with this override it answers 403 (black-box suite,
+		// 2026-12-12). The room's members stay the bot, the ghosts and the chat's linked internal
+		// users (#14).
+		createGroupRoom: (name, inviteeUserIds) =>
+			requestParsed(
+				{
+					method: 'POST',
+					path: '/_matrix/client/v3/createRoom',
+					body: {
+						preset: 'private_chat',
+						invite: [...inviteeUserIds],
+						name,
+						power_level_content_override: { invite: 100 }
+					},
+					ghostUserId: null
+				},
+				roomCreated
+			),
+		joinRoomAsGhost: (ghostUserId, roomId) => call('POST', `${room(roomId)}/join`, {}, ghostUserId),
 		sendText: (ghostUserId, roomId, text, matrixTransactionId, inReplyTo) =>
 			requestParsed(
 				{

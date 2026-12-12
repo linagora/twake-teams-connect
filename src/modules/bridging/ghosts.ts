@@ -37,6 +37,8 @@ export class GhostDirectory {
 	readonly #displayNames = new Map<string, string>();
 	// The ghost's name in each room, keyed by room id and ghost id.
 	readonly #roomNames = new Map<string, string>();
+	// The rooms each ghost joined, by the same key.
+	readonly #joined = new Set<string>();
 
 	constructor(gateway: HomeserverGateway, settings: GhostSettings) {
 		this.#gateway = gateway;
@@ -80,14 +82,30 @@ export class GhostDirectory {
 		return { ok: true, value: { ghost, refusal } };
 	}
 
+	// Has the ghost join a room it was invited to, unless this process already saw it join. A
+	// Teams user added to a group chat after its portal room was created was never invited to it:
+	// later slices of #14 follow the chat's members.
+	async ensureJoined(ghost: Ghost, roomId: string): Promise<HomeserverCallResult> {
+		const key = makeRoomKey(ghost, roomId);
+		if (this.#joined.has(key)) return { ok: true };
+		const joined = await this.#gateway.joinRoomAsGhost(ghost.userId, roomId);
+		if (joined.ok) this.#joined.add(key);
+		return joined;
+	}
+
 	// Gives the ghost its display name in the room, unless this process already did under that
 	// name, or already met a permanent failure, which every later call would meet too; after a
 	// transient failure, the next call tries again. Only the ghost changes its own member event.
 	async ensureRoomName(ghost: Ghost, roomId: string): Promise<HomeserverCallResult> {
-		const key = `${roomId} ${ghost.userId}`;
+		const key = makeRoomKey(ghost, roomId);
 		if (this.#roomNames.get(key) === ghost.displayName) return { ok: true };
 		const named = await this.#gateway.ensureGhostRoomName(ghost.userId, roomId, ghost.displayName);
 		if (named.ok || named.failure.kind === 'permanent') this.#roomNames.set(key, ghost.displayName);
 		return named;
 	}
+}
+
+// The key of a ghost in a room, by room id and ghost id.
+function makeRoomKey(ghost: Ghost, roomId: string): string {
+	return `${roomId} ${ghost.userId}`;
 }

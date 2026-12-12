@@ -488,13 +488,16 @@ async function prepareSend(
 			}
 			continue;
 		}
-		const { members } = listed.value;
+		const { chatType, members } = listed.value;
 		if (!members.some((member) => isSameTeamsUser(member, fresh.access))) continue;
+		const sender = { linkId: link.id, access: fresh.access };
+		// The bridge bot created a group's portal room and reads its events: the chat's other members
+		// may be linked internal users, or Teams users whose ghost is not in the room yet (#14).
+		if (chatType === 'group') return fetchMessageToSend(deps, entry, sender, null, linkIds);
 		const other = members.find((member) => !isSameTeamsUser(member, fresh.access));
 		if (other === undefined) return makeNotSent('failed', 'no other member in the chat', linkIds);
 		const ghostUserId = deps.ghosts.makeGhostUserId(other.teamsUserId);
 		await ensureBotInRoom(deps, ghostUserId, entry.roomId, linkIds);
-		const sender = { linkId: link.id, access: fresh.access };
 		return fetchMessageToSend(deps, entry, sender, ghostUserId, linkIds);
 	}
 	return postponed ?? makeNotSent('failed', 'no link of the sender in the chat', ids);
@@ -515,13 +518,13 @@ async function ensureBotInRoom(
 	}
 }
 
-// No message body is stored: the message is read again from the homeserver, as the ghost of the
-// chat's other member, who is in the portal room.
+// No message body is stored: the message is read again from the homeserver, as the ghost of a 1:1's
+// other member, or as the bridge bot in a group's portal room, null here, both of whom are in it.
 async function fetchMessageToSend(
 	deps: SendQueueWorkerDeps,
 	entry: SendEntry,
 	link: Pick<ReadySend, 'linkId' | 'access'>,
-	ghostUserId: string,
+	ghostUserId: string | null,
 	ids: LogIds
 ): Promise<Preparation> {
 	const read = await deps.gateway.fetchEvent(ghostUserId, entry.roomId, entry.eventId);

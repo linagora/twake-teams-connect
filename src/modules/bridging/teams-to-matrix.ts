@@ -33,7 +33,7 @@ import {
 	type HandledImage,
 	type MappedMessage
 } from './message-map.js';
-import { ensurePortalRoom, fetchPortalRoomId } from './portal-room.js';
+import { ensureGroupPortalRoom, ensurePortalRoom, fetchPortalRoomId } from './portal-room.js';
 import { NO_REACTION_CHANGES, relayReactions, type ReactionChanges } from './reactions.js';
 import {
 	countRateLimited,
@@ -158,13 +158,22 @@ interface ImageSource extends RelayedMessage {
 
 type LinkRow = typeof links.$inferSelect;
 
+// A message to relay: who wrote it, the chat's members, and the links of its internal users, the
+// first of which a 1:1's portal room invites.
 type Decision =
 	| { readonly kind: 'skip'; readonly outcome: NotificationOutcome }
-	| { readonly kind: 'relay'; readonly sender: ChatMember; readonly recipient: LinkRow };
+	| {
+			readonly kind: 'relay';
+			readonly sender: ChatMember;
+			readonly chat: ChatMembers;
+			readonly unlinked: readonly ChatMember[];
+			readonly recipients: readonly [LinkRow, ...LinkRow[]];
+	  };
 
-// Relays a message a Teams user without a link wrote in a 1:1 with a linked internal user: the
-// ghost of the Teams user creates the portal room once, as a direct chat with the internal user,
-// carries the Teams user's name there, and posts the message's text as plain text, then each image
+// Relays a message a Teams user without a link wrote in a 1:1 or a group chat with linked internal
+// users: the ghost of the Teams user creates a 1:1's portal room once, as a direct chat with the
+// internal user, and the bridge bot a group's (portal-room.ts). The ghost carries the Teams user's
+// name in the room, and posts the message's text as plain text, then each image
 // pasted in it and each file attached to it, the first of them in reply to the event of a message
 // it quotes. The bridge reads only what the notification names, with the accesses of the link whose
 // subscription sent it.
@@ -253,7 +262,7 @@ export async function bridgeNotifiedMessage(
 }
 
 // A chat is bridged when it has at least one linked internal user and at least one member without
-// a link. Group chats wait for #14, and messages a linked user writes in Teams for #7.
+// a link, a 1:1 or a group (#14). Messages a linked user writes in Teams wait for #7.
 async function decide(
 	deps: TeamsToMatrixDeps,
 	message: TeamsMessage,
@@ -262,17 +271,15 @@ async function decide(
 	const linked = await fetchMemberLinks(deps, chat.members);
 	const isLinked = makeIsLinked(linked);
 	const unlinked = chat.members.filter((member) => !isLinked(member));
-	const [recipient] = linked;
-	if (recipient === undefined || unlinked.length === 0)
-		return { kind: 'skip', outcome: 'not_bridged' };
-	if (chat.chatType !== 'oneOnOne') return { kind: 'skip', outcome: 'unsupported' };
+	const [first, ...others] = linked;
+	if (first === undefined || unlinked.length === 0) return { kind: 'skip', outcome: 'not_bridged' };
 	const { sender } = message;
 	const member =
 		sender === null
 			? null
 			: (unlinked.find((candidate) => isSameTeamsUser(candidate, sender)) ?? null);
 	if (member === null) return { kind: 'skip', outcome: 'unsupported' };
-	return { kind: 'relay', sender: member, recipient };
+	return { kind: 'relay', sender: member, chat, unlinked, recipients: [first, ...others] };
 }
 
 // The images and files are read and uploaded before anything is posted, so that a read Teams
@@ -288,8 +295,21 @@ async function relay(
 	decision: Extract<Decision, { kind: 'relay' }>
 ): Promise<Handling> {
 	const { message, ids } = relayed;
-	const { sender, recipient } = decision;
-	const room = await ensurePortalRoom(deps, message.chatId, sender, recipient.matrixUserId, ids);
+	const { sender, chat, unlinked, recipients } = decision;
+	const room =
+		chat.chatType === 'group'
+			? await ensureGroupPortalRoom(
+					deps,
+					{
+						chatId: message.chatId,
+						topic: chat.topic,
+						unlinked,
+						linkedUserIds: recipients.map(({ matrixUserId }) => matrixUserId)
+					},
+					sender,
+					ids
+				)
+			: await ensurePortalRoom(deps, message.chatId, sender, recipients[0].matrixUserId, ids);
 	if (!room.ok) return handleHomeserverFailure(room.failure, room.step, ids);
 	const ghostUserId = room.ghost.userId;
 	const roomIds = { ...ids, roomId: room.roomId };

@@ -46,7 +46,6 @@ describe('a 1:1 portal room', () => {
 			'erin',
 			'frank',
 			'gina',
-			'hugo',
 			'iris',
 			'jack',
 			'kim'
@@ -190,23 +189,6 @@ describe('a 1:1 portal room', () => {
 			`${kevin.displayName} (Teams)`
 		);
 		expect(await gina.user.matrix.fetchInvites()).toEqual([]);
-	});
-
-	it('leaves a group chat to a later lot: its messages count as unsupported and open no portal room', async () => {
-		const hugo = await linkGuestWithSubscription(stack(), 'hugo');
-		const mia = await addTeamsUser(stack(), 'Mia');
-		const noah = await addTeamsUser(stack(), 'Noah');
-		const { metricsUrl } = stack().bridge;
-		const unsupported = await fetchNotificationCount(metricsUrl, 'unsupported');
-
-		const chat = await stack().simulator.createChat('group', [mia.id, noah.id, hugo.teamsUserId]);
-		await stack().simulator.postMessage(chat.id, mia.id, `<p>${stack().logGuard.makeCanary()}</p>`);
-		await waitUntil(
-			async () => (await fetchNotificationCount(metricsUrl, 'unsupported')) === unsupported + 1,
-			'the message of the group chat to count as unsupported'
-		);
-
-		expect(await hugo.user.matrix.fetchInvites()).toEqual([]);
 	});
 
 	it('keeps a 1:1 between two linked internal users off the bridge', async () => {

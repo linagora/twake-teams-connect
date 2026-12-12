@@ -4,7 +4,8 @@ import {
 	makeFailureIds,
 	type HomeserverFailure,
 	type HomeserverGateway,
-	type HomeserverIdResult
+	type HomeserverIdResult,
+	type HomeserverResult
 } from '../../homeserver/gateway.js';
 import type { DatabaseHandle } from '../../infra/db.js';
 import type { LogIds } from '../../infra/errors.js';
@@ -49,26 +50,122 @@ export async function ensurePortalRoom(
 	matrixUserId: string,
 	ids: LogIds
 ): Promise<EnsuredPortalRoom> {
-	const ensured = await deps.ghosts.ensureGhost(member.teamsUserId, member.displayName);
+	const ensured = await ensureNamedGhost(deps, member, ids);
 	if (!ensured.ok) return { ok: false, step: 'ghost', failure: ensured.failure };
-	const { ghost, refusal } = ensured.value;
-	if (refusal !== null) {
-		deps.logger.info(makeFailureIds(refusal, ids), 'ghost display name refused');
-	}
+	const ghost = ensured.value;
 	const room = await ensureRoom(deps, chatId, ghost, matrixUserId);
 	if (!room.ok) return { ok: false, step: 'room', failure: room.failure };
 	const roomIds = { ...ids, roomId: room.value };
-	// The ghost's name in the room only tells who writes, and the bridge bot is there for its
-	// notices: a failure to give either holds nothing back.
-	const named = await deps.ghosts.ensureRoomName(ghost, room.value);
-	if (!named.ok) {
-		deps.logger.warn(makeFailureIds(named.failure, roomIds), 'ghost room name not set');
-	}
+	await nameGhostInRoom(deps, ghost, roomIds);
+	// The bridge bot is there for its notices: a failure to bring it holds nothing back.
 	const botJoined = await deps.botRooms.ensureBotIn(ghost.userId, room.value);
 	if (!botJoined.ok) {
 		deps.logger.warn(makeFailureIds(botJoined.failure, roomIds), 'bridge bot not in portal room');
 	}
 	return { ok: true, ghost, roomId: room.value };
+}
+
+// A group chat between linked internal users and Teams users without a link, as the message that
+// opens its portal room shows it.
+export interface GroupChat {
+	readonly chatId: string;
+	readonly topic: string | null;
+	// The Teams users without a link, each of whom gets a ghost in the room.
+	readonly unlinked: readonly ChatMember[];
+	// The Matrix accounts of the chat's linked internal users, whom the room invites.
+	readonly linkedUserIds: readonly string[];
+}
+
+// The portal room of a group chat, under the chat's lock, which the caller holds: the bridge bot
+// creates it once, named after the chat's topic, or else after its Teams users as Teams lists them,
+// with the ghost of each Teams user without a link in it, each under their name in the room, and
+// each linked internal user invited (#14). The bot, which created it, posts its notices there. The
+// sender's ghost is made to join and given its name in the room each time, which this process does
+// once per room: a ghost a failure kept out at creation joins with its first message.
+export async function ensureGroupPortalRoom(
+	deps: PortalRoomDeps,
+	group: GroupChat,
+	sender: ChatMember,
+	ids: LogIds
+): Promise<EnsuredPortalRoom> {
+	const sent = await ensureNamedGhost(deps, sender, ids);
+	if (!sent.ok) return { ok: false, step: 'ghost', failure: sent.failure };
+	const ghost = sent.value;
+	const existing = await fetchPortalRoomId(deps.database, group.chatId);
+	const room =
+		existing === null
+			? await createGroupPortalRoom(deps, group, ids)
+			: { ok: true as const, roomId: existing };
+	if (!room.ok) return room;
+	const { roomId } = room;
+	const joined = await deps.ghosts.ensureJoined(ghost, roomId);
+	if (!joined.ok) return { ok: false, step: 'room', failure: joined.failure };
+	await nameGhostInRoom(deps, ghost, { ...ids, roomId });
+	return { ok: true, ghost, roomId };
+}
+
+// The room is recorded as soon as the homeserver created it, as a 1:1's is. Each ghost joins and
+// takes its name in the room; one that fails to join holds the room back only from its own
+// messages, which make it join.
+async function createGroupPortalRoom(
+	deps: PortalRoomDeps,
+	group: GroupChat,
+	ids: LogIds
+): Promise<
+	{ readonly ok: true; readonly roomId: string } | Extract<EnsuredPortalRoom, { ok: false }>
+> {
+	const ghosts: Ghost[] = [];
+	for (const member of group.unlinked) {
+		const ensured = await ensureNamedGhost(deps, member, ids);
+		if (!ensured.ok) return { ok: false, step: 'ghost', failure: ensured.failure };
+		ghosts.push(ensured.value);
+	}
+	const name = group.topic ?? group.unlinked.map(({ displayName }) => displayName).join(', ');
+	const created = await deps.gateway.createGroupRoom(name, [
+		...new Set(group.linkedUserIds),
+		...ghosts.map(({ userId }) => userId)
+	]);
+	if (!created.ok) return { ok: false, step: 'room', failure: created.failure };
+	await deps.database.db
+		.insert(portalRooms)
+		.values({ teamsChatId: group.chatId, roomId: created.value, chatType: 'group' });
+	const roomIds = { ...ids, roomId: created.value };
+	for (const ghost of ghosts) {
+		const joined = await deps.ghosts.ensureJoined(ghost, created.value);
+		if (joined.ok) {
+			await nameGhostInRoom(deps, ghost, roomIds);
+		} else {
+			deps.logger.warn(makeFailureIds(joined.failure, roomIds), 'ghost not in portal room');
+		}
+	}
+	return { ok: true, roomId: created.value };
+}
+
+// The Teams user's ghost, registered and named after them, the homeserver's refusal of the name
+// logged.
+async function ensureNamedGhost(
+	deps: PortalRoomDeps,
+	member: ChatMember,
+	ids: LogIds
+): Promise<HomeserverResult<Ghost>> {
+	const ensured = await deps.ghosts.ensureGhost(member.teamsUserId, member.displayName);
+	if (!ensured.ok) return ensured;
+	const { ghost, refusal } = ensured.value;
+	if (refusal !== null)
+		deps.logger.info(makeFailureIds(refusal, ids), 'ghost display name refused');
+	return { ok: true, value: ghost };
+}
+
+// The ghost's name in the room only tells who writes: a failure to give it holds nothing back.
+async function nameGhostInRoom(
+	deps: PortalRoomDeps,
+	ghost: Ghost,
+	roomIds: LogIds & { readonly roomId: string }
+): Promise<void> {
+	const named = await deps.ghosts.ensureRoomName(ghost, roomIds.roomId);
+	if (!named.ok) {
+		deps.logger.warn(makeFailureIds(named.failure, roomIds), 'ghost room name not set');
+	}
 }
 
 // The room is recorded as soon as the homeserver created it. A stop between the two leaves an
