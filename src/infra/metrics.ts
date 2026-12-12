@@ -24,6 +24,7 @@ export interface Metrics {
 	readonly messages: Counter<'direction' | 'outcome'>;
 	readonly teamsRateLimited: Counter<'operation'>;
 	readonly teamsRetries: Counter<'operation'>;
+	readonly fileUrlOpenings: Counter<'outcome'>;
 }
 
 export function makeMetrics(): Metrics {
@@ -93,6 +94,12 @@ export function makeMetrics(): Metrics {
 			name: 'teams_connect_teams_retries_total',
 			help: 'Calls to Teams tried again after a failure that may pass, by operation of the TeamsAdapter',
 			labelNames: ['operation'],
+			registers: [registry]
+		}),
+		fileUrlOpenings: new Counter({
+			name: 'teams_connect_file_url_openings_total',
+			help: 'Openings of file URLs, and of any other address under /files, by outcome: served, not_found (unknown, expired, deleted or purged) or unavailable (the homeserver or the bridge failed)',
+			labelNames: ['outcome'],
 			registers: [registry]
 		})
 	};

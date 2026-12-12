@@ -4,6 +4,7 @@ import { DomUtils, parseDocument } from 'htmlparser2';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { askBot, hideIssuedTokens } from './harness/linking.js';
+import { fetchMetric } from './harness/metrics.js';
 import { countFileUrls, dumpDatabase } from './harness/postgres.js';
 import {
 	addTeamsUser,
@@ -16,7 +17,7 @@ import {
 	type JoinedRoom
 } from './harness/portal-rooms.js';
 import type { ChatMessage } from './harness/simulator.js';
-import { useStack, type Stack } from './harness/stack.js';
+import { getHomeserverProxy, useStack, type Stack } from './harness/stack.js';
 import type { LinkedGuest } from './harness/subscriptions.js';
 import { waitForValue, waitUntil } from './harness/wait.js';
 
@@ -36,13 +37,15 @@ const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1_000;
 
 describe('files an internal user sends in a portal room', () => {
 	const stack = useStack({
-		internalUsers: ['ada', 'bea', 'cid', 'dan', 'eve', 'fay', 'hal', 'ivy', 'jon', 'kai']
+		internalUsers: ['ada', 'bea', 'cid', 'dan', 'eve', 'fay', 'hal', 'ivy', 'jon', 'kai', 'lea'],
+		homeserverProxy: true
 	});
 	// The tokens the bridge's refreshes got join the canaries before the logs of a test are checked,
 	// and a fault a test left behind befalls no later test.
 	afterEach(async () => {
 		await hideIssuedTokens(stack());
 		await stack().simulator.clearFaults();
+		getHomeserverProxy(stack()).setDownloadFault('none');
 	});
 
 	it("reach the Teams chat from the internal user's account as a message that gives the file at its file URL, the caption, then the file's name, which opens the URL, its size and the day the URL expires, seven days on, with no notice, and the URL shows a PDF to whoever opens it", async () => {
@@ -327,9 +330,10 @@ describe('files an internal user sends in a portal room', () => {
 		expect((await readBytes(servedOnceUnlinked)).equals(PDF)).toBe(true);
 	});
 
-	it('answer the 404 page for a URL whose media the homeserver does not have', async () => {
+	it('answer the 404 page for a URL whose media the homeserver does not have, and count it not found', async () => {
 		const room = await openPortalRoom(stack(), 'kai', 'Wanda');
 		const name = `${stack().logGuard.makeCanary()}.pdf`;
+		const notFound = await fetchOpenings(stack(), 'not_found');
 
 		await sendFile(room, { bytes: PDF, type: 'application/pdf', name, missingMedia: true });
 		const message = await waitForFileMessage(stack(), room, name);
@@ -338,6 +342,40 @@ describe('files an internal user sends in a portal room', () => {
 
 		expect(opened.status).toBe(404);
 		expect(await opened.text()).toBe(await unknown.text());
+		expect(await fetchOpenings(stack(), 'not_found')).toBe(notFound + 2);
+	});
+
+	it('answer a page in French and English that asks to retry, with a 503, while the homeserver fails or does not answer, then serve the file once it answers again, and count each opening', async () => {
+		const room = await openPortalRoom(stack(), 'lea', 'Xena');
+		const name = `${stack().logGuard.makeCanary()}.pdf`;
+		await sendFile(room, { bytes: PDF, type: 'application/pdf', name });
+		const message = await waitForFileMessage(stack(), room, name);
+		const served = await fetchOpenings(stack(), 'served');
+		const unavailable = await fetchOpenings(stack(), 'unavailable');
+		const proxy = getHomeserverProxy(stack());
+
+		proxy.setDownloadFault('server_error');
+		const failing = await fetch(message.href);
+		proxy.setDownloadFault('no_answer');
+		const silent = await fetch(message.href);
+		proxy.setDownloadFault('none');
+		const answering = await fetch(message.href);
+
+		const page = await failing.text();
+		expect([failing.status, silent.status, answering.status]).toEqual([503, 503, 200]);
+		expect(page).toContain(
+			'Ce fichier est momentanément indisponible. Réessayez dans quelques minutes.'
+		);
+		expect(page).toContain('This file is unavailable for now. Try again in a few minutes.');
+		expect(await silent.text()).toBe(page);
+		expect(readSafetyHeaders(failing)).toEqual({
+			type: 'text/html; charset=utf-8',
+			disposition: null,
+			...SAFETY_HEADERS
+		});
+		expect((await readBytes(answering)).equals(PDF)).toBe(true);
+		expect(await fetchOpenings(stack(), 'served')).toBe(served + 1);
+		expect(await fetchOpenings(stack(), 'unavailable')).toBe(unavailable + 2);
 	});
 });
 
@@ -585,4 +623,16 @@ function readFileName(answer: Response): string | null {
 async function holdsNone(stack: Stack, values: readonly string[]): Promise<boolean> {
 	const dump = await dumpDatabase(stack.databaseUrl);
 	return values.every((value) => !dump.includes(value));
+}
+
+// The openings of file URLs the bridge counted so far with the outcome.
+async function fetchOpenings(
+	stack: Stack,
+	outcome: 'served' | 'not_found' | 'unavailable'
+): Promise<number> {
+	return (
+		(await fetchMetric(stack.bridge.metricsUrl, 'teams_connect_file_url_openings_total', {
+			outcome
+		})) ?? 0
+	);
 }

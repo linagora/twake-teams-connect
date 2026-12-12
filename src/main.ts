@@ -160,7 +160,7 @@ async function start(config: Config, logger: Logger): Promise<void> {
 		],
 		onApplied: wakeWorkers
 	});
-	registerFileUrlRoutes(app, { database, gateway, logger });
+	registerFileUrlRoutes(app, { database, gateway, logger, metrics });
 	registerNotificationRoutes(app, {
 		database,
 		secretBox,
