@@ -277,3 +277,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: the maintainer, in a session with the agent on 2026-12-12 ("Première bulle"), over the message's last event or each of its events
 - Why: one place per message, the one the bridge's replies and notices already answer; in the trial of 2026-12-12 the member's reactions to a text with a PDF showed under the text, where the internal user first looked for them under the file (`docs/test-report.md`).
 - Scope: the inbox worker's relay (#100).
+
+## 2026-12-12, [Architecture] An upload the homeserver answers with a server error goes again within the retry bounds of a call to Teams
+
+- Decision: an image or file upload of the inbox worker's relay that the homeserver answers with a `5xx` goes again within `TEAMS_RETRY_ATTEMPTS` and `TEAMS_RETRY_SECONDS`, counted from the notification's first bounded failure, a call to Teams or such an upload, as a call to Teams does; past them the message crosses without that image or file, which the bridge bot's notice tells, and the chat's later messages follow; an upload the homeserver does not answer, or answers with `401`, `408` or `429`, keeps its wait without bound.
+- Decided by: agent (session, [#102](https://github.com/linagora/twake-teams-connect/issues/102), whose acceptance criteria name the bound), to be confirmed by the maintainer
+- Why: on 2026-12-07 the development platform's Synapse answered `500 M_UNKNOWN` to every upload, its media store's bucket missing, which would have held a Teams message with an image, and every later message of its chat, back without end; a homeserver that restarts answers nothing at all, and must still lose no message.
+- Scope: the inbox worker's relay (#102).

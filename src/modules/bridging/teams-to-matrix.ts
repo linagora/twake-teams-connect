@@ -37,8 +37,10 @@ import { ensurePortalRoom, fetchPortalRoomId } from './portal-room.js';
 import { NO_REACTION_CHANGES, relayReactions, type ReactionChanges } from './reactions.js';
 import {
 	countRateLimited,
+	isBounded,
 	isTemporary,
 	makeFailedCall,
+	makeUploadFailure,
 	type FailedCall,
 	type MayWait,
 	type TemporaryFailure
@@ -496,9 +498,10 @@ function makeHandledImage(
 
 // Reads each image of the message and uploads it as the ghost. A read Teams refuses, content of
 // another type than an image, or an upload the homeserver refuses for good, such as one past its
-// size limit, is missed. A read that may pass later postpones the message while its notification
-// may wait, and is missed past its bounds, so that the rest of the message crosses; an upload that
-// may pass later postpones it.
+// size limit, is missed. A read that may pass later, or an upload the homeserver answered with a
+// server error, postpones the message while its notification may wait, and is missed past its
+// bounds, so that the rest of the message crosses; an upload the homeserver did not answer
+// postpones it with no bound.
 async function uploadImages(
 	deps: TeamsToMatrixDeps,
 	source: ImageSource
@@ -524,9 +527,8 @@ async function uploadImage(
 	if (!read.ok) {
 		const call = makeFailedCall('readImage', read);
 		countRateLimited(deps.metrics, call);
-		if (isTemporary(call.failure) && mayWait(call)) {
-			return makePostponed({ reason: `image ${call.failure}`, call }, ids);
-		}
+		const cause = { reason: `image ${call.failure}`, call };
+		if (isTemporary(call.failure) && mayWait(cause)) return makePostponed(cause, ids);
 		deps.logger.warn({ ...imageIds, failure: read.failure }, 'image not read');
 		return MISSED;
 	}
@@ -541,7 +543,8 @@ async function uploadImage(
 	}
 	const failureIds = makeFailureIds(upload.failure, imageIds);
 	if (upload.failure.kind === 'transient') {
-		return makePostponed({ reason: 'upload failed', call: null }, failureIds);
+		const cause = makeUploadFailure(upload.failure.status);
+		if (!isBounded(cause) || mayWait(cause)) return makePostponed(cause, failureIds);
 	}
 	deps.logger.warn(failureIds, 'image not uploaded');
 	return MISSED;

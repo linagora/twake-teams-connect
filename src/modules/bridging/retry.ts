@@ -13,15 +13,31 @@ export interface FailedCall {
 	readonly retryAfterMs: number | null;
 }
 
-// Whether a notification that met this temporary failure at Teams may still wait for a later
-// attempt, within its retry bounds.
-export type MayWait = (call: FailedCall) => boolean;
+// Whether a notification that met this bounded failure may still wait for a later attempt, within
+// its retry bounds.
+export type MayWait = (cause: TemporaryFailure) => boolean;
 
 // A failure that may pass on a later attempt: the TeamsAdapter call that failed, or null when the
-// homeserver or the bridge failed.
-export interface TemporaryFailure {
-	readonly reason: string;
-	readonly call: FailedCall | null;
+// homeserver or the bridge failed. A media upload the homeserver answered with a server error
+// carries its status: it counts toward the retry bounds as a call to Teams does, so that a media
+// store that keeps failing holds back no more than its message (#102).
+export type TemporaryFailure =
+	| { readonly reason: string; readonly call: FailedCall | null }
+	| { readonly reason: string; readonly call: null; readonly uploadStatus: number };
+
+// Whether the failure counts toward the retry bounds: a call to Teams, or an upload the homeserver
+// answered with a server error. A homeserver that does not answer, or an error of the bridge's,
+// has no bound: a homeserver's restart must not lose the messages that wait on it.
+export function isBounded(cause: TemporaryFailure): boolean {
+	return cause.call !== null || 'uploadStatus' in cause;
+}
+
+// The failure of a media upload the homeserver may take later: bounded when it answered with a
+// server error, as a media store that fails does, and without a bound when it did not answer.
+export function makeUploadFailure(status: number | null): TemporaryFailure {
+	return status !== null && status >= 500
+		? { reason: 'upload failed', call: null, uploadStatus: status }
+		: { reason: 'upload failed', call: null };
 }
 
 // The attempts made, this one included, and the wait before the next, or null past the bounds.
