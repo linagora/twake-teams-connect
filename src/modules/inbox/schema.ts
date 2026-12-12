@@ -13,8 +13,9 @@ const INBOX_EVENTS = [...CHANGE_TYPES, ...LIFECYCLE_EVENTS] as const;
 
 // What Graph posted to the notification and lifecycle URLs, stored before the bridge answers. A
 // notification's resource names the message it is about, without the message's body; the chat and
-// the message are read from it. The inbox worker takes the notifications of each chat in the order
-// they came, and an entry it could not handle waits for its next attempt.
+// the message are read from it. A catch-up stores what it read as a notification of its own, with
+// neither a subscription nor a resource. The inbox worker takes the notifications of each chat in
+// the order they came, and an entry it could not handle waits for its next attempt.
 export const inbox = pgTable(
 	'inbox',
 	{
@@ -23,7 +24,7 @@ export const inbox = pgTable(
 		linkId: uuid('link_id')
 			.notNull()
 			.references(() => links.id, { onDelete: 'cascade' }),
-		subscriptionId: text('subscription_id').notNull(),
+		subscriptionId: text('subscription_id'),
 		event: text('event', { enum: INBOX_EVENTS }).notNull(),
 		resource: text('resource'),
 		chatId: text('chat_id'),

@@ -13,6 +13,7 @@ import { makeLogger, type Logger } from './infra/logger.js';
 import { makeMetrics, makeMetricsServer, registerReadGauge } from './infra/metrics.js';
 import { makeBotEventHandler } from './modules/bot/handlers.js';
 import { BridgeBotRooms } from './modules/bridging/bot-rooms.js';
+import { makeCatchUpWorker } from './modules/catch-up/worker.js';
 import { GhostDirectory } from './modules/bridging/ghosts.js';
 import { makeChatRequestWorker } from './modules/chat-request/worker.js';
 import { registerFileUrlRoutes } from './modules/file-urls/endpoint.js';
@@ -78,6 +79,14 @@ async function start(config: Config, logger: Logger): Promise<void> {
 		retries: config.retries
 	};
 	const inboxWorker = makeInboxWorker(bridgingDeps);
+	const catchUpWorker = makeCatchUpWorker({
+		...subscriptionCalls,
+		database,
+		retries: config.retries,
+		reconciliationMs: config.reconciliationMs,
+		stuckAfterMs,
+		onStored: () => inboxWorker.wake()
+	});
 	const sendQueueDeps = {
 		...bridgingDeps,
 		fileUrls: config.fileUrlsEnabled
@@ -116,6 +125,7 @@ async function start(config: Config, logger: Logger): Promise<void> {
 			!relay.isStuck() &&
 			!subscriptionManager.isStuck() &&
 			!inboxWorker.isStuck() &&
+			!catchUpWorker.isStuck() &&
 			!sendQueueWorker.isStuck() &&
 			!chatRequestWorker.isStuck() &&
 			!fileUrlPurge.isStuck(),
@@ -191,6 +201,7 @@ async function start(config: Config, logger: Logger): Promise<void> {
 	relay.start();
 	subscriptionManager.start();
 	inboxWorker.start();
+	catchUpWorker.start();
 	sendQueueWorker.start();
 	chatRequestWorker.start();
 	fileUrlPurge.start();
@@ -203,6 +214,7 @@ async function start(config: Config, logger: Logger): Promise<void> {
 		steps: [
 			{ name: 'homeserver outbox', run: () => relay.stop() },
 			{ name: 'subscription manager', run: () => subscriptionManager.stop() },
+			{ name: 'catch-up', run: () => catchUpWorker.stop() },
 			{ name: 'inbox worker', run: () => inboxWorker.stop() },
 			{ name: 'send queue', run: () => sendQueueWorker.stop() },
 			{ name: 'chat requests', run: () => chatRequestWorker.stop() },

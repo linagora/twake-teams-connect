@@ -11,6 +11,7 @@ import { sendPage } from '../../infra/pages.js';
 import { makeUrlUnder } from '../../infra/url.js';
 import type { LinkKind } from '../../notices.js';
 import { makeCodeChallenge, type TeamsAdapter } from '../../product/port.js';
+import { addCatchUp } from '../catch-up/catch-ups.js';
 import { addSubscription } from '../subscription/subscriptions.js';
 import { findTenantById, type Allowlist } from './allowlist.js';
 import {
@@ -204,6 +205,7 @@ async function completeSignIn(
 			.returning({ id: links.id });
 		if (link === undefined) return null;
 		await addSubscription(tx, link.id);
+		await addCatchUp(tx, link.id);
 		await enqueueHomeserverAction(tx, {
 			kind: 'notice',
 			roomId: pending.roomId,

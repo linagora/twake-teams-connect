@@ -30,18 +30,19 @@ export async function applyLifecycleEvents(deps: LifecycleDeps): Promise<void> {
 		.limit(BATCH_SIZE);
 	for (const event of events) {
 		const applied = await db.transaction(async (tx) => {
-			const updated = isLifecycleEvent(event.event)
-				? await tx
-						.update(subscriptions)
-						.set({
-							...makeLifecycleChange(event.event),
-							attempts: 0,
-							teamsFailedAt: null,
-							nextAttemptAt: new Date()
-						})
-						.where(eq(subscriptions.subscriptionId, event.subscriptionId))
-						.returning({ linkId: subscriptions.linkId })
-				: [];
+			const updated =
+				isLifecycleEvent(event.event) && event.subscriptionId !== null
+					? await tx
+							.update(subscriptions)
+							.set({
+								...makeLifecycleChange(event.event),
+								attempts: 0,
+								teamsFailedAt: null,
+								nextAttemptAt: new Date()
+							})
+							.where(eq(subscriptions.subscriptionId, event.subscriptionId))
+							.returning({ linkId: subscriptions.linkId })
+					: [];
 			await tx.update(inbox).set({ state: 'done' }).where(eq(inbox.id, event.id));
 			return updated.length > 0;
 		});

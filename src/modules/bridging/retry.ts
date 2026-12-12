@@ -82,6 +82,50 @@ export function computeUnboundedDelayMs(attemptsBefore: number): number {
 	return computeBackoffMs(attemptsBefore, MAX_BACKOFF_MS);
 }
 
+// A link's work at Teams that goes on as long as the link lasts, as its subscription and its
+// catch-up do: the attempts since its last success, and when a call that may pass later first
+// failed among them.
+export interface LinkAttempts {
+	readonly attempts: number;
+	readonly teamsFailedAt: Date | null;
+}
+
+// The next attempt of such work, with the attempts it counts and the start of its retry bounds.
+export interface LinkNextAttempt {
+	readonly attempts: number;
+	readonly delayMs: number;
+	readonly teamsFailedAt: Date | null;
+	// Whether the call goes again within the retry bounds, which counts it among the retries.
+	readonly isRetried: boolean;
+}
+
+// A call Teams throttled, or that may pass later, goes again after the wait Teams asked for, or a
+// backoff, within the retry bounds counted from its first failure since the last success. Past
+// them, after a refusal, or after an error of the bridge's, the work waits for a backoff that
+// grows from one second with its failures since the last success, or for Teams' wait when longer,
+// up to maxDelayMs. A failure that may pass later opens the bounds' window, which only a success
+// closes: a refusal or an error of the bridge's leaves it as it is, as the inbox does.
+export function computeLinkNextAttempt(
+	settings: RetrySettings,
+	state: LinkAttempts,
+	cause: TemporaryFailure,
+	maxDelayMs: number
+): LinkNextAttempt {
+	const { call } = cause;
+	const mayPass = call !== null && isTemporary(call.failure);
+	const start = state.teamsFailedAt ?? new Date();
+	const retryDelayMs = mayPass
+		? computeNextAttempt(settings, state.attempts, start, cause).delayMs
+		: null;
+	const backoffMs = Math.max(computeBackoffMs(state.attempts, maxDelayMs), call?.retryAfterMs ?? 0);
+	return {
+		attempts: state.attempts + 1,
+		delayMs: retryDelayMs ?? Math.min(maxDelayMs, backoffMs),
+		teamsFailedAt: mayPass ? start : state.teamsFailedAt,
+		isRetried: retryDelayMs !== null
+	};
+}
+
 // A call Teams throttled counts by operation, where Teams answered, whatever comes of it after; a
 // counter cannot fail.
 export function countRateLimited(metrics: Metrics, call: FailedCall): void {

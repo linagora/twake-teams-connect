@@ -81,6 +81,10 @@ _Avoid_: puppet, virtual user, bridged user
 The Matrix room that mirrors one Teams chat. French: salon.
 _Avoid_: bridged room, mirror room
 
+**Catch-up**:
+A reading of one link's Teams chats for the messages that changed since its last one, so that a message whose notification never came still reaches its portal room. The reconciliation is the catch-up that comes once a day. French: rattrapage.
+_Avoid_: sync, backfill, polling
+
 **Chat request**:
 An internal user's `chat <email>` that the bridge bot took and has yet to answer, once the bridge opened the 1:1 Teams chat with the person the address names, or found it could not. French: demande de discussion.
 _Avoid_: chat invite, chat order

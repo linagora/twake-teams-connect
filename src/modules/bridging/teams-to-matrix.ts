@@ -176,7 +176,7 @@ type Decision =
 // name in the room, and posts the message's text as plain text, then each image
 // pasted in it and each file attached to it, the first of them in reply to the event of a message
 // it quotes. The bridge reads only what the notification names, with the accesses of the link whose
-// subscription sent it.
+// subscription sent it, or whose catch-up read it.
 //
 // Graph notified a message with a pasted image created, read then with no hosted image in it, then
 // twice updated within two seconds (development platform run, 2026-12-07): the image came with an
