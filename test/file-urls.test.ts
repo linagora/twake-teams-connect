@@ -3,7 +3,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { DomUtils, parseDocument } from 'htmlparser2';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { hideIssuedTokens } from './harness/linking.js';
+import { askBot, hideIssuedTokens } from './harness/linking.js';
 import { countFileUrls, dumpDatabase } from './harness/postgres.js';
 import {
 	addTeamsUser,
@@ -36,7 +36,7 @@ const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1_000;
 
 describe('files an internal user sends in a portal room', () => {
 	const stack = useStack({
-		internalUsers: ['ada', 'bea', 'cid', 'dan', 'eve', 'fay', 'hal', 'ivy', 'jon']
+		internalUsers: ['ada', 'bea', 'cid', 'dan', 'eve', 'fay', 'hal', 'ivy', 'jon', 'kai']
 	});
 	// The tokens the bridge's refreshes got join the canaries before the logs of a test are checked,
 	// and a fault a test left behind befalls no later test.
@@ -288,6 +288,57 @@ describe('files an internal user sends in a portal room', () => {
 		}
 		expect(await room.guest.user.matrix.fetchNotices(room.roomId, stack().botUserId)).toEqual([]);
 	});
+
+	it("answer the 404 page at once when the internal user deletes the file's event, leave its Teams message, and keep serving their other files once their link ends", async () => {
+		const room = await openPortalRoom(stack(), 'fay', 'Vera');
+		const keptName = `${stack().logGuard.makeCanary()}.pdf`;
+		const deletedName = `${stack().logGuard.makeCanary()}.pdf`;
+		await sendFile(room, { bytes: PDF, type: 'application/pdf', name: keptName });
+		const deletedEventId = await sendFile(room, {
+			bytes: PDF,
+			type: 'application/pdf',
+			name: deletedName
+		});
+		const kept = await waitForFileMessage(stack(), room, keptName);
+		const deleted = await waitForFileMessage(stack(), room, deletedName);
+		const servedBefore = await fetch(deleted.href);
+		await servedBefore.arrayBuffer();
+
+		await room.guest.user.matrix.redact(room.roomId, deletedEventId);
+		const ended = await waitForValue(async () => {
+			const answer = await fetch(deleted.href);
+			return answer.status === 404 ? answer : null;
+		}, "the deleted file's URL to end");
+		const unknown = await fetch(makeUnknownUrl(stack()));
+		// The link still stands: the Teams message would go now if the bridge forwarded deletions.
+		const teamsMessages = await stack().simulator.listMessages(room.chatId);
+		const unlinked = await askBot(stack(), room.guest.user, room.guest.roomId, 'unlink');
+		const servedOnceUnlinked = await fetch(kept.href);
+
+		expect(servedBefore.status).toBe(200);
+		expect(await ended.text()).toBe(await unknown.text());
+		expect(
+			teamsMessages
+				.filter(({ fromId }) => fromId === room.guest.teamsUserId)
+				.map((message) => readFileUrlMessage(message).linkText)
+		).toEqual([keptName, deletedName]);
+		expect(unlinked).toBe(`Liaison supprimée : ${stack().teams.partner.name}.`);
+		expect(servedOnceUnlinked.status).toBe(200);
+		expect((await readBytes(servedOnceUnlinked)).equals(PDF)).toBe(true);
+	});
+
+	it('answer the 404 page for a URL whose media the homeserver does not have', async () => {
+		const room = await openPortalRoom(stack(), 'kai', 'Wanda');
+		const name = `${stack().logGuard.makeCanary()}.pdf`;
+
+		await sendFile(room, { bytes: PDF, type: 'application/pdf', name, missingMedia: true });
+		const message = await waitForFileMessage(stack(), room, name);
+		const opened = await fetch(message.href);
+		const unknown = await fetch(makeUnknownUrl(stack()));
+
+		expect(opened.status).toBe(404);
+		expect(await opened.text()).toBe(await unknown.text());
+	});
 });
 
 describe('file URLs past the lifetime the bridge admin sets', () => {
@@ -368,12 +419,19 @@ interface FileToSend {
 	readonly inReplyTo?: string;
 	// The size the event's info gives, none for null: the file's unless told otherwise.
 	readonly declaredSize?: number | null;
+	// Whether the event names, rather than the upload, a media of the homeserver that it does not
+	// have, as a media it purged.
+	readonly missingMedia?: boolean;
 }
 
 // The internal user uploads the file and sends it; its event id.
 async function sendFile(to: PortalRoom, file: FileToSend): Promise<string> {
 	const { matrix } = to.guest.user;
-	const url = await matrix.uploadMedia(file.bytes, file.type, file.name);
+	const uploaded = await matrix.uploadMedia(file.bytes, file.type, file.name);
+	const url =
+		file.missingMedia === true
+			? uploaded.replace(/[^/]+$/, randomBytes(16).toString('hex'))
+			: uploaded;
 	const reply =
 		file.inReplyTo === undefined
 			? {}

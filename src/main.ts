@@ -16,6 +16,7 @@ import { BridgeBotRooms } from './modules/bridging/bot-rooms.js';
 import { GhostDirectory } from './modules/bridging/ghosts.js';
 import { makeChatRequestWorker } from './modules/chat-request/worker.js';
 import { registerFileUrlRoutes } from './modules/file-urls/endpoint.js';
+import { makeFileUrlHandler } from './modules/file-urls/handlers.js';
 import { makeNotificationUrls, registerNotificationRoutes } from './modules/inbox/endpoint.js';
 import { makeInboxWorker } from './modules/inbox/worker.js';
 import { makeAllowlist } from './modules/link/allowlist.js';
@@ -146,7 +147,8 @@ async function start(config: Config, logger: Logger): Promise<void> {
 					deleteEndedSubscriptions: (ended) => deleteEndedSubscriptions(subscriptionCalls, ended)
 				})
 			}),
-			makeSendQueueHandler(logger)
+			makeSendQueueHandler(logger),
+			makeFileUrlHandler(logger)
 		],
 		onApplied: wakeWorkers
 	});
