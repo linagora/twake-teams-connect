@@ -4,7 +4,7 @@ import { z } from 'zod';
 import type { MicrosoftClient } from '../../config.js';
 import { readField, summarizeError } from '../../infra/errors.js';
 import type { Logger } from '../../infra/logger.js';
-import { SIGN_IN_SCOPES, type TeamsAdapter } from '../port.js';
+import type { TeamsAdapter } from '../port.js';
 import type { CallFailure, CallResult } from './protocol.js';
 
 // The Microsoft identity platform, and Graph's v1.0 endpoint, where the run of 2026-12-05 made its
@@ -82,6 +82,7 @@ interface RawAnswer {
 	readonly body: unknown;
 	readonly requestId: string | null;
 	readonly retryAfterMs: number | null;
+	readonly location: string | null;
 }
 
 type NoAnswer = Extract<CallFailure, { readonly kind: 'unsent' | 'unanswered' }>;
@@ -93,18 +94,19 @@ type NoAnswer = Extract<CallFailure, { readonly kind: 'unsent' | 'unanswered' }>
 const UNSENT_SYSCALLS: ReadonlySet<unknown> = new Set(['getaddrinfo', 'connect']);
 const CONNECT_TIMEOUT_CODE = 'UND_ERR_CONNECT_TIMEOUT';
 
-// The tenant's token endpoint, as a confidential client, for the scopes the sign-in asked for.
+// The tenant's token endpoint, as a confidential client, for the scopes asked.
 export async function fetchTokens(
 	deps: MicrosoftDeps,
 	operation: Operation,
 	tenantId: string,
+	scopes: readonly string[],
 	grant: Readonly<Record<string, string>>
 ): Promise<CallResult<Tokens>> {
 	const url = `${AUTHORITY_URL}/${encodeURIComponent(tenantId)}/oauth2/v2.0/token`;
 	const body = new URLSearchParams({
 		client_id: deps.client.clientId,
 		client_secret: deps.client.clientSecret,
-		scope: SIGN_IN_SCOPES.join(' '),
+		scope: scopes.join(' '),
 		...grant
 	});
 	const answer = await fetchRawAnswer(deps, operation, url, {
@@ -136,6 +138,31 @@ export async function fetchGraphContent(
 	const url = makeGraphUrl(request);
 	const answer = await fetchRawGraphAnswer(deps, operation, accessToken, url, request, 'content');
 	return normalizeAnswer(deps, operation, answer, contentSchema);
+}
+
+// A drive item's content, which Graph answers with "a 302 Found response redirecting to a
+// preauthenticated download URL for the file", adding: "You don't need to include an Authorization
+// header when you access the download URL" (Download driveItem content, updated 2025-08-27, read
+// 2026-12-12; run R3, 2026-12-12). The bridge follows the redirect itself, so that the link's token
+// goes to Graph only; the download URL, which carries its own authorization, stays out of the logs.
+export async function fetchGraphDownload(
+	deps: MicrosoftDeps,
+	operation: Operation,
+	accessToken: string,
+	request: GraphRequest
+): Promise<CallResult<GraphContent>> {
+	const redirect = await fetchRawAnswer(deps, operation, makeGraphUrl(request), {
+		method: request.method,
+		headers: { authorization: `Bearer ${accessToken}` },
+		redirect: 'manual'
+	});
+	if (isNoAnswer(redirect)) return { ok: false, failure: redirect };
+	const { status, location } = redirect;
+	if (status !== 302 || location === null || !location.startsWith('https://')) {
+		return normalizeAnswer(deps, operation, redirect, contentSchema);
+	}
+	const download = await fetchRawAnswer(deps, operation, location, { method: 'GET' }, 'content');
+	return normalizeAnswer(deps, operation, download, contentSchema);
 }
 
 // How fetchGraphItems reads the pages of a collection.
@@ -229,7 +256,8 @@ async function fetchRawAnswer(
 			status: response.status,
 			body,
 			requestId: response.headers.get('request-id'),
-			retryAfterMs: parseRetryAfterMs(response.headers.get('retry-after'))
+			retryAfterMs: parseRetryAfterMs(response.headers.get('retry-after')),
+			location: response.headers.get('location')
 		};
 	} catch (error: unknown) {
 		const kind = isUnsent(error) ? 'unsent' : 'unanswered';
@@ -271,11 +299,13 @@ function normalizeAnswer<S extends z.ZodType>(
 	if (isNoAnswer(answer)) return { ok: false, failure: answer };
 	const { status, requestId, retryAfterMs } = answer;
 	if (status < 200 || status > 299) {
+		const error = describeError(answer.body);
 		deps.logger.warn(
-			{ operation, status, requestId, retryAfterMs, ...describeError(answer.body) },
+			{ operation, status, requestId, retryAfterMs, ...error },
 			'microsoft refused a call'
 		);
-		return { ok: false, failure: { kind: 'answered', status, retryAfterMs } };
+		const { errorCodes } = error;
+		return { ok: false, failure: { kind: 'answered', status, retryAfterMs, errorCodes } };
 	}
 	const parsed = schema.safeParse(answer.body);
 	return parsed.success
@@ -295,12 +325,18 @@ function reportUnexpected(
 	return { ok: false, failure: { kind: 'unexpected' } };
 }
 
-function describeError(body: unknown): Readonly<Record<string, string | readonly number[]>> {
+// The error code Graph or the token endpoint answered, and the token endpoint's numbered codes.
+interface DescribedError {
+	readonly code?: string;
+	readonly errorCodes: readonly number[];
+}
+
+function describeError(body: unknown): DescribedError {
 	const graph = graphErrorSchema.safeParse(body);
-	if (graph.success) return { code: graph.data.error.code };
+	if (graph.success) return { code: graph.data.error.code, errorCodes: [] };
 	const token = tokenErrorSchema.safeParse(body);
 	if (token.success) return { code: token.data.error, errorCodes: token.data.error_codes ?? [] };
-	return {};
+	return { errorCodes: [] };
 }
 
 // The media type without its parameters, or an empty one, which the content's schema refuses.

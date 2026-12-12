@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import {
 	CAPABILITIES,
+	MAX_RECEIVED_FILE_BYTES,
 	type AdapterResult,
 	type ChatActivity,
 	type ChatMember,
@@ -58,6 +59,9 @@ export interface ContractTarget {
 	readonly withoutListMembers: ContractAccount | null;
 	// An account whose links lack sendMessage, or null when the target has none.
 	readonly withoutSendMessage: ContractAccount | null;
+	// An account of a tenant whose admin did not consent to FILE_SCOPES, or null when the target has
+	// none.
+	readonly withoutFileConsent: ContractAccount | null;
 	// Scripts the faults the next calls of an operation meet on their way to Microsoft, or null for a
 	// target that cannot: Graph throttles and fails when it does, not when a test asks.
 	readonly scriptFaults:
@@ -77,6 +81,11 @@ export interface ContractTarget {
 	// The chat's Teams user without a link writes a message with the image pasted in it, which Teams
 	// hosts, shown at the image's size; the new message's id.
 	postImageMessage(chat: ContractChat, image: ContractImage): Promise<string>;
+	// The chat's Teams user without a link writes a message with the file attached, which Teams keeps
+	// in their OneDrive and shares with the chat's members; the new message's id. Null for a target
+	// that cannot: a message Graph sends attaches a file already in a drive, which the run's writer
+	// cannot put there with the sign-in's scopes.
+	readonly postFileMessage: ((chat: ContractChat, file: ContractFile) => Promise<string>) | null;
 	// The chat's Teams user without a link replies with a quote of each of the messages; the reply's
 	// id.
 	postReply(chat: ContractChat, quotedMessageIds: readonly string[], text: string): Promise<string>;
@@ -101,6 +110,18 @@ export const CONTRACT_IMAGE: ContractImage = {
 	contentType: 'image/png',
 	width: 2,
 	height: 3
+};
+
+export interface ContractFile {
+	readonly name: string;
+	readonly contentType: string;
+	readonly bytes: Uint8Array;
+}
+
+export const CONTRACT_FILE: ContractFile = {
+	name: 'Contract notes.pdf',
+	contentType: 'application/pdf',
+	bytes: Buffer.from('%PDF-1.4\n% The contract suite attached this file.\n%%EOF\n')
 };
 
 const HOUR_MS = 60 * 60_000;
@@ -140,6 +161,15 @@ export function describeTeamsAdapterContract(
 		};
 		const fetchLinkedAccess = (account: ContractAccount): Promise<LinkedAccess> =>
 			fetchKeptAccess(current(), links, account);
+		// The link's files access, refreshed as the bridge refreshes it.
+		const fetchFileAccess = async (account: ContractAccount): Promise<LinkAccess> => {
+			const kept = await fetchKeptLink(current(), links, account);
+			const refreshed = expectSuccess(
+				await current().adapter.refreshFileAccess(kept.link, kept.refreshToken)
+			);
+			links.set(account, { link: kept.link, refreshToken: refreshed.refreshToken });
+			return refreshed.access;
+		};
 		// The chat's messages modified within an hour of the run's time, as the access lists them.
 		const fetchRecentMessages = async (
 			access: LinkAccess,
@@ -243,6 +273,20 @@ export function describeTeamsAdapterContract(
 			});
 			expect(refreshed.refreshToken).not.toBe('');
 			expect(refreshed.refreshToken).not.toBe(connection.refreshToken);
+		});
+
+		it("refreshes the files access of a link whose tenant consented to Files.Read.All, with a refresh token that replaces the one it used and still refreshes the link's access", async () => {
+			const { adapter, guest } = current();
+			const kept = await fetchKeptLink(current(), links, guest);
+
+			const refreshed = expectSuccess(
+				await adapter.refreshFileAccess(kept.link, kept.refreshToken)
+			);
+			links.set(guest, { link: kept.link, refreshToken: refreshed.refreshToken });
+
+			expect(refreshed.access).toEqual({ ...kept.link, accessToken: expect.any(String) });
+			expect(refreshed.refreshToken).not.toBe(kept.refreshToken);
+			expect((await fetchLinkedAccess(guest)).link).toEqual(kept.link);
 		});
 
 		it('subscribes to the chat messages of a link, renews the subscription, then deletes it', async () => {
@@ -370,6 +414,51 @@ export function describeTeamsAdapterContract(
 				{
 					ok: false
 				}
+			);
+		});
+
+		it('reads a file a Teams user attached to a message: its id and name from the message, then its bytes and type with the files access', async (context) => {
+			const { adapter, guest, postFileMessage } = current();
+			if (postFileMessage === null) return context.skip('The target cannot attach a file');
+			const { link, access } = await fetchLinkedAccess(guest);
+			const chat = await current().makeOneOnOneChat(link, guest.type);
+			const messageId = await postFileMessage(chat, CONTRACT_FILE);
+
+			const message = expectSuccess(await adapter.readMessage(access, chat.chatId, messageId));
+			const [file, ...others] = message.files;
+			if (file === undefined) throw new Error('The message attaches no file');
+			const content = expectSuccess(await adapter.readFile(await fetchFileAccess(guest), file));
+
+			expect(others).toEqual([]);
+			expect(message.images).toEqual([]);
+			expect(file).toEqual({
+				id: expect.any(String),
+				name: CONTRACT_FILE.name,
+				location: expect.any(String)
+			});
+			expect(content.contentType).toBe(CONTRACT_FILE.contentType);
+			expect(Buffer.from(content.bytes).equals(Buffer.from(CONTRACT_FILE.bytes))).toBe(true);
+		});
+
+		it('answers UNSUPPORTED to read an attached file larger than MAX_RECEIVED_FILE_BYTES', async (context) => {
+			const { adapter, guest, postFileMessage } = current();
+			if (postFileMessage === null) return context.skip('The target cannot attach a file');
+			const { link, access } = await fetchLinkedAccess(guest);
+			const chat = await current().makeOneOnOneChat(link, guest.type);
+			const messageId = await postFileMessage(chat, {
+				name: 'Too large.bin',
+				contentType: 'application/octet-stream',
+				bytes: new Uint8Array(MAX_RECEIVED_FILE_BYTES + 1)
+			});
+
+			const message = expectSuccess(await adapter.readMessage(access, chat.chatId, messageId));
+			const [file] = message.files;
+			if (file === undefined) throw new Error('The message attaches no file');
+			const read = await adapter.readFile(await fetchFileAccess(guest), file);
+
+			// The outcome alone: a failure's report would print the bytes of a file read whole.
+			expect(read.ok ? `read ${read.value.bytes.byteLength} bytes` : read.failure).toBe(
+				'UNSUPPORTED'
 			);
 		});
 
@@ -530,6 +619,7 @@ export function describeTeamsAdapterContract(
 				isSystemEvent: false,
 				body: { contentType: 'text', content: text },
 				images: [],
+				files: [],
 				quotedMessageIds: [],
 				reactions: [],
 				createdAt: expect.any(Date)
@@ -835,6 +925,21 @@ export function describeTeamsAdapterContract(
 			expect(await adapter.listMessagesModified(access, 'any', period)).toEqual(unsupported);
 		});
 
+		it("answers UNSUPPORTED to the files access of a link whose tenant did not consent to Files.Read.All, and leaves the link's refresh token to serve", async (context) => {
+			const account = current().withoutFileConsent;
+			if (account === null) {
+				return context.skip('The target has no account of a tenant without the consent');
+			}
+			const { adapter } = current();
+			const kept = await fetchKeptLink(current(), links, account);
+
+			expect(await adapter.refreshFileAccess(kept.link, kept.refreshToken)).toEqual({
+				ok: false,
+				failure: 'UNSUPPORTED'
+			});
+			expect((await fetchLinkedAccess(account)).link).toEqual(kept.link);
+		});
+
 		it('answers UNSUPPORTED to list members for a link without listMembers, and leaves it out of the capabilities', async (context) => {
 			const account = current().withoutListMembers;
 			if (account === null) return context.skip('The target has no account without listMembers');
@@ -870,16 +975,26 @@ async function fetchKeptAccess(
 	links: KeptLinks,
 	account: ContractAccount
 ): Promise<LinkedAccess> {
-	let kept = links.get(account) ?? null;
-	if (kept === null) {
-		const connection = expectSuccess(
-			await connect(target.adapter, target, account, await authorize(target, account))
-		);
-		kept = { link: toLink(connection), refreshToken: connection.refreshToken };
-	}
+	const kept = await fetchKeptLink(target, links, account);
 	const refreshed = expectSuccess(await target.adapter.refreshAccess(kept.link, kept.refreshToken));
 	links.set(account, { link: kept.link, refreshToken: refreshed.refreshToken });
 	return { link: kept.link, access: refreshed.access };
+}
+
+// The account's link and the refresh token it holds, after the account's one sign-in.
+async function fetchKeptLink(
+	target: ContractTarget,
+	links: KeptLinks,
+	account: ContractAccount
+): Promise<KeptLink> {
+	const kept = links.get(account);
+	if (kept !== undefined) return kept;
+	const connection = expectSuccess(
+		await connect(target.adapter, target, account, await authorize(target, account))
+	);
+	const signedIn = { link: toLink(connection), refreshToken: connection.refreshToken };
+	links.set(account, signedIn);
+	return signedIn;
 }
 
 function toLink(connection: Connection): LinkedAccount {

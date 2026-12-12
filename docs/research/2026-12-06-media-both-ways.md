@@ -276,6 +276,17 @@ Common setup. A test tenant with: M, a licensed member who plays the Teams user;
 - R11. Consent footprint.
   - Record what adding `Files.Read.All` and `Files.ReadWrite.All` to the multi-tenant app changes: the admin consent URL, whether G's token carries them (`scp`), and whether the six-scope consents already given keep working.
 
+### Results of R3 and R11, 2026-12-12
+
+Scripted parts, run inside the bridge's pod on the development platform with G's link, which the test tenant's admin had consented to `Files.Read.All` for. M attached a PNG with the paper clip in their 1:1 with G. The scripts printed statuses, error codes, scopes, media types and sizes only.
+
+- R3, 1:1 only. The message read with G's access holds one attachment of `contentType` `reference`, with a `name` and a `contentUrl` on the host of M's OneDrive (`<tenant>-my.sharepoint.com`), and its body names it in an `<attachment>` tag. With a token refreshed for the six scopes plus `Files.Read.All`: `GET /v1.0/shares/{u!…}/driveItem` answers 200 (size 16,434 bytes, `file.mimeType` `image/png`); `GET /v1.0/shares/{u!…}/driveItem/content` answers 302, and its `Location`, fetched without an `Authorization` header, 200 with the 16,434 bytes as `image/png`. No `Prefer` header, and G never opened the link in a browser. So a licence-less guest reads, with `Files.Read.All`, a file a member attached in their 1:1.
+- The same reads answered 403 on 2026-12-07 with a token that carried `Files.Read.All`. Why they pass now is not known; a change of the tenant's sharing settings is a hypothesis nobody checked.
+- Not run: `Files.Read` or `Sites.Read.All` instead of `Files.Read.All`, `Prefer: redeemSharingLink`, the group chat, a narrowed permission, a file from another tenant (R9).
+- R11. A refresh of G's link that asked for `Files.Read.All offline_access` alone answered 200; its access token's `scp` held the seven permissions the tenant consented to, the six and `Files.Read.All`, so Entra gives the consented scopes rather than the ones asked. This runs against the refresh request's row of the authorization code flow page, "The scopes requested in this leg must be equivalent to or a subset of the scopes requested in the original `authorization_code` request leg", and agrees with its sentence "Refresh tokens are valid for all permissions that your client has already received consent for." (OAuth 2.0 authorization code flow, updated 2026-12-05, read 2026-12-12).
+- R11. A refresh that asked for a scope the tenant never consented to, `Notes.Read`, answered 400 `invalid_grant`, `error_codes` [65001], suberror `consent_required`; the refresh token kept serving. AADSTS65001 is "DelegationDoesNotExist - The user or administrator hasn't consented to use the application with ID X. Send an interactive authorization request for this user and resource." (Microsoft Entra authentication and authorization error codes, updated 2026-12-05, read 2026-12-12). A tenant without the `Files.Read.All` consent is taken to answer the files access the same way, which no run has met yet.
+- R11. The six-scope sign-ins and refreshes kept working with the `Files.Read.All` consent in place: the trial of images both ways ran on the same link that morning (test report, run of 2026-12-12). `Files.ReadWrite.All` and the admin consent URL were not looked at.
+
 ## 11. Sources
 
 All sources read 2026-12-06 by HTTP GET (the archived pages through their archive URL). Learn and Support "page" is `updated_at`; `ms.date` and visible dates are given when they differ.

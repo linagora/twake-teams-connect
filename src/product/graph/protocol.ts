@@ -7,6 +7,7 @@ import {
 	type ImageContent,
 	type LinkAccess,
 	type MessageBody,
+	type MessageFile,
 	type MessageImage,
 	type NotificationUrls,
 	type ResolvedIdentity,
@@ -65,6 +66,30 @@ export function getHostedImages(body: MessageBody): MessageImage[] {
 export interface MessageAttachment {
 	readonly id?: string | null | undefined;
 	readonly contentType?: string | null | undefined;
+	readonly contentUrl?: string | null | undefined;
+	readonly name?: string | null | undefined;
+}
+
+// The files a message attaches: its attachments of contentType reference, each with the URL of the
+// file (port.ts, MessageFile).
+export function getAttachedFiles(attachments: readonly MessageAttachment[]): MessageFile[] {
+	return attachments.flatMap(({ id, contentType, contentUrl, name }) =>
+		contentType === 'reference' && isFilled(id) && isFilled(contentUrl) && isFilled(name)
+			? [{ id, name, location: contentUrl }]
+			: []
+	);
+}
+
+// The id the Shares API reads a file by, from its URL: "First, use base64 encode the URL.", then
+// "Convert the base64 encoded result to unpadded base64url format by removing = characters from
+// the end of the value, replacing / with _ and + with -.", then "Append u! to be beginning of the
+// string." (Access shared items, updated 2025-07-23, read 2026-12-12; run R3, 2026-12-12).
+export function makeShareId(url: string): string {
+	return `u!${Buffer.from(url, 'utf8').toString('base64url')}`;
+}
+
+function isFilled(value: string | null | undefined): value is string {
+	return typeof value === 'string' && value !== '';
 }
 
 // The messages a reply quotes: "An attachment object contains a message when a chat includes a
@@ -73,7 +98,7 @@ export interface MessageAttachment {
 // 2026-12-07: docs/research/2026-12-07-beyond-plain-text.md, A.3).
 export function getQuotedMessageIds(attachments: readonly MessageAttachment[]): string[] {
 	return attachments.flatMap(({ id, contentType }) =>
-		contentType === 'messageReference' && typeof id === 'string' && id !== '' ? [id] : []
+		contentType === 'messageReference' && isFilled(id) ? [id] : []
 	);
 }
 
@@ -285,11 +310,17 @@ function makeMemberCreation(userReference: string, role: CreationRole): MemberCr
 	};
 }
 
-// How a call to Microsoft failed: an answer with a status other than a success, and the wait its
-// Retry-After header asked for; an answer the bridge did not expect; or none, for a request that
-// never left the bridge or one whose answer did not come.
+// How a call to Microsoft failed: an answer with a status other than a success, the wait its
+// Retry-After header asked for, and the AADSTS numbers of a token endpoint's error; an answer the
+// bridge did not expect; or none, for a request that never left the bridge or one whose answer did
+// not come.
 export type CallFailure =
-	| { readonly kind: 'answered'; readonly status: number; readonly retryAfterMs: number | null }
+	| {
+			readonly kind: 'answered';
+			readonly status: number;
+			readonly retryAfterMs: number | null;
+			readonly errorCodes: readonly number[];
+	  }
 	| { readonly kind: 'unexpected' }
 	| { readonly kind: 'unsent' }
 	| { readonly kind: 'unanswered' };
@@ -315,6 +346,23 @@ export function toAdapterFailure(failure: CallFailure): AdapterResult<never> {
 	if (status === 429) return { ok: false, failure: 'RATE_LIMITED', ...wait };
 	if (status >= 500) return { ok: false, failure: 'TRANSIENT', ...wait };
 	return { ok: false, failure: status === 404 ? 'NOT_FOUND' : 'REFUSED' };
+}
+
+// AADSTS65001, DelegationDoesNotExist: "The user or administrator hasn't consented to use the
+// application with ID X. Send an interactive authorization request for this user and resource."
+// (Microsoft Entra authentication and authorization error codes, updated 2026-12-05, read
+// 2026-12-12). A refresh of a link that asked for a scope its tenant never consented to got it,
+// with the error invalid_grant and the suberror consent_required (run R11, 2026-12-12: the media
+// note, section 10).
+const CONSENT_MISSING_CODE = 65001;
+
+// A tenant whose tenant admin did not consent to the files access is taken to answer its refresh
+// with that code, which no run has met yet: UNSUPPORTED, so that the bridge shows the files by
+// their names, while the link's refresh token still serves.
+export function toFileAccessFailure(failure: CallFailure): AdapterResult<never> {
+	return failure.kind === 'answered' && failure.errorCodes.includes(CONSENT_MISSING_CODE)
+		? { ok: false, failure: 'UNSUPPORTED' }
+		: toAdapterFailure(failure);
 }
 
 // A message sent twice shows twice in the chat: a send that Microsoft failed, or whose answer did
