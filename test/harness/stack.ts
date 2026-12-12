@@ -19,6 +19,11 @@ import { waitForValue, waitUntil } from './wait.js';
 
 const BOT_LOCALPART = 'teamsbot';
 
+// A bridge that ends its stop with another exit code than 0 fails a file whose tests all passed, and
+// only its lines, which carry ids only, tell why.
+const LINES_BEFORE_STOP = 40;
+const STDERR_LINES = 20;
+
 // Synapse runs in a container. Docker Desktop forwards the host name it is given to the host's
 // loopback; on Linux, it leads to the Docker bridge, so the bridge must listen beyond loopback.
 const BRIDGE_HOST = process.platform === 'linux' ? '0.0.0.0' : '127.0.0.1';
@@ -146,10 +151,23 @@ export async function startStack(options: StackOptions = {}): Promise<Stack> {
 			await homeserverProxy?.close();
 			await synapse.remove();
 			if (exitCodes.some((code) => code !== 0)) {
-				throw new Error(`A bridge stopped with an exit code other than 0: ${exitCodes.join(', ')}`);
+				const lines = bridges.flatMap((running, index) => [
+					`Bridge ${index + 1}, exit code ${String(exitCodes[index])}:`,
+					...findLinesAroundStop(running.process.stdout),
+					...running.process.stderr.slice(-STDERR_LINES)
+				]);
+				throw new Error(
+					`A bridge stopped with an exit code other than 0: ${exitCodes.join(', ')}\n${lines.join('\n')}`
+				);
 			}
 		}
 	};
+}
+
+// The lines from shortly before the bridge's stop on, or its last ones when it ended without one.
+function findLinesAroundStop(stdout: readonly string[]): readonly string[] {
+	const stopAt = stdout.findIndex((line) => line.includes('"msg":"bridge stopping"'));
+	return stdout.slice(Math.max(0, (stopAt === -1 ? stdout.length : stopAt) - LINES_BEFORE_STOP));
 }
 
 // Starts one stack for the test file, stops it after the file, and checks the bridges' logs after
