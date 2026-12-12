@@ -19,9 +19,24 @@ export interface Synapse {
 	remove(): Promise<void>;
 }
 
-export async function startSynapse(registrationYaml: string): Promise<Synapse> {
+// The settings a stack gives its homeserver over dev/synapse/homeserver.yaml.
+export interface SynapseSettings {
+	// max_upload_size, in Synapse's notation, such as 64K.
+	readonly maxUploadSize?: string;
+}
+
+export async function startSynapse(
+	registrationYaml: string,
+	settings: SynapseSettings = {}
+): Promise<Synapse> {
 	const registrationDir = await mkdtemp(join(tmpdir(), 'teams-connect-registration-'));
 	await writeFile(join(registrationDir, 'registration.yaml'), registrationYaml);
+	if (settings.maxUploadSize !== undefined) {
+		await writeFile(
+			join(registrationDir, 'homeserver.yaml'),
+			`max_upload_size: ${JSON.stringify(settings.maxUploadSize)}\n`
+		);
+	}
 	const container = await runContainer([
 		`--add-host=${HOST_FROM_CONTAINERS}:host-gateway`,
 		'--publish',

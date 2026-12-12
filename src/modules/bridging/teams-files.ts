@@ -73,12 +73,23 @@ type FileUpload =
 
 const MISSED: FileUpload = { kind: 'missed' };
 
+// The largest upload of a homeserver that names none: Synapse's default max_upload_size, "50M"
+// (synapse/config/repository.py of matrixdotorg/synapse:v1.160.0, read 2026-12-12), which its
+// parse_size reads as 50 × 1024 × 1024 bytes.
+const DEFAULT_UPLOAD_LIMIT_BYTES = 50 * 1024 * 1024;
+
+// The largest file the bridge reads, whatever the homeserver takes: it holds each file whole in
+// memory between Teams and the homeserver, in a pod of 1 GiB (charts/twake-teams-connect/values.yaml;
+// decisions, 2026-12-12).
+const MAX_FILE_BYTES = 100 * 1024 * 1024;
+
 // Reads each file with the link's files access, which a refresh asks for apart (decisions,
 // 2026-12-12), and uploads it as the ghost, under its name. A file Teams will not serve, as in a
-// tenant whose tenant admin did not consent to the files access or past the size an adapter
-// reads, or whose upload the homeserver refuses for good, is missed. A failure that may pass later
-// postpones the message while its notification may wait, and misses the file past its bounds, so
-// that the rest of the message crosses.
+// tenant whose tenant admin did not consent to the files access, a file past the homeserver's
+// upload limit or the bridge's, which the adapter does not download, and a file whose upload the
+// homeserver refuses for good are missed. A failure that may pass later postpones the message
+// while its notification may wait, and misses the file past its bounds, so that the rest of the
+// message crosses.
 export async function uploadFiles(deps: FileRelayDeps, source: FileSource): Promise<FileUploads> {
 	const { files, ids } = source;
 	if (files.length === 0) return { kind: 'uploaded', uploaded: [], missed: [] };
@@ -93,10 +104,22 @@ export async function uploadFiles(deps: FileRelayDeps, source: FileSource): Prom
 		}
 		return { kind: 'uploaded', uploaded: [], missed: files };
 	}
+	const limit = await deps.gateway.fetchUploadLimit();
+	if (!limit.ok) {
+		const failureIds = makeFailureIds(limit.failure, ids);
+		if (limit.failure.kind === 'transient') {
+			return makePostponed({ reason: 'upload limit failed', call: null }, failureIds);
+		}
+		deps.logger.warn(failureIds, 'upload limit not read');
+	}
+	const maxBytes = Math.min(
+		(limit.ok ? limit.value : null) ?? DEFAULT_UPLOAD_LIMIT_BYTES,
+		MAX_FILE_BYTES
+	);
 	const uploaded: UploadedFile[] = [];
 	const missed: PendingFile[] = [];
 	for (const pending of files) {
-		const upload = await uploadFile(deps, source, fresh.access, pending);
+		const upload = await uploadFile(deps, source, fresh.access, pending, maxBytes);
 		if (upload.kind === 'postponed') return upload;
 		if (upload.kind === 'missed') missed.push(pending);
 		else uploaded.push({ ...pending, upload: upload.file });
@@ -108,10 +131,11 @@ async function uploadFile(
 	deps: FileRelayDeps,
 	{ ghostUserId, mayWait, ids }: FileSource,
 	access: LinkAccess,
-	{ index, file }: PendingFile
+	{ index, file }: PendingFile,
+	maxBytes: number
 ): Promise<FileUpload> {
 	const fileIds = { ...ids, file: index };
-	const read = await deps.adapter.readFile(access, file);
+	const read = await deps.adapter.readFile(access, file, maxBytes);
 	if (!read.ok) {
 		const call = makeFailedCall('readFile', read);
 		countRateLimited(deps.metrics, call);

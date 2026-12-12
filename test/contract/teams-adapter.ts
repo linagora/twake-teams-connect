@@ -3,7 +3,6 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import {
 	CAPABILITIES,
-	MAX_RECEIVED_FILE_BYTES,
 	type AdapterResult,
 	type ChatActivity,
 	type ChatMember,
@@ -439,7 +438,7 @@ export function describeTeamsAdapterContract(
 			);
 		});
 
-		it('reads a file a Teams user attached to a message: its id and name from the message, then its bytes and type with the files access', async (context) => {
+		it('reads a file a Teams user attached to a message: its id and name from the message, then its bytes and type with the files access, up to the size it is given', async (context) => {
 			const { adapter, guest, postFileMessage } = current();
 			if (postFileMessage === null) return context.skip('The target cannot attach a file');
 			const { link, access } = await fetchLinkedAccess(guest);
@@ -449,7 +448,9 @@ export function describeTeamsAdapterContract(
 			const message = expectSuccess(await adapter.readMessage(access, chat.chatId, messageId));
 			const [file, ...others] = message.files;
 			if (file === undefined) throw new Error('The message attaches no file');
-			const content = expectSuccess(await adapter.readFile(await fetchFileAccess(guest), file));
+			const content = expectSuccess(
+				await adapter.readFile(await fetchFileAccess(guest), file, CONTRACT_FILE.bytes.byteLength)
+			);
 
 			expect(others).toEqual([]);
 			expect(message.images).toEqual([]);
@@ -462,21 +463,21 @@ export function describeTeamsAdapterContract(
 			expect(Buffer.from(content.bytes).equals(Buffer.from(CONTRACT_FILE.bytes))).toBe(true);
 		});
 
-		it('answers UNSUPPORTED to read an attached file larger than MAX_RECEIVED_FILE_BYTES', async (context) => {
+		it('answers UNSUPPORTED to read an attached file larger than the size it is given', async (context) => {
 			const { adapter, guest, postFileMessage } = current();
 			if (postFileMessage === null) return context.skip('The target cannot attach a file');
 			const { link, access } = await fetchLinkedAccess(guest);
 			const chat = await current().makeOneOnOneChat(link, guest.type);
-			const messageId = await postFileMessage(chat, {
-				name: 'Too large.bin',
-				contentType: 'application/octet-stream',
-				bytes: new Uint8Array(MAX_RECEIVED_FILE_BYTES + 1)
-			});
+			const messageId = await postFileMessage(chat, CONTRACT_FILE);
 
 			const message = expectSuccess(await adapter.readMessage(access, chat.chatId, messageId));
 			const [file] = message.files;
 			if (file === undefined) throw new Error('The message attaches no file');
-			const read = await adapter.readFile(await fetchFileAccess(guest), file);
+			const read = await adapter.readFile(
+				await fetchFileAccess(guest),
+				file,
+				CONTRACT_FILE.bytes.byteLength - 1
+			);
 
 			// The outcome alone: a failure's report would print the bytes of a file read whole.
 			expect(read.ok ? `read ${read.value.bytes.byteLength} bytes` : read.failure).toBe(
