@@ -27,6 +27,8 @@ export interface StackOptions {
 	// tenant and a guest account in the partner tenant.
 	readonly internalUsers?: readonly string[];
 	readonly env?: BridgeEnv;
+	// The homeserver's max_upload_size, in Synapse's notation; its default otherwise.
+	readonly maxUploadSize?: string;
 }
 
 export interface InternalUser {
@@ -76,7 +78,10 @@ export async function startStack(options: StackOptions = {}): Promise<Stack> {
 		APPSERVICE_HS_TOKEN: makeToken(),
 		BOT_LOCALPART
 	};
-	const synapse = await startSynapse(await runRegistrationCli(registrationEnv));
+	const synapse = await startSynapse(
+		await runRegistrationCli(registrationEnv),
+		options.maxUploadSize === undefined ? {} : { maxUploadSize: options.maxUploadSize }
+	);
 	const env = {
 		...registrationEnv,
 		DATABASE_URL: await createDatabase(inject('postgresAdminUrl')),
