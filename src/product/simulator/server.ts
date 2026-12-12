@@ -6,6 +6,7 @@ import { getQuotedMessageIds } from '../graph/protocol.js';
 import { CAPABILITIES, CHAT_TYPES, LIFECYCLE_EVENTS, type MessageBody } from '../port.js';
 import {
 	MAX_QUOTED_MESSAGES,
+	type AttachedFile,
 	type PastedImage,
 	type PostedMessage,
 	type SimulatedChats,
@@ -37,16 +38,24 @@ const pastedImage = z.object({
 	height: z.number().int().positive().nullable().default(null),
 	readable: z.boolean().default(true)
 });
+// A file attached to a message: its name, its media type and its bytes in base64.
+const attachedFile = z.object({
+	name: z.string().min(1).max(255),
+	contentType: z.string().min(1),
+	base64: z.base64()
+});
 const messageContent = z.object({
 	content: z.string(),
-	images: z.array(pastedImage).max(10).default([])
+	images: z.array(pastedImage).max(10).default([]),
+	files: z.array(attachedFile).max(10).default([])
 });
 const newMessage = messageContent
 	.extend({
 		from: z.string().min(1),
 		quotedMessageIds: z.array(z.string().min(1)).max(MAX_QUOTED_MESSAGES).default([])
 	})
-	.refine(({ content, images }) => content !== '' || images.length > 0);
+	.refine(({ content, images, files }) => content !== '' || images.length > 0 || files.length > 0);
+const fileConsent = z.object({ granted: z.boolean() });
 
 type PastedImageInput = z.infer<typeof pastedImage>;
 
@@ -56,6 +65,10 @@ function toPastedImages(images: readonly PastedImageInput[]): PastedImage[] {
 		bytes: Buffer.from(base64, 'base64'),
 		isReadable: readable
 	}));
+}
+
+function toAttachedFiles(files: readonly z.infer<typeof attachedFile>[]): AttachedFile[] {
+	return files.map(({ base64, ...file }) => ({ ...file, bytes: Buffer.from(base64, 'base64') }));
 }
 const systemEvent = z.object({ eventDetail: z.string().min(1) });
 const newReaction = z.object({ from: z.string().min(1), reactionType: z.string().min(1) });
@@ -149,6 +162,19 @@ export function makeSimulatorServer(
 		}
 	);
 
+	// The tenant's admin consents to the bridge reading files, or takes the consent back.
+	app.put<{ Params: { tenantId: string } }>(
+		'/_control/tenants/:tenantId/file-consent',
+		async (request, reply) => {
+			const parsed = fileConsent.safeParse(request.body);
+			if (!parsed.success) return reply.code(400).send({ error: 'Expected whether it is granted' });
+			if (!microsoft.setFileConsent(request.params.tenantId, parsed.data.granted)) {
+				return reply.code(404).send({ error: 'Unknown tenant' });
+			}
+			return reply.code(204).send();
+		}
+	);
+
 	app.put('/_control/health', async (request, reply) => {
 		const parsed = health.safeParse(request.body);
 		if (!parsed.success) return reply.code(400).send({ error: 'Expected healthy' });
@@ -228,11 +254,13 @@ export function makeSimulatorServer(
 		'/_control/chats/:chatId/messages',
 		async (request, reply) => {
 			const parsed = newMessage.safeParse(request.body);
-			if (!parsed.success)
-				return reply.code(400).send({ error: 'Expected a sender and a content or images' });
-			const { from, content, images, quotedMessageIds } = parsed.data;
+			if (!parsed.success) {
+				return reply.code(400).send({ error: 'Expected a sender and a content, images or files' });
+			}
+			const { from, content, images, files, quotedMessageIds } = parsed.data;
 			const posted = await chats.postMessage(request.params.chatId, from, content, {
 				images: toPastedImages(images),
+				files: toAttachedFiles(files),
 				quotedMessageIds
 			});
 			if (posted === null) {
@@ -246,12 +274,15 @@ export function makeSimulatorServer(
 		'/_control/chats/:chatId/messages/:messageId',
 		async (request, reply) => {
 			const parsed = messageContent.safeParse(request.body);
-			if (!parsed.success) return reply.code(400).send({ error: 'Expected a content and images' });
+			if (!parsed.success) {
+				return reply.code(400).send({ error: 'Expected a content, images and files' });
+			}
 			const updated = await chats.updateMessage(
 				request.params.chatId,
 				request.params.messageId,
 				parsed.data.content,
-				toPastedImages(parsed.data.images)
+				toPastedImages(parsed.data.images),
+				toAttachedFiles(parsed.data.files)
 			);
 			if (updated === null) return reply.code(404).send({ error: 'Unknown chat or message' });
 			return makePostedView(updated);

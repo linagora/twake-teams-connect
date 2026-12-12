@@ -4,8 +4,8 @@ import { and, eq, inArray } from 'drizzle-orm';
 import type { DatabaseHandle, DatabaseTransaction } from '../../infra/db.js';
 import { messageMappings, relayedImages, type MessageDirection } from './schema.js';
 
-// An image of a Teams message the bridge handled, and the event it became, or null when it did not
-// cross.
+// An image or a file of a Teams message the bridge handled, and the event it became, or null when
+// it did not cross. A file keeps the images' table, under a key of its own.
 export type HandledImage = typeof relayedImages.$inferInsert;
 
 // The key of an image among its message's: a digest of its hosted content's id, which holds where
@@ -14,12 +14,19 @@ export function makeImageKey(imageId: string): string {
 	return computeDigest(imageId);
 }
 
+// The key of a file among its message's, kept with its images': a digest of its attachment's id,
+// apart from any image's.
+export function makeFileKey(fileId: string): string {
+	return computeDigest(`file ${fileId}`);
+}
+
 // A short digest that stands for a value the database and transaction ids must not hold as it is.
 export function computeDigest(value: string): string {
 	return createHash('sha256').update(value).digest('base64url').slice(0, 22);
 }
 
-// Stores the images a handling of the message showed or announced, with its inbox entry's state.
+// Stores the images and files a handling of the message showed or announced, with its inbox entry's
+// state.
 export async function saveHandledImages(
 	tx: DatabaseTransaction,
 	images: readonly HandledImage[]
@@ -31,7 +38,7 @@ export async function saveHandledImages(
 		.onConflictDoNothing();
 }
 
-// The keys of the message's images the bridge handled already.
+// The keys of the message's images and files the bridge handled already.
 export async function fetchHandledImageKeys(
 	database: DatabaseHandle,
 	teamsChatId: string,
@@ -81,7 +88,7 @@ export async function findMappedDirection(
 }
 
 // The Teams message the bridge carried as the event, or from it, in the chat: the message's first
-// event, or one of its images shown after it; null when it carried none.
+// event, or one of its images or files shown after it; null when it carried none.
 export async function fetchMappedTeamsMessageId(
 	database: DatabaseHandle,
 	teamsChatId: string,

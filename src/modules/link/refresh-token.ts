@@ -47,22 +47,31 @@ export function getLinkCredentials(link: typeof links.$inferSelect): LinkCredent
 	};
 }
 
+// Which access of a link: the one to its chats, or the one to the files their messages attach,
+// which a refresh asks for apart (decisions, 2026-12-12).
+export type AccessKind = 'chats' | 'files';
+
+// The TeamsAdapter operation that refreshes each access, which names it in the metrics too.
+export const ACCESS_REFRESHES = {
+	chats: 'refreshAccess',
+	files: 'refreshFileAccess'
+} as const satisfies Record<AccessKind, keyof TeamsAdapter>;
+
 // A new access token for the link. Entra replaces the refresh token on every use: the caller
 // stores the new one before the access token serves, unless the link has ended.
 export async function fetchFreshAccess(
 	deps: AccessRefreshDeps,
 	credentials: LinkCredentials,
-	ids: LogIds
+	ids: LogIds,
+	kind: AccessKind = 'chats'
 ): Promise<AdapterResult<RefreshedAccess>> {
 	const refreshToken = openRefreshToken(deps.secretBox, credentials, credentials.refreshToken);
 	if (refreshToken === null) {
 		deps.logger.error(ids, 'refresh token unreadable');
 		return { ok: false, failure: 'REFUSED' };
 	}
-	return deps.adapter.refreshAccess(
-		{ tenantId: credentials.tenantId, teamsUserId: credentials.teamsUserId },
-		refreshToken
-	);
+	const link = { tenantId: credentials.tenantId, teamsUserId: credentials.teamsUserId };
+	return deps.adapter[ACCESS_REFRESHES[kind]](link, refreshToken);
 }
 
 function makeRefreshTokenContext(owner: TokenOwner): string {

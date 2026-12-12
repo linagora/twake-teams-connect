@@ -68,7 +68,7 @@ describe('a reply a Teams user writes in a 1:1', () => {
 		await waitForContents(guest, room, 1);
 		const second = await stack().simulator.postMessage(chat.id, teamsUser.id, '<p>Second</p>');
 		const [, shownSecond] = await waitForContents(guest, room, 2);
-		// A message with nothing the bridge shows, as a file alone until #81, does not cross.
+		// A message with nothing the bridge shows, neither text nor an image nor a file, does not cross.
 		const empty = await stack().simulator.postMessage(chat.id, teamsUser.id, '<p></p>');
 
 		await stack().simulator.postReply(chat.id, teamsUser.id, [empty.messageId], '<p>Seule</p>');

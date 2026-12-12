@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { hideIssuedTokens } from './harness/linking.js';
-import { parseLogLines, type LogLine } from './harness/log-guard.js';
+import { computeLogTimeMs, waitForLogLine, waitForLogLines } from './harness/log-lines.js';
+import { PNG } from './harness/media.js';
 import { fetchMessageCount, fetchMetric } from './harness/metrics.js';
 import {
 	joinPortalRoom,
@@ -12,11 +13,7 @@ import {
 import { useStack, type Stack } from './harness/stack.js';
 import { waitForValue, waitUntil } from './harness/wait.js';
 
-// A PNG of one transparent pixel, and a GIF of one.
-const PNG = Buffer.from(
-	'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
-	'base64'
-);
+// A GIF of one transparent pixel.
 const GIF = Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', 'base64');
 
 const ONE_IMAGE_NOT_SHOWN =
@@ -340,42 +337,6 @@ describe('images a Teams user pastes in a 1:1', () => {
 		).toEqual([]);
 	});
 });
-
-// The bridge's nth log line with this message by the Teams message's id, once it came.
-async function waitForLogLine(
-	stack: Stack,
-	messageId: string,
-	message: string,
-	nth = 1
-): Promise<LogLine> {
-	return waitForValue(
-		async () =>
-			parseLogLines(stack.bridge.process).filter(
-				(line) => line['messageId'] === messageId && line['msg'] === message
-			)[nth - 1] ?? null,
-		`the log line ${message}`
-	);
-}
-
-// The bridge's log lines with this message by the Teams message's id, once there are as many.
-async function waitForLogLines(
-	stack: Stack,
-	messageId: string,
-	message: string,
-	expected: number
-): Promise<LogLine[]> {
-	return waitForValue(async () => {
-		const lines = parseLogLines(stack.bridge.process).filter(
-			(line) => line['messageId'] === messageId && line['msg'] === message
-		);
-		return lines.length >= expected ? lines : null;
-	}, `${expected} log line(s) ${message}`);
-}
-
-// When pino stamped the bridge's log line.
-function computeLogTimeMs(line: LogLine): number {
-	return typeof line['time'] === 'string' ? Date.parse(line['time']) : Number.NaN;
-}
 
 // The bridge counts a message once its notification is handled, after what it posted shows.
 async function waitForRelayedCount(metricsUrl: string, expected: number): Promise<void> {
