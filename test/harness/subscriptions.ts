@@ -1,7 +1,9 @@
 import { hideIssuedTokens, linkAccount } from './linking.js';
+import { parseLogLines } from './log-guard.js';
+import { fetchLinkId } from './postgres.js';
 import type { SimulatedSubscription } from './simulator.js';
 import type { InternalUser, Stack } from './stack.js';
-import { waitForValue } from './wait.js';
+import { waitForValue, waitUntil } from './wait.js';
 
 // An internal user whose guest account of the partner tenant is linked.
 export interface LinkedGuest {
@@ -40,6 +42,25 @@ export async function waitForSubscription(
 	stack.logGuard.addCanary(subscription.clientState);
 	await hideIssuedTokens(stack);
 	return subscription;
+}
+
+// The catch-up a link's first subscription asks for reads the link's chats at once: once it is over,
+// only notifications bring what a test writes there next.
+export async function waitForLinkCatchUp(stack: Stack, teamsUserId: string): Promise<void> {
+	const linkId = await waitForValue(
+		() => fetchLinkId(stack.databaseUrl, teamsUserId),
+		'the link of the Teams account'
+	);
+	await waitUntil(
+		async () =>
+			parseLogLines(stack.bridge.process).some(
+				(line) =>
+					line['msg'] === 'catch-up read' &&
+					line['linkId'] === linkId &&
+					line['reason'] === 'linking'
+			),
+		"the catch-up of the link's first subscription"
+	);
 }
 
 // The simulator's subscription, once it matches.

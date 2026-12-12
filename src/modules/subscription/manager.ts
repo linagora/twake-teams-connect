@@ -14,6 +14,8 @@ import {
 	type FailedCall,
 	type TemporaryFailure
 } from '../bridging/retry.js';
+import { requestCatchUps } from '../catch-up/catch-ups.js';
+import type { CatchUpRequestReason } from '../catch-up/schema.js';
 import { refreshLinkAccess } from '../link/access.js';
 import { links } from '../link/schema.js';
 import {
@@ -197,6 +199,7 @@ async function saveKept(
 		kept.operation === 'create'
 			? { clientState: kept.clientState.sealed.ciphertext, keyId: kept.clientState.sealed.keyId }
 			: {};
+	const catchUpReason = computeCatchUpReason(subscription, kept);
 	const lasts = await deps.database.db.transaction(async (tx) => {
 		const [link] = await tx
 			.select({ id: links.id })
@@ -217,6 +220,9 @@ async function saveKept(
 				teamsFailedAt: null
 			})
 			.where(eq(subscriptions.linkId, subscription.linkId));
+		if (catchUpReason !== null) {
+			await requestCatchUps(tx, [subscription.linkId], catchUpReason);
+		}
 		return true;
 	});
 	const logged = { ...ids, subscriptionId: id, expiresAt: expiresAt.toISOString() };
@@ -225,10 +231,24 @@ async function saveKept(
 		await deleteSubscriptionWithAccess(deps, access, id, { ...ids, subscriptionId: id });
 		return;
 	}
+	if (catchUpReason !== null) {
+		deps.logger.info({ ...ids, subscriptionId: id, reason: catchUpReason }, 'catch-up requested');
+	}
 	deps.logger.info(
 		logged,
 		kept.operation === 'create' ? 'subscription created' : 'subscription renewed'
 	);
+}
+
+// A created subscription asks for a catch-up, since Graph notified nothing to the link before it:
+// the link's first, which no renewal saved before, for the messages since the time of linking;
+// any later one, for those since the one before ended.
+function computeCatchUpReason(
+	subscription: SubscriptionRow,
+	kept: Kept
+): CatchUpRequestReason | null {
+	if (kept.operation !== 'create') return null;
+	return subscription.renewedAt === null ? 'linking' : 'resubscription';
 }
 
 // A link that cannot receive events keeps no subscription, and the bridge bot tells the user

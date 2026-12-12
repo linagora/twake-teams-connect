@@ -1,6 +1,7 @@
 import { and, asc, eq, isNull, lte, or, sql } from 'drizzle-orm';
 
 import type { RetrySettings } from '../../config.js';
+import { fetchDatabaseNow, type DatabaseTransaction } from '../../infra/db.js';
 import { reportError, type LogIds } from '../../infra/errors.js';
 import { handleDueEntries, makePassDeadline, makeWorker, type Worker } from '../../infra/worker.js';
 import type { LinkAccess, ListedMessage, Period } from '../../product/port.js';
@@ -15,12 +16,13 @@ import {
 import { saveCaughtUpChanges, type CaughtUpChange } from '../inbox/caught-up.js';
 import { refreshLinkAccess, type LinkAccessDeps } from '../link/access.js';
 import { links } from '../link/schema.js';
-import { catchUps } from './schema.js';
+import { findRequest, isAnsweredBy } from './catch-ups.js';
+import { catchUps, type CatchUpReason } from './schema.js';
 
 const CATCH_UP_LOCK = 'twake-teams-connect:catch-up';
 const BATCH_SIZE = 10;
 const POLL_INTERVAL_MS = 1_000;
-const RECONCILIATION = 'reconciliation';
+const RECONCILIATION: CatchUpReason = 'reconciliation';
 
 export interface CatchUpWorkerDeps extends LinkAccessDeps {
 	readonly retries: RetrySettings;
@@ -37,10 +39,11 @@ interface DueCatchUp {
 	readonly linkedAt: Date;
 }
 
-// The end of a read's period, and the chats it has yet to read.
+// The end of a read's period, the chats it has yet to read, and why it reads.
 interface Reading {
 	readonly readingUntil: Date;
 	readonly chatsToRead: readonly string[];
+	readonly reason: CatchUpReason;
 }
 
 interface ChatReading {
@@ -63,10 +66,12 @@ interface TimedChange extends CaughtUpChange {
 	readonly at: Date;
 }
 
-// Teams has no missed event (ADR 0005): once a day, the reconciliation reads each link's chats
-// whose last message came after its cursor, and their messages modified since, within a period
-// that ends when the read starts. What it reads goes to the inbox as notifications would have,
-// and the inbox worker relays it once: the message map tells a message it carried already.
+// Teams has no missed event (ADR 0005): the reconciliation reads each link's chats once a day, and
+// a request reads them at once when Graph may have notified nothing for a while (catch-ups.ts). A
+// read lists the chats whose last message came after the cursor, and their messages modified
+// since, within a period that ends when the read starts. What it reads goes to the inbox as
+// notifications would have, and the inbox worker relays it once: the message map tells a message
+// it carried already.
 export function makeCatchUpWorker(deps: CatchUpWorkerDeps): Worker {
 	return makeWorker({
 		database: deps.database,
@@ -109,12 +114,13 @@ async function catchUp(
 	isOver: () => boolean
 ): Promise<void> {
 	const ids: LogIds = { linkId: row.linkId };
+	let reason = computeReason(row);
 	try {
 		const fresh = await refreshLinkAccess(deps, row.linkId, ids);
 		// An ended link took its catch-up with it.
 		if (fresh.kind === 'ended') return;
 		if (fresh.kind === 'failed') {
-			await postpone(deps, row, ids, makeFailedCall('refreshAccess', fresh));
+			await postpone(deps, row, reason, makeFailedCall('refreshAccess', fresh));
 			return;
 		}
 		const resumed = findReading(row);
@@ -123,10 +129,11 @@ async function catchUp(
 				? await startReading(deps, row, fresh.access)
 				: { ok: true as const, value: resumed };
 		if (!started.ok) {
-			await postpone(deps, row, ids, started.call);
+			await postpone(deps, row, reason, started.call);
 			return;
 		}
 		const { readingUntil, chatsToRead } = started.value;
+		reason = started.value.reason;
 		const period: Period = { after: row.cursor, before: readingUntil };
 		const reading: ChatReading = {
 			linkId: row.linkId,
@@ -143,24 +150,41 @@ async function catchUp(
 			const read = await readChat(deps, reading, chatId);
 			if (read.kind === 'ended') return;
 			if (read.kind === 'failed') {
-				await postpone(deps, row, ids, read.call);
+				await postpone(deps, row, reason, read.call);
 				return;
 			}
 		}
-		await finishReading(deps, row.linkId, readingUntil, ids);
+		await finishReading(deps, row.linkId, started.value, ids);
 	} catch (error: unknown) {
 		reportError(deps.logger, error, ids, 'catch-up failed');
-		await postpone(deps, row, ids, null);
+		await postpone(deps, row, reason, null);
 	}
 }
 
 function findReading(row: CatchUpRow): Reading | null {
 	const { readingUntil, chatsToRead } = row;
-	return readingUntil === null ? null : { readingUntil, chatsToRead };
+	if (readingUntil === null) return null;
+	return { readingUntil, chatsToRead, reason: row.readingReason ?? RECONCILIATION };
+}
+
+// The reason of the read in progress, or of the next one.
+function computeReason(row: CatchUpRow): CatchUpReason {
+	return row.readingReason ?? findRequest(row)?.reason ?? RECONCILIATION;
+}
+
+// The catch-up under the lock of its row, which a request waits for, or null once the link ended.
+async function lockCatchUp(tx: DatabaseTransaction, linkId: string): Promise<CatchUpRow | null> {
+	const [locked] = await tx
+		.select()
+		.from(catchUps)
+		.where(eq(catchUps.linkId, linkId))
+		.for('update');
+	return locked ?? null;
 }
 
 // Lists the link's chats whose last message came after the cursor, and keeps them to read, with
-// the end of the period: the moment the read starts.
+// the end of the period, the moment the read starts by the database's clock, and its reason: the
+// request the read answers, or the reconciliation.
 async function startReading(
 	deps: CatchUpWorkerDeps,
 	row: CatchUpRow,
@@ -168,7 +192,7 @@ async function startReading(
 ): Promise<
 	{ readonly ok: true; readonly value: Reading } | { readonly ok: false; readonly call: FailedCall }
 > {
-	const readingUntil = new Date();
+	const readingUntil = await fetchDatabaseNow(deps.database);
 	const listed = await deps.adapter.listChatsSince(access, row.cursor);
 	if (!listed.ok) {
 		const call = makeFailedCall('listChatsSince', listed);
@@ -176,11 +200,18 @@ async function startReading(
 		return { ok: false, call };
 	}
 	const chatsToRead = listed.value.map(({ chatId }) => chatId);
-	await deps.database.db
-		.update(catchUps)
-		.set({ readingUntil, chatsToRead })
-		.where(eq(catchUps.linkId, row.linkId));
-	return { ok: true, value: { readingUntil, chatsToRead } };
+	const reason = await deps.database.db.transaction(async (tx) => {
+		const locked = await lockCatchUp(tx, row.linkId);
+		const request = locked === null ? null : findRequest(locked);
+		const readingReason =
+			request !== null && isAnsweredBy(request, readingUntil) ? request.reason : RECONCILIATION;
+		await tx
+			.update(catchUps)
+			.set({ readingUntil, chatsToRead, readingReason })
+			.where(eq(catchUps.linkId, row.linkId));
+		return readingReason;
+	});
+	return { ok: true, value: { readingUntil, chatsToRead, reason } };
 }
 
 // Stores the changes of the chat's messages within the period in the inbox, then strikes the chat
@@ -238,30 +269,40 @@ function computeChanges(messages: readonly ListedMessage[], linkedAt: Date): Tim
 }
 
 // Graph's filter leaves out both ends of a period (port.ts): the next period starts a millisecond
-// before this one ended, so that a message modified at that very moment is read once.
+// before this one ended, so that a message modified at that very moment is read once. A request
+// that came after the read started asks for the next read at once.
 async function finishReading(
 	deps: CatchUpWorkerDeps,
 	linkId: string,
-	readingUntil: Date,
+	{ readingUntil, reason }: Reading,
 	ids: LogIds
 ): Promise<void> {
 	const cursor = new Date(readingUntil.getTime() - 1);
-	const moved = await deps.database.db
-		.update(catchUps)
-		.set({
-			cursor,
-			readingUntil: null,
-			chatsToRead: [],
-			nextAttemptAt: null,
-			attempts: 0,
-			teamsFailedAt: null
-		})
-		.where(eq(catchUps.linkId, linkId))
-		.returning({ linkId: catchUps.linkId });
-	// The link ended after its last chat was stored.
-	if (moved.length === 0) return;
-	deps.metrics.catchUpReads.inc({ reason: RECONCILIATION, outcome: 'read' });
-	deps.logger.info({ ...ids, cursor: cursor.toISOString() }, 'catch-up read');
+	const lasts = await deps.database.db.transaction(async (tx) => {
+		const locked = await lockCatchUp(tx, linkId);
+		// The link ended after its last chat was stored.
+		if (locked === null) return false;
+		const request = findRequest(locked);
+		const pending = request !== null && !isAnsweredBy(request, readingUntil) ? request : null;
+		await tx
+			.update(catchUps)
+			.set({
+				cursor,
+				readingUntil: null,
+				chatsToRead: [],
+				readingReason: null,
+				requestReason: pending?.reason ?? null,
+				requestedAt: pending?.requestedAt ?? null,
+				nextAttemptAt: pending === null ? null : new Date(),
+				attempts: 0,
+				teamsFailedAt: null
+			})
+			.where(eq(catchUps.linkId, linkId));
+		return true;
+	});
+	if (!lasts) return;
+	deps.metrics.catchUpReads.inc({ reason, outcome: 'read' });
+	deps.logger.info({ ...ids, reason, cursor: cursor.toISOString() }, 'catch-up read');
 }
 
 async function leaveForNextPass(deps: CatchUpWorkerDeps, linkId: string): Promise<void> {
@@ -273,11 +314,11 @@ async function leaveForNextPass(deps: CatchUpWorkerDeps, linkId: string): Promis
 
 // The read waits as a subscription does, a backoff up to the reconciliation interval past the
 // retry bounds (retry.ts): nothing is lost while the cursor stays, and the next attempt reads what
-// this one missed.
+// this one missed. A request made since the pass took the catch-up keeps its read at once.
 async function postpone(
 	deps: CatchUpWorkerDeps,
 	row: CatchUpRow,
-	ids: LogIds,
+	reason: CatchUpReason,
 	call: FailedCall | null
 ): Promise<void> {
 	const failure = call === null ? 'error' : `${call.operation} ${call.failure}`;
@@ -288,11 +329,23 @@ async function postpone(
 		deps.reconciliationMs
 	);
 	if (next.isRetried) countRetry(deps.metrics, call);
-	const { attempts, delayMs, teamsFailedAt } = next;
-	await deps.database.db
-		.update(catchUps)
-		.set({ attempts, nextAttemptAt: new Date(Date.now() + delayMs), teamsFailedAt })
-		.where(eq(catchUps.linkId, row.linkId));
-	deps.metrics.catchUpReads.inc({ reason: RECONCILIATION, outcome: 'postponed' });
-	deps.logger.warn({ ...ids, reason: failure, attempts, delayMs }, 'catch-up postponed');
+	const { attempts, teamsFailedAt } = next;
+	const delayMs = await deps.database.db.transaction(async (tx) => {
+		const locked = await lockCatchUp(tx, row.linkId);
+		if (locked === null) return null;
+		const isRequestedMeanwhile =
+			locked.requestedAt !== null && locked.requestedAt.getTime() !== row.requestedAt?.getTime();
+		const waitMs = isRequestedMeanwhile ? 0 : next.delayMs;
+		await tx
+			.update(catchUps)
+			.set({ attempts, nextAttemptAt: new Date(Date.now() + waitMs), teamsFailedAt })
+			.where(eq(catchUps.linkId, row.linkId));
+		return waitMs;
+	});
+	if (delayMs === null) return;
+	deps.metrics.catchUpReads.inc({ reason, outcome: 'postponed' });
+	deps.logger.warn(
+		{ linkId: row.linkId, reason, failure, attempts, delayMs },
+		'catch-up postponed'
+	);
 }
