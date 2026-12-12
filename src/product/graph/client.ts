@@ -4,7 +4,7 @@ import { z } from 'zod';
 import type { MicrosoftClient } from '../../config.js';
 import { readField, summarizeError } from '../../infra/errors.js';
 import type { Logger } from '../../infra/logger.js';
-import { SIGN_IN_SCOPES, type TeamsAdapter } from '../port.js';
+import type { TeamsAdapter } from '../port.js';
 import type { CallFailure, CallResult } from './protocol.js';
 
 // The Microsoft identity platform, and Graph's v1.0 endpoint, where the run of 2026-12-05 made its
@@ -93,18 +93,19 @@ type NoAnswer = Extract<CallFailure, { readonly kind: 'unsent' | 'unanswered' }>
 const UNSENT_SYSCALLS: ReadonlySet<unknown> = new Set(['getaddrinfo', 'connect']);
 const CONNECT_TIMEOUT_CODE = 'UND_ERR_CONNECT_TIMEOUT';
 
-// The tenant's token endpoint, as a confidential client, for the scopes the sign-in asked for.
+// The tenant's token endpoint, as a confidential client, for the scopes asked.
 export async function fetchTokens(
 	deps: MicrosoftDeps,
 	operation: Operation,
 	tenantId: string,
+	scopes: readonly string[],
 	grant: Readonly<Record<string, string>>
 ): Promise<CallResult<Tokens>> {
 	const url = `${AUTHORITY_URL}/${encodeURIComponent(tenantId)}/oauth2/v2.0/token`;
 	const body = new URLSearchParams({
 		client_id: deps.client.clientId,
 		client_secret: deps.client.clientSecret,
-		scope: SIGN_IN_SCOPES.join(' '),
+		scope: scopes.join(' '),
 		...grant
 	});
 	const answer = await fetchRawAnswer(deps, operation, url, {

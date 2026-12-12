@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import { callSpaced, makeSpacing } from '../../infra/spacing.js';
 import {
+	SIGN_IN_SCOPES,
 	isChatType,
 	makeAuthorizeUrlAt,
 	makeUnverifiedIdentity,
@@ -9,7 +10,9 @@ import {
 	type Capability,
 	type ChatMember,
 	type LinkAccess,
+	type LinkedAccount,
 	type ListedMessage,
+	type RefreshedAccess,
 	type Subscription,
 	type TeamsAdapter,
 	type TeamsMessage,
@@ -21,7 +24,8 @@ import {
 	fetchGraphContent,
 	fetchGraphItems,
 	fetchTokens,
-	type MicrosoftDeps
+	type MicrosoftDeps,
+	type Operation
 } from './client.js';
 import {
 	IMAGE_READ_SPACING_MS,
@@ -36,6 +40,7 @@ import {
 	toAdapterFailure,
 	toChatCreationFailure,
 	toSendFailure,
+	type CallFailure,
 	type CallResult
 } from './protocol.js';
 
@@ -173,6 +178,44 @@ const PAGE_SIZE = 50;
 // one list come further apart.
 const PAGE_INTERVAL_MS = 1_250;
 
+// The scopes a refresh asks for, and how it reads a failure.
+interface TokenRefreshing {
+	readonly operation: Operation;
+	readonly scopes: readonly string[];
+	readonly readFailure: (failure: CallFailure) => AdapterResult<never>;
+}
+
+const ACCESS_REFRESH: TokenRefreshing = {
+	operation: 'refreshAccess',
+	scopes: SIGN_IN_SCOPES,
+	readFailure: toAdapterFailure
+};
+
+// A refresh of the link's tokens, at the authority of the link's tenant.
+async function refreshLinkTokens(
+	deps: MicrosoftDeps,
+	{ operation, scopes, readFailure }: TokenRefreshing,
+	link: LinkedAccount,
+	refreshToken: string
+): Promise<AdapterResult<RefreshedAccess>> {
+	const tokens = await fetchTokens(deps, operation, link.tenantId, scopes, {
+		grant_type: 'refresh_token',
+		refresh_token: refreshToken
+	});
+	if (!tokens.ok) return readFailure(tokens.failure);
+	return {
+		ok: true,
+		value: {
+			access: {
+				tenantId: link.tenantId,
+				teamsUserId: link.teamsUserId,
+				accessToken: tokens.value.accessToken
+			},
+			refreshToken: tokens.value.refreshToken
+		}
+	};
+}
+
 // The TeamsAdapter on Microsoft Graph: the sponsor's multi-tenant app signs each account in as a
 // confidential client, at the authority of the link's tenant, and calls Graph with the link's
 // delegated token.
@@ -181,7 +224,7 @@ export function makeGraphAdapter(deps: MicrosoftDeps): TeamsAdapter {
 	return {
 		makeAuthorizeUrl: (request) => makeAuthorizeUrlAt(AUTHORITY_URL, deps.client.clientId, request),
 		connect: async (signIn) => {
-			const tokens = await fetchTokens(deps, 'connect', signIn.tenantId, {
+			const tokens = await fetchTokens(deps, 'connect', signIn.tenantId, SIGN_IN_SCOPES, {
 				grant_type: 'authorization_code',
 				code: signIn.code,
 				redirect_uri: signIn.redirectUri,
@@ -219,24 +262,8 @@ export function makeGraphAdapter(deps: MicrosoftDeps): TeamsAdapter {
 				}
 			};
 		},
-		refreshAccess: async (link, refreshToken) => {
-			const tokens = await fetchTokens(deps, 'refreshAccess', link.tenantId, {
-				grant_type: 'refresh_token',
-				refresh_token: refreshToken
-			});
-			if (!tokens.ok) return toAdapterFailure(tokens.failure);
-			return {
-				ok: true,
-				value: {
-					access: {
-						tenantId: link.tenantId,
-						teamsUserId: link.teamsUserId,
-						accessToken: tokens.value.accessToken
-					},
-					refreshToken: tokens.value.refreshToken
-				}
-			};
-		},
+		refreshAccess: (link, refreshToken) =>
+			refreshLinkTokens(deps, ACCESS_REFRESH, link, refreshToken),
 		listCapabilities: async () => ({ ok: true, value: GRAPH_CAPABILITIES }),
 		resolveIdentity: async (link, email) => ({
 			ok: true,
