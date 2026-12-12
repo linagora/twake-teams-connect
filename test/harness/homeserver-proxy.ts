@@ -9,8 +9,9 @@ const DOWNLOAD_PATH = '/_matrix/client/v1/media/download/';
 // or an answer that never comes, as from a homeserver that hangs.
 export type UploadFault = 'none' | 'server_error' | 'no_answer' | 'stall';
 
-// What the bridge's media downloads meet: nothing, a server error, or no answer at all.
-export type DownloadFault = 'none' | 'server_error' | 'no_answer';
+// What the bridge's media downloads meet: nothing, a server error, no answer at all, or a wait
+// until the test releases them, for it to act in between.
+export type DownloadFault = 'none' | 'server_error' | 'no_answer' | 'held';
 
 // Stands between the bridge and the homeserver, passing every request on but the uploads and the
 // downloads a fault befalls. Synapse never calls it: it reaches the bridge directly.
@@ -20,6 +21,9 @@ export interface HomeserverProxy {
 	setDownloadFault(fault: DownloadFault): void;
 	// The uploads a fault befell so far.
 	countFaultedUploads(): number;
+	countHeldDownloads(): number;
+	// Passes the held downloads on to the homeserver.
+	releaseDownloads(): void;
 	close(): Promise<void>;
 }
 
@@ -28,6 +32,7 @@ export async function startHomeserverProxy(homeserverUrl: string): Promise<Homes
 	let uploadFault: UploadFault = 'none';
 	let downloadFault: DownloadFault = 'none';
 	let faultedUploads = 0;
+	const heldDownloads: (() => void)[] = [];
 	const findFault = (incoming: IncomingMessage): UploadFault | DownloadFault => {
 		const path = incoming.url ?? '';
 		if (incoming.method === 'POST' && path.startsWith(UPLOAD_PATH)) return uploadFault;
@@ -38,6 +43,10 @@ export async function startHomeserverProxy(homeserverUrl: string): Promise<Homes
 		const fault = findFault(incoming);
 		if (fault === 'none') {
 			forward(target, incoming, outgoing);
+			return;
+		}
+		if (fault === 'held') {
+			heldDownloads.push(() => forward(target, incoming, outgoing));
 			return;
 		}
 		if (incoming.method === 'POST') faultedUploads += 1;
@@ -64,6 +73,10 @@ export async function startHomeserverProxy(homeserverUrl: string): Promise<Homes
 			downloadFault = next;
 		},
 		countFaultedUploads: () => faultedUploads,
+		countHeldDownloads: () => heldDownloads.length,
+		releaseDownloads: () => {
+			for (const pass of heldDownloads.splice(0)) pass();
+		},
 		close: () =>
 			new Promise<void>((resolve, reject) => {
 				server.closeAllConnections();

@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { askBot, hideIssuedTokens } from './harness/linking.js';
 import { fetchMetric } from './harness/metrics.js';
-import { countFileUrls, dumpDatabase } from './harness/postgres.js';
+import { countFileUrls, dumpDatabase, fetchSendState } from './harness/postgres.js';
 import {
 	addTeamsUser,
 	joinPortalRoom,
@@ -37,7 +37,20 @@ const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1_000;
 
 describe('files an internal user sends in a portal room', () => {
 	const stack = useStack({
-		internalUsers: ['ada', 'bea', 'cid', 'dan', 'eve', 'fay', 'hal', 'ivy', 'jon', 'kai', 'lea'],
+		internalUsers: [
+			'ada',
+			'bea',
+			'cid',
+			'dan',
+			'eve',
+			'fay',
+			'hal',
+			'ivy',
+			'jon',
+			'kai',
+			'lea',
+			'mia'
+		],
 		homeserverProxy: true
 	});
 	// The tokens the bridge's refreshes got join the canaries before the logs of a test are checked,
@@ -45,7 +58,9 @@ describe('files an internal user sends in a portal room', () => {
 	afterEach(async () => {
 		await hideIssuedTokens(stack());
 		await stack().simulator.clearFaults();
-		getHomeserverProxy(stack()).setDownloadFault('none');
+		const proxy = getHomeserverProxy(stack());
+		proxy.setDownloadFault('none');
+		proxy.releaseDownloads();
 	});
 
 	it("reach the Teams chat from the internal user's account as a message that gives the file at its file URL, the caption, then the file's name, which opens the URL, its size and the day the URL expires, seven days on, with no notice, and the URL shows a PDF to whoever opens it", async () => {
@@ -376,6 +391,38 @@ describe('files an internal user sends in a portal room', () => {
 		expect((await readBytes(answering)).equals(PDF)).toBe(true);
 		expect(await fetchOpenings(stack(), 'served')).toBe(served + 1);
 		expect(await fetchOpenings(stack(), 'unavailable')).toBe(unavailable + 2);
+	});
+
+	// The send queue reads an image's event before it downloads the image: a deletion during the
+	// download comes before the URL is saved, and finds none to delete.
+	it('make no Teams message, and keep no file URL, of an image whose event the internal user deletes while the bridge downloads it to find it past 3 MB', async () => {
+		const room = await openPortalRoom(stack(), 'mia', 'Yara');
+		const proxy = getHomeserverProxy(stack());
+		proxy.setDownloadFault('held');
+
+		const eventId = await sendFile(room, {
+			msgtype: 'm.image',
+			bytes: LARGE_IMAGE,
+			type: 'image/png',
+			name: 'plan.png',
+			declaredSize: null
+		});
+		await waitUntil(async () => proxy.countHeldDownloads() > 0, 'the image download held');
+		await room.guest.user.matrix.redact(room.roomId, eventId);
+		proxy.setDownloadFault('none');
+		proxy.releaseDownloads();
+		const ended = await waitForValue(async () => {
+			const state = await fetchSendState(stack().databaseUrl, eventId);
+			return state === 'sent' || state === 'failed' ? state : null;
+		}, 'the send to end');
+
+		expect(ended).toBe('failed');
+		expect(await countFileUrls(stack().databaseUrl, eventId)).toBe(0);
+		expect(
+			(await stack().simulator.listMessages(room.chatId)).filter(
+				({ fromId }) => fromId === room.guest.teamsUserId
+			)
+		).toEqual([]);
 	});
 });
 
