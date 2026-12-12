@@ -62,8 +62,24 @@ export interface MatrixImage {
 
 export interface ImageEvent extends RoomEventIds, MatrixImage {}
 
+// A file a Matrix user sends, unencrypted: the content to serve, its name, its size when the event
+// gives one, and its caption, empty for none. Its name is its filename, or else its body, which
+// the specification recommends "be the filename of the original upload"; its body is a caption by
+// the rule of an image's (m.file, v1.19, read 2026-12-06: docs/research/2026-12-06-media-both-ways.md,
+// C.3).
+export interface MatrixFile {
+	readonly kind: 'file';
+	readonly contentUri: string;
+	readonly name: string;
+	readonly size: number | null;
+	readonly caption: string;
+	readonly inReplyTo: string | null;
+}
+
+export interface FileEvent extends RoomEventIds, MatrixFile {}
+
 // What a Matrix user writes that the bridge carries to Teams.
-export type OutgoingMessage = MessageText | MatrixImage;
+export type OutgoingMessage = MessageText | MatrixImage | MatrixFile;
 
 // A reaction a Matrix user sets on an event: the event it annotates and its key.
 export interface MatrixReaction {
@@ -86,7 +102,7 @@ export interface ReactionEvent extends RoomEventIds, MatrixReaction {}
 export interface RedactionEvent extends RoomEventIds, MatrixRedaction {}
 
 export type InboundEvent =
-	InviteEvent | TextEvent | EmoteEvent | ImageEvent | ReactionEvent | RedactionEvent;
+	InviteEvent | TextEvent | EmoteEvent | ImageEvent | FileEvent | ReactionEvent | RedactionEvent;
 
 export interface ParsedTransaction {
 	readonly events: readonly InboundEvent[];
@@ -151,10 +167,14 @@ const annotationSchema = z.object({
 	key: z.string()
 });
 
-// A text message, an emote or an image, other than an edit.
+// A text message, an emote, an image or a file, other than an edit.
 export function findOutgoingMessage(event: EventContent): OutgoingMessage | null {
-	if (event.type === 'm.room.message' && event.content['msgtype'] === 'm.image') {
-		return isEdit(event.content) ? null : findImage(event.content);
+	const { content } = event;
+	if (event.type === 'm.room.message' && content['msgtype'] === 'm.image') {
+		return isEdit(content) ? null : findImage(content);
+	}
+	if (event.type === 'm.room.message' && content['msgtype'] === 'm.file') {
+		return isEdit(content) ? null : findFile(content);
 	}
 	return findMessageText(event);
 }
@@ -168,6 +188,20 @@ function findImage(content: Readonly<Record<string, unknown>>): MatrixImage | nu
 		kind: 'image',
 		contentUri: media.contentUri,
 		mimetype: info.success ? (info.data.mimetype ?? null) : null,
+		size: info.success ? (info.data.size ?? null) : null,
+		caption: media.caption,
+		inReplyTo: findInReplyTo(content)
+	};
+}
+
+function findFile(content: Readonly<Record<string, unknown>>): MatrixFile | null {
+	const media = findMedia(content);
+	if (media === null) return null;
+	const info = mediaInfoSchema.safeParse(content['info']);
+	return {
+		kind: 'file',
+		contentUri: media.contentUri,
+		name: media.fileName ?? media.body,
 		size: info.success ? (info.data.size ?? null) : null,
 		caption: media.caption,
 		inReplyTo: findInReplyTo(content)

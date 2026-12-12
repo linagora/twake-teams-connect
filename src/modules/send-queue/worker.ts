@@ -6,6 +6,7 @@ import {
 	findOutgoingChange,
 	findOutgoingMessage,
 	stripReplyFallback,
+	type MatrixFile,
 	type MatrixImage,
 	type MessageText,
 	type OutgoingChange
@@ -26,6 +27,7 @@ import {
 	type ImageContent,
 	type LinkAccess,
 	type SentMessage,
+	type ServedFile,
 	type TeamsAdapter
 } from '../../product/port.js';
 import type { BridgeBotRooms } from '../bridging/bot-rooms.js';
@@ -40,6 +42,7 @@ import {
 	saveSentReaction
 } from '../bridging/message-map.js';
 import { findEmoji } from '../bridging/reactions.js';
+import { describeServedFile, saveFileUrl, type FileUrlSettings } from '../file-urls/urls.js';
 import {
 	computeNextAttempt,
 	countRateLimited,
@@ -70,6 +73,7 @@ export interface SendQueueWorkerDeps extends LinkAccessDeps {
 	readonly metrics: Metrics;
 	readonly stuckAfterMs: number;
 	readonly retries: RetrySettings;
+	readonly fileUrls: FileUrlSettings;
 	// Wakes the outbox relay once a notice waits there.
 	readonly onNoticeQueued: () => void;
 }
@@ -130,11 +134,13 @@ interface ReadySend {
 }
 
 // What a send carries to Teams: a text, a text that replies to a Teams message with a quote of it,
-// an image with its caption, or a reaction to a Teams message, set or taken back.
+// an image with its caption, a file at its file URL with its caption, or a reaction to a Teams
+// message, set or taken back.
 type SentContent =
 	| { readonly kind: 'text'; readonly text: string }
 	| { readonly kind: 'reply'; readonly quotedMessageId: string; readonly text: string }
 	| { readonly kind: 'image'; readonly image: ImageContent; readonly caption: string }
+	| { readonly kind: 'file'; readonly file: ServedFile; readonly caption: string }
 	| SentReaction;
 
 // A reaction to the Teams message of the event it annotates, set, or taken back by the redaction
@@ -153,6 +159,7 @@ const SEND_OPERATIONS = {
 	text: 'sendMessage',
 	reply: 'sendReply',
 	image: 'sendImage',
+	file: 'sendFileUrl',
 	reaction: 'setReaction',
 	reaction_removal: 'unsetReaction'
 } as const satisfies Record<SentContent['kind'], keyof TeamsAdapter>;
@@ -395,6 +402,8 @@ async function sendAndRecord(
 		switch (content.kind) {
 			case 'image':
 				return await deps.adapter.sendImage(access, chatId, content.image, content.caption);
+			case 'file':
+				return await deps.adapter.sendFileUrl(access, chatId, content.file, content.caption);
 			case 'reply':
 				return await deps.adapter.sendReply(access, chatId, content.quotedMessageId, content.text);
 			case 'text':
@@ -539,6 +548,7 @@ async function fetchMessageToSend(
 	}
 	const message = findOutgoingMessage(read.value);
 	if (message?.kind === 'image') return fetchImageToSend(deps, link, message, ids);
+	if (message?.kind === 'file') return fetchFileToSend(deps, entry, link, message, ids);
 	const text = message === null ? '' : computeTeamsText(message);
 	// The message was redacted since it was queued, or it is a reply that only quotes: no notice.
 	if (message === null || text === '') {
@@ -635,10 +645,38 @@ async function fetchImageToSend(
 	const { bytes, contentType } = downloaded.value;
 	const type = computeImageType(contentType, image.mimetype);
 	if (type === null) return makeNotSent('failed', 'not an image', ids);
-	// A reply's caption may open with the fallback that quotes its message, as a text does.
-	const caption = image.inReplyTo === null ? image.caption : stripReplyFallback(image.caption);
+	const caption = computeCaption(image);
 	const content: SentContent = { kind: 'image', image: { bytes, contentType: type }, caption };
 	return { kind: 'ready', ...link, content, ids };
+}
+
+// A guest account attaches no file in Teams: a file reaches the chat at its file URL, which serves
+// it from the homeserver, read with the application service's token as an image is, for an event
+// of a portal room only (ADR 0008).
+async function fetchFileToSend(
+	deps: SendQueueWorkerDeps,
+	entry: SendEntry,
+	link: Pick<ReadySend, 'linkId' | 'access'>,
+	file: MatrixFile,
+	ids: LogIds
+): Promise<Preparation> {
+	const saved = await saveFileUrl(deps.database, deps.fileUrls, {
+		eventId: entry.eventId,
+		roomId: entry.roomId,
+		contentUri: file.contentUri
+	});
+	const served: ServedFile = {
+		name: file.name,
+		url: saved.url,
+		details: describeServedFile(file.size, saved.expiresAt)
+	};
+	const content: SentContent = { kind: 'file', file: served, caption: computeCaption(file) };
+	return { kind: 'ready', ...link, content, ids: { ...ids, fileUrlId: saved.id } };
+}
+
+// A reply's caption may open with the fallback that quotes its message, as a text does.
+function computeCaption(media: MatrixImage | MatrixFile): string {
+	return media.inReplyTo === null ? media.caption : stripReplyFallback(media.caption);
 }
 
 // The type the homeserver serves the content as, or, when it names none, the one the event gives;

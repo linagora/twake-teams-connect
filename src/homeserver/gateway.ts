@@ -54,6 +54,15 @@ export type MediaDownload =
 	| { readonly kind: 'downloaded'; readonly bytes: Uint8Array; readonly contentType: string }
 	| { readonly kind: 'too_large' };
 
+// A Matrix user's file as the homeserver streams it: its body, its type and length as the
+// homeserver gives them, and the parameters of its disposition, such as its name.
+export interface MediaStream {
+	readonly body: ReadableStream<Uint8Array>;
+	readonly contentType: string;
+	readonly contentLength: string | null;
+	readonly dispositionParameters: string;
+}
+
 // What became of a ghost's display name. A homeserver may refuse it for good: Twake's platform
 // refuses every change (Synapse's enable_set_displayname off), and the ghost keeps its localpart.
 export type GhostNaming =
@@ -141,6 +150,9 @@ export interface HomeserverGateway {
 	// uses, with the application service's token. The homeserver checks no room membership for it:
 	// the caller downloads only what an event of a portal room names.
 	downloadMedia(contentUri: string, maxBytes: number): Promise<HomeserverResult<MediaDownload>>;
+	// The same content, as the homeserver streams it, whatever its size. The time limit covers the
+	// homeserver's answer, not its body, which takes as long as the file does.
+	openMedia(contentUri: string): Promise<HomeserverResult<MediaStream>>;
 	// The largest upload the homeserver takes, in bytes, as its media configuration names it, or
 	// null when it names none.
 	fetchUploadLimit(): Promise<HomeserverResult<number | null>>;
@@ -370,6 +382,7 @@ export function makeHomeserverGateway(config: Config): HomeserverGateway {
 			}
 		},
 		downloadMedia: (contentUri, maxBytes) => fetchMedia(config, contentUri, maxBytes),
+		openMedia: (contentUri) => openMediaStream(config, contentUri),
 		// m.upload.size of the media configuration a client reads, which a reverse proxy may undercut
 		// (docs/research/2026-12-06-media-both-ways.md, C.1): an upload it refuses is refused for good.
 		fetchUploadLimit: async () => {
@@ -534,6 +547,44 @@ async function fetchMedia(
 		};
 	} catch {
 		return { ok: false, failure: { kind: 'transient', status: null, errcode: null } };
+	}
+}
+
+async function openMediaStream(
+	config: Config,
+	contentUri: string
+): Promise<HomeserverResult<MediaStream>> {
+	const url = makeMediaDownloadUrl(config, contentUri);
+	if (url === null) return { ok: false, failure: UNEXPECTED_ANSWER };
+	const answered = new AbortController();
+	const timer = setTimeout(() => answered.abort(), REQUEST_TIMEOUT_MS);
+	try {
+		const response = await fetch(url, {
+			headers: { authorization: `Bearer ${config.asToken}` },
+			signal: answered.signal
+		});
+		if (!response.ok) {
+			await response.body?.cancel();
+			return { ok: false, failure: classifyMediaStatus(response.status) };
+		}
+		if (response.body === null) return { ok: false, failure: UNEXPECTED_ANSWER };
+		const { headers } = response;
+		const disposition = headers.get('content-disposition') ?? '';
+		const parametersStart = disposition.indexOf(';');
+		return {
+			ok: true,
+			value: {
+				body: response.body,
+				contentType: headers.get('content-type') ?? 'application/octet-stream',
+				// fetch decodes a compressed body, whose length is no longer the one given.
+				contentLength: headers.has('content-encoding') ? null : headers.get('content-length'),
+				dispositionParameters: parametersStart === -1 ? '' : disposition.slice(parametersStart)
+			}
+		};
+	} catch {
+		return { ok: false, failure: { kind: 'transient', status: null, errcode: null } };
+	} finally {
+		clearTimeout(timer);
 	}
 }
 

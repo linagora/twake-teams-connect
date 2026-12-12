@@ -15,7 +15,7 @@ interface QueuedKind {
 	readonly annotatedEventId: string | null;
 }
 
-// Queues each text message, emote, image and reaction of a portal room for its Teams chat, and the
+// Queues each text message, emote, image, file and reaction of a portal room for its Teams chat, and the
 // redaction of a reaction it queued, once, in the transaction that applies its homeserver
 // transaction; the queue takes a chat's events in their order, so that a reaction's redaction comes
 // after it. The redaction of anything else stays out: a deletion from Twake Chat needs a permission

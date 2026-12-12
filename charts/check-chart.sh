@@ -55,15 +55,18 @@ expect 'non-root' "$(field_values runAsNonRoot "${secret[@]}")" 'true '
 expect 'read-only root' "$(field_values readOnlyRootFilesystem "${secret[@]}")" 'true '
 expect 'probes' "$(field_values path "${secret[@]}")" '/health/live /health/live /health/ready '
 
-# The public address takes browsers to the sign-in pages and Graph to its notification URLs, and
-# nothing else: the homeserver's transactions, the probes and the metrics stay inside the cluster.
+# The public address takes browsers to the sign-in pages and the file URLs, and Graph to its
+# notification URLs, and nothing else: the homeserver's transactions, the probes and the metrics
+# stay inside the cluster.
 expect 'public paths' \
 	"$(render "${secret[@]}" "${public[@]}" | sed -n 's/^ *- path: //p' | sort | tr '\n' ' ')" \
-	'/graph /signin '
+	'/files /graph /signin '
 
 # A setting left empty is not set, so that the bridge's default applies.
 expect 'unset sign-in timeout' "$(env_value SIGN_IN_TIMEOUT_SECONDS)" ''
 expect 'sign-in timeout' "$(env_value SIGN_IN_TIMEOUT_SECONDS --set config.signInTimeoutSeconds=900)" '"900"'
+expect 'unset file URL lifetime' "$(env_value FILE_URL_LIFETIME_SECONDS)" ''
+expect 'file URL lifetime' "$(env_value FILE_URL_LIFETIME_SECONDS --set config.fileUrlLifetimeSeconds=86400)" '"86400"'
 
 # The simulator never runs in a cluster: its control surface hands out tokens.
 expect 'Teams adapter' "$(env_value TEAMS_ADAPTER)" '"graph"'

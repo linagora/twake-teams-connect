@@ -27,6 +27,7 @@ config:
   allowlist: []
   logLevel: info
   signInTimeoutSeconds: ''
+  fileUrlLifetimeSeconds: ''
   subscriptionLifetimeSeconds: ''
   subscriptionRenewalSeconds: ''
   workerStuckSeconds: ''

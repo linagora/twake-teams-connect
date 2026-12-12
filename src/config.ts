@@ -136,6 +136,16 @@ const bridgeSchema = z
 		MICROSOFT_CLIENT_SECRET: setting(z.string()),
 		TOKEN_ENCRYPTION_KEY: setting(encryptionKey),
 		SIGN_IN_TIMEOUT_SECONDS: setting(z.coerce.number().int().min(1).max(900).default(600)),
+		// Seven days by default (ADR 0008). The Teams message names the day the URL expires without
+		// its year, which a lifetime of a month at most leaves plain.
+		FILE_URL_LIFETIME_SECONDS: setting(
+			z.coerce
+				.number()
+				.int()
+				.min(1)
+				.max(31 * 24 * 60 * 60)
+				.default(7 * 24 * 60 * 60)
+		),
 		SIMULATOR_PORT: setting(port.default(8090)),
 		SIMULATOR_PUBLIC_URL: setting(httpUrl.default('http://localhost:8090')),
 		// Microsoft keeps a Teams chatMessage subscription between 45 minutes and three days
@@ -242,14 +252,15 @@ export interface Config extends RegistrationSettings {
 	readonly logLevel: LogLevel;
 	readonly shutdownDeadlineMs: number;
 	readonly sentry: SentrySettings | null;
-	// Where browsers and Microsoft reach the bridge: the sign-in URLs, the sign-in callback, and
-	// the notification and lifecycle URLs of the subscriptions.
+	// Where browsers and Microsoft reach the bridge: the sign-in URLs, the sign-in callback, the
+	// notification and lifecycle URLs of the subscriptions, and the file URLs.
 	readonly publicUrl: string;
 	readonly twakeChatUrl: string;
 	readonly teamsAdapter: TeamsAdapterKind;
 	readonly microsoft: MicrosoftClient;
 	readonly tokenEncryptionKey: Buffer;
 	readonly signInTimeoutMs: number;
+	readonly fileUrlLifetimeMs: number;
 	readonly simulator: SimulatorSettings;
 	readonly subscriptions: SubscriptionSettings;
 	readonly retries: RetrySettings;
@@ -303,6 +314,7 @@ export function loadConfig(env: NodeJS.ProcessEnv): SettingsResult<Config> {
 			},
 			tokenEncryptionKey: values.TOKEN_ENCRYPTION_KEY,
 			signInTimeoutMs: values.SIGN_IN_TIMEOUT_SECONDS * 1_000,
+			fileUrlLifetimeMs: values.FILE_URL_LIFETIME_SECONDS * 1_000,
 			simulator: { port: values.SIMULATOR_PORT, publicUrl: values.SIMULATOR_PUBLIC_URL },
 			subscriptions: {
 				lifetimeMs: values.SUBSCRIPTION_LIFETIME_SECONDS * 1_000,

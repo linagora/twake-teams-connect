@@ -100,6 +100,16 @@ export async function fetchSendState(url: string, eventId: string): Promise<stri
 	});
 }
 
+// How many file URLs the store holds for the event.
+export async function countFileUrls(url: string, eventId: string): Promise<number> {
+	return withConnection(url, async (sql) => {
+		const [row] = await sql<{ count: number }[]>`
+			select count(*)::int as count from file_urls where event_id = ${eventId}
+		`;
+		return row?.count ?? 0;
+	});
+}
+
 async function withConnection<T>(url: string, work: (sql: Sql) => Promise<T>): Promise<T> {
 	const sql = postgres(url, { max: 1, onnotice: () => undefined });
 	try {
