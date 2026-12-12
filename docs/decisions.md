@@ -305,3 +305,24 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: the maintainer, in a session with the agent on 2026-12-12 ("Va pour le lien servi par le pont pour #82"), as the agent recommended, over a file put in the library of a team where the guest account is a member, as R6 did
 - Why: a licence-less guest account has no OneDrive and attaches no file from the Teams client (R7); a file of a team's library reaches a member of the team as a file card (R6), but needs `Files.ReadWrite.All`, which a token of the link then carries even when asked for reading only (R11), a team the guest account belongs to, a share to each chat member outside the team, which no run tried, and, for a member of another tenant, that tenant's external sharing settings (`docs/research/2026-12-06-media-both-ways.md`, results of 2026-12-12, afternoon). A link needs no Microsoft permission and is meant to open for a member of any tenant, at the cost of a link rather than a file card in Teams, and of files the bridge keeps until their links expire.
 - Scope: #82. How long a link lasts, who may open it, and what the Teams message shows are left to #82's design.
+
+## 2026-12-12, [Architecture] An upload the homeserver keeps refusing stops holding its chat back
+
+- Decision: Confirms, as the maintainer's, the decision of 2026-12-12, "An upload the homeserver answers with a server error goes again within the retry bounds of a call to Teams": an upload answered with a `5xx` goes again within `TEAMS_RETRY_ATTEMPTS` and `TEAMS_RETRY_SECONDS`, 8 attempts and 600 seconds by default, then the message crosses without its image or file, which the bridge bot's notice tells; an upload the homeserver does not answer, or answers with `401`, `408` or `429`, keeps its wait without bound.
+- Decided by: the maintainer, in a session with the agent on 2026-12-12 ("#102 bornes"), as the agent recommended
+- Why: the reasons of the decision it confirms: a homeserver that refuses every upload, as the development platform's did on 2026-12-07, no longer holds a chat back, and one that restarts loses no message.
+- Scope: the inbox worker's relay (#102).
+
+## 2026-12-12, [UX] A group chat's portal room takes the chat's topic as its name
+
+- Decision: Confirms, as the maintainer's, the decision of 2026-12-12, "A group chat's portal room is named after its topic, or else after its Teams users": the room takes the chat's topic as its name, or, for a chat without one, the display names of its Teams users without a link, joined by commas, and keeps the name set when it was created.
+- Decided by: the maintainer, in a session with the agent on 2026-12-12 ("Nom du salon"), as the agent recommended
+- Why: the reasons of the decision it confirms: the name tells the internal user which chat the room mirrors.
+- Scope: the inbox worker's relay (#14).
+
+## 2026-12-12, [Architecture] Only the bridge bot invites to a group chat's portal room
+
+- Decision: Confirms, as the maintainer's, the decision of 2026-12-12, "The bridge bot holds a group chat's portal room": the bot creates the room and alone invites to it, and the send queue reads its events as the bot, while a 1:1's portal room stays the ghost's.
+- Decided by: the maintainer, in a session with the agent on 2026-12-12 ("Bot tient le salon"), as the agent recommended
+- Why: the reasons of the decision it confirms: every member of the room is the bot, a ghost or a linked internal user of the chat, and no ghost reads every event of a group's room.
+- Scope: the inbox worker's relay and the send queue (#14).
