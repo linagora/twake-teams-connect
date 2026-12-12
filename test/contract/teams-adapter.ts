@@ -1,4 +1,5 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { DomUtils, parseDocument } from 'htmlparser2';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import {
@@ -12,6 +13,7 @@ import {
 	type ListedMessage,
 	type Period,
 	type ResolvedIdentity,
+	type ServedFile,
 	type SubscriptionRequest,
 	type TeamsAdapter,
 	type TeamsMessage,
@@ -750,6 +752,40 @@ export function describeTeamsAdapterContract(
 			expect(others).toEqual([]);
 			expect(content.contentType).toBe(CONTRACT_IMAGE.contentType);
 			expect(Buffer.from(content.bytes).equals(Buffer.from(CONTRACT_IMAGE.bytes))).toBe(true);
+		});
+
+		it("sends a file's URL in a 1:1 chat from the link's account, after its caption: the file's name, which opens the URL, then what the bridge says of the file", async () => {
+			const { adapter, guest } = current();
+			const { link, access } = await fetchLinkedAccess(guest);
+			const chat = await current().makeOneOnOneChat(link, guest.type);
+			const word = randomBytes(4).toString('hex');
+			const file: ServedFile = {
+				name: `Compte rendu ${word} <b>&</b>.pdf`,
+				url: `https://bridge.example.org/files/${word}?a=1&b=2`,
+				details: '2,9 Mo, disponible jusqu’au 19 décembre'
+			};
+
+			const sent = expectSuccess(
+				await adapter.sendFileUrl(access, chat.chatId, file, `Le compte rendu ${word} & co`)
+			);
+			const message = expectSuccess(await adapter.readMessage(access, chat.chatId, sent.id));
+			const document = parseDocument(message.body.content);
+			const anchors = DomUtils.getElementsByTagName('a', document);
+			const text = DomUtils.textContent(document);
+
+			expect(message).toMatchObject({
+				sender: link,
+				body: { contentType: 'html' },
+				images: [],
+				files: []
+			});
+			expect(
+				anchors.map((a) => [DomUtils.getAttributeValue(a, 'href'), DomUtils.textContent(a)])
+			).toEqual([[file.url, file.name]]);
+			// The caption, then the file's name, then what the bridge says of it.
+			expect(text.indexOf(`Le compte rendu ${word} & co`)).toBe(0);
+			expect(text.indexOf(file.name)).toBeGreaterThan(0);
+			expect(text.indexOf(file.details)).toBeGreaterThan(text.indexOf(file.name));
 		});
 
 		it('does not find a chat that does not exist to send in it', async () => {

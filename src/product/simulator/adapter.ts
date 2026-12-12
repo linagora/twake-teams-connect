@@ -6,6 +6,7 @@ import {
 	getHostedImages,
 	getQuotedMessageIds,
 	makeChatCreation,
+	makeFileUrlMessageCreation,
 	makeImageMessageCreation,
 	makeMessageCreation,
 	makeReplyCreation,
@@ -197,6 +198,18 @@ export function makeSimulatorAdapter(options: SimulatorAdapterOptions): TeamsAda
 							access.accessToken,
 							chatId,
 							makeImageMessageCreation(caption, image)
+						)
+					)
+				)
+			),
+		sendFileUrl: (access, chatId, file, caption) =>
+			ifCapable(access, 'sendMessage', () =>
+				callMicrosoft('sendFileUrl', toSendFailure, async () =>
+					toSentMessage(
+						await chats.sendMessage(
+							access.accessToken,
+							chatId,
+							makeFileUrlMessageCreation(caption, file)
 						)
 					)
 				)

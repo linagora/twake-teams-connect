@@ -21,6 +21,7 @@ export const CALLING_OPERATIONS = [
 	'createChat',
 	'sendMessage',
 	'sendImage',
+	'sendFileUrl',
 	'sendReply',
 	'setReaction',
 	'unsetReaction',

@@ -37,6 +37,7 @@ import {
 	makeShareId,
 	getQuotedMessageIds,
 	makeChatCreation,
+	makeFileUrlMessageCreation,
 	makeImageMessageCreation,
 	makeMessageCreation,
 	makeReplyCreation,
@@ -340,6 +341,20 @@ export function makeGraphAdapter(deps: MicrosoftDeps): TeamsAdapter {
 					method: 'POST',
 					path: `/chats/${encodeURIComponent(chatId)}/messages`,
 					body: makeImageMessageCreation(caption, image)
+				},
+				createdSchema
+			);
+			return sent.ok ? { ok: true, value: { id: sent.value.id } } : toSendFailure(sent.failure);
+		},
+		sendFileUrl: async (access, chatId, file, caption) => {
+			const sent = await fetchGraph(
+				deps,
+				'sendFileUrl',
+				access.accessToken,
+				{
+					method: 'POST',
+					path: `/chats/${encodeURIComponent(chatId)}/messages`,
+					body: makeFileUrlMessageCreation(caption, file)
 				},
 				createdSchema
 			);

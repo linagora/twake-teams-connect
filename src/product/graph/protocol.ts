@@ -11,6 +11,7 @@ import {
 	type MessageImage,
 	type NotificationUrls,
 	type ResolvedIdentity,
+	type ServedFile,
 	type SubscriptionRequest,
 	type TeamsUserType
 } from '../port.js';
@@ -196,11 +197,10 @@ export function makeMessageCreation(text: string): MessageCreation {
 
 // The image after its caption, when there is one, as Example 6 sends an inline image (B.1).
 export function makeImageMessageCreation(caption: string, image: ImageContent): MessageCreation {
-	const captionHtml = caption === '' ? '' : makeHtmlParagraph(caption);
 	return {
 		body: {
 			contentType: 'html',
-			content: `${captionHtml}<p><img src="../hostedContents/${IMAGE_TEMPORARY_ID}/$value"></p>`
+			content: `${makeCaptionHtml(caption)}<p><img src="../hostedContents/${IMAGE_TEMPORARY_ID}/$value"></p>`
 		},
 		hostedContents: [
 			{
@@ -210,6 +210,23 @@ export function makeImageMessageCreation(caption: string, image: ImageContent): 
 			}
 		]
 	};
+}
+
+// The file's name, which opens its file URL, after the caption, when there is one, and before what
+// the bridge says of the file.
+export function makeFileUrlMessageCreation(caption: string, file: ServedFile): MessageCreation {
+	const anchor = `<a href="${escapeHtml(file.url)}">${escapeHtml(file.name)}</a>`;
+	return {
+		body: {
+			contentType: 'html',
+			content: `${makeCaptionHtml(caption)}<p>${anchor} (${escapeHtml(file.details)})</p>`
+		}
+	};
+}
+
+// A caption's paragraph, or nothing for none.
+function makeCaptionHtml(caption: string): string {
+	return caption === '' ? '' : makeHtmlParagraph(caption);
 }
 
 // A reply with a quote of one of the chat's messages, as replyWithQuote takes it: messageIds, "List
