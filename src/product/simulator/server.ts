@@ -23,7 +23,8 @@ const newUser = z.object({
 });
 const newChat = z.object({
 	chatType: z.enum(CHAT_TYPES),
-	members: z.array(z.string().min(1)).min(2)
+	members: z.array(z.string().min(1)).min(2),
+	topic: z.string().min(1).nullable().default(null)
 });
 // An image pasted in a message: its bytes in base64, and the size the message shows it at.
 const pastedImage = z.object({
@@ -241,11 +242,12 @@ export function makeSimulatorServer(
 	app.post('/_control/chats', async (request, reply) => {
 		const parsed = newChat.safeParse(request.body);
 		if (!parsed.success) return reply.code(400).send({ error: 'Expected a chat type and members' });
-		const created = await chats.createChat(parsed.data.chatType, parsed.data.members);
+		const { chatType, members, topic } = parsed.data;
+		const created = await chats.createChat(chatType, members, topic);
 		if (created === null) {
 			return reply
 				.code(400)
-				.send({ error: 'Unknown or repeated members, or a 1:1 of other than two' });
+				.send({ error: 'Unknown or repeated members, or a 1:1 of other than two or with a topic' });
 		}
 		return reply.code(201).send({ id: created.chat.id, ...makePostedView(created.creation) });
 	});

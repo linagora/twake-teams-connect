@@ -494,6 +494,8 @@ export function describeTeamsAdapterContract(
 
 			expect(expectSuccess(await adapter.listCapabilities(link))).toContain('listMembers');
 			expect(listed.chatType).toBe('oneOnOne');
+			// Get chat's example gives a 1:1 a null topic (updated 2026-06-19, read 2026-12-12).
+			expect(listed.topic).toBeNull();
 			expect(listed.members).toHaveLength(2);
 			expect(listed.members).toContainEqual(chat.other);
 			// "if the member is an in-tenant guest, the roles property contains guest"
