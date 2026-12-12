@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { parseLogLines } from './harness/log-guard.js';
 import { PNG } from './harness/media.js';
 import { startChat } from './harness/portal-rooms.js';
-import { startStack } from './harness/stack.js';
+import { getHomeserverProxy, startStack } from './harness/stack.js';
 import { waitUntil } from './harness/wait.js';
 
 const DEADLINE_MS = 1_000;
@@ -18,8 +18,7 @@ describe('the shutdown', () => {
 		});
 		let stopError: unknown;
 		try {
-			const proxy = stack.homeserverProxy;
-			if (proxy === null) throw new Error('The stack has no homeserver proxy');
+			const proxy = getHomeserverProxy(stack);
 			const { teamsUser, chat } = await startChat(stack, 'rose', 'Hedy');
 			proxy.setUploadFault('stall');
 			await stack.simulator.postMessage(chat.id, teamsUser.id, '<p>Une image</p>', [
