@@ -52,7 +52,8 @@ const noticeSchema = z.discriminatedUnion('kind', [
 	z.object({ kind: z.literal('sendFailed') }),
 	z.object({ kind: z.literal('sendUnsupported') }),
 	z.object({ kind: z.literal('sendUnknown') }),
-	// In reply to an image larger than the bridge sends to Teams, in megabytes.
+	// In reply to an image larger than the bridge sends to Teams, in megabytes. The homeserver outbox
+	// reads back every notice it keeps: a kind stays while a row may hold it.
 	z.object({ kind: z.literal('imageTooLarge'), maxMegabytes: z.number().int().positive() }),
 	// After what crossed of a Teams message, or alone when nothing did.
 	z.object({ kind: z.literal('imagesNotShown'), count: z.number().int().positive() }),

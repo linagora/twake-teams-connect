@@ -6,8 +6,8 @@ import {
 	findOutgoingChange,
 	findOutgoingMessage,
 	stripReplyFallback,
-	type MatrixFile,
 	type MatrixImage,
+	type MatrixMedia,
 	type MessageText,
 	type OutgoingChange
 } from '../../homeserver/events.js';
@@ -547,7 +547,7 @@ async function fetchMessageToSend(
 		return fetchReactionToSend(deps, entry, link, findOutgoingChange(read.value), ids);
 	}
 	const message = findOutgoingMessage(read.value);
-	if (message?.kind === 'image') return fetchImageToSend(deps, link, message, ids);
+	if (message?.kind === 'image') return fetchImageToSend(deps, entry, link, message, ids);
 	if (message?.kind === 'file') return fetchFileToSend(deps, entry, link, message, ids);
 	const text = message === null ? '' : computeTeamsText(message);
 	// The message was redacted since it was queued, or it is a reply that only quotes: no notice.
@@ -617,23 +617,19 @@ async function fetchReactionToSend(
 }
 
 // The image is downloaded with the application service's token, for an event of a portal room
-// only, since the homeserver checks no room membership for it. One larger than Teams hosts gets a
-// notice that says so, and is downloaded no further than that.
+// only, since the homeserver checks no room membership for it. One past the 3 MB the bridge sends
+// to Teams crosses at its file URL, as a file does, and is downloaded no further than its declared
+// size or that limit.
 async function fetchImageToSend(
 	deps: SendQueueWorkerDeps,
+	entry: SendEntry,
 	link: Pick<ReadySend, 'linkId' | 'access'>,
 	image: MatrixImage,
 	ids: LogIds
 ): Promise<Preparation> {
-	const tooLarge: Preparation = {
-		kind: 'not_sent',
-		outcome: 'unsupported',
-		reason: 'image too large',
-		ids,
-		notifies: true,
-		notice: { kind: 'imageTooLarge', maxMegabytes: MAX_SENT_IMAGE_BYTES / 1_000_000 }
-	};
-	if (image.size !== null && image.size > MAX_SENT_IMAGE_BYTES) return tooLarge;
+	if (image.size !== null && image.size > MAX_SENT_IMAGE_BYTES) {
+		return fetchFileToSend(deps, entry, link, image, ids);
+	}
 	const downloaded = await deps.gateway.downloadMedia(image.contentUri, MAX_SENT_IMAGE_BYTES);
 	if (!downloaded.ok) {
 		const failureIds = makeFailureIds(downloaded.failure, ids);
@@ -641,7 +637,11 @@ async function fetchImageToSend(
 			? makePostponed({ reason: 'image download failed', call: null }, failureIds)
 			: makeNotSent('failed', 'image download failed', failureIds);
 	}
-	if (downloaded.value.kind === 'too_large') return tooLarge;
+	// Its event gave no size, or one smaller than the image: the message gives none rather than a
+	// wrong one.
+	if (downloaded.value.kind === 'too_large') {
+		return fetchFileToSend(deps, entry, link, { ...image, size: null }, ids);
+	}
 	const { bytes, contentType } = downloaded.value;
 	const type = computeImageType(contentType, image.mimetype);
 	if (type === null) return makeNotSent('failed', 'not an image', ids);
@@ -650,14 +650,14 @@ async function fetchImageToSend(
 	return { kind: 'ready', ...link, content, ids };
 }
 
-// A guest account attaches no file in Teams: a file reaches the chat at its file URL, which serves
-// it from the homeserver, read with the application service's token as an image is, for an event
-// of a portal room only (ADR 0008).
+// A guest account attaches no file in Teams: a file, or an image past what the bridge sends,
+// reaches the chat at its file URL, which serves it from the homeserver, read with the application
+// service's token as an image is, for an event of a portal room only (ADR 0008).
 async function fetchFileToSend(
 	deps: SendQueueWorkerDeps,
 	entry: SendEntry,
 	link: Pick<ReadySend, 'linkId' | 'access'>,
-	file: MatrixFile,
+	file: MatrixMedia,
 	ids: LogIds
 ): Promise<Preparation> {
 	const saved = await saveFileUrl(deps.database, deps.fileUrls, {
@@ -675,7 +675,7 @@ async function fetchFileToSend(
 }
 
 // A reply's caption may open with the fallback that quotes its message, as a text does.
-function computeCaption(media: MatrixImage | MatrixFile): string {
+function computeCaption(media: MatrixMedia): string {
 	return media.inReplyTo === null ? media.caption : stripReplyFallback(media.caption);
 }
 

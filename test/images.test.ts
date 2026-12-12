@@ -23,19 +23,7 @@ const RETRY_ATTEMPTS = 2;
 
 describe('images a Teams user pastes in a 1:1', () => {
 	const stack = useStack({
-		internalUsers: [
-			'olga',
-			'paul',
-			'quinn',
-			'rita',
-			'sam',
-			'tess',
-			'uma',
-			'vic',
-			'wes',
-			'xia',
-			'yan'
-		],
+		internalUsers: ['olga', 'paul', 'quinn', 'rita', 'sam', 'tess', 'uma', 'vic', 'wes', 'yan'],
 		env: { TEAMS_RETRY_ATTEMPTS: String(RETRY_ATTEMPTS) }
 	});
 	// The tokens the bridge's refreshes got join the canaries before the logs of a test are checked,
@@ -304,37 +292,6 @@ describe('images a Teams user pastes in a 1:1', () => {
 				inReplyTo: eventId
 			}
 		]);
-	});
-
-	it('answer an image larger than Teams hosts with a notice in reply, and do not reach Teams', async () => {
-		const { guest, teamsUser, chat } = await startChat(stack(), 'xia', 'Olga');
-		await stack().simulator.postMessage(chat.id, teamsUser.id, '<p>Bonjour</p>');
-		const room = await joinPortalRoom(guest);
-		await waitForContents(guest, room, 1);
-
-		// The event declares no size: the bridge finds it past 3,000,000 bytes as it downloads it.
-		const big = Buffer.alloc(3_000_001, 1);
-		const url = await guest.user.matrix.uploadMedia(big, 'image/png', 'big.png');
-		const eventId = await guest.user.matrix.sendMessage(room.roomId, {
-			msgtype: 'm.image',
-			body: 'big.png',
-			url,
-			info: { mimetype: 'image/png' }
-		});
-		const notices = await waitForNotices(stack(), guest, room);
-
-		expect(notices).toEqual([
-			{
-				eventId: expect.any(String),
-				body: 'Cette image n’a pas été envoyée dans Teams : elle dépasse 3 Mo, la taille que la passerelle peut y envoyer.',
-				inReplyTo: eventId
-			}
-		]);
-		expect(
-			(await stack().simulator.listMessages(chat.id)).filter(
-				({ fromId }) => fromId === guest.teamsUserId
-			)
-		).toEqual([]);
 	});
 });
 

@@ -6,25 +6,38 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { hideIssuedTokens } from './harness/linking.js';
 import { countFileUrls, dumpDatabase } from './harness/postgres.js';
 import {
+	addTeamsUser,
 	joinPortalRoom,
+	linkGuestWithSubscription,
 	startChat,
 	waitForContents,
+	waitForInvite,
 	waitForNotices,
-	type JoinedRoom,
-	type StartedChat
+	type JoinedRoom
 } from './harness/portal-rooms.js';
 import type { ChatMessage } from './harness/simulator.js';
 import { useStack, type Stack } from './harness/stack.js';
+import type { LinkedGuest } from './harness/subscriptions.js';
 import { waitForValue } from './harness/wait.js';
 
 // The bytes of a PDF, 12,345 of them, which the Teams message gives as 12,3 ko.
 const PDF = Buffer.concat([Buffer.from('%PDF-1.4\n'), Buffer.alloc(12_336, 0x25)]);
 // A page that would change its title if a browser ran it.
 const PAGE = Buffer.from('<!doctype html><title>page</title><script>document.title="ran"</script>');
+// The bytes of a video and of a sound, 2,500 and 1,000 of them, which the Teams message gives as
+// 2,5 ko and 1 ko.
+const VIDEO = Buffer.concat([Buffer.from('\0\0\0\x18ftypmp42'), Buffer.alloc(2_488, 0)]);
+const SOUND = Buffer.concat([Buffer.from('OggS'), Buffer.alloc(996, 0)]);
+// The largest image the bridge sends to Teams, and one a byte past it, which the message gives as
+// 3 Mo.
+const LARGEST_SENT_IMAGE = Buffer.alloc(3_000_000, 1);
+const LARGE_IMAGE = Buffer.alloc(3_000_001, 1);
 const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1_000;
 
-describe('files an internal user sends in a 1:1', () => {
-	const stack = useStack({ internalUsers: ['ada', 'bea', 'cid', 'dan', 'eve', 'fay'] });
+describe('files an internal user sends in a portal room', () => {
+	const stack = useStack({
+		internalUsers: ['ada', 'bea', 'cid', 'dan', 'eve', 'fay', 'hal', 'ivy', 'jon']
+	});
 	// The tokens the bridge's refreshes got join the canaries before the logs of a test are checked,
 	// and a fault a test left behind befalls no later test.
 	afterEach(async () => {
@@ -33,14 +46,14 @@ describe('files an internal user sends in a 1:1', () => {
 	});
 
 	it("reach the Teams chat from the internal user's account as a message that gives the file at its file URL, the caption, then the file's name, which opens the URL, its size and the day the URL expires, seven days on, with no notice, and the URL shows a PDF to whoever opens it", async () => {
-		const { started, room } = await openPortalRoom(stack(), 'ada', 'Nora');
+		const room = await openPortalRoom(stack(), 'ada', 'Nora');
 		// The caption and the file's name are canaries: logs and the database never hold them.
 		const caption = stack().logGuard.makeCanary();
 		const name = `${stack().logGuard.makeCanary()}.pdf`;
 		const sentAfter = new Date();
 
-		await sendFile(started, room, { bytes: PDF, type: 'application/pdf', name, caption });
-		const message = await waitForFileMessage(stack(), started, name);
+		await sendFile(room, { bytes: PDF, type: 'application/pdf', name, caption });
+		const message = await waitForFileMessage(stack(), room, name);
 		const sentBefore = new Date();
 		const fileUrl = new URL(message.href);
 		const secret = stack().logGuard.addCanary(fileUrl.pathname.slice('/files/'.length));
@@ -50,38 +63,32 @@ describe('files an internal user sends in a 1:1', () => {
 		expect(message.caption).toBe(caption);
 		expect(fileUrl.origin).toBe(new URL(stack().bridge.httpUrl).origin);
 		expect(fileUrl.pathname).toMatch(/^\/files\/[A-Za-z0-9_-]{43}$/);
-		expect(
-			[sentAfter, sentBefore].map((at) => describeDetails('12,3 ko', at, SEVEN_DAYS_MS))
-		).toContain(message.details);
+		expect(describeDetailsBetween('12,3 ko', sentAfter, sentBefore)).toContain(message.details);
 		expect(opened.status).toBe(200);
-		expect(Buffer.from(await opened.arrayBuffer()).equals(PDF)).toBe(true);
+		expect((await readBytes(opened)).equals(PDF)).toBe(true);
 		expect(readSafetyHeaders(opened)).toEqual({
 			type: 'application/pdf',
 			disposition: 'inline',
 			...SAFETY_HEADERS
 		});
 		expect(await holdsNone(stack(), [caption, name, secret])).toBe(true);
-		expect(await started.guest.user.matrix.fetchNotices(room.roomId, stack().botUserId)).toEqual(
-			[]
-		);
+		expect(await room.guest.user.matrix.fetchNotices(room.roomId, stack().botUserId)).toEqual([]);
 	});
 
 	it("download under the file's name when a browser would not show their type, a page included, and give no size the event does not", async () => {
-		const { started, room } = await openPortalRoom(stack(), 'bea', 'Olga');
+		const room = await openPortalRoom(stack(), 'bea', 'Olga');
 		const name = `${stack().logGuard.makeCanary()} été.html`;
 		const sentAfter = new Date();
 
-		await sendFile(started, room, { bytes: PAGE, type: 'text/html', name, declaresSize: false });
-		const message = await waitForFileMessage(stack(), started, name);
+		await sendFile(room, { bytes: PAGE, type: 'text/html', name, declaredSize: null });
+		const message = await waitForFileMessage(stack(), room, name);
 		const sentBefore = new Date();
 		const opened = await fetch(message.href);
 
 		expect(message.caption).toBe('');
-		expect([sentAfter, sentBefore].map((at) => describeDetails(null, at, SEVEN_DAYS_MS))).toContain(
-			message.details
-		);
+		expect(describeDetailsBetween(null, sentAfter, sentBefore)).toContain(message.details);
 		expect(opened.status).toBe(200);
-		expect(Buffer.from(await opened.arrayBuffer()).equals(PAGE)).toBe(true);
+		expect((await readBytes(opened)).equals(PAGE)).toBe(true);
 		expect(readSafetyHeaders(opened)).toEqual({
 			type: expect.stringMatching(/^text\/html\b/),
 			disposition: 'attachment',
@@ -114,35 +121,35 @@ describe('files an internal user sends in a 1:1', () => {
 	});
 
 	it('reach Teams once when Teams throttles their first send, at the one URL the store keeps for the event, which serves the file', async () => {
-		const { started, room } = await openPortalRoom(stack(), 'cid', 'Pia');
+		const room = await openPortalRoom(stack(), 'cid', 'Pia');
 		await stack().simulator.scriptFaults('sendFileUrl', [
 			{ kind: 'rate_limited', retryAfterSeconds: 1 }
 		]);
 		const name = `${stack().logGuard.makeCanary()}.pdf`;
 
-		const eventId = await sendFile(started, room, { bytes: PDF, type: 'application/pdf', name });
-		const message = await waitForFileMessage(stack(), started, name);
+		const eventId = await sendFile(room, { bytes: PDF, type: 'application/pdf', name });
+		const message = await waitForFileMessage(stack(), room, name);
 		const opened = await fetch(message.href);
-		const fromGuest = (await stack().simulator.listMessages(started.chat.id)).filter(
-			({ fromId }) => fromId === started.guest.teamsUserId
+		const fromGuest = (await stack().simulator.listMessages(room.chatId)).filter(
+			({ fromId }) => fromId === room.guest.teamsUserId
 		);
 
 		expect(fromGuest).toHaveLength(1);
 		expect(await countFileUrls(stack().databaseUrl, eventId)).toBe(1);
 		expect(opened.status).toBe(200);
-		expect(Buffer.from(await opened.arrayBuffer()).equals(PDF)).toBe(true);
+		expect((await readBytes(opened)).equals(PDF)).toBe(true);
 	});
 
 	it('answer a file Teams refuses with the failure notice in reply', async () => {
-		const { started, room } = await openPortalRoom(stack(), 'dan', 'Rose');
+		const room = await openPortalRoom(stack(), 'dan', 'Rose');
 		await stack().simulator.scriptFaults('sendFileUrl', [{ kind: 'refused' }]);
 
-		const eventId = await sendFile(started, room, {
+		const eventId = await sendFile(room, {
 			bytes: PDF,
 			type: 'application/pdf',
 			name: 'compte-rendu.pdf'
 		});
-		const notices = await waitForNotices(stack(), started.guest, room);
+		const notices = await waitForNotices(stack(), room.guest, room);
 
 		expect(notices).toEqual([
 			{
@@ -154,21 +161,132 @@ describe('files an internal user sends in a 1:1', () => {
 	});
 
 	it('cross as a reply without the fallback that quotes the message it answers', async () => {
-		const { started, room } = await openPortalRoom(stack(), 'eve', 'Sara');
-		const [first] = await started.guest.user.matrix.fetchMessages(room.roomId, room.ghostUserId);
+		const room = await openPortalRoom(stack(), 'eve', 'Sara');
+		const [first] = await room.guest.user.matrix.fetchMessages(room.roomId, room.ghostUserId);
 		const caption = stack().logGuard.makeCanary();
 		const name = `${stack().logGuard.makeCanary()}.pdf`;
 
-		await sendFile(started, room, {
+		await sendFile(room, {
 			bytes: PDF,
 			type: 'application/pdf',
 			name,
 			caption: `> <${room.ghostUserId}> Bonjour\n\n${caption}`,
 			inReplyTo: first?.eventId ?? ''
 		});
-		const message = await waitForFileMessage(stack(), started, name);
+		const message = await waitForFileMessage(stack(), room, name);
 
 		expect(message.caption).toBe(caption);
+	});
+
+	it('reach the Teams chat at their file URLs when they send a video or a sound, which download under their names', async () => {
+		const room = await openPortalRoom(stack(), 'hal', 'Tara');
+		const caption = stack().logGuard.makeCanary();
+		const videoName = `${stack().logGuard.makeCanary()}.mp4`;
+		const soundName = `${stack().logGuard.makeCanary()}.ogg`;
+		const sentAfter = new Date();
+
+		await sendFile(room, {
+			msgtype: 'm.video',
+			bytes: VIDEO,
+			type: 'video/mp4',
+			name: videoName,
+			caption
+		});
+		await sendFile(room, { msgtype: 'm.audio', bytes: SOUND, type: 'audio/ogg', name: soundName });
+		const video = await waitForFileMessage(stack(), room, videoName);
+		const sound = await waitForFileMessage(stack(), room, soundName);
+		const sentBefore = new Date();
+		const openedVideo = await fetch(video.href);
+		const openedSound = await fetch(sound.href);
+
+		expect([video.caption, sound.caption]).toEqual([caption, '']);
+		expect(describeDetailsBetween('2,5 ko', sentAfter, sentBefore)).toContain(video.details);
+		expect(describeDetailsBetween('1 ko', sentAfter, sentBefore)).toContain(sound.details);
+		expect((await readBytes(openedVideo)).equals(VIDEO)).toBe(true);
+		expect((await readBytes(openedSound)).equals(SOUND)).toBe(true);
+		expect([openedVideo, openedSound].map(readSafetyHeaders)).toEqual([
+			{ type: 'video/mp4', disposition: 'attachment', ...SAFETY_HEADERS },
+			{ type: 'audio/ogg', disposition: 'attachment', ...SAFETY_HEADERS }
+		]);
+		expect([openedVideo, openedSound].map(readFileName)).toEqual([videoName, soundName]);
+		expect(await room.guest.user.matrix.fetchNotices(room.roomId, stack().botUserId)).toEqual([]);
+	});
+
+	it('reach the Teams chat at its file URL, with no notice, when an image is past the 3 MB the bridge sends, whether its event says so or the bridge finds it as it downloads it, and show it to whoever opens it, while an image of 3 MB still shows in its message', async () => {
+		const room = await openPortalRoom(stack(), 'ivy', 'Uma');
+		const caption = stack().logGuard.makeCanary();
+		const declaredName = `${stack().logGuard.makeCanary()}.png`;
+		const unsizedName = `${stack().logGuard.makeCanary()}.png`;
+		const understatedName = `${stack().logGuard.makeCanary()}.png`;
+		const sentAfter = new Date();
+
+		const large = { msgtype: 'm.image', bytes: LARGE_IMAGE, type: 'image/png' } as const;
+		await sendFile(room, { ...large, name: declaredName, caption });
+		await sendFile(room, { ...large, name: unsizedName, declaredSize: null });
+		await sendFile(room, { ...large, name: understatedName, declaredSize: 1_000 });
+		await sendFile(room, {
+			msgtype: 'm.image',
+			bytes: LARGEST_SENT_IMAGE,
+			type: 'image/png',
+			name: 'plan.png'
+		});
+		const declared = await waitForFileMessage(stack(), room, declaredName);
+		const unsized = await waitForFileMessage(stack(), room, unsizedName);
+		const understated = await waitForFileMessage(stack(), room, understatedName);
+		const shown = await waitForValue(
+			async () =>
+				(await stack().simulator.listMessages(room.chatId)).find(
+					({ fromId, images }) => fromId === room.guest.teamsUserId && images.length > 0
+				) ?? null,
+			'the image of 3 MB in the Teams chat'
+		);
+		const sentBefore = new Date();
+		const opened = await fetch(declared.href);
+
+		expect(declared.caption).toBe(caption);
+		expect(describeDetailsBetween('3 Mo', sentAfter, sentBefore)).toContain(declared.details);
+		expect(describeDetailsBetween(null, sentAfter, sentBefore)).toContain(unsized.details);
+		expect(describeDetailsBetween(null, sentAfter, sentBefore)).toContain(understated.details);
+		expect(opened.status).toBe(200);
+		expect((await readBytes(opened)).equals(LARGE_IMAGE)).toBe(true);
+		expect(readSafetyHeaders(opened)).toEqual({
+			type: 'image/png',
+			disposition: 'inline',
+			...SAFETY_HEADERS
+		});
+		expect(shown.images).toEqual([
+			{ contentType: 'image/png', base64: LARGEST_SENT_IMAGE.toString('base64') }
+		]);
+		expect(await room.guest.user.matrix.fetchNotices(room.roomId, stack().botUserId)).toEqual([]);
+	});
+
+	it("reach a group chat from its portal room the same way, a file, a video, a sound and a large image, from the internal user's account", async () => {
+		const room = await openGroupPortalRoom(stack(), 'jon');
+		const files: readonly FileToSend[] = [
+			{ msgtype: 'm.file', bytes: PDF, type: 'application/pdf', name: 'ordre-du-jour.pdf' },
+			{ msgtype: 'm.video', bytes: VIDEO, type: 'video/mp4', name: 'atelier.mp4' },
+			{ msgtype: 'm.audio', bytes: SOUND, type: 'audio/ogg', name: 'message.ogg' },
+			{ msgtype: 'm.image', bytes: LARGE_IMAGE, type: 'image/png', name: 'plan.png' }
+		];
+		const sizes = ['12,3 ko', '2,5 ko', '1 ko', '3 Mo'];
+		const sentAfter = new Date();
+
+		for (const file of files) await sendFile(room, file);
+		const messages = await Promise.all(
+			files.map(async ({ name }) => waitForFileMessage(stack(), room, name))
+		);
+		const sentBefore = new Date();
+		const served = await Promise.all(
+			messages.map(async ({ href }) => readBytes(await fetch(href)))
+		);
+
+		for (const [index, message] of messages.entries()) {
+			expect(describeDetailsBetween(sizes[index] ?? null, sentAfter, sentBefore)).toContain(
+				message.details
+			);
+			expect(served[index]?.equals(files[index]?.bytes ?? Buffer.alloc(0))).toBe(true);
+		}
+		expect(await room.guest.user.matrix.fetchNotices(room.roomId, stack().botUserId)).toEqual([]);
 	});
 });
 
@@ -183,11 +301,11 @@ describe('file URLs past the lifetime the bridge admin sets', () => {
 	});
 
 	it('answer the page of an unknown URL once expired', async () => {
-		const { started, room } = await openPortalRoom(stack(), 'gil', 'Nora');
+		const room = await openPortalRoom(stack(), 'gil', 'Nora');
 		const name = `${stack().logGuard.makeCanary()}.pdf`;
 
-		await sendFile(started, room, { bytes: PDF, type: 'application/pdf', name });
-		const message = await waitForFileMessage(stack(), started, name);
+		await sendFile(room, { bytes: PDF, type: 'application/pdf', name });
+		const message = await waitForFileMessage(stack(), room, name);
 		// The URL was made before its message reached Teams.
 		const expiredBy = Date.now() + LIFETIME_SECONDS * 1_000;
 		const served = await fetch(message.href);
@@ -202,41 +320,68 @@ describe('file URLs past the lifetime the bridge admin sets', () => {
 	});
 });
 
-// A 1:1's portal room the internal user joined, once the Teams user's first message showed there.
+// A portal room the internal user joined, and the Teams chat it stands for.
+interface PortalRoom {
+	readonly guest: LinkedGuest;
+	readonly chatId: string;
+	readonly roomId: string;
+}
+
+// A 1:1's portal room the internal user joined, once the Teams user's first message showed there,
+// with the ghost of the Teams user.
 async function openPortalRoom(
 	stack: Stack,
 	internalUser: string,
 	teamsUserName: string
-): Promise<{ readonly started: StartedChat; readonly room: JoinedRoom }> {
+): Promise<PortalRoom & JoinedRoom> {
 	const started = await startChat(stack, internalUser, teamsUserName);
 	await stack.simulator.postMessage(started.chat.id, started.teamsUser.id, '<p>Bonjour</p>');
 	const room = await joinPortalRoom(started.guest);
 	await waitForContents(started.guest, room, 1);
-	return { started, room };
+	return { guest: started.guest, chatId: started.chat.id, ...room };
+}
+
+// A group chat's portal room the internal user joined, once the bridge bot invited them to it.
+async function openGroupPortalRoom(stack: Stack, internalUser: string): Promise<PortalRoom> {
+	const guest = await linkGuestWithSubscription(stack, internalUser);
+	const kurt = await addTeamsUser(stack, 'Kurt');
+	const lena = await addTeamsUser(stack, 'Lena');
+	const chat = await stack.simulator.createChat(
+		'group',
+		[kurt.id, lena.id, guest.teamsUserId],
+		'Équipe'
+	);
+	await stack.simulator.postMessage(chat.id, kurt.id, '<p>Bonjour</p>');
+	const invite = await waitForInvite(guest);
+	await guest.user.matrix.joinRoom(invite.roomId);
+	return { guest, chatId: chat.id, roomId: invite.roomId };
 }
 
 interface FileToSend {
+	// The message type, m.file unless told otherwise.
+	readonly msgtype?: 'm.file' | 'm.video' | 'm.audio' | 'm.image';
 	readonly bytes: Buffer;
 	readonly type: string;
 	readonly name: string;
 	// The body, when it is no caption but the file's name.
 	readonly caption?: string;
 	readonly inReplyTo?: string;
-	// Whether the event's info gives the file's size, as it does unless told otherwise.
-	readonly declaresSize?: boolean;
+	// The size the event's info gives, none for null: the file's unless told otherwise.
+	readonly declaredSize?: number | null;
 }
 
-// The internal user uploads the file and sends it as an m.file; its event id.
-async function sendFile(started: StartedChat, room: JoinedRoom, file: FileToSend): Promise<string> {
-	const { matrix } = started.guest.user;
+// The internal user uploads the file and sends it; its event id.
+async function sendFile(to: PortalRoom, file: FileToSend): Promise<string> {
+	const { matrix } = to.guest.user;
 	const url = await matrix.uploadMedia(file.bytes, file.type, file.name);
 	const reply =
 		file.inReplyTo === undefined
 			? {}
 			: { 'm.relates_to': { 'm.in_reply_to': { event_id: file.inReplyTo } } };
-	const size = file.declaresSize === false ? {} : { size: file.bytes.length };
-	return matrix.sendMessage(room.roomId, {
-		msgtype: 'm.file',
+	const declared = file.declaredSize === undefined ? file.bytes.length : file.declaredSize;
+	const size = declared === null ? {} : { size: declared };
+	return matrix.sendMessage(to.roomId, {
+		msgtype: file.msgtype ?? 'm.file',
 		body: file.caption ?? file.name,
 		filename: file.name,
 		url,
@@ -248,12 +393,12 @@ async function sendFile(started: StartedChat, room: JoinedRoom, file: FileToSend
 // The message of the internal user's account in the Teams chat that gives the named file.
 async function waitForFileMessage(
 	stack: Stack,
-	started: StartedChat,
+	from: PortalRoom,
 	name: string
 ): Promise<FileUrlMessage> {
 	return waitForValue(async () => {
-		const messages = await stack.simulator.listMessages(started.chat.id);
-		const fromGuest = messages.filter(({ fromId }) => fromId === started.guest.teamsUserId);
+		const messages = await stack.simulator.listMessages(from.chatId);
+		const fromGuest = messages.filter(({ fromId }) => fromId === from.guest.teamsUserId);
 		return fromGuest.map(readFileUrlMessage).find(({ linkText }) => linkText === name) ?? null;
 	}, "the internal user's file in the Teams chat");
 }
@@ -306,6 +451,17 @@ const MONTHS = [
 	'décembre'
 ];
 
+// What the message may say after a file's name when its URL was made between the two times, which
+// may fall on either side of midnight in Paris.
+function describeDetailsBetween(
+	size: string | null,
+	sentAfter: Date,
+	sentBefore: Date,
+	lifetimeMs = SEVEN_DAYS_MS
+): string[] {
+	return [sentAfter, sentBefore].map((at) => describeDetails(size, at, lifetimeMs));
+}
+
 // What the message says after a file's name: its size, when given, and the day its URL, made at
 // that time, expires in Paris, the first of a month as French writes it.
 function describeDetails(size: string | null, madeAt: Date, lifetimeMs: number): string {
@@ -318,6 +474,10 @@ function describeDetails(size: string | null, madeAt: Date, lifetimeMs: number):
 	const month = Number(parts.find(({ type }) => type === 'month')?.value);
 	const until = `disponible jusqu’au ${day === 1 ? '1er' : String(day)} ${MONTHS[month - 1] ?? ''}`;
 	return ` (${size === null ? until : `${size}, ${until}`})`;
+}
+
+async function readBytes(answer: Response): Promise<Buffer> {
+	return Buffer.from(await answer.arrayBuffer());
 }
 
 // A URL under the bridge's files that no file URL has.
