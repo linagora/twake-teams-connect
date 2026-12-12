@@ -870,16 +870,26 @@ async function fetchKeptAccess(
 	links: KeptLinks,
 	account: ContractAccount
 ): Promise<LinkedAccess> {
-	let kept = links.get(account) ?? null;
-	if (kept === null) {
-		const connection = expectSuccess(
-			await connect(target.adapter, target, account, await authorize(target, account))
-		);
-		kept = { link: toLink(connection), refreshToken: connection.refreshToken };
-	}
+	const kept = await fetchKeptLink(target, links, account);
 	const refreshed = expectSuccess(await target.adapter.refreshAccess(kept.link, kept.refreshToken));
 	links.set(account, { link: kept.link, refreshToken: refreshed.refreshToken });
 	return { link: kept.link, access: refreshed.access };
+}
+
+// The account's link and the refresh token it holds, after the account's one sign-in.
+async function fetchKeptLink(
+	target: ContractTarget,
+	links: KeptLinks,
+	account: ContractAccount
+): Promise<KeptLink> {
+	const kept = links.get(account);
+	if (kept !== undefined) return kept;
+	const connection = expectSuccess(
+		await connect(target.adapter, target, account, await authorize(target, account))
+	);
+	const signedIn = { link: toLink(connection), refreshToken: connection.refreshToken };
+	links.set(account, signedIn);
+	return signedIn;
 }
 
 function toLink(connection: Connection): LinkedAccount {
