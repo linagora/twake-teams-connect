@@ -263,3 +263,17 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: the maintainer, in a session with the agent on 2026-12-12 ("Lire la limite du homeserver", then "Borner à 100 MiB")
 - Why: a bound fixed on the development platform's homeserver had the bridge download a file that a homeserver with a smaller limit then refused, and leave out a file that one with a larger limit would take; a client reads the limit in the media configuration, which a reverse proxy may still undercut, its refusal then missing the file as any upload refused for good (docs/research/2026-12-06-media-both-ways.md, C.1); Synapse's `max_upload_size` defaults to 50M (same, C.1, and `synapse/config/repository.py` of 1.160, read 2026-12-12); and the bridge holds each file whole in memory between Teams and the homeserver, in a pod of 1 GiB (`charts/twake-teams-connect/values.yaml`).
 - Scope: the inbox worker's relay and the TeamsAdapter (#81).
+
+## 2026-12-12, [UX] A picture attached in Teams shows as an image
+
+- Decision: Confirms, as the maintainer's, the part of the decision of 2026-12-12, "A file attached in Teams crosses as a file, or as an image for four image types", that departs from #81: a PNG, JPEG, GIF or WebP file a Teams user attaches crosses as an `m.image`, which the portal room shows, and any other file as an `m.file`.
+- Decided by: the maintainer, in a session with the agent on 2026-12-12 ("Garder m.image"), over an `m.file` for every file as #81 asks
+- Why: a picture attached with the paper clip comes as a file, and the trial of 2026-12-12 showed one in Twake Chat as an image (`docs/test-report.md`), where an `m.file` leaves it to download.
+- Scope: the inbox worker's relay (#81).
+
+## 2026-12-12, [UX] A Teams message's reactions show on its first event
+
+- Decision: Confirms, as the maintainer's, where the decision of 2026-12-07, "A portal room shows the reactions Teams lists, as each Teams user's ghost's", puts them: a Teams user's reactions to a message show on the first event the message crossed as, its text when it has one, even when its images and files follow as events of their own.
+- Decided by: the maintainer, in a session with the agent on 2026-12-12 ("Première bulle"), over the message's last event or each of its events
+- Why: one place per message, the one the bridge's replies and notices already answer; in the trial of 2026-12-12 the member's reactions to a text with a PDF showed under the text, where the internal user first looked for them under the file (`docs/test-report.md`).
+- Scope: the inbox worker's relay (#100).
