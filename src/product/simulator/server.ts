@@ -75,6 +75,7 @@ const systemEvent = z.object({ eventDetail: z.string().min(1) });
 const newReaction = z.object({ from: z.string().min(1), reactionType: z.string().min(1) });
 const health = z.object({ healthy: z.boolean() });
 const delay = z.object({ ms: z.number().int().min(0) });
+const notificationCount = z.object({ count: z.number().int().min(0) });
 const notification = z.object({ clientState: z.string().nullable().default(null) });
 const lifecycle = z.object({ event: z.enum(LIFECYCLE_EVENTS) });
 const scriptedFaults = z.object({
@@ -208,6 +209,24 @@ export function makeSimulatorServer(
 
 	app.get('/_control/subscriptions', async () => ({
 		subscriptions: graph.listSubscriptions().map(makeSubscriptionView)
+	}));
+
+	app.put('/_control/notifications/drops', async (request, reply) => {
+		const parsed = notificationCount.safeParse(request.body);
+		if (!parsed.success) return reply.code(400).send({ error: 'Expected count' });
+		graph.dropNextNotifications(parsed.data.count);
+		return reply.code(204).send();
+	});
+
+	app.put('/_control/notifications/holds', async (request, reply) => {
+		const parsed = notificationCount.safeParse(request.body);
+		if (!parsed.success) return reply.code(400).send({ error: 'Expected count' });
+		graph.holdNextNotifications(parsed.data.count);
+		return reply.code(204).send();
+	});
+
+	app.post('/_control/notifications/release', async () => ({
+		deliveries: await graph.releaseHeldNotifications()
 	}));
 
 	app.post<{ Params: { id: string } }>(

@@ -314,6 +314,23 @@ export class SimulatorControl {
 		await this.#send('PUT', '/_control/delay', { ms });
 	}
 
+	// The next change notifications of messages, one per subscription they go to, are lost, as ones
+	// Graph never sends.
+	async dropNextNotifications(count: number): Promise<void> {
+		await this.#send('PUT', '/_control/notifications/drops', { count });
+	}
+
+	// The next change notifications of messages, one per subscription they go to, wait for
+	// releaseHeldNotifications, as ones Graph sends late.
+	async holdNextNotifications(count: number): Promise<void> {
+		await this.#send('PUT', '/_control/notifications/holds', { count });
+	}
+
+	async releaseHeldNotifications(): Promise<Delivery[]> {
+		const response = await this.#send('POST', '/_control/notifications/release', {});
+		return repeated.parse(await response.json()).deliveries;
+	}
+
 	// The faults the next calls of an operation meet on their way to Microsoft, one per call.
 	async scriptFaults(operation: CallingOperation, faults: readonly ScriptedFault[]): Promise<void> {
 		await this.#send('POST', '/_control/faults', { operation, faults });

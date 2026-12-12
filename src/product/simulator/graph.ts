@@ -40,6 +40,9 @@ export class SimulatedGraph {
 	readonly #microsoft: SimulatedMicrosoft;
 	readonly #subscriptions = new Map<string, SimulatedSubscription>();
 	readonly #validationTokens: string[] = [];
+	#dropsLeft = 0;
+	#holdsLeft = 0;
+	readonly #held: Array<() => Promise<Delivery>> = [];
 
 	constructor(microsoft: SimulatedMicrosoft) {
 		this.#microsoft = microsoft;
@@ -139,14 +142,38 @@ export class SimulatedGraph {
 		messageId: string,
 		changeType: ChangeType = 'created'
 	): Promise<Delivery[]> {
-		const reached = [...this.#subscriptions.values()].filter(({ userId }) =>
-			userIds.includes(userId)
-		);
-		return Promise.all(
-			reached.map((subscription) =>
-				this.#postChange(subscription, chatId, messageId, subscription.clientState, changeType)
-			)
-		);
+		const posts: Array<() => Promise<Delivery>> = [];
+		for (const subscription of this.#subscriptions.values()) {
+			if (!userIds.includes(subscription.userId)) continue;
+			const post = (): Promise<Delivery> =>
+				this.#postChange(subscription, chatId, messageId, subscription.clientState, changeType);
+			if (this.#dropsLeft > 0) {
+				this.#dropsLeft -= 1;
+			} else if (this.#holdsLeft > 0) {
+				this.#holdsLeft -= 1;
+				this.#held.push(post);
+			} else {
+				posts.push(post);
+			}
+		}
+		return Promise.all(posts.map((post) => post()));
+	}
+
+	// The next change notifications of messages, one per subscription they go to, are lost, as ones
+	// Graph never sends.
+	dropNextNotifications(count: number): void {
+		this.#dropsLeft = count;
+	}
+
+	// The next change notifications of messages, one per subscription they go to, wait until they
+	// are released, as ones Graph sends late.
+	holdNextNotifications(count: number): void {
+		this.#holdsLeft = count;
+	}
+
+	async releaseHeldNotifications(): Promise<Delivery[]> {
+		const held = this.#held.splice(0);
+		return Promise.all(held.map((post) => post()));
 	}
 
 	// Posts a lifecycle event. Graph removes a subscription before it says so.
