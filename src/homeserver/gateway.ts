@@ -54,6 +54,15 @@ export type MediaDownload =
 	| { readonly kind: 'downloaded'; readonly bytes: Uint8Array; readonly contentType: string }
 	| { readonly kind: 'too_large' };
 
+// A Matrix user's file as the homeserver streams it: its body, its type and length as the
+// homeserver gives them, and the parameters of its disposition, such as its name.
+export interface MediaStream {
+	readonly body: ReadableStream<Uint8Array>;
+	readonly contentType: string;
+	readonly contentLength: string | null;
+	readonly dispositionParameters: string;
+}
+
 // What became of a ghost's display name. A homeserver may refuse it for good: Twake's platform
 // refuses every change (Synapse's enable_set_displayname off), and the ghost keeps its localpart.
 export type GhostNaming =
@@ -141,6 +150,9 @@ export interface HomeserverGateway {
 	// uses, with the application service's token. The homeserver checks no room membership for it:
 	// the caller downloads only what an event of a portal room names.
 	downloadMedia(contentUri: string, maxBytes: number): Promise<HomeserverResult<MediaDownload>>;
+	// The same content, as the homeserver streams it, whatever its size. The time limit covers the
+	// homeserver's answer, not its body, which takes as long as the file does.
+	openMedia(contentUri: string): Promise<HomeserverResult<MediaStream>>;
 	// The largest upload the homeserver takes, in bytes, as its media configuration names it, or
 	// null when it names none.
 	fetchUploadLimit(): Promise<HomeserverResult<number | null>>;
@@ -370,6 +382,7 @@ export function makeHomeserverGateway(config: Config): HomeserverGateway {
 			}
 		},
 		downloadMedia: (contentUri, maxBytes) => fetchMedia(config, contentUri, maxBytes),
+		openMedia: (contentUri) => openMediaStream(config, contentUri),
 		// m.upload.size of the media configuration a client reads, which a reverse proxy may undercut
 		// (docs/research/2026-12-06-media-both-ways.md, C.1): an upload it refuses is refused for good.
 		fetchUploadLimit: async () => {
@@ -509,10 +522,8 @@ async function fetchMedia(
 	contentUri: string,
 	maxBytes: number
 ): Promise<HomeserverResult<MediaDownload>> {
-	const match = MXC_URI.exec(contentUri);
-	if (match === null) return { ok: false, failure: UNEXPECTED_ANSWER };
-	const [, serverName = '', mediaId = ''] = match;
-	const url = `${config.homeserverUrl}/_matrix/client/v1/media/download/${encodeURIComponent(serverName)}/${encodeURIComponent(mediaId)}`;
+	const url = makeMediaDownloadUrl(config, contentUri);
+	if (url === null) return { ok: false, failure: UNEXPECTED_ANSWER };
 	try {
 		const response = await fetch(url, {
 			headers: { authorization: `Bearer ${config.asToken}` },
@@ -520,14 +531,7 @@ async function fetchMedia(
 		});
 		if (!response.ok) {
 			await response.body?.cancel();
-			const { status } = response;
-			const transient = status === 401 || status === 408 || status === 429 || status >= 500;
-			const failure = {
-				kind: transient ? 'transient' : 'permanent',
-				status: response.status,
-				errcode: null
-			} as const;
-			return { ok: false, failure };
+			return { ok: false, failure: classifyMediaStatus(response.status) };
 		}
 		const declared = Number(response.headers.get('content-length') ?? Number.NaN);
 		if (declared > maxBytes) {
@@ -544,6 +548,57 @@ async function fetchMedia(
 	} catch {
 		return { ok: false, failure: { kind: 'transient', status: null, errcode: null } };
 	}
+}
+
+async function openMediaStream(
+	config: Config,
+	contentUri: string
+): Promise<HomeserverResult<MediaStream>> {
+	const url = makeMediaDownloadUrl(config, contentUri);
+	if (url === null) return { ok: false, failure: UNEXPECTED_ANSWER };
+	const answered = new AbortController();
+	const timer = setTimeout(() => answered.abort(), REQUEST_TIMEOUT_MS);
+	try {
+		const response = await fetch(url, {
+			headers: { authorization: `Bearer ${config.asToken}` },
+			signal: answered.signal
+		});
+		if (!response.ok) {
+			await response.body?.cancel();
+			return { ok: false, failure: classifyMediaStatus(response.status) };
+		}
+		if (response.body === null) return { ok: false, failure: UNEXPECTED_ANSWER };
+		const { headers } = response;
+		const disposition = headers.get('content-disposition') ?? '';
+		const parametersStart = disposition.indexOf(';');
+		return {
+			ok: true,
+			value: {
+				body: response.body,
+				contentType: headers.get('content-type') ?? 'application/octet-stream',
+				// fetch decodes a compressed body, whose length is no longer the one given.
+				contentLength: headers.has('content-encoding') ? null : headers.get('content-length'),
+				dispositionParameters: parametersStart === -1 ? '' : disposition.slice(parametersStart)
+			}
+		};
+	} catch {
+		return { ok: false, failure: { kind: 'transient', status: null, errcode: null } };
+	} finally {
+		clearTimeout(timer);
+	}
+}
+
+// The download URL of an mxc URI, or null for one the bridge does not download.
+function makeMediaDownloadUrl(config: Config, contentUri: string): string | null {
+	const match = MXC_URI.exec(contentUri);
+	if (match === null) return null;
+	const [, serverName = '', mediaId = ''] = match;
+	return `${config.homeserverUrl}/_matrix/client/v1/media/download/${encodeURIComponent(serverName)}/${encodeURIComponent(mediaId)}`;
+}
+
+function classifyMediaStatus(status: number): HomeserverFailure {
+	const transient = status === 401 || status === 408 || status === 429 || status >= 500;
+	return { kind: transient ? 'transient' : 'permanent', status, errcode: null };
 }
 
 // The bridge downloads an mxc URI only when its server name and its media id hold none but the

@@ -7,6 +7,7 @@ import { hashToken, makeRandomToken, type SecretBox } from '../../infra/crypto.j
 import type { DatabaseHandle } from '../../infra/db.js';
 import { reportError } from '../../infra/errors.js';
 import type { Logger } from '../../infra/logger.js';
+import { sendPage } from '../../infra/pages.js';
 import { makeUrlUnder } from '../../infra/url.js';
 import type { LinkKind } from '../../notices.js';
 import { makeCodeChallenge, type TeamsAdapter } from '../../product/port.js';
@@ -15,7 +16,6 @@ import { findTenantById, type Allowlist } from './allowlist.js';
 import {
 	describeCallbackOutcome,
 	describeLinkedUrl,
-	sendPage,
 	SIGN_IN_FAILED,
 	UNKNOWN_SIGN_IN_URL,
 	type CallbackOutcomeKind

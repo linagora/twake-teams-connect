@@ -21,10 +21,10 @@ spec:
   rules:
     - host: {{ required "ingress.host names the public address" .Values.ingress.host | quote }}
       http:
-        # The sign-in pages and Graph's notification URLs only: the homeserver's transactions, the
-        # probes and the metrics stay inside the cluster
+        # The sign-in pages, the file URLs and Graph's notification URLs only: the homeserver's
+        # transactions, the probes and the metrics stay inside the cluster
         paths:
-          {{- range list "/signin" "/graph" }}
+          {{- range list "/signin" "/files" "/graph" }}
           - path: {{ . }}
             pathType: Prefix
             backend:

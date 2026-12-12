@@ -15,6 +15,7 @@ import { makeBotEventHandler } from './modules/bot/handlers.js';
 import { BridgeBotRooms } from './modules/bridging/bot-rooms.js';
 import { GhostDirectory } from './modules/bridging/ghosts.js';
 import { makeChatRequestWorker } from './modules/chat-request/worker.js';
+import { registerFileUrlRoutes } from './modules/file-urls/endpoint.js';
 import { makeNotificationUrls, registerNotificationRoutes } from './modules/inbox/endpoint.js';
 import { makeInboxWorker } from './modules/inbox/worker.js';
 import { makeAllowlist } from './modules/link/allowlist.js';
@@ -75,7 +76,11 @@ async function start(config: Config, logger: Logger): Promise<void> {
 		retries: config.retries
 	};
 	const inboxWorker = makeInboxWorker(bridgingDeps);
-	const sendQueueDeps = { ...bridgingDeps, onNoticeQueued: () => relay.wake() };
+	const sendQueueDeps = {
+		...bridgingDeps,
+		fileUrls: { publicUrl: config.publicUrl, lifetimeMs: config.fileUrlLifetimeMs },
+		onNoticeQueued: () => relay.wake()
+	};
 	const sendQueueWorker = makeSendQueueWorker(sendQueueDeps);
 	const chatRequestWorker = makeChatRequestWorker({
 		...bridgingDeps,
@@ -145,6 +150,7 @@ async function start(config: Config, logger: Logger): Promise<void> {
 		],
 		onApplied: wakeWorkers
 	});
+	registerFileUrlRoutes(app, { database, gateway, logger });
 	registerNotificationRoutes(app, {
 		database,
 		secretBox,

@@ -1,0 +1,366 @@
+import { randomBytes } from 'node:crypto';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { DomUtils, parseDocument } from 'htmlparser2';
+import { afterEach, describe, expect, it } from 'vitest';
+
+import { hideIssuedTokens } from './harness/linking.js';
+import { countFileUrls, dumpDatabase } from './harness/postgres.js';
+import {
+	joinPortalRoom,
+	startChat,
+	waitForContents,
+	waitForNotices,
+	type JoinedRoom,
+	type StartedChat
+} from './harness/portal-rooms.js';
+import type { ChatMessage } from './harness/simulator.js';
+import { useStack, type Stack } from './harness/stack.js';
+import { waitForValue } from './harness/wait.js';
+
+// The bytes of a PDF, 12,345 of them, which the Teams message gives as 12,3 ko.
+const PDF = Buffer.concat([Buffer.from('%PDF-1.4\n'), Buffer.alloc(12_336, 0x25)]);
+// A page that would change its title if a browser ran it.
+const PAGE = Buffer.from('<!doctype html><title>page</title><script>document.title="ran"</script>');
+const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1_000;
+
+describe('files an internal user sends in a 1:1', () => {
+	const stack = useStack({ internalUsers: ['ada', 'bea', 'cid', 'dan', 'eve', 'fay'] });
+	// The tokens the bridge's refreshes got join the canaries before the logs of a test are checked,
+	// and a fault a test left behind befalls no later test.
+	afterEach(async () => {
+		await hideIssuedTokens(stack());
+		await stack().simulator.clearFaults();
+	});
+
+	it("reach the Teams chat from the internal user's account as a message that gives the file at its file URL, the caption, then the file's name, which opens the URL, its size and the day the URL expires, seven days on, with no notice, and the URL shows a PDF to whoever opens it", async () => {
+		const { started, room } = await openPortalRoom(stack(), 'ada', 'Nora');
+		// The caption and the file's name are canaries: logs and the database never hold them.
+		const caption = stack().logGuard.makeCanary();
+		const name = `${stack().logGuard.makeCanary()}.pdf`;
+		const sentAfter = new Date();
+
+		await sendFile(started, room, { bytes: PDF, type: 'application/pdf', name, caption });
+		const message = await waitForFileMessage(stack(), started, name);
+		const sentBefore = new Date();
+		const fileUrl = new URL(message.href);
+		const secret = stack().logGuard.addCanary(fileUrl.pathname.slice('/files/'.length));
+		// Whoever has the URL opens it, without a sign-in.
+		const opened = await fetch(fileUrl);
+
+		expect(message.caption).toBe(caption);
+		expect(fileUrl.origin).toBe(new URL(stack().bridge.httpUrl).origin);
+		expect(fileUrl.pathname).toMatch(/^\/files\/[A-Za-z0-9_-]{43}$/);
+		expect(
+			[sentAfter, sentBefore].map((at) => describeDetails('12,3 ko', at, SEVEN_DAYS_MS))
+		).toContain(message.details);
+		expect(opened.status).toBe(200);
+		expect(Buffer.from(await opened.arrayBuffer()).equals(PDF)).toBe(true);
+		expect(readSafetyHeaders(opened)).toEqual({
+			type: 'application/pdf',
+			disposition: 'inline',
+			...SAFETY_HEADERS
+		});
+		expect(await holdsNone(stack(), [caption, name, secret])).toBe(true);
+		expect(await started.guest.user.matrix.fetchNotices(room.roomId, stack().botUserId)).toEqual(
+			[]
+		);
+	});
+
+	it("download under the file's name when a browser would not show their type, a page included, and give no size the event does not", async () => {
+		const { started, room } = await openPortalRoom(stack(), 'bea', 'Olga');
+		const name = `${stack().logGuard.makeCanary()} été.html`;
+		const sentAfter = new Date();
+
+		await sendFile(started, room, { bytes: PAGE, type: 'text/html', name, declaresSize: false });
+		const message = await waitForFileMessage(stack(), started, name);
+		const sentBefore = new Date();
+		const opened = await fetch(message.href);
+
+		expect(message.caption).toBe('');
+		expect([sentAfter, sentBefore].map((at) => describeDetails(null, at, SEVEN_DAYS_MS))).toContain(
+			message.details
+		);
+		expect(opened.status).toBe(200);
+		expect(Buffer.from(await opened.arrayBuffer()).equals(PAGE)).toBe(true);
+		expect(readSafetyHeaders(opened)).toEqual({
+			type: expect.stringMatching(/^text\/html\b/),
+			disposition: 'attachment',
+			...SAFETY_HEADERS
+		});
+		expect(readFileName(opened)).toBe(name);
+	});
+
+	it('answer an unknown URL, and any other address under /files, with one page in French and English and a 404', async () => {
+		const unknown = makeUnknownUrl(stack());
+		const others = [new URL(`${unknown.href}/`), new URL('/files', unknown)];
+
+		const answer = await fetch(unknown);
+		const page = await answer.text();
+		const otherAnswers = await Promise.all(others.map(async (url) => fetch(url)));
+
+		expect(answer.status).toBe(404);
+		expect(readSafetyHeaders(answer)).toEqual({
+			type: 'text/html; charset=utf-8',
+			disposition: null,
+			...SAFETY_HEADERS
+		});
+		expect(page).toContain('Aucun fichier n’est disponible à cette adresse');
+		expect(page).toContain('No file is available at this address');
+		for (const other of otherAnswers) {
+			expect(other.status).toBe(404);
+			expect(readSafetyHeaders(other)).toEqual(readSafetyHeaders(answer));
+			expect(await other.text()).toBe(page);
+		}
+	});
+
+	it('reach Teams once when Teams throttles their first send, at the one URL the store keeps for the event, which serves the file', async () => {
+		const { started, room } = await openPortalRoom(stack(), 'cid', 'Pia');
+		await stack().simulator.scriptFaults('sendFileUrl', [
+			{ kind: 'rate_limited', retryAfterSeconds: 1 }
+		]);
+		const name = `${stack().logGuard.makeCanary()}.pdf`;
+
+		const eventId = await sendFile(started, room, { bytes: PDF, type: 'application/pdf', name });
+		const message = await waitForFileMessage(stack(), started, name);
+		const opened = await fetch(message.href);
+		const fromGuest = (await stack().simulator.listMessages(started.chat.id)).filter(
+			({ fromId }) => fromId === started.guest.teamsUserId
+		);
+
+		expect(fromGuest).toHaveLength(1);
+		expect(await countFileUrls(stack().databaseUrl, eventId)).toBe(1);
+		expect(opened.status).toBe(200);
+		expect(Buffer.from(await opened.arrayBuffer()).equals(PDF)).toBe(true);
+	});
+
+	it('answer a file Teams refuses with the failure notice in reply', async () => {
+		const { started, room } = await openPortalRoom(stack(), 'dan', 'Rose');
+		await stack().simulator.scriptFaults('sendFileUrl', [{ kind: 'refused' }]);
+
+		const eventId = await sendFile(started, room, {
+			bytes: PDF,
+			type: 'application/pdf',
+			name: 'compte-rendu.pdf'
+		});
+		const notices = await waitForNotices(stack(), started.guest, room);
+
+		expect(notices).toEqual([
+			{
+				eventId: expect.any(String),
+				body: 'Ce message n’a pas pu être envoyé dans Teams.',
+				inReplyTo: eventId
+			}
+		]);
+	});
+
+	it('cross as a reply without the fallback that quotes the message it answers', async () => {
+		const { started, room } = await openPortalRoom(stack(), 'eve', 'Sara');
+		const [first] = await started.guest.user.matrix.fetchMessages(room.roomId, room.ghostUserId);
+		const caption = stack().logGuard.makeCanary();
+		const name = `${stack().logGuard.makeCanary()}.pdf`;
+
+		await sendFile(started, room, {
+			bytes: PDF,
+			type: 'application/pdf',
+			name,
+			caption: `> <${room.ghostUserId}> Bonjour\n\n${caption}`,
+			inReplyTo: first?.eventId ?? ''
+		});
+		const message = await waitForFileMessage(stack(), started, name);
+
+		expect(message.caption).toBe(caption);
+	});
+});
+
+describe('file URLs past the lifetime the bridge admin sets', () => {
+	const LIFETIME_SECONDS = 10;
+	const stack = useStack({
+		internalUsers: ['gil'],
+		env: { FILE_URL_LIFETIME_SECONDS: String(LIFETIME_SECONDS) }
+	});
+	afterEach(async () => {
+		await hideIssuedTokens(stack());
+	});
+
+	it('answer the page of an unknown URL once expired', async () => {
+		const { started, room } = await openPortalRoom(stack(), 'gil', 'Nora');
+		const name = `${stack().logGuard.makeCanary()}.pdf`;
+
+		await sendFile(started, room, { bytes: PDF, type: 'application/pdf', name });
+		const message = await waitForFileMessage(stack(), started, name);
+		// The URL was made before its message reached Teams.
+		const expiredBy = Date.now() + LIFETIME_SECONDS * 1_000;
+		const served = await fetch(message.href);
+		await served.arrayBuffer();
+		await sleep(expiredBy - Date.now() + 500);
+		const expired = await fetch(message.href);
+		const unknown = await fetch(makeUnknownUrl(stack()));
+
+		expect(served.status).toBe(200);
+		expect(expired.status).toBe(404);
+		expect(await expired.text()).toBe(await unknown.text());
+	});
+});
+
+// A 1:1's portal room the internal user joined, once the Teams user's first message showed there.
+async function openPortalRoom(
+	stack: Stack,
+	internalUser: string,
+	teamsUserName: string
+): Promise<{ readonly started: StartedChat; readonly room: JoinedRoom }> {
+	const started = await startChat(stack, internalUser, teamsUserName);
+	await stack.simulator.postMessage(started.chat.id, started.teamsUser.id, '<p>Bonjour</p>');
+	const room = await joinPortalRoom(started.guest);
+	await waitForContents(started.guest, room, 1);
+	return { started, room };
+}
+
+interface FileToSend {
+	readonly bytes: Buffer;
+	readonly type: string;
+	readonly name: string;
+	// The body, when it is no caption but the file's name.
+	readonly caption?: string;
+	readonly inReplyTo?: string;
+	// Whether the event's info gives the file's size, as it does unless told otherwise.
+	readonly declaresSize?: boolean;
+}
+
+// The internal user uploads the file and sends it as an m.file; its event id.
+async function sendFile(started: StartedChat, room: JoinedRoom, file: FileToSend): Promise<string> {
+	const { matrix } = started.guest.user;
+	const url = await matrix.uploadMedia(file.bytes, file.type, file.name);
+	const reply =
+		file.inReplyTo === undefined
+			? {}
+			: { 'm.relates_to': { 'm.in_reply_to': { event_id: file.inReplyTo } } };
+	const size = file.declaresSize === false ? {} : { size: file.bytes.length };
+	return matrix.sendMessage(room.roomId, {
+		msgtype: 'm.file',
+		body: file.caption ?? file.name,
+		filename: file.name,
+		url,
+		info: { mimetype: file.type, ...size },
+		...reply
+	});
+}
+
+// The message of the internal user's account in the Teams chat that gives the named file.
+async function waitForFileMessage(
+	stack: Stack,
+	started: StartedChat,
+	name: string
+): Promise<FileUrlMessage> {
+	return waitForValue(async () => {
+		const messages = await stack.simulator.listMessages(started.chat.id);
+		const fromGuest = messages.filter(({ fromId }) => fromId === started.guest.teamsUserId);
+		return fromGuest.map(readFileUrlMessage).find(({ linkText }) => linkText === name) ?? null;
+	}, "the internal user's file in the Teams chat");
+}
+
+interface FileUrlMessage {
+	readonly caption: string;
+	readonly href: string;
+	readonly linkText: string;
+	// What follows the link, its white space made plain.
+	readonly details: string;
+}
+
+// The parts of a message that gives a file at its file URL: the caption's paragraph, if any, then
+// the paragraph that holds the link.
+function readFileUrlMessage(message: ChatMessage): FileUrlMessage {
+	const document = parseDocument(message.body.content);
+	const paragraphs = DomUtils.getElementsByTagName('p', document);
+	const linkParagraph = paragraphs.at(-1);
+	const [link, ...others] = DomUtils.getElementsByTagName('a', document);
+	if (linkParagraph === undefined || link === undefined || others.length > 0) {
+		throw new Error('The message holds no single link');
+	}
+	const linkText = DomUtils.textContent(link);
+	const paragraphText = DomUtils.textContent(linkParagraph);
+	return {
+		caption: paragraphs
+			.slice(0, -1)
+			.map((p) => DomUtils.textContent(p))
+			.join('\n'),
+		href: DomUtils.getAttributeValue(link, 'href') ?? '',
+		linkText,
+		details: paragraphText
+			.slice(paragraphText.indexOf(linkText) + linkText.length)
+			.replace(/\s/g, ' ')
+	};
+}
+
+const MONTHS = [
+	'janvier',
+	'février',
+	'mars',
+	'avril',
+	'mai',
+	'juin',
+	'juillet',
+	'août',
+	'septembre',
+	'octobre',
+	'novembre',
+	'décembre'
+];
+
+// What the message says after a file's name: its size, when given, and the day its URL, made at
+// that time, expires in Paris, the first of a month as French writes it.
+function describeDetails(size: string | null, madeAt: Date, lifetimeMs: number): string {
+	const parts = new Intl.DateTimeFormat('en-GB', {
+		day: 'numeric',
+		month: 'numeric',
+		timeZone: 'Europe/Paris'
+	}).formatToParts(new Date(madeAt.getTime() + lifetimeMs));
+	const day = Number(parts.find(({ type }) => type === 'day')?.value);
+	const month = Number(parts.find(({ type }) => type === 'month')?.value);
+	const until = `disponible jusqu’au ${day === 1 ? '1er' : String(day)} ${MONTHS[month - 1] ?? ''}`;
+	return ` (${size === null ? until : `${size}, ${until}`})`;
+}
+
+// A URL under the bridge's files that no file URL has.
+function makeUnknownUrl(stack: Stack): URL {
+	return new URL(`/files/${randomBytes(32).toString('base64url')}`, stack.bridge.httpUrl);
+}
+
+// What every answer of a file URL holds, whatever it serves: the browser guesses no other type,
+// runs nothing the answer holds, keeps no copy, and sends no referrer, since the secret is in the
+// address. A PDF and an image show under this policy in Chrome (check of 2026-12-12).
+const SAFETY_HEADERS = {
+	noSniff: 'nosniff',
+	policy:
+		"sandbox; default-src 'none'; img-src 'self'; media-src 'self'; style-src 'unsafe-inline'",
+	cache: 'no-store',
+	referrer: 'no-referrer'
+};
+
+// The type of an answer, the disposition its file goes with, and its safety headers.
+function readSafetyHeaders(answer: Response): Record<string, string | null> {
+	const { headers } = answer;
+	return {
+		type: headers.get('content-type'),
+		disposition: headers.get('content-disposition')?.split(';')[0] ?? null,
+		noSniff: headers.get('x-content-type-options'),
+		policy: headers.get('content-security-policy'),
+		cache: headers.get('cache-control'),
+		referrer: headers.get('referrer-policy')
+	};
+}
+
+// The name a browser saves a downloaded file under: the disposition's filename* in UTF-8, which
+// RFC 6266 puts before its filename, or its filename.
+function readFileName(answer: Response): string | null {
+	const disposition = answer.headers.get('content-disposition') ?? '';
+	const extended = /filename\*=utf-8''([^;]+)/i.exec(disposition);
+	if (extended?.[1] !== undefined) return decodeURIComponent(extended[1]);
+	const plain = /filename="?([^";]+)"?/i.exec(disposition);
+	return plain?.[1] ?? null;
+}
+
+// Whether the database holds none of the values.
+async function holdsNone(stack: Stack, values: readonly string[]): Promise<boolean> {
+	const dump = await dumpDatabase(stack.databaseUrl);
+	return values.every((value) => !dump.includes(value));
+}

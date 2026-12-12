@@ -1,0 +1,131 @@
+import { and, eq, gt } from 'drizzle-orm';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+
+import {
+	makeFailureIds,
+	type HomeserverGateway,
+	type MediaStream
+} from '../../homeserver/gateway.js';
+import { hashToken } from '../../infra/crypto.js';
+import type { DatabaseHandle } from '../../infra/db.js';
+import { reportError } from '../../infra/errors.js';
+import type { Logger } from '../../infra/logger.js';
+import { sendPage } from '../../infra/pages.js';
+import {
+	FILE_UNAVAILABLE,
+	FILE_UNAVAILABLE_IN_ENGLISH,
+	NO_FILE,
+	NO_FILE_IN_ENGLISH
+} from './pages.js';
+import { fileUrls } from './schema.js';
+
+export interface FileUrlRoutesDeps {
+	readonly database: DatabaseHandle;
+	readonly gateway: Pick<HomeserverGateway, 'openMedia'>;
+	readonly logger: Logger;
+}
+
+// A file URL found by its secret: its id, which names it in the logs, the event and the room it
+// was made for, and the content it serves.
+interface FoundFileUrl {
+	readonly id: string;
+	readonly eventId: string;
+	readonly roomId: string;
+	readonly contentUri: string;
+}
+
+// The types a browser shows rather than downloads: a PDF, and the images Teams shows too.
+const SHOWN_TYPES = new Set([
+	'application/pdf',
+	'image/png',
+	'image/jpeg',
+	'image/gif',
+	'image/webp'
+]);
+
+// What every answer under /files holds, a file or a page: the browser guesses no other type and
+// runs nothing the answer holds, while a PDF and an image still show (Chrome, 2026-12-12:
+// docs/research/2026-12-12-file-url-headers.md); no cache keeps it, and no referrer carries the
+// URL's secret on.
+const SAFETY_HEADERS = {
+	'x-content-type-options': 'nosniff',
+	'content-security-policy':
+		"sandbox; default-src 'none'; img-src 'self'; media-src 'self'; style-src 'unsafe-inline'",
+	'cache-control': 'no-store',
+	'referrer-policy': 'no-referrer'
+};
+
+// A file URL opens for whoever has it, without a sign-in, until it expires, and streams its file
+// from the homeserver at each opening (ADR 0008). Its log lines name it by its id, never by its
+// secret, which the request's URL holds: Fastify logs no request. Any other address under /files,
+// such as one with a trailing slash, gets the page of a URL that serves nothing, rather than
+// Fastify's answer, which repeats the address, a secret included.
+export function registerFileUrlRoutes(app: FastifyInstance, deps: FileUrlRoutesDeps): void {
+	app.get<{ Params: { secret: string } }>('/files/:secret', async (request, reply) => {
+		reply.headers(SAFETY_HEADERS);
+		try {
+			const found = await fetchFileUrl(deps.database, request.params.secret);
+			if (found === null) return await sendNoFile(deps, request, reply);
+			const ids = { fileUrlId: found.id, eventId: found.eventId, roomId: found.roomId };
+			const opened = await deps.gateway.openMedia(found.contentUri);
+			if (!opened.ok) {
+				const failureIds = makeFailureIds(opened.failure, { ...ids, outcome: 'unavailable' });
+				deps.logger.warn(failureIds, 'file URL opened');
+				return await sendPage(reply, FILE_UNAVAILABLE, FILE_UNAVAILABLE_IN_ENGLISH);
+			}
+			deps.logger.info({ ...ids, outcome: 'served' }, 'file URL opened');
+			return await sendFile(reply, opened.value);
+		} catch (error: unknown) {
+			reportError(deps.logger, error, { requestId: request.id }, 'file URL failed');
+			return sendPage(reply, FILE_UNAVAILABLE, FILE_UNAVAILABLE_IN_ENGLISH);
+		}
+	});
+	const answerNoFile = async (
+		request: FastifyRequest,
+		reply: FastifyReply
+	): Promise<FastifyReply> => sendNoFile(deps, request, reply.headers(SAFETY_HEADERS));
+	app.get('/files', answerNoFile);
+	app.get('/files/*', answerNoFile);
+}
+
+// The file URL a secret opens, while it has not expired.
+async function fetchFileUrl(
+	database: DatabaseHandle,
+	secret: string
+): Promise<FoundFileUrl | null> {
+	const [found] = await database.db
+		.select({
+			id: fileUrls.id,
+			eventId: fileUrls.eventId,
+			roomId: fileUrls.roomId,
+			contentUri: fileUrls.contentUri
+		})
+		.from(fileUrls)
+		.where(and(eq(fileUrls.secretHash, hashToken(secret)), gt(fileUrls.expiresAt, new Date())))
+		.limit(1);
+	return found ?? null;
+}
+
+async function sendNoFile(
+	deps: FileUrlRoutesDeps,
+	request: FastifyRequest,
+	reply: FastifyReply
+): Promise<FastifyReply> {
+	deps.logger.info({ requestId: request.id, outcome: 'not found' }, 'file URL opened');
+	return sendPage(reply, NO_FILE, NO_FILE_IN_ENGLISH);
+}
+
+// The file goes as the homeserver gives it, its name included, shown or downloaded by its type.
+async function sendFile(reply: FastifyReply, media: MediaStream): Promise<FastifyReply> {
+	const [mediaType = ''] = media.contentType.split(';');
+	const disposition = SHOWN_TYPES.has(mediaType.trim().toLowerCase()) ? 'inline' : 'attachment';
+	const length = media.contentLength === null ? {} : { 'content-length': media.contentLength };
+	return reply
+		.code(200)
+		.headers({
+			...length,
+			'content-type': media.contentType,
+			'content-disposition': `${disposition}${media.dispositionParameters}`
+		})
+		.send(media.body);
+}

@@ -40,6 +40,7 @@ Graph: the simulator's control surface, which hands out tokens, would answer any
   "ALLOWLIST" (toJson $config.allowlist)
   "LOG_LEVEL" $config.logLevel
   "SIGN_IN_TIMEOUT_SECONDS" $config.signInTimeoutSeconds
+  "FILE_URL_LIFETIME_SECONDS" $config.fileUrlLifetimeSeconds
   "SUBSCRIPTION_LIFETIME_SECONDS" $config.subscriptionLifetimeSeconds
   "SUBSCRIPTION_RENEWAL_SECONDS" $config.subscriptionRenewalSeconds
   "WORKER_STUCK_SECONDS" $config.workerStuckSeconds
