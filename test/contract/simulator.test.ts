@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
+import type { ChatMember } from '../../src/product/port.js';
 import { makeSimulatorAdapter } from '../../src/product/simulator/adapter.js';
 import { SimulatedChats } from '../../src/product/simulator/chats.js';
 import { SimulatedGraph } from '../../src/product/simulator/graph.js';
@@ -78,6 +79,23 @@ describeTeamsAdapterContract('the simulator', async () => {
 		if (posted === null) throw new Error('The simulator refused the message');
 		return posted.message.id;
 	};
+	// A new member of the tenant, as a chat's member list shows them.
+	const addChatMember = (tenant: { id: string; name: string }, name: string): ChatMember => {
+		const user = microsoft.addUser(tenant.id, {
+			email: `${randomUUID()}@${tenant.name.toLowerCase()}.test`,
+			type: 'Member',
+			displayName: name,
+			lacks: []
+		});
+		if (user === null) throw new Error('The simulator refused the chat member');
+		return {
+			tenantId: tenant.id,
+			teamsUserId: user.id,
+			displayName: user.displayName,
+			email: user.email,
+			roles: ['owner']
+		};
+	};
 
 	return {
 		adapter: makeAdapter(app.clientSecret),
@@ -125,6 +143,31 @@ describeTeamsAdapterContract('the simulator', async () => {
 				messageId: await postMessage(created.chat.id, other.id, messageText),
 				messageText,
 				systemEventId: created.creation.message.id
+			};
+		},
+		makeGroupChat: async (account, topic) => {
+			// The member of the account's tenant writes; the other keeps their own tenant's id in the
+			// chat, as Graph gives a partner of another tenant (#14).
+			const tenants = [home, partner];
+			const own = tenants.find(({ id }) => id === account.tenantId) ?? home;
+			const another = own === home ? partner : home;
+			const [writer, external] = [
+				addChatMember(own, 'Ada Lovelace'),
+				addChatMember(another, 'Grace Hopper')
+			];
+			const created = await chats.createChat(
+				'group',
+				[writer.teamsUserId, external.teamsUserId, account.teamsUserId],
+				topic
+			);
+			if (created === null) throw new Error('The simulator refused the group chat');
+			const messageText = `Hello all from ${randomUUID()}`;
+			return {
+				chatId: created.chat.id,
+				topic,
+				others: [writer, external],
+				messageId: await postMessage(created.chat.id, writer.teamsUserId, messageText),
+				messageText
 			};
 		},
 		postAnotherMessage: (chat) =>

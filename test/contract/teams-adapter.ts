@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import {
@@ -42,6 +42,16 @@ export interface ContractChat {
 	readonly systemEventId: string;
 }
 
+// A group chat with a topic between a linked account and Teams users without a link, the first of
+// whom wrote one message in it.
+export interface ContractGroupChat {
+	readonly chatId: string;
+	readonly topic: string;
+	readonly others: readonly [ChatMember, ...ChatMember[]];
+	readonly messageId: string;
+	readonly messageText: string;
+}
+
 // What the contract suite needs from an adapter under test, and from the Microsoft it reaches.
 export interface ContractTarget {
 	readonly adapter: TeamsAdapter;
@@ -76,6 +86,11 @@ export interface ContractTarget {
 	signIn(url: string, email: string): Promise<URL>;
 	// Graph gives an in-tenant guest account another role in a chat than a member account.
 	makeOneOnOneChat(account: LinkedAccount, type: TeamsUserType): Promise<ContractChat>;
+	// A group chat with the topic between the account, a Teams user of its tenant and one of another
+	// tenant; null for a target that cannot open one: the Graph run's writer opens group chats with
+	// #20.
+	readonly makeGroupChat:
+		((account: LinkedAccount, topic: string) => Promise<ContractGroupChat>) | null;
 	// The chat's Teams user without a link writes again; the new message's id.
 	postAnotherMessage(chat: ContractChat): Promise<string>;
 	// The chat's Teams user without a link writes a message with the image pasted in it, which Teams
@@ -506,6 +521,58 @@ export function describeTeamsAdapterContract(
 				email: expect.any(String),
 				roles: ['guest']
 			});
+		});
+
+		it("lists the members of a group chat, each with their own tenant, and the chat's type and topic", async (context) => {
+			const { adapter, guest, makeGroupChat } = current();
+			if (makeGroupChat === null) return context.skip('The target cannot open a group chat');
+			const { link, access } = await fetchLinkedAccess(guest);
+			const chat = await makeGroupChat(link, `Contract ${randomUUID()}`);
+
+			const listed = expectSuccess(await adapter.listMembers(access, chat.chatId));
+
+			expect(listed.chatType).toBe('group');
+			expect(listed.topic).toBe(chat.topic);
+			expect(listed.members).toHaveLength(chat.others.length + 1);
+			for (const other of chat.others) expect(listed.members).toContainEqual(other);
+			expect(listed.members).toContainEqual(expect.objectContaining(link));
+			expect(new Set(chat.others.map(({ tenantId }) => tenantId)).size).toBe(2);
+		});
+
+		it('reads the message a Teams user wrote in a group chat, with its sender and its body', async (context) => {
+			const { adapter, guest, makeGroupChat } = current();
+			if (makeGroupChat === null) return context.skip('The target cannot open a group chat');
+			const { link, access } = await fetchLinkedAccess(guest);
+			const chat = await makeGroupChat(link, `Contract ${randomUUID()}`);
+			const [writer] = chat.others;
+
+			const message = expectSuccess(await adapter.readMessage(access, chat.chatId, chat.messageId));
+
+			expect(message).toMatchObject({
+				id: chat.messageId,
+				chatId: chat.chatId,
+				sender: { tenantId: writer.tenantId, teamsUserId: writer.teamsUserId },
+				isSystemEvent: false
+			});
+			expect(message.body.content).toContain(chat.messageText);
+		});
+
+		it("lists a link's group chat among its chats", async (context) => {
+			const { adapter, guest, makeGroupChat } = current();
+			if (makeGroupChat === null) return context.skip('The target cannot open a group chat');
+			const { link, access } = await fetchLinkedAccess(guest);
+			const chat = await makeGroupChat(link, `Contract ${randomUUID()}`);
+			const recent = new Date(Date.now() - RECENT_MS);
+
+			await expect
+				.poll(
+					async () =>
+						expectSuccess(await adapter.listChatsSince(access, recent)).some(
+							({ chatId }) => chatId === chat.chatId
+						),
+					LIST_POLL
+				)
+				.toBe(true);
 		});
 
 		it('lists the chats of a link whose last message came after a date, newest first', async () => {
