@@ -20,7 +20,8 @@ describe('the configuration', () => {
 			HTTP_PORT: canary,
 			LOG_LEVEL: canary,
 			BOT_LOCALPART: `Teams ${canary}`,
-			TEAMS_ADAPTER: canary
+			TEAMS_ADAPTER: canary,
+			FILE_URLS_ENABLED: canary
 		});
 
 		expect(await bridge.waitForExit()).toBe(1);
@@ -35,6 +36,7 @@ describe('the configuration', () => {
 			'APPSERVICE_URL',
 			'BOT_LOCALPART',
 			'DATABASE_URL',
+			'FILE_URLS_ENABLED',
 			'HOMESERVER_NAME',
 			'HOMESERVER_URL',
 			'HTTP_PORT',

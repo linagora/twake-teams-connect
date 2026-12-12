@@ -26,6 +26,7 @@ export interface FileUrlRoutesDeps {
 	readonly gateway: Pick<HomeserverGateway, 'openMedia'>;
 	readonly logger: Logger;
 	readonly metrics: Pick<Metrics, 'fileUrlOpenings'>;
+	readonly enabled: boolean;
 }
 
 // A file URL found by its secret: its id, which names it in the logs, the event and the room it
@@ -64,8 +65,16 @@ const SAFETY_HEADERS = {
 // asks to retry. Its log lines name it by its id, never by its secret, which the request's URL
 // holds: Fastify logs no request. Any other address under /files, such as one with a trailing
 // slash, gets the page of a URL that serves nothing, rather than Fastify's answer, which repeats
-// the address, a secret included.
+// the address, a secret included; so does every file URL while the bridge admin turned them off,
+// those made before included.
 export function registerFileUrlRoutes(app: FastifyInstance, deps: FileUrlRoutesDeps): void {
+	const answerNoFile = async (
+		request: FastifyRequest,
+		reply: FastifyReply
+	): Promise<FastifyReply> => sendNoFile(deps, request, reply.headers(SAFETY_HEADERS));
+	app.get('/files', answerNoFile);
+	app.get('/files/*', answerNoFile);
+	if (!deps.enabled) return;
 	app.get<{ Params: { secret: string } }>('/files/:secret', async (request, reply) => {
 		reply.headers(SAFETY_HEADERS);
 		try {
@@ -94,12 +103,6 @@ export function registerFileUrlRoutes(app: FastifyInstance, deps: FileUrlRoutesD
 			return sendUnavailable(deps, reply);
 		}
 	});
-	const answerNoFile = async (
-		request: FastifyRequest,
-		reply: FastifyReply
-	): Promise<FastifyReply> => sendNoFile(deps, request, reply.headers(SAFETY_HEADERS));
-	app.get('/files', answerNoFile);
-	app.get('/files/*', answerNoFile);
 }
 
 // The file URL a secret opens, while it has not expired.

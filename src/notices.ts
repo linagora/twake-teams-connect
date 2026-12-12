@@ -52,9 +52,12 @@ const noticeSchema = z.discriminatedUnion('kind', [
 	z.object({ kind: z.literal('sendFailed') }),
 	z.object({ kind: z.literal('sendUnsupported') }),
 	z.object({ kind: z.literal('sendUnknown') }),
-	// In reply to an image larger than the bridge sends to Teams, in megabytes. The homeserver outbox
-	// reads back every notice it keeps: a kind stays while a row may hold it.
+	// In reply to an image larger than the bridge sends to Teams, in megabytes, while the bridge
+	// admin turned file URLs off. The homeserver outbox reads back every notice it keeps: a kind
+	// stays while a row may hold it.
 	z.object({ kind: z.literal('imageTooLarge'), maxMegabytes: z.number().int().positive() }),
+	// In reply to a file, a video or a sound, while the bridge admin turned file URLs off.
+	z.object({ kind: z.literal('fileNotSent') }),
 	// After what crossed of a Teams message, or alone when nothing did.
 	z.object({ kind: z.literal('imagesNotShown'), count: z.number().int().positive() }),
 	z.object({ kind: z.literal('reactionNotSent') }),
@@ -139,6 +142,8 @@ export function renderNotice(notice: Notice | ContentNotice): string {
 			return 'Teams n’a pas confirmé ce message : vérifiez dans Teams s’il est arrivé. La passerelle ne le renvoie pas, pour ne pas le doubler.';
 		case 'imageTooLarge':
 			return `Cette image n’a pas été envoyée dans Teams : elle dépasse ${notice.maxMegabytes} Mo, la taille que la passerelle peut y envoyer.`;
+		case 'fileNotSent':
+			return 'Ce fichier n’a pas été envoyé dans Teams : la passerelle n’y envoie pas de fichiers.';
 		case 'imagesNotShown':
 			return notice.count === 1
 				? 'Une image envoyée dans Teams n’a pas pu être transmise : ouvrez Teams pour la voir.'

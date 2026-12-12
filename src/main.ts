@@ -80,7 +80,9 @@ async function start(config: Config, logger: Logger): Promise<void> {
 	const inboxWorker = makeInboxWorker(bridgingDeps);
 	const sendQueueDeps = {
 		...bridgingDeps,
-		fileUrls: { publicUrl: config.publicUrl, lifetimeMs: config.fileUrlLifetimeMs },
+		fileUrls: config.fileUrlsEnabled
+			? { publicUrl: config.publicUrl, lifetimeMs: config.fileUrlLifetimeMs }
+			: null,
 		onNoticeQueued: () => relay.wake()
 	};
 	const sendQueueWorker = makeSendQueueWorker(sendQueueDeps);
@@ -160,7 +162,13 @@ async function start(config: Config, logger: Logger): Promise<void> {
 		],
 		onApplied: wakeWorkers
 	});
-	registerFileUrlRoutes(app, { database, gateway, logger, metrics });
+	registerFileUrlRoutes(app, {
+		database,
+		gateway,
+		logger,
+		metrics,
+		enabled: config.fileUrlsEnabled
+	});
 	registerNotificationRoutes(app, {
 		database,
 		secretBox,

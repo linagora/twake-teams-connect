@@ -82,7 +82,8 @@ export interface SendQueueWorkerDeps extends LinkAccessDeps {
 	readonly metrics: Metrics;
 	readonly stuckAfterMs: number;
 	readonly retries: RetrySettings;
-	readonly fileUrls: FileUrlSettings;
+	// Null when the bridge admin turned file URLs off.
+	readonly fileUrls: FileUrlSettings | null;
 	// Wakes the outbox relay once a notice waits there.
 	readonly onNoticeQueued: () => void;
 }
@@ -671,6 +672,7 @@ async function fetchFileToSend(
 	file: MatrixMedia,
 	ids: LogIds
 ): Promise<Preparation> {
+	if (deps.fileUrls === null) return makeNotSentWithoutFileUrl(file, ids);
 	const saved = await saveFileUrl(deps.database, deps.fileUrls, {
 		eventId: entry.eventId,
 		roomId: entry.roomId,
@@ -693,6 +695,19 @@ async function fetchFileToSend(
 	};
 	const content: SentContent = { kind: 'file', file: served, caption: computeCaption(file) };
 	return { kind: 'ready', ...link, content, ids: { ...ids, fileUrlId: saved.id } };
+}
+
+// With file URLs off, a file does not cross, and its author learns why; an image past what the
+// bridge sends to Teams gets the notice of its size, as before file URLs.
+function makeNotSentWithoutFileUrl(media: MatrixMedia, ids: LogIds): Preparation {
+	if (media.kind !== 'image') {
+		return makeNotSent('unsupported', 'file URLs off', ids, { kind: 'fileNotSent' });
+	}
+	const maxMegabytes = MAX_SENT_IMAGE_BYTES / 1_000_000;
+	return makeNotSent('unsupported', 'image too large', ids, {
+		kind: 'imageTooLarge',
+		maxMegabytes
+	});
 }
 
 // A reply's caption may open with the fallback that quotes its message, as a text does.
@@ -865,8 +880,15 @@ async function postpone(
 	deps.logger.warn({ ...ids, reason, attempts, delayMs }, 'send postponed');
 }
 
-function makeNotSent(outcome: NotSentOutcome, reason: string, ids: LogIds): Preparation {
-	return { kind: 'not_sent', outcome, reason, ids, notifies: true };
+// The notice, when given, says more than the outcome's.
+function makeNotSent(
+	outcome: NotSentOutcome,
+	reason: string,
+	ids: LogIds,
+	notice?: Notice
+): Preparation {
+	const notSent = { kind: 'not_sent', outcome, reason, ids, notifies: true } as const;
+	return notice === undefined ? notSent : { ...notSent, notice };
 }
 
 function makePostponed(cause: TemporaryFailure, ids: LogIds): Preparation {

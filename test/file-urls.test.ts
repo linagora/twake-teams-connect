@@ -5,7 +5,13 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { askBot, hideIssuedTokens } from './harness/linking.js';
 import { fetchMetric } from './harness/metrics.js';
-import { countFileUrls, dumpDatabase, fetchSendState } from './harness/postgres.js';
+import type { TestMatrixUser } from './harness/matrix-user.js';
+import {
+	countFileUrls,
+	dumpDatabase,
+	fetchSendState,
+	saveFileUrlRecord
+} from './harness/postgres.js';
 import {
 	addTeamsUser,
 	joinPortalRoom,
@@ -424,6 +430,99 @@ describe('files an internal user sends in a portal room', () => {
 			)
 		).toEqual([]);
 	});
+
+	// The tests of a bridge that makes no file URL store one this way.
+	it('serve the file of a URL stored as the bridge stores the URLs it makes', async () => {
+		const uploader = await stack().registerUser('nia');
+		const secret = await saveStoredFileUrl(stack(), uploader);
+
+		const opened = await fetch(makeFileUrl(stack(), secret));
+
+		expect(opened.status).toBe(200);
+		expect((await readBytes(opened)).equals(PDF)).toBe(true);
+	});
+});
+
+describe('file URLs the bridge admin turned off', () => {
+	const stack = useStack({ internalUsers: ['max'], env: { FILE_URLS_ENABLED: 'false' } });
+	afterEach(async () => {
+		await hideIssuedTokens(stack());
+	});
+
+	it('leave a file, a video and a sound out of the Teams chat, each answered with a notice that the bridge sends no files there, make no file URL, send an image of 3 MB as before, and answer a larger one with the notice of its size, whether its event gives it or not', async () => {
+		const room = await openPortalRoom(stack(), 'max', 'Nora');
+		// The names are canaries: logs and the database never hold them.
+		const name = (extension: string): string => `${stack().logGuard.makeCanary()}.${extension}`;
+		const largeImage = { msgtype: 'm.image', bytes: LARGE_IMAGE, type: 'image/png' } as const;
+		const files: readonly FileToSend[] = [
+			{ msgtype: 'm.file', bytes: PDF, type: 'application/pdf', name: name('pdf') },
+			{ msgtype: 'm.video', bytes: VIDEO, type: 'video/mp4', name: name('mp4') },
+			{ msgtype: 'm.audio', bytes: SOUND, type: 'audio/ogg', name: name('ogg') },
+			{ ...largeImage, name: name('png') },
+			{ ...largeImage, name: name('png'), declaredSize: null }
+		];
+		const noFiles =
+			'Ce fichier n’a pas été envoyé dans Teams : la passerelle n’y envoie pas de fichiers.';
+		const tooLarge =
+			'Cette image n’a pas été envoyée dans Teams : elle dépasse 3 Mo, la taille que la passerelle peut y envoyer.';
+
+		const eventIds: string[] = [];
+		for (const file of files) eventIds.push(await sendFile(room, file));
+		await sendFile(room, {
+			msgtype: 'm.image',
+			bytes: LARGEST_SENT_IMAGE,
+			type: 'image/png',
+			name: 'plan.png'
+		});
+		const notices = await waitForValue(async () => {
+			const found = await room.guest.user.matrix.fetchNotices(room.roomId, stack().botUserId);
+			return found.length >= files.length ? found : null;
+		}, 'a notice for each file and for the large image');
+		const fromGuest = await waitForValue(async () => {
+			const messages = await stack().simulator.listMessages(room.chatId);
+			const sent = messages.filter(({ fromId }) => fromId === room.guest.teamsUserId);
+			return sent.length > 0 ? sent : null;
+		}, 'the image of 3 MB in the Teams chat');
+
+		expect(new Map(notices.map(({ inReplyTo, body }) => [inReplyTo, body]))).toEqual(
+			new Map([
+				[eventIds[0], noFiles],
+				[eventIds[1], noFiles],
+				[eventIds[2], noFiles],
+				[eventIds[3], tooLarge],
+				[eventIds[4], tooLarge]
+			])
+		);
+		expect(notices).toHaveLength(files.length);
+		expect(fromGuest.map(({ images }) => images)).toEqual([
+			[{ contentType: 'image/png', base64: LARGEST_SENT_IMAGE.toString('base64') }]
+		]);
+		for (const eventId of eventIds) {
+			expect(await countFileUrls(stack().databaseUrl, eventId)).toBe(0);
+		}
+		expect(
+			await holdsNone(
+				stack(),
+				files.map((file) => file.name)
+			)
+		).toBe(true);
+	});
+
+	it('answer the 404 page for a URL the store holds, as one made before they were turned off', async () => {
+		const uploader = await stack().registerUser('ned');
+		const secret = await saveStoredFileUrl(stack(), uploader);
+
+		const opened = await fetch(makeFileUrl(stack(), secret));
+		const unknown = await fetch(makeUnknownUrl(stack()));
+
+		expect(opened.status).toBe(404);
+		expect(await opened.text()).toBe(await unknown.text());
+		expect(readSafetyHeaders(opened)).toEqual({
+			type: 'text/html; charset=utf-8',
+			disposition: null,
+			...SAFETY_HEADERS
+		});
+	});
 });
 
 describe('file URLs past the lifetime the bridge admin sets', () => {
@@ -629,7 +728,26 @@ async function readBytes(answer: Response): Promise<Buffer> {
 
 // A URL under the bridge's files that no file URL has.
 function makeUnknownUrl(stack: Stack): URL {
-	return new URL(`/files/${randomBytes(32).toString('base64url')}`, stack.bridge.httpUrl);
+	return makeFileUrl(stack, randomBytes(32).toString('base64url'));
+}
+
+function makeFileUrl(stack: Stack, secret: string): URL {
+	return new URL(`/files/${secret}`, stack.bridge.httpUrl);
+}
+
+// A file URL stored for a PDF the user uploads, unexpired, as if the bridge made it for an event;
+// its secret.
+// Its secret is a canary: logs never hold it.
+async function saveStoredFileUrl(stack: Stack, uploader: TestMatrixUser): Promise<string> {
+	const secret = stack.logGuard.makeCanary();
+	await saveFileUrlRecord(stack.databaseUrl, {
+		secret,
+		eventId: `$${randomBytes(16).toString('base64url')}`,
+		roomId: `!${randomBytes(9).toString('base64url')}:localhost`,
+		contentUri: await uploader.uploadMedia(PDF, 'application/pdf', 'ordre-du-jour.pdf'),
+		expiresAt: new Date(Date.now() + SEVEN_DAYS_MS)
+	});
+	return secret;
 }
 
 // What every answer of a file URL holds, whatever it serves: the browser guesses no other type,

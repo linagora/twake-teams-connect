@@ -98,7 +98,7 @@ export function makeMetrics(): Metrics {
 		}),
 		fileUrlOpenings: new Counter({
 			name: 'teams_connect_file_url_openings_total',
-			help: 'Openings of file URLs, and of any other address under /files, by outcome: served, not_found (unknown, expired, deleted or purged) or unavailable (the homeserver or the bridge failed)',
+			help: 'Openings of file URLs, and of any other address under /files, by outcome: served, not_found (unknown, expired, deleted or purged, or any while file URLs are off) or unavailable (the homeserver or the bridge failed)',
 			labelNames: ['outcome'],
 			registers: [registry]
 		})
