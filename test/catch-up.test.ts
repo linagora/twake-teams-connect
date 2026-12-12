@@ -1,6 +1,8 @@
+import { setTimeout as sleep } from 'node:timers/promises';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { hideIssuedTokens, linkAccount } from './harness/linking.js';
+import { parseLogLines, type LogLine } from './harness/log-guard.js';
 import { fetchMetric } from './harness/metrics.js';
 import {
 	addTeamsUser,
@@ -8,8 +10,9 @@ import {
 	startChat,
 	waitForContents
 } from './harness/portal-rooms.js';
+import { ageSubscriptionRenewal } from './harness/postgres.js';
 import { useStack, type Stack } from './harness/stack.js';
-import { waitForSubscription } from './harness/subscriptions.js';
+import { linkPartnerGuest, waitForSubscription } from './harness/subscriptions.js';
 import { waitUntil } from './harness/wait.js';
 
 // Short enough for a test to see several reconciliations of a link, where the default waits a day.
@@ -103,6 +106,112 @@ describe('messages whose change notification Graph never sent', () => {
 		expect(contents.map(({ content }) => content['body'])).toEqual(['Après']);
 	});
 });
+
+describe('messages Graph could not notify while the bridge had no subscription, or was stopped', () => {
+	const stack = useStack({ internalUsers: ['cleo', 'dina', 'emma'] });
+	afterEach(async () => {
+		await hideIssuedTokens(stack());
+	});
+
+	it('reach the portal room through a catch-up once the subscription Graph removed is created again', async () => {
+		const { guest, teamsUser, chat } = await startChat(stack(), 'cleo', 'Dario');
+		const removed = await waitForSubscription(stack(), guest.teamsUserId);
+		const resubscriptionReads = await countCatchUps(stack(), 'resubscription');
+
+		await stack().simulator.dropNextNotifications(1);
+		const posted = await stack().simulator.postMessage(chat.id, teamsUser.id, '<p>Perdu</p>');
+		await stack().simulator.sendLifecycleEvent(removed.id, 'subscriptionRemoved');
+		await waitForSubscription(stack(), guest.teamsUserId, removed.id);
+		const room = await joinPortalRoom(guest);
+		const contents = await waitForContents(guest, room, 1);
+		await waitForCatchUp(stack(), 'resubscription', resubscriptionReads);
+
+		expect(posted.deliveries).toEqual([]);
+		expect(contents.map(({ content }) => content['body'])).toEqual(['Perdu']);
+		expect(await countCatchUps(stack(), 'resubscription')).toBe(resubscriptionReads + 1);
+	});
+
+	it('reach the portal room through the catch-up that follows the first subscription of a link, when they came before it', async () => {
+		const linkingReads = await countCatchUps(stack(), 'linking');
+		// Graph throttles the first creation for five seconds, so that the message comes after the
+		// time of linking and before the link's first subscription.
+		await stack().simulator.scriptFaults('createSubscription', [
+			{ kind: 'rate_limited', retryAfterSeconds: 5 }
+		]);
+		const guest = await linkPartnerGuest(stack(), 'dina');
+		const teamsUser = await addTeamsUser(stack(), 'Elio');
+		const chat = await stack().simulator.createChat('oneOnOne', [teamsUser.id, guest.teamsUserId]);
+
+		const posted = await stack().simulator.postMessage(chat.id, teamsUser.id, '<p>Trop tôt</p>');
+		await waitForSubscription(stack(), guest.teamsUserId);
+		const room = await joinPortalRoom(guest);
+		const contents = await waitForContents(guest, room, 1);
+		await waitForCatchUp(stack(), 'linking', linkingReads);
+
+		expect(posted.deliveries).toEqual([]);
+		expect(contents.map(({ content }) => content['body'])).toEqual(['Trop tôt']);
+	});
+
+	it('reach the portal room through the catch-up a starting bridge asks for when the subscription went unrenewed for more than four hours', async () => {
+		const { guest, teamsUser, chat } = await startChat(stack(), 'emma', 'Fanny');
+		const restartReads = await countCatchUps(stack(), 'restart');
+
+		await stack().simulator.dropNextNotifications(1);
+		const posted = await stack().simulator.postMessage(chat.id, teamsUser.id, '<p>Arrêt</p>');
+		// Second processes on the same database start as after a short stop, then a long one, and
+		// leave the read to the first, which plays Teams.
+		const shortStop = await startSecondProcess(stack());
+		await ageSubscriptionRenewal(stack().databaseUrl, guest.teamsUserId, 5);
+		const longStop = await startSecondProcess(stack());
+		const room = await joinPortalRoom(guest);
+		const contents = await waitForContents(guest, room, 1);
+		await waitForCatchUp(stack(), 'restart', restartReads);
+		// One read per request: a second one would come within a poll.
+		await sleep(2 * POLL_MS);
+
+		expect(shortStop.requests).toEqual([]);
+		expect(longStop.requests).toEqual([expect.objectContaining({ reason: 'restart' })]);
+		expect(posted.deliveries).toEqual([]);
+		expect(contents.map(({ content }) => content['body'])).toEqual(['Arrêt']);
+		expect(await countCatchUps(stack(), 'restart')).toBe(restartReads + 1);
+	});
+});
+
+// The catch-up worker's poll.
+const POLL_MS = 1_000;
+
+// A second bridge process on the stack's database, stopped once it started its workers, with the
+// catch-ups its start asked for.
+async function startSecondProcess(running: Stack): Promise<{ readonly requests: LogLine[] }> {
+	const started = await running.startExtraBridge({});
+	await waitUntil(
+		async () => parseLogLines(started.process).some((line) => line['msg'] === 'bridge started'),
+		'the second process to start its workers'
+	);
+	expect(await started.process.stop()).toBe(0);
+	const requests = parseLogLines(started.process).filter(
+		(line) => line['msg'] === 'catch-up requested'
+	);
+	return { requests };
+}
+
+// The catch-ups the first bridge process read for the reason.
+async function countCatchUps(running: Stack, reason: string): Promise<number> {
+	const counted = await fetchMetric(running.bridge.metricsUrl, 'teams_connect_catch_ups_total', {
+		reason,
+		outcome: 'read'
+	});
+	return counted ?? 0;
+}
+
+// Its message reaches the portal room as soon as the read stored it, before the read ends and
+// counts.
+async function waitForCatchUp(running: Stack, reason: string, readsBefore: number): Promise<void> {
+	await waitUntil(
+		async () => (await countCatchUps(running, reason)) > readsBefore,
+		`a catch-up read for ${reason}`
+	);
+}
 
 async function countDuplicateNotifications(running: Stack): Promise<number> {
 	const counted = await fetchMetric(

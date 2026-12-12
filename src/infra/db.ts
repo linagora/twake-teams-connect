@@ -38,6 +38,16 @@ export function connectDatabase(url: string): DatabaseHandle {
 	};
 }
 
+// The database's clock, which every process of the bridge shares where their own may differ, to the
+// millisecond. Drizzle's driver leaves timestamps as text, hence the number of milliseconds.
+export async function fetchDatabaseNow(database: DatabaseHandle): Promise<Date> {
+	const [row] = await database.sql<{ ms: number }[]>`
+		select floor(extract(epoch from now()) * 1000)::float8 as ms
+	`;
+	if (row === undefined) throw new Error('The database gave no time');
+	return new Date(row.ms);
+}
+
 // Replicas starting together run the migrations one at a time.
 export async function migrateUnderLock(database: DatabaseHandle): Promise<void> {
 	await withAdvisoryLock(database.sql, MIGRATION_LOCK, () =>

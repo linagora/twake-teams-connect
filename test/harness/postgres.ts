@@ -131,6 +131,31 @@ export async function saveFileUrlRecord(url: string, record: FileUrlRecord): Pro
 	});
 }
 
+// The id of the Teams account's link, which the bridge's logs carry, or null without one.
+export async function fetchLinkId(url: string, teamsUserId: string): Promise<string | null> {
+	return withConnection(url, async (sql) => {
+		const [link] = await sql<{ id: string }[]>`
+			select id from links where teams_user_id = ${teamsUserId}
+		`;
+		return link?.id ?? null;
+	});
+}
+
+// Moves the last renewal of the Teams account's subscription back by the hours, as a bridge stopped
+// that long would have left it.
+export async function ageSubscriptionRenewal(
+	url: string,
+	teamsUserId: string,
+	hours: number
+): Promise<void> {
+	await withConnection(url, async (sql) => {
+		await sql`
+			update subscriptions set renewed_at = now() - make_interval(hours => ${hours})
+			where link_id in (select id from links where teams_user_id = ${teamsUserId})
+		`;
+	});
+}
+
 async function withConnection<T>(url: string, work: (sql: Sql) => Promise<T>): Promise<T> {
 	const sql = postgres(url, { max: 1, onnotice: () => undefined });
 	try {

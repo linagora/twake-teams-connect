@@ -4,7 +4,12 @@ import type { Invite, TimelineContent, TimelineMessage, TimelineNotice } from '.
 import { fetchSendState } from './postgres.js';
 import type { CreatedChat } from './simulator.js';
 import type { Stack } from './stack.js';
-import { linkPartnerGuest, waitForSubscription, type LinkedGuest } from './subscriptions.js';
+import {
+	linkPartnerGuest,
+	waitForLinkCatchUp,
+	waitForSubscription,
+	type LinkedGuest
+} from './subscriptions.js';
 import type { TestTenant } from './teams.js';
 import { waitForValue, waitUntil } from './wait.js';
 
@@ -89,6 +94,7 @@ export async function waitForContents(
 export async function linkGuestWithSubscription(stack: Stack, name: string): Promise<LinkedGuest> {
 	const guest = await linkPartnerGuest(stack, name);
 	await waitForSubscription(stack, guest.teamsUserId);
+	await waitForLinkCatchUp(stack, guest.teamsUserId);
 	return guest;
 }
 

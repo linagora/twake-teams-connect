@@ -31,6 +31,7 @@ import {
 	makeSendQueueWorker,
 	settleInterruptedSends
 } from './modules/send-queue/worker.js';
+import { requestCatchUpsAfterLongStop } from './modules/subscription/long-stop.js';
 import { makeSubscriptionManager } from './modules/subscription/manager.js';
 import { makeGraphAdapter } from './product/graph/adapter.js';
 import type { TeamsAdapter } from './product/port.js';
@@ -197,6 +198,7 @@ async function start(config: Config, logger: Logger): Promise<void> {
 	// HTTP server too, so that the process is not ready, and nobody stops it, until it installed its
 	// shutdown: a SIGTERM while it waits for the send queue's lock would end it without one.
 	await settleInterruptedSends(sendQueueDeps);
+	await requestCatchUpsAfterLongStop({ database, logger });
 	await app.listen({ host: config.httpHost, port: config.httpPort });
 	relay.start();
 	subscriptionManager.start();

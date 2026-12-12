@@ -107,7 +107,7 @@ export function makeMetrics(): Metrics {
 		}),
 		catchUpReads: new Counter({
 			name: 'teams_connect_catch_ups_total',
-			help: "Catch-up reads of a link's chats, by reason (reconciliation) and outcome: read, once what it read reached the inbox, or postponed, when a call failed and the read waits for its next attempt",
+			help: "Catch-up reads of a link's chats, by reason (reconciliation, linking, resubscription or restart) and outcome: read, once what it read reached the inbox, or postponed, when a call failed and the read waits for its next attempt",
 			labelNames: ['reason', 'outcome'],
 			registers: [registry]
 		}),
