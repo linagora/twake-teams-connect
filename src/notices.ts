@@ -52,7 +52,7 @@ const noticeSchema = z.discriminatedUnion('kind', [
 	z.object({ kind: z.literal('chatOpened'), email: z.string() }),
 	z.object({ kind: z.literal('chatUnsupported'), email: z.string() }),
 	z.object({ kind: z.literal('chatFailed'), email: z.string() }),
-	z.object({ kind: z.literal('chatLinkBroken'), email: z.string() }),
+	z.object({ kind: z.literal('chatLinkBroken'), email: z.string(), tenant: z.string() }),
 	// In reply to a message of a portal room that did not reach Teams, or may have.
 	z.object({ kind: z.literal('sendFailed') }),
 	// When none of the sender's links could send it, while some were broken. A group's other members
@@ -152,7 +152,7 @@ export function renderNotice(notice: Notice | ContentNotice): string {
 		case 'chatFailed':
 			return `La passerelle n’a pas pu ouvrir la discussion Teams avec ${notice.email} : réessayez plus tard.`;
 		case 'chatLinkBroken':
-			return `La passerelle n’a pas pu ouvrir la discussion Teams avec ${notice.email} : votre liaison est rompue. Pour la rétablir, ouvrez l’adresse de connexion que le bot de la passerelle vous a envoyée, ou envoyez link ; demandez ensuite cette discussion à nouveau.`;
+			return `La passerelle n’a pas pu ouvrir la discussion Teams avec ${notice.email} : votre liaison avec ${notice.tenant} est rompue. Pour la rétablir, ouvrez l’adresse de connexion envoyée plus haut, ou envoyez link pour en recevoir une ; demandez ensuite cette discussion à nouveau.`;
 		case 'sendFailed':
 			return 'Ce message n’a pas pu être envoyé dans Teams.';
 		case 'sendLinkBroken':

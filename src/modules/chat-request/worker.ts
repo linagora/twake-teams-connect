@@ -117,12 +117,22 @@ async function openChat(
 	// The link is gone, and its request with it: finish finds nothing left to answer.
 	const ended = makeAnswered('link_ended', { kind: 'chatFailed', email }, ids);
 	const [link] = await deps.database.db
-		.select({ kind: links.kind })
+		.select({ kind: links.kind, tenantId: links.tenantId })
 		.from(links)
 		.where(eq(links.id, request.linkId));
 	if (link === undefined) return ended;
 	const fresh = await fetchCachedAccess(deps, request.linkId, accesses, ids);
 	if (fresh.kind === 'ended') return ended;
+	if (fresh.kind === 'failed' && fresh.failure === 'SIGN_IN_REQUIRED') {
+		// Only its user can mend it, which no attempt again would do for them. The direct chat is
+		// theirs alone: its notice names the tenant.
+		const tenant = deps.linkNotices.findTenantName(link.tenantId);
+		return makeAnswered(
+			'link_broken',
+			{ kind: 'chatLinkBroken', email, tenant },
+			{ ...ids, reason: 'refresh SIGN_IN_REQUIRED' }
+		);
+	}
 	if (fresh.kind === 'failed') {
 		// The refresh counted its own 429, where the token endpoint answered.
 		return handleAdapterFailure(makeFailedCall('refreshAccess', fresh), 'refresh', email, ids);
@@ -181,9 +191,8 @@ async function resolveAddress(
 // UNSUPPORTED from resolve, create or members: the link cannot open the chat; NOT_FOUND from
 // resolve or create: Teams does not know the address. A call Teams throttled, or that may pass
 // later, goes again (#9): creating a 1:1 again gives the same chat (feasibility study, §8.4, E3,
-// and the contract run against Graph of 2026-12-07). A broken link asks its user to relink, which no
-// retry would do for them. Any other failure, a refusal that would come again included, is
-// answered as a failure at once.
+// and the contract run against Graph of 2026-12-07). Any other failure, a refusal that would come
+// again included, is answered as a failure at once.
 function handleAdapterFailure(
 	call: FailedCall,
 	step: 'refresh' | 'resolve' | 'create' | 'members',
@@ -191,9 +200,6 @@ function handleAdapterFailure(
 	ids: LogIds
 ): Opening {
 	const reason = `${step} ${call.failure}`;
-	if (call.failure === 'SIGN_IN_REQUIRED') {
-		return makeAnswered('link_broken', { kind: 'chatLinkBroken', email }, { ...ids, reason });
-	}
 	const isUnsupported =
 		(call.failure === 'UNSUPPORTED' && step !== 'refresh') ||
 		(call.failure === 'NOT_FOUND' && (step === 'resolve' || step === 'create'));

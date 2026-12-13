@@ -221,7 +221,7 @@ describe('a broken link', () => {
 			}))
 		);
 		expect(chatAnswer).toBe(
-			`La passerelle n’a pas pu ouvrir la discussion Teams avec ${email} : votre liaison est rompue. Pour la rétablir, ouvrez l’adresse de connexion que le bot de la passerelle vous a envoyée, ou envoyez link ; demandez ensuite cette discussion à nouveau.`
+			`La passerelle n’a pas pu ouvrir la discussion Teams avec ${email} : votre liaison avec ${partner.name} est rompue. Pour la rétablir, ouvrez l’adresse de connexion envoyée plus haut, ou envoyez link pour en recevoir une ; demandez ensuite cette discussion à nouveau.`
 		);
 		expect(sent.body).toEqual({ contentType: 'text', content: 'fourth' });
 		const messages = await stack().simulator.listMessages(chat.id);
