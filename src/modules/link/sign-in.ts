@@ -185,10 +185,9 @@ async function completeSignIn(
 		redirectUri
 	});
 	if (!connected.ok) {
-		if (connected.failure === 'CREDENTIALS_REJECTED') {
-			reportBridgeCredentialsRejected(deps.logger, { tenantId: tenant.id });
-		}
-		return makeOutcome('not confirmed', tenant);
+		if (connected.failure !== 'CREDENTIALS_REJECTED') return makeOutcome('not confirmed', tenant);
+		reportBridgeCredentialsRejected(deps.logger, { tenantId: tenant.id });
+		return makeOutcome('credentials rejected', tenant);
 	}
 	const { account, refreshToken } = connected.value;
 	if (account.tenantId !== tenant.id) return makeOutcome('other tenant', tenant);

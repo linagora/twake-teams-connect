@@ -57,19 +57,21 @@ describe('the alerts', () => {
 		expectNoSecretIn(stack(), await listReportLines(stack()));
 	});
 
-	it("raise one when a sign-in meets Microsoft's rejection of the bridge's own credentials", async () => {
+	it("raise one when a sign-in meets Microsoft's rejection of the bridge's own credentials, whose page asks to come back later", async () => {
 		const cleo = await stack().registerInternalUser('cleo');
 		const { home } = stack().teams;
 		await stack().simulator.addUser(home.id, cleo.entry.email, 'Member');
 		const { urls } = await requestSignInUrls(stack(), cleo);
 		await stack().simulator.setClientRejected(true);
-		await signIn(stack(), urls.get(home.name) ?? '', cleo.entry.email);
+		const page = await signIn(stack(), urls.get(home.name) ?? '', cleo.entry.email);
 		const report = await waitForRejection(
 			getSentry(stack()),
 			(tags) => tags['tenantId'] === home.id && tags['linkId'] === undefined
 		);
 
 		expect(report.type).toBe(REJECTED_TYPE);
+		expect(page.status).toBe(500);
+		expect(page.html).toMatch(/Rouvrez l’adresse de connexion dans quelques minutes/);
 		expectNoSecretIn(stack(), await listReportLines(stack()));
 	});
 });

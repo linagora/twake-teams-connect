@@ -445,3 +445,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: agent (session, #10, whose criteria ask that "A broken link raises no alert; a rejection of the bridge's own credentials does"), to be confirmed by the maintainer
 - Why: only the bridge admin mends the credentials, and no link refreshes or signs in until they do, while a broken link's user mends it from the bridge bot's notice; the report's type names the failure, since Sentry gets no error message.
 - Scope: the refreshes, the sign-in and Sentry (#10).
+
+## 2026-12-13, [UX] A sign-in that meets a rejection of the bridge's own credentials asks to come back later
+
+- Decision: the callback answers such a sign-in with the page of a sign-in the bridge could not process, `500` "Connexion impossible pour l’instant", which asks the user to reopen the sign-in URL in a few minutes, rather than the page of a sign-in Microsoft did not confirm, which asks them to reopen it at once.
+- Decided by: agent (session, #10, after a review that found the user sent back to a sign-in bound to fail), to be confirmed by the maintainer
+- Why: the bridge admin, whom the alert tells, mends the credentials, and a sign-in made before then meets the same rejection; the page exists already, so no text is added.
+- Scope: the sign-in callback (#10).
