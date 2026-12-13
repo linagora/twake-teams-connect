@@ -1,11 +1,14 @@
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { hideIssuedTokens } from './harness/linking.js';
+import { waitForLogLine } from './harness/log-lines.js';
 import type { TimelineReaction } from './harness/matrix-user.js';
+import { PNG } from './harness/media.js';
 import {
 	joinPortalRoom,
 	startChat,
 	waitForContents,
+	waitForNotices,
 	waitForTeamsCopy,
 	type JoinedRoom
 } from './harness/portal-rooms.js';
@@ -18,7 +21,7 @@ import { waitForValue, waitUntil } from './harness/wait.js';
 const RED_HEART = '❤️';
 
 describe('a reaction a Teams user sets in a 1:1', () => {
-	const stack = useStack({ internalUsers: ['jo', 'kai', 'lia', 'max'] });
+	const stack = useStack({ internalUsers: ['jo', 'kai', 'lia', 'max', 'noa', 'ola'] });
 	// The tokens the bridge's refreshes got join the canaries before the logs of a test are checked.
 	afterEach(async () => {
 		await hideIssuedTokens(stack());
@@ -100,6 +103,42 @@ describe('a reaction a Teams user sets in a 1:1', () => {
 
 		expect(others).toEqual([]);
 		expect(reaction).toMatchObject({ sender: room.ghostUserId, key: '😮' });
+	});
+
+	it('does not show a reaction to a message whose event was redacted in the portal room', async () => {
+		const { guest, teamsUser, chat } = await startChat(stack(), 'noa', 'Vic');
+		await stack().simulator.postMessage(chat.id, teamsUser.id, '<p>Bonjour</p>');
+		const room = await joinPortalRoom(guest);
+		await waitForContents(guest, room, 1);
+		const asked = await guest.user.matrix.sendText(room.roomId, 'Un message que Noa retire');
+		const sent = await waitForTeamsCopy(stack(), chat.id, guest, asked);
+		// A deletion in Twake Chat does not reach Teams, whose members can still react to the message.
+		await guest.user.matrix.redact(room.roomId, asked);
+
+		await stack().simulator.addReaction(chat.id, sent, teamsUser.id, '👍');
+		const notShown = await waitForLogLine(stack(), sent, 'reaction not shown');
+		// The first handling is the bridge's own send's; the second, the reaction's.
+		const handled = await waitForLogLine(stack(), sent, 'notification handled', 2);
+
+		expect(notShown).toMatchObject({ reason: 'event redacted', eventId: asked });
+		expect(handled).toMatchObject({ outcome: 'unsupported' });
+		expect(await guest.user.matrix.fetchReactions(room.roomId)).toEqual([]);
+		expect(stack().logGuard.findViolations(stack().bridge.process)).toEqual([]);
+	});
+
+	it("shows a reaction to a message of which only the bridge bot's notice crossed, on that notice", async () => {
+		const { guest, teamsUser, chat } = await startChat(stack(), 'ola', 'Wim');
+		const posted = await stack().simulator.postMessage(chat.id, teamsUser.id, '', [
+			{ id: stack().logGuard.makeCanary(), contentType: 'image/png', bytes: PNG, readable: false }
+		]);
+		const room = await joinPortalRoom(guest);
+		const [notice] = await waitForNotices(stack(), guest, room);
+
+		await stack().simulator.addReaction(chat.id, posted.messageId, teamsUser.id, '👍');
+		const [reaction, ...others] = await waitForReactions(guest, room, 1);
+
+		expect(others).toEqual([]);
+		expect(reaction).toMatchObject({ relatesTo: notice?.eventId, key: '👍' });
 	});
 });
 
