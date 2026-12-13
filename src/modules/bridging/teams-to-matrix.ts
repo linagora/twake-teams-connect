@@ -48,6 +48,7 @@ import {
 	ensureGroupPortalRoom,
 	ensurePortalRoom,
 	fetchPortalRoom,
+	followGroupMembers,
 	isHistoryDue,
 	saveHistoryImported,
 	type HistoryState
@@ -92,6 +93,8 @@ export const NOTIFICATION_OUTCOMES = [
 	// Its writer edited in Teams the text of a message the bridge relayed, which the portal room
 	// shows anew.
 	'edited',
+	// Someone added members to a group chat or removed them in Teams, which its portal room followed.
+	'members',
 	'duplicate',
 	'own_send',
 	'system_event',
@@ -255,7 +258,11 @@ export async function bridgeNotifiedMessage(
 		return handleTeamsFailure(call, 'read', ids);
 	}
 	const message = read.value;
-	if (message.isSystemEvent) return makeHandled('system_event', ids);
+	if (message.isSystemEvent) {
+		return message.isMemberChange
+			? handleMemberChange(deps, notified.linkId, fresh.access, message.chatId, ids)
+			: makeHandled('system_event', ids);
+	}
 	const relayedEvents =
 		mapped === 'teams_to_matrix'
 			? await fetchRelayedEvents(deps.database, message.chatId, message.id)
@@ -497,6 +504,36 @@ async function importHistoryMessage(
 	await deps.database.db.transaction((tx) => saveHandling(tx, handling));
 	deps.logger.info({ ...handling.ids, outcome: handling.outcome }, 'history message handled');
 	return handling;
+}
+
+// A system event that reports members added to a group chat or removed from it has the chat's
+// portal room follow its members, read after it with the accesses of the link whose subscription
+// notified it (#16); a chat without a group's portal room has nothing to follow.
+async function handleMemberChange(
+	deps: TeamsToMatrixDeps,
+	linkId: string,
+	access: LinkAccess,
+	chatId: string,
+	ids: LogIds
+): Promise<Handling> {
+	const room = await fetchPortalRoom(deps.database, chatId);
+	if (room?.chatType !== 'group') return makeHandled('system_event', ids);
+	const listed = await fetchMembersAndSavePeopleSeen(deps, linkId, access, chatId);
+	if (!listed.ok) {
+		const call = makeFailedCall('listMembers', listed);
+		countRateLimited(deps.metrics, call);
+		return handleTeamsFailure(call, 'members', ids);
+	}
+	const linked = await fetchMemberLinks(deps, listed.value.members);
+	const isLinked = makeIsLinked(linked);
+	const group = {
+		unlinked: listed.value.members.filter((member) => !isLinked(member)),
+		linkedUserIds: linked.map(({ matrixUserId }) => matrixUserId)
+	};
+	const roomIds = { ...ids, roomId: room.roomId };
+	const followed = await followGroupMembers(deps, room.roomId, group, roomIds);
+	if (!followed.ok) return handleHomeserverFailure(followed.failure, 'members', roomIds);
+	return makeHandled('members', { ...roomIds, ...followed.value });
 }
 
 // A chat is bridged when it has at least one linked internal user and at least one member without

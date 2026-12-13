@@ -1,10 +1,12 @@
 import type { HomeserverCallResult, HomeserverGateway } from '../../homeserver/gateway.js';
 
-// The portal rooms this process brought the bridge bot into, where it posts its notices. After a
-// restart, it brings the bot in again, which changes nothing.
+// The portal rooms this process brought the bridge bot into, where it posts its notices, and the
+// members it made each group's room hold. After a restart, it brings the bot in again, which
+// changes nothing, and reads each group's room again before its next message.
 export class BridgeBotRooms {
 	readonly #gateway: HomeserverGateway;
 	readonly #rooms = new Set<string>();
+	readonly #members = new Map<string, ReadonlySet<string>>();
 
 	constructor(gateway: HomeserverGateway) {
 		this.#gateway = gateway;
@@ -22,5 +24,18 @@ export class BridgeBotRooms {
 		const joined = await this.#gateway.joinRoom(roomId);
 		if (joined.ok || joined.failure.kind === 'permanent') this.#rooms.add(roomId);
 		return joined;
+	}
+
+	// Whether this process made the room hold each of the users, so that a message reads the room's
+	// members only when it brings someone new, as a link made later (#16).
+	hasMembers(roomId: string, userIds: readonly string[]): boolean {
+		const members = this.#members.get(roomId);
+		return members !== undefined && userIds.every((userId) => members.has(userId));
+	}
+
+	// The users this process made the room hold, which replace those it remembered: an in-memory
+	// record, which a restart empties.
+	rememberMembers(roomId: string, userIds: readonly string[]): void {
+		this.#members.set(roomId, new Set(userIds));
 	}
 }
