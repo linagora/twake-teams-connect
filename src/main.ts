@@ -117,7 +117,8 @@ async function start(config: Config, logger: Logger): Promise<void> {
 	registerReadGauge(metrics.registry, {
 		name: 'teams_connect_send_queue_pending',
 		help: 'Messages waiting in the send queue, read at each scrape',
-		read: () => countWaitingMessages(database),
+		labelNames: [],
+		read: async () => [{ labels: {}, value: await countWaitingMessages(database) }],
 		logger
 	});
 	// A homeserver transaction or a link may leave work for each of these workers.
