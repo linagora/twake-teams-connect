@@ -7,12 +7,7 @@ import type { Metrics } from '../../infra/metrics.js';
 import { handleDueEntries, makePassDeadline, makeWorker, type Worker } from '../../infra/worker.js';
 import { withChatLock } from '../bridging/chat-lock.js';
 import { makeTeamsCorrelationId } from '../bridging/correlation.js';
-import {
-	replaceRedactedMapping,
-	saveHandledImages,
-	saveMessageMapping
-} from '../bridging/message-map.js';
-import { NO_REACTION_CHANGES, saveReactionChanges } from '../bridging/reactions.js';
+import { NO_REACTION_CHANGES } from '../bridging/reactions.js';
 import {
 	computeNextAttempt,
 	computeUnboundedDelayMs,
@@ -24,6 +19,7 @@ import {
 import type { MessageDirection } from '../bridging/schema.js';
 import {
 	bridgeNotifiedMessage,
+	saveHandling,
 	type Handling,
 	type NotificationOutcome,
 	type TeamsToMatrixDeps
@@ -197,12 +193,7 @@ async function finish(
 	ids: LogIds
 ): Promise<void> {
 	await deps.database.db.transaction(async (tx) => {
-		if (relayed !== null) {
-			await replaceRedactedMapping(tx, relayed);
-			await saveMessageMapping(tx, relayed);
-		}
-		await saveHandledImages(tx, images);
-		await saveReactionChanges(tx, reactions);
+		await saveHandling(tx, { relayed, images, reactions });
 		await tx
 			.update(inbox)
 			.set({ state: outcome === 'failed' ? 'failed' : 'done' })

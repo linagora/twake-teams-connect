@@ -7,6 +7,7 @@ import {
 	type HomeserverGateway,
 	type ImageMessage
 } from '../../homeserver/gateway.js';
+import type { DatabaseTransaction } from '../../infra/db.js';
 import type { LogIds } from '../../infra/errors.js';
 import { renderNotice, type ContentNotice, type Notice } from '../../notices.js';
 import {
@@ -34,14 +35,22 @@ import {
 	findMappedDirection,
 	makeFileKey,
 	makeImageKey,
+	replaceRedactedMapping,
+	saveHandledImages,
 	saveMessageEdit,
+	saveMessageMapping,
 	saveMessageRedaction,
 	type HandledImage,
 	type MappedMessage,
 	type RelayedEvents
 } from './message-map.js';
 import { ensureGroupPortalRoom, ensurePortalRoom, fetchPortalRoom } from './portal-room.js';
-import { NO_REACTION_CHANGES, relayReactions, type ReactionChanges } from './reactions.js';
+import {
+	NO_REACTION_CHANGES,
+	relayReactions,
+	saveReactionChanges,
+	type ReactionChanges
+} from './reactions.js';
 import {
 	countRateLimited,
 	isBounded,
@@ -120,6 +129,7 @@ export type Handling =
 	// access.
 	| { readonly kind: 'waiting'; readonly ids: LogIds };
 
+type Handled = Extract<Handling, { readonly kind: 'handled' }>;
 type Postponed = Extract<Handling, { readonly kind: 'postponed' }>;
 type Waiting = Extract<Handling, { readonly kind: 'waiting' }>;
 
@@ -276,14 +286,8 @@ export async function bridgeNotifiedMessage(
 		redactedAt === null
 			? await fetchHandledImageKeys(deps.database, message.chatId, message.id)
 			: new Set<string>();
-	const images = message.images.flatMap((image, index): PendingImage[] => {
-		const key = makeImageKey(image.id);
-		return handled.has(key) ? [] : [{ index, image, key }];
-	});
-	const files = message.files.flatMap((file, index): PendingFile[] => {
-		const key = makeFileKey(file.id);
-		return handled.has(key) ? [] : [{ index, file, key }];
-	});
+	const images = findPendingImages(message, handled);
+	const files = findPendingFiles(message, handled);
 	// Of a message relayed already, only its new images and files cross.
 	const text = isRelayed ? '' : computePlainText(message.body);
 	if (text === '' && images.length === 0 && files.length === 0) {
@@ -311,6 +315,37 @@ export async function bridgeNotifiedMessage(
 		ids
 	};
 	return withReactions(deps, message, await relay(deps, relayed, text, decision), isRelayed);
+}
+
+// The images of the message the bridge has not handled yet, by their keys, with their places.
+function findPendingImages(message: TeamsMessage, handled: ReadonlySet<string>): PendingImage[] {
+	return message.images.flatMap((image, index) => {
+		const key = makeImageKey(image.id);
+		return handled.has(key) ? [] : [{ index, image, key }];
+	});
+}
+
+// The files the message attaches that the bridge has not handled yet, as for its images.
+function findPendingFiles(message: TeamsMessage, handled: ReadonlySet<string>): PendingFile[] {
+	return message.files.flatMap((file, index) => {
+		const key = makeFileKey(file.id);
+		return handled.has(key) ? [] : [{ index, file, key }];
+	});
+}
+
+// What a handled message leaves in the database, in the caller's transaction: its mapping to its
+// first event, which takes the place of the events its deletion redacted, the images and files it
+// handled, and the reactions the portal room shows of it.
+export async function saveHandling(
+	tx: DatabaseTransaction,
+	{ relayed, images, reactions }: Pick<Handled, 'relayed' | 'images' | 'reactions'>
+): Promise<void> {
+	if (relayed !== null) {
+		await replaceRedactedMapping(tx, relayed);
+		await saveMessageMapping(tx, relayed);
+	}
+	await saveHandledImages(tx, images);
+	await saveReactionChanges(tx, reactions);
 }
 
 // A chat is bridged when it has at least one linked internal user and at least one member without
