@@ -2,6 +2,7 @@ import type { MicrosoftClient } from '../../config.js';
 import { callSpaced, makeSpacing } from '../../infra/spacing.js';
 import {
 	IMAGE_READ_SPACING_MS,
+	computeUnshownAttachmentCount,
 	getAttachedFiles,
 	getHostedImages,
 	getQuotedMessageIds,
@@ -468,6 +469,7 @@ function normalizeMessage(message: SimulatedMessage): TeamsMessage {
 		body,
 		images: getHostedImages(body),
 		files: getAttachedFiles(attachments),
+		unshownAttachments: computeUnshownAttachmentCount(attachments),
 		quotedMessageIds: getQuotedMessageIds(attachments),
 		reactions: reactions.map(({ reactionType, user, createdAt: reactedAt }) => ({
 			reactionType,

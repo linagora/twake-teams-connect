@@ -92,7 +92,14 @@ export interface MessageExtras {
 	readonly images?: readonly PastedImage[];
 	readonly files?: readonly AttachedFile[];
 	readonly quotedMessageIds?: readonly string[];
+	// How many adaptive cards the message attaches, as an app's message does.
+	readonly cards?: number;
 }
+
+// An adaptive card, one of the Bot Framework's attachment types a message may hold (Working with
+// Microsoft Teams messaging APIs in Microsoft Graph, updated 2026-05-02, read 2026-12-06:
+// docs/research/2026-12-06-media-both-ways.md, A.1, 5).
+const ADAPTIVE_CARD = 'application/vnd.microsoft.card.adaptive';
 
 export interface SimulatedMessage {
 	readonly id: string;
@@ -272,12 +279,13 @@ export class SimulatedChats {
 	// body names each quoted message in an attachment tag before its text (chatMessage:
 	// replyWithQuote, updated 2026-05-12, read 2026-12-07:
 	// docs/research/2026-12-07-beyond-plain-text.md, A.3); a message names each file it attaches in
-	// one after its text (run R3, 2026-12-12).
+	// one after its text (run R3, 2026-12-12), and each card it attaches after them, as a member may
+	// share a card an app made (the simulator's assumption on the tag's place).
 	async postMessage(
 		chatId: string,
 		senderId: string,
 		html: string,
-		{ images = [], files = [], quotedMessageIds = [] }: MessageExtras = {}
+		{ images = [], files = [], quotedMessageIds = [], cards = 0 }: MessageExtras = {}
 	): Promise<PostedMessage | null> {
 		const chat = this.#chats.get(chatId);
 		const sender = this.#microsoft.findUserById(senderId);
@@ -285,16 +293,27 @@ export class SimulatedChats {
 		const references = this.#findQuotes(chatId, quotedMessageIds);
 		if (references === null) return null;
 		const attached = files.map((file) => this.#keepFile(chatId, senderId, file));
+		const cardAttachments = Array.from({ length: cards }, (): SimulatedAttachment => ({
+			id: randomUUID(),
+			contentType: ADAPTIVE_CARD,
+			content: '{"type":"AdaptiveCard","version":"1.4"}',
+			contentUrl: null,
+			name: null
+		}));
 		const body: MessageBody = {
 			contentType: 'html',
-			content: makeQuoteTags(references) + html + makeFileTags(attached)
+			content:
+				makeQuoteTags(references) +
+				html +
+				makeFileTags(attached) +
+				makeAttachmentTags(cardAttachments, ADAPTIVE_CARD)
 		};
 		return this.#post(
 			chat,
 			toSender(sender),
 			(hostChatId, messageId) => hostImages(hostChatId, messageId, body, images),
 			null,
-			[...references, ...attached]
+			[...references, ...attached, ...cardAttachments]
 		);
 	}
 

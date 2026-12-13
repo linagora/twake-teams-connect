@@ -33,6 +33,7 @@ import {
 import {
 	IMAGE_READ_SPACING_MS,
 	computeOtherImageSourceKinds,
+	computeUnshownAttachmentCount,
 	getAttachedFiles,
 	getHostedImages,
 	makeShareId,
@@ -617,6 +618,7 @@ function normalizeMessage(
 		deletedDateTime,
 		lastEditedDateTime
 	} = message;
+	const listedAttachments = attachments ?? [];
 	// Without the tenant of a user, a message or a reaction is taken to come from the tenant the
 	// link reads it in.
 	const toTeamsUser = (
@@ -633,8 +635,9 @@ function normalizeMessage(
 		isMemberChange: isMemberChangeEventDetail(eventDetail?.['@odata.type']),
 		body,
 		images: getHostedImages(body),
-		files: getAttachedFiles(attachments ?? []),
-		quotedMessageIds: getQuotedMessageIds(attachments ?? []),
+		files: getAttachedFiles(listedAttachments),
+		unshownAttachments: computeUnshownAttachmentCount(listedAttachments),
+		quotedMessageIds: getQuotedMessageIds(listedAttachments),
 		reactions: (reactions ?? []).map((reaction) => ({
 			reactionType: reaction.reactionType,
 			user: toTeamsUser(reaction.user?.user),

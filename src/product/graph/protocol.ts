@@ -103,6 +103,18 @@ export function getQuotedMessageIds(attachments: readonly MessageAttachment[]): 
 	);
 }
 
+// The attachments of a message the bridge shows nothing of, by their content type: neither a file,
+// a reference, nor a quote, a messageReference, but a card, a forwarded message, a meeting or a tab,
+// which a message may attach too (Working with Microsoft Teams messaging APIs in Microsoft Graph,
+// updated 2026-05-02, read 2026-12-06: docs/research/2026-12-06-media-both-ways.md, A.1, 5). A
+// file reference Teams has not filled yet, as a pasted image's may be at a message's first read,
+// counts as no such attachment.
+export function computeUnshownAttachmentCount(attachments: readonly MessageAttachment[]): number {
+	return attachments.filter(
+		({ contentType }) => contentType !== 'reference' && contentType !== 'messageReference'
+	).length;
+}
+
 // Where an img source that is no hosted content Graph serves points, by kind only.
 export type ImageSourceKind =
 	| 'graph-hosted-content'

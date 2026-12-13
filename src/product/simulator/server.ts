@@ -16,6 +16,9 @@ import {
 import type { SimulatedGraph, SimulatedSubscription } from './graph.js';
 import { CALLING_OPERATIONS, type SimulatedMicrosoft } from './microsoft.js';
 
+// The most cards a test message attaches, which tests need few of.
+const MAX_CARDS = 5;
+
 const newUser = z.object({
 	email: z.email(),
 	type: z.enum(['Member', 'Guest']),
@@ -54,9 +57,13 @@ const messageContent = z.object({
 const newMessage = messageContent
 	.extend({
 		from: z.string().min(1),
-		quotedMessageIds: z.array(z.string().min(1)).max(MAX_QUOTED_MESSAGES).default([])
+		quotedMessageIds: z.array(z.string().min(1)).max(MAX_QUOTED_MESSAGES).default([]),
+		cards: z.number().int().min(0).max(MAX_CARDS).default(0)
 	})
-	.refine(({ content, images, files }) => content !== '' || images.length > 0 || files.length > 0);
+	.refine(
+		({ content, images, files, cards }) =>
+			content !== '' || images.length > 0 || files.length > 0 || cards > 0
+	);
 const fileConsent = z.object({ granted: z.boolean() });
 
 type PastedImageInput = z.infer<typeof pastedImage>;
@@ -295,11 +302,12 @@ export function makeSimulatorServer(
 			if (!parsed.success) {
 				return reply.code(400).send({ error: 'Expected a sender and a content, images or files' });
 			}
-			const { from, content, images, files, quotedMessageIds } = parsed.data;
+			const { from, content, images, files, quotedMessageIds, cards } = parsed.data;
 			const posted = await chats.postMessage(request.params.chatId, from, content, {
 				images: toPastedImages(images),
 				files: toAttachedFiles(files),
-				quotedMessageIds
+				quotedMessageIds,
+				cards
 			});
 			if (posted === null) {
 				return reply.code(404).send({ error: 'Unknown chat, sender or quoted message' });

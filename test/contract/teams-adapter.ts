@@ -856,6 +856,7 @@ export function describeTeamsAdapterContract(
 				body: { contentType: 'text', content: text },
 				images: [],
 				files: [],
+				unshownAttachments: 0,
 				quotedMessageIds: [],
 				reactions: [],
 				createdAt: expect.any(Date),

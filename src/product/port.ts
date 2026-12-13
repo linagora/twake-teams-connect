@@ -253,6 +253,8 @@ export interface TeamsMessage {
 	readonly body: MessageBody;
 	readonly images: readonly MessageImage[];
 	readonly files: readonly MessageFile[];
+	// How many of its attachments the bridge shows nothing of, as a card (#11).
+	readonly unshownAttachments: number;
 	// The messages it replies to with a quote, in the order Teams lists them; empty for a message
 	// that replies to none.
 	readonly quotedMessageIds: readonly string[];
