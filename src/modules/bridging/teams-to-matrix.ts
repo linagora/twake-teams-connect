@@ -13,6 +13,7 @@ import {
 	isSameTeamsUser,
 	type ChatMember,
 	type ChatMembers,
+	type ChatType,
 	type ImageContent,
 	type LinkAccess,
 	type MessageImage,
@@ -531,10 +532,7 @@ async function redactDeletedMessage(
 	if (relayedEvents.redactedAt === null) {
 		await saveMessageRedaction(deps.database, message.chatId, message.id);
 	}
-	const reader =
-		room.chatType === 'group' || message.sender === null
-			? null
-			: deps.ghosts.makeGhostUserId(message.sender.teamsUserId);
+	const reader = computeEventReader(deps, room.chatType, message.sender);
 	const correlationId = makeTeamsCorrelationId(message.chatId, message.id);
 	let redacted = 0;
 	for (const eventId of relayedEvents.eventIds) {
@@ -576,6 +574,18 @@ async function redactDeletedMessage(
 		reactions: takenBack.changes,
 		ids: { ...roomIds, eventsRedacted: redacted, reactionsHidden }
 	};
+}
+
+// The room's ghost reads an event of a 1:1; the bridge bot reads one of a group, where the ghost of
+// the message's writer may be outside the room, as for a reaction.
+function computeEventReader(
+	deps: TeamsToMatrixDeps,
+	chatType: ChatType,
+	writer: TeamsUser | null
+): string | null {
+	return chatType === 'group' || writer === null
+		? null
+		: deps.ghosts.makeGhostUserId(writer.teamsUserId);
 }
 
 // Keeps the portal room's reactions to a message the bridge carried in step with the ones Teams
