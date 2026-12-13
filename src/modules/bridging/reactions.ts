@@ -92,9 +92,10 @@ export function findEmoji(text: string): string | null {
 // shows that Teams no longer lists. A reaction of a link's account, as one the bridge set for an
 // internal user, never comes back as a ghost's, and one without an emoji does not cross. Reactions
 // count by their key, so that two Teams types with one emoji show once. Each reaction's transaction
-// id holds when Teams says it was set, so that one set again after it was taken back gets an event of
-// its own; the homeserver keeps a transaction id for a while only, so a reaction it already shows,
-// which it refuses again as M_DUPLICATE_ANNOTATION, is found among the event's annotations.
+// id holds the event it annotates and when Teams says it was set, so that one set again after it was
+// taken back, or on a message posted again after its writer undid its deletion, gets an event of its
+// own; the homeserver keeps a transaction id for a while only, so a reaction it already shows, which
+// it refuses again as M_DUPLICATE_ANNOTATION, is found among the event's annotations.
 export async function relayReactions(
 	deps: ReactionDeps,
 	reacted: ReactedMessage,
@@ -117,7 +118,8 @@ export async function relayReactions(
 	for (const { reaction, user, key } of toShow) {
 		const row = makeRow(message, user, key);
 		const ghostUserId = deps.ghosts.makeGhostUserId(user.teamsUserId);
-		const transactionId = `${correlationId}.reaction.${computeReactionDigest(user, key, reaction)}`;
+		const digest = computeReactionDigest(eventId, user, key, reaction);
+		const transactionId = `${correlationId}.reaction.${digest}`;
 		const sent = await deps.gateway.sendReaction(ghostUserId, roomId, eventId, key, transactionId);
 		const shownEventId = sent.ok
 			? sent.value
@@ -302,8 +304,13 @@ function isSameReaction(
 	return one.teamsUserId === other.teamsUserId && one.reactionKey === other.reactionKey;
 }
 
-function computeReactionDigest(user: TeamsUser, key: string, reaction: MessageReaction): string {
+function computeReactionDigest(
+	eventId: string,
+	user: TeamsUser,
+	key: string,
+	reaction: MessageReaction
+): string {
 	return computeDigest(
-		`${user.teamsUserId.toLowerCase()} ${key} ${reaction.createdAt.toISOString()}`
+		`${eventId} ${user.teamsUserId.toLowerCase()} ${key} ${reaction.createdAt.toISOString()}`
 	);
 }

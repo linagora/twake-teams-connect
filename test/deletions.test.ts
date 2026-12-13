@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { hideIssuedTokens } from './harness/linking.js';
 import { waitForLogLine } from './harness/log-lines.js';
-import type { RoomMember, TimelineContent } from './harness/matrix-user.js';
+import type { RoomMember, TimelineContent, TimelineReaction } from './harness/matrix-user.js';
 import { PNG } from './harness/media.js';
 import {
 	addTeamsUser,
@@ -22,7 +22,7 @@ import { waitForValue } from './harness/wait.js';
 const PDF = Buffer.from('%PDF-1.4\n% A file a Teams user attached.\n%%EOF\n');
 
 describe('a message a Teams user deletes in Teams', () => {
-	const stack = useStack({ internalUsers: ['ada', 'ben', 'dot', 'eve'] });
+	const stack = useStack({ internalUsers: ['ada', 'ben', 'cyd', 'dot', 'eve'] });
 	// The tokens the bridge's refreshes got join the canaries before the logs of a test are checked.
 	afterEach(async () => {
 		await hideIssuedTokens(stack());
@@ -55,7 +55,7 @@ describe('a message a Teams user deletes in Teams', () => {
 		expect(stack().logGuard.findViolations(stack().bridge.process)).toEqual([]);
 	});
 
-	it("disappears from a group's portal room, where the member's ghost redacts its own message", async () => {
+	it("disappears from a group's portal room, where the member's ghost redacts its own message, and shows again when its writer undoes the deletion", async () => {
 		const guest = await linkGuestWithSubscription(stack(), 'ben');
 		const [grace, hedy] = [
 			await addTeamsUser(stack(), 'Grace'),
@@ -84,9 +84,12 @@ describe('a message a Teams user deletes in Teams', () => {
 			invite.roomId,
 			findGhostId(members, grace)
 		);
+		await stack().simulator.undoMessageDeletion(chat.id, posted.messageId);
+		const again = (await waitForContents(guest, room, 2)).slice(1);
 
 		expect(handled).toMatchObject({ outcome: 'deleted', eventsRedacted: 1 });
 		expect(kept.map(({ content }) => content['body'])).toEqual(['Bonjour']);
+		expect(again.map(({ content }) => content['body'])).toEqual(['Salut']);
 		expect(stack().logGuard.findViolations(stack().bridge.process)).toEqual([]);
 	});
 
@@ -133,7 +136,54 @@ describe('a message a Teams user deletes in Teams', () => {
 		expect(contents.map(({ content }) => content['body'])).toEqual([text]);
 		expect(stack().logGuard.findViolations(stack().bridge.process)).toEqual([]);
 	});
+
+	it('shows again as new events, its reactions on them, when its writer undoes the deletion, and disappears again at a new deletion', async () => {
+		const { guest, teamsUser, chat } = await startChat(stack(), 'cyd', 'Tess');
+		const text = stack().logGuard.makeCanary();
+		const posted = await stack().simulator.postMessage(chat.id, teamsUser.id, `<p>${text}</p>`, [
+			{ contentType: 'image/png', bytes: PNG }
+		]);
+		const room = await joinPortalRoom(guest);
+		const first = await waitForContents(guest, room, 2);
+		await stack().simulator.addReaction(chat.id, posted.messageId, teamsUser.id, '👍');
+		await waitForReactionCount(guest, room, 1);
+		await stack().simulator.deleteMessage(chat.id, posted.messageId);
+		await waitForRedacted(guest, room, 2);
+		const reactionsWhileDeleted = await guest.user.matrix.fetchReactions(room.roomId);
+
+		await stack().simulator.undoMessageDeletion(chat.id, posted.messageId);
+		const again = (await waitForContents(guest, room, 4)).slice(2);
+		const handled = await waitForLogLine(stack(), posted.messageId, 'notification handled', 4);
+		const [reaction] = await waitForReactionCount(guest, room, 1);
+		await stack().simulator.deleteMessage(chat.id, posted.messageId);
+		const redacted = await waitForRedacted(guest, room, 4);
+
+		expect(again.map(({ content }) => [content['msgtype'], content['body']])).toEqual([
+			['m.text', text],
+			['m.image', expect.any(String)]
+		]);
+		expect(again.map(({ eventId }) => eventId)).not.toContain(first[0]?.eventId);
+		expect(reactionsWhileDeleted).toEqual([]);
+		expect(handled).toMatchObject({ outcome: 'relayed' });
+		expect(reaction).toMatchObject({ relatesTo: again[0]?.eventId, key: '👍' });
+		expect(redacted.map(({ eventId }) => eventId).slice(2)).toEqual(
+			again.map(({ eventId }) => eventId)
+		);
+		expect(stack().logGuard.findViolations(stack().bridge.process)).toEqual([]);
+	});
 });
+
+// The room's reactions that were not redacted, once there are as many as expected.
+async function waitForReactionCount(
+	guest: LinkedGuest,
+	room: JoinedRoom,
+	expected: number
+): Promise<TimelineReaction[]> {
+	return waitForValue(async () => {
+		const reactions = await guest.user.matrix.fetchReactions(room.roomId);
+		return reactions.length >= expected ? reactions : null;
+	}, `${expected} reaction(s)`);
+}
 
 // The ghost's messages in the room once as many as expected were redacted, which keeps them, emptied.
 async function waitForRedacted(

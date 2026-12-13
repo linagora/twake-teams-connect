@@ -72,6 +72,35 @@ export async function saveMessageMapping(
 	await tx.insert(messageMappings).values(mapped).onConflictDoNothing();
 }
 
+// A message posted again once its writer undid its deletion takes the place of its redacted events
+// in the message map, and forgets the images and files they showed, whose new events its inbox entry
+// stores next; a message whose events were not redacted keeps its mapping.
+export async function replaceRedactedMapping(
+	tx: DatabaseTransaction,
+	mapped: MappedMessage
+): Promise<void> {
+	const replaced = await tx
+		.update(messageMappings)
+		.set({ eventId: mapped.eventId, relayedAt: new Date(), redactedAt: null })
+		.where(
+			and(
+				eq(messageMappings.teamsChatId, mapped.teamsChatId),
+				eq(messageMappings.teamsMessageId, mapped.teamsMessageId),
+				isNotNull(messageMappings.redactedAt)
+			)
+		)
+		.returning({ eventId: messageMappings.eventId });
+	if (replaced.length === 0) return;
+	await tx
+		.delete(relayedImages)
+		.where(
+			and(
+				eq(relayedImages.teamsChatId, mapped.teamsChatId),
+				eq(relayedImages.teamsMessageId, mapped.teamsMessageId)
+			)
+		);
+}
+
 // Null when the bridge carried the message neither way.
 export async function findMappedDirection(
 	database: DatabaseHandle,

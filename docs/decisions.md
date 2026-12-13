@@ -529,3 +529,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: agent (autonomous run of 2026-12-13, edits and deletions, child of #98), to be confirmed by the maintainer
 - Why: these are the notifications and the read run R16 saw on 2026-12-13 (`docs/research/2026-12-07-beyond-plain-text.md`). The run did not read the message again once the deletion was undone: that Graph serves it whole then is a hypothesis, which the maintainer's choice to post it again rests on, and which a run on the development platform checks.
 - Scope: the simulator's Microsoft side and its control surface (edits and deletions, child of #98).
+
+## 2026-12-13, [Architecture] An undone deletion posts the message again as new events
+
+- Decision: when a message the bridge redacted for its deletion is read again without a deletion time, the bridge posts it again whole, its text, images and files, as new events of its writer's ghost, whose transaction ids add the time of the last redaction; the message map then points to the new events and the reactions show anew on them, a reaction's transaction id holding the event it annotates.
+- Decided by: the maintainer, in a session with the agent on 2026-12-13 ("Republier le message"); the transaction ids, the agent (autonomous run of 2026-12-13), to be confirmed by the maintainer
+- Why: Matrix cannot undo a redaction, so the message comes back as new events at the end of the timeline. The homeserver keeps a transaction id for a while and answers a repeated one with the event it made, which here would be the redacted one: the redaction time sets the new events apart, while staying the same across a repeated attempt of the same post.
+- Scope: the inbox worker, the message map and the reactions shown in portal rooms (edits and deletions, child of #98).

@@ -7,7 +7,11 @@ import type { Metrics } from '../../infra/metrics.js';
 import { handleDueEntries, makePassDeadline, makeWorker, type Worker } from '../../infra/worker.js';
 import { withChatLock } from '../bridging/chat-lock.js';
 import { makeTeamsCorrelationId } from '../bridging/correlation.js';
-import { saveHandledImages, saveMessageMapping } from '../bridging/message-map.js';
+import {
+	replaceRedactedMapping,
+	saveHandledImages,
+	saveMessageMapping
+} from '../bridging/message-map.js';
 import { NO_REACTION_CHANGES, saveReactionChanges } from '../bridging/reactions.js';
 import {
 	computeNextAttempt,
@@ -193,7 +197,10 @@ async function finish(
 	ids: LogIds
 ): Promise<void> {
 	await deps.database.db.transaction(async (tx) => {
-		if (relayed !== null) await saveMessageMapping(tx, relayed);
+		if (relayed !== null) {
+			await replaceRedactedMapping(tx, relayed);
+			await saveMessageMapping(tx, relayed);
+		}
 		await saveHandledImages(tx, images);
 		await saveReactionChanges(tx, reactions);
 		await tx

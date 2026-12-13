@@ -157,6 +157,9 @@ interface RelayedMessage {
 	readonly access: LinkAccess;
 	readonly message: TeamsMessage;
 	readonly isRelayed: boolean;
+	// When the events the message is posted again in place of were redacted, or null for its first
+	// relay.
+	readonly redactedAt: Date | null;
 	readonly images: readonly PendingImage[];
 	readonly files: readonly PendingFile[];
 	readonly inReplyTo: string | null;
@@ -235,9 +238,11 @@ export async function bridgeNotifiedMessage(
 			: redactDeletedMessage(deps, message, relayedEvents, ids);
 	}
 	if (mapped === 'matrix_to_teams') return relayMappedReactions(deps, message, ids);
-	const isRelayed = mapped !== null;
+	// A message whose writer undid its deletion is posted again, whole, as new events.
+	const redactedAt = relayedEvents?.redactedAt ?? null;
+	const isRelayed = mapped !== null && redactedAt === null;
 	const createdBeforeMs = notified.receivedAt.getTime() - message.createdAt.getTime();
-	if (isChange && !isRelayed && createdBeforeMs > RECENT_UPDATE_MS) {
+	if (isChange && mapped === null && createdBeforeMs > RECENT_UPDATE_MS) {
 		return makeHandled('unsupported', ids);
 	}
 	const listed = await fetchMembersAndSavePeopleSeen(
@@ -253,7 +258,10 @@ export async function bridgeNotifiedMessage(
 	}
 	const decision = await decide(deps, message, listed.value);
 	if (decision.kind === 'skip') return makeHandled(decision.outcome, ids);
-	const handled = await fetchHandledImageKeys(deps.database, message.chatId, message.id);
+	const handled =
+		redactedAt === null
+			? await fetchHandledImageKeys(deps.database, message.chatId, message.id)
+			: new Set<string>();
 	const images = message.images.flatMap((image, index): PendingImage[] => {
 		const key = makeImageKey(image.id);
 		return handled.has(key) ? [] : [{ index, image, key }];
@@ -278,6 +286,7 @@ export async function bridgeNotifiedMessage(
 		access: fresh.access,
 		message,
 		isRelayed,
+		redactedAt,
 		images,
 		files,
 		inReplyTo,
@@ -345,8 +354,13 @@ async function relay(
 	if (files.kind !== 'uploaded') return files;
 	// The same Teams message always gets the same transaction ids, from its correlation id: a send
 	// the bridge repeats after a stop then gets the event the homeserver already made
-	// (architecture.md).
-	const transactionId = makeTeamsCorrelationId(message.chatId, message.id);
+	// (architecture.md). A message posted again adds when its last events were redacted, which would
+	// otherwise be the events it gets back.
+	const correlationId = makeTeamsCorrelationId(message.chatId, message.id);
+	const transactionId =
+		relayed.redactedAt === null
+			? correlationId
+			: `${correlationId}.again.${String(relayed.redactedAt.getTime())}`;
 	const shownIds: string[] = [];
 	// Only the message's first event answers the quoted one.
 	let { inReplyTo } = relayed;
