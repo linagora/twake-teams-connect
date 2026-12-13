@@ -9,7 +9,7 @@ import {
 	type MessageCreation,
 	type ReplyCreation
 } from '../graph/protocol.js';
-import type { ChatType, MessageBody, Period } from '../port.js';
+import type { ChangeType, ChatType, MessageBody, Period } from '../port.js';
 import type { Delivery, GraphAnswer, SimulatedGraph } from './graph.js';
 import type { SimulatedMicrosoft, SimulatedUser } from './microsoft.js';
 import { replaceEntries, replaceItems } from './replace.js';
@@ -107,6 +107,19 @@ export interface SimulatedMessage {
 	readonly eventDetail: string | null;
 	readonly createdAt: Date;
 	readonly lastModifiedAt: Date;
+	readonly deletedAt: Date | null;
+}
+
+// What Graph serves of a message: a deleted one, read again, had an empty body and no attachment
+// (run R16, 2026-12-13), its pasted images going with its body.
+function makeServedMessage(message: SimulatedMessage): SimulatedMessage {
+	if (message.deletedAt === null) return message;
+	return {
+		...message,
+		body: { ...message.body, content: '' },
+		hostedContents: [],
+		attachments: []
+	};
 }
 
 // A reaction set on a message, as Graph lists it: its type, who set it, and when.
@@ -383,6 +396,27 @@ export class SimulatedChats {
 		);
 	}
 
+	// The writer deletes the message, and Graph notifies it as deleted; the writer undoes the
+	// deletion, and Graph notifies it as updated (run R16, 2026-12-13,
+	// docs/research/2026-12-07-beyond-plain-text.md). That the undone message comes back whole, as the
+	// simulator serves it, is a hypothesis: the run did not read it again.
+	async deleteMessage(chatId: string, messageId: string): Promise<PostedMessage | null> {
+		return this.#replaceMessage(
+			chatId,
+			messageId,
+			null,
+			(message) => ({ ...message, deletedAt: new Date() }),
+			'deleted'
+		);
+	}
+
+	async undoMessageDeletion(chatId: string, messageId: string): Promise<PostedMessage | null> {
+		return this.#replaceMessage(chatId, messageId, null, (message) => ({
+			...message,
+			deletedAt: null
+		}));
+	}
+
 	async postSystemEvent(chatId: string, eventDetail: string): Promise<PostedMessage | null> {
 		const chat = this.#chats.get(chatId);
 		if (chat === undefined) return null;
@@ -417,7 +451,7 @@ export class SimulatedChats {
 		const found = this.#findAccountInChat(accessToken, chatId);
 		if (!('chat' in found)) return found;
 		const message = this.#findMessage(chatId, messageId);
-		return message === null ? { status: 404 } : { status: 200, value: message };
+		return message === null ? { status: 404 } : { status: 200, value: makeServedMessage(message) };
 	}
 
 	// GET /chats/{chat-id}/messages/{message-id}/hostedContents/{id}/$value, for a member of the
@@ -562,7 +596,7 @@ export class SimulatedChats {
 		const messages = (this.#messages.get(chatId) ?? []).filter(
 			({ lastModifiedAt }) => lastModifiedAt > period.after && lastModifiedAt < period.before
 		);
-		return { status: 200, value: messages.reverse() };
+		return { status: 200, value: messages.reverse().map(makeServedMessage) };
 	}
 
 	listReads(): readonly SimulatedRead[] {
@@ -647,12 +681,13 @@ export class SimulatedChats {
 	}
 
 	// Replaces a message of the chat, for a member when one is named, moves its lastModifiedAt and
-	// notifies it as updated.
+	// notifies it, as updated unless the change is another.
 	async #replaceMessage(
 		chatId: string,
 		messageId: string,
 		memberId: string | null,
-		change: (message: SimulatedMessage) => SimulatedMessage
+		change: (message: SimulatedMessage) => SimulatedMessage,
+		changeType: ChangeType = 'updated'
 	): Promise<PostedMessage | null> {
 		const chat = this.#chats.get(chatId);
 		const messages = this.#messages.get(chatId);
@@ -666,7 +701,7 @@ export class SimulatedChats {
 			chat.memberIds,
 			chatId,
 			messageId,
-			'updated'
+			changeType
 		);
 		return { message: updated, deliveries };
 	}
@@ -718,7 +753,8 @@ export class SimulatedChats {
 			reactions: [],
 			eventDetail,
 			createdAt: at,
-			lastModifiedAt: at
+			lastModifiedAt: at,
+			deletedAt: null
 		};
 		this.#messages.get(chat.id)?.push(message);
 		const deliveries = await this.#graph.notifyMessage(chat.memberIds, chat.id, message.id);

@@ -323,6 +323,25 @@ export function makeSimulatorServer(
 	);
 
 	app.post<{ Params: { chatId: string; messageId: string } }>(
+		'/_control/chats/:chatId/messages/:messageId/deletion',
+		async (request, reply) => {
+			const deleted = await chats.deleteMessage(request.params.chatId, request.params.messageId);
+			if (deleted === null) return reply.code(404).send({ error: 'Unknown chat or message' });
+			return reply.code(201).send(makePostedView(deleted));
+		}
+	);
+
+	app.delete<{ Params: { chatId: string; messageId: string } }>(
+		'/_control/chats/:chatId/messages/:messageId/deletion',
+		async (request, reply) => {
+			const { chatId, messageId } = request.params;
+			const restored = await chats.undoMessageDeletion(chatId, messageId);
+			if (restored === null) return reply.code(404).send({ error: 'Unknown chat or message' });
+			return makePostedView(restored);
+		}
+	);
+
+	app.post<{ Params: { chatId: string; messageId: string } }>(
 		'/_control/chats/:chatId/messages/:messageId/reactions',
 		async (request, reply) => {
 			const parsed = newReaction.safeParse(request.body);
