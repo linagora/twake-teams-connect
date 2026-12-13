@@ -263,6 +263,10 @@ Run on the development platform, bridge build `c831ede`, from 07:29 to 07:50 Par
 
 So a quote crosses both ways with `messageReference`, and a reply Graph sends for G keeps its quote only while the quoted message exists. `setReaction` takes an emoji by the emoji itself, refuses skin tones, flags, joined sequences and 😀, and reads a lone U+2764 as another emoji. The bridge already adds the presentation selector to a lone emoji that has a text presentation, on a reaction from Twake Chat as on one from Teams (`findEmoji`), so a ❤ without it goes to `setReaction` with it. One change follows for the bridge: put no reaction on a redacted event.
 
+### Result of the run of edits and deletions, 2026-12-13
+
+Run on the development platform, bridge build `6aee277`, from 19:13 to 19:20 Paris time (`docs/test-report.md`). M edited the text of one of M's messages in the 1:1 and of one in the group, in Teams on the web: each edit raised one `updated` notification, and the message read then held the new text. Each deletion raised one `deleted`, and each deletion undone one `updated`, after which the message read held its text again. So an edit raises `updated` (§A.5), and a deletion undone `deleted` then `updated`, as in R16.
+
 ## 11. Sources
 
 All sources read 2026-12-07 by HTTP GET (the archived pages through their archive URL). Learn and Support 'page' is `updated_at`; `ms.date` and visible dates are given when they differ. Code files are the files of the tag named, saved whole: the Synapse files from the tag's source archive, the Twake Chat files from the tag's raw files, the Dart SDK from its pub.dev archive; the blob URLs below are their addresses on GitHub.
