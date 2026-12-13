@@ -6,7 +6,7 @@ import type { GraphState, SimulatedGraph } from './graph.js';
 import type { MicrosoftState, SimulatedMicrosoft } from './microsoft.js';
 
 // Changes with the state's shape, so that a process never reads a file of another shape.
-const STATE_VERSION = 3;
+const STATE_VERSION = 4;
 
 export interface SimulatorParts {
 	readonly microsoft: SimulatedMicrosoft;

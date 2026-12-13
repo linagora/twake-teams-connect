@@ -31,7 +31,10 @@ export const messageMappings = pgTable(
 		relayedAt: timestamp('relayed_at', { withTimezone: true }).notNull().defaultNow(),
 		// When the portal room's events of a Teams message its writer deleted were redacted, so that
 		// they are redacted once; null for a message that shows.
-		redactedAt: timestamp('redacted_at', { withTimezone: true })
+		redactedAt: timestamp('redacted_at', { withTimezone: true }),
+		// The edit time Teams gave of the last edit the bridge handled of a Teams message it relayed,
+		// so that each edit is handled once; null before the first.
+		handledEditAt: timestamp('handled_edit_at', { withTimezone: true })
 	},
 	(table) => [primaryKey({ columns: [table.teamsChatId, table.teamsMessageId] })]
 );

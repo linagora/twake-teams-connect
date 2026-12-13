@@ -1,0 +1,1 @@
+ALTER TABLE "message_mappings" ADD COLUMN "handled_edit_at" timestamp with time zone;

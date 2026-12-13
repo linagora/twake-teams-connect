@@ -18,6 +18,25 @@ export type RoomEvent = z.infer<typeof roomEventSchema>;
 // What a room event carries, whoever sent it.
 export type EventContent = Pick<RoomEvent, 'type' | 'sender' | 'content' | 'redacts'>;
 
+// A room event as the homeserver serves it, with the content of the latest replacement it bundles,
+// or null: "servers should not replace the content with that of the replacement event", and give
+// "the most recent valid replacement event" under unsigned m.relations m.replace (Matrix
+// specification v1.19, Event replacements, read 2026-12-13).
+export type FetchedEvent = EventContent & {
+	readonly replacement: Readonly<Record<string, unknown>> | null;
+};
+
+// The text the room shows of a text message or an emote: its latest replacement's, or its own; null
+// for another event.
+export function findShownText(event: FetchedEvent): string | null {
+	const original = findMessageText(event);
+	if (original === null) return null;
+	const replaced = z
+		.object({ 'm.new_content': z.object({ body: z.string() }) })
+		.safeParse(event.replacement);
+	return replaced.success ? replaced.data['m.new_content'].body : original.text;
+}
+
 export interface RoomEventIds {
 	readonly roomId: string;
 	readonly eventId: string;

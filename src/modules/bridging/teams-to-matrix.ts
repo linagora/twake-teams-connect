@@ -1,6 +1,6 @@
 import { and, eq, or, sql } from 'drizzle-orm';
 
-import { isRedactedMessage } from '../../homeserver/events.js';
+import { findShownText, isRedactedMessage } from '../../homeserver/events.js';
 import {
 	makeFailureIds,
 	type HomeserverFailure,
@@ -13,6 +13,7 @@ import {
 	isSameTeamsUser,
 	type ChatMember,
 	type ChatMembers,
+	type ChatType,
 	type ImageContent,
 	type LinkAccess,
 	type MessageImage,
@@ -33,6 +34,7 @@ import {
 	findMappedDirection,
 	makeFileKey,
 	makeImageKey,
+	saveMessageEdit,
 	saveMessageRedaction,
 	type HandledImage,
 	type MappedMessage,
@@ -71,6 +73,9 @@ export const NOTIFICATION_OUTCOMES = [
 	'reactions',
 	// Its writer deleted in Teams a message the bridge relayed, which the portal room shows no more.
 	'deleted',
+	// Its writer edited in Teams the text of a message the bridge relayed, which the portal room
+	// shows anew.
+	'edited',
 	'duplicate',
 	'own_send',
 	'system_event',
@@ -199,7 +204,7 @@ type Decision =
 // update, presumably once the Teams client had uploaded it. An update shows the images and files
 // the message did not show yet; it shows a message the bridge never relayed only when Teams created
 // it lately, as an image alone may come. A message its writer deleted disappears from the portal
-// room. Edits of a message's text wait for #11.
+// room, and the text of one its writer edited is replaced there.
 //
 // A deletion is read as Teams serves the message, whatever the notification's change type: Graph
 // notified a deletion and its undoing deleted, then updated (run R16, 2026-12-13).
@@ -258,6 +263,15 @@ export async function bridgeNotifiedMessage(
 	}
 	const decision = await decide(deps, message, listed.value);
 	if (decision.kind === 'skip') return makeHandled(decision.outcome, ids);
+	// An edit of a message relayed already shows as a replacement of its text, before the images and
+	// files the message did not show yet, which cross as with any update: whether Teams marks as an
+	// edit the update that brings a pasted image is not known.
+	const { editedAt } = message;
+	const edit =
+		isRelayed && relayedEvents !== null && editedAt !== null && isNewEdit(editedAt, relayedEvents)
+			? await showEdit(deps, message, editedAt, relayedEvents, ids)
+			: null;
+	if (edit !== null && (edit.kind !== 'handled' || edit.outcome === 'failed')) return edit;
 	const handled =
 		redactedAt === null
 			? await fetchHandledImageKeys(deps.database, message.chatId, message.id)
@@ -273,6 +287,9 @@ export async function bridgeNotifiedMessage(
 	// Of a message relayed already, only its new images and files cross.
 	const text = isRelayed ? '' : computePlainText(message.body);
 	if (text === '' && images.length === 0 && files.length === 0) {
+		if (edit?.kind === 'handled' && edit.outcome === 'edited') {
+			return withReactions(deps, message, edit, true);
+		}
 		return isRelayed ? relayMappedReactions(deps, message, ids) : makeHandled('unsupported', ids);
 	}
 	// A reply answers the event of the first message it quotes that the bridge carried; a reply that
@@ -531,13 +548,20 @@ async function redactDeletedMessage(
 	if (relayedEvents.redactedAt === null) {
 		await saveMessageRedaction(deps.database, message.chatId, message.id);
 	}
-	const reader =
-		room.chatType === 'group' || message.sender === null
-			? null
-			: deps.ghosts.makeGhostUserId(message.sender.teamsUserId);
+	const reader = computeEventReader(deps, room.chatType, message.sender);
 	const correlationId = makeTeamsCorrelationId(message.chatId, message.id);
+	// The replacements of its text, an edit's new text included, go with it, and first: Synapse lists
+	// no replacement of a redacted event (probe on the black-box suite's Synapse, 2026-12-13), so a
+	// pass stopped after the text's redaction would leave them.
+	const listed = await deps.gateway.listReplacementIds(reader, room.roomId, firstEventId);
+	const firstIds = { ...roomIds, eventId: firstEventId };
+	if (!listed.ok && listed.failure.kind === 'transient') {
+		return handleHomeserverFailure(listed.failure, 'redaction', firstIds);
+	}
+	if (!listed.ok) deps.logger.warn(makeFailureIds(listed.failure, firstIds), 'edits not redacted');
+	const replacementIds = listed.ok ? listed.value : [];
 	let redacted = 0;
-	for (const eventId of relayedEvents.eventIds) {
+	for (const eventId of [...replacementIds, ...relayedEvents.eventIds]) {
 		const eventIds = { ...roomIds, eventId };
 		const read = await deps.gateway.fetchEvent(reader, room.roomId, eventId);
 		if (!read.ok && read.failure.kind === 'transient') {
@@ -576,6 +600,96 @@ async function redactDeletedMessage(
 		reactions: takenBack.changes,
 		ids: { ...roomIds, eventsRedacted: redacted, reactionsHidden }
 	};
+}
+
+// The room's ghost reads an event of a 1:1; the bridge bot reads one of a group, where the ghost of
+// the message's writer may be outside the room, as for a reaction.
+function computeEventReader(
+	deps: TeamsToMatrixDeps,
+	chatType: ChatType,
+	writer: TeamsUser | null
+): string | null {
+	return chatType === 'group' || writer === null
+		? null
+		: deps.ghosts.makeGhostUserId(writer.teamsUserId);
+}
+
+// An edit the bridge has not handled yet: Teams moves the time of the last edit at each one.
+function isNewEdit(editedAt: Date, relayedEvents: RelayedEvents): boolean {
+	const { handledEditAt } = relayedEvents;
+	return handledEditAt === null || handledEditAt.getTime() < editedAt.getTime();
+}
+
+// Why an edit changes nothing in the portal room.
+type EditSkipReason = 'text not shown' | 'text emptied' | 'text unchanged';
+
+// An edit of a Teams message's text shows in the portal room as a replacement of its text event,
+// sent by the ghost that posted it, once per time Teams says the message was edited. The text the
+// room shows, its latest replacement's or the event's own, tells an edit of the text from one that
+// left it as it was, as an edit of the images or files alone; that one changes nothing, as an edit
+// of a message whose text did not cross or that took all its text away: those are logged and
+// recorded as handled, and count unsupported unless something else crosses. A failure that may
+// pass later holds the notification back, whose replacement goes again with the same transaction
+// id; a refusal for good counts failed and is recorded as handled too, so that the message's later
+// updates, as its reactions, still cross.
+async function showEdit(
+	deps: TeamsToMatrixDeps,
+	message: TeamsMessage,
+	editedAt: Date,
+	relayedEvents: RelayedEvents,
+	ids: LogIds
+): Promise<Handling> {
+	const [eventId] = relayedEvents.eventIds;
+	const room = await fetchPortalRoom(deps.database, message.chatId);
+	if (room === null || eventId === undefined) return makeHandled('unsupported', ids);
+	const eventIds = { ...ids, roomId: room.roomId, eventId };
+	const reader = computeEventReader(deps, room.chatType, message.sender);
+	const read = await deps.gateway.fetchEvent(reader, room.roomId, eventId);
+	if (!read.ok) return handleEditFailure(deps, message, editedAt, read.failure, eventIds);
+	const text = computePlainText(message.body);
+	const shown = read.value.sender === deps.gateway.botUserId ? null : findShownText(read.value);
+	const reason = findEditSkipReason(shown, text);
+	if (reason !== null) {
+		deps.logger.info({ ...eventIds, reason }, 'edit not shown');
+		await saveMessageEdit(deps.database, message.chatId, message.id, editedAt);
+		return makeHandled('unsupported', eventIds);
+	}
+	// The replaced event's digest keeps the replacement apart from one of the same edit time sent to
+	// an event the message had before its deletion was undone.
+	const correlationId = makeTeamsCorrelationId(message.chatId, message.id);
+	const transactionId = `${correlationId}.edit.${computeDigest(eventId)}.${String(editedAt.getTime())}`;
+	const { sender } = read.value;
+	const sent = await deps.gateway.sendTextEdit(sender, room.roomId, eventId, text, transactionId);
+	if (!sent.ok) return handleEditFailure(deps, message, editedAt, sent.failure, eventIds);
+	await saveMessageEdit(deps.database, message.chatId, message.id, editedAt);
+	return {
+		kind: 'handled',
+		outcome: 'edited',
+		relayed: null,
+		images: [],
+		reactions: NO_REACTION_CHANGES,
+		ids: { ...eventIds, editEventId: sent.value }
+	};
+}
+
+function findEditSkipReason(shown: string | null, text: string): EditSkipReason | null {
+	if (shown === null) return 'text not shown';
+	if (text === '') return 'text emptied';
+	if (shown === text) return 'text unchanged';
+	return null;
+}
+
+async function handleEditFailure(
+	deps: TeamsToMatrixDeps,
+	message: TeamsMessage,
+	editedAt: Date,
+	failure: HomeserverFailure,
+	ids: LogIds
+): Promise<Handling> {
+	if (failure.kind !== 'transient') {
+		await saveMessageEdit(deps.database, message.chatId, message.id, editedAt);
+	}
+	return handleHomeserverFailure(failure, 'edit', ids);
 }
 
 // Keeps the portal room's reactions to a message the bridge carried in step with the ones Teams

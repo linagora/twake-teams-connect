@@ -261,6 +261,10 @@ export interface TeamsMessage {
 	// writer could undo the deletion (run R16, 2026-12-13,
 	// docs/research/2026-12-07-beyond-plain-text.md).
 	readonly deletedAt: Date | null;
+	// When its writer last edited it: "Timestamp when edits to the chat message were made"
+	// (chatMessage, updated 2026-08-05, read 2026-12-07); null when never edited. That a read then
+	// returns the new body is inferred (docs/research/2026-12-07-beyond-plain-text.md).
+	readonly editedAt: Date | null;
 }
 
 // A reaction to a message, as Graph lists it: its type, "Unicode characters, custom, and some

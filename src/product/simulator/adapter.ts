@@ -428,8 +428,18 @@ function toListedMessages(
 }
 
 function normalizeMessage(message: SimulatedMessage): TeamsMessage {
-	const { id, chatId, from, body, attachments, reactions, eventDetail, createdAt, deletedAt } =
-		message;
+	const {
+		id,
+		chatId,
+		from,
+		body,
+		attachments,
+		reactions,
+		eventDetail,
+		createdAt,
+		deletedAt,
+		lastEditedAt
+	} = message;
 	return {
 		id,
 		chatId,
@@ -445,7 +455,8 @@ function normalizeMessage(message: SimulatedMessage): TeamsMessage {
 			createdAt: reactedAt
 		})),
 		createdAt,
-		deletedAt
+		deletedAt,
+		editedAt: lastEditedAt
 	};
 }
 

@@ -3,7 +3,7 @@ import { z } from 'zod';
 
 import type { Config } from '../config.js';
 import { summarizeError, type LogIds } from '../infra/errors.js';
-import { roomEventSchema, type EventContent } from './events.js';
+import { roomEventSchema, type EventContent, type FetchedEvent } from './events.js';
 import { makeRegistration } from './registration.js';
 
 const REQUEST_TIMEOUT_MS = 15_000;
@@ -76,14 +76,30 @@ const contentUploaded = z
 const mediaConfig = z
 	.object({ 'm.upload.size': z.number().int().nonnegative().nullish() })
 	.transform((answer) => answer['m.upload.size'] ?? null);
-const eventFetched = roomEventSchema.pick({
-	type: true,
-	sender: true,
-	content: true,
-	redacts: true
-});
-// A page of the relations endpoint, and a reaction among its events: who set it, and its key.
+// A bundled replacement without its content, as a homeserver that bundles a summary of it would
+// give, reads as none rather than failing the read of the event.
+const eventFetched = roomEventSchema
+	.pick({ type: true, sender: true, content: true, redacts: true })
+	.extend({
+		unsigned: z
+			.object({
+				'm.relations': z
+					.object({
+						'm.replace': z.object({ content: z.record(z.string(), z.unknown()) }).optional()
+					})
+					.optional()
+			})
+			.optional()
+			.catch(undefined)
+	})
+	.transform(({ unsigned, ...event }): FetchedEvent => ({
+		...event,
+		replacement: unsigned?.['m.relations']?.['m.replace']?.content ?? null
+	}));
+// A page of the relations endpoint, an event among its events, and a reaction: who set it, and its
+// key.
 const relationsPage = z.object({ chunk: z.array(z.unknown()) });
+const relatedEvent = z.object({ event_id: z.string() });
 const annotation = z.object({
 	event_id: z.string(),
 	sender: z.string(),
@@ -141,6 +157,17 @@ export interface HomeserverGateway {
 	createGroupRoom(name: string, inviteeUserIds: readonly string[]): Promise<HomeserverIdResult>;
 	// The ghost joins a room it is invited to, or is in already.
 	joinRoomAsGhost(ghostUserId: string, roomId: string): Promise<HomeserverCallResult>;
+	// A replacement of the ghost's own text message with a new text; its event id. It names the
+	// message it replaces, never a replacement, with the same sender and type (Event replacements,
+	// v1.19, read 2026-12-13); its body, a star before the text as the specification's examples
+	// show, is the fallback a client that does not apply it shows.
+	sendTextEdit(
+		ghostUserId: string,
+		roomId: string,
+		eventId: string,
+		text: string,
+		matrixTransactionId: string
+	): Promise<HomeserverIdResult>;
 	// A text message the ghost sends, in reply to an event or to none; its event id.
 	sendText(
 		ghostUserId: string,
@@ -185,6 +212,14 @@ export interface HomeserverGateway {
 		key: string,
 		matrixTransactionId: string
 	): Promise<HomeserverIdResult>;
+	// The replacements of an event of the room, read as the ghost or as the bridge bot for null: a
+	// redaction of the event leaves them, "the subsequent edits are not actually redacted
+	// themselves" (Matrix specification v1.19, Event replacements, read 2026-12-13).
+	listReplacementIds(
+		ghostUserId: string | null,
+		roomId: string,
+		eventId: string
+	): Promise<HomeserverResult<readonly string[]>>;
 	// The event of the ghost's reaction with the key to an event of the room, or null for none.
 	findReactionEvent(
 		ghostUserId: string,
@@ -205,7 +240,7 @@ export interface HomeserverGateway {
 		ghostUserId: string | null,
 		roomId: string,
 		eventId: string
-	): Promise<HomeserverResult<EventContent>>;
+	): Promise<HomeserverResult<FetchedEvent>>;
 	isTokenAccepted(): Promise<boolean>;
 }
 
@@ -228,9 +263,19 @@ export function makeHomeserverGateway(config: Config): HomeserverGateway {
 	const bot = appservice.botClient;
 
 	// A call that names a ghost is made in the ghost's name, with the application service's token.
+	// The SDK replaces a path's query string with the query it is given: the path's own parameters,
+	// as a page's limit, join the ghost's user_id there.
 	const request = async (homeserverRequest: HomeserverRequest): Promise<HomeserverAnswer> => {
-		const { method, path, body, ghostUserId } = homeserverRequest;
-		const query = ghostUserId === null ? null : { user_id: ghostUserId };
+		const { method, body, ghostUserId } = homeserverRequest;
+		const queryStart = homeserverRequest.path.indexOf('?');
+		const path =
+			queryStart === -1 ? homeserverRequest.path : homeserverRequest.path.slice(0, queryStart);
+		const params: Record<string, string> =
+			queryStart === -1
+				? {}
+				: Object.fromEntries(new URLSearchParams(homeserverRequest.path.slice(queryStart + 1)));
+		if (ghostUserId !== null) params['user_id'] = ghostUserId;
+		const query = Object.keys(params).length === 0 ? null : params;
 		try {
 			const answer: unknown = await bot.doRequest(method, path, query, body, REQUEST_TIMEOUT_MS);
 			return { ok: true, answer };
@@ -354,6 +399,21 @@ export function makeHomeserverGateway(config: Config): HomeserverGateway {
 				roomCreated
 			),
 		joinRoomAsGhost: (ghostUserId, roomId) => call('POST', `${room(roomId)}/join`, {}, ghostUserId),
+		sendTextEdit: (ghostUserId, roomId, eventId, text, matrixTransactionId) =>
+			requestParsed(
+				{
+					method: 'PUT',
+					path: send(roomId, matrixTransactionId),
+					body: {
+						msgtype: 'm.text',
+						body: `* ${text}`,
+						'm.new_content': { msgtype: 'm.text', body: text },
+						'm.relates_to': { rel_type: 'm.replace', event_id: eventId }
+					},
+					ghostUserId
+				},
+				eventSent
+			),
 		sendText: (ghostUserId, roomId, text, matrixTransactionId, inReplyTo) =>
 			requestParsed(
 				{
@@ -461,6 +521,23 @@ export function makeHomeserverGateway(config: Config): HomeserverGateway {
 				},
 				eventSent
 			),
+		// A message's few edits fit the first page of the relations endpoint.
+		listReplacementIds: async (ghostUserId, roomId, eventId) => {
+			const listed = await request({
+				method: 'GET',
+				path: `/_matrix/client/v1/rooms/${encodeURIComponent(roomId)}/relations/${encodeURIComponent(eventId)}/m.replace?limit=100`,
+				body: null,
+				ghostUserId
+			});
+			if (!listed.ok) return listed;
+			const page = relationsPage.safeParse(listed.answer);
+			if (!page.success) return { ok: false, failure: UNEXPECTED_ANSWER };
+			const replacementIds = page.data.chunk.flatMap((raw) => {
+				const event = relatedEvent.safeParse(raw);
+				return event.success ? [event.data.event_id] : [];
+			});
+			return { ok: true, value: replacementIds };
+		},
 		// The annotations of an event, as the relations endpoint lists them (Matrix specification
 		// v1.19, Relationships, read 2026-12-07): a 1:1's few reactions fit its first page.
 		findReactionEvent: async (ghostUserId, roomId, eventId, key) => {
