@@ -23,6 +23,7 @@ import { makeNotificationUrls, registerNotificationRoutes } from './modules/inbo
 import { makeInboxWorker } from './modules/inbox/worker.js';
 import { makeAllowlist } from './modules/link/allowlist.js';
 import { makeLinkCommands } from './modules/link/commands.js';
+import { fetchLinkCounts } from './modules/link/counts.js';
 import { makeRedirectUri, registerSignInRoutes } from './modules/link/sign-in.js';
 import { deleteEndedSubscriptions } from './modules/subscription/calls.js';
 import { makeSendQueueHandler } from './modules/send-queue/handlers.js';
@@ -119,6 +120,17 @@ async function start(config: Config, logger: Logger): Promise<void> {
 		help: 'Messages waiting in the send queue, read at each scrape',
 		labelNames: [],
 		read: async () => [{ labels: {}, value: await countWaitingMessages(database) }],
+		logger
+	});
+	registerReadGauge(metrics.registry, {
+		name: 'teams_connect_links',
+		help: 'Links, by state (active, broken) and kind (guest, licensed), read at each scrape',
+		labelNames: ['state', 'kind'],
+		read: async () =>
+			(await fetchLinkCounts(database)).map(({ state, kind, count }) => ({
+				labels: { state, kind },
+				value: count
+			})),
 		logger
 	});
 	// A homeserver transaction or a link may leave work for each of these workers.

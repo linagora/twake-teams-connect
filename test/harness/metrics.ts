@@ -13,6 +13,15 @@ export async function fetchMessageCount(
 	return (await fetchMetric(metricsUrl, 'teams_connect_messages_total', labels)) ?? 0;
 }
 
+// How many links the bridge counts in this state and of this kind.
+export async function fetchLinkCount(
+	metricsUrl: string,
+	state: string,
+	kind: string
+): Promise<number> {
+	return (await fetchMetric(metricsUrl, 'teams_connect_links', { state, kind })) ?? 0;
+}
+
 // The value of a Prometheus sample from the bridge's metrics, with these labels among its own, or
 // null when the bridge has no such sample yet.
 export async function fetchMetric(
