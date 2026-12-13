@@ -1,16 +1,19 @@
-import { and, eq, isNull } from 'drizzle-orm';
+import { and, eq, inArray, isNull } from 'drizzle-orm';
 
 import {
 	makeFailureIds,
+	type HomeserverCallResult,
 	type HomeserverFailure,
 	type HomeserverGateway,
 	type HomeserverIdResult,
-	type HomeserverResult
+	type HomeserverResult,
+	type RoomMembership
 } from '../../homeserver/gateway.js';
 import type { Database, DatabaseHandle, DatabaseTransaction } from '../../infra/db.js';
 import type { LogIds } from '../../infra/errors.js';
 import type { Logger } from '../../infra/logger.js';
 import type { ChatMember, ChatType } from '../../product/port.js';
+import { links } from '../link/schema.js';
 import type { BridgeBotRooms } from './bot-rooms.js';
 import type { Ghost, GhostDirectory } from './ghosts.js';
 import { portalRooms } from './schema.js';
@@ -123,7 +126,9 @@ export interface GroupChat {
 // with the ghost of each Teams user without a link in it, each under their name in the room, and
 // each linked internal user invited (#14). The bot, which created it, posts its notices there. The
 // sender's ghost is made to join and given its name in the room each time, which this process does
-// once per room: a ghost a failure kept out at creation joins with its first message.
+// once per room: a ghost a failure kept out at creation joins with its first message. An existing
+// room follows the chat's members when the message brings someone this process did not make the
+// room hold, as a Teams user added to the chat or an internal user who linked since (#16).
 export async function ensureGroupPortalRoom(
 	deps: PortalRoomDeps,
 	group: GroupChat,
@@ -141,6 +146,10 @@ export async function ensureGroupPortalRoom(
 			: { ok: true as const, roomId: existing };
 	if (!room.ok) return room;
 	const { roomId } = room;
+	if (existing !== null && !deps.botRooms.hasMembers(roomId, computeGroupMemberIds(deps, group))) {
+		const followed = await followGroupMembers(deps, roomId, group, ids);
+		if (!followed.ok) return { ok: false, step: 'room', failure: followed.failure };
+	}
 	const joined = await deps.ghosts.ensureJoined(ghost, roomId);
 	if (!joined.ok) return { ok: false, step: 'room', failure: joined.failure };
 	await nameGhostInRoom(deps, ghost, { ...ids, roomId });
@@ -185,7 +194,160 @@ async function createGroupPortalRoom(
 			deps.logger.warn(makeFailureIds(joined.failure, roomIds), 'ghost not in portal room');
 		}
 	}
+	deps.botRooms.rememberMembers(created.value, computeGroupMemberIds(deps, group));
 	return { ok: true, roomId: created.value };
+}
+
+// What the room did to follow the chat's members.
+export interface FollowedMembers {
+	readonly ghostsJoined: number;
+	readonly ghostsLeft: number;
+	readonly usersInvited: number;
+	readonly usersRemoved: number;
+}
+
+// A group's portal room follows the chat's members (#16), as the room's members, read as the bridge
+// bot, show them: the ghost of each Teams user without a link joins, the bot inviting it first; each
+// linked internal user is invited, unless they left the room themselves, whom #73 leaves to the
+// chat command; a ghost the chat no longer holds a Teams user for leaves; and an internal user with
+// a link whose Teams account the chat no longer lists is removed by the bot, while one without a
+// link, as after unlink, stays. A failure the homeserver may not meet again holds the room back,
+// and the caller's next attempt follows the members again; one for good, the room's members unread
+// included, is logged and leaves the others to follow.
+export async function followGroupMembers(
+	deps: PortalRoomDeps,
+	roomId: string,
+	group: Pick<GroupChat, 'unlinked' | 'linkedUserIds'>,
+	ids: LogIds
+): Promise<HomeserverResult<FollowedMembers>> {
+	const roomIds = { ...ids, roomId };
+	const listed = await deps.gateway.listRoomMembers(roomId);
+	if (!listed.ok) {
+		if (listed.failure.kind === 'transient') return listed;
+		deps.logger.warn(makeFailureIds(listed.failure, roomIds), 'room members not read');
+		deps.botRooms.rememberMembers(roomId, computeGroupMemberIds(deps, group));
+		return { ok: true, value: NOTHING_FOLLOWED };
+	}
+	const members = new Map(listed.value.map((member) => [member.userId, member]));
+	const memberships = new Map(listed.value.map(({ userId, membership }) => [userId, membership]));
+	const isInRoom = (userId: string): boolean => isJoinedOrInvited(memberships.get(userId));
+	let ghostsJoined = 0;
+	let ghostsLeft = 0;
+	let usersInvited = 0;
+	let usersRemoved = 0;
+	const ghostIds = new Set<string>();
+	for (const member of group.unlinked) {
+		const ensured = await ensureNamedGhost(deps, member, ids);
+		if (!ensured.ok) {
+			if (ensured.failure.kind === 'transient') return ensured;
+			deps.logger.warn(makeFailureIds(ensured.failure, roomIds), 'ghost not in portal room');
+			continue;
+		}
+		const ghost = ensured.value;
+		ghostIds.add(ghost.userId);
+		if (memberships.get(ghost.userId) !== 'join') {
+			const joined = await inviteAndJoin(deps, roomId, ghost, isInRoom(ghost.userId));
+			if (!joined.ok && joined.failure.kind === 'transient') return joined;
+			if (!joined.ok) {
+				deps.logger.warn(makeFailureIds(joined.failure, roomIds), 'ghost not in portal room');
+				continue;
+			}
+			ghostsJoined += 1;
+		}
+		await nameGhostInRoom(deps, ghost, roomIds);
+	}
+	const linkedUserIds = new Set(group.linkedUserIds);
+	for (const userId of linkedUserIds) {
+		if (isInRoom(userId) || hasLeftThemselves(members.get(userId))) continue;
+		const invited = await deps.gateway.inviteToRoom(roomId, userId);
+		if (!invited.ok && invited.failure.kind === 'transient') return invited;
+		if (invited.ok) usersInvited += 1;
+		else deps.logger.warn(makeFailureIds(invited.failure, roomIds), 'user not invited');
+	}
+	const others = [...memberships].flatMap(([userId, membership]) =>
+		isJoinedOrInvited(membership) &&
+		userId !== deps.gateway.botUserId &&
+		!ghostIds.has(userId) &&
+		!linkedUserIds.has(userId)
+			? [userId]
+			: []
+	);
+	const withLinks = await fetchUsersWithLinks(
+		deps.database,
+		others.filter((userId) => !deps.gateway.isBridgeUser(userId))
+	);
+	for (const userId of others) {
+		const isGhost = deps.gateway.isBridgeUser(userId);
+		if (!isGhost && !withLinks.has(userId)) continue;
+		const removal = isGhost
+			? await deps.ghosts.leave(userId, roomId)
+			: await deps.gateway.kickFromRoom(roomId, userId);
+		if (!removal.ok && removal.failure.kind === 'transient') return removal;
+		if (!removal.ok) {
+			deps.logger.warn(makeFailureIds(removal.failure, roomIds), 'member not removed');
+		} else if (isGhost) ghostsLeft += 1;
+		else usersRemoved += 1;
+	}
+	deps.botRooms.rememberMembers(roomId, [...ghostIds, ...linkedUserIds]);
+	return { ok: true, value: { ghostsJoined, ghostsLeft, usersInvited, usersRemoved } };
+}
+
+// The bot invites a ghost the room holds no invite for, then the ghost joins.
+async function inviteAndJoin(
+	deps: PortalRoomDeps,
+	roomId: string,
+	ghost: Ghost,
+	isInvited: boolean
+): Promise<HomeserverCallResult> {
+	if (!isInvited) {
+		const invited = await deps.gateway.inviteToRoom(roomId, ghost.userId);
+		if (!invited.ok) return invited;
+	}
+	return deps.ghosts.rejoin(ghost, roomId);
+}
+
+const NOTHING_FOLLOWED: FollowedMembers = {
+	ghostsJoined: 0,
+	ghostsLeft: 0,
+	usersInvited: 0,
+	usersRemoved: 0
+};
+
+// A member in the room, or invited to it, as its member event's membership tells; one who left,
+// was banned or knocks is neither.
+function isJoinedOrInvited(membership: string | undefined): boolean {
+	return membership === 'join' || membership === 'invite';
+}
+
+// A member who left the room, or declined its invite, by themselves rather than removed by the
+// bridge bot.
+function hasLeftThemselves(member: RoomMembership | undefined): boolean {
+	return member?.membership === 'leave' && member.setBy === member.userId;
+}
+
+// The Matrix users among those given who have a link, in any tenant.
+async function fetchUsersWithLinks(
+	database: DatabaseHandle,
+	userIds: readonly string[]
+): Promise<ReadonlySet<string>> {
+	if (userIds.length === 0) return new Set();
+	const linked = await database.db
+		.selectDistinct({ matrixUserId: links.matrixUserId })
+		.from(links)
+		.where(inArray(links.matrixUserId, [...userIds]));
+	return new Set(linked.map(({ matrixUserId }) => matrixUserId));
+}
+
+// The Matrix users a group's portal room holds besides the bridge bot: the ghosts of its Teams
+// users without a link, and its linked internal users.
+function computeGroupMemberIds(
+	deps: PortalRoomDeps,
+	group: Pick<GroupChat, 'unlinked' | 'linkedUserIds'>
+): string[] {
+	return [
+		...group.unlinked.map(({ teamsUserId }) => deps.ghosts.makeGhostUserId(teamsUserId)),
+		...group.linkedUserIds
+	];
 }
 
 // The Teams user's ghost, registered and named after them, the homeserver's refusal of the name

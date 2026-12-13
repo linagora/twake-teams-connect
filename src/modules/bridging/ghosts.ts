@@ -83,21 +83,39 @@ export class GhostDirectory {
 	}
 
 	// Has the ghost join a room it was invited to, unless this process already saw it join. A
-	// Teams user added to a group chat after its portal room was created was never invited to it:
-	// later slices of #14 follow the chat's members.
+	// Teams user added to a group chat after its portal room was created is invited by the bridge
+	// bot first, when the room follows the chat's members (#16).
 	async ensureJoined(ghost: Ghost, roomId: string): Promise<HomeserverCallResult> {
-		const key = makeRoomKey(ghost, roomId);
+		const key = makeRoomKey(ghost.userId, roomId);
 		if (this.#joined.has(key)) return { ok: true };
 		const joined = await this.#gateway.joinRoomAsGhost(ghost.userId, roomId);
 		if (joined.ok) this.#joined.add(key);
 		return joined;
 	}
 
+	// Has the ghost join a room the room's members show it out of, whatever this process saw.
+	async rejoin(ghost: Ghost, roomId: string): Promise<HomeserverCallResult> {
+		this.#joined.delete(makeRoomKey(ghost.userId, roomId));
+		return this.ensureJoined(ghost, roomId);
+	}
+
+	// Has the ghost leave a room, as when its Teams user left the chat: a later join makes it join
+	// again and take its name there anew, since its member event then holds none.
+	async leave(ghostUserId: string, roomId: string): Promise<HomeserverCallResult> {
+		const left = await this.#gateway.leaveRoomAsGhost(ghostUserId, roomId);
+		if (left.ok) {
+			const key = makeRoomKey(ghostUserId, roomId);
+			this.#joined.delete(key);
+			this.#roomNames.delete(key);
+		}
+		return left;
+	}
+
 	// Gives the ghost its display name in the room, unless this process already did under that
 	// name, or already met a permanent failure, which every later call would meet too; after a
 	// transient failure, the next call tries again. Only the ghost changes its own member event.
 	async ensureRoomName(ghost: Ghost, roomId: string): Promise<HomeserverCallResult> {
-		const key = makeRoomKey(ghost, roomId);
+		const key = makeRoomKey(ghost.userId, roomId);
 		if (this.#roomNames.get(key) === ghost.displayName) return { ok: true };
 		const named = await this.#gateway.ensureGhostRoomName(ghost.userId, roomId, ghost.displayName);
 		if (named.ok || named.failure.kind === 'permanent') this.#roomNames.set(key, ghost.displayName);
@@ -106,6 +124,6 @@ export class GhostDirectory {
 }
 
 // The key of a ghost in a room, by room id and ghost id.
-function makeRoomKey(ghost: Ghost, roomId: string): string {
-	return `${roomId} ${ghost.userId}`;
+function makeRoomKey(ghostUserId: string, roomId: string): string {
+	return `${roomId} ${ghostUserId}`;
 }

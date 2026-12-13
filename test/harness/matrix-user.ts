@@ -219,6 +219,10 @@ export class TestMatrixUser {
 		return sentEvent.parse(await this.#request('PUT', path, {})).event_id;
 	}
 
+	async leaveRoom(roomId: string): Promise<void> {
+		await this.#request('POST', `/rooms/${encodeURIComponent(roomId)}/leave`, {});
+	}
+
 	async inviteUser(roomId: string, userId: string): Promise<void> {
 		await this.#request('POST', `/rooms/${encodeURIComponent(roomId)}/invite`, { user_id: userId });
 	}

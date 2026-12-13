@@ -440,6 +440,37 @@ export class SimulatedChats {
 		return this.#post(chat, null, hostNothing(SYSTEM_EVENT_BODY), eventDetail);
 	}
 
+	// Someone adds members to a group chat, or removes them: Teams posts a system event of
+	// membersAddedEventMessageDetail or membersDeletedEventMessageDetail (eventMessageDetail,
+	// updated 2024-11-21, read 2026-12-13), which the chat's members after the change are notified
+	// of. Null for a 1:1, an unknown user, a member added twice, a stranger removed, or members
+	// added and removed at once, which two events tell.
+	async changeMembers(
+		chatId: string,
+		change: { readonly added: readonly string[]; readonly removed: readonly string[] }
+	): Promise<PostedMessage | null> {
+		const chat = this.#chats.get(chatId);
+		const { added, removed } = change;
+		if (
+			chat?.chatType !== 'group' ||
+			added.length > 0 === removed.length > 0 ||
+			added.some(
+				(id) => chat.memberIds.includes(id) || this.#microsoft.findUserById(id) === null
+			) ||
+			removed.some((id) => !chat.memberIds.includes(id))
+		) {
+			return null;
+		}
+		const changed = {
+			...chat,
+			memberIds: [...chat.memberIds.filter((id) => !removed.includes(id)), ...added]
+		};
+		this.#chats.set(chatId, changed);
+		const eventDetail =
+			added.length > 0 ? 'membersAddedEventMessageDetail' : 'membersDeletedEventMessageDetail';
+		return this.#post(changed, null, hostNothing(SYSTEM_EVENT_BODY), eventDetail);
+	}
+
 	// The chats the user is a member of, for tests to find a chat the bridge created.
 	listChatsOf(userId: string): readonly SimulatedChat[] {
 		return [...this.#chats.values()].filter((chat) => chat.memberIds.includes(userId));

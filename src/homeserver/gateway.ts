@@ -112,6 +112,23 @@ const memberContent = z
 
 type MemberContent = z.infer<typeof memberContent>;
 
+// A room's member events, as the members endpoint lists them: each one's user and membership; an
+// event of another shape is left out.
+const membersPage = z.object({ chunk: z.array(z.unknown()) });
+const memberEvent = z.object({
+	state_key: z.string(),
+	sender: z.string(),
+	content: z.object({ membership: z.string() })
+});
+
+// A room member, by the membership its member event gives, join, invite, leave, ban or knock, and
+// who set it: a member who left sets their own, and one removed has it set by whoever removed them.
+export interface RoomMembership {
+	readonly userId: string;
+	readonly membership: string;
+	readonly setBy: string;
+}
+
 // The homeserver answered, but without the id the specification gives: the same call would get the
 // same answer.
 const UNEXPECTED_ANSWER: HomeserverFailure = { kind: 'permanent', status: null, errcode: null };
@@ -160,6 +177,14 @@ export interface HomeserverGateway {
 	createGroupRoom(name: string, inviteeUserIds: readonly string[]): Promise<HomeserverIdResult>;
 	// The ghost joins a room it is invited to, or is in already.
 	joinRoomAsGhost(ghostUserId: string, roomId: string): Promise<HomeserverCallResult>;
+	// The ghost leaves a room it is in.
+	leaveRoomAsGhost(ghostUserId: string, roomId: string): Promise<HomeserverCallResult>;
+	// The bridge bot invites the user to a room it created, or removes them from it: in a group's
+	// portal room, only the bot invites, at power level 100 (#14).
+	inviteToRoom(roomId: string, userId: string): Promise<HomeserverCallResult>;
+	kickFromRoom(roomId: string, userId: string): Promise<HomeserverCallResult>;
+	// The room's members, read as the bridge bot, which must be in the room.
+	listRoomMembers(roomId: string): Promise<HomeserverResult<readonly RoomMembership[]>>;
 	// A replacement of the ghost's own text message with a new text; its event id. It names the
 	// message it replaces, never a replacement, with the same sender and type (Event replacements,
 	// v1.19, read 2026-12-13); its body, a star before the text as the specification's examples
@@ -413,6 +438,34 @@ export function makeHomeserverGateway(config: Config): HomeserverGateway {
 				roomCreated
 			),
 		joinRoomAsGhost: (ghostUserId, roomId) => call('POST', `${room(roomId)}/join`, {}, ghostUserId),
+		leaveRoomAsGhost: (ghostUserId, roomId) =>
+			call('POST', `${room(roomId)}/leave`, {}, ghostUserId),
+		inviteToRoom: (roomId, userId) => call('POST', `${room(roomId)}/invite`, { user_id: userId }),
+		kickFromRoom: (roomId, userId) => call('POST', `${room(roomId)}/kick`, { user_id: userId }),
+		listRoomMembers: async (roomId) => {
+			const listed = await request({
+				method: 'GET',
+				path: `${room(roomId)}/members`,
+				body: null,
+				ghostUserId: null
+			});
+			if (!listed.ok) return listed;
+			const page = membersPage.safeParse(listed.answer);
+			if (!page.success) return { ok: false, failure: UNEXPECTED_ANSWER };
+			const members = page.data.chunk.flatMap((raw): RoomMembership[] => {
+				const event = memberEvent.safeParse(raw);
+				return event.success
+					? [
+							{
+								userId: event.data.state_key,
+								membership: event.data.content.membership,
+								setBy: event.data.sender
+							}
+						]
+					: [];
+			});
+			return { ok: true, value: members };
+		},
 		sendTextEdit: (ghostUserId, roomId, eventId, text, matrixTransactionId) =>
 			requestParsed(
 				{

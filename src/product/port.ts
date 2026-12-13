@@ -248,6 +248,8 @@ export interface TeamsMessage {
 	readonly chatId: string;
 	readonly sender: TeamsUser | null;
 	readonly isSystemEvent: boolean;
+	// Whether it is a system event that reports members added to the chat or removed from it (#16).
+	readonly isMemberChange: boolean;
 	readonly body: MessageBody;
 	readonly images: readonly MessageImage[];
 	readonly files: readonly MessageFile[];
@@ -265,6 +267,24 @@ export interface TeamsMessage {
 	// (chatMessage, updated 2026-08-05, read 2026-12-07); null when never edited. That a read then
 	// returns the new body is inferred (docs/research/2026-12-07-beyond-plain-text.md).
 	readonly editedAt: Date | null;
+}
+
+// The system events that report members added to a chat or removed from it, by the type of their
+// eventDetail: "This message is generated when members are added to a chat, a channel, or a team",
+// and "when members are removed from" one (eventMessageDetail and its member types, updated
+// 2024-11-21, read 2026-12-13). The feasibility study's run saw the first one at a chat's creation
+// (§8.4). A meeting's chat, whose members join or leave it, is no chat the bridge carries.
+export const MEMBER_CHANGE_EVENT_DETAILS = [
+	'membersAddedEventMessageDetail',
+	'membersDeletedEventMessageDetail'
+] as const;
+
+// Whether an eventDetail's type, with or without Graph's namespace before it, reports a change of
+// members; a type that is no string reports none.
+export function isMemberChangeEventDetail(eventDetailType: unknown): boolean {
+	if (typeof eventDetailType !== 'string') return false;
+	const name = eventDetailType.replace(/^#microsoft\.graph\./, '');
+	return (MEMBER_CHANGE_EVENT_DETAILS as readonly string[]).includes(name);
 }
 
 // A reaction to a message, as Graph lists it: its type, "Unicode characters, custom, and some

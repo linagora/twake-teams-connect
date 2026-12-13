@@ -24,12 +24,15 @@ None: the bridge publishes no event on a message broker.
 
 ## Calls to the homeserver
 
-The bridge calls the Client-Server API with the registration's `as_token`, as the bridge bot or as a ghost. The bridge bot's calls, but the readiness check's, go through the homeserver outbox.
+The bridge calls the Client-Server API with the registration's `as_token`, as the bridge bot or as a ghost. The bridge bot's calls, but the readiness check's and those a group's portal room makes to follow the chat's members, which the inbox worker makes itself under the notification or the message that brings them, go through the homeserver outbox.
 
 | Call | When |
 | --- | --- |
 | `POST /_matrix/client/v3/rooms/{roomId}/join` | The bridge bot accepts an invite to a direct chat |
 | `POST /_matrix/client/v3/rooms/{roomId}/leave` | The bridge bot declines any other invite |
+| `GET /_matrix/client/v3/rooms/{roomId}/members` | A group's portal room follows the chat's members: after a system event that reports members added or removed, and with a message that brings someone the process did not make the room hold (#16) |
+| `POST /_matrix/client/v3/rooms/{roomId}/invite` | Right after, for the ghost of a Teams user without a link the room does not hold, which then joins, and for a linked internal user it does not hold |
+| `POST /_matrix/client/v3/rooms/{roomId}/kick` | Right after, for an internal user the room holds whose Teams account the chat no longer lists |
 | `PUT /_matrix/client/v3/rooms/{roomId}/send/m.room.message/{txnId}` with msgtype `m.notice` | The bridge bot answers, confirms a link or tells of its limits, with the Matrix transaction id of the outbox entry |
 | `GET /_matrix/client/v3/account/whoami` | Each readiness check: the homeserver must accept the bridge's token |
 | `POST /_matrix/client/v3/register` with type `m.login.application_service`, `inhibit_login` and the bridge bot's localpart | The readiness checks, until the homeserver has accepted it once; `M_USER_IN_USE` means the bot exists |
@@ -43,6 +46,7 @@ The inbox worker, the send queue and the chat request worker make the ghosts' ca
 | `POST /_matrix/client/v3/createRoom` with the `private_chat` preset, `is_direct`, the ghost's display name as `name` and the linked internal user invited | The first message relayed from a 1:1 Teams chat, or the chat request that opens it, whichever comes first |
 | `GET /_matrix/client/v3/rooms/{roomId}/state/m.room.member/{ghostId}` | The first message a process relays into a portal room, or the first chat request it answers with it, under a given display name, and the next one after a transient failure: the ghost's member event in that room |
 | `PUT /_matrix/client/v3/rooms/{roomId}/state/m.room.member/{ghostId}` with the member event's content, its membership included, and the ghost's display name | Right after, when the member event shows another name. A failure is logged, and the relay goes on |
+| `POST /_matrix/client/v3/rooms/{roomId}/leave` | A ghost leaves a group's portal room whose chat no longer holds its Teams user, as the room follows the chat's members |
 | `PUT /_matrix/client/v3/rooms/{roomId}/send/m.room.message/{txnId}` with msgtype `m.text` | Each relayed message, as plain text, with a Matrix transaction id derived from the Teams chat and message |
 | The same sends, and the bridge bot's notices about a message, with `?ts={created}` | A message of the history a portal room opens with, its events carrying its Teams creation time as their `origin_server_ts` |
 | `GET /_matrix/client/v1/media/config`, as the bridge bot | A Teams message attaches files the bridge has not handled yet: their reads stop at its `m.upload.size`, 50 MiB when it names none, and at 100 MiB. While the homeserver does not answer, the message waits |

@@ -73,6 +73,10 @@ function toAttachedFiles(files: readonly z.infer<typeof attachedFile>[]): Attach
 	return files.map(({ base64, ...file }) => ({ ...file, bytes: Buffer.from(base64, 'base64') }));
 }
 const systemEvent = z.object({ eventDetail: z.string().min(1) });
+const memberChange = z.object({
+	added: z.array(z.string().min(1)).default([]),
+	removed: z.array(z.string().min(1)).default([])
+});
 const messageEdit = z.object({ html: z.string() });
 const newReaction = z.object({ from: z.string().min(1), reactionType: z.string().min(1) });
 const health = z.object({ healthy: z.boolean() });
@@ -397,6 +401,22 @@ export function makeSimulatorServer(
 			if (!parsed.success) return reply.code(400).send({ error: 'Expected an event detail' });
 			const posted = await chats.postSystemEvent(request.params.chatId, parsed.data.eventDetail);
 			if (posted === null) return reply.code(404).send({ error: 'Unknown chat' });
+			return reply.code(201).send(makePostedView(posted));
+		}
+	);
+
+	app.post<{ Params: { chatId: string } }>(
+		'/_control/chats/:chatId/members',
+		async (request, reply) => {
+			const parsed = memberChange.safeParse(request.body);
+			if (!parsed.success)
+				return reply.code(400).send({ error: 'Expected members added or removed' });
+			const posted = await chats.changeMembers(request.params.chatId, parsed.data);
+			if (posted === null) {
+				return reply
+					.code(400)
+					.send({ error: 'Not a group chat, or members unknown, already in it, or not in it' });
+			}
 			return reply.code(201).send(makePostedView(posted));
 		}
 	);
