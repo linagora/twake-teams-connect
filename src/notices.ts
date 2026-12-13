@@ -52,10 +52,15 @@ const noticeSchema = z.discriminatedUnion('kind', [
 	z.object({ kind: z.literal('chatOpened'), email: z.string() }),
 	z.object({ kind: z.literal('chatUnsupported'), email: z.string() }),
 	z.object({ kind: z.literal('chatFailed'), email: z.string() }),
+	z.object({ kind: z.literal('chatLinkBroken'), email: z.string(), tenant: z.string() }),
 	// In reply to a message of a portal room that did not reach Teams, or may have.
 	z.object({ kind: z.literal('sendFailed') }),
 	z.object({ kind: z.literal('sendUnsupported') }),
 	z.object({ kind: z.literal('sendUnknown') }),
+	// In reply to a message none of the sender's links sent, while one was broken. A group's other
+	// members read it: it names no tenant, and points to the sign-in URL, a secret of the bridge
+	// bot's direct chat with the sender, without carrying it.
+	z.object({ kind: z.literal('sendLinkBroken') }),
 	// In reply to an image larger than the bridge sends to Teams, in megabytes, while the bridge
 	// admin turned file URLs off. The homeserver outbox reads back every notice it keeps: a kind
 	// stays while a row may hold it.
@@ -146,12 +151,16 @@ export function renderNotice(notice: Notice | ContentNotice): string {
 			return `La passerelle ne peut pas ouvrir de discussion Teams avec ${notice.email} depuis Twake Chat : demandez à cette personne de vous écrire depuis Teams, la discussion apparaîtra alors ici.`;
 		case 'chatFailed':
 			return `La passerelle n’a pas pu ouvrir la discussion Teams avec ${notice.email} : réessayez plus tard.`;
+		case 'chatLinkBroken':
+			return `La passerelle n’a pas pu ouvrir la discussion Teams avec ${notice.email} : votre liaison avec ${notice.tenant} est rompue. Pour la rétablir, ouvrez l’adresse de connexion envoyée plus haut, ou envoyez link pour en recevoir une ; demandez ensuite cette discussion à nouveau.`;
 		case 'sendFailed':
 			return 'Ce message n’a pas pu être envoyé dans Teams.';
 		case 'sendUnsupported':
 			return 'Ce message n’a pas été envoyé : votre compte Teams ne permet pas à la passerelle d’envoyer des messages.';
 		case 'sendUnknown':
 			return 'Teams n’a pas confirmé ce message : vérifiez dans Teams s’il est arrivé. La passerelle ne le renvoie pas, pour ne pas le doubler.';
+		case 'sendLinkBroken':
+			return 'Ce message n’a pas été envoyé dans Teams : votre liaison est rompue. Pour la rétablir, ouvrez l’adresse de connexion que le bot de la passerelle vous a envoyée, ou envoyez-lui link ; renvoyez ensuite ce message.';
 		case 'imageTooLarge':
 			return `Cette image n’a pas été envoyée dans Teams : elle dépasse ${notice.maxMegabytes} Mo, la taille que la passerelle peut y envoyer.`;
 		case 'fileNotSent':

@@ -410,3 +410,17 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: agent (session, #10), to be confirmed by the maintainer
 - Why: Microsoft says apps relying on "text or error code numbers will be broken over time", and react to the `error` field (Microsoft Entra authentication and authorization error codes, updated 2026-12-05, read 2026-12-13). There, `invalid_grant` covers a refresh token that is invalid or otherwise unusable, with a new request to the authorize endpoint as the client's action, and `interaction_required` asks for the request again, interactively. The authorization code flow page describes `invalid_grant` for codes only, and names no error for a revoked refresh token (updated 2026-12-05, read 2026-12-13); RFC 6749, section 5.2, counts a revoked refresh token among `invalid_grant`'s causes. That Entra answers a revoked one so is to check in a Graph run. A refusal of the files' scopes alone says nothing of the refresh token, and the refresh of the chats access, which reads a message before its files, tells whether it still serves. The files access's test of AADSTS65001 predates this and leans on a number: the `consent_required` suberror run R11 met could replace it.
 - Scope: both adapters' refreshes (#10).
+
+## 2026-12-13, [UX] A message a broken link may have failed gets a notice that asks to relink
+
+- Decision: a message none of the sender's links sent, while one of them was broken, ends `link_broken`, logged as a warning, with a notice in reply that asks the sender to relink, through the sign-in URL the bridge bot sent or `link`, then to send the message again, and that names no tenant and carries no sign-in URL; a reaction keeps the notice of any reaction that did not reach Teams.
+- Decided by: agent (session, [PR #137](https://github.com/linagora/twake-teams-connect/pull/137), for #10, whose criteria ask that each message sent while broken "gets a failure notice with the relink prompt" and that "A broken link raises no alert"), to be confirmed by the maintainer
+- Why: a group's other members read the notice, a sign-in URL is a secret of the bot's direct chat, and a broken link cannot list the chat's members, so the bridge knows neither the chat's tenant nor, with several links, whether a relink will send the message; one the bridge sent again by itself could reach Teams hours later, when its sender no longer means it.
+- Scope: the send queue and the bridge bot's notices (#10).
+
+## 2026-12-13, [UX] A chat request through a broken link names the tenant and asks to relink
+
+- Decision: Replaces the decision of 2026-12-07, "A chat request tries again what Teams throttled, and answers a refusal at once", for a refresh that needs a sign-in: the request is still answered at once, as `link_broken` logged at info level, by a notice in the bridge bot's direct chat that names the link's tenant and asks the user to relink, through the sign-in URL sent there or `link`, then to ask for the chat again.
+- Decided by: agent (session, [PR #137](https://github.com/linagora/twake-teams-connect/pull/137), for #10, which #136 left this answer to), to be confirmed by the maintainer
+- Why: trying again later never mends a broken link, only its user's sign-in does, and the direct chat is theirs alone.
+- Scope: the chat request worker and the bridge bot's notices (#10).

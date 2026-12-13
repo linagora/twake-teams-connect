@@ -43,7 +43,7 @@ export interface ChatRequestWorkerDeps extends LinkAccessDeps, PortalRoomDeps {
 
 type ChatRequest = typeof chatRequests.$inferSelect;
 
-type ChatRequestOutcome = 'opened' | 'unsupported' | 'link_ended' | 'failed';
+type ChatRequestOutcome = 'opened' | 'unsupported' | 'link_ended' | 'link_broken' | 'failed';
 
 // What became of a request; a postponed one may pass on a later attempt.
 type Opening =
@@ -117,12 +117,22 @@ async function openChat(
 	// The link is gone, and its request with it: finish finds nothing left to answer.
 	const ended = makeAnswered('link_ended', { kind: 'chatFailed', email }, ids);
 	const [link] = await deps.database.db
-		.select({ kind: links.kind })
+		.select({ kind: links.kind, tenantId: links.tenantId })
 		.from(links)
 		.where(eq(links.id, request.linkId));
 	if (link === undefined) return ended;
 	const fresh = await fetchCachedAccess(deps, request.linkId, accesses, ids);
 	if (fresh.kind === 'ended') return ended;
+	if (fresh.kind === 'failed' && fresh.failure === 'SIGN_IN_REQUIRED') {
+		// Only its user can mend it, which no attempt again would do for them. The direct chat is
+		// theirs alone: its notice names the tenant.
+		const tenant = deps.linkNotices.findTenantName(link.tenantId);
+		return makeAnswered(
+			'link_broken',
+			{ kind: 'chatLinkBroken', email, tenant },
+			{ ...ids, reason: 'refresh SIGN_IN_REQUIRED' }
+		);
+	}
 	if (fresh.kind === 'failed') {
 		// The refresh counted its own 429, where the token endpoint answered.
 		return handleAdapterFailure(makeFailedCall('refreshAccess', fresh), 'refresh', email, ids);
