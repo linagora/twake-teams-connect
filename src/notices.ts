@@ -87,7 +87,12 @@ const noticeSchema = z.discriminatedUnion('kind', [
 	// After what crossed of a Teams message, or alone when nothing did.
 	z.object({ kind: z.literal('imagesNotShown'), count: z.number().int().positive() }),
 	z.object({ kind: z.literal('reactionNotSent') }),
-	z.object({ kind: z.literal('reactionNotTakenBack') })
+	z.object({ kind: z.literal('reactionNotTakenBack') }),
+	// In reply to a message the bridge sent to Teams, which an internal user edited or deleted in
+	// Twake Chat, or to a message of a type the bridge does not carry (#11).
+	z.object({ kind: z.literal('editNotSent') }),
+	z.object({ kind: z.literal('deletionNotSent') }),
+	z.object({ kind: z.literal('messageNotSent') })
 ]);
 
 export type Notice = z.infer<typeof noticeSchema>;
@@ -196,6 +201,12 @@ export function renderNotice(notice: Notice | ContentNotice): string {
 			return 'Votre réaction à ce message n’a pas pu être transmise à Teams.';
 		case 'reactionNotTakenBack':
 			return 'Votre réaction à ce message n’a pas pu être retirée dans Teams : retirez-la depuis Teams.';
+		case 'editNotSent':
+			return 'Votre modification n’a pas été transmise à Teams : vos interlocuteurs Teams voient ce message tel que vous l’avez envoyé.';
+		case 'deletionNotSent':
+			return 'Ce message n’a pas été supprimé dans Teams : vos interlocuteurs Teams le voient toujours.';
+		case 'messageNotSent':
+			return 'Ce message n’a pas été envoyé dans Teams : la passerelle n’y transmet pas ce type de message.';
 	}
 }
 

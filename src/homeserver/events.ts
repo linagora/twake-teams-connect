@@ -127,8 +127,33 @@ export interface ReactionEvent extends RoomEventIds, MatrixReaction {}
 
 export interface RedactionEvent extends RoomEventIds, MatrixRedaction {}
 
+// An edit a Matrix user makes of a message, with the event it replaces. It does not reach Teams,
+// whose edit needs a permission the sign-in lacks (docs/research/2026-12-07-beyond-plain-text.md,
+// B.4): the bridge bot tells the user so (#11).
+export interface MatrixEdit {
+	readonly kind: 'edit';
+	readonly replaces: string;
+}
+
+export interface EditEvent extends RoomEventIds, MatrixEdit {}
+
+// A message of a type the bridge does not carry to Teams, which the bridge bot answers (#11).
+export interface MatrixOtherMessage {
+	readonly kind: 'other';
+}
+
+export interface OtherMessageEvent extends RoomEventIds, MatrixOtherMessage {}
+
 export type InboundEvent =
-	InviteEvent | TextEvent | EmoteEvent | ImageEvent | FileEvent | ReactionEvent | RedactionEvent;
+	| InviteEvent
+	| TextEvent
+	| EmoteEvent
+	| ImageEvent
+	| FileEvent
+	| ReactionEvent
+	| RedactionEvent
+	| EditEvent
+	| OtherMessageEvent;
 
 export interface ParsedTransaction {
 	readonly events: readonly InboundEvent[];
@@ -166,9 +191,33 @@ function toInboundEvent(event: RoomEvent): InboundEvent | null {
 			isDirect: event.content['is_direct'] === true
 		};
 	}
-	const message = findOutgoingMessage(event) ?? findOutgoingChange(event);
+	const message =
+		findOutgoingMessage(event) ?? findOutgoingChange(event) ?? findUncarriedEvent(event);
 	return message === null ? null : { ...ids, ...message };
 }
+
+// An edit replaces an event named by an m.replace relation (Matrix specification v1.19, Event
+// replacements, read 2026-12-13). A location, an m.room.message of msgtype m.location, a sticker, an
+// m.sticker event, which the specification's Instant Messaging and Sticker Messages modules name
+// (v1.19, its table of contents read 2026-12-13), and a poll's start, which MSC3381 names
+// m.poll.start and, "While this MSC is not considered stable", org.matrix.msc3381.poll.start (read
+// 2026-12-13), are messages the bridge does not carry.
+function findUncarriedEvent(event: EventContent): MatrixEdit | MatrixOtherMessage | null {
+	if (event.type === 'm.room.message') {
+		const replaced = replacementSchema.safeParse(event.content['m.relates_to']);
+		if (replaced.success) return { kind: 'edit', replaces: replaced.data.event_id };
+		return event.content['msgtype'] === 'm.location' ? { kind: 'other' } : null;
+	}
+	return OTHER_MESSAGE_TYPES.has(event.type) ? { kind: 'other' } : null;
+}
+
+const replacementSchema = z.object({ rel_type: z.literal('m.replace'), event_id: z.string() });
+
+const OTHER_MESSAGE_TYPES: ReadonlySet<string> = new Set([
+	'm.sticker',
+	'm.poll.start',
+	'org.matrix.msc3381.poll.start'
+]);
 
 // A reaction annotates its event with its key, an m.annotation (Matrix specification v1.19,
 // Reactions, read 2026-12-07: docs/research/2026-12-07-beyond-plain-text.md, C.3). A redaction
@@ -266,7 +315,8 @@ const mediaInfoSchema = z.object({
 
 // A text message or an emote, other than an edit. An edit is a message whose body is a fallback
 // for clients that do not apply it, marked by an m.replace relation (Matrix specification, Event
-// replacements, matrix-org/matrix-spec f7fb1a6, read 2026-12-06): edits wait for #11.
+// replacements, matrix-org/matrix-spec f7fb1a6, read 2026-12-06): an edit does not reach Teams,
+// and the bridge bot tells its writer so (#11).
 export function findMessageText(event: EventContent): MessageText | null {
 	const { content } = event;
 	const body = content['body'];

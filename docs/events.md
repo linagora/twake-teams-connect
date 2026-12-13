@@ -15,8 +15,11 @@ The homeserver pushes its transactions to `PUT /_matrix/app/v1/transactions/{txn
 | `m.reaction` with an `m.annotation` | In a portal room | Queues it for its Teams chat, as a reaction, with the event it annotates |
 | `m.room.redaction` | In a portal room, of a reaction the queue holds | Queues it, as the taking back of that reaction, after it in the chat's order; `redacts` is read from the content, or from the top of the event before room version 11 |
 | | Of an event of the same room that has a file URL | Deletes the file URL, which answers the `404` page from then on |
+| | Of a message the queue sent, is sending, or whose send Teams did not confirm | Queues a notice of the bridge bot in reply to the message: the Teams members still see it |
+| `m.room.message` with an `m.replace` relation | In a portal room, editing a message the queue holds, unless its send failed | Queues a notice of the bridge bot in reply to the edited message: Teams shows it as it was sent |
+| `m.room.message` with msgtype `m.location`, or an `m.sticker`, `m.poll.start` or `org.matrix.msc3381.poll.start` event | In a portal room | Queues a notice of the bridge bot in reply to it: it was not sent to Teams |
 
-Every other event is counted as ignored, and so is an edit, a message with an `m.replace` relation, until #11. The text of a message stays in memory while its transaction is applied, and while the send queue sends it: it is neither stored nor logged.
+Every other event is counted as ignored. The text of a message stays in memory while its transaction is applied, and while the send queue sends it: it is neither stored nor logged.
 
 ## Events published
 
