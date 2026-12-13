@@ -413,20 +413,23 @@ function toTeamsMessage(answer: GraphAnswer<SimulatedMessage>): AdapterResult<Te
 	return { ok: true, value: normalizeMessage(answer.value) };
 }
 
-// Graph lists a chat's messages newest first; the port gives the oldest first.
+// Graph lists a chat's messages newest first; the port gives the oldest first, and leaves out a
+// deleted message, as the Graph adapter does.
 function toListedMessages(
 	answer: GraphAnswer<readonly SimulatedMessage[]>
 ): AdapterResult<readonly ListedMessage[]> {
 	if (!('value' in answer)) return toAdapterFailure(makeStatusFailure(answer.status));
-	const listed = answer.value.map((message) => ({
-		...normalizeMessage(message),
-		lastModifiedAt: message.lastModifiedAt
-	}));
+	const listed = answer.value.flatMap((message) =>
+		message.deletedAt === null
+			? [{ ...normalizeMessage(message), lastModifiedAt: message.lastModifiedAt }]
+			: []
+	);
 	return { ok: true, value: listed.reverse() };
 }
 
 function normalizeMessage(message: SimulatedMessage): TeamsMessage {
-	const { id, chatId, from, body, attachments, reactions, eventDetail, createdAt } = message;
+	const { id, chatId, from, body, attachments, reactions, eventDetail, createdAt, deletedAt } =
+		message;
 	return {
 		id,
 		chatId,
@@ -441,7 +444,8 @@ function normalizeMessage(message: SimulatedMessage): TeamsMessage {
 			user: { tenantId: user.tenantId, teamsUserId: user.id },
 			createdAt: reactedAt
 		})),
-		createdAt
+		createdAt,
+		deletedAt
 	};
 }
 

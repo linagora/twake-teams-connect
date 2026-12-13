@@ -235,6 +235,23 @@ export class SimulatorControl {
 		return postedMessage.parse(await response.json());
 	}
 
+	// The writer deletes the message: the simulator notifies it, deleted, as Graph did in run R16.
+	async deleteMessage(chatId: string, messageId: string): Promise<PostedMessage> {
+		const path = makeDeletionPath(chatId, messageId);
+		const response = await fetch(`${this.#url}${path}`, { method: 'POST' });
+		if (response.status !== 201) throw new Error(`POST ${path} answered ${response.status}`);
+		return postedMessage.parse(await response.json());
+	}
+
+	// The writer undoes the deletion: the simulator serves the message whole again, a hypothesis, and
+	// notifies it, updated, as Graph did in run R16.
+	async undoMessageDeletion(chatId: string, messageId: string): Promise<PostedMessage> {
+		const path = makeDeletionPath(chatId, messageId);
+		const response = await fetch(`${this.#url}${path}`, { method: 'DELETE' });
+		if (!response.ok) throw new Error(`DELETE ${path} answered ${response.status}`);
+		return postedMessage.parse(await response.json());
+	}
+
 	// A member reacts to a message of the chat, as the Teams client does: the simulator notifies it,
 	// updated, as the research note infers Graph does.
 	async addReaction(
@@ -406,4 +423,8 @@ export class SimulatorControl {
 		if (!response.ok) throw new Error(`${method} ${path} answered ${response.status}`);
 		return response;
 	}
+}
+
+function makeDeletionPath(chatId: string, messageId: string): string {
+	return `/_control/chats/${encodeURIComponent(chatId)}/messages/${encodeURIComponent(messageId)}/deletion`;
 }

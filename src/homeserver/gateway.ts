@@ -76,7 +76,12 @@ const contentUploaded = z
 const mediaConfig = z
 	.object({ 'm.upload.size': z.number().int().nonnegative().nullish() })
 	.transform((answer) => answer['m.upload.size'] ?? null);
-const eventFetched = roomEventSchema.pick({ type: true, content: true, redacts: true });
+const eventFetched = roomEventSchema.pick({
+	type: true,
+	sender: true,
+	content: true,
+	redacts: true
+});
 // A page of the relations endpoint, and a reaction among its events: who set it, and its key.
 const relationsPage = z.object({ chunk: z.array(z.unknown()) });
 const annotation = z.object({

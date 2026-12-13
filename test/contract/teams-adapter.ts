@@ -817,7 +817,8 @@ export function describeTeamsAdapterContract(
 				files: [],
 				quotedMessageIds: [],
 				reactions: [],
-				createdAt: expect.any(Date)
+				createdAt: expect.any(Date),
+				deletedAt: null
 			});
 			await expect
 				.poll(

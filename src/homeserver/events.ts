@@ -16,7 +16,7 @@ export const roomEventSchema = z.object({
 export type RoomEvent = z.infer<typeof roomEventSchema>;
 
 // What a room event carries, whoever sent it.
-export type EventContent = Pick<RoomEvent, 'type' | 'content' | 'redacts'>;
+export type EventContent = Pick<RoomEvent, 'type' | 'sender' | 'content' | 'redacts'>;
 
 export interface RoomEventIds {
 	readonly roomId: string;

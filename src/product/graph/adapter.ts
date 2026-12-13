@@ -143,7 +143,8 @@ const messageSchema = z.object({
 		)
 		.nullish(),
 	eventDetail: z.record(z.string(), z.unknown()).nullish(),
-	createdDateTime: dateTimeSchema
+	createdDateTime: dateTimeSchema,
+	deletedDateTime: dateTimeSchema.nullish()
 });
 
 // A chat's type, and its topic, which Get chat's examples give as a string for a group chat and as
@@ -576,7 +577,8 @@ function normalizeMessage(
 	chatId: string,
 	access: LinkAccess
 ): TeamsMessage {
-	const { id, from, body, attachments, reactions, eventDetail, createdDateTime } = message;
+	const { id, from, body, attachments, reactions, eventDetail, createdDateTime, deletedDateTime } =
+		message;
 	// Without the tenant of a user, a message or a reaction is taken to come from the tenant the
 	// link reads it in.
 	const toTeamsUser = (
@@ -599,7 +601,8 @@ function normalizeMessage(
 			user: toTeamsUser(reaction.user?.user),
 			createdAt: reaction.createdDateTime
 		})),
-		createdAt: createdDateTime
+		createdAt: createdDateTime,
+		deletedAt: deletedDateTime ?? null
 	};
 }
 

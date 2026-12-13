@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
 
 import type { DatabaseHandle, DatabaseTransaction } from '../../infra/db.js';
 import { messageMappings, relayedImages, sentReactions, type MessageDirection } from './schema.js';
@@ -72,6 +72,35 @@ export async function saveMessageMapping(
 	await tx.insert(messageMappings).values(mapped).onConflictDoNothing();
 }
 
+// A message posted again once its writer undid its deletion takes the place of its redacted events
+// in the message map, and forgets the images and files they showed, whose new events its inbox entry
+// stores next; a message whose events were not redacted keeps its mapping.
+export async function replaceRedactedMapping(
+	tx: DatabaseTransaction,
+	mapped: MappedMessage
+): Promise<void> {
+	const replaced = await tx
+		.update(messageMappings)
+		.set({ eventId: mapped.eventId, relayedAt: new Date(), redactedAt: null })
+		.where(
+			and(
+				eq(messageMappings.teamsChatId, mapped.teamsChatId),
+				eq(messageMappings.teamsMessageId, mapped.teamsMessageId),
+				isNotNull(messageMappings.redactedAt)
+			)
+		)
+		.returning({ eventId: messageMappings.eventId });
+	if (replaced.length === 0) return;
+	await tx
+		.delete(relayedImages)
+		.where(
+			and(
+				eq(relayedImages.teamsChatId, mapped.teamsChatId),
+				eq(relayedImages.teamsMessageId, mapped.teamsMessageId)
+			)
+		);
+}
+
 // Null when the bridge carried the message neither way.
 export async function findMappedDirection(
 	database: DatabaseHandle,
@@ -88,6 +117,66 @@ export async function findMappedDirection(
 			)
 		);
 	return mapped?.direction ?? null;
+}
+
+// The events a Teams message the bridge relayed became: its first event, then those of its images
+// and files, each once; and when they were redacted, as when its writer deleted it in Teams, or
+// null.
+export interface RelayedEvents {
+	readonly eventIds: readonly string[];
+	readonly redactedAt: Date | null;
+}
+
+// Null when the bridge did not relay the message from Teams.
+export async function fetchRelayedEvents(
+	database: DatabaseHandle,
+	teamsChatId: string,
+	teamsMessageId: string
+): Promise<RelayedEvents | null> {
+	const [mapped] = await database.db
+		.select({ eventId: messageMappings.eventId, redactedAt: messageMappings.redactedAt })
+		.from(messageMappings)
+		.where(
+			and(
+				eq(messageMappings.teamsChatId, teamsChatId),
+				eq(messageMappings.teamsMessageId, teamsMessageId),
+				eq(messageMappings.direction, 'teams_to_matrix')
+			)
+		);
+	if (mapped === undefined) return null;
+	const shown = await database.db
+		.select({ eventId: relayedImages.eventId })
+		.from(relayedImages)
+		.where(
+			and(
+				eq(relayedImages.teamsChatId, teamsChatId),
+				eq(relayedImages.teamsMessageId, teamsMessageId),
+				isNotNull(relayedImages.eventId)
+			)
+		)
+		.orderBy(asc(relayedImages.handledAt));
+	const eventIds = new Set([mapped.eventId, ...shown.flatMap(({ eventId }) => eventId ?? [])]);
+	return { eventIds: [...eventIds], redactedAt: mapped.redactedAt };
+}
+
+// Records that the message's events are to be redacted, before the first redaction: a deletion
+// undone after some of them then posts the message again. A redaction recorded earlier keeps its
+// time.
+export async function saveMessageRedaction(
+	database: DatabaseHandle,
+	teamsChatId: string,
+	teamsMessageId: string
+): Promise<void> {
+	await database.db
+		.update(messageMappings)
+		.set({ redactedAt: new Date() })
+		.where(
+			and(
+				eq(messageMappings.teamsChatId, teamsChatId),
+				eq(messageMappings.teamsMessageId, teamsMessageId),
+				isNull(messageMappings.redactedAt)
+			)
+		);
 }
 
 // The Teams message the bridge carried as the event, or from it, in the chat: the message's first

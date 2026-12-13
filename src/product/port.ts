@@ -256,6 +256,11 @@ export interface TeamsMessage {
 	readonly quotedMessageIds: readonly string[];
 	readonly reactions: readonly MessageReaction[];
 	readonly createdAt: Date;
+	// When its writer deleted it, "or null if not deleted" (chatMessage, updated 2026-08-05, read
+	// 2026-12-05); read again, a deleted message had an empty body and no attachment, and its
+	// writer could undo the deletion (run R16, 2026-12-13,
+	// docs/research/2026-12-07-beyond-plain-text.md).
+	readonly deletedAt: Date | null;
 }
 
 // A reaction to a message, as Graph lists it: its type, "Unicode characters, custom, and some
@@ -430,8 +435,8 @@ export interface TeamsAdapter {
 	// first.
 	listChatsSince(access: LinkAccess, since: Date): Promise<AdapterResult<readonly ChatActivity[]>>;
 	// receiveEvents: the chat's messages last modified within the period, oldest modification
-	// first, system events included and deleted messages left out (#11 settles what a deletion
-	// gives).
+	// first, system events included and deleted messages left out: a deletion reaches the bridge
+	// through its notification only.
 	listMessagesModified(
 		access: LinkAccess,
 		chatId: string,
