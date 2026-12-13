@@ -92,7 +92,9 @@ const noticeSchema = z.discriminatedUnion('kind', [
 	// Twake Chat, or to a message of a type the bridge does not carry (#11).
 	z.object({ kind: z.literal('editNotSent') }),
 	z.object({ kind: z.literal('deletionNotSent') }),
-	z.object({ kind: z.literal('messageNotSent') })
+	z.object({ kind: z.literal('messageNotSent') }),
+	// In reply to a Teams message whose writer edited it in a way the portal room cannot show (#11).
+	z.object({ kind: z.literal('editNotShown') })
 ]);
 
 export type Notice = z.infer<typeof noticeSchema>;
@@ -207,6 +209,8 @@ export function renderNotice(notice: Notice | ContentNotice): string {
 			return 'Ce message n’a pas été supprimé dans Teams : vos interlocuteurs Teams le voient toujours.';
 		case 'messageNotSent':
 			return 'Ce message n’a pas été envoyé dans Teams : la passerelle n’y transmet pas ce type de message.';
+		case 'editNotShown':
+			return 'Ce message a été modifié dans Teams, mais la modification ne peut pas être affichée ici : ouvrez Teams pour la voir.';
 	}
 }
 

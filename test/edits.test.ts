@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { hideIssuedTokens } from './harness/linking.js';
+import { parseLogLines } from './harness/log-guard.js';
 import { waitForLogLine } from './harness/log-lines.js';
 import type { RoomMember } from './harness/matrix-user.js';
 import { PNG } from './harness/media.js';
@@ -17,8 +18,11 @@ import {
 import { useStack } from './harness/stack.js';
 import { waitForValue } from './harness/wait.js';
 
+const EDIT_NOT_SHOWN =
+	'Ce message a été modifié dans Teams, mais la modification ne peut pas être affichée ici : ouvrez Teams pour la voir.';
+
 describe('a message a Teams user edits in Teams', () => {
-	const stack = useStack({ internalUsers: ['fay', 'gus', 'hal', 'ivy', 'joe'] });
+	const stack = useStack({ internalUsers: ['fay', 'gus', 'hal', 'ivy', 'joe', 'kai'] });
 	// The tokens the bridge's refreshes got join the canaries before the logs of a test are checked.
 	afterEach(async () => {
 		await hideIssuedTokens(stack());
@@ -84,16 +88,16 @@ describe('a message a Teams user edits in Teams', () => {
 		expect(stack().logGuard.findViolations(stack().bridge.process)).toEqual([]);
 	});
 
-	it('changes nothing when the message showed no text, or when the edit leaves its text as it was', async () => {
+	it('answers an edit the room cannot show, of a message that showed no text or that takes its text away, with a notice in reply, and changes nothing when the edit leaves its text as it was', async () => {
 		const { guest, teamsUser, chat } = await startChat(stack(), 'hal', 'Mona');
 		const imageOnly = await stack().simulator.postMessage(chat.id, teamsUser.id, '<p></p>', [
 			{ contentType: 'image/png', bytes: PNG }
 		]);
 		const room = await joinPortalRoom(guest);
-		await waitForContents(guest, room, 1);
+		const [image] = await waitForContents(guest, room, 1);
 		const text = stack().logGuard.makeCanary();
 		const posted = await stack().simulator.postMessage(chat.id, teamsUser.id, `<p>${text}</p>`);
-		await waitForContents(guest, room, 2);
+		const [, shownText] = await waitForContents(guest, room, 2);
 
 		await stack().simulator.editMessage(chat.id, imageOnly.messageId, '<p>Une légende</p>');
 		const noText = await waitForLogLine(stack(), imageOnly.messageId, 'edit not shown', 1);
@@ -102,12 +106,42 @@ describe('a message a Teams user edits in Teams', () => {
 		await stack().simulator.editMessage(chat.id, posted.messageId, '<p></p>');
 		const emptied = await waitForLogLine(stack(), posted.messageId, 'edit not shown', 2);
 		const contents = await guest.user.matrix.fetchMessageContents(room.roomId, room.ghostUserId);
+		// Each notice is posted before its edit is logged.
+		const notices = await guest.user.matrix.fetchNotices(room.roomId, stack().botUserId);
 
 		expect(noText).toMatchObject({ reason: 'text not shown', roomId: room.roomId });
 		expect(unchanged).toMatchObject({ reason: 'text unchanged', roomId: room.roomId });
 		expect(emptied).toMatchObject({ reason: 'text emptied', roomId: room.roomId });
 		expect(contents).toHaveLength(2);
+		expect(notices.map(({ body, inReplyTo }) => [body, inReplyTo])).toEqual([
+			[EDIT_NOT_SHOWN, image?.eventId],
+			[EDIT_NOT_SHOWN, shownText?.eventId]
+		]);
 		expect(stack().logGuard.findViolations(stack().bridge.process)).toEqual([]);
+	});
+
+	it('shows no edit, nor a notice, for an edit made before the message first crossed', async () => {
+		const { guest, teamsUser, chat } = await startChat(stack(), 'kai', 'Nils');
+		await stack().simulator.holdNextNotifications(2);
+		const posted = await stack().simulator.postMessage(chat.id, teamsUser.id, '<p>Avant</p>');
+		await stack().simulator.editMessage(chat.id, posted.messageId, '<p>Après</p>');
+
+		await stack().simulator.releaseHeldNotifications();
+		const room = await joinPortalRoom(guest);
+		const contents = await waitForContents(guest, room, 1);
+		await waitForLogLine(stack(), posted.messageId, 'notification handled', 2);
+		// A later update, as a reaction brings, finds the edit handled with the message's first relay.
+		await stack().simulator.addReaction(chat.id, posted.messageId, teamsUser.id, '👍');
+		const reacted = await waitForLogLine(stack(), posted.messageId, 'notification handled', 3);
+		const notices = await guest.user.matrix.fetchNotices(room.roomId, stack().botUserId);
+		const notShown = parseLogLines(stack().bridge.process).filter(
+			(line) => line['msg'] === 'edit not shown' && line['messageId'] === posted.messageId
+		);
+
+		expect(contents.map(({ content }) => content['body'])).toEqual(['Après']);
+		expect(reacted).toMatchObject({ outcome: 'reactions' });
+		expect(notices).toEqual([]);
+		expect(notShown).toEqual([]);
 	});
 
 	it('takes the replacements of its text away with it when its writer then deletes it, past a page of five', async () => {
