@@ -86,6 +86,7 @@ const noticeSchema = z.discriminatedUnion('kind', [
 	z.object({ kind: z.literal('fileNotSent') }),
 	// After what crossed of a Teams message, or alone when nothing did.
 	z.object({ kind: z.literal('imagesNotShown'), count: z.number().int().positive() }),
+	z.object({ kind: z.literal('attachmentsNotShown') }),
 	z.object({ kind: z.literal('reactionNotSent') }),
 	z.object({ kind: z.literal('reactionNotTakenBack') }),
 	// In reply to a message the bridge sent to Teams, which an internal user edited or deleted in
@@ -199,6 +200,8 @@ export function renderNotice(notice: Notice | ContentNotice): string {
 			return notice.names.length === 1
 				? `Le fichier ${quoteNames(notice.names)}, envoyé dans Teams, n’a pas pu être transmis : ouvrez Teams pour le voir.`
 				: `Les fichiers ${quoteNames(notice.names)}, envoyés dans Teams, n’ont pas pu être transmis : ouvrez Teams pour les voir.`;
+		case 'attachmentsNotShown':
+			return 'Un élément d’un message envoyé dans Teams, une carte par exemple, ne peut pas être affiché ici : ouvrez Teams pour le voir.';
 		case 'reactionNotSent':
 			return 'Votre réaction à ce message n’a pas pu être transmise à Teams.';
 		case 'reactionNotTakenBack':

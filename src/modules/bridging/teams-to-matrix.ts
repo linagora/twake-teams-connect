@@ -187,6 +187,9 @@ interface RelayedMessage {
 	readonly redactedAt: Date | null;
 	readonly images: readonly PendingImage[];
 	readonly files: readonly PendingFile[];
+	// How many of its attachments the bridge shows nothing of, as a card, which a notice tells:
+	// none for a message relayed already.
+	readonly unshownAttachments: number;
 	readonly inReplyTo: string | null;
 	readonly mayWait: MayWait;
 	// The time its events carry: Teams' for a message of the history a portal room opens with (#98),
@@ -310,7 +313,9 @@ export async function bridgeNotifiedMessage(
 	const files = findPendingFiles(message, handled);
 	// Of a message relayed already, only its new images and files cross.
 	const text = isRelayed ? '' : computePlainText(message.body);
-	if (text === '' && images.length === 0 && files.length === 0) {
+	// What the bridge shows nothing of, as a card, a notice tells at the message's first relay.
+	const unshownAttachments = isRelayed ? 0 : message.unshownAttachments;
+	if (hasNothingToShow(text, images, files, unshownAttachments)) {
 		if (edit?.kind === 'handled' && edit.outcome === 'edited') {
 			return withReactions(deps, message, edit, true);
 		}
@@ -344,6 +349,7 @@ export async function bridgeNotifiedMessage(
 		redactedAt,
 		images,
 		files,
+		unshownAttachments,
 		inReplyTo,
 		mayWait,
 		sentAt: null,
@@ -351,6 +357,17 @@ export async function bridgeNotifiedMessage(
 		ids
 	};
 	return withReactions(deps, message, await relay(deps, relayed, text, decision), isRelayed);
+}
+
+// Whether a message brings nothing the portal room shows: no text, image or file to post, and no
+// attachment to tell of.
+function hasNothingToShow(
+	text: string,
+	images: readonly PendingImage[],
+	files: readonly PendingFile[],
+	unshownAttachments: number
+): boolean {
+	return text === '' && images.length === 0 && files.length === 0 && unshownAttachments === 0;
 }
 
 // The images of the message the bridge has not handled yet, by their keys, with their places.
@@ -472,7 +489,8 @@ async function importHistoryMessage(
 	const text = computePlainText(message.body);
 	const images = findPendingImages(message, NONE_HANDLED);
 	const files = findPendingFiles(message, NONE_HANDLED);
-	if (text === '' && images.length === 0 && files.length === 0) {
+	const { unshownAttachments } = message;
+	if (hasNothingToShow(text, images, files, unshownAttachments)) {
 		return makeHandled('unsupported', ids);
 	}
 	const relayed: RelayedMessage = {
@@ -484,6 +502,7 @@ async function importHistoryMessage(
 		redactedAt: null,
 		images,
 		files,
+		unshownAttachments,
 		inReplyTo: await fetchFirstMappedEventId(
 			deps.database,
 			message.chatId,
@@ -560,8 +579,9 @@ async function decide(
 // The images and files are read and uploaded before anything is posted, so that a read Teams
 // throttles holds the message back whole while its notification may wait. An image or a file that
 // will not cross leaves the rest of the message to cross, followed by a notice of the bridge bot in
-// reply to its first event, one for the images and one that names the files. That event stands for
-// the message in the message map, or the first notice when nothing else crossed, so that a
+// reply to its first event, one for the images and one that names the files, and so does an
+// attachment the bridge shows nothing of, as a card, with a third notice (#11). That event stands
+// for the message in the message map, or the first notice when nothing else crossed, so that a
 // notification Graph repeats posts nothing twice.
 async function relay(
 	deps: TeamsToMatrixDeps,
@@ -689,7 +709,8 @@ async function relay(
 		}
 	}
 	const [shown = null] = shownIds;
-	// A notice's transaction id holds the key of the first image or file it names.
+	// A notice's transaction id holds the key of the first image or file it names, or tells it is the
+	// attachments' one.
 	const notices: { readonly key: string; readonly notice: Notice | ContentNotice }[] = [];
 	const [firstMissed] = missed;
 	if (firstMissed !== undefined) {
@@ -704,6 +725,9 @@ async function relay(
 			key: firstMissedFile.key,
 			notice: { kind: 'filesNotShown', names: missedFiles.map(({ file }) => file.name) }
 		});
+	}
+	if (relayed.unshownAttachments > 0) {
+		notices.push({ key: 'attachments', notice: { kind: 'attachmentsNotShown' } });
 	}
 	const noticeIds: string[] = [];
 	for (const { key, notice } of notices) {
@@ -727,7 +751,8 @@ async function relay(
 		images: message.images.length,
 		imagesShown: shownImages.length,
 		files: message.files.length,
-		filesShown: shownFiles.length
+		filesShown: shownFiles.length,
+		attachmentsNotShown: relayed.unshownAttachments
 	};
 	return {
 		kind: 'handled',

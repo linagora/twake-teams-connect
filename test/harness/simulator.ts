@@ -156,7 +156,8 @@ export class SimulatorControl {
 		fromId: string,
 		html: string,
 		images: readonly PastedImage[] = [],
-		files: readonly AttachedFile[] = []
+		files: readonly AttachedFile[] = [],
+		cards = 0
 	): Promise<PostedMessage> {
 		const response = await this.#send(
 			'POST',
@@ -171,7 +172,8 @@ export class SimulatorControl {
 				files: files.map(({ bytes, ...file }) => ({
 					...file,
 					base64: Buffer.from(bytes).toString('base64')
-				}))
+				})),
+				cards
 			}
 		);
 		return postedMessage.parse(await response.json());
