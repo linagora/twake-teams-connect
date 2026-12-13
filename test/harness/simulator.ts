@@ -302,6 +302,20 @@ export class SimulatorControl {
 		return postedMessage.parse(await response.json());
 	}
 
+	// Adds members to a group chat or removes them, as someone in Teams does, which posts and
+	// notifies a system event.
+	async changeMembers(
+		chatId: string,
+		change: { readonly added?: readonly string[]; readonly removed?: readonly string[] }
+	): Promise<PostedMessage> {
+		const response = await this.#send(
+			'POST',
+			`/_control/chats/${encodeURIComponent(chatId)}/members`,
+			change
+		);
+		return postedMessage.parse(await response.json());
+	}
+
 	// The chat's messages, oldest first, system events included.
 	async listMessages(chatId: string): Promise<ChatMessage[]> {
 		const response = await fetch(

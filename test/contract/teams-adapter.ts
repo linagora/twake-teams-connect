@@ -440,7 +440,14 @@ export function describeTeamsAdapterContract(
 			expect(message.body.content).toContain(chat.messageText);
 			expect(message.images).toEqual([]);
 			expect(message.quotedMessageIds).toEqual([]);
-			expect(event).toMatchObject({ chatId: chat.chatId, sender: null, isSystemEvent: true });
+			// A chat's creation adds its members: the feasibility study's run saw a
+			// membersAddedEventMessageDetail then (§8.4), which a run against Graph checks again.
+			expect(event).toMatchObject({
+				chatId: chat.chatId,
+				sender: null,
+				isSystemEvent: true,
+				isMemberChange: true
+			});
 			expect(await adapter.readMessage(access, chat.chatId, `${chat.messageId}0`)).toEqual({
 				ok: false,
 				failure: 'NOT_FOUND'
@@ -845,6 +852,7 @@ export function describeTeamsAdapterContract(
 				chatId: chat.chatId,
 				sender: link,
 				isSystemEvent: false,
+				isMemberChange: false,
 				body: { contentType: 'text', content: text },
 				images: [],
 				files: [],

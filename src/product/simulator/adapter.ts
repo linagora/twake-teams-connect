@@ -23,6 +23,7 @@ import {
 import {
 	FILE_SCOPES,
 	SIGN_IN_SCOPES,
+	isMemberChangeEventDetail,
 	makeAuthorizeUrlAt,
 	makeUnverifiedIdentity,
 	type AdapterFailure,
@@ -463,6 +464,7 @@ function normalizeMessage(message: SimulatedMessage): TeamsMessage {
 		chatId,
 		sender: from === null ? null : { tenantId: from.tenantId, teamsUserId: from.id },
 		isSystemEvent: eventDetail !== null,
+		isMemberChange: isMemberChangeEventDetail(eventDetail),
 		body,
 		images: getHostedImages(body),
 		files: getAttachedFiles(attachments),
