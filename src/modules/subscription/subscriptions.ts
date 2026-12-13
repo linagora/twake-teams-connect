@@ -1,5 +1,5 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
-import { and, eq, inArray, isNotNull } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, sql } from 'drizzle-orm';
 
 import { makeRandomToken, type Sealed, type SecretBox } from '../../infra/crypto.js';
 import type { DatabaseTransaction } from '../../infra/db.js';
@@ -29,13 +29,17 @@ export async function addSubscription(tx: DatabaseTransaction, linkId: string): 
 
 // Makes the relinked link's subscription pending again, in the transaction that relinks it: the
 // subscription manager creates a new one at once, which asks the link's catch-up for the messages
-// since its cursor. Graph may still hold the one before, made under the grant Microsoft refused:
-// the webhook drops its notifications, from a subscription it no longer knows, until it expires.
+// since its cursor. Graph may still hold the one before, made under the grant Microsoft refused,
+// which the manager deletes with the new access, and whose notifications the webhook drops
+// meanwhile, from a subscription it no longer knows. The row holds one replaced subscription: a
+// link relinked again before the manager deleted it keeps the first when the manager never made
+// one since, else the one it made, and the other expires on its own.
 export async function restartSubscription(tx: DatabaseTransaction, linkId: string): Promise<void> {
 	await tx
 		.update(subscriptions)
 		.set({
 			state: 'pending',
+			replacedSubscriptionId: sql`coalesce(${subscriptions.subscriptionId}, ${subscriptions.replacedSubscriptionId})`,
 			subscriptionId: null,
 			clientState: null,
 			keyId: null,

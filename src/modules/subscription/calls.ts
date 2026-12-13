@@ -49,21 +49,38 @@ export async function deleteEndedSubscriptions(
 	}
 }
 
-// A subscription Graph no longer has counts as deleted.
 export async function deleteSubscriptionWithAccess(
 	deps: SubscriptionCallDeps,
 	access: LinkAccess,
 	subscriptionId: string,
 	ids: LogIds
 ): Promise<void> {
+	const deleted = await requestSubscriptionDeletion(deps, access, subscriptionId);
+	logSubscriptionDeletion(deps.logger, deleted, ids);
+}
+
+export async function requestSubscriptionDeletion(
+	deps: SubscriptionCallDeps,
+	access: LinkAccess,
+	subscriptionId: string
+): Promise<AdapterResult<null>> {
 	const deleted = await deps.adapter.deleteSubscription(access, subscriptionId);
 	countSubscriptionCall(deps.metrics, 'delete', deleted);
 	if (!deleted.ok) countRateLimited(deps.metrics, makeFailedCall('deleteSubscription', deleted));
+	return deleted;
+}
+
+// A subscription Graph no longer has counts as deleted; one it kept is left to expire.
+export function logSubscriptionDeletion(
+	logger: Logger,
+	deleted: AdapterResult<null>,
+	ids: LogIds
+): void {
 	if (deleted.ok || deleted.failure === 'NOT_FOUND') {
-		deps.logger.info({ ...ids, result: deleted.ok ? 'done' : 'not found' }, 'subscription deleted');
+		logger.info({ ...ids, result: deleted.ok ? 'done' : 'not found' }, 'subscription deleted');
 		return;
 	}
-	deps.logger.warn({ ...ids, failure: deleted.failure }, 'subscription left to expire');
+	logger.warn({ ...ids, failure: deleted.failure }, 'subscription left to expire');
 }
 
 // Counting cannot fail, and has nothing to tell the caller.

@@ -424,3 +424,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: agent (session, [PR #137](https://github.com/linagora/twake-teams-connect/pull/137), for #10, which #136 left this answer to), to be confirmed by the maintainer
 - Why: trying again later never mends a broken link, only its user's sign-in does, and the direct chat is theirs alone.
 - Scope: the chat request worker and the bridge bot's notices (#10).
+
+## 2026-12-13, [Architecture] The relink deletes the subscription made before the break
+
+- Decision: Replaces the decision of 2026-12-13, "A broken link keeps its row until its user relinks it", for the subscription made before the break: the relink keeps its id (`subscriptions.replaced_subscription_id`), and the subscription manager deletes it with the new access before it renews or creates the link's subscription, deletes it again at the next renewal when Teams throttled the delete or it may pass later, and leaves to expire one Graph refused otherwise.
+- Decided by: agent (session, #10, whose criteria ask that the bridge "deletes its subscription if the simulator still allows it"), to be confirmed by the maintainer
+- Why: the refused refresh leaves no access to delete it at the break, and the relink's is the first that can; deleted, it no longer counts for up to a day against Graph's quota of 10 subscriptions per user for chat messages (Change notifications overview, 2026-04-07, cited in feasibility.md), and the next one waits for no delete, since the webhook drops what the one before sends; a Graph run is to check that Graph lets the new grant delete a subscription made under the revoked one.
+- Scope: the relink and the subscription manager (#10).

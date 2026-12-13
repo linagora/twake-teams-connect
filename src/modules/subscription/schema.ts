@@ -14,6 +14,9 @@ export const subscriptions = pgTable(
 			.primaryKey()
 			.references(() => links.id, { onDelete: 'cascade' }),
 		subscriptionId: text('subscription_id').unique(),
+		// The subscription a relink replaced, made under the grant Microsoft refused, until the manager
+		// has deleted it at Graph with the new access, or Graph refused to.
+		replacedSubscriptionId: text('replaced_subscription_id'),
 		clientState: text('client_state'),
 		keyId: text('key_id'),
 		state: text('state', { enum: SUBSCRIPTION_STATES }).notNull().default('pending'),
