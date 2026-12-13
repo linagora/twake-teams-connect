@@ -377,6 +377,7 @@ function computeSendFailureOutcome(
 		case 'REFUSED':
 		case 'NOT_FOUND':
 		case 'SIGN_IN_REQUIRED':
+		case 'CREDENTIALS_REJECTED':
 			return 'failed';
 	}
 }

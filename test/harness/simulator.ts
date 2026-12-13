@@ -309,6 +309,12 @@ export class SimulatorControl {
 		await this.#send('PUT', '/_control/health', { healthy });
 	}
 
+	// Microsoft rejects the bridge's own client credentials, as when its secret expired, or takes
+	// them again.
+	async setClientRejected(rejected: boolean): Promise<void> {
+		await this.#send('PUT', '/_control/client-rejected', { rejected });
+	}
+
 	// How long Microsoft takes to answer the bridge's calls.
 	async setDelay(ms: number): Promise<void> {
 		await this.#send('PUT', '/_control/delay', { ms });

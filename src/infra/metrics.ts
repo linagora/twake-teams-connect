@@ -67,7 +67,7 @@ export function makeMetrics(): Metrics {
 		}),
 		subscriptionCalls: new Counter({
 			name: 'teams_connect_subscription_calls_total',
-			help: 'Calls to Microsoft about subscriptions, renewals included, by operation (create, renew, delete) and result (done, not_found, refused, unsupported, rate_limited, transient, failed)',
+			help: 'Calls to Microsoft about subscriptions, renewals included, by operation (create, renew, delete) and result (done, not_found, refused, unsupported, rate_limited, transient, sign_in_required, credentials_rejected, failed)',
 			labelNames: ['operation', 'result'],
 			registers: [registry]
 		}),

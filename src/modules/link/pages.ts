@@ -1,12 +1,14 @@
 import type { Page } from '../../infra/pages.js';
 
-// What the callback did with a sign-in.
+// What the callback did with a sign-in. credentials rejected: Microsoft rejected the bridge's own
+// credentials, which the user's sign-in cannot mend.
 export type CallbackOutcomeKind =
 	| 'linked'
 	| 'expired'
 	| 'not completed'
 	| 'not on allowlist'
 	| 'not confirmed'
+	| 'credentials rejected'
 	| 'other tenant'
 	| 'other account'
 	| 'already linked';
@@ -82,6 +84,10 @@ export function describeCallbackOutcome(
 				message: `Microsoft n’a pas confirmé la connexion à ${tenant}. ${RETRY}`,
 				backTo: null
 			};
+		// The bridge admin, whom the alert tells, mends the credentials: a sign-in made at once
+		// would meet the same rejection.
+		case 'credentials rejected':
+			return SIGN_IN_FAILED;
 		case 'other tenant':
 			return {
 				status: 403,

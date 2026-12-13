@@ -47,6 +47,7 @@ import {
 	toFileAccessFailure,
 	toRefreshFailure,
 	toSendFailure,
+	toTokenFailure,
 	type CallFailure,
 	type CallResult
 } from './protocol.js';
@@ -263,7 +264,7 @@ export function makeGraphAdapter(deps: MicrosoftDeps): TeamsAdapter {
 				redirect_uri: signIn.redirectUri,
 				code_verifier: signIn.codeVerifier
 			});
-			if (!tokens.ok) return toAdapterFailure(tokens.failure);
+			if (!tokens.ok) return toTokenFailure(tokens.failure);
 			const { accessToken, refreshToken } = tokens.value;
 			const me = await fetchGraph(
 				deps,

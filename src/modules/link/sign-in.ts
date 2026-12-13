@@ -14,6 +14,7 @@ import { makeCodeChallenge, type TeamsAdapter } from '../../product/port.js';
 import { addCatchUp } from '../catch-up/catch-ups.js';
 import { addSubscription, restartSubscription } from '../subscription/subscriptions.js';
 import { findTenantById, type Allowlist } from './allowlist.js';
+import { reportBridgeCredentialsRejected } from './bridge-credentials.js';
 import {
 	describeCallbackOutcome,
 	describeLinkedUrl,
@@ -183,7 +184,11 @@ async function completeSignIn(
 		codeVerifier,
 		redirectUri
 	});
-	if (!connected.ok) return makeOutcome('not confirmed', tenant);
+	if (!connected.ok) {
+		if (connected.failure !== 'CREDENTIALS_REJECTED') return makeOutcome('not confirmed', tenant);
+		reportBridgeCredentialsRejected(deps.logger, { tenantId: tenant.id });
+		return makeOutcome('credentials rejected', tenant);
+	}
 	const { account, refreshToken } = connected.value;
 	if (account.tenantId !== tenant.id) return makeOutcome('other tenant', tenant);
 	if (account.email.toLowerCase() !== user.email.toLowerCase()) {

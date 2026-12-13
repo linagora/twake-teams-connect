@@ -61,6 +61,10 @@ _Avoid_: puppet, login, binding
 A link through which Microsoft no longer lets the bridge act, as when its account's sessions are revoked, until its internal user signs in again through a sign-in URL of that tenant, which relinks it. It keeps its portal rooms meanwhile, and the Teams messages sent then reach them once it is relinked. French: liaison rompue.
 _Avoid_: expired link, dead link, revoked link
 
+**Alert**:
+The report that tells the bridge admin of a failure only they can mend, such as Microsoft rejecting the bridge's own credentials. A broken link raises none: its internal user mends it. French: alerte.
+_Avoid_: alarm, page
+
 **Allowlist**:
 The internal users who may link, kept by the bridge admin in the bridge's configuration: for each one, their Matrix account, the email address their Teams accounts carry, and the tenants where they have one. French: liste d'autorisation.
 _Avoid_: whitelist, ACL

@@ -74,6 +74,7 @@ function toAttachedFiles(files: readonly z.infer<typeof attachedFile>[]): Attach
 const systemEvent = z.object({ eventDetail: z.string().min(1) });
 const newReaction = z.object({ from: z.string().min(1), reactionType: z.string().min(1) });
 const health = z.object({ healthy: z.boolean() });
+const clientRejected = z.object({ rejected: z.boolean() });
 const delay = z.object({ ms: z.number().int().min(0) });
 const notificationCount = z.object({ count: z.number().int().min(0) });
 const notification = z.object({ clientState: z.string().nullable().default(null) });
@@ -181,6 +182,13 @@ export function makeSimulatorServer(
 		const parsed = health.safeParse(request.body);
 		if (!parsed.success) return reply.code(400).send({ error: 'Expected healthy' });
 		microsoft.setHealthy(parsed.data.healthy);
+		return reply.code(204).send();
+	});
+
+	app.put('/_control/client-rejected', async (request, reply) => {
+		const parsed = clientRejected.safeParse(request.body);
+		if (!parsed.success) return reply.code(400).send({ error: 'Expected rejected' });
+		microsoft.setClientRejected(parsed.data.rejected);
 		return reply.code(204).send();
 	});
 

@@ -73,22 +73,32 @@ export interface SimulatorAdapterOptions {
 
 type FailureReading = (failure: CallFailure) => AdapterResult<never>;
 
-// What a refused refresh means for the link, as protocol.ts reads Graph's token endpoint: its
-// refresh token no longer serves, a permission lacks consent, the bridge's own client failed, or
-// Microsoft was too busy to answer. A refusal of the files access alone breaks no link.
-const REFRESH_FAILURES: Readonly<
-	Record<'refreshAccess' | 'refreshFileAccess', Readonly<Record<TokenError, AdapterFailure>>>
+// What a refused token request means, as protocol.ts reads Graph's token endpoint: the link's
+// refresh token no longer serves, a permission lacks consent, Microsoft rejected the bridge's own
+// credentials, or Microsoft was too busy to answer. A refusal of the files access alone breaks no
+// link, and a refused sign-in links nothing.
+const TOKEN_FAILURES: Readonly<
+	Record<
+		'connect' | 'refreshAccess' | 'refreshFileAccess',
+		Readonly<Record<TokenError, AdapterFailure>>
+	>
 > = {
+	connect: {
+		invalid_grant: 'REFUSED',
+		consent_required: 'REFUSED',
+		invalid_client: 'CREDENTIALS_REJECTED',
+		temporarily_unavailable: 'REFUSED'
+	},
 	refreshAccess: {
 		invalid_grant: 'SIGN_IN_REQUIRED',
 		consent_required: 'UNSUPPORTED',
-		invalid_client: 'REFUSED',
+		invalid_client: 'CREDENTIALS_REJECTED',
 		temporarily_unavailable: 'TRANSIENT'
 	},
 	refreshFileAccess: {
 		invalid_grant: 'REFUSED',
 		consent_required: 'UNSUPPORTED',
-		invalid_client: 'REFUSED',
+		invalid_client: 'CREDENTIALS_REJECTED',
 		temporarily_unavailable: 'TRANSIENT'
 	}
 };
@@ -133,7 +143,7 @@ export function makeSimulatorAdapter(options: SimulatorAdapterOptions): TeamsAda
 		callMicrosoft(operation, toAdapterFailure, async () => {
 			const refreshed = await microsoft.refresh({ ...client, refreshToken, scopes });
 			if (!refreshed.ok) {
-				return { ok: false, failure: REFRESH_FAILURES[operation][refreshed.error] };
+				return { ok: false, failure: TOKEN_FAILURES[operation][refreshed.error] };
 			}
 			const account = microsoft.findAccount(refreshed.accessToken);
 			if (account?.tenantId !== link.tenantId || account.id !== link.teamsUserId) {
@@ -158,7 +168,7 @@ export function makeSimulatorAdapter(options: SimulatorAdapterOptions): TeamsAda
 					codeVerifier: signIn.codeVerifier,
 					redirectUri: signIn.redirectUri
 				});
-				if (!redeemed.ok) return { ok: false, failure: 'REFUSED' };
+				if (!redeemed.ok) return { ok: false, failure: TOKEN_FAILURES.connect[redeemed.error] };
 				const account = microsoft.findAccount(redeemed.accessToken);
 				if (account === null) return { ok: false, failure: 'REFUSED' };
 				return {
