@@ -99,9 +99,13 @@ async function fetchDueCatchUps(deps: CatchUpWorkerDeps): Promise<DueCatchUp[]> 
 		.from(catchUps)
 		.innerJoin(links, eq(links.id, catchUps.linkId))
 		.where(
-			or(
-				lte(catchUps.nextAttemptAt, now),
-				and(isNull(catchUps.nextAttemptAt), lte(catchUps.cursor, reconciledBefore))
+			and(
+				or(
+					lte(catchUps.nextAttemptAt, now),
+					and(isNull(catchUps.nextAttemptAt), lte(catchUps.cursor, reconciledBefore))
+				),
+				// A broken link keeps its cursor until its relink asks for the read.
+				isNull(links.brokenAt)
 			)
 		)
 		.orderBy(asc(catchUps.cursor))

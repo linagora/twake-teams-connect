@@ -23,11 +23,13 @@ const noticeSchema = z.discriminatedUnion('kind', [
 	z.object({ kind: z.literal('allLinked') }),
 	z.object({
 		kind: z.literal('linkStatus'),
-		// receivesEvents is false for a link whose account cannot receive Teams messages.
+		// receivesEvents is false for a link whose account cannot receive Teams messages. broken is
+		// missing from the notices the homeserver outbox kept from before it came.
 		tenants: z.array(
 			z.object({
 				tenant: z.string(),
 				linkKind: z.enum(LINK_KINDS).nullable(),
+				broken: z.boolean().default(false),
 				receivesEvents: z.boolean()
 			})
 		)
@@ -42,6 +44,8 @@ const noticeSchema = z.discriminatedUnion('kind', [
 		email: z.string()
 	}),
 	z.object({ kind: z.literal('cannotReceiveEvents'), tenant: z.string() }),
+	// The link broke, and the sign-in URL that relinks it.
+	z.object({ kind: z.literal('linkBroken'), tenant: z.string(), url: z.string() }),
 	z.object({ kind: z.literal('chatUsage') }),
 	z.object({ kind: z.literal('groupChatNotYet') }),
 	// The address the user gave: a display name never waits in the database.
@@ -106,8 +110,11 @@ export function renderNotice(notice: Notice | ContentNotice): string {
 		case 'linkStatus':
 			return [
 				'État de vos liaisons :',
-				...notice.tenants.map(({ tenant, linkKind, receivesEvents }) => {
+				...notice.tenants.map(({ tenant, linkKind, broken, receivesEvents }) => {
 					if (linkKind === null) return `• ${tenant} : aucune`;
+					if (broken) {
+						return `• ${tenant} : rompue (${ACCOUNT_KINDS[linkKind]}), envoyez link pour la rétablir`;
+					}
 					const active = `• ${tenant} : active (${ACCOUNT_KINDS[linkKind]})`;
 					return receivesEvents ? active : `${active}, sans réception des messages Teams`;
 				})
@@ -124,6 +131,11 @@ export function renderNotice(notice: Notice | ContentNotice): string {
 			return `Liaison établie avec ${notice.tenant} : la passerelle agit dans Teams par votre ${ACCOUNT_KINDS[notice.linkKind]} ${notice.email}.`;
 		case 'cannotReceiveEvents':
 			return `${notice.tenant} : ce compte Teams ne permet pas de recevoir les messages Teams ; ils n’arriveront pas dans Twake Chat.`;
+		case 'linkBroken':
+			return [
+				`Votre liaison avec ${notice.tenant} est rompue : Microsoft ne laisse plus la passerelle agir par votre compte Teams. Pour la rétablir, ouvrez cette adresse et connectez-vous ; les messages Teams reçus entre-temps arriveront ensuite :`,
+				`• ${notice.tenant} : ${notice.url}`
+			].join('\n');
 		case 'chatUsage':
 			return 'Indiquez l’adresse de la personne : chat <email>.';
 		case 'groupChatNotYet':

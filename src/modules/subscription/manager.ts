@@ -1,4 +1,4 @@
-import { and, asc, eq, lte, ne, sql } from 'drizzle-orm';
+import { and, asc, eq, isNull, lte, ne, sql } from 'drizzle-orm';
 
 import type { RetrySettings, SubscriptionSettings } from '../../config.js';
 import { enqueueHomeserverAction } from '../../homeserver/outbox.js';
@@ -17,6 +17,7 @@ import {
 import { requestCatchUps } from '../catch-up/catch-ups.js';
 import type { CatchUpRequestReason } from '../catch-up/schema.js';
 import { refreshLinkAccess } from '../link/access.js';
+import type { LinkBreakDeps } from '../link/breaks.js';
 import { links } from '../link/schema.js';
 import {
 	countSubscriptionCall,
@@ -36,16 +37,12 @@ const POLL_INTERVAL_MS = 1_000;
 const EXPIRY_MARGIN_MS = 60_000;
 const MIN_LAST_WAIT_MS = 1_000;
 
-export interface SubscriptionManagerDeps extends SubscriptionCallDeps {
+export interface SubscriptionManagerDeps extends SubscriptionCallDeps, LinkBreakDeps {
 	readonly database: DatabaseHandle;
 	readonly settings: SubscriptionSettings;
 	readonly retries: RetrySettings;
 	readonly urls: NotificationUrls;
 	readonly stuckAfterMs: number;
-	// The name the bridge bot gives the tenant.
-	readonly findTenantName: (tenantId: string) => string;
-	// A notice waits in the homeserver outbox.
-	readonly onNoticeQueued: () => void;
 }
 
 type SubscriptionRow = typeof subscriptions.$inferSelect;
@@ -89,7 +86,12 @@ async function keepSubscriptions(
 		.from(subscriptions)
 		.innerJoin(links, eq(links.id, subscriptions.linkId))
 		.where(
-			and(ne(subscriptions.state, 'unsupported'), lte(subscriptions.nextAttemptAt, new Date()))
+			and(
+				ne(subscriptions.state, 'unsupported'),
+				lte(subscriptions.nextAttemptAt, new Date()),
+				// A broken link's refresh token no longer serves: its relink makes a subscription again.
+				isNull(links.brokenAt)
+			)
 		)
 		.orderBy(asc(subscriptions.nextAttemptAt))
 		.limit(BATCH_SIZE);
@@ -278,10 +280,13 @@ async function saveFailure(
 		await enqueueHomeserverAction(tx, {
 			kind: 'notice',
 			roomId: link.roomId,
-			notice: { kind: 'cannotReceiveEvents', tenant: deps.findTenantName(link.tenantId) }
+			notice: {
+				kind: 'cannotReceiveEvents',
+				tenant: deps.linkNotices.findTenantName(link.tenantId)
+			}
 		});
 	});
-	deps.onNoticeQueued();
+	deps.linkNotices.onNoticeQueued();
 	deps.logger.info(ids, 'link cannot receive events');
 }
 

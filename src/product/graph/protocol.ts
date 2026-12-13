@@ -328,14 +328,15 @@ function makeMemberCreation(userReference: string, role: CreationRole): MemberCr
 }
 
 // How a call to Microsoft failed: an answer with a status other than a success, the wait its
-// Retry-After header asked for, and the AADSTS numbers of a token endpoint's error; an answer the
-// bridge did not expect; or none, for a request that never left the bridge or one whose answer did
-// not come.
+// Retry-After header asked for, the error code Graph or the token endpoint answered, and the AADSTS
+// numbers of a token endpoint's error; an answer the bridge did not expect; or none, for a request
+// that never left the bridge or one whose answer did not come.
 export type CallFailure =
 	| {
 			readonly kind: 'answered';
 			readonly status: number;
 			readonly retryAfterMs: number | null;
+			readonly code: string | null;
 			readonly errorCodes: readonly number[];
 	  }
 	| { readonly kind: 'unexpected' }
@@ -375,10 +376,28 @@ const CONSENT_MISSING_CODE = 65001;
 
 // A tenant whose tenant admin did not consent to the files access is taken to answer its refresh
 // with that code, which no run has met yet: UNSUPPORTED, so that the bridge shows the files by
-// their names, while the link's refresh token still serves.
+// their names, while the link's refresh token still serves. Any other refusal is REFUSED: a refusal
+// of the files' scopes alone must not break the link, and the refresh of the access to its chats,
+// which comes first in a pass, tells whether its refresh token still serves.
 export function toFileAccessFailure(failure: CallFailure): AdapterResult<never> {
 	return failure.kind === 'answered' && failure.errorCodes.includes(CONSENT_MISSING_CODE)
 		? { ok: false, failure: 'UNSUPPORTED' }
+		: toAdapterFailure(failure);
+}
+
+// The token endpoint's error says what a refused refresh of the access to a link's chats means:
+// Microsoft asks apps to react to it, and warns that those relying on "text or error code numbers
+// will be broken over time" (Microsoft Entra authentication and authorization error codes, updated
+// 2026-12-05, read 2026-12-13). There, invalid_grant covers a refresh token that is invalid or
+// otherwise unusable, for which the client makes a new request to the authorize endpoint, and
+// interaction_required asks for the request again, interactively: either way, the link's user
+// signs in again. invalid_client, a failure of the bridge's own credentials, and any other refusal
+// stay REFUSED.
+const SIGN_IN_ERRORS: ReadonlySet<string> = new Set(['invalid_grant', 'interaction_required']);
+
+export function toRefreshFailure(failure: CallFailure): AdapterResult<never> {
+	return failure.kind === 'answered' && failure.code !== null && SIGN_IN_ERRORS.has(failure.code)
+		? { ok: false, failure: 'SIGN_IN_REQUIRED' }
 		: toAdapterFailure(failure);
 }
 

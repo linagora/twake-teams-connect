@@ -1,4 +1,4 @@
-import { and, eq, lte, sql } from 'drizzle-orm';
+import { and, eq, isNull, lte, sql } from 'drizzle-orm';
 
 import type { RetrySettings } from '../../config.js';
 import { reportError, type LogIds } from '../../infra/errors.js';
@@ -25,6 +25,7 @@ import {
 	type TeamsToMatrixDeps
 } from '../bridging/teams-to-matrix.js';
 import type { AccessCache } from '../link/access.js';
+import { links } from '../link/schema.js';
 import { inbox } from './schema.js';
 
 const INBOX_LOCK = 'twake-teams-connect:inbox-worker';
@@ -84,7 +85,8 @@ export function makeInboxWorker(deps: InboxWorkerDeps): Worker {
 	});
 }
 
-// The oldest pending notification of each chat, when its next attempt is due.
+// The oldest pending notification of each chat, when its next attempt is due. A broken link's
+// notifications wait for its relink, without holding back another link's of the same chat.
 async function fetchDueChatHeads(deps: InboxWorkerDeps): Promise<InboxEntry[]> {
 	const { db } = deps.database;
 	const heads = db
@@ -101,7 +103,8 @@ async function fetchDueChatHeads(deps: InboxWorkerDeps): Promise<InboxEntry[]> {
 			nextAttemptAt: inbox.nextAttemptAt
 		})
 		.from(inbox)
-		.where(and(eq(inbox.kind, 'notification'), eq(inbox.state, 'pending')))
+		.innerJoin(links, eq(links.id, inbox.linkId))
+		.where(and(eq(inbox.kind, 'notification'), eq(inbox.state, 'pending'), isNull(links.brokenAt)))
 		.orderBy(inbox.chatId, inbox.id)
 		.as('heads');
 	return db
@@ -150,10 +153,16 @@ async function handleEntry(
 					accesses,
 					(cause) => computeEntryNextAttempt(deps, entry, cause).delayMs !== null
 				);
-				if (handling.kind === 'postponed') {
-					await postpone(deps, entry, handling.cause, { ...ids, ...handling.ids });
-				} else {
-					await finish(deps, entry, handling, { ...ids, ...handling.ids });
+				switch (handling.kind) {
+					case 'postponed':
+						await postpone(deps, entry, handling.cause, { ...ids, ...handling.ids });
+						return;
+					case 'waiting':
+						// The link is broken: the inbox passes its notifications over until the relink.
+						deps.logger.info({ ...ids, ...handling.ids }, 'notification waits for a relink');
+						return;
+					case 'handled':
+						await finish(deps, entry, handling, { ...ids, ...handling.ids });
 				}
 			});
 		} catch (error: unknown) {

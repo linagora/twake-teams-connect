@@ -21,6 +21,7 @@ import {
 	SIGN_IN_SCOPES,
 	makeAuthorizeUrlAt,
 	makeUnverifiedIdentity,
+	type AdapterFailure,
 	type AdapterResult,
 	type Capability,
 	type ChatActivity,
@@ -45,7 +46,12 @@ import type {
 	SimulatedMessage
 } from './chats.js';
 import type { GraphAnswer, SimulatedGraph, SimulatedSubscription } from './graph.js';
-import type { CallingOperation, ScriptedFault, SimulatedMicrosoft } from './microsoft.js';
+import type {
+	CallingOperation,
+	ScriptedFault,
+	SimulatedMicrosoft,
+	TokenError
+} from './microsoft.js';
 
 // The operations the simulator offers, for a link whose account does not lack them.
 const SIMULATED_CAPABILITIES: readonly Capability[] = [
@@ -66,6 +72,26 @@ export interface SimulatorAdapterOptions {
 }
 
 type FailureReading = (failure: CallFailure) => AdapterResult<never>;
+
+// What a refused refresh means for the link, as protocol.ts reads Graph's token endpoint: its
+// refresh token no longer serves, a permission lacks consent, the bridge's own client failed, or
+// Microsoft was too busy to answer. A refusal of the files access alone breaks no link.
+const REFRESH_FAILURES: Readonly<
+	Record<'refreshAccess' | 'refreshFileAccess', Readonly<Record<TokenError, AdapterFailure>>>
+> = {
+	refreshAccess: {
+		invalid_grant: 'SIGN_IN_REQUIRED',
+		consent_required: 'UNSUPPORTED',
+		invalid_client: 'REFUSED',
+		temporarily_unavailable: 'TRANSIENT'
+	},
+	refreshFileAccess: {
+		invalid_grant: 'REFUSED',
+		consent_required: 'UNSUPPORTED',
+		invalid_client: 'REFUSED',
+		temporarily_unavailable: 'TRANSIENT'
+	}
+};
 
 // The TeamsAdapter on the simulator: it calls the simulated Microsoft as the Graph adapter calls
 // Microsoft, as a confidential client.
@@ -107,10 +133,7 @@ export function makeSimulatorAdapter(options: SimulatorAdapterOptions): TeamsAda
 		callMicrosoft(operation, toAdapterFailure, async () => {
 			const refreshed = await microsoft.refresh({ ...client, refreshToken, scopes });
 			if (!refreshed.ok) {
-				return {
-					ok: false,
-					failure: refreshed.error === 'consent_required' ? 'UNSUPPORTED' : 'REFUSED'
-				};
+				return { ok: false, failure: REFRESH_FAILURES[operation][refreshed.error] };
 			}
 			const account = microsoft.findAccount(refreshed.accessToken);
 			if (account?.tenantId !== link.tenantId || account.id !== link.teamsUserId) {
@@ -320,7 +343,7 @@ export function makeSimulatorAdapter(options: SimulatorAdapterOptions): TeamsAda
 
 // The simulated Graph's statuses name no wait.
 function makeStatusFailure(status: number): CallFailure {
-	return { kind: 'answered', status, retryAfterMs: null, errorCodes: [] };
+	return { kind: 'answered', status, retryAfterMs: null, code: null, errorCodes: [] };
 }
 
 // A fault that befalls a call before Microsoft acts on it, as Graph's answer would read.
@@ -332,6 +355,7 @@ function makeFaultFailure(fault: Exclude<ScriptedFault, { kind: 'unanswered' }>)
 		kind: 'answered',
 		status: 429,
 		retryAfterMs: retryAfterSeconds === null ? null : retryAfterSeconds * 1_000,
+		code: null,
 		errorCodes: []
 	};
 }

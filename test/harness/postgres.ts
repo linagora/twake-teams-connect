@@ -156,6 +156,17 @@ export async function ageSubscriptionRenewal(
 	});
 }
 
+// Moves the cursor of the Teams account's catch-up to now, as a catch-up that read the link's
+// chats a moment ago leaves it: the messages modified before then are left to the inbox.
+export async function moveCatchUpCursorToNow(url: string, teamsUserId: string): Promise<void> {
+	await withConnection(url, async (sql) => {
+		await sql`
+			update catch_ups set cursor = now()
+			where link_id in (select id from links where teams_user_id = ${teamsUserId})
+		`;
+	});
+}
+
 async function withConnection<T>(url: string, work: (sql: Sql) => Promise<T>): Promise<T> {
 	const sql = postgres(url, { max: 1, onnotice: () => undefined });
 	try {

@@ -377,6 +377,17 @@ export function makeSimulatorServer(
 			.map(({ id, chatType, memberIds }) => ({ id, chatType, memberIds }))
 	}));
 
+	// The account's refresh tokens no longer serve, as when its sessions are revoked.
+	app.delete<{ Params: { userId: string } }>(
+		'/_control/users/:userId/refresh-tokens',
+		async (request, reply) => {
+			if (!microsoft.revokeRefreshTokens(request.params.userId)) {
+				return reply.code(404).send({ error: 'Unknown user' });
+			}
+			return reply.code(204).send();
+		}
+	);
+
 	return app;
 }
 

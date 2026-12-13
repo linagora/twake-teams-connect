@@ -92,9 +92,12 @@ export type SignInOutcome =
 	| { readonly ok: false; readonly problem: string };
 
 // consent_required: the refresh asked for a permission the tenant admin did not consent to.
+export type TokenError =
+	'invalid_client' | 'invalid_grant' | 'consent_required' | 'temporarily_unavailable';
+
 export type RedemptionOutcome =
 	| { readonly ok: true; readonly accessToken: string; readonly refreshToken: string }
-	| { readonly ok: false; readonly error: 'invalid_client' | 'invalid_grant' | 'consent_required' };
+	| { readonly ok: false; readonly error: TokenError };
 
 export interface IssuedCode {
 	readonly user: SimulatedUser;
@@ -111,6 +114,7 @@ export interface MicrosoftState {
 	readonly codes: ReadonlyMap<string, IssuedCode>;
 	readonly accessTokens: ReadonlyMap<string, SimulatedUser>;
 	readonly refreshTokens: ReadonlyMap<string, SimulatedUser>;
+	readonly retiredRefreshTokens: ReadonlySet<string>;
 	readonly fileConsents: ReadonlySet<string>;
 	readonly fileAccessTokens: ReadonlySet<string>;
 }
@@ -125,6 +129,8 @@ export class SimulatedMicrosoft {
 	readonly #codes = new Map<string, IssuedCode>();
 	readonly #accessTokens = new Map<string, SimulatedUser>();
 	readonly #refreshTokens = new Map<string, SimulatedUser>();
+	// The refresh tokens it issued that no longer serve: used once, or revoked.
+	readonly #retiredRefreshTokens = new Set<string>();
 	readonly #faults = new Map<CallingOperation, ScriptedFault[]>();
 	// The tenants whose tenant admin consented to FILE_SCOPES, which no sign-in asks for.
 	readonly #fileConsents = new Set<string>();
@@ -267,22 +273,48 @@ export class SimulatedMicrosoft {
 
 	// The token endpoint's refresh grant. A refresh token serves once: the new one replaces it, so
 	// a bridge that keeps an old one loses the link. One that asks for a permission the tenant admin
-	// did not consent to fails, and leaves the refresh token to serve (run R11, 2026-12-12).
+	// did not consent to fails, and leaves the refresh token to serve (run R11, 2026-12-12). A
+	// refresh token it never issued comes from a bridge process that plays Teams with another
+	// simulator, as a test's extra process on the stack's database does: where every process would
+	// share one Microsoft, it answers as a busy one, which leaves the link as it is.
 	async refresh(refresh: TokenRefresh): Promise<RedemptionOutcome> {
 		await this.waitToAnswer();
 		if (!this.#isOwnClient(refresh)) return { ok: false, error: 'invalid_client' };
 		const user = this.#refreshTokens.get(refresh.refreshToken);
-		if (user === undefined) return { ok: false, error: 'invalid_grant' };
+		if (user === undefined) {
+			const isRetired = this.#retiredRefreshTokens.has(refresh.refreshToken);
+			return { ok: false, error: isRetired ? 'invalid_grant' : 'temporarily_unavailable' };
+		}
 		const consented = this.#listConsentedScopes(user.tenantId);
 		if (refresh.scopes.some((scope) => !consented.has(scope))) {
 			return { ok: false, error: 'consent_required' };
 		}
-		this.#refreshTokens.delete(refresh.refreshToken);
+		this.#retireRefreshToken(refresh.refreshToken);
 		const issued = this.#issueTokens(user);
 		if (issued.ok && FILE_SCOPES.every((scope) => refresh.scopes.includes(scope))) {
 			this.#fileAccessTokens.add(issued.accessToken);
 		}
 		return issued;
+	}
+
+	// What revoking the account's sessions does to its refresh tokens: "This action revokes all
+	// refresh tokens" (Refresh tokens in the Microsoft identity platform, updated 2026-12-10, read
+	// 2026-12-13). The same page has a guest account's revoked in its home tenant, not in the tenant
+	// that invited it. The access tokens issued serve until they expire, as Graph, which takes no
+	// claims challenge from a client that does not declare it can, would let them (Claims challenges,
+	// updated 2026-12-05, read 2026-12-13).
+	revokeRefreshTokens(userId: string): boolean {
+		const user = this.findUserById(userId);
+		if (user === null) return false;
+		for (const [token, owner] of this.#refreshTokens) {
+			if (owner.id === user.id) this.#retireRefreshToken(token);
+		}
+		return true;
+	}
+
+	#retireRefreshToken(token: string): void {
+		this.#refreshTokens.delete(token);
+		this.#retiredRefreshTokens.add(token);
 	}
 
 	findAccount(accessToken: string): SimulatedUser | null {
@@ -310,6 +342,7 @@ export class SimulatedMicrosoft {
 			codes: this.#codes,
 			accessTokens: this.#accessTokens,
 			refreshTokens: this.#refreshTokens,
+			retiredRefreshTokens: this.#retiredRefreshTokens,
 			fileConsents: this.#fileConsents,
 			fileAccessTokens: this.#fileAccessTokens
 		};
@@ -320,6 +353,7 @@ export class SimulatedMicrosoft {
 		replaceEntries(this.#codes, state.codes);
 		replaceEntries(this.#accessTokens, state.accessTokens);
 		replaceEntries(this.#refreshTokens, state.refreshTokens);
+		replaceMembers(this.#retiredRefreshTokens, state.retiredRefreshTokens);
 		replaceMembers(this.#fileConsents, state.fileConsents);
 		replaceMembers(this.#fileAccessTokens, state.fileAccessTokens);
 	}

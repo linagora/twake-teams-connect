@@ -74,6 +74,10 @@ export interface ContractTarget {
 	// An account of a tenant whose admin did not consent to FILE_SCOPES, or null when the target has
 	// none.
 	readonly withoutFileConsent: ContractAccount | null;
+	// A member account whose sessions a test revokes, as its tenant admin would, or null for a target
+	// that cannot: in a Graph run, the tenant admin revokes them by hand. A member's, since Microsoft
+	// revokes a guest account's refresh tokens in its home tenant only.
+	readonly revocable: RevocableAccount | null;
 	// Scripts the faults the next calls of an operation meet on their way to Microsoft, or null for a
 	// target that cannot: Graph throttles and fails when it does, not when a test asks.
 	readonly scriptFaults:
@@ -152,6 +156,11 @@ const LIST_POLL = { timeout: 60_000, interval: 2_000 };
 export interface Authorization {
 	readonly code: string;
 	readonly codeVerifier: string;
+}
+
+export interface RevocableAccount {
+	readonly account: ContractAccount;
+	revokeSessions(): Promise<void>;
 }
 
 // What a sign-in needs of a target: its adapter, its redirect URI, and someone at the sign-in page.
@@ -290,6 +299,36 @@ export function describeTeamsAdapterContract(
 			});
 			expect(refreshed.refreshToken).not.toBe('');
 			expect(refreshed.refreshToken).not.toBe(connection.refreshToken);
+		});
+
+		it('answers SIGN_IN_REQUIRED to refresh the access of a link whose sessions its tenant admin revoked, and REFUSED to refresh its files access', async (context) => {
+			const { adapter, revocable } = current();
+			if (revocable === null) return context.skip('The target cannot revoke sessions');
+			const { account } = revocable;
+			const connection = expectSuccess(
+				await connect(adapter, current(), account, await authorize(current(), account))
+			);
+			await revocable.revokeSessions();
+			const link = toLink(connection);
+
+			const refreshes = [
+				await adapter.refreshAccess(link, connection.refreshToken),
+				await adapter.refreshFileAccess(link, connection.refreshToken)
+			];
+
+			expect(refreshes.map((result) => (result.ok ? 'refreshed' : result.failure))).toEqual([
+				'SIGN_IN_REQUIRED',
+				'REFUSED'
+			]);
+		});
+
+		it("answers REFUSED to refresh a link's access for a client that sends another secret than its app registration", async () => {
+			const { adapterWithWrongSecret } = current();
+			const kept = await fetchKeptLink(current(), links, current().guest);
+
+			const refreshed = await adapterWithWrongSecret.refreshAccess(kept.link, kept.refreshToken);
+
+			expect(refreshed.ok ? 'refreshed' : refreshed.failure).toBe('REFUSED');
 		});
 
 		it("refreshes the files access of a link whose tenant consented to Files.Read.All, with a refresh token that replaces the one it used and still refreshes the link's access", async () => {

@@ -59,16 +59,19 @@ async function start(config: Config, logger: Logger): Promise<void> {
 	const allowlist = makeAllowlist(config.tenants, config.allowlist);
 	const product = makeProductSide(config, logger);
 	const secretBox = makeSecretBox(config.tokenEncryptionKey);
-	const subscriptionCalls = { adapter: product.adapter, secretBox, logger, metrics };
+	const linkNotices = {
+		publicUrl: config.publicUrl,
+		findTenantName: (tenantId: string) => allowlist.findTenant(tenantId)?.name ?? tenantId,
+		onNoticeQueued: () => relay.wake()
+	};
+	const subscriptionCalls = { adapter: product.adapter, secretBox, logger, metrics, linkNotices };
 	const subscriptionManager = makeSubscriptionManager({
 		...subscriptionCalls,
 		database,
 		settings: config.subscriptions,
 		retries: config.retries,
 		urls: makeNotificationUrls(config.publicUrl),
-		stuckAfterMs,
-		findTenantName: (tenantId) => allowlist.findTenant(tenantId)?.name ?? tenantId,
-		onNoticeQueued: () => relay.wake()
+		stuckAfterMs
 	});
 	const ghosts = new GhostDirectory(gateway, {
 		localpartPrefix: config.ghostLocalpartPrefix,

@@ -336,6 +336,13 @@ export class SimulatorControl {
 		await this.#send('POST', '/_control/faults', { operation, faults });
 	}
 
+	// The account's refresh tokens no longer serve, as when its sessions are revoked.
+	async revokeRefreshTokens(userId: string): Promise<void> {
+		const path = `/_control/users/${encodeURIComponent(userId)}/refresh-tokens`;
+		const response = await fetch(`${this.#url}${path}`, { method: 'DELETE' });
+		if (response.status !== 204) throw new Error(`DELETE ${path} answered ${response.status}`);
+	}
+
 	// Drops the faults no call met, so that none befalls a later test.
 	async clearFaults(): Promise<void> {
 		const response = await fetch(`${this.#url}/_control/faults`, { method: 'DELETE' });

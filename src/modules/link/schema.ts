@@ -4,7 +4,7 @@ import { LINK_KINDS } from '../../notices.js';
 
 // The sign-in URLs the bridge bot sent: the hash of each URL's token, bound to a Matrix account
 // and a tenant, and the direct chat where the bot confirms the link. A URL keeps opening sign-ins
-// until its tenant is linked.
+// until its tenant has a link that is not broken.
 export const signInUrls = pgTable('sign_in_urls', {
 	tokenHash: text('token_hash').primaryKey(),
 	matrixUserId: text('matrix_user_id').notNull(),
@@ -31,7 +31,9 @@ export const pendingSignIns = pgTable(
 
 // An internal user's link with a tenant: at most one per tenant, and a Teams account links once.
 // The refresh token is sealed with the token encryption key, whose id it keeps. The bridge bot
-// tells of the link's limits in the direct chat where it confirmed the link.
+// tells of the link's limits in the direct chat where it confirmed the link. brokenAt: when
+// Microsoft stopped letting the bridge act through the account, until its user signs in again;
+// the link keeps its portal rooms and its catch-up meanwhile.
 export const links = pgTable(
 	'links',
 	{
@@ -43,7 +45,8 @@ export const links = pgTable(
 		refreshToken: text('refresh_token').notNull(),
 		keyId: text('key_id').notNull(),
 		roomId: text('room_id').notNull(),
-		linkedAt: timestamp('linked_at', { withTimezone: true }).notNull().defaultNow()
+		linkedAt: timestamp('linked_at', { withTimezone: true }).notNull().defaultNow(),
+		brokenAt: timestamp('broken_at', { withTimezone: true })
 	},
 	(table) => [
 		unique('links_one_per_tenant').on(table.matrixUserId, table.tenantId),
