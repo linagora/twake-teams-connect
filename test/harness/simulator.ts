@@ -349,6 +349,12 @@ export class SimulatorControl {
 		if (response.status !== 204) throw new Error(`DELETE ${path} answered ${response.status}`);
 	}
 
+	async deleteAccount(userId: string): Promise<void> {
+		const path = `/_control/users/${encodeURIComponent(userId)}`;
+		const response = await fetch(`${this.#url}${path}`, { method: 'DELETE' });
+		if (response.status !== 204) throw new Error(`DELETE ${path} answered ${response.status}`);
+	}
+
 	// Drops the faults no call met, so that none befalls a later test.
 	async clearFaults(): Promise<void> {
 		const response = await fetch(`${this.#url}/_control/faults`, { method: 'DELETE' });

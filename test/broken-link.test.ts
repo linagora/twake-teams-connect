@@ -8,6 +8,7 @@ import {
 	LINK_BROKEN_NOTICE,
 	readSignInUrls,
 	relinkFromNotice,
+	submitSignIn,
 	waitForBotMessage
 } from './harness/linking.js';
 import { parseLogLines } from './harness/log-guard.js';
@@ -50,6 +51,7 @@ const SEND_LINK_BROKEN =
 describe('a broken link', () => {
 	const stack = useStack({
 		internalUsers: [
+			'abel',
 			'ines',
 			'jade',
 			'kim',
@@ -112,6 +114,29 @@ describe('a broken link', () => {
 		expect(botMessages.filter(({ body }) => LINK_BROKEN_NOTICE.test(body ?? ''))).toHaveLength(1);
 		expect(await askBot(stack(), guest.user, guest.roomId, 'status')).toContain(
 			`• ${partner.name} : active`
+		);
+	});
+
+	it('breaks when the tenant admin deletes the guest account, which cannot relink', async () => {
+		const { guest, teamsUser, chat } = await startChat(stack(), 'abel', 'Lena');
+		const { partner } = stack().teams;
+		const [before, after] = [stack().logGuard.makeCanary(), stack().logGuard.makeCanary()];
+		await stack().simulator.postMessage(chat.id, teamsUser.id, `<p>${before}</p>`);
+		const room = await joinPortalRoom(guest);
+		await waitForContents(guest, room, 1);
+
+		await stack().simulator.deleteAccount(guest.teamsUserId);
+		await stack().simulator.postMessage(chat.id, teamsUser.id, `<p>${after}</p>`);
+		const notice = await waitForBotMessage(stack(), guest.user, guest.roomId, LINK_BROKEN_NOTICE);
+		const brokenStatus = await askBot(stack(), guest.user, guest.roomId, 'status');
+		const url = readSignInUrls(stack(), notice.body).get(partner.name) ?? '';
+		// The sign-in page refuses the deleted account's address: the bridge's callback never comes.
+		const answer = await submitSignIn(url, guest.user.entry.email);
+
+		expect(brokenStatus).toContain(`• ${partner.name} : rompue`);
+		expect(answer).toMatchObject({ status: 400, location: null });
+		expect(await askBot(stack(), guest.user, guest.roomId, 'status')).toContain(
+			`• ${partner.name} : rompue`
 		);
 	});
 
