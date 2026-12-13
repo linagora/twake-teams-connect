@@ -1,5 +1,6 @@
 import { and, eq } from 'drizzle-orm';
 
+import { isRedactedMessage } from '../../homeserver/events.js';
 import {
 	makeFailureIds,
 	type HomeserverFailure,
@@ -8,7 +9,7 @@ import {
 import type { DatabaseHandle, DatabaseTransaction } from '../../infra/db.js';
 import type { LogIds } from '../../infra/errors.js';
 import type { Logger } from '../../infra/logger.js';
-import type { MessageReaction, TeamsMessage, TeamsUser } from '../../product/port.js';
+import type { ChatType, MessageReaction, TeamsMessage, TeamsUser } from '../../product/port.js';
 import { makeTeamsCorrelationId } from './correlation.js';
 import type { GhostDirectory } from './ghosts.js';
 import { computeDigest } from './message-map.js';
@@ -33,10 +34,12 @@ export interface ReactionChanges {
 
 export const NO_REACTION_CHANGES: ReactionChanges = { shown: [], hidden: [] };
 
-// The message whose reactions cross: its portal room and the event it became there.
+// The message whose reactions cross: its portal room, its chat's type, and the event it became
+// there.
 export interface ReactedMessage {
 	readonly message: TeamsMessage;
 	readonly roomId: string;
+	readonly chatType: ChatType;
 	readonly eventId: string;
 	readonly ids: LogIds;
 }
@@ -100,11 +103,19 @@ export async function relayReactions(
 	const { message, roomId, eventId, ids } = reacted;
 	const shownRows = await fetchShownReactions(deps.database, message.chatId, message.id);
 	const wanted = findWantedReactions(deps, message, isLinked, ids);
+	const unshown = wanted.filter(
+		({ user, key }) =>
+			!shownRows.some((candidate) => isSameReaction(candidate, makeRow(message, user, key)))
+	);
+	const [first] = unshown;
+	const state =
+		first === undefined ? EVENT_SHOWN : await fetchReactedEventState(deps, reacted, first.user);
+	if (state.kind === 'postponed') return state;
+	const toShow = state.kind === 'shown' ? unshown : [];
 	const correlationId = makeTeamsCorrelationId(message.chatId, message.id);
 	const shown: ShownReaction[] = [];
-	for (const { reaction, user, key } of wanted) {
+	for (const { reaction, user, key } of toShow) {
 		const row = makeRow(message, user, key);
-		if (shownRows.some((candidate) => isSameReaction(candidate, row))) continue;
 		const ghostUserId = deps.ghosts.makeGhostUserId(user.teamsUserId);
 		const transactionId = `${correlationId}.reaction.${computeReactionDigest(user, key, reaction)}`;
 		const sent = await deps.gateway.sendReaction(ghostUserId, roomId, eventId, key, transactionId);
@@ -172,6 +183,42 @@ interface WantedReaction {
 	readonly reaction: MessageReaction;
 	readonly user: TeamsUser;
 	readonly key: string;
+}
+
+// Whether the event the reactions annotate still shows its message.
+type EventState =
+	| { readonly kind: 'shown' }
+	| { readonly kind: 'hidden' }
+	| { readonly kind: 'postponed'; readonly failure: HomeserverFailure };
+
+const EVENT_SHOWN: EventState = { kind: 'shown' };
+const EVENT_HIDDEN: EventState = { kind: 'hidden' };
+
+// Read before the first reaction the room does not show yet. An internal user who deletes their
+// message in Twake Chat redacts its event, but the Teams message stays, since that deletion does not
+// reach Teams, and the chat's Teams users may still react to it: on the redacted event, no client
+// would show their reactions (run R17, docs/research/2026-12-07-beyond-plain-text.md). The room's
+// ghost reads the event in a 1:1; the bridge bot does in a group, where the ghost of a member who
+// reacted may be outside the room. An event the homeserver refuses to serve for good takes no
+// reaction either.
+async function fetchReactedEventState(
+	deps: ReactionDeps,
+	reacted: ReactedMessage,
+	reactor: TeamsUser
+): Promise<EventState> {
+	const { roomId, chatType, eventId, ids } = reacted;
+	const reader = chatType === 'group' ? null : deps.ghosts.makeGhostUserId(reactor.teamsUserId);
+	const read = await deps.gateway.fetchEvent(reader, roomId, eventId);
+	if (!read.ok && read.failure.kind === 'transient') {
+		return { kind: 'postponed', failure: read.failure };
+	}
+	if (!read.ok) {
+		deps.logger.warn({ ...makeFailureIds(read.failure, ids), eventId }, 'reaction not shown');
+		return EVENT_HIDDEN;
+	}
+	if (!isRedactedMessage(read.value)) return EVENT_SHOWN;
+	deps.logger.info({ ...ids, eventId, reason: 'event redacted' }, 'reaction not shown');
+	return EVENT_HIDDEN;
 }
 
 // The message's reactions that cross, one for each user and key.

@@ -10,7 +10,7 @@ import {
 import type { DatabaseHandle } from '../../infra/db.js';
 import type { LogIds } from '../../infra/errors.js';
 import type { Logger } from '../../infra/logger.js';
-import type { ChatMember } from '../../product/port.js';
+import type { ChatMember, ChatType } from '../../product/port.js';
 import type { BridgeBotRooms } from './bot-rooms.js';
 import type { Ghost, GhostDirectory } from './ghosts.js';
 import { portalRooms } from './schema.js';
@@ -38,6 +38,18 @@ export async function fetchPortalRoomId(
 		.from(portalRooms)
 		.where(eq(portalRooms.teamsChatId, teamsChatId));
 	return room?.roomId ?? null;
+}
+
+// The portal room of the Teams chat and the chat's type, or null when the bridge opened none.
+export async function fetchPortalRoom(
+	database: DatabaseHandle,
+	teamsChatId: string
+): Promise<{ readonly roomId: string; readonly chatType: ChatType } | null> {
+	const [room] = await database.db
+		.select({ roomId: portalRooms.roomId, chatType: portalRooms.chatType })
+		.from(portalRooms)
+		.where(eq(portalRooms.teamsChatId, teamsChatId));
+	return room ?? null;
 }
 
 // The portal room of a 1:1 between a linked internal user and a Teams user without a link, under

@@ -174,6 +174,14 @@ const annotationSchema = z.object({
 	key: z.string()
 });
 
+// Whether a redaction emptied the message: "The content object must also be stripped of all keys,
+// unless it is one of the following event types", which m.room.message is not among (Matrix
+// specification v1.19, Room version 11, Redactions, read 2026-12-13). A notice, which holds no
+// message the bridge sends, still holds its keys.
+export function isRedactedMessage(event: EventContent): boolean {
+	return event.type === 'm.room.message' && Object.keys(event.content).length === 0;
+}
+
 // A text message, an emote, an image or a file, other than an edit.
 export function findOutgoingMessage(event: EventContent): OutgoingMessage | null {
 	const { content } = event;

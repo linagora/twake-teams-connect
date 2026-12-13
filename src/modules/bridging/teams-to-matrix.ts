@@ -33,7 +33,7 @@ import {
 	type HandledImage,
 	type MappedMessage
 } from './message-map.js';
-import { ensureGroupPortalRoom, ensurePortalRoom, fetchPortalRoomId } from './portal-room.js';
+import { ensureGroupPortalRoom, ensurePortalRoom, fetchPortalRoom } from './portal-room.js';
 import { NO_REACTION_CHANGES, relayReactions, type ReactionChanges } from './reactions.js';
 import {
 	countRateLimited,
@@ -489,17 +489,19 @@ async function withReactions(
 ): Promise<Handling> {
 	if (handled.kind !== 'handled') return handled;
 	if (!isRelayed && message.reactions.length === 0) return handled;
-	const [eventId, roomId] = await Promise.all([
+	const [eventId, room] = await Promise.all([
 		isRelayed
 			? fetchFirstMappedEventId(deps.database, message.chatId, [message.id])
 			: (handled.relayed?.eventId ?? null),
-		fetchPortalRoomId(deps.database, message.chatId)
+		fetchPortalRoom(deps.database, message.chatId)
 	]);
-	if (eventId === null || roomId === null) return handled;
+	if (eventId === null || room === null) return handled;
+	const { roomId, chatType } = room;
 	const roomIds = { ...handled.ids, roomId };
 	const reactors = message.reactions.flatMap(({ user }) => (user === null ? [] : [user]));
 	const isLinked = makeIsLinked(await fetchMemberLinks(deps, reactors));
-	const synced = await relayReactions(deps, { message, roomId, eventId, ids: roomIds }, isLinked);
+	const reacted = { message, roomId, chatType, eventId, ids: roomIds };
+	const synced = await relayReactions(deps, reacted, isLinked);
 	if (synced.kind === 'postponed')
 		return handleHomeserverFailure(synced.failure, 'reaction', roomIds);
 	const { shown, hidden } = synced.changes;
