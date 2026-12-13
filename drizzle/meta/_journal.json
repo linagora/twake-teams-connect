@@ -134,6 +134,13 @@
       "when": 1797175399170,
       "tag": "0018_redacted_messages",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1797180702037,
+      "tag": "0019_handled_edits",
+      "breakpoints": true
     }
   ]
 }

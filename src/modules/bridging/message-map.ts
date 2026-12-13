@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { and, asc, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNotNull, isNull, lt, or } from 'drizzle-orm';
 
 import type { DatabaseHandle, DatabaseTransaction } from '../../infra/db.js';
 import { messageMappings, relayedImages, sentReactions, type MessageDirection } from './schema.js';
@@ -120,11 +120,12 @@ export async function findMappedDirection(
 }
 
 // The events a Teams message the bridge relayed became: its first event, then those of its images
-// and files, each once; and when they were redacted, as when its writer deleted it in Teams, or
-// null.
+// and files, each once; when they were redacted, as when its writer deleted it in Teams, or null;
+// and the edit time Teams gave of the last edit the bridge handled, or null.
 export interface RelayedEvents {
 	readonly eventIds: readonly string[];
 	readonly redactedAt: Date | null;
+	readonly handledEditAt: Date | null;
 }
 
 // Null when the bridge did not relay the message from Teams.
@@ -134,7 +135,11 @@ export async function fetchRelayedEvents(
 	teamsMessageId: string
 ): Promise<RelayedEvents | null> {
 	const [mapped] = await database.db
-		.select({ eventId: messageMappings.eventId, redactedAt: messageMappings.redactedAt })
+		.select({
+			eventId: messageMappings.eventId,
+			redactedAt: messageMappings.redactedAt,
+			handledEditAt: messageMappings.handledEditAt
+		})
 		.from(messageMappings)
 		.where(
 			and(
@@ -156,7 +161,8 @@ export async function fetchRelayedEvents(
 		)
 		.orderBy(asc(relayedImages.handledAt));
 	const eventIds = new Set([mapped.eventId, ...shown.flatMap(({ eventId }) => eventId ?? [])]);
-	return { eventIds: [...eventIds], redactedAt: mapped.redactedAt };
+	const { redactedAt, handledEditAt } = mapped;
+	return { eventIds: [...eventIds], redactedAt, handledEditAt };
 }
 
 // Records that the message's events are to be redacted, before the first redaction: a deletion
@@ -175,6 +181,27 @@ export async function saveMessageRedaction(
 				eq(messageMappings.teamsChatId, teamsChatId),
 				eq(messageMappings.teamsMessageId, teamsMessageId),
 				isNull(messageMappings.redactedAt)
+			)
+		);
+}
+
+// Records the edit the bridge handled, once the portal room shows it, once it found that it shows
+// nothing, or once the homeserver refused it for good: a notification of the same edit, handled
+// again or repeated by Graph, then finds it handled. An edit recorded later keeps its time.
+export async function saveMessageEdit(
+	database: DatabaseHandle,
+	teamsChatId: string,
+	teamsMessageId: string,
+	editedAt: Date
+): Promise<void> {
+	await database.db
+		.update(messageMappings)
+		.set({ handledEditAt: editedAt })
+		.where(
+			and(
+				eq(messageMappings.teamsChatId, teamsChatId),
+				eq(messageMappings.teamsMessageId, teamsMessageId),
+				or(isNull(messageMappings.handledEditAt), lt(messageMappings.handledEditAt, editedAt))
 			)
 		);
 }
