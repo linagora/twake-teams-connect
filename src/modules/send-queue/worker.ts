@@ -362,10 +362,9 @@ async function sendEntry(
 }
 
 // A send Teams throttled, or whose request stayed in the bridge, took no effect and goes again;
-// one that may be in the chat is never sent again (#9). A link breaks at its refresh only.
-function computeSendFailureOutcome(
-	failure: AdapterFailure
-): 'retry' | Exclude<NotSentOutcome, 'link_broken'> {
+// one that may be in the chat is never sent again (#9). One whose access token Microsoft refused
+// broke its link, which its user mends.
+function computeSendFailureOutcome(failure: AdapterFailure): 'retry' | NotSentOutcome {
 	switch (failure) {
 		case 'RATE_LIMITED':
 		case 'TRANSIENT':
@@ -374,9 +373,10 @@ function computeSendFailureOutcome(
 			return 'unknown';
 		case 'UNSUPPORTED':
 			return 'unsupported';
+		case 'SIGN_IN_REQUIRED':
+			return 'link_broken';
 		case 'REFUSED':
 		case 'NOT_FOUND':
-		case 'SIGN_IN_REQUIRED':
 		case 'CREDENTIALS_REJECTED':
 		case 'QUOTA_REACHED':
 			return 'failed';
@@ -522,6 +522,7 @@ async function prepareSend(
 			if (isTemporary(call.failure)) {
 				postponed ??= makePostponed({ reason: `members ${call.failure}`, call }, linkIds);
 			}
+			hasBrokenLink ||= call.failure === 'SIGN_IN_REQUIRED';
 			continue;
 		}
 		const { chatType, members } = listed.value;

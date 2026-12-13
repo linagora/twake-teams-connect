@@ -121,42 +121,35 @@ async function openChat(
 		.from(links)
 		.where(eq(links.id, request.linkId));
 	if (link === undefined) return ended;
+	// The address the request asks for, and the tenant of the link it goes through.
+	const answerNames = { email, tenant: deps.linkNotices.findTenantName(link.tenantId) };
 	const fresh = await fetchCachedAccess(deps, request.linkId, accesses, ids);
 	if (fresh.kind === 'ended') return ended;
-	if (fresh.kind === 'failed' && fresh.failure === 'SIGN_IN_REQUIRED') {
-		// Only its user can mend it, which no attempt again would do for them. The direct chat is
-		// theirs alone: its notice names the tenant.
-		const tenant = deps.linkNotices.findTenantName(link.tenantId);
-		return makeAnswered(
-			'link_broken',
-			{ kind: 'chatLinkBroken', email, tenant },
-			{ ...ids, reason: 'refresh SIGN_IN_REQUIRED' }
-		);
-	}
 	if (fresh.kind === 'failed') {
 		// The refresh counted its own 429, where the token endpoint answered.
-		return handleAdapterFailure(makeFailedCall('refreshAccess', fresh), 'refresh', email, ids);
+		const call = makeFailedCall('refreshAccess', fresh);
+		return handleAdapterFailure(call, 'refresh', answerNames, ids);
 	}
 	const { access } = fresh;
 	const resolved = await resolveAddress(deps, request.linkId, access, email);
 	if (!resolved.ok) {
 		const call = makeFailedCall('resolveIdentity', resolved);
 		countRateLimited(deps.metrics, call);
-		return handleAdapterFailure(call, 'resolve', email, ids);
+		return handleAdapterFailure(call, 'resolve', answerNames, ids);
 	}
 	const accountType = link.kind === 'guest' ? 'Guest' : 'Member';
 	const opened = await deps.adapter.createChat(access, accountType, resolved.value);
 	if (!opened.ok) {
 		const call = makeFailedCall('createChat', opened);
 		countRateLimited(deps.metrics, call);
-		return handleAdapterFailure(call, 'create', email, ids);
+		return handleAdapterFailure(call, 'create', answerNames, ids);
 	}
 	const { chatId } = opened.value;
 	const listed = await fetchMembersAndSavePeopleSeen(deps, request.linkId, access, chatId);
 	if (!listed.ok) {
 		const call = makeFailedCall('listMembers', listed);
 		countRateLimited(deps.metrics, call);
-		return handleAdapterFailure(call, 'members', email, ids);
+		return handleAdapterFailure(call, 'members', answerNames, ids);
 	}
 	const otherMember = listed.value.members.find((member) => !isSameTeamsUser(member, access));
 	if (otherMember === undefined) {
@@ -188,18 +181,27 @@ async function resolveAddress(
 	return seen === null ? deps.adapter.resolveIdentity(access, email) : { ok: true, value: seen };
 }
 
-// UNSUPPORTED from resolve, create or members: the link cannot open the chat; NOT_FOUND from
-// resolve or create: Teams does not know the address. A call Teams throttled, or that may pass
+// SIGN_IN_REQUIRED, from the refresh or a call: the link broke, which only its user can mend, and
+// no attempt again would do for them; the direct chat is theirs alone, so the answer names the
+// tenant. UNSUPPORTED from resolve, create or members: the link cannot open the chat; NOT_FOUND
+// from resolve or create: Teams does not know the address. A call Teams throttled, or that may pass
 // later, goes again (#9): creating a 1:1 again gives the same chat (feasibility study, §8.4, E3,
 // and the contract run against Graph of 2026-12-07). Any other failure, a refusal that would come
 // again included, is answered as a failure at once.
 function handleAdapterFailure(
 	call: FailedCall,
 	step: 'refresh' | 'resolve' | 'create' | 'members',
-	email: string,
+	{ email, tenant }: { readonly email: string; readonly tenant: string },
 	ids: LogIds
 ): Opening {
 	const reason = `${step} ${call.failure}`;
+	if (call.failure === 'SIGN_IN_REQUIRED') {
+		return makeAnswered(
+			'link_broken',
+			{ kind: 'chatLinkBroken', email, tenant },
+			{ ...ids, reason }
+		);
+	}
 	const isUnsupported =
 		(call.failure === 'UNSUPPORTED' && step !== 'refresh') ||
 		(call.failure === 'NOT_FOUND' && (step === 'resolve' || step === 'create'));

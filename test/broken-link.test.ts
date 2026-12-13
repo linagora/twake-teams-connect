@@ -11,6 +11,7 @@ import {
 	waitForBotMessage
 } from './harness/linking.js';
 import { parseLogLines } from './harness/log-guard.js';
+import { PNG } from './harness/media.js';
 import { fetchLinkCount, fetchMetric } from './harness/metrics.js';
 import type { TimelineMessage } from './harness/matrix-user.js';
 import {
@@ -36,14 +37,37 @@ const BUSY_DELAY_MS = 400;
 const BUSY_MESSAGES = 30;
 // Microsoft answers the refresh that late: the messages written meanwhile wait in the send queue.
 const REFRESH_DELAY_MS = 1_000;
+const PDF = Buffer.from('%PDF-1.4\n% A file a Teams user attached.\n%%EOF\n');
 const QUOTA_NOTICE =
 	/^Votre liaison avec .+ est rompue : Teams refuse d’envoyer à la passerelle les messages de vos discussions Teams, comme il le fait quand un quota de Microsoft est atteint/;
+const SIGN_IN_NOTICE =
+	/^Votre liaison avec .+ est rompue : Microsoft ne laisse plus la passerelle agir par votre compte Teams/;
+const CHAT_LINK_BROKEN =
+	/^La passerelle n’a pas pu ouvrir la discussion Teams avec .+ : votre liaison avec .+ est rompue/;
 const SEND_LINK_BROKEN =
 	'Ce message n’a pas été envoyé dans Teams : votre liaison est rompue. Pour la rétablir, ouvrez l’adresse de connexion que le bot de la passerelle vous a envoyée, ou envoyez-lui link ; renvoyez ensuite ce message.';
 
 describe('a broken link', () => {
 	const stack = useStack({
-		internalUsers: ['ines', 'jade', 'kim', 'lou', 'max', 'nina', 'olga', 'pia', 'quinn']
+		internalUsers: [
+			'ines',
+			'jade',
+			'kim',
+			'lou',
+			'max',
+			'nina',
+			'olga',
+			'pia',
+			'quinn',
+			'rose',
+			'sven',
+			'tess',
+			'vic',
+			'wes',
+			'xena',
+			'yara',
+			'zack'
+		]
 	});
 	// The tokens the bridge's refreshes got join the canaries before the logs of a test are checked.
 	afterEach(async () => {
@@ -318,5 +342,210 @@ describe('a broken link', () => {
 		expect(await askBot(stack(), guest.user, guest.roomId, 'status')).toContain(
 			`• ${partner.name} : active`
 		);
+	});
+
+	it('breaks when Teams refuses the access token of a read, then relays the message it met once relinked', async () => {
+		const { guest, teamsUser, chat } = await startChat(stack(), 'rose', 'Sacha');
+		const { partner } = stack().teams;
+		const [before, refused] = [stack().logGuard.makeCanary(), stack().logGuard.makeCanary()];
+		await stack().simulator.postMessage(chat.id, teamsUser.id, `<p>${before}</p>`);
+		const room = await joinPortalRoom(guest);
+		await waitForContents(guest, room, 1);
+
+		// Graph answers the read of the next message 401, as to an access token it no longer takes.
+		await stack().simulator.scriptFaults('readMessage', [{ kind: 'unauthorized' }]);
+		await stack().simulator.postMessage(chat.id, teamsUser.id, `<p>${refused}</p>`);
+		const notice = await waitForBotMessage(stack(), guest.user, guest.roomId, SIGN_IN_NOTICE);
+		const brokenStatus = await askBot(stack(), guest.user, guest.roomId, 'status');
+		await relinkFromNotice(stack(), guest.user, notice);
+		await waitForBotMessage(stack(), guest.user, guest.roomId, /^Liaison établie/, 2);
+		await waitForContents(guest, room, 2);
+		await sleep(SETTLING_MS);
+
+		expect(brokenStatus).toContain(`• ${partner.name} : rompue`);
+		const contents = await guest.user.matrix.fetchMessageContents(room.roomId, room.ghostUserId);
+		expect(contents.map(({ content }) => content['body'])).toEqual([before, refused]);
+		const botMessages = await guest.user.matrix.fetchMessages(guest.roomId, stack().botUserId);
+		expect(botMessages.filter(({ body }) => LINK_BROKEN_NOTICE.test(body ?? ''))).toHaveLength(1);
+		expect(await askBot(stack(), guest.user, guest.roomId, 'status')).toContain(
+			`• ${partner.name} : active`
+		);
+	});
+
+	it('answers a chat request, then a message, whose call Teams refuses the access token of, with a notice that asks to relink, and sends once relinked', async () => {
+		const { guest, teamsUser, chat } = await startChat(stack(), 'sven', 'Theo');
+		const { partner } = stack().teams;
+		const email = `ugo-${randomUUID().slice(0, 8)}@${partner.emailDomain}`;
+		await stack().simulator.addUser(partner.id, email, 'Member', [], 'Ugo');
+		await stack().simulator.postMessage(chat.id, teamsUser.id, '<p>before</p>');
+		const room = await joinPortalRoom(guest);
+		await waitForContents(guest, room, 1);
+
+		await stack().simulator.scriptFaults('createChat', [{ kind: 'unauthorized' }]);
+		await guest.user.matrix.sendText(guest.roomId, `chat ${email}`);
+		const chatAnswer = await waitForBotMessage(stack(), guest.user, guest.roomId, CHAT_LINK_BROKEN);
+		const first = await waitForBotMessage(stack(), guest.user, guest.roomId, SIGN_IN_NOTICE);
+		await relinkFromNotice(stack(), guest.user, first);
+		await waitForBotMessage(stack(), guest.user, guest.roomId, /^Liaison établie/, 2);
+		await stack().simulator.scriptFaults('sendMessage', [{ kind: 'unauthorized' }]);
+		const refusedId = await guest.user.matrix.sendText(room.roomId, 'refused');
+		const second = await waitForBotMessage(stack(), guest.user, guest.roomId, SIGN_IN_NOTICE, 2);
+		const notices = await waitForValue(async () => {
+			const found = await guest.user.matrix.fetchNotices(room.roomId, stack().botUserId);
+			return found.length >= 1 ? found : null;
+		}, 'the notice of the bridge bot');
+		await relinkFromNotice(stack(), guest.user, second);
+		await waitForBotMessage(stack(), guest.user, guest.roomId, /^Liaison établie/, 3);
+		await guest.user.matrix.sendText(room.roomId, 'sent');
+		const sent = await waitForValue(async () => {
+			const messages = await stack().simulator.listMessages(chat.id);
+			return messages.find(({ fromId }) => fromId === guest.teamsUserId) ?? null;
+		}, "the internal user's message in Teams");
+		await sleep(SETTLING_MS);
+
+		expect(chatAnswer.body).toContain(`avec ${email} : votre liaison avec ${partner.name}`);
+		expect(notices).toEqual([
+			{ eventId: expect.any(String), body: SEND_LINK_BROKEN, inReplyTo: refusedId }
+		]);
+		expect(sent.body).toEqual({ contentType: 'text', content: 'sent' });
+		const messages = await stack().simulator.listMessages(chat.id);
+		expect(messages.filter(({ fromId }) => fromId === guest.teamsUserId)).toHaveLength(1);
+	});
+
+	it('holds back until the relink the notification of another chat that its inbox pass meets after a 401', async () => {
+		const busy = await startChat(stack(), 'xena', 'Yann');
+		const { guest, teamsUser, chat } = await startChat(stack(), 'wes', 'Xavier');
+		const other = await addTeamsUser(stack(), 'Zoe');
+		const otherChat = await stack().simulator.createChat('oneOnOne', [other.id, guest.teamsUserId]);
+		await stack().simulator.postMessage(chat.id, teamsUser.id, '<p>before</p>');
+		const room = await joinPortalRoom(guest);
+		await waitForContents(guest, room, 1);
+
+		// Microsoft answers each call that late: while the inbox reads the busy chat's message, the
+		// next two come, and its pass takes both. Graph answers the image's read 401; the simulator
+		// would take the same access token for the other chat's read, the refusal being scripted.
+		await stack().simulator.scriptFaults('readImage', [{ kind: 'unauthorized' }]);
+		await stack().simulator.setDelay(BUSY_DELAY_MS);
+		let invitesWhileBroken: unknown[];
+		try {
+			await stack().simulator.postMessage(busy.chat.id, busy.teamsUser.id, '<p>busy</p>');
+			await stack().simulator.postMessage(chat.id, teamsUser.id, '<p>Une image</p>', [
+				{ id: stack().logGuard.makeCanary(), contentType: 'image/png', bytes: PNG }
+			]);
+			await stack().simulator.postMessage(otherChat.id, other.id, '<p>other</p>');
+			await waitForBotMessage(stack(), guest.user, guest.roomId, SIGN_IN_NOTICE);
+			await sleep(SETTLING_MS);
+			invitesWhileBroken = await guest.user.matrix.fetchInvites();
+		} finally {
+			await stack().simulator.setDelay(0);
+		}
+		const notice = await waitForBotMessage(stack(), guest.user, guest.roomId, SIGN_IN_NOTICE);
+		await relinkFromNotice(stack(), guest.user, notice);
+		const otherRoom = await joinPortalRoom(guest);
+		const otherContents = await waitForContents(guest, otherRoom, 1);
+		await waitForContents(guest, room, 3);
+
+		expect(invitesWhileBroken).toEqual([]);
+		expect(otherContents.map(({ content }) => content['body'])).toEqual(['other']);
+	});
+
+	it('keeps in its catch-up the chat whose read Teams refuses the access token of, and brings its messages once relinked', async () => {
+		const { guest, teamsUser, chat } = await startChat(stack(), 'tess', 'Uma');
+		const makeText = (): string => stack().logGuard.makeCanary();
+		const [before, notified, lost] = [makeText(), makeText(), makeText()];
+		await stack().simulator.postMessage(chat.id, teamsUser.id, `<p>${before}</p>`);
+		const room = await joinPortalRoom(guest);
+		await waitForContents(guest, room, 1);
+		await stack().simulator.revokeRefreshTokens(guest.teamsUserId);
+		await stack().simulator.postMessage(chat.id, teamsUser.id, `<p>${notified}</p>`);
+		const first = await waitForBotMessage(stack(), guest.user, guest.roomId, SIGN_IN_NOTICE);
+
+		// Graph loses the notification of this one: only the catch-up brings it, and its read of the
+		// chat at the relink meets a 401.
+		await stack().simulator.dropNextNotifications(1);
+		await stack().simulator.postMessage(chat.id, teamsUser.id, `<p>${lost}</p>`);
+		await stack().simulator.scriptFaults('listMessagesModified', [{ kind: 'unauthorized' }]);
+		await relinkFromNotice(stack(), guest.user, first);
+		const second = await waitForBotMessage(stack(), guest.user, guest.roomId, SIGN_IN_NOTICE, 2);
+		await relinkFromNotice(stack(), guest.user, second);
+		await waitForContents(guest, room, 3);
+		await sleep(SETTLING_MS);
+
+		const contents = await guest.user.matrix.fetchMessageContents(room.roomId, room.ghostUserId);
+		expect(contents.map(({ content }) => content['body'])).toEqual([before, notified, lost]);
+	});
+
+	it('holds back a message whose image read Teams refuses the access token of, then shows it whole once relinked', async () => {
+		const { guest, teamsUser, chat } = await startChat(stack(), 'vic', 'Wanda');
+		await stack().simulator.postMessage(chat.id, teamsUser.id, '<p>before</p>');
+		const room = await joinPortalRoom(guest);
+		await waitForContents(guest, room, 1);
+
+		await stack().simulator.scriptFaults('readImage', [{ kind: 'unauthorized' }]);
+		await stack().simulator.postMessage(chat.id, teamsUser.id, '<p>Une image</p>', [
+			{ id: stack().logGuard.makeCanary(), contentType: 'image/png', bytes: PNG }
+		]);
+		const notice = await waitForBotMessage(stack(), guest.user, guest.roomId, SIGN_IN_NOTICE);
+		await relinkFromNotice(stack(), guest.user, notice);
+		await waitForContents(guest, room, 3);
+		await sleep(SETTLING_MS);
+
+		const contents = await guest.user.matrix.fetchMessageContents(room.roomId, room.ghostUserId);
+		expect(contents.map(({ content }) => content['msgtype'])).toEqual([
+			'm.text',
+			'm.text',
+			'm.image'
+		]);
+		expect(await guest.user.matrix.fetchNotices(room.roomId, stack().botUserId)).toEqual([]);
+	});
+
+	it('holds back a message whose file read Teams refuses the access token of, then shows it whole once relinked', async () => {
+		await stack().simulator.setFileConsent(stack().teams.partner.id, true);
+		const { guest, teamsUser, chat } = await startChat(stack(), 'yara', 'Yves');
+		await stack().simulator.postMessage(chat.id, teamsUser.id, '<p>before</p>');
+		const room = await joinPortalRoom(guest);
+		await waitForContents(guest, room, 1);
+
+		await stack().simulator.scriptFaults('readFile', [{ kind: 'unauthorized' }]);
+		const name = `Compte rendu ${stack().logGuard.makeCanary()}.pdf`;
+		await stack().simulator.postMessage(
+			chat.id,
+			teamsUser.id,
+			'<p>Un document</p>',
+			[],
+			[{ name, contentType: 'application/pdf', bytes: PDF }]
+		);
+		const notice = await waitForBotMessage(stack(), guest.user, guest.roomId, SIGN_IN_NOTICE);
+		await relinkFromNotice(stack(), guest.user, notice);
+		await waitForContents(guest, room, 3);
+		await sleep(SETTLING_MS);
+
+		const contents = await guest.user.matrix.fetchMessageContents(room.roomId, room.ghostUserId);
+		expect(contents.map(({ content }) => content['msgtype'])).toEqual([
+			'm.text',
+			'm.text',
+			'm.file'
+		]);
+		expect(await guest.user.matrix.fetchNotices(room.roomId, stack().botUserId)).toEqual([]);
+	});
+
+	it('breaks when Teams answers a read with a claims challenge, as with any 401, then relays the message once relinked', async () => {
+		const { guest, teamsUser, chat } = await startChat(stack(), 'zack', 'Zelda');
+		const { partner } = stack().teams;
+		await stack().simulator.postMessage(chat.id, teamsUser.id, '<p>before</p>');
+		const room = await joinPortalRoom(guest);
+		await waitForContents(guest, room, 1);
+
+		// Graph sends a claims challenge only to an app that declared it can handle one, which the
+		// bridge does not: one sent all the same breaks the link.
+		await stack().simulator.scriptFaults('readMessage', [{ kind: 'claims_challenge' }]);
+		await stack().simulator.postMessage(chat.id, teamsUser.id, '<p>challenged</p>');
+		const notice = await waitForBotMessage(stack(), guest.user, guest.roomId, SIGN_IN_NOTICE);
+		const brokenStatus = await askBot(stack(), guest.user, guest.roomId, 'status');
+		await relinkFromNotice(stack(), guest.user, notice);
+		const contents = await waitForContents(guest, room, 2);
+
+		expect(brokenStatus).toContain(`• ${partner.name} : rompue`);
+		expect(contents.map(({ content }) => content['body'])).toEqual(['before', 'challenged']);
 	});
 });

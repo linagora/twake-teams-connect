@@ -103,11 +103,13 @@ export type Handling =
 			readonly ids: LogIds;
 	  }
 	| { readonly kind: 'postponed'; readonly cause: TemporaryFailure; readonly ids: LogIds }
-	// The link broke as its access was refreshed: the notification waits for the relink, which
-	// reads its message with the new access.
+	// The link broke, as its access was refreshed or as Microsoft refused it to a read: the
+	// notification waits for the relink, which reads its message, images included, with the new
+	// access.
 	| { readonly kind: 'waiting'; readonly ids: LogIds };
 
 type Postponed = Extract<Handling, { readonly kind: 'postponed' }>;
+type Waiting = Extract<Handling, { readonly kind: 'waiting' }>;
 
 // An image of the message the bridge has not handled yet, with its place among the message's
 // images and its key.
@@ -133,7 +135,8 @@ interface UploadedImages {
 type ImageUpload =
 	| { readonly kind: 'uploaded'; readonly image: ImageMessage }
 	| { readonly kind: 'missed' }
-	| Postponed;
+	| Postponed
+	| Waiting;
 
 const MISSED: ImageUpload = { kind: 'missed' };
 
@@ -317,9 +320,9 @@ async function relay(
 	const ghostUserId = room.ghost.userId;
 	const roomIds = { ...ids, roomId: room.roomId };
 	const images = await uploadImages(deps, { ...relayed, ghostUserId, ids: roomIds });
-	if (images.kind === 'postponed') return images;
+	if (images.kind !== 'uploaded') return images;
 	const files = await uploadFiles(deps, { ...relayed, ghostUserId, ids: roomIds });
-	if (files.kind === 'postponed') return files;
+	if (files.kind !== 'uploaded') return files;
 	// The same Teams message always gets the same transaction ids, from its correlation id: a send
 	// the bridge repeats after a stop then gets the event the homeserver already made
 	// (architecture.md).
@@ -524,16 +527,17 @@ function makeHandledImage(
 // size limit, is missed. A read that may pass later, or an upload the homeserver answered with a
 // server error, postpones the message while its notification may wait, and is missed past its
 // bounds, so that the rest of the message crosses; an upload the homeserver did not answer
-// postpones it with no bound.
+// postpones it with no bound. A read whose access token Microsoft refused broke the link: the
+// message waits for the relink.
 async function uploadImages(
 	deps: TeamsToMatrixDeps,
 	source: ImageSource
-): Promise<UploadedImages | Postponed> {
+): Promise<UploadedImages | Postponed | Waiting> {
 	const uploaded: UploadedImage[] = [];
 	const missed: PendingImage[] = [];
 	for (const pending of source.images) {
 		const upload = await uploadImage(deps, source, pending);
-		if (upload.kind === 'postponed') return upload;
+		if (upload.kind === 'postponed' || upload.kind === 'waiting') return upload;
 		if (upload.kind === 'missed') missed.push(pending);
 		else uploaded.push({ ...pending, upload: upload.image });
 	}
@@ -550,6 +554,7 @@ async function uploadImage(
 	if (!read.ok) {
 		const call = makeFailedCall('readImage', read);
 		countRateLimited(deps.metrics, call);
+		if (call.failure === 'SIGN_IN_REQUIRED') return { kind: 'waiting', ids };
 		const cause = { reason: `image ${call.failure}`, call };
 		if (isTemporary(call.failure) && mayWait(cause)) return makePostponed(cause, ids);
 		deps.logger.warn({ ...imageIds, failure: read.failure }, 'image not read');

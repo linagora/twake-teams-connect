@@ -22,6 +22,7 @@ import { makeFileUrlPurge } from './modules/file-urls/purge.js';
 import { makeNotificationUrls, registerNotificationRoutes } from './modules/inbox/endpoint.js';
 import { makeInboxWorker } from './modules/inbox/worker.js';
 import { makeAllowlist } from './modules/link/allowlist.js';
+import { makeLinkBreakingAdapter } from './modules/link/breaking-adapter.js';
 import { makeLinkCommands } from './modules/link/commands.js';
 import { fetchLinkCounts } from './modules/link/counts.js';
 import { makeRedirectUri, registerSignInRoutes } from './modules/link/sign-in.js';
@@ -65,7 +66,8 @@ async function start(config: Config, logger: Logger): Promise<void> {
 		findTenantName: (tenantId: string) => allowlist.findTenant(tenantId)?.name ?? tenantId,
 		onNoticeQueued: () => relay.wake()
 	};
-	const subscriptionCalls = { adapter: product.adapter, secretBox, logger, metrics, linkNotices };
+	const adapter = makeLinkBreakingAdapter(product.adapter, { database, logger, linkNotices });
+	const subscriptionCalls = { adapter, secretBox, logger, metrics, linkNotices };
 	const subscriptionManager = makeSubscriptionManager({
 		...subscriptionCalls,
 		database,
@@ -155,7 +157,7 @@ async function start(config: Config, logger: Logger): Promise<void> {
 			{
 				database: () => database.isAnswering(),
 				homeserver: async () => (await gateway.ensureBot()).ok && (await gateway.isTokenAccepted()),
-				teams: () => product.adapter.isHealthy()
+				teams: () => adapter.isHealthy()
 			},
 			() => shuttingDown,
 			READINESS_TIMEOUT_MS
@@ -163,7 +165,7 @@ async function start(config: Config, logger: Logger): Promise<void> {
 	});
 	registerSignInRoutes(app, {
 		database,
-		adapter: product.adapter,
+		adapter,
 		allowlist,
 		secretBox,
 		logger,
