@@ -1,7 +1,8 @@
-import { fastify, type FastifyInstance } from 'fastify';
+import type { FastifyInstance } from 'fastify';
 import { collectDefaultMetrics, Counter, Gauge, Registry, type LabelValues } from 'prom-client';
 
 import { reportError } from './errors.js';
+import { makeServer } from './http.js';
 import type { Logger } from './logger.js';
 
 export interface GaugeSample<T extends string> {
@@ -158,7 +159,7 @@ export function registerReadGauge<T extends string>(
 
 // Metrics go out on their own port, apart from the probes and the inbound traffic.
 export function makeMetricsServer(registry: Registry): FastifyInstance {
-	const app = fastify({ logger: false });
+	const app = makeServer();
 	app.get('/metrics', async (_request, reply) =>
 		reply.header('content-type', registry.contentType).send(await registry.metrics())
 	);
