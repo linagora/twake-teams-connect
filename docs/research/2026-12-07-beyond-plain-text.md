@@ -34,7 +34,7 @@ What the documents support today (INFERENCE):
 - Replies both ways rest on documented calls and scopes. Reactions rest on documented calls whose pages list `ChatMessage.Send`, one of the six, beside `Chat.ReadWrite`; R17 checks `ChatMessage.Send` alone. The open points are the notification a reaction raises, the emoji Teams accepts, and guest and cross-tenant behaviour (R16, R17).
 - Edits and deletions from Teams build on the subscription as it is. From Matrix they stay `UNSUPPORTED`, with the notice the user sees, until the consent adds `Chat.ReadWrite`, a per-tenant consent change (R18, R21).
 - History: list once when a portal room opens (a single listing is not polling, INFERENCE), send oldest first before any live message, and either before the internal user joins while the room is still `shared`, or after the user joined; nothing can be inserted later (R14, R15).
-- Avatars: the per-room avatar of the member event is the route that does not depend on `enable_set_avatar_url`; reading the photo may need a scope beyond the six, which R12 settles, so until R12 ghosts keep the letter placeholder.
+- Avatars: the per-room avatar of the member event is the route that does not depend on `enable_set_avatar_url`; reading the photo may need a scope beyond the six, which R12 settles, so until R12 ghosts keep the letter placeholder. R12's first step, on 2026-12-13, read no member's photo as the guest account with the six scopes: `403 ForbiddenByPolicy` (section 10).
 
 ## 2. Baseline already established, and what I re-read
 
@@ -266,6 +266,10 @@ So a quote crosses both ways with `messageReference`, and a reply Graph sends fo
 ### Result of the run of edits and deletions, 2026-12-13
 
 Run on the development platform, bridge build `6aee277`, from 19:13 to 19:20 Paris time (`docs/test-report.md`). M edited the text of one of M's messages in the 1:1 and of one in the group, in Teams on the web: each edit raised one `updated` notification, and the message read then held the new text. Each deletion raised one `deleted`, and each deletion undone one `updated`, after which the message read held its text again. So an edit raises `updated` (§A.5), and a deletion undone `deleted` then `updated`, as in R16.
+
+### Result of R12's first step, 2026-12-13
+
+Run on the development platform at 22:33 Paris time, bridge build `6aee277`, with the guest account's link and the sign-in's six scopes. A script took G's access through the bridge's own refresh, under the link's lock, which stored the refresh token Entra gave back, then made one call: `GET /v1.0/users/{M-id}/photo/$value` for M, the member of the 1:1. Graph answered `403` with the error code `ForbiddenByPolicy` (request id `bb73cdb3-c0e7-435b-aae9-9a836b925c19`). The link renewed its subscription a minute later, as before. So, in the test tenant, the guest account reads no member's photo with the six scopes, and ghosts keep the letter placeholder (§A.1, C.1). The run does not tell which policy refuses it, the tenant's guest access level or the scopes, nor whether `User.ReadBasic.All` would open it: R12's other steps, which add that scope and change the guest access level, were not run.
 
 ## 11. Sources
 
