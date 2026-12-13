@@ -125,12 +125,15 @@ export interface HomeserverGateway {
 	leaveRoom(roomId: string): Promise<HomeserverCallResult>;
 	// The ghost invites the bridge bot to a room it is in.
 	inviteBot(ghostUserId: string, roomId: string): Promise<HomeserverCallResult>;
-	// A notice that answers an event replies to it; its event id.
+	// A notice that answers an event replies to it; its event id. A message sent with a time carries
+	// it as its origin_server_ts, as a portal room's history does (#98); without one, the
+	// homeserver's.
 	sendNotice(
 		roomId: string,
 		text: string,
 		matrixTransactionId: string,
-		inReplyTo: string | null
+		inReplyTo: string | null,
+		sentAt: Date | null
 	): Promise<HomeserverIdResult>;
 	// Registers the ghost unless it exists, and gives it the display name, which the homeserver may
 	// refuse for good.
@@ -168,13 +171,15 @@ export interface HomeserverGateway {
 		text: string,
 		matrixTransactionId: string
 	): Promise<HomeserverIdResult>;
-	// A text message the ghost sends, in reply to an event or to none; its event id.
+	// A text message the ghost sends, in reply to an event or to none, at a time as sendNotice; its
+	// event id.
 	sendText(
 		ghostUserId: string,
 		roomId: string,
 		text: string,
 		matrixTransactionId: string,
-		inReplyTo: string | null
+		inReplyTo: string | null,
+		sentAt: Date | null
 	): Promise<HomeserverIdResult>;
 	// Content the ghost uploads; its mxc URI.
 	uploadMedia(ghostUserId: string, upload: MediaUpload): Promise<HomeserverResult<string>>;
@@ -188,21 +193,25 @@ export interface HomeserverGateway {
 	// The largest upload the homeserver takes, in bytes, as its media configuration names it, or
 	// null when it names none.
 	fetchUploadLimit(): Promise<HomeserverResult<number | null>>;
-	// An image the ghost sends, as an m.image, in reply to an event or to none; its event id.
+	// An image the ghost sends, as an m.image, in reply to an event or to none, at a time as
+	// sendNotice; its event id.
 	sendImage(
 		ghostUserId: string,
 		roomId: string,
 		image: ImageMessage,
 		matrixTransactionId: string,
-		inReplyTo: string | null
+		inReplyTo: string | null,
+		sentAt: Date | null
 	): Promise<HomeserverIdResult>;
-	// A file the ghost sends, as an m.file, in reply to an event or to none; its event id.
+	// A file the ghost sends, as an m.file, in reply to an event or to none, at a time as
+	// sendNotice; its event id.
 	sendFile(
 		ghostUserId: string,
 		roomId: string,
 		file: FileMessage,
 		matrixTransactionId: string,
-		inReplyTo: string | null
+		inReplyTo: string | null,
+		sentAt: Date | null
 	): Promise<HomeserverIdResult>;
 	// A reaction the ghost sets on an event of the room, as an m.reaction; its event id.
 	sendReaction(
@@ -318,8 +327,13 @@ export function makeHomeserverGateway(config: Config): HomeserverGateway {
 	let botRegistered = false;
 
 	const room = (roomId: string): string => `/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}`;
-	const send = (roomId: string, matrixTransactionId: string): string =>
-		`${room(roomId)}/send/m.room.message/${encodeURIComponent(matrixTransactionId)}`;
+	// An application service gives an event a time of its own with the ts parameter, which sets its
+	// origin_server_ts on a send, since the specification's v1.3, and which Synapse reads only from an
+	// application service (docs/research/2026-12-07-beyond-plain-text.md, C.2).
+	const send = (roomId: string, matrixTransactionId: string, sentAt: Date | null = null): string =>
+		`${room(roomId)}/send/m.room.message/${encodeURIComponent(matrixTransactionId)}${
+			sentAt === null ? '' : `?ts=${String(sentAt.getTime())}`
+		}`;
 
 	return {
 		botUserId: appservice.botUserId,
@@ -328,11 +342,11 @@ export function makeHomeserverGateway(config: Config): HomeserverGateway {
 		leaveRoom: (roomId) => call('POST', `${room(roomId)}/leave`, {}),
 		inviteBot: (ghostUserId, roomId) =>
 			call('POST', `${room(roomId)}/invite`, { user_id: appservice.botUserId }, ghostUserId),
-		sendNotice: (roomId, text, matrixTransactionId, inReplyTo) =>
+		sendNotice: (roomId, text, matrixTransactionId, inReplyTo, sentAt) =>
 			requestParsed(
 				{
 					method: 'PUT',
-					path: send(roomId, matrixTransactionId),
+					path: send(roomId, matrixTransactionId, sentAt),
 					body: { msgtype: 'm.notice', body: text, ...makeReplyRelation(inReplyTo) },
 					ghostUserId: null
 				},
@@ -414,11 +428,11 @@ export function makeHomeserverGateway(config: Config): HomeserverGateway {
 				},
 				eventSent
 			),
-		sendText: (ghostUserId, roomId, text, matrixTransactionId, inReplyTo) =>
+		sendText: (ghostUserId, roomId, text, matrixTransactionId, inReplyTo, sentAt) =>
 			requestParsed(
 				{
 					method: 'PUT',
-					path: send(roomId, matrixTransactionId),
+					path: send(roomId, matrixTransactionId, sentAt),
 					body: { msgtype: 'm.text', body: text, ...makeReplyRelation(inReplyTo) },
 					ghostUserId
 				},
@@ -466,11 +480,11 @@ export function makeHomeserverGateway(config: Config): HomeserverGateway {
 		// The body is the image's file name, without a caption: the message's text goes as a message
 		// of its own. The size to show the image at is info's w and h (m.image, v1.19, read 2026-12-06:
 		// the media note, C.3).
-		sendImage: (ghostUserId, roomId, image, matrixTransactionId, inReplyTo) =>
+		sendImage: (ghostUserId, roomId, image, matrixTransactionId, inReplyTo, sentAt) =>
 			requestParsed(
 				{
 					method: 'PUT',
-					path: send(roomId, matrixTransactionId),
+					path: send(roomId, matrixTransactionId, sentAt),
 					body: {
 						msgtype: 'm.image',
 						body: image.fileName,
@@ -491,11 +505,11 @@ export function makeHomeserverGateway(config: Config): HomeserverGateway {
 		// caption: "If the filename is present, and its value is different than body, then body is
 		// considered to be a caption, otherwise body is a filename." (m.file, v1.19, read 2026-12-06:
 		// the media note, C.3).
-		sendFile: (ghostUserId, roomId, file, matrixTransactionId, inReplyTo) =>
+		sendFile: (ghostUserId, roomId, file, matrixTransactionId, inReplyTo, sentAt) =>
 			requestParsed(
 				{
 					method: 'PUT',
-					path: send(roomId, matrixTransactionId),
+					path: send(roomId, matrixTransactionId, sentAt),
 					body: {
 						msgtype: 'm.file',
 						body: file.fileName,

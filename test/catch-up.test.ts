@@ -30,12 +30,15 @@ describe('messages whose change notification Graph never sent', () => {
 
 	it('reach the portal room once, through the reconciliation that reads the chats changed since the last one, beside a message notified meanwhile', async () => {
 		const { guest, teamsUser, chat } = await startChat(stack(), 'ana', 'Bruno');
+		// The room opens first: the history it opens with would show a message notified later.
+		await stack().simulator.postMessage(chat.id, teamsUser.id, '<p>Bonjour</p>');
+		const room = await joinPortalRoom(guest);
+		await waitForContents(guest, room, 1);
 
 		await stack().simulator.dropNextNotifications(1);
 		await stack().simulator.postMessage(chat.id, teamsUser.id, '<p>Perdu en route</p>');
 		await stack().simulator.postMessage(chat.id, teamsUser.id, '<p>Bien reçu</p>');
-		const room = await joinPortalRoom(guest);
-		const contents = await waitForContents(guest, room, 2);
+		const contents = await waitForContents(guest, room, 3);
 		const reads = await countChatListings(stack());
 		await waitUntil(
 			async () => (await countChatListings(stack())) > reads,
@@ -45,9 +48,10 @@ describe('messages whose change notification Graph never sent', () => {
 
 		expect(contents.map(({ content }) => content['body']).sort()).toEqual([
 			'Bien reçu',
+			'Bonjour',
 			'Perdu en route'
 		]);
-		expect(later).toHaveLength(2);
+		expect(later).toHaveLength(3);
 		expect(
 			await fetchMetric(stack().bridge.metricsUrl, 'teams_connect_catch_ups_total', {
 				reason: 'reconciliation',
@@ -80,7 +84,7 @@ describe('messages whose change notification Graph never sent', () => {
 		expect(contents.map(({ content }) => content['body'])).toEqual(['En retard']);
 	});
 
-	it('leave out a message written before the link, even one Teams modified after it', async () => {
+	it('leave out a message written before the link, even one Teams modified after it, which the history of the room the next message opens shows once', async () => {
 		const user = await stack().registerInternalUser('cara');
 		const { partner } = stack().teams;
 		const teamsUserId = await stack().simulator.addUser(partner.id, user.entry.email, 'Guest');
@@ -102,8 +106,12 @@ describe('messages whose change notification Graph never sent', () => {
 			'a reconciliation once the later message came'
 		);
 		const contents = await guest.user.matrix.fetchMessageContents(room.roomId, room.ghostUserId);
+		const stored = parseLogLines(stack().bridge.process).filter(
+			(line) => line['msg'] === 'inbox item stored' && line['messageId'] === earlier.messageId
+		);
 
-		expect(contents.map(({ content }) => content['body'])).toEqual(['Après']);
+		expect(contents.map(({ content }) => content['body'])).toEqual(['Avant, modifié', 'Après']);
+		expect(stored).toEqual([]);
 	});
 });
 

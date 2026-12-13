@@ -295,10 +295,15 @@ export class TestMatrixUser {
 	}
 
 	async fetchMessages(roomId: string, sender: string): Promise<TimelineMessage[]> {
+		return (await this.fetchRoomMessages(roomId)).filter((message) => message.sender === sender);
+	}
+
+	// The room's m.room.message events, oldest first, whoever sent them.
+	async fetchRoomMessages(roomId: string): Promise<TimelineMessage[]> {
 		const path = `/rooms/${encodeURIComponent(roomId)}/messages?dir=b&limit=100`;
 		const page = timeline.parse(await this.#request('GET', path, null));
 		return page.chunk
-			.filter((event) => event.type === 'm.room.message' && event.sender === sender)
+			.filter((event) => event.type === 'm.room.message')
 			.reverse()
 			.map((event) => ({
 				eventId: event.event_id,

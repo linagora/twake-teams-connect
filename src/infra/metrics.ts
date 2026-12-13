@@ -36,6 +36,7 @@ export interface Metrics {
 	readonly catchUpReads: Counter<'reason' | 'outcome'>;
 	readonly catchUpChatsLeftOut: Counter<'failure'>;
 	readonly caughtUpChanges: Counter<'outcome'>;
+	readonly historyMessages: Counter<'outcome'>;
 }
 
 export function makeMetrics(): Metrics {
@@ -128,6 +129,12 @@ export function makeMetrics(): Metrics {
 		caughtUpChanges: new Counter({
 			name: 'teams_connect_caught_up_total',
 			help: 'Changes of messages a catch-up read, by outcome once the inbox worker handled them, as for change notifications: relayed counts the messages whose notification never came, or came late',
+			labelNames: ['outcome'],
+			registers: [registry]
+		}),
+		historyMessages: new Counter({
+			name: 'teams_connect_history_messages_total',
+			help: 'Messages of the history a portal room opens with, by outcome, as for change notifications: relayed counts those the room shows',
 			labelNames: ['outcome'],
 			registers: [registry]
 		})

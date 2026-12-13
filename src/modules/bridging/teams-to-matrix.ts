@@ -7,6 +7,7 @@ import {
 	type HomeserverGateway,
 	type ImageMessage
 } from '../../homeserver/gateway.js';
+import type { DatabaseTransaction } from '../../infra/db.js';
 import type { LogIds } from '../../infra/errors.js';
 import { renderNotice, type ContentNotice, type Notice } from '../../notices.js';
 import {
@@ -34,14 +35,29 @@ import {
 	findMappedDirection,
 	makeFileKey,
 	makeImageKey,
+	replaceRedactedMapping,
+	saveHandledImages,
 	saveMessageEdit,
+	saveMessageMapping,
 	saveMessageRedaction,
 	type HandledImage,
 	type MappedMessage,
 	type RelayedEvents
 } from './message-map.js';
-import { ensureGroupPortalRoom, ensurePortalRoom, fetchPortalRoom } from './portal-room.js';
-import { NO_REACTION_CHANGES, relayReactions, type ReactionChanges } from './reactions.js';
+import {
+	ensureGroupPortalRoom,
+	ensurePortalRoom,
+	fetchPortalRoom,
+	isHistoryDue,
+	saveHistoryImported,
+	type HistoryState
+} from './portal-room.js';
+import {
+	NO_REACTION_CHANGES,
+	relayReactions,
+	saveReactionChanges,
+	type ReactionChanges
+} from './reactions.js';
 import {
 	countRateLimited,
 	isBounded,
@@ -120,6 +136,7 @@ export type Handling =
 	// access.
 	| { readonly kind: 'waiting'; readonly ids: LogIds };
 
+type Handled = Extract<Handling, { readonly kind: 'handled' }>;
 type Postponed = Extract<Handling, { readonly kind: 'postponed' }>;
 type Waiting = Extract<Handling, { readonly kind: 'waiting' }>;
 
@@ -169,6 +186,12 @@ interface RelayedMessage {
 	readonly files: readonly PendingFile[];
 	readonly inReplyTo: string | null;
 	readonly mayWait: MayWait;
+	// The time its events carry: Teams' for a message of the history a portal room opens with (#98),
+	// null for the homeserver's.
+	readonly sentAt: Date | null;
+	// Where the history of the portal room the message opens, if it opens one, stands: pending for a
+	// message of that history, until the rest of it is posted.
+	readonly historyState: HistoryState;
 	readonly ids: LogIds;
 }
 
@@ -276,14 +299,8 @@ export async function bridgeNotifiedMessage(
 		redactedAt === null
 			? await fetchHandledImageKeys(deps.database, message.chatId, message.id)
 			: new Set<string>();
-	const images = message.images.flatMap((image, index): PendingImage[] => {
-		const key = makeImageKey(image.id);
-		return handled.has(key) ? [] : [{ index, image, key }];
-	});
-	const files = message.files.flatMap((file, index): PendingFile[] => {
-		const key = makeFileKey(file.id);
-		return handled.has(key) ? [] : [{ index, file, key }];
-	});
+	const images = findPendingImages(message, handled);
+	const files = findPendingFiles(message, handled);
 	// Of a message relayed already, only its new images and files cross.
 	const text = isRelayed ? '' : computePlainText(message.body);
 	if (text === '' && images.length === 0 && files.length === 0) {
@@ -292,12 +309,26 @@ export async function bridgeNotifiedMessage(
 		}
 		return isRelayed ? relayMappedReactions(deps, message, ids) : makeHandled('unsupported', ids);
 	}
+	// A message that opens a portal room comes after the chat's recent messages (#98).
+	if (!isRelayed) {
+		const historySource = {
+			linkId: notified.linkId,
+			accesses,
+			access: fresh.access,
+			chat: listed.value,
+			opening: message,
+			mayWait,
+			ids
+		};
+		const held = await importHistory(deps, historySource);
+		if (held !== null) return held;
+	}
 	// A reply answers the event of the first message it quotes that the bridge carried; a reply that
 	// quotes none of them shows as a message of its own.
 	const inReplyTo = isRelayed
 		? null
 		: await fetchFirstMappedEventId(deps.database, message.chatId, message.quotedMessageIds);
-	const relayed = {
+	const relayed: RelayedMessage = {
 		linkId: notified.linkId,
 		accesses,
 		access: fresh.access,
@@ -308,9 +339,164 @@ export async function bridgeNotifiedMessage(
 		files,
 		inReplyTo,
 		mayWait,
+		sentAt: null,
+		historyState: 'imported',
 		ids
 	};
 	return withReactions(deps, message, await relay(deps, relayed, text, decision), isRelayed);
+}
+
+// The images of the message the bridge has not handled yet, by their keys, with their places.
+function findPendingImages(message: TeamsMessage, handled: ReadonlySet<string>): PendingImage[] {
+	return message.images.flatMap((image, index) => {
+		const key = makeImageKey(image.id);
+		return handled.has(key) ? [] : [{ index, image, key }];
+	});
+}
+
+// The files the message attaches that the bridge has not handled yet, as for its images.
+function findPendingFiles(message: TeamsMessage, handled: ReadonlySet<string>): PendingFile[] {
+	return message.files.flatMap((file, index) => {
+		const key = makeFileKey(file.id);
+		return handled.has(key) ? [] : [{ index, file, key }];
+	});
+}
+
+// What a handled message leaves in the database, in the caller's transaction: its mapping to its
+// first event, which takes the place of the events its deletion redacted, the images and files it
+// handled, and the reactions the portal room shows of it.
+export async function saveHandling(
+	tx: DatabaseTransaction,
+	{ relayed, images, reactions }: Pick<Handled, 'relayed' | 'images' | 'reactions'>
+): Promise<void> {
+	if (relayed !== null) {
+		await replaceRedactedMapping(tx, relayed);
+		await saveMessageMapping(tx, relayed);
+	}
+	await saveHandledImages(tx, images);
+	await saveReactionChanges(tx, reactions);
+}
+
+// The history a portal room opens with (#98): the most messages it lists, in the one page the
+// adapter reads, and how far back they go (docs/decisions.md, 2026-12-13).
+const HISTORY_MESSAGE_COUNT = 20;
+const HISTORY_PERIOD_MS = 30 * 24 * 60 * 60_000;
+
+// A message of the history has no image or file the bridge handled yet.
+const NONE_HANDLED: ReadonlySet<string> = new Set();
+
+// The message that opens a portal room, with what the history before it is read and posted with.
+interface HistorySource {
+	readonly linkId: string;
+	readonly accesses: AccessCache;
+	readonly access: LinkAccess;
+	readonly chat: ChatMembers;
+	readonly opening: TeamsMessage;
+	readonly mayWait: MayWait;
+	readonly ids: LogIds;
+}
+
+// Posts in a portal room, before the message that opens it, the chat's recent messages, each as a
+// notified message crosses, by its writer's ghost and with its Teams time, oldest first: Synapse
+// adds an event after the room's existing ones whatever its time, so the history goes once, when
+// the room opens (docs/research/2026-12-07-beyond-plain-text.md, C.2). The room records when it
+// went, and a room the chat command opened, where the internal user writes first, has none. A
+// failure that may pass later holds the opening message back, and its next attempt goes on with
+// the history, which the message map tells apart from what crossed already; the listing failing
+// otherwise, or past the retry bounds, the room opens without its history. The history stops,
+// what is left of it untold, once the internal user writes in the room or the chat command opens
+// it, which a stop amid the history leaves open: the rest would show after their messages.
+async function importHistory(
+	deps: TeamsToMatrixDeps,
+	source: HistorySource
+): Promise<Postponed | Waiting | null> {
+	const { opening, ids } = source;
+	if (!(await isHistoryDue(deps.database, opening.chatId))) return null;
+	const listed = await deps.adapter.listRecentMessages(
+		source.access,
+		opening.chatId,
+		opening.createdAt,
+		HISTORY_MESSAGE_COUNT
+	);
+	if (!listed.ok) {
+		const call = makeFailedCall('listRecentMessages', listed);
+		countRateLimited(deps.metrics, call);
+		if (call.failure === 'SIGN_IN_REQUIRED') return { kind: 'waiting', ids };
+		const cause = { reason: `history ${call.failure}`, call };
+		if (isTemporary(call.failure) && source.mayWait(cause)) return makePostponed(cause, ids);
+		deps.logger.warn({ ...ids, failure: call.failure }, 'history not read');
+		await saveHistoryImported(deps.database.db, opening.chatId);
+		return null;
+	}
+	const since = Date.now() - HISTORY_PERIOD_MS;
+	const messages = listed.value
+		.filter(({ createdAt, isSystemEvent }) => !isSystemEvent && createdAt.getTime() > since)
+		.reverse();
+	let shown = 0;
+	for (const message of messages) {
+		if (!(await isHistoryDue(deps.database, opening.chatId))) break;
+		const handled = await importHistoryMessage(deps, source, message);
+		if (handled.kind !== 'handled') return handled;
+		deps.metrics.historyMessages.inc({ outcome: handled.outcome });
+		if (handled.outcome === 'relayed') shown += 1;
+	}
+	await saveHistoryImported(deps.database.db, opening.chatId);
+	deps.logger.info(
+		{ ...ids, historyListed: listed.value.length, historyShown: shown },
+		'history imported'
+	);
+	return null;
+}
+
+// A message of the history crosses as a notified one, but for one the bridge carried already,
+// as before a stop amid the history, and its events carry its Teams time. What it leaves is saved
+// at once, so that the next message of the history finds it, as a reply to it does.
+async function importHistoryMessage(
+	deps: TeamsToMatrixDeps,
+	source: HistorySource,
+	message: TeamsMessage
+): Promise<Handling> {
+	const ids: LogIds = { linkId: source.linkId, messageId: message.id };
+	if ((await findMappedDirection(deps.database, message.chatId, message.id)) !== null) {
+		return makeHandled('duplicate', ids);
+	}
+	const decision = await decide(deps, message, source.chat);
+	if (decision.kind === 'skip') return makeHandled(decision.outcome, ids);
+	const text = computePlainText(message.body);
+	const images = findPendingImages(message, NONE_HANDLED);
+	const files = findPendingFiles(message, NONE_HANDLED);
+	if (text === '' && images.length === 0 && files.length === 0) {
+		return makeHandled('unsupported', ids);
+	}
+	const relayed: RelayedMessage = {
+		linkId: source.linkId,
+		accesses: source.accesses,
+		access: source.access,
+		message,
+		isRelayed: false,
+		redactedAt: null,
+		images,
+		files,
+		inReplyTo: await fetchFirstMappedEventId(
+			deps.database,
+			message.chatId,
+			message.quotedMessageIds
+		),
+		mayWait: source.mayWait,
+		sentAt: message.createdAt,
+		historyState: 'pending',
+		ids
+	};
+	const handling = await withReactions(
+		deps,
+		message,
+		await relay(deps, relayed, text, decision),
+		false
+	);
+	if (handling.kind !== 'handled') return handling;
+	await deps.database.db.transaction((tx) => saveHandling(tx, handling));
+	deps.logger.info({ ...handling.ids, outcome: handling.outcome }, 'history message handled');
+	return handling;
 }
 
 // A chat is bridged when it has at least one linked internal user and at least one member without
@@ -359,9 +545,17 @@ async function relay(
 						linkedUserIds: recipients.map(({ matrixUserId }) => matrixUserId)
 					},
 					sender,
+					relayed.historyState,
 					ids
 				)
-			: await ensurePortalRoom(deps, message.chatId, sender, recipients[0].matrixUserId, ids);
+			: await ensurePortalRoom(
+					deps,
+					message.chatId,
+					sender,
+					recipients[0].matrixUserId,
+					relayed.historyState,
+					ids
+				);
 	if (!room.ok) return handleHomeserverFailure(room.failure, room.step, ids);
 	const ghostUserId = room.ghost.userId;
 	const roomIds = { ...ids, roomId: room.roomId };
@@ -381,13 +575,15 @@ async function relay(
 	const shownIds: string[] = [];
 	// Only the message's first event answers the quoted one.
 	let { inReplyTo } = relayed;
+	const { sentAt } = relayed;
 	if (text !== '') {
 		const sent = await deps.gateway.sendText(
 			ghostUserId,
 			room.roomId,
 			text,
 			transactionId,
-			inReplyTo
+			inReplyTo,
+			sentAt
 		);
 		if (!sent.ok) return handleHomeserverFailure(sent.failure, 'send', roomIds);
 		shownIds.push(sent.value);
@@ -403,7 +599,8 @@ async function relay(
 			room.roomId,
 			uploaded.upload,
 			imageTransactionId,
-			inReplyTo
+			inReplyTo,
+			sentAt
 		);
 		if (sent.ok) {
 			shownIds.push(sent.value);
@@ -429,14 +626,16 @@ async function relay(
 					room.roomId,
 					{ ...uploaded.upload, width: null, height: null },
 					fileTransactionId,
-					inReplyTo
+					inReplyTo,
+					sentAt
 				)
 			: await deps.gateway.sendFile(
 					ghostUserId,
 					room.roomId,
 					uploaded.upload,
 					fileTransactionId,
-					inReplyTo
+					inReplyTo,
+					sentAt
 				);
 		if (sent.ok) {
 			shownIds.push(sent.value);
@@ -476,7 +675,8 @@ async function relay(
 			room.roomId,
 			renderNotice(notice),
 			noticeTransactionId,
-			shown
+			shown,
+			sentAt
 		);
 		if (sent.ok) noticeIds.push(sent.value);
 		else if (sent.failure.kind === 'transient') {

@@ -12,7 +12,11 @@ import {
 	type ResolvedIdentity
 } from '../../product/port.js';
 import { withChatLock } from '../bridging/chat-lock.js';
-import { ensurePortalRoom, type PortalRoomDeps } from '../bridging/portal-room.js';
+import {
+	ensurePortalRoom,
+	saveHistoryImported,
+	type PortalRoomDeps
+} from '../bridging/portal-room.js';
 import {
 	computeNextAttempt,
 	countRateLimited,
@@ -159,9 +163,20 @@ async function openChat(
 			{ ...ids, reason: 'no other member' }
 		);
 	}
-	const room = await withChatLock(deps.database, chatId, () =>
-		ensurePortalRoom(deps, chatId, otherMember, request.matrixUserId, ids)
-	);
+	// The internal user opens the chat and writes first: the room imports no history, which would
+	// come after their messages, and the rest of a history still to come stops (#98).
+	const room = await withChatLock(deps.database, chatId, async () => {
+		const ensured = await ensurePortalRoom(
+			deps,
+			chatId,
+			otherMember,
+			request.matrixUserId,
+			'imported',
+			ids
+		);
+		if (ensured.ok) await saveHistoryImported(deps.database.db, chatId);
+		return ensured;
+	});
 	if (!room.ok) return handleHomeserverFailure(room.failure, room.step, email, ids);
 	return makeAnswered(
 		'opened',

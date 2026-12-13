@@ -132,7 +132,8 @@ async function call(
 				row.roomId,
 				renderNotice(notice),
 				row.matrixTransactionId,
-				row.inReplyTo
+				row.inReplyTo,
+				null
 			);
 		}
 	}

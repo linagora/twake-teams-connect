@@ -161,7 +161,8 @@ export interface SimulatedRead {
 		| 'readFile'
 		| 'listMembers'
 		| 'listChatsSince'
-		| 'listMessagesModified';
+		| 'listMessagesModified'
+		| 'listRecentMessages';
 	readonly chatId: string | null;
 	readonly messageId: string | null;
 }
@@ -613,6 +614,25 @@ export class SimulatedChats {
 			({ lastModifiedAt }) => lastModifiedAt > period.after && lastModifiedAt < period.before
 		);
 		return { status: 200, value: messages.reverse().map(makeServedMessage) };
+	}
+
+	// GET /chats/{chat-id}/messages filtered on createdDateTime with lt, newest first, one page of
+	// at most count, for a member of the chat (List messages in a chat, updated 2025-07-23, read
+	// 2026-12-07).
+	async listRecentMessages(
+		accessToken: string,
+		chatId: string,
+		before: Date,
+		count: number
+	): Promise<GraphAnswer<readonly SimulatedMessage[]>> {
+		await this.#microsoft.waitToAnswer();
+		this.#reads.push({ operation: 'listRecentMessages', chatId, messageId: null });
+		const found = this.#findAccountInChat(accessToken, chatId);
+		if (!('chat' in found)) return found;
+		const messages = (this.#messages.get(chatId) ?? []).filter(
+			({ createdAt }) => createdAt < before
+		);
+		return { status: 200, value: messages.reverse().slice(0, count).map(makeServedMessage) };
 	}
 
 	listReads(): readonly SimulatedRead[] {

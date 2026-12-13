@@ -363,6 +363,14 @@ export function makeSimulatorAdapter(options: SimulatorAdapterOptions): TeamsAda
 					toListedMessages(await chats.listMessages(access.accessToken, chatId, period))
 				)
 			),
+		listRecentMessages: (access, chatId, before, count) =>
+			ifCapable(access, 'receiveEvents', () =>
+				callMicrosoft('listRecentMessages', toAdapterFailure, async () =>
+					toRecentMessages(
+						await chats.listRecentMessages(access.accessToken, chatId, before, count)
+					)
+				)
+			),
 		isHealthy: async () => microsoft.isHealthy
 	};
 }
@@ -425,6 +433,16 @@ function toListedMessages(
 			: []
 	);
 	return { ok: true, value: listed.reverse() };
+}
+
+function toRecentMessages(
+	answer: GraphAnswer<readonly SimulatedMessage[]>
+): AdapterResult<readonly TeamsMessage[]> {
+	if (!('value' in answer)) return toAdapterFailure(makeStatusFailure(answer.status));
+	const listed = answer.value.flatMap((message) =>
+		message.deletedAt === null ? [normalizeMessage(message)] : []
+	);
+	return { ok: true, value: listed };
 }
 
 function normalizeMessage(message: SimulatedMessage): TeamsMessage {

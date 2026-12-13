@@ -724,6 +724,36 @@ export function describeTeamsAdapterContract(
 			expect(earlier).not.toContain(nextMessageId);
 		});
 
+		it('reads the latest messages of a chat created before a time, newest first, at most as many as asked', async () => {
+			const { adapter, guest } = current();
+			const { link, access } = await fetchLinkedAccess(guest);
+			const chat = await current().makeOneOnOneChat(link, guest.type);
+			const nextMessageId = await current().postAnotherMessage(chat);
+			const fetchMessages = async (before: Date, count: number): Promise<readonly TeamsMessage[]> =>
+				expectSuccess(await adapter.listRecentMessages(access, chat.chatId, before, count));
+			const fetchIds = async (before: Date, count: number): Promise<string[]> =>
+				(await fetchMessages(before, count)).map(({ id }) => id);
+			const later = new Date(Date.now() + RECENT_MS);
+
+			await expect.poll(() => fetchIds(later, 50), LIST_POLL).toContain(nextMessageId);
+			const read = await fetchMessages(later, 50);
+			const first = expectListed(read, chat.messageId);
+			const next = expectListed(read, nextMessageId);
+			const earlier = await fetchIds(next.createdAt, 50);
+
+			expect(first).toMatchObject({
+				chatId: chat.chatId,
+				sender: { tenantId: chat.other.tenantId, teamsUserId: chat.other.teamsUserId },
+				isSystemEvent: false,
+				body: { contentType: 'html' }
+			});
+			const times = read.map(({ createdAt }) => createdAt.getTime());
+			expect(times).toEqual([...times].sort((a, b) => b - a));
+			expect(await fetchIds(later, 1)).toEqual([nextMessageId]);
+			expect(earlier).toContain(chat.messageId);
+			expect(earlier).not.toContain(nextMessageId);
+		});
+
 		it("refuses an account outside a chat the chat's messages, and does not find the chat to list its members", async () => {
 			const { adapter, guest, licensed } = current();
 			const { link: member } = await fetchLinkedAccess(licensed);
@@ -741,6 +771,9 @@ export function describeTeamsAdapterContract(
 				.toEqual({ ok: false, failure: 'NOT_FOUND' });
 			expect
 				.soft(await adapter.listMessagesModified(access, chat.chatId, period))
+				.toEqual({ ok: false, failure: 'REFUSED' });
+			expect
+				.soft(await adapter.listRecentMessages(access, chat.chatId, period.before, 10))
 				.toEqual({ ok: false, failure: 'REFUSED' });
 		});
 
@@ -1162,6 +1195,9 @@ export function describeTeamsAdapterContract(
 			expect(await adapter.readImage(access, 'any', 'any', 'any')).toEqual(unsupported);
 			expect(await adapter.listChatsSince(access, period.after)).toEqual(unsupported);
 			expect(await adapter.listMessagesModified(access, 'any', period)).toEqual(unsupported);
+			expect(await adapter.listRecentMessages(access, 'any', period.before, 10)).toEqual(
+				unsupported
+			);
 		});
 
 		it("answers UNSUPPORTED to the files access of a link whose tenant did not consent to Files.Read.All, and leaves the link's refresh token to serve", async (context) => {
@@ -1299,7 +1335,7 @@ function makeUnknownChatId(): string {
 	return `19:${randomBytes(16).toString('hex')}@thread.v2`;
 }
 
-function expectListed(messages: readonly ListedMessage[], id: string): ListedMessage {
+function expectListed<T extends TeamsMessage>(messages: readonly T[], id: string): T {
 	const listed = messages.find((message) => message.id === id);
 	if (listed === undefined) throw new Error(`The list lacks message ${id}`);
 	return listed;
