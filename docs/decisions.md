@@ -536,3 +536,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: the maintainer, in a session with the agent on 2026-12-13 ("Republier le message"); the transaction ids, the agent (autonomous run of 2026-12-13), to be confirmed by the maintainer
 - Why: Matrix cannot undo a redaction, so the message comes back as new events at the end of the timeline. The homeserver keeps a transaction id for a while and answers a repeated one with the event it made, which here would be the redacted one: the redaction time sets the new events apart, while staying the same across a repeated attempt of the same post.
 - Scope: the inbox worker, the message map and the reactions shown in portal rooms (edits and deletions, child of #98).
+
+## 2026-12-13, [Ops] A tenant admin disables a guest account to cut its link, and the bridge stays as it is
+
+- Decision: `docs/setup-m365.md` tells the tenant admin to disable an internal user's account in Microsoft Entra to cut their link, and that revoking its sessions did not; the bridge keeps breaking a link at a refresh Entra refuses, and adds no check of its own.
+- Decided by: agent (autonomous run of 2026-12-13, #148), to be confirmed by the maintainer
+- Why: in the runs of 2026-12-13, disabling the guest account broke the link at the next refresh, while after a revocation of its sessions the link's refreshes went on for 115 minutes; Microsoft documents that a revocation does not reach a B2B user's refresh tokens in the tenant that invited it, and counts a guest who signs in with an email one-time passcode among B2B collaboration users (`docs/research/2026-12-13-session-revocation.md`). The bridge refreshes each link at least every 45 minutes, when it renews its subscription, so a disabled account's link breaks within that time without a new mechanism.
+- Scope: the tenant admin's documentation (#148).
