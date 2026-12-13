@@ -305,7 +305,8 @@ export interface Period {
 // SIGN_IN_REQUIRED: Microsoft no longer lets the bridge act through the link's account until its
 // user signs in again, as when it refuses the link's refresh token. CREDENTIALS_REJECTED: Microsoft
 // rejected the bridge's own client credentials, so that no link's refresh or sign-in passes until
-// the bridge admin mends them.
+// the bridge admin mends them. QUOTA_REACHED: Teams refused to create a subscription, as it does
+// past a quota of subscriptions, the account's or the tenant's.
 export type AdapterFailure =
 	| 'REFUSED'
 	| 'UNSUPPORTED'
@@ -314,7 +315,8 @@ export type AdapterFailure =
 	| 'TRANSIENT'
 	| 'UNKNOWN'
 	| 'SIGN_IN_REQUIRED'
-	| 'CREDENTIALS_REJECTED';
+	| 'CREDENTIALS_REJECTED'
+	| 'QUOTA_REACHED';
 
 // retryAfterMs: the wait Teams asked for before another attempt, in its Retry-After header.
 export type AdapterResult<T> =

@@ -74,7 +74,7 @@ export async function refreshLinkAccess(
 				if (failure === 'RATE_LIMITED') {
 					deps.metrics.teamsRateLimited.inc({ operation: ACCESS_REFRESHES[kind] });
 				}
-				if (failure === 'SIGN_IN_REQUIRED') await breakLink(deps, link, ids);
+				if (failure === 'SIGN_IN_REQUIRED') await breakLink(deps, link, ids, failure);
 				return { kind: 'failed', failure, ...(retryAfterMs === undefined ? {} : { retryAfterMs }) };
 			}
 			const { access, refreshToken } = refreshed.value;

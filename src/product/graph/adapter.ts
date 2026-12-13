@@ -47,6 +47,7 @@ import {
 	toFileAccessFailure,
 	toRefreshFailure,
 	toSendFailure,
+	toSubscriptionCreationFailure,
 	toTokenFailure,
 	type CallFailure,
 	type CallResult
@@ -383,20 +384,20 @@ export function makeGraphAdapter(deps: MicrosoftDeps): TeamsAdapter {
 			changeReaction(deps, 'setReaction', access, { chatId, messageId, reactionType }),
 		unsetReaction: (access, chatId, messageId, reactionType) =>
 			changeReaction(deps, 'unsetReaction', access, { chatId, messageId, reactionType }),
-		createSubscription: async (access, request) =>
-			toSubscriptionResult(
-				await fetchGraph(
-					deps,
-					'createSubscription',
-					access.accessToken,
-					{
-						method: 'POST',
-						path: '/subscriptions',
-						body: makeSubscriptionCreation(access, request)
-					},
-					subscriptionSchema
-				)
-			),
+		createSubscription: async (access, request) => {
+			const created = await fetchGraph(
+				deps,
+				'createSubscription',
+				access.accessToken,
+				{
+					method: 'POST',
+					path: '/subscriptions',
+					body: makeSubscriptionCreation(access, request)
+				},
+				subscriptionSchema
+			);
+			return created.ok ? created : toSubscriptionCreationFailure(created.failure);
+		},
 		renewSubscription: async (access, subscriptionId, expiresAt) =>
 			toSubscriptionResult(
 				await fetchGraph(

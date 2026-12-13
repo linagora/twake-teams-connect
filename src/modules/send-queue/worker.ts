@@ -378,6 +378,7 @@ function computeSendFailureOutcome(
 		case 'NOT_FOUND':
 		case 'SIGN_IN_REQUIRED':
 		case 'CREDENTIALS_REJECTED':
+		case 'QUOTA_REACHED':
 			return 'failed';
 	}
 }

@@ -459,3 +459,24 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: agent (session, after CI runs of #137 and #139 where the bridge's stop passed its deadline in the step `http`), to be confirmed by the maintainer
 - Why: ADR 068 asks that "in-flight webhooks drain" before the database closes, and Node's `server.close()` ends only the connections idle when it starts, so one a homeserver keeps alive stayed open after its answer. Fastify's `forceCloseConnections: true` cuts the requests in flight instead of answering them; ending every idle connection at each answer, as a first version did, cut another answer Node counts as idle while its last bytes still go (a 40 MiB answer arrived cut short in a probe).
 - Scope: the bridge's HTTP and metrics servers and the simulator's.
+
+## 2026-12-13, [Tech] Graph's 403 at a subscription's creation is QUOTA_REACHED, whatever its error code
+
+- Decision: the TeamsAdapter answers a `403` to `POST /subscriptions` with `QUOTA_REACHED`, on Graph and on the simulator, without reading its error code; a `403` to a renewal stays `REFUSED`.
+- Decided by: agent (session, #10, whose criteria ask that such a `403` be among the "typed failures of their own"), to be confirmed by the maintainer
+- Why: Graph refuses a creation past a quota of chat message subscriptions, 10 per user and 10,000 per organization shared by all Teams subscriptions, with `403 Forbidden` (Change notifications overview, updated 2026-04-07, cited in `feasibility.md`); the page names no error code and no run has met the quota, so a `403` with another cause reads as the quota too until a Graph run shows the code to check.
+- Scope: both adapters' subscription creation (#10).
+
+## 2026-12-13, [Architecture] A subscription's creation past a quota breaks the link rather than backing off
+
+- Decision: Replaces the decision of 2026-12-07, "A subscription call that will not pass soon backs off up to the renewal interval", for `QUOTA_REACHED`: the subscription manager breaks the link, as a refused refresh does under the decision of 2026-12-13, "A broken link keeps its row until its user relinks it", rather than trying the creation again; the relink makes the subscription again, or breaks the link again while the quota holds.
+- Decided by: agent (session, #10, whose criteria ask that such a `403` "breaks the link too, with a message that says so"), to be confirmed by the maintainer
+- Why: the quota holds until someone frees it, which neither the bridge nor its user can do, so a backoff would only wait unseen, while a broken link tells its user at once and keeps the cursor that brings the Teams messages sent meanwhile.
+- Scope: the subscription manager (#10).
+
+## 2026-12-13, [UX] The notice of a link broken by a quota names the quota and the tenant admin
+
+- Decision: the bridge bot's notice says that Teams refuses to send the bridge the messages of the user's Teams chats, as it does when a quota of Microsoft's is reached, for their account or for the tenant; it asks them to tell the tenant admin (« l’administrateur du tenant »), then to relink once the quota is freed, through the sign-in URL it gives, as the notice of any broken link does.
+- Decided by: agent (session, #10, whose criteria ask for "a message that says so"), to be confirmed by the maintainer
+- Why: a relink before then breaks the link again, and the user cannot free a quota; that the tenant admin can, by removing the apps that hold subscriptions, is a hypothesis no run has checked, and since any `403` at a creation reads as the quota, the notice gives the quota as the known cause of such a refusal rather than as a fact.
+- Scope: the notices of broken links (#10).

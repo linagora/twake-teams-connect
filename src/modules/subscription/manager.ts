@@ -18,7 +18,7 @@ import {
 import { requestCatchUps } from '../catch-up/catch-ups.js';
 import type { CatchUpRequestReason } from '../catch-up/schema.js';
 import { refreshLinkAccess } from '../link/access.js';
-import type { LinkBreakDeps } from '../link/breaks.js';
+import { breakLink, type LinkBreakDeps } from '../link/breaks.js';
 import { links } from '../link/schema.js';
 import {
 	countSubscriptionCall,
@@ -292,7 +292,9 @@ function computeCatchUpReason(
 }
 
 // A link that cannot receive events keeps no subscription, and the bridge bot tells the user
-// once, where it confirmed the link; any other failure is tried again.
+// once, where it confirmed the link. A link past a quota of subscriptions breaks: trying again
+// would meet the quota until someone frees it, and the relink makes the subscription again. Any
+// other failure is tried again.
 async function saveFailure(
 	deps: SubscriptionManagerDeps,
 	subscription: SubscriptionRow,
@@ -300,6 +302,10 @@ async function saveFailure(
 	ids: LogIds,
 	call: FailedCall
 ): Promise<void> {
+	if (call.failure === 'QUOTA_REACHED') {
+		await breakLink(deps, link, ids, call.failure);
+		return;
+	}
 	if (call.failure !== 'UNSUPPORTED') {
 		await postpone(deps, subscription, ids, { reason: `${call.operation} ${call.failure}`, call });
 		return;

@@ -13,10 +13,19 @@ import {
 import { parseLogLines } from './harness/log-guard.js';
 import { fetchLinkCount, fetchMetric } from './harness/metrics.js';
 import type { TimelineMessage } from './harness/matrix-user.js';
-import { joinPortalRoom, startChat, waitForContents } from './harness/portal-rooms.js';
+import {
+	addTeamsUser,
+	joinPortalRoom,
+	startChat,
+	waitForContents
+} from './harness/portal-rooms.js';
 import { fetchLinkId, moveCatchUpCursorToNow } from './harness/postgres.js';
 import { useStack } from './harness/stack.js';
-import { fetchSubscriptions, waitForSubscription } from './harness/subscriptions.js';
+import {
+	fetchSubscriptions,
+	linkPartnerGuest,
+	waitForSubscription
+} from './harness/subscriptions.js';
 import { waitForValue } from './harness/wait.js';
 
 // Time for a message to cross twice, had the relink brought it more than once.
@@ -27,12 +36,14 @@ const BUSY_DELAY_MS = 400;
 const BUSY_MESSAGES = 30;
 // Microsoft answers the refresh that late: the messages written meanwhile wait in the send queue.
 const REFRESH_DELAY_MS = 1_000;
+const QUOTA_NOTICE =
+	/^Votre liaison avec .+ est rompue : Teams refuse d’envoyer à la passerelle les messages de vos discussions Teams, comme il le fait quand un quota de Microsoft est atteint/;
 const SEND_LINK_BROKEN =
 	'Ce message n’a pas été envoyé dans Teams : votre liaison est rompue. Pour la rétablir, ouvrez l’adresse de connexion que le bot de la passerelle vous a envoyée, ou envoyez-lui link ; renvoyez ensuite ce message.';
 
 describe('a broken link', () => {
 	const stack = useStack({
-		internalUsers: ['ines', 'jade', 'kim', 'lou', 'max', 'nina', 'olga', 'pia']
+		internalUsers: ['ines', 'jade', 'kim', 'lou', 'max', 'nina', 'olga', 'pia', 'quinn']
 	});
 	// The tokens the bridge's refreshes got join the canaries before the logs of a test are checked.
 	afterEach(async () => {
@@ -274,5 +285,38 @@ describe('a broken link', () => {
 		expect(sent.body).toEqual({ contentType: 'text', content: 'fourth' });
 		const messages = await stack().simulator.listMessages(chat.id);
 		expect(messages.filter(({ fromId }) => fromId === guest.teamsUserId)).toHaveLength(1);
+	});
+
+	it('breaks with a notice that names the quota when Teams refuses its subscription past one, again at a relink while it holds, then brings the Teams messages sent meanwhile once relinked', async () => {
+		const { partner } = stack().teams;
+		// Graph answers the link's first two subscriptions 403, as past a quota of subscriptions
+		// until someone frees one.
+		await stack().simulator.scriptFaults('createSubscription', [
+			{ kind: 'forbidden' },
+			{ kind: 'forbidden' }
+		]);
+		const guest = await linkPartnerGuest(stack(), 'quinn');
+		const first = await waitForBotMessage(stack(), guest.user, guest.roomId, QUOTA_NOTICE);
+		const brokenStatus = await askBot(stack(), guest.user, guest.roomId, 'status');
+		const teamsUser = await addTeamsUser(stack(), 'Rosa');
+		const chat = await stack().simulator.createChat('oneOnOne', [teamsUser.id, guest.teamsUserId]);
+		const meanwhile = stack().logGuard.makeCanary();
+		await stack().simulator.postMessage(chat.id, teamsUser.id, `<p>${meanwhile}</p>`);
+		await relinkFromNotice(stack(), guest.user, first);
+		const second = await waitForBotMessage(stack(), guest.user, guest.roomId, QUOTA_NOTICE, 2);
+		await relinkFromNotice(stack(), guest.user, second);
+		await waitForSubscription(stack(), guest.teamsUserId);
+		const room = await joinPortalRoom(guest);
+		await waitForContents(guest, room, 1);
+		await sleep(SETTLING_MS);
+
+		expect(brokenStatus).toContain(`• ${partner.name} : rompue`);
+		const contents = await guest.user.matrix.fetchMessageContents(room.roomId, room.ghostUserId);
+		expect(contents.map(({ content }) => content['body'])).toEqual([meanwhile]);
+		const botMessages = await guest.user.matrix.fetchMessages(guest.roomId, stack().botUserId);
+		expect(botMessages.filter(({ body }) => LINK_BROKEN_NOTICE.test(body ?? ''))).toHaveLength(2);
+		expect(await askBot(stack(), guest.user, guest.roomId, 'status')).toContain(
+			`• ${partner.name} : active`
+		);
 	});
 });

@@ -25,7 +25,7 @@ The person who runs the bridge for the sponsor and keeps the allowlist.
 _Avoid_: administrator, operator
 
 **Tenant admin**:
-The administrator of a Microsoft 365 tenant, home or partner, whose consent the bridge needs in that tenant. A partner tenant's tenant admin also invites the guest accounts.
+The administrator of a Microsoft 365 tenant, home or partner, whose consent the bridge needs in that tenant. A partner tenant's tenant admin also invites the guest accounts. French: administrateur du tenant.
 _Avoid_: admin, global admin
 
 ## Tenants
@@ -58,11 +58,11 @@ The consented association between an internal user's Matrix account and one of t
 _Avoid_: puppet, login, binding
 
 **Broken link**:
-A link through which Microsoft no longer lets the bridge act, as when its account's sessions are revoked, until its internal user signs in again through a sign-in URL of that tenant, which relinks it. It keeps its portal rooms meanwhile, and the Teams messages sent then reach them once it is relinked. French: liaison rompue.
+A link through which Microsoft no longer lets the bridge act, as when its account's sessions are revoked, or no longer sends the bridge the account's Teams messages, as when a quota of Microsoft's is reached. Its internal user relinks it by signing in again through a sign-in URL of that tenant, once the cause is gone. It keeps its portal rooms meanwhile, and the Teams messages sent then reach them once it is relinked. French: liaison rompue.
 _Avoid_: expired link, dead link, revoked link
 
 **Alert**:
-The report that tells the bridge admin of a failure only they can mend, such as Microsoft rejecting the bridge's own credentials. A broken link raises none: its internal user mends it. French: alerte.
+The report that tells the bridge admin of a failure only they can mend, such as Microsoft rejecting the bridge's own credentials. A broken link raises none: its internal user relinks it. French: alerte.
 _Avoid_: alarm, page
 
 **Allowlist**:

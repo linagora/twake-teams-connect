@@ -639,6 +639,7 @@ function handleTeamsFailure(call: FailedCall, step: string, ids: LogIds): Handli
 		case 'REFUSED':
 		case 'UNKNOWN':
 		case 'CREDENTIALS_REJECTED':
+		case 'QUOTA_REACHED':
 			return makeHandled('failed', { ...ids, reason });
 		case 'RATE_LIMITED':
 		case 'TRANSIENT':
