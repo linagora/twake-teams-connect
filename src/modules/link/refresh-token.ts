@@ -2,6 +2,7 @@ import type { Sealed, SecretBox } from '../../infra/crypto.js';
 import type { LogIds } from '../../infra/errors.js';
 import type { Logger } from '../../infra/logger.js';
 import type { AdapterResult, RefreshedAccess, TeamsAdapter } from '../../product/port.js';
+import { reportBridgeCredentialsRejected } from './bridge-credentials.js';
 import type { links } from './schema.js';
 
 // Whose refresh token it is: a sealed one opens only for the same Matrix account and tenant.
@@ -58,7 +59,9 @@ export const ACCESS_REFRESHES = {
 } as const satisfies Record<AccessKind, keyof TeamsAdapter>;
 
 // A new access token for the link. Entra replaces the refresh token on every use: the caller
-// stores the new one before the access token serves, unless the link has ended.
+// stores the new one before the access token serves, unless the link has ended. Every refresh
+// comes here, so that a rejection of the bridge's own credentials raises its alert whichever
+// worker met it.
 export async function fetchFreshAccess(
 	deps: AccessRefreshDeps,
 	credentials: LinkCredentials,
@@ -71,7 +74,11 @@ export async function fetchFreshAccess(
 		return { ok: false, failure: 'REFUSED' };
 	}
 	const link = { tenantId: credentials.tenantId, teamsUserId: credentials.teamsUserId };
-	return deps.adapter[ACCESS_REFRESHES[kind]](link, refreshToken);
+	const refreshed = await deps.adapter[ACCESS_REFRESHES[kind]](link, refreshToken);
+	if (!refreshed.ok && refreshed.failure === 'CREDENTIALS_REJECTED') {
+		reportBridgeCredentialsRejected(deps.logger, ids);
+	}
+	return refreshed;
 }
 
 function makeRefreshTokenContext(owner: TokenOwner): string {

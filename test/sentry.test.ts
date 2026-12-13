@@ -25,7 +25,7 @@ describe('the error reports', () => {
 			async ({ bridge, sentry, putEvents }) => {
 				await postgres.container.remove();
 				await waitUntil(
-					async () => sentry.envelopes.some((envelope) => envelope.includes('"exception"')),
+					async () => sentry.listErrorReports().length > 0,
 					'the report of the database failure'
 				);
 				const transactionId = randomUUID();
@@ -90,7 +90,7 @@ describe('the error reports', () => {
 			async ({ bridge, sentry }) => {
 				await postgres.container.remove();
 				await waitUntil(
-					async () => sentry.envelopes.some((envelope) => envelope.includes('"exception"')),
+					async () => sentry.listErrorReports().length > 0,
 					'the report of the database failure'
 				);
 

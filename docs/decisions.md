@@ -438,3 +438,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: agent (session, #10, whose criteria ask that "a rejection of the bridge's own credentials" raise an alert, which a broken link does not), to be confirmed by the maintainer
 - Why: Microsoft reads `invalid_client` as "Client authentication failed", which "the Application Administrator" mends by updating the credentials (Microsoft Entra authentication and authorization error codes, updated 2026-12-05, read 2026-12-13): no user's sign-in mends it; a Graph run is to check that Entra answers a wrong secret with `invalid_client`.
 - Scope: both adapters' token calls (#10).
+
+## 2026-12-13, [Architecture] A rejection of the bridge's own credentials raises an alert
+
+- Decision: each refresh or sign-in that meets `CREDENTIALS_REJECTED` reports a `BridgeCredentialsRejectedError` to Sentry, the bridge's alert, with the link's or the tenant's ids, and a broken link reports nothing.
+- Decided by: agent (session, #10, whose criteria ask that "A broken link raises no alert; a rejection of the bridge's own credentials does"), to be confirmed by the maintainer
+- Why: only the bridge admin mends the credentials, and no link refreshes or signs in until they do, while a broken link's user mends it from the bridge bot's notice; the report's type names the failure, since Sentry gets no error message.
+- Scope: the refreshes, the sign-in and Sentry (#10).

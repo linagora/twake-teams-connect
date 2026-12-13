@@ -21,7 +21,7 @@ None: the bridge publishes no event on a message broker.
 
 ## Calls to Microsoft
 
-The token endpoint is `https://login.microsoftonline.com/{tenant}/oauth2/v2.0/token`, at the link's tenant, and the bridge calls it as a confidential client, with its client secret and the sign-in's scopes, or `FILE_SCOPES` for the files access. Its error `invalid_client`, at any of the three token operations below, reads as `CREDENTIALS_REJECTED`: Microsoft rejected the bridge's own credentials, which breaks no link. Graph's requests go to `https://graph.microsoft.com/v1.0`, with the link's access token; the permission column names the least privileged of the sign-in's delegated permissions that allows each, from each request's page, or the one the bridge asks for apart.
+The token endpoint is `https://login.microsoftonline.com/{tenant}/oauth2/v2.0/token`, at the link's tenant, and the bridge calls it as a confidential client, with its client secret and the sign-in's scopes, or `FILE_SCOPES` for the files access. Its error `invalid_client`, at any of the three token operations below, reads as `CREDENTIALS_REJECTED`: Microsoft rejected the bridge's own credentials, which breaks no link and raises an alert. Graph's requests go to `https://graph.microsoft.com/v1.0`, with the link's access token; the permission column names the least privileged of the sign-in's delegated permissions that allows each, from each request's page, or the one the bridge asks for apart.
 
 | Operation | Request | Permission | When |
 | --- | --- | --- | --- |

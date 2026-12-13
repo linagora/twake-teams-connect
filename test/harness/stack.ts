@@ -13,6 +13,7 @@ import {
 	type BridgePorts,
 	type RunningBridge
 } from './bridge-process.js';
+import { startFakeSentry, type FakeSentry } from './fake-sentry.js';
 import { startHomeserverProxy, type HomeserverProxy } from './homeserver-proxy.js';
 import { LogGuard } from './log-guard.js';
 import { TestMatrixUser, type TimelineMessage } from './matrix-user.js';
@@ -42,6 +43,8 @@ export interface StackOptions {
 	readonly maxUploadSize?: string;
 	// Whether the bridge reaches the homeserver through a proxy whose faults a test sets.
 	readonly homeserverProxy?: boolean;
+	// Whether the bridge reports its errors to a fake Sentry the test reads.
+	readonly sentry?: boolean;
 }
 
 export interface InternalUser {
@@ -63,6 +66,8 @@ export interface Stack {
 	readonly simulator: SimulatorControl;
 	// The proxy between the bridge and the homeserver, when the options ask for one.
 	readonly homeserverProxy: HomeserverProxy | null;
+	// The fake Sentry that gets the bridge's error reports, when the options ask for one.
+	readonly sentry: FakeSentry | null;
 	registerUser(name: string): Promise<TestMatrixUser>;
 	// Registers the Matrix account of an internal user of the options.
 	registerInternalUser(name: string): Promise<InternalUser>;
@@ -105,6 +110,7 @@ export async function startStack(options: StackOptions = {}): Promise<Stack> {
 	);
 	const homeserverProxy =
 		options.homeserverProxy === true ? await startHomeserverProxy(synapse.url) : null;
+	const sentry = options.sentry === true ? await startFakeSentry() : null;
 	const stateDirectory = await mkdtemp(join(tmpdir(), 'ttc-simulator-'));
 	const env = {
 		...registrationEnv,
@@ -113,6 +119,7 @@ export async function startStack(options: StackOptions = {}): Promise<Stack> {
 		HTTP_HOST: BRIDGE_HOST,
 		LOG_LEVEL: 'debug',
 		SIMULATOR_STATE_FILE: join(stateDirectory, 'state'),
+		...(sentry === null ? {} : { SENTRY_DSN: sentry.dsn }),
 		...makeTeamsEnv(teams),
 		...options.env
 	};
@@ -140,6 +147,7 @@ export async function startStack(options: StackOptions = {}): Promise<Stack> {
 		teams,
 		simulator: new SimulatorControl(bridge.simulatorUrl),
 		homeserverProxy,
+		sentry,
 		registerUser: (name) => TestMatrixUser.register(synapse.url, name),
 		registerInternalUser: async (name) => {
 			const entry = teams.allowlist.find((candidate) => candidate.name === name);
@@ -179,6 +187,7 @@ export async function startStack(options: StackOptions = {}): Promise<Stack> {
 			const exitCodes = await Promise.all(bridges.map((running) => running.process.stop()));
 			await rm(stateDirectory, { recursive: true, force: true });
 			await homeserverProxy?.close();
+			await sentry?.close();
 			await synapse.remove();
 			if (exitCodes.some((code) => code !== 0)) {
 				const lines = bridges.flatMap((running, index) => [
@@ -223,6 +232,12 @@ export function useStack(options: StackOptions = {}): () => Stack {
 export function getHomeserverProxy(running: Stack): HomeserverProxy {
 	if (running.homeserverProxy === null) throw new Error('The stack has no homeserver proxy');
 	return running.homeserverProxy;
+}
+
+// The fake Sentry of a stack whose options ask for one.
+export function getSentry(running: Stack): FakeSentry {
+	if (running.sentry === null) throw new Error('The stack has no fake Sentry');
+	return running.sentry;
 }
 
 // Plays the homeserver: sends a transaction to the bridge with the given token, if any.

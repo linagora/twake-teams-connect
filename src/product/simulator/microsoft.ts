@@ -138,6 +138,8 @@ export class SimulatedMicrosoft {
 	readonly #fileAccessTokens = new Set<string>();
 	#healthy = true;
 	#delayMs = 0;
+	// Whether the token endpoint rejects the app's own credentials, as when its secret expired.
+	#isClientRejected = false;
 
 	constructor(app: SimulatedApp, tenants: readonly SimulatedTenant[]) {
 		this.#app = app;
@@ -150,6 +152,10 @@ export class SimulatedMicrosoft {
 
 	setHealthy(healthy: boolean): void {
 		this.#healthy = healthy;
+	}
+
+	setClientRejected(isRejected: boolean): void {
+		this.#isClientRejected = isRejected;
 	}
 
 	// How long the token endpoint and Graph take to answer, as a slow Microsoft would.
@@ -256,7 +262,7 @@ export class SimulatedMicrosoft {
 	// tenant's endpoint receives it, so that the bridge's own check of the tenant is what refuses
 	// an account of another tenant.
 	redeemCode(redemption: CodeRedemption): RedemptionOutcome {
-		if (!this.#isOwnClient(redemption)) return { ok: false, error: 'invalid_client' };
+		if (!this.#acceptsClient(redemption)) return { ok: false, error: 'invalid_client' };
 		const issued = this.#codes.get(redemption.code);
 		this.#codes.delete(redemption.code);
 		if (
@@ -279,7 +285,7 @@ export class SimulatedMicrosoft {
 	// share one Microsoft, it answers as a busy one, which leaves the link as it is.
 	async refresh(refresh: TokenRefresh): Promise<RedemptionOutcome> {
 		await this.waitToAnswer();
-		if (!this.#isOwnClient(refresh)) return { ok: false, error: 'invalid_client' };
+		if (!this.#acceptsClient(refresh)) return { ok: false, error: 'invalid_client' };
 		const user = this.#refreshTokens.get(refresh.refreshToken);
 		if (user === undefined) {
 			const isRetired = this.#retiredRefreshTokens.has(refresh.refreshToken);
@@ -335,7 +341,7 @@ export class SimulatedMicrosoft {
 		return [...this.#accessTokens.keys(), ...this.#refreshTokens.keys()];
 	}
 
-	// What a test scripts, faults, delay and health, is left out.
+	// What a test scripts, faults, delay, health and the client's rejection, is left out.
 	getState(): MicrosoftState {
 		return {
 			users: this.#users,
@@ -367,8 +373,13 @@ export class SimulatedMicrosoft {
 		return new Set(scopes);
 	}
 
-	#isOwnClient(client: MicrosoftClient): boolean {
-		return client.clientId === this.#app.clientId && client.clientSecret === this.#app.clientSecret;
+	// The app's own credentials, unless a test made the token endpoint reject them.
+	#acceptsClient(client: MicrosoftClient): boolean {
+		return (
+			!this.#isClientRejected &&
+			client.clientId === this.#app.clientId &&
+			client.clientSecret === this.#app.clientSecret
+		);
 	}
 
 	#issueTokens(user: SimulatedUser): RedemptionOutcome {
