@@ -2,25 +2,24 @@ import { randomUUID } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import type { Page } from './harness/browser.js';
 import {
 	askBot,
 	hideIssuedTokens,
+	LINK_BROKEN_NOTICE,
 	readSignInUrls,
-	signIn,
+	relinkFromNotice,
 	waitForBotMessage
 } from './harness/linking.js';
 import { parseLogLines } from './harness/log-guard.js';
 import type { TimelineMessage } from './harness/matrix-user.js';
 import { joinPortalRoom, startChat, waitForContents } from './harness/portal-rooms.js';
 import { fetchLinkId, moveCatchUpCursorToNow } from './harness/postgres.js';
-import { useStack, type Stack } from './harness/stack.js';
-import type { LinkedGuest } from './harness/subscriptions.js';
+import { useStack } from './harness/stack.js';
+import { fetchSubscriptions, waitForSubscription } from './harness/subscriptions.js';
 import { waitForValue } from './harness/wait.js';
 
 // Time for a message to cross twice, had the relink brought it more than once.
 const SETTLING_MS = 3_000;
-const BROKEN_NOTICE = /^Votre liaison avec .+ est rompue/;
 // Microsoft answers each call that late, and the busy chat has that many messages: the inbox's pass
 // reads them for longer than the break and the relink take.
 const BUSY_DELAY_MS = 400;
@@ -31,7 +30,7 @@ const SEND_LINK_BROKEN =
 	'Ce message n’a pas été envoyé dans Teams : votre liaison est rompue. Pour la rétablir, ouvrez l’adresse de connexion que le bot de la passerelle vous a envoyée, ou envoyez-lui link ; renvoyez ensuite ce message.';
 
 describe('a broken link', () => {
-	const stack = useStack({ internalUsers: ['ines', 'jade', 'kim', 'lou', 'max', 'nina'] });
+	const stack = useStack({ internalUsers: ['ines', 'jade', 'kim', 'lou', 'max', 'nina', 'olga'] });
 	// The tokens the bridge's refreshes got join the canaries before the logs of a test are checked.
 	afterEach(async () => {
 		await hideIssuedTokens(stack());
@@ -53,13 +52,13 @@ describe('a broken link', () => {
 			teamsUser.id,
 			`<p>${notified}</p>`
 		);
-		const notice = await waitForBotMessage(stack(), guest.user, guest.roomId, BROKEN_NOTICE);
+		const notice = await waitForBotMessage(stack(), guest.user, guest.roomId, LINK_BROKEN_NOTICE);
 		const brokenStatus = await askBot(stack(), guest.user, guest.roomId, 'status');
 		const linkAnswer = await askBot(stack(), guest.user, guest.roomId, 'link');
 		// Graph loses the notification of this one: only the relink's catch-up brings it.
 		await stack().simulator.dropNextNotifications(1);
 		const lostPost = await stack().simulator.postMessage(chat.id, teamsUser.id, `<p>${lost}</p>`);
-		const page = await relinkThrough(stack(), guest, notice);
+		const page = await relinkFromNotice(stack(), guest.user, notice);
 		await waitForBotMessage(stack(), guest.user, guest.roomId, /^Liaison établie/, 2);
 		await waitForContents(guest, room, 3);
 		await sleep(SETTLING_MS);
@@ -72,7 +71,7 @@ describe('a broken link', () => {
 		const contents = await guest.user.matrix.fetchMessageContents(room.roomId, room.ghostUserId);
 		expect(contents.map(({ content }) => content['body'])).toEqual([before, notified, lost]);
 		const botMessages = await guest.user.matrix.fetchMessages(guest.roomId, stack().botUserId);
-		expect(botMessages.filter(({ body }) => BROKEN_NOTICE.test(body ?? ''))).toHaveLength(1);
+		expect(botMessages.filter(({ body }) => LINK_BROKEN_NOTICE.test(body ?? ''))).toHaveLength(1);
 		expect(await askBot(stack(), guest.user, guest.roomId, 'status')).toContain(
 			`• ${partner.name} : active`
 		);
@@ -90,11 +89,11 @@ describe('a broken link', () => {
 
 		await stack().simulator.revokeRefreshTokens(guest.teamsUserId);
 		const posted = await stack().simulator.postMessage(chat.id, teamsUser.id, `<p>${held}</p>`);
-		const notice = await waitForBotMessage(stack(), guest.user, guest.roomId, BROKEN_NOTICE);
+		const notice = await waitForBotMessage(stack(), guest.user, guest.roomId, LINK_BROKEN_NOTICE);
 		// As a catch-up that read the chat a moment before the break leaves its cursor: the relink's
 		// catch-up starts past the message, which only the inbox brings.
 		await moveCatchUpCursorToNow(stack().databaseUrl, guest.teamsUserId);
-		await relinkThrough(stack(), guest, notice);
+		await relinkFromNotice(stack(), guest.user, notice);
 		await waitForContents(guest, room, 2);
 		await sleep(SETTLING_MS);
 
@@ -134,8 +133,8 @@ describe('a broken link', () => {
 			}
 			await stack().simulator.revokeRefreshTokens(guest.teamsUserId);
 			await stack().simulator.postMessage(chat.id, teamsUser.id, `<p>${held}</p>`);
-			const notice = await waitForBotMessage(stack(), guest.user, guest.roomId, BROKEN_NOTICE);
-			await relinkThrough(stack(), guest, notice);
+			const notice = await waitForBotMessage(stack(), guest.user, guest.roomId, LINK_BROKEN_NOTICE);
+			await relinkFromNotice(stack(), guest.user, notice);
 			handledAtRelink = countHandled() - handledBefore;
 			await waitForContents(guest, room, 2);
 		} finally {
@@ -161,7 +160,7 @@ describe('a broken link', () => {
 		const linkId = await fetchLinkId(stack().databaseUrl, guest.teamsUserId);
 		await stack().simulator.revokeRefreshTokens(guest.teamsUserId);
 		await stack().simulator.postMessage(chat.id, teamsUser.id, '<p>meanwhile</p>');
-		await waitForBotMessage(stack(), guest.user, guest.roomId, BROKEN_NOTICE);
+		await waitForBotMessage(stack(), guest.user, guest.roomId, LINK_BROKEN_NOTICE);
 
 		const unlinked = await askBot(stack(), guest.user, guest.roomId, 'unlink');
 		await sleep(SETTLING_MS);
@@ -173,6 +172,25 @@ describe('a broken link', () => {
 		expect(linkLines.filter((line) => line['msg'] === 'subscription left to expire')).toEqual([]);
 		const subscriptions = await stack().simulator.listSubscriptions();
 		expect(subscriptions.filter(({ userId }) => userId === guest.teamsUserId)).toHaveLength(1);
+	});
+
+	it('deletes at its relink the subscription it had before the break', async () => {
+		const { guest, teamsUser, chat } = await startChat(stack(), 'olga', 'Paul');
+		await stack().simulator.postMessage(chat.id, teamsUser.id, '<p>before</p>');
+		const room = await joinPortalRoom(guest);
+		await waitForContents(guest, room, 1);
+		const before = await waitForSubscription(stack(), guest.teamsUserId);
+		await stack().simulator.revokeRefreshTokens(guest.teamsUserId);
+		await stack().simulator.postMessage(chat.id, teamsUser.id, '<p>meanwhile</p>');
+		const notice = await waitForBotMessage(stack(), guest.user, guest.roomId, LINK_BROKEN_NOTICE);
+
+		await relinkFromNotice(stack(), guest.user, notice);
+		const after = await waitForSubscription(stack(), guest.teamsUserId, before.id);
+		await waitForContents(guest, room, 2);
+		await sleep(SETTLING_MS);
+
+		const subscriptions = await fetchSubscriptions(stack(), guest.teamsUserId);
+		expect(subscriptions.map(({ id }) => id)).toEqual([after.id]);
 	});
 
 	it('answers each message sent while it is broken, and a chat request, with a notice that asks to relink, then sends the next ones once relinked', async () => {
@@ -194,7 +212,7 @@ describe('a broken link', () => {
 				await guest.user.matrix.sendText(room.roomId, 'first'),
 				await guest.user.matrix.sendText(room.roomId, 'second')
 			];
-			notice = await waitForBotMessage(stack(), guest.user, guest.roomId, BROKEN_NOTICE);
+			notice = await waitForBotMessage(stack(), guest.user, guest.roomId, LINK_BROKEN_NOTICE);
 		} finally {
 			await stack().simulator.setDelay(0);
 		}
@@ -204,7 +222,7 @@ describe('a broken link', () => {
 			const found = await guest.user.matrix.fetchNotices(room.roomId, stack().botUserId);
 			return found.length >= 3 ? found : null;
 		}, 'three notices of the bridge bot');
-		await relinkThrough(stack(), guest, notice);
+		await relinkFromNotice(stack(), guest.user, notice);
 		await waitForBotMessage(stack(), guest.user, guest.roomId, /^Liaison établie/, 2);
 		await guest.user.matrix.sendText(room.roomId, 'fourth');
 		const sent = await waitForValue(async () => {
@@ -228,13 +246,3 @@ describe('a broken link', () => {
 		expect(messages.filter(({ fromId }) => fromId === guest.teamsUserId)).toHaveLength(1);
 	});
 });
-
-// Signs in through the sign-in URL of the bridge bot's notice at the break, which relinks the link.
-async function relinkThrough(
-	stack: Stack,
-	guest: LinkedGuest,
-	notice: TimelineMessage
-): Promise<Page> {
-	const signInUrl = readSignInUrls(stack, notice.body).get(stack.teams.partner.name) ?? '';
-	return signIn(stack, signInUrl, guest.user.entry.email);
-}

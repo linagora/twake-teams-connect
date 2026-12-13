@@ -10,6 +10,7 @@ import {
 	computeLinkNextAttempt,
 	countRateLimited,
 	countRetry,
+	isTemporary,
 	makeFailedCall,
 	type FailedCall,
 	type TemporaryFailure
@@ -22,6 +23,8 @@ import { links } from '../link/schema.js';
 import {
 	countSubscriptionCall,
 	deleteSubscriptionWithAccess,
+	logSubscriptionDeletion,
+	requestSubscriptionDeletion,
 	type SubscriptionCallDeps,
 	type SubscriptionOperation
 } from './calls.js';
@@ -125,6 +128,7 @@ async function keep(
 			}
 			return;
 		}
+		await deleteReplacedSubscription(deps, subscription, fresh.access, ids);
 		const kept = await renewOrCreate(deps, subscription, link, fresh.access, ids);
 		if (!kept.ok) {
 			await saveFailure(deps, subscription, link, ids, kept.call);
@@ -136,6 +140,40 @@ async function keep(
 		deps.metrics.subscriptionCalls.inc({ operation, result: 'failed' });
 		await postpone(deps, subscription, ids, { reason: 'error', call: null });
 	}
+}
+
+// The subscription a relink replaced goes before the next one comes, so that Graph holds one for
+// the link. A delete Teams throttled, or that may pass later, goes again when the manager next
+// keeps the link's subscription, at its renewal: the next one comes meanwhile, since the webhook
+// drops what the one before sends. One Graph refused otherwise expires on its own.
+async function deleteReplacedSubscription(
+	deps: SubscriptionManagerDeps,
+	subscription: SubscriptionRow,
+	access: LinkAccess,
+	ids: LogIds
+): Promise<void> {
+	const replaced = subscription.replacedSubscriptionId;
+	if (replaced === null) return;
+	const replacedIds = { ...ids, subscriptionId: replaced };
+	const deleted = await requestSubscriptionDeletion(deps, access, replaced);
+	if (!deleted.ok && isTemporary(deleted.failure)) {
+		countRetry(deps.metrics, makeFailedCall('deleteSubscription', deleted));
+		deps.logger.warn(
+			{ ...replacedIds, failure: deleted.failure },
+			'subscription deletion postponed'
+		);
+		return;
+	}
+	logSubscriptionDeletion(deps.logger, deleted, replacedIds);
+	await deps.database.db
+		.update(subscriptions)
+		.set({ replacedSubscriptionId: null })
+		.where(
+			and(
+				eq(subscriptions.linkId, subscription.linkId),
+				eq(subscriptions.replacedSubscriptionId, replaced)
+			)
+		);
 }
 
 // A subscription Graph no longer has is created again, with a new clientState. A failure names

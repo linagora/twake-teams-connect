@@ -1,23 +1,36 @@
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { hideIssuedTokens } from './harness/linking.js';
-import { parseLogLines, type LogLine } from './harness/log-guard.js';
-import { fetchMetric } from './harness/metrics.js';
-import { isLive, useStack } from './harness/stack.js';
 import {
+	hideIssuedTokens,
+	LINK_BROKEN_NOTICE,
+	relinkFromNotice,
+	waitForBotMessage
+} from './harness/linking.js';
+import { parseLogLines, type LogLine } from './harness/log-guard.js';
+import type { TimelineMessage } from './harness/matrix-user.js';
+import { fetchMetric } from './harness/metrics.js';
+import { isLive, useStack, type Stack } from './harness/stack.js';
+import {
+	fetchSubscriptions,
 	linkPartnerGuest,
 	waitForSubscription,
-	waitForSubscriptionState
+	waitForSubscriptionState,
+	type LinkedGuest
 } from './harness/subscriptions.js';
 import { waitForValue, waitUntil } from './harness/wait.js';
 
 // Short enough to wait for several renewals, and for a stuck pass.
 const RENEWAL_SECONDS = 2;
 const STUCK_SECONDS = 1;
+const DELETION_MESSAGES = new Set([
+	'subscription deleted',
+	'subscription deletion postponed',
+	'subscription left to expire'
+]);
 
 describe('the renewal of each subscription', () => {
 	const stack = useStack({
-		internalUsers: ['alice', 'bob', 'carol', 'dave', 'erin', 'frank'],
+		internalUsers: ['alice', 'bob', 'carol', 'dave', 'erin', 'frank', 'gina', 'hugo'],
 		env: {
 			SUBSCRIPTION_RENEWAL_SECONDS: String(RENEWAL_SECONDS),
 			WORKER_STUCK_SECONDS: String(STUCK_SECONDS)
@@ -182,7 +195,65 @@ describe('the renewal of each subscription', () => {
 		// The manager looks for due renewals every second.
 		expect(waitedMs).toBeLessThan(RENEWAL_SECONDS * 1_000 + 2_000);
 	});
+
+	it('deletes at the next renewal the subscription a relink replaced, when its delete at the relink may pass later', async () => {
+		const guest = await linkPartnerGuest(stack(), 'gina');
+		const before = await waitForSubscription(stack(), guest.teamsUserId);
+		const notice = await breakAtNextRenewal(stack(), guest);
+
+		await stack().simulator.scriptFaults('deleteSubscription', [{ kind: 'unsent' }]);
+		await relinkFromNotice(stack(), guest.user, notice);
+		const after = await waitForSubscription(stack(), guest.teamsUserId, before.id);
+		const kept = await waitForValue(async () => {
+			const ids = (await fetchSubscriptions(stack(), guest.teamsUserId)).map(({ id }) => id);
+			return ids.includes(before.id) ? null : ids;
+		}, 'the delete of the subscription made before the break');
+
+		expect(kept).toEqual([after.id]);
+		expect(getDeletionMessages(stack(), before.id)).toEqual([
+			'subscription deletion postponed',
+			'subscription deleted'
+		]);
+	});
+
+	it('leaves to expire the subscription a relink replaced, when Graph refuses its delete', async () => {
+		const guest = await linkPartnerGuest(stack(), 'hugo');
+		const before = await waitForSubscription(stack(), guest.teamsUserId);
+		const notice = await breakAtNextRenewal(stack(), guest);
+
+		await stack().simulator.scriptFaults('deleteSubscription', [{ kind: 'refused' }]);
+		await relinkFromNotice(stack(), guest.user, notice);
+		const after = await waitForSubscription(stack(), guest.teamsUserId, before.id);
+		// A delete made again would come with the next one's first renewal.
+		await waitForSubscriptionState(
+			stack(),
+			after.id,
+			({ renewals }) => renewals >= 2,
+			'two renewals of the subscription made after the relink'
+		);
+
+		const ids = (await fetchSubscriptions(stack(), guest.teamsUserId)).map(({ id }) => id);
+		expect(ids.toSorted()).toEqual([after.id, before.id].toSorted());
+		expect(getDeletionMessages(stack(), before.id)).toEqual(['subscription left to expire']);
+	});
 });
+
+// Revokes the guest's refresh tokens, so that the next renewal meets the refused refresh, which
+// breaks the link; and returns the bridge bot's message at the break.
+async function breakAtNextRenewal(stack: Stack, guest: LinkedGuest): Promise<TimelineMessage> {
+	await stack.simulator.revokeRefreshTokens(guest.teamsUserId);
+	return waitForBotMessage(stack, guest.user, guest.roomId, LINK_BROKEN_NOTICE);
+}
+
+// What the bridge logged of the subscription's deletes, in order.
+function getDeletionMessages(stack: Stack, subscriptionId: string): unknown[] {
+	return parseLogLines(stack.bridge.process)
+		.filter(
+			(line) =>
+				line['subscriptionId'] === subscriptionId && DELETION_MESSAGES.has(String(line['msg']))
+		)
+		.map((line) => line['msg']);
+}
 
 // When pino stamped the bridge's log line.
 function computeLogTimeMs(line: LogLine): number {

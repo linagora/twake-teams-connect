@@ -84,6 +84,20 @@ export async function waitForBotMessage(
 	);
 }
 
+// The bridge bot's message at a link's break, which carries a sign-in URL for its tenant.
+export const LINK_BROKEN_NOTICE = /^Votre liaison avec .+ est rompue/;
+
+// Relinks the user's broken link in the partner tenant through the sign-in URL of the bridge bot's
+// message at the break.
+export async function relinkFromNotice(
+	stack: Stack,
+	user: InternalUser,
+	notice: TimelineMessage
+): Promise<Page> {
+	const url = readSignInUrls(stack, notice.body).get(stack.teams.partner.name) ?? '';
+	return signIn(stack, url, user.entry.email);
+}
+
 // Sends link to the bridge bot in a new direct chat, and returns the chat and the sign-in URLs.
 export async function requestSignInUrls(stack: Stack, user: InternalUser): Promise<SignInUrls> {
 	const roomId = await stack.openDirectChat(user.matrix);
