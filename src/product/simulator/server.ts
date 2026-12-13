@@ -73,6 +73,7 @@ function toAttachedFiles(files: readonly z.infer<typeof attachedFile>[]): Attach
 	return files.map(({ base64, ...file }) => ({ ...file, bytes: Buffer.from(base64, 'base64') }));
 }
 const systemEvent = z.object({ eventDetail: z.string().min(1) });
+const messageEdit = z.object({ html: z.string() });
 const newReaction = z.object({ from: z.string().min(1), reactionType: z.string().min(1) });
 const health = z.object({ healthy: z.boolean() });
 const clientRejected = z.object({ rejected: z.boolean() });
@@ -319,6 +320,18 @@ export function makeSimulatorServer(
 			);
 			if (updated === null) return reply.code(404).send({ error: 'Unknown chat or message' });
 			return makePostedView(updated);
+		}
+	);
+
+	app.post<{ Params: { chatId: string; messageId: string } }>(
+		'/_control/chats/:chatId/messages/:messageId/edits',
+		async (request, reply) => {
+			const parsed = messageEdit.safeParse(request.body);
+			if (!parsed.success) return reply.code(400).send({ error: 'Expected an html' });
+			const { chatId, messageId } = request.params;
+			const edited = await chats.editMessage(chatId, messageId, parsed.data.html);
+			if (edited === null) return reply.code(404).send({ error: 'Unknown chat or message' });
+			return reply.code(201).send(makePostedView(edited));
 		}
 	);
 

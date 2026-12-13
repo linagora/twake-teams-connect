@@ -543,3 +543,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: agent (autonomous run of 2026-12-13, #148), to be confirmed by the maintainer
 - Why: in the runs of 2026-12-13, disabling the guest account broke the link at the next refresh, while after a revocation of its sessions the link's refreshes went on for 115 minutes; Microsoft documents that a revocation does not reach a B2B user's refresh tokens in the tenant that invited it, and counts a guest who signs in with an email one-time passcode among B2B collaboration users (`docs/research/2026-12-13-session-revocation.md`). The bridge refreshes each link at least every 45 minutes, when it renews its subscription, so a disabled account's link breaks within that time without a new mechanism.
 - Scope: the tenant admin's documentation (#148).
+
+## 2026-12-13, [Tech] The simulator edits a message's text as the chatMessage resource documents it
+
+- Decision: the simulator's control surface edits a message's text: it replaces its body, sets its last edit time and notifies `updated`.
+- Decided by: agent (autonomous run of 2026-12-13, edits and deletions, child of #98), to be confirmed by the maintainer
+- Why: the resource's page documents `lastEditedDateTime`; no run has yet edited a message and read the notification Graph sends, which a run on the development platform checks.
+- Scope: the simulator's Microsoft side and its control surface (edits and deletions, child of #98).

@@ -818,7 +818,8 @@ export function describeTeamsAdapterContract(
 				quotedMessageIds: [],
 				reactions: [],
 				createdAt: expect.any(Date),
-				deletedAt: null
+				deletedAt: null,
+				editedAt: null
 			});
 			await expect
 				.poll(

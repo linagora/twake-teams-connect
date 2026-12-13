@@ -108,6 +108,7 @@ export interface SimulatedMessage {
 	readonly createdAt: Date;
 	readonly lastModifiedAt: Date;
 	readonly deletedAt: Date | null;
+	readonly lastEditedAt: Date | null;
 }
 
 // What Graph serves of a message: a deleted one, read again, had an empty body and no attachment
@@ -414,6 +415,21 @@ export class SimulatedChats {
 		return this.#replaceMessage(chatId, messageId, null, (message) => ({
 			...message,
 			deletedAt: null
+		}));
+	}
+
+	// The writer edits the message's text, which sets when it was edited (chatMessage, read
+	// 2026-12-07); that Graph then serves the new body and notifies the edit as updated is inferred
+	// (docs/research/2026-12-07-beyond-plain-text.md). The images and files stay as they were.
+	async editMessage(
+		chatId: string,
+		messageId: string,
+		html: string
+	): Promise<PostedMessage | null> {
+		return this.#replaceMessage(chatId, messageId, null, (message) => ({
+			...message,
+			body: { ...message.body, content: html },
+			lastEditedAt: new Date()
 		}));
 	}
 
@@ -754,7 +770,8 @@ export class SimulatedChats {
 			eventDetail,
 			createdAt: at,
 			lastModifiedAt: at,
-			deletedAt: null
+			deletedAt: null,
+			lastEditedAt: null
 		};
 		this.#messages.get(chat.id)?.push(message);
 		const deliveries = await this.#graph.notifyMessage(chat.memberIds, chat.id, message.id);

@@ -252,6 +252,14 @@ export class SimulatorControl {
 		return postedMessage.parse(await response.json());
 	}
 
+	// The writer edits the message's text: the simulator sets when it was edited and notifies it,
+	// updated, as the research note infers Graph does.
+	async editMessage(chatId: string, messageId: string, html: string): Promise<PostedMessage> {
+		const path = `/_control/chats/${encodeURIComponent(chatId)}/messages/${encodeURIComponent(messageId)}/edits`;
+		const response = await this.#send('POST', path, { html });
+		return postedMessage.parse(await response.json());
+	}
+
 	// A member reacts to a message of the chat, as the Teams client does: the simulator notifies it,
 	// updated, as the research note infers Graph does.
 	async addReaction(
