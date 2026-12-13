@@ -4,14 +4,9 @@ import { DomUtils, parseDocument } from 'htmlparser2';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { askBot, hideIssuedTokens } from './harness/linking.js';
+import { saveStoredFileUrl, type UploadedFile } from './harness/file-urls.js';
 import { fetchMetric } from './harness/metrics.js';
-import type { TestMatrixUser } from './harness/matrix-user.js';
-import {
-	countFileUrls,
-	dumpDatabase,
-	fetchSendState,
-	saveFileUrlRecord
-} from './harness/postgres.js';
+import { countFileUrls, dumpDatabase, fetchSendState } from './harness/postgres.js';
 import {
 	addTeamsUser,
 	joinPortalRoom,
@@ -29,6 +24,12 @@ import { waitForValue, waitUntil } from './harness/wait.js';
 
 // The bytes of a PDF, 12,345 of them, which the Teams message gives as 12,3 ko.
 const PDF = Buffer.concat([Buffer.from('%PDF-1.4\n'), Buffer.alloc(12_336, 0x25)]);
+// The file of the URLs tests store as the bridge stores the URLs it makes.
+const STORED_FILE: UploadedFile = {
+	bytes: PDF,
+	contentType: 'application/pdf',
+	fileName: 'ordre-du-jour.pdf'
+};
 // A page that would change its title if a browser ran it.
 const PAGE = Buffer.from('<!doctype html><title>page</title><script>document.title="ran"</script>');
 // The bytes of a video and of a sound, 2,500 and 1,000 of them, which the Teams message gives as
@@ -434,7 +435,7 @@ describe('files an internal user sends in a portal room', () => {
 	// The tests of a bridge that makes no file URL store one this way.
 	it('serve the file of a URL stored as the bridge stores the URLs it makes', async () => {
 		const uploader = await stack().registerUser('nia');
-		const secret = await saveStoredFileUrl(stack(), uploader);
+		const secret = await saveStoredFileUrl(stack(), uploader, STORED_FILE);
 
 		const opened = await fetch(makeFileUrl(stack(), secret));
 
@@ -510,7 +511,7 @@ describe('file URLs the bridge admin turned off', () => {
 
 	it('answer the 404 page for a URL the store holds, as one made before they were turned off', async () => {
 		const uploader = await stack().registerUser('ned');
-		const secret = await saveStoredFileUrl(stack(), uploader);
+		const secret = await saveStoredFileUrl(stack(), uploader, STORED_FILE);
 
 		const opened = await fetch(makeFileUrl(stack(), secret));
 		const unknown = await fetch(makeUnknownUrl(stack()));
@@ -733,21 +734,6 @@ function makeUnknownUrl(stack: Stack): URL {
 
 function makeFileUrl(stack: Stack, secret: string): URL {
 	return new URL(`/files/${secret}`, stack.bridge.httpUrl);
-}
-
-// A file URL stored for a PDF the user uploads, unexpired, as if the bridge made it for an event;
-// its secret.
-// Its secret is a canary: logs never hold it.
-async function saveStoredFileUrl(stack: Stack, uploader: TestMatrixUser): Promise<string> {
-	const secret = stack.logGuard.makeCanary();
-	await saveFileUrlRecord(stack.databaseUrl, {
-		secret,
-		eventId: `$${randomBytes(16).toString('base64url')}`,
-		roomId: `!${randomBytes(9).toString('base64url')}:localhost`,
-		contentUri: await uploader.uploadMedia(PDF, 'application/pdf', 'ordre-du-jour.pdf'),
-		expiresAt: new Date(Date.now() + SEVEN_DAYS_MS)
-	});
-	return secret;
 }
 
 // What every answer of a file URL holds, whatever it serves: the browser guesses no other type,

@@ -1,7 +1,8 @@
-import { fastify, type FastifyInstance, type FastifyReply } from 'fastify';
+import type { FastifyInstance, FastifyReply } from 'fastify';
 import { z } from 'zod';
 
 import { escapeHtml } from '../../infra/html.js';
+import { makeServer } from '../../infra/http.js';
 import { getQuotedMessageIds } from '../graph/protocol.js';
 import { CAPABILITIES, CHAT_TYPES, LIFECYCLE_EVENTS, type MessageBody } from '../port.js';
 import {
@@ -110,7 +111,7 @@ export function makeSimulatorServer(
 	graph: SimulatedGraph,
 	chats: SimulatedChats
 ): FastifyInstance {
-	const app = fastify({ logger: false });
+	const app = makeServer();
 
 	app.get<{ Params: { tenantId: string } }>(
 		'/:tenantId/oauth2/v2.0/authorize',

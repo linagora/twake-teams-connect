@@ -34,6 +34,7 @@ export function installShutdown(options: ShutdownOptions): void {
 		let exitCode = 0;
 		for (const step of options.steps) {
 			runningStep = step.name;
+			logger.info({ step: step.name }, 'shutdown step started');
 			try {
 				await step.run();
 			} catch (error: unknown) {
