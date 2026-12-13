@@ -28,7 +28,10 @@ export const messageMappings = pgTable(
 		teamsMessageId: text('teams_message_id').notNull(),
 		eventId: text('event_id').notNull().unique(),
 		direction: text('direction', { enum: MESSAGE_DIRECTIONS }).notNull().default('teams_to_matrix'),
-		relayedAt: timestamp('relayed_at', { withTimezone: true }).notNull().defaultNow()
+		relayedAt: timestamp('relayed_at', { withTimezone: true }).notNull().defaultNow(),
+		// When the portal room's events of a Teams message its writer deleted were redacted, so that
+		// they are redacted once; null for a message that shows.
+		redactedAt: timestamp('redacted_at', { withTimezone: true })
 	},
 	(table) => [primaryKey({ columns: [table.teamsChatId, table.teamsMessageId] })]
 );

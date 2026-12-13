@@ -127,6 +127,13 @@
       "when": 1797124877139,
       "tag": "0017_replaced_subscriptions",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1797175399170,
+      "tag": "0018_redacted_messages",
+      "breakpoints": true
     }
   ]
 }
