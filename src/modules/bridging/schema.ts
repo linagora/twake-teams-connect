@@ -9,7 +9,12 @@ export const portalRooms = pgTable('portal_rooms', {
 	teamsChatId: text('teams_chat_id').primaryKey(),
 	roomId: text('room_id').notNull().unique(),
 	chatType: text('chat_type', { enum: CHAT_TYPES }).notNull(),
-	createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
+	createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+	// When the chat's recent messages were posted in the room, found none to post, or stopped, as
+	// once the internal user wrote there (#98); null while a room a message of that history opened
+	// waits for the rest of it. A room inserted without it, as by a bridge of the build before, has
+	// none to post.
+	historyImportedAt: timestamp('history_imported_at', { withTimezone: true }).defaultNow()
 });
 
 export const MESSAGE_DIRECTIONS = ['teams_to_matrix', 'matrix_to_teams'] as const;

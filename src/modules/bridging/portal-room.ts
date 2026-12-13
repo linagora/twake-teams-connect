@@ -1,4 +1,4 @@
-import { eq } from 'drizzle-orm';
+import { and, eq, isNull } from 'drizzle-orm';
 
 import {
 	makeFailureIds,
@@ -7,7 +7,7 @@ import {
 	type HomeserverIdResult,
 	type HomeserverResult
 } from '../../homeserver/gateway.js';
-import type { DatabaseHandle } from '../../infra/db.js';
+import type { Database, DatabaseHandle, DatabaseTransaction } from '../../infra/db.js';
 import type { LogIds } from '../../infra/errors.js';
 import type { Logger } from '../../infra/logger.js';
 import type { ChatMember, ChatType } from '../../product/port.js';
@@ -22,6 +22,11 @@ export interface PortalRoomDeps {
 	readonly botRooms: BridgeBotRooms;
 	readonly logger: Logger;
 }
+
+// Where the history a room opens with stands (#98): imported already, or none to import, as when
+// the internal user opens the chat; pending while a message of the history opens the room, until
+// the rest of it is posted.
+export type HistoryState = 'imported' | 'pending';
 
 // A portal room the ghost can post in, or the step that failed.
 export type EnsuredPortalRoom =
@@ -52,6 +57,30 @@ export async function fetchPortalRoom(
 	return room ?? null;
 }
 
+// Whether the chat's history is still to post: the bridge opened no portal room for the chat yet,
+// or the room's history is pending.
+export async function isHistoryDue(
+	database: DatabaseHandle,
+	teamsChatId: string
+): Promise<boolean> {
+	const [room] = await database.db
+		.select({ historyImportedAt: portalRooms.historyImportedAt })
+		.from(portalRooms)
+		.where(eq(portalRooms.teamsChatId, teamsChatId));
+	return room === undefined || room.historyImportedAt === null;
+}
+
+// The chat's history is posted in its portal room, if the bridge opened one, or stops there.
+export async function saveHistoryImported(
+	db: Database | DatabaseTransaction,
+	teamsChatId: string
+): Promise<void> {
+	await db
+		.update(portalRooms)
+		.set({ historyImportedAt: new Date() })
+		.where(and(eq(portalRooms.teamsChatId, teamsChatId), isNull(portalRooms.historyImportedAt)));
+}
+
 // The portal room of a 1:1 between a linked internal user and a Teams user without a link, under
 // the chat's lock, which the caller holds: the Teams user's ghost, registered and named after
 // them, creates it once, carries their name in it, and brings the bridge bot in for its notices.
@@ -60,12 +89,13 @@ export async function ensurePortalRoom(
 	chatId: string,
 	member: ChatMember,
 	matrixUserId: string,
+	historyState: HistoryState,
 	ids: LogIds
 ): Promise<EnsuredPortalRoom> {
 	const ensured = await ensureNamedGhost(deps, member, ids);
 	if (!ensured.ok) return { ok: false, step: 'ghost', failure: ensured.failure };
 	const ghost = ensured.value;
-	const room = await ensureRoom(deps, chatId, ghost, matrixUserId);
+	const room = await ensureRoom(deps, chatId, ghost, matrixUserId, historyState);
 	if (!room.ok) return { ok: false, step: 'room', failure: room.failure };
 	const roomIds = { ...ids, roomId: room.value };
 	await nameGhostInRoom(deps, ghost, roomIds);
@@ -98,6 +128,7 @@ export async function ensureGroupPortalRoom(
 	deps: PortalRoomDeps,
 	group: GroupChat,
 	sender: ChatMember,
+	historyState: HistoryState,
 	ids: LogIds
 ): Promise<EnsuredPortalRoom> {
 	const sent = await ensureNamedGhost(deps, sender, ids);
@@ -106,7 +137,7 @@ export async function ensureGroupPortalRoom(
 	const existing = await fetchPortalRoomId(deps.database, group.chatId);
 	const room =
 		existing === null
-			? await createGroupPortalRoom(deps, group, ids)
+			? await createGroupPortalRoom(deps, group, historyState, ids)
 			: { ok: true as const, roomId: existing };
 	if (!room.ok) return room;
 	const { roomId } = room;
@@ -122,6 +153,7 @@ export async function ensureGroupPortalRoom(
 async function createGroupPortalRoom(
 	deps: PortalRoomDeps,
 	group: GroupChat,
+	historyState: HistoryState,
 	ids: LogIds
 ): Promise<
 	{ readonly ok: true; readonly roomId: string } | Extract<EnsuredPortalRoom, { ok: false }>
@@ -138,9 +170,12 @@ async function createGroupPortalRoom(
 		...ghosts.map(({ userId }) => userId)
 	]);
 	if (!created.ok) return { ok: false, step: 'room', failure: created.failure };
-	await deps.database.db
-		.insert(portalRooms)
-		.values({ teamsChatId: group.chatId, roomId: created.value, chatType: 'group' });
+	await deps.database.db.insert(portalRooms).values({
+		teamsChatId: group.chatId,
+		roomId: created.value,
+		chatType: 'group',
+		historyImportedAt: makeHistoryImportedAt(historyState)
+	});
 	const roomIds = { ...ids, roomId: created.value };
 	for (const ghost of ghosts) {
 		const joined = await deps.ghosts.ensureJoined(ghost, created.value);
@@ -188,7 +223,8 @@ async function ensureRoom(
 	deps: PortalRoomDeps,
 	chatId: string,
 	ghost: Ghost,
-	matrixUserId: string
+	matrixUserId: string,
+	historyState: HistoryState
 ): Promise<HomeserverIdResult> {
 	const existing = await fetchPortalRoomId(deps.database, chatId);
 	if (existing !== null) return { ok: true, value: existing };
@@ -198,9 +234,16 @@ async function ensureRoom(
 		ghost.displayName
 	);
 	if (created.ok) {
-		await deps.database.db
-			.insert(portalRooms)
-			.values({ teamsChatId: chatId, roomId: created.value, chatType: 'oneOnOne' });
+		await deps.database.db.insert(portalRooms).values({
+			teamsChatId: chatId,
+			roomId: created.value,
+			chatType: 'oneOnOne',
+			historyImportedAt: makeHistoryImportedAt(historyState)
+		});
 	}
 	return created;
+}
+
+function makeHistoryImportedAt(historyState: HistoryState): Date | null {
+	return historyState === 'imported' ? new Date() : null;
 }

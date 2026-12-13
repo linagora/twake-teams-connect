@@ -20,11 +20,21 @@ export async function linkPartnerGuest(
 	name: string,
 	lacks: readonly string[] = []
 ): Promise<LinkedGuest> {
+	const guest = await addPartnerGuest(stack, name, lacks);
+	const roomId = await linkAccount(stack, guest.user, stack.teams.partner.name);
+	return { ...guest, roomId };
+}
+
+// An internal user's guest account in the partner tenant, in Teams before the user links it.
+export async function addPartnerGuest(
+	stack: Stack,
+	name: string,
+	lacks: readonly string[] = []
+): Promise<Omit<LinkedGuest, 'roomId'>> {
 	const user = await stack.registerInternalUser(name);
 	const { partner } = stack.teams;
 	const teamsUserId = await stack.simulator.addUser(partner.id, user.entry.email, 'Guest', lacks);
-	const roomId = await linkAccount(stack, user, partner.name);
-	return { user, teamsUserId, roomId };
+	return { user, teamsUserId };
 }
 
 // The simulator's subscription for the Teams account, other than the given one, once the bridge

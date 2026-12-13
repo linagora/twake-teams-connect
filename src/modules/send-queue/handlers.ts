@@ -5,6 +5,7 @@ import type { EventHandler } from '../../homeserver/transactions.js';
 import type { DatabaseTransaction } from '../../infra/db.js';
 import type { Logger } from '../../infra/logger.js';
 import { makeMatrixCorrelationId } from '../bridging/correlation.js';
+import { saveHistoryImported } from '../bridging/portal-room.js';
 import { portalRooms } from '../bridging/schema.js';
 import { sendQueue, type SendKind } from './schema.js';
 
@@ -21,7 +22,8 @@ interface QueuedKind {
 // after it. The redaction of anything else stays out: a deletion from Twake Chat needs a permission
 // the sign-in lacks (docs/research/2026-12-07-beyond-plain-text.md, B.5). The bridge's own events
 // never come here: the transactions endpoint leaves out those of its bot and its ghosts. An event
-// the homeserver delivers again, in another transaction, is logged and queued no more.
+// the homeserver delivers again, in another transaction, is logged and queued no more. A message
+// stops the room's history if it was still to come, since the rest would show after it (#98).
 export function makeSendQueueHandler(logger: Logger): EventHandler {
 	return async (tx, event, afterCommit, transactionId) => {
 		if (event.kind === 'invite') return;
@@ -43,6 +45,7 @@ export function makeSendQueueHandler(logger: Logger): EventHandler {
 			})
 			.onConflictDoNothing()
 			.returning({ eventId: sendQueue.eventId });
+		if (queuedKind.kind === 'message') await saveHistoryImported(tx, room.teamsChatId);
 		const { eventId, roomId } = event;
 		const ids = { transactionId, eventId, roomId, correlationId: makeMatrixCorrelationId(eventId) };
 		afterCommit(async () => {

@@ -216,7 +216,7 @@ describe('a 1:1 portal room', () => {
 		expect(await dave.user.matrix.fetchInvites()).toEqual([]);
 	});
 
-	it('reads only the message each notification names, and nothing on a timer', async () => {
+	it('reads only the message each notification names, and the history of the room it opens, and nothing on a timer', async () => {
 		const erin = await linkGuestWithSubscription(stack(), 'erin');
 		const ivan = await addTeamsUser(stack(), 'Ivan');
 		const chat = await stack().simulator.createChat('oneOnOne', [ivan.id, erin.teamsUserId]);
@@ -235,7 +235,8 @@ describe('a 1:1 portal room', () => {
 		expect(reads).toEqual([
 			{ operation: 'readMessage', chatId: chat.id, messageId: chat.messageId },
 			{ operation: 'readMessage', chatId: chat.id, messageId: posted.messageId },
-			{ operation: 'listMembers', chatId: chat.id, messageId: null }
+			{ operation: 'listMembers', chatId: chat.id, messageId: null },
+			{ operation: 'listRecentMessages', chatId: chat.id, messageId: null }
 		]);
 		expect(await fetchReads(stack(), chat.id)).toEqual(reads);
 	});

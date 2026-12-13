@@ -1,0 +1,1 @@
+ALTER TABLE "portal_rooms" ADD COLUMN "history_imported_at" timestamp with time zone DEFAULT now();
