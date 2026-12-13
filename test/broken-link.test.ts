@@ -11,6 +11,7 @@ import {
 	waitForBotMessage
 } from './harness/linking.js';
 import { parseLogLines } from './harness/log-guard.js';
+import { fetchLinkCount, fetchMetric } from './harness/metrics.js';
 import type { TimelineMessage } from './harness/matrix-user.js';
 import { joinPortalRoom, startChat, waitForContents } from './harness/portal-rooms.js';
 import { fetchLinkId, moveCatchUpCursorToNow } from './harness/postgres.js';
@@ -30,7 +31,9 @@ const SEND_LINK_BROKEN =
 	'Ce message n’a pas été envoyé dans Teams : votre liaison est rompue. Pour la rétablir, ouvrez l’adresse de connexion que le bot de la passerelle vous a envoyée, ou envoyez-lui link ; renvoyez ensuite ce message.';
 
 describe('a broken link', () => {
-	const stack = useStack({ internalUsers: ['ines', 'jade', 'kim', 'lou', 'max', 'nina', 'olga'] });
+	const stack = useStack({
+		internalUsers: ['ines', 'jade', 'kim', 'lou', 'max', 'nina', 'olga', 'pia']
+	});
 	// The tokens the bridge's refreshes got join the canaries before the logs of a test are checked.
 	afterEach(async () => {
 		await hideIssuedTokens(stack());
@@ -191,6 +194,33 @@ describe('a broken link', () => {
 
 		const subscriptions = await fetchSubscriptions(stack(), guest.teamsUserId);
 		expect(subscriptions.map(({ id }) => id)).toEqual([after.id]);
+	});
+
+	it('counts apart in the metrics, until its relink', async () => {
+		const { guest, teamsUser, chat } = await startChat(stack(), 'pia', 'Quentin');
+		const { metricsUrl } = stack().bridge;
+		const fetchCounts = async (): Promise<{ active: number; broken: number }> => ({
+			active: await fetchLinkCount(metricsUrl, 'active', 'guest'),
+			broken: await fetchLinkCount(metricsUrl, 'broken', 'guest')
+		});
+		// The inbox's pass keeps the access it refreshed for the chat's creation: once this message
+		// crossed, the next notification comes in a pass that refreshes it again.
+		await stack().simulator.postMessage(chat.id, teamsUser.id, '<p>before</p>');
+		await waitForContents(guest, await joinPortalRoom(guest), 1);
+		const before = await fetchCounts();
+		await stack().simulator.revokeRefreshTokens(guest.teamsUserId);
+		await stack().simulator.postMessage(chat.id, teamsUser.id, '<p>meanwhile</p>');
+		const notice = await waitForBotMessage(stack(), guest.user, guest.roomId, LINK_BROKEN_NOTICE);
+		const whileBroken = await fetchCounts();
+		await relinkFromNotice(stack(), guest.user, notice);
+		await waitForBotMessage(stack(), guest.user, guest.roomId, /^Liaison établie/, 2);
+
+		expect(before.active).toBeGreaterThanOrEqual(1);
+		expect(whileBroken).toEqual({ active: before.active - 1, broken: before.broken + 1 });
+		expect(await fetchCounts()).toEqual(before);
+		// Every state and kind has its sample, those no link is in included.
+		const labels = { state: 'broken', kind: 'licensed' };
+		expect(await fetchMetric(metricsUrl, 'teams_connect_links', labels)).toBe(0);
 	});
 
 	it('answers each message sent while it is broken, and a chat request, with a notice that asks to relink, then sends the next ones once relinked', async () => {

@@ -1,13 +1,20 @@
 import { fastify, type FastifyInstance } from 'fastify';
-import { collectDefaultMetrics, Counter, Gauge, Registry } from 'prom-client';
+import { collectDefaultMetrics, Counter, Gauge, Registry, type LabelValues } from 'prom-client';
 
 import { reportError } from './errors.js';
 import type { Logger } from './logger.js';
 
-export interface ReadGaugeOptions {
+export interface GaugeSample<T extends string> {
+	readonly labels: LabelValues<T>;
+	readonly value: number;
+}
+
+export interface ReadGaugeOptions<T extends string> {
 	readonly name: string;
 	readonly help: string;
-	readonly read: () => Promise<number>;
+	readonly labelNames: readonly T[];
+	// A sample the read leaves out keeps its last value.
+	readonly read: () => Promise<ReadonlyArray<GaugeSample<T>>>;
 	readonly logger: Logger;
 }
 
@@ -126,16 +133,21 @@ export function makeMetrics(): Metrics {
 	};
 }
 
-// A gauge read at each scrape: it goes on counting while the worker that empties its queue is
-// stuck, and every replica shows the same value. A read that fails keeps the last value.
-export function registerReadGauge(registry: Registry, options: ReadGaugeOptions): Gauge {
-	const gauge: Gauge = new Gauge({
+// A gauge read at each scrape: every replica shows the same value, and one that counts a queue
+// goes on counting while the worker that empties it is stuck. A read that fails keeps the last
+// values.
+export function registerReadGauge<T extends string>(
+	registry: Registry,
+	options: ReadGaugeOptions<T>
+): Gauge<T> {
+	const gauge: Gauge<T> = new Gauge({
 		name: options.name,
 		help: options.help,
+		labelNames: options.labelNames,
 		registers: [registry],
 		collect: async () => {
 			try {
-				gauge.set(await options.read());
+				for (const { labels, value } of await options.read()) gauge.set(labels, value);
 			} catch (error: unknown) {
 				reportError(options.logger, error, {}, `${options.name} read failed`);
 			}
