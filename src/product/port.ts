@@ -303,7 +303,9 @@ export interface Period {
 // reach Teams, or Teams failed or did not answer an operation the bridge may make again. UNKNOWN: a
 // send that may have reached the chat unheard, Teams having failed or its answer not having come.
 // SIGN_IN_REQUIRED: Microsoft no longer lets the bridge act through the link's account until its
-// user signs in again, as when it refuses the link's refresh token.
+// user signs in again, as when it refuses the link's refresh token. CREDENTIALS_REJECTED: Microsoft
+// rejected the bridge's own client credentials, so that no link's refresh or sign-in passes until
+// the bridge admin mends them.
 export type AdapterFailure =
 	| 'REFUSED'
 	| 'UNSUPPORTED'
@@ -311,7 +313,8 @@ export type AdapterFailure =
 	| 'RATE_LIMITED'
 	| 'TRANSIENT'
 	| 'UNKNOWN'
-	| 'SIGN_IN_REQUIRED';
+	| 'SIGN_IN_REQUIRED'
+	| 'CREDENTIALS_REJECTED';
 
 // retryAfterMs: the wait Teams asked for before another attempt, in its Retry-After header.
 export type AdapterResult<T> =

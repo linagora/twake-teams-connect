@@ -261,13 +261,13 @@ export function describeTeamsAdapterContract(
 			).toEqual({ ok: false, failure: 'REFUSED' });
 		});
 
-		it('refuses a client that sends another secret than its app registration', async () => {
+		it('answers CREDENTIALS_REJECTED to a client that sends another secret than its app registration', async () => {
 			const { adapterWithWrongSecret, licensed } = current();
 			const authorization = await authorize(current(), licensed);
 
 			expect(await connect(adapterWithWrongSecret, current(), licensed, authorization)).toEqual({
 				ok: false,
-				failure: 'REFUSED'
+				failure: 'CREDENTIALS_REJECTED'
 			});
 		});
 
@@ -322,13 +322,19 @@ export function describeTeamsAdapterContract(
 			]);
 		});
 
-		it("answers REFUSED to refresh a link's access for a client that sends another secret than its app registration", async () => {
+		it("answers CREDENTIALS_REJECTED to refresh a link's accesses for a client that sends another secret than its app registration", async () => {
 			const { adapterWithWrongSecret } = current();
 			const kept = await fetchKeptLink(current(), links, current().guest);
 
-			const refreshed = await adapterWithWrongSecret.refreshAccess(kept.link, kept.refreshToken);
+			const refreshes = [
+				await adapterWithWrongSecret.refreshAccess(kept.link, kept.refreshToken),
+				await adapterWithWrongSecret.refreshFileAccess(kept.link, kept.refreshToken)
+			];
 
-			expect(refreshed.ok ? 'refreshed' : refreshed.failure).toBe('REFUSED');
+			expect(refreshes.map((result) => (result.ok ? 'refreshed' : result.failure))).toEqual([
+				'CREDENTIALS_REJECTED',
+				'CREDENTIALS_REJECTED'
+			]);
 		});
 
 		it("refreshes the files access of a link whose tenant consented to Files.Read.All, with a refresh token that replaces the one it used and still refreshes the link's access", async () => {

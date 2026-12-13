@@ -431,3 +431,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: agent (session, #10, whose criteria ask that the bridge "deletes its subscription if the simulator still allows it"), to be confirmed by the maintainer
 - Why: the refused refresh leaves no access to delete it at the break, and the relink's is the first that can; deleted, it no longer counts for up to a day against Graph's quota of 10 subscriptions per user for chat messages (Change notifications overview, 2026-04-07, cited in feasibility.md), and the next one waits for no delete, since the webhook drops what the one before sends; a Graph run is to check that Graph lets the new grant delete a subscription made under the revoked one.
 - Scope: the relink and the subscription manager (#10).
+
+## 2026-12-13, [Tech] The token endpoint's invalid_client is a rejection of the bridge's own credentials
+
+- Decision: Replaces the decision of 2026-12-13, "The token endpoint's error, not its AADSTS number, tells a refresh that needs a sign-in", for `invalid_client`: at a refresh of either access or at a sign-in, it is the TeamsAdapter's `CREDENTIALS_REJECTED` on Graph and on the simulator, which breaks no link.
+- Decided by: agent (session, #10, whose criteria ask that "a rejection of the bridge's own credentials" raise an alert, which a broken link does not), to be confirmed by the maintainer
+- Why: Microsoft reads `invalid_client` as "Client authentication failed", which "the Application Administrator" mends by updating the credentials (Microsoft Entra authentication and authorization error codes, updated 2026-12-05, read 2026-12-13): no user's sign-in mends it; a Graph run is to check that Entra answers a wrong secret with `invalid_client`.
+- Scope: both adapters' token calls (#10).
