@@ -739,7 +739,10 @@ async function relay(
 						teamsChatId: message.chatId,
 						teamsMessageId: message.id,
 						eventId,
-						direction: 'teams_to_matrix'
+						direction: 'teams_to_matrix',
+						// The message crosses as Teams serves it, its edits made: a later update shows only
+						// an edit made after this one.
+						handledEditAt: message.editedAt
 					},
 		images: [
 			...shownImages,
@@ -860,15 +863,22 @@ function isNewEdit(editedAt: Date, relayedEvents: RelayedEvents): boolean {
 // Why an edit changes nothing in the portal room.
 type EditSkipReason = 'text not shown' | 'text emptied' | 'text unchanged';
 
+// The edits the portal room cannot show, which its internal user is told of (#11); one that left
+// the text as it was changed nothing they would see.
+const NOTICED_EDITS: ReadonlySet<EditSkipReason> = new Set(['text not shown', 'text emptied']);
+
 // An edit of a Teams message's text shows in the portal room as a replacement of its text event,
 // sent by the ghost that posted it, once per time Teams says the message was edited. The text the
 // room shows, its latest replacement's or the event's own, tells an edit of the text from one that
 // left it as it was, as an edit of the images or files alone; that one changes nothing, as an edit
 // of a message whose text did not cross or that took all its text away: those are logged and
-// recorded as handled, and count unsupported unless something else crosses. A failure that may
-// pass later holds the notification back, whose replacement goes again with the same transaction
-// id; a refusal for good counts failed and is recorded as handled too, so that the message's later
-// updates, as its reactions, still cross.
+// recorded as handled, and count unsupported unless something else crosses. Of a message whose
+// first event its ghost posted, the last two get a notice of the bridge bot in reply to that event,
+// since the room keeps showing what Teams no longer does (#11); a notice of the bot's own, standing
+// for a message nothing else of crossed, gets none, as a reply to it would read as about the notice.
+// A failure that may pass later holds the notification back, whose replacement or notice goes again
+// with the same transaction id; a refusal for good counts failed and is recorded as handled too, so
+// that the message's later updates, as its reactions, still cross.
 async function showEdit(
 	deps: TeamsToMatrixDeps,
 	message: TeamsMessage,
@@ -884,17 +894,28 @@ async function showEdit(
 	const read = await deps.gateway.fetchEvent(reader, room.roomId, eventId);
 	if (!read.ok) return handleEditFailure(deps, message, editedAt, read.failure, eventIds);
 	const text = computePlainText(message.body);
-	const shown = read.value.sender === deps.gateway.botUserId ? null : findShownText(read.value);
+	const isBotEvent = read.value.sender === deps.gateway.botUserId;
+	const shown = isBotEvent ? null : findShownText(read.value);
 	const reason = findEditSkipReason(shown, text);
+	// The replaced event's digest keeps the replacement apart from one of the same edit time sent to
+	// an event the message had before its deletion was undone, and so does the notice's.
+	const correlationId = makeTeamsCorrelationId(message.chatId, message.id);
+	const editTransactionKey = `${computeDigest(eventId)}.${String(editedAt.getTime())}`;
 	if (reason !== null) {
+		if (NOTICED_EDITS.has(reason) && !isBotEvent) {
+			const notice = renderNotice({ kind: 'editNotShown' });
+			const transactionId = `${correlationId}.edit-notice.${editTransactionKey}`;
+			const sent = await deps.gateway.sendNotice(room.roomId, notice, transactionId, eventId, null);
+			if (!sent.ok && sent.failure.kind === 'transient') {
+				return handleHomeserverFailure(sent.failure, 'notice', eventIds);
+			}
+			if (!sent.ok) deps.logger.warn(makeFailureIds(sent.failure, eventIds), 'notice not sent');
+		}
 		deps.logger.info({ ...eventIds, reason }, 'edit not shown');
 		await saveMessageEdit(deps.database, message.chatId, message.id, editedAt);
 		return makeHandled('unsupported', eventIds);
 	}
-	// The replaced event's digest keeps the replacement apart from one of the same edit time sent to
-	// an event the message had before its deletion was undone.
-	const correlationId = makeTeamsCorrelationId(message.chatId, message.id);
-	const transactionId = `${correlationId}.edit.${computeDigest(eventId)}.${String(editedAt.getTime())}`;
+	const transactionId = `${correlationId}.edit.${editTransactionKey}`;
 	const { sender } = read.value;
 	const sent = await deps.gateway.sendTextEdit(sender, room.roomId, eventId, text, transactionId);
 	if (!sent.ok) return handleEditFailure(deps, message, editedAt, sent.failure, eventIds);

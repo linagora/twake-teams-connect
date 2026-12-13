@@ -81,7 +81,12 @@ export async function replaceRedactedMapping(
 ): Promise<void> {
 	const replaced = await tx
 		.update(messageMappings)
-		.set({ eventId: mapped.eventId, relayedAt: new Date(), redactedAt: null })
+		.set({
+			eventId: mapped.eventId,
+			relayedAt: new Date(),
+			redactedAt: null,
+			handledEditAt: mapped.handledEditAt ?? null
+		})
 		.where(
 			and(
 				eq(messageMappings.teamsChatId, mapped.teamsChatId),
