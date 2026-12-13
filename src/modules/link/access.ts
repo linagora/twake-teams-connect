@@ -33,7 +33,10 @@ export type AccessCache = Map<`${AccessKind} ${string}`, FreshAccess>;
 
 // A broken link's answer is read again each time, from its row, without a call: the inbox leaves
 // its notifications pending, and those a relink frees during the pass would otherwise meet the
-// cached answer again and again until the pass ends.
+// cached answer again and again until the pass ends. A fresh access serves only while the link's
+// row is not broken: a call whose access token Microsoft refused broke the link
+// (breaking-adapter.ts), and the pass would otherwise send that token again, and break the link
+// once more after a relink made meanwhile; the check costs a read of the row per use.
 export async function fetchCachedAccess(
 	deps: LinkAccessDeps,
 	linkId: string,
@@ -43,10 +46,22 @@ export async function fetchCachedAccess(
 ): Promise<FreshAccess> {
 	const key = `${kind} ${linkId}` as const;
 	const cached = accesses.get(key);
-	if (cached !== undefined) return cached;
+	if (cached !== undefined && (cached.kind !== 'fresh' || !(await isLinkBroken(deps, linkId)))) {
+		return cached;
+	}
 	const fresh = await refreshLinkAccess(deps, linkId, ids, kind);
 	if (fresh.kind !== 'failed' || fresh.failure !== 'SIGN_IN_REQUIRED') accesses.set(key, fresh);
+	else accesses.delete(key);
 	return fresh;
+}
+
+// A link unlinked since is not broken: its row is gone, and the refresh tells so.
+async function isLinkBroken(deps: LinkAccessDeps, linkId: string): Promise<boolean> {
+	const [link] = await deps.database.db
+		.select({ brokenAt: links.brokenAt })
+		.from(links)
+		.where(eq(links.id, linkId));
+	return link !== undefined && link.brokenAt !== null;
 }
 
 // A new access token for the link. Entra replaces the refresh token on every use, so the refreshes

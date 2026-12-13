@@ -221,7 +221,8 @@ async function startReading(
 // Stores the changes of the chat's messages within the period in the inbox, then strikes the chat
 // off the read, in one transaction. A chat Teams refuses to list, or that the link no longer sees,
 // is struck off without them, and counted; a call that may pass later leaves it to the next
-// attempt.
+// attempt, as does one whose access token Microsoft refused, which broke the link: the read goes
+// on once its user relinked it.
 async function readChat(
 	deps: CatchUpWorkerDeps,
 	reading: ChatReading,
@@ -232,7 +233,9 @@ async function readChat(
 	if (!listed.ok) {
 		const call = makeFailedCall('listMessagesModified', listed);
 		countRateLimited(deps.metrics, call);
-		if (isTemporary(call.failure)) return { kind: 'failed', call };
+		if (isTemporary(call.failure) || call.failure === 'SIGN_IN_REQUIRED') {
+			return { kind: 'failed', call };
+		}
 		deps.metrics.catchUpChatsLeftOut.inc({ failure: call.failure.toLowerCase() });
 		deps.logger.error({ ...ids, chatId, failure: call.failure }, 'chat left out of the catch-up');
 	}

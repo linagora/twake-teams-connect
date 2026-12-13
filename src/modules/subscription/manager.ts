@@ -128,7 +128,11 @@ async function keep(
 			}
 			return;
 		}
-		await deleteReplacedSubscription(deps, subscription, fresh.access, ids);
+		const refused = await deleteReplacedSubscription(deps, subscription, fresh.access, ids);
+		if (refused !== null) {
+			await saveFailure(deps, subscription, link, ids, refused);
+			return;
+		}
 		const kept = await renewOrCreate(deps, subscription, link, fresh.access, ids);
 		if (!kept.ok) {
 			await saveFailure(deps, subscription, link, ids, kept.call);
@@ -145,24 +149,30 @@ async function keep(
 // The subscription a relink replaced goes before the next one comes, so that Graph holds one for
 // the link. A delete Teams throttled, or that may pass later, goes again when the manager next
 // keeps the link's subscription, at its renewal: the next one comes meanwhile, since the webhook
-// drops what the one before sends. One Graph refused otherwise expires on its own.
+// drops what the one before sends. One Graph refused otherwise expires on its own. A delete whose
+// access token Microsoft refused broke the link (breaking-adapter.ts), and is the failed call the
+// pass ends with: the next call would meet the same refusal, and the relink, which keeps the
+// replaced subscription's id, deletes it with its own access.
 async function deleteReplacedSubscription(
 	deps: SubscriptionManagerDeps,
 	subscription: SubscriptionRow,
 	access: LinkAccess,
 	ids: LogIds
-): Promise<void> {
+): Promise<FailedCall | null> {
 	const replaced = subscription.replacedSubscriptionId;
-	if (replaced === null) return;
+	if (replaced === null) return null;
 	const replacedIds = { ...ids, subscriptionId: replaced };
 	const deleted = await requestSubscriptionDeletion(deps, access, replaced);
+	if (!deleted.ok && deleted.failure === 'SIGN_IN_REQUIRED') {
+		return makeFailedCall('deleteSubscription', deleted);
+	}
 	if (!deleted.ok && isTemporary(deleted.failure)) {
 		countRetry(deps.metrics, makeFailedCall('deleteSubscription', deleted));
 		deps.logger.warn(
 			{ ...replacedIds, failure: deleted.failure },
 			'subscription deletion postponed'
 		);
-		return;
+		return null;
 	}
 	logSubscriptionDeletion(deps.logger, deleted, replacedIds);
 	await deps.database.db
@@ -174,6 +184,7 @@ async function deleteReplacedSubscription(
 				eq(subscriptions.replacedSubscriptionId, replaced)
 			)
 		);
+	return null;
 }
 
 // A subscription Graph no longer has is created again, with a new clientState. A failure names

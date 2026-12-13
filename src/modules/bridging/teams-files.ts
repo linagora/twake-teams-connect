@@ -34,14 +34,15 @@ export interface UploadedFile extends PendingFile {
 }
 
 // The message's files, uploaded or missed, or the failure that holds the message back while its
-// notification may wait.
+// notification may wait, or until the relink of its link, which broke.
 export type FileUploads =
 	| {
 			readonly kind: 'uploaded';
 			readonly uploaded: readonly UploadedFile[];
 			readonly missed: readonly PendingFile[];
 	  }
-	| { readonly kind: 'postponed'; readonly cause: TemporaryFailure; readonly ids: LogIds };
+	| { readonly kind: 'postponed'; readonly cause: TemporaryFailure; readonly ids: LogIds }
+	| { readonly kind: 'waiting'; readonly ids: LogIds };
 
 // The files the ghost uploads, with the files access of the link whose subscription notified the
 // message.
@@ -71,7 +72,7 @@ export function isShownAsImage(file: FileMessage): boolean {
 type FileUpload =
 	| { readonly kind: 'uploaded'; readonly file: FileMessage }
 	| { readonly kind: 'missed' }
-	| Extract<FileUploads, { readonly kind: 'postponed' }>;
+	| Extract<FileUploads, { readonly kind: 'postponed' | 'waiting' }>;
 
 const MISSED: FileUpload = { kind: 'missed' };
 
@@ -92,13 +93,16 @@ const MAX_FILE_BYTES = 100 * 1024 * 1024;
 // homeserver refuses for good are missed. A failure at Teams that may pass later, or an upload the
 // homeserver answered with a server error, postpones the message while its notification may wait,
 // and misses the file past its bounds, so that the rest of the message crosses; an upload the
-// homeserver did not answer postpones it with no bound.
+// homeserver did not answer postpones it with no bound. A link that broke since its message was
+// read, or whose access token Microsoft refused to a file's read, holds the message back until its
+// relink.
 export async function uploadFiles(deps: FileRelayDeps, source: FileSource): Promise<FileUploads> {
 	const { files, ids } = source;
 	if (files.length === 0) return { kind: 'uploaded', uploaded: [], missed: [] };
 	const fresh = await fetchCachedAccess(deps, source.linkId, source.accesses, ids, 'files');
 	if (fresh.kind !== 'fresh') {
 		if (fresh.kind === 'failed') {
+			if (fresh.failure === 'SIGN_IN_REQUIRED') return { kind: 'waiting', ids };
 			const call = makeFailedCall('refreshFileAccess', fresh);
 			const cause = { reason: `file access ${call.failure}`, call };
 			if (isTemporary(call.failure) && source.mayWait(cause)) return makePostponed(cause, ids);
@@ -122,7 +126,7 @@ export async function uploadFiles(deps: FileRelayDeps, source: FileSource): Prom
 	const missed: PendingFile[] = [];
 	for (const pending of files) {
 		const upload = await uploadFile(deps, source, fresh.access, pending, maxBytes);
-		if (upload.kind === 'postponed') return upload;
+		if (upload.kind === 'postponed' || upload.kind === 'waiting') return upload;
 		if (upload.kind === 'missed') missed.push(pending);
 		else uploaded.push({ ...pending, upload: upload.file });
 	}
@@ -141,6 +145,7 @@ async function uploadFile(
 	if (!read.ok) {
 		const call = makeFailedCall('readFile', read);
 		countRateLimited(deps.metrics, call);
+		if (call.failure === 'SIGN_IN_REQUIRED') return { kind: 'waiting', ids };
 		const cause = { reason: `file ${call.failure}`, call };
 		if (isTemporary(call.failure) && mayWait(cause)) return makePostponed(cause, ids);
 		deps.logger.warn({ ...fileIds, failure: read.failure }, 'file not read');

@@ -744,6 +744,28 @@ export function describeTeamsAdapterContract(
 				.toEqual({ ok: false, failure: 'REFUSED' });
 		});
 
+		it('answers SIGN_IN_REQUIRED to a read, a send and a subscription with an access token Microsoft refuses', async () => {
+			const { adapter, licensed } = current();
+			const { link: member, access } = await fetchLinkedAccess(licensed);
+			const chat = await current().makeOneOnOneChat(member, licensed.type);
+			// A token Microsoft never issued: Graph answers 401 when the "required authentication
+			// information is either missing or not valid for the resource" (Microsoft Graph error
+			// responses, updated 2025-08-06, read 2026-12-13), with code InvalidAuthenticationToken in
+			// the run against Graph of 2026-12-13.
+			const refused = { ...access, accessToken: 'not-a-token' };
+			const request = makeSubscriptionRequest(current(), new Date(Date.now() + HOUR_MS));
+
+			expect
+				.soft(await adapter.readMessage(refused, chat.chatId, chat.messageId))
+				.toEqual({ ok: false, failure: 'SIGN_IN_REQUIRED' });
+			expect
+				.soft(await adapter.sendMessage(refused, chat.chatId, 'never sent'))
+				.toEqual({ ok: false, failure: 'SIGN_IN_REQUIRED' });
+			expect
+				.soft(await adapter.createSubscription(refused, request))
+				.toEqual({ ok: false, failure: 'SIGN_IN_REQUIRED' });
+		});
+
 		it("sends a reply in a 1:1 chat from the link's account, once, quoting the message it answers, its text as written", async () => {
 			const { adapter, guest } = current();
 			const { link, access } = await fetchLinkedAccess(guest);

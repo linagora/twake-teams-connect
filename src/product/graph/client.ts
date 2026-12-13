@@ -83,6 +83,7 @@ interface RawAnswer {
 	readonly requestId: string | null;
 	readonly retryAfterMs: number | null;
 	readonly location: string | null;
+	readonly challenge: string | null;
 }
 
 type NoAnswer = Extract<CallFailure, { readonly kind: 'unsent' | 'unanswered' }>;
@@ -257,7 +258,8 @@ async function fetchRawAnswer(
 			body,
 			requestId: response.headers.get('request-id'),
 			retryAfterMs: parseRetryAfterMs(response.headers.get('retry-after')),
-			location: response.headers.get('location')
+			location: response.headers.get('location'),
+			challenge: parseChallengeError(response.headers.get('www-authenticate'))
 		};
 	} catch (error: unknown) {
 		const kind = isUnsent(error) ? 'unsent' : 'unanswered';
@@ -289,6 +291,14 @@ function parseRetryAfterMs(value: string | null): number | null {
 	return Number.isNaN(date) ? null : Math.max(0, date - Date.now());
 }
 
+// A Bearer challenge's error, as insufficient_claims in the claims challenge Microsoft shows:
+// 'Bearer realm="", authorization_uri="https://login.microsoftonline.com/common/oauth2/authorize",
+// error="insufficient_claims", claims="…"' (Claims challenges, updated 2026-12-05, read
+// 2026-12-13). The claims themselves are left out, of the failure and of the logs.
+function parseChallengeError(value: string | null): string | null {
+	return value === null ? null : (/\berror="([^"]*)"/.exec(value)?.[1] ?? null);
+}
+
 // The answer the schema expects, or the failure; a refusal and an unexpected answer are logged.
 function normalizeAnswer<S extends z.ZodType>(
 	deps: MicrosoftDeps,
@@ -297,16 +307,19 @@ function normalizeAnswer<S extends z.ZodType>(
 	schema: S
 ): CallResult<z.output<S>> {
 	if (isNoAnswer(answer)) return { ok: false, failure: answer };
-	const { status, requestId, retryAfterMs } = answer;
+	const { status, requestId, retryAfterMs, challenge } = answer;
 	if (status < 200 || status > 299) {
 		const error = describeError(answer.body);
 		deps.logger.warn(
-			{ operation, status, requestId, retryAfterMs, ...error },
+			{ operation, status, requestId, retryAfterMs, challenge, ...error },
 			'microsoft refused a call'
 		);
 		const { errorCodes } = error;
 		const code = error.code ?? null;
-		return { ok: false, failure: { kind: 'answered', status, retryAfterMs, code, errorCodes } };
+		return {
+			ok: false,
+			failure: { kind: 'answered', status, retryAfterMs, code, errorCodes, challenge }
+		};
 	}
 	const parsed = schema.safeParse(answer.body);
 	return parsed.success

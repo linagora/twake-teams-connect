@@ -328,9 +328,10 @@ function makeMemberCreation(userReference: string, role: CreationRole): MemberCr
 }
 
 // How a call to Microsoft failed: an answer with a status other than a success, the wait its
-// Retry-After header asked for, the error code Graph or the token endpoint answered, and the AADSTS
-// numbers of a token endpoint's error; an answer the bridge did not expect; or none, for a request
-// that never left the bridge or one whose answer did not come.
+// Retry-After header asked for, the error code Graph or the token endpoint answered, the AADSTS
+// numbers of a token endpoint's error, and the error its WWW-Authenticate challenge named, such as
+// insufficient_claims for a claims challenge; an answer the bridge did not expect; or none, for a
+// request that never left the bridge or one whose answer did not come.
 export type CallFailure =
 	| {
 			readonly kind: 'answered';
@@ -338,6 +339,7 @@ export type CallFailure =
 			readonly retryAfterMs: number | null;
 			readonly code: string | null;
 			readonly errorCodes: readonly number[];
+			readonly challenge: string | null;
 	  }
 	| { readonly kind: 'unexpected' }
 	| { readonly kind: 'unsent' }
@@ -353,7 +355,14 @@ export type CallResult<T> =
 // 2026-12-07); a 503's "request after a delay, the length of which can be specified in a
 // Retry-After header" (Microsoft Graph error responses, updated 2025-08-06, read 2026-12-07). Any
 // failure of Microsoft's, or no answer, leaves the operation to a later attempt; an unexpected
-// answer, like any other status, would come again.
+// answer, like any other status, would come again. A 401 says the "required authentication
+// information is either missing or not valid for the resource" (the same page, read 2026-12-13):
+// the link's access token, which a refresh gave moments before, so that its user signs in again;
+// to one it never issued, Graph answered 401 with code InvalidAuthenticationToken (contract run,
+// 2026-12-13). A claims challenge comes as a 401 whose challenge names insufficient_claims, and
+// Graph sends one "only if the calling client app declares that it's capable of handling them",
+// which the bridge does not (Claims challenges, updated 2026-12-05, read 2026-12-13): one sent all
+// the same reads as any 401, since only the user's sign-in can satisfy its claims.
 export function toAdapterFailure(failure: CallFailure): AdapterResult<never> {
 	if (failure.kind === 'unsent' || failure.kind === 'unanswered') {
 		return { ok: false, failure: 'TRANSIENT' };
@@ -361,6 +370,7 @@ export function toAdapterFailure(failure: CallFailure): AdapterResult<never> {
 	if (failure.kind === 'unexpected') return { ok: false, failure: 'REFUSED' };
 	const { status, retryAfterMs } = failure;
 	const wait = retryAfterMs === null ? {} : { retryAfterMs };
+	if (status === 401) return { ok: false, failure: 'SIGN_IN_REQUIRED' };
 	if (status === 429) return { ok: false, failure: 'RATE_LIMITED', ...wait };
 	if (status >= 500) return { ok: false, failure: 'TRANSIENT', ...wait };
 	return { ok: false, failure: status === 404 ? 'NOT_FOUND' : 'REFUSED' };
@@ -369,11 +379,14 @@ export function toAdapterFailure(failure: CallFailure): AdapterResult<never> {
 // The token endpoint's invalid_client: "Client authentication failed", for which "the Application
 // Administrator updates the credentials" (Microsoft Entra authentication and authorization error
 // codes, updated 2026-12-05, read 2026-12-13), as for a client secret wrong or expired, AADSTS7000215
-// and AADSTS7000222 there. The bridge's own credentials, then, which no link's sign-in mends.
+// and AADSTS7000222 there. The bridge's own credentials, then, which no link's sign-in mends. The
+// token endpoint's 401 belongs to a client that failed to authenticate (The OAuth 2.0 Authorization
+// Framework, RFC 6749, section 5.2), not to a link's access token as Graph's does: one without
+// invalid_client stays REFUSED, and the error read below tells a refresh that needs a sign-in.
 export function toTokenFailure(failure: CallFailure): AdapterResult<never> {
-	return failure.kind === 'answered' && failure.code === 'invalid_client'
-		? { ok: false, failure: 'CREDENTIALS_REJECTED' }
-		: toAdapterFailure(failure);
+	if (failure.kind !== 'answered') return toAdapterFailure(failure);
+	if (failure.code === 'invalid_client') return { ok: false, failure: 'CREDENTIALS_REJECTED' };
+	return failure.status === 401 ? { ok: false, failure: 'REFUSED' } : toAdapterFailure(failure);
 }
 
 // AADSTS65001, DelegationDoesNotExist: "The user or administrator hasn't consented to use the

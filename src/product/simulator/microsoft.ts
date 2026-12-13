@@ -41,12 +41,17 @@ export type CallingOperation = (typeof CALLING_OPERATIONS)[number];
 
 // What may befall a call on its way to Microsoft: a 429, with the seconds of its Retry-After or
 // without one; a 400 Microsoft refuses it with, as it refuses a subscription whose notification
-// URL failed its validation; a 403, as Graph answers a subscription's creation past a quota of
-// subscriptions; a request that never reaches Microsoft; or one whose answer is lost once
+// URL failed its validation; a 401, as Graph answers an access token it does not take, one it
+// never issued in the contract run of 2026-12-13, or a 401 with a claims challenge, which Graph
+// sends only to an app that declared it can handle one (Claims challenges, updated 2026-12-05, read
+// 2026-12-13), which the bridge does not; a 403, as Graph answers a subscription's creation past a
+// quota of subscriptions; a request that never reaches Microsoft; or one whose answer is lost once
 // Microsoft acted on it.
 export type ScriptedFault =
 	| { readonly kind: 'rate_limited'; readonly retryAfterSeconds: number | null }
 	| { readonly kind: 'refused' }
+	| { readonly kind: 'unauthorized' }
+	| { readonly kind: 'claims_challenge' }
 	| { readonly kind: 'forbidden' }
 	| { readonly kind: 'unsent' }
 	| { readonly kind: 'unanswered' };
