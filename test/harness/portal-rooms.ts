@@ -67,16 +67,20 @@ export async function waitForTeamsCopy(
 	return sent.id;
 }
 
-// The bridge bot's notices in the room, once there is one.
+// The bridge bot's notices in the room, once there are as many as expected, one by default.
 export async function waitForNotices(
 	stack: Stack,
 	guest: LinkedGuest,
-	room: JoinedRoom
+	room: JoinedRoom,
+	expected = 1
 ): Promise<TimelineNotice[]> {
-	return waitForValue(async () => {
-		const notices = await guest.user.matrix.fetchNotices(room.roomId, stack.botUserId);
-		return notices.length > 0 ? notices : null;
-	}, 'a notice of the bridge bot');
+	return waitForValue(
+		async () => {
+			const notices = await guest.user.matrix.fetchNotices(room.roomId, stack.botUserId);
+			return notices.length >= expected ? notices : null;
+		},
+		`${String(expected)} notice(s) of the bridge bot`
+	);
 }
 
 // The ghost's messages in the room, once there are as many as expected.

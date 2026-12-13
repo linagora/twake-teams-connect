@@ -206,6 +206,12 @@ export class TestMatrixUser {
 		return sentEvent.parse(await this.#request('PUT', path, content)).event_id;
 	}
 
+	// An event of the given type and content, such as a sticker or a poll's start; its event id.
+	async sendEvent(roomId: string, type: string, content: object): Promise<string> {
+		const path = `/rooms/${encodeURIComponent(roomId)}/send/${encodeURIComponent(type)}/${encodeURIComponent(randomUUID())}`;
+		return sentEvent.parse(await this.#request('PUT', path, content)).event_id;
+	}
+
 	// Reacts to the event with the key, as a client does; the reaction's event id.
 	async sendReaction(roomId: string, eventId: string, key: string): Promise<string> {
 		const path = `/rooms/${encodeURIComponent(roomId)}/send/m.reaction/${encodeURIComponent(randomUUID())}`;
