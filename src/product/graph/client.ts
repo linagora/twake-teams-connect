@@ -305,7 +305,8 @@ function normalizeAnswer<S extends z.ZodType>(
 			'microsoft refused a call'
 		);
 		const { errorCodes } = error;
-		return { ok: false, failure: { kind: 'answered', status, retryAfterMs, errorCodes } };
+		const code = error.code ?? null;
+		return { ok: false, failure: { kind: 'answered', status, retryAfterMs, code, errorCodes } };
 	}
 	const parsed = schema.safeParse(answer.body);
 	return parsed.success

@@ -1,5 +1,5 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
-import { and, inArray, isNotNull } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull } from 'drizzle-orm';
 
 import { makeRandomToken, type Sealed, type SecretBox } from '../../infra/crypto.js';
 import type { DatabaseTransaction } from '../../infra/db.js';
@@ -25,6 +25,26 @@ export interface ClientState {
 // the transaction that makes the link.
 export async function addSubscription(tx: DatabaseTransaction, linkId: string): Promise<void> {
 	await tx.insert(subscriptions).values({ linkId });
+}
+
+// Makes the relinked link's subscription pending again, in the transaction that relinks it: the
+// subscription manager creates a new one at once, which asks the link's catch-up for the messages
+// since its cursor. Graph may still hold the one before, made under the grant Microsoft refused:
+// the webhook drops its notifications, from a subscription it no longer knows, until it expires.
+export async function restartSubscription(tx: DatabaseTransaction, linkId: string): Promise<void> {
+	await tx
+		.update(subscriptions)
+		.set({
+			state: 'pending',
+			subscriptionId: null,
+			clientState: null,
+			keyId: null,
+			expiresAt: null,
+			attempts: 0,
+			nextAttemptAt: new Date(),
+			teamsFailedAt: null
+		})
+		.where(eq(subscriptions.linkId, linkId));
 }
 
 // The subscriptions Graph holds for links that end, with each link's credentials: in the

@@ -102,7 +102,10 @@ export type Handling =
 			readonly reactions: ReactionChanges;
 			readonly ids: LogIds;
 	  }
-	| { readonly kind: 'postponed'; readonly cause: TemporaryFailure; readonly ids: LogIds };
+	| { readonly kind: 'postponed'; readonly cause: TemporaryFailure; readonly ids: LogIds }
+	// The link broke as its access was refreshed: the notification waits for the relink, which
+	// reads its message with the new access.
+	| { readonly kind: 'waiting'; readonly ids: LogIds };
 
 type Postponed = Extract<Handling, { readonly kind: 'postponed' }>;
 
@@ -481,7 +484,7 @@ async function withReactions(
 	handled: Handling,
 	isRelayed: boolean
 ): Promise<Handling> {
-	if (handled.kind === 'postponed') return handled;
+	if (handled.kind !== 'handled') return handled;
 	if (!isRelayed && message.reactions.length === 0) return handled;
 	const [eventId, roomId] = await Promise.all([
 		isRelayed
@@ -631,6 +634,8 @@ function handleTeamsFailure(call: FailedCall, step: string, ids: LogIds): Handli
 			return makeHandled('not_found', ids);
 		case 'UNSUPPORTED':
 			return makeHandled('unsupported', ids);
+		case 'SIGN_IN_REQUIRED':
+			return { kind: 'waiting', ids };
 		case 'REFUSED':
 		case 'UNKNOWN':
 			return makeHandled('failed', { ...ids, reason });

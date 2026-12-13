@@ -45,6 +45,7 @@ import {
 	toAdapterFailure,
 	toChatCreationFailure,
 	toFileAccessFailure,
+	toRefreshFailure,
 	toSendFailure,
 	type CallFailure,
 	type CallResult
@@ -214,7 +215,7 @@ interface TokenRefreshing {
 const ACCESS_REFRESH: TokenRefreshing = {
 	operation: 'refreshAccess',
 	scopes: SIGN_IN_SCOPES,
-	readFailure: toAdapterFailure
+	readFailure: toRefreshFailure
 };
 
 const FILE_ACCESS_REFRESH: TokenRefreshing = {

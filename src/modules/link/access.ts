@@ -4,6 +4,7 @@ import { withAdvisoryLock, type DatabaseHandle } from '../../infra/db.js';
 import type { LogIds } from '../../infra/errors.js';
 import type { Metrics } from '../../infra/metrics.js';
 import type { AdapterFailure, LinkAccess } from '../../product/port.js';
+import { breakLink, type LinkBreakDeps } from './breaks.js';
 import {
 	ACCESS_REFRESHES,
 	fetchFreshAccess,
@@ -14,7 +15,7 @@ import {
 } from './refresh-token.js';
 import { links } from './schema.js';
 
-export interface LinkAccessDeps extends AccessRefreshDeps {
+export interface LinkAccessDeps extends AccessRefreshDeps, LinkBreakDeps {
 	readonly database: DatabaseHandle;
 	readonly metrics: Metrics;
 }
@@ -47,7 +48,9 @@ export async function fetchCachedAccess(
 
 // A new access token for the link. Entra replaces the refresh token on every use, so the refreshes
 // of one link take turns under its advisory lock, across the bridge's processes: each reads the
-// refresh token the one before stored, and stores the new one before the access token serves.
+// refresh token the one before stored, and stores the new one before the access token serves. A
+// refresh Microsoft refused until its user signs in again breaks the link, and a broken link asks
+// Microsoft nothing more.
 export async function refreshLinkAccess(
 	deps: LinkAccessDeps,
 	linkId: string,
@@ -60,6 +63,7 @@ export async function refreshLinkAccess(
 		async () => {
 			const [link] = await deps.database.db.select().from(links).where(eq(links.id, linkId));
 			if (link === undefined) return { kind: 'ended', access: null };
+			if (link.brokenAt !== null) return { kind: 'failed', failure: 'SIGN_IN_REQUIRED' };
 			const refreshed = await fetchFreshAccess(deps, getLinkCredentials(link), ids, kind);
 			if (!refreshed.ok) {
 				const { failure, retryAfterMs } = refreshed;
@@ -67,6 +71,7 @@ export async function refreshLinkAccess(
 				if (failure === 'RATE_LIMITED') {
 					deps.metrics.teamsRateLimited.inc({ operation: ACCESS_REFRESHES[kind] });
 				}
+				if (failure === 'SIGN_IN_REQUIRED') await breakLink(deps, link, ids);
 				return { kind: 'failed', failure, ...(retryAfterMs === undefined ? {} : { retryAfterMs }) };
 			}
 			const { access, refreshToken } = refreshed.value;

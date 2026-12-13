@@ -1,10 +1,10 @@
-import { and, eq, lt } from 'drizzle-orm';
+import { and, eq, isNotNull, isNull, lt } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 
 import type { Tenant } from '../../config.js';
 import { enqueueHomeserverAction } from '../../homeserver/outbox.js';
 import { hashToken, makeRandomToken, type SecretBox } from '../../infra/crypto.js';
-import type { DatabaseHandle } from '../../infra/db.js';
+import type { DatabaseHandle, DatabaseTransaction } from '../../infra/db.js';
 import { reportError } from '../../infra/errors.js';
 import type { Logger } from '../../infra/logger.js';
 import { sendPage } from '../../infra/pages.js';
@@ -12,7 +12,7 @@ import { makeUrlUnder } from '../../infra/url.js';
 import type { LinkKind } from '../../notices.js';
 import { makeCodeChallenge, type TeamsAdapter } from '../../product/port.js';
 import { addCatchUp } from '../catch-up/catch-ups.js';
-import { addSubscription } from '../subscription/subscriptions.js';
+import { addSubscription, restartSubscription } from '../subscription/subscriptions.js';
 import { findTenantById, type Allowlist } from './allowlist.js';
 import {
 	describeCallbackOutcome,
@@ -106,7 +106,13 @@ async function startSignIn(
 	const [linked] = await db
 		.select({ id: links.id })
 		.from(links)
-		.where(and(eq(links.matrixUserId, user.matrixUserId), eq(links.tenantId, tenant.id)))
+		.where(
+			and(
+				eq(links.matrixUserId, user.matrixUserId),
+				eq(links.tenantId, tenant.id),
+				isNull(links.brokenAt)
+			)
+		)
 		.limit(1);
 	if (linked !== undefined) return { kind: 'tenant linked', tenant };
 	const state = makeRandomToken();
@@ -189,33 +195,62 @@ async function completeSignIn(
 		{ matrixUserId: user.matrixUserId, tenantId: tenant.id },
 		refreshToken
 	);
+	const linkValues: NewLink = {
+		matrixUserId: user.matrixUserId,
+		tenantId: tenant.id,
+		kind,
+		teamsUserId: account.id,
+		refreshToken: sealed.ciphertext,
+		keyId: sealed.keyId,
+		roomId: pending.roomId
+	};
 	const linkId = await db.transaction(async (tx) => {
-		const [link] = await tx
-			.insert(links)
-			.values({
-				matrixUserId: user.matrixUserId,
-				tenantId: tenant.id,
-				kind,
-				teamsUserId: account.id,
-				refreshToken: sealed.ciphertext,
-				keyId: sealed.keyId,
-				roomId: pending.roomId
-			})
-			.onConflictDoNothing()
-			.returning({ id: links.id });
-		if (link === undefined) return null;
-		await addSubscription(tx, link.id);
-		await addCatchUp(tx, link.id);
+		const id = (await addLink(tx, linkValues)) ?? (await relinkBrokenLink(tx, linkValues));
+		if (id === null) return null;
 		await enqueueHomeserverAction(tx, {
 			kind: 'notice',
 			roomId: pending.roomId,
 			notice: { kind: 'linked', tenant: tenant.name, linkKind: kind, email: account.email }
 		});
-		return link.id;
+		return id;
 	});
 	if (linkId === null) return makeOutcome('already linked', tenant);
 	deps.onLinked();
 	return { ...makeOutcome('linked', tenant), linkId };
+}
+
+type NewLink = typeof links.$inferInsert;
+
+// A first link, with its subscription and its catch-up, or null when the tenant has a link.
+async function addLink(tx: DatabaseTransaction, values: NewLink): Promise<string | null> {
+	const [link] = await tx
+		.insert(links)
+		.values(values)
+		.onConflictDoNothing()
+		.returning({ id: links.id });
+	if (link === undefined) return null;
+	await addSubscription(tx, link.id);
+	await addCatchUp(tx, link.id);
+	return link.id;
+}
+
+// The tenant's broken link takes the account that signed in, with its refresh token, and keeps its
+// id, so its portal rooms and its catch-up's cursor; or null when the tenant's link is not broken.
+async function relinkBrokenLink(tx: DatabaseTransaction, values: NewLink): Promise<string | null> {
+	const [link] = await tx
+		.update(links)
+		.set({ ...values, brokenAt: null })
+		.where(
+			and(
+				eq(links.matrixUserId, values.matrixUserId),
+				eq(links.tenantId, values.tenantId),
+				isNotNull(links.brokenAt)
+			)
+		)
+		.returning({ id: links.id });
+	if (link === undefined) return null;
+	await restartSubscription(tx, link.id);
+	return link.id;
 }
 
 function makeOutcome(kind: CallbackOutcomeKind, tenant: Tenant | null = null): CallbackOutcome {

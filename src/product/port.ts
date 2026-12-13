@@ -302,8 +302,16 @@ export interface Period {
 // RATE_LIMITED: Teams throttled the operation, which took no effect. TRANSIENT: the request did not
 // reach Teams, or Teams failed or did not answer an operation the bridge may make again. UNKNOWN: a
 // send that may have reached the chat unheard, Teams having failed or its answer not having come.
+// SIGN_IN_REQUIRED: Microsoft no longer lets the bridge act through the link's account until its
+// user signs in again, as when it refuses the link's refresh token.
 export type AdapterFailure =
-	'REFUSED' | 'UNSUPPORTED' | 'NOT_FOUND' | 'RATE_LIMITED' | 'TRANSIENT' | 'UNKNOWN';
+	| 'REFUSED'
+	| 'UNSUPPORTED'
+	| 'NOT_FOUND'
+	| 'RATE_LIMITED'
+	| 'TRANSIENT'
+	| 'UNKNOWN'
+	| 'SIGN_IN_REQUIRED';
 
 // retryAfterMs: the wait Teams asked for before another attempt, in its Retry-After header.
 export type AdapterResult<T> =

@@ -64,6 +64,14 @@ describeTeamsAdapterContract('the simulator', async () => {
 		lacks: ['sendMessage']
 	});
 	microsoft.addUser(withoutFiles.id, { email, type: 'Guest', displayName, lacks: [] });
+	const revocableEmail = 'heidi@contoso.test';
+	const revocable = microsoft.addUser(home.id, {
+		email: revocableEmail,
+		type: 'Member',
+		displayName: 'Heidi',
+		lacks: []
+	});
+	if (revocable === null) throw new Error('The simulator refused the revocable account');
 	const makeAdapter = (clientSecret: string): ReturnType<typeof makeSimulatorAdapter> =>
 		makeSimulatorAdapter({
 			microsoft,
@@ -109,6 +117,12 @@ describeTeamsAdapterContract('the simulator', async () => {
 		withoutListMembers: { tenantId: partner.id, email: withoutMembers, type: 'Guest' },
 		withoutSendMessage: { tenantId: partner.id, email: withoutSending, type: 'Guest' },
 		withoutFileConsent: { tenantId: withoutFiles.id, email, type: 'Guest' },
+		revocable: {
+			account: { tenantId: home.id, email: revocableEmail, type: 'Member' },
+			revokeSessions: async () => {
+				microsoft.revokeRefreshTokens(revocable.id);
+			}
+		},
 		scriptFaults: (operation, faults) => microsoft.scriptFaults(operation, faults),
 		notificationUrl: receiver.notificationUrl,
 		lifecycleNotificationUrl: receiver.lifecycleNotificationUrl,

@@ -100,6 +100,7 @@ describeTeamsAdapterContract('Graph', async () => {
 		withoutListMembers: null,
 		withoutSendMessage: null,
 		withoutFileConsent: null,
+		revocable: null,
 		scriptFaults: null,
 		makeOneOnOneChat: (account, type) => makeOneOnOneChat(writer, account, type),
 		// The run's writer opens group chats with #20, which covers them against Graph.

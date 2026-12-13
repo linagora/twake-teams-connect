@@ -372,6 +372,7 @@ function computeSendFailureOutcome(failure: AdapterFailure): 'retry' | NotSentOu
 			return 'unsupported';
 		case 'REFUSED':
 		case 'NOT_FOUND':
+		case 'SIGN_IN_REQUIRED':
 			return 'failed';
 	}
 }

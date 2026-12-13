@@ -57,12 +57,16 @@ _Avoid_: home account, Teams licence
 The consented association between an internal user's Matrix account and one of their Teams accounts, guest or licensed, through which the bridge acts on Teams in their name. An internal user has at most one link per tenant. French: liaison.
 _Avoid_: puppet, login, binding
 
+**Broken link**:
+A link through which Microsoft no longer lets the bridge act, as when its account's sessions are revoked, until its internal user signs in again through a sign-in URL of that tenant, which relinks it. It keeps its portal rooms meanwhile, and the Teams messages sent then reach them once it is relinked. French: liaison rompue.
+_Avoid_: expired link, dead link, revoked link
+
 **Allowlist**:
 The internal users who may link, kept by the bridge admin in the bridge's configuration: for each one, their Matrix account, the email address their Teams accounts carry, and the tenants where they have one. French: liste d'autorisation.
 _Avoid_: whitelist, ACL
 
 **Sign-in URL**:
-The address the bridge bot sends an internal user for one tenant of their allowlist entry without a link. Each visit opens a sign-in at that tenant, until the tenant is linked. French: adresse de connexion.
+The address the bridge bot sends an internal user for one tenant of their allowlist entry without a link, or whose link broke. Each visit opens a sign-in at that tenant, until the tenant has a link that is not broken. French: adresse de connexion.
 _Avoid_: sign-in link, login URL
 
 **File URL**:
