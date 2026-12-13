@@ -422,7 +422,8 @@ async function relay(
 			room.roomId,
 			text,
 			transactionId,
-			inReplyTo
+			inReplyTo,
+			null
 		);
 		if (!sent.ok) return handleHomeserverFailure(sent.failure, 'send', roomIds);
 		shownIds.push(sent.value);
@@ -438,7 +439,8 @@ async function relay(
 			room.roomId,
 			uploaded.upload,
 			imageTransactionId,
-			inReplyTo
+			inReplyTo,
+			null
 		);
 		if (sent.ok) {
 			shownIds.push(sent.value);
@@ -464,14 +466,16 @@ async function relay(
 					room.roomId,
 					{ ...uploaded.upload, width: null, height: null },
 					fileTransactionId,
-					inReplyTo
+					inReplyTo,
+					null
 				)
 			: await deps.gateway.sendFile(
 					ghostUserId,
 					room.roomId,
 					uploaded.upload,
 					fileTransactionId,
-					inReplyTo
+					inReplyTo,
+					null
 				);
 		if (sent.ok) {
 			shownIds.push(sent.value);
@@ -511,7 +515,8 @@ async function relay(
 			room.roomId,
 			renderNotice(notice),
 			noticeTransactionId,
-			shown
+			shown,
+			null
 		);
 		if (sent.ok) noticeIds.push(sent.value);
 		else if (sent.failure.kind === 'transient') {
