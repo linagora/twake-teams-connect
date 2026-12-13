@@ -4,6 +4,7 @@ import { enqueueHomeserverAction } from '../../homeserver/outbox.js';
 import type { DatabaseHandle } from '../../infra/db.js';
 import type { LogIds } from '../../infra/errors.js';
 import type { Logger } from '../../infra/logger.js';
+import type { LinkBreakReason } from '../../notices.js';
 import { links } from './schema.js';
 import { saveSignInUrl } from './sign-in-urls.js';
 
@@ -24,12 +25,13 @@ export interface LinkBreakDeps {
 }
 
 // Marks the link broken, once, however many workers met the refusal: the bridge bot then sends its
-// user, in the direct chat where it confirmed the link, a notice that names the tenant and gives a
-// new sign-in URL for it.
+// user, in the direct chat where it confirmed the link, a notice that names the tenant, says why it
+// broke, and gives a new sign-in URL for it.
 export async function breakLink(
 	deps: LinkBreakDeps,
 	link: typeof links.$inferSelect,
-	ids: LogIds
+	ids: LogIds,
+	reason: LinkBreakReason
 ): Promise<void> {
 	const { publicUrl, findTenantName, onNoticeQueued } = deps.linkNotices;
 	const broke = await deps.database.db.transaction(async (tx) => {
@@ -44,11 +46,11 @@ export async function breakLink(
 		await enqueueHomeserverAction(tx, {
 			kind: 'notice',
 			roomId,
-			notice: { kind: 'linkBroken', tenant: findTenantName(tenantId), url }
+			notice: { kind: 'linkBroken', tenant: findTenantName(tenantId), url, reason }
 		});
 		return true;
 	});
 	if (!broke) return;
 	onNoticeQueued();
-	deps.logger.info(ids, 'link broken');
+	deps.logger.info({ ...ids, reason }, 'link broken');
 }

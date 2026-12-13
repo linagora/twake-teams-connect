@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+import type { AdapterFailure } from './product/port.js';
+
 // The one catalogue of what the bridge writes in Matrix: in French, the internal users' language,
 // with the glossary's French terms. Command names stay short English words.
 
@@ -11,6 +13,15 @@ export type CommandName = (typeof COMMAND_NAMES)[number];
 export const LINK_KINDS = ['guest', 'licensed'] as const;
 
 export type LinkKind = (typeof LINK_KINDS)[number];
+
+// What breaks a link: Microsoft refuses its refresh until its user signs in again, or Teams
+// refuses to create its subscription past a quota of subscriptions.
+export const LINK_BREAK_REASONS = [
+	'SIGN_IN_REQUIRED',
+	'QUOTA_REACHED'
+] as const satisfies readonly AdapterFailure[];
+
+export type LinkBreakReason = (typeof LINK_BREAK_REASONS)[number];
 
 const noticeSchema = z.discriminatedUnion('kind', [
 	z.object({ kind: z.literal('help') }),
@@ -44,8 +55,14 @@ const noticeSchema = z.discriminatedUnion('kind', [
 		email: z.string()
 	}),
 	z.object({ kind: z.literal('cannotReceiveEvents'), tenant: z.string() }),
-	// The link broke, and the sign-in URL that relinks it.
-	z.object({ kind: z.literal('linkBroken'), tenant: z.string(), url: z.string() }),
+	// The link broke, why, and the sign-in URL that relinks it. A notice queued before it had a
+	// reason broke at a refused refresh.
+	z.object({
+		kind: z.literal('linkBroken'),
+		tenant: z.string(),
+		url: z.string(),
+		reason: z.enum(LINK_BREAK_REASONS).default('SIGN_IN_REQUIRED')
+	}),
 	z.object({ kind: z.literal('chatUsage') }),
 	z.object({ kind: z.literal('groupChatNotYet') }),
 	// The address the user gave: a display name never waits in the database.
@@ -138,7 +155,9 @@ export function renderNotice(notice: Notice | ContentNotice): string {
 			return `${notice.tenant} : ce compte Teams ne permet pas de recevoir les messages Teams ; ils n’arriveront pas dans Twake Chat.`;
 		case 'linkBroken':
 			return [
-				`Votre liaison avec ${notice.tenant} est rompue : Microsoft ne laisse plus la passerelle agir par votre compte Teams. Pour la rétablir, ouvrez cette adresse et connectez-vous ; les messages Teams reçus entre-temps arriveront ensuite :`,
+				notice.reason === 'QUOTA_REACHED'
+					? `Votre liaison avec ${notice.tenant} est rompue : Teams refuse d’envoyer à la passerelle les messages de vos discussions Teams, comme il le fait quand un quota de Microsoft est atteint, pour votre compte ou pour ${notice.tenant}. Prévenez l’administrateur du tenant ${notice.tenant} ; une fois le quota libéré, ouvrez cette adresse et connectez-vous, et les messages Teams reçus entre-temps arriveront ensuite :`
+					: `Votre liaison avec ${notice.tenant} est rompue : Microsoft ne laisse plus la passerelle agir par votre compte Teams. Pour la rétablir, ouvrez cette adresse et connectez-vous ; les messages Teams reçus entre-temps arriveront ensuite :`,
 				`• ${notice.tenant} : ${notice.url}`
 			].join('\n');
 		case 'chatUsage':
