@@ -452,3 +452,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: agent (session, #10, after a review that found the user sent back to a sign-in bound to fail), to be confirmed by the maintainer
 - Why: the bridge admin, whom the alert tells, mends the credentials, and a sign-in made before then meets the same rejection; the page exists already, so no text is added.
 - Scope: the sign-in callback (#10).
+
+## 2026-12-13, [Tech] A server that closes ends each connection once its answer is sent
+
+- Decision: each server of the bridge, the simulator's included, marks itself closing in Fastify's `preClose` hook, and each answer it gives from then on ends its own connection once sent, with `destroySoon()`, as Node does after an answer that says `Connection: close`.
+- Decided by: agent (session, after CI runs of #137 and #139 where the bridge's stop passed its deadline in the step `http`), to be confirmed by the maintainer
+- Why: ADR 068 asks that "in-flight webhooks drain" before the database closes, and Node's `server.close()` ends only the connections idle when it starts, so one a homeserver keeps alive stayed open after its answer. Fastify's `forceCloseConnections: true` cuts the requests in flight instead of answering them; ending every idle connection at each answer, as a first version did, cut another answer Node counts as idle while its last bytes still go (a 40 MiB answer arrived cut short in a probe).
+- Scope: the bridge's HTTP and metrics servers and the simulator's.

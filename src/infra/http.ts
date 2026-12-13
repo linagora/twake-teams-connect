@@ -15,8 +15,23 @@ export type ReadinessCheck = () => Promise<boolean>;
 
 // A server of the bridge's. Fastify logs nothing by itself: a request line would carry a URL, and a
 // legacy homeserver puts its token in the query string.
+//
+// `close()` waits for every connection to end, and Node's `server.close()`, which Fastify calls,
+// ends only those idle when it starts: a client that keeps its connection alive, as a homeserver or
+// a scraper does, would hold the one whose request was in flight then past its answer, and the
+// shutdown past its deadline. Each answer given while the server closes ends its own connection
+// once sent, as Node does after an answer that says `Connection: close`; ending every idle
+// connection there would cut another answer Node counts as idle while its last bytes still go.
 export function makeServer(): FastifyInstance {
-	return fastify({ logger: false });
+	const app = fastify({ logger: false });
+	let isClosing = false;
+	app.addHook('preClose', async () => {
+		isClosing = true;
+	});
+	app.addHook('onResponse', async (request) => {
+		if (isClosing) request.raw.socket.destroySoon();
+	});
+	return app;
 }
 
 export function makeHttpServer(probes: Probes): FastifyInstance {
