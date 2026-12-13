@@ -1,11 +1,16 @@
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, expect, inject } from 'vitest';
 
 import {
+	findBridgePorts,
 	findFreePort,
 	makeToken,
 	runRegistrationCli,
-	startBridge,
+	startBridgeOn,
 	type BridgeEnv,
+	type BridgePorts,
 	type RunningBridge
 } from './bridge-process.js';
 import { startHomeserverProxy, type HomeserverProxy } from './homeserver-proxy.js';
@@ -50,6 +55,8 @@ export interface Stack {
 	readonly botUserId: string;
 	// The token the bridge calls the homeserver with, for tests that act as one of its ghosts.
 	readonly appserviceToken: string;
+	// The stack's bridge: after startBridgeAgain, the new process, so a test reads it again rather
+	// than keep the one before.
 	readonly bridge: RunningBridge;
 	readonly logGuard: LogGuard;
 	readonly teams: TestTeams;
@@ -70,6 +77,10 @@ export interface Stack {
 	): Promise<number>;
 	// Another bridge process on the same homeserver, with its own ports; the stack stops it.
 	startExtraBridge(overrides: BridgeEnv): Promise<RunningBridge>;
+	// Stops the stack's bridge as a SIGTERM does, and gives its exit code.
+	stopBridge(): Promise<number | null>;
+	// Starts the stopped bridge again, on its ports, with what its simulator held as it stopped.
+	startBridgeAgain(): Promise<void>;
 	findLogViolations(): string[];
 	stop(): Promise<void>;
 }
@@ -94,23 +105,27 @@ export async function startStack(options: StackOptions = {}): Promise<Stack> {
 	);
 	const homeserverProxy =
 		options.homeserverProxy === true ? await startHomeserverProxy(synapse.url) : null;
+	const stateDirectory = await mkdtemp(join(tmpdir(), 'ttc-simulator-'));
 	const env = {
 		...registrationEnv,
 		DATABASE_URL: await createDatabase(inject('postgresAdminUrl')),
 		HOMESERVER_URL: homeserverProxy?.url ?? synapse.url,
 		HTTP_HOST: BRIDGE_HOST,
 		LOG_LEVEL: 'debug',
+		SIMULATOR_STATE_FILE: join(stateDirectory, 'state'),
 		...makeTeamsEnv(teams),
 		...options.env
 	};
 	const bridges: RunningBridge[] = [];
-	const startTracked = async (overrides: BridgeEnv, port: number): Promise<RunningBridge> => {
-		const running = await startBridge({ ...env, ...overrides }, port);
+	const startTracked = (overrides: BridgeEnv, ports: BridgePorts): RunningBridge => {
+		const running = startBridgeOn({ ...env, ...overrides }, ports);
 		bridges.push(running);
 		return running;
 	};
-	const bridge = await startTracked({}, httpPort);
-	await waitUntil(() => isReady(bridge.httpUrl), 'the bridge to be ready', { timeoutMs: 60_000 });
+	const waitForReady = (running: RunningBridge): Promise<void> =>
+		waitUntil(() => isReady(running.httpUrl), 'the bridge to be ready', { timeoutMs: 60_000 });
+	let bridge = startTracked({}, await findBridgePorts(httpPort));
+	await waitForReady(bridge);
 	const botUserId = `@${BOT_LOCALPART}:${SERVER_NAME}`;
 
 	return {
@@ -118,7 +133,9 @@ export async function startStack(options: StackOptions = {}): Promise<Stack> {
 		databaseUrl: env.DATABASE_URL,
 		botUserId,
 		appserviceToken: registrationEnv.APPSERVICE_AS_TOKEN,
-		bridge,
+		get bridge() {
+			return bridge;
+		},
 		logGuard,
 		teams,
 		simulator: new SimulatorControl(bridge.simulatorUrl),
@@ -144,10 +161,23 @@ export async function startStack(options: StackOptions = {}): Promise<Stack> {
 			),
 		putTransaction: (transactionId, events, token = registrationEnv.APPSERVICE_HS_TOKEN) =>
 			putTransaction(bridge.httpUrl, transactionId, events, token),
-		startExtraBridge: async (overrides) => startTracked(overrides, await findFreePort()),
+		// An extra process plays Teams in its own memory: it neither takes up nor overwrites what the
+		// stack's bridge keeps.
+		startExtraBridge: async (overrides) =>
+			startTracked(
+				{ SIMULATOR_STATE_FILE: '', ...overrides },
+				await findBridgePorts(await findFreePort())
+			),
+		stopBridge: () => bridge.process.stop(),
+		startBridgeAgain: async () => {
+			if (bridge.process.exitCode === null) throw new Error('The bridge has not stopped');
+			bridge = startTracked({}, bridge.ports);
+			await waitForReady(bridge);
+		},
 		findLogViolations: () => bridges.flatMap((running) => logGuard.findViolations(running.process)),
 		stop: async () => {
 			const exitCodes = await Promise.all(bridges.map((running) => running.process.stop()));
+			await rm(stateDirectory, { recursive: true, force: true });
 			await homeserverProxy?.close();
 			await synapse.remove();
 			if (exitCodes.some((code) => code !== 0)) {

@@ -10,6 +10,7 @@ import {
 	type TeamsAdapter,
 	type TeamsUserType
 } from '../port.js';
+import { replaceEntries, replaceItems, replaceMembers } from './replace.js';
 
 const CODE_LIFETIME_MS = 5 * 60_000;
 
@@ -95,12 +96,23 @@ export type RedemptionOutcome =
 	| { readonly ok: true; readonly accessToken: string; readonly refreshToken: string }
 	| { readonly ok: false; readonly error: 'invalid_client' | 'invalid_grant' | 'consent_required' };
 
-interface IssuedCode {
+export interface IssuedCode {
 	readonly user: SimulatedUser;
 	readonly clientId: string;
 	readonly redirectUri: string;
 	readonly codeChallenge: string;
 	readonly expiresAt: number;
+}
+
+// What Microsoft's identity side holds, which outlasts the bridge's process when the simulator
+// keeps a state file. The tenants and the app registration come from the configuration.
+export interface MicrosoftState {
+	readonly users: readonly SimulatedUser[];
+	readonly codes: ReadonlyMap<string, IssuedCode>;
+	readonly accessTokens: ReadonlyMap<string, SimulatedUser>;
+	readonly refreshTokens: ReadonlyMap<string, SimulatedUser>;
+	readonly fileConsents: ReadonlySet<string>;
+	readonly fileAccessTokens: ReadonlySet<string>;
 }
 
 // Microsoft's identity side as the simulator plays it, in memory: tenants with their members and
@@ -289,6 +301,27 @@ export class SimulatedMicrosoft {
 	// Every token issued, for tests to hide them as canaries.
 	listIssuedTokens(): string[] {
 		return [...this.#accessTokens.keys(), ...this.#refreshTokens.keys()];
+	}
+
+	// What a test scripts, faults, delay and health, is left out.
+	getState(): MicrosoftState {
+		return {
+			users: this.#users,
+			codes: this.#codes,
+			accessTokens: this.#accessTokens,
+			refreshTokens: this.#refreshTokens,
+			fileConsents: this.#fileConsents,
+			fileAccessTokens: this.#fileAccessTokens
+		};
+	}
+
+	restoreState(state: MicrosoftState): void {
+		replaceItems(this.#users, state.users);
+		replaceEntries(this.#codes, state.codes);
+		replaceEntries(this.#accessTokens, state.accessTokens);
+		replaceEntries(this.#refreshTokens, state.refreshTokens);
+		replaceMembers(this.#fileConsents, state.fileConsents);
+		replaceMembers(this.#fileAccessTokens, state.fileAccessTokens);
 	}
 
 	// The sign-in's scopes, which each account consents to as it signs in, and FILE_SCOPES once the
