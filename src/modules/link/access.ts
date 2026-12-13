@@ -31,6 +31,9 @@ export type FreshAccess =
 // The accesses of each link, refreshed once per pass of a worker, by their kind and the link's id.
 export type AccessCache = Map<`${AccessKind} ${string}`, FreshAccess>;
 
+// A broken link's answer is read again each time, from its row, without a call: the inbox leaves
+// its notifications pending, and those a relink frees during the pass would otherwise meet the
+// cached answer again and again until the pass ends.
 export async function fetchCachedAccess(
 	deps: LinkAccessDeps,
 	linkId: string,
@@ -42,7 +45,7 @@ export async function fetchCachedAccess(
 	const cached = accesses.get(key);
 	if (cached !== undefined) return cached;
 	const fresh = await refreshLinkAccess(deps, linkId, ids, kind);
-	accesses.set(key, fresh);
+	if (fresh.kind !== 'failed' || fresh.failure !== 'SIGN_IN_REQUIRED') accesses.set(key, fresh);
 	return fresh;
 }
 
