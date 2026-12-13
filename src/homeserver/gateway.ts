@@ -228,9 +228,19 @@ export function makeHomeserverGateway(config: Config): HomeserverGateway {
 	const bot = appservice.botClient;
 
 	// A call that names a ghost is made in the ghost's name, with the application service's token.
+	// The SDK replaces a path's query string with the query it is given: the path's own parameters,
+	// as a page's limit, join the ghost's user_id there.
 	const request = async (homeserverRequest: HomeserverRequest): Promise<HomeserverAnswer> => {
-		const { method, path, body, ghostUserId } = homeserverRequest;
-		const query = ghostUserId === null ? null : { user_id: ghostUserId };
+		const { method, body, ghostUserId } = homeserverRequest;
+		const queryStart = homeserverRequest.path.indexOf('?');
+		const path =
+			queryStart === -1 ? homeserverRequest.path : homeserverRequest.path.slice(0, queryStart);
+		const params: Record<string, string> =
+			queryStart === -1
+				? {}
+				: Object.fromEntries(new URLSearchParams(homeserverRequest.path.slice(queryStart + 1)));
+		if (ghostUserId !== null) params['user_id'] = ghostUserId;
+		const query = Object.keys(params).length === 0 ? null : params;
 		try {
 			const answer: unknown = await bot.doRequest(method, path, query, body, REQUEST_TIMEOUT_MS);
 			return { ok: true, answer };
