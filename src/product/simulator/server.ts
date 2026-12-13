@@ -400,6 +400,13 @@ export function makeSimulatorServer(
 		}
 	);
 
+	app.delete<{ Params: { userId: string } }>('/_control/users/:userId', async (request, reply) => {
+		if (!microsoft.deleteAccount(request.params.userId)) {
+			return reply.code(404).send({ error: 'Unknown user' });
+		}
+		return reply.code(204).send();
+	});
+
 	return app;
 }
 

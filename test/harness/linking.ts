@@ -28,16 +28,29 @@ export async function startSignIn(
 	// Another tenant's sign-in page than the URL's, as someone who edits the address would reach.
 	atTenantId: string | null = null
 ): Promise<URL> {
+	const answer = await submitSignIn(url, email, atTenantId);
+	if (answer.location === null)
+		throw new Error(`No redirect, but ${answer.status}: ${answer.html}`);
+	const callback = answer.location;
+	for (const name of ['state', 'code']) {
+		stack.logGuard.addCanary(callback.searchParams.get(name) ?? '');
+	}
+	return callback;
+}
+
+// Follows a sign-in URL to the simulator's page and gives the address there: the page's answer,
+// which sends the browser to the bridge's callback when the page takes the account.
+export async function submitSignIn(
+	url: string,
+	email: string,
+	atTenantId: string | null = null
+): Promise<Page> {
 	const authorize = await followRedirect(url);
 	if (atTenantId !== null) {
 		authorize.pathname = authorize.pathname.replace(/^\/[^/]+\//, `/${atTenantId}/`);
 	}
 	const form = readForm((await visit(authorize)).html, authorize);
-	const callback = await followRedirect(makeSubmissionUrl(form, { login: email }));
-	for (const name of ['state', 'code']) {
-		stack.logGuard.addCanary(callback.searchParams.get(name) ?? '');
-	}
-	return callback;
+	return visit(makeSubmissionUrl(form, { login: email }));
 }
 
 export async function completeSignIn(stack: Stack, callback: URL): Promise<Page> {

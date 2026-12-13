@@ -122,6 +122,7 @@ export interface MicrosoftState {
 	readonly accessTokens: ReadonlyMap<string, SimulatedUser>;
 	readonly refreshTokens: ReadonlyMap<string, SimulatedUser>;
 	readonly retiredRefreshTokens: ReadonlySet<string>;
+	readonly deletedUserIds: ReadonlySet<string>;
 	readonly fileConsents: ReadonlySet<string>;
 	readonly fileAccessTokens: ReadonlySet<string>;
 }
@@ -138,6 +139,7 @@ export class SimulatedMicrosoft {
 	readonly #refreshTokens = new Map<string, SimulatedUser>();
 	// The refresh tokens it issued that no longer serve: used once, or revoked.
 	readonly #retiredRefreshTokens = new Set<string>();
+	readonly #deletedUserIds = new Set<string>();
 	readonly #faults = new Map<CallingOperation, ScriptedFault[]>();
 	// The tenants whose tenant admin consented to FILE_SCOPES, which no sign-in asks for.
 	readonly #fileConsents = new Set<string>();
@@ -247,9 +249,12 @@ export class SimulatedMicrosoft {
 	signIn(tenantId: string, request: URLSearchParams, email: string): SignInOutcome {
 		const problem = this.findRequestProblem(tenantId, request);
 		if (problem !== null) return { ok: false, problem };
+		// A deleted account signs in no more, and leaves its address to an account made after it.
 		const user = this.#users.find(
 			(candidate) =>
-				candidate.tenantId === tenantId && candidate.email.toLowerCase() === email.toLowerCase()
+				candidate.tenantId === tenantId &&
+				candidate.email.toLowerCase() === email.toLowerCase() &&
+				!this.#deletedUserIds.has(candidate.id)
 		);
 		if (user === undefined) return { ok: false, problem: 'unknown account' };
 		const code = randomBytes(32).toString('base64url');
@@ -274,6 +279,7 @@ export class SimulatedMicrosoft {
 		this.#codes.delete(redemption.code);
 		if (
 			issued === undefined ||
+			this.#deletedUserIds.has(issued.user.id) ||
 			issued.expiresAt < Date.now() ||
 			issued.clientId !== redemption.clientId ||
 			issued.redirectUri !== redemption.redirectUri ||
@@ -298,6 +304,7 @@ export class SimulatedMicrosoft {
 			const isRetired = this.#retiredRefreshTokens.has(refresh.refreshToken);
 			return { ok: false, error: isRetired ? 'invalid_grant' : 'temporarily_unavailable' };
 		}
+		if (this.#deletedUserIds.has(user.id)) return { ok: false, error: 'invalid_grant' };
 		const consented = this.#listConsentedScopes(user.tenantId);
 		if (refresh.scopes.some((scope) => !consented.has(scope))) {
 			return { ok: false, error: 'consent_required' };
@@ -322,6 +329,18 @@ export class SimulatedMicrosoft {
 		for (const [token, owner] of this.#refreshTokens) {
 			if (owner.id === user.id) this.#retireRefreshToken(token);
 		}
+		return true;
+	}
+
+	// A tenant admin deletes the account, as one may delete an internal user's guest account. No run
+	// deleted one: the simulator refuses its sign-in, and answers its refresh `invalid_grant`, as
+	// Entra answered the refresh of a disabled guest account in the run of T05 (2026-12-13,
+	// docs/test-report.md). Its access tokens keep serving, as after a revocation, and its chats keep
+	// it, what Teams does with them being unknown.
+	deleteAccount(userId: string): boolean {
+		const user = this.findUserById(userId);
+		if (user === null) return false;
+		this.#deletedUserIds.add(user.id);
 		return true;
 	}
 
@@ -356,6 +375,7 @@ export class SimulatedMicrosoft {
 			accessTokens: this.#accessTokens,
 			refreshTokens: this.#refreshTokens,
 			retiredRefreshTokens: this.#retiredRefreshTokens,
+			deletedUserIds: this.#deletedUserIds,
 			fileConsents: this.#fileConsents,
 			fileAccessTokens: this.#fileAccessTokens
 		};
@@ -367,6 +387,7 @@ export class SimulatedMicrosoft {
 		replaceEntries(this.#accessTokens, state.accessTokens);
 		replaceEntries(this.#refreshTokens, state.refreshTokens);
 		replaceMembers(this.#retiredRefreshTokens, state.retiredRefreshTokens);
+		replaceMembers(this.#deletedUserIds, state.deletedUserIds);
 		replaceMembers(this.#fileConsents, state.fileConsents);
 		replaceMembers(this.#fileAccessTokens, state.fileAccessTokens);
 	}
