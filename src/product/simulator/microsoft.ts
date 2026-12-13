@@ -34,7 +34,8 @@ export const CALLING_OPERATIONS = [
 	'readFile',
 	'listMembers',
 	'listChatsSince',
-	'listMessagesModified'
+	'listMessagesModified',
+	'listRecentMessages'
 ] as const satisfies readonly (keyof TeamsAdapter)[];
 
 export type CallingOperation = (typeof CALLING_OPERATIONS)[number];

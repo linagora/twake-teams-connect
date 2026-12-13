@@ -446,6 +446,15 @@ export interface TeamsAdapter {
 		chatId: string,
 		period: Period
 	): Promise<AdapterResult<readonly ListedMessage[]>>;
+	// receiveEvents: the history a portal room opens with (#98). The chat's latest messages created
+	// before the date, newest first, at most count of them, in one read, system events included and
+	// deleted messages left out.
+	listRecentMessages(
+		access: LinkAccess,
+		chatId: string,
+		before: Date,
+		count: number
+	): Promise<AdapterResult<readonly TeamsMessage[]>>;
 	// Whether the adapter reaches Microsoft, whatever the state of each link: readiness depends on it.
 	isHealthy(): Promise<boolean>;
 }

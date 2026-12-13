@@ -98,7 +98,8 @@ const read = z.object({
 		'readImage',
 		'listMembers',
 		'listChatsSince',
-		'listMessagesModified'
+		'listMessagesModified',
+		'listRecentMessages'
 	]),
 	chatId: z.string().nullable(),
 	messageId: z.string().nullable()

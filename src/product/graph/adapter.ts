@@ -560,6 +560,33 @@ export function makeGraphAdapter(deps: MicrosoftDeps): TeamsAdapter {
 			);
 			return { ok: true, value: listed.reverse() };
 		},
+		listRecentMessages: async (access, chatId, before, count) => {
+			// "The createdDateTime property supports the lt operator", with $orderby on the same
+			// property, which takes descending order only (List messages in a chat, updated 2025-07-23,
+			// read 2026-12-07: docs/research/2026-12-07-beyond-plain-text.md, A.2). The first page holds
+			// the latest messages: the adapter reads no other.
+			const messages = await fetchGraphItems(
+				deps,
+				'listRecentMessages',
+				access.accessToken,
+				{
+					method: 'GET',
+					path: `/chats/${encodeURIComponent(chatId)}/messages`,
+					query: {
+						$top: String(Math.min(count, PAGE_SIZE)),
+						$orderby: 'createdDateTime desc',
+						$filter: `createdDateTime lt ${before.toISOString()}`
+					}
+				},
+				listedMessageSchema,
+				{ isPastRange: () => true }
+			);
+			if (!messages.ok) return toAdapterFailure(messages.failure);
+			const listed = messages.value.flatMap((message): TeamsMessage[] =>
+				message === null ? [] : [normalizeMessage(message, chatId, access)]
+			);
+			return { ok: true, value: listed.slice(0, count) };
+		},
 		isHealthy: async () => {
 			try {
 				const response = await fetch(DISCOVERY_URL, {

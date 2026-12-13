@@ -78,6 +78,12 @@ export function makeLinkBreakingAdapter(adapter: TeamsAdapter, deps: LinkBreakDe
 				'listMessagesModified',
 				adapter.listMessagesModified(access, ...rest)
 			),
+		listRecentMessages: (access, ...rest) =>
+			breakLinkIfSignInRequired(
+				access,
+				'listRecentMessages',
+				adapter.listRecentMessages(access, ...rest)
+			),
 		isHealthy: () => adapter.isHealthy()
 	};
 }
