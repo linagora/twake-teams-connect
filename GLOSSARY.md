@@ -58,7 +58,7 @@ The consented association between an internal user's Matrix account and one of t
 _Avoid_: puppet, login, binding
 
 **Broken link**:
-A link through which Microsoft no longer lets the bridge act, as when its account's sessions are revoked, or no longer sends the bridge the account's Teams messages, as when a quota of Microsoft's is reached. Its internal user relinks it by signing in again through a sign-in URL of that tenant, once the cause is gone. It keeps its portal rooms meanwhile, and the Teams messages sent then reach them once it is relinked. French: liaison rompue.
+A link through which Microsoft no longer lets the bridge act, as when its account is disabled, or no longer sends the bridge the account's Teams messages, as when a quota of Microsoft's is reached. Its internal user relinks it by signing in again through a sign-in URL of that tenant, once the cause is gone. It keeps its portal rooms meanwhile, and the Teams messages sent then reach them once it is relinked. French: liaison rompue.
 _Avoid_: expired link, dead link, revoked link
 
 **Alert**:
