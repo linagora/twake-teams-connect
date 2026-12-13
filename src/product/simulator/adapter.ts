@@ -13,8 +13,11 @@ import {
 	makeSubscriptionCreation,
 	toAdapterFailure,
 	toChatCreationFailure,
+	toFileAccessFailure,
+	toRefreshFailure,
 	toSendFailure,
 	toSubscriptionCreationFailure,
+	toTokenFailure,
 	type CallFailure
 } from '../graph/protocol.js';
 import {
@@ -104,6 +107,16 @@ const TOKEN_FAILURES: Readonly<
 	}
 };
 
+// A fault scripted on a token operation reads as the Graph adapter reads the token endpoint's
+// answers, a 401 included, which concerns the bridge's client there and not a link.
+const TOKEN_FAULT_READINGS: Readonly<
+	Record<'connect' | 'refreshAccess' | 'refreshFileAccess', FailureReading>
+> = {
+	connect: toTokenFailure,
+	refreshAccess: toRefreshFailure,
+	refreshFileAccess: toFileAccessFailure
+};
+
 // The TeamsAdapter on the simulator: it calls the simulated Microsoft as the Graph adapter calls
 // Microsoft, as a confidential client.
 export function makeSimulatorAdapter(options: SimulatorAdapterOptions): TeamsAdapter {
@@ -141,7 +154,7 @@ export function makeSimulatorAdapter(options: SimulatorAdapterOptions): TeamsAda
 		link: LinkedAccount,
 		refreshToken: string
 	): Promise<AdapterResult<RefreshedAccess>> =>
-		callMicrosoft(operation, toAdapterFailure, async () => {
+		callMicrosoft(operation, TOKEN_FAULT_READINGS[operation], async () => {
 			const refreshed = await microsoft.refresh({ ...client, refreshToken, scopes });
 			if (!refreshed.ok) {
 				return { ok: false, failure: TOKEN_FAILURES[operation][refreshed.error] };
@@ -162,7 +175,7 @@ export function makeSimulatorAdapter(options: SimulatorAdapterOptions): TeamsAda
 	return {
 		makeAuthorizeUrl: (request) => makeAuthorizeUrlAt(options.publicUrl, client.clientId, request),
 		connect: (signIn) =>
-			callMicrosoft('connect', toAdapterFailure, async () => {
+			callMicrosoft('connect', TOKEN_FAULT_READINGS.connect, async () => {
 				const redeemed = microsoft.redeemCode({
 					...client,
 					code: signIn.code,
@@ -354,23 +367,33 @@ export function makeSimulatorAdapter(options: SimulatorAdapterOptions): TeamsAda
 	};
 }
 
-// The simulated Graph's statuses name no wait.
-function makeStatusFailure(status: number): CallFailure {
-	return { kind: 'answered', status, retryAfterMs: null, code: null, errorCodes: [] };
+type AnsweredFailure = Extract<CallFailure, { readonly kind: 'answered' }>;
+
+// The simulated Graph's statuses name no wait and no challenge.
+function makeStatusFailure(status: number): AnsweredFailure {
+	return {
+		kind: 'answered',
+		status,
+		retryAfterMs: null,
+		code: null,
+		errorCodes: [],
+		challenge: null
+	};
 }
 
 // A fault that befalls a call before Microsoft acts on it, as Graph's answer would read.
 function makeFaultFailure(fault: Exclude<ScriptedFault, { kind: 'unanswered' }>): CallFailure {
 	if (fault.kind === 'unsent') return { kind: 'unsent' };
 	if (fault.kind === 'refused') return makeStatusFailure(400);
+	if (fault.kind === 'unauthorized') return makeStatusFailure(401);
+	if (fault.kind === 'claims_challenge') {
+		return { ...makeStatusFailure(401), challenge: 'insufficient_claims' };
+	}
 	if (fault.kind === 'forbidden') return makeStatusFailure(403);
 	const { retryAfterSeconds } = fault;
 	return {
-		kind: 'answered',
-		status: 429,
-		retryAfterMs: retryAfterSeconds === null ? null : retryAfterSeconds * 1_000,
-		code: null,
-		errorCodes: []
+		...makeStatusFailure(429),
+		retryAfterMs: retryAfterSeconds === null ? null : retryAfterSeconds * 1_000
 	};
 }
 

@@ -90,6 +90,8 @@ const scriptedFaults = z.object({
 					retryAfterSeconds: z.number().int().min(0).nullable().default(null)
 				}),
 				z.object({ kind: z.literal('refused') }),
+				z.object({ kind: z.literal('unauthorized') }),
+				z.object({ kind: z.literal('claims_challenge') }),
 				z.object({ kind: z.literal('forbidden') }),
 				z.object({ kind: z.literal('unsent') }),
 				z.object({ kind: z.literal('unanswered') })
