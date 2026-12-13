@@ -52,8 +52,13 @@ const noticeSchema = z.discriminatedUnion('kind', [
 	z.object({ kind: z.literal('chatOpened'), email: z.string() }),
 	z.object({ kind: z.literal('chatUnsupported'), email: z.string() }),
 	z.object({ kind: z.literal('chatFailed'), email: z.string() }),
+	z.object({ kind: z.literal('chatLinkBroken'), email: z.string() }),
 	// In reply to a message of a portal room that did not reach Teams, or may have.
 	z.object({ kind: z.literal('sendFailed') }),
+	// When none of the sender's links could send it, while some were broken. A group's other members
+	// read it: it names no tenant, and points to the sign-in URL, a secret of the bridge bot's direct
+	// chat with the sender, without carrying it.
+	z.object({ kind: z.literal('sendLinkBroken') }),
 	z.object({ kind: z.literal('sendUnsupported') }),
 	z.object({ kind: z.literal('sendUnknown') }),
 	// In reply to an image larger than the bridge sends to Teams, in megabytes, while the bridge
@@ -146,8 +151,12 @@ export function renderNotice(notice: Notice | ContentNotice): string {
 			return `La passerelle ne peut pas ouvrir de discussion Teams avec ${notice.email} depuis Twake Chat : demandez à cette personne de vous écrire depuis Teams, la discussion apparaîtra alors ici.`;
 		case 'chatFailed':
 			return `La passerelle n’a pas pu ouvrir la discussion Teams avec ${notice.email} : réessayez plus tard.`;
+		case 'chatLinkBroken':
+			return `La passerelle n’a pas pu ouvrir la discussion Teams avec ${notice.email} : votre liaison est rompue. Pour la rétablir, ouvrez l’adresse de connexion que le bot de la passerelle vous a envoyée, ou envoyez link ; demandez ensuite cette discussion à nouveau.`;
 		case 'sendFailed':
 			return 'Ce message n’a pas pu être envoyé dans Teams.';
+		case 'sendLinkBroken':
+			return 'Ce message n’a pas été envoyé dans Teams : votre liaison est rompue. Pour la rétablir, ouvrez l’adresse de connexion que le bot de la passerelle vous a envoyée, ou envoyez-lui link ; renvoyez ensuite ce message.';
 		case 'sendUnsupported':
 			return 'Ce message n’a pas été envoyé : votre compte Teams ne permet pas à la passerelle d’envoyer des messages.';
 		case 'sendUnknown':

@@ -43,7 +43,7 @@ export interface ChatRequestWorkerDeps extends LinkAccessDeps, PortalRoomDeps {
 
 type ChatRequest = typeof chatRequests.$inferSelect;
 
-type ChatRequestOutcome = 'opened' | 'unsupported' | 'link_ended' | 'failed';
+type ChatRequestOutcome = 'opened' | 'unsupported' | 'link_ended' | 'link_broken' | 'failed';
 
 // What became of a request; a postponed one may pass on a later attempt.
 type Opening =
@@ -181,8 +181,9 @@ async function resolveAddress(
 // UNSUPPORTED from resolve, create or members: the link cannot open the chat; NOT_FOUND from
 // resolve or create: Teams does not know the address. A call Teams throttled, or that may pass
 // later, goes again (#9): creating a 1:1 again gives the same chat (feasibility study, §8.4, E3,
-// and the contract run against Graph of 2026-12-07). Any other failure, a refusal that would come
-// again included, is answered as a failure at once.
+// and the contract run against Graph of 2026-12-07). A broken link asks its user to relink, which no
+// retry would do for them. Any other failure, a refusal that would come again included, is
+// answered as a failure at once.
 function handleAdapterFailure(
 	call: FailedCall,
 	step: 'refresh' | 'resolve' | 'create' | 'members',
@@ -190,6 +191,9 @@ function handleAdapterFailure(
 	ids: LogIds
 ): Opening {
 	const reason = `${step} ${call.failure}`;
+	if (call.failure === 'SIGN_IN_REQUIRED') {
+		return makeAnswered('link_broken', { kind: 'chatLinkBroken', email }, { ...ids, reason });
+	}
 	const isUnsupported =
 		(call.failure === 'UNSUPPORTED' && step !== 'refresh') ||
 		(call.failure === 'NOT_FOUND' && (step === 'resolve' || step === 'create'));

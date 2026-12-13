@@ -105,8 +105,9 @@ interface EventReader extends SendEntry {
 	readonly ghostUserId: string | null;
 }
 
-// unknown: the message may be in the chat.
-type NotSentOutcome = 'unsupported' | 'failed' | 'unknown';
+// unknown: the message may be in the chat. link_broken: a broken link of the sender may have been
+// the one to send it, which its user mends: no fault of the bridge's.
+type NotSentOutcome = 'unsupported' | 'failed' | 'unknown' | 'link_broken';
 
 // The states a pass holds an entry in, from which it moves it on.
 type HeldState = Extract<SendState, 'pending' | 'sending'>;
@@ -132,7 +133,8 @@ interface Ending {
 const ENDINGS: Readonly<Record<NotSentOutcome, Ending>> = {
 	failed: { state: 'failed', level: 'error', notice: { kind: 'sendFailed' } },
 	unsupported: { state: 'failed', level: 'warn', notice: { kind: 'sendUnsupported' } },
-	unknown: { state: 'unknown', level: 'error', notice: { kind: 'sendUnknown' } }
+	unknown: { state: 'unknown', level: 'error', notice: { kind: 'sendUnknown' } },
+	link_broken: { state: 'failed', level: 'warn', notice: { kind: 'sendLinkBroken' } }
 };
 
 // What a send needs, once a link of the sender is found in the chat and the text read again.
@@ -360,8 +362,10 @@ async function sendEntry(
 }
 
 // A send Teams throttled, or whose request stayed in the bridge, took no effect and goes again;
-// one that may be in the chat is never sent again (#9).
-function computeSendFailureOutcome(failure: AdapterFailure): 'retry' | NotSentOutcome {
+// one that may be in the chat is never sent again (#9). A link breaks at its refresh only.
+function computeSendFailureOutcome(
+	failure: AdapterFailure
+): 'retry' | Exclude<NotSentOutcome, 'link_broken'> {
 	switch (failure) {
 		case 'RATE_LIMITED':
 		case 'TRANSIENT':
@@ -477,6 +481,8 @@ function isReactionContent(content: SentContent): content is SentReaction {
 // links are tried oldest first. One whose refresh or listing failed in a way that may pass later
 // postpones the message, unless another reaches the chat; one Teams refused, or that does not see
 // the chat, is passed over. A throttled call counts when it happens, whatever comes of the message.
+// A broken link is passed over too, but no retry mends it: when no link sent the message, its
+// sender learns that a relink may.
 async function prepareSend(
 	deps: SendQueueWorkerDeps,
 	entry: SendEntry,
@@ -489,6 +495,7 @@ async function prepareSend(
 		.where(eq(links.matrixUserId, entry.sender))
 		.orderBy(asc(links.linkedAt));
 	let postponed: Preparation | null = null;
+	let hasBrokenLink = false;
 	for (const link of senderLinks) {
 		const linkIds = { ...ids, linkId: link.id };
 		const fresh = await fetchCachedAccess(deps, link.id, accesses, linkIds);
@@ -498,6 +505,7 @@ async function prepareSend(
 			if (isTemporary(call.failure)) {
 				postponed ??= makePostponed({ reason: `refresh ${call.failure}`, call }, linkIds);
 			}
+			hasBrokenLink ||= call.failure === 'SIGN_IN_REQUIRED';
 			continue;
 		}
 		const listed = await fetchMembersAndSavePeopleSeen(
@@ -526,7 +534,9 @@ async function prepareSend(
 		await ensureBotInRoom(deps, ghostUserId, entry.roomId, linkIds);
 		return fetchMessageToSend(deps, entry, sender, ghostUserId, linkIds);
 	}
-	return postponed ?? makeNotSent('failed', 'no link of the sender in the chat', ids);
+	if (postponed !== null) return postponed;
+	if (hasBrokenLink) return makeNotSent('link_broken', 'link broken', ids);
+	return makeNotSent('failed', 'no link of the sender in the chat', ids);
 }
 
 // The bridge bot answers the message in its room if it does not go: a portal room opened before

@@ -83,7 +83,7 @@ export function makeMetrics(): Metrics {
 		}),
 		messages: new Counter({
 			name: 'teams_connect_messages_total',
-			help: 'Messages, by direction (teams_to_matrix, matrix_to_teams) and outcome: relayed to Matrix or sent to Teams, failed, unsupported, or unknown, a send that may have reached Teams. From Teams, the notifications of new messages',
+			help: 'Messages, by direction (teams_to_matrix, matrix_to_teams) and outcome: relayed to Matrix or sent to Teams, failed, unsupported, unknown, a send that may have reached Teams, or link_broken, a send no link could make while some were broken. From Teams, the notifications of new messages',
 			labelNames: ['direction', 'outcome'],
 			registers: [registry]
 		}),
