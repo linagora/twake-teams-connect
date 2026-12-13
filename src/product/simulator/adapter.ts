@@ -14,6 +14,7 @@ import {
 	toAdapterFailure,
 	toChatCreationFailure,
 	toSendFailure,
+	toSubscriptionCreationFailure,
 	type CallFailure
 } from '../graph/protocol.js';
 import {
@@ -275,12 +276,13 @@ export function makeSimulatorAdapter(options: SimulatorAdapterOptions): TeamsAda
 			),
 		createSubscription: (access, request) =>
 			ifCapable(access, 'receiveEvents', () =>
-				callMicrosoft('createSubscription', toAdapterFailure, async () =>
+				callMicrosoft('createSubscription', toSubscriptionCreationFailure, async () =>
 					toSubscription(
 						await graph.createSubscription(
 							access.accessToken,
 							makeSubscriptionCreation(access, request)
-						)
+						),
+						toSubscriptionCreationFailure
 					)
 				)
 			),
@@ -292,7 +294,8 @@ export function makeSimulatorAdapter(options: SimulatorAdapterOptions): TeamsAda
 							access.accessToken,
 							subscriptionId,
 							expiresAt.toISOString()
-						)
+						),
+						toAdapterFailure
 					)
 				)
 			),
@@ -360,6 +363,7 @@ function makeStatusFailure(status: number): CallFailure {
 function makeFaultFailure(fault: Exclude<ScriptedFault, { kind: 'unanswered' }>): CallFailure {
 	if (fault.kind === 'unsent') return { kind: 'unsent' };
 	if (fault.kind === 'refused') return makeStatusFailure(400);
+	if (fault.kind === 'forbidden') return makeStatusFailure(403);
 	const { retryAfterSeconds } = fault;
 	return {
 		kind: 'answered',
@@ -466,8 +470,13 @@ function toChatMembers(answer: GraphAnswer<ChatWithMembers>): AdapterResult<Chat
 	};
 }
 
-function toSubscription(answer: GraphAnswer<SimulatedSubscription>): AdapterResult<Subscription> {
-	if (!('value' in answer)) return toAdapterFailure(makeStatusFailure(answer.status));
+// A refused creation reads as the Graph adapter reads it, a 403 as a quota, and a refused renewal
+// as any other call.
+function toSubscription(
+	answer: GraphAnswer<SimulatedSubscription>,
+	readFailure: FailureReading
+): AdapterResult<Subscription> {
+	if (!('value' in answer)) return readFailure(makeStatusFailure(answer.status));
 	return {
 		ok: true,
 		value: { id: answer.value.id, expiresAt: new Date(answer.value.expirationDateTime) }

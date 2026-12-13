@@ -410,6 +410,17 @@ export function toRefreshFailure(failure: CallFailure): AdapterResult<never> {
 		: toTokenFailure(failure);
 }
 
+// Graph refuses a subscription's creation with 403 Forbidden past a quota of chat message
+// subscriptions, 10 per user and 10,000 per organization, the latter shared by all Teams
+// subscriptions in the tenant (Change notifications overview, updated 2026-04-07, cited in
+// feasibility.md). The page names no error code, and no run has met the quota yet, so any 403 at a
+// creation reads as the quota.
+export function toSubscriptionCreationFailure(failure: CallFailure): AdapterResult<never> {
+	return failure.kind === 'answered' && failure.status === 403
+		? { ok: false, failure: 'QUOTA_REACHED' }
+		: toAdapterFailure(failure);
+}
+
 // A message sent twice shows twice in the chat: a send that Microsoft failed, or whose answer did
 // not come or was unexpected, may have reached it, and is not made again (#9). A throttled send,
 // or one that never left the bridge, took no effect.

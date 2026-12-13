@@ -386,6 +386,40 @@ export function describeTeamsAdapterContract(
 			).toEqual({ ok: false, failure: 'REFUSED' });
 		});
 
+		it('answers QUOTA_REACHED to a subscription Teams forbids, as past a quota of subscriptions', async (context) => {
+			const { adapter, guest, scriptFaults } = current();
+			if (scriptFaults === null) return context.skip('The target cannot script faults');
+			const { access } = await fetchLinkedAccess(guest);
+			scriptFaults('createSubscription', [{ kind: 'forbidden' }]);
+
+			expect(
+				await adapter.createSubscription(
+					access,
+					makeSubscriptionRequest(current(), new Date(Date.now() + HOUR_MS))
+				)
+			).toEqual({ ok: false, failure: 'QUOTA_REACHED' });
+		});
+
+		it('answers REFUSED to a renewal Teams forbids: a quota refuses creations only', async (context) => {
+			const { adapter, guest, scriptFaults } = current();
+			if (scriptFaults === null) return context.skip('The target cannot script faults');
+			const { access } = await fetchLinkedAccess(guest);
+			const later = new Date(Date.now() + 2 * HOUR_MS);
+			const created = expectSuccess(
+				await adapter.createSubscription(
+					access,
+					makeSubscriptionRequest(current(), new Date(Date.now() + HOUR_MS))
+				)
+			);
+			scriptFaults('renewSubscription', [{ kind: 'forbidden' }]);
+
+			expect(await adapter.renewSubscription(access, created.id, later)).toEqual({
+				ok: false,
+				failure: 'REFUSED'
+			});
+			expectSuccess(await adapter.deleteSubscription(access, created.id));
+		});
+
 		it('reads the message a Teams user wrote in a 1:1, with its sender and its body, and tells a system event apart', async () => {
 			const { adapter, guest } = current();
 			const { link, access } = await fetchLinkedAccess(guest);

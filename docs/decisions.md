@@ -459,3 +459,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: agent (session, after CI runs of #137 and #139 where the bridge's stop passed its deadline in the step `http`), to be confirmed by the maintainer
 - Why: ADR 068 asks that "in-flight webhooks drain" before the database closes, and Node's `server.close()` ends only the connections idle when it starts, so one a homeserver keeps alive stayed open after its answer. Fastify's `forceCloseConnections: true` cuts the requests in flight instead of answering them; ending every idle connection at each answer, as a first version did, cut another answer Node counts as idle while its last bytes still go (a 40 MiB answer arrived cut short in a probe).
 - Scope: the bridge's HTTP and metrics servers and the simulator's.
+
+## 2026-12-13, [Tech] Graph's 403 at a subscription's creation is QUOTA_REACHED, whatever its error code
+
+- Decision: the TeamsAdapter answers a `403` to `POST /subscriptions` with `QUOTA_REACHED`, on Graph and on the simulator, without reading its error code; a `403` to a renewal stays `REFUSED`.
+- Decided by: agent (session, #10, whose criteria ask that such a `403` be among the "typed failures of their own"), to be confirmed by the maintainer
+- Why: Graph refuses a creation past a quota of chat message subscriptions, 10 per user and 10,000 per organization shared by all Teams subscriptions, with `403 Forbidden` (Change notifications overview, updated 2026-04-07, cited in `feasibility.md`); the page names no error code and no run has met the quota, so a `403` with another cause reads as the quota too until a Graph run shows the code to check.
+- Scope: both adapters' subscription creation (#10).
