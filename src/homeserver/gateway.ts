@@ -352,6 +352,24 @@ export function makeHomeserverGateway(config: Config): HomeserverGateway {
 	let botRegistered = false;
 
 	const room = (roomId: string): string => `/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}`;
+	// The ghost's member event in the room, with the key set to the value unless the event shows it
+	// so already. The membership read is written back: the homeserver takes another one as a join or
+	// a leave.
+	const ensureGhostMember = async (
+		ghostUserId: string,
+		roomId: string,
+		key: 'displayname',
+		value: string
+	): Promise<HomeserverCallResult> => {
+		const path = `${room(roomId)}/state/m.room.member/${encodeURIComponent(ghostUserId)}`;
+		const member = await requestParsed(
+			{ method: 'GET', path, body: null, ghostUserId },
+			memberContent
+		);
+		if (!member.ok) return member;
+		if (member.value[key] === value) return { ok: true };
+		return call('PUT', path, { ...member.value, [key]: value }, ghostUserId);
+	};
 	// An application service gives an event a time of its own with the ts parameter, which sets its
 	// origin_server_ts on a send, since the specification's v1.3, and which Synapse reads only from an
 	// application service (docs/research/2026-12-07-beyond-plain-text.md, C.2).
@@ -397,17 +415,8 @@ export function makeHomeserverGateway(config: Config): HomeserverGateway {
 			botRegistered = registered.ok;
 			return registered;
 		},
-		ensureGhostRoomName: async (ghostUserId, roomId, displayName) => {
-			const path = `${room(roomId)}/state/m.room.member/${encodeURIComponent(ghostUserId)}`;
-			const member = await requestParsed(
-				{ method: 'GET', path, body: null, ghostUserId },
-				memberContent
-			);
-			if (!member.ok) return member;
-			if (member.value.displayname === displayName) return { ok: true };
-			// The membership read is written back: the homeserver takes another one as a join or a leave.
-			return call('PUT', path, { ...member.value, displayname: displayName }, ghostUserId);
-		},
+		ensureGhostRoomName: (ghostUserId, roomId, displayName) =>
+			ensureGhostMember(ghostUserId, roomId, 'displayname', displayName),
 		createDirectRoom: (ghostUserId, inviteeUserId, name) =>
 			requestParsed(
 				{
