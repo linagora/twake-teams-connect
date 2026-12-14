@@ -26,7 +26,7 @@ import { links } from '../link/schema.js';
 import { fetchMembersAndSavePeopleSeen } from '../people-seen/people.js';
 import { makeTeamsCorrelationId } from './correlation.js';
 import type { BridgeBotRooms } from './bot-rooms.js';
-import { showGhostPhotos, showPortalRoomPhoto } from './ghost-photos.js';
+import { showGhostPhotos, showPortalRoomPhoto, type PhotoSource } from './ghost-photos.js';
 import type { GhostDirectory } from './ghosts.js';
 import {
 	computeDigest,
@@ -52,7 +52,9 @@ import {
 	followGroupMembers,
 	isHistoryDue,
 	saveHistoryImported,
-	type HistoryState
+	type EnsuredPortalRoom,
+	type HistoryState,
+	type PortalRoomOpening
 } from './portal-room.js';
 import {
 	NO_REACTION_CHANGES,
@@ -209,17 +211,21 @@ interface ImageSource extends RelayedMessage {
 
 type LinkRow = typeof links.$inferSelect;
 
-// A message to relay: who wrote it, the chat's members, and the links of its internal users, the
-// first of which a 1:1's portal room invites.
+// A chat the bridging rule bridges, with the Teams user whose ghost posts in its portal room: the
+// writer of a message to relay, or one of its Teams users without a link for a room a new link
+// opens (#38); the chat's members, and the links of its internal users, the first of which a 1:1's
+// portal room invites.
+interface BridgedChat {
+	readonly sender: ChatMember;
+	readonly chat: ChatMembers;
+	readonly unlinked: readonly ChatMember[];
+	readonly recipients: readonly [LinkRow, ...LinkRow[]];
+}
+
+// A message to relay, or why the bridge leaves it.
 type Decision =
 	| { readonly kind: 'skip'; readonly outcome: NotificationOutcome }
-	| {
-			readonly kind: 'relay';
-			readonly sender: ChatMember;
-			readonly chat: ChatMembers;
-			readonly unlinked: readonly ChatMember[];
-			readonly recipients: readonly [LinkRow, ...LinkRow[]];
-	  };
+	| ({ readonly kind: 'relay' } & BridgedChat);
 
 // Relays a message a Teams user without a link wrote in a 1:1 or a group chat with linked internal
 // users: the ghost of the Teams user creates a 1:1's portal room once, as a direct chat with the
@@ -284,18 +290,9 @@ export async function bridgeNotifiedMessage(
 	if (isChange && mapped === null && createdBeforeMs > RECENT_UPDATE_MS) {
 		return makeHandled('unsupported', ids);
 	}
-	const listed = await fetchMembersAndSavePeopleSeen(
-		deps,
-		notified.linkId,
-		fresh.access,
-		notified.chatId
-	);
-	if (!listed.ok) {
-		const call = makeFailedCall('listMembers', listed);
-		countRateLimited(deps.metrics, call);
-		return handleTeamsFailure(call, 'members', ids);
-	}
-	const decision = await decide(deps, message, listed.value);
+	const listed = await listChatMembers(deps, notified.linkId, fresh.access, notified.chatId, ids);
+	if (!listed.ok) return listed.handling;
+	const decision = await decide(deps, message, listed.chat);
 	if (decision.kind === 'skip') return makeHandled(decision.outcome, ids);
 	// An edit of a message relayed already shows as a replacement of its text, before the images and
 	// files the message did not show yet, which cross as with any update: whether Teams marks as an
@@ -328,8 +325,9 @@ export async function bridgeNotifiedMessage(
 			linkId: notified.linkId,
 			accesses,
 			access: fresh.access,
-			chat: listed.value,
-			opening: message,
+			chat: listed.chat,
+			chatId: message.chatId,
+			listedBefore: message.createdAt,
 			mayWait,
 			ids
 		};
@@ -410,13 +408,16 @@ const HISTORY_PERIOD_MS = 30 * 24 * 60 * 60_000;
 // A message of the history has no image or file the bridge handled yet.
 const NONE_HANDLED: ReadonlySet<string> = new Set();
 
-// The message that opens a portal room, with what the history before it is read and posted with.
+// The chat whose portal room opens, and what its history is read and posted with.
 interface HistorySource {
 	readonly linkId: string;
 	readonly accesses: AccessCache;
 	readonly access: LinkAccess;
 	readonly chat: ChatMembers;
-	readonly opening: TeamsMessage;
+	readonly chatId: string;
+	// The history holds the messages created before this moment: the creation of the message that
+	// opens the room.
+	readonly listedBefore: Date;
 	readonly mayWait: MayWait;
 	readonly ids: LogIds;
 }
@@ -435,12 +436,12 @@ async function importHistory(
 	deps: TeamsToMatrixDeps,
 	source: HistorySource
 ): Promise<Postponed | Waiting | null> {
-	const { opening, ids } = source;
-	if (!(await isHistoryDue(deps.database, opening.chatId))) return null;
+	const { chatId, ids } = source;
+	if (!(await isHistoryDue(deps.database, chatId))) return null;
 	const listed = await deps.adapter.listRecentMessages(
 		source.access,
-		opening.chatId,
-		opening.createdAt,
+		chatId,
+		source.listedBefore,
 		HISTORY_MESSAGE_COUNT
 	);
 	if (!listed.ok) {
@@ -450,7 +451,7 @@ async function importHistory(
 		const cause = { reason: `history ${call.failure}`, call };
 		if (isTemporary(call.failure) && source.mayWait(cause)) return makePostponed(cause, ids);
 		deps.logger.warn({ ...ids, failure: call.failure }, 'history not read');
-		await saveHistoryImported(deps.database.db, opening.chatId);
+		await saveHistoryImported(deps.database.db, chatId);
 		return null;
 	}
 	const since = Date.now() - HISTORY_PERIOD_MS;
@@ -459,18 +460,37 @@ async function importHistory(
 		.reverse();
 	let shown = 0;
 	for (const message of messages) {
-		if (!(await isHistoryDue(deps.database, opening.chatId))) break;
+		if (!(await isHistoryDue(deps.database, chatId))) break;
 		const handled = await importHistoryMessage(deps, source, message);
 		if (handled.kind !== 'handled') return handled;
 		deps.metrics.historyMessages.inc({ outcome: handled.outcome });
 		if (handled.outcome === 'relayed') shown += 1;
 	}
-	await saveHistoryImported(deps.database.db, opening.chatId);
+	await saveHistoryImported(deps.database.db, chatId);
 	deps.logger.info(
 		{ ...ids, historyListed: listed.value.length, historyShown: shown },
 		'history imported'
 	);
 	return null;
+}
+
+// The chat's members, as the link's access reads them, which records the people the link sees, or
+// how the caller ends when Teams refuses them.
+async function listChatMembers(
+	deps: TeamsToMatrixDeps,
+	linkId: string,
+	access: LinkAccess,
+	chatId: string,
+	ids: LogIds
+): Promise<
+	| { readonly ok: true; readonly chat: ChatMembers }
+	| { readonly ok: false; readonly handling: Handling }
+> {
+	const listed = await fetchMembersAndSavePeopleSeen(deps, linkId, access, chatId);
+	if (listed.ok) return { ok: true, chat: listed.value };
+	const call = makeFailedCall('listMembers', listed);
+	countRateLimited(deps.metrics, call);
+	return { ok: false, handling: handleTeamsFailure(call, 'members', ids) };
 }
 
 // A message of the history crosses as a notified one, but for one the bridge carried already,
@@ -540,16 +560,12 @@ async function handleMemberChange(
 ): Promise<Handling> {
 	const room = await fetchPortalRoom(deps.database, chatId);
 	if (room?.chatType !== 'group') return makeHandled('system_event', ids);
-	const listed = await fetchMembersAndSavePeopleSeen(deps, linkId, access, chatId);
-	if (!listed.ok) {
-		const call = makeFailedCall('listMembers', listed);
-		countRateLimited(deps.metrics, call);
-		return handleTeamsFailure(call, 'members', ids);
-	}
-	const linked = await fetchMemberLinks(deps, listed.value.members);
+	const listed = await listChatMembers(deps, linkId, access, chatId, ids);
+	if (!listed.ok) return listed.handling;
+	const linked = await fetchMemberLinks(deps, listed.chat.members);
 	const isLinked = makeIsLinked(linked);
 	const group = {
-		unlinked: listed.value.members.filter((member) => !isLinked(member)),
+		unlinked: listed.chat.members.filter((member) => !isLinked(member)),
 		linkedUserIds: linked.map(({ matrixUserId }) => matrixUserId)
 	};
 	const roomIds = { ...ids, roomId: room.roomId };
@@ -567,18 +583,71 @@ async function decide(
 	message: TeamsMessage,
 	chat: ChatMembers
 ): Promise<Decision> {
-	const linked = await fetchMemberLinks(deps, chat.members);
-	const isLinked = makeIsLinked(linked);
-	const unlinked = chat.members.filter((member) => !isLinked(member));
-	const [first, ...others] = linked;
-	if (first === undefined || unlinked.length === 0) return { kind: 'skip', outcome: 'not_bridged' };
+	const bridged = await findBridgedMembers(deps, chat);
+	if (bridged === null) return { kind: 'skip', outcome: 'not_bridged' };
 	const { sender } = message;
 	const member =
 		sender === null
 			? null
-			: (unlinked.find((candidate) => isSameTeamsUser(candidate, sender)) ?? null);
+			: (bridged.unlinked.find((candidate) => isSameTeamsUser(candidate, sender)) ?? null);
 	if (member === null) return { kind: 'skip', outcome: 'unsupported' };
-	return { kind: 'relay', sender: member, chat, unlinked, recipients: [first, ...others] };
+	return { kind: 'relay', sender: member, chat, ...bridged };
+}
+
+// The members of a chat the bridging rule bridges, one linked internal user at least and one Teams
+// user without a link: the links of its internal users, the first of which a 1:1's portal room
+// invites, and its Teams users without a link; null for a chat the rule leaves out.
+async function findBridgedMembers(
+	deps: TeamsToMatrixDeps,
+	chat: ChatMembers
+): Promise<BridgedMembers | null> {
+	const linked = await fetchMemberLinks(deps, chat.members);
+	const isLinked = makeIsLinked(linked);
+	const [firstUnlinked, ...otherUnlinked] = chat.members.filter((member) => !isLinked(member));
+	const [first, ...others] = linked;
+	if (first === undefined || firstUnlinked === undefined) return null;
+	return { unlinked: [firstUnlinked, ...otherUnlinked], recipients: [first, ...others] };
+}
+
+interface BridgedMembers {
+	readonly unlinked: readonly [ChatMember, ...ChatMember[]];
+	readonly recipients: readonly [LinkRow, ...LinkRow[]];
+}
+
+// The portal room of a chat the bridging rule bridges, ready for the sender's ghost to post in: a
+// group's, which the bridge bot creates, or a 1:1's, which the ghost creates, each ghost showing
+// its Teams user's photo, and a 1:1's room the photo of its one Teams user (#168).
+async function ensurePortalRoomWithPhotos(
+	deps: TeamsToMatrixDeps,
+	chatId: string,
+	{ sender, chat, unlinked, recipients }: BridgedChat,
+	opening: PortalRoomOpening,
+	photoSource: PhotoSource
+): Promise<EnsuredPortalRoom> {
+	const { ids } = photoSource;
+	const room =
+		chat.chatType === 'group'
+			? await ensureGroupPortalRoom(
+					deps,
+					{
+						chatId,
+						topic: chat.topic,
+						unlinked,
+						linkedUserIds: recipients.map(({ matrixUserId }) => matrixUserId)
+					},
+					sender,
+					opening,
+					ids
+				)
+			: await ensurePortalRoom(deps, chatId, sender, recipients[0].matrixUserId, opening, ids);
+	if (!room.ok) return room;
+	if (chat.chatType === 'group') {
+		await showGhostPhotos(deps, photoSource, room.roomId, unlinked);
+	} else {
+		await showGhostPhotos(deps, photoSource, room.roomId, [sender]);
+		await showPortalRoomPhoto(deps, { ...ids, roomId: room.roomId }, room.ghost.userId);
+	}
+	return room;
 }
 
 // The images and files are read and uploaded before anything is posted, so that a read Teams
@@ -592,43 +661,21 @@ async function relay(
 	deps: TeamsToMatrixDeps,
 	relayed: RelayedMessage,
 	text: string,
-	decision: Extract<Decision, { kind: 'relay' }>
+	bridged: BridgedChat
 ): Promise<Handling> {
 	const { message, ids } = relayed;
-	const { sender, chat, unlinked, recipients } = decision;
 	const opening = { historyState: relayed.historyState, sentAt: relayed.sentAt };
-	const room =
-		chat.chatType === 'group'
-			? await ensureGroupPortalRoom(
-					deps,
-					{
-						chatId: message.chatId,
-						topic: chat.topic,
-						unlinked,
-						linkedUserIds: recipients.map(({ matrixUserId }) => matrixUserId)
-					},
-					sender,
-					opening,
-					ids
-				)
-			: await ensurePortalRoom(
-					deps,
-					message.chatId,
-					sender,
-					recipients[0].matrixUserId,
-					opening,
-					ids
-				);
+	const photoSource = { ...relayed, tenantId: relayed.access.tenantId };
+	const room = await ensurePortalRoomWithPhotos(
+		deps,
+		message.chatId,
+		bridged,
+		opening,
+		photoSource
+	);
 	if (!room.ok) return handleHomeserverFailure(room.failure, room.step, ids);
 	const ghostUserId = room.ghost.userId;
 	const roomIds = { ...ids, roomId: room.roomId };
-	const photoSource = { ...relayed, tenantId: relayed.access.tenantId };
-	if (chat.chatType === 'group') {
-		await showGhostPhotos(deps, photoSource, room.roomId, unlinked);
-	} else {
-		await showGhostPhotos(deps, photoSource, room.roomId, [sender]);
-		await showPortalRoomPhoto(deps, roomIds, ghostUserId);
-	}
 	const images = await uploadImages(deps, { ...relayed, ghostUserId, ids: roomIds });
 	if (images.kind !== 'uploaded') return images;
 	const files = await uploadFiles(deps, { ...relayed, ghostUserId, ids: roomIds });
