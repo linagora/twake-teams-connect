@@ -56,6 +56,8 @@ export class GhostDirectory {
 	readonly #roomNames = new Map<string, string>();
 	// The ghost's avatar in each room, by the same key: null for none.
 	readonly #roomAvatars = new Map<string, string | null>();
+	// The avatar of each 1:1's portal room, by room id: null for none.
+	readonly #portalRoomAvatars = new Map<string, string | null>();
 	// The rooms each ghost joined, by the same key.
 	readonly #joined = new Set<string>();
 
@@ -156,30 +158,60 @@ export class GhostDirectory {
 	// Gives the ghost the avatar in the room, or takes it away for null, as ensureRoomName gives it
 	// its name there. A permanent failure is not remembered, unlike a name's: a ghost whose join
 	// failed answers so until it joins.
-	async ensureRoomAvatar(
+	ensureRoomAvatar(
 		ghostUserId: string,
 		roomId: string,
 		avatarUrl: string | null
 	): Promise<HomeserverCallResult> {
-		const key = makeRoomKey(ghostUserId, roomId);
-		if (this.#roomAvatars.has(key) && this.#roomAvatars.get(key) === avatarUrl) {
-			return { ok: true };
-		}
-		const shown = await this.#gateway.ensureGhostRoomAvatar(ghostUserId, roomId, avatarUrl);
-		if (shown.ok) this.#roomAvatars.set(key, avatarUrl);
-		return shown;
+		return ensureWritten(
+			this.#roomAvatars,
+			makeRoomKey(ghostUserId, roomId),
+			avatarUrl,
+			false,
+			() => this.#gateway.ensureGhostRoomAvatar(ghostUserId, roomId, avatarUrl)
+		);
+	}
+
+	// Gives a 1:1's portal room, which the ghost created, the ghost's avatar as its own, or takes it
+	// away for null: Twake Chat on the web drew the ghost's avatar beside its messages, and not in the
+	// room list nor in the room's header, which a room's avatar fills (run R13, 2026-12-14). A
+	// permanent failure is remembered, as a name's: the room's creator would meet it again.
+	ensurePortalRoomAvatar(
+		ghostUserId: string,
+		roomId: string,
+		avatarUrl: string | null
+	): Promise<HomeserverCallResult> {
+		return ensureWritten(this.#portalRoomAvatars, roomId, avatarUrl, true, () =>
+			this.#gateway.ensurePortalRoomAvatar(ghostUserId, roomId, avatarUrl)
+		);
 	}
 
 	// Gives the ghost its display name in the room, unless this process already did under that
 	// name, or already met a permanent failure, which every later call would meet too; after a
 	// transient failure, the next call tries again. Only the ghost changes its own member event.
-	async ensureRoomName(ghost: Ghost, roomId: string): Promise<HomeserverCallResult> {
-		const key = makeRoomKey(ghost.userId, roomId);
-		if (this.#roomNames.get(key) === ghost.displayName) return { ok: true };
-		const named = await this.#gateway.ensureGhostRoomName(ghost.userId, roomId, ghost.displayName);
-		if (named.ok || named.failure.kind === 'permanent') this.#roomNames.set(key, ghost.displayName);
-		return named;
+	ensureRoomName(ghost: Ghost, roomId: string): Promise<HomeserverCallResult> {
+		const { userId, displayName } = ghost;
+		return ensureWritten(this.#roomNames, makeRoomKey(userId, roomId), displayName, true, () =>
+			this.#gateway.ensureGhostRoomName(userId, roomId, displayName)
+		);
 	}
+}
+
+// Writes the value unless this process wrote it already under the key, or met a permanent failure
+// it remembers, which a later write would meet too.
+async function ensureWritten<T extends string | null>(
+	written: Map<string, T>,
+	key: string,
+	value: T,
+	remembersRefusal: boolean,
+	write: () => Promise<HomeserverCallResult>
+): Promise<HomeserverCallResult> {
+	if (written.has(key) && written.get(key) === value) return { ok: true };
+	const result = await write();
+	if (result.ok || (remembersRefusal && result.failure.kind === 'permanent')) {
+		written.set(key, value);
+	}
+	return result;
 }
 
 // The key of a ghost in a room, by room id and ghost id.

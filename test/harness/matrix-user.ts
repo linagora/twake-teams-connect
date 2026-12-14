@@ -17,6 +17,7 @@ const memberEvents = z.object({
 });
 const profile = z.object({ displayname: z.string().nullish() });
 const roomName = z.object({ name: z.string() });
+const roomAvatar = z.object({ url: z.string().nullish() });
 const strippedState = z.object({
 	type: z.string(),
 	state_key: z.string(),
@@ -309,6 +310,16 @@ export class TestMatrixUser {
 			null
 		);
 		return content === null ? null : roomName.parse(content).name;
+	}
+
+	// The room's avatar, or null when it has none.
+	async fetchRoomAvatarUrl(roomId: string): Promise<string | null> {
+		const content = await this.#request(
+			'GET',
+			`/rooms/${encodeURIComponent(roomId)}/state/m.room.avatar`,
+			null
+		);
+		return content === null ? null : (roomAvatar.parse(content).url ?? null);
 	}
 
 	async fetchMessages(roomId: string, sender: string): Promise<TimelineMessage[]> {

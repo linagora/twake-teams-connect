@@ -620,3 +620,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: the maintainer, in a session with the agent on 2026-12-14 ("Tous ceux nommés", "En mémoire, toutes les 24 h"), as the agent recommended; the member event and the digest, the agent
 - Why: the photos tell who writes, as in Teams; a member event's avatar passes by Synapse whatever `enable_set_avatar_url` says, as its display name does where the platform refuses global names, and Twake Chat draws it (docs/research/2026-12-07-beyond-plain-text.md, C.1). Memory spares a migration; a restart reads and uploads each photo once more, and a photo changed in Teams shows within a day of the change, with the chat's next message.
 - Scope: the inbox worker's relay and its following of a group's members, the chat request worker, the ghosts and the homeserver gateway (#168, second slice).
+
+## 2026-12-14, [UX] A 1:1's portal room takes its Teams user's photo as its avatar
+
+- Decision: the ghost that created a 1:1's portal room gives the room its Teams user's photo as its avatar, an `m.room.avatar` event, whenever it gives its own member event the photo, and takes it away with it; a group's portal room, which no one photo stands for, gets none.
+- Decided by: the maintainer, in a session with the agent on 2026-12-14 ("Oui"), as the agent recommended after run R13
+- Why: in run R13, Twake Chat on the web drew the member event's avatar beside the ghost's messages and the letters of its name in the room list and the room's header, which a room's avatar fills; the ghost, as the room's creator, may send that event.
+- Scope: the photos the inbox worker's relay and the chat request worker show in a 1:1's portal room, the ghosts and the homeserver gateway (#168, after the second slice).
