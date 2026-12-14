@@ -93,6 +93,10 @@ _Avoid_: bridged room, mirror room
 The Teams chat's recent messages a portal room opens with, before the message that opened it. French: historique.
 _Avoid_: backfill, archive
 
+**Opening notice**:
+The bridge bot's first message in a portal room, before its history, which tells what does not cross between Twake Chat and Teams. French: avis d'ouverture.
+_Avoid_: welcome message, banner
+
 **Catch-up**:
 A reading of one link's Teams chats for the messages that changed since its last one, so that a message whose notification never came still reaches its portal room. The reconciliation is the catch-up that comes once a day; the others come at once when the bridge may have missed notifications, after a link's new subscription or a long stop. French: rattrapage.
 _Avoid_: sync, backfill, polling

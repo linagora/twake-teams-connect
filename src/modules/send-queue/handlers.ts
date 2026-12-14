@@ -7,7 +7,7 @@ import type { DatabaseTransaction } from '../../infra/db.js';
 import type { Logger } from '../../infra/logger.js';
 import type { Notice } from '../../notices.js';
 import { makeMatrixCorrelationId } from '../bridging/correlation.js';
-import { saveHistoryImported } from '../bridging/portal-room.js';
+import { saveOpeningStopped } from '../bridging/portal-room.js';
 import { portalRooms } from '../bridging/schema.js';
 import { sendQueue, type SendKind, type SendState } from './schema.js';
 
@@ -36,8 +36,8 @@ const REACHED_STATES: ReadonlySet<SendState> = new Set(['sending', 'sent', 'unkn
 // does a message of a type the bridge does not carry, such as a poll: the bridge bot tells the
 // internal user so, in reply (#11). The bridge's own events never come here: the transactions
 // endpoint leaves out those of its bot and its ghosts. An event the homeserver delivers again, in
-// another transaction, is logged and queued no more. A message stops the room's history if it was
-// still to come, since the rest would show after it (#98).
+// another transaction, is logged and queued no more. A message stops the room's opening notice and
+// history if they were still to come, since they would show after it (#11, #98).
 export function makeSendQueueHandler(logger: Logger): EventHandler {
 	return async (tx, event, afterCommit, transactionId) => {
 		if (event.kind === 'invite') return;
@@ -52,7 +52,7 @@ export function makeSendQueueHandler(logger: Logger): EventHandler {
 		if (unsent !== null) {
 			await enqueueHomeserverAction(tx, { kind: 'notice', roomId, ...unsent });
 			// A message of another type shows in the room as any message does.
-			if (event.kind === 'other') await saveHistoryImported(tx, room.teamsChatId);
+			if (event.kind === 'other') await saveOpeningStopped(tx, room.teamsChatId);
 			afterCommit(async () => {
 				logger.info({ ...ids, notice: unsent.notice.kind }, 'change not sent to Teams');
 			});
@@ -71,7 +71,7 @@ export function makeSendQueueHandler(logger: Logger): EventHandler {
 			})
 			.onConflictDoNothing()
 			.returning({ eventId: sendQueue.eventId });
-		if (queuedKind.kind === 'message') await saveHistoryImported(tx, room.teamsChatId);
+		if (queuedKind.kind === 'message') await saveOpeningStopped(tx, room.teamsChatId);
 		afterCommit(async () => {
 			logger.info(ids, queued.length === 0 ? 'message already queued' : 'message queued');
 		});

@@ -1,11 +1,23 @@
 import { createHash, randomUUID } from 'node:crypto';
+import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { fileURLToPath } from 'node:url';
+import { drizzle } from 'drizzle-orm/postgres-js';
+import { migrate } from 'drizzle-orm/postgres-js/migrator';
 import postgres, { type Sql } from 'postgres';
+import { z } from 'zod';
 
 import { runContainer, type Container } from './docker.js';
 import { waitUntil } from './wait.js';
 
 const POSTGRES_IMAGE = 'postgres:17';
+const MIGRATIONS_FOLDER = fileURLToPath(new URL('../../drizzle', import.meta.url));
+// The journal of the migrations, which lists them in order by their tags.
+const migrationJournal = z.looseObject({
+	entries: z.array(z.looseObject({ tag: z.string() }))
+});
 // Short enough that most of the bridge's queries, transactions and locks meet the end of their
 // connection.
 const END_INTERVAL_MS = 20;
@@ -164,6 +176,56 @@ export async function moveCatchUpCursorToNow(url: string, teamsUserId: string): 
 			update catch_ups set cursor = now()
 			where link_id in (select id from links where teams_user_id = ${teamsUserId})
 		`;
+	});
+}
+
+// Migrates the database as far as the build whose last migration bears the tag: the rows a test
+// then writes are those that build would have left for the next migrations.
+export async function migrateUpTo(url: string, lastTag: string): Promise<void> {
+	const journal = migrationJournal.parse(
+		JSON.parse(await readFile(join(MIGRATIONS_FOLDER, 'meta', '_journal.json'), 'utf8'))
+	);
+	const last = journal.entries.findIndex(({ tag }) => tag === lastTag);
+	if (last === -1) throw new Error(`No migration bears the tag ${lastTag}`);
+	const entries = journal.entries.slice(0, last + 1);
+	const folder = await mkdtemp(join(tmpdir(), 'ttc-migrations-'));
+	try {
+		await mkdir(join(folder, 'meta'));
+		await writeFile(join(folder, 'meta', '_journal.json'), JSON.stringify({ ...journal, entries }));
+		for (const { tag } of entries) {
+			await copyFile(join(MIGRATIONS_FOLDER, `${tag}.sql`), join(folder, `${tag}.sql`));
+		}
+		await withConnection(url, (sql) => migrate(drizzle(sql), { migrationsFolder: folder }));
+	} finally {
+		await rm(folder, { recursive: true, force: true });
+	}
+}
+
+// A 1:1's portal room, recorded as a bridge of the build before the opening notice records one,
+// with the columns it knows of.
+export async function savePortalRoom(
+	url: string,
+	teamsChatId: string,
+	roomId: string
+): Promise<void> {
+	await withConnection(url, async (sql) => {
+		await sql`
+			insert into portal_rooms (teams_chat_id, room_id, chat_type)
+			values (${teamsChatId}, ${roomId}, 'oneOnOne')
+		`;
+	});
+}
+
+// Whether the chat's portal room, which the test recorded, waits for its opening notice: the bridge
+// would post one before the room's next message.
+export async function isOpeningNoticeDue(url: string, teamsChatId: string): Promise<boolean> {
+	return withConnection(url, async (sql) => {
+		const [room] = await sql<{ due: boolean }[]>`
+			select opening_notice_settled_at is null as due from portal_rooms
+			where teams_chat_id = ${teamsChatId}
+		`;
+		if (room === undefined) throw new Error('No portal room for the chat');
+		return room.due;
 	});
 }
 

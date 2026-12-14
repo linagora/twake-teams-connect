@@ -74,6 +74,11 @@ export interface TimelineContent {
 	readonly content: Readonly<Record<string, unknown>>;
 }
 
+// The bridge bot's opening notice, the first message of every portal room (docs/decisions.md,
+// 2026-12-14).
+export const OPENING_NOTICE =
+	'Ce salon est relié à une discussion Microsoft Teams. Ne passent pas d’un côté à l’autre : la mise en forme du texte, les anciens messages de la discussion Teams, les modifications et suppressions faites ici, les sondages, autocollants et localisations, ni les cartes et autres éléments propres à Teams.';
+
 // An m.notice, with the event it answers, or null.
 export interface TimelineNotice {
 	readonly eventId: string;
@@ -395,7 +400,9 @@ export class TestMatrixUser {
 		return Buffer.from(await response.arrayBuffer());
 	}
 
-	// The notices the sender posted in the room, oldest first.
+	// The notices the sender posted in the room, oldest first, but for a portal room's opening notice,
+	// which its own tests read with the room's other messages: the notices a test waits for are those
+	// a message brings.
 	async fetchNotices(roomId: string, sender: string): Promise<TimelineNotice[]> {
 		const path = `/rooms/${encodeURIComponent(roomId)}/messages?dir=b&limit=100`;
 		const page = timeline.parse(await this.#request('GET', path, null));
@@ -404,7 +411,8 @@ export class TestMatrixUser {
 				(event) =>
 					event.type === 'm.room.message' &&
 					event.sender === sender &&
-					event.content['msgtype'] === 'm.notice'
+					event.content['msgtype'] === 'm.notice' &&
+					event.content['body'] !== OPENING_NOTICE
 			)
 			.reverse()
 			.map((event) => {

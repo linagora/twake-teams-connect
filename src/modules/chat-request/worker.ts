@@ -16,7 +16,8 @@ import { showGhostPhotos, showPortalRoomPhoto } from '../bridging/ghost-photos.j
 import {
 	ensurePortalRoom,
 	saveHistoryImported,
-	type PortalRoomDeps
+	type PortalRoomDeps,
+	type PortalRoomStep
 } from '../bridging/portal-room.js';
 import {
 	computeNextAttempt,
@@ -165,14 +166,15 @@ async function openChat(
 		);
 	}
 	// The internal user opens the chat and writes first: the room imports no history, which would
-	// come after their messages, and the rest of a history still to come stops (#98).
+	// come after their messages, and the rest of a history still to come stops (#98). The room
+	// opens with its opening notice, as any portal room does.
 	const room = await withChatLock(deps.database, chatId, async () => {
 		const ensured = await ensurePortalRoom(
 			deps,
 			chatId,
 			otherMember,
 			request.matrixUserId,
-			'imported',
+			{ historyState: 'imported', sentAt: null },
 			ids
 		);
 		if (!ensured.ok) return ensured;
@@ -235,7 +237,7 @@ function handleAdapterFailure(
 
 function handleHomeserverFailure(
 	failure: HomeserverFailure,
-	step: 'ghost' | 'room',
+	step: PortalRoomStep,
 	email: string,
 	ids: LogIds
 ): Opening {

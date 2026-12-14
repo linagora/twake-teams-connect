@@ -1,0 +1,1 @@
+ALTER TABLE "portal_rooms" ADD COLUMN "opening_notice_settled_at" timestamp with time zone DEFAULT now();

@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { askBot, hideIssuedTokens } from './harness/linking.js';
 import { parseLogLines } from './harness/log-guard.js';
-import type { RoomMember } from './harness/matrix-user.js';
+import { OPENING_NOTICE, type RoomMember } from './harness/matrix-user.js';
 import { fetchMetric } from './harness/metrics.js';
 import {
 	addTeamsUser,
@@ -111,8 +111,8 @@ describe('the history a portal room opens with', () => {
 		await guest.user.matrix.joinRoom(invite.roomId);
 		const messages = await waitForValue(async () => {
 			const listed = await guest.user.matrix.fetchRoomMessages(invite.roomId);
-			return listed.length >= 3 ? listed : null;
-		}, 'three messages in the group portal room');
+			return listed.length >= 4 ? listed : null;
+		}, 'four messages in the group portal room');
 		const members = await guest.user.matrix.fetchMembers(invite.roomId);
 		const replies = await guest.user.matrix.fetchMessageContents(
 			invite.roomId,
@@ -120,12 +120,13 @@ describe('the history a portal room opens with', () => {
 		);
 
 		expect(messages.map(({ sender, body }) => [sender, body])).toEqual([
+			[stack().botUserId, OPENING_NOTICE],
 			[findGhostId(members, ines.displayName), 'Une question'],
 			[findGhostId(members, jules.displayName), 'La réponse'],
 			[findGhostId(members, ines.displayName), 'Merci']
 		]);
 		expect(replies[0]?.content['m.relates_to']).toEqual({
-			'm.in_reply_to': { event_id: messages[0]?.eventId }
+			'm.in_reply_to': { event_id: messages[1]?.eventId }
 		});
 	});
 
@@ -215,6 +216,7 @@ describe('the history a portal room opens with', () => {
 		const messages = await guest.user.matrix.fetchRoomMessages(room.roomId);
 
 		expect(messages.map(({ eventId, body }) => (eventId === answer ? 'answer' : body))).toEqual([
+			OPENING_NOTICE,
 			'Premier',
 			'answer',
 			'Maintenant'

@@ -596,6 +596,7 @@ async function relay(
 ): Promise<Handling> {
 	const { message, ids } = relayed;
 	const { sender, chat, unlinked, recipients } = decision;
+	const opening = { historyState: relayed.historyState, sentAt: relayed.sentAt };
 	const room =
 		chat.chatType === 'group'
 			? await ensureGroupPortalRoom(
@@ -607,7 +608,7 @@ async function relay(
 						linkedUserIds: recipients.map(({ matrixUserId }) => matrixUserId)
 					},
 					sender,
-					relayed.historyState,
+					opening,
 					ids
 				)
 			: await ensurePortalRoom(
@@ -615,7 +616,7 @@ async function relay(
 					message.chatId,
 					sender,
 					recipients[0].matrixUserId,
-					relayed.historyState,
+					opening,
 					ids
 				);
 	if (!room.ok) return handleHomeserverFailure(room.failure, room.step, ids);

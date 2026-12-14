@@ -12,10 +12,12 @@ import {
 import type { Database, DatabaseHandle, DatabaseTransaction } from '../../infra/db.js';
 import type { LogIds } from '../../infra/errors.js';
 import type { Logger } from '../../infra/logger.js';
+import { renderNotice } from '../../notices.js';
 import type { ChatMember, ChatType } from '../../product/port.js';
 import { links } from '../link/schema.js';
 import type { BridgeBotRooms } from './bot-rooms.js';
 import type { Ghost, GhostDirectory } from './ghosts.js';
+import { computeDigest } from './message-map.js';
 import { portalRooms } from './schema.js';
 
 export interface PortalRoomDeps {
@@ -31,10 +33,27 @@ export interface PortalRoomDeps {
 // the rest of it is posted.
 export type HistoryState = 'imported' | 'pending';
 
+// How the message that may open a portal room opens it: where the room's history stands, and the
+// time its events carry, Teams' for a message of the history, or null for the homeserver's.
+export interface PortalRoomOpening {
+	readonly historyState: HistoryState;
+	readonly sentAt: Date | null;
+}
+
+// Where a portal room's opening stopped, which its caller logs: at the ghost, the room, the bridge
+// bot's join, which the opening notice waits for, or the notice.
+export type PortalRoomStep = 'ghost' | 'room' | 'bot' | 'notice';
+
+// A failure, and the step of the portal room's opening it stopped.
+export interface FailedStep {
+	readonly ok: false;
+	readonly step: PortalRoomStep;
+	readonly failure: HomeserverFailure;
+}
+
 // A portal room the ghost can post in, or the step that failed.
 export type EnsuredPortalRoom =
-	| { readonly ok: true; readonly ghost: Ghost; readonly roomId: string }
-	| { readonly ok: false; readonly step: 'ghost' | 'room'; readonly failure: HomeserverFailure };
+	{ readonly ok: true; readonly ghost: Ghost; readonly roomId: string } | FailedStep;
 
 // The portal room of the Teams chat, or null when the bridge opened none.
 export async function fetchPortalRoomId(
@@ -84,30 +103,98 @@ export async function saveHistoryImported(
 		.where(and(eq(portalRooms.teamsChatId, teamsChatId), isNull(portalRooms.historyImportedAt)));
 }
 
+// The internal user wrote in the chat's portal room: what the room was still to open with, its
+// opening notice and its history, stops there, since it would show after their message.
+export async function saveOpeningStopped(
+	db: Database | DatabaseTransaction,
+	teamsChatId: string
+): Promise<void> {
+	await saveOpeningNoticeSettled(db, teamsChatId);
+	await saveHistoryImported(db, teamsChatId);
+}
+
 // The portal room of a 1:1 between a linked internal user and a Teams user without a link, under
 // the chat's lock, which the caller holds: the Teams user's ghost, registered and named after
-// them, creates it once, carries their name in it, and brings the bridge bot in for its notices.
+// them, creates it once, carries their name in it, and brings the bridge bot in for its notices,
+// the first of which, the opening notice, the room opens with.
 export async function ensurePortalRoom(
 	deps: PortalRoomDeps,
 	chatId: string,
 	member: ChatMember,
 	matrixUserId: string,
-	historyState: HistoryState,
+	opening: PortalRoomOpening,
 	ids: LogIds
 ): Promise<EnsuredPortalRoom> {
 	const ensured = await ensureNamedGhost(deps, member, ids);
 	if (!ensured.ok) return { ok: false, step: 'ghost', failure: ensured.failure };
 	const ghost = ensured.value;
-	const room = await ensureRoom(deps, chatId, ghost, matrixUserId, historyState);
+	const room = await ensureRoom(deps, chatId, ghost, matrixUserId, opening.historyState);
 	if (!room.ok) return { ok: false, step: 'room', failure: room.failure };
 	const roomIds = { ...ids, roomId: room.value };
 	await nameGhostInRoom(deps, ghost, roomIds);
-	// The bridge bot is there for its notices: a failure to bring it holds nothing back.
 	const botJoined = await deps.botRooms.ensureBotIn(ghost.userId, room.value);
 	if (!botJoined.ok) {
 		deps.logger.warn(makeFailureIds(botJoined.failure, roomIds), 'bridge bot not in portal room');
 	}
+	const noticed = await ensureOpeningNotice(deps, chatId, roomIds, opening, botJoined);
+	if (!noticed.ok) return noticed;
 	return { ok: true, ghost, roomId: room.value };
+}
+
+// Whether the chat's portal room waits for its opening notice. A chat without a room has none to
+// post it in.
+async function isOpeningNoticeDue(database: DatabaseHandle, teamsChatId: string): Promise<boolean> {
+	const [room] = await database.db
+		.select({ openingNoticeSettledAt: portalRooms.openingNoticeSettledAt })
+		.from(portalRooms)
+		.where(eq(portalRooms.teamsChatId, teamsChatId));
+	return room !== undefined && room.openingNoticeSettledAt === null;
+}
+
+// The opening notice of the chat's portal room went, met a refusal for good, or stops there.
+async function saveOpeningNoticeSettled(
+	db: Database | DatabaseTransaction,
+	teamsChatId: string
+): Promise<void> {
+	await db
+		.update(portalRooms)
+		.set({ openingNoticeSettledAt: new Date() })
+		.where(
+			and(eq(portalRooms.teamsChatId, teamsChatId), isNull(portalRooms.openingNoticeSettledAt))
+		);
+}
+
+// The bridge bot's first message in a portal room, before its history and the message that opens
+// it, tells what does not cross (#11), once: its transaction id, the same at each attempt, gives
+// back the event the homeserver made for a send that a stop kept from being recorded
+// (architecture.md). It needs the bot in the room: a failure of the bot's join, as of the notice,
+// that may pass holds the message back, so that the notice keeps its place; one for good is
+// logged, and the room goes on without the notice. A message of the history carries its Teams
+// time, and the notice the millisecond before, so that a client that orders events by their time
+// shows it first too.
+async function ensureOpeningNotice(
+	deps: PortalRoomDeps,
+	teamsChatId: string,
+	roomIds: LogIds & { readonly roomId: string },
+	opening: PortalRoomOpening,
+	botJoined: HomeserverCallResult
+): Promise<{ readonly ok: true } | FailedStep> {
+	if (!(await isOpeningNoticeDue(deps.database, teamsChatId))) return { ok: true };
+	const sent = botJoined.ok
+		? await deps.gateway.sendNotice(
+				roomIds.roomId,
+				renderNotice({ kind: 'openingNotice' }),
+				`portal-room.${computeDigest(teamsChatId)}.opening-notice`,
+				null,
+				opening.sentAt === null ? null : new Date(opening.sentAt.getTime() - 1)
+			)
+		: botJoined;
+	if (!sent.ok && sent.failure.kind === 'transient') {
+		return { ok: false, step: botJoined.ok ? 'notice' : 'bot', failure: sent.failure };
+	}
+	if (!sent.ok) deps.logger.warn(makeFailureIds(sent.failure, roomIds), 'opening notice not sent');
+	await saveOpeningNoticeSettled(deps.database.db, teamsChatId);
+	return { ok: true };
 }
 
 // A group chat between linked internal users and Teams users without a link, as the message that
@@ -124,16 +211,17 @@ export interface GroupChat {
 // The portal room of a group chat, under the chat's lock, which the caller holds: the bridge bot
 // creates it once, named after the chat's topic, or else after its Teams users as Teams lists them,
 // with the ghost of each Teams user without a link in it, each under their name in the room, and
-// each linked internal user invited (#14). The bot, which created it, posts its notices there. The
-// sender's ghost is made to join and given its name in the room each time, which this process does
-// once per room: a ghost a failure kept out at creation joins with its first message. An existing
-// room follows the chat's members when the message brings someone this process did not make the
-// room hold, as a Teams user added to the chat or an internal user who linked since (#16).
+// each linked internal user invited (#14). The bot, which created it, posts its notices there, the
+// opening notice first. The sender's ghost is made to join and given its name in the room each
+// time, which this process does once per room: a ghost a failure kept out at creation joins with
+// its first message. An existing room follows the chat's members when the message brings someone
+// this process did not make the room hold, as a Teams user added to the chat or an internal user
+// who linked since (#16).
 export async function ensureGroupPortalRoom(
 	deps: PortalRoomDeps,
 	group: GroupChat,
 	sender: ChatMember,
-	historyState: HistoryState,
+	opening: PortalRoomOpening,
 	ids: LogIds
 ): Promise<EnsuredPortalRoom> {
 	const sent = await ensureNamedGhost(deps, sender, ids);
@@ -142,19 +230,25 @@ export async function ensureGroupPortalRoom(
 	const existing = await fetchPortalRoomId(deps.database, group.chatId);
 	const room =
 		existing === null
-			? await createGroupPortalRoom(deps, group, historyState, ids)
+			? await createGroupPortalRoom(deps, group, opening.historyState, ids)
 			: { ok: true as const, roomId: existing };
 	if (!room.ok) return room;
 	const { roomId } = room;
+	const roomIds = { ...ids, roomId };
+	const noticed = await ensureOpeningNotice(deps, group.chatId, roomIds, opening, BOT_CREATOR);
+	if (!noticed.ok) return noticed;
 	if (existing !== null && !deps.botRooms.hasMembers(roomId, computeGroupMemberIds(deps, group))) {
 		const followed = await followGroupMembers(deps, roomId, group, ids);
 		if (!followed.ok) return { ok: false, step: 'room', failure: followed.failure };
 	}
 	const joined = await deps.ghosts.ensureJoined(ghost, roomId);
 	if (!joined.ok) return { ok: false, step: 'room', failure: joined.failure };
-	await nameGhostInRoom(deps, ghost, { ...ids, roomId });
+	await nameGhostInRoom(deps, ghost, roomIds);
 	return { ok: true, ghost, roomId };
 }
+
+// The bridge bot created the group's room, so it is in it.
+const BOT_CREATOR: HomeserverCallResult = { ok: true };
 
 // The room is recorded as soon as the homeserver created it, as a 1:1's is. Each ghost joins and
 // takes its name in the room; one that fails to join holds the room back only from its own
@@ -164,9 +258,7 @@ async function createGroupPortalRoom(
 	group: GroupChat,
 	historyState: HistoryState,
 	ids: LogIds
-): Promise<
-	{ readonly ok: true; readonly roomId: string } | Extract<EnsuredPortalRoom, { ok: false }>
-> {
+): Promise<{ readonly ok: true; readonly roomId: string } | FailedStep> {
 	const ghosts: Ghost[] = [];
 	for (const member of group.unlinked) {
 		const ensured = await ensureNamedGhost(deps, member, ids);
@@ -396,8 +488,8 @@ async function ensureRoom(
 	return created;
 }
 
-// Records the portal room the homeserver just created for the chat, which waits for its history
-// while that is pending.
+// Records the portal room the homeserver just created for the chat, which waits for its opening
+// notice, and for its history while that is pending.
 async function saveNewPortalRoom(
 	database: DatabaseHandle,
 	teamsChatId: string,
@@ -409,6 +501,7 @@ async function saveNewPortalRoom(
 		teamsChatId,
 		roomId,
 		chatType,
-		historyImportedAt: historyState === 'imported' ? new Date() : null
+		historyImportedAt: historyState === 'imported' ? new Date() : null,
+		openingNoticeSettledAt: null
 	});
 }
