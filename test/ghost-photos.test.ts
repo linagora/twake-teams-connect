@@ -29,7 +29,7 @@ describe("the profile photos of Teams users of the guest account's tenant", () =
 		await stack().simulator.clearFaults();
 	});
 
-	it("show on their ghost in a 1:1's portal room, as the avatar of its member event, where the tenant admin consented to User.ReadBasic.All", async () => {
+	it("show on their ghost in a 1:1's portal room, as the avatar of its member event and of the room, where the tenant admin consented to User.ReadBasic.All", async () => {
 		const guest = await linkGuestWithSubscription(stack(), 'wanda');
 		const { partner } = stack().teams;
 		const teamsUser = await addTeamsUser(stack(), 'Ada', partner);
@@ -38,9 +38,11 @@ describe("the profile photos of Teams users of the guest account's tenant", () =
 
 		const room = await postFirstMessage(stack(), guest, teamsUser);
 		const avatarUrl = await waitForGhostAvatar(guest, room);
+		const roomAvatarUrl = await waitForRoomAvatar(guest, room.roomId, avatarUrl);
 
 		expect(avatarUrl).toMatch(/^mxc:\/\//);
 		expect(await guest.user.matrix.downloadMedia(avatarUrl)).toEqual(PNG);
+		expect(roomAvatarUrl).toBe(avatarUrl);
 		expect(stack().logGuard.findViolations(stack().bridge.process)).toEqual([]);
 	});
 
@@ -68,6 +70,8 @@ describe("the profile photos of Teams users of the guest account's tenant", () =
 
 		expect(await guest.user.matrix.downloadMedia(String(fromAda))).toEqual(PNG);
 		expect(await guest.user.matrix.downloadMedia(String(fromBea))).toEqual(OTHER_PHOTO);
+		// A group chat has no one photo: its room keeps the client's own avatar.
+		expect(await guest.user.matrix.fetchRoomAvatarUrl(invite.roomId)).toBeNull();
 	});
 
 	it("show on the ghost of a Teams user added to a group chat after its portal room opened, as the room follows the chat's members", async () => {
@@ -110,6 +114,7 @@ describe("the profile photos of Teams users of the guest account's tenant", () =
 		const avatarUrl = await waitForGhostAvatar(guest, room);
 
 		expect(await guest.user.matrix.downloadMedia(avatarUrl)).toEqual(PNG);
+		expect(await waitForRoomAvatar(guest, room.roomId, avatarUrl)).toBe(avatarUrl);
 	});
 
 	it('leave the ghost with the letter placeholder where the tenant admin did not consent to User.ReadBasic.All, where the Teams user has no photo, and for a Teams user of another tenant, and the messages cross', async () => {
@@ -136,6 +141,7 @@ describe("the profile photos of Teams users of the guest account's tenant", () =
 
 			expect(text?.content).toMatchObject({ msgtype: 'm.text', body: 'Bonjour' });
 			expect(await guest.user.matrix.fetchAvatarUrl(roomId, ghostUserId)).toBeNull();
+			expect(await guest.user.matrix.fetchRoomAvatarUrl(roomId)).toBeNull();
 		}
 	});
 });
@@ -180,6 +186,7 @@ describe('the profile photo a Teams user changed or removed', () => {
 		expect(readsLater).toBe(reads + 1);
 		expect(unchanged).toBe(first);
 		expect(await guest.user.matrix.downloadMedia(String(changed))).toEqual(OTHER_PHOTO);
+		expect(await waitForRoomAvatar(guest, room.roomId, changed)).toBe(changed);
 	});
 
 	it('takes the avatar away from the ghost of a Teams user who removed their photo, once the bridge reads it again', async () => {
@@ -189,15 +196,16 @@ describe('the profile photo a Teams user changed or removed', () => {
 		await stack().simulator.setPhotoConsent(partner.id, true);
 		await stack().simulator.setPhoto(teamsUser.id, PNG, 'image/png');
 		const { chatId, room } = await openChat(stack(), guest, teamsUser);
-		await waitForGhostAvatar(guest, room);
+		await waitForRoomAvatar(guest, room.roomId, await waitForGhostAvatar(guest, room));
 
 		await stack().simulator.removePhoto(teamsUser.id);
 		await sleep(REREAD_SECONDS * 1_000);
 		await stack().simulator.postMessage(chatId, teamsUser.id, '<p>Sans photo</p>');
 		const taken = await waitForValue(async () => {
 			const avatarUrl = await guest.user.matrix.fetchAvatarUrl(room.roomId, room.ghostUserId);
-			return avatarUrl === null ? 'none' : null;
-		}, "the ghost's avatar taken away");
+			const roomAvatarUrl = await guest.user.matrix.fetchRoomAvatarUrl(room.roomId);
+			return avatarUrl === null && roomAvatarUrl === null ? 'none' : null;
+		}, "the ghost's and the room's avatars taken away");
 
 		expect(taken).toBe('none');
 	});
@@ -227,6 +235,14 @@ async function postFirstMessage(
 async function countPhotoReads(stack: Stack): Promise<number> {
 	const reads = await stack.simulator.listReads();
 	return reads.filter(({ operation }) => operation === 'readUserPhoto').length;
+}
+
+// The avatar of the 1:1's portal room, once it is the one expected.
+function waitForRoomAvatar(guest: LinkedGuest, roomId: string, expected: string): Promise<string> {
+	return waitForValue(async () => {
+		const roomAvatarUrl = await guest.user.matrix.fetchRoomAvatarUrl(roomId);
+		return roomAvatarUrl === expected ? roomAvatarUrl : null;
+	}, "the room's avatar");
 }
 
 // The avatar of the ghost's member event in the portal room, once it has one.

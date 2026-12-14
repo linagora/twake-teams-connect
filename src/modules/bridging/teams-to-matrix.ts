@@ -26,7 +26,7 @@ import { links } from '../link/schema.js';
 import { fetchMembersAndSavePeopleSeen } from '../people-seen/people.js';
 import { makeTeamsCorrelationId } from './correlation.js';
 import type { BridgeBotRooms } from './bot-rooms.js';
-import { showGhostPhotos } from './ghost-photos.js';
+import { showGhostPhotos, showPortalRoomPhoto } from './ghost-photos.js';
 import type { GhostDirectory } from './ghosts.js';
 import {
 	computeDigest,
@@ -621,12 +621,13 @@ async function relay(
 	if (!room.ok) return handleHomeserverFailure(room.failure, room.step, ids);
 	const ghostUserId = room.ghost.userId;
 	const roomIds = { ...ids, roomId: room.roomId };
-	await showGhostPhotos(
-		deps,
-		{ ...relayed, tenantId: relayed.access.tenantId },
-		room.roomId,
-		chat.chatType === 'group' ? unlinked : [sender]
-	);
+	const photoSource = { ...relayed, tenantId: relayed.access.tenantId };
+	if (chat.chatType === 'group') {
+		await showGhostPhotos(deps, photoSource, room.roomId, unlinked);
+	} else {
+		await showGhostPhotos(deps, photoSource, room.roomId, [sender]);
+		await showPortalRoomPhoto(deps, roomIds, ghostUserId);
+	}
 	const images = await uploadImages(deps, { ...relayed, ghostUserId, ids: roomIds });
 	if (images.kind !== 'uploaded') return images;
 	const files = await uploadFiles(deps, { ...relayed, ghostUserId, ids: roomIds });

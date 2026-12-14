@@ -12,7 +12,7 @@ import {
 	type ResolvedIdentity
 } from '../../product/port.js';
 import { withChatLock } from '../bridging/chat-lock.js';
-import { showGhostPhotos } from '../bridging/ghost-photos.js';
+import { showGhostPhotos, showPortalRoomPhoto } from '../bridging/ghost-photos.js';
 import {
 	ensurePortalRoom,
 	saveHistoryImported,
@@ -180,6 +180,7 @@ async function openChat(
 		// The ghost shows its Teams user's photo before they write (#168).
 		const source = { linkId: request.linkId, tenantId: access.tenantId, accesses, ids };
 		await showGhostPhotos(deps, source, ensured.roomId, [otherMember]);
+		await showPortalRoomPhoto(deps, { ...ids, roomId: ensured.roomId }, ensured.ghost.userId);
 		return ensured;
 	});
 	if (!room.ok) return handleHomeserverFailure(room.failure, room.step, email, ids);

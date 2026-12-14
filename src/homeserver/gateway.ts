@@ -117,6 +117,11 @@ const memberContent = z
 
 type MemberContent = z.infer<typeof memberContent>;
 
+// A room's avatar event's content: its image, if any.
+const roomAvatarContent = z.object({ url: z.string().nullish() });
+
+type RoomAvatarContent = z.infer<typeof roomAvatarContent>;
+
 // A room's member events, as the members endpoint lists them: each one's user and membership; an
 // event of another shape is left out.
 const membersPage = z.object({ chunk: z.array(z.unknown()) });
@@ -175,6 +180,13 @@ export interface HomeserverGateway {
 	// Gives the ghost the avatar in the room, through its member event there, as its name: an mxc URI
 	// of content the ghost uploaded, or null to take the avatar away.
 	ensureGhostRoomAvatar(
+		ghostUserId: string,
+		roomId: string,
+		avatarUrl: string | null
+	): Promise<HomeserverCallResult>;
+	// The ghost gives a portal room it created the avatar, or takes it away for null, unless the room
+	// shows it so already.
+	ensurePortalRoomAvatar(
 		ghostUserId: string,
 		roomId: string,
 		avatarUrl: string | null
@@ -338,7 +350,7 @@ export function makeHomeserverGateway(config: Config): HomeserverGateway {
 		const result = await request({ method, path, body, ghostUserId });
 		return result.ok ? { ok: true } : result;
 	};
-	const requestParsed = async <T extends string | EventContent | MemberContent>(
+	const requestParsed = async <T extends string | EventContent | MemberContent | RoomAvatarContent>(
 		homeserverRequest: HomeserverRequest,
 		schema: z.ZodType<T>
 	): Promise<HomeserverResult<T>> => {
@@ -432,6 +444,19 @@ export function makeHomeserverGateway(config: Config): HomeserverGateway {
 			ensureGhostMember(ghostUserId, roomId, 'displayname', displayName),
 		ensureGhostRoomAvatar: (ghostUserId, roomId, avatarUrl) =>
 			ensureGhostMember(ghostUserId, roomId, 'avatar_url', avatarUrl),
+		// A room without an avatar answers its read M_NOT_FOUND (black-box suite, 2026-12-14); an avatar
+		// event without a url, as one that took the avatar away, shows none either.
+		ensurePortalRoomAvatar: async (ghostUserId, roomId, avatarUrl) => {
+			const path = `${room(roomId)}/state/m.room.avatar`;
+			const current = await requestParsed(
+				{ method: 'GET', path, body: null, ghostUserId },
+				roomAvatarContent
+			);
+			if (!current.ok && current.failure.errcode !== 'M_NOT_FOUND') return current;
+			const shownUrl = current.ok ? (current.value.url ?? null) : null;
+			if (shownUrl === avatarUrl) return { ok: true };
+			return call('PUT', path, avatarUrl === null ? {} : { url: avatarUrl }, ghostUserId);
+		},
 		createDirectRoom: (ghostUserId, inviteeUserId, name) =>
 			requestParsed(
 				{

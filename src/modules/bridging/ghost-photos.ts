@@ -54,12 +54,34 @@ export async function showGhostPhotos(
 			? await readGhostPhoto(deps, source, member, ghostUserId)
 			: deps.ghosts.findPhoto(ghostUserId);
 		if (photo === null) continue;
-		const avatarUrl = photo.kind === 'shown' ? photo.contentUri : null;
-		const shown = await deps.ghosts.ensureRoomAvatar(ghostUserId, roomId, avatarUrl);
+		const shown = await deps.ghosts.ensureRoomAvatar(ghostUserId, roomId, toAvatarUrl(photo));
 		if (!shown.ok) {
 			deps.logger.warn(makeFailureIds(shown.failure, roomIds), 'ghost photo not shown');
 		}
 	}
+}
+
+// A 1:1's portal room takes, as its own avatar, the photo its ghost shows, which showGhostPhotos
+// read, or none; the room list and the room's header show a room's avatar (decisions, 2026-12-14).
+export async function showPortalRoomPhoto(
+	deps: GhostPhotoDeps,
+	roomIds: LogIds & { readonly roomId: string },
+	ghostUserId: string
+): Promise<void> {
+	const photo = deps.ghosts.findPhoto(ghostUserId);
+	if (photo === null) return;
+	const shown = await deps.ghosts.ensurePortalRoomAvatar(
+		ghostUserId,
+		roomIds.roomId,
+		toAvatarUrl(photo)
+	);
+	if (!shown.ok) {
+		deps.logger.warn(makeFailureIds(shown.failure, roomIds), 'portal room photo not shown');
+	}
+}
+
+function toAvatarUrl(photo: GhostPhoto): string | null {
+	return photo.kind === 'shown' ? photo.contentUri : null;
 }
 
 // Reads the Teams user's photo again: the ghost uploads it only when its bytes changed. An answer
