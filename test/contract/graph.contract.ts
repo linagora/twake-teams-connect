@@ -100,6 +100,12 @@ describeTeamsAdapterContract('Graph', async () => {
 		withoutListMembers: null,
 		withoutSendMessage: null,
 		withoutFileConsent: null,
+		withoutPhotoConsent: null,
+		// The writer, to whom the tenant admin gave a photo, a JPEG, for run R12 on 2026-12-14
+		// (docs/research/2026-12-07-beyond-plain-text.md, section 10): a run whose writer has none
+		// fails NOT_FOUND here.
+		photographed: { user: writer.member, contentType: 'image/jpeg' },
+		withoutPhoto: null,
 		revocable: null,
 		scriptFaults: null,
 		makeOneOnOneChat: (account, type) => makeOneOnOneChat(writer, account, type),

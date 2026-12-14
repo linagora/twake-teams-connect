@@ -9,7 +9,7 @@ import {
 	type MessageCreation,
 	type ReplyCreation
 } from '../graph/protocol.js';
-import type { ChangeType, ChatType, MessageBody, Period } from '../port.js';
+import type { ChangeType, ChatType, ImageContent, MessageBody, Period } from '../port.js';
 import type { Delivery, GraphAnswer, SimulatedGraph } from './graph.js';
 import type { SimulatedMicrosoft, SimulatedUser } from './microsoft.js';
 import { replaceEntries, replaceItems } from './replace.js';
@@ -557,6 +557,21 @@ export class SimulatedChats {
 		const chat = this.#chats.get(file.chatId);
 		if (chat === undefined || !chat.memberIds.includes(user.id)) return { status: 403 };
 		return { status: 200, value: file };
+	}
+
+	// GET /users/{id}/photo/$value. Graph answered 403 ForbiddenByPolicy to a guest account's access
+	// without User.ReadBasic.All, and 404 ImageNotFound with it for a member without a photo (run R12,
+	// 2026-12-13 and 2026-12-14). A user of another tenant than the access token's account is taken
+	// to be out of its directory, 404, which no run checked.
+	async readPhoto(accessToken: string, userId: string): Promise<GraphAnswer<ImageContent>> {
+		await this.#microsoft.waitToAnswer();
+		const account = this.#microsoft.findAccount(accessToken);
+		if (account === null) return { status: 401 };
+		if (!this.#microsoft.hasPhotoAccess(accessToken)) return { status: 403 };
+		const user = this.#microsoft.findUserById(userId);
+		const photo = this.#microsoft.findPhoto(userId);
+		if (user?.tenantId !== account.tenantId || photo === null) return { status: 404 };
+		return { status: 200, value: photo };
 	}
 
 	// POST /chats/{chat-id}/messages, for a member of the chat: the message comes from the access

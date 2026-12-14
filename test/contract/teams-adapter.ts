@@ -17,6 +17,7 @@ import {
 	type SubscriptionRequest,
 	type TeamsAdapter,
 	type TeamsMessage,
+	type TeamsUser,
 	type TeamsUserType
 } from '../../src/product/port.js';
 import type { CallingOperation, ScriptedFault } from '../../src/product/simulator/microsoft.js';
@@ -71,9 +72,18 @@ export interface ContractTarget {
 	readonly withoutListMembers: ContractAccount | null;
 	// An account whose links lack sendMessage, or null when the target has none.
 	readonly withoutSendMessage: ContractAccount | null;
-	// An account of a tenant whose admin did not consent to FILE_SCOPES, or null when the target has
-	// none.
+	// An account of a tenant whose tenant admin did not consent to FILE_SCOPES, or null when the
+	// target has none.
 	readonly withoutFileConsent: ContractAccount | null;
+	// An account of a tenant whose tenant admin did not consent to PHOTO_SCOPES, or null when the
+	// target has none: the Graph run's tenant consented on 2026-12-14.
+	readonly withoutPhotoConsent: ContractAccount | null;
+	// A Teams user of the guest account's tenant with a profile photo, and the photo's type, or null
+	// when the target has none.
+	readonly photographed: ContractPhotographed | null;
+	// A Teams user of the guest account's tenant without a profile photo, or null when the target
+	// knows none.
+	readonly withoutPhoto: TeamsUser | null;
 	// A member account whose sessions a test revokes, as its tenant admin would, or null for a target
 	// that cannot: in a Graph run, the tenant admin revokes them by hand. A member's, since Microsoft
 	// revokes a guest account's refresh tokens in its home tenant only.
@@ -120,6 +130,11 @@ export interface ContractImage {
 	readonly contentType: string;
 	readonly width: number;
 	readonly height: number;
+}
+
+export interface ContractPhotographed {
+	readonly user: TeamsUser;
+	readonly contentType: string;
 }
 
 // A PNG of one transparent pixel, shown at 2 by 3 pixels.
@@ -192,6 +207,15 @@ export function describeTeamsAdapterContract(
 			const kept = await fetchKeptLink(current(), links, account);
 			const refreshed = expectSuccess(
 				await current().adapter.refreshFileAccess(kept.link, kept.refreshToken)
+			);
+			links.set(account, { link: kept.link, refreshToken: refreshed.refreshToken });
+			return refreshed.access;
+		};
+		// The link's photo access, refreshed as the bridge refreshes it.
+		const fetchPhotoAccess = async (account: ContractAccount): Promise<LinkAccess> => {
+			const kept = await fetchKeptLink(current(), links, account);
+			const refreshed = expectSuccess(
+				await current().adapter.refreshPhotoAccess(kept.link, kept.refreshToken)
 			);
 			links.set(account, { link: kept.link, refreshToken: refreshed.refreshToken });
 			return refreshed.access;
@@ -301,7 +325,7 @@ export function describeTeamsAdapterContract(
 			expect(refreshed.refreshToken).not.toBe(connection.refreshToken);
 		});
 
-		it('answers SIGN_IN_REQUIRED to refresh the access of a link whose sessions its tenant admin revoked, and REFUSED to refresh its files access', async (context) => {
+		it('answers SIGN_IN_REQUIRED to refresh the access of a link whose sessions its tenant admin revoked, and REFUSED to refresh its files and photo accesses', async (context) => {
 			const { adapter, revocable } = current();
 			if (revocable === null) return context.skip('The target cannot revoke sessions');
 			const { account } = revocable;
@@ -313,11 +337,13 @@ export function describeTeamsAdapterContract(
 
 			const refreshes = [
 				await adapter.refreshAccess(link, connection.refreshToken),
-				await adapter.refreshFileAccess(link, connection.refreshToken)
+				await adapter.refreshFileAccess(link, connection.refreshToken),
+				await adapter.refreshPhotoAccess(link, connection.refreshToken)
 			];
 
 			expect(refreshes.map((result) => (result.ok ? 'refreshed' : result.failure))).toEqual([
 				'SIGN_IN_REQUIRED',
+				'REFUSED',
 				'REFUSED'
 			]);
 		});
@@ -328,10 +354,12 @@ export function describeTeamsAdapterContract(
 
 			const refreshes = [
 				await adapterWithWrongSecret.refreshAccess(kept.link, kept.refreshToken),
-				await adapterWithWrongSecret.refreshFileAccess(kept.link, kept.refreshToken)
+				await adapterWithWrongSecret.refreshFileAccess(kept.link, kept.refreshToken),
+				await adapterWithWrongSecret.refreshPhotoAccess(kept.link, kept.refreshToken)
 			];
 
 			expect(refreshes.map((result) => (result.ok ? 'refreshed' : result.failure))).toEqual([
+				'CREDENTIALS_REJECTED',
 				'CREDENTIALS_REJECTED',
 				'CREDENTIALS_REJECTED'
 			]);
@@ -343,6 +371,20 @@ export function describeTeamsAdapterContract(
 
 			const refreshed = expectSuccess(
 				await adapter.refreshFileAccess(kept.link, kept.refreshToken)
+			);
+			links.set(guest, { link: kept.link, refreshToken: refreshed.refreshToken });
+
+			expect(refreshed.access).toEqual({ ...kept.link, accessToken: expect.any(String) });
+			expect(refreshed.refreshToken).not.toBe(kept.refreshToken);
+			expect((await fetchLinkedAccess(guest)).link).toEqual(kept.link);
+		});
+
+		it("refreshes the photo access of a link whose tenant consented to User.ReadBasic.All, with a refresh token that replaces the one it used and still refreshes the link's access", async () => {
+			const { adapter, guest } = current();
+			const kept = await fetchKeptLink(current(), links, guest);
+
+			const refreshed = expectSuccess(
+				await adapter.refreshPhotoAccess(kept.link, kept.refreshToken)
 			);
 			links.set(guest, { link: kept.link, refreshToken: refreshed.refreshToken });
 
@@ -585,6 +627,31 @@ export function describeTeamsAdapterContract(
 			// The outcome alone: a failure's report would print the bytes of a file read whole.
 			expect(read.ok ? `read ${read.value.bytes.byteLength} bytes` : read.failure).toBe(
 				'UNSUPPORTED'
+			);
+		});
+
+		it("reads the profile photo of a Teams user of the guest account's tenant with the photo access: its bytes and type", async (context) => {
+			const { adapter, guest, photographed } = current();
+			if (photographed === null) return context.skip('The target has no Teams user with a photo');
+
+			const photo = expectSuccess(
+				await adapter.readUserPhoto(await fetchPhotoAccess(guest), photographed.user)
+			);
+
+			expect(photo.contentType).toBe(photographed.contentType);
+			expect(photo.bytes.byteLength).toBeGreaterThan(0);
+		});
+
+		it('answers NOT_FOUND to read the profile photo of a Teams user without one', async (context) => {
+			const { adapter, guest, withoutPhoto } = current();
+			if (withoutPhoto === null)
+				return context.skip('The target knows no Teams user without a photo');
+
+			const read = await adapter.readUserPhoto(await fetchPhotoAccess(guest), withoutPhoto);
+
+			// The outcome alone: a failure's report would print the bytes of a photo read.
+			expect(read.ok ? `read ${read.value.bytes.byteLength} bytes` : read.failure).toBe(
+				'NOT_FOUND'
 			);
 		});
 
@@ -1218,6 +1285,21 @@ export function describeTeamsAdapterContract(
 			const kept = await fetchKeptLink(current(), links, account);
 
 			expect(await adapter.refreshFileAccess(kept.link, kept.refreshToken)).toEqual({
+				ok: false,
+				failure: 'UNSUPPORTED'
+			});
+			expect((await fetchLinkedAccess(account)).link).toEqual(kept.link);
+		});
+
+		it("answers UNSUPPORTED to the photo access of a link whose tenant did not consent to User.ReadBasic.All, and leaves the link's refresh token to serve", async (context) => {
+			const account = current().withoutPhotoConsent;
+			if (account === null) {
+				return context.skip('The target has no account of a tenant without the consent');
+			}
+			const { adapter } = current();
+			const kept = await fetchKeptLink(current(), links, account);
+
+			expect(await adapter.refreshPhotoAccess(kept.link, kept.refreshToken)).toEqual({
 				ok: false,
 				failure: 'UNSUPPORTED'
 			});
