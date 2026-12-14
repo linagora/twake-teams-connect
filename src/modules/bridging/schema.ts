@@ -14,7 +14,14 @@ export const portalRooms = pgTable('portal_rooms', {
 	// once the internal user wrote there (#98); null while a room a message of that history opened
 	// waits for the rest of it. A room inserted without it, as by a bridge of the build before, has
 	// none to post.
-	historyImportedAt: timestamp('history_imported_at', { withTimezone: true }).defaultNow()
+	historyImportedAt: timestamp('history_imported_at', { withTimezone: true }).defaultNow(),
+	// When the room's opening notice settled: the bridge bot posted it, met a refusal for good, or
+	// stopped, as once the internal user wrote there first (#11); null while the room waits for it. A
+	// room inserted without it, as by a bridge of the build before, gets none, since it would come
+	// after the room's messages.
+	openingNoticeSettledAt: timestamp('opening_notice_settled_at', {
+		withTimezone: true
+	}).defaultNow()
 });
 
 export const MESSAGE_DIRECTIONS = ['teams_to_matrix', 'matrix_to_teams'] as const;

@@ -1,9 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { askBot, hideIssuedTokens, linkAccount } from './harness/linking.js';
+import { askBot, hideIssuedTokens } from './harness/linking.js';
 import { parseLogLines } from './harness/log-guard.js';
-import type { RoomMember } from './harness/matrix-user.js';
+import { OPENING_NOTICE, type RoomMember } from './harness/matrix-user.js';
 import { fetchMetric } from './harness/metrics.js';
 import {
 	addTeamsUser,
@@ -13,12 +13,7 @@ import {
 } from './harness/portal-rooms.js';
 import type { ChatMessage } from './harness/simulator.js';
 import { useStack, type Stack } from './harness/stack.js';
-import {
-	addPartnerGuest,
-	waitForLinkCatchUp,
-	waitForSubscription,
-	type LinkedGuest
-} from './harness/subscriptions.js';
+import { addPartnerGuest, linkAddedGuest } from './harness/subscriptions.js';
 import { waitForValue } from './harness/wait.js';
 
 const HISTORY_METRIC = 'teams_connect_history_messages_total';
@@ -28,15 +23,6 @@ const GIF_IMAGE = {
 	contentType: 'image/gif',
 	bytes: Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', 'base64')
 };
-
-// The link of the guest account, once its first subscription's catch-up read its chats: what the
-// chats held before then reaches Matrix only as their history.
-async function linkGuest(stack: Stack, guest: Omit<LinkedGuest, 'roomId'>): Promise<LinkedGuest> {
-	const roomId = await linkAccount(stack, guest.user, stack.teams.partner.name);
-	await waitForSubscription(stack, guest.teamsUserId);
-	await waitForLinkCatchUp(stack, guest.teamsUserId);
-	return { ...guest, roomId };
-}
 
 // When Teams created each of the chat's messages, by id, in milliseconds.
 async function fetchTeamsTimes(stack: Stack, chatId: string): Promise<Map<string, number>> {
@@ -81,7 +67,7 @@ describe('the history a portal room opens with', () => {
 		const removed = await stack().simulator.postMessage(chat.id, hugo.id, '<p>Retiré</p>');
 		await stack().simulator.deleteMessage(chat.id, removed.messageId);
 		const second = await stack().simulator.postMessage(chat.id, hugo.id, `<p>${earlier[1]}</p>`);
-		const guest = await linkGuest(stack(), unlinked);
+		const guest = await linkAddedGuest(stack(), unlinked);
 		const { metricsUrl } = stack().bridge;
 		const relayedBefore =
 			(await fetchMetric(metricsUrl, HISTORY_METRIC, { outcome: 'relayed' })) ?? 0;
@@ -118,15 +104,15 @@ describe('the history a portal room opens with', () => {
 		);
 		const asked = await stack().simulator.postMessage(chat.id, ines.id, '<p>Une question</p>');
 		await stack().simulator.postReply(chat.id, jules.id, [asked.messageId], '<p>La réponse</p>');
-		const guest = await linkGuest(stack(), unlinked);
+		const guest = await linkAddedGuest(stack(), unlinked);
 
 		await stack().simulator.postMessage(chat.id, ines.id, '<p>Merci</p>');
 		const invite = await waitForInvite(guest);
 		await guest.user.matrix.joinRoom(invite.roomId);
 		const messages = await waitForValue(async () => {
 			const listed = await guest.user.matrix.fetchRoomMessages(invite.roomId);
-			return listed.length >= 3 ? listed : null;
-		}, 'three messages in the group portal room');
+			return listed.length >= 4 ? listed : null;
+		}, 'four messages in the group portal room');
 		const members = await guest.user.matrix.fetchMembers(invite.roomId);
 		const replies = await guest.user.matrix.fetchMessageContents(
 			invite.roomId,
@@ -134,12 +120,13 @@ describe('the history a portal room opens with', () => {
 		);
 
 		expect(messages.map(({ sender, body }) => [sender, body])).toEqual([
+			[stack().botUserId, OPENING_NOTICE],
 			[findGhostId(members, ines.displayName), 'Une question'],
 			[findGhostId(members, jules.displayName), 'La réponse'],
 			[findGhostId(members, ines.displayName), 'Merci']
 		]);
 		expect(replies[0]?.content['m.relates_to']).toEqual({
-			'm.in_reply_to': { event_id: messages[0]?.eventId }
+			'm.in_reply_to': { event_id: messages[1]?.eventId }
 		});
 	});
 
@@ -148,7 +135,7 @@ describe('the history a portal room opens with', () => {
 		const karl = await addTeamsUser(stack(), 'Karl');
 		const chat = await stack().simulator.createChat('oneOnOne', [karl.id, unlinked.teamsUserId]);
 		await stack().simulator.postMessage(chat.id, karl.id, '<p>Avant</p>');
-		const guest = await linkGuest(stack(), unlinked);
+		const guest = await linkAddedGuest(stack(), unlinked);
 		await stack().simulator.scriptFaults('listRecentMessages', [
 			{ kind: 'rate_limited', retryAfterSeconds: 1 }
 		]);
@@ -175,7 +162,7 @@ describe('the history a portal room opens with', () => {
 		const lou = await stack().simulator.addUser(partner.id, email, 'Member', [], louName);
 		const chat = await stack().simulator.createChat('oneOnOne', [lou, unlinked.teamsUserId]);
 		await stack().simulator.postMessage(chat.id, lou, '<p>Ancien</p>');
-		const guest = await linkGuest(stack(), unlinked);
+		const guest = await linkAddedGuest(stack(), unlinked);
 
 		await askBot(stack(), guest.user, guest.roomId, `chat ${email}`);
 		const room = await joinPortalRoom(guest);
@@ -192,7 +179,7 @@ describe('the history a portal room opens with', () => {
 		const chat = await stack().simulator.createChat('oneOnOne', [lise.id, unlinked.teamsUserId]);
 		await stack().simulator.postMessage(chat.id, lise.id, '<p>Premier</p>');
 		await stack().simulator.postMessage(chat.id, lise.id, '<p>Photo</p>', [GIF_IMAGE]);
-		const guest = await linkGuest(stack(), unlinked);
+		const guest = await linkAddedGuest(stack(), unlinked);
 		await stack().simulator.scriptFaults('readImage', [
 			{ kind: 'rate_limited', retryAfterSeconds: 1 }
 		]);
@@ -216,7 +203,7 @@ describe('the history a portal room opens with', () => {
 		const chat = await stack().simulator.createChat('oneOnOne', [marc.id, unlinked.teamsUserId]);
 		await stack().simulator.postMessage(chat.id, marc.id, '<p>Premier</p>');
 		await stack().simulator.postMessage(chat.id, marc.id, '<p>Photo</p>', [GIF_IMAGE]);
-		const guest = await linkGuest(stack(), unlinked);
+		const guest = await linkAddedGuest(stack(), unlinked);
 		await stack().simulator.scriptFaults('readImage', [
 			{ kind: 'rate_limited', retryAfterSeconds: 4 }
 		]);
@@ -229,6 +216,7 @@ describe('the history a portal room opens with', () => {
 		const messages = await guest.user.matrix.fetchRoomMessages(room.roomId);
 
 		expect(messages.map(({ eventId, body }) => (eventId === answer ? 'answer' : body))).toEqual([
+			OPENING_NOTICE,
 			'Premier',
 			'answer',
 			'Maintenant'
@@ -243,7 +231,7 @@ describe('the history a portal room opens with', () => {
 		for (const text of earlier) {
 			await stack().simulator.postMessage(chat.id, nino.id, `<p>${text}</p>`);
 		}
-		const guest = await linkGuest(stack(), unlinked);
+		const guest = await linkAddedGuest(stack(), unlinked);
 
 		await stack().simulator.postMessage(chat.id, nino.id, '<p>Maintenant</p>');
 		const room = await joinPortalRoom(guest);

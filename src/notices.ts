@@ -95,7 +95,9 @@ const noticeSchema = z.discriminatedUnion('kind', [
 	z.object({ kind: z.literal('deletionNotSent') }),
 	z.object({ kind: z.literal('messageNotSent') }),
 	// In reply to a Teams message whose writer edited it in a way the portal room cannot show (#11).
-	z.object({ kind: z.literal('editNotShown') })
+	z.object({ kind: z.literal('editNotShown') }),
+	// A portal room's first message, before its history: what does not cross (#11).
+	z.object({ kind: z.literal('openingNotice') })
 ]);
 
 export type Notice = z.infer<typeof noticeSchema>;
@@ -214,6 +216,8 @@ export function renderNotice(notice: Notice | ContentNotice): string {
 			return 'Ce message n’a pas été envoyé dans Teams : la passerelle n’y transmet pas ce type de message.';
 		case 'editNotShown':
 			return 'Ce message a été modifié dans Teams, mais la modification ne peut pas être affichée ici : ouvrez Teams pour la voir.';
+		case 'openingNotice':
+			return 'Ce salon est relié à une discussion Microsoft Teams. Ne passent pas d’un côté à l’autre : la mise en forme du texte, les anciens messages de la discussion Teams, les modifications et suppressions faites ici, les sondages, autocollants et localisations, ni les cartes et autres éléments propres à Teams.';
 	}
 }
 

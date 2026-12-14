@@ -148,6 +148,13 @@
       "when": 1797198241365,
       "tag": "0020_portal_room_history",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1797257894396,
+      "tag": "0021_portal_room_opening_notice",
+      "breakpoints": true
     }
   ]
 }
