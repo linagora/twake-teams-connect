@@ -105,9 +105,14 @@ const annotation = z.object({
 	sender: z.string(),
 	content: z.object({ 'm.relates_to': z.object({ key: z.string() }) })
 });
-// A member event's content: its display name, and the other keys a change of name keeps.
+// A member event's content: its display name and avatar, and the other keys a change of either
+// keeps.
 const memberContent = z
-	.object({ membership: z.string(), displayname: z.string().nullish() })
+	.object({
+		membership: z.string(),
+		displayname: z.string().nullish(),
+		avatar_url: z.string().nullish()
+	})
 	.loose();
 
 type MemberContent = z.infer<typeof memberContent>;
@@ -166,6 +171,13 @@ export interface HomeserverGateway {
 		ghostUserId: string,
 		roomId: string,
 		displayName: string
+	): Promise<HomeserverCallResult>;
+	// Gives the ghost the avatar in the room, through its member event there, as its name: an mxc URI
+	// of content the ghost uploaded, or null to take the avatar away.
+	ensureGhostRoomAvatar(
+		ghostUserId: string,
+		roomId: string,
+		avatarUrl: string | null
 	): Promise<HomeserverCallResult>;
 	// A direct chat the ghost creates and names, inviting the user; its room id.
 	createDirectRoom(
@@ -352,6 +364,25 @@ export function makeHomeserverGateway(config: Config): HomeserverGateway {
 	let botRegistered = false;
 
 	const room = (roomId: string): string => `/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}`;
+	// The ghost's member event in the room, with the key set to the value, or left out for null,
+	// unless the event shows it so already. The membership read is written back: the homeserver
+	// takes another one as a join or a leave.
+	const ensureGhostMember = async (
+		ghostUserId: string,
+		roomId: string,
+		key: 'displayname' | 'avatar_url',
+		value: string | null
+	): Promise<HomeserverCallResult> => {
+		const path = `${room(roomId)}/state/m.room.member/${encodeURIComponent(ghostUserId)}`;
+		const member = await requestParsed(
+			{ method: 'GET', path, body: null, ghostUserId },
+			memberContent
+		);
+		if (!member.ok) return member;
+		if ((member.value[key] ?? null) === value) return { ok: true };
+		const { [key]: _replaced, ...others } = member.value;
+		return call('PUT', path, value === null ? others : { ...others, [key]: value }, ghostUserId);
+	};
 	// An application service gives an event a time of its own with the ts parameter, which sets its
 	// origin_server_ts on a send, since the specification's v1.3, and which Synapse reads only from an
 	// application service (docs/research/2026-12-07-beyond-plain-text.md, C.2).
@@ -397,17 +428,10 @@ export function makeHomeserverGateway(config: Config): HomeserverGateway {
 			botRegistered = registered.ok;
 			return registered;
 		},
-		ensureGhostRoomName: async (ghostUserId, roomId, displayName) => {
-			const path = `${room(roomId)}/state/m.room.member/${encodeURIComponent(ghostUserId)}`;
-			const member = await requestParsed(
-				{ method: 'GET', path, body: null, ghostUserId },
-				memberContent
-			);
-			if (!member.ok) return member;
-			if (member.value.displayname === displayName) return { ok: true };
-			// The membership read is written back: the homeserver takes another one as a join or a leave.
-			return call('PUT', path, { ...member.value, displayname: displayName }, ghostUserId);
-		},
+		ensureGhostRoomName: (ghostUserId, roomId, displayName) =>
+			ensureGhostMember(ghostUserId, roomId, 'displayname', displayName),
+		ensureGhostRoomAvatar: (ghostUserId, roomId, avatarUrl) =>
+			ensureGhostMember(ghostUserId, roomId, 'avatar_url', avatarUrl),
 		createDirectRoom: (ghostUserId, inviteeUserId, name) =>
 			requestParsed(
 				{

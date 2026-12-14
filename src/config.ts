@@ -178,6 +178,15 @@ const bridgeSchema = z
 				.min(1)
 				.default(24 * 60 * 60)
 		),
+		// A day by default (decisions, 2026-12-14): a ghost's photo serves that long before the bridge
+		// reads it again. Shorter serves tests.
+		PHOTO_REREAD_SECONDS: setting(
+			z.coerce
+				.number()
+				.int()
+				.min(1)
+				.default(24 * 60 * 60)
+		),
 		WORKER_STUCK_SECONDS: setting(z.coerce.number().int().min(1).default(120)),
 		TEAMS_RETRY_ATTEMPTS: setting(z.coerce.number().int().min(1).max(100).default(8)),
 		TEAMS_RETRY_SECONDS: setting(z.coerce.number().int().min(1).default(600))
@@ -282,6 +291,8 @@ export interface Config extends RegistrationSettings {
 	readonly retries: RetrySettings;
 	// How long after its cursor each link's chats are read again, whatever the notifications.
 	readonly reconciliationMs: number;
+	// How long a ghost's photo serves before the bridge reads it again.
+	readonly photoRereadMs: number;
 	// How long a pass of a worker may run before live turns false.
 	readonly workerStuckMs: number;
 	readonly tenants: Tenants;
@@ -348,6 +359,7 @@ export function loadConfig(env: NodeJS.ProcessEnv): SettingsResult<Config> {
 				maxMs: values.TEAMS_RETRY_SECONDS * 1_000
 			},
 			reconciliationMs: values.RECONCILIATION_SECONDS * 1_000,
+			photoRereadMs: values.PHOTO_REREAD_SECONDS * 1_000,
 			workerStuckMs: values.WORKER_STUCK_SECONDS * 1_000,
 			tenants: directory.data.tenants,
 			allowlist: directory.data.allowlist

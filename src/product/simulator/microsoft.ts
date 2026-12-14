@@ -232,6 +232,13 @@ export class SimulatedMicrosoft {
 		return true;
 	}
 
+	// A user removes their profile photo.
+	removePhoto(userId: string): boolean {
+		if (this.findUserById(userId) === null) return false;
+		this.#photos.delete(userId);
+		return true;
+	}
+
 	findPhoto(userId: string): ImageContent | null {
 		return this.#photos.get(userId) ?? null;
 	}

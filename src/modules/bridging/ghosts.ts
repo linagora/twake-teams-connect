@@ -11,6 +11,8 @@ export interface GhostSettings {
 	// The prefix of the bridge's exclusive users namespace.
 	readonly localpartPrefix: string;
 	readonly homeserverName: string;
+	// How long a ghost's photo serves before the bridge reads it again.
+	readonly photoRereadMs: number;
 }
 
 export interface Ghost {
@@ -20,6 +22,18 @@ export interface Ghost {
 	readonly displayName: string;
 }
 
+// The Teams user's profile photo as this process last read it for their ghost: the content the
+// ghost uploaded of it, with the digest of its bytes, or none to show.
+export type GhostPhoto =
+	| { readonly kind: 'shown'; readonly contentUri: string; readonly digest: string }
+	| { readonly kind: 'none' };
+
+// A photo, and when this process read it.
+interface PhotoRead {
+	readonly photo: GhostPhoto;
+	readonly readAt: number;
+}
+
 // A ghost made ready to post, with the homeserver's refusal of its display name when this call
 // met it, and null otherwise.
 export interface EnsuredGhost {
@@ -27,16 +41,21 @@ export interface EnsuredGhost {
 	readonly refusal: HomeserverFailure | null;
 }
 
-// The ghosts this process registered, with the display name it gave or tried to give each, and
-// the name it gave or tried to give each in each portal room. Display names stay out of the
-// database; after a restart, each ghost is registered again, which changes nothing, and its name in
-// a room is read again before it is written.
+// The ghosts this process registered, with the display name it gave or tried to give each, the
+// photo it read for each, and the name and avatar it gave or tried to give each in each portal room.
+// Display names and photos stay out of the database; after a restart, each ghost is registered
+// again, which changes nothing, its photo read again, and its name and avatar in a room read again
+// before they are written.
 export class GhostDirectory {
 	readonly #gateway: HomeserverGateway;
 	readonly #settings: GhostSettings;
 	readonly #displayNames = new Map<string, string>();
+	// The photo read for each ghost, by ghost id.
+	readonly #photos = new Map<string, PhotoRead>();
 	// The ghost's name in each room, keyed by room id and ghost id.
 	readonly #roomNames = new Map<string, string>();
+	// The ghost's avatar in each room, by the same key: null for none.
+	readonly #roomAvatars = new Map<string, string | null>();
 	// The rooms each ghost joined, by the same key.
 	readonly #joined = new Set<string>();
 
@@ -93,9 +112,13 @@ export class GhostDirectory {
 		return joined;
 	}
 
-	// Has the ghost join a room the room's members show it out of, whatever this process saw.
+	// Has the ghost join a room the room's members show it out of, whatever this process saw: its
+	// member event then holds neither its name nor its avatar in the room.
 	async rejoin(ghost: Ghost, roomId: string): Promise<HomeserverCallResult> {
-		this.#joined.delete(makeRoomKey(ghost.userId, roomId));
+		const key = makeRoomKey(ghost.userId, roomId);
+		this.#joined.delete(key);
+		this.#roomNames.delete(key);
+		this.#roomAvatars.delete(key);
 		return this.ensureJoined(ghost, roomId);
 	}
 
@@ -107,8 +130,44 @@ export class GhostDirectory {
 			const key = makeRoomKey(ghostUserId, roomId);
 			this.#joined.delete(key);
 			this.#roomNames.delete(key);
+			this.#roomAvatars.delete(key);
 		}
 		return left;
+	}
+
+	// The photo this process last read for the ghost, or null when it never read one.
+	findPhoto(ghostUserId: string): GhostPhoto | null {
+		return this.#photos.get(ghostUserId)?.photo ?? null;
+	}
+
+	// Whether the ghost's photo is to read, never read or read PHOTO_REREAD_SECONDS ago: the bridge
+	// hears of no change of a Teams user's photo, so it reads the photo again after a while.
+	isPhotoDue(ghostUserId: string): boolean {
+		const read = this.#photos.get(ghostUserId);
+		return read === undefined || Date.now() - read.readAt >= this.#settings.photoRereadMs;
+	}
+
+	// The photo read now for the ghost, which it gives back.
+	rememberPhoto(ghostUserId: string, photo: GhostPhoto): GhostPhoto {
+		this.#photos.set(ghostUserId, { photo, readAt: Date.now() });
+		return photo;
+	}
+
+	// Gives the ghost the avatar in the room, or takes it away for null, as ensureRoomName gives it
+	// its name there. A permanent failure is not remembered, unlike a name's: a ghost whose join
+	// failed answers so until it joins.
+	async ensureRoomAvatar(
+		ghostUserId: string,
+		roomId: string,
+		avatarUrl: string | null
+	): Promise<HomeserverCallResult> {
+		const key = makeRoomKey(ghostUserId, roomId);
+		if (this.#roomAvatars.has(key) && this.#roomAvatars.get(key) === avatarUrl) {
+			return { ok: true };
+		}
+		const shown = await this.#gateway.ensureGhostRoomAvatar(ghostUserId, roomId, avatarUrl);
+		if (shown.ok) this.#roomAvatars.set(key, avatarUrl);
+		return shown;
 	}
 
 	// Gives the ghost its display name in the room, unless this process already did under that

@@ -166,6 +166,7 @@ export interface SimulatedRead {
 		| 'readMessage'
 		| 'readImage'
 		| 'readFile'
+		| 'readUserPhoto'
 		| 'listMembers'
 		| 'listChatsSince'
 		| 'listMessagesModified'
@@ -565,6 +566,7 @@ export class SimulatedChats {
 	// to be out of its directory, 404, which no run checked.
 	async readPhoto(accessToken: string, userId: string): Promise<GraphAnswer<ImageContent>> {
 		await this.#microsoft.waitToAnswer();
+		this.#reads.push({ operation: 'readUserPhoto', chatId: null, messageId: null });
 		const account = this.#microsoft.findAccount(accessToken);
 		if (account === null) return { status: 401 };
 		if (!this.#microsoft.hasPhotoAccess(accessToken)) return { status: 403 };

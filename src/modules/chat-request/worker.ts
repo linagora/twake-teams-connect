@@ -12,6 +12,7 @@ import {
 	type ResolvedIdentity
 } from '../../product/port.js';
 import { withChatLock } from '../bridging/chat-lock.js';
+import { showGhostPhotos } from '../bridging/ghost-photos.js';
 import {
 	ensurePortalRoom,
 	saveHistoryImported,
@@ -174,7 +175,11 @@ async function openChat(
 			'imported',
 			ids
 		);
-		if (ensured.ok) await saveHistoryImported(deps.database.db, chatId);
+		if (!ensured.ok) return ensured;
+		await saveHistoryImported(deps.database.db, chatId);
+		// The ghost shows its Teams user's photo before they write (#168).
+		const source = { linkId: request.linkId, tenantId: access.tenantId, accesses, ids };
+		await showGhostPhotos(deps, source, ensured.roomId, [otherMember]);
 		return ensured;
 	});
 	if (!room.ok) return handleHomeserverFailure(room.failure, room.step, email, ids);
