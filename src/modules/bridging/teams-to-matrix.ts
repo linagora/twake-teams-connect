@@ -50,7 +50,9 @@ import {
 	ensurePortalRoom,
 	fetchPortalRoom,
 	followGroupMembers,
+	HISTORY_PERIOD_MS,
 	isHistoryDue,
+	isPortalRoomOpened,
 	saveHistoryImported,
 	type EnsuredPortalRoom,
 	type HistoryState,
@@ -105,7 +107,9 @@ export const NOTIFICATION_OUTCOMES = [
 	'unsupported',
 	'not_found',
 	'link_ended',
-	'failed'
+	'failed',
+	// A new link's read opened the portal room of a chat active in the last thirty days (#38).
+	'opened'
 ] as const;
 
 export type NotificationOutcome = (typeof NOTIFICATION_OUTCOMES)[number];
@@ -400,10 +404,9 @@ export async function saveHandling(
 	await saveReactionChanges(tx, reactions);
 }
 
-// The history a portal room opens with (#98): the most messages it lists, in the one page the
-// adapter reads, and how far back they go (docs/decisions.md, 2026-12-13).
+// The most messages the history a portal room opens with holds (#98): the one page the adapter
+// reads (docs/decisions.md, 2026-12-13).
 const HISTORY_MESSAGE_COUNT = 20;
-const HISTORY_PERIOD_MS = 30 * 24 * 60 * 60_000;
 
 // A message of the history has no image or file the bridge handled yet.
 const NONE_HANDLED: ReadonlySet<string> = new Set();
@@ -415,8 +418,8 @@ interface HistorySource {
 	readonly access: LinkAccess;
 	readonly chat: ChatMembers;
 	readonly chatId: string;
-	// The history holds the messages created before this moment: the creation of the message that
-	// opens the room.
+	// The history holds the messages created before this moment, and in the thirty days before it:
+	// the creation of the message that opens the room, or the new link's read that asks for the room.
 	readonly listedBefore: Date;
 	readonly mayWait: MayWait;
 	readonly ids: LogIds;
@@ -454,7 +457,7 @@ async function importHistory(
 		await saveHistoryImported(deps.database.db, chatId);
 		return null;
 	}
-	const since = Date.now() - HISTORY_PERIOD_MS;
+	const since = source.listedBefore.getTime() - HISTORY_PERIOD_MS;
 	const messages = listed.value
 		.filter(({ createdAt, isSystemEvent }) => !isSystemEvent && createdAt.getTime() > since)
 		.reverse();
@@ -472,6 +475,72 @@ async function importHistory(
 		'history imported'
 	);
 	return null;
+}
+
+// A chat a new link's read found active in the last thirty days (#38), and when the read stored it.
+export interface RecentChat {
+	readonly linkId: string;
+	readonly chatId: string;
+	readonly receivedAt: Date;
+}
+
+// Opens, under the chat's lock, which the caller holds, the portal room of a chat a new link's read
+// found active in the thirty days before the link (#38), as a Teams message opens one: its opening
+// notice, then the chat's recent messages from before the read, and the room even when none of them
+// crosses, so that the internal user can write first in a chat they had. A chat whose room opened
+// already, as one a notification opened first, gets no second one and no history: a 1:1's room has
+// nothing left to do, and a group's invites the internal users who linked since, as a message would.
+// A retry goes on with what a failure that may pass held back, the rest of the history or the
+// notice, as the retry of a message that opens a room does. A chat the bridging rule leaves out
+// gets no room.
+export async function openRecentChat(
+	deps: TeamsToMatrixDeps,
+	recent: RecentChat,
+	accesses: AccessCache,
+	mayWait: MayWait
+): Promise<Handling> {
+	const { linkId, chatId } = recent;
+	const ids: LogIds = { linkId };
+	const existing = await fetchPortalRoom(deps.database, chatId);
+	if (existing?.chatType === 'oneOnOne' && (await isPortalRoomOpened(deps.database, chatId))) {
+		return makeHandled('duplicate', ids);
+	}
+	const fresh = await fetchCachedAccess(deps, linkId, accesses, ids);
+	if (fresh.kind === 'ended') return makeHandled('link_ended', ids);
+	if (fresh.kind === 'failed') {
+		return handleTeamsFailure(makeFailedCall('refreshAccess', fresh), 'refresh', ids);
+	}
+	const { access } = fresh;
+	const listed = await listChatMembers(deps, linkId, access, chatId, ids);
+	if (!listed.ok) return listed.handling;
+	const { chat } = listed;
+	const bridged = await findBridgedMembers(deps, chat);
+	if (bridged === null) return makeHandled('not_bridged', ids);
+	const source = {
+		linkId,
+		accesses,
+		access,
+		chat,
+		chatId,
+		listedBefore: recent.receivedAt,
+		mayWait,
+		ids
+	};
+	const held = await importHistory(deps, source);
+	if (held !== null) return held;
+	// The room, opened by a message of the history or by none, as when none crosses, gets what it
+	// lacks: its opening notice, by the ghost of one of its Teams users without a link, and a group's
+	// members.
+	const [sender] = bridged.unlinked;
+	const room = await ensurePortalRoomWithPhotos(
+		deps,
+		chatId,
+		{ sender, chat, ...bridged },
+		{ historyState: 'imported', sentAt: null },
+		{ linkId, tenantId: access.tenantId, accesses, ids }
+	);
+	if (!room.ok) return handleHomeserverFailure(room.failure, room.step, ids);
+	return makeHandled(existing === null ? 'opened' : 'duplicate', { ...ids, roomId: room.roomId });
 }
 
 // The chat's members, as the link's access reads them, which records the people the link sees, or

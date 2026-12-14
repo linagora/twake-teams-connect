@@ -1,6 +1,6 @@
 import type { DatabaseTransaction } from '../../infra/db.js';
 import type { ChangeType } from '../../product/port.js';
-import { inbox } from './schema.js';
+import { inbox, RECENT_CHAT_EVENT } from './schema.js';
 
 // Postgres takes at most 65,535 parameters a statement: a chat's changes go in batches.
 const INSERT_BATCH_SIZE = 1_000;
@@ -30,4 +30,22 @@ export async function saveCaughtUpChanges(
 	for (let start = 0; start < entries.length; start += INSERT_BATCH_SIZE) {
 		await tx.insert(inbox).values(entries.slice(start, start + INSERT_BATCH_SIZE));
 	}
+}
+
+// Asks for the portal room of a chat a new link's read found active in the thirty days before the
+// link (#38), with its history: an entry of the chat's notifications, which the inbox worker takes
+// in their order, before those the read stores after it.
+export async function saveRecentChat(
+	tx: DatabaseTransaction,
+	linkId: string,
+	chatId: string
+): Promise<void> {
+	await tx.insert(inbox).values({
+		kind: 'notification',
+		linkId,
+		subscriptionId: null,
+		event: RECENT_CHAT_EVENT,
+		chatId,
+		messageId: null
+	});
 }
