@@ -283,9 +283,20 @@ Run on the development platform, bridge build `91819cc`, with the guest account'
 
 So, in the test tenant, the guest account reads a member's photo with `User.ReadBasic.All` and not with the six scopes: the `403` came from the scopes. A scope the tenant admin consents to while a link exists was missing from the token of a refresh with the six scopes at 08:06 and was in it at 08:08, after a refresh that asked for it by name; the run does not tell whether that request or the two minutes between them put it there. R12's other steps, the photo's sizes and metadata, the most restrictive guest access level and a partner's photo, were not run.
 
+### Result of R14's history step, 2026-12-14
+
+Run on the development platform, bridge build `91819cc`, at the times given in Paris time, during the trial of `docs/test-report.md` of the same day. In Teams on the web, M made three group chats with M2, the first two with an account of another tenant too, which Teams marks as external, wrote three messages in each, then added G and wrote one more; in the second and third chat M chose to include all the chat's history, and in the third M removed the external account before adding G. Graph documents the whole history as a `visibleHistoryStartDateTime` of `0001-01-01T00:00:00Z`, in the example "sharing the whole history of the chat" [S71 | page 2025-07-23 | read 2026-12-14]. A script listed each chat's messages as G, through the bridge's refresh, with `GET /v1.0/chats/{chat-id}/messages?$top=50` and no filter.
+
+- First chat, G added at 08:22:18: the list held two items, G's addition, a `membersAddedEventMessageDetail` whose `visibleHistoryStartDateTime` was `2026-12-14T07:22:18.052Z`, read again alone, and M's next message (request ids `945d76ea-66f6-4e70-8c4a-e1f6eac8c598` and `781308c6-6a5c-4dc1-bdca-ef45b10aef88`).
+- Second chat, G added at 08:31:06 with all the history chosen: the same two items, the addition's `visibleHistoryStartDateTime` being `2026-12-14T07:31:06.124Z` (request id `92fce365-644e-4500-86c5-db5ad1dcdb10`).
+- Third chat, without the external account, G added at 08:39:18 with all the history chosen: the same two items, `visibleHistoryStartDateTime` `2026-12-14T07:39:18.274Z` (request id `f51e4612-2ed1-4b77-a0b0-c20a1042d288`).
+- The system event came with the `messageType` `unknownFutureValue`, the script sending no `Prefer: include-unknown-enum-members`, as in the Lot 0 run (fact 2).
+
+So, in the test tenant, Teams on the web shares no earlier message with a guest account added to a group chat, whatever history its adder chooses and whether or not an external account is in the chat: the guest account's visible history starts at its addition, and the list it reads holds nothing older, as a partner added to a group saw none in the Lot 0 run (E4). The run does not tell whether a member added the same way would get the history. A history the guest account reads, as a chat that holds it before its link gives, and R14's other steps, the paging, the filters, the deleted messages and the throttling, were not run.
+
 ## 11. Sources
 
-All sources read 2026-12-07 by HTTP GET (the archived pages through their archive URL), but S70, read 2026-12-14. Learn and Support 'page' is `updated_at`; `ms.date` and visible dates are given when they differ. Code files are the files of the tag named, saved whole: the Synapse files from the tag's source archive, the Twake Chat files from the tag's raw files, the Dart SDK from its pub.dev archive; the blob URLs below are their addresses on GitHub.
+All sources read 2026-12-07 by HTTP GET (the archived pages through their archive URL), but S70 and S71, read 2026-12-14. Learn and Support 'page' is `updated_at`; `ms.date` and visible dates are given when they differ. Code files are the files of the tag named, saved whole: the Synapse files from the tag's source archive, the Twake Chat files from the tag's raw files, the Dart SDK from its pub.dev archive; the blob URLs below are their addresses on GitHub.
 
 | Id | Kind | Title | URL | Page date | Read |
 |---|---|---|---|---|---|
@@ -359,3 +370,4 @@ All sources read 2026-12-07 by HTTP GET (the archived pages through their archiv
 | S68 | SPEC | Matrix Room Version 12 (v1.19 specification) | https://spec.matrix.org/v1.19/rooms/v12/ | 2026-07-08 (release of v1.19) | 2026-12-07 |
 | S69 | MS | Chat with others in Microsoft Teams (Microsoft Support; the support article on replying to a message redirects here) | https://support.microsoft.com/en-us/teams/chat/chat-with-others-in-microsoft-teams | 2026-09-24 (ms.date 2026-05-28) | 2026-12-07 |
 | S70 | MS | Admin consent on the Microsoft identity platform (read for R12's second step) | https://learn.microsoft.com/en-us/entra/identity-platform/v2-admin-consent | 2026-12-05 | 2026-12-14 |
+| S71 | MS | Add member to a chat (read for R14's history step) | https://learn.microsoft.com/en-us/graph/api/chat-post-members?view=graph-rest-1.0 | 2025-07-23 | 2026-12-14 |
