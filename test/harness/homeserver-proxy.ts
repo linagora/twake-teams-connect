@@ -1,8 +1,10 @@
 import { createServer, request, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { z } from 'zod';
 
 const UPLOAD_PATH = '/_matrix/media/v3/upload';
 const DOWNLOAD_PATH = '/_matrix/client/v1/media/download/';
+const SEND_MESSAGE_PATH = /^\/_matrix\/client\/v3\/rooms\/[^/]+\/send\/m\.room\.message\//u;
 
 // What the bridge's media uploads meet on their way to the homeserver: nothing, the server error a
 // homeserver whose media store fails answers, no answer at all, as from a homeserver that is down,
@@ -13,14 +15,28 @@ export type UploadFault = 'none' | 'server_error' | 'no_answer' | 'stall';
 // until the test releases them, for it to act in between.
 export type DownloadFault = 'none' | 'server_error' | 'no_answer' | 'held';
 
-// Stands between the bridge and the homeserver, passing every request on but the uploads and the
-// downloads a fault befalls. Synapse never calls it: it reaches the bridge directly.
+// What the bridge's message sends meet: nothing, or for the next sends of a message with the body,
+// as many times as given, a server error, or the refusal a homeserver answers for good.
+export type SendFault =
+	| 'none'
+	| {
+			readonly body: string;
+			readonly times: number;
+			readonly answer: 'server_error' | 'forbidden';
+	  };
+
+// Stands between the bridge and the homeserver, passing every request on but the uploads, the
+// downloads and the message sends a fault befalls. Synapse never calls it: it reaches the bridge
+// directly.
 export interface HomeserverProxy {
 	readonly url: string;
 	setUploadFault(fault: UploadFault): void;
 	setDownloadFault(fault: DownloadFault): void;
+	setSendFault(fault: SendFault): void;
 	// The uploads a fault befell so far.
 	countFaultedUploads(): number;
+	// The message sends a fault befell so far.
+	countFaultedSends(): number;
 	countHeldDownloads(): number;
 	// Passes the held downloads on to the homeserver.
 	releaseDownloads(): void;
@@ -32,6 +48,8 @@ export async function startHomeserverProxy(homeserverUrl: string): Promise<Homes
 	let uploadFault: UploadFault = 'none';
 	let downloadFault: DownloadFault = 'none';
 	let faultedUploads = 0;
+	let sendFault: SendFault = 'none';
+	let faultedSends = 0;
 	const heldDownloads: (() => void)[] = [];
 	const findFault = (incoming: IncomingMessage): UploadFault | DownloadFault => {
 		const path = incoming.url ?? '';
@@ -39,14 +57,35 @@ export async function startHomeserverProxy(homeserverUrl: string): Promise<Homes
 		if (incoming.method === 'GET' && path.startsWith(DOWNLOAD_PATH)) return downloadFault;
 		return 'none';
 	};
+	// A message send is read whole, for its body to tell whether the fault befalls it.
+	const passOrFailSend = (incoming: IncomingMessage, outgoing: ServerResponse): void => {
+		const chunks: Buffer[] = [];
+		incoming.on('data', (chunk: Buffer) => chunks.push(chunk));
+		incoming.on('end', () => {
+			const content = Buffer.concat(chunks);
+			if (sendFault !== 'none' && readMessageBody(content) === sendFault.body) {
+				const { answer } = sendFault;
+				sendFault = sendFault.times > 1 ? { ...sendFault, times: sendFault.times - 1 } : 'none';
+				faultedSends += 1;
+				if (answer === 'forbidden') answerForbidden(outgoing);
+				else answerServerError(outgoing);
+				return;
+			}
+			forward(target, incoming, outgoing, content);
+		});
+	};
 	const server = createServer((incoming, outgoing) => {
+		if (incoming.method === 'PUT' && SEND_MESSAGE_PATH.test(incoming.url ?? '')) {
+			passOrFailSend(incoming, outgoing);
+			return;
+		}
 		const fault = findFault(incoming);
 		if (fault === 'none') {
-			forward(target, incoming, outgoing);
+			forward(target, incoming, outgoing, null);
 			return;
 		}
 		if (fault === 'held') {
-			heldDownloads.push(() => forward(target, incoming, outgoing));
+			heldDownloads.push(() => forward(target, incoming, outgoing, null));
 			return;
 		}
 		if (incoming.method === 'POST') faultedUploads += 1;
@@ -57,10 +96,7 @@ export async function startHomeserverProxy(homeserverUrl: string): Promise<Homes
 		incoming.resume();
 		// The request stays open until the bridge gives up on it or the proxy closes.
 		if (fault === 'stall') return;
-		incoming.on('end', () => {
-			outgoing.writeHead(500, { 'content-type': 'application/json' });
-			outgoing.end(JSON.stringify({ errcode: 'M_UNKNOWN', error: 'Internal server error' }));
-		});
+		incoming.on('end', () => answerServerError(outgoing));
 	});
 	await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
 	const { port } = server.address() as AddressInfo;
@@ -72,7 +108,11 @@ export async function startHomeserverProxy(homeserverUrl: string): Promise<Homes
 		setDownloadFault: (next) => {
 			downloadFault = next;
 		},
+		setSendFault: (next) => {
+			sendFault = next;
+		},
 		countFaultedUploads: () => faultedUploads,
+		countFaultedSends: () => faultedSends,
 		countHeldDownloads: () => heldDownloads.length,
 		releaseDownloads: () => {
 			for (const pass of heldDownloads.splice(0)) pass();
@@ -85,7 +125,31 @@ export async function startHomeserverProxy(homeserverUrl: string): Promise<Homes
 	};
 }
 
-function forward(target: URL, incoming: IncomingMessage, outgoing: ServerResponse): void {
+function answerServerError(outgoing: ServerResponse): void {
+	outgoing.writeHead(500, { 'content-type': 'application/json' });
+	outgoing.end(JSON.stringify({ errcode: 'M_UNKNOWN', error: 'Internal server error' }));
+}
+
+function answerForbidden(outgoing: ServerResponse): void {
+	outgoing.writeHead(403, { 'content-type': 'application/json' });
+	outgoing.end(JSON.stringify({ errcode: 'M_FORBIDDEN', error: 'Forbidden' }));
+}
+
+// The body of a message's content, or null for content that holds none.
+function readMessageBody(content: Buffer): string | null {
+	const parsed = messageContent.safeParse(JSON.parse(content.toString('utf8')));
+	return parsed.success ? parsed.data.body : null;
+}
+
+const messageContent = z.object({ body: z.string() });
+
+// Passes the request on, with the body read already, or else as it comes.
+function forward(
+	target: URL,
+	incoming: IncomingMessage,
+	outgoing: ServerResponse,
+	content: Buffer | null
+): void {
 	const upstream = request(
 		{
 			protocol: target.protocol,
@@ -101,5 +165,6 @@ function forward(target: URL, incoming: IncomingMessage, outgoing: ServerRespons
 		}
 	);
 	upstream.on('error', () => outgoing.destroy());
-	incoming.pipe(upstream);
+	if (content === null) incoming.pipe(upstream);
+	else upstream.end(content);
 }
