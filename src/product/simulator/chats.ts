@@ -94,6 +94,8 @@ export interface MessageExtras {
 	readonly quotedMessageIds?: readonly string[];
 	// How many adaptive cards the message attaches, as an app's message does.
 	readonly cards?: number;
+	// When its writer sent it, days before as a test may need, or null for now.
+	readonly createdAt?: Date | null;
 }
 
 // An adaptive card, one of the Bot Framework's attachment types a message may hold (Working with
@@ -211,7 +213,8 @@ export class SimulatedChats {
 	async createChat(
 		chatType: ChatType,
 		memberIds: readonly string[],
-		topic: string | null = null
+		topic: string | null = null,
+		createdAt: Date | null = null
 	): Promise<CreatedChat | null> {
 		if (
 			memberIds.length === 0 ||
@@ -233,7 +236,9 @@ export class SimulatedChats {
 			chat,
 			null,
 			hostNothing(SYSTEM_EVENT_BODY),
-			'membersAddedEventMessageDetail'
+			'membersAddedEventMessageDetail',
+			[],
+			createdAt
 		);
 		return { chat, creation };
 	}
@@ -286,7 +291,13 @@ export class SimulatedChats {
 		chatId: string,
 		senderId: string,
 		html: string,
-		{ images = [], files = [], quotedMessageIds = [], cards = 0 }: MessageExtras = {}
+		{
+			images = [],
+			files = [],
+			quotedMessageIds = [],
+			cards = 0,
+			createdAt = null
+		}: MessageExtras = {}
 	): Promise<PostedMessage | null> {
 		const chat = this.#chats.get(chatId);
 		const sender = this.#microsoft.findUserById(senderId);
@@ -314,7 +325,8 @@ export class SimulatedChats {
 			toSender(sender),
 			(hostChatId, messageId) => hostImages(hostChatId, messageId, body, images),
 			null,
-			[...references, ...attached, ...cardAttachments]
+			[...references, ...attached, ...cardAttachments],
+			createdAt
 		);
 	}
 
@@ -842,10 +854,12 @@ export class SimulatedChats {
 		from: SimulatedSender | null,
 		host: Hosting,
 		eventDetail: string | null,
-		attachments: readonly SimulatedAttachment[] = []
+		attachments: readonly SimulatedAttachment[] = [],
+		createdAt: Date | null = null
 	): Promise<PostedMessage> {
 		this.#lastMessageId = Math.max(Date.now(), this.#lastMessageId + 1);
-		const at = new Date(this.#lastMessageId);
+		// A message sent days before keeps an id of now: ids only tell messages apart.
+		const at = createdAt ?? new Date(this.#lastMessageId);
 		const id = String(this.#lastMessageId);
 		const message = {
 			id,

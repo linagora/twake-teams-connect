@@ -25,10 +25,13 @@ const newUser = z.object({
 	displayName: z.string().min(1).max(256).optional(),
 	lacks: z.array(z.enum(CAPABILITIES)).default([])
 });
+// A chat, or a message, a test dates days back, as one its members wrote in before it links them.
+const sentAt = z.iso.datetime().transform((value) => new Date(value));
 const newChat = z.object({
 	chatType: z.enum(CHAT_TYPES),
 	members: z.array(z.string().min(1)).min(2),
-	topic: z.string().min(1).nullable().default(null)
+	topic: z.string().min(1).nullable().default(null),
+	createdAt: sentAt.nullable().default(null)
 });
 // An image pasted in a message: its bytes in base64, and the size the message shows it at.
 const pastedImage = z.object({
@@ -58,7 +61,8 @@ const newMessage = messageContent
 	.extend({
 		from: z.string().min(1),
 		quotedMessageIds: z.array(z.string().min(1)).max(MAX_QUOTED_MESSAGES).default([]),
-		cards: z.number().int().min(0).max(MAX_CARDS).default(0)
+		cards: z.number().int().min(0).max(MAX_CARDS).default(0),
+		createdAt: sentAt.nullable().default(null)
 	})
 	.refine(
 		({ content, images, files, cards }) =>
@@ -323,8 +327,8 @@ export function makeSimulatorServer(
 	app.post('/_control/chats', async (request, reply) => {
 		const parsed = newChat.safeParse(request.body);
 		if (!parsed.success) return reply.code(400).send({ error: 'Expected a chat type and members' });
-		const { chatType, members, topic } = parsed.data;
-		const created = await chats.createChat(chatType, members, topic);
+		const { chatType, members, topic, createdAt } = parsed.data;
+		const created = await chats.createChat(chatType, members, topic, createdAt);
 		if (created === null) {
 			return reply
 				.code(400)
@@ -340,12 +344,13 @@ export function makeSimulatorServer(
 			if (!parsed.success) {
 				return reply.code(400).send({ error: 'Expected a sender and a content, images or files' });
 			}
-			const { from, content, images, files, quotedMessageIds, cards } = parsed.data;
+			const { from, content, images, files, quotedMessageIds, cards, createdAt } = parsed.data;
 			const posted = await chats.postMessage(request.params.chatId, from, content, {
 				images: toPastedImages(images),
 				files: toAttachedFiles(files),
 				quotedMessageIds,
-				cards
+				cards,
+				createdAt
 			});
 			if (posted === null) {
 				return reply.code(404).send({ error: 'Unknown chat, sender or quoted message' });

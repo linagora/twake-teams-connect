@@ -136,18 +136,35 @@ export class SimulatorControl {
 	}
 
 	// The first member creates the chat, which notifies the system event of its creation. A group
-	// chat may have a topic.
+	// chat may have a topic; a chat created days before is dated then.
 	async createChat(
 		chatType: ChatType,
 		memberIds: readonly string[],
-		topic: string | null = null
+		topic: string | null = null,
+		createdAt: Date | null = null
 	): Promise<CreatedChat> {
 		const response = await this.#send('POST', '/_control/chats', {
 			chatType,
 			members: memberIds,
-			topic
+			topic,
+			createdAt: createdAt?.toISOString() ?? null
 		});
 		return createdChat.parse(await response.json());
+	}
+
+	// A member wrote in the chat days before, as a test may need before it links another member.
+	async postMessageAt(
+		chatId: string,
+		fromId: string,
+		html: string,
+		createdAt: Date
+	): Promise<PostedMessage> {
+		const response = await this.#send(
+			'POST',
+			`/_control/chats/${encodeURIComponent(chatId)}/messages`,
+			{ from: fromId, content: html, createdAt: createdAt.toISOString() }
+		);
+		return postedMessage.parse(await response.json());
 	}
 
 	// A member writes in the chat, in HTML as the Teams client does, pastes the images after it and
