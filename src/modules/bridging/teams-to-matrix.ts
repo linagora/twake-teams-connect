@@ -26,6 +26,7 @@ import { links } from '../link/schema.js';
 import { fetchMembersAndSavePeopleSeen } from '../people-seen/people.js';
 import { makeTeamsCorrelationId } from './correlation.js';
 import type { BridgeBotRooms } from './bot-rooms.js';
+import { showGhostPhotos } from './ghost-photos.js';
 import type { GhostDirectory } from './ghosts.js';
 import {
 	computeDigest,
@@ -263,7 +264,7 @@ export async function bridgeNotifiedMessage(
 	const message = read.value;
 	if (message.isSystemEvent) {
 		return message.isMemberChange
-			? handleMemberChange(deps, notified.linkId, fresh.access, message.chatId, ids)
+			? handleMemberChange(deps, notified.linkId, accesses, fresh.access, message.chatId, ids)
 			: makeHandled('system_event', ids);
 	}
 	const relayedEvents =
@@ -527,10 +528,12 @@ async function importHistoryMessage(
 
 // A system event that reports members added to a group chat or removed from it has the chat's
 // portal room follow its members, read after it with the accesses of the link whose subscription
-// notified it (#16); a chat without a group's portal room has nothing to follow.
+// notified it (#16), each ghost with its Teams user's photo (#168); a chat without a group's portal
+// room has nothing to follow.
 async function handleMemberChange(
 	deps: TeamsToMatrixDeps,
 	linkId: string,
+	accesses: AccessCache,
 	access: LinkAccess,
 	chatId: string,
 	ids: LogIds
@@ -552,6 +555,8 @@ async function handleMemberChange(
 	const roomIds = { ...ids, roomId: room.roomId };
 	const followed = await followGroupMembers(deps, room.roomId, group, roomIds);
 	if (!followed.ok) return handleHomeserverFailure(followed.failure, 'members', roomIds);
+	const source = { linkId, tenantId: access.tenantId, accesses, ids };
+	await showGhostPhotos(deps, source, room.roomId, group.unlinked);
 	return makeHandled('members', { ...roomIds, ...followed.value });
 }
 
@@ -616,6 +621,12 @@ async function relay(
 	if (!room.ok) return handleHomeserverFailure(room.failure, room.step, ids);
 	const ghostUserId = room.ghost.userId;
 	const roomIds = { ...ids, roomId: room.roomId };
+	await showGhostPhotos(
+		deps,
+		{ ...relayed, tenantId: relayed.access.tenantId },
+		room.roomId,
+		chat.chatType === 'group' ? unlinked : [sender]
+	);
 	const images = await uploadImages(deps, { ...relayed, ghostUserId, ids: roomIds });
 	if (images.kind !== 'uploaded') return images;
 	const files = await uploadFiles(deps, { ...relayed, ghostUserId, ids: roomIds });

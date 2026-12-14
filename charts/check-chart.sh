@@ -69,6 +69,8 @@ expect 'unset file URL lifetime' "$(env_value FILE_URL_LIFETIME_SECONDS)" ''
 expect 'file URL lifetime' "$(env_value FILE_URL_LIFETIME_SECONDS --set config.fileUrlLifetimeSeconds=86400)" '"86400"'
 expect 'unset file URLs' "$(env_value FILE_URLS_ENABLED)" ''
 expect 'file URLs off' "$(env_value FILE_URLS_ENABLED --set config.fileUrlsEnabled=false)" '"false"'
+expect 'unset photo reread' "$(env_value PHOTO_REREAD_SECONDS)" ''
+expect 'photo reread' "$(env_value PHOTO_REREAD_SECONDS --set config.photoRereadSeconds=3600)" '"3600"'
 
 # The simulator never runs in a cluster: its control surface hands out tokens.
 expect 'Teams adapter' "$(env_value TEAMS_ADAPTER)" '"graph"'

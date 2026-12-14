@@ -96,6 +96,7 @@ const read = z.object({
 	operation: z.enum([
 		'readMessage',
 		'readImage',
+		'readUserPhoto',
 		'listMembers',
 		'listChatsSince',
 		'listMessagesModified',
@@ -179,11 +180,31 @@ export class SimulatorControl {
 		return postedMessage.parse(await response.json());
 	}
 
-	// The tenant's admin consents to the bridge reading files, or takes the consent back.
+	// The tenant admin consents to the bridge reading files, or takes the consent back.
 	async setFileConsent(tenantId: string, granted: boolean): Promise<void> {
 		await this.#send('PUT', `/_control/tenants/${encodeURIComponent(tenantId)}/file-consent`, {
 			granted
 		});
+	}
+
+	// The tenant admin consents to the bridge reading profile photos, or takes the consent back.
+	async setPhotoConsent(tenantId: string, granted: boolean): Promise<void> {
+		await this.#send('PUT', `/_control/tenants/${encodeURIComponent(tenantId)}/photo-consent`, {
+			granted
+		});
+	}
+
+	// The user is given a profile photo, in place of the one they had.
+	async setPhoto(userId: string, bytes: Uint8Array, contentType: string): Promise<void> {
+		await this.#send('PUT', `/_control/users/${encodeURIComponent(userId)}/photo`, {
+			contentType,
+			base64: Buffer.from(bytes).toString('base64')
+		});
+	}
+
+	// The user removes their profile photo.
+	async removePhoto(userId: string): Promise<void> {
+		await this.#send('DELETE', `/_control/users/${encodeURIComponent(userId)}/photo`, {});
 	}
 
 	// A member replies in the chat with a quote of each of the messages, as the Teams client does,

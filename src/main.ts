@@ -78,7 +78,8 @@ async function start(config: Config, logger: Logger): Promise<void> {
 	});
 	const ghosts = new GhostDirectory(gateway, {
 		localpartPrefix: config.ghostLocalpartPrefix,
-		homeserverName: config.homeserverName
+		homeserverName: config.homeserverName,
+		photoRereadMs: config.photoRereadMs
 	});
 	const botRooms = new BridgeBotRooms(gateway);
 	const bridgingDeps = {

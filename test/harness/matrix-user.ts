@@ -6,7 +6,7 @@ const registeredGhost = z.object({ user_id: z.string() });
 const createdRoom = z.object({ room_id: z.string() });
 const sentEvent = z.object({ event_id: z.string() });
 const uploaded = z.object({ content_uri: z.string() });
-const member = z.object({ membership: z.string() });
+const member = z.object({ membership: z.string(), avatar_url: z.string().nullish() });
 const memberEvents = z.object({
 	chunk: z.array(
 		z.object({
@@ -237,6 +237,13 @@ export class TestMatrixUser {
 		const path = `/rooms/${encodeURIComponent(roomId)}/state/m.room.member/${encodeURIComponent(userId)}`;
 		const content = await this.#request('GET', path, null);
 		return content === null ? null : member.parse(content).membership;
+	}
+
+	// The avatar a member's event in the room gives, or null when it gives none.
+	async fetchAvatarUrl(roomId: string, userId: string): Promise<string | null> {
+		const path = `/rooms/${encodeURIComponent(roomId)}/state/m.room.member/${encodeURIComponent(userId)}`;
+		const content = await this.#request('GET', path, null);
+		return content === null ? null : (member.parse(content).avatar_url ?? null);
 	}
 
 	// The rooms the user is invited to now. Synapse keeps the answer to a sync that does not wait

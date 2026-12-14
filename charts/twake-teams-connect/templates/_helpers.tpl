@@ -45,6 +45,7 @@ Graph: the simulator's control surface, which hands out tokens, would answer any
   "SUBSCRIPTION_LIFETIME_SECONDS" $config.subscriptionLifetimeSeconds
   "SUBSCRIPTION_RENEWAL_SECONDS" $config.subscriptionRenewalSeconds
   "RECONCILIATION_SECONDS" $config.reconciliationSeconds
+  "PHOTO_REREAD_SECONDS" $config.photoRereadSeconds
   "WORKER_STUCK_SECONDS" $config.workerStuckSeconds
   "TEAMS_RETRY_ATTEMPTS" $config.teamsRetryAttempts
   "TEAMS_RETRY_SECONDS" $config.teamsRetrySeconds

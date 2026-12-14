@@ -64,7 +64,8 @@ const newMessage = messageContent
 		({ content, images, files, cards }) =>
 			content !== '' || images.length > 0 || files.length > 0 || cards > 0
 	);
-const fileConsent = z.object({ granted: z.boolean() });
+const consent = z.object({ granted: z.boolean() });
+const profilePhoto = z.object({ contentType: z.string().min(1), base64: z.base64() });
 
 type PastedImageInput = z.infer<typeof pastedImage>;
 
@@ -181,14 +182,51 @@ export function makeSimulatorServer(
 		}
 	);
 
-	// The tenant's admin consents to the bridge reading files, or takes the consent back.
-	app.put<{ Params: { tenantId: string } }>(
-		'/_control/tenants/:tenantId/file-consent',
+	// The tenant admin consents to the bridge reading files, or to it reading profile photos, or
+	// takes the consent back.
+	const consents = {
+		'file-consent': (tenantId: string, isGranted: boolean) =>
+			microsoft.setFileConsent(tenantId, isGranted),
+		'photo-consent': (tenantId: string, isGranted: boolean) =>
+			microsoft.setPhotoConsent(tenantId, isGranted)
+	};
+	for (const [path, setConsent] of Object.entries(consents)) {
+		app.put<{ Params: { tenantId: string } }>(
+			`/_control/tenants/:tenantId/${path}`,
+			async (request, reply) => {
+				const parsed = consent.safeParse(request.body);
+				if (!parsed.success) {
+					return reply.code(400).send({ error: 'Expected whether it is granted' });
+				}
+				if (!setConsent(request.params.tenantId, parsed.data.granted)) {
+					return reply.code(404).send({ error: 'Unknown tenant' });
+				}
+				return reply.code(204).send();
+			}
+		);
+	}
+
+	// A user is given a profile photo, in place of the one they had, or removes theirs.
+	app.put<{ Params: { userId: string } }>(
+		'/_control/users/:userId/photo',
 		async (request, reply) => {
-			const parsed = fileConsent.safeParse(request.body);
-			if (!parsed.success) return reply.code(400).send({ error: 'Expected whether it is granted' });
-			if (!microsoft.setFileConsent(request.params.tenantId, parsed.data.granted)) {
-				return reply.code(404).send({ error: 'Unknown tenant' });
+			const parsed = profilePhoto.safeParse(request.body);
+			if (!parsed.success) {
+				return reply.code(400).send({ error: 'Expected a type and base64 bytes' });
+			}
+			const { contentType, base64 } = parsed.data;
+			const bytes = Buffer.from(base64, 'base64');
+			if (!microsoft.setPhoto(request.params.userId, { bytes, contentType })) {
+				return reply.code(404).send({ error: 'Unknown user' });
+			}
+			return reply.code(204).send();
+		}
+	);
+	app.delete<{ Params: { userId: string } }>(
+		'/_control/users/:userId/photo',
+		async (request, reply) => {
+			if (!microsoft.removePhoto(request.params.userId)) {
+				return reply.code(404).send({ error: 'Unknown user' });
 			}
 			return reply.code(204).send();
 		}

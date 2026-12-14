@@ -48,14 +48,16 @@ export function getLinkCredentials(link: typeof links.$inferSelect): LinkCredent
 	};
 }
 
-// Which access of a link: the one to its chats, or the one to the files their messages attach,
-// which a refresh asks for apart (decisions, 2026-12-12).
-export type AccessKind = 'chats' | 'files';
+// Which access of a link: the one to its chats, the one to the files their messages attach, or the
+// one to the Teams users' profile photos, the last two of which a refresh asks for apart (decisions,
+// 2026-12-12 and 2026-12-14).
+export type AccessKind = 'chats' | 'files' | 'photos';
 
 // The TeamsAdapter operation that refreshes each access, which names it in the metrics too.
 export const ACCESS_REFRESHES = {
 	chats: 'refreshAccess',
-	files: 'refreshFileAccess'
+	files: 'refreshFileAccess',
+	photos: 'refreshPhotoAccess'
 } as const satisfies Record<AccessKind, keyof TeamsAdapter>;
 
 // A new access token for the link. Entra replaces the refresh token on every use: the caller
