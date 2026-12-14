@@ -28,6 +28,7 @@ export function makeLinkBreakingAdapter(adapter: TeamsAdapter, deps: LinkBreakDe
 		// A refused refresh breaks the link where the bridge refreshes it (access.ts).
 		refreshAccess: (link, refreshToken) => adapter.refreshAccess(link, refreshToken),
 		refreshFileAccess: (link, refreshToken) => adapter.refreshFileAccess(link, refreshToken),
+		refreshPhotoAccess: (link, refreshToken) => adapter.refreshPhotoAccess(link, refreshToken),
 		listCapabilities: (link) => adapter.listCapabilities(link),
 		resolveIdentity: (link, email) => adapter.resolveIdentity(link, email),
 		createChat: (access, ...rest) =>
@@ -68,6 +69,8 @@ export function makeLinkBreakingAdapter(adapter: TeamsAdapter, deps: LinkBreakDe
 			breakLinkIfSignInRequired(access, 'readImage', adapter.readImage(access, ...rest)),
 		readFile: (access, ...rest) =>
 			breakLinkIfSignInRequired(access, 'readFile', adapter.readFile(access, ...rest)),
+		readUserPhoto: (access, ...rest) =>
+			breakLinkIfSignInRequired(access, 'readUserPhoto', adapter.readUserPhoto(access, ...rest)),
 		listMembers: (access, ...rest) =>
 			breakLinkIfSignInRequired(access, 'listMembers', adapter.listMembers(access, ...rest)),
 		listChatsSince: (access, ...rest) =>

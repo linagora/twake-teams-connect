@@ -13,8 +13,8 @@ import {
 	makeReplyCreation,
 	makeSubscriptionCreation,
 	toAdapterFailure,
+	toApartAccessFailure,
 	toChatCreationFailure,
-	toFileAccessFailure,
 	toRefreshFailure,
 	toSendFailure,
 	toSubscriptionCreationFailure,
@@ -23,6 +23,7 @@ import {
 } from '../graph/protocol.js';
 import {
 	FILE_SCOPES,
+	PHOTO_SCOPES,
 	SIGN_IN_SCOPES,
 	isMemberChangeEventDetail,
 	makeAuthorizeUrlAt,
@@ -48,7 +49,6 @@ import type {
 	ChatWithMembers,
 	SimulatedChats,
 	SimulatedFile,
-	SimulatedHostedContent,
 	SimulatedMessage
 } from './chats.js';
 import type { GraphAnswer, SimulatedGraph, SimulatedSubscription } from './graph.js';
@@ -79,16 +79,17 @@ export interface SimulatorAdapterOptions {
 
 type FailureReading = (failure: CallFailure) => AdapterResult<never>;
 
+// The operations that call the token endpoint.
+type TokenOperation = 'connect' | 'refreshAccess' | 'refreshFileAccess' | 'refreshPhotoAccess';
+
+// What an operation reads each error of the token endpoint as.
+type TokenErrorReading = Readonly<Record<TokenError, AdapterFailure>>;
+
 // What a refused token request means, as protocol.ts reads Graph's token endpoint: the link's
 // refresh token no longer serves, a permission lacks consent, Microsoft rejected the bridge's own
-// credentials, or Microsoft was too busy to answer. A refusal of the files access alone breaks no
-// link, and a refused sign-in links nothing.
-const TOKEN_FAILURES: Readonly<
-	Record<
-		'connect' | 'refreshAccess' | 'refreshFileAccess',
-		Readonly<Record<TokenError, AdapterFailure>>
-	>
-> = {
+// credentials, or Microsoft was too busy to answer. A refusal of the files or the photo access
+// alone breaks no link, and a refused sign-in links nothing.
+const TOKEN_FAILURES: Readonly<Record<TokenOperation, TokenErrorReading>> = {
 	connect: {
 		invalid_grant: 'REFUSED',
 		consent_required: 'REFUSED',
@@ -106,17 +107,22 @@ const TOKEN_FAILURES: Readonly<
 		consent_required: 'UNSUPPORTED',
 		invalid_client: 'CREDENTIALS_REJECTED',
 		temporarily_unavailable: 'TRANSIENT'
+	},
+	refreshPhotoAccess: {
+		invalid_grant: 'REFUSED',
+		consent_required: 'UNSUPPORTED',
+		invalid_client: 'CREDENTIALS_REJECTED',
+		temporarily_unavailable: 'TRANSIENT'
 	}
 };
 
 // A fault scripted on a token operation reads as the Graph adapter reads the token endpoint's
 // answers, a 401 included, which concerns the bridge's client there and not a link.
-const TOKEN_FAULT_READINGS: Readonly<
-	Record<'connect' | 'refreshAccess' | 'refreshFileAccess', FailureReading>
-> = {
+const TOKEN_FAULT_READINGS: Readonly<Record<TokenOperation, FailureReading>> = {
 	connect: toTokenFailure,
 	refreshAccess: toRefreshFailure,
-	refreshFileAccess: toFileAccessFailure
+	refreshFileAccess: toApartAccessFailure,
+	refreshPhotoAccess: toApartAccessFailure
 };
 
 // The TeamsAdapter on the simulator: it calls the simulated Microsoft as the Graph adapter calls
@@ -151,7 +157,7 @@ export function makeSimulatorAdapter(options: SimulatorAdapterOptions): TeamsAda
 		return fault?.kind === 'unanswered' ? readFailure({ kind: 'unanswered' }) : result;
 	};
 	const refreshLink = (
-		operation: 'refreshAccess' | 'refreshFileAccess',
+		operation: Exclude<TokenOperation, 'connect'>,
 		scopes: readonly string[],
 		link: LinkedAccount,
 		refreshToken: string
@@ -204,6 +210,8 @@ export function makeSimulatorAdapter(options: SimulatorAdapterOptions): TeamsAda
 			refreshLink('refreshAccess', SIGN_IN_SCOPES, link, refreshToken),
 		refreshFileAccess: (link, refreshToken) =>
 			refreshLink('refreshFileAccess', FILE_SCOPES, link, refreshToken),
+		refreshPhotoAccess: (link, refreshToken) =>
+			refreshLink('refreshPhotoAccess', PHOTO_SCOPES, link, refreshToken),
 		listCapabilities: async (link) => {
 			const capabilities = findCapabilities(link);
 			return capabilities === null
@@ -347,6 +355,10 @@ export function makeSimulatorAdapter(options: SimulatorAdapterOptions): TeamsAda
 			callMicrosoft('readFile', toAdapterFailure, async () =>
 				toFileContent(await chats.readFile(access.accessToken, file.location), maxBytes)
 			),
+		readUserPhoto: (access, user) =>
+			callMicrosoft('readUserPhoto', toAdapterFailure, async () =>
+				toImageContent(await chats.readPhoto(access.accessToken, user.teamsUserId))
+			),
 		listMembers: (access, chatId) =>
 			ifCapable(access, 'listMembers', () =>
 				callMicrosoft('listMembers', toAdapterFailure, async () =>
@@ -482,7 +494,7 @@ function normalizeMessage(message: SimulatedMessage): TeamsMessage {
 	};
 }
 
-function toImageContent(answer: GraphAnswer<SimulatedHostedContent>): AdapterResult<ImageContent> {
+function toImageContent(answer: GraphAnswer<ImageContent>): AdapterResult<ImageContent> {
 	if (!('value' in answer)) return toAdapterFailure(makeStatusFailure(answer.status));
 	const { bytes, contentType } = answer.value;
 	return { ok: true, value: { bytes, contentType } };

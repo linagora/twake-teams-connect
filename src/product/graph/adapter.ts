@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { callSpaced, makeSpacing } from '../../infra/spacing.js';
 import {
 	FILE_SCOPES,
+	PHOTO_SCOPES,
 	SIGN_IN_SCOPES,
 	isChatType,
 	isMemberChangeEventDetail,
@@ -45,8 +46,8 @@ import {
 	makeReplyCreation,
 	makeSubscriptionCreation,
 	toAdapterFailure,
+	toApartAccessFailure,
 	toChatCreationFailure,
-	toFileAccessFailure,
 	toRefreshFailure,
 	toSendFailure,
 	toSubscriptionCreationFailure,
@@ -227,7 +228,13 @@ const ACCESS_REFRESH: TokenRefreshing = {
 const FILE_ACCESS_REFRESH: TokenRefreshing = {
 	operation: 'refreshFileAccess',
 	scopes: FILE_SCOPES,
-	readFailure: toFileAccessFailure
+	readFailure: toApartAccessFailure
+};
+
+const PHOTO_ACCESS_REFRESH: TokenRefreshing = {
+	operation: 'refreshPhotoAccess',
+	scopes: PHOTO_SCOPES,
+	readFailure: toApartAccessFailure
 };
 
 // A refresh of the link's tokens, at the authority of the link's tenant.
@@ -305,6 +312,8 @@ export function makeGraphAdapter(deps: MicrosoftDeps): TeamsAdapter {
 			refreshLinkTokens(deps, ACCESS_REFRESH, link, refreshToken),
 		refreshFileAccess: (link, refreshToken) =>
 			refreshLinkTokens(deps, FILE_ACCESS_REFRESH, link, refreshToken),
+		refreshPhotoAccess: (link, refreshToken) =>
+			refreshLinkTokens(deps, PHOTO_ACCESS_REFRESH, link, refreshToken),
 		listCapabilities: async () => ({ ok: true, value: GRAPH_CAPABILITIES }),
 		resolveIdentity: async (link, email) => ({
 			ok: true,
@@ -471,6 +480,17 @@ export function makeGraphAdapter(deps: MicrosoftDeps): TeamsAdapter {
 			const content = await fetchGraphDownload(deps, 'readFile', access.accessToken, {
 				method: 'GET',
 				path: `${path}/content`
+			});
+			return content.ok ? content : toAdapterFailure(content.failure);
+		},
+		// GET /users/{id}/photo/$value answers the photo's bytes, or 404 for a user without one: "If no
+		// photo exists, the operation returns 404 Not Found." (Get profilePhoto, updated 2025-11-24,
+		// read 2026-12-07: docs/research/2026-12-07-beyond-plain-text.md, A.1). A guest account read a
+		// member's with User.ReadBasic.All, a JPEG (run R12, 2026-12-14).
+		readUserPhoto: async (access, user) => {
+			const content = await fetchGraphContent(deps, 'readUserPhoto', access.accessToken, {
+				method: 'GET',
+				path: `/users/${encodeURIComponent(user.teamsUserId)}/photo/$value`
 			});
 			return content.ok ? content : toAdapterFailure(content.failure);
 		},

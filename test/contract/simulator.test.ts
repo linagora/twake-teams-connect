@@ -7,7 +7,7 @@ import { SimulatedGraph } from '../../src/product/simulator/graph.js';
 import { SimulatedMicrosoft } from '../../src/product/simulator/microsoft.js';
 import { makeToken } from '../harness/bridge-process.js';
 import { startReceiver } from './receiver.js';
-import { describeTeamsAdapterContract } from './teams-adapter.js';
+import { CONTRACT_IMAGE, describeTeamsAdapterContract } from './teams-adapter.js';
 
 describeTeamsAdapterContract('the simulator', async () => {
 	const app = {
@@ -17,11 +17,14 @@ describeTeamsAdapterContract('the simulator', async () => {
 	};
 	const home = { id: randomUUID(), name: 'Contoso' };
 	const partner = { id: randomUUID(), name: 'Fabrikam' };
-	// A tenant whose admin did not consent to the bridge reading files.
-	const withoutFiles = { id: randomUUID(), name: 'Northwind' };
-	const microsoft = new SimulatedMicrosoft(app, [home, partner, withoutFiles]);
+	// A tenant whose tenant admin consented neither to the bridge reading files nor to it reading
+	// photos.
+	const withoutConsents = { id: randomUUID(), name: 'Northwind' };
+	const microsoft = new SimulatedMicrosoft(app, [home, partner, withoutConsents]);
 	microsoft.setFileConsent(home.id, true);
 	microsoft.setFileConsent(partner.id, true);
+	microsoft.setPhotoConsent(home.id, true);
+	microsoft.setPhotoConsent(partner.id, true);
 	const graph = new SimulatedGraph(microsoft);
 	const chats = new SimulatedChats(microsoft, graph);
 	const email = 'alice@contoso.test';
@@ -63,7 +66,7 @@ describeTeamsAdapterContract('the simulator', async () => {
 		displayName: 'Dan',
 		lacks: ['sendMessage']
 	});
-	microsoft.addUser(withoutFiles.id, { email, type: 'Guest', displayName, lacks: [] });
+	microsoft.addUser(withoutConsents.id, { email, type: 'Guest', displayName, lacks: [] });
 	const revocableEmail = 'heidi@contoso.test';
 	const revocable = microsoft.addUser(home.id, {
 		email: revocableEmail,
@@ -72,6 +75,23 @@ describeTeamsAdapterContract('the simulator', async () => {
 		lacks: []
 	});
 	if (revocable === null) throw new Error('The simulator refused the revocable account');
+	// A member of the guest account's tenant, to whom the tenant gave a profile photo.
+	const photographed = microsoft.addUser(partner.id, {
+		email: `${randomUUID()}@fabrikam.test`,
+		type: 'Member',
+		displayName: 'Ivan',
+		lacks: []
+	});
+	if (photographed === null) throw new Error('The simulator refused the photographed member');
+	microsoft.setPhoto(photographed.id, CONTRACT_IMAGE);
+	// A member of the guest account's tenant without a profile photo.
+	const unphotographed = microsoft.addUser(partner.id, {
+		email: `${randomUUID()}@fabrikam.test`,
+		type: 'Member',
+		displayName: 'Judy',
+		lacks: []
+	});
+	if (unphotographed === null) throw new Error('The simulator refused the member without a photo');
 	const makeAdapter = (clientSecret: string): ReturnType<typeof makeSimulatorAdapter> =>
 		makeSimulatorAdapter({
 			microsoft,
@@ -116,7 +136,13 @@ describeTeamsAdapterContract('the simulator', async () => {
 		withoutReceiveEvents: { tenantId: partner.id, email: withoutEvents, type: 'Guest' },
 		withoutListMembers: { tenantId: partner.id, email: withoutMembers, type: 'Guest' },
 		withoutSendMessage: { tenantId: partner.id, email: withoutSending, type: 'Guest' },
-		withoutFileConsent: { tenantId: withoutFiles.id, email, type: 'Guest' },
+		withoutFileConsent: { tenantId: withoutConsents.id, email, type: 'Guest' },
+		withoutPhotoConsent: { tenantId: withoutConsents.id, email, type: 'Guest' },
+		photographed: {
+			user: { tenantId: partner.id, teamsUserId: photographed.id },
+			contentType: CONTRACT_IMAGE.contentType
+		},
+		withoutPhoto: { tenantId: partner.id, teamsUserId: unphotographed.id },
 		revocable: {
 			account: { tenantId: home.id, email: revocableEmail, type: 'Member' },
 			revokeSessions: async () => {

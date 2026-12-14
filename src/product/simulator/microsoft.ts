@@ -5,8 +5,10 @@ import type { MicrosoftClient } from '../../config.js';
 import {
 	FILE_SCOPES,
 	makeCodeChallenge,
+	PHOTO_SCOPES,
 	SIGN_IN_SCOPES,
 	type Capability,
+	type ImageContent,
 	type TeamsAdapter,
 	type TeamsUserType
 } from '../port.js';
@@ -19,6 +21,7 @@ export const CALLING_OPERATIONS = [
 	'connect',
 	'refreshAccess',
 	'refreshFileAccess',
+	'refreshPhotoAccess',
 	'createChat',
 	'sendMessage',
 	'sendImage',
@@ -32,6 +35,7 @@ export const CALLING_OPERATIONS = [
 	'readMessage',
 	'readImage',
 	'readFile',
+	'readUserPhoto',
 	'listMembers',
 	'listChatsSince',
 	'listMessagesModified',
@@ -126,11 +130,14 @@ export interface MicrosoftState {
 	readonly deletedUserIds: ReadonlySet<string>;
 	readonly fileConsents: ReadonlySet<string>;
 	readonly fileAccessTokens: ReadonlySet<string>;
+	readonly photoConsents: ReadonlySet<string>;
+	readonly photoAccessTokens: ReadonlySet<string>;
+	readonly photos: ReadonlyMap<string, ImageContent>;
 }
 
 // Microsoft's identity side as the simulator plays it, in memory: tenants with their members and
-// guest accounts, the sign-in page's decisions, the token endpoint, and the account each access
-// token reads.
+// guest accounts and the users' profile photos, the sign-in page's decisions, the token endpoint,
+// and the account each access token reads.
 export class SimulatedMicrosoft {
 	readonly #app: SimulatedApp;
 	readonly #tenants: ReadonlyMap<string, SimulatedTenant>;
@@ -146,6 +153,12 @@ export class SimulatedMicrosoft {
 	readonly #fileConsents = new Set<string>();
 	// The access tokens that read files.
 	readonly #fileAccessTokens = new Set<string>();
+	// The tenants whose tenant admin consented to PHOTO_SCOPES, which no sign-in asks for either.
+	readonly #photoConsents = new Set<string>();
+	// The access tokens that read profile photos.
+	readonly #photoAccessTokens = new Set<string>();
+	// The users' profile photos, by user id.
+	readonly #photos = new Map<string, ImageContent>();
 	#healthy = true;
 	#delayMs = 0;
 	// Whether the token endpoint rejects the app's own credentials, as when its secret expired.
@@ -202,6 +215,25 @@ export class SimulatedMicrosoft {
 		if (isGranted) this.#fileConsents.add(tenantId);
 		else this.#fileConsents.delete(tenantId);
 		return true;
+	}
+
+	// The tenant admin consents to the bridge reading profile photos, or takes the consent back.
+	setPhotoConsent(tenantId: string, isGranted: boolean): boolean {
+		if (!this.#tenants.has(tenantId)) return false;
+		if (isGranted) this.#photoConsents.add(tenantId);
+		else this.#photoConsents.delete(tenantId);
+		return true;
+	}
+
+	// A user is given a profile photo, in place of the one they had.
+	setPhoto(userId: string, photo: ImageContent): boolean {
+		if (this.findUserById(userId) === null) return false;
+		this.#photos.set(userId, { bytes: photo.bytes, contentType: photo.contentType });
+		return true;
+	}
+
+	findPhoto(userId: string): ImageContent | null {
+		return this.#photos.get(userId) ?? null;
 	}
 
 	addUser(tenantId: string, user: NewUser): SimulatedUser | null {
@@ -315,6 +347,9 @@ export class SimulatedMicrosoft {
 		if (issued.ok && FILE_SCOPES.every((scope) => refresh.scopes.includes(scope))) {
 			this.#fileAccessTokens.add(issued.accessToken);
 		}
+		if (issued.ok && PHOTO_SCOPES.every((scope) => refresh.scopes.includes(scope))) {
+			this.#photoAccessTokens.add(issued.accessToken);
+		}
 		return issued;
 	}
 
@@ -363,6 +398,14 @@ export class SimulatedMicrosoft {
 		return this.#fileAccessTokens.has(accessToken);
 	}
 
+	// Whether the access token came from a refresh that asked for PHOTO_SCOPES. Once one had asked
+	// for User.ReadBasic.All by name, the token of a refresh with the sign-in's scopes carried it too,
+	// and read a photo (run R12, 2026-12-14); the simulator lets only the access asked for it read
+	// photos, the one the bridge reads them with.
+	hasPhotoAccess(accessToken: string): boolean {
+		return this.#photoAccessTokens.has(accessToken);
+	}
+
 	// Every token issued, for tests to hide them as canaries.
 	listIssuedTokens(): string[] {
 		return [...this.#accessTokens.keys(), ...this.#refreshTokens.keys()];
@@ -378,7 +421,10 @@ export class SimulatedMicrosoft {
 			retiredRefreshTokens: this.#retiredRefreshTokens,
 			deletedUserIds: this.#deletedUserIds,
 			fileConsents: this.#fileConsents,
-			fileAccessTokens: this.#fileAccessTokens
+			fileAccessTokens: this.#fileAccessTokens,
+			photoConsents: this.#photoConsents,
+			photoAccessTokens: this.#photoAccessTokens,
+			photos: this.#photos
 		};
 	}
 
@@ -391,15 +437,19 @@ export class SimulatedMicrosoft {
 		replaceMembers(this.#deletedUserIds, state.deletedUserIds);
 		replaceMembers(this.#fileConsents, state.fileConsents);
 		replaceMembers(this.#fileAccessTokens, state.fileAccessTokens);
+		replaceMembers(this.#photoConsents, state.photoConsents);
+		replaceMembers(this.#photoAccessTokens, state.photoAccessTokens);
+		replaceEntries(this.#photos, state.photos);
 	}
 
-	// The sign-in's scopes, which each account consents to as it signs in, and FILE_SCOPES once the
-	// tenant admin consented to them.
+	// The sign-in's scopes, which each account consents to as it signs in, and FILE_SCOPES and
+	// PHOTO_SCOPES once the tenant admin consented to them.
 	#listConsentedScopes(tenantId: string): ReadonlySet<string> {
-		const scopes: readonly string[] = this.#fileConsents.has(tenantId)
-			? [...SIGN_IN_SCOPES, ...FILE_SCOPES]
-			: SIGN_IN_SCOPES;
-		return new Set(scopes);
+		return new Set([
+			...SIGN_IN_SCOPES,
+			...(this.#fileConsents.has(tenantId) ? FILE_SCOPES : []),
+			...(this.#photoConsents.has(tenantId) ? PHOTO_SCOPES : [])
+		]);
 	}
 
 	// The app's own credentials, unless a test made the token endpoint reject them.

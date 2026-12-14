@@ -23,6 +23,13 @@ export const SIGN_IN_SCOPES = [
 // the refresh token to serve (run R11, 2026-12-12, with another scope).
 export const FILE_SCOPES = ['Files.Read.All', 'offline_access'] as const;
 
+// The delegated permission the bridge asks for apart, as it does for files, to read the profile
+// photos of the Teams users its ghosts stand for (decisions, 2026-12-14). A guest account read a
+// member's photo with it, and not with the sign-in's scopes alone, which Graph answered 403
+// ForbiddenByPolicy (run R12, 2026-12-13 and 2026-12-14: docs/research/2026-12-07-beyond-plain-text.md,
+// section 10).
+export const PHOTO_SCOPES = ['User.ReadBasic.All', 'offline_access'] as const;
+
 // The operations an adapter may lack for a link. Each answers UNSUPPORTED when it does, never a
 // simulated success.
 export const CAPABILITIES = [
@@ -366,6 +373,12 @@ export interface TeamsAdapter {
 		link: LinkedAccount,
 		refreshToken: string
 	): Promise<AdapterResult<RefreshedAccess>>;
+	// The link's access to the profile photos of the Teams users, which a refresh asks for with
+	// PHOTO_SCOPES, apart, as for files.
+	refreshPhotoAccess(
+		link: LinkedAccount,
+		refreshToken: string
+	): Promise<AdapterResult<RefreshedAccess>>;
 	listCapabilities(link: LinkedAccount): Promise<AdapterResult<readonly Capability[]>>;
 	// resolveIdentity: the Teams user an address names in the link's tenant.
 	resolveIdentity(link: LinkedAccount, email: string): Promise<AdapterResult<ResolvedIdentity>>;
@@ -455,6 +468,11 @@ export interface TeamsAdapter {
 		file: MessageFile,
 		maxBytes: number
 	): Promise<AdapterResult<FileContent>>;
+	// A Teams user's profile photo, read with the access refreshPhotoAccess gave. NOT_FOUND for a
+	// Teams user without one, which Graph answered 404 ImageNotFound (run R12, 2026-12-14). What
+	// Graph answers for a Teams user out of the link account's directory, as a partner of another
+	// tenant, no run checked: the caller takes any failure for a photo it cannot show.
+	readUserPhoto(access: LinkAccess, user: TeamsUser): Promise<AdapterResult<ImageContent>>;
 	listMembers(access: LinkAccess, chatId: string): Promise<AdapterResult<ChatMembers>>;
 	// receiveEvents: the catch-up read, when notifications may have been lost (#8) and when a link
 	// starts (#38). The link's chats, of any type, whose last message came after the date, newest

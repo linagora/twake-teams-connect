@@ -409,12 +409,13 @@ export function toTokenFailure(failure: CallFailure): AdapterResult<never> {
 // note, section 10).
 const CONSENT_MISSING_CODE = 65001;
 
-// A tenant whose tenant admin did not consent to the files access is taken to answer its refresh
-// with that code, which no run has met yet: UNSUPPORTED, so that the bridge shows the files by
-// their names, while the link's refresh token still serves. Any other refusal of the link's is
-// REFUSED: a refusal of the files' scopes alone must not break the link, and the refresh of the
-// access to its chats, which comes first in a pass, tells whether its refresh token still serves.
-export function toFileAccessFailure(failure: CallFailure): AdapterResult<never> {
+// A tenant whose tenant admin did not consent to an access the bridge asks for apart, the files' or
+// the profile photos', is taken to answer its refresh with that code, which no run has met yet for
+// either: UNSUPPORTED, so that the bridge shows the files by their names and the ghosts without a
+// photo, while the link's refresh token still serves. Any other refusal of the link's is REFUSED: a
+// refusal of such scopes alone must not break the link, and the refresh of the access to its
+// chats, which comes first in a pass, tells whether its refresh token still serves.
+export function toApartAccessFailure(failure: CallFailure): AdapterResult<never> {
 	return failure.kind === 'answered' && failure.errorCodes.includes(CONSENT_MISSING_CODE)
 		? { ok: false, failure: 'UNSUPPORTED' }
 		: toTokenFailure(failure);
