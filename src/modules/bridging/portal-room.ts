@@ -179,12 +179,7 @@ async function createGroupPortalRoom(
 		...ghosts.map(({ userId }) => userId)
 	]);
 	if (!created.ok) return { ok: false, step: 'room', failure: created.failure };
-	await deps.database.db.insert(portalRooms).values({
-		teamsChatId: group.chatId,
-		roomId: created.value,
-		chatType: 'group',
-		historyImportedAt: makeHistoryImportedAt(historyState)
-	});
+	await saveNewPortalRoom(deps.database, group.chatId, created.value, 'group', historyState);
 	const roomIds = { ...ids, roomId: created.value };
 	for (const ghost of ghosts) {
 		const joined = await deps.ghosts.ensureJoined(ghost, created.value);
@@ -396,16 +391,24 @@ async function ensureRoom(
 		ghost.displayName
 	);
 	if (created.ok) {
-		await deps.database.db.insert(portalRooms).values({
-			teamsChatId: chatId,
-			roomId: created.value,
-			chatType: 'oneOnOne',
-			historyImportedAt: makeHistoryImportedAt(historyState)
-		});
+		await saveNewPortalRoom(deps.database, chatId, created.value, 'oneOnOne', historyState);
 	}
 	return created;
 }
 
-function makeHistoryImportedAt(historyState: HistoryState): Date | null {
-	return historyState === 'imported' ? new Date() : null;
+// Records the portal room the homeserver just created for the chat, which waits for its history
+// while that is pending.
+async function saveNewPortalRoom(
+	database: DatabaseHandle,
+	teamsChatId: string,
+	roomId: string,
+	chatType: ChatType,
+	historyState: HistoryState
+): Promise<void> {
+	await database.db.insert(portalRooms).values({
+		teamsChatId,
+		roomId,
+		chatType,
+		historyImportedAt: historyState === 'imported' ? new Date() : null
+	});
 }
