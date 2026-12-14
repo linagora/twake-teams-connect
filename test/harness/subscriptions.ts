@@ -37,6 +37,18 @@ export async function addPartnerGuest(
 	return { user, teamsUserId };
 }
 
+// The link of a guest account added before, once its first subscription's catch-up read its chats:
+// what the chats held before then reaches Matrix only as their history.
+export async function linkAddedGuest(
+	stack: Stack,
+	guest: Omit<LinkedGuest, 'roomId'>
+): Promise<LinkedGuest> {
+	const roomId = await linkAccount(stack, guest.user, stack.teams.partner.name);
+	await waitForSubscription(stack, guest.teamsUserId);
+	await waitForLinkCatchUp(stack, guest.teamsUserId);
+	return { ...guest, roomId };
+}
+
 // The simulator's subscription for the Teams account, other than the given one, once the bridge
 // has made it. Its clientState and the validation tokens join the canaries.
 export async function waitForSubscription(
