@@ -666,7 +666,7 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 ## 2026-12-15, [Infra] The bridge renders the double-puppeting registration and needs its token
 
 - Decision: `registration-cli.js double-puppet` writes the double-puppeting registration from the allowlist: id `<APPSERVICE_ID>-double-puppet`, sender `<BOT_LOCALPART>-double-puppet`, no URL, not rate limited, the token `DOUBLE_PUPPET_AS_TOKEN`, a random `hs_token` at each render, and one namespace entry, not exclusive, per Matrix account of the allowlist. The bridge does not start without `DOUBLE_PUPPET_AS_TOKEN`.
-- Decided by: agent (session of 2026-12-15, #7, first slice), to be confirmed by the maintainer
+- Decided by: agent (session of 2026-12-15, #7, first slice), confirmed by the maintainer on 2026-12-15 ("Confirmer"), as the agent recommended
 - Why: Synapse v1.160.0 requires an id and a token that no other registration has, an `hs_token` whatever the URL, and sends nothing to a registration whose `url` is null (read in its source on 2026-12-15); the `hs_token` therefore serves nobody, and nobody keeps it. The accounts are their users' own, which an exclusive namespace would claim. Without the token, the bridge could not post a message in its user's name, which #7 makes the rule for a linked internal user.
 - Scope: the registration CLI, the configuration, the chart's secret settings, the Compose stack and `docs/deploy.md`.
 
@@ -687,6 +687,6 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 ## 2026-12-15, [Architecture] The direct chat is recorded before the join, and once per process
 
 - Decision: for a 1:1's room, the bridge reads the user's `m.direct` account data in their name, adds the room under its ghost, and writes the list back whole, before the join; a refusal for good of that record is logged, `direct chat not recorded`, and the join goes on. The process makes each user's changes of the list one after the other. It reads each room's membership of each linked internal user once, as its ghost or its bridge bot, and joins them only when it shows an invite; it remembers a refusal for good until it stops, and forgets the room when the bridge bot invites the user there again.
-- Decided by: agent (session of 2026-12-15, #7, second slice), to be confirmed by the maintainer
+- Decided by: agent (session of 2026-12-15, #7, second slice), confirmed by the maintainer on 2026-12-15 ("Confirmer"), as the agent recommended
 - Why: a client that sees the join learns the room is direct from the list already there. The specification sets account data whole, with no way to add one room to the list (`PUT /user/{userId}/account_data/{type}`, "Set some account data", the one write of `data/api/client-server/account-data.yaml` at a083d4e, read 2026-12-15): a write by the user's client between the read and the write would be lost, a risk taken for the proof of concept, while the bridge's own two writes for one user no longer race, as the chart runs one process. The join matters more than the record. Reading the membership first leaves alone, without a call bound to fail, a user who left a room that only an invite opens; forgetting it at a new invite joins a user the chat added back.
 - Scope: the opening of portal rooms and the homeserver gateway (#7, second slice).
