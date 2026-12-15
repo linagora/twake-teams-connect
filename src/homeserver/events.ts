@@ -160,7 +160,13 @@ export interface ParsedTransaction {
 	readonly ignored: number;
 }
 
-// Reads the events the bridge acts on; any other event, or a malformed one, is counted and left.
+// The key the bridge sets to true in the content of each event it sends in a linked internal
+// user's name (#7), as the mautrix bridges mark theirs, so that the event, which comes back to it in
+// a transaction as one of the user's, never goes to Teams again.
+export const DOUBLE_PUPPET_MARK = 'com.linagora.twake_teams_connect.double_puppet';
+
+// Reads the events the bridge acts on; any other event, its own marked one included, or a
+// malformed one, is counted and left.
 export function parseTransaction(body: unknown): ParsedTransaction | null {
 	const transaction = transactionSchema.safeParse(body);
 	if (!transaction.success) return null;
@@ -174,6 +180,7 @@ export function parseTransaction(body: unknown): ParsedTransaction | null {
 }
 
 function toInboundEvent(event: RoomEvent): InboundEvent | null {
+	if (event.content[DOUBLE_PUPPET_MARK] === true) return null;
 	const ids: RoomEventIds = {
 		roomId: event.room_id,
 		eventId: event.event_id,

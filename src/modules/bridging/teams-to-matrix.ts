@@ -5,7 +5,8 @@ import {
 	makeFailureIds,
 	type HomeserverFailure,
 	type HomeserverGateway,
-	type ImageMessage
+	type ImageMessage,
+	type Poster
 } from '../../homeserver/gateway.js';
 import type { DatabaseTransaction } from '../../infra/db.js';
 import type { LogIds } from '../../infra/errors.js';
@@ -210,17 +211,17 @@ interface RelayedMessage {
 	readonly ids: LogIds;
 }
 
-// The message whose images the ghost uploads.
+// The message whose images the poster uploads.
 interface ImageSource extends RelayedMessage {
-	readonly ghostUserId: string;
+	readonly poster: Poster;
 }
 
 type LinkRow = typeof links.$inferSelect;
 
-// A chat the bridging rule bridges, with the Teams user whose ghost posts in its portal room: the
+// A chat the bridging rule bridges, with the Teams user whose ghost its portal room opens with: the
 // writer of a message to relay, or one of its Teams users without a link for a room a new link
-// opens (#38); the chat's members, and the links of its internal users, the first of which a 1:1's
-// portal room invites.
+// opens (#38) or a message a linked internal user wrote (#7); the chat's members, and the links of
+// its internal users, the first of which a 1:1's portal room invites.
 interface BridgedChat {
 	readonly sender: ChatMember;
 	readonly chat: ChatMembers;
@@ -228,17 +229,26 @@ interface BridgedChat {
 	readonly recipients: readonly [LinkRow, ...LinkRow[]];
 }
 
+// A chat with a message to relay, and the link of the internal user who wrote it, who posts it under
+// their own Matrix account (#7), or null when a Teams user without a link wrote it, whose ghost posts
+// it.
+interface RelayedChat extends BridgedChat {
+	readonly author: LinkRow | null;
+}
+
 // A message to relay, or why the bridge leaves it.
 type Decision =
 	| { readonly kind: 'skip'; readonly outcome: NotificationOutcome }
-	| ({ readonly kind: 'relay' } & BridgedChat);
+	| ({ readonly kind: 'relay' } & RelayedChat);
 
 // Relays a message a Teams user without a link wrote in a 1:1 or a group chat with linked internal
 // users: the ghost of the Teams user creates a 1:1's portal room once, as a direct chat with the
 // internal user, and the bridge bot a group's (portal-room.ts). The ghost carries the Teams user's
 // name in the room, and posts the message's text as plain text, then each image
 // pasted in it and each file attached to it, the first of them in reply to the event of a message
-// it quotes. The bridge reads only what the notification names, with the accesses of the link whose
+// it quotes. A message a linked internal user wrote in Teams goes the same way under their own
+// Matrix account (#7), in a room the ghost of one of the chat's Teams users without a link opens.
+// The bridge reads only what the notification names, with the accesses of the link whose
 // subscription sent it, or whose catch-up read it.
 //
 // Graph notified a message with a pasted image created, read then with no hosted image in it, then
@@ -284,7 +294,7 @@ export async function bridgeNotifiedMessage(
 			? await fetchRelayedEvents(deps.database, message.chatId, message.id)
 			: null;
 	if (message.deletedAt !== null) {
-		return relayedEvents === null
+		return relayedEvents === null || (await isWrittenByLinkedUser(deps, message))
 			? makeHandled('unsupported', ids)
 			: redactDeletedMessage(deps, message, relayedEvents, ids);
 	}
@@ -302,10 +312,15 @@ export async function bridgeNotifiedMessage(
 	if (decision.kind === 'skip') return makeHandled(decision.outcome, ids);
 	// An edit of a message relayed already shows as a replacement of its text, before the images and
 	// files the message did not show yet, which cross as with any update: whether Teams marks as an
-	// edit the update that brings a pasted image is not known.
+	// edit the update that brings a pasted image is not known. One a linked internal user made waits
+	// for #7's fourth slice, as their deletions do.
 	const { editedAt } = message;
 	const edit =
-		isRelayed && relayedEvents !== null && editedAt !== null && isNewEdit(editedAt, relayedEvents)
+		decision.author === null &&
+		isRelayed &&
+		relayedEvents !== null &&
+		editedAt !== null &&
+		isNewEdit(editedAt, relayedEvents)
 			? await showEdit(deps, message, editedAt, relayedEvents, ids)
 			: null;
 	if (edit !== null && (edit.kind !== 'handled' || edit.outcome === 'failed')) return edit;
@@ -428,7 +443,8 @@ interface HistorySource {
 }
 
 // Posts in a portal room, before the message that opens it, the chat's recent messages, each as a
-// notified message crosses, by its writer's ghost and with its Teams time, oldest first: Synapse
+// notified message crosses, by its writer's ghost, or under a linked internal user's own account
+// (#7), and with its Teams time, oldest first: Synapse
 // adds an event after the room's existing ones whatever its time, so the history goes once, when
 // the room opens (docs/research/2026-12-07-beyond-plain-text.md, C.2). The room records when it
 // went, and a room the chat command opened, where the internal user writes first, has none. A
@@ -648,7 +664,8 @@ async function handleMemberChange(
 }
 
 // A chat is bridged when it has at least one linked internal user and at least one member without
-// a link, a 1:1 or a group (#14). Messages a linked user writes in Teams wait for #7.
+// a link, a 1:1 or a group (#14). A message a Teams user without a link wrote crosses under their
+// ghost, and one a linked internal user wrote in Teams under their own Matrix account (#7).
 async function decide(
 	deps: TeamsToMatrixDeps,
 	message: TeamsMessage,
@@ -656,13 +673,14 @@ async function decide(
 ): Promise<Decision> {
 	const bridged = await findBridgedMembers(deps, chat);
 	if (bridged === null) return { kind: 'skip', outcome: 'not_bridged' };
-	const { sender } = message;
-	const member =
-		sender === null
-			? null
-			: (bridged.unlinked.find((candidate) => isSameTeamsUser(candidate, sender)) ?? null);
-	if (member === null) return { kind: 'skip', outcome: 'unsupported' };
-	return { kind: 'relay', sender: member, chat, ...bridged };
+	const writer = message.sender;
+	if (writer === null) return { kind: 'skip', outcome: 'unsupported' };
+	const member = bridged.unlinked.find((candidate) => isSameTeamsUser(candidate, writer));
+	if (member !== undefined)
+		return { kind: 'relay', sender: member, author: null, chat, ...bridged };
+	const author = bridged.recipients.find((link) => isSameTeamsUser(link, writer));
+	if (author === undefined) return { kind: 'skip', outcome: 'unsupported' };
+	return { kind: 'relay', sender: bridged.unlinked[0], author, chat, ...bridged };
 }
 
 // The members of a chat the bridging rule bridges, one linked internal user at least and one Teams
@@ -732,7 +750,7 @@ async function relay(
 	deps: TeamsToMatrixDeps,
 	relayed: RelayedMessage,
 	text: string,
-	bridged: BridgedChat
+	bridged: RelayedChat
 ): Promise<Handling> {
 	const { message, ids } = relayed;
 	const opening = { historyState: relayed.historyState, sentAt: relayed.sentAt };
@@ -745,11 +763,14 @@ async function relay(
 		photoSource
 	);
 	if (!room.ok) return handleHomeserverFailure(room.failure, room.step, ids);
-	const ghostUserId = room.ghost.userId;
+	const poster: Poster =
+		bridged.author === null
+			? { kind: 'ghost', userId: room.ghost.userId }
+			: { kind: 'internalUser', userId: bridged.author.matrixUserId };
 	const roomIds = { ...ids, roomId: room.roomId };
-	const images = await uploadImages(deps, { ...relayed, ghostUserId, ids: roomIds });
+	const images = await uploadImages(deps, { ...relayed, poster, ids: roomIds });
 	if (images.kind !== 'uploaded') return images;
-	const files = await uploadFiles(deps, { ...relayed, ghostUserId, ids: roomIds });
+	const files = await uploadFiles(deps, { ...relayed, poster, ids: roomIds });
 	if (files.kind !== 'uploaded') return files;
 	// The same Teams message always gets the same transaction ids, from its correlation id: a send
 	// the bridge repeats after a stop then gets the event the homeserver already made
@@ -766,7 +787,7 @@ async function relay(
 	const { sentAt } = relayed;
 	if (text !== '') {
 		const sent = await deps.gateway.sendText(
-			ghostUserId,
+			poster,
 			room.roomId,
 			text,
 			transactionId,
@@ -783,7 +804,7 @@ async function relay(
 		// An image's transaction id holds its key, which a later version of the message keeps.
 		const imageTransactionId = `${transactionId}.image.${uploaded.key}`;
 		const sent = await deps.gateway.sendImage(
-			ghostUserId,
+			poster,
 			room.roomId,
 			uploaded.upload,
 			imageTransactionId,
@@ -810,7 +831,7 @@ async function relay(
 		const fileTransactionId = `${transactionId}.file.${uploaded.key}`;
 		const sent = isShownAsImage(uploaded.upload)
 			? await deps.gateway.sendImage(
-					ghostUserId,
+					poster,
 					room.roomId,
 					{ ...uploaded.upload, width: null, height: null },
 					fileTransactionId,
@@ -818,7 +839,7 @@ async function relay(
 					sentAt
 				)
 			: await deps.gateway.sendFile(
-					ghostUserId,
+					poster,
 					room.roomId,
 					uploaded.upload,
 					fileTransactionId,
@@ -1178,7 +1199,7 @@ async function uploadImages(
 
 async function uploadImage(
 	deps: TeamsToMatrixDeps,
-	{ access, message, ghostUserId, mayWait, ids }: ImageSource,
+	{ access, message, poster, mayWait, ids }: ImageSource,
 	{ index, image }: PendingImage
 ): Promise<ImageUpload> {
 	const imageIds = { ...ids, image: index };
@@ -1197,7 +1218,7 @@ async function uploadImage(
 		deps.logger.warn({ ...imageIds, failure: 'not an image' }, 'image not read');
 		return MISSED;
 	}
-	const upload = await deps.gateway.uploadMedia(ghostUserId, { ...read.value, fileName });
+	const upload = await deps.gateway.uploadMedia(poster, { ...read.value, fileName });
 	if (upload.ok) {
 		return { kind: 'uploaded', image: toImageMessage(image, read.value, upload.value, fileName) };
 	}
@@ -1238,6 +1259,17 @@ function toImageMessage(
 // Whether a Teams user is the account of one of the links.
 function makeIsLinked(linked: readonly LinkRow[]): (user: TeamsUser) => boolean {
 	return (user) => linked.some((link) => isSameTeamsUser(link, user));
+}
+
+// Whether a linked internal user wrote the message, whose events show under their own Matrix account
+// (#7): its deletion in Teams waits for #7's fourth slice, which deletes as them. The bridge's main
+// token cannot act as them, and the ghost of their Teams account is in no 1:1's room.
+async function isWrittenByLinkedUser(
+	deps: TeamsToMatrixDeps,
+	message: TeamsMessage
+): Promise<boolean> {
+	const writer = message.sender;
+	return writer !== null && (await fetchMemberLinks(deps, [writer])).length > 0;
 }
 
 // The links of Teams users, the chat's members or those who reacted, checked on every message.
