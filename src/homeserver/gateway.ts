@@ -345,43 +345,25 @@ export function makeHomeserverGateway(config: Config): HomeserverGateway {
 	});
 	const bot = appservice.botClient;
 	const doublePuppetClient = new MatrixClient(config.homeserverUrl, config.doublePuppetToken);
-	// A call in the internal user's name, with the double-puppeting registration's token. A 401
-	// fails for good: the homeserver then loaded no registration with the token, which only the
-	// bridge admin mends.
+	// A call in the internal user's name, with the double-puppeting registration's token.
 	const callAsUser = async (
 		method: HomeserverRequest['method'],
 		path: string,
 		matrixUserId: string,
 		body: object | null
 	): Promise<HomeserverAnswer> => {
-		const answered = await callWith(
-			doublePuppetClient,
-			method,
-			path,
-			{ user_id: matrixUserId },
-			body
-		);
-		return !answered.ok && answered.failure.status === 401
-			? { ok: false, failure: { ...answered.failure, kind: 'permanent' } }
-			: answered;
+		const answered = await callWith(doublePuppetClient, method, path, matrixUserId, body);
+		return answered.ok ? answered : { ok: false, failure: failAsUser(answered.failure) };
 	};
 
 	// A call that names a ghost is made in the ghost's name, with the application service's token.
-	// The SDK replaces a path's query string with the query it is given: the path's own parameters,
-	// as a page's limit, join the ghost's user_id there.
-	const request = async (homeserverRequest: HomeserverRequest): Promise<HomeserverAnswer> => {
-		const { method, body, ghostUserId } = homeserverRequest;
-		const queryStart = homeserverRequest.path.indexOf('?');
-		const path =
-			queryStart === -1 ? homeserverRequest.path : homeserverRequest.path.slice(0, queryStart);
-		const params: Record<string, string> =
-			queryStart === -1
-				? {}
-				: Object.fromEntries(new URLSearchParams(homeserverRequest.path.slice(queryStart + 1)));
-		if (ghostUserId !== null) params['user_id'] = ghostUserId;
-		const query = Object.keys(params).length === 0 ? null : params;
-		return callWith(bot, method, path, query, body);
-	};
+	const request = async ({
+		method,
+		path,
+		body,
+		ghostUserId
+	}: HomeserverRequest): Promise<HomeserverAnswer> =>
+		callWith(bot, method, path, ghostUserId, body);
 	const call = async (
 		method: HomeserverRequest['method'],
 		path: string,
@@ -793,19 +775,36 @@ function toCallResult(answer: HomeserverAnswer): HomeserverCallResult {
 	return answer.ok ? { ok: true } : answer;
 }
 
+// The failure of a call in an internal user's name, with the double-puppeting registration's
+// token: a 401 fails for good, as the homeserver then loaded no registration with the token, which
+// only the bridge admin mends.
+function failAsUser(failure: HomeserverFailure): HomeserverFailure {
+	return failure.status === 401 ? { ...failure, kind: 'permanent' } : failure;
+}
+
 // A user's direct chats, by the user each is with: their rooms.
 const directChats = z.record(z.string(), z.array(z.string()));
 
 const WHO_AM_I_PATH = '/_matrix/client/v3/account/whoami';
 
-// One call to the homeserver with the client's token: its answer, or its failure classified.
+// One call to the homeserver with the client's token, in the name of the user given, if any: its
+// answer, or its failure classified. The SDK replaces a path's query string with the query it is
+// given: the path's own parameters, as a page's limit or a send's ts, join the user_id there.
 async function callWith(
 	client: MatrixClient,
 	method: HomeserverRequest['method'],
-	path: string,
-	query: Record<string, string> | null,
+	pathWithQuery: string,
+	userId: string | null,
 	body: object | null
 ): Promise<HomeserverAnswer> {
+	const queryStart = pathWithQuery.indexOf('?');
+	const path = queryStart === -1 ? pathWithQuery : pathWithQuery.slice(0, queryStart);
+	const params: Record<string, string> =
+		queryStart === -1
+			? {}
+			: Object.fromEntries(new URLSearchParams(pathWithQuery.slice(queryStart + 1)));
+	if (userId !== null) params['user_id'] = userId;
+	const query = Object.keys(params).length === 0 ? null : params;
 	try {
 		const answer: unknown = await client.doRequest(method, path, query, body, REQUEST_TIMEOUT_MS);
 		return { ok: true, answer };
