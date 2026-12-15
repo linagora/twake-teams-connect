@@ -1,0 +1,88 @@
+import {
+	makeFailureIds,
+	type HomeserverCallResult,
+	type HomeserverGateway
+} from '../../homeserver/gateway.js';
+import type { LogIds } from '../../infra/errors.js';
+import type { Logger } from '../../infra/logger.js';
+import { makeRoomKey } from './ghosts.js';
+
+// A linked internal user whom a portal room invites, to join to it in their name (#7).
+export interface UserToJoin {
+	readonly userId: string;
+	readonly roomId: string;
+	// The ghost of a 1:1's room, which reads the user's membership there and with whom the room joins
+	// their direct chats; null for a group's room, whose bridge bot reads it.
+	readonly ghostUserId: string | null;
+}
+
+// The portal rooms where this process made sure of each linked internal user's membership, an
+// in-memory record that a restart empties: the next message reads the room again. Unlike the
+// bridge bot's rooms, a failure to record a direct chat does not stop the join it comes before,
+// and is logged here, where it is met.
+export class InternalUserRooms {
+	readonly #gateway: HomeserverGateway;
+	readonly #logger: Logger;
+	readonly #ensured = new Set<string>();
+	// Each user's last change of their direct chats: the next one waits for it, so that two rooms
+	// joining them at once do not write the list over each other. The chart runs one process.
+	readonly #directChanges = new Map<string, Promise<HomeserverCallResult>>();
+
+	constructor(gateway: HomeserverGateway, logger: Logger) {
+		this.#gateway = gateway;
+		this.#logger = logger;
+	}
+
+	// The user joins the room in their name when they are invited to it; one who joined, or left or
+	// declined by themselves, stays as they are (#73). A 1:1's room first joins their direct chats,
+	// so that their client shows it as one from the join on. A refusal for good, which every later
+	// attempt would meet, is returned once; a failure that may pass is returned each time, and the
+	// next attempt reads the room again.
+	async ensureJoined(user: UserToJoin, ids: LogIds): Promise<HomeserverCallResult> {
+		const key = makeRoomKey(user.userId, user.roomId);
+		if (this.#ensured.has(key)) return { ok: true };
+		const read = await this.#gateway.fetchMembership(user.ghostUserId, user.roomId, user.userId);
+		if (!read.ok) {
+			if (read.failure.kind === 'permanent') this.#ensured.add(key);
+			return read;
+		}
+		if (read.value !== 'invite') {
+			this.#ensured.add(key);
+			return { ok: true };
+		}
+		if (user.ghostUserId !== null) {
+			const recorded = await this.#ensureDirectRoom(user.userId, user.ghostUserId, user.roomId);
+			if (!recorded.ok && recorded.failure.kind === 'transient') return recorded;
+			if (!recorded.ok) {
+				this.#logger.warn(
+					makeFailureIds(recorded.failure, { ...ids, roomId: user.roomId }),
+					'direct chat not recorded'
+				);
+			}
+		}
+		const joined = await this.#gateway.joinRoomAsUser(user.userId, user.roomId);
+		if (joined.ok || joined.failure.kind === 'permanent') this.#ensured.add(key);
+		return joined;
+	}
+
+	// The room invites the user again, as after the bridge bot removed them: the next message reads
+	// their membership there again.
+	forget(userId: string, roomId: string): void {
+		this.#ensured.delete(makeRoomKey(userId, roomId));
+	}
+
+	async #ensureDirectRoom(
+		userId: string,
+		ghostUserId: string,
+		roomId: string
+	): Promise<HomeserverCallResult> {
+		const previous = this.#directChanges.get(userId) ?? Promise.resolve({ ok: true as const });
+		const change = previous.then(() => this.#gateway.ensureDirectRoom(userId, ghostUserId, roomId));
+		this.#directChanges.set(userId, change);
+		try {
+			return await change;
+		} finally {
+			if (this.#directChanges.get(userId) === change) this.#directChanges.delete(userId);
+		}
+	}
+}

@@ -26,6 +26,7 @@ import { links } from '../link/schema.js';
 import { fetchMembersAndSavePeopleSeen } from '../people-seen/people.js';
 import { makeTeamsCorrelationId } from './correlation.js';
 import type { BridgeBotRooms } from './bot-rooms.js';
+import type { InternalUserRooms } from './internal-user-rooms.js';
 import { showGhostPhotos, showPortalRoomPhoto, type PhotoSource } from './ghost-photos.js';
 import type { GhostDirectory } from './ghosts.js';
 import {
@@ -118,6 +119,7 @@ export interface TeamsToMatrixDeps extends LinkAccessDeps {
 	readonly gateway: HomeserverGateway;
 	readonly ghosts: GhostDirectory;
 	readonly botRooms: BridgeBotRooms;
+	readonly internalUserRooms: InternalUserRooms;
 }
 
 // The message a notification named, and when the notification came.

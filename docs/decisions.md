@@ -669,3 +669,24 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: agent (session of 2026-12-15, #7, first slice), to be confirmed by the maintainer
 - Why: Synapse v1.160.0 requires an id and a token that no other registration has, an `hs_token` whatever the URL, and sends nothing to a registration whose `url` is null (read in its source on 2026-12-15); the `hs_token` therefore serves nobody, and nobody keeps it. The accounts are their users' own, which an exclusive namespace would claim. Without the token, the bridge could not post a message in its user's name, which #7 makes the rule for a linked internal user.
 - Scope: the registration CLI, the configuration, the chart's secret settings, the Compose stack and `docs/deploy.md`.
+
+## 2026-12-15, [Product] Double puppeting's last two slices change places
+
+- Decision: replaces the order of "Double puppeting comes in three slices" (2026-12-15): the second slice joins linked internal users to their portal rooms in their name, and the third posts a message a linked internal user writes in Teams under their own Matrix account, with the check of Synapse's dedup of their resent transaction ids.
+- Decided by: the maintainer, in a session with the agent on 2026-12-15 ("Inverser"), as the agent recommended
+- Why: the homeserver takes a message in a user's name only from a member of the room, and the user is only invited to a room the bridge opens until they accept; the joins serve at once, as the user has no invite left to accept.
+- Scope: #7.
+
+## 2026-12-15, [UX] The bridge joins linked internal users to their portal rooms in their name
+
+- Decision: a linked internal user whom a portal room invites joins it in their name, with the double-puppeting registration's token, before anything is posted there: a 1:1's room, which first joins their direct chats with its ghost, and a group's room, which stays out of them, the one a chat adds them to included. A room opened before, where the user is still only invited, joins them at its next message. A user who joined, or left or declined by themselves, stays as they are, as #73 has it for invites. A refusal for good is logged, `internal user not joined`, and leaves the user invited while the message posts; a failure that may pass holds the message back until a later attempt.
+- Decided by: the maintainer, in a session with the agent on 2026-12-15 ("Entre + m.direct", "Au prochain message", "Poste quand même"), as the agent recommended
+- Why: the user no longer has an invite to accept before they read a chat, and a message the bridge will post in their name (third slice) needs them in the room. The specification asks the invitee's client to record a direct chat in the user's `m.direct` account data (Direct Messaging, matrix-org/matrix-spec `content/client-server-api/modules/dm.md` at a083d4e, read 2026-12-15), which a join in their name does not do: without that record, a client may show the 1:1 as a group's room. Holding a message back for a refusal for good would hold it back for ever.
+- Scope: the opening of portal rooms, the follow-up of a group's members, the homeserver gateway (#7, second slice).
+
+## 2026-12-15, [Architecture] The direct chat is recorded before the join, and once per process
+
+- Decision: for a 1:1's room, the bridge reads the user's `m.direct` account data in their name, adds the room under its ghost, and writes the list back whole, before the join; a refusal for good of that record is logged, `direct chat not recorded`, and the join goes on. The process makes each user's changes of the list one after the other. It reads each room's membership of each linked internal user once, as its ghost or its bridge bot, and joins them only when it shows an invite; it remembers a refusal for good until it stops, and forgets the room when the bridge bot invites the user there again.
+- Decided by: agent (session of 2026-12-15, #7, second slice), to be confirmed by the maintainer
+- Why: a client that sees the join learns the room is direct from the list already there. The specification sets account data whole, with no way to add one room to the list (`PUT /user/{userId}/account_data/{type}`, "Set some account data", the one write of `data/api/client-server/account-data.yaml` at a083d4e, read 2026-12-15): a write by the user's client between the read and the write would be lost, a risk taken for the proof of concept, while the bridge's own two writes for one user no longer race, as the chart runs one process. The join matters more than the record. Reading the membership first leaves alone, without a call bound to fail, a user who left a room that only an invite opens; forgetting it at a new invite joins a user the chat added back.
+- Scope: the opening of portal rooms and the homeserver gateway (#7, second slice).

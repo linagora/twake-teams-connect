@@ -307,6 +307,24 @@ export interface HomeserverGateway {
 	// name, with the double-puppeting registration's token. A refusal fails for good, a 401 too: the
 	// homeserver then loaded no registration with the token, which only the bridge admin mends.
 	fetchDoublePuppetUserId(matrixUserId: string): Promise<HomeserverResult<string>>;
+	// The member's membership in the room, as the ghost given, or the bridge bot for null, reads
+	// it: null when the room holds no member event of theirs.
+	fetchMembership(
+		ghostUserId: string | null,
+		roomId: string,
+		memberUserId: string
+	): Promise<HomeserverResult<string | null>>;
+	// The internal user joins a room they are invited to, in their name, with the double-puppeting
+	// registration's token (#7).
+	joinRoomAsUser(matrixUserId: string, roomId: string): Promise<HomeserverCallResult>;
+	// The room joins the internal user's direct chats with the other user, in their name, unless it
+	// is there already: the list is read, then written whole, the one way the specification gives to
+	// change it (#7).
+	ensureDirectRoom(
+		matrixUserId: string,
+		otherUserId: string,
+		roomId: string
+	): Promise<HomeserverCallResult>;
 }
 
 // A failed call's status and errcode, for the log line of what it failed.
@@ -327,6 +345,26 @@ export function makeHomeserverGateway(config: Config): HomeserverGateway {
 	});
 	const bot = appservice.botClient;
 	const doublePuppetClient = new MatrixClient(config.homeserverUrl, config.doublePuppetToken);
+	// A call in the internal user's name, with the double-puppeting registration's token. A 401
+	// fails for good: the homeserver then loaded no registration with the token, which only the
+	// bridge admin mends.
+	const callAsUser = async (
+		method: HomeserverRequest['method'],
+		path: string,
+		matrixUserId: string,
+		body: object | null
+	): Promise<HomeserverAnswer> => {
+		const answered = await callWith(
+			doublePuppetClient,
+			method,
+			path,
+			{ user_id: matrixUserId },
+			body
+		);
+		return !answered.ok && answered.failure.status === 401
+			? { ok: false, failure: { ...answered.failure, kind: 'permanent' } }
+			: answered;
+	};
 
 	// A call that names a ghost is made in the ghost's name, with the application service's token.
 	// The SDK replaces a path's query string with the query it is given: the path's own parameters,
@@ -350,8 +388,7 @@ export function makeHomeserverGateway(config: Config): HomeserverGateway {
 		body: object | null,
 		ghostUserId: string | null = null
 	): Promise<HomeserverCallResult> => {
-		const result = await request({ method, path, body, ghostUserId });
-		return result.ok ? { ok: true } : result;
+		return toCallResult(await request({ method, path, body, ghostUserId }));
 	};
 	const requestParsed = async <T extends string | EventContent | MemberContent | RoomAvatarContent>(
 		homeserverRequest: HomeserverRequest,
@@ -714,26 +751,50 @@ export function makeHomeserverGateway(config: Config): HomeserverGateway {
 			),
 		isTokenAccepted: async () => (await call('GET', WHO_AM_I_PATH, null)).ok,
 		fetchDoublePuppetUserId: async (matrixUserId) => {
-			const answered = await callWith(
-				doublePuppetClient,
-				'GET',
-				WHO_AM_I_PATH,
-				{ user_id: matrixUserId },
-				null
-			);
-			if (!answered.ok) {
-				const { failure } = answered;
-				return failure.status === 401
-					? { ok: false, failure: { ...failure, kind: 'permanent' } }
-					: answered;
-			}
+			const answered = await callAsUser('GET', WHO_AM_I_PATH, matrixUserId, null);
+			if (!answered.ok) return answered;
 			const parsed = whoAmI.safeParse(answered.answer);
 			return parsed.success
 				? { ok: true, value: parsed.data.user_id }
 				: { ok: false, failure: UNEXPECTED_ANSWER };
+		},
+		fetchMembership: async (ghostUserId, roomId, memberUserId) => {
+			const path = `${room(roomId)}/state/m.room.member/${encodeURIComponent(memberUserId)}`;
+			const member = await requestParsed(
+				{ method: 'GET', path, body: null, ghostUserId },
+				memberContent
+			);
+			if (member.ok) return { ok: true, value: member.value.membership };
+			return member.failure.errcode === 'M_NOT_FOUND' ? { ok: true, value: null } : member;
+		},
+		joinRoomAsUser: async (matrixUserId, roomId) =>
+			toCallResult(await callAsUser('POST', `${room(roomId)}/join`, matrixUserId, {})),
+		ensureDirectRoom: async (matrixUserId, otherUserId, roomId) => {
+			const path = `/_matrix/client/v3/user/${encodeURIComponent(matrixUserId)}/account_data/m.direct`;
+			const read = await callAsUser('GET', path, matrixUserId, null);
+			if (!read.ok && read.failure.errcode !== 'M_NOT_FOUND') return read;
+			const parsed = directChats.safeParse(read.ok ? read.answer : {});
+			if (!parsed.success) return { ok: false, failure: UNEXPECTED_ANSWER };
+			const direct = parsed.data;
+			const rooms = direct[otherUserId] ?? [];
+			if (rooms.includes(roomId)) return { ok: true };
+			return toCallResult(
+				await callAsUser('PUT', path, matrixUserId, {
+					...direct,
+					[otherUserId]: [...rooms, roomId]
+				})
+			);
 		}
 	};
 }
+
+// A call whose answer the caller does not read: its success, or its failure.
+function toCallResult(answer: HomeserverAnswer): HomeserverCallResult {
+	return answer.ok ? { ok: true } : answer;
+}
+
+// A user's direct chats, by the user each is with: their rooms.
+const directChats = z.record(z.string(), z.array(z.string()));
 
 const WHO_AM_I_PATH = '/_matrix/client/v3/account/whoami';
 

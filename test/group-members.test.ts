@@ -161,7 +161,7 @@ describe("a group portal room's members", () => {
 		expect(findMembership(members, unlinker.user.matrix.userId)).toBe('join');
 	});
 
-	it('invite an internal user who links once the portal room holds their Teams account as a ghost, which leaves it, with the next message', async () => {
+	it('bring in an internal user who links once the portal room holds their Teams account as a ghost, which leaves it, with the next message, joined in their name', async () => {
 		const guest = await linkGuestWithSubscription(stack(), 'kai');
 		const late = await addPartnerGuest(stack(), 'lena');
 		const jon = await addTeamsUser(stack(), 'Jon');
@@ -189,12 +189,15 @@ describe("a group portal room's members", () => {
 		const after = await waitForMembers(
 			guest,
 			roomId,
-			(members) => lateGhost !== undefined && findMembership(members, lateGhost.userId) === 'leave',
-			"the ghost of the internal user's account left"
+			(members) =>
+				lateGhost !== undefined &&
+				findMembership(members, lateGhost.userId) === 'leave' &&
+				findMembership(members, late.user.matrix.userId) === 'join',
+			"the ghost of the internal user's account left, and the internal user joined"
 		);
 
 		expect(lateGhost?.membership).toBe('join');
 		expect(invite.roomId).toBe(roomId);
-		expect(findMembership(after, late.user.matrix.userId)).toBe('invite');
+		expect(findMembership(after, late.user.matrix.userId)).toBe('join');
 	});
 });

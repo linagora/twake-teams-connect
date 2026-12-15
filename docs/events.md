@@ -59,8 +59,11 @@ The inbox worker, the send queue and the chat request worker make the ghosts' ca
 | `GET /_matrix/client/v3/rooms/{roomId}/event/{eventId}` | The send queue sends a queued message or reaction: it reads the event again, as the ghost of the chat's other member, who is in the portal room, or as the bridge bot in a group's; once more after it saved a file URL for it, to delete the URL if the event was redacted meanwhile |
 | `GET /_matrix/client/v1/media/download/{serverName}/{mediaId}` | The send queue sends an image of a portal room's event, read up to 3 MB; a file URL opens, its media streamed to the reader. A `404` or `410` ends the file URL's opening with the `404` page, any other failure with the `503` page |
 
-The sign-in pages make one call with the double-puppeting registration's `as_token` (#7):
+The sign-in pages, the inbox worker and the chat request worker make these calls about an internal user's own account (#7). The first, with the main registration's token, as a ghost or the bridge bot; the others with the double-puppeting registration's `as_token`, in the internal user's name, given in `user_id`:
 
 | Call | When |
 | --- | --- |
-| `GET /_matrix/client/v3/account/whoami` with the internal user's id in `user_id` | An internal user opens a sign-in URL: the sign-in opens only if the homeserver answers for that user |
+| `GET /_matrix/client/v3/rooms/{roomId}/state/m.room.member/{userId}`, as the room's ghost in a 1:1, as the bridge bot in a group's room | Before anything is posted in a portal room, once per process for each of its linked internal users, and again after the bot invited one there |
+| `GET /_matrix/client/v3/account/whoami` | An internal user opens a sign-in URL: the sign-in opens only if the homeserver answers for that user |
+| `GET /_matrix/client/v3/user/{userId}/account_data/m.direct`, then `PUT` of the list with the room added under its ghost | The membership read shows an invite to a 1:1's portal room that the list does not hold yet |
+| `POST /_matrix/client/v3/rooms/{roomId}/join` | The membership read shows an invite, in a 1:1's room after the list holds it |
