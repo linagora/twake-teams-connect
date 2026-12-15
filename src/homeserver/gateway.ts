@@ -199,7 +199,7 @@ export interface HomeserverGateway {
 	): Promise<HomeserverIdResult>;
 	// A room the bridge bot creates and names, inviting the users; its room id.
 	createGroupRoom(name: string, inviteeUserIds: readonly string[]): Promise<HomeserverIdResult>;
-	// The ghost joins a room it is invited to, or is in already.
+	// The ghost joins a room it is invited to; one it is in already, it stays in as it is.
 	joinRoomAsGhost(ghostUserId: string, roomId: string): Promise<HomeserverCallResult>;
 	// The ghost leaves a room it is in.
 	leaveRoomAsGhost(ghostUserId: string, roomId: string): Promise<HomeserverCallResult>;
@@ -486,7 +486,21 @@ export function makeHomeserverGateway(config: Config): HomeserverGateway {
 				},
 				roomCreated
 			),
-		joinRoomAsGhost: (ghostUserId, roomId) => call('POST', `${room(roomId)}/join`, {}, ghostUserId),
+		// A join of a ghost already in the room, as after a restart, gives its member event the ghost's
+		// own profile, whose name is its localpart where the homeserver refuses it a display name: the
+		// name and the avatar it held in the room go (development platform, 2026-12-15). The ghost reads
+		// its member event first, and joins only a room it is not in; a read that fails for good leaves
+		// the join to tell.
+		joinRoomAsGhost: async (ghostUserId, roomId) => {
+			const path = `${room(roomId)}/state/m.room.member/${encodeURIComponent(ghostUserId)}`;
+			const member = await requestParsed(
+				{ method: 'GET', path, body: null, ghostUserId },
+				memberContent
+			);
+			if (member.ok && member.value.membership === 'join') return { ok: true };
+			if (!member.ok && member.failure.kind === 'transient') return member;
+			return call('POST', `${room(roomId)}/join`, {}, ghostUserId);
+		},
 		leaveRoomAsGhost: (ghostUserId, roomId) =>
 			call('POST', `${room(roomId)}/leave`, {}, ghostUserId),
 		inviteToRoom: (roomId, userId) => call('POST', `${room(roomId)}/invite`, { user_id: userId }),
