@@ -25,6 +25,8 @@ const strippedState = z.object({
 	content: z.record(z.string(), z.unknown())
 });
 const invitedRoom = z.object({ invite_state: z.object({ events: z.array(strippedState) }) });
+const stateEvents = z.array(z.object({ type: z.string(), sender: z.string() }));
+const directChats = z.record(z.string(), z.array(z.string()));
 const sync = z.object({
 	next_batch: z.string(),
 	rooms: z
@@ -44,6 +46,7 @@ const timeline = z.object({
 			sender: z.string(),
 			event_id: z.string(),
 			origin_server_ts: z.number(),
+			state_key: z.string().optional(),
 			content: z.record(z.string(), z.unknown())
 		})
 	)
@@ -65,6 +68,14 @@ export interface TimelineMessage {
 	readonly sender: string;
 	readonly msgtype: string | null;
 	readonly body: string | null;
+}
+
+// An event of a room's timeline, by its type, its state key and, for a member event, the
+// membership it sets: enough to tell the order of joins and messages.
+export interface TimelineKind {
+	readonly type: string;
+	readonly stateKey: string | null;
+	readonly membership: string | null;
 }
 
 // An event with its whole content, and when the homeserver received it, in milliseconds.
@@ -128,6 +139,8 @@ export class TestMatrixUser {
 	// Where the last sync ended, and the invites the syncs showed so far.
 	#syncToken: string | null = null;
 	readonly #invites = new Map<string, Invite>();
+	// The rooms the user created or joined through this object, which are no invites.
+	readonly #ownRooms = new Set<string>();
 
 	constructor(homeserverUrl: string, userId: string, accessToken: string, actsAs = false) {
 		this.#homeserverUrl = homeserverUrl;
@@ -184,6 +197,7 @@ export class TestMatrixUser {
 				invite: [inviteeUserId]
 			})
 		);
+		this.#ownRooms.add(room.room_id);
 		return room.room_id;
 	}
 
@@ -191,6 +205,7 @@ export class TestMatrixUser {
 		const room = createdRoom.parse(
 			await this.#request('POST', '/createRoom', { preset: 'private_chat', invite: invitees })
 		);
+		this.#ownRooms.add(room.room_id);
 		return room.room_id;
 	}
 
@@ -252,9 +267,12 @@ export class TestMatrixUser {
 		return content === null ? null : (member.parse(content).avatar_url ?? null);
 	}
 
-	// The rooms the user is invited to now. Synapse keeps the answer to a sync that does not wait
-	// for two minutes, and gives it again to the same request: only the first sync is a full one,
-	// and each later one waits for news since the one before.
+	// The rooms someone else brought the user into that the test has not joined yet: those the user
+	// is invited to, and those the bridge joined them to in their name (#7). A room the bridge
+	// joined them to tells its inviter by its creator, the ghost of a 1:1 or the bridge bot of a
+	// group, and whether it is direct by the user's direct chats. Synapse keeps the answer to a sync
+	// that does not wait for two minutes, and gives it again to the same request: only the first
+	// sync is a full one, and each later one waits for news since the one before.
 	async fetchInvites(): Promise<Invite[]> {
 		const path =
 			this.#syncToken === null
@@ -273,10 +291,16 @@ export class TestMatrixUser {
 				isDirect: own.content['is_direct'] === true
 			});
 		}
-		for (const roomId of [
-			...Object.keys(response.rooms?.join ?? {}),
-			...Object.keys(response.rooms?.leave ?? {})
-		]) {
+		for (const roomId of Object.keys(response.rooms?.join ?? {})) {
+			if (this.#ownRooms.has(roomId) || this.#invites.has(roomId)) continue;
+			const inviter = await this.#fetchCreator(roomId);
+			if (inviter === this.userId) {
+				this.#ownRooms.add(roomId);
+				continue;
+			}
+			this.#invites.set(roomId, { roomId, inviter, isDirect: await this.#isDirect(roomId) });
+		}
+		for (const roomId of [...this.#ownRooms, ...Object.keys(response.rooms?.leave ?? {})]) {
 			this.#invites.delete(roomId);
 		}
 		return [...this.#invites.values()];
@@ -284,6 +308,33 @@ export class TestMatrixUser {
 
 	async joinRoom(roomId: string): Promise<void> {
 		await this.#request('POST', `/rooms/${encodeURIComponent(roomId)}/join`, {});
+		this.#ownRooms.add(roomId);
+		this.#invites.delete(roomId);
+	}
+
+	// The rooms the user's direct chats list with the other user.
+	async fetchDirectRooms(otherUserId: string): Promise<string[]> {
+		return (await this.#fetchDirectChats())[otherUserId] ?? [];
+	}
+
+	// The user's direct chats, by the user each is with, or none before the first.
+	async #fetchDirectChats(): Promise<Record<string, string[]>> {
+		const path = `/user/${encodeURIComponent(this.userId)}/account_data/m.direct`;
+		const content = await this.#request('GET', path, null);
+		return content === null ? {} : directChats.parse(content);
+	}
+
+	async #fetchCreator(roomId: string): Promise<string> {
+		const state = stateEvents.parse(
+			await this.#request('GET', `/rooms/${encodeURIComponent(roomId)}/state`, null)
+		);
+		const create = state.find(({ type }) => type === 'm.room.create');
+		if (create === undefined) throw new Error(`No creation event in ${roomId}`);
+		return create.sender;
+	}
+
+	async #isDirect(roomId: string): Promise<boolean> {
+		return Object.values(await this.#fetchDirectChats()).some((rooms) => rooms.includes(roomId));
 	}
 
 	// Every member of a room the user is in, whatever their membership.
@@ -344,6 +395,18 @@ export class TestMatrixUser {
 				msgtype: typeof event.content['msgtype'] === 'string' ? event.content['msgtype'] : null,
 				body: typeof event.content['body'] === 'string' ? event.content['body'] : null
 			}));
+	}
+
+	// Each event of the room's timeline, oldest first.
+	async fetchTimelineKinds(roomId: string): Promise<TimelineKind[]> {
+		const path = `/rooms/${encodeURIComponent(roomId)}/messages?dir=b&limit=100`;
+		const page = timeline.parse(await this.#request('GET', path, null));
+		return page.chunk.reverse().map((event) => ({
+			type: event.type,
+			stateKey: event.state_key ?? null,
+			membership:
+				typeof event.content['membership'] === 'string' ? event.content['membership'] : null
+		}));
 	}
 
 	// The room's reactions that were not redacted, oldest first: a redacted one keeps no content.
