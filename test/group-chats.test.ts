@@ -16,7 +16,7 @@ import { waitForValue, waitUntil } from './harness/wait.js';
 
 describe('group chats', () => {
 	const stack = useStack({
-		internalUsers: ['olga', 'paul', 'quinn', 'rita', 'sam', 'tina', 'vera']
+		internalUsers: ['olga', 'paul', 'quinn', 'rita', 'sam', 'tina', 'vera', 'wendy']
 	});
 	// The tokens the bridge's refreshes got join the canaries before the logs of a test are checked.
 	afterEach(async () => {
@@ -207,6 +207,35 @@ describe('group chats', () => {
 
 		expect(await waitForRoomName(guest, invite.roomId)).toBe(
 			`${ines.displayName}, ${joan.displayName}`
+		);
+	});
+
+	it("keep each ghost's name in a group's portal room when a message comes after the bridge restarted", async () => {
+		const guest = await linkGuestWithSubscription(stack(), 'wendy');
+		const ines = await addTeamsUser(stack(), 'Ines');
+		const joan = await addTeamsUser(stack(), 'Joan');
+		const chat = await stack().simulator.createChat(
+			'group',
+			[ines.id, joan.id, guest.teamsUserId],
+			'Avant et après'
+		);
+		await stack().simulator.postMessage(chat.id, ines.id, '<p>Avant</p>');
+		const invite = await waitForInvite(guest);
+		await guest.user.matrix.joinRoom(invite.roomId);
+		const fetchMembers = (): Promise<RoomMember[]> => guest.user.matrix.fetchMembers(invite.roomId);
+		await waitForJoined(fetchMembers, 4, [ines, joan]);
+
+		await stack().stopBridge();
+		await stack().startBridgeAgain();
+		await stack().simulator.postMessage(chat.id, joan.id, '<p>Après</p>');
+		await waitForValue(async () => {
+			const messages = await guest.user.matrix.fetchRoomMessages(invite.roomId);
+			return messages.some(({ body }) => body === 'Après') ? messages : null;
+		}, 'the message after the restart');
+		const ghosts = (await fetchMembers()).filter(({ userId }) => userId.startsWith('@teams_'));
+
+		expect(ghosts.map(({ displayName }) => displayName).sort()).toEqual(
+			[`${ines.displayName} (Teams)`, `${joan.displayName} (Teams)`].sort()
 		);
 	});
 });
