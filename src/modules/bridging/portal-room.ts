@@ -17,6 +17,7 @@ import type { ChatMember, ChatType } from '../../product/port.js';
 import { links } from '../link/schema.js';
 import type { BridgeBotRooms } from './bot-rooms.js';
 import type { Ghost, GhostDirectory } from './ghosts.js';
+import type { InternalUserRooms } from './internal-user-rooms.js';
 import { computeDigest } from './message-map.js';
 import { portalRooms } from './schema.js';
 
@@ -25,6 +26,7 @@ export interface PortalRoomDeps {
 	readonly gateway: HomeserverGateway;
 	readonly ghosts: GhostDirectory;
 	readonly botRooms: BridgeBotRooms;
+	readonly internalUserRooms: InternalUserRooms;
 	readonly logger: Logger;
 }
 
@@ -45,8 +47,9 @@ export interface PortalRoomOpening {
 }
 
 // Where a portal room's opening stopped, which its caller logs: at the ghost, the room, the bridge
-// bot's join, which the opening notice waits for, or the notice.
-export type PortalRoomStep = 'ghost' | 'room' | 'bot' | 'notice';
+// bot's join, which the opening notice waits for, the internal user's join in their name (#7), or
+// the notice.
+export type PortalRoomStep = 'ghost' | 'room' | 'bot' | 'user' | 'notice';
 
 // A failure, and the step of the portal room's opening it stopped.
 export interface FailedStep {
@@ -137,8 +140,9 @@ export async function saveOpeningStopped(
 
 // The portal room of a 1:1 between a linked internal user and a Teams user without a link, under
 // the chat's lock, which the caller holds: the Teams user's ghost, registered and named after
-// them, creates it once, carries their name in it, and brings the bridge bot in for its notices,
-// the first of which, the opening notice, the room opens with.
+// them, creates it once, carries their name in it, brings the bridge bot in for its notices, and
+// joins the internal user in their name as a direct chat (#7), before the opening notice, the
+// first message the room opens with.
 export async function ensurePortalRoom(
 	deps: PortalRoomDeps,
 	chatId: string,
@@ -158,9 +162,35 @@ export async function ensurePortalRoom(
 	if (!botJoined.ok) {
 		deps.logger.warn(makeFailureIds(botJoined.failure, roomIds), 'bridge bot not in portal room');
 	}
+	const usersJoined = await ensureUsersJoined(deps, [matrixUserId], ghost.userId, roomIds);
+	if (!usersJoined.ok) return usersJoined;
 	const noticed = await ensureOpeningNotice(deps, chatId, roomIds, opening, botJoined);
 	if (!noticed.ok) return noticed;
 	return { ok: true, ghost, roomId: room.value };
+}
+
+// Each linked internal user the room invites joins it in their name (#7), before anything is
+// posted there: a 1:1's room, whose ghost reads the membership, as a direct chat with the ghost;
+// a group's, whose bridge bot reads it, as a room. A refusal for good is logged, and leaves the user
+// invited; a failure that may pass holds the room back.
+async function ensureUsersJoined(
+	deps: PortalRoomDeps,
+	userIds: readonly string[],
+	ghostUserId: string | null,
+	roomIds: LogIds & { readonly roomId: string }
+): Promise<{ readonly ok: true } | FailedStep> {
+	for (const userId of new Set(userIds)) {
+		const joined = await deps.internalUserRooms.ensureJoined(
+			{ userId, roomId: roomIds.roomId, ghostUserId },
+			roomIds
+		);
+		if (joined.ok) continue;
+		if (joined.failure.kind === 'transient') {
+			return { ok: false, step: 'user', failure: joined.failure };
+		}
+		deps.logger.warn(makeFailureIds(joined.failure, roomIds), 'internal user not joined');
+	}
+	return { ok: true };
 }
 
 // Whether the chat's portal room waits for its opening notice. A chat without a room has none to
@@ -233,12 +263,12 @@ export interface GroupChat {
 // The portal room of a group chat, under the chat's lock, which the caller holds: the bridge bot
 // creates it once, named after the chat's topic, or else after its Teams users as Teams lists them,
 // with the ghost of each Teams user without a link in it, each under their name in the room, and
-// each linked internal user invited (#14). The bot, which created it, posts its notices there, the
-// opening notice first. The sender's ghost is made to join and given its name in the room each
-// time, which this process does once per room: a ghost a failure kept out at creation joins with
-// its first message. An existing room follows the chat's members when the message brings someone
-// this process did not make the room hold, as a Teams user added to the chat or an internal user
-// who linked since (#16).
+// each linked internal user invited (#14), then joined in their name (#7). The bot, which created
+// it, posts its notices there, the opening notice first. The sender's ghost is made to join and
+// given its name in the room each time, which this process does once per room: a ghost a failure
+// kept out at creation joins with its first message. An existing room follows the chat's members
+// when the message brings someone this process did not make the room hold, as a Teams user added
+// to the chat or an internal user who linked since (#16), before anything is posted there.
 export async function ensureGroupPortalRoom(
 	deps: PortalRoomDeps,
 	group: GroupChat,
@@ -257,12 +287,14 @@ export async function ensureGroupPortalRoom(
 	if (!room.ok) return room;
 	const { roomId } = room;
 	const roomIds = { ...ids, roomId };
-	const noticed = await ensureOpeningNotice(deps, group.chatId, roomIds, opening, BOT_CREATOR);
-	if (!noticed.ok) return noticed;
 	if (existing !== null && !deps.botRooms.hasMembers(roomId, computeGroupMemberIds(deps, group))) {
 		const followed = await followGroupMembers(deps, roomId, group, ids);
 		if (!followed.ok) return { ok: false, step: 'room', failure: followed.failure };
 	}
+	const usersJoined = await ensureUsersJoined(deps, group.linkedUserIds, null, roomIds);
+	if (!usersJoined.ok) return usersJoined;
+	const noticed = await ensureOpeningNotice(deps, group.chatId, roomIds, opening, BOT_CREATOR);
+	if (!noticed.ok) return noticed;
 	const joined = await deps.ghosts.ensureJoined(ghost, roomId);
 	if (!joined.ok) return { ok: false, step: 'room', failure: joined.failure };
 	await nameGhostInRoom(deps, ghost, roomIds);
@@ -318,11 +350,11 @@ export interface FollowedMembers {
 // A group's portal room follows the chat's members (#16), as the room's members, read as the bridge
 // bot, show them: the ghost of each Teams user without a link joins, the bot inviting it first; each
 // linked internal user is invited, unless they left the room themselves, whom #73 leaves to the
-// chat command; a ghost the chat no longer holds a Teams user for leaves; and an internal user with
-// a link whose Teams account the chat no longer lists is removed by the bot, while one without a
-// link, as after unlink, stays. A failure the homeserver may not meet again holds the room back,
-// and the caller's next attempt follows the members again; one for good, the room's members unread
-// included, is logged and leaves the others to follow.
+// chat command, then joined in their name (#7); a ghost the chat no longer holds a Teams user for
+// leaves; and an internal user with a link whose Teams account the chat no longer lists is removed
+// by the bot, while one without a link, as after unlink, stays. A failure the homeserver may not
+// meet again holds the room back, and the caller's next attempt follows the members again; one for
+// good, the room's members unread included, is logged and leaves the others to follow.
 export async function followGroupMembers(
 	deps: PortalRoomDeps,
 	roomId: string,
@@ -370,8 +402,12 @@ export async function followGroupMembers(
 		if (isInRoom(userId) || hasLeftThemselves(members.get(userId))) continue;
 		const invited = await deps.gateway.inviteToRoom(roomId, userId);
 		if (!invited.ok && invited.failure.kind === 'transient') return invited;
-		if (invited.ok) usersInvited += 1;
-		else deps.logger.warn(makeFailureIds(invited.failure, roomIds), 'user not invited');
+		if (invited.ok) {
+			usersInvited += 1;
+			deps.internalUserRooms.forget(userId, roomId);
+		} else {
+			deps.logger.warn(makeFailureIds(invited.failure, roomIds), 'user not invited');
+		}
 	}
 	const others = [...memberships].flatMap(([userId, membership]) =>
 		isJoinedOrInvited(membership) &&
@@ -397,6 +433,8 @@ export async function followGroupMembers(
 		} else if (isGhost) ghostsLeft += 1;
 		else usersRemoved += 1;
 	}
+	const usersJoined = await ensureUsersJoined(deps, [...linkedUserIds], null, roomIds);
+	if (!usersJoined.ok) return usersJoined;
 	deps.botRooms.rememberMembers(roomId, [...ghostIds, ...linkedUserIds]);
 	return { ok: true, value: { ghostsJoined, ghostsLeft, usersInvited, usersRemoved } };
 }

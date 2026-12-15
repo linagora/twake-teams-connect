@@ -13,6 +13,7 @@ import { makeLogger, type Logger } from './infra/logger.js';
 import { makeMetrics, makeMetricsServer, registerReadGauge } from './infra/metrics.js';
 import { makeBotEventHandler } from './modules/bot/handlers.js';
 import { BridgeBotRooms } from './modules/bridging/bot-rooms.js';
+import { InternalUserRooms } from './modules/bridging/internal-user-rooms.js';
 import { makeCatchUpWorker } from './modules/catch-up/worker.js';
 import { GhostDirectory } from './modules/bridging/ghosts.js';
 import { makeChatRequestWorker } from './modules/chat-request/worker.js';
@@ -82,12 +83,14 @@ async function start(config: Config, logger: Logger): Promise<void> {
 		photoRereadMs: config.photoRereadMs
 	});
 	const botRooms = new BridgeBotRooms(gateway);
+	const internalUserRooms = new InternalUserRooms(gateway, logger);
 	const bridgingDeps = {
 		...subscriptionCalls,
 		database,
 		gateway,
 		ghosts,
 		botRooms,
+		internalUserRooms,
 		stuckAfterMs,
 		retries: config.retries
 	};

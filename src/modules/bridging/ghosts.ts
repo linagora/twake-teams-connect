@@ -214,7 +214,7 @@ async function ensureWritten<T extends string | null>(
 	return result;
 }
 
-// The key of a ghost in a room, by room id and ghost id.
-function makeRoomKey(ghostUserId: string, roomId: string): string {
-	return `${roomId} ${ghostUserId}`;
+// The key of a user in a room, a ghost or an internal user, by room id and user id.
+export function makeRoomKey(userId: string, roomId: string): string {
+	return `${roomId} ${userId}`;
 }
