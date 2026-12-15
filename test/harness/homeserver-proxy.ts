@@ -6,6 +6,7 @@ const UPLOAD_PATH = '/_matrix/media/v3/upload';
 const DOWNLOAD_PATH = '/_matrix/client/v1/media/download/';
 const SEND_MESSAGE_PATH = /^\/_matrix\/client\/v3\/rooms\/[^/]+\/send\/m\.room\.message\//u;
 const WHO_AM_I_PATH = '/_matrix/client/v3/account/whoami';
+const JOIN_PATH = /^\/_matrix\/client\/v3\/rooms\/[^/]+\/join$/u;
 
 // What the bridge's media uploads meet on their way to the homeserver: nothing, the server error a
 // homeserver whose media store fails answers, no answer at all, as from a homeserver that is down,
@@ -30,15 +31,26 @@ export type SendFault =
 // drops the user_id parameter and answers for the token's own user.
 export type WhoAmIFault = 'none' | 'server_error' | 'user_id_dropped';
 
+// What the bridge's joins in the user's name meet: nothing, or for the next ones, as many times as
+// given, a server error, or the refusal a homeserver answers for good.
+export type JoinFault =
+	| 'none'
+	| {
+			readonly userId: string;
+			readonly times: number;
+			readonly answer: 'server_error' | 'forbidden';
+	  };
+
 // Stands between the bridge and the homeserver, passing every request on but the uploads, the
-// downloads, the message sends and the who-am-I in a user's name a fault befalls. Synapse never
-// calls it: it reaches the bridge directly.
+// downloads, the message sends, the who-am-I and the joins in a user's name a fault befalls.
+// Synapse never calls it: it reaches the bridge directly.
 export interface HomeserverProxy {
 	readonly url: string;
 	setUploadFault(fault: UploadFault): void;
 	setDownloadFault(fault: DownloadFault): void;
 	setSendFault(fault: SendFault): void;
 	setWhoAmIFault(fault: WhoAmIFault): void;
+	setJoinFault(fault: JoinFault): void;
 	// The uploads a fault befell so far.
 	countFaultedUploads(): number;
 	// The message sends a fault befell so far.
@@ -57,6 +69,7 @@ export async function startHomeserverProxy(homeserverUrl: string): Promise<Homes
 	let sendFault: SendFault = 'none';
 	let faultedSends = 0;
 	let whoAmIFault: WhoAmIFault = 'none';
+	let joinFault: JoinFault = 'none';
 	const heldDownloads: (() => void)[] = [];
 	const findFault = (incoming: IncomingMessage): UploadFault | DownloadFault => {
 		const path = incoming.url ?? '';
@@ -100,6 +113,20 @@ export async function startHomeserverProxy(homeserverUrl: string): Promise<Homes
 			forward(target, incoming, outgoing, null, `${asked.pathname}${asked.search}`);
 			return;
 		}
+		if (
+			joinFault !== 'none' &&
+			incoming.method === 'POST' &&
+			JOIN_PATH.test(asked.pathname) &&
+			asked.searchParams.get('user_id') === joinFault.userId
+		) {
+			const { answer } = joinFault;
+			joinFault = joinFault.times > 1 ? { ...joinFault, times: joinFault.times - 1 } : 'none';
+			incoming.resume();
+			incoming.on('end', () =>
+				answer === 'forbidden' ? answerForbidden(outgoing) : answerServerError(outgoing)
+			);
+			return;
+		}
 		const fault = findFault(incoming);
 		if (fault === 'none') {
 			forward(target, incoming, outgoing, null);
@@ -134,6 +161,9 @@ export async function startHomeserverProxy(homeserverUrl: string): Promise<Homes
 		},
 		setWhoAmIFault: (next) => {
 			whoAmIFault = next;
+		},
+		setJoinFault: (next) => {
+			joinFault = next;
 		},
 		countFaultedUploads: () => faultedUploads,
 		countFaultedSends: () => faultedSends,
