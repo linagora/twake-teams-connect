@@ -65,7 +65,7 @@ describe('the history a portal room a Teams message opens shows', () => {
 		await stack().simulator.clearFaults();
 	});
 
-	it("shows a 1:1's earlier messages before the message that opens its portal room, oldest first, each at its Teams time, and lists them once", async () => {
+	it("shows a 1:1's earlier messages before the message that opens its portal room, oldest first, each at its Teams time and the internal user's under their own account, and lists them once", async () => {
 		const guest = await linkGuestWithSubscription(stack(), 'ada');
 		const hugo = await addTeamsUser(stack(), 'Hugo');
 		const { simulator } = stack();
@@ -79,8 +79,9 @@ describe('the history a portal room a Teams message opens shows', () => {
 		const first = await withoutNotification(stack(), () =>
 			simulator.postMessage(chat.id, hugo.id, `<p>${earlier[0]}</p>`)
 		);
-		// What the internal user wrote in Teams waits for #7, and a deleted message stays out.
-		await withoutNotification(stack(), () =>
+		// What the internal user wrote in Teams shows under their own account (#7), and a deleted
+		// message stays out.
+		const fromAda = await withoutNotification(stack(), () =>
 			simulator.postMessage(chat.id, guest.teamsUserId, '<p>De Ada</p>')
 		);
 		const removed = await withoutNotification(stack(), () =>
@@ -108,9 +109,13 @@ describe('the history a portal room a Teams message opens shows', () => {
 			times.get(second.messageId)
 		]);
 		expect(later.map(({ content }) => content['body'])).toEqual([...earlier, opening, 'Ensuite']);
+		const own = await guest.user.matrix.fetchMessageContents(room.roomId, guest.user.matrix.userId);
+		expect(own.map(({ content, sentAt }) => [content['body'], sentAt])).toEqual([
+			['De Ada', times.get(fromAda.messageId)]
+		]);
 		expect(await countHistoryReads(stack(), chat.id)).toBe(1);
 		expect(await fetchMetric(metricsUrl, HISTORY_METRIC, { outcome: 'relayed' })).toBe(
-			relayedBefore + 2
+			relayedBefore + 3
 		);
 		expect(stack().logGuard.findViolations(stack().bridge.process)).toEqual([]);
 	});

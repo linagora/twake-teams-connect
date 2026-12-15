@@ -3,7 +3,12 @@ import { z } from 'zod';
 
 import type { Config } from '../config.js';
 import { summarizeError, type LogIds } from '../infra/errors.js';
-import { roomEventSchema, type EventContent, type FetchedEvent } from './events.js';
+import {
+	DOUBLE_PUPPET_MARK,
+	roomEventSchema,
+	type EventContent,
+	type FetchedEvent
+} from './events.js';
 import { makeRegistration } from './registration.js';
 
 const REQUEST_TIMEOUT_MS = 15_000;
@@ -24,6 +29,13 @@ export type HomeserverResult<T> =
 
 // A call that makes a room or an event: its id.
 export type HomeserverIdResult = HomeserverResult<string>;
+
+// Who posts what the bridge relays from Teams: the ghost of the Teams user who wrote it, with the
+// main registration's token, or the linked internal user who wrote it, in their name, with the
+// double-puppeting registration's (#7), whose events carry the bridge's mark.
+export type Poster =
+	| { readonly kind: 'ghost'; readonly userId: string }
+	| { readonly kind: 'internalUser'; readonly userId: string };
 
 // Content a ghost uploads to the homeserver's media repository.
 export interface MediaUpload {
@@ -223,18 +235,18 @@ export interface HomeserverGateway {
 		text: string,
 		matrixTransactionId: string
 	): Promise<HomeserverIdResult>;
-	// A text message the ghost sends, in reply to an event or to none, at a time as sendNotice; its
+	// A text message the poster sends, in reply to an event or to none, at a time as sendNotice; its
 	// event id.
 	sendText(
-		ghostUserId: string,
+		poster: Poster,
 		roomId: string,
 		text: string,
 		matrixTransactionId: string,
 		inReplyTo: string | null,
 		sentAt: Date | null
 	): Promise<HomeserverIdResult>;
-	// Content the ghost uploads; its mxc URI.
-	uploadMedia(ghostUserId: string, upload: MediaUpload): Promise<HomeserverResult<string>>;
+	// Content the poster uploads; its mxc URI.
+	uploadMedia(poster: Poster, upload: MediaUpload): Promise<HomeserverResult<string>>;
 	// The content an mxc URI names, up to the given size, through the authenticated media a client
 	// uses, with the application service's token. The homeserver checks no room membership for it:
 	// the caller downloads only what an event of a portal room names.
@@ -245,20 +257,20 @@ export interface HomeserverGateway {
 	// The largest upload the homeserver takes, in bytes, as its media configuration names it, or
 	// null when it names none.
 	fetchUploadLimit(): Promise<HomeserverResult<number | null>>;
-	// An image the ghost sends, as an m.image, in reply to an event or to none, at a time as
+	// An image the poster sends, as an m.image, in reply to an event or to none, at a time as
 	// sendNotice; its event id.
 	sendImage(
-		ghostUserId: string,
+		poster: Poster,
 		roomId: string,
 		image: ImageMessage,
 		matrixTransactionId: string,
 		inReplyTo: string | null,
 		sentAt: Date | null
 	): Promise<HomeserverIdResult>;
-	// A file the ghost sends, as an m.file, in reply to an event or to none, at a time as
+	// A file the poster sends, as an m.file, in reply to an event or to none, at a time as
 	// sendNotice; its event id.
 	sendFile(
-		ghostUserId: string,
+		poster: Poster,
 		roomId: string,
 		file: FileMessage,
 		matrixTransactionId: string,
@@ -345,43 +357,25 @@ export function makeHomeserverGateway(config: Config): HomeserverGateway {
 	});
 	const bot = appservice.botClient;
 	const doublePuppetClient = new MatrixClient(config.homeserverUrl, config.doublePuppetToken);
-	// A call in the internal user's name, with the double-puppeting registration's token. A 401
-	// fails for good: the homeserver then loaded no registration with the token, which only the
-	// bridge admin mends.
+	// A call in the internal user's name, with the double-puppeting registration's token.
 	const callAsUser = async (
 		method: HomeserverRequest['method'],
 		path: string,
 		matrixUserId: string,
 		body: object | null
 	): Promise<HomeserverAnswer> => {
-		const answered = await callWith(
-			doublePuppetClient,
-			method,
-			path,
-			{ user_id: matrixUserId },
-			body
-		);
-		return !answered.ok && answered.failure.status === 401
-			? { ok: false, failure: { ...answered.failure, kind: 'permanent' } }
-			: answered;
+		const answered = await callWith(doublePuppetClient, method, path, matrixUserId, body);
+		return answered.ok ? answered : { ok: false, failure: failAsUser(answered.failure) };
 	};
 
 	// A call that names a ghost is made in the ghost's name, with the application service's token.
-	// The SDK replaces a path's query string with the query it is given: the path's own parameters,
-	// as a page's limit, join the ghost's user_id there.
-	const request = async (homeserverRequest: HomeserverRequest): Promise<HomeserverAnswer> => {
-		const { method, body, ghostUserId } = homeserverRequest;
-		const queryStart = homeserverRequest.path.indexOf('?');
-		const path =
-			queryStart === -1 ? homeserverRequest.path : homeserverRequest.path.slice(0, queryStart);
-		const params: Record<string, string> =
-			queryStart === -1
-				? {}
-				: Object.fromEntries(new URLSearchParams(homeserverRequest.path.slice(queryStart + 1)));
-		if (ghostUserId !== null) params['user_id'] = ghostUserId;
-		const query = Object.keys(params).length === 0 ? null : params;
-		return callWith(bot, method, path, query, body);
-	};
+	const request = async ({
+		method,
+		path,
+		body,
+		ghostUserId
+	}: HomeserverRequest): Promise<HomeserverAnswer> =>
+		callWith(bot, method, path, ghostUserId, body);
 	const call = async (
 		method: HomeserverRequest['method'],
 		path: string,
@@ -442,6 +436,29 @@ export function makeHomeserverGateway(config: Config): HomeserverGateway {
 		`${room(roomId)}/send/m.room.message/${encodeURIComponent(matrixTransactionId)}${
 			sentAt === null ? '' : `?ts=${String(sentAt.getTime())}`
 		}`;
+	// The poster sends the message's content: a ghost, or an internal user, whose content the
+	// bridge marks as its own (#7). The ts parameter holds for both: each is an application service.
+	const sendAs = async (
+		poster: Poster,
+		path: string,
+		content: object
+	): Promise<HomeserverIdResult> => {
+		if (poster.kind === 'ghost') {
+			return requestParsed(
+				{ method: 'PUT', path, body: content, ghostUserId: poster.userId },
+				eventSent
+			);
+		}
+		const answered = await callAsUser('PUT', path, poster.userId, {
+			...content,
+			[DOUBLE_PUPPET_MARK]: true
+		});
+		if (!answered.ok) return answered;
+		const parsed = eventSent.safeParse(answered.answer);
+		return parsed.success
+			? { ok: true, value: parsed.data }
+			: { ok: false, failure: UNEXPECTED_ANSWER };
+	};
 
 	return {
 		botUserId: appservice.botUserId,
@@ -584,25 +601,22 @@ export function makeHomeserverGateway(config: Config): HomeserverGateway {
 				},
 				eventSent
 			),
-		sendText: (ghostUserId, roomId, text, matrixTransactionId, inReplyTo, sentAt) =>
-			requestParsed(
-				{
-					method: 'PUT',
-					path: send(roomId, matrixTransactionId, sentAt),
-					body: { msgtype: 'm.text', body: text, ...makeReplyRelation(inReplyTo) },
-					ghostUserId
-				},
-				eventSent
-			),
-		// The upload takes the ghost's user_id, as every call of the application service does, and its
+		sendText: (poster, roomId, text, matrixTransactionId, inReplyTo, sentAt) =>
+			sendAs(poster, send(roomId, matrixTransactionId, sentAt), {
+				msgtype: 'm.text',
+				body: text,
+				...makeReplyRelation(inReplyTo)
+			}),
+		// The upload takes the poster's user_id, as every call of an application service does, and its
 		// bytes as they are (Content repository, v1.19, read 2026-12-06:
 		// docs/research/2026-12-06-media-both-ways.md, C.1).
-		uploadMedia: async (ghostUserId, upload) => {
+		uploadMedia: async (poster, upload) => {
+			const client = poster.kind === 'ghost' ? bot : doublePuppetClient;
 			try {
-				const answer: unknown = await bot.doRequest(
+				const answer: unknown = await client.doRequest(
 					'POST',
 					'/_matrix/media/v3/upload',
-					{ user_id: ghostUserId, filename: upload.fileName },
+					{ user_id: poster.userId, filename: upload.fileName },
 					Buffer.from(upload.bytes),
 					REQUEST_TIMEOUT_MS,
 					false,
@@ -613,7 +627,11 @@ export function makeHomeserverGateway(config: Config): HomeserverGateway {
 					? { ok: true, value: parsed.data }
 					: { ok: false, failure: UNEXPECTED_ANSWER };
 			} catch (error: unknown) {
-				return { ok: false, failure: classifyFailure(error) };
+				const failure = classifyFailure(error);
+				return {
+					ok: false,
+					failure: poster.kind === 'ghost' ? failure : failAsUser(failure)
+				};
 			}
 		},
 		downloadMedia: (contentUri, maxBytes) => fetchMedia(config, contentUri, maxBytes),
@@ -636,48 +654,32 @@ export function makeHomeserverGateway(config: Config): HomeserverGateway {
 		// The body is the image's file name, without a caption: the message's text goes as a message
 		// of its own. The size to show the image at is info's w and h (m.image, v1.19, read 2026-12-06:
 		// the media note, C.3).
-		sendImage: (ghostUserId, roomId, image, matrixTransactionId, inReplyTo, sentAt) =>
-			requestParsed(
-				{
-					method: 'PUT',
-					path: send(roomId, matrixTransactionId, sentAt),
-					body: {
-						msgtype: 'm.image',
-						body: image.fileName,
-						url: image.contentUri,
-						info: {
-							mimetype: image.mimetype,
-							size: image.size,
-							...(image.width === null ? {} : { w: image.width }),
-							...(image.height === null ? {} : { h: image.height })
-						},
-						...makeReplyRelation(inReplyTo)
-					},
-					ghostUserId
+		sendImage: (poster, roomId, image, matrixTransactionId, inReplyTo, sentAt) =>
+			sendAs(poster, send(roomId, matrixTransactionId, sentAt), {
+				msgtype: 'm.image',
+				body: image.fileName,
+				url: image.contentUri,
+				info: {
+					mimetype: image.mimetype,
+					size: image.size,
+					...(image.width === null ? {} : { w: image.width }),
+					...(image.height === null ? {} : { h: image.height })
 				},
-				eventSent
-			),
+				...makeReplyRelation(inReplyTo)
+			}),
 		// The body is the file's name, and so is its filename, so that no client takes the body for a
 		// caption: "If the filename is present, and its value is different than body, then body is
 		// considered to be a caption, otherwise body is a filename." (m.file, v1.19, read 2026-12-06:
 		// the media note, C.3).
-		sendFile: (ghostUserId, roomId, file, matrixTransactionId, inReplyTo, sentAt) =>
-			requestParsed(
-				{
-					method: 'PUT',
-					path: send(roomId, matrixTransactionId, sentAt),
-					body: {
-						msgtype: 'm.file',
-						body: file.fileName,
-						filename: file.fileName,
-						url: file.contentUri,
-						info: { mimetype: file.mimetype, size: file.size },
-						...makeReplyRelation(inReplyTo)
-					},
-					ghostUserId
-				},
-				eventSent
-			),
+		sendFile: (poster, roomId, file, matrixTransactionId, inReplyTo, sentAt) =>
+			sendAs(poster, send(roomId, matrixTransactionId, sentAt), {
+				msgtype: 'm.file',
+				body: file.fileName,
+				filename: file.fileName,
+				url: file.contentUri,
+				info: { mimetype: file.mimetype, size: file.size },
+				...makeReplyRelation(inReplyTo)
+			}),
 		// A reaction annotates its event with its key: an m.reaction whose m.relates_to has the
 		// rel_type m.annotation, the event_id and the key (Matrix specification v1.19, Reactions, read
 		// 2026-12-07: docs/research/2026-12-07-beyond-plain-text.md, C.3).
@@ -793,19 +795,36 @@ function toCallResult(answer: HomeserverAnswer): HomeserverCallResult {
 	return answer.ok ? { ok: true } : answer;
 }
 
+// The failure of a call in an internal user's name, with the double-puppeting registration's
+// token: a 401 fails for good, as the homeserver then loaded no registration with the token, which
+// only the bridge admin mends.
+function failAsUser(failure: HomeserverFailure): HomeserverFailure {
+	return failure.status === 401 ? { ...failure, kind: 'permanent' } : failure;
+}
+
 // A user's direct chats, by the user each is with: their rooms.
 const directChats = z.record(z.string(), z.array(z.string()));
 
 const WHO_AM_I_PATH = '/_matrix/client/v3/account/whoami';
 
-// One call to the homeserver with the client's token: its answer, or its failure classified.
+// One call to the homeserver with the client's token, in the name of the user given, if any: its
+// answer, or its failure classified. The SDK replaces a path's query string with the query it is
+// given: the path's own parameters, as a page's limit or a send's ts, join the user_id there.
 async function callWith(
 	client: MatrixClient,
 	method: HomeserverRequest['method'],
-	path: string,
-	query: Record<string, string> | null,
+	pathWithQuery: string,
+	userId: string | null,
 	body: object | null
 ): Promise<HomeserverAnswer> {
+	const queryStart = pathWithQuery.indexOf('?');
+	const path = queryStart === -1 ? pathWithQuery : pathWithQuery.slice(0, queryStart);
+	const params: Record<string, string> =
+		queryStart === -1
+			? {}
+			: Object.fromEntries(new URLSearchParams(pathWithQuery.slice(queryStart + 1)));
+	if (userId !== null) params['user_id'] = userId;
+	const query = Object.keys(params).length === 0 ? null : params;
 	try {
 		const answer: unknown = await client.doRequest(method, path, query, body, REQUEST_TIMEOUT_MS);
 		return { ok: true, answer };

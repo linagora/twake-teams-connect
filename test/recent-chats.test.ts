@@ -36,7 +36,7 @@ async function countReads(stack: Stack, chatId: string, operation: string): Prom
 
 describe('the portal rooms a new link opens', () => {
 	const stack = useStack({
-		internalUsers: ['ada', 'ben', 'cleo', 'dora', 'emma', 'fanny', 'gaby']
+		internalUsers: ['ada', 'ben', 'cleo', 'dora', 'emma', 'fanny', 'gaby', 'hana']
 	});
 	// The tokens the bridge's refreshes got join the canaries before the logs of a test are checked;
 	// a fault a test left behind befalls no later test.
@@ -124,7 +124,7 @@ describe('the portal rooms a new link opens', () => {
 		expect(messages[1]?.sender).not.toBe(messages[2]?.sender);
 	});
 
-	it('opens with its opening notice alone the portal room of a recent chat where no message crosses, as when only the internal user wrote', async () => {
+	it('opens the portal room of a recent chat where only the internal user wrote, with their message under their own account after the opening notice', async () => {
 		const unlinked = await addPartnerGuest(stack(), 'cleo');
 		const jade = await addTeamsUser(stack(), 'Jade');
 		const chat = await stack().simulator.createChat(
@@ -139,6 +139,34 @@ describe('the portal rooms a new link opens', () => {
 			'<p>Mon message</p>',
 			makeDaysAgo(3)
 		);
+
+		const guest = await linkAddedGuest(stack(), unlinked);
+		const room = await joinPortalRoom(guest);
+		const messages = await waitForRoomMessages(guest, room.roomId, 2);
+
+		expect(messages.map(({ sender, body }) => [sender, body])).toEqual([
+			[stack().botUserId, OPENING_NOTICE],
+			[guest.user.matrix.userId, 'Mon message']
+		]);
+		expect(room.ghostUserId).toMatch(/^@teams_/u);
+	});
+
+	it('opens with its opening notice alone the portal room of a recent chat where no message crosses, as when its one message was deleted', async () => {
+		const unlinked = await addPartnerGuest(stack(), 'hana');
+		const lou = await addTeamsUser(stack(), 'Lou');
+		const chat = await stack().simulator.createChat(
+			'oneOnOne',
+			[lou.id, unlinked.teamsUserId],
+			null,
+			makeDaysAgo(3, 5)
+		);
+		const posted = await stack().simulator.postMessageAt(
+			chat.id,
+			lou.id,
+			'<p>Retiré</p>',
+			makeDaysAgo(3)
+		);
+		await stack().simulator.deleteMessage(chat.id, posted.messageId);
 
 		const guest = await linkAddedGuest(stack(), unlinked);
 		const room = await joinPortalRoom(guest);

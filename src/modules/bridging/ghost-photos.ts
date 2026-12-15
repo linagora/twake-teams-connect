@@ -101,11 +101,14 @@ async function readGhostPhoto(
 	if (known?.kind === 'shown' && known.digest === digest) {
 		return deps.ghosts.rememberPhoto(ghostUserId, known);
 	}
-	const uploaded = await deps.gateway.uploadMedia(ghostUserId, {
-		bytes: answer.content.bytes,
-		contentType: answer.content.contentType,
-		fileName: 'photo'
-	});
+	const uploaded = await deps.gateway.uploadMedia(
+		{ kind: 'ghost', userId: ghostUserId },
+		{
+			bytes: answer.content.bytes,
+			contentType: answer.content.contentType,
+			fileName: 'photo'
+		}
+	);
 	if (!uploaded.ok) {
 		deps.logger.warn(makeFailureIds(uploaded.failure, source.ids), 'ghost photo not uploaded');
 		return uploaded.failure.kind === 'permanent'

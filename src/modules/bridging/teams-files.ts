@@ -1,7 +1,8 @@
 import {
 	makeFailureIds,
 	type FileMessage,
-	type HomeserverGateway
+	type HomeserverGateway,
+	type Poster
 } from '../../homeserver/gateway.js';
 import type { LogIds } from '../../infra/errors.js';
 import type { LinkAccess, MessageFile } from '../../product/port.js';
@@ -44,12 +45,12 @@ export type FileUploads =
 	| { readonly kind: 'postponed'; readonly cause: TemporaryFailure; readonly ids: LogIds }
 	| { readonly kind: 'waiting'; readonly ids: LogIds };
 
-// The files the ghost uploads, with the files access of the link whose subscription notified the
+// The files the poster uploads, with the files access of the link whose subscription notified the
 // message.
 export interface FileSource {
 	readonly linkId: string;
 	readonly accesses: AccessCache;
-	readonly ghostUserId: string;
+	readonly poster: Poster;
 	readonly files: readonly PendingFile[];
 	readonly mayWait: MayWait;
 	readonly ids: LogIds;
@@ -135,7 +136,7 @@ export async function uploadFiles(deps: FileRelayDeps, source: FileSource): Prom
 
 async function uploadFile(
 	deps: FileRelayDeps,
-	{ ghostUserId, mayWait, ids }: FileSource,
+	{ poster, mayWait, ids }: FileSource,
 	access: LinkAccess,
 	{ index, file }: PendingFile,
 	maxBytes: number
@@ -152,7 +153,7 @@ async function uploadFile(
 		return MISSED;
 	}
 	const { bytes, contentType } = read.value;
-	const upload = await deps.gateway.uploadMedia(ghostUserId, {
+	const upload = await deps.gateway.uploadMedia(poster, {
 		bytes,
 		contentType,
 		fileName: file.name

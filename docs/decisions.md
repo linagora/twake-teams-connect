@@ -690,3 +690,24 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: agent (session of 2026-12-15, #7, second slice), confirmed by the maintainer on 2026-12-15 ("Confirmer"), as the agent recommended
 - Why: a client that sees the join learns the room is direct from the list already there. The specification sets account data whole, with no way to add one room to the list (`PUT /user/{userId}/account_data/{type}`, "Set some account data", the one write of `data/api/client-server/account-data.yaml` at a083d4e, read 2026-12-15): a write by the user's client between the read and the write would be lost, a risk taken for the proof of concept, while the bridge's own two writes for one user no longer race, as the chart runs one process. The join matters more than the record. Reading the membership first leaves alone, without a call bound to fail, a user who left a room that only an invite opens; forgetting it at a new invite joins a user the chat added back.
 - Scope: the opening of portal rooms and the homeserver gateway (#7, second slice).
+
+## 2026-12-15, [Architecture] The bridge marks the events it sends in a user's name
+
+- Decision: each event the bridge sends in a linked internal user's name carries a field of the bridge's own in its content, `com.linagora.twake_teams_connect.double_puppet: true`, as the mautrix bridges mark theirs, and the transactions endpoint leaves out an event so marked, which never goes to Teams again. The bridge does not tell its events by its message map.
+- Decided by: the maintainer, in a session with the agent on 2026-12-15 ("Marqueur dans le contenu"), as the agent recommended
+- Why: the field marks the event from the moment the bridge sends it, whereas a row of the message map, stored after the send, leaves a window where the event comes back in a transaction before the row exists.
+- Scope: the homeserver's transactions and the homeserver gateway (#7, third slice).
+
+## 2026-12-15, [Product] A message a linked internal user writes in Teams shows under their own account
+
+- Decision: a message a linked internal user writes in Teams, its text, images, files and reply included, posts in the chat's portal room under their own Matrix account, in their name, as a ghost's does under the ghost: in the messages that follow as in the history a room opens with, at its Teams time. Its edits, deletions and reactions in Teams wait for a fourth slice. A refusal for good, as when the user left the room, fails the message, `notification failed`, and nothing posts it in their stead. A chat a new link opens where only the internal user wrote opens with their messages, which replaces that example of "A new link opens the portal rooms of its chats of the last thirty days, with their history" (2026-12-14): a room opens with its notice alone when no message crosses, as when its one message was deleted.
+- Decided by: the maintainer, in a session with the agent on 2026-12-15 ("Messages seuls", "Journalise et passe"), as the agent recommended
+- Why: the user reads in Twake Chat what they wrote from Teams, on their phone for instance, as #7 asks; a pull request with the messages alone can be reviewed in one sitting. A ghost stands for a Teams user without a link only (glossary), and a user who left a room asked to read it no more.
+- Scope: the decision on a Teams message, the relay and its history, the homeserver gateway (#7, third slice).
+
+## 2026-12-15, [Architecture] Until the fourth slice, an edit or a deletion a linked internal user makes in Teams changes nothing
+
+- Decision: the bridge leaves, as `unsupported`, an edit or a deletion in Teams of a message whose writer is a linked internal user when it handles it: the portal room keeps the message as it shows it, with its reactions. It tells their messages by the writer's link, as it decides who posts a new message, and not by the event's sender. A message its writer wrote before linking, which their ghost posted, so stays too when they delete it after linking, where its ghost redacted it before.
+- Decided by: agent (session of 2026-12-15, #7, third slice), to be confirmed by the maintainer
+- Why: the paths of an edit and of a deletion act as the ghost that posted the message, with the main registration's token, which the homeserver refuses for the user's own account (`403`), and in a 1:1 they read the event as the writer's ghost, which is not in the room: each edit failed, `notification failed`, and a deletion took the message's reactions back while the message stayed. Telling their messages by the event's sender needs, in a 1:1, a reader the writer's link names, which the fourth slice brings with the calls in their name; a message written before its writer linked is rare.
+- Scope: the decision on a Teams message's edit and deletion (#7, third slice).
