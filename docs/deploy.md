@@ -18,6 +18,7 @@ The chart runs one process at a time, as non-root, on a read-only root filesyste
    | --- | --- |
    | `APPSERVICE_AS_TOKEN` | At least 32 random characters, such as `openssl rand -hex 32`'s |
    | `APPSERVICE_HS_TOKEN` | The same, another value |
+   | `DOUBLE_PUPPET_AS_TOKEN` | The same, a third value: with it, the bridge acts as each internal user of the allowlist |
    | `DATABASE_URL` | The database's `postgres://` URL |
    | `MICROSOFT_CLIENT_SECRET` | The app registration's client secret ([setup-m365.md](setup-m365.md)) |
    | `TOKEN_ENCRYPTION_KEY` | `openssl rand -base64 32`, kept: a value sealed under another key no longer opens, the links' refresh tokens included |
@@ -30,18 +31,31 @@ The chart runs one process at a time, as non-root, on a read-only root filesyste
      node dist/homeserver/registration-cli.js > teams-connect.yaml
    ```
 
-   `teams-connect.yaml` names the bridge bot and the ghosts as the bridge's exclusive users, and holds both tokens, as `registration.env` does: the platform keeps both the way it keeps secrets. Synapse loads the files listed under `app_service_config_files` in its configuration ([Registering an Application Service](https://github.com/element-hq/synapse/blob/develop/docs/application_services.md), read 2026-12-06), when it starts ([feasibility study](feasibility.md), §5): the platform adds `teams-connect.yaml` to the list, then restarts the homeserver. The second registration, for double puppeting, comes with #7, which adds its step here.
+   `teams-connect.yaml` names the bridge bot and the ghosts as the bridge's exclusive users, and holds both tokens, as `registration.env` does: the platform keeps both the way it keeps secrets. Synapse loads the files listed under `app_service_config_files` in its configuration ([Registering an Application Service](https://github.com/element-hq/synapse/blob/develop/docs/application_services.md), read 2026-12-06), when it starts ([feasibility study](feasibility.md), §5): the platform adds `teams-connect.yaml` to the list, then restarts the homeserver.
+
+   The double-puppeting registration lets the bridge act as each internal user of the allowlist, so that a message one writes in Teams shows under their own Matrix account (#7). The image renders it from `APPSERVICE_ID`, `BOT_LOCALPART` when the release sets it, `DOUBLE_PUPPET_AS_TOKEN` with the Secret's value, and the release's tenants and allowlist as `TENANTS` and `ALLOWLIST`, in JSON on one line each as `.env.example` writes them, here in `double-puppet.env`.
+
+   ```sh
+   docker run --rm --env-file double-puppet.env ghcr.io/linagora/twake-teams-connect:sha-<X> \
+     node dist/homeserver/registration-cli.js double-puppet > teams-connect-double-puppet.yaml
+   ```
+
+   `teams-connect-double-puppet.yaml` lists each Matrix account of the allowlist in a namespace that is not exclusive, since the accounts are their users' own, and has no URL: Synapse sends nothing to a registration whose `url` is null (read in the source of Synapse v1.160.0 on 2026-12-15). It holds the token, so the platform keeps it as a secret too, and adds it to `app_service_config_files` next to `teams-connect.yaml`. Each change of the allowlist renders it again, and the homeserver loads it anew.
 
    On a Twake Workplace B2B organization, the chat control plane renders the organization's Synapse, and its next render drops a registration added by hand. The registration goes instead in a Secret of the tenant's namespace, key `registration.yaml`, which the Secret `twake-chat-values-<orgId>`, key `values.yaml`, names under `synapse.extraAppServices`; the control plane merges those values over each render, and a forced twake-chat update renders them: `POST /api/v1/deployments/deployment/<orgId>/update` with `{"app": "twake-chat", "version": "<the tenant's chart version>", "force": true}`, the operator token and an `x-actor` header naming the operator (twake-chat-control-plane README, Tenant Values, 5.3.24, read 2026-12-12).
+
+   The double-puppeting registration goes the same way, in a Secret of its own.
 
    ```yaml
    synapse:
      extraAppServices:
        - name: twakeTeamsConnect
          secretName: twake-teams-connect-registration-<orgId>
+       - name: twakeTeamsConnectDoublePuppet
+         secretName: twake-teams-connect-double-puppet-<orgId>
    ```
 
-   The twake chart then mounts the Secret on `/synapse/appservices/twakeTeamsConnect/` and lists its `registration.yaml` after the chart's own registrations, as it did for the development platform's organization `mmmf3da87` on 2026-12-12. A list in those values replaces the rendered one whole: an organization with other entries under `synapse.extraAppServices` keeps them in the list.
+   The twake chart then mounts the Secret on `/synapse/appservices/<name>/` and lists its `registration.yaml` after the chart's own registrations, as it did with the main registration for the development platform's organization `mmmf3da87` on 2026-12-12. That a second entry loads the same way is an assumption until the development platform has shown it. A list in those values replaces the rendered one whole: an organization with other entries under `synapse.extraAppServices` keeps them in the list.
 5. **The release's values**: the build, the pull secret and the Secret, then under `config` the homeserver's client URL and server name, the Twake Chat URL, the app registration's client ID, the tenants and the allowlist, written as YAML. `.env.example` describes each setting; its key under `config` is its variable's name in camel case, `homeserverUrl` for `HOMESERVER_URL`.
 
    ```yaml

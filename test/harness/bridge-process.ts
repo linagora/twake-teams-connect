@@ -78,14 +78,25 @@ export function makeStandaloneEnv(databaseUrl: string): BridgeEnv {
 		APPSERVICE_URL: 'http://127.0.0.1:9',
 		APPSERVICE_AS_TOKEN: makeToken(),
 		APPSERVICE_HS_TOKEN: makeToken(),
+		DOUBLE_PUPPET_AS_TOKEN: makeToken(),
 		HTTP_HOST: '127.0.0.1',
 		LOG_LEVEL: 'debug',
 		...makeTeamsEnv(makeTestTeams([]))
 	};
 }
 
-export async function runRegistrationCli(env: BridgeEnv): Promise<string> {
-	const cli = spawnFromSources(['src/homeserver/registration-cli.ts'], env);
+// The registration the CLI prints: the main one, or the double-puppeting one (#7).
+export async function runRegistrationCli(
+	env: BridgeEnv,
+	registration: 'main' | 'double-puppet' = 'main'
+): Promise<string> {
+	const cli = spawnFromSources(
+		[
+			'src/homeserver/registration-cli.ts',
+			...(registration === 'double-puppet' ? ['double-puppet'] : [])
+		],
+		env
+	);
 	const exitCode = await cli.waitForExit();
 	if (exitCode !== 0) throw new Error(`The registration CLI failed:\n${cli.stderr.join('\n')}`);
 	return `${cli.stdout.join('\n')}\n`;

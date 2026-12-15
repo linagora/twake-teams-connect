@@ -112,6 +112,12 @@ const registrationShape = {
 	GHOST_LOCALPART_PREFIX: setting(localpart.default('teams_'))
 };
 
+const doublePuppetShape = {
+	APPSERVICE_ID: registrationShape.APPSERVICE_ID,
+	BOT_LOCALPART: registrationShape.BOT_LOCALPART,
+	DOUBLE_PUPPET_AS_TOKEN: setting(token)
+};
+
 const sentryShape = {
 	SENTRY_DSN: setting(z.url().optional()),
 	SENTRY_ENVIRONMENT: setting(z.string().optional()),
@@ -214,6 +220,16 @@ export interface RegistrationSettings {
 	readonly ghostLocalpartPrefix: string;
 }
 
+// What the double-puppeting registration is made from: it lets the bridge act as each internal
+// user on the allowlist.
+export interface DoublePuppetSettings extends Pick<
+	RegistrationSettings,
+	'appserviceId' | 'botLocalpart'
+> {
+	readonly doublePuppetToken: string;
+	readonly allowlist: readonly AllowlistEntry[];
+}
+
 export interface SentrySettings {
 	readonly dsn: string;
 	readonly environment: string | null;
@@ -305,7 +321,7 @@ export interface InvalidSetting {
 	readonly problem: string;
 }
 
-export type SettingsResult<T extends RegistrationSettings> =
+export type SettingsResult<T extends object> =
 	| { readonly ok: true; readonly value: T }
 	| { readonly ok: false; readonly invalid: readonly InvalidSetting[] };
 
@@ -313,13 +329,7 @@ export function loadConfig(env: NodeJS.ProcessEnv): SettingsResult<Config> {
 	const parsed = bridgeSchema.safeParse(env);
 	const directory = directorySchema.safeParse(env);
 	if (!parsed.success || !directory.success) {
-		return {
-			ok: false,
-			invalid: [
-				...(parsed.success ? [] : listInvalidSettings(env, parsed.error)),
-				...(directory.success ? [] : listInvalidSettings(env, directory.error))
-			]
-		};
+		return { ok: false, invalid: listFailedParses(env, [parsed, directory]) };
 	}
 	const values = parsed.data;
 	return {
@@ -375,6 +385,25 @@ export function loadRegistrationSettings(
 	return { ok: true, value: toRegistrationSettings(parsed.data) };
 }
 
+export function loadDoublePuppetSettings(
+	env: NodeJS.ProcessEnv
+): SettingsResult<DoublePuppetSettings> {
+	const parsed = z.object(doublePuppetShape).safeParse(env);
+	const directory = directorySchema.safeParse(env);
+	if (!parsed.success || !directory.success) {
+		return { ok: false, invalid: listFailedParses(env, [parsed, directory]) };
+	}
+	return {
+		ok: true,
+		value: {
+			appserviceId: parsed.data.APPSERVICE_ID,
+			botLocalpart: parsed.data.BOT_LOCALPART,
+			doublePuppetToken: parsed.data.DOUBLE_PUPPET_AS_TOKEN,
+			allowlist: directory.data.allowlist
+		}
+	};
+}
+
 // Sentry starts before the rest of the configuration is read; an invalid value leaves it off, and
 // the bridge then stops on the full list of invalid settings.
 export function loadSentrySettings(env: NodeJS.ProcessEnv): SentrySettings | null {
@@ -404,6 +433,14 @@ function toSentrySettings(values: SentryValues): SentrySettings | null {
 		environment: values.SENTRY_ENVIRONMENT ?? null,
 		release: values.SENTRY_RELEASE ?? null
 	};
+}
+
+// The settings and the directory are parsed apart, and the problems of both are listed together.
+function listFailedParses(
+	env: NodeJS.ProcessEnv,
+	parses: readonly z.ZodSafeParseResult<unknown>[]
+): InvalidSetting[] {
+	return parses.flatMap((parse) => (parse.success ? [] : listInvalidSettings(env, parse.error)));
 }
 
 function listInvalidSettings(env: NodeJS.ProcessEnv, error: z.ZodError): InvalidSetting[] {

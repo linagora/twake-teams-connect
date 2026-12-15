@@ -25,12 +25,20 @@ export interface SynapseSettings {
 	readonly maxUploadSize?: string;
 }
 
+// The bridge's two registrations, which dev/synapse/homeserver.yaml names: the main one, and the
+// one that lets the bridge act as the allowlisted internal users (#7).
+export interface Registrations {
+	readonly main: string;
+	readonly doublePuppet: string;
+}
+
 export async function startSynapse(
-	registrationYaml: string,
+	registrations: Registrations,
 	settings: SynapseSettings = {}
 ): Promise<Synapse> {
 	const registrationDir = await mkdtemp(join(tmpdir(), 'teams-connect-registration-'));
-	await writeFile(join(registrationDir, 'registration.yaml'), registrationYaml);
+	await writeFile(join(registrationDir, 'registration.yaml'), registrations.main);
+	await writeFile(join(registrationDir, 'double-puppet.yaml'), registrations.doublePuppet);
 	if (settings.maxUploadSize !== undefined) {
 		await writeFile(
 			join(registrationDir, 'homeserver.yaml'),
