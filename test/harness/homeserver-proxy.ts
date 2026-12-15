@@ -5,6 +5,7 @@ import { z } from 'zod';
 const UPLOAD_PATH = '/_matrix/media/v3/upload';
 const DOWNLOAD_PATH = '/_matrix/client/v1/media/download/';
 const SEND_MESSAGE_PATH = /^\/_matrix\/client\/v3\/rooms\/[^/]+\/send\/m\.room\.message\//u;
+const WHO_AM_I_PATH = '/_matrix/client/v3/account/whoami';
 
 // What the bridge's media uploads meet on their way to the homeserver: nothing, the server error a
 // homeserver whose media store fails answers, no answer at all, as from a homeserver that is down,
@@ -25,14 +26,19 @@ export type SendFault =
 			readonly answer: 'server_error' | 'forbidden';
 	  };
 
+// What the bridge's who-am-I in a user's name meets: nothing, a server error, or a homeserver that
+// drops the user_id parameter and answers for the token's own user.
+export type WhoAmIFault = 'none' | 'server_error' | 'user_id_dropped';
+
 // Stands between the bridge and the homeserver, passing every request on but the uploads, the
-// downloads and the message sends a fault befalls. Synapse never calls it: it reaches the bridge
-// directly.
+// downloads, the message sends and the who-am-I in a user's name a fault befalls. Synapse never
+// calls it: it reaches the bridge directly.
 export interface HomeserverProxy {
 	readonly url: string;
 	setUploadFault(fault: UploadFault): void;
 	setDownloadFault(fault: DownloadFault): void;
 	setSendFault(fault: SendFault): void;
+	setWhoAmIFault(fault: WhoAmIFault): void;
 	// The uploads a fault befell so far.
 	countFaultedUploads(): number;
 	// The message sends a fault befell so far.
@@ -50,6 +56,7 @@ export async function startHomeserverProxy(homeserverUrl: string): Promise<Homes
 	let faultedUploads = 0;
 	let sendFault: SendFault = 'none';
 	let faultedSends = 0;
+	let whoAmIFault: WhoAmIFault = 'none';
 	const heldDownloads: (() => void)[] = [];
 	const findFault = (incoming: IncomingMessage): UploadFault | DownloadFault => {
 		const path = incoming.url ?? '';
@@ -77,6 +84,20 @@ export async function startHomeserverProxy(homeserverUrl: string): Promise<Homes
 	const server = createServer((incoming, outgoing) => {
 		if (incoming.method === 'PUT' && SEND_MESSAGE_PATH.test(incoming.url ?? '')) {
 			passOrFailSend(incoming, outgoing);
+			return;
+		}
+		const asked = new URL(incoming.url ?? '/', 'http://proxy');
+		if (
+			whoAmIFault !== 'none' &&
+			asked.pathname === WHO_AM_I_PATH &&
+			asked.searchParams.has('user_id')
+		) {
+			if (whoAmIFault === 'server_error') {
+				answerServerError(outgoing);
+				return;
+			}
+			asked.searchParams.delete('user_id');
+			forward(target, incoming, outgoing, null, `${asked.pathname}${asked.search}`);
 			return;
 		}
 		const fault = findFault(incoming);
@@ -111,6 +132,9 @@ export async function startHomeserverProxy(homeserverUrl: string): Promise<Homes
 		setSendFault: (next) => {
 			sendFault = next;
 		},
+		setWhoAmIFault: (next) => {
+			whoAmIFault = next;
+		},
 		countFaultedUploads: () => faultedUploads,
 		countFaultedSends: () => faultedSends,
 		countHeldDownloads: () => heldDownloads.length,
@@ -143,12 +167,14 @@ function readMessageBody(content: Buffer): string | null {
 
 const messageContent = z.object({ body: z.string() });
 
-// Passes the request on, with the body read already, or else as it comes.
+// Passes the request on, with the body read already, or else as it comes, to its own path or to
+// the one given.
 function forward(
 	target: URL,
 	incoming: IncomingMessage,
 	outgoing: ServerResponse,
-	content: Buffer | null
+	content: Buffer | null,
+	path: string | undefined = incoming.url
 ): void {
 	const upstream = request(
 		{
@@ -156,7 +182,7 @@ function forward(
 			hostname: target.hostname,
 			port: target.port,
 			method: incoming.method,
-			path: incoming.url,
+			path,
 			headers: { ...incoming.headers, host: target.host }
 		},
 		(answer) => {

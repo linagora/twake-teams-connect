@@ -656,9 +656,16 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Why: each slice can be checked alone, and the first lets the platform load the registration before anything posts in a user's name.
 - Scope: #7.
 
-## 2026-12-15, [Infra] The bridge renders the double-puppeting registration
+## 2026-12-15, [UX] The sign-in URL's page refuses a link the bridge could not serve in its user's name
 
-- Decision: `registration-cli.js double-puppet` writes the double-puppeting registration from the allowlist: id `<APPSERVICE_ID>-double-puppet`, sender `<BOT_LOCALPART>-double-puppet`, no URL, not rate limited, the token `DOUBLE_PUPPET_AS_TOKEN`, a random `hs_token` at each render, and one namespace entry, not exclusive, per Matrix account of the allowlist.
+- Decision: when an internal user opens a sign-in URL, the bridge asks the homeserver who it is, in that user's name, with the double-puppeting registration's token, before it opens the sign-in at Microsoft. A refusal for good, a `401` or a `403` included, or an answer for another user, opens no sign-in: the page says that the bridge admin has to finish, and the URL stays valid for once they have. A failure that may pass shows the page of a sign-in that failed. That page is the refusal #7 asks for: the `link` command answers as before.
+- Decided by: agent (session of 2026-12-15, #7, first slice), confirmed by the maintainer on 2026-12-15 ("La page suffit"), as the agent recommended after the review of the change
+- Why: handling a transaction never calls the homeserver ([architecture](architecture.md#a-transaction-applies-once)), so the `link` command, which a transaction carries, cannot ask; the sign-in URL's page can, before the user signs in at Microsoft for a link the bridge could not serve as #7 asks. Answering `link` itself would take a notice the homeserver outbox sends or swaps after asking, for a case that only the bridge admin's oversight brings about. Who the homeserver answers for counts, not its status: a homeserver that drops the `user_id` parameter answers for the registration's own user. A `401` means that it loaded no registration with the token.
+- Scope: the start of a sign-in, the homeserver gateway and `docs/deploy.md`.
+
+## 2026-12-15, [Infra] The bridge renders the double-puppeting registration and needs its token
+
+- Decision: `registration-cli.js double-puppet` writes the double-puppeting registration from the allowlist: id `<APPSERVICE_ID>-double-puppet`, sender `<BOT_LOCALPART>-double-puppet`, no URL, not rate limited, the token `DOUBLE_PUPPET_AS_TOKEN`, a random `hs_token` at each render, and one namespace entry, not exclusive, per Matrix account of the allowlist. The bridge does not start without `DOUBLE_PUPPET_AS_TOKEN`.
 - Decided by: agent (session of 2026-12-15, #7, first slice), to be confirmed by the maintainer
-- Why: Synapse v1.160.0 requires an id and a token that no other registration has, an `hs_token` whatever the URL, and sends nothing to a registration whose `url` is null (read in its source on 2026-12-15); the `hs_token` therefore serves nobody, and nobody keeps it. The accounts are their users' own, which an exclusive namespace would claim.
-- Scope: the registration CLI, the configuration, the Compose stack and `docs/deploy.md`.
+- Why: Synapse v1.160.0 requires an id and a token that no other registration has, an `hs_token` whatever the URL, and sends nothing to a registration whose `url` is null (read in its source on 2026-12-15); the `hs_token` therefore serves nobody, and nobody keeps it. The accounts are their users' own, which an exclusive namespace would claim. Without the token, the bridge could not post a message in its user's name, which #7 makes the rule for a linked internal user.
+- Scope: the registration CLI, the configuration, the chart's secret settings, the Compose stack and `docs/deploy.md`.

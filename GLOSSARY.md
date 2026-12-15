@@ -70,7 +70,7 @@ The internal users who may link, kept by the bridge admin in the bridge's config
 _Avoid_: whitelist, ACL
 
 **Sign-in URL**:
-The address the bridge bot sends an internal user for one tenant of their allowlist entry without a link, or whose link broke. Each visit opens a sign-in at that tenant, until the tenant has a link that is not broken. French: adresse de connexion.
+The address the bridge bot sends an internal user for one tenant of their allowlist entry without a link, or whose link broke. Each visit opens a sign-in at that tenant, until the tenant has a link that is not broken, and only while the bridge admin has let double puppeting cover the internal user. French: adresse de connexion.
 _Avoid_: sign-in link, login URL
 
 **File URL**:

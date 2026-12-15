@@ -2,6 +2,11 @@ import { and, eq, isNotNull, isNull, lt } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 
 import type { Tenant } from '../../config.js';
+import {
+	makeFailureIds,
+	type HomeserverFailure,
+	type HomeserverGateway
+} from '../../homeserver/gateway.js';
 import { enqueueHomeserverAction } from '../../homeserver/outbox.js';
 import { hashToken, makeRandomToken, type SecretBox } from '../../infra/crypto.js';
 import type { DatabaseHandle, DatabaseTransaction } from '../../infra/db.js';
@@ -18,6 +23,7 @@ import { reportBridgeCredentialsRejected } from './bridge-credentials.js';
 import {
 	describeCallbackOutcome,
 	describeLinkedUrl,
+	NO_DOUBLE_PUPPET,
 	SIGN_IN_FAILED,
 	UNKNOWN_SIGN_IN_URL,
 	type CallbackOutcomeKind
@@ -28,6 +34,7 @@ import { links, pendingSignIns, signInUrls } from './schema.js';
 export interface SignInRoutesDeps {
 	readonly database: DatabaseHandle;
 	readonly adapter: TeamsAdapter;
+	readonly fetchDoublePuppetUserId: HomeserverGateway['fetchDoublePuppetUserId'];
 	readonly allowlist: Allowlist;
 	readonly secretBox: SecretBox;
 	readonly logger: Logger;
@@ -69,6 +76,22 @@ export function registerSignInRoutes(app: FastifyInstance, deps: SignInRoutesDep
 					return await sendPage(reply, UNKNOWN_SIGN_IN_URL);
 				case 'tenant linked':
 					return await sendPage(reply, describeLinkedUrl(started.tenant.name));
+				case 'no double puppet': {
+					const ids = { tenantId: started.tenant.id };
+					deps.logger.warn(
+						started.failure === null
+							? { ...ids, answeredFor: 'another user' }
+							: makeFailureIds(started.failure, ids),
+						'sign-in refused: the homeserver does not let the bridge act as the user'
+					);
+					return await sendPage(reply, NO_DOUBLE_PUPPET);
+				}
+				case 'homeserver unavailable':
+					deps.logger.warn(
+						makeFailureIds(started.failure, { tenantId: started.tenant.id }),
+						'sign-in not started: the homeserver did not answer whether the bridge acts as the user'
+					);
+					return await sendPage(reply, SIGN_IN_FAILED);
 				case 'started':
 					deps.logger.info({ tenantId: started.tenant.id }, 'sign-in started');
 					return reply
@@ -85,10 +108,22 @@ export function registerSignInRoutes(app: FastifyInstance, deps: SignInRoutesDep
 type StartOutcome =
 	| { readonly kind: 'unknown url' }
 	| { readonly kind: 'tenant linked'; readonly tenant: Tenant }
+	// The homeserver's refusal, or null when it answered for another user.
+	| {
+			readonly kind: 'no double puppet';
+			readonly tenant: Tenant;
+			readonly failure: HomeserverFailure | null;
+	  }
+	| {
+			readonly kind: 'homeserver unavailable';
+			readonly tenant: Tenant;
+			readonly failure: HomeserverFailure;
+	  }
 	| { readonly kind: 'started'; readonly tenant: Tenant; readonly authorizeUrl: string };
 
 // Opens a sign-in at the URL's tenant, with a state and a PKCE verifier of its own, unless the URL
-// is unknown, its account or tenant left the allowlist, or the tenant is linked.
+// is unknown, its account or tenant left the allowlist, the tenant is linked, or the homeserver
+// does not let the bridge act as the account (#7).
 async function startSignIn(
 	deps: SignInRoutesDeps,
 	redirectUri: string,
@@ -116,6 +151,17 @@ async function startSignIn(
 		)
 		.limit(1);
 	if (linked !== undefined) return { kind: 'tenant linked', tenant };
+	// A homeserver that drops the user_id parameter answers for the registration's own user.
+	const answered = await deps.fetchDoublePuppetUserId(user.matrixUserId);
+	if (!answered.ok) {
+		const { failure } = answered;
+		return failure.kind === 'transient'
+			? { kind: 'homeserver unavailable', tenant, failure }
+			: { kind: 'no double puppet', tenant, failure };
+	}
+	if (answered.value !== user.matrixUserId) {
+		return { kind: 'no double puppet', tenant, failure: null };
+	}
 	const state = makeRandomToken();
 	const codeVerifier = makeRandomToken();
 	const stateHash = hashToken(state);

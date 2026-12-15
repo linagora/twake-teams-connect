@@ -128,6 +128,7 @@ const bridgeSchema = z
 	.object({
 		...registrationShape,
 		...sentryShape,
+		DOUBLE_PUPPET_AS_TOKEN: doublePuppetShape.DOUBLE_PUPPET_AS_TOKEN,
 		DATABASE_URL: setting(z.url({ protocol: /^postgres(ql)?$/, error: 'Not a postgres URL' })),
 		HOMESERVER_URL: setting(httpUrl),
 		HTTP_HOST: setting(z.string().default('0.0.0.0')),
@@ -284,6 +285,8 @@ export interface RetrySettings {
 }
 
 export interface Config extends RegistrationSettings {
+	// The double-puppeting registration's token: the bridge acts with it as a linked internal user.
+	readonly doublePuppetToken: string;
 	readonly databaseUrl: string;
 	readonly homeserverUrl: string;
 	readonly httpHost: string;
@@ -336,6 +339,7 @@ export function loadConfig(env: NodeJS.ProcessEnv): SettingsResult<Config> {
 		ok: true,
 		value: {
 			...toRegistrationSettings(values),
+			doublePuppetToken: values.DOUBLE_PUPPET_AS_TOKEN,
 			databaseUrl: values.DATABASE_URL,
 			homeserverUrl: values.HOMESERVER_URL,
 			httpHost: values.HTTP_HOST,

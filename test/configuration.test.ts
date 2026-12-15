@@ -36,6 +36,7 @@ describe('the configuration', () => {
 			'APPSERVICE_URL',
 			'BOT_LOCALPART',
 			'DATABASE_URL',
+			'DOUBLE_PUPPET_AS_TOKEN',
 			'FILE_URLS_ENABLED',
 			'HOMESERVER_NAME',
 			'HOMESERVER_URL',

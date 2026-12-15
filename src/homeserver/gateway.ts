@@ -1,4 +1,4 @@
-import { Appservice, LogService } from '@vector-im/matrix-bot-sdk';
+import { Appservice, LogService, MatrixClient } from '@vector-im/matrix-bot-sdk';
 import { z } from 'zod';
 
 import type { Config } from '../config.js';
@@ -130,6 +130,9 @@ const memberEvent = z.object({
 	sender: z.string(),
 	content: z.object({ membership: z.string() })
 });
+
+// Who the homeserver took the caller for.
+const whoAmI = z.object({ user_id: z.string() });
 
 // A room member, by the membership its member event gives, join, invite, leave, ban or knock, and
 // who set it: a member who left sets their own, and one removed has it set by whoever removed them.
@@ -300,6 +303,10 @@ export interface HomeserverGateway {
 		eventId: string
 	): Promise<HomeserverResult<FetchedEvent>>;
 	isTokenAccepted(): Promise<boolean>;
+	// The user the homeserver takes the bridge for when it asks who it is in the internal user's
+	// name, with the double-puppeting registration's token. A refusal fails for good, a 401 too: the
+	// homeserver then loaded no registration with the token, which only the bridge admin mends.
+	fetchDoublePuppetUserId(matrixUserId: string): Promise<HomeserverResult<string>>;
 }
 
 // A failed call's status and errcode, for the log line of what it failed.
@@ -319,6 +326,7 @@ export function makeHomeserverGateway(config: Config): HomeserverGateway {
 		registration: makeRegistration(config)
 	});
 	const bot = appservice.botClient;
+	const doublePuppetClient = new MatrixClient(config.homeserverUrl, config.doublePuppetToken);
 
 	// A call that names a ghost is made in the ghost's name, with the application service's token.
 	// The SDK replaces a path's query string with the query it is given: the path's own parameters,
@@ -334,12 +342,7 @@ export function makeHomeserverGateway(config: Config): HomeserverGateway {
 				: Object.fromEntries(new URLSearchParams(homeserverRequest.path.slice(queryStart + 1)));
 		if (ghostUserId !== null) params['user_id'] = ghostUserId;
 		const query = Object.keys(params).length === 0 ? null : params;
-		try {
-			const answer: unknown = await bot.doRequest(method, path, query, body, REQUEST_TIMEOUT_MS);
-			return { ok: true, answer };
-		} catch (error: unknown) {
-			return { ok: false, failure: classifyFailure(error) };
-		}
+		return callWith(bot, method, path, query, body);
 	};
 	const call = async (
 		method: HomeserverRequest['method'],
@@ -709,8 +712,45 @@ export function makeHomeserverGateway(config: Config): HomeserverGateway {
 				},
 				eventFetched
 			),
-		isTokenAccepted: async () => (await call('GET', '/_matrix/client/v3/account/whoami', null)).ok
+		isTokenAccepted: async () => (await call('GET', WHO_AM_I_PATH, null)).ok,
+		fetchDoublePuppetUserId: async (matrixUserId) => {
+			const answered = await callWith(
+				doublePuppetClient,
+				'GET',
+				WHO_AM_I_PATH,
+				{ user_id: matrixUserId },
+				null
+			);
+			if (!answered.ok) {
+				const { failure } = answered;
+				return failure.status === 401
+					? { ok: false, failure: { ...failure, kind: 'permanent' } }
+					: answered;
+			}
+			const parsed = whoAmI.safeParse(answered.answer);
+			return parsed.success
+				? { ok: true, value: parsed.data.user_id }
+				: { ok: false, failure: UNEXPECTED_ANSWER };
+		}
 	};
+}
+
+const WHO_AM_I_PATH = '/_matrix/client/v3/account/whoami';
+
+// One call to the homeserver with the client's token: its answer, or its failure classified.
+async function callWith(
+	client: MatrixClient,
+	method: HomeserverRequest['method'],
+	path: string,
+	query: Record<string, string> | null,
+	body: object | null
+): Promise<HomeserverAnswer> {
+	try {
+		const answer: unknown = await client.doRequest(method, path, query, body, REQUEST_TIMEOUT_MS);
+		return { ok: true, answer };
+	} catch (error: unknown) {
+		return { ok: false, failure: classifyFailure(error) };
+	}
 }
 
 interface HomeserverRequest {
