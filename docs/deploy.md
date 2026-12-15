@@ -57,7 +57,7 @@ The chart runs one process at a time, as non-root, on a read-only root filesyste
          secretName: twake-teams-connect-double-puppet-<orgId>
    ```
 
-   The twake chart then mounts the Secret on `/synapse/appservices/<name>/` and lists its `registration.yaml` after the chart's own registrations, as it did with the main registration for the development platform's organization `mmmf3da87` on 2026-12-12. That a second entry loads the same way is an assumption until the development platform has shown it. A list in those values replaces the rendered one whole: an organization with other entries under `synapse.extraAppServices` keeps them in the list.
+   The twake chart then mounts the Secret on `/synapse/appservices/<name>/` and lists its `registration.yaml` after the chart's own registrations, as it did for the development platform's organization `mmmf3da87`: with the main registration on 2026-12-12, then with the double-puppeting one as a second entry on 2026-12-15, when the organization's Synapse acted with its token as the allowlisted account and refused any other. A list in those values replaces the rendered one whole: an organization with other entries under `synapse.extraAppServices` keeps them in the list.
 5. **The release's values**: the build, the pull secret and the Secret, then under `config` the homeserver's client URL and server name, the Twake Chat URL, the app registration's client ID, the tenants and the allowlist, written as YAML. `.env.example` describes each setting; its key under `config` is its variable's name in camel case, `homeserverUrl` for `HOMESERVER_URL`.
 
    ```yaml
