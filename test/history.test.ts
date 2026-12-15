@@ -8,13 +8,13 @@ import { fetchMetric } from './harness/metrics.js';
 import {
 	addTeamsUser,
 	joinPortalRoom,
+	linkGuestWithSubscription,
 	waitForContents,
-	waitForInvite
+	waitForInvite,
+	waitForRoomMessages
 } from './harness/portal-rooms.js';
 import type { ChatMessage } from './harness/simulator.js';
 import { useStack, type Stack } from './harness/stack.js';
-import { addPartnerGuest, linkAddedGuest } from './harness/subscriptions.js';
-import { waitForValue } from './harness/wait.js';
 
 const HISTORY_METRIC = 'teams_connect_history_messages_total';
 
@@ -42,7 +42,19 @@ function findGhostId(members: readonly RoomMember[], displayName: string): strin
 	return ghost.userId;
 }
 
-describe('the history a portal room opens with', () => {
+// A chat, or a change of its messages, whose notification Graph loses, one for the guest account's
+// subscription: what it brings reaches Matrix only as the history of the portal room a later
+// message opens. Each test links the guest account before its chats exist, so that its read opens
+// no room for them (#38).
+async function withoutNotification<T extends object>(
+	stack: Stack,
+	act: () => Promise<T>
+): Promise<T> {
+	await stack.simulator.dropNextNotifications(1);
+	return act();
+}
+
+describe('the history a portal room a Teams message opens shows', () => {
 	const stack = useStack({
 		internalUsers: ['ada', 'ben', 'cleo', 'dora', 'emma', 'fanny', 'gaby']
 	});
@@ -54,29 +66,39 @@ describe('the history a portal room opens with', () => {
 	});
 
 	it("shows a 1:1's earlier messages before the message that opens its portal room, oldest first, each at its Teams time, and lists them once", async () => {
-		const unlinked = await addPartnerGuest(stack(), 'ada');
+		const guest = await linkGuestWithSubscription(stack(), 'ada');
 		const hugo = await addTeamsUser(stack(), 'Hugo');
-		const chat = await stack().simulator.createChat('oneOnOne', [hugo.id, unlinked.teamsUserId]);
+		const { simulator } = stack();
+		const chat = await withoutNotification(stack(), () =>
+			simulator.createChat('oneOnOne', [hugo.id, guest.teamsUserId])
+		);
 		const earlier = [
 			`Premier ${stack().logGuard.makeCanary()}`,
 			`Second ${stack().logGuard.makeCanary()}`
 		];
-		const first = await stack().simulator.postMessage(chat.id, hugo.id, `<p>${earlier[0]}</p>`);
+		const first = await withoutNotification(stack(), () =>
+			simulator.postMessage(chat.id, hugo.id, `<p>${earlier[0]}</p>`)
+		);
 		// What the internal user wrote in Teams waits for #7, and a deleted message stays out.
-		await stack().simulator.postMessage(chat.id, unlinked.teamsUserId, '<p>De Ada</p>');
-		const removed = await stack().simulator.postMessage(chat.id, hugo.id, '<p>Retiré</p>');
-		await stack().simulator.deleteMessage(chat.id, removed.messageId);
-		const second = await stack().simulator.postMessage(chat.id, hugo.id, `<p>${earlier[1]}</p>`);
-		const guest = await linkAddedGuest(stack(), unlinked);
+		await withoutNotification(stack(), () =>
+			simulator.postMessage(chat.id, guest.teamsUserId, '<p>De Ada</p>')
+		);
+		const removed = await withoutNotification(stack(), () =>
+			simulator.postMessage(chat.id, hugo.id, '<p>Retiré</p>')
+		);
+		await withoutNotification(stack(), () => simulator.deleteMessage(chat.id, removed.messageId));
+		const second = await withoutNotification(stack(), () =>
+			simulator.postMessage(chat.id, hugo.id, `<p>${earlier[1]}</p>`)
+		);
 		const { metricsUrl } = stack().bridge;
 		const relayedBefore =
 			(await fetchMetric(metricsUrl, HISTORY_METRIC, { outcome: 'relayed' })) ?? 0;
 
 		const opening = `Nouveau ${stack().logGuard.makeCanary()}`;
-		await stack().simulator.postMessage(chat.id, hugo.id, `<p>${opening}</p>`);
+		await simulator.postMessage(chat.id, hugo.id, `<p>${opening}</p>`);
 		const room = await joinPortalRoom(guest);
 		const shown = await waitForContents(guest, room, 3);
-		await stack().simulator.postMessage(chat.id, hugo.id, '<p>Ensuite</p>');
+		await simulator.postMessage(chat.id, hugo.id, '<p>Ensuite</p>');
 		const later = await waitForContents(guest, room, 4);
 
 		expect(shown.map(({ content }) => content['body'])).toEqual([...earlier, opening]);
@@ -94,25 +116,24 @@ describe('the history a portal room opens with', () => {
 	});
 
 	it("shows a group chat's earlier messages each under its writer's ghost, before the message that opens the portal room", async () => {
-		const unlinked = await addPartnerGuest(stack(), 'ben');
+		const guest = await linkGuestWithSubscription(stack(), 'ben');
 		const ines = await addTeamsUser(stack(), 'Ines');
 		const jules = await addTeamsUser(stack(), 'Jules');
-		const chat = await stack().simulator.createChat(
-			'group',
-			[ines.id, jules.id, unlinked.teamsUserId],
-			'Équipe'
+		const { simulator } = stack();
+		const chat = await withoutNotification(stack(), () =>
+			simulator.createChat('group', [ines.id, jules.id, guest.teamsUserId], 'Équipe')
 		);
-		const asked = await stack().simulator.postMessage(chat.id, ines.id, '<p>Une question</p>');
-		await stack().simulator.postReply(chat.id, jules.id, [asked.messageId], '<p>La réponse</p>');
-		const guest = await linkAddedGuest(stack(), unlinked);
+		const asked = await withoutNotification(stack(), () =>
+			simulator.postMessage(chat.id, ines.id, '<p>Une question</p>')
+		);
+		await withoutNotification(stack(), () =>
+			simulator.postReply(chat.id, jules.id, [asked.messageId], '<p>La réponse</p>')
+		);
 
-		await stack().simulator.postMessage(chat.id, ines.id, '<p>Merci</p>');
+		await simulator.postMessage(chat.id, ines.id, '<p>Merci</p>');
 		const invite = await waitForInvite(guest);
 		await guest.user.matrix.joinRoom(invite.roomId);
-		const messages = await waitForValue(async () => {
-			const listed = await guest.user.matrix.fetchRoomMessages(invite.roomId);
-			return listed.length >= 4 ? listed : null;
-		}, 'four messages in the group portal room');
+		const messages = await waitForRoomMessages(guest, invite.roomId, 4);
 		const members = await guest.user.matrix.fetchMembers(invite.roomId);
 		const replies = await guest.user.matrix.fetchMessageContents(
 			invite.roomId,
@@ -131,16 +152,20 @@ describe('the history a portal room opens with', () => {
 	});
 
 	it('holds the message that opens a portal room back while Teams throttles the listing of its history, then shows both in order', async () => {
-		const unlinked = await addPartnerGuest(stack(), 'cleo');
+		const guest = await linkGuestWithSubscription(stack(), 'cleo');
 		const karl = await addTeamsUser(stack(), 'Karl');
-		const chat = await stack().simulator.createChat('oneOnOne', [karl.id, unlinked.teamsUserId]);
-		await stack().simulator.postMessage(chat.id, karl.id, '<p>Avant</p>');
-		const guest = await linkAddedGuest(stack(), unlinked);
-		await stack().simulator.scriptFaults('listRecentMessages', [
+		const { simulator } = stack();
+		const chat = await withoutNotification(stack(), () =>
+			simulator.createChat('oneOnOne', [karl.id, guest.teamsUserId])
+		);
+		await withoutNotification(stack(), () =>
+			simulator.postMessage(chat.id, karl.id, '<p>Avant</p>')
+		);
+		await simulator.scriptFaults('listRecentMessages', [
 			{ kind: 'rate_limited', retryAfterSeconds: 1 }
 		]);
 
-		await stack().simulator.postMessage(chat.id, karl.id, '<p>Maintenant</p>');
+		await simulator.postMessage(chat.id, karl.id, '<p>Maintenant</p>');
 		const room = await joinPortalRoom(guest);
 		const shown = await waitForContents(guest, room, 2);
 
@@ -155,18 +180,20 @@ describe('the history a portal room opens with', () => {
 	});
 
 	it('imports no history into a portal room the chat command opens, where the internal user writes first', async () => {
-		const unlinked = await addPartnerGuest(stack(), 'dora');
+		const guest = await linkGuestWithSubscription(stack(), 'dora');
 		const { partner } = stack().teams;
+		const { simulator } = stack();
 		const email = `lou-${randomUUID().slice(0, 8)}@${partner.emailDomain}`;
 		const louName = `Lou ${stack().logGuard.makeCanary()}`;
-		const lou = await stack().simulator.addUser(partner.id, email, 'Member', [], louName);
-		const chat = await stack().simulator.createChat('oneOnOne', [lou, unlinked.teamsUserId]);
-		await stack().simulator.postMessage(chat.id, lou, '<p>Ancien</p>');
-		const guest = await linkAddedGuest(stack(), unlinked);
+		const lou = await simulator.addUser(partner.id, email, 'Member', [], louName);
+		const chat = await withoutNotification(stack(), () =>
+			simulator.createChat('oneOnOne', [lou, guest.teamsUserId])
+		);
+		await withoutNotification(stack(), () => simulator.postMessage(chat.id, lou, '<p>Ancien</p>'));
 
 		await askBot(stack(), guest.user, guest.roomId, `chat ${email}`);
 		const room = await joinPortalRoom(guest);
-		await stack().simulator.postMessage(chat.id, lou, '<p>Récent</p>');
+		await simulator.postMessage(chat.id, lou, '<p>Récent</p>');
 		const shown = await waitForContents(guest, room, 1);
 
 		expect(shown.map(({ content }) => content['body'])).toEqual(['Récent']);
@@ -174,17 +201,21 @@ describe('the history a portal room opens with', () => {
 	});
 
 	it('goes on with the history after Teams throttled the read of an image amid it, and posts no message twice', async () => {
-		const unlinked = await addPartnerGuest(stack(), 'emma');
+		const guest = await linkGuestWithSubscription(stack(), 'emma');
 		const lise = await addTeamsUser(stack(), 'Lise');
-		const chat = await stack().simulator.createChat('oneOnOne', [lise.id, unlinked.teamsUserId]);
-		await stack().simulator.postMessage(chat.id, lise.id, '<p>Premier</p>');
-		await stack().simulator.postMessage(chat.id, lise.id, '<p>Photo</p>', [GIF_IMAGE]);
-		const guest = await linkAddedGuest(stack(), unlinked);
-		await stack().simulator.scriptFaults('readImage', [
-			{ kind: 'rate_limited', retryAfterSeconds: 1 }
-		]);
+		const { simulator } = stack();
+		const chat = await withoutNotification(stack(), () =>
+			simulator.createChat('oneOnOne', [lise.id, guest.teamsUserId])
+		);
+		await withoutNotification(stack(), () =>
+			simulator.postMessage(chat.id, lise.id, '<p>Premier</p>')
+		);
+		await withoutNotification(stack(), () =>
+			simulator.postMessage(chat.id, lise.id, '<p>Photo</p>', [GIF_IMAGE])
+		);
+		await simulator.scriptFaults('readImage', [{ kind: 'rate_limited', retryAfterSeconds: 1 }]);
 
-		await stack().simulator.postMessage(chat.id, lise.id, '<p>Maintenant</p>');
+		await simulator.postMessage(chat.id, lise.id, '<p>Maintenant</p>');
 		const room = await joinPortalRoom(guest);
 		await waitForContents(guest, room, 4);
 		const shown = await guest.user.matrix.fetchMessageContents(room.roomId, room.ghostUserId);
@@ -198,17 +229,21 @@ describe('the history a portal room opens with', () => {
 	});
 
 	it('stops the history once the internal user writes in the portal room while the rest of it waits', async () => {
-		const unlinked = await addPartnerGuest(stack(), 'fanny');
+		const guest = await linkGuestWithSubscription(stack(), 'fanny');
 		const marc = await addTeamsUser(stack(), 'Marc');
-		const chat = await stack().simulator.createChat('oneOnOne', [marc.id, unlinked.teamsUserId]);
-		await stack().simulator.postMessage(chat.id, marc.id, '<p>Premier</p>');
-		await stack().simulator.postMessage(chat.id, marc.id, '<p>Photo</p>', [GIF_IMAGE]);
-		const guest = await linkAddedGuest(stack(), unlinked);
-		await stack().simulator.scriptFaults('readImage', [
-			{ kind: 'rate_limited', retryAfterSeconds: 4 }
-		]);
+		const { simulator } = stack();
+		const chat = await withoutNotification(stack(), () =>
+			simulator.createChat('oneOnOne', [marc.id, guest.teamsUserId])
+		);
+		await withoutNotification(stack(), () =>
+			simulator.postMessage(chat.id, marc.id, '<p>Premier</p>')
+		);
+		await withoutNotification(stack(), () =>
+			simulator.postMessage(chat.id, marc.id, '<p>Photo</p>', [GIF_IMAGE])
+		);
+		await simulator.scriptFaults('readImage', [{ kind: 'rate_limited', retryAfterSeconds: 4 }]);
 
-		await stack().simulator.postMessage(chat.id, marc.id, '<p>Maintenant</p>');
+		await simulator.postMessage(chat.id, marc.id, '<p>Maintenant</p>');
 		const room = await joinPortalRoom(guest);
 		await waitForContents(guest, room, 1);
 		const answer = await guest.user.matrix.sendText(room.roomId, 'Ma réponse');
@@ -224,16 +259,20 @@ describe('the history a portal room opens with', () => {
 	});
 
 	it('shows at most the twenty latest messages of the history', async () => {
-		const unlinked = await addPartnerGuest(stack(), 'gaby');
+		const guest = await linkGuestWithSubscription(stack(), 'gaby');
 		const nino = await addTeamsUser(stack(), 'Nino');
-		const chat = await stack().simulator.createChat('oneOnOne', [nino.id, unlinked.teamsUserId]);
+		const { simulator } = stack();
+		const chat = await withoutNotification(stack(), () =>
+			simulator.createChat('oneOnOne', [nino.id, guest.teamsUserId])
+		);
 		const earlier = Array.from({ length: 21 }, (_, index) => `Message ${String(index + 1)}`);
 		for (const text of earlier) {
-			await stack().simulator.postMessage(chat.id, nino.id, `<p>${text}</p>`);
+			await withoutNotification(stack(), () =>
+				simulator.postMessage(chat.id, nino.id, `<p>${text}</p>`)
+			);
 		}
-		const guest = await linkAddedGuest(stack(), unlinked);
 
-		await stack().simulator.postMessage(chat.id, nino.id, '<p>Maintenant</p>');
+		await simulator.postMessage(chat.id, nino.id, '<p>Maintenant</p>');
 		const room = await joinPortalRoom(guest);
 		const shown = await waitForContents(guest, room, 21);
 

@@ -133,3 +133,19 @@ export async function waitForMessages(
 		return messages.length >= expected ? messages : null;
 	}, `${expected} message(s) in the portal room`);
 }
+
+// The room's messages, whoever sent them, the bridge bot's notices included, once there are as many
+// as expected.
+export async function waitForRoomMessages(
+	guest: LinkedGuest,
+	roomId: string,
+	expected: number
+): Promise<TimelineMessage[]> {
+	return waitForValue(
+		async () => {
+			const messages = await guest.user.matrix.fetchRoomMessages(roomId);
+			return messages.length >= expected ? messages : null;
+		},
+		`${String(expected)} messages in the room`
+	);
+}

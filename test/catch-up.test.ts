@@ -84,7 +84,7 @@ describe('messages whose change notification Graph never sent', () => {
 		expect(contents.map(({ content }) => content['body'])).toEqual(['En retard']);
 	});
 
-	it('leave out a message written before the link, even one Teams modified after it, which the history of the room the next message opens shows once', async () => {
+	it('leave out a message written before the link, even one Teams modified after it, which the room the link opens shows once, as its history', async () => {
 		const user = await stack().registerInternalUser('cara');
 		const { partner } = stack().teams;
 		const teamsUserId = await stack().simulator.addUser(partner.id, user.entry.email, 'Guest');
@@ -94,23 +94,24 @@ describe('messages whose change notification Graph never sent', () => {
 		const roomId = await linkAccount(stack(), user, partner.name);
 		const guest = { user, teamsUserId, roomId };
 		await waitForSubscription(stack(), teamsUserId);
+		// The link's read opens the chat's portal room with its history (#38).
+		const room = await joinPortalRoom(guest);
+		await waitForContents(guest, room, 1);
 
 		await stack().simulator.dropNextNotifications(2);
 		await stack().simulator.updateMessage(chat.id, earlier.messageId, '<p>Avant, modifié</p>');
 		await stack().simulator.postMessage(chat.id, teamsUser.id, '<p>Après</p>');
-		const room = await joinPortalRoom(guest);
-		await waitForContents(guest, room, 1);
 		const reads = await countChatListings(stack());
 		await waitUntil(
 			async () => (await countChatListings(stack())) > reads,
 			'a reconciliation once the later message came'
 		);
-		const contents = await guest.user.matrix.fetchMessageContents(room.roomId, room.ghostUserId);
+		const contents = await waitForContents(guest, room, 2);
 		const stored = parseLogLines(stack().bridge.process).filter(
 			(line) => line['msg'] === 'inbox item stored' && line['messageId'] === earlier.messageId
 		);
 
-		expect(contents.map(({ content }) => content['body'])).toEqual(['Avant, modifié', 'Après']);
+		expect(contents.map(({ content }) => content['body'])).toEqual(['Avant', 'Après']);
 		expect(stored).toEqual([]);
 	});
 });

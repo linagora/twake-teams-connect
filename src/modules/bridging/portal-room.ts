@@ -28,6 +28,10 @@ export interface PortalRoomDeps {
 	readonly logger: Logger;
 }
 
+// How far back the history a portal room opens with goes (docs/decisions.md, 2026-12-13), and the
+// chats a new link opens portal rooms for (#38).
+export const HISTORY_PERIOD_MS = 30 * 24 * 60 * 60_000;
+
 // Where the history a room opens with stands (#98): imported already, or none to import, as when
 // the internal user opens the chat; pending while a message of the history opens the room, until
 // the rest of it is posted.
@@ -90,6 +94,24 @@ export async function isHistoryDue(
 		.from(portalRooms)
 		.where(eq(portalRooms.teamsChatId, teamsChatId));
 	return room === undefined || room.historyImportedAt === null;
+}
+
+// Whether the chat's portal room opened whole: its history posted, or stopped, and its opening
+// notice settled.
+export async function isPortalRoomOpened(
+	database: DatabaseHandle,
+	teamsChatId: string
+): Promise<boolean> {
+	const [room] = await database.db
+		.select({
+			historyImportedAt: portalRooms.historyImportedAt,
+			openingNoticeSettledAt: portalRooms.openingNoticeSettledAt
+		})
+		.from(portalRooms)
+		.where(eq(portalRooms.teamsChatId, teamsChatId));
+	return (
+		room !== undefined && room.historyImportedAt !== null && room.openingNoticeSettledAt !== null
+	);
 }
 
 // The chat's history is posted in its portal room, if the bridge opened one, or stops there.

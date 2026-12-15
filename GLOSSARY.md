@@ -90,7 +90,7 @@ The Matrix room that mirrors one Teams chat. French: salon.
 _Avoid_: bridged room, mirror room
 
 **History**:
-The Teams chat's recent messages a portal room opens with, before the message that opened it. French: historique.
+The Teams chat's recent messages a portal room opens with: those before the message that opened it, or, for a room a new link opens, those before the link. French: historique.
 _Avoid_: backfill, archive
 
 **Opening notice**:
@@ -98,7 +98,7 @@ The bridge bot's first message in a portal room, before its history, which tells
 _Avoid_: welcome message, banner
 
 **Catch-up**:
-A reading of one link's Teams chats for the messages that changed since its last one, so that a message whose notification never came still reaches its portal room. The reconciliation is the catch-up that comes once a day; the others come at once when the bridge may have missed notifications, after a link's new subscription or a long stop. French: rattrapage.
+A reading of one link's Teams chats for the messages that changed since its last one, so that a message whose notification never came still reaches its portal room. The reconciliation is the catch-up that comes once a day; the others come at once when the bridge may have missed notifications, after a link's new subscription or a long stop. A new link's first catch-up also opens the portal rooms of its recent chats. French: rattrapage.
 _Avoid_: sync, backfill, polling
 
 **Chat request**:

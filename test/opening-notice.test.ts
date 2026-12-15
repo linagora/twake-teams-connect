@@ -3,18 +3,19 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { askBot, hideIssuedTokens } from './harness/linking.js';
 import { parseLogLines } from './harness/log-guard.js';
-import { OPENING_NOTICE, type TimelineMessage } from './harness/matrix-user.js';
+import { OPENING_NOTICE } from './harness/matrix-user.js';
 import {
 	addTeamsUser,
 	joinPortalRoom,
 	linkGuestWithSubscription,
 	startChat,
 	waitForContents,
-	waitForInvite
+	waitForInvite,
+	waitForRoomMessages
 } from './harness/portal-rooms.js';
 import { getHomeserverProxy, useStack, type Stack } from './harness/stack.js';
-import { addPartnerGuest, linkAddedGuest, type LinkedGuest } from './harness/subscriptions.js';
-import { waitForValue, waitUntil } from './harness/wait.js';
+import { addPartnerGuest, linkAddedGuest } from './harness/subscriptions.js';
+import { waitUntil } from './harness/wait.js';
 
 describe('the opening notice of a portal room', () => {
 	const stack = useStack({
@@ -185,19 +186,4 @@ async function fetchTeamsTime(stack: Stack, chatId: string, messageId: string): 
 	const message = messages.find(({ id }) => id === messageId);
 	if (message === undefined) throw new Error('No such message in the chat');
 	return Date.parse(message.createdDateTime);
-}
-
-// The room's messages, whoever sent them, once there are as many as expected.
-async function waitForRoomMessages(
-	guest: LinkedGuest,
-	roomId: string,
-	expected: number
-): Promise<TimelineMessage[]> {
-	return waitForValue(
-		async () => {
-			const messages = await guest.user.matrix.fetchRoomMessages(roomId);
-			return messages.length >= expected ? messages : null;
-		},
-		`${String(expected)} messages in the portal room`
-	);
 }

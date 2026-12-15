@@ -8,8 +8,10 @@ export const INBOX_KINDS = ['notification', 'lifecycle'] as const;
 
 export type InboxKind = (typeof INBOX_KINDS)[number];
 
-// A notification's change type, or a lifecycle event.
-const INBOX_EVENTS = [...CHANGE_TYPES, ...LIFECYCLE_EVENTS] as const;
+// A notification's change type, a lifecycle event, or a chat a new link's read found recent, whose
+// portal room it asks for (#38), which names no message.
+export const RECENT_CHAT_EVENT = 'recent_chat';
+const INBOX_EVENTS = [...CHANGE_TYPES, ...LIFECYCLE_EVENTS, RECENT_CHAT_EVENT] as const;
 
 // What Graph posted to the notification and lifecycle URLs, stored before the bridge answers. A
 // notification's resource names the message it is about, without the message's body; the chat and

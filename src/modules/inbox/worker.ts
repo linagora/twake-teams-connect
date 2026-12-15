@@ -13,12 +13,14 @@ import {
 	computeUnboundedDelayMs,
 	countRetry,
 	isBounded,
+	type MayWait,
 	type NextAttempt,
 	type TemporaryFailure
 } from '../bridging/retry.js';
 import type { MessageDirection } from '../bridging/schema.js';
 import {
 	bridgeNotifiedMessage,
+	openRecentChat,
 	saveHandling,
 	type Handling,
 	type NotificationOutcome,
@@ -26,7 +28,7 @@ import {
 } from '../bridging/teams-to-matrix.js';
 import type { AccessCache } from '../link/access.js';
 import { links } from '../link/schema.js';
-import { inbox } from './schema.js';
+import { inbox, RECENT_CHAT_EVENT } from './schema.js';
 
 const INBOX_LOCK = 'twake-teams-connect:inbox-worker';
 const BATCH_SIZE = 50;
@@ -43,6 +45,18 @@ export interface InboxWorkerDeps extends TeamsToMatrixDeps {
 	readonly metrics: Metrics;
 	readonly stuckAfterMs: number;
 	readonly retries: RetrySettings;
+}
+
+// What an entry asks for: the handling of a notified message, or the portal room of a chat a new
+// link's read found recent (#38).
+type EntryTarget =
+	| { readonly kind: 'message'; readonly chatId: string; readonly messageId: string }
+	| { readonly kind: 'recent_chat'; readonly chatId: string };
+
+function findEntryTarget({ event, chatId, messageId }: InboxEntry): EntryTarget | null {
+	if (chatId === null) return null;
+	if (event === RECENT_CHAT_EVENT) return { kind: 'recent_chat', chatId };
+	return messageId === null ? null : { kind: 'message', chatId, messageId };
 }
 
 // A notification, or a change a catch-up read, which comes without a subscription.
@@ -130,29 +144,39 @@ async function handleEntry(
 	entry: InboxEntry,
 	accesses: AccessCache
 ): Promise<void> {
-	const { chatId, messageId } = entry;
 	const ids: LogIds = { inboxId: entry.id, linkId: entry.linkId };
-	if (chatId === null || messageId === null) {
+	const target = findEntryTarget(entry);
+	if (target === null) {
 		// The inbox keeps the resource as Graph sent it, to find out what it names.
 		await finish(deps, entry, FAILED, { ...ids, reason: 'resource names no chat message' });
 		return;
 	}
-	const correlationId = makeTeamsCorrelationId(chatId, messageId);
+	const { chatId } = target;
+	// A recent chat's correlation id stands for the opening of its room.
+	const correlationId = makeTeamsCorrelationId(
+		chatId,
+		target.kind === 'message' ? target.messageId : RECENT_CHAT_EVENT
+	);
+	const mayWait: MayWait = (cause) => computeEntryNextAttempt(deps, entry, cause).delayMs !== null;
 	await withLogContext({ correlationId }, async () => {
 		try {
 			await withChatLock(deps.database, chatId, async () => {
-				const handling: Handling = await bridgeNotifiedMessage(
-					deps,
-					{
-						linkId: entry.linkId,
-						changeType: entry.event,
-						chatId,
-						messageId,
-						receivedAt: entry.receivedAt
-					},
-					accesses,
-					(cause) => computeEntryNextAttempt(deps, entry, cause).delayMs !== null
-				);
+				const { linkId, receivedAt } = entry;
+				const handling: Handling =
+					target.kind === 'recent_chat'
+						? await openRecentChat(deps, { linkId, chatId, receivedAt }, accesses, mayWait)
+						: await bridgeNotifiedMessage(
+								deps,
+								{
+									linkId,
+									changeType: entry.event,
+									chatId,
+									messageId: target.messageId,
+									receivedAt
+								},
+								accesses,
+								mayWait
+							);
 				switch (handling.kind) {
 					case 'postponed':
 						await postpone(deps, entry, handling.cause, { ...ids, ...handling.ids });
@@ -218,7 +242,8 @@ async function finish(
 
 // A call to Teams that may pass later goes again within the retry bounds, counted from its first
 // failure, past which the notification ends failed, logged with its ids and counted, for a later
-// catch-up to read its message again (#8, #9); a media upload the homeserver answered with a server
+// catch-up to read its message again (#8, #9), and a recent chat's room for the chat's next message
+// to open (#38); a media upload the homeserver answered with a server
 // error counts toward the same bounds, past which its message crosses without it (#102). A
 // homeserver that does not answer, or an error of the bridge's, has no bound: a homeserver's
 // restart must not lose the messages that wait on it.

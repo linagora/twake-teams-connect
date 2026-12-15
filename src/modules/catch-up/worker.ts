@@ -4,7 +4,7 @@ import type { RetrySettings } from '../../config.js';
 import { fetchDatabaseNow, type DatabaseTransaction } from '../../infra/db.js';
 import { reportError, type LogIds } from '../../infra/errors.js';
 import { handleDueEntries, makePassDeadline, makeWorker, type Worker } from '../../infra/worker.js';
-import type { LinkAccess, ListedMessage, Period } from '../../product/port.js';
+import type { ChatActivity, LinkAccess, ListedMessage, Period } from '../../product/port.js';
 import {
 	computeLinkNextAttempt,
 	countRateLimited,
@@ -13,7 +13,8 @@ import {
 	makeFailedCall,
 	type FailedCall
 } from '../bridging/retry.js';
-import { saveCaughtUpChanges, type CaughtUpChange } from '../inbox/caught-up.js';
+import { HISTORY_PERIOD_MS } from '../bridging/portal-room.js';
+import { saveCaughtUpChanges, saveRecentChat, type CaughtUpChange } from '../inbox/caught-up.js';
 import { refreshLinkAccess, type LinkAccessDeps } from '../link/access.js';
 import { links } from '../link/schema.js';
 import { findRequest, isAnsweredBy } from './catch-ups.js';
@@ -23,6 +24,7 @@ const CATCH_UP_LOCK = 'twake-teams-connect:catch-up';
 const BATCH_SIZE = 10;
 const POLL_INTERVAL_MS = 1_000;
 const RECONCILIATION: CatchUpReason = 'reconciliation';
+const LINKING: CatchUpReason = 'linking';
 
 export interface CatchUpWorkerDeps extends LinkAccessDeps {
 	readonly retries: RetrySettings;
@@ -51,6 +53,8 @@ interface ChatReading {
 	readonly linkedAt: Date;
 	readonly access: LinkAccess;
 	readonly period: Period;
+	// Whether the read asks for the portal room of each chat it reads, as a new link's does (#38).
+	readonly opensRooms: boolean;
 	readonly ids: LogIds;
 }
 
@@ -130,7 +134,7 @@ async function catchUp(
 		const resumed = findReading(row);
 		const started =
 			resumed === null
-				? await startReading(deps, row, fresh.access)
+				? await startReading(deps, row, fresh.access, reason)
 				: { ok: true as const, value: resumed };
 		if (!started.ok) {
 			await postpone(deps, row, reason, started.call);
@@ -144,6 +148,7 @@ async function catchUp(
 			linkedAt,
 			access: fresh.access,
 			period,
+			opensRooms: reason === LINKING,
 			ids
 		};
 		for (const chatId of chatsToRead) {
@@ -188,33 +193,45 @@ async function lockCatchUp(tx: DatabaseTransaction, linkId: string): Promise<Cat
 
 // Lists the link's chats whose last message came after the cursor, and keeps them to read, with
 // the end of the period, the moment the read starts by the database's clock, and its reason: the
-// request the read answers, or the reconciliation.
+// request the read answers, or the reconciliation. A new link's read lists, in the same call, the
+// chats whose last message came in the thirty days before the link, whose portal rooms it opens
+// (#38): one whose last message came before the cursor has no change to read, and gets its room's
+// opening at once, in the transaction that starts the read.
 async function startReading(
 	deps: CatchUpWorkerDeps,
 	row: CatchUpRow,
-	access: LinkAccess
+	access: LinkAccess,
+	expected: CatchUpReason
 ): Promise<
 	{ readonly ok: true; readonly value: Reading } | { readonly ok: false; readonly call: FailedCall }
 > {
 	const readingUntil = await fetchDatabaseNow(deps.database);
-	const listed = await deps.adapter.listChatsSince(access, row.cursor);
+	const since =
+		expected === LINKING ? new Date(row.cursor.getTime() - HISTORY_PERIOD_MS) : row.cursor;
+	const listed = await deps.adapter.listChatsSince(access, since);
 	if (!listed.ok) {
 		const call = makeFailedCall('listChatsSince', listed);
 		countRateLimited(deps.metrics, call);
 		return { ok: false, call };
 	}
-	const chatsToRead = listed.value.map(({ chatId }) => chatId);
+	const isChanged = ({ lastMessageAt }: ChatActivity): boolean => lastMessageAt > row.cursor;
+	const chatsToRead = listed.value.filter(isChanged).map(({ chatId }) => chatId);
+	const quietChats = listed.value.filter((chat) => !isChanged(chat)).map(({ chatId }) => chatId);
 	const reason = await deps.database.db.transaction(async (tx) => {
 		const locked = await lockCatchUp(tx, row.linkId);
 		const request = locked === null ? null : findRequest(locked);
 		const readingReason =
 			request !== null && isAnsweredBy(request, readingUntil) ? request.reason : RECONCILIATION;
+		if (locked !== null && readingReason === LINKING) {
+			for (const chatId of quietChats) await saveRecentChat(tx, row.linkId, chatId);
+		}
 		await tx
 			.update(catchUps)
 			.set({ readingUntil, chatsToRead, readingReason })
 			.where(eq(catchUps.linkId, row.linkId));
 		return readingReason;
 	});
+	if (reason === LINKING && quietChats.length > 0) deps.onStored();
 	return { ok: true, value: { readingUntil, chatsToRead, reason } };
 }
 
@@ -248,6 +265,8 @@ async function readChat(
 			.where(eq(links.id, linkId))
 			.for('key share');
 		if (link === undefined) return false;
+		// The room opens with the chat's history before the messages that came since the link.
+		if (reading.opensRooms) await saveRecentChat(tx, linkId, chatId);
 		await saveCaughtUpChanges(tx, linkId, chatId, changes);
 		await tx
 			.update(catchUps)
@@ -256,15 +275,15 @@ async function readChat(
 		return true;
 	});
 	if (!lasts) return { kind: 'ended' };
-	if (changes.length > 0) deps.onStored();
+	if (changes.length > 0 || reading.opensRooms) deps.onStored();
 	return { kind: 'stored' };
 }
 
 // The notifications Graph would have sent of the messages created since the link, in the order of
 // the changes: each created, then updated if Teams modified it since. Telling a creation by the
 // time of linking rather than by the period's start keeps a message whose creation and change fall
-// in two periods; a message created before the link is left out, since no earlier message crosses
-// (#38).
+// in two periods; a message created before the link is left out: it crosses, if at all, with the
+// history of the portal room a new link's read opens (#38).
 function computeChanges(messages: readonly ListedMessage[], linkedAt: Date): TimedChange[] {
 	const changes = messages.flatMap(({ id, createdAt, lastModifiedAt }): TimedChange[] => {
 		if (createdAt <= linkedAt) return [];
