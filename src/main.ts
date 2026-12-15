@@ -167,6 +167,7 @@ async function start(config: Config, logger: Logger): Promise<void> {
 	registerSignInRoutes(app, {
 		database,
 		adapter,
+		fetchDoublePuppetUserId: (matrixUserId) => gateway.fetchDoublePuppetUserId(matrixUserId),
 		allowlist,
 		secretBox,
 		logger,

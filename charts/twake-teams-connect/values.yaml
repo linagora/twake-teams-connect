@@ -39,11 +39,11 @@ config:
   shutdownDeadlineMs: ''
   sentryEnvironment: ''
 
-# The secret settings: APPSERVICE_AS_TOKEN, APPSERVICE_HS_TOKEN, DATABASE_URL,
-# MICROSOFT_CLIENT_SECRET, TOKEN_ENCRYPTION_KEY and, for Sentry, SENTRY_DSN. They come from the
-# Secret named here, which the platform's secret manager fills, or else from secretEnv, which the
-# chart turns into a Secret of its own: its values come from the secret manager too, never from a
-# repository in clear.
+# The secret settings: APPSERVICE_AS_TOKEN, APPSERVICE_HS_TOKEN, DOUBLE_PUPPET_AS_TOKEN,
+# DATABASE_URL, MICROSOFT_CLIENT_SECRET, TOKEN_ENCRYPTION_KEY and, for Sentry, SENTRY_DSN. They come
+# from the Secret named here, which the platform's secret manager fills, or else from secretEnv,
+# which the chart turns into a Secret of its own: its values come from the secret manager too, never
+# from a repository in clear.
 existingSecret: ''
 secretEnv: {}
 

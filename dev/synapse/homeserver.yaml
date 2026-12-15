@@ -29,8 +29,11 @@ enable_registration_without_verification: true
 # Twake's platform refuses display name changes, the ghosts' included, with 400 M_FORBIDDEN
 # (development platform, 2026-12-06): this homeserver refuses them too.
 enable_set_displayname: false
+# The bridge's main registration, and the one that lets it act as the allowlisted internal users
+# (double puppeting, #7).
 app_service_config_files:
   - /registration/registration.yaml
+  - /registration/double-puppet.yaml
 rc_message:
   per_second: 1000
   burst_count: 1000

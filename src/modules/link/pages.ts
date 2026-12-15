@@ -31,6 +31,17 @@ export const SIGN_IN_FAILED: Page = {
 	backTo: null
 };
 
+// A sign-in URL of an account the homeserver does not let the bridge act as opens no sign-in: a
+// message the user writes in Teams could not show under their own Matrix account. The URL stays
+// valid for once the bridge admin has finished.
+export const NO_DOUBLE_PUPPET: Page = {
+	status: 403,
+	title: 'Liaison pas encore possible',
+	message:
+		'La passerelle doit pouvoir publier dans Twake Chat, sous votre compte, les messages que vous écrivez dans Teams, et votre compte ne le lui permet pas encore : l’administrateur de la passerelle doit terminer sa mise en place. Rouvrez cette adresse une fois que c’est fait.',
+	backTo: null
+};
+
 // A sign-in URL whose tenant is linked opens no sign-in.
 export function describeLinkedUrl(tenantName: string): Page {
 	return {

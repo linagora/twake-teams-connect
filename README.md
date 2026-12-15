@@ -46,7 +46,7 @@ npm run check
 
 The bridge reads its settings from the environment only: [.env.example](.env.example) lists them all. With a `.env` file next to it:
 
-- `npm run registration` prints the main registration for the homeserver;
+- `npm run registration` prints the main registration for the homeserver, and `npm run registration -- double-puppet` the one that lets the bridge act as the allowlisted users;
 - `npm run dev` starts the bridge from its sources;
 - `npm run db:generate` writes the migration of a schema change into `drizzle/`.
 

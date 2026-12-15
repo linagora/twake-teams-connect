@@ -45,6 +45,9 @@ export interface StackOptions {
 	readonly homeserverProxy?: boolean;
 	// Whether the bridge reports its errors to a fake Sentry the test reads.
 	readonly sentry?: boolean;
+	// The internal users the double-puppeting registration the homeserver loads covers, by name, as
+	// when the platform did not load the one of the allowlist's last change; all of them otherwise.
+	readonly doublePuppetUsers?: readonly string[];
 }
 
 export interface InternalUser {
@@ -58,6 +61,8 @@ export interface Stack {
 	readonly botUserId: string;
 	// The token the bridge calls the homeserver with, for tests that act as one of its ghosts.
 	readonly appserviceToken: string;
+	// The double-puppeting registration's token, for tests that check whom it lets the bridge act as.
+	readonly doublePuppetToken: string;
 	// The stack's bridge: after startBridgeAgain, the new process, so a test reads it again rather
 	// than keep the one before.
 	readonly bridge: RunningBridge;
@@ -102,10 +107,25 @@ export async function startStack(options: StackOptions = {}): Promise<Stack> {
 		APPSERVICE_URL: `http://${HOST_FROM_CONTAINERS}:${httpPort}`,
 		APPSERVICE_AS_TOKEN: makeToken(),
 		APPSERVICE_HS_TOKEN: makeToken(),
+		DOUBLE_PUPPET_AS_TOKEN: makeToken(),
 		BOT_LOCALPART
 	};
+	const { doublePuppetUsers } = options;
+	const covered =
+		doublePuppetUsers === undefined
+			? teams
+			: {
+					...teams,
+					allowlist: teams.allowlist.filter(({ name }) => doublePuppetUsers.includes(name))
+				};
 	const synapse = await startSynapse(
-		await runRegistrationCli(registrationEnv),
+		{
+			main: await runRegistrationCli(registrationEnv),
+			doublePuppet: await runRegistrationCli(
+				{ ...registrationEnv, ...makeTeamsEnv(covered) },
+				'double-puppet'
+			)
+		},
 		options.maxUploadSize === undefined ? {} : { maxUploadSize: options.maxUploadSize }
 	);
 	const homeserverProxy =
@@ -140,6 +160,7 @@ export async function startStack(options: StackOptions = {}): Promise<Stack> {
 		databaseUrl: env.DATABASE_URL,
 		botUserId,
 		appserviceToken: registrationEnv.APPSERVICE_AS_TOKEN,
+		doublePuppetToken: registrationEnv.DOUBLE_PUPPET_AS_TOKEN,
 		get bridge() {
 			return bridge;
 		},

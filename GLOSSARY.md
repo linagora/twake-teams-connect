@@ -70,7 +70,7 @@ The internal users who may link, kept by the bridge admin in the bridge's config
 _Avoid_: whitelist, ACL
 
 **Sign-in URL**:
-The address the bridge bot sends an internal user for one tenant of their allowlist entry without a link, or whose link broke. Each visit opens a sign-in at that tenant, until the tenant has a link that is not broken. French: adresse de connexion.
+The address the bridge bot sends an internal user for one tenant of their allowlist entry without a link, or whose link broke. Each visit opens a sign-in at that tenant, until the tenant has a link that is not broken, and only while the bridge admin has let double puppeting cover the internal user. French: adresse de connexion.
 _Avoid_: sign-in link, login URL
 
 **File URL**:
@@ -84,6 +84,10 @@ _Avoid_: bridge account, service bot
 **Ghost**:
 A Matrix user owned by the bridge that stands in Twake Chat for one Teams user without a link. French: fantôme.
 _Avoid_: puppet, virtual user, bridged user
+
+**Double puppeting**:
+The bridge acting in Twake Chat through a linked internal user's own Matrix account, rather than through a ghost, as when it shows there a message they wrote in Teams. The bridge admin lets it do so for each internal user of the allowlist. French: double puppeting.
+_Avoid_: impersonation, puppet alone
 
 **Portal room**:
 The Matrix room that mirrors one Teams chat. French: salon.

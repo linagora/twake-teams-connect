@@ -58,3 +58,9 @@ The inbox worker, the send queue and the chat request worker make the ghosts' ca
 | `PUT /_matrix/client/v3/rooms/{roomId}/redact/{eventId}/{txnId}` | A reaction the portal room shows that Teams no longer lists, by the ghost that set it |
 | `GET /_matrix/client/v3/rooms/{roomId}/event/{eventId}` | The send queue sends a queued message or reaction: it reads the event again, as the ghost of the chat's other member, who is in the portal room, or as the bridge bot in a group's; once more after it saved a file URL for it, to delete the URL if the event was redacted meanwhile |
 | `GET /_matrix/client/v1/media/download/{serverName}/{mediaId}` | The send queue sends an image of a portal room's event, read up to 3 MB; a file URL opens, its media streamed to the reader. A `404` or `410` ends the file URL's opening with the `404` page, any other failure with the `503` page |
+
+The sign-in pages make one call with the double-puppeting registration's `as_token` (#7):
+
+| Call | When |
+| --- | --- |
+| `GET /_matrix/client/v3/account/whoami` with the internal user's id in `user_id` | An internal user opens a sign-in URL: the sign-in opens only if the homeserver answers for that user |
