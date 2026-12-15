@@ -119,6 +119,10 @@ _Avoid_: conversation, channel
 
 ## Teams app
 
+**Teams app**:
+The app the tenant admin installs in Teams for Teams colleagues: the Twake Chat tab and its activity notifications. French: application Teams.
+_Avoid_: bot, plugin, Teams integration
+
 **Twake Chat tab**:
 Twake Chat shown as a personal app inside Teams. French: onglet Twake Chat.
 _Avoid_: embed, Teams integration

@@ -711,3 +711,52 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: agent (session of 2026-12-15, #7, third slice), to be confirmed by the maintainer
 - Why: the paths of an edit and of a deletion act as the ghost that posted the message, with the main registration's token, which the homeserver refuses for the user's own account (`403`), and in a 1:1 they read the event as the writer's ghost, which is not in the room: each edit failed, `notification failed`, and a deletion took the message's reactions back while the message stayed. Telling their messages by the event's sender needs, in a 1:1, a reader the writer's link names, which the fourth slice brings with the calls in their name; a message written before its writer linked is rare.
 - Scope: the decision on a Teams message's edit and deletion (#7, third slice).
+
+## 2026-12-15, [Product] The tab prototype answers four questions, in Teams on the web and on the Mac
+
+- Decision: the throwaway prototype of the Twake Chat tab (PRD, Lot 0, action 7) establishes, in the test tenant, that a Teams colleague signs in to Twake Chat in the tab and stays signed in after a reload and a restart of Teams, chats with an internal user who has no Microsoft account, gets one activity notification for each new message, and opens the chat from that notification. The tab shows the whole of Twake Chat, the list of chats and the open one. The prototype runs in Teams on the web, in Chrome, and in Teams for Mac. Teams on mobile, installing the Teams app for everyone, linking accounts in numbers and Teams' single sign-on stay out of it.
+- Decided by: the maintainer, in a session with the agent on 2026-12-15 (framing of the tab prototype), as the agent recommended
+- Why: sign-in in a frame is ADR 0007's main unknown. On iOS and Android an activity notification shows only for an app on Microsoft's allow list, "Only third-party apps are supported" ([facts of 2026-12-15](research/2026-12-15-teams-tab-facts.md), §3): the Lot 6 specification takes it up, with the Go / No-Go of case 2.
+- Scope: the tab prototype.
+
+## 2026-12-15, [Architecture] The tab prototype tries the client's own frame sign-in, then the window Teams opens
+
+- Decision: the prototype first lets Teams frame the Twake Chat web client, which calls `app.initialize()` and signs in as it does in Twake Space, in a hidden frame and then in a window of its own. Whatever that gives, it then signs in through the window Teams opens with `authentication.authenticate()`: Teams hands the callback back to the tab, which signs in to Matrix with the login token. A sign-in with Teams' single sign-on and a Microsoft Entra token is left to the Lot 6 specification.
+- Decided by: the maintainer, in a session with the agent on 2026-12-15 (framing of the tab prototype), as the agent recommended
+- Why: Microsoft says a framed site's cookies are third-party and blocked, and that a sign-in in a window popped out of the tab escapes it ([facts of 2026-12-15](research/2026-12-15-teams-tab-facts.md), §2). The client's own window hands its callback over a `BroadcastChannel`, which may not reach a frame under another site (§6, hypothesis); the window Teams opens is the route Microsoft documents, and tells which change to ask of the Twake Chat team if the client's own proves fragile.
+- Scope: the tab prototype; the changes to the client stay in a local copy of it.
+
+## 2026-12-15, [Infra] The tab prototype runs on a copy of the client's end-to-end stack until Lot 6 is specified
+
+- Decision: the prototype runs the end-to-end stack of the Twake Chat web client, cut down to its homeserver and identity provider, with the client built from a local copy at `a6df548` that is never pushed, on a test machine behind an HTTPS proxy. Its own code, the Teams app's manifest, the notification service and the stack's settings, stays out of this repository. It stays up until the Lot 6 specification and tickets are written, then is taken down with the maintainer's go, its Microsoft Entra app included.
+- Decided by: the maintainer, in a session with the agent on 2026-12-15 (framing of the tab prototype), as the agent recommended
+- Why: a local stack touches no shared platform (PRD, Lot 0). Its identity provider, Dex, probably keeps no session, so the hidden frame cannot sign in alone there; if the Matrix session holds in the tab's storage (§6, hypothesis), a silent sign-in would only spare one click, at the first sign-in.
+- Scope: the tab prototype.
+
+## 2026-12-15, [Product] In the tab prototype, the tenant admin plays the Teams colleague and a script the internal user
+
+- Decision: the test tenant's admin account, in Teams on the web and on the Mac, plays the Teams colleague, with a Twake Chat account on the prototype's homeserver; an account of that homeserver without any Microsoft account plays the internal user, driven by a script over the Client-Server API. The admin account uploads the Teams app for itself alone; installing it for every Teams colleague, by a setup policy, app-centric management or Graph, is read only and tried at Lot 6.
+- Decided by: the maintainer, in a session with the agent on 2026-12-15 (framing of the tab prototype), as the agent recommended
+- Why: a custom app is uploaded by an account the setup policy allows ([facts of 2026-12-15](research/2026-12-15-teams-tab-facts.md), §4), and the admin account is the one Teams account of the test tenant the agent drives in a browser.
+- Scope: the tab prototype.
+
+## 2026-12-15, [Architecture] The tab prototype's activity notifications
+
+- Decision: an application service on the prototype's homeserver, whose namespace takes in the Teams colleague's account without holding it, receives the events of their rooms, as the bridge receives its own. For each new message another person writes there, a text, an image or a file, in a 1:1 or a group, whether the tab is open or not, and never for an edit, a reaction or a deletion, it sends the colleague one activity notification through Graph with the application permission `TeamsActivity.Send.User`. The notification names who wrote, never the message's text. A Matrix pusher, which would follow the colleague's muted rooms, and what a notification says are left to the Lot 6 specification.
+- Decided by: the maintainer, in a session with the agent on 2026-12-15 (framing of the tab prototype), as the agent recommended
+- Why: the internal user has no Microsoft account, so a delegated permission would act in the Teams colleague's name; `TeamsActivity.Send.User` is consented when the app is installed, without the tenant admin ([facts of 2026-12-15](research/2026-12-15-teams-tab-facts.md), §3). A message's text in a notification would stay with Microsoft, in the activity feed.
+- Scope: the tab prototype.
+
+## 2026-12-15, [Infra] A script creates the tab prototype's Microsoft Entra app
+
+- Decision: once the test tenant's admin signs in by device code, a script creates the prototype's Microsoft Entra app, single-tenant and without API permissions, writes its secret straight to the test machine, never into a message, and reads whether the global setup policy lets users upload custom apps. The same script deletes the app when the prototype is taken down.
+- Decided by: the maintainer, in a session with the agent on 2026-12-15 (framing of the tab prototype), as the agent recommended
+- Why: the admin's part is then a sign-in, and the secret passes through no one's hands.
+- Scope: the tab prototype.
+
+## 2026-12-15, [Tech] T14 and T15 take the tab prototype's result
+
+- Decision: if the prototype fails, T14 and T15 are FAIL, since the path itself fails; if it passes, they stay BLOCKED, with its run as evidence, until the run of Lot 6's Teams app.
+- Decided by: the maintainer, in a session with the agent on 2026-12-15 (framing of the tab prototype), as the agent recommended
+- Why: a throwaway prototype on a copy of the client proves the path, not the product.
+- Scope: the test report.
