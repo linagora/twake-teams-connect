@@ -1,6 +1,6 @@
 # Étude de faisabilité (Lot 0)
 
-**Statut : essai d'un compte invité passé le 2026-12-05, et le 2026-12-08 pour le test de trois jours ; Lot 1 ouvert le 2026-12-05 ; prototype de l'onglet Twake Chat à faire.** L'essai manuel sur deux tenants (§8) a eu lieu le 2026-11-14 ; ses résultats sont au §8.4. Le même jour, l'utilisateur a accepté la recommandation finale (§10) pour la phase de migration et retenu pour l'après-licence l'essai d'un compte invité (§4.14), dont le protocole est au §8.5. Le 2026-12-04, il a fixé l'objectif à la réduction maximale des licences Teams, gelé le Lot 1 jusqu'au résultat de cet essai et lancé en parallèle un prototype de l'onglet Twake Chat (§10). Le 2026-12-05, l'essai a passé tous ses points sauf I8, les trois jours, et l'utilisateur a ouvert le Lot 1 sans attendre I8 (§8.5, §10). I8 a passé : le jeton de G a tenu 190 heures sans nouveau code, jusqu'à l'arrêt du script le 2026-12-13 (§8.5). Ticket : [#2](https://github.com/linagora/twake-teams-connect/issues/2).
+**Statut : essai d'un compte invité passé le 2026-12-05, et le 2026-12-08 pour le test de trois jours ; Lot 1 ouvert le 2026-12-05 ; prototype de l'onglet Twake Chat essayé le 2026-12-15 dans Teams sur le web (§10).** L'essai manuel sur deux tenants (§8) a eu lieu le 2026-11-14 ; ses résultats sont au §8.4. Le même jour, l'utilisateur a accepté la recommandation finale (§10) pour la phase de migration et retenu pour l'après-licence l'essai d'un compte invité (§4.14), dont le protocole est au §8.5. Le 2026-12-04, il a fixé l'objectif à la réduction maximale des licences Teams, gelé le Lot 1 jusqu'au résultat de cet essai et lancé en parallèle un prototype de l'onglet Twake Chat (§10). Le 2026-12-05, l'essai a passé tous ses points sauf I8, les trois jours, et l'utilisateur a ouvert le Lot 1 sans attendre I8 (§8.5, §10). I8 a passé : le jeton de G a tenu 190 heures sans nouveau code, jusqu'à l'arrêt du script le 2026-12-13 (§8.5). Ticket : [#2](https://github.com/linagora/twake-teams-connect/issues/2).
 
 **Sources.** Toutes ont été consultées le 2026-11-13, sauf mention d'une lecture le 2026-11-14. Un fait observé pendant l'essai renvoie au §8.4. La date entre parenthèses après un lien est celle de la dernière mise à jour de la page ; pour une page Microsoft Learn, c'est sa métadonnée `updated_at`. « Inférence » marque une lecture qu'aucune source n'énonce ; « non trouvé », un fait cherché sans succès. Le détail des recherches est dans [docs/research/](research/), et l'annexe A reprend toutes les sources.
 
@@ -721,6 +721,15 @@ Les interfaces internes de Teams ne sont pas une alternative : elles restent une
 
 **Résultat d'I8, consigné le 2026-12-13** : I8 passe ; le jeton de G a tenu 190 heures sans nouveau code (§8.5). Le cas d'un échec d'I8, prévu par la décision 2 du 2026-12-05, ne se présente pas ; T12, la tenue sur trois jours d'une liaison du bridge, reste à jouer (PRD). Le nettoyage du §11, action 16, attend la fin des essais du bridge, sur décision de l'utilisateur du même jour.
 
+**Résultat du prototype de l'onglet, consigné le 2026-12-16** ([note de l'essai](research/2026-12-15-teams-tab-prototype-run.md)) : le 2026-12-15, de 16:57 à 17:10, X, dans Teams sur le web, sous Chrome, s'est connecté à l'onglet Twake Chat et y a échangé avec deux collaborateurs sans compte Microsoft.
+
+- La connexion passe par la fenêtre que Teams ouvre (`authentication.authenticate()`), qui rend le retour du fournisseur d'identité à l'onglet. La fenêtre que le client ouvre lui-même, comme dans Twake Space, n'atteint pas l'onglet : son jeton de connexion revient sans que l'onglet le reçoive. La session, que le client garde dans le navigateur, tient à la fermeture puis à la réouverture de Teams dans le navigateur.
+- Chaque nouveau message d'un collaborateur donne une notification d'activité, une seule ; une modification, une réaction, une suppression ou la réponse de X n'en donnent pas. Le clic ouvre la conversation dans l'onglet.
+- La stratégie globale de configuration des applications du tenant de test ferme le chargement d'applications personnalisées : l'application Teams est passée par le catalogue de l'organisation, réservée à X, et y est apparue 18 minutes après son chargement.
+- Teams pour Mac n'a pas été essayé : l'application de bureau restait vide et X n'a pas pu s'y connecter.
+
+T14 et T15 restent BLOCKED, avec cet essai pour preuve, jusqu'à l'essai de l'application Teams du Lot 6 (décision du 2026-12-15).
+
 ## 11. Actions attendues de l'utilisateur
 
 **Décisions**
@@ -762,7 +771,7 @@ Les interfaces internes de Teams ne sont pas une alternative : elles restent une
 **Suite du 2026-12-04 (§10)**
 
 17. Avant l'essai du compte invité, X inscrit l'application d'essai et y consent (§8.5, point 7), relève les politiques qui visent le code d'appareil (point 8), puis l'UPN et l'« Object ID » de Y (protocole). Pour I9, il remet le domaine du tenant partenaire dans la liste blanche des tenants d'essai (action 5) au plus tard le 2026-12-10, l'essai de ce tenant expirant le 2026-12-13 (point 10). L'essai se lance ensuite par le script (action 15), qui ne demande que de se connecter, de consentir et de vérifier dans Teams.
-18. Monter le prototype de l'onglet : une pile Twake Chat locale, avec le client web modifié pour que Teams l'affiche, exposée en HTTPS par la machine de test de l'action 2 ; X charge l'application Teams du prototype dans le tenant de test.
+18. Monter le prototype de l'onglet : une pile Twake Chat locale, avec le client web modifié pour que Teams l'affiche, exposée en HTTPS par la machine de test de l'action 2 ; X charge l'application Teams du prototype dans le tenant de test. Fait le 2026-12-15 : la stratégie globale fermant le chargement d'applications personnalisées, X a chargé l'application dans le catalogue de l'organisation, réservée à lui seul (§10).
 19. Transmettre à l'équipe Twake Chat la demande d'accueil par un lien de personnes extérieures à l'organisation, que Claude Code rédige.
 20. Retirer l'étiquette `ready-for-agent` de la spec #1 et des tickets du Lot 1, avec un commentaire qui renvoie au §10. Abandonnée le 2026-12-05 : le Lot 1 démarre (§10).
 
