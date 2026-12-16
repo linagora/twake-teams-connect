@@ -942,3 +942,45 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: the maintainer, in a session with the agent on 2026-12-16 ("Ticket à part"), as the agent recommended after the review of #12's last slice
 - Why: the decline is a leave, the call the outbox has made since Lot 1 for the bot's decline of an invite into any room, which anyone could already bring about; the order per room is a change of its own, whose cap is still to decide.
 - Scope: #12, #210.
+
+## 2026-12-16, [Tech] The notification service checks Teams tokens with jose
+
+- Decision: the notification service checks the Twake Chat tab's single sign-on tokens with jose 6, MIT licensed and without dependencies: their signature, algorithm and dates, and Microsoft's key set, which it caches and reads again when a token names a key it does not hold.
+- Decided by: the maintainer, in a session with the agent on 2026-12-16 (ticket [#192](https://github.com/linagora/twake-teams-connect/issues/192), "jose"), as the agent recommended, over a check written with `node:crypto`
+- Why: a token's check is code where a slip, an algorithm left open or a key never read again, lets a forged token pass; a maintained library does it, where `node:crypto` would need some eighty lines of that code, its tests and its upkeep.
+- Scope: Lot 6. The licence check of the dependencies, before `LICENSE`, covers jose.
+
+## 2026-12-16, [API] The pairing route's contract
+
+- Decision: the tab pairs with `POST /pairings` and the body `{"teams_token": …, "openid_token": …}`. A pairing made answers `201` with `{"app_id", "pushkey", "data": {"url"}}`, the fields the tab gives `pushers/set`. Every other answer has an empty body: `401` for a refused token, Teams' or the homeserver's alike; `403` for another origin than the Twake Chat web client's, or none; `400` for a body that is not a request to pair; `503` when Microsoft's keys, the homeserver or the database do not answer. [#199](https://github.com/linagora/twake-teams-connect/issues/199) gives this contract to the Twake Chat team.
+- Decided by: the maintainer, in a session with the agent on 2026-12-16 (ticket [#192](https://github.com/linagora/twake-teams-connect/issues/192), "Ce contrat"), as the agent recommended, over a status of its own for each token
+- Why: names in snake_case, as in the Matrix APIs the tab already calls, and an answer the tab sets as it comes. One status for both tokens tells a caller nothing of which failed, as spec [#188](https://github.com/linagora/twake-teams-connect/issues/188) asks ("a status and no detail"); the logs and the metrics tell the bridge admin.
+- Scope: Lot 6.
+
+## 2026-12-16, [Architecture] The pairing route accepts v2.0 Teams tokens that carry the tab's scope
+
+- Decision: the pairing route accepts a Teams single sign-on token only as v2.0, from `https://login.microsoftonline.com/{home tenant}/v2.0`, for the Teams app's Microsoft Entra app by its client id, with the home tenant as `tid`, an object id as `oid`, and `access_as_user` in `scp`, the scope that the setup of the Microsoft Entra app ([#198](https://github.com/linagora/twake-teams-connect/issues/198)) names; it tolerates a minute between Microsoft's clock and its own. The log line of a refusal names the check the token failed, never the token.
+- Decided by: the maintainer, in a session with the agent on 2026-12-16 (ticket [#192](https://github.com/linagora/twake-teams-connect/issues/192), "v2.0 et scope"), as the agent recommended, over accepting v1.0 tokens too, and over leaving out the scope
+- Why: Teams' single sign-on sets the app's `requestedAccessTokenVersion` to 2 ([Register your tab app in Microsoft Entra ID](https://learn.microsoft.com/en-us/microsoftteams/platform/tabs/how-to/authentication/tab-sso-register-aad), updated 2026-11-03), and an API checks the audience, the tenant, the user and the scope of a token ([Secure applications and APIs by validating claims](https://learn.microsoft.com/en-us/entra/identity-platform/claims-validation), updated 2026-12-05; both read 2026-12-16): the scope sets a user's token apart from an app's, which carries none. A token refused for its version or its scope shows an Entra app set up wrong, which the check in the log line points at.
+- Scope: Lot 6.
+
+## 2026-12-16, [Tech] The Graph adapter's check of Teams tokens is tried in #200's run
+
+- Decision: no single sign-on token issued by Microsoft Entra meets the Graph adapter before [#200](https://github.com/linagora/twake-teams-connect/issues/200)'s run of T14 and T15 in the test tenant; for [#192](https://github.com/linagora/twake-teams-connect/issues/192), the agent read the test tenant's public OpenID configuration, whose issuer, key set and algorithm the adapter relies on.
+- Decided by: the maintainer, in a session with the agent on 2026-12-16 (ticket #192, "Reporter à #200"), as the agent recommended, over a run by hand now
+- Why: a real token needs the Microsoft Entra app to expose an API, with Teams' clients pre-authorized, and a page of the tab that calls `getAuthToken`; the tab prototype's app had neither, and #200's run, with Lot 6's Teams app and the client's changes, brings both.
+- Scope: Lot 6.
+
+## 2026-12-16, [Tech] The pairing route's settings and metric
+
+- Decision: the notification service reads `HOMESERVER_URL` and `HOMESERVER_NAME`, the bridge's names for the homeserver's URL and server name, and `TWAKE_CHAT_URL`, the bridge's name for the Twake Chat web client's URL, whose origin the pairing route answers; `PUSH_GATEWAY_URL`, its own, gives the URL each pusher names, and the service refuses to start on one whose path is not `/_matrix/push/v1/notify`. `teams_connect_pairings_total` counts the requests to pair by outcome: `made`, `teams_token_refused` and `openid_token_refused`, as spec #188 lists them, then `bad_request`, for another origin or a body that is not a request to pair, and `failed`, when Microsoft's keys, the homeserver or the database do not answer. The route reads a body of 16 KiB at most, and waits ten seconds at most for the homeserver's answer.
+- Decided by: agent (session, ticket [#192](https://github.com/linagora/twake-teams-connect/issues/192)); confirmed by the maintainer on 2026-12-16 ("Confirmer"), as the agent recommended after the review of #192's change
+- Why: one name per meaning across the two services' settings (docs/decisions.md, "The notification service's code, port and settings"); the homeserver calls a pusher's gateway only at that path (spec [#188](https://github.com/linagora/twake-teams-connect/issues/188)), so a wrong one would fail every push in silence. A failure of the service's own counts apart from a refused token, so that the bridge admin tells an outage from Entra or homeserver settings set wrong. A Teams token holds a few kilobytes and an OpenID token a few dozen characters, and the tab's request must not hang on a homeserver under load.
+- Scope: Lot 6.
+
+## 2026-12-16, [Tech] The simulator serves its key set as Microsoft does
+
+- Decision: the notification service's simulator serves the keys that prove its single sign-on tokens on its control surface, at the path of a tenant's `jwks_uri`, and answers an error there while a test makes Microsoft stop answering; its adapter reads them with jose's remote key set, as the Graph adapter reads Microsoft's.
+- Decided by: the maintainer, in a session with the agent on 2026-12-16 ("Simulateur en HTTP"), as the agent recommended after the review of #192's change, over a simulator that throws jose's error in memory
+- Why: the review found that a key read Microsoft answers with an error made the service refuse the token, `401`, where the contract says `503`, and no test could see it while the simulator skipped jose's read; through the same read, the black-box suite meets jose's own failures.
+- Scope: Lot 6.

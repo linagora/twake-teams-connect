@@ -7,6 +7,8 @@ import { startFakeSentry } from './harness/fake-sentry.js';
 import { LogGuard, parseLogLines } from './harness/log-guard.js';
 import {
 	findInvalidSettings,
+	listLogLines,
+	SERVICE_START_WAIT,
 	startNotificationServiceProcess,
 	useNotificationServices,
 	type RunningNotificationService
@@ -21,8 +23,6 @@ import { findFreePort } from './harness/service-process.js';
 import { fetchStatus, isLive, isReady } from './harness/stack.js';
 import { waitForValue, waitUntil } from './harness/wait.js';
 
-// A service started apart took up to 20 seconds to turn ready on a loaded machine.
-const READY_WAIT = { timeoutMs: 60_000 };
 // Time for a report to reach Sentry, had the service sent one.
 const SETTLING_MS = 3_000;
 // Short enough to wait for a token to near its expiry.
@@ -36,9 +36,7 @@ async function fetchReadiness(httpUrl: string): Promise<unknown> {
 
 // The alerts a service raised, by its log lines: Sentry drops an event equal to the one before.
 function listAlerts(service: RunningNotificationService): readonly unknown[] {
-	return parseLogLines(service.process).filter(
-		(line) => line['msg'] === 'teams app credentials rejected'
-	);
+	return listLogLines(service, 'teams app credentials rejected');
 }
 
 describe('the notification service', () => {
@@ -52,17 +50,34 @@ describe('the notification service', () => {
 			[
 				'DATABASE_URL',
 				'HOME_TENANT_ID',
+				'HOMESERVER_NAME',
+				'HOMESERVER_URL',
 				'MICROSOFT_CLIENT_ID',
 				'MICROSOFT_CLIENT_SECRET',
-				'TEAMS_ADAPTER'
+				'PUSH_GATEWAY_URL',
+				'TEAMS_ADAPTER',
+				'TWAKE_CHAT_URL'
 			].map((key) => ({ key, problem: 'Missing' }))
 		);
 		expect(new LogGuard().findViolations(service)).toEqual([]);
 	});
 
+	// Synapse calls an HTTP pusher's push gateway only at /_matrix/push/v1/notify (spec #188).
+	it('refuses to start on a push gateway URL whose path the homeserver would not call', async () => {
+		const service = startNotificationServiceProcess({
+			PUSH_GATEWAY_URL: 'http://notification-service:8180/notify'
+		});
+
+		expect(await service.waitForExit()).toBe(1);
+		expect(findInvalidSettings(service)).toContainEqual({
+			key: 'PUSH_GATEWAY_URL',
+			problem: 'Path is not /_matrix/push/v1/notify'
+		});
+	});
+
 	it('starts on the simulator with its own settings alone, reports ready, and serves its metrics on a port of their own', async () => {
 		const service = await services().start();
-		await waitUntil(() => isReady(service.httpUrl), 'the service to be ready', READY_WAIT);
+		await waitUntil(() => isReady(service.httpUrl), 'the service to be ready', SERVICE_START_WAIT);
 
 		expect(await fetchStatus(`${service.httpUrl}/health/live`)).toBe(200);
 		const metrics = await fetch(`${service.metricsUrl}/metrics`);
@@ -76,7 +91,7 @@ describe('the notification service', () => {
 
 	it('drains on SIGTERM as the bridge does: its servers close before its database, and it ends with exit code 0', async () => {
 		const service = await services().start();
-		await waitUntil(() => isReady(service.httpUrl), 'the service to be ready', READY_WAIT);
+		await waitUntil(() => isReady(service.httpUrl), 'the service to be ready', SERVICE_START_WAIT);
 
 		expect(await service.process.stop()).toBe(0);
 		const lines = parseLogLines(service.process);
@@ -92,7 +107,11 @@ describe('the notification service', () => {
 			const service = await services().start({
 				DATABASE_URL: await createDatabase(postgres.adminUrl)
 			});
-			await waitUntil(() => isReady(service.httpUrl), 'the service to be ready', READY_WAIT);
+			await waitUntil(
+				() => isReady(service.httpUrl),
+				'the service to be ready',
+				SERVICE_START_WAIT
+			);
 
 			await postgres.container.pause();
 			await waitUntil(
@@ -116,7 +135,7 @@ describe('the notification service', () => {
 		const sentry = await startFakeSentry();
 		try {
 			const service = await services().start({ SENTRY_DSN: sentry.dsn });
-			await waitUntil(() => isLive(service.httpUrl), 'the service to be live', READY_WAIT);
+			await waitUntil(() => isLive(service.httpUrl), 'the service to be live', SERVICE_START_WAIT);
 			await service.simulator.setClientRejected(true);
 
 			expect(await fetchReadiness(service.httpUrl)).toEqual({ ready: false, failing: ['teams'] });
@@ -149,7 +168,7 @@ describe('the notification service', () => {
 	// (docs/decisions.md, 2026-12-16).
 	it('keeps its token once Microsoft rejects the credentials, turns not ready when the token nears its expiry, and raises a new alert', async () => {
 		const service = await services().start();
-		await waitUntil(() => isLive(service.httpUrl), 'the service to be live', READY_WAIT);
+		await waitUntil(() => isLive(service.httpUrl), 'the service to be live', SERVICE_START_WAIT);
 		await service.simulator.setTokenLifetime(TOKEN_LIFETIME_SECONDS);
 		await service.simulator.setClientRejected(true);
 		expect(await isReady(service.httpUrl)).toBe(false);
@@ -173,7 +192,7 @@ describe('the notification service', () => {
 			HOME_TENANT_ID: homeTenantId,
 			DATABASE_URL: databaseUrl
 		});
-		await waitUntil(() => isLive(service.httpUrl), 'the service to be live', READY_WAIT);
+		await waitUntil(() => isLive(service.httpUrl), 'the service to be live', SERVICE_START_WAIT);
 		await service.simulator.setTokenLifetime(TOKEN_LIFETIME_SECONDS);
 
 		for (let check = 0; check < 3; check++) expect(await isReady(service.httpUrl)).toBe(true);
@@ -194,7 +213,7 @@ describe('the notification service', () => {
 	it('serves no control surface of the simulator when it runs on Graph', async () => {
 		const service = await services().start({ TEAMS_ADAPTER: 'graph' });
 
-		await waitUntil(() => isLive(service.httpUrl), 'the service to be live', READY_WAIT);
+		await waitUntil(() => isLive(service.httpUrl), 'the service to be live', SERVICE_START_WAIT);
 		expect(await fetchStatus(`${service.simulatorUrl}/_control/tokens`)).toBeNull();
 	});
 
@@ -206,11 +225,15 @@ describe('the notification service', () => {
 			const databaseUrl = await createDatabase(inject('postgresAdminUrl'));
 			const startTheService = async (): Promise<void> => {
 				const service = await services().start({ DATABASE_URL: databaseUrl });
-				await waitUntil(() => isReady(service.httpUrl), 'the service to be ready', READY_WAIT);
+				await waitUntil(
+					() => isReady(service.httpUrl),
+					'the service to be ready',
+					SERVICE_START_WAIT
+				);
 			};
 			const startTheBridge = async (): Promise<RunningBridge> => {
 				const bridge = await startBridge(makeStandaloneEnv(databaseUrl), await findFreePort());
-				await waitUntil(() => isLive(bridge.httpUrl), 'the bridge to be live', READY_WAIT);
+				await waitUntil(() => isLive(bridge.httpUrl), 'the bridge to be live', SERVICE_START_WAIT);
 				return bridge;
 			};
 

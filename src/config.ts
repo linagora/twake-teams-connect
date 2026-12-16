@@ -14,7 +14,7 @@ export function setting<T extends z.ZodType>(schema: T): z.ZodPreprocess<T> {
 	return z.preprocess((value) => (value === '' ? undefined : value), schema);
 }
 
-const httpUrl = z.url({ protocol: /^https?$/, error: 'Not an http(s) URL' });
+export const httpUrl = z.url({ protocol: /^https?$/, error: 'Not an http(s) URL' });
 const token = z.string().min(32, 'Shorter than 32 characters');
 const localpart = z.string().regex(/^[a-z0-9._=\-/]+$/, 'Not a Matrix localpart');
 export const port = z.coerce.number().int().min(1).max(65535);
@@ -147,7 +147,8 @@ export const serviceShape = {
 	LOG_LEVEL: setting(z.enum(LOG_LEVELS).default('info')),
 	SHUTDOWN_DEADLINE_MS: setting(z.coerce.number().int().positive().default(10_000)),
 	TEAMS_ADAPTER: setting(z.enum(TEAMS_ADAPTERS, 'Neither simulator nor graph')),
-	MICROSOFT_CLIENT_ID: setting(z.guid('Not a client id')),
+	// In lowercase, as Microsoft gives app ids, so that a token's audience matches it.
+	MICROSOFT_CLIENT_ID: setting(z.guid('Not a client id').transform((id) => id.toLowerCase())),
 	MICROSOFT_CLIENT_SECRET: setting(z.string()),
 	SIMULATOR_PORT: setting(port.default(8090))
 };

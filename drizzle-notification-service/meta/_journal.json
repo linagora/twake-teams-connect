@@ -8,6 +8,13 @@
       "when": 1797403082687,
       "tag": "0000_notification_service_schema",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1797436370437,
+      "tag": "0001_pairings",
+      "breakpoints": true
     }
   ]
 }
