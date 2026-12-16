@@ -7,6 +7,14 @@ const DOWNLOAD_PATH = '/_matrix/client/v1/media/download/';
 const SEND_MESSAGE_PATH = /^\/_matrix\/client\/v3\/rooms\/[^/]+\/send\/m\.room\.message\//u;
 const WHO_AM_I_PATH = '/_matrix/client/v3/account/whoami';
 const JOIN_PATH = /^\/_matrix\/client\/v3\/rooms\/[^/]+\/join$/u;
+const CREATE_ROOM_PATH = '/_matrix/client/v3/createRoom';
+
+// The encryption event the proxy adds to a room's creation.
+const ENCRYPTION_STATE = {
+	type: 'm.room.encryption',
+	state_key: '',
+	content: { algorithm: 'm.megolm.v1.aes-sha2' }
+};
 
 // What the bridge's media uploads meet on their way to the homeserver: nothing, the server error a
 // homeserver whose media store fails answers, no answer at all, as from a homeserver that is down,
@@ -42,8 +50,8 @@ export type JoinFault =
 	  };
 
 // Stands between the bridge and the homeserver, passing every request on but the uploads, the
-// downloads, the message sends, the who-am-I and the joins in a user's name a fault befalls.
-// Synapse never calls it: it reaches the bridge directly.
+// downloads, the message sends, the who-am-I and the joins in a user's name a fault befalls, and
+// the room creations it encrypts. Synapse never calls it: it reaches the bridge directly.
 export interface HomeserverProxy {
 	readonly url: string;
 	setUploadFault(fault: UploadFault): void;
@@ -51,6 +59,9 @@ export interface HomeserverProxy {
 	setSendFault(fault: SendFault): void;
 	setWhoAmIFault(fault: WhoAmIFault): void;
 	setJoinFault(fault: JoinFault): void;
+	// Whether the rooms the bridge creates come out encrypted, as from a homeserver that encrypts
+	// the rooms it creates (ADR 0003): each creation's initial state gets an encryption event.
+	setCreatedRoomsEncrypted(encrypted: boolean): void;
 	// The uploads a fault befell so far.
 	countFaultedUploads(): number;
 	// The message sends a fault befell so far.
@@ -70,7 +81,17 @@ export async function startHomeserverProxy(homeserverUrl: string): Promise<Homes
 	let faultedSends = 0;
 	let whoAmIFault: WhoAmIFault = 'none';
 	let joinFault: JoinFault = 'none';
+	let createdRoomsEncrypted = false;
 	const heldDownloads: (() => void)[] = [];
+	// A room creation is read whole, for its initial state to get the encryption event.
+	const passEncryptedCreation = (incoming: IncomingMessage, outgoing: ServerResponse): void => {
+		readWhole(incoming, (body) => {
+			const creation = roomCreation.parse(JSON.parse(body.toString('utf8')));
+			const initialState = [...(creation.initial_state ?? []), ENCRYPTION_STATE];
+			const content = Buffer.from(JSON.stringify({ ...creation, initial_state: initialState }));
+			forward(target, incoming, outgoing, content);
+		});
+	};
 	const findFault = (incoming: IncomingMessage): UploadFault | DownloadFault => {
 		const path = incoming.url ?? '';
 		if (incoming.method === 'POST' && path.startsWith(UPLOAD_PATH)) return uploadFault;
@@ -79,10 +100,7 @@ export async function startHomeserverProxy(homeserverUrl: string): Promise<Homes
 	};
 	// A message send is read whole, for its body to tell whether the fault befalls it.
 	const passOrFailSend = (incoming: IncomingMessage, outgoing: ServerResponse): void => {
-		const chunks: Buffer[] = [];
-		incoming.on('data', (chunk: Buffer) => chunks.push(chunk));
-		incoming.on('end', () => {
-			const content = Buffer.concat(chunks);
+		readWhole(incoming, (content) => {
 			if (sendFault !== 'none' && readMessageBody(content) === sendFault.body) {
 				const { answer } = sendFault;
 				sendFault = sendFault.times > 1 ? { ...sendFault, times: sendFault.times - 1 } : 'none';
@@ -100,6 +118,14 @@ export async function startHomeserverProxy(homeserverUrl: string): Promise<Homes
 			return;
 		}
 		const asked = new URL(incoming.url ?? '/', 'http://proxy');
+		if (
+			createdRoomsEncrypted &&
+			incoming.method === 'POST' &&
+			asked.pathname === CREATE_ROOM_PATH
+		) {
+			passEncryptedCreation(incoming, outgoing);
+			return;
+		}
 		if (
 			whoAmIFault !== 'none' &&
 			asked.pathname === WHO_AM_I_PATH &&
@@ -165,6 +191,9 @@ export async function startHomeserverProxy(homeserverUrl: string): Promise<Homes
 		setJoinFault: (next) => {
 			joinFault = next;
 		},
+		setCreatedRoomsEncrypted: (encrypted) => {
+			createdRoomsEncrypted = encrypted;
+		},
 		countFaultedUploads: () => faultedUploads,
 		countFaultedSends: () => faultedSends,
 		countHeldDownloads: () => heldDownloads.length,
@@ -197,8 +226,20 @@ function readMessageBody(content: Buffer): string | null {
 
 const messageContent = z.object({ body: z.string() });
 
-// Passes the request on, with the body read already, or else as it comes, to its own path or to
-// the one given.
+// A room creation's body, whose other keys pass on as they came.
+const roomCreation = z.looseObject({ initial_state: z.array(z.unknown()).optional() });
+
+// Hands the request's body over once it came whole.
+function readWhole(incoming: IncomingMessage, then: (body: Buffer) => void): void {
+	const chunks: Buffer[] = [];
+	incoming.on('data', (chunk: Buffer) => chunks.push(chunk));
+	incoming.on('end', () => {
+		then(Buffer.concat(chunks));
+	});
+}
+
+// Passes the request on, with the body read already, which may have changed and gives its length,
+// or else as it comes, to its own path or to the one given.
 function forward(
 	target: URL,
 	incoming: IncomingMessage,
@@ -206,6 +247,7 @@ function forward(
 	content: Buffer | null,
 	path: string | undefined = incoming.url
 ): void {
+	const length = content === null ? {} : { 'content-length': String(content.length) };
 	const upstream = request(
 		{
 			protocol: target.protocol,
@@ -213,7 +255,7 @@ function forward(
 			port: target.port,
 			method: incoming.method,
 			path,
-			headers: { ...incoming.headers, host: target.host }
+			headers: { ...incoming.headers, host: target.host, ...length }
 		},
 		(answer) => {
 			outgoing.writeHead(answer.statusCode ?? 502, answer.headers);

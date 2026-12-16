@@ -27,8 +27,9 @@ export function makeBotEventHandler(context: BotContext): EventHandler {
 				return handleInvite(tx, context, event);
 			case 'text':
 				return handleText(tx, context, event, afterCommit);
-			// An emote, an image, a file, a reaction, a redaction, an edit or another message is no
-			// command.
+			// An emote, an image, a file, a reaction, a redaction, an edit, another message or a room's
+			// encryption is no command.
+			case 'encryption':
 			case 'emote':
 			case 'image':
 			case 'file':

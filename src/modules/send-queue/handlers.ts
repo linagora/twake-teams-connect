@@ -37,17 +37,25 @@ const REACHED_STATES: ReadonlySet<SendState> = new Set(['sending', 'sent', 'unkn
 // internal user so, in reply (#11). The bridge's own events never come here: the transactions
 // endpoint leaves out those of its bot and its ghosts. An event the homeserver delivers again, in
 // another transaction, is logged and queued no more. A message stops the room's opening notice and
-// history if they were still to come, since they would show after it (#11, #98).
+// history if they were still to come, since they would show after it (#11, #98). Nothing of a room
+// the bridge found encrypted goes, nor gets a notice: the bridge relays the room no more, which its
+// bot said once (#12).
 export function makeSendQueueHandler(logger: Logger): EventHandler {
 	return async (tx, event, afterCommit, transactionId) => {
-		if (event.kind === 'invite') return;
+		if (event.kind === 'invite' || event.kind === 'encryption') return;
 		const [room] = await tx
-			.select({ teamsChatId: portalRooms.teamsChatId })
+			.select({ teamsChatId: portalRooms.teamsChatId, encryptedAt: portalRooms.encryptedAt })
 			.from(portalRooms)
 			.where(eq(portalRooms.roomId, event.roomId));
 		if (room === undefined) return;
 		const { eventId, roomId } = event;
 		const ids = { transactionId, eventId, roomId, correlationId: makeMatrixCorrelationId(eventId) };
+		if (room.encryptedAt !== null) {
+			afterCommit(async () => {
+				logger.info(ids, 'event of an encrypted portal room not sent to Teams');
+			});
+			return;
+		}
 		const unsent = await fetchUnsentNotice(tx, event);
 		if (unsent !== null) {
 			await enqueueHomeserverAction(tx, { kind: 'notice', roomId, ...unsent });
@@ -83,7 +91,7 @@ export function makeSendQueueHandler(logger: Logger): EventHandler {
 // itself.
 async function fetchUnsentNotice(
 	tx: DatabaseTransaction,
-	event: Exclude<InboundEvent, { kind: 'invite' }>
+	event: Exclude<InboundEvent, { kind: 'invite' | 'encryption' }>
 ): Promise<UnsentNotice | null> {
 	switch (event.kind) {
 		case 'edit': {
@@ -120,7 +128,7 @@ async function fetchMessageSendState(
 
 async function findQueuedKind(
 	tx: DatabaseTransaction,
-	event: Exclude<InboundEvent, { kind: 'invite' }>
+	event: Exclude<InboundEvent, { kind: 'invite' | 'encryption' }>
 ): Promise<QueuedKind | null> {
 	switch (event.kind) {
 		case 'reaction':

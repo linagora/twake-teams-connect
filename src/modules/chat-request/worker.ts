@@ -185,6 +185,14 @@ async function openChat(
 		await showPortalRoomPhoto(deps, { ...ids, roomId: ensured.roomId }, ensured.ghost.userId);
 		return ensured;
 	});
+	// A room the bridge found encrypted it relays no more (#12): the chat cannot open there again.
+	if (!room.ok && room.step === 'encrypted') {
+		return makeAnswered(
+			'unsupported',
+			{ kind: 'chatEncrypted', email },
+			{ ...ids, portalRoomId: room.roomId, reason: 'portal room encrypted' }
+		);
+	}
 	if (!room.ok) return handleHomeserverFailure(room.failure, room.step, email, ids);
 	return makeAnswered(
 		'opened',

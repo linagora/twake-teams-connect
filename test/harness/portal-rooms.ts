@@ -1,6 +1,13 @@
 import { randomUUID } from 'node:crypto';
+import { z } from 'zod';
 
-import type { Invite, TimelineContent, TimelineMessage, TimelineNotice } from './matrix-user.js';
+import {
+	TestMatrixUser,
+	type Invite,
+	type TimelineContent,
+	type TimelineMessage,
+	type TimelineNotice
+} from './matrix-user.js';
 import { fetchSendState } from './postgres.js';
 import type { CreatedChat } from './simulator.js';
 import type { Stack } from './stack.js';
@@ -17,6 +24,7 @@ import { waitForValue, waitUntil } from './wait.js';
 export interface TeamsUser {
 	readonly id: string;
 	readonly displayName: string;
+	readonly email: string;
 }
 
 // A 1:1 between a linked internal user and a Teams user without a link, before either wrote.
@@ -112,7 +120,7 @@ export async function addTeamsUser(
 	const displayName = `${name} ${stack.logGuard.makeCanary()}`;
 	const email = `${name.toLowerCase()}-${randomUUID().slice(0, 8)}@${tenant.emailDomain}`;
 	const id = await stack.simulator.addUser(tenant.id, email, 'Member', [], displayName);
-	return { id, displayName };
+	return { id, displayName, email };
 }
 
 export async function waitForInvite(guest: LinkedGuest): Promise<Invite> {
@@ -148,4 +156,34 @@ export async function waitForRoomMessages(
 		},
 		`${String(expected)} messages in the room`
 	);
+}
+
+// A room's power levels, whose other keys pass on as they came.
+const powerLevelsContent = z.looseObject({ users: z.record(z.string(), z.number()) });
+
+export type PowerLevels = z.infer<typeof powerLevelsContent>;
+
+// The room's power levels, as the member reads them.
+export async function fetchPowerLevels(
+	member: TestMatrixUser,
+	roomId: string
+): Promise<PowerLevels> {
+	return powerLevelsContent.parse(await member.fetchState(roomId, 'm.room.power_levels'));
+}
+
+// The room's creator, a ghost or the bridge bot, changes the room's power levels, as the bridge
+// itself never does.
+export async function changePowerLevels(
+	stack: Stack,
+	creatorUserId: string,
+	roomId: string,
+	change: (levels: PowerLevels) => PowerLevels
+): Promise<void> {
+	const creator = TestMatrixUser.actingAs(
+		stack.homeserverUrl,
+		stack.appserviceToken,
+		creatorUserId
+	);
+	const levels = await fetchPowerLevels(creator, roomId);
+	await creator.sendState(roomId, 'm.room.power_levels', change(levels));
 }

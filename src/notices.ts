@@ -75,6 +75,8 @@ const noticeSchema = z.discriminatedUnion('kind', [
 	z.object({ kind: z.literal('chatUnsupported'), email: z.string() }),
 	z.object({ kind: z.literal('chatFailed'), email: z.string() }),
 	z.object({ kind: z.literal('chatLinkBroken'), email: z.string(), tenant: z.string() }),
+	// The chat's portal room got encrypted, which the bridge relays no more (#12).
+	z.object({ kind: z.literal('chatEncrypted'), email: z.string() }),
 	// In reply to a message of a portal room that did not reach Teams, or may have.
 	z.object({ kind: z.literal('sendFailed') }),
 	z.object({ kind: z.literal('sendUnsupported') }),
@@ -104,7 +106,9 @@ const noticeSchema = z.discriminatedUnion('kind', [
 	// A portal room's first message, before its history: what does not cross (#11).
 	z.object({ kind: z.literal('openingNotice') }),
 	// Once the bridge revoked an invite into a portal room that it did not send (#12).
-	z.object({ kind: z.literal('inviteRevoked') })
+	z.object({ kind: z.literal('inviteRevoked') }),
+	// Once the bridge found a portal room encrypted, after which it relays the room no more (#12).
+	z.object({ kind: z.literal('roomEncrypted') })
 ]);
 
 export type Notice = z.infer<typeof noticeSchema>;
@@ -187,6 +191,8 @@ export function renderNotice(notice: Notice | ContentNotice): string {
 			return `La passerelle ne peut pas ouvrir de discussion Teams avec ${notice.email} depuis Twake Chat : demandez à cette personne de vous écrire depuis Teams, la discussion apparaîtra alors ici.`;
 		case 'chatFailed':
 			return `La passerelle n’a pas pu ouvrir la discussion Teams avec ${notice.email} : réessayez plus tard.`;
+		case 'chatEncrypted':
+			return `Le salon de votre discussion Teams avec ${notice.email} est chiffré de bout en bout : la passerelle ne le relaie plus.`;
 		case 'chatLinkBroken':
 			return `La passerelle n’a pas pu ouvrir la discussion Teams avec ${notice.email} : votre liaison avec ${notice.tenant} est rompue. Pour la rétablir, ouvrez l’adresse de connexion envoyée plus haut, ou envoyez link pour en recevoir une ; demandez ensuite cette discussion à nouveau.`;
 		case 'sendFailed':
@@ -227,6 +233,8 @@ export function renderNotice(notice: Notice | ContentNotice): string {
 			return 'Ce salon est relié à une discussion Microsoft Teams. Ne passent pas d’un côté à l’autre : la mise en forme du texte, les anciens messages de la discussion Teams, les modifications et suppressions faites ici, les sondages, autocollants et localisations, ni les cartes et autres éléments propres à Teams.';
 		case 'inviteRevoked':
 			return 'Invitation retirée : seule la passerelle invite dans ce salon, et seulement les personnes de la discussion Teams à laquelle il est relié.';
+		case 'roomEncrypted':
+			return 'Ce salon est désormais chiffré de bout en bout : la passerelle ne peut plus lire ses messages, et ne relaie plus cette discussion avec Microsoft Teams, dans un sens comme dans l’autre.';
 	}
 }
 

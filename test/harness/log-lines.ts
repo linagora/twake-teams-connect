@@ -18,6 +18,21 @@ export async function waitForLogLine(
 	);
 }
 
+// The bridge's log line with this message by the Matrix event's id, once it came.
+export async function waitForEventLogLine(
+	stack: Stack,
+	eventId: string,
+	message: string
+): Promise<LogLine> {
+	return waitForValue(
+		async () =>
+			parseLogLines(stack.bridge.process).find(
+				(line) => line['eventId'] === eventId && line['msg'] === message
+			) ?? null,
+		`the log line ${message}`
+	);
+}
+
 // The bridge's log lines with this message by the Teams message's id, once there are as many.
 export async function waitForLogLines(
 	stack: Stack,
