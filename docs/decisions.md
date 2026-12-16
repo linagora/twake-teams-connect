@@ -760,3 +760,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: the maintainer, in a session with the agent on 2026-12-15 (framing of the tab prototype), as the agent recommended
 - Why: a throwaway prototype on a copy of the client proves the path, not the product.
 - Scope: the test report.
+
+## 2026-12-15, [Product] The tab prototype's Teams app goes through the org catalog
+
+- Decision: the test tenant's admin uploads the prototype's Teams app to the org catalog in the Teams admin center and makes it available to the admin account alone, which adds it in Teams. This replaces the upload by the admin account for itself, in "In the tab prototype, the tenant admin plays the Teams colleague and a script the internal user".
+- Decided by: the maintainer, on 2026-12-15, as the agent recommended, once the Entra app's script had read the global app setup policy
+- Why: the test tenant's global app setup policy has the upload of custom apps off, and opening it would take a second policy and a few hours; the org catalog is the path a customer's admin takes, and leaves the policy closed ([run of 2026-12-15](research/2026-12-15-teams-tab-prototype-run.md), §2).
+- Scope: the tab prototype.
