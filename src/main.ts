@@ -10,7 +10,7 @@ import { connectDatabase, migrateUnderLock, type MigrationHistory } from './infr
 import { summarizeError } from './infra/errors.js';
 import { makeHttpServer, makeReadinessCheck } from './infra/http.js';
 import { installShutdown, type ShutdownStep } from './infra/lifecycle.js';
-import { makeLogger, type Logger } from './infra/logger.js';
+import { BRIDGE_SERVICE_NAME, makeLogger, type Logger } from './infra/logger.js';
 import { makeMetrics, makeMetricsServer, registerReadGauge } from './infra/metrics.js';
 import { makeBotEventHandler } from './modules/bot/handlers.js';
 import { BridgeBotRooms } from './modules/bridging/bot-rooms.js';
@@ -245,6 +245,7 @@ async function start(config: Config, logger: Logger): Promise<void> {
 	chatRequestWorker.start();
 	fileUrlPurge.start();
 	installShutdown({
+		service: 'bridge',
 		logger,
 		deadlineMs: config.shutdownDeadlineMs,
 		onStart: () => {
@@ -332,7 +333,7 @@ function makeSimulator(config: Config): ProductSide {
 
 const loaded = loadConfig(process.env);
 if (loaded.ok) {
-	const logger = makeLogger(loaded.value.logLevel);
+	const logger = makeLogger(BRIDGE_SERVICE_NAME, loaded.value.logLevel);
 	try {
 		await start(loaded.value, logger);
 	} catch (error: unknown) {
@@ -342,6 +343,9 @@ if (loaded.ok) {
 		process.exit(1);
 	}
 } else {
-	makeLogger('info').fatal({ invalidSettings: loaded.invalid }, 'invalid environment');
+	makeLogger(BRIDGE_SERVICE_NAME, 'info').fatal(
+		{ invalidSettings: loaded.invalid },
+		'invalid environment'
+	);
 	process.exitCode = 1;
 }

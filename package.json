@@ -18,7 +18,9 @@
 	"scripts": {
 		"build": "tsc -p tsconfig.build.json",
 		"start": "node --import ./dist/instrument.js dist/main.js",
+		"start:notification-service": "node --import ./dist/notification-service/instrument.js dist/notification-service/main.js",
 		"dev": "node --env-file-if-exists=.env --import tsx --import ./src/instrument.ts src/main.ts",
+		"dev:notification-service": "node --env-file-if-exists=.env.notification-service --import tsx --import ./src/notification-service/instrument.ts src/notification-service/main.ts",
 		"registration": "node --env-file-if-exists=.env --import tsx src/homeserver/registration-cli.ts",
 		"typecheck": "tsc --noEmit",
 		"lint": "eslint .",
@@ -27,6 +29,7 @@
 		"test": "vitest run",
 		"test:graph": "vitest run --config vitest.graph.config.ts",
 		"db:generate": "drizzle-kit generate",
+		"db:generate:notification-service": "drizzle-kit generate --config drizzle-notification-service.config.ts",
 		"check": "npm run lint && npm run format:check && npm run typecheck && npm run test && npm run build"
 	},
 	"dependencies": {

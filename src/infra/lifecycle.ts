@@ -7,6 +7,8 @@ export interface ShutdownStep {
 }
 
 export interface ShutdownOptions {
+	// The service that stops, as its log lines name it.
+	readonly service: string;
 	readonly logger: Logger;
 	readonly deadlineMs: number;
 	readonly onStart: () => void;
@@ -21,7 +23,7 @@ export function installShutdown(options: ShutdownOptions): void {
 		if (started) return;
 		started = true;
 		const { logger } = options;
-		logger.info({ signal }, 'bridge stopping');
+		logger.info({ signal }, `${options.service} stopping`);
 		options.onStart();
 		let runningStep: string | null = null;
 		const deadline = setTimeout(() => {
@@ -43,7 +45,7 @@ export function installShutdown(options: ShutdownOptions): void {
 			}
 		}
 		clearTimeout(deadline);
-		logger.info({ exitCode }, 'bridge stopped');
+		logger.info({ exitCode }, `${options.service} stopped`);
 		process.exit(exitCode);
 	};
 	for (const signal of ['SIGTERM', 'SIGINT'] as const) {

@@ -6,7 +6,7 @@ So far, the bridge bot answers its commands in a direct chat, an internal user l
 
 ## Run the stack
 
-With Docker, one command starts the bridge, its Postgres, and a disposable Synapse that loads the registration the bridge produces from its configuration:
+With Docker, one command starts the bridge, its Postgres, a disposable Synapse that loads the registration the bridge produces from its configuration, and the notification service of the Twake Chat tab in Teams:
 
 ```sh
 docker compose up --build
@@ -15,6 +15,8 @@ docker compose up --build
 Synapse answers at `http://localhost:8008`, with the server name `localhost` and open registration. Sign up there with any Matrix client, start a direct chat with `@teamsbot:localhost`, and send `help`: the bridge bot joins and lists its commands, in French.
 
 The bridge serves `/health/live` and `/health/ready` at `http://localhost:8080` and its Prometheus metrics at `http://localhost:9464/metrics`. Its logs are JSON lines on its standard output: `docker compose logs bridge`.
+
+The notification service, on the bridge's Postgres and a simulator of its own, serves its probes at `http://localhost:8180`, its metrics at `http://localhost:9564/metrics` and its simulator's control surface at `http://localhost:8190`; its logs: `docker compose logs notification-service`. So far it starts and reports ready, and sends nothing.
 
 `docker compose down --volumes` stops the stack and deletes its data. The tokens and passwords in `docker-compose.yml` serve this stack only.
 
@@ -49,5 +51,10 @@ The bridge reads its settings from the environment only: [.env.example](.env.exa
 - `npm run registration` prints the main registration for the homeserver, and `npm run registration -- double-puppet` the one that lets the bridge act as the allowlisted users;
 - `npm run dev` starts the bridge from its sources;
 - `npm run db:generate` writes the migration of a schema change into `drizzle/`.
+
+The notification service reads its own settings, which [.env.notification-service.example](.env.notification-service.example) lists. With a `.env.notification-service` file next to it:
+
+- `npm run dev:notification-service` starts it from its sources;
+- `npm run db:generate:notification-service` writes the migration of a change to its schema into `drizzle-notification-service/`.
 
 [docs/architecture.md](docs/architecture.md) records how the bridge departs from ADR 068, the architecture of Twake side services, and [AGENTS.md](AGENTS.md) the rules of the repository. [docs/test-report.md](docs/test-report.md) gives the status of the brief's test scenarios, from runs against real Microsoft 365 tenants.

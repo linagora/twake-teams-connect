@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { createServer } from 'node:net';
+import { posix } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 
@@ -17,10 +18,11 @@ export interface ServiceProcess {
 	stop(): Promise<number | null>;
 }
 
-// A service of the repository runs from its sources by its entry point, after Sentry's
-// instrumentation as in the image, with only the environment the test gives it.
+// A service of the repository runs from its sources by its entry point, after the Sentry
+// instrumentation beside it as in the image, with only the environment the test gives it.
 export function startServiceProcess(entryPoint: string, env: ServiceEnv): ServiceProcess {
-	return startFromSources(['--import', './src/instrument.ts', entryPoint], env);
+	const instrument = `./${posix.join(posix.dirname(entryPoint), 'instrument.ts')}`;
+	return startFromSources(['--import', instrument, entryPoint], env);
 }
 
 // Runs a command of the repository from its sources to its end, and gives what it printed.

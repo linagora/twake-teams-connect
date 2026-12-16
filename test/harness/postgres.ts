@@ -13,10 +13,12 @@ import { runContainer, type Container } from './docker.js';
 import { waitUntil } from './wait.js';
 
 const POSTGRES_IMAGE = 'postgres:17';
-const MIGRATIONS_FOLDER = fileURLToPath(new URL('../../drizzle', import.meta.url));
-// The journal of the migrations, which lists them in order by their tags.
+const ROOT = fileURLToPath(new URL('../..', import.meta.url));
+const MIGRATIONS_FOLDER = join(ROOT, 'drizzle');
+// The journal of the migrations, which lists them in order by their tags, with the time drizzle-kit
+// wrote each, which drizzle records as created_at once it applied it.
 const migrationJournal = z.looseObject({
-	entries: z.array(z.looseObject({ tag: z.string() }))
+	entries: z.array(z.looseObject({ tag: z.string(), when: z.number() }))
 });
 // Short enough that most of the bridge's queries, transactions and locks meet the end of their
 // connection.
@@ -199,6 +201,34 @@ export async function migrateUpTo(url: string, lastTag: string): Promise<void> {
 	} finally {
 		await rm(folder, { recursive: true, force: true });
 	}
+}
+
+// A service's migration history: the migrations its journal lists, and those its table records as
+// applied, each by the time drizzle-kit wrote it. Only drizzle's own tables are read.
+export interface MigrationHistoryState {
+	readonly listed: readonly number[];
+	readonly applied: readonly number[];
+}
+
+export async function readMigrationHistory(
+	url: string,
+	folder: string,
+	table: string
+): Promise<MigrationHistoryState> {
+	const journal = migrationJournal.parse(
+		JSON.parse(await readFile(join(ROOT, folder, 'meta', '_journal.json'), 'utf8'))
+	);
+	const rows = await withConnection(
+		url,
+		(sql) =>
+			sql<{ createdAt: string }[]>`
+				select created_at as "createdAt" from drizzle.${sql(table)} order by created_at
+			`
+	);
+	return {
+		listed: journal.entries.map(({ when }) => when),
+		applied: rows.map(({ createdAt }) => Number(createdAt))
+	};
 }
 
 // A 1:1's portal room, recorded as a bridge of the build before the opening notice records one,

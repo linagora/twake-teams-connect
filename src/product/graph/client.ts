@@ -4,6 +4,7 @@ import { z } from 'zod';
 import type { MicrosoftClient } from '../../config.js';
 import { readField, summarizeError } from '../../infra/errors.js';
 import type { Logger } from '../../infra/logger.js';
+import type { TeamsAppOperation } from '../../notification-service/product/port.js';
 import type { TeamsAdapter } from '../port.js';
 import type { CallFailure, CallResult } from './protocol.js';
 
@@ -21,9 +22,9 @@ export interface MicrosoftDeps {
 	readonly logger: Logger;
 }
 
-// A call is logged under the port's operation that made it, never with the id of a chat or a
-// message: a Teams chat id looks like an email address.
-export type Operation = keyof TeamsAdapter;
+// A call is logged under the port's operation that made it, the bridge's or the notification
+// service's, never with the id of a chat or a message: a Teams chat id looks like an email address.
+export type Operation = keyof TeamsAdapter | TeamsAppOperation;
 
 export interface Tokens {
 	readonly accessToken: string;
@@ -103,6 +104,19 @@ export async function fetchTokens(
 	scopes: readonly string[],
 	grant: Readonly<Record<string, string>>
 ): Promise<CallResult<Tokens>> {
+	return fetchTokenAnswer(deps, operation, tenantId, scopes, grant, tokensSchema);
+}
+
+// The tenant's token endpoint's answer to a confidential client, for the scopes asked, as the
+// schema reads it.
+export async function fetchTokenAnswer<S extends z.ZodType>(
+	deps: MicrosoftDeps,
+	operation: Operation,
+	tenantId: string,
+	scopes: readonly string[],
+	grant: Readonly<Record<string, string>>,
+	schema: S
+): Promise<CallResult<z.output<S>>> {
 	const url = `${AUTHORITY_URL}/${encodeURIComponent(tenantId)}/oauth2/v2.0/token`;
 	const body = new URLSearchParams({
 		client_id: deps.client.clientId,
@@ -115,7 +129,7 @@ export async function fetchTokens(
 		headers: { 'content-type': 'application/x-www-form-urlencoded' },
 		body
 	});
-	return normalizeAnswer(deps, operation, answer, tokensSchema);
+	return normalizeAnswer(deps, operation, answer, schema);
 }
 
 export async function fetchGraph<S extends z.ZodType>(

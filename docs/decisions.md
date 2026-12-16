@@ -844,3 +844,59 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: agent (session, #12); confirmed by the maintainer on 2026-12-16 ("Confirmer les quatre"), as the agent recommended
 - Why: #12 asks for a notice that says why. Sent after the revocation, it never tells the room that an invite which still stands was revoked.
 - Scope: #12.
+
+## 2026-12-16, [Tech] The notification service's live watches no worker before its first one
+
+- Decision: the notification service's live stays true until ticket [#193](https://github.com/linagora/twake-teams-connect/issues/193) brings its send worker; the criterion of [#191](https://github.com/linagora/twake-teams-connect/issues/191) that live turns false when a worker's pass is stuck moves to #193.
+- Decided by: the maintainer, in a session with the agent on 2026-12-16 (ticket #191), as the agent recommended
+- Why: #191 starts no worker, and a check of a worker that does not exist would test nothing.
+- Scope: Lot 6.
+
+## 2026-12-16, [Tech] The notification service's tables keep to a Postgres schema of their own
+
+- Decision: the notification service's first migration creates the schema `notification_service`, which its tables go in, and drizzle records its migrations in `drizzle.__drizzle_migrations_notification_service`. The black-box test compares each history's journal with its migrations table, and reads no other table.
+- Decided by: the maintainer, in a session with the agent on 2026-12-16 (ticket #191), as the agent recommended
+- Why: on the bridge's database, as the development stack runs it, no name of one service can meet a name of the other; and the test checks both histories through drizzle's own bookkeeping, whatever tables the services hold.
+- Scope: Lot 6.
+
+## 2026-12-16, [Architecture] The notification service's code, port and settings
+
+- Decision: the notification service's code lives in `src/notification-service/`, and its product port is the `TeamsAppAdapter`. `.env.notification-service.example`, beside the bridge's `.env.example`, describes its settings, under the bridge's names where the meaning is the same, with `HOME_TENANT_ID` besides. The development Compose stack runs it on the simulator, from the bridge's image.
+- Decided by: the maintainer, in a session with the agent on 2026-12-16 (ticket #191), as the agent recommended
+- Why: the folder keeps the two services' code apart in one repository, and the port is named after the Teams app it serves. The `image` workflow runs the development stack before it pushes the image, so it checks that the image starts the notification service too.
+- Scope: Lot 6.
+
+## 2026-12-16, [Tech] The notification service's Graph check is tried with the tab prototype's Entra app
+
+- Decision: the health check through Graph is tried once by hand, with the Microsoft Entra app of the tab prototype in the test tenant: ready with its secret, not ready with an alert and `invalid_client` with a wrong one. The run of 2026-12-16 passed; [architecture.md](architecture.md) records it.
+- Decided by: the maintainer, in a session with the agent on 2026-12-16 (ticket #191), as the agent recommended
+- Why: no contract suite covers the Teams app's port yet, and the prototype's app was already consented in the test tenant.
+- Scope: Lot 6.
+
+## 2026-12-16, [Architecture] A rejection of the Teams app's credentials raises one alert until they pass again
+
+- Decision: the notification service raises its alert, a `TeamsAppCredentialsRejectedError`, at the first readiness check Microsoft answers with `invalid_client`, and again only after a check passed in between.
+- Decided by: agent (session, ticket #191), confirmed by the maintainer on 2026-12-16 ("Alerte unique"), as the agent recommended after the review of the change
+- Why: readiness asks every few seconds, so an alert at each check would bury every other report in Sentry; the bridge raises its own at each refresh or sign-in, which users' messages cause. A failure that passes between two rejections, Microsoft not answering for a while, mends nothing.
+- Scope: Lot 6.
+
+## 2026-12-16, [Architecture] The app-only token serves until nine tenths of its lifetime
+
+- Decision: the notification service keeps the app-only token in memory and asks Microsoft for the next one once nine tenths of the lifetime Microsoft gave it have passed; checks that come meanwhile share one request. A rejection of the app's credentials therefore shows at the next request: readiness stays true while the token held serves, up to 54 minutes with the 3599 seconds of Microsoft's example, then turns false, with the alert.
+- Decided by: agent (session, ticket #191), confirmed by the maintainer on 2026-12-16 ("Garder, consigner"), as the agent recommended after the review of the change
+- Why: a token used to its last second could expire between a check and the send that uses it (#193); with the 3599 seconds of Microsoft's example, the last tenth is six minutes. Readiness says whether the service holds a token to send with; a new token at each check would call Microsoft at each probe.
+- Scope: Lot 6.
+
+## 2026-12-16, [Tech] Each service names itself in its logs and error reports
+
+- Decision: the `service` of the log lines and of the Sentry reports is `twake-teams-connect` for the bridge and `twake-teams-connect-notification-service` for the notification service; each service loads its own Sentry instrumentation.
+- Decided by: agent (session, ticket #191), confirmed by the maintainer on 2026-12-16 ("Noms de service"), as the agent recommended after the review of the change
+- Why: ADR 068 tags a side service's errors "with the side service's name and release", and a failure of the notification service's database would otherwise read as the bridge's. The bridge's code changes, not what it logs or reports, so spec [#188](https://github.com/linagora/twake-teams-connect/issues/188)'s "The bridge does not change" holds.
+- Scope: Lot 6.
+
+## 2026-12-16, [Tech] The notification service's readiness while stopping is checked with its send worker
+
+- Decision: the criterion of [#191](https://github.com/linagora/twake-teams-connect/issues/191) that ready turns false while the notification service stops moves to [#193](https://github.com/linagora/twake-teams-connect/issues/193), as live did: the service turns readiness false as its shutdown starts, as the bridge does, and #193's black-box suite reads it while the send worker drains.
+- Decided by: the maintainer, in a session with the agent on 2026-12-16 ("Déplacer vers #193"), as the agent recommended after the review of #191's change
+- Why: until #193 the service has nothing to drain before its HTTP server closes, the first step of its shutdown, so no probe can read the false readiness; the bridge's shows while its workers drain.
+- Scope: Lot 6.

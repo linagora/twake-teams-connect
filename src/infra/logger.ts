@@ -5,7 +5,11 @@ import type { LogLevel } from '../config.js';
 
 export type { Logger } from 'pino';
 
-export const SERVICE_NAME = 'twake-teams-connect';
+// The name each service of the repository gives itself in its log lines and its error reports, as
+// ADR 068 asks of a side service.
+export const BRIDGE_SERVICE_NAME = 'twake-teams-connect';
+export const NOTIFICATION_SERVICE_NAME = 'twake-teams-connect-notification-service';
+export type ServiceName = typeof BRIDGE_SERVICE_NAME | typeof NOTIFICATION_SERVICE_NAME;
 
 // What every line logged while a piece of work runs carries, down to the adapters it calls.
 export interface LogContext {
@@ -24,11 +28,15 @@ export async function withLogContext(
 // Lines carry ids only (room, event, transaction, outbox entry, correlation), never a body, a
 // token, an email or a Matrix user id. Writes are synchronous so that the last lines survive an
 // exit.
-export function makeLogger(level: LogLevel, fd: number = process.stdout.fd): Logger {
+export function makeLogger(
+	service: ServiceName,
+	level: LogLevel,
+	fd: number = process.stdout.fd
+): Logger {
 	return pino(
 		{
 			level,
-			base: { service: SERVICE_NAME },
+			base: { service },
 			timestamp: pino.stdTimeFunctions.isoTime,
 			formatters: { level: (label) => ({ level: label }) },
 			mixin: () => ({ ...logContext.getStore() })

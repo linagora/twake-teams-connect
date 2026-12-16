@@ -2,9 +2,9 @@ import * as Sentry from '@sentry/node';
 import type { ErrorEvent } from '@sentry/node';
 
 import type { SentrySettings } from '../config.js';
-import { SERVICE_NAME } from './logger.js';
+import type { ServiceName } from './logger.js';
 
-export function initSentry(settings: SentrySettings | null): void {
+export function initSentry(service: ServiceName, settings: SentrySettings | null): void {
 	if (settings === null) return;
 	Sentry.init({
 		dsn: settings.dsn,
@@ -21,7 +21,7 @@ export function initSentry(settings: SentrySettings | null): void {
 			stackFrameVariables: false
 		},
 		maxBreadcrumbs: 0,
-		initialScope: { tags: { service: SERVICE_NAME } },
+		initialScope: { tags: { service } },
 		beforeSend: scrubEvent,
 		beforeSendTransaction: () => null
 	});
