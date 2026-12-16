@@ -708,7 +708,7 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 ## 2026-12-15, [Architecture] Until the fourth slice, an edit or a deletion a linked internal user makes in Teams changes nothing
 
 - Decision: the bridge leaves, as `unsupported`, an edit or a deletion in Teams of a message whose writer is a linked internal user when it handles it: the portal room keeps the message as it shows it, with its reactions. It tells their messages by the writer's link, as it decides who posts a new message, and not by the event's sender. A message its writer wrote before linking, which their ghost posted, so stays too when they delete it after linking, where its ghost redacted it before.
-- Decided by: agent (session of 2026-12-15, #7, third slice), to be confirmed by the maintainer
+- Decided by: agent (session of 2026-12-15, #7, third slice), confirmed by the maintainer on 2026-12-15 ("Confirmer"), as the agent recommended
 - Why: the paths of an edit and of a deletion act as the ghost that posted the message, with the main registration's token, which the homeserver refuses for the user's own account (`403`), and in a 1:1 they read the event as the writer's ghost, which is not in the room: each edit failed, `notification failed`, and a deletion took the message's reactions back while the message stayed. Telling their messages by the event's sender needs, in a 1:1, a reader the writer's link names, which the fourth slice brings with the calls in their name; a message written before its writer linked is rare.
 - Scope: the decision on a Teams message's edit and deletion (#7, third slice).
 
