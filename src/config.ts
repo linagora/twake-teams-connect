@@ -3,8 +3,9 @@ import { z } from 'zod';
 const LOG_LEVELS = ['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'] as const;
 export type LogLevel = (typeof LOG_LEVELS)[number];
 
-// The TeamsAdapter the bridge runs on. The setting has no default: a deployment that forgot it
-// would otherwise serve the simulator, whose control surface mints accounts.
+// What plays Microsoft for a service: the TeamsAdapter the bridge runs on, or the notification
+// service's TeamsAppAdapter. The setting has no default: a deployment that forgot it would
+// otherwise serve the simulator, whose control surface mints accounts and tokens.
 const TEAMS_ADAPTERS = ['simulator', 'graph'] as const;
 export type TeamsAdapterKind = (typeof TEAMS_ADAPTERS)[number];
 
@@ -40,10 +41,12 @@ export function jsonSetting<T extends z.ZodType>(
 		.pipe(schema);
 }
 
+// A Microsoft Entra tenant's id, in lowercase, as Postgres gives a uuid back: a service matches the
+// configured ids with the ones its store holds.
+export const tenantId = z.guid('Not a tenant id').transform((id) => id.toLowerCase());
+
 const tenantSchema = z.object({
-	// In lowercase, as Postgres gives a uuid back: the bridge matches the configured ids with the
-	// ones its store holds.
-	id: z.guid('Not a tenant id').transform((id) => id.toLowerCase()),
+	id: tenantId,
 	name: z.string().trim().min(1, 'No name'),
 	emailDomains: z
 		.array(z.string().regex(/^[a-z0-9-]+(\.[a-z0-9-]+)+$/i, 'Not a domain'))
@@ -124,23 +127,48 @@ const sentryShape = {
 	SENTRY_RELEASE: setting(z.string().optional())
 };
 
+// The settings every service of the repository reads alike: its database, its servers, its logs,
+// its shutdown and its error reports, what plays Microsoft, the app registration it acts as, and
+// the simulator's port.
+export const serviceShape = {
+	...sentryShape,
+	DATABASE_URL: setting(z.url({ protocol: /^postgres(ql)?$/, error: 'Not a postgres URL' })),
+	HTTP_HOST: setting(z.string().default('0.0.0.0')),
+	HTTP_PORT: setting(port.default(8080)),
+	METRICS_PORT: setting(port.default(9464)),
+	LOG_LEVEL: setting(z.enum(LOG_LEVELS).default('info')),
+	SHUTDOWN_DEADLINE_MS: setting(z.coerce.number().int().positive().default(10_000)),
+	TEAMS_ADAPTER: setting(z.enum(TEAMS_ADAPTERS, 'Neither simulator nor graph')),
+	MICROSOFT_CLIENT_ID: setting(z.guid('Not a client id')),
+	MICROSOFT_CLIENT_SECRET: setting(z.string()),
+	SIMULATOR_PORT: setting(port.default(8090))
+};
+
+type ServiceValues = z.infer<z.ZodObject<typeof serviceShape>>;
+type ServicePorts = Pick<ServiceValues, 'HTTP_PORT' | 'METRICS_PORT' | 'SIMULATOR_PORT'>;
+
+// A service's ports must all differ.
+export function checkServicePorts(env: ServicePorts, context: z.RefinementCtx): void {
+	if (env.HTTP_PORT === env.METRICS_PORT) {
+		context.addIssue({ code: 'custom', path: ['METRICS_PORT'], message: 'Same as HTTP_PORT' });
+	}
+	if ([env.HTTP_PORT, env.METRICS_PORT].includes(env.SIMULATOR_PORT)) {
+		context.addIssue({
+			code: 'custom',
+			path: ['SIMULATOR_PORT'],
+			message: 'Same as HTTP_PORT or METRICS_PORT'
+		});
+	}
+}
+
 const bridgeSchema = z
 	.object({
 		...registrationShape,
-		...sentryShape,
+		...serviceShape,
 		DOUBLE_PUPPET_AS_TOKEN: doublePuppetShape.DOUBLE_PUPPET_AS_TOKEN,
-		DATABASE_URL: setting(z.url({ protocol: /^postgres(ql)?$/, error: 'Not a postgres URL' })),
 		HOMESERVER_URL: setting(httpUrl),
-		HTTP_HOST: setting(z.string().default('0.0.0.0')),
-		HTTP_PORT: setting(port.default(8080)),
-		METRICS_PORT: setting(port.default(9464)),
-		LOG_LEVEL: setting(z.enum(LOG_LEVELS).default('info')),
-		SHUTDOWN_DEADLINE_MS: setting(z.coerce.number().int().positive().default(10_000)),
 		PUBLIC_URL: setting(httpUrl),
 		TWAKE_CHAT_URL: setting(httpUrl),
-		TEAMS_ADAPTER: setting(z.enum(TEAMS_ADAPTERS, 'Neither simulator nor graph')),
-		MICROSOFT_CLIENT_ID: setting(z.guid('Not a client id')),
-		MICROSOFT_CLIENT_SECRET: setting(z.string()),
 		TOKEN_ENCRYPTION_KEY: setting(encryptionKey),
 		SIGN_IN_TIMEOUT_SECONDS: setting(z.coerce.number().int().min(1).max(900).default(600)),
 		// Seven days by default (ADR 0008). The Teams message names the day the URL expires without
@@ -156,7 +184,6 @@ const bridgeSchema = z
 		// On by default (ADR 0008); off for an organization that refuses addresses that open for
 		// whoever has them.
 		FILE_URLS_ENABLED: setting(z.stringbool().default(true)),
-		SIMULATOR_PORT: setting(port.default(8090)),
 		SIMULATOR_PUBLIC_URL: setting(httpUrl.default('http://localhost:8090')),
 		SIMULATOR_STATE_FILE: setting(z.string().optional()),
 		// Microsoft keeps a Teams chatMessage subscription between 45 minutes and three days
@@ -198,17 +225,10 @@ const bridgeSchema = z
 		TEAMS_RETRY_ATTEMPTS: setting(z.coerce.number().int().min(1).max(100).default(8)),
 		TEAMS_RETRY_SECONDS: setting(z.coerce.number().int().min(1).default(600))
 	})
-	.refine((env) => env.HTTP_PORT !== env.METRICS_PORT, {
-		path: ['METRICS_PORT'],
-		error: 'Same as HTTP_PORT'
-	})
+	.superRefine(checkServicePorts)
 	.refine((env) => env.SUBSCRIPTION_RENEWAL_SECONDS < env.SUBSCRIPTION_LIFETIME_SECONDS, {
 		path: ['SUBSCRIPTION_RENEWAL_SECONDS'],
 		error: 'Not shorter than SUBSCRIPTION_LIFETIME_SECONDS'
-	})
-	.refine((env) => ![env.HTTP_PORT, env.METRICS_PORT].includes(env.SIMULATOR_PORT), {
-		path: ['SIMULATOR_PORT'],
-		error: 'Same as HTTP_PORT or METRICS_PORT'
 	});
 
 export interface RegistrationSettings {
@@ -284,23 +304,28 @@ export interface RetrySettings {
 	readonly maxMs: number;
 }
 
-export interface Config extends RegistrationSettings {
-	// The double-puppeting registration's token: the bridge acts with it as a linked internal user.
-	readonly doublePuppetToken: string;
+// What every service of the repository reads alike, from the settings of `serviceShape`.
+export interface ServiceSettings {
 	readonly databaseUrl: string;
-	readonly homeserverUrl: string;
 	readonly httpHost: string;
 	readonly httpPort: number;
 	readonly metricsPort: number;
 	readonly logLevel: LogLevel;
 	readonly shutdownDeadlineMs: number;
+	readonly teamsAdapter: TeamsAdapterKind;
+	// The app registration the service acts as.
+	readonly microsoft: MicrosoftClient;
+}
+
+export interface Config extends RegistrationSettings, ServiceSettings {
+	// The double-puppeting registration's token: the bridge acts with it as a linked internal user.
+	readonly doublePuppetToken: string;
+	readonly homeserverUrl: string;
 	readonly sentry: SentrySettings | null;
 	// Where browsers and Microsoft reach the bridge: the sign-in URLs, the sign-in callback, the
 	// notification and lifecycle URLs of the subscriptions, and the file URLs.
 	readonly publicUrl: string;
 	readonly twakeChatUrl: string;
-	readonly teamsAdapter: TeamsAdapterKind;
-	readonly microsoft: MicrosoftClient;
 	readonly tokenEncryptionKey: Buffer;
 	readonly signInTimeoutMs: number;
 	readonly fileUrlLifetimeMs: number;
@@ -339,22 +364,12 @@ export function loadConfig(env: NodeJS.ProcessEnv): SettingsResult<Config> {
 		ok: true,
 		value: {
 			...toRegistrationSettings(values),
+			...toServiceSettings(values),
 			doublePuppetToken: values.DOUBLE_PUPPET_AS_TOKEN,
-			databaseUrl: values.DATABASE_URL,
 			homeserverUrl: values.HOMESERVER_URL,
-			httpHost: values.HTTP_HOST,
-			httpPort: values.HTTP_PORT,
-			metricsPort: values.METRICS_PORT,
-			logLevel: values.LOG_LEVEL,
-			shutdownDeadlineMs: values.SHUTDOWN_DEADLINE_MS,
 			sentry: toSentrySettings(values),
 			publicUrl: values.PUBLIC_URL,
 			twakeChatUrl: values.TWAKE_CHAT_URL,
-			teamsAdapter: values.TEAMS_ADAPTER,
-			microsoft: {
-				clientId: values.MICROSOFT_CLIENT_ID,
-				clientSecret: values.MICROSOFT_CLIENT_SECRET
-			},
 			tokenEncryptionKey: values.TOKEN_ENCRYPTION_KEY,
 			signInTimeoutMs: values.SIGN_IN_TIMEOUT_SECONDS * 1_000,
 			fileUrlLifetimeMs: values.FILE_URL_LIFETIME_SECONDS * 1_000,
@@ -418,6 +433,22 @@ export function loadSentrySettings(env: NodeJS.ProcessEnv): SentrySettings | nul
 type RegistrationValues = z.infer<z.ZodObject<typeof registrationShape>>;
 type SentryValues = z.infer<z.ZodObject<typeof sentryShape>>;
 
+export function toServiceSettings(values: ServiceValues): ServiceSettings {
+	return {
+		databaseUrl: values.DATABASE_URL,
+		httpHost: values.HTTP_HOST,
+		httpPort: values.HTTP_PORT,
+		metricsPort: values.METRICS_PORT,
+		logLevel: values.LOG_LEVEL,
+		shutdownDeadlineMs: values.SHUTDOWN_DEADLINE_MS,
+		teamsAdapter: values.TEAMS_ADAPTER,
+		microsoft: {
+			clientId: values.MICROSOFT_CLIENT_ID,
+			clientSecret: values.MICROSOFT_CLIENT_SECRET
+		}
+	};
+}
+
 function toRegistrationSettings(values: RegistrationValues): RegistrationSettings {
 	return {
 		homeserverName: values.HOMESERVER_NAME,
@@ -447,7 +478,7 @@ function listFailedParses(
 	return parses.flatMap((parse) => (parse.success ? [] : listInvalidSettings(env, parse.error)));
 }
 
-function listInvalidSettings(env: NodeJS.ProcessEnv, error: z.ZodError): InvalidSetting[] {
+export function listInvalidSettings(env: NodeJS.ProcessEnv, error: z.ZodError): InvalidSetting[] {
 	return error.issues.map((issue) => {
 		const [first, ...within] = issue.path;
 		const key = String(first);
