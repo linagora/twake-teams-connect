@@ -10,7 +10,9 @@ listeners:
     x_forwarded: false
     bind_addresses: ['0.0.0.0']
     resources:
-      - names: [client]
+      # openid serves the OpenID userinfo endpoint, by which the notification service learns whose
+      # token a pairing brings, on a homeserver without federation.
+      - names: [client, openid]
         compress: false
 database:
   name: sqlite3

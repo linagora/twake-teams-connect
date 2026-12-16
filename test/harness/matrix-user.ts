@@ -63,6 +63,14 @@ const eventContext = z.object({
 	)
 });
 
+const openIdToken = z.object({ access_token: z.string(), matrix_server_name: z.string() });
+
+// A token the homeserver vouches for, at its OpenID userinfo endpoint, as the user's.
+export interface OpenIdToken {
+	readonly accessToken: string;
+	readonly matrixServerName: string;
+}
+
 export interface TimelineMessage {
 	readonly eventId: string;
 	readonly sender: string;
@@ -310,6 +318,13 @@ export class TestMatrixUser {
 		await this.#request('POST', `/rooms/${encodeURIComponent(roomId)}/join`, {});
 		this.#ownRooms.add(roomId);
 		this.#invites.delete(roomId);
+	}
+
+	// A token by which a third party learns from the homeserver who the user is, as a client asks.
+	async requestOpenIdToken(): Promise<OpenIdToken> {
+		const path = `/user/${encodeURIComponent(this.userId)}/openid/request_token`;
+		const token = openIdToken.parse(await this.#request('POST', path, {}));
+		return { accessToken: token.access_token, matrixServerName: token.matrix_server_name };
 	}
 
 	// The rooms the user's direct chats list with the other user.
