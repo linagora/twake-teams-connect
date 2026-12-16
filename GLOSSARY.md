@@ -130,3 +130,7 @@ _Avoid_: embed, Teams integration
 **Activity notification**:
 The notice in a Teams colleague's Teams activity feed that a Twake Chat message waits for them. French: notification d'activité.
 _Avoid_: push, alert
+
+**Pairing**:
+The association, proved on both sides, between a Teams colleague's Twake Chat account and their Teams account, through which their activity notifications reach them. A Teams colleague pairs when they first sign in to the Twake Chat tab, without typing anything. Unlike a link, it lets nothing act on Teams in their name. French: appairage.
+_Avoid_: link, binding, mapping
