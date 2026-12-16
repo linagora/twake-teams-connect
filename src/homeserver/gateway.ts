@@ -241,7 +241,7 @@ export interface HomeserverGateway {
 	): Promise<HomeserverIdResult>;
 	// The ghost joins a room it is invited to; one it is in already, it stays in as it is.
 	joinRoomAsGhost(ghostUserId: string, roomId: string): Promise<HomeserverCallResult>;
-	// The ghost leaves a room it is in.
+	// The ghost leaves a room it is in, or declines its invite into one.
 	leaveRoomAsGhost(ghostUserId: string, roomId: string): Promise<HomeserverCallResult>;
 	// The bridge bot invites the user to a room it created, or removes them from it: in a group's
 	// portal room, only the bot invites, at power level 100 (#14).

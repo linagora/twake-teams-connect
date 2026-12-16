@@ -15,6 +15,7 @@ import { makeMetrics, makeMetricsServer, registerReadGauge } from './infra/metri
 import { makeBotEventHandler } from './modules/bot/handlers.js';
 import { BridgeBotRooms } from './modules/bridging/bot-rooms.js';
 import { InternalUserRooms } from './modules/bridging/internal-user-rooms.js';
+import { makeGhostInviteHandler } from './modules/bridging/ghost-invites.js';
 import { makePortalRoomEncryptionHandler } from './modules/bridging/portal-room-encryption.js';
 import { makePortalRoomInviteHandler } from './modules/bridging/portal-room-invites.js';
 import { makeCatchUpWorker } from './modules/catch-up/worker.js';
@@ -208,6 +209,11 @@ async function start(config: Config, logger: Logger): Promise<void> {
 			makeSendQueueHandler(logger),
 			makeFileUrlHandler(logger),
 			makePortalRoomInviteHandler({ botUserId: gateway.botUserId, logger }),
+			makeGhostInviteHandler({
+				botUserId: gateway.botUserId,
+				isBridgeUser: (userId) => gateway.isBridgeUser(userId),
+				logger
+			}),
 			makePortalRoomEncryptionHandler(logger)
 		],
 		onApplied: wakeWorkers

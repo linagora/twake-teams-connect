@@ -4,11 +4,11 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { hideIssuedTokens } from './harness/linking.js';
 import { parseLogLines, type LogLine } from './harness/log-guard.js';
-import { TestMatrixUser } from './harness/matrix-user.js';
 import { fetchMetric, fetchNotificationCount } from './harness/metrics.js';
 import {
 	addTeamsUser,
 	linkGuestWithSubscription,
+	registerGhostOf,
 	waitForInvite,
 	waitForMessages,
 	type TeamsUser
@@ -161,11 +161,7 @@ describe('a 1:1 portal room', () => {
 		const gina = await linkGuestWithSubscription(stack(), 'gina');
 		const kevin = await addTeamsUser(stack(), 'Kevin');
 		// As after a restart: the ghost exists, and registering it again answers M_USER_IN_USE.
-		const ghost = await TestMatrixUser.registerGhost(
-			stack().homeserverUrl,
-			stack().appserviceToken,
-			`teams_${kevin.id}`
-		);
+		const ghost = await registerGhostOf(stack(), kevin.id);
 		const chat = await stack().simulator.createChat('oneOnOne', [kevin.id, gina.teamsUserId]);
 		const words = [
 			stack().logGuard.makeCanary(),
@@ -273,11 +269,7 @@ describe('a 1:1 portal room', () => {
 	});
 
 	it('finds that Synapse answers a transaction id a ghost sends again with the event it already sent', async () => {
-		const ghost = await TestMatrixUser.registerGhost(
-			stack().homeserverUrl,
-			stack().appserviceToken,
-			`teams_${randomUUID()}`
-		);
+		const ghost = await registerGhostOf(stack(), randomUUID());
 		const roomId = await ghost.createRoom([]);
 		const transactionId = randomUUID();
 

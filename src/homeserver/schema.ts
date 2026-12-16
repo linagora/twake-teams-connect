@@ -19,12 +19,14 @@ export const homeserverTransactions = pgTable('homeserver_transactions', {
 
 // The calls to the homeserver that applied transactions decided, run in id order by the relay.
 // A notice keeps its key and parameters, rendered from the catalogue when it is sent, and the
-// event it answers, if any; an invite to revoke keeps its invitee.
+// event it answers, if any; an invite to revoke, or that a ghost declines, keeps its invitee.
 export const homeserverOutbox = pgTable(
 	'homeserver_outbox',
 	{
 		id: bigserial('id', { mode: 'number' }).primaryKey(),
-		kind: text('kind', { enum: ['join', 'leave', 'notice', 'revokeInvite'] }).notNull(),
+		kind: text('kind', {
+			enum: ['join', 'leave', 'notice', 'revokeInvite', 'declineInvite']
+		}).notNull(),
 		roomId: text('room_id').notNull(),
 		notice: jsonb('notice'),
 		inReplyTo: text('in_reply_to'),

@@ -1,9 +1,7 @@
-import { eq } from 'drizzle-orm';
-
 import { enqueueHomeserverAction } from '../../homeserver/outbox.js';
 import type { EventHandler } from '../../homeserver/transactions.js';
 import type { Logger } from '../../infra/logger.js';
-import { portalRooms } from './schema.js';
+import { isPortalRoom } from './portal-room.js';
 
 export interface PortalRoomInviteDeps {
 	readonly botUserId: string;
@@ -19,11 +17,7 @@ export function makePortalRoomInviteHandler(deps: PortalRoomInviteDeps): EventHa
 	return async (tx, event, afterCommit, transactionId) => {
 		if (event.kind !== 'invite' || event.invitee === deps.botUserId) return;
 		const { eventId, roomId } = event;
-		const [room] = await tx
-			.select({ roomId: portalRooms.roomId })
-			.from(portalRooms)
-			.where(eq(portalRooms.roomId, roomId));
-		if (room === undefined) return;
+		if (!(await isPortalRoom(tx, roomId))) return;
 		await enqueueHomeserverAction(tx, { kind: 'revokeInvite', roomId, invitee: event.invitee });
 		afterCommit(async () => {
 			deps.logger.info(

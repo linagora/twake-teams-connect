@@ -51,6 +51,15 @@ export async function startChat(
 	return { guest, teamsUser, chat };
 }
 
+// The ghost of a Teams user, registered as the bridge registers one.
+export async function registerGhostOf(stack: Stack, teamsUserId: string): Promise<TestMatrixUser> {
+	return TestMatrixUser.registerGhost(
+		stack.homeserverUrl,
+		stack.appserviceToken,
+		`teams_${teamsUserId}`
+	);
+}
+
 export async function joinPortalRoom(guest: LinkedGuest): Promise<JoinedRoom> {
 	const invite = await waitForInvite(guest);
 	await guest.user.matrix.joinRoom(invite.roomId);
@@ -155,6 +164,18 @@ export async function waitForRoomMessages(
 			return messages.length >= expected ? messages : null;
 		},
 		`${String(expected)} messages in the room`
+	);
+}
+
+// Once the user is out of the room, as after a revoked or a declined invite.
+export async function waitForLeave(
+	member: TestMatrixUser,
+	roomId: string,
+	userId: string
+): Promise<void> {
+	await waitUntil(
+		async () => (await member.fetchMembership(roomId, userId)) === 'leave',
+		`${userId} out of the room`
 	);
 }
 
