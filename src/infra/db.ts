@@ -1,10 +1,19 @@
 import { drizzle, type PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import { migrate } from 'drizzle-orm/postgres-js/migrator';
-import { fileURLToPath } from 'node:url';
 import postgres, { type ReservedSql, type Sql } from 'postgres';
 
-const MIGRATIONS_FOLDER = fileURLToPath(new URL('../../drizzle', import.meta.url));
+// One lock for the migrations of every service of the repository. Replicas starting together run
+// them one at a time, and so do two services sharing a database: drizzle creates its schema at each
+// run, which fails in one of two sessions doing it at once (docs/decisions.md, 2026-12-16).
 const MIGRATION_LOCK = 'twake-teams-connect:migrations';
+
+// A service's migrations: the folder drizzle-kit writes them to, and the table that records which
+// of them ran. Drizzle runs only the migrations newer than the last one its table records, so each
+// service sharing a database needs a table of its own.
+export interface MigrationHistory {
+	readonly folder: string;
+	readonly table: string;
+}
 
 export type Database = PostgresJsDatabase;
 type TransactionCallback = Parameters<Database['transaction']>[0];
@@ -48,10 +57,12 @@ export async function fetchDatabaseNow(database: DatabaseHandle): Promise<Date> 
 	return new Date(row.ms);
 }
 
-// Replicas starting together run the migrations one at a time.
-export async function migrateUnderLock(database: DatabaseHandle): Promise<void> {
+export async function migrateUnderLock(
+	database: DatabaseHandle,
+	history: MigrationHistory
+): Promise<void> {
 	await withAdvisoryLock(database.sql, MIGRATION_LOCK, () =>
-		migrate(database.db, { migrationsFolder: MIGRATIONS_FOLDER })
+		migrate(database.db, { migrationsFolder: history.folder, migrationsTable: history.table })
 	);
 }
 

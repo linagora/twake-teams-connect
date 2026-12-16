@@ -795,3 +795,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: the maintainer, in a session with the agent on 2026-12-16 (spec of Lot 6, [#188](https://github.com/linagora/twake-teams-connect/issues/188)), as the agent recommended
 - Why: the bridge's own seams (spec [#1](https://github.com/linagora/twake-teams-connect/issues/1)) and the fewest possible; a package Teams refuses fails in CI rather than at the tenant admin's upload.
 - Scope: Lot 6.
+
+## 2026-12-16, [Tech] Each service migrates from a history of its own, under one lock for all
+
+- Decision: each service of the repository has its own migration history, a folder that drizzle-kit writes and a table that records which of its migrations ran; the bridge's keeps the `drizzle` folder and drizzle's default table. Every history runs under the bridge's migration lock, where ticket [#190](https://github.com/linagora/twake-teams-connect/issues/190) planned one lock per service. The black-box test of [#191](https://github.com/linagora/twake-teams-connect/issues/191) starts the notification service on the bridge's database, before and after the bridge.
+- Decided by: the maintainer, in a session with the agent on 2026-12-16 (ticket [#190](https://github.com/linagora/twake-teams-connect/issues/190)), as the agent recommended
+- Why: drizzle-orm 0.45.4 runs only the migrations newer than the last one its table records, so two services sharing a table would skip each other's older migrations. Each run of its migrator creates drizzle's schema with `CREATE SCHEMA IF NOT EXISTS`, which fails in one of two sessions running it at once, 181 times in 200 on Postgres 17 (2026-12-16), as when the bridge and the notification service start together on a new database.
+- Scope: Lot 6.
