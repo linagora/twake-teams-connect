@@ -3,7 +3,7 @@ import {
 	loadRegistrationSettings,
 	type InvalidSetting
 } from '../config.js';
-import { makeLogger } from '../infra/logger.js';
+import { BRIDGE_SERVICE_NAME, makeLogger } from '../infra/logger.js';
 import {
 	makeDoublePuppetRegistration,
 	makeRegistration,
@@ -13,7 +13,7 @@ import {
 // The registration is the only output on stdout, which the deployment saves as the file the
 // homeserver loads: the errors go to stderr. Without an argument, the CLI writes the main
 // registration; with double-puppet, the one that lets the bridge act as the allowlisted users.
-const logger = makeLogger('info', process.stderr.fd);
+const logger = makeLogger(BRIDGE_SERVICE_NAME, 'info', process.stderr.fd);
 
 function reportInvalid(invalid: readonly InvalidSetting[]): void {
 	logger.fatal({ invalidSettings: invalid }, 'invalid environment');

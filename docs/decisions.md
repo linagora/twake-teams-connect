@@ -844,3 +844,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: agent (session, #12); confirmed by the maintainer on 2026-12-16 ("Confirmer les quatre"), as the agent recommended
 - Why: #12 asks for a notice that says why. Sent after the revocation, it never tells the room that an invite which still stands was revoked.
 - Scope: #12.
+
+## 2026-12-16, [Tech] Each service names itself in its logs and error reports
+
+- Decision: the `service` of the log lines and of the Sentry reports is `twake-teams-connect` for the bridge and `twake-teams-connect-notification-service` for the notification service; each service loads its own Sentry instrumentation.
+- Decided by: agent (session, ticket #191), confirmed by the maintainer on 2026-12-16 ("Noms de service"), as the agent recommended after the review of the change
+- Why: ADR 068 tags a side service's errors "with the side service's name and release", and a failure of the notification service's database would otherwise read as the bridge's. The bridge's code changes, not what it logs or reports, so spec [#188](https://github.com/linagora/twake-teams-connect/issues/188)'s "The bridge does not change" holds.
+- Scope: Lot 6.

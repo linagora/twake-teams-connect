@@ -4,7 +4,7 @@ import { createServer, type Server } from 'node:http';
 import { z } from 'zod';
 
 import { jsonSetting, port, setting } from '../../src/config.js';
-import { makeLogger } from '../../src/infra/logger.js';
+import { BRIDGE_SERVICE_NAME, makeLogger } from '../../src/infra/logger.js';
 import { makeGraphAdapter } from '../../src/product/graph/adapter.js';
 import type {
 	ChatMember,
@@ -57,7 +57,7 @@ describeTeamsAdapterContract('Graph', async () => {
 	const makeAdapter = (clientSecret: string): TeamsAdapter =>
 		makeGraphAdapter({
 			client: { clientId: settings.MICROSOFT_CLIENT_ID, clientSecret },
-			logger: makeLogger('warn', process.stderr.fd)
+			logger: makeLogger(BRIDGE_SERVICE_NAME, 'warn', process.stderr.fd)
 		});
 	const adapter = makeAdapter(settings.MICROSOFT_CLIENT_SECRET);
 	// The run starts its own receiver when given a port, for the public URL to reach.
