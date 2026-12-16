@@ -767,3 +767,31 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: the maintainer, on 2026-12-15, as the agent recommended, once the Entra app's script had read the global app setup policy
 - Why: the test tenant's global app setup policy has the upload of custom apps off, and opening it would take a second policy and a few hours; the org catalog is the path a customer's admin takes, and leaves the policy closed ([run of 2026-12-15](research/2026-12-15-teams-tab-prototype-run.md), §2).
 - Scope: the tab prototype.
+
+## 2026-12-16, [Architecture] The notification service learns of messages as a Matrix push gateway
+
+- Decision: the notification service is the push gateway of an HTTP pusher that the Twake Chat tab sets for each paired session, and the homeserver decides, by the Teams colleague's push rules, which events it calls the service for. The service has no application service registration. For Lot 6, this replaces the prototype's application service ("The tab prototype's activity notifications", 2026-12-15).
+- Decided by: the maintainer, in a session with the agent on 2026-12-16 (spec of Lot 6, [#188](https://github.com/linagora/twake-teams-connect/issues/188)), as the agent recommended
+- Why: push rules follow the Teams colleague's muted chats and mentions-only settings, and never notify their own events, edits or reactions; the service sees only what notifies a paired Teams colleague, and a pusher goes with its session's device (Synapse v1.160.0, read on 2026-12-16). An application service would need a namespace listing each Teams colleague, with a restart of the homeserver at each addition, or the whole directory, which would bring the service every message of the organization.
+- Scope: Lot 6.
+
+## 2026-12-16, [Architecture] The notification service is a service of its own in this repository
+
+- Decision: the notification service has its own command, settings and tables, ships in the bridge's image and chart, and runs without the bridge; it shares the bridge's infrastructure code.
+- Decided by: the maintainer, in a session with the agent on 2026-12-16 (spec of Lot 6, [#188](https://github.com/linagora/twake-teams-connect/issues/188)), as the agent recommended
+- Why: a sponsor with case 2 alone runs neither the bridge nor its settings, the TeamsAdapter and the allowlist among them, and the two services still release as one image.
+- Scope: Lot 6.
+
+## 2026-12-16, [Architecture] A pairing rests on Teams' single sign-on and the homeserver's OpenID
+
+- Decision: when the tab's session has no pusher of the notification service, the tab sends the service a Teams single sign-on token and an OpenID token of the homeserver; the service checks both, stores the pairing and answers the pushkey the tab sets on its pusher. "Pairing" enters the glossary.
+- Decided by: the maintainer, in a session with the agent on 2026-12-16 (spec of Lot 6, [#188](https://github.com/linagora/twake-teams-connect/issues/188)), as the agent recommended
+- Why: the Teams colleague types nothing, and both accounts are proved, so nobody can send their activity to another's Teams feed. Microsoft says not to authenticate with the tab's context ([facts of 2026-12-15](research/2026-12-15-teams-tab-facts.md), §2); a sign-in to Microsoft in a window would add a second sign-in, and matching accounts by email address would need admin rights on both sides and identical addresses.
+- Scope: Lot 6.
+
+## 2026-12-16, [Tech] Lot 6's tests have two seams
+
+- Decision: the notification service is tested as a black box, the bridge's black-box suite extended: a disposable Synapse, the service run from its sources, and the simulator playing Microsoft's app-only token, single sign-on tokens and activity notifications. The Teams app package is checked against Microsoft's manifest schema. T14 and T15 are PASS only after a run in the test tenant, in Teams on the web and in Teams for Mac.
+- Decided by: the maintainer, in a session with the agent on 2026-12-16 (spec of Lot 6, [#188](https://github.com/linagora/twake-teams-connect/issues/188)), as the agent recommended
+- Why: the bridge's own seams (spec [#1](https://github.com/linagora/twake-teams-connect/issues/1)) and the fewest possible; a package Teams refuses fails in CI rather than at the tenant admin's upload.
+- Scope: Lot 6.
