@@ -49,11 +49,11 @@
 
 ## 6. Not run
 
-- Teams for Mac, version 26304.1206.5384.1209: at 17:34, the desktop app showed an empty window, and Marc Petit could not sign in there. Neither route, the notifications nor their clicks have run in it.
+- Teams for Mac, version 26304.1206.5384.1209: at 17:34, the desktop app showed an empty window, and Marc Petit could not sign in there. Neither route, the notifications nor their clicks have run in it. It ran on 2026-12-16, once installed again: [Teams for Mac's run](2026-12-16-teams-for-mac-run.md).
 - Teams on mobile, installing the app for every Teams colleague, linking accounts in numbers and Teams' single sign-on stay out of the prototype, as framed.
 
 ## 7. For the Lot 6 specification
 
 - The client changes route B needs, for the Twake Chat team: Teams' hosts in `frame-ancestors`, TeamsJS and `app.initialize()`, a sign-in through `authentication.authenticate()` with start and callback pages that are not cut from their opener, and a deep link that opens a room.
 - The client's own window did not reach a tab under Teams' site in Chrome. INFERENCE: the hidden frame would only spare a click where the identity provider keeps a session that a frame under Teams' site can read.
-- What Teams for Mac does with route B, its activity feed and its deep links is still to run.
+- What Teams for Mac does with route B, its activity feed and its deep links was still to run; it ran on 2026-12-16 ([Teams for Mac's run](2026-12-16-teams-for-mac-run.md), section 6).

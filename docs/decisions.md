@@ -900,3 +900,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: the maintainer, in a session with the agent on 2026-12-16 ("Déplacer vers #193"), as the agent recommended after the review of #191's change
 - Why: until #193 the service has nothing to drain before its HTTP server closes, the first step of its shutdown, so no probe can read the false readiness; the bridge's shows while its workers drain.
 - Scope: Lot 6.
+
+## 2026-12-16, [UX] In the Teams tab, the client asks for no browser notifications
+
+- Decision: [#199](https://github.com/linagora/twake-teams-connect/issues/199) asks the Twake Chat team for a seventh change: in the Teams tab, the client neither asks for the browser's notification permission nor shows its modal about it; Teams' activity notifications take their place (spec [#188](https://github.com/linagora/twake-teams-connect/issues/188)).
+- Decided by: the maintainer, in a session with the agent on 2026-12-16 ("Raison corrigée"), as the agent recommended, after the run of the tab prototype in Teams for Mac showed the modal
+- Why: the modal points at the site's icon left of an address bar that Teams does not show, and a tab shows browser notifications only when the Teams app's manifest declares `devicePermissions: ["notifications"]` and the user allows them in Teams ([Native device permissions](https://learn.microsoft.com/en-us/microsoftteams/platform/concepts/device-capabilities/native-device-permissions), updated 2026-11-30, read 2026-12-16). Activity notifications reach Teams colleagues without either ([the run](research/2026-12-16-teams-for-mac-run.md)).
+- Scope: Lot 6.
