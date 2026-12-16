@@ -103,6 +103,19 @@ export async function fetchTokens(
 	scopes: readonly string[],
 	grant: Readonly<Record<string, string>>
 ): Promise<CallResult<Tokens>> {
+	return fetchTokenAnswer(deps, operation, tenantId, scopes, grant, tokensSchema);
+}
+
+// The tenant's token endpoint's answer to a confidential client, for the scopes asked, as the
+// schema reads it.
+export async function fetchTokenAnswer<S extends z.ZodType>(
+	deps: MicrosoftDeps,
+	operation: Operation,
+	tenantId: string,
+	scopes: readonly string[],
+	grant: Readonly<Record<string, string>>,
+	schema: S
+): Promise<CallResult<z.output<S>>> {
 	const url = `${AUTHORITY_URL}/${encodeURIComponent(tenantId)}/oauth2/v2.0/token`;
 	const body = new URLSearchParams({
 		client_id: deps.client.clientId,
@@ -115,7 +128,7 @@ export async function fetchTokens(
 		headers: { 'content-type': 'application/x-www-form-urlencoded' },
 		body
 	});
-	return normalizeAnswer(deps, operation, answer, tokensSchema);
+	return normalizeAnswer(deps, operation, answer, schema);
 }
 
 export async function fetchGraph<S extends z.ZodType>(
