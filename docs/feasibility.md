@@ -726,7 +726,7 @@ Les interfaces internes de Teams ne sont pas une alternative : elles restent une
 - La connexion passe par la fenêtre que Teams ouvre (`authentication.authenticate()`), qui rend le retour du fournisseur d'identité à l'onglet. La fenêtre que le client ouvre lui-même, comme dans Twake Space, n'atteint pas l'onglet : son jeton de connexion revient sans que l'onglet le reçoive. La session, que le client garde dans le navigateur, tient à la fermeture puis à la réouverture de Teams dans le navigateur.
 - Chaque nouveau message d'un collaborateur donne une notification d'activité, une seule ; une modification, une réaction, une suppression ou la réponse de X n'en donnent pas. Le clic ouvre la conversation dans l'onglet.
 - La stratégie globale de configuration des applications du tenant de test ferme le chargement d'applications personnalisées : l'application Teams est passée par le catalogue de l'organisation, réservée à X, et y est apparue 18 minutes après son chargement.
-- Teams pour Mac n'a pas été essayé : l'application de bureau restait vide et X n'a pas pu s'y connecter.
+- Teams pour Mac n'a pas été essayé ce jour-là : l'application de bureau restait vide et X n'a pas pu s'y connecter. Essayé le 2026-12-16, après sa réinstallation ([note de l'essai](research/2026-12-16-teams-for-mac-run.md)) : la route B, la session, qui tient au redémarrage de Teams, le flux d'activité et le clic sur une notification y marchent comme sur le web. Un démarrage du chat a échoué après un clic sur une ancienne notification, et le redémarrage de Teams l'a réparé.
 
 T14 et T15 restent BLOCKED, avec cet essai pour preuve, jusqu'à l'essai de l'application Teams du Lot 6 (décision du 2026-12-15).
 
