@@ -144,6 +144,19 @@ const memberEvent = z.object({
 	content: z.object({ membership: z.string() })
 });
 
+// A room's state events, as the state endpoint lists them: each one's type, state key and sender,
+// and a member event's membership.
+const roomState = z.array(
+	z.object({
+		type: z.string(),
+		state_key: z.string(),
+		sender: z.string(),
+		content: z.object({ membership: z.string().nullish() })
+	})
+);
+
+type StateEvent = z.infer<typeof roomState>[number];
+
 // Who the homeserver took the caller for.
 const whoAmI = z.object({ user_id: z.string() });
 
@@ -158,6 +171,10 @@ export interface RoomMembership {
 // The homeserver answered, but without the id the specification gives: the same call would get the
 // same answer.
 const UNEXPECTED_ANSWER: HomeserverFailure = { kind: 'permanent', status: null, errcode: null };
+
+// A room created by a user outside the bridge's namespace, as whom the bridge cannot act: the same
+// call would fail the same way.
+const FOREIGN_ROOM: HomeserverFailure = { kind: 'permanent', status: null, errcode: null };
 
 // The outbound half of the homeserver gateway: every call the bridge makes to the homeserver. The
 // bridge bot makes those without a sender; a ghost, those that name it.
@@ -230,6 +247,12 @@ export interface HomeserverGateway {
 	// portal room, only the bot invites, at power level 100 (#14).
 	inviteToRoom(roomId: string, userId: string): Promise<HomeserverCallResult>;
 	kickFromRoom(roomId: string, userId: string): Promise<HomeserverCallResult>;
+	// Takes the invitee out of a room the bridge created, as the room's creator, which the room's
+	// state names (#12). The bridge bot reads that state as a member. The creator is the ghost of a
+	// 1:1, where the bot, at the default power level 0, cannot kick, which takes 50 (black-box run,
+	// 2026-12-16), or the bot of a group. An invitee who joined meanwhile goes too; one already out
+	// calls nothing more.
+	revokeInvite(roomId: string, invitee: string): Promise<HomeserverCallResult>;
 	// The room's members, read as the bridge bot, which must be in the room.
 	listRoomMembers(roomId: string): Promise<HomeserverResult<readonly RoomMembership[]>>;
 	// A replacement of the ghost's own text message with a new text; its event id. It names the
@@ -404,6 +427,21 @@ export function makeHomeserverGateway(config: Config): HomeserverGateway {
 			: { ok: false, failure: UNEXPECTED_ANSWER };
 	};
 
+	// The room's state events, which the bridge bot reads as a member of the room.
+	const fetchRoomState = async (roomId: string): Promise<HomeserverResult<StateEvent[]>> => {
+		const listed = await request({
+			method: 'GET',
+			path: `${room(roomId)}/state`,
+			body: null,
+			ghostUserId: null
+		});
+		if (!listed.ok) return listed;
+		const state = roomState.safeParse(listed.answer);
+		return state.success
+			? { ok: true, value: state.data }
+			: { ok: false, failure: UNEXPECTED_ANSWER };
+	};
+
 	// Registers a user of the bridge's namespace; one that exists already counts as registered.
 	const ensureRegistered = async (userId: string): Promise<HomeserverCallResult> => {
 		const registered = await call('POST', '/_matrix/client/v3/register', {
@@ -571,6 +609,20 @@ export function makeHomeserverGateway(config: Config): HomeserverGateway {
 			call('POST', `${room(roomId)}/leave`, {}, ghostUserId),
 		inviteToRoom: (roomId, userId) => call('POST', `${room(roomId)}/invite`, { user_id: userId }),
 		kickFromRoom: (roomId, userId) => call('POST', `${room(roomId)}/kick`, { user_id: userId }),
+		revokeInvite: async (roomId, invitee) => {
+			const state = await fetchRoomState(roomId);
+			if (!state.ok) return state;
+			// Every room's state holds its creation event, whose sender created the room.
+			const creator = state.value.find(({ type }) => type === 'm.room.create')?.sender;
+			if (creator === undefined) return { ok: false, failure: UNEXPECTED_ANSWER };
+			if (!appservice.isNamespacedUser(creator)) return { ok: false, failure: FOREIGN_ROOM };
+			const membership = state.value.find(
+				({ type, state_key: stateKey }) => type === 'm.room.member' && stateKey === invitee
+			)?.content.membership;
+			if (membership !== 'invite' && membership !== 'join') return { ok: true };
+			const ghostUserId = creator === appservice.botUserId ? null : creator;
+			return call('POST', `${room(roomId)}/kick`, { user_id: invitee }, ghostUserId);
+		},
 		listRoomMembers: async (roomId) => {
 			const listed = await request({
 				method: 'GET',

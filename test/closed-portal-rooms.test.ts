@@ -2,16 +2,26 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
 import { hideIssuedTokens } from './harness/linking.js';
-import type { TestMatrixUser } from './harness/matrix-user.js';
-import { addTeamsUser, linkGuestWithSubscription, waitForInvite } from './harness/portal-rooms.js';
+import { TestMatrixUser } from './harness/matrix-user.js';
+import {
+	addTeamsUser,
+	joinPortalRoom,
+	linkGuestWithSubscription,
+	waitForInvite,
+	waitForNotices
+} from './harness/portal-rooms.js';
 import { useStack, type Stack } from './harness/stack.js';
+import { waitUntil } from './harness/wait.js';
 
 // What every portal room says of itself under its name (#12).
 const TOPIC =
 	'Relié à une discussion Microsoft Teams. Ce salon n’est pas chiffré de bout en bout : vos messages quittent Twake Chat pour Teams.';
+// The bridge bot's notice once it revoked an invite it did not send.
+const INVITE_REVOKED =
+	'Invitation retirée : seule la passerelle invite dans ce salon, et seulement les personnes de la discussion Teams à laquelle il est relié.';
 
 describe('a portal room', () => {
-	const stack = useStack({ internalUsers: ['amelie', 'bruno'] });
+	const stack = useStack({ internalUsers: ['amelie', 'bruno', 'chloe', 'denis', 'emma'] });
 	// The tokens the bridge's refreshes got join the canaries before the logs of a test are checked.
 	afterEach(async () => {
 		await hideIssuedTokens(stack());
@@ -48,6 +58,59 @@ describe('a portal room', () => {
 		await bruno.user.matrix.joinRoom(roomId);
 
 		await expectClosedPortalRoom(stack(), bruno.user.matrix, roomId, chat.id);
+	});
+
+	it('of a 1:1 opened before #12, whose members may invite, gets the invite its internal user sends revoked at once, with a notice that says why', async () => {
+		const chloe = await linkGuestWithSubscription(stack(), 'chloe');
+		const grace = await addTeamsUser(stack(), 'Grace');
+		const stranger = await stack().registerUser('stranger');
+		const chat = await stack().simulator.createChat('oneOnOne', [grace.id, chloe.teamsUserId]);
+		await stack().simulator.postMessage(chat.id, grace.id, '<p>Bonjour</p>');
+		const room = await joinPortalRoom(chloe);
+		await openInvitesToMembers(stack(), room.ghostUserId, room.roomId);
+
+		await chloe.user.matrix.inviteUser(room.roomId, stranger.userId);
+
+		await waitForLeave(chloe.user.matrix, room.roomId, stranger.userId);
+		const notices = await waitForNotices(stack(), chloe, room);
+		expect(notices.map(({ body }) => body)).toEqual([INVITE_REVOKED]);
+	});
+
+	it("of a group whose members may invite gets every invite the bridge did not send revoked at once, a linked internal user's and a ghost's too, with the notice", async () => {
+		const denis = await linkGuestWithSubscription(stack(), 'denis');
+		const emma = await linkGuestWithSubscription(stack(), 'emma');
+		const nora = await addTeamsUser(stack(), 'Nora');
+		const omar = await addTeamsUser(stack(), 'Omar');
+		const paul = await addTeamsUser(stack(), 'Paul');
+		const stranger = await stack().registerUser('stranger');
+		// The ghost of a Teams user outside the chat.
+		const ghost = await TestMatrixUser.registerGhost(
+			stack().homeserverUrl,
+			stack().appserviceToken,
+			`teams_${paul.id}`
+		);
+		const chat = await stack().simulator.createChat(
+			'group',
+			[nora.id, omar.id, denis.teamsUserId],
+			'Équipe'
+		);
+		await stack().simulator.postMessage(chat.id, nora.id, '<p>Bonjour à tous</p>');
+		const room = await joinPortalRoom(denis);
+		await openInvitesToMembers(stack(), stack().botUserId, room.roomId);
+
+		await denis.user.matrix.inviteUser(room.roomId, emma.user.matrix.userId);
+		await denis.user.matrix.inviteUser(room.roomId, stranger.userId);
+		await denis.user.matrix.inviteUser(room.roomId, ghost.userId);
+
+		await waitForLeave(denis.user.matrix, room.roomId, emma.user.matrix.userId);
+		await waitForLeave(denis.user.matrix, room.roomId, stranger.userId);
+		await waitForLeave(denis.user.matrix, room.roomId, ghost.userId);
+		const notices = await waitForNotices(stack(), denis, room, 3);
+		expect(notices.map(({ body }) => body)).toEqual([
+			INVITE_REVOKED,
+			INVITE_REVOKED,
+			INVITE_REVOKED
+		]);
 	});
 });
 
@@ -90,3 +153,26 @@ async function expectClosedPortalRoom(
 }
 
 const powerLevelsContent = z.looseObject({ users: z.record(z.string(), z.number()) });
+
+// The room's creator lets every member invite, as the preset's own power levels did in a 1:1 opened
+// before #12.
+async function openInvitesToMembers(
+	stack: Stack,
+	creatorUserId: string,
+	roomId: string
+): Promise<void> {
+	const creator = TestMatrixUser.actingAs(
+		stack.homeserverUrl,
+		stack.appserviceToken,
+		creatorUserId
+	);
+	const powerLevels = await creator.fetchState(roomId, 'm.room.power_levels');
+	await creator.sendState(roomId, 'm.room.power_levels', { ...powerLevels, invite: 0 });
+}
+
+async function waitForLeave(member: TestMatrixUser, roomId: string, userId: string): Promise<void> {
+	await waitUntil(
+		async () => (await member.fetchMembership(roomId, userId)) === 'leave',
+		'the invite revoked'
+	);
+}

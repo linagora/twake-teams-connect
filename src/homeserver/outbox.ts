@@ -22,7 +22,8 @@ export type HomeserverAction =
 			readonly roomId: string;
 			readonly notice: Notice;
 			readonly inReplyTo?: string;
-	  };
+	  }
+	| { readonly kind: 'revokeInvite'; readonly roomId: string; readonly invitee: string };
 
 type OutboxRow = typeof homeserverOutbox.$inferSelect;
 
@@ -35,7 +36,8 @@ export async function enqueueHomeserverAction(
 		kind: action.kind,
 		roomId: action.roomId,
 		notice: action.kind === 'notice' ? action.notice : null,
-		inReplyTo: action.kind === 'notice' ? (action.inReplyTo ?? null) : null
+		inReplyTo: action.kind === 'notice' ? (action.inReplyTo ?? null) : null,
+		invitee: action.kind === 'revokeInvite' ? action.invitee : null
 	});
 }
 
@@ -49,7 +51,8 @@ export interface OutboxRelayDeps {
 
 // Runs the outbox's calls in id order, so that a room's join comes before its notices. A call
 // that fails for now stops the pass rather than letting later calls overtake it. Every call can
-// run twice: joins and leaves are idempotent, and a notice keeps its Matrix transaction id.
+// run twice: joins and leaves are idempotent, a notice keeps its Matrix transaction id, and a
+// revocation calls nothing for an invitee already out of the room.
 export function makeHomeserverOutboxRelay(deps: OutboxRelayDeps): Worker {
 	return makeWorker({
 		database: deps.database,
@@ -136,11 +139,24 @@ async function call(
 				null
 			);
 		}
+		case 'revokeInvite': {
+			if (row.invitee === null) return null;
+			// The bridge bot says the invite is revoked once it is, and never over an invite that stands.
+			const revoked = await gateway.revokeInvite(row.roomId, row.invitee);
+			if (!revoked.ok) return revoked;
+			return gateway.sendNotice(
+				row.roomId,
+				renderNotice({ kind: 'inviteRevoked' }),
+				row.matrixTransactionId,
+				null,
+				null
+			);
+		}
 	}
 }
 
-// A finished call keeps no notice parameters: a sign-in URL or an email address stays in the
-// database only while its notice waits.
+// A finished call keeps no parameters: a sign-in URL, an email address or an invitee stays in the
+// database only while its call waits.
 async function finish(
 	database: DatabaseHandle,
 	id: number,
@@ -148,6 +164,6 @@ async function finish(
 ): Promise<void> {
 	await database.db
 		.update(homeserverOutbox)
-		.set({ state, finishedAt: new Date(), notice: null })
+		.set({ state, finishedAt: new Date(), notice: null, invitee: null })
 		.where(eq(homeserverOutbox.id, id));
 }

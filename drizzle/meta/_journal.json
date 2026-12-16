@@ -155,6 +155,13 @@
       "when": 1797257894396,
       "tag": "0021_portal_room_opening_notice",
       "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1797406441675,
+      "tag": "0022_outbox_invitee",
+      "breakpoints": true
     }
   ]
 }
