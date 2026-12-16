@@ -833,7 +833,7 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 
 ## 2026-12-16, [Architecture] The bridge revokes every invite into a portal room that it did not send
 
-- Decision: in a portal room, a 1:1's or a group's, the bridge revokes every invite that neither its bot nor one of its ghosts sent, a linked internal user's and a ghost's included, and its bot then posts a notice in the room that says why. The room's creator revokes it, the sender of the room's creation event: the ghost of a 1:1 or the bot of a group. An invite of the bot itself is left to the bot, which declines an invite into a room it did not open as a direct chat. #12's criterion keeps its text, which this decision goes beyond.
+- Decision: in a portal room, a 1:1's or a group's, the bridge revokes every invite that neither its bot nor one of its ghosts sent, a linked internal user's and a ghost's included, and its bot then posts a notice in the room that says why. The room's creator revokes it, the sender of the room's creation event: the ghost of a 1:1 or the bot of a group. An invite of the bot itself is left to the bot, which declines an invite into a room it did not open as a direct chat. #12's criterion was changed to say so on 2026-12-16.
 - Decided by: the maintainer, in a session with the agent on 2026-12-16, as the agent recommended, over keeping a group's invites of a ghost or of a user with a link, as #12's criterion reads, and over keeping those of the chat's members only.
 - Why: the bridge alone makes a portal room's members follow its Teams chat (#14, #16); a user with a link who is not in the chat would read a chat they are not part of. In a 1:1, the bot, at the default power level 0, cannot kick, which takes 50 (black-box run, 2026-12-16).
 - Scope: #12.
@@ -841,6 +841,6 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 ## 2026-12-16, [UX] The bridge bot says why it revoked an invite into a portal room
 
 - Decision: once the bridge revoked an invite into a portal room that it did not send, its bot posts in the room, for each revoked invite: "Invitation retirée : seule la passerelle invite dans ce salon, et seulement les personnes de la discussion Teams à laquelle il est relié." The notice follows the revocation, in the same outbox call: an invite the homeserver refused to revoke gets none. It names neither the inviter nor the invitee, whom the room's timeline already shows.
-- Decided by: agent (session, #12), to be confirmed by the maintainer
+- Decided by: agent (session, #12); confirmed by the maintainer on 2026-12-16 ("Confirmer les quatre"), as the agent recommended
 - Why: #12 asks for a notice that says why. Sent after the revocation, it never tells the room that an invite which still stands was revoked.
 - Scope: #12.
