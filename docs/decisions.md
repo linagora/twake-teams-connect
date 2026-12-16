@@ -813,20 +813,20 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 ## 2026-12-16, [Architecture] A portal room's creator alone holds its power, through one override of the homeserver's defaults
 
 - Decision: the bridge creates each portal room with the `private_chat` preset, the `invite` join rule and the `invited` history visibility in its initial state, and power levels that raise `invite` to 100, its creator's level; the power to encrypt the room and to change its power levels stays as the homeserver's defaults set it, at level 100.
-- Decided by: agent (session, #12), to be confirmed by the maintainer
+- Decided by: agent (session, #12); confirmed by the maintainer on 2026-12-16 ("Confirmer les quatre"), as the agent recommended
 - Why: spec [#1](https://github.com/linagora/twake-teams-connect/issues/1) asks that the creator alone hold the power to enable encryption and to change power levels; the homeserver's defaults already keep both for level 100, which the creator alone holds, as the black-box suite saw (a member's attempts refused with `403`, 2026-12-16), so the fewest overrides keep the rest as the homeserver sets it. The join rule and the history visibility are set rather than left to the preset, whose history visibility is `shared`.
 - Scope: #12. The development platform's run reads a new room's power levels.
 
 ## 2026-12-16, [Architecture] A portal room says it is bridged, in its topic and in MSC2346's bridge information
 
 - Decision: each portal room's topic says that it is bridged to Microsoft Teams and not encrypted end to end. It carries the bridge information of MSC2346 twice, under `m.bridge` and `uk.half-shot.bridge`, with the state key `com.linagora.twake_teams_connect://msteams/` and the Teams chat's id, URI-encoded, and the content `bridgebot` (the bridge bot), `protocol` (`msteams`, shown as Microsoft Teams) and `channel` (the chat's id), without `creator` or `network`.
-- Decided by: agent (session, #12), to be confirmed by the maintainer
+- Decided by: agent (session, #12); confirmed by the maintainer on 2026-12-16 ("Confirmer les quatre"), as the agent recommended
 - Why: the proposal is still open and lets a bridge use `uk.half-shot.bridge` in place of `m.bridge` ([matrix-org/matrix-spec-proposals#2346](https://github.com/matrix-org/matrix-spec-proposals/pull/2346) at commit `4991806`, read 2026-12-16), so a client may read either. The state key follows the form the proposal suggests and is unique per chat, as it asks. `creator` and `network` are optional: the bridge, not a user, makes each room, and a chat may hold people of several tenants. The topic says "not encrypted end to end" because that is what the bridge needs to read each message, and it says nothing of the connections to the homeserver.
 - Scope: #12.
 
 ## 2026-12-16, [Architecture] A portal room opened before #12 keeps the state it was created with
 
 - Decision: the bridge changes nothing in the portal rooms opened before #12: they keep the preset's `shared` history visibility, a 1:1's invites open to its members, and neither topic nor bridge information.
-- Decided by: agent (session, #12), to be confirmed by the maintainer
+- Decided by: agent (session, #12); confirmed by the maintainer on 2026-12-16 ("Confirmer les quatre"), as the agent recommended
 - Why: changing them would take a call of each room's creator on every room at startup, for the proof of concept's rooms of the development platform alone; #12's revocation of a stranger's invite, a later slice, covers the invites of those rooms.
 - Scope: #12.
