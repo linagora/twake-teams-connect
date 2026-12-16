@@ -3,6 +3,7 @@ import { z } from 'zod';
 
 import type { Config } from '../config.js';
 import { summarizeError, type LogIds } from '../infra/errors.js';
+import { PORTAL_ROOM_TOPIC } from '../notices.js';
 import {
 	DOUBLE_PUPPET_MARK,
 	roomEventSchema,
@@ -206,14 +207,21 @@ export interface HomeserverGateway {
 		roomId: string,
 		avatarUrl: string | null
 	): Promise<HomeserverCallResult>;
-	// A direct chat the ghost creates and names, inviting the user; its room id.
+	// The portal room of a 1:1 Teams chat, a direct chat the ghost creates and names, inviting the
+	// user; its room id.
 	createDirectRoom(
 		ghostUserId: string,
 		inviteeUserId: string,
-		name: string
+		name: string,
+		teamsChatId: string
 	): Promise<HomeserverIdResult>;
-	// A room the bridge bot creates and names, inviting the users; its room id.
-	createGroupRoom(name: string, inviteeUserIds: readonly string[]): Promise<HomeserverIdResult>;
+	// The portal room of a Teams group chat, which the bridge bot creates and names, inviting the
+	// users; its room id.
+	createGroupRoom(
+		name: string,
+		inviteeUserIds: readonly string[],
+		teamsChatId: string
+	): Promise<HomeserverIdResult>;
 	// The ghost joins a room it is invited to; one it is in already, it stays in as it is.
 	joinRoomAsGhost(ghostUserId: string, roomId: string): Promise<HomeserverCallResult>;
 	// The ghost leaves a room it is in.
@@ -514,30 +522,31 @@ export function makeHomeserverGateway(config: Config): HomeserverGateway {
 			if (shownUrl === avatarUrl) return { ok: true };
 			return call('PUT', path, avatarUrl === null ? {} : { url: avatarUrl }, ghostUserId);
 		},
-		createDirectRoom: (ghostUserId, inviteeUserId, name) =>
-			requestParsed(
-				{
-					method: 'POST',
-					path: '/_matrix/client/v3/createRoom',
-					body: { preset: 'private_chat', is_direct: true, invite: [inviteeUserId], name },
-					ghostUserId
-				},
-				roomCreated
-			),
-		// Only the bridge bot, the room's creator, invites: with the preset's own power levels, the
-		// homeserver let a member invite, and with this override it answers 403 (black-box suite,
-		// 2026-12-12). The room's members stay the bot, the ghosts and the chat's linked internal
-		// users (#14).
-		createGroupRoom: (name, inviteeUserIds) =>
+		createDirectRoom: (ghostUserId, inviteeUserId, name, teamsChatId) =>
 			requestParsed(
 				{
 					method: 'POST',
 					path: '/_matrix/client/v3/createRoom',
 					body: {
-						preset: 'private_chat',
+						...makePortalRoomBody(teamsChatId, appservice.botUserId),
+						is_direct: true,
+						invite: [inviteeUserId],
+						name
+					},
+					ghostUserId
+				},
+				roomCreated
+			),
+		// The room's members stay the bot, the ghosts and the chat's linked internal users (#14).
+		createGroupRoom: (name, inviteeUserIds, teamsChatId) =>
+			requestParsed(
+				{
+					method: 'POST',
+					path: '/_matrix/client/v3/createRoom',
+					body: {
+						...makePortalRoomBody(teamsChatId, appservice.botUserId),
 						invite: [...inviteeUserIds],
-						name,
-						power_level_content_override: { invite: 100 }
+						name
 					},
 					ghostUserId: null
 				},
@@ -788,6 +797,51 @@ export function makeHomeserverGateway(config: Config): HomeserverGateway {
 			);
 		}
 	};
+}
+
+// Every portal room is the bridge's own (#12, ADR 0003), unencrypted since its creation sends no
+// encryption event.
+function makePortalRoomBody(teamsChatId: string, botUserId: string): Record<string, unknown> {
+	return {
+		preset: 'private_chat',
+		// With the bridge information, what the room says of itself.
+		topic: PORTAL_ROOM_TOPIC,
+		// Its creator, the ghost of a 1:1 or the bridge bot of a group, alone invites: with the preset's
+		// own power levels, any member could (black-box suite, 2026-12-12). The homeserver's default
+		// power levels already keep for the creator alone the power to encrypt the room and to change
+		// its power levels (black-box suite, 2026-12-16).
+		power_level_content_override: { invite: 100 },
+		initial_state: [
+			{ type: 'm.room.join_rules', state_key: '', content: { join_rule: 'invite' } },
+			// A member reads the room from their invite, which the bridge sends as it brings them in.
+			// From their join instead, an internal user the homeserver refused to join in their name (#7)
+			// never read the messages posted while they stayed invited (black-box suite, 2026-12-16).
+			{
+				type: 'm.room.history_visibility',
+				state_key: '',
+				content: { history_visibility: 'invited' }
+			},
+			...makeBridgeInfoState(teamsChatId, botUserId)
+		]
+	};
+}
+
+// The bridge information of MSC2346, under the proposal's type, m.bridge, and under
+// uk.half-shot.bridge, which the proposal, still open, lets a bridge use in its place
+// (matrix-org/matrix-spec-proposals#2346 at commit 4991806, read 2026-12-16): a client may read
+// either. Its state key is unique per chat, as the proposal asks, in the form it suggests.
+function makeBridgeInfoState(teamsChatId: string, botUserId: string): Record<string, unknown>[] {
+	const content = {
+		bridgebot: botUserId,
+		protocol: { id: 'msteams', displayname: 'Microsoft Teams' },
+		channel: { id: teamsChatId }
+	};
+	const stateKey = `com.linagora.twake_teams_connect://msteams/${encodeURIComponent(teamsChatId)}`;
+	return ['m.bridge', 'uk.half-shot.bridge'].map((type) => ({
+		type,
+		state_key: stateKey,
+		content
+	}));
 }
 
 // A call whose answer the caller does not read: its success, or its failure.

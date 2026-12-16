@@ -23,6 +23,11 @@ export const LINK_BREAK_REASONS = [
 
 export type LinkBreakReason = (typeof LINK_BREAK_REASONS)[number];
 
+// The topic of every portal room, which a client shows with its name: the room is bridged to Teams,
+// and unencrypted (#12).
+export const PORTAL_ROOM_TOPIC =
+	'Relié à une discussion Microsoft Teams. Ce salon n’est pas chiffré de bout en bout : vos messages quittent Twake Chat pour Teams.';
+
 const noticeSchema = z.discriminatedUnion('kind', [
 	z.object({ kind: z.literal('help') }),
 	z.object({ kind: z.literal('unknownCommand') }),

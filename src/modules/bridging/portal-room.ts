@@ -320,10 +320,11 @@ async function createGroupPortalRoom(
 		ghosts.push(ensured.value);
 	}
 	const name = group.topic ?? group.unlinked.map(({ displayName }) => displayName).join(', ');
-	const created = await deps.gateway.createGroupRoom(name, [
-		...new Set(group.linkedUserIds),
-		...ghosts.map(({ userId }) => userId)
-	]);
+	const created = await deps.gateway.createGroupRoom(
+		name,
+		[...new Set(group.linkedUserIds), ...ghosts.map(({ userId }) => userId)],
+		group.chatId
+	);
 	if (!created.ok) return { ok: false, step: 'room', failure: created.failure };
 	await saveNewPortalRoom(deps.database, group.chatId, created.value, 'group', historyState);
 	const roomIds = { ...ids, roomId: created.value };
@@ -540,7 +541,8 @@ async function ensureRoom(
 	const created = await deps.gateway.createDirectRoom(
 		ghost.userId,
 		matrixUserId,
-		ghost.displayName
+		ghost.displayName,
+		chatId
 	);
 	if (created.ok) {
 		await saveNewPortalRoom(deps.database, chatId, created.value, 'oneOnOne', historyState);
