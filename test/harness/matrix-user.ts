@@ -18,6 +18,7 @@ const memberEvents = z.object({
 const profile = z.object({ displayname: z.string().nullish() });
 const roomName = z.object({ name: z.string() });
 const roomAvatar = z.object({ url: z.string().nullish() });
+const stateContent = z.record(z.string(), z.unknown());
 const strippedState = z.object({
 	type: z.string(),
 	state_key: z.string(),
@@ -194,6 +195,12 @@ export class TestMatrixUser {
 		});
 		if (!response.ok) throw new Error(`Ghost registration failed with ${response.status}`);
 		const { user_id: userId } = registeredGhost.parse(await response.json());
+		return TestMatrixUser.actingAs(homeserverUrl, asToken, userId);
+	}
+
+	// Acts as a user of the application service that exists already, such as the ghost of a portal
+	// room, with the application service's token.
+	static actingAs(homeserverUrl: string, asToken: string, userId: string): TestMatrixUser {
 		return new TestMatrixUser(homeserverUrl, userId, asToken, true);
 	}
 
@@ -426,6 +433,23 @@ export class TestMatrixUser {
 		return content === null ? null : roomName.parse(content).name;
 	}
 
+	// The content of the room's state event of that type and state key, or null when it has none.
+	async fetchState(
+		roomId: string,
+		type: string,
+		stateKey = ''
+	): Promise<Record<string, unknown> | null> {
+		const content = await this.#request('GET', this.#statePath(roomId, type, stateKey), null);
+		return content === null ? null : stateContent.parse(content);
+	}
+
+	// Sets the room's state event of that type, with an empty state key, as a client does; its event
+	// id.
+	async sendState(roomId: string, type: string, content: object): Promise<string> {
+		const path = this.#statePath(roomId, type, '');
+		return sentEvent.parse(await this.#request('PUT', path, content)).event_id;
+	}
+
 	// The room's avatar, or null when it has none.
 	async fetchRoomAvatarUrl(roomId: string): Promise<string | null> {
 		const content = await this.#request(
@@ -556,6 +580,10 @@ export class TestMatrixUser {
 		);
 		const name = member?.content['displayname'];
 		return typeof name === 'string' ? name : null;
+	}
+
+	#statePath(roomId: string, type: string, stateKey: string): string {
+		return `/rooms/${encodeURIComponent(roomId)}/state/${encodeURIComponent(type)}/${encodeURIComponent(stateKey)}`;
 	}
 
 	async #request(method: string, path: string, body: object | null): Promise<unknown> {

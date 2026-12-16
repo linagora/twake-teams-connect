@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { hideIssuedTokens, linkAccount } from './harness/linking.js';
 import { parseLogLines, type LogLine } from './harness/log-guard.js';
-import type { TimelineNotice } from './harness/matrix-user.js';
+import { TestMatrixUser, type TimelineNotice } from './harness/matrix-user.js';
 import { fetchMessageCount, fetchMetric, fetchNotificationCount } from './harness/metrics.js';
 import {
 	addTeamsUser,
@@ -210,7 +210,13 @@ describe('a message an internal user writes in a 1:1 portal room', () => {
 		const guest = await linkGuestWithSubscription(stack(), 'carol');
 		const portal = await openPortalRoom(stack(), guest, 'Ivan');
 		const dave = await linkGuestWithSubscription(stack(), 'dave');
-		await guest.user.matrix.inviteUser(portal.roomId, dave.user.matrix.userId);
+		// The room's creator alone invites (#12): its ghost lets dave in, as a homeserver admin could.
+		const ghost = TestMatrixUser.actingAs(
+			stack().homeserverUrl,
+			stack().appserviceToken,
+			portal.ghostUserId
+		);
+		await ghost.inviteUser(portal.roomId, dave.user.matrix.userId);
 		await dave.user.matrix.joinRoom(portal.roomId);
 		const word = stack().logGuard.makeCanary();
 
