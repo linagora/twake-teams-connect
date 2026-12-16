@@ -105,8 +105,16 @@ const directorySchema = z
 		return { tenants: { home: TENANTS.home, partners: TENANTS.partners }, allowlist };
 	});
 
-const registrationShape = {
+// Twake Chat as every service of the repository reaches it: the sponsor's homeserver, the server
+// name in its users' ids, and its web client.
+export const twakeChatShape = {
+	HOMESERVER_URL: setting(httpUrl),
 	HOMESERVER_NAME: setting(z.string()),
+	TWAKE_CHAT_URL: setting(httpUrl)
+};
+
+const registrationShape = {
+	HOMESERVER_NAME: twakeChatShape.HOMESERVER_NAME,
 	APPSERVICE_ID: setting(z.string()),
 	APPSERVICE_URL: setting(httpUrl),
 	APPSERVICE_AS_TOKEN: setting(token),
@@ -165,10 +173,9 @@ const bridgeSchema = z
 	.object({
 		...registrationShape,
 		...serviceShape,
+		...twakeChatShape,
 		DOUBLE_PUPPET_AS_TOKEN: doublePuppetShape.DOUBLE_PUPPET_AS_TOKEN,
-		HOMESERVER_URL: setting(httpUrl),
 		PUBLIC_URL: setting(httpUrl),
-		TWAKE_CHAT_URL: setting(httpUrl),
 		TOKEN_ENCRYPTION_KEY: setting(encryptionKey),
 		SIGN_IN_TIMEOUT_SECONDS: setting(z.coerce.number().int().min(1).max(900).default(600)),
 		// Seven days by default (ADR 0008). The Teams message names the day the URL expires without
