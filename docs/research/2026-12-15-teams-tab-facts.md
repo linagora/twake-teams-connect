@@ -71,6 +71,7 @@ The five Microsoft pages ADR 0007 cites still say what the [facts of 2026-12-04]
 - HYPOTHESIS: in Teams, the client's popup is a window of the client's own site, while the tab is a frame under Teams' site; a browser that partitions BroadcastChannel by top-level site never hands the popup's callback to the tab.
 - HYPOTHESIS: Teams desktop opens a `window.open` from a tab in the system browser rather than in a window of its own.
 - HYPOTHESIS: the Matrix session the tab keeps in its storage survives a reload and a restart of Teams.
+- The [run of 2026-12-15](2026-12-15-teams-tab-prototype-run.md) tested the first and the third in Teams on the web (§3 there); the second waits for a run in Teams for Mac.
 
 ## 7. Sources
 
