@@ -13,6 +13,9 @@ COPY --from=build /app/package.json ./
 COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist
 COPY drizzle ./drizzle
+COPY drizzle-notification-service ./drizzle-notification-service
 USER 10000:10000
 EXPOSE 8080 9464
+# The bridge; the notification service runs from the same image with
+# node --import ./dist/notification-service/instrument.js dist/notification-service/main.js
 CMD ["node", "--import", "./dist/instrument.js", "dist/main.js"]

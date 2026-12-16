@@ -1,5 +1,6 @@
-# The development stack: the bridge, its Postgres and a disposable Synapse that loads the bridge's
-# registration. Every token and password here is a throwaway for this stack only.
+# The development stack: the bridge, its Postgres, a disposable Synapse that loads the bridge's
+# registration, and the notification service on the bridge's database. Every token, secret and
+# password here is a throwaway for this stack only.
 name: twake-teams-connect
 
 x-bridge-environment: &bridge-environment
@@ -92,6 +93,41 @@ services:
       - '127.0.0.1:8080:8080'
       - '127.0.0.1:8090:8090'
       - '127.0.0.1:9464:9464'
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - --eval
+        - "fetch('http://127.0.0.1:8080/health/ready').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"
+      interval: 2s
+      retries: 30
+
+  # The notification service in simulator mode, from the bridge's image, on the bridge's database:
+  # its tables keep to a schema of their own. The simulator plays Contoso for the Teams app; its
+  # control surface answers on port 8190.
+  notification-service:
+    image: ${BRIDGE_IMAGE:-twake-teams-connect:dev}
+    command:
+      - node
+      - --import
+      - ./dist/notification-service/instrument.js
+      - dist/notification-service/main.js
+    environment:
+      DATABASE_URL: postgres://bridge:development-only@postgres:5432/bridge
+      TEAMS_ADAPTER: simulator
+      HOME_TENANT_ID: 11111111-1111-1111-1111-111111111111
+      MICROSOFT_CLIENT_ID: 00000000-0000-0000-0000-000000000002
+      MICROSOFT_CLIENT_SECRET: development-only-teams-app-secret
+    depends_on:
+      postgres:
+        condition: service_healthy
+      # Its image comes from the bridge's build.
+      bridge:
+        condition: service_started
+    ports:
+      - '127.0.0.1:8180:8080'
+      - '127.0.0.1:8190:8090'
+      - '127.0.0.1:9564:9464'
     healthcheck:
       test:
         - CMD
