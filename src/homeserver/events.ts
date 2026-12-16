@@ -144,8 +144,14 @@ export interface MatrixOtherMessage {
 
 export interface OtherMessageEvent extends RoomEventIds, MatrixOtherMessage {}
 
+// The room's encryption turned on, after which the bridge relays a portal room no more (#12).
+export interface EncryptionEvent extends RoomEventIds {
+	readonly kind: 'encryption';
+}
+
 export type InboundEvent =
 	| InviteEvent
+	| EncryptionEvent
 	| TextEvent
 	| EmoteEvent
 	| ImageEvent
@@ -197,6 +203,9 @@ function toInboundEvent(event: RoomEvent): InboundEvent | null {
 			invitee: event.state_key,
 			isDirect: event.content['is_direct'] === true
 		};
+	}
+	if (event.type === 'm.room.encryption' && event.state_key === '') {
+		return { kind: 'encryption', ...ids };
 	}
 	const message =
 		findOutgoingMessage(event) ?? findOutgoingChange(event) ?? findUncarriedEvent(event);

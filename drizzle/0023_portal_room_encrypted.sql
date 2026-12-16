@@ -1,0 +1,1 @@
+ALTER TABLE "portal_rooms" ADD COLUMN "encrypted_at" timestamp with time zone;

@@ -9,6 +9,7 @@ import {
 	type HomeserverResult,
 	type RoomMembership
 } from '../../homeserver/gateway.js';
+import { enqueueHomeserverAction } from '../../homeserver/outbox.js';
 import type { Database, DatabaseHandle, DatabaseTransaction } from '../../infra/db.js';
 import type { LogIds } from '../../infra/errors.js';
 import type { Logger } from '../../infra/logger.js';
@@ -58,9 +59,18 @@ export interface FailedStep {
 	readonly failure: HomeserverFailure;
 }
 
-// A portal room the ghost can post in, or the step that failed.
+// A portal room the bridge found encrypted, which it relays no more (#12).
+export interface EncryptedPortalRoom {
+	readonly ok: false;
+	readonly step: 'encrypted';
+	readonly roomId: string;
+}
+
+// A portal room the ghost can post in, one found encrypted, or the step that failed.
 export type EnsuredPortalRoom =
-	{ readonly ok: true; readonly ghost: Ghost; readonly roomId: string } | FailedStep;
+	| { readonly ok: true; readonly ghost: Ghost; readonly roomId: string }
+	| FailedStep
+	| EncryptedPortalRoom;
 
 // The portal room of the Teams chat, or null when the bridge opened none.
 export async function fetchPortalRoomId(
@@ -74,16 +84,30 @@ export async function fetchPortalRoomId(
 	return room?.roomId ?? null;
 }
 
-// The portal room of the Teams chat and the chat's type, or null when the bridge opened none.
+// The portal room the bridge opened for a Teams chat.
+export interface PortalRoom {
+	readonly roomId: string;
+	readonly chatType: ChatType;
+	// Whether the bridge found the room encrypted, after which it relays the room no more (#12).
+	readonly isEncrypted: boolean;
+}
+
+// The portal room of the Teams chat, or null when the bridge opened none.
 export async function fetchPortalRoom(
 	database: DatabaseHandle,
 	teamsChatId: string
-): Promise<{ readonly roomId: string; readonly chatType: ChatType } | null> {
+): Promise<PortalRoom | null> {
 	const [room] = await database.db
-		.select({ roomId: portalRooms.roomId, chatType: portalRooms.chatType })
+		.select({
+			roomId: portalRooms.roomId,
+			chatType: portalRooms.chatType,
+			encryptedAt: portalRooms.encryptedAt
+		})
 		.from(portalRooms)
 		.where(eq(portalRooms.teamsChatId, teamsChatId));
-	return room ?? null;
+	if (room === undefined) return null;
+	const { roomId, chatType, encryptedAt } = room;
+	return { roomId, chatType, isEncrypted: encryptedAt !== null };
 }
 
 // Whether the chat's history is still to post: the bridge opened no portal room for the chat yet,
@@ -117,6 +141,22 @@ export async function isPortalRoomOpened(
 	);
 }
 
+// The bridge found the portal room encrypted (#12): it relays the room no more, which its bot says
+// once, and what the room was still to open with, its opening notice and its history, stops there.
+// It returns true when the room is recorded as encrypted now, and false when it was already, or
+// when the room is no portal room.
+export async function saveRoomEncrypted(tx: DatabaseTransaction, roomId: string): Promise<boolean> {
+	const [room] = await tx
+		.update(portalRooms)
+		.set({ encryptedAt: new Date() })
+		.where(and(eq(portalRooms.roomId, roomId), isNull(portalRooms.encryptedAt)))
+		.returning({ teamsChatId: portalRooms.teamsChatId });
+	if (room === undefined) return false;
+	await saveOpeningStopped(tx, room.teamsChatId);
+	await enqueueHomeserverAction(tx, { kind: 'notice', roomId, notice: { kind: 'roomEncrypted' } });
+	return true;
+}
+
 // The chat's history is posted in its portal room, if the bridge opened one, or stops there.
 export async function saveHistoryImported(
 	db: Database | DatabaseTransaction,
@@ -142,7 +182,7 @@ export async function saveOpeningStopped(
 // the chat's lock, which the caller holds: the Teams user's ghost, registered and named after
 // them, creates it once, carries their name in it, brings the bridge bot in for its notices, and
 // joins the internal user in their name as a direct chat (#7), before the opening notice, the
-// first message the room opens with.
+// first message the room opens with. A room the bridge found encrypted stops there (#12).
 export async function ensurePortalRoom(
 	deps: PortalRoomDeps,
 	chatId: string,
@@ -156,6 +196,9 @@ export async function ensurePortalRoom(
 	const ghost = ensured.value;
 	const room = await ensureRoom(deps, chatId, ghost, matrixUserId, opening.historyState);
 	if (!room.ok) return { ok: false, step: 'room', failure: room.failure };
+	if ((await fetchPortalRoom(deps.database, chatId))?.isEncrypted === true) {
+		return { ok: false, step: 'encrypted', roomId: room.value };
+	}
 	const roomIds = { ...ids, roomId: room.value };
 	await nameGhostInRoom(deps, ghost, roomIds);
 	const botJoined = await deps.botRooms.ensureBotIn(ghost.userId, room.value);
@@ -164,7 +207,8 @@ export async function ensurePortalRoom(
 	}
 	const usersJoined = await ensureUsersJoined(deps, [matrixUserId], ghost.userId, roomIds);
 	if (!usersJoined.ok) return usersJoined;
-	const noticed = await ensureOpeningNotice(deps, chatId, roomIds, opening, botJoined);
+	const creator = { creatorUserId: ghost.userId, botJoined };
+	const noticed = await ensureOpeningNotice(deps, chatId, roomIds, opening, creator);
 	if (!noticed.ok) return noticed;
 	return { ok: true, ghost, roomId: room.value };
 }
@@ -224,17 +268,34 @@ async function saveOpeningNoticeSettled(
 // logged, and the room goes on without the notice. A message of the history carries its Teams
 // time, and the notice the millisecond before, so that a client that orders events by their time
 // shows it first too.
+//
+// A room the homeserver encrypted as it created it, as ADR 0003 foresees of a server that encrypts
+// new rooms, gets instead the bot's notice that the bridge relays it no more (#12): the room's state,
+// which its creator reads, shows it before anything is posted. A failure of that read that may pass
+// holds the message back, as a failure of the notice does; one for good is logged, and the room
+// opens as an unencrypted one.
 async function ensureOpeningNotice(
 	deps: PortalRoomDeps,
 	teamsChatId: string,
 	roomIds: LogIds & { readonly roomId: string },
 	opening: PortalRoomOpening,
-	botJoined: HomeserverCallResult
-): Promise<{ readonly ok: true } | FailedStep> {
+	{ creatorUserId, botJoined }: OpeningCreator
+): Promise<{ readonly ok: true } | FailedStep | EncryptedPortalRoom> {
 	if (!(await isOpeningNoticeDue(deps.database, teamsChatId))) return { ok: true };
+	const { roomId } = roomIds;
+	const encrypted = await deps.gateway.isRoomEncrypted(creatorUserId, roomId);
+	if (!encrypted.ok && encrypted.failure.kind === 'transient') {
+		return { ok: false, step: 'notice', failure: encrypted.failure };
+	}
+	if (!encrypted.ok) {
+		deps.logger.warn(makeFailureIds(encrypted.failure, roomIds), 'portal room encryption not read');
+	} else if (encrypted.value) {
+		await deps.database.db.transaction((tx) => saveRoomEncrypted(tx, roomId));
+		return { ok: false, step: 'encrypted', roomId };
+	}
 	const sent = botJoined.ok
 		? await deps.gateway.sendNotice(
-				roomIds.roomId,
+				roomId,
 				renderNotice({ kind: 'openingNotice' }),
 				`portal-room.${computeDigest(teamsChatId)}.opening-notice`,
 				null,
@@ -247,6 +308,13 @@ async function ensureOpeningNotice(
 	if (!sent.ok) deps.logger.warn(makeFailureIds(sent.failure, roomIds), 'opening notice not sent');
 	await saveOpeningNoticeSettled(deps.database.db, teamsChatId);
 	return { ok: true };
+}
+
+// The creator of a portal room, which reads the room's state, a 1:1's ghost or, for null, the bridge
+// bot of a group, and the bot's join, which the opening notice needs.
+interface OpeningCreator {
+	readonly creatorUserId: string | null;
+	readonly botJoined: HomeserverCallResult;
 }
 
 // A group chat between linked internal users and Teams users without a link, as the message that
@@ -268,7 +336,8 @@ export interface GroupChat {
 // given its name in the room each time, which this process does once per room: a ghost a failure
 // kept out at creation joins with its first message. An existing room follows the chat's members
 // when the message brings someone this process did not make the room hold, as a Teams user added
-// to the chat or an internal user who linked since (#16), before anything is posted there.
+// to the chat or an internal user who linked since (#16), before anything is posted there. A room
+// the bridge found encrypted stops there (#12).
 export async function ensureGroupPortalRoom(
 	deps: PortalRoomDeps,
 	group: GroupChat,
@@ -279,11 +348,14 @@ export async function ensureGroupPortalRoom(
 	const sent = await ensureNamedGhost(deps, sender, ids);
 	if (!sent.ok) return { ok: false, step: 'ghost', failure: sent.failure };
 	const ghost = sent.value;
-	const existing = await fetchPortalRoomId(deps.database, group.chatId);
+	const existing = await fetchPortalRoom(deps.database, group.chatId);
+	if (existing?.isEncrypted === true) {
+		return { ok: false, step: 'encrypted', roomId: existing.roomId };
+	}
 	const room =
 		existing === null
 			? await createGroupPortalRoom(deps, group, opening.historyState, ids)
-			: { ok: true as const, roomId: existing };
+			: { ok: true as const, roomId: existing.roomId };
 	if (!room.ok) return room;
 	const { roomId } = room;
 	const roomIds = { ...ids, roomId };
@@ -301,8 +373,8 @@ export async function ensureGroupPortalRoom(
 	return { ok: true, ghost, roomId };
 }
 
-// The bridge bot created the group's room, so it is in it.
-const BOT_CREATOR: HomeserverCallResult = { ok: true };
+// The bridge bot created the group's room, so it is in it, and reads its state as its creator.
+const BOT_CREATOR: OpeningCreator = { creatorUserId: null, botJoined: { ok: true } };
 
 // The room is recorded as soon as the homeserver created it, as a 1:1's is. Each ghost joins and
 // takes its name in the room; one that fails to join holds the room back only from its own

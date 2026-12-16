@@ -21,7 +21,10 @@ export const portalRooms = pgTable('portal_rooms', {
 	// after the room's messages.
 	openingNoticeSettledAt: timestamp('opening_notice_settled_at', {
 		withTimezone: true
-	}).defaultNow()
+	}).defaultNow(),
+	// When the bridge found the room encrypted, after which it relays the room no more (#12); null
+	// while the room stays unencrypted.
+	encryptedAt: timestamp('encrypted_at', { withTimezone: true })
 });
 
 export const MESSAGE_DIRECTIONS = ['teams_to_matrix', 'matrix_to_teams'] as const;

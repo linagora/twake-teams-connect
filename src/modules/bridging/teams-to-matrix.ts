@@ -56,7 +56,9 @@ import {
 	isHistoryDue,
 	isPortalRoomOpened,
 	saveHistoryImported,
+	type EncryptedPortalRoom,
 	type EnsuredPortalRoom,
+	type FailedStep,
 	type HistoryState,
 	type PortalRoomOpening
 } from './portal-room.js';
@@ -111,7 +113,9 @@ export const NOTIFICATION_OUTCOMES = [
 	'link_ended',
 	'failed',
 	// A new link's read opened the portal room of a chat active in the last thirty days (#38).
-	'opened'
+	'opened',
+	// The chat's portal room is one the bridge found encrypted, which it relays no more (#12).
+	'encrypted'
 ] as const;
 
 export type NotificationOutcome = (typeof NOTIFICATION_OUTCOMES)[number];
@@ -272,6 +276,12 @@ export async function bridgeNotifiedMessage(
 	const mapped = await findMappedDirection(deps.database, notified.chatId, notified.messageId);
 	if (mapped === 'matrix_to_teams' && !isChange) return makeHandled('own_send', ids);
 	if (mapped === 'teams_to_matrix' && !isChange) return makeHandled('duplicate', ids);
+	// Nothing of a chat whose portal room the bridge found encrypted crosses (#12): neither a message
+	// nor a change of one it carried, as an edit, a deletion or a reaction, nor a change of members.
+	const portalRoom = await fetchPortalRoom(deps.database, notified.chatId);
+	if (portalRoom?.isEncrypted === true) {
+		return makeHandled('encrypted', { ...ids, roomId: portalRoom.roomId });
+	}
 	const fresh = await fetchCachedAccess(deps, notified.linkId, accesses, ids);
 	if (fresh.kind === 'ended') return makeHandled('link_ended', ids);
 	if (fresh.kind === 'failed') {
@@ -557,7 +567,7 @@ export async function openRecentChat(
 		{ historyState: 'imported', sentAt: null },
 		{ linkId, tenantId: access.tenantId, accesses, ids }
 	);
-	if (!room.ok) return handleHomeserverFailure(room.failure, room.step, ids);
+	if (!room.ok) return handleUnopenedRoom(room, ids);
 	return makeHandled(existing === null ? 'opened' : 'duplicate', { ...ids, roomId: room.roomId });
 }
 
@@ -762,7 +772,7 @@ async function relay(
 		opening,
 		photoSource
 	);
-	if (!room.ok) return handleHomeserverFailure(room.failure, room.step, ids);
+	if (!room.ok) return handleUnopenedRoom(room, ids);
 	const poster: Poster =
 		bridged.author === null
 			? { kind: 'ghost', userId: room.ghost.userId }
@@ -1314,6 +1324,14 @@ function handleTeamsFailure(call: FailedCall, step: string, ids: LogIds): Handli
 		case 'TRANSIENT':
 			return makePostponed({ reason, call }, ids);
 	}
+}
+
+// A portal room that did not open: one the bridge found encrypted, which it relays no more (#12), or
+// the step that failed.
+function handleUnopenedRoom(room: FailedStep | EncryptedPortalRoom, ids: LogIds): Handling {
+	return room.step === 'encrypted'
+		? makeHandled('encrypted', { ...ids, roomId: room.roomId })
+		: handleHomeserverFailure(room.failure, room.step, ids);
 }
 
 function handleHomeserverFailure(failure: HomeserverFailure, step: string, ids: LogIds): Handling {

@@ -350,6 +350,9 @@ export interface HomeserverGateway {
 	// name, with the double-puppeting registration's token. A refusal fails for good, a 401 too: the
 	// homeserver then loaded no registration with the token, which only the bridge admin mends.
 	fetchDoublePuppetUserId(matrixUserId: string): Promise<HomeserverResult<string>>;
+	// Whether the room is encrypted, as the ghost given, or the bridge bot for null, reads its state:
+	// it holds an encryption event then (#12).
+	isRoomEncrypted(ghostUserId: string | null, roomId: string): Promise<HomeserverResult<boolean>>;
 	// The member's membership in the room, as the ghost given, or the bridge bot for null, reads
 	// it: null when the room holds no member event of theirs.
 	fetchMembership(
@@ -820,6 +823,12 @@ export function makeHomeserverGateway(config: Config): HomeserverGateway {
 			return parsed.success
 				? { ok: true, value: parsed.data.user_id }
 				: { ok: false, failure: UNEXPECTED_ANSWER };
+		},
+		isRoomEncrypted: async (ghostUserId, roomId) => {
+			const path = `${room(roomId)}/state/m.room.encryption/`;
+			const read = await request({ method: 'GET', path, body: null, ghostUserId });
+			if (read.ok) return { ok: true, value: true };
+			return read.failure.errcode === 'M_NOT_FOUND' ? { ok: true, value: false } : read;
 		},
 		fetchMembership: async (ghostUserId, roomId, memberUserId) => {
 			const path = `${room(roomId)}/state/m.room.member/${encodeURIComponent(memberUserId)}`;

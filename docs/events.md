@@ -10,6 +10,8 @@ The homeserver pushes its transactions to `PUT /_matrix/app/v1/transactions/{txn
 | --- | --- | --- |
 | `m.room.member` with membership `invite`, for the bridge bot | The invite is marked `is_direct` and comes from a user of the bridge's homeserver | Records the direct chat with its user, and joins the room |
 | | Otherwise | Leaves the room |
+| `m.room.member` with membership `invite`, for anyone else | Into a portal room (#12) | Queues the invite's revocation, then a notice of the bridge bot in the room that says why |
+| `m.room.encryption` with an empty state key | In a portal room (#12) | Records the room as encrypted, after which nothing of the chat crosses, and queues a notice of the bridge bot in the room that says so |
 | `m.room.message` with msgtype `m.text` | In a direct chat recorded with its sender | Answers with a notice; `chat <email>` may store a chat request instead, which the chat request worker answers |
 | `m.room.message` with msgtype `m.text`, `m.emote`, `m.image`, `m.file`, `m.video` or `m.audio` | In a portal room | Queues it for its Teams chat, keyed by its event id |
 | `m.reaction` with an `m.annotation` | In a portal room | Queues it for its Teams chat, as a reaction, with the event it annotates |
@@ -19,7 +21,7 @@ The homeserver pushes its transactions to `PUT /_matrix/app/v1/transactions/{txn
 | `m.room.message` with an `m.replace` relation | In a portal room, editing a message the queue holds, unless its send failed | Queues a notice of the bridge bot in reply to the edited message: Teams shows it as it was sent |
 | `m.room.message` with msgtype `m.location`, or an `m.sticker`, `m.poll.start` or `org.matrix.msc3381.poll.start` event | In a portal room | Queues a notice of the bridge bot in reply to it: it was not sent to Teams |
 
-Every other event is counted as ignored. The text of a message stays in memory while its transaction is applied, and while the send queue sends it: it is neither stored nor logged.
+Every other event is counted as ignored. The event of a portal room recorded as encrypted is not queued (#12). The text of a message stays in memory while its transaction is applied, and while the send queue sends it: it is neither stored nor logged.
 
 ## Events published
 
@@ -27,12 +29,15 @@ None: the bridge publishes no event on a message broker.
 
 ## Calls to the homeserver
 
-The bridge calls the Client-Server API with the registration's `as_token`, as the bridge bot or as a ghost. The bridge bot's calls, but the readiness check's and those a group's portal room makes to follow the chat's members, which the inbox worker makes itself under the notification or the message that brings them, go through the homeserver outbox.
+The bridge calls the Client-Server API with the registration's `as_token`, as the bridge bot or as a ghost. The bridge bot's calls, but the readiness check's and those that create a group's portal room and make it follow the chat's members, which the inbox worker makes itself under the notification or the message that brings them, go through the homeserver outbox. So does the revocation of an invite into a portal room, which the room's creator makes (#12).
 
 | Call | When |
 | --- | --- |
 | `POST /_matrix/client/v3/rooms/{roomId}/join` | The bridge bot accepts an invite to a direct chat |
 | `POST /_matrix/client/v3/rooms/{roomId}/leave` | The bridge bot declines any other invite |
+| `POST /_matrix/client/v3/createRoom` with the `private_chat` preset, the chat's name as `name`, its linked internal users and the ghosts of its other members invited, and the portal room's topic, power levels and initial state, as a 1:1's below | The first message relayed from a Teams group chat, or the opening of its recent history after a link (#14) |
+| `GET /_matrix/client/v3/rooms/{roomId}/state` | An invite into a portal room that the bridge did not send: the room's creator, and whether the invitee is still invited or in the room (#12) |
+| `POST /_matrix/client/v3/rooms/{roomId}/kick` with the invitee, as the room's creator: its ghost in a 1:1, the bridge bot in a group's room | Right after, while the invitee is still invited or in the room; the bridge bot's notice in the room follows |
 | `GET /_matrix/client/v3/rooms/{roomId}/members` | A group's portal room follows the chat's members: after a system event that reports members added or removed, and with a message that brings someone the process did not make the room hold (#16) |
 | `POST /_matrix/client/v3/rooms/{roomId}/invite` | Right after, for the ghost of a Teams user without a link the room does not hold, which then joins, and for a linked internal user it does not hold |
 | `POST /_matrix/client/v3/rooms/{roomId}/kick` | Right after, for an internal user the room holds whose Teams account the chat no longer lists |
@@ -46,7 +51,8 @@ The inbox worker, the send queue and the chat request worker make the ghosts' ca
 | --- | --- |
 | `POST /_matrix/client/v3/register` with type `m.login.application_service` and `inhibit_login` | A Teams user's message is relayed, or a chat request opens a chat with them, for the first time since the bridge started; `M_USER_IN_USE` means the ghost exists |
 | `PUT /_matrix/client/v3/profile/{ghostId}/displayname` | Right after, with the Teams display name followed by "(Teams)". A homeserver may refuse it for good: the ghost keeps its localpart, and the relay goes on |
-| `POST /_matrix/client/v3/createRoom` with the `private_chat` preset, `is_direct`, the ghost's display name as `name` and the linked internal user invited | The first message relayed from a 1:1 Teams chat, or the chat request that opens it, whichever comes first |
+| `POST /_matrix/client/v3/createRoom` with the `private_chat` preset, `is_direct`, the ghost's display name as `name` and the linked internal user invited. Since #12, also the topic, a power level override that leaves invites to the creator, and an initial state: the `invite` join rule, the `invited` history visibility, and the bridge information of MSC2346 under `m.bridge` and `uk.half-shot.bridge` | The first message relayed from a 1:1 Teams chat, or the chat request that opens it, whichever comes first |
+| `GET /_matrix/client/v3/rooms/{roomId}/state/m.room.encryption/`, as the room's creator: its ghost in a 1:1, the bridge bot in a group's room | Before a portal room's opening notice: `M_NOT_FOUND` means the room is not encrypted. An encrypted room is recorded as such, gets neither the opening notice nor the history, and gets the bridge bot's notice that says why (#12) |
 | `GET /_matrix/client/v3/rooms/{roomId}/state/m.room.member/{ghostId}` | The first message a process relays into a portal room, or the first chat request it answers with it, under a given display name, and the next one after a transient failure: the ghost's member event in that room |
 | `PUT /_matrix/client/v3/rooms/{roomId}/state/m.room.member/{ghostId}` with the member event's content, its membership included, and the ghost's display name | Right after, when the member event shows another name. A failure is logged, and the relay goes on |
 | `POST /_matrix/client/v3/rooms/{roomId}/leave` | A ghost leaves a group's portal room whose chat no longer holds its Teams user, as the room follows the chat's members |

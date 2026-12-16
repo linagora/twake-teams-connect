@@ -1,10 +1,11 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { z } from 'zod';
 
 import { hideIssuedTokens } from './harness/linking.js';
 import { TestMatrixUser } from './harness/matrix-user.js';
 import {
 	addTeamsUser,
+	changePowerLevels,
+	fetchPowerLevels,
 	joinPortalRoom,
 	linkGuestWithSubscription,
 	waitForInvite,
@@ -141,9 +142,7 @@ async function expectClosedPortalRoom(
 	await expect(
 		member.sendState(roomId, 'm.room.encryption', { algorithm: 'm.megolm.v1.aes-sha2' })
 	).rejects.toThrow(/failed with 403/);
-	const powerLevels = powerLevelsContent.parse(
-		await member.fetchState(roomId, 'm.room.power_levels')
-	);
+	const powerLevels = await fetchPowerLevels(member, roomId);
 	await expect(
 		member.sendState(roomId, 'm.room.power_levels', {
 			...powerLevels,
@@ -152,8 +151,6 @@ async function expectClosedPortalRoom(
 	).rejects.toThrow(/failed with 403/);
 }
 
-const powerLevelsContent = z.looseObject({ users: z.record(z.string(), z.number()) });
-
 // The room's creator lets every member invite, as the preset's own power levels did in a 1:1 opened
 // before #12.
 async function openInvitesToMembers(
@@ -161,13 +158,7 @@ async function openInvitesToMembers(
 	creatorUserId: string,
 	roomId: string
 ): Promise<void> {
-	const creator = TestMatrixUser.actingAs(
-		stack.homeserverUrl,
-		stack.appserviceToken,
-		creatorUserId
-	);
-	const powerLevels = await creator.fetchState(roomId, 'm.room.power_levels');
-	await creator.sendState(roomId, 'm.room.power_levels', { ...powerLevels, invite: 0 });
+	await changePowerLevels(stack, creatorUserId, roomId, (levels) => ({ ...levels, invite: 0 }));
 }
 
 async function waitForLeave(member: TestMatrixUser, roomId: string, userId: string): Promise<void> {
