@@ -63,6 +63,33 @@ const eventContext = z.object({
 	)
 });
 
+const openIdToken = z.object({ access_token: z.string(), matrix_server_name: z.string() });
+const pushers = z.object({
+	pushers: z.array(
+		z.object({
+			kind: z.string(),
+			app_id: z.string(),
+			pushkey: z.string(),
+			data: z.object({ url: z.string().optional() })
+		})
+	)
+});
+
+// A token the homeserver vouches for, at its OpenID userinfo endpoint, as the user's.
+export interface OpenIdToken {
+	readonly accessToken: string;
+	readonly matrixServerName: string;
+}
+
+// A pusher of the user's session, by which the homeserver calls a push gateway with the session's
+// notifications: an HTTP one names the gateway's URL.
+export interface Pusher {
+	readonly kind: string;
+	readonly appId: string;
+	readonly pushkey: string;
+	readonly url: string | null;
+}
+
 export interface TimelineMessage {
 	readonly eventId: string;
 	readonly sender: string;
@@ -310,6 +337,37 @@ export class TestMatrixUser {
 		await this.#request('POST', `/rooms/${encodeURIComponent(roomId)}/join`, {});
 		this.#ownRooms.add(roomId);
 		this.#invites.delete(roomId);
+	}
+
+	// A token by which a third party learns from the homeserver who the user is, as a client asks.
+	async requestOpenIdToken(): Promise<OpenIdToken> {
+		const path = `/user/${encodeURIComponent(this.userId)}/openid/request_token`;
+		const token = openIdToken.parse(await this.#request('POST', path, {}));
+		return { accessToken: token.access_token, matrixServerName: token.matrix_server_name };
+	}
+
+	// Sets an HTTP pusher on the session, in the default format, as a client does to have its
+	// notifications pushed to the gateway at the URL.
+	async setHttpPusher(appId: string, pushkey: string, url: string): Promise<void> {
+		await this.#request('POST', '/pushers/set', {
+			kind: 'http',
+			app_id: appId,
+			pushkey,
+			app_display_name: 'Black-box suite',
+			device_display_name: 'Black-box suite',
+			lang: 'fr',
+			data: { url }
+		});
+	}
+
+	async fetchPushers(): Promise<Pusher[]> {
+		const page = pushers.parse(await this.#request('GET', '/pushers', null));
+		return page.pushers.map((pusher) => ({
+			kind: pusher.kind,
+			appId: pusher.app_id,
+			pushkey: pusher.pushkey,
+			url: pusher.data.url ?? null
+		}));
 	}
 
 	// The rooms the user's direct chats list with the other user.

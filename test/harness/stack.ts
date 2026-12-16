@@ -5,11 +5,9 @@ import { afterAll, afterEach, beforeAll, expect, inject } from 'vitest';
 
 import {
 	findBridgePorts,
-	findFreePort,
 	makeToken,
 	runRegistrationCli,
 	startBridgeOn,
-	type BridgeEnv,
 	type BridgePorts,
 	type RunningBridge
 } from './bridge-process.js';
@@ -18,8 +16,14 @@ import { startHomeserverProxy, type HomeserverProxy } from './homeserver-proxy.j
 import { LogGuard } from './log-guard.js';
 import { TestMatrixUser, type TimelineMessage } from './matrix-user.js';
 import { createDatabase } from './postgres.js';
+import { findFreePort, type ServiceEnv } from './service-process.js';
 import { SimulatorControl } from './simulator.js';
-import { HOST_FROM_CONTAINERS, SERVER_NAME, startSynapse } from './synapse.js';
+import {
+	HOST_FROM_CONTAINERS,
+	LISTEN_HOST_FOR_CONTAINERS,
+	SERVER_NAME,
+	startSynapse
+} from './synapse.js';
 import { makeTeamsEnv, makeTestTeams, type AllowlistedUser, type TestTeams } from './teams.js';
 import { waitForValue, waitUntil } from './wait.js';
 
@@ -30,15 +34,11 @@ const BOT_LOCALPART = 'teamsbot';
 const LINES_BEFORE_STOP = 40;
 const STDERR_LINES = 20;
 
-// Synapse runs in a container. Docker Desktop forwards the host name it is given to the host's
-// loopback; on Linux, it leads to the Docker bridge, so the bridge must listen beyond loopback.
-const BRIDGE_HOST = process.platform === 'linux' ? '0.0.0.0' : '127.0.0.1';
-
 export interface StackOptions {
 	// The internal users on the bridge's allowlist, by name: each may link an account in the home
 	// tenant and a guest account in the partner tenant.
 	readonly internalUsers?: readonly string[];
-	readonly env?: BridgeEnv;
+	readonly env?: ServiceEnv;
 	// The homeserver's max_upload_size, in Synapse's notation; its default otherwise.
 	readonly maxUploadSize?: string;
 	// Whether the bridge reaches the homeserver through a proxy whose faults a test sets.
@@ -86,7 +86,7 @@ export interface Stack {
 		token?: string | null
 	): Promise<number>;
 	// Another bridge process on the same homeserver, with its own ports; the stack stops it.
-	startExtraBridge(overrides: BridgeEnv): Promise<RunningBridge>;
+	startExtraBridge(overrides: ServiceEnv): Promise<RunningBridge>;
 	// Stops the stack's bridge as a SIGTERM does, and gives its exit code.
 	stopBridge(): Promise<number | null>;
 	// Starts the stopped bridge again, on its ports, with what its simulator held as it stopped.
@@ -136,7 +136,7 @@ export async function startStack(options: StackOptions = {}): Promise<Stack> {
 		...registrationEnv,
 		DATABASE_URL: await createDatabase(inject('postgresAdminUrl')),
 		HOMESERVER_URL: homeserverProxy?.url ?? synapse.url,
-		HTTP_HOST: BRIDGE_HOST,
+		HTTP_HOST: LISTEN_HOST_FOR_CONTAINERS,
 		LOG_LEVEL: 'debug',
 		SIMULATOR_STATE_FILE: join(stateDirectory, 'state'),
 		...(sentry === null ? {} : { SENTRY_DSN: sentry.dsn }),
@@ -144,7 +144,7 @@ export async function startStack(options: StackOptions = {}): Promise<Stack> {
 		...options.env
 	};
 	const bridges: RunningBridge[] = [];
-	const startTracked = (overrides: BridgeEnv, ports: BridgePorts): RunningBridge => {
+	const startTracked = (overrides: ServiceEnv, ports: BridgePorts): RunningBridge => {
 		const running = startBridgeOn({ ...env, ...overrides }, ports);
 		bridges.push(running);
 		return running;

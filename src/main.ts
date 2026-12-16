@@ -1,11 +1,12 @@
 import * as Sentry from '@sentry/node';
+import { fileURLToPath } from 'node:url';
 
 import { listTenants, loadConfig, type Config } from './config.js';
 import { makeHomeserverGateway } from './homeserver/gateway.js';
 import { makeHomeserverOutboxRelay } from './homeserver/outbox.js';
 import { registerTransactionRoutes } from './homeserver/transactions.js';
 import { makeSecretBox } from './infra/crypto.js';
-import { connectDatabase, migrateUnderLock } from './infra/db.js';
+import { connectDatabase, migrateUnderLock, type MigrationHistory } from './infra/db.js';
 import { summarizeError } from './infra/errors.js';
 import { makeHttpServer, makeReadinessCheck } from './infra/http.js';
 import { installShutdown, type ShutdownStep } from './infra/lifecycle.js';
@@ -52,9 +53,15 @@ import {
 const READINESS_TIMEOUT_MS = 3_000;
 const SENTRY_FLUSH_TIMEOUT_MS = 2_000;
 
+// The bridge's migrations keep drizzle's default table, which every database of the bridge holds.
+const MIGRATION_HISTORY: MigrationHistory = {
+	folder: fileURLToPath(new URL('../drizzle', import.meta.url)),
+	table: '__drizzle_migrations'
+};
+
 async function start(config: Config, logger: Logger): Promise<void> {
 	const database = connectDatabase(config.databaseUrl);
-	await migrateUnderLock(database);
+	await migrateUnderLock(database, MIGRATION_HISTORY);
 	const metrics = makeMetrics();
 	const gateway = makeHomeserverGateway(config);
 	const stuckAfterMs = config.workerStuckMs;

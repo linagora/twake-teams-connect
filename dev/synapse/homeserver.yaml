@@ -10,7 +10,9 @@ listeners:
     x_forwarded: false
     bind_addresses: ['0.0.0.0']
     resources:
-      - names: [client]
+      # openid serves the OpenID userinfo endpoint, by which the notification service learns whose
+      # token a pairing brings, on a homeserver without federation.
+      - names: [client, openid]
         compress: false
 database:
   name: sqlite3
@@ -26,6 +28,11 @@ trusted_key_servers: []
 suppress_key_server_warning: true
 enable_registration: true
 enable_registration_without_verification: true
+# Synapse's pushers call their push gateway through a client that refuses private addresses unless
+# listed here, and a name of which any address is refused. A push gateway that the black-box suite
+# runs on the host is reached through host.docker.internal at private addresses: Docker's bridge
+# on Linux; on macOS, Docker Desktop's network, in IPv4 and IPv6 (run of 2026-12-16).
+ip_range_whitelist: ['10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16', 'fc00::/7']
 # Twake's platform refuses display name changes, the ghosts' included, with 400 M_FORBIDDEN
 # (development platform, 2026-12-06): this homeserver refuses them too.
 enable_set_displayname: false

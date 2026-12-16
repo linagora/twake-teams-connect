@@ -1,6 +1,6 @@
 import { describe, expect, inject, it } from 'vitest';
 
-import { findFreePort, makeStandaloneEnv, startBridge } from './harness/bridge-process.js';
+import { makeStandaloneEnv, startBridge } from './harness/bridge-process.js';
 import { LogGuard } from './harness/log-guard.js';
 import {
 	createDatabase,
@@ -8,6 +8,7 @@ import {
 	migrateUpTo,
 	savePortalRoom
 } from './harness/postgres.js';
+import { findFreePort } from './harness/service-process.js';
 import { isLive } from './harness/stack.js';
 import { waitUntil } from './harness/wait.js';
 

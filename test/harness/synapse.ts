@@ -14,6 +14,11 @@ export const SERVER_NAME = 'localhost';
 // Synapse reaches the bridge, which runs on the host, through this name.
 export const HOST_FROM_CONTAINERS = 'host.docker.internal';
 
+// The address a process of the host listens on for Synapse. Docker Desktop forwards the host name
+// it is given to the host's loopback; on Linux, it leads to the Docker bridge, so the process must
+// listen beyond loopback.
+export const LISTEN_HOST_FOR_CONTAINERS = process.platform === 'linux' ? '0.0.0.0' : '127.0.0.1';
+
 export interface Synapse {
 	readonly url: string;
 	remove(): Promise<void>;

@@ -1,16 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { describe, expect, inject, it } from 'vitest';
 
-import {
-	findFreePort,
-	makeStandaloneEnv,
-	startBridge,
-	type BridgeEnv,
-	type RunningBridge
-} from './harness/bridge-process.js';
+import { makeStandaloneEnv, startBridge, type RunningBridge } from './harness/bridge-process.js';
 import { startFakeSentry, type FakeSentry } from './harness/fake-sentry.js';
 import { LogGuard } from './harness/log-guard.js';
 import { createDatabase, startPostgres } from './harness/postgres.js';
+import { findFreePort, type ServiceEnv } from './harness/service-process.js';
 import { isLive, putTransaction } from './harness/stack.js';
 import { waitForValue, waitUntil } from './harness/wait.js';
 
@@ -131,7 +126,7 @@ async function withReportingBridge(
 ): Promise<void> {
 	const sentry = await startFakeSentry();
 	try {
-		const env: BridgeEnv = { ...makeStandaloneEnv(databaseUrl), SENTRY_DSN: sentry.dsn };
+		const env: ServiceEnv = { ...makeStandaloneEnv(databaseUrl), SENTRY_DSN: sentry.dsn };
 		const bridge = await startBridge(env, await findFreePort());
 		try {
 			await waitUntil(() => isLive(bridge.httpUrl), 'the bridge to be live');
