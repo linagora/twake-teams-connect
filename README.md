@@ -50,4 +50,9 @@ The bridge reads its settings from the environment only: [.env.example](.env.exa
 - `npm run dev` starts the bridge from its sources;
 - `npm run db:generate` writes the migration of a schema change into `drizzle/`.
 
+The notification service reads its own settings, which [.env.notification-service.example](.env.notification-service.example) lists. With a `.env.notification-service` file next to it:
+
+- `npm run dev:notification-service` starts it from its sources;
+- `npm run db:generate:notification-service` writes the migration of a change to its schema into `drizzle-notification-service/`.
+
 [docs/architecture.md](docs/architecture.md) records how the bridge departs from ADR 068, the architecture of Twake side services, and [AGENTS.md](AGENTS.md) the rules of the repository. [docs/test-report.md](docs/test-report.md) gives the status of the brief's test scenarios, from runs against real Microsoft 365 tenants.

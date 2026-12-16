@@ -4,6 +4,7 @@ import { z } from 'zod';
 import type { MicrosoftClient } from '../../config.js';
 import { readField, summarizeError } from '../../infra/errors.js';
 import type { Logger } from '../../infra/logger.js';
+import type { TeamsAppOperation } from '../../notification-service/product/port.js';
 import type { TeamsAdapter } from '../port.js';
 import type { CallFailure, CallResult } from './protocol.js';
 
@@ -21,9 +22,9 @@ export interface MicrosoftDeps {
 	readonly logger: Logger;
 }
 
-// A call is logged under the port's operation that made it, never with the id of a chat or a
-// message: a Teams chat id looks like an email address.
-export type Operation = keyof TeamsAdapter;
+// A call is logged under the port's operation that made it, the bridge's or the notification
+// service's, never with the id of a chat or a message: a Teams chat id looks like an email address.
+export type Operation = keyof TeamsAdapter | TeamsAppOperation;
 
 export interface Tokens {
 	readonly accessToken: string;

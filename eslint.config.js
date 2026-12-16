@@ -4,7 +4,7 @@ import globals from 'globals';
 import ts from 'typescript-eslint';
 
 export default ts.config(
-	{ ignores: ['dist', 'node_modules', 'drizzle'] },
+	{ ignores: ['dist', 'node_modules', 'drizzle', 'drizzle-notification-service'] },
 	js.configs.recommended,
 	...ts.configs.recommended,
 	prettier,

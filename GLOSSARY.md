@@ -21,7 +21,7 @@ An organization that moves some of its people to Twake Chat, owns the need and r
 _Avoid_: client, customer
 
 **Bridge admin**:
-The person who runs the bridge for the sponsor and keeps the allowlist.
+The person who runs the bridge and the notification service for the sponsor and keeps the allowlist.
 _Avoid_: administrator, operator
 
 **Tenant admin**:
@@ -62,7 +62,7 @@ A link through which Microsoft no longer lets the bridge act, as when its accoun
 _Avoid_: expired link, dead link, revoked link
 
 **Alert**:
-The report that tells the bridge admin of a failure only they can mend, such as Microsoft rejecting the bridge's own credentials. A broken link raises none: its internal user relinks it. French: alerte.
+The report that tells the bridge admin of a failure only they can mend, such as Microsoft rejecting the bridge's own credentials, or the Teams app's. A broken link raises none: its internal user relinks it. French: alerte.
 _Avoid_: alarm, page
 
 **Allowlist**:
@@ -130,6 +130,10 @@ _Avoid_: embed, Teams integration
 **Activity notification**:
 The notice in a Teams colleague's Teams activity feed that a Twake Chat message waits for them. French: notification d'activité.
 _Avoid_: push, alert
+
+**Notification service**:
+The service that sends Teams colleagues their activity notifications, in the Teams app's name. It runs apart from the bridge, which a sponsor that has only Teams colleagues to reach does without. French: service de notification.
+_Avoid_: notifier, push service
 
 **Pairing**:
 The association, proved on both sides, between a Teams colleague's Twake Chat account and their Teams account, through which their activity notifications reach them. A Teams colleague pairs when they first sign in to the Twake Chat tab, without typing anything. Unlike a link, it lets nothing act on Teams in their name. French: appairage.
