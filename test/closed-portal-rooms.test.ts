@@ -1,18 +1,20 @@
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { hideIssuedTokens } from './harness/linking.js';
-import { TestMatrixUser } from './harness/matrix-user.js';
+import { findLogLines } from './harness/log-lines.js';
+import type { TestMatrixUser } from './harness/matrix-user.js';
 import {
 	addTeamsUser,
 	changePowerLevels,
 	fetchPowerLevels,
 	joinPortalRoom,
 	linkGuestWithSubscription,
+	registerGhostOf,
 	waitForInvite,
+	waitForLeave,
 	waitForNotices
 } from './harness/portal-rooms.js';
 import { useStack, type Stack } from './harness/stack.js';
-import { waitUntil } from './harness/wait.js';
 
 // What every portal room says of itself under its name (#12).
 const TOPIC =
@@ -85,11 +87,7 @@ describe('a portal room', () => {
 		const paul = await addTeamsUser(stack(), 'Paul');
 		const stranger = await stack().registerUser('stranger');
 		// The ghost of a Teams user outside the chat.
-		const ghost = await TestMatrixUser.registerGhost(
-			stack().homeserverUrl,
-			stack().appserviceToken,
-			`teams_${paul.id}`
-		);
+		const ghost = await registerGhostOf(stack(), paul.id);
 		const chat = await stack().simulator.createChat(
 			'group',
 			[nora.id, omar.id, denis.teamsUserId],
@@ -112,6 +110,10 @@ describe('a portal room', () => {
 			INVITE_REVOKED,
 			INVITE_REVOKED
 		]);
+		// The ghost's invite is revoked, not declined as one into a room the bridge did not create.
+		expect(
+			findLogLines(stack(), 'roomId', room.roomId, 'invite of a ghost queued for decline')
+		).toEqual([]);
 	});
 });
 
@@ -159,11 +161,4 @@ async function openInvitesToMembers(
 	roomId: string
 ): Promise<void> {
 	await changePowerLevels(stack, creatorUserId, roomId, (levels) => ({ ...levels, invite: 0 }));
-}
-
-async function waitForLeave(member: TestMatrixUser, roomId: string, userId: string): Promise<void> {
-	await waitUntil(
-		async () => (await member.fetchMembership(roomId, userId)) === 'leave',
-		'the invite revoked'
-	);
 }

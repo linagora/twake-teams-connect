@@ -108,7 +108,10 @@ const noticeSchema = z.discriminatedUnion('kind', [
 	// Once the bridge revoked an invite into a portal room that it did not send (#12).
 	z.object({ kind: z.literal('inviteRevoked') }),
 	// Once the bridge found a portal room encrypted, after which it relays the room no more (#12).
-	z.object({ kind: z.literal('roomEncrypted') })
+	z.object({ kind: z.literal('roomEncrypted') }),
+	// In the bot's direct chat with a user who invited a ghost into a room the bridge did not
+	// create, which the ghost declines (#12).
+	z.object({ kind: z.literal('ghostInviteDeclined') })
 ]);
 
 export type Notice = z.infer<typeof noticeSchema>;
@@ -235,6 +238,8 @@ export function renderNotice(notice: Notice | ContentNotice): string {
 			return 'Invitation retirée : seule la passerelle invite dans ce salon, et seulement les personnes de la discussion Teams à laquelle il est relié.';
 		case 'roomEncrypted':
 			return 'Ce salon est désormais chiffré de bout en bout : la passerelle ne peut plus lire ses messages, et ne relaie plus cette discussion avec Microsoft Teams, dans un sens comme dans l’autre.';
+		case 'ghostInviteDeclined':
+			return 'Une personne de Microsoft Teams ne peut pas être invitée : pour lui écrire, envoyez ici chat <email>.';
 	}
 }
 

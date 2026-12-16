@@ -9,13 +9,7 @@ export async function waitForLogLine(
 	message: string,
 	nth = 1
 ): Promise<LogLine> {
-	return waitForValue(
-		async () =>
-			parseLogLines(stack.bridge.process).filter(
-				(line) => line['messageId'] === messageId && line['msg'] === message
-			)[nth - 1] ?? null,
-		`the log line ${message}`
-	);
+	return waitForLogLineBy(stack, 'messageId', messageId, message, nth);
 }
 
 // The bridge's log line with this message by the Matrix event's id, once it came.
@@ -24,11 +18,28 @@ export async function waitForEventLogLine(
 	eventId: string,
 	message: string
 ): Promise<LogLine> {
+	return waitForLogLineBy(stack, 'eventId', eventId, message, 1);
+}
+
+// The bridge's log line with this message by the room's id, once it came.
+export async function waitForRoomLogLine(
+	stack: Stack,
+	roomId: string,
+	message: string
+): Promise<LogLine> {
+	return waitForLogLineBy(stack, 'roomId', roomId, message, 1);
+}
+
+// The bridge's nth log line with this message whose field holds the id, once it came.
+async function waitForLogLineBy(
+	stack: Stack,
+	field: LogLineIdField,
+	id: string,
+	message: string,
+	nth: number
+): Promise<LogLine> {
 	return waitForValue(
-		async () =>
-			parseLogLines(stack.bridge.process).find(
-				(line) => line['eventId'] === eventId && line['msg'] === message
-			) ?? null,
+		async () => findLogLines(stack, field, id, message)[nth - 1] ?? null,
 		`the log line ${message}`
 	);
 }
@@ -41,11 +52,24 @@ export async function waitForLogLines(
 	expected: number
 ): Promise<LogLine[]> {
 	return waitForValue(async () => {
-		const lines = parseLogLines(stack.bridge.process).filter(
-			(line) => line['messageId'] === messageId && line['msg'] === message
-		);
+		const lines = findLogLines(stack, 'messageId', messageId, message);
 		return lines.length >= expected ? lines : null;
 	}, `${expected} log line(s) ${message}`);
+}
+
+// The ids a bridge's log line carries.
+type LogLineIdField = 'messageId' | 'eventId' | 'roomId';
+
+// The bridge's log lines so far with this message whose field holds the id.
+export function findLogLines(
+	stack: Stack,
+	field: LogLineIdField,
+	id: string,
+	message: string
+): LogLine[] {
+	return parseLogLines(stack.bridge.process).filter(
+		(line) => line[field] === id && line['msg'] === message
+	);
 }
 
 // When pino stamped the bridge's log line.

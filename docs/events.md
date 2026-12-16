@@ -11,6 +11,7 @@ The homeserver pushes its transactions to `PUT /_matrix/app/v1/transactions/{txn
 | `m.room.member` with membership `invite`, for the bridge bot | The invite is marked `is_direct` and comes from a user of the bridge's homeserver | Records the direct chat with its user, and joins the room |
 | | Otherwise | Leaves the room |
 | `m.room.member` with membership `invite`, for anyone else | Into a portal room (#12) | Queues the invite's revocation, then a notice of the bridge bot in the room that says why |
+| `m.room.member` with membership `invite`, for a ghost | Into a room the bridge did not create, a direct chat included (#12) | Queues the ghost's decline, then, when the inviter has a direct chat with the bridge bot, a notice in the latest one that points to the chat command |
 | `m.room.encryption` with an empty state key | In a portal room (#12) | Records the room as encrypted, after which nothing of the chat crosses, and queues a notice of the bridge bot in the room that says so |
 | `m.room.message` with msgtype `m.text` | In a direct chat recorded with its sender | Answers with a notice; `chat <email>` may store a chat request instead, which the chat request worker answers |
 | `m.room.message` with msgtype `m.text`, `m.emote`, `m.image`, `m.file`, `m.video` or `m.audio` | In a portal room | Queues it for its Teams chat, keyed by its event id |
@@ -29,7 +30,7 @@ None: the bridge publishes no event on a message broker.
 
 ## Calls to the homeserver
 
-The bridge calls the Client-Server API with the registration's `as_token`, as the bridge bot or as a ghost. The bridge bot's calls, but the readiness check's and those that create a group's portal room and make it follow the chat's members, which the inbox worker makes itself under the notification or the message that brings them, go through the homeserver outbox. So does the revocation of an invite into a portal room, which the room's creator makes (#12).
+The bridge calls the Client-Server API with the registration's `as_token`, as the bridge bot or as a ghost. The bridge bot's calls, but the readiness check's and those that create a group's portal room and make it follow the chat's members, which the inbox worker makes itself under the notification or the message that brings them, go through the homeserver outbox. So do the revocation of an invite into a portal room, which the room's creator makes, and a ghost's decline of an invite into another room (#12).
 
 | Call | When |
 | --- | --- |
@@ -38,6 +39,7 @@ The bridge calls the Client-Server API with the registration's `as_token`, as th
 | `POST /_matrix/client/v3/createRoom` with the `private_chat` preset, the chat's name as `name`, its linked internal users and the ghosts of its other members invited, and the portal room's topic, power levels and initial state, as a 1:1's below | The first message relayed from a Teams group chat, or the opening of its recent history after a link (#14) |
 | `GET /_matrix/client/v3/rooms/{roomId}/state` | An invite into a portal room that the bridge did not send: the room's creator, and whether the invitee is still invited or in the room (#12) |
 | `POST /_matrix/client/v3/rooms/{roomId}/kick` with the invitee, as the room's creator: its ghost in a 1:1, the bridge bot in a group's room | Right after, while the invitee is still invited or in the room; the bridge bot's notice in the room follows |
+| `POST /_matrix/client/v3/rooms/{roomId}/leave`, as the ghost | A ghost declines an invite into a room the bridge did not create (#12); the bridge bot's notice in the inviter's latest direct chat with it follows, even when the homeserver refuses the decline |
 | `GET /_matrix/client/v3/rooms/{roomId}/members` | A group's portal room follows the chat's members: after a system event that reports members added or removed, and with a message that brings someone the process did not make the room hold (#16) |
 | `POST /_matrix/client/v3/rooms/{roomId}/invite` | Right after, for the ghost of a Teams user without a link the room does not hold, which then joins, and for a linked internal user it does not hold |
 | `POST /_matrix/client/v3/rooms/{roomId}/kick` | Right after, for an internal user the room holds whose Teams account the chat no longer lists |

@@ -84,6 +84,18 @@ export async function fetchPortalRoomId(
 	return room?.roomId ?? null;
 }
 
+// Whether the room is a portal room the bridge opened.
+export async function isPortalRoom(
+	db: Database | DatabaseTransaction,
+	roomId: string
+): Promise<boolean> {
+	const [room] = await db
+		.select({ roomId: portalRooms.roomId })
+		.from(portalRooms)
+		.where(eq(portalRooms.roomId, roomId));
+	return room !== undefined;
+}
+
 // The portal room the bridge opened for a Teams chat.
 export interface PortalRoom {
 	readonly roomId: string;

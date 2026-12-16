@@ -23,7 +23,8 @@ export type HomeserverAction =
 			readonly notice: Notice;
 			readonly inReplyTo?: string;
 	  }
-	| { readonly kind: 'revokeInvite'; readonly roomId: string; readonly invitee: string };
+	| { readonly kind: 'revokeInvite'; readonly roomId: string; readonly invitee: string }
+	| { readonly kind: 'declineInvite'; readonly roomId: string; readonly invitee: string };
 
 type OutboxRow = typeof homeserverOutbox.$inferSelect;
 
@@ -37,7 +38,8 @@ export async function enqueueHomeserverAction(
 		roomId: action.roomId,
 		notice: action.kind === 'notice' ? action.notice : null,
 		inReplyTo: action.kind === 'notice' ? (action.inReplyTo ?? null) : null,
-		invitee: action.kind === 'revokeInvite' ? action.invitee : null
+		invitee:
+			action.kind === 'revokeInvite' || action.kind === 'declineInvite' ? action.invitee : null
 	});
 }
 
@@ -152,6 +154,8 @@ async function call(
 				null
 			);
 		}
+		case 'declineInvite':
+			return row.invitee === null ? null : gateway.leaveRoomAsGhost(row.invitee, row.roomId);
 	}
 }
 
