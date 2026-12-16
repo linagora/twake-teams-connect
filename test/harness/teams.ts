@@ -1,6 +1,6 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 
-import type { BridgeEnv } from './bridge-process.js';
+import type { ServiceEnv } from './service-process.js';
 import { SERVER_NAME } from './synapse.js';
 
 export interface TestTenant {
@@ -56,7 +56,7 @@ export function makeTestTeams(
 }
 
 // The settings of the Teams side, the simulator's, without its ports and public addresses.
-export function makeTeamsEnv(teams: TestTeams): BridgeEnv {
+export function makeTeamsEnv(teams: TestTeams): ServiceEnv {
 	const toTenantSetting = (tenant: TestTenant, id: string): object => ({
 		id,
 		name: tenant.name,

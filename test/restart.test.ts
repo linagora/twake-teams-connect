@@ -1,11 +1,11 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import type { BridgeProcess } from './harness/bridge-process.js';
 import { hideIssuedTokens } from './harness/linking.js';
 import { parseLogLines, type LogLine } from './harness/log-guard.js';
 import { joinPortalRoom, startChat, waitForContents } from './harness/portal-rooms.js';
 import { fetchSendState } from './harness/postgres.js';
+import type { ServiceProcess } from './harness/service-process.js';
 import { useStack, type Stack } from './harness/stack.js';
 import { waitForValue, waitUntil } from './harness/wait.js';
 
@@ -134,16 +134,16 @@ async function listSentTexts(
 	return messages.filter(({ fromId }) => fromId === teamsUserId).map(({ body }) => body.content);
 }
 
-function listHandledNotifications(bridgeProcess: BridgeProcess): LogLine[] {
+function listHandledNotifications(bridgeProcess: ServiceProcess): LogLine[] {
 	return parseLogLines(bridgeProcess).filter((line) => line['msg'] === 'notification handled');
 }
 
-function listHandledInboxIds(bridgeProcess: BridgeProcess): unknown[] {
+function listHandledInboxIds(bridgeProcess: ServiceProcess): unknown[] {
 	return listHandledNotifications(bridgeProcess).map((line) => line['inboxId']);
 }
 
 // The inbox entries the process relayed to Matrix.
-function listRelayedInboxIds(bridgeProcess: BridgeProcess): unknown[] {
+function listRelayedInboxIds(bridgeProcess: ServiceProcess): unknown[] {
 	return listHandledNotifications(bridgeProcess)
 		.filter((line) => line['outcome'] === 'relayed')
 		.map((line) => line['inboxId']);
