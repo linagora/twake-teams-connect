@@ -925,13 +925,20 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 ## 2026-12-16, [Architecture] A ghost declines every invite into a room the bridge did not create
 
 - Decision: a ghost invited into a room that is not a portal room, a direct chat included, declines through the homeserver outbox, and the bridge bot posts one notice per such invite in the latest direct chat the inviter opened with it, even one they have left since; an inviter without one, a user of another homeserver among them, gets none.
-- Decided by: agent (session, #12), to be confirmed by the maintainer
+- Decided by: agent (session, #12); confirmed by the maintainer on 2026-12-16 ("Confirmer"), as the agent recommended
 - Why: a ghost in another room would show there a Teams user whom nothing of the room reaches; the bot's direct chats, unlike a link's, reach an internal user without a link, and the outbox delays a call the homeserver refuses for now without losing it.
 - Scope: #12.
 
 ## 2026-12-16, [UX] The bridge bot points an inviter of a ghost to the chat command
 
 - Decision: when a ghost is invited into a room the bridge did not create, the bridge bot writes in the inviter's direct chat with it, whether or not the homeserver lets the ghost decline: "Une personne de Microsoft Teams ne peut pas être invitée : pour lui écrire, envoyez ici chat <email>." The notice names neither the room nor the Teams user.
-- Decided by: agent (session, #12), to be confirmed by the maintainer
+- Decided by: agent (session, #12); confirmed by the maintainer on 2026-12-16 ("Confirmer"), as the agent recommended
 - Why: the ghost never acts in such a room, declined or not; its id gives a Teams id, not the address the command needs, and a display name does not wait in the database; the direct chat is where the command works.
 - Scope: #12.
+
+## 2026-12-16, [Architecture] The homeserver outbox keeps one order for all rooms until #210
+
+- Decision: a ghost's decline of an invite goes through the homeserver outbox as it is, one order for all rooms with no cap on attempts; the order per room, with a cap, is ticket [#210](https://github.com/linagora/twake-teams-connect/issues/210), done before the Go/No-Go.
+- Decided by: the maintainer, in a session with the agent on 2026-12-16 ("Ticket à part"), as the agent recommended after the review of #12's last slice
+- Why: the decline is a leave, the call the outbox has made since Lot 1 for the bot's decline of an invite into any room, which anyone could already bring about; the order per room is a change of its own, whose cap is still to decide.
+- Scope: #12, #210.
