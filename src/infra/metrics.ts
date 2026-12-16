@@ -39,9 +39,15 @@ export interface Metrics {
 	readonly historyMessages: Counter<'outcome'>;
 }
 
-export function makeMetrics(): Metrics {
+// A service's registry, which starts with Node's and the process's default metrics.
+export function makeRegistry(): Registry {
 	const registry = new Registry();
 	collectDefaultMetrics({ register: registry });
+	return registry;
+}
+
+export function makeMetrics(): Metrics {
+	const registry = makeRegistry();
 	return {
 		registry,
 		homeserverTransactions: new Counter({
