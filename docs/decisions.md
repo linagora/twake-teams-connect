@@ -1033,3 +1033,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: the maintainer, in a session with the agent on 2026-12-17 (review of ticket [#193](https://github.com/linagora/twake-teams-connect/issues/193), "Reporter, avec une décision"), as the agent recommended, over a column written at each push from #193 on
 - Why: a date no code reads, and no test shows but through the database, would be written at each push for nothing.
 - Scope: Lot 6.
+
+## 2026-12-17, [Tech] #193's Graph adapter is tried by hand with the tab prototype's apps, which go after it
+
+- Decision: besides the black-box suite, on the simulator, the Graph adapter sends one activity notification by hand to the test tenant's Teams colleague, with the tab prototype's Microsoft Entra app and Teams app; [architecture](architecture.md), "The notification service", records its result, and both apps are removed after it.
+- Decided by: the maintainer, in a session with the agent on 2026-12-17 (ticket [#193](https://github.com/linagora/twake-teams-connect/issues/193), "Boîte noire + essai Graph"), as the agent recommended, over the black-box suite alone
+- Why: a simulator run proves routing only (AGENTS.md, "Evidence"), and the prototype's run of 2026-12-15 sent the same request through its own code, not the service's.
+- Scope: Lot 6.
