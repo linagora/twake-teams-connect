@@ -15,7 +15,7 @@ import {
 	useNotificationServices,
 	type RunningNotificationService
 } from './harness/notification-service.js';
-import { PAIRING_ID, pairSession, registerColleague } from './harness/pairing.js';
+import { PAIRING_ID, PUSHER_APP_ID, pairSession, registerColleague } from './harness/pairing.js';
 import { postPush } from './harness/push-gateway.js';
 import type { ServiceEnv } from './harness/service-process.js';
 import { waitUntil } from './harness/wait.js';
@@ -125,6 +125,27 @@ describe('activity notification failures', () => {
 			async () => (await fetchActivityNotificationCount(service.metricsUrl, 'sent')) === 1,
 			"the other Teams colleague's activity notification to be sent"
 		);
+	});
+
+	// A pusher the service never paired, as one left by a pairing it no longer holds: the homeserver
+	// drops a pusher whose pushkey the push gateway rejects (spec #188, Synapse v1.160.0).
+	it('rejects the pushkey of a pusher it never paired, and the homeserver drops that pusher', async () => {
+		const service = await startService();
+		const { logGuard } = services();
+		const chat = await openChat();
+		const pushkey = logGuard.makeCanary();
+		await chat.colleague.setHttpPusher(PUSHER_APP_ID, pushkey, service.pushGatewayUrl);
+		expect(await chat.colleague.fetchPushers()).toHaveLength(1);
+
+		await chat.writer.sendText(chat.roomId, logGuard.makeCanary());
+
+		await waitUntil(
+			async () => (await chat.colleague.fetchPushers()).length === 0,
+			'the homeserver to drop the pusher'
+		);
+		expect(await fetchPushCount(service.metricsUrl, 'rejected_pushkey')).toBe(1);
+		expect(await fetchPushCount(service.metricsUrl, 'stored')).toBe(0);
+		expect(await service.simulator.listActivityNotifications()).toEqual([]);
 	});
 
 	// Signing out deletes the session's device, and the homeserver its pushers with it (spec #188,
