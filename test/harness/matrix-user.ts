@@ -248,6 +248,11 @@ export class TestMatrixUser {
 		return user;
 	}
 
+	// Signs the session out, as a client does, which deletes its device on the homeserver.
+	async logOut(): Promise<void> {
+		await this.#request('POST', '/logout', {});
+	}
+
 	async createDirectChat(inviteeUserId: string): Promise<string> {
 		const room = createdRoom.parse(
 			await this.#request('POST', '/createRoom', {

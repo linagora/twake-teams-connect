@@ -126,4 +126,29 @@ describe('activity notification failures', () => {
 			"the other Teams colleague's activity notification to be sent"
 		);
 	});
+
+	// Signing out deletes the session's device, and the homeserver its pushers with it (spec #188,
+	// Synapse v1.160.0).
+	it('loses the pusher of a session that signs out, and gives its Teams colleague no more activity notifications through it', async () => {
+		const service = await startService();
+		const { logGuard } = services();
+		const chat = await openChat();
+		const otherSession = await chat.colleague.logInAgain();
+		await pairSession(service, chat.colleague, chat.teamsUserId, logGuard);
+		await chat.writer.sendText(chat.roomId, logGuard.makeCanary());
+		await waitUntil(
+			async () => (await fetchActivityNotificationCount(service.metricsUrl, 'sent')) === 1,
+			'the activity notification through the pusher to be sent'
+		);
+		expect(await otherSession.fetchPushers()).toHaveLength(1);
+
+		await chat.colleague.logOut();
+
+		expect(await otherSession.fetchPushers()).toEqual([]);
+		await chat.writer.sendText(chat.roomId, logGuard.makeCanary());
+		await sleep(SETTLING_MS);
+		expect(await fetchPushCount(service.metricsUrl, 'stored')).toBe(1);
+		expect(await fetchPushCount(service.metricsUrl, 'rejected_pushkey')).toBe(0);
+		expect(await service.simulator.listActivityNotifications()).toHaveLength(1);
+	});
 });
