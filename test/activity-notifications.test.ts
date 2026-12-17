@@ -628,6 +628,35 @@ describe('activity notifications', () => {
 		]);
 	});
 
+	// A Teams colleague who opens the tab in Teams on the web and in the Teams desktop app holds two
+	// sessions, each paired, and the homeserver pushes each event to the pushers of both (#195).
+	it('gives a Teams colleague paired from two sessions one activity notification for each event, and counts the other push of each as a duplicate', async () => {
+		const service = await startService();
+		const { logGuard } = services();
+		const chat = await openDirectChat();
+		const otherSession = await chat.colleague.logInAgain();
+		await pairSession(service, chat.colleague, chat.teamsUserId, logGuard);
+		await pairSession(service, otherSession, chat.teamsUserId, logGuard);
+
+		await chat.writer.sendText(chat.roomId, logGuard.makeCanary());
+		await chat.writer.sendText(chat.roomId, logGuard.makeCanary());
+
+		await waitUntil(
+			async () => (await fetchPushCount(service.metricsUrl, 'duplicate')) === 2,
+			'the other push of each message to be counted as a duplicate'
+		);
+		await sleep(SETTLING_MS);
+		expect(await fetchPushCount(service.metricsUrl, 'stored')).toBe(2);
+		expect(await fetchActivityNotificationCount(service.metricsUrl, 'sent')).toBe(2);
+		const received = await service.simulator.listActivityNotifications();
+		const seen = makeSeenNewMessage({
+			teamsUserId: chat.teamsUserId,
+			senderName: chat.writerName,
+			roomId: chat.roomId
+		});
+		expect(received.map(readActivityNotification)).toEqual([seen, seen]);
+	});
+
 	// The homeserver pushes again what got no 2xx answer (Synapse v1.160.0, read 2026-12-17).
 	it('answers 503 alone to a push it cannot store while its database is down, counts it failed, and stores it once pushed again', async () => {
 		const adminUrl = inject('postgresAdminUrl');
