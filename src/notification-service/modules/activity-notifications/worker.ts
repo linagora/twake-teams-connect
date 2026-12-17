@@ -13,6 +13,7 @@ import { makeMatrixCorrelationId } from '../../../modules/bridging/correlation.j
 import type { AdapterFailure, AdapterResult } from '../../../product/port.js';
 import type { TeamsAppTab } from '../../config.js';
 import type { TeamsAppAdapter } from '../../product/port.js';
+import { pairings } from '../pairing/schema.js';
 import { makeActivityNotificationRequest } from './request.js';
 import {
 	activityNotifications,
@@ -112,16 +113,28 @@ async function sendActivityNotification(
 			});
 			const sent = await deps.adapter.sendActivityNotification(teamsUserId, request);
 			const settlement = computeSettlement(sent);
-			await deps.database.db
-				.update(activityNotifications)
-				.set({ outcome: settlement.outcome, roomId: null, senderName: null })
-				.where(eq(activityNotifications.id, due.id));
+			const endedPairings = await deps.database.db.transaction(async (tx) => {
+				await tx
+					.update(activityNotifications)
+					.set({ outcome: settlement.outcome, roomId: null, senderName: null })
+					.where(eq(activityNotifications.id, due.id));
+				// A Teams user Microsoft no longer knows gets nothing more: the homeserver drops the
+				// pushers of their pairings once the push gateway rejects their pushkeys (spec #188).
+				if (settlement.failure !== 'NOT_FOUND') return [];
+				return tx
+					.delete(pairings)
+					.where(eq(pairings.teamsUserId, teamsUserId))
+					.returning({ id: pairings.id });
+			});
 			deps.outcomes.inc({ outcome: settlement.outcome });
 			const ids = { eventId, roomId, pairingId };
 			if (settlement.outcome === 'sent') deps.logger.info(ids, 'activity notification sent');
 			if (settlement.outcome === 'failed') {
 				deps.logger.warn({ ...ids, failure: settlement.failure }, 'activity notification failed');
 			}
+			endedPairings.forEach(({ id }) => {
+				deps.logger.warn({ pairingId: id }, 'pairing ended');
+			});
 			return settlement;
 		}
 	);

@@ -26,7 +26,12 @@ const tokenLifetime = z.object({ seconds: z.number().int().positive() });
 const delay = z.object({ ms: z.number().int().nonnegative() });
 const scriptedFaults = z.object({
 	faults: z
-		.array(z.discriminatedUnion('kind', [z.object({ kind: z.literal('forbidden') })]))
+		.array(
+			z.discriminatedUnion('kind', [
+				z.object({ kind: z.literal('forbidden') }),
+				z.object({ kind: z.literal('not_found') })
+			])
+		)
 		.min(1)
 		.max(100)
 });
@@ -68,7 +73,7 @@ export interface ReceivedActivityNotification {
 }
 
 // What may befall an activity notification on its way to Microsoft, as Graph answers it: a 403, for
-// a Teams user for whom the Teams app is not installed.
+// a Teams user for whom the Teams app is not installed; a 404, for one Microsoft no longer knows.
 export type ActivityNotificationFault = z.infer<typeof scriptedFaults>['faults'][number];
 
 // Microsoft as the simulator plays it for the Teams app, in memory: its token endpoint grants the
@@ -271,6 +276,8 @@ function makeFaultFailure(fault: ActivityNotificationFault): CallFailure {
 	switch (fault.kind) {
 		case 'forbidden':
 			return { kind: 'answered', status: 403, ...answer };
+		case 'not_found':
+			return { kind: 'answered', status: 404, ...answer };
 	}
 }
 

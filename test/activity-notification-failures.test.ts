@@ -1,8 +1,13 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 import { describe, expect, it } from 'vitest';
 
-import { makeMessagePush, makeNewMessage } from './harness/activity-notifications.js';
-import { fetchActivityNotificationCount } from './harness/metrics.js';
+import {
+	makeMessagePush,
+	makeNewMessage,
+	openDirectChat,
+	type DirectChat
+} from './harness/activity-notifications.js';
+import { fetchActivityNotificationCount, fetchPushCount } from './harness/metrics.js';
 import {
 	listLogLines,
 	startReadyService,
@@ -17,6 +22,9 @@ import { waitUntil } from './harness/wait.js';
 
 // Longer than a poll of the send worker, for an activity notification that would go again to show.
 const SETTLING_MS = 3_000;
+// Long enough for the homeserver to push an event to each of its pushers while Microsoft holds its
+// answer back.
+const ANSWER_DELAY_MS = 5_000;
 
 // What the service does when Microsoft refuses or fails an activity notification, and when a
 // pairing leads nowhere (#196): the simulator plays Graph's answers, and Matrix clients the Teams
@@ -27,6 +35,8 @@ describe('activity notification failures', () => {
 
 	const startService = async (overrides: ServiceEnv = {}): Promise<RunningNotificationService> =>
 		startReadyService(services(), homeserver(), overrides);
+
+	const openChat = (): Promise<DirectChat> => openDirectChat(homeserver(), services().logGuard);
 
 	// Graph refuses an activity notification with 403 to a Teams user for whom the Teams app is not
 	// installed, which only the tenant admin mends (spec #188). Once they install it, the pairing
@@ -64,5 +74,56 @@ describe('activity notification failures', () => {
 			'the next activity notification to be sent'
 		);
 		expect(await service.simulator.listActivityNotifications()).toHaveLength(1);
+	});
+
+	// Graph answers 404 for a Teams user it no longer knows: the service ends each of their pairings,
+	// rejects their pushkeys from then on, and the homeserver drops the pushers it rejects (spec
+	// #188, Synapse v1.160.0). Another Teams colleague's pairing serves on.
+	it('ends every pairing of a Teams colleague Microsoft no longer knows, and theirs alone; it rejects their pushkeys afterwards, and the homeserver drops their pushers', async () => {
+		const service = await startService();
+		const { logGuard } = services();
+		const chat = await openChat();
+		const otherSession = await chat.colleague.logInAgain();
+		await pairSession(service, chat.colleague, chat.teamsUserId, logGuard);
+		await pairSession(service, otherSession, chat.teamsUserId, logGuard);
+		const other = await registerColleague(homeserver(), logGuard);
+		const otherPushkey = await pairSession(service, other.session, other.teamsUserId, logGuard);
+		await service.simulator.scriptFaults([{ kind: 'not_found' }]);
+		// Microsoft answers once the homeserver pushed the text to both pushers.
+		await service.simulator.setDelay(ANSWER_DELAY_MS);
+
+		await chat.writer.sendText(chat.roomId, logGuard.makeCanary());
+		await waitUntil(
+			async () => (await fetchPushCount(service.metricsUrl, 'duplicate')) === 1,
+			'the homeserver to push the text to both pushers'
+		);
+		await waitUntil(
+			async () => (await fetchActivityNotificationCount(service.metricsUrl, 'failed')) === 1,
+			'the activity notification to be counted as failed'
+		);
+		await chat.writer.sendText(chat.roomId, logGuard.makeCanary());
+
+		await waitUntil(
+			async () => (await chat.colleague.fetchPushers()).length === 0,
+			'the homeserver to drop the pushers'
+		);
+		expect(await fetchPushCount(service.metricsUrl, 'rejected_pushkey')).toBe(2);
+		expect(await fetchPushCount(service.metricsUrl, 'stored')).toBe(1);
+		// The pairings were made in order: the Teams colleague's two sessions, then the other's.
+		const madeIds = listLogLines(service, 'pairing made').map((line) => line['pairingId']);
+		const endedIds = listLogLines(service, 'pairing ended').map((line) => line['pairingId']);
+		expect(madeIds).toHaveLength(3);
+		expect(new Set(endedIds)).toEqual(new Set(madeIds.slice(0, 2)));
+		expect(endedIds).toHaveLength(2);
+		expect(await service.simulator.listActivityNotifications()).toEqual([]);
+
+		await service.simulator.setDelay(0);
+		const answer = await postPush(service, makeMessagePush(otherPushkey, makeNewMessage(logGuard)));
+
+		expect(answer).toEqual({ status: 200, body: { rejected: [] } });
+		await waitUntil(
+			async () => (await fetchActivityNotificationCount(service.metricsUrl, 'sent')) === 1,
+			"the other Teams colleague's activity notification to be sent"
+		);
 	});
 });
