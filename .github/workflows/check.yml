@@ -23,3 +23,27 @@ jobs:
       - run: npm audit --omit=dev
       - run: npm audit --audit-level=high
       - run: npm run check
+
+  # The partner tenant admin's script runs on PowerShell, not on the bridge's Node. The runner's
+  # image brings PowerShell 7.6, Pester 5.9, PSScriptAnalyzer 1.25 and Microsoft Graph PowerShell
+  # 2.41 (https://github.com/actions/runner-images/blob/main/images/ubuntu/Ubuntu2404-Readme.md,
+  # read 2026-12-17).
+  scripts:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+      - name: Lint
+        run: |
+          $found = Invoke-ScriptAnalyzer -Path scripts -Recurse -Severity Warning, Error
+          $found | Format-List RuleName, ScriptName, Line, Message
+          if ($found) { exit 1 }
+      - name: Test
+        run: |
+          $configuration = New-PesterConfiguration
+          $configuration.Run.Path = 'scripts'
+          $configuration.Run.Exit = $true
+          $configuration.Output.Verbosity = 'Detailed'
+          Invoke-Pester -Configuration $configuration
