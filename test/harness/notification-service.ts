@@ -1,8 +1,10 @@
 import { randomUUID } from 'node:crypto';
-import { afterEach, beforeEach, expect, inject } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, expect, inject } from 'vitest';
 import { z } from 'zod';
 
-import { LogGuard, type CapturedOutput } from './log-guard.js';
+import type { TeamsTokenRequest } from '../../src/notification-service/product/simulator.js';
+import { LogGuard, parseLogLines, type CapturedOutput, type LogLine } from './log-guard.js';
+import { TestMatrixUser } from './matrix-user.js';
 import { createDatabase } from './postgres.js';
 import {
 	findFreePort,
@@ -10,6 +12,13 @@ import {
 	type ServiceEnv,
 	type ServiceProcess
 } from './service-process.js';
+import { HOST_FROM_CONTAINERS, SERVER_NAME, startSynapse, type Synapse } from './synapse.js';
+
+// The Twake Chat web client's origin in the tests, the only one the pairing route answers.
+export const TWAKE_CHAT_ORIGIN = 'https://chat.twake.test';
+
+// A service started apart took up to 20 seconds to turn ready on a loaded machine.
+export const SERVICE_START_WAIT = { timeoutMs: 60_000 };
 
 const invalidEnvironmentLine = z.object({
 	level: z.literal('fatal'),
@@ -18,6 +27,7 @@ const invalidEnvironmentLine = z.object({
 const issuedTokens = z.object({
 	tokens: z.array(z.object({ tenantId: z.string(), token: z.string() }))
 });
+const issuedTeamsToken = z.object({ token: z.string() });
 
 export interface InvalidSetting {
 	readonly key: string;
@@ -27,12 +37,25 @@ export interface InvalidSetting {
 // An app-only token the simulator issued, and the tenant at whose authority it was asked.
 export type IssuedToken = z.infer<typeof issuedTokens>['tokens'][number];
 
+// A Teams single sign-on token as the simulator signs one, for the Teams user, by default valid in
+// every way: v2.0, issued in the home tenant for the Teams app's Microsoft Entra app, unexpired,
+// with the scope the tab asks for, and signed with Microsoft's key. Each option spoils one check.
+export type TeamsTokenOptions = TeamsTokenRequest;
+
 export interface RunningNotificationService {
 	readonly process: ServiceProcess;
 	readonly httpUrl: string;
 	readonly metricsUrl: string;
 	readonly simulatorUrl: string;
+	// The URL the homeserver calls the service's push gateway at, as the service gives it.
+	readonly pushGatewayUrl: string;
 	readonly simulator: TeamsAppSimulatorControl;
+}
+
+// A disposable homeserver for a test file, without the bridge.
+export interface TestHomeserver {
+	readonly url: string;
+	registerUser(name: string): Promise<TestMatrixUser>;
 }
 
 // The notification services a test starts, which it stops after the test: each must end with exit
@@ -76,6 +99,10 @@ export function useNotificationServices(): () => NotificationServices {
 					HOME_TENANT_ID: randomUUID(),
 					MICROSOFT_CLIENT_ID: randomUUID(),
 					MICROSOFT_CLIENT_SECRET: logGuard.makeCanary(),
+					// A test that pairs names its file's homeserver; no other calls it.
+					HOMESERVER_URL: 'http://homeserver.invalid',
+					HOMESERVER_NAME: SERVER_NAME,
+					TWAKE_CHAT_URL: `${TWAKE_CHAT_ORIGIN}/`,
 					HTTP_HOST: '127.0.0.1',
 					LOG_LEVEL: 'debug',
 					...overrides
@@ -98,13 +125,57 @@ export function useNotificationServices(): () => NotificationServices {
 	};
 }
 
+// Starts a disposable homeserver for the test file, and removes it after the file.
+export function useHomeserver(): () => TestHomeserver {
+	let synapse: Synapse | null = null;
+	beforeAll(async () => {
+		synapse = await startSynapse({
+			main: makeIdleRegistration('idle-main'),
+			doublePuppet: makeIdleRegistration('idle-double-puppet')
+		});
+	});
+	afterAll(async () => {
+		await synapse?.remove();
+	});
+	return () => {
+		if (synapse === null) throw new Error('The homeserver did not start');
+		const { url } = synapse;
+		return { url, registerUser: (name) => TestMatrixUser.register(url, name) };
+	};
+}
+
+// The service's log lines with this message.
+export function listLogLines(service: RunningNotificationService, message: string): LogLine[] {
+	return parseLogLines(service.process).filter((line) => line['msg'] === message);
+}
+
+// dev/synapse/homeserver.yaml names two registrations; one whose URL is null gets no transaction.
+function makeIdleRegistration(id: string): string {
+	return [
+		`id: ${id}`,
+		'url: null',
+		`as_token: ${randomUUID()}`,
+		`hs_token: ${randomUUID()}`,
+		`sender_localpart: ${id}`,
+		'namespaces:',
+		'  users: []',
+		'  aliases: []',
+		'  rooms: []',
+		''
+	].join('\n');
+}
+
 async function startNotificationService(env: ServiceEnv): Promise<RunningNotificationService> {
 	const ports = { http: await findFreePort(), metrics: await findFreePort() };
 	const simulatorPort = await findFreePort();
 	const simulatorUrl = `http://127.0.0.1:${simulatorPort}`;
+	const pushGatewayUrl =
+		env['PUSH_GATEWAY_URL'] ??
+		`http://${HOST_FROM_CONTAINERS}:${ports.http}/_matrix/push/v1/notify`;
 	return {
 		process: startNotificationServiceProcess({
 			...env,
+			PUSH_GATEWAY_URL: pushGatewayUrl,
 			HTTP_PORT: String(ports.http),
 			METRICS_PORT: String(ports.metrics),
 			SIMULATOR_PORT: String(simulatorPort)
@@ -112,6 +183,7 @@ async function startNotificationService(env: ServiceEnv): Promise<RunningNotific
 		httpUrl: `http://127.0.0.1:${ports.http}`,
 		metricsUrl: `http://127.0.0.1:${ports.metrics}`,
 		simulatorUrl,
+		pushGatewayUrl,
 		simulator: new TeamsAppSimulatorControl(simulatorUrl)
 	};
 }
@@ -143,6 +215,17 @@ export class TeamsAppSimulatorControl {
 		const response = await fetch(`${this.#url}/_control/tokens`);
 		if (!response.ok) throw new Error(`GET /_control/tokens answered ${response.status}`);
 		return issuedTokens.parse(await response.json()).tokens;
+	}
+
+	// A single sign-on token, as Teams gets one for the tab of the Teams user.
+	async issueTeamsToken(options: TeamsTokenOptions): Promise<string> {
+		const response = await fetch(`${this.#url}/_control/teams-tokens`, {
+			method: 'POST',
+			headers: { 'content-type': 'application/json' },
+			body: JSON.stringify(options)
+		});
+		if (!response.ok) throw new Error(`POST /_control/teams-tokens answered ${response.status}`);
+		return issuedTeamsToken.parse(await response.json()).token;
 	}
 
 	async #send(method: string, path: string, body: object): Promise<void> {

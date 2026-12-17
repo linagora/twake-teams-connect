@@ -164,6 +164,8 @@ export class TestMatrixUser {
 	// For a user of the application service: the token is the application service's, and each
 	// request names the user it acts as.
 	readonly #actsAs: boolean;
+	// The password of a user the test registered, with which it signs in again.
+	#password: string | null = null;
 	// Where the last sync ended, and the invites the syncs showed so far.
 	#syncToken: string | null = null;
 	readonly #invites = new Map<string, Invite>();
@@ -209,18 +211,37 @@ export class TestMatrixUser {
 	}
 
 	static async registerAs(homeserverUrl: string, localpart: string): Promise<TestMatrixUser> {
+		const password = randomUUID();
 		const response = await fetch(`${homeserverUrl}/_matrix/client/v3/register`, {
 			method: 'POST',
 			headers: { 'content-type': 'application/json' },
-			body: JSON.stringify({
-				username: localpart,
-				password: randomUUID(),
-				auth: { type: 'm.login.dummy' }
-			})
+			body: JSON.stringify({ username: localpart, password, auth: { type: 'm.login.dummy' } })
 		});
 		if (!response.ok) throw new Error(`Registration failed with ${response.status}`);
 		const account = registered.parse(await response.json());
-		return new TestMatrixUser(homeserverUrl, account.user_id, account.access_token);
+		const user = new TestMatrixUser(homeserverUrl, account.user_id, account.access_token);
+		user.#password = password;
+		return user;
+	}
+
+	// Another session of the user, as when they sign in on a second device: its own access token,
+	// for a device of its own.
+	async logInAgain(): Promise<TestMatrixUser> {
+		if (this.#password === null) throw new Error('The test did not register this user');
+		const response = await fetch(`${this.#homeserverUrl}/_matrix/client/v3/login`, {
+			method: 'POST',
+			headers: { 'content-type': 'application/json' },
+			body: JSON.stringify({
+				type: 'm.login.password',
+				identifier: { type: 'm.id.user', user: this.userId },
+				password: this.#password
+			})
+		});
+		if (!response.ok) throw new Error(`Login failed with ${response.status}`);
+		const session = registered.parse(await response.json());
+		const user = new TestMatrixUser(this.#homeserverUrl, session.user_id, session.access_token);
+		user.#password = this.#password;
+		return user;
 	}
 
 	async createDirectChat(inviteeUserId: string): Promise<string> {

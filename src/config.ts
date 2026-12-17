@@ -14,7 +14,7 @@ export function setting<T extends z.ZodType>(schema: T): z.ZodPreprocess<T> {
 	return z.preprocess((value) => (value === '' ? undefined : value), schema);
 }
 
-const httpUrl = z.url({ protocol: /^https?$/, error: 'Not an http(s) URL' });
+export const httpUrl = z.url({ protocol: /^https?$/, error: 'Not an http(s) URL' });
 const token = z.string().min(32, 'Shorter than 32 characters');
 const localpart = z.string().regex(/^[a-z0-9._=\-/]+$/, 'Not a Matrix localpart');
 export const port = z.coerce.number().int().min(1).max(65535);
@@ -105,8 +105,16 @@ const directorySchema = z
 		return { tenants: { home: TENANTS.home, partners: TENANTS.partners }, allowlist };
 	});
 
-const registrationShape = {
+// Twake Chat as every service of the repository reaches it: the sponsor's homeserver, the server
+// name in its users' ids, and its web client.
+export const twakeChatShape = {
+	HOMESERVER_URL: setting(httpUrl),
 	HOMESERVER_NAME: setting(z.string()),
+	TWAKE_CHAT_URL: setting(httpUrl)
+};
+
+const registrationShape = {
+	HOMESERVER_NAME: twakeChatShape.HOMESERVER_NAME,
 	APPSERVICE_ID: setting(z.string()),
 	APPSERVICE_URL: setting(httpUrl),
 	APPSERVICE_AS_TOKEN: setting(token),
@@ -139,7 +147,8 @@ export const serviceShape = {
 	LOG_LEVEL: setting(z.enum(LOG_LEVELS).default('info')),
 	SHUTDOWN_DEADLINE_MS: setting(z.coerce.number().int().positive().default(10_000)),
 	TEAMS_ADAPTER: setting(z.enum(TEAMS_ADAPTERS, 'Neither simulator nor graph')),
-	MICROSOFT_CLIENT_ID: setting(z.guid('Not a client id')),
+	// In lowercase, as Microsoft gives app ids, so that a token's audience matches it.
+	MICROSOFT_CLIENT_ID: setting(z.guid('Not a client id').transform((id) => id.toLowerCase())),
 	MICROSOFT_CLIENT_SECRET: setting(z.string()),
 	SIMULATOR_PORT: setting(port.default(8090))
 };
@@ -165,10 +174,9 @@ const bridgeSchema = z
 	.object({
 		...registrationShape,
 		...serviceShape,
+		...twakeChatShape,
 		DOUBLE_PUPPET_AS_TOKEN: doublePuppetShape.DOUBLE_PUPPET_AS_TOKEN,
-		HOMESERVER_URL: setting(httpUrl),
 		PUBLIC_URL: setting(httpUrl),
-		TWAKE_CHAT_URL: setting(httpUrl),
 		TOKEN_ENCRYPTION_KEY: setting(encryptionKey),
 		SIGN_IN_TIMEOUT_SECONDS: setting(z.coerce.number().int().min(1).max(900).default(600)),
 		// Seven days by default (ADR 0008). The Teams message names the day the URL expires without

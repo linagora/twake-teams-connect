@@ -1,18 +1,45 @@
-import { randomBytes } from 'node:crypto';
+import { generateKeyPairSync, randomBytes, randomUUID, type KeyObject } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
+import { SignJWT, type JSONWebKeySet, type JWK } from 'jose';
 import { z } from 'zod';
 
 import type { MicrosoftClient } from '../../config.js';
 import { makeServer } from '../../infra/http.js';
+import type { Logger } from '../../infra/logger.js';
+import { AUTHORITY_URL } from '../../product/graph/client.js';
 import { checkAppToken, makeAppTokenSource } from './app-token.js';
 import type { TeamsAppAdapter } from './port.js';
+import { makeSigningKeys } from './signing-keys.js';
+import { TEAMS_TOKEN_SCOPE, verifyTeamsToken } from './teams-token.js';
 
 // About as long as Microsoft's app-only tokens last.
 const DEFAULT_TOKEN_LIFETIME_SECONDS = 3_600;
+// How long a single sign-on token lasts unless a test asks otherwise.
+const TEAMS_TOKEN_LIFETIME_SECONDS = 3_600;
 
 const health = z.object({ healthy: z.boolean() });
 const clientRejected = z.object({ rejected: z.boolean() });
 const tokenLifetime = z.object({ seconds: z.number().int().positive() });
+const teamsTokenRequest = z.object({
+	teamsUserId: z.guid(),
+	tenantId: z.guid().optional(),
+	audience: z.string().optional(),
+	expiresInSeconds: z.number().int().optional(),
+	scope: z.string().optional(),
+	version: z.enum(['1.0', '2.0']).optional(),
+	signedBy: z.enum(['microsoft', 'stranger']).optional()
+});
+
+// A Teams single sign-on token to issue: by default valid in every way, and each option spoils
+// one check, as tests ask.
+export type TeamsTokenRequest = z.infer<typeof teamsTokenRequest>;
+
+// A key pair Microsoft signs tokens with, and the public half its key set publishes.
+interface SigningKey {
+	readonly kid: string;
+	readonly privateKey: KeyObject;
+	readonly publicJwk: JWK;
+}
 
 export type ClientCredentialsGrant =
 	| { readonly ok: true; readonly accessToken: string; readonly lifetimeSeconds: number }
@@ -27,19 +54,31 @@ export interface IssuedToken {
 // Microsoft as the simulator plays it for the Teams app, in memory: its token endpoint grants the
 // Teams app's Microsoft Entra app an app-only token, unless a test made it reject the app's
 // credentials, as when the client secret expired, or made Microsoft stop answering for a while.
+// It signs the single sign-on tokens Teams gets for the tab, with a key of its key set, which its
+// control surface serves as Microsoft serves a tenant's.
 export class SimulatedMicrosoftForTeamsApp {
 	readonly #app: MicrosoftClient;
+	readonly #homeTenantId: string;
 	readonly #issuedTokens: IssuedToken[] = [];
+	readonly #signingKey = makeSigningKey();
+	// A key Microsoft never published, for tokens that only look signed.
+	readonly #strangerKey = makeSigningKey();
 	#isHealthy = true;
 	#isClientRejected = false;
 	#tokenLifetimeSeconds = DEFAULT_TOKEN_LIFETIME_SECONDS;
 
-	constructor(app: MicrosoftClient) {
+	constructor(app: MicrosoftClient, homeTenantId: string) {
 		this.#app = app;
+		this.#homeTenantId = homeTenantId;
 	}
 
 	get isHealthy(): boolean {
 		return this.#isHealthy;
+	}
+
+	// The keys Microsoft publishes, which prove its tokens.
+	get signingKeys(): JSONWebKeySet {
+		return { keys: [this.#signingKey.publicJwk] };
 	}
 
 	setHealthy(isHealthy: boolean): void {
@@ -67,18 +106,70 @@ export class SimulatedMicrosoftForTeamsApp {
 		this.#issuedTokens.push({ tenantId, token: accessToken });
 		return { ok: true, accessToken, lifetimeSeconds: this.#tokenLifetimeSeconds };
 	}
+
+	// A single sign-on token as Teams gets one for the tab, with the claims of Microsoft's example of
+	// a decoded token (Add code to enable SSO in your tab app, updated 2026-07-13, read 2026-12-16).
+	// It is issued an hour before it ends, which the request may set.
+	async issueTeamsToken(request: TeamsTokenRequest): Promise<string> {
+		const tenantId = request.tenantId ?? this.#homeTenantId;
+		const version = request.version ?? '2.0';
+		const expiresAt =
+			Math.floor(Date.now() / 1_000) + (request.expiresInSeconds ?? TEAMS_TOKEN_LIFETIME_SECONDS);
+		const issuedAt = expiresAt - TEAMS_TOKEN_LIFETIME_SECONDS;
+		// Entra gives app ids in lowercase, as it gave the tab prototype's on 2026-12-15, whatever
+		// the case of the service's setting.
+		const clientId = this.#app.clientId.toLowerCase();
+		const claims = {
+			aud: request.audience ?? (version === '2.0' ? clientId : `api://chat.twake.test/${clientId}`),
+			iss:
+				version === '2.0'
+					? `${AUTHORITY_URL}/${tenantId}/v2.0`
+					: `https://sts.windows.net/${tenantId}/`,
+			iat: issuedAt,
+			nbf: issuedAt,
+			exp: expiresAt,
+			name: 'Teams colleague',
+			oid: request.teamsUserId,
+			preferred_username: 'colleague@contoso.example',
+			scp: request.scope ?? TEAMS_TOKEN_SCOPE,
+			sub: randomBytes(32).toString('base64url'),
+			tid: tenantId,
+			ver: version
+		};
+		const key = request.signedBy === 'stranger' ? this.#strangerKey : this.#signingKey;
+		return new SignJWT(claims)
+			.setProtectedHeader({ alg: 'RS256', typ: 'JWT', kid: this.#signingKey.kid })
+			.sign(key.privateKey);
+	}
+}
+
+// Microsoft's published keys carry no alg, as the test tenant's key set showed on 2026-12-16.
+function makeSigningKey(): SigningKey {
+	const kid = randomUUID();
+	const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2_048 });
+	return {
+		kid,
+		privateKey,
+		publicJwk: { ...publicKey.export({ format: 'jwk' }), kid, use: 'sig' }
+	};
 }
 
 export interface TeamsAppSimulatorAdapterDeps {
 	readonly microsoft: SimulatedMicrosoftForTeamsApp;
 	readonly client: MicrosoftClient;
 	readonly homeTenantId: string;
+	// The simulator's key set on its control surface, which the adapter reads as the Graph adapter
+	// reads Microsoft's, so that tests go through the same reads and their failures.
+	readonly signingKeysUrl: URL;
+	readonly logger: Logger;
 }
 
 export function makeTeamsAppSimulatorAdapter({
 	microsoft,
 	client,
-	homeTenantId
+	homeTenantId,
+	signingKeysUrl,
+	logger
 }: TeamsAppSimulatorAdapterDeps): TeamsAppAdapter {
 	const fetchAppToken = makeAppTokenSource(async () => {
 		if (!microsoft.isHealthy) return { ok: false, failure: 'TRANSIENT' };
@@ -87,7 +178,17 @@ export function makeTeamsAppSimulatorAdapter({
 		const { accessToken, lifetimeSeconds } = granted;
 		return { ok: true, value: { accessToken, lifetimeMs: lifetimeSeconds * 1_000 } };
 	});
-	return { checkHealth: () => checkAppToken(fetchAppToken) };
+	const keys = makeSigningKeys(signingKeysUrl, logger);
+	return {
+		checkHealth: () => checkAppToken(fetchAppToken),
+		verifyTeamsToken: (token) =>
+			verifyTeamsToken(token, keys, { homeTenantId, clientId: client.clientId })
+	};
+}
+
+// Where the simulator serves a tenant's key set, at the path of Microsoft's jwks_uri.
+export function makeSimulatorSigningKeysUrl(controlSurfaceUrl: string, tenantId: string): URL {
+	return new URL(`/${tenantId}/discovery/v2.0/keys`, controlSurfaceUrl);
 }
 
 // The simulator's control surface, on a port of its own, through which tests play Microsoft.
@@ -114,5 +215,15 @@ export function makeTeamsAppSimulatorServer(
 		return reply.code(204).send();
 	});
 	app.get('/_control/tokens', async () => ({ tokens: microsoft.listIssuedTokens() }));
+	app.post('/_control/teams-tokens', async (request, reply) => {
+		const parsed = teamsTokenRequest.safeParse(request.body);
+		if (!parsed.success) return reply.code(400).send({ error: 'Expected teamsUserId' });
+		return { token: await microsoft.issueTeamsToken(parsed.data) };
+	});
+	// Microsoft's jwks_uri, for any tenant; a Microsoft that stopped answering answers an error.
+	app.get('/:tenantId/discovery/v2.0/keys', async (_request, reply) => {
+		if (!microsoft.isHealthy) return reply.code(503).send();
+		return microsoft.signingKeys;
+	});
 	return app;
 }

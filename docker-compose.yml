@@ -118,6 +118,10 @@ services:
       HOME_TENANT_ID: 11111111-1111-1111-1111-111111111111
       MICROSOFT_CLIENT_ID: 00000000-0000-0000-0000-000000000002
       MICROSOFT_CLIENT_SECRET: development-only-teams-app-secret
+      HOMESERVER_URL: http://synapse:8008
+      HOMESERVER_NAME: localhost
+      TWAKE_CHAT_URL: https://chat.example
+      PUSH_GATEWAY_URL: http://notification-service:8080/_matrix/push/v1/notify
     depends_on:
       postgres:
         condition: service_healthy

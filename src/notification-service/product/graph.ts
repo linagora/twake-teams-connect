@@ -2,10 +2,12 @@ import { z } from 'zod';
 
 import type { MicrosoftClient } from '../../config.js';
 import type { Logger } from '../../infra/logger.js';
-import { fetchTokenAnswer } from '../../product/graph/client.js';
+import { AUTHORITY_URL, fetchTokenAnswer } from '../../product/graph/client.js';
 import { toTokenFailure } from '../../product/graph/protocol.js';
 import { checkAppToken, makeAppTokenSource, type AppToken } from './app-token.js';
 import type { TeamsAppAdapter } from './port.js';
+import { makeSigningKeys } from './signing-keys.js';
+import { verifyTeamsToken } from './teams-token.js';
 
 // The client credentials flow asks for "the resource identifier ... suffixed with .default", for
 // Microsoft Graph https://graph.microsoft.com/.default, and Microsoft answers with the token and
@@ -40,5 +42,17 @@ export function makeTeamsAppGraphAdapter(deps: TeamsAppGraphDeps): TeamsAppAdapt
 		);
 		return answer.ok ? answer : toTokenFailure(answer.failure);
 	});
-	return { checkHealth: () => checkAppToken(fetchAppToken) };
+	// The home tenant's jwks_uri, as its OpenID configuration gave it on 2026-12-16.
+	const keys = makeSigningKeys(
+		new URL(`${AUTHORITY_URL}/${deps.homeTenantId}/discovery/v2.0/keys`),
+		deps.logger
+	);
+	return {
+		checkHealth: () => checkAppToken(fetchAppToken),
+		verifyTeamsToken: (token) =>
+			verifyTeamsToken(token, keys, {
+				homeTenantId: deps.homeTenantId,
+				clientId: deps.client.clientId
+			})
+	};
 }

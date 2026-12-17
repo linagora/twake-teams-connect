@@ -6,12 +6,15 @@ import { summarizeError } from '../infra/errors.js';
 import { makeHttpServer, makeReadinessCheck } from '../infra/http.js';
 import { installShutdown, type ShutdownStep } from '../infra/lifecycle.js';
 import { makeLogger, NOTIFICATION_SERVICE_NAME, type Logger } from '../infra/logger.js';
-import { makeMetricsServer, makeRegistry } from '../infra/metrics.js';
+import { makeMetricsServer } from '../infra/metrics.js';
 import { loadNotificationServiceConfig, type NotificationServiceConfig } from './config.js';
 import { makeTeamsAppHealthCheck } from './health.js';
+import { makeNotificationServiceMetrics } from './metrics.js';
+import { registerPairingRoute } from './modules/pairing/route.js';
 import { makeTeamsAppGraphAdapter } from './product/graph.js';
 import type { TeamsAppAdapter } from './product/port.js';
 import {
+	makeSimulatorSigningKeysUrl,
 	makeTeamsAppSimulatorAdapter,
 	makeTeamsAppSimulatorServer,
 	SimulatedMicrosoftForTeamsApp
@@ -30,7 +33,7 @@ const MIGRATION_HISTORY: MigrationHistory = {
 async function start(config: NotificationServiceConfig, logger: Logger): Promise<void> {
 	const database = connectDatabase(config.databaseUrl);
 	await migrateUnderLock(database, MIGRATION_HISTORY);
-	const registry = makeRegistry();
+	const metrics = makeNotificationServiceMetrics();
 	const product = makeProductSide(config, logger);
 
 	let shuttingDown = false;
@@ -46,7 +49,16 @@ async function start(config: NotificationServiceConfig, logger: Logger): Promise
 			READINESS_TIMEOUT_MS
 		)
 	});
-	const metricsServer = makeMetricsServer(registry);
+	registerPairingRoute(app, {
+		database,
+		adapter: product.adapter,
+		homeserver: config.homeserver,
+		twakeChatOrigin: config.twakeChatOrigin,
+		pushGatewayUrl: config.pushGatewayUrl,
+		pairingOutcomes: metrics.pairingOutcomes,
+		logger
+	});
+	const metricsServer = makeMetricsServer(metrics.registry);
 
 	await metricsServer.listen({ host: config.httpHost, port: config.metricsPort });
 	await product.start();
@@ -98,25 +110,38 @@ function makeProductSide(config: NotificationServiceConfig, logger: Logger): Pro
 				shutdownSteps: []
 			};
 		case 'simulator':
-			return makeSimulator(config);
+			return makeSimulator(config, logger);
 	}
 }
 
-// The simulator lives in the service's process; only its control surface has a port of its own.
-function makeSimulator(config: NotificationServiceConfig): ProductSide {
-	const microsoft = new SimulatedMicrosoftForTeamsApp(config.microsoft);
+// The simulator lives in the service's process; only its control surface has a port of its own,
+// where the adapter reads the simulator's key set.
+function makeSimulator(config: NotificationServiceConfig, logger: Logger): ProductSide {
+	const microsoft = new SimulatedMicrosoftForTeamsApp(config.microsoft, config.homeTenantId);
 	const server = makeTeamsAppSimulatorServer(microsoft);
 	return {
 		adapter: makeTeamsAppSimulatorAdapter({
 			microsoft,
 			client: config.microsoft,
-			homeTenantId: config.homeTenantId
+			homeTenantId: config.homeTenantId,
+			signingKeysUrl: makeSimulatorSigningKeysUrl(
+				makeLocalUrl(config.httpHost, config.simulatorPort),
+				config.homeTenantId
+			),
+			logger
 		}),
 		start: async () => {
 			await server.listen({ host: config.httpHost, port: config.simulatorPort });
 		},
 		shutdownSteps: [{ name: 'simulator', run: async () => await server.close() }]
 	};
+}
+
+// The URL at which the service reaches a server of its own: one that listens on every address
+// answers on loopback.
+function makeLocalUrl(host: string, port: number): string {
+	const local = host === '0.0.0.0' || host === '::' ? '127.0.0.1' : host;
+	return `http://${local.includes(':') ? `[${local}]` : local}:${port}`;
 }
 
 const loaded = loadNotificationServiceConfig(process.env);
