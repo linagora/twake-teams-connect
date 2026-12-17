@@ -57,4 +57,11 @@ The notification service reads its own settings, which [.env.notification-servic
 - `npm run dev:notification-service` starts it from its sources;
 - `npm run db:generate:notification-service` writes the migration of a change to its schema into `drizzle-notification-service/`.
 
+The partner tenant admin's script, [scripts/setup-partner-tenant.ps1](scripts/setup-partner-tenant.ps1), runs on PowerShell 7, and CI checks it apart, with PSScriptAnalyzer and Pester 5:
+
+```sh
+pwsh -c 'Invoke-ScriptAnalyzer -Path scripts -Recurse -Severity Warning, Error'
+pwsh -c 'Invoke-Pester -Path scripts'
+```
+
 [docs/architecture.md](docs/architecture.md) records how the bridge departs from ADR 068, the architecture of Twake side services, and [AGENTS.md](AGENTS.md) the rules of the repository. [docs/test-report.md](docs/test-report.md) gives the status of the brief's test scenarios, from runs against real Microsoft 365 tenants.
