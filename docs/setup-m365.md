@@ -1,6 +1,6 @@
 # Microsoft 365 setup
 
-What the sponsor and each tenant admin set up so that internal users can link their Teams accounts (T09), and how to run the TeamsAdapter's contract suite against Graph. Microsoft's pages below were read on 2026-12-05; a date in brackets is the page's own.
+What the sponsor and each tenant admin set up so that internal users can link their Teams accounts (T09), what the home tenant's tenant admin sets up for the Twake Chat tab, and how to run the TeamsAdapter's contract suite against Graph. Microsoft's pages below were read on 2026-12-05; a date in brackets is the page's own.
 
 ## The bridge's app registration
 
@@ -112,6 +112,58 @@ Microsoft warns of a consent made through Graph: "Be careful! Permissions grante
 The invitation's email leads the internal user, once they redeem it, to the tenant's My Apps page, `https://myapps.microsoft.com/?tenantid=<tenant id>`, the example of [Invitation redemption](https://learn.microsoft.com/en-us/entra/external-id/redemption-experience) [2026-04-22]. Microsoft's pages were read on 2026-12-17.
 
 The test tenant's facts above come from the script's runs of 2026-12-17 ([test-report.md](test-report.md)). CI runs the script's tests, with Pester against a tenant in memory, and PSScriptAnalyzer.
+
+## The Twake Chat tab's Teams app
+
+The tenant admin of the home tenant sets up the Teams app of the Twake Chat tab once: its Microsoft Entra app, its package, which a command of this repository writes, its upload to the org catalog, and its installation for the Teams colleagues (spec [#188](https://github.com/linagora/twake-teams-connect/issues/188), [#198](https://github.com/linagora/twake-teams-connect/issues/198)). Microsoft's pages in this section were read on 2026-12-17 unless said otherwise; link texts are their slugs, and a date in brackets is the page's own. No run has set this Teams app up yet: the run of T14 and T15 ([#200](https://github.com/linagora/twake-teams-connect/issues/200)) takes these steps, after the tab prototype's runs ([run of 2026-12-15](research/2026-12-15-teams-tab-prototype-run.md)).
+
+### Its Microsoft Entra app
+
+In the Microsoft Entra admin center, under App registrations, as an Application Developer at least ([quickstart-register-app](https://learn.microsoft.com/en-us/entra/identity-platform/quickstart-register-app) [2026-12-05]):
+
+1. **New registration**, with "Accounts in this organizational directory only" as its supported account types: the app is single-tenant, in the home tenant ([tab-sso-register-aad](https://learn.microsoft.com/en-us/microsoftteams/platform/tabs/how-to/authentication/tab-sso-register-aad) [2026-11-03]). It takes no redirect URI: "You don't need to enter Redirect URI for enabling SSO for a tab app." (same page). Its application (client) ID goes to `MICROSOFT_CLIENT_ID`, for the notification service and for the package.
+2. **API permissions**: remove `User.Read`, which a new registration gets ("it gets assigned the User.Read permission", quickstart-register-app), since the app has no Graph permission (spec #188). The notification service gets its app-only token with the client secret, and sends activity notifications with the permission the Teams app gets at its installation.
+3. **Manifest**: `requestedAccessTokenVersion` set to `2`: "Set the requestedAccessTokenVersion property to 2." (tab-sso-register-aad). The notification service accepts no other version of a Teams token ([decisions](decisions.md), 2026-12-16).
+4. **Expose an API**:
+   - the Application ID URI `api://<domain>/<client id>`, whose domain is that of `TEAMS_TAB_CONTENT_URL`, in lowercase: "The application ID URI format must be: api://fully-qualified-domain-name.com/{AppID}", the domain being the one "from which your tab app is served" (tab-sso-register-aad). The package's command writes the same URI in the manifest, and logs it;
+   - a scope named `access_as_user`, which the notification service requires in a Teams token (decisions, 2026-12-16). Microsoft's page names no scope, and leaves who can consent to its default: "The default option is Admins only.";
+   - Teams' two clients as authorized client applications, each with that scope: `1fec8e78-bce4-4aaf-ab1b-5451cc387264`, Teams for desktop and mobile, and `5e3ce6c0-2b1f-4285-8d4b-75ee78787346`, Teams on the web (same page). The page lists clients of Microsoft 365 and Outlook too, which a tab in Teams alone does without.
+5. **Certificates & secrets**, New client secret: its value goes to `MICROSOFT_CLIENT_SECRET`, in the secret manager. "This secret value is never displayed again after you leave this page.", and its lifetime "is limited to two years (24 months) or less"; "Microsoft recommends that you set an expiration value of less than 12 months." ([how-to-add-credentials](https://learn.microsoft.com/en-us/entra/identity-platform/how-to-add-credentials) [2026-12-05]). When Microsoft rejects the secret, the notification service raises an alert (decisions, 2026-12-16). The notification service takes a client secret only (spec #188), where the same page warns: "Client secrets are less secure than certificate or federated credentials and therefore should not be used in production environments."
+
+Where a user uploads a Teams app to try its single sign-on, Microsoft's page shows Microsoft Entra's consent dialog: "Select Accept to give consent for open-id scopes." ([tab-sso-manifest](https://learn.microsoft.com/en-us/microsoftteams/platform/tabs/how-to/authentication/tab-sso-manifest) [2026-04-01]). Whether a Teams colleague sees it, for a Teams app the tenant admin installed and an Entra app without Graph permission, is for the run of #200 to show.
+
+### Its package
+
+The bridge's image writes the package on its standard output, as it prints the bridge's registration ([deploy.md](deploy.md)), from settings in an env file, here `teams-app.env`:
+
+```sh
+docker run --rm --env-file teams-app.env ghcr.io/linagora/twake-teams-connect:sha-<X> \
+  node dist/notification-service/teams-app-package-cli.js > twake-chat-teams-app.zip
+```
+
+From the repository's sources, `npm run --silent teams-app-package > twake-chat-teams-app.zip` reads them in `.env.notification-service`. [.env.notification-service.example](../.env.notification-service.example) describes them, under "The Teams app package": `MICROSOFT_CLIENT_ID`, `TWAKE_CHAT_URL`, `TEAMS_TAB_ENTITY_ID`, `TEAMS_TAB_CONTENT_URL`, `TEAMS_APP_VERSION`, `TEAMS_APP_PRIVACY_URL` and `TEAMS_APP_TERMS_URL`. The tab's content URL carries the marker that the Twake Chat team chooses ([twake-chat-client-changes.md](twake-chat-client-changes.md), change 2). The command stops on a missing or invalid setting, and lists them all; its log line, on its standard error, gives the package's version and the Application ID URI that the Entra app exposes.
+
+The package holds, at its root, the manifest, at version 1.17, which the tab prototype's runs uploaded and installed, and the two icons of the Twake Chat logo. The manifest declares:
+
+- one personal tab, whose content URL is `TEAMS_TAB_CONTENT_URL`;
+- that URL's domain as its only valid domain. A sign-in's start page must be on a valid domain, the same as the page it comes back to ([auth-flow-tab](https://learn.microsoft.com/en-us/microsoftteams/platform/tabs/how-to/authentication/auth-flow-tab) [2026-07-20], read 2026-12-15), and the Twake Chat web client serves both ([twake-chat-client-changes.md](twake-chat-client-changes.md), change 3). The prototype's manifest listed the homeserver's and the identity provider's hosts too (its `teams-app/make-app.sh`, which the maintainer holds, read 2026-12-17): no run has tried the tab's host alone;
+- `webApplicationInfo` with the Entra app's client id and its Application ID URI;
+- `TeamsActivity.Send.User`, a resource-specific permission of the `Application` type, among those "always consented to upon installation" ([resource-specific-consent](https://learn.microsoft.com/en-us/microsoftteams/platform/graph-api/rsc/resource-specific-consent) [2026-12-08], read 2026-12-15).
+
+The same settings write the same bytes. CI checks the package against Microsoft's JSON schema of manifest 1.17, kept in `test/teams-app/`, and against the settings it was written from.
+
+### Its upload and installation
+
+In the Microsoft Teams admin center, as a Teams Administrator: "To use Teams admin center, you must have a Teams Administrator role." ([manage-apps](https://learn.microsoft.com/en-us/microsoftteams/manage-apps) [2026-08-18]).
+
+1. **Upload it** to the org catalog: Teams apps, Manage apps, Upload new app, Upload, then the zip ([teams-custom-app-policies-and-settings](https://learn.microsoft.com/en-us/microsoftteams/teams-custom-app-policies-and-settings) [2026-10-15]). "The uploaded app is available to the org users after a few hours." (same page). In the tab prototype's run, the app showed in Teams 18 minutes after its upload (run of 2026-12-15, section 2).
+2. **Copy its org catalog app id** to the notification service's `TEAMS_APP_CATALOG_ID`, which the links of activity notifications name. For an app of the org catalog, Microsoft says to "use the APP_ID from Teams admin center or use the Graph API" ([deep-link-application](https://learn.microsoft.com/en-us/microsoftteams/platform/concepts/build-and-test/deep-link-application) [2026-07-29]), and "This catalog-generated ID differs from the app manifest ID" ([install-teams-apps](https://learn.microsoft.com/en-us/microsoftteams/install-teams-apps) [2026-12-01]). In the prototype's run, the Teams admin center gave the app an id other than its manifest's, and the links that named it opened the tab (same section).
+3. **Install it for the Teams colleagues**, by app-centric management or by a setup policy:
+   - with app-centric management, on the app's page: Users and groups, Installs, Install app, then the Teams colleagues' users or groups, Apply. "The app is made available to the selected users and groups and there's no need to separately make the app available for the same users and groups", and "A user might need to restart Teams to see the app." (install-teams-apps);
+   - with a setup policy, in a tenant without app-centric management: Teams apps, Setup policies, a policy assigned to the Teams colleagues, Installed apps, Add apps, where an app permission policy allows the app too; "it can take a few hours for changes to take effect" ([teams-app-setup-policies](https://learn.microsoft.com/en-us/microsoftteams/teams-app-setup-policies) [2026-08-18]). Once app-centric management is generally available, "any installs using app setup policy will be in read only mode" (install-teams-apps).
+
+   If the app's page asks for consent, "only Global Administrators can grant consent to apps permissions on behalf of all users in your organization", in its Permissions tab, with Accept ([manage-consent-app-permissions](https://learn.microsoft.com/en-us/microsoftteams/manage-consent-app-permissions) [2026-11-30]). In the prototype's run, the app was available to one account, which added it itself: no run has installed it for users yet.
+4. **Update it** with a package of a higher `TEAMS_APP_VERSION`: "To update, select Upload file from the app details page." (teams-custom-app-policies-and-settings), and "the existing policies that applied to the previous version of the app continue to be in effect for the updated version" (same page). The manifest's id, the Entra app's client id, stays the same from one package to the next.
 
 ## Run the contract suite against Graph
 
