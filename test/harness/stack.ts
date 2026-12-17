@@ -288,6 +288,24 @@ export async function isLive(httpUrl: string): Promise<boolean> {
 	return (await fetchStatus(`${httpUrl}/health/live`)) === 200;
 }
 
+// The readiness answer of a stopping service, once its stop began and before its HTTP server
+// closed. The polls are short against the calls in flight that the stop waits for.
+export async function waitForStoppingReadiness(httpUrl: string): Promise<object> {
+	return waitForValue(
+		async () => {
+			try {
+				const response = await fetch(`${httpUrl}/health/ready`);
+				const report: unknown = await response.json();
+				return response.status === 503 && typeof report === 'object' ? report : null;
+			} catch {
+				return null;
+			}
+		},
+		'the stopping service to answer not ready',
+		{ intervalMs: 50 }
+	);
+}
+
 export async function fetchStatus(url: string): Promise<number | null> {
 	try {
 		return (await fetch(url)).status;

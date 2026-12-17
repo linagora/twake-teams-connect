@@ -6,7 +6,7 @@ import { parseLogLines, type LogLine } from './harness/log-guard.js';
 import { joinPortalRoom, startChat, waitForContents } from './harness/portal-rooms.js';
 import { fetchSendState } from './harness/postgres.js';
 import type { ServiceProcess } from './harness/service-process.js';
-import { useStack, type Stack } from './harness/stack.js';
+import { useStack, waitForStoppingReadiness, type Stack } from './harness/stack.js';
 import { waitForValue, waitUntil } from './harness/wait.js';
 
 // Each call to Teams waits this long for its answer, so that the stop comes while the bridge still
@@ -15,9 +15,6 @@ import { waitForValue, waitUntil } from './harness/wait.js';
 const ANSWER_DELAY_MS = 500;
 // Longer than a poll of every worker, for a message that would cross twice to show.
 const SETTLING_MS = 3_000;
-// Short against the time the calls in flight take to end, during which the stopping process is not
-// ready.
-const READINESS_POLL_MS = 50;
 
 describe('a bridge stopped and started again in the middle of an exchange', () => {
 	const stack = useStack({ internalUsers: ['ines'] });
@@ -98,24 +95,6 @@ describe('a bridge stopped and started again in the middle of an exchange', () =
 		).toEqual([]);
 	});
 });
-
-// The readiness answer of the stopping process, once its stop began and before its HTTP server
-// closed.
-async function waitForStoppingReadiness(httpUrl: string): Promise<object> {
-	return waitForValue(
-		async () => {
-			try {
-				const response = await fetch(`${httpUrl}/health/ready`);
-				const report: unknown = await response.json();
-				return response.status === 503 && typeof report === 'object' ? report : null;
-			} catch {
-				return null;
-			}
-		},
-		'the stopping bridge to answer not ready',
-		{ intervalMs: READINESS_POLL_MS }
-	);
-}
 
 async function fetchSendStates(
 	running: Stack,
