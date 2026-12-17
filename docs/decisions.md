@@ -1254,14 +1254,14 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 ## 2026-12-17, [Infra] The notification service's names, Secret, Service and public route in the chart
 
 - Decision: the chart names the notification service's Deployment, Service and Ingress `<release>-notification-service`, and its pods `app.kubernetes.io/name: twake-teams-connect-notification-service`. Its secret settings, `DATABASE_URL`, `MICROSOFT_CLIENT_SECRET` and `SENTRY_DSN`, come from a Secret of its own: the platform's, named in `notificationService.existingSecret`, or the chart's, from `notificationService.secretEnv`. The URL each pusher names is by default its Service's, `http://<release>-notification-service.<namespace>.svc:8080/_matrix/push/v1/notify`. Its Ingress routes `/pairings` alone, as an exact path. Both services run under the release's ServiceAccount, whose token neither mounts.
-- Decided by: agent (session, ticket #197), to be confirmed by the maintainer
+- Decided by: agent (session, ticket #197); confirmed by the maintainer on 2026-12-17 ("Confirmer"), as the agent recommended after the review of #197's change
 - Why: a Deployment's selector cannot change once installed, and the bridge's Service selects the pods named `twake-teams-connect`, so that a name of its own keeps each Service on its own pods. The notification service's client secret is the Teams app's Microsoft Entra app's, under the bridge's variable name (decision of 2026-12-16, "The notification service's code, port and settings"). The homeserver reaches the push gateway through the cluster's Service, and the pairing route is the only one the tab calls from the browser (spec [#188](https://github.com/linagora/twake-teams-connect/issues/188), Deployment, and story 35).
 - Scope: Lot 6, the chart.
 
 ## 2026-12-17, [Infra] The homeserver lets its pushers reach the notification service's Service alone
 
 - Decision: [docs/deploy.md](deploy.md) has the homeserver's `ip_range_whitelist` name each ClusterIP of the notification service's Service alone, as a single address, `/32` in IPv4 and `/128` in IPv6, and `push.include_content` set off only once the Twake Chat team agrees.
-- Decided by: agent (session, ticket #197), to be confirmed by the maintainer
+- Decided by: agent (session, ticket #197); confirmed by the maintainer on 2026-12-17 ("Confirmer"), as the agent recommended after the review of #197's change
 - Why: an address the list names is open to the homeserver's federation and identity server requests too ([Configuration Manual](https://element-hq.github.io/synapse/latest/usage/configuration/config_documentation.html), read 2026-12-17), so that the range of the cluster's Services would open each of them to those requests; and Synapse refuses a name of which any address is refused (development stack's homeserver, run of 2026-12-16), so that a dual-stack Service needs both. `push.include_content` covers every pusher of the homeserver, the Twake Chat apps' included (spec #188, "Message content").
 - Scope: Lot 6, docs/deploy.md.
 
