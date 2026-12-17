@@ -2,8 +2,16 @@ import { randomUUID } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { describe, expect, inject, it } from 'vitest';
 
+import {
+	makeEventPush,
+	makeMessagePush,
+	makeNewMessage,
+	openDirectChat,
+	registerWriter,
+	type DirectChat
+} from './harness/activity-notifications.js';
 import type { LogGuard } from './harness/log-guard.js';
-import { TestMatrixUser } from './harness/matrix-user.js';
+import type { TestMatrixUser } from './harness/matrix-user.js';
 import { fetchActivityNotificationCount, fetchPushCount } from './harness/metrics.js';
 import {
 	listLogLines,
@@ -15,7 +23,7 @@ import {
 } from './harness/notification-service.js';
 import { PAIRING_ID, pairSession, registerColleague } from './harness/pairing.js';
 import { createDatabase, dumpDatabase, refuseConnections } from './harness/postgres.js';
-import { makePush, postPush, type PushAnswer } from './harness/push-gateway.js';
+import { postPush, type PushAnswer } from './harness/push-gateway.js';
 import type { ServiceEnv } from './harness/service-process.js';
 import { isLive, waitForStoppingReadiness } from './harness/stack.js';
 import { waitForValue, waitUntil } from './harness/wait.js';
@@ -31,19 +39,6 @@ const ANSWER_DELAY_MS = 5_000;
 const SETTLING_MS = 3_000;
 // Short enough for a test to see stored activity notifications purged.
 const RETENTION_SECONDS = 1;
-
-// An internal user who writes to the Teams colleague, and the name the homeserver gives them.
-interface Writer {
-	readonly writer: TestMatrixUser;
-	readonly writerName: string;
-}
-
-// A 1:1 between a Teams colleague and an internal user, which the Teams colleague joined.
-interface DirectChat extends Writer {
-	readonly colleague: TestMatrixUser;
-	readonly teamsUserId: string;
-	readonly roomId: string;
-}
 
 // What a link to the tab names: the Teams app and its tab in its path, and the chat to open in its
 // context.
@@ -141,56 +136,6 @@ function makeEncryptedContent(logGuard: LogGuard): object {
 	};
 }
 
-// A new message, as a push tells of one.
-interface NewMessage {
-	readonly eventId: string;
-	readonly roomId: string;
-	readonly senderName: string;
-	readonly body: string;
-}
-
-// No log line may hold its writer's name or its text.
-function makeNewMessage(logGuard: LogGuard): NewMessage {
-	const id = randomUUID();
-	return {
-		eventId: `$${id}`,
-		roomId: `!${id}:twake.test`,
-		senderName: `Paul Martin ${logGuard.makeCanary()}`,
-		body: logGuard.makeCanary()
-	};
-}
-
-// The push Synapse makes by default for an event of the new message's writer and room, of that type
-// and content, with the fields it adds for a member event (Synapse v1.160.0's HTTP pusher, read
-// 2026-12-17).
-function makeEventPush(
-	pushkey: string,
-	message: NewMessage,
-	type: string,
-	content: object,
-	memberFields: object = {}
-): object {
-	return makePush(pushkey, {
-		id: message.eventId,
-		event_id: message.eventId,
-		room_id: message.roomId,
-		type,
-		sender: '@paul.martin:twake.test',
-		prio: 'high',
-		counts: { unread: 1 },
-		...memberFields,
-		content,
-		sender_display_name: message.senderName
-	});
-}
-
-function makeMessagePush(pushkey: string, message: NewMessage): object {
-	return makeEventPush(pushkey, message, 'm.room.message', {
-		msgtype: 'm.text',
-		body: message.body
-	});
-}
-
 async function waitForActivityNotifications(
 	service: RunningNotificationService,
 	count: number
@@ -211,35 +156,16 @@ describe('activity notifications', () => {
 	const startService = async (overrides: ServiceEnv = {}): Promise<RunningNotificationService> =>
 		startReadyService(services(), homeserver(), overrides);
 
-	// The homeserver refuses display name changes, as Twake's platform does, and names each user by
-	// their localpart: an internal user's holds a canary, so that no log line may hold their name.
-	const registerWriter = async (localpart: string): Promise<Writer> => {
-		const writer = await TestMatrixUser.registerAs(
-			homeserver().url,
-			`${localpart}.${services().logGuard.makeCanary()}`
-		);
-		const writerName = await writer.fetchDisplayName(writer.userId);
-		if (writerName === null) throw new Error('The homeserver gave the writer no display name');
-		return { writer, writerName };
-	};
-
-	// The chat opens before the Teams colleague pairs, so that the homeserver pushes none of its
-	// opening. No log line may name the Teams colleague either.
-	const openDirectChat = async (): Promise<DirectChat> => {
-		const { session: colleague, teamsUserId } = await registerColleague(
-			homeserver(),
-			services().logGuard
-		);
-		const { writer, writerName } = await registerWriter('paul.martin');
-		const roomId = await writer.createDirectChat(colleague.userId);
-		await colleague.joinRoom(roomId);
-		return { colleague, teamsUserId, writer, writerName, roomId };
-	};
+	const openChat = (): Promise<DirectChat> => openDirectChat(homeserver(), services().logGuard);
 
 	// A group of the 1:1's two users and another internal user, which all three joined, so that the
 	// homeserver applies its rules for a group rather than a 1:1's. It too opens before the pairing.
 	const openGroupChat = async ({ colleague, writer }: DirectChat): Promise<GroupChat> => {
-		const { writer: member, writerName: memberName } = await registerWriter('julie.bernard');
+		const { writer: member, writerName: memberName } = await registerWriter(
+			homeserver(),
+			services().logGuard,
+			'julie.bernard'
+		);
 		const roomId = await writer.createRoom([colleague.userId, member.userId]);
 		await colleague.joinRoom(roomId);
 		await member.joinRoom(roomId);
@@ -256,7 +182,7 @@ describe('activity notifications', () => {
 			DATABASE_URL: databaseUrl
 		});
 		const { logGuard } = services();
-		const chat = await openDirectChat();
+		const chat = await openChat();
 		await pairSession(service, chat.colleague, chat.teamsUserId, logGuard);
 		const text = logGuard.makeCanary();
 
@@ -318,7 +244,7 @@ describe('activity notifications', () => {
 	it('gives a paired Teams colleague one activity notification for each new message of an internal user, a text, an image or a file, in a 1:1 or a group, encrypted or not', async () => {
 		const service = await startService();
 		const { logGuard } = services();
-		const chat = await openDirectChat();
+		const chat = await openChat();
 		const { roomId: groupId } = await openGroupChat(chat);
 		await pairSession(service, chat.colleague, chat.teamsUserId, logGuard);
 
@@ -375,7 +301,7 @@ describe('activity notifications', () => {
 		const service = await startService();
 		const { logGuard } = services();
 		const { session: colleague, teamsUserId } = await registerColleague(homeserver(), logGuard);
-		const { writer, writerName } = await registerWriter('paul.martin');
+		const { writer, writerName } = await registerWriter(homeserver(), logGuard, 'paul.martin');
 		await pairSession(service, colleague, teamsUserId, logGuard);
 
 		const directRoomId = await writer.createDirectChat(colleague.userId);
@@ -413,7 +339,7 @@ describe('activity notifications', () => {
 		const databaseUrl = await createDatabase(inject('postgresAdminUrl'));
 		const service = await startService({ DATABASE_URL: databaseUrl });
 		const { logGuard } = services();
-		const chat = await openDirectChat();
+		const chat = await openChat();
 		await pairSession(service, chat.colleague, chat.teamsUserId, logGuard);
 		await service.simulator.setHealthy(false);
 
@@ -443,7 +369,7 @@ describe('activity notifications', () => {
 	it("gives no activity notification for the Teams colleague's own message, an edit, in the clear or encrypted, a reaction, a deletion, a call or a read receipt, and counts the call ignored and the badge apart", async () => {
 		const service = await startService();
 		const { logGuard } = services();
-		const chat = await openDirectChat();
+		const chat = await openChat();
 		await pairSession(service, chat.colleague, chat.teamsUserId, logGuard);
 		const eventId = await chat.writer.sendText(chat.roomId, logGuard.makeCanary());
 		await waitForActivityNotifications(service, 1);
@@ -495,7 +421,7 @@ describe('activity notifications', () => {
 	it('gives no activity notification in a chat whose notifications the Teams colleague turned off, and only for a mention of them in a chat set to mentions only, as Twake Chat mutes one', async () => {
 		const service = await startService();
 		const { logGuard } = services();
-		const chat = await openDirectChat();
+		const chat = await openChat();
 		const group = await openGroupChat(chat);
 		await chat.colleague.setRoomPushRuleState(chat.roomId, 'dontNotify');
 		await chat.colleague.setRoomPushRuleState(group.roomId, 'mentionsOnly');
@@ -635,7 +561,7 @@ describe('activity notifications', () => {
 	it('gives a Teams colleague paired from two sessions one activity notification for each event, and counts the other push of each as a duplicate', async () => {
 		const service = await startService();
 		const { logGuard } = services();
-		const chat = await openDirectChat();
+		const chat = await openChat();
 		const otherSession = await chat.colleague.logInAgain();
 		await pairSession(service, chat.colleague, chat.teamsUserId, logGuard);
 		await pairSession(service, otherSession, chat.teamsUserId, logGuard);
@@ -806,7 +732,7 @@ describe('activity notifications', () => {
 	it('is not live while a pass of the send worker runs too long, and is live again once it ends', async () => {
 		const service = await startService({ WORKER_STUCK_SECONDS: String(STUCK_SECONDS) });
 		const { logGuard } = services();
-		const chat = await openDirectChat();
+		const chat = await openChat();
 		await pairSession(service, chat.colleague, chat.teamsUserId, logGuard);
 
 		await service.simulator.setDelay(3 * STUCK_SECONDS * 1_000);
@@ -827,7 +753,7 @@ describe('activity notifications', () => {
 	it('is not ready once it stops, while the send worker finishes the activity notification in flight, and ends with exit code 0', async () => {
 		const service = await startService();
 		const { logGuard } = services();
-		const chat = await openDirectChat();
+		const chat = await openChat();
 		await pairSession(service, chat.colleague, chat.teamsUserId, logGuard);
 		await service.simulator.setDelay(ANSWER_DELAY_MS);
 		await chat.writer.sendText(chat.roomId, logGuard.makeCanary());
