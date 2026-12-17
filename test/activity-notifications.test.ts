@@ -1,0 +1,375 @@
+import { randomUUID } from 'node:crypto';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { describe, expect, inject, it } from 'vitest';
+
+import type { LogGuard } from './harness/log-guard.js';
+import { TestMatrixUser } from './harness/matrix-user.js';
+import { fetchActivityNotificationCount, fetchPushCount } from './harness/metrics.js';
+import {
+	listLogLines,
+	startReadyService,
+	useHomeserver,
+	useNotificationServices,
+	type ReceivedActivityNotification,
+	type RunningNotificationService
+} from './harness/notification-service.js';
+import { PAIRING_ID, pairSession, registerColleague } from './harness/pairing.js';
+import { createDatabase, dumpDatabase, refuseConnections } from './harness/postgres.js';
+import { makePush, postPush, type PushAnswer } from './harness/push-gateway.js';
+import type { ServiceEnv } from './harness/service-process.js';
+import { isLive, waitForStoppingReadiness } from './harness/stack.js';
+import { waitForValue, waitUntil } from './harness/wait.js';
+
+// What the homeserver reads of an answer to a body that is not a push: a status and nothing more.
+const BAD_PUSH: PushAnswer = { status: 400, body: null };
+const STUCK_SECONDS = 1;
+// Long enough to read the readiness of a service that stops meanwhile, and well within its
+// shutdown's deadline.
+const ANSWER_DELAY_MS = 3_000;
+// Longer than a poll of the send worker, for an activity notification that would go again to show.
+const SETTLING_MS = 3_000;
+
+// A 1:1 between a Teams colleague and an internal user, which the Teams colleague joined.
+interface DirectChat {
+	readonly colleague: TestMatrixUser;
+	readonly teamsUserId: string;
+	readonly writer: TestMatrixUser;
+	readonly writerName: string;
+	readonly roomId: string;
+}
+
+// What a link to the tab names: the Teams app and its tab in its path, and the chat to open in its
+// context.
+interface TabLink {
+	readonly origin: string;
+	readonly pathname: string;
+	readonly parameters: readonly string[];
+	readonly context: unknown;
+}
+
+function readTabLink(webUrl: string): TabLink {
+	const url = new URL(webUrl);
+	const context = url.searchParams.get('context');
+	return {
+		origin: url.origin,
+		pathname: url.pathname,
+		parameters: [...url.searchParams.keys()],
+		context: context === null ? null : JSON.parse(context)
+	};
+}
+
+// A new message, as a push tells of one.
+interface NewMessage {
+	readonly eventId: string;
+	readonly roomId: string;
+	readonly senderName: string;
+	readonly body: string;
+}
+
+// No log line may hold its writer's name or its text.
+function makeNewMessage(logGuard: LogGuard): NewMessage {
+	const id = randomUUID();
+	return {
+		eventId: `$${id}`,
+		roomId: `!${id}:twake.test`,
+		senderName: `Paul Martin ${logGuard.makeCanary()}`,
+		body: logGuard.makeCanary()
+	};
+}
+
+// The push Synapse makes for a new message by default, with its content (Synapse v1.160.0's HTTP
+// pusher, read 2026-12-17).
+function makeMessagePush(pushkey: string, message: NewMessage): object {
+	return makePush(pushkey, {
+		id: message.eventId,
+		event_id: message.eventId,
+		room_id: message.roomId,
+		type: 'm.room.message',
+		sender: '@paul.martin:twake.test',
+		prio: 'high',
+		counts: { unread: 1 },
+		content: { msgtype: 'm.text', body: message.body },
+		sender_display_name: message.senderName
+	});
+}
+
+async function waitForActivityNotifications(
+	service: RunningNotificationService,
+	count: number
+): Promise<ReceivedActivityNotification[]> {
+	return waitForValue(async () => {
+		const received = await service.simulator.listActivityNotifications();
+		return received.length >= count ? received : null;
+	}, `${count} activity notifications`);
+}
+
+// The activity notifications a paired Teams colleague gets for what waits for them in Twake Chat
+// (#193): Matrix clients play the Teams colleague's tab and the internal users who write to them,
+// and the simulator receives the activity notifications.
+describe('activity notifications', () => {
+	const homeserver = useHomeserver();
+	const services = useNotificationServices();
+
+	const startService = async (overrides: ServiceEnv = {}): Promise<RunningNotificationService> =>
+		startReadyService(services(), homeserver(), overrides);
+
+	// The chat opens before the Teams colleague pairs, so that the homeserver pushes none of its
+	// opening. The homeserver refuses display name changes, as Twake's platform does, and names each
+	// user by their localpart: the writer's holds a canary, so that no log line may hold their name.
+	// None may name the Teams colleague either.
+	const openDirectChat = async (): Promise<DirectChat> => {
+		const { logGuard } = services();
+		const { session: colleague, teamsUserId } = await registerColleague(homeserver(), logGuard);
+		const writer = await TestMatrixUser.registerAs(
+			homeserver().url,
+			`paul.martin.${logGuard.makeCanary()}`
+		);
+		const writerName = await writer.fetchDisplayName(writer.userId);
+		if (writerName === null) throw new Error('The homeserver gave the writer no display name');
+		const roomId = await writer.createDirectChat(colleague.userId);
+		await colleague.joinRoom(roomId);
+		return { colleague, teamsUserId, writer, writerName, roomId };
+	};
+
+	it("gives a paired Teams colleague one activity notification for an internal user's text in their 1:1, naming the writer without the text, with a link to the tab on the chat; it counts the push and the send, logs ids alone, and keeps neither the text nor the name", async () => {
+		const catalogAppId = randomUUID();
+		const tabEntityId = `tab-${randomUUID()}`;
+		const databaseUrl = await createDatabase(inject('postgresAdminUrl'));
+		const service = await startService({
+			TEAMS_APP_CATALOG_ID: catalogAppId,
+			TEAMS_TAB_ENTITY_ID: tabEntityId,
+			DATABASE_URL: databaseUrl
+		});
+		const { logGuard } = services();
+		const chat = await openDirectChat();
+		await pairSession(service, chat.colleague, chat.teamsUserId, logGuard);
+		const text = logGuard.makeCanary();
+
+		const eventId = await chat.writer.sendText(chat.roomId, text);
+
+		const received = await waitForActivityNotifications(service, 1);
+		expect(received).toEqual([
+			{
+				teamsUserId: chat.teamsUserId,
+				request: {
+					topic: { source: 'text', value: 'Twake Chat', webUrl: expect.any(String) },
+					activityType: 'systemDefault',
+					previewText: { content: `Nouveau message de ${chat.writerName}` },
+					templateParameters: [
+						{ name: 'systemDefaultText', value: `${chat.writerName} vous a écrit dans Twake Chat` }
+					]
+				}
+			}
+		]);
+		expect(received.map(({ request }) => readTabLink(request.topic.webUrl))).toEqual([
+			{
+				origin: 'https://teams.microsoft.com',
+				pathname: `/l/entity/${catalogAppId}/${tabEntityId}`,
+				parameters: ['context'],
+				context: { subEntityId: chat.roomId }
+			}
+		]);
+		// The context is URL-encoded, as spec #188 has it from the prototype's links: a room id holds a
+		// colon.
+		expect(received.map(({ request }) => request.topic.webUrl)).toEqual([
+			expect.stringMatching(/\?context=%7B%22subEntityId%22%3A%22[^"{}:]+%22%7D$/)
+		]);
+		await waitUntil(
+			async () => (await fetchActivityNotificationCount(service.metricsUrl, 'sent')) === 1,
+			'the activity notification to be counted as sent'
+		);
+		expect(await fetchPushCount(service.metricsUrl, 'stored')).toBe(1);
+		const ids = {
+			eventId,
+			roomId: chat.roomId,
+			pairingId: expect.stringMatching(PAIRING_ID),
+			correlationId: eventId
+		};
+		expect(listLogLines(service, 'activity notification stored')).toEqual([
+			expect.objectContaining(ids)
+		]);
+		expect(listLogLines(service, 'activity notification sent')).toEqual([
+			expect.objectContaining(ids)
+		]);
+		const dump = await dumpDatabase(databaseUrl);
+		const details = [text, chat.writerName, chat.roomId];
+		expect(details.filter((detail) => dump.includes(detail))).toEqual([]);
+	});
+
+	it('counts an activity notification Microsoft does not take as failed, keeps neither the name nor the room, and sends it no more', async () => {
+		const databaseUrl = await createDatabase(inject('postgresAdminUrl'));
+		const service = await startService({ DATABASE_URL: databaseUrl });
+		const { logGuard } = services();
+		const chat = await openDirectChat();
+		await pairSession(service, chat.colleague, chat.teamsUserId, logGuard);
+		await service.simulator.setHealthy(false);
+
+		const eventId = await chat.writer.sendText(chat.roomId, logGuard.makeCanary());
+
+		await waitUntil(
+			async () => (await fetchActivityNotificationCount(service.metricsUrl, 'failed')) === 1,
+			'the activity notification to be counted as failed'
+		);
+		await service.simulator.setHealthy(true);
+		expect(listLogLines(service, 'activity notification failed')).toEqual([
+			expect.objectContaining({ eventId, roomId: chat.roomId, correlationId: eventId })
+		]);
+		const dump = await dumpDatabase(databaseUrl);
+		expect([chat.writerName, chat.roomId].filter((detail) => dump.includes(detail))).toEqual([]);
+		await sleep(SETTLING_MS);
+		expect(await service.simulator.listActivityNotifications()).toEqual([]);
+		expect(await fetchActivityNotificationCount(service.metricsUrl, 'sent')).toBe(0);
+	});
+
+	// Synapse pushes an invitation to its invitee, and the count of unread rooms each time a read
+	// receipt changes it, in a badge that names no event (Synapse v1.160.0, read 2026-12-17).
+	it('gives no activity notification for a push other than a message, such as an invitation or a badge, and counts the badge apart from the rest', async () => {
+		const service = await startService();
+		const { logGuard } = services();
+		const chat = await openDirectChat();
+		await pairSession(service, chat.colleague, chat.teamsUserId, logGuard);
+		const eventId = await chat.writer.sendText(chat.roomId, logGuard.makeCanary());
+		await waitForActivityNotifications(service, 1);
+
+		await chat.writer.createRoom([chat.colleague.userId]);
+		await waitUntil(
+			async () => (await fetchPushCount(service.metricsUrl, 'ignored')) === 1,
+			'the invitation to be counted as ignored'
+		);
+		// The Teams colleague reads the chat in the tab: one unread room less.
+		await chat.colleague.sendReadReceipt(chat.roomId, eventId);
+		await waitUntil(
+			async () => (await fetchPushCount(service.metricsUrl, 'badge')) === 1,
+			'the badge to be counted'
+		);
+
+		expect(await service.simulator.listActivityNotifications()).toHaveLength(1);
+		expect(await fetchPushCount(service.metricsUrl, 'stored')).toBe(1);
+		expect(await fetchPushCount(service.metricsUrl, 'ignored')).toBe(1);
+	});
+
+	it('rejects the pushkey of a push it holds no pairing for, so that the homeserver drops the pusher, sends nothing, and counts it', async () => {
+		const service = await startService();
+		const { logGuard } = services();
+		const pushkey = logGuard.makeCanary();
+		const message = makeNewMessage(logGuard);
+
+		const answer = await postPush(service, makeMessagePush(pushkey, message));
+
+		expect(answer).toEqual({ status: 200, body: { rejected: [pushkey] } });
+		expect(await fetchPushCount(service.metricsUrl, 'rejected_pushkey')).toBe(1);
+		expect(listLogLines(service, 'pushkey rejected')).toEqual([
+			expect.objectContaining({ eventId: message.eventId, roomId: message.roomId })
+		]);
+		expect(await service.simulator.listActivityNotifications()).toEqual([]);
+	});
+
+	it('answers 400 alone to a body that is not a push, of other fields, not JSON or of another type, and counts it', async () => {
+		const service = await startService();
+		const { logGuard } = services();
+		const pushkey = logGuard.makeCanary();
+
+		const answers = [
+			await postPush(service, { notification: { event_id: '$event', devices: [] } }),
+			await postPush(service, `{"notification": {"devices": [{"pushkey": "${pushkey}"`),
+			await postPush(service, `pushkey=${pushkey}`, 'application/x-www-form-urlencoded')
+		];
+
+		expect(answers).toEqual([BAD_PUSH, BAD_PUSH, BAD_PUSH]);
+		expect(await fetchPushCount(service.metricsUrl, 'bad_request')).toBe(answers.length);
+		expect(await service.simulator.listActivityNotifications()).toEqual([]);
+	});
+
+	// The homeserver pushes again what got no answer (#195).
+	it('stores a push it gets twice once, gives one activity notification, and answers 200 both times', async () => {
+		const service = await startService();
+		const { logGuard } = services();
+		const { session, teamsUserId } = await registerColleague(homeserver(), logGuard);
+		const pushkey = await pairSession(service, session, teamsUserId, logGuard);
+		const push = makeMessagePush(pushkey, makeNewMessage(logGuard));
+
+		const answers = [await postPush(service, push), await postPush(service, push)];
+
+		expect(answers).toEqual([
+			{ status: 200, body: { rejected: [] } },
+			{ status: 200, body: { rejected: [] } }
+		]);
+		await waitUntil(
+			async () => (await fetchActivityNotificationCount(service.metricsUrl, 'sent')) === 1,
+			'the activity notification to be counted as sent'
+		);
+		expect(await fetchPushCount(service.metricsUrl, 'stored')).toBe(1);
+		expect(await fetchPushCount(service.metricsUrl, 'duplicate')).toBe(1);
+		expect(await service.simulator.listActivityNotifications()).toHaveLength(1);
+	});
+
+	// The homeserver pushes again what got no 2xx answer (Synapse v1.160.0, read 2026-12-17).
+	it('answers 503 alone to a push it cannot store while its database is down, counts it failed, and stores it once pushed again', async () => {
+		const adminUrl = inject('postgresAdminUrl');
+		const databaseUrl = await createDatabase(adminUrl);
+		const service = await startService({ DATABASE_URL: databaseUrl });
+		const { logGuard } = services();
+		const { session, teamsUserId } = await registerColleague(homeserver(), logGuard);
+		const pushkey = await pairSession(service, session, teamsUserId, logGuard);
+		const message = makeNewMessage(logGuard);
+		const push = makeMessagePush(pushkey, message);
+
+		const letIn = await refuseConnections(adminUrl, databaseUrl);
+		let failed: PushAnswer;
+		try {
+			failed = await postPush(service, push);
+		} finally {
+			await letIn();
+		}
+		const stored = await postPush(service, push);
+
+		expect([failed, stored]).toEqual([
+			{ status: 503, body: null },
+			{ status: 200, body: { rejected: [] } }
+		]);
+		expect(await fetchPushCount(service.metricsUrl, 'failed')).toBe(1);
+		expect(listLogLines(service, 'push failed')).toEqual([
+			expect.objectContaining({ eventId: message.eventId, roomId: message.roomId })
+		]);
+		await waitForActivityNotifications(service, 1);
+	});
+
+	it('is not live while a pass of the send worker runs too long, and is live again once it ends', async () => {
+		const service = await startService({ WORKER_STUCK_SECONDS: String(STUCK_SECONDS) });
+		const { logGuard } = services();
+		const chat = await openDirectChat();
+		await pairSession(service, chat.colleague, chat.teamsUserId, logGuard);
+
+		await service.simulator.setDelay(3 * STUCK_SECONDS * 1_000);
+		try {
+			await chat.writer.sendText(chat.roomId, logGuard.makeCanary());
+			await waitUntil(async () => !(await isLive(service.httpUrl)), 'the service not to be live');
+		} finally {
+			await service.simulator.setDelay(0);
+		}
+
+		await waitUntil(() => isLive(service.httpUrl), 'the service to be live again');
+		await waitUntil(
+			async () => (await fetchActivityNotificationCount(service.metricsUrl, 'sent')) === 1,
+			'the activity notification to be counted as sent'
+		);
+	});
+
+	it('is not ready once it stops, while the send worker finishes the activity notification in flight, and ends with exit code 0', async () => {
+		const service = await startService();
+		const { logGuard } = services();
+		const chat = await openDirectChat();
+		await pairSession(service, chat.colleague, chat.teamsUserId, logGuard);
+		await service.simulator.setDelay(ANSWER_DELAY_MS);
+		await chat.writer.sendText(chat.roomId, logGuard.makeCanary());
+		// Microsoft took the activity notification, and holds its answer back.
+		await waitForActivityNotifications(service, 1);
+
+		const stopping = service.process.stop();
+		const readiness = await waitForStoppingReadiness(service.httpUrl);
+
+		expect(await stopping).toBe(0);
+		expect(readiness).toEqual({ ready: false, failing: ['shutdown'] });
+		expect(listLogLines(service, 'activity notification sent')).toHaveLength(1);
+	});
+});

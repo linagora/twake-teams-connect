@@ -136,8 +136,8 @@ const sentryShape = {
 };
 
 // The settings every service of the repository reads alike: its database, its servers, its logs,
-// its shutdown and its error reports, what plays Microsoft, the app registration it acts as, and
-// the simulator's port.
+// its shutdown and its error reports, when its workers are stuck, what plays Microsoft, the app
+// registration it acts as, and the simulator's port.
 export const serviceShape = {
 	...sentryShape,
 	DATABASE_URL: setting(z.url({ protocol: /^postgres(ql)?$/, error: 'Not a postgres URL' })),
@@ -146,6 +146,7 @@ export const serviceShape = {
 	METRICS_PORT: setting(port.default(9464)),
 	LOG_LEVEL: setting(z.enum(LOG_LEVELS).default('info')),
 	SHUTDOWN_DEADLINE_MS: setting(z.coerce.number().int().positive().default(10_000)),
+	WORKER_STUCK_SECONDS: setting(z.coerce.number().int().min(1).default(120)),
 	TEAMS_ADAPTER: setting(z.enum(TEAMS_ADAPTERS, 'Neither simulator nor graph')),
 	// In lowercase, as Microsoft gives app ids, so that a token's audience matches it.
 	MICROSOFT_CLIENT_ID: setting(z.guid('Not a client id').transform((id) => id.toLowerCase())),
@@ -229,7 +230,6 @@ const bridgeSchema = z
 				.min(1)
 				.default(24 * 60 * 60)
 		),
-		WORKER_STUCK_SECONDS: setting(z.coerce.number().int().min(1).default(120)),
 		TEAMS_RETRY_ATTEMPTS: setting(z.coerce.number().int().min(1).max(100).default(8)),
 		TEAMS_RETRY_SECONDS: setting(z.coerce.number().int().min(1).default(600))
 	})
@@ -320,6 +320,8 @@ export interface ServiceSettings {
 	readonly metricsPort: number;
 	readonly logLevel: LogLevel;
 	readonly shutdownDeadlineMs: number;
+	// How long a pass of a worker may run before live turns false.
+	readonly workerStuckMs: number;
 	readonly teamsAdapter: TeamsAdapterKind;
 	// The app registration the service acts as.
 	readonly microsoft: MicrosoftClient;
@@ -345,8 +347,6 @@ export interface Config extends RegistrationSettings, ServiceSettings {
 	readonly reconciliationMs: number;
 	// How long a ghost's photo serves before the bridge reads it again.
 	readonly photoRereadMs: number;
-	// How long a pass of a worker may run before live turns false.
-	readonly workerStuckMs: number;
 	readonly tenants: Tenants;
 	readonly allowlist: readonly AllowlistEntry[];
 }
@@ -397,7 +397,6 @@ export function loadConfig(env: NodeJS.ProcessEnv): SettingsResult<Config> {
 			},
 			reconciliationMs: values.RECONCILIATION_SECONDS * 1_000,
 			photoRereadMs: values.PHOTO_REREAD_SECONDS * 1_000,
-			workerStuckMs: values.WORKER_STUCK_SECONDS * 1_000,
 			tenants: directory.data.tenants,
 			allowlist: directory.data.allowlist
 		}
@@ -449,6 +448,7 @@ export function toServiceSettings(values: ServiceValues): ServiceSettings {
 		metricsPort: values.METRICS_PORT,
 		logLevel: values.LOG_LEVEL,
 		shutdownDeadlineMs: values.SHUTDOWN_DEADLINE_MS,
+		workerStuckMs: values.WORKER_STUCK_SECONDS * 1_000,
 		teamsAdapter: values.TEAMS_ADAPTER,
 		microsoft: {
 			clientId: values.MICROSOFT_CLIENT_ID,

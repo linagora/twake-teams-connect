@@ -76,3 +76,20 @@ The sign-in pages, the inbox worker and the chat request worker make these calls
 | `GET /_matrix/client/v3/user/{userId}/account_data/m.direct`, then `PUT` of the list with the room added under its ghost | The membership read shows an invite to a 1:1's portal room that the list does not hold yet |
 | `POST /_matrix/client/v3/rooms/{roomId}/join` | The membership read shows an invite, in a 1:1's room after the list holds it |
 | `POST /_matrix/media/v3/upload`, then `PUT /_matrix/client/v3/rooms/{roomId}/send/m.room.message/{txnId}`, with `?ts={created}` in a room's history | A message a linked internal user wrote in Teams, its images and its files, as a ghost's would go, with `com.linagora.twake_teams_connect.double_puppet: true` in each event's content |
+
+## The notification service
+
+The notification service is no application service: the homeserver pushes to it as to any push gateway, through the HTTP pusher each paired session of the Twake Chat tab sets (spec [#188](https://github.com/linagora/twake-teams-connect/issues/188)). Synapse sends one push per pusher, at `POST /_matrix/push/v1/notify`, for each event the Teams colleague's push rules say notifies them, and a badge, which names no event, when a read receipt changes their count of unread rooms (Synapse v1.160.0, read 2026-12-17).
+
+| Push | When | Effect |
+| --- | --- | --- |
+| Of an `m.room.message` event, with its room and its writer's display name | Its pushkey is a pairing's | Stores, in the commit that answers it, an activity notification for the pairing's Teams user, keyed by that user and the event, and answers `200` with `{"rejected": []}`; the send worker sends it (#193). The same event for the same Teams user is stored once |
+| A badge | Its pushkey is a pairing's | Answers `200` with `{"rejected": []}`, and counts it as a badge |
+| Of another event, such as an invitation | Its pushkey is a pairing's | Answers `200` with `{"rejected": []}`, and counts it ignored |
+| Any | Its pushkey is no pairing's | Answers `200` with the pushkey in `rejected`, on which the homeserver drops the pusher |
+
+A push the database fails to store gets `503` and nothing else, and the homeserver pushes it again, with a backoff; a body that is not a push, not JSON, too long or of another type, gets `400` and nothing else. The service reads of a push the event's id, room and type, the writer's display name and each pushkey, never the message's content; it keeps the writer's name, with the room's id, only until the activity notification's outcome.
+
+| Call | When |
+| --- | --- |
+| `GET /_matrix/federation/v1/openid/userinfo`, with the OpenID token as `access_token`, at `HOMESERVER_URL` | A request to pair: whose the token is (#192) |

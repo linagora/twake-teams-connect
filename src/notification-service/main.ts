@@ -10,6 +10,8 @@ import { makeMetricsServer } from '../infra/metrics.js';
 import { loadNotificationServiceConfig, type NotificationServiceConfig } from './config.js';
 import { makeTeamsAppHealthCheck } from './health.js';
 import { makeNotificationServiceMetrics } from './metrics.js';
+import { registerPushGateway } from './modules/activity-notifications/push-gateway.js';
+import { makeActivityNotificationWorker } from './modules/activity-notifications/worker.js';
 import { registerPairingRoute } from './modules/pairing/route.js';
 import { makeTeamsAppGraphAdapter } from './product/graph.js';
 import type { TeamsAppAdapter } from './product/port.js';
@@ -35,11 +37,18 @@ async function start(config: NotificationServiceConfig, logger: Logger): Promise
 	await migrateUnderLock(database, MIGRATION_HISTORY);
 	const metrics = makeNotificationServiceMetrics();
 	const product = makeProductSide(config, logger);
+	const activityNotificationWorker = makeActivityNotificationWorker({
+		database,
+		adapter: product.adapter,
+		tab: config.tab,
+		outcomes: metrics.activityNotificationOutcomes,
+		logger,
+		stuckAfterMs: config.workerStuckMs
+	});
 
 	let shuttingDown = false;
 	const app = makeHttpServer({
-		// No worker runs before the sends of activity notifications (#193).
-		isLive: () => true,
+		isLive: () => !activityNotificationWorker.isStuck(),
 		checkReadiness: makeReadinessCheck(
 			{
 				database: () => database.isAnswering(),
@@ -58,11 +67,18 @@ async function start(config: NotificationServiceConfig, logger: Logger): Promise
 		pairingOutcomes: metrics.pairingOutcomes,
 		logger
 	});
+	registerPushGateway(app, {
+		database,
+		pushOutcomes: metrics.pushOutcomes,
+		logger,
+		onStored: () => activityNotificationWorker.wake()
+	});
 	const metricsServer = makeMetricsServer(metrics.registry);
 
 	await metricsServer.listen({ host: config.httpHost, port: config.metricsPort });
 	await product.start();
 	await app.listen({ host: config.httpHost, port: config.httpPort });
+	activityNotificationWorker.start();
 	installShutdown({
 		service: 'notification service',
 		logger,
@@ -71,6 +87,7 @@ async function start(config: NotificationServiceConfig, logger: Logger): Promise
 			shuttingDown = true;
 		},
 		steps: [
+			{ name: 'activity notifications', run: () => activityNotificationWorker.stop() },
 			{ name: 'http', run: async () => await app.close() },
 			...product.shutdownSteps,
 			{ name: 'metrics', run: async () => await metricsServer.close() },

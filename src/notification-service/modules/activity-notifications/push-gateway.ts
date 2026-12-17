@@ -1,0 +1,196 @@
+import { eq } from 'drizzle-orm';
+import type { FastifyError, FastifyInstance, FastifyReply } from 'fastify';
+import type { Counter } from 'prom-client';
+import { z } from 'zod';
+
+import { hashToken } from '../../../infra/crypto.js';
+import type { DatabaseHandle } from '../../../infra/db.js';
+import { reportError, type LogIds } from '../../../infra/errors.js';
+import type { Logger } from '../../../infra/logger.js';
+import { makeMatrixCorrelationId } from '../../../modules/bridging/correlation.js';
+import { PUSH_GATEWAY_PATH } from '../../config.js';
+import { pairings } from '../pairing/schema.js';
+import { activityNotifications } from './schema.js';
+
+// What the service reads of a push, in the form Synapse sends by default (Synapse v1.160.0's HTTP
+// pusher, read 2026-12-17): the event, its room and type, the writer's display name, and the
+// pushkey of each pusher it goes to. A badge, which Synapse pushes when a read receipt changes the
+// count of unread rooms, names no event and has a null type. The schema leaves out the rest, the
+// message's content first, which the service never reads, stores or logs.
+const push = z.object({
+	notification: z.object({
+		event_id: z.string().min(1).optional(),
+		room_id: z.string().min(1).optional(),
+		type: z.string().nullish(),
+		sender_display_name: z.string().min(1).optional(),
+		devices: z.array(z.object({ pushkey: z.string().min(1) })).min(1)
+	})
+});
+
+// The push gateway API's name for what a push tells of and whom it goes to.
+type PushNotification = z.infer<typeof push>['notification'];
+
+// Until #194, a new message is the one event that gives an activity notification.
+interface NewMessage {
+	readonly eventId: string;
+	readonly roomId: string;
+	readonly senderName: string;
+}
+
+// What a push brought one of its pushers: an activity notification stored for the Teams user of the
+// pusher's pairing; nothing, for one stored already, a badge or a push of anything else; or, for a
+// pushkey of no pairing, its rejection, on which the homeserver drops the pusher.
+type PushResult =
+	| {
+			readonly outcome: 'stored' | 'duplicate' | 'badge' | 'ignored';
+			readonly pairingId: string;
+	  }
+	| { readonly outcome: 'rejected_pushkey'; readonly pushkey: string };
+
+const LOG_MESSAGES: Readonly<Record<PushResult['outcome'], string>> = {
+	stored: 'activity notification stored',
+	duplicate: 'activity notification stored already',
+	badge: 'badge ignored',
+	ignored: 'push ignored',
+	rejected_pushkey: 'pushkey rejected'
+};
+
+export interface PushGatewayDeps {
+	readonly database: DatabaseHandle;
+	readonly pushOutcomes: Counter<'outcome'>;
+	readonly logger: Logger;
+	// Called once an activity notification is stored, so that it goes at once.
+	readonly onStored: () => void;
+}
+
+// The push gateway, which the homeserver calls for each event that notifies a paired session (spec
+// #188). A push names no Matrix user: its pushkey maps to a pairing, and the pairing to the Teams
+// user. Every answer but a push's is its status alone.
+export function registerPushGateway(app: FastifyInstance, deps: PushGatewayDeps): void {
+	// A scope of its own keeps its error handler off the probes and the pairing route. Fastify loads
+	// it when the server starts listening.
+	void app.register(async (scope) => {
+		// A body Fastify cannot read, not JSON, too long or of another type, is no push.
+		scope.setErrorHandler(async (error: FastifyError, request, reply) => {
+			if ((error.statusCode ?? 500) >= 500) {
+				return answerFailure(deps, reply, error, { requestId: request.id });
+			}
+			countUnreadable(deps, request.id);
+			return reply.code(400).send();
+		});
+		scope.post(PUSH_GATEWAY_PATH, async (request, reply) => {
+			const parsed = push.safeParse(request.body);
+			if (!parsed.success) {
+				countUnreadable(deps, request.id);
+				return reply.code(400).send();
+			}
+			const { notification } = parsed.data;
+			let results: readonly PushResult[];
+			try {
+				results = await savePush(deps, notification);
+			} catch (error: unknown) {
+				return answerFailure(deps, reply, error, makePushIds(notification));
+			}
+			results.forEach((result) => {
+				countAndLog(deps, notification, result);
+			});
+			if (results.some(({ outcome }) => outcome === 'stored')) deps.onStored();
+			const rejected = results.flatMap((result) =>
+				result.outcome === 'rejected_pushkey' ? [result.pushkey] : []
+			);
+			return reply.send({ rejected });
+		});
+	});
+}
+
+// Only a message tells of something new to read: an invitation, a call, a badge and every other
+// push leave the Teams colleague's activity feed alone.
+function findNewMessage(notification: PushNotification): NewMessage | null {
+	const { type, event_id: eventId, room_id: roomId } = notification;
+	const senderName = notification.sender_display_name;
+	if (type !== 'm.room.message') return null;
+	if (eventId === undefined || roomId === undefined || senderName === undefined) return null;
+	return { eventId, roomId, senderName };
+}
+
+// A badge names no event (Synapse v1.160.0's HTTP pusher, read 2026-12-17).
+function isBadge(notification: PushNotification): boolean {
+	return notification.event_id === undefined;
+}
+
+// Stores, in one commit, an activity notification for the Teams user of each pushkey's pairing.
+async function savePush(
+	deps: PushGatewayDeps,
+	notification: PushNotification
+): Promise<readonly PushResult[]> {
+	const message = findNewMessage(notification);
+	return deps.database.db.transaction(async (tx) => {
+		const results: PushResult[] = [];
+		for (const { pushkey } of notification.devices) {
+			const [pairing] = await tx
+				.select({ id: pairings.id, teamsUserId: pairings.teamsUserId })
+				.from(pairings)
+				.where(eq(pairings.pushkeyHash, hashToken(pushkey)));
+			if (pairing === undefined) {
+				results.push({ outcome: 'rejected_pushkey', pushkey });
+				continue;
+			}
+			if (message === null) {
+				results.push({
+					outcome: isBadge(notification) ? 'badge' : 'ignored',
+					pairingId: pairing.id
+				});
+				continue;
+			}
+			const stored = await tx
+				.insert(activityNotifications)
+				.values({ teamsUserId: pairing.teamsUserId, pairingId: pairing.id, ...message })
+				.onConflictDoNothing()
+				.returning({ id: activityNotifications.id });
+			results.push({
+				outcome: stored.length === 0 ? 'duplicate' : 'stored',
+				pairingId: pairing.id
+			});
+		}
+		return results;
+	});
+}
+
+// Without a 2xx answer, the homeserver pushes again, with a backoff.
+async function answerFailure(
+	deps: PushGatewayDeps,
+	reply: FastifyReply,
+	error: unknown,
+	ids: LogIds
+): Promise<FastifyReply> {
+	deps.pushOutcomes.inc({ outcome: 'failed' });
+	reportError(deps.logger, error, ids, 'push failed');
+	return reply.code(503).send();
+}
+
+// A body that is no push names nothing a log line could: its request's id alone.
+function countUnreadable(deps: PushGatewayDeps, requestId: string): void {
+	deps.pushOutcomes.inc({ outcome: 'bad_request' });
+	deps.logger.info({ requestId }, 'push unreadable');
+}
+
+// A log line names the event, which is also the correlation id, the room and the pairing by their
+// ids, never the writer, the message, the Teams user or the pushkey. A badge names no event and no
+// room.
+function makePushIds(notification: PushNotification): LogIds {
+	const { event_id: eventId, room_id: roomId } = notification;
+	return {
+		...(eventId === undefined ? {} : { eventId, correlationId: makeMatrixCorrelationId(eventId) }),
+		...(roomId === undefined ? {} : { roomId })
+	};
+}
+
+function countAndLog(
+	deps: PushGatewayDeps,
+	notification: PushNotification,
+	result: PushResult
+): void {
+	deps.pushOutcomes.inc({ outcome: result.outcome });
+	const pairing = result.outcome === 'rejected_pushkey' ? {} : { pairingId: result.pairingId };
+	deps.logger.info({ ...makePushIds(notification), ...pairing }, LOG_MESSAGES[result.outcome]);
+}

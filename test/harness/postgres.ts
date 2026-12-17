@@ -80,6 +80,25 @@ export async function endConnectionsFor(
 	});
 }
 
+// Refuses every new connection to the database and ends those open, as a database that is down
+// would, until the function it gives lets them in again.
+export async function refuseConnections(
+	adminUrl: string,
+	databaseUrl: string
+): Promise<() => Promise<void>> {
+	const database = new URL(databaseUrl).pathname.slice(1);
+	await withConnection(adminUrl, async (sql) => {
+		await sql`alter database ${sql(database)} with allow_connections false`;
+		await sql`select pg_terminate_backend(pid) from pg_stat_activity
+			where datname = ${database} and pid <> pg_backend_pid()`;
+	});
+	return async () => {
+		await withConnection(adminUrl, async (sql) => {
+			await sql`alter database ${sql(database)} with allow_connections true`;
+		});
+	};
+}
+
 // Every row of every table of the database, as text: what a dump of it would hand out.
 export async function dumpDatabase(url: string): Promise<string> {
 	return withConnection(url, async (sql) => {

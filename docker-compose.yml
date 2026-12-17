@@ -122,6 +122,7 @@ services:
       HOMESERVER_NAME: localhost
       TWAKE_CHAT_URL: https://chat.example
       PUSH_GATEWAY_URL: http://notification-service:8080/_matrix/push/v1/notify
+      TEAMS_APP_CATALOG_ID: 00000000-0000-0000-0000-000000000003
     depends_on:
       postgres:
         condition: service_healthy

@@ -305,6 +305,12 @@ export class TestMatrixUser {
 		await this.#request('POST', `/rooms/${encodeURIComponent(roomId)}/leave`, {});
 	}
 
+	// Marks the room read up to the event, as a client does once the user saw it.
+	async sendReadReceipt(roomId: string, eventId: string): Promise<void> {
+		const path = `/rooms/${encodeURIComponent(roomId)}/receipt/m.read/${encodeURIComponent(eventId)}`;
+		await this.#request('POST', path, {});
+	}
+
 	async inviteUser(roomId: string, userId: string): Promise<void> {
 		await this.#request('POST', `/rooms/${encodeURIComponent(roomId)}/invite`, { user_id: userId });
 	}

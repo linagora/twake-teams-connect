@@ -15,6 +15,13 @@
       "when": 1797436370437,
       "tag": "0001_pairings",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797482761131,
+      "tag": "0002_activity_notifications",
+      "breakpoints": true
     }
   ]
 }
