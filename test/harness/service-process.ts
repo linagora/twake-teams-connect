@@ -1,8 +1,9 @@
-import { spawn } from 'node:child_process';
+import { spawn, type ChildProcessByStdio } from 'node:child_process';
 import { once } from 'node:events';
 import { createServer } from 'node:net';
 import { posix } from 'node:path';
 import { createInterface } from 'node:readline';
+import type { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
@@ -37,6 +38,30 @@ export async function runCommand(
 	return `${command.stdout.join('\n')}\n`;
 }
 
+// What a command of the repository wrote when its output is a file rather than text, such as the
+// Teams app package, with its exit code and its log lines.
+export interface BinaryCommandResult {
+	readonly exitCode: number | null;
+	readonly stdout: Buffer;
+	readonly stderr: readonly string[];
+}
+
+export async function runBinaryCommand(
+	entryPoint: string,
+	env: ServiceEnv
+): Promise<BinaryCommandResult> {
+	const child = spawnFromSources([entryPoint], env);
+	const chunks: Buffer[] = [];
+	const stderr: string[] = [];
+	child.stdout.on('data', (chunk: Buffer) => chunks.push(chunk));
+	createInterface({ input: child.stderr }).on('line', (line) => stderr.push(line));
+	// 'close' comes once the output streams are drained too, so no byte is missed.
+	const exitCode = await new Promise<number | null>((resolve) => {
+		child.on('close', (code) => resolve(code));
+	});
+	return { exitCode, stdout: Buffer.concat(chunks), stderr };
+}
+
 export async function findFreePort(): Promise<number> {
 	const server = createServer();
 	server.listen(0, '127.0.0.1');
@@ -48,12 +73,19 @@ export async function findFreePort(): Promise<number> {
 	return address.port;
 }
 
-function startFromSources(args: readonly string[], env: ServiceEnv): ServiceProcess {
-	const child = spawn(process.execPath, ['--import', 'tsx', ...args], {
+function spawnFromSources(
+	args: readonly string[],
+	env: ServiceEnv
+): ChildProcessByStdio<null, Readable, Readable> {
+	return spawn(process.execPath, ['--import', 'tsx', ...args], {
 		cwd: ROOT,
 		env: { PATH: process.env['PATH'] ?? '', ...env },
 		stdio: ['ignore', 'pipe', 'pipe']
 	});
+}
+
+function startFromSources(args: readonly string[], env: ServiceEnv): ServiceProcess {
+	const child = spawnFromSources(args, env);
 	const stdout: string[] = [];
 	const stderr: string[] = [];
 	createInterface({ input: child.stdout }).on('line', (line) => stdout.push(line));

@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="192" height="192" viewBox="0 0 192 192">
+	<!-- The Twake Chat logo of linagora/twake-on-matrix, assets/logo.svg at 167d8e19b55e: its
+	gradient on a full square, which Teams asks of a color icon, and its bubble within the 120 by
+	120 pixels of the icon's safe area. color.png is this file rendered by
+	rsvg-convert -w 192 -h 192. -->
+	<defs>
+		<linearGradient id="background" x1="26" y1="176" x2="180" y2="0" gradientUnits="userSpaceOnUse">
+			<stop stop-color="#8135FE" />
+			<stop offset="1" stop-color="#E8A6FF" />
+		</linearGradient>
+		<filter id="shadow" color-interpolation-filters="sRGB">
+			<feDropShadow dx="0" dy="2" stdDeviation="5" flood-color="#000000" flood-opacity="0.1" />
+		</filter>
+	</defs>
+	<rect width="192" height="192" fill="url(#background)" />
+	<g filter="url(#shadow)">
+		<path
+			transform="translate(96 96) scale(0.923) translate(-98 -102.95)"
+			fill="#FFFFFF"
+			d="M98 41C133.899 41 163 66.1331 163 97.1364C163 128.14 133.899 153.273 98 153.273C90.6399 153.273 83.5656 152.216 76.9691 150.269C69.5981 156.002 58.1656 160.815 42.6755 164.701C41.9421 164.884 41.1662 164.782 40.5059 164.413C39.0738 163.614 38.5607 161.805 39.3599 160.373L40.4684 158.361C45.6126 148.896 48.8222 141.133 50.0971 135.073C39.4775 125.084 33 111.763 33 97.1364C33 66.1331 62.1015 41 98 41Z"
+		/>
+	</g>
+</svg>

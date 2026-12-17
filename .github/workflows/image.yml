@@ -64,6 +64,18 @@ jobs:
       - run: |
           uid=$(docker compose exec -T bridge id -u)
           test "$uid" -ne 0
+      # The image writes the Teams app package, its icons included, as the tenant admin runs it.
+      - run: |
+          docker run --rm \
+            -e MICROSOFT_CLIENT_ID=00000000-0000-0000-0000-000000000001 \
+            -e TWAKE_CHAT_URL=https://chat.example.test \
+            -e TEAMS_TAB_CONTENT_URL='https://chat.example.test/?teams' \
+            -e TEAMS_APP_PRIVACY_URL=https://example.test/privacy \
+            -e TEAMS_APP_TERMS_URL=https://example.test/terms \
+            "$BRIDGE_IMAGE" node dist/notification-service/teams-app-package-cli.js \
+            > "$RUNNER_TEMP/teams-app.zip"
+          unzip -l "$RUNNER_TEMP/teams-app.zip"
+          unzip -tq "$RUNNER_TEMP/teams-app.zip"
       - if: failure()
         run: docker compose logs
       - run: docker compose down --volumes
