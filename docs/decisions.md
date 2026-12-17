@@ -1079,7 +1079,7 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 ## 2026-12-17, [Tech] An activity notification keeps what it tells of
 
 - Decision: each activity notification holds its kind, `message` or `invitation`, from its push, which the send worker reads to pick its texts. The kind stays after the outcome, as it tells nothing of the chat or of who wrote. The migration gives the activity notifications stored before it the kind `message`, the only one [#193](https://github.com/linagora/twake-teams-connect/issues/193) stored, then drops the column's default, so that each insert names its kind.
-- Decided by: agent (session, ticket [#194](https://github.com/linagora/twake-teams-connect/issues/194)); to be confirmed by the maintainer
+- Decided by: agent (session, ticket [#194](https://github.com/linagora/twake-teams-connect/issues/194)); confirmed by the maintainer on 2026-12-17 ("Confirmer"), as the agent recommended
 - Why: the worker builds the request after the push, of which it keeps the room and the name alone; and the development Compose stack's Postgres keeps the activity notifications #193 stored.
 - Scope: Lot 6.
 
