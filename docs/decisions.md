@@ -1117,3 +1117,17 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: the agent, in a session on #40, whose criteria give neither the match nor the link's form; confirmed by the maintainer on 2026-12-17 ("Confirmer"), as the agent recommended after the review of #40's change
 - Why: a Teams user of the internal user's home tenant who writes to a guest account moves as a partner does, and the notice names neither. Before its opening notice and history settle, the licensed account's room would show the notice above them. A link to a room without its alias "should supply at least one server using `via`" ([Matrix specification v1.19](https://spec.matrix.org/v1.19/appendices/#routing), appendices, URIs, Routing, read 2026-12-17), and the internal user's homeserver holds the room. A client that links addresses in plain text may take the words after one in, which a line break leaves out. The outbox posts the notice after the bridge recorded it, and of two rooms that find each other at once, the one whose update points the room posts it.
 - Scope: Lot 4, #40.
+
+## 2026-12-17, [Architecture] The Twake Chat tab tells its own pusher by the pushkey it keeps
+
+- Decision: the Twake Chat tab keeps the pushkey of its pairing with its session. At each start in Teams, it looks for a pusher with the notification service's app id and that pushkey among those `GET /_matrix/client/v3/pushers` lists, and pairs again when there is none. [The request to the Twake Chat team](twake-chat-client-changes.md), change 5, asks it of the Twake Chat web client.
+- Decided by: the maintainer, in a session with the agent on 2026-12-17 (ticket [#199](https://github.com/linagora/twake-teams-connect/issues/199), "Garder et consigner"), as the agent recommended, over leaving it to the Twake Chat team
+- Why: spec [#188](https://github.com/linagora/twake-teams-connect/issues/188) pairs each session on its own, so that a sign-out ends that session's activity notifications alone (story 25). That list holds the pushers of every session of the user, and shows a pusher's device only under the experimental MSC3881 (Synapse v1.160.0, `synapse/rest/client/pusher.py`, read 2026-12-17).
+- Scope: Lot 6.
+
+## 2026-12-17, [API] The Twake Chat team chooses the Twake Chat tab's marker
+
+- Decision: the marker in the tab's content URL that tells the Twake Chat web client it runs in Teams is the Twake Chat team's to choose; [the request to the Twake Chat team](twake-chat-client-changes.md) names the prototype's, the query parameter `teams`. The Teams app's package ([#198](https://github.com/linagora/twake-teams-connect/issues/198)) takes the tab's content URL, marker included, as a setting, so that it does not wait for the choice.
+- Decided by: the maintainer, in a session with the agent on 2026-12-17 (ticket [#199](https://github.com/linagora/twake-teams-connect/issues/199), "Laisser le choix"), as the agent recommended, over fixing the prototype's `teams` in the request
+- Why: the client's code reads the marker, and the Twake Chat team writes that code; the package only writes the marker into the manifest.
+- Scope: Lot 6.
