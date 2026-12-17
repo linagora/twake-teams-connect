@@ -984,3 +984,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: the maintainer, in a session with the agent on 2026-12-16 ("Simulateur en HTTP"), as the agent recommended after the review of #192's change, over a simulator that throws jose's error in memory
 - Why: the review found that a key read Microsoft answers with an error made the service refuse the token, `401`, where the contract says `503`, and no test could see it while the simulator skipped jose's read; through the same read, the black-box suite meets jose's own failures.
 - Scope: Lot 6.
+
+## 2026-12-17, [Tech] Both services read `WORKER_STUCK_SECONDS`
+
+- Decision: `WORKER_STUCK_SECONDS`, how long a pass of a worker may run before live turns false, two minutes by default, joins the settings every service reads, so that the notification service's send worker ([#193](https://github.com/linagora/twake-teams-connect/issues/193)) has the bound of the bridge's workers.
+- Decided by: agent (session, ticket [#193](https://github.com/linagora/twake-teams-connect/issues/193)); confirmed by the maintainer on 2026-12-17 ("Confirmer les deux"), as the agent recommended
+- Why: one stuck-worker setting serves both services, as their other shared settings do.
+- Scope: Lot 6.
