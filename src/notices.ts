@@ -111,7 +111,11 @@ const noticeSchema = z.discriminatedUnion('kind', [
 	z.object({ kind: z.literal('roomEncrypted') }),
 	// In the bot's direct chat with a user who invited a ghost into a room the bridge did not
 	// create, which the ghost declines (#12).
-	z.object({ kind: z.literal('ghostInviteDeclined') })
+	z.object({ kind: z.literal('ghostInviteDeclined') }),
+	// In the portal room of a licensed account's 1:1, once the Teams user it is with has a 1:1 with
+	// one of the internal user's guest accounts too (#40): that account's tenant, and the link to
+	// that chat's portal room. It names no one, since a display name never waits in the database.
+	z.object({ kind: z.literal('guestAccountRoom'), tenant: z.string(), url: z.string() })
 ]);
 
 export type Notice = z.infer<typeof noticeSchema>;
@@ -196,6 +200,11 @@ export function renderNotice(notice: Notice | ContentNotice): string {
 			return `La passerelle n’a pas pu ouvrir la discussion Teams avec ${notice.email} : réessayez plus tard.`;
 		case 'chatEncrypted':
 			return `Le salon de votre discussion Teams avec ${notice.email} est chiffré de bout en bout : la passerelle ne le relaie plus.`;
+		case 'guestAccountRoom':
+			return [
+				`Une autre discussion Teams avec cette personne passe par votre ${ACCOUNT_KINDS.guest} chez ${notice.tenant}, dans ce salon : ${notice.url}`,
+				`Ce salon-ci reste relié à l’ancienne discussion, celle de votre ${ACCOUNT_KINDS.licensed}.`
+			].join('\n');
 		case 'chatLinkBroken':
 			return `La passerelle n’a pas pu ouvrir la discussion Teams avec ${notice.email} : votre liaison avec ${notice.tenant} est rompue. Pour la rétablir, ouvrez l’adresse de connexion envoyée plus haut, ou envoyez link pour en recevoir une ; demandez ensuite cette discussion à nouveau.`;
 		case 'sendFailed':

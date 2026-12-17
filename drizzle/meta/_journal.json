@@ -169,6 +169,13 @@
       "when": 1797426896215,
       "tag": "0023_portal_room_encrypted",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1797502130372,
+      "tag": "0024_portal_room_members",
+      "breakpoints": true
     }
   ]
 }

@@ -101,6 +101,7 @@ async function start(config: Config, logger: Logger): Promise<void> {
 		ghosts,
 		botRooms,
 		internalUserRooms,
+		homeserverName: config.homeserverName,
 		stuckAfterMs,
 		retries: config.retries
 	};

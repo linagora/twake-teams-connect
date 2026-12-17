@@ -4,7 +4,6 @@ import { findShownText, isRedactedMessage } from '../../homeserver/events.js';
 import {
 	makeFailureIds,
 	type HomeserverFailure,
-	type HomeserverGateway,
 	type ImageMessage,
 	type Poster
 } from '../../homeserver/gateway.js';
@@ -26,10 +25,7 @@ import { fetchCachedAccess, type AccessCache, type LinkAccessDeps } from '../lin
 import { links } from '../link/schema.js';
 import { fetchMembersAndSavePeopleSeen } from '../people-seen/people.js';
 import { makeTeamsCorrelationId } from './correlation.js';
-import type { BridgeBotRooms } from './bot-rooms.js';
-import type { InternalUserRooms } from './internal-user-rooms.js';
 import { showGhostPhotos, showPortalRoomPhoto, type PhotoSource } from './ghost-photos.js';
-import type { GhostDirectory } from './ghosts.js';
 import {
 	computeDigest,
 	fetchFirstMappedEventId,
@@ -60,6 +56,7 @@ import {
 	type EnsuredPortalRoom,
 	type FailedStep,
 	type HistoryState,
+	type PortalRoomDeps,
 	type PortalRoomOpening
 } from './portal-room.js';
 import {
@@ -120,12 +117,7 @@ export const NOTIFICATION_OUTCOMES = [
 
 export type NotificationOutcome = (typeof NOTIFICATION_OUTCOMES)[number];
 
-export interface TeamsToMatrixDeps extends LinkAccessDeps {
-	readonly gateway: HomeserverGateway;
-	readonly ghosts: GhostDirectory;
-	readonly botRooms: BridgeBotRooms;
-	readonly internalUserRooms: InternalUserRooms;
-}
+export interface TeamsToMatrixDeps extends LinkAccessDeps, PortalRoomDeps {}
 
 // The message a notification named, and when the notification came.
 export interface NotifiedMessage {
@@ -738,7 +730,7 @@ async function ensurePortalRoomWithPhotos(
 					opening,
 					ids
 				)
-			: await ensurePortalRoom(deps, chatId, sender, recipients[0].matrixUserId, opening, ids);
+			: await ensurePortalRoom(deps, chatId, sender, recipients[0], opening, ids);
 	if (!room.ok) return room;
 	if (chat.chatType === 'group') {
 		await showGhostPhotos(deps, photoSource, room.roomId, unlinked);

@@ -12,24 +12,26 @@ import {
 import { enqueueHomeserverAction } from '../../homeserver/outbox.js';
 import type { Database, DatabaseHandle, DatabaseTransaction } from '../../infra/db.js';
 import type { LogIds } from '../../infra/errors.js';
-import type { Logger } from '../../infra/logger.js';
 import { renderNotice } from '../../notices.js';
 import type { ChatMember, ChatType } from '../../product/port.js';
 import { links } from '../link/schema.js';
 import type { BridgeBotRooms } from './bot-rooms.js';
 import type { Ghost, GhostDirectory } from './ghosts.js';
+import { ensureLicensedRoomPointed, type GuestAccountRoomDeps } from './guest-account-rooms.js';
 import type { InternalUserRooms } from './internal-user-rooms.js';
 import { computeDigest } from './message-map.js';
 import { portalRooms } from './schema.js';
 
-export interface PortalRoomDeps {
-	readonly database: DatabaseHandle;
+export interface PortalRoomDeps extends GuestAccountRoomDeps {
 	readonly gateway: HomeserverGateway;
 	readonly ghosts: GhostDirectory;
 	readonly botRooms: BridgeBotRooms;
 	readonly internalUserRooms: InternalUserRooms;
-	readonly logger: Logger;
 }
+
+// The link of the internal user a 1:1's portal room is for: their Matrix account, and the kind and
+// tenant of their Teams account in the chat.
+export type RoomLink = Pick<typeof links.$inferSelect, 'matrixUserId' | 'kind' | 'tenantId'>;
 
 // How far back the history a portal room opens with goes (docs/decisions.md, 2026-12-13), and the
 // chats a new link opens portal rooms for (#38).
@@ -194,19 +196,21 @@ export async function saveOpeningStopped(
 // the chat's lock, which the caller holds: the Teams user's ghost, registered and named after
 // them, creates it once, carries their name in it, brings the bridge bot in for its notices, and
 // joins the internal user in their name as a direct chat (#7), before the opening notice, the
-// first message the room opens with. A room the bridge found encrypted stops there (#12).
+// first message the room opens with. A room the bridge found encrypted stops there (#12). Once a
+// licensed account's room and a guest account's room with the same Teams user are both there, the
+// first points to the second (#40).
 export async function ensurePortalRoom(
 	deps: PortalRoomDeps,
 	chatId: string,
 	member: ChatMember,
-	matrixUserId: string,
+	link: RoomLink,
 	opening: PortalRoomOpening,
 	ids: LogIds
 ): Promise<EnsuredPortalRoom> {
 	const ensured = await ensureNamedGhost(deps, member, ids);
 	if (!ensured.ok) return { ok: false, step: 'ghost', failure: ensured.failure };
 	const ghost = ensured.value;
-	const room = await ensureRoom(deps, chatId, ghost, matrixUserId, opening.historyState);
+	const room = await ensureRoom(deps, chatId, ghost, link, member, opening.historyState);
 	if (!room.ok) return { ok: false, step: 'room', failure: room.failure };
 	if ((await fetchPortalRoom(deps.database, chatId))?.isEncrypted === true) {
 		return { ok: false, step: 'encrypted', roomId: room.value };
@@ -217,11 +221,12 @@ export async function ensurePortalRoom(
 	if (!botJoined.ok) {
 		deps.logger.warn(makeFailureIds(botJoined.failure, roomIds), 'bridge bot not in portal room');
 	}
-	const usersJoined = await ensureUsersJoined(deps, [matrixUserId], ghost.userId, roomIds);
+	const usersJoined = await ensureUsersJoined(deps, [link.matrixUserId], ghost.userId, roomIds);
 	if (!usersJoined.ok) return usersJoined;
 	const creator = { creatorUserId: ghost.userId, botJoined };
 	const noticed = await ensureOpeningNotice(deps, chatId, roomIds, opening, creator);
 	if (!noticed.ok) return noticed;
+	await ensureLicensedRoomPointed(deps, chatId, roomIds);
 	return { ok: true, ghost, roomId: room.value };
 }
 
@@ -410,7 +415,7 @@ async function createGroupPortalRoom(
 		group.chatId
 	);
 	if (!created.ok) return { ok: false, step: 'room', failure: created.failure };
-	await saveNewPortalRoom(deps.database, group.chatId, created.value, 'group', historyState);
+	await saveNewPortalRoom(deps.database, group.chatId, created.value, 'group', historyState, null);
 	const roomIds = { ...ids, roomId: created.value };
 	for (const ghost of ghosts) {
 		const joined = await deps.ghosts.ensureJoined(ghost, created.value);
@@ -617,37 +622,62 @@ async function ensureRoom(
 	deps: PortalRoomDeps,
 	chatId: string,
 	ghost: Ghost,
-	matrixUserId: string,
+	link: RoomLink,
+	member: ChatMember,
 	historyState: HistoryState
 ): Promise<HomeserverIdResult> {
 	const existing = await fetchPortalRoomId(deps.database, chatId);
 	if (existing !== null) return { ok: true, value: existing };
 	const created = await deps.gateway.createDirectRoom(
 		ghost.userId,
-		matrixUserId,
+		link.matrixUserId,
 		ghost.displayName,
 		chatId
 	);
 	if (created.ok) {
-		await saveNewPortalRoom(deps.database, chatId, created.value, 'oneOnOne', historyState);
+		const members = {
+			internalUserId: link.matrixUserId,
+			accountKind: link.kind,
+			accountTenantId: link.tenantId,
+			teamsUserId: member.teamsUserId.toLowerCase()
+		};
+		await saveNewPortalRoom(
+			deps.database,
+			chatId,
+			created.value,
+			'oneOnOne',
+			historyState,
+			members
+		);
 	}
 	return created;
 }
 
+// Whom a 1:1 is between, which its room records as it is created and no later, so that a licensed
+// account's room finds the guest account's room with the same Teams user (#40).
+type OneOnOneMembers = Required<
+	Pick<
+		typeof portalRooms.$inferInsert,
+		'internalUserId' | 'accountKind' | 'accountTenantId' | 'teamsUserId'
+	>
+>;
+
 // Records the portal room the homeserver just created for the chat, which waits for its opening
-// notice, and for its history while that is pending.
+// notice, and for its history while that is pending; a 1:1's with its members, a group's without.
 async function saveNewPortalRoom(
 	database: DatabaseHandle,
 	teamsChatId: string,
 	roomId: string,
 	chatType: ChatType,
-	historyState: HistoryState
+	historyState: HistoryState,
+	members: OneOnOneMembers | null
 ): Promise<void> {
 	await database.db.insert(portalRooms).values({
 		teamsChatId,
 		roomId,
 		chatType,
 		historyImportedAt: historyState === 'imported' ? new Date() : null,
-		openingNoticeSettledAt: null
+		openingNoticeSettledAt: null,
+		...members
 	});
 }
