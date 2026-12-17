@@ -1,29 +1,51 @@
 import type { TeamsAppTab } from '../../config.js';
 import type { ActivityNotificationRequest } from '../../product/port.js';
+import type { ActivityNotificationKind } from './schema.js';
 
 // A text topic's webUrl "must start with the Microsoft Teams domain" (Send activity feed
 // notifications to users in Microsoft Teams, updated 2026-11-26, read 2026-12-15).
 const TEAMS_URL = 'https://teams.microsoft.com';
 
-// What an activity notification tells of a new message: its chat, and who wrote it.
-export interface NewMessageNotice {
+// What an activity notification tells of: a new message or an invitation, its chat, and who wrote
+// or invited.
+export interface NotifiedActivity {
+	readonly kind: ActivityNotificationKind;
 	readonly roomId: string;
 	readonly senderName: string;
 }
 
-// The tab prototype's request, trimmed (spec #188): it names who wrote, never what, in French like
-// the bridge's notices, and its link opens the Twake Chat tab on the chat.
-export function makeNewMessageRequest(
+interface ActivityTexts {
+	readonly preview: string;
+	readonly text: string;
+}
+
+// What the Teams colleague reads, in French like the bridge's notices: spec #188's texts, and the
+// invitation's preview (docs/decisions.md, 2026-12-17).
+const TEXTS_BY_KIND: Readonly<
+	Record<ActivityNotificationKind, (senderName: string) => ActivityTexts>
+> = {
+	message: (senderName) => ({
+		preview: `Nouveau message de ${senderName}`,
+		text: `${senderName} vous a écrit dans Twake Chat`
+	}),
+	invitation: (senderName) => ({
+		preview: `Nouvelle invitation de ${senderName}`,
+		text: `${senderName} vous invite dans Twake Chat`
+	})
+};
+
+// The tab prototype's request, trimmed (spec #188): it names who wrote or invited, never what was
+// written, and its link opens the Twake Chat tab on the chat.
+export function makeActivityNotificationRequest(
 	tab: TeamsAppTab,
-	{ roomId, senderName }: NewMessageNotice
+	{ kind, roomId, senderName }: NotifiedActivity
 ): ActivityNotificationRequest {
+	const { preview, text } = TEXTS_BY_KIND[kind](senderName);
 	return {
 		topic: { source: 'text', value: 'Twake Chat', webUrl: makeTabLink(tab, roomId) },
 		activityType: 'systemDefault',
-		previewText: { content: `Nouveau message de ${senderName}` },
-		templateParameters: [
-			{ name: 'systemDefaultText', value: `${senderName} vous a écrit dans Twake Chat` }
-		]
+		previewText: { content: preview },
+		templateParameters: [{ name: 'systemDefaultText', value: text }]
 	};
 }
 

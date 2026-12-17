@@ -22,6 +22,13 @@
       "when": 1797482761131,
       "tag": "0002_activity_notifications",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1797490719339,
+      "tag": "0003_activity_notification_kind",
+      "breakpoints": true
     }
   ]
 }

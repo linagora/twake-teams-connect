@@ -12,8 +12,8 @@ import {
 import { makeMatrixCorrelationId } from '../../../modules/bridging/correlation.js';
 import type { TeamsAppTab } from '../../config.js';
 import type { TeamsAppAdapter } from '../../product/port.js';
-import { makeNewMessageRequest } from './request.js';
-import { activityNotifications } from './schema.js';
+import { makeActivityNotificationRequest } from './request.js';
+import { activityNotifications, type ActivityNotificationKind } from './schema.js';
 
 const ACTIVITY_NOTIFICATION_LOCK = 'twake-teams-connect:activity-notification-worker';
 const BATCH_SIZE = 20;
@@ -33,12 +33,13 @@ interface DueActivityNotification {
 	readonly teamsUserId: string;
 	readonly eventId: string;
 	readonly pairingId: string;
+	readonly kind: ActivityNotificationKind;
 	readonly roomId: string | null;
 	readonly senderName: string | null;
 }
 
 // Sends each due activity notification, oldest push first, then keeps its outcome and drops its
-// room and its writer's display name.
+// room and the display name of who wrote or invited.
 export function makeActivityNotificationWorker(deps: ActivityNotificationWorkerDeps): Worker {
 	return makeWorker({
 		database: deps.database,
@@ -66,6 +67,7 @@ async function fetchDueActivityNotifications(
 			teamsUserId: activityNotifications.teamsUserId,
 			eventId: activityNotifications.eventId,
 			pairingId: activityNotifications.pairingId,
+			kind: activityNotifications.kind,
 			roomId: activityNotifications.roomId,
 			senderName: activityNotifications.senderName
 		})
@@ -81,13 +83,13 @@ async function sendActivityNotification(
 	deps: ActivityNotificationWorkerDeps,
 	due: DueActivityNotification
 ): Promise<void> {
-	const { eventId, pairingId, roomId, senderName } = due;
+	const { eventId, pairingId, kind, roomId, senderName } = due;
 	// The table's check keeps both until the outcome.
 	if (roomId === null || senderName === null) {
-		throw new Error('A due activity notification has no room or no writer');
+		throw new Error('A due activity notification has no room or no sender');
 	}
 	await withLogContext({ correlationId: makeMatrixCorrelationId(eventId) }, async () => {
-		const request = makeNewMessageRequest(deps.tab, { roomId, senderName });
+		const request = makeActivityNotificationRequest(deps.tab, { kind, roomId, senderName });
 		const sent = await deps.adapter.sendActivityNotification(due.teamsUserId, request);
 		const outcome = sent.ok ? 'sent' : 'failed';
 		await deps.database.db

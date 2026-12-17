@@ -1061,3 +1061,24 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: the maintainer, in spec [#188](https://github.com/linagora/twake-teams-connect/issues/188) (2026-12-16); applied by the agent in ticket [#194](https://github.com/linagora/twake-teams-connect/issues/194)
 - Why: the homeserver reads no more of an encrypted message than its type, so that a text, an image and a file give the same activity notification in an encrypted chat as in the clear.
 - Scope: Lot 6.
+
+## 2026-12-17, [Architecture] An invitation of the Teams colleague gives an activity notification
+
+- Decision: Replaces the decision of 2026-12-17, "Only a new message gives an activity notification until #194", for invitations: a push of an `m.room.member` event whose `membership` is `invite` and whose `user_is_target` is true, with its id, its room and its sender's display name, gives an activity notification that reads "{name} vous invite dans Twake Chat", as spec [#188](https://github.com/linagora/twake-teams-connect/issues/188) has it. The invitation of another user, which only a rule of the Teams colleague's own pushes, is counted `ignored`.
+- Decided by: the maintainer, in spec [#188](https://github.com/linagora/twake-teams-connect/issues/188) (2026-12-16); applied by the agent in ticket [#194](https://github.com/linagora/twake-teams-connect/issues/194)
+- Why: an invitation waits for the Teams colleague as a message does, and Synapse pushes it to its invitee, telling them that they are its target (v1.160.0, read 2026-12-17).
+- Scope: Lot 6.
+
+## 2026-12-17, [UX] An invitation's activity notification previews as "Nouvelle invitation de {name}"
+
+- Decision: the preview of an invitation's activity notification reads "Nouvelle invitation de {name}", the name of who invited, beside its text, "{name} vous invite dans Twake Chat".
+- Decided by: the maintainer, in a session with the agent on 2026-12-17 (ticket [#194](https://github.com/linagora/twake-teams-connect/issues/194), "Nouvelle invitation de <nom>"), as the agent recommended, over "Invitation de <nom>"
+- Why: spec [#188](https://github.com/linagora/twake-teams-connect/issues/188) gives the invitation's text and not its preview; it takes the form of a new message's, "Nouveau message de {name}".
+- Scope: Lot 6.
+
+## 2026-12-17, [Tech] An activity notification keeps what it tells of
+
+- Decision: each activity notification holds its kind, `message` or `invitation`, from its push, which the send worker reads to pick its texts. The kind stays after the outcome, as it tells nothing of the chat or of who wrote. The migration gives the activity notifications stored before it the kind `message`, the only one [#193](https://github.com/linagora/twake-teams-connect/issues/193) stored, then drops the column's default, so that each insert names its kind.
+- Decided by: agent (session, ticket [#194](https://github.com/linagora/twake-teams-connect/issues/194)); to be confirmed by the maintainer
+- Why: the worker builds the request after the push, of which it keeps the room and the name alone; and the development Compose stack's Postgres keeps the activity notifications #193 stored.
+- Scope: Lot 6.

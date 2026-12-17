@@ -5,10 +5,14 @@ import { notificationService } from '../../schema.js';
 
 export const ACTIVITY_NOTIFICATION_OUTCOMES = ['sent', 'failed'] as const;
 
+// What an activity notification tells of: a new message, or an invitation of the Teams colleague.
+export const ACTIVITY_NOTIFICATION_KINDS = ['message', 'invitation'] as const;
+export type ActivityNotificationKind = (typeof ACTIVITY_NOTIFICATION_KINDS)[number];
+
 // Each activity notification to send, keyed by the Teams user and the event, stored in the commit
-// that acknowledges the event's push (spec #188). It holds the room and the writer's display name,
-// from the push, until it has an outcome, and drops them then; never anything of the push's
-// content. One without an outcome is due.
+// that acknowledges the event's push (spec #188). It holds what it tells of, and the room and the
+// display name of who wrote or invited, from the push, until it has an outcome, and drops these two
+// then; never anything of the push's content. One without an outcome is due.
 export const activityNotifications = notificationService.table(
 	'activity_notifications',
 	{
@@ -17,6 +21,7 @@ export const activityNotifications = notificationService.table(
 		eventId: text('event_id').notNull(),
 		// The pairing whose pusher the push came through, which the logs name.
 		pairingId: uuid('pairing_id').notNull(),
+		kind: text('kind', { enum: ACTIVITY_NOTIFICATION_KINDS }).notNull(),
 		roomId: text('room_id'),
 		senderName: text('sender_name'),
 		pushedAt: timestamp('pushed_at', { withTimezone: true }).notNull().defaultNow(),

@@ -1,0 +1,2 @@
+ALTER TABLE "notification_service"."activity_notifications" ADD COLUMN "kind" text DEFAULT 'message' NOT NULL;--> statement-breakpoint
+ALTER TABLE "notification_service"."activity_notifications" ALTER COLUMN "kind" DROP DEFAULT;

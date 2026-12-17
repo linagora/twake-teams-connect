@@ -10,19 +10,22 @@ import type { Logger } from '../../../infra/logger.js';
 import { makeMatrixCorrelationId } from '../../../modules/bridging/correlation.js';
 import { PUSH_GATEWAY_PATH } from '../../config.js';
 import { pairings } from '../pairing/schema.js';
-import { activityNotifications } from './schema.js';
+import { activityNotifications, type ActivityNotificationKind } from './schema.js';
 
 // What the service reads of a push, in the form Synapse sends by default (Synapse v1.160.0's HTTP
-// pusher, read 2026-12-17): the event, its room and type, the writer's display name, and the
-// pushkey of each pusher it goes to. A badge, which Synapse pushes when a read receipt changes the
-// count of unread rooms, names no event and has a null type. The schema leaves out the rest, the
-// message's content first, which the service never reads, stores or logs.
+// pusher, read 2026-12-17): the event, its room and type, the display name of who sent it, for a
+// member event its membership and whether the pusher's user is its target, and the pushkey of each
+// pusher it goes to. A badge, which Synapse pushes when a read receipt changes the count of unread
+// rooms, names no event and has a null type. The schema leaves out the rest, the message's content
+// first, which the service never reads, stores or logs.
 const push = z.object({
 	notification: z.object({
 		event_id: z.string().min(1).optional(),
 		room_id: z.string().min(1).optional(),
 		type: z.string().nullish(),
 		sender_display_name: z.string().min(1).optional(),
+		membership: z.string().optional(),
+		user_is_target: z.boolean().optional(),
 		devices: z.array(z.object({ pushkey: z.string().min(1) })).min(1)
 	})
 });
@@ -30,9 +33,11 @@ const push = z.object({
 // The push gateway API's name for what a push tells of and whom it goes to.
 type PushNotification = z.infer<typeof push>['notification'];
 
-// A new message, in any form, which gives an activity notification.
-interface NewMessage {
+// What waits for the Teams colleague, from a push: the event, a new message or an invitation, its
+// chat, and the display name of who sent it.
+interface PushedActivity {
 	readonly eventId: string;
+	readonly kind: ActivityNotificationKind;
 	readonly roomId: string;
 	readonly senderName: string;
 }
@@ -111,14 +116,27 @@ const MESSAGE_TYPES: ReadonlySet<string> = new Set([
 	'm.room.encrypted'
 ]);
 
-// Only a message tells of something new to read: an invitation, a call, a badge and every other
-// push leave the Teams colleague's activity feed alone.
-function findNewMessage(notification: PushNotification): NewMessage | null {
-	const { type, event_id: eventId, room_id: roomId } = notification;
-	const senderName = notification.sender_display_name;
-	if (type === undefined || type === null || !MESSAGE_TYPES.has(type)) return null;
-	if (eventId === undefined || roomId === undefined || senderName === undefined) return null;
-	return { eventId, roomId, senderName };
+// Only a new message and an invitation of the Teams colleague wait for them: a call, a badge and
+// every other push leave their activity feed alone (spec #188).
+function findActivity(notification: PushNotification): PushedActivity | null {
+	const { event_id: eventId, room_id: roomId, sender_display_name: senderName } = notification;
+	const kind = findActivityKind(notification);
+	if (kind === null || eventId === undefined || roomId === undefined || senderName === undefined) {
+		return null;
+	}
+	return { kind, eventId, roomId, senderName };
+}
+
+function findActivityKind({
+	type,
+	membership,
+	user_is_target: userIsTarget
+}: PushNotification): ActivityNotificationKind | null {
+	if (typeof type === 'string' && MESSAGE_TYPES.has(type)) return 'message';
+	if (type === 'm.room.member' && membership === 'invite' && userIsTarget === true) {
+		return 'invitation';
+	}
+	return null;
 }
 
 // A badge names no event (Synapse v1.160.0's HTTP pusher, read 2026-12-17).
@@ -131,7 +149,7 @@ async function savePush(
 	deps: PushGatewayDeps,
 	notification: PushNotification
 ): Promise<readonly PushResult[]> {
-	const message = findNewMessage(notification);
+	const activity = findActivity(notification);
 	return deps.database.db.transaction(async (tx) => {
 		const results: PushResult[] = [];
 		for (const { pushkey } of notification.devices) {
@@ -143,7 +161,7 @@ async function savePush(
 				results.push({ outcome: 'rejected_pushkey', pushkey });
 				continue;
 			}
-			if (message === null) {
+			if (activity === null) {
 				results.push({
 					outcome: isBadge(notification) ? 'badge' : 'ignored',
 					pairingId: pairing.id
@@ -152,7 +170,7 @@ async function savePush(
 			}
 			const stored = await tx
 				.insert(activityNotifications)
-				.values({ teamsUserId: pairing.teamsUserId, pairingId: pairing.id, ...message })
+				.values({ teamsUserId: pairing.teamsUserId, pairingId: pairing.id, ...activity })
 				.onConflictDoNothing()
 				.returning({ id: activityNotifications.id });
 			results.push({
@@ -183,7 +201,7 @@ function countUnreadable(deps: PushGatewayDeps, requestId: string): void {
 }
 
 // A log line names the event, which is also the correlation id, the room and the pairing by their
-// ids, never the writer, the message, the Teams user or the pushkey. A badge names no event and no
+// ids, never who sent it, the message, the Teams user or the pushkey. A badge names no event and no
 // room.
 function makePushIds(notification: PushNotification): LogIds {
 	const { event_id: eventId, room_id: roomId } = notification;

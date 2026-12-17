@@ -104,6 +104,21 @@ function makeSeenNewMessage({
 	};
 }
 
+// What an invitation's activity notification shows: spec #188's text, and the preview the
+// maintainer chose (docs/decisions.md, 2026-12-17).
+function makeSeenInvitation({
+	teamsUserId,
+	senderName,
+	roomId
+}: ActivityNotificationParts): SeenActivityNotification {
+	return {
+		teamsUserId,
+		preview: `Nouvelle invitation de ${senderName}`,
+		text: `${senderName} vous invite dans Twake Chat`,
+		context: { subEntityId: roomId }
+	};
+}
+
 // What an encrypting client sends: the homeserver reads no more of it than its type.
 function makeEncryptedContent(logGuard: LogGuard): object {
 	return {
@@ -134,13 +149,15 @@ function makeNewMessage(logGuard: LogGuard): NewMessage {
 	};
 }
 
-// The push Synapse makes by default for an event of the new message's type and content, with its
-// content (Synapse v1.160.0's HTTP pusher, read 2026-12-17).
+// The push Synapse makes by default for an event of the new message's writer and room, of that type
+// and content, with the fields it adds for a member event (Synapse v1.160.0's HTTP pusher, read
+// 2026-12-17).
 function makeEventPush(
 	pushkey: string,
 	message: NewMessage,
 	type: string,
-	content: object
+	content: object,
+	memberFields: object = {}
 ): object {
 	return makePush(pushkey, {
 		id: message.eventId,
@@ -150,6 +167,7 @@ function makeEventPush(
 		sender: '@paul.martin:twake.test',
 		prio: 'high',
 		counts: { unread: 1 },
+		...memberFields,
 		content,
 		sender_display_name: message.senderName
 	});
@@ -342,6 +360,46 @@ describe('activity notifications', () => {
 		]);
 	});
 
+	// Synapse pushes an invitation to its invitee, with its membership and whether the user it goes
+	// to is its target (Synapse v1.160.0, read 2026-12-17).
+	it('gives a paired Teams colleague one activity notification for each invitation of theirs, to a 1:1 or a group, which reads that the internal user invites them, with a link to the tab on the chat', async () => {
+		const service = await startService();
+		const { logGuard } = services();
+		const { session: colleague, teamsUserId } = await registerColleague(homeserver(), logGuard);
+		const { writer, writerName } = await registerWriter();
+		await pairSession(service, colleague, teamsUserId, logGuard);
+
+		const directRoomId = await writer.createDirectChat(colleague.userId);
+		const groupId = await writer.createRoom([colleague.userId]);
+
+		const received = await waitForActivityNotifications(service, 2);
+		expect(received.map(readActivityNotification)).toEqual([
+			makeSeenInvitation({ teamsUserId, senderName: writerName, roomId: directRoomId }),
+			makeSeenInvitation({ teamsUserId, senderName: writerName, roomId: groupId })
+		]);
+		expect(await fetchPushCount(service.metricsUrl, 'stored')).toBe(2);
+	});
+
+	// Synapse pushes another user's invitation only through a rule of the Teams colleague's own, and
+	// tells then that they are not its target (Synapse v1.160.0, read 2026-12-17).
+	it("gives no activity notification for the push of another user's invitation, and counts it ignored", async () => {
+		const service = await startService();
+		const { logGuard } = services();
+		const { session, teamsUserId } = await registerColleague(homeserver(), logGuard);
+		const pushkey = await pairSession(service, session, teamsUserId, logGuard);
+		const invite = { membership: 'invite' };
+		const push = makeEventPush(pushkey, makeNewMessage(logGuard), 'm.room.member', invite, {
+			...invite,
+			user_is_target: false
+		});
+
+		const answer = await postPush(service, push);
+
+		expect(answer).toEqual({ status: 200, body: { rejected: [] } });
+		expect(await fetchPushCount(service.metricsUrl, 'ignored')).toBe(1);
+		expect(await fetchPushCount(service.metricsUrl, 'stored')).toBe(0);
+	});
+
 	it('counts an activity notification Microsoft does not take as failed, keeps neither the name nor the room, and sends it no more', async () => {
 		const databaseUrl = await createDatabase(inject('postgresAdminUrl'));
 		const service = await startService({ DATABASE_URL: databaseUrl });
@@ -367,23 +425,29 @@ describe('activity notifications', () => {
 		expect(await fetchActivityNotificationCount(service.metricsUrl, 'sent')).toBe(0);
 	});
 
-	// Synapse pushes an invitation to its invitee, and the count of unread rooms each time a read
-	// receipt changes it, in a badge that names no event (Synapse v1.160.0, read 2026-12-17).
-	it('gives no activity notification for a push other than a message, such as an invitation or a badge, and counts the badge apart from the rest', async () => {
+	// Synapse pushes a call's invitation, m.call.invite, and the count of unread rooms each time a
+	// read receipt changes it, in a badge that names no event (Synapse v1.160.0, read 2026-12-17).
+	it('gives no activity notification for a push other than a new message or an invitation, such as a call or a badge, and counts the badge apart from the rest', async () => {
 		const service = await startService();
 		const { logGuard } = services();
 		const chat = await openDirectChat();
 		await pairSession(service, chat.colleague, chat.teamsUserId, logGuard);
-		const eventId = await chat.writer.sendText(chat.roomId, logGuard.makeCanary());
+		await chat.writer.sendText(chat.roomId, logGuard.makeCanary());
 		await waitForActivityNotifications(service, 1);
 
-		await chat.writer.createRoom([chat.colleague.userId]);
+		const callId = await chat.writer.sendEvent(chat.roomId, 'm.call.invite', {
+			call_id: randomUUID(),
+			party_id: 'BLACKBOX',
+			version: '1',
+			lifetime: 60_000,
+			offer: { type: 'offer', sdp: 'v=0' }
+		});
 		await waitUntil(
 			async () => (await fetchPushCount(service.metricsUrl, 'ignored')) === 1,
-			'the invitation to be counted as ignored'
+			'the call to be counted as ignored'
 		);
-		// The Teams colleague reads the chat in the tab: one unread room less.
-		await chat.colleague.sendReadReceipt(chat.roomId, eventId);
+		// The Teams colleague reads the whole chat in the tab: one unread room less.
+		await chat.colleague.sendReadReceipt(chat.roomId, callId);
 		await waitUntil(
 			async () => (await fetchPushCount(service.metricsUrl, 'badge')) === 1,
 			'the badge to be counted'

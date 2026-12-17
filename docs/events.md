@@ -79,16 +79,16 @@ The sign-in pages, the inbox worker and the chat request worker make these calls
 
 ## The notification service
 
-The notification service is no application service: the homeserver pushes to it as to any push gateway, through the HTTP pusher each paired session of the Twake Chat tab sets (spec [#188](https://github.com/linagora/twake-teams-connect/issues/188)). Synapse sends one push per pusher, at `POST /_matrix/push/v1/notify`, for each event the Teams colleague's push rules say notifies them, and a badge, which names no event, when a read receipt changes their count of unread rooms (Synapse v1.160.0, read 2026-12-17). Its default rules push a message of a 1:1 or of a group, in the clear or encrypted, by its type, and no sticker in the clear: only a rule of the Teams colleague's own pushes one.
+The notification service is no application service: the homeserver pushes to it as to any push gateway, through the HTTP pusher each paired session of the Twake Chat tab sets (spec [#188](https://github.com/linagora/twake-teams-connect/issues/188)). Synapse sends one push per pusher, at `POST /_matrix/push/v1/notify`, for each event the Teams colleague's push rules say notifies them, and a badge, which names no event, when a read receipt changes their count of unread rooms (Synapse v1.160.0, read 2026-12-17). Its default rules push a message of a 1:1 or of a group, in the clear or encrypted, by its type, and no sticker in the clear: only a rule of the Teams colleague's own pushes one. They push an invitation to its invitee, and tell them that they are its target.
 
 | Push | When | Effect |
 | --- | --- | --- |
-| Of a new message, an `m.room.message`, `m.sticker` or `m.room.encrypted` event, with its room and its writer's display name | Its pushkey is a pairing's | Stores, in the commit that answers it, an activity notification for the pairing's Teams user, keyed by that user and the event, and answers `200` with `{"rejected": []}`; the send worker sends it (#193). The same event for the same Teams user is stored once |
+| Of a new message, an `m.room.message`, `m.sticker` or `m.room.encrypted` event, or of the Teams colleague's invitation, an `m.room.member` event whose membership is `invite` and whose target they are, with its room and the display name of who sent it | Its pushkey is a pairing's | Stores, in the commit that answers it, an activity notification for the pairing's Teams user, keyed by that user and the event, and answers `200` with `{"rejected": []}`; the send worker sends it (#193, #194). The same event for the same Teams user is stored once |
 | A badge | Its pushkey is a pairing's | Answers `200` with `{"rejected": []}`, and counts it as a badge |
-| Of another event, such as an invitation | Its pushkey is a pairing's | Answers `200` with `{"rejected": []}`, and counts it ignored |
+| Of another event, such as a call or another user's invitation | Its pushkey is a pairing's | Answers `200` with `{"rejected": []}`, and counts it ignored |
 | Any | Its pushkey is no pairing's | Answers `200` with the pushkey in `rejected`, on which the homeserver drops the pusher |
 
-A push the database fails to store gets `503` and nothing else, and the homeserver pushes it again, with a backoff; a body that is not a push, not JSON, too long or of another type, gets `400` and nothing else. The service reads of a push the event's id, room and type, the writer's display name and each pushkey, never the message's content; it keeps the writer's name, with the room's id, only until the activity notification's outcome.
+A push the database fails to store gets `503` and nothing else, and the homeserver pushes it again, with a backoff; a body that is not a push, not JSON, too long or of another type, gets `400` and nothing else. The service reads of a push the event's id, room and type, for a member event its membership and whether the Teams colleague is its target, the display name of who sent it and each pushkey, never the message's content; it keeps that name, with the room's id, only until the activity notification's outcome.
 
 | Call | When |
 | --- | --- |
