@@ -138,3 +138,35 @@ _Avoid_: notifier, push service
 **Pairing**:
 The association, proved on both sides, between a Teams colleague's Twake Chat account and their Teams account, through which their activity notifications reach them. A Teams colleague pairs when they first sign in to the Twake Chat tab, without typing anything. Unlike a link, it lets nothing act on Teams in their name. French: appairage.
 _Avoid_: link, binding, mapping
+
+## Platform
+
+**Platform**:
+The service where LINAGORA runs one bridge per sponsor, creates it, keeps its allowlist and tenants, and counts the internal users it bills the sponsor for. French: plateforme.
+_Avoid_: instance, control plane, SaaS
+
+**Platform admin**:
+A LINAGORA person who runs the platform and the bridges on it. French: administrateur de la plateforme.
+_Avoid_: operator, ops, superadmin
+
+**Organization admin**:
+The administrator of a sponsor's Twake Workplace organization, who keeps its bridge's allowlist and tenants on the platform, as a bridge admin does for a bridge outside it. French: administrateur de l'organisation.
+_Avoid_: sponsor admin, customer admin, tenant admin
+
+**Billed internal user**:
+An internal user who had a link, broken or not, on at least one day of a month, and for whom the platform bills the sponsor that month. French: collaborateur facturé.
+_Avoid_: seat, active user, licence
+
+## Rollout
+
+**Verdict**:
+The Go, Conditional Go or No-Go that the production readiness review gives one scope of a case, for the sponsor's decision. A Go opens a pilot, a Conditional Go opens it once each of its conditions is met, and a No-Go does not. French: verdict.
+_Avoid_: decision, rating, score
+
+**Pilot**:
+The phase after the proof of concept in which a few of a sponsor's internal users chat through the bridge with one or two partner tenants, before the sponsor decides whether all of them do. French: pilote.
+_Avoid_: trial, beta, rollout
+
+**Switchover**:
+The moment a partner tenant starts reaching the sponsor's internal users through their guest accounts there, once its tenant admin has invited them, added them to a team and consented to the bridge. An internal user can give up their licensed account once every partner tenant they chat with has switched over. French: bascule.
+_Avoid_: migration, cutover, onboarding
