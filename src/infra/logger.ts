@@ -18,11 +18,8 @@ export interface LogContext {
 
 const logContext = new AsyncLocalStorage<LogContext>();
 
-export async function withLogContext(
-	context: LogContext,
-	work: () => Promise<void>
-): Promise<void> {
-	await logContext.run(context, work);
+export async function withLogContext<T>(context: LogContext, work: () => Promise<T>): Promise<T> {
+	return logContext.run(context, work);
 }
 
 // Lines carry ids only (room, event, transaction, outbox entry, correlation), never a body, a
