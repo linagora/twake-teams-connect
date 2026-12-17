@@ -3,9 +3,10 @@ import { z } from 'zod';
 import type { MicrosoftClient } from '../../config.js';
 import type { Logger } from '../../infra/logger.js';
 import { AUTHORITY_URL, fetchGraph, fetchTokenAnswer } from '../../product/graph/client.js';
-import { toAdapterFailure, toTokenFailure } from '../../product/graph/protocol.js';
+import { toTokenFailure } from '../../product/graph/protocol.js';
 import { checkAppToken, makeAppTokenSource, type AppToken } from './app-token.js';
 import type { TeamsAppAdapter } from './port.js';
+import { toActivityNotificationFailure } from './protocol.js';
 import { makeSigningKeys } from './signing-keys.js';
 import { verifyTeamsToken } from './teams-token.js';
 
@@ -58,7 +59,11 @@ export function makeTeamsAppGraphAdapter(deps: TeamsAppGraphDeps): TeamsAppAdapt
 		// of 2026-12-15 (docs/research/2026-12-15-teams-tab-prototype-run.md).
 		sendActivityNotification: async (teamsUserId, request) => {
 			const token = await fetchAppToken();
-			if (!token.ok) return token;
+			// A token the service could not get says nothing of the Teams user: only Graph's answer to
+			// the activity notification names one Microsoft no longer knows, NOT_FOUND.
+			if (!token.ok) {
+				return token.failure === 'NOT_FOUND' ? { ok: false, failure: 'REFUSED' } : token;
+			}
 			const path = `/users/${encodeURIComponent(teamsUserId)}/teamwork/sendActivityNotification`;
 			const sent = await fetchGraph(
 				deps,
@@ -67,7 +72,7 @@ export function makeTeamsAppGraphAdapter(deps: TeamsAppGraphDeps): TeamsAppAdapt
 				{ method: 'POST', path, body: request },
 				z.null()
 			);
-			return sent.ok ? { ok: true, value: null } : toAdapterFailure(sent.failure);
+			return sent.ok ? { ok: true, value: null } : toActivityNotificationFailure(sent.failure);
 		}
 	};
 }

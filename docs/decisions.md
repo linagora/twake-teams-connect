@@ -1299,3 +1299,24 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: agent (session, ticket #195), to be confirmed by the maintainer
 - Why: a minute keeps the table within a minute of its retention, and a delete of a minute's rows needs no batches; a retention of a second, set for tests, is purged within itself. The send worker's passes stay about sending only.
 - Scope: Lot 6, #195.
+
+## 2026-12-18, [Product] Any 403 to an activity notification reads as the Teams app not installed for its Teams user
+
+- Decision: the adapter reads Graph's `403` to `sendActivityNotification` as `UNSUPPORTED`, whatever its body: the Teams app lacks the operation for that Teams user. The worker counts it `app_not_installed`, never sends it again, and logs `teams app not installed` outside the event's log context, with the pairing's id alone. This replaces, for a `403`, the outcome `failed` of "An activity notification Microsoft does not take fails without a retry until #196", and adds `app_not_installed` to the counter of "The activity notifications' settings, metrics and answers" (both 2026-12-17).
+- Decided by: agent (session, ticket #196), to be confirmed by the maintainer
+- Why: Microsoft's pages name no status for a Teams user without the app ([Send activity feed notifications to users in Microsoft Teams](https://learn.microsoft.com/en-us/graph/teams-send-activityfeednotifications), updated 2026-11-26, and [userTeamwork: sendActivityNotification](https://learn.microsoft.com/en-us/graph/api/userteamwork-sendactivitynotification?view=graph-rest-1.0), updated 2025-11-08, both read 2026-12-17), and the tab prototype's run got a `403` before the app was installed (docs/research/2026-12-15-teams-tab-prototype-run.md, 16:50:04). A missing permission of the whole app would answer the same, and only the tenant admin mends either, as with a consent only the tenant admin gives, which the bridge reads as `UNSUPPORTED` too. The ticket asks for the pairing's id only, by which the bridge admin finds whom the app should be installed for; the pairing serves again once it is.
+- Scope: Lot 6, #196.
+
+## 2026-12-18, [Tech] The simulator plays Graph's failures as faults scripted for the next activity notifications
+
+- Decision: the simulator's control surface scripts the faults that befall the next activity notifications, one each, in their order, at most a hundred at a time, as the bridge's simulator scripts its own; Microsoft answers each once the simulator's delay is over, as it answers a notification it takes. The adapter reads a fault as the Graph adapter reads Graph's answer, through the same function.
+- Decided by: agent (session, ticket #196), to be confirmed by the maintainer
+- Why: a test then plays a failure for one notification and sees whether the service sends it again; the delay lets the homeserver push an event to every pusher of a Teams colleague before the answer comes.
+- Scope: Lot 6, the simulator, #196.
+
+## 2026-12-18, [Product] Ending a pairing deletes it
+
+- Decision: when Graph answers `404` to an activity notification, the send worker reads it as a Teams user Microsoft no longer knows and deletes each of their pairings, in the commit that keeps the outcome `failed`, with a line `pairing ended` naming each pairing's id. Their pushkeys then name no pairing, so that the push gateway rejects them and the homeserver drops their pushers. Their other due activity notifications go as any, and end the same way; a failure to get the app's token never reads as that `404`. This replaces, for a `404`, the decision "An activity notification Microsoft does not take fails without a retry until #196" (2026-12-17), whose outcome stays `failed`.
+- Decided by: agent (session, ticket #196), to be confirmed by the maintainer
+- Why: nothing reads an ended pairing, and the push gateway already rejects a pushkey of no pairing; a column for the end would keep a pushkey's hash that serves nothing. The Teams colleague pairs again from the tab once Microsoft knows them. Microsoft's pages name no status for a Teams user it does not know (the two pages of the decision on `403` above); Graph answered `404` `Request_ResourceNotFound` to Get user for an address the test tenant does not hold (run E7 of 2026-11-14, docs/feasibility.md), and that sendActivityNotification answers the same for a Teams user it does not know is a hypothesis, which a run with an unknown object id checks.
+- Scope: Lot 6, #196.

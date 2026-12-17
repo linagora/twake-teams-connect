@@ -10,10 +10,16 @@ import {
 	type Worker
 } from '../../../infra/worker.js';
 import { makeMatrixCorrelationId } from '../../../modules/bridging/correlation.js';
+import type { AdapterFailure, AdapterResult } from '../../../product/port.js';
 import type { TeamsAppTab } from '../../config.js';
 import type { TeamsAppAdapter } from '../../product/port.js';
+import { pairings } from '../pairing/schema.js';
 import { makeActivityNotificationRequest } from './request.js';
-import { activityNotifications, type ActivityNotificationKind } from './schema.js';
+import {
+	activityNotifications,
+	type ActivityNotificationKind,
+	type ActivityNotificationOutcome
+} from './schema.js';
 
 const ACTIVITY_NOTIFICATION_LOCK = 'twake-teams-connect:activity-notification-worker';
 const BATCH_SIZE = 20;
@@ -77,6 +83,13 @@ async function fetchDueActivityNotifications(
 		.limit(BATCH_SIZE);
 }
 
+// What comes of an activity notification once Microsoft answered: its outcome, and the failure
+// Microsoft's answer reads as, if any.
+interface Settlement {
+	readonly outcome: ActivityNotificationOutcome;
+	readonly failure: AdapterFailure | null;
+}
+
 // Every line logged meanwhile, the adapter's included, carries the event's correlation id, as the
 // bridge's lines for a Matrix event do.
 async function sendActivityNotification(
@@ -88,26 +101,52 @@ async function sendActivityNotification(
 	if (roomId === null || senderName === null) {
 		throw new Error('A due activity notification has no room or no sender');
 	}
-	await withLogContext({ correlationId: makeMatrixCorrelationId(eventId) }, async () => {
-		const request = makeActivityNotificationRequest(deps.tab, {
-			teamsUserId,
-			eventId,
-			kind,
-			roomId,
-			senderName
-		});
-		const sent = await deps.adapter.sendActivityNotification(teamsUserId, request);
-		const outcome = sent.ok ? 'sent' : 'failed';
-		await deps.database.db
-			.update(activityNotifications)
-			.set({ outcome, roomId: null, senderName: null })
-			.where(eq(activityNotifications.id, due.id));
-		deps.outcomes.inc({ outcome });
-		const ids = { eventId, roomId, pairingId };
-		if (sent.ok) {
-			deps.logger.info(ids, 'activity notification sent');
-		} else {
-			deps.logger.warn({ ...ids, failure: sent.failure }, 'activity notification failed');
+	const { outcome } = await withLogContext(
+		{ correlationId: makeMatrixCorrelationId(eventId) },
+		async () => {
+			const request = makeActivityNotificationRequest(deps.tab, {
+				teamsUserId,
+				eventId,
+				kind,
+				roomId,
+				senderName
+			});
+			const sent = await deps.adapter.sendActivityNotification(teamsUserId, request);
+			const settlement = computeSettlement(sent);
+			const endedPairings = await deps.database.db.transaction(async (tx) => {
+				await tx
+					.update(activityNotifications)
+					.set({ outcome: settlement.outcome, roomId: null, senderName: null })
+					.where(eq(activityNotifications.id, due.id));
+				// A Teams user Microsoft no longer knows gets nothing more: the homeserver drops the
+				// pushers of their pairings once the push gateway rejects their pushkeys (spec #188).
+				if (settlement.failure !== 'NOT_FOUND') return [];
+				return tx
+					.delete(pairings)
+					.where(eq(pairings.teamsUserId, teamsUserId))
+					.returning({ id: pairings.id });
+			});
+			deps.outcomes.inc({ outcome: settlement.outcome });
+			const ids = { eventId, roomId, pairingId };
+			if (settlement.outcome === 'sent') deps.logger.info(ids, 'activity notification sent');
+			if (settlement.outcome === 'failed') {
+				deps.logger.warn({ ...ids, failure: settlement.failure }, 'activity notification failed');
+			}
+			endedPairings.forEach(({ id }) => {
+				deps.logger.warn({ pairingId: id }, 'pairing ended');
+			});
+			return settlement;
 		}
-	});
+	);
+	// Outside the event's log context, so that the line names the pairing alone: by it the bridge
+	// admin finds whom the tenant admin should install the Teams app for (spec #188).
+	if (outcome === 'app_not_installed') deps.logger.warn({ pairingId }, 'teams app not installed');
+}
+
+// Microsoft lacks the operation for a Teams user for whom the Teams app is not installed, which is
+// counted apart, since only the tenant admin mends it (spec #188).
+function computeSettlement(sent: AdapterResult<null>): Settlement {
+	if (sent.ok) return { outcome: 'sent', failure: null };
+	const outcome = sent.failure === 'UNSUPPORTED' ? 'app_not_installed' : 'failed';
+	return { outcome, failure: sent.failure };
 }
