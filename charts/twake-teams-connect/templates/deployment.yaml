@@ -36,20 +36,13 @@ spec:
         {{- toYaml . | nindent 8 }}
       {{- end }}
       securityContext:
-        runAsNonRoot: true
-        runAsUser: 10000
-        runAsGroup: 10000
-        seccompProfile:
-          type: RuntimeDefault
+        {{- include "twake-teams-connect.podSecurityContext" . | nindent 8 }}
       containers:
         - name: bridge
           image: {{ include "twake-teams-connect.image" . }}
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           securityContext:
-            allowPrivilegeEscalation: false
-            readOnlyRootFilesystem: true
-            capabilities:
-              drop: [ALL]
+            {{- include "twake-teams-connect.containerSecurityContext" . | nindent 12 }}
           env:
             {{- include "twake-teams-connect.env" . | nindent 12 }}
           envFrom:

@@ -1,7 +1,12 @@
+{{- /* The image's tag, the chart's appVersion unless the values name another */}}
+{{- define "twake-teams-connect.imageTag" -}}
+{{ .Values.image.tag | default .Chart.AppVersion }}
+{{- end }}
+
 {{- define "twake-teams-connect.labels" -}}
 app.kubernetes.io/name: twake-teams-connect
 app.kubernetes.io/instance: {{ .Release.Name }}
-app.kubernetes.io/version: {{ .Values.image.tag | default .Chart.AppVersion | quote }}
+app.kubernetes.io/version: {{ include "twake-teams-connect.imageTag" . | quote }}
 {{- end }}
 
 {{- define "twake-teams-connect.selectorLabels" -}}
@@ -10,7 +15,23 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- end }}
 
 {{- define "twake-teams-connect.image" -}}
-{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}
+{{ .Values.image.repository }}:{{ include "twake-teams-connect.imageTag" . }}
+{{- end }}
+
+{{- /* One hardening for every Deployment of the chart, so that no service drifts from it */}}
+{{- define "twake-teams-connect.podSecurityContext" -}}
+runAsNonRoot: true
+runAsUser: 10000
+runAsGroup: 10000
+seccompProfile:
+  type: RuntimeDefault
+{{- end }}
+
+{{- define "twake-teams-connect.containerSecurityContext" -}}
+allowPrivilegeEscalation: false
+readOnlyRootFilesystem: true
+capabilities:
+  drop: [ALL]
 {{- end }}
 
 {{- define "twake-teams-connect.secretName" -}}
@@ -52,9 +73,14 @@ Graph: the simulator's control surface, which hands out tokens, would answer any
   "HOMESERVER_OUTBOX_RETRY_SECONDS" $config.homeserverOutboxRetrySeconds
   "SHUTDOWN_DEADLINE_MS" $config.shutdownDeadlineMs
   "SENTRY_ENVIRONMENT" $config.sentryEnvironment
-  "SENTRY_RELEASE" (.Values.image.tag | default .Chart.AppVersion)
+  "SENTRY_RELEASE" (include "twake-teams-connect.imageTag" .)
 -}}
-{{- range $name, $value := $settings }}
+{{- include "twake-teams-connect.envList" $settings }}
+{{- end }}
+
+{{- /* Settings by variable name as a container's environment; an empty one is left out */}}
+{{- define "twake-teams-connect.envList" -}}
+{{- range $name, $value := . }}
 {{- if ne (toString $value) "" }}
 - name: {{ $name }}
   value: {{ toString $value | quote }}
