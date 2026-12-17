@@ -1,6 +1,6 @@
 apiVersion: v2
 name: twake-teams-connect
-description: The bridge between Twake Chat and Microsoft Teams chats
+description: The bridge between Twake Chat and Microsoft Teams chats, and the Twake Chat tab's notification service
 type: application
 version: 0.1.0
 appVersion: 0.1.0

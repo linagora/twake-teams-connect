@@ -9,6 +9,11 @@ image:
   pullPolicy: IfNotPresent
 imagePullSecrets: []
 
+# false leaves the bridge out, for a sponsor who runs the notification service alone; the bridge's
+# values that follow are then unread.
+bridge:
+  enabled: true
+
 config:
   homeserverUrl: ''
   homeserverName: ''
@@ -71,3 +76,58 @@ resources:
     memory: 1Gi
 
 podAnnotations: {}
+
+# The notification service, which sends Teams colleagues their activity notifications, from the same
+# image: true deploys it. Each key under its config sets the variable of the same name in camel
+# case, which .env.notification-service.example describes: homeTenantId sets HOME_TENANT_ID. A key
+# left empty is not set, and the service's default applies.
+notificationService:
+  enabled: false
+  config:
+    # Required: the home tenant's id.
+    homeTenantId: ''
+    # Required: the client id of the Teams app's Microsoft Entra app, not the bridge's.
+    microsoftClientId: ''
+    # Required.
+    homeserverUrl: ''
+    # Required.
+    homeserverName: ''
+    # Required: the Twake Chat web client's URL, whose origin alone may pair.
+    twakeChatUrl: ''
+    # Defaults to the push gateway behind the notification service's Service, where a homeserver in
+    # the same cluster reaches it.
+    pushGatewayUrl: ''
+    # Required: the Teams app's id in the organization's app catalog.
+    teamsAppCatalogId: ''
+    # Defaults to twake-chat, as the Teams app package's does: both name the same tab.
+    teamsTabEntityId: ''
+    logLevel: info
+    # Defaults to 120.
+    workerStuckSeconds: ''
+    # Defaults to 10000.
+    shutdownDeadlineMs: ''
+    # Defaults to none.
+    sentryEnvironment: ''
+  # The secret settings: DATABASE_URL, MICROSOFT_CLIENT_SECRET and, for Sentry, SENTRY_DSN. They come
+  # from the Secret named here, or else from secretEnv, as the bridge's do.
+  existingSecret: ''
+  secretEnv: {}
+  # The homeserver reaches the push gateway through this Service, and Prometheus the metrics.
+  service:
+    port: 8080
+    metricsPort: 9464
+  # The public address of the pairing route, which the Twake Chat tab calls from the browser.
+  ingress:
+    enabled: false
+    className: ''
+    host: ''
+    annotations: {}
+    tlsSecretName: ''
+  # The bridge's: the notification service has no measurement of its own yet.
+  resources:
+    requests:
+      cpu: 50m
+      memory: 256Mi
+    limits:
+      memory: 1Gi
+  podAnnotations: {}

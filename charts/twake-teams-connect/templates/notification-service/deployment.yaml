@@ -1,0 +1,85 @@
+{{- if .Values.notificationService.enabled }}
+{{- if not (or .Values.notificationService.existingSecret .Values.notificationService.secretEnv) }}
+{{- fail "notificationService.existingSecret or notificationService.secretEnv gives the notification service its secret settings" }}
+{{- end }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "twake-teams-connect.notificationService.name" . }}
+  labels:
+    {{- include "twake-teams-connect.notificationService.labels" . | nindent 4 }}
+spec:
+  replicas: 1
+  # The new process starts before the old one stops, so that the push gateway keeps answering: the
+  # send worker's passes run one at a time across processes, under an advisory lock, and a push the
+  # homeserver sends again is kept once
+  strategy:
+    type: RollingUpdate
+  selector:
+    matchLabels:
+      {{- include "twake-teams-connect.notificationService.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "twake-teams-connect.notificationService.labels" . | nindent 8 }}
+      annotations:
+        {{- if and .Values.notificationService.secretEnv (not .Values.notificationService.existingSecret) }}
+        checksum/env: {{ include (print $.Template.BasePath "/notification-service/secret.yaml") . | sha256sum }}
+        {{- end }}
+        {{- with .Values.notificationService.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      serviceAccountName: {{ .Release.Name }}
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        {{- include "twake-teams-connect.podSecurityContext" . | nindent 8 }}
+      containers:
+        - name: notification-service
+          image: {{ include "twake-teams-connect.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: [node, --import, ./dist/notification-service/instrument.js, dist/notification-service/main.js]
+          securityContext:
+            {{- include "twake-teams-connect.containerSecurityContext" . | nindent 12 }}
+          env:
+            {{- include "twake-teams-connect.notificationService.env" . | nindent 12 }}
+          envFrom:
+            - secretRef:
+                name: {{ include "twake-teams-connect.notificationService.secretName" . }}
+          ports:
+            - name: http
+              containerPort: 8080
+            - name: metrics
+              containerPort: 9464
+          # The service migrates its database before it listens
+          startupProbe:
+            httpGet:
+              path: /health/live
+              port: http
+            periodSeconds: 5
+            failureThreshold: 24
+          # Live fails when the send worker's pass runs too long; ready, when the database or
+          # Microsoft does not answer
+          livenessProbe:
+            httpGet:
+              path: /health/live
+              port: http
+            periodSeconds: 30
+          readinessProbe:
+            httpGet:
+              path: /health/ready
+              port: http
+            periodSeconds: 10
+            # Each check behind it gives up after 3 seconds (READINESS_TIMEOUT_MS in
+            # src/notification-service/main.ts)
+            timeoutSeconds: 5
+          {{- with .Values.notificationService.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+{{- end }}

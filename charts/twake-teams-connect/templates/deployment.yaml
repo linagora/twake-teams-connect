@@ -1,3 +1,4 @@
+{{- if .Values.bridge.enabled }}
 {{- if not (or .Values.existingSecret .Values.secretEnv) }}
 {{- fail "existingSecret or secretEnv gives the bridge its secret settings" }}
 {{- end }}
@@ -36,20 +37,13 @@ spec:
         {{- toYaml . | nindent 8 }}
       {{- end }}
       securityContext:
-        runAsNonRoot: true
-        runAsUser: 10000
-        runAsGroup: 10000
-        seccompProfile:
-          type: RuntimeDefault
+        {{- include "twake-teams-connect.podSecurityContext" . | nindent 8 }}
       containers:
         - name: bridge
           image: {{ include "twake-teams-connect.image" . }}
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           securityContext:
-            allowPrivilegeEscalation: false
-            readOnlyRootFilesystem: true
-            capabilities:
-              drop: [ALL]
+            {{- include "twake-teams-connect.containerSecurityContext" . | nindent 12 }}
           env:
             {{- include "twake-teams-connect.env" . | nindent 12 }}
           envFrom:
@@ -86,3 +80,4 @@ spec:
           resources:
             {{- toYaml . | nindent 12 }}
           {{- end }}
+{{- end }}

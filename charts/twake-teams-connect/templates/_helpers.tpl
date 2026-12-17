@@ -1,7 +1,12 @@
+{{- /* The image's tag, the chart's appVersion unless the values name another */}}
+{{- define "twake-teams-connect.imageTag" -}}
+{{ .Values.image.tag | default .Chart.AppVersion }}
+{{- end }}
+
 {{- define "twake-teams-connect.labels" -}}
 app.kubernetes.io/name: twake-teams-connect
 app.kubernetes.io/instance: {{ .Release.Name }}
-app.kubernetes.io/version: {{ .Values.image.tag | default .Chart.AppVersion | quote }}
+app.kubernetes.io/version: {{ include "twake-teams-connect.imageTag" . | quote }}
 {{- end }}
 
 {{- define "twake-teams-connect.selectorLabels" -}}
@@ -10,7 +15,23 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- end }}
 
 {{- define "twake-teams-connect.image" -}}
-{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}
+{{ .Values.image.repository }}:{{ include "twake-teams-connect.imageTag" . }}
+{{- end }}
+
+{{- /* One hardening for every Deployment of the chart, so that no service drifts from it */}}
+{{- define "twake-teams-connect.podSecurityContext" -}}
+runAsNonRoot: true
+runAsUser: 10000
+runAsGroup: 10000
+seccompProfile:
+  type: RuntimeDefault
+{{- end }}
+
+{{- define "twake-teams-connect.containerSecurityContext" -}}
+allowPrivilegeEscalation: false
+readOnlyRootFilesystem: true
+capabilities:
+  drop: [ALL]
 {{- end }}
 
 {{- define "twake-teams-connect.secretName" -}}
@@ -52,12 +73,61 @@ Graph: the simulator's control surface, which hands out tokens, would answer any
   "HOMESERVER_OUTBOX_RETRY_SECONDS" $config.homeserverOutboxRetrySeconds
   "SHUTDOWN_DEADLINE_MS" $config.shutdownDeadlineMs
   "SENTRY_ENVIRONMENT" $config.sentryEnvironment
-  "SENTRY_RELEASE" (.Values.image.tag | default .Chart.AppVersion)
+  "SENTRY_RELEASE" (include "twake-teams-connect.imageTag" .)
 -}}
-{{- range $name, $value := $settings }}
+{{- include "twake-teams-connect.envList" $settings }}
+{{- end }}
+
+{{- /* Settings by variable name as a container's environment; an empty one is left out */}}
+{{- define "twake-teams-connect.envList" -}}
+{{- range $name, $value := . }}
 {{- if ne (toString $value) "" }}
 - name: {{ $name }}
   value: {{ toString $value | quote }}
 {{- end }}
 {{- end }}
+{{- end }}
+
+{{- define "twake-teams-connect.notificationService.name" -}}
+{{ .Release.Name }}-notification-service
+{{- end }}
+
+{{- /* A name of its own, so that neither the bridge's Deployment nor its Service selects the
+notification service's pods: a Deployment's selector cannot change once it is installed */}}
+{{- define "twake-teams-connect.notificationService.selectorLabels" -}}
+app.kubernetes.io/name: twake-teams-connect-notification-service
+app.kubernetes.io/instance: {{ .Release.Name }}
+{{- end }}
+
+{{- define "twake-teams-connect.notificationService.labels" -}}
+{{ include "twake-teams-connect.notificationService.selectorLabels" . }}
+app.kubernetes.io/version: {{ include "twake-teams-connect.imageTag" . | quote }}
+{{- end }}
+
+{{- define "twake-teams-connect.notificationService.secretName" -}}
+{{ .Values.notificationService.existingSecret | default (printf "%s-env" (include "twake-teams-connect.notificationService.name" .)) }}
+{{- end }}
+
+{{- /* The notification service's settings that are not secret, by variable name. The adapter is
+always Graph, as the bridge's */}}
+{{- define "twake-teams-connect.notificationService.env" -}}
+{{- $config := .Values.notificationService.config -}}
+{{- $pushGatewayUrl := printf "http://%s.%s.svc:%v/_matrix/push/v1/notify" (include "twake-teams-connect.notificationService.name" .) .Release.Namespace .Values.notificationService.service.port -}}
+{{- $settings := dict
+  "HOME_TENANT_ID" $config.homeTenantId
+  "MICROSOFT_CLIENT_ID" $config.microsoftClientId
+  "HOMESERVER_URL" $config.homeserverUrl
+  "HOMESERVER_NAME" $config.homeserverName
+  "TWAKE_CHAT_URL" $config.twakeChatUrl
+  "PUSH_GATEWAY_URL" ($config.pushGatewayUrl | default $pushGatewayUrl)
+  "TEAMS_APP_CATALOG_ID" $config.teamsAppCatalogId
+  "TEAMS_TAB_ENTITY_ID" $config.teamsTabEntityId
+  "TEAMS_ADAPTER" "graph"
+  "LOG_LEVEL" $config.logLevel
+  "WORKER_STUCK_SECONDS" $config.workerStuckSeconds
+  "SHUTDOWN_DEADLINE_MS" $config.shutdownDeadlineMs
+  "SENTRY_ENVIRONMENT" $config.sentryEnvironment
+  "SENTRY_RELEASE" (include "twake-teams-connect.imageTag" .)
+-}}
+{{- include "twake-teams-connect.envList" $settings }}
 {{- end }}
