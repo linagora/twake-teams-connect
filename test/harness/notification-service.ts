@@ -12,7 +12,9 @@ import {
 	type ServiceEnv,
 	type ServiceProcess
 } from './service-process.js';
+import { isReady } from './stack.js';
 import { HOST_FROM_CONTAINERS, SERVER_NAME, startSynapse, type Synapse } from './synapse.js';
+import { waitUntil } from './wait.js';
 
 // The Twake Chat web client's origin in the tests, the only one the pairing route answers.
 export const TWAKE_CHAT_ORIGIN = 'https://chat.twake.test';
@@ -142,6 +144,17 @@ export function useHomeserver(): () => TestHomeserver {
 		const { url } = synapse;
 		return { url, registerUser: (name) => TestMatrixUser.register(url, name) };
 	};
+}
+
+// A notification service on the homeserver, once it is ready.
+export async function startReadyService(
+	services: NotificationServices,
+	homeserver: TestHomeserver,
+	overrides: ServiceEnv = {}
+): Promise<RunningNotificationService> {
+	const service = await services.start({ HOMESERVER_URL: homeserver.url, ...overrides });
+	await waitUntil(() => isReady(service.httpUrl), 'the service to be ready', SERVICE_START_WAIT);
+	return service;
 }
 
 // The service's log lines with this message.

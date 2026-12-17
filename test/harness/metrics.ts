@@ -22,6 +22,11 @@ export async function fetchLinkCount(
 	return (await fetchMetric(metricsUrl, 'teams_connect_links', { state, kind })) ?? 0;
 }
 
+// How many pairings the notification service counted with this outcome.
+export async function fetchPairingCount(metricsUrl: string, outcome: string): Promise<number> {
+	return (await fetchMetric(metricsUrl, 'teams_connect_pairings_total', { outcome })) ?? 0;
+}
+
 // The value of a Prometheus sample from the bridge's metrics, with these labels among its own, or
 // null when the bridge has no such sample yet.
 export async function fetchMetric(
