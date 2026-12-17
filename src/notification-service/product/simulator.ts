@@ -8,8 +8,10 @@ import type { MicrosoftClient } from '../../config.js';
 import { makeServer } from '../../infra/http.js';
 import type { Logger } from '../../infra/logger.js';
 import { AUTHORITY_URL } from '../../product/graph/client.js';
+import type { CallFailure } from '../../product/graph/protocol.js';
 import { checkAppToken, makeAppTokenSource } from './app-token.js';
 import type { ActivityNotificationRequest, TeamsAppAdapter } from './port.js';
+import { toActivityNotificationFailure } from './protocol.js';
 import { makeSigningKeys } from './signing-keys.js';
 import { TEAMS_TOKEN_SCOPE, verifyTeamsToken } from './teams-token.js';
 
@@ -22,6 +24,12 @@ const health = z.object({ healthy: z.boolean() });
 const clientRejected = z.object({ rejected: z.boolean() });
 const tokenLifetime = z.object({ seconds: z.number().int().positive() });
 const delay = z.object({ ms: z.number().int().nonnegative() });
+const scriptedFaults = z.object({
+	faults: z
+		.array(z.discriminatedUnion('kind', [z.object({ kind: z.literal('forbidden') })]))
+		.min(1)
+		.max(100)
+});
 const teamsTokenRequest = z.object({
 	teamsUserId: z.guid(),
 	tenantId: z.guid().optional(),
@@ -59,16 +67,22 @@ export interface ReceivedActivityNotification {
 	readonly request: ActivityNotificationRequest;
 }
 
+// What may befall an activity notification on its way to Microsoft, as Graph answers it: a 403, for
+// a Teams user for whom the Teams app is not installed.
+export type ActivityNotificationFault = z.infer<typeof scriptedFaults>['faults'][number];
+
 // Microsoft as the simulator plays it for the Teams app, in memory: its token endpoint grants the
 // Teams app's Microsoft Entra app an app-only token, unless a test made it reject the app's
 // credentials, as when the client secret expired, or made Microsoft stop answering for a while.
 // It signs the single sign-on tokens Teams gets for the tab, with a key of its key set, which its
-// control surface serves as Microsoft serves a tenant's, and keeps the activity notifications sent.
+// control surface serves as Microsoft serves a tenant's, and keeps the activity notifications sent,
+// unless a test scripted the faults that befall the next ones.
 export class SimulatedMicrosoftForTeamsApp {
 	readonly #app: MicrosoftClient;
 	readonly #homeTenantId: string;
 	readonly #issuedTokens: IssuedToken[] = [];
 	readonly #activityNotifications: ReceivedActivityNotification[] = [];
+	readonly #faults: ActivityNotificationFault[] = [];
 	readonly #signingKey = makeSigningKey();
 	// A key Microsoft never published, for tokens that only look signed.
 	readonly #strangerKey = makeSigningKey();
@@ -115,6 +129,11 @@ export class SimulatedMicrosoftForTeamsApp {
 		this.#delayMs = delayMs;
 	}
 
+	// The faults that befall the next activity notifications, one each, in their order.
+	scriptFaults(faults: readonly ActivityNotificationFault[]): void {
+		this.#faults.push(...faults);
+	}
+
 	// The Teams colleagues' activity feeds, as the simulator plays an override: a notification of a
 	// chain the Teams colleague holds already overrides that one (userTeamwork:
 	// sendActivityNotification, updated 2025-11-08, read 2026-12-17), and takes its place, since how
@@ -135,14 +154,16 @@ export class SimulatedMicrosoftForTeamsApp {
 		return feed;
 	}
 
-	// Microsoft takes the activity notification at once, and answers once the delay a test set is
-	// over.
+	// Microsoft refuses the activity notification with the next fault a test scripted, or else takes
+	// it at once; either way, it answers once the delay a test set is over.
 	async receiveActivityNotification(
 		teamsUserId: string,
 		request: ActivityNotificationRequest
-	): Promise<void> {
-		this.#activityNotifications.push({ teamsUserId, request });
+	): Promise<ActivityNotificationFault | null> {
+		const fault = this.#faults.shift() ?? null;
+		if (fault === null) this.#activityNotifications.push({ teamsUserId, request });
 		if (this.#delayMs > 0) await sleep(this.#delayMs);
+		return fault;
 	}
 
 	// The token endpoint's client credentials grant, at a tenant's authority.
@@ -236,10 +257,21 @@ export function makeTeamsAppSimulatorAdapter({
 			if (!token.ok) return token;
 			// Microsoft that does not answer takes nothing, whatever token the service holds.
 			if (!microsoft.isHealthy) return { ok: false, failure: 'TRANSIENT' };
-			await microsoft.receiveActivityNotification(teamsUserId, request);
-			return { ok: true, value: null };
+			const fault = await microsoft.receiveActivityNotification(teamsUserId, request);
+			return fault === null
+				? { ok: true, value: null }
+				: toActivityNotificationFailure(makeFaultFailure(fault));
 		}
 	};
+}
+
+// A fault as Graph's answer reads, which names no wait and no challenge.
+function makeFaultFailure(fault: ActivityNotificationFault): CallFailure {
+	const answer = { retryAfterMs: null, code: null, errorCodes: [], challenge: null };
+	switch (fault.kind) {
+		case 'forbidden':
+			return { kind: 'answered', status: 403, ...answer };
+	}
 }
 
 // Where the simulator serves a tenant's key set, at the path of Microsoft's jwks_uri.
@@ -268,6 +300,12 @@ export function makeTeamsAppSimulatorServer(
 		const parsed = delay.safeParse(request.body);
 		if (!parsed.success) return reply.code(400).send({ error: 'Expected ms' });
 		microsoft.setDelay(parsed.data.ms);
+		return reply.code(204).send();
+	});
+	app.post('/_control/faults', async (request, reply) => {
+		const parsed = scriptedFaults.safeParse(request.body);
+		if (!parsed.success) return reply.code(400).send({ error: 'Expected faults' });
+		microsoft.scriptFaults(parsed.data.faults);
 		return reply.code(204).send();
 	});
 	app.put('/_control/token-lifetime', async (request, reply) => {

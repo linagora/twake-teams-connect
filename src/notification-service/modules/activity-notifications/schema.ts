@@ -3,7 +3,10 @@ import { check, index, text, timestamp, unique, uuid } from 'drizzle-orm/pg-core
 
 import { notificationService } from '../../schema.js';
 
-export const ACTIVITY_NOTIFICATION_OUTCOMES = ['sent', 'failed'] as const;
+// Sent; not sent, since the Teams app is not installed for the Teams user; or not sent, for any
+// other reason.
+export const ACTIVITY_NOTIFICATION_OUTCOMES = ['sent', 'app_not_installed', 'failed'] as const;
+export type ActivityNotificationOutcome = (typeof ACTIVITY_NOTIFICATION_OUTCOMES)[number];
 
 // What an activity notification tells of: a new message, or an invitation of the Teams colleague.
 export const ACTIVITY_NOTIFICATION_KINDS = ['message', 'invitation'] as const;

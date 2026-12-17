@@ -27,7 +27,7 @@ export function makeNotificationServiceMetrics(): NotificationServiceMetrics {
 		}),
 		activityNotificationOutcomes: new Counter({
 			name: 'teams_connect_activity_notifications_total',
-			help: 'Activity notifications, by outcome: sent; or failed, when Microsoft did not take it',
+			help: 'Activity notifications, by outcome: sent; app_not_installed, when Microsoft refused it since the Teams app is not installed for its Teams user; or failed, when Microsoft did not take it for any other reason',
 			labelNames: ['outcome'],
 			registers: [registry]
 		})

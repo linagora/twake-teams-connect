@@ -3,9 +3,10 @@ import { z } from 'zod';
 import type { MicrosoftClient } from '../../config.js';
 import type { Logger } from '../../infra/logger.js';
 import { AUTHORITY_URL, fetchGraph, fetchTokenAnswer } from '../../product/graph/client.js';
-import { toAdapterFailure, toTokenFailure } from '../../product/graph/protocol.js';
+import { toTokenFailure } from '../../product/graph/protocol.js';
 import { checkAppToken, makeAppTokenSource, type AppToken } from './app-token.js';
 import type { TeamsAppAdapter } from './port.js';
+import { toActivityNotificationFailure } from './protocol.js';
 import { makeSigningKeys } from './signing-keys.js';
 import { verifyTeamsToken } from './teams-token.js';
 
@@ -67,7 +68,7 @@ export function makeTeamsAppGraphAdapter(deps: TeamsAppGraphDeps): TeamsAppAdapt
 				{ method: 'POST', path, body: request },
 				z.null()
 			);
-			return sent.ok ? { ok: true, value: null } : toAdapterFailure(sent.failure);
+			return sent.ok ? { ok: true, value: null } : toActivityNotificationFailure(sent.failure);
 		}
 	};
 }

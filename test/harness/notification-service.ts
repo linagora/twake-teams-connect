@@ -2,7 +2,10 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, afterEach, beforeAll, beforeEach, expect, inject } from 'vitest';
 import { z } from 'zod';
 
-import type { TeamsTokenRequest } from '../../src/notification-service/product/simulator.js';
+import type {
+	ActivityNotificationFault,
+	TeamsTokenRequest
+} from '../../src/notification-service/product/simulator.js';
 import { LogGuard, parseLogLines, type CapturedOutput, type LogLine } from './log-guard.js';
 import { TestMatrixUser } from './matrix-user.js';
 import { createDatabase } from './postgres.js';
@@ -255,6 +258,11 @@ export class TeamsAppSimulatorControl {
 	// How long Microsoft takes to answer each activity notification from now on, once it took it.
 	async setDelay(ms: number): Promise<void> {
 		await this.#send('PUT', '/_control/delay', { ms });
+	}
+
+	// The faults that befall the next activity notifications, one each, in their order.
+	async scriptFaults(faults: readonly ActivityNotificationFault[]): Promise<void> {
+		await this.#send('POST', '/_control/faults', { faults });
 	}
 
 	// How long the app-only tokens the token endpoint issues from now on last.
