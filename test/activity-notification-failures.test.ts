@@ -7,7 +7,11 @@ import {
 	openDirectChat,
 	type DirectChat
 } from './harness/activity-notifications.js';
-import { fetchActivityNotificationCount, fetchPushCount } from './harness/metrics.js';
+import {
+	fetchActivityNotificationCount,
+	fetchPushCount,
+	fetchTeamsRetryCount
+} from './harness/metrics.js';
 import {
 	listLogLines,
 	startReadyService,
@@ -25,6 +29,16 @@ const SETTLING_MS = 3_000;
 // Long enough for the homeserver to push an event to each of its pushers while Microsoft holds its
 // answer back.
 const ANSWER_DELAY_MS = 5_000;
+// What may part the clock the simulator stamps attempts by from the one the worker waits by.
+const CLOCK_SLACK_MS = 10;
+// The operation of the port the metrics name activity notifications after.
+const SEND_OPERATION = 'sendActivityNotification';
+// Microsoft holding back each answer longer than the bound after the push leaves the third of
+// three activity notifications late before it can go.
+const SLOW_ANSWER_MS = 6_000;
+const SLOW_MAX_AGE_SECONDS = 8;
+// Long enough for three slow answers.
+const SLOW_WAIT_MS = 40_000;
 
 // What the service does when Microsoft refuses or fails an activity notification, and when a
 // pairing leads nowhere (#196): the simulator plays Graph's answers, and Matrix clients the Teams
@@ -37,6 +51,78 @@ describe('activity notification failures', () => {
 		startReadyService(services(), homeserver(), overrides);
 
 	const openChat = (): Promise<DirectChat> => openDirectChat(homeserver(), services().logGuard);
+
+	// A 5xx says Microsoft failed the request, which may pass later: the worker sends it again, one
+	// second after the first failure, then twice as long after each (spec #188).
+	it('sends again, with a backoff, an activity notification Microsoft failed, and counts each attempt again', async () => {
+		const service = await startService();
+		const { logGuard } = services();
+		const { session, teamsUserId } = await registerColleague(homeserver(), logGuard);
+		const pushkey = await pairSession(service, session, teamsUserId, logGuard);
+		await service.simulator.scriptFaults([{ kind: 'unavailable' }, { kind: 'unavailable' }]);
+
+		await postPush(service, makeMessagePush(pushkey, makeNewMessage(logGuard)));
+
+		await waitUntil(
+			async () => (await fetchActivityNotificationCount(service.metricsUrl, 'sent')) === 1,
+			'the activity notification to be sent'
+		);
+		const attempts = await service.simulator.listAttempts();
+		expect(attempts.map(({ fault }) => fault)).toEqual(['unavailable', 'unavailable', null]);
+		const [first, second, third] = attempts.map(({ at }) => at);
+		expect((second ?? 0) - (first ?? 0)).toBeGreaterThanOrEqual(1_000 - CLOCK_SLACK_MS);
+		expect((third ?? 0) - (second ?? 0)).toBeGreaterThanOrEqual(2_000 - CLOCK_SLACK_MS);
+		expect(await fetchTeamsRetryCount(service.metricsUrl, SEND_OPERATION)).toBe(2);
+		expect(await service.simulator.listActivityNotifications()).toHaveLength(1);
+		expect(await fetchActivityNotificationCount(service.metricsUrl, 'failed')).toBe(0);
+	});
+
+	// A pass reads the due activity notifications together, then sends them one after the other: one
+	// whose bound after the push passes meanwhile is dropped rather than sent late (spec #188).
+	it('drops an activity notification whose bound passes while Microsoft holds back its answers to those before it', async () => {
+		const service = await startService({
+			ACTIVITY_NOTIFICATION_MAX_AGE_SECONDS: String(SLOW_MAX_AGE_SECONDS)
+		});
+		const { logGuard } = services();
+		const { session, teamsUserId } = await registerColleague(homeserver(), logGuard);
+		const pushkey = await pairSession(service, session, teamsUserId, logGuard);
+		await service.simulator.setDelay(SLOW_ANSWER_MS);
+
+		// The first holds the worker while the two others wait, to be read together.
+		await postPush(service, makeMessagePush(pushkey, makeNewMessage(logGuard)));
+		await postPush(service, makeMessagePush(pushkey, makeNewMessage(logGuard)));
+		await postPush(service, makeMessagePush(pushkey, makeNewMessage(logGuard)));
+
+		await waitUntil(
+			async () => (await fetchActivityNotificationCount(service.metricsUrl, 'dropped')) === 1,
+			'the last activity notification to be dropped',
+			{ timeoutMs: SLOW_WAIT_MS }
+		);
+		expect(await service.simulator.listAttempts()).toHaveLength(2);
+		expect(await fetchActivityNotificationCount(service.metricsUrl, 'sent')).toBe(2);
+	});
+
+	// An answer that does not come may follow an activity notification Microsoft took: sent again, in
+	// its chain, it takes the place of the first (#195).
+	it("sends again, in its chain, an activity notification whose answer did not come, which leaves the Teams colleague's feed one", async () => {
+		const service = await startService();
+		const { logGuard } = services();
+		const { session, teamsUserId } = await registerColleague(homeserver(), logGuard);
+		const pushkey = await pairSession(service, session, teamsUserId, logGuard);
+		await service.simulator.scriptFaults([{ kind: 'unanswered' }]);
+
+		await postPush(service, makeMessagePush(pushkey, makeNewMessage(logGuard)));
+
+		await waitUntil(
+			async () => (await fetchActivityNotificationCount(service.metricsUrl, 'sent')) === 1,
+			'the activity notification to be sent'
+		);
+		const received = await service.simulator.listActivityNotifications();
+		expect(received).toHaveLength(2);
+		expect(received[1]).toEqual(received[0]);
+		expect(await service.simulator.listActivityFeed()).toHaveLength(1);
+		expect(await fetchTeamsRetryCount(service.metricsUrl, SEND_OPERATION)).toBe(1);
+	});
 
 	// Graph refuses an activity notification with 403 to a Teams user for whom the Teams app is not
 	// installed, which only the tenant admin mends (spec #188). Once they install it, the pairing

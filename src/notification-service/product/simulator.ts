@@ -1,4 +1,5 @@
 import { generateKeyPairSync, randomBytes, randomUUID, type KeyObject } from 'node:crypto';
+import { performance } from 'node:perf_hooks';
 import { setTimeout as sleep } from 'node:timers/promises';
 import type { FastifyInstance } from 'fastify';
 import { SignJWT, type JSONWebKeySet, type JWK } from 'jose';
@@ -29,7 +30,9 @@ const scriptedFaults = z.object({
 		.array(
 			z.discriminatedUnion('kind', [
 				z.object({ kind: z.literal('forbidden') }),
-				z.object({ kind: z.literal('not_found') })
+				z.object({ kind: z.literal('not_found') }),
+				z.object({ kind: z.literal('unavailable') }),
+				z.object({ kind: z.literal('unanswered') })
 			])
 		)
 		.min(1)
@@ -73,8 +76,17 @@ export interface ReceivedActivityNotification {
 }
 
 // What may befall an activity notification on its way to Microsoft, as Graph answers it: a 403, for
-// a Teams user for whom the Teams app is not installed; a 404, for one Microsoft no longer knows.
+// a Teams user for whom the Teams app is not installed; a 404, for one Microsoft no longer knows; a
+// 503, when Microsoft is unavailable; or an answer that does not come once Microsoft took it.
 export type ActivityNotificationFault = z.infer<typeof scriptedFaults>['faults'][number];
+
+// Each time the service sent Microsoft an activity notification: to whom, the fault that befell
+// it, if any, and when, in milliseconds since the epoch, by the clock the service's spacing reads.
+export interface ActivityNotificationAttempt {
+	readonly teamsUserId: string;
+	readonly fault: ActivityNotificationFault['kind'] | null;
+	readonly at: number;
+}
 
 // Microsoft as the simulator plays it for the Teams app, in memory: its token endpoint grants the
 // Teams app's Microsoft Entra app an app-only token, unless a test made it reject the app's
@@ -88,6 +100,7 @@ export class SimulatedMicrosoftForTeamsApp {
 	readonly #issuedTokens: IssuedToken[] = [];
 	readonly #activityNotifications: ReceivedActivityNotification[] = [];
 	readonly #faults: ActivityNotificationFault[] = [];
+	readonly #attempts: ActivityNotificationAttempt[] = [];
 	readonly #signingKey = makeSigningKey();
 	// A key Microsoft never published, for tokens that only look signed.
 	readonly #strangerKey = makeSigningKey();
@@ -139,6 +152,10 @@ export class SimulatedMicrosoftForTeamsApp {
 		this.#faults.push(...faults);
 	}
 
+	listAttempts(): readonly ActivityNotificationAttempt[] {
+		return this.#attempts;
+	}
+
 	// The Teams colleagues' activity feeds, as the simulator plays an override: a notification of a
 	// chain the Teams colleague holds already overrides that one (userTeamwork:
 	// sendActivityNotification, updated 2025-11-08, read 2026-12-17), and takes its place, since how
@@ -160,13 +177,18 @@ export class SimulatedMicrosoftForTeamsApp {
 	}
 
 	// Microsoft refuses the activity notification with the next fault a test scripted, or else takes
-	// it at once; either way, it answers once the delay a test set is over.
+	// it at once, as it does before an answer that does not come; either way, it answers once the
+	// delay a test set is over.
 	async receiveActivityNotification(
 		teamsUserId: string,
 		request: ActivityNotificationRequest
 	): Promise<ActivityNotificationFault | null> {
 		const fault = this.#faults.shift() ?? null;
-		if (fault === null) this.#activityNotifications.push({ teamsUserId, request });
+		const at = performance.timeOrigin + performance.now();
+		this.#attempts.push({ teamsUserId, fault: fault?.kind ?? null, at });
+		if (fault === null || fault.kind === 'unanswered') {
+			this.#activityNotifications.push({ teamsUserId, request });
+		}
 		if (this.#delayMs > 0) await sleep(this.#delayMs);
 		return fault;
 	}
@@ -270,7 +292,7 @@ export function makeTeamsAppSimulatorAdapter({
 	};
 }
 
-// A fault as Graph's answer reads, which names no wait and no challenge.
+// A fault as Graph's answer reads, which names no wait and no challenge, or as no answer at all.
 function makeFaultFailure(fault: ActivityNotificationFault): CallFailure {
 	const answer = { retryAfterMs: null, code: null, errorCodes: [], challenge: null };
 	switch (fault.kind) {
@@ -278,6 +300,10 @@ function makeFaultFailure(fault: ActivityNotificationFault): CallFailure {
 			return { kind: 'answered', status: 403, ...answer };
 		case 'not_found':
 			return { kind: 'answered', status: 404, ...answer };
+		case 'unavailable':
+			return { kind: 'answered', status: 503, ...answer };
+		case 'unanswered':
+			return { kind: 'unanswered' };
 	}
 }
 
@@ -327,6 +353,9 @@ export function makeTeamsAppSimulatorServer(
 	}));
 	app.get('/_control/activity-feed', async () => ({
 		activityNotifications: microsoft.listActivityFeed()
+	}));
+	app.get('/_control/activity-notification-attempts', async () => ({
+		attempts: microsoft.listAttempts()
 	}));
 	app.post('/_control/teams-tokens', async (request, reply) => {
 		const parsed = teamsTokenRequest.safeParse(request.body);

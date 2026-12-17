@@ -7,6 +7,7 @@ export interface NotificationServiceMetrics {
 	readonly pairingOutcomes: Counter<'outcome'>;
 	readonly pushOutcomes: Counter<'outcome'>;
 	readonly activityNotificationOutcomes: Counter<'outcome'>;
+	readonly teamsRetries: Counter<'operation'>;
 }
 
 export function makeNotificationServiceMetrics(): NotificationServiceMetrics {
@@ -27,8 +28,15 @@ export function makeNotificationServiceMetrics(): NotificationServiceMetrics {
 		}),
 		activityNotificationOutcomes: new Counter({
 			name: 'teams_connect_activity_notifications_total',
-			help: 'Activity notifications, by outcome: sent; app_not_installed, when Microsoft refused it since the Teams app is not installed for its Teams user; or failed, when Microsoft did not take it for any other reason',
+			help: 'Activity notifications, by outcome: sent; app_not_installed, when Microsoft refused it since the Teams app is not installed for its Teams user; dropped, when it was still unsent past its bound after the push; or failed, when Microsoft did not take it for any other reason',
 			labelNames: ['outcome'],
+			registers: [registry]
+		}),
+		// The bridge's name and labels, so that one dashboard reads both services.
+		teamsRetries: new Counter({
+			name: 'teams_connect_teams_retries_total',
+			help: 'Calls to Microsoft tried again after a failure that may pass, by operation of the TeamsAppAdapter',
+			labelNames: ['operation'],
 			registers: [registry]
 		})
 	};

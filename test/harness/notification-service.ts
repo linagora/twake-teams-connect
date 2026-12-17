@@ -54,6 +54,11 @@ const receivedActivityNotifications = z.object({
 		})
 	)
 });
+const activityNotificationAttempts = z.object({
+	attempts: z.array(
+		z.object({ teamsUserId: z.string(), fault: z.string().nullable(), at: z.number() })
+	)
+});
 
 export interface InvalidSetting {
 	readonly key: string;
@@ -67,6 +72,12 @@ export type IssuedToken = z.infer<typeof issuedTokens>['tokens'][number];
 export type ReceivedActivityNotification = z.infer<
 	typeof receivedActivityNotifications
 >['activityNotifications'][number];
+
+// Each time the service sent Microsoft an activity notification: to whom, the fault that befell it,
+// if any, and when, in milliseconds since the epoch.
+export type ActivityNotificationAttempt = z.infer<
+	typeof activityNotificationAttempts
+>['attempts'][number];
 
 // A Teams single sign-on token as the simulator signs one, for the Teams user, by default valid in
 // every way: v2.0, issued in the home tenant for the Teams app's Microsoft Entra app, unexpired,
@@ -296,6 +307,13 @@ export class TeamsAppSimulatorControl {
 	// chain in the place of the one before it.
 	async listActivityFeed(): Promise<ReceivedActivityNotification[]> {
 		return this.#fetchActivityNotifications('/_control/activity-feed');
+	}
+
+	async listAttempts(): Promise<ActivityNotificationAttempt[]> {
+		const path = '/_control/activity-notification-attempts';
+		const response = await fetch(`${this.#url}${path}`);
+		if (!response.ok) throw new Error(`GET ${path} answered ${response.status}`);
+		return activityNotificationAttempts.parse(await response.json()).attempts;
 	}
 
 	async #fetchActivityNotifications(path: string): Promise<ReceivedActivityNotification[]> {

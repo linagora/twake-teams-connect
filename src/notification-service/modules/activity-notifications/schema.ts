@@ -1,11 +1,16 @@
 import { sql } from 'drizzle-orm';
-import { check, index, text, timestamp, unique, uuid } from 'drizzle-orm/pg-core';
+import { check, index, integer, text, timestamp, unique, uuid } from 'drizzle-orm/pg-core';
 
 import { notificationService } from '../../schema.js';
 
-// Sent; not sent, since the Teams app is not installed for the Teams user; or not sent, for any
-// other reason.
-export const ACTIVITY_NOTIFICATION_OUTCOMES = ['sent', 'app_not_installed', 'failed'] as const;
+// Sent; not sent, since the Teams app is not installed for the Teams user; dropped, still unsent
+// past its bound after the push; or not sent, for any other reason.
+export const ACTIVITY_NOTIFICATION_OUTCOMES = [
+	'sent',
+	'app_not_installed',
+	'dropped',
+	'failed'
+] as const;
 export type ActivityNotificationOutcome = (typeof ACTIVITY_NOTIFICATION_OUTCOMES)[number];
 
 // What an activity notification tells of: a new message, or an invitation of the Teams colleague.
@@ -15,8 +20,9 @@ export type ActivityNotificationKind = (typeof ACTIVITY_NOTIFICATION_KINDS)[numb
 // Each activity notification to send, keyed by the Teams user and the event, stored in the commit
 // that acknowledges the event's push (spec #188). It holds what it tells of, and the room and the
 // display name of who wrote or invited, from the push, until it has an outcome, and drops these two
-// then; never anything of the push's content. One without an outcome is due; one with an outcome
-// is purged once its retention after the push is over.
+// then; never anything of the push's content. One without an outcome is due, from its next attempt
+// on once Microsoft failed one; one with an outcome is purged once its retention after the push is
+// over.
 export const activityNotifications = notificationService.table(
 	'activity_notifications',
 	{
@@ -29,6 +35,9 @@ export const activityNotifications = notificationService.table(
 		roomId: text('room_id'),
 		senderName: text('sender_name'),
 		pushedAt: timestamp('pushed_at', { withTimezone: true }).notNull().defaultNow(),
+		// The attempts Microsoft failed, and when the next one may go, by the service's clock.
+		attempts: integer('attempts').notNull().default(0),
+		nextAttemptAt: timestamp('next_attempt_at', { withTimezone: true }),
 		outcome: text('outcome', { enum: ACTIVITY_NOTIFICATION_OUTCOMES })
 	},
 	(table) => [

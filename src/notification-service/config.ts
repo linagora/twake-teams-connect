@@ -43,6 +43,14 @@ const notificationServiceSchema = z
 				.int()
 				.min(1)
 				.default(3 * 24 * 60 * 60)
+		),
+		// Ten minutes by default: a later activity notification misleads (spec #188).
+		ACTIVITY_NOTIFICATION_MAX_AGE_SECONDS: setting(
+			z.coerce
+				.number()
+				.int()
+				.min(1)
+				.default(10 * 60)
 		)
 	})
 	.superRefine(checkServicePorts);
@@ -73,6 +81,8 @@ export interface NotificationServiceConfig extends ServiceSettings {
 	readonly pushGatewayUrl: string;
 	// How long after its push an activity notification that has an outcome is kept.
 	readonly activityNotificationRetentionMs: number;
+	// How long after its push an activity notification may still go: past that, it is dropped.
+	readonly activityNotificationMaxAgeMs: number;
 	// The port of the simulator's control surface, when the simulator plays Microsoft.
 	readonly simulatorPort: number;
 }
@@ -93,6 +103,7 @@ export function loadNotificationServiceConfig(
 			twakeChatOrigin: new URL(values.TWAKE_CHAT_URL).origin,
 			pushGatewayUrl: values.PUSH_GATEWAY_URL,
 			activityNotificationRetentionMs: values.ACTIVITY_NOTIFICATION_RETENTION_SECONDS * 1_000,
+			activityNotificationMaxAgeMs: values.ACTIVITY_NOTIFICATION_MAX_AGE_SECONDS * 1_000,
 			simulatorPort: values.SIMULATOR_PORT
 		}
 	};
