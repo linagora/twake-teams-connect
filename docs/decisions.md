@@ -1258,3 +1258,16 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Why: a Deployment's selector cannot change once installed, and the bridge's Service selects the pods named `twake-teams-connect`, so that a name of its own keeps each Service on its own pods. The notification service's client secret is the Teams app's Microsoft Entra app's, under the bridge's variable name (decision of 2026-12-16, "The notification service's code, port and settings"). The homeserver reaches the push gateway through the cluster's Service, and the pairing route is the only one the tab calls from the browser (spec [#188](https://github.com/linagora/twake-teams-connect/issues/188), Deployment, and story 35).
 - Scope: Lot 6, the chart.
 
+## 2026-12-17, [Infra] The homeserver lets its pushers reach the notification service's Service alone
+
+- Decision: [docs/deploy.md](deploy.md) has the homeserver's `ip_range_whitelist` name each ClusterIP of the notification service's Service alone, as a single address, `/32` in IPv4 and `/128` in IPv6, and `push.include_content` set off only once the Twake Chat team agrees.
+- Decided by: agent (session, ticket #197), to be confirmed by the maintainer
+- Why: an address the list names is open to the homeserver's federation and identity server requests too ([Configuration Manual](https://element-hq.github.io/synapse/latest/usage/configuration/config_documentation.html), read 2026-12-17), so that the range of the cluster's Services would open each of them to those requests; and Synapse refuses a name of which any address is refused (development stack's homeserver, run of 2026-12-16), so that a dual-stack Service needs both. `push.include_content` covers every pusher of the homeserver, the Twake Chat apps' included (spec #188, "Message content").
+- Scope: Lot 6, docs/deploy.md.
+
+## 2026-12-17, [Infra] The platform keeps other pods away from the push gateway
+
+- Decision: the chart adds no NetworkPolicy. [docs/deploy.md](deploy.md) says that only the homeserver and the ingress controller need the notification service's port 8080, and that a platform whose cluster applies network policies keeps other pods away with one of its own.
+- Decided by: the maintainer, in the review of #197 on 2026-12-17 ("Documenter"), as the agent recommended, over an optional NetworkPolicy in the chart
+- Why: the pods to let in carry labels of each platform's own, the homeserver's and the ingress controller's, which the chart cannot know; and a pod that reaches the push gateway still changes nothing without the pushkey of a pairing, which the gateway rejects otherwise (decision of 2026-12-17, "The push gateway rejects a pushkey of no pairing"). The bridge's chart has none either.
+- Scope: Lot 6, docs/deploy.md.
