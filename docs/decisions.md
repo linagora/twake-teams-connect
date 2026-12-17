@@ -1054,3 +1054,45 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: agent (session, ticket [#41](https://github.com/linagora/twake-teams-connect/issues/41)); confirmed by the maintainer on 2026-12-17 ("Confirmer"), as the agent recommended after the review of #41's change
 - Why: a tenant admin writes a CSV file from any spreadsheet, Excel in French with semicolons, and a file in another encoding would send Graph mangled names; two teams can share a name, never an id. The app id in the dry run's list lets the tenant admin check it against what the bridge admin gave. A dry run without write permissions changes nothing, whatever the script does. Assignment first leaves no moment when consent alone opens the bridge to every account of the tenant. A run must not undo what the tenant admin chose after the last one, and names what it keeps. An internal user redeems the invitation through its email, and lands on My Apps by default ([Invitation redemption](https://learn.microsoft.com/en-us/entra/external-id/redemption-experience) [2026-04-22]). An address of the tenant's own domains is a member's, whom no invitation makes a guest account. In the test tenant on 2026-12-17, Graph refused the assignment of a guest account invited 2 s before, and accepted it 22 s later; a first run that stops there would fail for every new partner tenant. Graph's answer and the request's id tell the tenant admin and the bridge admin which call failed and why.
 - Scope: Lot 4, #41.
+
+## 2026-12-17, [Architecture] A new message gives an activity notification in any form
+
+- Decision: Replaces the decision of 2026-12-17, "Only a new message gives an activity notification until #194", for new messages: a push of an `m.room.message`, `m.sticker` or `m.room.encrypted` event, with its id, its room and its writer's display name, gives an activity notification that reads as a new message's, as spec [#188](https://github.com/linagora/twake-teams-connect/issues/188) lists them. Synapse's default rules push an encrypted message by its type, and no sticker in the clear (v1.160.0, read 2026-12-17): only a rule of the Teams colleague's own pushes one, which the black-box suite shows by posting its push.
+- Decided by: the maintainer, in spec [#188](https://github.com/linagora/twake-teams-connect/issues/188) (2026-12-16); applied by the agent in ticket [#194](https://github.com/linagora/twake-teams-connect/issues/194)
+- Why: the homeserver reads no more of an encrypted message than its type, so that a text, an image and a file give the same activity notification in an encrypted chat as in the clear.
+- Scope: Lot 6.
+
+## 2026-12-17, [Architecture] An invitation of the Teams colleague gives an activity notification
+
+- Decision: Replaces the decision of 2026-12-17, "Only a new message gives an activity notification until #194", for invitations: a push of an `m.room.member` event whose `membership` is `invite` and whose `user_is_target` is true, with its id, its room and its sender's display name, gives an activity notification that reads "{name} vous invite dans Twake Chat", as spec [#188](https://github.com/linagora/twake-teams-connect/issues/188) has it. The invitation of another user, which only a rule of the Teams colleague's own pushes, is counted `ignored`.
+- Decided by: the maintainer, in spec [#188](https://github.com/linagora/twake-teams-connect/issues/188) (2026-12-16); applied by the agent in ticket [#194](https://github.com/linagora/twake-teams-connect/issues/194)
+- Why: an invitation waits for the Teams colleague as a message does, and Synapse pushes it to its invitee, telling them that they are its target (v1.160.0, read 2026-12-17).
+- Scope: Lot 6.
+
+## 2026-12-17, [UX] An invitation's activity notification previews as "Nouvelle invitation de {name}"
+
+- Decision: the preview of an invitation's activity notification reads "Nouvelle invitation de {name}", the name of who invited, beside its text, "{name} vous invite dans Twake Chat".
+- Decided by: the maintainer, in a session with the agent on 2026-12-17 (ticket [#194](https://github.com/linagora/twake-teams-connect/issues/194), "Nouvelle invitation de <nom>"), as the agent recommended, over "Invitation de <nom>"
+- Why: spec [#188](https://github.com/linagora/twake-teams-connect/issues/188) gives the invitation's text and not its preview; it takes the form of a new message's, "Nouveau message de {name}".
+- Scope: Lot 6.
+
+## 2026-12-17, [Tech] An activity notification keeps what it tells of
+
+- Decision: each activity notification holds its kind, `message` or `invitation`, from its push, which the send worker reads to pick its texts. The kind stays after the outcome, as it tells nothing of the chat or of who wrote. The migration gives the activity notifications stored before it the kind `message`, the only one [#193](https://github.com/linagora/twake-teams-connect/issues/193) stored, then drops the column's default, so that each insert names its kind.
+- Decided by: agent (session, ticket [#194](https://github.com/linagora/twake-teams-connect/issues/194)); confirmed by the maintainer on 2026-12-17 ("Confirmer"), as the agent recommended
+- Why: the worker builds the request after the push, of which it keeps the room and the name alone; and the development Compose stack's Postgres keeps the activity notifications #193 stored.
+- Scope: Lot 6.
+
+## 2026-12-17, [Tech] #194 is shown by the black-box suite alone
+
+- Decision: the black-box suite shows [#194](https://github.com/linagora/twake-teams-connect/issues/194) on the simulator. A disposable Synapse pushes the events of test Matrix clients, whose Teams colleague sets their push rules as Twake Chat's SDK does (Matrix Dart SDK 13.0.0, read 2026-12-17); a sticker's push, which Synapse's default rules never make in the clear, is posted to the push gateway. No Graph run: T15 stays BLOCKED until [#200](https://github.com/linagora/twake-teams-connect/issues/200)'s run of Lot 6's Teams app.
+- Decided by: the maintainer, in a session with the agent on 2026-12-17 (ticket [#194](https://github.com/linagora/twake-teams-connect/issues/194), "Boîte noire seule"), as the agent recommended, over a Graph run with new test apps
+- Why: #194 changes which pushes give an activity notification and the invitation's texts, not the call to Graph, which #193's run tried; the tab prototype's apps are gone.
+- Scope: Lot 6.
+
+## 2026-12-17, [Product] A chat muted in Twake Chat still notifies the Teams colleague's mentions
+
+- Decision: the Teams colleague's activity notifications follow the notification settings of their chats in Twake Chat, mentions included. Twake Chat's mute sets a chat to mentions only (linagora/twake-on-matrix at `b4704b5`, read 2026-12-17), so a chat muted in Twake Chat gives an activity notification for each mention of the Teams colleague; a chat whose notifications are off, the SDK's other state, gives none. Spec [#188](https://github.com/linagora/twake-teams-connect/issues/188)'s T15, "A muted chat gives none", holds for the latter.
+- Decided by: the maintainer, in a session with the agent on 2026-12-17 (ticket [#194](https://github.com/linagora/twake-teams-connect/issues/194), "Consigner tel quel"), as the agent recommended, over also asking Twake Chat for a mute that turns every notification off
+- Why: spec #188's story 18 wants the chats muted in Twake Chat to notify in Teams as they would in Twake Chat, which shows a muted chat's mentions; the service reads the Teams colleague's push rules and sets none.
+- Scope: Lot 6.

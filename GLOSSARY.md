@@ -128,7 +128,7 @@ Twake Chat shown as a personal app inside Teams. French: onglet Twake Chat.
 _Avoid_: embed, Teams integration
 
 **Activity notification**:
-The notice in a Teams colleague's Teams activity feed that a Twake Chat message waits for them. French: notification d'activité.
+The notice in a Teams colleague's Teams activity feed that a Twake Chat message or invitation waits for them. French: notification d'activité.
 _Avoid_: push, alert
 
 **Notification service**:

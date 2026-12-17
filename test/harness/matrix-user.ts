@@ -91,6 +91,10 @@ export interface Pusher {
 	readonly url: string | null;
 }
 
+// A state of a room's notifications other than the default, where every message notifies, in the
+// names of Twake Chat's SDK (Matrix Dart SDK 13.0.0, PushRuleState).
+export type RoomPushRuleState = 'dontNotify' | 'mentionsOnly';
+
 export interface TimelineMessage {
 	readonly eventId: string;
 	readonly sender: string;
@@ -392,6 +396,24 @@ export class TestMatrixUser {
 			lang: 'fr',
 			data: { url }
 		});
+	}
+
+	// Sets the room's notifications from their default state, as Twake Chat's SDK does: dontNotify
+	// turns them off with an override rule on the room's id, and mentionsOnly lets only the user's
+	// mentions notify with a room rule; neither rule has an action (Matrix Dart SDK 13.0.0,
+	// lib/src/room.dart, Room.setPushRuleState, read 2026-12-17). Twake Chat's mute sets mentionsOnly
+	// (linagora/twake-on-matrix at b4704b5826b7, lib/pages/chat_list/chat_list.dart, toggleMuteRoom,
+	// read 2026-12-17).
+	async setRoomPushRuleState(roomId: string, state: RoomPushRuleState): Promise<void> {
+		const ruleId = encodeURIComponent(roomId);
+		if (state === 'dontNotify') {
+			await this.#request('PUT', `/pushrules/global/override/${ruleId}`, {
+				actions: [],
+				conditions: [{ kind: 'event_match', key: 'room_id', pattern: roomId }]
+			});
+			return;
+		}
+		await this.#request('PUT', `/pushrules/global/room/${ruleId}`, { actions: [] });
 	}
 
 	async fetchPushers(): Promise<Pusher[]> {

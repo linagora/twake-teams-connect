@@ -29,12 +29,16 @@ const ANSWER_DELAY_MS = 3_000;
 // Longer than a poll of the send worker, for an activity notification that would go again to show.
 const SETTLING_MS = 3_000;
 
-// A 1:1 between a Teams colleague and an internal user, which the Teams colleague joined.
-interface DirectChat {
-	readonly colleague: TestMatrixUser;
-	readonly teamsUserId: string;
+// An internal user who writes to the Teams colleague, and the name the homeserver gives them.
+interface Writer {
 	readonly writer: TestMatrixUser;
 	readonly writerName: string;
+}
+
+// A 1:1 between a Teams colleague and an internal user, which the Teams colleague joined.
+interface DirectChat extends Writer {
+	readonly colleague: TestMatrixUser;
+	readonly teamsUserId: string;
 	readonly roomId: string;
 }
 
@@ -58,6 +62,82 @@ function readTabLink(webUrl: string): TabLink {
 	};
 }
 
+// What a Teams colleague sees of an activity notification: its preview and text, and the chat its
+// link opens; and whom it went to.
+interface SeenActivityNotification {
+	readonly teamsUserId: string;
+	readonly preview: string;
+	readonly text: string | null;
+	readonly context: unknown;
+}
+
+function readActivityNotification({
+	teamsUserId,
+	request
+}: ReceivedActivityNotification): SeenActivityNotification {
+	return {
+		teamsUserId,
+		preview: request.previewText.content,
+		text: request.templateParameters[0]?.value ?? null,
+		context: readTabLink(request.topic.webUrl).context
+	};
+}
+
+// Whom an activity notification goes to, the name it shows, and the chat it opens.
+interface ActivityNotificationParts {
+	readonly teamsUserId: string;
+	readonly senderName: string;
+	readonly roomId: string;
+}
+
+// What a new message's activity notification shows, in spec #188's words.
+function makeSeenNewMessage({
+	teamsUserId,
+	senderName,
+	roomId
+}: ActivityNotificationParts): SeenActivityNotification {
+	return {
+		teamsUserId,
+		preview: `Nouveau message de ${senderName}`,
+		text: `${senderName} vous a écrit dans Twake Chat`,
+		context: { subEntityId: roomId }
+	};
+}
+
+// What an invitation's activity notification shows: spec #188's text, and the preview the
+// maintainer chose (docs/decisions.md, 2026-12-17).
+function makeSeenInvitation({
+	teamsUserId,
+	senderName,
+	roomId
+}: ActivityNotificationParts): SeenActivityNotification {
+	return {
+		teamsUserId,
+		preview: `Nouvelle invitation de ${senderName}`,
+		text: `${senderName} vous invite dans Twake Chat`,
+		context: { subEntityId: roomId }
+	};
+}
+
+// A group of a 1:1's two users and another internal user, who may write in it too, and the name
+// the homeserver gives that member.
+interface GroupChat {
+	readonly roomId: string;
+	readonly member: TestMatrixUser;
+	readonly memberName: string;
+}
+
+// What an encrypting client sends: the homeserver reads no more of it than its type.
+function makeEncryptedContent(logGuard: LogGuard): object {
+	return {
+		algorithm: 'm.megolm.v1.aes-sha2',
+		ciphertext: logGuard.makeCanary(),
+		device_id: 'BLACKBOX',
+		sender_key: 'sender-key',
+		session_id: 'session'
+	};
+}
+
 // A new message, as a push tells of one.
 interface NewMessage {
 	readonly eventId: string;
@@ -77,19 +157,34 @@ function makeNewMessage(logGuard: LogGuard): NewMessage {
 	};
 }
 
-// The push Synapse makes for a new message by default, with its content (Synapse v1.160.0's HTTP
-// pusher, read 2026-12-17).
-function makeMessagePush(pushkey: string, message: NewMessage): object {
+// The push Synapse makes by default for an event of the new message's writer and room, of that type
+// and content, with the fields it adds for a member event (Synapse v1.160.0's HTTP pusher, read
+// 2026-12-17).
+function makeEventPush(
+	pushkey: string,
+	message: NewMessage,
+	type: string,
+	content: object,
+	memberFields: object = {}
+): object {
 	return makePush(pushkey, {
 		id: message.eventId,
 		event_id: message.eventId,
 		room_id: message.roomId,
-		type: 'm.room.message',
+		type,
 		sender: '@paul.martin:twake.test',
 		prio: 'high',
 		counts: { unread: 1 },
-		content: { msgtype: 'm.text', body: message.body },
+		...memberFields,
+		content,
 		sender_display_name: message.senderName
+	});
+}
+
+function makeMessagePush(pushkey: string, message: NewMessage): object {
+	return makeEventPush(pushkey, message, 'm.room.message', {
+		msgtype: 'm.text',
+		body: message.body
 	});
 }
 
@@ -113,22 +208,39 @@ describe('activity notifications', () => {
 	const startService = async (overrides: ServiceEnv = {}): Promise<RunningNotificationService> =>
 		startReadyService(services(), homeserver(), overrides);
 
-	// The chat opens before the Teams colleague pairs, so that the homeserver pushes none of its
-	// opening. The homeserver refuses display name changes, as Twake's platform does, and names each
-	// user by their localpart: the writer's holds a canary, so that no log line may hold their name.
-	// None may name the Teams colleague either.
-	const openDirectChat = async (): Promise<DirectChat> => {
-		const { logGuard } = services();
-		const { session: colleague, teamsUserId } = await registerColleague(homeserver(), logGuard);
+	// The homeserver refuses display name changes, as Twake's platform does, and names each user by
+	// their localpart: an internal user's holds a canary, so that no log line may hold their name.
+	const registerWriter = async (localpart: string): Promise<Writer> => {
 		const writer = await TestMatrixUser.registerAs(
 			homeserver().url,
-			`paul.martin.${logGuard.makeCanary()}`
+			`${localpart}.${services().logGuard.makeCanary()}`
 		);
 		const writerName = await writer.fetchDisplayName(writer.userId);
 		if (writerName === null) throw new Error('The homeserver gave the writer no display name');
+		return { writer, writerName };
+	};
+
+	// The chat opens before the Teams colleague pairs, so that the homeserver pushes none of its
+	// opening. No log line may name the Teams colleague either.
+	const openDirectChat = async (): Promise<DirectChat> => {
+		const { session: colleague, teamsUserId } = await registerColleague(
+			homeserver(),
+			services().logGuard
+		);
+		const { writer, writerName } = await registerWriter('paul.martin');
 		const roomId = await writer.createDirectChat(colleague.userId);
 		await colleague.joinRoom(roomId);
 		return { colleague, teamsUserId, writer, writerName, roomId };
+	};
+
+	// A group of the 1:1's two users and another internal user, which all three joined, so that the
+	// homeserver applies its rules for a group rather than a 1:1's. It too opens before the pairing.
+	const openGroupChat = async ({ colleague, writer }: DirectChat): Promise<GroupChat> => {
+		const { writer: member, writerName: memberName } = await registerWriter('julie.bernard');
+		const roomId = await writer.createRoom([colleague.userId, member.userId]);
+		await colleague.joinRoom(roomId);
+		await member.joinRoom(roomId);
+		return { roomId, member, memberName };
 	};
 
 	it("gives a paired Teams colleague one activity notification for an internal user's text in their 1:1, naming the writer without the text, with a link to the tab on the chat; it counts the push and the send, logs ids alone, and keeps neither the text nor the name", async () => {
@@ -196,6 +308,103 @@ describe('activity notifications', () => {
 		expect(details.filter((detail) => dump.includes(detail))).toEqual([]);
 	});
 
+	// Synapse pushes a message of a 1:1 by the rules for its two members, and a group's by the rules
+	// for any room; in each, an encrypted message by the rules for its type, m.room.encrypted
+	// (Synapse v1.160.0's default push rules, read 2026-12-17).
+	it('gives a paired Teams colleague one activity notification for each new message of an internal user, a text, an image or a file, in a 1:1 or a group, encrypted or not', async () => {
+		const service = await startService();
+		const { logGuard } = services();
+		const chat = await openDirectChat();
+		const { roomId: groupId } = await openGroupChat(chat);
+		await pairSession(service, chat.colleague, chat.teamsUserId, logGuard);
+
+		for (const roomId of [chat.roomId, groupId]) {
+			await chat.writer.sendText(roomId, logGuard.makeCanary());
+			await chat.writer.sendMessage(roomId, {
+				msgtype: 'm.image',
+				body: `${logGuard.makeCanary()}.png`,
+				url: 'mxc://twake.test/photo'
+			});
+			await chat.writer.sendMessage(roomId, {
+				msgtype: 'm.file',
+				body: `${logGuard.makeCanary()}.pdf`,
+				url: 'mxc://twake.test/plan'
+			});
+			await chat.writer.sendState(roomId, 'm.room.encryption', {
+				algorithm: 'm.megolm.v1.aes-sha2'
+			});
+			await chat.writer.sendEvent(roomId, 'm.room.encrypted', makeEncryptedContent(logGuard));
+		}
+
+		const received = await waitForActivityNotifications(service, 8);
+		const seen = (roomId: string): SeenActivityNotification =>
+			makeSeenNewMessage({ teamsUserId: chat.teamsUserId, senderName: chat.writerName, roomId });
+		expect(received.map(readActivityNotification)).toEqual([
+			...Array.from({ length: 4 }, () => seen(chat.roomId)),
+			...Array.from({ length: 4 }, () => seen(groupId))
+		]);
+		expect(await fetchPushCount(service.metricsUrl, 'stored')).toBe(8);
+	});
+
+	// Synapse's default rules push no sticker in the clear (Synapse v1.160.0, read 2026-12-17): only
+	// a rule of the Teams colleague's own would.
+	it('gives one activity notification for the push of a sticker, as for any new message', async () => {
+		const service = await startService();
+		const { logGuard } = services();
+		const { session, teamsUserId } = await registerColleague(homeserver(), logGuard);
+		const pushkey = await pairSession(service, session, teamsUserId, logGuard);
+		const message = makeNewMessage(logGuard);
+		const content = { body: message.body, url: 'mxc://twake.test/sticker', info: {} };
+
+		const answer = await postPush(service, makeEventPush(pushkey, message, 'm.sticker', content));
+
+		expect(answer).toEqual({ status: 200, body: { rejected: [] } });
+		const received = await waitForActivityNotifications(service, 1);
+		expect(received.map(readActivityNotification)).toEqual([
+			makeSeenNewMessage({ teamsUserId, senderName: message.senderName, roomId: message.roomId })
+		]);
+	});
+
+	// Synapse pushes an invitation to its invitee, with its membership and whether the user it goes
+	// to is its target (Synapse v1.160.0, read 2026-12-17).
+	it('gives a paired Teams colleague one activity notification for each invitation of theirs, to a 1:1 or a group, which reads that the internal user invites them, with a link to the tab on the chat', async () => {
+		const service = await startService();
+		const { logGuard } = services();
+		const { session: colleague, teamsUserId } = await registerColleague(homeserver(), logGuard);
+		const { writer, writerName } = await registerWriter('paul.martin');
+		await pairSession(service, colleague, teamsUserId, logGuard);
+
+		const directRoomId = await writer.createDirectChat(colleague.userId);
+		const groupId = await writer.createRoom([colleague.userId]);
+
+		const received = await waitForActivityNotifications(service, 2);
+		expect(received.map(readActivityNotification)).toEqual([
+			makeSeenInvitation({ teamsUserId, senderName: writerName, roomId: directRoomId }),
+			makeSeenInvitation({ teamsUserId, senderName: writerName, roomId: groupId })
+		]);
+		expect(await fetchPushCount(service.metricsUrl, 'stored')).toBe(2);
+	});
+
+	// Synapse pushes another user's invitation only through a rule of the Teams colleague's own, and
+	// tells then that they are not its target (Synapse v1.160.0, read 2026-12-17).
+	it("gives no activity notification for the push of another user's invitation, and counts it ignored", async () => {
+		const service = await startService();
+		const { logGuard } = services();
+		const { session, teamsUserId } = await registerColleague(homeserver(), logGuard);
+		const pushkey = await pairSession(service, session, teamsUserId, logGuard);
+		const invite = { membership: 'invite' };
+		const push = makeEventPush(pushkey, makeNewMessage(logGuard), 'm.room.member', invite, {
+			...invite,
+			user_is_target: false
+		});
+
+		const answer = await postPush(service, push);
+
+		expect(answer).toEqual({ status: 200, body: { rejected: [] } });
+		expect(await fetchPushCount(service.metricsUrl, 'ignored')).toBe(1);
+		expect(await fetchPushCount(service.metricsUrl, 'stored')).toBe(0);
+	});
+
 	it('counts an activity notification Microsoft does not take as failed, keeps neither the name nor the room, and sends it no more', async () => {
 		const databaseUrl = await createDatabase(inject('postgresAdminUrl'));
 		const service = await startService({ DATABASE_URL: databaseUrl });
@@ -221,23 +430,51 @@ describe('activity notifications', () => {
 		expect(await fetchActivityNotificationCount(service.metricsUrl, 'sent')).toBe(0);
 	});
 
-	// Synapse pushes an invitation to its invitee, and the count of unread rooms each time a read
-	// receipt changes it, in a badge that names no event (Synapse v1.160.0, read 2026-12-17).
-	it('gives no activity notification for a push other than a message, such as an invitation or a badge, and counts the badge apart from the rest', async () => {
+	// Synapse pushes no event to its own sender, no edit, in the clear or encrypted, since an
+	// encrypting client keeps an edit's relation in the clear, no reaction, which Twake Chat's SDK
+	// sends in the clear even in an encrypted chat, and no deletion. It pushes a call's invitation,
+	// m.call.invite, and the count of unread rooms each time a read receipt changes it, in a badge
+	// that names no event (Synapse v1.160.0; Matrix Dart SDK 13.0.0, lib/encryption/encryption.dart;
+	// both read 2026-12-17).
+	it("gives no activity notification for the Teams colleague's own message, an edit, in the clear or encrypted, a reaction, a deletion, a call or a read receipt, and counts the call ignored and the badge apart", async () => {
 		const service = await startService();
 		const { logGuard } = services();
 		const chat = await openDirectChat();
 		await pairSession(service, chat.colleague, chat.teamsUserId, logGuard);
 		const eventId = await chat.writer.sendText(chat.roomId, logGuard.makeCanary());
 		await waitForActivityNotifications(service, 1);
+		const replacement = { rel_type: 'm.replace', event_id: eventId };
 
-		await chat.writer.createRoom([chat.colleague.userId]);
+		await chat.colleague.sendText(chat.roomId, logGuard.makeCanary());
+		const body = logGuard.makeCanary();
+		await chat.writer.sendMessage(chat.roomId, {
+			msgtype: 'm.text',
+			body: `* ${body}`,
+			'm.new_content': { msgtype: 'm.text', body },
+			'm.relates_to': replacement
+		});
+		await chat.writer.sendEvent(chat.roomId, 'm.room.encrypted', {
+			...makeEncryptedContent(logGuard),
+			'm.relates_to': replacement
+		});
+		await chat.writer.sendReaction(chat.roomId, eventId, '👍');
+		await chat.writer.redact(chat.roomId, eventId);
+		const callId = await chat.writer.sendEvent(chat.roomId, 'm.call.invite', {
+			call_id: randomUUID(),
+			party_id: 'BLACKBOX',
+			version: '1',
+			lifetime: 60_000,
+			offer: { type: 'offer', sdp: 'v=0' }
+		});
 		await waitUntil(
 			async () => (await fetchPushCount(service.metricsUrl, 'ignored')) === 1,
-			'the invitation to be counted as ignored'
+			'the call to be counted as ignored'
 		);
-		// The Teams colleague reads the chat in the tab: one unread room less.
-		await chat.colleague.sendReadReceipt(chat.roomId, eventId);
+		// Synapse pushes a user's notifications one at a time, in order (its HTTP pusher, read
+		// 2026-12-17): once the call's push is counted, none of the events before it was pushed.
+		expect(await fetchPushCount(service.metricsUrl, 'stored')).toBe(1);
+		// The Teams colleague reads the whole chat in the tab: one unread room less.
+		await chat.colleague.sendReadReceipt(chat.roomId, callId);
 		await waitUntil(
 			async () => (await fetchPushCount(service.metricsUrl, 'badge')) === 1,
 			'the badge to be counted'
@@ -246,6 +483,45 @@ describe('activity notifications', () => {
 		expect(await service.simulator.listActivityNotifications()).toHaveLength(1);
 		expect(await fetchPushCount(service.metricsUrl, 'stored')).toBe(1);
 		expect(await fetchPushCount(service.metricsUrl, 'ignored')).toBe(1);
+	});
+
+	// The homeserver evaluates the Teams colleague's own rules: a rule on a chat's id, which turns its
+	// notifications off, comes before the rule of their mentions, and a rule on a chat, which mutes
+	// all but those, after it (Synapse v1.160.0's push rules, read 2026-12-17).
+	it('gives no activity notification in a chat whose notifications the Teams colleague turned off, and only for a mention of them in a chat set to mentions only, as Twake Chat mutes one', async () => {
+		const service = await startService();
+		const { logGuard } = services();
+		const chat = await openDirectChat();
+		const group = await openGroupChat(chat);
+		await chat.colleague.setRoomPushRuleState(chat.roomId, 'dontNotify');
+		await chat.colleague.setRoomPushRuleState(group.roomId, 'mentionsOnly');
+		await pairSession(service, chat.colleague, chat.teamsUserId, logGuard);
+		const mention = (): object => ({
+			msgtype: 'm.text',
+			body: logGuard.makeCanary(),
+			'm.mentions': { user_ids: [chat.colleague.userId] }
+		});
+
+		await chat.writer.sendText(chat.roomId, logGuard.makeCanary());
+		await chat.writer.sendMessage(chat.roomId, mention());
+		await chat.writer.sendText(group.roomId, logGuard.makeCanary());
+		await group.member.sendMessage(group.roomId, mention());
+
+		// Synapse pushes a user's notifications one at a time, in order (its HTTP pusher, read
+		// 2026-12-17): the other member's mention, pushed last, comes after any other.
+		const lastMention = makeSeenNewMessage({
+			teamsUserId: chat.teamsUserId,
+			senderName: group.memberName,
+			roomId: group.roomId
+		});
+		const received = await waitForValue(async () => {
+			const seen = (await service.simulator.listActivityNotifications()).map(
+				readActivityNotification
+			);
+			return seen.some(({ preview }) => preview === lastMention.preview) ? seen : null;
+		}, "the activity notification of the other member's mention");
+		expect(received).toEqual([lastMention]);
+		expect(await fetchPushCount(service.metricsUrl, 'stored')).toBe(1);
 	});
 
 	it('rejects the pushkey of a push it holds no pairing for, so that the homeserver drops the pusher, sends nothing, and counts it', async () => {
