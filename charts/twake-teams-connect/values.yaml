@@ -36,6 +36,7 @@ config:
   workerStuckSeconds: ''
   teamsRetryAttempts: ''
   teamsRetrySeconds: ''
+  homeserverOutboxRetrySeconds: ''
   shutdownDeadlineMs: ''
   sentryEnvironment: ''
 

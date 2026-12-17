@@ -17,9 +17,10 @@ export const homeserverTransactions = pgTable('homeserver_transactions', {
 	appliedAt: timestamp('applied_at', { withTimezone: true }).notNull().defaultNow()
 });
 
-// The calls to the homeserver that applied transactions decided, run in id order by the relay.
-// A notice keeps its key and parameters, rendered from the catalogue when it is sent, and the
-// event it answers, if any; an invite to revoke, or that a ghost declines, keeps its invitee.
+// The calls to the homeserver that applied transactions decided, run in id order in each room by
+// the relay. A notice keeps its key and parameters, rendered from the catalogue when it is sent,
+// and the event it answers, if any; an invite to revoke, or that a ghost declines, keeps its
+// invitee.
 export const homeserverOutbox = pgTable(
 	'homeserver_outbox',
 	{
@@ -41,8 +42,8 @@ export const homeserverOutbox = pgTable(
 		finishedAt: timestamp('finished_at', { withTimezone: true })
 	},
 	(table) => [
-		index('homeserver_outbox_pending')
-			.on(table.id)
+		index('homeserver_outbox_pending_rooms')
+			.on(table.roomId, table.id)
 			.where(sql`state = 'pending'`)
 	]
 );

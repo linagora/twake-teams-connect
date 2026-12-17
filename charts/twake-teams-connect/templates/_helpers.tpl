@@ -49,6 +49,7 @@ Graph: the simulator's control surface, which hands out tokens, would answer any
   "WORKER_STUCK_SECONDS" $config.workerStuckSeconds
   "TEAMS_RETRY_ATTEMPTS" $config.teamsRetryAttempts
   "TEAMS_RETRY_SECONDS" $config.teamsRetrySeconds
+  "HOMESERVER_OUTBOX_RETRY_SECONDS" $config.homeserverOutboxRetrySeconds
   "SHUTDOWN_DEADLINE_MS" $config.shutdownDeadlineMs
   "SENTRY_ENVIRONMENT" $config.sentryEnvironment
   "SENTRY_RELEASE" (.Values.image.tag | default .Chart.AppVersion)
