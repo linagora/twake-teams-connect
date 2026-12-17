@@ -657,6 +657,47 @@ describe('activity notifications', () => {
 		expect(received.map(readActivityNotification)).toEqual([seen, seen]);
 	});
 
+	// A service that stops lets the send worker end the activity notification in flight, and leaves
+	// the next one stored, for the service to send once it starts again (#195).
+	it('sends once, when it starts again, an activity notification it stored and had not sent when it stopped', async () => {
+		const { logGuard } = services();
+		// One service, which starts again on its database with its settings.
+		const settings = {
+			DATABASE_URL: await createDatabase(inject('postgresAdminUrl')),
+			HOME_TENANT_ID: randomUUID(),
+			TEAMS_APP_CATALOG_ID: randomUUID(),
+			MICROSOFT_CLIENT_ID: randomUUID(),
+			MICROSOFT_CLIENT_SECRET: logGuard.makeCanary()
+		};
+		const stopped = await startService(settings);
+		const { session, teamsUserId } = await registerColleague(homeserver(), logGuard);
+		const pushkey = await pairSession(stopped, session, teamsUserId, logGuard);
+		const inFlight = makeNewMessage(logGuard);
+		const waiting = makeNewMessage(logGuard);
+		await stopped.simulator.setDelay(ANSWER_DELAY_MS);
+		await postPush(stopped, makeMessagePush(pushkey, inFlight));
+		// Microsoft took the first activity notification, and holds its answer back.
+		await waitForActivityNotifications(stopped, 1);
+		const answer = await postPush(stopped, makeMessagePush(pushkey, waiting));
+
+		const exitCode = await stopped.process.stop();
+		const started = await startService(settings);
+
+		expect([answer, exitCode]).toEqual([{ status: 200, body: { rejected: [] } }, 0]);
+		await waitForActivityNotifications(started, 1);
+		await sleep(SETTLING_MS);
+		const received = await started.simulator.listActivityNotifications();
+		expect(received.map(readActivityNotification)).toEqual([
+			makeSeenNewMessage({ teamsUserId, senderName: waiting.senderName, roomId: waiting.roomId })
+		]);
+		expect(listLogLines(stopped, 'activity notification sent')).toEqual([
+			expect.objectContaining({ eventId: inFlight.eventId })
+		]);
+		expect(listLogLines(started, 'activity notification sent')).toEqual([
+			expect.objectContaining({ eventId: waiting.eventId })
+		]);
+	});
+
 	// The homeserver pushes again what got no 2xx answer (Synapse v1.160.0, read 2026-12-17).
 	it('answers 503 alone to a push it cannot store while its database is down, counts it failed, and stores it once pushed again', async () => {
 		const adminUrl = inject('postgresAdminUrl');
