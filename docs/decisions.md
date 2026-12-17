@@ -1082,3 +1082,17 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: agent (session, ticket [#194](https://github.com/linagora/twake-teams-connect/issues/194)); to be confirmed by the maintainer
 - Why: the worker builds the request after the push, of which it keeps the room and the name alone; and the development Compose stack's Postgres keeps the activity notifications #193 stored.
 - Scope: Lot 6.
+
+## 2026-12-17, [Tech] #194 is shown by the black-box suite alone
+
+- Decision: the black-box suite shows [#194](https://github.com/linagora/twake-teams-connect/issues/194) on the simulator. A disposable Synapse pushes the events of test Matrix clients, whose Teams colleague sets their push rules as Twake Chat's SDK does (Matrix Dart SDK 13.0.0, read 2026-12-17); a sticker's push, which Synapse's default rules never make in the clear, is posted to the push gateway. No Graph run: T15 stays BLOCKED until [#200](https://github.com/linagora/twake-teams-connect/issues/200)'s run of Lot 6's Teams app.
+- Decided by: the maintainer, in a session with the agent on 2026-12-17 (ticket [#194](https://github.com/linagora/twake-teams-connect/issues/194), "Boîte noire seule"), as the agent recommended, over a Graph run with new test apps
+- Why: #194 changes which pushes give an activity notification and the invitation's texts, not the call to Graph, which #193's run tried; the tab prototype's apps are gone.
+- Scope: Lot 6.
+
+## 2026-12-17, [Product] A chat muted in Twake Chat still notifies the Teams colleague's mentions
+
+- Decision: the Teams colleague's activity notifications follow the notification settings of their chats in Twake Chat, mentions included. Twake Chat's mute sets a chat to mentions only (linagora/twake-on-matrix at `b4704b5`, read 2026-12-17), so a chat muted in Twake Chat gives an activity notification for each mention of the Teams colleague; a chat whose notifications are off, the SDK's other state, gives none. Spec [#188](https://github.com/linagora/twake-teams-connect/issues/188)'s T15, "A muted chat gives none", holds for the latter.
+- Decided by: the maintainer, in a session with the agent on 2026-12-17 (ticket [#194](https://github.com/linagora/twake-teams-connect/issues/194), "Consigner tel quel"), as the agent recommended, over also asking Twake Chat for a mute that turns every notification off
+- Why: spec #188's story 18 wants the chats muted in Twake Chat to notify in Teams as they would in Twake Chat, which shows a muted chat's mentions; the service reads the Teams colleague's push rules and sets none.
+- Scope: Lot 6.
