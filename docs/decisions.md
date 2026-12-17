@@ -1236,3 +1236,25 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: the maintainer, in a session with the agent on 2026-12-17 ("Plateforme d'abord", "La garder pour #15", "Autonomie, merges au vert", "Menaces + audit", "Cibles mesurées", "Toi, heures ouvrées"), as the agent recommended; the maintainer chose the tickets before the pilot
 - Why: the pilot cannot start without the platform, which has to be ready over the holidays, by 2027-01-04.
 - Scope: Lot 5, Lot 7.
+
+## 2026-12-17, [Infra] The chart runs the notification service when its values turn it on, with or without the bridge
+
+- Decision: the chart's values hold a block of the notification service's own, `notificationService`, off by default, with its settings, its Secret, its Service and its Ingress; `bridge.enabled`, true by default, leaves the bridge out when false. The bridge's values stay where they are.
+- Decided by: the maintainer, in a session with the agent on 2026-12-17 (ticket [#197](https://github.com/linagora/twake-teams-connect/issues/197), "bridge.enabled + bloc"), as the agent recommended, over moving the bridge's values under a key `bridge`
+- Why: a sponsor with the Twake Chat tab alone runs the notification service without the bridge (decision of 2026-12-16, "The notification service is a service of its own in this repository"), and a release of the bridge keeps its values as they are.
+- Scope: Lot 6, the chart.
+
+## 2026-12-17, [Infra] The notification service upgrades without a pause
+
+- Decision: the chart runs one replica of the notification service, and upgrades it with a rolling update: the new process starts, and migrates the database, before the old one stops. The notification service's migrations therefore keep the previous version working: one that drops or renames what the running version reads waits for the release after it.
+- Decided by: the maintainer, in a session with the agent on 2026-12-17 (ticket #197, "RollingUpdate, 1 réplique"), as the agent recommended, over `Recreate`, as for the bridge; the constraint on migrations, in the review of #197 ("Consigner la contrainte"), as the agent recommended, over going back to `Recreate`
+- Why: the push gateway keeps answering the homeserver through an upgrade, and two processes at once do no harm: the send worker's passes run one at a time across processes, under an advisory lock, and a push that reaches the service twice is stored once, by its Teams user and its event. For the same reason, a second replica would add no sending capacity. The bridge runs one process at a time because its send queue paces its calls to Graph in its process's memory (decision of 2026-12-06, "The chart runs one bridge process at a time").
+- Scope: Lot 6, the chart, and the notification service's migrations.
+
+## 2026-12-17, [Infra] The notification service's names, Secret, Service and public route in the chart
+
+- Decision: the chart names the notification service's Deployment, Service and Ingress `<release>-notification-service`, and its pods `app.kubernetes.io/name: twake-teams-connect-notification-service`. Its secret settings, `DATABASE_URL`, `MICROSOFT_CLIENT_SECRET` and `SENTRY_DSN`, come from a Secret of its own: the platform's, named in `notificationService.existingSecret`, or the chart's, from `notificationService.secretEnv`. The URL each pusher names is by default its Service's, `http://<release>-notification-service.<namespace>.svc:8080/_matrix/push/v1/notify`. Its Ingress routes `/pairings` alone, as an exact path. Both services run under the release's ServiceAccount, whose token neither mounts.
+- Decided by: agent (session, ticket #197), to be confirmed by the maintainer
+- Why: a Deployment's selector cannot change once installed, and the bridge's Service selects the pods named `twake-teams-connect`, so that a name of its own keeps each Service on its own pods. The notification service's client secret is the Teams app's Microsoft Entra app's, under the bridge's variable name (decision of 2026-12-16, "The notification service's code, port and settings"). The homeserver reaches the push gateway through the cluster's Service, and the pairing route is the only one the tab calls from the browser (spec [#188](https://github.com/linagora/twake-teams-connect/issues/188), Deployment, and story 35).
+- Scope: Lot 6, the chart.
+

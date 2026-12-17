@@ -1,0 +1,35 @@
+{{- if and .Values.notificationService.enabled .Values.notificationService.ingress.enabled }}
+{{- $ingress := .Values.notificationService.ingress }}
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ include "twake-teams-connect.notificationService.name" . }}
+  labels:
+    {{- include "twake-teams-connect.notificationService.labels" . | nindent 4 }}
+  {{- with $ingress.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  {{- with $ingress.className }}
+  ingressClassName: {{ . }}
+  {{- end }}
+  {{- with $ingress.tlsSecretName }}
+  tls:
+    - hosts: [{{ $ingress.host | quote }}]
+      secretName: {{ . }}
+  {{- end }}
+  rules:
+    - host: {{ required "notificationService.ingress.host names the public address" $ingress.host | quote }}
+      http:
+        # The tab's requests to pair only: the push gateway, the probes and the metrics stay inside
+        # the cluster
+        paths:
+          - path: /pairings
+            pathType: Exact
+            backend:
+              service:
+                name: {{ include "twake-teams-connect.notificationService.name" . }}
+                port:
+                  name: http
+{{- end }}

@@ -1,3 +1,4 @@
+{{- if .Values.bridge.enabled }}
 {{- if not (or .Values.existingSecret .Values.secretEnv) }}
 {{- fail "existingSecret or secretEnv gives the bridge its secret settings" }}
 {{- end }}
@@ -79,3 +80,4 @@ spec:
           resources:
             {{- toYaml . | nindent 12 }}
           {{- end }}
+{{- end }}
