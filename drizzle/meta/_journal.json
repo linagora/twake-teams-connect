@@ -176,6 +176,13 @@
       "when": 1797502130372,
       "tag": "0024_portal_room_members",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1797511545128,
+      "tag": "0025_homeserver_outbox_pending_rooms",
+      "breakpoints": true
     }
   ]
 }

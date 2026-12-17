@@ -1,9 +1,15 @@
-import { asc, eq, sql } from 'drizzle-orm';
+import { eq, lte, sql } from 'drizzle-orm';
 
 import type { DatabaseHandle, DatabaseTransaction } from '../infra/db.js';
 import type { Logger } from '../infra/logger.js';
 import type { Metrics } from '../infra/metrics.js';
-import { computeBackoffMs, makeWorker, type Worker } from '../infra/worker.js';
+import {
+	computeBackoffMs,
+	handleDueEntries,
+	makePassDeadline,
+	makeWorker,
+	type Worker
+} from '../infra/worker.js';
 import { parseNotice, renderNotice, type Notice } from '../notices.js';
 import type { HomeserverCallResult, HomeserverGateway } from './gateway.js';
 import { homeserverOutbox } from './schema.js';
@@ -49,12 +55,16 @@ export interface OutboxRelayDeps {
 	readonly logger: Logger;
 	readonly metrics: Metrics;
 	readonly stuckAfterMs: number;
+	// How long after its queuing a call that fails for now is still tried again.
+	readonly retryMs: number;
 }
 
-// Runs the outbox's calls in id order, so that a room's join comes before its notices. A call
-// that fails for now stops the pass rather than letting later calls overtake it. Every call can
-// run twice: joins and leaves are idempotent, a notice keeps its Matrix transaction id, and a
-// revocation calls nothing for an invitee already out of the room.
+// Runs each room's calls in id order, so that a room's join comes before its notices. A call that
+// fails for now holds back the later calls of its room, and those alone: the other rooms' calls go
+// on (#210). Once it was queued longer than the retry time, its next such failure gives it up,
+// which lets its room's next call go. Every call can run twice: joins and leaves are idempotent, a
+// notice keeps its Matrix transaction id, and a revocation calls nothing for an invitee already out
+// of the room.
 export function makeHomeserverOutboxRelay(deps: OutboxRelayDeps): Worker {
 	return makeWorker({
 		database: deps.database,
@@ -68,57 +78,75 @@ export function makeHomeserverOutboxRelay(deps: OutboxRelayDeps): Worker {
 }
 
 async function relay(deps: OutboxRelayDeps, isStopping: () => boolean): Promise<void> {
-	const { db } = deps.database;
-	const rows = await db
-		.select()
-		.from(homeserverOutbox)
-		.where(eq(homeserverOutbox.state, 'pending'))
-		.orderBy(asc(homeserverOutbox.id))
-		.limit(BATCH_SIZE);
-	for (const row of rows) {
-		if (isStopping() || row.nextAttemptAt.getTime() > Date.now()) break;
-		if ((await perform(deps, row)) === 'stop') break;
-	}
-	const [pending] = await db
+	const isOver = makePassDeadline(deps.stuckAfterMs, isStopping);
+	await handleDueEntries(
+		() => fetchDueRoomHeads(deps.database),
+		(row) => perform(deps, row),
+		isOver
+	);
+	const [pending] = await deps.database.db
 		.select({ count: sql<number>`count(*)::int` })
 		.from(homeserverOutbox)
 		.where(eq(homeserverOutbox.state, 'pending'));
 	deps.metrics.homeserverOutboxPending.set(pending?.count ?? 0);
 }
 
-async function perform(deps: OutboxRelayDeps, row: OutboxRow): Promise<'continue' | 'stop'> {
+// The first waiting call of each room, when its next attempt is due, the one due the longest
+// first: a room with many waiting calls takes no more of a batch than any other, and a call that
+// failed comes back behind those that came due meanwhile, so that rooms whose calls get no answer
+// never keep another room's call from a pass.
+async function fetchDueRoomHeads(database: DatabaseHandle): Promise<OutboxRow[]> {
+	const { db } = database;
+	const heads = db
+		.selectDistinctOn([homeserverOutbox.roomId])
+		.from(homeserverOutbox)
+		.where(eq(homeserverOutbox.state, 'pending'))
+		.orderBy(homeserverOutbox.roomId, homeserverOutbox.id)
+		.as('heads');
+	return db
+		.select()
+		.from(heads)
+		.where(lte(heads.nextAttemptAt, sql`now()`))
+		.orderBy(heads.nextAttemptAt, heads.id)
+		.limit(BATCH_SIZE);
+}
+
+async function perform(deps: OutboxRelayDeps, row: OutboxRow): Promise<void> {
 	const { logger, metrics } = deps;
 	const ids = { outboxId: row.id, roomId: row.roomId, kind: row.kind };
 	const result = await call(deps.gateway, row);
 	if (result === null) {
 		await finish(deps.database, row.id, 'failed');
 		logger.error(ids, 'homeserver outbox entry unreadable');
-		return 'continue';
+		return;
 	}
 	if (result.ok) {
 		await finish(deps.database, row.id, 'done');
 		metrics.homeserverActions.inc({ kind: row.kind, outcome: 'done' });
 		logger.info(ids, 'homeserver call done');
-		return 'continue';
+		return;
 	}
 	const failure = { status: result.failure.status, errcode: result.failure.errcode };
 	if (result.failure.kind === 'permanent') {
 		await finish(deps.database, row.id, 'failed');
 		metrics.homeserverActions.inc({ kind: row.kind, outcome: 'failed' });
 		logger.warn({ ...ids, ...failure }, 'homeserver call refused');
-		return 'continue';
+		return;
+	}
+	const attempts = row.attempts + 1;
+	if (Date.now() - row.createdAt.getTime() >= deps.retryMs) {
+		await finish(deps.database, row.id, 'failed');
+		metrics.homeserverActions.inc({ kind: row.kind, outcome: 'given_up' });
+		logger.warn({ ...ids, ...failure, attempts }, 'homeserver call given up');
+		return;
 	}
 	const delayMs = computeBackoffMs(row.attempts, MAX_BACKOFF_MS);
 	await deps.database.db
 		.update(homeserverOutbox)
-		.set({ attempts: row.attempts + 1, nextAttemptAt: new Date(Date.now() + delayMs) })
+		.set({ attempts, nextAttemptAt: new Date(Date.now() + delayMs) })
 		.where(eq(homeserverOutbox.id, row.id));
 	metrics.homeserverActions.inc({ kind: row.kind, outcome: 'retried' });
-	logger.warn(
-		{ ...ids, ...failure, attempts: row.attempts + 1, delayMs },
-		'homeserver call retried'
-	);
-	return 'stop';
+	logger.warn({ ...ids, ...failure, attempts, delayMs }, 'homeserver call retried');
 }
 
 async function call(

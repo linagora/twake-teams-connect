@@ -68,7 +68,14 @@ async function start(config: Config, logger: Logger): Promise<void> {
 	const metrics = makeMetrics();
 	const gateway = makeHomeserverGateway(config);
 	const stuckAfterMs = config.workerStuckMs;
-	const relay = makeHomeserverOutboxRelay({ database, gateway, logger, metrics, stuckAfterMs });
+	const relay = makeHomeserverOutboxRelay({
+		database,
+		gateway,
+		logger,
+		metrics,
+		stuckAfterMs,
+		retryMs: config.homeserverOutboxRetryMs
+	});
 	const allowlist = makeAllowlist(config.tenants, config.allowlist);
 	const product = makeProductSide(config, logger);
 	const secretBox = makeSecretBox(config.tokenEncryptionKey);

@@ -231,7 +231,17 @@ const bridgeSchema = z
 				.default(24 * 60 * 60)
 		),
 		TEAMS_RETRY_ATTEMPTS: setting(z.coerce.number().int().min(1).max(100).default(8)),
-		TEAMS_RETRY_SECONDS: setting(z.coerce.number().int().min(1).default(600))
+		TEAMS_RETRY_SECONDS: setting(z.coerce.number().int().min(1).default(600)),
+		// A day by default (decisions, 2026-12-17): a call of the homeserver outbox that fails for now
+		// is tried again until it was queued that long, so that the outbox outlasts a day's homeserver
+		// outage (#210). Shorter serves tests.
+		HOMESERVER_OUTBOX_RETRY_SECONDS: setting(
+			z.coerce
+				.number()
+				.int()
+				.min(1)
+				.default(24 * 60 * 60)
+		)
 	})
 	.superRefine(checkServicePorts)
 	.refine((env) => env.SUBSCRIPTION_RENEWAL_SECONDS < env.SUBSCRIPTION_LIFETIME_SECONDS, {
@@ -343,6 +353,9 @@ export interface Config extends RegistrationSettings, ServiceSettings {
 	readonly simulator: SimulatorSettings;
 	readonly subscriptions: SubscriptionSettings;
 	readonly retries: RetrySettings;
+	// How long after its queuing a call of the homeserver outbox that fails for now is still tried
+	// again.
+	readonly homeserverOutboxRetryMs: number;
 	// How long after its cursor each link's chats are read again, whatever the notifications.
 	readonly reconciliationMs: number;
 	// How long a ghost's photo serves before the bridge reads it again.
@@ -395,6 +408,7 @@ export function loadConfig(env: NodeJS.ProcessEnv): SettingsResult<Config> {
 				maxAttempts: values.TEAMS_RETRY_ATTEMPTS,
 				maxMs: values.TEAMS_RETRY_SECONDS * 1_000
 			},
+			homeserverOutboxRetryMs: values.HOMESERVER_OUTBOX_RETRY_SECONDS * 1_000,
 			reconciliationMs: values.RECONCILIATION_SECONDS * 1_000,
 			photoRereadMs: values.PHOTO_REREAD_SECONDS * 1_000,
 			tenants: directory.data.tenants,

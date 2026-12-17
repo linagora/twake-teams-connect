@@ -58,7 +58,7 @@ export function makeMetrics(): Metrics {
 		}),
 		homeserverActions: new Counter({
 			name: 'teams_connect_homeserver_actions_total',
-			help: 'Calls to the homeserver from the outbox, by kind and outcome (done, failed, retried)',
+			help: 'Calls to the homeserver from the outbox, by kind and outcome (done, failed, retried, given_up)',
 			labelNames: ['kind', 'outcome'],
 			registers: [registry]
 		}),

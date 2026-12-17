@@ -8,6 +8,7 @@ const SEND_MESSAGE_PATH = /^\/_matrix\/client\/v3\/rooms\/[^/]+\/send\/m\.room\.
 const WHO_AM_I_PATH = '/_matrix/client/v3/account/whoami';
 const JOIN_PATH = /^\/_matrix\/client\/v3\/rooms\/[^/]+\/join$/u;
 const CREATE_ROOM_PATH = '/_matrix/client/v3/createRoom';
+const ROOM_PATH = /^\/_matrix\/client\/v3\/rooms\/([^/]+)\//u;
 
 // The encryption event the proxy adds to a room's creation.
 const ENCRYPTION_STATE = {
@@ -49,9 +50,14 @@ export type JoinFault =
 			readonly answer: 'server_error' | 'forbidden';
 	  };
 
+// What the bridge's calls in a room meet, whoever makes them: nothing, or the 503 of a homeserver
+// unavailable for now, until the test sets none again.
+export type RoomFault = 'none' | { readonly roomId: string };
+
 // Stands between the bridge and the homeserver, passing every request on but the uploads, the
-// downloads, the message sends, the who-am-I and the joins in a user's name a fault befalls, and
-// the room creations it encrypts. Synapse never calls it: it reaches the bridge directly.
+// downloads, the message sends, the who-am-I, the joins in a user's name and the calls in a room a
+// fault befalls, and the room creations it encrypts. Synapse never calls it: it reaches the bridge
+// directly.
 export interface HomeserverProxy {
 	readonly url: string;
 	setUploadFault(fault: UploadFault): void;
@@ -59,6 +65,7 @@ export interface HomeserverProxy {
 	setSendFault(fault: SendFault): void;
 	setWhoAmIFault(fault: WhoAmIFault): void;
 	setJoinFault(fault: JoinFault): void;
+	setRoomFault(fault: RoomFault): void;
 	// Whether the rooms the bridge creates come out encrypted, as from a homeserver that encrypts
 	// the rooms it creates (ADR 0003): each creation's initial state gets an encryption event.
 	setCreatedRoomsEncrypted(encrypted: boolean): void;
@@ -66,6 +73,8 @@ export interface HomeserverProxy {
 	countFaultedUploads(): number;
 	// The message sends a fault befell so far.
 	countFaultedSends(): number;
+	// The calls in a room a fault befell so far.
+	countFaultedRoomCalls(): number;
 	countHeldDownloads(): number;
 	// Passes the held downloads on to the homeserver.
 	releaseDownloads(): void;
@@ -81,6 +90,8 @@ export async function startHomeserverProxy(homeserverUrl: string): Promise<Homes
 	let faultedSends = 0;
 	let whoAmIFault: WhoAmIFault = 'none';
 	let joinFault: JoinFault = 'none';
+	let roomFault: RoomFault = 'none';
+	let faultedRoomCalls = 0;
 	let createdRoomsEncrypted = false;
 	const heldDownloads: (() => void)[] = [];
 	// A room creation is read whole, for its initial state to get the encryption event.
@@ -113,11 +124,17 @@ export async function startHomeserverProxy(homeserverUrl: string): Promise<Homes
 		});
 	};
 	const server = createServer((incoming, outgoing) => {
+		const asked = new URL(incoming.url ?? '/', 'http://proxy');
+		if (roomFault !== 'none' && findRoomId(asked.pathname) === roomFault.roomId) {
+			faultedRoomCalls += 1;
+			incoming.resume();
+			incoming.on('end', () => answerUnavailable(outgoing));
+			return;
+		}
 		if (incoming.method === 'PUT' && SEND_MESSAGE_PATH.test(incoming.url ?? '')) {
 			passOrFailSend(incoming, outgoing);
 			return;
 		}
-		const asked = new URL(incoming.url ?? '/', 'http://proxy');
 		if (
 			createdRoomsEncrypted &&
 			incoming.method === 'POST' &&
@@ -191,11 +208,15 @@ export async function startHomeserverProxy(homeserverUrl: string): Promise<Homes
 		setJoinFault: (next) => {
 			joinFault = next;
 		},
+		setRoomFault: (next) => {
+			roomFault = next;
+		},
 		setCreatedRoomsEncrypted: (encrypted) => {
 			createdRoomsEncrypted = encrypted;
 		},
 		countFaultedUploads: () => faultedUploads,
 		countFaultedSends: () => faultedSends,
+		countFaultedRoomCalls: () => faultedRoomCalls,
 		countHeldDownloads: () => heldDownloads.length,
 		releaseDownloads: () => {
 			for (const pass of heldDownloads.splice(0)) pass();
@@ -213,9 +234,20 @@ function answerServerError(outgoing: ServerResponse): void {
 	outgoing.end(JSON.stringify({ errcode: 'M_UNKNOWN', error: 'Internal server error' }));
 }
 
+function answerUnavailable(outgoing: ServerResponse): void {
+	outgoing.writeHead(503, { 'content-type': 'application/json' });
+	outgoing.end(JSON.stringify({ errcode: 'M_UNKNOWN', error: 'Service unavailable' }));
+}
+
 function answerForbidden(outgoing: ServerResponse): void {
 	outgoing.writeHead(403, { 'content-type': 'application/json' });
 	outgoing.end(JSON.stringify({ errcode: 'M_FORBIDDEN', error: 'Forbidden' }));
+}
+
+// The room a call of the Client-Server API acts in, as its path names it, or null for another call.
+function findRoomId(path: string): string | null {
+	const match = ROOM_PATH.exec(path);
+	return match?.[1] === undefined ? null : decodeURIComponent(match[1]);
 }
 
 // The body of a message's content, or null for content that holds none.
