@@ -29,6 +29,13 @@
       "when": 1797490719339,
       "tag": "0003_activity_notification_kind",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1797546159336,
+      "tag": "0004_activity_notification_purge",
+      "breakpoints": true
     }
   ]
 }

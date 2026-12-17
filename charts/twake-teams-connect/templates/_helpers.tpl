@@ -120,6 +120,7 @@ always Graph, as the bridge's */}}
   "HOMESERVER_NAME" $config.homeserverName
   "TWAKE_CHAT_URL" $config.twakeChatUrl
   "PUSH_GATEWAY_URL" ($config.pushGatewayUrl | default $pushGatewayUrl)
+  "ACTIVITY_NOTIFICATION_RETENTION_SECONDS" $config.activityNotificationRetentionSeconds
   "TEAMS_APP_CATALOG_ID" $config.teamsAppCatalogId
   "TEAMS_TAB_ENTITY_ID" $config.teamsTabEntityId
   "TEAMS_ADAPTER" "graph"

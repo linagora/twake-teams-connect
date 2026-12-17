@@ -90,7 +90,7 @@ describe('the notification service', () => {
 		expect([...names]).toEqual([SERVICE_NAME]);
 	});
 
-	it('drains on SIGTERM as the bridge does: its worker stops, then its servers close before its database, and it ends with exit code 0', async () => {
+	it('drains on SIGTERM as the bridge does: its workers stop, then its servers close before its database, and it ends with exit code 0', async () => {
 		const service = await services().start();
 		await waitUntil(() => isReady(service.httpUrl), 'the service to be ready', SERVICE_START_WAIT);
 
@@ -98,7 +98,15 @@ describe('the notification service', () => {
 		const lines = parseLogLines(service.process);
 		expect(
 			lines.filter((line) => line['msg'] === 'shutdown step started').map((line) => line['step'])
-		).toEqual(['activity notifications', 'http', 'simulator', 'metrics', 'database', 'sentry']);
+		).toEqual([
+			'activity notifications',
+			'activity notification purge',
+			'http',
+			'simulator',
+			'metrics',
+			'database',
+			'sentry'
+		]);
 		expect(lines.at(-1)).toMatchObject({ msg: 'notification service stopped', exitCode: 0 });
 	});
 

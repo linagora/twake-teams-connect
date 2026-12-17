@@ -188,6 +188,13 @@ expect 'push gateway URL set' \
 		--set notificationService.config.pushGatewayUrl=http://push.example.org/_matrix/push/v1/notify)" \
 	'"http://push.example.org/_matrix/push/v1/notify"'
 
+# A setting the values leave empty takes the service's default; one they set reaches the service.
+expect 'activity notification retention default' \
+	"$(notification_env_value ACTIVITY_NOTIFICATION_RETENTION_SECONDS)" ''
+expect 'activity notification retention set' \
+	"$(notification_env_value ACTIVITY_NOTIFICATION_RETENTION_SECONDS \
+		--set notificationService.config.activityNotificationRetentionSeconds=86400)" '"86400"'
+
 # The notification service's public address takes the tab's requests to pair and nothing else: the
 # push gateway, the probes and the metrics stay inside the cluster.
 expect 'notification service private' \

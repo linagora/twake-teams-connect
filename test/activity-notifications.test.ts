@@ -29,6 +29,8 @@ const STUCK_SECONDS = 1;
 const ANSWER_DELAY_MS = 5_000;
 // Longer than a poll of the send worker, for an activity notification that would go again to show.
 const SETTLING_MS = 3_000;
+// Short enough for a test to see stored activity notifications purged.
+const RETENTION_SECONDS = 1;
 
 // An internal user who writes to the Teams colleague, and the name the homeserver gives them.
 interface Writer {
@@ -695,6 +697,78 @@ describe('activity notifications', () => {
 		]);
 		expect(listLogLines(started, 'activity notification sent')).toEqual([
 			expect.objectContaining({ eventId: waiting.eventId })
+		]);
+	});
+
+	// The homeserver pushes again what got no answer, for up to 24 hours (Synapse v1.160.0, read
+	// 2026-12-16), so that a sent activity notification is kept some days after its push. A push
+	// repeated after the purge is stored again, and its activity notification, sent again in its
+	// chain, takes the place of the first (#195).
+	it('purges an activity notification it sent once its retention after the push is over, and a push repeated afterwards still leaves the Teams colleague one', async () => {
+		const service = await startService({
+			ACTIVITY_NOTIFICATION_RETENTION_SECONDS: String(RETENTION_SECONDS)
+		});
+		const { logGuard } = services();
+		const { session, teamsUserId } = await registerColleague(homeserver(), logGuard);
+		const pushkey = await pairSession(service, session, teamsUserId, logGuard);
+		const message = makeNewMessage(logGuard);
+		const push = makeMessagePush(pushkey, message);
+		await postPush(service, push);
+		await waitUntil(
+			async () => listLogLines(service, 'activity notifications purged').length > 0,
+			'the activity notification to be purged'
+		);
+
+		const answer = await postPush(service, push);
+
+		expect(answer).toEqual({ status: 200, body: { rejected: [] } });
+		await waitUntil(
+			async () => (await fetchActivityNotificationCount(service.metricsUrl, 'sent')) === 2,
+			'the activity notification to be sent again'
+		);
+		expect(await fetchPushCount(service.metricsUrl, 'stored')).toBe(2);
+		const received = await service.simulator.listActivityNotifications();
+		const seen = makeSeenNewMessage({
+			teamsUserId,
+			senderName: message.senderName,
+			roomId: message.roomId
+		});
+		expect(received.map(readActivityNotification)).toEqual([seen, seen]);
+		expect(received[1]).toEqual(received[0]);
+		const feed = await service.simulator.listActivityFeed();
+		expect(feed.map(readActivityNotification)).toEqual([seen]);
+		expect(listLogLines(service, 'activity notifications purged')[0]).toEqual(
+			expect.objectContaining({ count: 1 })
+		);
+	});
+
+	// The purge leaves what is still due, however long ago its push came: the activity notification
+	// in flight, and the one that waits for it (#195).
+	it('keeps an activity notification still due past its retention, and sends it', async () => {
+		const service = await startService({
+			ACTIVITY_NOTIFICATION_RETENTION_SECONDS: String(RETENTION_SECONDS)
+		});
+		const { logGuard } = services();
+		const { session, teamsUserId } = await registerColleague(homeserver(), logGuard);
+		const pushkey = await pairSession(service, session, teamsUserId, logGuard);
+		const inFlight = makeNewMessage(logGuard);
+		const waiting = makeNewMessage(logGuard);
+		await service.simulator.setDelay(ANSWER_DELAY_MS);
+		await postPush(service, makeMessagePush(pushkey, inFlight));
+		// Microsoft took the first activity notification, and holds its answer back past the
+		// retention, while the second waits for it.
+		await waitForActivityNotifications(service, 1);
+		await postPush(service, makeMessagePush(pushkey, waiting));
+		await service.simulator.setDelay(0);
+
+		await waitUntil(
+			async () => (await fetchActivityNotificationCount(service.metricsUrl, 'sent')) === 2,
+			'both activity notifications to be sent'
+		);
+		const received = await service.simulator.listActivityNotifications();
+		expect(received.map(readActivityNotification)).toEqual([
+			makeSeenNewMessage({ teamsUserId, senderName: inFlight.senderName, roomId: inFlight.roomId }),
+			makeSeenNewMessage({ teamsUserId, senderName: waiting.senderName, roomId: waiting.roomId })
 		]);
 	});
 

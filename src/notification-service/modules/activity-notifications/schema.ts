@@ -12,7 +12,8 @@ export type ActivityNotificationKind = (typeof ACTIVITY_NOTIFICATION_KINDS)[numb
 // Each activity notification to send, keyed by the Teams user and the event, stored in the commit
 // that acknowledges the event's push (spec #188). It holds what it tells of, and the room and the
 // display name of who wrote or invited, from the push, until it has an outcome, and drops these two
-// then; never anything of the push's content. One without an outcome is due.
+// then; never anything of the push's content. One without an outcome is due; one with an outcome
+// is purged once its retention after the push is over.
 export const activityNotifications = notificationService.table(
 	'activity_notifications',
 	{
@@ -32,6 +33,9 @@ export const activityNotifications = notificationService.table(
 		index('activity_notifications_due')
 			.on(table.pushedAt)
 			.where(sql`outcome is null`),
+		index('activity_notifications_settled')
+			.on(table.pushedAt)
+			.where(sql`outcome is not null`),
 		check(
 			'activity_notifications_details_until_outcome',
 			sql`(outcome is null) = (room_id is not null and sender_name is not null)`

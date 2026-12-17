@@ -1285,3 +1285,17 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: agent (session, ticket #195), to be confirmed by the maintainer
 - Why: Graph documents that a notification of a chain overrides the one before it, not how Teams shows it (decision of 2026-12-17, "An activity notification sent again overrides the first"); in place is the plainest reading, which a run in Teams confirms or corrects. Spec #188's black-box suite asserts the activity notifications the simulator received, which the feed alone would hide.
 - Scope: Lot 6, the simulator, #195.
+
+## 2026-12-17, [Infra] Activity notifications are purged three days after their push, once they have an outcome
+
+- Decision: a purge deletes each activity notification that has an outcome once `ACTIVITY_NOTIFICATION_RETENTION_SECONDS`, three days by default, have passed since its push, by the database's clock; one still due stays. The chart's values and `.env.notification-service.example` describe the setting.
+- Decided by: the maintainer, in a session with the agent on 2026-12-17 ("Après le push, issue connue"), as the agent recommended, over a column of its own for the time of the outcome
+- Why: the homeserver pushes again what got no answer for up to 24 hours (Synapse v1.160.0, read 2026-12-16), counted from its push, so that the key of an activity notification serves until then, whenever its outcome came; a push it repeats after the purge is stored again, and its activity notification, sent again in its chain, takes the place of the first. A partial index on the push's time, for the rows that have an outcome, serves the purge without a new column. #195's criterion reads "some days after their outcome": its closing comment says why the delay counts from the push.
+- Scope: Lot 6, #195, the chart.
+
+## 2026-12-17, [Infra] The activity notification purge is a worker of its own
+
+- Decision: the purge runs apart from the send worker, as the bridge's file URL purge does: every minute, or every retention when shorter, under an advisory lock of its own, it deletes at once every activity notification past its retention and logs their count, `activity notifications purged`. Live turns false when its pass runs longer than `WORKER_STUCK_SECONDS`, and `SIGTERM` stops it after the send worker.
+- Decided by: agent (session, ticket #195), to be confirmed by the maintainer
+- Why: a minute keeps the table within a minute of its retention, and a delete of a minute's rows needs no batches; a retention of a second, set for tests, is purged within itself. The send worker's passes stay about sending only.
+- Scope: Lot 6, #195.

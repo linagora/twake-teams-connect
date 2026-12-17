@@ -10,6 +10,7 @@ import { makeMetricsServer } from '../infra/metrics.js';
 import { loadNotificationServiceConfig, type NotificationServiceConfig } from './config.js';
 import { makeTeamsAppHealthCheck } from './health.js';
 import { makeNotificationServiceMetrics } from './metrics.js';
+import { makeActivityNotificationPurge } from './modules/activity-notifications/purge.js';
 import { registerPushGateway } from './modules/activity-notifications/push-gateway.js';
 import { makeActivityNotificationWorker } from './modules/activity-notifications/worker.js';
 import { registerPairingRoute } from './modules/pairing/route.js';
@@ -45,10 +46,16 @@ async function start(config: NotificationServiceConfig, logger: Logger): Promise
 		logger,
 		stuckAfterMs: config.workerStuckMs
 	});
+	const activityNotificationPurge = makeActivityNotificationPurge({
+		database,
+		logger,
+		retentionMs: config.activityNotificationRetentionMs,
+		stuckAfterMs: config.workerStuckMs
+	});
 
 	let shuttingDown = false;
 	const app = makeHttpServer({
-		isLive: () => !activityNotificationWorker.isStuck(),
+		isLive: () => !activityNotificationWorker.isStuck() && !activityNotificationPurge.isStuck(),
 		checkReadiness: makeReadinessCheck(
 			{
 				database: () => database.isAnswering(),
@@ -79,6 +86,7 @@ async function start(config: NotificationServiceConfig, logger: Logger): Promise
 	await product.start();
 	await app.listen({ host: config.httpHost, port: config.httpPort });
 	activityNotificationWorker.start();
+	activityNotificationPurge.start();
 	installShutdown({
 		service: 'notification service',
 		logger,
@@ -88,6 +96,7 @@ async function start(config: NotificationServiceConfig, logger: Logger): Promise
 		},
 		steps: [
 			{ name: 'activity notifications', run: () => activityNotificationWorker.stop() },
+			{ name: 'activity notification purge', run: () => activityNotificationPurge.stop() },
 			{ name: 'http', run: async () => await app.close() },
 			...product.shutdownSteps,
 			{ name: 'metrics', run: async () => await metricsServer.close() },
