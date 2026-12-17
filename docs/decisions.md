@@ -1271,3 +1271,17 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: the maintainer, in the review of #197 on 2026-12-17 ("Documenter"), as the agent recommended, over an optional NetworkPolicy in the chart
 - Why: the pods to let in carry labels of each platform's own, the homeserver's and the ingress controller's, which the chart cannot know; and a pod that reaches the push gateway still changes nothing without the pushkey of a pairing, which the gateway rejects otherwise (decision of 2026-12-17, "The push gateway rejects a pushkey of no pairing"). The bridge's chart has none either.
 - Scope: Lot 6, docs/deploy.md.
+
+## 2026-12-17, [Product] An activity notification sent again overrides the first, in a chain of its Teams colleague and event
+
+- Decision: each request to Graph's `sendActivityNotification` carries a `chainId` of its own Teams colleague and event, the first 53 bits of a SHA-256 hash of both, so that an activity notification the service sends again for the same event takes the place of the first in the Teams colleague's feed, as one whose outcome it could not keep after Graph took it.
+- Decided by: the maintainer, in a session with the agent on 2026-12-17 ("chainId par événement"), as the agent recommended, over documenting the window between Graph's answer and the commit as accepted
+- Why: the service cannot tell whether Graph took an activity notification whose outcome a crash or a failed commit lost, so that it sends it again; Graph documents `chainId` as "Used to override a previous notification" ([userTeamwork: sendActivityNotification](https://learn.microsoft.com/en-us/graph/api/userteamwork-sendactivitynotification?view=graph-rest-1.0), updated 2025-11-08, read 2026-12-17). It says neither how Teams shows an override nor whether a chain belongs to one Teams colleague, so that the chain names both; no run in Teams has checked the display yet. 53 bits are the most a JSON number carries exactly, within Graph's Int64.
+- Scope: Lot 6, #195.
+
+## 2026-12-17, [Tech] The simulator plays an override by putting the activity notification in the place of the one before it
+
+- Decision: the simulator lists every activity notification it receives, and apart from them the Teams colleagues' feeds, where one of a chain the Teams colleague holds already takes its place. The tests read both: what Microsoft received shows a resend, the feed what the Teams colleague keeps.
+- Decided by: agent (session, ticket #195), to be confirmed by the maintainer
+- Why: Graph documents that a notification of a chain overrides the one before it, not how Teams shows it (decision of 2026-12-17, "An activity notification sent again overrides the first"); in place is the plainest reading, which a run in Teams confirms or corrects. Spec #188's black-box suite asserts the activity notifications the simulator received, which the feed alone would hide.
+- Scope: Lot 6, the simulator, #195.

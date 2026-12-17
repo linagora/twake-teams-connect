@@ -115,6 +115,26 @@ export class SimulatedMicrosoftForTeamsApp {
 		this.#delayMs = delayMs;
 	}
 
+	// The Teams colleagues' activity feeds, as the simulator plays an override: a notification of a
+	// chain the Teams colleague holds already overrides that one (userTeamwork:
+	// sendActivityNotification, updated 2025-11-08, read 2026-12-17), and takes its place, since how
+	// Teams shows an override, Microsoft does not say.
+	listActivityFeed(): readonly ReceivedActivityNotification[] {
+		const feed: ReceivedActivityNotification[] = [];
+		for (const received of this.#activityNotifications) {
+			const overriddenIndex = feed.findIndex(
+				({ teamsUserId, request }) =>
+					teamsUserId === received.teamsUserId && request.chainId === received.request.chainId
+			);
+			if (overriddenIndex === -1) {
+				feed.push(received);
+			} else {
+				feed[overriddenIndex] = received;
+			}
+		}
+		return feed;
+	}
+
 	// Microsoft takes the activity notification at once, and answers once the delay a test set is
 	// over.
 	async receiveActivityNotification(
@@ -259,6 +279,9 @@ export function makeTeamsAppSimulatorServer(
 	app.get('/_control/tokens', async () => ({ tokens: microsoft.listIssuedTokens() }));
 	app.get('/_control/activity-notifications', async () => ({
 		activityNotifications: microsoft.listActivityNotifications()
+	}));
+	app.get('/_control/activity-feed', async () => ({
+		activityNotifications: microsoft.listActivityFeed()
 	}));
 	app.post('/_control/teams-tokens', async (request, reply) => {
 		const parsed = teamsTokenRequest.safeParse(request.body);

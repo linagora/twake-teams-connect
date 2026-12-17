@@ -23,9 +23,10 @@ import { waitForValue, waitUntil } from './harness/wait.js';
 // What the homeserver reads of an answer to a body that is not a push: a status and nothing more.
 const BAD_PUSH: PushAnswer = { status: 400, body: null };
 const STUCK_SECONDS = 1;
-// Long enough to read the readiness of a service that stops meanwhile, and well within its
-// shutdown's deadline.
-const ANSWER_DELAY_MS = 3_000;
+// Long enough for a test to act while Microsoft holds its answer back, as to read the readiness of a
+// service that stops meanwhile or to refuse its database's connections, and within its shutdown's
+// deadline, 10 seconds by default.
+const ANSWER_DELAY_MS = 5_000;
 // Longer than a poll of the send worker, for an activity notification that would go again to show.
 const SETTLING_MS = 3_000;
 
@@ -269,7 +270,8 @@ describe('activity notifications', () => {
 					previewText: { content: `Nouveau message de ${chat.writerName}` },
 					templateParameters: [
 						{ name: 'systemDefaultText', value: `${chat.writerName} vous a écrit dans Twake Chat` }
-					]
+					],
+					chainId: expect.any(Number)
 				}
 			}
 		]);
@@ -577,6 +579,53 @@ describe('activity notifications', () => {
 		expect(await fetchPushCount(service.metricsUrl, 'stored')).toBe(1);
 		expect(await fetchPushCount(service.metricsUrl, 'duplicate')).toBe(1);
 		expect(await service.simulator.listActivityNotifications()).toHaveLength(1);
+	});
+
+	// Microsoft may take an activity notification whose outcome the service then cannot keep, as when
+	// it stops before the commit or the commit fails: the pass ends, and the next one sends it again,
+	// in its chain, whose next notification overrides the one before it (#195).
+	it("sends again, in its chain, an activity notification Microsoft took whose outcome it could not keep, which leaves the Teams colleague's feed one", async () => {
+		const adminUrl = inject('postgresAdminUrl');
+		const databaseUrl = await createDatabase(adminUrl);
+		const service = await startService({ DATABASE_URL: databaseUrl });
+		const { logGuard } = services();
+		const { session, teamsUserId } = await registerColleague(homeserver(), logGuard);
+		const pushkey = await pairSession(service, session, teamsUserId, logGuard);
+		const message = makeNewMessage(logGuard);
+		await service.simulator.setDelay(ANSWER_DELAY_MS);
+		await postPush(service, makeMessagePush(pushkey, message));
+		// Microsoft took the activity notification, and holds its answer back.
+		await waitForActivityNotifications(service, 1);
+
+		const letIn = await refuseConnections(adminUrl, databaseUrl);
+		try {
+			await waitUntil(
+				async () => listLogLines(service, 'activity notification pass failed').length > 0,
+				'the pass to fail on keeping the outcome'
+			);
+		} finally {
+			await service.simulator.setDelay(0);
+			await letIn();
+		}
+
+		await waitUntil(
+			async () => (await fetchActivityNotificationCount(service.metricsUrl, 'sent')) === 1,
+			'the activity notification to be counted as sent'
+		);
+		await sleep(SETTLING_MS);
+		const received = await service.simulator.listActivityNotifications();
+		const seen = makeSeenNewMessage({
+			teamsUserId,
+			senderName: message.senderName,
+			roomId: message.roomId
+		});
+		expect(received.map(readActivityNotification)).toEqual([seen, seen]);
+		expect(received[1]).toEqual(received[0]);
+		const feed = await service.simulator.listActivityFeed();
+		expect(feed.map(readActivityNotification)).toEqual([seen]);
+		expect(listLogLines(service, 'activity notification sent')).toEqual([
+			expect.objectContaining({ eventId: message.eventId })
+		]);
 	});
 
 	// The homeserver pushes again what got no 2xx answer (Synapse v1.160.0, read 2026-12-17).
