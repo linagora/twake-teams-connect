@@ -55,6 +55,7 @@ The bridge reads its settings from the environment only: [.env.example](.env.exa
 The notification service reads its own settings, which [.env.notification-service.example](.env.notification-service.example) lists. With a `.env.notification-service` file next to it:
 
 - `npm run dev:notification-service` starts it from its sources;
+- `npm run --silent teams-app-package > twake-chat-teams-app.zip` writes the Teams app package, from the settings that `.env.notification-service.example` describes for it;
 - `npm run db:generate:notification-service` writes the migration of a change to its schema into `drizzle-notification-service/`.
 
 The partner tenant admin's script, [scripts/setup-partner-tenant.ps1](scripts/setup-partner-tenant.ps1), runs on PowerShell 7, and CI checks it apart, with PSScriptAnalyzer and Pester 5:

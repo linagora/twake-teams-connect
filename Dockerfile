@@ -14,6 +14,8 @@ COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist
 COPY drizzle ./drizzle
 COPY drizzle-notification-service ./drizzle-notification-service
+# The Teams app package's icons, which its command writes with the manifest
+COPY teams-app/*.png ./teams-app/
 USER 10000:10000
 EXPOSE 8080 9464
 # The bridge; the notification service runs from the same image with

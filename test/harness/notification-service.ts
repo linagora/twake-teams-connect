@@ -101,7 +101,12 @@ export function startNotificationServiceProcess(env: ServiceEnv): ServiceProcess
 
 // The settings a service stopped on at startup, by key, or null when it logged no such list.
 export function findInvalidSettings(output: CapturedOutput): InvalidSetting[] | null {
-	for (const line of output.stdout) {
+	return findInvalidSettingsInLog(output.stdout);
+}
+
+// The same, in the log lines of a command, which logs on its standard error.
+export function findInvalidSettingsInLog(lines: readonly string[]): InvalidSetting[] | null {
+	for (const line of lines) {
 		const parsed = invalidEnvironmentLine.safeParse(parseJson(line));
 		if (parsed.success) {
 			return [...parsed.data.invalidSettings].sort((a, b) => a.key.localeCompare(b.key));

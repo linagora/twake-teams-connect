@@ -1138,3 +1138,45 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: the maintainer on 2026-12-17 for the bound on a call's age and the two black-box tests ("Âge 24 h", "Boîte noire, 2 tests"), as the agent recommended; the agent, in a session on #210, for the order of the due calls across rooms, which the criteria leave open, confirmed by the maintainer on 2026-12-17 ("Confirmer") after the review of #210's change
 - Why: one order for all rooms let a call that keeps failing in one room hold back the calls of every other room, and anyone can bring about calls in a room the bridge does not control (decision of 2026-12-16). A call's age needs no new column and clears a room whose calls all keep failing at most a day after its last call, where a bound counted from each call's first failure could hold such a room a day per call; a day outlasts a homeserver's outage of a day. A call the homeserver does not answer takes the gateway's 15 seconds, and a pass runs one call at a time: taken by id, the calls of a few such rooms, older than another room's call, could fill every pass, while taken by the time they came due, each delays it by one attempt at most.
 - Scope: #210.
+
+## 2026-12-17, [Tech] The Teams app's manifest is at version 1.17
+
+- Decision: the Teams app package's manifest is at version 1.17, the tab prototype's. CI checks it against Microsoft's JSON schema of that version, kept in the repository as `https://developer.microsoft.com/json-schemas/teams/v1.17/MicrosoftTeams.schema.json` served it on 2026-12-17 (`test/teams-app/MicrosoftTeams.schema.v1.17.json`, SHA-256 `87a5c136c48597686402ee509c4de59fc54f53b8262649c5fbf01748affc938e`). The schema is JSON Schema draft 4, which Ajv reads through `ajv-draft-04`, of the Ajv project, under the MIT licence.
+- Decided by: the maintainer, in a session with the agent on 2026-12-17 (ticket [#198](https://github.com/linagora/twake-teams-connect/issues/198), "1.17"), as the agent recommended, over 1.30
+- Why: Microsoft lists 1.30 as the latest version and keeps 1.17 among the others, without retiring it ([App manifest schema reference](https://learn.microsoft.com/en-us/microsoft-365/extensibility/schema/) [2026-12-04], read 2026-12-17). The tab prototype's runs uploaded a manifest 1.17 to the org catalog, and opened its tab in Teams on the web and in Teams for Mac; no run has tried 1.30.
+- Scope: Lot 6, #198. The licence check of the dependencies, before `LICENSE`, covers fflate, ajv and ajv-draft-04, and the terms of Microsoft's schema.
+
+## 2026-12-17, [UX] The Teams app's icons come from the Twake Chat logo
+
+- Decision: the Teams app's color icon is the Twake Chat logo's gradient on a full square, with the logo's bubble in white within the icon's safe area of 120 by 120 pixels; its outline icon is the bubble in white on a transparent background. Both come from `assets/logo.svg` of linagora/twake-on-matrix (AGPL-3.0) at `167d8e19b55e`; `teams-app/` keeps their SVG sources, and the PNGs that `rsvg-convert` renders from them.
+- Decided by: the maintainer, in a session with the agent on 2026-12-17 (ticket #198, "Logo Twake Chat"), as the agent recommended, over the prototype's neutral icons and over icons the maintainer would give
+- Why: the Teams colleagues find Twake Chat in Teams by the logo they know. Teams asks for a color icon of 192 by 192 pixels, a full-bleed square whose logo keeps within the safe area ([design-teams-app-icon-store-appbar](https://learn.microsoft.com/en-us/microsoftteams/platform/concepts/design/design-teams-app-icon-store-appbar) [2026-06-04]), and for "a transparent 32x32 PNG outline icon. The border color must be white." ([root-icons](https://learn.microsoft.com/en-us/microsoft-365/extensibility/schema/root-icons) [2026-11-25]), both pages read 2026-12-17.
+- Scope: Lot 6, #198.
+
+## 2026-12-17, [Product] The Teams app names LINAGORA as its publisher, with the organization's privacy and terms pages
+
+- Decision: the manifest's developer is LINAGORA, with this repository as its website; its privacy statement and its terms of use are those of the organization that runs the notification service, given by two settings without default, in HTTPS: `TEAMS_APP_PRIVACY_URL` and `TEAMS_APP_TERMS_URL`.
+- Decided by: the maintainer, in a session with the agent on 2026-12-17 (ticket #198, "LINAGORA + 2 réglages"), as the agent recommended, over four settings and over four pages of LINAGORA
+- Why: the manifest requires the four (Microsoft's schema of manifest 1.17). LINAGORA writes the Teams app, and the organization that runs the notification service answers for the data it handles.
+- Scope: Lot 6, #198.
+
+## 2026-12-17, [Tech] How a command writes the Teams app package
+
+- Decision: `dist/notification-service/teams-app-package-cli.js`, in the bridge's image, writes the package on its standard output, as the image prints the bridge's registration, with fflate (MIT, without dependencies); the icons sit in `teams-app/`, which the image copies. The manifest's id is the Microsoft Entra app's client id, and its Application ID URI comes from the tab's host and that client id. `docs/setup-m365.md` gives the tenant admin's steps, which no script takes.
+- Decided by: the maintainer, in a session with the agent on 2026-12-17 (ticket #198, "Oui, tout"), as the agent recommended, over a zip writer of the repository's own and over a setting for the manifest's id
+- Why: one command, from the image a deployment pins already, gives the tenant admin the zip to upload, and the test reads it with Info-ZIP's `unzip`, a reader other than the writer. The manifest's id stays the same from one package to the next, as the client id does, with no setting to keep; Microsoft's schema asks only for a GUID (manifest 1.17). Teams' single sign-on takes `api://`, the domain the tab is served from, then the client id ([tab-sso-register-aad](https://learn.microsoft.com/en-us/microsoftteams/platform/tabs/how-to/authentication/tab-sso-register-aad) [2026-11-03], read 2026-12-17). The run of #200 sets the Teams app up by hand along the documented steps, which tries them.
+- Scope: Lot 6, #198.
+
+## 2026-12-17, [Tech] The Teams app package's settings, texts and bytes
+
+- Decision: the command reads `MICROSOFT_CLIENT_ID` and `TEAMS_TAB_ENTITY_ID` as the notification service does, `TEAMS_TAB_CONTENT_URL`, the tab's content URL with its marker, in HTTPS, `TEAMS_APP_VERSION`, as MAJOR.MINOR.PATCH, 1.0.0 by default, and the publisher's two pages. `TEAMS_TAB_ENTITY_ID` takes 64 characters at most, for both. The manifest's texts are in French; the app is named "Twake Chat", its tab "Discussions", and its accent color is the start of the logo's gradient, `#8135FE`. Each file of the zip carries the time 1980-01-01 00:00, so that the same settings write the same bytes. The image workflow runs the command in the image it built.
+- Decided by: agent (session, ticket #198); confirmed by the maintainer on 2026-12-17 ("Confirmer"), as the agent recommended after the review of #198's change
+- Why: the two shared settings keep the manifest's tab and the notification service's links on one Teams app. Teams accesses a tab "via HTTPS" ([apps-package](https://learn.microsoft.com/en-us/microsoftteams/platform/concepts/build-and-test/apps-package) [2026-06-30], read 2026-12-17). "Changes to your manifest should cause a version change", in semver, and the manifest's entity id takes 64 characters at most (Microsoft's schema of manifest 1.17). The Teams colleagues read French, as the bridge's notices and the activity notifications do. A test from the sources does not see the image, which the tenant admin runs.
+- Scope: Lot 6, #198.
+
+## 2026-12-17, [Tech] The Twake Chat tab's content URL is on the Twake Chat web client's origin, without a port
+
+- Decision: the Teams app package's command reads `TWAKE_CHAT_URL` too, and refuses a `TEAMS_TAB_CONTENT_URL` on another origin or with a port. The manifest's valid domain and the Application ID URI take the URL's domain.
+- Decided by: the maintainer, in the review of #198 on 2026-12-17 ("Même origine, sans port"), as the agent recommended, over refusing a port only and over keeping a port in the valid domain and the Application ID URI
+- Why: the pairing route answers the origin of `TWAKE_CHAT_URL` only (decision of 2026-12-16, "The pairing route's settings and metric"): a tab on another origin would pair no Teams colleague, and nothing would say why before the first sign-in. Microsoft's pages say nothing of a port in a valid domain ([App manifest schema reference](https://learn.microsoft.com/en-us/microsoft-365/extensibility/schema/root) [2026-11-25]) or in an Application ID URI ([tab-sso-register-aad](https://learn.microsoft.com/en-us/microsoftteams/platform/tabs/how-to/authentication/tab-sso-register-aad) [2026-11-03]), both read 2026-12-17.
+- Scope: Lot 6, #198.
