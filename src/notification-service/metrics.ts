@@ -5,6 +5,8 @@ import { makeRegistry } from '../infra/metrics.js';
 export interface NotificationServiceMetrics {
 	readonly registry: Registry;
 	readonly pairingOutcomes: Counter<'outcome'>;
+	readonly pushOutcomes: Counter<'outcome'>;
+	readonly activityNotificationOutcomes: Counter<'outcome'>;
 }
 
 export function makeNotificationServiceMetrics(): NotificationServiceMetrics {
@@ -14,6 +16,18 @@ export function makeNotificationServiceMetrics(): NotificationServiceMetrics {
 		pairingOutcomes: new Counter({
 			name: 'teams_connect_pairings_total',
 			help: "Requests to pair, by outcome: made; teams_token_refused or openid_token_refused, a token the service refused; bad_request, from another origin or not a request to pair; or failed, when Microsoft's keys, the homeserver or the database did not answer",
+			labelNames: ['outcome'],
+			registers: [registry]
+		}),
+		pushOutcomes: new Counter({
+			name: 'teams_connect_pushes_total',
+			help: 'Pushes the homeserver made, one per pusher, by outcome: stored, an activity notification to send; duplicate, one stored already; badge, a count of unread rooms; ignored, a push of anything else but a message; rejected_pushkey, a pushkey of no pairing, whose pusher the homeserver then drops; failed, when the database did not answer, and the homeserver pushes it again; or bad_request, once for a body that is no push',
+			labelNames: ['outcome'],
+			registers: [registry]
+		}),
+		activityNotificationOutcomes: new Counter({
+			name: 'teams_connect_activity_notifications_total',
+			help: 'Activity notifications, by outcome: sent; or failed, when Microsoft did not take it',
 			labelNames: ['outcome'],
 			registers: [registry]
 		})

@@ -1,4 +1,5 @@
 import { generateKeyPairSync, randomBytes, randomUUID, type KeyObject } from 'node:crypto';
+import { setTimeout as sleep } from 'node:timers/promises';
 import type { FastifyInstance } from 'fastify';
 import { SignJWT, type JSONWebKeySet, type JWK } from 'jose';
 import { z } from 'zod';
@@ -8,7 +9,7 @@ import { makeServer } from '../../infra/http.js';
 import type { Logger } from '../../infra/logger.js';
 import { AUTHORITY_URL } from '../../product/graph/client.js';
 import { checkAppToken, makeAppTokenSource } from './app-token.js';
-import type { TeamsAppAdapter } from './port.js';
+import type { ActivityNotificationRequest, TeamsAppAdapter } from './port.js';
 import { makeSigningKeys } from './signing-keys.js';
 import { TEAMS_TOKEN_SCOPE, verifyTeamsToken } from './teams-token.js';
 
@@ -20,6 +21,7 @@ const TEAMS_TOKEN_LIFETIME_SECONDS = 3_600;
 const health = z.object({ healthy: z.boolean() });
 const clientRejected = z.object({ rejected: z.boolean() });
 const tokenLifetime = z.object({ seconds: z.number().int().positive() });
+const delay = z.object({ ms: z.number().int().nonnegative() });
 const teamsTokenRequest = z.object({
 	teamsUserId: z.guid(),
 	tenantId: z.guid().optional(),
@@ -51,21 +53,29 @@ export interface IssuedToken {
 	readonly token: string;
 }
 
+// An activity notification Microsoft received: the Teams user it goes to, and its request.
+export interface ReceivedActivityNotification {
+	readonly teamsUserId: string;
+	readonly request: ActivityNotificationRequest;
+}
+
 // Microsoft as the simulator plays it for the Teams app, in memory: its token endpoint grants the
 // Teams app's Microsoft Entra app an app-only token, unless a test made it reject the app's
 // credentials, as when the client secret expired, or made Microsoft stop answering for a while.
 // It signs the single sign-on tokens Teams gets for the tab, with a key of its key set, which its
-// control surface serves as Microsoft serves a tenant's.
+// control surface serves as Microsoft serves a tenant's, and keeps the activity notifications sent.
 export class SimulatedMicrosoftForTeamsApp {
 	readonly #app: MicrosoftClient;
 	readonly #homeTenantId: string;
 	readonly #issuedTokens: IssuedToken[] = [];
+	readonly #activityNotifications: ReceivedActivityNotification[] = [];
 	readonly #signingKey = makeSigningKey();
 	// A key Microsoft never published, for tokens that only look signed.
 	readonly #strangerKey = makeSigningKey();
 	#isHealthy = true;
 	#isClientRejected = false;
 	#tokenLifetimeSeconds = DEFAULT_TOKEN_LIFETIME_SECONDS;
+	#delayMs = 0;
 
 	constructor(app: MicrosoftClient, homeTenantId: string) {
 		this.#app = app;
@@ -95,6 +105,24 @@ export class SimulatedMicrosoftForTeamsApp {
 
 	listIssuedTokens(): readonly IssuedToken[] {
 		return this.#issuedTokens;
+	}
+
+	listActivityNotifications(): readonly ReceivedActivityNotification[] {
+		return this.#activityNotifications;
+	}
+
+	setDelay(delayMs: number): void {
+		this.#delayMs = delayMs;
+	}
+
+	// Microsoft takes the activity notification at once, and answers once the delay a test set is
+	// over.
+	async receiveActivityNotification(
+		teamsUserId: string,
+		request: ActivityNotificationRequest
+	): Promise<void> {
+		this.#activityNotifications.push({ teamsUserId, request });
+		if (this.#delayMs > 0) await sleep(this.#delayMs);
 	}
 
 	// The token endpoint's client credentials grant, at a tenant's authority.
@@ -182,7 +210,15 @@ export function makeTeamsAppSimulatorAdapter({
 	return {
 		checkHealth: () => checkAppToken(fetchAppToken),
 		verifyTeamsToken: (token) =>
-			verifyTeamsToken(token, keys, { homeTenantId, clientId: client.clientId })
+			verifyTeamsToken(token, keys, { homeTenantId, clientId: client.clientId }),
+		sendActivityNotification: async (teamsUserId, request) => {
+			const token = await fetchAppToken();
+			if (!token.ok) return token;
+			// Microsoft that does not answer takes nothing, whatever token the service holds.
+			if (!microsoft.isHealthy) return { ok: false, failure: 'TRANSIENT' };
+			await microsoft.receiveActivityNotification(teamsUserId, request);
+			return { ok: true, value: null };
+		}
 	};
 }
 
@@ -208,6 +244,12 @@ export function makeTeamsAppSimulatorServer(
 		microsoft.setClientRejected(parsed.data.rejected);
 		return reply.code(204).send();
 	});
+	app.put('/_control/delay', async (request, reply) => {
+		const parsed = delay.safeParse(request.body);
+		if (!parsed.success) return reply.code(400).send({ error: 'Expected ms' });
+		microsoft.setDelay(parsed.data.ms);
+		return reply.code(204).send();
+	});
 	app.put('/_control/token-lifetime', async (request, reply) => {
 		const parsed = tokenLifetime.safeParse(request.body);
 		if (!parsed.success) return reply.code(400).send({ error: 'Expected seconds' });
@@ -215,6 +257,9 @@ export function makeTeamsAppSimulatorServer(
 		return reply.code(204).send();
 	});
 	app.get('/_control/tokens', async () => ({ tokens: microsoft.listIssuedTokens() }));
+	app.get('/_control/activity-notifications', async () => ({
+		activityNotifications: microsoft.listActivityNotifications()
+	}));
 	app.post('/_control/teams-tokens', async (request, reply) => {
 		const parsed = teamsTokenRequest.safeParse(request.body);
 		if (!parsed.success) return reply.code(400).send({ error: 'Expected teamsUserId' });

@@ -13,7 +13,13 @@ import {
 	type ServiceProcess
 } from './service-process.js';
 import { isReady } from './stack.js';
-import { HOST_FROM_CONTAINERS, SERVER_NAME, startSynapse, type Synapse } from './synapse.js';
+import {
+	HOST_FROM_CONTAINERS,
+	LISTEN_HOST_FOR_CONTAINERS,
+	SERVER_NAME,
+	startSynapse,
+	type Synapse
+} from './synapse.js';
 import { waitUntil } from './wait.js';
 
 // The Twake Chat web client's origin in the tests, the only one the pairing route answers.
@@ -30,6 +36,15 @@ const issuedTokens = z.object({
 	tokens: z.array(z.object({ tenantId: z.string(), token: z.string() }))
 });
 const issuedTeamsToken = z.object({ token: z.string() });
+// The request is read whole, so that a test compares it with the one spec #188 gives.
+const receivedActivityNotifications = z.object({
+	activityNotifications: z.array(
+		z.object({
+			teamsUserId: z.string(),
+			request: z.looseObject({ topic: z.looseObject({ webUrl: z.string() }) })
+		})
+	)
+});
 
 export interface InvalidSetting {
 	readonly key: string;
@@ -38,6 +53,11 @@ export interface InvalidSetting {
 
 // An app-only token the simulator issued, and the tenant at whose authority it was asked.
 export type IssuedToken = z.infer<typeof issuedTokens>['tokens'][number];
+
+// An activity notification Microsoft received: its recipient, and the request sent for them.
+export type ReceivedActivityNotification = z.infer<
+	typeof receivedActivityNotifications
+>['activityNotifications'][number];
 
 // A Teams single sign-on token as the simulator signs one, for the Teams user, by default valid in
 // every way: v2.0, issued in the home tenant for the Teams app's Microsoft Entra app, unexpired,
@@ -99,13 +119,15 @@ export function useNotificationServices(): () => NotificationServices {
 						overrides['DATABASE_URL'] ?? (await createDatabase(inject('postgresAdminUrl'))),
 					TEAMS_ADAPTER: 'simulator',
 					HOME_TENANT_ID: randomUUID(),
+					TEAMS_APP_CATALOG_ID: randomUUID(),
 					MICROSOFT_CLIENT_ID: randomUUID(),
 					MICROSOFT_CLIENT_SECRET: logGuard.makeCanary(),
 					// A test that pairs names its file's homeserver; no other calls it.
 					HOMESERVER_URL: 'http://homeserver.invalid',
 					HOMESERVER_NAME: SERVER_NAME,
 					TWAKE_CHAT_URL: `${TWAKE_CHAT_ORIGIN}/`,
-					HTTP_HOST: '127.0.0.1',
+					// The homeserver, in its container, pushes to the push gateway on the host.
+					HTTP_HOST: LISTEN_HOST_FOR_CONTAINERS,
 					LOG_LEVEL: 'debug',
 					...overrides
 				};
@@ -219,6 +241,11 @@ export class TeamsAppSimulatorControl {
 		await this.#send('PUT', '/_control/client-rejected', { rejected });
 	}
 
+	// How long Microsoft takes to answer each activity notification from now on, once it took it.
+	async setDelay(ms: number): Promise<void> {
+		await this.#send('PUT', '/_control/delay', { ms });
+	}
+
 	// How long the app-only tokens the token endpoint issues from now on last.
 	async setTokenLifetime(seconds: number): Promise<void> {
 		await this.#send('PUT', '/_control/token-lifetime', { seconds });
@@ -239,6 +266,14 @@ export class TeamsAppSimulatorControl {
 		});
 		if (!response.ok) throw new Error(`POST /_control/teams-tokens answered ${response.status}`);
 		return issuedTeamsToken.parse(await response.json()).token;
+	}
+
+	// The activity notifications Microsoft received, in their order.
+	async listActivityNotifications(): Promise<ReceivedActivityNotification[]> {
+		const path = '/_control/activity-notifications';
+		const response = await fetch(`${this.#url}${path}`);
+		if (!response.ok) throw new Error(`GET ${path} answered ${response.status}`);
+		return receivedActivityNotifications.parse(await response.json()).activityNotifications;
 	}
 
 	async #send(method: string, path: string, body: object): Promise<void> {

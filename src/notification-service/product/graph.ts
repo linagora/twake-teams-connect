@@ -2,8 +2,8 @@ import { z } from 'zod';
 
 import type { MicrosoftClient } from '../../config.js';
 import type { Logger } from '../../infra/logger.js';
-import { AUTHORITY_URL, fetchTokenAnswer } from '../../product/graph/client.js';
-import { toTokenFailure } from '../../product/graph/protocol.js';
+import { AUTHORITY_URL, fetchGraph, fetchTokenAnswer } from '../../product/graph/client.js';
+import { toAdapterFailure, toTokenFailure } from '../../product/graph/protocol.js';
 import { checkAppToken, makeAppTokenSource, type AppToken } from './app-token.js';
 import type { TeamsAppAdapter } from './port.js';
 import { makeSigningKeys } from './signing-keys.js';
@@ -53,6 +53,21 @@ export function makeTeamsAppGraphAdapter(deps: TeamsAppGraphDeps): TeamsAppAdapt
 			verifyTeamsToken(token, keys, {
 				homeTenantId: deps.homeTenantId,
 				clientId: deps.client.clientId
-			})
+			}),
+		// Graph answered 204, without a body, to each activity notification of the tab prototype's run
+		// of 2026-12-15 (docs/research/2026-12-15-teams-tab-prototype-run.md).
+		sendActivityNotification: async (teamsUserId, request) => {
+			const token = await fetchAppToken();
+			if (!token.ok) return token;
+			const path = `/users/${encodeURIComponent(teamsUserId)}/teamwork/sendActivityNotification`;
+			const sent = await fetchGraph(
+				deps,
+				'sendActivityNotification',
+				token.value,
+				{ method: 'POST', path, body: request },
+				z.null()
+			);
+			return sent.ok ? { ok: true, value: null } : toAdapterFailure(sent.failure);
+		}
 	};
 }

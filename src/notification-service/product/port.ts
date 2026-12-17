@@ -14,6 +14,16 @@ export type TeamsTokenVerdict =
 	| { readonly ok: false; readonly failure: 'REFUSED'; readonly check: TeamsTokenCheck }
 	| { readonly ok: false; readonly failure: 'TRANSIENT' };
 
+// An activity notification as Graph's sendActivityNotification takes it (spec #188): a text topic
+// whose link opens the Twake Chat tab, the systemDefault type, whose template's one parameter is
+// the text the activity feed shows, and the preview.
+export interface ActivityNotificationRequest {
+	readonly topic: { readonly source: 'text'; readonly value: string; readonly webUrl: string };
+	readonly activityType: 'systemDefault';
+	readonly previewText: { readonly content: string };
+	readonly templateParameters: readonly { readonly name: string; readonly value: string }[];
+}
+
 // The notification service's product port, beside the bridge's TeamsAdapter: Microsoft, as the
 // Teams app's Microsoft Entra app reaches it with app-only tokens of the home tenant.
 export interface TeamsAppAdapter {
@@ -24,6 +34,11 @@ export interface TeamsAppAdapter {
 	// The Teams user a single sign-on token of the Twake Chat tab names, once Microsoft's keys
 	// prove it.
 	verifyTeamsToken(token: string): Promise<TeamsTokenVerdict>;
+	// Sends the Teams user, by their object id, an activity notification, with an app-only token.
+	sendActivityNotification(
+		teamsUserId: string,
+		request: ActivityNotificationRequest
+	): Promise<AdapterResult<null>>;
 }
 
 // What the logs name a call to Microsoft after: an operation of the port, or the request of the

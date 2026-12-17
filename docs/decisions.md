@@ -991,3 +991,45 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: agent (session, ticket [#193](https://github.com/linagora/twake-teams-connect/issues/193)); confirmed by the maintainer on 2026-12-17 ("Confirmer les deux"), as the agent recommended
 - Why: one stuck-worker setting serves both services, as their other shared settings do.
 - Scope: Lot 6.
+
+## 2026-12-17, [Architecture] Only a new message gives an activity notification until #194
+
+- Decision: only a push of an `m.room.message` event, with its id, its room and its writer's display name, gives an activity notification. Every other push, an invitation, a call, a badge, an `m.room.encrypted` or an `m.sticker` event among them, gets `200` with no pushkey rejected, is counted `ignored`, or `badge` for a badge, and sends nothing. [#194](https://github.com/linagora/twake-teams-connect/issues/194) widens the types to spec [#188](https://github.com/linagora/twake-teams-connect/issues/188)'s list.
+- Decided by: the maintainer, in a session with the agent on 2026-12-17 (ticket [#193](https://github.com/linagora/twake-teams-connect/issues/193), "m.room.message seul"), as the agent recommended, over spec #188's whole list in #193
+- Why: #193 carries one activity notification from the push to Teams; #194 holds the other types, the invitation's text and their tests.
+- Scope: Lot 6.
+
+## 2026-12-17, [Architecture] The push gateway rejects a pushkey of no pairing
+
+- Decision: a push whose pushkey is no pairing's gets `200` with that pushkey in `rejected`, on which the homeserver drops the pusher, and is counted `rejected_pushkey`. A post to the push gateway shows it; [#196](https://github.com/linagora/twake-teams-connect/issues/196) keeps its tests from end to end, a pairing that ended and a session that signs out.
+- Decided by: the maintainer, in a session with the agent on 2026-12-17 (ticket [#193](https://github.com/linagora/twake-teams-connect/issues/193), "La rejeter dès #193"), as the agent recommended, over ignoring such pushes until #196
+- Why: the push gateway reads the pushkey from #193 on, and a pusher that leads nowhere would push each of its user's events for good.
+- Scope: Lot 6.
+
+## 2026-12-17, [Architecture] An activity notification Microsoft does not take fails without a retry until #196
+
+- Decision: the send worker sends each activity notification once. Whatever failure the adapter returns, its outcome is `failed`, counted and logged with ids only, and the writer's name and the room id go at once. [#196](https://github.com/linagora/twake-teams-connect/issues/196) adds the retries, and changes the black-box test that shows this.
+- Decided by: the maintainer, in a session with the agent on 2026-12-17 (ticket [#193](https://github.com/linagora/twake-teams-connect/issues/193), "Comptée « failed », sans reprise"), as the agent recommended, over the retries of #196 in #193
+- Why: #196 holds Graph's failures, the retries and their bounds; until then, a failure neither repeats a call nor keeps the writer's name.
+- Scope: Lot 6.
+
+## 2026-12-17, [Tech] The activity notifications' settings, metrics and answers
+
+- Decision: `TEAMS_APP_CATALOG_ID`, required, the Teams app's id in the org catalog, and `TEAMS_TAB_ENTITY_ID`, `twake-chat` by default, the entity id of the tab in the app's manifest, build the deep link; [#198](https://github.com/linagora/twake-teams-connect/issues/198)'s package fixes the same entity id. `teams_connect_pushes_total` counts the pushes by outcome, `stored`, `duplicate`, `badge`, `ignored`, `rejected_pushkey`, `failed` or `bad_request`, and `teams_connect_activity_notifications_total` the activity notifications, `sent` or `failed`. Every answer of the push gateway but a push's is its status alone, under an error handler of its own: a push the database fails to store gets `503`; a body that is not a push, not JSON, too long or of another type, `400`. A push of an event stored for its Teams user already gets `200` and is counted `duplicate`, which [#195](https://github.com/linagora/twake-teams-connect/issues/195)'s first criterion asks.
+- Decided by: agent (session, ticket [#193](https://github.com/linagora/twake-teams-connect/issues/193)); confirmed by the maintainer on 2026-12-17 ("Confirmer les deux"), as the agent recommended
+- Why: spec [#188](https://github.com/linagora/twake-teams-connect/issues/188) makes both ids settings, and the prototype's deep links opened its tab with the org catalog's id. Fastify's own error answer held the failed query, with the writer's name and the Teams user's id among its parameters, and it answers a body of another type `415` with its error's JSON: the push gateway answers its status alone, as the pairing route does, and counts the bodies that are not pushes, which the homeserver would push again. Without the duplicate's case, the key of an activity notification would fail the homeserver's push again for 24 hours.
+- Scope: Lot 6.
+
+## 2026-12-17, [Architecture] The push gateway counts a badge apart from the pushes it ignores
+
+- Decision: a badge, a push that names no event, sends nothing and is counted `badge`, apart from the other pushes that give no activity notification, counted `ignored`, as spec [#188](https://github.com/linagora/twake-teams-connect/issues/188)'s list of outcomes has it. [#194](https://github.com/linagora/twake-teams-connect/issues/194)'s third criterion, which counts badges as ignored, reads so.
+- Decided by: the maintainer, in a session with the agent on 2026-12-17 (review of ticket [#193](https://github.com/linagora/twake-teams-connect/issues/193), "Issue « badge » à part"), as the agent recommended, over #194's wording
+- Why: the homeserver pushes a badge each time a read receipt changes a Teams colleague's count of unread rooms; counted apart, badges leave `ignored` to the events the service drops.
+- Scope: Lot 6.
+
+## 2026-12-17, [Product] A pairing keeps no last push until a ticket reads it
+
+- Decision: a pairing keeps no date of its last push, which spec [#188](https://github.com/linagora/twake-teams-connect/issues/188)'s store lists, until a ticket reads it; none of [#193](https://github.com/linagora/twake-teams-connect/issues/193) to [#197](https://github.com/linagora/twake-teams-connect/issues/197) does.
+- Decided by: the maintainer, in a session with the agent on 2026-12-17 (review of ticket [#193](https://github.com/linagora/twake-teams-connect/issues/193), "Reporter, avec une décision"), as the agent recommended, over a column written at each push from #193 on
+- Why: a date no code reads, and no test shows but through the database, would be written at each push for nothing.
+- Scope: Lot 6.
