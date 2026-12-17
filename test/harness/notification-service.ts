@@ -36,12 +36,17 @@ const issuedTokens = z.object({
 	tokens: z.array(z.object({ tenantId: z.string(), token: z.string() }))
 });
 const issuedTeamsToken = z.object({ token: z.string() });
-// The request is read whole, so that a test compares it with the one spec #188 gives.
+// The request is read whole, so that a test compares it with the one spec #188 gives, and its link
+// and texts typed, so that a test reads what the Teams colleague sees.
 const receivedActivityNotifications = z.object({
 	activityNotifications: z.array(
 		z.object({
 			teamsUserId: z.string(),
-			request: z.looseObject({ topic: z.looseObject({ webUrl: z.string() }) })
+			request: z.looseObject({
+				topic: z.looseObject({ webUrl: z.string() }),
+				previewText: z.looseObject({ content: z.string() }),
+				templateParameters: z.array(z.looseObject({ name: z.string(), value: z.string() }))
+			})
 		})
 	)
 });

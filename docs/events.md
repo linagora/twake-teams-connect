@@ -79,11 +79,11 @@ The sign-in pages, the inbox worker and the chat request worker make these calls
 
 ## The notification service
 
-The notification service is no application service: the homeserver pushes to it as to any push gateway, through the HTTP pusher each paired session of the Twake Chat tab sets (spec [#188](https://github.com/linagora/twake-teams-connect/issues/188)). Synapse sends one push per pusher, at `POST /_matrix/push/v1/notify`, for each event the Teams colleague's push rules say notifies them, and a badge, which names no event, when a read receipt changes their count of unread rooms (Synapse v1.160.0, read 2026-12-17).
+The notification service is no application service: the homeserver pushes to it as to any push gateway, through the HTTP pusher each paired session of the Twake Chat tab sets (spec [#188](https://github.com/linagora/twake-teams-connect/issues/188)). Synapse sends one push per pusher, at `POST /_matrix/push/v1/notify`, for each event the Teams colleague's push rules say notifies them, and a badge, which names no event, when a read receipt changes their count of unread rooms (Synapse v1.160.0, read 2026-12-17). Its default rules push a message of a 1:1 or of a group, in the clear or encrypted, by its type, and no sticker in the clear: only a rule of the Teams colleague's own pushes one.
 
 | Push | When | Effect |
 | --- | --- | --- |
-| Of an `m.room.message` event, with its room and its writer's display name | Its pushkey is a pairing's | Stores, in the commit that answers it, an activity notification for the pairing's Teams user, keyed by that user and the event, and answers `200` with `{"rejected": []}`; the send worker sends it (#193). The same event for the same Teams user is stored once |
+| Of a new message, an `m.room.message`, `m.sticker` or `m.room.encrypted` event, with its room and its writer's display name | Its pushkey is a pairing's | Stores, in the commit that answers it, an activity notification for the pairing's Teams user, keyed by that user and the event, and answers `200` with `{"rejected": []}`; the send worker sends it (#193). The same event for the same Teams user is stored once |
 | A badge | Its pushkey is a pairing's | Answers `200` with `{"rejected": []}`, and counts it as a badge |
 | Of another event, such as an invitation | Its pushkey is a pairing's | Answers `200` with `{"rejected": []}`, and counts it ignored |
 | Any | Its pushkey is no pairing's | Answers `200` with the pushkey in `rejected`, on which the homeserver drops the pusher |

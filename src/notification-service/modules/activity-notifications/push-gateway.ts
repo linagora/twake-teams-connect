@@ -30,7 +30,7 @@ const push = z.object({
 // The push gateway API's name for what a push tells of and whom it goes to.
 type PushNotification = z.infer<typeof push>['notification'];
 
-// Until #194, a new message is the one event that gives an activity notification.
+// A new message, in any form, which gives an activity notification.
 interface NewMessage {
 	readonly eventId: string;
 	readonly roomId: string;
@@ -103,12 +103,20 @@ export function registerPushGateway(app: FastifyInstance, deps: PushGatewayDeps)
 	});
 }
 
+// The types of a new message, a sticker's included, in the clear or encrypted: the homeserver reads
+// no more of an encrypted one than its type (spec #188).
+const MESSAGE_TYPES: ReadonlySet<string> = new Set([
+	'm.room.message',
+	'm.sticker',
+	'm.room.encrypted'
+]);
+
 // Only a message tells of something new to read: an invitation, a call, a badge and every other
 // push leave the Teams colleague's activity feed alone.
 function findNewMessage(notification: PushNotification): NewMessage | null {
 	const { type, event_id: eventId, room_id: roomId } = notification;
 	const senderName = notification.sender_display_name;
-	if (type !== 'm.room.message') return null;
+	if (type === undefined || type === null || !MESSAGE_TYPES.has(type)) return null;
 	if (eventId === undefined || roomId === undefined || senderName === undefined) return null;
 	return { eventId, roomId, senderName };
 }
