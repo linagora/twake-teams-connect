@@ -1,31 +1,46 @@
-import { pgTable, primaryKey, text, timestamp, uuid } from 'drizzle-orm/pg-core';
+import { index, pgTable, primaryKey, text, timestamp, uuid } from 'drizzle-orm/pg-core';
 
+import { LINK_KINDS } from '../../notices.js';
 import { CHAT_TYPES } from '../../product/port.js';
 import { links } from '../link/schema.js';
 
 // The portal room of each Teams chat the bridge bridges, recorded as soon as the homeserver
 // created it.
-export const portalRooms = pgTable('portal_rooms', {
-	teamsChatId: text('teams_chat_id').primaryKey(),
-	roomId: text('room_id').notNull().unique(),
-	chatType: text('chat_type', { enum: CHAT_TYPES }).notNull(),
-	createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
-	// When the chat's recent messages were posted in the room, found none to post, or stopped, as
-	// once the internal user wrote there (#98); null while a room a message of that history opened
-	// waits for the rest of it. A room inserted without it, as by a bridge of the build before, has
-	// none to post.
-	historyImportedAt: timestamp('history_imported_at', { withTimezone: true }).defaultNow(),
-	// When the room's opening notice settled: the bridge bot posted it, met a refusal for good, or
-	// stopped, as once the internal user wrote there first (#11); null while the room waits for it. A
-	// room inserted without it, as by a bridge of the build before, gets none, since it would come
-	// after the room's messages.
-	openingNoticeSettledAt: timestamp('opening_notice_settled_at', {
-		withTimezone: true
-	}).defaultNow(),
-	// When the bridge found the room encrypted, after which it relays the room no more (#12); null
-	// while the room stays unencrypted.
-	encryptedAt: timestamp('encrypted_at', { withTimezone: true })
-});
+export const portalRooms = pgTable(
+	'portal_rooms',
+	{
+		teamsChatId: text('teams_chat_id').primaryKey(),
+		roomId: text('room_id').notNull().unique(),
+		chatType: text('chat_type', { enum: CHAT_TYPES }).notNull(),
+		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+		// When the chat's recent messages were posted in the room, found none to post, or stopped, as
+		// once the internal user wrote there (#98); null while a room a message of that history opened
+		// waits for the rest of it. A room inserted without it, as by a bridge of the build before, has
+		// none to post.
+		historyImportedAt: timestamp('history_imported_at', { withTimezone: true }).defaultNow(),
+		// When the room's opening notice settled: the bridge bot posted it, met a refusal for good, or
+		// stopped, as once the internal user wrote there first (#11); null while the room waits for it. A
+		// room inserted without it, as by a bridge of the build before, gets none, since it would come
+		// after the room's messages.
+		openingNoticeSettledAt: timestamp('opening_notice_settled_at', {
+			withTimezone: true
+		}).defaultNow(),
+		// When the bridge found the room encrypted, after which it relays the room no more (#12); null
+		// while the room stays unencrypted.
+		encryptedAt: timestamp('encrypted_at', { withTimezone: true }),
+		// A 1:1's internal user, the kind and tenant of their Teams account in the chat, and the Teams
+		// user without a link the chat is with, lowercased since Entra's ids come in any case: the room
+		// of a licensed account's 1:1 points to the room of a guest account's 1:1 with the same Teams
+		// user (#40). Null for a group's room, and for a 1:1's the bridge opened before #40.
+		internalUserId: text('internal_user_id'),
+		accountKind: text('account_kind', { enum: LINK_KINDS }),
+		accountTenantId: uuid('account_tenant_id'),
+		teamsUserId: text('teams_user_id'),
+		// The room of a guest account's 1:1 the bridge bot pointed this room to, once (#40).
+		pointedRoomId: text('pointed_room_id')
+	},
+	(table) => [index('portal_rooms_one_on_one_members').on(table.internalUserId, table.teamsUserId)]
+);
 
 export const MESSAGE_DIRECTIONS = ['teams_to_matrix', 'matrix_to_teams'] as const;
 

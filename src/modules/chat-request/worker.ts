@@ -173,7 +173,7 @@ async function openChat(
 			deps,
 			chatId,
 			otherMember,
-			request.matrixUserId,
+			{ matrixUserId: request.matrixUserId, kind: link.kind, tenantId: link.tenantId },
 			{ historyState: 'imported', sentAt: null },
 			ids
 		);
