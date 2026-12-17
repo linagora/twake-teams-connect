@@ -36,8 +36,8 @@ const issuedTokens = z.object({
 	tokens: z.array(z.object({ tenantId: z.string(), token: z.string() }))
 });
 const issuedTeamsToken = z.object({ token: z.string() });
-// The request is read whole, so that a test compares it with the one spec #188 gives, and its link
-// and texts typed, so that a test reads what the Teams colleague sees.
+// The request is read whole, so that a test compares it with the one spec #188 gives, and its link,
+// texts and chain typed, so that a test reads what the Teams colleague sees.
 const receivedActivityNotifications = z.object({
 	activityNotifications: z.array(
 		z.object({
@@ -45,7 +45,8 @@ const receivedActivityNotifications = z.object({
 			request: z.looseObject({
 				topic: z.looseObject({ webUrl: z.string() }),
 				previewText: z.looseObject({ content: z.string() }),
-				templateParameters: z.array(z.looseObject({ name: z.string(), value: z.string() }))
+				templateParameters: z.array(z.looseObject({ name: z.string(), value: z.string() })),
+				chainId: z.number().int().nonnegative()
 			})
 		})
 	)
@@ -280,7 +281,16 @@ export class TeamsAppSimulatorControl {
 
 	// The activity notifications Microsoft received, in their order.
 	async listActivityNotifications(): Promise<ReceivedActivityNotification[]> {
-		const path = '/_control/activity-notifications';
+		return this.#fetchActivityNotifications('/_control/activity-notifications');
+	}
+
+	// What the Teams colleagues' activity feeds hold, as the simulator plays an override: one of a
+	// chain in the place of the one before it.
+	async listActivityFeed(): Promise<ReceivedActivityNotification[]> {
+		return this.#fetchActivityNotifications('/_control/activity-feed');
+	}
+
+	async #fetchActivityNotifications(path: string): Promise<ReceivedActivityNotification[]> {
 		const response = await fetch(`${this.#url}${path}`);
 		if (!response.ok) throw new Error(`GET ${path} answered ${response.status}`);
 		return receivedActivityNotifications.parse(await response.json()).activityNotifications;

@@ -1,0 +1,1 @@
+CREATE INDEX "activity_notifications_settled" ON "notification_service"."activity_notifications" USING btree ("pushed_at") WHERE outcome is not null;

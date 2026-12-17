@@ -83,14 +83,20 @@ async function sendActivityNotification(
 	deps: ActivityNotificationWorkerDeps,
 	due: DueActivityNotification
 ): Promise<void> {
-	const { eventId, pairingId, kind, roomId, senderName } = due;
+	const { teamsUserId, eventId, pairingId, kind, roomId, senderName } = due;
 	// The table's check keeps both until the outcome.
 	if (roomId === null || senderName === null) {
 		throw new Error('A due activity notification has no room or no sender');
 	}
 	await withLogContext({ correlationId: makeMatrixCorrelationId(eventId) }, async () => {
-		const request = makeActivityNotificationRequest(deps.tab, { kind, roomId, senderName });
-		const sent = await deps.adapter.sendActivityNotification(due.teamsUserId, request);
+		const request = makeActivityNotificationRequest(deps.tab, {
+			teamsUserId,
+			eventId,
+			kind,
+			roomId,
+			senderName
+		});
+		const sent = await deps.adapter.sendActivityNotification(teamsUserId, request);
 		const outcome = sent.ok ? 'sent' : 'failed';
 		await deps.database.db
 			.update(activityNotifications)

@@ -34,6 +34,15 @@ const notificationServiceSchema = z
 			httpUrl.refine((url) => new URL(url).pathname === PUSH_GATEWAY_PATH, {
 				error: `Path is not ${PUSH_GATEWAY_PATH}`
 			})
+		),
+		// Three days by default, well past the homeserver's 24 hours of pushing again what got no
+		// answer (spec #188, Synapse v1.160.0).
+		ACTIVITY_NOTIFICATION_RETENTION_SECONDS: setting(
+			z.coerce
+				.number()
+				.int()
+				.min(1)
+				.default(3 * 24 * 60 * 60)
 		)
 	})
 	.superRefine(checkServicePorts);
@@ -62,6 +71,8 @@ export interface NotificationServiceConfig extends ServiceSettings {
 	readonly twakeChatOrigin: string;
 	// Where the homeserver calls the service's push gateway, which each pusher names.
 	readonly pushGatewayUrl: string;
+	// How long after its push an activity notification that has an outcome is kept.
+	readonly activityNotificationRetentionMs: number;
 	// The port of the simulator's control surface, when the simulator plays Microsoft.
 	readonly simulatorPort: number;
 }
@@ -81,6 +92,7 @@ export function loadNotificationServiceConfig(
 			homeserver: { url: values.HOMESERVER_URL, name: values.HOMESERVER_NAME },
 			twakeChatOrigin: new URL(values.TWAKE_CHAT_URL).origin,
 			pushGatewayUrl: values.PUSH_GATEWAY_URL,
+			activityNotificationRetentionMs: values.ACTIVITY_NOTIFICATION_RETENTION_SECONDS * 1_000,
 			simulatorPort: values.SIMULATOR_PORT
 		}
 	};

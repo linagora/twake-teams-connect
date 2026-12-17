@@ -97,6 +97,9 @@ notificationService:
     # Defaults to the push gateway behind the notification service's Service, where a homeserver in
     # the same cluster reaches it.
     pushGatewayUrl: ''
+    # Defaults to 259200, three days: how long after its push an activity notification that has an
+    # outcome is kept, well past the homeserver's 24 hours of pushing again what got no answer.
+    activityNotificationRetentionSeconds: ''
     # Required: the Teams app's id in the organization's app catalog.
     teamsAppCatalogId: ''
     # Defaults to twake-chat, as the Teams app package's does: both name the same tab.

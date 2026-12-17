@@ -16,12 +16,14 @@ export type TeamsTokenVerdict =
 
 // An activity notification as Graph's sendActivityNotification takes it (spec #188): a text topic
 // whose link opens the Twake Chat tab, the systemDefault type, whose template's one parameter is
-// the text the activity feed shows, and the preview.
+// the text the activity feed shows, the preview, and its chain, whose next notification overrides
+// it.
 export interface ActivityNotificationRequest {
 	readonly topic: { readonly source: 'text'; readonly value: string; readonly webUrl: string };
 	readonly activityType: 'systemDefault';
 	readonly previewText: { readonly content: string };
 	readonly templateParameters: readonly { readonly name: string; readonly value: string }[];
+	readonly chainId: number;
 }
 
 // The notification service's product port, beside the bridge's TeamsAdapter: Microsoft, as the

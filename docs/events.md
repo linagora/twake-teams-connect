@@ -83,7 +83,7 @@ The notification service is no application service: the homeserver pushes to it 
 
 | Push | When | Effect |
 | --- | --- | --- |
-| Of a new message, an `m.room.message`, `m.sticker` or `m.room.encrypted` event, or of the Teams colleague's invitation, an `m.room.member` event whose membership is `invite` and whose target they are, with its room and the display name of who sent it | Its pushkey is a pairing's | Stores, in the commit that answers it, an activity notification for the pairing's Teams user, keyed by that user and the event, and answers `200` with `{"rejected": []}`; the send worker sends it (#193, #194). The same event for the same Teams user is stored once |
+| Of a new message, an `m.room.message`, `m.sticker` or `m.room.encrypted` event, or of the Teams colleague's invitation, an `m.room.member` event whose membership is `invite` and whose target they are, with its room and the display name of who sent it | Its pushkey is a pairing's | Stores, in the commit that answers it, an activity notification for the pairing's Teams user, keyed by that user and the event, and answers `200` with `{"rejected": []}`; the send worker sends it (#193, #194). The same event for the same Teams user is stored once, through any of their pairings, until the purge deletes it, three days after its push by default once it has an outcome (#195) |
 | A badge | Its pushkey is a pairing's | Answers `200` with `{"rejected": []}`, and counts it as a badge |
 | Of another event, such as a call or another user's invitation | Its pushkey is a pairing's | Answers `200` with `{"rejected": []}`, and counts it ignored |
 | Any | Its pushkey is no pairing's | Answers `200` with the pushkey in `rejected`, on which the homeserver drops the pusher |

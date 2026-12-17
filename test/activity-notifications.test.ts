@@ -23,11 +23,14 @@ import { waitForValue, waitUntil } from './harness/wait.js';
 // What the homeserver reads of an answer to a body that is not a push: a status and nothing more.
 const BAD_PUSH: PushAnswer = { status: 400, body: null };
 const STUCK_SECONDS = 1;
-// Long enough to read the readiness of a service that stops meanwhile, and well within its
-// shutdown's deadline.
-const ANSWER_DELAY_MS = 3_000;
+// Long enough for a test to act while Microsoft holds its answer back, as to read the readiness of a
+// service that stops meanwhile or to refuse its database's connections, and within its shutdown's
+// deadline, 10 seconds by default.
+const ANSWER_DELAY_MS = 5_000;
 // Longer than a poll of the send worker, for an activity notification that would go again to show.
 const SETTLING_MS = 3_000;
+// Short enough for a test to see stored activity notifications purged.
+const RETENTION_SECONDS = 1;
 
 // An internal user who writes to the Teams colleague, and the name the homeserver gives them.
 interface Writer {
@@ -269,7 +272,8 @@ describe('activity notifications', () => {
 					previewText: { content: `Nouveau message de ${chat.writerName}` },
 					templateParameters: [
 						{ name: 'systemDefaultText', value: `${chat.writerName} vous a écrit dans Twake Chat` }
-					]
+					],
+					chainId: expect.any(Number)
 				}
 			}
 		]);
@@ -577,6 +581,195 @@ describe('activity notifications', () => {
 		expect(await fetchPushCount(service.metricsUrl, 'stored')).toBe(1);
 		expect(await fetchPushCount(service.metricsUrl, 'duplicate')).toBe(1);
 		expect(await service.simulator.listActivityNotifications()).toHaveLength(1);
+	});
+
+	// Microsoft may take an activity notification whose outcome the service then cannot keep, as when
+	// it stops before the commit or the commit fails: the pass ends, and the next one sends it again,
+	// in its chain, whose next notification overrides the one before it (#195).
+	it("sends again, in its chain, an activity notification Microsoft took whose outcome it could not keep, which leaves the Teams colleague's feed one", async () => {
+		const adminUrl = inject('postgresAdminUrl');
+		const databaseUrl = await createDatabase(adminUrl);
+		const service = await startService({ DATABASE_URL: databaseUrl });
+		const { logGuard } = services();
+		const { session, teamsUserId } = await registerColleague(homeserver(), logGuard);
+		const pushkey = await pairSession(service, session, teamsUserId, logGuard);
+		const message = makeNewMessage(logGuard);
+		await service.simulator.setDelay(ANSWER_DELAY_MS);
+		await postPush(service, makeMessagePush(pushkey, message));
+		// Microsoft took the activity notification, and holds its answer back.
+		await waitForActivityNotifications(service, 1);
+
+		const letIn = await refuseConnections(adminUrl, databaseUrl);
+		try {
+			await waitUntil(
+				async () => listLogLines(service, 'activity notification pass failed').length > 0,
+				'the pass to fail on keeping the outcome'
+			);
+		} finally {
+			await service.simulator.setDelay(0);
+			await letIn();
+		}
+
+		await waitUntil(
+			async () => (await fetchActivityNotificationCount(service.metricsUrl, 'sent')) === 1,
+			'the activity notification to be counted as sent'
+		);
+		await sleep(SETTLING_MS);
+		const received = await service.simulator.listActivityNotifications();
+		const seen = makeSeenNewMessage({
+			teamsUserId,
+			senderName: message.senderName,
+			roomId: message.roomId
+		});
+		expect(received.map(readActivityNotification)).toEqual([seen, seen]);
+		expect(received[1]).toEqual(received[0]);
+		const feed = await service.simulator.listActivityFeed();
+		expect(feed.map(readActivityNotification)).toEqual([seen]);
+		expect(listLogLines(service, 'activity notification sent')).toEqual([
+			expect.objectContaining({ eventId: message.eventId })
+		]);
+	});
+
+	// A Teams colleague who opens the tab in Teams on the web and in the Teams desktop app holds two
+	// sessions, each paired, and the homeserver pushes each event to the pushers of both (#195).
+	it('gives a Teams colleague paired from two sessions one activity notification for each event, and counts the other push of each as a duplicate', async () => {
+		const service = await startService();
+		const { logGuard } = services();
+		const chat = await openDirectChat();
+		const otherSession = await chat.colleague.logInAgain();
+		await pairSession(service, chat.colleague, chat.teamsUserId, logGuard);
+		await pairSession(service, otherSession, chat.teamsUserId, logGuard);
+
+		await chat.writer.sendText(chat.roomId, logGuard.makeCanary());
+		await chat.writer.sendText(chat.roomId, logGuard.makeCanary());
+
+		await waitUntil(
+			async () => (await fetchPushCount(service.metricsUrl, 'duplicate')) === 2,
+			'the other push of each message to be counted as a duplicate'
+		);
+		await sleep(SETTLING_MS);
+		expect(await fetchPushCount(service.metricsUrl, 'stored')).toBe(2);
+		expect(await fetchActivityNotificationCount(service.metricsUrl, 'sent')).toBe(2);
+		const received = await service.simulator.listActivityNotifications();
+		const seen = makeSeenNewMessage({
+			teamsUserId: chat.teamsUserId,
+			senderName: chat.writerName,
+			roomId: chat.roomId
+		});
+		expect(received.map(readActivityNotification)).toEqual([seen, seen]);
+	});
+
+	// A service that stops lets the send worker end the activity notification in flight, and leaves
+	// the next one stored, for the service to send once it starts again (#195).
+	it('sends once, when it starts again, an activity notification it stored and had not sent when it stopped', async () => {
+		const { logGuard } = services();
+		// One service, which starts again on its database with its settings.
+		const settings = {
+			DATABASE_URL: await createDatabase(inject('postgresAdminUrl')),
+			HOME_TENANT_ID: randomUUID(),
+			TEAMS_APP_CATALOG_ID: randomUUID(),
+			MICROSOFT_CLIENT_ID: randomUUID(),
+			MICROSOFT_CLIENT_SECRET: logGuard.makeCanary()
+		};
+		const stopped = await startService(settings);
+		const { session, teamsUserId } = await registerColleague(homeserver(), logGuard);
+		const pushkey = await pairSession(stopped, session, teamsUserId, logGuard);
+		const inFlight = makeNewMessage(logGuard);
+		const waiting = makeNewMessage(logGuard);
+		await stopped.simulator.setDelay(ANSWER_DELAY_MS);
+		await postPush(stopped, makeMessagePush(pushkey, inFlight));
+		// Microsoft took the first activity notification, and holds its answer back.
+		await waitForActivityNotifications(stopped, 1);
+		const answer = await postPush(stopped, makeMessagePush(pushkey, waiting));
+
+		const exitCode = await stopped.process.stop();
+		const started = await startService(settings);
+
+		expect([answer, exitCode]).toEqual([{ status: 200, body: { rejected: [] } }, 0]);
+		await waitForActivityNotifications(started, 1);
+		await sleep(SETTLING_MS);
+		const received = await started.simulator.listActivityNotifications();
+		expect(received.map(readActivityNotification)).toEqual([
+			makeSeenNewMessage({ teamsUserId, senderName: waiting.senderName, roomId: waiting.roomId })
+		]);
+		expect(listLogLines(stopped, 'activity notification sent')).toEqual([
+			expect.objectContaining({ eventId: inFlight.eventId })
+		]);
+		expect(listLogLines(started, 'activity notification sent')).toEqual([
+			expect.objectContaining({ eventId: waiting.eventId })
+		]);
+	});
+
+	// The homeserver pushes again what got no answer, for up to 24 hours (Synapse v1.160.0, read
+	// 2026-12-16), so that a sent activity notification is kept some days after its push. A push
+	// repeated after the purge is stored again, and its activity notification, sent again in its
+	// chain, takes the place of the first (#195).
+	it('purges an activity notification it sent once its retention after the push is over, and a push repeated afterwards still leaves the Teams colleague one', async () => {
+		const service = await startService({
+			ACTIVITY_NOTIFICATION_RETENTION_SECONDS: String(RETENTION_SECONDS)
+		});
+		const { logGuard } = services();
+		const { session, teamsUserId } = await registerColleague(homeserver(), logGuard);
+		const pushkey = await pairSession(service, session, teamsUserId, logGuard);
+		const message = makeNewMessage(logGuard);
+		const push = makeMessagePush(pushkey, message);
+		await postPush(service, push);
+		await waitUntil(
+			async () => listLogLines(service, 'activity notifications purged').length > 0,
+			'the activity notification to be purged'
+		);
+
+		const answer = await postPush(service, push);
+
+		expect(answer).toEqual({ status: 200, body: { rejected: [] } });
+		await waitUntil(
+			async () => (await fetchActivityNotificationCount(service.metricsUrl, 'sent')) === 2,
+			'the activity notification to be sent again'
+		);
+		expect(await fetchPushCount(service.metricsUrl, 'stored')).toBe(2);
+		const received = await service.simulator.listActivityNotifications();
+		const seen = makeSeenNewMessage({
+			teamsUserId,
+			senderName: message.senderName,
+			roomId: message.roomId
+		});
+		expect(received.map(readActivityNotification)).toEqual([seen, seen]);
+		expect(received[1]).toEqual(received[0]);
+		const feed = await service.simulator.listActivityFeed();
+		expect(feed.map(readActivityNotification)).toEqual([seen]);
+		expect(listLogLines(service, 'activity notifications purged')[0]).toEqual(
+			expect.objectContaining({ count: 1 })
+		);
+	});
+
+	// The purge leaves what is still due, however long ago its push came: the activity notification
+	// in flight, and the one that waits for it (#195).
+	it('keeps an activity notification still due past its retention, and sends it', async () => {
+		const service = await startService({
+			ACTIVITY_NOTIFICATION_RETENTION_SECONDS: String(RETENTION_SECONDS)
+		});
+		const { logGuard } = services();
+		const { session, teamsUserId } = await registerColleague(homeserver(), logGuard);
+		const pushkey = await pairSession(service, session, teamsUserId, logGuard);
+		const inFlight = makeNewMessage(logGuard);
+		const waiting = makeNewMessage(logGuard);
+		await service.simulator.setDelay(ANSWER_DELAY_MS);
+		await postPush(service, makeMessagePush(pushkey, inFlight));
+		// Microsoft took the first activity notification, and holds its answer back past the
+		// retention, while the second waits for it.
+		await waitForActivityNotifications(service, 1);
+		await postPush(service, makeMessagePush(pushkey, waiting));
+		await service.simulator.setDelay(0);
+
+		await waitUntil(
+			async () => (await fetchActivityNotificationCount(service.metricsUrl, 'sent')) === 2,
+			'both activity notifications to be sent'
+		);
+		const received = await service.simulator.listActivityNotifications();
+		expect(received.map(readActivityNotification)).toEqual([
+			makeSeenNewMessage({ teamsUserId, senderName: inFlight.senderName, roomId: inFlight.roomId }),
+			makeSeenNewMessage({ teamsUserId, senderName: waiting.senderName, roomId: waiting.roomId })
+		]);
 	});
 
 	// The homeserver pushes again what got no 2xx answer (Synapse v1.160.0, read 2026-12-17).
