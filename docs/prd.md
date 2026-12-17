@@ -172,9 +172,11 @@ Pour le bridge, privilégier un **adaptateur Teams interchangeable** pour isoler
 
 ### Lot 5 — Bilan d'industrialisation
 
-Produire `docs/production-readiness.md` : architecture, menace/sécurité, supervision, exploitation, dépendances Microsoft, licences pour 200 utilisateurs, maintenance, risques contractuels, coûts estimés, limites et trajectoire de réduction des licences.
+Produire `docs/production-readiness.md`, en français : architecture, menace/sécurité, supervision, exploitation, dépendances Microsoft, licences pour 200 utilisateurs, maintenance, risques contractuels, coûts estimés, limites et trajectoire de réduction des licences.
 
-**Acceptance :** décision Go / Conditional Go / No-Go distincte pour 1:1, groupes, inter-tenants et suppression future des licences Microsoft.
+Un **verdict** ouvre un **pilote**, au retour du commanditaire début janvier 2027 ; la généralisation se décide après le pilote. Pour chaque périmètre, le bilan juge séparément la faisabilité, la conformité, les licences restantes et l'exploitabilité (§10), avec leurs preuves, et nomme chaque condition d'un Conditional Go, qui la lève et comment on le vérifie ; ce qui attend le commanditaire devient une condition nommée. Le bilan porte aussi le modèle de menace de la plateforme (Lot 7), les cibles de supervision à mesurer pendant le pilote, le coût par collaborateur facturé et les limites que le pilote accepte (`docs/decisions.md`, 2026-12-17).
+
+**Acceptance :** décision Go / Conditional Go / No-Go distincte pour 1:1, groupes, inter-tenants et suppression future des licences Microsoft. Le mainteneur accepte les trois premières en mergeant le bilan ; la quatrième attend les données du commanditaire sur ses partenaires, et le Lot 5 se ferme avec elle.
 
 ### Lot 6 — Application Teams pour les collègues Teams (cas 2)
 
@@ -188,6 +190,24 @@ Produire `docs/production-readiness.md` : architecture, menace/sécurité, super
 - Demander à l'équipe Twake Chat les adaptations du client web : se laisser afficher par Teams, appeler `app.initialize()`, se connecter sans redirection. Elles vivent dans le client Twake Chat, pas dans ce dépôt.
 
 **Acceptance :** dans le tenant de test, un collègue Teams ouvre l'onglet, se connecte, écrit à un collaborateur qui n'a pas de licence Teams et reçoit une notification d'activité pour sa réponse ; les journaux ne portent ni corps de message ni jeton. Décision Go / Conditional Go / No-Go distincte pour le cas 2.
+
+### Lot 7 — Plateforme SaaS (cas 1)
+
+**Prérequis :** les Lots 1 à 4. Le pilote du cas 1 (Lot 5) ne démarre pas sans elle ; échéance le lundi 4 janvier 2027.
+
+À partir du pilote, LINAGORA exploite le bridge de chaque commanditaire sur une **plateforme** : un bridge par organisation Twake Workplace B2B, qui sert tous ses tenants partenaires, dans un processus de la plateforme ([ADR 0009](adr/0009-run-each-sponsors-bridge-as-a-process-of-the-platform.md)).
+
+**Actions :**
+
+- Créer le bridge d'une organisation : son processus, sa base, ses deux enregistrements auprès de la Synapse de l'organisation, par l'API actuelle du control plane de Twake Chat. L'enregistrement de double puppeting couvre tous les comptes de l'organisation, pour que l'allowlist change sans redémarrer sa Synapse.
+- Tenir l'allowlist et les tenants de chaque bridge depuis la plateforme ; retirer un collaborateur de l'allowlist met fin à ses liaisons.
+- Supprimer un bridge : fin de toutes ses liaisons, retrait de ses enregistrements, suppression de sa base.
+- Compter chaque mois les collaborateurs facturés de chaque commanditaire et en donner le relevé ; LINAGORA facture.
+- Agir sur Teams par une seule app Entra multi-tenant de LINAGORA, à l'éditeur vérifié, authentifiée par certificat ([ADR 0010](adr/0010-one-verified-linagora-entra-app-for-every-sponsor.md)).
+- Administrer la plateforme par une API et une ligne de commande, réservées aux administrateurs de la plateforme ; la console web vient plus tard, avec celle de l'administrateur de l'organisation.
+- Déployer la plateforme sur la plateforme de développement, en préproduction avec une organisation de test, puis en production B2B, où l'organisation du commanditaire doit exister. L'équipe qui tient la production applique.
+
+**Acceptance :** en préproduction, la plateforme crée le bridge d'une organisation de test ; un collaborateur de son allowlist se lie au tenant de test et échange dans les deux sens ; son retrait de l'allowlist met fin à sa liaison ; le relevé du mois le compte ; la suppression du bridge efface sa base et ses enregistrements. Les journaux ne portent ni corps de message ni jeton. En production B2B, la plateforme est prête à créer le bridge du commanditaire.
 
 ## 6. Scénarios de test minimum
 
