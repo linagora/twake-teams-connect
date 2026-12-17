@@ -1170,7 +1170,7 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 ## 2026-12-17, [Tech] The Teams app package's settings, texts and bytes
 
 - Decision: the command reads `MICROSOFT_CLIENT_ID` and `TEAMS_TAB_ENTITY_ID` as the notification service does, `TEAMS_TAB_CONTENT_URL`, the tab's content URL with its marker, in HTTPS, `TEAMS_APP_VERSION`, as MAJOR.MINOR.PATCH, 1.0.0 by default, and the publisher's two pages. `TEAMS_TAB_ENTITY_ID` takes 64 characters at most, for both. The manifest's texts are in French; the app is named "Twake Chat", its tab "Discussions", and its accent color is the start of the logo's gradient, `#8135FE`. Each file of the zip carries the time 1980-01-01 00:00, so that the same settings write the same bytes. The image workflow runs the command in the image it built.
-- Decided by: agent (session, ticket #198), to be confirmed by the maintainer
+- Decided by: agent (session, ticket #198); confirmed by the maintainer on 2026-12-17 ("Confirmer"), as the agent recommended after the review of #198's change
 - Why: the two shared settings keep the manifest's tab and the notification service's links on one Teams app. Teams accesses a tab "via HTTPS" ([apps-package](https://learn.microsoft.com/en-us/microsoftteams/platform/concepts/build-and-test/apps-package) [2026-06-30], read 2026-12-17). "Changes to your manifest should cause a version change", in semver, and the manifest's entity id takes 64 characters at most (Microsoft's schema of manifest 1.17). The Teams colleagues read French, as the bridge's notices and the activity notifications do. A test from the sources does not see the image, which the tenant admin runs.
 - Scope: Lot 6, #198.
 
