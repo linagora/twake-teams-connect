@@ -1096,3 +1096,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: the maintainer, in a session with the agent on 2026-12-17 (ticket [#194](https://github.com/linagora/twake-teams-connect/issues/194), "Consigner tel quel"), as the agent recommended, over also asking Twake Chat for a mute that turns every notification off
 - Why: spec #188's story 18 wants the chats muted in Twake Chat to notify in Teams as they would in Twake Chat, which shows a muted chat's mentions; the service reads the Teams colleague's push rules and sets none.
 - Scope: Lot 6.
+
+## 2026-12-17, [Tech] The test suite runs at most four files at a time
+
+- Decision: Vitest runs at most four test files at a time. A machine with five cores or fewer keeps Vitest's default, one worker per core but one (vitest 5.1.2, read 2026-12-17).
+- Decided by: the maintainer, in a session with the agent on 2026-12-17 ("Oui, PR et merge"), as the agent recommended, over passing `--maxWorkers=4` by hand
+- Why: nearly every test file starts its own Synapse, and its own bridge or notification service on a database of the run's one Postgres, which allows 100 connections. At Vitest's default, a 14-core machine ran 13 files at a time: Postgres refused clients ("too many clients already"), the slowed Synapses missed the timeouts, and the failed runs left their Synapse containers behind. A fixed four would instead raise a CI runner with few cores above its default.
+- Scope: the test suite, locally and in CI.
