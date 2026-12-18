@@ -1341,3 +1341,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: agent (session, ticket #196); confirmed by the maintainer on 2026-12-18 ("Toutes confirmées"), as the agent recommended after the night run of #195 and #196
 - Why: spec #188 paces the sends under Graph's limits. Graph serves sendActivityNotification five requests a second for the app in a tenant, 50 across tenants, and throttles an app that keeps above about 83 percent of a limit over a longer window (Microsoft Graph service-specific throttling limits, updated 2026-11-19, read 2026-12-17): four a second keeps under both in a tenant. Should one Entra app serve the notification services of every sponsor, as one serves every bridge (2026-12-17), eleven of them sending at full pace for long would pass the limit across tenants, which a `429` then holds (decision above). The spacing lives in memory for the reasons the hold does, and a rolling update may let two calls come closer than the spacing once.
 - Scope: Lot 6, #196.
+
+## 2026-12-18, [Architecture] Activity notifications fail at once while Microsoft rejects the Teams app's credentials
+
+- Decision: when Microsoft rejects the Teams app's own credentials, a client secret wrong or expired, which the adapter returns as `CREDENTIALS_REJECTED`, each due activity notification ends `failed` at once, without a retry, as "An activity notification Microsoft does not take fails without a retry until #196" (2026-12-17) had it for every failure. #196's retries stay for `RATE_LIMITED` and `TRANSIENT`.
+- Decided by: the maintainer, in a session with the agent on 2026-12-18 ("Garder"), as the agent recommended, over retrying them until their bound after the push
+- Why: only the bridge admin mends the app's credentials (the port's `checkHealth`), which usually takes longer than the ten minutes an activity notification may wait. The health check alerts once, `teams app credentials rejected`, and readiness turns false meanwhile, while `failed` counts each activity notification. The bridge retries only `RATE_LIMITED` and `TRANSIENT` failures too (`src/modules/bridging/retry.ts`).
+- Scope: Lot 6, #196.
