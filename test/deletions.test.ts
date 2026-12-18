@@ -17,7 +17,7 @@ import {
 } from './harness/portal-rooms.js';
 import { useStack } from './harness/stack.js';
 import type { LinkedGuest } from './harness/subscriptions.js';
-import { waitForValue } from './harness/wait.js';
+import { waitForValue, waitUntil } from './harness/wait.js';
 
 const PDF = Buffer.from('%PDF-1.4\n% A file a Teams user attached.\n%%EOF\n');
 
@@ -149,7 +149,7 @@ describe('a message a Teams user deletes in Teams', () => {
 		await waitForReactionCount(guest, room, 1);
 		await stack().simulator.deleteMessage(chat.id, posted.messageId);
 		await waitForRedacted(guest, room, 2);
-		const reactionsWhileDeleted = await guest.user.matrix.fetchReactions(room.roomId);
+		await waitForNoReaction(guest, room);
 
 		await stack().simulator.undoMessageDeletion(chat.id, posted.messageId);
 		const again = (await waitForContents(guest, room, 4)).slice(2);
@@ -163,7 +163,6 @@ describe('a message a Teams user deletes in Teams', () => {
 			['m.image', expect.any(String)]
 		]);
 		expect(again.map(({ eventId }) => eventId)).not.toContain(first[0]?.eventId);
-		expect(reactionsWhileDeleted).toEqual([]);
 		expect(handled).toMatchObject({ outcome: 'relayed' });
 		expect(reaction).toMatchObject({ relatesTo: again[0]?.eventId, key: '👍' });
 		expect(redacted.map(({ eventId }) => eventId).slice(2)).toEqual(
@@ -183,6 +182,15 @@ async function waitForReactionCount(
 		const reactions = await guest.user.matrix.fetchReactions(room.roomId);
 		return reactions.length >= expected ? reactions : null;
 	}, `${expected} reaction(s)`);
+}
+
+// Until the room shows no reaction: the bridge takes a deleted message's reactions back only after
+// it redacts the message's events.
+async function waitForNoReaction(guest: LinkedGuest, room: JoinedRoom): Promise<void> {
+	await waitUntil(
+		async () => (await guest.user.matrix.fetchReactions(room.roomId)).length === 0,
+		'the reactions to be taken back'
+	);
 }
 
 // The ghost's messages in the room once as many as expected were redacted, which keeps them, emptied.
