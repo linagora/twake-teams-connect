@@ -7,6 +7,7 @@ export interface NotificationServiceMetrics {
 	readonly pairingOutcomes: Counter<'outcome'>;
 	readonly pushOutcomes: Counter<'outcome'>;
 	readonly activityNotificationOutcomes: Counter<'outcome'>;
+	readonly teamsRateLimited: Counter<'operation'>;
 	readonly teamsRetries: Counter<'operation'>;
 }
 
@@ -32,7 +33,13 @@ export function makeNotificationServiceMetrics(): NotificationServiceMetrics {
 			labelNames: ['outcome'],
 			registers: [registry]
 		}),
-		// The bridge's name and labels, so that one dashboard reads both services.
+		// The bridge's names and labels, so that one dashboard reads both services.
+		teamsRateLimited: new Counter({
+			name: 'teams_connect_teams_rate_limited_total',
+			help: 'Calls Microsoft throttled, answering 429, by operation of the TeamsAppAdapter',
+			labelNames: ['operation'],
+			registers: [registry]
+		}),
 		teamsRetries: new Counter({
 			name: 'teams_connect_teams_retries_total',
 			help: 'Calls to Microsoft tried again after a failure that may pass, by operation of the TeamsAppAdapter',

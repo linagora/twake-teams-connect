@@ -44,6 +44,7 @@ async function start(config: NotificationServiceConfig, logger: Logger): Promise
 		tab: config.tab,
 		outcomes: metrics.activityNotificationOutcomes,
 		retries: metrics.teamsRetries,
+		rateLimited: metrics.teamsRateLimited,
 		logger,
 		stuckAfterMs: config.workerStuckMs,
 		maxAgeMs: config.activityNotificationMaxAgeMs

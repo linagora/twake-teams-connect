@@ -13,10 +13,12 @@ import {
 	type Worker
 } from '../../../infra/worker.js';
 import { makeMatrixCorrelationId } from '../../../modules/bridging/correlation.js';
+import { isTemporary } from '../../../modules/bridging/retry.js';
 import type { AdapterFailure, AdapterResult } from '../../../product/port.js';
 import type { TeamsAppTab } from '../../config.js';
 import type { TeamsAppAdapter, TeamsAppOperation } from '../../product/port.js';
 import { pairings } from '../pairing/schema.js';
+import { makeActivityNotificationPace, type ActivityNotificationPace } from './pace.js';
 import { makeActivityNotificationRequest } from './request.js';
 import {
 	activityNotifications,
@@ -38,6 +40,7 @@ export interface ActivityNotificationWorkerDeps {
 	readonly tab: TeamsAppTab;
 	readonly outcomes: Counter<'outcome'>;
 	readonly retries: Counter<'operation'>;
+	readonly rateLimited: Counter<'operation'>;
 	readonly logger: Logger;
 	readonly stuckAfterMs: number;
 	// How long after its push an activity notification may still go.
@@ -66,8 +69,9 @@ interface ActivityNotificationIds {
 
 // Sends each due activity notification, oldest push first, then keeps its outcome and drops its
 // room and the display name of who wrote or invited. Each pass first drops those still unsent past
-// their bound after the push.
+// their bound after the push, then sends nothing while Microsoft asked the app to wait.
 export function makeActivityNotificationWorker(deps: ActivityNotificationWorkerDeps): Worker {
+	const pace = makeActivityNotificationPace();
 	return makeWorker({
 		database: deps.database,
 		logger: deps.logger,
@@ -77,10 +81,12 @@ export function makeActivityNotificationWorker(deps: ActivityNotificationWorkerD
 		failureMessage: 'activity notification pass failed',
 		runPass: async (isStopping) => {
 			await dropLateActivityNotifications(deps);
+			if (pace.isHeld()) return;
+			const isPassOver = makePassDeadline(deps.stuckAfterMs, isStopping);
 			await handleDueEntries(
 				() => fetchDueActivityNotifications(deps),
-				(due) => sendActivityNotification(deps, due),
-				makePassDeadline(deps.stuckAfterMs, isStopping)
+				(due) => sendActivityNotification(deps, pace, due),
+				() => isPassOver() || pace.isHeld()
 			);
 		}
 	});
@@ -169,6 +175,7 @@ type Retried = Extract<Settlement, { readonly kind: 'retried' }>;
 // bridge's lines for a Matrix event do.
 async function sendActivityNotification(
 	deps: ActivityNotificationWorkerDeps,
+	pace: ActivityNotificationPace,
 	due: DueActivityNotification
 ): Promise<void> {
 	const { teamsUserId, eventId, pairingId, kind, roomId, senderName } = due;
@@ -189,7 +196,12 @@ async function sendActivityNotification(
 				roomId,
 				senderName
 			});
-			const sent = await deps.adapter.sendActivityNotification(teamsUserId, request);
+			const sent = await pace.send(() =>
+				deps.adapter.sendActivityNotification(teamsUserId, request)
+			);
+			if (!sent.ok && sent.failure === 'RATE_LIMITED') {
+				deps.rateLimited.inc({ operation: SEND_OPERATION });
+			}
 			const settlement = computeSettlement(sent, due.attempts);
 			const ids = { eventId, roomId, pairingId };
 			if (settlement.kind === 'retried') {
@@ -206,13 +218,14 @@ async function sendActivityNotification(
 }
 
 // Microsoft lacks the operation for a Teams colleague for whom the Teams app is not installed,
-// which is counted apart, since only the tenant admin mends it (spec #188). A failure of
-// Microsoft's, or an answer that did not come, may pass later: the next attempt comes after
-// Microsoft's wait, or a backoff, until the activity notification is dropped (spec #188). Sent
-// again, it takes the place of one Microsoft took before its answer was lost (#195).
+// which is counted apart, since only the tenant admin mends it (spec #188). Microsoft throttling
+// the app, a failure of Microsoft's, or an answer that did not come, may pass later, as for the
+// bridge: the next attempt comes after Microsoft's wait, or the pace's hold, or a backoff, until
+// the activity notification is dropped (spec #188). Sent again, it takes the place of one
+// Microsoft took before its answer was lost (#195).
 function computeSettlement(sent: AdapterResult<null>, attemptsBefore: number): Settlement {
 	if (sent.ok) return { kind: 'ended', outcome: 'sent', failure: null };
-	if (sent.failure === 'TRANSIENT') {
+	if (isTemporary(sent.failure)) {
 		const delayMs = sent.retryAfterMs ?? computeBackoffMs(attemptsBefore, MAX_BACKOFF_MS);
 		return { kind: 'retried', failure: sent.failure, delayMs };
 	}

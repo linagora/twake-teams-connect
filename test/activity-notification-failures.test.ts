@@ -1,5 +1,6 @@
+import { randomUUID } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, inject, it } from 'vitest';
 
 import {
 	makeMessagePush,
@@ -10,6 +11,7 @@ import {
 import {
 	fetchActivityNotificationCount,
 	fetchPushCount,
+	fetchTeamsRateLimitedCount,
 	fetchTeamsRetryCount
 } from './harness/metrics.js';
 import {
@@ -20,6 +22,7 @@ import {
 	type RunningNotificationService
 } from './harness/notification-service.js';
 import { PAIRING_ID, PUSHER_APP_ID, pairSession, registerColleague } from './harness/pairing.js';
+import { createDatabase } from './harness/postgres.js';
 import { postPush } from './harness/push-gateway.js';
 import type { ServiceEnv } from './harness/service-process.js';
 import { waitUntil } from './harness/wait.js';
@@ -39,6 +42,15 @@ const SLOW_ANSWER_MS = 6_000;
 const SLOW_MAX_AGE_SECONDS = 8;
 // Long enough for three slow answers.
 const SLOW_WAIT_MS = 40_000;
+// Longer than a poll of the send worker, for an activity notification sent too early to show.
+const RETRY_AFTER_SECONDS = 2;
+// A hold longer than the bound after the push of the activity notifications it holds.
+const HELD_RETRY_AFTER_SECONDS = 5;
+const HELD_MAX_AGE_SECONDS = 2;
+// Longer than a service takes to stop and start again.
+const RESTART_RETRY_AFTER_SECONDS = 6;
+// What may part the clocks two processes stamp attempts by.
+const CROSS_PROCESS_SLACK_MS = 100;
 
 // What the service does when Microsoft refuses or fails an activity notification, and when a
 // pairing leads nowhere (#196): the simulator plays Graph's answers, and Matrix clients the Teams
@@ -122,6 +134,127 @@ describe('activity notification failures', () => {
 		expect(received[1]).toEqual(received[0]);
 		expect(await service.simulator.listActivityFeed()).toHaveLength(1);
 		expect(await fetchTeamsRetryCount(service.metricsUrl, SEND_OPERATION)).toBe(1);
+	});
+
+	// Graph throttles an app past its limits with 429, whose Retry-After says how many seconds to
+	// wait (Microsoft Graph throttling guidance, updated 2025-08-06, read 2026-12-17). The limit on
+	// activity notifications is the app's in its tenant, so that the worker sends none meanwhile
+	// (spec #188).
+	it('waits out the Retry-After of a 429 before sending any activity notification, then sends each once', async () => {
+		const service = await startService();
+		const { logGuard } = services();
+		const { session, teamsUserId } = await registerColleague(homeserver(), logGuard);
+		const pushkey = await pairSession(service, session, teamsUserId, logGuard);
+		await service.simulator.scriptFaults([
+			{ kind: 'rate_limited', retryAfterSeconds: RETRY_AFTER_SECONDS }
+		]);
+
+		await postPush(service, makeMessagePush(pushkey, makeNewMessage(logGuard)));
+		await postPush(service, makeMessagePush(pushkey, makeNewMessage(logGuard)));
+
+		await waitUntil(
+			async () => (await fetchActivityNotificationCount(service.metricsUrl, 'sent')) === 2,
+			'both activity notifications to be sent'
+		);
+		const attempts = await service.simulator.listAttempts();
+		expect(attempts.map(({ fault }) => fault)).toEqual(['rate_limited', null, null]);
+		const [throttledAt = 0, ...sentAt] = attempts.map(({ at }) => at);
+		expect(
+			sentAt.map((at) => at - throttledAt >= RETRY_AFTER_SECONDS * 1_000 - CLOCK_SLACK_MS)
+		).toEqual([true, true]);
+		expect(await fetchTeamsRateLimitedCount(service.metricsUrl, SEND_OPERATION)).toBe(1);
+		expect(await fetchTeamsRetryCount(service.metricsUrl, SEND_OPERATION)).toBe(1);
+		expect(await service.simulator.listActivityNotifications()).toHaveLength(2);
+	});
+
+	// Without a Retry-After, Microsoft asks a throttled app to back off exponentially (Microsoft
+	// Graph throttling guidance, updated 2025-08-06, read 2026-12-17).
+	it('waits a backoff, doubled at each 429 in a row, when Microsoft names no wait', async () => {
+		const service = await startService();
+		const { logGuard } = services();
+		const { session, teamsUserId } = await registerColleague(homeserver(), logGuard);
+		const pushkey = await pairSession(service, session, teamsUserId, logGuard);
+		await service.simulator.scriptFaults([
+			{ kind: 'rate_limited', retryAfterSeconds: null },
+			{ kind: 'rate_limited', retryAfterSeconds: null }
+		]);
+
+		await postPush(service, makeMessagePush(pushkey, makeNewMessage(logGuard)));
+
+		await waitUntil(
+			async () => (await fetchActivityNotificationCount(service.metricsUrl, 'sent')) === 1,
+			'the activity notification to be sent'
+		);
+		const attempts = await service.simulator.listAttempts();
+		expect(attempts.map(({ fault }) => fault)).toEqual(['rate_limited', 'rate_limited', null]);
+		const [first, second, third] = attempts.map(({ at }) => at);
+		expect((second ?? 0) - (first ?? 0)).toBeGreaterThanOrEqual(1_000 - CLOCK_SLACK_MS);
+		expect((third ?? 0) - (second ?? 0)).toBeGreaterThanOrEqual(2_000 - CLOCK_SLACK_MS);
+		expect(await fetchTeamsRateLimitedCount(service.metricsUrl, SEND_OPERATION)).toBe(2);
+	});
+
+	// A hold lasts as long as Microsoft asks, which may outlast the bound after the push of the
+	// activity notifications it holds: each pass drops them meanwhile (spec #188).
+	it('drops the activity notifications a 429 holds past their bound after the push, without sending them', async () => {
+		const service = await startService({
+			ACTIVITY_NOTIFICATION_MAX_AGE_SECONDS: String(HELD_MAX_AGE_SECONDS)
+		});
+		const { logGuard } = services();
+		const { session, teamsUserId } = await registerColleague(homeserver(), logGuard);
+		const pushkey = await pairSession(service, session, teamsUserId, logGuard);
+		await service.simulator.scriptFaults([
+			{ kind: 'rate_limited', retryAfterSeconds: HELD_RETRY_AFTER_SECONDS }
+		]);
+
+		await postPush(service, makeMessagePush(pushkey, makeNewMessage(logGuard)));
+		await postPush(service, makeMessagePush(pushkey, makeNewMessage(logGuard)));
+
+		await waitUntil(
+			async () => (await fetchActivityNotificationCount(service.metricsUrl, 'dropped')) === 2,
+			'both activity notifications to be dropped'
+		);
+		const attempts = await service.simulator.listAttempts();
+		expect(attempts.map(({ fault }) => fault)).toEqual(['rate_limited']);
+		expect(await fetchActivityNotificationCount(service.metricsUrl, 'sent')).toBe(0);
+	});
+
+	// The wait of an activity notification Microsoft throttled is kept with it, so that a service
+	// that starts again, with no hold in memory, sends it no earlier (spec #188).
+	it('sends no earlier than its Retry-After an activity notification Microsoft throttled, though the service started again meanwhile', async () => {
+		const { logGuard } = services();
+		// One service, which starts again on its database with its settings.
+		const settings = {
+			DATABASE_URL: await createDatabase(inject('postgresAdminUrl')),
+			HOME_TENANT_ID: randomUUID(),
+			TEAMS_APP_CATALOG_ID: randomUUID(),
+			MICROSOFT_CLIENT_ID: randomUUID(),
+			MICROSOFT_CLIENT_SECRET: logGuard.makeCanary()
+		};
+		const stopped = await startService(settings);
+		const { session, teamsUserId } = await registerColleague(homeserver(), logGuard);
+		const pushkey = await pairSession(stopped, session, teamsUserId, logGuard);
+		await stopped.simulator.scriptFaults([
+			{ kind: 'rate_limited', retryAfterSeconds: RESTART_RETRY_AFTER_SECONDS }
+		]);
+		await postPush(stopped, makeMessagePush(pushkey, makeNewMessage(logGuard)));
+		await waitUntil(
+			async () => (await fetchTeamsRetryCount(stopped.metricsUrl, SEND_OPERATION)) === 1,
+			'the activity notification to wait out its Retry-After'
+		);
+		const [throttled] = await stopped.simulator.listAttempts();
+
+		const exitCode = await stopped.process.stop();
+		const started = await startService(settings);
+
+		expect(exitCode).toBe(0);
+		await waitUntil(
+			async () => (await fetchActivityNotificationCount(started.metricsUrl, 'sent')) === 1,
+			'the activity notification to be sent'
+		);
+		const [resent] = await started.simulator.listAttempts();
+		expect((resent?.at ?? 0) - (throttled?.at ?? 0)).toBeGreaterThanOrEqual(
+			RESTART_RETRY_AFTER_SECONDS * 1_000 - CROSS_PROCESS_SLACK_MS
+		);
 	});
 
 	// Graph refuses an activity notification with 403 to a Teams user for whom the Teams app is not

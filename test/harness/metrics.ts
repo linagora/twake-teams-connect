@@ -46,6 +46,15 @@ export async function fetchTeamsRetryCount(metricsUrl: string, operation: string
 	return (await fetchMetric(metricsUrl, 'teams_connect_teams_retries_total', { operation })) ?? 0;
 }
 
+// How many calls of this operation Microsoft throttled, answering 429.
+export async function fetchTeamsRateLimitedCount(
+	metricsUrl: string,
+	operation: string
+): Promise<number> {
+	const name = 'teams_connect_teams_rate_limited_total';
+	return (await fetchMetric(metricsUrl, name, { operation })) ?? 0;
+}
+
 // The value of a Prometheus sample from the bridge's metrics, with these labels among its own, or
 // null when the bridge has no such sample yet.
 export async function fetchMetric(

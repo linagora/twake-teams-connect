@@ -31,6 +31,10 @@ const scriptedFaults = z.object({
 			z.discriminatedUnion('kind', [
 				z.object({ kind: z.literal('forbidden') }),
 				z.object({ kind: z.literal('not_found') }),
+				z.object({
+					kind: z.literal('rate_limited'),
+					retryAfterSeconds: z.number().int().min(0).nullable().default(null)
+				}),
 				z.object({ kind: z.literal('unavailable') }),
 				z.object({ kind: z.literal('unanswered') })
 			])
@@ -77,7 +81,8 @@ export interface ReceivedActivityNotification {
 
 // What may befall an activity notification on its way to Microsoft, as Graph answers it: a 403, for
 // a Teams user for whom the Teams app is not installed; a 404, for one Microsoft no longer knows; a
-// 503, when Microsoft is unavailable; or an answer that does not come once Microsoft took it.
+// 429, with the seconds of its Retry-After or without one; a 503, when Microsoft is unavailable; or
+// an answer that does not come once Microsoft took it.
 export type ActivityNotificationFault = z.infer<typeof scriptedFaults>['faults'][number];
 
 // Each time the service sent Microsoft an activity notification: to whom, the fault that befell
@@ -292,7 +297,8 @@ export function makeTeamsAppSimulatorAdapter({
 	};
 }
 
-// A fault as Graph's answer reads, which names no wait and no challenge, or as no answer at all.
+// A fault as Graph's answer reads, which names no challenge, nor any wait but a 429's, or as no
+// answer at all.
 function makeFaultFailure(fault: ActivityNotificationFault): CallFailure {
 	const answer = { retryAfterMs: null, code: null, errorCodes: [], challenge: null };
 	switch (fault.kind) {
@@ -300,6 +306,11 @@ function makeFaultFailure(fault: ActivityNotificationFault): CallFailure {
 			return { kind: 'answered', status: 403, ...answer };
 		case 'not_found':
 			return { kind: 'answered', status: 404, ...answer };
+		case 'rate_limited': {
+			const { retryAfterSeconds } = fault;
+			const retryAfterMs = retryAfterSeconds === null ? null : retryAfterSeconds * 1_000;
+			return { kind: 'answered', status: 429, ...answer, retryAfterMs };
+		}
 		case 'unavailable':
 			return { kind: 'answered', status: 503, ...answer };
 		case 'unanswered':
