@@ -1,0 +1,70 @@
+import { createHash, createHmac, pbkdf2Sync, randomBytes } from 'node:crypto';
+import postgres from 'postgres';
+
+// Postgres's own count of iterations for a SCRAM-SHA-256 verifier (scram_iterations, 4096 by
+// default since Postgres 16).
+const SCRAM_ITERATIONS = 4_096;
+
+// Each bridge has a database and a role of its own on the shared Postgres, named after the bridge,
+// which keeps the sponsors' data apart as their processes are (ADR 0009).
+export function makeBridgeDatabaseName(bridgeId: string): string {
+	return `teamsconnect_${bridgeId}`;
+}
+
+// Creates the bridge's role and database, or finds them, and gives the URL the bridge connects
+// with: the admin's server and options, the bridge's role and database. The admin role, which has
+// CREATEROLE and CREATEDB, joins the new role so that it may make it the database's owner, which
+// Postgres 16 asks of a role that is not a superuser. The role's password goes to Postgres as a
+// SCRAM verifier, which Postgres keeps as it is: a statement that fails, which Postgres logs,
+// holds no password.
+export async function ensureBridgeDatabase(
+	adminUrl: string,
+	bridgeId: string,
+	password: string
+): Promise<string> {
+	const name = makeBridgeDatabaseName(bridgeId);
+	const sql = postgres(adminUrl, { max: 1, onnotice: () => undefined });
+	try {
+		const [role] = await sql`select 1 from pg_roles where rolname = ${name}`;
+		const roleStatement = role === undefined ? 'create role' : 'alter role';
+		const verifier = makeScramVerifier(password);
+		await sql.unsafe(
+			`${roleStatement} ${quoteIdentifier(name)} with login password ${quoteLiteral(verifier)}`
+		);
+		await sql.unsafe(`grant ${quoteIdentifier(name)} to current_user`);
+		const [database] = await sql`select 1 from pg_database where datname = ${name}`;
+		if (database === undefined) {
+			await sql.unsafe(`create database ${quoteIdentifier(name)} owner ${quoteIdentifier(name)}`);
+		}
+	} finally {
+		await sql.end({ timeout: 5 });
+	}
+	return makeBridgeDatabaseUrl(adminUrl, name, password);
+}
+
+function makeBridgeDatabaseUrl(adminUrl: string, name: string, password: string): string {
+	const url = new URL(adminUrl);
+	url.username = name;
+	url.password = password;
+	url.pathname = `/${name}`;
+	return url.toString();
+}
+
+// The verifier Postgres stores for a password, as RFC 5802 and RFC 7677 make it: Postgres takes a
+// password in this form as already encrypted.
+export function makeScramVerifier(password: string): string {
+	const salt = randomBytes(16);
+	const saltedPassword = pbkdf2Sync(password, salt, SCRAM_ITERATIONS, 32, 'sha256');
+	const clientKey = createHmac('sha256', saltedPassword).update('Client Key').digest();
+	const storedKey = createHash('sha256').update(clientKey).digest();
+	const serverKey = createHmac('sha256', saltedPassword).update('Server Key').digest();
+	return `SCRAM-SHA-256$${SCRAM_ITERATIONS}:${salt.toString('base64')}$${storedKey.toString('base64')}:${serverKey.toString('base64')}`;
+}
+
+function quoteIdentifier(name: string): string {
+	return `"${name.replaceAll('"', '""')}"`;
+}
+
+function quoteLiteral(value: string): string {
+	return `'${value.replaceAll("'", "''")}'`;
+}

@@ -9,7 +9,9 @@ export type { Logger } from 'pino';
 // ADR 068 asks of a side service.
 export const BRIDGE_SERVICE_NAME = 'twake-teams-connect';
 export const NOTIFICATION_SERVICE_NAME = 'twake-teams-connect-notification-service';
-export type ServiceName = typeof BRIDGE_SERVICE_NAME | typeof NOTIFICATION_SERVICE_NAME;
+export const PLATFORM_SERVICE_NAME = 'twake-teams-connect-platform';
+export type ServiceName =
+	typeof BRIDGE_SERVICE_NAME | typeof NOTIFICATION_SERVICE_NAME | typeof PLATFORM_SERVICE_NAME;
 
 // What every line logged while a piece of work runs carries, down to the adapters it calls.
 export interface LogContext {

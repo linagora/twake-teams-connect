@@ -1,0 +1,188 @@
+import { readField, summarizeError } from '../../infra/errors.js';
+import type { DatabaseHandle } from '../../infra/db.js';
+import type { SecretBox } from '../../infra/crypto.js';
+import type { Logger } from '../../infra/logger.js';
+import type { PlatformConfig } from '../config.js';
+import { ControlPlaneError } from '../organizations/control-plane.js';
+import { KubernetesError } from '../organizations/kubernetes.js';
+import {
+	OrganizationRegistrationError,
+	type OrganizationRegistrar
+} from '../organizations/registrar.js';
+import { ensureBridgeDatabase } from './databases.js';
+import type { BridgeProcess, BridgeProcesses } from './processes.js';
+import { renderBridgeRegistrations } from './registrations.js';
+import {
+	makeBridgeSecrets,
+	openBridgeSecrets,
+	sealBridgeSecrets,
+	type BridgeSecrets
+} from './secrets.js';
+import { makeBridgeSettings, makeBridgeUrl } from './settings.js';
+import {
+	findOrganizationBridge,
+	makeBridgeId,
+	saveBridge,
+	saveBridgeRequest,
+	saveBridgeState,
+	type BridgeRequest,
+	type BridgeRow
+} from './store.js';
+
+// The steps of a bridge's creation, in order, as a failure names the one it stopped at.
+export type CreationStep = 'database' | 'registrations' | 'start';
+
+export type CreationResult =
+	| { readonly kind: 'created'; readonly bridge: BridgeRow }
+	| { readonly kind: 'exists'; readonly bridge: BridgeRow }
+	| {
+			readonly kind: 'failed';
+			readonly bridge: BridgeRow;
+			readonly step: CreationStep;
+			readonly reason: string;
+	  };
+
+export interface BridgeRunnerDeps {
+	readonly config: PlatformConfig;
+	readonly database: DatabaseHandle;
+	readonly secretBox: SecretBox;
+	readonly processes: BridgeProcesses;
+	readonly registrar: OrganizationRegistrar;
+	readonly logger: Logger;
+}
+
+// The bridge's process ended, or did not get ready in time.
+class BridgeNotReadyError extends Error {
+	override readonly name = 'BridgeNotReadyError';
+}
+
+// Creates the bridge of an organization: records it with secrets of its own, creates its database
+// and role, registers it on the organization's Synapse, then starts it and waits until it is
+// ready. Each step can run again, so that a creation run again for a bridge still `creating`
+// resumes it, with the request it is given; a bridge already `running` stays as it is.
+export async function createBridge(
+	deps: BridgeRunnerDeps,
+	request: BridgeRequest
+): Promise<CreationResult> {
+	const bridge = await ensureOrganizationBridge(deps, request);
+	if (bridge.state === 'running') return { kind: 'exists', bridge };
+	const ids = { bridge: bridge.id, organization: bridge.organizationId };
+	const secrets = openSecrets(deps, bridge);
+	let step: CreationStep = 'database';
+	try {
+		const databaseUrl = await ensureBridgeDatabase(
+			deps.config.databaseAdminUrl,
+			bridge.id,
+			secrets.databasePassword
+		);
+		step = 'registrations';
+		await deps.registrar.register(
+			bridge,
+			renderBridgeRegistrations(
+				{
+					serverName: bridge.serverName,
+					appserviceUrl: makeBridgeUrl(deps.config.internalUrl, bridge.id)
+				},
+				secrets
+			)
+		);
+		step = 'start';
+		const started = await startBridgeProcess(deps, bridge, secrets, databaseUrl);
+		const readiness = await started.waitUntilReady(deps.config.bridgeReadyTimeoutMs);
+		if (readiness !== 'ready') {
+			await started.stop();
+			throw new BridgeNotReadyError(
+				readiness === 'exited'
+					? 'The bridge ended before it was ready'
+					: 'The bridge was not ready in time'
+			);
+		}
+	} catch (error: unknown) {
+		const reason = describeFailure(error);
+		deps.logger.warn(
+			{ ...ids, step, reason, error: summarizeError(error) },
+			'bridge creation failed'
+		);
+		await saveBridgeState(deps.database, bridge.id, 'creating', step);
+		return { kind: 'failed', bridge: { ...bridge, failedStep: step }, step, reason };
+	}
+	await saveBridgeState(deps.database, bridge.id, 'running', null);
+	deps.logger.info(ids, 'bridge created');
+	return { kind: 'created', bridge: { ...bridge, state: 'running', failedStep: null } };
+}
+
+// Starts a bridge the platform already created, as when the platform starts.
+export async function startBridge(
+	deps: BridgeRunnerDeps,
+	bridge: BridgeRow
+): Promise<BridgeProcess> {
+	const secrets = openSecrets(deps, bridge);
+	const databaseUrl = await ensureBridgeDatabase(
+		deps.config.databaseAdminUrl,
+		bridge.id,
+		secrets.databasePassword
+	);
+	return startBridgeProcess(deps, bridge, secrets, databaseUrl);
+}
+
+// What a failure says to the platform admin: the messages of the platform's own errors, which name
+// a call and a status, Postgres's code, or else the kind of error, never a message of another's,
+// which may carry a name or a value.
+function describeFailure(error: unknown): string {
+	if (
+		error instanceof KubernetesError ||
+		error instanceof ControlPlaneError ||
+		error instanceof OrganizationRegistrationError ||
+		error instanceof BridgeNotReadyError
+	) {
+		return error.message;
+	}
+	// A failed fetch keeps the network's code in its cause.
+	const code = readField(error, 'code') ?? readField(readField(error, 'cause'), 'code');
+	if (typeof code === 'string') return `Failed with the code ${code}`;
+	return `Failed with ${error instanceof Error ? error.name : 'an unknown error'}`;
+}
+
+// The organization's bridge that is not deleted, made if it has none; a bridge still `creating`
+// takes the request it is given.
+async function ensureOrganizationBridge(
+	deps: BridgeRunnerDeps,
+	request: BridgeRequest
+): Promise<BridgeRow> {
+	const existing = await findOrganizationBridge(deps.database, request.organizationId);
+	if (existing?.state === 'creating') {
+		return (await saveBridgeRequest(deps.database, existing.id, request)) ?? existing;
+	}
+	if (existing !== null) return existing;
+	const id = makeBridgeId();
+	const saved = await saveBridge(
+		deps.database,
+		id,
+		request,
+		sealBridgeSecrets(deps.secretBox, id, makeBridgeSecrets())
+	);
+	// Another creation of the same organization recorded its bridge meanwhile.
+	const found = saved ?? (await findOrganizationBridge(deps.database, request.organizationId));
+	if (found === null) throw new Error('The organization has no bridge');
+	return found;
+}
+
+function openSecrets(deps: BridgeRunnerDeps, bridge: BridgeRow): BridgeSecrets {
+	const secrets = openBridgeSecrets(deps.secretBox, bridge.id, {
+		ciphertext: bridge.secrets,
+		keyId: bridge.secretsKeyId
+	});
+	if (secrets === null) throw new Error("The platform's key does not open the bridge's secrets");
+	return secrets;
+}
+
+function startBridgeProcess(
+	deps: BridgeRunnerDeps,
+	bridge: BridgeRow,
+	secrets: BridgeSecrets,
+	databaseUrl: string
+): Promise<BridgeProcess> {
+	return deps.processes.start(bridge.id, (ports) =>
+		makeBridgeSettings(deps.config, bridge, secrets, databaseUrl, ports)
+	);
+}

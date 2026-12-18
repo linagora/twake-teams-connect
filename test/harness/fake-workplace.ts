@@ -1,0 +1,244 @@
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fastify } from 'fastify';
+import { parse } from 'yaml';
+
+import { makeToken } from './bridge-process.js';
+import { LISTEN_HOST_FOR_CONTAINERS, type OrganizationSynapse } from './synapse.js';
+
+// What the platform registers bridges through, as Twake Workplace runs it: Kubernetes' Secrets of
+// the organizations' namespace, and the chat control plane, whose forced update renders an
+// organization's Synapse with the application services its values name (docs/deploy.md). The
+// fake answers the update at once, as the control plane does with 202, and starts the
+// organization's Synapse again with those registrations afterwards.
+export interface FakeWorkplace {
+	readonly kubernetesUrl: string;
+	readonly tokenFile: string;
+	readonly controlPlaneUrl: string;
+	// The platform's ServiceAccount's token and the control plane's operations token.
+	readonly serviceAccountToken: string;
+	readonly opsToken: string;
+	readonly namespace: string;
+	readonly updates: readonly ForcedUpdate[];
+	listSecretNames(): readonly string[];
+	readSecret(name: string): Readonly<Record<string, string>> | null;
+	writeSecret(name: string, data: Readonly<Record<string, string>>): void;
+	close(): Promise<void>;
+}
+
+export interface ForcedUpdate {
+	readonly organizationId: string;
+	readonly app: unknown;
+	readonly version: unknown;
+	readonly force: unknown;
+	readonly actor: string;
+}
+
+export interface FakeOrganization {
+	readonly chartVersion: string;
+	readonly synapse: OrganizationSynapse;
+}
+
+interface StoredSecret {
+	readonly labels: Readonly<Record<string, string>>;
+	readonly data: Readonly<Record<string, string>>;
+	readonly resourceVersion: string;
+}
+
+const NAMESPACE = 'saas-a';
+
+export async function startFakeWorkplace(
+	organizations: ReadonlyMap<string, FakeOrganization>
+): Promise<FakeWorkplace> {
+	const serviceAccountToken = makeToken();
+	const opsToken = makeToken();
+	const tokenDir = await mkdtemp(join(tmpdir(), 'teams-connect-service-account-'));
+	const tokenFile = join(tokenDir, 'token');
+	await writeFile(tokenFile, `${serviceAccountToken}\n`);
+	const secrets = new Map<string, StoredSecret>();
+	const updates: ForcedUpdate[] = [];
+	const renders = new Map<string, Promise<void>>();
+	let version = 0;
+	const store = (
+		name: string,
+		labels: Record<string, string>,
+		data: Record<string, string>
+	): StoredSecret => {
+		version += 1;
+		const stored = { labels, data, resourceVersion: String(version) };
+		secrets.set(name, stored);
+		return stored;
+	};
+	const toObject = (name: string, secret: StoredSecret): object => ({
+		apiVersion: 'v1',
+		kind: 'Secret',
+		type: 'Opaque',
+		metadata: {
+			name,
+			namespace: NAMESPACE,
+			labels: secret.labels,
+			resourceVersion: secret.resourceVersion
+		},
+		data: encode(secret.data)
+	});
+
+	// The registrations an organization's values name, in their order, from the Secrets they name.
+	const render = async (organizationId: string, synapse: OrganizationSynapse): Promise<void> => {
+		const values = secrets.get(`twake-chat-values-${organizationId}`)?.data['values.yaml'] ?? '';
+		const parsed = parse(values, { version: '1.1' }) as {
+			synapse?: { extraAppServices?: unknown };
+		} | null;
+		const entries = Array.isArray(parsed?.synapse?.extraAppServices)
+			? parsed.synapse.extraAppServices
+			: [];
+		const registrations = new Map<string, string>();
+		for (const entry of entries as { name?: unknown; secretName?: unknown }[]) {
+			if (typeof entry.name !== 'string' || typeof entry.secretName !== 'string') continue;
+			const registration = secrets.get(entry.secretName)?.data['registration.yaml'];
+			if (registration !== undefined) registrations.set(entry.name, registration);
+		}
+		await synapse.loadRegistrations(registrations);
+	};
+
+	const app = fastify({ logger: false });
+	app.addHook('onRequest', async (request, reply) => {
+		const expected = request.url.startsWith('/api/v1/deployments') ? opsToken : serviceAccountToken;
+		if (request.headers.authorization !== `Bearer ${expected}`) {
+			await reply.code(401).send({ kind: 'Status', code: 401 });
+		}
+	});
+
+	const secretPath = '/api/v1/namespaces/:namespace/secrets';
+	app.get<{ Params: { namespace: string; name: string } }>(
+		`${secretPath}/:name`,
+		async (request, reply) => {
+			const secret =
+				request.params.namespace === NAMESPACE ? secrets.get(request.params.name) : undefined;
+			if (secret === undefined) return reply.code(404).send({ kind: 'Status', code: 404 });
+			return reply.send(toObject(request.params.name, secret));
+		}
+	);
+	app.post<{ Params: { namespace: string }; Body: SecretBody }>(
+		secretPath,
+		async (request, reply) => {
+			const name = request.body.metadata?.name ?? '';
+			if (request.params.namespace !== NAMESPACE || name === '')
+				return reply.code(400).send({ kind: 'Status', code: 400 });
+			if (secrets.has(name)) return reply.code(409).send({ kind: 'Status', code: 409 });
+			const stored = store(name, request.body.metadata?.labels ?? {}, readData(request.body));
+			return reply.code(201).send(toObject(name, stored));
+		}
+	);
+	app.put<{ Params: { namespace: string; name: string }; Body: SecretBody }>(
+		`${secretPath}/:name`,
+		async (request, reply) => {
+			const { name } = request.params;
+			const current = secrets.get(name);
+			if (request.params.namespace !== NAMESPACE || current === undefined) {
+				return reply.code(404).send({ kind: 'Status', code: 404 });
+			}
+			if (request.body.metadata?.resourceVersion !== current.resourceVersion) {
+				return reply.code(409).send({ kind: 'Status', code: 409 });
+			}
+			const stored = store(name, request.body.metadata?.labels ?? {}, readData(request.body));
+			return reply.send(toObject(name, stored));
+		}
+	);
+	app.delete<{ Params: { namespace: string; name: string } }>(
+		`${secretPath}/:name`,
+		async (request, reply) => {
+			if (request.params.namespace !== NAMESPACE || !secrets.delete(request.params.name)) {
+				return reply.code(404).send({ kind: 'Status', code: 404 });
+			}
+			return reply.send({ kind: 'Status', code: 200 });
+		}
+	);
+
+	app.get('/api/v1/deployments/deployments', async (_request, reply) =>
+		reply.send(
+			[...organizations].map(([organizationId, organization]) => ({
+				organization: organizationId,
+				chartVersion: organization.chartVersion,
+				status: 'succeeded'
+			}))
+		)
+	);
+	app.post<{ Params: { organizationId: string }; Body: Record<string, unknown> }>(
+		'/api/v1/deployments/deployment/:organizationId/update',
+		async (request, reply) => {
+			const actor = request.headers['x-actor'];
+			if (typeof actor !== 'string' || actor === '')
+				return reply.code(400).send({ error: 'No actor' });
+			const { organizationId } = request.params;
+			const organization = organizations.get(organizationId);
+			if (organization === undefined)
+				return reply.code(404).send({ error: 'Deployment not found' });
+			updates.push({
+				organizationId,
+				app: request.body.app,
+				version: request.body.version,
+				force: request.body.force,
+				actor: decodeURIComponent(actor)
+			});
+			// The renders of an organization run one after the other, after the answer.
+			const previous = renders.get(organizationId) ?? null;
+			const renderAfter = async (): Promise<void> => {
+				await previous;
+				await render(organizationId, organization.synapse);
+			};
+			renders.set(organizationId, renderAfter());
+			return reply.code(202).send({ success: true, organizationId });
+		}
+	);
+
+	await app.listen({ host: LISTEN_HOST_FOR_CONTAINERS, port: 0 });
+	const address = app.server.address();
+	if (address === null || typeof address === 'string') throw new Error('The fake has no port');
+	const url = `http://127.0.0.1:${address.port}`;
+	return {
+		kubernetesUrl: url,
+		tokenFile,
+		controlPlaneUrl: `${url}/api/v1/deployments`,
+		serviceAccountToken,
+		opsToken,
+		namespace: NAMESPACE,
+		updates,
+		listSecretNames: () => [...secrets.keys()].sort(),
+		readSecret: (name) => secrets.get(name)?.data ?? null,
+		writeSecret: (name, data) => {
+			store(name, {}, { ...data });
+		},
+		close: async () => {
+			await Promise.allSettled([...renders.values()]);
+			await app.close();
+			await rm(tokenDir, { recursive: true, force: true });
+		}
+	};
+}
+
+interface SecretBody {
+	readonly metadata?: {
+		readonly name?: string;
+		readonly labels?: Record<string, string>;
+		readonly resourceVersion?: string;
+	};
+	readonly data?: Record<string, string>;
+	readonly stringData?: Record<string, string>;
+}
+
+function readData(body: SecretBody): Record<string, string> {
+	const decoded = Object.fromEntries(
+		Object.entries(body.data ?? {}).map(([key, value]) => [
+			key,
+			Buffer.from(value, 'base64').toString('utf8')
+		])
+	);
+	return { ...decoded, ...body.stringData };
+}
+
+function encode(data: Readonly<Record<string, string>>): Record<string, string> {
+	return Object.fromEntries(
+		Object.entries(data).map(([key, value]) => [key, Buffer.from(value, 'utf8').toString('base64')])
+	);
+}

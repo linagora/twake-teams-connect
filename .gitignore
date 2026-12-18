@@ -4,3 +4,4 @@ dist/
 .env.*
 !.env.example
 !.env.notification-service.example
+!.env.platform.example

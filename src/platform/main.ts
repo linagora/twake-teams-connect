@@ -1,0 +1,104 @@
+import * as Sentry from '@sentry/node';
+import { fileURLToPath } from 'node:url';
+
+import { makeSecretBox } from '../infra/crypto.js';
+import { connectDatabase, migrateUnderLock, type MigrationHistory } from '../infra/db.js';
+import { summarizeError } from '../infra/errors.js';
+import { makeHttpServer, makeReadinessCheck } from '../infra/http.js';
+import { installShutdown } from '../infra/lifecycle.js';
+import { makeLogger, PLATFORM_SERVICE_NAME, type Logger } from '../infra/logger.js';
+import { registerAdminApi } from './api.js';
+import { startBridge, type BridgeRunnerDeps } from './bridges/creation.js';
+import { makeBridgeProcesses } from './bridges/processes.js';
+import { listBridgesIn } from './bridges/store.js';
+import { loadPlatformConfig, type PlatformConfig } from './config.js';
+import { makeControlPlaneApi } from './organizations/control-plane.js';
+import { makeSecretsApi } from './organizations/kubernetes.js';
+import { makeOrganizationRegistrar } from './organizations/registrar.js';
+import { registerBridgeProxy } from './proxy.js';
+
+const READINESS_TIMEOUT_MS = 3_000;
+const SENTRY_FLUSH_TIMEOUT_MS = 2_000;
+
+// The platform's migrations, apart from the bridge's and the notification service's.
+const MIGRATION_HISTORY: MigrationHistory = {
+	folder: fileURLToPath(new URL('../../drizzle-platform', import.meta.url)),
+	table: '__drizzle_migrations_platform'
+};
+
+async function start(config: PlatformConfig, logger: Logger): Promise<void> {
+	const database = connectDatabase(config.databaseUrl);
+	await migrateUnderLock(database, MIGRATION_HISTORY);
+	const processes = makeBridgeProcesses({ command: config.bridgeCommand, logger });
+	const deps: BridgeRunnerDeps = {
+		config,
+		database,
+		secretBox: makeSecretBox(config.secretKey),
+		processes,
+		registrar: makeOrganizationRegistrar({
+			secrets: makeSecretsApi(config.kubernetes),
+			controlPlane: makeControlPlaneApi(config.controlPlane)
+		}),
+		logger
+	};
+
+	let shuttingDown = false;
+	const internal = makeHttpServer({
+		isLive: () => true,
+		checkReadiness: makeReadinessCheck(
+			{ database: () => database.isAnswering() },
+			() => shuttingDown,
+			READINESS_TIMEOUT_MS
+		)
+	});
+	registerAdminApi(internal, deps);
+	registerBridgeProxy(internal, processes);
+	await internal.listen({ host: config.httpHost, port: config.internalPort });
+
+	// The bridges it runs start again with the platform, each on its own.
+	for (const bridge of await listBridgesIn(database, 'running')) {
+		startBridge(deps, bridge).catch((error: unknown) => {
+			logger.error({ bridge: bridge.id, error: summarizeError(error) }, 'bridge failed to start');
+		});
+	}
+
+	installShutdown({
+		service: 'platform',
+		logger,
+		deadlineMs: config.shutdownDeadlineMs,
+		onStart: () => {
+			shuttingDown = true;
+		},
+		steps: [
+			{ name: 'bridges', run: () => processes.stopAll() },
+			{ name: 'http', run: async () => await internal.close() },
+			{ name: 'database', run: () => database.close() },
+			{
+				name: 'sentry',
+				run: async () => {
+					await Sentry.close(SENTRY_FLUSH_TIMEOUT_MS);
+				}
+			}
+		]
+	});
+	logger.info({ internalPort: config.internalPort }, 'platform started');
+}
+
+const loaded = loadPlatformConfig(process.env);
+if (loaded.ok) {
+	const logger = makeLogger(PLATFORM_SERVICE_NAME, loaded.value.logLevel);
+	try {
+		await start(loaded.value, logger);
+	} catch (error: unknown) {
+		logger.fatal({ error: summarizeError(error) }, 'platform failed to start');
+		Sentry.captureException(error);
+		await Sentry.close(SENTRY_FLUSH_TIMEOUT_MS);
+		process.exit(1);
+	}
+} else {
+	makeLogger(PLATFORM_SERVICE_NAME, 'info').fatal(
+		{ invalidSettings: loaded.invalid },
+		'invalid environment'
+	);
+	process.exitCode = 1;
+}

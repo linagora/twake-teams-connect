@@ -12,6 +12,8 @@ export interface Container {
 	fetchHostPort(containerPort: number): Promise<number>;
 	pause(): Promise<void>;
 	unpause(): Promise<void>;
+	// Stops the container and starts it again, with its volumes and its published ports.
+	restart(): Promise<void>;
 	remove(): Promise<void>;
 }
 
@@ -32,6 +34,9 @@ export async function runContainer(args: readonly string[]): Promise<Container> 
 		},
 		unpause: async () => {
 			await docker(['unpause', id]);
+		},
+		restart: async () => {
+			await docker(['restart', id]);
 		},
 		remove: async () => {
 			await docker(['rm', '--force', '--volumes', id]);
