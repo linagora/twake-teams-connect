@@ -195,7 +195,8 @@ async function start(config: Config, logger: Logger): Promise<void> {
 		allowlist,
 		secretBox,
 		logger,
-		publicUrl: config.publicUrl,
+		redirectUri: computeRedirectUri(config),
+		statePrefix: config.signInStatePrefix,
 		twakeChatUrl: config.twakeChatUrl,
 		signInTimeoutMs: config.signInTimeoutMs,
 		onLinked: wakeWorkers
@@ -320,6 +321,12 @@ function makeProductSide(config: Config, logger: Logger): ProductSide {
 	}
 }
 
+// The sign-in's redirect URI, the app registration's: the setting's, or the one under the bridge's
+// public address.
+function computeRedirectUri(config: Config): string {
+	return config.signInRedirectUri ?? makeRedirectUri(config.publicUrl);
+}
+
 // The simulator plays the declared tenants, which know the bridge as their app registration. It
 // lives in the bridge's process; only its pages and control surface have a port of their own. With a
 // state file, it takes up what Microsoft held when the last process stopped, before any worker
@@ -332,7 +339,7 @@ function makeSimulator(config: Config): ProductSide {
 			credential: isCertificateClient(client)
 				? { certificate: client.credential.certificate }
 				: { secret: client.clientSecret },
-			redirectUri: makeRedirectUri(config.publicUrl),
+			redirectUri: computeRedirectUri(config),
 			authorityUrl: config.simulator.publicUrl
 		},
 		listTenants(config.tenants)

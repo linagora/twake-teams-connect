@@ -1446,3 +1446,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: agent (autonomous run of Lot 7, ticket #240), after the review of its change
 - Why: an admin who adds an internal user learns from the answer whether the bridge runs with them, as a creation answers once the bridge is ready. Two starts of a bridge at once would leave a process the platform no longer knows, and the last saved settings must be those it runs. The platform runs as one process (ADR 0009), so that its order is enough. A bridge still `creating` resumes through its creation, which takes its tenants again. A bridge that ended stays down until the platform's supervision (#241) or its next start.
 - Scope: Lot 7, #240.
+
+## 2026-12-18, [Tech] The bridge takes its sign-in's redirect URI and a prefix of each state from its settings
+
+- Decision: `SIGN_IN_REDIRECT_URI` names the sign-in's redirect URI, by default the bridge's own callback under `PUBLIC_URL`, which the sign-in sends to Microsoft and the simulator checks; `SIGN_IN_STATE_PREFIX`, up to 64 letters, digits or `. _ ~ -`, none by default, starts each state, which the bridge keeps hashed whole. A bridge without them behaves as before.
+- Decided by: agent (autonomous run of Lot 7, ticket #239); spec #234 asks for both settings
+- Why: a platform that runs several bridges under one app registration serves one callback for them all and finds each sign-in's bridge by its state. The bridge checks the state whole, so that a forged prefix finds no sign-in.
+- Scope: Lot 7, #239.
