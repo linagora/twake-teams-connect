@@ -13,32 +13,18 @@ import {
 } from './harness/linking.js';
 import {
 	CHART_VERSION,
-	createPlatformBridge,
 	linkGuest,
-	type PlatformBridge
+	startPlatformOrganization,
+	type PlatformOrganization
 } from './harness/platform-bridge.js';
 import { startPlatform, type RunningPlatform } from './harness/platform.js';
 import { joinPortalRoom, waitForContents, type JoinedRoom } from './harness/portal-rooms.js';
 import type { LinkedGuest } from './harness/subscriptions.js';
 import { startOrganizationSynapse, type OrganizationSynapse } from './harness/synapse.js';
-import {
-	makeTestTeams,
-	toAllowlistSetting,
-	type AllowlistedUser,
-	type TestTeams
-} from './harness/teams.js';
 import { waitForValue } from './harness/wait.js';
 
 // Time for a message to reach the other organization, had the platform sent it there.
 const SETTLING_MS = 3_000;
-
-// An organization of Twake Workplace, with its own Synapse, its bridge on the platform, and its
-// internal user.
-interface Organization {
-	readonly teams: TestTeams;
-	readonly entry: AllowlistedUser;
-	readonly bridge: PlatformBridge;
-}
 
 // A chat of Teams that crossed into a portal room of its linked internal user.
 interface CrossedChat {
@@ -53,13 +39,13 @@ describe("the platform's public listener", () => {
 	const synapses: OrganizationSynapse[] = [];
 	let workplace: FakeWorkplace;
 	let platform: RunningPlatform;
-	let north: Organization;
-	let south: Organization;
+	let north: PlatformOrganization;
+	let south: PlatformOrganization;
 	let northChat: CrossedChat | null = null;
 
 	// A Teams user's 1:1 with the linked guest, whose first message crosses into a portal room.
 	const crossChat = async (
-		{ bridge, teams }: Organization,
+		{ bridge, teams }: PlatformOrganization,
 		guest: LinkedGuest,
 		text: string
 	): Promise<CrossedChat & { readonly delivered: readonly (number | null)[] }> => {
@@ -83,7 +69,7 @@ describe("the platform's public listener", () => {
 			delivered: posted.deliveries.map(({ status }) => status)
 		};
 	};
-	const countHandled = (organization: Organization): number =>
+	const countHandled = (organization: PlatformOrganization): number =>
 		platform.findBridgeLogLines(organization.bridge.id, 'notification handled').length;
 
 	beforeAll(async () => {
@@ -99,23 +85,8 @@ describe("the platform's public listener", () => {
 			workplace.writeSecret(`twake-chat-values-${id}`, { 'values.yaml': 'synapse: {}\n' });
 		}
 		platform = await startPlatform(inject('postgresAdminUrl'), workplace);
-		const startOrganization = async (
-			id: string,
-			synapse: OrganizationSynapse,
-			name: string
-		): Promise<Organization> => {
-			const teams = makeTestTeams([name]);
-			const entry = teams.allowlist[0];
-			if (entry === undefined) throw new Error('No allowlist entry');
-			const bridge = await createPlatformBridge(platform, id, synapse, teams);
-			const changed = await platform.callApi('PUT', `/bridges/${bridge.id}/allowlist`, [
-				toAllowlistSetting(entry)
-			]);
-			expect(changed.status).toBe(200);
-			return { teams, entry, bridge };
-		};
-		north = await startOrganization('org-north', northSynapse, 'ana');
-		south = await startOrganization('org-south', southSynapse, 'ben');
+		north = await startPlatformOrganization(platform, workplace, 'org-north', northSynapse, 'ana');
+		south = await startPlatformOrganization(platform, workplace, 'org-south', southSynapse, 'ben');
 	}, 600_000);
 
 	afterEach(async () => {
@@ -214,8 +185,13 @@ describe("the platform's public listener", () => {
 					: null,
 			"the catch-up of the link's chats"
 		);
-		const crossed = await crossChat(north, { user, teamsUserId, roomId }, 'Bonjour Ana');
-		await user.matrix.sendText(crossed.room.roomId, 'Bonjour à vous');
+		const crossed = await crossChat(
+			north,
+			{ user, teamsUserId, roomId },
+			`Bonjour Ana ${platform.logGuard.makeCanary()}`
+		);
+		const answer = `Bonjour à vous ${platform.logGuard.makeCanary()}`;
+		await user.matrix.sendText(crossed.room.roomId, answer);
 		const sent = await waitForValue(
 			async () =>
 				(await bridge.simulator.listMessages(crossed.chatId)).find(
@@ -225,7 +201,7 @@ describe("the platform's public listener", () => {
 		);
 
 		expect(crossed.delivered).toEqual([202]);
-		expect(sent.body.content).toContain('Bonjour à vous');
+		expect(sent.body.content).toContain(answer);
 		northChat = crossed;
 	}, 300_000);
 
@@ -236,13 +212,17 @@ describe("the platform's public listener", () => {
 		const northPosted = await north.bridge.simulator.postMessage(
 			northChat.chatId,
 			northChat.teamsUserId,
-			'<p>Pour Ana seulement</p>'
+			`<p>Pour Ana seulement ${platform.logGuard.makeCanary()}</p>`
 		);
 		await waitForContents(northChat.guest, northChat.room, 2);
 		await sleep(SETTLING_MS);
 		const handledInSouth = countHandled(south);
 		const handledInNorth = countHandled(north);
-		const southChat = await crossChat(south, ben, 'Pour Ben seulement');
+		const southChat = await crossChat(
+			south,
+			ben,
+			`Pour Ben seulement ${platform.logGuard.makeCanary()}`
+		);
 		await sleep(SETTLING_MS);
 
 		expect(northPosted.deliveries.map(({ status }) => status)).toEqual([202]);
