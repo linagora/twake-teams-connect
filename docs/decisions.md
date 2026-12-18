@@ -1348,3 +1348,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: the maintainer, in a session with the agent on 2026-12-18 ("Garder"), as the agent recommended, over retrying them until their bound after the push
 - Why: only the bridge admin mends the app's credentials (the port's `checkHealth`), which usually takes longer than the ten minutes an activity notification may wait. The health check alerts once, `teams app credentials rejected`, and readiness turns false meanwhile, while `failed` counts each activity notification. The bridge retries only `RATE_LIMITED` and `TRANSIENT` failures too (`src/modules/bridging/retry.ts`).
 - Scope: Lot 6, #196.
+
+## 2026-12-18, [Product] A Teams colleague Microsoft does not know reads as the Teams app not installed
+
+- Decision: with the Teams app's resource-specific permission alone, `TeamsActivity.Send.User`, Graph answers `403` to an activity notification for an object id Microsoft does not know, as for a Teams colleague without the app. The service counts it `app_not_installed`, logs `teams app not installed` with the pairing's id, and keeps the pairing. Only a `404` ends a Teams user's pairings, and no run has got one. This replaces the hypothesis of "Ending a pairing deletes it" (2026-12-18), whose handling of a `404` stays.
+- Decided by: the maintainer, in a session with the agent on 2026-12-18 ("Garder et documenter"), as the agent recommended, over a ticket to end the pairings of Teams colleagues who left and over removing the end on a `404`
+- Why: the run of 2026-12-18 got `403` "Missing role permissions on the request" for an object id no tenant holds, with no role and no resource-specific grant on the request. The tab prototype's run got the same answer before the Teams app was installed (docs/research/2026-12-18-chain-id-run.md). The product asks for no tenant-wide permission (docs/setup-m365.md). The log names the pairing, by which the bridge admin finds a Teams colleague who left. A `404`, should Graph answer one, still ends the pairings.
+- Scope: Lot 6, #196.

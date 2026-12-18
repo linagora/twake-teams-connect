@@ -59,8 +59,8 @@ export function makeTeamsAppGraphAdapter(deps: TeamsAppGraphDeps): TeamsAppAdapt
 		// of 2026-12-15 (docs/research/2026-12-15-teams-tab-prototype-run.md).
 		sendActivityNotification: async (teamsUserId, request) => {
 			const token = await fetchAppToken();
-			// A token the service could not get says nothing of the Teams user: only Graph's answer to
-			// the activity notification names one Microsoft no longer knows, NOT_FOUND.
+			// A token the service could not get says nothing of the Teams user: only a 404 to the
+			// activity notification reads as one Microsoft no longer knows, NOT_FOUND.
 			if (!token.ok) {
 				return token.failure === 'NOT_FOUND' ? { ok: false, failure: 'REFUSED' } : token;
 			}
