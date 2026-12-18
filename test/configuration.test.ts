@@ -1,7 +1,9 @@
+import { generateKeyPairSync } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
 import { makeStandaloneEnv, startBridgeProcess } from './harness/bridge-process.js';
+import { getKeyCanary, makeTestCertificate } from './harness/certificates.js';
 import { LogGuard } from './harness/log-guard.js';
 import { makeTeamsEnv, makeTestTeams, toAllowlistSetting } from './harness/teams.js';
 
@@ -81,5 +83,55 @@ describe('the configuration', () => {
 			/undeclared tenant/
 		);
 		expect(logGuard.findViolations(bridge)).toEqual([]);
+	});
+
+	it("stops the bridge with both a client secret and a certificate, neither, or a key that is not the certificate's or not RSA, and names the setting, never the key", async () => {
+		const certificate = makeTestCertificate();
+		const otherKey = makeTestCertificate().privateKeyPem;
+		const ellipticKey = generateKeyPairSync('ec', { namedCurve: 'P-256' })
+			.privateKey.export({ type: 'pkcs8', format: 'pem' })
+			.toString();
+		const logGuard = new LogGuard();
+		for (const key of [certificate.privateKeyPem, otherKey, ellipticKey]) {
+			logGuard.addCanary(getKeyCanary(key));
+		}
+		const env = {
+			...makeStandaloneEnv('postgres://bridge@127.0.0.1:9/bridge'),
+			PUBLIC_URL: 'http://127.0.0.1:9'
+		};
+		const withoutSecret = { ...env, MICROSOFT_CLIENT_SECRET: '' };
+		const both = startBridgeProcess({
+			...env,
+			MICROSOFT_CLIENT_CERTIFICATE: certificate.certificatePem,
+			MICROSOFT_CLIENT_PRIVATE_KEY: certificate.privateKeyPem
+		});
+		const neither = startBridgeProcess(withoutSecret);
+		// A certificate on one line, its line breaks written \n, as a setting may hold it, after which
+		// a line break may remain.
+		const mismatched = startBridgeProcess({
+			...withoutSecret,
+			MICROSOFT_CLIENT_CERTIFICATE: `${certificate.certificatePem.trimEnd().replaceAll('\n', '\\n')}\n`,
+			MICROSOFT_CLIENT_PRIVATE_KEY: otherKey
+		});
+		const elliptic = startBridgeProcess({
+			...withoutSecret,
+			MICROSOFT_CLIENT_CERTIFICATE: certificate.certificatePem,
+			MICROSOFT_CLIENT_PRIVATE_KEY: ellipticKey
+		});
+
+		for (const [bridge, key, problem] of [
+			[both, 'MICROSOFT_CLIENT_SECRET', /^Both a client secret and a certificate/],
+			[neither, 'MICROSOFT_CLIENT_SECRET', /^Neither a client secret nor/],
+			[mismatched, 'MICROSOFT_CLIENT_PRIVATE_KEY', /^Not the certificate’s private key$/],
+			[elliptic, 'MICROSOFT_CLIENT_PRIVATE_KEY', /^Not an RSA private key$/]
+		] as const) {
+			expect(await bridge.waitForExit()).toBe(1);
+			const report = bridge.stdout
+				.map((line) => invalidEnvironmentLine.safeParse(JSON.parse(line)))
+				.find((parsed) => parsed.success)?.data;
+			expect(report?.invalidSettings.map((setting) => setting.key)).toEqual([key]);
+			expect(report?.invalidSettings[0]?.problem).toMatch(problem);
+			expect(logGuard.findViolations(bridge)).toEqual([]);
+		}
 	});
 });

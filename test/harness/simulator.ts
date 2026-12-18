@@ -395,6 +395,12 @@ export class SimulatorControl {
 		await this.#send('PUT', '/_control/client-rejected', { rejected });
 	}
 
+	// The certificate Microsoft knows for the bridge's app registration, as when its tenant admin
+	// replaced it: an assertion signed with another key is refused.
+	async setClientCertificate(certificatePem: string): Promise<void> {
+		await this.#send('PUT', '/_control/client-certificate', { certificate: certificatePem });
+	}
+
 	// How long Microsoft takes to answer the bridge's calls.
 	async setDelay(ms: number): Promise<void> {
 		await this.#send('PUT', '/_control/delay', { ms });

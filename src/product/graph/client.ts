@@ -1,10 +1,11 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 import { z } from 'zod';
 
-import type { MicrosoftClient } from '../../config.js';
+import { isCertificateClient, type ConfidentialClient } from '../../config.js';
 import { readField, summarizeError } from '../../infra/errors.js';
 import type { Logger } from '../../infra/logger.js';
 import type { TeamsAppOperation } from '../../notification-service/product/port.js';
+import { CLIENT_ASSERTION_TYPE, makeClientAssertion } from '../client-assertion.js';
 import type { TeamsAdapter } from '../port.js';
 import type { CallFailure, CallResult } from './protocol.js';
 
@@ -18,7 +19,7 @@ const GRAPH_URL = 'https://graph.microsoft.com/v1.0';
 const REQUEST_TIMEOUT_MS = 30_000;
 
 export interface MicrosoftDeps {
-	readonly client: MicrosoftClient;
+	readonly client: ConfidentialClient;
 	readonly logger: Logger;
 }
 
@@ -96,6 +97,21 @@ type NoAnswer = Extract<CallFailure, { readonly kind: 'unsent' | 'unanswered' }>
 const UNSENT_SYSCALLS: ReadonlySet<unknown> = new Set(['getaddrinfo', 'connect']);
 const CONNECT_TIMEOUT_CODE = 'UND_ERR_CONNECT_TIMEOUT';
 
+// How the app registration proves itself in a request to a token endpoint: its client secret, or
+// an assertion its certificate's key signed for that endpoint, which Microsoft takes "anywhere a
+// client secret would be used" (Microsoft identity platform certificate credentials, updated
+// 2026-12-05, read 2026-12-18).
+function makeClientCredentialParameters(
+	client: ConfidentialClient,
+	tokenEndpoint: string
+): Readonly<Record<string, string>> {
+	if (!isCertificateClient(client)) return { client_secret: client.clientSecret };
+	return {
+		client_assertion_type: CLIENT_ASSERTION_TYPE,
+		client_assertion: makeClientAssertion(client.clientId, client.credential, tokenEndpoint)
+	};
+}
+
 // The tenant's token endpoint, as a confidential client, for the scopes asked.
 export async function fetchTokens(
 	deps: MicrosoftDeps,
@@ -120,7 +136,7 @@ export async function fetchTokenAnswer<S extends z.ZodType>(
 	const url = `${AUTHORITY_URL}/${encodeURIComponent(tenantId)}/oauth2/v2.0/token`;
 	const body = new URLSearchParams({
 		client_id: deps.client.clientId,
-		client_secret: deps.client.clientSecret,
+		...makeClientCredentialParameters(deps.client, url),
 		scope: scopes.join(' '),
 		...grant
 	});

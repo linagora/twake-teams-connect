@@ -133,7 +133,7 @@ expect 'own secret' "$(render "${own_secret[@]}" | grep -A2 '^kind: Secret$' | s
 expect 'own secret reference' \
 	"$(render "${own_secret[@]}" | grep -A1 'secretRef:' | sed -n 's/^ *name: //p')" 'bridge-env'
 secrets=(APPSERVICE_AS_TOKEN APPSERVICE_HS_TOKEN DOUBLE_PUPPET_AS_TOKEN DATABASE_URL MICROSOFT_CLIENT_SECRET
-	TOKEN_ENCRYPTION_KEY SENTRY_DSN)
+	MICROSOFT_CLIENT_CERTIFICATE MICROSOFT_CLIENT_PRIVATE_KEY TOKEN_ENCRYPTION_KEY SENTRY_DSN)
 for name in "${secrets[@]}"; do
 	expect "$name outside the environment" \
 		"$(render --set "secretEnv.$name=x" | grep -c "^ *- name: $name\$" || true)" '0'

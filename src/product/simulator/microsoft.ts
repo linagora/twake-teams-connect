@@ -1,7 +1,7 @@
-import { randomBytes, randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID, X509Certificate } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
 
-import type { MicrosoftClient } from '../../config.js';
+import { isValidClientAssertion } from '../client-assertion.js';
 import {
 	FILE_SCOPES,
 	makeCodeChallenge,
@@ -61,10 +61,21 @@ export type ScriptedFault =
 	| { readonly kind: 'unsent' }
 	| { readonly kind: 'unanswered' };
 
-// The bridge's app registration, as the simulated tenants know it.
-export interface SimulatedApp extends MicrosoftClient {
+// The bridge's app registration, as the simulated tenants know it: its secret, or the certificate
+// of its certificate credential, and the address under which the simulator plays each tenant's
+// token endpoint.
+export interface SimulatedApp {
+	readonly clientId: string;
+	readonly credential: { readonly secret: string } | { readonly certificate: X509Certificate };
 	readonly redirectUri: string;
+	readonly authorityUrl: string;
 }
+
+// How a request to the token endpoint proves the app: its secret, or an assertion its
+// certificate's key signed for a tenant's token endpoint.
+export type ClientAuthentication =
+	| { readonly clientId: string; readonly clientSecret: string }
+	| { readonly clientId: string; readonly clientAssertion: string };
 
 export interface SimulatedTenant {
 	readonly id: string;
@@ -88,16 +99,16 @@ export interface NewUser {
 	readonly lacks: readonly Capability[];
 }
 
-export interface CodeRedemption extends MicrosoftClient {
+export type CodeRedemption = ClientAuthentication & {
 	readonly code: string;
 	readonly codeVerifier: string;
 	readonly redirectUri: string;
-}
+};
 
-export interface TokenRefresh extends MicrosoftClient {
+export type TokenRefresh = ClientAuthentication & {
 	readonly refreshToken: string;
 	readonly scopes: readonly string[];
-}
+};
 
 export type SignInOutcome =
 	| { readonly ok: true; readonly redirectTo: string }
@@ -163,9 +174,13 @@ export class SimulatedMicrosoft {
 	#delayMs = 0;
 	// Whether the token endpoint rejects the app's own credentials, as when its secret expired.
 	#isClientRejected = false;
+	// The certificate the tenants know for an app that authenticates with one, which a test may
+	// replace, as a tenant admin who replaced the app's certificate would.
+	#knownCertificate: X509Certificate | null;
 
 	constructor(app: SimulatedApp, tenants: readonly SimulatedTenant[]) {
 		this.#app = app;
+		this.#knownCertificate = 'certificate' in app.credential ? app.credential.certificate : null;
 		this.#tenants = new Map(tenants.map((tenant) => [tenant.id, tenant]));
 	}
 
@@ -179,6 +194,16 @@ export class SimulatedMicrosoft {
 
 	setClientRejected(isRejected: boolean): void {
 		this.#isClientRejected = isRejected;
+	}
+
+	// Tells whether the text was a certificate the tenants now know.
+	setClientCertificate(certificatePem: string): boolean {
+		try {
+			this.#knownCertificate = new X509Certificate(certificatePem);
+			return true;
+		} catch {
+			return false;
+		}
 	}
 
 	// How long the token endpoint and Graph take to answer, as a slow Microsoft would.
@@ -459,12 +484,37 @@ export class SimulatedMicrosoft {
 		]);
 	}
 
-	// The app's own credentials, unless a test made the token endpoint reject them.
-	#acceptsClient(client: MicrosoftClient): boolean {
+	// The app's own credentials, unless a test made the token endpoint reject them: its secret, or
+	// an assertion its certificate's key signed for the token endpoint of the tenant the request
+	// concerns, when the code or the refresh token names one, as Microsoft checks it.
+	#acceptsClient(client: ClientAuthentication): boolean {
+		if (this.#isClientRejected || client.clientId !== this.#app.clientId) return false;
+		const certificate = this.#knownCertificate;
+		if (certificate === null) {
+			return (
+				'secret' in this.#app.credential &&
+				'clientSecret' in client &&
+				client.clientSecret === this.#app.credential.secret
+			);
+		}
 		return (
-			!this.#isClientRejected &&
-			client.clientId === this.#app.clientId &&
-			client.clientSecret === this.#app.clientSecret
+			'clientAssertion' in client &&
+			isValidClientAssertion(client.clientAssertion, {
+				clientId: this.#app.clientId,
+				certificate,
+				isTokenEndpoint: (audience) => this.#isTokenEndpoint(audience)
+			})
+		);
+	}
+
+	// A token endpoint of a tenant the simulator plays, at its address, as Microsoft's
+	// `https://login.microsoftonline.com/{tenant}/oauth2/v2.0/token`: the simulator does not know
+	// which tenant's endpoint a request reached, as Microsoft would, since the adapter calls it in
+	// the bridge's process.
+	#isTokenEndpoint(audience: string): boolean {
+		const authority = this.#app.authorityUrl.replace(/\/+$/, '');
+		return [...this.#tenants.keys()].some(
+			(tenantId) => audience === `${authority}/${encodeURIComponent(tenantId)}/oauth2/v2.0/token`
 		);
 	}
 
