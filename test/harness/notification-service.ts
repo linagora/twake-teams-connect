@@ -11,11 +11,12 @@ import { TestMatrixUser } from './matrix-user.js';
 import { createDatabase } from './postgres.js';
 import {
 	findFreePort,
+	findLastOutput,
 	startServiceProcess,
 	type ServiceEnv,
 	type ServiceProcess
 } from './service-process.js';
-import { checkReadiness } from './stack.js';
+import { waitForServiceReady } from './stack.js';
 import {
 	HOST_FROM_CONTAINERS,
 	LISTEN_HOST_FOR_CONTAINERS,
@@ -23,13 +24,14 @@ import {
 	startSynapse,
 	type Synapse
 } from './synapse.js';
-import { waitUntil } from './wait.js';
 
 // The Twake Chat web client's origin in the tests, the only one the pairing route answers.
 export const TWAKE_CHAT_ORIGIN = 'https://chat.twake.test';
 
 // A service started apart took up to 20 seconds to turn ready on a loaded machine.
 export const SERVICE_START_WAIT = { timeoutMs: 60_000 };
+
+const SERVICE_STOP_MESSAGE = 'notification service stopping';
 
 const invalidEnvironmentLine = z.object({
 	level: z.literal('fatal'),
@@ -164,7 +166,21 @@ export function useNotificationServices(): () => NotificationServices {
 	});
 	afterEach(async () => {
 		const exitCodes = await Promise.all(running.map((service) => service.process.stop()));
-		expect(exitCodes.filter((code) => code !== 0)).toEqual([]);
+		// A service logs why it ends with another exit code than 0, as a step of its stop past the
+		// deadline, which only its lines, carrying ids alone, tell.
+		const ended = running.flatMap((service, index) =>
+			exitCodes[index] === 0
+				? []
+				: [
+						`Notification service ${index + 1}, ${service.process.describeExit()}:`,
+						...findLastOutput(service.process, SERVICE_STOP_MESSAGE)
+					]
+		);
+		if (ended.length > 0) {
+			throw new Error(
+				`A notification service stopped with an exit code other than 0\n${ended.join('\n')}`
+			);
+		}
 		const logGuard = services?.logGuard ?? new LogGuard();
 		expect(running.flatMap((service) => logGuard.findViolations(service.process))).toEqual([]);
 	});
@@ -200,11 +216,11 @@ export async function startReadyService(
 	overrides: ServiceEnv = {}
 ): Promise<RunningNotificationService> {
 	const service = await services.start({ HOMESERVER_URL: homeserver.url, ...overrides });
-	await waitUntil(
-		() => checkReadiness(service.httpUrl),
-		'the service to be ready',
-		SERVICE_START_WAIT
-	);
+	await waitForServiceReady(service.process, service.httpUrl, {
+		description: 'the service to be ready',
+		stopMessage: SERVICE_STOP_MESSAGE,
+		...SERVICE_START_WAIT
+	});
 	return service;
 }
 
