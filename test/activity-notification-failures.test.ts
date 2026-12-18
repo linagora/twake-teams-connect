@@ -51,6 +51,10 @@ const HELD_MAX_AGE_SECONDS = 2;
 const RESTART_RETRY_AFTER_SECONDS = 6;
 // What may part the clocks two processes stamp attempts by.
 const CROSS_PROCESS_SLACK_MS = 100;
+// Four activity notifications a second at most, under Graph's limit for the app in a tenant.
+const SEND_SPACING_MS = 250;
+// Enough activity notifications at once for a send closer than the spacing to show.
+const PACED_COUNT = 6;
 
 // What the service does when Microsoft refuses or fails an activity notification, and when a
 // pairing leads nowhere (#196): the simulator plays Graph's answers, and Matrix clients the Teams
@@ -255,6 +259,35 @@ describe('activity notification failures', () => {
 		expect((resent?.at ?? 0) - (throttled?.at ?? 0)).toBeGreaterThanOrEqual(
 			RESTART_RETRY_AFTER_SECONDS * 1_000 - CROSS_PROCESS_SLACK_MS
 		);
+	});
+
+	// Graph serves the app five activity notifications a second in a tenant, whoever the Teams
+	// colleague, and throttles one that keeps above about 83 percent of that over a longer window
+	// (Microsoft Graph service-specific throttling limits, updated 2026-11-19, read 2026-12-17).
+	it('sends at most four activity notifications a second, to Teams colleagues taken together', async () => {
+		const service = await startService();
+		const { logGuard } = services();
+		const first = await registerColleague(homeserver(), logGuard);
+		const second = await registerColleague(homeserver(), logGuard);
+		const firstPushkey = await pairSession(service, first.session, first.teamsUserId, logGuard);
+		const secondPushkey = await pairSession(service, second.session, second.teamsUserId, logGuard);
+
+		for (let index = 0; index < PACED_COUNT; index += 1) {
+			const pushkey = index % 2 === 0 ? firstPushkey : secondPushkey;
+			await postPush(service, makeMessagePush(pushkey, makeNewMessage(logGuard)));
+		}
+
+		await waitUntil(
+			async () =>
+				(await fetchActivityNotificationCount(service.metricsUrl, 'sent')) === PACED_COUNT,
+			'every activity notification to be sent'
+		);
+		const attempts = await service.simulator.listAttempts();
+		expect(new Set(attempts.map(({ teamsUserId }) => teamsUserId)).size).toBe(2);
+		const times = attempts.map(({ at }) => at);
+		const gaps = times.slice(1).map((at, index) => at - (times[index] ?? at));
+		expect(gaps).toHaveLength(PACED_COUNT - 1);
+		expect(gaps.filter((gap) => gap < SEND_SPACING_MS - CLOCK_SLACK_MS)).toEqual([]);
 	});
 
 	// Graph refuses an activity notification with 403 to a Teams user for whom the Teams app is not
