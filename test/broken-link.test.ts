@@ -18,6 +18,7 @@ import type { TimelineMessage } from './harness/matrix-user.js';
 import {
 	addTeamsUser,
 	joinPortalRoom,
+	linkGuestWithSubscription,
 	startChat,
 	waitForContents
 } from './harness/portal-rooms.js';
@@ -216,12 +217,14 @@ describe('a broken link', () => {
 	});
 
 	it('ends at unlink without asking Microsoft for an access, and leaves its subscription to expire', async () => {
-		const { guest, teamsUser, chat } = await startChat(stack(), 'kim', 'Lena');
-		await stack().simulator.postMessage(chat.id, teamsUser.id, '<p>before</p>');
-		const room = await joinPortalRoom(guest);
-		await waitForContents(guest, room, 1);
+		const guest = await linkGuestWithSubscription(stack(), 'kim');
 		const linkId = await fetchLinkId(stack().databaseUrl, guest.teamsUserId);
+		// Revoked before the chat comes, so that the inbox's first read of the link breaks it: a pass
+		// that had read the link would still hold its access token, which Graph takes until it
+		// expires, and would read the chat's next messages with it.
 		await stack().simulator.revokeRefreshTokens(guest.teamsUserId);
+		const teamsUser = await addTeamsUser(stack(), 'Lena');
+		const chat = await stack().simulator.createChat('oneOnOne', [teamsUser.id, guest.teamsUserId]);
 		await stack().simulator.postMessage(chat.id, teamsUser.id, '<p>meanwhile</p>');
 		await waitForBotMessage(stack(), guest.user, guest.roomId, LINK_BROKEN_NOTICE);
 
