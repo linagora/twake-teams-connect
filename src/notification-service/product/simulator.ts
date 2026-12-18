@@ -163,8 +163,9 @@ export class SimulatedMicrosoftForTeamsApp {
 
 	// The Teams colleagues' activity feeds, as the simulator plays an override: a notification of a
 	// chain the Teams colleague holds already overrides that one (userTeamwork:
-	// sendActivityNotification, updated 2025-11-08, read 2026-12-17), and takes its place, since how
-	// Teams shows an override, Microsoft does not say.
+	// sendActivityNotification, updated 2025-11-08, read 2026-12-17), and takes its place, as it did
+	// in Teams on the web (docs/research/2026-12-18-chain-id-run.md): how Teams shows an override,
+	// Microsoft does not say.
 	listActivityFeed(): readonly ReceivedActivityNotification[] {
 		const feed: ReceivedActivityNotification[] = [];
 		for (const received of this.#activityNotifications) {
