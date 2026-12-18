@@ -1,7 +1,11 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import type { ErrorReport, FakeSentry } from './harness/fake-sentry.js';
+import {
+	CREDENTIALS_REJECTED_TYPE,
+	findSecretsInReports,
+	waitForRejection
+} from './harness/alerts.js';
 import {
 	askBot,
 	hideIssuedTokens,
@@ -18,12 +22,9 @@ import {
 } from './harness/portal-rooms.js';
 import { fetchLinkId } from './harness/postgres.js';
 import { getSentry, useStack, type Stack } from './harness/stack.js';
-import { waitForValue } from './harness/wait.js';
 
 // Time for a report to reach Sentry, had the bridge sent one.
 const SETTLING_MS = 3_000;
-
-const REJECTED_TYPE = 'BridgeCredentialsRejectedError';
 
 describe('the alerts', () => {
 	const stack = useStack({ internalUsers: ['ada', 'ben', 'cleo'], sentry: true });
@@ -52,9 +53,9 @@ describe('the alerts', () => {
 		const report = await waitForRejection(getSentry(stack()), (tags) => tags['linkId'] === linkId);
 		await stack().simulator.setClientRejected(false);
 
-		expect(report.type).toBe(REJECTED_TYPE);
+		expect(report.type).toBe(CREDENTIALS_REJECTED_TYPE);
 		expect(await askBot(stack(), guest.user, guest.roomId, 'status')).toContain(': active');
-		expectNoSecretIn(stack(), await listReportLines(stack()));
+		expect(await findSecretsInReports(stack())).toEqual([]);
 	});
 
 	it("raise one when a sign-in meets Microsoft's rejection of the bridge's own credentials, whose page asks to come back later", async () => {
@@ -69,10 +70,10 @@ describe('the alerts', () => {
 			(tags) => tags['tenantId'] === home.id && tags['linkId'] === undefined
 		);
 
-		expect(report.type).toBe(REJECTED_TYPE);
+		expect(report.type).toBe(CREDENTIALS_REJECTED_TYPE);
 		expect(page.status).toBe(500);
 		expect(page.html).toMatch(/Rouvrez l’adresse de connexion dans quelques minutes/);
-		expectNoSecretIn(stack(), await listReportLines(stack()));
+		expect(await findSecretsInReports(stack())).toEqual([]);
 	});
 });
 
@@ -87,28 +88,4 @@ async function startBridgedChat(
 	await running.simulator.postMessage(started.chat.id, started.teamsUser.id, '<p>before</p>');
 	await waitForContents(started.guest, await joinPortalRoom(started.guest), 1);
 	return started;
-}
-
-// The report of the rejection whose ids match: other links' refreshes may meet it meanwhile.
-function waitForRejection(
-	sentry: FakeSentry,
-	matches: (tags: ErrorReport['tags']) => boolean
-): Promise<ErrorReport> {
-	return waitForValue(
-		async () =>
-			sentry
-				.listErrorReports()
-				.find((report) => report.type === REJECTED_TYPE && matches(report.tags)) ?? null,
-		'the alert'
-	);
-}
-
-// Every line Sentry got, once the tokens the simulator issued so far joined the canaries.
-async function listReportLines(running: Stack): Promise<string[]> {
-	await hideIssuedTokens(running);
-	return getSentry(running).envelopes.flatMap((envelope) => envelope.split('\n'));
-}
-
-function expectNoSecretIn(running: Stack, reportLines: readonly string[]): void {
-	expect(running.logGuard.findViolations({ stdout: [], stderr: reportLines })).toEqual([]);
 }
