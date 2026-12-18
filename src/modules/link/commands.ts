@@ -1,12 +1,12 @@
-import { and, eq, inArray, isNull, type SQL } from 'drizzle-orm';
+import { and, eq, isNull } from 'drizzle-orm';
 
 import type { AfterCommit } from '../../homeserver/transactions.js';
 import type { DatabaseTransaction } from '../../infra/db.js';
 import type { Notice } from '../../notices.js';
 import type { EndedSubscription } from '../subscription/calls.js';
 import { subscriptions } from '../subscription/schema.js';
-import { fetchEndedSubscriptions } from '../subscription/subscriptions.js';
 import { findTenantByName, type Allowlist } from './allowlist.js';
+import { endLinks } from './ends.js';
 import { links } from './schema.js';
 import { saveSignInUrl } from './sign-in-urls.js';
 
@@ -15,11 +15,6 @@ export interface LinkCommandsDeps {
 	// Where browsers reach the bridge.
 	readonly publicUrl: string;
 	readonly deleteEndedSubscriptions: (ended: readonly EndedSubscription[]) => Promise<void>;
-}
-
-interface EndedLinks {
-	readonly tenantIds: readonly string[];
-	readonly subscriptions: readonly EndedSubscription[];
 }
 
 // The bridge bot's commands about links. Each runs in the transaction that applies the message,
@@ -81,14 +76,14 @@ export function makeLinkCommands(deps: LinkCommandsDeps): LinkCommands {
 					? eq(links.matrixUserId, userId)
 					: and(eq(links.matrixUserId, userId), eq(links.tenantId, tenant.id))
 			);
-			if (ended.tenantIds.length === 0) return { kind: 'noLink', tenant: tenant?.name ?? null };
+			if (ended.links.length === 0) return { kind: 'noLink', tenant: tenant?.name ?? null };
 			if (ended.subscriptions.length > 0) {
 				afterCommit(() => deps.deleteEndedSubscriptions(ended.subscriptions));
 			}
 			return {
 				kind: 'unlinked',
-				tenants: ended.tenantIds.map(
-					(tenantId) => deps.allowlist.findTenant(tenantId)?.name ?? tenantId
+				tenants: ended.links.map(
+					({ tenantId }) => deps.allowlist.findTenant(tenantId)?.name ?? tenantId
 				)
 			};
 		},
@@ -106,25 +101,6 @@ export function makeLinkCommands(deps: LinkCommandsDeps): LinkCommands {
 			return { kind: 'signInUrls', urls };
 		}
 	};
-}
-
-// Locks the links first, as the subscription manager does before it stores a link's new refresh
-// token or subscription: the ended subscriptions then come with the latest of both. A broken link's
-// refresh token no longer serves to delete its subscription, which expires at Graph.
-async function endLinks(tx: DatabaseTransaction, condition: SQL | undefined): Promise<EndedLinks> {
-	const ended = await tx.select().from(links).where(condition).for('update');
-	if (ended.length === 0) return { tenantIds: [], subscriptions: [] };
-	const endedSubscriptions = await fetchEndedSubscriptions(
-		tx,
-		ended.filter((link) => link.brokenAt === null)
-	);
-	await tx.delete(links).where(
-		inArray(
-			links.id,
-			ended.map((link) => link.id)
-		)
-	);
-	return { tenantIds: ended.map((link) => link.tenantId), subscriptions: endedSubscriptions };
 }
 
 // A broken link counts as none: its user signs in again through a new sign-in URL.
