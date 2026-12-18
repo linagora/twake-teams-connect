@@ -51,6 +51,9 @@ const noticeSchema = z.discriminatedUnion('kind', [
 		)
 	}),
 	z.object({ kind: z.literal('unlinked'), tenants: z.array(z.string()) }),
+	// At the bridge's start, in the direct chat where the bridge bot confirmed them, the links the
+	// allowlist no longer allows ended: their tenants, null for one the bridge no longer declares.
+	z.object({ kind: z.literal('linksEndedByAllowlist'), tenants: z.array(z.string().nullable()) }),
 	z.object({ kind: z.literal('noLink'), tenant: z.string().nullable() }),
 	z.object({ kind: z.literal('unknownTenant'), tenants: z.array(z.string()) }),
 	z.object({
@@ -171,6 +174,8 @@ export function renderNotice(notice: Notice | ContentNotice): string {
 			].join('\n');
 		case 'unlinked':
 			return `${notice.tenants.length > 1 ? 'Liaisons supprimées' : 'Liaison supprimée'} : ${notice.tenants.join(', ')}.`;
+		case 'linksEndedByAllowlist':
+			return renderLinksEndedByAllowlist(notice.tenants);
 		case 'noLink':
 			return notice.tenant === null
 				? 'Vous n’avez aucune liaison.'
@@ -250,6 +255,29 @@ export function renderNotice(notice: Notice | ContentNotice): string {
 		case 'ghostInviteDeclined':
 			return 'Une personne de Microsoft Teams ne peut pas être invitée : pour lui écrire, envoyez ici chat <email>.';
 	}
+}
+
+// The links the allowlist no longer allows, by their tenants, in the order of their names: those
+// the bridge no longer declares have no name to give, and are counted together last, as "Contoso
+// et un tenant retiré de la passerelle".
+function renderLinksEndedByAllowlist(tenants: readonly (string | null)[]): string {
+	const named = [...new Set(tenants.filter((tenant) => tenant !== null))].sort((one, other) =>
+		one.localeCompare(other, 'fr')
+	);
+	const removed = tenants.filter((tenant) => tenant === null).length;
+	const removedLabel =
+		removed === 1
+			? 'un tenant retiré de la passerelle'
+			: `${removed} tenants retirés de la passerelle`;
+	const list = new Intl.ListFormat('fr', { type: 'conjunction' }).format(
+		removed === 0 ? named : [...named, removedLabel]
+	);
+	const several = tenants.length > 1;
+	return [
+		`La liste d’autorisation de la passerelle ne permet plus ${several ? 'vos liaisons' : 'votre liaison'} avec ${list} :`,
+		`${several ? 'elles ont pris fin' : 'elle a pris fin'}, et la passerelle n’agit plus dans Teams en votre nom ${several ? 'dans ces tenants' : 'dans ce tenant'}.`,
+		'Si c’est une erreur, demandez à l’administrateur de la passerelle.'
+	].join(' ');
 }
 
 // The names between French quotation marks, in the order given: « a », « b » et « c ».

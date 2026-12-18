@@ -89,8 +89,9 @@ export interface Stack {
 	startExtraBridge(overrides: ServiceEnv): Promise<RunningBridge>;
 	// Stops the stack's bridge as a SIGTERM does, and gives its exit code.
 	stopBridge(): Promise<number | null>;
-	// Starts the stopped bridge again, on its ports, with what its simulator held as it stopped.
-	startBridgeAgain(): Promise<void>;
+	// Starts the stopped bridge again, on its ports, with what its simulator held as it stopped, and
+	// the settings given over the stack's, as a bridge admin who changed its allowlist does.
+	startBridgeAgain(overrides?: ServiceEnv): Promise<void>;
 	findLogViolations(): string[];
 	stop(): Promise<void>;
 }
@@ -200,9 +201,9 @@ export async function startStack(options: StackOptions = {}): Promise<Stack> {
 				await findBridgePorts(await findFreePort())
 			),
 		stopBridge: () => bridge.process.stop(),
-		startBridgeAgain: async () => {
+		startBridgeAgain: async (overrides = {}) => {
 			if (bridge.process.exitCode === null) throw new Error('The bridge has not stopped');
-			bridge = startTracked({}, bridge.ports);
+			bridge = startTracked(overrides, bridge.ports);
 			await waitForReady(bridge);
 		},
 		findLogViolations: () => bridges.flatMap((running) => logGuard.findViolations(running.process)),

@@ -1411,3 +1411,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: agent (autonomous run of Lot 7, ticket #237), after the review of #237's change
 - Why: spec #234 asks for "the step that failed and why", and a mistyped organization would otherwise leave Secrets behind; the organization's values are others' too, the control plane's operators', whose change made meanwhile must not be lost.
 - Scope: Lot 7, #237.
+
+## 2026-12-18, [Product] The links the allowlist no longer allows end when the bridge starts, with one notice per direct chat
+
+- Decision: when the bridge starts, before it takes any request, it ends each link whose internal user the allowlist no longer names, or whose tenant their entry no longer names, as `unlink` does, and deletes their subscriptions at Graph before it is ready. The bridge bot posts one notice in each direct chat where it confirmed such links, naming their tenants in the order of their names, the tenants the bridge no longer declares counted last as "un tenant retiré de la passerelle": "La liste d’autorisation de la passerelle ne permet plus votre liaison avec … : elle a pris fin, et la passerelle n’agit plus dans Teams en votre nom dans ce tenant. Si c’est une erreur, demandez à l’administrateur de la passerelle.", in the plural for several. The portal rooms stay as they are.
+- Decided by: agent (autonomous run of Lot 7, ticket #238), after the review of its change; spec #234 asks that the bridge end these links at its start and tell the internal user
+- Why: the bridge reads its allowlist only when it starts, and the platform starts it again at each change; ending them before any request keeps a removed internal user from acting through the bridge for a moment more. Deleting the subscriptions before the bridge is ready keeps a bridge the platform stops right after, as it does to delete one, from leaving them at Graph. A tenant the bridge no longer declares has no name left to give. The portal rooms that follow the links are #17's other criteria.
+- Scope: Lot 7, #238, #17.

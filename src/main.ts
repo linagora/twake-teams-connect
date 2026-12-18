@@ -26,12 +26,13 @@ import { makeFileUrlHandler } from './modules/file-urls/handlers.js';
 import { makeFileUrlPurge } from './modules/file-urls/purge.js';
 import { makeNotificationUrls, registerNotificationRoutes } from './modules/inbox/endpoint.js';
 import { makeInboxWorker } from './modules/inbox/worker.js';
+import { endLinksTheAllowlistNoLongerAllows } from './modules/link/allowlist-ends.js';
 import { makeAllowlist } from './modules/link/allowlist.js';
 import { makeLinkBreakingAdapter } from './modules/link/breaking-adapter.js';
 import { makeLinkCommands } from './modules/link/commands.js';
 import { fetchLinkCounts } from './modules/link/counts.js';
 import { makeRedirectUri, registerSignInRoutes } from './modules/link/sign-in.js';
-import { deleteEndedSubscriptions } from './modules/subscription/calls.js';
+import { deleteEndedSubscriptions, type EndedSubscription } from './modules/subscription/calls.js';
 import { makeSendQueueHandler } from './modules/send-queue/handlers.js';
 import {
 	countWaitingMessages,
@@ -86,6 +87,8 @@ async function start(config: Config, logger: Logger): Promise<void> {
 	};
 	const adapter = makeLinkBreakingAdapter(product.adapter, { database, logger, linkNotices });
 	const subscriptionCalls = { adapter, secretBox, logger, metrics, linkNotices };
+	const deleteEnded = (ended: readonly EndedSubscription[]): Promise<void> =>
+		deleteEndedSubscriptions(subscriptionCalls, ended);
 	const subscriptionManager = makeSubscriptionManager({
 		...subscriptionCalls,
 		database,
@@ -211,7 +214,7 @@ async function start(config: Config, logger: Logger): Promise<void> {
 				linkCommands: makeLinkCommands({
 					allowlist,
 					publicUrl: config.publicUrl,
-					deleteEndedSubscriptions: (ended) => deleteEndedSubscriptions(subscriptionCalls, ended)
+					deleteEndedSubscriptions: deleteEnded
 				})
 			}),
 			makeSendQueueHandler(logger),
@@ -252,6 +255,12 @@ async function start(config: Config, logger: Logger): Promise<void> {
 	// shutdown: a SIGTERM while it waits for the send queue's lock would end it without one.
 	await settleInterruptedSends(sendQueueDeps);
 	await requestCatchUpsAfterLongStop({ database, logger });
+	await endLinksTheAllowlistNoLongerAllows({
+		database,
+		allowlist,
+		logger,
+		deleteEndedSubscriptions: deleteEnded
+	});
 	await app.listen({ host: config.httpHost, port: config.httpPort });
 	relay.start();
 	subscriptionManager.start();
