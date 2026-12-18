@@ -35,6 +35,7 @@
 - Teams for Mac and Teams on mobile: the maintainer looked at Teams on the web alone.
 - Whether Teams showed a banner or a toast for each notification, and whether the second notification made its item unread again.
 - A Teams colleague the tenant deleted, rather than an object id no tenant holds: that run needs a test account deleted, an admin action.
+- The same day's [run in Teams for Android and Teams for Mac](2026-12-18-teams-mobile-and-mac-run.md) looked at those two apps and at how they tell of each notification.
 
 ## 5. For the notification service
 
