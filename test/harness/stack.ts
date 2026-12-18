@@ -150,7 +150,9 @@ export async function startStack(options: StackOptions = {}): Promise<Stack> {
 		return running;
 	};
 	const waitForReady = (running: RunningBridge): Promise<void> =>
-		waitUntil(() => isReady(running.httpUrl), 'the bridge to be ready', { timeoutMs: 60_000 });
+		waitUntil(() => checkReadiness(running.httpUrl), 'the bridge to be ready', {
+			timeoutMs: 60_000
+		});
 	let bridge = startTracked({}, await findBridgePorts(httpPort));
 	await waitForReady(bridge);
 	const botUserId = `@${BOT_LOCALPART}:${SERVER_NAME}`;
@@ -212,12 +214,12 @@ export async function startStack(options: StackOptions = {}): Promise<Stack> {
 			await synapse.remove();
 			if (exitCodes.some((code) => code !== 0)) {
 				const lines = bridges.flatMap((running, index) => [
-					`Bridge ${index + 1}, exit code ${String(exitCodes[index])}:`,
+					`Bridge ${index + 1}, ${running.process.describeExit()}:`,
 					...findLinesAroundStop(running.process.stdout),
 					...running.process.stderr.slice(-STDERR_LINES)
 				]);
 				throw new Error(
-					`A bridge stopped with an exit code other than 0: ${exitCodes.join(', ')}\n${lines.join('\n')}`
+					`A bridge stopped with an exit code other than 0: ${exitCodes.map(String).join(', ')}\n${lines.join('\n')}`
 				);
 			}
 		}
@@ -282,6 +284,15 @@ export async function putTransaction(
 
 export async function isReady(httpUrl: string): Promise<boolean> {
 	return (await fetchStatus(`${httpUrl}/health/ready`)) === 200;
+}
+
+// Whether the service is ready, for a wait at its start: its readiness answer, which names the
+// checks that fail, or a request it does not answer, becomes the error that a wait that times out
+// gives as its cause.
+export async function checkReadiness(httpUrl: string): Promise<boolean> {
+	const response = await fetch(`${httpUrl}/health/ready`);
+	if (response.status === 200) return true;
+	throw new Error(`Not ready, answering ${response.status}: ${await response.text()}`);
 }
 
 export async function isLive(httpUrl: string): Promise<boolean> {

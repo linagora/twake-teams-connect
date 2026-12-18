@@ -15,6 +15,9 @@ export interface ServiceProcess {
 	readonly stdout: readonly string[];
 	readonly stderr: readonly string[];
 	readonly exitCode: number | null;
+	// How the process ended, for a failure's message: its exit code, or the signal that ended it
+	// and whether the harness sent it, as stop does with SIGKILL once STOP_TIMEOUT_MS has passed.
+	describeExit(): string;
 	waitForExit(): Promise<number | null>;
 	stop(): Promise<number | null>;
 }
@@ -94,17 +97,27 @@ function startFromSources(args: readonly string[], env: ServiceEnv): ServiceProc
 	const closed = new Promise<number | null>((resolve) => {
 		child.on('close', (code) => resolve(code));
 	});
+	const sentSignals = new Set<NodeJS.Signals>();
+	const send = (signal: NodeJS.Signals): void => {
+		if (child.kill(signal)) sentSignals.add(signal);
+	};
 	return {
 		stdout,
 		stderr,
 		get exitCode() {
 			return child.exitCode;
 		},
+		describeExit: () => {
+			const signal = child.signalCode;
+			if (signal === null) return `exit code ${String(child.exitCode)}`;
+			const sender = sentSignals.has(signal) ? 'the harness sent' : 'the harness did not send';
+			return `exit code null, signal ${signal}, which ${sender}`;
+		},
 		waitForExit: () => closed,
 		stop: async () => {
 			if (child.exitCode !== null) return child.exitCode;
-			child.kill('SIGTERM');
-			const timeout = setTimeout(() => child.kill('SIGKILL'), STOP_TIMEOUT_MS);
+			send('SIGTERM');
+			const timeout = setTimeout(() => send('SIGKILL'), STOP_TIMEOUT_MS);
 			const code = await closed;
 			clearTimeout(timeout);
 			return code;
