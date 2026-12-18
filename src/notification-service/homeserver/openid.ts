@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { findServerName } from '../../infra/matrix-ids.js';
 import type { Homeserver } from '../config.js';
 
 // Long enough for a homeserver under load, short enough that the tab's request does not hang.
@@ -37,10 +38,4 @@ export async function fetchOpenIdTokenOwner(
 	const matrixUserId = answer.data.sub;
 	if (findServerName(matrixUserId) !== homeserver.name) return { ok: false, failure: 'REFUSED' };
 	return { ok: true, matrixUserId };
-}
-
-// The server name of a Matrix user id, after the first colon, or null for what is not one.
-function findServerName(userId: string): string | null {
-	const colon = userId.indexOf(':');
-	return userId.startsWith('@') && colon > 1 ? userId.slice(colon + 1) : null;
 }
