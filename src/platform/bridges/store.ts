@@ -22,6 +22,10 @@ export function makeBridgeId(): string {
 	return randomBytes(6).toString('hex');
 }
 
+export function isBridgeId(text: string): boolean {
+	return /^[0-9a-f]{12}$/.test(text);
+}
+
 // Saves a new bridge, `creating`, or nothing when its organization has a bridge already.
 export async function saveBridge(
 	database: DatabaseHandle,

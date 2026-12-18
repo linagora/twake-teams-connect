@@ -6,7 +6,7 @@ import postgres from 'postgres';
 
 import { makeToken } from './bridge-process.js';
 import type { FakeWorkplace } from './fake-workplace.js';
-import { LogGuard, parseLogLines } from './log-guard.js';
+import { LogGuard, parseLogLines, type LogLine } from './log-guard.js';
 import { createDatabase, dumpDatabase } from './postgres.js';
 import {
 	findFreePort,
@@ -36,6 +36,8 @@ export const PLATFORM_ACTOR = 'platform@example.test';
 export interface RunningPlatform {
 	// The internal listener, where the admin API and the organizations' homeservers reach it.
 	readonly internalUrl: string;
+	// The public listener, where browsers and Graph reach the bridges.
+	readonly publicUrl: string;
 	readonly adminToken: string;
 	// Its secrets and the bridges' are canaries: a log line holding one fails the test.
 	readonly logGuard: LogGuard;
@@ -61,6 +63,8 @@ export interface RunningPlatform {
 	findBridgeStarts(bridgeId: string): readonly BridgeStart[];
 	// Each end of the bridge's process so far, as the platform's log tells it.
 	findBridgeEnds(bridgeId: string): readonly BridgeEnd[];
+	// The bridge's log lines, or the platform's about the bridge, with this message.
+	findBridgeLogLines(bridgeId: string, message: string): readonly LogLine[];
 	// Stops the platform, then starts it again with the same settings and database.
 	restart(): Promise<void>;
 	// Stops the platform, and gives each exit that was not 0, with its last lines.
@@ -96,6 +100,9 @@ export async function startPlatform(
 ): Promise<RunningPlatform> {
 	const internalPort = await findFreePort();
 	const internalUrl = `http://127.0.0.1:${internalPort}`;
+	let publicPort = await findFreePort();
+	while (publicPort === internalPort) publicPort = await findFreePort();
+	const publicUrl = `http://127.0.0.1:${publicPort}`;
 	const logGuard = new LogGuard();
 	const adminToken = logGuard.addCanary(makeToken());
 	const databaseUrl = await createDatabase(postgresAdminUrl);
@@ -103,12 +110,12 @@ export async function startPlatform(
 		DATABASE_URL: databaseUrl,
 		HTTP_HOST: LISTEN_HOST_FOR_CONTAINERS,
 		INTERNAL_PORT: String(internalPort),
+		PUBLIC_PORT: String(publicPort),
 		LOG_LEVEL: 'debug',
 		PLATFORM_ADMIN_TOKEN: adminToken,
 		PLATFORM_SECRET_KEY: logGuard.addCanary(randomBytes(32).toString('base64')),
-		// The internal listener serves the bridges' public paths as well, where the test's browser and
-		// the simulator's notifications reach them.
-		PLATFORM_PUBLIC_URL: internalUrl,
+		// The test's browser and the simulator's notifications reach the bridges there.
+		PLATFORM_PUBLIC_URL: publicUrl,
 		PLATFORM_INTERNAL_URL: `http://${HOST_FROM_CONTAINERS}:${internalPort}`,
 		PLATFORM_BRIDGE_COMMAND: JSON.stringify(BRIDGE_COMMAND),
 		PLATFORM_BRIDGE_READY_TIMEOUT_SECONDS: '180',
@@ -157,6 +164,7 @@ export async function startPlatform(
 	await start();
 	return {
 		internalUrl,
+		publicUrl,
 		adminToken,
 		logGuard,
 		callApi: async (method, path, body, headers = { authorization: `Bearer ${adminToken}` }) => {
@@ -198,6 +206,7 @@ export async function startPlatform(
 				exitCode: line['exitCode'],
 				signal: line['signal']
 			})),
+		findBridgeLogLines: findBridgeLines,
 		restart: async () => {
 			const failures = await stopLast();
 			if (failures.length > 0)
