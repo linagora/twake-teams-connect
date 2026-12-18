@@ -15,7 +15,7 @@ import {
 	type ServiceEnv,
 	type ServiceProcess
 } from './service-process.js';
-import { isReady } from './stack.js';
+import { checkReadiness } from './stack.js';
 import {
 	HOST_FROM_CONTAINERS,
 	LISTEN_HOST_FOR_CONTAINERS,
@@ -200,7 +200,11 @@ export async function startReadyService(
 	overrides: ServiceEnv = {}
 ): Promise<RunningNotificationService> {
 	const service = await services.start({ HOMESERVER_URL: homeserver.url, ...overrides });
-	await waitUntil(() => isReady(service.httpUrl), 'the service to be ready', SERVICE_START_WAIT);
+	await waitUntil(
+		() => checkReadiness(service.httpUrl),
+		'the service to be ready',
+		SERVICE_START_WAIT
+	);
 	return service;
 }
 
