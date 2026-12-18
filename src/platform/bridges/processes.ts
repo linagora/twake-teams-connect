@@ -6,6 +6,7 @@ import { createInterface } from 'node:readline';
 import { setTimeout as sleep } from 'node:timers/promises';
 
 import type { Logger } from '../../infra/logger.js';
+import { makeBridgeLocks } from './locks.js';
 
 const READINESS_POLL_MS = 500;
 const READINESS_REQUEST_TIMEOUT_MS = 3_000;
@@ -45,23 +46,30 @@ export interface BridgeProcessesDeps {
 
 export function makeBridgeProcesses(deps: BridgeProcessesDeps): BridgeProcesses {
 	const running = new Map<string, BridgeProcess>();
+	// Two starts of a bridge at once would each stop the same process, and the platform would lose
+	// one of the two they spawn.
+	const starts = makeBridgeLocks();
 	return {
-		start: async (bridgeId, settings) => {
-			await running.get(bridgeId)?.stop();
-			const ports = await findFreePorts();
-			const [executable, ...args] = deps.command;
-			if (executable === undefined) throw new Error('No command runs a bridge');
-			const child = spawn(executable, args, {
-				env: { PATH: process.env['PATH'] ?? '', ...settings(ports) },
-				stdio: ['ignore', 'pipe', 'pipe']
-			});
-			const bridge = makeBridgeProcess(bridgeId, child, ports, deps.logger, () => {
-				if (running.get(bridgeId) === bridge) running.delete(bridgeId);
-			});
-			running.set(bridgeId, bridge);
-			deps.logger.info({ bridge: bridgeId, httpPort: ports.http }, 'bridge process started');
-			return bridge;
-		},
+		start: (bridgeId, settings) =>
+			starts.run(bridgeId, async () => {
+				await running.get(bridgeId)?.stop();
+				const ports = await findFreePorts();
+				const [executable, ...args] = deps.command;
+				if (executable === undefined) throw new Error('No command runs a bridge');
+				const child = spawn(executable, args, {
+					env: { PATH: process.env['PATH'] ?? '', ...settings(ports) },
+					stdio: ['ignore', 'pipe', 'pipe']
+				});
+				const bridge = makeBridgeProcess(bridgeId, child, ports, deps.logger, () => {
+					if (running.get(bridgeId) === bridge) running.delete(bridgeId);
+				});
+				running.set(bridgeId, bridge);
+				deps.logger.info(
+					{ bridge: bridgeId, httpPort: ports.http, simulatorPort: ports.simulator },
+					'bridge process started'
+				);
+				return bridge;
+			}),
 		find: (bridgeId) => running.get(bridgeId) ?? null,
 		stopAll: async () => {
 			await Promise.all([...running.values()].map((bridge) => bridge.stop()));

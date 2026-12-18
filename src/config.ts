@@ -92,7 +92,7 @@ export const tenantsSchema = z
 		error: 'Two tenants with the same name'
 	});
 
-const allowlistSchema = z
+export const allowlistSchema = z
 	.array(
 		z.object({
 			matrixUserId: z.string().regex(/^@[^:\s]+:\S+$/, 'Not a Matrix user id'),
@@ -114,11 +114,8 @@ const directorySchema = z
 		ALLOWLIST: setting(jsonSetting(allowlistSchema))
 	})
 	.transform(({ TENANTS, ALLOWLIST }, context) => {
-		const tenants = listTenants(TENANTS);
 		const allowlist = ALLOWLIST.map((entry, index) => {
-			const tenantIds = entry.tenants.map(
-				(name) => tenants.find((tenant) => normalizeName(tenant.name) === normalizeName(name))?.id
-			);
+			const tenantIds = entry.tenants.map((name) => findDeclaredTenant(TENANTS, name)?.id);
 			if (tenantIds.includes(undefined)) {
 				context.addIssue({
 					code: 'custom',
@@ -134,6 +131,33 @@ const directorySchema = z
 		});
 		return { tenants: { home: TENANTS.home, partners: TENANTS.partners }, allowlist };
 	});
+
+// A problem the bridge would stop at in its ALLOWLIST, and where it is in the setting.
+export interface AllowlistIssue {
+	readonly path: readonly PropertyKey[];
+	readonly message: string;
+}
+
+// The problems the bridge would stop at in this allowlist, with tenants it takes, checked as it
+// checks ALLOWLIST at its start: the platform refuses an allowlist a bridge would refuse.
+export function computeAllowlistIssues(tenants: Tenants, allowlist: unknown): AllowlistIssue[] {
+	const parsed = directorySchema.safeParse({
+		TENANTS: JSON.stringify(tenants),
+		ALLOWLIST: JSON.stringify(allowlist)
+	});
+	if (parsed.success) return [];
+	return parsed.error.issues.flatMap(({ path: [setting, ...path], message }) =>
+		setting === 'ALLOWLIST' ? [{ path, message }] : []
+	);
+}
+
+// The declared tenant a name stands for, as an allowlist entry or a command names it.
+export function findDeclaredTenant(tenants: Tenants, name: string): Tenant | null {
+	return (
+		listTenants(tenants).find((tenant) => normalizeName(tenant.name) === normalizeName(name)) ??
+		null
+	);
+}
 
 // Twake Chat as every service of the repository reaches it: the sponsor's homeserver, the server
 // name in its users' ids, and its web client.

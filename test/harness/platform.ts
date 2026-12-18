@@ -6,12 +6,14 @@ import postgres from 'postgres';
 
 import { makeToken } from './bridge-process.js';
 import type { FakeWorkplace } from './fake-workplace.js';
-import { LogGuard } from './log-guard.js';
+import { LogGuard, parseLogLines } from './log-guard.js';
 import { createDatabase, dumpDatabase } from './postgres.js';
 import {
 	findFreePort,
 	runCommand,
+	runCommandToItsEnd,
 	startServiceProcess,
+	type EndedCommand,
 	type ServiceEnv,
 	type ServiceProcess
 } from './service-process.js';
@@ -46,12 +48,19 @@ export interface RunningPlatform {
 	): Promise<ApiAnswer>;
 	// Runs the platform's command line against it, and gives what it printed.
 	runCli(args: readonly string[]): Promise<string>;
+	// Runs the platform's command line against it, and gives how it ended, failures included.
+	runCliToItsEnd(args: readonly string[]): Promise<EndedCommand>;
 	// Writes a JSON file the command line reads, as the tenants.
 	writeJsonFile(name: string, value: unknown): Promise<string>;
 	databaseExists(name: string): Promise<boolean>;
 	dumpDatabase(): Promise<string>;
 	// The violations of every process of the platform the test started, restarts included.
 	findLogViolations(): readonly string[];
+	// Each start of the bridge's process so far, the last one last, restarts of the platform
+	// included.
+	findBridgeStarts(bridgeId: string): readonly BridgeStart[];
+	// Each end of the bridge's process so far, as the platform's log tells it.
+	findBridgeEnds(bridgeId: string): readonly BridgeEnd[];
 	// Stops the platform, then starts it again with the same settings and database.
 	restart(): Promise<void>;
 	// Stops the platform, and gives each exit that was not 0, with its last lines.
@@ -63,9 +72,27 @@ export interface ApiAnswer {
 	readonly body: unknown;
 }
 
+// A bridge's process, as the platform's log tells its start: the loopback ports it listens on.
+export interface BridgeStart {
+	readonly httpPort: number;
+	readonly simulatorPort: number;
+}
+
+// How a bridge's process ended: a stop as a SIGTERM asks ends it with 0 and no signal.
+export interface BridgeEnd {
+	readonly exitCode: unknown;
+	readonly signal: unknown;
+}
+
+export interface PlatformOptions {
+	// More BRIDGE_ settings, which every bridge of the platform gets.
+	readonly bridgeSettings?: ServiceEnv;
+}
+
 export async function startPlatform(
 	postgresAdminUrl: string,
-	workplace: FakeWorkplace
+	workplace: FakeWorkplace,
+	options: PlatformOptions = {}
 ): Promise<RunningPlatform> {
 	const internalPort = await findFreePort();
 	const internalUrl = `http://127.0.0.1:${internalPort}`;
@@ -79,7 +106,9 @@ export async function startPlatform(
 		LOG_LEVEL: 'debug',
 		PLATFORM_ADMIN_TOKEN: adminToken,
 		PLATFORM_SECRET_KEY: logGuard.addCanary(randomBytes(32).toString('base64')),
-		PLATFORM_PUBLIC_URL: 'http://127.0.0.1:9',
+		// The internal listener serves the bridges' public paths as well, where the test's browser and
+		// the simulator's notifications reach them.
+		PLATFORM_PUBLIC_URL: internalUrl,
 		PLATFORM_INTERNAL_URL: `http://${HOST_FROM_CONTAINERS}:${internalPort}`,
 		PLATFORM_BRIDGE_COMMAND: JSON.stringify(BRIDGE_COMMAND),
 		PLATFORM_BRIDGE_READY_TIMEOUT_SECONDS: '180',
@@ -93,7 +122,8 @@ export async function startPlatform(
 		BRIDGE_TEAMS_ADAPTER: 'simulator',
 		BRIDGE_MICROSOFT_CLIENT_ID: randomUUID(),
 		BRIDGE_MICROSOFT_CLIENT_SECRET: logGuard.addCanary(makeToken()),
-		BRIDGE_LOG_LEVEL: 'debug'
+		BRIDGE_LOG_LEVEL: 'debug',
+		...options.bridgeSettings
 	};
 	logGuard.addCanary(workplace.serviceAccountToken);
 	const processes: ServiceProcess[] = [];
@@ -119,6 +149,11 @@ export async function startPlatform(
 			? []
 			: [`${platform.describeExit()}:\n${platform.stdout.slice(-20).join('\n')}`];
 	};
+	const findBridgeLines = (bridgeId: string, message: string) =>
+		processes
+			.flatMap((platform) => parseLogLines(platform))
+			.filter((line) => line['msg'] === message && line['bridge'] === bridgeId);
+	const cliEnv = { PLATFORM_URL: internalUrl, PLATFORM_ADMIN_TOKEN: adminToken };
 	await start();
 	return {
 		internalUrl,
@@ -136,11 +171,8 @@ export async function startPlatform(
 			const text = await answer.text();
 			return { status: answer.status, body: text === '' ? null : (JSON.parse(text) as unknown) };
 		},
-		runCli: (args) =>
-			runCommand('src/platform/cli.ts', args, {
-				PLATFORM_URL: internalUrl,
-				PLATFORM_ADMIN_TOKEN: adminToken
-			}),
+		runCli: (args) => runCommand('src/platform/cli.ts', args, cliEnv),
+		runCliToItsEnd: (args) => runCommandToItsEnd('src/platform/cli.ts', args, cliEnv),
 		writeJsonFile: async (name, value) => {
 			const path = join(tmpdir(), `${name}-${makeToken().slice(0, 8)}.json`);
 			await writeFile(path, JSON.stringify(value));
@@ -156,6 +188,16 @@ export async function startPlatform(
 		},
 		dumpDatabase: () => dumpDatabase(databaseUrl),
 		findLogViolations: () => processes.flatMap((platform) => logGuard.findViolations(platform)),
+		findBridgeStarts: (bridgeId) =>
+			findBridgeLines(bridgeId, 'bridge process started').map((line) => ({
+				httpPort: Number(line['httpPort']),
+				simulatorPort: Number(line['simulatorPort'])
+			})),
+		findBridgeEnds: (bridgeId) =>
+			findBridgeLines(bridgeId, 'bridge process ended').map((line) => ({
+				exitCode: line['exitCode'],
+				signal: line['signal']
+			})),
 		restart: async () => {
 			const failures = await stopLast();
 			if (failures.length > 0)

@@ -1,4 +1,4 @@
-import type { FastifyError, FastifyInstance } from 'fastify';
+import type { FastifyError, FastifyInstance, FastifyReply } from 'fastify';
 import { z } from 'zod';
 
 import { httpUrl, tenantsSchema } from '../config.js';
@@ -6,6 +6,11 @@ import { isSameSecret } from '../infra/crypto.js';
 import { reportError } from '../infra/errors.js';
 import { createBridge, type BridgeRunnerDeps } from './bridges/creation.js';
 import { findBridge, listBridges, type BridgeRow } from './bridges/store.js';
+import {
+	changeTenantsOrAllowlist,
+	toChangeIssue,
+	type TenantsOrAllowlist
+} from './bridges/tenants-and-allowlist.js';
 import { kubernetesName } from './config.js';
 
 // The admin API, on the internal listener alone, for the platform admins and their command line,
@@ -29,8 +34,8 @@ const bridgeRequestSchema = z.object({
 	tenants: tenantsSchema
 });
 
-// What the API tells of a bridge: never its secrets.
-export interface BridgeView {
+// What the API tells of each bridge in its list: never its secrets.
+export interface BridgeSummary {
 	readonly id: string;
 	readonly organizationId: string;
 	readonly serverName: string;
@@ -42,8 +47,14 @@ export interface BridgeView {
 	readonly createdAt: string;
 }
 
+// What the API tells of one bridge: its tenants and allowlist too, in the bridge's formats.
+export interface BridgeView extends BridgeSummary {
+	readonly tenants: unknown;
+	readonly allowlist: unknown;
+}
+
 export function registerAdminApi(app: FastifyInstance, deps: BridgeRunnerDeps): void {
-	const toBridgeView = (bridge: BridgeRow): BridgeView => ({
+	const toBridgeSummary = (bridge: BridgeRow): BridgeSummary => ({
 		id: bridge.id,
 		organizationId: bridge.organizationId,
 		serverName: bridge.serverName,
@@ -54,6 +65,39 @@ export function registerAdminApi(app: FastifyInstance, deps: BridgeRunnerDeps): 
 		running: deps.processes.find(bridge.id)?.isRunning() ?? false,
 		createdAt: new Date(bridge.createdAt).toISOString()
 	});
+	const toBridgeView = (bridge: BridgeRow): BridgeView => ({
+		...toBridgeSummary(bridge),
+		tenants: bridge.tenants,
+		allowlist: bridge.allowlist
+	});
+	// A step that failed, and why, as the platform's own errors tell it.
+	const sendFailure = (
+		reply: FastifyReply,
+		step: string,
+		reason: string,
+		bridge: BridgeRow
+	): FastifyReply =>
+		reply.code(502).send({ error: 'failed', step, reason, bridge: toBridgeView(bridge) });
+	// A change of a bridge's tenants or allowlist answers once its process runs with them.
+	const changeOf = async (
+		reply: FastifyReply,
+		bridgeId: string,
+		change: TenantsOrAllowlist
+	): Promise<FastifyReply> => {
+		const result = await changeTenantsOrAllowlist(deps, bridgeId, change);
+		switch (result.kind) {
+			case 'changed':
+				return reply.send(toBridgeView(result.bridge));
+			case 'not found':
+				return reply.code(404).send({ error: 'not found' });
+			case 'not running':
+				return reply.code(409).send({ error: 'not running', bridge: toBridgeView(result.bridge) });
+			case 'invalid':
+				return reply.code(400).send({ error: 'invalid', issues: result.issues });
+			case 'failed':
+				return sendFailure(reply, 'restart', result.reason, result.bridge);
+		}
+	};
 	// A scope of its own keeps its token check and its error handler off the probes and the
 	// bridges' paths.
 	void app.register(
@@ -76,13 +120,9 @@ export function registerAdminApi(app: FastifyInstance, deps: BridgeRunnerDeps): 
 			api.post('/bridges', async (request, reply) => {
 				const parsed = bridgeRequestSchema.safeParse(request.body);
 				if (!parsed.success) {
-					return reply.code(400).send({
-						error: 'invalid',
-						issues: parsed.error.issues.map((issue) => ({
-							path: issue.path.join('.'),
-							message: issue.message
-						}))
-					});
+					return reply
+						.code(400)
+						.send({ error: 'invalid', issues: parsed.error.issues.map(toChangeIssue) });
 				}
 				const result = await createBridge(deps, parsed.data);
 				switch (result.kind) {
@@ -91,23 +131,24 @@ export function registerAdminApi(app: FastifyInstance, deps: BridgeRunnerDeps): 
 					case 'exists':
 						return reply.code(409).send({ error: 'exists', bridge: toBridgeView(result.bridge) });
 					case 'failed':
-						return reply.code(502).send({
-							error: 'failed',
-							step: result.step,
-							reason: result.reason,
-							bridge: toBridgeView(result.bridge)
-						});
+						return sendFailure(reply, result.step, result.reason, result.bridge);
 				}
 			});
 			api.get('/bridges', async (_request, reply) => {
 				const bridges = await listBridges(deps.database);
-				return reply.send({ bridges: bridges.map(toBridgeView) });
+				return reply.send({ bridges: bridges.map(toBridgeSummary) });
 			});
 			api.get<{ Params: { id: string } }>('/bridges/:id', async (request, reply) => {
 				const bridge = await findBridge(deps.database, request.params.id);
 				if (bridge === null) return reply.code(404).send({ error: 'not found' });
 				return reply.send(toBridgeView(bridge));
 			});
+			api.put<{ Params: { id: string } }>('/bridges/:id/tenants', (request, reply) =>
+				changeOf(reply, request.params.id, { kind: 'tenants', tenants: request.body })
+			);
+			api.put<{ Params: { id: string } }>('/bridges/:id/allowlist', (request, reply) =>
+				changeOf(reply, request.params.id, { kind: 'allowlist', allowlist: request.body })
+			);
 		},
 		{ prefix: API_PREFIX }
 	);

@@ -10,6 +10,7 @@ import {
 	type OrganizationRegistrar
 } from '../organizations/registrar.js';
 import { ensureBridgeDatabase } from './databases.js';
+import type { BridgeLocks } from './locks.js';
 import type { BridgeProcess, BridgeProcesses } from './processes.js';
 import { renderBridgeRegistrations } from './registrations.js';
 import {
@@ -20,6 +21,7 @@ import {
 } from './secrets.js';
 import { makeBridgeSettings, makeBridgeUrl } from './settings.js';
 import {
+	findBridge,
 	findOrganizationBridge,
 	makeBridgeId,
 	saveBridge,
@@ -47,6 +49,7 @@ export interface BridgeRunnerDeps {
 	readonly database: DatabaseHandle;
 	readonly secretBox: SecretBox;
 	readonly processes: BridgeProcesses;
+	readonly locks: BridgeLocks;
 	readonly registrar: OrganizationRegistrar;
 	readonly logger: Logger;
 }
@@ -59,13 +62,24 @@ class BridgeNotReadyError extends Error {
 // Creates the bridge of an organization: records it with secrets of its own, creates its database
 // and role, registers it on the organization's Synapse, then starts it and waits until it is
 // ready. Each step can run again, so that a creation run again for a bridge still `creating`
-// resumes it, with the request it is given; a bridge already `running` stays as it is.
+// resumes it, with the request it is given; a bridge already `running` stays as it is. The steps
+// run after the bridge's other work, as a creation of the same bridge asked meanwhile.
 export async function createBridge(
 	deps: BridgeRunnerDeps,
 	request: BridgeRequest
 ): Promise<CreationResult> {
-	const bridge = await ensureOrganizationBridge(deps, request);
-	if (bridge.state === 'running') return { kind: 'exists', bridge };
+	const ensured = await ensureOrganizationBridge(deps, request);
+	return deps.locks.run(ensured.id, async () => {
+		const bridge = (await findBridge(deps.database, ensured.id)) ?? ensured;
+		if (bridge.state !== 'creating') return { kind: 'exists', bridge };
+		return runCreationSteps(deps, bridge);
+	});
+}
+
+async function runCreationSteps(
+	deps: BridgeRunnerDeps,
+	bridge: BridgeRow
+): Promise<CreationResult> {
 	const ids = { bridge: bridge.id, organization: bridge.organizationId };
 	const secrets = openSecrets(deps, bridge);
 	let step: CreationStep = 'database';
@@ -111,24 +125,42 @@ export async function createBridge(
 	return { kind: 'created', bridge: { ...bridge, state: 'running', failedStep: null } };
 }
 
-// Starts a bridge the platform already created, as when the platform starts.
-export async function startBridge(
+// What a start of a bridge the platform created needs, made before its process stops: its secrets,
+// open, and its database's address, once its database and role are there.
+export interface BridgeStartPrerequisites {
+	readonly secrets: BridgeSecrets;
+	readonly databaseUrl: string;
+}
+
+export async function ensureBridgeStartPrerequisites(
 	deps: BridgeRunnerDeps,
 	bridge: BridgeRow
-): Promise<BridgeProcess> {
+): Promise<BridgeStartPrerequisites> {
 	const secrets = openSecrets(deps, bridge);
 	const databaseUrl = await ensureBridgeDatabase(
 		deps.config.databaseAdminUrl,
 		bridge.id,
 		secrets.databasePassword
 	);
+	return { secrets, databaseUrl };
+}
+
+// Starts a bridge the platform already created, as when the platform starts, in place of its
+// process if it has one.
+export async function startBridge(
+	deps: BridgeRunnerDeps,
+	bridge: BridgeRow,
+	prerequisites?: BridgeStartPrerequisites
+): Promise<BridgeProcess> {
+	const { secrets, databaseUrl } =
+		prerequisites ?? (await ensureBridgeStartPrerequisites(deps, bridge));
 	return startBridgeProcess(deps, bridge, secrets, databaseUrl);
 }
 
 // What a failure says to the platform admin: the messages of the platform's own errors, which name
 // a call and a status, Postgres's code, or else the kind of error, never a message of another's,
 // which may carry a name or a value.
-function describeFailure(error: unknown): string {
+export function describeFailure(error: unknown): string {
 	if (
 		error instanceof KubernetesError ||
 		error instanceof ControlPlaneError ||

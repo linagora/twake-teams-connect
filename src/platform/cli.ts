@@ -3,6 +3,7 @@ import { request as httpRequest, type IncomingMessage } from 'node:http';
 import { request as httpsRequest } from 'node:https';
 import { parseArgs } from 'node:util';
 
+import { readField } from '../infra/errors.js';
 import { API_PREFIX } from './api.js';
 
 // The platform's command line, for the platform admins: `node dist/platform/cli.js` in the image,
@@ -11,10 +12,30 @@ import { API_PREFIX } from './api.js';
 // ends with 0 on success, 1 otherwise.
 const USAGE = [
 	'usage: platform bridges list',
+	'       platform bridges show <bridge id>',
 	'       platform bridges create --organization <id> --server-name <name>',
 	'                               --homeserver-url <url> --twake-chat-url <url>',
-	'                               --tenants <file of the tenants, as the bridge reads TENANTS>'
+	'                               --tenants <file of the tenants, as the bridge reads TENANTS>',
+	'       platform bridges set-tenants <bridge id> --tenants <file, as the bridge reads TENANTS>',
+	'       platform bridges set-allowlist <bridge id> --allowlist <file, as the bridge reads ALLOWLIST>'
 ].join('\n');
+
+// The commands that set one of a bridge's settings from a JSON file, by the option that names it.
+const SETTING_COMMANDS = new Map([
+	['set-tenants', 'tenants'],
+	['set-allowlist', 'allowlist']
+]);
+
+interface ApiRequest {
+	readonly method: string;
+	readonly path: string;
+	readonly body?: unknown;
+}
+
+// A command line the usage does not describe, or a file it names that is not JSON.
+class CommandLineError extends Error {
+	override readonly name = 'CommandLineError';
+}
 
 async function run(args: readonly string[]): Promise<number> {
 	const url = process.env['PLATFORM_URL'];
@@ -23,56 +44,103 @@ async function run(args: readonly string[]): Promise<number> {
 		process.stderr.write('PLATFORM_URL and PLATFORM_ADMIN_TOKEN are needed\n');
 		return 1;
 	}
-	const [group, command, ...rest] = args;
-	if (group === 'bridges' && command === 'list') {
-		return callApi(url, token, 'GET', '/bridges');
+	let request: ApiRequest;
+	try {
+		request = await readRequest(args);
+	} catch (error: unknown) {
+		if (!(error instanceof CommandLineError)) throw error;
+		process.stderr.write(`${error.message === '' ? '' : `${error.message}\n`}${USAGE}\n`);
+		return 1;
 	}
-	if (group === 'bridges' && command === 'create') {
-		const { values } = parseArgs({
-			args: [...rest],
-			options: {
-				organization: { type: 'string' },
-				'server-name': { type: 'string' },
-				'homeserver-url': { type: 'string' },
-				'twake-chat-url': { type: 'string' },
-				tenants: { type: 'string' }
-			},
-			strict: true
-		});
-		if (values.tenants === undefined) {
-			process.stderr.write(`${USAGE}\n`);
-			return 1;
-		}
-		return callApi(url, token, 'POST', '/bridges', {
-			organizationId: values.organization,
-			serverName: values['server-name'],
-			homeserverUrl: values['homeserver-url'],
-			twakeChatUrl: values['twake-chat-url'],
-			tenants: JSON.parse(await readFile(values.tenants, 'utf8')) as unknown
-		});
-	}
-	process.stderr.write(`${USAGE}\n`);
-	return 1;
+	return callApi(url, token, request);
 }
 
-// A creation answers once its bridge is ready, which may take minutes: the request waits without
-// a timeout of its own, where fetch gives up on an answer after five.
-async function callApi(
-	url: string,
-	token: string,
-	method: string,
-	path: string,
-	body?: unknown
-): Promise<number> {
-	const target = new URL(`${url.replace(/\/+$/, '')}${API_PREFIX}${path}`);
-	const payload = body === undefined ? undefined : JSON.stringify(body);
+async function readRequest(args: readonly string[]): Promise<ApiRequest> {
+	const [group, command, ...rest] = args;
+	if (group !== 'bridges') throw new CommandLineError('');
+	if (command === 'list') return { method: 'GET', path: '/bridges' };
+	if (command === 'create') {
+		const values = readOptions(rest, [
+			'organization',
+			'server-name',
+			'homeserver-url',
+			'twake-chat-url',
+			'tenants'
+		]);
+		const tenants = values.get('tenants');
+		if (tenants === undefined) throw new CommandLineError('');
+		return {
+			method: 'POST',
+			path: '/bridges',
+			body: {
+				organizationId: values.get('organization'),
+				serverName: values.get('server-name'),
+				homeserverUrl: values.get('homeserver-url'),
+				twakeChatUrl: values.get('twake-chat-url'),
+				tenants: await readJsonFile(tenants)
+			}
+		};
+	}
+	const [bridgeId, ...options] = rest;
+	// An option in place of the bridge's id means the id was forgotten.
+	if (bridgeId === undefined || bridgeId.startsWith('-')) throw new CommandLineError('');
+	const bridgePath = `/bridges/${encodeURIComponent(bridgeId)}`;
+	if (command === 'show') return { method: 'GET', path: bridgePath };
+	const settingName = SETTING_COMMANDS.get(command ?? '');
+	if (settingName === undefined) throw new CommandLineError('');
+	const file = readOptions(options, [settingName]).get(settingName);
+	if (file === undefined) throw new CommandLineError('');
+	return { method: 'PUT', path: `${bridgePath}/${settingName}`, body: await readJsonFile(file) };
+}
+
+// The options given among the names, each with a value.
+function readOptions(args: readonly string[], names: readonly string[]): Map<string, string> {
+	try {
+		const { values } = parseArgs({
+			args: [...args],
+			options: Object.fromEntries(names.map((name) => [name, { type: 'string' as const }])),
+			strict: true
+		});
+		return new Map(
+			Object.entries(values).flatMap(([name, value]) =>
+				typeof value === 'string' ? [[name, value]] : []
+			)
+		);
+	} catch (error: unknown) {
+		// parseArgs says what it did not take, from the admin's own command line.
+		if (String(readField(error, 'code')).startsWith('ERR_PARSE_ARGS')) {
+			throw new CommandLineError(error instanceof Error ? error.message : '');
+		}
+		throw error;
+	}
+}
+
+async function readJsonFile(file: string): Promise<unknown> {
+	let text: string;
+	try {
+		text = await readFile(file, 'utf8');
+	} catch (error: unknown) {
+		throw new CommandLineError(`Cannot read ${file}: ${String(readField(error, 'code'))}`);
+	}
+	try {
+		return JSON.parse(text) as unknown;
+	} catch {
+		throw new CommandLineError(`${file} is not JSON`);
+	}
+}
+
+// A creation or a change answers once its bridge is ready, which may take minutes: the request
+// waits without a timeout of its own, where fetch gives up on an answer after five.
+async function callApi(url: string, token: string, request: ApiRequest): Promise<number> {
+	const target = new URL(`${url.replace(/\/+$/, '')}${API_PREFIX}${request.path}`);
+	const payload = request.body === undefined ? undefined : JSON.stringify(request.body);
 	try {
 		const answer = await new Promise<IncomingMessage>((resolve, reject) => {
 			const send = target.protocol === 'https:' ? httpsRequest : httpRequest;
 			const sent = send(
 				target,
 				{
-					method,
+					method: request.method,
 					headers: {
 						authorization: `Bearer ${token}`,
 						...(payload === undefined ? {} : { 'content-type': 'application/json' })
