@@ -1418,3 +1418,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: agent (autonomous run of Lot 7, ticket #238), after the review of its change; spec #234 asks that the bridge end these links at its start and tell the internal user
 - Why: the bridge reads its allowlist only when it starts, and the platform starts it again at each change; ending them before any request keeps a removed internal user from acting through the bridge for a moment more. Deleting the subscriptions before the bridge is ready keeps a bridge the platform stops right after, as it does to delete one, from leaving them at Graph. A tenant the bridge no longer declares has no name left to give. The portal rooms that follow the links are #17's other criteria.
 - Scope: Lot 7, #238, #17.
+
+## 2026-12-18, [Product] The Twake Chat tab's changes cover Teams on mobile
+
+- Decision: the Twake Chat client's changes for the Twake Chat tab apply in Teams on mobile too, as in Teams on the web and in Teams for Mac, and the request to the Twake Chat team says so. Spec #188 left Teams on iOS and Android out of its scope, since Microsoft writes that an app's activity notifications show there only for an app on its allow list ([facts of 2026-12-15](research/2026-12-15-teams-tab-facts.md), section 3).
+- Decided by: the maintainer on 2026-12-18 ("Ajouter Android à la demande"), as the agent proposed after the run in Teams for Android and Teams for Mac
+- Why: in that run, Teams for Android showed each activity notification of the dev platform's Teams app, a custom app the tenant uploaded, as an Android notification and in its activity feed, and a tap opened the Twake Chat tab on a sign-in page, although the dev platform's client lets no one frame it ([run of 2026-12-18](research/2026-12-18-teams-mobile-and-mac-run.md)). A Teams colleague who reads them on the phone lands in the tab there. No run has tried Teams for iOS.
+- Scope: Lot 6, #199, #200, #201.
