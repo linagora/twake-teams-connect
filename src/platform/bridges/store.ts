@@ -96,3 +96,18 @@ export async function saveBridgeState(
 		.set({ state, failedStep, updatedAt: new Date() })
 		.where(eq(bridges.id, id));
 }
+
+// Saves a running bridge's tenants and allowlist, in the bridge's formats, or nothing when it no
+// longer runs.
+export async function saveTenantsAndAllowlist(
+	database: DatabaseHandle,
+	id: string,
+	{ tenants, allowlist }: { readonly tenants: unknown; readonly allowlist: unknown }
+): Promise<BridgeRow | null> {
+	const [saved] = await database.db
+		.update(bridges)
+		.set({ tenants, allowlist, updatedAt: new Date() })
+		.where(and(eq(bridges.id, id), eq(bridges.state, 'running')))
+		.returning();
+	return saved ?? null;
+}

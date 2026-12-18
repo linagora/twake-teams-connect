@@ -9,8 +9,9 @@ import { installShutdown } from '../infra/lifecycle.js';
 import { makeLogger, PLATFORM_SERVICE_NAME, type Logger } from '../infra/logger.js';
 import { registerAdminApi } from './api.js';
 import { startBridge, type BridgeRunnerDeps } from './bridges/creation.js';
+import { makeBridgeLocks } from './bridges/locks.js';
 import { makeBridgeProcesses } from './bridges/processes.js';
-import { listBridgesIn } from './bridges/store.js';
+import { findBridge, listBridgesIn } from './bridges/store.js';
 import { loadPlatformConfig, type PlatformConfig } from './config.js';
 import { makeControlPlaneApi } from './organizations/control-plane.js';
 import { makeSecretsApi } from './organizations/kubernetes.js';
@@ -35,6 +36,7 @@ async function start(config: PlatformConfig, logger: Logger): Promise<void> {
 		database,
 		secretBox: makeSecretBox(config.secretKey),
 		processes,
+		locks: makeBridgeLocks(),
 		registrar: makeOrganizationRegistrar({
 			secrets: makeSecretsApi(config.kubernetes),
 			controlPlane: makeControlPlaneApi(config.controlPlane)
@@ -55,11 +57,18 @@ async function start(config: PlatformConfig, logger: Logger): Promise<void> {
 	registerBridgeProxy(internal, processes);
 	await internal.listen({ host: config.httpHost, port: config.internalPort });
 
-	// The bridges it runs start again with the platform, each on its own.
-	for (const bridge of await listBridgesIn(database, 'running')) {
-		startBridge(deps, bridge).catch((error: unknown) => {
-			logger.error({ bridge: bridge.id, error: summarizeError(error) }, 'bridge failed to start');
-		});
+	// The bridges it runs start again with the platform, each on its own, with the settings saved
+	// last: a change saved since the list was read started its bridge already.
+	for (const { id } of await listBridgesIn(database, 'running')) {
+		deps.locks
+			.run(id, async () => {
+				if (processes.find(id)?.isRunning() === true) return;
+				const bridge = await findBridge(database, id);
+				if (bridge?.state === 'running') await startBridge(deps, bridge);
+			})
+			.catch((error: unknown) => {
+				logger.error({ bridge: id, error: summarizeError(error) }, 'bridge failed to start');
+			});
 	}
 
 	installShutdown({

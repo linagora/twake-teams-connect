@@ -35,10 +35,26 @@ export async function runCommand(
 	args: readonly string[],
 	env: ServiceEnv
 ): Promise<string> {
+	const ended = await runCommandToItsEnd(entryPoint, args, env);
+	if (ended.exitCode !== 0) throw new Error(`${entryPoint} failed:\n${ended.stderr.join('\n')}`);
+	return ended.stdout;
+}
+
+// How a command of the repository ended, and what it printed, whether it succeeded or not.
+export interface EndedCommand {
+	readonly exitCode: number | null;
+	readonly stdout: string;
+	readonly stderr: readonly string[];
+}
+
+export async function runCommandToItsEnd(
+	entryPoint: string,
+	args: readonly string[],
+	env: ServiceEnv
+): Promise<EndedCommand> {
 	const command = startFromSources([entryPoint, ...args], env);
 	const exitCode = await command.waitForExit();
-	if (exitCode !== 0) throw new Error(`${entryPoint} failed:\n${command.stderr.join('\n')}`);
-	return `${command.stdout.join('\n')}\n`;
+	return { exitCode, stdout: `${command.stdout.join('\n')}\n`, stderr: command.stderr };
 }
 
 // What a command of the repository wrote when its output is a file rather than text, such as the

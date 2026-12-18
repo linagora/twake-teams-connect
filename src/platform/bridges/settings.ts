@@ -46,6 +46,9 @@ export function makeBridgeSettings(
 		HTTP_HOST: '127.0.0.1',
 		HTTP_PORT: String(ports.http),
 		METRICS_PORT: String(ports.metrics),
-		SIMULATOR_PORT: String(ports.simulator)
+		// A bridge plays Teams with the simulator in the platform's tests alone, whose browser reaches
+		// its pages on loopback.
+		SIMULATOR_PORT: String(ports.simulator),
+		SIMULATOR_PUBLIC_URL: `http://127.0.0.1:${ports.simulator}`
 	};
 }
