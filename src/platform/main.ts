@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { makeSecretBox } from '../infra/crypto.js';
 import { connectDatabase, migrateUnderLock, type MigrationHistory } from '../infra/db.js';
 import { summarizeError } from '../infra/errors.js';
-import { makeHttpServer, makeReadinessCheck } from '../infra/http.js';
+import { makeHttpServer, makeReadinessCheck, makeServer } from '../infra/http.js';
 import { installShutdown } from '../infra/lifecycle.js';
 import { makeLogger, PLATFORM_SERVICE_NAME, type Logger } from '../infra/logger.js';
 import { registerAdminApi } from './api.js';
@@ -16,7 +16,7 @@ import { loadPlatformConfig, type PlatformConfig } from './config.js';
 import { makeControlPlaneApi } from './organizations/control-plane.js';
 import { makeSecretsApi } from './organizations/kubernetes.js';
 import { makeOrganizationRegistrar } from './organizations/registrar.js';
-import { registerBridgeProxy } from './proxy.js';
+import { registerBridgeProxy, registerPublicRoutes } from './proxy.js';
 
 const READINESS_TIMEOUT_MS = 3_000;
 const SENTRY_FLUSH_TIMEOUT_MS = 2_000;
@@ -56,6 +56,10 @@ async function start(config: PlatformConfig, logger: Logger): Promise<void> {
 	registerAdminApi(internal, deps);
 	registerBridgeProxy(internal, processes);
 	await internal.listen({ host: config.httpHost, port: config.internalPort });
+	// Browsers and Graph reach it apart from the internal listener: no probe answers there either.
+	const publicServer = makeServer();
+	registerPublicRoutes(publicServer, processes, logger);
+	await publicServer.listen({ host: config.httpHost, port: config.publicPort });
 
 	// The bridges it runs start again with the platform, each on its own, with the settings saved
 	// last: a change saved since the list was read started its bridge already.
@@ -80,7 +84,12 @@ async function start(config: PlatformConfig, logger: Logger): Promise<void> {
 		},
 		steps: [
 			{ name: 'bridges', run: () => processes.stopAll() },
-			{ name: 'http', run: async () => await internal.close() },
+			{
+				name: 'http',
+				run: async () => {
+					await Promise.all([internal.close(), publicServer.close()]);
+				}
+			},
 			{ name: 'database', run: () => database.close() },
 			{
 				name: 'sentry',
@@ -90,7 +99,10 @@ async function start(config: PlatformConfig, logger: Logger): Promise<void> {
 			}
 		]
 	});
-	logger.info({ internalPort: config.internalPort }, 'platform started');
+	logger.info(
+		{ internalPort: config.internalPort, publicPort: config.publicPort },
+		'platform started'
+	);
 }
 
 const loaded = loadPlatformConfig(process.env);

@@ -5,10 +5,15 @@ import { afterAll, afterEach, beforeAll, describe, expect, inject, it } from 'vi
 
 import { makeToken } from './harness/bridge-process.js';
 import { startFakeWorkplace, type FakeWorkplace } from './harness/fake-workplace.js';
-import { askBot, hideIssuedTokens, linkAccount, waitForBotMessage } from './harness/linking.js';
-import { makePlatformBridge, type PlatformBridge } from './harness/platform-bridge.js';
+import { askBot, hideIssuedTokens, waitForBotMessage } from './harness/linking.js';
+import {
+	CHART_VERSION,
+	createPlatformBridge,
+	linkGuest,
+	type PlatformBridge
+} from './harness/platform-bridge.js';
 import { startPlatform, type ApiAnswer, type RunningPlatform } from './harness/platform.js';
-import type { InternalUser } from './harness/stack.js';
+import type { LinkedGuest } from './harness/subscriptions.js';
 import {
 	SERVER_NAME,
 	startOrganizationSynapse,
@@ -17,16 +22,14 @@ import {
 import {
 	makeTestTeams,
 	toAllowlistSetting,
-	type AllowlistedUser,
-	type TestTenant
+	toTenantSetting,
+	type AllowlistedUser
 } from './harness/teams.js';
 import { waitForValue } from './harness/wait.js';
 
 const ORGANIZATION = 'org-directory';
 // An organization the control plane deploys no Twake Chat for, whose bridge stays `creating`.
 const UNDEPLOYED_ORGANIZATION = 'org-undeployed';
-const CHART_VERSION = '0.8.26';
-const TWAKE_CHAT_URL = 'https://chat.example.org';
 // Spec #234: a change of the allowlist or the tenants applies within a minute.
 const CHANGE_DEADLINE_MS = 60_000;
 const RESTART_TIMEOUT_MS = 180_000;
@@ -39,28 +42,17 @@ const [anaEntry, benEntry, cleoUser] = teams.allowlist as [
 ];
 // An entry that names the partner tenant alone.
 const cleoEntry = { ...cleoUser, tenants: [teams.partner] };
-const toTenantSetting = (tenant: TestTenant, name = tenant.name, id = tenant.id): object => ({
-	id,
-	name,
-	emailDomains: [tenant.emailDomain]
-});
 const TENANTS = { home: toTenantSetting(teams.home), partners: [toTenantSetting(teams.partner)] };
 const RENAMED_PARTNER = 'Fabrikam SA';
 // The home tenant declared again under its name with another id, as after a mistyped id.
-const HOME_AGAIN = toTenantSetting(teams.home, teams.home.name, randomUUID());
-
-interface LinkedUser {
-	readonly user: InternalUser;
-	readonly teamsUserId: string;
-	readonly roomId: string;
-}
+const HOME_AGAIN = toTenantSetting(teams.home, randomUUID());
 
 describe("a bridge's tenants and allowlist on the platform", () => {
 	let synapse: OrganizationSynapse;
 	let workplace: FakeWorkplace;
 	let platform: RunningPlatform;
 	let bridge: PlatformBridge;
-	let ana: LinkedUser | null = null;
+	let ana: LinkedGuest | null = null;
 
 	const put = (setting: 'tenants' | 'allowlist', value: unknown) =>
 		platform.callApi('PUT', `/bridges/${bridge.id}/${setting}`, value);
@@ -73,17 +65,11 @@ describe("a bridge's tenants and allowlist on the platform", () => {
 		expect(answered.status).toBe(200);
 		return answered.body;
 	};
-	// Links the entry's guest account in the partner tenant, which the internal user adds to Teams
-	// first.
-	const linkPartnerGuest = async (entry: AllowlistedUser): Promise<LinkedUser> => {
-		const user = await bridge.registerInternalUser(entry);
-		const teamsUserId = await bridge.simulator.addUser(teams.partner.id, entry.email, 'Guest');
-		const roomId = await linkAccount(bridge, user, teams.partner.name);
-		return { user, teamsUserId, roomId };
-	};
+	const linkPartnerGuest = (entry: AllowlistedUser): Promise<LinkedGuest> =>
+		linkGuest(platform, bridge, entry, teams.partner);
 	const fetchSubscriptions = async (teamsUserId: string) =>
 		(await bridge.simulator.listSubscriptions()).filter(({ userId }) => userId === teamsUserId);
-	const linkedAna = (): LinkedUser => {
+	const linkedAna = (): LinkedGuest => {
 		if (ana === null) throw new Error('Ana did not link');
 		return ana;
 	};
@@ -99,15 +85,7 @@ describe("a bridge's tenants and allowlist on the platform", () => {
 				BRIDGE_SIMULATOR_STATE_FILE: join(tmpdir(), `simulator-${makeToken().slice(0, 8)}.json`)
 			}
 		});
-		const created = await platform.callApi('POST', '/bridges', {
-			organizationId: ORGANIZATION,
-			serverName: SERVER_NAME,
-			homeserverUrl: synapse.url,
-			twakeChatUrl: TWAKE_CHAT_URL,
-			tenants: TENANTS
-		});
-		expect(created.status).toBe(201);
-		bridge = makePlatformBridge(platform, synapse, (created.body as { id: string }).id);
+		bridge = await createPlatformBridge(platform, ORGANIZATION, synapse, teams);
 	}, 300_000);
 
 	afterEach(async () => {
@@ -136,7 +114,7 @@ describe("a bridge's tenants and allowlist on the platform", () => {
 			organizationId: UNDEPLOYED_ORGANIZATION,
 			serverName: SERVER_NAME,
 			homeserverUrl: synapse.url,
-			twakeChatUrl: TWAKE_CHAT_URL,
+			twakeChatUrl: teams.twakeChatUrl,
 			tenants: TENANTS
 		});
 		const creatingId = (undeployed.body as { bridge: { id: string } }).bridge.id;
@@ -144,7 +122,7 @@ describe("a bridge's tenants and allowlist on the platform", () => {
 		const answers = [
 			await put('tenants', {
 				...TENANTS,
-				partners: [toTenantSetting(teams.partner, teams.partner.name, teams.home.id)]
+				partners: [toTenantSetting(teams.partner, teams.home.id)]
 			}),
 			await put('allowlist', undeclared),
 			await put('allowlist', [
@@ -248,7 +226,7 @@ describe("a bridge's tenants and allowlist on the platform", () => {
 			const linked = linkedAna();
 			const file = await platform.writeJsonFile('tenants', {
 				home: HOME_AGAIN,
-				partners: [toTenantSetting(teams.partner, RENAMED_PARTNER)]
+				partners: [{ ...toTenantSetting(teams.partner), name: RENAMED_PARTNER }]
 			});
 
 			const changed = await change(() =>

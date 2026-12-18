@@ -1,11 +1,15 @@
-import type { LinkingBridge } from './linking.js';
+import { linkAccount, type LinkingBridge } from './linking.js';
 import { TestMatrixUser } from './matrix-user.js';
 import type { RunningPlatform } from './platform.js';
 import { SimulatorControl } from './simulator.js';
 import type { InternalUser } from './stack.js';
+import type { LinkedGuest } from './subscriptions.js';
 import { SERVER_NAME, type Synapse } from './synapse.js';
-import type { AllowlistedUser } from './teams.js';
+import { toTenantSetting, type AllowlistedUser, type TestTeams, type TestTenant } from './teams.js';
 import { waitForValue, waitUntil } from './wait.js';
+
+// The chart version at which the fake control plane deploys each organization's Twake Chat.
+export const CHART_VERSION = '0.8.26';
 
 // A bridge the platform runs, as the linking helpers drive it. Its simulator is the one of its
 // last process, since a change of its settings starts it again on other ports, with what the
@@ -49,4 +53,42 @@ export function makePlatformBridge(
 				'the answer of the bridge bot'
 			)
 	};
+}
+
+// Creates the organization's bridge on the platform, with the teams' home and partner tenants.
+export async function createPlatformBridge(
+	platform: RunningPlatform,
+	organizationId: string,
+	synapse: Synapse,
+	teams: TestTeams
+): Promise<PlatformBridge> {
+	const created = await platform.callApi('POST', '/bridges', {
+		organizationId,
+		serverName: SERVER_NAME,
+		homeserverUrl: synapse.url,
+		twakeChatUrl: teams.twakeChatUrl,
+		tenants: { home: toTenantSetting(teams.home), partners: [toTenantSetting(teams.partner)] }
+	});
+	if (created.status !== 201) throw new Error(`The creation answered ${created.status}`);
+	return makePlatformBridge(platform, synapse, (created.body as { id: string }).id);
+}
+
+// Links the entry's guest account in the tenant, which the internal user adds to Teams first, once
+// the link's first catch-up read its chats: only notifications bring what a test writes there next.
+export async function linkGuest(
+	platform: RunningPlatform,
+	bridge: PlatformBridge,
+	entry: AllowlistedUser,
+	tenant: TestTenant
+): Promise<LinkedGuest> {
+	const countCatchUps = (): number =>
+		platform
+			.findBridgeLogLines(bridge.id, 'catch-up read')
+			.filter((line) => line['reason'] === 'linking').length;
+	const before = countCatchUps();
+	const user = await bridge.registerInternalUser(entry);
+	const teamsUserId = await bridge.simulator.addUser(tenant.id, entry.email, 'Guest');
+	const roomId = await linkAccount(bridge, user, tenant.name);
+	await waitUntil(async () => countCatchUps() > before, "the catch-up of the link's chats");
+	return { user, teamsUserId, roomId };
 }

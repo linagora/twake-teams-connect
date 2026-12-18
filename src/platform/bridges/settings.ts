@@ -1,7 +1,9 @@
+import { makeRedirectUri } from '../../modules/link/sign-in.js';
 import type { PlatformConfig } from '../config.js';
 import type { BridgePorts } from './processes.js';
 import { APPSERVICE_ID, BOT_LOCALPART, GHOST_LOCALPART_PREFIX } from './registrations.js';
 import type { BridgeSecrets } from './secrets.js';
+import { makeStatePrefix } from './sign-ins.js';
 
 // What a bridge of the platform is, as its row keeps it.
 export interface PlatformBridge {
@@ -41,6 +43,10 @@ export function makeBridgeSettings(
 		GHOST_LOCALPART_PREFIX,
 		TOKEN_ENCRYPTION_KEY: secrets.tokenEncryptionKey,
 		PUBLIC_URL: makeBridgeUrl(config.publicUrl, bridge.id),
+		// One redirect URI for every bridge, the one the platform's app registration lists, whose
+		// callback goes on to the bridge whose id starts the state.
+		SIGN_IN_REDIRECT_URI: makeRedirectUri(config.publicUrl),
+		SIGN_IN_STATE_PREFIX: makeStatePrefix(bridge.id),
 		TENANTS: JSON.stringify(bridge.tenants),
 		ALLOWLIST: JSON.stringify(bridge.allowlist),
 		HTTP_HOST: '127.0.0.1',

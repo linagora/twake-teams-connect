@@ -236,6 +236,16 @@ const bridgeSchema = z
 		PUBLIC_URL: setting(httpUrl),
 		TOKEN_ENCRYPTION_KEY: setting(encryptionKey),
 		SIGN_IN_TIMEOUT_SECONDS: setting(z.coerce.number().int().min(1).max(900).default(600)),
+		// Where Microsoft sends the browser back after a sign-in, under the bridge's public address by
+		// default, and what each OAuth state starts with: a platform that runs several bridges serves
+		// one callback for them all and finds each sign-in's bridge by the state.
+		SIGN_IN_REDIRECT_URI: setting(httpUrl.optional()),
+		SIGN_IN_STATE_PREFIX: setting(
+			z
+				.string()
+				.regex(/^[A-Za-z0-9._~-]{1,64}$/, 'Not up to 64 letters, digits or . _ ~ -')
+				.optional()
+		),
 		// Seven days by default (ADR 0008). The Teams message names the day the URL expires without
 		// its year, which a lifetime of a month at most leaves plain.
 		FILE_URL_LIFETIME_SECONDS: setting(
@@ -465,6 +475,9 @@ export interface Config extends RegistrationSettings, Omit<ServiceSettings, 'mic
 	readonly twakeChatUrl: string;
 	readonly tokenEncryptionKey: Buffer;
 	readonly signInTimeoutMs: number;
+	// The sign-in's redirect URI, or null for the one under the public address.
+	readonly signInRedirectUri: string | null;
+	readonly signInStatePrefix: string;
 	readonly fileUrlLifetimeMs: number;
 	readonly fileUrlsEnabled: boolean;
 	readonly simulator: SimulatorSettings;
@@ -515,6 +528,8 @@ export function loadConfig(env: NodeJS.ProcessEnv): SettingsResult<Config> {
 			twakeChatUrl: values.TWAKE_CHAT_URL,
 			tokenEncryptionKey: values.TOKEN_ENCRYPTION_KEY,
 			signInTimeoutMs: values.SIGN_IN_TIMEOUT_SECONDS * 1_000,
+			signInRedirectUri: values.SIGN_IN_REDIRECT_URI ?? null,
+			signInStatePrefix: values.SIGN_IN_STATE_PREFIX ?? '',
 			fileUrlLifetimeMs: values.FILE_URL_LIFETIME_SECONDS * 1_000,
 			fileUrlsEnabled: values.FILE_URLS_ENABLED,
 			simulator: {

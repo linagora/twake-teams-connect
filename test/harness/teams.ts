@@ -55,13 +55,13 @@ export function makeTestTeams(
 	};
 }
 
+// A tenant as TENANTS declares it.
+export function toTenantSetting(tenant: TestTenant, id: string = tenant.id): object {
+	return { id, name: tenant.name, emailDomains: [tenant.emailDomain] };
+}
+
 // The settings of the Teams side, the simulator's, without its ports and public addresses.
 export function makeTeamsEnv(teams: TestTeams): ServiceEnv {
-	const toTenantSetting = (tenant: TestTenant, id: string): object => ({
-		id,
-		name: tenant.name,
-		emailDomains: [tenant.emailDomain]
-	});
 	return {
 		TWAKE_CHAT_URL: teams.twakeChatUrl,
 		TEAMS_ADAPTER: 'simulator',

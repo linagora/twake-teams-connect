@@ -29,39 +29,47 @@ const BRIDGE_PREFIX = 'BRIDGE_';
 
 // The platform reads none of a bridge's settings: it gives each bridge its own, and passes on to
 // every bridge those of its own environment that start with BRIDGE_.
-const platformSchema = z.object({
-	DATABASE_URL: setting(postgresUrl),
-	HTTP_HOST: setting(z.string().default('0.0.0.0')),
-	// The internal listener: the admin API, and each organization's homeserver transactions.
-	INTERNAL_PORT: setting(port.default(8081)),
-	LOG_LEVEL: setting(z.enum(LOG_LEVELS).default('info')),
-	SHUTDOWN_DEADLINE_MS: setting(z.coerce.number().int().positive().default(30_000)),
-	PLATFORM_ADMIN_TOKEN: setting(secretToken),
-	// Seals each bridge's tokens and keys in the platform's database.
-	PLATFORM_SECRET_KEY: setting(encryptionKey),
-	// Where browsers and Graph reach the platform: each bridge's public address is under it.
-	PLATFORM_PUBLIC_URL: setting(httpUrl),
-	// Where the organizations' homeservers reach the internal listener, inside the cluster.
-	PLATFORM_INTERNAL_URL: setting(httpUrl),
-	PLATFORM_BRIDGE_COMMAND: setting(jsonSetting(z.array(z.string().min(1)).min(1)).optional()),
-	PLATFORM_BRIDGE_READY_TIMEOUT_SECONDS: setting(z.coerce.number().int().min(1).default(600)),
-	// The Postgres role that creates each bridge's database and role.
-	PLATFORM_DATABASE_ADMIN_URL: setting(postgresUrl),
-	// The namespace of the organizations' Synapses, where their registrations go.
-	ORGANIZATIONS_NAMESPACE: setting(kubernetesName),
-	KUBERNETES_API_URL: setting(httpUrl.default('https://kubernetes.default.svc')),
-	KUBERNETES_TOKEN_FILE: setting(
-		z.string().min(1).default('/var/run/secrets/kubernetes.io/serviceaccount/token')
-	),
-	KUBERNETES_CA_FILE: setting(
-		z.string().min(1).default('/var/run/secrets/kubernetes.io/serviceaccount/ca.crt')
-	),
-	// Twake Workplace's chat control plane: its deployments' API, as `.../api/v1/deployments`.
-	CONTROL_PLANE_URL: setting(httpUrl),
-	CONTROL_PLANE_OPS_TOKEN: setting(z.string().min(1, 'Empty')),
-	// Who the platform's calls to the control plane name as acting, an email address.
-	CONTROL_PLANE_ACTOR: setting(z.email('Not an email address'))
-});
+const platformSchema = z
+	.object({
+		DATABASE_URL: setting(postgresUrl),
+		HTTP_HOST: setting(z.string().default('0.0.0.0')),
+		// The public listener, which browsers and Graph reach: the bridges' public paths and the
+		// sign-in callback, under PLATFORM_PUBLIC_URL.
+		PUBLIC_PORT: setting(port.default(8080)),
+		// The internal listener: the admin API, and each organization's homeserver transactions.
+		INTERNAL_PORT: setting(port.default(8081)),
+		LOG_LEVEL: setting(z.enum(LOG_LEVELS).default('info')),
+		SHUTDOWN_DEADLINE_MS: setting(z.coerce.number().int().positive().default(30_000)),
+		PLATFORM_ADMIN_TOKEN: setting(secretToken),
+		// Seals each bridge's tokens and keys in the platform's database.
+		PLATFORM_SECRET_KEY: setting(encryptionKey),
+		// Where browsers and Graph reach the platform: each bridge's public address is under it.
+		PLATFORM_PUBLIC_URL: setting(httpUrl),
+		// Where the organizations' homeservers reach the internal listener, inside the cluster.
+		PLATFORM_INTERNAL_URL: setting(httpUrl),
+		PLATFORM_BRIDGE_COMMAND: setting(jsonSetting(z.array(z.string().min(1)).min(1)).optional()),
+		PLATFORM_BRIDGE_READY_TIMEOUT_SECONDS: setting(z.coerce.number().int().min(1).default(600)),
+		// The Postgres role that creates each bridge's database and role.
+		PLATFORM_DATABASE_ADMIN_URL: setting(postgresUrl),
+		// The namespace of the organizations' Synapses, where their registrations go.
+		ORGANIZATIONS_NAMESPACE: setting(kubernetesName),
+		KUBERNETES_API_URL: setting(httpUrl.default('https://kubernetes.default.svc')),
+		KUBERNETES_TOKEN_FILE: setting(
+			z.string().min(1).default('/var/run/secrets/kubernetes.io/serviceaccount/token')
+		),
+		KUBERNETES_CA_FILE: setting(
+			z.string().min(1).default('/var/run/secrets/kubernetes.io/serviceaccount/ca.crt')
+		),
+		// Twake Workplace's chat control plane: its deployments' API, as `.../api/v1/deployments`.
+		CONTROL_PLANE_URL: setting(httpUrl),
+		CONTROL_PLANE_OPS_TOKEN: setting(z.string().min(1, 'Empty')),
+		// Who the platform's calls to the control plane name as acting, an email address.
+		CONTROL_PLANE_ACTOR: setting(z.email('Not an email address'))
+	})
+	.refine((env) => env.PUBLIC_PORT !== env.INTERNAL_PORT, {
+		path: ['PUBLIC_PORT'],
+		error: 'Same as INTERNAL_PORT'
+	});
 
 export interface Kubernetes {
 	readonly apiUrl: string;
@@ -79,6 +87,7 @@ export interface ControlPlane {
 export interface PlatformConfig {
 	readonly databaseUrl: string;
 	readonly httpHost: string;
+	readonly publicPort: number;
 	readonly internalPort: number;
 	readonly logLevel: LogLevel;
 	readonly shutdownDeadlineMs: number;
@@ -104,6 +113,7 @@ export function loadPlatformConfig(env: NodeJS.ProcessEnv): SettingsResult<Platf
 		value: {
 			databaseUrl: values.DATABASE_URL,
 			httpHost: values.HTTP_HOST,
+			publicPort: values.PUBLIC_PORT,
 			internalPort: values.INTERNAL_PORT,
 			logLevel: values.LOG_LEVEL,
 			shutdownDeadlineMs: values.SHUTDOWN_DEADLINE_MS,

@@ -38,7 +38,10 @@ export interface SignInRoutesDeps {
 	readonly allowlist: Allowlist;
 	readonly secretBox: SecretBox;
 	readonly logger: Logger;
-	readonly publicUrl: string;
+	// Where Microsoft sends the browser back, which forwards the callback to this bridge.
+	readonly redirectUri: string;
+	// What each state starts with, by which a platform finds a callback's bridge.
+	readonly statePrefix: string;
 	readonly twakeChatUrl: string;
 	readonly signInTimeoutMs: number;
 	// A link made queued its confirmation in the homeserver outbox, and its subscription for the
@@ -50,12 +53,10 @@ export interface SignInRoutesDeps {
 // its own for each visit; the callback makes the link. A failure is reported, and its page says so
 // rather than Fastify's, which would show the error's message.
 export function registerSignInRoutes(app: FastifyInstance, deps: SignInRoutesDeps): void {
-	const redirectUri = makeRedirectUri(deps.publicUrl);
-
 	app.get('/signin/callback', async (request, reply) => {
 		try {
 			const query = new URL(request.url, 'http://bridge').searchParams;
-			const outcome = await completeSignIn(deps, redirectUri, query);
+			const outcome = await completeSignIn(deps, query);
 			deps.logger.info(
 				{ tenantId: outcome.tenantId, linkId: outcome.linkId, outcome: outcome.kind },
 				'sign-in callback'
@@ -70,7 +71,7 @@ export function registerSignInRoutes(app: FastifyInstance, deps: SignInRoutesDep
 
 	app.get<{ Params: { token: string } }>('/signin/:token', async (request, reply) => {
 		try {
-			const started = await startSignIn(deps, redirectUri, request.params.token);
+			const started = await startSignIn(deps, request.params.token);
 			switch (started.kind) {
 				case 'unknown url':
 					return await sendPage(reply, UNKNOWN_SIGN_IN_URL);
@@ -124,11 +125,7 @@ type StartOutcome =
 // Opens a sign-in at the URL's tenant, with a state and a PKCE verifier of its own, unless the URL
 // is unknown, its account or tenant left the allowlist, the tenant is linked, or the homeserver
 // does not let the bridge act as the account (#7).
-async function startSignIn(
-	deps: SignInRoutesDeps,
-	redirectUri: string,
-	token: string
-): Promise<StartOutcome> {
+async function startSignIn(deps: SignInRoutesDeps, token: string): Promise<StartOutcome> {
 	const { db } = deps.database;
 	const [url] = await db
 		.select()
@@ -162,7 +159,7 @@ async function startSignIn(
 	if (answered.value !== user.matrixUserId) {
 		return { kind: 'no double puppet', tenant, failure: null };
 	}
-	const state = makeRandomToken();
+	const state = `${deps.statePrefix}${makeRandomToken()}`;
 	const codeVerifier = makeRandomToken();
 	const stateHash = hashToken(state);
 	const sealed = deps.secretBox.seal(codeVerifier, makeVerifierContext(stateHash));
@@ -186,7 +183,7 @@ async function startSignIn(
 			state,
 			codeChallenge: makeCodeChallenge(codeVerifier),
 			loginHint: user.email,
-			redirectUri
+			redirectUri: deps.redirectUri
 		})
 	};
 }
@@ -202,7 +199,6 @@ interface CallbackOutcome {
 // allowlist expects in the URL's tenant. Any other account's tokens are dropped.
 async function completeSignIn(
 	deps: SignInRoutesDeps,
-	redirectUri: string,
 	query: URLSearchParams
 ): Promise<CallbackOutcome> {
 	const { db } = deps.database;
@@ -228,7 +224,7 @@ async function completeSignIn(
 		tenantId: tenant.id,
 		code,
 		codeVerifier,
-		redirectUri
+		redirectUri: deps.redirectUri
 	});
 	if (!connected.ok) {
 		if (connected.failure !== 'CREDENTIALS_REJECTED') return makeOutcome('not confirmed', tenant);

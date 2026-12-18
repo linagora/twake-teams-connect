@@ -1446,3 +1446,17 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: agent (autonomous run of Lot 7, ticket #240), after the review of its change
 - Why: an admin who adds an internal user learns from the answer whether the bridge runs with them, as a creation answers once the bridge is ready. Two starts of a bridge at once would leave a process the platform no longer knows, and the last saved settings must be those it runs. The platform runs as one process (ADR 0009), so that its order is enough. A bridge still `creating` resumes through its creation, which takes its tenants again. A bridge that ended stays down until the platform's supervision (#241) or its next start.
 - Scope: Lot 7, #240.
+
+## 2026-12-18, [Tech] The bridge takes its sign-in's redirect URI and a prefix of each state from its settings
+
+- Decision: `SIGN_IN_REDIRECT_URI` names the sign-in's redirect URI, by default the bridge's own callback under `PUBLIC_URL`, which the sign-in sends to Microsoft and the simulator checks; `SIGN_IN_STATE_PREFIX`, up to 64 letters, digits or `. _ ~ -`, none by default, starts each state, which the bridge keeps hashed whole. A bridge without them behaves as before.
+- Decided by: agent (autonomous run of Lot 7, ticket #239); spec #234 asks for both settings
+- Why: a platform that runs several bridges under one app registration serves one callback for them all and finds each sign-in's bridge by its state. The bridge checks the state whole, so that a forged prefix finds no sign-in.
+- Scope: Lot 7, #239.
+
+## 2026-12-18, [Architecture] The platform's public listener serves the bridges' public paths and one sign-in callback, found by the state's prefix
+
+- Decision: the platform listens apart for browsers and Graph, on `PUBLIC_PORT` (8080 by default) under `PLATFORM_PUBLIC_URL`, and forwards there, with the prefix taken away, only each bridge's public paths under `/bridges/<id>/`: its sign-in URLs `/signin/<token>`, `/files`, `/graph/notifications` and `/graph/lifecycle`, read once a URL resolved their dot segments. Anything else answers `404`: the admin API, the homeserver's transactions and the probes stay on the internal listener, a bridge's own callback and a path a URL does not read go nowhere, and each bridge's metrics stay on its own port. It serves one sign-in callback, `/signin/callback`: each bridge gets `SIGN_IN_REDIRECT_URI`, that callback, and `SIGN_IN_STATE_PREFIX`, its id and a dot, and the callback goes on to the bridge whose id starts the state, as it came. A state without a bridge's id gets a page that the sign-in is unknown, logged with the request's id; a bridge that does not run, as while it starts again, gets a browser a page that asks to come back, and Graph a `503`. A forwarded request ends when its bridge sends nothing for a minute, or when its client goes away.
+- Decided by: agent (autonomous run of Lot 7, ticket #239), after the review of its change; spec #234 and ADR 0010 ask for one callback for every bridge
+- Why: one callback is one redirect URI for every bridge in the LINAGORA app registration, rather than one more at each sponsor. Forwarding only what browsers and Graph reach keeps the transactions, which carry the homeserver's token, and the bridges' probes off the public address; a request that hangs or whose client left would otherwise hold a connection to the bridge.
+- Scope: Lot 7, #239.
