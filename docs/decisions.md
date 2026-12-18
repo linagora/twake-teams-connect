@@ -1425,3 +1425,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: agent (autonomous run of Lot 7, ticket #236), after the review of its change; spec #234 and ADR 0010 ask for the certificate
 - Why: Microsoft documents PS256 and `x5t#S256` alone for an assertion, its audience as the token endpoint, and asks to keep it to five or ten minutes, though Microsoft Entra places no restriction on its expiry (Microsoft identity platform certificate credentials, updated 2026-12-05, read 2026-12-18); PS256 signs with RSA alone. The simulator's token methods answer at once, which Node's crypto allows where jose answers later. The simulator does not know which tenant's endpoint a request reached, so it takes any of its tenants', as a secret is taken at any: a code redeemed for an account of another tenant then meets the bridge's own refusal, not a false alert. The notification service is off the platform for the pilot (decisions, 2026-12-17).
 - Scope: Lot 7, #236.
+
+## 2026-12-18, [Product] The Twake Chat tab's changes cover Teams on mobile
+
+- Decision: the Twake Chat client's changes for the Twake Chat tab apply in Teams on mobile too, as in Teams on the web and in Teams for Mac, and the request to the Twake Chat team says so. Spec #188 left Teams on iOS and Android out of its scope, since Microsoft writes that an app's activity notifications show there only for an app on its allow list ([facts of 2026-12-15](research/2026-12-15-teams-tab-facts.md), section 3).
+- Decided by: the maintainer on 2026-12-18 ("Ajouter Android à la demande"), as the agent proposed after the run in Teams for Android and Teams for Mac
+- Why: in that run, Teams for Android showed each activity notification of the dev platform's Teams app, a custom app the tenant uploaded, as an Android notification and in its activity feed, and a tap opened the Twake Chat tab on a sign-in page, although the dev platform's client lets no one frame it ([run of 2026-12-18](research/2026-12-18-teams-mobile-and-mac-run.md)). A Teams colleague who reads them on the phone lands in the tab there. No run has tried Teams for iOS.
+- Scope: Lot 6, #199, #200, #201.

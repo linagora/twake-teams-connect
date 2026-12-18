@@ -43,6 +43,7 @@ The five Microsoft pages ADR 0007 cites still say what the [facts of 2026-12-04]
 - resource-specific-consent (2026-12-08): `TeamsActivity.Send.User` is among the low-risk permissions "always consented to upon installation". "Additionally, the TeamsActivity.Send RSC application permission is always enabled at the tenant level. App users don't need administrator consent to use it."
 - deep-link-application (2026-07-29): a deep link to a personal tab has the form `https://teams.microsoft.com/l/entity/<appId>/<entityId>?tenantId=<tenantId>&webUrl=<entityWebUrl>&label=<entityLabel>&context=<context>&openInMeeting=false`; an item within the tab is named in `context`, as `{"subEntityId": "task456"}`.
 - INFERENCE: a custom app that a tenant uploads is not a third-party app in this sense, so its activity notifications would not show in Teams on iOS and Android. To check before the Go / No-Go of case 2.
+  - Run of 2026-12-18: Teams for Android showed the activity notifications of the dev platform's Teams app, a custom app the tenant uploaded, in its feed and as Android notifications ([run](2026-12-18-teams-mobile-and-mac-run.md)). Teams for iOS was not run.
 
 ## 4. Installing the Teams app
 
