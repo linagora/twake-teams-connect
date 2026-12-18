@@ -160,8 +160,24 @@ export async function startStack(options: StackOptions = {}): Promise<Stack> {
 			stopMessage: BRIDGE_STOP_MESSAGE,
 			timeoutMs: 60_000
 		});
+	// Gives back what the stack started, its bridges first, and tells their exit codes.
+	const release = async (): Promise<(number | null)[]> => {
+		const exitCodes = await Promise.all(bridges.map((running) => running.process.stop()));
+		await rm(stateDirectory, { recursive: true, force: true });
+		await homeserverProxy?.close();
+		await sentry?.close();
+		await synapse.remove();
+		return exitCodes;
+	};
 	let bridge = startTracked({}, await findBridgePorts(httpPort));
-	await waitForReady(bridge);
+	try {
+		await waitForReady(bridge);
+	} catch (error: unknown) {
+		// No stop comes for a stack that did not start: it gives back at once what it started, its
+		// homeserver's container among them, which would otherwise stay up on the machine.
+		await release();
+		throw error;
+	}
 	const botUserId = `@${BOT_LOCALPART}:${SERVER_NAME}`;
 
 	return {
@@ -214,11 +230,7 @@ export async function startStack(options: StackOptions = {}): Promise<Stack> {
 		},
 		findLogViolations: () => bridges.flatMap((running) => logGuard.findViolations(running.process)),
 		stop: async () => {
-			const exitCodes = await Promise.all(bridges.map((running) => running.process.stop()));
-			await rm(stateDirectory, { recursive: true, force: true });
-			await homeserverProxy?.close();
-			await sentry?.close();
-			await synapse.remove();
+			const exitCodes = await release();
 			if (exitCodes.some((code) => code !== 0)) {
 				const lines = bridges.flatMap((running, index) => [
 					`Bridge ${index + 1}, ${running.process.describeExit()}:`,
