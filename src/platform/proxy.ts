@@ -4,13 +4,13 @@ import type { Readable } from 'node:stream';
 
 import type { Logger } from '../infra/logger.js';
 import { sendPage, type Page } from '../infra/pages.js';
-import type { BridgeProcess, BridgeProcesses } from './bridges/processes.js';
+import type { BridgeProcesses } from './bridges/processes.js';
 import { findStateBridgeId } from './bridges/sign-ins.js';
 
 // A bridge's public paths, under its public address: its sign-in URLs, its file URLs, and Graph's
 // change notifications and lifecycle events. Its own sign-in callback is not one of them, since
-// the platform serves one for every bridge; the homeserver's transactions and the probes stay on
-// the internal listener, and its metrics on its own port.
+// the platform serves one for every bridge; the homeserver's transactions, the probes and the
+// metrics stay on the internal listener.
 const PUBLIC_PATHS = [
 	/^\/signin\/(?!callback$)[^/]+$/,
 	/^\/files(\/|$)/,
@@ -37,8 +37,9 @@ const BRIDGE_UNAVAILABLE: Page = {
 };
 
 // Forwards what comes under /bridges/<id>/ to that bridge, with the prefix taken away, as each
-// organization's homeserver sends its bridge's transactions there (ADR 0009). The body goes on as
-// it came, unread: the bridge checks the homeserver's token itself.
+// organization's homeserver sends its bridge's transactions there (ADR 0009), and its metrics,
+// under /bridges/<id>/metrics, to the port they have apart. The body goes on as it came, unread:
+// the bridge checks the homeserver's token itself.
 export function registerBridgeProxy(app: FastifyInstance, processes: BridgeProcesses): void {
 	void app.register(async (scope) => {
 		passBodiesOn(scope);
@@ -48,7 +49,9 @@ export function registerBridgeProxy(app: FastifyInstance, processes: BridgeProce
 			if (target === null || bridge === null || !bridge.isRunning()) {
 				return reply.code(503).send({ error: 'bridge not running' });
 			}
-			forward(request, reply, bridge, target.path);
+			const [pathname] = target.path.split('?');
+			const port = pathname === '/metrics' ? bridge.ports.metrics : bridge.ports.http;
+			forward(request, reply, port, target.path);
 		});
 	});
 }
@@ -73,7 +76,7 @@ export function registerPublicRoutes(
 					? sendPage(reply, BRIDGE_UNAVAILABLE)
 					: reply.code(503).send({ error: 'bridge not running' });
 			}
-			forward(request, reply, bridge, target.path);
+			forward(request, reply, bridge.ports.http, target.path);
 		});
 		scope.get('/signin/callback', async (request, reply) => {
 			const query = new URL(request.url, 'http://platform').search;
@@ -90,7 +93,7 @@ export function registerPublicRoutes(
 				);
 				return sendPage(reply, BRIDGE_UNAVAILABLE);
 			}
-			forward(request, reply, bridge, `/signin/callback${query}`);
+			forward(request, reply, bridge.ports.http, `/signin/callback${query}`);
 		});
 	});
 }
@@ -132,20 +135,16 @@ function passBodiesOn(scope: FastifyInstance): void {
 	});
 }
 
-function forward(
-	request: FastifyRequest,
-	reply: FastifyReply,
-	bridge: BridgeProcess,
-	path: string
-): void {
+// Forwards the request to a port of a bridge, on loopback.
+function forward(request: FastifyRequest, reply: FastifyReply, port: number, path: string): void {
 	reply.hijack();
 	const upstream = httpRequest(
 		{
 			host: '127.0.0.1',
-			port: bridge.ports.http,
+			port,
 			method: request.method,
 			path,
-			headers: forwardHeaders(request.headers, bridge.ports.http),
+			headers: forwardHeaders(request.headers, port),
 			timeout: IDLE_TIMEOUT_MS
 		},
 		(answer) => {

@@ -7,12 +7,15 @@ import { summarizeError } from '../infra/errors.js';
 import { makeHttpServer, makeReadinessCheck, makeServer } from '../infra/http.js';
 import { installShutdown } from '../infra/lifecycle.js';
 import { makeLogger, PLATFORM_SERVICE_NAME, type Logger } from '../infra/logger.js';
+import { registerMetricsRoute, registerReadGauge } from '../infra/metrics.js';
 import { registerAdminApi } from './api.js';
 import { startBridge, type BridgeRunnerDeps } from './bridges/creation.js';
 import { makeBridgeLocks } from './bridges/locks.js';
 import { makeBridgeProcesses } from './bridges/processes.js';
-import { findBridge, listBridgesIn } from './bridges/store.js';
+import { computeBridgeState, computeBridgeStateCounts } from './bridges/states.js';
+import { findBridge, listBridges, listBridgesIn } from './bridges/store.js';
 import { loadPlatformConfig, type PlatformConfig } from './config.js';
+import { makePlatformMetrics } from './metrics.js';
 import { makeControlPlaneApi } from './organizations/control-plane.js';
 import { makeSecretsApi } from './organizations/kubernetes.js';
 import { makeOrganizationRegistrar } from './organizations/registrar.js';
@@ -30,7 +33,23 @@ const MIGRATION_HISTORY: MigrationHistory = {
 async function start(config: PlatformConfig, logger: Logger): Promise<void> {
 	const database = connectDatabase(config.databaseUrl);
 	await migrateUnderLock(database, MIGRATION_HISTORY);
-	const processes = makeBridgeProcesses({ command: config.bridgeCommand, logger });
+	const metrics = makePlatformMetrics();
+	const processes = makeBridgeProcesses({ command: config.bridgeCommand, logger, metrics });
+	registerReadGauge(metrics.registry, {
+		name: 'teams_connect_platform_bridges',
+		help: 'Bridges, by state (creating, running, failing, deleted), read at each scrape',
+		labelNames: ['state'],
+		read: async () => {
+			const states = (await listBridges(database)).map((bridge) =>
+				computeBridgeState(bridge.state, processes.getStatus(bridge.id))
+			);
+			return computeBridgeStateCounts(states).map(({ state, count }) => ({
+				labels: { state },
+				value: count
+			}));
+		},
+		logger
+	});
 	const deps: BridgeRunnerDeps = {
 		config,
 		database,
@@ -55,6 +74,7 @@ async function start(config: PlatformConfig, logger: Logger): Promise<void> {
 	});
 	registerAdminApi(internal, deps);
 	registerBridgeProxy(internal, processes);
+	registerMetricsRoute(internal, metrics.registry);
 	await internal.listen({ host: config.httpHost, port: config.internalPort });
 	// Browsers and Graph reach it apart from the internal listener: no probe answers there either.
 	const publicServer = makeServer();
