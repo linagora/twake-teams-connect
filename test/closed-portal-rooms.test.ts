@@ -15,6 +15,7 @@ import {
 	waitForNotices
 } from './harness/portal-rooms.js';
 import { useStack, type Stack } from './harness/stack.js';
+import { waitUntil } from './harness/wait.js';
 
 // What every portal room says of itself under its name (#12).
 const TOPIC =
@@ -70,6 +71,7 @@ describe('a portal room', () => {
 		const chat = await stack().simulator.createChat('oneOnOne', [grace.id, chloe.teamsUserId]);
 		await stack().simulator.postMessage(chat.id, grace.id, '<p>Bonjour</p>');
 		const room = await joinPortalRoom(chloe);
+		await waitForBridgeBot(stack(), chloe.user.matrix, room.roomId);
 		await openInvitesToMembers(stack(), room.ghostUserId, room.roomId);
 
 		await chloe.user.matrix.inviteUser(room.roomId, stranger.userId);
@@ -151,6 +153,20 @@ async function expectClosedPortalRoom(
 			users: { ...powerLevels.users, [member.userId]: 100 }
 		})
 	).rejects.toThrow(/failed with 403/);
+}
+
+// A 1:1 opened before #12 holds the bridge bot, which reads the room's state to revoke an invite,
+// and a new room gets it only after it invited its internal user: an invite sent before the bot
+// joins gets its revocation refused for good.
+async function waitForBridgeBot(
+	stack: Stack,
+	member: TestMatrixUser,
+	roomId: string
+): Promise<void> {
+	await waitUntil(
+		async () => (await member.fetchMembership(roomId, stack.botUserId)) === 'join',
+		'the bridge bot to join the portal room'
+	);
 }
 
 // The room's creator lets every member invite, as the preset's own power levels did in a 1:1 opened
