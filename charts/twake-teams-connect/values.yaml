@@ -100,6 +100,9 @@ notificationService:
     # Defaults to 259200, three days: how long after its push an activity notification that has an
     # outcome is kept, well past the homeserver's 24 hours of pushing again what got no answer.
     activityNotificationRetentionSeconds: ''
+    # Defaults to 600, ten minutes: how long after its push an activity notification may still go;
+    # a later one would mislead, and is dropped.
+    activityNotificationMaxAgeSeconds: ''
     # Required: the Teams app's id in the organization's app catalog.
     teamsAppCatalogId: ''
     # Defaults to twake-chat, as the Teams app package's does: both name the same tab.

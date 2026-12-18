@@ -36,6 +36,13 @@
       "when": 1797546159336,
       "tag": "0004_activity_notification_purge",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1797550207334,
+      "tag": "0005_activity_notification_retries",
+      "breakpoints": true
     }
   ]
 }

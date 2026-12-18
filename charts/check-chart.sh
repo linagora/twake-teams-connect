@@ -194,6 +194,11 @@ expect 'activity notification retention default' \
 expect 'activity notification retention set' \
 	"$(notification_env_value ACTIVITY_NOTIFICATION_RETENTION_SECONDS \
 		--set notificationService.config.activityNotificationRetentionSeconds=86400)" '"86400"'
+expect 'activity notification max age default' \
+	"$(notification_env_value ACTIVITY_NOTIFICATION_MAX_AGE_SECONDS)" ''
+expect 'activity notification max age set' \
+	"$(notification_env_value ACTIVITY_NOTIFICATION_MAX_AGE_SECONDS \
+		--set notificationService.config.activityNotificationMaxAgeSeconds=300)" '"300"'
 
 # The notification service's public address takes the tab's requests to pair and nothing else: the
 # push gateway, the probes and the metrics stay inside the cluster.

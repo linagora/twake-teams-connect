@@ -39,6 +39,8 @@ const ANSWER_DELAY_MS = 5_000;
 const SETTLING_MS = 3_000;
 // Short enough for a test to see stored activity notifications purged.
 const RETENTION_SECONDS = 1;
+// Short enough for a test to see an activity notification dropped, past its first two attempts.
+const MAX_AGE_SECONDS = 2;
 
 // What a link to the tab names: the Teams app and its tab in its path, and the chat to open in its
 // context.
@@ -335,9 +337,13 @@ describe('activity notifications', () => {
 		expect(await fetchPushCount(service.metricsUrl, 'stored')).toBe(0);
 	});
 
-	it('counts an activity notification Microsoft does not take as failed, keeps neither the name nor the room, and sends it no more', async () => {
+	// A late activity notification misleads (spec #188).
+	it('drops an activity notification Microsoft does not take within its bound after the push, counts it, keeps neither the name nor the room, and sends it no more', async () => {
 		const databaseUrl = await createDatabase(inject('postgresAdminUrl'));
-		const service = await startService({ DATABASE_URL: databaseUrl });
+		const service = await startService({
+			DATABASE_URL: databaseUrl,
+			ACTIVITY_NOTIFICATION_MAX_AGE_SECONDS: String(MAX_AGE_SECONDS)
+		});
 		const { logGuard } = services();
 		const chat = await openChat();
 		await pairSession(service, chat.colleague, chat.teamsUserId, logGuard);
@@ -346,12 +352,20 @@ describe('activity notifications', () => {
 		const eventId = await chat.writer.sendText(chat.roomId, logGuard.makeCanary());
 
 		await waitUntil(
-			async () => (await fetchActivityNotificationCount(service.metricsUrl, 'failed')) === 1,
-			'the activity notification to be counted as failed'
+			async () => (await fetchActivityNotificationCount(service.metricsUrl, 'dropped')) === 1,
+			'the activity notification to be dropped'
 		);
 		await service.simulator.setHealthy(true);
-		expect(listLogLines(service, 'activity notification failed')).toEqual([
-			expect.objectContaining({ eventId, roomId: chat.roomId, correlationId: eventId })
+		expect(listLogLines(service, 'activity notification retried')).toContainEqual(
+			expect.objectContaining({
+				eventId,
+				roomId: chat.roomId,
+				correlationId: eventId,
+				failure: 'TRANSIENT'
+			})
+		);
+		expect(listLogLines(service, 'activity notification dropped')).toEqual([
+			expect.objectContaining({ eventId, pairingId: expect.stringMatching(PAIRING_ID) })
 		]);
 		const dump = await dumpDatabase(databaseUrl);
 		expect([chat.writerName, chat.roomId].filter((detail) => dump.includes(detail))).toEqual([]);

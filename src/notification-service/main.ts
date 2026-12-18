@@ -43,8 +43,11 @@ async function start(config: NotificationServiceConfig, logger: Logger): Promise
 		adapter: product.adapter,
 		tab: config.tab,
 		outcomes: metrics.activityNotificationOutcomes,
+		retries: metrics.teamsRetries,
+		rateLimited: metrics.teamsRateLimited,
 		logger,
-		stuckAfterMs: config.workerStuckMs
+		stuckAfterMs: config.workerStuckMs,
+		maxAgeMs: config.activityNotificationMaxAgeMs
 	});
 	const activityNotificationPurge = makeActivityNotificationPurge({
 		database,
