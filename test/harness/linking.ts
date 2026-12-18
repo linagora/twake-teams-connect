@@ -3,6 +3,13 @@ import type { TimelineMessage } from './matrix-user.js';
 import type { InternalUser, Stack } from './stack.js';
 import { waitForValue } from './wait.js';
 
+// What the linking helpers need of a running bridge: the bridge suite's stack, or a bridge of the
+// platform.
+export type LinkingBridge = Pick<
+	Stack,
+	'logGuard' | 'simulator' | 'botUserId' | 'openDirectChat' | 'waitForAnswer'
+>;
+
 export interface SignInUrls {
 	readonly roomId: string;
 	// Each tenant's sign-in URL by tenant name, in the order of the bot's notice.
@@ -12,7 +19,7 @@ export interface SignInUrls {
 // Follows a sign-in URL to the simulator's page, signs in there with the address, and returns the
 // page of the bridge's callback. The state, the code and the tokens join the canaries.
 export async function signIn(
-	stack: Stack,
+	stack: LinkingBridge,
 	url: string,
 	email: string,
 	atTenantId: string | null = null
@@ -22,7 +29,7 @@ export async function signIn(
 
 // Signs in on the simulator's page and returns the callback URL the page sends the browser to.
 export async function startSignIn(
-	stack: Stack,
+	stack: LinkingBridge,
 	url: string,
 	email: string,
 	// Another tenant's sign-in page than the URL's, as someone who edits the address would reach.
@@ -53,20 +60,20 @@ export async function submitSignIn(
 	return visit(makeSubmissionUrl(form, { login: email }));
 }
 
-export async function completeSignIn(stack: Stack, callback: URL): Promise<Page> {
+export async function completeSignIn(stack: LinkingBridge, callback: URL): Promise<Page> {
 	const page = await visit(callback);
 	await hideIssuedTokens(stack);
 	return page;
 }
 
 // Every token and validation token the simulator issued joins the canaries.
-export async function hideIssuedTokens(stack: Stack): Promise<void> {
+export async function hideIssuedTokens(stack: LinkingBridge): Promise<void> {
 	for (const token of await stack.simulator.listIssuedTokens()) stack.logGuard.addCanary(token);
 }
 
 // Sends a message to the bridge bot and returns its answer: the bot's next message in the room.
 export async function askBot(
-	stack: Stack,
+	stack: LinkingBridge,
 	user: InternalUser,
 	roomId: string,
 	text: string
@@ -82,7 +89,7 @@ export async function askBot(
 
 // The bridge bot's nth message in the room that matches.
 export async function waitForBotMessage(
-	stack: Stack,
+	stack: LinkingBridge,
 	user: InternalUser,
 	roomId: string,
 	pattern: RegExp,
@@ -112,7 +119,10 @@ export async function relinkFromNotice(
 }
 
 // Sends link to the bridge bot in a new direct chat, and returns the chat and the sign-in URLs.
-export async function requestSignInUrls(stack: Stack, user: InternalUser): Promise<SignInUrls> {
+export async function requestSignInUrls(
+	stack: LinkingBridge,
+	user: InternalUser
+): Promise<SignInUrls> {
 	const roomId = await stack.openDirectChat(user.matrix);
 	await user.matrix.sendText(roomId, 'link');
 	const answer = await stack.waitForAnswer(user.matrix, roomId);
@@ -121,7 +131,7 @@ export async function requestSignInUrls(stack: Stack, user: InternalUser): Promi
 
 // The sign-in URLs of a notice by tenant name, one per line as "• <tenant> : <URL>". Each URL's
 // token joins the canaries: no log line may hold it.
-export function readSignInUrls(stack: Stack, body: string | null): Map<string, string> {
+export function readSignInUrls(stack: LinkingBridge, body: string | null): Map<string, string> {
 	const urls = new Map(
 		[...(body ?? '').matchAll(/^• (.+) : (\S+)$/gm)].map(([, tenant = '', url = '']) => [
 			tenant,
@@ -137,7 +147,7 @@ export function readSignInUrls(stack: Stack, body: string | null): Map<string, s
 // Links the user's account in the tenant through its sign-in URL, and returns the direct chat
 // where the bridge bot confirmed it.
 export async function linkAccount(
-	stack: Stack,
+	stack: LinkingBridge,
 	user: InternalUser,
 	tenantName: string
 ): Promise<string> {
