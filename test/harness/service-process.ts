@@ -8,6 +8,8 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const STOP_TIMEOUT_MS = 15_000;
+const LINES_BEFORE_STOP = 40;
+const STDERR_LINES = 20;
 
 export type ServiceEnv = Readonly<Record<string, string>>;
 
@@ -15,11 +17,22 @@ export interface ServiceProcess {
 	readonly stdout: readonly string[];
 	readonly stderr: readonly string[];
 	readonly exitCode: number | null;
+	// Whether the process ended, by an exit or a signal.
+	hasEnded(): boolean;
 	// How the process ended, for a failure's message: its exit code, or the signal that ended it
 	// and whether the harness sent it, as stop does with SIGKILL once STOP_TIMEOUT_MS has passed.
 	describeExit(): string;
 	waitForExit(): Promise<number | null>;
 	stop(): Promise<number | null>;
+}
+
+// What a service wrote last, for a failure's message: its log lines from shortly before the one
+// that says it began to stop, or its last ones when it never did, then the end of its standard
+// error. A service logs why it ends, and its log lines name what it was doing by ids alone.
+export function findLastOutput(service: ServiceProcess, stopMessage: string): readonly string[] {
+	const stopAt = service.stdout.findIndex((line) => line.includes(`"msg":"${stopMessage}"`));
+	const from = (stopAt === -1 ? service.stdout.length : stopAt) - LINES_BEFORE_STOP;
+	return [...service.stdout.slice(Math.max(0, from)), ...service.stderr.slice(-STDERR_LINES)];
 }
 
 // A service of the repository runs from its sources by its entry point, after the Sentry
@@ -123,6 +136,7 @@ function startFromSources(args: readonly string[], env: ServiceEnv): ServiceProc
 		get exitCode() {
 			return child.exitCode;
 		},
+		hasEnded: () => child.exitCode !== null || child.signalCode !== null,
 		describeExit: () => {
 			const signal = child.signalCode;
 			if (signal === null) return `exit code ${String(child.exitCode)}`;

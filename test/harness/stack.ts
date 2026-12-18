@@ -16,7 +16,12 @@ import { startHomeserverProxy, type HomeserverProxy } from './homeserver-proxy.j
 import { LogGuard } from './log-guard.js';
 import { TestMatrixUser, type TimelineMessage } from './matrix-user.js';
 import { createDatabase } from './postgres.js';
-import { findFreePort, type ServiceEnv } from './service-process.js';
+import {
+	findFreePort,
+	findLastOutput,
+	type ServiceEnv,
+	type ServiceProcess
+} from './service-process.js';
 import { SimulatorControl } from './simulator.js';
 import {
 	HOST_FROM_CONTAINERS,
@@ -25,14 +30,13 @@ import {
 	startSynapse
 } from './synapse.js';
 import { makeTeamsEnv, makeTestTeams, type AllowlistedUser, type TestTeams } from './teams.js';
-import { waitForValue, waitUntil } from './wait.js';
+import { waitForValue, waitUntil, type WaitOptions } from './wait.js';
 
 const BOT_LOCALPART = 'teamsbot';
-
-// A bridge that ends its stop with another exit code than 0 fails a file whose tests all passed, and
-// only its lines, which carry ids only, tell why.
-const LINES_BEFORE_STOP = 40;
-const STDERR_LINES = 20;
+const BRIDGE_STOP_MESSAGE = 'bridge stopping';
+// A readiness request that gets no answer in this time fails, and the wait asks again: a process
+// that took the service's port and never answers would otherwise hold the wait to its end.
+const READINESS_REQUEST_TIMEOUT_MS = 5_000;
 
 export interface StackOptions {
 	// The internal users on the bridge's allowlist, by name: each may link an account in the home
@@ -151,7 +155,9 @@ export async function startStack(options: StackOptions = {}): Promise<Stack> {
 		return running;
 	};
 	const waitForReady = (running: RunningBridge): Promise<void> =>
-		waitUntil(() => checkReadiness(running.httpUrl), 'the bridge to be ready', {
+		waitForServiceReady(running.process, running.httpUrl, {
+			description: 'the bridge to be ready',
+			stopMessage: BRIDGE_STOP_MESSAGE,
 			timeoutMs: 60_000
 		});
 	let bridge = startTracked({}, await findBridgePorts(httpPort));
@@ -216,8 +222,7 @@ export async function startStack(options: StackOptions = {}): Promise<Stack> {
 			if (exitCodes.some((code) => code !== 0)) {
 				const lines = bridges.flatMap((running, index) => [
 					`Bridge ${index + 1}, ${running.process.describeExit()}:`,
-					...findLinesAroundStop(running.process.stdout),
-					...running.process.stderr.slice(-STDERR_LINES)
+					...findLastOutput(running.process, BRIDGE_STOP_MESSAGE)
 				]);
 				throw new Error(
 					`A bridge stopped with an exit code other than 0: ${exitCodes.map(String).join(', ')}\n${lines.join('\n')}`
@@ -225,12 +230,6 @@ export async function startStack(options: StackOptions = {}): Promise<Stack> {
 			}
 		}
 	};
-}
-
-// The lines from shortly before the bridge's stop on, or its last ones when it ended without one.
-function findLinesAroundStop(stdout: readonly string[]): readonly string[] {
-	const stopAt = stdout.findIndex((line) => line.includes('"msg":"bridge stopping"'));
-	return stdout.slice(Math.max(0, (stopAt === -1 ? stdout.length : stopAt) - LINES_BEFORE_STOP));
 }
 
 // Starts one stack for the test file, stops it after the file, and checks the bridges' logs after
@@ -291,9 +290,40 @@ export async function isReady(httpUrl: string): Promise<boolean> {
 // checks that fail, or a request it does not answer, becomes the error that a wait that times out
 // gives as its cause.
 export async function checkReadiness(httpUrl: string): Promise<boolean> {
-	const response = await fetch(`${httpUrl}/health/ready`);
+	const response = await fetch(`${httpUrl}/health/ready`, {
+		signal: AbortSignal.timeout(READINESS_REQUEST_TIMEOUT_MS)
+	});
 	if (response.status === 200) return true;
 	throw new Error(`Not ready, answering ${response.status}: ${await response.text()}`);
+}
+
+export interface ServiceReadyWait extends WaitOptions {
+	// What the wait is for, as "Timed out waiting for …" names it.
+	readonly description: string;
+	// The log message by which the service says it begins to stop.
+	readonly stopMessage: string;
+}
+
+// Waits for a service to answer ready. One that ends meanwhile, as when it fails to start, fails
+// the wait at once, with how it ended and the lines it wrote last, which tell why, where the wait
+// would otherwise poll a port no one answers until its time is over.
+export async function waitForServiceReady(
+	service: ServiceProcess,
+	httpUrl: string,
+	wait: ServiceReadyWait
+): Promise<void> {
+	await waitUntil(
+		async () => service.hasEnded() || (await checkReadiness(httpUrl)),
+		wait.description,
+		wait
+	);
+	if (!service.hasEnded()) return;
+	await service.waitForExit();
+	const lines = [
+		`Stopped waiting for ${wait.description}: the process ended, ${service.describeExit()}:`,
+		...findLastOutput(service, wait.stopMessage)
+	];
+	throw new Error(lines.join('\n'));
 }
 
 export async function isLive(httpUrl: string): Promise<boolean> {
