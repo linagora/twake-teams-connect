@@ -52,18 +52,48 @@ export type DoublePuppetRegistration = Omit<Registration, 'url'> & { readonly ur
 export function makeDoublePuppetRegistration(
 	settings: DoublePuppetSettings
 ): DoublePuppetRegistration {
+	return makeDoublePuppetRegistrationFor(
+		settings,
+		settings.allowlist.map((entry) => escapeRegex(entry.matrixUserId)),
+		makeRandomToken()
+	);
+}
+
+// What a double-puppeting registration that covers every account of a server is made from. Its
+// hs_token is given, so that rendering it again gives the same registration.
+export type OrganizationDoublePuppetSettings = Pick<
+	DoublePuppetSettings,
+	'appserviceId' | 'botLocalpart' | 'doublePuppetToken'
+> & { readonly homeserverName: string; readonly hsToken: string };
+
+// On the platform, the double-puppeting registration covers every account of the organization's
+// server, written once when the bridge is created, so that no change of the allowlist renders it
+// again nor restarts the organization's homeserver (decisions, 2026-12-17). The bridge still acts
+// in an internal user's name for a linked internal user alone.
+export function makeOrganizationDoublePuppetRegistration(
+	settings: OrganizationDoublePuppetSettings
+): DoublePuppetRegistration {
+	return makeDoublePuppetRegistrationFor(
+		settings,
+		[`@.*:${escapeRegex(settings.homeserverName)}`],
+		settings.hsToken
+	);
+}
+
+function makeDoublePuppetRegistrationFor(
+	settings: Pick<DoublePuppetSettings, 'appserviceId' | 'botLocalpart' | 'doublePuppetToken'>,
+	userRegexes: readonly string[],
+	hsToken: string
+): DoublePuppetRegistration {
 	return {
 		id: `${settings.appserviceId}-double-puppet`,
 		url: null,
 		as_token: settings.doublePuppetToken,
-		hs_token: makeRandomToken(),
+		hs_token: hsToken,
 		sender_localpart: `${settings.botLocalpart}-double-puppet`,
 		rate_limited: false,
 		namespaces: {
-			users: settings.allowlist.map((entry) => ({
-				exclusive: false,
-				regex: escapeRegex(entry.matrixUserId)
-			})),
+			users: userRegexes.map((regex) => ({ exclusive: false, regex })),
 			aliases: [],
 			rooms: []
 		}

@@ -1,4 +1,10 @@
-import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto';
+import {
+	createCipheriv,
+	createDecipheriv,
+	createHash,
+	randomBytes,
+	timingSafeEqual
+} from 'node:crypto';
 
 const IV_BYTES = 12;
 const TAG_BYTES = 16;
@@ -53,4 +59,11 @@ export function makeRandomToken(): string {
 // What the database keeps of a token: whoever reads it cannot rebuild the token.
 export function hashToken(token: string): string {
 	return createHash('sha256').update(token, 'utf8').digest('base64url');
+}
+
+// Compares a secret given in a request with the expected one in a time that does not depend on
+// where they differ, through digests of the same length.
+export function isSameSecret(given: string, expected: string): boolean {
+	const digest = (value: string): Buffer => createHash('sha256').update(value, 'utf8').digest();
+	return timingSafeEqual(digest(given), digest(expected));
 }

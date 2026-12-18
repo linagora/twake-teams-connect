@@ -19,8 +19,11 @@
 		"build": "tsc -p tsconfig.build.json",
 		"start": "node --import ./dist/instrument.js dist/main.js",
 		"start:notification-service": "node --import ./dist/notification-service/instrument.js dist/notification-service/main.js",
+		"start:platform": "node --import ./dist/platform/instrument.js dist/platform/main.js",
 		"dev": "node --env-file-if-exists=.env --import tsx --import ./src/instrument.ts src/main.ts",
 		"dev:notification-service": "node --env-file-if-exists=.env.notification-service --import tsx --import ./src/notification-service/instrument.ts src/notification-service/main.ts",
+		"dev:platform": "node --env-file-if-exists=.env.platform --import tsx --import ./src/platform/instrument.ts src/platform/main.ts",
+		"platform": "node --import tsx src/platform/cli.ts",
 		"registration": "node --env-file-if-exists=.env --import tsx src/homeserver/registration-cli.ts",
 		"teams-app-package": "node --env-file-if-exists=.env.notification-service --import tsx src/notification-service/teams-app-package-cli.ts",
 		"typecheck": "tsc --noEmit",
@@ -31,6 +34,7 @@
 		"test:graph": "vitest run --config vitest.graph.config.ts",
 		"db:generate": "drizzle-kit generate",
 		"db:generate:notification-service": "drizzle-kit generate --config drizzle-notification-service.config.ts",
+		"db:generate:platform": "drizzle-kit generate --config drizzle-platform.config.ts",
 		"check": "npm run lint && npm run format:check && npm run typecheck && npm run test && npm run build"
 	},
 	"dependencies": {
@@ -44,6 +48,7 @@
 		"pino": "^10.4.0",
 		"postgres": "^4.2.0",
 		"prom-client": "^15.1.3",
+		"yaml": "^2.9.1",
 		"zod": "^4.6.7"
 	},
 	"devDependencies": {

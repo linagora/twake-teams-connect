@@ -1,0 +1,51 @@
+import type { PlatformConfig } from '../config.js';
+import type { BridgePorts } from './processes.js';
+import { APPSERVICE_ID, BOT_LOCALPART, GHOST_LOCALPART_PREFIX } from './registrations.js';
+import type { BridgeSecrets } from './secrets.js';
+
+// What a bridge of the platform is, as its row keeps it.
+export interface PlatformBridge {
+	readonly id: string;
+	readonly serverName: string;
+	readonly homeserverUrl: string;
+	readonly twakeChatUrl: string;
+	readonly tenants: unknown;
+	readonly allowlist: unknown;
+}
+
+// Where the platform serves a bridge, under its public or its internal address.
+export function makeBridgeUrl(base: string, bridgeId: string): string {
+	return `${base.replace(/\/+$/, '')}/bridges/${bridgeId}`;
+}
+
+// A bridge's settings: the platform's BRIDGE_ ones first, then its own, which they cannot change.
+export function makeBridgeSettings(
+	config: PlatformConfig,
+	bridge: PlatformBridge,
+	secrets: BridgeSecrets,
+	databaseUrl: string,
+	ports: BridgePorts
+): Record<string, string> {
+	return {
+		...config.bridgeSettings,
+		DATABASE_URL: databaseUrl,
+		HOMESERVER_URL: bridge.homeserverUrl,
+		HOMESERVER_NAME: bridge.serverName,
+		TWAKE_CHAT_URL: bridge.twakeChatUrl,
+		APPSERVICE_ID,
+		APPSERVICE_URL: makeBridgeUrl(config.internalUrl, bridge.id),
+		APPSERVICE_AS_TOKEN: secrets.asToken,
+		APPSERVICE_HS_TOKEN: secrets.hsToken,
+		DOUBLE_PUPPET_AS_TOKEN: secrets.doublePuppetToken,
+		BOT_LOCALPART,
+		GHOST_LOCALPART_PREFIX,
+		TOKEN_ENCRYPTION_KEY: secrets.tokenEncryptionKey,
+		PUBLIC_URL: makeBridgeUrl(config.publicUrl, bridge.id),
+		TENANTS: JSON.stringify(bridge.tenants),
+		ALLOWLIST: JSON.stringify(bridge.allowlist),
+		HTTP_HOST: '127.0.0.1',
+		HTTP_PORT: String(ports.http),
+		METRICS_PORT: String(ports.metrics),
+		SIMULATOR_PORT: String(ports.simulator)
+	};
+}

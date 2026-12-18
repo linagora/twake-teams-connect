@@ -1355,3 +1355,59 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: the maintainer, in a session with the agent on 2026-12-18 ("Garder et documenter"), as the agent recommended, over a ticket to end the pairings of Teams colleagues who left and over removing the end on a `404`
 - Why: the run of 2026-12-18 got `403` "Missing role permissions on the request" for an object id no tenant holds, with no role and no resource-specific grant on the request. The tab prototype's run got the same answer before the Teams app was installed (docs/research/2026-12-18-chain-id-run.md). The product asks for no tenant-wide permission (docs/setup-m365.md). The log names the pairing, by which the bridge admin finds a Teams colleague who left. A `404`, should Graph answer one, still ends the pairings.
 - Scope: Lot 6, #196.
+
+## 2026-12-18, [Architecture] How the platform runs its bridges, as spec #234 has it
+
+- Decision: spec [#234](https://github.com/linagora/twake-teams-connect/issues/234) settles, beyond the grill of 2026-12-17: one sign-in callback, `/signin/callback`, for every bridge of the platform, which the platform routes by the bridge's id in front of the OAuth state; a change of a bridge's allowlist or tenants starts its process again, gracefully, and the bridge ends at its start the links the allowlist no longer allows (#17's criterion on the allowlist); each bridge records when each of its links starts and ends, the platform copies those periods every hour and once more before a deletion, and a pure function gives a month's billed internal users, the months running in UTC; a public listener for the bridges' public paths under `/bridges/<id>/` and the callback, and an internal one for the admin API, the homeserver transactions and the metrics; deleting a bridge starts it again with an empty allowlist, copies its periods a last time, then removes its registrations and its database, its row staying for the statements; each step of a creation or a deletion may run again; a schema per bridge waits for staging to show that the managed PostgreSQL refuses a database per bridge; the notification service keeps its client secret, off the platform for the pilot. The spec's tickets are #236 to #249.
+- Decided by: agent, in the spec it wrote for Lot 7; accepted by the maintainer with its publication on 2026-12-18 ("Publier"); the months in UTC by the maintainer ("UTC"), as the agent recommended
+- Why: one callback spares a change of the Entra app at each new bridge; a restart reuses the bridge's own reading of its settings and its graceful stop; link periods count a link made and ended within the same day; the public address exposes no administration; the deletion reuses the end of links at start; a creation or a deletion that fails midway leaves nothing to clean by hand.
+- Scope: Lot 7.
+
+## 2026-12-18, [Architecture] The platform's admin API lives under /api, apart from the bridges' paths
+
+- Decision: the internal listener serves the admin API under `/api`, `/api/bridges` and the routes after it, with the platform's admin token, and forwards what comes under `/bridges/<id>/` to that bridge, without the token. Spec #234's routes keep their names under the prefix.
+- Decided by: agent (autonomous run of Lot 7, ticket #237)
+- Why: the bridges' paths and the admin routes would otherwise share `/bridges/<id>/`, where a homeserver's transaction carries its own token and an admin route the admin token; a prefix keeps the token check on the admin routes alone, and a bridge's path never meets an admin route.
+- Scope: Lot 7, #237.
+
+## 2026-12-18, [Architecture] A bridge of the platform gets the platform's BRIDGE_ settings and its own, and no other
+
+- Decision: each bridge's process gets, besides `PATH`, the platform's variables whose names start with `BRIDGE_`, without the prefix, as `BRIDGE_TEAMS_ADAPTER` gives `TEAMS_ADAPTER`, then the settings the platform makes for it, which win: its database, the organization's homeserver and Twake Chat, its tokens and key, its tenants and allowlist, its addresses and its ports on loopback. None of the platform's own settings starts with the prefix, its Postgres admin's, `PLATFORM_DATABASE_ADMIN_URL`, included.
+- Decided by: agent (autonomous run of Lot 7, ticket #237)
+- Why: the bridge reads its settings from its environment alone; none of the platform's secrets, its admin token, its key, the operations token, may reach a bridge (ADR 0009), and the settings every bridge shares, the Teams adapter and the Entra app among them, are set once.
+- Scope: Lot 7, #237.
+
+## 2026-12-18, [Infra] Each bridge's registrations go in Secrets named after the bridge, under the chart's names for a Teams bridge
+
+- Decision: the platform writes a bridge's registrations in the Secrets `twake-teams-connect-<bridge id>` and `twake-teams-connect-<bridge id>-double-puppet` of the organizations' namespace, key `registration.yaml`, and names them under `synapse.extraAppServices` of `twake-chat-values-<orgId>` as `twakeTeamsConnect` and `twakeTeamsConnectDoublePuppet`, the names of the development platform's organization. When the organization's values name either entry for another Secret, the creation stops at its step `registrations` and changes nothing.
+- Decided by: agent (autonomous run of Lot 7, ticket #237)
+- Why: names after the bridge's id never take the Secrets of a bridge outside the platform, as organization `mmmf3da87`'s, nor those of a deleted bridge of the same organization; the entries' names are where the chart mounts the registrations, and a second Teams bridge on an organization would act as the same bot.
+- Scope: Lot 7, #237.
+
+## 2026-12-18, [Tech] The platform reads the organization's chart version from the control plane, and merges its values as YAML 1.1
+
+- Decision: before the forced update, the platform reads the organization's `chartVersion` from the control plane's `GET /deployments`, with the operations token, and sends `{"app": "twake-chat", "version": <it>, "force": true}`; its `x-actor` is `CONTROL_PLANE_ACTOR` URL-encoded, as Twake Workplace's dashboard sends it. It reads and writes the organization's values with the `yaml` library (ISC), as YAML 1.1, adding its entries and keeping every other value and entry, and refuses values that are not a mapping. Kubernetes' API is called with Node's own HTTP clients, without a library.
+- Decided by: agent (autonomous run of Lot 7, ticket #237)
+- Why: the control plane re-renders at the version named (its README, "Forcing a Re-render", read 2026-12-18), and its deployments list gives that version to the operations token (its routes, read 2026-12-18); Helm and the control plane read the values as YAML 1.1, and a list there replaces the rendered one whole (its README, "Tenant Values"). The repository had no YAML parser, and the values may hold settings the platform must keep. Four calls on Secrets need no Kubernetes client.
+- Scope: Lot 7, #237.
+
+## 2026-12-18, [Infra] The platform's admin role joins each bridge's role to make it its database's owner
+
+- Decision: the platform creates the role and the database `teamsconnect_<bridge id>` with `PLATFORM_DATABASE_ADMIN_URL`, grants the role to its own admin role, then creates the database with the bridge's role as owner; the bridge connects as its role, with a password the platform keeps sealed and gives Postgres as a SCRAM-SHA-256 verifier.
+- Decided by: agent (autonomous run of Lot 7, ticket #237)
+- Why: Postgres 16 lets a role with CREATEROLE make a role it created the owner of a database only once it is a member of it; a database the bridge's role owns lets the bridge migrate it, its public schema included, as it does today. Postgres takes a password in a verifier's form as already encrypted, and logs a failing statement whole by default: the verifier keeps the password out of its logs. Staging shows whether OVH's managed PostgreSQL allows it all (#248).
+- Scope: Lot 7, #237.
+
+## 2026-12-18, [Architecture] A bridge's output reaches the platform's logs as log lines only
+
+- Decision: each log line a bridge writes on its standard output reaches the platform's, with the bridge's id as `bridge`; a line there that is no JSON object stays out, and the platform logs a warning with the bridge's id, without its text. The bridge's standard error goes to the platform's standard error as it is.
+- Decided by: agent (autonomous run of Lot 7, ticket #237), after the review of #237's change
+- Why: the platform's lines carry ids only, as every service's, and a line it did not write itself may hold anything; a bridge's standard error holds what Node writes when a process ends abruptly, which a bridge of its own would also write there, and which the platform needs to tell why a bridge ended.
+- Scope: Lot 7, #237.
+
+## 2026-12-18, [API] A failed creation names its step and why, and writes nothing on an organization it cannot register on
+
+- Decision: a creation that fails answers `502` with its step and a reason, the message of the platform's own errors, which names a call and a status, or a code, never another's message; a creation run again takes the request it is given. Before it writes a Secret, the platform asks the control plane for the organization's chart version and checks its values: an organization the control plane deploys no Twake Chat for, or whose values name another Teams bridge, keeps nothing of the bridge. The values are written over the version read, and read again when another writer came first.
+- Decided by: agent (autonomous run of Lot 7, ticket #237), after the review of #237's change
+- Why: spec #234 asks for "the step that failed and why", and a mistyped organization would otherwise leave Secrets behind; the organization's values are others' too, the control plane's operators', whose change made meanwhile must not be lost.
+- Scope: Lot 7, #237.

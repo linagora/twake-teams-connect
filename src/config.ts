@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-const LOG_LEVELS = ['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'] as const;
+export const LOG_LEVELS = ['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'] as const;
 export type LogLevel = (typeof LOG_LEVELS)[number];
 
 // What plays Microsoft for a service: the TeamsAdapter the bridge runs on, or the notification
@@ -15,10 +15,12 @@ export function setting<T extends z.ZodType>(schema: T): z.ZodPreprocess<T> {
 }
 
 export const httpUrl = z.url({ protocol: /^https?$/, error: 'Not an http(s) URL' });
-const token = z.string().min(32, 'Shorter than 32 characters');
+export const postgresUrl = z.url({ protocol: /^postgres(ql)?$/, error: 'Not a postgres URL' });
+// A token a service checks or presents, long enough not to be guessed.
+export const secretToken = z.string().min(32, 'Shorter than 32 characters');
 const localpart = z.string().regex(/^[a-z0-9._=\-/]+$/, 'Not a Matrix localpart');
 export const port = z.coerce.number().int().min(1).max(65535);
-const encryptionKey = z
+export const encryptionKey = z
 	.string()
 	.regex(/^[A-Za-z0-9+/]+={0,2}$/, 'Not base64')
 	.transform((text) => Buffer.from(text, 'base64'))
@@ -53,7 +55,7 @@ const tenantSchema = z.object({
 		.min(1, 'No email domain')
 });
 
-const tenantsSchema = z
+export const tenantsSchema = z
 	.object({ home: tenantSchema, partners: z.array(tenantSchema).default([]) })
 	.refine((tenants) => isUnique(listTenants(tenants).map((tenant) => tenant.id)), {
 		error: 'Two tenants with the same id'
@@ -117,8 +119,8 @@ const registrationShape = {
 	HOMESERVER_NAME: twakeChatShape.HOMESERVER_NAME,
 	APPSERVICE_ID: setting(z.string()),
 	APPSERVICE_URL: setting(httpUrl),
-	APPSERVICE_AS_TOKEN: setting(token),
-	APPSERVICE_HS_TOKEN: setting(token),
+	APPSERVICE_AS_TOKEN: setting(secretToken),
+	APPSERVICE_HS_TOKEN: setting(secretToken),
 	BOT_LOCALPART: setting(localpart.default('teamsbot')),
 	GHOST_LOCALPART_PREFIX: setting(localpart.default('teams_'))
 };
@@ -126,7 +128,7 @@ const registrationShape = {
 const doublePuppetShape = {
 	APPSERVICE_ID: registrationShape.APPSERVICE_ID,
 	BOT_LOCALPART: registrationShape.BOT_LOCALPART,
-	DOUBLE_PUPPET_AS_TOKEN: setting(token)
+	DOUBLE_PUPPET_AS_TOKEN: setting(secretToken)
 };
 
 const sentryShape = {
@@ -140,7 +142,7 @@ const sentryShape = {
 // registration it acts as, and the simulator's port.
 export const serviceShape = {
 	...sentryShape,
-	DATABASE_URL: setting(z.url({ protocol: /^postgres(ql)?$/, error: 'Not a postgres URL' })),
+	DATABASE_URL: setting(postgresUrl),
 	HTTP_HOST: setting(z.string().default('0.0.0.0')),
 	HTTP_PORT: setting(port.default(8080)),
 	METRICS_PORT: setting(port.default(9464)),

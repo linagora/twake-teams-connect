@@ -1,6 +1,6 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import { createHash, timingSafeEqual } from 'node:crypto';
 
+import { isSameSecret } from '../infra/crypto.js';
 import type { DatabaseHandle, DatabaseTransaction } from '../infra/db.js';
 import { reportError } from '../infra/errors.js';
 import type { Logger } from '../infra/logger.js';
@@ -123,9 +123,4 @@ function checkHomeserverToken(
 	const given = header?.startsWith('Bearer ') ? header.slice('Bearer '.length) : fromQuery;
 	if (typeof given !== 'string' || given === '') return 'missing';
 	return isSameSecret(given, expected) ? 'valid' : 'wrong';
-}
-
-function isSameSecret(given: string, expected: string): boolean {
-	const digest = (value: string): Buffer => createHash('sha256').update(value).digest();
-	return timingSafeEqual(digest(given), digest(expected));
 }

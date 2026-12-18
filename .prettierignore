@@ -3,6 +3,7 @@ node_modules
 package-lock.json
 drizzle
 drizzle-notification-service
+drizzle-platform
 docs
 *.md
 # Go templates that render YAML, which Prettier cannot parse

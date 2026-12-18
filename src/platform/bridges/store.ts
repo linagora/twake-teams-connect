@@ -1,0 +1,98 @@
+import { randomBytes } from 'node:crypto';
+import { and, asc, eq, ne } from 'drizzle-orm';
+
+import type { Sealed } from '../../infra/crypto.js';
+import type { DatabaseHandle } from '../../infra/db.js';
+import { bridges, type BridgeState } from '../schema.js';
+
+export type BridgeRow = typeof bridges.$inferSelect;
+
+// What a platform admin asks of a bridge: the organization's Twake Chat, and its tenants in the
+// bridge's format.
+export interface BridgeRequest {
+	readonly organizationId: string;
+	readonly serverName: string;
+	readonly homeserverUrl: string;
+	readonly twakeChatUrl: string;
+	readonly tenants: unknown;
+}
+
+// A bridge's id names its database, its role, its Secrets and its paths: 48 random bits in hex.
+export function makeBridgeId(): string {
+	return randomBytes(6).toString('hex');
+}
+
+// Saves a new bridge, `creating`, or nothing when its organization has a bridge already.
+export async function saveBridge(
+	database: DatabaseHandle,
+	id: string,
+	request: BridgeRequest,
+	sealedSecrets: Sealed
+): Promise<BridgeRow | null> {
+	const [saved] = await database.db
+		.insert(bridges)
+		.values({
+			id,
+			...request,
+			allowlist: [],
+			secrets: sealedSecrets.ciphertext,
+			secretsKeyId: sealedSecrets.keyId
+		})
+		.onConflictDoNothing()
+		.returning();
+	return saved ?? null;
+}
+
+// A creation run again takes the request it is given, as one that mends a mistyped address.
+export async function saveBridgeRequest(
+	database: DatabaseHandle,
+	id: string,
+	request: BridgeRequest
+): Promise<BridgeRow | null> {
+	const [saved] = await database.db
+		.update(bridges)
+		.set({ ...request, updatedAt: new Date() })
+		.where(eq(bridges.id, id))
+		.returning();
+	return saved ?? null;
+}
+
+// The organization's bridge that is not deleted, if any.
+export async function findOrganizationBridge(
+	database: DatabaseHandle,
+	organizationId: string
+): Promise<BridgeRow | null> {
+	const [found] = await database.db
+		.select()
+		.from(bridges)
+		.where(and(eq(bridges.organizationId, organizationId), ne(bridges.state, 'deleted')));
+	return found ?? null;
+}
+
+export async function findBridge(database: DatabaseHandle, id: string): Promise<BridgeRow | null> {
+	const [found] = await database.db.select().from(bridges).where(eq(bridges.id, id));
+	return found ?? null;
+}
+
+export async function listBridges(database: DatabaseHandle): Promise<BridgeRow[]> {
+	return database.db.select().from(bridges).orderBy(asc(bridges.createdAt));
+}
+
+export async function listBridgesIn(
+	database: DatabaseHandle,
+	state: BridgeState
+): Promise<BridgeRow[]> {
+	return database.db.select().from(bridges).where(eq(bridges.state, state));
+}
+
+export async function saveBridgeState(
+	database: DatabaseHandle,
+	id: string,
+	state: BridgeState,
+	failedStep: string | null
+): Promise<void> {
+	await database.db
+		.update(bridges)
+		.set({ state, failedStep, updatedAt: new Date() })
+		.where(eq(bridges.id, id));
+}
