@@ -93,6 +93,7 @@ const messageEdit = z.object({ html: z.string() });
 const newReaction = z.object({ from: z.string().min(1), reactionType: z.string().min(1) });
 const health = z.object({ healthy: z.boolean() });
 const clientRejected = z.object({ rejected: z.boolean() });
+const clientCertificate = z.object({ certificate: z.string().min(1) });
 const delay = z.object({ ms: z.number().int().min(0) });
 const notificationCount = z.object({ count: z.number().int().min(0) });
 const notification = z.object({ clientState: z.string().nullable().default(null) });
@@ -247,6 +248,16 @@ export function makeSimulatorServer(
 		const parsed = clientRejected.safeParse(request.body);
 		if (!parsed.success) return reply.code(400).send({ error: 'Expected rejected' });
 		microsoft.setClientRejected(parsed.data.rejected);
+		return reply.code(204).send();
+	});
+
+	// The certificate the tenants know for the app, as when its tenant admin replaced it.
+	app.put('/_control/client-certificate', async (request, reply) => {
+		const parsed = clientCertificate.safeParse(request.body);
+		if (!parsed.success) return reply.code(400).send({ error: 'Expected certificate' });
+		if (!microsoft.setClientCertificate(parsed.data.certificate)) {
+			return reply.code(400).send({ error: 'Not a PEM certificate' });
+		}
 		return reply.code(204).send();
 	});
 

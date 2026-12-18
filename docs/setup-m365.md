@@ -8,7 +8,7 @@ The sponsor registers one app, which every tenant consents to (spec [#1](https:/
 
 1. **New registration**, with "Accounts in any organizational directory" as its supported account types: the app is multi-tenant ([Convert single-tenant app to multitenant](https://learn.microsoft.com/en-us/entra/identity-platform/howto-convert-app-to-be-multi-tenant) [2026-12-05]).
 2. **Redirect URI**, platform Web: `${PUBLIC_URL}/signin/callback`, the bridge's sign-in callback, in HTTPS. A contract run against Graph adds `http://localhost/signin/callback`: "The HTTP scheme (http://) is supported only for localhost URIs", and the port of a localhost redirect URI is ignored when Entra matches it ([Redirect URI best practices](https://learn.microsoft.com/en-us/entra/identity-platform/reply-url) [2026-12-05]).
-3. **Client secret**, under Certificates & secrets: it goes to `MICROSOFT_CLIENT_SECRET`, in the secret manager, and the application (client) ID to `MICROSOFT_CLIENT_ID`.
+3. **Client secret**, under Certificates & secrets: it goes to `MICROSOFT_CLIENT_SECRET`, in the secret manager, and the application (client) ID to `MICROSOFT_CLIENT_ID`. Or a certificate, uploaded there instead, whose PEM goes to `MICROSOFT_CLIENT_CERTIFICATE` and whose private key, kept in the secret manager alone, to `MICROSOFT_CLIENT_PRIVATE_KEY`: Microsoft recommends a certificate over a client secret, which lasts 24 months at most ([Add credentials](https://learn.microsoft.com/en-us/entra/identity-platform/how-to-add-credentials), updated 2026-11-17, read 2026-12-17).
 4. **API permissions**: Microsoft Graph, delegated, these six and no other, which the sign-in asks for (`SIGN_IN_SCOPES` in `src/product/port.ts`).
 
 | Permission | Why the bridge needs it |

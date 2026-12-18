@@ -1,4 +1,7 @@
+import { createPrivateKey, X509Certificate, type KeyObject } from 'node:crypto';
 import { z } from 'zod';
+
+import type { ClientCertificate } from './product/client-assertion.js';
 
 export const LOG_LEVELS = ['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'] as const;
 export type LogLevel = (typeof LOG_LEVELS)[number];
@@ -25,6 +28,31 @@ export const encryptionKey = z
 	.regex(/^[A-Za-z0-9+/]+={0,2}$/, 'Not base64')
 	.transform((text) => Buffer.from(text, 'base64'))
 	.refine((key) => key.length === 32, 'Not 32 bytes');
+
+// A PEM, its line breaks as they are, or written \n where a setting holds one line: a PEM holds no
+// backslash of its own.
+function readPem(text: string): string {
+	return text.replaceAll('\\n', '\n');
+}
+
+// Its problems never quote what it holds, a private key above all.
+const certificateSetting = z.string().transform((text, context): X509Certificate => {
+	try {
+		return new X509Certificate(readPem(text));
+	} catch {
+		context.addIssue({ code: 'custom', message: 'Not a PEM certificate' });
+		return z.NEVER;
+	}
+});
+
+const privateKeySetting = z.string().transform((text, context): KeyObject => {
+	try {
+		return createPrivateKey(readPem(text));
+	} catch {
+		context.addIssue({ code: 'custom', message: 'Not a PEM private key' });
+		return z.NEVER;
+	}
+});
 
 // A JSON setting: its problems name where they are in the document, never what it holds.
 export function jsonSetting<T extends z.ZodType>(
@@ -178,6 +206,8 @@ const bridgeSchema = z
 		...registrationShape,
 		...serviceShape,
 		...twakeChatShape,
+		// The bridge reads its app registration's credential apart (credentialSchema below).
+		MICROSOFT_CLIENT_SECRET: setting(z.string().optional()),
 		DOUBLE_PUPPET_AS_TOKEN: doublePuppetShape.DOUBLE_PUPPET_AS_TOKEN,
 		PUBLIC_URL: setting(httpUrl),
 		TOKEN_ENCRYPTION_KEY: setting(encryptionKey),
@@ -251,6 +281,52 @@ const bridgeSchema = z
 		error: 'Not shorter than SUBSCRIPTION_LIFETIME_SECONDS'
 	});
 
+// The bridge's app registration authenticates with a client secret or with a certificate and its
+// private key, one of the two. Read apart from the other settings, as the directory is, so that a
+// missing credential shows among their problems.
+const credentialSchema = z
+	.object({
+		MICROSOFT_CLIENT_SECRET: setting(z.string().optional()),
+		MICROSOFT_CLIENT_CERTIFICATE: setting(certificateSetting.optional()),
+		MICROSOFT_CLIENT_PRIVATE_KEY: setting(privateKeySetting.optional())
+	})
+	.superRefine(checkClientCredential);
+
+interface ClientCredentialValues {
+	readonly MICROSOFT_CLIENT_SECRET?: string | undefined;
+	readonly MICROSOFT_CLIENT_CERTIFICATE?: X509Certificate | undefined;
+	readonly MICROSOFT_CLIENT_PRIVATE_KEY?: KeyObject | undefined;
+}
+
+// A client secret, or a certificate with its own private key, never both nor neither. The
+// assertion is signed with PS256, which takes an RSA key alone.
+function checkClientCredential(env: ClientCredentialValues, context: z.RefinementCtx): void {
+	const secret = env.MICROSOFT_CLIENT_SECRET;
+	const certificate = env.MICROSOFT_CLIENT_CERTIFICATE;
+	const privateKey = env.MICROSOFT_CLIENT_PRIVATE_KEY;
+	const fail = (key: string, message: string): void => {
+		context.addIssue({ code: 'custom', path: [key], message });
+	};
+	if (secret !== undefined && (certificate !== undefined || privateKey !== undefined)) {
+		fail('MICROSOFT_CLIENT_SECRET', 'Both a client secret and a certificate: set one');
+	} else if (secret === undefined && certificate === undefined && privateKey === undefined) {
+		fail(
+			'MICROSOFT_CLIENT_SECRET',
+			'Neither a client secret nor MICROSOFT_CLIENT_CERTIFICATE with its private key'
+		);
+	} else if (certificate !== undefined && privateKey === undefined) {
+		fail('MICROSOFT_CLIENT_PRIVATE_KEY', 'A certificate without its private key');
+	} else if (certificate === undefined && privateKey !== undefined) {
+		fail('MICROSOFT_CLIENT_CERTIFICATE', 'A private key without its certificate');
+	} else if (certificate !== undefined && privateKey !== undefined) {
+		if (privateKey.asymmetricKeyType !== 'rsa') {
+			fail('MICROSOFT_CLIENT_PRIVATE_KEY', 'Not an RSA private key');
+		} else if (!certificate.checkPrivateKey(privateKey)) {
+			fail('MICROSOFT_CLIENT_PRIVATE_KEY', 'Not the certificate’s private key');
+		}
+	}
+}
+
 export interface RegistrationSettings {
 	readonly homeserverName: string;
 	readonly appserviceId: string;
@@ -305,6 +381,19 @@ export interface MicrosoftClient {
 	readonly clientSecret: string;
 }
 
+// An app registration that authenticates with a certificate credential instead of a secret.
+export interface CertificateClient {
+	readonly clientId: string;
+	readonly credential: ClientCertificate;
+}
+
+// How the bridge's app registration authenticates to Microsoft's token endpoint.
+export type ConfidentialClient = MicrosoftClient | CertificateClient;
+
+export function isCertificateClient(client: ConfidentialClient): client is CertificateClient {
+	return 'credential' in client;
+}
+
 export interface SimulatorSettings {
 	readonly port: number;
 	readonly publicUrl: string;
@@ -339,7 +428,9 @@ export interface ServiceSettings {
 	readonly microsoft: MicrosoftClient;
 }
 
-export interface Config extends RegistrationSettings, ServiceSettings {
+export interface Config extends RegistrationSettings, Omit<ServiceSettings, 'microsoft'> {
+	// The app registration the bridge acts as, with a secret or a certificate.
+	readonly microsoft: ConfidentialClient;
 	// The double-puppeting registration's token: the bridge acts with it as a linked internal user.
 	readonly doublePuppetToken: string;
 	readonly homeserverUrl: string;
@@ -379,15 +470,20 @@ export type SettingsResult<T extends object> =
 export function loadConfig(env: NodeJS.ProcessEnv): SettingsResult<Config> {
 	const parsed = bridgeSchema.safeParse(env);
 	const directory = directorySchema.safeParse(env);
-	if (!parsed.success || !directory.success) {
-		return { ok: false, invalid: listFailedParses(env, [parsed, directory]) };
+	const credential = credentialSchema.safeParse(env);
+	if (!parsed.success || !directory.success || !credential.success) {
+		return { ok: false, invalid: listFailedParses(env, [parsed, directory, credential]) };
 	}
 	const values = parsed.data;
 	return {
 		ok: true,
 		value: {
 			...toRegistrationSettings(values),
-			...toServiceSettings(values),
+			...toCommonServiceSettings(values),
+			microsoft: toConfidentialClient({
+				...credential.data,
+				MICROSOFT_CLIENT_ID: values.MICROSOFT_CLIENT_ID
+			}),
 			doublePuppetToken: values.DOUBLE_PUPPET_AS_TOKEN,
 			homeserverUrl: values.HOMESERVER_URL,
 			sentry: toSentrySettings(values),
@@ -458,6 +554,19 @@ type SentryValues = z.infer<z.ZodObject<typeof sentryShape>>;
 
 export function toServiceSettings(values: ServiceValues): ServiceSettings {
 	return {
+		...toCommonServiceSettings(values),
+		microsoft: {
+			clientId: values.MICROSOFT_CLIENT_ID,
+			clientSecret: values.MICROSOFT_CLIENT_SECRET
+		}
+	};
+}
+
+// The service settings but the app registration's credential, which the bridge reads its own way.
+function toCommonServiceSettings(
+	values: Omit<ServiceValues, 'MICROSOFT_CLIENT_SECRET'>
+): Omit<ServiceSettings, 'microsoft'> {
+	return {
 		databaseUrl: values.DATABASE_URL,
 		httpHost: values.HTTP_HOST,
 		httpPort: values.HTTP_PORT,
@@ -465,12 +574,26 @@ export function toServiceSettings(values: ServiceValues): ServiceSettings {
 		logLevel: values.LOG_LEVEL,
 		shutdownDeadlineMs: values.SHUTDOWN_DEADLINE_MS,
 		workerStuckMs: values.WORKER_STUCK_SECONDS * 1_000,
-		teamsAdapter: values.TEAMS_ADAPTER,
-		microsoft: {
-			clientId: values.MICROSOFT_CLIENT_ID,
-			clientSecret: values.MICROSOFT_CLIENT_SECRET
-		}
+		teamsAdapter: values.TEAMS_ADAPTER
 	};
+}
+
+// The bridge's credential, which checkClientCredential let through: a secret, or a certificate
+// with its own key.
+function toConfidentialClient(
+	values: ClientCredentialValues & { readonly MICROSOFT_CLIENT_ID: string }
+): ConfidentialClient {
+	const {
+		MICROSOFT_CLIENT_ID: clientId,
+		MICROSOFT_CLIENT_SECRET: clientSecret,
+		MICROSOFT_CLIENT_CERTIFICATE: certificate,
+		MICROSOFT_CLIENT_PRIVATE_KEY: privateKey
+	} = values;
+	if (certificate !== undefined && privateKey !== undefined) {
+		return { clientId, credential: { certificate, privateKey } };
+	}
+	if (clientSecret === undefined) throw new Error('The settings checked no client credential');
+	return { clientId, clientSecret };
 }
 
 function toRegistrationSettings(values: RegistrationValues): RegistrationSettings {
@@ -507,7 +630,11 @@ export function listInvalidSettings(env: NodeJS.ProcessEnv, error: z.ZodError): 
 		const [first, ...within] = issue.path;
 		const key = String(first);
 		const value = env[key];
-		if (value === undefined || value === '') return { key, problem: 'Missing' };
+		// An unset setting a schema requires is missing; a check across settings, as of the client
+		// credential, says its own why.
+		if ((value === undefined || value === '') && issue.code !== 'custom') {
+			return { key, problem: 'Missing' };
+		}
 		const where = within.length > 0 ? ` at ${within.map(String).join('.')}` : '';
 		return { key, problem: `${issue.message}${where}` };
 	});
