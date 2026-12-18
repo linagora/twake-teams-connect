@@ -38,7 +38,9 @@ export interface TeamsAppAdapter {
 	verifyTeamsToken(token: string): Promise<TeamsTokenVerdict>;
 	// Sends the Teams user, by their object id, an activity notification, with an app-only token.
 	// UNSUPPORTED when the Teams app is not installed for the Teams user, which only the tenant
-	// admin mends; NOT_FOUND when Microsoft no longer knows the Teams user.
+	// admin mends, and when Microsoft does not know them, which Graph answers alike to the app's
+	// resource-specific permission; NOT_FOUND when Graph answers 404, read as a Teams user
+	// Microsoft no longer knows.
 	sendActivityNotification(
 		teamsUserId: string,
 		request: ActivityNotificationRequest

@@ -248,8 +248,10 @@ async function saveOutcome(
 			.where(and(eq(activityNotifications.id, due.id), isNull(activityNotifications.outcome)))
 			.returning({ id: activityNotifications.id });
 		if (kept.length === 0) return null;
-		// A Teams colleague Microsoft no longer knows gets nothing more: the homeserver drops the
-		// pushers of their pairings once the push gateway rejects their pushkeys (spec #188).
+		// A 404 reads as a Teams colleague Microsoft no longer knows, who gets nothing more: the
+		// homeserver drops the pushers of their pairings once the push gateway rejects their
+		// pushkeys (spec #188). Graph answered 403 to an object id no tenant holds, which keeps the
+		// pairing (docs/decisions.md, 2026-12-18).
 		if (settlement.failure !== 'NOT_FOUND') return [];
 		return tx
 			.delete(pairings)

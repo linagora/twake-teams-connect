@@ -80,9 +80,10 @@ export interface ReceivedActivityNotification {
 }
 
 // What may befall an activity notification on its way to Microsoft, as Graph answers it: a 403, for
-// a Teams user for whom the Teams app is not installed; a 404, for one Microsoft no longer knows; a
-// 429, with the seconds of its Retry-After or without one; a 503, when Microsoft is unavailable; or
-// an answer that does not come once Microsoft took it.
+// a Teams user for whom the Teams app is not installed or whom Microsoft does not know; a 404,
+// which the service reads as one Microsoft no longer knows; a 429, with the seconds of its
+// Retry-After or without one; a 503, when Microsoft is unavailable; or an answer that does not come
+// once Microsoft took it.
 export type ActivityNotificationFault = z.infer<typeof scriptedFaults>['faults'][number];
 
 // Each time the service sent Microsoft an activity notification: to whom, the fault that befell
