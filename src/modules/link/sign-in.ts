@@ -18,7 +18,7 @@ import type { LinkKind } from '../../notices.js';
 import { makeCodeChallenge, type TeamsAdapter } from '../../product/port.js';
 import { addCatchUp } from '../catch-up/catch-ups.js';
 import { addSubscription, restartSubscription } from '../subscription/subscriptions.js';
-import { findTenantById, type Allowlist } from './allowlist.js';
+import { findAllowedTenant, type Allowlist } from './allowlist.js';
 import { reportBridgeCredentialsRejected } from './bridge-credentials.js';
 import {
 	describeCallbackOutcome,
@@ -136,9 +136,9 @@ async function startSignIn(
 		.where(eq(signInUrls.tokenHash, hashToken(token)))
 		.limit(1);
 	if (url === undefined) return { kind: 'unknown url' };
-	const user = deps.allowlist.findUser(url.matrixUserId);
-	const tenant = user === null ? null : findTenantById(user, url.tenantId);
-	if (user === null || tenant === null) return { kind: 'unknown url' };
+	const allowed = findAllowedTenant(deps.allowlist, url.matrixUserId, url.tenantId);
+	if (allowed === null) return { kind: 'unknown url' };
+	const { user, tenant } = allowed;
 	const [linked] = await db
 		.select({ id: links.id })
 		.from(links)
@@ -219,9 +219,9 @@ async function completeSignIn(
 					makeVerifierContext(stateHash)
 				);
 	if (pending === undefined || codeVerifier === null) return makeOutcome('expired');
-	const user = deps.allowlist.findUser(pending.matrixUserId);
-	const tenant = user === null ? null : findTenantById(user, pending.tenantId);
-	if (user === null || tenant === null) return makeOutcome('not on allowlist');
+	const allowed = findAllowedTenant(deps.allowlist, pending.matrixUserId, pending.tenantId);
+	if (allowed === null) return makeOutcome('not on allowlist');
+	const { user, tenant } = allowed;
 	const code = query.get('code');
 	if (code === null || query.has('error')) return makeOutcome('not completed', tenant);
 	const connected = await deps.adapter.connect({

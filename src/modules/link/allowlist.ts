@@ -48,6 +48,18 @@ export function findTenantById(user: AllowedUser, tenantId: string): Tenant | nu
 	return user.tenants.find((tenant) => tenant.id === tenantId) ?? null;
 }
 
+// The user and the tenant of a link the allowlist allows, null when the allowlist no longer names
+// the user, or their entry no longer names the tenant.
+export function findAllowedTenant(
+	allowlist: Allowlist,
+	matrixUserId: string,
+	tenantId: string
+): { readonly user: AllowedUser; readonly tenant: Tenant } | null {
+	const user = allowlist.findUser(matrixUserId);
+	const tenant = user === null ? null : findTenantById(user, tenantId);
+	return user === null || tenant === null ? null : { user, tenant };
+}
+
 // Whether the address belongs to one of the tenant's email domains, which compare in lowercase.
 export function hasEmailDomain(tenant: Tenant, email: string): boolean {
 	const domain = email.slice(email.lastIndexOf('@') + 1).toLowerCase();
