@@ -1,7 +1,7 @@
 import * as Sentry from '@sentry/node';
 import { fileURLToPath } from 'node:url';
 
-import { listTenants, loadConfig, type Config } from './config.js';
+import { isCertificateClient, listTenants, loadConfig, type Config } from './config.js';
 import { makeHomeserverGateway } from './homeserver/gateway.js';
 import { makeHomeserverOutboxRelay } from './homeserver/outbox.js';
 import { registerTransactionRoutes } from './homeserver/transactions.js';
@@ -325,8 +325,16 @@ function makeProductSide(config: Config, logger: Logger): ProductSide {
 // state file, it takes up what Microsoft held when the last process stopped, before any worker
 // calls it, and writes it again once the workers and its control surface have stopped.
 function makeSimulator(config: Config): ProductSide {
+	const { microsoft: client } = config;
 	const microsoft = new SimulatedMicrosoft(
-		{ ...config.microsoft, redirectUri: makeRedirectUri(config.publicUrl) },
+		{
+			clientId: client.clientId,
+			credential: isCertificateClient(client)
+				? { certificate: client.credential.certificate }
+				: { secret: client.clientSecret },
+			redirectUri: makeRedirectUri(config.publicUrl),
+			authorityUrl: config.simulator.publicUrl
+		},
 		listTenants(config.tenants)
 	);
 	const graph = new SimulatedGraph(microsoft);

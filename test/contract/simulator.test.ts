@@ -20,7 +20,15 @@ describeTeamsAdapterContract('the simulator', async () => {
 	// A tenant whose tenant admin consented neither to the bridge reading files nor to it reading
 	// photos.
 	const withoutConsents = { id: randomUUID(), name: 'Northwind' };
-	const microsoft = new SimulatedMicrosoft(app, [home, partner, withoutConsents]);
+	const microsoft = new SimulatedMicrosoft(
+		{
+			clientId: app.clientId,
+			credential: { secret: app.clientSecret },
+			redirectUri: app.redirectUri,
+			authorityUrl: 'http://127.0.0.1:9'
+		},
+		[home, partner, withoutConsents]
+	);
 	microsoft.setFileConsent(home.id, true);
 	microsoft.setFileConsent(partner.id, true);
 	microsoft.setPhotoConsent(home.id, true);

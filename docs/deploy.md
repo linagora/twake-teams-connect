@@ -20,7 +20,9 @@ The chart runs one bridge process at a time, as non-root, on a read-only root fi
    | `APPSERVICE_HS_TOKEN` | The same, another value |
    | `DOUBLE_PUPPET_AS_TOKEN` | The same, a third value: with it, the bridge acts as each internal user of the allowlist |
    | `DATABASE_URL` | The database's `postgres://` URL |
-   | `MICROSOFT_CLIENT_SECRET` | The app registration's client secret ([setup-m365.md](setup-m365.md)) |
+   | `MICROSOFT_CLIENT_SECRET` | The app registration's client secret ([setup-m365.md](setup-m365.md)), or, in its place, the two below |
+   | `MICROSOFT_CLIENT_CERTIFICATE` | The certificate of the app registration's certificate credential, in PEM, instead of a client secret, as the platform's LINAGORA app has one (ADR 0010) |
+   | `MICROSOFT_CLIENT_PRIVATE_KEY` | Its private key, in PEM: the bridge stops at startup on a key that is not the certificate's |
    | `TOKEN_ENCRYPTION_KEY` | `openssl rand -base64 32`, kept: a value sealed under another key no longer opens, the links' refresh tokens included |
    | `SENTRY_DSN` | Optional: where Sentry receives the errors |
 

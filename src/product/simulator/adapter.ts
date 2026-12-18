@@ -1,5 +1,6 @@
-import type { MicrosoftClient } from '../../config.js';
+import { isCertificateClient, type ConfidentialClient } from '../../config.js';
 import { callSpaced, makeSpacing } from '../../infra/spacing.js';
+import { makeClientAssertion } from '../client-assertion.js';
 import {
 	IMAGE_READ_SPACING_MS,
 	computeUnshownAttachmentCount,
@@ -54,6 +55,7 @@ import type {
 import type { GraphAnswer, SimulatedGraph, SimulatedSubscription } from './graph.js';
 import type {
 	CallingOperation,
+	ClientAuthentication,
 	ScriptedFault,
 	SimulatedMicrosoft,
 	TokenError
@@ -74,7 +76,24 @@ export interface SimulatorAdapterOptions {
 	readonly chats: SimulatedChats;
 	// Where browsers reach the simulator's sign-in pages.
 	readonly publicUrl: string;
-	readonly client: MicrosoftClient;
+	readonly client: ConfidentialClient;
+}
+
+// What a request to a tenant's token endpoint carries to prove the app, as the Graph client sends
+// it: the secret, or an assertion for that endpoint, under the simulator's address.
+function authenticateClient(
+	client: ConfidentialClient,
+	publicUrl: string,
+	tenantId: string
+): ClientAuthentication {
+	if (!isCertificateClient(client)) {
+		return { clientId: client.clientId, clientSecret: client.clientSecret };
+	}
+	const tokenEndpoint = `${publicUrl.replace(/\/+$/, '')}/${encodeURIComponent(tenantId)}/oauth2/v2.0/token`;
+	return {
+		clientId: client.clientId,
+		clientAssertion: makeClientAssertion(client.clientId, client.credential, tokenEndpoint)
+	};
 }
 
 type FailureReading = (failure: CallFailure) => AdapterResult<never>;
@@ -163,7 +182,11 @@ export function makeSimulatorAdapter(options: SimulatorAdapterOptions): TeamsAda
 		refreshToken: string
 	): Promise<AdapterResult<RefreshedAccess>> =>
 		callMicrosoft(operation, TOKEN_FAULT_READINGS[operation], async () => {
-			const refreshed = await microsoft.refresh({ ...client, refreshToken, scopes });
+			const refreshed = await microsoft.refresh({
+				...authenticateClient(client, options.publicUrl, link.tenantId),
+				refreshToken,
+				scopes
+			});
 			if (!refreshed.ok) {
 				return { ok: false, failure: TOKEN_FAILURES[operation][refreshed.error] };
 			}
@@ -185,7 +208,7 @@ export function makeSimulatorAdapter(options: SimulatorAdapterOptions): TeamsAda
 		connect: (signIn) =>
 			callMicrosoft('connect', TOKEN_FAULT_READINGS.connect, async () => {
 				const redeemed = microsoft.redeemCode({
-					...client,
+					...authenticateClient(client, options.publicUrl, signIn.tenantId),
 					code: signIn.code,
 					codeVerifier: signIn.codeVerifier,
 					redirectUri: signIn.redirectUri
