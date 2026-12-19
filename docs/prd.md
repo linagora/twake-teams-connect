@@ -191,6 +191,8 @@ Un **verdict** ouvre un **pilote**, au retour du commanditaire début janvier 20
 
 **Acceptance :** dans le tenant de test, un collègue Teams ouvre l'onglet, se connecte, écrit à un collaborateur qui n'a pas de licence Teams et reçoit une notification d'activité pour sa réponse ; les journaux ne portent ni corps de message ni jeton. Décision Go / Conditional Go / No-Go distincte pour le cas 2.
 
+**Verdict proposé le 2026-12-19 :** Conditional Go, dont les conditions se lèvent avant un pilote ([étude de faisabilité](feasibility.md), §10, « Cas 2 : verdict proposé »). T14 et T15 passent le 2026-12-19. Le commanditaire décide, et le mainteneur consigne sa décision dans `docs/decisions.md`.
+
 ### Lot 7 — Plateforme SaaS (cas 1)
 
 **Prérequis :** les Lots 1 à 4. Le pilote du cas 1 (Lot 5) ne démarre pas sans elle ; échéance le lundi 4 janvier 2027.
