@@ -19,6 +19,7 @@ const USAGE = [
 	'       platform bridges set-tenants <bridge id> --tenants <file, as the bridge reads TENANTS>',
 	'       platform bridges set-allowlist <bridge id> --allowlist <file, as the bridge reads ALLOWLIST>',
 	'       platform bridges statement <bridge id> <month, as YYYY-MM>',
+	'       platform bridges delete <bridge id>',
 	'       platform statements show <month, as YYYY-MM>'
 ].join('\n');
 
@@ -95,6 +96,10 @@ async function readRequest(args: readonly string[]): Promise<ApiRequest> {
 	if (bridgeId === undefined || bridgeId.startsWith('-')) throw new CommandLineError('');
 	const bridgePath = `/bridges/${encodeURIComponent(bridgeId)}`;
 	if (command === 'show') return { method: 'GET', path: bridgePath };
+	if (command === 'delete') {
+		if (options.length > 0) throw new CommandLineError('');
+		return { method: 'DELETE', path: bridgePath };
+	}
 	if (command === 'statement') {
 		const [month, ...more] = options;
 		if (month === undefined || more.length > 0) throw new CommandLineError('');
@@ -143,8 +148,9 @@ async function readJsonFile(file: string): Promise<unknown> {
 	}
 }
 
-// A creation or a change answers once its bridge is ready, which may take minutes: the request
-// waits without a timeout of its own, where fetch gives up on an answer after five.
+// A creation or a change answers once its bridge is ready, and a deletion once the bridge's
+// notices reached the homeserver, which may take minutes: the request waits without a timeout of
+// its own, where fetch gives up on an answer after five.
 async function callApi(url: string, token: string, request: ApiRequest): Promise<number> {
 	const target = new URL(`${url.replace(/\/+$/, '')}${API_PREFIX}${request.path}`);
 	const payload = request.body === undefined ? undefined : JSON.stringify(request.body);

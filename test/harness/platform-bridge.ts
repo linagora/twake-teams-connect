@@ -65,17 +65,19 @@ export function makePlatformBridge(
 	};
 }
 
-// Creates the organization's bridge on the platform, with the teams' home and partner tenants.
+// Creates the organization's bridge on the platform, with the teams' home and partner tenants. The
+// bridge reaches the Synapse at the address given, its own or a proxy's in front of it.
 export async function createPlatformBridge(
 	platform: RunningPlatform,
 	organizationId: string,
 	synapse: Synapse,
-	teams: TestTeams
+	teams: TestTeams,
+	homeserverUrl: string = synapse.url
 ): Promise<PlatformBridge> {
 	const created = await platform.callApi('POST', '/bridges', {
 		organizationId,
 		serverName: SERVER_NAME,
-		homeserverUrl: synapse.url,
+		homeserverUrl,
 		twakeChatUrl: teams.twakeChatUrl,
 		tenants: { home: toTenantSetting(teams.home), partners: [toTenantSetting(teams.partner)] }
 	});
@@ -120,12 +122,19 @@ export async function startPlatformOrganization(
 	workplace: FakeWorkplace,
 	organizationId: string,
 	synapse: Synapse,
-	name: string
+	name: string,
+	homeserverUrl: string = synapse.url
 ): Promise<PlatformOrganization> {
 	const teams = makeTestTeams([name]);
 	const entry = teams.allowlist[0];
 	if (entry === undefined) throw new Error('No allowlist entry');
-	const bridge = await createPlatformBridge(platform, organizationId, synapse, teams);
+	const bridge = await createPlatformBridge(
+		platform,
+		organizationId,
+		synapse,
+		teams,
+		homeserverUrl
+	);
 	hideRegistrationTokens(platform, workplace, bridge.id);
 	const changed = await platform.callApi('PUT', `/bridges/${bridge.id}/allowlist`, [
 		toAllowlistSetting(entry)

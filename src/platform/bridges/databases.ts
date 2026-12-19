@@ -1,6 +1,11 @@
 import { createHash, createHmac, pbkdf2Sync, randomBytes } from 'node:crypto';
 import postgres from 'postgres';
 
+import { connectDatabase, type DatabaseHandle } from '../../infra/db.js';
+import type { BridgeRunnerDeps } from './creation.js';
+import { openSecrets } from './secrets.js';
+import type { BridgeRow } from './store.js';
+
 // Postgres's own count of iterations for a SCRAM-SHA-256 verifier (scram_iterations, 4096 by
 // default since Postgres 16).
 const SCRAM_ITERATIONS = 4_096;
@@ -42,13 +47,50 @@ export async function ensureBridgeDatabase(
 	return makeBridgeDatabaseUrl(adminUrl, bridgeId, password);
 }
 
-// The URL the bridge connects with, which the platform connects with too, to read the bridge's
-// link periods.
-export function makeBridgeDatabaseUrl(
-	adminUrl: string,
-	bridgeId: string,
-	password: string
-): string {
+export async function hasBridgeDatabase(adminUrl: string, bridgeId: string): Promise<boolean> {
+	const sql = postgres(adminUrl, { max: 1, onnotice: () => undefined });
+	try {
+		const name = makeBridgeDatabaseName(bridgeId);
+		return (await sql`select 1 from pg_database where datname = ${name}`).length === 1;
+	} finally {
+		await sql.end({ timeout: 5 });
+	}
+}
+
+// Drops the bridge's database, closing the connections left to it, then its role; either already
+// gone is no error.
+export async function dropBridgeDatabase(adminUrl: string, bridgeId: string): Promise<void> {
+	const name = makeBridgeDatabaseName(bridgeId);
+	const sql = postgres(adminUrl, { max: 1, onnotice: () => undefined });
+	try {
+		await sql.unsafe(`drop database if exists ${quoteIdentifier(name)} with (force)`);
+		await sql.unsafe(`drop role if exists ${quoteIdentifier(name)}`);
+	} finally {
+		await sql.end({ timeout: 5 });
+	}
+}
+
+// Runs the work on the bridge's database, as the bridge's role, through the bridge's own queries,
+// then closes the connection.
+export async function withBridgeDatabase<T>(
+	deps: Pick<BridgeRunnerDeps, 'config' | 'secretBox'>,
+	bridge: BridgeRow,
+	work: (database: DatabaseHandle) => Promise<T>
+): Promise<T> {
+	const { databasePassword } = openSecrets(deps, bridge);
+	const database = connectDatabase(
+		makeBridgeDatabaseUrl(deps.config.databaseAdminUrl, bridge.id, databasePassword)
+	);
+	try {
+		return await work(database);
+	} finally {
+		await database.close();
+	}
+}
+
+// The URL the bridge connects with, which the platform connects with too, to read what the
+// bridge's database holds.
+function makeBridgeDatabaseUrl(adminUrl: string, bridgeId: string, password: string): string {
 	const name = makeBridgeDatabaseName(bridgeId);
 	const url = new URL(adminUrl);
 	url.username = name;

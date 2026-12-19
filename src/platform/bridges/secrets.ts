@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { z } from 'zod';
 
 import type { Sealed, SecretBox } from '../../infra/crypto.js';
+import type { BridgeRow } from './store.js';
 
 // What the platform generates for each bridge and keeps sealed with its key: the tokens of the
 // bridge's two registrations, the double-puppeting registration's unused hs_token, so that it
@@ -47,6 +48,19 @@ export function openBridgeSecrets(
 	if (opened === null) return null;
 	const parsed = bridgeSecretsSchema.safeParse(JSON.parse(opened));
 	return parsed.success ? parsed.data : null;
+}
+
+// The secrets of a bridge the platform recorded, which only the platform's key opens.
+export function openSecrets(
+	deps: { readonly secretBox: SecretBox },
+	bridge: Pick<BridgeRow, 'id' | 'secrets' | 'secretsKeyId'>
+): BridgeSecrets {
+	const secrets = openBridgeSecrets(deps.secretBox, bridge.id, {
+		ciphertext: bridge.secrets,
+		keyId: bridge.secretsKeyId
+	});
+	if (secrets === null) throw new Error("The platform's key does not open the bridge's secrets");
+	return secrets;
 }
 
 // 256 random bits in hex: a value the registrations, Postgres and a URL all take as it is.

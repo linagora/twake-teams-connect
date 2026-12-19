@@ -13,7 +13,12 @@ import {
 	startPlatformOrganization,
 	type PlatformOrganization
 } from './harness/platform-bridge.js';
-import { startPlatform, type RunningPlatform } from './harness/platform.js';
+import {
+	formatMonth,
+	formatNextMonth,
+	startPlatform,
+	type RunningPlatform
+} from './harness/platform.js';
 import { startOrganizationSynapse, type OrganizationSynapse } from './harness/synapse.js';
 import { waitForValue } from './harness/wait.js';
 
@@ -28,15 +33,10 @@ interface BridgeStatement {
 	readonly matrixUserIds: readonly string[];
 }
 
-// The month of the instant, in UTC, as YYYY-MM.
-function formatMonth(date: Date): string {
-	return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, '0')}`;
-}
-
 describe("the platform's statements of billed internal users", () => {
 	const now = new Date();
 	const thisMonth = formatMonth(now);
-	const nextMonth = formatMonth(new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1)));
+	const nextMonth = formatNextMonth(now);
 	let synapse: OrganizationSynapse;
 	let workplace: FakeWorkplace;
 	let platform: RunningPlatform;

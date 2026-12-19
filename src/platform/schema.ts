@@ -12,8 +12,9 @@ import {
 // The platform's tables live in a Postgres schema of their own, as the notification service's do.
 export const platform = pgSchema('platform');
 
-// A bridge is `creating` until every step of its creation passed, then `running`.
-export const BRIDGE_STATES = ['creating', 'running', 'deleted'] as const;
+// A bridge is `creating` until every step of its creation passed, then `running`; `deleting` from
+// its deletion's first step until its last, then `deleted`.
+export const BRIDGE_STATES = ['creating', 'running', 'deleting', 'deleted'] as const;
 export type BridgeState = (typeof BRIDGE_STATES)[number];
 
 // The bridge of each Twake Workplace B2B organization the platform runs (ADR 0009): where its
@@ -33,10 +34,11 @@ export const bridges = platform.table(
 		secrets: text('secrets').notNull(),
 		secretsKeyId: text('secrets_key_id').notNull(),
 		state: text('state', { enum: BRIDGE_STATES }).notNull().default('creating'),
-		// The step of the creation that failed last, until the creation passes.
+		// The step of the creation or the deletion that failed last, until it passes.
 		failedStep: text('failed_step'),
 		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
-		updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
+		updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+		deletedAt: timestamp('deleted_at', { withTimezone: true })
 	},
 	(table) => [
 		uniqueIndex('bridges_one_per_organization')

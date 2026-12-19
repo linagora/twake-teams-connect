@@ -15,6 +15,13 @@
       "when": 1797664191152,
       "tag": "0001_link_periods",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797668209505,
+      "tag": "0002_bridges_deleted_at",
+      "breakpoints": true
     }
   ]
 }
