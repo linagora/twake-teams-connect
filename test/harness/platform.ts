@@ -64,7 +64,9 @@ export interface RunningPlatform {
 	runCliToItsEnd(args: readonly string[]): Promise<EndedCommand>;
 	// Writes a JSON file the command line reads, as the tenants.
 	writeJsonFile(name: string, value: unknown): Promise<string>;
+	// Whether a database, or a role, the platform manages exists: what a deletion asks it to drop.
 	databaseExists(name: string): Promise<boolean>;
+	roleExists(name: string): Promise<boolean>;
 	dumpDatabase(): Promise<string>;
 	// The violations of every process of the platform the test started, restarts included.
 	findLogViolations(): readonly string[];
@@ -207,6 +209,14 @@ export async function startPlatform(
 			const sql = postgres(postgresAdminUrl, { max: 1, onnotice: () => undefined });
 			try {
 				return (await sql`select 1 from pg_database where datname = ${name}`).length === 1;
+			} finally {
+				await sql.end({ timeout: 5 });
+			}
+		},
+		roleExists: async (name) => {
+			const sql = postgres(postgresAdminUrl, { max: 1, onnotice: () => undefined });
+			try {
+				return (await sql`select 1 from pg_roles where rolname = ${name}`).length === 1;
 			} finally {
 				await sql.end({ timeout: 5 });
 			}

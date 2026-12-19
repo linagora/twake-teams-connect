@@ -47,6 +47,29 @@ export async function ensureBridgeDatabase(
 	return makeBridgeDatabaseUrl(adminUrl, bridgeId, password);
 }
 
+export async function hasBridgeDatabase(adminUrl: string, bridgeId: string): Promise<boolean> {
+	const sql = postgres(adminUrl, { max: 1, onnotice: () => undefined });
+	try {
+		const name = makeBridgeDatabaseName(bridgeId);
+		return (await sql`select 1 from pg_database where datname = ${name}`).length === 1;
+	} finally {
+		await sql.end({ timeout: 5 });
+	}
+}
+
+// Drops the bridge's database, closing the connections left to it, then its role; either already
+// gone is no error.
+export async function dropBridgeDatabase(adminUrl: string, bridgeId: string): Promise<void> {
+	const name = makeBridgeDatabaseName(bridgeId);
+	const sql = postgres(adminUrl, { max: 1, onnotice: () => undefined });
+	try {
+		await sql.unsafe(`drop database if exists ${quoteIdentifier(name)} with (force)`);
+		await sql.unsafe(`drop role if exists ${quoteIdentifier(name)}`);
+	} finally {
+		await sql.end({ timeout: 5 });
+	}
+}
+
 // Runs the work on the bridge's database, as the bridge's role, through the bridge's own queries,
 // then closes the connection.
 export async function withBridgeDatabase<T>(

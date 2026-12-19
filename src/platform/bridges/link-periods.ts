@@ -1,4 +1,4 @@
-import { eq, isNull, sql } from 'drizzle-orm';
+import { and, eq, isNull, sql } from 'drizzle-orm';
 
 import type { DatabaseHandle } from '../../infra/db.js';
 import { reportError } from '../../infra/errors.js';
@@ -47,18 +47,37 @@ export function makeLinkPeriodsCopy(deps: LinkPeriodsCopyDeps): Worker {
 	});
 }
 
-// The platform reads them as the bridge's role, from the bridge's database, through the bridge's
-// own query: the bridge serves no list of its internal users. A bridge whose database does not
-// answer keeps its last copy until the next pass.
-async function copyBridgeLinkPeriods(
+// Copies the bridge's periods, as the copy's passes do, which leave a bridge whose database does
+// not answer with its last copy, and as a deletion does a last time.
+export async function copyBridgeLinkPeriods(
 	deps: LinkPeriodsCopyDeps,
 	bridge: BridgeRow
 ): Promise<number> {
-	return withBridgeDatabase(deps, bridge, async (bridgeDatabase) => {
-		const periods = await fetchLinkPeriods(bridgeDatabase);
-		await saveLinkPeriods(deps.database, bridge.id, periods);
-		return periods.length;
-	});
+	const periods = await fetchBridgeLinkPeriods(deps, bridge);
+	await saveLinkPeriods(deps.database, bridge.id, periods);
+	return periods.length;
+}
+
+// The platform reads them as the bridge's role, from the bridge's database, through the bridge's
+// own query: the bridge serves no list of its internal users.
+async function fetchBridgeLinkPeriods(
+	deps: LinkPeriodsCopyDeps,
+	bridge: BridgeRow
+): Promise<LinkPeriod[]> {
+	return withBridgeDatabase(deps, bridge, fetchLinkPeriods);
+}
+
+// Ends the bridge's copied periods that are still open, as its deletion ends its links: with its
+// database, whether its last start ended them or not.
+export async function endCopiedLinkPeriods(
+	database: DatabaseHandle,
+	bridgeId: string,
+	endedAt: Date
+): Promise<void> {
+	await database.db
+		.update(linkPeriods)
+		.set({ endedAt })
+		.where(and(eq(linkPeriods.bridgeId, bridgeId), isNull(linkPeriods.endedAt)));
 }
 
 // A period copied again takes its end, once: a closed period never opens again, not even from a

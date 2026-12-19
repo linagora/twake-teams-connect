@@ -5,6 +5,7 @@ import { httpUrl, tenantsSchema } from '../config.js';
 import { isSameSecret } from '../infra/crypto.js';
 import { reportError } from '../infra/errors.js';
 import { createBridge, type BridgeRunnerDeps } from './bridges/creation.js';
+import { deleteBridge } from './bridges/deletion.js';
 import { fetchCopiedLinkPeriods } from './bridges/link-periods.js';
 import { fetchLinkCount } from './bridges/links.js';
 import { computeBridgeState, type BridgeViewState } from './bridges/states.js';
@@ -58,6 +59,7 @@ export interface BridgeSummary {
 	// Its links, broken ones included, or null when its process does not run or does not tell.
 	readonly links: number | null;
 	readonly createdAt: string;
+	readonly deletedAt: string | null;
 }
 
 // What the API tells of one bridge: its tenants and allowlist too, in the bridge's formats.
@@ -80,7 +82,8 @@ export function registerAdminApi(app: FastifyInstance, deps: BridgeRunnerDeps): 
 			running: status.running,
 			exitsInRow: status.exitsInRow,
 			links: await fetchLinkCount(deps.processes.find(bridge.id)),
-			createdAt: new Date(bridge.createdAt).toISOString()
+			createdAt: new Date(bridge.createdAt).toISOString(),
+			deletedAt: bridge.deletedAt === null ? null : new Date(bridge.deletedAt).toISOString()
 		};
 	};
 	const toBridgeView = async (bridge: BridgeRow): Promise<BridgeView> => ({
@@ -171,6 +174,18 @@ export function registerAdminApi(app: FastifyInstance, deps: BridgeRunnerDeps): 
 			api.put<{ Params: { id: string } }>('/bridges/:id/allowlist', (request, reply) =>
 				changeOf(reply, request.params.id, { kind: 'allowlist', allowlist: request.body })
 			);
+			// A deletion answers once the bridge and its data are gone, or with the step that failed.
+			api.delete<{ Params: { id: string } }>('/bridges/:id', async (request, reply) => {
+				const result = await deleteBridge(deps, request.params.id);
+				switch (result.kind) {
+					case 'deleted':
+						return reply.send(await toBridgeView(result.bridge));
+					case 'not found':
+						return sendNotFound(reply);
+					case 'failed':
+						return sendFailure(reply, result.step, result.reason, result.bridge);
+				}
+			});
 			api.get<{ Params: { month: string } }>('/statements/:month', async (request, reply) => {
 				const month = parseMonth(request.params.month);
 				if (month === null) return sendInvalidMonth(reply);

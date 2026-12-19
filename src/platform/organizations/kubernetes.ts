@@ -21,6 +21,8 @@ export interface SecretsApi {
 	// Changes a Secret others write too from what it holds when read, null when it does not exist,
 	// and writes the change only over that version, so that a change made meanwhile is never lost.
 	update(name: string, change: (current: SecretData | null) => SecretData): Promise<void>;
+	// Deletes a Secret of the platform's own; one already gone is no error.
+	remove(name: string): Promise<void>;
 }
 
 // A call Kubernetes answered with an unexpected status. Its message names the call and the
@@ -121,7 +123,13 @@ export function makeSecretsApi(kubernetes: Kubernetes): SecretsApi {
 			return current === null ? null : decode(current.data ?? {});
 		},
 		write: (name, data, labels) => writeFromRead(name, labels, () => data),
-		update: (name, change) => writeFromRead(name, {}, change)
+		update: (name, change) => writeFromRead(name, {}, change),
+		remove: async (name) => {
+			const answer = await call('DELETE', pathOf(name));
+			if (answer.status !== 200 && answer.status !== 202 && answer.status !== 404) {
+				throw new KubernetesError('a deletion of a Secret', answer.status);
+			}
+		}
 	};
 }
 

@@ -394,14 +394,14 @@ expect 'platform public backend' \
 	"$(grep -A3 'service:' <<<"$platform_ingress_manifest" | sed -n 's/^ *name: //p' | sort -u | tr '\n' ' ')" \
 	'bridge-platform public '
 
-# The platform's rights: read and write the Secrets of the organizations' namespace, and nothing
-# else, through its own ServiceAccount.
+# The platform's rights: read, write and delete the Secrets of the organizations' namespace, and
+# nothing else, through its own ServiceAccount.
 platform_rights_manifest=$(render "${platform[@]}" "${platform_secret[@]}" \
 	--show-only templates/platform/rbac.yaml)
 expect 'platform rights namespace' \
 	"$(sed -n 's/^  namespace: //p' <<<"$platform_rights_manifest" | tr '\n' ' ')" 'saas-a saas-a '
 expect 'platform rights resources' "$(sed -n 's/^ *resources: //p' <<<"$platform_rights_manifest")" '[secrets]'
-expect 'platform rights verbs' "$(sed -n 's/^ *verbs: //p' <<<"$platform_rights_manifest")" '[get, create, update]'
+expect 'platform rights verbs' "$(sed -n 's/^ *verbs: //p' <<<"$platform_rights_manifest")" '[get, create, update, delete]'
 expect 'platform rights subject' \
 	"$(sed -n '/^subjects:/,$p' <<<"$platform_rights_manifest" | sed -n 's/^ *name: //p; s/^ *namespace: //p' | tr '\n' ' ')" \
 	'bridge-platform chat '

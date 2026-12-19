@@ -54,9 +54,15 @@ export interface BridgeRunnerDeps {
 	readonly logger: Logger;
 }
 
-// The bridge's process ended, or did not get ready in time.
-class BridgeNotReadyError extends Error {
+// The bridge's process ended, or did not get ready in time: its message tells the platform admin
+// which.
+export class BridgeNotReadyError extends Error {
 	override readonly name = 'BridgeNotReadyError';
+}
+
+// The bridge's notices did not reach the homeserver in the time a deletion waits for them.
+export class BridgeNoticesPendingError extends Error {
+	override readonly name = 'BridgeNoticesPendingError';
 }
 
 // What a start that did not get ready tells the platform admin, or null once it is ready.
@@ -178,7 +184,8 @@ export function describeFailure(error: unknown): string {
 		error instanceof KubernetesError ||
 		error instanceof ControlPlaneError ||
 		error instanceof OrganizationRegistrationError ||
-		error instanceof BridgeNotReadyError
+		error instanceof BridgeNotReadyError ||
+		error instanceof BridgeNoticesPendingError
 	) {
 		return error.message;
 	}

@@ -38,7 +38,7 @@ async function start(config: PlatformConfig, logger: Logger): Promise<void> {
 	const processes = makeBridgeProcesses({ command: config.bridgeCommand, logger, metrics });
 	registerReadGauge(metrics.registry, {
 		name: 'teams_connect_platform_bridges',
-		help: 'Bridges, by state (creating, running, failing, deleted), read at each scrape',
+		help: 'Bridges, by state (creating, running, failing, deleting, deleted), read at each scrape',
 		labelNames: ['state'],
 		read: async () => {
 			const states = (await listBridges(database)).map((bridge) =>

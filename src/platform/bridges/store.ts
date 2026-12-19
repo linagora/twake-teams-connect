@@ -101,6 +101,43 @@ export async function saveBridgeState(
 		.where(eq(bridges.id, id));
 }
 
+// Marks the bridge `deleting`, with an empty allowlist, which its next start ends every link by.
+export async function saveBridgeDeleting(
+	database: DatabaseHandle,
+	id: string
+): Promise<BridgeRow | null> {
+	const [saved] = await database.db
+		.update(bridges)
+		.set({ state: 'deleting', allowlist: [], failedStep: null, updatedAt: new Date() })
+		.where(eq(bridges.id, id))
+		.returning();
+	return saved ?? null;
+}
+
+// Marks the bridge `deleted`, at the deletion's time, and erases its secrets, tenants and
+// allowlist: its row stays, for the statements.
+export async function saveBridgeDeleted(
+	database: DatabaseHandle,
+	id: string,
+	deletedAt: Date
+): Promise<BridgeRow | null> {
+	const [saved] = await database.db
+		.update(bridges)
+		.set({
+			state: 'deleted',
+			secrets: '',
+			secretsKeyId: '',
+			tenants: {},
+			allowlist: [],
+			failedStep: null,
+			updatedAt: deletedAt,
+			deletedAt
+		})
+		.where(eq(bridges.id, id))
+		.returning();
+	return saved ?? null;
+}
+
 // Saves a running bridge's tenants and allowlist, in the bridge's formats, or nothing when it no
 // longer runs.
 export async function saveTenantsAndAllowlist(

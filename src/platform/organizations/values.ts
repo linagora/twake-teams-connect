@@ -40,6 +40,36 @@ export function addAppServiceEntries(
 	return { ok: true, yaml: String(document) };
 }
 
+// The values without the bridge's entries, and whether they named any.
+export type ValuesRemoval =
+	| { readonly ok: true; readonly yaml: string; readonly removed: boolean }
+	| { readonly ok: false; readonly reason: 'not a mapping' };
+
+// Takes the bridge's entries out of synapse.extraAppServices, those of the same name and Secret,
+// and keeps every other value and entry; values without them stay as they are.
+export function removeAppServiceEntries(
+	valuesYaml: string | null,
+	entries: readonly AppServiceEntry[]
+): ValuesRemoval {
+	const document = parseValues(valuesYaml);
+	if (document === null || readEntries(document) === null) {
+		return { ok: false, reason: 'not a mapping' };
+	}
+	const list = document.getIn(EXTRA_APP_SERVICES, true);
+	if (!isSeq(list)) return { ok: true, yaml: String(document), removed: false };
+	const count = list.items.length;
+	list.items = list.items.filter(
+		(item) =>
+			!(
+				isMap(item) &&
+				entries.some(
+					(entry) => item.get('name') === entry.name && item.get('secretName') === entry.secretName
+				)
+			)
+	);
+	return { ok: true, yaml: String(document), removed: list.items.length < count };
+}
+
 // The values as Helm reads them, YAML 1.1, as the control plane does: null when they are not a
 // mapping, which the control plane would refuse to render. Empty values render the template
 // alone, as an empty mapping does.
