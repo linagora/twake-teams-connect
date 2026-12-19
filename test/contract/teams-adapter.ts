@@ -58,8 +58,9 @@ export interface ContractGroupChat {
 // What the contract suite needs from an adapter under test, and from the Microsoft it reaches.
 export interface ContractTarget {
 	readonly adapter: TeamsAdapter;
-	// The same adapter, sending another client secret than its app registration's.
-	readonly adapterWithWrongSecret: TeamsAdapter;
+	// The same adapter, with a credential its app registration does not hold: another client secret,
+	// or its certificate with another private key.
+	readonly adapterWithWrongCredential: TeamsAdapter;
 	readonly redirectUri: string;
 	readonly licensed: ContractAccount;
 	readonly guest: ContractAccount;
@@ -285,14 +286,16 @@ export function describeTeamsAdapterContract(
 			).toEqual({ ok: false, failure: 'REFUSED' });
 		});
 
-		it('answers CREDENTIALS_REJECTED to a client that sends another secret than its app registration', async () => {
-			const { adapterWithWrongSecret, licensed } = current();
+		it('answers CREDENTIALS_REJECTED to a client whose credential its app registration does not hold', async () => {
+			const { adapterWithWrongCredential, licensed } = current();
 			const authorization = await authorize(current(), licensed);
 
-			expect(await connect(adapterWithWrongSecret, current(), licensed, authorization)).toEqual({
-				ok: false,
-				failure: 'CREDENTIALS_REJECTED'
-			});
+			expect(await connect(adapterWithWrongCredential, current(), licensed, authorization)).toEqual(
+				{
+					ok: false,
+					failure: 'CREDENTIALS_REJECTED'
+				}
+			);
 		});
 
 		it('lists, for a link, only capabilities of the port', async () => {
@@ -348,14 +351,14 @@ export function describeTeamsAdapterContract(
 			]);
 		});
 
-		it("answers CREDENTIALS_REJECTED to refresh a link's accesses for a client that sends another secret than its app registration", async () => {
-			const { adapterWithWrongSecret } = current();
+		it("answers CREDENTIALS_REJECTED to refresh a link's accesses for a client whose credential its app registration does not hold", async () => {
+			const { adapterWithWrongCredential } = current();
 			const kept = await fetchKeptLink(current(), links, current().guest);
 
 			const refreshes = [
-				await adapterWithWrongSecret.refreshAccess(kept.link, kept.refreshToken),
-				await adapterWithWrongSecret.refreshFileAccess(kept.link, kept.refreshToken),
-				await adapterWithWrongSecret.refreshPhotoAccess(kept.link, kept.refreshToken)
+				await adapterWithWrongCredential.refreshAccess(kept.link, kept.refreshToken),
+				await adapterWithWrongCredential.refreshFileAccess(kept.link, kept.refreshToken),
+				await adapterWithWrongCredential.refreshPhotoAccess(kept.link, kept.refreshToken)
 			];
 
 			expect(refreshes.map((result) => (result.ok ? 'refreshed' : result.failure))).toEqual([
