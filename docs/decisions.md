@@ -1488,3 +1488,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: agent (autonomous run of Lot 7, ticket #245), after the review of its change; to confirm by the user
 - Why: the names of the organizations' Secrets come with the organizations, and Kubernetes restricts no creation to names: "You cannot restrict deletecollection or top-level create requests by resource name" ([Using RBAC Authorization](https://kubernetes.io/docs/reference/access-authn-authz/rbac/), modified 2026-08-26, read 2026-12-19). One pod runs every bridge (ADR 0009), whose processes keep a bridge's fault from the others but not an attack: a container without the token, which the platform would call Kubernetes through, or a pod per bridge, which spec #234 leaves out, would keep them apart.
 - Scope: Lot 7, #245.
+
+## 2026-12-19, [Architecture] A platform that starts again leaves a bridge still creating to its next creation
+
+- Decision: completes the decisions of 2026-12-18, "A failed creation names its step and why, and writes nothing on an organization it cannot register on" and "A change of a bridge's tenants or allowlist answers once the bridge runs with it". A platform that starts again starts the bridges that are `running`, and leaves a bridge still `creating`, without a process, to its next creation, which the platform admin asks for. The platform's suite checks that a creation run again after the control plane refused its forced update doubles nothing: one database, two registrations, one entry of each in the organization's values, one process.
+- Decided by: agent (autonomous run of Lot 7, ticket #243), after the review of its change; spec #234 asks for steps that run again without harm
+- Why: a platform that resumed creations by itself at its start would run again, unasked, a creation whose failure the platform admin may still be mending, as a mistyped address; the admin asks again once it is mended.
+- Scope: Lot 7, #243.
