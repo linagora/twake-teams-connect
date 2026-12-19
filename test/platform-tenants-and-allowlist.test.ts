@@ -79,7 +79,6 @@ describe("a bridge's tenants and allowlist on the platform", () => {
 		workplace = await startFakeWorkplace(
 			new Map([[ORGANIZATION, { chartVersion: CHART_VERSION, synapse }]])
 		);
-		workplace.writeSecret(`twake-chat-values-${ORGANIZATION}`, { 'values.yaml': 'synapse: {}\n' });
 		platform = await startPlatform(inject('postgresAdminUrl'), workplace, {
 			bridgeSettings: {
 				BRIDGE_SIMULATOR_STATE_FILE: join(tmpdir(), `simulator-${makeToken().slice(0, 8)}.json`)

@@ -97,9 +97,8 @@ describe("a bridge's creation interrupted midway", () => {
 		workplace = await startFakeWorkplace(
 			new Map([...synapses].map(([id, synapse]) => [id, { chartVersion: CHART_VERSION, synapse }]))
 		);
-		for (const id of [FIRST, SECOND]) {
-			workplace.writeSecret(`twake-chat-values-${id}`, { 'values.yaml': 'synapse: {}\n' });
-		}
+		// A new organization's values hold no synapse key, or do not exist yet.
+		workplace.writeSecret(`twake-chat-values-${FIRST}`, { 'values.yaml': 'other: kept\n' });
 		platform = await startPlatform(inject('postgresAdminUrl'), workplace);
 	}, 300_000);
 
