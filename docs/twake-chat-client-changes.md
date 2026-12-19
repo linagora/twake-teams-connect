@@ -12,7 +12,7 @@ A request to the Twake Chat team, for the maintainer to send ([#199](https://git
 ## 1. How to read this page
 
 - A throwaway prototype showed the path, on a local copy of twake-space-chat at `a6df548` that was never pushed. In that copy, commit `3d1d359` holds the prototype's changes, over a commit that holds `a6df548` as it was. The paths and lines below are that copy's, and the maintainer holds it.
-- RUN marks what the prototype's runs showed: in Teams on the web, in Chrome, on 2026-12-15 ([run note](research/2026-12-15-teams-tab-prototype-run.md)), and in Teams for Mac on 2026-12-16 ([run note](research/2026-12-16-teams-for-mac-run.md)); and what the dev platform's Teams app showed in Teams for Android on 2026-12-18 ([run note](research/2026-12-18-teams-mobile-and-mac-run.md)). INFERENCE marks what they suggest without showing it.
+- RUN marks what the prototype's runs showed: in Teams on the web, in Chrome, on 2026-12-15 ([run note](research/2026-12-15-teams-tab-prototype-run.md)), and in Teams for Mac on 2026-12-16 ([run note](research/2026-12-16-teams-for-mac-run.md)); and what the dev platform's Teams app showed in Teams for Android on 2026-12-18 ([run note](research/2026-12-18-teams-mobile-and-mac-run.md)); and what the run of #200 showed on the dev platform on 2026-12-19, with the agent's changes on that copy, commits `a72dc14` to `d477a1f` over the prototype's ([run note](research/2026-12-19-teams-tab-dev-run.md)). INFERENCE marks what they suggest without showing it.
 - Microsoft's pages cited by their slugs, each with the page's date, were read on 2026-12-15 and are quoted in the [facts of 2026-12-15](research/2026-12-15-teams-tab-facts.md). The pages read on other days carry their own dates.
 
 ## 2. The changes
@@ -50,6 +50,9 @@ A request to the Twake Chat team, for the maintainer to send ([#199](https://git
   - `src/app/teamsTab.ts`: lines 28 to 35, the start page `/embed/teams-start` and the callback page `/embed/teams-callback`; lines 61 to 73, the window Teams opens; lines 76 to 92, the call to `authenticate()`. The pages sit under `/embed/`, which sends no `Cross-Origin-Opener-Policy` at `a6df548` (`docker/nginx/embed-headers.conf`), where the main page sends `same-origin-allow-popups` (`docker/nginx/security-headers.conf`, line 14).
   - `src/app/main.tsx`, lines 38 and 39: the window Teams opens never starts the app.
   - `src/app/session.tsx`: lines 67 to 78, the tab signs in as the client's framed routes do; lines 917 and 918, no hidden frame; lines 1095 to 1099, the button.
+- Ask, for the Twake SSO: in the tab, the client never leaves the page to sign in to the Twake SSO either, as in Twake Space's frame (D39): it skips that sign-in when it starts, and an action that needs it signs in through a window.
+- RUN, on the dev platform on 2026-12-19: with changes 1 to 7, the Matrix sign-in through the window Teams opens worked, then the client left the tab's page for the Twake SSO, whose sign-in page refused to show in Teams' frame; with the Twake SSO kept in the frame, the tab showed the chats. The prototype's homeserver had no Twake SSO.
+- Trial: `src/app/twakeSso.ts` at `d477a1f`, `staysInFrame()`: the Teams tab joins the client's own `isEmbedded()` for the Twake SSO alone, as the screens read `isEmbedded()` for their layout.
 
 ### Change 4: Open the room a deep link names
 
@@ -132,4 +135,4 @@ Spec #188 would have the homeserver set `push.include_content` off where Twake C
 
 ## 5. What the run in the test tenant waits for
 
-This project's test scenarios T14, a Teams colleague who signs in and chats from the tab, and T15, one activity notification per new message, pass only after a run of the Teams app in the test tenant, with these changes deployed where it runs ([#200](https://github.com/linagora/twake-teams-connect/issues/200)). The maintainer needs to know when they are, with the marker and the client's setting for the notification service's host.
+This project's test scenarios T14, a Teams colleague who signs in and chats from the tab, and T15, one activity notification per new message, pass only after a run of the Teams app in the test tenant, with these changes deployed where it runs ([#200](https://github.com/linagora/twake-teams-connect/issues/200)). They passed on 2026-12-19 on the dev platform with the agent's changes, deployed for the run's organization alone ([decisions](decisions.md), 2026-12-19, "The run of #200 uses the agent's changes to the Twake Chat client"). The maintainer needs to know when the Twake Chat team's changes are deployed, with the marker and the client's setting for the notification service's host.
