@@ -1544,3 +1544,17 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: agent (autonomous run of Lot 7, ticket #244), as that decision foresaw
 - Why: the registrations' Secrets are named after the bridges' ids, which a Role written at the chart's install cannot list, so that the right covers every Secret of that namespace, as `create` does.
 - Scope: Lot 7, #244.
+
+## 2026-12-19, [Infra] On the dev platform, the notification service runs in a release of its own
+
+- Decision: on Twake's development platform, the notification service runs from the product's chart with `bridge.enabled: false`, in a release of its own beside the bridge's, at a build of its own; it has a database of its own, of the bridge's database role, and a public address of its own for its pairing route, which the Twake Chat client's deployment names.
+- Decided by: the maintainer, on 2026-12-17 for the release ("as the client's delivery nears", a release of its own with `bridge.enabled=false`) and on 2026-12-19 for the database and the address ("Une base à lui", and the address the agent proposed), as the agent recommended
+- Why: the bridge's release, its build and its database stay as they are, for case 1's runs; each release moves to a build on its own; the notification service's database goes with its release.
+- Scope: Lot 6, #200.
+
+## 2026-12-19, [Product] The run of #200 uses the agent's changes to the Twake Chat client
+
+- Decision: T14 and T15 are marked on a run where the dev platform's test organization serves a Twake Chat client with the agent's changes: changes 1 to 7 of [the request](twake-chat-client-changes.md) and the Twake SSO kept in the tab's frame, on the prototype's local copy of the client at `a6df548`, never pushed to its repository, whose image the organization's values name. The Twake Chat team's changes must behave as these did in the run; the organization keeps that client until the team's delivery, and its values give back the client of the platform once they no longer name that image.
+- Decided by: the maintainer on 2026-12-19 ("Oui, jusqu'à l'essai", "a6df548, celle du prototype", "Le garder jusqu'à la livraison"), as the agent recommended
+- Why: the request had reached the Twake Chat team, whose answer might not come over the weekend, and every other part of the run was ready; changes kept on a copy, never pushed, leave the team's repository and its choices, the marker among them, as they are.
+- Scope: Lot 6, #200, #201.
