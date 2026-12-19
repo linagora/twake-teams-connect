@@ -135,7 +135,7 @@ describeTeamsAdapterContract('the simulator', async () => {
 
 	return {
 		adapter: makeAdapter(app.clientSecret),
-		adapterWithWrongSecret: makeAdapter(makeToken()),
+		adapterWithWrongCredential: makeAdapter(makeToken()),
 		redirectUri: app.redirectUri,
 		licensed: { tenantId: home.id, email, type: 'Member' },
 		guest: { tenantId: partner.id, email, type: 'Guest' },

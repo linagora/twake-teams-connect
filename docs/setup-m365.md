@@ -189,16 +189,22 @@ In the Microsoft Teams admin center, as a Teams Administrator: "To use Teams adm
 
 The contract suite, which CI runs against the simulator, runs against Graph by hand, with three accounts of the test tenant, each assigned to the app: a guest account, a licensed account, and a second licensed account, the writer. The writer plays the Teams user who writes: it opens a 1:1 chat with each of the two others and writes in it, and its chat with the licensed account is the one the guest account must be refused. It is also the partner the two others open a 1:1 with by address: its address, the `mail` Graph lists for it, must be its user principal name, which the two others take it for.
 
-1. Add `http://localhost/signin/callback` to the app registration's redirect URIs.
+1. Add `http://localhost/signin/callback` to the app registration's redirect URIs. For the platform's LINAGORA app, the script's environment `contract` adds it, with that environment's certificate ([The platform's app registration](#the-platforms-app-registration)). The test tenant's tenant admin then:
+   - consents to the app for the whole tenant, at the admin consent URL, and requires assignment on its enterprise application, as in any tenant ([In each tenant](#in-each-tenant));
+   - consents to the two permissions the app does not declare, which the suite's file and photo tests need, at `https://login.microsoftonline.com/<test tenant id>/v2.0/adminconsent?client_id=<client id>&scope=https://graph.microsoft.com/Files.Read.All%20https://graph.microsoft.com/User.ReadBasic.All&redirect_uri=http://localhost/signin/callback`: "The administrator is asked to approve all the permissions that you have requested in the scope parameter" ([Admin consent on the Microsoft identity platform](https://learn.microsoft.com/en-us/entra/identity-platform/v2-admin-consent), updated 2026-12-05, read 2026-12-19). The page Entra then opens on localhost may not load, which changes nothing;
+   - assigns the three accounts to the app's enterprise application.
 2. Give the run a receiver at a public HTTPS URL, since Graph validates the URLs of each subscription the run creates. Either:
    - the run's own receiver: pick a free local port for `CONTRACT_RECEIVER_PORT`, and make a public HTTPS URL reach `http://127.0.0.1:<port>` on the machine that runs the suite, through a temporary HTTPS tunnel or a reverse proxy; that URL is `CONTRACT_RECEIVER_URL`;
    - or a receiver of your own at `CONTRACT_RECEIVER_URL`, without `CONTRACT_RECEIVER_PORT`. It answers each validation request posted to `/notifications` and `/lifecycle` with the decoded `validationToken`, as plain text, within 10 seconds (feasibility study, §4.4), and fails the ones posted to `/refusing`.
 3. Write the settings in `.env.graph`, at the repository's root, which git ignores. An empty setting is unset:
 
 ```sh
-# The app registration, as for the bridge.
+# The app registration, as for the bridge: its client secret, or its certificate with its private
+# key, in PEM, as the bridge takes them.
 MICROSOFT_CLIENT_ID=
 MICROSOFT_CLIENT_SECRET=
+MICROSOFT_CLIENT_CERTIFICATE=
+MICROSOFT_CLIENT_PRIVATE_KEY=
 # The test tenant's id, and the address each account carries: for the guest account, the one it
 # was invited with.
 CONTRACT_TENANT_ID=
@@ -215,6 +221,7 @@ CONTRACT_CALLBACK_PORT=
 CONTRACT_BROWSER_COMMAND=
 ```
 
+   With the LINAGORA app, `MICROSOFT_CLIENT_ID` is the client id the script prints, and the three credential settings stay empty in the file. The certificate and its private key come from the `contract` environment's secret in OpenBao, in the shell that starts the run, signed in with `bao login -method=oidc`, with the values given to the script: `export MICROSOFT_CLIENT_CERTIFICATE="$(bao kv get -address=<address> -namespace=<namespace> -mount=<mount> -field=<prefix>BRIDGE_MICROSOFT_CLIENT_CERTIFICATE <path>)"`, and the same for `MICROSOFT_CLIENT_PRIVATE_KEY` from `<prefix>BRIDGE_MICROSOFT_CLIENT_PRIVATE_KEY`. The key then stays in that shell's environment and the run's, which gives none of the app's credentials to the browser it opens. The test of a refused credential signs with the certificate and another private key, which the run checks Entra refuses.
 4. Run `npm run test:graph`. A sign-in page opens for the writer first, then each time a test needs a sign-in, and the run prints the address to sign in as: sign in there, as that address. Without a browser command, the run prints the page's URL too.
 5. Record what the run shows of a guest account: the email address it carries, whether the six permissions sufficed for it (#19), and Graph's answers to its sends (#39). For #39, record too whether creating an existing 1:1 gives it back, and Graph's status and error code for an address that names no one: the test that opens a chat with an unknown address fails if Graph answers anything but `404`, and the warning the run prints says what Graph answered. The roles of a 1:1 a guest account opens were seen in the guest account run: the member `owner`, the guest account `guest` (feasibility study, §8.5, I3 and I5); the run sees those of the 1:1 it gets back.
 
