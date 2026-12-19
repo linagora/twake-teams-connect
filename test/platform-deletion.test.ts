@@ -129,7 +129,6 @@ describe("a sponsor's bridge deleted from the platform", () => {
 		}
 		workplace = await startFakeWorkplace(organizations);
 		workplace.writeSecret(`twake-chat-values-${LEAVING}`, { 'values.yaml': VALUES });
-		workplace.writeSecret(`twake-chat-values-${GONE}`, { 'values.yaml': 'synapse: {}\n' });
 		workplace.writeSecret(`twake-chat-values-${TAKEN}`, { 'values.yaml': TAKEN_VALUES });
 		platform = await startPlatform(inject('postgresAdminUrl'), workplace, {
 			bridgeSettings: { BRIDGE_SIMULATOR_STATE_FILE: stateFile }

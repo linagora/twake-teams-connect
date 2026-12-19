@@ -81,9 +81,6 @@ describe("the platform's public listener", () => {
 				['org-south', { chartVersion: CHART_VERSION, synapse: southSynapse }]
 			])
 		);
-		for (const id of organizationIds) {
-			workplace.writeSecret(`twake-chat-values-${id}`, { 'values.yaml': 'synapse: {}\n' });
-		}
 		platform = await startPlatform(inject('postgresAdminUrl'), workplace);
 		north = await startPlatformOrganization(platform, workplace, 'org-north', northSynapse, 'ana');
 		south = await startPlatformOrganization(platform, workplace, 'org-south', southSynapse, 'ben');

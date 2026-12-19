@@ -1,4 +1,4 @@
-import { isMap, isSeq, parseDocument, type Document } from 'yaml';
+import { isMap, isSeq, parseDocument, YAMLMap, type Document } from 'yaml';
 
 // An application service the organization's Synapse loads: the chart mounts the Secret named
 // secretName, key registration.yaml, on /synapse/appservices/<name>/ (docs/deploy.md).
@@ -34,7 +34,10 @@ export function addAppServiceEntries(
 	if (isSeq(list)) {
 		for (const entry of missing) list.add(document.createNode({ ...entry }));
 	} else {
-		if (document.get('synapse') === null) document.set('synapse', document.createNode({}));
+		// synapse becomes a mapping first: under YAML 1.1, setIn writes a missing key as an ordered
+		// map, !!omap, which the chat control plane dropped, and the organization's Synapse loaded
+		// none of the entries (development platform, 2026-12-19); a key without a value made it throw.
+		if (!isMap(document.get('synapse', true))) document.set('synapse', new YAMLMap());
 		document.setIn(EXTRA_APP_SERVICES, document.createNode(entries.map((entry) => ({ ...entry }))));
 	}
 	return { ok: true, yaml: String(document) };

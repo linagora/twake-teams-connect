@@ -70,9 +70,6 @@ describe("the platform's supervision of its bridges", () => {
 				['org-west', { chartVersion: CHART_VERSION, synapse: westSynapse }]
 			])
 		);
-		for (const id of organizationIds) {
-			workplace.writeSecret(`twake-chat-values-${id}`, { 'values.yaml': 'synapse: {}\n' });
-		}
 		platform = await startPlatform(inject('postgresAdminUrl'), workplace);
 		east = await startPlatformOrganization(platform, workplace, 'org-east', eastSynapse, 'ana');
 		west = await startPlatformOrganization(platform, workplace, 'org-west', westSynapse, 'ben');

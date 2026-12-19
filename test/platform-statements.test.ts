@@ -62,7 +62,6 @@ describe("the platform's statements of billed internal users", () => {
 		workplace = await startFakeWorkplace(
 			new Map([[ORGANIZATION, { chartVersion: CHART_VERSION, synapse }]])
 		);
-		workplace.writeSecret(`twake-chat-values-${ORGANIZATION}`, { 'values.yaml': 'synapse: {}\n' });
 		platform = await startPlatform(inject('postgresAdminUrl'), workplace, {
 			settings: { PLATFORM_LINK_PERIODS_COPY_SECONDS: '1' }
 		});
