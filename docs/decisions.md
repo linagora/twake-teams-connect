@@ -1502,3 +1502,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: agent (autonomous run of Lot 7, ticket #243), after the review of its change
 - Why: the request was saved before the creation waited for the one that ran, so that a second request, sent while the first creation waited for its bridge to be ready, left the bridge's row naming addresses its process did not use.
 - Scope: Lot 7, #243.
+
+## 2026-12-19, [Architecture] The bridge keeps each link's period
+
+- Decision: the bridge keeps a period for each link, in `link_periods`: it opens when the link is made, from the link's time, goes on through a break and the relink, which keeps the link's id, and closes in the transaction that ends the link, an unlink or the allowlist at the bridge's start; a link made again after an unlink opens one of its own, and the bridge never deletes one. The migration that adds them opens one for each link that exists, from the time it was made.
+- Decided by: agent (autonomous run of Lot 7, ticket #242), after the review of its change; spec #234 asks for the periods
+- Why: the platform bills an internal user for the months they had a link, broken or not (GLOSSARY.md), which the links themselves forget once they end.
+- Scope: Lot 7, #242.

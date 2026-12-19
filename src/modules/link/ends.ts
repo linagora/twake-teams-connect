@@ -3,6 +3,7 @@ import { inArray, type SQL } from 'drizzle-orm';
 import type { DatabaseTransaction } from '../../infra/db.js';
 import type { EndedSubscription } from '../subscription/calls.js';
 import { fetchEndedSubscriptions } from '../subscription/subscriptions.js';
+import { closeLinkPeriods } from './periods.js';
 import { links } from './schema.js';
 
 // A link that ended: its tenant, and the bridge bot's direct chat where it confirmed the link.
@@ -19,10 +20,10 @@ export interface EndedLinks {
 }
 
 // Ends the links the condition names: their rows go, with their sealed refresh tokens, their
-// subscriptions and their catch-ups. Locks the links first, as the subscription manager does
-// before it stores a link's new refresh token or subscription: the ended subscriptions then come
-// with the latest of both. A broken link's refresh token no longer serves to delete its
-// subscription, which expires at Graph.
+// subscriptions and their catch-ups, and their periods close. Locks the links first, as the
+// subscription manager does before it stores a link's new refresh token or subscription: the ended
+// subscriptions then come with the latest of both. A broken link's refresh token no longer serves
+// to delete its subscription, which expires at Graph.
 export async function endLinks(
 	tx: DatabaseTransaction,
 	condition: SQL | undefined
@@ -33,12 +34,9 @@ export async function endLinks(
 		tx,
 		ended.filter((link) => link.brokenAt === null)
 	);
-	await tx.delete(links).where(
-		inArray(
-			links.id,
-			ended.map((link) => link.id)
-		)
-	);
+	const endedIds = ended.map((link) => link.id);
+	await tx.delete(links).where(inArray(links.id, endedIds));
+	await closeLinkPeriods(tx, endedIds);
 	return {
 		links: ended.map(({ tenantId, roomId }) => ({ tenantId, roomId })),
 		subscriptions: endedSubscriptions

@@ -183,6 +183,13 @@
       "when": 1797511545128,
       "tag": "0025_homeserver_outbox_pending_rooms",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1797662197882,
+      "tag": "0026_link_periods",
+      "breakpoints": true
     }
   ]
 }

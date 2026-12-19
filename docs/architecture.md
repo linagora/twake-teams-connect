@@ -79,6 +79,7 @@ The sign-in adds two routes that browsers reach, next to the transactions and th
 - The callback links the account only if its tenant is the URL's and its email address the allowlist entry's. Another account's tokens are dropped, and an internal user has at most one link per tenant.
 - The store keeps a SHA-256 hash of each URL token and each state, never the token or the state. The PKCE verifier and the refresh token are sealed with AES-256-GCM under `TOKEN_ENCRYPTION_KEY`, with the key's fingerprint as its id, and authenticated with what they belong to, so a sealed value opens only in its own row. Access tokens are never stored.
 - A route that fails is logged and reported like a transaction, with the request's id, and its page says so: Fastify's own answer would show the error's message.
+- Each link has a period, which the platform's statements read (#242): it opens when the link is made, with the link's time, goes on while the link breaks and through the relink, which keeps the link's id, and closes in the transaction that ends the link, an unlink or the allowlist at the bridge's start; a link whose account is deleted breaks, and keeps its period open. A period stays once its link is gone, and a link made again after an unlink opens a period of its own. The migration that brought the periods opened one for each link that existed, from the time it was made.
 
 ## File URLs
 
