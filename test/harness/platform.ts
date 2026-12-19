@@ -65,6 +65,8 @@ export interface RunningPlatform {
 	findBridgeEnds(bridgeId: string): readonly BridgeEnd[];
 	// The bridge's log lines, or the platform's about the bridge, with this message.
 	findBridgeLogLines(bridgeId: string, message: string): readonly LogLine[];
+	// The lines of the platform's standard error, its bridges' included.
+	findErrorOutput(): readonly string[];
 	// Stops the platform, then starts it again with the same settings and database.
 	restart(): Promise<void>;
 	// Stops the platform, and gives each exit that was not 0, with its last lines.
@@ -76,8 +78,10 @@ export interface ApiAnswer {
 	readonly body: unknown;
 }
 
-// A bridge's process, as the platform's log tells its start: the loopback ports it listens on.
+// A bridge's process, as the platform's log tells its start: its pid, null for a command that
+// could not start, and the loopback ports it listens on.
 export interface BridgeStart {
+	readonly pid: number | null;
 	readonly httpPort: number;
 	readonly simulatorPort: number;
 }
@@ -198,6 +202,7 @@ export async function startPlatform(
 		findLogViolations: () => processes.flatMap((platform) => logGuard.findViolations(platform)),
 		findBridgeStarts: (bridgeId) =>
 			findBridgeLines(bridgeId, 'bridge process started').map((line) => ({
+				pid: typeof line['pid'] === 'number' ? line['pid'] : null,
 				httpPort: Number(line['httpPort']),
 				simulatorPort: Number(line['simulatorPort'])
 			})),
@@ -207,6 +212,7 @@ export async function startPlatform(
 				signal: line['signal']
 			})),
 		findBridgeLogLines: findBridgeLines,
+		findErrorOutput: () => processes.flatMap((platform) => platform.stderr),
 		restart: async () => {
 			const failures = await stopLast();
 			if (failures.length > 0)

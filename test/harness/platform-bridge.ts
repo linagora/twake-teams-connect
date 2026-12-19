@@ -1,3 +1,6 @@
+import { parse } from 'yaml';
+
+import type { FakeWorkplace } from './fake-workplace.js';
 import { linkAccount, type LinkingBridge } from './linking.js';
 import { TestMatrixUser } from './matrix-user.js';
 import type { RunningPlatform } from './platform.js';
@@ -5,7 +8,14 @@ import { SimulatorControl } from './simulator.js';
 import type { InternalUser } from './stack.js';
 import type { LinkedGuest } from './subscriptions.js';
 import { SERVER_NAME, type Synapse } from './synapse.js';
-import { toTenantSetting, type AllowlistedUser, type TestTeams, type TestTenant } from './teams.js';
+import {
+	makeTestTeams,
+	toAllowlistSetting,
+	toTenantSetting,
+	type AllowlistedUser,
+	type TestTeams,
+	type TestTenant
+} from './teams.js';
 import { waitForValue, waitUntil } from './wait.js';
 
 // The chart version at which the fake control plane deploys each organization's Twake Chat.
@@ -71,6 +81,47 @@ export async function createPlatformBridge(
 	});
 	if (created.status !== 201) throw new Error(`The creation answered ${created.status}`);
 	return makePlatformBridge(platform, synapse, (created.body as { id: string }).id);
+}
+
+// An organization of Twake Workplace, with its own Synapse, its bridge on the platform, and its
+// internal user.
+export interface PlatformOrganization {
+	readonly teams: TestTeams;
+	readonly entry: AllowlistedUser;
+	readonly bridge: PlatformBridge;
+}
+
+// Creates the organization's bridge, whose registrations' tokens become canaries, with one
+// internal user on its allowlist, of the given name.
+export async function startPlatformOrganization(
+	platform: RunningPlatform,
+	workplace: FakeWorkplace,
+	organizationId: string,
+	synapse: Synapse,
+	name: string
+): Promise<PlatformOrganization> {
+	const teams = makeTestTeams([name]);
+	const entry = teams.allowlist[0];
+	if (entry === undefined) throw new Error('No allowlist entry');
+	const bridge = await createPlatformBridge(platform, organizationId, synapse, teams);
+	for (const secretName of [
+		`twake-teams-connect-${bridge.id}`,
+		`twake-teams-connect-${bridge.id}-double-puppet`
+	]) {
+		const registration = parse(workplace.readSecret(secretName)?.['registration.yaml'] ?? '') as {
+			readonly as_token?: unknown;
+			readonly hs_token?: unknown;
+		};
+		for (const token of [registration.as_token, registration.hs_token]) {
+			if (typeof token !== 'string') throw new Error(`The Secret ${secretName} holds no tokens`);
+			platform.logGuard.addCanary(token);
+		}
+	}
+	const changed = await platform.callApi('PUT', `/bridges/${bridge.id}/allowlist`, [
+		toAllowlistSetting(entry)
+	]);
+	if (changed.status !== 200) throw new Error(`The allowlist's change answered ${changed.status}`);
+	return { teams, entry, bridge };
 }
 
 // Links the entry's guest account in the tenant, which the internal user adds to Teams first, once

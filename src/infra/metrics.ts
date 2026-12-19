@@ -173,8 +173,12 @@ export function registerReadGauge<T extends string>(
 // Metrics go out on their own port, apart from the probes and the inbound traffic.
 export function makeMetricsServer(registry: Registry): FastifyInstance {
 	const app = makeServer();
+	registerMetricsRoute(app, registry);
+	return app;
+}
+
+export function registerMetricsRoute(app: FastifyInstance, registry: Registry): void {
 	app.get('/metrics', async (_request, reply) =>
 		reply.header('content-type', registry.contentType).send(await registry.metrics())
 	);
-	return app;
 }
