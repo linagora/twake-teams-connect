@@ -108,6 +108,61 @@ app.kubernetes.io/version: {{ include "twake-teams-connect.imageTag" . | quote }
 {{ .Values.notificationService.existingSecret | default (printf "%s-env" (include "twake-teams-connect.notificationService.name" .)) }}
 {{- end }}
 
+{{- define "twake-teams-connect.platform.name" -}}
+{{ .Release.Name }}-platform
+{{- end }}
+
+{{- /* A name of its own, as the notification service's, so that no other Deployment or Service of
+the chart selects the platform's pod */}}
+{{- define "twake-teams-connect.platform.selectorLabels" -}}
+app.kubernetes.io/name: twake-teams-connect-platform
+app.kubernetes.io/instance: {{ .Release.Name }}
+{{- end }}
+
+{{- define "twake-teams-connect.platform.labels" -}}
+{{ include "twake-teams-connect.platform.selectorLabels" . }}
+app.kubernetes.io/version: {{ include "twake-teams-connect.imageTag" . | quote }}
+{{- end }}
+
+{{- define "twake-teams-connect.platform.secretName" -}}
+{{ .Values.platform.existingSecret | default (printf "%s-env" (include "twake-teams-connect.platform.name" .)) }}
+{{- end }}
+
+{{- /* The platform's settings that are not secret, by variable name, with the settings it gives every
+bridge after BRIDGE_: their adapter is always Graph, as the bridge's own, and they report to Sentry
+as the platform does. The chart refuses to render without a value the platform needs to start or
+to start a bridge, which the platform would only find out later */}}
+{{- define "twake-teams-connect.platform.env" -}}
+{{- $config := .Values.platform.config -}}
+{{- $ingressUrl := "" -}}
+{{- if .Values.platform.ingress.enabled }}{{ $ingressUrl = printf "https://%s" .Values.platform.ingress.host }}{{ end -}}
+{{- $internalUrl := printf "http://%s.%s.svc:%v" (include "twake-teams-connect.platform.name" .) .Release.Namespace .Values.platform.service.internalPort -}}
+{{- $imageTag := include "twake-teams-connect.imageTag" . -}}
+{{- $settings := dict
+  "PLATFORM_PUBLIC_URL" (required "platform.config.platformPublicUrl or platform.ingress.host names the platform's public address" ($config.platformPublicUrl | default $ingressUrl))
+  "PLATFORM_INTERNAL_URL" ($config.platformInternalUrl | default $internalUrl)
+  "PLATFORM_BRIDGE_READY_TIMEOUT_SECONDS" $config.platformBridgeReadyTimeoutSeconds
+  "ORGANIZATIONS_NAMESPACE" $config.organizationsNamespace
+  "CONTROL_PLANE_URL" (required "platform.config.controlPlaneUrl names the control plane's deployments API" $config.controlPlaneUrl)
+  "CONTROL_PLANE_ACTOR" (required "platform.config.controlPlaneActor names who acts in the control plane's audit" $config.controlPlaneActor)
+  "LOG_LEVEL" $config.logLevel
+  "SHUTDOWN_DEADLINE_MS" $config.shutdownDeadlineMs
+  "SENTRY_ENVIRONMENT" $config.sentryEnvironment
+  "SENTRY_RELEASE" $imageTag
+  "BRIDGE_TEAMS_ADAPTER" "graph"
+  "BRIDGE_MICROSOFT_CLIENT_ID" (required "platform.config.bridgeMicrosoftClientId names the platform's app registration, without which no bridge starts" $config.bridgeMicrosoftClientId)
+  "BRIDGE_LOG_LEVEL" $config.bridgeLogLevel
+  "BRIDGE_SENTRY_ENVIRONMENT" $config.sentryEnvironment
+  "BRIDGE_SENTRY_RELEASE" $imageTag
+-}}
+{{- include "twake-teams-connect.envList" $settings }}
+{{- end }}
+
+{{- /* The platform stops its bridges within its shutdown deadline, then itself */}}
+{{- define "twake-teams-connect.platform.gracePeriodSeconds" -}}
+{{ add (div (int (required "platform.config.shutdownDeadlineMs sets how long the platform takes to stop" .Values.platform.config.shutdownDeadlineMs)) 1000) 10 }}
+{{- end }}
+
 {{- /* The notification service's settings that are not secret, by variable name. The adapter is
 always Graph, as the bridge's */}}
 {{- define "twake-teams-connect.notificationService.env" -}}
