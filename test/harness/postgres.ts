@@ -164,6 +164,51 @@ export async function saveFileUrlRecord(url: string, record: FileUrlRecord): Pro
 	});
 }
 
+// A period of a link, as the bridge keeps it for the platform's statements.
+export interface StoredLinkPeriod {
+	readonly id: string;
+	readonly linkId: string;
+	readonly tenantId: string;
+	readonly startedAt: Date;
+	readonly endedAt: Date | null;
+}
+
+// The periods of the internal user's links, the oldest first.
+export async function fetchLinkPeriods(
+	url: string,
+	matrixUserId: string
+): Promise<StoredLinkPeriod[]> {
+	return withConnection(url, async (sql) => [
+		...(await sql<StoredLinkPeriod[]>`
+			select id, link_id as "linkId", tenant_id as "tenantId", started_at as "startedAt",
+				ended_at as "endedAt"
+			from link_periods where matrix_user_id = ${matrixUserId} order by started_at
+		`)
+	]);
+}
+
+// A link as a build before the link periods saved it, which the migrations' tests start from.
+export interface OlderLink {
+	readonly matrixUserId: string;
+	readonly tenantId: string;
+	readonly teamsUserId: string;
+	readonly linkedAt: Date;
+}
+
+export async function saveOlderLink(url: string, link: OlderLink): Promise<string> {
+	return withConnection(url, async (sql) => {
+		const [saved] = await sql<{ id: string }[]>`
+			insert into links (matrix_user_id, tenant_id, kind, teams_user_id, refresh_token, key_id,
+				room_id, linked_at)
+			values (${link.matrixUserId}, ${link.tenantId}, 'guest', ${link.teamsUserId}, 'sealed',
+				'key', '!direct:localhost', ${link.linkedAt})
+			returning id
+		`;
+		if (saved === undefined) throw new Error('The link was not saved');
+		return saved.id;
+	});
+}
+
 // The id of the Teams account's link, which the bridge's logs carry, or null without one.
 export async function fetchLinkId(url: string, teamsUserId: string): Promise<string | null> {
 	return withConnection(url, async (sql) => {

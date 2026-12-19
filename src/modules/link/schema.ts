@@ -53,3 +53,19 @@ export const links = pgTable(
 		unique('links_one_per_teams_account').on(table.tenantId, table.teamsUserId)
 	]
 );
+
+// When each link started and when it ended, kept once it ended, which the platform's statements
+// read: one period per link, which a relink of the broken link continues, since it keeps the
+// link's id.
+export const linkPeriods = pgTable(
+	'link_periods',
+	{
+		id: uuid('id').primaryKey().defaultRandom(),
+		linkId: uuid('link_id').notNull(),
+		matrixUserId: text('matrix_user_id').notNull(),
+		tenantId: uuid('tenant_id').notNull(),
+		startedAt: timestamp('started_at', { withTimezone: true }).notNull(),
+		endedAt: timestamp('ended_at', { withTimezone: true })
+	},
+	(table) => [unique('link_periods_one_per_link').on(table.linkId)]
+);

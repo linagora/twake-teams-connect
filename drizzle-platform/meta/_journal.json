@@ -8,6 +8,13 @@
       "when": 1797590984296,
       "tag": "0000_bridges",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1797664191152,
+      "tag": "0001_link_periods",
+      "breakpoints": true
     }
   ]
 }

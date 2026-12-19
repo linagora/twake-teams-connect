@@ -1,15 +1,19 @@
+import { randomUUID } from 'node:crypto';
 import { describe, expect, inject, it } from 'vitest';
 
 import { makeStandaloneEnv, startBridge } from './harness/bridge-process.js';
 import { LogGuard } from './harness/log-guard.js';
 import {
 	createDatabase,
+	fetchLinkPeriods,
 	isOpeningNoticeDue,
 	migrateUpTo,
+	saveOlderLink,
 	savePortalRoom
 } from './harness/postgres.js';
 import { findFreePort } from './harness/service-process.js';
 import { isLive } from './harness/stack.js';
+import { makeTeamsEnv, makeTestTeams } from './harness/teams.js';
 import { waitUntil } from './harness/wait.js';
 
 describe('the migrations', () => {
@@ -42,5 +46,38 @@ describe('the migrations', () => {
 
 		expect(await isOpeningNoticeDue(url, 'chat-before')).toBe(false);
 		expect(await isOpeningNoticeDue(url, 'chat-during')).toBe(false);
+	});
+
+	it('open a period for each link a build before the link periods made, from the time it was made', async () => {
+		const url = await createDatabase(inject('postgresAdminUrl'));
+		await migrateUpTo(url, '0025_homeserver_outbox_pending_rooms');
+		// The allowlist still allows the link, which the bridge's start then keeps.
+		const teams = makeTestTeams(['alice']);
+		const [entry] = teams.allowlist;
+		if (entry === undefined) throw new Error('No allowlist entry');
+		const link = {
+			matrixUserId: entry.matrixUserId,
+			tenantId: teams.partner.id,
+			teamsUserId: randomUUID(),
+			linkedAt: new Date('2026-11-02T08:00:00Z')
+		};
+		const linkId = await saveOlderLink(url, link);
+
+		const bridge = await startBridge(
+			{ ...makeStandaloneEnv(url), ...makeTeamsEnv(teams) },
+			await findFreePort()
+		);
+		await waitUntil(() => isLive(bridge.httpUrl), 'the bridge to be live');
+		await bridge.process.stop();
+
+		expect(await fetchLinkPeriods(url, link.matrixUserId)).toEqual([
+			{
+				id: expect.any(String),
+				linkId,
+				tenantId: link.tenantId,
+				startedAt: link.linkedAt,
+				endedAt: null
+			}
+		]);
 	});
 });

@@ -361,6 +361,10 @@ expect 'platform unset ready timeout' "$(platform_env_value PLATFORM_BRIDGE_READ
 expect 'platform ready timeout' \
 	"$(platform_env_value PLATFORM_BRIDGE_READY_TIMEOUT_SECONDS \
 		--set platform.config.platformBridgeReadyTimeoutSeconds=300)" '"300"'
+expect 'platform unset copy interval' "$(platform_env_value PLATFORM_LINK_PERIODS_COPY_SECONDS)" ''
+expect 'platform copy interval' \
+	"$(platform_env_value PLATFORM_LINK_PERIODS_COPY_SECONDS \
+		--set platform.config.platformLinkPeriodsCopySeconds=1800)" '"1800"'
 platform_service_manifest=$(render "${platform[@]}" "${platform_secret[@]}" \
 	--show-only templates/platform/service.yaml)
 expect 'platform Service ports' \

@@ -198,7 +198,11 @@ async function ensureOrganizationBridge(
 	return found;
 }
 
-function openSecrets(deps: BridgeRunnerDeps, bridge: BridgeRow): BridgeSecrets {
+// The bridge's secrets, which only the platform's key opens.
+export function openSecrets(
+	deps: Pick<BridgeRunnerDeps, 'secretBox'>,
+	bridge: BridgeRow
+): BridgeSecrets {
 	const secrets = openBridgeSecrets(deps.secretBox, bridge.id, {
 		ciphertext: bridge.secrets,
 		keyId: bridge.secretsKeyId

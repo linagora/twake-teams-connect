@@ -28,6 +28,7 @@ import {
 	UNKNOWN_SIGN_IN_URL,
 	type CallbackOutcomeKind
 } from './pages.js';
+import { openLinkPeriod } from './periods.js';
 import { sealRefreshToken } from './refresh-token.js';
 import { links, pendingSignIns, signInUrls } from './schema.js';
 
@@ -268,16 +269,19 @@ async function completeSignIn(
 
 type NewLink = typeof links.$inferInsert;
 
-// A first link, with its subscription and its catch-up, or null when the tenant has a link.
+// A first link, with its subscription, its catch-up and its period, or null when the tenant has a
+// link.
 async function addLink(tx: DatabaseTransaction, values: NewLink): Promise<string | null> {
-	const [link] = await tx
-		.insert(links)
-		.values(values)
-		.onConflictDoNothing()
-		.returning({ id: links.id });
+	const [link] = await tx.insert(links).values(values).onConflictDoNothing().returning({
+		id: links.id,
+		matrixUserId: links.matrixUserId,
+		tenantId: links.tenantId,
+		linkedAt: links.linkedAt
+	});
 	if (link === undefined) return null;
 	await addSubscription(tx, link.id);
 	await addCatchUp(tx, link.id);
+	await openLinkPeriod(tx, link);
 	return link.id;
 }
 

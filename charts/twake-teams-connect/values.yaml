@@ -156,6 +156,9 @@ platform:
     platformInternalUrl: ''
     # Defaults to 600.
     platformBridgeReadyTimeoutSeconds: ''
+    # Defaults to 3600: how often the platform copies each bridge's link periods, which the
+    # statements read.
+    platformLinkPeriodsCopySeconds: ''
     # Required: the namespace of the organizations' Synapses, where the platform writes each
     # bridge's registrations and the organization's twake-chat values.
     organizationsNamespace: ''

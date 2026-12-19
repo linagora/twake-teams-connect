@@ -17,7 +17,9 @@ const USAGE = [
 	'                               --homeserver-url <url> --twake-chat-url <url>',
 	'                               --tenants <file of the tenants, as the bridge reads TENANTS>',
 	'       platform bridges set-tenants <bridge id> --tenants <file, as the bridge reads TENANTS>',
-	'       platform bridges set-allowlist <bridge id> --allowlist <file, as the bridge reads ALLOWLIST>'
+	'       platform bridges set-allowlist <bridge id> --allowlist <file, as the bridge reads ALLOWLIST>',
+	'       platform bridges statement <bridge id> <month, as YYYY-MM>',
+	'       platform statements show <month, as YYYY-MM>'
 ].join('\n');
 
 // The commands that set one of a bridge's settings from a JSON file, by the option that names it.
@@ -57,6 +59,13 @@ async function run(args: readonly string[]): Promise<number> {
 
 async function readRequest(args: readonly string[]): Promise<ApiRequest> {
 	const [group, command, ...rest] = args;
+	if (group === 'statements') {
+		const [month, ...more] = rest;
+		if (command !== 'show' || month === undefined || more.length > 0) {
+			throw new CommandLineError('');
+		}
+		return { method: 'GET', path: `/statements/${encodeURIComponent(month)}` };
+	}
 	if (group !== 'bridges') throw new CommandLineError('');
 	if (command === 'list') return { method: 'GET', path: '/bridges' };
 	if (command === 'create') {
@@ -86,6 +95,11 @@ async function readRequest(args: readonly string[]): Promise<ApiRequest> {
 	if (bridgeId === undefined || bridgeId.startsWith('-')) throw new CommandLineError('');
 	const bridgePath = `/bridges/${encodeURIComponent(bridgeId)}`;
 	if (command === 'show') return { method: 'GET', path: bridgePath };
+	if (command === 'statement') {
+		const [month, ...more] = options;
+		if (month === undefined || more.length > 0) throw new CommandLineError('');
+		return { method: 'GET', path: `${bridgePath}/statements/${encodeURIComponent(month)}` };
+	}
 	const settingName = SETTING_COMMANDS.get(command ?? '');
 	if (settingName === undefined) throw new CommandLineError('');
 	const file = readOptions(options, [settingName]).get(settingName);

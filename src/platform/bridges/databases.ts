@@ -39,10 +39,17 @@ export async function ensureBridgeDatabase(
 	} finally {
 		await sql.end({ timeout: 5 });
 	}
-	return makeBridgeDatabaseUrl(adminUrl, name, password);
+	return makeBridgeDatabaseUrl(adminUrl, bridgeId, password);
 }
 
-function makeBridgeDatabaseUrl(adminUrl: string, name: string, password: string): string {
+// The URL the bridge connects with, which the platform connects with too, to read the bridge's
+// link periods.
+export function makeBridgeDatabaseUrl(
+	adminUrl: string,
+	bridgeId: string,
+	password: string
+): string {
+	const name = makeBridgeDatabaseName(bridgeId);
 	const url = new URL(adminUrl);
 	url.username = name;
 	url.password = password;

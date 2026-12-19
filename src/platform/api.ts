@@ -5,6 +5,7 @@ import { httpUrl, tenantsSchema } from '../config.js';
 import { isSameSecret } from '../infra/crypto.js';
 import { reportError } from '../infra/errors.js';
 import { createBridge, type BridgeRunnerDeps } from './bridges/creation.js';
+import { fetchCopiedLinkPeriods } from './bridges/link-periods.js';
 import { fetchLinkCount } from './bridges/links.js';
 import { computeBridgeState, type BridgeViewState } from './bridges/states.js';
 import { findBridge, listBridges, type BridgeRow } from './bridges/store.js';
@@ -14,6 +15,13 @@ import {
 	type TenantsOrAllowlist
 } from './bridges/tenants-and-allowlist.js';
 import { kubernetesName } from './config.js';
+import {
+	computeBridgeStatement,
+	computeStatements,
+	formatMonth,
+	parseMonth,
+	type StatementBridge
+} from './statements.js';
 
 // The admin API, on the internal listener alone, for the platform admins and their command line,
 // with the platform's admin token.
@@ -163,7 +171,47 @@ export function registerAdminApi(app: FastifyInstance, deps: BridgeRunnerDeps): 
 			api.put<{ Params: { id: string } }>('/bridges/:id/allowlist', (request, reply) =>
 				changeOf(reply, request.params.id, { kind: 'allowlist', allowlist: request.body })
 			);
+			api.get<{ Params: { month: string } }>('/statements/:month', async (request, reply) => {
+				const month = parseMonth(request.params.month);
+				if (month === null) return sendInvalidMonth(reply);
+				const [bridges, periods] = await Promise.all([
+					listBridges(deps.database),
+					fetchCopiedLinkPeriods(deps.database)
+				]);
+				return reply.send({
+					month: formatMonth(month),
+					bridges: computeStatements(bridges.map(toStatementBridge), periods, month)
+				});
+			});
+			api.get<{ Params: { id: string; month: string } }>(
+				'/bridges/:id/statements/:month',
+				async (request, reply) => {
+					const month = parseMonth(request.params.month);
+					if (month === null) return sendInvalidMonth(reply);
+					const bridge = await findBridge(deps.database, request.params.id);
+					if (bridge === null) return reply.code(404).send({ error: 'not found' });
+					const periods = await fetchCopiedLinkPeriods(deps.database, bridge.id);
+					return reply.send({
+						month: formatMonth(month),
+						...computeBridgeStatement(toStatementBridge(bridge), periods, month)
+					});
+				}
+			);
 		},
 		{ prefix: API_PREFIX }
 	);
+}
+
+function toStatementBridge(bridge: BridgeRow): StatementBridge {
+	return {
+		id: bridge.id,
+		organizationId: bridge.organizationId,
+		deleted: bridge.state === 'deleted'
+	};
+}
+
+function sendInvalidMonth(reply: FastifyReply): FastifyReply {
+	return reply
+		.code(400)
+		.send({ error: 'invalid', issues: [{ path: 'month', message: 'Not a month, as YYYY-MM' }] });
 }

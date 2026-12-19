@@ -142,6 +142,7 @@ to start a bridge, which the platform would only find out later */}}
   "PLATFORM_PUBLIC_URL" (required "platform.config.platformPublicUrl or platform.ingress.host names the platform's public address" ($config.platformPublicUrl | default $ingressUrl))
   "PLATFORM_INTERNAL_URL" ($config.platformInternalUrl | default $internalUrl)
   "PLATFORM_BRIDGE_READY_TIMEOUT_SECONDS" $config.platformBridgeReadyTimeoutSeconds
+  "PLATFORM_LINK_PERIODS_COPY_SECONDS" $config.platformLinkPeriodsCopySeconds
   "ORGANIZATIONS_NAMESPACE" $config.organizationsNamespace
   "CONTROL_PLANE_URL" (required "platform.config.controlPlaneUrl names the control plane's deployments API" $config.controlPlaneUrl)
   "CONTROL_PLANE_ACTOR" (required "platform.config.controlPlaneActor names who acts in the control plane's audit" $config.controlPlaneActor)
