@@ -1,0 +1,19 @@
+{{- if .Values.platform.enabled }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "twake-teams-connect.platform.name" . }}
+  labels:
+    {{- include "twake-teams-connect.platform.labels" . | nindent 4 }}
+spec:
+  type: ClusterIP
+  selector:
+    {{- include "twake-teams-connect.platform.selectorLabels" . | nindent 4 }}
+  ports:
+    - name: public
+      port: {{ .Values.platform.service.publicPort }}
+      targetPort: public
+    - name: internal
+      port: {{ .Values.platform.service.internalPort }}
+      targetPort: internal
+{{- end }}

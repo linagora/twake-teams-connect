@@ -1,0 +1,90 @@
+{{- if .Values.platform.enabled }}
+{{- if or .Values.bridge.enabled .Values.notificationService.enabled }}
+{{- fail "platform.enabled runs the bridges on the platform: set bridge.enabled and notificationService.enabled to false" }}
+{{- end }}
+{{- if not (or .Values.platform.existingSecret .Values.platform.secretEnv) }}
+{{- fail "platform.existingSecret or platform.secretEnv gives the platform its secret settings" }}
+{{- end }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "twake-teams-connect.platform.name" . }}
+  labels:
+    {{- include "twake-teams-connect.platform.labels" . | nindent 4 }}
+spec:
+  # One platform at a time, upgrades included: each bridge runs as one process of it, whose send
+  # queue paces its calls to Graph in its memory, as the bridge's own Deployment does
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "twake-teams-connect.platform.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "twake-teams-connect.platform.labels" . | nindent 8 }}
+      annotations:
+        {{- if and .Values.platform.secretEnv (not .Values.platform.existingSecret) }}
+        checksum/env: {{ include (print $.Template.BasePath "/platform/env.yaml") . | sha256sum }}
+        {{- end }}
+        {{- with .Values.platform.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      serviceAccountName: {{ include "twake-teams-connect.platform.name" . }}
+      # The platform writes the bridges' registrations with this token, through Kubernetes' API
+      automountServiceAccountToken: true
+      enableServiceLinks: false
+      # The platform stops its bridges within its shutdown deadline, then itself: Kubernetes waits
+      # ten seconds more before it kills the pod
+      terminationGracePeriodSeconds: {{ include "twake-teams-connect.platform.gracePeriodSeconds" . }}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        {{- include "twake-teams-connect.podSecurityContext" . | nindent 8 }}
+      containers:
+        - name: platform
+          image: {{ include "twake-teams-connect.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: [node, --import, ./dist/platform/instrument.js, dist/platform/main.js]
+          securityContext:
+            {{- include "twake-teams-connect.containerSecurityContext" . | nindent 12 }}
+          env:
+            {{- include "twake-teams-connect.platform.env" . | nindent 12 }}
+          envFrom:
+            - secretRef:
+                name: {{ include "twake-teams-connect.platform.secretName" . }}
+          ports:
+            - name: public
+              containerPort: 8080
+            - name: internal
+              containerPort: 8081
+          # The platform migrates its database before it listens, and starts its bridges after
+          startupProbe:
+            httpGet:
+              path: /health/live
+              port: internal
+            periodSeconds: 5
+            failureThreshold: 24
+          livenessProbe:
+            httpGet:
+              path: /health/live
+              port: internal
+            periodSeconds: 30
+          # Ready while its database answers, and no longer once it stops
+          readinessProbe:
+            httpGet:
+              path: /health/ready
+              port: internal
+            periodSeconds: 10
+            # Each check behind it gives up after 3 seconds (READINESS_TIMEOUT_MS in
+            # src/platform/main.ts)
+            timeoutSeconds: 5
+          {{- with .Values.platform.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+{{- end }}

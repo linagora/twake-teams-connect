@@ -138,3 +138,67 @@ notificationService:
     limits:
       memory: 1Gi
   podAnnotations: {}
+
+# The platform, which runs the bridge of each Twake Workplace B2B organization, each as a process of
+# its own (ADR 0009): true deploys it, once bridge.enabled and notificationService.enabled are false,
+# since the platform runs the bridges itself. Each key under its config sets the variable of the
+# same name in camel case, which .env.platform.example describes: organizationsNamespace sets
+# ORGANIZATIONS_NAMESPACE. A key left empty is not set, and the platform's default applies.
+# Kubernetes' API and the bridges' command keep their defaults, the pod's own.
+platform:
+  enabled: false
+  config:
+    # Required unless the Ingress names the host, whose https:// address it then is: the redirect
+    # URI of the platform's app registration is this address followed by /signin/callback.
+    platformPublicUrl: ''
+    # Defaults to the internal listener behind the platform's Service, where the organizations'
+    # homeservers reach their bridges.
+    platformInternalUrl: ''
+    # Defaults to 600.
+    platformBridgeReadyTimeoutSeconds: ''
+    # Required: the namespace of the organizations' Synapses, where the platform writes each
+    # bridge's registrations and the organization's twake-chat values.
+    organizationsNamespace: ''
+    # Required: the chat control plane's deployments API, https://<host>/api/v1/deployments.
+    controlPlaneUrl: ''
+    # Required: the email address the control plane's audit names as acting.
+    controlPlaneActor: ''
+    logLevel: info
+    # The pod's grace period follows it, ten seconds after.
+    shutdownDeadlineMs: 30000
+    # Defaults to none. The bridges report under the platform's environment and release too.
+    sentryEnvironment: ''
+    # Required: the client id of the platform's app registration, which every bridge signs in with.
+    bridgeMicrosoftClientId: ''
+    # Defaults to the bridge's, info.
+    bridgeLogLevel: ''
+  # The secret settings: DATABASE_URL, PLATFORM_ADMIN_TOKEN, PLATFORM_SECRET_KEY,
+  # PLATFORM_DATABASE_ADMIN_URL, CONTROL_PLANE_OPS_TOKEN, BRIDGE_MICROSOFT_CLIENT_CERTIFICATE with
+  # BRIDGE_MICROSOFT_CLIENT_PRIVATE_KEY, or BRIDGE_MICROSOFT_CLIENT_SECRET, and, for Sentry,
+  # SENTRY_DSN and BRIDGE_SENTRY_DSN. They come from the Secret named here, or else from secretEnv,
+  # as the bridge's do.
+  existingSecret: ''
+  secretEnv: {}
+  # The ingress controller reaches the public listener, and the organizations' homeservers, the
+  # platform's admins and Prometheus the internal one.
+  service:
+    publicPort: 8080
+    internalPort: 8081
+  # The public HTTPS address: it takes browsers and Graph to the bridges' public paths and to the
+  # one sign-in callback, and nothing else.
+  ingress:
+    enabled: false
+    className: ''
+    host: ''
+    annotations: {}
+    tlsSecretName: ''
+  # An estimate, unmeasured: the bridge alone used 234 MiB when idle in the development stack on
+  # 2026-12-06, and the platform runs one bridge process per organization in this pod, so that the
+  # request holds the platform and a bridge, and the limit about a dozen bridges.
+  resources:
+    requests:
+      cpu: 100m
+      memory: 512Mi
+    limits:
+      memory: 4Gi
+  podAnnotations: {}

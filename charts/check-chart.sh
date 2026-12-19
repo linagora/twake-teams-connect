@@ -14,6 +14,19 @@ notification_own_secret=(--set notificationService.enabled=true
 	--set notificationService.secretEnv.DATABASE_URL=postgres://x)
 notification_public=(--set notificationService.ingress.enabled=true
 	--set notificationService.ingress.host=notifications.example.org)
+# The platform turned on, alone, with the values it needs and its public address, and with the
+# Secret its secret manager fills, or with its own.
+platform=(--set bridge.enabled=false --set platform.enabled=true
+	--set platform.config.organizationsNamespace=saas-a
+	--set platform.config.controlPlaneUrl=https://control-plane.example.org/api/v1/deployments
+	--set platform.config.controlPlaneActor=platform@example.org
+	--set platform.config.bridgeMicrosoftClientId=00000000-0000-4000-8000-000000000000
+	--set platform.ingress.enabled=true --set platform.ingress.host=platform.example.org)
+platform_secret=(--set platform.existingSecret=platform-secrets)
+platform_own_secret=(--set platform.secretEnv.DATABASE_URL=postgres://x)
+# Its public address named without an Ingress.
+platform_private=(--set platform.ingress.enabled=false
+	--set platform.config.platformPublicUrl=https://teams.example.org)
 
 render() {
 	helm template bridge "$chart" --namespace chat "$@"
@@ -39,6 +52,18 @@ field_values() {
 	render "$@" | sed -n "s/^ *$field: //p" | sort | tr '\n' ' '
 }
 
+# The platform's Deployment alone.
+render_platform_deployment() {
+	render "${platform[@]}" "${platform_secret[@]}" "$@" --show-only templates/platform/deployment.yaml
+}
+
+# The value an environment variable gets in the platform's Deployment.
+platform_env_value() {
+	local name=$1
+	shift
+	render_platform_deployment "$@" | grep -A1 "^ *- name: $name\$" | sed -n 's/^ *value: //p'
+}
+
 # The value an environment variable gets in the rendered Deployment, or nothing when it is absent.
 env_value() {
 	local name=$1
@@ -54,6 +79,20 @@ expect() {
 	fi
 }
 
+# The chart refuses to render with these values, and says why with this message.
+expect_refusal() {
+	local description=$1 message=$2 output
+	shift 2
+	if output=$(render "$@" 2>&1); then
+		echo "chart check failed: $description: the chart rendered" >&2
+		exit 1
+	fi
+	if ! grep -qF -- "$message" <<<"$output"; then
+		echo "chart check failed: $description: expected [$message], got [$output]" >&2
+		exit 1
+	fi
+}
+
 helm lint "$chart" "${secret[@]}"
 render "${public[@]}" --set ingress.tlsSecretName=bridge-tls "${own_secret[@]}" \
 	"${notification_own_secret[@]}" "${notification_public[@]}" \
@@ -62,6 +101,10 @@ render "${public[@]}" --set ingress.tlsSecretName=bridge-tls "${own_secret[@]}" 
 # The notification service alone, as a sponsor without the bridge runs it.
 helm lint "$chart" --set bridge.enabled=false "${notification_secret[@]}"
 render --set bridge.enabled=false "${notification_own_secret[@]}" "${notification_public[@]}" |
+	kubeconform -strict -summary -kubernetes-version 1.31.0
+# The platform alone, as LINAGORA runs it for the sponsors.
+helm lint "$chart" "${platform[@]}" "${platform_secret[@]}"
+render "${platform[@]}" "${platform_own_secret[@]}" --set platform.ingress.tlsSecretName=platform-tls |
 	kubeconform -strict -summary -kubernetes-version 1.31.0
 
 # A published chart runs the image of its own commit: CI sets its appVersion to the image's tag.
@@ -75,6 +118,10 @@ expect 'published image' \
 expect 'notification service published image' \
 	"$(helm template bridge "$package"/*.tgz "${secret[@]}" "${notification_secret[@]}" \
 		--show-only templates/notification-service/deployment.yaml | sed -n 's/^ *image: //p')" \
+	'ghcr.io/linagora/twake-teams-connect:sha-0123456'
+expect 'platform published image' \
+	"$(helm template bridge "$package"/*.tgz "${platform[@]}" "${platform_secret[@]}" \
+		--show-only templates/platform/deployment.yaml | sed -n 's/^ *image: //p')" \
 	'ghcr.io/linagora/twake-teams-connect:sha-0123456'
 
 # One process at a time, upgrades included, as non-root on a read-only root filesystem, with the
@@ -251,5 +298,128 @@ expect 'notification service alone, names' \
 expect 'notification service alone, no bridge secret' \
 	"$(render --set bridge.enabled=false "${notification_secret[@]}" | sed -n 's/^kind: //p' | sort | tr '\n' ' ')" \
 	'Deployment Service ServiceAccount '
+
+# The platform runs only when its values turn it on, and then alone: it runs the bridges itself, and
+# its values must turn the bridge and the notification service off, so that no release keeps theirs
+# by mistake. It renders only with its secret settings and the values it cannot start, or start a
+# bridge, without.
+expect 'platform off' "$(render "${secret[@]}" | grep -c 'twake-teams-connect-platform' || true)" '0'
+beside='set bridge.enabled and notificationService.enabled to false'
+expect_refusal 'platform beside the bridge' "$beside" \
+	"${platform[@]}" "${platform_secret[@]}" --set bridge.enabled=true
+expect_refusal 'platform beside the notification service' "$beside" \
+	"${platform[@]}" "${platform_secret[@]}" "${notification_secret[@]}"
+expect_refusal 'platform without its secret settings' 'platform.existingSecret or platform.secretEnv' \
+	"${platform[@]}"
+for value in organizationsNamespace controlPlaneUrl controlPlaneActor bridgeMicrosoftClientId shutdownDeadlineMs; do
+	expect_refusal "platform without $value" "platform.config.$value" \
+		"${platform[@]}" "${platform_secret[@]}" --set "platform.config.$value="
+done
+expect_refusal 'platform without its public address' \
+	'platform.config.platformPublicUrl or platform.ingress.host' \
+	"${platform[@]}" "${platform_secret[@]}" --set platform.ingress.enabled=false
+expect 'platform alone' \
+	"$(render "${platform[@]}" "${platform_secret[@]}" | sed -n 's/^kind: //p' | sort | tr '\n' ' ')" \
+	'Deployment Ingress Role RoleBinding Service ServiceAccount '
+
+# One platform at a time, replaced rather than doubled at an upgrade, by its own command, which
+# runs as the bridge does: as non-root, on a read-only root filesystem, without privileges, with
+# its probes on its internal listener. It keeps the token of its ServiceAccount, for Kubernetes'
+# API, and stops its bridges within its pod's grace period.
+expect 'platform Deployment' "$(render_platform_deployment | sed -n 's/^  name: //p')" 'bridge-platform'
+expect 'platform command' "$(render_platform_deployment | sed -n 's/^ *command: //p')" \
+	'[node, --import, ./dist/platform/instrument.js, dist/platform/main.js]'
+expect 'platform replicas' "$(render_platform_deployment | sed -n 's/^ *replicas: //p')" '1'
+expect 'platform strategy' \
+	"$(render_platform_deployment | grep -A1 '^  strategy:' | sed -n 's/^ *type: //p')" 'Recreate'
+expect 'platform privileges' \
+	"$(render_platform_deployment | sed -n 's/^ *allowPrivilegeEscalation: //p')" 'false'
+expect 'platform capabilities' "$(render_platform_deployment | sed -n 's/^ *drop: //p')" '[ALL]'
+expect 'platform non-root' "$(render_platform_deployment | sed -n 's/^ *runAsNonRoot: //p')" 'true'
+expect 'platform read-only root' \
+	"$(render_platform_deployment | sed -n 's/^ *readOnlyRootFilesystem: //p')" 'true'
+expect 'platform probes' "$(render_platform_deployment | sed -n 's/^ *path: //p' | tr '\n' ' ')" \
+	'/health/live /health/live /health/ready '
+expect 'platform probes port' \
+	"$(render_platform_deployment | sed -n 's/^ *port: //p' | sort -u | tr '\n' ' ')" 'internal '
+expect 'platform ServiceAccount token' \
+	"$(render_platform_deployment | sed -n 's/^ *automountServiceAccountToken: //p')" 'true'
+expect 'platform grace period' \
+	"$(render_platform_deployment | sed -n 's/^ *terminationGracePeriodSeconds: //p')" '40'
+expect 'platform grace period after its deadline' \
+	"$(render_platform_deployment --set platform.config.shutdownDeadlineMs=60000 |
+		sed -n 's/^ *terminationGracePeriodSeconds: //p')" '70'
+
+# The organizations' homeservers reach the internal listener through the platform's Service, and
+# browsers and Graph the public one, under the Ingress's host unless the values name another.
+expect 'platform internal URL' "$(platform_env_value PLATFORM_INTERNAL_URL)" \
+	'"http://bridge-platform.chat.svc:8081"'
+expect 'platform public URL' "$(platform_env_value PLATFORM_PUBLIC_URL)" '"https://platform.example.org"'
+expect 'platform public URL set' \
+	"$(platform_env_value PLATFORM_PUBLIC_URL "${platform_private[@]}")" '"https://teams.example.org"'
+expect 'platform unset ready timeout' "$(platform_env_value PLATFORM_BRIDGE_READY_TIMEOUT_SECONDS)" ''
+expect 'platform ready timeout' \
+	"$(platform_env_value PLATFORM_BRIDGE_READY_TIMEOUT_SECONDS \
+		--set platform.config.platformBridgeReadyTimeoutSeconds=300)" '"300"'
+platform_service_manifest=$(render "${platform[@]}" "${platform_secret[@]}" \
+	--show-only templates/platform/service.yaml)
+expect 'platform Service ports' \
+	"$(sed -n 's/^ *port: //p' <<<"$platform_service_manifest" | tr '\n' ' ')" '8080 8081 '
+expect 'platform Service selector' \
+	"$(sed -n '/^  selector:/,/^  ports:/s/^ *app.kubernetes.io\/name: //p' <<<"$platform_service_manifest")" \
+	'twake-teams-connect-platform'
+
+# Every bridge of the platform plays Teams with Graph, as the platform's app registration, and
+# reports to Sentry under the platform's release.
+expect 'platform bridges Teams adapter' "$(platform_env_value BRIDGE_TEAMS_ADAPTER)" '"graph"'
+expect 'platform bridges client id' "$(platform_env_value BRIDGE_MICROSOFT_CLIENT_ID)" \
+	'"00000000-0000-4000-8000-000000000000"'
+expect 'platform bridges release' "$(platform_env_value BRIDGE_SENTRY_RELEASE)" '"0.1.0"'
+
+# The public address takes browsers and Graph to the bridges' public paths, which the public
+# listener sorts out of the rest of /bridges, and to the one sign-in callback, and nothing else.
+expect 'platform private' \
+	"$(render "${platform[@]}" "${platform_secret[@]}" "${platform_private[@]}" | grep -c '^kind: Ingress$' || true)" '0'
+platform_ingress_manifest=$(render "${platform[@]}" "${platform_secret[@]}" \
+	--show-only templates/platform/ingress.yaml)
+expect 'platform public paths' \
+	"$(sed -n 's/^ *- path: //p' <<<"$platform_ingress_manifest" | tr '\n' ' ')" '/bridges /signin/callback '
+expect 'platform public path types' \
+	"$(sed -n 's/^ *pathType: //p' <<<"$platform_ingress_manifest" | tr '\n' ' ')" 'Prefix Exact '
+expect 'platform public backend' \
+	"$(grep -A3 'service:' <<<"$platform_ingress_manifest" | sed -n 's/^ *name: //p' | sort -u | tr '\n' ' ')" \
+	'bridge-platform public '
+
+# The platform's rights: read and write the Secrets of the organizations' namespace, and nothing
+# else, through its own ServiceAccount.
+platform_rights_manifest=$(render "${platform[@]}" "${platform_secret[@]}" \
+	--show-only templates/platform/rbac.yaml)
+expect 'platform rights namespace' \
+	"$(sed -n 's/^  namespace: //p' <<<"$platform_rights_manifest" | tr '\n' ' ')" 'saas-a saas-a '
+expect 'platform rights resources' "$(sed -n 's/^ *resources: //p' <<<"$platform_rights_manifest")" '[secrets]'
+expect 'platform rights verbs' "$(sed -n 's/^ *verbs: //p' <<<"$platform_rights_manifest")" '[get, create, update]'
+expect 'platform rights subject' \
+	"$(sed -n '/^subjects:/,$p' <<<"$platform_rights_manifest" | sed -n 's/^ *name: //p; s/^ *namespace: //p' | tr '\n' ' ')" \
+	'bridge-platform chat '
+
+# The platform's secret settings come from the Secret its secret manager fills, which wins, or from
+# the chart's, and never from its Deployment's environment.
+expect 'platform existing secret wins' \
+	"$(render "${platform[@]}" "${platform_secret[@]}" "${platform_own_secret[@]}" | grep -c '^kind: Secret$' || true)" '0'
+expect 'platform existing secret reference' \
+	"$(render_platform_deployment | grep -A1 'secretRef:' | sed -n 's/^ *name: //p')" 'platform-secrets'
+expect 'platform own secret' \
+	"$(render "${platform[@]}" "${platform_own_secret[@]}" | grep -A2 '^kind: Secret$' | sed -n 's/^  name: //p')" \
+	'bridge-platform-env'
+expect 'platform own secret reference' \
+	"$(render "${platform[@]}" "${platform_own_secret[@]}" --show-only templates/platform/deployment.yaml |
+		grep -A1 'secretRef:' | sed -n 's/^ *name: //p')" 'bridge-platform-env'
+platform_secrets=(DATABASE_URL PLATFORM_ADMIN_TOKEN PLATFORM_SECRET_KEY PLATFORM_DATABASE_ADMIN_URL
+	CONTROL_PLANE_OPS_TOKEN BRIDGE_MICROSOFT_CLIENT_CERTIFICATE BRIDGE_MICROSOFT_CLIENT_PRIVATE_KEY
+	BRIDGE_MICROSOFT_CLIENT_SECRET SENTRY_DSN BRIDGE_SENTRY_DSN)
+for name in "${platform_secrets[@]}"; do
+	expect "platform $name outside the environment" \
+		"$(render "${platform[@]}" --set "platform.secretEnv.$name=x" | grep -c "^ *- name: $name\$" || true)" '0'
+done
 
 echo 'chart check passed'

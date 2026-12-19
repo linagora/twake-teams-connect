@@ -1,6 +1,6 @@
-# Deploying the bridge and the notification service
+# Deploying the bridge, the notification service and the platform
 
-What the bridge admin and the platform do to run the bridge from its chart, next to a Synapse homeserver, and the Twake Chat tab's notification service ([The notification service](#the-notification-service)). [setup-m365.md](setup-m365.md) covers Microsoft's side: the bridge's app registration, what each tenant admin does, and the Twake Chat tab's Teams app.
+What the bridge admin and the platform do to run the bridge from its chart, next to a Synapse homeserver, and the Twake Chat tab's notification service ([The notification service](#the-notification-service)). [The platform](#the-platform) covers the chart's platform mode, where LINAGORA runs the bridge of each Twake Workplace B2B organization: there, the platform is that service, as the glossary names it. [setup-m365.md](setup-m365.md) covers Microsoft's side: the bridge's app registration, what each tenant admin does, and the Twake Chat tab's Teams app.
 
 ## The build
 
@@ -139,3 +139,52 @@ The chart runs the notification service, which sends Teams colleagues the Twake 
 6. **The network**. Out of the notification service: HTTPS to `login.microsoftonline.com`, for its app token and the keys that sign Teams tokens, and to `graph.microsoft.com`, for the activity notifications; the homeserver; the database; Sentry's host, when `SENTRY_DSN` is set. Into it, on port 8080: the homeserver, which calls the push gateway through the Service, and the ingress controller, and no other pod; on port 9464, Prometheus, if it scrapes the metrics. The chart adds no NetworkPolicy, since the pods to let in carry the platform's own labels: a platform whose cluster applies network policies keeps other pods away from port 8080 with one of its own. A push whose pushkey is no pairing's changes nothing anyway: the push gateway rejects it.
 
 To check it: `kubectl -n <namespace> port-forward deploy/<release>-notification-service 8080`, then `curl -s localhost:8080/health/ready` answers `{"ready":true,"failing":[]}`. Until then, `failing` names what does not answer: `database`, or `teams`, when Microsoft refuses the Microsoft Entra app's credentials or is out of reach.
+
+## The platform
+
+The chart runs the platform, which runs the bridge of each Twake Workplace B2B organization as a process of its own ([ADR 0009](adr/0009-run-each-sponsors-bridge-as-a-process-of-the-platform.md), [architecture.md](architecture.md#the-platform)), when `platform.enabled` is true and both `bridge.enabled` and `notificationService.enabled` are false: the platform runs the bridges itself, and the chart then renders nothing of the bridge's or the notification service's. It runs one platform at a time, replaced rather than doubled at an upgrade, from the same image, by its own command, as non-root, on a read-only root filesystem, and its bridges always with the Graph adapter. The image needs its pull secret as for the bridge (step 1 above); the platform creates each bridge's database, registrations and tokens itself, which the bridge's other steps do by hand.
+
+1. **A database** of the platform's own. Its tables keep to the schema `platform`, and it migrates them when it starts, under a lock.
+2. **A role that creates the bridges' databases**, with `CREATEROLE` and `CREATEDB`: the platform creates a role and a database `teamsconnect_<id>` for each bridge with it, on that role's server, which each bridge then connects to ([architecture.md](architecture.md#the-platform)).
+3. **Its secrets**, in a Secret of its own, whose name goes in `platform.existingSecret`, or under `platform.secretEnv`, as for the bridge's.
+
+   | Variable | Value |
+   | --- | --- |
+   | `DATABASE_URL` | The platform's database's `postgres://` URL |
+   | `PLATFORM_ADMIN_TOKEN` | At least 32 random characters, such as `openssl rand -hex 32`'s: the platform admins and their command line call the admin API with it |
+   | `PLATFORM_SECRET_KEY` | `openssl rand -base64 32`, kept: the bridges' tokens and keys, sealed in the platform's database, open under it alone |
+   | `PLATFORM_DATABASE_ADMIN_URL` | The `postgres://` URL of the role that creates the bridges' databases |
+   | `CONTROL_PLANE_OPS_TOKEN` | The chat control plane's operations token, which the deployment team gives |
+   | `BRIDGE_MICROSOFT_CLIENT_CERTIFICATE` | The certificate of the platform's app registration (ADR 0010), in PEM, which every bridge signs in with |
+   | `BRIDGE_MICROSOFT_CLIENT_PRIVATE_KEY` | Its private key, in PEM; or, in place of both, `BRIDGE_MICROSOFT_CLIENT_SECRET`, a client secret |
+   | `SENTRY_DSN`, `BRIDGE_SENTRY_DSN` | Optional: where Sentry receives the platform's errors, and its bridges' |
+
+4. **Its values**, under `platform.config`. `.env.platform.example` describes each setting and its default; its key under `config` is its variable's name in camel case, `organizationsNamespace` for `ORGANIZATIONS_NAMESPACE`.
+
+   ```yaml
+   bridge:
+     enabled: false
+   platform:
+     enabled: true
+     existingSecret: teams-connect-platform-secrets
+     config:
+       organizationsNamespace: <the namespace of the organizations' Synapses>
+       controlPlaneUrl: https://<the control plane's host>/api/v1/deployments
+       controlPlaneActor: <the email address the control plane's audit names as acting>
+       bridgeMicrosoftClientId: <the client ID of the platform's app registration>
+     ingress:
+       enabled: true
+       className: <the cluster's ingress class>
+       host: teams-connect.example.org
+       tlsSecretName: teams-connect-platform-tls
+   ```
+
+   The chart refuses to render without `organizationsNamespace`, `controlPlaneUrl`, `controlPlaneActor`, `bridgeMicrosoftClientId`, without which no bridge starts, or a public address: `platformPublicUrl`, which is by default `https://` and the Ingress's host. `platformInternalUrl` is by default the internal listener behind the platform's Service, `http://<release>-platform.<namespace>.svc:8081`, where the organizations' homeservers reach their bridges. The platform passes its `BRIDGE_` variables on to every bridge, without the prefix: the chart sets `BRIDGE_TEAMS_ADAPTER` to `graph`, `BRIDGE_MICROSOFT_CLIENT_ID` from `bridgeMicrosoftClientId`, `BRIDGE_LOG_LEVEL` from `bridgeLogLevel`, and the bridges' Sentry environment and release as the platform's; the platform gives each bridge its own addresses, tokens, database, tenants and allowlist.
+5. **The control plane's operations token**, from the deployment team, in `CONTROL_PLANE_OPS_TOKEN`: with it, the platform reads the chart version each organization's Twake Chat runs, and forces the update of the organization's twake-chat once it wrote a bridge's registrations, each call naming `controlPlaneActor` as acting ([architecture.md](architecture.md#the-platform)).
+6. **Its rights**: the platform's ServiceAccount, `<release>-platform`, reads, creates and updates the Secrets of the organizations' namespace, through a Role and a RoleBinding the chart puts there: each organization's `twake-chat-values-<orgId>`, and each bridge's two registrations. Kubernetes restricts no creation to names ("You cannot restrict deletecollection or top-level create requests by resource name", [Using RBAC Authorization](https://kubernetes.io/docs/reference/access-authn-authz/rbac/), modified 2026-08-26, read 2026-12-19), so that the rights cover every Secret of that namespace, and whoever installs the release needs the right to grant them there. The bridges run in the platform's container, as its user: a flaw that lets a bridge run code of an attacker's reaches the ServiceAccount's token, mounted there, and the platform's settings, and through them every organization's Secrets and every bridge's. The processes keep the bridges' faults apart, not an attack (ADR 0009); both belong to the platform's threat model (spec [#234](https://github.com/linagora/twake-teams-connect/issues/234)).
+7. **One public HTTPS address**: a DNS name for the Ingress's host, and a certificate for it in `platform.ingress.tlsSecretName`. Browsers open each bridge's sign-in URLs and file URLs there, under `/bridges/<id>/`, and Entra sends them back to `/signin/callback`, the one redirect URI of the platform's app registration, `https://<host>/signin/callback` ([setup-m365.md](setup-m365.md)); Graph posts each bridge's change notifications and lifecycle events under `/bridges/<id>/graph/`. The Ingress routes `/bridges` and `/signin/callback` to the public listener, which answers `404` to any other path: the admin API, the homeserver's transactions, the probes and the metrics stay on the internal listener.
+8. **The network**. Out of the platform: Kubernetes' API; the control plane; the Postgres servers of its database and of the bridges'; each organization's homeserver; HTTPS to `login.microsoftonline.com` and `graph.microsoft.com`, for its bridges; Sentry's host, when `SENTRY_DSN` or `BRIDGE_SENTRY_DSN` is set. Into it, on port 8080, its public listener: the ingress controller; on port 8081, its internal listener: the organizations' homeservers, which send their transactions to the platform's Service, the platform admins' command line, and Prometheus, which scrapes the platform's metrics at `/metrics` and each bridge's at `/bridges/<id>/metrics`. The chart adds no NetworkPolicy, as for the notification service: a cluster that applies network policies keeps other pods away from port 8081 with one of its own. The admin API asks for its token anyway, and each bridge checks its homeserver's.
+9. **Its grace period**, which follows `shutdownDeadlineMs` by ten seconds: the platform stops its bridges, then itself, before Kubernetes kills the pod.
+10. **Its resources**: an estimate, since no platform ran yet. The bridge alone used 234 MiB when idle in the development stack on 2026-12-06, and each bridge is a process of the platform's pod, so that `platform.resources` grows with the bridges: the chart's request holds the platform and a bridge, its limit about a dozen.
+
+To check it: `kubectl -n <namespace> port-forward deploy/<release>-platform 8081`, then `curl -s localhost:8081/health/ready` answers `{"ready":true,"failing":[]}`, or names `database` until the platform's database answers. `kubectl -n <namespace> exec deploy/<release>-platform -- env PLATFORM_URL=http://127.0.0.1:8081 node dist/platform/cli.js bridges list` lists the bridges, with their state and their count of links.

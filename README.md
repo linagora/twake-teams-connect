@@ -35,7 +35,7 @@ Send `link` to the bridge bot: it answers with one sign-in URL per tenant. Each 
 
 ## Deploy
 
-Each build of `main` publishes the image and the Helm chart. [docs/deploy.md](docs/deploy.md) lists what the platform does to run the bridge and the notification service from them, and [docs/setup-m365.md](docs/setup-m365.md) what the sponsor and each tenant admin set up on Microsoft's side. The Twake Chat tab also needs changes in the Twake Chat web client, which [docs/twake-chat-client-changes.md](docs/twake-chat-client-changes.md) asks of the Twake Chat team.
+Each build of `main` publishes the image and the Helm chart. [docs/deploy.md](docs/deploy.md) lists what a deployment needs to run the bridge, the notification service and the platform from them, and [docs/setup-m365.md](docs/setup-m365.md) what the sponsor and each tenant admin set up on Microsoft's side. The Twake Chat tab also needs changes in the Twake Chat web client, which [docs/twake-chat-client-changes.md](docs/twake-chat-client-changes.md) asks of the Twake Chat team.
 
 ## Develop
 
