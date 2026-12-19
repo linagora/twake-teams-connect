@@ -253,12 +253,23 @@ export class TestMatrixUser {
 		await this.#request('POST', '/logout', {});
 	}
 
-	async createDirectChat(inviteeUserId: string): Promise<string> {
+	// An encrypted one is encrypted from its creation, before its invite, as Twake Chat's web client
+	// makes a direct chat (development platform, 2026-12-19).
+	async createDirectChat(
+		inviteeUserId: string,
+		{ encrypted = false }: { readonly encrypted?: boolean } = {}
+	): Promise<string> {
+		const encryption = {
+			type: 'm.room.encryption',
+			state_key: '',
+			content: { algorithm: 'm.megolm.v1.aes-sha2' }
+		};
 		const room = createdRoom.parse(
 			await this.#request('POST', '/createRoom', {
 				preset: 'trusted_private_chat',
 				is_direct: true,
-				invite: [inviteeUserId]
+				invite: [inviteeUserId],
+				initial_state: encrypted ? [encryption] : []
 			})
 		);
 		this.#ownRooms.add(room.room_id);

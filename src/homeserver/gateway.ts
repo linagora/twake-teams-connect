@@ -239,6 +239,9 @@ export interface HomeserverGateway {
 		inviteeUserIds: readonly string[],
 		teamsChatId: string
 	): Promise<HomeserverIdResult>;
+	// A direct chat the bridge bot creates with the user, unencrypted, inviting them, where only the
+	// bot may turn encryption on (#271); its room id.
+	createBotDirectChat(userId: string): Promise<HomeserverIdResult>;
 	// The ghost joins a room it is invited to; one it is in already, it stays in as it is.
 	joinRoomAsGhost(ghostUserId: string, roomId: string): Promise<HomeserverCallResult>;
 	// The ghost leaves a room it is in, or declines its invite into one.
@@ -589,6 +592,20 @@ export function makeHomeserverGateway(config: Config): HomeserverGateway {
 						invite: [...inviteeUserIds],
 						name
 					},
+					ghostUserId: null
+				},
+				roomCreated
+			),
+		// The private_chat preset, as for a 1:1's portal room, leaves the user at the default level,
+		// which cannot turn encryption on (black-box suite), where trusted_private_chat gives invitees
+		// the creator's level. The room has no encryption event unless the homeserver encrypts the
+		// rooms it creates by default, as Synapse's encryption_enabled_by_default_for_room_type can.
+		createBotDirectChat: (userId) =>
+			requestParsed(
+				{
+					method: 'POST',
+					path: '/_matrix/client/v3/createRoom',
+					body: { preset: 'private_chat', is_direct: true, invite: [userId] },
 					ghostUserId: null
 				},
 				roomCreated

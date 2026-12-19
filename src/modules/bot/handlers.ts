@@ -1,7 +1,7 @@
 import { and, eq } from 'drizzle-orm';
 
 import { enqueueHomeserverAction } from '../../homeserver/outbox.js';
-import type { InviteEvent, TextEvent } from '../../homeserver/events.js';
+import type { EncryptionEvent, InviteEvent, TextEvent } from '../../homeserver/events.js';
 import type { AfterCommit, EventHandler } from '../../homeserver/transactions.js';
 import type { DatabaseTransaction } from '../../infra/db.js';
 import type { Notice } from '../../notices.js';
@@ -9,7 +9,7 @@ import { requestChat } from '../chat-request/command.js';
 import type { Allowlist } from '../link/allowlist.js';
 import type { LinkCommands } from '../link/commands.js';
 import { parseCommand } from './commands.js';
-import { botDirectChats } from './schema.js';
+import { botDirectChatChecks, botDirectChats } from './schema.js';
 
 export interface BotContext {
 	readonly botUserId: string;
@@ -27,9 +27,10 @@ export function makeBotEventHandler(context: BotContext): EventHandler {
 				return handleInvite(tx, context, event);
 			case 'text':
 				return handleText(tx, context, event, afterCommit);
-			// An emote, an image, a file, a reaction, a redaction, an edit, another message or a room's
-			// encryption is no command.
 			case 'encryption':
+				return handleEncryption(tx, event);
+			// An emote, an image, a file, a reaction, a redaction, an edit or another message is no
+			// command.
 			case 'emote':
 			case 'image':
 			case 'file':
@@ -56,7 +57,28 @@ async function handleInvite(
 		.insert(botDirectChats)
 		.values({ roomId: invite.roomId, userId: invite.sender })
 		.onConflictDoNothing();
+	// The invite, as the bridge reads it, does not tell whether the chat is encrypted, which its
+	// creator may have set before the invite: the bot reads the room's state once it joined.
+	await tx
+		.insert(botDirectChatChecks)
+		.values({ roomId: invite.roomId, userId: invite.sender })
+		.onConflictDoNothing();
 	await enqueueHomeserverAction(tx, { kind: 'join', roomId: invite.roomId });
+}
+
+// Encryption turned on in a direct chat the bot is in reaches it as an event: the chat is checked
+// again, as at its invite.
+async function handleEncryption(tx: DatabaseTransaction, event: EncryptionEvent): Promise<void> {
+	const [chat] = await tx
+		.select({ userId: botDirectChats.userId })
+		.from(botDirectChats)
+		.where(eq(botDirectChats.roomId, event.roomId))
+		.limit(1);
+	if (chat === undefined) return;
+	await tx
+		.insert(botDirectChatChecks)
+		.values({ roomId: event.roomId, userId: chat.userId })
+		.onConflictDoNothing();
 }
 
 async function handleText(

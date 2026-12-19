@@ -20,6 +20,7 @@ import { makePortalRoomEncryptionHandler } from './modules/bridging/portal-room-
 import { makePortalRoomInviteHandler } from './modules/bridging/portal-room-invites.js';
 import { makeCatchUpWorker } from './modules/catch-up/worker.js';
 import { GhostDirectory } from './modules/bridging/ghosts.js';
+import { makeDirectChatCheckWorker } from './modules/bot/direct-chat-checks.js';
 import { makeChatRequestWorker } from './modules/chat-request/worker.js';
 import { registerFileUrlRoutes } from './modules/file-urls/endpoint.js';
 import { makeFileUrlHandler } from './modules/file-urls/handlers.js';
@@ -136,6 +137,14 @@ async function start(config: Config, logger: Logger): Promise<void> {
 		...bridgingDeps,
 		onNoticeQueued: () => relay.wake()
 	});
+	const directChatCheckWorker = makeDirectChatCheckWorker({
+		database,
+		gateway,
+		logger,
+		stuckAfterMs,
+		retryMs: config.homeserverOutboxRetryMs,
+		onNoticeQueued: () => relay.wake()
+	});
 	const fileUrlPurge = makeFileUrlPurge({
 		database,
 		logger,
@@ -166,6 +175,7 @@ async function start(config: Config, logger: Logger): Promise<void> {
 		subscriptionManager.wake();
 		sendQueueWorker.wake();
 		chatRequestWorker.wake();
+		directChatCheckWorker.wake();
 	};
 
 	let shuttingDown = false;
@@ -177,6 +187,7 @@ async function start(config: Config, logger: Logger): Promise<void> {
 			!catchUpWorker.isStuck() &&
 			!sendQueueWorker.isStuck() &&
 			!chatRequestWorker.isStuck() &&
+			!directChatCheckWorker.isStuck() &&
 			!fileUrlPurge.isStuck(),
 		checkReadiness: makeReadinessCheck(
 			{
@@ -269,6 +280,7 @@ async function start(config: Config, logger: Logger): Promise<void> {
 	catchUpWorker.start();
 	sendQueueWorker.start();
 	chatRequestWorker.start();
+	directChatCheckWorker.start();
 	fileUrlPurge.start();
 	installShutdown({
 		service: 'bridge',
@@ -284,6 +296,7 @@ async function start(config: Config, logger: Logger): Promise<void> {
 			{ name: 'inbox worker', run: () => inboxWorker.stop() },
 			{ name: 'send queue', run: () => sendQueueWorker.stop() },
 			{ name: 'chat requests', run: () => chatRequestWorker.stop() },
+			{ name: 'bridge bot direct chat checks', run: () => directChatCheckWorker.stop() },
 			{ name: 'file URL purge', run: () => fileUrlPurge.stop() },
 			{ name: 'http', run: async () => await app.close() },
 			...product.shutdownSteps,
