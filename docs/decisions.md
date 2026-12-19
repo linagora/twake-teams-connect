@@ -1523,3 +1523,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: agent (autonomous run of Lot 7, ticket #242), after the review of its change; the glossary defines a billed internal user, spec #234 the months in UTC
 - Why: GLOSSARY.md bills an internal user who had a link, broken or not, on at least one day of a month: an instant of the month is the narrowest reading of it, and a period closed at the month's first instant had none of it. A statement of a month to come counts the links that run now, which shows whom it bills while nothing changes. A year has four digits, from 1000 on, since Date.UTC reads 0 to 99 as 1900 to 1999.
 - Scope: Lot 7, #242.
+
+## 2026-12-19, [Infra] The bridges share the platform's container for the pilot
+
+- Decision: confirms, for the pilot, the risk that the decision of 2026-12-19, "The platform reads, creates and updates every Secret of the organizations' namespace, and its bridges share its container", names: the bridges run in the platform's container, as its user, so that a flaw that lets a bridge run an attacker's code reaches the ServiceAccount's token and the platform's settings, and through them every organization's Secrets and every bridge's. The production readiness review weighs it again.
+- Decided by: the maintainer, in a session with the agent on 2026-12-19 ("Accepter pour le pilote"), as the agent recommended, over a container that holds the token apart, for the platform to call Kubernetes through, which protects the token and not the platform's settings, and over a pod per bridge, which ADR 0009 and spec #234 leave out
+- Why: the pilot starts on 2027-01-04 with few sponsors; a pod per bridge changes ADR 0009 and puts that date at risk, and a container that holds the token apart would protect the token alone.
+- Scope: Lot 7, #245.
