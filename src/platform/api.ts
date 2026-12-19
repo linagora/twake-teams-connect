@@ -107,7 +107,7 @@ export function registerAdminApi(app: FastifyInstance, deps: BridgeRunnerDeps): 
 			case 'changed':
 				return reply.send(await toBridgeView(result.bridge));
 			case 'not found':
-				return reply.code(404).send({ error: 'not found' });
+				return sendNotFound(reply);
 			case 'not running':
 				return reply
 					.code(409)
@@ -162,7 +162,7 @@ export function registerAdminApi(app: FastifyInstance, deps: BridgeRunnerDeps): 
 			});
 			api.get<{ Params: { id: string } }>('/bridges/:id', async (request, reply) => {
 				const bridge = await findBridge(deps.database, request.params.id);
-				if (bridge === null) return reply.code(404).send({ error: 'not found' });
+				if (bridge === null) return sendNotFound(reply);
 				return reply.send(await toBridgeView(bridge));
 			});
 			api.put<{ Params: { id: string } }>('/bridges/:id/tenants', (request, reply) =>
@@ -189,7 +189,7 @@ export function registerAdminApi(app: FastifyInstance, deps: BridgeRunnerDeps): 
 					const month = parseMonth(request.params.month);
 					if (month === null) return sendInvalidMonth(reply);
 					const bridge = await findBridge(deps.database, request.params.id);
-					if (bridge === null) return reply.code(404).send({ error: 'not found' });
+					if (bridge === null) return sendNotFound(reply);
 					const periods = await fetchCopiedLinkPeriods(deps.database, bridge.id);
 					return reply.send({
 						month: formatMonth(month),
@@ -208,6 +208,10 @@ function toStatementBridge(bridge: BridgeRow): StatementBridge {
 		organizationId: bridge.organizationId,
 		deleted: bridge.state === 'deleted'
 	};
+}
+
+function sendNotFound(reply: FastifyReply): FastifyReply {
+	return reply.code(404).send({ error: 'not found' });
 }
 
 function sendInvalidMonth(reply: FastifyReply): FastifyReply {

@@ -11,11 +11,11 @@ import {
 } from '../organizations/registrar.js';
 import { ensureBridgeDatabase } from './databases.js';
 import type { BridgeLocks } from './locks.js';
-import type { BridgeProcess, BridgeProcesses } from './processes.js';
+import type { BridgeProcess, BridgeProcesses, Readiness } from './processes.js';
 import { renderBridgeRegistrations } from './registrations.js';
 import {
 	makeBridgeSecrets,
-	openBridgeSecrets,
+	openSecrets,
 	sealBridgeSecrets,
 	type BridgeSecrets
 } from './secrets.js';
@@ -57,6 +57,18 @@ export interface BridgeRunnerDeps {
 // The bridge's process ended, or did not get ready in time.
 class BridgeNotReadyError extends Error {
 	override readonly name = 'BridgeNotReadyError';
+}
+
+// What a start that did not get ready tells the platform admin, or null once it is ready.
+export function describeReadiness(readiness: Readiness): string | null {
+	switch (readiness) {
+		case 'ready':
+			return null;
+		case 'exited':
+			return 'The bridge ended before it was ready';
+		case 'timeout':
+			return 'The bridge was not ready in time';
+	}
 }
 
 // Creates the bridge of an organization: records it with secrets of its own, creates its database
@@ -105,14 +117,12 @@ async function runCreationSteps(
 		);
 		step = 'start';
 		const started = await startBridgeProcess(deps, bridge, secrets, databaseUrl);
-		const readiness = await started.waitUntilReady(deps.config.bridgeReadyTimeoutMs);
-		if (readiness !== 'ready') {
+		const notReady = describeReadiness(
+			await started.waitUntilReady(deps.config.bridgeReadyTimeoutMs)
+		);
+		if (notReady !== null) {
 			await started.stop();
-			throw new BridgeNotReadyError(
-				readiness === 'exited'
-					? 'The bridge ended before it was ready'
-					: 'The bridge was not ready in time'
-			);
+			throw new BridgeNotReadyError(notReady);
 		}
 	} catch (error: unknown) {
 		const reason = describeFailure(error);
@@ -196,19 +206,6 @@ async function ensureOrganizationBridge(
 	const found = saved ?? (await findOrganizationBridge(deps.database, request.organizationId));
 	if (found === null) throw new Error('The organization has no bridge');
 	return found;
-}
-
-// The bridge's secrets, which only the platform's key opens.
-export function openSecrets(
-	deps: Pick<BridgeRunnerDeps, 'secretBox'>,
-	bridge: BridgeRow
-): BridgeSecrets {
-	const secrets = openBridgeSecrets(deps.secretBox, bridge.id, {
-		ciphertext: bridge.secrets,
-		keyId: bridge.secretsKeyId
-	});
-	if (secrets === null) throw new Error("The platform's key does not open the bridge's secrets");
-	return secrets;
 }
 
 function startBridgeProcess(

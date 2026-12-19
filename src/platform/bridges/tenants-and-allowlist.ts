@@ -13,6 +13,7 @@ import { summarizeError } from '../../infra/errors.js';
 import { findServerName } from '../../infra/matrix-ids.js';
 import {
 	describeFailure,
+	describeReadiness,
 	ensureBridgeStartPrerequisites,
 	startBridge,
 	type BridgeRunnerDeps,
@@ -105,14 +106,7 @@ async function restart(
 ): Promise<string | null> {
 	try {
 		const started = await startBridge(deps, bridge, prerequisites);
-		switch (await started.waitUntilReady(deps.config.bridgeReadyTimeoutMs)) {
-			case 'ready':
-				return null;
-			case 'exited':
-				return 'The bridge ended before it was ready';
-			case 'timeout':
-				return 'The bridge was not ready in time';
-		}
+		return describeReadiness(await started.waitUntilReady(deps.config.bridgeReadyTimeoutMs));
 	} catch (error: unknown) {
 		return describeFailure(error);
 	}

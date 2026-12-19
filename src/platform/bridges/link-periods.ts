@@ -1,13 +1,13 @@
 import { eq, isNull, sql } from 'drizzle-orm';
 
-import { connectDatabase, type DatabaseHandle } from '../../infra/db.js';
+import type { DatabaseHandle } from '../../infra/db.js';
 import { reportError } from '../../infra/errors.js';
 import { makeWorker, type Worker } from '../../infra/worker.js';
 import { fetchLinkPeriods, type LinkPeriod } from '../../modules/link/periods.js';
 import { linkPeriods } from '../schema.js';
 import type { BridgePeriod } from '../statements.js';
-import { openSecrets, type BridgeRunnerDeps } from './creation.js';
-import { makeBridgeDatabaseUrl } from './databases.js';
+import type { BridgeRunnerDeps } from './creation.js';
+import { withBridgeDatabase } from './databases.js';
 import { listBridgesIn, type BridgeRow } from './store.js';
 
 const COPY_LOCK = 'twake-teams-connect:platform-link-periods-copy';
@@ -54,17 +54,11 @@ async function copyBridgeLinkPeriods(
 	deps: LinkPeriodsCopyDeps,
 	bridge: BridgeRow
 ): Promise<number> {
-	const secrets = openSecrets(deps, bridge);
-	const bridgeDatabase = connectDatabase(
-		makeBridgeDatabaseUrl(deps.config.databaseAdminUrl, bridge.id, secrets.databasePassword)
-	);
-	try {
+	return withBridgeDatabase(deps, bridge, async (bridgeDatabase) => {
 		const periods = await fetchLinkPeriods(bridgeDatabase);
 		await saveLinkPeriods(deps.database, bridge.id, periods);
 		return periods.length;
-	} finally {
-		await bridgeDatabase.close();
-	}
+	});
 }
 
 // A period copied again takes its end, once: a closed period never opens again, not even from a
