@@ -84,11 +84,17 @@ async function relay(deps: OutboxRelayDeps, isStopping: () => boolean): Promise<
 		(row) => perform(deps, row),
 		isOver
 	);
-	const [pending] = await deps.database.db
+	deps.metrics.homeserverOutboxPending.set(await countPendingCalls(deps.database));
+}
+
+// The calls waiting in the outbox, which the platform reads too, before it stops a bridge it
+// deletes: the notices of the links its start ended wait there.
+export async function countPendingCalls(database: DatabaseHandle): Promise<number> {
+	const [pending] = await database.db
 		.select({ count: sql<number>`count(*)::int` })
 		.from(homeserverOutbox)
 		.where(eq(homeserverOutbox.state, 'pending'));
-	deps.metrics.homeserverOutboxPending.set(pending?.count ?? 0);
+	return pending?.count ?? 0;
 }
 
 // The first waiting call of each room, when its next attempt is due, the one due the longest
