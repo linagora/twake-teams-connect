@@ -1,6 +1,6 @@
 # Microsoft 365 setup
 
-What the sponsor and each tenant admin set up so that internal users can link their Teams accounts (T09), what the home tenant's tenant admin sets up for the Twake Chat tab, and how to run the TeamsAdapter's contract suite against Graph. Microsoft's pages below were read on 2026-12-05; a date in brackets is the page's own.
+What the sponsor and each tenant admin set up so that internal users can link their Teams accounts (T09), what LINAGORA sets up for the platform's bridges, what the home tenant's tenant admin sets up for the Twake Chat tab, and how to run the TeamsAdapter's contract suite against Graph. Microsoft's pages below were read on 2026-12-05; a date in brackets is the page's own.
 
 ## The bridge's app registration
 
@@ -27,6 +27,26 @@ A seventh delegated permission is optional: `Files.Read.All`, to show in the por
 An eighth delegated permission is optional too: `User.ReadBasic.All`, for each ghost to show its Teams user's profile photo (#168). The sign-in never asks for it either: the bridge asks for it apart, with `offline_access`, when a ghost's photo is to read (`PHOTO_SCOPES` in `src/product/port.ts`). In a tenant whose tenant admin consented to it, the ghosts of the Teams users of the link's tenant show their photos; in any other, they keep the letter placeholder, and the link keeps working (decisions, 2026-12-14). The guest account read a member's photo with it, and not with the six (run R12, 2026-12-13 and 2026-12-14, `docs/research/2026-12-07-beyond-plain-text.md`, section 10); the permissions reference describes it as "This includes display name, first and last name, email address and photo." (same reference, read 2026-12-07: A.1 of that note).
 
 The bridge asks for no application permission, such as `Chat.Read.All`: it acts only in the name of an internal user who linked. It asks neither for `CrossTenantInformation.ReadBasic.All`, since it looks up no other tenant, nor for `openid`: it reads the account through Graph. Its sign-in never uses the device code flow.
+
+## The platform's app registration
+
+On the platform, every bridge acts through one app that LINAGORA registers in its tenant, with a verified publisher ([ADR 0010](adr/0010-one-verified-linagora-entra-app-for-every-sponsor.md)). `scripts/setup-linagora-app.ps1` creates it, or finds it, then gives an environment its redirect URI and a certificate of its own, whose private key goes to that environment's OpenBao alone. A second run changes nothing that is already done. No run against Entra and OpenBao has checked it yet: CI runs it against a tenant and an OpenBao in memory.
+
+1. **Sign in**, in a terminal of your own, to Azure's command line with an account that is an Application Administrator or a Cloud Application Administrator in LINAGORA's tenant, `az login --tenant <tenant id> --allow-no-subscriptions`, since the account needs no Azure subscription, and to OpenBao's, `bao login -method=oidc`, in the environment's namespace, with a token that may read and patch the environment's secret.
+2. **Run the script with `-WhatIf`**, which reads only and lists every change, then without it, from the repository's root, with PowerShell 7.4 or later:
+
+   ```powershell
+   ./scripts/setup-linagora-app.ps1 -TenantId <LINAGORA's tenant id> -Environment dev `
+     -PublicUrl https://<the platform's public name> -OpenBaoAddress <OpenBao's address> `
+     -OpenBaoNamespace <the environment's namespace> -OpenBaoPath <its secret> -OpenBaoKeyPrefix <the release's prefix>
+   ```
+
+   It prints the app's client id, for `bridgeMicrosoftClientId` in the platform's values ([deploy.md](deploy.md#the-platform)), and writes `<prefix>BRIDGE_MICROSOFT_CLIENT_CERTIFICATE` and `<prefix>BRIDGE_MICROSOFT_CLIENT_PRIVATE_KEY` to the environment's secret in OpenBao, the private key through the standard input of OpenBao's command line, never in a file, an argument or the script's output, and before Entra receives the certificate. The app declares the six permissions of the sign-in and no other, so that a consent to the app grants no more: a tenant admin consents to `Files.Read.All` and `User.ReadBasic.All` apart. The certificate is valid one year. A run within thirty days of its end, or once OpenBao no longer holds the certificate Entra lists with its private key, makes another, which the environment takes at its next deployment, and leaves the old one in Entra until you remove it there. The environment `contract`, with `-PublicUrl http://localhost`, gives the contract suite's runs their redirect URI, `http://localhost/signin/callback`, and a certificate of their own.
+3. **Its publisher**, by hand, by the LINAGORA person who is both an Application Administrator or a Cloud Application Administrator in Entra and a Microsoft AI Cloud Partner Program Admin or Accounts Admin in Partner Center, signed in with multifactor authentication ([Mark an app as publisher verified](https://learn.microsoft.com/en-us/entra/identity-platform/mark-app-as-publisher-verified), updated 2026-12-05, read 2026-12-19). No script can do it: "you can't use REST API or PowerShell to programmatically set a publisher domain" ([Configure an app's publisher domain](https://learn.microsoft.com/en-us/entra/identity-platform/howto-configure-publisher-domain), updated 2026-12-05, read 2026-12-19).
+   1. In the Microsoft Entra admin center, under App registrations, the app, then Branding & properties: set its publisher domain, a domain verified in LINAGORA's tenant, or a new one, which a file at `https://<domain>/.well-known/microsoft-identity-association.json` verifies, holding the app's client id under `associatedApplications`, as `{"associatedApplications": [{"applicationId": "<client id>"}]}`. That domain, or a custom domain verified by DNS in the tenant, matches the domain of the email address of LINAGORA's Cloud Partner Program account.
+   2. Select "Add Partner ID to verify publisher", enter LINAGORA's Partner One ID, that of a Cloud Partner Program account whose verification is complete, or of its partner global account, then select "Verify and save". The request may take a few minutes; once verified, the app shows a blue verified badge next to its publisher's name, and so do the consent prompts, once the change has spread.
+
+   A partner account not yet vetted takes three to five business days ([Verification responses](https://learn.microsoft.com/en-us/partner-center/verification-responses), updated 2026-07-27, read 2026-12-17). If the publisher is not verified when the pilot starts, the pilot starts with the app unverified: a tenant admin can still consent to it, past a warning that the app may be risky ([Unexpected consent prompt](https://learn.microsoft.com/en-us/entra/identity/enterprise-apps/application-sign-in-unexpected-user-consent-error), updated 2026-04-06, read 2026-12-17).
 
 ## In each tenant
 

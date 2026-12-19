@@ -155,8 +155,8 @@ The chart runs the platform, which runs the bridge of each Twake Workplace B2B o
    | `PLATFORM_SECRET_KEY` | `openssl rand -base64 32`, kept: the bridges' tokens and keys, sealed in the platform's database, open under it alone |
    | `PLATFORM_DATABASE_ADMIN_URL` | The `postgres://` URL of the role that creates the bridges' databases |
    | `CONTROL_PLANE_OPS_TOKEN` | The chat control plane's operations token, which the deployment team gives |
-   | `BRIDGE_MICROSOFT_CLIENT_CERTIFICATE` | The certificate of the platform's app registration (ADR 0010), in PEM, which every bridge signs in with |
-   | `BRIDGE_MICROSOFT_CLIENT_PRIVATE_KEY` | Its private key, in PEM; or, in place of both, `BRIDGE_MICROSOFT_CLIENT_SECRET`, a client secret |
+   | `BRIDGE_MICROSOFT_CLIENT_CERTIFICATE` | The certificate of the platform's app registration (ADR 0010), in PEM, which every bridge signs in with: the environment's own, which `scripts/setup-linagora-app.ps1` writes to the environment's OpenBao ([setup-m365.md](setup-m365.md#the-platforms-app-registration)) |
+   | `BRIDGE_MICROSOFT_CLIENT_PRIVATE_KEY` | Its private key, in PEM, which the script writes there too; or, in place of both, `BRIDGE_MICROSOFT_CLIENT_SECRET`, a client secret |
    | `SENTRY_DSN`, `BRIDGE_SENTRY_DSN` | Optional: where Sentry receives the platform's errors, and its bridges' |
 
 4. **Its values**, under `platform.config`. `.env.platform.example` describes each setting and its default; its key under `config` is its variable's name in camel case, `organizationsNamespace` for `ORGANIZATIONS_NAMESPACE`.
@@ -171,7 +171,7 @@ The chart runs the platform, which runs the bridge of each Twake Workplace B2B o
        organizationsNamespace: <the namespace of the organizations' Synapses>
        controlPlaneUrl: https://<the control plane's host>/api/v1/deployments
        controlPlaneActor: <the email address the control plane's audit names as acting>
-       bridgeMicrosoftClientId: <the client ID of the platform's app registration>
+       bridgeMicrosoftClientId: <the client ID of the platform's app registration, which the script prints>
      ingress:
        enabled: true
        className: <the cluster's ingress class>
