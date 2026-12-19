@@ -63,15 +63,18 @@ class BridgeNotReadyError extends Error {
 // and role, registers it on the organization's Synapse, then starts it and waits until it is
 // ready. Each step can run again, so that a creation run again for a bridge still `creating`
 // resumes it, with the request it is given; a bridge already `running` stays as it is. The steps
-// run after the bridge's other work, as a creation of the same bridge asked meanwhile.
+// run after the bridge's other work, as a creation of the same bridge asked meanwhile, whose
+// request the bridge takes only once the steps before it ended, if it is still `creating`: the
+// request saved is always the one its steps ran with.
 export async function createBridge(
 	deps: BridgeRunnerDeps,
 	request: BridgeRequest
 ): Promise<CreationResult> {
 	const ensured = await ensureOrganizationBridge(deps, request);
 	return deps.locks.run(ensured.id, async () => {
-		const bridge = (await findBridge(deps.database, ensured.id)) ?? ensured;
-		if (bridge.state !== 'creating') return { kind: 'exists', bridge };
+		const found = (await findBridge(deps.database, ensured.id)) ?? ensured;
+		if (found.state !== 'creating') return { kind: 'exists', bridge: found };
+		const bridge = (await saveBridgeRequest(deps.database, found.id, request)) ?? found;
 		return runCreationSteps(deps, bridge);
 	});
 }
@@ -175,16 +178,12 @@ export function describeFailure(error: unknown): string {
 	return `Failed with ${error instanceof Error ? error.name : 'an unknown error'}`;
 }
 
-// The organization's bridge that is not deleted, made if it has none; a bridge still `creating`
-// takes the request it is given.
+// The organization's bridge that is not deleted, made with the request if it has none.
 async function ensureOrganizationBridge(
 	deps: BridgeRunnerDeps,
 	request: BridgeRequest
 ): Promise<BridgeRow> {
 	const existing = await findOrganizationBridge(deps.database, request.organizationId);
-	if (existing?.state === 'creating') {
-		return (await saveBridgeRequest(deps.database, existing.id, request)) ?? existing;
-	}
 	if (existing !== null) return existing;
 	const id = makeBridgeId();
 	const saved = await saveBridge(

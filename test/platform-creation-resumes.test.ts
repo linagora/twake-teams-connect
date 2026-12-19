@@ -50,6 +50,7 @@ describe("a bridge's creation interrupted midway", () => {
 	let workplace: FakeWorkplace;
 	let platform: RunningPlatform;
 	let firstBridgeId: string | null = null;
+	let secondBridgeId: string | null = null;
 
 	const getSynapse = (organizationId: string): OrganizationSynapse => {
 		const synapse = synapses.get(organizationId);
@@ -187,6 +188,7 @@ describe("a bridge's creation interrupted midway", () => {
 		const refused = await askToCreate(SECOND);
 		expect(refused.status).toBe(502);
 		const creatingId = (refused.body as { bridge: Bridge }).bridge.id;
+		secondBridgeId = creatingId;
 		const starts = platform.findBridgeStarts(runningId).length;
 
 		await platform.restart();
@@ -204,11 +206,26 @@ describe("a bridge's creation interrupted midway", () => {
 			running: false
 		});
 		expect(platform.findBridgeStarts(creatingId)).toHaveLength(0);
+	}, 300_000);
 
-		const resumed = await askToCreate(SECOND);
+	it('keeps the request of the creation that runs, and not that of a creation asked meanwhile, which answers once the first ended', async () => {
+		if (secondBridgeId === null) throw new Error('The creation was not interrupted');
+		const bridgeId = secondBridgeId;
 
-		expect(resumed.status).toBe(201);
-		expect(await fetchBridge(creatingId)).toMatchObject({ state: 'running', failedStep: null });
-		expect(platform.findBridgeStarts(creatingId)).toHaveLength(1);
+		const resumed = askToCreate(SECOND);
+		await waitUntil(
+			async () => platform.findBridgeStarts(bridgeId).length > 0,
+			'the resumed creation to start its bridge'
+		);
+		const meanwhile = await askToCreate(SECOND, 'https://other-chat.example.org');
+
+		expect((await resumed).status).toBe(201);
+		expect(meanwhile.status).toBe(409);
+		expect(await fetchBridge(bridgeId)).toMatchObject({
+			state: 'running',
+			failedStep: null,
+			twakeChatUrl: TWAKE_CHAT_URL
+		});
+		expect(platform.findBridgeStarts(bridgeId)).toHaveLength(1);
 	}, 300_000);
 });
