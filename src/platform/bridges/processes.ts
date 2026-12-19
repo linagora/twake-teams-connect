@@ -1,15 +1,15 @@
 import { spawn, type ChildProcess } from 'node:child_process';
-import { once } from 'node:events';
 import { writeSync } from 'node:fs';
-import { createServer, type Server } from 'node:net';
 import { createInterface } from 'node:readline';
 import { setTimeout as sleep } from 'node:timers/promises';
 
 import { summarizeError } from '../../infra/errors.js';
+import { PORT_IN_USE_EXIT_CODE } from '../../infra/exit-codes.js';
 import type { Logger } from '../../infra/logger.js';
 import { computeBackoffMs } from '../../infra/worker.js';
 import type { PlatformMetrics } from '../metrics.js';
 import { makeBridgeLocks } from './locks.js';
+import { makeBridgePortPool, type BridgePorts, type PortRange } from './ports.js';
 
 const READINESS_POLL_MS = 500;
 const READINESS_REQUEST_TIMEOUT_MS = 3_000;
@@ -25,13 +25,10 @@ const LONGEST_RESTART_PAUSE_MS = 300_000;
 const STEADY_RUN_MS = 600_000;
 // A bridge whose process exited this many times in a row keeps exiting.
 const FAILING_EXITS = 2;
-
-// The ports a bridge listens on, on loopback: only the platform reaches it.
-export interface BridgePorts {
-	readonly http: number;
-	readonly metrics: number;
-	readonly simulator: number;
-}
+// A process that found one of its ports in use starts again at once on other ports, this many times
+// in a row at most, without counting among its bridge's exits in a row; then it starts again as
+// after any other exit.
+const PORT_IN_USE_RESTARTS = 5;
 
 export type Readiness = 'ready' | 'exited' | 'timeout';
 
@@ -67,12 +64,15 @@ export interface BridgeProcessesDeps {
 	readonly command: readonly string[];
 	readonly logger: Logger;
 	readonly metrics: PlatformMetrics;
+	readonly portRange: PortRange;
 }
 
 // A process the platform started, which it can end alone, its bridge left to start again.
 interface StartedProcess extends Omit<BridgeProcess, 'stop'> {
 	readonly startedAt: number;
 	readonly end: Promise<void>;
+	// Whether it exited because one of its ports was in use when it listened.
+	hasExitedForPortInUse(): boolean;
 	terminate(): Promise<void>;
 }
 
@@ -85,6 +85,8 @@ interface Supervision {
 	readonly settings: BridgeSettingsFor;
 	process: SupervisedProcess | null;
 	exitsInRow: number;
+	// The restarts in a row of processes that found a port in use.
+	portInUseRestarts: number;
 	restartTimer: NodeJS.Timeout | null;
 	stopped: boolean;
 }
@@ -102,6 +104,7 @@ export function makeBridgeProcesses(deps: BridgeProcessesDeps): BridgeProcesses 
 	// The starts and stops of a bridge run one at a time: two starts at once would each stop the
 	// same process, and the platform would lose one of the two they spawn.
 	const locks = makeBridgeLocks();
+	const portPool = makeBridgePortPool(deps.portRange);
 	let stopping = false;
 
 	const stopSupervision = async (supervision: Supervision): Promise<void> => {
@@ -112,28 +115,62 @@ export function makeBridgeProcesses(deps: BridgeProcessesDeps): BridgeProcesses 
 	};
 	const stopSupervisionInTurn = (supervision: Supervision): Promise<void> =>
 		locks.run(supervision.bridgeId, () => stopSupervision(supervision));
+	// The process the supervisor started after this one, or null when none came before the deadline
+	// or the bridge stopped.
+	const waitForNextProcess = async (
+		supervision: Supervision,
+		previous: SupervisedProcess,
+		deadline: number
+	): Promise<SupervisedProcess | null> => {
+		while (Date.now() < deadline && !stopping && !supervision.stopped) {
+			const current = supervision.process;
+			if (current !== null && current !== previous) return current;
+			await sleep(READINESS_POLL_MS);
+		}
+		return null;
+	};
 	const spawnProcess = async (supervision: Supervision): Promise<SupervisedProcess> => {
 		const { bridgeId } = supervision;
-		const ports = await findFreePorts();
 		// A process spawned once the platform began to stop would outlive it.
 		if (stopping) throw new PlatformStoppingError();
 		const [executable, ...args] = deps.command;
 		if (executable === undefined) throw new Error('No command runs a bridge');
-		const child = spawn(executable, args, {
-			env: { PATH: process.env['PATH'] ?? '', ...supervision.settings(ports) },
-			stdio: ['ignore', 'pipe', 'pipe']
+		const assigned = portPool.take();
+		if (assigned === null) throw new Error('The range of the bridges’ ports has no three left');
+		let child: ChildProcess;
+		try {
+			child = spawn(executable, args, {
+				env: { PATH: process.env['PATH'] ?? '', ...supervision.settings(assigned) },
+				stdio: ['ignore', 'pipe', 'pipe']
+			});
+		} catch (error: unknown) {
+			portPool.release(assigned);
+			throw error;
+		}
+		const spawned = makeStartedProcess(bridgeId, child, assigned, deps.logger, () => {
+			portPool.release(assigned);
 		});
 		const started: SupervisedProcess = {
-			...makeStartedProcess(bridgeId, child, ports, deps.logger),
-			stop: () => stopSupervisionInTurn(supervision)
+			...spawned,
+			stop: () => stopSupervisionInTurn(supervision),
+			// A wait for a process that found a port in use goes on with the process the supervisor
+			// starts at once on other ports, so that a creation or a change does not fail for it.
+			waitUntilReady: async (timeoutMs) => {
+				const deadline = Date.now() + timeoutMs;
+				const readiness = await spawned.waitUntilReady(timeoutMs);
+				if (readiness !== 'exited' || !spawned.hasExitedForPortInUse()) return readiness;
+				const next = await waitForNextProcess(supervision, started, deadline);
+				return next === null ? 'exited' : next.waitUntilReady(Math.max(0, deadline - Date.now()));
+			}
 		};
 		supervision.process = started;
 		deps.logger.info(
 			{
 				bridge: bridgeId,
 				pid: child.pid ?? null,
-				httpPort: ports.http,
-				simulatorPort: ports.simulator
+				httpPort: assigned.http,
+				metricsPort: assigned.metrics,
+				simulatorPort: assigned.simulator
 			},
 			'bridge process started'
 		);
@@ -183,6 +220,16 @@ export function makeBridgeProcesses(deps: BridgeProcessesDeps): BridgeProcesses 
 	): Promise<void> => {
 		await started.end;
 		if (stopping || supervision.stopped) return;
+		if (started.hasExitedForPortInUse() && supervision.portInUseRestarts < PORT_IN_USE_RESTARTS) {
+			supervision.portInUseRestarts += 1;
+			deps.logger.warn(
+				{ bridge: supervision.bridgeId, portInUseRestarts: supervision.portInUseRestarts },
+				'bridge process found a port in use, starting again on other ports'
+			);
+			await restart(supervision);
+			return;
+		}
+		supervision.portInUseRestarts = 0;
 		supervision.exitsInRow = hasRunSteadily(started) ? 1 : supervision.exitsInRow + 1;
 		scheduleRestart(supervision);
 	};
@@ -197,6 +244,7 @@ export function makeBridgeProcesses(deps: BridgeProcessesDeps): BridgeProcesses 
 					settings,
 					process: null,
 					exitsInRow: 0,
+					portInUseRestarts: 0,
 					restartTimer: null,
 					stopped: false
 				};
@@ -225,18 +273,25 @@ function hasRunSteadily(started: StartedProcess): boolean {
 	return Date.now() - started.startedAt >= STEADY_RUN_MS;
 }
 
+// onEnded runs once the process ended, before anything that waits for its end.
 function makeStartedProcess(
 	bridgeId: string,
 	child: ChildProcess,
 	ports: BridgePorts,
-	logger: Logger
+	logger: Logger,
+	onEnded: () => void
 ): StartedProcess {
 	forwardOutput(bridgeId, child, logger);
 	const startedAt = Date.now();
 	let ended = false;
+	let exitCode: number | null = null;
+	child.once('exit', (code) => {
+		exitCode = code;
+	});
 	const markEnded = async (): Promise<void> => {
 		await waitForEnd(bridgeId, child, logger);
 		ended = true;
+		onEnded();
 	};
 	const end = markEnded();
 	const isRunning = (): boolean => !ended;
@@ -245,6 +300,7 @@ function makeStartedProcess(
 		startedAt,
 		end,
 		isRunning,
+		hasExitedForPortInUse: () => exitCode === PORT_IN_USE_EXIT_CODE,
 		waitUntilReady: async (timeoutMs) => {
 			const deadline = Date.now() + timeoutMs;
 			while (Date.now() < deadline) {
@@ -338,34 +394,5 @@ async function isReady(httpPort: number): Promise<boolean> {
 		return answer.ok;
 	} catch {
 		return false;
-	}
-}
-
-// Three free ports, held open together until all three are known, so that they differ.
-async function findFreePorts(): Promise<BridgePorts> {
-	const servers: Server[] = [];
-	try {
-		const ports: number[] = [];
-		for (let index = 0; index < 3; index += 1) {
-			const server = createServer();
-			servers.push(server);
-			server.listen(0, '127.0.0.1');
-			await once(server, 'listening');
-			const address = server.address();
-			if (address === null || typeof address === 'string') throw new Error('No port was assigned');
-			ports.push(address.port);
-		}
-		const [http, metrics, simulator] = ports;
-		if (http === undefined || metrics === undefined || simulator === undefined) {
-			throw new Error('No port was assigned');
-		}
-		return { http, metrics, simulator };
-	} finally {
-		await Promise.all(
-			servers.map(async (server) => {
-				server.close();
-				await once(server, 'close');
-			})
-		);
 	}
 }

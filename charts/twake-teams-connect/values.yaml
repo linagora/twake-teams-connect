@@ -159,6 +159,10 @@ platform:
     # Defaults to 3600: how often the platform copies each bridge's link periods, which the
     # statements read.
     platformLinkPeriodsCopySeconds: ''
+    # Default to 30000 and 32767: the range of the bridges' ports, below the ports Linux gives
+    # outgoing connections, and holding neither of the platform's own.
+    platformBridgePortsFrom: ''
+    platformBridgePortsTo: ''
     # Required: the namespace of the organizations' Synapses, where the platform writes each
     # bridge's registrations and the organization's twake-chat values.
     organizationsNamespace: ''

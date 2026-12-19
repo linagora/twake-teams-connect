@@ -8,6 +8,7 @@ import { registerTransactionRoutes } from './homeserver/transactions.js';
 import { makeSecretBox } from './infra/crypto.js';
 import { connectDatabase, migrateUnderLock, type MigrationHistory } from './infra/db.js';
 import { summarizeError } from './infra/errors.js';
+import { isPortInUse, PORT_IN_USE_EXIT_CODE } from './infra/exit-codes.js';
 import { makeHttpServer, makeReadinessCheck } from './infra/http.js';
 import { installShutdown, type ShutdownStep } from './infra/lifecycle.js';
 import { BRIDGE_SERVICE_NAME, makeLogger, type Logger } from './infra/logger.js';
@@ -393,7 +394,7 @@ if (loaded.ok) {
 		logger.fatal({ error: summarizeError(error) }, 'bridge failed to start');
 		Sentry.captureException(error);
 		await Sentry.close(SENTRY_FLUSH_TIMEOUT_MS);
-		process.exit(1);
+		process.exit(isPortInUse(error) ? PORT_IN_USE_EXIT_CODE : 1);
 	}
 } else {
 	makeLogger(BRIDGE_SERVICE_NAME, 'info').fatal(

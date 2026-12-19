@@ -8,7 +8,7 @@ import {
 	startPlatformOrganization,
 	type PlatformOrganization
 } from './harness/platform-bridge.js';
-import { startPlatform, type RunningPlatform } from './harness/platform.js';
+import { PLATFORM_BRIDGE_PORTS, startPlatform, type RunningPlatform } from './harness/platform.js';
 import { joinPortalRoom, waitForContents } from './harness/portal-rooms.js';
 import type { LinkedGuest } from './harness/subscriptions.js';
 import { startOrganizationSynapse, type OrganizationSynapse } from './harness/synapse.js';
@@ -85,6 +85,20 @@ describe("the platform's supervision of its bridges", () => {
 		await workplace?.close();
 		for (const synapse of synapses) await synapse.remove();
 		expect(failures).toEqual([]);
+	});
+
+	it('gives its two running bridges ports of its range, none of them the same', () => {
+		const ports = [east, west].flatMap(({ bridge }) => {
+			const start = platform.findBridgeStarts(bridge.id).at(-1);
+			return start === undefined ? [] : [start.httpPort, start.metricsPort, start.simulatorPort];
+		});
+
+		expect(ports).toHaveLength(6);
+		expect(new Set(ports).size).toBe(6);
+		for (const port of ports) {
+			expect(port).toBeGreaterThanOrEqual(PLATFORM_BRIDGE_PORTS.from);
+			expect(port).toBeLessThanOrEqual(PLATFORM_BRIDGE_PORTS.to);
+		}
 	});
 
 	it("counts each bridge's links, and serves each bridge's metrics and its own on the internal listener alone", async () => {

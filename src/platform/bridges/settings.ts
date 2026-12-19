@@ -1,6 +1,6 @@
 import { makeRedirectUri } from '../../modules/link/sign-in.js';
 import type { PlatformConfig } from '../config.js';
-import type { BridgePorts } from './processes.js';
+import type { BridgePorts } from './ports.js';
 import { APPSERVICE_ID, BOT_LOCALPART, GHOST_LOCALPART_PREFIX } from './registrations.js';
 import type { BridgeSecrets } from './secrets.js';
 import { makeStatePrefix } from './sign-ins.js';

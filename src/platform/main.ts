@@ -35,7 +35,12 @@ async function start(config: PlatformConfig, logger: Logger): Promise<void> {
 	const database = connectDatabase(config.databaseUrl);
 	await migrateUnderLock(database, MIGRATION_HISTORY);
 	const metrics = makePlatformMetrics();
-	const processes = makeBridgeProcesses({ command: config.bridgeCommand, logger, metrics });
+	const processes = makeBridgeProcesses({
+		command: config.bridgeCommand,
+		logger,
+		metrics,
+		portRange: config.bridgePorts
+	});
 	registerReadGauge(metrics.registry, {
 		name: 'teams_connect_platform_bridges',
 		help: 'Bridges, by state (creating, running, failing, deleting, deleted), read at each scrape',

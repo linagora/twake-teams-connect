@@ -365,6 +365,10 @@ expect 'platform unset copy interval' "$(platform_env_value PLATFORM_LINK_PERIOD
 expect 'platform copy interval' \
 	"$(platform_env_value PLATFORM_LINK_PERIODS_COPY_SECONDS \
 		--set platform.config.platformLinkPeriodsCopySeconds=1800)" '"1800"'
+expect 'platform unset bridge ports' "$(platform_env_value PLATFORM_BRIDGE_PORTS_FROM)" ''
+expect 'platform bridge ports' \
+	"$(platform_env_value PLATFORM_BRIDGE_PORTS_TO \
+		--set platform.config.platformBridgePortsTo=31999)" '"31999"'
 platform_service_manifest=$(render "${platform[@]}" "${platform_secret[@]}" \
 	--show-only templates/platform/service.yaml)
 expect 'platform Service ports' \
