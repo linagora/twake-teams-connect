@@ -95,6 +95,8 @@ export interface BridgeEnd {
 export interface PlatformOptions {
 	// More BRIDGE_ settings, which every bridge of the platform gets.
 	readonly bridgeSettings?: ServiceEnv;
+	// More settings of the platform's own, or others in place of the harness's.
+	readonly settings?: ServiceEnv;
 }
 
 export async function startPlatform(
@@ -134,7 +136,8 @@ export async function startPlatform(
 		BRIDGE_MICROSOFT_CLIENT_ID: randomUUID(),
 		BRIDGE_MICROSOFT_CLIENT_SECRET: logGuard.addCanary(makeToken()),
 		BRIDGE_LOG_LEVEL: 'debug',
-		...options.bridgeSettings
+		...options.bridgeSettings,
+		...options.settings
 	};
 	logGuard.addCanary(workplace.serviceAccountToken);
 	const processes: ServiceProcess[] = [];

@@ -10,6 +10,7 @@ import { makeLogger, PLATFORM_SERVICE_NAME, type Logger } from '../infra/logger.
 import { registerMetricsRoute, registerReadGauge } from '../infra/metrics.js';
 import { registerAdminApi } from './api.js';
 import { startBridge, type BridgeRunnerDeps } from './bridges/creation.js';
+import { makeLinkPeriodsCopy } from './bridges/link-periods.js';
 import { makeBridgeLocks } from './bridges/locks.js';
 import { makeBridgeProcesses } from './bridges/processes.js';
 import { computeBridgeState, computeBridgeStateCounts } from './bridges/states.js';
@@ -63,6 +64,8 @@ async function start(config: PlatformConfig, logger: Logger): Promise<void> {
 		logger
 	};
 
+	const linkPeriodsCopy = makeLinkPeriodsCopy(deps);
+
 	let shuttingDown = false;
 	const internal = makeHttpServer({
 		isLive: () => true,
@@ -94,6 +97,8 @@ async function start(config: PlatformConfig, logger: Logger): Promise<void> {
 				logger.error({ bridge: id, error: summarizeError(error) }, 'bridge failed to start');
 			});
 	}
+	// It reads the bridges' databases, whether their processes run yet or not.
+	linkPeriodsCopy.start();
 
 	installShutdown({
 		service: 'platform',
@@ -103,6 +108,7 @@ async function start(config: PlatformConfig, logger: Logger): Promise<void> {
 			shuttingDown = true;
 		},
 		steps: [
+			{ name: 'workers', run: () => linkPeriodsCopy.stop() },
 			{ name: 'bridges', run: () => processes.stopAll() },
 			{
 				name: 'http',

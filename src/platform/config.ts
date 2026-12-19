@@ -49,6 +49,8 @@ const platformSchema = z
 		PLATFORM_INTERNAL_URL: setting(httpUrl),
 		PLATFORM_BRIDGE_COMMAND: setting(jsonSetting(z.array(z.string().min(1)).min(1)).optional()),
 		PLATFORM_BRIDGE_READY_TIMEOUT_SECONDS: setting(z.coerce.number().int().min(1).default(600)),
+		// How often the platform copies each running bridge's link periods, which the statements read.
+		PLATFORM_LINK_PERIODS_COPY_SECONDS: setting(z.coerce.number().int().min(1).default(3_600)),
 		// The Postgres role that creates each bridge's database and role.
 		PLATFORM_DATABASE_ADMIN_URL: setting(postgresUrl),
 		// The namespace of the organizations' Synapses, where their registrations go.
@@ -97,6 +99,7 @@ export interface PlatformConfig {
 	readonly internalUrl: string;
 	readonly bridgeCommand: readonly string[];
 	readonly bridgeReadyTimeoutMs: number;
+	readonly linkPeriodsCopyMs: number;
 	readonly databaseAdminUrl: string;
 	readonly kubernetes: Kubernetes;
 	readonly controlPlane: ControlPlane;
@@ -123,6 +126,7 @@ export function loadPlatformConfig(env: NodeJS.ProcessEnv): SettingsResult<Platf
 			internalUrl: values.PLATFORM_INTERNAL_URL,
 			bridgeCommand: values.PLATFORM_BRIDGE_COMMAND ?? DEFAULT_BRIDGE_COMMAND,
 			bridgeReadyTimeoutMs: values.PLATFORM_BRIDGE_READY_TIMEOUT_SECONDS * 1_000,
+			linkPeriodsCopyMs: values.PLATFORM_LINK_PERIODS_COPY_SECONDS * 1_000,
 			databaseAdminUrl: values.PLATFORM_DATABASE_ADMIN_URL,
 			kubernetes: {
 				apiUrl: values.KUBERNETES_API_URL,

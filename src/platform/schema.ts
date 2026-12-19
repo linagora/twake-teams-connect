@@ -1,5 +1,13 @@
 import { sql } from 'drizzle-orm';
-import { jsonb, pgSchema, text, timestamp, uniqueIndex } from 'drizzle-orm/pg-core';
+import {
+	jsonb,
+	pgSchema,
+	primaryKey,
+	text,
+	timestamp,
+	uniqueIndex,
+	uuid
+} from 'drizzle-orm/pg-core';
 
 // The platform's tables live in a Postgres schema of their own, as the notification service's do.
 export const platform = pgSchema('platform');
@@ -35,4 +43,19 @@ export const bridges = platform.table(
 			.on(table.organizationId)
 			.where(sql`state <> 'deleted'`)
 	]
+);
+
+// A copy of each bridge's link periods, which the statements read, and which stays once the
+// bridge's own database is gone: a period copied again takes its end.
+export const linkPeriods = platform.table(
+	'link_periods',
+	{
+		bridgeId: text('bridge_id').notNull(),
+		periodId: uuid('period_id').notNull(),
+		matrixUserId: text('matrix_user_id').notNull(),
+		tenantId: uuid('tenant_id').notNull(),
+		startedAt: timestamp('started_at', { withTimezone: true }).notNull(),
+		endedAt: timestamp('ended_at', { withTimezone: true })
+	},
+	(table) => [primaryKey({ columns: [table.bridgeId, table.periodId] })]
 );
