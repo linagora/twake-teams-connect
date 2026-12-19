@@ -7,7 +7,7 @@ import {
 	relinkFromNotice,
 	waitForBotMessage
 } from './harness/linking.js';
-import { startChat } from './harness/portal-rooms.js';
+import { addTeamsUser, linkGuestWithSubscription } from './harness/portal-rooms.js';
 import { fetchLinkPeriods } from './harness/postgres.js';
 import { useStack } from './harness/stack.js';
 
@@ -20,14 +20,19 @@ describe("a link's period, which the platform's statements read", () => {
 
 	it('opens when the link is made, goes on through a break and a relink, and closes when the link ends', async () => {
 		const before = new Date();
-		const { guest, teamsUser, chat } = await startChat(stack(), 'lena', 'Marc');
+		const guest = await linkGuestWithSubscription(stack(), 'lena');
 		const matrixUserId = guest.user.entry.matrixUserId;
 		const [opened, ...others] = await fetchLinkPeriods(stack().databaseUrl, matrixUserId);
 		expect(others).toEqual([]);
 		expect(opened).toMatchObject({ tenantId: stack().teams.partner.id, endedAt: null });
 		expect(opened?.startedAt.getTime()).toBeGreaterThanOrEqual(before.getTime() - 1_000);
 
+		// Revoked before the chat comes, as in broken-link.test.ts: the inbox pass that reads the
+		// chat's creation keeps the link's access token for the rest of the pass, and would read the
+		// chat's next message with it.
 		await stack().simulator.revokeRefreshTokens(guest.teamsUserId);
+		const teamsUser = await addTeamsUser(stack(), 'Marc');
+		const chat = await stack().simulator.createChat('oneOnOne', [teamsUser.id, guest.teamsUserId]);
 		await stack().simulator.postMessage(chat.id, teamsUser.id, '<p>meanwhile</p>');
 		const notice = await waitForBotMessage(stack(), guest.user, guest.roomId, LINK_BROKEN_NOTICE);
 		const broken = await fetchLinkPeriods(stack().databaseUrl, matrixUserId);
