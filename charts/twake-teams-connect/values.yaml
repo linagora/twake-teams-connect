@@ -163,6 +163,9 @@ platform:
     # outgoing connections, and holding neither of the platform's own.
     platformBridgePortsFrom: ''
     platformBridgePortsTo: ''
+    # Defaults to 1200: how long a forced update of an organization may take, to the end of the
+    # control plane's check of it.
+    platformControlPlaneUpdateTimeoutSeconds: ''
     # Required: the namespace of the organizations' Synapses, where the platform writes each
     # bridge's registrations and the organization's twake-chat values.
     organizationsNamespace: ''

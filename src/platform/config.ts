@@ -55,6 +55,11 @@ const platformSchema = z
 		// none takes a bridge's port (#272).
 		PLATFORM_BRIDGE_PORTS_FROM: setting(port.default(30_000)),
 		PLATFORM_BRIDGE_PORTS_TO: setting(port.default(32_767)),
+		// How long a forced update of an organization may take, from its request to the end of the
+		// control plane's check of it, which waits up to ten minutes for the organization's releases.
+		PLATFORM_CONTROL_PLANE_UPDATE_TIMEOUT_SECONDS: setting(
+			z.coerce.number().int().min(1).default(1_200)
+		),
 		// How often the platform copies each running bridge's link periods, which the statements read.
 		PLATFORM_LINK_PERIODS_COPY_SECONDS: setting(z.coerce.number().int().min(1).default(3_600)),
 		// The Postgres role that creates each bridge's database and role.
@@ -117,6 +122,7 @@ export interface PlatformConfig {
 	readonly bridgeCommand: readonly string[];
 	readonly bridgeReadyTimeoutMs: number;
 	readonly bridgePorts: PortRange;
+	readonly controlPlaneUpdateTimeoutMs: number;
 	readonly linkPeriodsCopyMs: number;
 	readonly databaseAdminUrl: string;
 	readonly kubernetes: Kubernetes;
@@ -145,6 +151,7 @@ export function loadPlatformConfig(env: NodeJS.ProcessEnv): SettingsResult<Platf
 			bridgeCommand: values.PLATFORM_BRIDGE_COMMAND ?? DEFAULT_BRIDGE_COMMAND,
 			bridgeReadyTimeoutMs: values.PLATFORM_BRIDGE_READY_TIMEOUT_SECONDS * 1_000,
 			bridgePorts: { from: values.PLATFORM_BRIDGE_PORTS_FROM, to: values.PLATFORM_BRIDGE_PORTS_TO },
+			controlPlaneUpdateTimeoutMs: values.PLATFORM_CONTROL_PLANE_UPDATE_TIMEOUT_SECONDS * 1_000,
 			linkPeriodsCopyMs: values.PLATFORM_LINK_PERIODS_COPY_SECONDS * 1_000,
 			databaseAdminUrl: values.PLATFORM_DATABASE_ADMIN_URL,
 			kubernetes: {

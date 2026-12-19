@@ -1,6 +1,7 @@
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { fastify } from 'fastify';
 import { parse } from 'yaml';
 
@@ -11,7 +12,10 @@ import { LISTEN_HOST_FOR_CONTAINERS, type OrganizationSynapse } from './synapse.
 // the organizations' namespace, and the chat control plane, whose forced update renders an
 // organization's Synapse with the application services its values name (docs/deploy.md). The
 // fake answers the update at once, as the control plane does with 202, and starts the
-// organization's Synapse again with those registrations afterwards.
+// organization's Synapse again with those registrations afterwards. Its status shows the
+// deployment before the update until it takes the update, then updating with the update's
+// deployment time, verifying once Synapse answers, and succeeded; while it is not succeeded, a
+// forced update answers 409, as the control plane does (5.3.24's source, read 2026-12-19).
 export interface FakeWorkplace {
 	readonly kubernetesUrl: string;
 	readonly tokenFile: string;
@@ -27,7 +31,46 @@ export interface FakeWorkplace {
 	// The next forced update answers 503, as a control plane that cannot render then would, and
 	// renders nothing.
 	refuseNextUpdate(): void;
+	// The check of the next forced update fails after its render: the fake renders the
+	// organization's Synapse again with the registrations of its last update that passed, and its
+	// status says failed, as the control plane's rollback does.
+	failNextCheck(): void;
+	// The next forced update answers 409, as when another operation began just before it.
+	answerNextUpdateBusy(): void;
+	// The organization's status says verifying, as while the control plane checks an operation
+	// someone else began, until the returned function ends it with a deployment of its own: a forced
+	// update meanwhile answers 409.
+	holdAnotherOperation(organizationId: string): () => void;
+	// The organization's deployment succeeded again, as after the deployment team's fix, with the
+	// registrations of its last update that passed.
+	recoverDeployment(organizationId: string): void;
+	// The forced updates that answered 409, and the status reads while another operation ran.
+	readonly busyAnswers: number;
+	readonly busyStatusReads: number;
 	close(): Promise<void>;
+}
+
+interface FakeDeploymentStatus {
+	readonly status: 'succeeded' | 'updating' | 'verifying' | 'failed';
+	readonly currentStep: string;
+	readonly deployedAt: string;
+}
+
+// The control plane takes a forced update from a queue a moment after it answered 202: until
+// then, its status still shows the deployment before the update.
+const PICKUP_MS = 300;
+
+function makeStatus(
+	status: FakeDeploymentStatus['status'],
+	deployedAt: string
+): FakeDeploymentStatus {
+	const steps = {
+		succeeded: 'record-new-version',
+		updating: 'deploy-twake-chat',
+		verifying: 'verify-upgrade',
+		failed: 'verify-upgrade'
+	} as const;
+	return { status, currentStep: steps[status], deployedAt };
 }
 
 export interface ForcedUpdate {
@@ -62,8 +105,20 @@ export async function startFakeWorkplace(
 	const secrets = new Map<string, StoredSecret>();
 	const updates: ForcedUpdate[] = [];
 	const renders = new Map<string, Promise<void>>();
+	const statuses = new Map<string, FakeDeploymentStatus>();
+	// The registrations each organization's last update that passed its check rendered.
+	const passedRegistrations = new Map<string, ReadonlyMap<string, string>>();
 	let refusesUpdate = false;
+	const updateControls = {
+		failsNextCheck: false,
+		busyNextUpdate: false,
+		busyAnswers: 0,
+		busyStatusReads: 0
+	};
 	let version = 0;
+	const startedAt = new Date().toISOString();
+	const readStatus = (organizationId: string): FakeDeploymentStatus =>
+		statuses.get(organizationId) ?? makeStatus('succeeded', startedAt);
 	const store = (
 		name: string,
 		labels: Record<string, string>,
@@ -87,8 +142,12 @@ export async function startFakeWorkplace(
 		data: encode(secret.data)
 	});
 
-	// The registrations an organization's values name, in their order, from the Secrets they name.
-	const render = async (organizationId: string, synapse: OrganizationSynapse): Promise<void> => {
+	// The registrations an organization's values name, in their order, from the Secrets they name,
+	// which it loads.
+	const render = async (
+		organizationId: string,
+		synapse: OrganizationSynapse
+	): Promise<ReadonlyMap<string, string>> => {
 		const values = secrets.get(`twake-chat-values-${organizationId}`)?.data['values.yaml'] ?? '';
 		const parsed = parse(values, { version: '1.1' }) as {
 			synapse?: { extraAppServices?: unknown };
@@ -103,6 +162,7 @@ export async function startFakeWorkplace(
 			if (registration !== undefined) registrations.set(entry.name, registration);
 		}
 		await synapse.loadRegistrations(registrations);
+		return registrations;
 	};
 
 	const app = fastify({ logger: false });
@@ -182,6 +242,14 @@ export async function startFakeWorkplace(
 				refusesUpdate = false;
 				return reply.code(503).send({ error: 'Unavailable' });
 			}
+			const current = readStatus(organizationId);
+			if (current.status !== 'succeeded' || updateControls.busyNextUpdate) {
+				updateControls.busyNextUpdate = false;
+				updateControls.busyAnswers += 1;
+				return reply.code(409).send({
+					error: `Deployment for ${organizationId} must be in succeeded state to update its chart (current: ${current.status})`
+				});
+			}
 			updates.push({
 				organizationId,
 				app: request.body.app,
@@ -189,14 +257,41 @@ export async function startFakeWorkplace(
 				force: request.body.force,
 				actor: decodeURIComponent(actor)
 			});
+			const fails = updateControls.failsNextCheck;
+			updateControls.failsNextCheck = false;
 			// The renders of an organization run one after the other, after the answer.
 			const previous = renders.get(organizationId) ?? null;
 			const renderAfter = async (): Promise<void> => {
 				await previous;
-				await render(organizationId, organization.synapse);
+				await sleep(PICKUP_MS);
+				const deployedAt = new Date().toISOString();
+				statuses.set(organizationId, makeStatus('updating', deployedAt));
+				const rendered = await render(organizationId, organization.synapse);
+				statuses.set(organizationId, makeStatus('verifying', deployedAt));
+				if (fails) {
+					await organization.synapse.loadRegistrations(
+						passedRegistrations.get(organizationId) ?? new Map<string, string>()
+					);
+					statuses.set(organizationId, makeStatus('failed', deployedAt));
+					return;
+				}
+				passedRegistrations.set(organizationId, rendered);
+				statuses.set(organizationId, makeStatus('succeeded', deployedAt));
 			};
 			renders.set(organizationId, renderAfter());
 			return reply.code(202).send({ success: true, organizationId });
+		}
+	);
+	app.get<{ Params: { organizationId: string } }>(
+		'/api/v1/deployments/deployment/:organizationId/status',
+		async (request, reply) => {
+			const { organizationId } = request.params;
+			if (!organizations.has(organizationId)) {
+				return reply.code(404).send({ error: 'Deployment not found' });
+			}
+			const status = readStatus(organizationId);
+			if (status.status !== 'succeeded') updateControls.busyStatusReads += 1;
+			return reply.send({ organizationId, chat: status });
 		}
 	);
 
@@ -216,6 +311,27 @@ export async function startFakeWorkplace(
 		readSecret: (name) => secrets.get(name)?.data ?? null,
 		writeSecret: (name, data) => {
 			store(name, {}, { ...data });
+		},
+		failNextCheck: () => {
+			updateControls.failsNextCheck = true;
+		},
+		answerNextUpdateBusy: () => {
+			updateControls.busyNextUpdate = true;
+		},
+		holdAnotherOperation: (organizationId) => {
+			statuses.set(organizationId, makeStatus('verifying', readStatus(organizationId).deployedAt));
+			return () => {
+				statuses.set(organizationId, makeStatus('succeeded', new Date().toISOString()));
+			};
+		},
+		recoverDeployment: (organizationId) => {
+			statuses.set(organizationId, makeStatus('succeeded', readStatus(organizationId).deployedAt));
+		},
+		get busyAnswers() {
+			return updateControls.busyAnswers;
+		},
+		get busyStatusReads() {
+			return updateControls.busyStatusReads;
 		},
 		refuseNextUpdate: () => {
 			refusesUpdate = true;

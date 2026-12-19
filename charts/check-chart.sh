@@ -369,6 +369,11 @@ expect 'platform unset bridge ports' "$(platform_env_value PLATFORM_BRIDGE_PORTS
 expect 'platform bridge ports' \
 	"$(platform_env_value PLATFORM_BRIDGE_PORTS_TO \
 		--set platform.config.platformBridgePortsTo=31999)" '"31999"'
+expect 'platform unset update timeout' \
+	"$(platform_env_value PLATFORM_CONTROL_PLANE_UPDATE_TIMEOUT_SECONDS)" ''
+expect 'platform update timeout' \
+	"$(platform_env_value PLATFORM_CONTROL_PLANE_UPDATE_TIMEOUT_SECONDS \
+		--set platform.config.platformControlPlaneUpdateTimeoutSeconds=1800)" '"1800"'
 platform_service_manifest=$(render "${platform[@]}" "${platform_secret[@]}" \
 	--show-only templates/platform/service.yaml)
 expect 'platform Service ports' \

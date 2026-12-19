@@ -4,6 +4,7 @@ import type { SecretBox } from '../../infra/crypto.js';
 import type { Logger } from '../../infra/logger.js';
 import type { PlatformConfig } from '../config.js';
 import { ControlPlaneError } from '../organizations/control-plane.js';
+import { ForcedUpdateError } from '../organizations/forced-update.js';
 import { KubernetesError } from '../organizations/kubernetes.js';
 import {
 	OrganizationRegistrationError,
@@ -177,12 +178,13 @@ export async function startBridge(
 }
 
 // What a failure says to the platform admin: the messages of the platform's own errors, which name
-// a call and a status, Postgres's code, or else the kind of error, never a message of another's,
-// which may carry a name or a value.
+// a call and a status, or the control plane's state and step, short names it bounds, Postgres's
+// code, or else the kind of error, never a message of another's, which may carry a name or a value.
 export function describeFailure(error: unknown): string {
 	if (
 		error instanceof KubernetesError ||
 		error instanceof ControlPlaneError ||
+		error instanceof ForcedUpdateError ||
 		error instanceof OrganizationRegistrationError ||
 		error instanceof BridgeNotReadyError ||
 		error instanceof BridgeNoticesPendingError
