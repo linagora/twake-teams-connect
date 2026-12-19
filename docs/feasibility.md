@@ -147,6 +147,7 @@
 | Abonnements : `POST`, `PATCH`, `DELETE` | 500 requêtes par 20 s | – | – |
 
 - Même page : « A sustained limit of approximately 83 percent of the listed value is also evaluated over a longer window ».
+- Même page, relue le 2026-12-19 dans sa version du 2026-11-19, pour les notifications d'activité du cas 2 (§4.15) : `POST /users/{user-id}/teamwork/sendActivityNotification`, 50 requêtes par seconde pour l'application, tous tenants confondus, et 5 dans un tenant, sans limite par utilisateur ; l'envoi groupé, `POST /teamwork/sendActivityNotificationToRecipients`, 20 et 2. « A request is throttled when it exceeds any limit that applies to it. »
 - [Throttling](https://learn.microsoft.com/en-us/graph/throttling) (2025-08-06) : « The failed response includes the Retry-After response header » ; sans cet en-tête, recul exponentiel.
 
 ### 4.11 Licences et coûts
@@ -237,6 +238,15 @@ Lu le 2026-11-14 ; détail et toutes les sources : [docs/research/2026-11-14-peo
 - **Personnes d'une même organisation** (lu le 2026-12-04) : « Only people from outside your organization can be invited as guests. » ([Guest access in Teams](https://learn.microsoft.com/en-us/microsoftteams/guest-access), 2026-08-07). Un compte invité ne relie donc pas un collaborateur, sans licence, à un collègue de sa propre organisation resté sur Teams. Une application Teams peut en revanche afficher une application web dans un onglet personnel et envoyer des notifications d'activité (même note, §2).
 
 Conséquence, par inférence : sans action du partenaire, l'après-licence relève de C. Le compte invité est la seule voie où le partenaire écrit à la personne elle-même dans un chat Teams sans qu'elle ait de licence ni de compte Microsoft personnel ; reste à savoir si Graph accepte un invité comme utilisateur délégué, ce que l'essai du §8.5 doit dire.
+
+### 4.15 Notifications d'activité (cas 2)
+
+D'après [Send activity feed notifications to users in Microsoft Teams](https://learn.microsoft.com/en-us/graph/teams-send-activityfeednotifications) (2026-11-26), lue le 2026-12-19 :
+
+- **Sur mobile** : « To show activity feed notifications on iOS and Android clients, the app must be included in the allow list. » et « Only third-party apps are supported. » La page ne dit ni ce qu'est cette liste de Microsoft ni comment une application y entre. Les essais ont pourtant vu Teams pour Android montrer les notifications d'activité d'une application personnalisée du tenant (§10).
+- **Le type `systemDefault`**, celui du service de notifications ([architecture](architecture.md), « The notification service ») : on ne peut pas « Rely on sending customizable notifications with the systemDefault activity type. Users can turn off all notifications from your app with a toggle in the Microsoft Teams client settings, which can hinder communication between your app and its users. » Et : « We still recommend templated notifications for recurring and large batches of notifications because they require activity templates in the manifest. »
+- **L'envoi groupé** : « notifications can be sent in bulk to up to 100 users at a time ».
+- Les limites de débit sont au §4.10.
 
 ## 5. Côté Twake Chat et Matrix
 
@@ -814,8 +824,9 @@ Consultées le 2026-11-13, sauf mention d'une lecture le 2026-11-14. Date de mis
 - [Change notifications with resource data](https://learn.microsoft.com/en-us/graph/change-notifications-with-resource-data) (2026-04-17)
 - [Webhook delivery](https://learn.microsoft.com/en-us/graph/change-notifications-delivery-webhooks) (2026-04-22)
 - [Lifecycle events](https://learn.microsoft.com/en-us/graph/change-notifications-lifecycle-events) (2026-04-07)
-- [Throttling limits](https://learn.microsoft.com/en-us/graph/throttling-limits) (2026-09-17)
+- [Throttling limits](https://learn.microsoft.com/en-us/graph/throttling-limits) (2026-09-17 ; relue le 2026-12-19 dans sa version du 2026-11-19)
 - [Throttling](https://learn.microsoft.com/en-us/graph/throttling) (2025-08-06)
+- [Send activity feed notifications to users in Microsoft Teams](https://learn.microsoft.com/en-us/graph/teams-send-activityfeednotifications) (2026-11-26, lue le 2026-12-19)
 - [Metered APIs](https://learn.microsoft.com/en-us/graph/metered-api-list) (2026-04-03)
 - [Permissions reference](https://learn.microsoft.com/en-us/graph/permissions-reference) (2026-11-07)
 - [Graph Explorer overview](https://learn.microsoft.com/en-us/graph/graph-explorer/graph-explorer-overview) (2025-08-06)
