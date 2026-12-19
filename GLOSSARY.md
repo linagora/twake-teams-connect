@@ -164,7 +164,7 @@ The Go, Conditional Go or No-Go that the production readiness review gives one s
 _Avoid_: decision, rating, score
 
 **Pilot**:
-The phase after the proof of concept in which a few of a sponsor's internal users chat through the bridge with one or two partner tenants, before the sponsor decides whether all of them do. French: pilote.
+The phase after the proof of concept in which a few of a sponsor's internal users chat through the bridge with one or two partner tenants, before the sponsor decides whether all of them do. In case 2, a few of the sponsor's Teams colleagues chat with internal users from the Twake Chat tab, before the sponsor decides whether all of them do. French: pilote.
 _Avoid_: trial, beta, rollout
 
 **Switchover**:
