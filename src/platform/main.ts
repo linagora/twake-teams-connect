@@ -64,7 +64,8 @@ async function start(config: PlatformConfig, logger: Logger): Promise<void> {
 		locks: makeBridgeLocks(),
 		registrar: makeOrganizationRegistrar({
 			secrets: makeSecretsApi(config.kubernetes),
-			controlPlane: makeControlPlaneApi(config.controlPlane)
+			controlPlane: makeControlPlaneApi(config.controlPlane),
+			updateTimeoutMs: config.controlPlaneUpdateTimeoutMs
 		}),
 		logger
 	};

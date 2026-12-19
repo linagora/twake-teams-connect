@@ -1,5 +1,6 @@
 import type { BridgeRegistrations } from '../bridges/registrations.js';
 import type { ControlPlaneApi } from './control-plane.js';
+import { forceUpdateToItsEnd } from './forced-update.js';
 import type { SecretData, SecretsApi } from './kubernetes.js';
 import { addAppServiceEntries, removeAppServiceEntries, type AppServiceEntry } from './values.js';
 
@@ -19,13 +20,14 @@ export interface OrganizationBridge {
 
 // Registers a bridge on its organization's Synapse through the chat control plane's current API:
 // its two registrations in Secrets of the organizations' namespace, which the organization's
-// twake-chat values name, then a forced update, which renders them (decisions, 2026-12-17).
+// twake-chat values name, then a forced update, which renders them (decisions, 2026-12-17),
+// followed to the end of the control plane's check of it (decisions, 2026-12-19, #278).
 export interface OrganizationRegistrar {
 	register(bridge: OrganizationBridge, registrations: BridgeRegistrations): Promise<void>;
 	// Takes the bridge's entries out of the organization's values, forces the update that renders
-	// them without it, then deletes its registrations' Secrets, which no render then mounts. A
-	// bridge whose entries and Secrets are all gone is no longer registered: nothing changes then.
-	// Each part can run again.
+	// them without it and follows it to its end, then deletes its registrations' Secrets, which no
+	// render then mounts. A bridge whose entries and Secrets are all gone is no longer registered:
+	// nothing changes then. Each part can run again.
 	unregister(bridge: OrganizationBridge): Promise<void>;
 	// Whether the control plane still deploys the organization's Twake Chat.
 	isDeployed(bridge: OrganizationBridge): Promise<boolean>;
@@ -41,9 +43,13 @@ export class OrganizationRegistrationError extends Error {
 export interface OrganizationRegistrarDeps {
 	readonly secrets: SecretsApi;
 	readonly controlPlane: ControlPlaneApi;
+	// How long a forced update may take, from its request to the end of the control plane's check.
+	readonly updateTimeoutMs: number;
 }
 
 export function makeOrganizationRegistrar(deps: OrganizationRegistrarDeps): OrganizationRegistrar {
+	const updateToItsEnd = (organizationId: string, chartVersion: string): Promise<void> =>
+		forceUpdateToItsEnd(deps.controlPlane, organizationId, chartVersion, deps.updateTimeoutMs);
 	return {
 		register: async (bridge, registrations) => {
 			const chartVersion = await deps.controlPlane.findChartVersion(bridge.organizationId);
@@ -80,7 +86,7 @@ export function makeOrganizationRegistrar(deps: OrganizationRegistrarDeps): Orga
 				labels
 			);
 			await deps.secrets.update(valuesName, addEntries);
-			await deps.controlPlane.forceUpdate(bridge.organizationId, chartVersion);
+			await updateToItsEnd(bridge.organizationId, chartVersion);
 		},
 		unregister: async (bridge) => {
 			const entries = listAppServiceEntries(bridge.id);
@@ -109,9 +115,7 @@ export function makeOrganizationRegistrar(deps: OrganizationRegistrarDeps): Orga
 			if (!named && !(await hasAnySecret(deps.secrets, entries))) return;
 			// An organization the control plane no longer deploys has no Synapse to render again.
 			const chartVersion = await deps.controlPlane.findChartVersion(bridge.organizationId);
-			if (chartVersion !== null) {
-				await deps.controlPlane.forceUpdate(bridge.organizationId, chartVersion);
-			}
+			if (chartVersion !== null) await updateToItsEnd(bridge.organizationId, chartVersion);
 			for (const { secretName } of entries) await deps.secrets.remove(secretName);
 		},
 		isDeployed: async (bridge) =>
