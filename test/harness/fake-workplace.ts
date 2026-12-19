@@ -24,6 +24,9 @@ export interface FakeWorkplace {
 	listSecretNames(): readonly string[];
 	readSecret(name: string): Readonly<Record<string, string>> | null;
 	writeSecret(name: string, data: Readonly<Record<string, string>>): void;
+	// The next forced update answers 503, as a control plane that cannot render then would, and
+	// renders nothing.
+	refuseNextUpdate(): void;
 	close(): Promise<void>;
 }
 
@@ -59,6 +62,7 @@ export async function startFakeWorkplace(
 	const secrets = new Map<string, StoredSecret>();
 	const updates: ForcedUpdate[] = [];
 	const renders = new Map<string, Promise<void>>();
+	let refusesUpdate = false;
 	let version = 0;
 	const store = (
 		name: string,
@@ -174,6 +178,10 @@ export async function startFakeWorkplace(
 			const organization = organizations.get(organizationId);
 			if (organization === undefined)
 				return reply.code(404).send({ error: 'Deployment not found' });
+			if (refusesUpdate) {
+				refusesUpdate = false;
+				return reply.code(503).send({ error: 'Unavailable' });
+			}
 			updates.push({
 				organizationId,
 				app: request.body.app,
@@ -208,6 +216,9 @@ export async function startFakeWorkplace(
 		readSecret: (name) => secrets.get(name)?.data ?? null,
 		writeSecret: (name, data) => {
 			store(name, {}, { ...data });
+		},
+		refuseNextUpdate: () => {
+			refusesUpdate = true;
 		},
 		close: async () => {
 			await Promise.allSettled([...renders.values()]);

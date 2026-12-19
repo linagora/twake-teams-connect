@@ -83,6 +83,28 @@ export async function createPlatformBridge(
 	return makePlatformBridge(platform, synapse, (created.body as { id: string }).id);
 }
 
+// Makes the tokens of the bridge's two registrations canaries, once the platform wrote them: a
+// log line holding one fails the test.
+export function hideRegistrationTokens(
+	platform: RunningPlatform,
+	workplace: FakeWorkplace,
+	bridgeId: string
+): void {
+	for (const secretName of [
+		`twake-teams-connect-${bridgeId}`,
+		`twake-teams-connect-${bridgeId}-double-puppet`
+	]) {
+		const registration = parse(workplace.readSecret(secretName)?.['registration.yaml'] ?? '') as {
+			readonly as_token?: unknown;
+			readonly hs_token?: unknown;
+		};
+		for (const token of [registration.as_token, registration.hs_token]) {
+			if (typeof token !== 'string') throw new Error(`The Secret ${secretName} holds no tokens`);
+			platform.logGuard.addCanary(token);
+		}
+	}
+}
+
 // An organization of Twake Workplace, with its own Synapse, its bridge on the platform, and its
 // internal user.
 export interface PlatformOrganization {
@@ -104,19 +126,7 @@ export async function startPlatformOrganization(
 	const entry = teams.allowlist[0];
 	if (entry === undefined) throw new Error('No allowlist entry');
 	const bridge = await createPlatformBridge(platform, organizationId, synapse, teams);
-	for (const secretName of [
-		`twake-teams-connect-${bridge.id}`,
-		`twake-teams-connect-${bridge.id}-double-puppet`
-	]) {
-		const registration = parse(workplace.readSecret(secretName)?.['registration.yaml'] ?? '') as {
-			readonly as_token?: unknown;
-			readonly hs_token?: unknown;
-		};
-		for (const token of [registration.as_token, registration.hs_token]) {
-			if (typeof token !== 'string') throw new Error(`The Secret ${secretName} holds no tokens`);
-			platform.logGuard.addCanary(token);
-		}
-	}
+	hideRegistrationTokens(platform, workplace, bridge.id);
 	const changed = await platform.callApi('PUT', `/bridges/${bridge.id}/allowlist`, [
 		toAllowlistSetting(entry)
 	]);
