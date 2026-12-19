@@ -11,6 +11,19 @@ const STOP_TIMEOUT_MS = 15_000;
 const LINES_BEFORE_STOP = 40;
 const STDERR_LINES = 20;
 
+// The ports of the services the tests start come from below 32768, where neither the system, for an
+// outgoing connection (Linux from 32768, macOS from 49152), nor Docker, for a container's published
+// port, picks one: a port the system once gave the harness went back to it when the harness closed
+// it, and another Vitest worker, a connection or a container could take it before the service
+// bound it, which failed with EADDRINUSE. Each worker takes its ports in turn in a slice of its own,
+// from a random start, so that two runs at once on one machine seldom meet either.
+const PORTS_START = 20_000;
+const PORTS_PER_WORKER = 2_500;
+const WORKER_SLICES = 4;
+const workerSlice = (Number(process.env['VITEST_POOL_ID'] ?? '1') - 1) % WORKER_SLICES;
+const sliceStart = PORTS_START + Math.max(0, workerSlice) * PORTS_PER_WORKER;
+let nextInSlice = Math.floor(Math.random() * PORTS_PER_WORKER);
+
 export type ServiceEnv = Readonly<Record<string, string>>;
 
 export interface ServiceProcess {
@@ -95,14 +108,30 @@ export async function runBinaryCommand(
 }
 
 export async function findFreePort(): Promise<number> {
+	for (let tried = 0; tried < PORTS_PER_WORKER; tried += 1) {
+		const port = sliceStart + nextInSlice;
+		nextInSlice = (nextInSlice + 1) % PORTS_PER_WORKER;
+		if ((await canListenOn(port, '127.0.0.1')) && (await canListenOn(port, '0.0.0.0'))) return port;
+	}
+	throw new Error(`No free port from ${String(sliceStart)}, in this worker's slice`);
+}
+
+// Whether a service could listen on the port, on loopback, as the tests reach it, and on every
+// address, as the services that containers reach listen.
+async function canListenOn(port: number, host: string): Promise<boolean> {
 	const server = createServer();
-	server.listen(0, '127.0.0.1');
-	await once(server, 'listening');
-	const address = server.address();
+	const listening = await new Promise<boolean>((resolve) => {
+		server.once('error', () => {
+			resolve(false);
+		});
+		server.listen(port, host, () => {
+			resolve(true);
+		});
+	});
+	if (!listening) return false;
 	server.close();
 	await once(server, 'close');
-	if (address === null || typeof address === 'string') throw new Error('No port was assigned');
-	return address.port;
+	return true;
 }
 
 function spawnFromSources(
