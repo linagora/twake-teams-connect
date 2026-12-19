@@ -562,6 +562,17 @@ export function loadRegistrationSettings(
 	return { ok: true, value: toRegistrationSettings(parsed.data) };
 }
 
+// The app registration alone, as the contract suite against Graph takes it: its client id, and a
+// client secret or a certificate with its private key, checked as the bridge checks them.
+export function loadConfidentialClient(env: NodeJS.ProcessEnv): SettingsResult<ConfidentialClient> {
+	const parsed = z.object({ MICROSOFT_CLIENT_ID: serviceShape.MICROSOFT_CLIENT_ID }).safeParse(env);
+	const credential = credentialSchema.safeParse(env);
+	if (!parsed.success || !credential.success) {
+		return { ok: false, invalid: listFailedParses(env, [parsed, credential]) };
+	}
+	return { ok: true, value: toConfidentialClient({ ...credential.data, ...parsed.data }) };
+}
+
 export function loadDoublePuppetSettings(
 	env: NodeJS.ProcessEnv
 ): SettingsResult<DoublePuppetSettings> {

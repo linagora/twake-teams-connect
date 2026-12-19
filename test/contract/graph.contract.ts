@@ -1,9 +1,16 @@
 import { execFile } from 'node:child_process';
-import { randomBytes, randomUUID } from 'node:crypto';
+import { generateKeyPairSync, randomBytes, randomUUID } from 'node:crypto';
 import { createServer, type Server } from 'node:http';
 import { z } from 'zod';
 
-import { jsonSetting, port, setting } from '../../src/config.js';
+import {
+	isCertificateClient,
+	jsonSetting,
+	loadConfidentialClient,
+	port,
+	setting,
+	type ConfidentialClient
+} from '../../src/config.js';
 import { BRIDGE_SERVICE_NAME, makeLogger } from '../../src/infra/logger.js';
 import { makeGraphAdapter } from '../../src/product/graph/adapter.js';
 import type {
@@ -30,9 +37,9 @@ import {
 const GRAPH_URL = 'https://graph.microsoft.com/v1.0';
 const SIGN_IN_TIMEOUT_MS = 5 * 60_000;
 
+// The app registration's settings, MICROSOFT_CLIENT_ID and a client secret or a certificate with
+// its private key, are the bridge's (loadConfidentialClient).
 const settingsSchema = z.object({
-	MICROSOFT_CLIENT_ID: setting(z.guid()),
-	MICROSOFT_CLIENT_SECRET: setting(z.string().min(1)),
 	CONTRACT_TENANT_ID: setting(z.guid()),
 	CONTRACT_GUEST_EMAIL: setting(z.email()),
 	CONTRACT_LICENSED_EMAIL: setting(z.email()),
@@ -53,13 +60,19 @@ const graphErrorSchema = z.object({ error: z.object({ code: z.string() }) });
 
 describeTeamsAdapterContract('Graph', async () => {
 	const settings = settingsSchema.parse(process.env);
+	const loaded = loadConfidentialClient(process.env);
+	if (!loaded.ok) {
+		const problems = loaded.invalid.map(({ key, problem }) => `${key}: ${problem}`).join('; ');
+		throw new Error(`The app registration's settings are invalid: ${problems}`);
+	}
+	const client = loaded.value;
 	const tenantId = settings.CONTRACT_TENANT_ID;
-	const makeAdapter = (clientSecret: string): TeamsAdapter =>
+	const makeAdapter = (app: ConfidentialClient): TeamsAdapter =>
 		makeGraphAdapter({
-			client: { clientId: settings.MICROSOFT_CLIENT_ID, clientSecret },
+			client: app,
 			logger: makeLogger(BRIDGE_SERVICE_NAME, 'warn', process.stderr.fd)
 		});
-	const adapter = makeAdapter(settings.MICROSOFT_CLIENT_SECRET);
+	const adapter = makeAdapter(client);
 	// The run starts its own receiver when given a port, for the public URL to reach.
 	const receiver =
 		settings.CONTRACT_RECEIVER_PORT === undefined
@@ -88,7 +101,7 @@ describeTeamsAdapterContract('Graph', async () => {
 	return {
 		...signInTarget,
 		...makeReceiverUrls(settings.CONTRACT_RECEIVER_URL),
-		adapterWithWrongSecret: makeAdapter(randomBytes(32).toString('base64url')),
+		adapterWithWrongCredential: makeAdapter(makeClientWithWrongCredential(client)),
 		licensed: { tenantId, email: settings.CONTRACT_LICENSED_EMAIL, type: 'Member' },
 		guest: { tenantId, email: settings.CONTRACT_GUEST_EMAIL, type: 'Guest' },
 		// The writer, a member, whose address is their user principal name. Teams keeps a 1:1 once
@@ -126,6 +139,20 @@ describeTeamsAdapterContract('Graph', async () => {
 		}
 	};
 });
+
+// The same app with a credential it does not hold: another client secret, or its certificate with
+// another private key, whose signature the certificate does not verify. The run checks that Entra
+// refuses it.
+function makeClientWithWrongCredential(client: ConfidentialClient): ConfidentialClient {
+	if (!isCertificateClient(client)) {
+		return { clientId: client.clientId, clientSecret: randomBytes(32).toString('base64url') };
+	}
+	const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+	return {
+		clientId: client.clientId,
+		credential: { certificate: client.credential.certificate, privateKey }
+	};
+}
 
 // A licensed account that stays on Teams: it plays the Teams user who opens the 1:1 chats and
 // writes in them.
@@ -384,7 +411,11 @@ function openSignInPage(command: readonly string[] | undefined, url: string, ema
 		return;
 	}
 	const [program = '', ...args] = command;
-	execFile(program, [...args, url], (error) => {
+	// The browser gets no credential of the app's, which the run's environment may hold.
+	const env = Object.fromEntries(
+		Object.entries(process.env).filter(([key]) => !key.startsWith('MICROSOFT_CLIENT_'))
+	);
+	execFile(program, [...args, url], { env }, (error) => {
 		if (error !== null) process.stderr.write(`No browser opened: ${url}\n`);
 	});
 }
