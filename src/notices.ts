@@ -30,6 +30,8 @@ export const PORTAL_ROOM_TOPIC =
 
 const noticeSchema = z.discriminatedUnion('kind', [
 	z.object({ kind: z.literal('help') }),
+	// In the unencrypted direct chat the bridge bot opened for a user whose own was encrypted (#271).
+	z.object({ kind: z.literal('unencryptedDirectChat') }),
 	z.object({ kind: z.literal('unknownCommand') }),
 	z.object({ kind: z.literal('notOnAllowlist') }),
 	z.object({
@@ -149,6 +151,8 @@ export function renderNotice(notice: Notice | ContentNotice): string {
 	switch (notice.kind) {
 		case 'help':
 			return HELP;
+		case 'unencryptedDirectChat':
+			return 'Le bot de la passerelle ne peut pas lire les messages de la discussion directe chiffrée de bout en bout où vous l’avez invité : il lit vos commandes ici. Envoyez help pour les voir.';
 		case 'unknownCommand':
 			return 'Commande inconnue. Envoyez help pour voir les commandes.';
 		case 'notOnAllowlist':
