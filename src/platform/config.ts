@@ -13,6 +13,7 @@ import {
 	type LogLevel,
 	type SettingsResult
 } from '../config.js';
+import type { PortRange } from './bridges/ports.js';
 
 // A Kubernetes object's name, as the organizations' namespace and their Secrets take them.
 export const kubernetesName = z
@@ -49,6 +50,11 @@ const platformSchema = z
 		PLATFORM_INTERNAL_URL: setting(httpUrl),
 		PLATFORM_BRIDGE_COMMAND: setting(jsonSetting(z.array(z.string().min(1)).min(1)).optional()),
 		PLATFORM_BRIDGE_READY_TIMEOUT_SECONDS: setting(z.coerce.number().int().min(1).default(600)),
+		// The range of the bridges' ports, three for each process, below the ports Linux gives
+		// outgoing connections by default, net.ipv4.ip_local_port_range's 32768 to 60999, so that
+		// none takes a bridge's port (#272).
+		PLATFORM_BRIDGE_PORTS_FROM: setting(port.default(30_000)),
+		PLATFORM_BRIDGE_PORTS_TO: setting(port.default(32_767)),
 		// How often the platform copies each running bridge's link periods, which the statements read.
 		PLATFORM_LINK_PERIODS_COPY_SECONDS: setting(z.coerce.number().int().min(1).default(3_600)),
 		// The Postgres role that creates each bridge's database and role.
@@ -71,7 +77,18 @@ const platformSchema = z
 	.refine((env) => env.PUBLIC_PORT !== env.INTERNAL_PORT, {
 		path: ['PUBLIC_PORT'],
 		error: 'Same as INTERNAL_PORT'
-	});
+	})
+	.refine((env) => env.PLATFORM_BRIDGE_PORTS_TO - env.PLATFORM_BRIDGE_PORTS_FROM >= 2, {
+		path: ['PLATFORM_BRIDGE_PORTS_TO'],
+		error: 'Fewer than three ports from PLATFORM_BRIDGE_PORTS_FROM'
+	})
+	.refine(
+		(env) =>
+			[env.PUBLIC_PORT, env.INTERNAL_PORT].every(
+				(own) => own < env.PLATFORM_BRIDGE_PORTS_FROM || own > env.PLATFORM_BRIDGE_PORTS_TO
+			),
+		{ path: ['PLATFORM_BRIDGE_PORTS_FROM'], error: 'Holds PUBLIC_PORT or INTERNAL_PORT' }
+	);
 
 export interface Kubernetes {
 	readonly apiUrl: string;
@@ -99,6 +116,7 @@ export interface PlatformConfig {
 	readonly internalUrl: string;
 	readonly bridgeCommand: readonly string[];
 	readonly bridgeReadyTimeoutMs: number;
+	readonly bridgePorts: PortRange;
 	readonly linkPeriodsCopyMs: number;
 	readonly databaseAdminUrl: string;
 	readonly kubernetes: Kubernetes;
@@ -126,6 +144,7 @@ export function loadPlatformConfig(env: NodeJS.ProcessEnv): SettingsResult<Platf
 			internalUrl: values.PLATFORM_INTERNAL_URL,
 			bridgeCommand: values.PLATFORM_BRIDGE_COMMAND ?? DEFAULT_BRIDGE_COMMAND,
 			bridgeReadyTimeoutMs: values.PLATFORM_BRIDGE_READY_TIMEOUT_SECONDS * 1_000,
+			bridgePorts: { from: values.PLATFORM_BRIDGE_PORTS_FROM, to: values.PLATFORM_BRIDGE_PORTS_TO },
 			linkPeriodsCopyMs: values.PLATFORM_LINK_PERIODS_COPY_SECONDS * 1_000,
 			databaseAdminUrl: values.PLATFORM_DATABASE_ADMIN_URL,
 			kubernetes: {

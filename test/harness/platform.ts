@@ -10,9 +10,11 @@ import { LogGuard, parseLogLines, type LogLine } from './log-guard.js';
 import { createDatabase, dumpDatabase } from './postgres.js';
 import {
 	findFreePort,
+	HARNESS_PORTS_END,
 	runCommand,
 	runCommandToItsEnd,
 	startServiceProcess,
+	workerSlice,
 	type EndedCommand,
 	type ServiceEnv,
 	type ServiceProcess
@@ -95,8 +97,19 @@ export interface ApiAnswer {
 export interface BridgeStart {
 	readonly pid: number | null;
 	readonly httpPort: number;
+	readonly metricsPort: number;
 	readonly simulatorPort: number;
 }
+
+// The bridges' ports of each Vitest worker's platforms come from a range of its own, above the
+// ports the harness takes for its services and below the system's: two workers' platforms never
+// give their bridges the same port, though two runs at once on one machine may.
+const BRIDGE_PORTS_PER_WORKER = 600;
+const bridgePortsFrom = HARNESS_PORTS_END + workerSlice * BRIDGE_PORTS_PER_WORKER;
+export const PLATFORM_BRIDGE_PORTS: { readonly from: number; readonly to: number } = {
+	from: bridgePortsFrom,
+	to: bridgePortsFrom + BRIDGE_PORTS_PER_WORKER - 1
+};
 
 // How a bridge's process ended: a stop as a SIGTERM asks ends it with 0 and no signal.
 export interface BridgeEnd {
@@ -137,6 +150,8 @@ export async function startPlatform(
 		PLATFORM_INTERNAL_URL: `http://${HOST_FROM_CONTAINERS}:${internalPort}`,
 		PLATFORM_BRIDGE_COMMAND: JSON.stringify(BRIDGE_COMMAND),
 		PLATFORM_BRIDGE_READY_TIMEOUT_SECONDS: '180',
+		PLATFORM_BRIDGE_PORTS_FROM: String(PLATFORM_BRIDGE_PORTS.from),
+		PLATFORM_BRIDGE_PORTS_TO: String(PLATFORM_BRIDGE_PORTS.to),
 		PLATFORM_DATABASE_ADMIN_URL: postgresAdminUrl,
 		ORGANIZATIONS_NAMESPACE: workplace.namespace,
 		KUBERNETES_API_URL: workplace.kubernetesUrl,
@@ -227,6 +242,7 @@ export async function startPlatform(
 			findBridgeLines(bridgeId, 'bridge process started').map((line) => ({
 				pid: typeof line['pid'] === 'number' ? line['pid'] : null,
 				httpPort: Number(line['httpPort']),
+				metricsPort: Number(line['metricsPort']),
 				simulatorPort: Number(line['simulatorPort'])
 			})),
 		findBridgeEnds: (bridgeId) =>

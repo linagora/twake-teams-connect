@@ -20,8 +20,14 @@ const STDERR_LINES = 20;
 const PORTS_START = 20_000;
 const PORTS_PER_WORKER = 2_500;
 const WORKER_SLICES = 4;
-const workerSlice = (Number(process.env['VITEST_POOL_ID'] ?? '1') - 1) % WORKER_SLICES;
-const sliceStart = PORTS_START + Math.max(0, workerSlice) * PORTS_PER_WORKER;
+// The Vitest worker's slice, 0 to 3: vitest.config.ts runs four workers at most.
+export const workerSlice = Math.max(
+	0,
+	(Number(process.env['VITEST_POOL_ID'] ?? '1') - 1) % WORKER_SLICES
+);
+// The first port above the slices of every worker, from which the platform's bridges take theirs.
+export const HARNESS_PORTS_END = PORTS_START + WORKER_SLICES * PORTS_PER_WORKER;
+const sliceStart = PORTS_START + workerSlice * PORTS_PER_WORKER;
 let nextInSlice = Math.floor(Math.random() * PORTS_PER_WORKER);
 
 export type ServiceEnv = Readonly<Record<string, string>>;
