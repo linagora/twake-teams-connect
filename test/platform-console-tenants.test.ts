@@ -1,13 +1,19 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, afterEach, beforeAll, describe, expect, inject, it } from 'vitest';
 
+import {
+	makeConsentRedirectUri,
+	makeSignInRedirectUri
+} from '../src/platform/connections/microsoft.js';
 import { visit } from './harness/browser.js';
+import { answerConsent, connectAs, followToPlatform, startConsent } from './harness/connections.js';
 import { makeConsoleClient, type ConsoleSession } from './harness/console-client.js';
 import { startFakeLdapRest, type FakeLdapRest } from './harness/fake-ldap-rest.js';
 import { startFakeMicrosoft, type FakeMicrosoft } from './harness/fake-microsoft.js';
 import { startFakeSso, type FakePerson, type FakeSso } from './harness/fake-sso.js';
 import { startFakeWorkplace, type FakeWorkplace } from './harness/fake-workplace.js';
 import { startPlatform, type RunningPlatform } from './harness/platform.js';
+import { waitForValue } from './harness/wait.js';
 
 const WAITING = 'waiting for its home tenant';
 
@@ -17,6 +23,21 @@ const GINA: FakePerson = { email: 'gina.owner@globex.example.test', name: 'Gina 
 const IVAN: FakePerson = { email: 'ivan.owner@initech.example.test', name: 'Ivan Initech' };
 const HANA: FakePerson = { email: 'hana.owner@hooli.example.test', name: 'Hana Hooli' };
 const UGO: FakePerson = { email: 'ugo.owner@umbrella.example.test', name: 'Ugo Umbrella' };
+
+// Tenants of Microsoft, each with an administrator, which a tenant admin connects through a URL.
+const WINGTIP = {
+	id: randomUUID(),
+	name: 'Wingtip Toys',
+	verifiedDomains: ['wingtip.test', 'wingtip.example.test'],
+	admin: 'admin@wingtip.test'
+};
+// Another tenant whose organization has the name of Wingtip's.
+const NAMESAKE = {
+	id: randomUUID(),
+	name: 'wingtip toys',
+	verifiedDomains: ['namesake.test'],
+	admin: 'admin@namesake.test'
+};
 
 // The home tenants of two bridges whose registration cannot pass, as Microsoft would give them.
 const HOOLI_HOME = { id: randomUUID(), name: 'Hooli Home', emailDomains: ['hooli.test'] };
@@ -31,6 +52,13 @@ const FABRIKAM = {
 	name: 'Fabrikam Partners',
 	emailDomains: ['fabrikam.test', 'fabrikam.example.test']
 };
+
+// A connection URL not used yet, as the section lists it.
+interface PendingConnection {
+	readonly id: string;
+	readonly role: string;
+	readonly failure: { readonly reason: string; readonly at: string } | null;
+}
 
 // A record of the trace, as the admin API reads it.
 interface TracedChange {
@@ -129,6 +157,12 @@ describe("the console's tenants of an organization", () => {
 			settings: microsoft.platformSettings
 		});
 		platform.logGuard.addCanary(microsoft.clientSecret);
+		await microsoft.control.registerRedirectUri(makeConsentRedirectUri(platform.publicUrl));
+		await microsoft.control.registerRedirectUri(makeSignInRedirectUri(platform.publicUrl));
+		for (const tenant of [WINGTIP, NAMESAKE]) {
+			await microsoft.control.addTenant(tenant.id, tenant.name, tenant.verifiedDomains);
+			await microsoft.control.addUser(tenant.id, tenant.admin, 'Member', [], null, true);
+		}
 		const client = makeConsoleClient(platform, sso);
 		ada = client.signIn(ADA);
 		olga = client.signIn(OLGA);
@@ -452,6 +486,96 @@ describe("the console's tenants of an organization", () => {
 				connections: [expect.objectContaining({ id: asked.id })]
 			});
 			await olga.call('DELETE', `/organizations/acme/connections/${asked.id}`);
+		});
+	});
+
+	describe("a tenant admin's connection through a URL the console asked for", () => {
+		// Asks a URL of Initech's as Ivan, and gives it with its id.
+		const askAsIvan = async (role: 'home' | 'partner'): Promise<{ id: string; url: string }> => {
+			const asked = await ivan.call('POST', '/organizations/initech/connections', { role });
+			expect(asked.status).toBe(201);
+			const { connection } = asked.body as { connection: { id: string; url: string } };
+			platform.logGuard.addCanary(connection.url.split('/').at(-1) ?? '');
+			return connection;
+		};
+		const listPending = async (): Promise<readonly PendingConnection[]> =>
+			(
+				(await ivan.call('GET', '/organizations/initech/tenants')).body as {
+					connections: PendingConnection[];
+				}
+			).connections;
+
+		it("connects a partner tenant, which the section then holds with the name and the domains Microsoft gave, and records the use under the organization admin's name", async () => {
+			const asked = await askAsIvan('partner');
+
+			const connected = await connectAs(asked.url, WINGTIP.admin, { 'accept-language': 'en' });
+
+			expect(connected.status).toBe(200);
+			expect(connected.html).toContain('Tenant connected');
+			const read = await ivan.call('GET', '/organizations/initech/tenants');
+			expect(read.body).toMatchObject({
+				bridge: { state: WAITING, failedStep: null },
+				tenants: {
+					home: null,
+					partners: [{ id: WINGTIP.id, name: WINGTIP.name, emailDomains: WINGTIP.verifiedDomains }]
+				}
+			});
+			expect((await listPending()).map(({ id }) => id)).not.toContain(asked.id);
+			// The page answers once the tenant is saved, and the trace tells the use once it ended.
+			const use = await waitForValue(
+				async () =>
+					(await readTrace('initech')).find(({ action }) => action === 'connection.use') ?? null,
+				'the trace to tell the use'
+			);
+			expect(use).toMatchObject({
+				action: 'connection.use',
+				outcome: 'done',
+				organizationId: 'initech',
+				author: { kind: 'person', subject: IVAN.email, email: IVAN.email },
+				targets: [
+					{ kind: 'bridge', id: initechBridgeId, change: 'changed' },
+					{ kind: 'tenant', id: WINGTIP.id, change: 'added' },
+					{ kind: 'connection', id: asked.id, change: 'removed' }
+				]
+			});
+			// A URL that connected a tenant is spent: it cannot be revoked.
+			const revoked = await ivan.call('DELETE', `/organizations/initech/connections/${asked.id}`);
+			expect(revoked).toMatchObject({ status: 409, body: { error: 'used' } });
+		});
+
+		it('tells, for each URL that stays pending, why the last attempt through it failed, by a code', async () => {
+			const declined = await askAsIvan('partner');
+			const namesake = await askAsIvan('partner');
+			const repeated = await askAsIvan('partner');
+			const untried = await askAsIvan('partner');
+
+			// A consent that the tenant admin declines, a tenant whose name another tenant of the bridge
+			// has, and a tenant that the bridge holds already.
+			const atConsent = await answerConsent(
+				await startConsent(declined.url),
+				WINGTIP.admin,
+				'decline'
+			);
+			const afterDecline = await followToPlatform(atConsent, { 'accept-language': 'en' });
+			const afterNamesake = await connectAs(namesake.url, NAMESAKE.admin, {
+				'accept-language': 'en'
+			});
+			const afterRepeat = await connectAs(repeated.url, WINGTIP.admin, {
+				'accept-language': 'en'
+			});
+
+			expect(afterDecline.html).toContain('Consent not given');
+			expect(afterNamesake.html).toContain('Name already taken');
+			expect(afterRepeat.html).toContain('Tenant already connected');
+			const reasons = new Map(
+				(await listPending()).map(({ id, failure }) => [id, failure?.reason ?? null])
+			);
+			expect(reasons.get(declined.id)).toBe('consent refused');
+			expect(reasons.get(namesake.id)).toBe('name taken');
+			expect(reasons.get(repeated.id)).toBe('already connected');
+			expect(reasons.get(untried.id)).toBeNull();
+			const failure = (await listPending()).find(({ id }) => id === declined.id)?.failure;
+			expect(Date.now() - Date.parse(failure?.at ?? '')).toBeLessThan(60_000);
 		});
 	});
 });
