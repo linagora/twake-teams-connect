@@ -1621,3 +1621,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: the maintainer, in a framing session with the agent on 2026-12-20, as the agent recommended
 - Why: a tenant admin who does not know the platform only follows a link; the admin consent's answer gives the tenant's id alone, and a sign-in of that tenant reads the rest. Writing to a partner's directory would ask that partner for rights it seldom grants.
 - Scope: the console.
+
+## 2026-12-20, [Security] The console learns who administers an organization from Twake Workplace's directory
+
+- Decision: this replaces the naming of each organization's admins by the platform admin, in the entry of the same day on who signs in to the console. The organization admins are the people whom Twake Workplace's directory API, ldap-rest, names owner or admin of the organization: it lists the organizations an email address is owner or admin of, as Twake Pro's back end asks it to find the organization its admin manages (`linagora/ldap-rest-client`'s API reference and Twake Pro's back end, read 2026-12-20). The platform reads it, and the organization's users the allowlist picks people from, with an HMAC service credential of its own, through read routes only, since ldap-rest gives a service every right. It keeps an answer a few minutes at most. The link a tenant admin follows is a connection URL.
+- Decided by: the maintainer on 2026-12-20, as the agent recommended, once the agent found that the framing's premise was wrong
+- Why: the framing assumed that Twake Workplace told nobody who administers an organization; ldap-rest does, for Twake Pro. The directory that the allowlist picks people from needs the same credential, and an admin whom Twake Workplace removes then loses the console without anyone at LINAGORA acting.
+- Scope: the console.

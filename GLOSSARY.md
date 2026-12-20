@@ -154,12 +154,16 @@ The administrator of a sponsor's Twake Workplace organization, who keeps its bri
 _Avoid_: sponsor admin, customer admin, tenant admin
 
 **Console**:
-The platform's web application, where the platform admin creates a sponsor's bridge and names its organization admins, and where an organization admin connects the organization's tenants and keeps its allowlist. French: console.
+The platform's web application, where the platform admin creates a sponsor's bridge, and where an organization admin connects the organization's tenants and keeps its allowlist. French: console.
 _Avoid_: dashboard, admin panel, back office
 
 **Tenant connection**:
-The act by which a tenant admin, through a link an organization admin gives them, consents to the LINAGORA app and signs in once, so that the platform knows the tenant, its name and its domains, as the home tenant or a partner tenant of the organization's bridge. French: connexion d'un tenant.
+The act by which a tenant admin, through a connection URL an organization admin gives them, consents to the LINAGORA app and signs in once, so that the platform knows the tenant, its name and its domains, as the home tenant or a partner tenant of the organization's bridge. French: connexion d'un tenant.
 _Avoid_: tenant onboarding, tenant registration
+
+**Connection URL**:
+The unguessable URL, serving once and for a limited time, that an organization admin gives a tenant admin for a tenant connection. French: URL de connexion.
+_Avoid_: connection link, consent link, invitation
 
 **Billed internal user**:
 An internal user who had a link, broken or not, on at least one day of a month, and for whom the platform bills the sponsor that month. French: collaborateur facturé.
