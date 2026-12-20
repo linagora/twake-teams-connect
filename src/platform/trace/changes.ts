@@ -1,6 +1,11 @@
-import { createBridge, type BridgeRunnerDeps, type CreationResult } from '../bridges/creation.js';
+import {
+	createBridge,
+	type BridgeRunnerDeps,
+	type CreationRequest,
+	type CreationResult
+} from '../bridges/creation.js';
 import { deleteBridge, type DeletionResult } from '../bridges/deletion.js';
-import { findBridge, isBridgeId, type BridgeRequest } from '../bridges/store.js';
+import { findBridge, isBridgeId } from '../bridges/store.js';
 import {
 	changeTenantsOrAllowlist,
 	type ChangeResult,
@@ -20,7 +25,7 @@ const DELETION: TraceAction = 'bridge.delete';
 export function createBridgeAs(
 	deps: BridgeRunnerDeps,
 	author: TraceAuthor,
-	request: BridgeRequest
+	request: CreationRequest
 ): Promise<CreationResult> {
 	return runTraced(deps, author, {
 		action: CREATION,

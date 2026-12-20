@@ -1,9 +1,9 @@
 import { randomBytes } from 'node:crypto';
-import { and, asc, eq, ne } from 'drizzle-orm';
+import { and, asc, eq, inArray, ne } from 'drizzle-orm';
 
 import type { Sealed } from '../../infra/crypto.js';
 import type { DatabaseHandle } from '../../infra/db.js';
-import { bridges, type BridgeState } from '../schema.js';
+import { bridges, WAITING_FOR_HOME_TENANT, type BridgeState } from '../schema.js';
 
 export type BridgeRow = typeof bridges.$inferSelect;
 
@@ -138,12 +138,40 @@ export async function saveBridgeDeleted(
 	return saved ?? null;
 }
 
+// A bridge's tenants and allowlist, in the bridge's formats.
+export interface TenantsAndAllowlist {
+	readonly tenants: unknown;
+	readonly allowlist: unknown;
+}
+
+// Saves the tenants and allowlist of a bridge that waits for its home tenant, or that is to wait
+// for it, and leaves it waiting, with no failed step: the steps that follow set it again if one
+// fails. Nothing is saved for a bridge that is neither running nor waiting.
+export async function saveBridgeWaiting(
+	database: DatabaseHandle,
+	id: string,
+	{ tenants, allowlist }: TenantsAndAllowlist
+): Promise<BridgeRow | null> {
+	const [saved] = await database.db
+		.update(bridges)
+		.set({
+			state: WAITING_FOR_HOME_TENANT,
+			tenants,
+			allowlist,
+			failedStep: null,
+			updatedAt: new Date()
+		})
+		.where(and(eq(bridges.id, id), inArray(bridges.state, ['running', WAITING_FOR_HOME_TENANT])))
+		.returning();
+	return saved ?? null;
+}
+
 // Saves a running bridge's tenants and allowlist, in the bridge's formats, or nothing when it no
 // longer runs.
 export async function saveTenantsAndAllowlist(
 	database: DatabaseHandle,
 	id: string,
-	{ tenants, allowlist }: { readonly tenants: unknown; readonly allowlist: unknown }
+	{ tenants, allowlist }: TenantsAndAllowlist
 ): Promise<BridgeRow | null> {
 	const [saved] = await database.db
 		.update(bridges)

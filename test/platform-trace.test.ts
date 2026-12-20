@@ -304,7 +304,7 @@ describe("the platform's trace of each change of its admin API", () => {
 			await platform.callApi('PUT', '/bridges/0123456789ab/allowlist', []),
 			await platform.callApi('PUT', '/bridges/not-a-bridge/tenants', TENANTS),
 			await putAllowlist([{ ...toAllowlistSetting(ana), matrixUserId: '@ana:elsewhere.example' }]),
-			await putTenants({})
+			await putTenants({ home: {} })
 		];
 
 		expect([unreadable, mistyped, existing, undeployed].map(({ status }) => status)).toEqual([

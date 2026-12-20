@@ -15,9 +15,20 @@ import {
 // The platform's tables live in a Postgres schema of their own, as the notification service's do.
 export const platform = pgSchema('platform');
 
-// A bridge is `creating` until every step of its creation passed, then `running`; `deleting` from
-// its deletion's first step until its last, then `deleted`.
-export const BRIDGE_STATES = ['creating', 'running', 'deleting', 'deleted'] as const;
+// What a bridge without a home tenant is in, as the admin API and its command line say it: its
+// database exists, and it is registered nowhere and has no process.
+export const WAITING_FOR_HOME_TENANT = 'waiting for its home tenant';
+
+// A bridge is `creating` until every step of its creation passed, then `running`, or waiting for its
+// home tenant when it has none; `deleting` from its deletion's first step until its last, then
+// `deleted`.
+export const BRIDGE_STATES = [
+	'creating',
+	WAITING_FOR_HOME_TENANT,
+	'running',
+	'deleting',
+	'deleted'
+] as const;
 export type BridgeState = (typeof BRIDGE_STATES)[number];
 
 // The bridge of each Twake Workplace B2B organization the platform runs (ADR 0009): where its
@@ -37,7 +48,8 @@ export const bridges = platform.table(
 		secrets: text('secrets').notNull(),
 		secretsKeyId: text('secrets_key_id').notNull(),
 		state: text('state', { enum: BRIDGE_STATES }).notNull().default('creating'),
-		// The step of the creation or the deletion that failed last, until it passes.
+		// The step of the creation or the deletion that failed last, until it passes, or of the change of
+		// a waiting bridge's tenants that registers it and starts it, or takes its registrations away.
 		failedStep: text('failed_step'),
 		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 		updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),

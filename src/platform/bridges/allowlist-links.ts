@@ -1,14 +1,14 @@
 import {
 	allowlistSchema,
 	findDeclaredTenant,
-	tenantsSchema,
-	type Tenant,
-	type Tenants
+	type HeldTenants,
+	type Tenant
 } from '../../config.js';
 import { fetchLinkSummaries, type LinkSummary } from '../../modules/link/summaries.js';
 import type { BridgeRunnerDeps } from './creation.js';
 import { withBridgeDatabase } from './databases.js';
 import type { BridgeRow } from './store.js';
+import { normalizeTenants } from './tenants.js';
 
 // The words of the admin API for a link: the bridge itself calls `active` what is made here, and
 // holds no row for what is not made.
@@ -43,7 +43,7 @@ export async function fetchAllowlistLinks(
 	// Without entries, nothing to read: a bridge still `creating` may have no table yet, and a
 	// deleted one has no database any longer.
 	if (allowlist.length === 0) return [];
-	const tenants = tenantsSchema.parse(bridge.tenants);
+	const tenants = normalizeTenants(bridge.tenants);
 	const summaries = await withBridgeDatabase(deps, bridge, fetchLinkSummaries);
 	const summaryOf = new Map(
 		summaries.map((summary) => [makeLinkKey(summary.matrixUserId, summary.tenantId), summary])
@@ -61,7 +61,7 @@ export async function fetchAllowlistLinks(
 
 // The tenants an entry names, each once, in the entry's order: a name written twice, or under
 // another case, is the same tenant, as the bridge reads it.
-function listNamedTenants(tenants: Tenants, names: readonly string[]): Tenant[] {
+function listNamedTenants(tenants: HeldTenants, names: readonly string[]): Tenant[] {
 	const named = names.map((name) => {
 		const tenant = findDeclaredTenant(tenants, name);
 		// The platform saves no entry that names a tenant the bridge does not declare, which the

@@ -15,8 +15,10 @@ const USAGE = [
 	'       platform bridges show <bridge id>',
 	'       platform bridges create --organization <id> --server-name <name>',
 	'                               --homeserver-url <url> --twake-chat-url <url>',
-	'                               --tenants <file of the tenants, as the bridge reads TENANTS>',
+	'                               [--tenants <file of the tenants, as the bridge reads TENANTS>]',
+	'                               (without tenants, the bridge waits for its home tenant)',
 	'       platform bridges set-tenants <bridge id> --tenants <file, as the bridge reads TENANTS>',
+	'                               (without a home tenant, the bridge ends its links and waits)',
 	'       platform bridges set-allowlist <bridge id> --allowlist <file, as the bridge reads ALLOWLIST>',
 	'       platform bridges statement <bridge id> <month, as YYYY-MM>',
 	'       platform bridges allowlist <bridge id>',
@@ -86,7 +88,6 @@ async function readRequest(args: readonly string[]): Promise<ApiRequest> {
 			'tenants'
 		]);
 		const tenants = values.get('tenants');
-		if (tenants === undefined) throw new CommandLineError('');
 		return {
 			method: 'POST',
 			path: '/bridges',
@@ -95,7 +96,7 @@ async function readRequest(args: readonly string[]): Promise<ApiRequest> {
 				serverName: values.get('server-name'),
 				homeserverUrl: values.get('homeserver-url'),
 				twakeChatUrl: values.get('twake-chat-url'),
-				tenants: await readJsonFile(tenants)
+				tenants: tenants === undefined ? undefined : await readJsonFile(tenants)
 			}
 		};
 	}

@@ -10,6 +10,7 @@ import {
 	OrganizationRegistrationError,
 	type OrganizationRegistrar
 } from '../organizations/registrar.js';
+import { WAITING_FOR_HOME_TENANT } from '../schema.js';
 import { ensureBridgeDatabase } from './databases.js';
 import type { BridgeLocks } from './locks.js';
 import type { BridgeProcess, BridgeProcesses, Readiness } from './processes.js';
@@ -31,6 +32,7 @@ import {
 	type BridgeRequest,
 	type BridgeRow
 } from './store.js';
+import { hasHomeTenant, makeWaitingTenants } from './tenants.js';
 
 // The steps of a bridge's creation, in order, as a failure names the one it stopped at.
 export type CreationStep = 'database' | 'registrations' | 'start';
@@ -78,32 +80,51 @@ export function describeReadiness(readiness: Readiness): string | null {
 	}
 }
 
+export interface CreationRequest extends Omit<BridgeRequest, 'tenants'> {
+	readonly tenants?: unknown;
+}
+
 // Creates the bridge of an organization: records it with secrets of its own, creates its database
 // and role, registers it on the organization's Synapse, then starts it and waits until it is
 // ready. Each step can run again, so that a creation run again for a bridge still `creating`
-// resumes it, with the request it is given; a bridge already `running` stays as it is. The steps
-// run after the bridge's other work, as a creation of the same bridge asked meanwhile, whose
-// request the bridge takes only once the steps before it ended, if it is still `creating`: the
-// request saved is always the one its steps ran with.
+// resumes it, with the request it is given; a bridge already `running`, or waiting for its home
+// tenant, stays as it is. The steps run after the bridge's other work, as a creation of the same
+// bridge asked meanwhile, whose request the bridge takes only once the steps before it ended, if
+// it is still `creating`: the request saved is always the one its steps ran with. A request
+// without tenants creates the bridge's database alone: the bridge waits for its home tenant,
+// registered nowhere and without a process.
 export async function createBridge(
 	deps: BridgeRunnerDeps,
-	request: BridgeRequest
+	creation: CreationRequest
 ): Promise<CreationResult> {
+	const request = { ...creation, tenants: creation.tenants ?? makeWaitingTenants() };
 	const ensured = await ensureOrganizationBridge(deps, request);
 	return deps.locks.run(ensured.id, async () => {
 		const found = (await findBridge(deps.database, ensured.id)) ?? ensured;
 		if (found.state !== 'creating') return { kind: 'exists', bridge: found };
+		// Only an earlier request with a home tenant may have registered the bridge.
+		const mayBeRegistered = hasHomeTenant(found.tenants);
 		const bridge = (await saveBridgeRequest(deps.database, found.id, request)) ?? found;
-		return runCreationSteps(deps, bridge);
+		return runCreationSteps(deps, bridge, mayBeRegistered);
 	});
 }
 
-async function runCreationSteps(
+export type CreationStepsResult = Exclude<CreationResult, { readonly kind: 'exists' }>;
+
+// Runs the steps a bridge's tenants ask: with a home tenant, the database, the registrations and
+// the start, which leave the bridge `running`; without, the database and, while the bridge may be
+// registered, the registrations' end, which leave it waiting. A step that fails leaves the bridge
+// in the state it is in, `creating`, or waiting for its home tenant when a change of its tenants
+// runs the steps, with the step.
+export async function runCreationSteps(
 	deps: BridgeRunnerDeps,
-	bridge: BridgeRow
-): Promise<CreationResult> {
+	bridge: BridgeRow,
+	mayBeRegistered = true
+): Promise<CreationStepsResult> {
 	const ids = { bridge: bridge.id, organization: bridge.organizationId };
 	const secrets = openSecrets(deps, bridge);
+	const isCreation = bridge.state === 'creating';
+	const waits = !hasHomeTenant(bridge.tenants);
 	let step: CreationStep = 'database';
 	try {
 		const databaseUrl = await ensureBridgeDatabase(
@@ -112,37 +133,45 @@ async function runCreationSteps(
 			secrets.databasePassword
 		);
 		step = 'registrations';
-		await deps.registrar.register(
-			bridge,
-			renderBridgeRegistrations(
-				{
-					serverName: bridge.serverName,
-					appserviceUrl: makeBridgeUrl(deps.config.internalUrl, bridge.id)
-				},
-				secrets
-			)
-		);
-		step = 'start';
-		const started = await startBridgeProcess(deps, bridge, secrets, databaseUrl);
-		const notReady = describeReadiness(
-			await started.waitUntilReady(deps.config.bridgeReadyTimeoutMs)
-		);
-		if (notReady !== null) {
-			await started.stop();
-			throw new BridgeNotReadyError(notReady);
+		if (waits) {
+			// A bridge that waits is registered nowhere: what a run of the steps registered, before the
+			// bridge's tenants lost their home tenant, goes. A creation that never had a home tenant has
+			// nothing to take away, and reads no Secret of the organization.
+			if (mayBeRegistered) await deps.registrar.unregister(bridge);
+		} else {
+			await deps.registrar.register(
+				bridge,
+				renderBridgeRegistrations(
+					{
+						serverName: bridge.serverName,
+						appserviceUrl: makeBridgeUrl(deps.config.internalUrl, bridge.id)
+					},
+					secrets
+				)
+			);
+			step = 'start';
+			const started = await startBridgeProcess(deps, bridge, secrets, databaseUrl);
+			const notReady = describeReadiness(
+				await started.waitUntilReady(deps.config.bridgeReadyTimeoutMs)
+			);
+			if (notReady !== null) {
+				await started.stop();
+				throw new BridgeNotReadyError(notReady);
+			}
 		}
 	} catch (error: unknown) {
 		const reason = describeFailure(error);
 		deps.logger.warn(
 			{ ...ids, step, reason, error: summarizeError(error) },
-			'bridge creation failed'
+			isCreation ? 'bridge creation failed' : 'bridge change failed'
 		);
-		await saveBridgeState(deps.database, bridge.id, 'creating', step);
+		await saveBridgeState(deps.database, bridge.id, bridge.state, step);
 		return { kind: 'failed', bridge: { ...bridge, failedStep: step }, step, reason };
 	}
-	await saveBridgeState(deps.database, bridge.id, 'running', null);
-	deps.logger.info(ids, 'bridge created');
-	return { kind: 'created', bridge: { ...bridge, state: 'running', failedStep: null } };
+	const state = waits ? WAITING_FOR_HOME_TENANT : 'running';
+	await saveBridgeState(deps.database, bridge.id, state, null);
+	deps.logger.info(ids, isCreation ? 'bridge created' : 'bridge changed');
+	return { kind: 'created', bridge: { ...bridge, state, failedStep: null } };
 }
 
 // What a start of a bridge the platform created needs, made before its process stops: its secrets,
