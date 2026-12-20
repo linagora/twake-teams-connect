@@ -134,6 +134,11 @@ const platformSchema = z
 		),
 		// How often the platform copies each running bridge's link periods, which the statements read.
 		PLATFORM_LINK_PERIODS_COPY_SECONDS: setting(z.coerce.number().int().min(1).default(3_600)),
+		// How long a connection URL serves unless it was used or revoked: seven days, since a tenant
+		// admin may need that long to be found and to find a moment to consent.
+		PLATFORM_CONNECTION_URL_LIFETIME_SECONDS: setting(
+			z.coerce.number().int().min(1).default(604_800)
+		),
 		// The Postgres role that creates each bridge's database and role.
 		PLATFORM_DATABASE_ADMIN_URL: setting(postgresUrl),
 		// The namespace of the organizations' Synapses, where their registrations go.
@@ -256,6 +261,7 @@ export interface PlatformConfig {
 	readonly bridgePorts: PortRange;
 	readonly controlPlaneUpdateTimeoutMs: number;
 	readonly linkPeriodsCopyMs: number;
+	readonly connectionUrlLifetimeMs: number;
 	readonly databaseAdminUrl: string;
 	readonly kubernetes: Kubernetes;
 	readonly controlPlane: ControlPlane;
@@ -300,6 +306,7 @@ export function loadPlatformConfig(env: NodeJS.ProcessEnv): SettingsResult<Platf
 			bridgePorts: { from: values.PLATFORM_BRIDGE_PORTS_FROM, to: values.PLATFORM_BRIDGE_PORTS_TO },
 			controlPlaneUpdateTimeoutMs: values.PLATFORM_CONTROL_PLANE_UPDATE_TIMEOUT_SECONDS * 1_000,
 			linkPeriodsCopyMs: values.PLATFORM_LINK_PERIODS_COPY_SECONDS * 1_000,
+			connectionUrlLifetimeMs: values.PLATFORM_CONNECTION_URL_LIFETIME_SECONDS * 1_000,
 			databaseAdminUrl: values.PLATFORM_DATABASE_ADMIN_URL,
 			kubernetes: {
 				apiUrl: values.KUBERNETES_API_URL,

@@ -6,10 +6,6 @@ import { hasHomeTenant } from '../bridges/tenants.js';
 import { WAITING_FOR_HOME_TENANT, type ConnectionRole } from '../schema.js';
 import { saveConnection, type ConnectionRow } from './store.js';
 
-// How long a connection URL serves, unless it was used. The tenant admin may need days to find the
-// right administrator.
-export const CONNECTION_LIFETIME_MS = 7 * 24 * 60 * 60 * 1000;
-
 // A connection URL is the public address's `connect` path, then its token.
 export function makeConnectionUrl(publicUrl: string, token: string): string {
 	return makeUrlUnder(publicUrl, `connect/${token}`).toString();
@@ -52,7 +48,7 @@ export async function askConnection(
 		bridgeId: bridge.id,
 		role,
 		token,
-		expiresAt: new Date(Date.now() + CONNECTION_LIFETIME_MS)
+		expiresAt: new Date(Date.now() + deps.config.connectionUrlLifetimeMs)
 	});
 	deps.logger.info(
 		{ bridge: bridge.id, organization: bridge.organizationId, connection: connection.id, role },
