@@ -1782,3 +1782,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: agent (autonomous run of the console, ticket #284), to be confirmed by the maintainer
 - Why: a stage of its own keeps the console's hundreds of dependencies out of the platform's image and its cache, and a change of the platform's code from rebuilding the console. The check that the page holds the nonce's place fails the build, where a platform that stops at startup would fail a deployment.
 - Scope: the console, #284.
+
+## 2026-12-20, [Infra] CI lints the console's packages in `check` and runs its journeys on the image in `image`
+
+- Decision: the `check` workflow gets a `console` job: lint, types and build of the console and of its journeys' package, and the audits, `npm audit --omit=dev` and `--audit-level=high`, as the platform's. The `image` workflow runs the journeys on the image it just built, once the development stack has run it and is down, with `E2E_APP_IMAGE` and Docker's host network on the runner, before anything is pushed, so that a failing journey keeps main from publishing the image as a failing stack does.
+- Decided by: agent (autonomous run of the console, ticket #284), to be confirmed by the maintainer
+- Why: the image is what a deployment runs, and the console's place in it, the rights its files give the non-root user, the read-only root filesystem and the compiled platform are what the sources do not show, so the journeys run there, as the standard asks ("tested as its production image"), in the workflow that already builds the image once. The journeys are light enough for a runner, whatever the black-box suite's Synapse containers already ask of one: Postgres, a few Node processes and Chromium, and the 60 journeys ran in 29 seconds against the image on a shared machine with 20 cores (2026-12-20); their cost is installing Chromium and its system libraries, about a minute, in the `image` workflow.
+- Scope: the console, #284.

@@ -29,10 +29,11 @@ jobs:
           echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
       - run: charts/check-chart.sh
 
-  # Only an image the development stack ran is pushed (ADR 068): it is built once and loaded into
-  # the runner's Docker, where the stack runs it and from where main pushes it, as latest and as
-  # sha- followed by the commit's first seven characters, the tag a deployment pins, then the chart
-  # of the same commit, which names that image.
+  # Only an image the development stack ran, and the console's journeys, is pushed (ADR 068): it is
+  # built once and loaded into the runner's Docker, where the stack runs it, then the journeys, and
+  # from where main pushes it, as latest and as sha- followed by the commit's first seven
+  # characters, the tag a deployment pins, then the chart of the same commit, which names that
+  # image.
   image:
     needs: chart
     runs-on: ubuntu-latest
@@ -79,6 +80,39 @@ jobs:
       - if: failure()
         run: docker compose logs
       - run: docker compose down --volumes
+      # The console's journeys run against this image too, as a deployment runs it: its own command
+      # and console, as non-root on a read-only root filesystem, with the fakes of what the platform
+      # meets (console/e2e). The stack's own sources and harness need the platform's dependencies.
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            console/e2e/package-lock.json
+      - run: npm ci
+      - run: npm ci
+        working-directory: console/e2e
+      - run: npx playwright install --with-deps chromium
+        working-directory: console/e2e
+      - run: ./scripts/start.sh
+        working-directory: console/e2e
+        env:
+          E2E_APP_IMAGE: ${{ env.BRIDGE_IMAGE }}
+      - run: npx playwright test
+        working-directory: console/e2e
+      - if: always()
+        run: ./scripts/stop.sh
+        working-directory: console/e2e
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: console-journeys
+          path: |
+            console/e2e/playwright-report
+            console/e2e/test-results
+            console/e2e/.stack/stack.log
+          if-no-files-found: ignore
       - if: github.event_name == 'push'
         uses: docker/login-action@v3
         with:
