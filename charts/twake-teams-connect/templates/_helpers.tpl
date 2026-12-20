@@ -157,6 +157,9 @@ to start a bridge, which the platform would only find out later */}}
   "PLATFORM_ADMINS" (join "," $config.platformAdmins)
   "ORGANIZATIONS_HOMESERVER_URL_PATTERN" $config.organizationsHomeserverUrlPattern
   "ORGANIZATIONS_TWAKE_CHAT_URL_PATTERN" $config.organizationsTwakeChatUrlPattern
+  "LDAP_REST_URL" $config.ldapRestUrl
+  "LDAP_REST_SERVICE_ID" $config.ldapRestServiceId
+  "LDAP_REST_CACHE_SECONDS" $config.ldapRestCacheSeconds
   "LOG_LEVEL" $config.logLevel
   "SHUTDOWN_DEADLINE_MS" $config.shutdownDeadlineMs
   "SENTRY_ENVIRONMENT" $config.sentryEnvironment

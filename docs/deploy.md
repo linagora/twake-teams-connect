@@ -158,6 +158,7 @@ The chart runs the platform, which runs the bridge of each Twake Workplace B2B o
    | `BRIDGE_MICROSOFT_CLIENT_CERTIFICATE` | The certificate of the platform's app registration (ADR 0010), in PEM, which every bridge signs in with, and the platform itself reads tenants with: the environment's own, which `scripts/setup-linagora-app.ps1` writes to the environment's OpenBao ([setup-m365.md](setup-m365.md#the-platforms-app-registration)) |
    | `BRIDGE_MICROSOFT_CLIENT_PRIVATE_KEY` | Its private key, in PEM, which the script writes there too; or, in place of both, `BRIDGE_MICROSOFT_CLIENT_SECRET`, a client secret |
    | `SSO_PLATFORM_CLIENT_SECRET` | With the console ([The console](#the-console)): the secret of the platform's confidential client in Twake's SSO, which the SSO's team gives |
+   | `LDAP_REST_HMAC_SECRET` | With the console too: the secret of the platform's HMAC credential on Twake Workplace's directory API, ldap-rest, which its team issues ([The console](#the-console), step 3) |
    | `SENTRY_DSN`, `BRIDGE_SENTRY_DSN` | Optional: where Sentry receives the platform's errors, and its bridges' |
 
 4. **Its values**, under `platform.config`. `.env.platform.example` describes each setting and its default; its key under `config` is its variable's name in camel case, `organizationsNamespace` for `ORGANIZATIONS_NAMESPACE`.
@@ -194,7 +195,7 @@ To check it: `kubectl -n <namespace> port-forward deploy/<release>-platform 8081
 
 ## The console
 
-The platform serves the console, the web application of the platform admins and, to come, of the organization admins, at `https://<host>/console` ([architecture.md](architecture.md#the-console)): the image carries it, the platform's Ingress routes `/console` to it, and the platform's chart takes its settings. It is off until `platform.config.ssoIssuer` is set, so that an environment that has no clients in Twake's SSO yet runs as before.
+The platform serves the console, the web application of the platform admins and the organization admins, at `https://<host>/console` ([architecture.md](architecture.md#the-console)): the image carries it, the platform's Ingress routes `/console` to it, and the platform's chart takes its settings. It is off until `platform.config.ssoIssuer` is set, so that an environment that has no clients in Twake's SSO yet runs as before.
 
 1. **Two clients in Twake's SSO**, which the SSO's team registers for each environment, since LemonLDAP::NG keeps its relying parties in its database and not in git (read 2026-12-20). Their names are the settings' defaults:
 
@@ -221,10 +222,23 @@ The platform serves the console, the web application of the platform admins and,
        organizationsTwakeChatUrlPattern: https://chat-{organization}.tc-apps.dev.twake.lin-saas.com
    ```
 
-   `.env.platform.example` describes each setting. The chart refuses nothing, and the platform stops at startup on a secret without an issuer, an issuer without a secret, an issuer that is neither HTTPS nor on the machine itself, a confidential client's id or secret that holds a percent sign or a colon, a pattern (below) that is no address, or a console it finds no build of. `platformAdmins` lists the addresses, as the SSO's userinfo gives them, of the people who see every organization; anyone else the SSO vouches for gets the page that says the console is for the organizations' admins.
+   `.env.platform.example` describes each setting. The chart refuses nothing, and the platform stops at startup on a secret without an issuer, an issuer without a secret, an issuer that is neither HTTPS nor on the machine itself, a confidential client's id or secret that holds a percent sign or a colon, a pattern (below) that is no address, or a console it finds no build of. `platformAdmins` lists the addresses, as the SSO's userinfo gives them, of the people who see every organization; anyone else the SSO vouches for gets the page that says the console is for the organizations' admins, unless Twake Workplace's directory lists them as owner or admin of an organization (the next step). List only addresses of accounts that exist: the directory refuses to give an address that an account holds to another account, which is what lets the console tell people by their address, and an address that no account holds yet is not protected that way: another person's account could take it, and sign in as a platform admin.
 
    The two patterns are the addresses that follow an organization, which each environment names its own way: `{organization}` stands for the organization's id and `{domain}` for the domain the chat control plane deploys its Twake Chat for. The values above are Twake's development platform's, read on 2026-12-20: the organization `teamsmaudetcloudfaab43` has its homeserver in the Service `chat-org-teamsmaudetcloudfaab43-twake-synapse` of the namespace `saas-a`, and its Twake Chat at `https://chat-teamsmaudetcloudfaab43.tc-apps.dev.twake.lin-saas.com`. An organization whose id holds `twake` has a Service named without `-twake`, which no pattern gives: the platform admin corrects the address in the console before they create the bridge. Left empty, a pattern proposes nothing and the platform admin types the address.
-3. **One public HTTPS address**, the platform's: the console, its settings and its API share its origin, and nothing of them is on the internal listener. The console forbids framing and holds a content security policy that connects to the platform and the SSO's origin alone.
-4. **The network**. Out of the platform: HTTPS to the SSO's issuer, for its discovery, its keys, its introspection and its userinfo; into it, from the SSO: the back-channel logout, at the public address.
+3. **The directory's credential**, which tells the console who administers an organization: Twake Workplace's directory API, ldap-rest, lists the organizations an address is owner or admin of, and an organization's users. The platform signs its requests with an HMAC credential of its own, which ldap-rest's team issues, as it does for Twake Pro's back end: on the development platform, a line in the deployment repository beside the other services' credentials, and a key in OpenBao. ldap-rest gives a service with such a credential every right, so that the platform must be unable to write: it makes two reads, and its client has no other method.
+
+   ```yaml
+   platform:
+     config:
+       ldapRestUrl: http://<ldap-rest's Service>:<its port>
+       # defaults to twake-teams-connect-platform
+       ldapRestServiceId: <the platform's id on ldap-rest>
+       # defaults to 180, at most 300
+       ldapRestCacheSeconds: 180
+   ```
+
+   and the credential's secret, `LDAP_REST_HMAC_SECRET`, in the Secret of step 2. The address has no path, and the id and the secret hold no colon nor space, which ldap-rest's own reading of a credential would split. The platform stops at startup on an address without a secret and on a secret without an address, and the console has no organization admin while it has neither. It keeps what ldap-rest says for `ldapRestCacheSeconds`, and for no longer, whether ldap-rest answers or not: an organization admin whom the directory stops listing loses the console within that time. While ldap-rest does not answer, nobody gains access through it, and a person it would have to tell about is shown a page that says the platform does not answer, which is no verdict on whether they have a role. A platform admin does not depend on it. ldap-rest tells no more than an address's organizations: it answers an empty list for a person who has none, and, as its code reads, also when its own search of the directory fails, so that a directory in trouble can read as no role.
+4. **One public HTTPS address**, the platform's: the console, its settings and its API share its origin, and nothing of them is on the internal listener. The console forbids framing and holds a content security policy that connects to the platform and the SSO's origin alone.
+5. **The network**. Out of the platform: HTTPS to the SSO's issuer, for its discovery, its keys, its introspection and its userinfo, and HTTP or HTTPS to ldap-rest; into it, from the SSO: the back-channel logout, at the public address.
 
 To check it: open `https://<host>/console/` in a browser, which goes to the SSO and comes back with the console's home for a platform admin. `curl -s -o /dev/null -w '%{http_code}' https://<host>/console/api/me` answers `401` without an access token.
