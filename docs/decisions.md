@@ -1964,3 +1964,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: agent (autonomous run of the console, ticket #291), to be confirmed by the maintainer
 - Why: story 19 of spec #282 and the ticket's second criterion want every change of the console recorded with its author, and the next tickets add many: tenants, allowlist, connection URLs. A sentence in a README is read once; a lint error stops the pull request of whoever writes the route another way. The names are a list because a lint rule cannot tell which functions change the platform, so that a new one that records nothing joins it when it is written: `askConnection`, which makes a connection URL, is not on it, since spec #282 traces a URL's use and not its making, and the ticket that gives the console a route for it records the making or lists it. What no rule sees is a method that forgets to record, a file that registers routes and is not named `-routes.ts`, and a handle added to the route's context: review does, and the route's black-box test reads the trace through the console and checks the author, as the trace's own does.
 - Scope: the platform's console API, #291.
+
+## 2026-12-20, [Tech] The journeys make the command line's changes through the stack's control server
+
+- Decision: the stack's control server makes changes of the command line on request: `POST /changes` with an organization's id and a count asks the admin API that many creations it refuses, each of which the trace records with the command line as its author (`seedChanges` in `console/e2e/helpers/seed.ts`).
+- Decided by: agent (autonomous run of the console, ticket #291), to be confirmed by the maintainer
+- Why: the trace's journeys read more records than a page holds, and a refused creation is the one change that costs a request and no database, where a creation makes a database each. The records are an organization's of the journey's own, which it filters the trace by, so that the journeys that run at once, and the records they make, never meet.
+- Scope: the console's journeys, #291.

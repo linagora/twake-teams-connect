@@ -6,10 +6,10 @@ import type { FakeDeploymentState, FakeOrganization } from '../harness/fake-work
 import type { RunningPlatform } from '../harness/platform.js';
 
 // What the journeys ask of the stack beyond the console itself: the organizations the fake control
-// plane deploys, and the bridges the platform keeps for them. A journey makes the organizations it
-// needs, each under an id of its own, so that journeys that run at once never meet in one row. The
-// control server listens on the machine itself, as every fake of the stack does, and takes no
-// credential, since it holds none of the platform's.
+// plane deploys, the bridges the platform keeps for them, and the changes the command line made.
+// A journey makes the organizations it needs, each under an id of its own, so that journeys that
+// run at once never meet in one row. The control server listens on the machine itself, as every
+// fake of the stack does, and takes no credential, since it holds none of the platform's.
 const DEPLOYMENT_STATES = [
 	'succeeded',
 	'updating',
@@ -25,6 +25,13 @@ const organizationSchema = z.strictObject({
 	// The bridge the platform already has for it: one that waits for its home tenant, or one whose
 	// creation stopped at its registration, as the control plane holds its deployment failed.
 	bridge: z.enum(['waiting', 'failed registration']).nullable().default(null)
+});
+
+// Changes the command line made to an organization, for the trace to show. Each is a creation the
+// admin API refuses, which is the cheapest change to make and the trace records all the same.
+const changesSchema = z.strictObject({
+	organization: organizationSchema.shape.id,
+	count: z.number().int().min(1).max(100)
 });
 
 export interface ControlDeps {
@@ -80,6 +87,20 @@ export async function startControl(deps: ControlDeps): Promise<Control> {
 			}
 		}
 		return reply.code(201).send({ id });
+	});
+	app.post('/changes', async (request, reply) => {
+		const parsed = changesSchema.safeParse(request.body);
+		if (!parsed.success) return reply.code(400).send({ error: 'invalid' });
+		const { organization, count } = parsed.data;
+		for (let made = 0; made < count; made++) {
+			const refused = await deps.platform.callApi('POST', '/bridges', {
+				organizationId: organization
+			});
+			if (refused.status !== 400) {
+				return reply.code(502).send({ error: 'The platform did not refuse the creation' });
+			}
+		}
+		return reply.code(201).send({ count });
 	});
 	await app.listen({ host: deps.listenHost, port: 0 });
 	const address = app.server.address();

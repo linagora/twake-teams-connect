@@ -42,6 +42,23 @@ export async function seedOrganization(
 	return { id, domain };
 }
 
+// Changes the command line made to an organization, which the trace shows: the stack makes each as a
+// creation the admin API refuses, and the trace records all the same. They come before whatever the
+// journey does next, so that what the journey does is the newest.
+export async function seedChanges(
+	request: APIRequestContext,
+	stack: Stack,
+	organization: SeededOrganization,
+	count: number
+): Promise<void> {
+	const answer = await request.post(`${stack.controlUrl}/changes`, {
+		data: { organization: organization.id, count }
+	});
+	if (answer.status() !== 201) {
+		throw new Error(`The stack did not make the changes: ${String(answer.status())}`);
+	}
+}
+
 // What the console proposes for an organization's bridge, which the stack's patterns give.
 export function computeProposal(
 	stack: Stack,
