@@ -1,0 +1,27 @@
+/*
+ * The rules that @linagora/twake-icons 3.5.0 writes into a style element of its own when its Icon is
+ * imported (dist/Icon/styles.js, read on 2026-12-20). The element has no nonce, which the platform's
+ * content security policy does not let in, so the build leaves it out (rsbuild.config.ts) and this
+ * file holds the rules (docs/twake-mui-gaps.md).
+ */
+@keyframes twake-icon-spin {
+	from {
+		transform: rotate(0deg) translateZ(0);
+	}
+	to {
+		transform: rotate(360deg) translateZ(0);
+	}
+}
+
+.twake-icon {
+	fill: currentColor;
+	transform: translateZ(0);
+}
+
+.twake-icon--preserveColor {
+	fill: inherit;
+}
+
+.twake-icon--spin {
+	animation: twake-icon-spin 1s linear infinite;
+}

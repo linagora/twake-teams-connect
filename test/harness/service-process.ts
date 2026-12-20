@@ -152,7 +152,12 @@ function spawnFromSources(
 }
 
 function startFromSources(args: readonly string[], env: ServiceEnv): ServiceProcess {
-	const child = spawnFromSources(args, env);
+	return watchProcess(spawnFromSources(args, env));
+}
+
+// A process the harness started, watched as the harness watches a service: its lines, how it ended,
+// and its stop, a SIGTERM and then, past STOP_TIMEOUT_MS, a SIGKILL.
+export function watchProcess(child: ChildProcessByStdio<null, Readable, Readable>): ServiceProcess {
 	const stdout: string[] = [];
 	const stderr: string[] = [];
 	createInterface({ input: child.stdout }).on('line', (line) => stdout.push(line));

@@ -1,0 +1,51 @@
+# What twake-mui, twake-icons and twake-oidc lack, and what the console does meanwhile
+
+Each gap names what the console needs, what it uses meanwhile and where, and what the library would have to change. Read on 2026-12-20, at `@linagora/twake-mui` 23.5.1, `@linagora/twake-icons` 3.5.0 and `@linagora/twake-oidc` 1.4.2.
+
+## The primary color fails WCAG 2.1 AA
+
+- **Need**: text and buttons in the primary color that axe's `color-contrast` accepts (4.5:1 for text, WCAG 2.1 level AA, RGAA 3.2).
+- **Found**: `primary.main` is `Primary[600]`, `#0a84ff`, which makes 3.4:1 on the page's `#f3f6f9` and 3.7:1 on white. The outlined button of the sign-out failed axe on the first run.
+- **Meanwhile**: `src/ds/ThemeProvider/ThemeProvider.tsx` passes twake-mui's `palette` option, which sets `Primary[600]` to the ramp's next step, `Primary[700]`, `#006bd8`: 4.7:1 on the page, 5.1:1 on white, and 5.1:1 for white text on it.
+- **Upstream**: twake-ui moves its `primary.main` to a step that passes, or offers a theme that does.
+
+## twake-icons adds a style element with no nonce
+
+- **Need**: icons under a content security policy that lets styles in by nonce alone (`style-src 'self' 'nonce-…'`).
+- **Found**: importing `Icon` runs `dist/Icon/styles.js`, which creates a `<style>` element with the icons' rules and appends it to the head, with no nonce. The browser blocks it ("Applying inline style violates the following Content Security Policy directive"), and twake-mui's own theme imports `Icon` (`lib/overrides.js`), so that no application of twake-mui avoids it.
+- **Meanwhile**: `rsbuild.config.ts` gives that one module no content (`build/empty-loader.mjs`), and `src/app/twake-icons.css` holds its four rules.
+- **Upstream**: `Icon` brings its rules as a stylesheet, or takes a nonce.
+
+## No link that skips to the content
+
+- **Need**: a link, hidden until the keyboard reaches it, that goes to the main content (WCAG 2.4.1, RGAA 12.7).
+- **Meanwhile**: `src/ds/SkipLink/SkipLink.tsx`.
+- **Upstream**: a `SkipLink` in twake-mui, or one in `Layout`.
+
+## Two main landmarks in `Layout`
+
+- **Need**: one `main` landmark in a page (WCAG 1.3.1).
+- **Found**: `Main` renders a `<main>`, and `Content` a `<div role="main">`, so that the two together, as the standard's layout asks, hold two (`dist/components/Layout/Main.js` and `Content.js`).
+- **Meanwhile**: `src/ds/AppShell/AppShell.tsx` holds a `<header>`, a `<nav>` and one `<main>`, which takes the focus when the route changes.
+- **Upstream**: `Content` renders a plain `div`.
+
+## A navigation link that is not a link
+
+- **Need**: the entries of a navigation announced as links, the current one marked `aria-current="page"`.
+- **Found**: `NavLink` and `NavLinkBase` render a `<div role="button" tabindex="0">`, and `ListItemButton` is not typed as an overridable component, so that `component={NavLink}` of react-router does not type-check.
+- **Meanwhile**: `src/ds/NavigationLink/NavigationLink.tsx` renders MUI's `ListItemButton` as an `<a>`, with the address and the click its caller's router gives.
+- **Upstream**: a navigation item that renders a link, and a `ListItemButton` that takes a `component`.
+
+## The shared sign-in does not refresh its tokens
+
+- **Need**: a session that outlives the access token's hour without the person signing in again (the standard's section 8 asks for a refresh before expiry and on 401, shared by concurrent calls).
+- **Found**: `@linagora/twake-oidc` keeps the access token in memory and has no refresh: no call of `dist/` names one. A page that stays open past the token's end gets 401 from the platform.
+- **Meanwhile**: the console answers a 401 with the page that says the session ended and offers to sign in again (`src/ui/screens/SessionEndedScreen.tsx`), which the SSO answers at once while its session lasts. It does not send the person to the SSO by itself, as the package's `redirectOnUnauthorized` would: a platform that refuses a token the SSO still gives would loop. A section that holds a form a person fills over an hour will lose it, until the package refreshes.
+- **Upstream**: a refresh in the package, shared by concurrent calls and falling back to the SSO only when it fails.
+
+## The shared sign-out goes to `/` when the SSO does not answer
+
+- **Need**: a sign-out that ends in the console's own page when the SSO is down.
+- **Found**: `logOut()` discovers the SSO's end-session endpoint first. When that fails, it logs the error, drops the tokens and goes to `/` (`dist/oidc.js`), where the platform's public listener answers not found.
+- **Meanwhile**: nothing: the person is signed out of the console in every tab and their access token is revoked at the platform, while their session at the SSO lasts until it ends. The console's `signOut` use case cannot see the failure, since the package does not throw it.
+- **Upstream**: `logOut()` goes to the post-logout redirect URI whatever the discovery says, or throws.

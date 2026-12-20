@@ -1,0 +1,26 @@
+import type { Analytics } from '@/application/analytics/ports';
+import type { AuthSession } from '@/application/ports/auth-session';
+import type { ConsoleApi } from '@/application/ports/console-api';
+import { fetchPerson } from '@/application/use-cases/fetch-person';
+import { restoreSession } from '@/application/use-cases/restore-session';
+import { retrySignIn } from '@/application/use-cases/retry-sign-in';
+import { signOut } from '@/application/use-cases/sign-out';
+import type { UseCases } from '@/application/use-cases/use-cases';
+import { watchSessionEnd } from '@/application/use-cases/watch-session-end';
+
+export interface UseCasesDeps {
+	readonly session: AuthSession;
+	readonly api: ConsoleApi;
+	readonly analytics: Analytics;
+}
+
+// Binds each use case to the adapters the console runs on.
+export function makeUseCases({ session, api, analytics }: UseCasesDeps): UseCases {
+	return {
+		restoreSession: () => restoreSession(session),
+		fetchPerson: () => fetchPerson(api),
+		signOut: (input) => signOut({ api, session, analytics }, input),
+		retrySignIn: (input) => retrySignIn({ session, analytics }, input),
+		watchSessionEnd: (callback) => watchSessionEnd(session, callback)
+	};
+}

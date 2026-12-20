@@ -27,6 +27,9 @@ platform_own_secret=(--set platform.secretEnv.DATABASE_URL=postgres://x)
 # Its public address named without an Ingress.
 platform_private=(--set platform.ingress.enabled=false
 	--set platform.config.platformPublicUrl=https://teams.example.org)
+# The console turned on: Twake's SSO, and the platform admins.
+platform_console=(--set platform.config.ssoIssuer=https://sso.example.org
+	--set 'platform.config.platformAdmins={ada@example.org,bob@example.org}')
 
 render() {
 	helm template bridge "$chart" --namespace chat "$@"
@@ -405,6 +408,29 @@ expect 'platform public backend' \
 	"$(grep -A3 'service:' <<<"$platform_ingress_manifest" | sed -n 's/^ *name: //p' | sort -u | tr '\n' ' ')" \
 	'bridge-platform public '
 
+# The console, once its SSO is set, has its own path on the same public listener, and the settings
+# it needs reach the platform: the SSO's issuer, the two clients' ids when the values name them, and
+# the platform admins as a list of addresses. Left empty, each is not set, so that the platform's
+# defaults apply, and the console stays off.
+platform_console_ingress_manifest=$(render "${platform[@]}" "${platform_secret[@]}" "${platform_console[@]}" \
+	--show-only templates/platform/ingress.yaml)
+expect 'platform public paths with the console' \
+	"$(sed -n 's/^ *- path: //p' <<<"$platform_console_ingress_manifest" | tr '\n' ' ')" \
+	'/bridges /connect /console /signin/callback '
+expect 'platform public path types with the console' \
+	"$(sed -n 's/^ *pathType: //p' <<<"$platform_console_ingress_manifest" | tr '\n' ' ')" \
+	'Prefix Prefix Prefix Exact '
+expect 'platform unset SSO issuer' "$(platform_env_value SSO_ISSUER)" ''
+expect 'platform SSO issuer' "$(platform_env_value SSO_ISSUER "${platform_console[@]}")" '"https://sso.example.org"'
+expect 'platform unset console clients' \
+	"$(platform_env_value SSO_CONSOLE_CLIENT_ID "${platform_console[@]}")$(platform_env_value SSO_PLATFORM_CLIENT_ID "${platform_console[@]}")" ''
+expect 'platform console client' \
+	"$(platform_env_value SSO_CONSOLE_CLIENT_ID "${platform_console[@]}" --set platform.config.ssoConsoleClientId=console-x)" '"console-x"'
+expect 'platform confidential client' \
+	"$(platform_env_value SSO_PLATFORM_CLIENT_ID "${platform_console[@]}" --set platform.config.ssoPlatformClientId=platform-x)" '"platform-x"'
+expect 'platform unset admins' "$(platform_env_value PLATFORM_ADMINS)" ''
+expect 'platform admins' "$(platform_env_value PLATFORM_ADMINS "${platform_console[@]}")" '"ada@example.org,bob@example.org"'
+
 # The platform's rights: read, write and delete the Secrets of the organizations' namespace, and
 # nothing else, through its own ServiceAccount.
 platform_rights_manifest=$(render "${platform[@]}" "${platform_secret[@]}" \
@@ -431,7 +457,7 @@ expect 'platform own secret reference' \
 		grep -A1 'secretRef:' | sed -n 's/^ *name: //p')" 'bridge-platform-env'
 platform_secrets=(DATABASE_URL PLATFORM_ADMIN_TOKEN PLATFORM_SECRET_KEY PLATFORM_DATABASE_ADMIN_URL
 	CONTROL_PLANE_OPS_TOKEN BRIDGE_MICROSOFT_CLIENT_CERTIFICATE BRIDGE_MICROSOFT_CLIENT_PRIVATE_KEY
-	BRIDGE_MICROSOFT_CLIENT_SECRET SENTRY_DSN BRIDGE_SENTRY_DSN)
+	BRIDGE_MICROSOFT_CLIENT_SECRET SSO_PLATFORM_CLIENT_SECRET SENTRY_DSN BRIDGE_SENTRY_DSN)
 for name in "${platform_secrets[@]}"; do
 	expect "platform $name outside the environment" \
 		"$(render "${platform[@]}" --set "platform.secretEnv.$name=x" | grep -c "^ *- name: $name\$" || true)" '0'

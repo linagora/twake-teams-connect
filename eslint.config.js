@@ -5,7 +5,15 @@ import ts from 'typescript-eslint';
 
 export default ts.config(
 	{
-		ignores: ['dist', 'node_modules', 'drizzle', 'drizzle-notification-service', 'drizzle-platform']
+		// The console and its journeys are packages of their own, with their own rules (console/).
+		ignores: [
+			'dist',
+			'node_modules',
+			'drizzle',
+			'drizzle-notification-service',
+			'drizzle-platform',
+			'console'
+		]
 	},
 	js.configs.recommended,
 	...ts.configs.recommended,

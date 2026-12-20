@@ -22,9 +22,10 @@ spec:
     - host: {{ required "platform.ingress.host names the platform's public address" .Values.platform.ingress.host | quote }}
       http:
         # The bridges' public paths, which the public listener sorts out of the rest of /bridges,
-        # the pages a tenant admin opens to connect a tenant, with Microsoft's callbacks, and the one
-        # sign-in callback, to the public listener alone: the admin API, the homeserver's
-        # transactions, the probes and the metrics stay on the internal one
+        # the pages a tenant admin opens to connect a tenant, with Microsoft's callbacks, the
+        # console, once its SSO is set, and the one sign-in callback, to the public listener alone:
+        # the admin API, the homeserver's transactions, the probes and the metrics stay on the
+        # internal one
         paths:
           - path: /bridges
             pathType: Prefix
@@ -40,6 +41,15 @@ spec:
                 name: {{ include "twake-teams-connect.platform.name" . }}
                 port:
                   name: public
+          {{- if .Values.platform.config.ssoIssuer }}
+          - path: /console
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ include "twake-teams-connect.platform.name" . }}
+                port:
+                  name: public
+          {{- end }}
           - path: /signin/callback
             pathType: Exact
             backend:

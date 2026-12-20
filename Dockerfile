@@ -1,3 +1,16 @@
+# The console, a single-page application from a package of its own (console/), which the platform
+# serves under /console (docs/architecture.md). Its page holds the place for the nonce that the
+# platform's content security policy needs, and the platform stops without it.
+FROM node:24-slim AS console
+WORKDIR /console
+COPY console/package.json console/package-lock.json ./
+RUN npm ci
+COPY console/tsconfig.json console/rsbuild.config.ts console/index.html ./
+COPY console/build ./build
+COPY console/public ./public
+COPY console/src ./src
+RUN npm run build && grep -q __CSP_NONCE__ dist/index.html
+
 FROM node:24-slim AS build
 WORKDIR /app
 COPY package.json package-lock.json ./
@@ -17,6 +30,8 @@ COPY drizzle-notification-service ./drizzle-notification-service
 COPY drizzle-platform ./drizzle-platform
 # The Teams app package's icons, which its command writes with the manifest
 COPY teams-app/*.png ./teams-app/
+# The built console, where the platform looks for it (CONSOLE_DIR defaults to ./console)
+COPY --from=console /console/dist ./console
 USER 10000:10000
 EXPOSE 8080 9464
 # The bridge; the notification service runs from the same image with

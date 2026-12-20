@@ -23,6 +23,7 @@ import { loadPlatformConfig, type PlatformConfig } from './config.js';
 import type { ConnectionDeps } from './connections/flow.js';
 import { makeConnectionMicrosoft } from './connections/microsoft.js';
 import { registerConnectionRoutes } from './connections/routes.js';
+import { makeConsoleRoutes } from './console/index.js';
 import { makePlatformMetrics } from './metrics.js';
 import { makeControlPlaneApi } from './organizations/control-plane.js';
 import { makeSecretsApi } from './organizations/kubernetes.js';
@@ -87,10 +88,16 @@ async function start(config: PlatformConfig, logger: Logger): Promise<void> {
 	const linkPeriodsCopy = makeLinkPeriodsCopy(deps);
 
 	let shuttingDown = false;
+	// The probes are on the internal listener, which listens first: ready means the public one
+	// accepts connections too, or a deployment would send people to a port nobody listens on yet.
+	let publicListening = false;
 	const internal = makeHttpServer({
 		isLive: () => true,
 		checkReadiness: makeReadinessCheck(
-			{ database: () => database.isAnswering() },
+			{
+				database: () => database.isAnswering(),
+				publicListener: () => Promise.resolve(publicListening)
+			},
 			() => shuttingDown,
 			READINESS_TIMEOUT_MS
 		)
@@ -101,9 +108,22 @@ async function start(config: PlatformConfig, logger: Logger): Promise<void> {
 	await internal.listen({ host: config.httpHost, port: config.internalPort });
 	// Browsers and Graph reach it apart from the internal listener: no probe answers there either.
 	const publicServer = makeServer();
-	registerPublicRoutes(publicServer, processes, logger);
+	registerPublicRoutes(
+		publicServer,
+		processes,
+		logger,
+		config.console === null
+			? null
+			: await makeConsoleRoutes({
+					config: config.console,
+					publicUrl: config.publicUrl,
+					database,
+					logger
+				})
+	);
 	registerConnectionRoutes(publicServer, connectionDeps);
 	await publicServer.listen({ host: config.httpHost, port: config.publicPort });
+	publicListening = true;
 
 	// The bridges it runs start again with the platform, each on its own, with the settings saved
 	// last: a change saved since the list was read started its bridge already.

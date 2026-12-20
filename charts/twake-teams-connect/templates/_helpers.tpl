@@ -149,6 +149,10 @@ to start a bridge, which the platform would only find out later */}}
   "ORGANIZATIONS_NAMESPACE" $config.organizationsNamespace
   "CONTROL_PLANE_URL" (required "platform.config.controlPlaneUrl names the control plane's deployments API" $config.controlPlaneUrl)
   "CONTROL_PLANE_ACTOR" (required "platform.config.controlPlaneActor names who acts in the control plane's audit" $config.controlPlaneActor)
+  "SSO_ISSUER" $config.ssoIssuer
+  "SSO_CONSOLE_CLIENT_ID" $config.ssoConsoleClientId
+  "SSO_PLATFORM_CLIENT_ID" $config.ssoPlatformClientId
+  "PLATFORM_ADMINS" (join "," $config.platformAdmins)
   "LOG_LEVEL" $config.logLevel
   "SHUTDOWN_DEADLINE_MS" $config.shutdownDeadlineMs
   "SENTRY_ENVIRONMENT" $config.sentryEnvironment

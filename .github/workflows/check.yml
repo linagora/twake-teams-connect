@@ -24,6 +24,35 @@ jobs:
       - run: npm audit --audit-level=high
       - run: npm run check
 
+  # The console and its journeys are packages of their own (console/): lint, types and build for
+  # each, and the audit of what the console ships, as for the platform. The journeys run in the
+  # image workflow, against the image the platform's console ships in.
+  console:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: |
+            console/package-lock.json
+            console/e2e/package-lock.json
+      - run: npm ci
+        working-directory: console
+      - run: npm audit --omit=dev
+        working-directory: console
+      - run: npm audit --audit-level=high
+        working-directory: console
+      - run: npm run check
+        working-directory: console
+      - run: npm ci
+        working-directory: console/e2e
+      - run: npm audit --audit-level=high
+        working-directory: console/e2e
+      - run: npm run check
+        working-directory: console/e2e
+
   # The partner tenant admin's script runs on PowerShell, not on the bridge's Node. The runner's
   # image brings PowerShell 7.6, Pester 5.9, PSScriptAnalyzer 1.25 and Microsoft Graph PowerShell
   # 2.41 (https://github.com/actions/runner-images/blob/main/images/ubuntu/Ubuntu2404-Readme.md,
