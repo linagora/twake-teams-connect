@@ -183,11 +183,20 @@ platform:
     bridgeMicrosoftClientId: ''
     # Defaults to the bridge's, info.
     bridgeLogLevel: ''
+    # The console, which the platform serves under /console once the issuer is set, and the
+    # Ingress routes: Twake's SSO as the issuer its discovery document names (HTTPS, except on
+    # localhost), the ids of the console's public client and of the platform's confidential client,
+    # which default to teams-connect-console and teams-connect-platform, and the platform admins'
+    # email addresses. The confidential client's secret is SSO_PLATFORM_CLIENT_SECRET, below.
+    ssoIssuer: ''
+    ssoConsoleClientId: ''
+    ssoPlatformClientId: ''
+    platformAdmins: []
   # The secret settings: DATABASE_URL, PLATFORM_ADMIN_TOKEN, PLATFORM_SECRET_KEY,
   # PLATFORM_DATABASE_ADMIN_URL, CONTROL_PLANE_OPS_TOKEN, BRIDGE_MICROSOFT_CLIENT_CERTIFICATE with
-  # BRIDGE_MICROSOFT_CLIENT_PRIVATE_KEY, or BRIDGE_MICROSOFT_CLIENT_SECRET, and, for Sentry,
-  # SENTRY_DSN and BRIDGE_SENTRY_DSN. They come from the Secret named here, or else from secretEnv,
-  # as the bridge's do.
+  # BRIDGE_MICROSOFT_CLIENT_PRIVATE_KEY, or BRIDGE_MICROSOFT_CLIENT_SECRET, SSO_PLATFORM_CLIENT_SECRET
+  # with the console, and, for Sentry, SENTRY_DSN and BRIDGE_SENTRY_DSN. They come from the Secret
+  # named here, or else from secretEnv, as the bridge's do.
   existingSecret: ''
   secretEnv: {}
   # The ingress controller reaches the public listener, and the organizations' homeservers, the
@@ -196,7 +205,8 @@ platform:
     publicPort: 8080
     internalPort: 8081
   # The public HTTPS address: it takes browsers and Graph to the bridges' public paths, to the pages
-  # a tenant admin opens to connect a tenant, and to the one sign-in callback, and nothing else.
+  # a tenant admin opens to connect a tenant, and to the one sign-in callback, and the console's
+  # people to the console, once ssoIssuer is set, and nothing else.
   ingress:
     enabled: false
     className: ''
