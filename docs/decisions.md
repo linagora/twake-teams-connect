@@ -1986,3 +1986,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Why: the allowlist can be changed only while a bridge runs, and a bridge is ready once its homeserver answers. A Synapse for that suite and for each journey's organization would start a container for each, minutes of a machine that the suites already share, to prove what the bridge's own suite proves against a Synapse.
 - Scope: the black-box suite and the journeys' stack, #294.
 
+## 2026-12-20, [Tech] The suites write the links that no person can make into the bridge's database
+
+- Decision: `saveLink` in `test/harness/postgres.ts` writes a link of an internal user, made or broken since a time, licensed or guest, into a bridge's database, with a token the bridge cannot open, as `saveOlderLink` writes a link of an older build.
+- Decided by: agent (autonomous run of the console, ticket #294), to be confirmed by the maintainer
+- Why: a link is made by an internal user who signs in at Microsoft from the sign-in URL that the bridge bot gave them in Twake Chat, which no suite here has. The links are the bridge's to make and the platform's to read, so that the suites prove that the platform reads what the bridge's database holds, and nothing of how a link is made. `leaveSendInFlight` and `saveOlderLink` are the precedents for writing what no interface of the system brings on demand.
+- Scope: the black-box suite and the journeys' stack, #294.
+

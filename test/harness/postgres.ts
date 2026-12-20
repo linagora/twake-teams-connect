@@ -9,6 +9,7 @@ import { migrate } from 'drizzle-orm/postgres-js/migrator';
 import postgres, { type Sql } from 'postgres';
 import { z } from 'zod';
 
+import type { LinkKind } from '../../src/notices.js';
 import { runContainer, type Container } from './docker.js';
 import { waitUntil } from './wait.js';
 
@@ -233,6 +234,49 @@ export async function saveOlderLink(url: string, link: OlderLink): Promise<strin
 		`;
 		if (saved === undefined) throw new Error('The link was not saved');
 		return saved.id;
+	});
+}
+
+// A link as the bridge's database holds one: made, or broken since a time. For what reads links
+// where none can be made, as the platform's read of an allowlist's links and the console's journeys:
+// a link is made by an internal user who signs in at Microsoft from the sign-in URL that the bridge
+// bot gave them in Twake Chat, which neither has. Its refresh token is no token the bridge opens.
+export interface SeededLink {
+	readonly matrixUserId: string;
+	readonly tenantId: string;
+	// The account the link is with: a licensed one in the home tenant, a guest one in a partner's.
+	readonly kind: LinkKind;
+	readonly teamsUserId: string;
+	readonly brokenAt: Date | null;
+}
+
+export async function saveLink(
+	adminUrl: string,
+	databaseName: string,
+	link: SeededLink
+): Promise<void> {
+	const url = new URL(adminUrl);
+	url.pathname = `/${databaseName}`;
+	await withConnection(url.toString(), async (sql) => {
+		await sql`
+			insert into links (matrix_user_id, tenant_id, kind, teams_user_id, refresh_token, key_id,
+				room_id, broken_at)
+			values (${link.matrixUserId}, ${link.tenantId}, ${link.kind}, ${link.teamsUserId}, 'sealed',
+				'key', '!direct:localhost', ${link.brokenAt})
+		`;
+	});
+}
+
+// Takes away the links the bridge's database holds of the internal user.
+export async function deleteLinks(
+	adminUrl: string,
+	databaseName: string,
+	matrixUserId: string
+): Promise<void> {
+	const url = new URL(adminUrl);
+	url.pathname = `/${databaseName}`;
+	await withConnection(url.toString(), async (sql) => {
+		await sql`delete from links where matrix_user_id = ${matrixUserId}`;
 	});
 }
 
