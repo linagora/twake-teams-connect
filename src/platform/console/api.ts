@@ -10,13 +10,17 @@ import {
 	type ConsoleApiDeps
 } from './context.js';
 import { computeRoles, type Identity, type PlatformAdminRole } from './identity.js';
+import { registerOrganizationRoutes } from './organization-routes.js';
+import { refuseRoutesOutsideOrganizationScope } from './organization-scope.js';
 import { registerOrganizationsRoutes } from './organizations-routes.js';
 import { registerSessionRoutes } from './session-routes.js';
 
 // The console's API, which takes the access tokens the SSO vouches for and no other credential. It
 // answers no cross-origin request: the console is served from the same origin. The routes of the
 // console's sections: each section adds its own `register...` call below, with its routes in a file
-// of their own next to this one, and checks the person's roles in them.
+// of their own next to this one, and checks the person's roles in them. The routes that name an
+// organization are the organization scope's, under /organizations/{id}: they join there, where the
+// person's access to the organization is checked for them.
 export function registerConsoleApi(api: FastifyInstance, deps: ConsoleApiDeps): void {
 	api.decorateRequest('person', null);
 	// The SSO posts its back-channel logouts as a form.
@@ -45,6 +49,7 @@ export function registerConsoleApi(api: FastifyInstance, deps: ConsoleApiDeps): 
 		return reply.code(500).send({ error: 'failed' });
 	});
 	api.setNotFoundHandler(async (_request, reply) => reply.code(404).send({ error: 'not found' }));
+	refuseRoutesOutsideOrganizationScope(api, deps.logger);
 
 	const requirePerson = async (request: FastifyRequest, reply: FastifyReply): Promise<void> => {
 		const token = findBearerToken(request);
@@ -85,6 +90,7 @@ export function registerConsoleApi(api: FastifyInstance, deps: ConsoleApiDeps): 
 
 	registerSessionRoutes(api, context);
 	registerOrganizationsRoutes(api, context);
+	registerOrganizationRoutes(api, context);
 }
 
 async function sendUnauthorized(reply: FastifyReply, error: 'invalid_token' | null): Promise<void> {

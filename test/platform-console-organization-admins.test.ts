@@ -18,6 +18,7 @@ import { startPlatform, type RunningPlatform } from './harness/platform.js';
 // How long the platform keeps what the directory told it, in seconds: short enough for a test to
 // wait it out.
 const CACHE_SECONDS = 5;
+const WAITING = 'waiting for its home tenant';
 
 // The platform admin, and the people of two organizations as the SSO writes their addresses: Olga's
 // has capitals, which the directory, whose fake takes an address as it is given, holds in
@@ -33,10 +34,11 @@ const NOBODY: FakePerson = { email: 'nobody@elsewhere.example.test', name: 'Nobo
 // The people of an organization whose roles these tests change.
 const ZOE: FakePerson = { email: 'zoe.initech@initech.example.test', name: 'Zoe Initech' };
 const PAUL: FakePerson = { email: 'paul.initrode@initrode.example.test', name: 'Paul Initrode' };
-// An admin of two organizations.
+// An admin of two organizations, and the one of an organization whose users ldap-rest gives badly.
 const SAM: FakePerson = { email: 'sam.both@both.example.test', name: 'Sam Both' };
 // Someone the directory has not been asked about, for the tests that need its answer not kept.
 const RAY: FakePerson = { email: 'ray.newcomer@elsewhere.example.test', name: 'Ray Newcomer' };
+const MARY: FakePerson = { email: 'mary.shaky@shaky.example.test', name: 'Mary Shaky' };
 
 function makeDirectory(): readonly FakeOrganization[] {
 	return [
@@ -58,8 +60,19 @@ function makeDirectory(): readonly FakeOrganization[] {
 					role: 'admin',
 					roleAsList: true
 				},
+				{
+					uid: 'dan',
+					displayName: 'Dan Disabled',
+					mail: 'dan.disabled@acme.example.test',
+					role: 'admin',
+					disabled: true
+				},
 				{ uid: 'mia', displayName: 'Mia Member', mail: MIA.email, role: 'member' },
-				{ uid: 'moe', displayName: 'Moe Moderator', mail: MOE.email, role: 'moderator' }
+				{ uid: 'moe', displayName: 'Moe Moderator', mail: MOE.email, role: 'moderator' },
+				{ uid: 'tim', mail: 'tim.technical@acme.example.test', role: 'admin', technical: true },
+				{ uid: 'nameless', mail: 'nameless@acme.example.test', role: 'admin' },
+				// An entry of the legacy kind has a cn and no uid, which the directory documents.
+				{ uid: 'legacy', mail: 'legacy.entry@acme.example.test', role: 'admin', legacy: true }
 			]
 		},
 		{
@@ -107,6 +120,42 @@ function makeDirectory(): readonly FakeOrganization[] {
 			name: 'Both One',
 			domain: 'both.example.test',
 			users: [{ uid: 'sam', displayName: 'Sam Both', mail: SAM.email, role: 'owner' }]
+		},
+		{
+			id: 'shaky',
+			name: 'Shaky',
+			domain: 'shaky.example.test',
+			users: [{ uid: 'mary', displayName: 'Mary Shaky', mail: MARY.email, role: 'owner' }]
+		},
+		// An organization with no bridge that no other test reads, so that the platform has no answer
+		// of it kept.
+		{
+			id: 'quiet',
+			name: 'Quiet',
+			domain: 'quiet.example.test',
+			users: [
+				{
+					uid: 'quinn',
+					displayName: 'Quinn Quiet',
+					mail: 'quinn@quiet.example.test',
+					role: 'owner'
+				}
+			]
+		},
+		// Five people, three of them admins, so that a page of two holds them in three pages.
+		{
+			id: 'big',
+			name: 'Big',
+			domain: 'big.example.test',
+			users: ['bea:owner', 'bob:member', 'cat:admin', 'dee:member', 'eve:admin'].map((text) => {
+				const [uid = '', role = 'member'] = text.split(':');
+				return {
+					uid,
+					displayName: `${uid} Big`,
+					mail: `${uid}@big.example.test`,
+					role: role as 'owner' | 'admin' | 'member'
+				};
+			})
 		}
 	];
 }
@@ -114,6 +163,40 @@ function makeDirectory(): readonly FakeOrganization[] {
 interface Answer {
 	readonly status: number;
 	readonly body: unknown;
+}
+
+async function callConsole(
+	platform: RunningPlatform,
+	accessToken: string,
+	path: string,
+	method = 'GET'
+): Promise<Answer> {
+	const answer = await fetch(`${platform.publicUrl}/console/api${path}`, {
+		method,
+		headers: { authorization: `Bearer ${accessToken}` }
+	});
+	const text = await answer.text();
+	return { status: answer.status, body: text === '' ? null : (JSON.parse(text) as unknown) };
+}
+
+// A bridge that waits for its home tenant: the platform creates it without one.
+async function createBridge(platform: RunningPlatform, organizationId: string): Promise<void> {
+	const created = await platform.callApi('POST', '/bridges', {
+		organizationId,
+		serverName: `${organizationId}.example.test`,
+		homeserverUrl: 'http://127.0.0.1:9',
+		twakeChatUrl: `https://chat.${organizationId}.example.test`
+	});
+	expect(created.status).toBe(201);
+}
+
+// The people the directory lists, as the organization's screen shows them.
+interface ListedAdmin {
+	readonly uid: string;
+	readonly displayName: string;
+	readonly mail: string | null;
+	readonly role: string;
+	readonly status: string;
 }
 
 describe("the console API's organization admins, read from Twake Workplace's directory", () => {
@@ -127,14 +210,8 @@ describe("the console API's organization admins, read from Twake Workplace's dir
 		platform.logGuard.addCanary(accessToken);
 		return accessToken;
 	};
-	const call = async (accessToken: string, path: string, method = 'GET'): Promise<Answer> => {
-		const answer = await fetch(`${platform.publicUrl}/console/api${path}`, {
-			method,
-			headers: { authorization: `Bearer ${accessToken}` }
-		});
-		const text = await answer.text();
-		return { status: answer.status, body: text === '' ? null : (JSON.parse(text) as unknown) };
-	};
+	const call = (accessToken: string, path: string, method = 'GET'): Promise<Answer> =>
+		callConsole(platform, accessToken, path, method);
 	// What the platform asks the directory, by route.
 	const countRequests = (
 		route: 'organizations of an address' | 'users of an organization'
@@ -154,6 +231,8 @@ describe("the console API's organization admins, read from Twake Workplace's dir
 			console: { sso, platformAdmins: [PLATFORM_ADMIN.email], ldapRest: directory },
 			settings: { LDAP_REST_CACHE_SECONDS: String(CACHE_SECONDS) }
 		});
+		// Acme has a bridge, which waits for its home tenant; Globex has none.
+		await createBridge(platform, 'acme');
 	}, 180_000);
 
 	afterEach(() => {
@@ -236,6 +315,7 @@ describe("the console API's organization admins, read from Twake Workplace's dir
 	describe('how it asks ldap-rest', () => {
 		it('signs each request with the platform credential and reads, the two routes only', async () => {
 			await call(signIn(OLGA), '/me');
+			await call(signIn(OLGA), '/organizations/acme');
 
 			expect(directory.requests.length).toBeGreaterThan(0);
 			expect(directory.requests.filter(({ authenticated }) => !authenticated)).toEqual([]);
@@ -297,24 +377,285 @@ describe("the console API's organization admins, read from Twake Workplace's dir
 
 			await Promise.all([call(signIn(ZOE), '/me'), call(signIn(ZOE), '/me')]);
 			await call(signIn(person), '/me');
+			await call(signIn(ZOE), '/organizations/initech');
 
 			expect(countRequests('organizations of an address') - before).toBe(1);
 		});
 
 		it('keeps access to a person ldap-rest stops listing for the few minutes it keeps its answer, and not longer', async () => {
 			const token = signIn(PAUL);
-			expect((await call(token, '/me')).body).toMatchObject({
-				organizations: [{ id: 'initrode' }]
-			});
+			expect((await call(token, '/organizations/initrode')).status).toBe(200);
 
 			directory.setRole('initrode', 'paul', 'member');
-			const whileKept = await call(token, '/me');
+			const whileKept = await call(token, '/organizations/initrode');
 			await sleep((CACHE_SECONDS + 1) * 1_000);
-			const afterwards = await call(token, '/me');
+			const afterwards = await call(token, '/organizations/initrode');
+			const me = await call(token, '/me');
 
-			expect(whileKept.body).toMatchObject({ roles: ['organization-admin'] });
-			expect(afterwards.body).toMatchObject({ roles: [], organizations: [] });
+			expect(whileKept.status).toBe(200);
+			expect(afterwards).toEqual({ status: 403, body: { error: 'forbidden' } });
+			expect(me.body).toMatchObject({ roles: [], organizations: [] });
 		}, 30_000);
+	});
+
+	describe('an organization, as the console shows it', () => {
+		const findAdmins = (body: unknown): readonly ListedAdmin[] => {
+			const { admins } = body as { admins: { state: string; admins: readonly ListedAdmin[] } };
+			expect(admins.state).toBe('listed');
+			return admins.admins;
+		};
+
+		it("shows an organization admin their bridge's state, its tenants, and the organization's admins", async () => {
+			const answer = await call(signIn(OLGA), '/organizations/acme');
+
+			expect(answer.status).toBe(200);
+			expect(answer.body).toEqual({
+				id: 'acme',
+				name: 'Acme Industries',
+				domain: 'acme.example.test',
+				bridge: { state: WAITING },
+				tenants: { home: null, partners: [] },
+				admins: {
+					state: 'listed',
+					admins: [
+						{
+							uid: 'adam',
+							displayName: 'Adam Admin',
+							mail: ADAM.email,
+							role: 'admin',
+							status: 'active'
+						},
+						{
+							uid: 'dan',
+							displayName: 'Dan Disabled',
+							mail: 'dan.disabled@acme.example.test',
+							role: 'admin',
+							status: 'disabled'
+						},
+						{
+							uid: 'legacy',
+							displayName: 'legacy',
+							mail: 'legacy.entry@acme.example.test',
+							role: 'admin',
+							status: 'active'
+						},
+						{
+							uid: 'nameless',
+							displayName: 'nameless',
+							mail: 'nameless@acme.example.test',
+							role: 'admin',
+							status: 'active'
+						},
+						{
+							uid: 'olga',
+							displayName: 'Olga Owner',
+							mail: 'olga.owner@acme.example.test',
+							role: 'owner',
+							status: 'active'
+						}
+					]
+				}
+			});
+		});
+
+		it("follows the pages of an organization's users, however many ldap-rest holds in one, and lists its owner and admins alone", async () => {
+			directory.setMaxPageLimit(2);
+			const before = countRequests('users of an organization');
+
+			const answer = await call(signIn(PLATFORM_ADMIN), '/organizations/big');
+			directory.setMaxPageLimit(500);
+
+			expect(findAdmins(answer.body).map(({ uid }) => uid)).toEqual(['bea', 'cat', 'eve']);
+			expect(countRequests('users of an organization') - before).toBe(3);
+			// It asks for the biggest page, in an order that holds from one page to the next.
+			expect(
+				directory.requests
+					.filter(({ path }) => path.endsWith('/organizations/big/users'))
+					.map(({ query }) => [query['page'], query['limit'], query['sortBy']])
+			).toEqual([
+				['1', '500', 'uid'],
+				['2', '500', 'uid'],
+				['3', '500', 'uid']
+			]);
+		});
+
+		it('lets through the uid, the display name, the address, the role and the status of each admin, and nothing else', async () => {
+			const answer = await call(signIn(OLGA), '/organizations/acme');
+
+			const [first] = findAdmins(answer.body);
+			expect(Object.keys(first ?? {}).toSorted()).toEqual([
+				'displayName',
+				'mail',
+				'role',
+				'status',
+				'uid'
+			]);
+			const text = JSON.stringify(answer.body);
+			expect(directory.secrets.length).toBeGreaterThan(0);
+			expect(directory.secrets.filter((secret) => text.includes(secret))).toEqual([]);
+			// The technical account is no admin of the organization's people.
+			expect(findAdmins(answer.body).map(({ uid }) => uid)).not.toContain('tim');
+		});
+
+		it('says an organization has no bridge, and no tenants, when it has none', async () => {
+			const answer = await call(signIn(GINA), '/organizations/globex');
+
+			expect(answer.body).toMatchObject({
+				id: 'globex',
+				bridge: null,
+				tenants: { home: null, partners: [] },
+				admins: { state: 'listed', admins: [{ uid: 'gina', role: 'owner' }] }
+			});
+		});
+
+		it('still shows the organization when ldap-rest cannot give the admins, without letting what it did give through', async () => {
+			const token = signIn(MARY);
+			expect((await call(token, '/me')).status).toBe(200);
+			directory.answerNextUsersMalformed();
+
+			const answer = await call(token, '/organizations/shaky');
+
+			expect(answer.status).toBe(200);
+			expect(answer.body).toMatchObject({
+				id: 'shaky',
+				bridge: null,
+				admins: { state: 'unavailable' }
+			});
+			const text = JSON.stringify(answer.body);
+			expect(directory.secrets.filter((secret) => text.includes(secret))).toEqual([]);
+		});
+	});
+
+	describe("an organization's scope", () => {
+		it("lets a platform admin open any organization's screens, those the directory does not list included", async () => {
+			const token = signIn(PLATFORM_ADMIN);
+
+			const acme = await call(token, '/organizations/acme');
+			const globex = await call(token, '/organizations/globex');
+			const unknown = await call(token, '/organizations/nowhere');
+
+			expect(acme.status).toBe(200);
+			// The directory's two reads name no organization from its id: a platform admin gets its
+			// domain from its bridge, which is the server name of its homeserver.
+			expect(acme.body).toMatchObject({
+				id: 'acme',
+				name: null,
+				domain: 'acme.example.test',
+				bridge: { state: WAITING }
+			});
+			expect(globex.body).toMatchObject({ id: 'globex', name: null, domain: null, bridge: null });
+			expect(unknown).toEqual({ status: 404, body: { error: 'not found' } });
+		});
+
+		it("turns an organization admin away from another organization's screens, whatever the route", async () => {
+			const olga = signIn(OLGA);
+			const gina = signIn(GINA);
+			const paths = [
+				'/organizations/globex',
+				'/organizations/globex/',
+				'/organizations/globex/tenants',
+				'/organizations/globex/an/unknown/route'
+			];
+
+			const olgaAnswers = await Promise.all(paths.map((path) => call(olga, path)));
+			// A write is refused at the organization's own address as at any path under it.
+			const writes = await Promise.all(
+				['POST', 'PUT', 'PATCH', 'DELETE'].flatMap((method) => [
+					call(olga, '/organizations/globex', method),
+					call(olga, '/organizations/globex/tenants', method)
+				])
+			);
+			const ginaAnswer = await call(gina, '/organizations/acme');
+
+			for (const answer of [...olgaAnswers, ...writes, ginaAnswer]) {
+				expect(answer).toEqual({ status: 403, body: { error: 'forbidden' } });
+			}
+			// Their own organization's unknown routes are not found, not forbidden.
+			expect((await call(olga, '/organizations/acme/an/unknown/route')).status).toBe(404);
+		});
+
+		it('turns away a person without a role, and does not tell an organization that exists from one that does not', async () => {
+			const answers = await Promise.all(
+				[MIA, NOBODY].flatMap((person) => {
+					const token = signIn(person);
+					return ['/organizations/acme', '/organizations/nowhere', '/organizations/Acme'].map(
+						(path) => call(token, path)
+					);
+				})
+			);
+
+			expect(answers.map(({ status }) => status)).toEqual([403, 403, 403, 403, 403, 403]);
+		});
+
+		it('refuses what the address of an organization says though it is no id, and logs none of it', async () => {
+			const olga = signIn(OLGA);
+			const paths = ['/organizations/someone@example.test', '/organizations/.hidden'];
+
+			const answers = await Promise.all(paths.map((path) => call(olga, path)));
+			const asPlatformAdmin = await call(signIn(PLATFORM_ADMIN), paths[0] ?? '');
+
+			// The afterEach looks for an address in the platform's log lines.
+			expect(answers).toEqual(paths.map(() => ({ status: 403, body: { error: 'forbidden' } })));
+			expect(asPlatformAdmin).toEqual({ status: 404, body: { error: 'not found' } });
+		});
+
+		it('answers 401 to a request without a token, whatever its method and path, before it looks at the organization', async () => {
+			const methods = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'];
+			const paths = ['/organizations/acme', '/organizations/acme/tenants', '/organizations/acme/'];
+
+			const answers = await Promise.all(
+				methods.flatMap((method) =>
+					paths.map(async (path) => {
+						const answer = await fetch(`${platform.publicUrl}/console/api${path}`, { method });
+						return answer.status;
+					})
+				)
+			);
+
+			expect(answers).toEqual(answers.map(() => 401));
+		});
+
+		it('does not ask ldap-rest for the access of a platform admin to an organization', async () => {
+			const token = signIn(PLATFORM_ADMIN);
+			const before = countRequests('organizations of an address');
+
+			await call(token, '/organizations/acme');
+
+			expect(countRequests('organizations of an address')).toBe(before);
+		});
+
+		it("says the platform does not answer on an organization's route too, to a person whose access it cannot ask for", async () => {
+			const token = signIn(RAY);
+			directory.setAvailable(false);
+
+			const answer = await call(token, '/organizations/acme');
+
+			expect(answer).toEqual({ status: 503, body: { error: 'unavailable' } });
+		});
+
+		it('opens an organization that has a bridge to a platform admin while ldap-rest does not answer, and says its admins cannot be listed', async () => {
+			await createBridge(platform, 'bridged');
+			const token = signIn(PLATFORM_ADMIN);
+			directory.setAvailable(false);
+
+			const answer = await call(token, '/organizations/bridged');
+
+			expect(answer.status).toBe(200);
+			expect(answer.body).toMatchObject({
+				id: 'bridged',
+				bridge: { state: WAITING },
+				admins: { state: 'unavailable' }
+			});
+		});
+
+		it('tells a platform admin that the platform does not answer, and not that an organization does not exist, when only ldap-rest could say it does', async () => {
+			const token = signIn(PLATFORM_ADMIN);
+			directory.setAvailable(false);
+
+			const answer = await call(token, '/organizations/quiet');
+
+			expect(answer).toEqual({ status: 503, body: { error: 'unavailable' } });
+		});
 	});
 });
 
@@ -403,4 +744,55 @@ describe("the platform's directory settings", () => {
 		},
 		120_000
 	);
+});
+
+describe('the console API of a platform that has no directory', () => {
+	let sso: FakeSso;
+	let workplace: FakeWorkplace;
+	let platform: RunningPlatform;
+
+	beforeAll(async () => {
+		sso = await startFakeSso();
+		workplace = await startFakeWorkplace(new Map());
+		platform = await startPlatform(inject('postgresAdminUrl'), workplace, {
+			console: { sso, platformAdmins: [PLATFORM_ADMIN.email] }
+		});
+		await createBridge(platform, 'acme');
+	}, 180_000);
+
+	afterAll(async () => {
+		const failures = (await platform?.stop()) ?? [];
+		await workplace?.close();
+		await sso?.close();
+		expect(failures).toEqual([]);
+	});
+
+	it('opens an organization that has a bridge to a platform admin, and says that no directory lists its admins', async () => {
+		const token = sso.signIn(PLATFORM_ADMIN).accessToken;
+
+		const answer = await callConsole(platform, token, '/organizations/acme');
+
+		expect(answer.status).toBe(200);
+		expect(answer.body).toMatchObject({
+			id: 'acme',
+			bridge: { state: WAITING },
+			admins: { state: 'unconfigured' }
+		});
+	});
+
+	it('finds no organization that has no bridge, since nothing else could tell of it', async () => {
+		const token = sso.signIn(PLATFORM_ADMIN).accessToken;
+
+		const answer = await callConsole(platform, token, '/organizations/nowhere');
+
+		expect(answer).toEqual({ status: 404, body: { error: 'not found' } });
+	});
+
+	it('gives no organization admin the console, whoever the directory would have listed', async () => {
+		const token = sso.signIn(OLGA).accessToken;
+
+		const answer = await callConsole(platform, token, '/me');
+
+		expect(answer.body).toMatchObject({ roles: [], organizations: [] });
+	});
 });

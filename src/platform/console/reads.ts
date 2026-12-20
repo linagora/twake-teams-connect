@@ -1,6 +1,9 @@
+import type { Tenant } from '../../config.js';
 import type { BridgeRunnerDeps } from '../bridges/creation.js';
-import { listBridges } from '../bridges/store.js';
+import { computeBridgeState, type BridgeViewState } from '../bridges/states.js';
+import { findOrganizationBridge, listBridges } from '../bridges/store.js';
 import { summarizeBridge } from '../bridges/summary.js';
+import { normalizeTenants } from '../bridges/tenants.js';
 import type { OrganizationPatterns } from '../config.js';
 import type { ControlPlaneApi } from '../organizations/control-plane.js';
 import { readDeployments } from './deployments.js';
@@ -13,9 +16,19 @@ export type OrganizationsRead =
 	| { readonly kind: 'listed'; readonly organizations: readonly ConsoleOrganization[] }
 	| { readonly kind: 'control plane unavailable' };
 
+// What an organization's own admin is told of its bridge: where it stands, and the tenants it holds.
+export interface OrganizationBridgeRead {
+	readonly serverName: string;
+	readonly state: BridgeViewState;
+	readonly home: Tenant | null;
+	readonly partners: readonly Tenant[];
+}
+
 export interface ConsoleReads {
 	// The organizations the chat control plane deploys, joined with the platform's bridges.
 	listOrganizations(): Promise<OrganizationsRead>;
+	// The bridge of an organization that has one that is not deleted, else null.
+	readOrganizationBridge(organizationId: string): Promise<OrganizationBridgeRead | null>;
 }
 
 export interface ConsoleReadsDeps {
@@ -38,6 +51,17 @@ export function makeConsoleReads(deps: ConsoleReadsDeps): ConsoleReads {
 			return {
 				kind: 'listed',
 				organizations: joinOrganizations(deps.patterns, deployments, bridges)
+			};
+		},
+		readOrganizationBridge: async (organizationId) => {
+			const row = await findOrganizationBridge(deps.bridges.database, organizationId);
+			if (row === null) return null;
+			const { home, partners } = normalizeTenants(row.tenants);
+			return {
+				serverName: row.serverName,
+				state: computeBridgeState(row.state, deps.bridges.processes.getStatus(row.id)),
+				home: home ?? null,
+				partners
 			};
 		}
 	};
