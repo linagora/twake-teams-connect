@@ -87,23 +87,27 @@ for (const locale of LOCALES) {
 			await expectNoA11yViolations(page);
 
 			// The id of an organization, in a row, narrows the trace to it. Any row's will do: what the
-			// journey checks is that every row that stays is that organization's.
-			const linked = findTraceRows(page)
-				.filter({ has: page.getByRole('link') })
-				.first();
-			const linkedId = (await findTraceCell(linked, 'organization').textContent()) ?? '';
+			// journey checks is that every row that stays is that organization's, whichever it is.
+			await findTraceRows(page).getByRole('link').first().click();
+			await expect(page).toHaveURL(/[?&]organization=[^&]+$/);
+			const linkedId = new URL(page.url()).searchParams.get('organization') ?? '';
 			expect(linkedId).not.toBe('');
-			await findTraceCell(linked, 'organization').getByRole('link').click();
-			await expect(page).toHaveURL(new RegExp(`[?&]organization=${escapeRegExp(linkedId)}$`));
+			// The address changes before the screen does, so that the journey waits for the screen: the
+			// form is the one of the organization, and the rows that come are its.
 			await expect(findTraceFilterOrganization(page)).toHaveValue(linkedId);
 			await expect(findTraceFilterClear(page)).toBeVisible();
-			const organizations = await findTraceRows(page)
-				.locator('[data-testid$="-organization"]')
-				.allTextContents();
-			expect(organizations.length).toBeGreaterThan(0);
-			expect(new Set(organizations)).toEqual(new Set([linkedId]));
+			await expect(findTraceRows(page).first()).toBeVisible();
+			await expect(
+				findTraceRows(page)
+					.locator('[data-testid$="-organization"]')
+					.filter({ hasNotText: new RegExp(`^${escapeRegExp(linkedId)}$`) })
+			).toHaveCount(0);
+			// The same for the way back: the form that the address remounts is the one to type in, and
+			// the person who types before it is there types into the form that goes.
 			await findTraceFilterClear(page).click();
 			await expect(page).not.toHaveURL(/organization=/);
+			await expect(findTraceFilterClear(page)).toBeHidden();
+			await expect(findTraceFilterOrganization(page)).toHaveValue('');
 
 			// For the organization, the filter takes the id as it is typed, and refuses what is none.
 			await findTraceFilterOrganization(page).fill('Not An Id');
