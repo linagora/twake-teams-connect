@@ -1,15 +1,10 @@
+import { asRecord } from '@/adapters/http/json';
 import type { BridgeCreation, BridgeIssue } from '@/application/ports/console-api';
 import type { Bridge, BridgeValues, Deployment, Organization } from '@/domain/organization';
 
 // What the platform's `GET /console/api/organizations` and `POST .../organizations/{id}/bridge`
 // answer (src/platform/console/organizations-routes.ts), read for what the console shows of it: a
 // body that is not one of them is no answer the console can act on, and gives null.
-
-function asRecord(value: unknown): Record<string, unknown> | null {
-	return typeof value === 'object' && value !== null && !Array.isArray(value)
-		? Object.fromEntries(Object.entries(value))
-		: null;
-}
 
 function readBridge(value: unknown): Bridge | null {
 	const body = asRecord(value);
