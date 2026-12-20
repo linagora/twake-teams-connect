@@ -1691,3 +1691,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: agent (autonomous run of the console, ticket #288), to be confirmed by the maintainer
 - Why: a connection reads the tenants, adds one and writes them back: made through `PUT /tenants`, two connections at once, or one and a change by hand, would lose one of them, and the lock the changes already take is where that read belongs.
 - Scope: #288; #285, which lets a bridge wait for its home tenant, and #293 give the home tenant's connection its first case.
+
+## 2026-12-20, [Architecture] A connection URL is asked through the admin API, kept as a hash and refused for a home tenant while the bridge has one
+
+- Decision: `POST /api/bridges/{id}/connections`, with `home` or `partner`, and `platform bridges connection-url` give `https://<public address>/connect/<token>` once, a token of 256 random bits that the platform keeps no copy of: it keeps its hash in `platform.connections`, with the bridge, the role and an expiry of seven days, a constant until #289 makes it a setting. A bridge that is not running answers `409`, and so does one that has a home tenant for a home tenant's URL, which is refused again when the URL is used.
+- Decided by: agent (autonomous run of the console, ticket #288), to be confirmed by the maintainer
+- Why: a hash cannot be rebuilt into a URL by whoever reads the database, as for the bridge's sign-in URLs; the URL is the capability to connect a tenant, so that only the platform admin who asked sees it.
+- Scope: #288. The expiry as a setting, the revocation and the list of pending URLs are #289's.

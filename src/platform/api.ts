@@ -12,6 +12,8 @@ import { computeBridgeState, type BridgeViewState } from './bridges/states.js';
 import { findBridge, listBridges, type BridgeRow } from './bridges/store.js';
 import { toChangeIssue, type TenantsOrAllowlist } from './bridges/tenants-and-allowlist.js';
 import { kubernetesName } from './config.js';
+import { askConnection } from './connections/ask.js';
+import { CONNECTION_ROLES, type ConnectionRole } from './schema.js';
 import {
 	computeBridgeStatement,
 	computeStatements,
@@ -62,6 +64,19 @@ const traceQuerySchema = z.strictObject({
 	before: z.coerce.number().int().min(1).optional(),
 	limit: z.coerce.number().int().min(1).max(TRACE_MAX_PAGE_SIZE).default(TRACE_PAGE_SIZE)
 });
+
+// The tenant a connection URL connects is the bridge's home tenant or one of its partner tenants.
+const connectionRequestSchema = z.object({ role: z.enum(CONNECTION_ROLES) });
+
+// What the API tells of a connection URL it gives: the URL itself, which holds the token that the
+// platform keeps no copy of, and which no other answer repeats.
+export interface ConnectionView {
+	readonly id: string;
+	readonly bridgeId: string;
+	readonly role: ConnectionRole;
+	readonly url: string;
+	readonly expiresAt: string;
+}
 
 // What the API tells of each bridge in its list: never its secrets.
 export interface BridgeSummary {
@@ -199,6 +214,34 @@ export function registerAdminApi(app: FastifyInstance, deps: BridgeRunnerDeps): 
 			api.put<{ Params: { id: string } }>('/bridges/:id/allowlist', (request, reply) =>
 				changeOf(reply, request.params.id, { kind: 'allowlist', allowlist: request.body })
 			);
+			// The URL a tenant admin opens to connect their tenant to the bridge, which is only here.
+			api.post<{ Params: { id: string } }>('/bridges/:id/connections', async (request, reply) => {
+				const parsed = connectionRequestSchema.safeParse(request.body);
+				if (!parsed.success) {
+					return reply
+						.code(400)
+						.send({ error: 'invalid', issues: parsed.error.issues.map(toChangeIssue) });
+				}
+				const result = await askConnection(deps, request.params.id, parsed.data.role);
+				switch (result.kind) {
+					case 'asked':
+						return reply.code(201).send({
+							id: result.connection.id,
+							bridgeId: result.connection.bridgeId,
+							role: result.connection.role,
+							url: result.url,
+							expiresAt: result.connection.expiresAt.toISOString()
+						} satisfies ConnectionView);
+					case 'not found':
+						return sendNotFound(reply);
+					case 'not running':
+						return reply
+							.code(409)
+							.send({ error: 'not running', bridge: await toBridgeView(result.bridge) });
+					case 'home tenant exists':
+						return reply.code(409).send({ error: result.kind });
+				}
+			});
 			// A deletion answers once the bridge and its data are gone, or with the step that failed.
 			api.delete<{ Params: { id: string } }>('/bridges/:id', async (request, reply) => {
 				const result = await deleteBridgeAs(deps, COMMAND_LINE, request.params.id);
