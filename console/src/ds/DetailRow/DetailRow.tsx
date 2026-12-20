@@ -10,6 +10,8 @@ export interface DetailRowProps {
 	readonly title: string;
 	readonly details?: ReactNode;
 	readonly aside?: ReactNode;
+	// What goes under the row, on its whole width, as a block that opens.
+	readonly footer?: ReactNode;
 	readonly 'data-testid'?: string;
 }
 
@@ -17,6 +19,7 @@ export function DetailRow({
 	title,
 	details,
 	aside,
+	footer,
 	'data-testid': testId
 }: DetailRowProps): ReactElement {
 	return (
@@ -45,6 +48,7 @@ export function DetailRow({
 					{aside}
 				</Box>
 			)}
+			{footer === undefined ? null : <Box sx={{ flexBasis: '100%', minWidth: 0 }}>{footer}</Box>}
 		</ListItem>
 	);
 }

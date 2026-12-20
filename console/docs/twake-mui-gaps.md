@@ -86,3 +86,10 @@ Each gap names what the console needs, what it uses meanwhile and where, and wha
 - **Found**: twake-mui has no such block. Its `ListItemText` cuts its lines with an ellipsis by default (`ellipsis`), which hides a long address on a narrow screen, and a label beside it drops under the text as soon as the text is long.
 - **Meanwhile**: `src/ds/Panel/Panel.tsx` and `src/ds/DetailRow/DetailRow.tsx`.
 - **Upstream**: a `Panel`, or `Card` with a titled header and a region role, and a list row with an aside, in twake-mui.
+
+## No plain block that opens, and a row with a block under it
+
+- **Need**: a line in a list row that opens a few paragraphs under it, on the row's whole width and with no frame of its own, which the keyboard and assistive technology know as a button that expands a region.
+- **Found**: twake-mui re-exports MUI's `Accordion` and gives it a card of its own: a shadow and a border, a margin of 16 px below, a summary 56 px high in bold capitals on the page's background (`dist/lib/overrides.js` of 23.5.1, `MuiAccordion` and `MuiAccordionSummary`). A row of a list that holds one would hold a card in a card, and the theme leaves no prop that takes the frame off. `DetailRow` has no place under its text for a block of the row's whole width.
+- **Meanwhile**: `src/ds/Disclosure/Disclosure.tsx`, the browser's own details and summary, and a `footer` of `src/ds/DetailRow/DetailRow.tsx`, which puts a block under the row's text on its whole width.
+- **Upstream**: a flat variant of `Accordion`, with no shadow, border or margin and a summary in the text's size, and a list row with a footer.
