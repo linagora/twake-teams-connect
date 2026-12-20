@@ -213,7 +213,7 @@ export const TEXTS: Readonly<Record<Locale, Texts>> = {
 			},
 			bridge: {
 				none: 'Pas de passerelle',
-				waiting: 'En attente de son tenant domicile',
+				waiting: 'En attente de son tenant d’accueil',
 				creating: 'En création',
 				failedAtRegistration: 'Échec à : enregistrement auprès du homeserver'
 			},
@@ -227,7 +227,7 @@ export const TEXTS: Readonly<Record<Locale, Texts>> = {
 			cancel: 'Annuler',
 			close: 'Fermer',
 			homeserverStep: 'Échec à : vérification du homeserver',
-			created: 'La passerelle est créée. Elle attend son tenant domicile.',
+			created: 'La passerelle est créée. Elle attend son tenant d’accueil.',
 			invalidAddress: 'Saisissez une adresse qui commence par http:// ou https://.'
 		},
 		organizationAdminRole: 'Administrateur de l’organisation',
@@ -236,9 +236,9 @@ export const TEXTS: Readonly<Record<Locale, Texts>> = {
 		organizationWindowTitle: (name) => `Organisation ${name} - Twake Teams Connect`,
 		organizationDomain: (domain) => `Domaine : ${domain}`,
 		bridgeWaitingDescription:
-			'La passerelle démarre dès que le tenant domicile de l’organisation est connecté.',
+			'La passerelle démarre dès que le tenant d’accueil de l’organisation est connecté.',
 		bridgeNone: 'Cette organisation n’a pas encore de passerelle. LINAGORA la crée.',
-		tenantNoHome: 'Aucun tenant domicile n’est encore connecté.',
+		tenantNoHome: 'Aucun tenant d’accueil n’est encore connecté.',
 		tenantPartner: 'Tenant partenaire',
 		tenantDomains: (first, second) => `Domaines de messagerie : ${first} et ${second}`,
 		adminOwner: 'Propriétaire',

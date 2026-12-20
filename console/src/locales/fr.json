@@ -65,7 +65,7 @@
 					"description": "La plateforme crée la passerelle."
 				},
 				"waiting": {
-					"description": "La passerelle démarre dès que le tenant domicile de l’organisation est connecté."
+					"description": "La passerelle démarre dès que le tenant d’accueil de l’organisation est connecté."
 				},
 				"running": {
 					"description": "La passerelle fonctionne : les personnes de la liste d’autorisation peuvent lier leurs comptes Teams."
@@ -80,11 +80,11 @@
 		},
 		"tenants": {
 			"title": "Tenants Microsoft",
-			"description": "Le tenant domicile est celui de l’organisation. Les tenants partenaires sont ceux de ses partenaires.",
-			"home": "Tenant domicile",
+			"description": "Le tenant d’accueil est celui de l’organisation. Les tenants partenaires sont ceux de ses partenaires.",
+			"home": "Tenant d’accueil",
 			"partner": "Tenant partenaire",
 			"domains": "Domaines de messagerie :",
-			"noHome": "Aucun tenant domicile n’est encore connecté.",
+			"noHome": "Aucun tenant d’accueil n’est encore connecté.",
 			"noHomeHint": "La passerelle démarre dès qu’il l’est.",
 			"noPartners": "Aucun tenant partenaire n’est connecté."
 		},
@@ -150,7 +150,7 @@
 		"bridge": {
 			"none": "Pas de passerelle",
 			"creating": "En création",
-			"waiting": "En attente de son tenant domicile",
+			"waiting": "En attente de son tenant d’accueil",
 			"running": "En marche",
 			"failing": "En panne",
 			"deleting": "En suppression",
@@ -164,7 +164,7 @@
 			"buttonAgainFor": "Reprendre la création de la passerelle de %{domain}",
 			"title": "Créer la passerelle",
 			"titleAgain": "Reprendre la création de la passerelle",
-			"intro": "La plateforme vérifie que le homeserver répond, puis crée la base de données de la passerelle. La passerelle attend ensuite son tenant domicile, que l’administrateur de l’organisation connecte, et ne s’enregistre pas auprès du homeserver avant de l’avoir.",
+			"intro": "La plateforme vérifie que le homeserver répond, puis crée la base de données de la passerelle. La passerelle attend ensuite son tenant d’accueil, que l’administrateur de l’organisation connecte, et ne s’enregistre pas auprès du homeserver avant de l’avoir.",
 			"serverName": "Nom du serveur",
 			"serverNameHint": "Le nom dans les identifiants Matrix de l’organisation. Proposé : le domaine du déploiement.",
 			"homeserverUrl": "Adresse du homeserver",
@@ -177,7 +177,7 @@
 			"cancel": "Annuler",
 			"close": "Fermer",
 			"progress": "Vérification du homeserver et création de la passerelle…",
-			"done": "La passerelle est créée. Elle attend son tenant domicile.",
+			"done": "La passerelle est créée. Elle attend son tenant d’accueil.",
 			"doneRunning": "La passerelle est créée et fonctionne.",
 			"exists": "Cette organisation a déjà sa passerelle.",
 			"notFound": "Le control plane du chat ne déploie plus cette organisation.",

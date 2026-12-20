@@ -2034,3 +2034,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: agent (autonomous run of the console, ticket #294), to be confirmed by the maintainer
 - Why: the standard asks an end-to-end test for every feature, and the allowlist's screens say what a directory that does not answer, a bridge that does not start again or a platform that does not answer means, in the person's language, where the stack's fakes give none of them without breaking what the other journeys run at once on: the one directory and the one bridge are shared. The console is what these journeys are about, and the platform's answers are tested where they are given.
 - Scope: the console's journeys, #294.
+
+## 2026-12-20, [UX] The console names the home tenant "tenant d'accueil", as the glossary does
+
+- Decision: every French text of the console, its journeys' included, calls the home tenant "tenant d'accueil", with the typographic apostrophe the files use, which GLOSSARY.md gives ("Home tenant") and the bridge bot and the connection URL's pages already say. This replaces "tenant domicile", which the entry on the Organizations section of the same day names. The partner tenant stays "tenant partenaire".
+- Decided by: agent (autonomous run of the console, ticket #293), on the main session's instruction, to be confirmed by the maintainer
+- Why: one term for one thing across the console, the pages a tenant admin opens and the bridge bot's messages: a tenant admin reads "tenant d'accueil" on the page a connection URL opens, and an organization admin who then reads "tenant domicile" in the console would take it for another tenant. The glossary is the vocabulary of code, docs and notices (AGENTS.md).
+- Scope: the console, #290 (the Organizations section's bridge states and creation dialog) and #292 (the organization's screen).
