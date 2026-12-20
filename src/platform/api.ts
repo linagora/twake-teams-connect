@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { httpUrl, tenantsSchema } from '../config.js';
 import { isSameSecret } from '../infra/crypto.js';
 import { reportError } from '../infra/errors.js';
+import { fetchAllowlistLinks } from './bridges/allowlist-links.js';
 import { createBridge, type BridgeRunnerDeps } from './bridges/creation.js';
 import { deleteBridge } from './bridges/deletion.js';
 import { fetchCopiedLinkPeriods } from './bridges/link-periods.js';
@@ -185,6 +186,12 @@ export function registerAdminApi(app: FastifyInstance, deps: BridgeRunnerDeps): 
 					case 'failed':
 						return sendFailure(reply, result.step, result.reason, result.bridge);
 				}
+			});
+			// The links' states, read from the bridge's database whether its process runs or not.
+			api.get<{ Params: { id: string } }>('/bridges/:id/allowlist', async (request, reply) => {
+				const bridge = await findBridge(deps.database, request.params.id);
+				if (bridge === null) return sendNotFound(reply);
+				return reply.send({ allowlist: await fetchAllowlistLinks(deps, bridge) });
 			});
 			api.get<{ Params: { month: string } }>('/statements/:month', async (request, reply) => {
 				const month = parseMonth(request.params.month);

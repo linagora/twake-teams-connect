@@ -19,6 +19,7 @@ const USAGE = [
 	'       platform bridges set-tenants <bridge id> --tenants <file, as the bridge reads TENANTS>',
 	'       platform bridges set-allowlist <bridge id> --allowlist <file, as the bridge reads ALLOWLIST>',
 	'       platform bridges statement <bridge id> <month, as YYYY-MM>',
+	'       platform bridges allowlist <bridge id>',
 	'       platform bridges delete <bridge id>',
 	'       platform statements show <month, as YYYY-MM>'
 ].join('\n');
@@ -104,6 +105,10 @@ async function readRequest(args: readonly string[]): Promise<ApiRequest> {
 		const [month, ...more] = options;
 		if (month === undefined || more.length > 0) throw new CommandLineError('');
 		return { method: 'GET', path: `${bridgePath}/statements/${encodeURIComponent(month)}` };
+	}
+	if (command === 'allowlist') {
+		if (options.length > 0) throw new CommandLineError('');
+		return { method: 'GET', path: `${bridgePath}/allowlist` };
 	}
 	const settingName = SETTING_COMMANDS.get(command ?? '');
 	if (settingName === undefined) throw new CommandLineError('');
