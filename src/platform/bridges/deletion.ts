@@ -30,8 +30,10 @@ const NOTICES_POLL_MS = 500;
 // The steps of a bridge's deletion, in order, as a failure names the one it stopped at.
 export type DeletionStep = 'links' | 'registrations' | 'database';
 
+// A bridge already deleted answers `deleted` too, with `removed` false: this deletion removed
+// nothing, which the trace says.
 export type DeletionResult =
-	| { readonly kind: 'deleted'; readonly bridge: BridgeRow }
+	| { readonly kind: 'deleted'; readonly bridge: BridgeRow; readonly removed: boolean }
 	| { readonly kind: 'not found' }
 	| {
 			readonly kind: 'failed';
@@ -53,7 +55,7 @@ export async function deleteBridge(
 	return deps.locks.run(bridgeId, async () => {
 		const found = await findBridge(deps.database, bridgeId);
 		if (found === null) return { kind: 'not found' };
-		if (found.state === 'deleted') return { kind: 'deleted', bridge: found };
+		if (found.state === 'deleted') return { kind: 'deleted', bridge: found, removed: false };
 		const bridge = (await saveBridgeDeleting(deps.database, bridgeId)) ?? found;
 		const ids = { bridge: bridge.id, organization: bridge.organizationId };
 		let step: DeletionStep = 'links';
@@ -74,7 +76,7 @@ export async function deleteBridge(
 		}
 		const deleted = (await saveBridgeDeleted(deps.database, bridge.id, new Date())) ?? bridge;
 		deps.logger.info(ids, 'bridge deleted');
-		return { kind: 'deleted', bridge: deleted };
+		return { kind: 'deleted', bridge: deleted, removed: true };
 	});
 }
 

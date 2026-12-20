@@ -21,7 +21,8 @@ const USAGE = [
 	'       platform bridges statement <bridge id> <month, as YYYY-MM>',
 	'       platform bridges allowlist <bridge id>',
 	'       platform bridges delete <bridge id>',
-	'       platform statements show <month, as YYYY-MM>'
+	'       platform statements show <month, as YYYY-MM>',
+	'       platform trace list [--organization <id>] [--limit <count>] [--before <cursor>]'
 ].join('\n');
 
 // The commands that set one of a bridge's settings from a JSON file, by the option that names it.
@@ -67,6 +68,12 @@ async function readRequest(args: readonly string[]): Promise<ApiRequest> {
 			throw new CommandLineError('');
 		}
 		return { method: 'GET', path: `/statements/${encodeURIComponent(month)}` };
+	}
+	if (group === 'trace') {
+		if (command !== 'list') throw new CommandLineError('');
+		const values = readOptions(rest, ['organization', 'limit', 'before']);
+		const query = new URLSearchParams(values);
+		return { method: 'GET', path: `/trace${query.size === 0 ? '' : `?${query.toString()}`}` };
 	}
 	if (group !== 'bridges') throw new CommandLineError('');
 	if (command === 'list') return { method: 'GET', path: '/bridges' };
