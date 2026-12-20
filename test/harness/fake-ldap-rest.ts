@@ -33,6 +33,8 @@ export interface FakeLdapRest {
 	readonly requests: readonly LdapRestRequest[];
 	// Replaces the directory.
 	setDirectory(organizations: readonly FakeOrganization[]): void;
+	// Adds an organization to the directory, as Twake Workplace makes one.
+	addOrganization(organization: FakeOrganization): void;
 	// Changes the role of a person of an organization.
 	setRole(organizationId: string, uid: string, role: FakeRole): void;
 	// While it is not available, every route answers 503.
@@ -296,6 +298,9 @@ export async function startFakeLdapRest(options: FakeLdapRestOptions = {}): Prom
 		requests,
 		setDirectory: (value) => {
 			organizations = value;
+		},
+		addOrganization: (organization) => {
+			organizations = [...organizations, organization];
 		},
 		setRole: (organizationId, uid, role) => {
 			organizations = organizations.map((organization) =>
