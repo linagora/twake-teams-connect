@@ -57,6 +57,40 @@ const rawBasicCredential = z
 	.min(1)
 	.regex(/^[^%:]+$/, 'Holds a percent sign or a colon');
 
+// The platform's id on ldap-rest, Twake Workplace's directory API, which the deployment repository
+// declares beside the other services' credentials (docs/decisions.md, 2026-12-20).
+const DEFAULT_LDAP_REST_SERVICE_ID = 'twake-teams-connect-platform';
+
+// How long the platform keeps what the directory tells it of who administers an organization: a
+// person whom the directory stops listing keeps the console for that long at most, and the console
+// is the platform admin's own tool, so that no setting makes it longer than a few minutes.
+const DEFAULT_LDAP_REST_CACHE_SECONDS = 180;
+const MAX_LDAP_REST_CACHE_SECONDS = 300;
+
+function isOrigin(text: string): boolean {
+	const url = new URL(text);
+	return (
+		url.pathname === '/' &&
+		url.search === '' &&
+		url.hash === '' &&
+		url.username === '' &&
+		url.password === ''
+	);
+}
+
+// ldap-rest's address is an origin, with no path, query or credential: the platform signs each
+// request's path from `/api/v1` on, where the server checks the whole path it receives, so that a
+// path in the address would have every request refused.
+const ldapRestUrl = httpUrl.refine(isOrigin, { error: 'Holds more than an origin' });
+
+// ldap-rest reads its services from `service id:secret:name`, splitting on every colon, and its
+// signature header, `HMAC-SHA256 service id:timestamp:signature`, the same way: a colon or a space
+// in the id or the secret makes the credential one the server reads as another, or not at all.
+const hmacCredentialPart = z
+	.string()
+	.min(1)
+	.regex(/^[^:\s]+$/, 'Holds a colon or a space');
+
 // Twake's SSO is reached over HTTPS, except on the machine itself, for the stacks that run a fake
 // of it: the browser's sign-in only takes a plain HTTP issuer on a localhost name (twake-oidc 1.4.2).
 const ssoIssuer = httpUrl.refine((url) => isSecureOrLocal(new URL(url)), {
@@ -177,7 +211,29 @@ const platformSchema = z
 		// one environment to the next, and a value that a pattern misses is the platform admin's to
 		// correct. Left unset, the console proposes nothing for it.
 		ORGANIZATIONS_HOMESERVER_URL_PATTERN: setting(organizationUrlPattern.optional()),
-		ORGANIZATIONS_TWAKE_CHAT_URL_PATTERN: setting(organizationUrlPattern.optional())
+		ORGANIZATIONS_TWAKE_CHAT_URL_PATTERN: setting(organizationUrlPattern.optional()),
+		// Twake Workplace's directory API, ldap-rest, which tells the console who administers each
+		// organization, with the platform's own HMAC credential, and how long the platform keeps what it
+		// says. Without it, only the platform admins sign in to the console.
+		LDAP_REST_URL: setting(ldapRestUrl.optional()),
+		LDAP_REST_SERVICE_ID: setting(hmacCredentialPart.default(DEFAULT_LDAP_REST_SERVICE_ID)),
+		LDAP_REST_HMAC_SECRET: setting(hmacCredentialPart.optional()),
+		LDAP_REST_CACHE_SECONDS: setting(
+			z.coerce
+				.number()
+				.int()
+				.min(1)
+				.max(MAX_LDAP_REST_CACHE_SECONDS)
+				.default(DEFAULT_LDAP_REST_CACHE_SECONDS)
+		)
+	})
+	.refine((env) => env.LDAP_REST_URL === undefined || env.LDAP_REST_HMAC_SECRET !== undefined, {
+		path: ['LDAP_REST_HMAC_SECRET'],
+		error: 'Required with LDAP_REST_URL'
+	})
+	.refine((env) => env.LDAP_REST_HMAC_SECRET === undefined || env.LDAP_REST_URL !== undefined, {
+		path: ['LDAP_REST_URL'],
+		error: 'Required with LDAP_REST_HMAC_SECRET'
 	})
 	.refine((env) => env.SSO_ISSUER === undefined || env.SSO_PLATFORM_CLIENT_SECRET !== undefined, {
 		path: ['SSO_PLATFORM_CLIENT_SECRET'],
@@ -229,6 +285,16 @@ export interface OrganizationPatterns {
 	readonly twakeChatUrl: string | null;
 }
 
+// Twake Workplace's directory API, which the platform signs its requests to with its own credential.
+export interface LdapRestConfig {
+	// Without a trailing slash.
+	readonly url: string;
+	readonly serviceId: string;
+	readonly secret: string;
+	// How long what it tells is kept.
+	readonly cacheMs: number;
+}
+
 // What the console needs to sign people in and to tell their roles.
 export interface ConsoleConfig {
 	// Twake's SSO, as its discovery document names itself.
@@ -243,6 +309,8 @@ export interface ConsoleConfig {
 	// The built console, read once as the platform starts.
 	readonly directory: string;
 	readonly organizationPatterns: OrganizationPatterns;
+	// Null until LDAP_REST_URL is set: nobody is an organization admin then.
+	readonly ldapRest: LdapRestConfig | null;
 }
 
 export interface PlatformConfig {
@@ -337,7 +405,16 @@ export function loadPlatformConfig(env: NodeJS.ProcessEnv): SettingsResult<Platf
 							organizationPatterns: {
 								homeserverUrl: values.ORGANIZATIONS_HOMESERVER_URL_PATTERN ?? null,
 								twakeChatUrl: values.ORGANIZATIONS_TWAKE_CHAT_URL_PATTERN ?? null
-							}
+							},
+							ldapRest:
+								values.LDAP_REST_URL === undefined || values.LDAP_REST_HMAC_SECRET === undefined
+									? null
+									: {
+											url: values.LDAP_REST_URL.replace(/\/+$/, ''),
+											serviceId: values.LDAP_REST_SERVICE_ID,
+											secret: values.LDAP_REST_HMAC_SECRET,
+											cacheMs: values.LDAP_REST_CACHE_SECONDS * 1_000
+										}
 						},
 			bridgeSettings
 		}

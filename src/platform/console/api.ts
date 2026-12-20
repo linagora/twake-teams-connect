@@ -2,13 +2,14 @@ import type { FastifyError, FastifyInstance, FastifyReply, FastifyRequest } from
 
 import { hashToken } from '../../infra/crypto.js';
 import { reportError } from '../../infra/errors.js';
+import { makeAccessFetcher } from './access.js';
 import {
 	findBearerToken,
 	getPerson,
 	type ConsoleApiContext,
 	type ConsoleApiDeps
 } from './context.js';
-import { computeRoles, type ConsoleRole, type Identity } from './identity.js';
+import { computeRoles, type Identity, type PlatformAdminRole } from './identity.js';
 import { registerOrganizationsRoutes } from './organizations-routes.js';
 import { registerSessionRoutes } from './session-routes.js';
 
@@ -67,7 +68,7 @@ export function registerConsoleApi(api: FastifyInstance, deps: ConsoleApiDeps): 
 		return undefined;
 	};
 	const requireRole =
-		(role: ConsoleRole) =>
+		(role: PlatformAdminRole) =>
 		async (request: FastifyRequest, reply: FastifyReply): Promise<void> => {
 			await requirePerson(request, reply);
 			if (reply.sent) return;
@@ -75,7 +76,12 @@ export function registerConsoleApi(api: FastifyInstance, deps: ConsoleApiDeps): 
 				await reply.code(403).send({ error: 'forbidden' });
 			}
 		};
-	const context: ConsoleApiContext = { ...deps, requirePerson, requireRole };
+	const context: ConsoleApiContext = {
+		...deps,
+		requirePerson,
+		requireRole,
+		fetchAccess: makeAccessFetcher(deps.workplaceDirectory)
+	};
 
 	registerSessionRoutes(api, context);
 	registerOrganizationsRoutes(api, context);

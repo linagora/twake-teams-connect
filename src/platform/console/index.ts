@@ -4,6 +4,8 @@ import type { DatabaseHandle } from '../../infra/db.js';
 import type { Logger } from '../../infra/logger.js';
 import type { BridgeRunnerDeps } from '../bridges/creation.js';
 import type { ConsoleConfig } from '../config.js';
+import { makeDirectory } from '../directory/directory.js';
+import { makeLdapRest } from '../directory/ldap-rest.js';
 import type { ControlPlaneApi } from '../organizations/control-plane.js';
 import { registerConsoleApi } from './api.js';
 import { makeAuthenticator } from './authenticator.js';
@@ -41,6 +43,14 @@ export async function makeConsoleRoutes(deps: ConsoleRoutesDeps): Promise<Consol
 		controlPlane: deps.controlPlane,
 		patterns: deps.config.organizationPatterns
 	});
+	const { ldapRest } = deps.config;
+	const workplaceDirectory =
+		ldapRest === null
+			? null
+			: makeDirectory({ ldapRest: makeLdapRest(ldapRest), cacheMs: ldapRest.cacheMs });
+	if (workplaceDirectory === null) {
+		deps.logger.info('console without directory: only platform admins sign in');
+	}
 	return {
 		register: (app) => {
 			void app.register(
@@ -54,7 +64,8 @@ export async function makeConsoleRoutes(deps: ConsoleRoutesDeps): Promise<Consol
 								sso,
 								authenticate,
 								revocations,
-								platform
+								platform,
+								workplaceDirectory
 							});
 						},
 						{ prefix: CONSOLE_API_PREFIX }
