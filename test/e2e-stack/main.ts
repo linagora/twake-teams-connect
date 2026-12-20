@@ -13,6 +13,11 @@ import { startFakeWorkplace, type FakeOrganization } from '../harness/fake-workp
 import { CHART_VERSION } from '../harness/platform-bridge.js';
 import { startPlatform } from '../harness/platform.js';
 import { startPostgres } from '../harness/postgres.js';
+import {
+	ALLOWLIST_DIRECTORY,
+	ALLOWLIST_ORGANIZATION,
+	seedAllowlistOrganization
+} from './allowlist-organization.js';
 import { startControl } from './control.js';
 
 // The stack the console's journeys run against (console/e2e): the platform, with the console it
@@ -154,7 +159,8 @@ const sso = await startFakeSso({
 		UNREADABLE_ORGANIZATION_ADMIN,
 		DIRECTORY_UNREACHABLE,
 		OUTSIDER,
-		UNREACHABLE
+		UNREACHABLE,
+		ALLOWLIST_ORGANIZATION.admin
 	]
 });
 // The organizations the fake control plane deploys: none until a journey makes one, through the
@@ -171,7 +177,7 @@ await silent.close();
 const HOMESERVER_URL_PATTERN = `${homeserver.url}/{organization}`;
 const TWAKE_CHAT_URL_PATTERN = 'https://chat-{organization}.example.org';
 const ldapRest = await startFakeLdapRest({ listenHost: LOOPBACK });
-ldapRest.setDirectory(DIRECTORY);
+ldapRest.setDirectory([...DIRECTORY, ALLOWLIST_DIRECTORY]);
 ldapRest.failForAddress(DIRECTORY_UNREACHABLE.email);
 const platform = await startPlatform(postgres.adminUrl, workplace, {
 	...(IMAGE === undefined ? {} : { image: IMAGE }),
@@ -211,6 +217,15 @@ const tenanted = await platform.callApi('PUT', `/bridges/${acmeBridgeId}/tenants
 if (tenanted.status !== 200) {
 	throw new Error(`The platform did not take the partner tenant: ${JSON.stringify(tenanted.body)}`);
 }
+
+// An organization whose bridge runs, with an allowlist whose people are in a directory.
+await seedAllowlistOrganization({
+	platform,
+	organizations,
+	homeserverUrl: homeserver.url,
+	postgresAdminUrl: postgres.adminUrl,
+	chartVersion: CHART_VERSION
+});
 
 // A platform admin's access token must open the console's API: the platform asks the SSO about it,
 // and tells the role the setting gives. An organization admin's, which the directory gives, must
@@ -256,7 +271,8 @@ await writeFile(
 			unreadableOrganizationAdmin: UNREADABLE_ORGANIZATION_ADMIN,
 			directoryUnreachable: DIRECTORY_UNREACHABLE,
 			outsider: OUTSIDER,
-			unreachable: UNREACHABLE
+			unreachable: UNREACHABLE,
+			allowlistAdmin: ALLOWLIST_ORGANIZATION.admin
 		},
 		organizations: {
 			homeserverUrlPattern: HOMESERVER_URL_PATTERN,
@@ -274,7 +290,9 @@ await writeFile(
 			unknown: UNKNOWN_ORGANIZATION
 		},
 		// The partner tenant that the bridge of the first organization holds.
-		tenants: { partner: PARTNER_TENANT }
+		tenants: { partner: PARTNER_TENANT },
+		// The organization whose bridge runs, and whose allowlist the journeys keep.
+		allowlist: ALLOWLIST_ORGANIZATION
 	})
 );
 say(`The stack is ready: ${platform.publicUrl}/console/`);
