@@ -20,16 +20,17 @@ import {
 	joinPortalRoom,
 	linkGuestWithSubscription,
 	startChat,
-	waitForContents
+	waitForContents,
+	waitForInboxPassToEnd
 } from './harness/portal-rooms.js';
-import { fetchLinkId, moveCatchUpCursorToNow } from './harness/postgres.js';
+import { fetchLinkId, isInboxPassRunning, moveCatchUpCursorToNow } from './harness/postgres.js';
 import { useStack } from './harness/stack.js';
 import {
 	fetchSubscriptions,
 	linkPartnerGuest,
 	waitForSubscription
 } from './harness/subscriptions.js';
-import { waitForValue } from './harness/wait.js';
+import { waitForValue, waitUntil } from './harness/wait.js';
 
 // Time for a message to cross twice, had the relink brought it more than once.
 const SETTLING_MS = 3_000;
@@ -53,6 +54,7 @@ describe('a broken link', () => {
 	const stack = useStack({
 		internalUsers: [
 			'abel',
+			'bela',
 			'ines',
 			'jade',
 			'kim',
@@ -85,6 +87,7 @@ describe('a broken link', () => {
 		await stack().simulator.postMessage(chat.id, teamsUser.id, `<p>${before}</p>`);
 		const room = await joinPortalRoom(guest);
 		await waitForContents(guest, room, 1);
+		await waitForInboxPassToEnd(stack());
 
 		await stack().simulator.revokeRefreshTokens(guest.teamsUserId);
 		// The notification of this message meets the refused refresh, then waits for the relink.
@@ -125,6 +128,7 @@ describe('a broken link', () => {
 		await stack().simulator.postMessage(chat.id, teamsUser.id, `<p>${before}</p>`);
 		const room = await joinPortalRoom(guest);
 		await waitForContents(guest, room, 1);
+		await waitForInboxPassToEnd(stack());
 
 		await stack().simulator.deleteAccount(guest.teamsUserId);
 		await stack().simulator.postMessage(chat.id, teamsUser.id, `<p>${after}</p>`);
@@ -145,11 +149,12 @@ describe('a broken link', () => {
 		const { guest, teamsUser, chat } = await startChat(stack(), 'jade', 'Karl');
 		const makeText = (): string => stack().logGuard.makeCanary();
 		const [before, held] = [makeText(), makeText()];
-		// Once the message shows, the inbox's pass is over: the next one refreshes the link's access,
-		// where a pass still running would keep the access it had before the revocation.
 		await stack().simulator.postMessage(chat.id, teamsUser.id, `<p>${before}</p>`);
 		const room = await joinPortalRoom(guest);
 		await waitForContents(guest, room, 1);
+		// Once the inbox's pass is over, the next one refreshes the link's access, where a pass still
+		// running would keep the access it had before the revocation.
+		await waitForInboxPassToEnd(stack());
 
 		await stack().simulator.revokeRefreshTokens(guest.teamsUserId);
 		const posted = await stack().simulator.postMessage(chat.id, teamsUser.id, `<p>${held}</p>`);
@@ -179,6 +184,7 @@ describe('a broken link', () => {
 		await stack().simulator.postMessage(chat.id, teamsUser.id, '<p>before</p>');
 		const room = await joinPortalRoom(guest);
 		await waitForContents(guest, room, 1);
+		await waitForInboxPassToEnd(stack());
 		const [busyLinkId, linkId] = await Promise.all([
 			fetchLinkId(stack().databaseUrl, busy.guest.teamsUserId),
 			fetchLinkId(stack().databaseUrl, guest.teamsUserId)
@@ -246,6 +252,7 @@ describe('a broken link', () => {
 		const room = await joinPortalRoom(guest);
 		await waitForContents(guest, room, 1);
 		const before = await waitForSubscription(stack(), guest.teamsUserId);
+		await waitForInboxPassToEnd(stack());
 		await stack().simulator.revokeRefreshTokens(guest.teamsUserId);
 		await stack().simulator.postMessage(chat.id, teamsUser.id, '<p>meanwhile</p>');
 		const notice = await waitForBotMessage(stack(), guest.user, guest.roomId, LINK_BROKEN_NOTICE);
@@ -267,9 +274,10 @@ describe('a broken link', () => {
 			broken: await fetchLinkCount(metricsUrl, 'broken', 'guest')
 		});
 		// The inbox's pass keeps the access it refreshed for the chat's creation: once this message
-		// crossed, the next notification comes in a pass that refreshes it again.
+		// crossed and the pass is over, the next notification comes in a pass that refreshes it again.
 		await stack().simulator.postMessage(chat.id, teamsUser.id, '<p>before</p>');
 		await waitForContents(guest, await joinPortalRoom(guest), 1);
+		await waitForInboxPassToEnd(stack());
 		const before = await fetchCounts();
 		await stack().simulator.revokeRefreshTokens(guest.teamsUserId);
 		await stack().simulator.postMessage(chat.id, teamsUser.id, '<p>meanwhile</p>');
@@ -294,6 +302,7 @@ describe('a broken link', () => {
 		await stack().simulator.postMessage(chat.id, teamsUser.id, '<p>before</p>');
 		const room = await joinPortalRoom(guest);
 		await waitForContents(guest, room, 1);
+		await waitForInboxPassToEnd(stack());
 		await stack().simulator.revokeRefreshTokens(guest.teamsUserId);
 
 		let queuedIds: string[];
@@ -484,6 +493,7 @@ describe('a broken link', () => {
 		await stack().simulator.postMessage(chat.id, teamsUser.id, `<p>${before}</p>`);
 		const room = await joinPortalRoom(guest);
 		await waitForContents(guest, room, 1);
+		await waitForInboxPassToEnd(stack());
 		await stack().simulator.revokeRefreshTokens(guest.teamsUserId);
 		await stack().simulator.postMessage(chat.id, teamsUser.id, `<p>${notified}</p>`);
 		const first = await waitForBotMessage(stack(), guest.user, guest.roomId, SIGN_IN_NOTICE);
@@ -575,5 +585,28 @@ describe('a broken link', () => {
 
 		expect(brokenStatus).toContain(`• ${partner.name} : rompue`);
 		expect(contents.map(({ content }) => content['body'])).toEqual(['before', 'challenged']);
+	});
+
+	// Not a broken link's behaviour: the tests above that revoke a link's refresh token wait for the
+	// inbox's pass to end first, which the harness reads from the advisory lock the pass holds. A
+	// slow Graph keeps a pass running: the wait sees it, then returns once it ends. Without the
+	// right lock key, the harness never sees the pass, and this test fails.
+	it("checks the harness's wait for the inbox pass to end, which a slow Graph keeps running", async () => {
+		const { guest, teamsUser, chat } = await startChat(stack(), 'bela', 'Ugo');
+		await waitForInboxPassToEnd(stack());
+
+		await stack().simulator.setDelay(BUSY_DELAY_MS);
+		try {
+			await stack().simulator.postMessage(chat.id, teamsUser.id, '<p>slow</p>');
+			await waitUntil(
+				() => isInboxPassRunning(stack().databaseUrl),
+				'the inbox worker to run a pass',
+				{ intervalMs: 50 }
+			);
+			await waitForContents(guest, await joinPortalRoom(guest), 1);
+		} finally {
+			await stack().simulator.setDelay(0);
+		}
+		await waitForInboxPassToEnd(stack());
 	});
 });

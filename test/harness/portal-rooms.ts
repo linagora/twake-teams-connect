@@ -8,7 +8,7 @@ import {
 	type TimelineMessage,
 	type TimelineNotice
 } from './matrix-user.js';
-import { fetchSendState } from './postgres.js';
+import { fetchSendState, isInboxPassRunning } from './postgres.js';
 import type { CreatedChat } from './simulator.js';
 import type { Stack } from './stack.js';
 import {
@@ -110,6 +110,18 @@ export async function waitForContents(
 		const contents = await guest.user.matrix.fetchMessageContents(room.roomId, room.ghostUserId);
 		return contents.length >= expected ? contents : null;
 	}, `${expected} message(s) of the ghost`);
+}
+
+// Once the inbox worker runs no pass, as seen at one instant: another may start right after, with
+// no access token yet. A pass keeps the access token it refreshed for a link until it ends, and
+// Graph takes an access token until it expires: a pass that relayed the message a test waited for,
+// and still runs, reads the next message with that token. The refresh token that a test revoked
+// meanwhile, or the account it deleted, then breaks nothing, and the link does not break.
+export async function waitForInboxPassToEnd(stack: Stack): Promise<void> {
+	await waitUntil(
+		async () => !(await isInboxPassRunning(stack.databaseUrl)),
+		'the inbox worker to end its pass'
+	);
 }
 
 export async function linkGuestWithSubscription(stack: Stack, name: string): Promise<LinkedGuest> {

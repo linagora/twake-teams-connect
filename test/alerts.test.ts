@@ -18,6 +18,7 @@ import {
 	joinPortalRoom,
 	startChat,
 	waitForContents,
+	waitForInboxPassToEnd,
 	type StartedChat
 } from './harness/portal-rooms.js';
 import { fetchLinkId } from './harness/postgres.js';
@@ -87,5 +88,6 @@ async function startBridgedChat(
 	const started = await startChat(running, internalUser, teamsUserName);
 	await running.simulator.postMessage(started.chat.id, started.teamsUser.id, '<p>before</p>');
 	await waitForContents(started.guest, await joinPortalRoom(started.guest), 1);
+	await waitForInboxPassToEnd(running);
 	return started;
 }
