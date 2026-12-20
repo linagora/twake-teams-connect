@@ -1775,3 +1775,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: agent (autonomous run of the console, ticket #284), to be confirmed by the maintainer
 - Why: the ticket asks for the port and for nothing sent while no key is set, and no environment has a project key or a host of Twake's self-hosted PostHog, so that a PostHog adapter and its consent banner could not be tried against anything; shipped untested, they would be code that handles a person's consent without a journey. The port and the catalogue are the part the sections need now, to report each action as they are written.
 - Scope: the console, #284.
+
+## 2026-12-20, [Infra] The image builds the console in a stage of its own and carries it
+
+- Decision: the Dockerfile builds `console/` in a stage of its own, from its own package and lockfile (`npm ci`, `npm run build`), checks that the page it built holds the place for the nonce, and the final image carries the build at `./console`, where the platform reads it (`CONSOLE_DIR`'s default); the console's dependencies stay in the build stage. `.dockerignore` leaves out every `node_modules` and `dist`, and the console's journeys and notes. The platform's tests start the platform from its sources and read a small fixture of a console, so that they need no build of the console.
+- Decided by: agent (autonomous run of the console, ticket #284), to be confirmed by the maintainer
+- Why: a stage of its own keeps the console's hundreds of dependencies out of the platform's image and its cache, and a change of the platform's code from rebuilding the console. The check that the page holds the nonce's place fails the build, where a platform that stops at startup would fail a deployment.
+- Scope: the console, #284.

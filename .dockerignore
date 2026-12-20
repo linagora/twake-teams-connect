@@ -2,9 +2,12 @@
 .github
 .env
 .env.*
-node_modules
-dist
+**/node_modules
+**/dist
 docs
 test
 dev
 *.md
+# The console's journeys and their notes stay out of the image: it needs only what builds the console
+console/e2e
+console/docs
