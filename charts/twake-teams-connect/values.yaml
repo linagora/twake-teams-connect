@@ -193,6 +193,16 @@ platform:
     ssoConsoleClientId: ''
     ssoPlatformClientId: ''
     platformAdmins: []
+    # The addresses the console proposes when a platform admin creates an organization's bridge, as
+    # patterns where {organization} is the organization's id and {domain} the domain its Twake Chat
+    # is deployed for: the homeserver's, which the platform reaches inside the cluster, and the Twake
+    # Chat web address. Each environment names its organizations' Services and hosts its own way, so
+    # the patterns are the environment's; the platform admin corrects what one misses. Left empty,
+    # the console proposes nothing for that address. For Twake's development platform:
+    # http://chat-org-{organization}-twake-synapse.saas-a.svc:8008 and
+    # https://chat-{organization}.tc-apps.dev.twake.lin-saas.com
+    organizationsHomeserverUrlPattern: ''
+    organizationsTwakeChatUrlPattern: ''
   # The secret settings: DATABASE_URL, PLATFORM_ADMIN_TOKEN, PLATFORM_SECRET_KEY,
   # PLATFORM_DATABASE_ADMIN_URL, CONTROL_PLANE_OPS_TOKEN, BRIDGE_MICROSOFT_CLIENT_CERTIFICATE with
   # BRIDGE_MICROSOFT_CLIENT_PRIVATE_KEY, or BRIDGE_MICROSOFT_CLIENT_SECRET, SSO_PLATFORM_CLIENT_SECRET

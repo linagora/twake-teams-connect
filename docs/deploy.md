@@ -213,9 +213,15 @@ The platform serves the console, the web application of the platform admins and,
        ssoIssuer: https://<the SSO, as its discovery document names itself>
        platformAdmins:
          - <the email address of a platform admin>
+       # what the console proposes when a platform admin creates an organization's bridge: the
+       # homeserver's address inside the cluster, and the Twake Chat address (below)
+       organizationsHomeserverUrlPattern: http://chat-org-{organization}-twake-synapse.saas-a.svc:8008
+       organizationsTwakeChatUrlPattern: https://chat-{organization}.tc-apps.dev.twake.lin-saas.com
    ```
 
-   `.env.platform.example` describes each setting. The chart refuses nothing, and the platform stops at startup on a secret without an issuer, an issuer without a secret, an issuer that is neither HTTPS nor on the machine itself, a confidential client's id or secret that holds a percent sign or a colon, or a console it finds no build of. `platformAdmins` lists the addresses, as the SSO's userinfo gives them, of the people who see every organization; anyone else the SSO vouches for gets the page that says the console is for the organizations' admins.
+   `.env.platform.example` describes each setting. The chart refuses nothing, and the platform stops at startup on a secret without an issuer, an issuer without a secret, an issuer that is neither HTTPS nor on the machine itself, a confidential client's id or secret that holds a percent sign or a colon, a pattern (below) that is no address, or a console it finds no build of. `platformAdmins` lists the addresses, as the SSO's userinfo gives them, of the people who see every organization; anyone else the SSO vouches for gets the page that says the console is for the organizations' admins.
+
+   The two patterns are the addresses that follow an organization, which each environment names its own way: `{organization}` stands for the organization's id and `{domain}` for the domain the chat control plane deploys its Twake Chat for. The values above are Twake's development platform's, read on 2026-12-20: the organization `teamsmaudetcloudfaab43` has its homeserver in the Service `chat-org-teamsmaudetcloudfaab43-twake-synapse` of the namespace `saas-a`, and its Twake Chat at `https://chat-teamsmaudetcloudfaab43.tc-apps.dev.twake.lin-saas.com`. An organization whose id holds `twake` has a Service named without `-twake`, which no pattern gives: the platform admin corrects the address in the console before they create the bridge. Left empty, a pattern proposes nothing and the platform admin types the address.
 3. **One public HTTPS address**, the platform's: the console, its settings and its API share its origin, and nothing of them is on the internal listener. The console forbids framing and holds a content security policy that connects to the platform and the SSO's origin alone.
 4. **The network**. Out of the platform: HTTPS to the SSO's issuer, for its discovery, its keys, its introspection and its userinfo; into it, from the SSO: the back-channel logout, at the public address.
 

@@ -154,6 +154,8 @@ to start a bridge, which the platform would only find out later */}}
   "SSO_CONSOLE_CLIENT_ID" $config.ssoConsoleClientId
   "SSO_PLATFORM_CLIENT_ID" $config.ssoPlatformClientId
   "PLATFORM_ADMINS" (join "," $config.platformAdmins)
+  "ORGANIZATIONS_HOMESERVER_URL_PATTERN" $config.organizationsHomeserverUrlPattern
+  "ORGANIZATIONS_TWAKE_CHAT_URL_PATTERN" $config.organizationsTwakeChatUrlPattern
   "LOG_LEVEL" $config.logLevel
   "SHUTDOWN_DEADLINE_MS" $config.shutdownDeadlineMs
   "SENTRY_ENVIRONMENT" $config.sentryEnvironment
