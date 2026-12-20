@@ -73,6 +73,13 @@ Each gap names what the console needs, what it uses meanwhile and where, and wha
 - **Meanwhile**: nothing: the person is signed out of the console in every tab and their access token is revoked at the platform, while their session at the SSO lasts until it ends. The console's `signOut` use case cannot see the failure, since the package does not throw it.
 - **Upstream**: `logOut()` goes to the post-logout redirect URI whatever the discovery says, or throws.
 
+## A checkbox's input takes no `data-testid` as a literal
+
+- **Need**: a `data-testid` on a checkbox's `<input>`, which the journeys read, with a ref and a click handler, through the slot MUI 9 gives for it.
+- **Found**: `Checkbox`'s `slotProps.input` is typed as the input's HTML attributes, which have no `data-*` keys, so that an object literal with `'data-testid'` is an excess property and does not type-check, where a JSX attribute of the same name does.
+- **Meanwhile**: `makeInputProps` in `src/ui/sections/allowlist/EntryFormFields.tsx` builds the object with a type that holds the key.
+- **Upstream**: the slot props take `data-*` attributes, as JSX attributes do.
+
 ## No titled block, and a list row that cuts its text
 
 - **Need**: a framed block with a heading and a line that says what it shows, as a region named by its heading, and a list row that holds a name, a line of details and labels at its end, whose text wraps where it must instead of being cut.

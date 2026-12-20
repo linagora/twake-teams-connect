@@ -251,6 +251,121 @@
 			"other": "Résultat : %{outcome}"
 		}
 	},
+	"allowlist": {
+		"navigation": "Liste d’autorisation",
+		"page": "Liste d’autorisation de %{name}",
+		"title": "Liste d’autorisation",
+		"intro": "Les personnes de l’organisation qui peuvent lier leurs comptes Teams. Chaque modification redémarre la passerelle, ce qui prend quelques secondes, et une personne ajoutée reçoit un premier message du bot de la passerelle, avec ses adresses de connexion.",
+		"refresh": "Actualiser",
+		"add": "Ajouter une personne",
+		"loading": "Chargement de la liste d’autorisation…",
+		"empty": "Personne n’est encore sur la liste d’autorisation. Ajoutez les personnes de l’organisation qui peuvent lier leurs comptes Teams.",
+		"platformMessage": "La plateforme ne répond pas. Réessayez dans un instant.",
+		"tableLabel": "Les personnes de la liste d’autorisation",
+		"columns": {
+			"person": "Personne",
+			"address": "Adresse des comptes Teams",
+			"tenants": "Tenants et liaisons",
+			"actions": "Actions"
+		},
+		"bridge": {
+			"none": "Cette organisation n’a pas encore de passerelle. LINAGORA la crée.",
+			"waiting": "La passerelle démarre dès que le tenant d’accueil de l’organisation est connecté. On pourra ajouter des personnes à la liste d’autorisation une fois qu’elle fonctionne.",
+			"notRunning": "La passerelle ne fonctionne pas (état : %{state}). La liste d’autorisation pourra être modifiée dès qu’elle fonctionne.",
+			"failing": "La passerelle s’arrête sans cesse : une modification de la liste d’autorisation peut ne pas s’appliquer. LINAGORA s’en occupe."
+		},
+		"directory": {
+			"unavailable": "L’annuaire de Twake Workplace ne répond pas : les noms des personnes, et celles qui sont parties, ne peuvent pas être affichés pour l’instant, et l’on ne peut ajouter personne. Réessayez dans un instant.",
+			"unknown": "L’annuaire de Twake Workplace ne connaît pas cette organisation : l’on ne peut y choisir personne.",
+			"unconfigured": "Aucun annuaire de Twake Workplace n’est configuré sur cette plateforme : l’on ne peut y choisir personne."
+		},
+		"person": {
+			"account": "Compte Matrix : %{account}",
+			"disabled": "Compte désactivé",
+			"left": "Plus dans l’annuaire"
+		},
+		"link": {
+			"made": "Liaison faite",
+			"broken": "Liaison rompue depuis le %{date}",
+			"notMade": "Liaison non faite"
+		},
+		"row": {
+			"edit": "Modifier",
+			"editFor": "Modifier l’entrée de %{name}",
+			"remove": "Retirer",
+			"removeFor": "Retirer %{name} de la liste d’autorisation"
+		},
+		"search": {
+			"title": "Ajouter une personne",
+			"intro": "Cherchez dans l’annuaire de l’organisation, par nom ou par adresse.",
+			"label": "Nom ou adresse",
+			"hint": "Au moins deux caractères.",
+			"problem": "Saisissez au moins deux caractères.",
+			"submit": "Rechercher",
+			"progress": "Recherche dans l’annuaire…",
+			"results": "Résultats : %{count}",
+			"none": "Personne dans l’annuaire ne correspond à cette recherche.",
+			"more": "Afficher plus de personnes",
+			"pick": "Ajouter",
+			"pickFor": "Ajouter %{name}",
+			"already": "Déjà sur la liste d’autorisation",
+			"cancel": "Annuler",
+			"directoryUnavailable": "L’annuaire ne répond pas. Réessayez dans un instant."
+		},
+		"form": {
+			"addTitle": "Ajouter %{name}",
+			"editTitle": "Modifier l’entrée de %{name}",
+			"editTitleUnnamed": "Modifier l’entrée",
+			"back": "Retour à la recherche",
+			"address": "Adresse des comptes Teams de cette personne",
+			"addressHint": "Son adresse Twake, sauf si son compte invité a une autre adresse.",
+			"problemAddress": "Saisissez une adresse électronique.",
+			"tenants": "Tenants où cette personne a un compte Teams",
+			"tenantsHint": "Décochez les tenants où elle n’en a pas.",
+			"problemTenants": "Cochez au moins un tenant.",
+			"home": "tenant d’accueil",
+			"partner": "tenant partenaire",
+			"tenantOption": "%{name} (%{role})",
+			"submitAdd": "Ajouter à la liste",
+			"submitEdit": "Enregistrer",
+			"cancel": "Annuler",
+			"progress": "Enregistrement en cours. La passerelle redémarre pour appliquer la modification, ce qui prend quelques secondes…"
+		},
+		"remove": {
+			"title": "Retirer %{name} de la liste d’autorisation ?",
+			"titleUnnamed": "Retirer cette personne de la liste d’autorisation ?",
+			"warning": "Ses liaisons prennent fin dans chaque tenant : cette personne n’atteint plus les discussions Teams depuis Twake Chat. La passerelle redémarre pour appliquer la modification, ce qui prend quelques secondes.",
+			"left": "L’annuaire ne liste plus cette personne.",
+			"submit": "Retirer",
+			"cancel": "Annuler",
+			"progress": "Retrait en cours. La passerelle redémarre pour appliquer la modification, ce qui prend quelques secondes…"
+		},
+		"outcome": {
+			"added": "%{name} figure maintenant sur la liste d’autorisation. La passerelle a redémarré avec la nouvelle liste à %{time}. Le bot de la passerelle lui écrit en premier, avec ses adresses de connexion, dès que son compte Twake Chat existe.",
+			"changed": "L’entrée de %{name} a été modifiée. La passerelle a redémarré avec la nouvelle liste à %{time}.",
+			"removed": "%{name} ne figure plus sur la liste d’autorisation. La passerelle a redémarré sans cette personne à %{time}.",
+			"unchanged": "Rien n’a changé pour %{name} : la liste d’autorisation était déjà telle que demandée, donc la passerelle n’a pas redémarré.",
+			"close": "Fermer"
+		},
+		"refused": {
+			"title": "La passerelle a refusé la modification.",
+			"invalidEmail": "Cette adresse n’est pas une adresse électronique.",
+			"emailTaken": "Une autre entrée de la liste d’autorisation a cette adresse : une adresse appartient à une seule personne.",
+			"noTenant": "Cochez au moins un tenant.",
+			"unknownTenant": "Un tenant de cette entrée n’est plus connecté. Actualisez la page et choisissez à nouveau.",
+			"foreignAccount": "Ce compte n’est pas sur le serveur de l’organisation.",
+			"other": "La passerelle n’accepte pas cette modification."
+		},
+		"failure": {
+			"notFound": "Cette entrée, ou la passerelle, n’existe plus. Actualisez la page.",
+			"notListed": "L’annuaire ne liste pas cette personne, ou ne la liste plus.",
+			"notRunning": "La passerelle ne fonctionne pas (état : %{state}) : elle ne peut pas prendre la modification.",
+			"directory": "L’annuaire ne répond pas : la plateforme ne peut pas vérifier que cette personne y figure. Réessayez dans un instant.",
+			"stepSaved": "La modification est enregistrée, mais la passerelle n’a pas redémarré avec elle. Elle redémarre d’elle-même ; sinon, prévenez LINAGORA.",
+			"stepNotSaved": "La modification n’est pas enregistrée : la passerelle n’a pas pu redémarrer, et continue avec la liste d’autorisation qu’elle avait. Réessayez dans un instant, et prévenez LINAGORA si cela échoue encore.",
+			"platform": "La plateforme ne répond pas. Actualisez la page pour voir si la modification a eu lieu, ou réessayez dans un instant."
+		}
+	},
 	"noRole": {
 		"title": "Cette console est réservée aux administrateurs des organisations",
 		"message": "Le compte %{email} n’administre aucune organisation et n’est pas administrateur de la plateforme. Si vous administrez une organisation de Twake Workplace, demandez à LINAGORA d’examiner votre compte.",

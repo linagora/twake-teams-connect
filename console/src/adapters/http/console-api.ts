@@ -3,8 +3,10 @@ import ky, { HTTPError } from 'ky';
 import { addAuthorization } from '@linagora/twake-oidc';
 
 import { ConsoleApiError, type ConsoleApi } from '@/application/ports/console-api';
+import { readAllowlist, readAllowlistChange, readDirectoryPage } from '@/adapters/http/allowlist';
 import { readBridgeCreation, readOrganizations } from '@/adapters/http/organizations';
 import { makeTraceSearchParams, readTracePage } from '@/adapters/http/trace';
+import type { AllowlistChange } from '@/domain/allowlist';
 import {
 	ADMINS_WITHOUT_LIST,
 	type AdminRole,
@@ -149,6 +151,12 @@ function toApiError(error: unknown): ConsoleApiError {
 	});
 }
 
+// How long the console waits for the platform to answer a change of the allowlist. The platform
+// answers once the bridge runs with it, after the changes that were asked before, and waits up to
+// ten minutes for a bridge to be ready: ky's ten seconds would say that a platform which works does
+// not answer.
+const CHANGE_TIMEOUT_MS = 11 * 60 * 1_000;
+
 // The shared package's ky hook hands the access token to this API alone; ky 2's hooks take a state
 // that holds the request, where the package's takes the request. The package's hook that signs in
 // again on a 401 stays unused: a platform that refuses every token, as with a wrong audience, would
@@ -165,6 +173,33 @@ export function makeConsoleApi(apiUrl: string): ConsoleApi {
 			]
 		}
 	});
+	// A change of an allowlist's entry, which the platform answers as it words how it ended: only the
+	// answers the console cannot read, a refused token among them, are errors.
+	const changeEntry = async (
+		method: 'put' | 'delete',
+		organizationId: string,
+		matrixUserId: string,
+		values?: object
+	): Promise<AllowlistChange> => {
+		let answer: Response;
+		try {
+			answer = await http(
+				`organizations/${encodeURIComponent(organizationId)}/allowlist/${encodeURIComponent(matrixUserId)}`,
+				{
+					method,
+					throwHttpErrors: false,
+					timeout: CHANGE_TIMEOUT_MS,
+					...(values === undefined ? {} : { json: values })
+				}
+			);
+		} catch (error: unknown) {
+			throw toApiError(error);
+		}
+		const body: unknown = await answer.json().catch(() => null);
+		const change = readAllowlistChange(answer.status, body);
+		if (change === null) throw new ConsoleApiError(answer.status);
+		return change;
+	};
 	return {
 		fetchPerson: async () => {
 			try {
@@ -224,6 +259,36 @@ export function makeConsoleApi(apiUrl: string): ConsoleApi {
 			} catch (error: unknown) {
 				throw toApiError(error);
 			}
-		}
+		},
+		fetchAllowlist: async (organizationId) => {
+			try {
+				const allowlist = readAllowlist(
+					await http.get(`organizations/${encodeURIComponent(organizationId)}/allowlist`).json()
+				);
+				if (allowlist === null) throw new ConsoleApiError(null);
+				return allowlist;
+			} catch (error: unknown) {
+				throw toApiError(error);
+			}
+		},
+		searchDirectory: async (organizationId, text, page) => {
+			try {
+				const found = readDirectoryPage(
+					await http
+						.get(`organizations/${encodeURIComponent(organizationId)}/directory`, {
+							searchParams: { q: text, page }
+						})
+						.json()
+				);
+				if (found === null) throw new ConsoleApiError(null);
+				return found;
+			} catch (error: unknown) {
+				throw toApiError(error);
+			}
+		},
+		saveAllowlistEntry: (organizationId, matrixUserId, values) =>
+			changeEntry('put', organizationId, matrixUserId, values),
+		removeAllowlistEntry: (organizationId, matrixUserId) =>
+			changeEntry('delete', organizationId, matrixUserId)
 	};
 }

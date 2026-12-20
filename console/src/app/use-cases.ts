@@ -2,12 +2,16 @@ import type { Analytics } from '@/application/analytics/ports';
 import type { AuthSession } from '@/application/ports/auth-session';
 import type { ConsoleApi } from '@/application/ports/console-api';
 import { createBridge } from '@/application/use-cases/create-bridge';
+import { fetchAllowlist } from '@/application/use-cases/fetch-allowlist';
 import { fetchOrganizationOverview } from '@/application/use-cases/fetch-organization-overview';
 import { fetchPerson } from '@/application/use-cases/fetch-person';
 import { fetchTrace } from '@/application/use-cases/fetch-trace';
 import { listOrganizations } from '@/application/use-cases/list-organizations';
+import { removeAllowlistEntry } from '@/application/use-cases/remove-allowlist-entry';
 import { restoreSession } from '@/application/use-cases/restore-session';
 import { retrySignIn } from '@/application/use-cases/retry-sign-in';
+import { saveAllowlistEntry } from '@/application/use-cases/save-allowlist-entry';
+import { searchDirectory } from '@/application/use-cases/search-directory';
 import { signOut } from '@/application/use-cases/sign-out';
 import type { UseCases } from '@/application/use-cases/use-cases';
 import { watchSessionEnd } from '@/application/use-cases/watch-session-end';
@@ -29,6 +33,10 @@ export function makeUseCases({ session, api, analytics }: UseCasesDeps): UseCase
 		watchSessionEnd: (callback) => watchSessionEnd(session, callback),
 		listOrganizations: () => listOrganizations(api),
 		createBridge: (input) => createBridge({ api, analytics }, input),
-		fetchTrace: (query) => fetchTrace(api, query)
+		fetchTrace: (query) => fetchTrace(api, query),
+		fetchAllowlist: (organizationId) => fetchAllowlist(api, organizationId),
+		searchDirectory: (input) => searchDirectory({ api, analytics }, input),
+		saveAllowlistEntry: (input) => saveAllowlistEntry({ api, analytics }, input),
+		removeAllowlistEntry: (input) => removeAllowlistEntry({ api, analytics }, input)
 	};
 }

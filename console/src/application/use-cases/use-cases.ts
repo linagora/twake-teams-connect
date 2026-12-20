@@ -2,6 +2,10 @@ import type { InputKind } from '@/application/analytics/events';
 import type { SessionRestoration } from '@/application/ports/auth-session';
 import type { BridgeCreation } from '@/application/ports/console-api';
 import type { CreateBridgeInput } from '@/application/use-cases/create-bridge';
+import type { RemoveAllowlistEntryInput } from '@/application/use-cases/remove-allowlist-entry';
+import type { SaveAllowlistEntryInput } from '@/application/use-cases/save-allowlist-entry';
+import type { SearchDirectoryInput } from '@/application/use-cases/search-directory';
+import type { Allowlist, AllowlistChange, DirectoryPage } from '@/domain/allowlist';
 import type { Organization, OrganizationOverview } from '@/domain/organization';
 import type { Person } from '@/domain/person';
 import type { TracePage, TraceQuery } from '@/domain/trace';
@@ -19,4 +23,8 @@ export interface UseCases {
 	listOrganizations(): Promise<readonly Organization[]>;
 	createBridge(input: CreateBridgeInput): Promise<BridgeCreation>;
 	fetchTrace(query: TraceQuery): Promise<TracePage>;
+	fetchAllowlist(organizationId: string): Promise<Allowlist>;
+	searchDirectory(input: SearchDirectoryInput): Promise<DirectoryPage>;
+	saveAllowlistEntry(input: SaveAllowlistEntryInput): Promise<AllowlistChange>;
+	removeAllowlistEntry(input: RemoveAllowlistEntryInput): Promise<AllowlistChange>;
 }

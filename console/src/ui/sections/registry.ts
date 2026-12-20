@@ -1,4 +1,5 @@
 import { hasRole, type Person } from '@/domain/person';
+import { allowlistSection } from '@/ui/sections/allowlist/section';
 import { homeSection } from '@/ui/sections/home/section';
 import { organizationSection } from '@/ui/sections/organization/section';
 import { organizationsSection } from '@/ui/sections/organizations/section';
@@ -11,7 +12,8 @@ export const SECTIONS: readonly Section[] = [
 	homeSection,
 	organizationsSection,
 	traceSection,
-	organizationSection
+	organizationSection,
+	allowlistSection
 ];
 
 export function listSections(scope: SectionScope): readonly Section[] {
