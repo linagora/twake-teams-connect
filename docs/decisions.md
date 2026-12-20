@@ -1845,3 +1845,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: agent (autonomous run of the console, ticket #290), to be confirmed by the maintainer
 - Why: the journeys run at once, in French and English on three screens, on one stack, and each that creates a bridge changes what the others list, so that each acts on organizations of its own and never meets another's row.
 - Scope: the console's journeys, #290.
+
+## 2026-12-20, [UX] The console's theme takes the next step of the error ramp and a darker secondary text
+
+- Decision: the console's theme sets twake-mui's `Error[600]`, which its `error.main` is, to the ramp's step 700, as it does for the primary color, and its light scheme's `text.secondary` to the page's ink at 76 % of its opacity, where twake-mui has 64 %. What it does meanwhile for each gap is in `console/docs/twake-mui-gaps.md`.
+- Decided by: agent (autonomous run of the console, ticket #290), to be confirmed by the maintainer
+- Why: WCAG 2.1 level AA asks 4.5 to 1 of text (RGAA 3.2), and axe's color-contrast, read on 2026-12-20, found `error.main` at 3.3 to 1 with the page and 3.6 to 1 with white, and `text.secondary` at 3.5 to 1 and 3.6 to 1: the label and the message of a field with a problem, and the headings of a table, failed in the first runs of the Organizations journey. The next steps make 4.6 to 1 and 5.0 to 1, and 4.8 to 1 and 5.0 to 1.
+- Scope: the console, #290.

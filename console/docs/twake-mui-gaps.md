@@ -2,12 +2,21 @@
 
 Each gap names what the console needs, what it uses meanwhile and where, and what the library would have to change. Read on 2026-12-20, at `@linagora/twake-mui` 23.5.1, `@linagora/twake-icons` 3.5.0 and `@linagora/twake-oidc` 1.4.2.
 
-## The primary color fails WCAG 2.1 AA
+## The primary and error colors fail WCAG 2.1 AA
 
 - **Need**: text and buttons in the primary color that axe's `color-contrast` accepts (4.5:1 for text, WCAG 2.1 level AA, RGAA 3.2).
 - **Found**: `primary.main` is `Primary[600]`, `#0a84ff`, which makes 3.4:1 on the page's `#f3f6f9` and 3.7:1 on white. The outlined button of the sign-out failed axe on the first run.
 - **Meanwhile**: `src/ds/ThemeProvider/ThemeProvider.tsx` passes twake-mui's `palette` option, which sets `Primary[600]` to the ramp's next step, `Primary[700]`, `#006bd8`: 4.7:1 on the page, 5.1:1 on white, and 5.1:1 for white text on it.
-- **Upstream**: twake-ui moves its `primary.main` to a step that passes, or offers a theme that does.
+- **Found, as well**: `error.main` is `Error[600]`, `#ff3347`, which makes 3.3:1 on the page and 3.6:1 on white. The label and the message of a field with a problem failed axe in the Organizations journey.
+- **Meanwhile, as well**: the same option sets `Error[600]` to `Error[700]`, `#d32c3c`: 4.6:1 on the page and 5.0:1 on white.
+- **Upstream**: twake-ui moves its `primary.main` and `error.main` to steps that pass, or offers a theme that does.
+
+## The secondary text color fails WCAG 2.1 AA
+
+- **Need**: the column headings of a table and the secondary lines of a screen in a color that axe's `color-contrast` accepts (4.5:1 for text).
+- **Found**: `text.secondary` is the ink `Grey[900]`, `#424244`, at 64 % of its opacity (`lib/makePalette.js`), and the table's heading and body cells take it (`lib/overrides.js`): 3.5:1 on the page's `#f3f6f9` and 3.6:1 on white. The Organizations table's headings failed axe on the first run.
+- **Meanwhile**: `src/ds/ThemeProvider/ThemeProvider.tsx` passes twake-mui's `themeOptions`, which set the light scheme's `text.secondary` to the same ink at 76 %: 4.8:1 on the page and 5.0:1 on white.
+- **Upstream**: twake-ui raises its `text.secondary`, or offers a theme that does.
 
 ## twake-icons adds a style element with no nonce
 
