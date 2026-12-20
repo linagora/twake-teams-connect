@@ -1684,3 +1684,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: agent (autonomous run of the console, ticket #288), to be confirmed by the maintainer
 - Why: a platform that ran the simulator would carry, in its production process, a control surface that mints accounts and tokens, and the requests it sends Microsoft would never meet, in the black-box suite, an answer over HTTP. The consent page follows Microsoft identity platform admin consent protocols (updated 2026-12-05), the token endpoint Microsoft identity platform and OAuth 2.0 authorization code flow (updated 2026-12-05) and Graph's organization List organizations (updated 2026-05-14), all read 2026-12-20; the simulator proves routing only.
 - Scope: #288; the console's end-to-end stack of #293 reuses it.
+
+## 2026-12-20, [Architecture] A tenant connected joins the bridge's tenants through a change that reads them under the bridge's lock
+
+- Decision: the change of a bridge's tenants and allowlist gains a third kind, `connection`, with the role and the tenant. Under the bridge's lock it joins the tenant to the tenants as they are then, a partner tenant after the others, checks them as the bridge does, saves them and restarts the bridge as `PUT /tenants` does, and refuses a home tenant while the bridge has one. The allowlist follows as for any change of the tenants (docs/decisions.md, 2026-12-18): a tenant that joins changes no entry.
+- Decided by: agent (autonomous run of the console, ticket #288), to be confirmed by the maintainer
+- Why: a connection reads the tenants, adds one and writes them back: made through `PUT /tenants`, two connections at once, or one and a change by hand, would lose one of them, and the lock the changes already take is where that read belongs.
+- Scope: #288; #285, which lets a bridge wait for its home tenant, and #293 give the home tenant's connection its first case.

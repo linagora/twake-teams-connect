@@ -75,12 +75,12 @@ export function jsonSetting<T extends z.ZodType>(
 // configured ids with the ones its store holds.
 export const tenantId = z.guid('Not a tenant id').transform((id) => id.toLowerCase());
 
-const tenantSchema = z.object({
+export const emailDomain = z.string().regex(/^[a-z0-9-]+(\.[a-z0-9-]+)+$/i, 'Not a domain');
+
+export const tenantSchema = z.object({
 	id: tenantId,
 	name: z.string().trim().min(1, 'No name'),
-	emailDomains: z
-		.array(z.string().regex(/^[a-z0-9-]+(\.[a-z0-9-]+)+$/i, 'Not a domain'))
-		.min(1, 'No email domain')
+	emailDomains: z.array(emailDomain).min(1, 'No email domain')
 });
 
 export const tenantsSchema = z
