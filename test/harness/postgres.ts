@@ -23,6 +23,10 @@ const migrationJournal = z.looseObject({
 // Short enough that most of the bridge's queries, transactions and locks meet the end of their
 // connection.
 const END_INTERVAL_MS = 20;
+// The pools of the bridges that the files running at once keep, up to 28 connections each, must
+// fit: at the server's limit postgres.js waits for a slot without an error. See docs/decisions.md,
+// "The suite's Postgres allows 500 connections".
+const MAX_CONNECTIONS = 500;
 
 export interface PostgresServer {
 	readonly adminUrl: string;
@@ -38,7 +42,9 @@ export async function startPostgres(): Promise<PostgresServer> {
 		`POSTGRES_PASSWORD=${password}`,
 		'--tmpfs',
 		'/var/lib/postgresql/data',
-		POSTGRES_IMAGE
+		POSTGRES_IMAGE,
+		'-c',
+		`max_connections=${String(MAX_CONNECTIONS)}`
 	]);
 	const port = await container.fetchHostPort(5432);
 	const adminUrl = `postgres://postgres:${password}@127.0.0.1:${port}/postgres`;

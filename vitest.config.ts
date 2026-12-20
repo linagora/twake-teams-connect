@@ -9,9 +9,9 @@ export default defineConfig({
 		include: ['test/**/*.test.ts'],
 		globalSetup: ['test/harness/global-setup.ts'],
 		// Nearly every test file starts its own Synapse, and its own bridge or notification service on
-		// a database of the run's one Postgres, which allows 100 connections. At Vitest's default, a
-		// machine with many cores runs out of them and slows each Synapse past the timeouts; one with
-		// fewer cores keeps that default.
+		// a database of the run's one Postgres, which allows 500 connections (set in
+		// test/harness/postgres.ts). At Vitest's default, a machine with many cores slows each Synapse
+		// past the timeouts; one with fewer cores keeps that default.
 		maxWorkers: Math.min(4, DEFAULT_MAX_WORKERS),
 		testTimeout: 60_000,
 		hookTimeout: 180_000
