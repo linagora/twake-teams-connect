@@ -1,13 +1,14 @@
 import { tenantId as tenantIdSchema, type Tenant } from '../../config.js';
 import { hashToken, makeRandomToken } from '../../infra/crypto.js';
+import { reportError, summarizeError, type LogIds } from '../../infra/errors.js';
 import { reportBridgeCredentialsRejected } from '../../modules/link/bridge-credentials.js';
 import { makeCodeChallenge, type AdapterFailure } from '../../product/port.js';
 import type { BridgeRunnerDeps } from '../bridges/creation.js';
 import { findBridge, type BridgeRow } from '../bridges/store.js';
 import type { ChangeResult } from '../bridges/tenants-and-allowlist.js';
+import type { ConnectionFailure } from '../schema.js';
 import { changeTenantsOrAllowlistAs } from '../trace/changes.js';
 import { COMMAND_LINE } from '../trace/recording.js';
-import type { ConnectionFailure } from '../schema.js';
 import { findRoleRefusal, isConnectable } from './ask.js';
 import type { ConnectionMicrosoft } from './microsoft.js';
 import { findSpentReason } from './pending.js';
@@ -20,7 +21,12 @@ import {
 	takeAttempt,
 	type ConnectionRow
 } from './store.js';
-import { findTenantConflict, makeTenantOf } from './tenants.js';
+import {
+	describeBridgeProgress,
+	findTenantConflict,
+	makeTenantOf,
+	type BridgeProgress
+} from './tenants.js';
 
 // How long a tenant admin may take on one of Microsoft's pages, before it sends the browser back.
 const ATTEMPT_LIFETIME_MS = 30 * 60 * 1000;
@@ -116,6 +122,7 @@ export type ConnectedResult =
 			readonly connection: ConnectionRow;
 			readonly bridge: BridgeRow;
 			readonly tenant: Tenant;
+			readonly progress: BridgeProgress;
 	  }
 	| Failed;
 
@@ -176,9 +183,31 @@ export async function receiveSignIn(
 	return connectTenant(deps, connection, bridge, tenant);
 }
 
+// What a change comes to once it ended: its result, or the failure nobody expected that ended it.
+type ChangeEnd =
+	| { readonly kind: 'ended'; readonly result: ChangeResult }
+	| { readonly kind: 'threw'; readonly error: unknown };
+
+async function settleChange(change: Promise<ChangeResult>): Promise<ChangeEnd> {
+	try {
+		return { kind: 'ended', result: await change };
+	} catch (error: unknown) {
+		return { kind: 'threw', error };
+	}
+}
+
+async function awaitSaved(
+	saved: Promise<BridgeRow>
+): Promise<{ readonly kind: 'saved'; readonly bridge: BridgeRow }> {
+	return { kind: 'saved', bridge: await saved };
+}
+
 // Joins the tenant to the bridge's tenants, once the connection is claimed: only one request
-// connects a tenant through a URL. A connection whose tenant was not saved goes back to its URL, for
-// the tenant admin to try again once what stopped it is mended.
+// connects a tenant through a URL. It answers once the tenant is saved: the registration and the
+// start of a bridge that gets its home tenant take the control plane's update, which the Ingress's
+// timeout does not wait for, so that they go on in the bridge's turn after the answer, with their
+// outcome in the trace and in the bridge's state. A connection whose tenant was not saved goes back
+// to its URL, for the tenant admin to try again once what stopped it is mended.
 async function connectTenant(
 	deps: ConnectionDeps,
 	connection: ConnectionRow,
@@ -196,36 +225,60 @@ async function connectTenant(
 		const latest = await findConnection(deps.database, connection.id);
 		return makeFailed((latest === null ? null : findSpentReason(latest)) ?? 'used');
 	}
-	let result: ChangeResult;
-	try {
-		result = await changeTenantsOrAllowlistAs(deps, CONNECTION_AUTHOR, bridge.id, {
-			kind: 'connection',
-			role: connection.role,
-			tenant
+	const saved = Promise.withResolvers<BridgeRow>();
+	const end = settleChange(
+		changeTenantsOrAllowlistAs(
+			deps,
+			CONNECTION_AUTHOR,
+			bridge.id,
+			{ kind: 'connection', role: connection.role, tenant },
+			{ onSaved: saved.resolve }
+		)
+	);
+	const first = await Promise.race([awaitSaved(saved.promise), end]);
+	if (first.kind === 'saved') {
+		const progress = describeBridgeProgress(first.bridge);
+		deps.logger.info({ ...ids, progress }, 'connection tenant saved');
+		reportEnd(deps, end, ids).catch((error: unknown) => {
+			deps.logger.error(
+				{ ...ids, error: summarizeError(error) },
+				'connection change end not reported'
+			);
 		});
-	} catch (error: unknown) {
+		return { kind: 'connected', connection, bridge: first.bridge, tenant, progress };
+	}
+	if (first.kind === 'threw') {
 		await releaseUnlessSaved(deps, connection, tenant);
-		throw error;
+		throw first.error;
 	}
-	if (result.kind === 'changed') {
-		deps.logger.info(ids, 'connection tenant connected');
-		return { kind: 'connected', connection, bridge: result.bridge, tenant };
-	}
+	// The change ended before it saved the tenant: the bridge refused it, or is gone, or could not be
+	// made ready to restart, and nothing of its tenants changed, even where another request has joined
+	// the tenant since.
+	const { result } = first;
 	const latest = await findBridge(deps.database, bridge.id);
-	// Only a change that failed saved the tenant, once its bridge's restart failed: the bridge then
-	// starts again by itself, with it, as after any exit. A change the bridge refuses, or finds the
-	// bridge gone for, saves nothing, even where another request has joined the tenant since.
-	if (
-		result.kind === 'failed' &&
-		latest !== null &&
-		findTenantConflict(latest.tenants, tenant) === 'already connected'
-	) {
-		deps.logger.warn({ ...ids, change: result.kind }, 'connection tenant saved, bridge not ready');
-		return { kind: 'connected', connection, bridge: latest, tenant };
-	}
 	deps.logger.warn({ ...ids, change: result.kind }, 'connection tenant not saved');
 	await releaseConnection(deps.database, connection.id);
 	return makeFailed(describeUnsaved(result, latest, connection, tenant));
+}
+
+// What a change that goes on after the answer comes to, which nobody waits for: it is logged, and a
+// failure nobody expected is reported. It never rejects.
+async function reportEnd(
+	deps: ConnectionDeps,
+	end: Promise<ChangeEnd>,
+	ids: LogIds
+): Promise<void> {
+	const ended = await end;
+	if (ended.kind === 'threw') {
+		reportError(deps.logger, ended.error, ids, 'connection change failed after the answer');
+	} else if (ended.result.kind === 'changed') {
+		deps.logger.info(ids, 'connection tenant connected');
+	} else {
+		deps.logger.warn(
+			{ ...ids, change: ended.result.kind },
+			'connection tenant saved, bridge not ready'
+		);
+	}
 }
 
 // Why the change joined the tenant to nothing: the bridge is gone, or another request joined the

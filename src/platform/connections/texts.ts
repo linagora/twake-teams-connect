@@ -1,5 +1,6 @@
 import type { SIGN_IN_SCOPES } from '../../product/port.js';
 import type { ConnectionFailure, ConnectionRole } from '../schema.js';
+import type { BridgeProgress } from './tenants.js';
 
 // The words of the pages a tenant admin meets, in the two languages of the platform's pages. A page
 // of the platform needs no catalogue of a library: a tenant admin has no Twake account and runs no
@@ -28,6 +29,7 @@ export interface Text {
 	readonly validity: (expiresAt: string) => string;
 	readonly connectedTitle: string;
 	readonly connectedIntro: (tenant: string, organization: string, rolePhrase: string) => string;
+	readonly progress: Readonly<Record<BridgeProgress, string>>;
 	readonly leftTitle: string;
 	readonly leftIntro: string;
 	readonly requireAssignmentStep: string;
@@ -85,6 +87,13 @@ export const TEXTS: Readonly<Record<Language, Text>> = {
 		connectedTitle: 'Tenant connecté',
 		connectedIntro: (tenant, organization, rolePhrase) =>
 			`Le tenant ${tenant} est connecté au Twake Chat de ${organization}, ${rolePhrase}.`,
+		progress: {
+			starting:
+				'La passerelle de l’organisation est en cours de démarrage, ce qui prend quelques minutes.',
+			restarting:
+				'La passerelle de l’organisation redémarre avec votre tenant, ce qui prend quelques secondes.',
+			waiting: 'La passerelle de l’organisation démarrera une fois son tenant d’accueil connecté.'
+		},
 		leftTitle: 'Ce qu’il reste à faire dans votre tenant',
 		leftIntro:
 			'Tant que vous n’exigez pas d’attribution, Microsoft laisse tous les comptes de votre tenant se connecter à l’application : faites ces étapes maintenant, pour que seuls les comptes concernés l’utilisent.',
@@ -218,6 +227,12 @@ export const TEXTS: Readonly<Record<Language, Text>> = {
 		connectedTitle: 'Tenant connected',
 		connectedIntro: (tenant, organization, rolePhrase) =>
 			`The tenant ${tenant} is connected to ${organization}’s Twake Chat, ${rolePhrase}.`,
+		progress: {
+			starting: 'The organization’s bridge is being started, which takes a few minutes.',
+			restarting:
+				'The organization’s bridge is restarting with your tenant, which takes a few seconds.',
+			waiting: 'The organization’s bridge starts once its home tenant is connected.'
+		},
 		leftTitle: 'What is left to do in your tenant',
 		leftIntro:
 			'Until you require assignment, Microsoft lets every account of your tenant sign in to the app: do these steps now, so that only the accounts concerned use it.',

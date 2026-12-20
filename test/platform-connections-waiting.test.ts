@@ -16,6 +16,7 @@ import {
 	startOrganizationSynapse,
 	type OrganizationSynapse
 } from './harness/synapse.js';
+import { waitForValue, waitUntil } from './harness/wait.js';
 
 const ORGANIZATION = 'org-home-connection';
 const TWAKE_CHAT_URL = 'https://chat.example.org';
@@ -76,6 +77,16 @@ describe('a tenant admin connects the home tenant of a bridge that waits for it'
 		const records = (page.body as { records: TracedUse[] }).records;
 		return records.filter(({ action }) => action === 'connection.use').reverse();
 	};
+	// The trace tells a use once the bridge ran with the tenant, after the page answered.
+	const waitForUses = (count: number): Promise<TracedUse[]> =>
+		waitForValue(
+			async () => {
+				const uses = await readUses();
+				return uses.length >= count ? uses : null;
+			},
+			'the trace to tell the uses',
+			{ timeoutMs: REGISTRATION_TIMEOUT_MS }
+		);
 
 	beforeAll(async () => {
 		synapse = await startOrganizationSynapse();
@@ -142,6 +153,12 @@ describe('a tenant admin connects the home tenant of a bridge that waits for it'
 		'registers and starts the bridge once the tenant admin connects its home tenant, and refuses every other URL for it',
 		async () => {
 			const connected = await connectAs(homeUrl, CONTOSO.admin, { 'accept-language': 'en' });
+			// The page answers once the tenant is saved: the control plane's update ends after.
+			await waitUntil(
+				async () => ((await readBridge()) as { state: string }).state === 'running',
+				'the bridge to run',
+				{ timeoutMs: REGISTRATION_TIMEOUT_MS }
+			);
 			hideRegistrationTokens(platform, workplace, bridgeId);
 			const askedAgain = await ask('home');
 			const refused = await visit(secondHomeUrl, { 'accept-language': 'en' });
@@ -165,7 +182,7 @@ describe('a tenant admin connects the home tenant of a bridge that waits for it'
 			expect(refused.status).toBe(409);
 			expect(refused.html).toContain('Home tenant already connected');
 			// The trace has both uses, by ids: the partner tenant, then the home tenant.
-			expect(await readUses()).toMatchObject([
+			expect(await waitForUses(2)).toMatchObject([
 				{
 					outcome: 'done',
 					targets: [

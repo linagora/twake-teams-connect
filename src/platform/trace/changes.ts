@@ -8,6 +8,7 @@ import { deleteBridge, type DeletionResult } from '../bridges/deletion.js';
 import { findBridge, isBridgeId } from '../bridges/store.js';
 import {
 	changeTenantsOrAllowlist,
+	type ChangeListener,
 	type ChangeResult,
 	type TenantsOrAllowlist
 } from '../bridges/tenants-and-allowlist.js';
@@ -63,16 +64,18 @@ export function recordInvalidCreation(
 	});
 }
 
+// The change is recorded once it ended, whether the caller answered before or not.
 export function changeTenantsOrAllowlistAs(
 	deps: BridgeRunnerDeps,
 	author: TraceAuthor,
 	bridgeId: string,
-	change: TenantsOrAllowlist
+	change: TenantsOrAllowlist,
+	listener?: ChangeListener
 ): Promise<ChangeResult> {
 	const action = CHANGE_ACTIONS[change.kind];
 	return runTraced(deps, author, {
 		action,
-		run: () => changeTenantsOrAllowlist(deps, bridgeId, change),
+		run: () => changeTenantsOrAllowlist(deps, bridgeId, change, listener),
 		describe: (result) => describeChange(deps, action, bridgeId, result),
 		describeCrash: async () =>
 			describeUntouched(action, bridgeId, await findOrganizationId(deps, bridgeId), 'failed')

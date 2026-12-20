@@ -120,6 +120,17 @@ describe('a tenant admin connects a tenant through a connection URL', () => {
 		const records = (page.body as { records: (TracedUse & { action: string })[] }).records;
 		return records.filter(({ action }) => action === 'connection.use').reverse();
 	};
+	// The platform answers a tenant admin once their tenant is saved, and the bridge runs with it a
+	// moment later, which the trace tells by the use's record.
+	const waitForUses = (count: number): Promise<TracedUse[]> =>
+		waitForValue(
+			async () => {
+				const uses = await readUses();
+				return uses.length >= count ? uses : null;
+			},
+			'the bridge to run with the tenant',
+			{ timeoutMs: RESTART_TIMEOUT_MS }
+		);
 	// Every token Microsoft issued, and the codes and states that passed through the browser, are
 	// canaries.
 	const hideIssuedTokens = async (...pages: readonly Page[]): Promise<void> => {
@@ -302,6 +313,7 @@ describe('a tenant admin connects a tenant through a connection URL', () => {
 			await hideIssuedTokens(consented, signInRedirect, signedIn);
 			const connected = await followToPlatform(signedIn);
 			await hideIssuedTokens();
+			await waitForUses(1);
 
 			// Microsoft's answer to the consent carries the tenant, which the platform signs in to.
 			expect(`${callback.origin}${callback.pathname}`).toBe(
@@ -380,6 +392,7 @@ describe('a tenant admin connects a tenant through a connection URL', () => {
 			const starts = platform.findBridgeStarts(bridge.id).length;
 
 			const connected = await connectAs(url, ALPINE.admin, { 'accept-language': 'en' });
+			await waitForUses(2);
 			const again = await visit(url, { 'accept-language': 'en' });
 			const againConsent = await startConsent(url);
 

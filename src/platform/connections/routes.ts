@@ -90,6 +90,7 @@ export function registerConnectionRoutes(app: FastifyInstance, deps: ConnectionD
 					organization: connected.bridge.serverName,
 					role: connected.connection.role,
 					tenantName: connected.tenant.name,
+					progress: connected.progress,
 					appId: deps.config.microsoft.client.clientId
 				})
 			);

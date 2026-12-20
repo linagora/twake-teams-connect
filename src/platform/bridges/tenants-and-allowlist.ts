@@ -82,6 +82,13 @@ type CheckedTenants =
 	| { readonly kind: 'valid'; readonly tenants: HeldTenants }
 	| { readonly kind: 'invalid'; readonly issues: readonly ChangeIssue[] };
 
+// What a caller that answers before the change ends hears of it while it goes on.
+export interface ChangeListener {
+	// The tenants are saved, with the bridge's start or its start again, and the registrations of a
+	// bridge that gets its home tenant, still to run in the bridge's turn: the caller may answer now.
+	readonly onSaved?: (saved: BridgeRow) => void;
+}
+
 // Sets a bridge's tenants or allowlist, after the bridge's other work. A running bridge's process
 // starts again with them. A bridge that waits for its home tenant takes tenants alone, and
 // registers and starts once they name it; a running bridge whose tenants lose it ends its links,
@@ -93,7 +100,8 @@ type CheckedTenants =
 export function changeTenantsOrAllowlist(
 	deps: BridgeRunnerDeps,
 	bridgeId: string,
-	change: TenantsOrAllowlist
+	change: TenantsOrAllowlist,
+	listener: ChangeListener = {}
 ): Promise<ChangeResult> {
 	return deps.locks.run(bridgeId, async () => {
 		const bridge = await findBridge(deps.database, bridgeId);
@@ -112,10 +120,10 @@ export function changeTenantsOrAllowlist(
 				const ended = await endLinksAndWait(deps, bridge);
 				if (ended !== null) return ended;
 			}
-			return saveTenantsAndRunSteps(deps, bridge, checked.tenants);
+			return saveTenantsAndRunSteps(deps, bridge, checked.tenants, listener);
 		}
 		if (bridge.state !== 'running') return { kind: 'not running', bridge };
-		return changeRunningBridge(deps, bridge, requested);
+		return changeRunningBridge(deps, bridge, requested, listener);
 	});
 }
 
@@ -182,7 +190,8 @@ async function startBridgeAgain(
 async function saveTenantsAndRunSteps(
 	deps: BridgeRunnerDeps,
 	bridge: BridgeRow,
-	tenants: HeldTenants
+	tenants: HeldTenants,
+	listener: ChangeListener
 ): Promise<ChangeResult> {
 	const allowlist = computeAllowlistAfter(
 		allowlistSchema.parse(bridge.allowlist),
@@ -191,6 +200,7 @@ async function saveTenantsAndRunSteps(
 	);
 	const saved = await saveBridgeWaiting(deps.database, bridge.id, { tenants, allowlist });
 	if (saved === null) return { kind: 'not running', bridge };
+	listener.onSaved?.(saved);
 	const steps = await runCreationSteps(deps, saved);
 	return steps.kind === 'failed'
 		? {
@@ -206,7 +216,8 @@ async function saveTenantsAndRunSteps(
 async function changeRunningBridge(
 	deps: BridgeRunnerDeps,
 	bridge: BridgeRow,
-	change: SettingChange
+	change: SettingChange,
+	listener: ChangeListener
 ): Promise<ChangeResult> {
 	const current = {
 		tenants: tenantsSchema.parse(bridge.tenants),
@@ -236,6 +247,7 @@ async function changeRunningBridge(
 	}
 	const saved = await saveTenantsAndAllowlist(deps.database, bridge.id, checked);
 	if (saved === null) return { kind: 'not running', bridge };
+	listener.onSaved?.(saved);
 	const reason = await restart(deps, saved, prerequisites);
 	if (reason !== null) {
 		deps.logger.warn({ ...ids, reason }, 'bridge restart failed');

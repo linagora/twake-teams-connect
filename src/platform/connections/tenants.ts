@@ -6,8 +6,9 @@ import {
 	type HeldTenants,
 	type Tenant
 } from '../../config.js';
+import type { BridgeRow } from '../bridges/store.js';
 import { hasHomeTenant, normalizeTenants } from '../bridges/tenants.js';
-import type { ConnectionRole } from '../schema.js';
+import { WAITING_FOR_HOME_TENANT, type ConnectionRole } from '../schema.js';
 
 // What Graph says of a tenant to an account that signed in there with User.Read: "Only one object is
 // returned in the collection" (List organizations, updated 2026-05-14, read 2026-12-20).
@@ -46,6 +47,17 @@ export function findTenantConflict(tenants: unknown, tenant: Tenant): TenantConf
 		return 'name taken';
 	}
 	return null;
+}
+
+// What the bridge does once a tenant is saved, which the tenant admin hears at once, since it goes on
+// after: it starts, for the home tenant of a bridge that waits and registers, which takes the control
+// plane's update, minutes; it restarts with the tenant, for a running bridge, which takes seconds; or
+// it keeps waiting for its home tenant, for a partner tenant of a bridge that waits.
+export type BridgeProgress = 'starting' | 'restarting' | 'waiting';
+
+export function describeBridgeProgress(saved: BridgeRow): BridgeProgress {
+	if (saved.state !== WAITING_FOR_HOME_TENANT) return 'restarting';
+	return hasHomeTenant(saved.tenants) ? 'starting' : 'waiting';
 }
 
 export type ConnectedTenants =
