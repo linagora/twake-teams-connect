@@ -9,13 +9,7 @@ import {
 import type { StatusTone } from '@/ds/StatusChip/StatusChip';
 import type { MessageKey } from '@/ui/i18n/messages';
 import { useMessages } from '@/ui/i18n/use-messages';
-
-// How a state is worded and what its chip's tone says: the tone only backs the words up, which
-// carry the state alone for the people who do not see it.
-export interface Label {
-	readonly text: string;
-	readonly tone: StatusTone;
-}
+import type { StatusLabel } from '@/ui/status-label';
 
 const DEPLOYMENT_LABELS: Readonly<Record<DeploymentStatus, { key: MessageKey; tone: StatusTone }>> =
 	{
@@ -40,8 +34,8 @@ const BRIDGE_LABELS: Readonly<Record<BridgeState, { key: MessageKey; tone: Statu
 };
 
 export interface OrganizationLabels {
-	readonly deployment: (deployment: Deployment) => Label;
-	readonly bridge: (bridge: Pick<Bridge, 'state'>) => Label;
+	readonly deployment: (deployment: Deployment) => StatusLabel;
+	readonly bridge: (bridge: Pick<Bridge, 'state'>) => StatusLabel;
 }
 
 export function useOrganizationLabels(): OrganizationLabels {
