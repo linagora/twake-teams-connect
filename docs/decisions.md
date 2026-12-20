@@ -1831,3 +1831,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: agent (autonomous run of the console, ticket #290), to be confirmed by the maintainer
 - Why: story 11 to 15 of spec #282. The homeserver is checked before the platform creates anything because a wrong address would otherwise leave a database and a bridge for a platform admin to find and delete, and the ticket asks for the reason at once. The versions route is the one a homeserver answers without a credential, which no bridge has yet (Matrix Specification v1.20, "Client-Server API", `GET /_matrix/client/versions`, authentication optional, read on 2026-12-20), and it tells a homeserver from any web server. A redirect is not followed, since an address that redirects is not the homeserver's own. The two steps before the platform's own are named as its steps are, so that the trace and the console tell a failure the same way. A creation asked again keeps the tenants because a bridge that the admin API made with them and that stopped at its registration would otherwise lose its home tenant and be reported as waiting for one. Recording what is refused too follows the trace's own rule (2026-12-20, #286): a platform admin who asks who tried to create a bridge needs the attempts.
 - Scope: the console, #290.
+
+## 2026-12-20, [Tech] The journeys' axe check reads a page at rest
+
+- Decision: `expectNoA11yViolations` waits until no transition or animation that ends is running in the page before axe reads it, and lets the animations that loop, such as a spinner's, go on.
+- Decided by: agent (autonomous run of the console, ticket #290), to be confirmed by the maintainer
+- Why: axe reads the colors the page shows at that moment, and a dialog that opens or a button that takes its hover color shows a mix of two: the first runs of the journey that creates a bridge failed a button that passes, at 1.5 to 1 and at 2.2 to 1, and passed once the page rested.
+- Scope: the console's journeys, #290.
