@@ -390,15 +390,17 @@ expect 'platform bridges client id' "$(platform_env_value BRIDGE_MICROSOFT_CLIEN
 expect 'platform bridges release' "$(platform_env_value BRIDGE_SENTRY_RELEASE)" '"0.1.0"'
 
 # The public address takes browsers and Graph to the bridges' public paths, which the public
-# listener sorts out of the rest of /bridges, and to the one sign-in callback, and nothing else.
+# listener sorts out of the rest of /bridges, to the pages of a tenant's connection, and to the one
+# sign-in callback, and nothing else.
 expect 'platform private' \
 	"$(render "${platform[@]}" "${platform_secret[@]}" "${platform_private[@]}" | grep -c '^kind: Ingress$' || true)" '0'
 platform_ingress_manifest=$(render "${platform[@]}" "${platform_secret[@]}" \
 	--show-only templates/platform/ingress.yaml)
 expect 'platform public paths' \
-	"$(sed -n 's/^ *- path: //p' <<<"$platform_ingress_manifest" | tr '\n' ' ')" '/bridges /signin/callback '
+	"$(sed -n 's/^ *- path: //p' <<<"$platform_ingress_manifest" | tr '\n' ' ')" \
+	'/bridges /connect /signin/callback '
 expect 'platform public path types' \
-	"$(sed -n 's/^ *pathType: //p' <<<"$platform_ingress_manifest" | tr '\n' ' ')" 'Prefix Exact '
+	"$(sed -n 's/^ *pathType: //p' <<<"$platform_ingress_manifest" | tr '\n' ' ')" 'Prefix Prefix Exact '
 expect 'platform public backend' \
 	"$(grep -A3 'service:' <<<"$platform_ingress_manifest" | sed -n 's/^ *name: //p' | sort -u | tr '\n' ' ')" \
 	'bridge-platform public '
