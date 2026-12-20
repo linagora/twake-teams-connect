@@ -5,7 +5,10 @@ import { join } from 'node:path';
 import postgres from 'postgres';
 
 import { makeToken } from './bridge-process.js';
+import { makeFixtureConsole } from './console-fixture.js';
+import type { FakeSso } from './fake-sso.js';
 import type { FakeWorkplace } from './fake-workplace.js';
+import { PLATFORM_IMAGE_COMMAND, startImageProcess } from './image-process.js';
 import { LogGuard, parseLogLines, type LogLine } from './log-guard.js';
 import { createDatabase, dumpDatabase } from './postgres.js';
 import {
@@ -117,11 +120,53 @@ export interface BridgeEnd {
 	readonly signal: unknown;
 }
 
+// The console of the platform, which a test turns on with a fake of Twake's SSO.
+export interface PlatformConsoleOptions {
+	readonly sso: FakeSso;
+	// The email addresses of the platform admins.
+	readonly platformAdmins: readonly string[];
+	// The built console the platform serves: a fixture that holds a page and a script by default,
+	// and the image's own when the platform runs from an image.
+	readonly directory?: string;
+}
+
 export interface PlatformOptions {
 	// More BRIDGE_ settings, which every bridge of the platform gets.
 	readonly bridgeSettings?: ServiceEnv;
 	// More settings of the platform's own, or others in place of the harness's.
 	readonly settings?: ServiceEnv;
+	readonly console?: PlatformConsoleOptions;
+	// Runs the platform as this image does, with the image's own command for its bridges, rather
+	// than from the sources (Linux only).
+	readonly image?: string;
+	// Gives the platform back as its process runs, ready or not, to a test that holds it where it
+	// starts. The test then asks for its readiness itself, and stops it.
+	readonly waitUntilReady?: boolean;
+}
+
+// Where the platform runs: from the sources, as the tests run every service, with a fixture for a
+// console, or as its image runs it, with the console the image carries.
+interface Launcher {
+	// The settings that depend on where it runs.
+	readonly env: ServiceEnv;
+	// The console it serves unless a test names another, null for the image's own.
+	makeConsoleDirectory(): Promise<string | null>;
+	start(env: ServiceEnv): ServiceProcess;
+}
+
+function makeLauncher(image: string | undefined): Launcher {
+	if (image === undefined) {
+		return {
+			env: { PLATFORM_BRIDGE_COMMAND: JSON.stringify(BRIDGE_COMMAND) },
+			makeConsoleDirectory: makeFixtureConsole,
+			start: (env) => startServiceProcess('src/platform/main.ts', env)
+		};
+	}
+	return {
+		env: {},
+		makeConsoleDirectory: async () => null,
+		start: (env) => startImageProcess(image, PLATFORM_IMAGE_COMMAND, env)
+	};
 }
 
 export async function startPlatform(
@@ -137,6 +182,13 @@ export async function startPlatform(
 	const logGuard = new LogGuard();
 	const adminToken = logGuard.addCanary(makeToken());
 	const databaseUrl = await createDatabase(postgresAdminUrl);
+	const launcher = makeLauncher(options.image);
+	let consoleEnv: ServiceEnv = {};
+	if (options.console !== undefined) {
+		options.console.sso.registerConsole(publicUrl);
+		const directory = options.console.directory ?? (await launcher.makeConsoleDirectory());
+		consoleEnv = makeConsoleEnv(options.console, directory, logGuard);
+	}
 	const env: ServiceEnv = {
 		DATABASE_URL: databaseUrl,
 		HTTP_HOST: LISTEN_HOST_FOR_CONTAINERS,
@@ -148,7 +200,6 @@ export async function startPlatform(
 		// The test's browser and the simulator's notifications reach the bridges there.
 		PLATFORM_PUBLIC_URL: publicUrl,
 		PLATFORM_INTERNAL_URL: `http://${HOST_FROM_CONTAINERS}:${internalPort}`,
-		PLATFORM_BRIDGE_COMMAND: JSON.stringify(BRIDGE_COMMAND),
 		PLATFORM_BRIDGE_READY_TIMEOUT_SECONDS: '180',
 		PLATFORM_BRIDGE_PORTS_FROM: String(PLATFORM_BRIDGE_PORTS.from),
 		PLATFORM_BRIDGE_PORTS_TO: String(PLATFORM_BRIDGE_PORTS.to),
@@ -163,14 +214,20 @@ export async function startPlatform(
 		BRIDGE_MICROSOFT_CLIENT_ID: randomUUID(),
 		BRIDGE_MICROSOFT_CLIENT_SECRET: logGuard.addCanary(makeToken()),
 		BRIDGE_LOG_LEVEL: 'debug',
+		...launcher.env,
+		...consoleEnv,
 		...options.bridgeSettings,
 		...options.settings
 	};
 	logGuard.addCanary(workplace.serviceAccountToken);
 	const processes: ServiceProcess[] = [];
-	const start = async (): Promise<void> => {
-		const platform = startServiceProcess('src/platform/main.ts', env);
+	const spawn = (): ServiceProcess => {
+		const platform = launcher.start(env);
 		processes.push(platform);
+		return platform;
+	};
+	const start = async (): Promise<void> => {
+		const platform = spawn();
 		await waitUntil(
 			async () => platform.exitCode !== null || (await isReady(internalUrl)),
 			'the platform to be ready',
@@ -195,7 +252,8 @@ export async function startPlatform(
 			.flatMap((platform) => parseLogLines(platform))
 			.filter((line) => line['msg'] === message && line['bridge'] === bridgeId);
 	const cliEnv = { PLATFORM_URL: internalUrl, PLATFORM_ADMIN_TOKEN: adminToken };
-	await start();
+	if (options.waitUntilReady === false) spawn();
+	else await start();
 	return {
 		internalUrl,
 		publicUrl,
@@ -259,6 +317,21 @@ export async function startPlatform(
 			await start();
 		},
 		stop: stopLast
+	};
+}
+
+// The settings of the console: Twake's SSO, as its fake is, the platform admins, and the console's
+// directory, unless the platform has its own.
+function makeConsoleEnv(
+	options: PlatformConsoleOptions,
+	directory: string | null,
+	logGuard: LogGuard
+): ServiceEnv {
+	return {
+		SSO_ISSUER: options.sso.issuer,
+		SSO_PLATFORM_CLIENT_SECRET: logGuard.addCanary(options.sso.platformClientSecret),
+		PLATFORM_ADMINS: options.platformAdmins.join(','),
+		...(directory === null ? {} : { CONSOLE_DIR: directory })
 	};
 }
 

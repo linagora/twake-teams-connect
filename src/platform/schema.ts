@@ -168,6 +168,27 @@ export const connectionAttempts = platform.table('connection_attempts', {
 	expiresAt: timestamp('expires_at', { withTimezone: true }).notNull()
 });
 
+// What the console refuses though Twake's SSO still vouches for it: a session that ended, by its id
+// at the SSO, which the SSO's back-channel logout names, and the access token of a person who signed
+// out of the console, by its hash. A row expires after the last moment what it names can be used,
+// and the expired rows go as others are added.
+export const CONSOLE_REVOCATION_KINDS = ['session', 'token'] as const;
+export type ConsoleRevocationKind = (typeof CONSOLE_REVOCATION_KINDS)[number];
+
+export const consoleRevocations = platform.table(
+	'console_revocations',
+	{
+		kind: text('kind', { enum: CONSOLE_REVOCATION_KINDS }).notNull(),
+		key: text('key').notNull(),
+		revokedAt: timestamp('revoked_at', { withTimezone: true }).notNull().defaultNow(),
+		expiresAt: timestamp('expires_at', { withTimezone: true }).notNull()
+	},
+	(table) => [
+		primaryKey({ columns: [table.kind, table.key] }),
+		index('console_revocations_expires_at').on(table.expiresAt)
+	]
+);
+
 // A copy of each bridge's link periods, which the statements read, and which stays once the
 // bridge's own database is gone: a period copied again takes its end.
 export const linkPeriods = platform.table(

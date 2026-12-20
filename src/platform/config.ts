@@ -32,6 +32,46 @@ const DEFAULT_BRIDGE_COMMAND = ['node', '--import', './dist/instrument.js', 'dis
 // the platform's own settings starts with it.
 const BRIDGE_PREFIX = 'BRIDGE_';
 
+// The names of the console's two clients in Twake's SSO (docs/decisions.md, 2026-12-20): a public
+// client, whose id is the audience of the access tokens it gets, and a confidential client, which
+// checks them.
+const DEFAULT_CONSOLE_CLIENT_ID = 'teams-connect-console';
+const DEFAULT_PLATFORM_CLIENT_ID = 'teams-connect-platform';
+
+// The platform sends its confidential client's credentials as Basic gives them, joined by a colon
+// and not percent-encoded, which LemonLDAP reads on every version: a colon in either would split
+// them elsewhere, and a percent sign would be read as an escape by the versions that decode.
+const rawBasicCredential = z
+	.string()
+	.min(1)
+	.regex(/^[^%:]+$/, 'Holds a percent sign or a colon');
+
+// Twake's SSO is reached over HTTPS, except on the machine itself, for the stacks that run a fake
+// of it: the browser's sign-in only takes a plain HTTP issuer on a localhost name (twake-oidc 1.4.2).
+const ssoIssuer = httpUrl.refine((url) => isSecureOrLocal(new URL(url)), {
+	error: 'Not HTTPS, nor on localhost'
+});
+
+function isSecureOrLocal(url: URL): boolean {
+	return (
+		url.protocol === 'https:' ||
+		/(^|\.)localhost$/.test(url.hostname) ||
+		url.hostname === '127.0.0.1' ||
+		url.hostname === '[::1]'
+	);
+}
+
+// Email addresses, compared in lowercase as the SSO exports them, in a comma-separated list.
+const addressList = z
+	.string()
+	.transform((text) =>
+		text
+			.split(',')
+			.map((address) => address.trim())
+			.filter((address) => address !== '')
+	)
+	.pipe(z.array(z.email('Not an email address').transform((address) => address.toLowerCase())));
+
 // The platform reads none of a bridge's settings: it gives each bridge its own, and passes on to
 // every bridge those of its own environment that start with BRIDGE_.
 const platformSchema = z
@@ -86,7 +126,27 @@ const platformSchema = z
 		// itself, with the platform's app registration: its public addresses by default, and a
 		// national cloud's or the simulator's where one plays them.
 		MICROSOFT_AUTHORITY_URL: setting(httpUrl.default(AUTHORITY_URL)),
-		MICROSOFT_GRAPH_URL: setting(httpUrl.default(GRAPH_URL))
+		MICROSOFT_GRAPH_URL: setting(httpUrl.default(GRAPH_URL)),
+		// The console's sign-in, through Twake's SSO (docs/deploy.md): the issuer, the console's
+		// public client, which signs the people in from their browsers, and the platform's
+		// confidential client, which checks each access token. The console is off until the issuer is
+		// set; the names of the two clients are those the SSO's team registered.
+		SSO_ISSUER: setting(ssoIssuer.optional()),
+		SSO_CONSOLE_CLIENT_ID: setting(z.string().min(1).default(DEFAULT_CONSOLE_CLIENT_ID)),
+		SSO_PLATFORM_CLIENT_ID: setting(rawBasicCredential.default(DEFAULT_PLATFORM_CLIENT_ID)),
+		SSO_PLATFORM_CLIENT_SECRET: setting(rawBasicCredential.optional()),
+		// The email addresses of the platform admins, who see every organization in the console.
+		PLATFORM_ADMINS: setting(addressList.default([])),
+		// The built console, which the image carries at ./console from the platform's working directory.
+		CONSOLE_DIR: setting(z.string().min(1).default('console'))
+	})
+	.refine((env) => env.SSO_ISSUER === undefined || env.SSO_PLATFORM_CLIENT_SECRET !== undefined, {
+		path: ['SSO_PLATFORM_CLIENT_SECRET'],
+		error: 'Required with SSO_ISSUER'
+	})
+	.refine((env) => env.SSO_PLATFORM_CLIENT_SECRET === undefined || env.SSO_ISSUER !== undefined, {
+		path: ['SSO_ISSUER'],
+		error: 'Required with SSO_PLATFORM_CLIENT_SECRET'
 	})
 	.refine((env) => env.PUBLIC_PORT !== env.INTERNAL_PORT, {
 		path: ['PUBLIC_PORT'],
@@ -124,6 +184,21 @@ export interface PlatformMicrosoft {
 	readonly graphUrl: string;
 }
 
+// What the console needs to sign people in and to tell their roles.
+export interface ConsoleConfig {
+	// Twake's SSO, as its discovery document names itself.
+	readonly issuer: string;
+	// The public client the console signs in with: the audience of every access token it takes.
+	readonly consoleClientId: string;
+	// The confidential client the platform checks the access tokens with.
+	readonly platformClientId: string;
+	readonly platformClientSecret: string;
+	// In lowercase.
+	readonly platformAdmins: readonly string[];
+	// The built console, read once as the platform starts.
+	readonly directory: string;
+}
+
 export interface PlatformConfig {
 	readonly databaseUrl: string;
 	readonly httpHost: string;
@@ -144,6 +219,8 @@ export interface PlatformConfig {
 	readonly kubernetes: Kubernetes;
 	readonly controlPlane: ControlPlane;
 	readonly microsoft: PlatformMicrosoft;
+	// Null while the console is off, which is while SSO_ISSUER is unset.
+	readonly console: ConsoleConfig | null;
 	// The settings every bridge gets as they are, from the platform's BRIDGE_ variables.
 	readonly bridgeSettings: Readonly<Record<string, string>>;
 }
@@ -199,6 +276,17 @@ export function loadPlatformConfig(env: NodeJS.ProcessEnv): SettingsResult<Platf
 				authorityUrl: values.MICROSOFT_AUTHORITY_URL.replace(/\/+$/, ''),
 				graphUrl: values.MICROSOFT_GRAPH_URL.replace(/\/+$/, '')
 			},
+			console:
+				values.SSO_ISSUER === undefined || values.SSO_PLATFORM_CLIENT_SECRET === undefined
+					? null
+					: {
+							issuer: values.SSO_ISSUER,
+							consoleClientId: values.SSO_CONSOLE_CLIENT_ID,
+							platformClientId: values.SSO_PLATFORM_CLIENT_ID,
+							platformClientSecret: values.SSO_PLATFORM_CLIENT_SECRET,
+							platformAdmins: values.PLATFORM_ADMINS,
+							directory: values.CONSOLE_DIR
+						},
 			bridgeSettings
 		}
 	};

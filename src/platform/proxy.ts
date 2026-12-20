@@ -6,6 +6,7 @@ import type { Logger } from '../infra/logger.js';
 import { sendPage, type Page } from '../infra/pages.js';
 import type { BridgeProcesses } from './bridges/processes.js';
 import { findStateBridgeId } from './bridges/sign-ins.js';
+import type { ConsoleRoutes } from './console/index.js';
 
 // A bridge's public paths, under its public address: its sign-in URLs, its file URLs, and Graph's
 // change notifications and lifecycle events. Its own sign-in callback is not one of them, since
@@ -57,14 +58,17 @@ export function registerBridgeProxy(app: FastifyInstance, processes: BridgeProce
 }
 
 // The public listener: each bridge's public paths under /bridges/<id>/, with the prefix taken away,
-// and one sign-in callback for every bridge, which goes on to the bridge whose id starts its state.
-// Anything else is not found. A browser that reaches a bridge that does not run, as while it
-// starts again, gets a page that asks to come back.
+// and one sign-in callback for every bridge, which goes on to the bridge whose id starts its state,
+// and the console under /console, when the platform runs it. Anything else is not found. A browser
+// that reaches a bridge that does not run, as while it starts again, gets a page that asks to come
+// back.
 export function registerPublicRoutes(
 	app: FastifyInstance,
 	processes: BridgeProcesses,
-	logger: Logger
+	logger: Logger,
+	consoleRoutes: ConsoleRoutes | null
 ): void {
+	consoleRoutes?.register(app);
 	void app.register(async (scope) => {
 		passBodiesOn(scope);
 		scope.all('/bridges/*', async (request, reply) => {
