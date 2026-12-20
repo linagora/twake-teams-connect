@@ -8,6 +8,7 @@ import {
 	type ConnectionRole,
 	type ConnectionStep
 } from '../schema.js';
+import { makeAuthorColumns, type TraceAuthor } from '../trace/store.js';
 
 export type ConnectionRow = typeof connections.$inferSelect;
 export type AttemptRow = typeof connectionAttempts.$inferSelect;
@@ -22,12 +23,14 @@ export async function saveConnection(
 		readonly role: ConnectionRole;
 		readonly token: string;
 		readonly expiresAt: Date;
+		// Who asked for the URL, whose use is recorded under them.
+		readonly author: TraceAuthor;
 	}
 ): Promise<ConnectionRow> {
-	const { token, ...rest } = values;
+	const { token, author, ...rest } = values;
 	const [saved] = await database.db
 		.insert(connections)
-		.values({ ...rest, tokenHash: hashToken(token) })
+		.values({ ...rest, ...makeAuthorColumns(author), tokenHash: hashToken(token) })
 		.returning();
 	if (saved === undefined) throw new Error('The connection was not saved');
 	return saved;

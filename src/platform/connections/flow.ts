@@ -8,7 +8,7 @@ import { findBridge, type BridgeRow } from '../bridges/store.js';
 import type { ChangeResult } from '../bridges/tenants-and-allowlist.js';
 import type { ConnectionFailure } from '../schema.js';
 import { changeTenantsOrAllowlistAs } from '../trace/changes.js';
-import { COMMAND_LINE } from '../trace/recording.js';
+import { readAuthor } from '../trace/store.js';
 import { findRoleRefusal, isConnectable } from './ask.js';
 import type { ConnectionMicrosoft } from './microsoft.js';
 import { findSpentReason } from './pending.js';
@@ -30,12 +30,6 @@ import {
 
 // How long a tenant admin may take on one of Microsoft's pages, before it sends the browser back.
 const ATTEMPT_LIFETIME_MS = 30 * 60 * 1000;
-
-// The author of a URL's use is the author of its ask: whoever gave the URL answers for the tenant
-// that connects through it, and a tenant admin has no account to be named by. Every URL is asked
-// through the admin API for now, whose author the trace names the command line; the console's ask
-// will keep its person on the connection for this call to record.
-const CONNECTION_AUTHOR = COMMAND_LINE;
 
 export interface ConnectionDeps extends BridgeRunnerDeps {
 	readonly microsoft: ConnectionMicrosoft;
@@ -229,7 +223,9 @@ async function connectTenant(
 	const end = settleChange(
 		changeTenantsOrAllowlistAs(
 			deps,
-			CONNECTION_AUTHOR,
+			// Whoever gave the URL answers for the tenant that connects through it: a tenant admin has no
+			// account to be named by.
+			readAuthor(connection),
 			bridge.id,
 			{ kind: 'connection', role: connection.role, tenant },
 			{ onSaved: saved.resolve }

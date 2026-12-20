@@ -68,25 +68,26 @@ export const TRACE_AUTHOR_KINDS = ['command-line', 'person'] as const;
 export type TraceAuthorKind = (typeof TRACE_AUTHOR_KINDS)[number];
 
 // How a change ended, in the admin API's own words: `done`, one of the refusals it answers with
-// (`invalid`, `not found`, `not running`, `exists`), or `failed` at a step.
+// (`invalid`, `not found`, `not running`, `exists`, `home tenant exists`), or `failed` at a step.
 export const TRACE_OUTCOMES = [
 	'done',
 	'invalid',
 	'not found',
 	'not running',
 	'exists',
+	'home tenant exists',
 	'failed'
 ] as const;
 export type TraceOutcome = (typeof TRACE_OUTCOMES)[number];
 
-export const TRACE_TARGET_KINDS = ['bridge', 'tenant', 'matrix-user'] as const;
+export const TRACE_TARGET_KINDS = ['bridge', 'tenant', 'matrix-user', 'connection'] as const;
 export type TraceTargetKind = (typeof TRACE_TARGET_KINDS)[number];
 
 export const TRACE_TARGET_CHANGES = ['added', 'changed', 'removed'] as const;
 export type TraceTargetChange = (typeof TRACE_TARGET_CHANGES)[number];
 
-// What a change touched, by id alone: a bridge's, a tenant's or a Matrix user's, and what the
-// change did to it, if it did.
+// What a change touched, by id alone: a bridge's, a tenant's, a Matrix user's or a connection URL's,
+// and what the change did to it, if it did.
 export interface TraceTarget {
 	readonly kind: TraceTargetKind;
 	readonly id: string;

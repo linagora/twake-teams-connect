@@ -11,7 +11,6 @@ import { findBridge, listBridges, type BridgeRow } from './bridges/store.js';
 import { summarizeBridge, type BridgeSummary } from './bridges/summary.js';
 import { toChangeIssue, type TenantsOrAllowlist } from './bridges/tenants-and-allowlist.js';
 import { organizationId, serverName } from './config.js';
-import { askConnection } from './connections/ask.js';
 import { fetchPendingConnections, revokeConnection } from './connections/pending.js';
 import type { ConnectionRow, RevokedConnectionRow } from './connections/store.js';
 import { CONNECTION_ROLES, type ConnectionRole } from './schema.js';
@@ -23,9 +22,11 @@ import {
 	type StatementBridge
 } from './statements.js';
 import {
+	askConnectionAs,
 	changeTenantsOrAllowlistAs,
 	createBridgeAs,
 	deleteBridgeAs,
+	recordInvalidAsk,
 	recordInvalidCreation
 } from './trace/changes.js';
 import { COMMAND_LINE } from './trace/recording.js';
@@ -198,11 +199,17 @@ export function registerAdminApi(app: FastifyInstance, deps: BridgeRunnerDeps): 
 			api.post<{ Params: { id: string } }>('/bridges/:id/connections', async (request, reply) => {
 				const parsed = connectionRequestSchema.safeParse(request.body);
 				if (!parsed.success) {
+					await recordInvalidAsk(deps, COMMAND_LINE, request.params.id);
 					return reply
 						.code(400)
 						.send({ error: 'invalid', issues: parsed.error.issues.map(toChangeIssue) });
 				}
-				const result = await askConnection(deps, request.params.id, parsed.data.role);
+				const result = await askConnectionAs(
+					deps,
+					COMMAND_LINE,
+					request.params.id,
+					parsed.data.role
+				);
 				switch (result.kind) {
 					case 'asked':
 						return reply.code(201).send({

@@ -4,6 +4,7 @@ import {
 	type CreationRequest,
 	type CreationResult
 } from '../bridges/creation.js';
+import { askConnection, type AskResult } from '../connections/ask.js';
 import { deleteBridge, type DeletionResult } from '../bridges/deletion.js';
 import { findBridge, isBridgeId } from '../bridges/store.js';
 import {
@@ -12,7 +13,7 @@ import {
 	type ChangeResult,
 	type TenantsOrAllowlist
 } from '../bridges/tenants-and-allowlist.js';
-import type { TraceOutcome, TraceTarget } from '../schema.js';
+import type { ConnectionRole, TraceOutcome, TraceTarget } from '../schema.js';
 import { recordChange, recordDescribedChange, type TraceDeps } from './recording.js';
 import type { NewTraceRecord, TraceAction, TraceAuthor } from './store.js';
 import { computeChangeTargets, computeCreationTargets } from './targets.js';
@@ -22,6 +23,7 @@ import { computeChangeTargets, computeCreationTargets } from './targets.js';
 
 const CREATION: TraceAction = 'bridge.create';
 const DELETION: TraceAction = 'bridge.delete';
+const CONNECTION_ASK: TraceAction = 'connection.ask';
 
 // A change of a bridge's tenants or allowlist is named by its kind: a tenant that joins the bridge
 // through a connection URL is the use of that URL.
@@ -62,6 +64,40 @@ export function recordInvalidCreation(
 		targets: [],
 		outcome: 'invalid'
 	});
+}
+
+// A connection URL asked for, whose author its use is recorded under.
+export function askConnectionAs(
+	deps: BridgeRunnerDeps,
+	author: TraceAuthor,
+	bridgeId: string,
+	role: ConnectionRole
+): Promise<AskResult> {
+	return runTraced(deps, author, {
+		action: CONNECTION_ASK,
+		run: () => askConnection(deps, author, bridgeId, role),
+		describe: (result) => describeAsk(deps, bridgeId, result),
+		describeCrash: async () =>
+			describeUntouched(
+				CONNECTION_ASK,
+				bridgeId,
+				await findOrganizationId(deps, bridgeId),
+				'failed'
+			)
+	});
+}
+
+// An ask the admin API refused before it ran, for a request that is not one.
+export async function recordInvalidAsk(
+	deps: TraceDeps,
+	author: TraceAuthor,
+	bridgeId: string
+): Promise<void> {
+	await recordChange(
+		deps,
+		author,
+		describeUntouched(CONNECTION_ASK, bridgeId, await findOrganizationId(deps, bridgeId), 'invalid')
+	);
 }
 
 // The change is recorded once it ended, whether the caller answered before or not.
@@ -181,6 +217,41 @@ async function describeChange(
 		case 'invalid':
 			return describeUntouched(
 				action,
+				bridgeId,
+				await findOrganizationId(deps, bridgeId),
+				result.kind
+			);
+	}
+}
+
+// The URL asked is a connection added; a refusal touches the bridge's id alone.
+async function describeAsk(
+	deps: TraceDeps,
+	bridgeId: string,
+	result: AskResult
+): Promise<NewTraceRecord> {
+	switch (result.kind) {
+		case 'asked':
+			return {
+				action: CONNECTION_ASK,
+				organizationId: result.bridge.organizationId,
+				targets: [
+					{ kind: 'bridge', id: result.bridge.id, change: null },
+					{ kind: 'connection', id: result.connection.id, change: 'added' }
+				],
+				outcome: 'done'
+			};
+		case 'not running':
+		case 'home tenant exists':
+			return describeUntouched(
+				CONNECTION_ASK,
+				result.bridge.id,
+				result.bridge.organizationId,
+				result.kind
+			);
+		case 'not found':
+			return describeUntouched(
+				CONNECTION_ASK,
 				bridgeId,
 				await findOrganizationId(deps, bridgeId),
 				result.kind

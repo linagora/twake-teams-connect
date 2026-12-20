@@ -1,7 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
+import postgres from 'postgres';
 import { afterAll, afterEach, beforeAll, describe, expect, inject, it } from 'vitest';
 
+import { hashToken, makeRandomToken } from '../src/infra/crypto.js';
 import {
 	makeConsentRedirectUri,
 	makeSignInRedirectUri
@@ -22,6 +24,7 @@ import {
 	startOrganizationSynapse,
 	type OrganizationSynapse
 } from './harness/synapse.js';
+import { waitForValue } from './harness/wait.js';
 
 // A bridge that waits for its home tenant takes a partner tenant's connection with no process to
 // restart, which keeps these tests short: its URLs live the same life as a running bridge's.
@@ -52,6 +55,21 @@ interface AskedConnection {
 	readonly role: string;
 	readonly url: string;
 	readonly expiresAt: string;
+}
+
+// A record of the trace, as the admin API tells it.
+interface TraceRecord {
+	readonly author: { readonly kind: string };
+	readonly organizationId: string | null;
+	readonly action: string;
+	readonly targets: readonly {
+		readonly kind: string;
+		readonly id: string;
+		readonly change: string | null;
+	}[];
+	readonly outcome: string;
+	readonly step: string | null;
+	readonly reason: string | null;
 }
 
 describe('the life of a connection URL', () => {
@@ -104,6 +122,43 @@ describe('the life of a connection URL', () => {
 		((await target.callApi('GET', `/bridges/${bridgeId}`)).body as { tenants: unknown }).tenants;
 	const waitUntilAfter = (isoTime: string): Promise<void> =>
 		sleep(Math.max(0, Date.parse(isoTime) - Date.now()) + 250);
+	// A bridge whose creation failed at its registrations stays `creating`: the control plane deploys
+	// no Twake Chat for the organization.
+	const createCreatingBridge = async (organizationId: string): Promise<string> => {
+		const created = await platform.callApi('POST', '/bridges', {
+			organizationId,
+			serverName: SERVER_NAME,
+			homeserverUrl: synapse.url,
+			twakeChatUrl: TWAKE_CHAT_URL,
+			tenants: { home: { id: randomUUID(), name: 'Contoso', emailDomains: ['contoso.test'] } }
+		});
+		if (created.status !== 502) throw new Error(`The creation answered ${created.status}`);
+		return (created.body as { bridge: { id: string } }).bridge.id;
+	};
+	// The records of the trace for an action, the oldest first.
+	const readRecords = async (target: RunningPlatform, action: string): Promise<TraceRecord[]> => {
+		const page = await target.callApi('GET', '/trace?limit=200');
+		return (page.body as { records: TraceRecord[] }).records
+			.filter((record) => record.action === action)
+			.reverse();
+	};
+	const seedPersonsConnection = async (
+		bridgeId: string,
+		token: string,
+		person: { readonly subject: string; readonly email: string }
+	): Promise<void> => {
+		const sql = postgres(platform.databaseUrl, { max: 1, onnotice: () => undefined });
+		try {
+			await sql`
+				insert into platform.connections
+					(bridge_id, role, token_hash, expires_at, author_kind, author_subject, author_email)
+				values
+					(${bridgeId}, 'partner', ${hashToken(token)}, ${new Date(Date.now() + 3_600_000)},
+					 'person', ${person.subject}, ${person.email})`;
+		} finally {
+			await sql.end({ timeout: 5 });
+		}
+	};
 
 	beforeAll(async () => {
 		synapse = await startOrganizationSynapse();
@@ -309,6 +364,101 @@ describe('the life of a connection URL', () => {
 		}
 		expect(await readTenants(platform, bridgeId)).toEqual({ partners: [] });
 		expect(await listIds(platform, bridgeId)).toEqual([]);
+	});
+
+	it('records each ask of a URL in the trace, and each refusal, by ids alone, under the command line', async () => {
+		const bridgeId = await createWaitingBridge(platform, 'org-lifecycle-asks');
+		const creatingId = await createCreatingBridge('org-lifecycle-creating');
+		const savedHomeId = await createWaitingBridge(platform, 'org-lifecycle-home-saved');
+		// The control plane deploys no Twake Chat for the organization: the home tenant is saved, the
+		// bridge waits with it and is registered nowhere.
+		const saved = await platform.callApi('PUT', `/bridges/${savedHomeId}/tenants`, {
+			home: { id: randomUUID(), name: 'Contoso', emailDomains: ['contoso.test'] },
+			partners: []
+		});
+		expect(saved.status).toBe(502);
+
+		const partner = await askUrl(platform, bridgeId, 'partner');
+		const printed = JSON.parse(
+			await platform.runCli(['bridges', 'connection-url', bridgeId, '--role', 'home'])
+		) as AskedConnection;
+		const refused = [
+			await ask(platform, bridgeId, 'guest'),
+			await ask(platform, '0123456789ab', 'partner'),
+			await ask(platform, creatingId, 'partner'),
+			await ask(platform, savedHomeId, 'home')
+		];
+
+		expect(refused.map(({ status }) => status)).toEqual([400, 404, 409, 409]);
+		const bridges = [bridgeId, '0123456789ab', creatingId, savedHomeId];
+		const records = (await readRecords(platform, 'connection.ask')).filter(({ targets }) =>
+			targets.some(({ kind, id }) => kind === 'bridge' && bridges.includes(id))
+		);
+		const bridgeTarget = (id: string) => ({ kind: 'bridge', id, change: null });
+		expect(
+			records.map(({ organizationId, outcome, targets }) => ({ organizationId, outcome, targets }))
+		).toEqual([
+			{
+				organizationId: 'org-lifecycle-asks',
+				outcome: 'done',
+				targets: [bridgeTarget(bridgeId), { kind: 'connection', id: partner.id, change: 'added' }]
+			},
+			{
+				organizationId: 'org-lifecycle-asks',
+				outcome: 'done',
+				targets: [bridgeTarget(bridgeId), { kind: 'connection', id: printed.id, change: 'added' }]
+			},
+			{
+				organizationId: 'org-lifecycle-asks',
+				outcome: 'invalid',
+				targets: [bridgeTarget(bridgeId)]
+			},
+			{ organizationId: null, outcome: 'not found', targets: [bridgeTarget('0123456789ab')] },
+			{
+				organizationId: 'org-lifecycle-creating',
+				outcome: 'not running',
+				targets: [bridgeTarget(creatingId)]
+			},
+			{
+				organizationId: 'org-lifecycle-home-saved',
+				outcome: 'home tenant exists',
+				targets: [bridgeTarget(savedHomeId)]
+			}
+		]);
+		expect(records.map(({ author }) => author)).toEqual(
+			records.map(() => ({ kind: 'command-line' }))
+		);
+		// A record holds ids: not the URL, nor its token.
+		const told = JSON.stringify(records);
+		for (const { url } of [partner, printed]) {
+			expect(told).not.toContain(new URL(url).pathname.split('/').at(-1) ?? '');
+		}
+		expect(told).not.toMatch(/https?:/);
+	});
+
+	it('records the use of a URL under the person who asked for it, as the console will ask', async () => {
+		const bridgeId = await createWaitingBridge(platform, 'org-lifecycle-person');
+		const token = makeRandomToken();
+		platform.logGuard.addCanary(token);
+		// Only the console asks as a person, and it comes later: the row is what its ask will write.
+		await seedPersonsConnection(bridgeId, token, {
+			subject: 'sso-subject-1',
+			email: 'admin@sponsor.test'
+		});
+
+		const connected = await connectAs(`${platform.publicUrl}/connect/${token}`, NORTHWIND.admin);
+		const [use] = await waitForValue(async () => {
+			const found = (await readRecords(platform, 'connection.use')).filter(({ targets }) =>
+				targets.some(({ kind, id }) => kind === 'bridge' && id === bridgeId)
+			);
+			return found.length > 0 ? found : null;
+		}, 'the trace to tell the use');
+
+		expect(connected.status).toBe(200);
+		expect(use).toMatchObject({
+			author: { kind: 'person', subject: 'sso-subject-1', email: 'admin@sponsor.test' },
+			outcome: 'done'
+		});
 	});
 
 	it('serves a URL for seven days unless the platform is set to another time, and refuses a time that is no number of seconds', async () => {
