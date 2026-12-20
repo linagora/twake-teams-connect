@@ -29,6 +29,13 @@
       "when": 1797774508704,
       "tag": "0003_trace",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1797784597303,
+      "tag": "0004_connections",
+      "breakpoints": true
     }
   ]
 }
