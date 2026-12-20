@@ -85,12 +85,18 @@ const tenantSchema = z.object({
 
 export const tenantsSchema = z
 	.object({ home: tenantSchema, partners: z.array(tenantSchema).default([]) })
-	.refine((tenants) => isUnique(listTenants(tenants).map((tenant) => tenant.id)), {
-		error: 'Two tenants with the same id'
-	})
-	.refine((tenants) => isUnique(listTenants(tenants).map((tenant) => normalizeName(tenant.name))), {
-		error: 'Two tenants with the same name'
-	});
+	.superRefine(checkDistinctTenants);
+
+// No two tenants share an id, or a name as people type it in commands.
+export function checkDistinctTenants(tenants: HeldTenants, context: z.RefinementCtx): void {
+	const held = listTenants(tenants);
+	if (!isUnique(held.map((tenant) => tenant.id))) {
+		context.addIssue({ code: 'custom', message: 'Two tenants with the same id' });
+	}
+	if (!isUnique(held.map((tenant) => normalizeName(tenant.name)))) {
+		context.addIssue({ code: 'custom', message: 'Two tenants with the same name' });
+	}
+}
 
 export const allowlistSchema = z
 	.array(
@@ -152,7 +158,7 @@ export function computeAllowlistIssues(tenants: Tenants, allowlist: unknown): Al
 }
 
 // The declared tenant a name stands for, as an allowlist entry or a command names it.
-export function findDeclaredTenant(tenants: Tenants, name: string): Tenant | null {
+export function findDeclaredTenant(tenants: HeldTenants, name: string): Tenant | null {
 	return (
 		listTenants(tenants).find((tenant) => normalizeName(tenant.name) === normalizeName(name)) ??
 		null
@@ -398,8 +404,17 @@ export interface Tenants {
 	readonly partners: readonly Tenant[];
 }
 
-export function listTenants(tenants: Tenants): readonly Tenant[] {
-	return [tenants.home, ...tenants.partners];
+// The tenants a bridge of the platform holds: those of a bridge that waits for its home tenant
+// have none, where a bridge needs its home tenant to start.
+export interface HeldTenants {
+	readonly home?: Tenant | null;
+	readonly partners: readonly Tenant[];
+}
+
+export function listTenants(tenants: HeldTenants): readonly Tenant[] {
+	return tenants.home === undefined || tenants.home === null
+		? tenants.partners
+		: [tenants.home, ...tenants.partners];
 }
 
 // An internal user the bridge admin allows to link: their Matrix account, the address their

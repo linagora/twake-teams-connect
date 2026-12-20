@@ -40,13 +40,15 @@ const serverName = z
 	.regex(/^[a-z0-9-]+(\.[a-z0-9-]+)*(:\d+)?$/i, 'Not a server name')
 	.max(255);
 
-// A bridge needs its tenants to start: the home tenant at least, in the bridge's format.
-const bridgeRequestSchema = z.object({
+// A bridge needs its tenants to start: the home tenant at least, in the bridge's format. Without
+// tenants, it waits for its home tenant, so that a key it does not know is refused: a mistyped
+// `tenants` would otherwise create a bridge that waits.
+const bridgeRequestSchema = z.strictObject({
 	organizationId,
 	serverName,
 	homeserverUrl: httpUrl,
 	twakeChatUrl: httpUrl,
-	tenants: tenantsSchema
+	tenants: tenantsSchema.optional()
 });
 
 const TRACE_PAGE_SIZE = 50;
@@ -160,7 +162,7 @@ export function registerAdminApi(app: FastifyInstance, deps: BridgeRunnerDeps): 
 				const parsed = bridgeRequestSchema.safeParse(request.body);
 				if (!parsed.success) {
 					// The trace names the organization only once it is one an organization's id can be.
-					const asked = bridgeRequestSchema.pick({ organizationId: true }).safeParse(request.body);
+					const asked = z.object({ organizationId }).safeParse(request.body);
 					await recordInvalidCreation(
 						deps,
 						COMMAND_LINE,

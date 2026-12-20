@@ -13,7 +13,11 @@ import { startBridge, type BridgeRunnerDeps } from './bridges/creation.js';
 import { makeLinkPeriodsCopy } from './bridges/link-periods.js';
 import { makeBridgeLocks } from './bridges/locks.js';
 import { makeBridgeProcesses } from './bridges/processes.js';
-import { computeBridgeState, computeBridgeStateCounts } from './bridges/states.js';
+import {
+	BRIDGE_VIEW_STATES,
+	computeBridgeState,
+	computeBridgeStateCounts
+} from './bridges/states.js';
 import { findBridge, listBridges, listBridgesIn } from './bridges/store.js';
 import { loadPlatformConfig, type PlatformConfig } from './config.js';
 import { makePlatformMetrics } from './metrics.js';
@@ -43,7 +47,7 @@ async function start(config: PlatformConfig, logger: Logger): Promise<void> {
 	});
 	registerReadGauge(metrics.registry, {
 		name: 'teams_connect_platform_bridges',
-		help: 'Bridges, by state (creating, running, failing, deleting, deleted), read at each scrape',
+		help: `Bridges, by state (${BRIDGE_VIEW_STATES.join(', ')}), read at each scrape`,
 		labelNames: ['state'],
 		read: async () => {
 			const states = (await listBridges(database)).map((bridge) =>

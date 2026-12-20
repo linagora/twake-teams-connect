@@ -82,11 +82,11 @@ export async function deleteBridge(
 
 // Stops the bridge, so that no link starts anymore. While its database holds a link, or a call to
 // the homeserver, and the control plane still deploys its organization's Twake Chat, it starts the
-// bridge again with its allowlist, now empty: the start ends each link as an unlink does, and the
-// bridge bot tells each internal user, whose notices the deletion waits for before it stops the
-// bridge again. Then it copies the bridge's periods a last time, and ends those the start did not
-// end, as the bridge's links end with its database.
-async function endLinksAndStop(deps: BridgeRunnerDeps, bridge: BridgeRow): Promise<void> {
+// bridge again with the allowlist of the row it is given, which its callers empty: the start ends
+// each link as an unlink does, and the bridge bot tells each internal user, whose notices it waits
+// for before it stops the bridge again. Then it copies the bridge's periods a last time, and ends
+// those the start did not end, as the bridge's links end with its database.
+export async function endLinksAndStop(deps: BridgeRunnerDeps, bridge: BridgeRow): Promise<void> {
 	await deps.processes.find(bridge.id)?.stop();
 	if (await hasBridgeTables(deps, bridge)) {
 		if (
