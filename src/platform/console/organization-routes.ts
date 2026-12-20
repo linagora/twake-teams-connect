@@ -7,6 +7,7 @@ import { registerOrganizationAllowlistRoutes } from './organization-allowlist-ro
 import { registerOrganizationBridgeRoutes } from './organization-bridge-routes.js';
 import { registerOrganizationDirectoryRoutes } from './organization-directory-routes.js';
 import { registerOrganizationOverviewRoutes } from './organization-overview-routes.js';
+import { registerOrganizationTenantsRoutes } from './organization-tenants-routes.js';
 import type { OrganizationScope } from './organization-scope.js';
 
 // The shape of an organization's id in ldap-rest (its `ORG_ID_PATTERN`, `ldapSecurity.ts` of
@@ -89,6 +90,7 @@ export function registerOrganizationRoutes(api: FastifyInstance, context: Consol
 			scope.addHook('onRequest', makeScopeCheck(context));
 			registerOrganizationOverviewRoutes(scope, context);
 			registerOrganizationBridgeRoutes(scope, context);
+			registerOrganizationTenantsRoutes(scope, context);
 			registerOrganizationAllowlistRoutes(scope, context);
 			registerOrganizationDirectoryRoutes(scope, context);
 			// What no route of the scope serves, for a person it lets in: the scope's hook runs for it too,
