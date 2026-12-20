@@ -60,3 +60,76 @@ export function findSkipLink(page: Page): Locator {
 export function findNavigationLink(page: Page, section: string): Locator {
 	return page.getByTestId(`nav-${section}`);
 }
+
+export function findOrganizationsTitle(page: Page): Locator {
+	return page.getByTestId('organizations-title');
+}
+
+export function findOrganizationRow(page: Page, organizationId: string): Locator {
+	return page.getByTestId(`organization-${organizationId}`);
+}
+
+export function findOrganizationDeployment(page: Page, organizationId: string): Locator {
+	return page.getByTestId(`organization-${organizationId}-deployment`);
+}
+
+export function findOrganizationBridge(page: Page, organizationId: string): Locator {
+	return page.getByTestId(`organization-${organizationId}-bridge`);
+}
+
+// The cells of a bridge's exits in a row and of its links.
+export function findOrganizationExits(page: Page, organizationId: string): Locator {
+	return page.getByTestId(`organization-${organizationId}-exits`);
+}
+
+export function findOrganizationLinks(page: Page, organizationId: string): Locator {
+	return page.getByTestId(`organization-${organizationId}-links`);
+}
+
+export function findOrganizationsRefresh(page: Page): Locator {
+	return page.getByTestId('organizations-refresh');
+}
+
+export function findCreateBridgeButton(page: Page, organizationId: string): Locator {
+	return page.getByTestId(`create-bridge-${organizationId}`);
+}
+
+// The console shows one dialog at a time, which its title names.
+export function findCreateBridgeDialog(page: Page): Locator {
+	return page.getByRole('dialog');
+}
+
+export function findCreateBridgeOrganization(page: Page): Locator {
+	return page.getByTestId('create-bridge-organization');
+}
+
+export type BridgeField = 'server-name' | 'homeserver-url' | 'twake-chat-url';
+
+// The input of a value the platform admin corrects, and the error under it.
+export function findBridgeField(page: Page, field: BridgeField): Locator {
+	return page.getByTestId(`create-bridge-${field}`);
+}
+
+export function findBridgeFieldError(page: Page, field: BridgeField): Locator {
+	return page.getByTestId(`create-bridge-${field}-error`);
+}
+
+export function findCreateBridgeSubmit(page: Page): Locator {
+	return page.getByTestId('create-bridge-submit');
+}
+
+export function findCreateBridgeCancel(page: Page): Locator {
+	return page.getByTestId('create-bridge-cancel');
+}
+
+export function findCreateBridgeClose(page: Page): Locator {
+	return page.getByTestId('create-bridge-close');
+}
+
+export function findCreateBridgeFailure(page: Page): Locator {
+	return page.getByTestId('create-bridge-failure');
+}
+
+export function findCreateBridgeDone(page: Page): Locator {
+	return page.getByTestId('create-bridge-done');
+}

@@ -51,10 +51,13 @@ export interface FakeWorkplace {
 }
 
 interface FakeDeploymentStatus {
-	readonly status: 'succeeded' | 'updating' | 'verifying' | 'failed';
+	readonly status: FakeDeploymentState;
 	readonly currentStep: string;
 	readonly deployedAt: string;
 }
+
+// Where an organization's Twake Chat deployment stands, as the control plane's status and list say it.
+export type FakeDeploymentState = 'succeeded' | 'updating' | 'verifying' | 'failed';
 
 // The control plane takes a forced update from a queue a moment after it answered 202: until
 // then, its status still shows the deployment before the update.
@@ -83,7 +86,15 @@ export interface ForcedUpdate {
 
 export interface FakeOrganization {
 	readonly chartVersion: string;
-	readonly synapse: OrganizationSynapse;
+	// The Synapse a forced update starts again with the registrations the organization's values name.
+	// An organization without one, as the console's list needs, takes the update and renders nothing.
+	readonly synapse?: OrganizationSynapse;
+	// The domain the control plane deploys it for, which its list gives: the id's own by default.
+	readonly domain?: string;
+	// Where its deployment stands until an update takes it: succeeded by default.
+	readonly status?: FakeDeploymentState;
+	// Whether the control plane holds its organization suspended, which its list says.
+	readonly suspended?: boolean;
 }
 
 interface StoredSecret {
@@ -124,7 +135,8 @@ export async function startFakeWorkplace(
 	let version = 0;
 	const startedAt = new Date().toISOString();
 	const readStatus = (organizationId: string): FakeDeploymentStatus =>
-		statuses.get(organizationId) ?? makeStatus('succeeded', startedAt);
+		statuses.get(organizationId) ??
+		makeStatus(organizations.get(organizationId)?.status ?? 'succeeded', startedAt);
 	const store = (
 		name: string,
 		labels: Record<string, string>,
@@ -152,7 +164,7 @@ export async function startFakeWorkplace(
 	// which it loads.
 	const render = async (
 		organizationId: string,
-		synapse: OrganizationSynapse
+		synapse: OrganizationSynapse | undefined
 	): Promise<ReadonlyMap<string, string>> => {
 		const values = secrets.get(`twake-chat-values-${organizationId}`)?.data['values.yaml'] ?? '';
 		const parsed = parse(values, { version: '1.1' }) as {
@@ -167,7 +179,7 @@ export async function startFakeWorkplace(
 			const registration = secrets.get(entry.secretName)?.data['registration.yaml'];
 			if (registration !== undefined) registrations.set(entry.name, registration);
 		}
-		await synapse.loadRegistrations(registrations);
+		await synapse?.loadRegistrations(registrations);
 		return registrations;
 	};
 
@@ -225,13 +237,34 @@ export async function startFakeWorkplace(
 		}
 	);
 
+	// The list of the control plane's deployments, deleted ones left out, as listDeploymentSummaries
+	// gives it (twake-chat-control-plane, services/deployments/index.ts, read 2026-12-20): the
+	// deployment's own fields and its controls', whose row a tenant without any reads as the
+	// defaults. The platform reads some of them, and the fake gives them all.
 	app.get('/api/v1/deployments/deployments', async (_request, reply) =>
 		reply.send(
-			[...organizations].map(([organizationId, organization]) => ({
-				organization: organizationId,
-				chartVersion: organization.chartVersion,
-				status: 'succeeded'
-			}))
+			[...organizations].map(([organizationId, organization]) => {
+				const status = readStatus(organizationId);
+				return {
+					organization: organizationId,
+					domain: organization.domain ?? `${organizationId}.example.test`,
+					status: status.status,
+					currentStep: status.currentStep,
+					chartVersion: organization.chartVersion,
+					autoLoginChartVersion: null,
+					federationEnabled: false,
+					createdAt: startedAt,
+					updatedAt: status.deployedAt,
+					suspended: organization.suspended ?? false,
+					suspendedReason: null,
+					suspendedAt: null,
+					dnsBlockedAt: null,
+					dnsBlockReasons: null,
+					assistantsEnabled: false,
+					assistantsSkippedAt: null,
+					assistantsSkipReasons: null
+				};
+			})
 		)
 	);
 	app.post<{ Params: { organizationId: string }; Body: Record<string, unknown> }>(
@@ -275,7 +308,7 @@ export async function startFakeWorkplace(
 				const rendered = await render(organizationId, organization.synapse);
 				statuses.set(organizationId, makeStatus('verifying', deployedAt));
 				if (fails) {
-					await organization.synapse.loadRegistrations(
+					await organization.synapse?.loadRegistrations(
 						passedRegistrations.get(organizationId) ?? new Map<string, string>()
 					);
 					statuses.set(organizationId, makeStatus('failed', deployedAt));

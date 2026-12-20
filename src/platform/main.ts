@@ -64,6 +64,7 @@ async function start(config: PlatformConfig, logger: Logger): Promise<void> {
 		},
 		logger
 	});
+	const controlPlane = makeControlPlaneApi(config.controlPlane);
 	const deps: BridgeRunnerDeps = {
 		config,
 		database,
@@ -72,7 +73,7 @@ async function start(config: PlatformConfig, logger: Logger): Promise<void> {
 		locks: makeBridgeLocks(),
 		registrar: makeOrganizationRegistrar({
 			secrets: makeSecretsApi(config.kubernetes),
-			controlPlane: makeControlPlaneApi(config.controlPlane),
+			controlPlane,
 			updateTimeoutMs: config.controlPlaneUpdateTimeoutMs
 		}),
 		logger
@@ -118,7 +119,9 @@ async function start(config: PlatformConfig, logger: Logger): Promise<void> {
 					config: config.console,
 					publicUrl: config.publicUrl,
 					database,
-					logger
+					logger,
+					bridges: deps,
+					controlPlane
 				})
 	);
 	registerConnectionRoutes(publicServer, connectionDeps);

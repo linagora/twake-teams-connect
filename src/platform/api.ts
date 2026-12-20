@@ -7,11 +7,10 @@ import { reportError } from '../infra/errors.js';
 import { fetchAllowlistLinks } from './bridges/allowlist-links.js';
 import type { BridgeRunnerDeps } from './bridges/creation.js';
 import { fetchCopiedLinkPeriods } from './bridges/link-periods.js';
-import { fetchLinkCount } from './bridges/links.js';
-import { computeBridgeState, type BridgeViewState } from './bridges/states.js';
 import { findBridge, listBridges, type BridgeRow } from './bridges/store.js';
+import { summarizeBridge, type BridgeSummary } from './bridges/summary.js';
 import { toChangeIssue, type TenantsOrAllowlist } from './bridges/tenants-and-allowlist.js';
-import { kubernetesName } from './config.js';
+import { organizationId, serverName } from './config.js';
 import { askConnection } from './connections/ask.js';
 import { CONNECTION_ROLES, type ConnectionRole } from './schema.js';
 import {
@@ -33,14 +32,6 @@ import { fetchTracePage } from './trace/store.js';
 // The admin API, on the internal listener alone, for the platform admins and their command line,
 // with the platform's admin token.
 export const API_PREFIX = '/api';
-
-// An organization's id names its values Secret, `twake-chat-values-<orgId>`, which Kubernetes
-// keeps under 64 characters.
-const organizationId = kubernetesName.max(40);
-const serverName = z
-	.string()
-	.regex(/^[a-z0-9-]+(\.[a-z0-9-]+)*(:\d+)?$/i, 'Not a server name')
-	.max(255);
 
 // A bridge needs its tenants to start: the home tenant at least, in the bridge's format. Without
 // tenants, it waits for its home tenant, so that a key it does not know is refused: a mistyped
@@ -78,23 +69,6 @@ export interface ConnectionView {
 	readonly expiresAt: string;
 }
 
-// What the API tells of each bridge in its list: never its secrets.
-export interface BridgeSummary {
-	readonly id: string;
-	readonly organizationId: string;
-	readonly serverName: string;
-	readonly homeserverUrl: string;
-	readonly twakeChatUrl: string;
-	readonly state: BridgeViewState;
-	readonly failedStep: string | null;
-	readonly running: boolean;
-	readonly exitsInRow: number;
-	// Its links, broken ones included, or null when its process does not run or does not tell.
-	readonly links: number | null;
-	readonly createdAt: string;
-	readonly deletedAt: string | null;
-}
-
 // What the API tells of one bridge: its tenants and allowlist too, in the bridge's formats.
 export interface BridgeView extends BridgeSummary {
 	readonly tenants: unknown;
@@ -102,23 +76,8 @@ export interface BridgeView extends BridgeSummary {
 }
 
 export function registerAdminApi(app: FastifyInstance, deps: BridgeRunnerDeps): void {
-	const toBridgeSummary = async (bridge: BridgeRow): Promise<BridgeSummary> => {
-		const status = deps.processes.getStatus(bridge.id);
-		return {
-			id: bridge.id,
-			organizationId: bridge.organizationId,
-			serverName: bridge.serverName,
-			homeserverUrl: bridge.homeserverUrl,
-			twakeChatUrl: bridge.twakeChatUrl,
-			state: computeBridgeState(bridge.state, status),
-			failedStep: bridge.failedStep,
-			running: status.running,
-			exitsInRow: status.exitsInRow,
-			links: await fetchLinkCount(deps.processes.find(bridge.id)),
-			createdAt: new Date(bridge.createdAt).toISOString(),
-			deletedAt: bridge.deletedAt === null ? null : new Date(bridge.deletedAt).toISOString()
-		};
-	};
+	const toBridgeSummary = (bridge: BridgeRow): Promise<BridgeSummary> =>
+		summarizeBridge(deps.processes, bridge);
 	const toBridgeView = async (bridge: BridgeRow): Promise<BridgeView> => ({
 		...(await toBridgeSummary(bridge)),
 		tenants: bridge.tenants,

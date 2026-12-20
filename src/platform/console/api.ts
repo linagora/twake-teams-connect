@@ -2,8 +2,14 @@ import type { FastifyError, FastifyInstance, FastifyReply, FastifyRequest } from
 
 import { hashToken } from '../../infra/crypto.js';
 import { reportError } from '../../infra/errors.js';
-import { findBearerToken, type ConsoleApiContext, type ConsoleApiDeps } from './context.js';
-import { computeRoles, type Identity } from './identity.js';
+import {
+	findBearerToken,
+	getPerson,
+	type ConsoleApiContext,
+	type ConsoleApiDeps
+} from './context.js';
+import { computeRoles, type ConsoleRole, type Identity } from './identity.js';
+import { registerOrganizationsRoutes } from './organizations-routes.js';
 import { registerSessionRoutes } from './session-routes.js';
 
 // The console's API, which takes the access tokens the SSO vouches for and no other credential. It
@@ -60,9 +66,19 @@ export function registerConsoleApi(api: FastifyInstance, deps: ConsoleApiDeps): 
 		};
 		return undefined;
 	};
-	const context: ConsoleApiContext = { ...deps, requirePerson };
+	const requireRole =
+		(role: ConsoleRole) =>
+		async (request: FastifyRequest, reply: FastifyReply): Promise<void> => {
+			await requirePerson(request, reply);
+			if (reply.sent) return;
+			if (!getPerson(request).roles.includes(role)) {
+				await reply.code(403).send({ error: 'forbidden' });
+			}
+		};
+	const context: ConsoleApiContext = { ...deps, requirePerson, requireRole };
 
 	registerSessionRoutes(api, context);
+	registerOrganizationsRoutes(api, context);
 }
 
 async function sendUnauthorized(reply: FastifyReply, error: 'invalid_token' | null): Promise<void> {

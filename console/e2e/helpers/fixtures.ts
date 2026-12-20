@@ -45,9 +45,25 @@ export const test = base.extend<Fixtures>({
 
 export { expect };
 
+// The page has come to rest: no transition and no animation that ends is still running, as when a
+// dialog opens or a button takes its hover color. What loops, as a spinner, is no motion toward a
+// state. Axe reads the colors the page shows at that moment, which a transition makes a mix of two.
+async function waitForStillness(page: Page): Promise<void> {
+	await page.waitForFunction(() =>
+		document
+			.getAnimations()
+			.every(
+				(animation) =>
+					animation.playState !== 'running' ||
+					animation.effect?.getComputedTiming().iterations === Infinity
+			)
+	);
+}
+
 // The page has no accessibility violation of WCAG 2.0 and 2.1, levels A and AA, which RGAA 4.1 and
 // EN 301 549 ask for.
 export async function expectNoA11yViolations(page: Page): Promise<void> {
+	await waitForStillness(page);
 	const results = await new AxeBuilder({ page })
 		.withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
 		.analyze();

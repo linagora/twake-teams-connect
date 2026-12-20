@@ -12,6 +12,19 @@ export interface DeploymentStatus {
 	readonly deployedAt: string | null;
 }
 
+// An organization's deployment as the control plane lists it, with the fields the console shows and
+// no other: the organization's id, the domain it is deployed for, how its deployment stands and the
+// step it is at, and whether the control plane holds the organization suspended (the list of the
+// control plane's deployments, `listDeploymentSummaries` of services/deployments/index.ts in
+// linagora/twake-workplace-private, read 2026-12-20).
+export interface Deployment {
+	readonly organization: string;
+	readonly domain: string;
+	readonly status: string | null;
+	readonly currentStep: string | null;
+	readonly suspended: boolean;
+}
+
 // What a forced update got: taken, or refused with 409 while the control plane deploys or checks
 // another update of the organization, which holds it in a state other than succeeded.
 export type ForcedUpdateAnswer = 'accepted' | 'busy';
@@ -22,6 +35,8 @@ export interface ControlPlaneApi {
 	// The twake-chat chart version the organization runs, null when the control plane deploys no
 	// Twake Chat for it.
 	findChartVersion(organizationId: string): Promise<string | null>;
+	// The organizations the control plane deploys, its deleted ones left out, in its own order.
+	listDeployments(): Promise<readonly Deployment[]>;
 	// The organization's deployment as the control plane's status route gives it (5.3.24's source,
 	// its deployments' routes and status controller, read 2026-12-19).
 	fetchDeploymentStatus(organizationId: string): Promise<DeploymentStatus>;
@@ -42,16 +57,30 @@ export class ControlPlaneError extends Error {
 	}
 }
 
-const deploymentSummaries = z.array(
+const chartVersions = z.array(
 	z.looseObject({ organization: z.string(), chartVersion: z.string().nullable().optional() })
 );
 
 // A state and a step are short names, which a step's failure shows: a longer one is no status.
+const shortName = z.string().max(64);
+
+// The control plane's columns for them are nullable, and its list tells a tenant that was never
+// suspended as not suspended.
+const deployments = z.array(
+	z.looseObject({
+		organization: z.string(),
+		domain: z.string(),
+		status: shortName.nullish(),
+		currentStep: shortName.nullish(),
+		suspended: z.boolean().optional()
+	})
+);
+
 const deploymentStatus = z.looseObject({
 	chat: z.looseObject({
-		status: z.string().max(64),
-		currentStep: z.string().max(64).nullish(),
-		deployedAt: z.string().max(64).nullish()
+		status: shortName,
+		currentStep: shortName.nullish(),
+		deployedAt: shortName.nullish()
 	})
 });
 
@@ -65,19 +94,37 @@ export function makeControlPlaneApi(controlPlane: ControlPlane): ControlPlaneApi
 	const base = controlPlane.url.endsWith('/') ? controlPlane.url : `${controlPlane.url}/`;
 	const deploymentUrl = (organizationId: string, action: string): URL =>
 		new URL(`deployment/${encodeURIComponent(organizationId)}/${action}`, base);
+	// The list of deployments, read as the schema asks.
+	const fetchList = async <Item extends z.ZodType>(
+		schema: z.ZodArray<Item>
+	): Promise<z.output<z.ZodArray<Item>>> => {
+		const listed = await fetch(new URL('deployments', base), {
+			headers,
+			signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
+		});
+		const summaries = listed.ok ? schema.safeParse(await listed.json()) : null;
+		if (summaries === null || !summaries.success) {
+			throw new ControlPlaneError('the list of deployments', listed.status);
+		}
+		return summaries.data;
+	};
 	return {
 		findChartVersion: async (organizationId) => {
-			const listed = await fetch(new URL('deployments', base), {
-				headers,
-				signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
-			});
-			const summaries = listed.ok ? deploymentSummaries.safeParse(await listed.json()) : null;
-			if (summaries === null || !summaries.success) {
-				throw new ControlPlaneError('the list of deployments', listed.status);
-			}
-			const found = summaries.data.find((summary) => summary.organization === organizationId);
+			const found = (await fetchList(chartVersions)).find(
+				(summary) => summary.organization === organizationId
+			);
 			return found?.chartVersion ?? null;
 		},
+		listDeployments: async () =>
+			(await fetchList(deployments)).map(
+				({ organization, domain, status, currentStep, suspended }): Deployment => ({
+					organization,
+					domain,
+					status: status ?? null,
+					currentStep: currentStep ?? null,
+					suspended: suspended ?? false
+				})
+			),
 		fetchDeploymentStatus: async (organizationId) => {
 			const read = await fetch(deploymentUrl(organizationId, 'status'), {
 				headers,

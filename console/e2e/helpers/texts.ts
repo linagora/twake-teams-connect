@@ -20,6 +20,40 @@ export interface Texts {
 	readonly sessionEndedWindowTitle: string;
 	readonly unavailableTitle: string;
 	readonly unavailableWindowTitle: string;
+	readonly organizations: OrganizationsTexts;
+}
+
+// The Organizations section's words.
+export interface OrganizationsTexts {
+	readonly title: string;
+	readonly windowTitle: string;
+	readonly refresh: string;
+	readonly deployment: {
+		readonly succeeded: string;
+		readonly verifying: string;
+		readonly failed: string;
+		readonly suspended: string;
+	};
+	readonly bridge: {
+		readonly none: string;
+		readonly waiting: string;
+		readonly creating: string;
+		// What a bridge whose creation stopped at its registration says: the step, as a person reads it.
+		readonly failedAtRegistration: string;
+	};
+	// What the cell of a value the platform does not tell says.
+	readonly unknown: string;
+	readonly createButton: string;
+	readonly dialogTitle: string;
+	readonly serverNameLabel: string;
+	readonly homeserverUrlLabel: string;
+	readonly twakeChatUrlLabel: string;
+	readonly submit: string;
+	readonly cancel: string;
+	readonly close: string;
+	readonly homeserverStep: string;
+	readonly created: string;
+	readonly invalidAddress: string;
 }
 
 export const TEXTS: Readonly<Record<Locale, Texts>> = {
@@ -39,7 +73,36 @@ export const TEXTS: Readonly<Record<Locale, Texts>> = {
 		sessionEndedTitle: 'Your session has ended',
 		sessionEndedWindowTitle: 'Session ended - Twake Teams Connect',
 		unavailableTitle: 'The platform does not answer',
-		unavailableWindowTitle: 'Platform unavailable - Twake Teams Connect'
+		unavailableWindowTitle: 'Platform unavailable - Twake Teams Connect',
+		organizations: {
+			title: 'Organizations',
+			windowTitle: 'Organizations - Twake Teams Connect',
+			refresh: 'Refresh',
+			deployment: {
+				succeeded: 'Deployed',
+				verifying: 'Verifying',
+				failed: 'Failed',
+				suspended: 'Suspended'
+			},
+			bridge: {
+				none: 'No bridge',
+				waiting: 'Waiting for its home tenant',
+				creating: 'Creating',
+				failedAtRegistration: 'Failed at: registration with the homeserver'
+			},
+			unknown: 'Unknown',
+			createButton: 'Create the bridge',
+			dialogTitle: 'Create the bridge',
+			serverNameLabel: 'Server name',
+			homeserverUrlLabel: 'Homeserver address',
+			twakeChatUrlLabel: 'Twake Chat address',
+			submit: 'Create the bridge',
+			cancel: 'Cancel',
+			close: 'Close',
+			homeserverStep: 'Failed at: homeserver check',
+			created: 'The bridge is created. It waits for its home tenant.',
+			invalidAddress: 'Enter an address that starts with http:// or https://.'
+		}
 	},
 	fr: {
 		tag: 'fr-FR',
@@ -57,6 +120,35 @@ export const TEXTS: Readonly<Record<Locale, Texts>> = {
 		sessionEndedTitle: 'Votre session est terminée',
 		sessionEndedWindowTitle: 'Session terminée - Twake Teams Connect',
 		unavailableTitle: 'La plateforme ne répond pas',
-		unavailableWindowTitle: 'Plateforme indisponible - Twake Teams Connect'
+		unavailableWindowTitle: 'Plateforme indisponible - Twake Teams Connect',
+		organizations: {
+			title: 'Organisations',
+			windowTitle: 'Organisations - Twake Teams Connect',
+			refresh: 'Actualiser',
+			deployment: {
+				succeeded: 'Déployée',
+				verifying: 'Vérification',
+				failed: 'En échec',
+				suspended: 'Suspendue'
+			},
+			bridge: {
+				none: 'Pas de passerelle',
+				waiting: 'En attente de son tenant domicile',
+				creating: 'En création',
+				failedAtRegistration: 'Échec à : enregistrement auprès du homeserver'
+			},
+			unknown: 'Inconnu',
+			createButton: 'Créer la passerelle',
+			dialogTitle: 'Créer la passerelle',
+			serverNameLabel: 'Nom du serveur',
+			homeserverUrlLabel: 'Adresse du homeserver',
+			twakeChatUrlLabel: 'Adresse de Twake Chat',
+			submit: 'Créer la passerelle',
+			cancel: 'Annuler',
+			close: 'Fermer',
+			homeserverStep: 'Échec à : vérification du homeserver',
+			created: 'La passerelle est créée. Elle attend son tenant domicile.',
+			invalidAddress: 'Saisissez une adresse qui commence par http:// ou https://.'
+		}
 	}
 };

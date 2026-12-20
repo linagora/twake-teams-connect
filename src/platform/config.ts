@@ -18,12 +18,23 @@ import {
 } from '../config.js';
 import { AUTHORITY_URL, GRAPH_URL } from '../product/graph/client.js';
 import type { PortRange } from './bridges/ports.js';
+import { fillPattern, findUnknownPlaceholder } from './organizations/patterns.js';
 
 // A Kubernetes object's name, as the organizations' namespace and their Secrets take them.
 export const kubernetesName = z
 	.string()
 	.regex(/^[a-z0-9]([-a-z0-9]*[a-z0-9])?$/, 'Not a Kubernetes name')
 	.max(63);
+
+// An organization's id names its values Secret, `twake-chat-values-<orgId>`, which Kubernetes
+// keeps under 64 characters.
+export const organizationId = kubernetesName.max(40);
+
+// The name of an organization's homeserver, as its users' Matrix ids carry it.
+export const serverName = z
+	.string()
+	.regex(/^[a-z0-9-]+(\.[a-z0-9-]+)*(:\d+)?$/i, 'Not a server name')
+	.max(255);
 
 // The command that runs a bridge, the image's own by default, from the platform's working directory.
 const DEFAULT_BRIDGE_COMMAND = ['node', '--import', './dist/instrument.js', 'dist/main.js'];
@@ -60,6 +71,23 @@ function isSecureOrLocal(url: URL): boolean {
 		url.hostname === '[::1]'
 	);
 }
+
+// An address that follows an organization, with `{organization}` and `{domain}` where they go: once
+// they are filled in, it is an http(s) URL, as the bridge takes its homeserver and Twake Chat.
+const organizationUrlPattern = z.string().superRefine((pattern, context) => {
+	const unknown = findUnknownPlaceholder(pattern);
+	if (unknown !== null) {
+		context.addIssue({
+			code: 'custom',
+			message: `Names {${unknown}}, which is none of {organization} and {domain}`
+		});
+		return;
+	}
+	const sample = fillPattern(pattern, { organization: 'organization', domain: 'example.test' });
+	if (!httpUrl.safeParse(sample).success) {
+		context.addIssue({ code: 'custom', message: 'Not an http(s) URL once filled in' });
+	}
+});
 
 // Email addresses, compared in lowercase as the SSO exports them, in a comma-separated list.
 const addressList = z
@@ -138,7 +166,13 @@ const platformSchema = z
 		// The email addresses of the platform admins, who see every organization in the console.
 		PLATFORM_ADMINS: setting(addressList.default([])),
 		// The built console, which the image carries at ./console from the platform's working directory.
-		CONSOLE_DIR: setting(z.string().min(1).default('console'))
+		CONSOLE_DIR: setting(z.string().min(1).default('console')),
+		// Where an organization's homeserver is in the cluster and where its Twake Chat is, which the
+		// console proposes when a platform admin creates the organization's bridge. They differ from
+		// one environment to the next, and a value that a pattern misses is the platform admin's to
+		// correct. Left unset, the console proposes nothing for it.
+		ORGANIZATIONS_HOMESERVER_URL_PATTERN: setting(organizationUrlPattern.optional()),
+		ORGANIZATIONS_TWAKE_CHAT_URL_PATTERN: setting(organizationUrlPattern.optional())
 	})
 	.refine((env) => env.SSO_ISSUER === undefined || env.SSO_PLATFORM_CLIENT_SECRET !== undefined, {
 		path: ['SSO_PLATFORM_CLIENT_SECRET'],
@@ -184,6 +218,12 @@ export interface PlatformMicrosoft {
 	readonly graphUrl: string;
 }
 
+// The patterns of the addresses that follow an organization, null while an environment names none.
+export interface OrganizationPatterns {
+	readonly homeserverUrl: string | null;
+	readonly twakeChatUrl: string | null;
+}
+
 // What the console needs to sign people in and to tell their roles.
 export interface ConsoleConfig {
 	// Twake's SSO, as its discovery document names itself.
@@ -197,6 +237,7 @@ export interface ConsoleConfig {
 	readonly platformAdmins: readonly string[];
 	// The built console, read once as the platform starts.
 	readonly directory: string;
+	readonly organizationPatterns: OrganizationPatterns;
 }
 
 export interface PlatformConfig {
@@ -285,7 +326,11 @@ export function loadPlatformConfig(env: NodeJS.ProcessEnv): SettingsResult<Platf
 							platformClientId: values.SSO_PLATFORM_CLIENT_ID,
 							platformClientSecret: values.SSO_PLATFORM_CLIENT_SECRET,
 							platformAdmins: values.PLATFORM_ADMINS,
-							directory: values.CONSOLE_DIR
+							directory: values.CONSOLE_DIR,
+							organizationPatterns: {
+								homeserverUrl: values.ORGANIZATIONS_HOMESERVER_URL_PATTERN ?? null,
+								twakeChatUrl: values.ORGANIZATIONS_TWAKE_CHAT_URL_PATTERN ?? null
+							}
 						},
 			bridgeSettings
 		}

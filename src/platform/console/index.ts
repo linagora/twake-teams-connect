@@ -2,11 +2,14 @@ import type { FastifyInstance } from 'fastify';
 
 import type { DatabaseHandle } from '../../infra/db.js';
 import type { Logger } from '../../infra/logger.js';
+import type { BridgeRunnerDeps } from '../bridges/creation.js';
 import type { ConsoleConfig } from '../config.js';
+import type { ControlPlaneApi } from '../organizations/control-plane.js';
 import { registerConsoleApi } from './api.js';
 import { makeAuthenticator } from './authenticator.js';
 import { loadConsolePages } from './pages.js';
 import { CONSOLE_API_PREFIX, CONSOLE_PREFIX } from './paths.js';
+import { makeConsolePlatform } from './platform.js';
 import { makeRevocations } from './revocations.js';
 import { makeSsoClient } from './sso.js';
 
@@ -20,6 +23,10 @@ export interface ConsoleRoutesDeps {
 	readonly publicUrl: string;
 	readonly database: DatabaseHandle;
 	readonly logger: Logger;
+	// The platform's bridges and the chat control plane, which the console reads and changes through
+	// its `ConsolePlatform` alone.
+	readonly bridges: BridgeRunnerDeps;
+	readonly controlPlane: ControlPlaneApi;
 }
 
 // The console: its pages and its API under /console, for the people the SSO vouches for. It stops
@@ -29,6 +36,11 @@ export async function makeConsoleRoutes(deps: ConsoleRoutesDeps): Promise<Consol
 	const sso = makeSsoClient(deps.config);
 	const revocations = makeRevocations(deps.database);
 	const authenticate = makeAuthenticator({ sso, revocations });
+	const platform = makeConsolePlatform({
+		bridges: deps.bridges,
+		controlPlane: deps.controlPlane,
+		patterns: deps.config.organizationPatterns
+	});
 	return {
 		register: (app) => {
 			void app.register(
@@ -41,7 +53,8 @@ export async function makeConsoleRoutes(deps: ConsoleRoutesDeps): Promise<Consol
 								logger: deps.logger,
 								sso,
 								authenticate,
-								revocations
+								revocations,
+								platform
 							});
 						},
 						{ prefix: CONSOLE_API_PREFIX }

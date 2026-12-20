@@ -2,12 +2,28 @@
 
 Each gap names what the console needs, what it uses meanwhile and where, and what the library would have to change. Read on 2026-12-20, at `@linagora/twake-mui` 23.5.1, `@linagora/twake-icons` 3.5.0 and `@linagora/twake-oidc` 1.4.2.
 
-## The primary color fails WCAG 2.1 AA
+## The primary and error colors fail WCAG 2.1 AA
 
 - **Need**: text and buttons in the primary color that axe's `color-contrast` accepts (4.5:1 for text, WCAG 2.1 level AA, RGAA 3.2).
 - **Found**: `primary.main` is `Primary[600]`, `#0a84ff`, which makes 3.4:1 on the page's `#f3f6f9` and 3.7:1 on white. The outlined button of the sign-out failed axe on the first run.
 - **Meanwhile**: `src/ds/ThemeProvider/ThemeProvider.tsx` passes twake-mui's `palette` option, which sets `Primary[600]` to the ramp's next step, `Primary[700]`, `#006bd8`: 4.7:1 on the page, 5.1:1 on white, and 5.1:1 for white text on it.
-- **Upstream**: twake-ui moves its `primary.main` to a step that passes, or offers a theme that does.
+- **Found, as well**: `error.main` is `Error[600]`, `#ff3347`, which makes 3.3:1 on the page and 3.6:1 on white. The label and the message of a field with a problem failed axe in the Organizations journey.
+- **Meanwhile, as well**: the same option sets `Error[600]` to `Error[700]`, `#d32c3c`: 4.6:1 on the page and 5.0:1 on white.
+- **Upstream**: twake-ui moves its `primary.main` and `error.main` to steps that pass, or offers a theme that does.
+
+## The secondary text color fails WCAG 2.1 AA
+
+- **Need**: the column headings of a table and the secondary lines of a screen in a color that axe's `color-contrast` accepts (4.5:1 for text).
+- **Found**: `text.secondary` is the ink `Grey[900]`, `#424244`, at 64 % of its opacity (`lib/makePalette.js`), and the table's heading and body cells take it (`lib/overrides.js`): 3.5:1 on the page's `#f3f6f9` and 3.6:1 on white. The Organizations table's headings failed axe on the first run.
+- **Meanwhile**: `src/ds/ThemeProvider/ThemeProvider.tsx` passes twake-mui's `themeOptions`, which set the light scheme's `text.secondary` to the same ink at 76 %: 4.8:1 on the page and 5.0:1 on white.
+- **Upstream**: twake-ui raises its `text.secondary`, or offers a theme that does.
+
+## The colored chips fail WCAG 2.1 AA
+
+- **Need**: a label that says a state in words, in a color that backs it up, whose text axe's `color-contrast` accepts.
+- **Found**: an outlined `Chip` of `color="success"` writes its text in `success.main`, `#00c853`, which makes 2.1:1 on the page's `#f3f6f9`; the warning's `#ff8f00` makes 2.1:1 too. The first run of the Organizations journey failed on them.
+- **Meanwhile**: `src/ds/StatusChip/StatusChip.tsx` writes the text in a dark step of the ramp (`Success[800]`, `Warning[900]`, `Error[800]`) on a pale step of it: 8.1:1, 6.6:1 and 5.5:1 on their own background.
+- **Upstream**: twake-ui's colored chips take a text color that passes, or offer a status chip.
 
 ## twake-icons adds a style element with no nonce
 
@@ -35,6 +51,13 @@ Each gap names what the console needs, what it uses meanwhile and where, and wha
 - **Found**: `NavLink` and `NavLinkBase` render a `<div role="button" tabindex="0">`, and `ListItemButton` is not typed as an overridable component, so that `component={NavLink}` of react-router does not type-check.
 - **Meanwhile**: `src/ds/NavigationLink/NavigationLink.tsx` renders MUI's `ListItemButton` as an `<a>`, with the address and the click its caller's router gives.
 - **Upstream**: a navigation item that renders a link, and a `ListItemButton` that takes a `component`.
+
+## No table of records that scrolls where the keyboard reaches
+
+- **Need**: a data table that keeps its columns on a screen too narrow for them, where the person scrolls the table and not the page (WCAG 1.4.10 lets a data table scroll in two dimensions), and where the keyboard reaches what scrolls (WCAG 2.1.1, axe's `scrollable-region-focusable`), on a surface of its own with a line between its rows.
+- **Found**: MUI's `TableContainer`, which twake-mui re-exports, scrolls sideways but takes no focus and has no label; twake-mui's table cells (`lib/overrides.js`) have no line and take the page's background, so that a list sits on the page with nothing between its rows.
+- **Meanwhile**: `src/ds/DataTable/DataTable.tsx`: a white surface, a labelled region that takes the focus, the cells' padding, line and text, and a last column for the rows' actions that keeps to one line.
+- **Upstream**: a table of records with a surface, a heading row, a column of actions and a region that scrolls and takes the focus.
 
 ## The shared sign-in does not refresh its tokens
 

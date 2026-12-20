@@ -3,10 +3,13 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
 
+import { startFakeHomeserver } from '../harness/fake-homeserver.js';
 import { startFakeSso, type FakePerson } from '../harness/fake-sso.js';
-import { startFakeWorkplace } from '../harness/fake-workplace.js';
+import { startFakeWorkplace, type FakeOrganization } from '../harness/fake-workplace.js';
+import { CHART_VERSION } from '../harness/platform-bridge.js';
 import { startPlatform } from '../harness/platform.js';
 import { startPostgres } from '../harness/postgres.js';
+import { startControl } from './control.js';
 
 // The stack the console's journeys run against (console/e2e): the platform, with the console it
 // serves, on a Postgres in Docker and the fakes of what the platform meets, that of Twake's SSO
@@ -44,10 +47,26 @@ const sso = await startFakeSso({
 	listenHost: LOOPBACK,
 	persons: [PLATFORM_ADMIN, OUTSIDER, UNREACHABLE]
 });
-const workplace = await startFakeWorkplace(new Map(), { listenHost: LOOPBACK });
+// The organizations the fake control plane deploys: none until a journey makes one, through the
+// control server below.
+const organizations = new Map<string, FakeOrganization>();
+const workplace = await startFakeWorkplace(organizations, { listenHost: LOOPBACK });
+// A homeserver that answers, where the platform checks an address before it creates a bridge, and an
+// address where none does: the one that answered, once it is closed.
+const homeserver = await startFakeHomeserver({ listenHost: LOOPBACK });
+const silent = await startFakeHomeserver({ listenHost: LOOPBACK });
+const unreachableHomeserverUrl = silent.url;
+await silent.close();
+// What the console proposes for an organization's bridge, from the environment's patterns.
+const HOMESERVER_URL_PATTERN = `${homeserver.url}/{organization}`;
+const TWAKE_CHAT_URL_PATTERN = 'https://chat-{organization}.example.org';
 const platform = await startPlatform(postgres.adminUrl, workplace, {
 	...(IMAGE === undefined ? {} : { image: IMAGE }),
-	settings: { HTTP_HOST: LOOPBACK },
+	settings: {
+		HTTP_HOST: LOOPBACK,
+		ORGANIZATIONS_HOMESERVER_URL_PATTERN: HOMESERVER_URL_PATTERN,
+		ORGANIZATIONS_TWAKE_CHAT_URL_PATTERN: TWAKE_CHAT_URL_PATTERN
+	},
 	console: {
 		sso,
 		platformAdmins: [PLATFORM_ADMIN.email],
@@ -66,6 +85,14 @@ if (me.status !== 200 || !told.success || !told.data.roles.includes('platform-ad
 	throw new Error(`The platform does not tell a platform admin so: ${String(me.status)}`);
 }
 
+const control = await startControl({
+	organizations,
+	platform,
+	homeserverUrl: homeserver.url,
+	chartVersion: CHART_VERSION,
+	listenHost: LOOPBACK
+});
+
 await mkdir(dirname(STATE_FILE), { recursive: true });
 await writeFile(
 	STATE_FILE,
@@ -73,7 +100,13 @@ await writeFile(
 		consoleUrl: `${platform.publicUrl}/console/`,
 		platformUrl: platform.publicUrl,
 		ssoUrl: sso.issuer,
-		persons: { platformAdmin: PLATFORM_ADMIN, outsider: OUTSIDER, unreachable: UNREACHABLE }
+		controlUrl: control.url,
+		persons: { platformAdmin: PLATFORM_ADMIN, outsider: OUTSIDER, unreachable: UNREACHABLE },
+		organizations: {
+			homeserverUrlPattern: HOMESERVER_URL_PATTERN,
+			twakeChatUrlPattern: TWAKE_CHAT_URL_PATTERN,
+			unreachableHomeserverUrl
+		}
 	})
 );
 say(`The stack is ready: ${platform.publicUrl}/console/`);
@@ -83,8 +116,10 @@ async function stop(): Promise<void> {
 	if (stopping) return;
 	stopping = true;
 	await rm(STATE_FILE, { force: true });
+	await control.close();
 	const failures = await platform.stop();
 	await workplace.close();
+	await homeserver.close();
 	await sso.close();
 	await postgres.container.remove();
 	for (const failure of failures) say(`The platform stopped badly: ${failure}`);

@@ -3,6 +3,7 @@ import ky, { HTTPError } from 'ky';
 import { addAuthorization } from '@linagora/twake-oidc';
 
 import { ConsoleApiError, type ConsoleApi } from '@/application/ports/console-api';
+import { readBridgeCreation, readOrganizations } from '@/adapters/http/organizations';
 import { ROLES, type Person, type Role } from '@/domain/person';
 
 // What GET /console/api/me answers (src/platform/console/session-routes.ts).
@@ -84,6 +85,32 @@ export function makeConsoleApi(apiUrl: string): ConsoleApi {
 			} catch (error: unknown) {
 				throw toApiError(error);
 			}
+		},
+		listOrganizations: async () => {
+			try {
+				const organizations = readOrganizations(await http.get('organizations').json());
+				if (organizations === null) throw new ConsoleApiError(null);
+				return organizations;
+			} catch (error: unknown) {
+				throw toApiError(error);
+			}
+		},
+		// The platform's refusals and failures of a creation are answers the console words itself, so
+		// that only the ones it cannot read, a refused token among them, are errors.
+		createBridge: async (organizationId, values) => {
+			let answer: Response;
+			try {
+				answer = await http.post(`organizations/${encodeURIComponent(organizationId)}/bridge`, {
+					json: values,
+					throwHttpErrors: false
+				});
+			} catch (error: unknown) {
+				throw toApiError(error);
+			}
+			const body: unknown = await answer.json().catch(() => null);
+			const creation = readBridgeCreation(answer.status, body);
+			if (creation === null) throw new ConsoleApiError(answer.status);
+			return creation;
 		}
 	};
 }

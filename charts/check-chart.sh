@@ -433,6 +433,20 @@ expect 'platform confidential client' \
 expect 'platform unset admins' "$(platform_env_value PLATFORM_ADMINS)" ''
 expect 'platform admins' "$(platform_env_value PLATFORM_ADMINS "${platform_console[@]}")" '"ada@example.org,bob@example.org"'
 
+# The console proposes an organization's homeserver and Twake Chat addresses from patterns that name
+# the organization and its domain, as each environment does: left empty, none is set, and it
+# proposes nothing for it.
+expect 'platform unset organization patterns' \
+	"$(platform_env_value ORGANIZATIONS_HOMESERVER_URL_PATTERN)$(platform_env_value ORGANIZATIONS_TWAKE_CHAT_URL_PATTERN)" ''
+expect 'platform homeserver pattern' \
+	"$(platform_env_value ORGANIZATIONS_HOMESERVER_URL_PATTERN \
+		--set-string 'platform.config.organizationsHomeserverUrlPattern=http://chat-org-{organization}-twake-synapse.saas-a.svc:8008')" \
+	'"http://chat-org-{organization}-twake-synapse.saas-a.svc:8008"'
+expect 'platform Twake Chat pattern' \
+	"$(platform_env_value ORGANIZATIONS_TWAKE_CHAT_URL_PATTERN \
+		--set-string 'platform.config.organizationsTwakeChatUrlPattern=https://chat-{organization}.example.org')" \
+	'"https://chat-{organization}.example.org"'
+
 # The platform's rights: read, write and delete the Secrets of the organizations' namespace, and
 # nothing else, through its own ServiceAccount.
 platform_rights_manifest=$(render "${platform[@]}" "${platform_secret[@]}" \
