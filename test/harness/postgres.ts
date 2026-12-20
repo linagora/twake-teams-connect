@@ -246,6 +246,28 @@ export async function fetchLinkId(url: string, teamsUserId: string): Promise<str
 	});
 }
 
+// The advisory lock under which the inbox worker runs each of its passes, copied from
+// src/modules/inbox/worker.ts: the harness imports only types from src. The test of the wait for
+// the pass to end, in broken-link.test.ts, fails once this key drifts from the worker's.
+const INBOX_LOCK = 'twake-teams-connect:inbox-worker';
+
+// Whether a pass of the inbox worker runs now: the pass holds its lock, which this reads without
+// taking it. A pass keeps the access token it refreshed for a link until it ends, and a lock key is
+// the two halves, classid and objid, of the bigint the lock was asked with.
+export async function isInboxPassRunning(url: string): Promise<boolean> {
+	return withConnection(url, async (sql) => {
+		const [row] = await sql<{ running: boolean }[]>`
+			select exists (
+				select 1 from pg_locks
+				where locktype = 'advisory' and granted and objsubid = 1
+					and database = (select oid from pg_database where datname = current_database())
+					and ((classid::bigint << 32) | objid::bigint) = hashtextextended(${INBOX_LOCK}, 0)
+			) as running
+		`;
+		return row?.running === true;
+	});
+}
+
 // Moves the last renewal of the Teams account's subscription back by the hours, as a bridge stopped
 // that long would have left it.
 export async function ageSubscriptionRenewal(
