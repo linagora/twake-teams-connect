@@ -63,7 +63,7 @@ export function CreationAnswer({ creation, isError }: CreationAnswerProps): Reac
 			return (
 				<AnswerAlert severity="error">
 					<AlertTitle>{steps.failedAt(creation.step)}</AlertTitle>
-					{creation.reason}
+					<span lang="en">{creation.reason}</span>
 				</AnswerAlert>
 			);
 	}
