@@ -12,8 +12,8 @@ import { summarizeBridge, type BridgeSummary } from './bridges/summary.js';
 import { toChangeIssue, type TenantsOrAllowlist } from './bridges/tenants-and-allowlist.js';
 import { organizationId, serverName } from './config.js';
 import { askConnection } from './connections/ask.js';
-import { fetchPendingConnections } from './connections/pending.js';
-import type { ConnectionRow } from './connections/store.js';
+import { fetchPendingConnections, revokeConnection } from './connections/pending.js';
+import type { ConnectionRow, RevokedConnectionRow } from './connections/store.js';
 import { CONNECTION_ROLES, type ConnectionRole } from './schema.js';
 import {
 	computeBridgeStatement,
@@ -71,14 +71,23 @@ export interface ConnectionView {
 	readonly expiresAt: string;
 }
 
-// What the API tells of a connection URL that is neither used nor expired: never the URL, whose
-// token the platform keeps no copy of.
+// What the API tells of a connection URL that is pending, neither used, nor expired, nor revoked:
+// never the URL, whose token the platform keeps no copy of.
 export interface PendingConnectionView {
 	readonly id: string;
 	readonly bridgeId: string;
 	readonly role: ConnectionRole;
 	readonly createdAt: string;
 	readonly expiresAt: string;
+}
+
+// What the API tells of a connection URL it revoked.
+export interface RevokedConnectionView {
+	readonly id: string;
+	readonly bridgeId: string;
+	readonly role: ConnectionRole;
+	readonly expiresAt: string;
+	readonly revokedAt: string;
 }
 
 // What the API tells of one bridge: its tenants and allowlist too, in the bridge's formats.
@@ -213,12 +222,32 @@ export function registerAdminApi(app: FastifyInstance, deps: BridgeRunnerDeps): 
 						return reply.code(409).send({ error: result.kind });
 				}
 			});
-			// The URLs not yet used or expired, for the platform admin to see before they give another.
+			// The URLs still pending, for the platform admin to see before they give another.
 			api.get<{ Params: { id: string } }>('/bridges/:id/connections', async (request, reply) => {
 				const result = await fetchPendingConnections(deps, request.params.id);
 				if (result.kind === 'not found') return sendNotFound(reply);
 				return reply.send({ connections: result.connections.map(toPendingConnectionView) });
 			});
+			// A URL revoked serves no more. One that connected a tenant, expired or was revoked already is
+			// refused with the reason its page gives.
+			api.delete<{ Params: { id: string; connectionId: string } }>(
+				'/bridges/:id/connections/:connectionId',
+				async (request, reply) => {
+					const result = await revokeConnection(
+						deps,
+						request.params.id,
+						request.params.connectionId
+					);
+					switch (result.kind) {
+						case 'revoked':
+							return reply.send(toRevokedConnectionView(result.connection));
+						case 'not found':
+							return sendNotFound(reply);
+						case 'spent':
+							return reply.code(409).send({ error: result.reason });
+					}
+				}
+			);
 			// A deletion answers once the bridge and its data are gone, or with the step that failed.
 			api.delete<{ Params: { id: string } }>('/bridges/:id', async (request, reply) => {
 				const result = await deleteBridgeAs(deps, COMMAND_LINE, request.params.id);
@@ -291,6 +320,16 @@ function toPendingConnectionView(connection: ConnectionRow): PendingConnectionVi
 		role: connection.role,
 		createdAt: connection.createdAt.toISOString(),
 		expiresAt: connection.expiresAt.toISOString()
+	};
+}
+
+function toRevokedConnectionView(connection: RevokedConnectionRow): RevokedConnectionView {
+	return {
+		id: connection.id,
+		bridgeId: connection.bridgeId,
+		role: connection.role,
+		expiresAt: connection.expiresAt.toISOString(),
+		revokedAt: connection.revokedAt.toISOString()
 	};
 }
 

@@ -1,9 +1,19 @@
+import { randomUUID } from 'node:crypto';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { afterAll, afterEach, beforeAll, describe, expect, inject, it } from 'vitest';
 
 import {
 	makeConsentRedirectUri,
 	makeSignInRedirectUri
 } from '../src/platform/connections/microsoft.js';
+import { visit } from './harness/browser.js';
+import {
+	answerConsent,
+	connectAs,
+	followToPlatform,
+	signInAs,
+	startConsent
+} from './harness/connections.js';
 import { startFakeMicrosoft, type FakeMicrosoft } from './harness/fake-microsoft.js';
 import { startFakeWorkplace, type FakeWorkplace } from './harness/fake-workplace.js';
 import { startPlatform, type RunningPlatform } from './harness/platform.js';
@@ -20,6 +30,20 @@ const SHORT_LIFETIME_ORGANIZATION = 'org-lifecycle-short';
 const TWAKE_CHAT_URL = 'https://chat.example.org';
 const SHORT_LIFETIME_SECONDS = 6;
 const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
+
+// Tenants of Microsoft, each with an administrator, whose organization Graph reads.
+const NORTHWIND = {
+	id: randomUUID(),
+	name: 'Northwind SA',
+	verifiedDomains: ['northwind.test'],
+	admin: 'admin@northwind.test'
+};
+const ALPINE = {
+	id: randomUUID(),
+	name: 'Alpine Ski House',
+	verifiedDomains: ['alpine.test'],
+	admin: 'admin@alpine.test'
+};
 
 // What the admin API tells of a connection URL it gives.
 interface AskedConnection {
@@ -56,6 +80,30 @@ describe('the life of a connection URL', () => {
 	};
 	const ask = (target: RunningPlatform, bridgeId: string, role: string) =>
 		target.callApi('POST', `/bridges/${bridgeId}/connections`, { role });
+	// A URL for a tenant to connect, whose token joins the canaries: no log line may hold it.
+	const askUrl = async (
+		target: RunningPlatform,
+		bridgeId: string,
+		role: 'home' | 'partner' = 'partner'
+	): Promise<AskedConnection> => {
+		const asked = await ask(target, bridgeId, role);
+		if (asked.status !== 201) throw new Error(`The ask answered ${asked.status}`);
+		const connection = asked.body as AskedConnection;
+		target.logGuard.addCanary(new URL(connection.url).pathname.split('/').at(-1) ?? '');
+		return connection;
+	};
+	const revoke = (target: RunningPlatform, bridgeId: string, connectionId: string) =>
+		target.callApi('DELETE', `/bridges/${bridgeId}/connections/${connectionId}`);
+	const listIds = async (target: RunningPlatform, bridgeId: string): Promise<string[]> =>
+		(
+			(await target.callApi('GET', `/bridges/${bridgeId}/connections`)).body as {
+				connections: { id: string }[];
+			}
+		).connections.map(({ id }) => id);
+	const readTenants = async (target: RunningPlatform, bridgeId: string): Promise<unknown> =>
+		((await target.callApi('GET', `/bridges/${bridgeId}`)).body as { tenants: unknown }).tenants;
+	const waitUntilAfter = (isoTime: string): Promise<void> =>
+		sleep(Math.max(0, Date.parse(isoTime) - Date.now()) + 250);
 
 	beforeAll(async () => {
 		synapse = await startOrganizationSynapse();
@@ -75,6 +123,10 @@ describe('the life of a connection URL', () => {
 			// The platform's app registration lists the redirect URIs of the connection, as its script adds.
 			await microsoft.control.registerRedirectUri(makeConsentRedirectUri(started.publicUrl));
 			await microsoft.control.registerRedirectUri(makeSignInRedirectUri(started.publicUrl));
+		}
+		for (const tenant of [NORTHWIND, ALPINE]) {
+			await microsoft.control.addTenant(tenant.id, tenant.name, tenant.verifiedDomains);
+			await microsoft.control.addUser(tenant.id, tenant.admin, 'Member', [], null, true);
 		}
 		waitingId = await createWaitingBridge(platform, WAITING_ORGANIZATION);
 		shortLivedId = await createWaitingBridge(shortLived, SHORT_LIFETIME_ORGANIZATION);
@@ -126,6 +178,137 @@ describe('the life of a connection URL', () => {
 		expect(
 			(await platform.callApi('GET', `/bridges/${listedId}/connections`, undefined, {})).status
 		).toBe(401);
+	});
+
+	it('revokes a pending URL, which then says so in the browser’s language and connects nothing, from the API and from the command line', async () => {
+		const bridgeId = await createWaitingBridge(platform, 'org-lifecycle-revoked');
+		const otherId = await createWaitingBridge(platform, 'org-lifecycle-revoked-other');
+		const byApi = await askUrl(platform, bridgeId);
+		const byCommandLine = await askUrl(platform, bridgeId, 'home');
+		const kept = await askUrl(platform, bridgeId);
+		const foreign = await askUrl(platform, otherId);
+		expect((await visit(byApi.url)).status).toBe(200);
+
+		const answer = await revoke(platform, bridgeId, byApi.id);
+		const printed = JSON.parse(
+			await platform.runCli(['bridges', 'revoke-connection-url', bridgeId, byCommandLine.id])
+		) as unknown;
+
+		expect(answer).toMatchObject({
+			status: 200,
+			body: {
+				id: byApi.id,
+				bridgeId,
+				role: 'partner',
+				expiresAt: byApi.expiresAt,
+				revokedAt: expect.any(String) as string
+			}
+		});
+		expect(printed).toMatchObject({ id: byCommandLine.id, bridgeId, role: 'home' });
+		expect(await listIds(platform, bridgeId)).toEqual([kept.id]);
+		for (const revoked of [byApi, byCommandLine]) {
+			const inFrench = await visit(revoked.url);
+			const inEnglish = await visit(revoked.url, { 'accept-language': 'en' });
+			const atConsent = await startConsent(revoked.url);
+
+			expect(inFrench.status).toBe(410);
+			expect(inFrench.html).toContain('URL de connexion révoquée');
+			expect(inEnglish.status).toBe(410);
+			expect(inEnglish.html).toContain('Connection URL revoked');
+			expect(atConsent.status).toBe(410);
+			expect(atConsent.location).toBeNull();
+		}
+		// The other URLs serve as they did, the bridge's own and the other bridge's.
+		expect((await visit(kept.url)).status).toBe(200);
+		expect((await visit(foreign.url)).status).toBe(200);
+		expect(await readTenants(platform, bridgeId)).toEqual({ partners: [] });
+	});
+
+	it('answers a revocation that cannot be made with the reason the page gives, or with not found for a URL the bridge has not', async () => {
+		const bridgeId = await createWaitingBridge(platform, 'org-lifecycle-refused');
+		const otherId = await createWaitingBridge(platform, 'org-lifecycle-refused-other');
+		const revoked = await askUrl(platform, bridgeId);
+		const used = await askUrl(platform, bridgeId);
+		const foreign = await askUrl(platform, otherId);
+		await revoke(platform, bridgeId, revoked.id);
+		expect((await connectAs(used.url, NORTHWIND.admin)).status).toBe(200);
+		const expiring = await askUrl(shortLived, shortLivedId);
+		await waitUntilAfter(expiring.expiresAt);
+
+		const answers = [
+			await revoke(platform, bridgeId, revoked.id),
+			await revoke(platform, bridgeId, used.id),
+			await revoke(shortLived, shortLivedId, expiring.id),
+			await revoke(platform, bridgeId, foreign.id),
+			await revoke(platform, bridgeId, randomUUID()),
+			await revoke(platform, bridgeId, 'not-an-id'),
+			await revoke(platform, '0123456789ab', revoked.id),
+			await platform.callApi(
+				'DELETE',
+				`/bridges/${bridgeId}/connections/${revoked.id}`,
+				undefined,
+				{}
+			)
+		];
+		const withoutId = await platform.runCliToItsEnd(['bridges', 'revoke-connection-url', bridgeId]);
+
+		expect(answers).toEqual([
+			{ status: 409, body: { error: 'revoked' } },
+			{ status: 409, body: { error: 'used' } },
+			{ status: 409, body: { error: 'expired' } },
+			{ status: 404, body: { error: 'not found' } },
+			{ status: 404, body: { error: 'not found' } },
+			{ status: 404, body: { error: 'not found' } },
+			{ status: 404, body: { error: 'not found' } },
+			{ status: 401, body: { error: 'unauthorized' } }
+		]);
+		expect(withoutId.exitCode).toBe(1);
+		expect(withoutId.stderr.join('\n')).toMatch(
+			/revoke-connection-url <bridge id> <connection id>/
+		);
+		// The URL that connected a tenant is not pending any more, and the other bridge's still is.
+		expect(await listIds(platform, bridgeId)).toEqual([]);
+		expect(await listIds(platform, otherId)).toEqual([foreign.id]);
+	});
+
+	it('connects nothing when the URL is revoked while the platform reads the tenant’s organization, and says it was revoked', async () => {
+		const bridgeId = await createWaitingBridge(platform, 'org-lifecycle-reading');
+		const reading = await askUrl(platform, bridgeId);
+		const before = await readTenants(platform, bridgeId);
+		// Graph holds its answer until the revocation is made: the platform has checked the URL by then.
+		microsoft.beforeNextOrganization(async () => {
+			expect((await revoke(platform, bridgeId, reading.id)).status).toBe(200);
+		});
+
+		const page = await connectAs(reading.url, ALPINE.admin);
+
+		expect(page.status).toBe(410);
+		expect(page.html).toContain('URL de connexion révoquée');
+		expect(await readTenants(platform, bridgeId)).toEqual(before);
+		expect(await listIds(platform, bridgeId)).toEqual([]);
+	});
+
+	it('ends a connection under way once its URL is revoked: Microsoft’s next answer, to the consent or to the sign-in, ends on the page that says so', async () => {
+		const bridgeId = await createWaitingBridge(platform, 'org-lifecycle-under-way');
+		const atConsent = await askUrl(platform, bridgeId);
+		const atSignIn = await askUrl(platform, bridgeId);
+		const consentAnswered = await answerConsent(await startConsent(atConsent.url), ALPINE.admin);
+		const signInAsked = await followToPlatform(
+			await answerConsent(await startConsent(atSignIn.url), ALPINE.admin)
+		);
+		const signInAnswered = await signInAs(signInAsked, ALPINE.admin);
+
+		await revoke(platform, bridgeId, atConsent.id);
+		await revoke(platform, bridgeId, atSignIn.id);
+		const consentRefused = await followToPlatform(consentAnswered, { 'accept-language': 'en' });
+		const signInRefused = await followToPlatform(signInAnswered, { 'accept-language': 'en' });
+
+		for (const refused of [consentRefused, signInRefused]) {
+			expect(refused.status).toBe(410);
+			expect(refused.html).toContain('Connection URL revoked');
+		}
+		expect(await readTenants(platform, bridgeId)).toEqual({ partners: [] });
+		expect(await listIds(platform, bridgeId)).toEqual([]);
 	});
 
 	it('serves a URL for seven days unless the platform is set to another time, and refuses a time that is no number of seconds', async () => {

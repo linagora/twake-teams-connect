@@ -3,8 +3,8 @@ import type { FastifyReply } from 'fastify';
 
 import { escapeHtml } from '../../infra/html.js';
 import { SIGN_IN_SCOPES } from '../../product/port.js';
-import type { ConnectionRole } from '../schema.js';
-import { TEXTS, type ConnectionFailure, type Language } from './texts.js';
+import type { ConnectionFailure, ConnectionRole } from '../schema.js';
+import { TEXTS, type Language } from './texts.js';
 
 // The pages a connection URL opens, and the callbacks of Microsoft end on, which the platform
 // renders: a tenant admin has no Twake account and runs no application. Each is in French or in
@@ -35,6 +35,7 @@ const FAILURE_STATUS: Readonly<Record<ConnectionFailure, number>> = {
 	unknown: 404,
 	used: 410,
 	expired: 410,
+	revoked: 410,
 	'step expired': 400,
 	'bridge unavailable': 503,
 	'home tenant exists': 409,

@@ -130,9 +130,32 @@ export const trace = platform.table(
 export const CONNECTION_ROLES = ['home', 'partner'] as const;
 export type ConnectionRole = (typeof CONNECTION_ROLES)[number];
 
+// Why a connection did not go through, in the words the pages of the platform and the admin API
+// share.
+export const CONNECTION_FAILURES = [
+	'unknown',
+	'used',
+	'expired',
+	'revoked',
+	'step expired',
+	'bridge unavailable',
+	'home tenant exists',
+	'consent refused',
+	'sign-in refused',
+	'other tenant',
+	'unusable organization',
+	'already connected',
+	'name taken',
+	'credentials rejected',
+	'microsoft unavailable',
+	'not connected'
+] as const;
+export type ConnectionFailure = (typeof CONNECTION_FAILURES)[number];
+
 // The connection URLs a platform admin asked for, to give a tenant admin. The URL's token is not
 // kept, a hash of it is: whoever reads the database cannot rebuild a URL. A connection stays pending
-// until its tenant is connected, which sets its tenant and its time, or until it expires.
+// until its tenant is connected, which sets its tenant and its time, until it expires, or until it
+// is revoked, which keeps its row, so that its page can say so.
 export const connections = platform.table(
 	'connections',
 	{
@@ -145,9 +168,25 @@ export const connections = platform.table(
 		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 		expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
 		usedAt: timestamp('used_at', { withTimezone: true }),
-		tenantId: uuid('tenant_id')
+		tenantId: uuid('tenant_id'),
+		revokedAt: timestamp('revoked_at', { withTimezone: true }),
+		// Who asked for the URL, as the trace names an author: its use is recorded under them, since
+		// the tenant admin who uses it has no account to be named by.
+		authorKind: text('author_kind', { enum: TRACE_AUTHOR_KINDS }).notNull().default('command-line'),
+		authorSubject: text('author_subject'),
+		authorEmail: text('author_email'),
+		// Why the last attempt through the URL failed, and when, for whoever gave it to see why a
+		// tenant did not connect.
+		failure: text('failure', { enum: CONNECTION_FAILURES }),
+		failedAt: timestamp('failed_at', { withTimezone: true })
 	},
-	(table) => [uniqueIndex('connections_token_hash').on(table.tokenHash)]
+	(table) => [
+		uniqueIndex('connections_token_hash').on(table.tokenHash),
+		check(
+			'connections_person_has_subject_and_email',
+			sql`${table.authorKind} <> 'person' or (${table.authorSubject} is not null and ${table.authorEmail} is not null)`
+		)
+	]
 );
 
 // The two legs a tenant admin goes through on Microsoft's pages, consent then sign-in.

@@ -1,28 +1,10 @@
 import type { SIGN_IN_SCOPES } from '../../product/port.js';
-import type { ConnectionRole } from '../schema.js';
+import type { ConnectionFailure, ConnectionRole } from '../schema.js';
 
 // The words of the pages a tenant admin meets, in the two languages of the platform's pages. A page
 // of the platform needs no catalogue of a library: a tenant admin has no Twake account and runs no
 // application, so the platform renders them itself.
 export type Language = 'fr' | 'en';
-
-// Why a connection did not go through, which a page says. Each has its own title and message.
-export type ConnectionFailure =
-	| 'unknown'
-	| 'used'
-	| 'expired'
-	| 'step expired'
-	| 'bridge unavailable'
-	| 'home tenant exists'
-	| 'consent refused'
-	| 'sign-in refused'
-	| 'other tenant'
-	| 'unusable organization'
-	| 'already connected'
-	| 'name taken'
-	| 'credentials rejected'
-	| 'microsoft unavailable'
-	| 'not connected';
 
 export interface FailureText {
 	readonly title: string;
@@ -132,6 +114,11 @@ export const TEXTS: Readonly<Record<Language, Text>> = {
 				title: 'URL de connexion expirée',
 				message:
 					'Cette URL de connexion a expiré. Demandez-en une nouvelle à la personne qui vous l’a envoyée.'
+			},
+			revoked: {
+				title: 'URL de connexion révoquée',
+				message:
+					'Cette URL de connexion a été révoquée : elle ne peut plus connecter de tenant. Demandez-en une nouvelle à la personne qui vous l’a envoyée.'
 			},
 			'step expired': {
 				title: 'Étape expirée',
@@ -259,6 +246,11 @@ export const TEXTS: Readonly<Record<Language, Text>> = {
 			expired: {
 				title: 'Connection URL expired',
 				message: 'This connection URL expired. Ask the person who sent it for a new one.'
+			},
+			revoked: {
+				title: 'Connection URL revoked',
+				message:
+					'This connection URL was revoked: it can no longer connect a tenant. Ask the person who sent it for a new one.'
 			},
 			'step expired': {
 				title: 'Step expired',

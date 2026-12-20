@@ -1,4 +1,4 @@
-import { and, asc, eq, gt, isNull, lt } from 'drizzle-orm';
+import { and, asc, eq, gt, isNull, lt, type SQL } from 'drizzle-orm';
 
 import { hashToken, type Sealed } from '../../infra/crypto.js';
 import type { DatabaseHandle } from '../../infra/db.js';
@@ -11,6 +11,9 @@ import {
 
 export type ConnectionRow = typeof connections.$inferSelect;
 export type AttemptRow = typeof connectionAttempts.$inferSelect;
+
+// A connection that was just revoked, with the time it was.
+export type RevokedConnectionRow = ConnectionRow & { readonly revokedAt: Date };
 
 export async function saveConnection(
 	database: DatabaseHandle,
@@ -49,6 +52,29 @@ export async function findConnection(
 	return found ?? null;
 }
 
+// A connection is pending while it is neither used, nor revoked, nor past its time: the one place
+// that says so, which a claim and a revocation rely on to exclude each other in one statement.
+function isPending(now: Date): SQL | undefined {
+	return and(
+		isNull(connections.usedAt),
+		isNull(connections.revokedAt),
+		gt(connections.expiresAt, now)
+	);
+}
+
+// A connection of the bridge, by its id: one of another bridge is not found.
+export async function findBridgeConnection(
+	database: DatabaseHandle,
+	bridgeId: string,
+	id: string
+): Promise<ConnectionRow | null> {
+	const [found] = await database.db
+		.select()
+		.from(connections)
+		.where(and(eq(connections.id, id), eq(connections.bridgeId, bridgeId)));
+	return found ?? null;
+}
+
 // The connections of a bridge that a tenant admin could still use, the oldest first.
 export async function listPendingConnections(
 	database: DatabaseHandle,
@@ -57,14 +83,25 @@ export async function listPendingConnections(
 	return database.db
 		.select()
 		.from(connections)
-		.where(
-			and(
-				eq(connections.bridgeId, bridgeId),
-				isNull(connections.usedAt),
-				gt(connections.expiresAt, new Date())
-			)
-		)
+		.where(and(eq(connections.bridgeId, bridgeId), isPending(new Date())))
 		.orderBy(asc(connections.createdAt), asc(connections.id));
+}
+
+// Revokes a connection of the bridge that is still pending, which then serves no more. Two requests
+// do not both revoke it: the one that finds it used, expired or revoked already, or not the
+// bridge's, gets null.
+export async function saveConnectionRevoked(
+	database: DatabaseHandle,
+	bridgeId: string,
+	id: string
+): Promise<RevokedConnectionRow | null> {
+	const now = new Date();
+	const [revoked] = await database.db
+		.update(connections)
+		.set({ revokedAt: now })
+		.where(and(eq(connections.id, id), eq(connections.bridgeId, bridgeId), isPending(now)))
+		.returning();
+	return revoked === undefined ? null : { ...revoked, revokedAt: now };
 }
 
 // Saves a leg of a connection that Microsoft will send the browser back from, once, under the hash
@@ -110,8 +147,8 @@ export async function takeAttempt(
 	return taken === undefined || taken.expiresAt.getTime() < Date.now() ? null : taken;
 }
 
-// The connection is used by the tenant it connects, unless another request used it first or it
-// expired: only one request gets it.
+// The connection is used by the tenant it connects, unless another request used it first, or it
+// expired or was revoked: only one request gets it.
 export async function claimConnection(
 	database: DatabaseHandle,
 	id: string,
@@ -120,9 +157,7 @@ export async function claimConnection(
 	const claimed = await database.db
 		.update(connections)
 		.set({ usedAt: new Date(), tenantId })
-		.where(
-			and(eq(connections.id, id), isNull(connections.usedAt), gt(connections.expiresAt, new Date()))
-		)
+		.where(and(eq(connections.id, id), isPending(new Date())))
 		.returning({ id: connections.id });
 	return claimed.length > 0;
 }

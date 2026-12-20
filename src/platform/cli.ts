@@ -22,6 +22,7 @@ const USAGE = [
 	'       platform bridges set-allowlist <bridge id> --allowlist <file, as the bridge reads ALLOWLIST>',
 	'       platform bridges connection-url <bridge id> --role <home|partner>',
 	'       platform bridges connection-urls <bridge id>',
+	'       platform bridges revoke-connection-url <bridge id> <connection id>',
 	'       platform bridges statement <bridge id> <month, as YYYY-MM>',
 	'       platform bridges allowlist <bridge id>',
 	'       platform bridges delete <bridge id>',
@@ -124,6 +125,16 @@ async function readRequest(args: readonly string[]): Promise<ApiRequest> {
 	if (command === 'connection-urls') {
 		if (options.length > 0) throw new CommandLineError('');
 		return { method: 'GET', path: `${bridgePath}/connections` };
+	}
+	if (command === 'revoke-connection-url') {
+		const [connectionId, ...more] = options;
+		if (connectionId === undefined || connectionId.startsWith('-') || more.length > 0) {
+			throw new CommandLineError('');
+		}
+		return {
+			method: 'DELETE',
+			path: `${bridgePath}/connections/${encodeURIComponent(connectionId)}`
+		};
 	}
 	if (command === 'allowlist') {
 		if (options.length > 0) throw new CommandLineError('');

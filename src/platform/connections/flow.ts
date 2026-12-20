@@ -7,8 +7,10 @@ import { findBridge, type BridgeRow } from '../bridges/store.js';
 import type { ChangeResult } from '../bridges/tenants-and-allowlist.js';
 import { changeTenantsOrAllowlistAs } from '../trace/changes.js';
 import { COMMAND_LINE } from '../trace/recording.js';
+import type { ConnectionFailure } from '../schema.js';
 import { findRoleRefusal, isConnectable } from './ask.js';
 import type { ConnectionMicrosoft } from './microsoft.js';
+import { findSpentReason } from './pending.js';
 import {
 	claimConnection,
 	findConnection,
@@ -19,7 +21,6 @@ import {
 	type ConnectionRow
 } from './store.js';
 import { findTenantConflict, makeTenantOf } from './tenants.js';
-import type { ConnectionFailure } from './texts.js';
 
 // How long a tenant admin may take on one of Microsoft's pages, before it sends the browser back.
 const ATTEMPT_LIFETIME_MS = 30 * 60 * 1000;
@@ -191,7 +192,9 @@ async function connectTenant(
 		return makeFailed(conflict);
 	}
 	if (!(await claimConnection(deps.database, connection.id, tenant.id))) {
-		return makeFailed('used');
+		// Another request used the URL since the checks, or it was revoked or expired.
+		const latest = await findConnection(deps.database, connection.id);
+		return makeFailed((latest === null ? null : findSpentReason(latest)) ?? 'used');
 	}
 	let result: ChangeResult;
 	try {
@@ -261,8 +264,8 @@ async function checkConnection(
 	connection: ConnectionRow | null
 ): Promise<OpenResult> {
 	if (connection === null) return makeFailed('unknown');
-	if (connection.usedAt !== null) return makeFailed('used');
-	if (connection.expiresAt.getTime() <= Date.now()) return makeFailed('expired');
+	const spent = findSpentReason(connection);
+	if (spent !== null) return makeFailed(spent);
 	const bridge = await findBridge(deps.database, connection.bridgeId);
 	if (bridge === null || !isConnectable(bridge)) return makeFailed('bridge unavailable');
 	const refusal = findRoleRefusal(bridge, connection.role);

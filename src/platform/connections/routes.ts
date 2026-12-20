@@ -1,6 +1,7 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 
 import { reportError } from '../../infra/errors.js';
+import type { ConnectionFailure } from '../schema.js';
 import {
 	openConnection,
 	receiveConsent,
@@ -15,7 +16,7 @@ import {
 	renderFailurePage,
 	sendRenderedPage
 } from './pages.js';
-import type { ConnectionFailure, Language } from './texts.js';
+import type { Language } from './texts.js';
 
 // The params of a route are strings, as Fastify reads them from the path.
 type Params = Record<string, string>;
