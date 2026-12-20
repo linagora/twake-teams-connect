@@ -1838,3 +1838,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: agent (autonomous run of the console, ticket #290), to be confirmed by the maintainer
 - Why: axe reads the colors the page shows at that moment, and a dialog that opens or a button that takes its hover color shows a mix of two: the first runs of the journey that creates a bridge failed a button that passes, at 1.5 to 1 and at 2.2 to 1, and passed once the page rested.
 - Scope: the console's journeys, #290.
+
+## 2026-12-20, [Tech] The journeys make the organizations they need through the stack's control server
+
+- Decision: the journeys' stack starts with no organization in its fake control plane. A journey makes each organization it needs, under an id of its own, through a control server of the stack (`test/e2e-stack/control.ts`, on the machine itself, with no credential since it holds none of the platform's), with the deployment's status and, if it is to have one, its bridge: one that waits for its home tenant, or one whose creation stopped at its registration. The stack's patterns propose the values `computeProposal` reads from the state file, its homeserver is a fake that answers its versions, and an address where none answers is given.
+- Decided by: agent (autonomous run of the console, ticket #290), to be confirmed by the maintainer
+- Why: the journeys run at once, in French and English on three screens, on one stack, and each that creates a bridge changes what the others list, so that each acts on organizations of its own and never meets another's row.
+- Scope: the console's journeys, #290.

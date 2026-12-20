@@ -14,6 +14,14 @@ export interface Stack {
 	readonly platformUrl: string;
 	// The fake SSO's.
 	readonly ssoUrl: string;
+	// Where a journey makes the organizations it needs (helpers/seed.ts).
+	readonly controlUrl: string;
+	// What the platform proposes for an organization's bridge, and an address where no homeserver answers.
+	readonly organizations: {
+		readonly homeserverUrlPattern: string;
+		readonly twakeChatUrlPattern: string;
+		readonly unreachableHomeserverUrl: string;
+	};
 	readonly persons: {
 		readonly platformAdmin: Person;
 		readonly outsider: Person;
@@ -38,10 +46,15 @@ function isPerson(value: unknown): value is Person {
 function isStack(value: unknown): value is Stack {
 	const stack = asRecord(value);
 	const persons = asRecord(stack?.['persons']);
+	const organizations = asRecord(stack?.['organizations']);
 	return (
 		typeof stack?.['consoleUrl'] === 'string' &&
 		typeof stack['platformUrl'] === 'string' &&
 		typeof stack['ssoUrl'] === 'string' &&
+		typeof stack['controlUrl'] === 'string' &&
+		typeof organizations?.['homeserverUrlPattern'] === 'string' &&
+		typeof organizations['twakeChatUrlPattern'] === 'string' &&
+		typeof organizations['unreachableHomeserverUrl'] === 'string' &&
 		isPerson(persons?.['platformAdmin']) &&
 		isPerson(persons?.['outsider']) &&
 		isPerson(persons?.['unreachable'])
