@@ -10,7 +10,7 @@ export function registerOrganizationTenantsRoutes(
 	scope: FastifyInstance,
 	context: ConsoleApiContext
 ): void {
-	const { reads } = context.platform;
+	const { reads, changes } = context.platform;
 
 	scope.get('/tenants', async (request, reply) => {
 		const read = await reads.readOrganizationTenants(getOrganizationScope(request).id);
@@ -20,5 +20,25 @@ export function registerOrganizationTenantsRoutes(
 			connections: read.connections,
 			appId: read.appId
 		});
+	});
+
+	// The URL is in this answer alone: the platform keeps a hash of its token.
+	scope.post('/connections', async (request, reply) => {
+		const asked = await changes.askConnection(
+			request,
+			getOrganizationScope(request).id,
+			request.body
+		);
+		switch (asked.kind) {
+			case 'asked':
+				return reply.code(201).send({ connection: asked.connection });
+			case 'invalid':
+				return reply.code(400).send({ error: 'invalid' });
+			case 'not found':
+				return reply.code(404).send({ error: 'not found' });
+			case 'not running':
+			case 'home tenant exists':
+				return reply.code(409).send({ error: asked.kind });
+		}
 	});
 }
