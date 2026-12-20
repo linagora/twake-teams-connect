@@ -1,5 +1,8 @@
 import type { InputKind } from '@/application/analytics/events';
 import type { SessionRestoration } from '@/application/ports/auth-session';
+import type { BridgeCreation } from '@/application/ports/console-api';
+import type { CreateBridgeInput } from '@/application/use-cases/create-bridge';
+import type { Organization } from '@/domain/organization';
 import type { Person } from '@/domain/person';
 
 // What the screens ask of the console, once the composition root has bound each use case to its
@@ -11,4 +14,6 @@ export interface UseCases {
 	retrySignIn(input: InputKind): Promise<SessionRestoration>;
 	// Calls back when the session ends in another tab; the result stops it.
 	watchSessionEnd(callback: () => void): () => void;
+	listOrganizations(): Promise<readonly Organization[]>;
+	createBridge(input: CreateBridgeInput): Promise<BridgeCreation>;
 }

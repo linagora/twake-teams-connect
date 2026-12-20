@@ -22,3 +22,13 @@ the words on it, in each language, from `helpers/texts.ts`.
 | `home-title`, `home-role` | the home | The welcome and the person's role |
 | `no-role-title`, `no-role-message` | the page for a person without a role | What it says |
 | `not-found-title`, `not-found-back` | the page for an address the console has no page for | What it says, and the way back |
+| `organizations-title`, `organizations-refresh` | Organizations | The heading, and the button that reads the list again |
+| `organizations-table`, `organizations-loading`, `organizations-empty`, `organizations-error` | Organizations | The table's region, the status while the list loads, the text of an empty list, and the alert for a list that cannot be read |
+| `organization-<id>` | the table | The row of an organization, by the id the control plane gives it |
+| `organization-<id>-deployment`, `organization-<id>-bridge`, `organization-<id>-exits`, `organization-<id>-links` | its row | The cell of its deployment's status, the one of its bridge's state, and the ones of the bridge's exits in a row and its links, empty for an organization with no bridge |
+| `create-bridge-<id>` | its row | The button that opens the form of its bridge's creation, for an organization with no bridge or one whose creation did not end |
+| `create-bridge-organization` | the form of a creation | The domain of the organization it is for. The dialog is read by its role: the console shows one at a time |
+| `create-bridge-server-name`, `create-bridge-homeserver-url`, `create-bridge-twake-chat-url` | the form | The inputs of the three values the platform admin corrects |
+| `create-bridge-<field>-hint`, `create-bridge-<field>-error` | under each input | The hint, or, once the value is refused, what is wrong with it |
+| `create-bridge-submit`, `create-bridge-cancel`, `create-bridge-close` | the form | The buttons: ask for the creation, leave, and close once the platform answered |
+| `create-bridge-progress`, `create-bridge-failure`, `create-bridge-done` | the form | The status while the platform works, the alert for a creation that did not end, and the one for a bridge made |

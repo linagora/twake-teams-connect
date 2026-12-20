@@ -1,7 +1,9 @@
 import type { Analytics } from '@/application/analytics/ports';
 import type { AuthSession } from '@/application/ports/auth-session';
 import type { ConsoleApi } from '@/application/ports/console-api';
+import { createBridge } from '@/application/use-cases/create-bridge';
 import { fetchPerson } from '@/application/use-cases/fetch-person';
+import { listOrganizations } from '@/application/use-cases/list-organizations';
 import { restoreSession } from '@/application/use-cases/restore-session';
 import { retrySignIn } from '@/application/use-cases/retry-sign-in';
 import { signOut } from '@/application/use-cases/sign-out';
@@ -21,6 +23,8 @@ export function makeUseCases({ session, api, analytics }: UseCasesDeps): UseCase
 		fetchPerson: () => fetchPerson(api),
 		signOut: (input) => signOut({ api, session, analytics }, input),
 		retrySignIn: (input) => retrySignIn({ session, analytics }, input),
-		watchSessionEnd: (callback) => watchSessionEnd(session, callback)
+		watchSessionEnd: (callback) => watchSessionEnd(session, callback),
+		listOrganizations: () => listOrganizations(api),
+		createBridge: (input) => createBridge({ api, analytics }, input)
 	};
 }

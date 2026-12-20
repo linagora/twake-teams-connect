@@ -1,0 +1,146 @@
+// What the chat control plane deploys for an organization, as the platform's console API tells it.
+export interface Deployment {
+	// The control plane's own word for how the deployment stands, which a later control plane may
+	// add to: null when it gives none.
+	readonly status: string | null;
+	readonly step: string | null;
+	readonly suspended: boolean;
+}
+
+// An organization's bridge, as the platform runs it.
+export interface Bridge {
+	readonly id: string;
+	readonly serverName: string;
+	readonly homeserverUrl: string;
+	readonly twakeChatUrl: string;
+	// The platform's word for where the bridge stands.
+	readonly state: string;
+	// The step of its creation, or of the change that registers it, that failed last, until it passes.
+	readonly failedStep: string | null;
+	readonly exitsInRow: number;
+	// Its links, or null while no process of the bridge answers.
+	readonly links: number | null;
+}
+
+// The three values a bridge is created with, which the console proposes and its person corrects.
+export interface BridgeValues {
+	readonly serverName: string;
+	readonly homeserverUrl: string;
+	readonly twakeChatUrl: string;
+}
+
+// An organization of the control plane's list, with its bridge if it has one. An organization that
+// the control plane no longer deploys but whose bridge remains has no domain and no deployment.
+export interface Organization {
+	readonly id: string;
+	readonly domain: string | null;
+	readonly deployment: Deployment | null;
+	readonly bridge: Bridge | null;
+	// What a creation of its bridge is proposed with, null when it has nothing to create.
+	readonly proposal: BridgeValues | null;
+}
+
+// The states of a bridge the console words itself, which the platform tells in its own words.
+export const BRIDGE_STATES = [
+	'creating',
+	'waiting for its home tenant',
+	'running',
+	'failing',
+	'deleting',
+	'deleted'
+] as const;
+export type BridgeState = (typeof BRIDGE_STATES)[number];
+
+// The states of a deployment the console words itself, which the control plane tells in its own.
+export const DEPLOYMENT_STATUSES = [
+	'queued',
+	'provisioning',
+	'deploying',
+	'verifying',
+	'succeeded',
+	'updating',
+	'failed',
+	'deleting',
+	'deleted'
+] as const;
+export type DeploymentStatus = (typeof DEPLOYMENT_STATUSES)[number];
+
+export function findBridgeState(bridge: Bridge): BridgeState | null {
+	return BRIDGE_STATES.find((state) => state === bridge.state) ?? null;
+}
+
+export function findDeploymentStatus(deployment: Deployment): DeploymentStatus | null {
+	return DEPLOYMENT_STATUSES.find((status) => status === deployment.status) ?? null;
+}
+
+// An organization whose trouble a platform admin sees first: a bridge that keeps exiting or stopped
+// at a step, or a deployment that failed.
+export function isInTrouble(organization: Organization): boolean {
+	const { bridge, deployment } = organization;
+	return (
+		bridge?.state === 'failing' ||
+		(bridge !== null && bridge.failedStep !== null) ||
+		deployment?.status === 'failed'
+	);
+}
+
+// What an organization is called: its domain, or, where the control plane lists none, its bridge's
+// server name or its id.
+export function computeOrganizationName(organization: Organization): string {
+	return organization.domain ?? organization.bridge?.serverName ?? organization.id;
+}
+
+// The organizations in trouble first, each group in the order it came in.
+export function sortByTrouble(organizations: readonly Organization[]): Organization[] {
+	return [
+		...organizations.filter(isInTrouble),
+		...organizations.filter((organization) => !isInTrouble(organization))
+	];
+}
+
+// Whether a creation can be asked for the organization, which is when the platform proposes values.
+export function isBridgeCreatable(organization: Organization): boolean {
+	return organization.proposal !== null;
+}
+
+// A bridge whose creation did not end is asked again; an organization without one, asked.
+export function isCreationResumed(organization: Organization): boolean {
+	return organization.bridge !== null && isBridgeCreatable(organization);
+}
+
+export type BridgeValueName = keyof BridgeValues;
+
+// What is wrong with a value the platform admin typed, as the platform checks it.
+export type BridgeValueProblem = 'server name' | 'address';
+
+const SERVER_NAME = /^[a-z0-9-]+(\.[a-z0-9-]+)*(:\d+)?$/i;
+const MAX_SERVER_NAME_LENGTH = 255;
+
+function isHttpAddress(text: string): boolean {
+	if (!URL.canParse(text)) return false;
+	const { protocol } = new URL(text);
+	return protocol === 'http:' || protocol === 'https:';
+}
+
+// The values the platform would refuse, so that the console says so where they are typed. The
+// platform checks them again.
+export function checkBridgeValues(
+	values: BridgeValues
+): Partial<Record<BridgeValueName, BridgeValueProblem>> {
+	const problems: Partial<Record<BridgeValueName, BridgeValueProblem>> = {};
+	const serverName = values.serverName.trim();
+	if (serverName.length > MAX_SERVER_NAME_LENGTH || !SERVER_NAME.test(serverName)) {
+		problems.serverName = 'server name';
+	}
+	if (!isHttpAddress(values.homeserverUrl.trim())) problems.homeserverUrl = 'address';
+	if (!isHttpAddress(values.twakeChatUrl.trim())) problems.twakeChatUrl = 'address';
+	return problems;
+}
+
+export function trimBridgeValues(values: BridgeValues): BridgeValues {
+	return {
+		serverName: values.serverName.trim(),
+		homeserverUrl: values.homeserverUrl.trim(),
+		twakeChatUrl: values.twakeChatUrl.trim()
+	};
+}
