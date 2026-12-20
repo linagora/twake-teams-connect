@@ -37,7 +37,13 @@ type AllowlistSetting = z.output<typeof allowlistSchema>;
 export type TenantsOrAllowlist =
 	| { readonly kind: 'tenants'; readonly tenants: unknown }
 	| { readonly kind: 'allowlist'; readonly allowlist: unknown }
-	| { readonly kind: 'connection'; readonly role: ConnectionRole; readonly tenant: Tenant };
+	| {
+			readonly kind: 'connection';
+			// The URL the tenant connects through, which the trace names.
+			readonly connectionId: string;
+			readonly role: ConnectionRole;
+			readonly tenant: Tenant;
+	  };
 
 type ConnectionChange = Extract<TenantsOrAllowlist, { readonly kind: 'connection' }>;
 

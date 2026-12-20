@@ -8,7 +8,7 @@ import {
 	makeConsentRedirectUri,
 	makeSignInRedirectUri
 } from '../src/platform/connections/microsoft.js';
-import { visit } from './harness/browser.js';
+import { visit, type Page } from './harness/browser.js';
 import {
 	answerConsent,
 	connectAs,
@@ -48,6 +48,20 @@ const ALPINE = {
 	name: 'Alpine Ski House',
 	verifiedDomains: ['alpine.test'],
 	admin: 'admin@alpine.test'
+};
+// Another tenant whose organization has Northwind's name, as another company may.
+const NAMESAKE = {
+	id: randomUUID(),
+	name: 'northwind sa',
+	verifiedDomains: ['namesake.test'],
+	admin: 'admin@namesake.test'
+};
+// A tenant whose organization lists no verified domain, as the bridge takes no tenant without one.
+const BARE = {
+	id: randomUUID(),
+	name: 'Bare Tenant',
+	verifiedDomains: [] as string[],
+	admin: 'admin@bare.test'
 };
 
 // What the admin API tells of a connection URL it gives.
@@ -144,6 +158,56 @@ describe('the life of a connection URL', () => {
 			.filter((record) => record.action === action)
 			.reverse();
 	};
+	const readTitle = (page: Page): string => /<h1>([^<]*)<\/h1>/.exec(page.html)?.[1] ?? '';
+	// What a connection that failed leaves: the records of the trace about its URL, and the reason the
+	// list of pending URLs gives for it, if the URL is pending.
+	const observe = async (
+		target: RunningPlatform,
+		bridgeId: string,
+		connection: AskedConnection
+	): Promise<{ records: TraceRecord[]; failure: string | null }> => {
+		const records = (await readRecords(target, 'connection.use')).filter(({ targets }) =>
+			targets.some(({ kind, id }) => kind === 'connection' && id === connection.id)
+		);
+		// A bridge that is gone lists nothing.
+		const listed = (await target.callApi('GET', `/bridges/${bridgeId}/connections`)).body as {
+			connections?: { id: string; failure: { reason: string; at: string } | null }[];
+		};
+		return {
+			records,
+			failure: listed.connections?.find(({ id }) => id === connection.id)?.failure?.reason ?? null
+		};
+	};
+	// The record of a use that failed at a step, by ids: the bridge, the tenant if the platform knew it,
+	// and the URL, none of them changed.
+	const failedUse = (
+		organizationId: string,
+		bridgeId: string,
+		connection: AskedConnection,
+		step: string,
+		reason: string,
+		tenantId: string | null = null
+	): object => ({
+		author: { kind: 'command-line' },
+		organizationId,
+		action: 'connection.use',
+		outcome: 'failed',
+		step,
+		reason,
+		targets: [
+			{ kind: 'bridge', id: bridgeId, change: null },
+			...(tenantId === null ? [] : [{ kind: 'tenant', id: tenantId, change: null }]),
+			{ kind: 'connection', id: connection.id, change: null }
+		]
+	});
+	const withRejectedClient = async <T>(work: () => Promise<T>): Promise<T> => {
+		await microsoft.control.setClientRejected(true);
+		try {
+			return await work();
+		} finally {
+			await microsoft.control.setClientRejected(false);
+		}
+	};
 	const seedPersonsConnection = async (
 		bridgeId: string,
 		token: string,
@@ -181,7 +245,7 @@ describe('the life of a connection URL', () => {
 			await microsoft.control.registerRedirectUri(makeConsentRedirectUri(started.publicUrl));
 			await microsoft.control.registerRedirectUri(makeSignInRedirectUri(started.publicUrl));
 		}
-		for (const tenant of [NORTHWIND, ALPINE]) {
+		for (const tenant of [NORTHWIND, ALPINE, NAMESAKE, BARE]) {
 			await microsoft.control.addTenant(tenant.id, tenant.name, tenant.verifiedDomains);
 			await microsoft.control.addUser(tenant.id, tenant.admin, 'Member', [], null, true);
 		}
@@ -223,7 +287,8 @@ describe('the life of a connection URL', () => {
 				bridgeId: listedId,
 				role,
 				createdAt: expect.any(String) as string,
-				expiresAt
+				expiresAt,
+				failure: null
 			}))
 		});
 		expect(printed).toEqual(listed.body);
@@ -366,6 +431,13 @@ describe('the life of a connection URL', () => {
 		}
 		expect(await readTenants(platform, bridgeId)).toEqual({ partners: [] });
 		expect(await listIds(platform, bridgeId)).toEqual([]);
+		// The trace says at which step each stopped: the tenant that consented is known at the sign-in.
+		expect((await observe(platform, bridgeId, atConsent)).records).toMatchObject([
+			failedUse('org-lifecycle-under-way', bridgeId, atConsent, 'consent', 'revoked')
+		]);
+		expect((await observe(platform, bridgeId, atSignIn)).records).toMatchObject([
+			failedUse('org-lifecycle-under-way', bridgeId, atSignIn, 'sign-in', 'revoked', ALPINE.id)
+		]);
 	});
 
 	it('records each ask of a URL in the trace, and each refusal, by ids alone, under the command line', async () => {
@@ -524,6 +596,249 @@ describe('the life of a connection URL', () => {
 		expect(told).not.toMatch(/https?:/);
 	});
 
+	it('says that no consent was given, tells why in the trace and in the list, and connects nothing, when the tenant admin declines the consent or Microsoft answers it with an error', async () => {
+		const bridgeId = await createWaitingBridge(platform, 'org-lifecycle-consent');
+		const declined = await askUrl(platform, bridgeId);
+		const errored = await askUrl(platform, bridgeId);
+		const before = await readTenants(platform, bridgeId);
+
+		const declinedPage = await followToPlatform(
+			await answerConsent(await startConsent(declined.url), ALPINE.admin, 'decline')
+		);
+		// Microsoft's own answer when it fails the consent: an error, with the state the platform gave.
+		const state = (await startConsent(errored.url)).location?.searchParams.get('state') ?? '';
+		const erroredPage = await visit(
+			`${makeConsentRedirectUri(platform.publicUrl)}?${new URLSearchParams({
+				error: 'server_error',
+				error_description: 'Microsoft failed the consent',
+				state
+			}).toString()}`
+		);
+
+		for (const page of [declinedPage, erroredPage]) {
+			expect(page.status).toBe(400);
+			expect(readTitle(page)).toBe('Consentement non donné');
+		}
+		for (const connection of [declined, errored]) {
+			const { records, failure } = await observe(platform, bridgeId, connection);
+			expect(records).toMatchObject([
+				failedUse('org-lifecycle-consent', bridgeId, connection, 'consent', 'consent refused')
+			]);
+			expect(failure).toBe('consent refused');
+		}
+		expect(await readTenants(platform, bridgeId)).toEqual(before);
+	});
+
+	it('says why a sign-in did not end, tells why in the trace and in the list, and connects nothing, when the tenant admin does not complete it, when Microsoft fails and when the platform’s credentials are rejected', async () => {
+		const bridgeId = await createWaitingBridge(platform, 'org-lifecycle-sign-in');
+		const cancelled = await askUrl(platform, bridgeId);
+		const tokenFails = await askUrl(platform, bridgeId);
+		const graphFails = await askUrl(platform, bridgeId);
+		const rejected = await askUrl(platform, bridgeId);
+		const before = await readTenants(platform, bridgeId);
+
+		// The tenant admin cancels the sign-in: Microsoft sends the browser back with an error.
+		const signInAsked = await followToPlatform(
+			await answerConsent(await startConsent(cancelled.url), ALPINE.admin)
+		);
+		const cancelledPage = await visit(
+			`${makeSignInRedirectUri(platform.publicUrl)}?${new URLSearchParams({
+				error: 'access_denied',
+				state: signInAsked.location?.searchParams.get('state') ?? ''
+			}).toString()}`
+		);
+		microsoft.failNextRequestTo('token');
+		const tokenPage = await connectAs(tokenFails.url, ALPINE.admin);
+		microsoft.failNextRequestTo('organization');
+		const graphPage = await connectAs(graphFails.url, ALPINE.admin);
+		const rejectedPage = await withRejectedClient(() => connectAs(rejected.url, ALPINE.admin));
+
+		expect([cancelledPage, tokenPage, graphPage, rejectedPage].map(readTitle)).toEqual([
+			'Connexion interrompue',
+			'Microsoft n’a pas donné votre tenant',
+			'Microsoft n’a pas donné votre tenant',
+			'Connexion impossible pour l’instant'
+		]);
+		expect([cancelledPage, tokenPage, graphPage, rejectedPage].map(({ status }) => status)).toEqual(
+			[400, 502, 502, 500]
+		);
+		const reasons = [
+			[cancelled, 'sign-in refused'],
+			[tokenFails, 'microsoft unavailable'],
+			[graphFails, 'microsoft unavailable'],
+			[rejected, 'credentials rejected']
+		] as const;
+		for (const [connection, reason] of reasons) {
+			const { records, failure } = await observe(platform, bridgeId, connection);
+			expect(records).toMatchObject([
+				failedUse('org-lifecycle-sign-in', bridgeId, connection, 'sign-in', reason, ALPINE.id)
+			]);
+			expect(failure).toBe(reason);
+		}
+		expect(await readTenants(platform, bridgeId)).toEqual(before);
+	});
+
+	it('refuses a tenant the bridge has, a tenant whose name another has, another tenant than the one that consented and a tenant with no domain, tells why in the trace and in the list, and leaves the tenants as they were', async () => {
+		const bridgeId = await createWaitingBridge(platform, 'org-lifecycle-tenants');
+		const connecting = await askUrl(platform, bridgeId);
+		expect((await connectAs(connecting.url, NORTHWIND.admin)).status).toBe(200);
+		const [already, namesake, other, bare] = [
+			await askUrl(platform, bridgeId),
+			await askUrl(platform, bridgeId),
+			await askUrl(platform, bridgeId),
+			await askUrl(platform, bridgeId)
+		];
+		const before = await readTenants(platform, bridgeId);
+
+		const alreadyPage = await connectAs(already.url, NORTHWIND.admin);
+		const namesakePage = await connectAs(namesake.url, NAMESAKE.admin);
+		// The browser goes to another tenant's page than the one that consented, and signs in there.
+		const consentedAlpine = await followToPlatform(
+			await answerConsent(await startConsent(other.url), ALPINE.admin)
+		);
+		const otherPage = await followToPlatform(
+			await signInAs(consentedAlpine, NORTHWIND.admin, NORTHWIND.id)
+		);
+		const barePage = await connectAs(bare.url, BARE.admin);
+
+		expect([alreadyPage, namesakePage, otherPage, barePage].map(readTitle)).toEqual([
+			'Tenant déjà connecté',
+			'Nom déjà pris',
+			'Autre tenant que celui qui a consenti',
+			'Tenant illisible'
+		]);
+		expect([alreadyPage, namesakePage, otherPage, barePage].map(({ status }) => status)).toEqual([
+			409, 409, 403, 502
+		]);
+		const failures = [
+			[already, 'already connected', NORTHWIND.id],
+			[namesake, 'name taken', NAMESAKE.id],
+			// The tenant of the record is the one that consented.
+			[other, 'other tenant', ALPINE.id],
+			[bare, 'unusable organization', BARE.id]
+		] as const;
+		for (const [connection, reason, tenantId] of failures) {
+			const { records, failure } = await observe(platform, bridgeId, connection);
+			expect(records).toMatchObject([
+				failedUse('org-lifecycle-tenants', bridgeId, connection, 'sign-in', reason, tenantId)
+			]);
+			expect(failure).toBe(reason);
+		}
+		expect(await readTenants(platform, bridgeId)).toEqual(before);
+	});
+
+	it('records an attempt through a URL that was used, revoked or expired, by the reason its page gives, and connects nothing', async () => {
+		const bridgeId = await createWaitingBridge(platform, 'org-lifecycle-spent');
+		const used = await askUrl(platform, bridgeId);
+		const revoked = await askUrl(platform, bridgeId);
+		const expiring = await askUrl(shortLived, shortLivedId);
+		expect((await connectAs(used.url, NORTHWIND.admin)).status).toBe(200);
+		await revoke(platform, bridgeId, revoked.id);
+		await waitUntilAfter(expiring.expiresAt);
+		const before = await readTenants(platform, bridgeId);
+
+		const usedPage = await visit(used.url);
+		const revokedPage = await startConsent(revoked.url);
+		const expiredPage = await visit(expiring.url);
+
+		expect([usedPage, revokedPage, expiredPage].map(readTitle)).toEqual([
+			'URL de connexion déjà utilisée',
+			'URL de connexion révoquée',
+			'URL de connexion expirée'
+		]);
+		expect([usedPage, revokedPage, expiredPage].map(({ status }) => status)).toEqual([
+			410, 410, 410
+		]);
+		const attempts = [
+			[platform, bridgeId, used, 'org-lifecycle-spent', 'used'],
+			[platform, bridgeId, revoked, 'org-lifecycle-spent', 'revoked'],
+			[shortLived, shortLivedId, expiring, 'org-lifecycle-short', 'expired']
+		] as const;
+		for (const [target, bridge, connection, organization, reason] of attempts) {
+			const { records } = await observe(target, bridge, connection);
+			// The URL that connected a tenant has the record of that use first.
+			expect(records.at(-1)).toMatchObject(
+				failedUse(organization, bridge, connection, 'open', reason)
+			);
+		}
+		expect(await readTenants(platform, bridgeId)).toEqual(before);
+	});
+
+	it('records a failure of a URL once while its page is asked again and again, and records another failure of it', async () => {
+		const bridgeId = await createWaitingBridge(platform, 'org-lifecycle-repeated');
+		const revoked = await askUrl(platform, bridgeId);
+		const pending = await askUrl(platform, bridgeId);
+		await revoke(platform, bridgeId, revoked.id);
+
+		for (let attempt = 0; attempt < 3; attempt += 1) {
+			expect((await visit(revoked.url)).status).toBe(410);
+		}
+		// A tenant admin who declines the consent twice, then does not complete the sign-in.
+		for (let attempt = 0; attempt < 2; attempt += 1) {
+			await followToPlatform(
+				await answerConsent(await startConsent(pending.url), ALPINE.admin, 'decline')
+			);
+		}
+		const signInAsked = await followToPlatform(
+			await answerConsent(await startConsent(pending.url), ALPINE.admin)
+		);
+		await visit(
+			`${makeSignInRedirectUri(platform.publicUrl)}?${new URLSearchParams({
+				error: 'access_denied',
+				state: signInAsked.location?.searchParams.get('state') ?? ''
+			}).toString()}`
+		);
+
+		expect((await observe(platform, bridgeId, revoked)).records).toMatchObject([
+			failedUse('org-lifecycle-repeated', bridgeId, revoked, 'open', 'revoked')
+		]);
+		const { records, failure } = await observe(platform, bridgeId, pending);
+		expect(records).toMatchObject([
+			failedUse('org-lifecycle-repeated', bridgeId, pending, 'consent', 'consent refused'),
+			failedUse(
+				'org-lifecycle-repeated',
+				bridgeId,
+				pending,
+				'sign-in',
+				'sign-in refused',
+				ALPINE.id
+			)
+		]);
+		expect(failure).toBe('sign-in refused');
+	});
+
+	it('refuses a URL for the home tenant once the bridge has one, and a URL of a bridge that is gone, by the reason its page gives, and records it', async () => {
+		const homeId = await createWaitingBridge(platform, 'org-lifecycle-home-asked');
+		const goneId = await createWaitingBridge(platform, 'org-lifecycle-gone');
+		const home = await askUrl(platform, homeId, 'home');
+		const gone = await askUrl(platform, goneId);
+		// The bridge gets a home tenant by another way, which leaves it waiting: its registration fails.
+		await platform.callApi('PUT', `/bridges/${homeId}/tenants`, {
+			home: { id: randomUUID(), name: 'Contoso', emailDomains: ['contoso.test'] },
+			partners: []
+		});
+		expect((await platform.callApi('DELETE', `/bridges/${goneId}`)).status).toBe(200);
+
+		const homePage = await visit(home.url);
+		const gonePage = await visit(gone.url);
+
+		expect([homePage, gonePage].map(readTitle)).toEqual([
+			'Tenant d’accueil déjà connecté',
+			'Connexion indisponible pour l’instant'
+		]);
+		expect([homePage, gonePage].map(({ status }) => status)).toEqual([409, 503]);
+		const attempts = [
+			[homeId, home, 'org-lifecycle-home-asked', 'home tenant exists'],
+			[goneId, gone, 'org-lifecycle-gone', 'bridge unavailable']
+		] as const;
+		for (const [bridge, connection, organization, reason] of attempts) {
+			const { records } = await observe(platform, bridge, connection);
+			expect(records).toMatchObject([failedUse(organization, bridge, connection, 'open', reason)]);
+		}
+		// The URL that stays pending tells why it cannot connect.
+		expect((await observe(platform, homeId, home)).failure).toBe('home tenant exists');
+	});
+
 	it('records the use of a URL under the person who asked for it, as the console will ask', async () => {
 		const bridgeId = await createWaitingBridge(platform, 'org-lifecycle-person');
 		const token = makeRandomToken();
@@ -534,6 +849,7 @@ describe('the life of a connection URL', () => {
 			email: 'admin@sponsor.test'
 		});
 
+		const [connectionId] = await listIds(platform, bridgeId);
 		const connected = await connectAs(`${platform.publicUrl}/connect/${token}`, NORTHWIND.admin);
 		const [use] = await waitForValue(async () => {
 			const found = (await readRecords(platform, 'connection.use')).filter(({ targets }) =>
@@ -545,7 +861,13 @@ describe('the life of a connection URL', () => {
 		expect(connected.status).toBe(200);
 		expect(use).toMatchObject({
 			author: { kind: 'person', subject: 'sso-subject-1', email: 'admin@sponsor.test' },
-			outcome: 'done'
+			outcome: 'done',
+			// The use names the tenant it connected and the URL it consumed, by ids.
+			targets: [
+				{ kind: 'bridge', id: bridgeId, change: 'changed' },
+				{ kind: 'tenant', id: NORTHWIND.id, change: 'added' },
+				{ kind: 'connection', id: connectionId, change: 'removed' }
+			]
 		});
 	});
 

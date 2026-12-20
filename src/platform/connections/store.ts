@@ -5,6 +5,7 @@ import type { DatabaseHandle } from '../../infra/db.js';
 import {
 	connectionAttempts,
 	connections,
+	type ConnectionFailure,
 	type ConnectionRole,
 	type ConnectionStep
 } from '../schema.js';
@@ -163,6 +164,19 @@ export async function claimConnection(
 		.where(and(eq(connections.id, id), isPending(new Date())))
 		.returning({ id: connections.id });
 	return claimed.length > 0;
+}
+
+// Keeps why the last attempt through the URL failed, and when, for whoever gave it to see why a
+// tenant did not connect: a later failure takes its place.
+export async function saveConnectionFailure(
+	database: DatabaseHandle,
+	id: string,
+	failure: ConnectionFailure
+): Promise<void> {
+	await database.db
+		.update(connections)
+		.set({ failure, failedAt: new Date() })
+		.where(eq(connections.id, id));
 }
 
 // Gives the connection back to its URL, as when the tenant it claimed was not connected after all.

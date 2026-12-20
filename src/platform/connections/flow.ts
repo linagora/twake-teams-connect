@@ -10,6 +10,7 @@ import type { ConnectionFailure } from '../schema.js';
 import { changeTenantsOrAllowlistAs } from '../trace/changes.js';
 import { readAuthor } from '../trace/store.js';
 import { findRoleRefusal, isConnectable } from './ask.js';
+import { keepFailure, recordFailedUse, type OpenedConnection, type UseStep } from './failures.js';
 import type { ConnectionMicrosoft } from './microsoft.js';
 import { findSpentReason } from './pending.js';
 import {
@@ -40,13 +41,11 @@ export interface Failed {
 	readonly failure: ConnectionFailure;
 }
 
-export type OpenResult =
-	| { readonly kind: 'open'; readonly connection: ConnectionRow; readonly bridge: BridgeRow }
-	| Failed;
+export type OpenResult = ({ readonly kind: 'open' } & OpenedConnection) | Failed;
 
 // The connection a URL's token names, if it still serves.
 export async function openConnection(deps: ConnectionDeps, token: string): Promise<OpenResult> {
-	return checkConnection(deps, await findConnectionByToken(deps.database, token));
+	return checkConnection(deps, 'open', await findConnectionByToken(deps.database, token));
 }
 
 export type RedirectResult = { readonly kind: 'redirect'; readonly url: string } | Failed;
@@ -78,6 +77,7 @@ export async function receiveConsent(
 	if (attempt === null) return makeFailed('step expired');
 	const opened = await checkConnection(
 		deps,
+		'consent',
 		await findConnection(deps.database, attempt.connectionId)
 	);
 	if (opened.kind === 'failed') return opened;
@@ -87,7 +87,7 @@ export async function receiveConsent(
 	const tenant = tenantIdSchema.safeParse(query.get('tenant'));
 	if (!consented || !tenant.success) {
 		deps.logger.info({ ...ids, consented }, 'connection consent not given');
-		return makeFailed('consent refused');
+		return fail(deps, 'consent', 'consent refused', opened);
 	}
 	const state = makeRandomToken();
 	const codeVerifier = makeRandomToken();
@@ -130,17 +130,20 @@ export async function receiveSignIn(
 	const state = query.get('state') ?? '';
 	const attempt = await takeAttempt(deps.database, state, 'sign-in');
 	if (attempt === null) return makeFailed('step expired');
+	// The tenant that consented, which the sign-in is for, and the failures of the sign-in name.
+	const consentedId = attempt.tenantId;
 	const opened = await checkConnection(
 		deps,
-		await findConnection(deps.database, attempt.connectionId)
+		'sign-in',
+		await findConnection(deps.database, attempt.connectionId),
+		consentedId
 	);
 	if (opened.kind === 'failed') return opened;
-	const { connection, bridge } = opened;
-	const ids = describeConnection(connection);
+	const ids = describeConnection(opened.connection);
 	const code = query.get('code');
-	if (code === null || query.has('error') || attempt.tenantId === null) {
+	if (code === null || query.has('error') || consentedId === null) {
 		deps.logger.info(ids, 'connection sign-in not completed');
-		return makeFailed('sign-in refused');
+		return fail(deps, 'sign-in', 'sign-in refused', opened, consentedId);
 	}
 	const codeVerifier =
 		attempt.codeVerifier === null || attempt.keyId === null
@@ -149,32 +152,35 @@ export async function receiveSignIn(
 					{ ciphertext: attempt.codeVerifier, keyId: attempt.keyId },
 					makeVerifierContext(hashToken(state))
 				);
-	if (codeVerifier === null) return makeFailed('sign-in refused');
+	if (codeVerifier === null) return fail(deps, 'sign-in', 'sign-in refused', opened, consentedId);
 	const read = await deps.microsoft.readOrganization({
-		tenantId: attempt.tenantId,
+		tenantId: consentedId,
 		code,
 		codeVerifier
 	});
 	if (!read.ok) {
 		deps.logger.warn(
-			{ ...ids, tenantId: attempt.tenantId, adapterFailure: read.failure },
+			{ ...ids, tenantId: consentedId, adapterFailure: read.failure },
 			'connection organization not read'
 		);
-		return makeFailed(describeAdapterFailure(deps, read.failure, ids));
-	}
-	if (read.value.id.toLowerCase() !== attempt.tenantId) {
-		deps.logger.warn(
-			{ ...ids, tenantId: attempt.tenantId },
-			'connection signed in to another tenant'
+		return fail(
+			deps,
+			'sign-in',
+			describeAdapterFailure(deps, read.failure, ids),
+			opened,
+			consentedId
 		);
-		return makeFailed('other tenant');
+	}
+	if (read.value.id.toLowerCase() !== consentedId) {
+		deps.logger.warn({ ...ids, tenantId: consentedId }, 'connection signed in to another tenant');
+		return fail(deps, 'sign-in', 'other tenant', opened, consentedId);
 	}
 	const tenant = makeTenantOf(read.value);
 	if (tenant === null) {
-		deps.logger.warn({ ...ids, tenantId: attempt.tenantId }, 'connection organization unusable');
-		return makeFailed('unusable organization');
+		deps.logger.warn({ ...ids, tenantId: consentedId }, 'connection organization unusable');
+		return fail(deps, 'sign-in', 'unusable organization', opened, consentedId);
 	}
-	return connectTenant(deps, connection, bridge, tenant);
+	return connectTenant(deps, opened, tenant);
 }
 
 // What a change comes to once it ended: its result, or the failure nobody expected that ended it.
@@ -204,20 +210,21 @@ async function awaitSaved(
 // to its URL, for the tenant admin to try again once what stopped it is mended.
 async function connectTenant(
 	deps: ConnectionDeps,
-	connection: ConnectionRow,
-	bridge: BridgeRow,
+	opened: OpenedConnection,
 	tenant: Tenant
 ): Promise<ConnectedResult> {
+	const { connection, bridge } = opened;
 	const ids = { ...describeConnection(connection), tenantId: tenant.id };
 	const conflict = findTenantConflict(bridge.tenants, tenant);
 	if (conflict !== null) {
 		deps.logger.info({ ...ids, conflict }, 'connection tenant refused');
-		return makeFailed(conflict);
+		return fail(deps, 'sign-in', conflict, opened, tenant.id);
 	}
 	if (!(await claimConnection(deps.database, connection.id, tenant.id))) {
 		// Another request used the URL since the checks, or it was revoked or expired.
 		const latest = await findConnection(deps.database, connection.id);
-		return makeFailed((latest === null ? null : findSpentReason(latest)) ?? 'used');
+		const spent = (latest === null ? null : findSpentReason(latest)) ?? 'used';
+		return fail(deps, 'sign-in', spent, opened, tenant.id);
 	}
 	const saved = Promise.withResolvers<BridgeRow>();
 	const end = settleChange(
@@ -227,7 +234,7 @@ async function connectTenant(
 			// account to be named by.
 			readAuthor(connection),
 			bridge.id,
-			{ kind: 'connection', role: connection.role, tenant },
+			{ kind: 'connection', connectionId: connection.id, role: connection.role, tenant },
 			{ onSaved: saved.resolve }
 		)
 	);
@@ -254,7 +261,10 @@ async function connectTenant(
 	const latest = await findBridge(deps.database, bridge.id);
 	deps.logger.warn({ ...ids, change: result.kind }, 'connection tenant not saved');
 	await releaseConnection(deps.database, connection.id);
-	return makeFailed(describeUnsaved(result, latest, connection, tenant));
+	// The change recorded the use as it ended: the URL only keeps why, for the list.
+	const failure = describeUnsaved(result, latest, connection, tenant);
+	await keepFailure(deps, connection, failure);
+	return makeFailed(failure);
 }
 
 // What a change that goes on after the answer comes to, which nobody waits for: it is logged, and a
@@ -308,17 +318,26 @@ async function releaseUnlessSaved(
 	}
 }
 
+// Whether the connection can still be used, at the step the tenant admin is at. A URL the platform
+// does not know, and an answer of Microsoft that no connection is behind, fail with no record: the
+// trace names the organization they would be about.
 async function checkConnection(
 	deps: ConnectionDeps,
-	connection: ConnectionRow | null
+	step: UseStep,
+	connection: ConnectionRow | null,
+	consentedId: string | null = null
 ): Promise<OpenResult> {
 	if (connection === null) return makeFailed('unknown');
-	const spent = findSpentReason(connection);
-	if (spent !== null) return makeFailed(spent);
 	const bridge = await findBridge(deps.database, connection.bridgeId);
-	if (bridge === null || !isConnectable(bridge)) return makeFailed('bridge unavailable');
+	if (bridge === null) return makeFailed('bridge unavailable');
+	const opened = { connection, bridge };
+	const spent = findSpentReason(connection);
+	if (spent !== null) return fail(deps, step, spent, opened, consentedId);
+	if (!isConnectable(bridge)) return fail(deps, step, 'bridge unavailable', opened, consentedId);
 	const refusal = findRoleRefusal(bridge, connection.role);
-	return refusal === null ? { kind: 'open', connection, bridge } : makeFailed(refusal);
+	return refusal === null
+		? { kind: 'open', ...opened }
+		: fail(deps, step, refusal, opened, consentedId);
 }
 
 function describeConnection(connection: ConnectionRow): Record<string, string> {
@@ -345,6 +364,19 @@ function describeAdapterFailure(
 
 function makeFailed(failure: ConnectionFailure): Failed {
 	return { kind: 'failed', failure };
+}
+
+// A failure of a connection that is known: it joins the trace, and the URL that stays pending keeps
+// why, before the page says it.
+async function fail(
+	deps: ConnectionDeps,
+	step: UseStep,
+	failure: ConnectionFailure,
+	opened: OpenedConnection,
+	tenantId: string | null = null
+): Promise<Failed> {
+	await recordFailedUse(deps, step, failure, opened, tenantId);
+	return makeFailed(failure);
 }
 
 // A verifier opens only for the state it was sealed with.

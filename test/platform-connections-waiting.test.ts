@@ -41,6 +41,8 @@ const FABRIKAM = {
 interface TracedUse {
 	readonly action: string;
 	readonly outcome: string;
+	readonly step: string | null;
+	readonly reason: string | null;
 	readonly targets: readonly {
 		readonly kind: string;
 		readonly id: string;
@@ -181,20 +183,27 @@ describe('a tenant admin connects the home tenant of a bridge that waits for it'
 			expect(askedAgain).toMatchObject({ status: 409, body: { error: 'home tenant exists' } });
 			expect(refused.status).toBe(409);
 			expect(refused.html).toContain('Home tenant already connected');
-			// The trace has both uses, by ids: the partner tenant, then the home tenant.
-			expect(await waitForUses(2)).toMatchObject([
+			// The trace has both uses, by ids: the partner tenant, then the home tenant, and the visit of the
+			// URL the bridge refused, which failed at once.
+			const uses = await waitForUses(3);
+			expect(uses.filter(({ outcome }) => outcome === 'failed')).toMatchObject([
+				{ step: 'open', reason: 'home tenant exists' }
+			]);
+			expect(uses.filter(({ outcome }) => outcome === 'done')).toMatchObject([
 				{
 					outcome: 'done',
 					targets: [
 						{ kind: 'bridge', id: bridgeId, change: 'changed' },
-						{ kind: 'tenant', id: FABRIKAM.id, change: 'added' }
+						{ kind: 'tenant', id: FABRIKAM.id, change: 'added' },
+						{ kind: 'connection', id: expect.any(String) as string, change: 'removed' }
 					]
 				},
 				{
 					outcome: 'done',
 					targets: [
 						{ kind: 'bridge', id: bridgeId, change: 'changed' },
-						{ kind: 'tenant', id: CONTOSO.id, change: 'added' }
+						{ kind: 'tenant', id: CONTOSO.id, change: 'added' },
+						{ kind: 'connection', id: expect.any(String) as string, change: 'removed' }
 					]
 				}
 			]);

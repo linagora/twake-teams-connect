@@ -244,7 +244,8 @@ describe('a tenant admin whose connection starts the bridge', () => {
 				outcome: 'done',
 				targets: [
 					{ kind: 'bridge', id: bridgeId, change: 'changed' },
-					{ kind: 'tenant', id: CONTOSO.id, change: 'added' }
+					{ kind: 'tenant', id: CONTOSO.id, change: 'added' },
+					{ kind: 'connection', id: expect.any(String) as string, change: 'removed' }
 				]
 			});
 		},
@@ -304,7 +305,8 @@ describe('a tenant admin whose connection starts the bridge', () => {
 				reason: 'The control plane answered 503 to the forced update',
 				targets: [
 					{ kind: 'bridge', id, change: 'changed' },
-					{ kind: 'tenant', id: CONTOSO.id, change: 'added' }
+					{ kind: 'tenant', id: CONTOSO.id, change: 'added' },
+					{ kind: 'connection', id: expect.any(String) as string, change: 'removed' }
 				]
 			});
 			// The URL connected the tenant, whatever happened to the bridge's start.

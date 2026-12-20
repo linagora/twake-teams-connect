@@ -13,7 +13,7 @@ import { toChangeIssue, type TenantsOrAllowlist } from './bridges/tenants-and-al
 import { organizationId, serverName } from './config.js';
 import { fetchPendingConnections } from './connections/pending.js';
 import type { ConnectionRow, RevokedConnectionRow } from './connections/store.js';
-import { CONNECTION_ROLES, type ConnectionRole } from './schema.js';
+import { CONNECTION_ROLES, type ConnectionFailure, type ConnectionRole } from './schema.js';
 import {
 	computeBridgeStatement,
 	computeStatements,
@@ -81,6 +81,8 @@ export interface PendingConnectionView {
 	readonly role: ConnectionRole;
 	readonly createdAt: string;
 	readonly expiresAt: string;
+	// Why the last attempt through the URL failed, by the words of its page, and when.
+	readonly failure: { readonly reason: ConnectionFailure; readonly at: string } | null;
 }
 
 // What the API tells of a connection URL it revoked.
@@ -328,7 +330,11 @@ function toPendingConnectionView(connection: ConnectionRow): PendingConnectionVi
 		bridgeId: connection.bridgeId,
 		role: connection.role,
 		createdAt: connection.createdAt.toISOString(),
-		expiresAt: connection.expiresAt.toISOString()
+		expiresAt: connection.expiresAt.toISOString(),
+		failure:
+			connection.failure === null || connection.failedAt === null
+				? null
+				: { reason: connection.failure, at: connection.failedAt.toISOString() }
 	};
 }
 

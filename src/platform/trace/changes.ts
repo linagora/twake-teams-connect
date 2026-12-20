@@ -133,9 +133,13 @@ export function changeTenantsOrAllowlistAs(
 	return runTraced(deps, author, {
 		action,
 		run: () => changeTenantsOrAllowlist(deps, bridgeId, change, listener),
-		describe: (result) => describeChange(deps, action, bridgeId, result),
+		describe: async (result) =>
+			withConnectionTarget(await describeChange(deps, action, bridgeId, result), change),
 		describeCrash: async () =>
-			describeUntouched(action, bridgeId, await findOrganizationId(deps, bridgeId), 'failed')
+			withTouchedConnection(
+				describeUntouched(action, bridgeId, await findOrganizationId(deps, bridgeId), 'failed'),
+				change
+			)
 	});
 }
 
@@ -201,6 +205,36 @@ function describeCreation(result: CreationResult): NewTraceRecord {
 				reason: result.reason
 			};
 	}
+}
+
+// The use of a URL names the URL it consumed: it is consumed once its tenant is saved, which the
+// record's targets say, and goes back to its URL otherwise.
+function withConnectionTarget(record: NewTraceRecord, change: TenantsOrAllowlist): NewTraceRecord {
+	if (change.kind !== 'connection') return record;
+	const isSaved = record.targets.some(
+		({ kind, id, change: what }) => kind === 'tenant' && id === change.tenant.id && what === 'added'
+	);
+	return {
+		...record,
+		targets: [
+			...record.targets,
+			{ kind: 'connection', id: change.connectionId, change: isSaved ? 'removed' : null }
+		]
+	};
+}
+
+// A use that threw may have saved its tenant and consumed its URL, or not: the record names both as
+// touched, and does not say how.
+function withTouchedConnection(record: NewTraceRecord, change: TenantsOrAllowlist): NewTraceRecord {
+	if (change.kind !== 'connection') return record;
+	return {
+		...record,
+		targets: [
+			...record.targets,
+			{ kind: 'tenant', id: change.tenant.id, change: null },
+			{ kind: 'connection', id: change.connectionId, change: null }
+		]
+	};
 }
 
 // Reads the organization of a bridge that a refused change names, which its result does not carry.
