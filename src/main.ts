@@ -22,6 +22,10 @@ import { makePortalRoomInviteHandler } from './modules/bridging/portal-room-invi
 import { makeCatchUpWorker } from './modules/catch-up/worker.js';
 import { GhostDirectory } from './modules/bridging/ghosts.js';
 import { makeDirectChatCheckWorker } from './modules/bot/direct-chat-checks.js';
+import {
+	endOffersTheAllowlistNoLongerNames,
+	makeFirstMessageWorker
+} from './modules/bot/first-messages.js';
 import { makeChatRequestWorker } from './modules/chat-request/worker.js';
 import { registerFileUrlRoutes } from './modules/file-urls/endpoint.js';
 import { makeFileUrlHandler } from './modules/file-urls/handlers.js';
@@ -146,6 +150,16 @@ async function start(config: Config, logger: Logger): Promise<void> {
 		retryMs: config.homeserverOutboxRetryMs,
 		onNoticeQueued: () => relay.wake()
 	});
+	const firstMessageWorker = makeFirstMessageWorker({
+		database,
+		gateway,
+		allowlist,
+		publicUrl: config.publicUrl,
+		logger,
+		lookupIntervalMs: config.matrixAccountLookupMs,
+		stuckAfterMs,
+		onNoticeQueued: () => relay.wake()
+	});
 	const fileUrlPurge = makeFileUrlPurge({
 		database,
 		logger,
@@ -189,6 +203,7 @@ async function start(config: Config, logger: Logger): Promise<void> {
 			!sendQueueWorker.isStuck() &&
 			!chatRequestWorker.isStuck() &&
 			!directChatCheckWorker.isStuck() &&
+			!firstMessageWorker.isStuck() &&
 			!fileUrlPurge.isStuck(),
 		checkReadiness: makeReadinessCheck(
 			{
@@ -274,6 +289,7 @@ async function start(config: Config, logger: Logger): Promise<void> {
 		logger,
 		deleteEndedSubscriptions: deleteEnded
 	});
+	await endOffersTheAllowlistNoLongerNames({ database, allowlist, logger });
 	await app.listen({ host: config.httpHost, port: config.httpPort });
 	relay.start();
 	subscriptionManager.start();
@@ -282,6 +298,7 @@ async function start(config: Config, logger: Logger): Promise<void> {
 	sendQueueWorker.start();
 	chatRequestWorker.start();
 	directChatCheckWorker.start();
+	firstMessageWorker.start();
 	fileUrlPurge.start();
 	installShutdown({
 		service: 'bridge',
@@ -298,6 +315,7 @@ async function start(config: Config, logger: Logger): Promise<void> {
 			{ name: 'send queue', run: () => sendQueueWorker.stop() },
 			{ name: 'chat requests', run: () => chatRequestWorker.stop() },
 			{ name: 'bridge bot direct chat checks', run: () => directChatCheckWorker.stop() },
+			{ name: 'bridge bot first messages', run: () => firstMessageWorker.stop() },
 			{ name: 'file URL purge', run: () => fileUrlPurge.stop() },
 			{ name: 'http', run: async () => await app.close() },
 			...product.shutdownSteps,

@@ -294,6 +294,14 @@ export async function moveCatchUpCursorToNow(url: string, teamsUserId: string): 
 	});
 }
 
+// Takes the direct chat out of the bridge bot's records, as they were before it read each chat's
+// encryption (#271): an encrypted chat with no check that opens another for its user.
+export async function forgetBotDirectChat(url: string, roomId: string): Promise<void> {
+	await withConnection(url, async (sql) => {
+		await sql`delete from bot_direct_chats where room_id = ${roomId}`;
+	});
+}
+
 // Migrates the database as far as the build whose last migration bears the tag: the rows a test
 // then writes are those that build would have left for the next migrations.
 export async function migrateUpTo(url: string, lastTag: string): Promise<void> {

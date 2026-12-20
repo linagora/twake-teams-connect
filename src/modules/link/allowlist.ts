@@ -16,6 +16,8 @@ export interface AllowedUser {
 export interface Allowlist {
 	findUser(matrixUserId: string): AllowedUser | null;
 	findTenant(tenantId: string): Tenant | null;
+	// Every internal user the allowlist names, in the order of its entries.
+	listUsers(): readonly AllowedUser[];
 }
 
 export function makeAllowlist(tenants: Tenants, entries: readonly AllowlistEntry[]): Allowlist {
@@ -34,7 +36,8 @@ export function makeAllowlist(tenants: Tenants, entries: readonly AllowlistEntry
 	);
 	return {
 		findUser: (matrixUserId) => users.get(matrixUserId) ?? null,
-		findTenant: (tenantId) => declared.get(tenantId) ?? null
+		findTenant: (tenantId) => declared.get(tenantId) ?? null,
+		listUsers: () => [...users.values()]
 	};
 }
 

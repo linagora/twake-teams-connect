@@ -31,7 +31,7 @@ curl -X POST http://localhost:8090/_control/tenants/22222222-2222-2222-2222-2222
   -H 'content-type: application/json' -d '{"email": "alice@contoso.test", "type": "Guest"}'
 ```
 
-Send `link` to the bridge bot: it answers with one sign-in URL per tenant. Each opens the simulator's sign-in page with her address filled in; signing in there links the account, and the bot confirms the link in the direct chat. `status` shows her links, and `unlink` ends them.
+The bridge bot writes to her first: once her Matrix account exists, when the bridge starts or at its next hourly look, it sends one sign-in URL per tenant in her direct chat with it, or, if she has none, in one it invites her to. Accept the invite, or send `link` to the bot in a chat of your own: it answers with the same. Each URL opens the simulator's sign-in page with her address filled in; signing in there links the account, and the bot confirms the link in the direct chat. `status` shows her links, and `unlink` ends them.
 
 ## Deploy
 

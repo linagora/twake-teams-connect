@@ -28,16 +28,27 @@ export type LinkBreakReason = (typeof LINK_BREAK_REASONS)[number];
 export const PORTAL_ROOM_TOPIC =
 	'Relié à une discussion Microsoft Teams. Ce salon n’est pas chiffré de bout en bout : vos messages quittent Twake Chat pour Teams.';
 
+// A sign-in URL for each tenant a notice names, in the order it lists them.
+const signInUrlList = z.array(z.object({ tenant: z.string(), url: z.string() }));
+
+export type SignInUrls = z.infer<typeof signInUrlList>;
+
 const noticeSchema = z.discriminatedUnion('kind', [
 	z.object({ kind: z.literal('help') }),
 	// In the unencrypted direct chat the bridge bot opened for a user whose own was encrypted (#271).
 	z.object({ kind: z.literal('unencryptedDirectChat') }),
 	z.object({ kind: z.literal('unknownCommand') }),
 	z.object({ kind: z.literal('notOnAllowlist') }),
-	z.object({
-		kind: z.literal('signInUrls'),
-		urls: z.array(z.object({ tenant: z.string(), url: z.string() }))
-	}),
+	z.object({ kind: z.literal('signInUrls'), urls: signInUrlList }),
+	// The first message to an internal user the allowlist names, in their direct chat with the bridge
+	// bot: that they may link, what a link lets the bridge do in their name, and the sign-in offer of
+	// each tenant of their entry without a link (#37).
+	z.object({ kind: z.literal('firstSignInUrls'), urls: signInUrlList }),
+	// In the latest direct chat of a user the bridge bot offered sign-in URLs before, once the
+	// allowlist names for them a tenant it did not offer: one added to their entry, newly declared,
+	// or named again after the allowlist dropped it. The sign-in offer of each such tenant without a
+	// link, and of no other (#37).
+	z.object({ kind: z.literal('addedSignInUrls'), urls: signInUrlList }),
 	z.object({ kind: z.literal('allLinked') }),
 	z.object({
 		kind: z.literal('linkStatus'),
@@ -162,6 +173,10 @@ export function renderNotice(notice: Notice | ContentNotice): string {
 				'Pour lier vos comptes Teams, ouvrez l’adresse de chaque tenant et connectez-vous :',
 				...notice.urls.map(({ tenant, url }) => `• ${tenant} : ${url}`)
 			].join('\n');
+		case 'firstSignInUrls':
+			return renderFirstSignInUrls(notice.urls);
+		case 'addedSignInUrls':
+			return renderAddedSignInUrls(notice.urls);
 		case 'allLinked':
 			return 'Chacun de vos tenants a déjà une liaison active : envoyez status pour les voir.';
 		case 'linkStatus':
@@ -259,6 +274,30 @@ export function renderNotice(notice: Notice | ContentNotice): string {
 		case 'ghostInviteDeclined':
 			return 'Une personne de Microsoft Teams ne peut pas être invitée : pour lui écrire, envoyez ici chat <email>.';
 	}
+}
+
+// What a link lets the bridge do in the user's name, then each tenant's sign-in URL on a line of
+// its own, which stays valid until the tenant is linked.
+function renderFirstSignInUrls(urls: SignInUrls): string {
+	const several = urls.length > 1;
+	return [
+		'Bonjour, je suis le bot de la passerelle Teams, qui relie Twake Chat à vos comptes Teams. Vous êtes sur la liste d’autorisation de la passerelle : vous pouvez lier vos comptes. Une fois un compte lié, la passerelle agit dans Teams en votre nom : elle lit vos discussions Teams pour les afficher ici, y envoie vos messages et en ouvre de nouvelles quand vous le demandez. Vous pouvez mettre fin à une liaison à tout moment en m’envoyant unlink.',
+		several
+			? 'Pour lier vos comptes Teams, ouvrez l’adresse de chaque tenant et connectez-vous :'
+			: 'Pour lier votre compte Teams, ouvrez l’adresse du tenant et connectez-vous :',
+		...urls.map(({ tenant, url }) => `• ${tenant} : ${url}`),
+		`${several ? 'Ces adresses restent valables tant que le compte du tenant n’est pas lié' : 'Cette adresse reste valable tant que le compte n’est pas lié'}. Envoyez help pour voir les commandes.`
+	].join('\n');
+}
+
+// Why the user hears from the bot again, then the sign-in URL of each tenant added.
+function renderAddedSignInUrls(urls: SignInUrls): string {
+	return [
+		urls.length > 1
+			? 'Votre accès à la passerelle Teams a changé. Pour lier vos comptes Teams des tenants suivants, ouvrez l’adresse de connexion de chacun et connectez-vous :'
+			: 'Votre accès à la passerelle Teams a changé. Pour lier votre compte Teams du tenant suivant, ouvrez son adresse de connexion et connectez-vous :',
+		...urls.map(({ tenant, url }) => `• ${tenant} : ${url}`)
+	].join('\n');
 }
 
 // The links the allowlist no longer allows, by their tenants, in the order of their names: those

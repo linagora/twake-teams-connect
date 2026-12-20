@@ -1,5 +1,5 @@
 import { followRedirect, makeSubmissionUrl, readForm, visit, type Page } from './browser.js';
-import type { TimelineMessage } from './matrix-user.js';
+import type { Invite, TimelineMessage } from './matrix-user.js';
 import type { InternalUser, Stack } from './stack.js';
 import { waitForValue } from './wait.js';
 
@@ -71,17 +71,34 @@ export async function hideIssuedTokens(stack: LinkingBridge): Promise<void> {
 	for (const token of await stack.simulator.listIssuedTokens()) stack.logGuard.addCanary(token);
 }
 
-// Sends a message to the bridge bot and returns its answer: the bot's next message in the room.
+// What the bridge bot writes on its own to offer sign-in URLs, in a chat the user has with it, when
+// the bridge starts and the user has a tenant to link (#37): its first message, and its message of
+// the tenants added. No command asks for it, and none gets it as its answer.
+const SIGN_IN_OFFER =
+	/^(Bonjour, je suis le bot de la passerelle Teams|Votre accès à la passerelle Teams a changé)/;
+
+// The bridge bot's messages in the room, but for the offers it writes on its own.
+async function fetchBotAnswers(
+	stack: LinkingBridge,
+	user: InternalUser,
+	roomId: string
+): Promise<TimelineMessage[]> {
+	const messages = await user.matrix.fetchMessages(roomId, stack.botUserId);
+	return messages.filter(({ body }) => !SIGN_IN_OFFER.test(body ?? ''));
+}
+
+// Sends a message to the bridge bot and returns its answer: the bot's next message in the room, but
+// for the sign-in offers it may write there meanwhile, which a restart brings.
 export async function askBot(
 	stack: LinkingBridge,
 	user: InternalUser,
 	roomId: string,
 	text: string
 ): Promise<string> {
-	const before = (await user.matrix.fetchMessages(roomId, stack.botUserId)).length;
+	const before = (await fetchBotAnswers(stack, user, roomId)).length;
 	await user.matrix.sendText(roomId, text);
 	const answer = await waitForValue(
-		async () => (await user.matrix.fetchMessages(roomId, stack.botUserId))[before] ?? null,
+		async () => (await fetchBotAnswers(stack, user, roomId))[before] ?? null,
 		`the bridge bot's answer to ${text}`
 	);
 	return answer.body ?? '';
@@ -102,6 +119,31 @@ export async function waitForBotMessage(
 		},
 		`the bridge bot's message ${String(pattern)}`
 	);
+}
+
+// The direct chats the bridge bot opened with the user and invited them to, which they have not
+// joined: those of the user's own making, which the bot joined, are none of them.
+export async function fetchBotInvites(
+	stack: Pick<LinkingBridge, 'botUserId'>,
+	user: InternalUser
+): Promise<Invite[]> {
+	return (await user.matrix.fetchInvites()).filter(
+		({ inviter, isDirect }) => inviter === stack.botUserId && isDirect
+	);
+}
+
+// Joins the direct chat the bridge bot opens with the user on its own, once it invites them, and
+// returns it.
+export async function joinBotChat(
+	stack: Pick<LinkingBridge, 'botUserId'>,
+	user: InternalUser
+): Promise<string> {
+	const invite = await waitForValue(
+		async () => (await fetchBotInvites(stack, user))[0] ?? null,
+		"the bridge bot's invite to a direct chat"
+	);
+	await user.matrix.joinRoom(invite.roomId);
+	return invite.roomId;
 }
 
 // The bridge bot's message at a link's break, which carries a sign-in URL for its tenant.

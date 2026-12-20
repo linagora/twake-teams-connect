@@ -38,6 +38,7 @@ config:
   subscriptionRenewalSeconds: ''
   reconciliationSeconds: ''
   photoRereadSeconds: ''
+  matrixAccountLookupSeconds: ''
   workerStuckSeconds: ''
   teamsRetryAttempts: ''
   teamsRetrySeconds: ''
