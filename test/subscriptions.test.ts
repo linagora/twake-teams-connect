@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { askBot, hideIssuedTokens, waitForBotMessage } from './harness/linking.js';
 import { fetchMetric, fetchNotificationCount } from './harness/metrics.js';
+import { linkGuestWithSubscription } from './harness/portal-rooms.js';
 import { dumpDatabase } from './harness/postgres.js';
 import { useStack, type Stack } from './harness/stack.js';
 import {
@@ -135,8 +136,11 @@ describe('the subscription of each link', () => {
 	});
 
 	it('deletes the subscription at once when its link ends', async () => {
-		const { user, teamsUserId, roomId } = await linkPartnerGuest(stack(), 'erin');
-		await waitForSubscription(stack(), teamsUserId);
+		// After the link's first catch-up, which refreshes the link's access. The simulator takes each
+		// refresh token once, where Microsoft keeps a used one valid (docs/architecture.md): an
+		// unlink that read the token meanwhile deletes the subscription with one the catch-up used up,
+		// and leaves it to expire, as the bridge accepts of a subscription it cannot delete.
+		const { user, teamsUserId, roomId } = await linkGuestWithSubscription(stack(), 'erin');
 
 		expect(await askBot(stack(), user, roomId, 'unlink')).toBe(
 			`Liaison supprimée : ${stack().teams.partner.name}.`
