@@ -30,7 +30,19 @@ export default defineConfig({
 			use: { ...devices['Desktop Chrome'] },
 			testIgnore: takesScreenshots ? undefined : SCREENSHOTS
 		},
-		{ name: 'tablet', use: { ...devices['Galaxy Tab S4'] }, testIgnore: SCREENSHOTS },
-		{ name: 'phone', use: { ...devices['Galaxy S9+'] }, testIgnore: SCREENSHOTS }
+		// The journeys that change the bridge's allowlist, which the bridge applies by starting again,
+		// run on the desktop alone: the screens they open run on each.
+		{
+			name: 'tablet',
+			use: { ...devices['Galaxy Tab S4'] },
+			testIgnore: SCREENSHOTS,
+			grepInvert: /@writes/
+		},
+		{
+			name: 'phone',
+			use: { ...devices['Galaxy S9+'] },
+			testIgnore: SCREENSHOTS,
+			grepInvert: /@writes/
+		}
 	]
 });
