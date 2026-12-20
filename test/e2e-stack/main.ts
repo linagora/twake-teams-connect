@@ -32,7 +32,11 @@ const LOOPBACK = '127.0.0.1';
 
 // The people the SSO's page offers: a platform admin, someone the SSO vouches for who has no role,
 // and someone whose tokens the SSO cannot answer for.
-const PLATFORM_ADMIN: FakePerson = { email: 'ada.admin@linagora.example', name: 'Ada Admin' };
+const PLATFORM_ADMIN: FakePerson = {
+	email: 'ada.admin@linagora.example',
+	name: 'Ada Admin',
+	subject: 'subject-of-ada-admin'
+};
 const OUTSIDER: FakePerson = { email: 'olive.outsider@example.test', name: 'Olive Outsider' };
 const UNREACHABLE: FakePerson = {
 	email: 'uma.unreachable@example.test',

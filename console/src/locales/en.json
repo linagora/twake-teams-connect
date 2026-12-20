@@ -185,6 +185,72 @@
 			"platform": "The platform did not answer. Try again in a moment."
 		}
 	},
+	"trace": {
+		"navigation": "Trace",
+		"page": "Trace",
+		"title": "Trace",
+		"intro": "Every change made through the console or the platform's command line, newest first, with its author and how it ended.",
+		"refresh": "Refresh",
+		"loading": "Loading the trace…",
+		"empty": "No change is recorded yet.",
+		"emptyFor": "No change is recorded for this organization.",
+		"platformMessage": "The platform does not answer. Try again in a moment.",
+		"tableLabel": "The changes made to the platform",
+		"columns": {
+			"time": "Time",
+			"author": "Author",
+			"organization": "Organization",
+			"action": "Action",
+			"targets": "Targets",
+			"outcome": "Outcome"
+		},
+		"none": "None",
+		"filter": {
+			"label": "Organization",
+			"hint": "An organization's id, as the Organizations section shows it under its domain.",
+			"submit": "Filter",
+			"clear": "Show every organization",
+			"problem": "Enter an organization's id: lowercase letters, digits and hyphens, at most 40 characters.",
+			"by": "Show only the changes of %{organization}"
+		},
+		"older": {
+			"button": "Show older changes",
+			"loading": "Loading older changes…",
+			"end": "That is the oldest change recorded.",
+			"failed": "The older changes could not be read. Try again.",
+			"shown": "Changes shown: %{count}"
+		},
+		"author": {
+			"commandLine": "Command line"
+		},
+		"action": {
+			"bridgeCreate": "Bridge creation",
+			"bridgeDelete": "Bridge deletion",
+			"tenantsSet": "Tenants change",
+			"allowlistSet": "Allowlist change",
+			"connectionUse": "Connection URL used"
+		},
+		"target": {
+			"bridge": "Bridge",
+			"tenant": "Tenant",
+			"matrixUser": "Matrix account",
+			"line": "%{kind}: %{change}"
+		},
+		"change": {
+			"added": "added",
+			"changed": "changed",
+			"removed": "removed"
+		},
+		"outcome": {
+			"done": "Done",
+			"invalid": "Refused: invalid",
+			"notFound": "Refused: not found",
+			"notRunning": "Refused: bridge not running",
+			"exists": "Refused: already exists",
+			"failed": "Failed",
+			"other": "Outcome: %{outcome}"
+		}
+	},
 	"noRole": {
 		"title": "This console is for the organizations' admins",
 		"message": "The account %{email} administers no organization, and is no platform admin. If you administer an organization of Twake Workplace, ask LINAGORA to look at your account.",

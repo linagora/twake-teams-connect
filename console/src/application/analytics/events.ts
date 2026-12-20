@@ -8,6 +8,7 @@ export type ViewName =
 	| 'organizations'
 	| 'organization'
 	| 'organization_forbidden'
+	| 'trace'
 	| 'no_role'
 	| 'not_found'
 	| 'unavailable'
@@ -39,4 +40,10 @@ export type AnalyticsEvent =
 	| { readonly name: 'bridge_creation_succeeded' }
 	| { readonly name: 'bridge_creation_failed'; readonly code: CreationFailureCode }
 	| { readonly name: 'organization_opened'; readonly input: InputKind }
-	| { readonly name: 'home_opened'; readonly input: InputKind };
+	| { readonly name: 'home_opened'; readonly input: InputKind }
+	| { readonly name: 'trace_refreshed'; readonly input: InputKind }
+	| { readonly name: 'trace_filter_applied'; readonly input: InputKind }
+	| { readonly name: 'trace_filter_cleared'; readonly input: InputKind }
+	| { readonly name: 'trace_older_requested'; readonly input: InputKind }
+	| { readonly name: 'trace_older_succeeded' }
+	| { readonly name: 'trace_older_failed'; readonly code: FailureCode };

@@ -4,6 +4,7 @@ import { addAuthorization } from '@linagora/twake-oidc';
 
 import { ConsoleApiError, type ConsoleApi } from '@/application/ports/console-api';
 import { readBridgeCreation, readOrganizations } from '@/adapters/http/organizations';
+import { makeTraceSearchParams, readTracePage } from '@/adapters/http/trace';
 import {
 	ADMINS_WITHOUT_LIST,
 	type AdminRole,
@@ -213,6 +214,16 @@ export function makeConsoleApi(apiUrl: string): ConsoleApi {
 			const creation = readBridgeCreation(answer.status, body);
 			if (creation === null) throw new ConsoleApiError(answer.status);
 			return creation;
+		},
+		fetchTrace: async (query) => {
+			try {
+				const searchParams = makeTraceSearchParams(query);
+				const page = readTracePage(await http.get('trace', { searchParams }).json());
+				if (page === null) throw new ConsoleApiError(null);
+				return page;
+			} catch (error: unknown) {
+				throw toApiError(error);
+			}
 		}
 	};
 }
