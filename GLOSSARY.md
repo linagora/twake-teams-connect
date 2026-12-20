@@ -157,6 +157,10 @@ _Avoid_: sponsor admin, customer admin, tenant admin
 The platform's web application, where the platform admin creates a sponsor's bridge, and where an organization admin connects the organization's tenants and keeps its allowlist. French: console.
 _Avoid_: dashboard, admin panel, back office
 
+**Trace**:
+The platform's record of each change made through its admin API or its console: its time, its author, its organization, its action, its targets by id and its outcome, with the step and the reason of a failure, and with no message's content, token or URL. A platform admin reads it, newest first. French: trace.
+_Avoid_: audit log, journal, history
+
 **Tenant connection**:
 The act by which a tenant admin, through a connection URL an organization admin gives them, consents to the LINAGORA app and signs in once, so that the platform knows the tenant, its name and its domains, as the home tenant or a partner tenant of the organization's bridge. French: connexion d'un tenant.
 _Avoid_: tenant onboarding, tenant registration

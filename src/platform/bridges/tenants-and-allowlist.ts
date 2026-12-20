@@ -36,12 +36,24 @@ export interface ChangeIssue {
 	readonly message: string;
 }
 
+// The steps of a change, as a failure names the one it stopped at.
+export type ChangeStep = 'restart';
+
+// A change made, and a change that failed, tell the bridge as it was before them too: the trace
+// says what they changed from the two, which a read of the bridge outside its work could not
+// give exactly.
 export type ChangeResult =
-	| { readonly kind: 'changed'; readonly bridge: BridgeRow }
+	| { readonly kind: 'changed'; readonly bridge: BridgeRow; readonly before: BridgeRow }
 	| { readonly kind: 'not found' }
 	| { readonly kind: 'not running'; readonly bridge: BridgeRow }
 	| { readonly kind: 'invalid'; readonly issues: readonly ChangeIssue[] }
-	| { readonly kind: 'failed'; readonly bridge: BridgeRow; readonly reason: string };
+	| {
+			readonly kind: 'failed';
+			readonly bridge: BridgeRow;
+			readonly before: BridgeRow;
+			readonly step: ChangeStep;
+			readonly reason: string;
+	  };
 
 type CheckedChange =
 	| {
@@ -75,7 +87,7 @@ export function changeTenantsOrAllowlist(
 			isDeepStrictEqual(checked.tenants, current.tenants) &&
 			isDeepStrictEqual(checked.allowlist, current.allowlist);
 		if (isUnchanged && deps.processes.find(bridge.id)?.isRunning() === true) {
-			return { kind: 'changed', bridge };
+			return { kind: 'changed', bridge, before: bridge };
 		}
 		const ids = { bridge: bridge.id, organization: bridge.organizationId, change: change.kind };
 		let prerequisites: BridgeStartPrerequisites;
@@ -83,17 +95,23 @@ export function changeTenantsOrAllowlist(
 			prerequisites = await ensureBridgeStartPrerequisites(deps, bridge);
 		} catch (error: unknown) {
 			deps.logger.warn({ ...ids, error: summarizeError(error) }, 'bridge change failed');
-			return { kind: 'failed', bridge, reason: describeFailure(error) };
+			return {
+				kind: 'failed',
+				bridge,
+				before: bridge,
+				step: 'restart',
+				reason: describeFailure(error)
+			};
 		}
 		const saved = await saveTenantsAndAllowlist(deps.database, bridge.id, checked);
 		if (saved === null) return { kind: 'not running', bridge };
 		const reason = await restart(deps, saved, prerequisites);
 		if (reason !== null) {
 			deps.logger.warn({ ...ids, reason }, 'bridge restart failed');
-			return { kind: 'failed', bridge: saved, reason };
+			return { kind: 'failed', bridge: saved, before: bridge, step: 'restart', reason };
 		}
 		deps.logger.info(ids, 'bridge restarted with its new settings');
-		return { kind: 'changed', bridge: saved };
+		return { kind: 'changed', bridge: saved, before: bridge };
 	});
 }
 

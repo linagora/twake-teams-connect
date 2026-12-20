@@ -1,5 +1,8 @@
 import { sql } from 'drizzle-orm';
 import {
+	bigint,
+	check,
+	index,
 	jsonb,
 	pgSchema,
 	primaryKey,
@@ -44,6 +47,70 @@ export const bridges = platform.table(
 		uniqueIndex('bridges_one_per_organization')
 			.on(table.organizationId)
 			.where(sql`state <> 'deleted'`)
+	]
+);
+
+// Who made a change: the command line, which holds the admin token, or a person the console
+// signed in through Twake's single sign-on, by the SSO's subject and the address it gave.
+export const TRACE_AUTHOR_KINDS = ['command-line', 'person'] as const;
+export type TraceAuthorKind = (typeof TRACE_AUTHOR_KINDS)[number];
+
+// How a change ended, in the admin API's own words: `done`, one of the refusals it answers with
+// (`invalid`, `not found`, `not running`, `exists`), or `failed` at a step.
+export const TRACE_OUTCOMES = [
+	'done',
+	'invalid',
+	'not found',
+	'not running',
+	'exists',
+	'failed'
+] as const;
+export type TraceOutcome = (typeof TRACE_OUTCOMES)[number];
+
+export const TRACE_TARGET_KINDS = ['bridge', 'tenant', 'matrix-user'] as const;
+export type TraceTargetKind = (typeof TRACE_TARGET_KINDS)[number];
+
+export const TRACE_TARGET_CHANGES = ['added', 'changed', 'removed'] as const;
+export type TraceTargetChange = (typeof TRACE_TARGET_CHANGES)[number];
+
+// What a change touched, by id alone: a bridge's, a tenant's or a Matrix user's, and what the
+// change did to it, if it did.
+export interface TraceTarget {
+	readonly kind: TraceTargetKind;
+	readonly id: string;
+	readonly change: TraceTargetChange | null;
+}
+
+// The trace of the platform: one record for each change made through its admin API or its console,
+// written once the change ended. It holds ids, never a message's content, a token or a URL, and it
+// stays when the bridge it names is deleted. A record's id grows with the order they were written
+// in, which is the order of the trace.
+export const trace = platform.table(
+	'trace',
+	{
+		id: bigint('id', { mode: 'number' }).primaryKey().generatedAlwaysAsIdentity(),
+		at: timestamp('at', { withTimezone: true }).notNull().defaultNow(),
+		authorKind: text('author_kind', { enum: TRACE_AUTHOR_KINDS }).notNull(),
+		// A person's subject and address at the SSO, which a change by the command line has none of.
+		authorSubject: text('author_subject'),
+		authorEmail: text('author_email'),
+		// The organization the change is about, unknown for a change that names no bridge of the platform.
+		organizationId: text('organization_id'),
+		// A change's name, such as `allowlist.set`: the platform's code lists them, and a new change
+		// needs no migration.
+		action: text('action').notNull(),
+		targets: jsonb('targets').$type<readonly TraceTarget[]>().notNull(),
+		outcome: text('outcome', { enum: TRACE_OUTCOMES }).notNull(),
+		// For a change that failed: the step it stopped at, and why, as the admin API answers them.
+		step: text('step'),
+		reason: text('reason')
+	},
+	(table) => [
+		index('trace_by_organization').on(table.organizationId, table.id),
+		check(
+			'trace_person_has_subject_and_email',
+			sql`${table.authorKind} <> 'person' or (${table.authorSubject} is not null and ${table.authorEmail} is not null)`
+		)
 	]
 );
 

@@ -1,0 +1,227 @@
+import { createBridge, type BridgeRunnerDeps, type CreationResult } from '../bridges/creation.js';
+import { deleteBridge, type DeletionResult } from '../bridges/deletion.js';
+import { findBridge, isBridgeId, type BridgeRequest } from '../bridges/store.js';
+import {
+	changeTenantsOrAllowlist,
+	type ChangeResult,
+	type TenantsOrAllowlist
+} from '../bridges/tenants-and-allowlist.js';
+import type { TraceOutcome, TraceTarget } from '../schema.js';
+import { recordChange, recordDescribedChange, type TraceDeps } from './recording.js';
+import type { NewTraceRecord, TraceAction, TraceAuthor } from './store.js';
+import { computeChangeTargets, computeCreationTargets } from './targets.js';
+
+// The admin API's changes, and the console's, each made as an author and recorded once it ended:
+// a route calls one of them and answers with its result, as it would the change's own.
+
+const CREATION: TraceAction = 'bridge.create';
+const DELETION: TraceAction = 'bridge.delete';
+
+export function createBridgeAs(
+	deps: BridgeRunnerDeps,
+	author: TraceAuthor,
+	request: BridgeRequest
+): Promise<CreationResult> {
+	return runTraced(deps, author, {
+		action: CREATION,
+		run: () => createBridge(deps, request),
+		describe: describeCreation,
+		describeCrash: () => ({
+			action: CREATION,
+			organizationId: request.organizationId,
+			targets: [],
+			outcome: 'failed'
+		})
+	});
+}
+
+// A creation the admin API refused before it ran, for a request that is not one: its organization
+// is known only if what names it is an organization's id.
+export function recordInvalidCreation(
+	deps: TraceDeps,
+	author: TraceAuthor,
+	organizationId: string | null
+): Promise<void> {
+	return recordChange(deps, author, {
+		action: CREATION,
+		organizationId,
+		targets: [],
+		outcome: 'invalid'
+	});
+}
+
+export function changeTenantsOrAllowlistAs(
+	deps: BridgeRunnerDeps,
+	author: TraceAuthor,
+	bridgeId: string,
+	change: TenantsOrAllowlist
+): Promise<ChangeResult> {
+	const action = change.kind === 'tenants' ? 'tenants.set' : 'allowlist.set';
+	return runTraced(deps, author, {
+		action,
+		run: () => changeTenantsOrAllowlist(deps, bridgeId, change),
+		describe: (result) => describeChange(deps, action, bridgeId, result),
+		describeCrash: async () =>
+			describeUntouched(action, bridgeId, await findOrganizationId(deps, bridgeId), 'failed')
+	});
+}
+
+export function deleteBridgeAs(
+	deps: BridgeRunnerDeps,
+	author: TraceAuthor,
+	bridgeId: string
+): Promise<DeletionResult> {
+	return runTraced(deps, author, {
+		action: DELETION,
+		run: () => deleteBridge(deps, bridgeId),
+		describe: (result) => describeDeletion(bridgeId, result),
+		describeCrash: async () =>
+			describeUntouched(DELETION, bridgeId, await findOrganizationId(deps, bridgeId), 'failed')
+	});
+}
+
+interface TracedChange<Result extends { readonly kind: string }> {
+	readonly action: TraceAction;
+	readonly run: () => Promise<Result>;
+	// What the record says of what the change answered, or of a failure nobody expected.
+	readonly describe: (result: Result) => Promise<NewTraceRecord> | NewTraceRecord;
+	readonly describeCrash: () => Promise<NewTraceRecord> | NewTraceRecord;
+}
+
+// A failure nobody expected is recorded and thrown again, for the route's handler to answer as it
+// answers any: the record never changes what the caller learns.
+async function runTraced<Result extends { readonly kind: string }>(
+	deps: TraceDeps,
+	author: TraceAuthor,
+	change: TracedChange<Result>
+): Promise<Result> {
+	let result: Result;
+	try {
+		result = await change.run();
+	} catch (error: unknown) {
+		await recordDescribedChange(deps, author, change.action, change.describeCrash);
+		throw error;
+	}
+	await recordDescribedChange(deps, author, change.action, () => change.describe(result));
+	return result;
+}
+
+function describeCreation(result: CreationResult): NewTraceRecord {
+	const organizationId = result.bridge.organizationId;
+	switch (result.kind) {
+		case 'created':
+			return {
+				action: CREATION,
+				organizationId,
+				targets: computeCreationTargets(result.bridge),
+				outcome: 'done'
+			};
+		case 'exists':
+			return describeUntouched(CREATION, result.bridge.id, organizationId, 'exists');
+		case 'failed':
+			return {
+				action: CREATION,
+				organizationId,
+				targets: computeCreationTargets(result.bridge),
+				outcome: 'failed',
+				step: result.step,
+				reason: result.reason
+			};
+	}
+}
+
+// Reads the organization of a bridge that a refused change names, which its result does not carry.
+async function describeChange(
+	deps: TraceDeps,
+	action: TraceAction,
+	bridgeId: string,
+	result: ChangeResult
+): Promise<NewTraceRecord> {
+	switch (result.kind) {
+		case 'changed':
+			return {
+				action,
+				organizationId: result.bridge.organizationId,
+				targets: computeChangeTargets(result.bridge.id, result.before, result.bridge),
+				outcome: 'done'
+			};
+		case 'failed':
+			return {
+				action,
+				organizationId: result.bridge.organizationId,
+				targets: computeChangeTargets(result.bridge.id, result.before, result.bridge),
+				outcome: 'failed',
+				step: result.step,
+				reason: result.reason
+			};
+		case 'not running':
+			return describeUntouched(
+				action,
+				result.bridge.id,
+				result.bridge.organizationId,
+				'not running'
+			);
+		case 'not found':
+		case 'invalid':
+			return describeUntouched(
+				action,
+				bridgeId,
+				await findOrganizationId(deps, bridgeId),
+				result.kind
+			);
+	}
+}
+
+function describeDeletion(bridgeId: string, result: DeletionResult): NewTraceRecord {
+	switch (result.kind) {
+		case 'deleted':
+			return {
+				action: DELETION,
+				organizationId: result.bridge.organizationId,
+				targets: [
+					{ kind: 'bridge', id: result.bridge.id, change: result.removed ? 'removed' : null }
+				],
+				outcome: 'done'
+			};
+		case 'failed':
+			// The deletion began: the bridge is `deleting`, with an empty allowlist.
+			return {
+				action: DELETION,
+				organizationId: result.bridge.organizationId,
+				targets: [{ kind: 'bridge', id: result.bridge.id, change: 'changed' }],
+				outcome: 'failed',
+				step: result.step,
+				reason: result.reason
+			};
+		case 'not found':
+			return describeUntouched(DELETION, bridgeId, null, 'not found');
+	}
+}
+
+// What a record says of a change that touched nothing of the bridge it names, which it refused or
+// which failed unexpectedly.
+function describeUntouched(
+	action: TraceAction,
+	bridgeId: string,
+	organizationId: string | null,
+	outcome: TraceOutcome
+): NewTraceRecord {
+	return { action, organizationId, targets: computeBridgeTargets(bridgeId), outcome };
+}
+
+// The bridge a request names, if what it names it by is a bridge's id. The trace holds ids, and a
+// URL says whatever its sender typed.
+function computeBridgeTargets(bridgeId: string): TraceTarget[] {
+	return isBridgeId(bridgeId) ? [{ kind: 'bridge', id: bridgeId, change: null }] : [];
+}
+
+// The organization of the bridge a request names, or null for what is no bridge's id, or when the
+// database does not say: a record that cannot say it is still a record.
+async function findOrganizationId(deps: TraceDeps, bridgeId: string): Promise<string | null> {
+	if (!isBridgeId(bridgeId)) return null;
+	try {
+		return (await findBridge(deps.database, bridgeId))?.organizationId ?? null;
+	} catch {
+		return null;
+	}
+}
