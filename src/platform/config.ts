@@ -25,6 +25,16 @@ export const kubernetesName = z
 	.regex(/^[a-z0-9]([-a-z0-9]*[a-z0-9])?$/, 'Not a Kubernetes name')
 	.max(63);
 
+// An organization's id names its values Secret, `twake-chat-values-<orgId>`, which Kubernetes
+// keeps under 64 characters.
+export const organizationId = kubernetesName.max(40);
+
+// The name of an organization's homeserver, as its users' Matrix ids carry it.
+export const serverName = z
+	.string()
+	.regex(/^[a-z0-9-]+(\.[a-z0-9-]+)*(:\d+)?$/i, 'Not a server name')
+	.max(255);
+
 // The command that runs a bridge, the image's own by default, from the platform's working directory.
 const DEFAULT_BRIDGE_COMMAND = ['node', '--import', './dist/instrument.js', 'dist/main.js'];
 
