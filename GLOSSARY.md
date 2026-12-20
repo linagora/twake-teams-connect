@@ -153,6 +153,14 @@ _Avoid_: operator, ops, superadmin
 The administrator of a sponsor's Twake Workplace organization, who keeps its bridge's allowlist and tenants on the platform, as a bridge admin does for a bridge outside it. French: administrateur de l'organisation.
 _Avoid_: sponsor admin, customer admin, tenant admin
 
+**Console**:
+The platform's web application, where the platform admin creates a sponsor's bridge and names its organization admins, and where an organization admin connects the organization's tenants and keeps its allowlist. French: console.
+_Avoid_: dashboard, admin panel, back office
+
+**Tenant connection**:
+The act by which a tenant admin, through a link an organization admin gives them, consents to the LINAGORA app and signs in once, so that the platform knows the tenant, its name and its domains, as the home tenant or a partner tenant of the organization's bridge. French: connexion d'un tenant.
+_Avoid_: tenant onboarding, tenant registration
+
 **Billed internal user**:
 An internal user who had a link, broken or not, on at least one day of a month, and for whom the platform bills the sponsor that month. French: collaborateur facturé.
 _Avoid_: seat, active user, licence
