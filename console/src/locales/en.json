@@ -366,6 +366,192 @@
 			"platform": "The platform does not answer. Refresh the page to see whether the change was made, or try again in a moment."
 		}
 	},
+	"tenants": {
+		"navigation": "Tenants",
+		"page": "Tenants of %{name}",
+		"title": "Tenants",
+		"intro": "The Microsoft 365 tenants that the organization's bridge holds: its home tenant, where its people have their licensed Teams accounts, and the partner tenants of the partners they chat with. Connect a tenant by giving its tenant admin a connection URL.",
+		"refresh": "Refresh",
+		"platform": "The platform did not answer. Try again in a moment.",
+		"platformChange": "The platform did not answer in time. The change may still be under way: this page reads it again in a moment.",
+		"feedbackLabel": "What the last change did",
+		"status": {
+			"label": "Bridge",
+			"none": {
+				"label": "No bridge",
+				"description": "This organization has no bridge yet. LINAGORA creates it, and its tenants can be connected here once it exists."
+			},
+			"creating": {
+				"label": "Creating",
+				"description": "The platform is creating the bridge. Tenants can be connected once it is made."
+			},
+			"creationFailed": {
+				"label": "Creation stopped",
+				"description": "The creation of the bridge stopped at: %{step}. Tell LINAGORA."
+			},
+			"waiting": {
+				"label": "Waiting for its home tenant",
+				"description": "The bridge starts once the organization's home tenant is connected. Ask for its connection URL below, and send it to the tenant admin of your Microsoft 365 tenant."
+			},
+			"starting": {
+				"label": "Starting",
+				"description": "The home tenant is connected. The platform registers the bridge with the organization's homeserver and starts it, which takes a few minutes: this page follows it."
+			},
+			"startFailed": {
+				"label": "Start failed",
+				"description": "The home tenant is connected, but the bridge did not start: it stopped at: %{step}. Tell LINAGORA."
+			},
+			"running": {
+				"label": "Running",
+				"description": "The bridge runs. The people on the allowlist can link their Teams accounts in the tenants below."
+			},
+			"failing": {
+				"label": "Failing",
+				"description": "The bridge keeps stopping. LINAGORA looks into it."
+			},
+			"deleting": {
+				"label": "Being deleted",
+				"description": "The platform is deleting the bridge and ending its links."
+			},
+			"unknown": {
+				"label": "State: %{state}",
+				"description": "The bridge is in a state that this console does not know."
+			}
+		},
+		"connected": {
+			"title": "Connected tenants",
+			"description": "The tenants whose tenant admin consented, with the name and the email domains Microsoft gave. Correct them by hand where they are wrong.",
+			"locked": "A correction or a disconnection waits for the bridge to start, which takes a few minutes: it is offered again once the bridge has started.",
+			"correct": "Correct",
+			"correctFor": "Correct %{name}",
+			"disconnect": "Disconnect",
+			"disconnectFor": "Disconnect %{name}"
+		},
+		"todo": {
+			"summary": "What is left to do in this tenant",
+			"intro": "The tenant admin does these steps in their own Microsoft tenant: nothing here writes in it. Until assignment is required, Microsoft lets every account of the tenant sign in to the app.",
+			"requireAssignment": "Require assignment: in the Microsoft Entra admin center, under Enterprise applications, open Twake Teams Connect, then Properties, set “Assignment required?” to Yes and save. Users and other applications must then be assigned to the app before they can use it.",
+			"assign": "Assign the accounts concerned, and only them: under Users and groups, Add user/group, pick each account, then Assign.",
+			"invite": "Invite the guest accounts: under Users, New user, Invite external user, with the email address the organization gives for each person. Each person receives an invitation by email, which they redeem.",
+			"team": "Add the guest accounts to a team in Microsoft Teams: a guest must be in at least one team before Teams works for them, which can take up to 12 hours.",
+			"assignGuests": "Assign the guest accounts to the app: under Users and groups, Add user/group, pick each guest account, then Assign.",
+			"script": "For a partner tenant, one script does all of this in one command, the guest accounts included: setup-partner-tenant.ps1, which LINAGORA gives. Its -AppId is %{appId}."
+		},
+		"connect": {
+			"title": "Connect a tenant",
+			"description": "Ask for a connection URL and send it to the tenant admin of the tenant to connect, by mail or chat. They consent to the LINAGORA app on Microsoft's page and sign in once: no Twake account is needed.",
+			"askHome": "Ask for a URL for the home tenant",
+			"askPartner": "Ask for a URL for a partner tenant",
+			"homeConnected": "The organization's home tenant is connected: a bridge has one.",
+			"unavailable": "A connection URL can be asked for once the bridge is made, and not while it is being deleted.",
+			"progress": "Asking the platform for a connection URL…",
+			"givenTitleHome": "Connection URL for the home tenant",
+			"givenTitlePartner": "Connection URL for a partner tenant",
+			"urlLabel": "Connection URL",
+			"copy": "Copy the URL",
+			"copied": "The URL is copied.",
+			"copyFailed": "The URL could not be copied: select it and copy it by hand.",
+			"expires": "It is valid until %{date} and works once.",
+			"shownOnce": "This page shows it this one time: the platform keeps no copy of it. If you lose it, revoke it below and ask another.",
+			"hide": "Hide the URL",
+			"refused": {
+				"invalid": "The platform did not take the request. Reload the page and try again.",
+				"notFound": "This organization has no bridge yet.",
+				"notRunning": "The bridge is being created or deleted: a tenant can be connected once it runs or waits for its home tenant.",
+				"homeTenantExists": "The organization has a home tenant already: a bridge has one."
+			}
+		},
+		"pending": {
+			"title": "Connection URLs not used yet",
+			"description": "Each works once, until it expires. A URL that a tenant admin used is gone from this list: its tenant is connected.",
+			"tableLabel": "The connection URLs not used yet",
+			"statusLabel": "What the last revocation did",
+			"empty": "No connection URL is waiting for a tenant admin.",
+			"columns": {
+				"role": "For",
+				"asked": "Asked",
+				"expires": "Expires",
+				"attempt": "Last attempt",
+				"action": "Action"
+			},
+			"noAttempt": "Not opened yet",
+			"revoke": "Revoke",
+			"revokeFor": "Revoke the connection URL (%{role}, asked on %{date})",
+			"revoked": "The connection URL was revoked: it works no more.",
+			"refused": {
+				"notFound": "This connection URL no longer exists: it may have been used or revoked meanwhile.",
+				"used": "A tenant admin used this connection URL meanwhile: its tenant is connected.",
+				"expired": "This connection URL expired meanwhile.",
+				"revoked": "This connection URL was revoked already."
+			},
+			"failure": {
+				"other": "The last attempt failed for a reason that this console does not word yet.",
+				"unknown": "The platform does not know the URL.",
+				"used": "The URL was already used.",
+				"expired": "The URL expired.",
+				"revoked": "The URL was revoked.",
+				"stepExpired": "A step of the connection expired or was already used. The tenant admin opens the connection URL again to start over.",
+				"bridgeUnavailable": "The bridge could not take a tenant at that moment, as while it starts or restarts. The tenant admin opens the URL again in a few minutes.",
+				"homeTenantExists": "The organization has a home tenant already, so that this URL cannot connect another.",
+				"consentRefused": "The tenant admin did not give the consent. They open the URL again and consent with an administrator account of their tenant.",
+				"signInRefused": "The sign-in of the tenant admin did not complete. They open the URL again to start over.",
+				"otherTenant": "The account that signed in is not of the tenant that consented. They open the URL again, with the same administrator account.",
+				"unusableOrganization": "Microsoft gave no name or domain that the bridge can take for this tenant. Tell LINAGORA.",
+				"alreadyConnected": "This tenant is connected to the organization already: nothing changed.",
+				"nameTaken": "Another tenant of the organization has this tenant's name. Correct the name of the other one above, then the tenant admin opens the URL again.",
+				"credentialsRejected": "Microsoft refused the platform's own credentials: Tell LINAGORA. The tenant admin opens the URL again once it is mended.",
+				"microsoftUnavailable": "Microsoft did not answer as expected, or in time. The tenant admin opens the URL again in a few minutes.",
+				"notConnected": "The bridge could not take the tenant. The tenant admin opens the URL again in a few minutes, or tell LINAGORA."
+			}
+		},
+		"correct": {
+			"title": "Correct the tenant",
+			"intro": "The platform read the name and the email domains from Microsoft when the tenant connected. Correct them by hand where they are wrong: the tenant admin does not consent again. A Teams colleague's address is matched against these domains.",
+			"name": "Name",
+			"nameHint": "The name that the allowlist gives the tenant. Two tenants cannot have the same name.",
+			"domains": "Email domains",
+			"domainsHint": "One domain on each line, such as contoso.com.",
+			"problem": {
+				"empty": "Enter a name.",
+				"none": "Enter at least one domain, such as contoso.com.",
+				"notADomain": "Enter domains such as contoso.com, one on each line.",
+				"taken": "Another tenant of the organization has this name."
+			},
+			"submit": "Save",
+			"cancel": "Cancel",
+			"progress": "Saving the correction…",
+			"unchanged": "Nothing changed: correct the name or the domains first.",
+			"refused": {
+				"notFound": "This tenant is no longer one of the bridge's tenants.",
+				"notRunning": "The bridge is being created or deleted: its tenants cannot change now.",
+				"invalid": "The platform did not take the values. Check them and try again."
+			},
+			"failed": "The correction was not made: the platform stopped at: %{step}. Nothing changed.",
+			"done": "%{name} was corrected. %{progress}"
+		},
+		"disconnect": {
+			"titlePartner": "Disconnect the partner tenant?",
+			"titleHome": "Disconnect the home tenant?",
+			"warningPartner": "The tenant leaves the bridge. The links made in it end: the bridge bot tells the people concerned, and they no longer chat from Twake Chat with the Teams accounts of this tenant. An allowlist entry that names this tenant alone is removed. To connect it again, ask a new connection URL.",
+			"warningHome": "Every link of the organization ends, whatever the tenant it is made in: the bridge bot tells the people concerned. The bridge stops and waits until a home tenant is connected again. The partner tenants stay connected. To start again, ask a new connection URL for the home tenant.",
+			"confirm": "Disconnect",
+			"cancel": "Cancel",
+			"progress": "Disconnecting the tenant…",
+			"progressHome": "Ending the links, then disconnecting the tenant: this can take a minute…",
+			"refused": {
+				"notFound": "This tenant is no longer one of the bridge's tenants.",
+				"notRunning": "The bridge is being created or deleted: its tenants cannot change now."
+			},
+			"failed": "The tenant was not disconnected: the platform stopped at: %{step}. Nothing changed.",
+			"donePartner": "%{name} was disconnected. The links made in it end, and the bridge bot tells the people concerned. %{progress}",
+			"doneHome": "%{name} was disconnected. Every link ends, and the bridge bot tells the people concerned. %{progress}"
+		},
+		"progress": {
+			"starting": "The bridge starts with the tenants, which takes a few minutes.",
+			"restarting": "The bridge restarts with the change, which takes a few seconds.",
+			"waiting": "The bridge now waits for its home tenant."
+		}
+	},
 	"noRole": {
 		"title": "This console is for the organizations' admins",
 		"message": "The account %{email} administers no organization, and is no platform admin. If you administer an organization of Twake Workplace, ask LINAGORA to look at your account.",
