@@ -1593,3 +1593,31 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: agent (autonomous run of Lot 7, ticket #278, which the maintainer added to the run on 2026-12-19), after the review of its change
 - Why: the control plane deploys a forced update, then checks the organization's releases for up to ten minutes, and rolls the chart back when the check fails. On the development platform on 2026-12-19, a bridge was ready before that check, which a component of the organization failed, and the rollback dropped its registrations while the platform showed it running; a creation asked while the control plane checked a deletion's update met its 409. The same day, the control plane's retry route ran the whole deployment again and, when it failed, uninstalled the organization's Twake Chat and dropped its databases.
 - Scope: Lot 7, #278.
+
+## 2026-12-20, [Product] A console for the platform admin and the organization admins, whose first slice comes before the pilot
+
+- Decision: the platform gets a web console with two roles, each within its scope: the platform admin for every organization, the organization admin for their own. Its first slice comes before the pilot of 2027-01-04, which keeps its date. In it, the platform admin creates an organization's bridge by picking the organization among those the chat control plane deploys, the console finding the server name, the homeserver's address in the cluster and the Twake Chat address, and names the organization's admins. The organization admin connects the organization's tenants, home or partners, and disconnects them, which ends the links made in them, keeps a nominal allowlist picked from the organization's directory, and sees, for each person and each tenant, whether their link is made, broken or never made. A person added to the allowlist gets a first message from the bridge bot with their sign-in URLs (#37). The statements, a bridge's deletion and a detailed state come after the pilot. The platform stays on the development platform until the first slice is done: staging (#248) and production (#249) wait.
+- Decided by: the maintainer, in a framing session with the agent on 2026-12-20, as the agent recommended
+- Why: on 2026-12-20 the platform ran a sponsor's bridge end to end on the development platform, but only through its command line, which needs a terminal in the platform's pod and hand-written JSON files, and spec #234 had left the web console out. An organization admin cannot connect tenants or keep an allowlist that way, and a nominal allowlist bounds both the bill and who reaches Teams chats, which a sponsor will want to keep in hand during the pilot.
+- Scope: the console, after Lot 7.
+
+## 2026-12-20, [Architecture] The console is the platform's own, served under its public address
+
+- Decision: one console for both roles, whose screens follow the signed-in person's role, served by the platform under its public address at `/console`, modelled on Twake Pro, Twake Workplace's admin app, and built to Twake's front-end standard (the twake-react-app guidelines), in French and English for the pilot, the other languages after. Its API takes only sessions opened through Twake's single sign-on; the platform's admin API stays on its internal listener, for the command line. See ADR 0011.
+- Decided by: the maintainer, in a framing session with the agent on 2026-12-20: "console autonome inspirée de la console twake pro", over the agent's recommendation of a console served by the platform, which it refines, and over a section of Twake Pro
+- Why: Twake Pro has no extension point, and a section there would wait for the Twake team's work in its repositories, which the pilot's date cannot; one host and one certificate per environment serve the organization admins, who are outside LINAGORA.
+- Scope: the console.
+
+## 2026-12-20, [Security] Who signs in to the console, and the trace of what they change
+
+- Decision: the platform admins sign in through Twake's single sign-on with their LINAGORA accounts, which a setting of the platform lists. For the pilot, the platform admin names each organization's admins by their Twake accounts; the console reads that role from Twake Workplace once Twake Workplace can tell it. Each change made in the console is recorded, who, when and what, by ids, never a message's content, and the platform admin reads that trace.
+- Decided by: the maintainer, in a framing session with the agent on 2026-12-20, as the agent recommended
+- Why: Twake Workplace tells the platform nothing today of who administers an organization; a console that opens access to Teams chats and changes the bill keeps who changed what.
+- Scope: the console.
+
+## 2026-12-20, [Product] A tenant connects through its tenant admin's consent, and the allowlist comes from the organization's directory
+
+- Decision: to connect a tenant, the organization admin says whether it is the home tenant or a partner tenant and gets a link for the tenant admin, who consents to the LINAGORA app through Microsoft's admin consent, then signs in once, so that the platform reads the tenant's name and verified domains (`GET /organization` with the delegated `User.Read`, which needs no admin consent: Microsoft Graph's Get organization and permissions reference, read 2026-12-20); the organization admin can correct the name and domains by hand. The console does not create a partner tenant's guest accounts: it gives the partner's tenant admin the steps and the script of #41. An allowlist entry is a person picked from the organization's directory, with their Twake email address as the address their Teams accounts carry by default, which the organization admin can change, as for a guest account invited with another address, and every connected tenant by default, which the organization admin unticks where the person has no account.
+- Decided by: the maintainer, in a framing session with the agent on 2026-12-20, as the agent recommended
+- Why: a tenant admin who does not know the platform only follows a link; the admin consent's answer gives the tenant's id alone, and a sign-in of that tenant reads the rest. Writing to a partner's directory would ask that partner for rights it seldom grants.
+- Scope: the console.
