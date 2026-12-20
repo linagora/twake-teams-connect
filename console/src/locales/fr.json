@@ -11,7 +11,8 @@
 		"signedInAs": "Connecté en tant que %{name}"
 	},
 	"roles": {
-		"platformAdmin": "Administrateur de la plateforme"
+		"platformAdmin": "Administrateur de la plateforme",
+		"organizationAdmin": "Administrateur de l’organisation"
 	},
 	"signIn": {
 		"inProgress": "Connexion avec votre compte Twake…",
@@ -35,7 +36,70 @@
 		"navigation": "Accueil",
 		"title": "Bienvenue, %{name}",
 		"role": "Votre rôle : %{role}",
-		"intro": "Voici la console de la plateforme Twake Teams Connect. Ses sections apparaîtront ici au fur et à mesure."
+		"intro": "Voici la console de la plateforme Twake Teams Connect. Ses sections apparaîtront ici au fur et à mesure.",
+		"organizations": "Vos organisations"
+	},
+	"organization": {
+		"navigation": "Organisation",
+		"page": "Organisation %{name}",
+		"domain": "Domaine : %{domain}",
+		"intro": "L’état de la passerelle entre Twake Chat et Microsoft Teams pour cette organisation. Cette page se contente de l’afficher : rien ne s’y modifie.",
+		"back": "Retour à l’accueil",
+		"bridge": {
+			"title": "Passerelle",
+			"description": "Ce qui relie le Twake Chat de l’organisation à Microsoft Teams.",
+			"stateLabel": "État",
+			"none": "Cette organisation n’a pas encore de passerelle. LINAGORA la crée.",
+			"state": {
+				"creating": {
+					"description": "La plateforme crée la passerelle."
+				},
+				"waiting": {
+					"description": "La passerelle démarre dès que le tenant domicile de l’organisation est connecté."
+				},
+				"running": {
+					"description": "La passerelle fonctionne : les personnes de la liste d’autorisation peuvent lier leurs comptes Teams."
+				},
+				"failing": {
+					"description": "La passerelle s’arrête sans cesse. LINAGORA s’en occupe."
+				},
+				"deleting": {
+					"description": "La plateforme supprime la passerelle et met fin à ses liaisons."
+				}
+			}
+		},
+		"tenants": {
+			"title": "Tenants Microsoft",
+			"description": "Le tenant domicile est celui de l’organisation. Les tenants partenaires sont ceux de ses partenaires.",
+			"home": "Tenant domicile",
+			"partner": "Tenant partenaire",
+			"domains": "Domaines de messagerie :",
+			"noHome": "Aucun tenant domicile n’est encore connecté.",
+			"noHomeHint": "La passerelle démarre dès qu’il l’est.",
+			"noPartners": "Aucun tenant partenaire n’est connecté."
+		},
+		"admins": {
+			"title": "Administrateurs",
+			"description": "Les personnes que l’annuaire de Twake Workplace désigne comme propriétaire ou administrateur de cette organisation.",
+			"owner": "Propriétaire",
+			"admin": "Administrateur",
+			"disabled": "Compte désactivé",
+			"noAddress": "Aucune adresse électronique",
+			"empty": "L’annuaire ne désigne ni propriétaire ni administrateur pour cette organisation.",
+			"unavailable": "L’annuaire de Twake Workplace ne répond pas : les administrateurs ne peuvent pas être listés pour l’instant. Réessayez dans un instant.",
+			"unknown": "L’annuaire de Twake Workplace ne connaît pas cette organisation.",
+			"unconfigured": "Aucun annuaire de Twake Workplace n’est configuré sur cette plateforme : les administrateurs ne peuvent pas être listés."
+		},
+		"forbidden": {
+			"page": "Accès refusé à cette organisation",
+			"title": "Vous n’administrez pas cette organisation",
+			"message": "Votre compte n’est ni propriétaire ni administrateur de cette organisation dans Twake Workplace. Ouvrez l’une des vôtres, ou demandez à son propriétaire de vous nommer administrateur."
+		},
+		"unknown": {
+			"page": "Organisation introuvable",
+			"title": "Cette organisation n’existe pas",
+			"message": "Ni la plateforme ni l’annuaire de Twake Workplace ne connaissent d’organisation à cette adresse."
+		}
 	},
 	"organizations": {
 		"navigation": "Organisations",

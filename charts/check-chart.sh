@@ -451,6 +451,19 @@ expect 'platform Twake Chat pattern' \
 	"$(platform_env_value ORGANIZATIONS_TWAKE_CHAT_URL_PATTERN \
 		--set-string 'platform.config.organizationsTwakeChatUrlPattern=https://chat-{organization}.example.org')" \
 	'"https://chat-{organization}.example.org"'
+# The directory that tells the console who administers an organization: ldap-rest's address, the
+# platform's id on it and how long the platform keeps what it says reach the platform when the
+# values name them, and are not set otherwise, so that the platform's defaults apply. The HMAC
+# secret is a secret setting, below.
+expect 'platform unset directory' \
+	"$(platform_env_value LDAP_REST_URL)$(platform_env_value LDAP_REST_SERVICE_ID)$(platform_env_value LDAP_REST_CACHE_SECONDS)" ''
+expect 'platform directory address' \
+	"$(platform_env_value LDAP_REST_URL "${platform_console[@]}" --set platform.config.ldapRestUrl=http://ldap-rest.chat.svc:8081)" \
+	'"http://ldap-rest.chat.svc:8081"'
+expect 'platform directory service id' \
+	"$(platform_env_value LDAP_REST_SERVICE_ID "${platform_console[@]}" --set platform.config.ldapRestServiceId=service-x)" '"service-x"'
+expect 'platform directory cache' \
+	"$(platform_env_value LDAP_REST_CACHE_SECONDS "${platform_console[@]}" --set platform.config.ldapRestCacheSeconds=120)" '"120"'
 
 # The platform's rights: read, write and delete the Secrets of the organizations' namespace, and
 # nothing else, through its own ServiceAccount.
@@ -478,7 +491,8 @@ expect 'platform own secret reference' \
 		grep -A1 'secretRef:' | sed -n 's/^ *name: //p')" 'bridge-platform-env'
 platform_secrets=(DATABASE_URL PLATFORM_ADMIN_TOKEN PLATFORM_SECRET_KEY PLATFORM_DATABASE_ADMIN_URL
 	CONTROL_PLANE_OPS_TOKEN BRIDGE_MICROSOFT_CLIENT_CERTIFICATE BRIDGE_MICROSOFT_CLIENT_PRIVATE_KEY
-	BRIDGE_MICROSOFT_CLIENT_SECRET SSO_PLATFORM_CLIENT_SECRET SENTRY_DSN BRIDGE_SENTRY_DSN)
+	BRIDGE_MICROSOFT_CLIENT_SECRET SSO_PLATFORM_CLIENT_SECRET LDAP_REST_HMAC_SECRET SENTRY_DSN
+	BRIDGE_SENTRY_DSN)
 for name in "${platform_secrets[@]}"; do
 	expect "platform $name outside the environment" \
 		"$(render "${platform[@]}" --set "platform.secretEnv.$name=x" | grep -c "^ *- name: $name\$" || true)" '0'

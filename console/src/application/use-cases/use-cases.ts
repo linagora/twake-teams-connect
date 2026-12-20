@@ -2,7 +2,7 @@ import type { InputKind } from '@/application/analytics/events';
 import type { SessionRestoration } from '@/application/ports/auth-session';
 import type { BridgeCreation } from '@/application/ports/console-api';
 import type { CreateBridgeInput } from '@/application/use-cases/create-bridge';
-import type { Organization } from '@/domain/organization';
+import type { Organization, OrganizationOverview } from '@/domain/organization';
 import type { Person } from '@/domain/person';
 
 // What the screens ask of the console, once the composition root has bound each use case to its
@@ -10,6 +10,7 @@ import type { Person } from '@/domain/person';
 export interface UseCases {
 	restoreSession(): Promise<SessionRestoration>;
 	fetchPerson(): Promise<Person>;
+	fetchOrganizationOverview(organizationId: string): Promise<OrganizationOverview>;
 	signOut(input: InputKind): Promise<void>;
 	retrySignIn(input: InputKind): Promise<SessionRestoration>;
 	// Calls back when the session ends in another tab; the result stops it.

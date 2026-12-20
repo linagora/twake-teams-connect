@@ -2,22 +2,24 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 
 import { summarizeError } from '../../infra/errors.js';
-import { getPerson, type ConsoleApiContext } from './context.js';
+import { getPerson, requireAccess, type ConsoleApiContext } from './context.js';
 
 const logoutBodySchema = z.object({ logout_token: z.string().min(1) });
 
 // The person's own session: who they are, and the end of it.
 export function registerSessionRoutes(api: FastifyInstance, context: ConsoleApiContext): void {
+	// Who the person is, what they may do, and the organizations they administer, which Twake
+	// Workplace's directory tells: 503 while it does not answer, which is no verdict on the person.
 	api.get('/me', { preHandler: context.requirePerson }, async (request, reply) => {
 		const person = getPerson(request);
+		const access = await requireAccess(context, request, reply);
+		if (access === null) return reply;
 		return reply.send({
 			subject: person.subject,
 			email: person.email,
 			name: person.name,
-			roles: person.roles,
-			// The organizations an organization admin administers, which the directory of Twake
-			// Workplace tells.
-			organizations: []
+			roles: access.roles,
+			organizations: access.organizations
 		});
 	});
 

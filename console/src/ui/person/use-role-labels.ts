@@ -3,7 +3,8 @@ import type { MessageKey } from '@/ui/i18n/messages';
 import { useMessages } from '@/ui/i18n/use-messages';
 
 const ROLE_KEYS: Readonly<Record<Role, MessageKey>> = {
-	'platform-admin': 'roles.platformAdmin'
+	'platform-admin': 'roles.platformAdmin',
+	'organization-admin': 'roles.organizationAdmin'
 };
 
 export function useRoleLabels(person: Person): string {

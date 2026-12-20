@@ -6,6 +6,8 @@ export type InputKind = 'pointer' | 'keyboard' | 'touch';
 export type ViewName =
 	| 'home'
 	| 'organizations'
+	| 'organization'
+	| 'organization_forbidden'
 	| 'no_role'
 	| 'not_found'
 	| 'unavailable'
@@ -35,4 +37,6 @@ export type AnalyticsEvent =
 	| { readonly name: 'bridge_creation_closed'; readonly input: InputKind }
 	| { readonly name: 'bridge_creation_submitted'; readonly input: InputKind }
 	| { readonly name: 'bridge_creation_succeeded' }
-	| { readonly name: 'bridge_creation_failed'; readonly code: CreationFailureCode };
+	| { readonly name: 'bridge_creation_failed'; readonly code: CreationFailureCode }
+	| { readonly name: 'organization_opened'; readonly input: InputKind }
+	| { readonly name: 'home_opened'; readonly input: InputKind };

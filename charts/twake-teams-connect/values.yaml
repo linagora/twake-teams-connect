@@ -206,11 +206,20 @@ platform:
     # https://chat-{organization}.tc-apps.dev.twake.lin-saas.com
     organizationsHomeserverUrlPattern: ''
     organizationsTwakeChatUrlPattern: ''
+    # Twake Workplace's directory API, ldap-rest, which tells the console who owns or administers
+    # each organization: its address, without a path, the platform's id on it, which defaults to
+    # twake-teams-connect-platform, and how long the platform keeps what it says, in seconds, 180 by
+    # default and 300 at most. Without an address, only the platform admins sign in to the console.
+    # The platform's HMAC secret is LDAP_REST_HMAC_SECRET, below.
+    ldapRestUrl: ''
+    ldapRestServiceId: ''
+    ldapRestCacheSeconds: ''
   # The secret settings: DATABASE_URL, PLATFORM_ADMIN_TOKEN, PLATFORM_SECRET_KEY,
   # PLATFORM_DATABASE_ADMIN_URL, CONTROL_PLANE_OPS_TOKEN, BRIDGE_MICROSOFT_CLIENT_CERTIFICATE with
   # BRIDGE_MICROSOFT_CLIENT_PRIVATE_KEY, or BRIDGE_MICROSOFT_CLIENT_SECRET, SSO_PLATFORM_CLIENT_SECRET
-  # with the console, and, for Sentry, SENTRY_DSN and BRIDGE_SENTRY_DSN. They come from the Secret
-  # named here, or else from secretEnv, as the bridge's do.
+  # with the console, LDAP_REST_HMAC_SECRET with the directory's address, and, for Sentry,
+  # SENTRY_DSN and BRIDGE_SENTRY_DSN. They come from the Secret named here, or else from secretEnv,
+  # as the bridge's do.
   existingSecret: ''
   secretEnv: {}
   # The ingress controller reaches the public listener, and the organizations' homeservers, the

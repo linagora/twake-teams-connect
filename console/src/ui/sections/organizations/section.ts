@@ -8,6 +8,7 @@ export const organizationsSection: Section = {
 	path: 'organizations',
 	labelKey: 'organizations.navigation',
 	icon: Company,
+	scope: 'console',
 	roles: ['platform-admin'],
 	Screen: OrganizationsScreen
 };

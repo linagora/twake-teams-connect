@@ -31,11 +31,11 @@ _Avoid_: admin, global admin
 ## Tenants
 
 **Home tenant**:
-The sponsor's Microsoft 365 tenant.
+The sponsor's Microsoft 365 tenant. French: tenant d'accueil.
 _Avoid_: own tenant, internal tenant
 
 **Partner tenant**:
-A Microsoft 365 tenant of one or more partners, independent of the home tenant.
+A Microsoft 365 tenant of one or more partners, independent of the home tenant. French: tenant partenaire.
 _Avoid_: external tenant, federated tenant
 
 **Test tenant**:
@@ -164,6 +164,10 @@ _Avoid_: sponsor admin, customer admin, tenant admin
 **Console**:
 The platform's web application, where the platform admin creates a sponsor's bridge, and where an organization admin connects the organization's tenants and keeps its allowlist. French: console.
 _Avoid_: dashboard, admin panel, back office
+
+**Workplace directory**:
+Twake Workplace's directory of accounts and organizations, ldap-rest in front of it, which tells the platform who owns or administers each organization, and lists an organization's accounts, which the platform only reads. French: annuaire de Twake Workplace.
+_Avoid_: LDAP, user base, address book
 
 **Trace**:
 The platform's record of each change made through its admin API or its console, and of each failed attempt through a connection URL: its time, its author, its organization, its action, its targets by id and its outcome, with the step and the reason of a failure, and with no message's content, token or URL. A platform admin reads it, newest first. French: trace.

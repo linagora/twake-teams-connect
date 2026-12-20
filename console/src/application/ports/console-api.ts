@@ -1,4 +1,9 @@
-import type { Bridge, BridgeValues, Organization } from '@/domain/organization';
+import type {
+	Bridge,
+	BridgeValues,
+	Organization,
+	OrganizationOverview
+} from '@/domain/organization';
 import type { Person } from '@/domain/person';
 
 // A call to the platform that did not give its answer: its HTTP status, or null when the platform
@@ -25,6 +30,17 @@ export class ConsoleApiError extends Error {
 	// plane, does not answer.
 	isControlPlaneUnavailable(): boolean {
 		return this.status === 502;
+	}
+
+	// The platform takes the person's access token, and the person may not do what they asked: they
+	// do not administer the organization they named.
+	isForbidden(): boolean {
+		return this.status === 403;
+	}
+
+	// The platform knows nothing of what the person named.
+	isNotFound(): boolean {
+		return this.status === 404;
 	}
 }
 
@@ -53,6 +69,9 @@ export type BridgeCreation =
 // own words.
 export interface ConsoleApi {
 	fetchPerson(): Promise<Person>;
+	// An organization's bridge, tenants and admins (organization-overview-routes.ts): 403 for an
+	// organization the person does not administer, which a platform admin does.
+	fetchOrganizationOverview(organizationId: string): Promise<OrganizationOverview>;
 	// Ends the person's access token at the platform, whatever the SSO does of the session next.
 	endSession(): Promise<void>;
 	// The organizations the chat control plane deploys, each with its bridge, as a platform admin

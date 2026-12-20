@@ -52,7 +52,7 @@ const STEP_LABELS: Readonly<Record<string, MessageKey>> = {
 
 export interface OrganizationLabels {
 	readonly deployment: (deployment: Deployment) => Label;
-	readonly bridge: (bridge: Bridge) => Label;
+	readonly bridge: (bridge: Pick<Bridge, 'state'>) => Label;
 	// The step as a person reads it: a step this build does not know is shown as the platform names it.
 	readonly step: (step: string) => string;
 }

@@ -11,7 +11,8 @@
 		"signedInAs": "Signed in as %{name}"
 	},
 	"roles": {
-		"platformAdmin": "Platform admin"
+		"platformAdmin": "Platform admin",
+		"organizationAdmin": "Organization admin"
 	},
 	"signIn": {
 		"inProgress": "Signing in with your Twake account…",
@@ -35,7 +36,70 @@
 		"navigation": "Home",
 		"title": "Welcome, %{name}",
 		"role": "Your role: %{role}",
-		"intro": "This is the console of the Twake Teams Connect platform. Its sections appear here as they come."
+		"intro": "This is the console of the Twake Teams Connect platform. Its sections appear here as they come.",
+		"organizations": "Your organizations"
+	},
+	"organization": {
+		"navigation": "Organization",
+		"page": "Organization %{name}",
+		"domain": "Domain: %{domain}",
+		"intro": "How the bridge between Twake Chat and Microsoft Teams stands for this organization. This page only shows it: nothing can be changed here.",
+		"back": "Back to the home page",
+		"bridge": {
+			"title": "Bridge",
+			"description": "What connects the organization's Twake Chat to Microsoft Teams.",
+			"stateLabel": "State",
+			"none": "This organization has no bridge yet. LINAGORA creates it.",
+			"state": {
+				"creating": {
+					"description": "The platform is creating the bridge."
+				},
+				"waiting": {
+					"description": "The bridge starts once the organization's home tenant is connected."
+				},
+				"running": {
+					"description": "The bridge is running: the people on the allowlist can link their Teams accounts."
+				},
+				"failing": {
+					"description": "The bridge keeps stopping. LINAGORA looks into it."
+				},
+				"deleting": {
+					"description": "The platform is deleting the bridge and ending its links."
+				}
+			}
+		},
+		"tenants": {
+			"title": "Microsoft tenants",
+			"description": "The home tenant is the organization's own. The partner tenants are those of its partners.",
+			"home": "Home tenant",
+			"partner": "Partner tenant",
+			"domains": "Email domains:",
+			"noHome": "No home tenant is connected yet.",
+			"noHomeHint": "The bridge starts once it is.",
+			"noPartners": "No partner tenant is connected."
+		},
+		"admins": {
+			"title": "Administrators",
+			"description": "The people whom Twake Workplace's directory lists as owner or admin of this organization.",
+			"owner": "Owner",
+			"admin": "Admin",
+			"disabled": "Account disabled",
+			"noAddress": "No email address",
+			"empty": "The directory lists no owner or admin for this organization.",
+			"unavailable": "Twake Workplace's directory does not answer, so the administrators cannot be listed now. Try again in a moment.",
+			"unknown": "Twake Workplace's directory does not know this organization.",
+			"unconfigured": "No Twake Workplace directory is set up on this platform, so the administrators cannot be listed."
+		},
+		"forbidden": {
+			"page": "No access to this organization",
+			"title": "You do not administer this organization",
+			"message": "Your account is neither an owner nor an admin of this organization in Twake Workplace. Open one of your own organizations, or ask its owner to make you an admin."
+		},
+		"unknown": {
+			"page": "Organization not found",
+			"title": "This organization does not exist",
+			"message": "Neither the platform nor Twake Workplace's directory knows an organization with this address."
+		}
 	},
 	"organizations": {
 		"navigation": "Organizations",
