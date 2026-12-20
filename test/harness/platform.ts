@@ -162,7 +162,9 @@ interface Launcher {
 	start(env: ServiceEnv): ServiceProcess;
 }
 
-function makeLauncher(image: string | undefined): Launcher {
+// `files` are the host's files that the platform's settings name, which an image reads where its
+// settings say.
+function makeLauncher(image: string | undefined, files: readonly string[]): Launcher {
 	if (image === undefined) {
 		return {
 			env: { PLATFORM_BRIDGE_COMMAND: JSON.stringify(BRIDGE_COMMAND) },
@@ -173,7 +175,7 @@ function makeLauncher(image: string | undefined): Launcher {
 	return {
 		env: {},
 		makeConsoleDirectory: async () => null,
-		start: (env) => startImageProcess(image, PLATFORM_IMAGE_COMMAND, env)
+		start: (env) => startImageProcess(image, PLATFORM_IMAGE_COMMAND, env, files)
 	};
 }
 
@@ -190,7 +192,7 @@ export async function startPlatform(
 	const logGuard = new LogGuard();
 	const adminToken = logGuard.addCanary(makeToken());
 	const databaseUrl = await createDatabase(postgresAdminUrl);
-	const launcher = makeLauncher(options.image);
+	const launcher = makeLauncher(options.image, [workplace.tokenFile]);
 	let consoleEnv: ServiceEnv = {};
 	if (options.console !== undefined) {
 		options.console.sso.registerConsole(publicUrl);
