@@ -3,8 +3,9 @@ import type { FastifyReply } from 'fastify';
 
 import { escapeHtml } from '../../infra/html.js';
 import { SIGN_IN_SCOPES } from '../../product/port.js';
-import type { ConnectionRole } from '../schema.js';
-import { TEXTS, type ConnectionFailure, type Language } from './texts.js';
+import type { ConnectionFailure, ConnectionRole } from '../schema.js';
+import { TEXTS, type Language } from './texts.js';
+import type { BridgeProgress } from './tenants.js';
 
 // The pages a connection URL opens, and the callbacks of Microsoft end on, which the platform
 // renders: a tenant admin has no Twake account and runs no application. Each is in French or in
@@ -35,6 +36,7 @@ const FAILURE_STATUS: Readonly<Record<ConnectionFailure, number>> = {
 	unknown: 404,
 	used: 410,
 	expired: 410,
+	revoked: 410,
 	'step expired': 400,
 	'bridge unavailable': 503,
 	'home tenant exists': 409,
@@ -112,6 +114,7 @@ export interface ConnectedPageView {
 	readonly organization: string;
 	readonly role: ConnectionRole;
 	readonly tenantName: string;
+	readonly progress: BridgeProgress;
 	// The platform's app registration, which the partner tenant's script takes as its -AppId.
 	readonly appId: string;
 }
@@ -128,6 +131,7 @@ export function renderConnectedPage(language: Language, view: ConnectedPageView)
 		html: renderDocument(language, text.connectedTitle, [
 			`<h1>${escapeHtml(text.connectedTitle)}</h1>`,
 			`<p>${escapeHtml(text.connectedIntro(view.tenantName, view.organization, text.rolePhrase[view.role]))}</p>`,
+			`<p>${escapeHtml(text.progress[view.progress])}</p>`,
 			`<h2>${escapeHtml(text.leftTitle)}</h2>`,
 			`<p>${escapeHtml(text.leftIntro)}</p>`,
 			`<ol>${steps.map((step) => `<li>${escapeHtml(step)}</li>`).join('')}</ol>`,

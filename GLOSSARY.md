@@ -166,7 +166,7 @@ The platform's web application, where the platform admin creates a sponsor's bri
 _Avoid_: dashboard, admin panel, back office
 
 **Trace**:
-The platform's record of each change made through its admin API or its console: its time, its author, its organization, its action, its targets by id and its outcome, with the step and the reason of a failure, and with no message's content, token or URL. A platform admin reads it, newest first. French: trace.
+The platform's record of each change made through its admin API or its console, and of each failed attempt through a connection URL: its time, its author, its organization, its action, its targets by id and its outcome, with the step and the reason of a failure, and with no message's content, token or URL. A platform admin reads it, newest first. French: trace.
 _Avoid_: audit log, journal, history
 
 **Tenant connection**:
@@ -174,7 +174,7 @@ The act by which a tenant admin, through a connection URL an organization admin 
 _Avoid_: tenant onboarding, tenant registration
 
 **Connection URL**:
-The unguessable URL, serving once and for a limited time, that an organization admin gives a tenant admin for a tenant connection. French: URL de connexion.
+The unguessable URL, serving once and for a limited time, that an organization admin gives a tenant admin for a tenant connection, and that can be revoked before it is used. It is pending until it is used, expires or is revoked. French: URL de connexion.
 _Avoid_: connection link, consent link, invitation
 
 **Billed internal user**:

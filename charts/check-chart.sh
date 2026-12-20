@@ -379,6 +379,11 @@ expect 'platform unset update timeout' \
 expect 'platform update timeout' \
 	"$(platform_env_value PLATFORM_CONTROL_PLANE_UPDATE_TIMEOUT_SECONDS \
 		--set platform.config.platformControlPlaneUpdateTimeoutSeconds=1800)" '"1800"'
+expect 'platform unset connection URL lifetime' \
+	"$(platform_env_value PLATFORM_CONNECTION_URL_LIFETIME_SECONDS)" ''
+expect 'platform connection URL lifetime' \
+	"$(platform_env_value PLATFORM_CONNECTION_URL_LIFETIME_SECONDS \
+		--set platform.config.platformConnectionUrlLifetimeSeconds=86400)" '"86400"'
 platform_service_manifest=$(render "${platform[@]}" "${platform_secret[@]}" \
 	--show-only templates/platform/service.yaml)
 expect 'platform Service ports' \

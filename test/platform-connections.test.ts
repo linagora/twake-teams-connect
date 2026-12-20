@@ -120,6 +120,17 @@ describe('a tenant admin connects a tenant through a connection URL', () => {
 		const records = (page.body as { records: (TracedUse & { action: string })[] }).records;
 		return records.filter(({ action }) => action === 'connection.use').reverse();
 	};
+	// The platform answers a tenant admin once their tenant is saved, and the bridge runs with it a
+	// moment later, which the trace tells by the use's record.
+	const waitForUses = (count: number): Promise<TracedUse[]> =>
+		waitForValue(
+			async () => {
+				const uses = await readUses();
+				return uses.length >= count ? uses : null;
+			},
+			'the bridge to run with the tenant',
+			{ timeoutMs: RESTART_TIMEOUT_MS }
+		);
 	// Every token Microsoft issued, and the codes and states that passed through the browser, are
 	// canaries.
 	const hideIssuedTokens = async (...pages: readonly Page[]): Promise<void> => {
@@ -302,6 +313,7 @@ describe('a tenant admin connects a tenant through a connection URL', () => {
 			await hideIssuedTokens(consented, signInRedirect, signedIn);
 			const connected = await followToPlatform(signedIn);
 			await hideIssuedTokens();
+			await waitForUses(1);
 
 			// Microsoft's answer to the consent carries the tenant, which the platform signs in to.
 			expect(`${callback.origin}${callback.pathname}`).toBe(
@@ -350,7 +362,8 @@ describe('a tenant admin connects a tenant through a connection URL', () => {
 					outcome: 'done',
 					targets: [
 						{ kind: 'bridge', id: bridge.id, change: 'changed' },
-						{ kind: 'tenant', id: NORTHWIND.id, change: 'added' }
+						{ kind: 'tenant', id: NORTHWIND.id, change: 'added' },
+						{ kind: 'connection', id: expect.any(String) as string, change: 'removed' }
 					]
 				}
 			]);
@@ -380,6 +393,7 @@ describe('a tenant admin connects a tenant through a connection URL', () => {
 			const starts = platform.findBridgeStarts(bridge.id).length;
 
 			const connected = await connectAs(url, ALPINE.admin, { 'accept-language': 'en' });
+			await waitForUses(2);
 			const again = await visit(url, { 'accept-language': 'en' });
 			const againConsent = await startConsent(url);
 
@@ -490,8 +504,12 @@ describe('a tenant admin connects a tenant through a connection URL', () => {
 			expect(used.status).toBe(410);
 			expect(await readPartnerNames()).toEqual([NORTHWIND.name, ALPINE.name, SUMMIT.name]);
 			// The trace has both uses: the one that connected the tenant, then the one the bridge refused,
-			// which touched nothing of its tenants.
-			const [connectedUse, refusedUse] = (await readUses()).slice(-2);
+			// which touched nothing of its tenants, and the visit of the URL that was used, which failed.
+			const uses = await readUses();
+			const [connectedUse, refusedUse] = uses
+				.filter(({ outcome }) => outcome !== 'failed')
+				.slice(-2);
+			expect(uses.at(-1)).toMatchObject({ outcome: 'failed', step: 'open', reason: 'used' });
 			expect(connectedUse).toMatchObject({ outcome: 'done' });
 			expect(connectedUse?.targets).toContainEqual({
 				kind: 'tenant',
@@ -500,7 +518,10 @@ describe('a tenant admin connects a tenant through a connection URL', () => {
 			});
 			expect(refusedUse).toMatchObject({
 				outcome: 'invalid',
-				targets: [{ kind: 'bridge', id: bridge.id, change: null }]
+				targets: [
+					{ kind: 'bridge', id: bridge.id, change: null },
+					{ kind: 'connection', id: expect.any(String) as string, change: null }
+				]
 			});
 		},
 		RESTART_TIMEOUT_MS

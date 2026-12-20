@@ -147,6 +147,7 @@ to start a bridge, which the platform would only find out later */}}
   "PLATFORM_BRIDGE_PORTS_FROM" $config.platformBridgePortsFrom
   "PLATFORM_BRIDGE_PORTS_TO" $config.platformBridgePortsTo
   "PLATFORM_CONTROL_PLANE_UPDATE_TIMEOUT_SECONDS" $config.platformControlPlaneUpdateTimeoutSeconds
+  "PLATFORM_CONNECTION_URL_LIFETIME_SECONDS" $config.platformConnectionUrlLifetimeSeconds
   "ORGANIZATIONS_NAMESPACE" $config.organizationsNamespace
   "CONTROL_PLANE_URL" (required "platform.config.controlPlaneUrl names the control plane's deployments API" $config.controlPlaneUrl)
   "CONTROL_PLANE_ACTOR" (required "platform.config.controlPlaneActor names who acts in the control plane's audit" $config.controlPlaneActor)

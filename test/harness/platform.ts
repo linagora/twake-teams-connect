@@ -54,6 +54,8 @@ export interface RunningPlatform {
 	// The public listener, where browsers and Graph reach the bridges.
 	readonly publicUrl: string;
 	readonly adminToken: string;
+	// Its own database, for a test that seeds what no interface of the platform gives yet.
+	readonly databaseUrl: string;
 	// Its secrets and the bridges' are canaries: a log line holding one fails the test.
 	readonly logGuard: LogGuard;
 	// Calls the admin API, with the admin token unless the call gives other headers.
@@ -258,6 +260,7 @@ export async function startPlatform(
 		internalUrl,
 		publicUrl,
 		adminToken,
+		databaseUrl,
 		logGuard,
 		callApi: async (method, path, body, headers = { authorization: `Bearer ${adminToken}` }) => {
 			const answer = await fetch(`${internalUrl}/api${path}`, {

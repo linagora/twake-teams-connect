@@ -4,14 +4,17 @@ import {
 	type CreationRequest,
 	type CreationResult
 } from '../bridges/creation.js';
+import { askConnection, type AskResult } from '../connections/ask.js';
+import { isConnectionId, revokeConnection, type RevocationResult } from '../connections/pending.js';
 import { deleteBridge, type DeletionResult } from '../bridges/deletion.js';
 import { findBridge, isBridgeId } from '../bridges/store.js';
 import {
 	changeTenantsOrAllowlist,
+	type ChangeListener,
 	type ChangeResult,
 	type TenantsOrAllowlist
 } from '../bridges/tenants-and-allowlist.js';
-import type { TraceOutcome, TraceTarget } from '../schema.js';
+import type { ConnectionRole, TraceOutcome, TraceTarget, TraceTargetChange } from '../schema.js';
 import { recordChange, recordDescribedChange, type TraceDeps } from './recording.js';
 import type { NewTraceRecord, TraceAction, TraceAuthor } from './store.js';
 import { computeChangeTargets, computeCreationTargets } from './targets.js';
@@ -21,6 +24,8 @@ import { computeChangeTargets, computeCreationTargets } from './targets.js';
 
 const CREATION: TraceAction = 'bridge.create';
 const DELETION: TraceAction = 'bridge.delete';
+const CONNECTION_ASK: TraceAction = 'connection.ask';
+const CONNECTION_REVOCATION: TraceAction = 'connection.revoke';
 
 // A change of a bridge's tenants or allowlist is named by its kind: a tenant that joins the bridge
 // through a connection URL is the use of that URL.
@@ -63,19 +68,78 @@ export function recordInvalidCreation(
 	});
 }
 
+// A connection URL asked for, whose author its use is recorded under.
+export function askConnectionAs(
+	deps: BridgeRunnerDeps,
+	author: TraceAuthor,
+	bridgeId: string,
+	role: ConnectionRole
+): Promise<AskResult> {
+	return runTraced(deps, author, {
+		action: CONNECTION_ASK,
+		run: () => askConnection(deps, author, bridgeId, role),
+		describe: (result) => describeAsk(deps, bridgeId, result),
+		describeCrash: async () =>
+			describeUntouched(
+				CONNECTION_ASK,
+				bridgeId,
+				await findOrganizationId(deps, bridgeId),
+				'failed'
+			)
+	});
+}
+
+export function revokeConnectionAs(
+	deps: BridgeRunnerDeps,
+	author: TraceAuthor,
+	bridgeId: string,
+	connectionId: string
+): Promise<RevocationResult> {
+	return runTraced(deps, author, {
+		action: CONNECTION_REVOCATION,
+		run: () => revokeConnection(deps, bridgeId, connectionId),
+		describe: (result) => describeRevocation(deps, bridgeId, connectionId, result),
+		describeCrash: async () => ({
+			action: CONNECTION_REVOCATION,
+			organizationId: await findOrganizationId(deps, bridgeId),
+			targets: computeConnectionTargets(bridgeId, connectionId, null),
+			outcome: 'failed'
+		})
+	});
+}
+
+// An ask the admin API refused before it ran, for a request that is not one.
+export async function recordInvalidAsk(
+	deps: TraceDeps,
+	author: TraceAuthor,
+	bridgeId: string
+): Promise<void> {
+	await recordChange(
+		deps,
+		author,
+		describeUntouched(CONNECTION_ASK, bridgeId, await findOrganizationId(deps, bridgeId), 'invalid')
+	);
+}
+
+// The change is recorded once it ended, whether the caller answered before or not.
 export function changeTenantsOrAllowlistAs(
 	deps: BridgeRunnerDeps,
 	author: TraceAuthor,
 	bridgeId: string,
-	change: TenantsOrAllowlist
+	change: TenantsOrAllowlist,
+	listener?: ChangeListener
 ): Promise<ChangeResult> {
 	const action = CHANGE_ACTIONS[change.kind];
 	return runTraced(deps, author, {
 		action,
-		run: () => changeTenantsOrAllowlist(deps, bridgeId, change),
-		describe: (result) => describeChange(deps, action, bridgeId, result),
+		run: () => changeTenantsOrAllowlist(deps, bridgeId, change, listener),
+		describe: async (result) =>
+			withConnectionTarget(await describeChange(deps, action, bridgeId, result), change),
 		describeCrash: async () =>
-			describeUntouched(action, bridgeId, await findOrganizationId(deps, bridgeId), 'failed')
+			withTouchedConnection(
+				describeUntouched(action, bridgeId, await findOrganizationId(deps, bridgeId), 'failed'),
+				change
+			)
 	});
 }
 
@@ -143,6 +207,36 @@ function describeCreation(result: CreationResult): NewTraceRecord {
 	}
 }
 
+// The use of a URL names the URL it consumed: it is consumed once its tenant is saved, which the
+// record's targets say, and goes back to its URL otherwise.
+function withConnectionTarget(record: NewTraceRecord, change: TenantsOrAllowlist): NewTraceRecord {
+	if (change.kind !== 'connection') return record;
+	const isSaved = record.targets.some(
+		({ kind, id, change: what }) => kind === 'tenant' && id === change.tenant.id && what === 'added'
+	);
+	return {
+		...record,
+		targets: [
+			...record.targets,
+			{ kind: 'connection', id: change.connectionId, change: isSaved ? 'removed' : null }
+		]
+	};
+}
+
+// A use that threw may have saved its tenant and consumed its URL, or not: the record names both as
+// touched, and does not say how.
+function withTouchedConnection(record: NewTraceRecord, change: TenantsOrAllowlist): NewTraceRecord {
+	if (change.kind !== 'connection') return record;
+	return {
+		...record,
+		targets: [
+			...record.targets,
+			{ kind: 'tenant', id: change.tenant.id, change: null },
+			{ kind: 'connection', id: change.connectionId, change: null }
+		]
+	};
+}
+
 // Reads the organization of a bridge that a refused change names, which its result does not carry.
 async function describeChange(
 	deps: TraceDeps,
@@ -182,6 +276,74 @@ async function describeChange(
 				await findOrganizationId(deps, bridgeId),
 				result.kind
 			);
+	}
+}
+
+// The URL asked is a connection added; a refusal touches the bridge's id alone.
+async function describeAsk(
+	deps: TraceDeps,
+	bridgeId: string,
+	result: AskResult
+): Promise<NewTraceRecord> {
+	switch (result.kind) {
+		case 'asked':
+			return {
+				action: CONNECTION_ASK,
+				organizationId: result.bridge.organizationId,
+				targets: [
+					{ kind: 'bridge', id: result.bridge.id, change: null },
+					{ kind: 'connection', id: result.connection.id, change: 'added' }
+				],
+				outcome: 'done'
+			};
+		case 'not running':
+		case 'home tenant exists':
+			return describeUntouched(
+				CONNECTION_ASK,
+				result.bridge.id,
+				result.bridge.organizationId,
+				result.kind
+			);
+		case 'not found':
+			return describeUntouched(
+				CONNECTION_ASK,
+				bridgeId,
+				await findOrganizationId(deps, bridgeId),
+				result.kind
+			);
+	}
+}
+
+// A URL revoked is a connection removed from the pending ones. A refusal, or a URL that is not the
+// bridge's, touches the ids the request named, if they are ones.
+async function describeRevocation(
+	deps: TraceDeps,
+	bridgeId: string,
+	connectionId: string,
+	result: RevocationResult
+): Promise<NewTraceRecord> {
+	switch (result.kind) {
+		case 'revoked':
+			return {
+				action: CONNECTION_REVOCATION,
+				organizationId: result.bridge.organizationId,
+				targets: computeConnectionTargets(result.bridge.id, connectionId, 'removed'),
+				outcome: 'done'
+			};
+		case 'spent':
+			return {
+				action: CONNECTION_REVOCATION,
+				organizationId: result.bridge.organizationId,
+				targets: computeConnectionTargets(result.bridge.id, connectionId, null),
+				outcome: result.reason
+			};
+		case 'not found':
+			return {
+				action: CONNECTION_REVOCATION,
+				organizationId: await findOrganizationId(deps, bridgeId),
+				targets: computeConnectionTargets(bridgeId, connectionId, null),
+				outcome: 'not found'
+			};
 	}
 }
 
@@ -226,6 +388,20 @@ function describeUntouched(
 // URL says whatever its sender typed.
 function computeBridgeTargets(bridgeId: string): TraceTarget[] {
 	return isBridgeId(bridgeId) ? [{ kind: 'bridge', id: bridgeId, change: null }] : [];
+}
+
+// The bridge and the connection a request names, each if what names it is an id.
+function computeConnectionTargets(
+	bridgeId: string,
+	connectionId: string,
+	change: TraceTargetChange | null
+): TraceTarget[] {
+	return [
+		...computeBridgeTargets(bridgeId),
+		...(isConnectionId(connectionId)
+			? [{ kind: 'connection', id: connectionId.toLowerCase(), change } satisfies TraceTarget]
+			: [])
+	];
 }
 
 // The organization of the bridge a request names, or null for what is no bridge's id, or when the

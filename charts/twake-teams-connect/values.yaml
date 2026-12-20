@@ -168,6 +168,9 @@ platform:
     # Defaults to 1200: how long a forced update of an organization may take, to the end of the
     # control plane's check of it.
     platformControlPlaneUpdateTimeoutSeconds: ''
+    # Defaults to 604800, seven days: how long a connection URL serves, unless it was used or
+    # revoked.
+    platformConnectionUrlLifetimeSeconds: ''
     # Required: the namespace of the organizations' Synapses, where the platform writes each
     # bridge's registrations and the organization's twake-chat values.
     organizationsNamespace: ''

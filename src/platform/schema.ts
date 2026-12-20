@@ -68,25 +68,30 @@ export const TRACE_AUTHOR_KINDS = ['command-line', 'person'] as const;
 export type TraceAuthorKind = (typeof TRACE_AUTHOR_KINDS)[number];
 
 // How a change ended, in the admin API's own words: `done`, one of the refusals it answers with
-// (`invalid`, `not found`, `not running`, `exists`), or `failed` at a step.
+// (`invalid`, `not found`, `not running`, `exists`, `home tenant exists`, or, for a connection URL
+// that cannot be revoked, `used`, `expired` or `revoked`), or `failed` at a step.
 export const TRACE_OUTCOMES = [
 	'done',
 	'invalid',
 	'not found',
 	'not running',
 	'exists',
+	'home tenant exists',
+	'used',
+	'expired',
+	'revoked',
 	'failed'
 ] as const;
 export type TraceOutcome = (typeof TRACE_OUTCOMES)[number];
 
-export const TRACE_TARGET_KINDS = ['bridge', 'tenant', 'matrix-user'] as const;
+export const TRACE_TARGET_KINDS = ['bridge', 'tenant', 'matrix-user', 'connection'] as const;
 export type TraceTargetKind = (typeof TRACE_TARGET_KINDS)[number];
 
 export const TRACE_TARGET_CHANGES = ['added', 'changed', 'removed'] as const;
 export type TraceTargetChange = (typeof TRACE_TARGET_CHANGES)[number];
 
-// What a change touched, by id alone: a bridge's, a tenant's or a Matrix user's, and what the
-// change did to it, if it did.
+// What a change touched, by id alone: a bridge's, a tenant's, a Matrix user's or a connection URL's,
+// and what the change did to it, if it did.
 export interface TraceTarget {
 	readonly kind: TraceTargetKind;
 	readonly id: string;
@@ -130,9 +135,32 @@ export const trace = platform.table(
 export const CONNECTION_ROLES = ['home', 'partner'] as const;
 export type ConnectionRole = (typeof CONNECTION_ROLES)[number];
 
+// Why a connection did not go through, in the words the pages of the platform and the admin API
+// share.
+export const CONNECTION_FAILURES = [
+	'unknown',
+	'used',
+	'expired',
+	'revoked',
+	'step expired',
+	'bridge unavailable',
+	'home tenant exists',
+	'consent refused',
+	'sign-in refused',
+	'other tenant',
+	'unusable organization',
+	'already connected',
+	'name taken',
+	'credentials rejected',
+	'microsoft unavailable',
+	'not connected'
+] as const;
+export type ConnectionFailure = (typeof CONNECTION_FAILURES)[number];
+
 // The connection URLs a platform admin asked for, to give a tenant admin. The URL's token is not
 // kept, a hash of it is: whoever reads the database cannot rebuild a URL. A connection stays pending
-// until its tenant is connected, which sets its tenant and its time, or until it expires.
+// until its tenant is connected, which sets its tenant and its time, until it expires, or until it
+// is revoked, which keeps its row, so that its page can say so.
 export const connections = platform.table(
 	'connections',
 	{
@@ -145,9 +173,25 @@ export const connections = platform.table(
 		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 		expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
 		usedAt: timestamp('used_at', { withTimezone: true }),
-		tenantId: uuid('tenant_id')
+		tenantId: uuid('tenant_id'),
+		revokedAt: timestamp('revoked_at', { withTimezone: true }),
+		// Who asked for the URL, as the trace names an author: its use is recorded under them, since
+		// the tenant admin who uses it has no account to be named by.
+		authorKind: text('author_kind', { enum: TRACE_AUTHOR_KINDS }).notNull().default('command-line'),
+		authorSubject: text('author_subject'),
+		authorEmail: text('author_email'),
+		// Why the last attempt through the URL failed, and when, for whoever gave it to see why a
+		// tenant did not connect.
+		failure: text('failure', { enum: CONNECTION_FAILURES }),
+		failedAt: timestamp('failed_at', { withTimezone: true })
 	},
-	(table) => [uniqueIndex('connections_token_hash').on(table.tokenHash)]
+	(table) => [
+		uniqueIndex('connections_token_hash').on(table.tokenHash),
+		check(
+			'connections_person_has_subject_and_email',
+			sql`${table.authorKind} <> 'person' or (${table.authorSubject} is not null and ${table.authorEmail} is not null)`
+		)
+	]
 );
 
 // The two legs a tenant admin goes through on Microsoft's pages, consent then sign-in.

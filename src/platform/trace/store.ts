@@ -1,7 +1,7 @@
 import { and, desc, eq, lt } from 'drizzle-orm';
 
 import type { DatabaseHandle } from '../../infra/db.js';
-import { trace, type TraceOutcome, type TraceTarget } from '../schema.js';
+import { trace, type TraceAuthorKind, type TraceOutcome, type TraceTarget } from '../schema.js';
 
 // The changes the trace records, named by what they change and how.
 export const TRACE_ACTIONS = [
@@ -9,6 +9,8 @@ export const TRACE_ACTIONS = [
 	'bridge.delete',
 	'tenants.set',
 	'allowlist.set',
+	'connection.ask',
+	'connection.revoke',
 	'connection.use'
 ] as const;
 export type TraceAction = (typeof TRACE_ACTIONS)[number];
@@ -59,15 +61,37 @@ export interface TraceQuery {
 
 type TraceRow = typeof trace.$inferSelect;
 
+// How a table keeps an author: its kind, and a person's subject and address.
+export interface AuthorColumns {
+	readonly authorKind: TraceAuthorKind;
+	readonly authorSubject: string | null;
+	readonly authorEmail: string | null;
+}
+
+export function makeAuthorColumns(author: TraceAuthor): AuthorColumns {
+	return {
+		authorKind: author.kind,
+		authorSubject: author.kind === 'person' ? author.subject : null,
+		authorEmail: author.kind === 'person' ? author.email : null
+	};
+}
+
+// The tables' checks hold a person's subject and address, which the command line has none of.
+export function readAuthor(columns: AuthorColumns): TraceAuthor {
+	if (columns.authorKind === 'command-line') return { kind: 'command-line' };
+	if (columns.authorSubject === null || columns.authorEmail === null) {
+		throw new Error('A person who made a change has no subject or address');
+	}
+	return { kind: 'person', subject: columns.authorSubject, email: columns.authorEmail };
+}
+
 export async function saveTraceRecord(
 	database: DatabaseHandle,
 	author: TraceAuthor,
 	record: NewTraceRecord
 ): Promise<void> {
 	await database.db.insert(trace).values({
-		authorKind: author.kind,
-		authorSubject: author.kind === 'person' ? author.subject : null,
-		authorEmail: author.kind === 'person' ? author.email : null,
+		...makeAuthorColumns(author),
 		organizationId: record.organizationId,
 		action: record.action,
 		targets: record.targets,
@@ -112,13 +136,4 @@ function toTraceRecord(row: TraceRow): TraceRecord {
 		step: row.step,
 		reason: row.reason
 	};
-}
-
-// The table's check holds a person's subject and address, which the command line has none of.
-function readAuthor(row: TraceRow): TraceAuthor {
-	if (row.authorKind === 'command-line') return { kind: 'command-line' };
-	if (row.authorSubject === null || row.authorEmail === null) {
-		throw new Error('A person who made a change has no subject or address');
-	}
-	return { kind: 'person', subject: row.authorSubject, email: row.authorEmail };
 }

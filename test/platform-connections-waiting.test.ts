@@ -16,6 +16,7 @@ import {
 	startOrganizationSynapse,
 	type OrganizationSynapse
 } from './harness/synapse.js';
+import { waitForValue, waitUntil } from './harness/wait.js';
 
 const ORGANIZATION = 'org-home-connection';
 const TWAKE_CHAT_URL = 'https://chat.example.org';
@@ -40,6 +41,8 @@ const FABRIKAM = {
 interface TracedUse {
 	readonly action: string;
 	readonly outcome: string;
+	readonly step: string | null;
+	readonly reason: string | null;
 	readonly targets: readonly {
 		readonly kind: string;
 		readonly id: string;
@@ -76,6 +79,16 @@ describe('a tenant admin connects the home tenant of a bridge that waits for it'
 		const records = (page.body as { records: TracedUse[] }).records;
 		return records.filter(({ action }) => action === 'connection.use').reverse();
 	};
+	// The trace tells a use once the bridge ran with the tenant, after the page answered.
+	const waitForUses = (count: number): Promise<TracedUse[]> =>
+		waitForValue(
+			async () => {
+				const uses = await readUses();
+				return uses.length >= count ? uses : null;
+			},
+			'the trace to tell the uses',
+			{ timeoutMs: REGISTRATION_TIMEOUT_MS }
+		);
 
 	beforeAll(async () => {
 		synapse = await startOrganizationSynapse();
@@ -142,6 +155,12 @@ describe('a tenant admin connects the home tenant of a bridge that waits for it'
 		'registers and starts the bridge once the tenant admin connects its home tenant, and refuses every other URL for it',
 		async () => {
 			const connected = await connectAs(homeUrl, CONTOSO.admin, { 'accept-language': 'en' });
+			// The page answers once the tenant is saved: the control plane's update ends after.
+			await waitUntil(
+				async () => ((await readBridge()) as { state: string }).state === 'running',
+				'the bridge to run',
+				{ timeoutMs: REGISTRATION_TIMEOUT_MS }
+			);
 			hideRegistrationTokens(platform, workplace, bridgeId);
 			const askedAgain = await ask('home');
 			const refused = await visit(secondHomeUrl, { 'accept-language': 'en' });
@@ -164,20 +183,27 @@ describe('a tenant admin connects the home tenant of a bridge that waits for it'
 			expect(askedAgain).toMatchObject({ status: 409, body: { error: 'home tenant exists' } });
 			expect(refused.status).toBe(409);
 			expect(refused.html).toContain('Home tenant already connected');
-			// The trace has both uses, by ids: the partner tenant, then the home tenant.
-			expect(await readUses()).toMatchObject([
+			// The trace has both uses, by ids: the partner tenant, then the home tenant, and the visit of the
+			// URL the bridge refused, which failed at once.
+			const uses = await waitForUses(3);
+			expect(uses.filter(({ outcome }) => outcome === 'failed')).toMatchObject([
+				{ step: 'open', reason: 'home tenant exists' }
+			]);
+			expect(uses.filter(({ outcome }) => outcome === 'done')).toMatchObject([
 				{
 					outcome: 'done',
 					targets: [
 						{ kind: 'bridge', id: bridgeId, change: 'changed' },
-						{ kind: 'tenant', id: FABRIKAM.id, change: 'added' }
+						{ kind: 'tenant', id: FABRIKAM.id, change: 'added' },
+						{ kind: 'connection', id: expect.any(String) as string, change: 'removed' }
 					]
 				},
 				{
 					outcome: 'done',
 					targets: [
 						{ kind: 'bridge', id: bridgeId, change: 'changed' },
-						{ kind: 'tenant', id: CONTOSO.id, change: 'added' }
+						{ kind: 'tenant', id: CONTOSO.id, change: 'added' },
+						{ kind: 'connection', id: expect.any(String) as string, change: 'removed' }
 					]
 				}
 			]);

@@ -43,6 +43,13 @@
       "when": 1797789576716,
       "tag": "0005_console_revocations",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797790951883,
+      "tag": "0006_connection_lifecycle",
+      "breakpoints": true
     }
   ]
 }

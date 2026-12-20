@@ -37,6 +37,10 @@ export interface FakeWorkplace {
 	failNextCheck(): void;
 	// The next forced update answers 409, as when another operation began just before it.
 	answerNextUpdateBusy(): void;
+	// The control plane takes the next forced update and holds it: its status says updating until the
+	// hold is released, as it does for the minutes that it deploys and checks an organization's
+	// releases. A test that holds an update releases it, or the fake cannot close.
+	holdNextUpdate(): HeldUpdate;
 	// The organization's status says verifying, as while the control plane checks an operation
 	// someone else began, until the returned function ends it with a deployment of its own: a forced
 	// update meanwhile answers 409.
@@ -48,6 +52,13 @@ export interface FakeWorkplace {
 	readonly busyAnswers: number;
 	readonly busyStatusReads: number;
 	close(): Promise<void>;
+}
+
+export interface HeldUpdate {
+	// Settles once the control plane took the update and shows it as updating.
+	readonly taken: Promise<void>;
+	// The control plane goes on with the update and ends it, as when its check passes.
+	release(): void;
 }
 
 interface FakeDeploymentStatus {
@@ -126,6 +137,10 @@ export async function startFakeWorkplace(
 	// The registrations each organization's last update that passed its check rendered.
 	const passedRegistrations = new Map<string, ReadonlyMap<string, string>>();
 	let refusesUpdate = false;
+	let heldNextUpdate: {
+		readonly markTaken: () => void;
+		readonly released: Promise<void>;
+	} | null = null;
 	const updateControls = {
 		failsNextCheck: false,
 		busyNextUpdate: false,
@@ -298,6 +313,8 @@ export async function startFakeWorkplace(
 			});
 			const fails = updateControls.failsNextCheck;
 			updateControls.failsNextCheck = false;
+			const hold = heldNextUpdate;
+			heldNextUpdate = null;
 			// The renders of an organization run one after the other, after the answer.
 			const previous = renders.get(organizationId) ?? null;
 			const renderAfter = async (): Promise<void> => {
@@ -305,6 +322,8 @@ export async function startFakeWorkplace(
 				await sleep(PICKUP_MS);
 				const deployedAt = new Date().toISOString();
 				statuses.set(organizationId, makeStatus('updating', deployedAt));
+				hold?.markTaken();
+				await hold?.released;
 				const rendered = await render(organizationId, organization.synapse);
 				statuses.set(organizationId, makeStatus('verifying', deployedAt));
 				if (fails) {
@@ -356,6 +375,12 @@ export async function startFakeWorkplace(
 		},
 		answerNextUpdateBusy: () => {
 			updateControls.busyNextUpdate = true;
+		},
+		holdNextUpdate: () => {
+			const taken = Promise.withResolvers<void>();
+			const released = Promise.withResolvers<void>();
+			heldNextUpdate = { markTaken: taken.resolve, released: released.promise };
+			return { taken: taken.promise, release: released.resolve };
 		},
 		holdAnotherOperation: (organizationId) => {
 			statuses.set(organizationId, makeStatus('verifying', readStatus(organizationId).deployedAt));
