@@ -410,6 +410,33 @@ describe('the life of a connection URL', () => {
 		expect(await listIds(platform, bridgeId)).toEqual([]);
 	});
 
+	it('ends a connection under way once its URL expires: Microsoft’s next answer, to the consent or to the sign-in, ends on the page that says so', async () => {
+		const atConsent = await askUrl(shortLived, shortLivedId);
+		const atSignIn = await askUrl(shortLived, shortLivedId);
+		const before = await readTenants(shortLived, shortLivedId);
+		const consentAnswered = await answerConsent(await startConsent(atConsent.url), ALPINE.admin);
+		const signInAsked = await followToPlatform(
+			await answerConsent(await startConsent(atSignIn.url), ALPINE.admin)
+		);
+		const signInAnswered = await signInAs(signInAsked, ALPINE.admin);
+		await waitUntilAfter(atSignIn.expiresAt);
+
+		const consentExpired = await followToPlatform(consentAnswered, { 'accept-language': 'en' });
+		const signInExpired = await followToPlatform(signInAnswered, { 'accept-language': 'en' });
+
+		for (const expired of [consentExpired, signInExpired]) {
+			expect(expired.status).toBe(410);
+			expect(expired.html).toContain('Connection URL expired');
+		}
+		expect(await readTenants(shortLived, shortLivedId)).toEqual(before);
+		expect((await observe(shortLived, shortLivedId, atConsent)).records).toMatchObject([
+			failedUse('org-lifecycle-short', shortLivedId, atConsent, 'consent', 'expired')
+		]);
+		expect((await observe(shortLived, shortLivedId, atSignIn)).records).toMatchObject([
+			failedUse('org-lifecycle-short', shortLivedId, atSignIn, 'sign-in', 'expired', ALPINE.id)
+		]);
+	});
+
 	it('ends a connection under way once its URL is revoked: Microsoft’s next answer, to the consent or to the sign-in, ends on the page that says so', async () => {
 		const bridgeId = await createWaitingBridge(platform, 'org-lifecycle-under-way');
 		const atConsent = await askUrl(platform, bridgeId);
