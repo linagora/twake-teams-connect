@@ -228,6 +228,8 @@
 			"bridgeDelete": "Bridge deletion",
 			"tenantsSet": "Tenants change",
 			"allowlistSet": "Allowlist change",
+			"connectionAsk": "Connection URL asked",
+			"connectionRevoke": "Connection URL revoked",
 			"connectionUse": "Connection URL used"
 		},
 		"target": {

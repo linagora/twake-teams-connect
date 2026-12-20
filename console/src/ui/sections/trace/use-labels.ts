@@ -20,6 +20,8 @@ const ACTION_KEYS: Readonly<Record<TraceAction, MessageKey>> = {
 	'bridge.delete': 'trace.action.bridgeDelete',
 	'tenants.set': 'trace.action.tenantsSet',
 	'allowlist.set': 'trace.action.allowlistSet',
+	'connection.ask': 'trace.action.connectionAsk',
+	'connection.revoke': 'trace.action.connectionRevoke',
 	'connection.use': 'trace.action.connectionUse'
 };
 
