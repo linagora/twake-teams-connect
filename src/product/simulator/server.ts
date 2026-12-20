@@ -16,6 +16,7 @@ import {
 import type { SimulatedGraph, SimulatedSubscription } from './graph.js';
 import { makeInputHtml, readQuery, sendHtml } from './html.js';
 import { CALLING_OPERATIONS, type SimulatedMicrosoft } from './microsoft.js';
+import { registerTenantConnectionRoutes } from './tenant-connection.js';
 
 // The most cards a test message attaches, which tests need few of.
 const MAX_CARDS = 5;
@@ -24,7 +25,8 @@ const newUser = z.object({
 	email: z.email(),
 	type: z.enum(['Member', 'Guest']),
 	displayName: z.string().min(1).max(256).optional(),
-	lacks: z.array(z.enum(CAPABILITIES)).default([])
+	lacks: z.array(z.enum(CAPABILITIES)).default([]),
+	isAdmin: z.boolean().default(false)
 });
 // A chat, or a message, a test dates days back, as one its members wrote in before it links them.
 const sentAt = z.iso.datetime().transform((value) => new Date(value));
@@ -521,6 +523,8 @@ export function makeSimulatorServer(
 		}
 		return reply.code(204).send();
 	});
+
+	registerTenantConnectionRoutes(app, microsoft);
 
 	return app;
 }
