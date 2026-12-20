@@ -3,6 +3,7 @@ import {
 	LdapRestError,
 	type DirectoryAdmin,
 	type DirectoryOrganization,
+	type DirectoryUser,
 	type DirectoryUsersPage,
 	type LdapRest,
 	type UsersQuery
@@ -25,11 +26,21 @@ export interface Directory {
 	// picked from: not kept, since each search is its own. Null when the directory does not know the
 	// organization.
 	fetchUsers(organizationId: string, query: UsersQuery): Promise<DirectoryUsersPage | null>;
+	// Every person of an organization whom a search matches, which tells whether a person is still
+	// listed without reading the organization's people whole: kept for the same few minutes, since
+	// the allowlist asks for each of its entries together. Null when the directory does not know the
+	// organization. A search that more people match than a few pages hold fails, since a person
+	// missing from the answer would read as one who left.
+	fetchMatches(organizationId: string, text: string): Promise<readonly DirectoryUser[] | null>;
 }
 
 // The biggest page ldap-rest gives on the development platform (read 2026-12-20): it gives fewer
 // where its own setting is lower, and says so.
 export const USERS_PAGE_LIMIT = 500;
+
+// A search that names a person's account matches that person and a few others: 2500 people are
+// more than any account's name matches.
+const MAX_MATCH_PAGES = 5;
 
 // ldap-rest fetches every user of an organization from OpenLDAP before it pages them, and the
 // deployment's OpenLDAP stops at 1000 entries (`openldap/init/40-sizelimit.sh` of
@@ -94,6 +105,31 @@ export function makeDirectory({ ldapRest, cacheMs }: DirectoryDeps): Directory {
 		cacheMs,
 		(admins) => admins !== null
 	);
+	const cacheMatches = makeCache<readonly DirectoryUser[] | null>(
+		cacheMs,
+		(matches) => matches !== null
+	);
+
+	const fetchAllMatches = async (
+		organizationId: string,
+		text: string
+	): Promise<readonly DirectoryUser[] | null> => {
+		const matches: DirectoryUser[] = [];
+		for (let page = 1; page <= MAX_MATCH_PAGES; page += 1) {
+			const read = await ldapRest.fetchUsers(organizationId, {
+				page,
+				limit: USERS_PAGE_LIMIT,
+				search: text
+			});
+			if (read === null) {
+				if (page === 1) return null;
+				throw new LdapRestError('failed', 404);
+			}
+			matches.push(...read.users);
+			if (!read.hasNextPage) return matches;
+		}
+		throw new LdapRestError('unreadable');
+	};
 
 	const fetchAllAdmins = async (
 		organizationId: string
@@ -121,6 +157,10 @@ export function makeDirectory({ ldapRest, cacheMs }: DirectoryDeps): Directory {
 		},
 		fetchAdmins: (organizationId) =>
 			cacheAdmins(organizationId, () => fetchAllAdmins(organizationId)),
-		fetchUsers: (organizationId, query) => ldapRest.fetchUsers(organizationId, query)
+		fetchUsers: (organizationId, query) => ldapRest.fetchUsers(organizationId, query),
+		fetchMatches: (organizationId, text) =>
+			cacheMatches(`${organizationId}\n${text.toLowerCase()}`, () =>
+				fetchAllMatches(organizationId, text)
+			)
 	};
 }
