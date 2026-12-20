@@ -1,6 +1,6 @@
 # The console
 
-The web application of the platform admins and, to come, the organization admins: a single-page application in React 19, built to the twake-react-app standard, that the platform serves under its public address at `/console` (ADR 0011, [architecture.md](../docs/architecture.md#the-console)). It signs people in through Twake's single sign-on, in French and English.
+The web application of the platform admins and the organization admins: a single-page application in React 19, built to the twake-react-app standard, that the platform serves under its public address at `/console` (ADR 0011, [architecture.md](../docs/architecture.md#the-console)). It signs people in through Twake's single sign-on, in French and English.
 
 It is a package of its own, with its own dependencies and lockfile, and `e2e/` is another, with the journeys that drive it in a browser. The platform's image builds the console in a stage of its own and carries the result at `./console` ([decisions.md](../docs/decisions.md), 2026-12-20).
 
@@ -31,10 +31,10 @@ ESLint keeps each folder to what it may import (`eslint.config.js`): `ui/` never
 
 ## Adding a section
 
-A section is a screen with a link in the sidebar, for the people who have one of its roles.
+A section is a screen with a link in the sidebar, for the people who have one of its roles. It is about the console as a whole (`scope: 'console'`, an address under `/console/`), or about one organization (`scope: 'organization'`, an address under `/console/organizations/{id}/`, which the sidebar lists in a group under the organization's name, while the person is in it): the organization's sections are behind the gate that reads the organization first, `ui/organization/OrganizationGate.tsx`, which says why when the person may not open it, and a screen of theirs reads the organization with `useLoadedOrganization()` (`ui/organization/queries.ts`) and the same query as the gate's, so that the platform is asked once. A section that a role has but that is of no use to some of its people says so with `appliesTo`.
 
 1. Make the folder `src/ui/sections/<name>/` with `section.ts`, which exports a `Section` (`ui/sections/section.ts`), and the screen it names. The section's `id` joins `ViewName` in `application/analytics/events.ts`, which names the view that analytics report. Read the person with `useLoadedPerson()`, the API through a query in a `queries.ts` of the folder that calls a use case, as `ui/person/queries.ts` does, and set the window's title and the view with `useDocumentTitle` and `usePageView`. The sidebar reports each opening of the section, and an action of the screen that a person triggers is an event of the same catalogue, reported where the person triggers it.
-2. Add the section to `SECTIONS` in `src/ui/sections/registry.ts`, in the order the sidebar lists it. The router and the sidebar follow.
+2. Add the section to `SECTIONS` in `src/ui/sections/registry.ts`, in the order the sidebar lists it, the console's sections after the home and the organization's after its own. The router and the sidebar follow.
 3. Add its texts to `src/locales/en.json` and `fr.json`: the type check fails when one lacks a key the other has.
 4. A call to the platform is a method of the `ConsoleApi` port (`application/ports/console-api.ts`), a use case that calls it, its entry in `UseCases` and `app/use-cases.ts`, and its implementation in `adapters/http/console-api.ts`, whose ky instance carries the person's access token.
 5. A journey for it, and its `data-testid`s in `e2e/pages/README.md`.

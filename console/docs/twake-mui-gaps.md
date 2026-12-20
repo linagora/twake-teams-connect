@@ -72,3 +72,10 @@ Each gap names what the console needs, what it uses meanwhile and where, and wha
 - **Found**: `logOut()` discovers the SSO's end-session endpoint first. When that fails, it logs the error, drops the tokens and goes to `/` (`dist/oidc.js`), where the platform's public listener answers not found.
 - **Meanwhile**: nothing: the person is signed out of the console in every tab and their access token is revoked at the platform, while their session at the SSO lasts until it ends. The console's `signOut` use case cannot see the failure, since the package does not throw it.
 - **Upstream**: `logOut()` goes to the post-logout redirect URI whatever the discovery says, or throws.
+
+## No titled block, and a list row that cuts its text
+
+- **Need**: a framed block with a heading and a line that says what it shows, as a region named by its heading, and a list row that holds a name, a line of details and labels at its end, whose text wraps where it must instead of being cut.
+- **Found**: twake-mui has no such block. Its `ListItemText` cuts its lines with an ellipsis by default (`ellipsis`), which hides a long address on a narrow screen, and a label beside it drops under the text as soon as the text is long.
+- **Meanwhile**: `src/ds/Panel/Panel.tsx` and `src/ds/DetailRow/DetailRow.tsx`.
+- **Upstream**: a `Panel`, or `Card` with a titled header and a region role, and a list row with an aside, in twake-mui.

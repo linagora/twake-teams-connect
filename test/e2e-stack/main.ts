@@ -4,6 +4,10 @@ import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
 
 import { startFakeHomeserver } from '../harness/fake-homeserver.js';
+import {
+	startFakeLdapRest,
+	type FakeOrganization as FakeDirectoryOrganization
+} from '../harness/fake-ldap-rest.js';
 import { startFakeSso, type FakePerson } from '../harness/fake-sso.js';
 import { startFakeWorkplace, type FakeOrganization } from '../harness/fake-workplace.js';
 import { CHART_VERSION } from '../harness/platform-bridge.js';
@@ -36,6 +40,99 @@ const UNREACHABLE: FakePerson = {
 	unreachable: true
 };
 
+// The organizations of Twake Workplace's directory, and their people. Acme Industries has a bridge,
+// which waits for its home tenant, and Globex has none. The owner of each is who signs in as its
+// organization admin, and signs in to nobody else's.
+const OWN_ORGANIZATION = { id: 'acme', name: 'Acme Industries', domain: 'acme.example.test' };
+const OTHER_ORGANIZATION = { id: 'globex', name: 'Globex', domain: 'globex.example.test' };
+const ORGANIZATION_ADMIN: FakePerson = {
+	email: 'olga.fournier@acme.example.test',
+	name: 'Olga Fournier'
+};
+const OTHER_ORGANIZATION_ADMIN: FakePerson = {
+	email: 'gina.renaud@globex.example.test',
+	name: 'Gina Renaud'
+};
+// An organization whose users the directory gives badly, so that its screen says its admins are
+// unavailable; one that has a bridge and no entry in the directory, which a platform admin opens; and
+// a person for whom the directory fails, whom the console must not tell that they have no role.
+const UNREADABLE_ORGANIZATION = { id: 'shaky', name: 'Shaky Works', domain: 'shaky.example.test' };
+const UNREADABLE_ORGANIZATION_ADMIN: FakePerson = {
+	email: 'mara.dubois@shaky.example.test',
+	name: 'Mara Dubois'
+};
+const UNKNOWN_ORGANIZATION = { id: 'orphan', name: 'Orphan', domain: 'orphan.example.test' };
+const DIRECTORY_UNREACHABLE: FakePerson = {
+	email: 'dora.directory@example.test',
+	name: 'Dora Directory'
+};
+// An admin of both organizations, whose home lets them choose one.
+const MULTI_ORGANIZATION_ADMIN: FakePerson = { email: 'sam.roux@example.test', name: 'Sam Roux' };
+const MULTI_ORGANIZATION_USER = {
+	uid: 'sam',
+	displayName: MULTI_ORGANIZATION_ADMIN.name,
+	mail: MULTI_ORGANIZATION_ADMIN.email,
+	role: 'admin'
+} as const;
+const DIRECTORY: readonly FakeDirectoryOrganization[] = [
+	{
+		...OWN_ORGANIZATION,
+		users: [
+			MULTI_ORGANIZATION_USER,
+			{
+				uid: 'olga',
+				displayName: ORGANIZATION_ADMIN.name,
+				mail: ORGANIZATION_ADMIN.email,
+				role: 'owner'
+			},
+			{
+				uid: 'adam',
+				displayName: 'Adam Lefèvre',
+				mail: 'adam.lefevre@acme.example.test',
+				role: 'admin'
+			},
+			{
+				uid: 'dana',
+				displayName: 'Dana Morel',
+				mail: 'dana.morel@acme.example.test',
+				role: 'admin',
+				disabled: true
+			},
+			{ uid: 'mia', displayName: 'Mia Petit', mail: 'mia.petit@acme.example.test', role: 'member' }
+		]
+	},
+	{
+		...OTHER_ORGANIZATION,
+		users: [
+			MULTI_ORGANIZATION_USER,
+			{
+				uid: 'gina',
+				displayName: OTHER_ORGANIZATION_ADMIN.name,
+				mail: OTHER_ORGANIZATION_ADMIN.email,
+				role: 'owner'
+			}
+		]
+	},
+	{
+		...UNREADABLE_ORGANIZATION,
+		usersUnreadable: true,
+		users: [
+			{
+				uid: 'mara',
+				displayName: UNREADABLE_ORGANIZATION_ADMIN.name,
+				mail: UNREADABLE_ORGANIZATION_ADMIN.email,
+				role: 'owner'
+			}
+		]
+	}
+];
+// A partner tenant of Acme Industries, which its bridge holds while it waits for its home tenant.
+const PARTNER_TENANT = {
+	id: '3f6d1a52-9c1e-4b7a-8e47-5d2c0a9b6f10',
+	name: 'Initech Partners',
+	emailDomains: ['initech.example.test', 'initech-partners.example.test']
+};
+
 function say(message: string): void {
 	process.stdout.write(`${message}\n`);
 }
@@ -45,7 +142,16 @@ const sso = await startFakeSso({
 	// A browser signs in over plain HTTP only on a localhost name.
 	hostname: 'localhost',
 	listenHost: LOOPBACK,
-	persons: [PLATFORM_ADMIN, OUTSIDER, UNREACHABLE]
+	persons: [
+		PLATFORM_ADMIN,
+		ORGANIZATION_ADMIN,
+		OTHER_ORGANIZATION_ADMIN,
+		MULTI_ORGANIZATION_ADMIN,
+		UNREADABLE_ORGANIZATION_ADMIN,
+		DIRECTORY_UNREACHABLE,
+		OUTSIDER,
+		UNREACHABLE
+	]
 });
 // The organizations the fake control plane deploys: none until a journey makes one, through the
 // control server below.
@@ -60,6 +166,9 @@ await silent.close();
 // What the console proposes for an organization's bridge, from the environment's patterns.
 const HOMESERVER_URL_PATTERN = `${homeserver.url}/{organization}`;
 const TWAKE_CHAT_URL_PATTERN = 'https://chat-{organization}.example.org';
+const ldapRest = await startFakeLdapRest({ listenHost: LOOPBACK });
+ldapRest.setDirectory(DIRECTORY);
+ldapRest.failForAddress(DIRECTORY_UNREACHABLE.email);
 const platform = await startPlatform(postgres.adminUrl, workplace, {
 	...(IMAGE === undefined ? {} : { image: IMAGE }),
 	settings: {
@@ -70,19 +179,53 @@ const platform = await startPlatform(postgres.adminUrl, workplace, {
 	console: {
 		sso,
 		platformAdmins: [PLATFORM_ADMIN.email],
+		ldapRest,
 		...(IMAGE === undefined ? { directory: CONSOLE_DIR } : {})
 	}
 });
 
-// A platform admin's access token must open the console's API: the platform asks the SSO about it,
-// and tells the role the setting gives.
-const { accessToken } = sso.signIn(PLATFORM_ADMIN);
-const me = await fetch(`${platform.publicUrl}/console/api/me`, {
-	headers: { authorization: `Bearer ${accessToken}` }
+// A bridge is created without tenants, as the console creates them, so that it waits for its home
+// tenant: Acme Industries', which takes a partner tenant, and one the directory knows nothing of.
+async function createWaitingBridge(organization: { id: string; domain: string }): Promise<string> {
+	const created = await platform.callApi('POST', '/bridges', {
+		organizationId: organization.id,
+		serverName: organization.domain,
+		homeserverUrl: `http://${LOOPBACK}:9`,
+		twakeChatUrl: `https://chat.${organization.domain}`
+	});
+	const bridge = z.object({ id: z.string() }).safeParse(created.body);
+	if (created.status !== 201 || !bridge.success) {
+		throw new Error(`The platform did not create a bridge: ${String(created.status)}`);
+	}
+	return bridge.data.id;
+}
+const acmeBridgeId = await createWaitingBridge(OWN_ORGANIZATION);
+await createWaitingBridge(UNKNOWN_ORGANIZATION);
+const tenanted = await platform.callApi('PUT', `/bridges/${acmeBridgeId}/tenants`, {
+	partners: [PARTNER_TENANT]
 });
-const told = z.object({ roles: z.array(z.string()) }).safeParse(await me.json());
-if (me.status !== 200 || !told.success || !told.data.roles.includes('platform-admin')) {
-	throw new Error(`The platform does not tell a platform admin so: ${String(me.status)}`);
+if (tenanted.status !== 200) {
+	throw new Error(`The platform did not take the partner tenant: ${JSON.stringify(tenanted.body)}`);
+}
+
+// A platform admin's access token must open the console's API: the platform asks the SSO about it,
+// and tells the role the setting gives. An organization admin's, which the directory gives, must
+// too: the platform signs its request to the directory as the directory's server checks it.
+async function fetchRoles(person: FakePerson): Promise<readonly string[] | null> {
+	const { accessToken } = sso.signIn(person);
+	const answer = await fetch(`${platform.publicUrl}/console/api/me`, {
+		headers: { authorization: `Bearer ${accessToken}` }
+	});
+	const told = z.object({ roles: z.array(z.string()) }).safeParse(await answer.json());
+	return answer.status === 200 && told.success ? told.data.roles : null;
+}
+for (const [person, role] of [
+	[PLATFORM_ADMIN, 'platform-admin'],
+	[ORGANIZATION_ADMIN, 'organization-admin']
+] as const) {
+	if (!(await fetchRoles(person))?.includes(role)) {
+		throw new Error(`The platform does not tell a person that they are a ${role}`);
+	}
 }
 
 const control = await startControl({
@@ -101,12 +244,33 @@ await writeFile(
 		platformUrl: platform.publicUrl,
 		ssoUrl: sso.issuer,
 		controlUrl: control.url,
-		persons: { platformAdmin: PLATFORM_ADMIN, outsider: OUTSIDER, unreachable: UNREACHABLE },
+		persons: {
+			platformAdmin: PLATFORM_ADMIN,
+			organizationAdmin: ORGANIZATION_ADMIN,
+			otherOrganizationAdmin: OTHER_ORGANIZATION_ADMIN,
+			multiOrganizationAdmin: MULTI_ORGANIZATION_ADMIN,
+			unreadableOrganizationAdmin: UNREADABLE_ORGANIZATION_ADMIN,
+			directoryUnreachable: DIRECTORY_UNREACHABLE,
+			outsider: OUTSIDER,
+			unreachable: UNREACHABLE
+		},
 		organizations: {
 			homeserverUrlPattern: HOMESERVER_URL_PATTERN,
 			twakeChatUrlPattern: TWAKE_CHAT_URL_PATTERN,
 			unreachableHomeserverUrl
-		}
+		},
+		// The organizations of the fake directory: the one the first organization admin administers,
+		// whose bridge waits for its home tenant, the one only the other does, which has no bridge, the
+		// one whose users the directory gives badly, and the one that has a bridge and no entry in the
+		// directory.
+		directoryOrganizations: {
+			own: OWN_ORGANIZATION,
+			other: OTHER_ORGANIZATION,
+			unreadable: UNREADABLE_ORGANIZATION,
+			unknown: UNKNOWN_ORGANIZATION
+		},
+		// The partner tenant that the bridge of the first organization holds.
+		tenants: { partner: PARTNER_TENANT }
 	})
 );
 say(`The stack is ready: ${platform.publicUrl}/console/`);
@@ -118,6 +282,7 @@ async function stop(): Promise<void> {
 	await rm(STATE_FILE, { force: true });
 	await control.close();
 	const failures = await platform.stop();
+	await ldapRest.close();
 	await workplace.close();
 	await homeserver.close();
 	await sso.close();

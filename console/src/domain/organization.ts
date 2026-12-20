@@ -65,7 +65,7 @@ export const DEPLOYMENT_STATUSES = [
 ] as const;
 export type DeploymentStatus = (typeof DEPLOYMENT_STATUSES)[number];
 
-export function findBridgeState(bridge: Bridge): BridgeState | null {
+export function findBridgeState(bridge: Pick<Bridge, 'state'>): BridgeState | null {
 	return BRIDGE_STATES.find((state) => state === bridge.state) ?? null;
 }
 
@@ -143,4 +143,71 @@ export function trimBridgeValues(values: BridgeValues): BridgeValues {
 		homeserverUrl: values.homeserverUrl.trim(),
 		twakeChatUrl: values.twakeChatUrl.trim()
 	};
+}
+
+// What an organization's own admin sees of it, read-only: its bridge's state, its tenants and its
+// admins, as the platform tells them at GET /console/api/organizations/{id}.
+
+export interface Tenant {
+	readonly id: string;
+	readonly name: string;
+	readonly emailDomains: readonly string[];
+}
+
+// The tenants a bridge holds: none for a bridge that waits for its home tenant, and the partner
+// tenants it has so far.
+export interface OrganizationTenants {
+	readonly home: Tenant | null;
+	readonly partners: readonly Tenant[];
+}
+
+export type AdminRole = 'owner' | 'admin';
+export type AdminStatus = 'active' | 'disabled';
+
+// A person whom Twake Workplace's directory lists as owner or admin of the organization.
+export interface OrganizationAdmin {
+	readonly uid: string;
+	readonly displayName: string;
+	readonly mail: string | null;
+	readonly role: AdminRole;
+	readonly status: AdminStatus;
+}
+
+// What the directory says of the organization's admins, or why it says nothing: it does not answer,
+// does not know the organization, or the platform has none set up. The rest of the screen is shown
+// all the same.
+export const ADMINS_WITHOUT_LIST = ['unavailable', 'unknown', 'unconfigured'] as const;
+export type AdminsWithoutList = (typeof ADMINS_WITHOUT_LIST)[number];
+export type OrganizationAdmins =
+	| { readonly state: 'listed'; readonly admins: readonly OrganizationAdmin[] }
+	| { readonly state: AdminsWithoutList };
+
+export interface OrganizationOverview {
+	readonly id: string;
+	// What the directory says of the organization, which only an organization admin's own carry.
+	readonly name: string | null;
+	readonly domain: string | null;
+	// Null for an organization without a bridge.
+	readonly bridge: Pick<Bridge, 'state'> | null;
+	readonly tenants: OrganizationTenants;
+	readonly admins: OrganizationAdmins;
+}
+
+// What the organization is called in a title: its name, else its domain, else its id.
+export function computeOrganizationTitle(
+	organization: Pick<OrganizationOverview, 'id' | 'name' | 'domain'>
+): string {
+	return organization.name ?? organization.domain ?? organization.id;
+}
+
+// The owner first, then the admins by name, as a person reads them.
+export function sortAdmins(
+	admins: readonly OrganizationAdmin[],
+	compareNames: (a: string, b: string) => number
+): readonly OrganizationAdmin[] {
+	return admins.toSorted(
+		(a, b) =>
+			Number(b.role === 'owner') - Number(a.role === 'owner') ||
+			compareNames(a.displayName, b.displayName)
+	);
 }

@@ -21,6 +21,25 @@ export interface Texts {
 	readonly unavailableTitle: string;
 	readonly unavailableWindowTitle: string;
 	readonly organizations: OrganizationsTexts;
+
+	readonly organizationAdminRole: string;
+	readonly homeOrganizations: string;
+	readonly organizationNavigation: string;
+	readonly organizationWindowTitle: (name: string) => string;
+	readonly organizationDomain: (domain: string) => string;
+	readonly bridgeWaitingDescription: string;
+	readonly bridgeNone: string;
+	readonly tenantNoHome: string;
+	readonly tenantPartner: string;
+	// The two email domains of a tenant, listed as the language lists two.
+	readonly tenantDomains: (first: string, second: string) => string;
+	readonly adminOwner: string;
+	readonly adminAdmin: string;
+	readonly adminDisabled: string;
+	readonly adminsUnavailable: string;
+	readonly adminsUnknown: string;
+	readonly organizationForbiddenTitle: string;
+	readonly organizationForbiddenWindowTitle: string;
 }
 
 // The Organizations section's words.
@@ -102,7 +121,25 @@ export const TEXTS: Readonly<Record<Locale, Texts>> = {
 			homeserverStep: 'Failed at: homeserver check',
 			created: 'The bridge is created. It waits for its home tenant.',
 			invalidAddress: 'Enter an address that starts with http:// or https://.'
-		}
+		},
+		organizationAdminRole: 'Organization admin',
+		homeOrganizations: 'Your organizations',
+		organizationNavigation: 'Organization',
+		organizationWindowTitle: (name) => `Organization ${name} - Twake Teams Connect`,
+		organizationDomain: (domain) => `Domain: ${domain}`,
+		bridgeWaitingDescription: "The bridge starts once the organization's home tenant is connected.",
+		bridgeNone: 'This organization has no bridge yet. LINAGORA creates it.',
+		tenantNoHome: 'No home tenant is connected yet.',
+		tenantPartner: 'Partner tenant',
+		tenantDomains: (first, second) => `Email domains: ${first} and ${second}`,
+		adminOwner: 'Owner',
+		adminAdmin: 'Admin',
+		adminDisabled: 'Account disabled',
+		adminsUnavailable:
+			"Twake Workplace's directory does not answer, so the administrators cannot be listed now. Try again in a moment.",
+		adminsUnknown: "Twake Workplace's directory does not know this organization.",
+		organizationForbiddenTitle: 'You do not administer this organization',
+		organizationForbiddenWindowTitle: 'No access to this organization - Twake Teams Connect'
 	},
 	fr: {
 		tag: 'fr-FR',
@@ -149,6 +186,25 @@ export const TEXTS: Readonly<Record<Locale, Texts>> = {
 			homeserverStep: 'Échec à : vérification du homeserver',
 			created: 'La passerelle est créée. Elle attend son tenant domicile.',
 			invalidAddress: 'Saisissez une adresse qui commence par http:// ou https://.'
-		}
+		},
+		organizationAdminRole: 'Administrateur de l’organisation',
+		homeOrganizations: 'Vos organisations',
+		organizationNavigation: 'Organisation',
+		organizationWindowTitle: (name) => `Organisation ${name} - Twake Teams Connect`,
+		organizationDomain: (domain) => `Domaine : ${domain}`,
+		bridgeWaitingDescription:
+			'La passerelle démarre dès que le tenant domicile de l’organisation est connecté.',
+		bridgeNone: 'Cette organisation n’a pas encore de passerelle. LINAGORA la crée.',
+		tenantNoHome: 'Aucun tenant domicile n’est encore connecté.',
+		tenantPartner: 'Tenant partenaire',
+		tenantDomains: (first, second) => `Domaines de messagerie : ${first} et ${second}`,
+		adminOwner: 'Propriétaire',
+		adminAdmin: 'Administrateur',
+		adminDisabled: 'Compte désactivé',
+		adminsUnavailable:
+			'L’annuaire de Twake Workplace ne répond pas : les administrateurs ne peuvent pas être listés pour l’instant. Réessayez dans un instant.',
+		adminsUnknown: 'L’annuaire de Twake Workplace ne connaît pas cette organisation.',
+		organizationForbiddenTitle: 'Vous n’administrez pas cette organisation',
+		organizationForbiddenWindowTitle: 'Accès refusé à cette organisation - Twake Teams Connect'
 	}
 };

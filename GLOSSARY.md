@@ -31,11 +31,11 @@ _Avoid_: admin, global admin
 ## Tenants
 
 **Home tenant**:
-The sponsor's Microsoft 365 tenant.
+The sponsor's Microsoft 365 tenant. French: tenant d'accueil.
 _Avoid_: own tenant, internal tenant
 
 **Partner tenant**:
-A Microsoft 365 tenant of one or more partners, independent of the home tenant.
+A Microsoft 365 tenant of one or more partners, independent of the home tenant. French: tenant partenaire.
 _Avoid_: external tenant, federated tenant
 
 **Test tenant**:

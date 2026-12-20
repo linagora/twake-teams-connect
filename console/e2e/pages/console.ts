@@ -13,6 +13,14 @@ export function findPersonName(page: Page): Locator {
 	return page.getByTestId('person-name');
 }
 
+export function findHomeOrganization(page: Page, organizationId: string): Locator {
+	return page.getByTestId(`home-organization-${organizationId}`);
+}
+
+export function findPersonRole(page: Page): Locator {
+	return page.getByTestId('person-role');
+}
+
 export function findSignOutButton(page: Page): Locator {
 	return page.getByTestId('sign-out');
 }
@@ -132,4 +140,73 @@ export function findCreateBridgeFailure(page: Page): Locator {
 
 export function findCreateBridgeDone(page: Page): Locator {
 	return page.getByTestId('create-bridge-done');
+}
+
+export function findOrganizationTitle(page: Page): Locator {
+	return page.getByTestId('organization-title');
+}
+
+export function findOrganizationDomain(page: Page): Locator {
+	return page.getByTestId('organization-domain');
+}
+
+// The name of the organization that the navigation's group of its sections carries.
+export function findNavigationOrganization(page: Page): Locator {
+	return page.getByTestId('navigation-organization');
+}
+
+export function findBridgePanel(page: Page): Locator {
+	return page.getByTestId('organization-bridge');
+}
+
+export function findBridgeState(page: Page): Locator {
+	return page.getByTestId('bridge-state');
+}
+
+export function findBridgeNone(page: Page): Locator {
+	return page.getByTestId('bridge-none');
+}
+
+export function findTenantsNoHome(page: Page): Locator {
+	return page.getByTestId('tenants-no-home');
+}
+
+// A tenant of the organization, by its id.
+export function findTenant(page: Page, tenantId: string): Locator {
+	return page.getByTestId(`tenant-${tenantId}`);
+}
+
+export function findAdmins(page: Page): Locator {
+	return page.getByTestId('admins-list').getByRole('listitem');
+}
+
+// What the admins' panel says in place of a list: the directory lists none (`listed`), does not
+// answer (`unavailable`), does not know the organization (`unknown`) or is not set up
+// (`unconfigured`).
+export function findAdminsNotice(
+	page: Page,
+	state: 'listed' | 'unavailable' | 'unknown' | 'unconfigured'
+): Locator {
+	return page.getByTestId(`admins-${state}`);
+}
+
+// An admin of the organization, by their uid in the directory.
+export function findAdmin(page: Page, uid: string): Locator {
+	return page.getByTestId(`admin-${uid}`);
+}
+
+export function findAdminDisabled(page: Page, uid: string): Locator {
+	return page.getByTestId(`admin-${uid}-disabled`);
+}
+
+export function findOrganizationUnknownTitle(page: Page): Locator {
+	return page.getByTestId('organization-unknown-title');
+}
+
+export function findOrganizationForbiddenTitle(page: Page): Locator {
+	return page.getByTestId('organization-forbidden-title');
+}
+
+export function findOrganizationBack(page: Page): Locator {
+	return page.getByTestId('organization-back');
 }

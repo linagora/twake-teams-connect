@@ -29,7 +29,9 @@ export function ConsoleLayout({ person, sections, children }: ConsoleLayoutProps
 			}}
 			skipLinkTestId="skip-link"
 			header={<ConsoleHeader person={person} />}
-			navigation={sections.length === 0 ? null : <SectionNavigation sections={sections} />}
+			navigation={
+				sections.length === 0 ? null : <SectionNavigation person={person} sections={sections} />
+			}
 			navigationLabel={t('common.sections')}
 			focusKey={pathname}
 		>
