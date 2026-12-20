@@ -302,6 +302,15 @@ const bridgeSchema = z
 				.min(1)
 				.default(24 * 60 * 60)
 		),
+		// An hour by default (#37): an allowlisted Matrix account that does not exist yet is looked for
+		// that often, since Twake Chat makes one when its user first signs in. Shorter serves tests.
+		MATRIX_ACCOUNT_LOOKUP_SECONDS: setting(
+			z.coerce
+				.number()
+				.int()
+				.min(1)
+				.default(60 * 60)
+		),
 		TEAMS_RETRY_ATTEMPTS: setting(z.coerce.number().int().min(1).max(100).default(8)),
 		TEAMS_RETRY_SECONDS: setting(z.coerce.number().int().min(1).default(600)),
 		// A day by default (decisions, 2026-12-17): a call of the homeserver outbox that fails for now
@@ -505,6 +514,9 @@ export interface Config extends RegistrationSettings, Omit<ServiceSettings, 'mic
 	readonly reconciliationMs: number;
 	// How long a ghost's photo serves before the bridge reads it again.
 	readonly photoRereadMs: number;
+	// How long after a look the bridge bot looks again for the allowlisted Matrix accounts that did
+	// not exist yet, to write first to those that now do.
+	readonly matrixAccountLookupMs: number;
 	readonly tenants: Tenants;
 	readonly allowlist: readonly AllowlistEntry[];
 }
@@ -563,6 +575,7 @@ export function loadConfig(env: NodeJS.ProcessEnv): SettingsResult<Config> {
 			homeserverOutboxRetryMs: values.HOMESERVER_OUTBOX_RETRY_SECONDS * 1_000,
 			reconciliationMs: values.RECONCILIATION_SECONDS * 1_000,
 			photoRereadMs: values.PHOTO_REREAD_SECONDS * 1_000,
+			matrixAccountLookupMs: values.MATRIX_ACCOUNT_LOOKUP_SECONDS * 1_000,
 			tenants: directory.data.tenants,
 			allowlist: directory.data.allowlist
 		}

@@ -8,6 +8,7 @@ const SEND_MESSAGE_PATH = /^\/_matrix\/client\/v3\/rooms\/[^/]+\/send\/m\.room\.
 const WHO_AM_I_PATH = '/_matrix/client/v3/account/whoami';
 const JOIN_PATH = /^\/_matrix\/client\/v3\/rooms\/[^/]+\/join$/u;
 const CREATE_ROOM_PATH = '/_matrix/client/v3/createRoom';
+const PROFILE_PATH = /^\/_matrix\/client\/v3\/profile\//u;
 const ROOM_PATH = /^\/_matrix\/client\/v3\/rooms\/([^/]+)\//u;
 
 // The encryption event the proxy adds to a room's creation.
@@ -66,6 +67,8 @@ export interface HomeserverProxy {
 	setWhoAmIFault(fault: WhoAmIFault): void;
 	setJoinFault(fault: JoinFault): void;
 	setRoomFault(fault: RoomFault): void;
+	// How long the homeserver takes to answer the bridge's reads of a profile, as one that is slow.
+	setProfileDelay(delayMs: number): void;
 	// Whether the rooms the bridge creates come out encrypted, as from a homeserver that encrypts
 	// the rooms it creates (ADR 0003): each creation's initial state gets an encryption event.
 	setCreatedRoomsEncrypted(encrypted: boolean): void;
@@ -92,6 +95,7 @@ export async function startHomeserverProxy(homeserverUrl: string): Promise<Homes
 	let joinFault: JoinFault = 'none';
 	let roomFault: RoomFault = 'none';
 	let faultedRoomCalls = 0;
+	let profileDelayMs = 0;
 	let createdRoomsEncrypted = false;
 	const heldDownloads: (() => void)[] = [];
 	// A room creation is read whole, for its initial state to get the encryption event.
@@ -170,6 +174,10 @@ export async function startHomeserverProxy(homeserverUrl: string): Promise<Homes
 			);
 			return;
 		}
+		if (profileDelayMs > 0 && incoming.method === 'GET' && PROFILE_PATH.test(asked.pathname)) {
+			setTimeout(() => forward(target, incoming, outgoing, null), profileDelayMs);
+			return;
+		}
 		const fault = findFault(incoming);
 		if (fault === 'none') {
 			forward(target, incoming, outgoing, null);
@@ -210,6 +218,9 @@ export async function startHomeserverProxy(homeserverUrl: string): Promise<Homes
 		},
 		setRoomFault: (next) => {
 			roomFault = next;
+		},
+		setProfileDelay: (next) => {
+			profileDelayMs = next;
 		},
 		setCreatedRoomsEncrypted: (encrypted) => {
 			createdRoomsEncrypted = encrypted;

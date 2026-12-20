@@ -356,6 +356,11 @@ export interface HomeserverGateway {
 	// Whether the room is encrypted, as the ghost given, or the bridge bot for null, reads its state:
 	// it holds an encryption event then (#12).
 	isRoomEncrypted(ghostUserId: string | null, roomId: string): Promise<HomeserverResult<boolean>>;
+	// Whether the user has a Matrix account, as the bridge bot reads their profile, which a missing
+	// account has no row for: the homeserver answers 404, `M_UNKNOWN` on the black-box suite's
+	// Synapse and not `M_NOT_FOUND`, so the status tells. It accepts an invite for a missing account,
+	// which therefore proves nothing (#37).
+	hasMatrixAccount(userId: string): Promise<HomeserverResult<boolean>>;
 	// The member's membership in the room, as the ghost given, or the bridge bot for null, reads
 	// it: null when the room holds no member event of theirs.
 	fetchMembership(
@@ -846,6 +851,16 @@ export function makeHomeserverGateway(config: Config): HomeserverGateway {
 			const read = await request({ method: 'GET', path, body: null, ghostUserId });
 			if (read.ok) return { ok: true, value: true };
 			return read.failure.errcode === 'M_NOT_FOUND' ? { ok: true, value: false } : read;
+		},
+		hasMatrixAccount: async (userId) => {
+			const read = await request({
+				method: 'GET',
+				path: `/_matrix/client/v3/profile/${encodeURIComponent(userId)}`,
+				body: null,
+				ghostUserId: null
+			});
+			if (read.ok) return { ok: true, value: true };
+			return read.failure.status === 404 ? { ok: true, value: false } : read;
 		},
 		fetchMembership: async (ghostUserId, roomId, memberUserId) => {
 			const path = `${room(roomId)}/state/m.room.member/${encodeURIComponent(memberUserId)}`;

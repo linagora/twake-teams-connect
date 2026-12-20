@@ -73,6 +73,10 @@ _Avoid_: whitelist, ACL
 The address the bridge bot sends an internal user for one tenant of their allowlist entry without a link, or whose link broke. Each visit opens a sign-in at that tenant, until the tenant has a link that is not broken, and only while the bridge admin has let double puppeting cover the internal user. French: adresse de connexion.
 _Avoid_: sign-in link, login URL
 
+**Sign-in offer**:
+The bridge bot's writing, on its own, of the sign-in URL of one tenant of an internal user's allowlist entry: in the first message, or in a message of its own once the allowlist names the tenant for them: a tenant added to their entry, or one named again after the allowlist dropped it. The bridge records each offer, so that it makes it once. French: offre de connexion.
+_Avoid_: invitation, proposal
+
 **File URL**:
 The address the bridge serves for one file an internal user sent in a portal room, which a Teams message carries and which opens the file for whoever has it while the bridge admin leaves file URLs on, until it expires or the file's event is deleted. French: adresse de fichier.
 _Avoid_: file link, download link
@@ -80,6 +84,10 @@ _Avoid_: file link, download link
 **Bridge bot**:
 The Matrix user owned by the bridge that talks with each internal user in a direct chat, where it sends the sign-in URLs and answers the commands, and that posts the bridge's notices in each portal room. French: bot de la passerelle.
 _Avoid_: bridge account, service bot
+
+**First message**:
+What the bridge bot writes first to an internal user the allowlist names, in the direct chat they have with it, or in an unencrypted one it opens once their Matrix account exists: that they may link, what a link lets the bridge do in their name, and a sign-in offer for each tenant of their entry without a link. French: premier message.
+_Avoid_: welcome message, onboarding message
 
 **Ghost**:
 A Matrix user owned by the bridge that stands in Twake Chat for one Teams user without a link. French: fantôme.
