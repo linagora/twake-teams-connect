@@ -41,4 +41,24 @@ export function registerOrganizationTenantsRoutes(
 				return reply.code(409).send({ error: asked.kind });
 		}
 	});
+
+	// The reason a URL cannot be revoked is the one its page gives: used, expired or revoked.
+	scope.delete<{ Params: { connectionId: string } }>(
+		'/connections/:connectionId',
+		async (request, reply) => {
+			const revoked = await changes.revokeConnection(
+				request,
+				getOrganizationScope(request).id,
+				request.params.connectionId
+			);
+			switch (revoked.kind) {
+				case 'revoked':
+					return reply.send({ connection: revoked.connection });
+				case 'not found':
+					return reply.code(404).send({ error: 'not found' });
+				case 'spent':
+					return reply.code(409).send({ error: revoked.reason });
+			}
+		}
+	);
 }

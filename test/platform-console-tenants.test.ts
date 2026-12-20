@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, afterEach, beforeAll, describe, expect, inject, it } from 'vitest';
 
+import { visit } from './harness/browser.js';
 import { makeConsoleClient, type ConsoleSession } from './harness/console-client.js';
 import { startFakeLdapRest, type FakeLdapRest } from './harness/fake-ldap-rest.js';
 import { startFakeMicrosoft, type FakeMicrosoft } from './harness/fake-microsoft.js';
@@ -348,6 +349,109 @@ describe("the console's tenants of an organization", () => {
 			expect((await readTrace('acme')).length).toBe(before);
 			const listed = await olga.call('GET', '/organizations/acme/tenants');
 			expect(listed.body).toMatchObject({ connections: [] });
+		});
+	});
+
+	describe('revoking a connection URL', () => {
+		// Asks a URL of Acme's for a partner tenant as Olga, and gives it with its id.
+		const askAsOlga = async (): Promise<{ id: string; url: string; expiresAt: string }> => {
+			const asked = await olga.call('POST', '/organizations/acme/connections', {
+				role: 'partner'
+			});
+			expect(asked.status).toBe(201);
+			const { connection } = asked.body as {
+				connection: { id: string; url: string; expiresAt: string };
+			};
+			platform.logGuard.addCanary(connection.url.split('/').at(-1) ?? '');
+			return connection;
+		};
+
+		it('revokes a pending URL as the organization admin, whose page then says so, and records it under their name', async () => {
+			const asked = await askAsOlga();
+
+			const revoked = await olga.call('DELETE', `/organizations/acme/connections/${asked.id}`);
+
+			expect(revoked).toMatchObject({
+				status: 200,
+				body: {
+					connection: {
+						id: asked.id,
+						role: 'partner',
+						expiresAt: asked.expiresAt,
+						revokedAt: expect.any(String) as string
+					}
+				}
+			});
+			const listed = await olga.call('GET', '/organizations/acme/tenants');
+			expect(listed.body).toMatchObject({ connections: [] });
+			const [revocation] = await readTrace('acme');
+			expect(revocation).toMatchObject({
+				action: 'connection.revoke',
+				outcome: 'done',
+				organizationId: 'acme',
+				author: { kind: 'person', subject: OLGA.email, email: OLGA.email },
+				targets: [
+					{ kind: 'bridge', id: acmeBridgeId, change: null },
+					{ kind: 'connection', id: asked.id, change: 'removed' }
+				]
+			});
+			// What a tenant admin meets at the URL is recorded under the name of whoever asked for it.
+			const page = await visit(asked.url, { 'accept-language': 'en' });
+			expect(page.html).toContain('Connection URL revoked');
+			const [attempt] = await readTrace('acme');
+			expect(attempt).toMatchObject({
+				action: 'connection.use',
+				outcome: 'failed',
+				step: 'open',
+				reason: 'revoked',
+				author: { kind: 'person', email: OLGA.email }
+			});
+		});
+
+		it("refuses a URL that was revoked already, and one that is not the organization's, and says so by a code", async () => {
+			const asked = await askAsOlga();
+			const ofOtherOrganization = await ivan.call('POST', '/organizations/initech/connections', {
+				role: 'partner'
+			});
+			const otherId = (ofOtherOrganization.body as { connection: { id: string } }).connection.id;
+			platform.logGuard.addCanary(
+				(ofOtherOrganization.body as { connection: { url: string } }).connection.url
+					.split('/')
+					.at(-1) ?? ''
+			);
+			await olga.call('DELETE', `/organizations/acme/connections/${asked.id}`);
+
+			const again = await olga.call('DELETE', `/organizations/acme/connections/${asked.id}`);
+			const unknown = await olga.call('DELETE', `/organizations/acme/connections/${randomUUID()}`);
+			const notAnId = await olga.call('DELETE', '/organizations/acme/connections/not-an-id');
+			const other = await olga.call('DELETE', `/organizations/acme/connections/${otherId}`);
+
+			expect(again).toMatchObject({ status: 409, body: { error: 'revoked' } });
+			expect(unknown).toMatchObject({ status: 404, body: { error: 'not found' } });
+			expect(notAnId).toMatchObject({ status: 404, body: { error: 'not found' } });
+			expect(other).toMatchObject({ status: 404, body: { error: 'not found' } });
+			// Initech's URL is still pending, and each refusal is recorded by its outcome.
+			const initech = await ivan.call('GET', '/organizations/initech/tenants');
+			expect(initech.body).toMatchObject({
+				connections: expect.arrayContaining([expect.objectContaining({ id: otherId })]) as unknown[]
+			});
+			const outcomes = (await readTrace('acme'))
+				.filter(({ action }) => action === 'connection.revoke')
+				.map(({ outcome }) => outcome);
+			expect(outcomes.slice(0, 4)).toEqual(['not found', 'not found', 'not found', 'revoked']);
+		});
+
+		it("is the scope's: an admin of another organization revokes nothing", async () => {
+			const asked = await askAsOlga();
+
+			const asOtherAdmin = await gina.call('DELETE', `/organizations/acme/connections/${asked.id}`);
+
+			expect(asOtherAdmin).toMatchObject({ status: 403, body: { error: 'forbidden' } });
+			const listed = await olga.call('GET', '/organizations/acme/tenants');
+			expect(listed.body).toMatchObject({
+				connections: [expect.objectContaining({ id: asked.id })]
+			});
+			await olga.call('DELETE', `/organizations/acme/connections/${asked.id}`);
 		});
 	});
 });
