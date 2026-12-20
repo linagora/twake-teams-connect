@@ -7,6 +7,11 @@ import { readStack } from './helpers/stack';
 // phone as narrow as 320 CSS px, which is where a page that does not reflow shows.
 const stack = readStack();
 
+// The screenshots of tests/screenshots.spec.ts are taken on request, as E2E_SCREENSHOT_DIR asks, and
+// on a desktop's width alone.
+const SCREENSHOTS = /screenshots\.spec\.ts/;
+const takesScreenshots = process.env['E2E_SCREENSHOT_DIR'] !== undefined;
+
 export default defineConfig({
 	testDir: './tests',
 	fullyParallel: true,
@@ -20,8 +25,12 @@ export default defineConfig({
 		trace: 'retain-on-failure'
 	},
 	projects: [
-		{ name: 'desktop', use: { ...devices['Desktop Chrome'] } },
-		{ name: 'tablet', use: { ...devices['Galaxy Tab S4'] } },
-		{ name: 'phone', use: { ...devices['Galaxy S9+'] } }
+		{
+			name: 'desktop',
+			use: { ...devices['Desktop Chrome'] },
+			testIgnore: takesScreenshots ? undefined : SCREENSHOTS
+		},
+		{ name: 'tablet', use: { ...devices['Galaxy Tab S4'] }, testIgnore: SCREENSHOTS },
+		{ name: 'phone', use: { ...devices['Galaxy S9+'] }, testIgnore: SCREENSHOTS }
 	]
 });
