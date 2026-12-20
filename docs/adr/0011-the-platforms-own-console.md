@@ -9,7 +9,7 @@ The platform admin and the organization admins run the platform through a web co
 ## Consequences
 
 - The organization admin opens a second console besides Twake Pro, at another address, during the pilot.
-- The platform cannot read who administers an organization in Twake Workplace: the platform admin names each organization's admins, until Twake Workplace tells it.
+- The console needs clients of its own in Twake's single sign-on, and a credential of its own on Twake Workplace's directory API, ldap-rest, which tells it who administers an organization, as it tells Twake Pro.
 - The console's API, which the platform serves, can later back a section of Twake Pro that the Twake team builds, the console then giving way to it.
 
 ## Considered Options
