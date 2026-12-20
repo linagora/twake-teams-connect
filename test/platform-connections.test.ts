@@ -82,6 +82,17 @@ interface AskedConnection {
 	readonly expiresAt: string;
 }
 
+interface TracedUse {
+	readonly author: { readonly kind: string };
+	readonly organizationId: string | null;
+	readonly outcome: string;
+	readonly targets: readonly {
+		readonly kind: string;
+		readonly id: string;
+		readonly change: string | null;
+	}[];
+}
+
 describe('a tenant admin connects a tenant through a connection URL', () => {
 	let synapse: OrganizationSynapse;
 	let workplace: FakeWorkplace;
@@ -103,6 +114,12 @@ describe('a tenant admin connects a tenant through a connection URL', () => {
 		((await platform.callApi('GET', `/bridges/${bridge.id}`)).body as { tenants: unknown }).tenants;
 	const readPartnerNames = async (): Promise<string[]> =>
 		((await readTenants()) as { partners: { name: string }[] }).partners.map(({ name }) => name);
+	// The trace's records of a URL's use, oldest first.
+	const readUses = async (): Promise<TracedUse[]> => {
+		const page = await platform.callApi('GET', `/trace?organization=${ORGANIZATION}&limit=200`);
+		const records = (page.body as { records: (TracedUse & { action: string })[] }).records;
+		return records.filter(({ action }) => action === 'connection.use').reverse();
+	};
 	// Every token Microsoft issued, and the codes and states that passed through the browser, are
 	// canaries.
 	const hideIssuedTokens = async (...pages: readonly Page[]): Promise<void> => {
@@ -324,6 +341,19 @@ describe('a tenant admin connects a tenant through a connection URL', () => {
 					}
 				]
 			});
+			// The trace records the use, by ids: the tenant added, as the command line that asked for the
+			// URL.
+			expect(await readUses()).toMatchObject([
+				{
+					author: { kind: 'command-line' },
+					organizationId: ORGANIZATION,
+					outcome: 'done',
+					targets: [
+						{ kind: 'bridge', id: bridge.id, change: 'changed' },
+						{ kind: 'tenant', id: NORTHWIND.id, change: 'added' }
+					]
+				}
+			]);
 			// The bridge restarted with the tenant, and plays it: a platform that finds a port taken by
 			// another run starts it again on others meanwhile.
 			expect(platform.findBridgeStarts(bridge.id).length).toBeGreaterThan(starts);
@@ -459,6 +489,19 @@ describe('a tenant admin connects a tenant through a connection URL', () => {
 			expect(opened.status).toBe(200);
 			expect(used.status).toBe(410);
 			expect(await readPartnerNames()).toEqual([NORTHWIND.name, ALPINE.name, SUMMIT.name]);
+			// The trace has both uses: the one that connected the tenant, then the one the bridge refused,
+			// which touched nothing of its tenants.
+			const [connectedUse, refusedUse] = (await readUses()).slice(-2);
+			expect(connectedUse).toMatchObject({ outcome: 'done' });
+			expect(connectedUse?.targets).toContainEqual({
+				kind: 'tenant',
+				id: SUMMIT.id,
+				change: 'added'
+			});
+			expect(refusedUse).toMatchObject({
+				outcome: 'invalid',
+				targets: [{ kind: 'bridge', id: bridge.id, change: null }]
+			});
 		},
 		RESTART_TIMEOUT_MS
 	);
