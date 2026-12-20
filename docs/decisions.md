@@ -1950,3 +1950,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: agent (autonomous run of the console, ticket #292), to be confirmed by the maintainer; the check on dev is still to come
 - Why: the ticket's third assumption-check criterion needs the development platform, which a run of the console does not touch (no kubectl, no deployment, no operator route). A source read is no check: the notes say what each assumption rests on, so that the run is short, and #294 does not build the Matrix id on `uid` alone.
 - Scope: the console, #292 (the check), #294 (the Matrix id).
+
+## 2026-12-20, [Architecture] The console's API gives platform admins the admin API's page of the trace
+
+- Decision: `GET /console/api/trace` answers platform admins alone with a page of the trace as the admin API gives it: the records newest first, each with its time, its author (the SSO's subject and address, or the command line), its organization, its action, its targets by id, its outcome and, for a failure, the step and why, and the `next` cursor of the older page, or null at the end. The query is the admin API's, parsed by the same module (`src/platform/trace/query.ts`): `organization` narrows it to one organization, `before` is the `next` of the page before, `limit` is 1 to 200 and 50 when absent, and a parameter the API does not know is refused with 400 and its issues. Reading the trace is no change, so it is not recorded in it.
+- Decided by: agent (autonomous run of the console, ticket #291), to be confirmed by the maintainer
+- Why: stories 19 to 22 of spec #282 give the trace to platform admins, newest first, for every organization or one. One page for both readers means that the command line and the console tell the same, and one parser means that a mistyped `organization` never answers with every organization's records, as the admin API's own entry holds. An organization admin reads none of it: the spec names the platform admins as its readers.
+- Scope: the console's API, #291.

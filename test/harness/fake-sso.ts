@@ -10,7 +10,7 @@ import { LISTEN_HOST_FOR_CONTAINERS } from './synapse.js';
 // the development platform (read on 2026-12-20, docs/decisions.md): the console's public client,
 // whose access tokens carry its id as their audience and whose sessions end by back-channel logout,
 // and the platform's confidential client, which only introspects. `sub` is the person's address, as
-// LemonLDAP's `UserIDAttr` is `mail`, and the access tokens outlive the SSO session, as LemonLDAP's
+// LemonLDAP's `UserIDAttr` is `mail`, unless a test gives another, and the access tokens outlive the SSO session, as LemonLDAP's
 // do: only the back-channel logout tells the platform that a session ended.
 //
 // A test in the platform's own process drives it through this interface, with no browser: it signs a
@@ -53,6 +53,9 @@ export interface FakeSso {
 export interface FakePerson {
 	readonly email: string;
 	readonly name: string;
+	// The subject the SSO gives the person: their address, as LemonLDAP's `UserIDAttr` is `mail`,
+	// unless a test needs it told apart from the address.
+	readonly subject?: string;
 	// The SSO fails when the platform asks about this person's tokens, as when its own directory is
 	// out of reach, so that the console shows its page for a platform that cannot tell who signs in.
 	readonly unreachable?: boolean;
@@ -122,6 +125,10 @@ const SESSION_COOKIE = 'sso_session';
 const REFUSAL_COOKIE = 'sso_refuse';
 const ACCESS_TOKEN_LIFETIME_SECONDS = 3600;
 const CODE_LIFETIME_MS = 60_000;
+
+function getSubject(person: FakePerson): string {
+	return person.subject ?? person.email;
+}
 
 export interface FakeSsoOptions {
 	// The name the issuer carries: a browser signs in over plain HTTP only on a localhost name, and
@@ -236,7 +243,7 @@ export async function startFakeSso(options: FakeSsoOptions = {}): Promise<FakeSs
 			client_id: consoleClientId,
 			token_type: 'Bearer',
 			iss: issuer,
-			sub: issued.introspectedSubject ?? issued.session.person.email,
+			sub: issued.introspectedSubject ?? getSubject(issued.session.person),
 			aud: issued.audience,
 			iat: Math.floor(issued.issuedAtMs / 1000),
 			exp: Math.floor(issued.expiresAtMs / 1000)
@@ -254,7 +261,7 @@ export async function startFakeSso(options: FakeSsoOptions = {}): Promise<FakeSs
 		}
 		const { person, id } = issued.session;
 		const claims: Record<string, unknown> = {
-			sub: person.email,
+			sub: getSubject(person),
 			sid: id,
 			email: person.email,
 			name: person.name,
@@ -453,7 +460,7 @@ ${buttons}
 		})
 			.setProtectedHeader({ alg: 'RS256', kid: KEY_ID })
 			.setIssuer(issuer)
-			.setSubject(session.person.email)
+			.setSubject(getSubject(session.person))
 			.setAudience(consoleClientId)
 			.setIssuedAt()
 			.setExpirationTime('1h')
