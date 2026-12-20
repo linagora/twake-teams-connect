@@ -1,0 +1,30 @@
+{
+	"name": "twake-teams-connect-console-e2e",
+	"version": "0.1.0",
+	"private": true,
+	"description": "The journeys of the Twake Teams Connect console, in Playwright with axe",
+	"type": "module",
+	"engines": {
+		"node": ">=24"
+	},
+	"scripts": {
+		"start": "./scripts/start.sh",
+		"stop": "./scripts/stop.sh",
+		"test": "playwright test",
+		"lint": "eslint .",
+		"typecheck": "tsc --noEmit",
+		"check": "npm run lint && npm run typecheck"
+	},
+	"devDependencies": {
+		"@axe-core/playwright": "^4.14.1",
+		"@eslint/js": "^10.0.1",
+		"@playwright/test": "^1.66.1",
+		"@types/node": "^24.19.5",
+		"eslint": "^10.17.0",
+		"eslint-config-prettier": "^10.2.0",
+		"eslint-plugin-playwright": "^2.12.3",
+		"globals": "^17.15.0",
+		"typescript": "~6.0.0",
+		"typescript-eslint": "^8.76.0"
+	}
+}

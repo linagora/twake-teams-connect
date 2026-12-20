@@ -1,0 +1,51 @@
+{
+	"app": {
+		"name": "Twake Teams Connect"
+	},
+	"common": {
+		"signOut": "Se déconnecter",
+		"retry": "Réessayer",
+		"loading": "Chargement…",
+		"skipToContent": "Aller au contenu",
+		"sections": "Sections de la console",
+		"signedInAs": "Connecté en tant que %{name}"
+	},
+	"roles": {
+		"platformAdmin": "Administrateur de la plateforme"
+	},
+	"signIn": {
+		"inProgress": "Connexion avec votre compte Twake…",
+		"failedTitle": "La connexion n’a pas abouti",
+		"failedMessage": "L’authentification unique de Twake a refusé la connexion ou n’a pas répondu. Réessayez, et prévenez LINAGORA si cela se reproduit.",
+		"page": "Connexion",
+		"failedPage": "Connexion impossible"
+	},
+	"sessionEnded": {
+		"page": "Session terminée",
+		"title": "Votre session est terminée",
+		"message": "La plateforme n’accepte plus votre connexion : votre session a pris fin, ou la console n’est pas configurée pour votre compte. Reconnectez-vous, et prévenez LINAGORA si cette page revient.",
+		"signInAgain": "Se reconnecter"
+	},
+	"unavailable": {
+		"title": "La plateforme ne répond pas",
+		"message": "La console n’a pas pu joindre la plateforme. Réessayez dans un instant.",
+		"page": "Plateforme indisponible"
+	},
+	"home": {
+		"navigation": "Accueil",
+		"title": "Bienvenue, %{name}",
+		"role": "Votre rôle : %{role}",
+		"intro": "Voici la console de la plateforme Twake Teams Connect. Ses sections apparaîtront ici au fur et à mesure."
+	},
+	"noRole": {
+		"title": "Cette console est réservée aux administrateurs des organisations",
+		"message": "Le compte %{email} n’administre aucune organisation et n’est pas administrateur de la plateforme. Si vous administrez une organisation de Twake Workplace, demandez à LINAGORA d’examiner votre compte.",
+		"page": "Aucun rôle"
+	},
+	"notFound": {
+		"title": "Cette page n’existe pas",
+		"message": "La console n’a pas de page à cette adresse.",
+		"back": "Retour à l’accueil",
+		"page": "Page introuvable"
+	}
+}

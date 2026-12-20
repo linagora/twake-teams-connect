@@ -1,0 +1,16 @@
+# The console's journeys
+
+Playwright, with axe, against the platform and the fakes of what it meets, booted as one stack. A journey drives the console in a browser as a person does, in French and English, on a desktop, a tablet and a phone 320 CSS px wide, and checks that each screen it shows has no WCAG 2.0 or 2.1 A or AA violation, that the browser logs no content security policy violation, and that the page asks no address but the platform's and the SSO's.
+
+```sh
+(cd .. && npm ci && npm run build)    # the console, which the platform serves
+npm ci
+npx playwright install chromium
+./scripts/start.sh                    # the stack: Postgres in Docker, the fakes, the platform
+npx playwright test
+./scripts/stop.sh
+```
+
+`start.sh` runs `test/e2e-stack/main.ts` from the repository's root, which needs the root's own `npm ci`: it runs the platform with the harness of the platform's black-box suite, from its sources, with the console built in `console/dist` (`E2E_CONSOLE_DIR` names another build). With `E2E_APP_IMAGE=<image>` it runs the platform as that image does instead, with the console the image carries, as non-root on a read-only root filesystem on the host's network (Linux), which is how CI runs the journeys: `docker build -t console-e2e .` at the root, then `E2E_APP_IMAGE=console-e2e ./scripts/start.sh`. The stack listens on `127.0.0.1` only and is ready when a person signed in at the fake SSO gets the platform's `GET /console/api/me`. It writes where the stack is in `.stack/stack.json`, which the journeys read, and its log in `.stack/stack.log`.
+
+The journeys run at once, with the people the SSO's fake offers: a platform admin, a person without a role, and one whose access token the SSO cannot answer for. A journey acts on its own browser's session alone: to end a session at the SSO it names the session its browser holds (`endSsoSession` and `sendBackChannelLogout` in `pages/sso.ts`), never a person. [pages/README.md](pages/README.md) lists the `data-testid`s the journeys read from the console.

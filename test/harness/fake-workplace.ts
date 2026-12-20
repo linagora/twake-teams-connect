@@ -94,8 +94,14 @@ interface StoredSecret {
 
 const NAMESPACE = 'saas-a';
 
+export interface FakeWorkplaceOptions {
+	// The address it listens on: every address on Linux by default, where a container reaches it.
+	readonly listenHost?: string;
+}
+
 export async function startFakeWorkplace(
-	organizations: ReadonlyMap<string, FakeOrganization>
+	organizations: ReadonlyMap<string, FakeOrganization>,
+	options: FakeWorkplaceOptions = {}
 ): Promise<FakeWorkplace> {
 	const serviceAccountToken = makeToken();
 	const opsToken = makeToken();
@@ -295,7 +301,7 @@ export async function startFakeWorkplace(
 		}
 	);
 
-	await app.listen({ host: LISTEN_HOST_FOR_CONTAINERS, port: 0 });
+	await app.listen({ host: options.listenHost ?? LISTEN_HOST_FOR_CONTAINERS, port: 0 });
 	const address = app.server.address();
 	if (address === null || typeof address === 'string') throw new Error('The fake has no port');
 	const url = `http://127.0.0.1:${address.port}`;

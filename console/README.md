@@ -1,0 +1,62 @@
+# The console
+
+The web application of the platform admins and, to come, the organization admins: a single-page application in React 19, built to the twake-react-app standard, that the platform serves under its public address at `/console` (ADR 0011, [architecture.md](../docs/architecture.md#the-console)). It signs people in through Twake's single sign-on, in French and English.
+
+It is a package of its own, with its own dependencies and lockfile, and `e2e/` is another, with the journeys that drive it in a browser. The platform's image builds the console in a stage of its own and carries the result at `./console` ([decisions.md](../docs/decisions.md), 2026-12-20).
+
+## Running it
+
+```sh
+npm ci
+npm run check    # lint, types and build, as CI runs them
+npm run dev      # a dev server on /console/, which reads its settings and calls its API on a platform
+```
+
+`npm run dev` reaches the platform at `CONSOLE_PLATFORM_URL`, `http://127.0.0.1:8080` by default. The journeys run against a stack of their own: build the console, then `cd e2e && ./scripts/start.sh && npx playwright test; ./scripts/stop.sh` (see [e2e/README.md](e2e/README.md)).
+
+## Where things are
+
+```
+src/
+  domain/        what a person is and may do: pure TypeScript, no I/O
+  application/   the use cases, one for each file, and the ports they need
+  adapters/      the ports' implementations: the SSO, the platform's API, analytics
+  ui/            React: the screens, the layout, the sections, the queries
+  ds/            the local design system, where twake-mui lacks something
+  locales/       one dictionary for each language, with the same keys
+  app/           the composition root: it builds the adapters and the providers
+```
+
+ESLint keeps each folder to what it may import (`eslint.config.js`): `ui/` never imports `adapters/`, MUI belongs to `ds/`, `sx`, `style` and `styled` stay out of everything but `ds/`, and each library has the one folder it lives in.
+
+## Adding a section
+
+A section is a screen with a link in the sidebar, for the people who have one of its roles.
+
+1. Make the folder `src/ui/sections/<name>/` with `section.ts`, which exports a `Section` (`ui/sections/section.ts`), and the screen it names. The section's `id` joins `ViewName` in `application/analytics/events.ts`, which names the view that analytics report. Read the person with `useLoadedPerson()`, the API through a query in a `queries.ts` of the folder that calls a use case, as `ui/person/queries.ts` does, and set the window's title and the view with `useDocumentTitle` and `usePageView`. The sidebar reports each opening of the section, and an action of the screen that a person triggers is an event of the same catalogue, reported where the person triggers it.
+2. Add the section to `SECTIONS` in `src/ui/sections/registry.ts`, in the order the sidebar lists it. The router and the sidebar follow.
+3. Add its texts to `src/locales/en.json` and `fr.json`: the type check fails when one lacks a key the other has.
+4. A call to the platform is a method of the `ConsoleApi` port (`application/ports/console-api.ts`), a use case that calls it, its entry in `UseCases` and `app/use-cases.ts`, and its implementation in `adapters/http/console-api.ts`, whose ky instance carries the person's access token.
+5. A journey for it, and its `data-testid`s in `e2e/pages/README.md`.
+
+## Adding a route to the console's API
+
+The platform serves it, in `src/platform/console/`: a file of its own, `<name>-routes.ts`, that exports `register<Name>Routes(api, context)` as `session-routes.ts` does, and a call to it in `registerConsoleApi` (`api.ts`). A route behind `context.requirePerson` answers 401 without an access token the SSO vouches for, and reads the person, their roles included, with `personOf(request)`; it checks the roles itself. Its black-box test is a file or a `describe` of `test/platform-console*.test.ts`, which signs a person in through the SSO's fake (`test/harness/fake-sso.ts`) and calls the route over HTTP.
+
+## Adding a journey
+
+A file of `e2e/tests/`, which imports `test` and `expect` from `../helpers/fixtures`: they fail a journey on a content security policy violation, a script error or a request to anyone but the platform and the SSO. Run it in each language, as `tests/sign-in.spec.ts` does, with the words of each in `helpers/texts.ts`, and call `expectNoA11yViolations(page)` on each screen it shows. `pages/` holds what a journey reads from the console and from the SSO's fake. The stack that the journeys run on is `test/e2e-stack/main.ts`: a fake a section needs joins it there.
+
+## What the platform's content security policy asks
+
+The platform serves the console with a policy with no `unsafe-inline`: scripts from its own origin, and styles from its own origin and from the nonce its page carries.
+
+- `index.html` holds `__CSP_NONCE__` in its `csp-nonce` meta tag, which the platform replaces at each request and which emotion takes for its style elements (`app/emotion-cache.ts`). A build without it does not start on the platform.
+- `/console/env.js`, a script of the platform's, gives the SSO's issuer, the console's client and its redirect URIs, so that one build runs in every environment.
+- No inline style, no inline script. A library that adds a `<style>` element without the nonce stops the journeys: `@linagora/twake-icons` does, which the build leaves out (`rsbuild.config.ts`), `src/app/twake-icons.css` holding its rules instead.
+
+The gaps of twake-mui and twake-icons that the console works around are in [docs/twake-mui-gaps.md](docs/twake-mui-gaps.md).
+
+## Analytics
+
+Product analytics go through the `Analytics` port (`application/analytics/ports.ts`): `track` for what a person does, with the events of `application/analytics/events.ts` alone, `page` for a view, `identify` and `reset`. An event names the action and how it ended, never a name, an address or an id of a person, an organization or a tenant. The console runs on a silent adapter, which sends nothing and loads no analytics code; the PostHog adapter and the consent it asks of a person come with the first project key (docs/decisions.md, 2026-12-20), which no environment has yet.

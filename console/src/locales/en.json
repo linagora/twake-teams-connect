@@ -1,0 +1,51 @@
+{
+	"app": {
+		"name": "Twake Teams Connect"
+	},
+	"common": {
+		"signOut": "Sign out",
+		"retry": "Try again",
+		"loading": "Loading…",
+		"skipToContent": "Skip to the content",
+		"sections": "Console sections",
+		"signedInAs": "Signed in as %{name}"
+	},
+	"roles": {
+		"platformAdmin": "Platform admin"
+	},
+	"signIn": {
+		"inProgress": "Signing in with your Twake account…",
+		"failedTitle": "The sign-in did not work",
+		"failedMessage": "Twake's single sign-on refused the sign-in or did not answer. Try again, and tell LINAGORA if it happens again.",
+		"page": "Signing in",
+		"failedPage": "Sign-in failed"
+	},
+	"sessionEnded": {
+		"page": "Session ended",
+		"title": "Your session has ended",
+		"message": "The platform no longer takes your sign-in: your session ended, or the console is not set up for your account. Sign in again, and tell LINAGORA if this page comes back.",
+		"signInAgain": "Sign in again"
+	},
+	"unavailable": {
+		"title": "The platform does not answer",
+		"message": "The console could not reach the platform. Try again in a moment.",
+		"page": "Platform unavailable"
+	},
+	"home": {
+		"navigation": "Home",
+		"title": "Welcome, %{name}",
+		"role": "Your role: %{role}",
+		"intro": "This is the console of the Twake Teams Connect platform. Its sections appear here as they come."
+	},
+	"noRole": {
+		"title": "This console is for the organizations' admins",
+		"message": "The account %{email} administers no organization, and is no platform admin. If you administer an organization of Twake Workplace, ask LINAGORA to look at your account.",
+		"page": "No role"
+	},
+	"notFound": {
+		"title": "This page does not exist",
+		"message": "The console has no page at this address.",
+		"back": "Back to the home page",
+		"page": "Page not found"
+	}
+}

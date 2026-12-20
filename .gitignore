@@ -5,3 +5,6 @@ dist/
 !.env.example
 !.env.notification-service.example
 !.env.platform.example
+console/e2e/.stack/
+console/e2e/test-results/
+console/e2e/playwright-report/
