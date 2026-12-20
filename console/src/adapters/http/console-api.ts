@@ -8,6 +8,12 @@ import { readBridgeCreation, readOrganizations } from '@/adapters/http/organizat
 import { makeTraceSearchParams, readTracePage } from '@/adapters/http/trace';
 import type { AllowlistChange } from '@/domain/allowlist';
 import {
+	readConnectionAsk,
+	readConnectionRevocation,
+	readTenantChange,
+	readTenantsOverview
+} from '@/adapters/http/tenants';
+import {
 	ADMINS_WITHOUT_LIST,
 	type AdminRole,
 	type AdminStatus,
@@ -151,10 +157,11 @@ function toApiError(error: unknown): ConsoleApiError {
 	});
 }
 
-// How long the console waits for the platform to answer a change of the allowlist. The platform
-// answers once the bridge runs with it, after the changes that were asked before, and waits up to
-// ten minutes for a bridge to be ready: ky's ten seconds would say that a platform which works does
-// not answer.
+// How long the console waits for the platform to answer a change. The platform answers once the
+// bridge runs with it, after the changes that were asked before, and waits up to ten minutes for a
+// bridge to be ready: ky's ten seconds would say that a platform which works does not answer. A
+// change of the tenants takes the same turn, and a disconnection of the home tenant answers once the
+// links it ends have ended.
 const CHANGE_TIMEOUT_MS = 11 * 60 * 1_000;
 
 // The shared package's ky hook hands the access token to this API alone; ky 2's hooks take a state
@@ -199,6 +206,27 @@ export function makeConsoleApi(apiUrl: string): ConsoleApi {
 		const change = readAllowlistChange(answer.status, body);
 		if (change === null) throw new ConsoleApiError(answer.status);
 		return change;
+	};
+	// A call whose refusals are answers: its status and its body, whatever the status. Only a call that
+	// the platform does not answer at all fails here, and one that gives up after the longest wait is
+	// told as one that may go on.
+	const send = async (
+		method: 'POST' | 'PUT' | 'DELETE',
+		path: string,
+		json?: unknown
+	): Promise<{ readonly status: number; readonly body: unknown }> => {
+		let answer: Response;
+		try {
+			answer = await http(path, {
+				method,
+				timeout: CHANGE_TIMEOUT_MS,
+				throwHttpErrors: false,
+				...(json === undefined ? {} : { json })
+			});
+		} catch (error: unknown) {
+			throw toApiError(error);
+		}
+		return { status: answer.status, body: await answer.json().catch(() => null) };
 	};
 	return {
 		fetchPerson: async () => {
@@ -271,6 +299,17 @@ export function makeConsoleApi(apiUrl: string): ConsoleApi {
 				throw toApiError(error);
 			}
 		},
+		fetchOrganizationTenants: async (organizationId) => {
+			try {
+				const overview = readTenantsOverview(
+					await http.get(`organizations/${encodeURIComponent(organizationId)}/tenants`).json()
+				);
+				if (overview === null) throw new ConsoleApiError(null);
+				return overview;
+			} catch (error: unknown) {
+				throw toApiError(error);
+			}
+		},
 		searchDirectory: async (organizationId, text, page) => {
 			try {
 				const found = readDirectoryPage(
@@ -289,6 +328,46 @@ export function makeConsoleApi(apiUrl: string): ConsoleApi {
 		saveAllowlistEntry: (organizationId, matrixUserId, values) =>
 			changeEntry('put', organizationId, matrixUserId, values),
 		removeAllowlistEntry: (organizationId, matrixUserId) =>
-			changeEntry('delete', organizationId, matrixUserId)
+			changeEntry('delete', organizationId, matrixUserId),
+		// The platform's refusals of a change of the tenants are answers the console words itself, so
+		// that only the ones it cannot read, a refused token among them, are errors.
+		askConnection: async (organizationId, role) => {
+			const { status, body } = await send(
+				'POST',
+				`organizations/${encodeURIComponent(organizationId)}/connections`,
+				{ role }
+			);
+			const asked = readConnectionAsk(status, body);
+			if (asked === null) throw new ConsoleApiError(status);
+			return asked;
+		},
+		revokeConnection: async (organizationId, connectionId) => {
+			const { status, body } = await send(
+				'DELETE',
+				`organizations/${encodeURIComponent(organizationId)}/connections/${encodeURIComponent(connectionId)}`
+			);
+			const revoked = readConnectionRevocation(status, body);
+			if (revoked === null) throw new ConsoleApiError(status);
+			return revoked;
+		},
+		correctTenant: async (organizationId, tenantId, values) => {
+			const { status, body } = await send(
+				'PUT',
+				`organizations/${encodeURIComponent(organizationId)}/tenants/${encodeURIComponent(tenantId)}`,
+				values
+			);
+			const change = readTenantChange(status, body);
+			if (change === null) throw new ConsoleApiError(status);
+			return change;
+		},
+		disconnectTenant: async (organizationId, tenantId) => {
+			const { status, body } = await send(
+				'DELETE',
+				`organizations/${encodeURIComponent(organizationId)}/tenants/${encodeURIComponent(tenantId)}`
+			);
+			const change = readTenantChange(status, body);
+			if (change === null) throw new ConsoleApiError(status);
+			return change;
+		}
 	};
 }

@@ -1,3 +1,5 @@
+import type { ConnectionRole } from '@/domain/tenants';
+
 // How the person acted: with a pointer, the keyboard or a touch.
 export type InputKind = 'pointer' | 'keyboard' | 'touch';
 
@@ -8,6 +10,7 @@ export type ViewName =
 	| 'organizations'
 	| 'organization'
 	| 'allowlist'
+	| 'tenants'
 	| 'organization_forbidden'
 	| 'trace'
 	| 'no_role'
@@ -35,6 +38,10 @@ export type EntryProblemKind = 'address' | 'tenants' | 'both';
 // refused it, the bridge did not run, the directory did not answer, the bridge did not start
 // again, or the platform did not answer.
 export type EntryFailureCode = 'refused' | 'not_running' | 'directory' | 'step' | FailureCode;
+
+// Why a change of the tenants did not end in a change made: the platform refused what was asked, or
+// stopped at a step of its own, or did not answer.
+export type TenantChangeFailureCode = 'refused' | 'step' | FailureCode;
 
 // What the console reports of what its people do, and nothing else: the action and how it ended,
 // never a name, an address or an id of a person, an organization or a tenant.
@@ -104,4 +111,36 @@ export type AnalyticsEvent =
 	| { readonly name: 'trace_filter_cleared'; readonly input: InputKind }
 	| { readonly name: 'trace_older_requested'; readonly input: InputKind }
 	| { readonly name: 'trace_older_succeeded' }
-	| { readonly name: 'trace_older_failed'; readonly code: FailureCode };
+	| { readonly name: 'trace_older_failed'; readonly code: FailureCode }
+	| { readonly name: 'tenants_refreshed'; readonly input: InputKind }
+	| {
+			readonly name: 'connection_url_ask_submitted';
+			readonly role: ConnectionRole;
+			readonly input: InputKind;
+	  }
+	| { readonly name: 'connection_url_ask_succeeded'; readonly role: ConnectionRole }
+	| { readonly name: 'connection_url_ask_failed'; readonly code: TenantChangeFailureCode }
+	| { readonly name: 'connection_url_copied'; readonly input: InputKind }
+	| { readonly name: 'connection_url_copy_failed' }
+	| { readonly name: 'connection_url_hidden'; readonly input: InputKind }
+	| { readonly name: 'connection_url_revoke_submitted'; readonly input: InputKind }
+	| { readonly name: 'connection_url_revoke_succeeded' }
+	| { readonly name: 'connection_url_revoke_failed'; readonly code: TenantChangeFailureCode }
+	| { readonly name: 'tenant_correction_opened'; readonly input: InputKind }
+	| { readonly name: 'tenant_correction_cancelled'; readonly input: InputKind }
+	| { readonly name: 'tenant_correction_submitted'; readonly input: InputKind }
+	| { readonly name: 'tenant_correction_succeeded' }
+	| { readonly name: 'tenant_correction_failed'; readonly code: TenantChangeFailureCode }
+	| {
+			readonly name: 'tenant_disconnection_opened';
+			readonly role: ConnectionRole;
+			readonly input: InputKind;
+	  }
+	| { readonly name: 'tenant_disconnection_cancelled'; readonly input: InputKind }
+	| {
+			readonly name: 'tenant_disconnection_submitted';
+			readonly role: ConnectionRole;
+			readonly input: InputKind;
+	  }
+	| { readonly name: 'tenant_disconnection_succeeded'; readonly role: ConnectionRole }
+	| { readonly name: 'tenant_disconnection_failed'; readonly code: TenantChangeFailureCode };

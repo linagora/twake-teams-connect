@@ -6,6 +6,14 @@ import type {
 	OrganizationOverview
 } from '@/domain/organization';
 import type { Person } from '@/domain/person';
+import type {
+	ConnectionRole,
+	GivenConnection,
+	TenantChangeProgress,
+	TenantsOverview,
+	TenantValueName,
+	TenantValueProblem
+} from '@/domain/tenants';
 import type { TracePage, TraceQuery } from '@/domain/trace';
 
 // A call to the platform that did not give its answer: its HTTP status, or null when the platform
@@ -71,9 +79,41 @@ export type BridgeCreation =
 			readonly bridge: Bridge | null;
 	  };
 
+// Why the platform gave no connection URL: the bridge's state takes none now, or has its home tenant
+// already, or the organization has no bridge, or the request was not one. The platform's own codes,
+// which the console words in each language.
+export type ConnectionAskRefusal = 'invalid' | 'not found' | 'not running' | 'home tenant exists';
+
+export type ConnectionAsk =
+	| { readonly kind: 'asked'; readonly connection: GivenConnection }
+	| { readonly kind: 'refused'; readonly reason: ConnectionAskRefusal };
+
+// Why a connection URL was not revoked: it is none of the bridge's, or it can no longer be, since a
+// tenant connected through it, or it expired, or it was revoked already.
+export type ConnectionRevocationRefusal = 'not found' | 'used' | 'expired' | 'revoked';
+
+export type ConnectionRevocation =
+	| { readonly kind: 'revoked' }
+	| { readonly kind: 'refused'; readonly reason: ConnectionRevocationRefusal };
+
+// What is wrong with a value of a correction, where the platform says it is.
+export interface TenantIssue {
+	readonly field: TenantValueName;
+	readonly problem: TenantValueProblem;
+}
+
+// How the platform ended a change of a tenant it was asked for: saved, with what the bridge does next,
+// or refused, or stopped before it saved anything.
+export type TenantChange =
+	| { readonly kind: 'saved'; readonly progress: TenantChangeProgress }
+	| { readonly kind: 'invalid'; readonly issues: readonly TenantIssue[] }
+	// The organization has no bridge or the bridge no such tenant, or the bridge is being made or deleted.
+	| { readonly kind: 'refused'; readonly reason: 'not found' | 'not running' }
+	| { readonly kind: 'failed'; readonly step: string };
+
 // The platform's console API (src/platform/console/), which the person's access token opens. Each
-// call fails with a ConsoleApiError, except a creation that the platform answered in one of its
-// own words.
+// call fails with a ConsoleApiError, except a creation or a change of the tenants that the platform
+// answered in one of its own words.
 export interface ConsoleApi {
 	fetchPerson(): Promise<Person>;
 	// An organization's bridge, tenants and admins (organization-overview-routes.ts): 403 for an
@@ -103,4 +143,18 @@ export interface ConsoleApi {
 		values: Partial<EntryValues>
 	): Promise<AllowlistChange>;
 	removeAllowlistEntry(organizationId: string, matrixUserId: string): Promise<AllowlistChange>;
+	// The organization's bridge's state, tenants and connection URLs not used yet
+	// (organization-tenants-routes.ts).
+	fetchOrganizationTenants(organizationId: string): Promise<TenantsOverview>;
+	// A connection URL for a tenant to connect in its role, which the answer holds once.
+	askConnection(organizationId: string, role: ConnectionRole): Promise<ConnectionAsk>;
+	revokeConnection(organizationId: string, connectionId: string): Promise<ConnectionRevocation>;
+	// Changes the name and the email domains of one of the organization's tenants.
+	correctTenant(
+		organizationId: string,
+		tenantId: string,
+		values: { readonly name: string; readonly emailDomains: readonly string[] }
+	): Promise<TenantChange>;
+	// Takes one of the organization's tenants out of its bridge, which ends the links made in it.
+	disconnectTenant(organizationId: string, tenantId: string): Promise<TenantChange>;
 }

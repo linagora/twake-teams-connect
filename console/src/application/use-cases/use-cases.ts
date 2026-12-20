@@ -1,13 +1,23 @@
 import type { InputKind } from '@/application/analytics/events';
 import type { SessionRestoration } from '@/application/ports/auth-session';
-import type { BridgeCreation } from '@/application/ports/console-api';
+import type {
+	BridgeCreation,
+	ConnectionAsk,
+	ConnectionRevocation,
+	TenantChange
+} from '@/application/ports/console-api';
+import type { AskConnectionInput } from '@/application/use-cases/ask-connection';
+import type { CorrectTenantInput } from '@/application/use-cases/correct-tenant';
 import type { CreateBridgeInput } from '@/application/use-cases/create-bridge';
+import type { DisconnectTenantInput } from '@/application/use-cases/disconnect-tenant';
 import type { RemoveAllowlistEntryInput } from '@/application/use-cases/remove-allowlist-entry';
+import type { RevokeConnectionInput } from '@/application/use-cases/revoke-connection';
 import type { SaveAllowlistEntryInput } from '@/application/use-cases/save-allowlist-entry';
 import type { SearchDirectoryInput } from '@/application/use-cases/search-directory';
 import type { Allowlist, AllowlistChange, DirectoryPage } from '@/domain/allowlist';
 import type { Organization, OrganizationOverview } from '@/domain/organization';
 import type { Person } from '@/domain/person';
+import type { TenantsOverview } from '@/domain/tenants';
 import type { TracePage, TraceQuery } from '@/domain/trace';
 
 // What the screens ask of the console, once the composition root has bound each use case to its
@@ -27,4 +37,9 @@ export interface UseCases {
 	searchDirectory(input: SearchDirectoryInput): Promise<DirectoryPage>;
 	saveAllowlistEntry(input: SaveAllowlistEntryInput): Promise<AllowlistChange>;
 	removeAllowlistEntry(input: RemoveAllowlistEntryInput): Promise<AllowlistChange>;
+	fetchOrganizationTenants(organizationId: string): Promise<TenantsOverview>;
+	askConnection(input: AskConnectionInput): Promise<ConnectionAsk>;
+	revokeConnection(input: RevokeConnectionInput): Promise<ConnectionRevocation>;
+	correctTenant(input: CorrectTenantInput): Promise<TenantChange>;
+	disconnectTenant(input: DisconnectTenantInput): Promise<TenantChange>;
 }
