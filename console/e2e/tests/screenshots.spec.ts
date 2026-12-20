@@ -1,8 +1,7 @@
 import type { Page } from '@playwright/test';
-import { mkdir } from 'node:fs/promises';
-import { join } from 'node:path';
 
 import { expect, test } from '../helpers/fixtures';
+import { writeScreenshot } from '../helpers/screenshots';
 import { TEXTS } from '../helpers/texts';
 import {
 	findAdmins,
@@ -21,19 +20,11 @@ import { signInAs } from '../pages/sso';
 // `E2E_SCREENSHOT_DIR=/some/folder npx playwright test screenshots`.
 const texts = TEXTS.fr;
 
-function getScreenshotFolder(): string {
-	const folder = process.env['E2E_SCREENSHOT_DIR'];
-	if (folder === undefined) throw new Error('E2E_SCREENSHOT_DIR names where to write them');
-	return folder;
-}
-
 test.describe('the screenshots of the organization screens', () => {
 	test.use({ locale: texts.tag, viewport: { width: 1440, height: 900 } });
 
 	const shoot = async (page: Page, name: string): Promise<void> => {
-		const folder = getScreenshotFolder();
-		await mkdir(folder, { recursive: true });
-		await page.screenshot({ path: join(folder, `organization-${name}.png`), fullPage: true });
+		await writeScreenshot(page, `organization-${name}.png`);
 	};
 
 	test('an organization admin, whose bridge waits for its home tenant', async ({ page, stack }) => {
