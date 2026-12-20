@@ -3,7 +3,7 @@ import { makeUrlUnder } from '../../infra/url.js';
 import type { BridgeRunnerDeps } from '../bridges/creation.js';
 import { findBridge, type BridgeRow } from '../bridges/store.js';
 import { hasHomeTenant } from '../bridges/tenants.js';
-import type { ConnectionRole } from '../schema.js';
+import { WAITING_FOR_HOME_TENANT, type ConnectionRole } from '../schema.js';
 import { saveConnection, type ConnectionRow } from './store.js';
 
 // How long a connection URL serves, unless it was used. The tenant admin may need days to find the
@@ -13,6 +13,12 @@ export const CONNECTION_LIFETIME_MS = 7 * 24 * 60 * 60 * 1000;
 // A connection URL is the public address's `connect` path, then its token.
 export function makeConnectionUrl(publicUrl: string, token: string): string {
 	return makeUrlUnder(publicUrl, `connect/${token}`).toString();
+}
+
+// A connection URL is for a bridge that runs, or that waits for its home tenant, which its home
+// tenant's connection makes start.
+export function isConnectable(bridge: BridgeRow): boolean {
+	return bridge.state === 'running' || bridge.state === WAITING_FOR_HOME_TENANT;
 }
 
 // A bridge takes one home tenant: a URL for it is for a bridge that has none.
@@ -38,7 +44,7 @@ export async function askConnection(
 ): Promise<AskResult> {
 	const bridge = await findBridge(deps.database, bridgeId);
 	if (bridge === null || bridge.state === 'deleted') return { kind: 'not found' };
-	if (bridge.state !== 'running') return { kind: 'not running', bridge };
+	if (!isConnectable(bridge)) return { kind: 'not running', bridge };
 	const refusal = findRoleRefusal(bridge, role);
 	if (refusal !== null) return { kind: refusal };
 	const token = makeRandomToken();

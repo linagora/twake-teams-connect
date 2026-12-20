@@ -7,7 +7,7 @@ import { findBridge, type BridgeRow } from '../bridges/store.js';
 import type { ChangeResult } from '../bridges/tenants-and-allowlist.js';
 import { changeTenantsOrAllowlistAs } from '../trace/changes.js';
 import { COMMAND_LINE } from '../trace/recording.js';
-import { findRoleRefusal } from './ask.js';
+import { findRoleRefusal, isConnectable } from './ask.js';
 import type { ConnectionMicrosoft } from './microsoft.js';
 import {
 	claimConnection,
@@ -264,7 +264,7 @@ async function checkConnection(
 	if (connection.usedAt !== null) return makeFailed('used');
 	if (connection.expiresAt.getTime() <= Date.now()) return makeFailed('expired');
 	const bridge = await findBridge(deps.database, connection.bridgeId);
-	if (bridge === null || bridge.state !== 'running') return makeFailed('bridge unavailable');
+	if (bridge === null || !isConnectable(bridge)) return makeFailed('bridge unavailable');
 	const refusal = findRoleRefusal(bridge, connection.role);
 	return refusal === null ? { kind: 'open', connection, bridge } : makeFailed(refusal);
 }
