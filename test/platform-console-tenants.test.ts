@@ -52,6 +52,12 @@ const FABRIKAM = {
 	name: 'Fabrikam Partners',
 	emailDomains: ['fabrikam.test', 'fabrikam.example.test']
 };
+// Another, so that a name can be taken.
+const NORTHWIND_TRADERS = {
+	id: randomUUID(),
+	name: 'Northwind Traders',
+	emailDomains: ['northwind.test']
+};
 
 // A connection URL not used yet, as the section lists it.
 interface PendingConnection {
@@ -75,6 +81,9 @@ interface TracedChange {
 	}[];
 }
 
+// Acme's bridge is shared by the blocks below, and each test leaves it as the next one reads it: the
+// tests depend on the order they are written in, which a file's tests keep, running one after the
+// other.
 describe("the console's tenants of an organization", () => {
 	let sso: FakeSso;
 	let directory: FakeLdapRest;
@@ -107,6 +116,15 @@ describe("the console's tenants of an organization", () => {
 		const page = await platform.callApi('GET', `/trace?organization=${organizationId}&limit=200`);
 		return (page.body as { records: TracedChange[] }).records;
 	};
+	// A change of the tenants answers once its tenants are saved, and the trace tells it once it ended.
+	const waitForPersonChange = (organizationId: string, action: string): Promise<TracedChange> =>
+		waitForValue(
+			async () =>
+				(await readTrace(organizationId)).find(
+					(record) => record.action === action && record.author.kind === 'person'
+				) ?? null,
+			`the trace to tell a ${action} of a person`
+		);
 
 	beforeAll(async () => {
 		sso = await startFakeSso();
@@ -176,7 +194,7 @@ describe("the console's tenants of an organization", () => {
 		acmeBridgeId = await createWaitingBridge('acme');
 		initechBridgeId = await createWaitingBridge('initech');
 		const tenanted = await platform.callApi('PUT', `/bridges/${acmeBridgeId}/tenants`, {
-			partners: [FABRIKAM]
+			partners: [FABRIKAM, NORTHWIND_TRADERS]
 		});
 		expect(tenanted.status).toBe(200);
 		// The control plane lists no organization, so that no bridge registers: Hooli's creation stops
@@ -218,7 +236,7 @@ describe("the console's tenants of an organization", () => {
 			expect(answer.status).toBe(200);
 			expect(answer.body).toEqual({
 				bridge: { state: WAITING, failedStep: null },
-				tenants: { home: null, partners: [FABRIKAM] },
+				tenants: { home: null, partners: [FABRIKAM, NORTHWIND_TRADERS] },
 				connections: [],
 				appId: microsoft.clientId
 			});
@@ -576,6 +594,237 @@ describe("the console's tenants of an organization", () => {
 			expect(reasons.get(untried.id)).toBeNull();
 			const failure = (await listPending()).find(({ id }) => id === declined.id)?.failure;
 			expect(Date.now() - Date.parse(failure?.at ?? '')).toBeLessThan(60_000);
+		});
+	});
+
+	describe('correcting a tenant by hand', () => {
+		const correct = (id: string, body: unknown) =>
+			olga.call('PUT', `/organizations/acme/tenants/${id}`, body);
+		const readPartners = async (): Promise<unknown> =>
+			(
+				(await olga.call('GET', '/organizations/acme/tenants')).body as {
+					tenants: { partners: unknown };
+				}
+			).tenants.partners;
+
+		it('changes the name and the email domains of a tenant, as the organization admin, and records it under their name', async () => {
+			const answer = await correct(FABRIKAM.id, {
+				name: '  Fabrikam SA ',
+				emailDomains: ['Fabrikam.FR', 'fabrikam.test', 'fabrikam.fr']
+			});
+
+			const corrected = {
+				id: FABRIKAM.id,
+				name: 'Fabrikam SA',
+				emailDomains: ['fabrikam.fr', 'fabrikam.test']
+			};
+			expect(answer).toMatchObject({
+				status: 200,
+				body: {
+					progress: 'waiting',
+					tenants: { home: null, partners: [corrected, NORTHWIND_TRADERS] }
+				}
+			});
+			expect(await readPartners()).toEqual([corrected, NORTHWIND_TRADERS]);
+			const record = await waitForPersonChange('acme', 'tenants.set');
+			expect(record).toMatchObject({
+				action: 'tenants.set',
+				outcome: 'done',
+				organizationId: 'acme',
+				author: { kind: 'person', subject: OLGA.email, email: OLGA.email },
+				targets: [
+					{ kind: 'bridge', id: acmeBridgeId, change: 'changed' },
+					{ kind: 'tenant', id: FABRIKAM.id, change: 'changed' }
+				]
+			});
+		});
+
+		it('refuses a value the bridge would refuse, and a tenant the bridge does not hold, by a code for each problem, and changes nothing', async () => {
+			const before = await readPartners();
+
+			const noName = await correct(FABRIKAM.id, { name: '   ', emailDomains: ['fabrikam.fr'] });
+			const noDomain = await correct(FABRIKAM.id, { name: 'Fabrikam SA', emailDomains: [] });
+			const badDomain = await correct(FABRIKAM.id, {
+				name: 'Fabrikam SA',
+				emailDomains: ['fabrikam.fr', 'not a domain']
+			});
+			const both = await correct(FABRIKAM.id, { name: '', emailDomains: [] });
+			const namesake = await correct(FABRIKAM.id, {
+				name: 'NORTHWIND traders',
+				emailDomains: ['fabrikam.fr']
+			});
+			const notAShape = await correct(FABRIKAM.id, { name: 'Fabrikam SA' });
+			const extraKey = await correct(FABRIKAM.id, {
+				name: 'Fabrikam SA',
+				emailDomains: ['fabrikam.fr'],
+				id: randomUUID()
+			});
+			const unknown = await correct(randomUUID(), {
+				name: 'Nobody',
+				emailDomains: ['nobody.test']
+			});
+			const notAnId = await correct('not-an-id', { name: 'Nobody', emailDomains: ['nobody.test'] });
+			const noBridge = await gina.call('PUT', `/organizations/globex/tenants/${randomUUID()}`, {
+				name: 'Nobody',
+				emailDomains: ['nobody.test']
+			});
+
+			expect(noName).toMatchObject({
+				status: 400,
+				body: { error: 'invalid', issues: [{ field: 'name', problem: 'empty' }] }
+			});
+			expect(noDomain).toMatchObject({
+				status: 400,
+				body: { error: 'invalid', issues: [{ field: 'emailDomains', problem: 'none' }] }
+			});
+			expect(badDomain).toMatchObject({
+				status: 400,
+				body: { error: 'invalid', issues: [{ field: 'emailDomains', problem: 'not a domain' }] }
+			});
+			expect(both).toMatchObject({
+				status: 400,
+				body: {
+					error: 'invalid',
+					issues: [
+						{ field: 'name', problem: 'empty' },
+						{ field: 'emailDomains', problem: 'none' }
+					]
+				}
+			});
+			expect(namesake).toMatchObject({
+				status: 400,
+				body: { error: 'invalid', issues: [{ field: 'name', problem: 'taken' }] }
+			});
+			expect(notAShape).toMatchObject({ status: 400, body: { error: 'invalid', issues: [] } });
+			expect(extraKey).toMatchObject({ status: 400, body: { error: 'invalid', issues: [] } });
+			expect(unknown).toMatchObject({ status: 404, body: { error: 'not found' } });
+			expect(notAnId).toMatchObject({ status: 404, body: { error: 'not found' } });
+			expect(noBridge).toMatchObject({ status: 404, body: { error: 'not found' } });
+			expect(await readPartners()).toEqual(before);
+			// Each refusal is recorded under the person's name, by the word the API answers it with.
+			const records = (await readTrace('acme')).filter(({ action }) => action === 'tenants.set');
+			expect(records.slice(0, 9).map(({ outcome }) => outcome)).toEqual([
+				'not found',
+				'not found',
+				'invalid',
+				'invalid',
+				'invalid',
+				'invalid',
+				'invalid',
+				'invalid',
+				'invalid'
+			]);
+		});
+
+		it("is the scope's: an admin of another organization corrects nothing", async () => {
+			const before = await readPartners();
+
+			const asOtherAdmin = await gina.call('PUT', `/organizations/acme/tenants/${FABRIKAM.id}`, {
+				name: 'Hijacked',
+				emailDomains: ['hijacked.test']
+			});
+
+			expect(asOtherAdmin).toMatchObject({ status: 403, body: { error: 'forbidden' } });
+			expect(await readPartners()).toEqual(before);
+		});
+	});
+
+	describe('disconnecting a tenant', () => {
+		const disconnect = (session: ConsoleSession, organizationId: string, tenantId: string) =>
+			session.call('DELETE', `/organizations/${organizationId}/tenants/${tenantId}`);
+
+		it("takes a partner tenant out of the bridge's tenants, as the organization admin, and records it under their name", async () => {
+			const answer = await disconnect(olga, 'acme', NORTHWIND_TRADERS.id);
+
+			expect(answer).toMatchObject({
+				status: 200,
+				body: {
+					progress: 'waiting',
+					tenants: { home: null, partners: [{ id: FABRIKAM.id }] }
+				}
+			});
+			const read = await olga.call('GET', '/organizations/acme/tenants');
+			expect(read.body).toMatchObject({
+				bridge: { state: WAITING },
+				tenants: { home: null, partners: [{ id: FABRIKAM.id }] }
+			});
+			const record = await waitForValue(
+				async () =>
+					(await readTrace('acme')).find(
+						({ action, author, targets }) =>
+							action === 'tenants.set' &&
+							author.kind === 'person' &&
+							targets.some(({ id, change }) => id === NORTHWIND_TRADERS.id && change === 'removed')
+					) ?? null,
+				'the trace to tell the disconnection'
+			);
+			expect(record).toMatchObject({
+				outcome: 'done',
+				organizationId: 'acme',
+				author: { kind: 'person', subject: OLGA.email, email: OLGA.email },
+				targets: [
+					{ kind: 'bridge', id: acmeBridgeId, change: 'changed' },
+					{ kind: 'tenant', id: NORTHWIND_TRADERS.id, change: 'removed' }
+				]
+			});
+		});
+
+		it('refuses a tenant the bridge does not hold, or one of another organization, and records the refusal', async () => {
+			const again = await disconnect(olga, 'acme', NORTHWIND_TRADERS.id);
+			const unknown = await disconnect(olga, 'acme', randomUUID());
+			const notAnId = await disconnect(olga, 'acme', 'not-an-id');
+			const ofAnotherOrganization = await disconnect(ivan, 'initech', FABRIKAM.id);
+			const noBridge = await disconnect(gina, 'globex', FABRIKAM.id);
+
+			for (const answer of [again, unknown, notAnId, ofAnotherOrganization, noBridge]) {
+				expect(answer).toMatchObject({ status: 404, body: { error: 'not found' } });
+			}
+			const refused = (await readTrace('acme'))
+				.filter(({ action }) => action === 'tenants.set')
+				.slice(0, 3);
+			expect(refused.map(({ outcome }) => outcome)).toEqual([
+				'not found',
+				'not found',
+				'not found'
+			]);
+			expect(refused[2]?.targets).toEqual([
+				{ kind: 'bridge', id: acmeBridgeId, change: null },
+				{ kind: 'tenant', id: NORTHWIND_TRADERS.id, change: null }
+			]);
+			const read = await olga.call('GET', '/organizations/acme/tenants');
+			expect(read.body).toMatchObject({ tenants: { partners: [{ id: FABRIKAM.id }] } });
+		});
+
+		it("is the scope's: an admin of another organization disconnects nothing", async () => {
+			const asOtherAdmin = await disconnect(gina, 'acme', FABRIKAM.id);
+
+			expect(asOtherAdmin).toMatchObject({ status: 403, body: { error: 'forbidden' } });
+			const read = await olga.call('GET', '/organizations/acme/tenants');
+			expect(read.body).toMatchObject({ tenants: { partners: [{ id: FABRIKAM.id }] } });
+		});
+
+		it('takes the home tenant of a bridge that waits with it saved and failed to start, which then waits for a home tenant again', async () => {
+			const answer = await disconnect(ugo, 'umbrella', UMBRELLA_HOME.id);
+
+			expect(answer).toMatchObject({
+				status: 200,
+				body: { progress: 'waiting', tenants: { home: null, partners: [] } }
+			});
+			// The bridge's turn goes on after the answer: it takes away what the start left registered, and
+			// the step that failed no longer does.
+			const read = await waitForValue(async () => {
+				const tenants = (await ugo.call('GET', '/organizations/umbrella/tenants')).body as {
+					bridge: { state: string; failedStep: string | null };
+				};
+				return tenants.bridge.failedStep === null ? tenants : null;
+			}, 'the bridge to wait for a home tenant again');
+			expect(read).toMatchObject({
+				bridge: { state: WAITING, failedStep: null },
+				tenants: { home: null, partners: [] }
+			});
+			// Its home tenant can be asked for again.
+			const asked = await ugo.call('POST', '/organizations/umbrella/connections', { role: 'home' });
+			expect(asked.status).toBe(201);
 		});
 	});
 });

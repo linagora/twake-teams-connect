@@ -1,7 +1,8 @@
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyReply } from 'fastify';
 
 import type { ConsoleApiContext } from './context.js';
 import { getOrganizationScope } from './organization-scope.js';
+import type { ConsoleTenantChange } from './tenant-changes.js';
 
 // What the Tenants section reads and changes of an organization: its bridge's state, the tenants it
 // holds, and the connection URLs not used yet. Every answer holds codes the console words in its
@@ -60,5 +61,46 @@ export function registerOrganizationTenantsRoutes(
 					return reply.code(409).send({ error: revoked.reason });
 			}
 		}
+	);
+
+	// A change of the tenants answers once they are saved: what the bridge does next, starting,
+	// starting again or waiting for a home tenant, goes on after, and the section reads it from the
+	// bridge's state.
+	const sendTenantChange = (reply: FastifyReply, change: ConsoleTenantChange): FastifyReply => {
+		switch (change.kind) {
+			case 'saved':
+				return reply.send({ tenants: change.tenants, progress: change.progress });
+			case 'invalid':
+				return reply.code(400).send({ error: 'invalid', issues: change.issues });
+			case 'not found':
+				return reply.code(404).send({ error: 'not found' });
+			case 'not running':
+				return reply.code(409).send({ error: 'not running' });
+			case 'failed':
+				return reply.code(502).send({ error: 'failed', step: change.step });
+		}
+	};
+
+	scope.put<{ Params: { tenantId: string } }>('/tenants/:tenantId', async (request, reply) =>
+		sendTenantChange(
+			reply,
+			await changes.correctTenant(
+				request,
+				getOrganizationScope(request).id,
+				request.params.tenantId,
+				request.body
+			)
+		)
+	);
+
+	scope.delete<{ Params: { tenantId: string } }>('/tenants/:tenantId', async (request, reply) =>
+		sendTenantChange(
+			reply,
+			await changes.disconnectTenant(
+				request,
+				getOrganizationScope(request).id,
+				request.params.tenantId
+			)
+		)
 	);
 }
