@@ -68,7 +68,8 @@ export const TRACE_AUTHOR_KINDS = ['command-line', 'person'] as const;
 export type TraceAuthorKind = (typeof TRACE_AUTHOR_KINDS)[number];
 
 // How a change ended, in the admin API's own words: `done`, one of the refusals it answers with
-// (`invalid`, `not found`, `not running`, `exists`, `home tenant exists`), or `failed` at a step.
+// (`invalid`, `not found`, `not running`, `exists`, `home tenant exists`, or, for a connection URL
+// that cannot be revoked, `used`, `expired` or `revoked`), or `failed` at a step.
 export const TRACE_OUTCOMES = [
 	'done',
 	'invalid',
@@ -76,6 +77,9 @@ export const TRACE_OUTCOMES = [
 	'not running',
 	'exists',
 	'home tenant exists',
+	'used',
+	'expired',
+	'revoked',
 	'failed'
 ] as const;
 export type TraceOutcome = (typeof TRACE_OUTCOMES)[number];

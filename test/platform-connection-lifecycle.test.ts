@@ -33,6 +33,8 @@ const SHORT_LIFETIME_ORGANIZATION = 'org-lifecycle-short';
 const TWAKE_CHAT_URL = 'https://chat.example.org';
 const SHORT_LIFETIME_SECONDS = 6;
 const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
+// An id that is a bridge's in form, which no bridge of these tests has.
+const UNKNOWN_BRIDGE_ID = 'fedcba987654';
 
 // Tenants of Microsoft, each with an administrator, whose organization Graph reads.
 const NORTHWIND = {
@@ -431,6 +433,92 @@ describe('the life of a connection URL', () => {
 		// A record holds ids: not the URL, nor its token.
 		const told = JSON.stringify(records);
 		for (const { url } of [partner, printed]) {
+			expect(told).not.toContain(new URL(url).pathname.split('/').at(-1) ?? '');
+		}
+		expect(told).not.toMatch(/https?:/);
+	});
+
+	it('records each revocation of a URL in the trace, and each refusal, by ids alone, under the command line', async () => {
+		const bridgeId = await createWaitingBridge(platform, 'org-lifecycle-revocations');
+		const revoked = await askUrl(platform, bridgeId);
+		const used = await askUrl(platform, bridgeId);
+		const expiring = await askUrl(shortLived, shortLivedId);
+		expect((await connectAs(used.url, NORTHWIND.admin)).status).toBe(200);
+		await waitUntilAfter(expiring.expiresAt);
+		const unknownId = randomUUID();
+
+		const answers = [
+			// An id typed in capitals names the URL all the same, and the record holds the id's own form.
+			await revoke(platform, bridgeId, revoked.id.toUpperCase()),
+			await revoke(platform, bridgeId, revoked.id),
+			await revoke(platform, bridgeId, used.id),
+			await revoke(shortLived, shortLivedId, expiring.id),
+			await revoke(platform, bridgeId, unknownId),
+			await revoke(platform, bridgeId, 'not-an-id'),
+			await revoke(platform, UNKNOWN_BRIDGE_ID, revoked.id)
+		];
+
+		expect(answers.map(({ status }) => status)).toEqual([200, 409, 409, 409, 404, 404, 404]);
+		const bridges = [bridgeId, UNKNOWN_BRIDGE_ID];
+		const records = [
+			...(await readRecords(platform, 'connection.revoke')).filter(({ targets }) =>
+				targets.some(({ kind, id }) => kind === 'bridge' && bridges.includes(id))
+			),
+			...(await readRecords(shortLived, 'connection.revoke')).filter(({ targets }) =>
+				targets.some(({ kind, id }) => kind === 'connection' && id === expiring.id)
+			)
+		];
+		const bridgeTarget = (id: string) => ({ kind: 'bridge', id, change: null });
+		const connectionTarget = (id: string, change: string | null) => ({
+			kind: 'connection',
+			id,
+			change
+		});
+		expect(
+			records.map(({ organizationId, outcome, targets }) => ({ organizationId, outcome, targets }))
+		).toEqual([
+			{
+				organizationId: 'org-lifecycle-revocations',
+				outcome: 'done',
+				targets: [bridgeTarget(bridgeId), connectionTarget(revoked.id, 'removed')]
+			},
+			{
+				organizationId: 'org-lifecycle-revocations',
+				outcome: 'revoked',
+				targets: [bridgeTarget(bridgeId), connectionTarget(revoked.id, null)]
+			},
+			{
+				organizationId: 'org-lifecycle-revocations',
+				outcome: 'used',
+				targets: [bridgeTarget(bridgeId), connectionTarget(used.id, null)]
+			},
+			{
+				organizationId: 'org-lifecycle-revocations',
+				outcome: 'not found',
+				targets: [bridgeTarget(bridgeId), connectionTarget(unknownId, null)]
+			},
+			// What a request names that is no id is not in the record.
+			{
+				organizationId: 'org-lifecycle-revocations',
+				outcome: 'not found',
+				targets: [bridgeTarget(bridgeId)]
+			},
+			{
+				organizationId: null,
+				outcome: 'not found',
+				targets: [bridgeTarget(UNKNOWN_BRIDGE_ID), connectionTarget(revoked.id, null)]
+			},
+			{
+				organizationId: 'org-lifecycle-short',
+				outcome: 'expired',
+				targets: [bridgeTarget(shortLivedId), connectionTarget(expiring.id, null)]
+			}
+		]);
+		expect(records.map(({ author }) => author)).toEqual(
+			records.map(() => ({ kind: 'command-line' }))
+		);
+		const told = JSON.stringify(records);
+		for (const { url } of [revoked, used, expiring]) {
 			expect(told).not.toContain(new URL(url).pathname.split('/').at(-1) ?? '');
 		}
 		expect(told).not.toMatch(/https?:/);

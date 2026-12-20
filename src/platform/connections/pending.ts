@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import type { BridgeRunnerDeps } from '../bridges/creation.js';
-import { findBridge } from '../bridges/store.js';
+import { findBridge, type BridgeRow } from '../bridges/store.js';
 import {
 	findBridgeConnection,
 	listPendingConnections,
@@ -37,11 +37,20 @@ export async function fetchPendingConnections(
 }
 
 export type RevocationResult =
-	| { readonly kind: 'revoked'; readonly connection: RevokedConnectionRow }
+	| {
+			readonly kind: 'revoked';
+			readonly bridge: BridgeRow;
+			readonly connection: RevokedConnectionRow;
+	  }
 	| { readonly kind: 'not found' }
-	| { readonly kind: 'spent'; readonly reason: SpentReason };
+	| { readonly kind: 'spent'; readonly bridge: BridgeRow; readonly reason: SpentReason };
 
-const connectionId = z.guid();
+const connectionIdSchema = z.guid();
+
+// Whether a request names a connection by an id, which is all the trace keeps of what it typed.
+export function isConnectionId(text: string): boolean {
+	return connectionIdSchema.safeParse(text).success;
+}
 
 // How many times a revocation meets a connection that a tenant admin claims and gives back, before
 // it says the connection is in use.
@@ -56,7 +65,7 @@ export async function revokeConnection(
 	id: string
 ): Promise<RevocationResult> {
 	const bridge = await findBridge(deps.database, bridgeId);
-	if (bridge === null || bridge.state === 'deleted' || !connectionId.safeParse(id).success) {
+	if (bridge === null || bridge.state === 'deleted' || !isConnectionId(id)) {
 		return { kind: 'not found' };
 	}
 	for (let attempt = 0; attempt < REVOCATION_ATTEMPTS; attempt += 1) {
@@ -66,15 +75,15 @@ export async function revokeConnection(
 				{ bridge: bridge.id, organization: bridge.organizationId, connection: id },
 				'connection url revoked'
 			);
-			return { kind: 'revoked', connection: revoked };
+			return { kind: 'revoked', bridge, connection: revoked };
 		}
 		// Not revoked here: what the bridge has of it says why.
 		const found = await findBridgeConnection(deps.database, bridge.id, id);
 		if (found === null) return { kind: 'not found' };
 		const reason = findSpentReason(found);
-		if (reason !== null) return { kind: 'spent', reason };
+		if (reason !== null) return { kind: 'spent', bridge, reason };
 		// Pending again: a tenant admin claimed it as the revocation came, and the connection went back
 		// to its URL, as it does when the bridge refuses the tenant. The revocation takes it now.
 	}
-	return { kind: 'spent', reason: 'used' };
+	return { kind: 'spent', bridge, reason: 'used' };
 }

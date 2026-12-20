@@ -11,7 +11,7 @@ import { findBridge, listBridges, type BridgeRow } from './bridges/store.js';
 import { summarizeBridge, type BridgeSummary } from './bridges/summary.js';
 import { toChangeIssue, type TenantsOrAllowlist } from './bridges/tenants-and-allowlist.js';
 import { organizationId, serverName } from './config.js';
-import { fetchPendingConnections, revokeConnection } from './connections/pending.js';
+import { fetchPendingConnections } from './connections/pending.js';
 import type { ConnectionRow, RevokedConnectionRow } from './connections/store.js';
 import { CONNECTION_ROLES, type ConnectionRole } from './schema.js';
 import {
@@ -27,7 +27,8 @@ import {
 	createBridgeAs,
 	deleteBridgeAs,
 	recordInvalidAsk,
-	recordInvalidCreation
+	recordInvalidCreation,
+	revokeConnectionAs
 } from './trace/changes.js';
 import { COMMAND_LINE } from './trace/recording.js';
 import { fetchTracePage } from './trace/store.js';
@@ -240,8 +241,9 @@ export function registerAdminApi(app: FastifyInstance, deps: BridgeRunnerDeps): 
 			api.delete<{ Params: { id: string; connectionId: string } }>(
 				'/bridges/:id/connections/:connectionId',
 				async (request, reply) => {
-					const result = await revokeConnection(
+					const result = await revokeConnectionAs(
 						deps,
+						COMMAND_LINE,
 						request.params.id,
 						request.params.connectionId
 					);
