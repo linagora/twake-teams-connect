@@ -22,6 +22,12 @@ BeforeAll {
 		OpenBaoPath      = 'cicd'
 		OpenBaoKeyPrefix = 'TWAKE_TEAMS_CONNECT_PLATFORM_'
 	}
+
+	# The redirect URIs an address gets: the bridges' sign-in callback, then the two callbacks of a
+	# tenant's connection, as the platform's code names them (src/platform/connections/microsoft.ts).
+	$connectionSource = Get-Content -Raw (Join-Path $PSScriptRoot '../src/platform/connections/microsoft.ts')
+	$connectionPaths = @([regex]::Matches($connectionSource, "makeUrlUnder\(publicUrl, '([^']+)'\)") | ForEach-Object { "/$($_.Groups[1].Value)" })
+	$script:DevRedirectUris = @(@('/signin/callback') + $connectionPaths | ForEach-Object { "$($script:Dev.PublicUrl)$_" })
 	$script:Staging = @{
 		Environment      = 'staging'
 		PublicUrl        = 'https://teams-connect-platform.staging.example.org'
@@ -300,7 +306,7 @@ Describe 'The platform admin''s script for the LINAGORA app' {
 			$run = Invoke-Setup -Arguments @{ WhatIf = $true }
 
 			$run.Lines | Should -Contain ("Create the multi-tenant app Twake Teams Connect, with the six delegated permissions of " +
-				"the bridge's sign-in and the redirect URI https://teams-connect-platform.dev.example.org/signin/callback")
+				"the bridge's sign-in and the redirect URIs $($script:DevRedirectUris -join ', ')")
 			$run.Lines | Should -Contain ('Add the certificate Twake Teams Connect dev, valid one year, whose private key goes to ' +
 				'OpenBao, secret/cicd in twake/dev')
 			$run.Lines | Should -Contain 'Dry run: nothing changed.'
@@ -308,7 +314,7 @@ Describe 'The platform admin''s script for the LINAGORA app' {
 			(Get-Fake).BaoWrites | Should -BeNullOrEmpty
 		}
 
-		It "creates the multi-tenant app with the six delegated permissions of the bridge's sign-in and the platform's redirect URI, then gives the environment a certificate whose private key reaches OpenBao alone, before Entra gets the certificate" {
+		It "creates the multi-tenant app with the six delegated permissions of the bridge's sign-in and the platform's redirect URIs, then gives the environment a certificate whose private key reaches OpenBao alone, before Entra gets the certificate" {
 			$run = Invoke-Setup
 
 			$fake = Get-Fake
@@ -316,7 +322,7 @@ Describe 'The platform admin''s script for the LINAGORA app' {
 			$app = $fake.Apps[0]
 			$app.displayName | Should -Be 'Twake Teams Connect'
 			$app.signInAudience | Should -Be 'AzureADMultipleOrgs'
-			$app.web.redirectUris | Should -Be @('https://teams-connect-platform.dev.example.org/signin/callback')
+			$app.web.redirectUris | Should -Be $script:DevRedirectUris
 			Get-DeclaredScopeList $app | Should -Be $script:BridgeScopes
 			$app.keyCredentials.displayName | Should -Be 'Twake Teams Connect dev'
 			$pair = Get-StoredPair $script:Dev
@@ -382,19 +388,32 @@ Describe 'The platform admin''s script for the LINAGORA app' {
 			(Get-Fake).Events | Should -BeNullOrEmpty
 		}
 
-		It "adds another environment's redirect URI and a certificate of its own, and keeps the first environment's" {
+		It "adds another environment's redirect URIs and a certificate of its own, and keeps the first environment's" {
 			Invoke-Setup $script:Staging | Out-Null
 
 			$app = (Get-Fake).Apps[0]
 			(Get-Fake).Apps.Count | Should -Be 1
 			$app.web.redirectUris | Should -Be @(
-				'https://teams-connect-platform.dev.example.org/signin/callback',
+				$script:DevRedirectUris
 				'https://teams-connect-platform.staging.example.org/signin/callback'
+				'https://teams-connect-platform.staging.example.org/connect/consent/callback'
+				'https://teams-connect-platform.staging.example.org/connect/signin/callback'
 			)
 			$app.keyCredentials.displayName | Should -Be @('Twake Teams Connect dev', 'Twake Teams Connect staging')
 			Get-Thumbprint $app.keyCredentials[0] | Should -Be (Get-StoredPair $script:Dev).Thumbprint
 			Get-Thumbprint $app.keyCredentials[1] | Should -Be (Get-StoredPair $script:Staging).Thumbprint
 			(Get-Fake).Events | Should -Be @('az ad app update', 'bao kv patch', 'az ad app credential reset')
+		}
+
+		It "adds the two redirect URIs of a tenant's connection to an app that lists the bridges' sign-in callback alone, and nothing else" {
+			(Get-Fake).Apps[0].web = @{ redirectUris = @($script:DevRedirectUris[0]) }
+
+			$run = Invoke-Setup -Arguments @{ WhatIf = $true }
+			Invoke-Setup | Out-Null
+
+			$run.Lines | Should -Contain "Add the redirect URIs $($script:DevRedirectUris[1..2] -join ', ')"
+			(Get-Fake).Apps[0].web.redirectUris | Should -Be $script:DevRedirectUris
+			(Get-Fake).Events | Should -Be @('az ad app update')
 		}
 
 		It 'gives the environment a new certificate when OpenBao no longer holds the one Entra lists' {
@@ -453,7 +472,7 @@ Describe 'The platform admin''s script for the LINAGORA app' {
 	}
 
 	Context 'with an app made by hand' {
-		It "makes it multi-tenant, with the six delegated permissions of the bridge's sign-in in place of those it declared, and the platform's redirect URI" {
+		It "makes it multi-tenant, with the six delegated permissions of the bridge's sign-in in place of those it declared, and the platform's redirect URIs" {
 			$graphScopes = (Get-Fake).GraphScopes
 			$extra = ($graphScopes | Where-Object { $_.value -eq 'Chat.ReadWrite' }).id
 			$userRead = ($graphScopes | Where-Object { $_.value -eq 'User.Read' }).id
@@ -473,7 +492,7 @@ Describe 'The platform admin''s script for the LINAGORA app' {
 				"User.Read offline_access Chat.Read ChatMessage.Send Chat.Create ChatMember.ReadWrite, in place of: Chat.ReadWrite, User.Read")
 			$app = (Get-Fake).Apps[0]
 			$app.signInAudience | Should -Be 'AzureADMultipleOrgs'
-			$app.web.redirectUris | Should -Be @('https://other.example.org/callback', 'https://teams-connect-platform.dev.example.org/signin/callback')
+			$app.web.redirectUris | Should -Be (@('https://other.example.org/callback') + $script:DevRedirectUris)
 			Get-DeclaredScopeList $app | Should -Be $script:BridgeScopes
 			$app.keyCredentials.displayName | Should -Be 'Twake Teams Connect dev'
 		}
@@ -484,7 +503,7 @@ Describe 'The platform admin''s script for the LINAGORA app' {
 			Invoke-Setup | Out-Null
 
 			$app = (Get-Fake).Apps[0]
-			$app.web.redirectUris | Should -Be @('https://teams-connect-platform.dev.example.org/signin/callback')
+			$app.web.redirectUris | Should -Be $script:DevRedirectUris
 			Get-DeclaredScopeList $app | Should -Be $script:BridgeScopes
 		}
 	}

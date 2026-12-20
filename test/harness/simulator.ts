@@ -32,6 +32,7 @@ export interface AttachedFile {
 
 const issuedTokens = z.object({ tokens: z.array(z.string()) });
 const addedUser = z.object({ id: z.string() });
+const consentState = z.object({ consented: z.boolean() });
 
 const subscription = z.object({
 	id: z.string(),
@@ -119,20 +120,40 @@ export class SimulatorControl {
 	}
 
 	// Adds an account and returns its Teams user id. Without a display name, the account gets the
-	// local part of its address.
+	// local part of its address. An administrator may consent for their tenant.
 	async addUser(
 		tenantId: string,
 		email: string,
 		type: TeamsUserType,
 		lacks: readonly string[] = [],
-		displayName: string | null = null
+		displayName: string | null = null,
+		isAdmin = false
 	): Promise<string> {
 		const response = await this.#send(
 			'POST',
 			`/_control/tenants/${encodeURIComponent(tenantId)}/users`,
-			{ email, type, lacks, ...(displayName === null ? {} : { displayName }) }
+			{ email, type, lacks, isAdmin, ...(displayName === null ? {} : { displayName }) }
 		);
 		return addedUser.parse(await response.json()).id;
+	}
+
+	// Microsoft plays one more tenant, with the verified domains its organization lists.
+	async addTenant(id: string, name: string, verifiedDomains: readonly string[]): Promise<void> {
+		await this.#send('POST', '/_control/tenants', { id, name, verifiedDomains });
+	}
+
+	// The app registration lists one more redirect URI.
+	async registerRedirectUri(uri: string): Promise<void> {
+		await this.#send('POST', '/_control/redirect-uris', { uri });
+	}
+
+	// Whether the tenant's administrator consented to the app's permissions.
+	async hasConsented(tenantId: string): Promise<boolean> {
+		const response = await fetch(
+			`${this.#url}/_control/tenants/${encodeURIComponent(tenantId)}/consent`
+		);
+		if (!response.ok) throw new Error(`Reading the consent failed with ${response.status}`);
+		return consentState.parse(await response.json()).consented;
 	}
 
 	// The first member creates the chat, which notifies the system event of its creation. A group

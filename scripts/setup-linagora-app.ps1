@@ -8,9 +8,9 @@ environment a certificate of its own.
 .DESCRIPTION
 Creates in LINAGORA's tenant the multi-tenant Microsoft Entra app the platform's bridges act through
 (ADR 0010), with the six delegated permissions of the bridge's sign-in, or finds it. Then it adds the
-environment's redirect URI, and a certificate of the environment's own, whose private key goes to the
-environment's OpenBao alone, before Entra receives the certificate, and never to a file, an argument
-or the output.
+environment's redirect URIs, the bridges' sign-in callback and the two callbacks of a tenant's
+connection, and a certificate of the environment's own, whose private key goes to the environment's
+OpenBao alone, before Entra receives the certificate, and never to a file, an argument or the output.
 
 Sign in first, in a terminal of your own, to Azure's command line with an account that is an
 Application Administrator or a Cloud Application Administrator in LINAGORA's tenant,
@@ -28,7 +28,8 @@ names its certificate.
 
 .PARAMETER PublicUrl
 The environment's public address, the platform's PLATFORM_PUBLIC_URL in HTTPS, or http://localhost
-for the contract suite's runs: its /signin/callback becomes a redirect URI of the app.
+for the contract suite's runs: its /signin/callback, and, for an address in HTTPS, its
+/connect/consent/callback and /connect/signin/callback, become redirect URIs of the app.
 
 .PARAMETER OpenBaoNamespace
 The environment's OpenBao namespace.
@@ -94,7 +95,11 @@ if (($PublicUrl.Scheme -ne 'https' -and -not $isLocal) -or $PublicUrl.AbsolutePa
 	throw 'PublicUrl is a public address alone, in HTTPS, such as https://teams-connect-platform.example.org, or http://localhost for the contract suite.'
 }
 $authority = if ($isLocal) { 'localhost' } else { $PublicUrl.Authority }
-$RedirectUri = "$($PublicUrl.Scheme)://$authority/signin/callback"
+# The bridges' sign-in callback, which the platform serves for every bridge, and the two callbacks of a
+# tenant's connection, which only the platform's public address serves: Microsoft's answer to the tenant
+# admin's consent, then to their sign-in. The contract suite's runs need the first alone.
+$RedirectPaths = @('/signin/callback') + @(if (-not $isLocal) { '/connect/consent/callback', '/connect/signin/callback' })
+$WantedRedirectUris = @($RedirectPaths | ForEach-Object { "$($PublicUrl.Scheme)://$authority$_" })
 if ([string]::IsNullOrWhiteSpace($OpenBaoAddress)) {
 	throw "Give OpenBao's address with -OpenBaoAddress, or in BAO_ADDR."
 }
@@ -316,16 +321,16 @@ function Add-EnvironmentCertificate([string]$ClientId) {
 function Invoke-Change([Change]$Change, $App, [string]$AccessFile, [string[]]$RedirectUris) {
 	switch ($Change.Kind) {
 		CreateApplication {
-			return Invoke-Az @(
-				'ad', 'app', 'create', '--display-name', $DisplayName, '--sign-in-audience', $MultiTenant,
-				'--web-redirect-uris', $RedirectUri, '--required-resource-accesses', "@$AccessFile"
-			)
+			return Invoke-Az (@(
+					'ad', 'app', 'create', '--display-name', $DisplayName, '--sign-in-audience', $MultiTenant,
+					'--web-redirect-uris') + $WantedRedirectUris + @('--required-resource-accesses', "@$AccessFile"))
 		}
 		MakeMultiTenant {
 			Invoke-Az @('ad', 'app', 'update', '--id', $App.appId, '--sign-in-audience', $MultiTenant) | Out-Null
 		}
 		AddRedirectUri {
-			Invoke-Az (@('ad', 'app', 'update', '--id', $App.appId, '--web-redirect-uris') + $RedirectUris + $RedirectUri) | Out-Null
+			$missing = @($WantedRedirectUris | Where-Object { $RedirectUris -notcontains $_ })
+			Invoke-Az (@('ad', 'app', 'update', '--id', $App.appId, '--web-redirect-uris') + $RedirectUris + $missing) | Out-Null
 		}
 		DeclarePermissions {
 			Invoke-Az @('ad', 'app', 'update', '--id', $App.appId, '--required-resource-accesses', "@$AccessFile") | Out-Null
@@ -352,15 +357,20 @@ $listedCertificates = @(if ($null -ne $app) { Invoke-Az @('ad', 'app', 'credenti
 $stored = Read-StoredCertificate
 
 $changes = [System.Collections.Generic.List[Change]]::new()
+function Format-RedirectUris([string[]]$Uris) {
+	return "redirect URI$(if ($Uris.Count -gt 1) { 's' }) $($Uris -join ', ')"
+}
+
 if ($null -eq $app) {
 	$changes.Add([Change]::new('CreateApplication',
-			"Create the multi-tenant app $DisplayName, with the six delegated permissions of the bridge's sign-in and the redirect URI $RedirectUri"))
+			"Create the multi-tenant app $DisplayName, with the six delegated permissions of the bridge's sign-in and the $(Format-RedirectUris $WantedRedirectUris)"))
 } else {
 	if ((Get-Field $app 'signInAudience') -ne $MultiTenant) {
 		$changes.Add([Change]::new('MakeMultiTenant', 'Make the app multi-tenant'))
 	}
-	if ($redirectUris -notcontains $RedirectUri) {
-		$changes.Add([Change]::new('AddRedirectUri', "Add the redirect URI $RedirectUri"))
+	$missingRedirectUris = @($WantedRedirectUris | Where-Object { $redirectUris -notcontains $_ })
+	if ($missingRedirectUris.Count -gt 0) {
+		$changes.Add([Change]::new('AddRedirectUri', "Add the $(Format-RedirectUris $missingRedirectUris)"))
 	}
 	$declared = @(Get-DeclaredScopeList $app $graphScopes)
 	if (($declared -join ' ') -ne (($BridgeScopes | Sort-Object) -join ' ')) {

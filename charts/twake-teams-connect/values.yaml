@@ -149,7 +149,8 @@ platform:
   enabled: false
   config:
     # Required unless the Ingress names the host, whose https:// address it then is: the redirect
-    # URI of the platform's app registration is this address followed by /signin/callback.
+    # URIs of the platform's app registration are this address followed by /signin/callback,
+    # /connect/consent/callback and /connect/signin/callback.
     platformPublicUrl: ''
     # Defaults to the internal listener behind the platform's Service, where the organizations'
     # homeservers reach their bridges.
@@ -194,8 +195,8 @@ platform:
   service:
     publicPort: 8080
     internalPort: 8081
-  # The public HTTPS address: it takes browsers and Graph to the bridges' public paths and to the
-  # one sign-in callback, and nothing else.
+  # The public HTTPS address: it takes browsers and Graph to the bridges' public paths, to the pages
+  # a tenant admin opens to connect a tenant, and to the one sign-in callback, and nothing else.
   ingress:
     enabled: false
     className: ''

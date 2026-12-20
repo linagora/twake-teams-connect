@@ -1,4 +1,4 @@
-import type { FastifyInstance, FastifyReply } from 'fastify';
+import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 
 import { escapeHtml } from '../../infra/html.js';
@@ -14,7 +14,9 @@ import {
 	type SimulatedMessage
 } from './chats.js';
 import type { SimulatedGraph, SimulatedSubscription } from './graph.js';
+import { makeInputHtml, readQuery, sendHtml } from './html.js';
 import { CALLING_OPERATIONS, type SimulatedMicrosoft } from './microsoft.js';
+import { registerTenantConnectionRoutes } from './tenant-connection.js';
 
 // The most cards a test message attaches, which tests need few of.
 const MAX_CARDS = 5;
@@ -23,7 +25,8 @@ const newUser = z.object({
 	email: z.email(),
 	type: z.enum(['Member', 'Guest']),
 	displayName: z.string().min(1).max(256).optional(),
-	lacks: z.array(z.enum(CAPABILITIES)).default([])
+	lacks: z.array(z.enum(CAPABILITIES)).default([]),
+	isAdmin: z.boolean().default(false)
 });
 // A chat, or a message, a test dates days back, as one its members wrote in before it links them.
 const sentAt = z.iso.datetime().transform((value) => new Date(value));
@@ -521,6 +524,8 @@ export function makeSimulatorServer(
 		return reply.code(204).send();
 	});
 
+	registerTenantConnectionRoutes(app, microsoft);
+
 	return app;
 }
 
@@ -571,19 +576,4 @@ interface MessageView {
 function makeSubscriptionView(subscription: SimulatedSubscription): SubscriptionView {
 	const { accessTokens, ...rest } = subscription;
 	return { ...rest, accessTokenCount: new Set(accessTokens).size };
-}
-
-function readQuery(url: string): URLSearchParams {
-	return new URL(url, 'http://simulator').searchParams;
-}
-
-function makeInputHtml(type: string, name: string, value: string): string {
-	return `<input type="${type}" name="${escapeHtml(name)}" value="${escapeHtml(value)}">`;
-}
-
-async function sendHtml(reply: FastifyReply, status: number, body: string): Promise<FastifyReply> {
-	return reply
-		.code(status)
-		.type('text/html; charset=utf-8')
-		.send(`<!doctype html>\n<html lang="en">\n<meta charset="utf-8">\n${body}\n</html>\n`);
 }

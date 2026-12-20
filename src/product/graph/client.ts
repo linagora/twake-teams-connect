@@ -12,7 +12,7 @@ import type { CallFailure, CallResult } from './protocol.js';
 // The Microsoft identity platform, and Graph's v1.0 endpoint, where the run of 2026-12-05 made its
 // calls.
 export const AUTHORITY_URL = 'https://login.microsoftonline.com';
-const GRAPH_URL = 'https://graph.microsoft.com/v1.0';
+export const GRAPH_URL = 'https://graph.microsoft.com/v1.0';
 
 // Graph validates both URLs of a subscription before it creates or renews it, waiting up to 10
 // seconds for each (feasibility study, §4.4).
@@ -21,11 +21,16 @@ const REQUEST_TIMEOUT_MS = 30_000;
 export interface MicrosoftDeps {
 	readonly client: ConfidentialClient;
 	readonly logger: Logger;
+	// Where Microsoft's sign-in and Graph are, unless their public addresses above: a national
+	// cloud's, or the simulator that plays them in the platform's tests.
+	readonly authorityUrl?: string;
+	readonly graphUrl?: string;
 }
 
-// A call is logged under the port's operation that made it, the bridge's or the notification
-// service's, never with the id of a chat or a message: a Teams chat id looks like an email address.
-export type Operation = keyof TeamsAdapter | TeamsAppOperation;
+// A call is logged under the port's operation that made it, the bridge's, the notification
+// service's or the platform's, never with the id of a chat or a message: a Teams chat id looks like
+// an email address.
+export type Operation = keyof TeamsAdapter | TeamsAppOperation | 'readOrganization';
 
 export interface Tokens {
 	readonly accessToken: string;
@@ -133,7 +138,7 @@ export async function fetchTokenAnswer<S extends z.ZodType>(
 	grant: Readonly<Record<string, string>>,
 	schema: S
 ): Promise<CallResult<z.output<S>>> {
-	const url = `${AUTHORITY_URL}/${encodeURIComponent(tenantId)}/oauth2/v2.0/token`;
+	const url = `${deps.authorityUrl ?? AUTHORITY_URL}/${encodeURIComponent(tenantId)}/oauth2/v2.0/token`;
 	const body = new URLSearchParams({
 		client_id: deps.client.clientId,
 		...makeClientCredentialParameters(deps.client, url),
@@ -155,7 +160,7 @@ export async function fetchGraph<S extends z.ZodType>(
 	request: GraphRequest,
 	schema: S
 ): Promise<CallResult<z.output<S>>> {
-	const url = makeGraphUrl(request);
+	const url = makeGraphUrl(deps, request);
 	const answer = await fetchRawGraphAnswer(deps, operation, accessToken, url, request);
 	return normalizeAnswer(deps, operation, answer, schema);
 }
@@ -166,7 +171,7 @@ export async function fetchGraphContent(
 	accessToken: string,
 	request: GraphRequest
 ): Promise<CallResult<GraphContent>> {
-	const url = makeGraphUrl(request);
+	const url = makeGraphUrl(deps, request);
 	const answer = await fetchRawGraphAnswer(deps, operation, accessToken, url, request, 'content');
 	return normalizeAnswer(deps, operation, answer, contentSchema);
 }
@@ -182,7 +187,7 @@ export async function fetchGraphDownload(
 	accessToken: string,
 	request: GraphRequest
 ): Promise<CallResult<GraphContent>> {
-	const redirect = await fetchRawAnswer(deps, operation, makeGraphUrl(request), {
+	const redirect = await fetchRawAnswer(deps, operation, makeGraphUrl(deps, request), {
 		method: request.method,
 		headers: { authorization: `Bearer ${accessToken}` },
 		redirect: 'manual'
@@ -217,7 +222,7 @@ export async function fetchGraphItems<S extends z.ZodType>(
 ): Promise<CallResult<readonly z.output<S>[]>> {
 	const { isPastRange = () => false, intervalMs = 0 } = reading;
 	const items: z.output<S>[] = [];
-	let url: string | null = makeGraphUrl(request);
+	let url: string | null = makeGraphUrl(deps, request);
 	while (url !== null) {
 		const answer = await fetchRawGraphAnswer(deps, operation, accessToken, url, request);
 		if (isNoAnswer(answer)) return { ok: false, failure: answer };
@@ -228,7 +233,7 @@ export async function fetchGraphItems<S extends z.ZodType>(
 		if (!parsed.success) return reportUnexpected(deps, operation, answer);
 		items.push(...parsed.data);
 		if (parsed.data.some(isPastRange)) break;
-		if (nextLink !== null && !nextLink.startsWith(`${GRAPH_URL}/`)) {
+		if (nextLink !== null && !nextLink.startsWith(`${deps.graphUrl ?? GRAPH_URL}/`)) {
 			return reportUnexpected(deps, operation, answer);
 		}
 		if (nextLink !== null) await sleep(intervalMs);
@@ -237,11 +242,11 @@ export async function fetchGraphItems<S extends z.ZodType>(
 	return { ok: true, value: items };
 }
 
-function makeGraphUrl(request: GraphRequest): string {
+function makeGraphUrl(deps: MicrosoftDeps, request: GraphRequest): string {
 	const query = Object.entries(request.query ?? {})
 		.map(([key, value]) => `${key}=${encodeURIComponent(value)}`)
 		.join('&');
-	return `${GRAPH_URL}${request.path}${query === '' ? '' : `?${query}`}`;
+	return `${deps.graphUrl ?? GRAPH_URL}${request.path}${query === '' ? '' : `?${query}`}`;
 }
 
 async function fetchRawGraphAnswer(

@@ -79,7 +79,10 @@ export type ClientAuthentication =
 
 export interface SimulatedTenant {
 	readonly id: string;
+	// Its organization's display name, which its sign-in page shows.
 	readonly name: string;
+	// The domains its organization lists as verified, the default one first.
+	readonly verifiedDomains?: readonly string[];
 }
 
 export interface SimulatedUser {
@@ -90,6 +93,8 @@ export interface SimulatedUser {
 	readonly displayName: string;
 	// The operations the account's links lack.
 	readonly lacks: readonly Capability[];
+	// Whether the account administers its tenant, as an admin consent asks.
+	readonly isAdmin: boolean;
 }
 
 export interface NewUser {
@@ -97,6 +102,7 @@ export interface NewUser {
 	readonly type: TeamsUserType;
 	readonly displayName: string;
 	readonly lacks: readonly Capability[];
+	readonly isAdmin?: boolean;
 }
 
 export type CodeRedemption = ClientAuthentication & {
@@ -118,8 +124,14 @@ export type SignInOutcome =
 export type TokenError =
 	'invalid_client' | 'invalid_grant' | 'consent_required' | 'temporarily_unavailable';
 
+// The scopes the tokens were asked for, which the token endpoint says in its answer.
 export type RedemptionOutcome =
-	| { readonly ok: true; readonly accessToken: string; readonly refreshToken: string }
+	| {
+			readonly ok: true;
+			readonly accessToken: string;
+			readonly refreshToken: string;
+			readonly scopes: readonly string[];
+	  }
 	| { readonly ok: false; readonly error: TokenError };
 
 export interface IssuedCode {
@@ -127,7 +139,49 @@ export interface IssuedCode {
 	readonly clientId: string;
 	readonly redirectUri: string;
 	readonly codeChallenge: string;
+	readonly scopes: readonly string[];
 	readonly expiresAt: number;
+}
+
+// What a tenant admin's answer to the admin consent page does: it sends the browser back to the
+// app, or the page says what is wrong.
+export type ConsentDecision = 'accept' | 'decline';
+
+export type ConsentOutcome =
+	| { readonly ok: true; readonly redirectTo: string }
+	| { readonly ok: false; readonly problem: string };
+
+// The tenant of an admin consent that no tenant is named in: "Can be provided in GUID or friendly
+// name format OR generically referenced with `organizations`", and not `common`, since "personal
+// accounts cannot provide admin consent except in the context of a tenant" (Microsoft identity
+// platform admin consent protocols, updated 2026-12-05, read 2026-12-20).
+const ANY_ORGANIZATION = 'organizations';
+
+// The scopes that need no resource: OpenID Connect's and the refresh token's.
+const OPEN_ID_SCOPES: ReadonlySet<string> = new Set([
+	'openid',
+	'profile',
+	'email',
+	'offline_access'
+]);
+
+// The permissions of Graph an admin consent asks: static, `https://graph.microsoft.com/.default`,
+// or dynamic, one by one.
+const GRAPH_SCOPE_PREFIX = 'https://graph.microsoft.com/';
+
+// What Graph says of a tenant's organization to an account that signed in there with User.Read: its
+// id, display name and verified domains, "and nothing else" (List organizations, updated
+// 2026-05-14, read 2026-12-20: "All other properties return with null values").
+export interface SimulatedOrganization {
+	readonly id: string;
+	readonly displayName: string;
+	readonly verifiedDomains: readonly {
+		readonly capabilities: string;
+		readonly isDefault: boolean;
+		readonly isInitial: boolean;
+		readonly name: string;
+		readonly type: string;
+	}[];
 }
 
 // What Microsoft's identity side holds, which outlasts the bridge's process when the simulator
@@ -151,7 +205,11 @@ export interface MicrosoftState {
 // and the account each access token reads.
 export class SimulatedMicrosoft {
 	readonly #app: SimulatedApp;
-	readonly #tenants: ReadonlyMap<string, SimulatedTenant>;
+	readonly #tenants: Map<string, SimulatedTenant>;
+	// The redirect URIs the app registration lists, its sign-in's first.
+	readonly #redirectUris: Set<string>;
+	// The tenants whose tenant admin consented to the app's registered permissions.
+	readonly #consentedTenants = new Set<string>();
 	readonly #users: SimulatedUser[] = [];
 	readonly #codes = new Map<string, IssuedCode>();
 	readonly #accessTokens = new Map<string, SimulatedUser>();
@@ -182,6 +240,24 @@ export class SimulatedMicrosoft {
 		this.#app = app;
 		this.#knownCertificate = 'certificate' in app.credential ? app.credential.certificate : null;
 		this.#tenants = new Map(tenants.map((tenant) => [tenant.id, tenant]));
+		this.#redirectUris = new Set([app.redirectUri]);
+	}
+
+	// A tenant joins those the simulator plays, as one Microsoft already ran does for the app. False
+	// when it plays a tenant of that id.
+	addTenant(tenant: SimulatedTenant): boolean {
+		if (this.#tenants.has(tenant.id)) return false;
+		this.#tenants.set(tenant.id, tenant);
+		return true;
+	}
+
+	// The app registration lists another redirect URI, as its platform's script adds one.
+	registerRedirectUri(redirectUri: string): void {
+		this.#redirectUris.add(redirectUri);
+	}
+
+	hasConsented(tenantId: string): boolean {
+		return this.#consentedTenants.has(tenantId);
 	}
 
 	get isHealthy(): boolean {
@@ -270,7 +346,7 @@ export class SimulatedMicrosoft {
 
 	addUser(tenantId: string, user: NewUser): SimulatedUser | null {
 		if (!this.#tenants.has(tenantId)) return null;
-		const added = { id: randomUUID(), tenantId, ...user };
+		const added = { id: randomUUID(), tenantId, ...user, isAdmin: user.isAdmin ?? false };
 		this.#users.push(added);
 		return added;
 	}
@@ -297,40 +373,113 @@ export class SimulatedMicrosoft {
 		);
 	}
 
-	// What is wrong with an authorization request the sign-in page receives, or null.
+	// What is wrong with an authorization request the sign-in page receives, or null. The bridge's
+	// sign-in asks for all of its scopes. Any other redirect URI of the app, as a platform's tenant
+	// connection, asks to read the profile alone.
 	findRequestProblem(tenantId: string, request: URLSearchParams): string | null {
+		const redirectUri = request.get('redirect_uri') ?? '';
 		if (!this.#tenants.has(tenantId)) return 'unknown tenant';
 		if (request.get('client_id') !== this.#app.clientId) return 'unknown client';
-		if (request.get('redirect_uri') !== this.#app.redirectUri) return 'unregistered redirect URI';
+		if (!this.#redirectUris.has(redirectUri)) return 'unregistered redirect URI';
 		if (request.get('response_type') !== 'code') return 'unsupported response type';
 		if (request.get('code_challenge_method') !== 'S256') return 'no S256 code challenge';
 		if ((request.get('code_challenge') ?? '') === '') return 'no code challenge';
 		if ((request.get('state') ?? '') === '') return 'no state';
 		const scopes = new Set((request.get('scope') ?? '').split(' '));
-		if (SIGN_IN_SCOPES.some((scope) => !scopes.has(scope))) return 'missing scopes';
+		const required = redirectUri === this.#app.redirectUri ? SIGN_IN_SCOPES : ['User.Read'];
+		if (required.some((scope) => !scopes.has(scope))) return 'missing scopes';
 		return null;
+	}
+
+	// What is wrong with the request an admin consent page receives, or null. The app asks for the
+	// permissions its registration lists, or for some of Graph's by name.
+	findConsentProblem(tenantId: string, request: URLSearchParams): string | null {
+		if (tenantId !== ANY_ORGANIZATION && !this.#tenants.has(tenantId)) return 'unknown tenant';
+		if (request.get('client_id') !== this.#app.clientId) return 'unknown client';
+		if (!this.#redirectUris.has(request.get('redirect_uri') ?? '')) {
+			return 'unregistered redirect URI';
+		}
+		const scopes = (request.get('scope') ?? '').split(' ').filter((scope) => scope !== '');
+		if (scopes.length === 0) return 'no scope';
+		if (
+			scopes.some((scope) => !OPEN_ID_SCOPES.has(scope) && !scope.startsWith(GRAPH_SCOPE_PREFIX))
+		) {
+			return 'unknown scope';
+		}
+		return null;
+	}
+
+	// A tenant admin's answer to the admin consent page: "Microsoft Entra ID requires a tenant
+	// administrator to sign in to complete the request". The browser goes back to the app with
+	// `admin_consent=True`, the tenant that consented, the permissions granted and the state; or, for
+	// an administrator who declines, with an error and the same flag, as the page's example shows
+	// (Microsoft identity platform admin consent protocols, updated 2026-12-05, read 2026-12-20). An
+	// account that does not administer its tenant is not asked: the roles that may consent are those
+	// of Grant tenant-wide admin consent to an application (updated 2026-12-07, read 2026-12-20).
+	consent(
+		tenantId: string,
+		request: URLSearchParams,
+		email: string,
+		decision: ConsentDecision
+	): ConsentOutcome {
+		const problem = this.findConsentProblem(tenantId, request);
+		if (problem !== null) return { ok: false, problem };
+		const account = this.#findAccountByEmail(tenantId, email);
+		if (account === undefined) return { ok: false, problem: 'unknown account' };
+		if (!account.isAdmin) return { ok: false, problem: 'needs admin approval' };
+		const redirect = new URL(request.get('redirect_uri') ?? '');
+		const state = request.get('state');
+		const answer: Record<string, string> =
+			decision === 'accept'
+				? { admin_consent: 'True', tenant: account.tenantId, scope: request.get('scope') ?? '' }
+				: {
+						admin_consent: 'True',
+						error: 'consent_required',
+						error_description: 'AADSTS65004: User declined to consent to access the app.'
+					};
+		if (decision === 'accept') this.#consentedTenants.add(account.tenantId);
+		redirect.search = new URLSearchParams({
+			...answer,
+			...(state === null ? {} : { state })
+		}).toString();
+		return { ok: true, redirectTo: redirect.toString() };
+	}
+
+	// The organization Graph gives an account that signed in to its tenant, for the access token it
+	// got, or null for a token the simulator did not issue.
+	findOrganization(accessToken: string): SimulatedOrganization | null {
+		const user = this.#accessTokens.get(accessToken);
+		const tenant = user === undefined ? undefined : this.#tenants.get(user.tenantId);
+		if (tenant === undefined) return null;
+		return {
+			id: tenant.id,
+			displayName: tenant.name,
+			verifiedDomains: (tenant.verifiedDomains ?? []).map((name, index) => ({
+				capabilities: 'Email, OfficeCommunicationsOnline',
+				isDefault: index === 0,
+				isInitial: name.endsWith('.onmicrosoft.com'),
+				name,
+				type: 'Managed'
+			}))
+		};
 	}
 
 	signIn(tenantId: string, request: URLSearchParams, email: string): SignInOutcome {
 		const problem = this.findRequestProblem(tenantId, request);
 		if (problem !== null) return { ok: false, problem };
-		// A deleted account signs in no more, and leaves its address to an account made after it.
-		const user = this.#users.find(
-			(candidate) =>
-				candidate.tenantId === tenantId &&
-				candidate.email.toLowerCase() === email.toLowerCase() &&
-				!this.#deletedUserIds.has(candidate.id)
-		);
+		const user = this.#findAccountByEmail(tenantId, email);
 		if (user === undefined) return { ok: false, problem: 'unknown account' };
 		const code = randomBytes(32).toString('base64url');
+		const redirectUri = request.get('redirect_uri') ?? '';
 		this.#codes.set(code, {
 			user,
 			clientId: this.#app.clientId,
-			redirectUri: this.#app.redirectUri,
+			redirectUri,
 			codeChallenge: request.get('code_challenge') ?? '',
+			scopes: (request.get('scope') ?? '').split(' ').filter((scope) => scope !== ''),
 			expiresAt: Date.now() + CODE_LIFETIME_MS
 		});
-		const redirect = new URL(this.#app.redirectUri);
+		const redirect = new URL(redirectUri);
 		redirect.search = new URLSearchParams({ code, state: request.get('state') ?? '' }).toString();
 		return { ok: true, redirectTo: redirect.toString() };
 	}
@@ -352,7 +501,7 @@ export class SimulatedMicrosoft {
 		) {
 			return { ok: false, error: 'invalid_grant' };
 		}
-		return this.#issueTokens(issued.user);
+		return this.#issueTokens(issued.user, issued.scopes);
 	}
 
 	// The token endpoint's refresh grant. A refresh token serves once: the new one replaces it, so
@@ -375,7 +524,7 @@ export class SimulatedMicrosoft {
 			return { ok: false, error: 'consent_required' };
 		}
 		this.#retireRefreshToken(refresh.refreshToken);
-		const issued = this.#issueTokens(user);
+		const issued = this.#issueTokens(user, refresh.scopes);
 		if (issued.ok && FILE_SCOPES.every((scope) => refresh.scopes.includes(scope))) {
 			this.#fileAccessTokens.add(issued.accessToken);
 		}
@@ -410,6 +559,17 @@ export class SimulatedMicrosoft {
 		if (user === null) return false;
 		this.#deletedUserIds.add(user.id);
 		return true;
+	}
+
+	// The account of the tenant, or of any tenant for `organizations`, that carries the address. A
+	// deleted account signs in no more, and leaves its address to an account made after it.
+	#findAccountByEmail(tenantId: string, email: string): SimulatedUser | undefined {
+		return this.#users.find(
+			(candidate) =>
+				(tenantId === ANY_ORGANIZATION || candidate.tenantId === tenantId) &&
+				candidate.email.toLowerCase() === email.toLowerCase() &&
+				!this.#deletedUserIds.has(candidate.id)
+		);
 	}
 
 	#retireRefreshToken(token: string): void {
@@ -518,11 +678,11 @@ export class SimulatedMicrosoft {
 		);
 	}
 
-	#issueTokens(user: SimulatedUser): RedemptionOutcome {
+	#issueTokens(user: SimulatedUser, scopes: readonly string[]): RedemptionOutcome {
 		const accessToken = randomBytes(32).toString('base64url');
 		const refreshToken = randomBytes(32).toString('base64url');
 		this.#accessTokens.set(accessToken, user);
 		this.#refreshTokens.set(refreshToken, user);
-		return { ok: true, accessToken, refreshToken };
+		return { ok: true, accessToken, refreshToken, scopes };
 	}
 }

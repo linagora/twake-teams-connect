@@ -13,8 +13,11 @@ export interface Form {
 	readonly fields: ReadonlyMap<string, string>;
 }
 
-export async function visit(url: string | URL): Promise<Page> {
-	const response = await fetch(url, { redirect: 'manual' });
+export async function visit(
+	url: string | URL,
+	headers: Readonly<Record<string, string>> = {}
+): Promise<Page> {
+	const response = await fetch(url, { redirect: 'manual', headers });
 	const location = response.headers.get('location');
 	return {
 		status: response.status,

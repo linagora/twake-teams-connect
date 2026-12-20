@@ -5,14 +5,18 @@ import {
 	httpUrl,
 	jsonSetting,
 	listInvalidSettings,
+	loadConfidentialClient,
 	LOG_LEVELS,
 	port,
 	postgresUrl,
 	secretToken,
 	setting,
+	type ConfidentialClient,
+	type InvalidSetting,
 	type LogLevel,
 	type SettingsResult
 } from '../config.js';
+import { AUTHORITY_URL, GRAPH_URL } from '../product/graph/client.js';
 import type { PortRange } from './bridges/ports.js';
 
 // A Kubernetes object's name, as the organizations' namespace and their Secrets take them.
@@ -77,7 +81,12 @@ const platformSchema = z
 		CONTROL_PLANE_URL: setting(httpUrl),
 		CONTROL_PLANE_OPS_TOKEN: setting(z.string().min(1, 'Empty')),
 		// Who the platform's calls to the control plane name as acting, an email address.
-		CONTROL_PLANE_ACTOR: setting(z.email('Not an email address'))
+		CONTROL_PLANE_ACTOR: setting(z.email('Not an email address')),
+		// Where Microsoft's sign-in and Graph are, for the tenant connections the platform makes
+		// itself, with the platform's app registration: its public addresses by default, and a
+		// national cloud's or the simulator's where one plays them.
+		MICROSOFT_AUTHORITY_URL: setting(httpUrl.default(AUTHORITY_URL)),
+		MICROSOFT_GRAPH_URL: setting(httpUrl.default(GRAPH_URL))
 	})
 	.refine((env) => env.PUBLIC_PORT !== env.INTERNAL_PORT, {
 		path: ['PUBLIC_PORT'],
@@ -108,6 +117,13 @@ export interface ControlPlane {
 	readonly actor: string;
 }
 
+// The platform's app registration, which every bridge signs in with, and where Microsoft is.
+export interface PlatformMicrosoft {
+	readonly client: ConfidentialClient;
+	readonly authorityUrl: string;
+	readonly graphUrl: string;
+}
+
 export interface PlatformConfig {
 	readonly databaseUrl: string;
 	readonly httpHost: string;
@@ -127,13 +143,26 @@ export interface PlatformConfig {
 	readonly databaseAdminUrl: string;
 	readonly kubernetes: Kubernetes;
 	readonly controlPlane: ControlPlane;
+	readonly microsoft: PlatformMicrosoft;
 	// The settings every bridge gets as they are, from the platform's BRIDGE_ variables.
 	readonly bridgeSettings: Readonly<Record<string, string>>;
 }
 
 export function loadPlatformConfig(env: NodeJS.ProcessEnv): SettingsResult<PlatformConfig> {
 	const parsed = platformSchema.safeParse(env);
-	if (!parsed.success) return { ok: false, invalid: listInvalidSettings(env, parsed.error) };
+	// The app registration is the bridges' own settings, which the platform reads for its tenant
+	// connections: its problems name the variables the platform has.
+	const bridgeSettings = passBridgeSettings(env);
+	const client = loadConfidentialClient(bridgeSettings);
+	if (!parsed.success || !client.ok) {
+		return {
+			ok: false,
+			invalid: [
+				...(parsed.success ? [] : listInvalidSettings(env, parsed.error)),
+				...(client.ok ? [] : client.invalid.map(prefixInvalidSetting))
+			]
+		};
+	}
 	const values = parsed.data;
 	return {
 		ok: true,
@@ -165,9 +194,19 @@ export function loadPlatformConfig(env: NodeJS.ProcessEnv): SettingsResult<Platf
 				opsToken: values.CONTROL_PLANE_OPS_TOKEN,
 				actor: values.CONTROL_PLANE_ACTOR
 			},
-			bridgeSettings: passBridgeSettings(env)
+			microsoft: {
+				client: client.value,
+				authorityUrl: values.MICROSOFT_AUTHORITY_URL.replace(/\/+$/, ''),
+				graphUrl: values.MICROSOFT_GRAPH_URL.replace(/\/+$/, '')
+			},
+			bridgeSettings
 		}
 	};
+}
+
+// A problem of a bridge's setting, which the platform reads, under the platform's variable.
+function prefixInvalidSetting({ key, problem }: InvalidSetting): InvalidSetting {
+	return { key: `${BRIDGE_PREFIX}${key}`, problem };
 }
 
 // The platform's BRIDGE_ variables without their prefix, BRIDGE_TEAMS_ADAPTER as TEAMS_ADAPTER.

@@ -22,6 +22,14 @@ import { computeChangeTargets, computeCreationTargets } from './targets.js';
 const CREATION: TraceAction = 'bridge.create';
 const DELETION: TraceAction = 'bridge.delete';
 
+// A change of a bridge's tenants or allowlist is named by its kind: a tenant that joins the bridge
+// through a connection URL is the use of that URL.
+const CHANGE_ACTIONS = {
+	tenants: 'tenants.set',
+	allowlist: 'allowlist.set',
+	connection: 'connection.use'
+} as const satisfies Record<TenantsOrAllowlist['kind'], TraceAction>;
+
 export function createBridgeAs(
 	deps: BridgeRunnerDeps,
 	author: TraceAuthor,
@@ -61,7 +69,7 @@ export function changeTenantsOrAllowlistAs(
 	bridgeId: string,
 	change: TenantsOrAllowlist
 ): Promise<ChangeResult> {
-	const action = change.kind === 'tenants' ? 'tenants.set' : 'allowlist.set';
+	const action = CHANGE_ACTIONS[change.kind];
 	return runTraced(deps, author, {
 		action,
 		run: () => changeTenantsOrAllowlist(deps, bridgeId, change),

@@ -8,7 +8,8 @@ export const TRACE_ACTIONS = [
 	'bridge.create',
 	'bridge.delete',
 	'tenants.set',
-	'allowlist.set'
+	'allowlist.set',
+	'connection.use'
 ] as const;
 export type TraceAction = (typeof TRACE_ACTIONS)[number];
 

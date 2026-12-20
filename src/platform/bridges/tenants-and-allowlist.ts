@@ -12,7 +12,8 @@ import {
 } from '../../config.js';
 import { summarizeError, type LogIds } from '../../infra/errors.js';
 import { findServerName } from '../../infra/matrix-ids.js';
-import { WAITING_FOR_HOME_TENANT } from '../schema.js';
+import { computeConnectedTenants } from '../connections/tenants.js';
+import { WAITING_FOR_HOME_TENANT, type ConnectionRole } from '../schema.js';
 import {
 	describeFailure,
 	describeReadiness,
@@ -31,10 +32,17 @@ type TenantsSetting = z.output<typeof tenantsSchema>;
 type AllowlistSetting = z.output<typeof allowlistSchema>;
 
 // A change a platform admin asks for: the bridge's tenants, or its allowlist, in the bridge's
-// formats. Tenants without a home tenant make the bridge wait for one.
+// formats. Tenants without a home tenant make the bridge wait for one. A connection joins a tenant,
+// in its role, to the tenants as they are when the change runs.
 export type TenantsOrAllowlist =
 	| { readonly kind: 'tenants'; readonly tenants: unknown }
-	| { readonly kind: 'allowlist'; readonly allowlist: unknown };
+	| { readonly kind: 'allowlist'; readonly allowlist: unknown }
+	| { readonly kind: 'connection'; readonly role: ConnectionRole; readonly tenant: Tenant };
+
+type ConnectionChange = Extract<TenantsOrAllowlist, { readonly kind: 'connection' }>;
+
+// A change of one of the bridge's settings, which a connection becomes once it has read the tenants.
+type SettingChange = Exclude<TenantsOrAllowlist, ConnectionChange>;
 
 // A problem, and where it is in what the admin sent.
 export interface ChangeIssue {
@@ -90,11 +98,15 @@ export function changeTenantsOrAllowlist(
 	return deps.locks.run(bridgeId, async () => {
 		const bridge = await findBridge(deps.database, bridgeId);
 		if (bridge === null || bridge.state === 'deleted') return { kind: 'not found' };
+		const requested = change.kind === 'connection' ? readConnection(bridge, change) : change;
+		if (requested.kind === 'invalid') return requested;
 		const isWaiting = bridge.state === WAITING_FOR_HOME_TENANT;
 		const losesHomeTenant =
-			bridge.state === 'running' && change.kind === 'tenants' && !hasHomeTenant(change.tenants);
-		if (change.kind === 'tenants' && (isWaiting || losesHomeTenant)) {
-			const checked = checkTenants(change.tenants);
+			bridge.state === 'running' &&
+			requested.kind === 'tenants' &&
+			!hasHomeTenant(requested.tenants);
+		if (requested.kind === 'tenants' && (isWaiting || losesHomeTenant)) {
+			const checked = checkTenants(requested.tenants);
 			if (checked.kind === 'invalid') return checked;
 			if (losesHomeTenant) {
 				const ended = await endLinksAndWait(deps, bridge);
@@ -103,8 +115,28 @@ export function changeTenantsOrAllowlist(
 			return saveTenantsAndRunSteps(deps, bridge, checked.tenants);
 		}
 		if (bridge.state !== 'running') return { kind: 'not running', bridge };
-		return changeRunningBridge(deps, bridge, change);
+		return changeRunningBridge(deps, bridge, requested);
 	});
+}
+
+// What a connection asks of the tenants, read in the bridge's turn: the tenants as they are, with
+// the tenant joined in its role, or the refusal of a home tenant to a bridge that has one.
+function readConnection(
+	bridge: BridgeRow,
+	change: ConnectionChange
+): SettingChange | Extract<ChangeResult, { readonly kind: 'invalid' }> {
+	const connected = computeConnectedTenants(
+		normalizeTenants(bridge.tenants),
+		change.role,
+		change.tenant
+	);
+	if (connected.kind === 'home tenant exists') {
+		return {
+			kind: 'invalid',
+			issues: [{ path: 'home', message: 'The bridge has a home tenant' }]
+		};
+	}
+	return { kind: 'tenants', tenants: connected.tenants };
 }
 
 // Ends every link of a running bridge whose tenants lose their home tenant, as a deletion does, and
@@ -174,7 +206,7 @@ async function saveTenantsAndRunSteps(
 async function changeRunningBridge(
 	deps: BridgeRunnerDeps,
 	bridge: BridgeRow,
-	change: TenantsOrAllowlist
+	change: SettingChange
 ): Promise<ChangeResult> {
 	const current = {
 		tenants: tenantsSchema.parse(bridge.tenants),
@@ -241,7 +273,7 @@ function checkTenants(tenants: unknown): CheckedTenants {
 
 function checkChange(
 	current: { readonly tenants: TenantsSetting; readonly allowlist: AllowlistSetting },
-	change: TenantsOrAllowlist,
+	change: SettingChange,
 	serverName: string
 ): CheckedChange {
 	if (change.kind === 'tenants') {

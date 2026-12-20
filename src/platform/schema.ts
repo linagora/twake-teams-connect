@@ -126,6 +126,48 @@ export const trace = platform.table(
 	]
 );
 
+// What a tenant becomes in the bridge it connects to: its home tenant, or one of its partner tenants.
+export const CONNECTION_ROLES = ['home', 'partner'] as const;
+export type ConnectionRole = (typeof CONNECTION_ROLES)[number];
+
+// The connection URLs a platform admin asked for, to give a tenant admin. The URL's token is not
+// kept, a hash of it is: whoever reads the database cannot rebuild a URL. A connection stays pending
+// until its tenant is connected, which sets its tenant and its time, or until it expires.
+export const connections = platform.table(
+	'connections',
+	{
+		id: uuid('id').primaryKey().defaultRandom(),
+		bridgeId: text('bridge_id')
+			.notNull()
+			.references(() => bridges.id),
+		role: text('role', { enum: CONNECTION_ROLES }).notNull(),
+		tokenHash: text('token_hash').notNull(),
+		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+		expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+		usedAt: timestamp('used_at', { withTimezone: true }),
+		tenantId: uuid('tenant_id')
+	},
+	(table) => [uniqueIndex('connections_token_hash').on(table.tokenHash)]
+);
+
+// The two legs a tenant admin goes through on Microsoft's pages, consent then sign-in.
+export const CONNECTION_STEPS = ['consent', 'sign-in'] as const;
+export type ConnectionStep = (typeof CONNECTION_STEPS)[number];
+
+// A leg of a connection that Microsoft sends the browser back from, found by its state's hash, which
+// serves once. The sign-in's leg holds the tenant that consented and the PKCE verifier, sealed.
+export const connectionAttempts = platform.table('connection_attempts', {
+	stateHash: text('state_hash').primaryKey(),
+	connectionId: uuid('connection_id')
+		.notNull()
+		.references(() => connections.id, { onDelete: 'cascade' }),
+	step: text('step', { enum: CONNECTION_STEPS }).notNull(),
+	tenantId: uuid('tenant_id'),
+	codeVerifier: text('code_verifier'),
+	keyId: text('key_id'),
+	expiresAt: timestamp('expires_at', { withTimezone: true }).notNull()
+});
+
 // A copy of each bridge's link periods, which the statements read, and which stays once the
 // bridge's own database is gone: a period copied again takes its end.
 export const linkPeriods = platform.table(
