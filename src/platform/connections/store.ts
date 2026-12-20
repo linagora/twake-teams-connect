@@ -1,4 +1,4 @@
-import { and, eq, gt, isNull, lt } from 'drizzle-orm';
+import { and, asc, eq, gt, isNull, lt } from 'drizzle-orm';
 
 import { hashToken, type Sealed } from '../../infra/crypto.js';
 import type { DatabaseHandle } from '../../infra/db.js';
@@ -47,6 +47,24 @@ export async function findConnection(
 ): Promise<ConnectionRow | null> {
 	const [found] = await database.db.select().from(connections).where(eq(connections.id, id));
 	return found ?? null;
+}
+
+// The connections of a bridge that a tenant admin could still use, the oldest first.
+export async function listPendingConnections(
+	database: DatabaseHandle,
+	bridgeId: string
+): Promise<ConnectionRow[]> {
+	return database.db
+		.select()
+		.from(connections)
+		.where(
+			and(
+				eq(connections.bridgeId, bridgeId),
+				isNull(connections.usedAt),
+				gt(connections.expiresAt, new Date())
+			)
+		)
+		.orderBy(asc(connections.createdAt), asc(connections.id));
 }
 
 // Saves a leg of a connection that Microsoft will send the browser back from, once, under the hash

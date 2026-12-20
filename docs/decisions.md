@@ -1866,3 +1866,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: agent (autonomous run of the console, ticket #289), to be confirmed by the maintainer
 - Why: the ticket asks for the time as a setting with a chart key, and the platform's other durations are settings in seconds, which also lets the black-box suite run a platform whose URLs serve for seconds and watch one expire. The expiry is stored in the URL's row, so that a change of the setting does not extend or cut a URL already given to a tenant admin.
 - Scope: #289.
+
+## 2026-12-20, [Tech] The admin API lists a bridge's pending connection URLs, never the URL itself
+
+- Decision: `GET /api/bridges/{id}/connections` and `platform bridges connection-urls <bridge id>` answer `{ "connections": [...] }`: the bridge's connection URLs that none has used and that have not expired, the oldest first, each with its `id`, its `bridgeId`, its `role`, when it was asked, `createdAt`, and when it expires, `expiresAt`, as times in ISO 8601. The answer never holds the URL, whose token the platform keeps no copy of: the answer to the ask is the only one that does. An unknown or deleted bridge answers `404`, as for an ask, and a bridge in any other state answers the URLs it has, none when none was asked.
+- Decided by: agent (autonomous run of the console, ticket #289), to be confirmed by the maintainer
+- Why: the ticket asks the API to list the pending URLs with their role and expiry, for the console to show them (#293) and for a platform admin to find one to revoke. A pending URL is what can still connect a tenant. The platform keeps a hash of each token, so a URL cannot be told again, and the `id` is how a revocation names one. The oldest first is the order in which the URLs were given, and the order in which they expire for URLs asked under one setting.
+- Scope: #289; #293 lists through it.

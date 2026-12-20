@@ -93,6 +93,41 @@ describe('the life of a connection URL', () => {
 		expect(failures).toEqual([]);
 	});
 
+	it('lists the URLs of a bridge that are still pending, oldest first, with their role and expiry and never the URL, from the API and from the command line', async () => {
+		const listedId = await createWaitingBridge(platform, 'org-lifecycle-listed');
+		const otherId = await createWaitingBridge(platform, 'org-lifecycle-other');
+		const partner = (await ask(platform, listedId, 'partner')).body as AskedConnection;
+		const home = (await ask(platform, listedId, 'home')).body as AskedConnection;
+		await ask(platform, otherId, 'partner');
+		const tokens = [partner, home].map(({ url }) => new URL(url).pathname.split('/').at(-1) ?? '');
+		for (const token of tokens) platform.logGuard.addCanary(token);
+
+		const listed = await platform.callApi('GET', `/bridges/${listedId}/connections`);
+		const printed = JSON.parse(
+			await platform.runCli(['bridges', 'connection-urls', listedId])
+		) as unknown;
+
+		expect(listed.status).toBe(200);
+		expect(listed.body).toEqual({
+			connections: [partner, home].map(({ id, role, expiresAt }) => ({
+				id,
+				bridgeId: listedId,
+				role,
+				createdAt: expect.any(String) as string,
+				expiresAt
+			}))
+		});
+		expect(printed).toEqual(listed.body);
+		for (const token of tokens) expect(JSON.stringify(listed.body)).not.toContain(token);
+		expect(await platform.callApi('GET', '/bridges/0123456789ab/connections')).toEqual({
+			status: 404,
+			body: { error: 'not found' }
+		});
+		expect(
+			(await platform.callApi('GET', `/bridges/${listedId}/connections`, undefined, {})).status
+		).toBe(401);
+	});
+
 	it('serves a URL for seven days unless the platform is set to another time, and refuses a time that is no number of seconds', async () => {
 		const before = Date.now();
 		const byDefault = await ask(platform, waitingId, 'partner');
