@@ -211,3 +211,11 @@ export function sortAdmins(
 			compareNames(a.displayName, b.displayName)
 	);
 }
+
+// An organization's id is a Kubernetes name of at most 40 characters, as the platform checks it.
+const ORGANIZATION_ID = /^[a-z0-9]([-a-z0-9]*[a-z0-9])?$/;
+const MAX_ORGANIZATION_ID_LENGTH = 40;
+
+export function isOrganizationId(text: string): boolean {
+	return text.length <= MAX_ORGANIZATION_ID_LENGTH && ORGANIZATION_ID.test(text);
+}

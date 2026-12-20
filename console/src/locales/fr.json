@@ -14,6 +14,16 @@
 		"platformAdmin": "Administrateur de la plateforme",
 		"organizationAdmin": "Administrateur de l’organisation"
 	},
+	"steps": {
+		"failedAt": "Échec à : %{step}",
+		"homeserver": "vérification du homeserver",
+		"controlPlane": "control plane",
+		"database": "création de la base de données",
+		"registrations": "enregistrement auprès du homeserver",
+		"start": "démarrage",
+		"links": "fin des liaisons",
+		"restart": "redémarrage"
+	},
 	"signIn": {
 		"inProgress": "Connexion avec votre compte Twake…",
 		"failedTitle": "La connexion n’a pas abouti",
@@ -145,17 +155,7 @@
 			"failing": "En panne",
 			"deleting": "En suppression",
 			"deleted": "Supprimée",
-			"other": "État : %{state}",
-			"failedAt": "Échec à : %{step}"
-		},
-		"steps": {
-			"homeserver": "vérification du homeserver",
-			"controlPlane": "control plane",
-			"database": "création de la base de données",
-			"registrations": "enregistrement auprès du homeserver",
-			"start": "démarrage",
-			"links": "fin des liaisons",
-			"restart": "redémarrage"
+			"other": "État : %{state}"
 		},
 		"create": {
 			"button": "Créer la passerelle",
@@ -183,6 +183,72 @@
 			"notFound": "Le control plane du chat ne déploie plus cette organisation.",
 			"invalid": "La plateforme a refusé les valeurs : %{issues}",
 			"platform": "La plateforme ne répond pas. Réessayez dans un instant."
+		}
+	},
+	"trace": {
+		"navigation": "Trace",
+		"page": "Trace",
+		"title": "Trace",
+		"intro": "Chaque changement fait par la console ou par la ligne de commande de la plateforme, le plus récent d’abord, avec son auteur et son résultat.",
+		"refresh": "Actualiser",
+		"loading": "Chargement de la trace…",
+		"empty": "Aucun changement n’est enregistré.",
+		"emptyFor": "Aucun changement n’est enregistré pour cette organisation.",
+		"platformMessage": "La plateforme ne répond pas. Réessayez dans un instant.",
+		"tableLabel": "Les changements faits à la plateforme",
+		"columns": {
+			"time": "Date et heure",
+			"author": "Auteur",
+			"organization": "Organisation",
+			"action": "Action",
+			"targets": "Cibles",
+			"outcome": "Résultat"
+		},
+		"none": "Aucune",
+		"filter": {
+			"label": "Organisation",
+			"hint": "L’identifiant d’une organisation, tel que la section Organisations le montre sous son domaine.",
+			"submit": "Filtrer",
+			"clear": "Afficher toutes les organisations",
+			"problem": "Saisissez l’identifiant d’une organisation : lettres minuscules, chiffres et tirets, 40 caractères au plus.",
+			"by": "Afficher seulement les changements de %{organization}"
+		},
+		"older": {
+			"button": "Afficher les changements plus anciens",
+			"loading": "Chargement des changements plus anciens…",
+			"end": "C’est le plus ancien changement enregistré.",
+			"failed": "Les changements plus anciens n’ont pas pu être lus. Réessayez.",
+			"shown": "Changements affichés : %{count}"
+		},
+		"author": {
+			"commandLine": "Ligne de commande"
+		},
+		"action": {
+			"bridgeCreate": "Création de passerelle",
+			"bridgeDelete": "Suppression de passerelle",
+			"tenantsSet": "Modification des tenants",
+			"allowlistSet": "Modification de la liste d’autorisation",
+			"connectionUse": "Utilisation d’une URL de connexion"
+		},
+		"target": {
+			"bridge": "Passerelle",
+			"tenant": "Tenant",
+			"matrixUser": "Compte Matrix",
+			"line": "%{kind} : %{change}"
+		},
+		"change": {
+			"added": "ajout",
+			"changed": "modification",
+			"removed": "retrait"
+		},
+		"outcome": {
+			"done": "Fait",
+			"invalid": "Refusé : invalide",
+			"notFound": "Refusé : introuvable",
+			"notRunning": "Refusé : passerelle à l’arrêt",
+			"exists": "Refusé : existe déjà",
+			"failed": "Échec",
+			"other": "Résultat : %{outcome}"
 		}
 	},
 	"noRole": {

@@ -9,13 +9,7 @@ import {
 import type { StatusTone } from '@/ds/StatusChip/StatusChip';
 import type { MessageKey } from '@/ui/i18n/messages';
 import { useMessages } from '@/ui/i18n/use-messages';
-
-// How a state is worded and what its chip's tone says: the tone only backs the words up, which
-// carry the state alone for the people who do not see it.
-export interface Label {
-	readonly text: string;
-	readonly tone: StatusTone;
-}
+import type { StatusLabel } from '@/ui/status-label';
 
 const DEPLOYMENT_LABELS: Readonly<Record<DeploymentStatus, { key: MessageKey; tone: StatusTone }>> =
 	{
@@ -39,22 +33,9 @@ const BRIDGE_LABELS: Readonly<Record<BridgeState, { key: MessageKey; tone: Statu
 	deleted: { key: 'organizations.bridge.deleted', tone: 'neutral' }
 };
 
-// The steps the platform names a failure by, which the console words as a person reads them.
-const STEP_LABELS: Readonly<Record<string, MessageKey>> = {
-	homeserver: 'organizations.steps.homeserver',
-	'control plane': 'organizations.steps.controlPlane',
-	database: 'organizations.steps.database',
-	registrations: 'organizations.steps.registrations',
-	start: 'organizations.steps.start',
-	links: 'organizations.steps.links',
-	restart: 'organizations.steps.restart'
-};
-
 export interface OrganizationLabels {
-	readonly deployment: (deployment: Deployment) => Label;
-	readonly bridge: (bridge: Pick<Bridge, 'state'>) => Label;
-	// The step as a person reads it: a step this build does not know is shown as the platform names it.
-	readonly step: (step: string) => string;
+	readonly deployment: (deployment: Deployment) => StatusLabel;
+	readonly bridge: (bridge: Pick<Bridge, 'state'>) => StatusLabel;
 }
 
 export function useOrganizationLabels(): OrganizationLabels {
@@ -78,10 +59,6 @@ export function useOrganizationLabels(): OrganizationLabels {
 			}
 			const { key, tone } = BRIDGE_LABELS[state];
 			return { text: t(key), tone };
-		},
-		step: (step) => {
-			const key = STEP_LABELS[step];
-			return key === undefined ? step : t(key);
 		}
 	};
 }

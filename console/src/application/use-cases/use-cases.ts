@@ -4,6 +4,7 @@ import type { BridgeCreation } from '@/application/ports/console-api';
 import type { CreateBridgeInput } from '@/application/use-cases/create-bridge';
 import type { Organization, OrganizationOverview } from '@/domain/organization';
 import type { Person } from '@/domain/person';
+import type { TracePage, TraceQuery } from '@/domain/trace';
 
 // What the screens ask of the console, once the composition root has bound each use case to its
 // adapters.
@@ -17,4 +18,5 @@ export interface UseCases {
 	watchSessionEnd(callback: () => void): () => void;
 	listOrganizations(): Promise<readonly Organization[]>;
 	createBridge(input: CreateBridgeInput): Promise<BridgeCreation>;
+	fetchTrace(query: TraceQuery): Promise<TracePage>;
 }

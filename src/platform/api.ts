@@ -30,6 +30,7 @@ import {
 	recordInvalidCreation,
 	revokeConnectionAs
 } from './trace/changes.js';
+import { parseTraceQuery } from './trace/query.js';
 import { COMMAND_LINE } from './trace/recording.js';
 import { fetchTracePage } from './trace/store.js';
 
@@ -46,18 +47,6 @@ const bridgeRequestSchema = z.strictObject({
 	homeserverUrl: httpUrl,
 	twakeChatUrl: httpUrl,
 	tenants: tenantsSchema.optional()
-});
-
-const TRACE_PAGE_SIZE = 50;
-const TRACE_MAX_PAGE_SIZE = 200;
-
-// A page of the trace: for an organization or every one, and the records older than `before`. A
-// parameter the API does not know is refused, so that a mistyped `organization` does not answer
-// with every organization's records.
-const traceQuerySchema = z.strictObject({
-	organization: organizationId.optional(),
-	before: z.coerce.number().int().min(1).optional(),
-	limit: z.coerce.number().int().min(1).max(TRACE_MAX_PAGE_SIZE).default(TRACE_PAGE_SIZE)
 });
 
 // The tenant a connection URL connects is the bridge's home tenant or one of its partner tenants.
@@ -291,19 +280,11 @@ export function registerAdminApi(app: FastifyInstance, deps: BridgeRunnerDeps): 
 			});
 			// The trace, newest first, a page at a time: `before` is the `next` of the page before it.
 			api.get('/trace', async (request, reply) => {
-				const query = traceQuerySchema.safeParse(request.query);
-				if (!query.success) {
-					return reply
-						.code(400)
-						.send({ error: 'invalid', issues: query.error.issues.map(toChangeIssue) });
+				const parsed = parseTraceQuery(request.query);
+				if (parsed.kind === 'invalid') {
+					return reply.code(400).send({ error: 'invalid', issues: parsed.issues });
 				}
-				return reply.send(
-					await fetchTracePage(deps.database, {
-						organizationId: query.data.organization ?? null,
-						before: query.data.before ?? null,
-						limit: query.data.limit
-					})
-				);
+				return reply.send(await fetchTracePage(deps.database, parsed.query));
 			});
 			api.get<{ Params: { id: string; month: string } }>(
 				'/bridges/:id/statements/:month',

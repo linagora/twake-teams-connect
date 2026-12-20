@@ -5,6 +5,7 @@ import type {
 	OrganizationOverview
 } from '@/domain/organization';
 import type { Person } from '@/domain/person';
+import type { TracePage, TraceQuery } from '@/domain/trace';
 
 // A call to the platform that did not give its answer: its HTTP status, or null when the platform
 // could not be reached.
@@ -78,4 +79,6 @@ export interface ConsoleApi {
 	// sees them.
 	listOrganizations(): Promise<readonly Organization[]>;
 	createBridge(organizationId: string, values: BridgeValues): Promise<BridgeCreation>;
+	// A page of the trace of the platform's changes, newest first, as a platform admin reads it.
+	fetchTrace(query: TraceQuery): Promise<TracePage>;
 }

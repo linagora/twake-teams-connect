@@ -4,6 +4,8 @@ import { fileURLToPath } from 'node:url';
 export interface Person {
 	readonly email: string;
 	readonly name: string;
+	// The subject the SSO gives them, where it is not their address.
+	readonly subject?: string;
 }
 
 // An organization of the directory the stack runs, as the console shows it to its organization admin.

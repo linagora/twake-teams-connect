@@ -3,12 +3,14 @@ import { homeSection } from '@/ui/sections/home/section';
 import { organizationSection } from '@/ui/sections/organization/section';
 import { organizationsSection } from '@/ui/sections/organizations/section';
 import type { Section, SectionScope } from '@/ui/sections/section';
+import { traceSection } from '@/ui/sections/trace/section';
 
 // The console's sections, in the order its sidebar lists them. A new section joins here: a console
 // section after the home, an organization section after the organization's own.
 export const SECTIONS: readonly Section[] = [
 	homeSection,
 	organizationsSection,
+	traceSection,
 	organizationSection
 ];
 

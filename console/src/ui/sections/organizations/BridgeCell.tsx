@@ -5,6 +5,7 @@ import { Typography } from '@linagora/twake-mui';
 import type { Organization } from '@/domain/organization';
 import { StatusChip } from '@/ds/StatusChip/StatusChip';
 import { useMessages } from '@/ui/i18n/use-messages';
+import { useStepLabels } from '@/ui/i18n/use-step-labels';
 import { useOrganizationLabels } from '@/ui/sections/organizations/use-labels';
 
 export interface BridgeCellProps {
@@ -15,6 +16,7 @@ export interface BridgeCellProps {
 export function BridgeCell({ organization }: BridgeCellProps): ReactElement {
 	const { t } = useMessages();
 	const labels = useOrganizationLabels();
+	const steps = useStepLabels();
 	const { bridge } = organization;
 	if (bridge === null) {
 		return (
@@ -29,7 +31,7 @@ export function BridgeCell({ organization }: BridgeCellProps): ReactElement {
 			<StatusChip label={label.text} tone={label.tone} />
 			{bridge.failedStep === null ? null : (
 				<Typography variant="body3" color="error">
-					{t('organizations.bridge.failedAt', { step: labels.step(bridge.failedStep) })}
+					{steps.failedAt(bridge.failedStep)}
 				</Typography>
 			)}
 		</>

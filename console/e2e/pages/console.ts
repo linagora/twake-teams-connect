@@ -210,3 +210,51 @@ export function findOrganizationForbiddenTitle(page: Page): Locator {
 export function findOrganizationBack(page: Page): Locator {
 	return page.getByTestId('organization-back');
 }
+
+export function findTraceTitle(page: Page): Locator {
+	return page.getByTestId('trace-title');
+}
+
+export function findTraceRefresh(page: Page): Locator {
+	return page.getByTestId('trace-refresh');
+}
+
+export function findTraceFilterOrganization(page: Page): Locator {
+	return page.getByTestId('trace-filter-organization');
+}
+
+export function findTraceFilterProblem(page: Page): Locator {
+	return page.getByTestId('trace-filter-organization-error');
+}
+
+export function findTraceFilterSubmit(page: Page): Locator {
+	return page.getByTestId('trace-filter-submit');
+}
+
+export function findTraceFilterClear(page: Page): Locator {
+	return page.getByTestId('trace-filter-clear');
+}
+
+// The records of the table, newest first, each a row.
+export function findTraceRows(page: Page): Locator {
+	return page.getByTestId('trace-table').locator('tbody tr');
+}
+
+export type TraceCell = 'time' | 'author' | 'organization' | 'action' | 'targets' | 'outcome';
+
+// One cell of a record's row, whose `data-testid` ends with its name.
+export function findTraceCell(row: Locator, cell: TraceCell): Locator {
+	return row.locator(`[data-testid$="-${cell}"]`);
+}
+
+export function findTraceOlder(page: Page): Locator {
+	return page.getByTestId('trace-older');
+}
+
+export function findTraceEnd(page: Page): Locator {
+	return page.getByTestId('trace-end');
+}
+
+export function findTraceEmpty(page: Page): Locator {
+	return page.getByTestId('trace-empty');
+}

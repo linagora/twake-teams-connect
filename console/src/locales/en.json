@@ -14,6 +14,16 @@
 		"platformAdmin": "Platform admin",
 		"organizationAdmin": "Organization admin"
 	},
+	"steps": {
+		"failedAt": "Failed at: %{step}",
+		"homeserver": "homeserver check",
+		"controlPlane": "control plane",
+		"database": "database creation",
+		"registrations": "registration with the homeserver",
+		"start": "start",
+		"links": "end of the links",
+		"restart": "restart"
+	},
 	"signIn": {
 		"inProgress": "Signing in with your Twake account…",
 		"failedTitle": "The sign-in did not work",
@@ -145,17 +155,7 @@
 			"failing": "Failing",
 			"deleting": "Being deleted",
 			"deleted": "Deleted",
-			"other": "State: %{state}",
-			"failedAt": "Failed at: %{step}"
-		},
-		"steps": {
-			"homeserver": "homeserver check",
-			"controlPlane": "control plane",
-			"database": "database creation",
-			"registrations": "registration with the homeserver",
-			"start": "start",
-			"links": "end of the links",
-			"restart": "restart"
+			"other": "State: %{state}"
 		},
 		"create": {
 			"button": "Create the bridge",
@@ -183,6 +183,72 @@
 			"notFound": "The chat control plane does not deploy this organization any more.",
 			"invalid": "The platform refused the values: %{issues}",
 			"platform": "The platform did not answer. Try again in a moment."
+		}
+	},
+	"trace": {
+		"navigation": "Trace",
+		"page": "Trace",
+		"title": "Trace",
+		"intro": "Every change made through the console or the platform's command line, newest first, with its author and how it ended.",
+		"refresh": "Refresh",
+		"loading": "Loading the trace…",
+		"empty": "No change is recorded yet.",
+		"emptyFor": "No change is recorded for this organization.",
+		"platformMessage": "The platform does not answer. Try again in a moment.",
+		"tableLabel": "The changes made to the platform",
+		"columns": {
+			"time": "Time",
+			"author": "Author",
+			"organization": "Organization",
+			"action": "Action",
+			"targets": "Targets",
+			"outcome": "Outcome"
+		},
+		"none": "None",
+		"filter": {
+			"label": "Organization",
+			"hint": "An organization's id, as the Organizations section shows it under its domain.",
+			"submit": "Filter",
+			"clear": "Show every organization",
+			"problem": "Enter an organization's id: lowercase letters, digits and hyphens, at most 40 characters.",
+			"by": "Show only the changes of %{organization}"
+		},
+		"older": {
+			"button": "Show older changes",
+			"loading": "Loading older changes…",
+			"end": "That is the oldest change recorded.",
+			"failed": "The older changes could not be read. Try again.",
+			"shown": "Changes shown: %{count}"
+		},
+		"author": {
+			"commandLine": "Command line"
+		},
+		"action": {
+			"bridgeCreate": "Bridge creation",
+			"bridgeDelete": "Bridge deletion",
+			"tenantsSet": "Tenants change",
+			"allowlistSet": "Allowlist change",
+			"connectionUse": "Connection URL used"
+		},
+		"target": {
+			"bridge": "Bridge",
+			"tenant": "Tenant",
+			"matrixUser": "Matrix account",
+			"line": "%{kind}: %{change}"
+		},
+		"change": {
+			"added": "added",
+			"changed": "changed",
+			"removed": "removed"
+		},
+		"outcome": {
+			"done": "Done",
+			"invalid": "Refused: invalid",
+			"notFound": "Refused: not found",
+			"notRunning": "Refused: bridge not running",
+			"exists": "Refused: already exists",
+			"failed": "Failed",
+			"other": "Outcome: %{outcome}"
 		}
 	},
 	"noRole": {

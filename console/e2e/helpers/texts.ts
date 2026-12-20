@@ -40,6 +40,29 @@ export interface Texts {
 	readonly adminsUnknown: string;
 	readonly organizationForbiddenTitle: string;
 	readonly organizationForbiddenWindowTitle: string;
+	readonly trace: TraceTexts;
+}
+
+// The Trace section's words.
+export interface TraceTexts {
+	readonly title: string;
+	readonly windowTitle: string;
+	readonly refresh: string;
+	readonly filterLabel: string;
+	readonly filterSubmit: string;
+	readonly filterClear: string;
+	readonly filterProblem: string;
+	readonly older: string;
+	readonly end: string;
+	readonly empty: string;
+	readonly commandLine: string;
+	readonly bridgeCreation: string;
+	readonly done: string;
+	readonly refusedInvalid: string;
+	readonly failed: string;
+	// What a creation that stopped at the homeserver's check says: the step, as a person reads it.
+	readonly failedAtHomeserver: string;
+	readonly bridgeAdded: string;
 }
 
 // The Organizations section's words.
@@ -139,7 +162,27 @@ export const TEXTS: Readonly<Record<Locale, Texts>> = {
 			"Twake Workplace's directory does not answer, so the administrators cannot be listed now. Try again in a moment.",
 		adminsUnknown: "Twake Workplace's directory does not know this organization.",
 		organizationForbiddenTitle: 'You do not administer this organization',
-		organizationForbiddenWindowTitle: 'No access to this organization - Twake Teams Connect'
+		organizationForbiddenWindowTitle: 'No access to this organization - Twake Teams Connect',
+		trace: {
+			title: 'Trace',
+			windowTitle: 'Trace - Twake Teams Connect',
+			refresh: 'Refresh',
+			filterLabel: 'Organization',
+			filterSubmit: 'Filter',
+			filterClear: 'Show every organization',
+			filterProblem:
+				"Enter an organization's id: lowercase letters, digits and hyphens, at most 40 characters.",
+			older: 'Show older changes',
+			end: 'That is the oldest change recorded.',
+			empty: 'No change is recorded for this organization.',
+			commandLine: 'Command line',
+			bridgeCreation: 'Bridge creation',
+			done: 'Done',
+			refusedInvalid: 'Refused: invalid',
+			failed: 'Failed',
+			failedAtHomeserver: 'Failed at: homeserver check',
+			bridgeAdded: 'Bridge: added'
+		}
 	},
 	fr: {
 		tag: 'fr-FR',
@@ -205,6 +248,26 @@ export const TEXTS: Readonly<Record<Locale, Texts>> = {
 			'L’annuaire de Twake Workplace ne répond pas : les administrateurs ne peuvent pas être listés pour l’instant. Réessayez dans un instant.',
 		adminsUnknown: 'L’annuaire de Twake Workplace ne connaît pas cette organisation.',
 		organizationForbiddenTitle: 'Vous n’administrez pas cette organisation',
-		organizationForbiddenWindowTitle: 'Accès refusé à cette organisation - Twake Teams Connect'
+		organizationForbiddenWindowTitle: 'Accès refusé à cette organisation - Twake Teams Connect',
+		trace: {
+			title: 'Trace',
+			windowTitle: 'Trace - Twake Teams Connect',
+			refresh: 'Actualiser',
+			filterLabel: 'Organisation',
+			filterSubmit: 'Filtrer',
+			filterClear: 'Afficher toutes les organisations',
+			filterProblem:
+				'Saisissez l’identifiant d’une organisation : lettres minuscules, chiffres et tirets, 40 caractères au plus.',
+			older: 'Afficher les changements plus anciens',
+			end: 'C’est le plus ancien changement enregistré.',
+			empty: 'Aucun changement n’est enregistré pour cette organisation.',
+			commandLine: 'Ligne de commande',
+			bridgeCreation: 'Création de passerelle',
+			done: 'Fait',
+			refusedInvalid: 'Refusé : invalide',
+			failed: 'Échec',
+			failedAtHomeserver: 'Échec à : vérification du homeserver',
+			bridgeAdded: 'Passerelle : ajout'
+		}
 	}
 };

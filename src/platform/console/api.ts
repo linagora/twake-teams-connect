@@ -14,6 +14,7 @@ import { registerOrganizationRoutes } from './organization-routes.js';
 import { refuseRoutesOutsideOrganizationScope } from './organization-scope.js';
 import { registerOrganizationsRoutes } from './organizations-routes.js';
 import { registerSessionRoutes } from './session-routes.js';
+import { registerTraceRoutes } from './trace-routes.js';
 
 // The console's API, which takes the access tokens the SSO vouches for and no other credential. It
 // answers no cross-origin request: the console is served from the same origin. The routes of the
@@ -91,6 +92,7 @@ export function registerConsoleApi(api: FastifyInstance, deps: ConsoleApiDeps): 
 	registerSessionRoutes(api, context);
 	registerOrganizationsRoutes(api, context);
 	registerOrganizationRoutes(api, context);
+	registerTraceRoutes(api, context);
 }
 
 async function sendUnauthorized(reply: FastifyReply, error: 'invalid_token' | null): Promise<void> {
