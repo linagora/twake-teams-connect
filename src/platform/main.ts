@@ -20,6 +20,9 @@ import {
 } from './bridges/states.js';
 import { findBridge, listBridges, listBridgesIn } from './bridges/store.js';
 import { loadPlatformConfig, type PlatformConfig } from './config.js';
+import type { ConnectionDeps } from './connections/flow.js';
+import { makeConnectionMicrosoft } from './connections/microsoft.js';
+import { registerConnectionRoutes } from './connections/routes.js';
 import { makePlatformMetrics } from './metrics.js';
 import { makeControlPlaneApi } from './organizations/control-plane.js';
 import { makeSecretsApi } from './organizations/kubernetes.js';
@@ -74,6 +77,13 @@ async function start(config: PlatformConfig, logger: Logger): Promise<void> {
 		logger
 	};
 
+	// What a tenant connection needs besides a bridge's: Microsoft's pages and Graph, reached with
+	// the platform's app registration.
+	const connectionDeps: ConnectionDeps = {
+		...deps,
+		microsoft: makeConnectionMicrosoft(config, logger)
+	};
+
 	const linkPeriodsCopy = makeLinkPeriodsCopy(deps);
 
 	let shuttingDown = false;
@@ -92,6 +102,7 @@ async function start(config: PlatformConfig, logger: Logger): Promise<void> {
 	// Browsers and Graph reach it apart from the internal listener: no probe answers there either.
 	const publicServer = makeServer();
 	registerPublicRoutes(publicServer, processes, logger);
+	registerConnectionRoutes(publicServer, connectionDeps);
 	await publicServer.listen({ host: config.httpHost, port: config.publicPort });
 
 	// The bridges it runs start again with the platform, each on its own, with the settings saved

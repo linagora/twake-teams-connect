@@ -1,0 +1,120 @@
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+
+import { reportError } from '../../infra/errors.js';
+import {
+	openConnection,
+	receiveConsent,
+	receiveSignIn,
+	startConsent,
+	type ConnectionDeps
+} from './flow.js';
+import {
+	pickLanguage,
+	renderConnectedPage,
+	renderConnectPage,
+	renderFailurePage,
+	sendRenderedPage
+} from './pages.js';
+import type { ConnectionFailure, Language } from './texts.js';
+
+// The params of a route are strings, as Fastify reads them from the path.
+type Params = Record<string, string>;
+
+type Handler<P extends Params> = (
+	request: FastifyRequest<{ Params: P }>,
+	reply: FastifyReply
+) => Promise<FastifyReply>;
+
+// What a tenant admin reaches on the public listener, with no Twake account: the page a connection
+// URL opens, which sends them to Microsoft's admin consent, and the two callbacks Microsoft sends
+// them back to, which end on the page that says what is left to do in their tenant.
+export function registerConnectionRoutes(app: FastifyInstance, deps: ConnectionDeps): void {
+	// A failure is reported, and its page says so rather than Fastify's, which would show the
+	// error's message.
+	const guarded =
+		<P extends Params>(handler: Handler<P>): Handler<P> =>
+		async (request, reply) => {
+			try {
+				return await handler(request, reply);
+			} catch (error: unknown) {
+				reportError(deps.logger, error, { requestId: request.id }, 'connection request failed');
+				return sendFailurePage(reply, request, 'not connected');
+			}
+		};
+
+	app.get<{ Params: { token: string } }>(
+		'/connect/:token',
+		guarded(async (request, reply) => {
+			const { token } = request.params;
+			const opened = await openConnection(deps, token);
+			if (opened.kind === 'failed') return sendFailurePage(reply, request, opened.failure);
+			return sendRenderedPage(
+				reply,
+				renderConnectPage(readLanguage(request), {
+					organization: opened.bridge.serverName,
+					role: opened.connection.role,
+					expiresAt: opened.connection.expiresAt,
+					continuePath: `/connect/${token}/consent`
+				})
+			);
+		})
+	);
+
+	app.get<{ Params: { token: string } }>(
+		'/connect/:token/consent',
+		guarded(async (request, reply) => {
+			const started = await startConsent(deps, request.params.token);
+			if (started.kind === 'failed') return sendFailurePage(reply, request, started.failure);
+			return sendRedirect(reply, started.url);
+		})
+	);
+
+	app.get(
+		'/connect/consent/callback',
+		guarded(async (request, reply) => {
+			const answered = await receiveConsent(deps, readQuery(request));
+			if (answered.kind === 'failed') return sendFailurePage(reply, request, answered.failure);
+			return sendRedirect(reply, answered.url);
+		})
+	);
+
+	app.get(
+		'/connect/signin/callback',
+		guarded(async (request, reply) => {
+			const connected = await receiveSignIn(deps, readQuery(request));
+			if (connected.kind === 'failed') return sendFailurePage(reply, request, connected.failure);
+			return sendRenderedPage(
+				reply,
+				renderConnectedPage(readLanguage(request), {
+					organization: connected.bridge.serverName,
+					role: connected.connection.role,
+					tenantName: connected.tenant.name,
+					appId: deps.config.microsoft.client.clientId
+				})
+			);
+		})
+	);
+}
+
+function readLanguage(request: FastifyRequest): Language {
+	return pickLanguage(request.headers['accept-language']);
+}
+
+function readQuery(request: FastifyRequest): URLSearchParams {
+	return new URL(request.url, 'http://platform').searchParams;
+}
+
+async function sendFailurePage(
+	reply: FastifyReply,
+	request: FastifyRequest,
+	failure: ConnectionFailure
+): Promise<FastifyReply> {
+	return sendRenderedPage(reply, renderFailurePage(readLanguage(request), failure));
+}
+
+// To Microsoft's page: no cache keeps the URL, which holds a state, and nothing sends it on.
+function sendRedirect(reply: FastifyReply, url: string): FastifyReply {
+	return reply
+		.headers({ 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' })
+		.redirect(url, 302);
+}
