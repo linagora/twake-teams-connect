@@ -1978,3 +1978,11 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: agent (autonomous run of the console, ticket #291), to be confirmed by the maintainer
 - Why: stories 19, 21 and 22 of spec #282: a platform admin answers "who removed this person?" by finding the change quickly, newest first, for the organization asked about. A table keeps the columns comparable at a glance, and scrolls inside a region the keyboard reaches on a narrow screen (WCAG 1.4.10, 2.1.1). The filter is an id and not a list of the control plane's organizations because the trace is what a platform admin reads when something went wrong, and it must not depend on the control plane answering. The zone is named because a record is read where it was not written. An id has no space to break a line at, so that it takes twake-css's `u-breakword` and does not stretch its column, and the page size, 25, shows a screen of rows with the older ones one press away. The alerts for a trace, or for older records, that cannot be read have no journey: the journeys share one platform, which none of them makes fail, as the Organizations list's alert has none.
 - Scope: the console, #291.
+
+## 2026-12-20, [Tech] The fake homeserver answers what a bridge's readiness asks, so that the suites run a bridge without a Synapse
+
+- Decision: `test/harness/fake-homeserver.ts` answers the registration of a bridge's bot and the check of its token, besides the versions the platform asks before a creation, and knows no account and no room, as a homeserver whose people have not signed in: a bridge that starts against it is ready, finds no Matrix account to write to, and nothing of what a bridge does with real accounts is proved there. The black-box suite of the console's allowlist and the journeys' stack both use it.
+- Decided by: agent (autonomous run of the console, ticket #294), to be confirmed by the maintainer
+- Why: the allowlist can be changed only while a bridge runs, and a bridge is ready once its homeserver answers. A Synapse for that suite and for each journey's organization would start a container for each, minutes of a machine that the suites already share, to prove what the bridge's own suite proves against a Synapse.
+- Scope: the black-box suite and the journeys' stack, #294.
+
