@@ -14,6 +14,16 @@
 		"platformAdmin": "Platform admin",
 		"organizationAdmin": "Organization admin"
 	},
+	"steps": {
+		"failedAt": "Failed at: %{step}",
+		"homeserver": "homeserver check",
+		"controlPlane": "control plane",
+		"database": "database creation",
+		"registrations": "registration with the homeserver",
+		"start": "start",
+		"links": "end of the links",
+		"restart": "restart"
+	},
 	"signIn": {
 		"inProgress": "Signing in with your Twake account…",
 		"failedTitle": "The sign-in did not work",
@@ -145,17 +155,7 @@
 			"failing": "Failing",
 			"deleting": "Being deleted",
 			"deleted": "Deleted",
-			"other": "State: %{state}",
-			"failedAt": "Failed at: %{step}"
-		},
-		"steps": {
-			"homeserver": "homeserver check",
-			"controlPlane": "control plane",
-			"database": "database creation",
-			"registrations": "registration with the homeserver",
-			"start": "start",
-			"links": "end of the links",
-			"restart": "restart"
+			"other": "State: %{state}"
 		},
 		"create": {
 			"button": "Create the bridge",

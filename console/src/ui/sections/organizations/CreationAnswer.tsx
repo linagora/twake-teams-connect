@@ -4,7 +4,7 @@ import { Alert, AlertTitle } from '@linagora/twake-mui';
 
 import type { BridgeCreation } from '@/application/ports/console-api';
 import { useMessages } from '@/ui/i18n/use-messages';
-import { useOrganizationLabels } from '@/ui/sections/organizations/use-labels';
+import { useStepLabels } from '@/ui/i18n/use-step-labels';
 
 export interface CreationAnswerProps {
 	readonly creation: BridgeCreation | undefined;
@@ -29,7 +29,7 @@ function AnswerAlert({ severity, children }: AnswerAlertProps): ReactElement {
 // What the platform answered to the creation, or that it did not.
 export function CreationAnswer({ creation, isError }: CreationAnswerProps): ReactElement | null {
 	const { t } = useMessages();
-	const labels = useOrganizationLabels();
+	const steps = useStepLabels();
 	if (isError)
 		return <AnswerAlert severity="error">{t('organizations.create.platform')}</AnswerAlert>;
 	switch (creation?.kind) {
@@ -62,9 +62,7 @@ export function CreationAnswer({ creation, isError }: CreationAnswerProps): Reac
 		case 'failed':
 			return (
 				<AnswerAlert severity="error">
-					<AlertTitle>
-						{t('organizations.bridge.failedAt', { step: labels.step(creation.step) })}
-					</AlertTitle>
+					<AlertTitle>{steps.failedAt(creation.step)}</AlertTitle>
 					{creation.reason}
 				</AnswerAlert>
 			);

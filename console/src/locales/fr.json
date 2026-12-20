@@ -14,6 +14,16 @@
 		"platformAdmin": "Administrateur de la plateforme",
 		"organizationAdmin": "Administrateur de l’organisation"
 	},
+	"steps": {
+		"failedAt": "Échec à : %{step}",
+		"homeserver": "vérification du homeserver",
+		"controlPlane": "control plane",
+		"database": "création de la base de données",
+		"registrations": "enregistrement auprès du homeserver",
+		"start": "démarrage",
+		"links": "fin des liaisons",
+		"restart": "redémarrage"
+	},
 	"signIn": {
 		"inProgress": "Connexion avec votre compte Twake…",
 		"failedTitle": "La connexion n’a pas abouti",
@@ -145,17 +155,7 @@
 			"failing": "En panne",
 			"deleting": "En suppression",
 			"deleted": "Supprimée",
-			"other": "État : %{state}",
-			"failedAt": "Échec à : %{step}"
-		},
-		"steps": {
-			"homeserver": "vérification du homeserver",
-			"controlPlane": "control plane",
-			"database": "création de la base de données",
-			"registrations": "enregistrement auprès du homeserver",
-			"start": "démarrage",
-			"links": "fin des liaisons",
-			"restart": "redémarrage"
+			"other": "État : %{state}"
 		},
 		"create": {
 			"button": "Créer la passerelle",
