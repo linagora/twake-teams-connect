@@ -99,6 +99,27 @@ export async function refuseConnections(
 	};
 }
 
+// Runs the work while the database's role, which bears its name, reads no column of the links but
+// the ones given: the database itself refuses whatever else a query asks of them, as a token.
+export async function withOnlyLinkColumnsReadable<T>(
+	adminUrl: string,
+	databaseName: string,
+	columns: readonly string[],
+	work: () => Promise<T>
+): Promise<T> {
+	const url = new URL(adminUrl);
+	url.pathname = `/${databaseName}`;
+	return withConnection(url.toString(), async (sql) => {
+		await sql`revoke select on links from ${sql(databaseName)}`;
+		await sql`grant select (${sql([...columns])}) on links to ${sql(databaseName)}`;
+		try {
+			return await work();
+		} finally {
+			await sql`grant select on links to ${sql(databaseName)}`;
+		}
+	});
+}
+
 // Every row of every table of the database, as text: what a dump of it would hand out.
 export async function dumpDatabase(url: string): Promise<string> {
 	return withConnection(url, async (sql) => {
