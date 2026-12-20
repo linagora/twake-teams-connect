@@ -25,6 +25,7 @@ import {
 	startPlatform,
 	type RunningPlatform
 } from './harness/platform.js';
+import { fetchWhoAmIStatus, readAsToken } from './harness/registrations.js';
 import {
 	SERVER_NAME,
 	startOrganizationSynapse,
@@ -73,27 +74,6 @@ interface Bridge {
 	readonly tenants: unknown;
 	readonly allowlist: unknown;
 	readonly deletedAt: string | null;
-}
-
-// The token the bridge's main registration gives it on Synapse.
-function readAsToken(workplace: FakeWorkplace, bridgeId: string): string {
-	const registration = parse(
-		workplace.readSecret(`twake-teams-connect-${bridgeId}`)?.['registration.yaml'] ?? ''
-	) as { readonly as_token?: unknown };
-	if (typeof registration.as_token !== 'string') throw new Error('No registration');
-	return registration.as_token;
-}
-
-// What Synapse answers a token's who-am-I with, or null while it starts again.
-async function fetchWhoAmIStatus(homeserverUrl: string, token: string): Promise<number | null> {
-	try {
-		const answer = await fetch(`${homeserverUrl}/_matrix/client/v3/account/whoami`, {
-			headers: { authorization: `Bearer ${token}` }
-		});
-		return answer.status;
-	} catch {
-		return null;
-	}
 }
 
 // The subscriptions Graph holds, as the simulator wrote them when the bridge's process last stopped.
