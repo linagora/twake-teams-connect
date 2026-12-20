@@ -1,4 +1,4 @@
-import type { FastifyInstance, FastifyReply } from 'fastify';
+import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 
 import { escapeHtml } from '../../infra/html.js';
@@ -14,6 +14,7 @@ import {
 	type SimulatedMessage
 } from './chats.js';
 import type { SimulatedGraph, SimulatedSubscription } from './graph.js';
+import { makeInputHtml, readQuery, sendHtml } from './html.js';
 import { CALLING_OPERATIONS, type SimulatedMicrosoft } from './microsoft.js';
 
 // The most cards a test message attaches, which tests need few of.
@@ -571,19 +572,4 @@ interface MessageView {
 function makeSubscriptionView(subscription: SimulatedSubscription): SubscriptionView {
 	const { accessTokens, ...rest } = subscription;
 	return { ...rest, accessTokenCount: new Set(accessTokens).size };
-}
-
-function readQuery(url: string): URLSearchParams {
-	return new URL(url, 'http://simulator').searchParams;
-}
-
-function makeInputHtml(type: string, name: string, value: string): string {
-	return `<input type="${type}" name="${escapeHtml(name)}" value="${escapeHtml(value)}">`;
-}
-
-async function sendHtml(reply: FastifyReply, status: number, body: string): Promise<FastifyReply> {
-	return reply
-		.code(status)
-		.type('text/html; charset=utf-8')
-		.send(`<!doctype html>\n<html lang="en">\n<meta charset="utf-8">\n${body}\n</html>\n`);
 }
