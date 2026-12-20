@@ -6,6 +6,7 @@ import postgres from 'postgres';
 
 import { makeToken } from './bridge-process.js';
 import { makeFixtureConsole } from './console-fixture.js';
+import type { FakeLdapRest } from './fake-ldap-rest.js';
 import type { FakeSso } from './fake-sso.js';
 import type { FakeWorkplace } from './fake-workplace.js';
 import { PLATFORM_IMAGE_COMMAND, startImageProcess } from './image-process.js';
@@ -84,6 +85,8 @@ export interface RunningPlatform {
 	findBridgeEnds(bridgeId: string): readonly BridgeEnd[];
 	// The bridge's log lines, or the platform's about the bridge, with this message.
 	findBridgeLogLines(bridgeId: string, message: string): readonly LogLine[];
+	// The platform's own log lines with this message, restarts included.
+	findLogLines(message: string): readonly LogLine[];
 	// The lines of the platform's standard error, its bridges' included.
 	findErrorOutput(): readonly string[];
 	// Stops the platform, then starts it again with the same settings and database.
@@ -130,6 +133,9 @@ export interface PlatformConsoleOptions {
 	// The built console the platform serves: a fixture that holds a page and a script by default,
 	// and the image's own when the platform runs from an image.
 	readonly directory?: string;
+	// Twake Workplace's directory, which tells who administers each organization: none by default,
+	// so that only the platform admins sign in.
+	readonly ldapRest?: FakeLdapRest;
 }
 
 export interface PlatformOptions {
@@ -312,6 +318,10 @@ export async function startPlatform(
 				signal: line['signal']
 			})),
 		findBridgeLogLines: findBridgeLines,
+		findLogLines: (message) =>
+			processes
+				.flatMap((platform) => parseLogLines(platform))
+				.filter((line) => line['msg'] === message),
 		findErrorOutput: () => processes.flatMap((platform) => platform.stderr),
 		restart: async () => {
 			const failures = await stopLast();
@@ -323,8 +333,8 @@ export async function startPlatform(
 	};
 }
 
-// The settings of the console: Twake's SSO, as its fake is, the platform admins, and the console's
-// directory, unless the platform has its own.
+// The settings of the console: Twake's SSO, as its fake is, the platform admins, Twake Workplace's
+// directory, and the console's own files, unless the platform has its own.
 function makeConsoleEnv(
 	options: PlatformConsoleOptions,
 	directory: string | null,
@@ -334,7 +344,14 @@ function makeConsoleEnv(
 		SSO_ISSUER: options.sso.issuer,
 		SSO_PLATFORM_CLIENT_SECRET: logGuard.addCanary(options.sso.platformClientSecret),
 		PLATFORM_ADMINS: options.platformAdmins.join(','),
-		...(directory === null ? {} : { CONSOLE_DIR: directory })
+		...(directory === null ? {} : { CONSOLE_DIR: directory }),
+		...(options.ldapRest === undefined
+			? {}
+			: {
+					LDAP_REST_URL: options.ldapRest.url,
+					LDAP_REST_SERVICE_ID: options.ldapRest.serviceId,
+					LDAP_REST_HMAC_SECRET: logGuard.addCanary(options.ldapRest.secret)
+				})
 	};
 }
 
