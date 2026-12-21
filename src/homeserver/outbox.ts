@@ -30,7 +30,9 @@ export type HomeserverAction =
 			readonly inReplyTo?: string;
 	  }
 	| { readonly kind: 'revokeInvite'; readonly roomId: string; readonly invitee: string }
-	| { readonly kind: 'declineInvite'; readonly roomId: string; readonly invitee: string };
+	| { readonly kind: 'declineInvite'; readonly roomId: string; readonly invitee: string }
+	// Every ghost in the room, joined or invited, leaves it (#318).
+	| { readonly kind: 'leaveGhosts'; readonly roomId: string };
 
 type OutboxRow = typeof homeserverOutbox.$inferSelect;
 
@@ -88,7 +90,7 @@ async function relay(deps: OutboxRelayDeps, isStopping: () => boolean): Promise<
 }
 
 // The calls waiting in the outbox, which the platform reads too, before it stops a bridge it
-// deletes: the notices of the links its start ended wait there.
+// deletes: the notices and the leaves its last start queued wait there.
 export async function countPendingCalls(database: DatabaseHandle): Promise<number> {
 	const [pending] = await database.db
 		.select({ count: sql<number>`count(*)::int` })
@@ -190,7 +192,31 @@ async function call(
 		}
 		case 'declineInvite':
 			return row.invitee === null ? null : gateway.leaveRoomAsGhost(row.invitee, row.roomId);
+		case 'leaveGhosts':
+			return leaveGhosts(gateway, row.roomId);
 	}
+}
+
+// Each ghost the room's members list shows, joined or invited, leaves the room. The bridge bot
+// reads the list while it is in the room, so that its own leave is the room's last call. A ghost
+// the homeserver refuses for good does not keep the others in: the call goes through them all, and
+// answers the last refusal; a failure for now ends the call, which runs again from the list.
+async function leaveGhosts(
+	gateway: HomeserverGateway,
+	roomId: string
+): Promise<HomeserverCallResult> {
+	const listed = await gateway.listRoomMembers(roomId);
+	if (!listed.ok) return listed;
+	let answer: HomeserverCallResult = { ok: true };
+	for (const { userId, membership } of listed.value) {
+		const isGhost = gateway.isBridgeUser(userId) && userId !== gateway.botUserId;
+		if (!isGhost || (membership !== 'join' && membership !== 'invite')) continue;
+		const left = await gateway.leaveRoomAsGhost(userId, roomId);
+		if (left.ok) continue;
+		if (left.failure.kind === 'transient') return left;
+		answer = left;
+	}
+	return answer;
 }
 
 // A finished call keeps no parameters: a sign-in URL, an email address or an invitee stays in the

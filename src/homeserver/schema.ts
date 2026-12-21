@@ -26,7 +26,7 @@ export const homeserverOutbox = pgTable(
 	{
 		id: bigserial('id', { mode: 'number' }).primaryKey(),
 		kind: text('kind', {
-			enum: ['join', 'leave', 'notice', 'revokeInvite', 'declineInvite']
+			enum: ['join', 'leave', 'notice', 'revokeInvite', 'declineInvite', 'leaveGhosts']
 		}).notNull(),
 		roomId: text('room_id').notNull(),
 		notice: jsonb('notice'),

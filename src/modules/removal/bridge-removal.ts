@@ -2,6 +2,7 @@ import { enqueueHomeserverAction } from '../../homeserver/outbox.js';
 import type { DatabaseHandle } from '../../infra/db.js';
 import type { Logger } from '../../infra/logger.js';
 import { botDirectChats } from '../bot/schema.js';
+import { portalRooms } from '../bridging/schema.js';
 import { endLinks } from '../link/ends.js';
 import type { EndedSubscription } from '../subscription/calls.js';
 
@@ -12,13 +13,14 @@ export interface BridgeRemovalDeps {
 }
 
 // At the start of a bridge that is being removed, before it takes any request: every link ends,
-// whatever the allowlist says, as an unlink does, and the bridge bot tells each internal user it
-// has a direct chat with, linked or not, that the bridge is removed, then leaves each of its direct
-// chats, once the homeserver outbox runs. The subscriptions go at Graph before the bridge is ready,
-// so that a bridge stopped once ready, as the platform stops the one it deletes, cuts none of
-// their deletions short (#318).
+// whatever the allowlist says, as an unlink does, and, once the homeserver outbox runs, the bridge
+// bot tells each internal user it has a direct chat with, linked or not, that the bridge is
+// removed, and says in each portal room that it no longer crosses; then the ghosts and the bot
+// leave the rooms, the bot's direct chats too, and the rooms stay with the internal users. The
+// subscriptions go at Graph before the bridge is ready, so that a bridge stopped once ready, as the
+// platform stops the one it deletes, cuts none of their deletions short (#318).
 export async function queueBridgeRemoval(deps: BridgeRemovalDeps): Promise<void> {
-	const { ended, people } = await deps.database.db.transaction(async (tx) => {
+	const { ended, people, rooms } = await deps.database.db.transaction(async (tx) => {
 		const endedLinks = await endLinks(tx, undefined);
 		const chats = await tx
 			.select({ roomId: botDirectChats.roomId, userId: botDirectChats.userId })
@@ -38,8 +40,20 @@ export async function queueBridgeRemoval(deps: BridgeRemovalDeps): Promise<void>
 		for (const { roomId } of chats) {
 			await enqueueHomeserverAction(tx, { kind: 'leave', roomId });
 		}
-		return { ended: endedLinks, people: latestChatIds.size };
+		// A portal room says it no longer crosses, then its ghosts leave, then the bot, which reads the
+		// ghosts while it is in the room.
+		const rooms = await tx.select({ roomId: portalRooms.roomId }).from(portalRooms);
+		for (const { roomId } of rooms) {
+			await enqueueHomeserverAction(tx, {
+				kind: 'notice',
+				roomId,
+				notice: { kind: 'portalRoomUnbridged' }
+			});
+			await enqueueHomeserverAction(tx, { kind: 'leaveGhosts', roomId });
+			await enqueueHomeserverAction(tx, { kind: 'leave', roomId });
+		}
+		return { ended: endedLinks, people: latestChatIds.size, rooms: rooms.length };
 	});
-	deps.logger.info({ links: ended.links.length, people }, 'bridge removal queued');
+	deps.logger.info({ links: ended.links.length, people, rooms }, 'bridge removal queued');
 	await deps.deleteEndedSubscriptions(ended.subscriptions);
 }
