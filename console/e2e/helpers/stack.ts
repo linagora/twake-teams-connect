@@ -22,6 +22,55 @@ export interface StackTenant {
 	readonly emailDomains: readonly [string, string];
 }
 
+// A tenant of the organization whose bridge runs, with one email domain.
+export interface AllowlistTenant {
+	readonly id: string;
+	readonly name: string;
+	readonly emailDomains: readonly string[];
+}
+
+// A person of that organization's directory: their name, their address, and the Matrix account that
+// an entry of the allowlist names for them.
+export interface DirectoryPerson {
+	readonly name: string;
+	readonly mail: string;
+	readonly matrixUserId: string;
+}
+
+// The organization whose bridge runs, and whose allowlist the journeys keep
+// (test/e2e-stack/allowlist-organization.ts).
+export interface StackAllowlist {
+	readonly organization: StackOrganization;
+	readonly admin: Person;
+	readonly homeTenant: AllowlistTenant;
+	readonly partnerTenant: AllowlistTenant;
+	// When the link that `people.linked` has in the partner tenant broke, in ISO 8601.
+	readonly brokenAt: string;
+	readonly people: {
+		// On the allowlist: their link in the home tenant is made, and the one in the partner tenant broke.
+		readonly linked: DirectoryPerson;
+		// On the allowlist, with no link made.
+		readonly unlinked: DirectoryPerson;
+		// On the allowlist under the address of a guest account, in the partner tenant alone.
+		readonly guest: DirectoryPerson & { readonly guestMail: string };
+		// On the allowlist, and the directory lists no one with that account.
+		readonly left: { readonly matrixUserId: string; readonly mail: string };
+		// Not on the allowlist: whom a journey adds in each language, so that the two never meet.
+		readonly toAdd: { readonly fr: DirectoryPerson; readonly en: DirectoryPerson };
+		// Not on the allowlist: whom a journey picks and does not add, so that it finds them as they
+		// were while the journeys that add run at once.
+		readonly toPick: DirectoryPerson;
+		// Not on the allowlist, and whose account is disabled.
+		readonly disabled: DirectoryPerson;
+		// A search that this many people match, which the directory lists ten at a time.
+		readonly family: {
+			readonly search: string;
+			readonly size: number;
+			readonly first: DirectoryPerson;
+		};
+	};
+}
+
 // Where the stack is, and who the SSO's page offers (test/e2e-stack/main.ts writes it).
 export interface Stack {
 	// The console's address, with its trailing slash.
@@ -53,6 +102,8 @@ export interface Stack {
 		readonly outsider: Person;
 		// The SSO cannot answer for their access tokens, so that the platform cannot tell who they are.
 		readonly unreachable: Person;
+		// The owner of the organization `allowlist.organization`, whose bridge runs.
+		readonly allowlistAdmin: Person;
 	};
 	// The organizations of the fake directory that tells who administers each.
 	readonly directoryOrganizations: {
@@ -67,6 +118,7 @@ export interface Stack {
 		// The partner tenant of the bridge of the organization `directoryOrganizations.own`.
 		readonly partner: StackTenant;
 	};
+	readonly allowlist: StackAllowlist;
 }
 
 const STATE_FILE = fileURLToPath(new URL('../.stack/stack.json', import.meta.url));
@@ -102,6 +154,54 @@ function isTenant(value: unknown): value is StackTenant {
 	);
 }
 
+function isAllowlistTenant(value: unknown): value is AllowlistTenant {
+	const tenant = asRecord(value);
+	return (
+		typeof tenant?.['id'] === 'string' &&
+		typeof tenant['name'] === 'string' &&
+		Array.isArray(tenant['emailDomains']) &&
+		tenant['emailDomains'].every((domain: unknown) => typeof domain === 'string')
+	);
+}
+
+function isDirectoryPerson(value: unknown): value is DirectoryPerson {
+	const person = asRecord(value);
+	return (
+		typeof person?.['name'] === 'string' &&
+		typeof person['mail'] === 'string' &&
+		typeof person['matrixUserId'] === 'string'
+	);
+}
+
+function isStackAllowlist(value: unknown): value is StackAllowlist {
+	const allowlist = asRecord(value);
+	const people = asRecord(allowlist?.['people']);
+	const toAdd = asRecord(people?.['toAdd']);
+	const left = asRecord(people?.['left']);
+	const family = asRecord(people?.['family']);
+	const guest = asRecord(people?.['guest']);
+	return (
+		isOrganization(allowlist?.['organization']) &&
+		isPerson(allowlist['admin']) &&
+		isAllowlistTenant(allowlist['homeTenant']) &&
+		isAllowlistTenant(allowlist['partnerTenant']) &&
+		typeof allowlist['brokenAt'] === 'string' &&
+		isDirectoryPerson(people?.['linked']) &&
+		isDirectoryPerson(people['unlinked']) &&
+		isDirectoryPerson(guest) &&
+		typeof guest?.['guestMail'] === 'string' &&
+		typeof left?.['matrixUserId'] === 'string' &&
+		typeof left['mail'] === 'string' &&
+		isDirectoryPerson(toAdd?.['fr']) &&
+		isDirectoryPerson(toAdd['en']) &&
+		isDirectoryPerson(people['toPick']) &&
+		isDirectoryPerson(people['disabled']) &&
+		typeof family?.['search'] === 'string' &&
+		typeof family['size'] === 'number' &&
+		isDirectoryPerson(family['first'])
+	);
+}
+
 function isStack(value: unknown): value is Stack {
 	const stack = asRecord(value);
 	const persons = asRecord(stack?.['persons']);
@@ -124,11 +224,13 @@ function isStack(value: unknown): value is Stack {
 		isPerson(persons?.['directoryUnreachable']) &&
 		isPerson(persons?.['outsider']) &&
 		isPerson(persons?.['unreachable']) &&
+		isPerson(persons['allowlistAdmin']) &&
 		isOrganization(directoryOrganizations?.['own']) &&
 		isOrganization(directoryOrganizations?.['other']) &&
 		isOrganization(directoryOrganizations?.['unreadable']) &&
 		isOrganization(directoryOrganizations?.['unknown']) &&
-		isTenant(tenants?.['partner'])
+		isTenant(tenants?.['partner']) &&
+		isStackAllowlist(stack['allowlist'])
 	);
 }
 

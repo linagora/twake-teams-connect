@@ -7,6 +7,7 @@ export type ViewName =
 	| 'home'
 	| 'organizations'
 	| 'organization'
+	| 'allowlist'
 	| 'organization_forbidden'
 	| 'trace'
 	| 'no_role'
@@ -22,6 +23,18 @@ export type FailureCode = 'platform' | 'sso';
 // organization, or stopped at the homeserver's check, at the control plane or at a step of its own,
 // or did not answer.
 export type CreationFailureCode = 'refused' | 'homeserver' | 'control_plane' | 'step' | FailureCode;
+
+// Whether an entry of the allowlist is added or changed.
+export type EntryMode = 'add' | 'edit';
+
+// Which values of an entry the console found wrong before asking the platform: the address, the
+// tenants, or both.
+export type EntryProblemKind = 'address' | 'tenants' | 'both';
+
+// Why a change of an entry did not end in the bridge running with it: the bridge or the platform
+// refused it, the bridge did not run, the directory did not answer, the bridge did not start
+// again, or the platform did not answer.
+export type EntryFailureCode = 'refused' | 'not_running' | 'directory' | 'step' | FailureCode;
 
 // What the console reports of what its people do, and nothing else: the action and how it ended,
 // never a name, an address or an id of a person, an organization or a tenant.
@@ -39,6 +52,51 @@ export type AnalyticsEvent =
 	| { readonly name: 'bridge_creation_submitted'; readonly input: InputKind }
 	| { readonly name: 'bridge_creation_succeeded' }
 	| { readonly name: 'bridge_creation_failed'; readonly code: CreationFailureCode }
+	| { readonly name: 'allowlist_refreshed'; readonly input: InputKind }
+	| { readonly name: 'allowlist_add_opened'; readonly input: InputKind }
+	| { readonly name: 'allowlist_add_cancelled'; readonly input: InputKind }
+	| { readonly name: 'allowlist_outcome_closed'; readonly input: InputKind }
+	| { readonly name: 'allowlist_person_search_submitted'; readonly input: InputKind }
+	| { readonly name: 'allowlist_person_search_rejected'; readonly input: InputKind }
+	| { readonly name: 'allowlist_person_search_failed'; readonly code: FailureCode | 'directory' }
+	| { readonly name: 'allowlist_person_more_requested'; readonly input: InputKind }
+	| { readonly name: 'allowlist_person_picked'; readonly input: InputKind }
+	| { readonly name: 'allowlist_person_search_reopened'; readonly input: InputKind }
+	| { readonly name: 'allowlist_edit_opened'; readonly input: InputKind }
+	| { readonly name: 'allowlist_edit_cancelled'; readonly input: InputKind }
+	| { readonly name: 'allowlist_removal_opened'; readonly input: InputKind }
+	| { readonly name: 'allowlist_removal_cancelled'; readonly input: InputKind }
+	| {
+			readonly name: 'allowlist_entry_tenant_toggled';
+			readonly mode: EntryMode;
+			readonly isChecked: boolean;
+			readonly input: InputKind;
+	  }
+	| {
+			readonly name: 'allowlist_entry_save_rejected';
+			readonly mode: EntryMode;
+			readonly problem: EntryProblemKind;
+			readonly input: InputKind;
+	  }
+	| {
+			readonly name: 'allowlist_entry_save_submitted';
+			readonly mode: EntryMode;
+			readonly input: InputKind;
+	  }
+	| {
+			readonly name: 'allowlist_entry_save_succeeded';
+			readonly mode: EntryMode;
+			// False when the entry was as asked already, so that the bridge started nothing again.
+			readonly hasChanged: boolean;
+	  }
+	| {
+			readonly name: 'allowlist_entry_save_failed';
+			readonly mode: EntryMode;
+			readonly code: EntryFailureCode;
+	  }
+	| { readonly name: 'allowlist_entry_removal_submitted'; readonly input: InputKind }
+	| { readonly name: 'allowlist_entry_removal_succeeded'; readonly hasChanged: boolean }
+	| { readonly name: 'allowlist_entry_removal_failed'; readonly code: EntryFailureCode }
 	| { readonly name: 'organization_opened'; readonly input: InputKind }
 	| { readonly name: 'home_opened'; readonly input: InputKind }
 	| { readonly name: 'trace_refreshed'; readonly input: InputKind }

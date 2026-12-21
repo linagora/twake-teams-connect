@@ -1,3 +1,4 @@
+import type { Allowlist, AllowlistChange, DirectoryPage, EntryValues } from '@/domain/allowlist';
 import type {
 	Bridge,
 	BridgeValues,
@@ -43,6 +44,11 @@ export class ConsoleApiError extends Error {
 	isNotFound(): boolean {
 		return this.status === 404;
 	}
+
+	// The platform needs a system it does not reach, as the directory a search reads.
+	isUnavailable(): boolean {
+		return this.status === 503;
+	}
 }
 
 // What is wrong with a value of a creation, where the platform says it is.
@@ -81,4 +87,20 @@ export interface ConsoleApi {
 	createBridge(organizationId: string, values: BridgeValues): Promise<BridgeCreation>;
 	// A page of the trace of the platform's changes, newest first, as a platform admin reads it.
 	fetchTrace(query: TraceQuery): Promise<TracePage>;
+	// The organization's allowlist, with the state of each person's link in each tenant of their
+	// entry and whom the directory no longer lists (organization-allowlist-routes.ts).
+	fetchAllowlist(organizationId: string): Promise<Allowlist>;
+	// A page of the organization's people whom a search of at least two characters matches. A
+	// directory that does not answer is a 503 (`isUnavailable`), and an organization without a
+	// bridge a 404.
+	searchDirectory(organizationId: string, text: string, page: number): Promise<DirectoryPage>;
+	// Adds the person of the Matrix account to the allowlist, or changes their entry: what the
+	// values leave out is the entry's own, or the person's address and every tenant for a new one.
+	// Answered once the bridge runs with the change, as the platform words how it ended.
+	saveAllowlistEntry(
+		organizationId: string,
+		matrixUserId: string,
+		values: Partial<EntryValues>
+	): Promise<AllowlistChange>;
+	removeAllowlistEntry(organizationId: string, matrixUserId: string): Promise<AllowlistChange>;
 }

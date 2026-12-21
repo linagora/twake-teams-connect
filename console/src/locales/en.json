@@ -251,6 +251,121 @@
 			"other": "Outcome: %{outcome}"
 		}
 	},
+	"allowlist": {
+		"navigation": "Allowlist",
+		"page": "Allowlist of %{name}",
+		"title": "Allowlist",
+		"intro": "The people of the organization who may link their Teams accounts. Each change restarts the bridge, which takes a few seconds, and a person who is added gets a first message from the bridge bot, with their sign-in URLs.",
+		"refresh": "Refresh",
+		"add": "Add a person",
+		"loading": "Loading the allowlist…",
+		"empty": "No one is on the allowlist yet. Add the people of the organization who may link their Teams accounts.",
+		"platformMessage": "The platform does not answer. Try again in a moment.",
+		"tableLabel": "The people on the allowlist",
+		"columns": {
+			"person": "Person",
+			"address": "Address of their Teams accounts",
+			"tenants": "Tenants and links",
+			"actions": "Actions"
+		},
+		"bridge": {
+			"none": "This organization has no bridge yet. LINAGORA creates it.",
+			"waiting": "The bridge starts once the organization's home tenant is connected. People can be added to the allowlist once it runs.",
+			"notRunning": "The bridge does not run (state: %{state}). The allowlist can be changed once it does.",
+			"failing": "The bridge keeps stopping: a change of the allowlist may not be applied. LINAGORA looks into it."
+		},
+		"directory": {
+			"unavailable": "Twake Workplace's directory does not answer, so the names of the people, and those who left, cannot be shown now, and no one can be added. Try again in a moment.",
+			"unknown": "Twake Workplace's directory does not know this organization, so no one can be added from it.",
+			"unconfigured": "No Twake Workplace directory is set up on this platform, so no one can be added from it."
+		},
+		"person": {
+			"account": "Matrix account: %{account}",
+			"disabled": "Account disabled",
+			"left": "No longer in the directory"
+		},
+		"link": {
+			"made": "Link made",
+			"broken": "Link broken since %{date}",
+			"notMade": "Link not made"
+		},
+		"row": {
+			"edit": "Change",
+			"editFor": "Change the entry of %{name}",
+			"remove": "Remove",
+			"removeFor": "Remove %{name} from the allowlist"
+		},
+		"search": {
+			"title": "Add a person",
+			"intro": "Search the organization's directory by name or address.",
+			"label": "Name or address",
+			"hint": "At least two characters.",
+			"problem": "Enter at least two characters.",
+			"submit": "Search",
+			"progress": "Searching the directory…",
+			"results": "Results: %{count}",
+			"none": "No one in the directory matches this search.",
+			"more": "Show more people",
+			"pick": "Add",
+			"pickFor": "Add %{name}",
+			"already": "Already on the allowlist",
+			"cancel": "Cancel",
+			"directoryUnavailable": "The directory does not answer. Try again in a moment."
+		},
+		"form": {
+			"addTitle": "Add %{name}",
+			"editTitle": "Change the entry of %{name}",
+			"editTitleUnnamed": "Change the entry",
+			"back": "Back to the search",
+			"address": "Address of this person's Teams accounts",
+			"addressHint": "Their Twake address, unless their guest account has another one.",
+			"problemAddress": "Enter an email address.",
+			"tenants": "Tenants where this person has a Teams account",
+			"tenantsHint": "Untick the tenants where they have none.",
+			"problemTenants": "Tick at least one tenant.",
+			"home": "home tenant",
+			"partner": "partner tenant",
+			"tenantOption": "%{name} (%{role})",
+			"submitAdd": "Add to the list",
+			"submitEdit": "Save",
+			"cancel": "Cancel",
+			"progress": "Saving. The bridge restarts to apply the change, which takes a few seconds…"
+		},
+		"remove": {
+			"title": "Remove %{name} from the allowlist?",
+			"titleUnnamed": "Remove this person from the allowlist?",
+			"warning": "Their links end in every tenant: this person no longer reaches Teams chats from Twake Chat. The bridge restarts to apply the change, which takes a few seconds.",
+			"left": "The directory no longer lists this person.",
+			"submit": "Remove",
+			"cancel": "Cancel",
+			"progress": "Removing. The bridge restarts to apply the change, which takes a few seconds…"
+		},
+		"outcome": {
+			"added": "%{name} was added. The bridge restarted with the new allowlist at %{time}. The bridge bot writes to them first, with their sign-in URLs, once their Twake Chat account exists.",
+			"changed": "The entry of %{name} was changed. The bridge restarted with the new allowlist at %{time}.",
+			"removed": "%{name} was removed. The bridge restarted without them at %{time}.",
+			"unchanged": "Nothing changed for %{name}: the allowlist was as asked already, so the bridge did not restart.",
+			"close": "Close"
+		},
+		"refused": {
+			"title": "The bridge refused the change.",
+			"invalidEmail": "This address is not an email address.",
+			"emailTaken": "Another entry of the allowlist has this address: an address belongs to one person.",
+			"noTenant": "Tick at least one tenant.",
+			"unknownTenant": "A tenant of this entry is not connected any more. Refresh the page and choose again.",
+			"foreignAccount": "This account is not on the organization's server.",
+			"other": "The change is not one the bridge takes."
+		},
+		"failure": {
+			"notFound": "This entry, or the bridge, is not there any more. Refresh the page.",
+			"notListed": "The directory does not list this person, or no longer does.",
+			"notRunning": "The bridge does not run (state: %{state}), so it cannot take the change.",
+			"directory": "The directory does not answer, so the platform cannot tell that this person is listed. Try again in a moment.",
+			"stepSaved": "The change is saved, but the bridge did not start again with it. It starts again by itself: if it does not, tell LINAGORA.",
+			"stepNotSaved": "The change is not saved: the bridge could not start again, and keeps running with the allowlist it had. Try again in a moment, and tell LINAGORA if it fails again.",
+			"platform": "The platform does not answer. Refresh the page to see whether the change was made, or try again in a moment."
+		}
+	},
 	"noRole": {
 		"title": "This console is for the organizations' admins",
 		"message": "The account %{email} administers no organization, and is no platform admin. If you administer an organization of Twake Workplace, ask LINAGORA to look at your account.",

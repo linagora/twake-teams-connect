@@ -3,7 +3,9 @@ import { z } from 'zod';
 
 import type { ConsoleAccess } from './access.js';
 import { requireAccess, type ConsoleApiContext } from './context.js';
+import { registerOrganizationAllowlistRoutes } from './organization-allowlist-routes.js';
 import { registerOrganizationBridgeRoutes } from './organization-bridge-routes.js';
+import { registerOrganizationDirectoryRoutes } from './organization-directory-routes.js';
 import { registerOrganizationOverviewRoutes } from './organization-overview-routes.js';
 import type { OrganizationScope } from './organization-scope.js';
 
@@ -87,6 +89,8 @@ export function registerOrganizationRoutes(api: FastifyInstance, context: Consol
 			scope.addHook('onRequest', makeScopeCheck(context));
 			registerOrganizationOverviewRoutes(scope, context);
 			registerOrganizationBridgeRoutes(scope, context);
+			registerOrganizationAllowlistRoutes(scope, context);
+			registerOrganizationDirectoryRoutes(scope, context);
 			// What no route of the scope serves, for a person it lets in: the scope's hook runs for it too,
 			// at the organization's own address as at any path under it, which a catch-all route would
 			// not reach.

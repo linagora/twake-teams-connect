@@ -11,10 +11,10 @@ import type { ControlPlaneApi } from '../organizations/control-plane.js';
 import { checkHomeserver } from '../organizations/homeserver.js';
 import { createBridgeAs, recordInvalidCreation } from '../trace/changes.js';
 import { recordChange } from '../trace/recording.js';
-import type { TraceAuthor } from '../trace/store.js';
+import { makeAllowlistChanges, type AllowlistChanges } from './allowlist-changes.js';
+import { makeAuthor } from './author.js';
 import { readDeployments } from './deployments.js';
 import { getPerson } from './context.js';
-import type { ConsolePerson } from './identity.js';
 import { toConsoleBridge, type ConsoleBridge } from './organizations.js';
 
 // What a console route changes in the platform: each change takes the request of the person who
@@ -22,7 +22,7 @@ import { toConsoleBridge, type ConsoleBridge } from './organizations.js';
 // whatever its outcome (docs/decisions.md, 2026-12-20, #290). A route is given these and not the
 // platform's own changes, whose author is a parameter that a route could get wrong
 // (console/README.md).
-export interface ConsoleChanges {
+export interface ConsoleChanges extends AllowlistChanges {
 	// Creates the bridge of an organization the control plane deploys, without tenants, so that it
 	// waits for its home tenant. A creation asked again for a bridge that did not end resumes it with
 	// the tenants it holds, which the console has no way to give. `values` is the request's body as
@@ -65,10 +65,6 @@ const creationValuesSchema = z.strictObject({
 	twakeChatUrl: httpUrl
 });
 
-function makeAuthor(person: ConsolePerson): TraceAuthor {
-	return { kind: 'person', subject: person.subject, email: person.email };
-}
-
 export function makeConsoleChanges(deps: ConsoleChangesDeps): ConsoleChanges {
 	const { bridges, controlPlane } = deps;
 	const describeBridge = async (bridge: BridgeRow): Promise<ConsoleBridge> =>
@@ -82,6 +78,7 @@ export function makeConsoleChanges(deps: ConsoleChangesDeps): ConsoleChanges {
 	};
 
 	return {
+		...makeAllowlistChanges(bridges),
 		createBridge: async (request, organization, values) => {
 			const author = makeAuthor(getPerson(request));
 			const id = organizationId.safeParse(organization);

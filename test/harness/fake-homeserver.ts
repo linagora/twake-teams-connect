@@ -8,11 +8,19 @@ import { LISTEN_HOST_FOR_CONTAINERS } from './synapse.js';
 // that waits for its home tenant registers nowhere and starts no process, so that nothing else of
 // the homeserver is called. A test gives it the answer of a homeserver that does not do as it
 // should.
+//
+// A bridge that runs against it gets ready, which is all that a test of the platform asks of the
+// bridge's process: it answers the registration of the bridge bot and the check of the bot's token,
+// the two calls of the bridge's readiness (`ensureBot` and `isTokenAccepted`, src/homeserver/
+// gateway.ts). It knows no other account and no room, as a homeserver whose people have not signed in
+// yet, so that the bridge bot finds no Matrix account to write to, which Twake Chat makes when its
+// user first signs in. What a bridge does with real accounts, rooms and messages is the bridge's own
+// black-box suite's, against a Synapse.
 export interface FakeHomeserver {
 	// Where the platform reaches it, with no trailing slash.
 	readonly url: string;
-	// The paths it was asked for, in order, with the authorization header of each, which the
-	// platform sends none of.
+	// The paths it was asked for, in order, with the authorization header of each: the platform's
+	// check of the versions sends none.
 	readonly requests: readonly { readonly path: string; readonly authorization: string | null }[];
 	// What it answers from now on.
 	answerWith(behaviour: HomeserverBehaviour): void;
@@ -33,25 +41,43 @@ export interface FakeHomeserverOptions {
 	readonly listenHost?: string;
 }
 
+const VERSIONS_PATH = '/_matrix/client/versions';
+const REGISTER_PATH = '/_matrix/client/v3/register';
+const WHO_AM_I_PATH = '/_matrix/client/v3/account/whoami';
+
 export async function startFakeHomeserver(
 	options: FakeHomeserverOptions = {}
 ): Promise<FakeHomeserver> {
 	const requests: { path: string; authorization: string | null }[] = [];
 	let behaviour: HomeserverBehaviour = 'versions';
 	const app = fastify({ logger: false });
+	const unrecognized = {
+		errcode: 'M_UNRECOGNIZED',
+		error: 'Unrecognized request'
+	} as const;
+	// What a request asks for, whatever prefix the homeserver is served under and whatever its query.
+	const record = (url: string, authorization: string | undefined): string => {
+		requests.push({ path: url, authorization: authorization ?? null });
+		return url.split('?')[0] ?? '';
+	};
 	app.get('/*', async (request, reply) => {
-		requests.push({
-			path: request.url,
-			authorization: request.headers.authorization ?? null
-		});
-		if (!request.url.endsWith('/_matrix/client/versions')) {
-			return reply.code(404).send({ errcode: 'M_UNRECOGNIZED', error: 'Unrecognized request' });
-		}
+		const path = record(request.url, request.headers.authorization);
+		if (path.endsWith(WHO_AM_I_PATH))
+			return reply.send({ user_id: '@teamsbot:fake', is_guest: false });
+		if (!path.endsWith(VERSIONS_PATH)) return reply.code(404).send(unrecognized);
 		if (behaviour === 'versions') return reply.send({ versions: ['v1.1', 'v1.11'] });
 		if (behaviour === 'not a homeserver') {
 			return reply.type('text/html').send('<!doctype html><title>Welcome</title>');
 		}
 		return reply.code(behaviour.status).send({ errcode: 'M_UNKNOWN', error: 'Not today' });
+	});
+	app.post('/*', async (request, reply) => {
+		const path = record(request.url, request.headers.authorization);
+		if (!path.endsWith(REGISTER_PATH)) return reply.code(404).send(unrecognized);
+		const body: unknown = request.body;
+		const username =
+			typeof body === 'object' && body !== null && 'username' in body ? String(body.username) : '';
+		return reply.send({ user_id: `@${username}:fake` });
 	});
 	await app.listen({ host: options.listenHost ?? LISTEN_HOST_FOR_CONTAINERS, port: 0 });
 	const address = app.server.address();

@@ -28,11 +28,13 @@ const CONNECTION_ASK: TraceAction = 'connection.ask';
 const CONNECTION_REVOCATION: TraceAction = 'connection.revoke';
 
 // A change of a bridge's tenants or allowlist is named by its kind: a tenant that joins the bridge
-// through a connection URL is the use of that URL.
+// through a connection URL is the use of that URL, and an entry that is set or taken away is a
+// change of the allowlist, whose targets tell which.
 const CHANGE_ACTIONS = {
 	tenants: 'tenants.set',
 	allowlist: 'allowlist.set',
-	connection: 'connection.use'
+	connection: 'connection.use',
+	entry: 'allowlist.set'
 } as const satisfies Record<TenantsOrAllowlist['kind'], TraceAction>;
 
 export function createBridgeAs(

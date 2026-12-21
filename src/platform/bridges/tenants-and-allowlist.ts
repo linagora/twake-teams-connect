@@ -31,9 +31,23 @@ import { hasHomeTenant, normalizeTenants, waitingTenantsSchema } from './tenants
 type TenantsSetting = z.output<typeof tenantsSchema>;
 type AllowlistSetting = z.output<typeof allowlistSchema>;
 
+// What an entry of the allowlist is asked to be, which the bridge's own format spells out in tenants'
+// names: the console names a tenant by its id. What the request leaves out, `null`, is what the
+// entry has if it is on the allowlist, and else a default: the address the directory gives the
+// person, and every tenant of the bridge.
+export interface EntryRequest {
+	readonly email: string | null;
+	readonly defaultEmail: string | null;
+	readonly tenantIds: readonly string[] | null;
+	// Whether the caller found the entry on the allowlist before it asked, and so did not ask the
+	// directory about the person. An entry that another change took away since is not set again.
+	readonly mustBeOnAllowlist: boolean;
+}
+
 // A change a platform admin asks for: the bridge's tenants, or its allowlist, in the bridge's
 // formats. Tenants without a home tenant make the bridge wait for one. A connection joins a tenant,
-// in its role, to the tenants as they are when the change runs.
+// in its role, to the tenants as they are when the change runs, and an entry is set or taken away
+// in the allowlist as it is then (`null` takes it away).
 export type TenantsOrAllowlist =
 	| { readonly kind: 'tenants'; readonly tenants: unknown }
 	| { readonly kind: 'allowlist'; readonly allowlist: unknown }
@@ -43,12 +57,21 @@ export type TenantsOrAllowlist =
 			readonly connectionId: string;
 			readonly role: ConnectionRole;
 			readonly tenant: Tenant;
+	  }
+	| {
+			readonly kind: 'entry';
+			readonly matrixUserId: string;
+			readonly entry: EntryRequest | null;
 	  };
 
 type ConnectionChange = Extract<TenantsOrAllowlist, { readonly kind: 'connection' }>;
+type EntryChange = Extract<TenantsOrAllowlist, { readonly kind: 'entry' }>;
+type InvalidChange = Extract<ChangeResult, { readonly kind: 'invalid' }>;
+type NotFoundChange = Extract<ChangeResult, { readonly kind: 'not found' }>;
 
-// A change of one of the bridge's settings, which a connection becomes once it has read the tenants.
-type SettingChange = Exclude<TenantsOrAllowlist, ConnectionChange>;
+// A change of one of the bridge's settings, which a connection or an entry becomes once it has read
+// the settings.
+type SettingChange = Exclude<TenantsOrAllowlist, ConnectionChange | EntryChange>;
 
 // A problem, and where it is in what the admin sent.
 export interface ChangeIssue {
@@ -112,8 +135,12 @@ export function changeTenantsOrAllowlist(
 	return deps.locks.run(bridgeId, async () => {
 		const bridge = await findBridge(deps.database, bridgeId);
 		if (bridge === null || bridge.state === 'deleted') return { kind: 'not found' };
-		const requested = change.kind === 'connection' ? readConnection(bridge, change) : change;
-		if (requested.kind === 'invalid') return requested;
+		// An entry names the bridge's tenants, which a bridge that does not run is not asked for.
+		if (change.kind === 'entry' && bridge.state !== 'running') {
+			return { kind: 'not running', bridge };
+		}
+		const requested = readRequestedSetting(bridge, change);
+		if (requested.kind === 'invalid' || requested.kind === 'not found') return requested;
 		const isWaiting = bridge.state === WAITING_FOR_HOME_TENANT;
 		const losesHomeTenant =
 			bridge.state === 'running' &&
@@ -133,12 +160,71 @@ export function changeTenantsOrAllowlist(
 	});
 }
 
+function readRequestedSetting(
+	bridge: BridgeRow,
+	change: TenantsOrAllowlist
+): SettingChange | InvalidChange | NotFoundChange {
+	switch (change.kind) {
+		case 'connection':
+			return readConnection(bridge, change);
+		case 'entry':
+			return readEntry(bridge, change);
+		case 'tenants':
+		case 'allowlist':
+			return change;
+	}
+}
+
+// What an entry asks of the allowlist, read in the bridge's turn: the allowlist as it is, with the
+// entry in its place when it is there and after the others when it is new, or without it. The
+// bridge's own checks of an allowlist then run on it, as for any change of the allowlist.
+function readEntry(
+	bridge: BridgeRow,
+	change: EntryChange
+): SettingChange | InvalidChange | NotFoundChange {
+	const allowlist = allowlistSchema.parse(bridge.allowlist);
+	const { matrixUserId, entry } = change;
+	if (entry === null) {
+		return {
+			kind: 'allowlist',
+			allowlist: allowlist.filter((listed) => listed.matrixUserId !== matrixUserId)
+		};
+	}
+	const current = allowlist.find((listed) => listed.matrixUserId === matrixUserId);
+	if (current === undefined && entry.mustBeOnAllowlist) return { kind: 'not found' };
+	const held = listTenants(normalizeTenants(bridge.tenants));
+	const findHeld = (id: string): Tenant | null =>
+		held.find((tenant) => tenant.id === id.toLowerCase()) ?? null;
+	if (entry.tenantIds?.some((id) => findHeld(id) === null) === true) {
+		return {
+			kind: 'invalid',
+			issues: [{ path: 'tenantIds', message: 'Names an undeclared tenant' }]
+		};
+	}
+	const names =
+		entry.tenantIds === null
+			? (current?.tenants ?? held.map(({ name }) => name))
+			: entry.tenantIds.flatMap((id) => findHeld(id)?.name ?? []);
+	const updated = {
+		matrixUserId,
+		email: entry.email ?? current?.email ?? entry.defaultEmail ?? '',
+		tenants: [...new Set(names)]
+	};
+	return {
+		kind: 'allowlist',
+		allowlist:
+			current === undefined
+				? [...allowlist, updated]
+				: allowlist.map((listed) => (listed === current ? updated : listed))
+	};
+}
+
 // What a connection asks of the tenants, read in the bridge's turn: the tenants as they are, with
 // the tenant joined in its role, or the refusal of a home tenant to a bridge that has one.
 function readConnection(
 	bridge: BridgeRow,
 	change: ConnectionChange
-): SettingChange | Extract<ChangeResult, { readonly kind: 'invalid' }> {
+): SettingChange | InvalidChange {
 	const connected = computeConnectedTenants(
 		normalizeTenants(bridge.tenants),
 		change.role,
