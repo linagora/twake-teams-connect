@@ -1,8 +1,9 @@
-import type { FastifyError, FastifyInstance, FastifyReply } from 'fastify';
+import type { FastifyInstance, FastifyReply } from 'fastify';
 
 import { hashToken } from '../../infra/crypto.js';
 import { reportError } from '../../infra/errors.js';
 import { makeAccessFetcher } from './access.js';
+import { registerApiDefaults } from './api-defaults.js';
 import { makeConsoleCaller } from './caller.js';
 import {
 	findBearerToken,
@@ -35,24 +36,7 @@ export function registerConsoleApi(api: FastifyInstance, deps: ConsoleApiDeps): 
 			done(null, Object.fromEntries(new URLSearchParams(body)));
 		}
 	);
-	// Nothing the API answers is kept, and nothing of it is framed or run.
-	api.addHook('onSend', async (_request, reply) => {
-		void reply.headers({
-			'cache-control': 'no-store',
-			'content-security-policy': "default-src 'none'; frame-ancestors 'none'",
-			'x-content-type-options': 'nosniff'
-		});
-	});
-	// A body Fastify cannot read is a bad request; any other failure reports itself, and its answer
-	// names no message.
-	api.setErrorHandler(async (error: FastifyError, request, reply) => {
-		if ((error.statusCode ?? 500) < 500) {
-			return reply.code(error.statusCode ?? 400).send({ error: 'bad request' });
-		}
-		reportError(deps.logger, error, { requestId: request.id }, 'console request failed');
-		return reply.code(500).send({ error: 'failed' });
-	});
-	api.setNotFoundHandler(async (_request, reply) => reply.code(404).send({ error: 'not found' }));
+	registerApiDefaults(api, deps.logger, 'console');
 	refuseRoutesOutsideOrganizationScope(api, deps.logger);
 
 	const requirePerson: RouteHook = async (request, reply) => {
