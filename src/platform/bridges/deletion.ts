@@ -1,5 +1,3 @@
-import { setTimeout as sleep } from 'node:timers/promises';
-
 import { countPendingCalls } from '../../homeserver/outbox.js';
 import type { DatabaseHandle } from '../../infra/db.js';
 import { summarizeError } from '../../infra/errors.js';
@@ -16,6 +14,7 @@ import {
 } from './creation.js';
 import { dropBridgeDatabase, hasBridgeDatabase, withBridgeDatabase } from './databases.js';
 import { copyBridgeLinkPeriods, endCopiedLinkPeriods } from './link-periods.js';
+import { waitUntilNoneLeft } from './outbox-wait.js';
 import {
 	findBridge,
 	saveBridgeDeleted,
@@ -25,10 +24,10 @@ import {
 } from './store.js';
 import { hasHomeTenant } from './tenants.js';
 
-// How long a deletion waits for the bridge's notices to reach the homeserver, and how often it
-// looks.
-const NOTICES_TIMEOUT_MS = 120_000;
-const NOTICES_POLL_MS = 500;
+// How long a deletion lets the bridge's calls to the homeserver go without one less, before it
+// gives up, and how often it looks.
+const CALLS_STALL_MS = 120_000;
+const CALLS_POLL_MS = 500;
 
 // The steps of a bridge's deletion, in order, as a failure names the one it stopped at.
 export type DeletionStep = 'links' | 'registrations' | 'database';
@@ -139,7 +138,8 @@ async function hasWorkLeft(database: DatabaseHandle, beingRemoved: boolean): Pro
 }
 
 // Starts the bridge, as the removal it is or not, waits until it is ready, then until its outbox is
-// empty, and stops it, as it does when either wait fails.
+// empty, which it waits for as long as the calls left go on getting fewer, and stops it, as it does
+// when either wait fails.
 async function finishBridgeWork(
 	deps: BridgeRunnerDeps,
 	bridge: BridgeRow,
@@ -164,10 +164,8 @@ async function finishBridgeWork(
 }
 
 async function waitUntilOutboxEmpty(database: DatabaseHandle): Promise<boolean> {
-	const deadline = Date.now() + NOTICES_TIMEOUT_MS;
-	while (Date.now() < deadline) {
-		if ((await countPendingCalls(database)) === 0) return true;
-		await sleep(NOTICES_POLL_MS);
-	}
-	return false;
+	return waitUntilNoneLeft(() => countPendingCalls(database), {
+		stallMs: CALLS_STALL_MS,
+		pollMs: CALLS_POLL_MS
+	});
 }

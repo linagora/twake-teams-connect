@@ -63,7 +63,8 @@ export class BridgeNotReadyError extends Error {
 	override readonly name = 'BridgeNotReadyError';
 }
 
-// The bridge's notices did not reach the homeserver in the time a deletion waits for them.
+// The bridge's notices did not reach the homeserver: its calls stopped getting fewer for as long as a
+// deletion waits for them.
 export class BridgeNoticesPendingError extends Error {
 	override readonly name = 'BridgeNoticesPendingError';
 }
