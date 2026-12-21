@@ -1,0 +1,234 @@
+import type { Catalogue } from '../catalogue.js';
+import { APP_NAME, SCRIPT_NAME } from '../names.js';
+
+const SIGN_IN_URL_SENT = 'l’indirizzo di accesso che il bot del bridge Le ha inviato';
+const RETRY = `Riapra ${SIGN_IN_URL_SENT}.`;
+
+// The reader is addressed as Lei, with Le and Suo written with a capital. The steps are in the
+// infinitive, as Microsoft's Italian pages give theirs. Where Microsoft has a word, the page uses
+// it as the Microsoft Entra pages in Italian do
+// (docs/research/2026-12-21-entra-labels-in-seven-languages.md): tenant, account guest, consenso.
+// The steps give the label of the Microsoft Entra admin center in Italian, then in English in
+// brackets, since an admin may run the center in English.
+export const ITALIAN: Catalogue = {
+	common: { backToTwakeChat: 'Tornare a Twake Chat' },
+	connection: {
+		connectTitle: 'Connettere il proprio tenant Microsoft 365',
+		connectIntro: (organization, rolePhrase) =>
+			`${organization} Le chiede di connettere il Suo tenant Microsoft 365 al Twake Chat dell’organizzazione, ${rolePhrase}.`,
+		rolePhrase: { home: 'come tenant di origine', partner: 'come tenant partner' },
+		roleExplanation: {
+			home: 'Il tenant di origine è il tenant Microsoft 365 dell’organizzazione stessa, in cui le persone passate a Twake Chat mantengono un account Teams con licenza.',
+			partner:
+				'Un tenant partner è il tenant Microsoft 365 di partner che restano su Teams: le persone dell’organizzazione chattano con loro da Twake Chat, tramite account guest nel Suo tenant.'
+		},
+		permissionsTitle: `Che cosa può fare l’applicazione ${APP_NAME} nel Suo tenant`,
+		permissionsIntro:
+			'Lei acconsente, nella pagina di Microsoft, a queste autorizzazioni, tutte delegate: l’applicazione agisce soltanto a nome di un account che vi accede. Una volta connesso il Suo tenant, questa pagina Le spiega come limitarla agli account che Lei le assegna.',
+		permissions: {
+			'User.Read':
+				'Leggere il profilo dell’account che accede: il suo identificatore, il suo tipo, il suo indirizzo e-mail e la sua organizzazione.',
+			offline_access:
+				'Rimanere connessi, affinché il collegamento di un account sopravviva al suo primo accesso.',
+			'Chat.Read':
+				'Leggere i messaggi e i membri delle chat di Teams degli account collegati e sottoscrivere le relative notifiche di modifica.',
+			'ChatMessage.Send':
+				'Inviare in Teams i messaggi che gli account collegati scrivono in Twake Chat.',
+			'Chat.Create': 'Aprire chat di Teams per gli account collegati.',
+			'ChatMember.ReadWrite':
+				'Aggiungere e rimuovere i membri delle chat di gruppo degli account collegati.'
+		},
+		nextTitle: 'Che cosa succede dopo',
+		next: [
+			'Lei accede tramite la pagina di Microsoft come amministratore del Suo tenant e acconsente per l’intero tenant.',
+			'Lei accede ancora una volta, con lo stesso account, affinché leggiamo il nome e i domini del Suo tenant: questo accesso richiede soltanto la lettura del Suo profilo e non ne viene conservato alcun token.',
+			'Questa pagina Le indica poi che cosa resta da fare nel Suo tenant.'
+		],
+		continueLabel: 'Continuare su Microsoft',
+		validity: (expiresAt, formats) =>
+			`Questo URL di connessione è valido per un solo utilizzo e scade il ${formats.date(expiresAt)}.`,
+		connectedTitle: 'Tenant connesso',
+		connectedIntro: (tenant, organization, rolePhrase) =>
+			`Il tenant ${tenant} è connesso al Twake Chat di ${organization}, ${rolePhrase}.`,
+		progress: {
+			starting:
+				'Il bridge dell’organizzazione è in fase di avvio, operazione che richiede qualche minuto.',
+			restarting:
+				'Il bridge dell’organizzazione si riavvia con il Suo tenant, operazione che richiede qualche secondo.',
+			waiting:
+				'Il bridge dell’organizzazione si avvierà non appena il suo tenant di origine sarà connesso.'
+		},
+		leftTitle: 'Che cosa resta da fare nel Suo tenant',
+		leftIntro:
+			'Finché non richiede l’assegnazione, Microsoft consente a tutti gli account del Suo tenant di accedere all’applicazione: esegua questi passaggi ora, in modo che solo gli account interessati la utilizzino.',
+		requireAssignmentStep: `Richiedere l’assegnazione: nell’interfaccia di amministrazione di Microsoft Entra, in Applicazioni aziendali (Enterprise applications), aprire ${APP_NAME}, selezionare Proprietà (Properties), quindi impostare l’opzione «Assegnazione richiesta?» («Assignment required?») su Sì e salvare. Gli utenti e le altre applicazioni dovranno poi essere assegnati all’applicazione prima di poterla usare.`,
+		assignStep:
+			'Assegnare gli account interessati, e solo quelli: in Utenti e gruppi (Users and groups), selezionare Aggiungi utente/gruppo (Add user/group), scegliere ogni account, quindi selezionare Assegna (Assign).',
+		inviteStep:
+			'Invitare gli account guest: in Utenti (Users), selezionare Nuovo utente (New user), quindi Invitare utente esterno (Invite external user), con l’indirizzo e-mail che l’organizzazione Le fornisce per ciascuna persona. Ogni persona riceve un invito via e-mail e lo accetta.',
+		teamStep:
+			'Aggiungere gli account guest a un team in Microsoft Teams: un guest deve appartenere ad almeno un team prima che Teams funzioni per lui, il che può richiedere fino a 12 ore.',
+		assignGuestsStep:
+			'Assegnare gli account guest all’applicazione: in Utenti e gruppi (Users and groups), selezionare Aggiungi utente/gruppo (Add user/group), scegliere ogni account guest, quindi selezionare Assegna (Assign).',
+		script: (appId) =>
+			`Per un tenant partner, uno script fa tutto questo con un solo comando, account guest inclusi: ${SCRIPT_NAME}, che la persona che Le ha inviato questo URL di connessione può fornirLe. Il suo parametro -AppId è ${appId}.`,
+		failures: {
+			unknown: {
+				title: 'URL di connessione sconosciuto',
+				message:
+					'Questo URL di connessione non corrisponde ad alcuna connessione in corso. Ne chieda uno nuovo alla persona che glielo ha inviato.'
+			},
+			used: {
+				title: 'URL di connessione già utilizzato',
+				message:
+					'Questo URL di connessione è già stato utilizzato: è valido per un solo utilizzo. Se l’ha utilizzato Lei, il Suo tenant è connesso; altrimenti ne chieda uno nuovo alla persona che glielo ha inviato.'
+			},
+			expired: {
+				title: 'URL di connessione scaduto',
+				message:
+					'Questo URL di connessione è scaduto. Ne chieda uno nuovo alla persona che glielo ha inviato.'
+			},
+			revoked: {
+				title: 'URL di connessione revocato',
+				message:
+					'Questo URL di connessione è stato revocato: non può più connettere alcun tenant. Ne chieda uno nuovo alla persona che glielo ha inviato.'
+			},
+			'step expired': {
+				title: 'Passaggio scaduto',
+				message:
+					'Questo passaggio della connessione è scaduto o è già stato utilizzato. Riapra l’URL di connessione: indica se il Suo tenant è connesso, oppure Le permette di ricominciare.'
+			},
+			'bridge unavailable': {
+				title: 'Connessione non disponibile al momento',
+				message:
+					'Il bridge dell’organizzazione non può accogliere un tenant al momento. Riapra l’URL di connessione tra qualche minuto, oppure si rivolga alla persona che glielo ha inviato.'
+			},
+			'home tenant exists': {
+				title: 'Tenant di origine già connesso',
+				message:
+					'L’organizzazione ha già un tenant di origine: questo URL di connessione non può più connettere il Suo. Si rivolga alla persona che glielo ha inviato.'
+			},
+			'consent refused': {
+				title: 'Consenso non concesso',
+				message:
+					'Microsoft non ha concesso il consenso: nessun tenant è connesso. Riapra l’URL di connessione per ricominciare, con un account amministratore del Suo tenant.'
+			},
+			'sign-in refused': {
+				title: 'Accesso interrotto',
+				message:
+					'L’accesso al Suo tenant non è stato completato: nessun tenant è connesso. Riapra l’URL di connessione per ricominciare.'
+			},
+			'other tenant': {
+				title: 'Tenant diverso da quello che ha acconsentito',
+				message:
+					'L’account che ha effettuato l’accesso non appartiene al tenant che ha acconsentito: nessun tenant è connesso. Riapra l’URL di connessione per ricominciare, con lo stesso account amministratore.'
+			},
+			'unusable organization': {
+				title: 'Tenant non identificabile',
+				message:
+					'Microsoft non ha fornito alcun nome o dominio che il bridge possa considerare quello del Suo tenant: nessun tenant è connesso. Si rivolga alla persona che Le ha inviato questo URL di connessione.'
+			},
+			'already connected': {
+				title: 'Tenant già connesso',
+				message:
+					'Il Suo tenant è già connesso all’organizzazione: non è cambiato nulla. Si rivolga alla persona che Le ha inviato questo URL di connessione.'
+			},
+			'name taken': {
+				title: 'Nome già in uso',
+				message:
+					'Un altro tenant dell’organizzazione ha il nome del Suo tenant: nessun tenant è connesso. Si rivolga alla persona che Le ha inviato questo URL di connessione.'
+			},
+			'credentials rejected': {
+				title: 'Connessione impossibile al momento',
+				message:
+					'Non è stato possibile effettuare la connessione: il problema è da parte nostra e siamo stati avvisati. Riapra l’URL di connessione tra qualche ora.'
+			},
+			'microsoft unavailable': {
+				title: 'Microsoft non risponde',
+				message:
+					'Microsoft non ha risposto come previsto o non ha risposto in tempo: nessun tenant è connesso. Riapra l’URL di connessione tra qualche minuto.'
+			},
+			'not connected': {
+				title: 'Tenant non connesso',
+				message:
+					'Il bridge non ha potuto accogliere il Suo tenant: nessun tenant è connesso. Riapra l’URL di connessione tra qualche minuto, oppure si rivolga alla persona che glielo ha inviato.'
+			}
+		}
+	},
+	signIn: {
+		unknownUrl: {
+			title: 'Indirizzo di accesso sconosciuto',
+			message:
+				'Questo indirizzo di accesso non è valido. Invii il messaggio «link» al bot del bridge per ricevere i Suoi.'
+		},
+		failed: {
+			title: 'Accesso impossibile al momento',
+			message:
+				'Il bridge non ha potuto elaborare il Suo accesso. Riapra l’indirizzo di accesso tra qualche minuto.'
+		},
+		noDoublePuppet: {
+			title: 'Collegamento non ancora possibile',
+			message:
+				'Il bridge deve poter pubblicare in Twake Chat, con il Suo account, i messaggi che Lei scrive in Teams, e il Suo account non lo consente ancora: l’amministratore del bridge deve completare la configurazione. Riapra questo indirizzo di accesso a configurazione completata.'
+		},
+		linkedUrl: (tenant) => ({
+			title: 'Account già collegato',
+			message: `Il Suo account Teams del tenant ${tenant} è già collegato: questo indirizzo non apre più alcun accesso.`
+		}),
+		otherAccount: (accountEmail) => ({
+			title: 'Account rifiutato',
+			message: `Ha effettuato l’accesso con l’account ${accountEmail}, ma l’indirizzo e-mail della Sua voce nell’elenco di elementi consentiti del bridge è un altro: non è stato stabilito alcun collegamento. Se questo account è il Suo, chieda all’amministratore della Sua organizzazione di sostituire l’indirizzo e-mail della Sua voce con quello di questo account, quindi riapra ${SIGN_IN_URL_SENT}: collegherà questo account. Altrimenti, riapra ${SIGN_IN_URL_SENT} e acceda con l’indirizzo e-mail proposto dalla pagina.`
+		}),
+		linked: (tenant) => ({
+			title: 'Account collegato',
+			message: `Il Suo account Teams del tenant ${tenant} è collegato. Il bot del bridge Le conferma il collegamento in Twake Chat.`
+		}),
+		expired: {
+			title: 'Accesso scaduto',
+			message: `Questo accesso è scaduto o è già stato utilizzato. ${RETRY}`
+		},
+		notCompleted: (tenant) => ({
+			title: 'Accesso interrotto',
+			message: `L’accesso al tenant ${tenant} non è stato completato. ${RETRY}`
+		}),
+		notOnAllowlist: {
+			title: 'Collegamento impossibile',
+			message:
+				'Il Suo account non è più nell’elenco di elementi consentiti del bridge: chieda all’amministratore del bridge di aggiungerlo.'
+		},
+		notConfirmed: (tenant) => ({
+			title: 'Accesso non confermato',
+			message: `Microsoft non ha confermato l’accesso al tenant ${tenant}. ${RETRY}`
+		}),
+		otherTenant: (tenant) => ({
+			title: 'Account rifiutato',
+			message: `Ha effettuato l’accesso con un account di un tenant diverso da ${tenant}: non è stato stabilito alcun collegamento. ${RETRY} Acceda con l’indirizzo e-mail proposto dalla pagina.`
+		}),
+		alreadyLinked: (tenant) => ({
+			title: 'Account già collegato',
+			message: `Il Suo account Teams del tenant ${tenant} è già collegato: non è cambiato nulla.`
+		})
+	},
+	fileUrl: {
+		noFile: {
+			title: 'File non trovato',
+			message:
+				'Nessun file è disponibile a questo indirizzo, che potrebbe essere scaduto. Chieda alla persona che Le ha inviato il file di inviarlo di nuovo.'
+		},
+		unavailable: {
+			title: 'File non disponibile al momento',
+			message: 'Questo file non è disponibile al momento. Riprovi tra qualche minuto.'
+		}
+	},
+	platform: {
+		unknownCallback: {
+			title: 'Accesso sconosciuto',
+			message:
+				'Questo accesso non corrisponde ad alcun bridge. Riapra l’indirizzo di accesso che il bot del bridge Le ha inviato.'
+		},
+		bridgeUnavailable: {
+			title: 'Bridge non disponibile al momento',
+			message: 'Il bridge non risponde al momento. Riapra questo indirizzo tra qualche minuto.'
+		}
+	}
+};

@@ -1,6 +1,7 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 
 import { reportError } from '../../infra/errors.js';
+import { readLanguage } from '../../infra/pages.js';
 import type { ConnectionFailure } from '../schema.js';
 import {
 	openConnection,
@@ -10,13 +11,11 @@ import {
 	type ConnectionDeps
 } from './flow.js';
 import {
-	pickLanguage,
 	renderConnectedPage,
 	renderConnectPage,
 	renderFailurePage,
 	sendRenderedPage
 } from './pages.js';
-import type { Language } from './texts.js';
 
 // The params of a route are strings, as Fastify reads them from the path.
 type Params = Record<string, string>;
@@ -96,10 +95,6 @@ export function registerConnectionRoutes(app: FastifyInstance, deps: ConnectionD
 			);
 		})
 	);
-}
-
-function readLanguage(request: FastifyRequest): Language {
-	return pickLanguage(request.headers['accept-language']);
 }
 
 function readQuery(request: FastifyRequest): URLSearchParams {
