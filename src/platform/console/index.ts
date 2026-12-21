@@ -2,16 +2,13 @@ import type { FastifyInstance } from 'fastify';
 
 import type { DatabaseHandle } from '../../infra/db.js';
 import type { Logger } from '../../infra/logger.js';
-import type { BridgeRunnerDeps } from '../bridges/creation.js';
 import type { ConsoleConfig } from '../config.js';
-import { makeDirectory } from '../directory/directory.js';
-import { makeLdapRest } from '../directory/ldap-rest.js';
-import type { ControlPlaneApi } from '../organizations/control-plane.js';
+import type { Directory } from '../directory/directory.js';
 import { registerConsoleApi } from './api.js';
 import { makeAuthenticator } from './authenticator.js';
 import { loadConsolePages } from './pages.js';
 import { CONSOLE_API_PREFIX, CONSOLE_PREFIX } from './paths.js';
-import { makeConsolePlatform } from './platform.js';
+import type { ConsolePlatform } from './platform.js';
 import { makeRevocations } from './revocations.js';
 import { makeSsoClient } from './sso.js';
 
@@ -25,10 +22,12 @@ export interface ConsoleRoutesDeps {
 	readonly publicUrl: string;
 	readonly database: DatabaseHandle;
 	readonly logger: Logger;
-	// The platform's bridges and the chat control plane, which the console reads and changes through
-	// its `ConsolePlatform` alone.
-	readonly bridges: BridgeRunnerDeps;
-	readonly controlPlane: ControlPlaneApi;
+	// What the console reads of the platform and changes in it: a route has its `ConsolePlatform`
+	// alone.
+	readonly platform: ConsolePlatform;
+	// Twake Workplace's directory, which tells who administers each organization: null while the
+	// platform has no credential for it.
+	readonly workplaceDirectory: Directory | null;
 }
 
 // The console: its pages and its API under /console, for the people the SSO vouches for. It stops
@@ -38,16 +37,7 @@ export async function makeConsoleRoutes(deps: ConsoleRoutesDeps): Promise<Consol
 	const sso = makeSsoClient(deps.config);
 	const revocations = makeRevocations(deps.database);
 	const authenticate = makeAuthenticator({ sso, revocations });
-	const platform = makeConsolePlatform({
-		bridges: deps.bridges,
-		controlPlane: deps.controlPlane,
-		patterns: deps.config.organizationPatterns
-	});
-	const { ldapRest } = deps.config;
-	const workplaceDirectory =
-		ldapRest === null
-			? null
-			: makeDirectory({ ldapRest: makeLdapRest(ldapRest), cacheMs: ldapRest.cacheMs });
+	const { platform, workplaceDirectory } = deps;
 	if (workplaceDirectory === null) {
 		deps.logger.info('console without directory: only platform admins sign in');
 	}

@@ -207,12 +207,12 @@ const platformSchema = z
 		// The built console, which the image carries at ./console from the platform's working directory.
 		CONSOLE_DIR: setting(z.string().min(1).default('console')),
 		// Where an organization's homeserver is in the cluster and where its Twake Chat is, which the
-		// console proposes when a platform admin creates the organization's bridge. They differ from
+		// platform proposes when a platform admin creates the organization's bridge. They differ from
 		// one environment to the next, and a value that a pattern misses is the platform admin's to
-		// correct. Left unset, the console proposes nothing for it.
+		// correct. Left unset, the platform proposes nothing for it.
 		ORGANIZATIONS_HOMESERVER_URL_PATTERN: setting(organizationUrlPattern.optional()),
 		ORGANIZATIONS_TWAKE_CHAT_URL_PATTERN: setting(organizationUrlPattern.optional()),
-		// Twake Workplace's directory API, ldap-rest, which tells the console who administers each
+		// Twake Workplace's directory API, ldap-rest, which tells the platform who administers each
 		// organization, with the platform's own HMAC credential, and how long the platform keeps what it
 		// says. Without it, only the platform admins sign in to the console.
 		LDAP_REST_URL: setting(ldapRestUrl.optional()),
@@ -295,7 +295,8 @@ export interface LdapRestConfig {
 	readonly cacheMs: number;
 }
 
-// What the console needs to sign people in and to tell their roles.
+// What the console needs to sign people in and to tell their roles. The directory and the
+// organizations' patterns are not here: the platform reads them whether the console runs or not.
 export interface ConsoleConfig {
 	// Twake's SSO, as its discovery document names itself.
 	readonly issuer: string;
@@ -308,9 +309,6 @@ export interface ConsoleConfig {
 	readonly platformAdmins: readonly string[];
 	// The built console, read once as the platform starts.
 	readonly directory: string;
-	readonly organizationPatterns: OrganizationPatterns;
-	// Null until LDAP_REST_URL is set: nobody is an organization admin then.
-	readonly ldapRest: LdapRestConfig | null;
 }
 
 export interface PlatformConfig {
@@ -334,6 +332,11 @@ export interface PlatformConfig {
 	readonly kubernetes: Kubernetes;
 	readonly controlPlane: ControlPlane;
 	readonly microsoft: PlatformMicrosoft;
+	// The patterns that the addresses proposed for an organization's bridge are made from.
+	readonly organizationPatterns: OrganizationPatterns;
+	// Twake Workplace's directory, which tells who administers each organization: null until
+	// LDAP_REST_URL is set, and nobody is an organization admin then.
+	readonly ldapRest: LdapRestConfig | null;
 	// Null while the console is off, which is while SSO_ISSUER is unset.
 	readonly console: ConsoleConfig | null;
 	// The settings every bridge gets as they are, from the platform's BRIDGE_ variables.
@@ -392,6 +395,19 @@ export function loadPlatformConfig(env: NodeJS.ProcessEnv): SettingsResult<Platf
 				authorityUrl: values.MICROSOFT_AUTHORITY_URL.replace(/\/+$/, ''),
 				graphUrl: values.MICROSOFT_GRAPH_URL.replace(/\/+$/, '')
 			},
+			organizationPatterns: {
+				homeserverUrl: values.ORGANIZATIONS_HOMESERVER_URL_PATTERN ?? null,
+				twakeChatUrl: values.ORGANIZATIONS_TWAKE_CHAT_URL_PATTERN ?? null
+			},
+			ldapRest:
+				values.LDAP_REST_URL === undefined || values.LDAP_REST_HMAC_SECRET === undefined
+					? null
+					: {
+							url: values.LDAP_REST_URL.replace(/\/+$/, ''),
+							serviceId: values.LDAP_REST_SERVICE_ID,
+							secret: values.LDAP_REST_HMAC_SECRET,
+							cacheMs: values.LDAP_REST_CACHE_SECONDS * 1_000
+						},
 			console:
 				values.SSO_ISSUER === undefined || values.SSO_PLATFORM_CLIENT_SECRET === undefined
 					? null
@@ -401,20 +417,7 @@ export function loadPlatformConfig(env: NodeJS.ProcessEnv): SettingsResult<Platf
 							platformClientId: values.SSO_PLATFORM_CLIENT_ID,
 							platformClientSecret: values.SSO_PLATFORM_CLIENT_SECRET,
 							platformAdmins: values.PLATFORM_ADMINS,
-							directory: values.CONSOLE_DIR,
-							organizationPatterns: {
-								homeserverUrl: values.ORGANIZATIONS_HOMESERVER_URL_PATTERN ?? null,
-								twakeChatUrl: values.ORGANIZATIONS_TWAKE_CHAT_URL_PATTERN ?? null
-							},
-							ldapRest:
-								values.LDAP_REST_URL === undefined || values.LDAP_REST_HMAC_SECRET === undefined
-									? null
-									: {
-											url: values.LDAP_REST_URL.replace(/\/+$/, ''),
-											serviceId: values.LDAP_REST_SERVICE_ID,
-											secret: values.LDAP_REST_HMAC_SECRET,
-											cacheMs: values.LDAP_REST_CACHE_SECONDS * 1_000
-										}
+							directory: values.CONSOLE_DIR
 						},
 			bridgeSettings
 		}
