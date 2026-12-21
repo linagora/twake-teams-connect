@@ -206,6 +206,17 @@ export async function startBridge(
 	return startBridgeProcess(deps, bridge, secrets, databaseUrl);
 }
 
+// Starts the bridge the platform deletes, for the last time: told that it is being removed, it ends
+// every link, whatever its allowlist says, and its bot tells each internal user and closes the
+// rooms it opened in Twake Chat (#318).
+export async function startBridgeToRemove(
+	deps: BridgeRunnerDeps,
+	bridge: BridgeRow
+): Promise<BridgeProcess> {
+	const { secrets, databaseUrl } = await ensureBridgeStartPrerequisites(deps, bridge);
+	return startBridgeProcess(deps, bridge, secrets, databaseUrl, true);
+}
+
 // What a failure says to the platform admin: the messages of the platform's own errors, which name
 // a call and a status, or the control plane's state and step, short names it bounds, Postgres's
 // code, or else the kind of error, never a message of another's, which may carry a name or a value.
@@ -250,9 +261,10 @@ function startBridgeProcess(
 	deps: BridgeRunnerDeps,
 	bridge: BridgeRow,
 	secrets: BridgeSecrets,
-	databaseUrl: string
+	databaseUrl: string,
+	beingRemoved = false
 ): Promise<BridgeProcess> {
 	return deps.processes.start(bridge.id, (ports) =>
-		makeBridgeSettings(deps.config, bridge, secrets, databaseUrl, ports)
+		makeBridgeSettings(deps.config, bridge, secrets, databaseUrl, ports, beingRemoved)
 	);
 }

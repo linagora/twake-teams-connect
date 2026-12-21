@@ -21,12 +21,14 @@ export function makeBridgeUrl(base: string, bridgeId: string): string {
 }
 
 // A bridge's settings: the platform's BRIDGE_ ones first, then its own, which they cannot change.
+// Whether this start is the bridge's last is the platform's to say, as the one that deletes it (#318).
 export function makeBridgeSettings(
 	config: PlatformConfig,
 	bridge: PlatformBridge,
 	secrets: BridgeSecrets,
 	databaseUrl: string,
-	ports: BridgePorts
+	ports: BridgePorts,
+	beingRemoved: boolean
 ): Record<string, string> {
 	return {
 		...config.bridgeSettings,
@@ -49,6 +51,7 @@ export function makeBridgeSettings(
 		SIGN_IN_STATE_PREFIX: makeStatePrefix(bridge.id),
 		TENANTS: JSON.stringify(bridge.tenants),
 		ALLOWLIST: JSON.stringify(bridge.allowlist),
+		BEING_REMOVED: String(beingRemoved),
 		HTTP_HOST: '127.0.0.1',
 		HTTP_PORT: String(ports.http),
 		METRICS_PORT: String(ports.metrics),

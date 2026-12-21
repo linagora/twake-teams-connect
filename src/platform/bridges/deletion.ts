@@ -4,12 +4,14 @@ import { countPendingCalls } from '../../homeserver/outbox.js';
 import type { DatabaseHandle } from '../../infra/db.js';
 import { summarizeError } from '../../infra/errors.js';
 import { fetchLinkCounts } from '../../modules/link/counts.js';
+import { hasRemovalToQueue } from '../../modules/removal/queued.js';
 import {
 	BridgeNoticesPendingError,
 	BridgeNotReadyError,
 	describeFailure,
 	describeReadiness,
 	startBridge,
+	startBridgeToRemove,
 	type BridgeRunnerDeps
 } from './creation.js';
 import { dropBridgeDatabase, hasBridgeDatabase, withBridgeDatabase } from './databases.js';
@@ -21,6 +23,7 @@ import {
 	saveBridgeState,
 	type BridgeRow
 } from './store.js';
+import { hasHomeTenant } from './tenants.js';
 
 // How long a deletion waits for the bridge's notices to reach the homeserver, and how often it
 // looks.
@@ -43,11 +46,11 @@ export type DeletionResult =
 	  };
 
 // Deletes a bridge and its data, after the bridge's other work: marks it `deleting`, with an empty
-// allowlist, ends its links and stops it, takes its registrations off its organization's Synapse,
-// then drops its database and role, and erases its secrets, tenants and allowlist. Each step does
-// what is left of it, so that a deletion run again for a bridge still `deleting`, after a failure
-// or a stop of the platform, resumes; a deleted bridge stays as it is. Its row and its copied
-// periods stay, for the statements.
+// allowlist, ends its links, tells its internal users and closes its rooms in Twake Chat, and stops
+// it, takes its registrations off its organization's Synapse, then drops its database and role, and
+// erases its secrets, tenants and allowlist. Each step does what is left of it, so that a deletion
+// run again for a bridge still `deleting`, after a failure or a stop of the platform, resumes; a
+// deleted bridge stays as it is. Its row and its copied periods stay, for the statements.
 export async function deleteBridge(
 	deps: BridgeRunnerDeps,
 	bridgeId: string
@@ -60,7 +63,7 @@ export async function deleteBridge(
 		const ids = { bridge: bridge.id, organization: bridge.organizationId };
 		let step: DeletionStep = 'links';
 		try {
-			await endLinksAndStop(deps, bridge);
+			await endLinksAndStop(deps, bridge, { beingRemoved: true });
 			step = 'registrations';
 			await deps.registrar.unregister(bridge);
 			step = 'database';
@@ -80,20 +83,37 @@ export async function deleteBridge(
 	});
 }
 
+// What the platform asks of a bridge's last start.
+export interface LastStart {
+	// Whether the bridge is deleted: its start then tells each internal user that the bridge is
+	// removed and closes its rooms in Twake Chat (#318). A bridge that only loses its home tenant
+	// may come back, and keeps them, as its start tells the links the allowlist no longer allows.
+	readonly beingRemoved: boolean;
+}
+
 // Stops the bridge, so that no link starts anymore. While its database holds a link, or a call to
-// the homeserver, and the control plane still deploys its organization's Twake Chat, it starts the
-// bridge again with the allowlist of the row it is given, which its callers empty: the start ends
-// each link as an unlink does, and the bridge bot tells each internal user, whose notices it waits
-// for before it stops the bridge again. Then it copies the bridge's periods a last time, and ends
-// those the start did not end, as the bridge's links end with its database.
-export async function endLinksAndStop(deps: BridgeRunnerDeps, bridge: BridgeRow): Promise<void> {
+// the homeserver, or, for a bridge that is being removed, a removal to queue, and the control plane
+// still deploys its organization's Twake Chat, it starts the bridge again: with the allowlist of
+// the row it is given, which its callers empty, the start ends each link as an unlink does and the
+// bridge bot tells each internal user; as a removal, it also closes the rooms. It waits for the
+// bridge's calls to the homeserver before it stops the bridge again. Then it copies the bridge's
+// periods a last time, and ends those the start did not end, as the bridge's links end with its
+// database.
+export async function endLinksAndStop(
+	deps: BridgeRunnerDeps,
+	bridge: BridgeRow,
+	last: LastStart
+): Promise<void> {
 	await deps.processes.find(bridge.id)?.stop();
 	if (await hasBridgeTables(deps, bridge)) {
+		// A bridge that waits for its home tenant is registered nowhere: its bot cannot act in Twake Chat,
+		// whose rooms stay as its last disconnection left them.
+		const beingRemoved = last.beingRemoved && hasHomeTenant(bridge.tenants);
 		if (
-			(await withBridgeDatabase(deps, bridge, hasWorkLeft)) &&
+			(await withBridgeDatabase(deps, bridge, (database) => hasWorkLeft(database, beingRemoved))) &&
 			(await deps.registrar.isDeployed(bridge))
 		) {
-			await finishBridgeWork(deps, bridge);
+			await finishBridgeWork(deps, bridge, beingRemoved);
 		}
 		await copyBridgeLinkPeriods(deps, bridge);
 	}
@@ -112,15 +132,22 @@ async function hasBridgeTables(deps: BridgeRunnerDeps, bridge: BridgeRow): Promi
 	});
 }
 
-async function hasWorkLeft(database: DatabaseHandle): Promise<boolean> {
+async function hasWorkLeft(database: DatabaseHandle, beingRemoved: boolean): Promise<boolean> {
 	const counts = await fetchLinkCounts(database);
-	return counts.some(({ count }) => count > 0) || (await countPendingCalls(database)) > 0;
+	if (counts.some(({ count }) => count > 0) || (await countPendingCalls(database)) > 0) return true;
+	return beingRemoved && (await hasRemovalToQueue(database));
 }
 
-// Starts the bridge, waits until it is ready, then until its outbox is empty, and stops it, as it
-// does when either wait fails.
-async function finishBridgeWork(deps: BridgeRunnerDeps, bridge: BridgeRow): Promise<void> {
-	const started = await startBridge(deps, bridge);
+// Starts the bridge, as the removal it is or not, waits until it is ready, then until its outbox is
+// empty, and stops it, as it does when either wait fails.
+async function finishBridgeWork(
+	deps: BridgeRunnerDeps,
+	bridge: BridgeRow,
+	beingRemoved: boolean
+): Promise<void> {
+	const started = beingRemoved
+		? await startBridgeToRemove(deps, bridge)
+		: await startBridge(deps, bridge);
 	try {
 		const notReady = describeReadiness(
 			await started.waitUntilReady(deps.config.bridgeReadyTimeoutMs)
