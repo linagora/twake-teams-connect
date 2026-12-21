@@ -1,8 +1,9 @@
 import { readdir, readFile } from 'node:fs/promises';
 import { expect } from 'vitest';
 
-// The sample of each answer that Twake Pro and the Twake dashboard read, in the docs: what a screen's
-// own tests take as the platform's answer, and what the platform's suite holds its answers to.
+// The sample of each answer that Twake Pro and the Twake dashboard read or change, in the docs: what
+// a screen's own tests take as the platform's answer, and what the platform's suite holds its
+// answers to.
 const SAMPLES = new URL('../../docs/applications-api-samples/', import.meta.url);
 
 export interface Sample {
@@ -20,6 +21,23 @@ export async function listSamples(): Promise<string[]> {
 		.filter((file) => file.endsWith('.json'))
 		.map((file) => file.slice(0, -'.json'.length))
 		.toSorted();
+}
+
+// The suite that holds the real answer to each sample, and fails unless it compared every one of its
+// own. A suite of its own names its samples here; the reads' suite holds all the others, so that a
+// sample that no suite names fails the reads' suite until a suite takes it.
+export type SampleSuite = 'reads' | 'changes';
+
+const CHANGES_SAMPLES: readonly string[] = [];
+
+function isOwnedBy(suite: SampleSuite, name: string): boolean {
+	const isChanges = CHANGES_SAMPLES.includes(name);
+	return suite === 'changes' ? isChanges : !isChanges;
+}
+
+// The name of every sample the docs hold that the suite holds the real answer to, in order.
+export async function listSamplesOf(suite: SampleSuite): Promise<string[]> {
+	return (await listSamples()).filter((name) => isOwnedBy(suite, name));
 }
 
 // What changes in a real answer from one run to the next, which a sample holds as a constant.
@@ -63,7 +81,7 @@ export async function expectSample(
 	);
 }
 
-// The samples that `expectSample` compared so far, in order.
-export function listComparedSamples(): string[] {
-	return [...compared].toSorted();
+// The samples of the suite that `expectSample` compared so far, in order.
+export function listComparedSamplesOf(suite: SampleSuite): string[] {
+	return [...compared].filter((name) => isOwnedBy(suite, name)).toSorted();
 }

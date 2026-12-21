@@ -22,8 +22,8 @@ import {
 import { failConnection, saveLink, setBridgeState } from './harness/postgres.js';
 import {
 	expectSample,
-	listComparedSamples,
-	listSamples,
+	listComparedSamplesOf,
+	listSamplesOf,
 	type AnswerMasks
 } from './harness/samples.js';
 
@@ -674,6 +674,6 @@ describe('what Twake Pro and the Twake dashboard read of the platform', () => {
 	});
 
 	it('is held to a sample by a test for each of the samples that the docs hold', async () => {
-		expect(listComparedSamples()).toEqual(await listSamples());
+		expect(listComparedSamplesOf('reads')).toEqual(await listSamplesOf('reads'));
 	});
 });

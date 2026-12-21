@@ -2377,3 +2377,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: agent (autonomous run of Lot 9, ticket #329), to be confirmed by the maintainer
 - Why: the trace tells the person of every change, and the Twake dashboard's token reaches every organization: a change made with it and no person would leave a record that nobody answers for. The hook decides by the method and before the routes, so that a route that a later ticket adds is covered without it, and a path that is no route answers as one that is, which tells a caller that has the token nothing of the routes. The command line is not an application, and keeps recording a change as its own.
 - Scope: the two applications' prefixes, #329.
+
+## 2026-12-21, [Tech] Each suite of the applications compares the samples it owns, and a sample belongs to one suite
+
+- Decision: a sample of `docs/applications-api-samples/` belongs to the suite that makes its answer: the reads' suite for the answers that read, and for the answers that change, `test/platform-applications-changes.test.ts`, which names its samples in `test/harness/samples.ts`. Each suite fails when a sample of its own is compared by none of its tests, and the reads' suite holds every sample that no other suite names, so that a new sample that is named nowhere fails it until a suite takes it. This replaces, in part, the entry of 2026-12-21 "The sample of each answer the applications read is a file of the docs, which the platform's suite compares the real answer with", whose one suite compared every sample.
+- Decided by: agent (autonomous run of Lot 9, ticket #329), to be confirmed by the maintainer
+- Why: the changes need a world of their own, a bridge that runs and its people, which the reads' suite does not make, and a change must not leave the reads' world otherwise than it was. A sample that is held by the suite that makes its answer is held where its setup is, and the rule that a sample no test compares fails a suite stays.
+- Scope: the samples of the applications' API, #329 and the tickets of #326 that add a change.
