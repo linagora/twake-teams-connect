@@ -9,6 +9,7 @@ import { startFakeWorkplace, type FakeWorkplace } from './harness/fake-workplace
 import { CHART_VERSION } from './harness/platform-bridge.js';
 import { startPlatform, type RunningPlatform } from './harness/platform.js';
 import {
+	fetchAuthorRefusal,
 	fetchStoredConnectionAuthor,
 	fetchStoredTraceAuthors,
 	migrateUpTo,
@@ -55,6 +56,146 @@ const COMMAND_LINE_AUTHOR: StoredAuthor = {
 	subject: null,
 	email: null
 };
+
+type StoredColumns = Partial<Omit<StoredAuthor, 'kind'>>;
+
+function makeStoredCommandLine(columns: StoredColumns): StoredAuthor {
+	return { ...COMMAND_LINE_AUTHOR, ...columns };
+}
+
+function makeStoredPerson(columns: StoredColumns): StoredAuthor {
+	return {
+		kind: 'person',
+		application: null,
+		role: null,
+		subject: null,
+		email: ADA.email,
+		...columns
+	};
+}
+
+// The rules of the tables' checks, one to a check, which the tables name after their own prefix.
+const COMMAND_LINE_RULE = 'command_line_has_no_person';
+const ADDRESS_AND_ROLE_RULE = 'person_has_address_and_role_with_application';
+const SUBJECT_RULE = 'person_has_subject_unless_named_by_application';
+
+interface AuthorCase {
+	readonly name: string;
+	readonly author: StoredAuthor;
+	// The rule that refuses the author, which is the only one it breaks, or null for one that the
+	// tables keep.
+	readonly refusedBy: string | null;
+}
+
+const ADA_SUBJECT = ADA.subject ?? null;
+const AUTHOR_CASES: readonly AuthorCase[] = [
+	{ name: 'keeps the command line', author: COMMAND_LINE_AUTHOR, refusedBy: null },
+	{
+		name: 'keeps the command line of the build before, which has no application',
+		author: makeStoredCommandLine({ application: null }),
+		refusedBy: null
+	},
+	{
+		name: "keeps the console's person, by their subject and address, with a role",
+		author: makeStoredPerson({
+			application: 'console',
+			role: 'platform-admin',
+			subject: ADA_SUBJECT
+		}),
+		refusedBy: null
+	},
+	{
+		name: "keeps Twake Pro's person, by their address alone, with a role",
+		author: makeStoredPerson({ application: 'twake-pro', role: 'organization-admin' }),
+		refusedBy: null
+	},
+	{
+		name: "keeps the dashboard's person, by their address alone, with a role",
+		author: makeStoredPerson({ application: 'dashboard', role: 'platform-admin' }),
+		refusedBy: null
+	},
+	{
+		name: 'keeps a person of the build before, who has a subject and neither application nor role',
+		author: makeStoredPerson({ subject: ADA_SUBJECT }),
+		refusedBy: null
+	},
+	{
+		name: 'refuses the command line with an address',
+		author: makeStoredCommandLine({ email: ADA.email }),
+		refusedBy: COMMAND_LINE_RULE
+	},
+	{
+		name: 'refuses the command line with a role',
+		author: makeStoredCommandLine({ role: 'platform-admin' }),
+		refusedBy: COMMAND_LINE_RULE
+	},
+	{
+		name: 'refuses the command line with a subject',
+		author: makeStoredCommandLine({ subject: ADA_SUBJECT }),
+		refusedBy: COMMAND_LINE_RULE
+	},
+	{
+		name: 'refuses the command line as another application',
+		author: makeStoredCommandLine({ application: 'console' }),
+		refusedBy: COMMAND_LINE_RULE
+	},
+	{
+		name: 'refuses a person of an application with no address',
+		author: makeStoredPerson({
+			application: 'twake-pro',
+			role: 'organization-admin',
+			email: null
+		}),
+		refusedBy: ADDRESS_AND_ROLE_RULE
+	},
+	{
+		name: 'refuses a person with an application and no role',
+		author: makeStoredPerson({ application: 'dashboard' }),
+		refusedBy: ADDRESS_AND_ROLE_RULE
+	},
+	{
+		name: 'refuses a person with a role and no application',
+		author: makeStoredPerson({ role: 'organization-admin', subject: ADA_SUBJECT }),
+		refusedBy: ADDRESS_AND_ROLE_RULE
+	},
+	{
+		name: 'refuses a person of an application that the platform does not know',
+		author: makeStoredPerson({
+			application: 'teams',
+			role: 'organization-admin',
+			subject: ADA_SUBJECT
+		}),
+		refusedBy: ADDRESS_AND_ROLE_RULE
+	},
+	{
+		name: "refuses Twake Pro's person with a subject",
+		author: makeStoredPerson({
+			application: 'twake-pro',
+			role: 'organization-admin',
+			subject: ADA_SUBJECT
+		}),
+		refusedBy: SUBJECT_RULE
+	},
+	{
+		name: "refuses the dashboard's person with a subject",
+		author: makeStoredPerson({
+			application: 'dashboard',
+			role: 'platform-admin',
+			subject: ADA_SUBJECT
+		}),
+		refusedBy: SUBJECT_RULE
+	},
+	{
+		name: "refuses the console's person with no subject",
+		author: makeStoredPerson({ application: 'console', role: 'platform-admin' }),
+		refusedBy: SUBJECT_RULE
+	},
+	{
+		name: 'refuses a person of the build before with no subject',
+		author: makeStoredPerson({}),
+		refusedBy: SUBJECT_RULE
+	}
+];
 
 interface Asked {
 	readonly connection: { readonly id: string; readonly url: string };
@@ -228,6 +369,20 @@ describe("the trace's author", () => {
 			}
 		]);
 	}, 300_000);
+
+	// The routes that make an author never write one of these, so that the tables' own checks are what
+	// keeps a record, or a connection URL, from naming nobody, or a person that no application names.
+	it.each(AUTHOR_CASES)(
+		'$name, in the trace and in the connection URLs alike',
+		async ({ author, refusedBy }) => {
+			for (const table of ['trace', 'connections'] as const) {
+				expect(await fetchAuthorRefusal(platform.databaseUrl, table, author, bridgeId)).toBe(
+					refusedBy === null ? null : `${table}_${refusedBy}`
+				);
+			}
+		},
+		60_000
+	);
 });
 
 // The development platform's records were written by a build that kept neither the application nor

@@ -367,6 +367,56 @@ export async function fetchStoredConnectionAuthor(
 	return author;
 }
 
+// The tables that keep an author, which each hold the same checks on it.
+export type AuthorTable = 'trace' | 'connections';
+
+// Tells which check of the table refuses the author, or null when the table keeps it. The row is
+// written in a transaction that is never committed, so that the table is as it was, and a
+// connection needs the bridge it is for.
+export async function fetchAuthorRefusal(
+	platformUrl: string,
+	table: AuthorTable,
+	author: StoredAuthor,
+	bridgeId: string
+): Promise<string | null> {
+	const rolledBack = new Error('The row is not kept');
+	return withConnection(platformUrl, async (sql) => {
+		let refusal: string | null = null;
+		try {
+			await sql.begin(async (transaction) => {
+				if (table === 'trace') {
+					await transaction`
+						insert into platform.trace
+							(author_kind, author_application, author_role, author_subject, author_email,
+							 action, targets, outcome)
+						values
+							(${author.kind}, ${author.application}, ${author.role}, ${author.subject},
+							 ${author.email}, 'bridge.create', ${transaction.json([])}, 'done')
+					`;
+				} else {
+					await transaction`
+						insert into platform.connections
+							(bridge_id, role, token_hash, expires_at, author_kind, author_application,
+							 author_role, author_subject, author_email)
+						values
+							(${bridgeId}, 'partner', ${randomUUID()}, ${new Date(Date.now() + 3_600_000)},
+							 ${author.kind}, ${author.application}, ${author.role}, ${author.subject},
+							 ${author.email})
+					`;
+				}
+				throw rolledBack;
+			});
+		} catch (error: unknown) {
+			if (error instanceof postgres.PostgresError) {
+				refusal = error.constraint_name ?? error.message;
+			} else if (error !== rolledBack) {
+				throw error;
+			}
+		}
+		return refusal;
+	});
+}
+
 // A record as the trace kept it before it kept the application and the role: written with the
 // columns of the build before, which the next migration leaves as they are.
 export interface EarlierTraceRecord {
