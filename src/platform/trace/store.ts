@@ -1,4 +1,4 @@
-import { and, desc, eq, lt } from 'drizzle-orm';
+import { and, desc, eq, gte, lt, sql, type SQL } from 'drizzle-orm';
 
 import type { DatabaseHandle } from '../../infra/db.js';
 import {
@@ -91,11 +91,29 @@ export interface TracePage {
 	readonly next: number | null;
 }
 
-// The records of an organization, or of every one, older than the cursor, up to the limit.
+// Whose records a filter keeps: the command line's, or a person's by their address, whatever the
+// capitals of the address in the trace and in the filter.
+export type TracePersonFilter =
+	{ readonly kind: 'command-line' } | { readonly kind: 'address'; readonly address: string };
+
+// What narrows a page of the trace beside its organization. A part that is null keeps every record,
+// and the parts together keep the records that every one of them keeps.
+export interface TraceFilters {
+	readonly person: TracePersonFilter | null;
+	readonly action: TraceAction | null;
+	readonly outcome: TraceOutcome | null;
+	// A period of the records' time: its start is in it and its end is not.
+	readonly from: Date | null;
+	readonly to: Date | null;
+}
+
+// The records of an organization, or of every one, older than the cursor, up to the limit. The
+// admin API and the console narrow a page by its organization alone, and give no filters.
 export interface TraceQuery {
 	readonly organizationId: string | null;
 	readonly before: number | null;
 	readonly limit: number;
+	readonly filters: TraceFilters | null;
 }
 
 type TraceRow = typeof trace.$inferSelect;
@@ -175,7 +193,8 @@ export async function fetchTracePage(
 		.where(
 			and(
 				query.organizationId === null ? undefined : eq(trace.organizationId, query.organizationId),
-				query.before === null ? undefined : lt(trace.id, query.before)
+				query.before === null ? undefined : lt(trace.id, query.before),
+				...(query.filters === null ? [] : makeFilterConditions(query.filters))
 			)
 		)
 		.orderBy(desc(trace.id))
@@ -185,6 +204,21 @@ export async function fetchTracePage(
 		records: page.map(toTraceRecord),
 		next: rows.length > page.length ? (page.at(-1)?.id ?? null) : null
 	};
+}
+
+function makeFilterConditions(filters: TraceFilters): (SQL | undefined)[] {
+	return [
+		filters.person === null ? undefined : makePersonCondition(filters.person),
+		filters.action === null ? undefined : eq(trace.action, filters.action),
+		filters.outcome === null ? undefined : eq(trace.outcome, filters.outcome),
+		filters.from === null ? undefined : gte(trace.at, filters.from),
+		filters.to === null ? undefined : lt(trace.at, filters.to)
+	];
+}
+
+function makePersonCondition(person: TracePersonFilter): SQL {
+	if (person.kind === 'command-line') return eq(trace.authorKind, 'command-line');
+	return sql`lower(${trace.authorEmail}) = lower(${person.address})`;
 }
 
 function toTraceRecord(row: TraceRow): TraceRecord {

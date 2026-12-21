@@ -1,6 +1,6 @@
 import type { DatabaseHandle } from '../../infra/db.js';
 import { makeDashboardTracePage, type DashboardTracePage } from '../trace/dashboard-page.js';
-import { parseTraceQuery } from '../trace/query.js';
+import { parseDashboardTraceQuery } from '../trace/dashboard-query.js';
 import { fetchTracePage } from '../trace/store.js';
 
 // A page of the trace as the Twake dashboard reads it, or that the query asking for it is refused.
@@ -18,7 +18,7 @@ export interface TraceReads {
 export function makeTraceReads(database: DatabaseHandle): TraceReads {
 	return {
 		readDashboardTrace: async (query) => {
-			const parsed = parseTraceQuery(query);
+			const parsed = parseDashboardTraceQuery(query);
 			if (parsed.kind === 'invalid') return { kind: 'invalid' };
 			return {
 				kind: 'page',

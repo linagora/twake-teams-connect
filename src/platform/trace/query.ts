@@ -35,7 +35,8 @@ export function parseTraceQuery(raw: unknown): TraceQueryParsing {
 		query: {
 			organizationId: parsed.data.organization ?? null,
 			before: parsed.data.before ?? null,
-			limit: parsed.data.limit
+			limit: parsed.data.limit,
+			filters: null
 		}
 	};
 }

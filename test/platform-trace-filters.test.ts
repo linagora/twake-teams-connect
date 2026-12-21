@@ -43,6 +43,16 @@ interface DashboardPage {
 	readonly next: number | null;
 }
 
+// The filters of a page, by the words of the query.
+interface Filters {
+	readonly organization?: string;
+	readonly person?: string;
+	readonly action?: string;
+	readonly outcome?: string;
+	readonly from?: string;
+	readonly to?: string;
+}
+
 const ADAM_AT_TWAKE_PRO = makeApplicationAuthor(
 	'twake-pro',
 	'adam@acme.example.com',
@@ -338,6 +348,268 @@ describe("what the Twake dashboard reads of the platform's trace", () => {
 					.map(({ id }) => id)
 			);
 			expect(second.next).toBeNull();
+		});
+	});
+
+	describe('the filters', () => {
+		const makeQuery = (filters: Filters, extra: Record<string, string> = {}): string => {
+			const query = new URLSearchParams(extra);
+			for (const [name, value] of Object.entries(filters)) {
+				if (value !== undefined) query.set(name, value);
+			}
+			return `?${query.toString()}`;
+		};
+		// The records of every page, page after page, each as long as the limit but the last.
+		const readEveryPage = async (filters: Filters, limit = 3): Promise<number[]> => {
+			const ids: number[] = [];
+			let before: number | null = null;
+			do {
+				const page: DashboardPage = await readPage(
+					makeQuery(filters, {
+						limit: String(limit),
+						...(before === null ? {} : { before: String(before) })
+					})
+				);
+				if (page.next !== null) expect(page.records).toHaveLength(limit);
+				ids.push(...page.records.map(({ id }) => id));
+				before = page.next;
+			} while (before !== null);
+			return ids;
+		};
+		const instantOf = (index: number): Date =>
+			written[BULK_RECORDS.length + index]?.at ?? new Date(0);
+		const isKept = (record: WorldRecord, filters: Filters): boolean => {
+			const { author } = record;
+			if (filters.organization !== undefined && record.organizationId !== filters.organization) {
+				return false;
+			}
+			if (filters.person !== undefined) {
+				const isPerson =
+					filters.person === 'command-line'
+						? author.kind === 'command-line'
+						: author.email?.toLowerCase() === filters.person.toLowerCase();
+				if (!isPerson) return false;
+			}
+			if (filters.action !== undefined && record.action !== filters.action) return false;
+			if (filters.outcome !== undefined && record.outcome !== filters.outcome) return false;
+			if (filters.from !== undefined && record.at.getTime() < Date.parse(filters.from))
+				return false;
+			return filters.to === undefined || record.at.getTime() < Date.parse(filters.to);
+		};
+		const expectEveryPageToKeep = async (filters: Filters, isEmpty = false): Promise<void> => {
+			const expected = newestFirst()
+				.filter((record) => isKept(record, filters))
+				.map(({ id }) => id);
+
+			expect(await readEveryPage(filters), JSON.stringify(filters)).toEqual(expected);
+			expect(expected.length === 0, JSON.stringify(filters)).toBe(isEmpty);
+		};
+
+		it.each([
+			['an organization', { organization: 'acme' }],
+			['an organization with a single record', { organization: 'initech' }],
+			['a person, by their address in lowercase', { person: 'adam@acme.example.com' }],
+			['a person, whatever the capitals of their address', { person: 'ADAM@Acme.EXAMPLE.com' }],
+			['a person that an earlier build recorded', { person: 'old@linagora.example.com' }],
+			[
+				'a person who signed in at the console and at the dashboard',
+				{ person: 'Lena@linagora.example.com' }
+			],
+			['the command line', { person: 'command-line' }],
+			['an action', { action: 'allowlist.set' }],
+			['another action', { action: 'connection.use' }],
+			['an outcome', { outcome: 'done' }],
+			['a failure', { outcome: 'failed' }],
+			['an outcome that is a refusal', { outcome: 'not found' }]
+		] as const)('keeps the records of %s, page after page', async (_name, filters) => {
+			await expectEveryPageToKeep(filters);
+		});
+
+		it('keeps nothing of an organization, a person, an action or an outcome that has no record', async () => {
+			await expectEveryPageToKeep({ organization: 'nowhere' }, true);
+			await expectEveryPageToKeep({ person: 'nobody@example.com' }, true);
+			await expectEveryPageToKeep({ action: 'bridge.delete', outcome: 'failed' }, true);
+			await expectEveryPageToKeep({ outcome: 'home tenant exists' }, true);
+			await expectEveryPageToKeep({ outcome: 'revoked' }, true);
+		});
+
+		it('keeps the records that every filter keeps, page after page', async () => {
+			const from = instantOf(2).toISOString();
+			const to = instantOf(8).toISOString();
+
+			await expectEveryPageToKeep({ organization: 'acme', person: 'ADAM@acme.example.com' });
+			await expectEveryPageToKeep({
+				organization: 'acme',
+				person: 'adam@acme.example.com',
+				action: 'allowlist.set'
+			});
+			await expectEveryPageToKeep({ person: 'command-line', action: 'tenants.set' });
+			await expectEveryPageToKeep({ person: 'lena@linagora.example.com', outcome: 'invalid' });
+			await expectEveryPageToKeep({ organization: 'globex', outcome: 'done', from });
+			await expectEveryPageToKeep({ organization: 'acme', from, to });
+			await expectEveryPageToKeep({
+				person: 'adam@acme.example.com',
+				action: 'connection.use',
+				from,
+				to: instantOf(9).toISOString()
+			});
+			await expectEveryPageToKeep({
+				organization: 'acme',
+				person: 'adam@acme.example.com',
+				action: 'allowlist.set',
+				outcome: 'done',
+				from,
+				to: new Date().toISOString()
+			});
+		});
+
+		it("keeps a period's start and no later end, and its end and no earlier start, by the date of each change and not by the order they were written", async () => {
+			// The record written last dates from before ten others, which the period tells apart.
+			await expectEveryPageToKeep({ from: instantOf(5).toISOString() });
+			await expectEveryPageToKeep({ to: instantOf(5).toISOString() });
+			await expectEveryPageToKeep({
+				from: instantOf(2).toISOString(),
+				to: instantOf(5).toISOString()
+			});
+			await expectEveryPageToKeep(
+				{ from: instantOf(8).toISOString(), to: instantOf(2).toISOString() },
+				true
+			);
+			const late = written.at(-1);
+			expect(late?.at.getTime()).toBeLessThan(instantOf(5).getTime());
+			expect(await readEveryPage({ from: instantOf(5).toISOString() })).not.toContain(late?.id);
+			expect(await readEveryPage({ to: instantOf(5).toISOString() })).toContain(late?.id);
+		});
+
+		it('takes the bounds of a period as instants: the start is in it and the end is not, in any offset', async () => {
+			const target = written[BULK_RECORDS.length + 7];
+			if (target === undefined) throw new Error('The world holds no such record');
+			const only = { organization: 'acme', action: 'tenants.set' };
+			// The same instant told as the wall clock of a zone shows it, ahead of UTC and behind it.
+			const told = (instant: Date, hours: number): string => {
+				const sign = hours < 0 ? '-' : '+';
+				const wall = new Date(instant.getTime() + hours * 3_600_000).toISOString().slice(0, -1);
+				return `${wall}${sign}${String(Math.abs(hours)).padStart(2, '0')}:00`;
+			};
+			const after = new Date(target.at.getTime() + 1);
+			const before = new Date(target.at.getTime() - 1);
+			const idsOf = async (filters: Filters): Promise<number[]> =>
+				(await readPage(makeQuery({ ...only, ...filters }))).records.map(({ id }) => id);
+
+			for (const hours of [0, 2, 14, -5, -12]) {
+				expect(
+					await idsOf({ from: told(target.at, hours) }),
+					`from ${told(target.at, hours)}`
+				).toContain(target.id);
+				expect(await idsOf({ from: told(after, hours) })).not.toContain(target.id);
+				expect(await idsOf({ to: told(target.at, hours) })).not.toContain(target.id);
+				expect(await idsOf({ to: told(after, hours) })).toContain(target.id);
+				expect(await idsOf({ from: told(before, hours), to: told(after, hours) })).toEqual([
+					target.id
+				]);
+			}
+		});
+
+		it('takes an instant whose seconds are left out as the one that has them', async () => {
+			// The minute that the instant of a record in the middle of the world falls in.
+			const minute = new Date(Math.floor(instantOf(5).getTime() / 60_000) * 60_000);
+			const withSeconds = `${minute.toISOString().slice(0, 16)}:00`;
+			const withoutSeconds = withSeconds.slice(0, 16);
+			const inParis = `${new Date(minute.getTime() + 3_600_000).toISOString().slice(0, 16)}+01:00`;
+
+			for (const instant of [`${withoutSeconds}Z`, `${withSeconds}Z`, inParis]) {
+				await expectEveryPageToKeep({ from: instant });
+				await expectEveryPageToKeep({ to: instant });
+			}
+			expect(await readEveryPage({ from: `${withoutSeconds}Z` })).toEqual(
+				await readEveryPage({ from: `${withSeconds}Z` })
+			);
+			expect(await readEveryPage({ to: inParis })).toEqual(
+				await readEveryPage({ to: `${withSeconds}Z` })
+			);
+		});
+
+		it('refuses a filter it does not know, a word it does not know, and an instant that tells no offset, and tells nothing of the query', async () => {
+			const refused = [
+				'?unknown=1',
+				'?org=acme',
+				'?page=2',
+				'?organization=Not%20Valid',
+				'?organization=',
+				'?person=nobody',
+				'?person=',
+				'?person=linagora',
+				'?person=Command-Line',
+				'?person=adam@acme.example.com&person=lena@linagora.example.com',
+				'?action=allowlist',
+				'?action=',
+				'?action=allowlist.set&action=tenants.set',
+				'?outcome=ok',
+				'?outcome=Done',
+				'?outcome=',
+				'?from=2026-12-18',
+				'?from=2026-12-18T10:20:00',
+				'?from=2026-12-18T10:20',
+				'?from=2026-12-18T10Z',
+				'?from=2026-12-18T10:20:00%2B0100',
+				'?from=2026-12-18T10:20:00%2B01',
+				'?from=yesterday',
+				'?from=',
+				'?to=2026-12-18',
+				'?to=2026-12-18T10:20:00',
+				'?to=1766053200',
+				'?from=0000-01-01T00:00:00Z',
+				'?from=9999-12-31T23:59:59-12:00',
+				'?limit=0',
+				'?limit=201',
+				'?limit=ten',
+				'?before=0',
+				'?before=next'
+			];
+
+			for (const query of refused) {
+				const answer = await callDashboard(`/trace${query}`);
+				expect([query, answer.status, answer.body]).toEqual([query, 400, { error: 'invalid' }]);
+			}
+		});
+	});
+
+	describe('the admin API', () => {
+		it('reads the trace as it always did: an address as it was written, neither the application nor the role, and none of the filters', async () => {
+			const answer = await platform.callApi('GET', '/trace?limit=200');
+
+			expect(answer.status).toBe(200);
+			const { records } = answer.body as {
+				records: { id: number; author: Record<string, unknown> }[];
+			};
+			const authorOf = (index: number) =>
+				records.find(({ id }) => id === written[BULK_RECORDS.length + index]?.id)?.author;
+			expect(authorOf(0)).toEqual({ kind: 'command-line' });
+			expect(authorOf(2)).toEqual({
+				kind: 'person',
+				subject: 'subject-of-Adam@Acme.Example.com',
+				email: 'Adam@Acme.Example.com'
+			});
+			expect(authorOf(4)).toEqual({
+				kind: 'person',
+				subject: null,
+				email: 'adam@acme.example.com'
+			});
+			for (const filter of [
+				'person=adam%40acme.example.com',
+				'person=command-line',
+				'action=allowlist.set',
+				'outcome=done',
+				'from=2026-12-18T10%3A20%3A00Z',
+				'to=2026-12-18T10%3A20%3A00Z'
+			]) {
+				const refused = await platform.callApi('GET', `/trace?${filter}`);
+				expect([filter, refused.status]).toEqual([filter, 400]);
+				expect(refused.body).toMatchObject({
+					error: 'invalid',
+					issues: [{ path: expect.any(String) }]
+				});
+			}
 		});
 	});
 });
