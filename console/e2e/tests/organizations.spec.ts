@@ -1,4 +1,5 @@
 import { expect, expectNoA11yViolations, test } from '../helpers/fixtures';
+import { answerBridgeOfOrganization, type BridgeAnswer } from '../helpers/organizations-answers';
 import { computeProposal, seedOrganization } from '../helpers/seed';
 import { LOCALES, TEXTS } from '../helpers/texts';
 import {
@@ -114,6 +115,56 @@ for (const locale of LOCALES) {
 			await expect(findOrganizationsRefresh(page)).toHaveText(organizations.refresh);
 			await findOrganizationsRefresh(page).click();
 			await expect(findOrganizationRow(page, late.id)).toContainText(late.domain);
+		});
+
+		test('a platform admin reads the links of a bridge as a count, as none while it is not running, and as unknown where its process does not answer', async ({
+			page,
+			request,
+			stack
+		}) => {
+			// The stack has no bridge that runs and does not answer, so that the journey tells the page what
+			// the platform answers of the bridge of an organization it made, whatever that bridge is.
+			const organization = await seedOrganization(request, stack, {
+				name: 'cyberdyne',
+				bridge: 'waiting'
+			});
+			const answerBridge = await answerBridgeOfOrganization(page, organization.id);
+			// Each read says something other than the one before it, so that the cell cannot pass for the
+			// answer that the page has not shown yet.
+			const reads: readonly { readonly answer: BridgeAnswer; readonly says: string }[] = [
+				{ answer: { state: 'running', links: 7 }, says: '7' },
+				// A bridge that ran, and whose process does not answer, has links the platform cannot tell.
+				{ answer: { state: 'running', links: null }, says: organizations.unknown },
+				// A bridge whose creation has not ended is not running: it has no process to answer and no
+				// link to count.
+				{ answer: { state: 'creating', links: null }, says: organizations.noLink },
+				{ answer: { state: 'failing', links: null }, says: organizations.unknown },
+				// A bridge that waits for its home tenant never had one, or lost it, which ended every link
+				// before the bridge stopped.
+				{
+					answer: { state: 'waiting for its home tenant', links: null },
+					says: organizations.noLink
+				},
+				{ answer: { state: 'deleting', links: null }, says: organizations.unknown },
+				// A count that the platform gives is the one that shows, in whatever state the bridge is.
+				{ answer: { state: 'creating', links: 2 }, says: '2' },
+				// A state that the console does not word may be one that the platform runs a bridge in.
+				{ answer: { state: 'resting', links: null }, says: organizations.unknown }
+			];
+			await page.goto(stack.consoleUrl);
+			await signInAs(page, stack.persons.platformAdmin);
+			await findNavigationLink(page, 'organizations').click();
+			await expect(findOrganizationRow(page, organization.id)).toBeVisible();
+
+			for (const { answer, says } of reads) {
+				answerBridge(answer);
+				await findOrganizationsRefresh(page).click();
+				await expect(
+					findOrganizationLinks(page, organization.id),
+					`the links of a bridge that is ${answer.state}, which the platform tells as ${String(answer.links)}`
+				).toHaveText(says);
+			}
+			await expectNoA11yViolations(page);
 		});
 
 		test('a platform admin creates the bridge of an organization from the values the console proposes, which they correct', async ({
