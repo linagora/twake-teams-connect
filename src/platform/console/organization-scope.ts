@@ -9,7 +9,7 @@ declare module 'fastify' {
 	}
 }
 
-// The organization a route behind the organization's scope answers about: one that the person may
+// The organization a route behind the organization's scope answers about: one that the caller may
 // open, as a platform admin, who may open any, or as an organization admin of it.
 export interface OrganizationScope {
 	readonly id: string;

@@ -8,7 +8,7 @@ import {
 	type DirectoryUsersPage
 } from '../directory/ldap-rest.js';
 import { toDirectoryPersonView, type DirectoryPersonView } from './allowlist-people.js';
-import type { ConsoleApiContext } from './context.js';
+import type { ApiContext } from './context.js';
 import { getOrganizationScope } from './organization-scope.js';
 
 // A page of the organization's people, as the allowlist's search lists them: few enough to read, and
@@ -34,7 +34,7 @@ export interface DirectoryPageView {
 // them, which can be large.
 export function registerOrganizationDirectoryRoutes(
 	scope: FastifyInstance,
-	context: ConsoleApiContext
+	context: ApiContext
 ): void {
 	scope.get('/directory', async (request, reply) => {
 		const query = searchSchema.safeParse(request.query);

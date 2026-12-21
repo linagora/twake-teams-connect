@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 
-import type { ConsoleApiContext } from './context.js';
+import type { ApiContext } from './context.js';
 import { getOrganizationScope } from './organization-scope.js';
 
 // The creation of an organization's bridge, from the values the console proposed and the platform
@@ -10,7 +10,7 @@ import { getOrganizationScope } from './organization-scope.js';
 // was made.
 export function registerOrganizationBridgeRoutes(
 	scope: FastifyInstance,
-	context: ConsoleApiContext
+	context: ApiContext
 ): void {
 	const { changes } = context.platform;
 

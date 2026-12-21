@@ -4,7 +4,7 @@ import type { Tenant } from '../../config.js';
 import { reportError } from '../../infra/errors.js';
 import type { BridgeViewState } from '../bridges/states.js';
 import { LdapRestError, type DirectoryAdmin } from '../directory/ldap-rest.js';
-import type { ConsoleApiContext } from './context.js';
+import type { ApiContext } from './context.js';
 import { getOrganizationScope, type OrganizationScope } from './organization-scope.js';
 
 // What the console tells of an organization on its screen, read-only: its bridge's state, its
@@ -54,7 +54,7 @@ function toAdminView({ uid, displayName, mail, role, status }: DirectoryAdmin): 
 
 export function registerOrganizationOverviewRoutes(
 	scope: FastifyInstance,
-	context: ConsoleApiContext
+	context: ApiContext
 ): void {
 	const fetchAdmins = async (
 		organization: OrganizationScope,

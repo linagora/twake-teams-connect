@@ -13,13 +13,13 @@ import { createBridgeAs, recordInvalidCreation } from '../trace/changes.js';
 import { recordChange } from '../trace/recording.js';
 import { makeAllowlistChanges, type AllowlistChanges } from './allowlist-changes.js';
 import { makeAuthor } from './author.js';
+import { getCaller } from './caller.js';
 import { readDeployments } from './deployments.js';
-import { getPerson } from './context.js';
 import { toConsoleBridge, type ConsoleBridge } from './organizations.js';
 import { makeTenantChanges, type TenantChanges } from './tenant-changes.js';
 
-// What a console route changes in the platform: each change takes the request of the person who
-// asked for it, makes the change as that person and records it in the trace with them as its author,
+// What a console route changes in the platform: each change takes the request of the caller who
+// asked for it, makes the change as that caller and records it in the trace with them as its author,
 // whatever its outcome (docs/decisions.md, 2026-12-20, #290). A route is given these and not the
 // platform's own changes, whose author is a parameter that a route could get wrong
 // (console/README.md).
@@ -82,7 +82,7 @@ export function makeConsoleChanges(deps: ConsoleChangesDeps): ConsoleChanges {
 		...makeAllowlistChanges(bridges),
 		...makeTenantChanges(deps),
 		createBridge: async (request, organization, values) => {
-			const author = makeAuthor(getPerson(request));
+			const author = makeAuthor(getCaller(request));
 			const id = organizationId.safeParse(organization);
 			const checked = creationValuesSchema.safeParse(values);
 			if (!id.success || !checked.success) {
