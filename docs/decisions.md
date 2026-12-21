@@ -2272,3 +2272,17 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: the maintainer, in a session with the agent on 2026-12-21, over a rereading by colleagues after the deployment on the development platform, which the agent had recommended
 - Why: the reviewer agents' comparison with the French, the English and Microsoft's own pages stands in for a native reader, and a correction is one line of one catalogue, which the type check keeps whole across the seven. What it leaves open is a text that reads awkwardly or wrongly to a native speaker, which only a user's report finds.
 - Scope: the five new languages of the pages (#351) and, in the same catalogue, the bridge bot's messages (#352).
+
+## 2026-12-21, [UX] The pages come in seven languages by the browser's weights, French by default, and each page names its language
+
+- Decision: Replaces the decision of 2026-12-20, "The pages a connection URL opens are in French or English as the browser asks, French by default, and say what is left to do in the tenant", for the languages: the connection URL's page, the pages Microsoft's callbacks end on and their failures, the bridge's sign-in pages and their failures, the pages of a file URL, and the platform's answers for a bridge out of reach or a callback that matches no bridge come in German, English, Spanish, French, Italian, Russian and Vietnamese. The language is the browser's preferred one among the seven by the weights of its `Accept-Language`: a regional variant gets its language, a language weighed 0 is not served, `*` names none, and French serves a header that names none of the seven. Each page has `lang` on its document, `Content-Language`, `Vary: Accept-Language` and `Cache-Control: no-store`, so that no cache gives it to a reader of another language, and the platform passes a bridge's page on as the bridge wrote it. A date reads as the language writes it, then UTC. The French and English texts of the connection pages do not change, and the steps, the French default and the page's security headers of that decision stay.
+- Decided by: agent (autonomous run of Lot 9, ticket #351), to be confirmed by the maintainer
+- Why: the tenant admin and the partner who opens a file URL are not Twake users, and the page is all they meet: their browser says their language, and French stays the product's for a browser that says none of the seven. `Vary` and `no-store` keep a shared cache from giving a page in one language to a reader of another, and `lang` lets a screen reader speak it in the right voice.
+- Scope: #351. The bridge bot's messages stay French until #352, and the console keeps its French and English.
+
+## 2026-12-21, [UX] A file URL's page shows one language, the reader's
+
+- Decision: Replaces the decision of 2026-12-12, "A file URL serves 31 days at most, and its pages tell the reader what to do in French and English", for the pages' languages: the page of a URL that serves nothing and the page of a URL whose file the homeserver does not serve show their text in the reader's language among the seven, not in French then in English. The French and English words, and the 31 days, are as that decision gives them.
+- Decided by: agent (autonomous run of Lot 9, ticket #351), to be confirmed by the maintainer
+- Why: a page in two languages reads as a mistake and a screen reader cannot speak both; the reader's browser says which one they want, and the page now names it.
+- Scope: the file URLs' pages (#351).

@@ -1,36 +1,18 @@
 import { createHash } from 'node:crypto';
 import type { FastifyReply } from 'fastify';
 
+import { CATALOGUES } from '../../i18n/catalogue.js';
+import { FORMATS } from '../../i18n/formats.js';
+import type { Language } from '../../i18n/languages.js';
 import { escapeHtml } from '../../infra/html.js';
+import { makeLanguageHeaders } from '../../infra/pages.js';
 import { SIGN_IN_SCOPES } from '../../product/port.js';
 import type { ConnectionFailure, ConnectionRole } from '../schema.js';
-import { TEXTS, type Language } from './texts.js';
 import type { BridgeProgress } from './tenants.js';
 
 // The pages a connection URL opens, and the callbacks of Microsoft end on, which the platform
-// renders: a tenant admin has no Twake account and runs no application. Each is in French or in
-// English, as the browser asks.
-
-// The platform's own language, for a browser that asks for neither: the bridge bot's.
-const DEFAULT_LANGUAGE: Language = 'fr';
-
-const LANGUAGES: readonly Language[] = ['fr', 'en'];
-
-// The language the browser prefers among those the pages have: its Accept-Language header lists
-// language tags, each with a weight (RFC 9110, section 12.5.4).
-export function pickLanguage(acceptLanguage: string | undefined): Language {
-	const asked = (acceptLanguage ?? '').split(',').flatMap((part, position) => {
-		const [tag = '', ...parameters] = part.split(';').map((piece) => piece.trim().toLowerCase());
-		const weight = parameters.find((parameter) => parameter.startsWith('q='));
-		const quality = weight === undefined ? 1 : Number(weight.slice(2));
-		const language = LANGUAGES.find(
-			(candidate) => tag === candidate || tag.startsWith(`${candidate}-`)
-		);
-		return language === undefined || !(quality > 0) ? [] : [{ language, quality, position }];
-	});
-	asked.sort((one, other) => other.quality - one.quality || one.position - other.position);
-	return asked[0]?.language ?? DEFAULT_LANGUAGE;
-}
+// renders: a tenant admin has no Twake account and runs no application. Each is in the language
+// the browser prefers among the seven.
 
 const FAILURE_STATUS: Readonly<Record<ConnectionFailure, number>> = {
 	unknown: 404,
@@ -87,7 +69,7 @@ export interface ConnectPageView {
 }
 
 export function renderConnectPage(language: Language, view: ConnectPageView): RenderedPage {
-	const text = TEXTS[language];
+	const text = CATALOGUES[language].connection;
 	const permissions = SIGN_IN_SCOPES.map(
 		(scope) => `<li><code>${escapeHtml(scope)}</code> ${escapeHtml(text.permissions[scope])}</li>`
 	);
@@ -105,7 +87,7 @@ export function renderConnectPage(language: Language, view: ConnectPageView): Re
 			`<h2>${escapeHtml(text.nextTitle)}</h2>`,
 			`<ol>${next.join('')}</ol>`,
 			`<p><a class="continue" href="${escapeHtml(view.continuePath)}">${escapeHtml(text.continueLabel)}</a></p>`,
-			`<p class="note">${escapeHtml(text.validity(formatDate(language, view.expiresAt)))}</p>`
+			`<p class="note">${escapeHtml(text.validity(view.expiresAt, FORMATS[language]))}</p>`
 		])
 	};
 }
@@ -120,7 +102,7 @@ export interface ConnectedPageView {
 }
 
 export function renderConnectedPage(language: Language, view: ConnectedPageView): RenderedPage {
-	const text = TEXTS[language];
+	const text = CATALOGUES[language].connection;
 	const steps =
 		view.role === 'home'
 			? [text.requireAssignmentStep, text.assignStep]
@@ -141,7 +123,7 @@ export function renderConnectedPage(language: Language, view: ConnectedPageView)
 }
 
 export function renderFailurePage(language: Language, failure: ConnectionFailure): RenderedPage {
-	const { title, message } = TEXTS[language].failures[failure];
+	const { title, message } = CATALOGUES[language].connection.failures[failure];
 	return {
 		status: FAILURE_STATUS[failure],
 		language,
@@ -163,23 +145,12 @@ export async function sendRenderedPage(
 			'cache-control': 'no-store',
 			'referrer-policy': 'no-referrer',
 			'content-security-policy': CONTENT_SECURITY_POLICY,
-			'content-language': page.language,
 			'x-content-type-options': 'nosniff',
 			'x-frame-options': 'DENY',
-			vary: 'accept-language'
+			...makeLanguageHeaders(page.language)
 		})
 		.type('text/html; charset=utf-8')
 		.send(page.html);
-}
-
-// In UTC, as every time of the platform: the tenant admin may be anywhere.
-function formatDate(language: Language, date: Date): string {
-	const formatted = new Intl.DateTimeFormat(language, {
-		dateStyle: 'long',
-		timeStyle: 'short',
-		timeZone: 'UTC'
-	}).format(date);
-	return `${formatted} UTC`;
 }
 
 function renderDocument(language: Language, title: string, body: readonly string[]): string {

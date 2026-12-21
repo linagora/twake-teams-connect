@@ -60,8 +60,12 @@ export async function submitSignIn(
 	return visit(makeSubmissionUrl(form, { login: email }));
 }
 
-export async function completeSignIn(stack: LinkingBridge, callback: URL): Promise<Page> {
-	const page = await visit(callback);
+export async function completeSignIn(
+	stack: LinkingBridge,
+	callback: URL,
+	headers: Readonly<Record<string, string>> = {}
+): Promise<Page> {
+	const page = await visit(callback, headers);
 	await hideIssuedTokens(stack);
 	return page;
 }
