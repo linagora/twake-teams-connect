@@ -81,14 +81,16 @@ for (const locale of LOCALES) {
 				organizations.deployment.suspended
 			);
 			// A bridge that waits for its home tenant has nothing to create, and says what it waits for:
-			// it has no process, so that it has exited no time in a row and tells no count of links.
+			// it has no process, so that it has exited no time in a row, and no link, which the page says
+			// and does not leave unknown.
 			await expect(findOrganizationBridge(page, waiting.id)).toContainText(
 				organizations.bridge.waiting
 			);
 			await expect(findCreateBridgeButton(page, waiting.id)).toHaveCount(0);
 			await expect(findOrganizationExits(page, waiting.id)).toHaveText('0');
-			await expect(findOrganizationLinks(page, waiting.id)).toHaveText(organizations.unknown);
+			await expect(findOrganizationLinks(page, waiting.id)).toHaveText(organizations.noLink);
 			await expect(findOrganizationExits(page, deployed.id)).toHaveText('');
+			await expect(findOrganizationLinks(page, deployed.id)).toHaveText('');
 			// A creation that stopped at a step shows the step, and can be asked again.
 			await expect(findOrganizationDeployment(page, broken.id)).toContainText(
 				organizations.deployment.failed
@@ -99,6 +101,8 @@ for (const locale of LOCALES) {
 			await expect(findOrganizationBridge(page, broken.id)).toContainText(
 				organizations.bridge.failedAtRegistration
 			);
+			// It never started either, so that it holds no link.
+			await expect(findOrganizationLinks(page, broken.id)).toHaveText(organizations.noLink);
 			expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
 				await page.evaluate(() => window.innerWidth)
 			);
