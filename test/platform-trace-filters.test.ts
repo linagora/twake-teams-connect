@@ -574,6 +574,32 @@ describe("what the Twake dashboard reads of the platform's trace", () => {
 		});
 	});
 
+	describe('the people who acted', () => {
+		it('lists each person once, in lowercase and in order, whatever the application and the capitals they acted with, and tells that the command line acted', async () => {
+			const answer = await callDashboard('/trace/people');
+
+			expect(answer).toMatchObject({
+				status: 200,
+				body: {
+					people: [
+						'adam@acme.example.com',
+						'gus@globex.example.com',
+						'lena@linagora.example.com',
+						'old@linagora.example.com'
+					],
+					commandLine: true
+				}
+			});
+		});
+
+		it('refuses a parameter, since the list has none', async () => {
+			for (const query of ['?limit=1', '?organization=acme', '?person=command-line', '?before=1']) {
+				const answer = await callDashboard(`/trace/people${query}`);
+				expect([query, answer.status, answer.body]).toEqual([query, 400, { error: 'invalid' }]);
+			}
+		});
+	});
+
 	describe('the admin API', () => {
 		it('reads the trace as it always did: an address as it was written, neither the application nor the role, and none of the filters', async () => {
 			const answer = await platform.callApi('GET', '/trace?limit=200');
@@ -610,6 +636,61 @@ describe("what the Twake dashboard reads of the platform's trace", () => {
 					issues: [{ path: expect.any(String) }]
 				});
 			}
+		});
+	});
+});
+
+describe('the people who acted, while the trace grows', () => {
+	let workplace: FakeWorkplace;
+	let platform: RunningPlatform;
+
+	const readPeople = async (): Promise<unknown> => {
+		const answer = await callApplication(platform, '/dashboard/trace/people', {
+			token: DASHBOARD_TOKEN
+		});
+		expect(answer.status).toBe(200);
+		return answer.body;
+	};
+
+	beforeAll(async () => {
+		workplace = await startFakeWorkplace(new Map());
+		platform = await startPlatform(inject('postgresAdminUrl'), workplace, {
+			settings: { PLATFORM_DASHBOARD_TOKEN: DASHBOARD_TOKEN }
+		});
+	}, 300_000);
+
+	afterAll(async () => {
+		const failures = (await platform?.stop()) ?? [];
+		await workplace?.close();
+		expect(failures).toEqual([]);
+	});
+
+	it('lists nobody and not the command line while the trace is empty, then the command line, then each person', async () => {
+		expect(await readPeople()).toEqual({ people: [], commandLine: false });
+
+		await saveTraceRecords(platform.databaseUrl, [
+			{
+				at: daysAgo(2),
+				author: COMMAND_LINE_AUTHOR,
+				organizationId: 'acme',
+				action: 'bridge.create',
+				outcome: 'done'
+			}
+		]);
+		expect(await readPeople()).toEqual({ people: [], commandLine: true });
+
+		await saveTraceRecords(platform.databaseUrl, [
+			{
+				at: daysAgo(1),
+				author: LENA_AT_DASHBOARD,
+				organizationId: 'acme',
+				action: 'tenants.set',
+				outcome: 'done'
+			}
+		]);
+		expect(await readPeople()).toEqual({
+			people: ['lena@linagora.example.com'],
+			commandLine: true
 		});
 	});
 });

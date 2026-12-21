@@ -2251,3 +2251,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: agent (autonomous run of Lot 9, ticket #331), to be confirmed by the maintainer
 - Why: the trace is read to see what happened, so that a filter that is mistyped must not widen the answer to the records it was meant to leave out: it is refused, as the admin API refuses a mistyped `organization`. An instant with no offset names a different instant to each reader's time zone, and the screens that offer days in their reader's zone send instants. The period's end is out of it so that two consecutive days leave no record in both and none between. A period that ends before it starts is a state a screen's two dates reach while someone types, and it holds nothing, as a filter by a person who never acted does. The admin API's and the console's answers are the command line's, and only the dashboard has the filters.
 - Scope: `GET /dashboard/trace` (#331).
+
+## 2026-12-21, [Architecture] The Twake dashboard's list of the people who acted takes no parameter
+
+- Decision: `GET /dashboard/trace/people` lists the addresses of the people who made a change of the whole trace, each once, in lowercase and in the order of their characters, and tells with `commandLine` whether the command line made one. It takes no parameter: one that is given is refused with `400` and `{ "error": "invalid" }`, as the trace refuses a parameter it does not know.
+- Decided by: agent (autonomous run of Lot 9, ticket #331), to be confirmed by the maintainer
+- Why: the contract gives the route neither a parameter nor a refusal. A screen that passed `organization` to it would believe the list narrowed to that organization and would offer people who never acted there, where a refusal tells it at once that the list is the whole trace's. The order is the one of the characters (the code units of each address) and not the database's, which depends on its collation, so that two screens that offer the list put each person in the same place, and a person who acted with capitals in their address is not listed twice.
+- Scope: `GET /dashboard/trace/people` (#331).

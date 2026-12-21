@@ -26,7 +26,11 @@ import {
 	type JoinedOrganization
 } from './organizations.js';
 import { readOrganizationTenants, type OrganizationTenantsRead } from './tenants.js';
-import { makeTraceReads, type DashboardTraceRead } from './trace-reads.js';
+import {
+	makeTraceReads,
+	type DashboardTracePeopleRead,
+	type DashboardTraceRead
+} from './trace-reads.js';
 
 // A read that depends on a system outside the platform says so in its result, which a route answers.
 export type OrganizationsRead<Organization extends { readonly id: string } = ConsoleOrganization> =
@@ -85,6 +89,8 @@ export interface ConsoleReads {
 	readOrganizationTenants(organizationId: string): Promise<OrganizationTenantsRead>;
 	// The trace as the Twake dashboard reads it: every record in full, and the filters that narrow it.
 	readDashboardTrace(query: unknown): Promise<DashboardTraceRead>;
+	// The people who made a change of the trace, for the Twake dashboard's filter by person.
+	readDashboardTracePeople(query: unknown): Promise<DashboardTracePeopleRead>;
 }
 
 export interface ConsoleReadsDeps {

@@ -49,6 +49,13 @@ export function parseDashboardTraceQuery(raw: unknown): DashboardTraceQueryParsi
 	};
 }
 
+// The list of the people who acted has no parameter.
+const dashboardTracePeopleQuerySchema = z.strictObject({});
+
+export function isDashboardTracePeopleQuery(raw: unknown): boolean {
+	return dashboardTracePeopleQuerySchema.safeParse(raw).success;
+}
+
 function makePersonFilter(person: string): TracePersonFilter {
 	return person === COMMAND_LINE_PERSON
 		? { kind: 'command-line' }
