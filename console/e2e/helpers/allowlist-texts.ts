@@ -33,7 +33,11 @@ export interface AllowlistTexts {
 		readonly title: string;
 		readonly label: string;
 		readonly submit: string;
+		// Under the field: how many characters a search takes, and that it starts as the text is typed.
+		readonly hint: string;
 		readonly problem: string;
+		// The status while the directory is searched.
+		readonly progress: string;
 		readonly results: (count: number) => string;
 		readonly none: string;
 		readonly more: string;
@@ -134,7 +138,9 @@ export const ALLOWLIST_TEXTS: Readonly<Record<Locale, AllowlistTexts>> = {
 			title: 'Add a person',
 			label: 'Name or address',
 			submit: 'Search',
+			hint: 'At least two characters. The search starts as you type.',
 			problem: 'Enter at least two characters.',
+			progress: 'Searching the directory…',
 			results: (count) => `Results: ${String(count)}`,
 			none: 'No one in the directory matches this search.',
 			more: 'Show more people',
@@ -232,7 +238,9 @@ export const ALLOWLIST_TEXTS: Readonly<Record<Locale, AllowlistTexts>> = {
 			title: 'Ajouter une personne',
 			label: 'Nom ou adresse',
 			submit: 'Rechercher',
+			hint: 'Au moins deux caractères. La recherche démarre pendant la saisie.',
 			problem: 'Saisissez au moins deux caractères.',
+			progress: 'Recherche dans l’annuaire…',
 			results: (count) => `Résultats : ${String(count)}`,
 			none: 'Personne dans l’annuaire ne correspond à cette recherche.',
 			more: 'Afficher plus de personnes',

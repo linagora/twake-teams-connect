@@ -143,9 +143,9 @@ for (const locale of LOCALES) {
 			await expect(findSearchError(page)).toHaveText(texts.search.problem);
 			await expectNoA11yViolations(page);
 
-			// Ten people of twelve, then the twelve.
+			// Typed instead, the text is searched by itself: ten people of twelve, then the twelve.
 			await findSearchInput(page).fill(family.search);
-			await findSearchSubmit(page).click();
+			await expect(findSearchError(page)).toHaveCount(0);
 			await expect(findSearchResults(page)).toHaveCount(10);
 			await expect(findSearchStatus(page)).toHaveText(texts.search.results(10));
 			await expect(findSearchMore(page)).toHaveText(texts.search.more);
@@ -183,7 +183,6 @@ for (const locale of LOCALES) {
 			await openAllowlist(page, stack, stack.persons.allowlistAdmin);
 			await findAllowlistAdd(page).click();
 			await findSearchInput(page).fill(person.mail);
-			await findSearchSubmit(page).click();
 			await expect(findSearchPick(page, person.matrixUserId)).toHaveText(texts.search.pick);
 
 			await findSearchPick(page, person.matrixUserId).click();
@@ -367,7 +366,6 @@ for (const locale of LOCALES) {
 				// Added with what the directory gives, and what the bridge restarted with, and when.
 				await findAllowlistAdd(page).click();
 				await findSearchInput(page).fill(person.name);
-				await findSearchSubmit(page).click();
 				await expect(findSearchResults(page)).toHaveCount(1);
 				await findSearchPick(page, person.matrixUserId).click();
 				await findEntrySubmit(page).click();
