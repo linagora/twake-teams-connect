@@ -1,0 +1,154 @@
+{
+  "status": 200,
+  "body": {
+    "records": [
+      {
+        "id": 61,
+        "at": "2026-12-18T16:45:00.000Z",
+        "author": {
+          "address": "lena@linagora.example.com",
+          "application": "dashboard",
+          "role": "platform-admin"
+        },
+        "organizationId": "initech",
+        "action": "bridge.create",
+        "targets": [
+          {
+            "kind": "bridge",
+            "id": "f08b4d6a2c13",
+            "change": null
+          }
+        ],
+        "outcome": "failed",
+        "step": "registrations",
+        "reason": "The control plane answered 503 to the update of initech"
+      },
+      {
+        "id": 60,
+        "at": "2026-12-18T10:20:00.000Z",
+        "author": {
+          "address": "adam@acme.example.com",
+          "application": "twake-pro",
+          "role": "organization-admin"
+        },
+        "organizationId": "acme",
+        "action": "allowlist.set",
+        "targets": [
+          {
+            "kind": "bridge",
+            "id": "5d2f8a1c9e47",
+            "change": null
+          },
+          {
+            "kind": "matrix-user",
+            "id": "@mia:acme.example.com",
+            "change": "added"
+          }
+        ],
+        "outcome": "done",
+        "step": null,
+        "reason": null
+      },
+      {
+        "id": 59,
+        "at": "2026-12-18T10:18:00.000Z",
+        "author": {
+          "address": "adam@acme.example.com",
+          "application": "twake-pro",
+          "role": "organization-admin"
+        },
+        "organizationId": "acme",
+        "action": "allowlist.set",
+        "targets": [
+          {
+            "kind": "bridge",
+            "id": "5d2f8a1c9e47",
+            "change": null
+          }
+        ],
+        "outcome": "invalid",
+        "step": null,
+        "reason": null
+      },
+      {
+        "id": 58,
+        "at": "2026-12-17T15:02:00.000Z",
+        "author": {
+          "address": "adam@acme.example.com",
+          "application": "twake-pro",
+          "role": "organization-admin"
+        },
+        "organizationId": "acme",
+        "action": "connection.use",
+        "targets": [
+          {
+            "kind": "bridge",
+            "id": "5d2f8a1c9e47",
+            "change": null
+          },
+          {
+            "kind": "tenant",
+            "id": "b83d5e07-92c1-4f6a-8a3e-5d7c1e9f0a42",
+            "change": "added"
+          },
+          {
+            "kind": "connection",
+            "id": "0b5c7e92-3d14-4a68-b9f1-6e8a2c4d7f03",
+            "change": "removed"
+          }
+        ],
+        "outcome": "done",
+        "step": null,
+        "reason": null
+      },
+      {
+        "id": 57,
+        "at": "2026-12-17T14:30:00.000Z",
+        "author": {
+          "address": "lena@linagora.example.com",
+          "application": "console",
+          "role": "platform-admin"
+        },
+        "organizationId": "acme",
+        "action": "tenants.set",
+        "targets": [
+          {
+            "kind": "bridge",
+            "id": "5d2f8a1c9e47",
+            "change": null
+          },
+          {
+            "kind": "tenant",
+            "id": "6f2a1c64-0b5e-4a7d-9d41-1f3c8e5a7b20",
+            "change": "changed"
+          }
+        ],
+        "outcome": "done",
+        "step": null,
+        "reason": null
+      },
+      {
+        "id": 56,
+        "at": "2026-12-14T09:30:00.000Z",
+        "author": {
+          "address": null,
+          "application": "command-line",
+          "role": null
+        },
+        "organizationId": "acme",
+        "action": "bridge.create",
+        "targets": [
+          {
+            "kind": "bridge",
+            "id": "5d2f8a1c9e47",
+            "change": "added"
+          }
+        ],
+        "outcome": "done",
+        "step": null,
+        "reason": null
+      }
+    ],
+    "next": 56
+  }
+}
