@@ -100,13 +100,14 @@ describe("the platform's tokens for Twake Pro and the Twake dashboard", () => {
 	])(
 		'stops at startup on $refused',
 		async ({ key, settings, problem }) => {
-			const failure = await startPlatform(inject('postgresAdminUrl'), workplace, { settings }).then(
-				async (started) => {
-					await started.stop();
-					return null;
-				},
-				(error: unknown) => error
-			);
+			let started: RunningPlatform | null = null;
+			let failure: unknown = null;
+			try {
+				started = await startPlatform(inject('postgresAdminUrl'), workplace, { settings });
+			} catch (error: unknown) {
+				failure = error;
+			}
+			await started?.stop();
 
 			expect(failure).toBeInstanceOf(Error);
 			const message = (failure as Error).message;

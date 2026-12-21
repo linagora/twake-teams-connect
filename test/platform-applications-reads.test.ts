@@ -66,24 +66,23 @@ const SAMPLE_INSTANTS = {
 const CONSENT_REFUSED_AT = new Date('2026-12-15T10:12:00.000Z');
 const BROKEN_AT = new Date('2026-12-18T16:45:00.000Z');
 
-const user = (
+function makeUser(
 	uid: string,
 	displayName: string,
 	role: FakeUser['role'],
 	options: { readonly disabled?: boolean; readonly domain?: string } = {}
-): FakeUser => ({
-	uid,
-	displayName,
-	mail: `${uid}@${options.domain ?? 'acme.example.com'}`,
-	role,
-	...(options.disabled === true ? { disabled: true } : {})
-});
-const organization = (id: string, name: string, owner: FakeUser): FakeOrganization => ({
-	id,
-	name,
-	domain: `${id}.example.com`,
-	users: [owner]
-});
+): FakeUser {
+	return {
+		uid,
+		displayName,
+		mail: `${uid}@${options.domain ?? 'acme.example.com'}`,
+		role,
+		...(options.disabled === true ? { disabled: true } : {})
+	};
+}
+function makeOrganization(id: string, name: string, owner: FakeUser): FakeOrganization {
+	return { id, name, domain: `${id}.example.com`, users: [owner] };
+}
 
 // Each organization has an owner of its own, who is the person Twake Pro names for it.
 const OWNERS = {
@@ -93,39 +92,48 @@ const OWNERS = {
 	initech: 'ian@initech.example.com',
 	umbrella: 'uma@umbrella.example.com'
 } as const;
+// An organization for each kind of bridge that the two applications read, and what its sample is
+// called: the Twake dashboard reads one more, whose bridge the control plane no longer deploys.
+const ORGANIZATIONS = [
+	{ organization: 'acme', sample: 'running' },
+	{ organization: 'globex', sample: 'waiting' },
+	{ organization: 'initech', sample: 'failed' },
+	{ organization: 'hooli', sample: 'deleting' },
+	{ organization: 'umbrella', sample: 'without-bridge' }
+] as const;
 const DIRECTORY: readonly FakeOrganization[] = [
 	{
 		id: 'acme',
 		name: 'Acme Industries',
 		domain: 'acme.example.com',
 		users: [
-			user('adam', 'Adam Admin', 'admin'),
-			user('dana', 'Dana Disabled', 'member', { disabled: true }),
-			user('mia', 'Mia Member', 'member'),
-			user('moe', 'Moe Moderator', 'moderator'),
-			user('olga', 'Olga Owner', 'owner'),
-			user('rob', 'Rob Brown', 'member')
+			makeUser('adam', 'Adam Admin', 'admin'),
+			makeUser('dana', 'Dana Disabled', 'member', { disabled: true }),
+			makeUser('mia', 'Mia Member', 'member'),
+			makeUser('moe', 'Moe Moderator', 'moderator'),
+			makeUser('olga', 'Olga Owner', 'owner'),
+			makeUser('rob', 'Rob Brown', 'member')
 		]
 	},
-	organization(
+	makeOrganization(
 		'globex',
 		'Globex Corporation',
-		user('gus', 'Gus Owner', 'owner', { domain: 'globex.example.com' })
+		makeUser('gus', 'Gus Owner', 'owner', { domain: 'globex.example.com' })
 	),
-	organization(
+	makeOrganization(
 		'hooli',
 		'Hooli',
-		user('harriet', 'Harriet Owner', 'owner', { domain: 'hooli.example.com' })
+		makeUser('harriet', 'Harriet Owner', 'owner', { domain: 'hooli.example.com' })
 	),
-	organization(
+	makeOrganization(
 		'initech',
 		'Initech',
-		user('ian', 'Ian Owner', 'owner', { domain: 'initech.example.com' })
+		makeUser('ian', 'Ian Owner', 'owner', { domain: 'initech.example.com' })
 	),
-	organization(
+	makeOrganization(
 		'umbrella',
 		'Umbrella Corporation',
-		user('uma', 'Uma Owner', 'owner', { domain: 'umbrella.example.com' })
+		makeUser('uma', 'Uma Owner', 'owner', { domain: 'umbrella.example.com' })
 	)
 ];
 
@@ -336,18 +344,14 @@ describe('what Twake Pro and the Twake dashboard read of the platform', () => {
 			expect(answer.headers.get('cache-control')).toBe('no-store');
 		});
 
-		it.each([
-			{ organization: 'acme', sample: 'running' },
-			{ organization: 'globex', sample: 'waiting' },
-			{ organization: 'initech', sample: 'failed' },
-			{ organization: 'hooli', sample: 'deleting' },
-			{ organization: 'umbrella', sample: 'without-bridge' },
-			{ organization: 'soylent', sample: 'not-deployed' }
-		])('reads $organization, whose bridge is $sample', async ({ organization, sample }) => {
-			const answer = await callDashboard(`/organizations/${organization}`);
+		it.each([...ORGANIZATIONS, { organization: 'soylent', sample: 'not-deployed' }])(
+			'reads $organization, whose bridge is $sample',
+			async ({ organization, sample }) => {
+				const answer = await callDashboard(`/organizations/${organization}`);
 
-			await expectSample(`dashboard-organization-${sample}`, answer, masks);
-		});
+				await expectSample(`dashboard-organization-${sample}`, answer, masks);
+			}
+		);
 
 		it('refuses an organization that nobody knows, and an id that cannot be one', async () => {
 			for (const id of ['nowhere', '-nowhere', 'now%20here']) {
@@ -381,36 +385,21 @@ describe('what Twake Pro and the Twake dashboard read of the platform', () => {
 	});
 
 	describe('Twake Pro', () => {
-		it.each([
-			{ organization: 'acme', sample: 'running' },
-			{ organization: 'globex', sample: 'waiting' },
-			{ organization: 'initech', sample: 'failed' },
-			{ organization: 'hooli', sample: 'deleting' },
-			{ organization: 'umbrella', sample: 'without-bridge' }
-		])(
+		it.each(ORGANIZATIONS)(
 			'reads the organization $organization, whose bridge is $sample, for the person the directory lists as its owner',
 			async ({ organization, sample }) => {
-				const answer = await callTwakePro(
-					OWNERS[organization as keyof typeof OWNERS],
-					`/organizations/${organization}`
-				);
+				const answer = await callTwakePro(OWNERS[organization], `/organizations/${organization}`);
 
 				await expectSample(`twake-pro-organization-${sample}`, answer, masks);
 				expect(answer.headers.get('cache-control')).toBe('no-store');
 			}
 		);
 
-		it.each([
-			{ organization: 'acme', sample: 'running' },
-			{ organization: 'globex', sample: 'waiting' },
-			{ organization: 'initech', sample: 'failed' },
-			{ organization: 'hooli', sample: 'deleting' },
-			{ organization: 'umbrella', sample: 'without-bridge' }
-		])(
+		it.each(ORGANIZATIONS)(
 			'reads the tenants of $organization, whose bridge is $sample, with its connection URLs not used yet',
 			async ({ organization, sample }) => {
 				const answer = await callTwakePro(
-					OWNERS[organization as keyof typeof OWNERS],
+					OWNERS[organization],
 					`/organizations/${organization}/tenants`
 				);
 
