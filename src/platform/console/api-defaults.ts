@@ -2,12 +2,13 @@ import type { FastifyError, FastifyInstance } from 'fastify';
 
 import { reportError } from '../../infra/errors.js';
 import type { Logger } from '../../infra/logger.js';
+import type { Application } from './caller.js';
 
 // What every API of the platform for people answers by default, whichever application it is of:
 // nothing it answers is kept, framed or run, a body Fastify cannot read is a bad request, any other
 // failure reports itself and its answer names no message, and a path that is no route is told so.
 // `name` is the application, in the log line that reports a failure.
-export function registerApiDefaults(api: FastifyInstance, logger: Logger, name: string): void {
+export function registerApiDefaults(api: FastifyInstance, logger: Logger, name: Application): void {
 	api.addHook('onSend', async (_request, reply) => {
 		void reply.headers({
 			'cache-control': 'no-store',

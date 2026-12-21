@@ -1,11 +1,12 @@
 import type { FastifyInstance } from 'fastify';
 
 import type { ApplicationTokens } from '../config.js';
-import { registerApplication, type ApplicationDeps } from './application.js';
+import type { ApiDeps } from '../console/context.js';
+import { registerApplication } from './application.js';
 import { makeDashboard } from './dashboard.js';
 import { makeTwakePro } from './twake-pro.js';
 
-export interface ApplicationsDeps extends ApplicationDeps {
+export interface ApplicationsDeps extends ApiDeps {
 	readonly tokens: ApplicationTokens;
 }
 

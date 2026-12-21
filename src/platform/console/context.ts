@@ -41,11 +41,12 @@ export interface ApiContext {
 	readonly fetchAccess: FetchAccess;
 }
 
+// What every application's API is made from, whichever it is: the platform's own state and the
+// directory, which its routes are given through the context.
+export type ApiDeps = Pick<ApiContext, 'logger' | 'platform' | 'workplaceDirectory'>;
+
 // What the console's API is made from: its own session, beside what every route is given.
-export interface ConsoleApiDeps extends Pick<
-	ApiContext,
-	'logger' | 'platform' | 'workplaceDirectory'
-> {
+export interface ConsoleApiDeps extends ApiDeps {
 	readonly config: ConsoleConfig;
 	readonly sso: SsoClient;
 	readonly authenticate: Authenticate;
