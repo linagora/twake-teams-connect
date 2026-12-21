@@ -2167,3 +2167,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: agent (session, ticket #248), opened for review with the maintainer's go on 2026-12-21, once they had its text; the empty list follows from the maintainer having no staging account yet
 - Why: a release that differs from the development platform's by its names only is the one the runs already covered. An address that no account holds could be taken by another person's account, which would then be a platform admin. With one key for ldap-rest's entry and for the platform, a change of the secret cannot leave the two apart, at the price of an ldap-rest release that does not render until the key exists.
 - Scope: the staging deployment, #248.
+
+## 2026-12-21, [Product] Twake Pro keeps a Twake Chat that has a bridge, as the Twake dashboard does
+
+- Decision: while an organization has a bridge, Twake Pro refuses to turn off the organization's last chat application, which deletes its Twake Chat, and refuses the deletion of the organization by its owner. It says that Microsoft Teams has to be removed first, with a link to the Contact page; LINAGORA then deletes the bridge. The Twake dashboard's refusal, decided the same day, covers both of its ways to delete a Twake Chat: the deletion itself, and the removal of the organization's last chat application. Both applications refuse too when the platform does not answer.
+- Decided by: the maintainer, in a session with the agent on 2026-12-21, as the agent recommended, over letting Twake Pro delete the Twake Chat and having the platform end the links of a bridge whose Twake Chat is gone, and over leaving the case open for the pilot
+- Why: in both applications, turning off the last chat application deletes the chat server (read 2026-12-21), which spec #326 did not see: it has the rule for the dashboard's deletion alone. The bridge would stay, its links would go on being billed, and its internal users would be told nothing.
+- Scope: Twake Pro (#340) and the Twake dashboard (#344).
