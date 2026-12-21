@@ -1,38 +1,35 @@
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { hideIssuedTokens, requestSignInUrls, waitForBotMessage } from './harness/linking.js';
-import { findLogLines } from './harness/log-lines.js';
+import { hideIssuedTokens, requestSignInUrls } from './harness/linking.js';
 import { parseLogLines } from './harness/log-guard.js';
-import { fetchMetric } from './harness/metrics.js';
+import { findLogLines } from './harness/log-lines.js';
 import { TestMatrixUser } from './harness/matrix-user.js';
+import { fetchMetric } from './harness/metrics.js';
 import {
 	addTeamsUser,
 	joinPortalRoom,
 	linkGuestWithSubscription,
 	startChat,
+	waitForGhosts,
 	waitForLeave,
-	waitForNotices,
 	type JoinedRoom
 } from './harness/portal-rooms.js';
 import { fetchLinkId } from './harness/postgres.js';
+import {
+	BRIDGE_REMOVED_TEXT,
+	expectPortalRoomClosed,
+	expectToldItsBridgeIsRemoved
+} from './harness/removal-notices.js';
 import { getHomeserverProxy, useStack, type Stack } from './harness/stack.js';
 import {
 	linkPartnerGuest,
 	waitForSubscription,
 	type LinkedGuest
 } from './harness/subscriptions.js';
-import { waitForValue, waitUntil } from './harness/wait.js';
+import { waitUntil } from './harness/wait.js';
 
-// What the bridge bot tells an internal user in their direct chat once their bridge is removed.
-const BRIDGE_REMOVED_TEXT =
-	'La passerelle entre Twake Chat et Microsoft Teams est supprimée : plus aucune liaison avec Teams n’est possible, et la passerelle n’agit plus dans Teams en votre nom. Vos salons reliés à des discussions Teams restent ici avec leur historique, mais ce qui s’y écrit n’arrive plus dans Teams. Je quitte cette discussion : je ne répondrai plus à vos commandes.';
-const BRIDGE_REMOVED_NOTICE =
-	/^La passerelle entre Twake Chat et Microsoft Teams est supprimée : plus aucune liaison avec Teams n’est possible/;
-// What it tells them once the allowlist no longer allows a link.
+// What the bridge bot tells an internal user once the allowlist no longer allows a link.
 const LINKS_ENDED_NOTICE = /^La liste d’autorisation de la passerelle ne permet plus/;
-// What it says in each portal room, the last thing it says there.
-const ROOM_UNBRIDGED_NOTICE =
-	'La passerelle entre Twake Chat et Microsoft Teams est supprimée : ce salon n’est plus relié à sa discussion Teams. Ce qui s’y écrit n’arrive plus dans Teams, et les messages de Teams n’y arrivent plus. Le salon et son historique restent ici ; les personnes de Teams et le bot de la passerelle le quittent.';
 
 // A portal room of a linked internal user, with the ghosts of the Teams users in it.
 interface PortalRoom {
@@ -57,17 +54,11 @@ describe('a bridge that starts as being removed', () => {
 		expect(await stack().stopBridge()).toBe(0);
 		await stack().startBridgeAgain({ BEING_REMOVED: 'true' });
 
-		await waitForBotMessage(stack(), rose.user, rose.roomId, BRIDGE_REMOVED_NOTICE);
-		await waitUntil(
-			async () =>
-				(await rose.user.matrix.fetchMembership(rose.roomId, stack().botUserId)) === 'leave',
-			'the bridge bot out of the direct chat'
-		);
+		await expectToldItsBridgeIsRemoved(stack(), rose.user, rose.roomId);
 		expect(await fetchLinkId(stack().databaseUrl, rose.teamsUserId)).toBeNull();
 		expect(await stack().simulator.listSubscriptions()).toEqual([]);
 		const said = await rose.user.matrix.fetchMessages(rose.roomId, stack().botUserId);
 		expect(said.filter(({ body }) => LINKS_ENDED_NOTICE.test(body ?? ''))).toEqual([]);
-		expect(said.filter(({ body }) => BRIDGE_REMOVED_NOTICE.test(body ?? ''))).toHaveLength(1);
 	});
 });
 
@@ -102,11 +93,7 @@ describe('a bridge that starts as being removed, with rooms in Twake Chat', () =
 		await stack().startBridgeAgain({ BEING_REMOVED: 'true' });
 
 		for (const { guest, room, ghostIds } of portalRooms) {
-			const notices = await waitForNotices(stack(), guest, room);
-			expect(notices.map(({ body }) => body)).toEqual([ROOM_UNBRIDGED_NOTICE]);
-			for (const userId of [stack().botUserId, ...ghostIds]) {
-				await waitForLeave(guest.user.matrix, room.roomId, userId);
-			}
+			await expectPortalRoomClosed(stack(), guest, room, ghostIds);
 			expect(await guest.user.matrix.fetchMembership(room.roomId, guest.user.matrix.userId)).toBe(
 				'join'
 			);
@@ -121,10 +108,7 @@ describe('a bridge that starts as being removed, with rooms in Twake Chat', () =
 			{ user: marc.user, roomId: marc.roomId },
 			{ user: nina, roomId: ninaChatId }
 		]) {
-			await waitForBotMessage(stack(), user, roomId, BRIDGE_REMOVED_NOTICE);
-			await waitForLeave(user.matrix, roomId, stack().botUserId);
-			const said = await user.matrix.fetchMessages(roomId, stack().botUserId);
-			expect(said.filter(({ body }) => BRIDGE_REMOVED_NOTICE.test(body ?? ''))).toHaveLength(1);
+			await expectToldItsBridgeIsRemoved(stack(), user, roomId);
 		}
 	});
 });
@@ -148,14 +132,9 @@ describe('a bridge that starts as being removed, with a room its bot left before
 		expect(await stack().stopBridge()).toBe(0);
 		await stack().startBridgeAgain({ BEING_REMOVED: 'true' });
 
-		const notices = await waitForNotices(stack(), paul.guest, paul.room);
-		expect(notices.map(({ body }) => body)).toEqual([ROOM_UNBRIDGED_NOTICE]);
-		for (const userId of [stack().botUserId, ...paul.ghostIds]) {
-			await waitForLeave(paul.guest.user.matrix, paul.room.roomId, userId);
-		}
+		await expectPortalRoomClosed(stack(), paul.guest, paul.room, paul.ghostIds);
 		for (const { guest } of [olga, paul]) {
-			await waitForBotMessage(stack(), guest.user, guest.roomId, BRIDGE_REMOVED_NOTICE);
-			await waitForLeave(guest.user.matrix, guest.roomId, stack().botUserId);
+			await expectToldItsBridgeIsRemoved(stack(), guest.user, guest.roomId);
 		}
 		// The homeserver lets a member who left read the members as they were, so that the ghosts leave.
 		await waitForLeave(olga.guest.user.matrix, olga.room.roomId, olga.room.ghostUserId);
@@ -208,15 +187,8 @@ describe('a bridge that starts as being removed once more, after a start that le
 		await stack().startBridgeAgain({ BEING_REMOVED: 'true' });
 
 		for (const { guest, room, ghostIds } of [quentin, rita]) {
-			for (const userId of [stack().botUserId, ...ghostIds]) {
-				await waitForLeave(guest.user.matrix, room.roomId, userId);
-			}
-			const notices = await guest.user.matrix.fetchNotices(room.roomId, stack().botUserId);
-			expect(notices.map(({ body }) => body)).toEqual([ROOM_UNBRIDGED_NOTICE]);
-			await waitForBotMessage(stack(), guest.user, guest.roomId, BRIDGE_REMOVED_NOTICE);
-			await waitForLeave(guest.user.matrix, guest.roomId, stack().botUserId);
-			const said = await guest.user.matrix.fetchMessages(guest.roomId, stack().botUserId);
-			expect(said.filter(({ body }) => BRIDGE_REMOVED_NOTICE.test(body ?? ''))).toHaveLength(1);
+			await expectPortalRoomClosed(stack(), guest, room, ghostIds);
+			await expectToldItsBridgeIsRemoved(stack(), guest.user, guest.roomId);
 		}
 		// The second start asked the homeserver for what the first left, and for nothing more: it would
 		// otherwise write each notice again to a room whose bot left, and be refused.
@@ -239,21 +211,4 @@ async function openOneOnOne(
 	await running.simulator.postMessage(chat.id, teamsUser.id, '<p>Bonjour</p>');
 	const room = await joinPortalRoom(guest);
 	return { guest, room, ghostIds: [room.ghostUserId] };
-}
-
-// The Teams users' ghosts that joined the room, once there are as many as expected.
-async function waitForGhosts(
-	user: TestMatrixUser,
-	roomId: string,
-	expected: number
-): Promise<string[]> {
-	return waitForValue(
-		async () => {
-			const ghostIds = (await user.fetchMembers(roomId))
-				.filter(({ userId, membership }) => membership === 'join' && userId.startsWith('@teams_'))
-				.map(({ userId }) => userId);
-			return ghostIds.length >= expected ? ghostIds : null;
-		},
-		`${String(expected)} ghosts in the room`
-	);
 }
