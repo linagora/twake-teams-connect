@@ -1,0 +1,69 @@
+import { readdir, readFile } from 'node:fs/promises';
+import { expect } from 'vitest';
+
+// The sample of each answer that Twake Pro and the Twake dashboard read, in the docs: what a screen's
+// own tests take as the platform's answer, and what the platform's suite holds its answers to.
+const SAMPLES = new URL('../../docs/applications-api-samples/', import.meta.url);
+
+export interface Sample {
+	readonly status: number;
+	readonly body: unknown;
+}
+
+export async function readSample(name: string): Promise<Sample> {
+	return JSON.parse(await readFile(new URL(`${name}.json`, SAMPLES), 'utf8')) as Sample;
+}
+
+// The name of every sample the docs hold, in order.
+export async function listSamples(): Promise<string[]> {
+	return (await readdir(SAMPLES))
+		.filter((file) => file.endsWith('.json'))
+		.map((file) => file.slice(0, -'.json'.length))
+		.toSorted();
+}
+
+// What changes in a real answer from one run to the next, which a sample holds as a constant.
+export interface AnswerMasks {
+	// What the run made, by the constant in its place: the bridges' and connections' ids, the
+	// address of a fake of the suite.
+	readonly values?: ReadonlyMap<string, string>;
+	// The instants that the platform makes when it is asked, by the field that holds each: a
+	// connection's `createdAt` is the time it was asked for.
+	readonly instants?: Readonly<Record<string, string>>;
+}
+
+function mask(value: unknown, field: string | null, masks: AnswerMasks): unknown {
+	if (typeof value === 'string') {
+		const constant = masks.values?.get(value);
+		if (constant !== undefined) return constant;
+		const instant = field === null ? undefined : masks.instants?.[field];
+		return instant !== undefined && !Number.isNaN(Date.parse(value)) ? instant : value;
+	}
+	if (Array.isArray(value)) return value.map((each) => mask(each, field, masks));
+	if (typeof value === 'object' && value !== null) {
+		return Object.fromEntries(
+			Object.entries(value).map(([name, each]) => [name, mask(each, name, masks)])
+		);
+	}
+	return value;
+}
+
+const compared = new Set<string>();
+
+// Fails unless the answer is the sample's, once what changes between runs is replaced by the
+// sample's constants.
+export async function expectSample(
+	name: string,
+	answer: { readonly status: number; readonly body: unknown },
+	masks: AnswerMasks = {}
+): Promise<void> {
+	compared.add(name);
+	expect({ status: answer.status, body: mask(answer.body, null, masks) }, name).toEqual(
+		await readSample(name)
+	);
+}
+
+// The samples that `expectSample` compared so far, in order.
+export function listComparedSamples(): string[] {
+	return [...compared].toSorted();
+}

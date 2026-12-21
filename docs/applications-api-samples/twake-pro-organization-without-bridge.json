@@ -1,0 +1,13 @@
+{
+  "status": 200,
+  "body": {
+    "id": "umbrella",
+    "name": "Umbrella Corporation",
+    "domain": "umbrella.example.com",
+    "bridge": null,
+    "tenants": {
+      "home": null,
+      "partners": []
+    }
+  }
+}

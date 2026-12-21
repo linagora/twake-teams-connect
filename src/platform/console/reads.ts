@@ -3,7 +3,7 @@ import { fetchAllowlistLinks, type AllowlistEntryLinks } from '../bridges/allowl
 import type { BridgeRunnerDeps } from '../bridges/creation.js';
 import { computeBridgeState, type BridgeViewState } from '../bridges/states.js';
 import { findOrganizationBridge, listBridges, type BridgeRow } from '../bridges/store.js';
-import { summarizeBridge } from '../bridges/summary.js';
+import { summarizeBridge, type BridgeSummary } from '../bridges/summary.js';
 import { normalizeTenants } from '../bridges/tenants.js';
 import type { ChangeIssue } from '../bridges/tenants-and-allowlist.js';
 import type { OrganizationPatterns } from '../config.js';
@@ -11,12 +11,32 @@ import type { ControlPlaneApi } from '../organizations/control-plane.js';
 import { parseTraceQuery } from '../trace/query.js';
 import { fetchTracePage, type TracePage } from '../trace/store.js';
 import { readDeployments } from './deployments.js';
-import { joinOrganizations, type ConsoleOrganization } from './organizations.js';
+import {
+	joinOrganizations,
+	toConsoleBridge,
+	toConsoleBridgeWithTenants,
+	toJoinedOrganization,
+	type BridgeWithTenants,
+	type ConsoleBridge,
+	type ConsoleBridgeWithTenants,
+	type ConsoleOrganization,
+	type ConsoleOrganizationDetails,
+	type ConsoleOrganizationWithTenants,
+	type JoinedOrganization
+} from './organizations.js';
 import { readOrganizationTenants, type OrganizationTenantsRead } from './tenants.js';
 
 // A read that depends on a system outside the platform says so in its result, which a route answers.
-export type OrganizationsRead =
-	| { readonly kind: 'listed'; readonly organizations: readonly ConsoleOrganization[] }
+export type OrganizationsRead<Organization extends { readonly id: string } = ConsoleOrganization> =
+	| { readonly kind: 'listed'; readonly organizations: readonly Organization[] }
+	| { readonly kind: 'control plane unavailable' };
+
+// One organization as the Twake dashboard reads it, or that the platform knows nothing of it: it is
+// neither deployed nor has a bridge. The bridge of an organization is told whether the control plane
+// answers or not, and an organization without one is not told then.
+export type OrganizationDetailsRead =
+	| { readonly kind: 'read'; readonly organization: ConsoleOrganizationDetails }
+	| { readonly kind: 'not found' }
 	| { readonly kind: 'control plane unavailable' };
 
 // What an organization's own admin is told of its bridge: where it stands, and the tenants it holds.
@@ -45,6 +65,11 @@ export type TraceRead =
 export interface ConsoleReads {
 	// The organizations the chat control plane deploys, joined with the platform's bridges.
 	listOrganizations(): Promise<OrganizationsRead>;
+	// The same, for the Twake dashboard: each bridge with its tenants, and no proposal.
+	listOrganizationsWithTenants(): Promise<OrganizationsRead<ConsoleOrganizationWithTenants>>;
+	// One organization, for the Twake dashboard: the control plane's deployment of it, its bridge with
+	// its tenants, and the values a creation is proposed with.
+	readOrganizationDetails(organizationId: string): Promise<OrganizationDetailsRead>;
 	// The bridge of an organization that has one that is not deleted, else null.
 	readOrganizationBridge(organizationId: string): Promise<OrganizationBridgeRead | null>;
 	// The allowlist of the organization's bridge, read from the bridge's own database whether its
@@ -65,31 +90,99 @@ export interface ConsoleReadsDeps {
 }
 
 export function makeConsoleReads(deps: ConsoleReadsDeps): ConsoleReads {
-	const describeBridge = (row: BridgeRow): OrganizationBridgeRead => {
+	const describeTenants = (row: BridgeRow): ConsoleBridgeWithTenants['tenants'] => {
 		const { home, partners } = normalizeTenants(row.tenants);
-		return {
-			serverName: row.serverName,
-			state: computeBridgeState(row.state, deps.bridges.processes.getStatus(row.id)),
-			home: home ?? null,
-			partners,
-			allowlistedUserIds: new Set(
-				allowlistSchema.parse(row.allowlist).map(({ matrixUserId }) => matrixUserId.toLowerCase())
-			)
-		};
+		return { home: home ?? null, partners };
+	};
+	const describeBridge = (row: BridgeRow): OrganizationBridgeRead => ({
+		serverName: row.serverName,
+		state: computeBridgeState(row.state, deps.bridges.processes.getStatus(row.id)),
+		...describeTenants(row),
+		allowlistedUserIds: new Set(
+			allowlistSchema.parse(row.allowlist).map(({ matrixUserId }) => matrixUserId.toLowerCase())
+		)
+	});
+	const summarizeWithTenants = async (row: BridgeRow): Promise<BridgeWithTenants> => ({
+		...(await summarizeBridge(deps.bridges.processes, row)),
+		tenants: describeTenants(row)
+	});
+	// The organizations the control plane deploys joined with the platform's bridges that are not
+	// deleted, each bridge told as `tell` says from what `summarize` reads of its row, or null while
+	// the control plane does not answer.
+	const listJoined = async <
+		Bridge extends BridgeSummary,
+		Told extends Pick<ConsoleBridge, 'serverName'>
+	>(
+		summarize: (row: BridgeRow) => Promise<Bridge>,
+		tell: (bridge: Bridge) => Told
+	): Promise<JoinedOrganization<Told>[] | null> => {
+		const deployments = await readDeployments(deps.controlPlane, deps.bridges.logger);
+		if (deployments === null) return null;
+		const rows = (await listBridges(deps.bridges.database)).filter(
+			({ state }) => state !== 'deleted'
+		);
+		const bridges = await Promise.all(rows.map(summarize));
+		return joinOrganizations(deps.patterns, deployments, bridges, tell);
 	};
 	return {
 		listOrganizations: async () => {
-			const deployments = await readDeployments(deps.controlPlane, deps.bridges.logger);
-			if (deployments === null) return { kind: 'control plane unavailable' };
-			const rows = (await listBridges(deps.bridges.database)).filter(
-				({ state }) => state !== 'deleted'
+			const organizations = await listJoined(
+				(row) => summarizeBridge(deps.bridges.processes, row),
+				toConsoleBridge
 			);
-			const bridges = await Promise.all(
-				rows.map((row) => summarizeBridge(deps.bridges.processes, row))
-			);
+			if (organizations === null) return { kind: 'control plane unavailable' };
+			return { kind: 'listed', organizations };
+		},
+		listOrganizationsWithTenants: async () => {
+			const organizations = await listJoined(summarizeWithTenants, toConsoleBridgeWithTenants);
+			if (organizations === null) return { kind: 'control plane unavailable' };
 			return {
 				kind: 'listed',
-				organizations: joinOrganizations(deps.patterns, deployments, bridges)
+				organizations: organizations.map(
+					({ id, domain, deployment, bridge }): ConsoleOrganizationWithTenants => ({
+						id,
+						domain,
+						deployment,
+						bridge
+					})
+				)
+			};
+		},
+		readOrganizationDetails: async (organizationId) => {
+			const row = await findOrganizationBridge(deps.bridges.database, organizationId);
+			const bridge = row === null ? null : await summarizeWithTenants(row);
+			const deployments = await readDeployments(deps.controlPlane, deps.bridges.logger);
+			// What the control plane says is left out when it does not answer: the bridge is all that is
+			// told, and an organization with none cannot be told to exist.
+			if (deployments === null) {
+				if (bridge === null) return { kind: 'control plane unavailable' };
+				return {
+					kind: 'read',
+					organization: {
+						id: organizationId,
+						domain: null,
+						deployment: null,
+						bridge: toConsoleBridgeWithTenants(bridge),
+						proposal: null,
+						controlPlane: 'unavailable'
+					}
+				};
+			}
+			const deployment =
+				deployments.find(({ organization }) => organization === organizationId) ?? null;
+			if (deployment === null && bridge === null) return { kind: 'not found' };
+			return {
+				kind: 'read',
+				organization: {
+					...toJoinedOrganization(
+						deps.patterns,
+						organizationId,
+						deployment,
+						bridge,
+						toConsoleBridgeWithTenants
+					),
+					controlPlane: 'available'
+				}
 			};
 		},
 		readOrganizationBridge: async (organizationId) => {

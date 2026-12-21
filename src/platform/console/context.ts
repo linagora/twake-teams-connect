@@ -41,11 +41,12 @@ export interface ApiContext {
 	readonly fetchAccess: FetchAccess;
 }
 
+// What every application's API is made from, whichever it is: the platform's own state and the
+// directory, which its routes are given through the context.
+export type ApiDeps = Pick<ApiContext, 'logger' | 'platform' | 'workplaceDirectory'>;
+
 // What the console's API is made from: its own session, beside what every route is given.
-export interface ConsoleApiDeps extends Pick<
-	ApiContext,
-	'logger' | 'platform' | 'workplaceDirectory'
-> {
+export interface ConsoleApiDeps extends ApiDeps {
 	readonly config: ConsoleConfig;
 	readonly sso: SsoClient;
 	readonly authenticate: Authenticate;
@@ -85,10 +86,16 @@ export async function requireAccess(
 	request: FastifyRequest,
 	reply: FastifyReply
 ): Promise<ConsoleAccess | null> {
+	const caller = getCaller(request);
 	try {
-		return await context.fetchAccess(getCaller(request));
+		return await context.fetchAccess(caller);
 	} catch (error: unknown) {
-		reportError(context.logger, error, { requestId: request.id }, 'console directory failed');
+		reportError(
+			context.logger,
+			error,
+			{ requestId: request.id },
+			`${caller.application} directory failed`
+		);
 		await reply.code(503).send({ error: 'unavailable' });
 		return null;
 	}

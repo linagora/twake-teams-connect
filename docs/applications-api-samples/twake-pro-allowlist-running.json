@@ -1,0 +1,126 @@
+{
+  "status": 200,
+  "body": {
+    "bridge": {
+      "state": "running"
+    },
+    "tenants": {
+      "home": {
+        "id": "6f2a1c64-0b5e-4a7d-9d41-1f3c8e5a7b20",
+        "name": "Acme Industries",
+        "emailDomains": [
+          "acme.example.com"
+        ]
+      },
+      "partners": [
+        {
+          "id": "b83d5e07-92c1-4f6a-8a3e-5d7c1e9f0a42",
+          "name": "Stark Partners",
+          "emailDomains": [
+            "stark.example.com"
+          ]
+        }
+      ]
+    },
+    "directory": "available",
+    "entries": [
+      {
+        "matrixUserId": "@adam:acme.example.com",
+        "email": "adam@acme.example.com",
+        "person": {
+          "state": "listed",
+          "displayName": "Adam Admin",
+          "mail": "adam@acme.example.com",
+          "status": "active"
+        },
+        "tenants": [
+          {
+            "id": "6f2a1c64-0b5e-4a7d-9d41-1f3c8e5a7b20",
+            "name": "Acme Industries",
+            "link": {
+              "state": "made"
+            }
+          },
+          {
+            "id": "b83d5e07-92c1-4f6a-8a3e-5d7c1e9f0a42",
+            "name": "Stark Partners",
+            "link": {
+              "state": "not made"
+            }
+          }
+        ]
+      },
+      {
+        "matrixUserId": "@mia:acme.example.com",
+        "email": "mia@stark.example.com",
+        "person": {
+          "state": "listed",
+          "displayName": "Mia Member",
+          "mail": "mia@acme.example.com",
+          "status": "active"
+        },
+        "tenants": [
+          {
+            "id": "b83d5e07-92c1-4f6a-8a3e-5d7c1e9f0a42",
+            "name": "Stark Partners",
+            "link": {
+              "state": "broken",
+              "brokenAt": "2026-12-18T16:45:00.000Z"
+            }
+          }
+        ]
+      },
+      {
+        "matrixUserId": "@dana:acme.example.com",
+        "email": "dana@acme.example.com",
+        "person": {
+          "state": "listed",
+          "displayName": "Dana Disabled",
+          "mail": "dana@acme.example.com",
+          "status": "disabled"
+        },
+        "tenants": [
+          {
+            "id": "6f2a1c64-0b5e-4a7d-9d41-1f3c8e5a7b20",
+            "name": "Acme Industries",
+            "link": {
+              "state": "not made"
+            }
+          }
+        ]
+      },
+      {
+        "matrixUserId": "@leaver:acme.example.com",
+        "email": "leaver@acme.example.com",
+        "person": {
+          "state": "not listed"
+        },
+        "tenants": [
+          {
+            "id": "6f2a1c64-0b5e-4a7d-9d41-1f3c8e5a7b20",
+            "name": "Acme Industries",
+            "link": {
+              "state": "not made"
+            }
+          }
+        ]
+      },
+      {
+        "matrixUserId": "@j:acme.example.com",
+        "email": "j@acme.example.com",
+        "person": {
+          "state": "unknown"
+        },
+        "tenants": [
+          {
+            "id": "6f2a1c64-0b5e-4a7d-9d41-1f3c8e5a7b20",
+            "name": "Acme Industries",
+            "link": {
+              "state": "not made"
+            }
+          }
+        ]
+      }
+    ]
+  }
+}

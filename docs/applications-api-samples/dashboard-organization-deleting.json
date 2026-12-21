@@ -1,0 +1,28 @@
+{
+  "status": 200,
+  "body": {
+    "id": "hooli",
+    "domain": "hooli.example.com",
+    "deployment": {
+      "status": "succeeded",
+      "step": "record-new-version",
+      "suspended": false
+    },
+    "bridge": {
+      "id": "3e7a9c15d048",
+      "serverName": "hooli.example.com",
+      "homeserverUrl": "http://chat-org-hooli-twake-synapse.saas-a.svc:8008",
+      "twakeChatUrl": "https://chat.hooli.example.com",
+      "state": "deleting",
+      "failedStep": null,
+      "exitsInRow": 0,
+      "links": null,
+      "tenants": {
+        "home": null,
+        "partners": []
+      }
+    },
+    "proposal": null,
+    "controlPlane": "available"
+  }
+}

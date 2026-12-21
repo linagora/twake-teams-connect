@@ -8,6 +8,7 @@ import {
 	type DirectoryUsersPage
 } from '../directory/ldap-rest.js';
 import { toDirectoryPersonView, type DirectoryPersonView } from './allowlist-people.js';
+import { getCaller } from './caller.js';
 import type { ApiContext } from './context.js';
 import { getOrganizationScope } from './organization-scope.js';
 
@@ -58,7 +59,7 @@ export function registerOrganizationDirectoryRoutes(
 				context.logger,
 				error,
 				{ requestId: request.id },
-				'console directory search failed'
+				`${getCaller(request).application} directory search failed`
 			);
 			return reply.code(503).send({ error: 'unavailable' });
 		}

@@ -4,17 +4,17 @@ import type { ApiContext } from './context.js';
 import { getOrganizationScope } from './organization-scope.js';
 import type { ConsoleTenantChange } from './tenant-changes.js';
 
-// What the Tenants section reads and changes of an organization: its bridge's state, the tenants it
-// holds, and the connection URLs not used yet. Every answer holds codes the console words in its
-// own languages, never a text of the platform's.
-export function registerOrganizationTenantsRoutes(
+// What the Tenants section reads of an organization: its bridge's state, the tenants it holds, and
+// the connection URLs not used yet. Every answer holds codes that the application words in its own
+// languages, never a text of the platform's.
+export function registerOrganizationTenantsReadRoutes(
 	scope: FastifyInstance,
 	context: ApiContext
 ): void {
-	const { reads, changes } = context.platform;
-
 	scope.get('/tenants', async (request, reply) => {
-		const read = await reads.readOrganizationTenants(getOrganizationScope(request).id);
+		const read = await context.platform.reads.readOrganizationTenants(
+			getOrganizationScope(request).id
+		);
 		return reply.send({
 			bridge: read.bridge,
 			tenants: { home: read.home, partners: read.partners },
@@ -22,6 +22,15 @@ export function registerOrganizationTenantsRoutes(
 			appId: read.appId
 		});
 	});
+}
+
+// What the Tenants section changes: the connection URLs it asks for and revokes, and the tenants it
+// corrects and disconnects.
+export function registerOrganizationTenantsChangeRoutes(
+	scope: FastifyInstance,
+	context: ApiContext
+): void {
+	const { changes } = context.platform;
 
 	// The URL is in this answer alone: the platform keeps a hash of its token.
 	scope.post('/connections', async (request, reply) => {
@@ -103,4 +112,13 @@ export function registerOrganizationTenantsRoutes(
 			)
 		)
 	);
+}
+
+// What the console has of the Tenants section: its reads and its changes.
+export function registerOrganizationTenantsRoutes(
+	scope: FastifyInstance,
+	context: ApiContext
+): void {
+	registerOrganizationTenantsReadRoutes(scope, context);
+	registerOrganizationTenantsChangeRoutes(scope, context);
 }

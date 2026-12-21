@@ -1,0 +1,42 @@
+{
+  "status": 200,
+  "body": {
+    "id": "acme",
+    "domain": "acme.example.com",
+    "deployment": {
+      "status": "succeeded",
+      "step": "record-new-version",
+      "suspended": false
+    },
+    "bridge": {
+      "id": "5d2f8a1c9e47",
+      "serverName": "acme.example.com",
+      "homeserverUrl": "http://chat-org-acme-twake-synapse.saas-a.svc:8008",
+      "twakeChatUrl": "https://chat.acme.example.com",
+      "state": "running",
+      "failedStep": null,
+      "exitsInRow": 0,
+      "links": 2,
+      "tenants": {
+        "home": {
+          "id": "6f2a1c64-0b5e-4a7d-9d41-1f3c8e5a7b20",
+          "name": "Acme Industries",
+          "emailDomains": [
+            "acme.example.com"
+          ]
+        },
+        "partners": [
+          {
+            "id": "b83d5e07-92c1-4f6a-8a3e-5d7c1e9f0a42",
+            "name": "Stark Partners",
+            "emailDomains": [
+              "stark.example.com"
+            ]
+          }
+        ]
+      }
+    },
+    "proposal": null,
+    "controlPlane": "available"
+  }
+}

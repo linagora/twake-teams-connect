@@ -1,0 +1,19 @@
+{
+  "status": 200,
+  "body": {
+    "id": "umbrella",
+    "domain": "umbrella.example.com",
+    "deployment": {
+      "status": "succeeded",
+      "step": "record-new-version",
+      "suspended": false
+    },
+    "bridge": null,
+    "proposal": {
+      "serverName": "umbrella.example.com",
+      "homeserverUrl": "http://chat-org-umbrella-twake-synapse.saas-a.svc:8008",
+      "twakeChatUrl": "https://chat.umbrella.example.com"
+    },
+    "controlPlane": "available"
+  }
+}

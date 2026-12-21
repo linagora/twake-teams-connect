@@ -1,0 +1,148 @@
+{
+  "status": 200,
+  "body": {
+    "organizations": [
+      {
+        "id": "acme",
+        "domain": "acme.example.com",
+        "deployment": {
+          "status": "succeeded",
+          "step": "record-new-version",
+          "suspended": false
+        },
+        "bridge": {
+          "id": "5d2f8a1c9e47",
+          "serverName": "acme.example.com",
+          "homeserverUrl": "http://chat-org-acme-twake-synapse.saas-a.svc:8008",
+          "twakeChatUrl": "https://chat.acme.example.com",
+          "state": "running",
+          "failedStep": null,
+          "exitsInRow": 0,
+          "links": 2,
+          "tenants": {
+            "home": {
+              "id": "6f2a1c64-0b5e-4a7d-9d41-1f3c8e5a7b20",
+              "name": "Acme Industries",
+              "emailDomains": [
+                "acme.example.com"
+              ]
+            },
+            "partners": [
+              {
+                "id": "b83d5e07-92c1-4f6a-8a3e-5d7c1e9f0a42",
+                "name": "Stark Partners",
+                "emailDomains": [
+                  "stark.example.com"
+                ]
+              }
+            ]
+          }
+        }
+      },
+      {
+        "id": "globex",
+        "domain": "globex.example.com",
+        "deployment": {
+          "status": "succeeded",
+          "step": "record-new-version",
+          "suspended": false
+        },
+        "bridge": {
+          "id": "a3c91e07b5d2",
+          "serverName": "globex.example.com",
+          "homeserverUrl": "http://chat-org-globex-twake-synapse.saas-a.svc:8008",
+          "twakeChatUrl": "https://chat.globex.example.com",
+          "state": "waiting for its home tenant",
+          "failedStep": null,
+          "exitsInRow": 0,
+          "links": null,
+          "tenants": {
+            "home": null,
+            "partners": []
+          }
+        }
+      },
+      {
+        "id": "hooli",
+        "domain": "hooli.example.com",
+        "deployment": {
+          "status": "succeeded",
+          "step": "record-new-version",
+          "suspended": false
+        },
+        "bridge": {
+          "id": "3e7a9c15d048",
+          "serverName": "hooli.example.com",
+          "homeserverUrl": "http://chat-org-hooli-twake-synapse.saas-a.svc:8008",
+          "twakeChatUrl": "https://chat.hooli.example.com",
+          "state": "deleting",
+          "failedStep": null,
+          "exitsInRow": 0,
+          "links": null,
+          "tenants": {
+            "home": null,
+            "partners": []
+          }
+        }
+      },
+      {
+        "id": "initech",
+        "domain": "initech.example.com",
+        "deployment": {
+          "status": "failed",
+          "step": "verify-upgrade",
+          "suspended": true
+        },
+        "bridge": {
+          "id": "f08b4d6a2c13",
+          "serverName": "initech.example.com",
+          "homeserverUrl": "http://chat-org-initech-twake-synapse.saas-a.svc:8008",
+          "twakeChatUrl": "https://chat.initech.example.com",
+          "state": "creating",
+          "failedStep": "registrations",
+          "exitsInRow": 0,
+          "links": null,
+          "tenants": {
+            "home": {
+              "id": "2d9c7a41-e3b8-4c05-b6f2-8a1d4e7c9b36",
+              "name": "Initech",
+              "emailDomains": [
+                "initech.example.com"
+              ]
+            },
+            "partners": []
+          }
+        }
+      },
+      {
+        "id": "soylent",
+        "domain": null,
+        "deployment": null,
+        "bridge": {
+          "id": "c4d2e8f1a690",
+          "serverName": "soylent.example.com",
+          "homeserverUrl": "http://chat-org-soylent-twake-synapse.saas-a.svc:8008",
+          "twakeChatUrl": "https://chat.soylent.example.com",
+          "state": "waiting for its home tenant",
+          "failedStep": null,
+          "exitsInRow": 0,
+          "links": null,
+          "tenants": {
+            "home": null,
+            "partners": []
+          }
+        }
+      },
+      {
+        "id": "umbrella",
+        "domain": "umbrella.example.com",
+        "deployment": {
+          "status": "succeeded",
+          "step": "record-new-version",
+          "suspended": false
+        },
+        "bridge": null
+      }
+    ]
+  }
+}

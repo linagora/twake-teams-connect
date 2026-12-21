@@ -1,0 +1,12 @@
+{
+  "status": 200,
+  "body": {
+    "bridge": null,
+    "tenants": {
+      "home": null,
+      "partners": []
+    },
+    "directory": "available",
+    "entries": []
+  }
+}

@@ -148,6 +148,10 @@ const platformSchema = z
 		LOG_LEVEL: setting(z.enum(LOG_LEVELS).default('info')),
 		SHUTDOWN_DEADLINE_MS: setting(z.coerce.number().int().positive().default(30_000)),
 		PLATFORM_ADMIN_TOKEN: setting(secretToken),
+		// The tokens of the Twake dashboard and Twake Pro, which each read the platform under a prefix
+		// of the internal listener (ADR 0012): an application is served only when its token is set.
+		PLATFORM_DASHBOARD_TOKEN: setting(secretToken.optional()),
+		PLATFORM_TWAKE_PRO_TOKEN: setting(secretToken.optional()),
 		// Seals each bridge's tokens and keys in the platform's database.
 		PLATFORM_SECRET_KEY: setting(encryptionKey),
 		// Where browsers and Graph reach the platform: each bridge's public address is under it.
@@ -243,6 +247,21 @@ const platformSchema = z
 		path: ['SSO_ISSUER'],
 		error: 'Required with SSO_PLATFORM_CLIENT_SECRET'
 	})
+	// A token that two callers share could not be replaced or cut for one of them alone.
+	.refine((env) => env.PLATFORM_DASHBOARD_TOKEN !== env.PLATFORM_ADMIN_TOKEN, {
+		path: ['PLATFORM_DASHBOARD_TOKEN'],
+		error: 'Same as PLATFORM_ADMIN_TOKEN'
+	})
+	.refine((env) => env.PLATFORM_TWAKE_PRO_TOKEN !== env.PLATFORM_ADMIN_TOKEN, {
+		path: ['PLATFORM_TWAKE_PRO_TOKEN'],
+		error: 'Same as PLATFORM_ADMIN_TOKEN'
+	})
+	.refine(
+		(env) =>
+			env.PLATFORM_TWAKE_PRO_TOKEN === undefined ||
+			env.PLATFORM_TWAKE_PRO_TOKEN !== env.PLATFORM_DASHBOARD_TOKEN,
+		{ path: ['PLATFORM_TWAKE_PRO_TOKEN'], error: 'Same as PLATFORM_DASHBOARD_TOKEN' }
+	)
 	.refine((env) => env.PUBLIC_PORT !== env.INTERNAL_PORT, {
 		path: ['PUBLIC_PORT'],
 		error: 'Same as INTERNAL_PORT'
@@ -295,6 +314,13 @@ export interface LdapRestConfig {
 	readonly cacheMs: number;
 }
 
+// The tokens of the applications that read the platform on its internal listener, each null while
+// unset: an application with no token is not served.
+export interface ApplicationTokens {
+	readonly dashboardToken: string | null;
+	readonly twakeProToken: string | null;
+}
+
 // What the console needs to sign people in and to tell their roles. The directory and the
 // organizations' patterns are not here: the platform reads them whether the console runs or not.
 export interface ConsoleConfig {
@@ -319,6 +345,7 @@ export interface PlatformConfig {
 	readonly logLevel: LogLevel;
 	readonly shutdownDeadlineMs: number;
 	readonly adminToken: string;
+	readonly applications: ApplicationTokens;
 	readonly secretKey: Buffer;
 	readonly publicUrl: string;
 	readonly internalUrl: string;
@@ -369,6 +396,10 @@ export function loadPlatformConfig(env: NodeJS.ProcessEnv): SettingsResult<Platf
 			logLevel: values.LOG_LEVEL,
 			shutdownDeadlineMs: values.SHUTDOWN_DEADLINE_MS,
 			adminToken: values.PLATFORM_ADMIN_TOKEN,
+			applications: {
+				dashboardToken: values.PLATFORM_DASHBOARD_TOKEN ?? null,
+				twakeProToken: values.PLATFORM_TWAKE_PRO_TOKEN ?? null
+			},
 			secretKey: values.PLATFORM_SECRET_KEY,
 			publicUrl: values.PLATFORM_PUBLIC_URL,
 			internalUrl: values.PLATFORM_INTERNAL_URL,

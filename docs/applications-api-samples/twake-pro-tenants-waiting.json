@@ -1,0 +1,23 @@
+{
+  "status": 200,
+  "body": {
+    "bridge": {
+      "state": "waiting for its home tenant",
+      "failedStep": null
+    },
+    "tenants": {
+      "home": null,
+      "partners": []
+    },
+    "connections": [
+      {
+        "id": "4a8f2c61-d9e3-4b07-85a1-0c7e3d6b9f24",
+        "role": "home",
+        "createdAt": "2026-12-14T09:30:00.000Z",
+        "expiresAt": "2026-12-21T09:30:00.000Z",
+        "failure": null
+      }
+    ],
+    "appId": "7b1e3f9a-5c2d-4e86-a0b4-3d9f6c8e1a57"
+  }
+}

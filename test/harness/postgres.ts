@@ -280,6 +280,34 @@ export async function deleteLinks(
 	});
 }
 
+// Puts the platform's bridge in a state that its steps hold for a while, as a deletion does between
+// its first step and its last, which no interface of the platform keeps held for a read to see.
+export async function setBridgeState(
+	platformUrl: string,
+	bridgeId: string,
+	state: 'creating' | 'deleting'
+): Promise<void> {
+	await withConnection(platformUrl, async (sql) => {
+		await sql`update platform.bridges set state = ${state} where id = ${bridgeId}`;
+	});
+}
+
+// Records that the last attempt through a connection URL failed, as the pages of a connection do
+// when a tenant admin refuses the consent, at the time the test says, which a page gives its own.
+export async function failConnection(
+	platformUrl: string,
+	connectionId: string,
+	failure: string,
+	failedAt: Date
+): Promise<void> {
+	await withConnection(platformUrl, async (sql) => {
+		await sql`
+			update platform.connections set failure = ${failure}, failed_at = ${failedAt}
+			where id = ${connectionId}
+		`;
+	});
+}
+
 // The id of the Teams account's link, which the bridge's logs carry, or null without one.
 export async function fetchLinkId(url: string, teamsUserId: string): Promise<string | null> {
 	return withConnection(url, async (sql) => {

@@ -9,6 +9,7 @@ import { installShutdown } from '../infra/lifecycle.js';
 import { makeLogger, PLATFORM_SERVICE_NAME, type Logger } from '../infra/logger.js';
 import { registerMetricsRoute, registerReadGauge } from '../infra/metrics.js';
 import { registerAdminApi } from './api.js';
+import { registerApplications } from './applications/index.js';
 import { startBridge, type BridgeRunnerDeps } from './bridges/creation.js';
 import { makeLinkPeriodsCopy } from './bridges/link-periods.js';
 import { makeBridgeLocks } from './bridges/locks.js';
@@ -122,6 +123,12 @@ async function start(config: PlatformConfig, logger: Logger): Promise<void> {
 		)
 	});
 	registerAdminApi(internal, deps);
+	registerApplications(internal, {
+		logger,
+		platform,
+		workplaceDirectory,
+		tokens: config.applications
+	});
 	registerBridgeProxy(internal, processes);
 	registerMetricsRoute(internal, metrics.registry);
 	await internal.listen({ host: config.httpHost, port: config.internalPort });
