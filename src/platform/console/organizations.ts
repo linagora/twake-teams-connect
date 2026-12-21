@@ -1,3 +1,4 @@
+import type { Tenant } from '../../config.js';
 import type { BridgeSummary } from '../bridges/summary.js';
 import type { BridgeViewState } from '../bridges/states.js';
 import type { OrganizationPatterns } from '../config.js';
@@ -40,6 +41,31 @@ export interface ConsoleOrganization {
 	// What a creation of its bridge is proposed with: for an organization that has none, or whose
 	// creation did not end, which a new creation resumes, with the values it was asked with.
 	readonly proposal: BridgeProposal | null;
+}
+
+// An organization's bridge as the Twake dashboard reads it: the console's, with the tenants it holds,
+// none for a bridge that waits for its home tenant.
+export interface ConsoleBridgeWithTenants extends ConsoleBridge {
+	readonly tenants: {
+		readonly home: Tenant | null;
+		readonly partners: readonly Tenant[];
+	};
+}
+
+// An organization as the Twake dashboard's list tells it: the console's, with each bridge's tenants
+// and without the values a creation is proposed with, which one organization's page asks for.
+export interface ConsoleOrganizationWithTenants {
+	readonly id: string;
+	readonly domain: string | null;
+	readonly deployment: ConsoleOrganization['deployment'];
+	readonly bridge: ConsoleBridgeWithTenants | null;
+}
+
+// One organization as the Twake dashboard reads it, with the proposal and whether the control plane
+// answered: when it did not, the organization's bridge is all that is told of it.
+export interface ConsoleOrganizationDetails extends ConsoleOrganizationWithTenants {
+	readonly proposal: BridgeProposal | null;
+	readonly controlPlane: 'available' | 'unavailable';
 }
 
 // The bridge's own state that a creation resumes from.
