@@ -13,7 +13,8 @@ export type CallbackOutcomeKind =
 	| 'other account'
 	| 'already linked';
 
-const RETRY = 'Rouvrez l’adresse de connexion que le bot de la passerelle vous a envoyée.';
+const SIGN_IN_URL_SENT = 'l’adresse de connexion que le bot de la passerelle vous a envoyée';
+const RETRY = `Rouvrez ${SIGN_IN_URL_SENT}.`;
 
 export const UNKNOWN_SIGN_IN_URL: Page = {
 	status: 404,
@@ -52,8 +53,20 @@ export function describeLinkedUrl(tenantName: string): Page {
 	};
 }
 
+// The entry may hold the wrong address, as when a tenant invited a guest account at another one than
+// the person's Twake address: the page names the account that signed in, for the person's
+// organization admin to set as the entry's address, after which the sign-in URL they hold links it.
+export function describeOtherAccount(accountEmail: string): Page {
+	return {
+		status: 403,
+		title: 'Compte refusé',
+		message: `Vous vous êtes connecté avec le compte ${accountEmail}, mais l’adresse de votre entrée dans la liste d’autorisation de la passerelle est une autre : aucune liaison n’est faite. Si ce compte est le vôtre, demandez à l’administrateur de votre organisation de remplacer l’adresse de votre entrée par celle de ce compte, puis rouvrez ${SIGN_IN_URL_SENT} : elle liera ce compte. Sinon, rouvrez cette adresse de connexion et connectez-vous avec l’adresse que la page propose.`,
+		backTo: null
+	};
+}
+
 export function describeCallbackOutcome(
-	kind: CallbackOutcomeKind,
+	kind: Exclude<CallbackOutcomeKind, 'other account'>,
 	tenantName: string | null,
 	twakeChatUrl: string
 ): Page {
@@ -104,13 +117,6 @@ export function describeCallbackOutcome(
 				status: 403,
 				title: 'Compte refusé',
 				message: `Vous vous êtes connecté avec un compte d’un autre tenant que ${tenant} : aucune liaison n’est faite. ${RETRY} Connectez-vous avec l’adresse que la page propose.`,
-				backTo: null
-			};
-		case 'other account':
-			return {
-				status: 403,
-				title: 'Compte refusé',
-				message: `Vous vous êtes connecté avec un autre compte que celui de votre liaison : aucune liaison n’est faite. ${RETRY} Connectez-vous avec l’adresse que la page propose.`,
 				backTo: null
 			};
 		case 'already linked':

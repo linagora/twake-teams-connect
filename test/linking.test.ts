@@ -111,7 +111,7 @@ describe('linking a Teams account', () => {
 		const otherTenant = await signIn(stack(), partnerUrl, dave.entry.email, home.id);
 
 		expect(otherAccount.status).toBe(403);
-		expect(otherAccount.html).toMatch(/avec un autre compte que celui de votre liaison/);
+		expect(otherAccount.html).toContain(`avec le compte ${colleague}`);
 		expect(otherTenant.status).toBe(403);
 		expect(otherTenant.html).toMatch(/un compte d’un autre tenant que Fabrikam/);
 		await dave.matrix.sendText(roomId, 'link');
