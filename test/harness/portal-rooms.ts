@@ -191,6 +191,24 @@ export async function waitForLeave(
 	);
 }
 
+// The ghosts of the Teams users that joined the room, as its member reads them, once there are as
+// many as expected.
+export async function waitForGhosts(
+	member: TestMatrixUser,
+	roomId: string,
+	expected: number
+): Promise<string[]> {
+	return waitForValue(
+		async () => {
+			const ghostIds = (await member.fetchMembers(roomId))
+				.filter(({ userId, membership }) => membership === 'join' && userId.startsWith('@teams_'))
+				.map(({ userId }) => userId);
+			return ghostIds.length >= expected ? ghostIds : null;
+		},
+		`${String(expected)} ghosts in the room`
+	);
+}
+
 // A room's power levels, whose other keys pass on as they came.
 const powerLevelsContent = z.looseObject({ users: z.record(z.string(), z.number()) });
 

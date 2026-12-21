@@ -8,7 +8,8 @@ The homeserver pushes its transactions to `PUT /_matrix/app/v1/transactions/{txn
 
 | Event | When | Effect |
 | --- | --- | --- |
-| `m.room.member` with membership `invite`, for the bridge bot | The invite is marked `is_direct` and comes from a user of the bridge's homeserver | Records the direct chat with its user, and joins the room |
+| `m.room.member` with membership `invite`, for the bridge bot | The bridge is being removed (#318) | Leaves the room, and the bot takes no command: no chat comes after the removal |
+| | The invite is marked `is_direct` and comes from a user of the bridge's homeserver | Records the direct chat with its user, and joins the room |
 | | Otherwise | Leaves the room |
 | `m.room.member` with membership `invite`, for anyone else | Into a portal room (#12) | Queues the invite's revocation, then a notice of the bridge bot in the room that says why |
 | `m.room.member` with membership `invite`, for a ghost | Into a room the bridge did not create, a direct chat included (#12) | Queues the ghost's decline, then, when the inviter has a direct chat with the bridge bot, a notice in the latest one that points to the chat command |
@@ -30,23 +31,23 @@ None: the bridge publishes no event on a message broker.
 
 ## Calls to the homeserver
 
-The bridge calls the Client-Server API with the registration's `as_token`, as the bridge bot or as a ghost. The bridge bot's calls, but the readiness check's, those that create a group's portal room and make it follow the chat's members, which the inbox worker makes itself under the notification or the message that brings them, and the first message worker's reads of a profile and its creations of a direct chat (#37), go through the homeserver outbox. So do the revocation of an invite into a portal room, which the room's creator makes, and a ghost's decline of an invite into another room (#12).
+The bridge calls the Client-Server API with the registration's `as_token`, as the bridge bot or as a ghost. The bridge bot's calls, but the readiness check's, those that create a group's portal room and make it follow the chat's members, which the inbox worker makes itself under the notification or the message that brings them, and the first message worker's reads of a profile and its creations of a direct chat (#37), go through the homeserver outbox. So do the revocation of an invite into a portal room, which the room's creator makes, a ghost's decline of an invite into another room (#12), and the leave of each ghost of a portal room once its bridge is removed (#318).
 
 | Call | When |
 | --- | --- |
 | `POST /_matrix/client/v3/rooms/{roomId}/join` | The bridge bot accepts an invite to a direct chat |
-| `POST /_matrix/client/v3/rooms/{roomId}/leave` | The bridge bot declines any other invite |
+| `POST /_matrix/client/v3/rooms/{roomId}/leave` | The bridge bot declines any other invite; a bridge that starts as being removed (#318) has it leave each of its direct chats and each portal room, after its notice there |
 | `POST /_matrix/client/v3/createRoom` with the `private_chat` preset, the chat's name as `name`, its linked internal users and the ghosts of its other members invited, and the portal room's topic, power levels and initial state, as a 1:1's below | The first message relayed from a Teams group chat, or the opening of its recent history after a link (#14) |
 | `GET /_matrix/client/v3/rooms/{roomId}/state` | An invite into a portal room that the bridge did not send: the room's creator, and whether the invitee is still invited or in the room (#12) |
 | `POST /_matrix/client/v3/rooms/{roomId}/kick` with the invitee, as the room's creator: its ghost in a 1:1, the bridge bot in a group's room | Right after, while the invitee is still invited or in the room; the bridge bot's notice in the room follows |
-| `POST /_matrix/client/v3/rooms/{roomId}/leave`, as the ghost | A ghost declines an invite into a room the bridge did not create (#12); the bridge bot's notice in the inviter's latest direct chat with it follows, even when the homeserver refuses the decline |
-| `GET /_matrix/client/v3/rooms/{roomId}/members` | A group's portal room follows the chat's members: after a system event that reports members added or removed, and with a message that brings someone the process did not make the room hold (#16) |
+| `POST /_matrix/client/v3/rooms/{roomId}/leave`, as the ghost | A ghost declines an invite into a room the bridge did not create (#12); the bridge bot's notice in the inviter's latest direct chat with it follows, even when the homeserver refuses the decline. A bridge that starts as being removed has each ghost of a portal room, joined or invited, leave it (#318) |
+| `GET /_matrix/client/v3/rooms/{roomId}/members` | A group's portal room follows the chat's members: after a system event that reports members added or removed, and with a message that brings someone the process did not make the room hold (#16). A bridge that starts as being removed reads each portal room's members, as the bridge bot, to have its ghosts leave it (#318) |
 | `POST /_matrix/client/v3/rooms/{roomId}/invite` | Right after, for the ghost of a Teams user without a link the room does not hold, which then joins, and for a linked internal user it does not hold |
 | `POST /_matrix/client/v3/rooms/{roomId}/kick` | Right after, for an internal user the room holds whose Teams account the chat no longer lists |
 | `GET /_matrix/client/v3/profile/{userId}` | A pass of the first message worker, when the bridge starts and every `MATRIX_ACCOUNT_LOOKUP_SECONDS`, for each allowlisted user with a tenant to offer and no direct chat with the bridge bot: `404` means their Matrix account does not exist yet (#37) |
 | `GET /_matrix/client/v3/rooms/{roomId}/state/m.room.encryption/`, as the bridge bot | The same pass, for each allowlisted user with a tenant to offer and a direct chat with the bridge bot, in their latest one: `M_NOT_FOUND` means it is not encrypted, and the bot writes there; an encrypted one gets another chat (#37) |
 | `POST /_matrix/client/v3/createRoom` with the `private_chat` preset, `is_direct` and the user invited | Right after the profile read, once their Matrix account exists, or after the encryption read of an encrypted latest chat: the direct chat where the bridge bot writes first, then confirms their links. Unencrypted, since the bot creates it with no encryption event (#37) |
-| `PUT /_matrix/client/v3/rooms/{roomId}/send/m.room.message/{txnId}` with msgtype `m.notice` | The bridge bot answers, writes first to an allowlisted user or tells them of a tenant added to their entry (#37), confirms a link, tells of its limits or points a licensed account's portal room to a guest account's (#40), with the Matrix transaction id of the outbox entry |
+| `PUT /_matrix/client/v3/rooms/{roomId}/send/m.room.message/{txnId}` with msgtype `m.notice` | The bridge bot answers, writes first to an allowlisted user or tells them of a tenant added to their entry (#37), confirms a link, tells of its limits or points a licensed account's portal room to a guest account's (#40), or, once its bridge is removed, tells each person it has a direct chat with so, and each portal room that it no longer crosses (#318), with the Matrix transaction id of the outbox entry |
 | `GET /_matrix/client/v3/account/whoami` | Each readiness check: the homeserver must accept the bridge's token |
 | `POST /_matrix/client/v3/register` with type `m.login.application_service`, `inhibit_login` and the bridge bot's localpart | The readiness checks, until the homeserver has accepted it once; `M_USER_IN_USE` means the bot exists |
 

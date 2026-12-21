@@ -12,7 +12,7 @@ import {
 	type FakeWorkplace
 } from './harness/fake-workplace.js';
 import { startHomeserverProxy, type HomeserverProxy } from './harness/homeserver-proxy.js';
-import { hideIssuedTokens, waitForBotMessage } from './harness/linking.js';
+import { hideIssuedTokens } from './harness/linking.js';
 import {
 	CHART_VERSION,
 	linkGuest,
@@ -25,7 +25,13 @@ import {
 	startPlatform,
 	type RunningPlatform
 } from './harness/platform.js';
+import { joinPortalRoom, waitForGhosts, waitForLeave } from './harness/portal-rooms.js';
 import { fetchWhoAmIStatus, readAsToken } from './harness/registrations.js';
+import {
+	BRIDGE_REMOVED_TEXT,
+	ROOM_UNBRIDGED_TEXT,
+	expectToldItsBridgeIsRemoved
+} from './harness/removal-notices.js';
 import {
 	SERVER_NAME,
 	startOrganizationSynapse,
@@ -47,6 +53,8 @@ const VALUES = [
 	'      value: "yes"',
 	''
 ].join('\n');
+// An organization whose internal user only talked to the bridge bot.
+const CHATTING = 'org-chatting';
 // An organization the control plane no longer deploys when its bridge is deleted.
 const GONE = 'org-gone';
 // An organization whose values name another Teams bridge, where a creation stops before it writes
@@ -59,11 +67,6 @@ const TAKEN_VALUES = [
 	'      secretName: another-bridge',
 	''
 ].join('\n');
-
-// The bridge bot's notice of the link a start ended once its internal user was no longer on the
-// allowlist.
-const LINK_ENDED_NOTICE =
-	'La liste d’autorisation de la passerelle ne permet plus votre liaison avec Fabrikam : elle a pris fin, et la passerelle n’agit plus dans Teams en votre nom dans ce tenant. Si c’est une erreur, demandez à l’administrateur de la passerelle.';
 
 // A bridge as the admin API tells it.
 interface Bridge {
@@ -104,14 +107,16 @@ describe("a sponsor's bridge deleted from the platform", () => {
 	beforeAll(async () => {
 		synapse = await startOrganizationSynapse();
 		proxy = await startHomeserverProxy(synapse.url);
-		for (const organizationId of [LEAVING, GONE, TAKEN]) {
+		for (const organizationId of [LEAVING, CHATTING, GONE, TAKEN]) {
 			organizations.set(organizationId, { chartVersion: CHART_VERSION, synapse });
 		}
 		workplace = await startFakeWorkplace(organizations);
 		workplace.writeSecret(`twake-chat-values-${LEAVING}`, { 'values.yaml': VALUES });
 		workplace.writeSecret(`twake-chat-values-${TAKEN}`, { 'values.yaml': TAKEN_VALUES });
+		// A platform admin's setting does not make a bridge a removed one: only the start the platform
+		// gives the bridge it deletes is, or no link would live until then.
 		platform = await startPlatform(inject('postgresAdminUrl'), workplace, {
-			bridgeSettings: { BRIDGE_SIMULATOR_STATE_FILE: stateFile }
+			bridgeSettings: { BRIDGE_SIMULATOR_STATE_FILE: stateFile, BRIDGE_BEING_REMOVED: 'true' }
 		});
 		leaving = await startPlatformOrganization(
 			platform,
@@ -136,7 +141,7 @@ describe("a sponsor's bridge deleted from the platform", () => {
 		expect(failures).toEqual([]);
 	});
 
-	it("ends every link with the bridge bot's notice, which it waits for, resumes once the control plane refused its update, and leaves neither registration, subscription, database nor role, while the month's statement still counts the bridge's billed internal users", async () => {
+	it("tells each internal user that the bridge is removed, ends every link and closes the portal rooms, which it waits for, resumes once the control plane refused its update without telling anyone twice, and leaves neither registration, subscription, database nor role, while the month's statement still counts the bridge's billed internal users", async () => {
 		const { bridge, teams, entry } = leaving;
 		const guest = await linkGuest(platform, bridge, entry, teams.partner);
 		const subscription = await waitForValue(
@@ -146,13 +151,38 @@ describe("a sponsor's bridge deleted from the platform", () => {
 				) ?? null,
 			"the link's subscription"
 		);
+		// Two colleagues of the home tenant: one writes to the internal user in a 1:1, both in a group.
+		const addColleague = (localpart: string): Promise<string> =>
+			bridge.simulator.addUser(
+				teams.home.id,
+				`${localpart}@${teams.home.emailDomain}`,
+				'Member',
+				[],
+				localpart
+			);
+		const colleague = await addColleague('colleague');
+		const other = await addColleague('other');
+		const oneOnOne = await bridge.simulator.createChat('oneOnOne', [colleague, guest.teamsUserId]);
+		await bridge.simulator.postMessage(oneOnOne.id, colleague, '<p>Bonjour</p>');
+		const oneOnOneRoom = await joinPortalRoom(guest);
+		const group = await bridge.simulator.createChat(
+			'group',
+			[colleague, other, guest.teamsUserId],
+			'Projet'
+		);
+		await bridge.simulator.postMessage(group.id, other, '<p>Salut</p>');
+		const groupRoom = await joinPortalRoom(guest);
+		const portalRooms = [
+			{ room: oneOnOneRoom, ghostIds: [oneOnOneRoom.ghostUserId] },
+			{ room: groupRoom, ghostIds: await waitForGhosts(guest.user.matrix, groupRoom.roomId, 2) }
+		];
 		await hideIssuedTokens(bridge);
 		const asToken = readAsToken(workplace, bridge.id);
 		expect(await fetchWhoAmIStatus(synapse.url, asToken)).toBe(200);
 		const name = `teamsconnect_${bridge.id}`;
 		const starts = platform.findBridgeStarts(bridge.id).length;
 		// The homeserver refuses the notice once, which the bridge sends again a while after.
-		proxy.setSendFault({ body: LINK_ENDED_NOTICE, times: 1, answer: 'server_error' });
+		proxy.setSendFault({ body: BRIDGE_REMOVED_TEXT, times: 1, answer: 'server_error' });
 		workplace.refuseNextUpdate();
 
 		const interrupted = await platform.callApi('DELETE', `/bridges/${bridge.id}`);
@@ -191,12 +221,22 @@ describe("a sponsor's bridge deleted from the platform", () => {
 		// The deletion started it once: neither the platform's start nor the deletion run again started
 		// it, its links ended and its notices sent.
 		expect(platform.findBridgeStarts(bridge.id)).toHaveLength(starts + 1);
-		await waitForBotMessage(
-			bridge,
-			guest.user,
-			guest.roomId,
-			/^La liste d’autorisation de la passerelle ne permet plus votre liaison avec Fabrikam :/
-		);
+		await expectToldItsBridgeIsRemoved(bridge, guest.user, guest.roomId);
+		for (const { room, ghostIds } of portalRooms) {
+			const notices = await guest.user.matrix.fetchNotices(room.roomId, bridge.botUserId);
+			expect(notices.map(({ body }) => body)).toEqual([ROOM_UNBRIDGED_TEXT]);
+			for (const userId of [bridge.botUserId, ...ghostIds]) {
+				await waitForLeave(guest.user.matrix, room.roomId, userId);
+			}
+			expect(await guest.user.matrix.fetchMembership(room.roomId, guest.user.matrix.userId)).toBe(
+				'join'
+			);
+		}
+		expect(
+			(await guest.user.matrix.fetchMessages(oneOnOneRoom.roomId, oneOnOneRoom.ghostUserId)).map(
+				({ body }) => body
+			)
+		).toEqual(['Bonjour']);
 		expect(
 			platform
 				.findBridgeLogLines(bridge.id, 'subscription deleted')
@@ -282,6 +322,29 @@ describe("a sponsor's bridge deleted from the platform", () => {
 		expect(await platform.databaseExists(name)).toBe(false);
 		expect(await platform.roleExists(name)).toBe(false);
 	});
+
+	it('tells a person who never linked, in their chat with the bridge bot, that the bridge is removed, though no link or call is left, and has the bot leave the chat', async () => {
+		// The simulator of the next bridge starts afresh: the last one played other tenants.
+		await rm(stateFile, { force: true });
+		const { bridge, entry } = await startPlatformOrganization(
+			platform,
+			workplace,
+			CHATTING,
+			synapse,
+			'dora'
+		);
+		const person = await bridge.registerInternalUser(entry);
+		const roomId = await bridge.openDirectChat(person.matrix);
+		await person.matrix.sendText(roomId, 'help');
+		await bridge.waitForAnswer(person.matrix, roomId);
+		const starts = platform.findBridgeStarts(bridge.id).length;
+
+		const deletion = await platform.callApi('DELETE', `/bridges/${bridge.id}`);
+
+		expect(deletion).toMatchObject({ status: 200, body: { state: 'deleted' } });
+		expect(platform.findBridgeStarts(bridge.id)).toHaveLength(starts + 1);
+		await expectToldItsBridgeIsRemoved(bridge, person, roomId);
+	}, 300_000);
 
 	it("deletes the bridge of an organization the control plane no longer deploys without starting it again, and ends its links' periods with it", async () => {
 		// The simulator of the next bridge starts afresh: the last one played other tenants.

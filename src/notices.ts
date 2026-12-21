@@ -67,6 +67,12 @@ const noticeSchema = z.discriminatedUnion('kind', [
 	// At the bridge's start, in the direct chat where the bridge bot confirmed them, the links the
 	// allowlist no longer allows ended: their tenants, null for one the bridge no longer declares.
 	z.object({ kind: z.literal('linksEndedByAllowlist'), tenants: z.array(z.string().nullable()) }),
+	// At the start of a bridge that is being removed, in the latest direct chat of each internal user
+	// with the bridge bot, linked or not: the bridge is removed, and the bot leaves the chat (#318).
+	z.object({ kind: z.literal('bridgeRemoved') }),
+	// In each portal room of a bridge that is being removed, before the bridge bot and the ghosts
+	// leave it: the room stays with its history, and no longer crosses (#318).
+	z.object({ kind: z.literal('portalRoomUnbridged') }),
 	z.object({ kind: z.literal('noLink'), tenant: z.string().nullable() }),
 	z.object({ kind: z.literal('unknownTenant'), tenants: z.array(z.string()) }),
 	z.object({
@@ -195,6 +201,10 @@ export function renderNotice(notice: Notice | ContentNotice): string {
 			return `${notice.tenants.length > 1 ? 'Liaisons supprimées' : 'Liaison supprimée'} : ${notice.tenants.join(', ')}.`;
 		case 'linksEndedByAllowlist':
 			return renderLinksEndedByAllowlist(notice.tenants);
+		case 'bridgeRemoved':
+			return 'La passerelle entre Twake Chat et Microsoft Teams est supprimée : plus aucune liaison avec Teams n’est possible, et la passerelle n’agit plus dans Teams en votre nom. Vos salons reliés à des discussions Teams restent ici avec leur historique, mais ce qui s’y écrit n’arrive plus dans Teams. Je quitte cette discussion : je ne répondrai plus à vos commandes.';
+		case 'portalRoomUnbridged':
+			return 'La passerelle entre Twake Chat et Microsoft Teams est supprimée : ce salon n’est plus relié à sa discussion Teams. Ce qui s’y écrit n’arrive plus dans Teams, et les messages de Teams n’y arrivent plus. Le salon et son historique restent ici ; les personnes de Teams et le bot de la passerelle le quittent.';
 		case 'noLink':
 			return notice.tenant === null
 				? 'Vous n’avez aucune liaison.'
