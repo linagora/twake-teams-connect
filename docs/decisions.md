@@ -2237,3 +2237,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: agent (autonomous run of Lot 9, ticket #329), to be confirmed by the maintainer
 - Why: the admin API's answers are the command line's, and a script that reads the trace gets what it got, so that a field added to every record changes nothing for it, while the one reader that needs the application and the role is each application's screen, which has its own route. A person with no subject is the one thing that changes, since no single sign-on gave them one, and a made-up subject would be read as the SSO's. The console's section read a person's subject as a string alone, and would have refused the page that held such a record.
 - Scope: the three answers, #329.
+
+## 2026-12-21, [Architecture] The Twake dashboard reads a person's address in lowercase
+
+- Decision: the Twake dashboard's trace tells a person by their address in lowercase, whatever the capitals it was written with, and tells the application and the role of each record as the trace keeps them, null for a record from before. The admin API, its command line and the console go on telling the address as the record holds it.
+- Decided by: agent (autonomous run of Lot 9, ticket #331), to be confirmed by the maintainer
+- Why: a person is compared without regard to capitals, and the platform reads an address that Twake Pro or the Twake dashboard names in lowercase, as the directory does, while the console keeps the address as the single sign-on gave it. The same person can then be written in two forms in the trace, and a screen that offers the people who acted, and a filter that keeps a person's records, are easier to hold to one form. The admin API's answers are not the dashboard's to change.
+- Scope: the dashboard's trace and its list of the people who acted (#331), and what Twake Pro reads of the trace (#332).
