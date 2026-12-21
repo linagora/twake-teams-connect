@@ -7,10 +7,10 @@ import {
 } from './dashboard-routes.js';
 import { registerDashboardTraceRoutes } from './trace-routes.js';
 
-// The Twake dashboard reads every organization, so that it has the role that sees them all. It
-// names the person it acts for by their address, which a read does not need and a change cannot do
-// without, since the person is who the trace names: the address is none when the call names nobody
-// it can use, and the platform then refuses the change.
+// The Twake dashboard reads every organization, so that it has the role that sees them all, and
+// creates the bridge of one. It names the person it acts for by their address, which a read does
+// not need and a change cannot do without, since the person is who the trace names: the address is
+// none when the call names nobody it can use, and the platform then refuses the change.
 export function makeDashboard(token: string): ApplicationDefinition {
 	return {
 		application: 'dashboard',

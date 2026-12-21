@@ -2,10 +2,11 @@ import type { FastifyRequest } from 'fastify';
 import { z } from 'zod';
 
 import { httpUrl } from '../../config.js';
-import type { BridgeRunnerDeps, CreationRequest } from '../bridges/creation.js';
+import type { BridgeRunnerDeps, CreationRequest, CreationResult } from '../bridges/creation.js';
 import { findOrganizationBridge, type BridgeRow } from '../bridges/store.js';
 import { summarizeBridge } from '../bridges/summary.js';
 import { toChangeIssue, type ChangeIssue } from '../bridges/tenants-and-allowlist.js';
+import { runUntilSaved, type EndLogWords } from '../bridges/until-saved.js';
 import { organizationId, serverName } from '../config.js';
 import type { ControlPlaneApi } from '../organizations/control-plane.js';
 import { checkHomeserver } from '../organizations/homeserver.js';
@@ -15,7 +16,13 @@ import type { TraceAuthor } from '../trace/store.js';
 import { makeAllowlistChanges, type AllowlistChanges } from './allowlist-changes.js';
 import { makeAuthor } from './author.js';
 import { readDeployments } from './deployments.js';
-import { toConsoleBridge, type ConsoleBridge } from './organizations.js';
+import {
+	summarizeBridgeWithTenants,
+	toConsoleBridge,
+	toConsoleBridgeWithTenants,
+	type ConsoleBridge,
+	type ConsoleBridgeWithTenants
+} from './organizations.js';
 import { makeTenantChanges, type TenantChanges } from './tenant-changes.js';
 
 // What a console route changes in the platform: each change takes the request of the caller who
@@ -33,25 +40,41 @@ export interface ConsoleChanges extends AllowlistChanges, TenantChanges {
 		organization: string,
 		values: unknown
 	): Promise<ConsoleCreation>;
+	// The same creation for the Twake dashboard, which is told the bridge with its tenants and is
+	// answered once the creation it resumed is saved when that creation holds a home tenant, since
+	// its registrations and its start take minutes: it goes on, and its record is written when it
+	// ends.
+	startBridgeCreation(
+		request: FastifyRequest,
+		organization: string,
+		values: unknown
+	): Promise<DashboardCreation>;
 }
 
-// How a creation ended. A creation that stops at the homeserver or at the control plane stops
-// before any step of the platform's own, and has no bridge.
-export type ConsoleCreation =
-	| { readonly kind: 'created'; readonly bridge: ConsoleBridge }
-	| { readonly kind: 'exists'; readonly bridge: ConsoleBridge }
+// How a creation ended, with the bridge as `Bridge` tells it. A creation that stops at the
+// homeserver or at the control plane stops before any step of the platform's own, and has no
+// bridge.
+export type ConsoleCreation<Bridge extends ConsoleBridge = ConsoleBridge> =
+	| { readonly kind: 'created'; readonly bridge: Bridge }
+	| { readonly kind: 'exists'; readonly bridge: Bridge }
 	| { readonly kind: 'invalid'; readonly issues: readonly ChangeIssue[] }
 	| { readonly kind: 'not found' }
 	| {
 			readonly kind: 'failed';
 			readonly step: string;
 			readonly reason: string;
-			readonly bridge: ConsoleBridge | null;
+			readonly bridge: Bridge | null;
 	  };
+
+// How a creation ended for the Twake dashboard, whose call may be answered while the creation goes
+// on, with the bridge as it stands then.
+export type DashboardCreation =
+	| ConsoleCreation<ConsoleBridgeWithTenants>
+	| { readonly kind: 'going on'; readonly bridge: ConsoleBridgeWithTenants };
 
 // A creation that the checks before the platform's own steps refused, which made nothing.
 type RefusedCreation = Extract<
-	ConsoleCreation,
+	ConsoleCreation<never>,
 	{ readonly kind: 'invalid' | 'not found' | 'failed' }
 >;
 
@@ -77,10 +100,21 @@ const creationValuesSchema = z.strictObject({
 	twakeChatUrl: httpUrl
 });
 
+// What the Twake dashboard's creation says of how it ends after the answer, for the log.
+const CREATION_LOG_WORDS: EndLogWords<CreationResult> = {
+	made: 'bridge creation made',
+	notReady: 'bridge creation saved, bridge not ready',
+	failed: 'bridge creation failed after the answer',
+	notReported: 'bridge creation end not reported',
+	madeKind: 'created'
+};
+
 export function makeConsoleChanges(deps: ConsoleChangesDeps): ConsoleChanges {
 	const { bridges, controlPlane } = deps;
 	const describeBridge = async (bridge: BridgeRow): Promise<ConsoleBridge> =>
 		toConsoleBridge(await summarizeBridge(bridges.processes, bridge));
+	const describeBridgeWithTenants = async (bridge: BridgeRow): Promise<ConsoleBridgeWithTenants> =>
+		toConsoleBridgeWithTenants(await summarizeBridgeWithTenants(bridges.processes, bridge));
 	// Whether the control plane deploys the organization, or null when it does not say.
 	const isDeployed = async (organization: string): Promise<boolean | null> => {
 		const deployments = await readDeployments(controlPlane, bridges.logger);
@@ -159,6 +193,25 @@ export function makeConsoleChanges(deps: ConsoleChangesDeps): ConsoleChanges {
 			return created.kind === 'failed'
 				? { kind: 'failed', step: created.step, reason: created.reason, bridge }
 				: { kind: created.kind, bridge };
+		},
+		startBridgeCreation: async (request, organization, values) => {
+			const checked = await checkCreation(request, organization, values);
+			if (checked.kind !== 'checked') return checked;
+			const { author, creation } = checked;
+			const started = await runUntilSaved(
+				bridges.logger,
+				{ organization: creation.organizationId },
+				(listener) => createBridgeAs(bridges, author, creation, listener),
+				CREATION_LOG_WORDS
+			);
+			if (started.kind === 'saved') {
+				return { kind: 'going on', bridge: await describeBridgeWithTenants(started.bridge) };
+			}
+			const { result } = started;
+			const bridge = await describeBridgeWithTenants(result.bridge);
+			return result.kind === 'failed'
+				? { kind: 'failed', step: result.step, reason: result.reason, bridge }
+				: { kind: result.kind, bridge };
 		}
 	};
 }

@@ -29,10 +29,16 @@ export async function listSamples(): Promise<string[]> {
 export type SampleSuite = 'reads' | 'changes';
 
 const CHANGES_SAMPLES: readonly string[] = [
+	'dashboard-bridge-created',
+	'dashboard-bridge-creation-started',
 	'refusal-allowlist-failed',
 	'refusal-allowlist-invalid',
 	'refusal-allowlist-not-listed',
 	'refusal-allowlist-not-running',
+	'refusal-bridge-exists',
+	'refusal-bridge-invalid',
+	'refusal-bridge-not-made',
+	'refusal-bridge-stopped',
 	'refusal-connection-spent',
 	'refusal-home-tenant-exists',
 	'refusal-not-running',

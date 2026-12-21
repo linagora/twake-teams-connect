@@ -1,6 +1,7 @@
 import {
 	createBridge,
 	type BridgeRunnerDeps,
+	type ChangeListener,
 	type CreationRequest,
 	type CreationResult
 } from '../bridges/creation.js';
@@ -10,7 +11,6 @@ import { deleteBridge, type DeletionResult } from '../bridges/deletion.js';
 import { findBridge, isBridgeId } from '../bridges/store.js';
 import {
 	changeTenantsOrAllowlist,
-	type ChangeListener,
 	type ChangeResult,
 	type TenantsOrAllowlist
 } from '../bridges/tenants-and-allowlist.js';
@@ -40,14 +40,16 @@ const CHANGE_ACTIONS = {
 	disconnection: 'tenants.set'
 } as const satisfies Record<TenantsOrAllowlist['kind'], TraceAction>;
 
+// The creation is recorded once it ended, whether the caller answered before or not.
 export function createBridgeAs(
 	deps: BridgeRunnerDeps,
 	author: TraceAuthor,
-	request: CreationRequest
+	request: CreationRequest,
+	listener?: ChangeListener
 ): Promise<CreationResult> {
 	return runTraced(deps, author, {
 		action: CREATION,
-		run: () => createBridge(deps, request),
+		run: () => createBridge(deps, request, listener),
 		describe: describeCreation,
 		describeCrash: () => ({
 			action: CREATION,

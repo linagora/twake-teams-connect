@@ -38,11 +38,12 @@ import {
 } from './harness/samples.js';
 import { waitUntil } from './harness/wait.js';
 
-// What Twake Pro changes in the platform, each answer held to its sample in the docs
-// (docs/applications-api-samples/), and each change to the author it is recorded under: the person
-// the call names, the application it came through and the role it was let in with. The platform
-// runs without the console: there is no single sign-on in this suite. The suite runs in order: a
-// test that needs the platform as the one before left it says so.
+// What Twake Pro and the Twake dashboard change in the platform, each answer held to its sample in
+// the docs (docs/applications-api-samples/), and each change to the author it is recorded under:
+// the person the call names, the application it came through and the role it was let in with. The
+// platform runs without the console: there is no single sign-on in this suite. The suite runs in
+// order: a test that needs the platform as the one before left it says so.
+const DASHBOARD_TOKEN = makeToken();
 const TWAKE_PRO_TOKEN = makeToken();
 // The control plane holds an update for the minutes that it deploys and checks an organization's
 // releases, where a call of an application gives up after seconds.
@@ -72,10 +73,14 @@ const INITECH_HOME = {
 
 // What the platform makes when it is asked, which a sample holds as a constant.
 const SAMPLE_BRIDGE_IDS = {
-	acme: '5d2f8a1c9e47'
+	acme: '5d2f8a1c9e47',
+	initech: 'f08b4d6a2c13',
+	umbrella: '8e1b7d40f2a6'
 } as const;
 const SAMPLE_HOMESERVERS = {
-	acme: 'http://chat-org-acme-twake-synapse.saas-a.svc:8008'
+	acme: 'http://chat-org-acme-twake-synapse.saas-a.svc:8008',
+	initech: 'http://chat-org-initech-twake-synapse.saas-a.svc:8008',
+	umbrella: 'http://chat-org-umbrella-twake-synapse.saas-a.svc:8008'
 } as const;
 const SAMPLE_CONNECTION_ID = '0b5c7e92-3d14-4a68-b9f1-6e8a2c4d7f03';
 const SAMPLE_CONNECTION_URL =
@@ -86,7 +91,9 @@ const SAMPLE_INSTANTS = {
 	appliedAt: '2026-12-18T16:45:00.000Z'
 };
 
-type OrganizationName = 'acme' | 'globex' | 'hooli' | 'initech' | 'vandelay';
+// Soylent is deployed by no control plane.
+type OrganizationName =
+	'acme' | 'globex' | 'hooli' | 'initech' | 'soylent' | 'umbrella' | 'vandelay';
 
 // A person of an organization's directory, whose address is built on the organization's domain.
 function makeAddress(uid: string, organization: OrganizationName): string {
@@ -128,6 +135,10 @@ const HARRIET = makeAddress('harriet', 'hooli');
 const IAN = makeAddress('ian', 'initech');
 // Vandelay's owner: the organization has no bridge, and Twake Pro makes none.
 const VAL = makeAddress('val', 'vandelay');
+// A platform admin as the Twake dashboard names them, whom no directory lists, and who writes their
+// address with capitals that the platform writes small.
+const PAULA = makeAddress('paula', 'umbrella');
+const PAULA_IN_CAPITALS = PAULA.toUpperCase();
 const DIRECTORY: readonly FakeOrganization[] = [
 	makeOrganization('acme', 'Acme Industries', [
 		makeUser('olga', 'Olga Owner', 'owner', 'acme'),
@@ -154,6 +165,15 @@ function asTwakePro(email: string): StoredAuthor {
 		kind: 'person',
 		application: 'twake-pro',
 		role: 'organization-admin',
+		subject: null,
+		email
+	};
+}
+function asDashboard(email: string): StoredAuthor {
+	return {
+		kind: 'person',
+		application: 'dashboard',
+		role: 'platform-admin',
 		subject: null,
 		email
 	};
@@ -229,7 +249,7 @@ const CHANGES: readonly Change[] = [
 	}
 ];
 
-describe('what Twake Pro changes in the platform', () => {
+describe('what Twake Pro and the Twake dashboard change in the platform', () => {
 	let directory: FakeLdapRest;
 	let homeserver: FakeHomeserver;
 	let workplace: FakeWorkplace;
@@ -243,6 +263,18 @@ describe('what Twake Pro changes in the platform', () => {
 	let askedUrl = '';
 
 	// The person is named as an application names them: their address, URL-encoded.
+	const callDashboard = (
+		actor: string | undefined,
+		method: string,
+		path: string,
+		body?: unknown
+	): Promise<ApplicationAnswer> =>
+		callApplication(platform, `/dashboard${path}`, {
+			token: DASHBOARD_TOKEN,
+			...(actor === undefined ? {} : { actor: encodeURIComponent(actor) }),
+			method,
+			...(body === undefined ? {} : { body })
+		});
 	const callTwakePro = (
 		actor: string | undefined,
 		method: string,
@@ -353,6 +385,22 @@ describe('what Twake Pro changes in the platform', () => {
 	const addUrlCanary = (url: string): void => {
 		platform.logGuard.addCanary(url.split('/').at(-1) ?? '');
 	};
+	// The values a creation is asked with, as the console proposes them for an organization.
+	const makeCreationValues = (
+		organization: OrganizationName,
+		homeserverUrl: string = homeserver.url
+	): { serverName: string; homeserverUrl: string; twakeChatUrl: string } => ({
+		serverName: `${organization}.example.com`,
+		homeserverUrl,
+		twakeChatUrl: `https://chat.${organization}.example.com`
+	});
+	// An address of the host that nothing listens at, as a homeserver or a database that is down has.
+	const makeClosedUrl = async (): Promise<URL> => {
+		const closed = await startFakeHomeserver();
+		const url = new URL(closed.url);
+		await closed.close();
+		return url;
+	};
 
 	beforeAll(async () => {
 		directory = await startFakeLdapRest();
@@ -360,7 +408,7 @@ describe('what Twake Pro changes in the platform', () => {
 		homeserver = await startFakeHomeserver();
 		workplace = await startFakeWorkplace(
 			new Map(
-				(['acme', 'globex', 'hooli', 'initech'] as const).map((organization) => [
+				(['acme', 'globex', 'hooli', 'initech', 'umbrella'] as const).map((organization) => [
 					organization,
 					{ chartVersion: CHART_VERSION, domain: `${organization}.example.com` }
 				])
@@ -368,6 +416,7 @@ describe('what Twake Pro changes in the platform', () => {
 		);
 		platform = await startPlatform(inject('postgresAdminUrl'), workplace, {
 			settings: {
+				PLATFORM_DASHBOARD_TOKEN: DASHBOARD_TOKEN,
 				PLATFORM_TWAKE_PRO_TOKEN: TWAKE_PRO_TOKEN,
 				LDAP_REST_URL: directory.url,
 				LDAP_REST_SERVICE_ID: directory.serviceId,
@@ -378,11 +427,12 @@ describe('what Twake Pro changes in the platform', () => {
 			}
 		});
 		for (const secret of [
+			DASHBOARD_TOKEN,
 			TWAKE_PRO_TOKEN,
 			directory.secret,
 			...directory.secrets,
 			// The platform keeps the people it acts for in its trace, and tells none in its logs.
-			...[OLGA, ADAM, GUS, VAL]
+			...[OLGA, ADAM, GUS, VAL, PAULA, PAULA_IN_CAPITALS]
 		]) {
 			platform.logGuard.addCanary(secret);
 		}
@@ -428,7 +478,7 @@ describe('what Twake Pro changes in the platform', () => {
 		addUrlCanary((asked.body as { url: string }).url);
 
 		// One that runs too, whose home tenant is taken away, one that is being deleted, and one whose
-		// creation stopped at its registrations.
+		// creation stopped at its registrations, which the Twake dashboard resumes.
 		await createBridge('globex', 201, { tenants: { home: GLOBEX_HOME, partners: [STARK] } });
 		const hooli = await createBridge('hooli', 201);
 		await setBridgeState(platform.databaseUrl, hooli, 'deleting');
@@ -447,6 +497,209 @@ describe('what Twake Pro changes in the platform', () => {
 		await homeserver?.close();
 		await directory?.close();
 		expect(failures).toEqual([]);
+	});
+
+	// The Twake dashboard creates first: the bridge that exists, in the answer of its refusal, is
+	// Acme's as the suite made it, before Twake Pro changes its tenants and its allowlist.
+	describe('the Twake dashboard', () => {
+		describe('creates the bridge of an organization, in the name of its person', () => {
+			const path = '/organizations/umbrella/bridge';
+
+			it.each([
+				{ method: 'POST', path },
+				{ method: 'DELETE', path: '/organizations/acme/bridge' },
+				{ method: 'PUT', path: `/organizations/acme/tenants/${STARK.id}` },
+				{ method: 'POST', path: '/organizations/acme/nothing-of-the-dashboard' }
+			])(
+				'refuses $method $path for a call that names nobody, or whose name is no address, wherever it goes, and changes nothing',
+				async ({ method, path: called }) => {
+					const before = await readEverything();
+
+					for (const { actor } of UNUSABLE_ACTORS) {
+						const answer = await callApplication(platform, `/dashboard${called}`, {
+							token: DASHBOARD_TOKEN,
+							method,
+							...(actor === undefined ? {} : { actor })
+						});
+						await expectSample('refusal-actor-required', answer);
+					}
+					expect(await readEverything()).toEqual(before);
+				}
+			);
+
+			it('refuses values that make no bridge, with what is wrong with each, and records each refusal in the name of its person', async () => {
+				const records = await countRecords();
+				const bridges = (await platform.callApi('GET', '/bridges')).body;
+				const values = makeCreationValues('umbrella');
+
+				const notAnUrl = await callDashboard(PAULA, 'POST', path, {
+					...values,
+					homeserverUrl: 'not a url'
+				});
+				const withTenants = await callDashboard(PAULA, 'POST', path, {
+					...values,
+					tenants: { home: ACME_HOME, partners: [] }
+				});
+				const empty = await callDashboard(PAULA, 'POST', path, {});
+				const nothing = await callDashboard(PAULA, 'POST', path);
+
+				await expectSample('refusal-bridge-invalid', notAnUrl);
+				for (const refused of [withTenants, empty, nothing]) {
+					expect(refused).toMatchObject({ status: 400, body: { error: 'invalid' } });
+				}
+				expect(await readRecordsSince(records)).toEqual(
+					Array.from({ length: 4 }, () => ({
+						action: 'bridge.create',
+						outcome: 'invalid',
+						...asDashboard(PAULA)
+					}))
+				);
+				expect((await platform.callApi('GET', '/bridges')).body).toEqual(bridges);
+			});
+
+			it('refuses an organization that the control plane does not deploy', async () => {
+				const records = await countRecords();
+
+				const answer = await callDashboard(
+					PAULA,
+					'POST',
+					'/organizations/soylent/bridge',
+					makeCreationValues('soylent')
+				);
+
+				await expectSample('refusal-not-found', answer);
+				expect(await readRecordsSince(records)).toEqual([
+					{ action: 'bridge.create', outcome: 'not found', ...asDashboard(PAULA) }
+				]);
+			});
+
+			it('makes no bridge when the homeserver does not answer, and tells that it stopped there', async () => {
+				const records = await countRecords();
+				const bridges = (await platform.callApi('GET', '/bridges')).body;
+				const gone = await makeClosedUrl();
+
+				const answer = await callDashboard(
+					PAULA,
+					'POST',
+					path,
+					makeCreationValues('umbrella', gone.origin)
+				);
+
+				await expectSample('refusal-bridge-not-made', answer);
+				expect(await readRecordsSince(records)).toEqual([
+					{ action: 'bridge.create', outcome: 'failed', ...asDashboard(PAULA) }
+				]);
+				expect((await platform.callApi('GET', '/bridges')).body).toEqual(bridges);
+			});
+
+			it('creates the bridge with no tenant, which waits for its home tenant, and records it in the name of its person, whose address the platform writes in lowercase', async () => {
+				const records = await countRecords();
+
+				const answer = await callDashboard(
+					PAULA_IN_CAPITALS,
+					'POST',
+					path,
+					makeCreationValues('umbrella')
+				);
+
+				bridgeIds.set('umbrella', (answer.body as { bridge: { id: string } }).bridge.id);
+				await expectSample(
+					'dashboard-bridge-created',
+					answer,
+					makeMasks(SAMPLE_HOMESERVERS.umbrella)
+				);
+				expect(await readRecordsSince(records)).toEqual([
+					{ action: 'bridge.create', outcome: 'done', ...asDashboard(PAULA) }
+				]);
+				expect(await readBridge('umbrella')).toMatchObject({
+					state: 'waiting for its home tenant',
+					failedStep: null
+				});
+			});
+
+			it('tells a bridge that exists as it stands, with its tenants, and changes nothing', async () => {
+				const records = await countRecords();
+				const bridges = (await platform.callApi('GET', '/bridges')).body;
+
+				const answer = await callDashboard(
+					PAULA,
+					'POST',
+					'/organizations/acme/bridge',
+					makeCreationValues('acme')
+				);
+
+				await expectSample('refusal-bridge-exists', answer, makeMasks(SAMPLE_HOMESERVERS.acme));
+				expect(await readRecordsSince(records)).toEqual([
+					{ action: 'bridge.create', outcome: 'exists', ...asDashboard(PAULA) }
+				]);
+				expect((await platform.callApi('GET', '/bridges')).body).toEqual(bridges);
+			});
+
+			describe('when the database of the bridge cannot be made', () => {
+				let stopped: RunningPlatform;
+
+				beforeAll(async () => {
+					const databaseAdminUrl = new URL(inject('postgresAdminUrl'));
+					databaseAdminUrl.port = (await makeClosedUrl()).port;
+					stopped = await startPlatform(inject('postgresAdminUrl'), workplace, {
+						settings: {
+							PLATFORM_DASHBOARD_TOKEN: DASHBOARD_TOKEN,
+							PLATFORM_DATABASE_ADMIN_URL: databaseAdminUrl.href
+						}
+					});
+					stopped.logGuard.addCanary(DASHBOARD_TOKEN);
+				}, 300_000);
+
+				afterEach(() => {
+					expect(stopped.findLogViolations()).toEqual([]);
+				});
+
+				afterAll(async () => {
+					expect((await stopped?.stop()) ?? []).toEqual([]);
+				});
+
+				it('answers 502 with the step it stopped at and the bridge as it stands, which resumes with the next creation, and records the failure in the name of its person', async () => {
+					const answer = await callApplication(stopped, `/dashboard${path}`, {
+						token: DASHBOARD_TOKEN,
+						actor: encodeURIComponent(PAULA),
+						method: 'POST',
+						body: makeCreationValues('umbrella')
+					});
+
+					const { bridge } = answer.body as { bridge: { id: string } };
+					await expectSample('refusal-bridge-stopped', answer, {
+						values: new Map([
+							[homeserver.url, SAMPLE_HOMESERVERS.umbrella],
+							[bridge.id, SAMPLE_BRIDGE_IDS.umbrella]
+						]),
+						instants: SAMPLE_INSTANTS
+					});
+					expect(await fetchStoredTraceAuthors(stopped.databaseUrl)).toEqual([
+						{ action: 'bridge.create', outcome: 'failed', ...asDashboard(PAULA) }
+					]);
+				});
+			});
+		});
+
+		it.each([
+			...CHANGES,
+			{ name: 'deletes the bridge', method: 'DELETE', path: () => '/bridge' } satisfies Change
+		])(
+			'has no route that $name, even for a person it names, and changes nothing',
+			async (change) => {
+				const before = await readEverything();
+
+				const answer = await callDashboard(
+					PAULA,
+					change.method,
+					`/organizations/acme${change.path(pendingConnection)}`,
+					change.body
+				);
+
+				await expectSample('refusal-not-found', answer);
+				expect(await readEverything()).toEqual(before);
+			}
+		);
 	});
 
 	describe('Twake Pro', () => {
@@ -965,6 +1218,58 @@ describe('what Twake Pro changes in the platform', () => {
 				},
 				START_TIMEOUT_MS
 			);
+		});
+	});
+
+	// After Twake Pro, whose tests need Initech's bridge as its creation left it.
+	describe('the Twake dashboard resumes a creation that did not end', () => {
+		it(
+			'answers 202 once its request is saved, with the bridge as it goes on, while the control plane holds the update that registers it, and records the creation once it ended',
+			async () => {
+				const records = await countRecords();
+				const stopped = await readBridge('initech');
+				expect(stopped).toMatchObject({ state: 'creating', failedStep: 'registrations' });
+
+				const { answer, during, recordedDuring } = await callWhileUpdateHeld(
+					() =>
+						callDashboard(
+							PAULA,
+							'POST',
+							'/organizations/initech/bridge',
+							makeCreationValues('initech')
+						),
+					'initech',
+					records
+				);
+
+				await expectSample(
+					'dashboard-bridge-creation-started',
+					answer,
+					makeMasks(SAMPLE_HOMESERVERS.initech)
+				);
+				// The failure of the attempt before is told no more: a creation goes on.
+				expect(during).toMatchObject({ state: 'creating', failedStep: null });
+				expect(recordedDuring).toBe(0);
+				await waitForRecords(records, 1);
+				expect(await readRecordsSince(records)).toEqual([
+					{ action: 'bridge.create', outcome: 'done', ...asDashboard(PAULA) }
+				]);
+				expect(await readBridge('initech')).toMatchObject({ state: 'running', failedStep: null });
+			},
+			START_TIMEOUT_MS
+		);
+
+		it("tells the person of a record that the Twake dashboard made by their address alone in the admin API's trace", async () => {
+			const answer = await platform.callApi('GET', '/trace?organization=initech&limit=1');
+
+			expect(answer.status).toBe(200);
+			expect((answer.body as { records: unknown[] }).records).toEqual([
+				expect.objectContaining({
+					action: 'bridge.create',
+					outcome: 'done',
+					author: { kind: 'person', subject: null, email: PAULA }
+				})
+			]);
 		});
 	});
 

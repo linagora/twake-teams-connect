@@ -23,6 +23,7 @@ import {
 	startBridge,
 	type BridgeRunnerDeps,
 	type BridgeStartPrerequisites,
+	type ChangeListener,
 	type CreationStep
 } from './creation.js';
 import { endLinksAndStop } from './deletion.js';
@@ -125,13 +126,6 @@ type CheckedChange =
 type CheckedTenants =
 	| { readonly kind: 'valid'; readonly tenants: HeldTenants }
 	| { readonly kind: 'invalid'; readonly issues: readonly ChangeIssue[] };
-
-// What a caller that answers before the change ends hears of it while it goes on.
-export interface ChangeListener {
-	// The tenants are saved, with the bridge's start or its start again, and the registrations of a
-	// bridge that gets its home tenant, still to run in the bridge's turn: the caller may answer now.
-	readonly onSaved?: (saved: BridgeRow) => void;
-}
 
 // Sets a bridge's tenants or allowlist, after the bridge's other work. A running bridge's process
 // starts again with them. A bridge that waits for its home tenant takes tenants alone, and

@@ -47,7 +47,9 @@ export async function saveBridge(
 	return saved ?? null;
 }
 
-// A creation run again takes the request it is given, as one that mends a mistyped address.
+// A creation run again takes the request it is given, as one that mends a mistyped address, and is
+// a new attempt: the step that the one before stopped at is told no more, so that a bridge that is
+// `creating` with no failed step is one whose steps go on.
 export async function saveBridgeRequest(
 	database: DatabaseHandle,
 	id: string,
@@ -55,7 +57,7 @@ export async function saveBridgeRequest(
 ): Promise<BridgeRow | null> {
 	const [saved] = await database.db
 		.update(bridges)
-		.set({ ...request, updatedAt: new Date() })
+		.set({ ...request, failedStep: null, updatedAt: new Date() })
 		.where(eq(bridges.id, id))
 		.returning();
 	return saved ?? null;

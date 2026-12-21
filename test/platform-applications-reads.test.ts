@@ -371,13 +371,12 @@ describe('what Twake Pro and the Twake dashboard read of the platform', () => {
 			await expectSample('refusal-unauthorized', answer);
 		});
 
-		it('reads no more than the organizations, and changes nothing', async () => {
+		it('reads no more than the organizations, and has no change but the creation of a bridge', async () => {
 			for (const [method, path] of [
 				['GET', '/organizations/acme/tenants'],
 				['GET', '/organizations/acme/allowlist'],
 				['GET', '/organizations/acme/directory?q=acme'],
 				['POST', '/organizations'],
-				['POST', '/organizations/acme/bridge'],
 				['PUT', '/organizations/acme/allowlist'],
 				['DELETE', '/organizations/acme/bridge']
 			]) {
