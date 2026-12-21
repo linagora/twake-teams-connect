@@ -1,4 +1,4 @@
-import type { FastifyInstance, FastifyRequest } from 'fastify';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 
 import { isSameSecret } from '../../infra/crypto.js';
 import { makeAccessFetcher } from '../console/access.js';
@@ -39,25 +39,26 @@ export function registerApplication(
 			api.decorateRequest('caller', null);
 			registerApiDefaults(api, deps.logger, definition.application);
 			refuseRoutesOutsideOrganizationScope(api, deps.logger);
+			const refuse = async (
+				request: FastifyRequest,
+				reply: FastifyReply,
+				reason: 'token' | 'actor',
+				status: 400 | 401,
+				error: string
+			): Promise<void> => {
+				deps.logger.info(
+					{ requestId: request.id, reason },
+					`${definition.application} call refused`
+				);
+				await reply.code(status).send({ error });
+			};
 			api.addHook('onRequest', async (request, reply) => {
 				const token = findBearerToken(request);
 				if (token === null || !isSameSecret(token, definition.token)) {
-					deps.logger.info(
-						{ requestId: request.id, reason: 'token' },
-						`${definition.application} call refused`
-					);
-					await reply.code(401).send({ error: 'unauthorized' });
-					return;
+					return refuse(request, reply, 'token', 401, 'unauthorized');
 				}
 				const caller = definition.identify(request);
-				if (caller === null) {
-					deps.logger.info(
-						{ requestId: request.id, reason: 'actor' },
-						`${definition.application} call refused`
-					);
-					await reply.code(400).send({ error: 'actor required' });
-					return;
-				}
+				if (caller === null) return refuse(request, reply, 'actor', 400, 'actor required');
 				request.caller = caller;
 			});
 			// The hook above has told who calls before any route runs, or has answered.
