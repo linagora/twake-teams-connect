@@ -1,0 +1,11 @@
+{
+  "status": 200,
+  "body": {
+    "connection": {
+      "id": "0b5c7e92-3d14-4a68-b9f1-6e8a2c4d7f03",
+      "role": "partner",
+      "expiresAt": "2026-12-21T09:30:00.000Z",
+      "revokedAt": "2026-12-15T10:12:00.000Z"
+    }
+  }
+}

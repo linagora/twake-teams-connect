@@ -28,7 +28,25 @@ export async function listSamples(): Promise<string[]> {
 // sample that no suite names fails the reads' suite until a suite takes it.
 export type SampleSuite = 'reads' | 'changes';
 
-const CHANGES_SAMPLES: readonly string[] = [];
+const CHANGES_SAMPLES: readonly string[] = [
+	'refusal-allowlist-failed',
+	'refusal-allowlist-invalid',
+	'refusal-allowlist-not-listed',
+	'refusal-allowlist-not-running',
+	'refusal-connection-spent',
+	'refusal-home-tenant-exists',
+	'refusal-not-running',
+	'refusal-tenant-failed',
+	'refusal-tenant-invalid',
+	'refusal-tenant-name-taken',
+	'twake-pro-allowlist-changed',
+	'twake-pro-allowlist-unchanged',
+	'twake-pro-connection-asked',
+	'twake-pro-connection-revoked',
+	'twake-pro-tenant-corrected',
+	'twake-pro-tenant-disconnected-home',
+	'twake-pro-tenant-disconnected-partner'
+];
 
 function isOwnedBy(suite: SampleSuite, name: string): boolean {
 	const isChanges = CHANGES_SAMPLES.includes(name);

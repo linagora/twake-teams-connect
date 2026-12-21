@@ -1,0 +1,11 @@
+{
+  "status": 400,
+  "body": {
+    "error": "invalid",
+    "issues": [
+      {
+        "code": "email taken"
+      }
+    ]
+  }
+}

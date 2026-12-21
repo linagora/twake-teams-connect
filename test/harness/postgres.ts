@@ -321,6 +321,32 @@ export async function failConnection(
 	});
 }
 
+// Records that a tenant admin used the connection URL, as the pages of a connection do once the
+// tenant is connected: no interface of the platform makes a use without Microsoft's own sign-in.
+export async function markConnectionUsed(
+	platformUrl: string,
+	connectionId: string,
+	tenantId: string
+): Promise<void> {
+	await withConnection(platformUrl, async (sql) => {
+		await sql`
+			update platform.connections set used_at = now(), tenant_id = ${tenantId}
+			where id = ${connectionId}
+		`;
+	});
+}
+
+// Makes Postgres refuse the platform's connection to a bridge's database, as when its role's
+// password changed: the platform sets the password again when it starts the bridge.
+export async function spoilBridgeDatabasePassword(
+	adminUrl: string,
+	bridgeId: string
+): Promise<void> {
+	await withConnection(adminUrl, async (sql) => {
+		await sql.unsafe(`alter role "teamsconnect_${bridgeId}" with password 'spoiled'`);
+	});
+}
+
 // An author as the platform's tables keep it, with the application and the role that the admin
 // API's trace never tells, so that a test reads them where they are kept.
 export interface StoredAuthor {

@@ -1,0 +1,25 @@
+{
+  "status": 200,
+  "body": {
+    "tenants": {
+      "home": {
+        "id": "6f2a1c64-0b5e-4a7d-9d41-1f3c8e5a7b20",
+        "name": "Acme Industries",
+        "emailDomains": [
+          "acme.example.com"
+        ]
+      },
+      "partners": [
+        {
+          "id": "b83d5e07-92c1-4f6a-8a3e-5d7c1e9f0a42",
+          "name": "Stark Industries",
+          "emailDomains": [
+            "stark.example.com",
+            "stark-labs.example.com"
+          ]
+        }
+      ]
+    },
+    "progress": "restarting"
+  }
+}

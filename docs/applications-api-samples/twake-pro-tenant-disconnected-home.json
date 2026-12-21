@@ -1,0 +1,18 @@
+{
+  "status": 200,
+  "body": {
+    "tenants": {
+      "home": null,
+      "partners": [
+        {
+          "id": "b83d5e07-92c1-4f6a-8a3e-5d7c1e9f0a42",
+          "name": "Stark Partners",
+          "emailDomains": [
+            "stark.example.com"
+          ]
+        }
+      ]
+    },
+    "progress": "waiting"
+  }
+}

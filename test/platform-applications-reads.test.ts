@@ -504,7 +504,7 @@ describe('what Twake Pro and the Twake dashboard read of the platform', () => {
 			}
 		});
 
-		it('reads no list of organizations, and changes nothing', async () => {
+		it('reads no list of organizations, and creates and deletes no bridge', async () => {
 			for (const [method, path] of [
 				['GET', '/organizations'],
 				['POST', '/organizations'],

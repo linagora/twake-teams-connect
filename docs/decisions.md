@@ -2384,3 +2384,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: agent (autonomous run of Lot 9, ticket #329), to be confirmed by the maintainer
 - Why: the changes need a world of their own, a bridge that runs and its people, which the reads' suite does not make, and a change must not leave the reads' world otherwise than it was. A sample that is held by the suite that makes its answer is held where its setup is, and the rule that a sample no test compares fails a suite stays.
 - Scope: the samples of the applications' API, #329 and the tickets of #326 that add a change.
+
+## 2026-12-21, [Architecture] Twake Pro changes the connection URLs, the tenants and the allowlist of an organization through the console's routes, and creates and deletes no bridge
+
+- Decision: Twake Pro's scope registers the console's routes that change an organization's connection URLs, tenants and allowlist (`registerOrganizationTenantsChangeRoutes` and `registerOrganizationAllowlistChangeRoutes`), under `/twake-pro/organizations/{id}`. A change is made by the console's code, with its steps, its answers and its refusals, in the name of the person `x-actor` names, in an organization that this person administers according to the directory and in no other, and it is recorded in the trace with that person, `twake-pro` and the role `organization-admin`. The prefix has no route that creates or deletes a bridge, whatever its person asks: those paths answer 404 as any path that is no route does. A connection URL that Twake Pro asked for is used, by a tenant admin, under the author who asked for it.
+- Decided by: agent (autonomous run of Lot 9, ticket #329), to be confirmed by the maintainer
+- Why: spec #326 serves what the console's API changes to the two applications through the same code, so that the three cannot drift apart, and the scope that checks the organization before any route does it for a change as for a read. Only LINAGORA's people create and delete a bridge ("Twake Pro's Microsoft Teams section opens organization by organization, and only LINAGORA creates a bridge", 2026-12-21).
+- Scope: Twake Pro's prefix, #329.

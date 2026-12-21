@@ -12,6 +12,8 @@ export interface ApplicationCallOptions {
 	// The `x-actor` header as the call sends it, URL-encoded or not: none when it is left out.
 	readonly actor?: string;
 	readonly method?: string;
+	// The JSON body the call sends: none when it is left out.
+	readonly body?: unknown;
 }
 
 // An `x-actor` that names nobody the platform can use, as a call sends it: the header left out, an
@@ -40,9 +42,11 @@ export async function callApplication(
 	const headers: Record<string, string> = {};
 	if (options.token !== undefined) headers['authorization'] = `Bearer ${options.token}`;
 	if (options.actor !== undefined) headers['x-actor'] = options.actor;
+	if (options.body !== undefined) headers['content-type'] = 'application/json';
 	const answer = await fetch(`${platform.internalUrl}${path}`, {
 		method: options.method ?? 'GET',
-		headers
+		headers,
+		...(options.body === undefined ? {} : { body: JSON.stringify(options.body) })
 	});
 	const text = await answer.text();
 	return { status: answer.status, body: parseBody(text), headers: answer.headers };
