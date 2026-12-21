@@ -102,12 +102,12 @@ export default ts.config(
 					patterns: [
 						...UNAUTHORED_CHANGES,
 						{
-							// Any such module but the two that tell an error: the one that words it for a log, and
-							// the directory's client, whose error class a route tells a failed read by. The client
-							// reads the directory and changes nothing of the platform. The two that an application's
-							// route reads the request with, in the console's folder, are no more a door to the
-							// platform's own modules than the console's own are.
-							regex: String.raw`^(?!\.\./\.\./infra/errors\.js$|\.\./directory/ldap-rest\.js$|\.\./console/(?:organization-scope|caller)\.js$)(?:.*/)?\.\.(?:/|$)`,
+							// Any such module but three. Two tell an error: the one that words it for a log, and the
+							// directory's client, whose error class a route tells a failed read by; the client reads
+							// the directory and changes nothing of the platform. The third is the organization's
+							// scope, in the console's folder, which an application's route reads as the console's
+							// own do: it tells the organization a request names and is no door to the platform.
+							regex: String.raw`^(?!\.\./\.\./infra/errors\.js$|\.\./directory/ldap-rest\.js$|\.\./console/organization-scope\.js$)(?:.*/)?\.\.(?:/|$)`,
 							allowTypeImports: true,
 							message:
 								'A route reaches the platform through context.platform: add a read to ConsoleReads or a change to ConsoleChanges (console/README.md).'
