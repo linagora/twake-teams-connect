@@ -6,10 +6,11 @@ import type { BridgeViewState } from '../bridges/states.js';
 import { LdapRestError, type DirectoryAdmin } from '../directory/ldap-rest.js';
 import type { ApiContext } from './context.js';
 import { getOrganizationScope, type OrganizationScope } from './organization-scope.js';
+import type { OrganizationBridgeRead } from './reads.js';
 
-// What the console tells of an organization on its screen, read-only: its bridge's state, its
-// tenants, and the people the directory lists as its owner and admins.
-export interface OrganizationView {
+// What an application tells of an organization on its screen, read-only: its bridge's state and its
+// tenants.
+export interface OrganizationSummary {
 	readonly id: string;
 	// What the directory says of the organization, known to an organization admin: a platform admin
 	// opens organizations by their id, and the directory's two reads do not name an organization
@@ -19,6 +20,11 @@ export interface OrganizationView {
 	// Null for an organization without a bridge, or whose bridge is deleted.
 	readonly bridge: BridgeView | null;
 	readonly tenants: TenantsView;
+}
+
+// What the console tells of it: the summary, and the people the directory lists as its owner and
+// admins.
+export interface OrganizationView extends OrganizationSummary {
 	readonly admins: AdminsView;
 }
 
@@ -50,6 +56,21 @@ export type AdminsView =
 // console with the others.
 function toAdminView({ uid, displayName, mail, role, status }: DirectoryAdmin): AdminView {
 	return { uid, displayName, mail, role, status };
+}
+
+function summarizeOrganization(
+	organization: OrganizationScope,
+	read: OrganizationBridgeRead | null
+): OrganizationSummary {
+	return {
+		id: organization.id,
+		name: organization.directoryOrganization?.name ?? null,
+		// The domain of the organization's people is its homeserver's server name, which the
+		// directory's own tells an organization admin and the bridge's tells a platform admin.
+		domain: organization.directoryOrganization?.domain ?? read?.serverName ?? null,
+		bridge: read === null ? null : { state: read.state },
+		tenants: { home: read?.home ?? null, partners: read?.partners ?? [] }
+	};
 }
 
 export function registerOrganizationOverviewRoutes(
@@ -87,16 +108,20 @@ export function registerOrganizationOverviewRoutes(
 			if (admins.state === 'unavailable') return reply.code(503).send({ error: 'unavailable' });
 			if (admins.state !== 'listed') return reply.code(404).send({ error: 'not found' });
 		}
-		const view: OrganizationView = {
-			id: organization.id,
-			name: organization.directoryOrganization?.name ?? null,
-			// The domain of the organization's people is its homeserver's server name, which the
-			// directory's own tells an organization admin and the bridge's tells a platform admin.
-			domain: organization.directoryOrganization?.domain ?? read?.serverName ?? null,
-			bridge: read === null ? null : { state: read.state },
-			tenants: { home: read?.home ?? null, partners: read?.partners ?? [] },
-			admins
-		};
+		const view: OrganizationView = { ...summarizeOrganization(organization, read), admins };
 		return reply.send(view);
+	});
+}
+
+// What Twake Pro tells of the organization it is on: the summary, with the people the directory
+// lists as its owner and admins left out, which Twake Pro knows better.
+export function registerOrganizationSummaryRoutes(
+	scope: FastifyInstance,
+	context: ApiContext
+): void {
+	scope.get('/', async (request, reply) => {
+		const organization = getOrganizationScope(request);
+		const read = await context.platform.reads.readOrganizationBridge(organization.id);
+		return reply.send(summarizeOrganization(organization, read));
 	});
 }

@@ -1,4 +1,4 @@
-import type { FastifyInstance, FastifyReply } from 'fastify';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 
 import { reportError } from '../../infra/errors.js';
@@ -11,6 +11,7 @@ import {
 	type DirectoryState,
 	type EntryPerson
 } from './allowlist-people.js';
+import { getCaller } from './caller.js';
 import type { ApiContext } from './context.js';
 import type { BridgeView, TenantsView } from './organization-overview-routes.js';
 import { getOrganizationScope } from './organization-scope.js';
@@ -66,18 +67,28 @@ function answerChange(reply: FastifyReply, change: AllowlistChange): FastifyRepl
 	}
 }
 
-// The section's routes, in the organization's scope: the allowlist with each person's links, and
-// the changes of its entries.
-export function registerOrganizationAllowlistRoutes(
+// Tells that the directory failed a lookup of the allowlist's people, with the request's id and the
+// application the call comes through.
+function makeDirectoryFailureReporter(
+	context: ApiContext,
+	request: FastifyRequest
+): (error: LdapRestError) => void {
+	const { application } = getCaller(request);
+	return (error) => {
+		reportError(
+			context.logger,
+			error,
+			{ requestId: request.id },
+			`${application} allowlist directory failed`
+		);
+	};
+}
+
+// The allowlist with each person's links, in the organization's scope.
+export function registerOrganizationAllowlistReadRoutes(
 	scope: FastifyInstance,
 	context: ApiContext
 ): void {
-	const reportDirectoryFailure =
-		(requestId: string) =>
-		(error: LdapRestError): void => {
-			reportError(context.logger, error, { requestId }, 'console allowlist directory failed');
-		};
-
 	scope.get('/allowlist', async (request, reply) => {
 		const organization = getOrganizationScope(request);
 		const read = await context.platform.reads.readAllowlist(organization.id);
@@ -93,7 +104,7 @@ export function registerOrganizationAllowlistRoutes(
 			context.workplaceDirectory,
 			organization.id,
 			read.entries.map(({ matrixUserId }) => matrixUserId),
-			reportDirectoryFailure(request.id)
+			makeDirectoryFailureReporter(context, request)
 		);
 		return reply.send({
 			bridge: { state: read.state },
@@ -107,7 +118,13 @@ export function registerOrganizationAllowlistRoutes(
 			}))
 		} satisfies AllowlistView);
 	});
+}
 
+// The changes of its entries, in the same scope.
+export function registerOrganizationAllowlistChangeRoutes(
+	scope: FastifyInstance,
+	context: ApiContext
+): void {
 	scope.put('/allowlist/:matrixUserId', async (request, reply) => {
 		const organization = getOrganizationScope(request);
 		const { matrixUserId } = matrixUserIdParams.parse(request.params);
@@ -123,7 +140,7 @@ export function registerOrganizationAllowlistRoutes(
 						context.workplaceDirectory,
 						organization.id,
 						matrixUserId,
-						reportDirectoryFailure(request.id)
+						makeDirectoryFailureReporter(context, request)
 					)
 			)
 		);
@@ -137,4 +154,13 @@ export function registerOrganizationAllowlistRoutes(
 			await context.platform.changes.removeAllowlistEntry(request, organization.id, matrixUserId)
 		);
 	});
+}
+
+// What the console has of the allowlist: its reads and its changes.
+export function registerOrganizationAllowlistRoutes(
+	scope: FastifyInstance,
+	context: ApiContext
+): void {
+	registerOrganizationAllowlistReadRoutes(scope, context);
+	registerOrganizationAllowlistChangeRoutes(scope, context);
 }

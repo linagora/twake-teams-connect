@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 
 import type { ConsoleAccess } from './access.js';
+import { getCaller } from './caller.js';
 import { requireAccess, type ApiContext, type RouteHook } from './context.js';
 import { registerOrganizationAllowlistRoutes } from './organization-allowlist-routes.js';
 import { registerOrganizationBridgeRoutes } from './organization-bridge-routes.js';
@@ -69,7 +70,7 @@ function makeScopeCheck(context: ApiContext): RouteHook {
 						requestId: request.id,
 						organization: isOrganizationId(organizationId) ? organizationId : null
 					},
-					'console organization refused'
+					`${getCaller(request).application} organization refused`
 				);
 				await reply.code(403).send({ error: 'forbidden' });
 				return;
@@ -79,18 +80,19 @@ function makeScopeCheck(context: ApiContext): RouteHook {
 
 // The routes under /organizations/{id}, in a scope of their own: the caller's access to that
 // organization is checked once, for the scope's every route, whatever its method and path, those
-// no route serves included, and no route of the scope can be reached without it. The routes of an
-// organization's sections join below, each in a file of its own, as `registerSessionRoutes` does.
-export function registerOrganizationRoutes(api: FastifyInstance, context: ApiContext): void {
+// no route serves included, and no route of the scope can be reached without it. `registerSections`
+// adds the routes that the application has in it: the console's, below, and each other
+// application's own, which have the same check.
+export function registerOrganizationScope(
+	api: FastifyInstance,
+	context: ApiContext,
+	registerSections: (scope: FastifyInstance) => void
+): void {
 	void api.register(
 		async (scope) => {
 			scope.decorateRequest('organization', null);
 			scope.addHook('onRequest', makeScopeCheck(context));
-			registerOrganizationOverviewRoutes(scope, context);
-			registerOrganizationBridgeRoutes(scope, context);
-			registerOrganizationTenantsRoutes(scope, context);
-			registerOrganizationAllowlistRoutes(scope, context);
-			registerOrganizationDirectoryRoutes(scope, context);
+			registerSections(scope);
 			// What no route of the scope serves, for a person it lets in: the scope's hook runs for it too,
 			// at the organization's own address as at any path under it, which a catch-all route would
 			// not reach.
@@ -100,4 +102,16 @@ export function registerOrganizationRoutes(api: FastifyInstance, context: ApiCon
 		},
 		{ prefix: '/organizations/:organizationId' }
 	);
+}
+
+// The console's sections of an organization, each in a file of its own, as `registerSessionRoutes`
+// does for the session's.
+export function registerOrganizationRoutes(api: FastifyInstance, context: ApiContext): void {
+	registerOrganizationScope(api, context, (scope) => {
+		registerOrganizationOverviewRoutes(scope, context);
+		registerOrganizationBridgeRoutes(scope, context);
+		registerOrganizationTenantsRoutes(scope, context);
+		registerOrganizationAllowlistRoutes(scope, context);
+		registerOrganizationDirectoryRoutes(scope, context);
+	});
 }

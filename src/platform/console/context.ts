@@ -85,10 +85,16 @@ export async function requireAccess(
 	request: FastifyRequest,
 	reply: FastifyReply
 ): Promise<ConsoleAccess | null> {
+	const caller = getCaller(request);
 	try {
-		return await context.fetchAccess(getCaller(request));
+		return await context.fetchAccess(caller);
 	} catch (error: unknown) {
-		reportError(context.logger, error, { requestId: request.id }, 'console directory failed');
+		reportError(
+			context.logger,
+			error,
+			{ requestId: request.id },
+			`${caller.application} directory failed`
+		);
 		await reply.code(503).send({ error: 'unavailable' });
 		return null;
 	}
