@@ -265,7 +265,8 @@ for (const locale of LOCALES) {
 		}) => {
 			const { toPick, guest, left } = stack.allowlist.people;
 			await openAllowlist(page, stack, stack.persons.allowlistAdmin);
-			await expect(findAllowlistTitle(page)).toBeVisible();
+			// The button is disabled, and takes no focus, until the platform has given the allowlist.
+			await expect(findAllowlistAdd(page)).toBeEnabled();
 
 			// The search opens on its field, takes a name and the Enter key, and offers the person.
 			await findAllowlistAdd(page).focus();
