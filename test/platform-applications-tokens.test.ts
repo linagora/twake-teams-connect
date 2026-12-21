@@ -289,6 +289,31 @@ describe("the platform's tokens for Twake Pro and the Twake dashboard", () => {
 		});
 	});
 
+	// docs/applications-api.md: the router answers these two before any hook reads a token.
+	describe("the server's own router", () => {
+		it('answers a malformed percent-encoding with 400 on any path, whoever calls', async () => {
+			for (const platform of [both, dashboardOnly, twakeProOnly]) {
+				for (const path of [
+					'/dashboard/organizations/%E0%A4%A',
+					'/twake-pro/organizations/%E0%A4%A',
+					'/api/bridges/%E0%A4%A'
+				]) {
+					const answer = await callApplication(platform, path);
+					expect([path, answer.status]).toEqual([path, 400]);
+				}
+			}
+		});
+
+		it('answers a parameter of more than 100 characters with 414 under a prefix that is served, and 404 under one that is not', async () => {
+			const tooLong = `/organizations/${'a'.repeat(101)}`;
+			for (const path of [`/dashboard${tooLong}`, `/twake-pro${tooLong}`]) {
+				expect([path, (await callApplication(both, path)).status]).toEqual([path, 414]);
+			}
+			expect((await callApplication(twakeProOnly, `/dashboard${tooLong}`)).status).toBe(404);
+			expect((await callApplication(dashboardOnly, `/twake-pro${tooLong}`)).status).toBe(404);
+		});
+	});
+
 	describe("the command line's API and the public listener", () => {
 		it("answers the command line's token as before, and takes neither application's", async () => {
 			const own = await both.callApi('GET', '/bridges');
