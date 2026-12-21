@@ -39,13 +39,15 @@ const EARLIER: FakePerson = {
 	subject: 'subject-of-earl'
 };
 
-const consoleAuthor = (person: FakePerson, role: string): StoredAuthor => ({
-	kind: 'person',
-	application: 'console',
-	role,
-	subject: person.subject ?? null,
-	email: person.email
-});
+function makeConsoleAuthor(person: FakePerson, role: string): StoredAuthor {
+	return {
+		kind: 'person',
+		application: 'console',
+		role,
+		subject: person.subject ?? null,
+		email: person.email
+	};
+}
 const COMMAND_LINE_AUTHOR: StoredAuthor = {
 	kind: 'command-line',
 	application: 'command-line',
@@ -65,6 +67,14 @@ interface TraceAnswer {
 	readonly outcome: string;
 }
 
+// A record of the trace as the database keeps it: what the change was and how it ended, and the
+// author in the columns that keep them.
+interface StoredRecord {
+	readonly action: string;
+	readonly outcome: string;
+	readonly author: StoredAuthor;
+}
+
 describe("the trace's author", () => {
 	let sso: FakeSso;
 	let directory: FakeLdapRest;
@@ -77,7 +87,7 @@ describe("the trace's author", () => {
 
 	// What each record of the trace holds of its author, the oldest first, once the first `skip`
 	// records, which earlier tests wrote, are left out.
-	const readAuthors = async (skip = 0) =>
+	const readAuthors = async (skip = 0): Promise<StoredRecord[]> =>
 		(await fetchStoredTraceAuthors(platform.databaseUrl)).slice(skip).map((record) => ({
 			action: record.action,
 			outcome: record.outcome,
@@ -155,16 +165,16 @@ describe("the trace's author", () => {
 			{
 				action: 'bridge.create',
 				outcome: 'done',
-				author: consoleAuthor(ADA, 'platform-admin')
+				author: makeConsoleAuthor(ADA, 'platform-admin')
 			},
 			{
 				action: 'connection.ask',
 				outcome: 'done',
-				author: consoleAuthor(ADA, 'platform-admin')
+				author: makeConsoleAuthor(ADA, 'platform-admin')
 			}
 		]);
 		expect(await fetchStoredConnectionAuthor(platform.databaseUrl, connection.id)).toEqual(
-			consoleAuthor(ADA, 'platform-admin')
+			makeConsoleAuthor(ADA, 'platform-admin')
 		);
 	}, 300_000);
 
@@ -185,12 +195,12 @@ describe("the trace's author", () => {
 			{
 				action: 'connection.ask',
 				outcome: 'done',
-				author: consoleAuthor(OLGA, 'organization-admin')
+				author: makeConsoleAuthor(OLGA, 'organization-admin')
 			},
 			{ action: 'connection.ask', outcome: 'done', author: COMMAND_LINE_AUTHOR }
 		]);
 		expect(await fetchStoredConnectionAuthor(platform.databaseUrl, connection.id)).toEqual(
-			consoleAuthor(OLGA, 'organization-admin')
+			makeConsoleAuthor(OLGA, 'organization-admin')
 		);
 		expect(
 			await fetchStoredConnectionAuthor(platform.databaseUrl, commandLineConnection.id)
@@ -214,7 +224,7 @@ describe("the trace's author", () => {
 			{
 				action: 'connection.use',
 				outcome: 'failed',
-				author: consoleAuthor(OLGA, 'organization-admin')
+				author: makeConsoleAuthor(OLGA, 'organization-admin')
 			}
 		]);
 	}, 300_000);
