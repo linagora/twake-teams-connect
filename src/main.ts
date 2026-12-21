@@ -38,6 +38,7 @@ import { makeLinkBreakingAdapter } from './modules/link/breaking-adapter.js';
 import { makeLinkCommands } from './modules/link/commands.js';
 import { fetchLinkCounts } from './modules/link/counts.js';
 import { makeRedirectUri, registerSignInRoutes } from './modules/link/sign-in.js';
+import { queueBridgeRemoval } from './modules/removal/bridge-removal.js';
 import { deleteEndedSubscriptions, type EndedSubscription } from './modules/subscription/calls.js';
 import { makeSendQueueHandler } from './modules/send-queue/handlers.js';
 import {
@@ -83,7 +84,8 @@ async function start(config: Config, logger: Logger): Promise<void> {
 		stuckAfterMs,
 		retryMs: config.homeserverOutboxRetryMs
 	});
-	const allowlist = makeAllowlist(config.tenants, config.allowlist);
+	// A bridge that is being removed names nobody: none may link, and none is offered a sign-in.
+	const allowlist = makeAllowlist(config.tenants, config.isBeingRemoved ? [] : config.allowlist);
 	const product = makeProductSide(config, logger);
 	const secretBox = makeSecretBox(config.tokenEncryptionKey);
 	const linkNotices = {
@@ -283,12 +285,16 @@ async function start(config: Config, logger: Logger): Promise<void> {
 	// shutdown: a SIGTERM while it waits for the send queue's lock would end it without one.
 	await settleInterruptedSends(sendQueueDeps);
 	await requestCatchUpsAfterLongStop({ database, logger });
-	await endLinksTheAllowlistNoLongerAllows({
-		database,
-		allowlist,
-		logger,
-		deleteEndedSubscriptions: deleteEnded
-	});
+	if (config.isBeingRemoved) {
+		await queueBridgeRemoval({ database, logger, deleteEndedSubscriptions: deleteEnded });
+	} else {
+		await endLinksTheAllowlistNoLongerAllows({
+			database,
+			allowlist,
+			logger,
+			deleteEndedSubscriptions: deleteEnded
+		});
+	}
 	await endOffersTheAllowlistNoLongerNames({ database, allowlist, logger });
 	await app.listen({ host: config.httpHost, port: config.httpPort });
 	relay.start();
