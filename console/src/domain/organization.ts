@@ -84,6 +84,29 @@ export function isInTrouble(organization: Organization): boolean {
 	);
 }
 
+// What a bridge's links come to, for a person who reads the list: the platform counts them through
+// the bridge's process, and gives no count when no process answers.
+export type BridgeLinks =
+	| { readonly kind: 'counted'; readonly count: number }
+	| { readonly kind: 'none' }
+	| { readonly kind: 'unknown' };
+
+// Without a count, the bridge's state says why. A bridge that is creating, or waits for its home
+// tenant, is not one the platform runs: its process is only starting, or is stopped, and it has no
+// link to count, whether it never ran or lost its home tenant, which ends every link before the
+// bridge stops. Any other bridge is one whose process the platform expects to answer, so that its
+// links are unknown, as are those of a state this console does not word.
+export function computeBridgeLinks(bridge: Pick<Bridge, 'state' | 'links'>): BridgeLinks {
+	if (bridge.links !== null) return { kind: 'counted', count: bridge.links };
+	switch (findBridgeState(bridge)) {
+		case 'creating':
+		case 'waiting for its home tenant':
+			return { kind: 'none' };
+		default:
+			return { kind: 'unknown' };
+	}
+}
+
 // What an organization is called: its domain, or, where the control plane lists none, its bridge's
 // server name or its id.
 export function computeOrganizationName(organization: Organization): string {

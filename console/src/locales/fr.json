@@ -132,6 +132,7 @@
 			"action": "Action"
 		},
 		"unknown": "Inconnu",
+		"noLink": "Aucune liaison",
 		"notDeployed": "Plus déployée",
 		"deployment": {
 			"queued": "En attente",

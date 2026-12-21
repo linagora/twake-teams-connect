@@ -15,6 +15,7 @@ import { useMessages } from '@/ui/i18n/use-messages';
 import { useNumberFormat } from '@/ui/i18n/use-number-format';
 import { BridgeCell } from '@/ui/sections/organizations/BridgeCell';
 import { DeploymentCell } from '@/ui/sections/organizations/DeploymentCell';
+import { LinksCell } from '@/ui/sections/organizations/LinksCell';
 
 export interface OrganizationRowProps {
 	readonly organization: Organization;
@@ -66,11 +67,7 @@ export function OrganizationRow({
 				{bridge === null ? null : formatNumber(bridge.exitsInRow)}
 			</TableCell>
 			<TableCell data-testid={`organization-${organization.id}-links`}>
-				{bridge === null
-					? null
-					: bridge.links === null
-						? t('organizations.unknown')
-						: formatNumber(bridge.links)}
+				{bridge === null ? null : <LinksCell bridge={bridge} />}
 			</TableCell>
 			<TableCell>
 				{isBridgeCreatable(organization) ? (

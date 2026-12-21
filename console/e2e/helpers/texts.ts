@@ -165,8 +165,10 @@ export interface OrganizationsTexts {
 		// What a bridge whose creation stopped at its registration says: the step, as a person reads it.
 		readonly failedAtRegistration: string;
 	};
-	// What the cell of a value the platform does not tell says.
+	// What the cell of a value the platform does not tell says, and the one of the links of a bridge
+	// that has none.
 	readonly unknown: string;
+	readonly noLink: string;
 	readonly createButton: string;
 	readonly dialogTitle: string;
 	readonly serverNameLabel: string;
@@ -215,6 +217,7 @@ export const TEXTS: Readonly<Record<Locale, Texts>> = {
 				failedAtRegistration: 'Failed at: registration with the homeserver'
 			},
 			unknown: 'Unknown',
+			noLink: 'No link',
 			createButton: 'Create the bridge',
 			dialogTitle: 'Create the bridge',
 			serverNameLabel: 'Server name',
@@ -385,6 +388,7 @@ export const TEXTS: Readonly<Record<Locale, Texts>> = {
 				failedAtRegistration: 'Échec à : enregistrement auprès du homeserver'
 			},
 			unknown: 'Inconnu',
+			noLink: 'Aucune liaison',
 			createButton: 'Créer la passerelle',
 			dialogTitle: 'Créer la passerelle',
 			serverNameLabel: 'Nom du serveur',
