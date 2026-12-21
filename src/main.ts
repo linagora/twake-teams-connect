@@ -13,7 +13,7 @@ import { makeHttpServer, makeReadinessCheck } from './infra/http.js';
 import { installShutdown, type ShutdownStep } from './infra/lifecycle.js';
 import { BRIDGE_SERVICE_NAME, makeLogger, type Logger } from './infra/logger.js';
 import { makeMetrics, makeMetricsServer, registerReadGauge } from './infra/metrics.js';
-import { makeBotEventHandler } from './modules/bot/handlers.js';
+import { makeBotEventHandler, makeRemovedBotEventHandler } from './modules/bot/handlers.js';
 import { BridgeBotRooms } from './modules/bridging/bot-rooms.js';
 import { InternalUserRooms } from './modules/bridging/internal-user-rooms.js';
 import { makeGhostInviteHandler } from './modules/bridging/ghost-invites.js';
@@ -230,14 +230,10 @@ async function start(config: Config, logger: Logger): Promise<void> {
 		signInTimeoutMs: config.signInTimeoutMs,
 		onLinked: wakeWorkers
 	});
-	registerTransactionRoutes(app, {
-		database,
-		hsToken: config.hsToken,
-		logger,
-		metrics,
-		isBridgeUser: (userId) => gateway.isBridgeUser(userId),
-		handlers: [
-			makeBotEventHandler({
+	// A bridge that is being removed accepts no new chat, which its removal would leave out.
+	const botHandler = config.isBeingRemoved
+		? makeRemovedBotEventHandler(gateway.botUserId)
+		: makeBotEventHandler({
 				botUserId: gateway.botUserId,
 				homeserverName: config.homeserverName,
 				allowlist,
@@ -246,7 +242,15 @@ async function start(config: Config, logger: Logger): Promise<void> {
 					publicUrl: config.publicUrl,
 					deleteEndedSubscriptions: deleteEnded
 				})
-			}),
+			});
+	registerTransactionRoutes(app, {
+		database,
+		hsToken: config.hsToken,
+		logger,
+		metrics,
+		isBridgeUser: (userId) => gateway.isBridgeUser(userId),
+		handlers: [
+			botHandler,
 			makeSendQueueHandler(logger),
 			makeFileUrlHandler(logger),
 			makePortalRoomInviteHandler({ botUserId: gateway.botUserId, logger }),

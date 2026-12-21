@@ -43,6 +43,16 @@ export function makeBotEventHandler(context: BotContext): EventHandler {
 	};
 }
 
+// The bridge bot of a bridge that is being removed takes no command and accepts no chat: it
+// declines each invite, so that no chat comes after the removal queued the notices and the leaves
+// of those that were there (#318).
+export function makeRemovedBotEventHandler(botUserId: string): EventHandler {
+	return async (tx, event) => {
+		if (event.kind !== 'invite' || event.invitee !== botUserId) return;
+		await enqueueHomeserverAction(tx, { kind: 'leave', roomId: event.roomId });
+	};
+}
+
 async function handleInvite(
 	tx: DatabaseTransaction,
 	context: BotContext,

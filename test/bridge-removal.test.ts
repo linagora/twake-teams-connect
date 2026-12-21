@@ -200,6 +200,21 @@ describe('a bridge that starts as being removed once more, after a start that le
 	});
 });
 
+describe('a bridge that starts as being removed, and is invited to a chat', () => {
+	const stack = useStack({ internalUsers: ['sara'] });
+
+	it('declines the invite of a direct chat and writes nothing in it, so that no chat comes after the removal', async () => {
+		expect(await stack().stopBridge()).toBe(0);
+		await stack().startBridgeAgain({ BEING_REMOVED: 'true' });
+		const sara = await stack().registerInternalUser('sara');
+
+		const roomId = await sara.matrix.createDirectChat(stack().botUserId);
+
+		await waitForLeave(sara.matrix, roomId, stack().botUserId);
+		expect(await sara.matrix.fetchMessages(roomId, stack().botUserId)).toEqual([]);
+	});
+});
+
 // A linked internal user's 1:1 with a Teams user, and its portal room once they joined it, where
 // the Teams user wrote "Bonjour".
 async function openOneOnOne(

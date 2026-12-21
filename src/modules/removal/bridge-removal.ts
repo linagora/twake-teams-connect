@@ -1,7 +1,7 @@
 import { enqueueHomeserverAction } from '../../homeserver/outbox.js';
 import type { DatabaseHandle, DatabaseTransaction } from '../../infra/db.js';
 import type { Logger } from '../../infra/logger.js';
-import { botDirectChats } from '../bot/schema.js';
+import { botDirectChatChecks, botDirectChats } from '../bot/schema.js';
 import { portalRooms } from '../bridging/schema.js';
 import { endLinks } from '../link/ends.js';
 import type { EndedSubscription } from '../subscription/calls.js';
@@ -68,6 +68,9 @@ async function queueCalls(tx: DatabaseTransaction): Promise<RemovalCounts> {
 	for (const { roomId } of chats) {
 		await enqueueHomeserverAction(tx, { kind: 'leave', roomId });
 	}
+	// The check of a chat, which opens a new chat for an encrypted one, has no use for a chat the bot
+	// leaves, and the new chat would come after the removal.
+	await tx.delete(botDirectChatChecks);
 	// A portal room says it no longer crosses, then its ghosts leave, then the bot, which reads the
 	// ghosts while it is in the room.
 	const rooms = await tx.select({ roomId: portalRooms.roomId }).from(portalRooms);

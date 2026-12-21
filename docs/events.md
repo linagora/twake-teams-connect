@@ -8,7 +8,8 @@ The homeserver pushes its transactions to `PUT /_matrix/app/v1/transactions/{txn
 
 | Event | When | Effect |
 | --- | --- | --- |
-| `m.room.member` with membership `invite`, for the bridge bot | The invite is marked `is_direct` and comes from a user of the bridge's homeserver | Records the direct chat with its user, and joins the room |
+| `m.room.member` with membership `invite`, for the bridge bot | The bridge is being removed (#318) | Leaves the room, and the bot takes no command: no chat comes after the removal |
+| | The invite is marked `is_direct` and comes from a user of the bridge's homeserver | Records the direct chat with its user, and joins the room |
 | | Otherwise | Leaves the room |
 | `m.room.member` with membership `invite`, for anyone else | Into a portal room (#12) | Queues the invite's revocation, then a notice of the bridge bot in the room that says why |
 | `m.room.member` with membership `invite`, for a ghost | Into a room the bridge did not create, a direct chat included (#12) | Queues the ghost's decline, then, when the inviter has a direct chat with the bridge bot, a notice in the latest one that points to the chat command |

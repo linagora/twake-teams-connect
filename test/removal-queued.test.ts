@@ -1,6 +1,8 @@
 import { describe, expect, inject, it } from 'vitest';
 
 import { connectDatabase, type DatabaseHandle } from '../src/infra/db.js';
+import { BRIDGE_SERVICE_NAME, makeLogger } from '../src/infra/logger.js';
+import { queueBridgeRemoval } from '../src/modules/removal/bridge-removal.js';
 import { hasRemovalToQueue } from '../src/modules/removal/queued.js';
 import { createDatabase, migrateUpTo, savePortalRoom } from './harness/postgres.js';
 
@@ -59,6 +61,27 @@ describe('whether a bridge has a removal to queue', () => {
 			await database.sql`insert into bridge_removal default values`;
 
 			expect(await hasRemovalToQueue(database)).toBe(false);
+		});
+	});
+});
+
+describe('what the removal of a bridge queues for its direct chats', () => {
+	it('drops the pending checks of the chats, which the bot leaves, so that no check opens a new chat after the removal', async () => {
+		await withMigratedDatabase(WITH_REMOVALS, async (database) => {
+			await database.sql`
+				insert into bot_direct_chats (room_id, user_id) values ('!chat:localhost', '@dora:localhost')
+			`;
+			await database.sql`
+				insert into bot_direct_chat_checks (room_id, user_id) values ('!chat:localhost', '@dora:localhost')
+			`;
+
+			await queueBridgeRemoval({
+				database,
+				logger: makeLogger(BRIDGE_SERVICE_NAME, 'silent'),
+				deleteEndedSubscriptions: () => Promise.resolve()
+			});
+
+			expect(await database.sql`select room_id from bot_direct_chat_checks`).toHaveLength(0);
 		});
 	});
 });
