@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
 
-import { callApplication } from './harness/applications.js';
+import { callApplication, UNUSABLE_ACTORS } from './harness/applications.js';
 import { makeToken } from './harness/bridge-process.js';
 import { startFakeWorkplace, type FakeWorkplace } from './harness/fake-workplace.js';
 import { startPlatform, type RunningPlatform } from './harness/platform.js';
@@ -168,13 +168,57 @@ describe("the platform's tokens for Twake Pro and the Twake dashboard", () => {
 			expect(answer).toMatchObject({ status: 404, body: { error: 'not found' } });
 		});
 
-		it('needs no person named, and ignores one that is', async () => {
+		it('needs no person named to read, and ignores one that is no address', async () => {
 			const answer = await callApplication(both, '/dashboard/organizations', {
 				token: DASHBOARD_TOKEN,
 				actor: 'not an address'
 			});
 
 			expect(answer.status).toBe(200);
+		});
+
+		it('serves a HEAD that names nobody, as it serves a GET', async () => {
+			const answer = await callApplication(both, '/dashboard/organizations', {
+				method: 'HEAD',
+				token: DASHBOARD_TOKEN
+			});
+
+			expect(answer.status).toBe(200);
+		});
+
+		it.each(UNUSABLE_ACTORS)(
+			'refuses a change that $call, on a path that is no route as on one that is',
+			async ({ actor }) => {
+				for (const method of ['POST', 'PUT', 'PATCH', 'DELETE']) {
+					for (const path of [
+						'/dashboard/organizations',
+						'/dashboard/organizations/acme',
+						'/dashboard/nothing'
+					]) {
+						const answer = await callApplication(both, path, {
+							method,
+							token: DASHBOARD_TOKEN,
+							...(actor === undefined ? {} : { actor })
+						});
+						expect([method, path, answer.status, answer.body]).toEqual([
+							method,
+							path,
+							400,
+							{ error: 'actor required' }
+						]);
+					}
+				}
+			}
+		);
+
+		it('lets a change that names its person reach the routes, where it finds none that the dashboard may call', async () => {
+			const answer = await callApplication(both, '/dashboard/organizations', {
+				method: 'POST',
+				token: DASHBOARD_TOKEN,
+				actor: encodeURIComponent(ACTOR)
+			});
+
+			expect(answer).toMatchObject({ status: 404, body: { error: 'not found' } });
 		});
 
 		it('is not served on a platform that has no token for it', async () => {
@@ -236,29 +280,26 @@ describe("the platform's tokens for Twake Pro and the Twake dashboard", () => {
 			}
 		});
 
-		it.each([
-			{ call: 'names nobody', actor: undefined },
-			{ call: 'names an empty address', actor: '' },
-			{ call: 'names what is no address', actor: 'olga' },
-			{ call: 'names an address that cannot be decoded', actor: 'olga%E0%A4%A@example.com' },
-			{ call: 'names two addresses', actor: 'olga%40example.com%2C%20rob%40example.com' }
-		])('refuses a call that $call, whatever it asks for', async ({ actor }) => {
-			for (const path of [
-				'/twake-pro/organizations/acme',
-				'/twake-pro/organizations/acme/allowlist',
-				'/twake-pro/nothing'
-			]) {
-				const answer = await callApplication(both, path, {
-					token: TWAKE_PRO_TOKEN,
-					...(actor === undefined ? {} : { actor })
-				});
-				expect([path, answer.status, answer.body]).toEqual([
-					path,
-					400,
-					{ error: 'actor required' }
-				]);
+		it.each(UNUSABLE_ACTORS)(
+			'refuses a call that $call, whatever it asks for',
+			async ({ actor }) => {
+				for (const path of [
+					'/twake-pro/organizations/acme',
+					'/twake-pro/organizations/acme/allowlist',
+					'/twake-pro/nothing'
+				]) {
+					const answer = await callApplication(both, path, {
+						token: TWAKE_PRO_TOKEN,
+						...(actor === undefined ? {} : { actor })
+					});
+					expect([path, answer.status, answer.body]).toEqual([
+						path,
+						400,
+						{ error: 'actor required' }
+					]);
+				}
 			}
-		});
+		);
 
 		it('lets nobody in to an organization while the platform has no directory to ask', async () => {
 			const answer = await callApplication(both, '/twake-pro/organizations/acme', {

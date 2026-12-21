@@ -1,4 +1,5 @@
 import type { ApplicationDefinition } from './application.js';
+import { parseActor } from './actor.js';
 import { registerOrganizationScope } from '../console/organization-routes.js';
 import {
 	registerDashboardListRoutes,
@@ -6,16 +7,18 @@ import {
 } from './dashboard-routes.js';
 import { registerDashboardTraceRoutes } from './trace-routes.js';
 
-// The Twake dashboard reads every organization, so that it has the role that sees them all, and
-// names nobody: its own people's roles are its own to check.
+// The Twake dashboard reads every organization, so that it has the role that sees them all. It
+// names the person it acts for by their address, which a read does not need and a change cannot do
+// without, since the person is who the trace names: the address is none when the call names nobody
+// it can use, and the platform then refuses the change.
 export function makeDashboard(token: string): ApplicationDefinition {
 	return {
 		application: 'dashboard',
 		prefix: '/dashboard',
 		token,
-		identify: () => ({
+		identify: (request) => ({
 			application: 'dashboard',
-			address: null,
+			address: parseActor(request.headers['x-actor']),
 			subject: null,
 			roles: ['platform-admin']
 		}),

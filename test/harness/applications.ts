@@ -14,6 +14,22 @@ export interface ApplicationCallOptions {
 	readonly method?: string;
 }
 
+// An `x-actor` that names nobody the platform can use, as a call sends it: the header left out, an
+// empty one, a name that is no address, an address that cannot be decoded, two addresses, and one
+// longer than an address may be (RFC 5321's 254 characters).
+export interface UnusableActor {
+	readonly call: string;
+	readonly actor: string | undefined;
+}
+export const UNUSABLE_ACTORS: readonly UnusableActor[] = [
+	{ call: 'names nobody', actor: undefined },
+	{ call: 'names an empty address', actor: '' },
+	{ call: 'names what is no address', actor: 'olga' },
+	{ call: 'names an address that cannot be decoded', actor: 'olga%E0%A4%A@example.com' },
+	{ call: 'names two addresses', actor: 'olga%40example.com%2C%20rob%40example.com' },
+	{ call: 'names an address that is too long', actor: `${'a'.repeat(255)}%40example.com` }
+];
+
 // What a call to the platform's internal listener answers, as Twake Pro and the Twake dashboard
 // make it: the body is the JSON it answered, or its text when it answered none.
 export async function callApplication(

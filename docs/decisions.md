@@ -2370,3 +2370,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: agent (autonomous run of Lot 9, ticket #351), to be confirmed by the maintainer
 - Why: a page in two languages reads as a mistake and a screen reader cannot speak both; the reader's browser says which one they want, and the page now names it.
 - Scope: the file URLs' pages (#351).
+
+## 2026-12-21, [Security] A call of an application that is not a read names its person, whichever the application, and nothing changes without one
+
+- Decision: a call of the Twake dashboard or of Twake Pro whose method is neither `GET` nor `HEAD` carries an `x-actor` that is an address, as every call of Twake Pro does. A call that names nobody, names what cannot be decoded, names what is no address or names two gets 400 `actor required` before any route runs, the paths that are no route included, and changes nothing. The Twake dashboard's reads still need no person, and ignore an `x-actor` that is no address. This makes the Twake dashboard meet, at its first change, the entry of 2026-12-21 "Twake Pro and the Twake dashboard each call the platform with a token of their own and name the person who acts", whose "a change that names nobody is refused" it did not meet while it only read.
+- Decided by: agent (autonomous run of Lot 9, ticket #329), to be confirmed by the maintainer
+- Why: the trace tells the person of every change, and the Twake dashboard's token reaches every organization: a change made with it and no person would leave a record that nobody answers for. The hook decides by the method and before the routes, so that a route that a later ticket adds is covered without it, and a path that is no route answers as one that is, which tells a caller that has the token nothing of the routes. The command line is not an application, and keeps recording a change as its own.
+- Scope: the two applications' prefixes, #329.

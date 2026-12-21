@@ -381,8 +381,10 @@ describe('what Twake Pro and the Twake dashboard read of the platform', () => {
 				['PUT', '/organizations/acme/allowlist'],
 				['DELETE', '/organizations/acme/bridge']
 			]) {
+				// A change names its person, wherever it goes: the routes that are not there answer then.
 				const answer = await callApplication(platform, `/dashboard${path}`, {
 					token: DASHBOARD_TOKEN,
+					actor: encodeURIComponent(OWNERS.acme),
 					method
 				});
 				await expectSample('refusal-not-found', answer);
