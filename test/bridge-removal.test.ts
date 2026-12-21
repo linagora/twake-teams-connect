@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { hideIssuedTokens, requestSignInUrls, waitForBotMessage } from './harness/linking.js';
 import { findLogLines } from './harness/log-lines.js';
+import { parseLogLines } from './harness/log-guard.js';
 import { fetchMetric } from './harness/metrics.js';
 import { TestMatrixUser } from './harness/matrix-user.js';
 import {
@@ -14,7 +15,7 @@ import {
 	type JoinedRoom
 } from './harness/portal-rooms.js';
 import { fetchLinkId } from './harness/postgres.js';
-import { useStack, type Stack } from './harness/stack.js';
+import { getHomeserverProxy, useStack, type Stack } from './harness/stack.js';
 import {
 	linkPartnerGuest,
 	waitForSubscription,
@@ -23,6 +24,8 @@ import {
 import { waitForValue, waitUntil } from './harness/wait.js';
 
 // What the bridge bot tells an internal user in their direct chat once their bridge is removed.
+const BRIDGE_REMOVED_TEXT =
+	'La passerelle entre Twake Chat et Microsoft Teams est supprimée : plus aucune liaison avec Teams n’est possible, et la passerelle n’agit plus dans Teams en votre nom. Vos salons reliés à des discussions Teams restent ici avec leur historique, mais ce qui s’y écrit n’arrive plus dans Teams. Je quitte cette discussion : je ne répondrai plus à vos commandes.';
 const BRIDGE_REMOVED_NOTICE =
 	/^La passerelle entre Twake Chat et Microsoft Teams est supprimée : plus aucune liaison avec Teams n’est possible/;
 // What it tells them once the allowlist no longer allows a link.
@@ -171,6 +174,57 @@ describe('a bridge that starts as being removed, with a room its bot left before
 		expect(await olga.guest.user.matrix.fetchNotices(olga.room.roomId, stack().botUserId)).toEqual(
 			[]
 		);
+	});
+});
+
+describe('a bridge that starts as being removed once more, after a start that left calls pending', () => {
+	const stack = useStack({ internalUsers: ['quentin', 'rita'], homeserverProxy: true });
+	afterEach(async () => {
+		await hideIssuedTokens(stack());
+		getHomeserverProxy(stack()).setSendFault('none');
+		getHomeserverProxy(stack()).setRoomFault('none');
+	});
+
+	it('tells no one twice and leaves no room out, whichever call the first start left to the homeserver', async () => {
+		const quentin = await openOneOnOne(stack(), 'quentin', 'Grace');
+		const rita = await openOneOnOne(stack(), 'rita', 'Hedy');
+		const proxy = getHomeserverProxy(stack());
+		// The homeserver refuses, for now, the notice of each direct chat and every call in Quentin's
+		// portal room.
+		proxy.setSendFault({ body: BRIDGE_REMOVED_TEXT, times: 1000, answer: 'server_error' });
+		proxy.setRoomFault({ roomId: quentin.room.roomId });
+		expect(await stack().stopBridge()).toBe(0);
+		await stack().startBridgeAgain({ BEING_REMOVED: 'true' });
+		await waitUntil(
+			async () => proxy.countFaultedSends() > 0 && proxy.countFaultedRoomCalls() > 0,
+			'the homeserver to refuse a call of each kind'
+		);
+		// Rita's portal room, which the homeserver does not refuse, is closed.
+		await waitForLeave(rita.guest.user.matrix, rita.room.roomId, stack().botUserId);
+		expect(await stack().stopBridge()).toBe(0);
+		proxy.setSendFault('none');
+		proxy.setRoomFault('none');
+
+		await stack().startBridgeAgain({ BEING_REMOVED: 'true' });
+
+		for (const { guest, room, ghostIds } of [quentin, rita]) {
+			for (const userId of [stack().botUserId, ...ghostIds]) {
+				await waitForLeave(guest.user.matrix, room.roomId, userId);
+			}
+			const notices = await guest.user.matrix.fetchNotices(room.roomId, stack().botUserId);
+			expect(notices.map(({ body }) => body)).toEqual([ROOM_UNBRIDGED_NOTICE]);
+			await waitForBotMessage(stack(), guest.user, guest.roomId, BRIDGE_REMOVED_NOTICE);
+			await waitForLeave(guest.user.matrix, guest.roomId, stack().botUserId);
+			const said = await guest.user.matrix.fetchMessages(guest.roomId, stack().botUserId);
+			expect(said.filter(({ body }) => BRIDGE_REMOVED_NOTICE.test(body ?? ''))).toHaveLength(1);
+		}
+		// The second start asked the homeserver for what the first left, and for nothing more: it would
+		// otherwise write each notice again to a room whose bot left, and be refused.
+		expect(
+			parseLogLines(stack().bridge.process).filter(
+				(line) => line['msg'] === 'homeserver call refused'
+			)
+		).toEqual([]);
 	});
 });
 
