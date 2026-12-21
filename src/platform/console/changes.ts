@@ -13,7 +13,6 @@ import { createBridgeAs, recordInvalidCreation } from '../trace/changes.js';
 import { recordChange } from '../trace/recording.js';
 import { makeAllowlistChanges, type AllowlistChanges } from './allowlist-changes.js';
 import { makeAuthor } from './author.js';
-import { getCaller } from './caller.js';
 import { readDeployments } from './deployments.js';
 import { toConsoleBridge, type ConsoleBridge } from './organizations.js';
 import { makeTenantChanges, type TenantChanges } from './tenant-changes.js';
@@ -82,7 +81,7 @@ export function makeConsoleChanges(deps: ConsoleChangesDeps): ConsoleChanges {
 		...makeAllowlistChanges(bridges),
 		...makeTenantChanges(deps),
 		createBridge: async (request, organization, values) => {
-			const author = makeAuthor(getCaller(request));
+			const author = makeAuthor(request);
 			const id = organizationId.safeParse(organization);
 			const checked = creationValuesSchema.safeParse(values);
 			if (!id.success || !checked.success) {

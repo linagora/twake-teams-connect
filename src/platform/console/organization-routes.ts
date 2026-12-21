@@ -32,7 +32,10 @@ type ScopeVerdict =
 function computeScopeVerdict(access: ConsoleAccess, organizationId: string | null): ScopeVerdict {
 	if (access.roles.includes('platform-admin')) {
 		return isOrganizationId(organizationId)
-			? { kind: 'in scope', scope: { id: organizationId, directoryOrganization: null } }
+			? {
+					kind: 'in scope',
+					scope: { id: organizationId, role: 'platform-admin', directoryOrganization: null }
+				}
 			: { kind: 'not found' };
 	}
 	// The id as the directory gave it, character for character: no other spelling opens an
@@ -40,7 +43,10 @@ function computeScopeVerdict(access: ConsoleAccess, organizationId: string | nul
 	const own = access.organizations.find(({ id }) => id === organizationId);
 	return own === undefined
 		? { kind: 'refused' }
-		: { kind: 'in scope', scope: { id: own.id, directoryOrganization: own } };
+		: {
+				kind: 'in scope',
+				scope: { id: own.id, role: 'organization-admin', directoryOrganization: own }
+			};
 }
 
 // Every route that names an organization goes through this check, which runs before its handler

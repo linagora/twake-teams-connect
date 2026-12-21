@@ -144,6 +144,9 @@ export interface PlatformOptions {
 	// More settings of the platform's own, or others in place of the harness's.
 	readonly settings?: ServiceEnv;
 	readonly console?: PlatformConsoleOptions;
+	// Runs once the platform's database exists and before the platform starts: a test that needs the
+	// rows of an older build migrates the database up to that build and writes them there.
+	readonly prepareDatabase?: (databaseUrl: string) => Promise<void>;
 	// Runs the platform as this image does, with the image's own command for its bridges, rather
 	// than from the sources (Linux only).
 	readonly image?: string;
@@ -192,6 +195,7 @@ export async function startPlatform(
 	const logGuard = new LogGuard();
 	const adminToken = logGuard.addCanary(makeToken());
 	const databaseUrl = await createDatabase(postgresAdminUrl);
+	await options.prepareDatabase?.(databaseUrl);
 	const launcher = makeLauncher(options.image, [workplace.tokenFile]);
 	let consoleEnv: ServiceEnv = {};
 	if (options.console !== undefined) {

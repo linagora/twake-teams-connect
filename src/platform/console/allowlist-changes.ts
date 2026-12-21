@@ -14,7 +14,6 @@ import { recordChange } from '../trace/recording.js';
 import type { TraceAction, TraceAuthor } from '../trace/store.js';
 import type { PersonListing } from './allowlist-people.js';
 import { makeAuthor } from './author.js';
-import { getCaller } from './caller.js';
 
 // What a console route does with an allowlist's entries: set one, or take one away. Each is made as
 // the person who asked, through the admin API's change of an allowlist and its checks, and recorded
@@ -157,7 +156,7 @@ export function makeAllowlistChanges(bridges: BridgeRunnerDeps): AllowlistChange
 
 	return {
 		setAllowlistEntry: async (request, organization, matrixUserId, values, fetchListing) => {
-			const author = makeAuthor(getCaller(request));
+			const author = makeAuthor(request);
 			const bridge = await findOrganizationBridge(bridges.database, organization);
 			if (bridge === null) {
 				await refuse(author, null, organization, 'not found');
@@ -195,7 +194,7 @@ export function makeAllowlistChanges(bridges: BridgeRunnerDeps): AllowlistChange
 			);
 		},
 		removeAllowlistEntry: async (request, organization, matrixUserId) => {
-			const author = makeAuthor(getCaller(request));
+			const author = makeAuthor(request);
 			const bridge = await findOrganizationBridge(bridges.database, organization);
 			if (bridge === null) {
 				await refuse(author, null, organization, 'not found');

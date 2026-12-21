@@ -2,6 +2,7 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 
 import type { Logger } from '../../infra/logger.js';
 import type { DirectoryOrganization } from '../directory/ldap-rest.js';
+import type { ConsoleRole } from './identity.js';
 
 declare module 'fastify' {
 	interface FastifyRequest {
@@ -13,6 +14,10 @@ declare module 'fastify' {
 // open, as a platform admin, who may open any, or as an organization admin of it.
 export interface OrganizationScope {
 	readonly id: string;
+	// The role the caller was let in with: a platform admin's when they have it, whatever the
+	// directory says of them, else an organization admin's. The trace keeps it as the role they acted
+	// in.
+	readonly role: ConsoleRole;
 	// What the directory says of the organization, known when it is one of an organization admin's.
 	readonly directoryOrganization: DirectoryOrganization | null;
 }

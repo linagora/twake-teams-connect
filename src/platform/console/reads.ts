@@ -8,8 +8,9 @@ import { normalizeTenants } from '../bridges/tenants.js';
 import type { ChangeIssue } from '../bridges/tenants-and-allowlist.js';
 import type { OrganizationPatterns } from '../config.js';
 import type { ControlPlaneApi } from '../organizations/control-plane.js';
+import { makeAdminTracePage, type AdminTracePage } from '../trace/admin-page.js';
 import { parseTraceQuery } from '../trace/query.js';
-import { fetchTracePage, type TracePage } from '../trace/store.js';
+import { fetchTracePage } from '../trace/store.js';
 import { readDeployments } from './deployments.js';
 import {
 	joinOrganizations,
@@ -55,9 +56,9 @@ export interface AllowlistRead extends OrganizationBridgeRead {
 	readonly entries: readonly AllowlistEntryLinks[];
 }
 
-// A page of the trace, or why the query asking for it is refused.
+// A page of the trace as the admin API tells it, or why the query asking for it is refused.
 export type TraceRead =
-	| { readonly kind: 'page'; readonly page: TracePage }
+	| { readonly kind: 'page'; readonly page: AdminTracePage }
 	| { readonly kind: 'invalid'; readonly issues: readonly ChangeIssue[] };
 
 // What a console route reads of the platform, and nothing it could change: with `ConsoleChanges`,
@@ -197,7 +198,10 @@ export function makeConsoleReads(deps: ConsoleReadsDeps): ConsoleReads {
 		readTrace: async (query) => {
 			const parsed = parseTraceQuery(query);
 			if (parsed.kind === 'invalid') return parsed;
-			return { kind: 'page', page: await fetchTracePage(deps.bridges.database, parsed.query) };
+			return {
+				kind: 'page',
+				page: makeAdminTracePage(await fetchTracePage(deps.bridges.database, parsed.query))
+			};
 		},
 		readOrganizationTenants: (organizationId) =>
 			readOrganizationTenants(deps.bridges, organizationId)

@@ -3,6 +3,8 @@ import {
 	bigint,
 	check,
 	index,
+	type AnyPgColumn,
+	type CheckBuilder,
 	jsonb,
 	pgSchema,
 	primaryKey,
@@ -62,10 +64,50 @@ export const bridges = platform.table(
 	]
 );
 
-// Who made a change: the command line, which holds the admin token, or a person the console
-// signed in through Twake's single sign-on, by the SSO's subject and the address it gave.
+// Who made a change: the command line, which holds the admin token, or a person, whom the console
+// signed in through Twake's single sign-on, by the SSO's subject and the address it gave, or whom
+// Twake Pro or the Twake dashboard names by their address alone.
 export const TRACE_AUTHOR_KINDS = ['command-line', 'person'] as const;
 export type TraceAuthorKind = (typeof TRACE_AUTHOR_KINDS)[number];
+
+// The application a change came through, and the role its person acted in: the one the call was let
+// in with, kept as it was then. A record written before the platform kept them tells neither.
+export const TRACE_APPLICATIONS = ['command-line', 'console', 'twake-pro', 'dashboard'] as const;
+export type TraceApplication = (typeof TRACE_APPLICATIONS)[number];
+
+export const TRACE_ROLES = ['platform-admin', 'organization-admin'] as const;
+export type TraceRole = (typeof TRACE_ROLES)[number];
+
+// The columns that keep an author, in the trace and in a connection URL, which is used under the
+// author who asked for it.
+type AuthorColumnRefs = Record<
+	'authorKind' | 'authorApplication' | 'authorRole' | 'authorSubject' | 'authorEmail',
+	AnyPgColumn
+>;
+
+// What an author's columns may hold, one rule to a check so that a refusal says which. The command
+// line has no person and no role; a person has an address, and a role with the application that
+// tells it; and a person has a subject unless an application names them, since only the console
+// signs them in through Twake's single sign-on. Before the platform kept the application and the
+// role, a person had a subject and neither of them. Each rule is a boolean whatever the columns
+// hold, since a check that comes out null lets the row in.
+function makeAuthorChecks(prefix: string, author: AuthorColumnRefs): CheckBuilder[] {
+	const { authorKind, authorApplication, authorRole, authorSubject, authorEmail } = author;
+	return [
+		check(
+			`${prefix}_command_line_has_no_person`,
+			sql`${authorKind} <> 'command-line' or (${authorRole} is null and ${authorSubject} is null and ${authorEmail} is null and (${authorApplication} is null or ${authorApplication} = 'command-line'))`
+		),
+		check(
+			`${prefix}_person_has_address_and_role_with_application`,
+			sql`${authorKind} <> 'person' or (${authorEmail} is not null and (${authorApplication} is null) = (${authorRole} is null) and (${authorApplication} is null or ${authorApplication} in ('console', 'dashboard', 'twake-pro')))`
+		),
+		check(
+			`${prefix}_person_has_subject_unless_named_by_application`,
+			sql`${authorKind} <> 'person' or (${authorSubject} is null) = (${authorApplication} is not null and ${authorApplication} in ('dashboard', 'twake-pro'))`
+		)
+	];
+}
 
 // How a change ended, in the admin API's own words: `done`, one of the refusals it answers with
 // (`invalid`, `not found`, `not running`, `exists`, `home tenant exists`, or, for a connection URL
@@ -108,7 +150,10 @@ export const trace = platform.table(
 		id: bigint('id', { mode: 'number' }).primaryKey().generatedAlwaysAsIdentity(),
 		at: timestamp('at', { withTimezone: true }).notNull().defaultNow(),
 		authorKind: text('author_kind', { enum: TRACE_AUTHOR_KINDS }).notNull(),
-		// A person's subject and address at the SSO, which a change by the command line has none of.
+		authorApplication: text('author_application', { enum: TRACE_APPLICATIONS }),
+		authorRole: text('author_role', { enum: TRACE_ROLES }),
+		// A person's subject at the SSO, which only the console's have, and their address, which a change
+		// by the command line has none of.
 		authorSubject: text('author_subject'),
 		authorEmail: text('author_email'),
 		// The organization the change is about, unknown for a change that names no bridge of the platform.
@@ -124,10 +169,7 @@ export const trace = platform.table(
 	},
 	(table) => [
 		index('trace_by_organization').on(table.organizationId, table.id),
-		check(
-			'trace_person_has_subject_and_email',
-			sql`${table.authorKind} <> 'person' or (${table.authorSubject} is not null and ${table.authorEmail} is not null)`
-		)
+		...makeAuthorChecks('trace', table)
 	]
 );
 
@@ -178,6 +220,8 @@ export const connections = platform.table(
 		// Who asked for the URL, as the trace names an author: its use is recorded under them, since
 		// the tenant admin who uses it has no account to be named by.
 		authorKind: text('author_kind', { enum: TRACE_AUTHOR_KINDS }).notNull().default('command-line'),
+		authorApplication: text('author_application', { enum: TRACE_APPLICATIONS }),
+		authorRole: text('author_role', { enum: TRACE_ROLES }),
 		authorSubject: text('author_subject'),
 		authorEmail: text('author_email'),
 		// Why the last attempt through the URL failed, and when, for whoever gave it to see why a
@@ -187,10 +231,7 @@ export const connections = platform.table(
 	},
 	(table) => [
 		uniqueIndex('connections_token_hash').on(table.tokenHash),
-		check(
-			'connections_person_has_subject_and_email',
-			sql`${table.authorKind} <> 'person' or (${table.authorSubject} is not null and ${table.authorEmail} is not null)`
-		)
+		...makeAuthorChecks('connections', table)
 	]
 );
 

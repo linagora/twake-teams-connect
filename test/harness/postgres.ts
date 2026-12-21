@@ -15,7 +15,20 @@ import { waitUntil } from './wait.js';
 
 const POSTGRES_IMAGE = 'postgres:17';
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
+// A service's migrations: the folder drizzle-kit writes them to, and the table that records which of
+// them ran, drizzle's own by default.
+export interface Migrations {
+	readonly folder: string;
+	readonly table?: string;
+}
+
 const MIGRATIONS_FOLDER = join(ROOT, 'drizzle');
+const BRIDGE_MIGRATIONS: Migrations = { folder: MIGRATIONS_FOLDER };
+// The platform's, apart from the bridge's, in the table the platform's start reads.
+export const PLATFORM_MIGRATIONS: Migrations = {
+	folder: join(ROOT, 'drizzle-platform'),
+	table: '__drizzle_migrations_platform'
+};
 // The journal of the migrations, which lists them in order by their tags, with the time drizzle-kit
 // wrote each, which drizzle records as created_at once it applied it.
 const migrationJournal = z.looseObject({
@@ -308,6 +321,107 @@ export async function failConnection(
 	});
 }
 
+// An author as the platform's tables keep it. No interface of the platform tells its application
+// and its role yet, so that a test reads them where they are kept.
+export interface StoredAuthor {
+	readonly kind: string;
+	readonly application: string | null;
+	readonly role: string | null;
+	readonly subject: string | null;
+	readonly email: string | null;
+}
+
+export interface StoredTraceAuthor extends StoredAuthor {
+	readonly action: string;
+	readonly outcome: string;
+}
+
+// The author of each record of the platform's trace, the oldest first.
+export async function fetchStoredTraceAuthors(platformUrl: string): Promise<StoredTraceAuthor[]> {
+	return withConnection(
+		platformUrl,
+		(sql) =>
+			sql<StoredTraceAuthor[]>`
+			select action, outcome, author_kind as kind, author_application as application,
+				author_role as role, author_subject as subject, author_email as email
+			from platform.trace order by id
+		`
+	);
+}
+
+// The author a connection URL keeps, whose use is recorded under them.
+export async function fetchStoredConnectionAuthor(
+	platformUrl: string,
+	connectionId: string
+): Promise<StoredAuthor> {
+	const [author] = await withConnection(
+		platformUrl,
+		(sql) =>
+			sql<StoredAuthor[]>`
+			select author_kind as kind, author_application as application, author_role as role,
+				author_subject as subject, author_email as email
+			from platform.connections where id = ${connectionId}
+		`
+	);
+	if (author === undefined) throw new Error('The platform keeps no such connection');
+	return author;
+}
+
+// A record as the trace kept it before it kept the application and the role: written with the
+// columns of the build before, which the next migration leaves as they are.
+export interface EarlierTraceRecord {
+	readonly author: { readonly kind: 'command-line' } | EarlierPerson;
+	readonly organizationId: string;
+	readonly action: string;
+	readonly outcome: string;
+}
+
+export interface EarlierPerson {
+	readonly kind: 'person';
+	readonly subject: string;
+	readonly email: string;
+}
+
+export async function saveEarlierTraceRecord(
+	platformUrl: string,
+	record: EarlierTraceRecord
+): Promise<void> {
+	const { author } = record;
+	await withConnection(platformUrl, async (sql) => {
+		await sql`
+			insert into platform.trace
+				(author_kind, author_subject, author_email, organization_id, action, targets, outcome)
+			values
+				(${author.kind}, ${author.kind === 'person' ? author.subject : null},
+				 ${author.kind === 'person' ? author.email : null}, ${record.organizationId},
+				 ${record.action}, ${sql.json([])}, ${record.outcome})
+		`;
+	});
+}
+
+// A connection URL that a person asked for before the trace kept the application and the role. The
+// token is the one in the URL: the platform keeps its hash.
+export async function saveEarlierConnection(
+	platformUrl: string,
+	values: { readonly bridgeId: string; readonly token: string; readonly person: EarlierPerson }
+): Promise<string> {
+	const [saved] = await withConnection(
+		platformUrl,
+		(sql) =>
+			sql<{ id: string }[]>`
+			insert into platform.connections
+				(bridge_id, role, token_hash, expires_at, author_kind, author_subject, author_email)
+			values
+				(${values.bridgeId}, 'partner', ${createHash('sha256').update(values.token, 'utf8').digest('base64url')},
+				 ${new Date(Date.now() + 3_600_000)}, 'person', ${values.person.subject},
+				 ${values.person.email})
+			returning id
+		`
+	);
+	if (saved === undefined) throw new Error('The connection was not saved');
+	return saved.id;
+}
+
 // The id of the Teams account's link, which the bridge's logs carry, or null without one.
 export async function fetchLinkId(url: string, teamsUserId: string): Promise<string | null> {
 	return withConnection(url, async (sql) => {
@@ -376,9 +490,13 @@ export async function forgetBotDirectChat(url: string, roomId: string): Promise<
 
 // Migrates the database as far as the build whose last migration bears the tag: the rows a test
 // then writes are those that build would have left for the next migrations.
-export async function migrateUpTo(url: string, lastTag: string): Promise<void> {
+export async function migrateUpTo(
+	url: string,
+	lastTag: string,
+	migrations: Migrations = BRIDGE_MIGRATIONS
+): Promise<void> {
 	const journal = migrationJournal.parse(
-		JSON.parse(await readFile(join(MIGRATIONS_FOLDER, 'meta', '_journal.json'), 'utf8'))
+		JSON.parse(await readFile(join(migrations.folder, 'meta', '_journal.json'), 'utf8'))
 	);
 	const last = journal.entries.findIndex(({ tag }) => tag === lastTag);
 	if (last === -1) throw new Error(`No migration bears the tag ${lastTag}`);
@@ -388,9 +506,14 @@ export async function migrateUpTo(url: string, lastTag: string): Promise<void> {
 		await mkdir(join(folder, 'meta'));
 		await writeFile(join(folder, 'meta', '_journal.json'), JSON.stringify({ ...journal, entries }));
 		for (const { tag } of entries) {
-			await copyFile(join(MIGRATIONS_FOLDER, `${tag}.sql`), join(folder, `${tag}.sql`));
+			await copyFile(join(migrations.folder, `${tag}.sql`), join(folder, `${tag}.sql`));
 		}
-		await withConnection(url, (sql) => migrate(drizzle(sql), { migrationsFolder: folder }));
+		await withConnection(url, (sql) =>
+			migrate(drizzle(sql), {
+				migrationsFolder: folder,
+				...(migrations.table === undefined ? {} : { migrationsTable: migrations.table })
+			})
+		);
 	} finally {
 		await rm(folder, { recursive: true, force: true });
 	}

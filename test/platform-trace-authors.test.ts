@@ -1,0 +1,358 @@
+import { afterAll, afterEach, beforeAll, describe, expect, inject, it } from 'vitest';
+
+import { visit } from './harness/browser.js';
+import { makeConsoleClient, type ConsoleSession } from './harness/console-client.js';
+import { startFakeHomeserver, type FakeHomeserver } from './harness/fake-homeserver.js';
+import { startFakeLdapRest, type FakeLdapRest } from './harness/fake-ldap-rest.js';
+import { startFakeSso, type FakePerson, type FakeSso } from './harness/fake-sso.js';
+import { startFakeWorkplace, type FakeWorkplace } from './harness/fake-workplace.js';
+import { CHART_VERSION } from './harness/platform-bridge.js';
+import { startPlatform, type RunningPlatform } from './harness/platform.js';
+import {
+	fetchStoredConnectionAuthor,
+	fetchStoredTraceAuthors,
+	migrateUpTo,
+	PLATFORM_MIGRATIONS,
+	saveEarlierConnection,
+	saveEarlierTraceRecord,
+	type StoredAuthor
+} from './harness/postgres.js';
+
+// Who changes the platform, and how the trace tells it: the application a change came through and
+// the role its person acted in, kept with the person's own address and, for the console's, the
+// subject the single sign-on gave. The SSO gives each person a subject that is not their address,
+// so that a record that swapped the two would fail.
+const ORGANIZATION = 'org-east';
+const ADA: FakePerson = {
+	email: 'ada.admin@example.test',
+	name: 'Ada Admin',
+	subject: 'subject-of-ada'
+};
+const OLGA: FakePerson = {
+	email: 'olga.owner@example.test',
+	name: 'Olga Owner',
+	subject: 'subject-of-olga'
+};
+const EARLIER: FakePerson = {
+	email: 'earl.earlier@example.test',
+	name: 'Earl Earlier',
+	subject: 'subject-of-earl'
+};
+
+const consoleAuthor = (person: FakePerson, role: string): StoredAuthor => ({
+	kind: 'person',
+	application: 'console',
+	role,
+	subject: person.subject ?? null,
+	email: person.email
+});
+const COMMAND_LINE_AUTHOR: StoredAuthor = {
+	kind: 'command-line',
+	application: 'command-line',
+	role: null,
+	subject: null,
+	email: null
+};
+
+interface Asked {
+	readonly connection: { readonly id: string; readonly url: string };
+}
+
+interface TraceAnswer {
+	readonly author: object;
+	readonly organizationId: string;
+	readonly action: string;
+	readonly outcome: string;
+}
+
+describe("the trace's author", () => {
+	let sso: FakeSso;
+	let directory: FakeLdapRest;
+	let homeserver: FakeHomeserver;
+	let workplace: FakeWorkplace;
+	let platform: RunningPlatform;
+	let ada: ConsoleSession;
+	let olga: ConsoleSession;
+	let bridgeId = '';
+
+	// What each record of the trace holds of its author, the oldest first, once the first `skip`
+	// records, which earlier tests wrote, are left out.
+	const readAuthors = async (skip = 0) =>
+		(await fetchStoredTraceAuthors(platform.databaseUrl)).slice(skip).map((record) => ({
+			action: record.action,
+			outcome: record.outcome,
+			author: {
+				kind: record.kind,
+				application: record.application,
+				role: record.role,
+				subject: record.subject,
+				email: record.email
+			}
+		}));
+	const ask = async (session: ConsoleSession): Promise<Asked['connection']> => {
+		const asked = await session.call('POST', `/organizations/${ORGANIZATION}/connections`, {
+			role: 'partner'
+		});
+		expect(asked.status).toBe(201);
+		const { connection } = asked.body as Asked;
+		platform.logGuard.addCanary(new URL(connection.url).pathname.split('/').at(-1) ?? '');
+		return connection;
+	};
+
+	beforeAll(async () => {
+		sso = await startFakeSso();
+		directory = await startFakeLdapRest();
+		// Ada is a platform admin whom the directory lists as an admin of the organization too, and Olga
+		// is its owner and no platform admin.
+		directory.setDirectory([
+			{
+				id: ORGANIZATION,
+				name: 'East',
+				domain: 'east.example.test',
+				users: [
+					{ uid: 'olga', displayName: OLGA.name, mail: OLGA.email, role: 'owner' },
+					{ uid: 'ada', displayName: ADA.name, mail: ADA.email, role: 'admin' }
+				]
+			}
+		]);
+		homeserver = await startFakeHomeserver();
+		workplace = await startFakeWorkplace(
+			new Map([[ORGANIZATION, { chartVersion: CHART_VERSION, domain: 'east.example.test' }]])
+		);
+		platform = await startPlatform(inject('postgresAdminUrl'), workplace, {
+			console: { sso, platformAdmins: [ADA.email], ldapRest: directory }
+		});
+		const client = makeConsoleClient(platform, sso);
+		ada = client.signIn(ADA);
+		olga = client.signIn(OLGA);
+	}, 300_000);
+
+	afterEach(() => {
+		expect(platform.findLogViolations()).toEqual([]);
+	});
+
+	afterAll(async () => {
+		const failures = (await platform?.stop()) ?? [];
+		await workplace?.close();
+		await homeserver?.close();
+		await directory?.close();
+		await sso?.close();
+		expect(failures).toEqual([]);
+	});
+
+	it('tells a platform admin of the console as one, though the directory lists them as an admin of the organization too', async () => {
+		const created = await ada.call('POST', `/organizations/${ORGANIZATION}/bridge`, {
+			serverName: 'east.example.test',
+			homeserverUrl: homeserver.url,
+			twakeChatUrl: 'https://chat.east.example.test'
+		});
+		expect(created.status).toBe(201);
+		bridgeId = (created.body as { bridge: { id: string } }).bridge.id;
+
+		const connection = await ask(ada);
+
+		expect(await readAuthors()).toEqual([
+			{
+				action: 'bridge.create',
+				outcome: 'done',
+				author: consoleAuthor(ADA, 'platform-admin')
+			},
+			{
+				action: 'connection.ask',
+				outcome: 'done',
+				author: consoleAuthor(ADA, 'platform-admin')
+			}
+		]);
+		expect(await fetchStoredConnectionAuthor(platform.databaseUrl, connection.id)).toEqual(
+			consoleAuthor(ADA, 'platform-admin')
+		);
+	}, 300_000);
+
+	it('tells an organization admin of the console as one, and the command line as the application with no role and nobody', async () => {
+		const before = (await readAuthors()).length;
+
+		const connection = await ask(olga);
+		const fromCommandLine = await platform.callApi('POST', `/bridges/${bridgeId}/connections`, {
+			role: 'partner'
+		});
+		expect(fromCommandLine.status).toBe(201);
+		const commandLineConnection = fromCommandLine.body as { id: string; url: string };
+		platform.logGuard.addCanary(
+			new URL(commandLineConnection.url).pathname.split('/').at(-1) ?? ''
+		);
+
+		expect(await readAuthors(before)).toEqual([
+			{
+				action: 'connection.ask',
+				outcome: 'done',
+				author: consoleAuthor(OLGA, 'organization-admin')
+			},
+			{ action: 'connection.ask', outcome: 'done', author: COMMAND_LINE_AUTHOR }
+		]);
+		expect(await fetchStoredConnectionAuthor(platform.databaseUrl, connection.id)).toEqual(
+			consoleAuthor(OLGA, 'organization-admin')
+		);
+		expect(
+			await fetchStoredConnectionAuthor(platform.databaseUrl, commandLineConnection.id)
+		).toEqual(COMMAND_LINE_AUTHOR);
+	}, 300_000);
+
+	it('records the use of a connection URL under the whole author who asked for it', async () => {
+		const connection = await ask(olga);
+		const revoked = await olga.call(
+			'DELETE',
+			`/organizations/${ORGANIZATION}/connections/${connection.id}`
+		);
+		expect(revoked.status).toBe(200);
+		const before = (await readAuthors()).length;
+
+		const opened = await visit(connection.url);
+
+		// A URL that was revoked is gone, and the page says so.
+		expect(opened.status).toBe(410);
+		expect(await readAuthors(before)).toEqual([
+			{
+				action: 'connection.use',
+				outcome: 'failed',
+				author: consoleAuthor(OLGA, 'organization-admin')
+			}
+		]);
+	}, 300_000);
+});
+
+// The development platform's records were written by a build that kept neither the application nor
+// the role: they keep their author, and tell neither.
+describe('the records written before the trace kept the application and the role', () => {
+	let sso: FakeSso;
+	let workplace: FakeWorkplace;
+	let platform: RunningPlatform;
+
+	beforeAll(async () => {
+		sso = await startFakeSso();
+		workplace = await startFakeWorkplace(new Map());
+		platform = await startPlatform(inject('postgresAdminUrl'), workplace, {
+			console: { sso, platformAdmins: [ADA.email] },
+			// The database holds what the build before wrote, as it was, when the platform starts.
+			prepareDatabase: async (databaseUrl) => {
+				await migrateUpTo(databaseUrl, '0006_connection_lifecycle', PLATFORM_MIGRATIONS);
+				await saveEarlierTraceRecord(databaseUrl, {
+					author: { kind: 'person', subject: EARLIER.subject ?? '', email: EARLIER.email },
+					organizationId: ORGANIZATION,
+					action: 'bridge.create',
+					outcome: 'invalid'
+				});
+				await saveEarlierTraceRecord(databaseUrl, {
+					author: { kind: 'command-line' },
+					organizationId: ORGANIZATION,
+					action: 'bridge.delete',
+					outcome: 'not found'
+				});
+			}
+		});
+	}, 300_000);
+
+	afterEach(() => {
+		expect(platform.findLogViolations()).toEqual([]);
+	});
+
+	afterAll(async () => {
+		const failures = (await platform?.stop()) ?? [];
+		await workplace?.close();
+		await sso?.close();
+		expect(failures).toEqual([]);
+	});
+
+	it('keep their author, and have neither an application nor a role', async () => {
+		expect(await fetchStoredTraceAuthors(platform.databaseUrl)).toEqual([
+			{
+				action: 'bridge.create',
+				outcome: 'invalid',
+				kind: 'person',
+				application: null,
+				role: null,
+				subject: EARLIER.subject,
+				email: EARLIER.email
+			},
+			{
+				action: 'bridge.delete',
+				outcome: 'not found',
+				kind: 'command-line',
+				application: null,
+				role: null,
+				subject: null,
+				email: null
+			}
+		]);
+	});
+
+	it("are told by the admin API and the console as they always were, whoever's they are", async () => {
+		const expected = [
+			{
+				author: { kind: 'command-line' },
+				organizationId: ORGANIZATION,
+				action: 'bridge.delete',
+				outcome: 'not found'
+			},
+			{
+				author: { kind: 'person', subject: EARLIER.subject, email: EARLIER.email },
+				organizationId: ORGANIZATION,
+				action: 'bridge.create',
+				outcome: 'invalid'
+			}
+		];
+		const fromCommandLine = await platform.callApi('GET', '/trace');
+		const fromConsole = await makeConsoleClient(platform, sso).signIn(ADA).call('GET', '/trace');
+
+		for (const answer of [fromCommandLine, fromConsole]) {
+			expect(answer.status).toBe(200);
+			expect(
+				(answer.body as { records: TraceAnswer[] }).records.map(
+					({ author, organizationId, action, outcome }) => ({
+						author,
+						organizationId,
+						action,
+						outcome
+					})
+				)
+			).toEqual(expected);
+		}
+	});
+
+	it('leave a connection URL that a person asked for with their author as it was, and its use is recorded under it', async () => {
+		const created = await platform.callApi('POST', '/bridges', {
+			organizationId: 'org-earlier',
+			serverName: 'earlier.example.test',
+			homeserverUrl: 'http://127.0.0.1:9',
+			twakeChatUrl: 'https://chat.earlier.example.test'
+		});
+		expect(created.status).toBe(201);
+		const token = 'earlier-connection-url-token-for-a-test-0123456789';
+		platform.logGuard.addCanary(token);
+		const connectionId = await saveEarlierConnection(platform.databaseUrl, {
+			bridgeId: (created.body as { id: string }).id,
+			token,
+			person: { kind: 'person', subject: EARLIER.subject ?? '', email: EARLIER.email }
+		});
+		const revoked = await platform.callApi(
+			'DELETE',
+			`/bridges/${(created.body as { id: string }).id}/connections/${connectionId}`
+		);
+		expect(revoked.status).toBe(200);
+		const before = (await fetchStoredTraceAuthors(platform.databaseUrl)).length;
+
+		const opened = await visit(`${platform.publicUrl}/connect/${token}`);
+
+		expect(opened.status).toBe(410);
+		expect((await fetchStoredTraceAuthors(platform.databaseUrl)).slice(before)).toEqual([
+			{
+				action: 'connection.use',
+				outcome: 'failed',
+				kind: 'person',
+				application: null,
+				role: null,
+				subject: EARLIER.subject,
+				email: EARLIER.email
+			}
+		]);
+	});
+});
