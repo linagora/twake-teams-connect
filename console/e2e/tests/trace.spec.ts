@@ -213,6 +213,9 @@ for (const locale of LOCALES) {
 			await page.keyboard.type(organization.id);
 			await page.keyboard.press('Enter');
 
+			// Every organization's records fill a page too. The form that offers to clear the filter comes
+			// with the organization's trace, so that the rows counted after it are the organization's.
+			await expect(findTraceFilterClear(page)).toBeVisible();
 			await expect(findTraceRows(page)).toHaveCount(PAGE_SIZE);
 			await findTraceOlder(page).focus();
 			await page.keyboard.press('Enter');
