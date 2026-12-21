@@ -162,15 +162,23 @@ The administrator of a sponsor's Twake Workplace organization, who keeps its bri
 _Avoid_: sponsor admin, customer admin, tenant admin
 
 **Console**:
-The platform's web application, where the platform admin creates a sponsor's bridge, and where an organization admin connects the organization's tenants and keeps its allowlist. French: console.
+The platform's own web application, where the platform admin creates a sponsor's bridge, and where an organization admin connects the organization's tenants and keeps its allowlist, until Twake Pro and the Twake dashboard take its place. French: console.
 _Avoid_: dashboard, admin panel, back office
+
+**Twake Pro**:
+Twake Workplace's application where an organization admin runs their organization: its people, its Twake Chat and its other services, its bridge included. French: Twake Pro.
+_Avoid_: admin panel, admin app
+
+**Twake dashboard**:
+Twake Workplace's internal application where LINAGORA people run its organizations and their deployments, and where the platform admins run the platform. French: dashboard Twake.
+_Avoid_: admin dashboard, back office
 
 **Workplace directory**:
 Twake Workplace's directory of accounts and organizations, ldap-rest in front of it, which tells the platform who owns or administers each organization, and lists an organization's accounts, which the platform only reads. French: annuaire de Twake Workplace.
 _Avoid_: LDAP, user base, address book
 
 **Trace**:
-The platform's record of each change made through its admin API or its console, and of each failed attempt through a connection URL: its time, its author, its organization, its action, its targets by id and its outcome, with the step and the reason of a failure, and with no message's content, token or URL. A platform admin reads it, newest first. French: trace.
+The platform's record, kept for twelve months, of each change made to its bridges, wherever it was asked, and of each failed attempt through a connection URL: its time, its author, its organization, its action, its targets by id and its outcome, with the step and the reason of a failure, and with no message's content, token or URL. A platform admin reads every organization's; an organization admin reads their own organization's, where a LINAGORA person is named LINAGORA alone and a failure is told without its technical reason. French: trace.
 _Avoid_: audit log, journal, history
 
 **Tenant connection**:
@@ -184,6 +192,10 @@ _Avoid_: connection link, consent link, invitation
 **Billed internal user**:
 An internal user who had a link, broken or not, on at least one day of a month, and for whom the platform bills the sponsor that month. French: collaborateur facturé.
 _Avoid_: seat, active user, licence
+
+**Statement**:
+The billed internal users of an organization for one month, each counted once whatever the number of their links and of the organization's bridges, and their number, which the platform gives for the sponsor's invoice. French: relevé.
+_Avoid_: invoice, report, usage
 
 ## Rollout
 
