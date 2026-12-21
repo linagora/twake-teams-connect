@@ -15,7 +15,7 @@ Both applications call the platform's internal listener, `INTERNAL_PORT` (8081 b
 
 A prefix is served only when its token is set. A token is at least 32 characters, differs from the other application's and from `PLATFORM_ADMIN_TOKEN`, and the platform does not start otherwise. Neither prefix collides with `/api`, the admin API of the command line, or with `/bridges/`, the bridges' own paths.
 
-Every call carries `Authorization: Bearer <token>`, the token of the prefix it calls. Any other token, the other application's and the command line's included, and no token at all, get 401, on every path under the prefix, those that do not exist too.
+Every call carries `Authorization: Bearer <token>`, the token of the prefix it calls. Any other token, the other application's and the command line's included, and no token at all, get 401, on every path under the prefix, those that do not exist too. The only answers that come before the token is read are the router's own, in [the refusals](#the-refusals).
 
 Twake Pro's calls carry one more header, `x-actor`: the address of the person who acts, URL-encoded (`encodeURIComponent`). The platform lets the call read an organization only for a person the Workplace directory lists as owner or admin of it. The directory's answer is kept for a few minutes (`LDAP_REST_CACHE_SECONDS`, at most 300), so that a person who stops administering an organization may read it for that long. The Twake dashboard sends none, and the platform ignores it there.
 
@@ -138,3 +138,5 @@ The answers hold words, never a sentence of the platform's, so that each applica
 | 503 | `unavailable` | Twake Pro: the directory does not answer, for a person it has not listed within its cache | [refusal-directory-unavailable.json](applications-api-samples/refusal-directory-unavailable.json) |
 
 A request that the platform's server cannot read gets 400 `bad request`, and a call that fails inside the platform gets 500 `failed`: neither names anything of the failure.
+
+The server's router answers two requests before it reads the token, with Fastify's own body, `{ "error": ..., "code": ..., "message": ..., "statusCode": ... }`, which tells nothing that the token protects: a path whose percent-encoding is malformed gets 400 on any path of the listener, a served prefix or not, and a path parameter of more than 100 characters, such as an organization id, gets 414 under a prefix that is served: the console's own routes have the same limit.
