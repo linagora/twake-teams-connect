@@ -169,6 +169,11 @@ export const trace = platform.table(
 	},
 	(table) => [
 		index('trace_by_organization').on(table.organizationId, table.id),
+		// A person's records by their address in any capitals, as the Twake dashboard's filter by
+		// person asks for them: newest first, from the person's own entries rather than from the
+		// whole trace's. The filter writes this very expression (`makePersonCondition`, trace/store.ts),
+		// since the planner reads the index only for a condition that writes it alike.
+		index('trace_by_person').on(sql`lower(${table.authorEmail})`, table.id),
 		...makeAuthorChecks('trace', table)
 	]
 );

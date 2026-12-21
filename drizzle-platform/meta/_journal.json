@@ -57,6 +57,13 @@
       "when": 1797884482271,
       "tag": "0007_trace_author_application_and_role",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1797888454914,
+      "tag": "0008_trace_by_person",
+      "breakpoints": true
     }
   ]
 }

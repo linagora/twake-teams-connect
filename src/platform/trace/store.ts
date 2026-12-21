@@ -216,6 +216,8 @@ function makeFilterConditions(filters: TraceFilters): (SQL | undefined)[] {
 	];
 }
 
+// The address is compared as the index `trace_by_person` (schema.ts) is made, by `lower(author_email)`:
+// another way to write it would read the whole trace.
 function makePersonCondition(person: TracePersonFilter): SQL {
 	if (person.kind === 'command-line') return eq(trace.authorKind, 'command-line');
 	return sql`lower(${trace.authorEmail}) = lower(${person.address})`;
