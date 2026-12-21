@@ -1,0 +1,72 @@
+import type { Language } from './languages.js';
+
+// The units of a file's size, a thousand times larger each, as the bridge's notices count them.
+const SIZE_UNITS = ['byte', 'kilobyte', 'megabyte', 'gigabyte'] as const;
+
+// The forms of a noun by the plural category of a count (CLDR). `other` is the one every language
+// has, and the one a form that the language lacks falls back to.
+export interface PluralForms {
+	readonly zero?: string;
+	readonly one?: string;
+	readonly two?: string;
+	readonly few?: string;
+	readonly many?: string;
+	readonly other: string;
+}
+
+// The one way each language writes what a text may hold besides words. A text never calls Intl
+// itself: it takes the formats as its last parameter, so that a date, a size, a list and a count
+// read the same on every page of a language.
+export interface Formats {
+	// A day and an hour in UTC, since the reader may be anywhere: 28 décembre 2026 à 19:24 UTC.
+	readonly date: (date: Date) => string;
+	// A size of a file in the largest unit it reaches once rounded: 999,96 ko reads 1 Mo.
+	readonly size: (bytes: number) => string;
+	// Items joined as the language joins a list: A, B et C.
+	readonly list: (items: readonly string[]) => string;
+	// A whole number, with the language's grouping of digits: 1 234.
+	readonly count: (count: number) => string;
+	// The form of a noun that fits a count: Russian has one, few, many and other, French one and
+	// other, Vietnamese other alone.
+	readonly plural: (count: number, forms: PluralForms) => string;
+}
+
+function makeFormats(language: Language): Formats {
+	const dates = new Intl.DateTimeFormat(language, {
+		dateStyle: 'long',
+		timeStyle: 'short',
+		timeZone: 'UTC'
+	});
+	const lists = new Intl.ListFormat(language, { type: 'conjunction' });
+	const counts = new Intl.NumberFormat(language);
+	const rules = new Intl.PluralRules(language);
+	return {
+		date: (date) => `${dates.format(date)} UTC`,
+		size: (bytes) => {
+			let value = bytes;
+			let unitIndex = 0;
+			while (unitIndex < SIZE_UNITS.length - 1 && Math.round(value * 10) / 10 >= 1_000) {
+				value /= 1_000;
+				unitIndex += 1;
+			}
+			return new Intl.NumberFormat(language, {
+				style: 'unit',
+				unit: SIZE_UNITS[unitIndex],
+				maximumFractionDigits: 1
+			}).format(value);
+		},
+		list: (items) => lists.format(items),
+		count: (count) => counts.format(count),
+		plural: (count, forms) => forms[rules.select(count)] ?? forms.other
+	};
+}
+
+export const FORMATS: Readonly<Record<Language, Formats>> = {
+	de: makeFormats('de'),
+	en: makeFormats('en'),
+	es: makeFormats('es'),
+	fr: makeFormats('fr'),
+	it: makeFormats('it'),
+	ru: makeFormats('ru'),
+	vi: makeFormats('vi')
+};

@@ -6,6 +6,7 @@ export interface Page {
 	readonly html: string;
 	// Where the page redirects, if it does.
 	readonly location: URL | null;
+	readonly headers: Headers;
 }
 
 export interface Form {
@@ -22,7 +23,8 @@ export async function visit(
 	return {
 		status: response.status,
 		html: await response.text(),
-		location: location === null ? null : new URL(location, url)
+		location: location === null ? null : new URL(location, url),
+		headers: response.headers
 	};
 }
 

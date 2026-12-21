@@ -3,6 +3,13 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { DomUtils, parseDocument } from 'htmlparser2';
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { visit } from './harness/browser.js';
+import {
+	expectPageInLanguage,
+	LANGUAGE_CHOICES,
+	LANGUAGES,
+	type Language
+} from './harness/languages.js';
 import { askBot, hideIssuedTokens } from './harness/linking.js';
 import { saveStoredFileUrl, type UploadedFile } from './harness/file-urls.js';
 import { fetchMetric } from './harness/metrics.js';
@@ -41,6 +48,16 @@ const SOUND = Buffer.concat([Buffer.from('OggS'), Buffer.alloc(996, 0)]);
 const LARGEST_SENT_IMAGE = Buffer.alloc(3_000_000, 1);
 const LARGE_IMAGE = Buffer.alloc(3_000_001, 1);
 const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1_000;
+// The title of the page of a file URL that serves nothing, in each language of the pages.
+const NO_FILE_TITLES: Readonly<Record<Language, string>> = {
+	de: 'Datei nicht gefunden',
+	en: 'File not found',
+	es: 'Archivo no encontrado',
+	fr: 'Fichier introuvable',
+	it: 'File non trovato',
+	ru: 'Файл не найден',
+	vi: 'Không tìm thấy tệp'
+};
 
 describe('files an internal user sends in a portal room', () => {
 	const stack = useStack({
@@ -122,13 +139,20 @@ describe('files an internal user sends in a portal room', () => {
 		expect(readFileName(opened)).toBe(name);
 	});
 
-	it('answer an unknown URL, and any other address under /files, with one page in French and English and a 404', async () => {
+	it("answer an unknown URL, and any other address under /files, with one page in the reader's language, French when it names none of the seven, and a 404", async () => {
 		const unknown = makeUnknownUrl(stack());
 		const others = [new URL(`${unknown.href}/`), new URL('/files', unknown)];
 
 		const answer = await fetch(unknown);
 		const page = await answer.text();
 		const otherAnswers = await Promise.all(others.map(async (url) => fetch(url)));
+		const inEachLanguage = await Promise.all(
+			LANGUAGE_CHOICES.map(async ([acceptLanguage, language]) => ({
+				acceptLanguage,
+				language,
+				page: await visit(unknown, { 'accept-language': acceptLanguage })
+			}))
+		);
 
 		expect(answer.status).toBe(404);
 		expect(readSafetyHeaders(answer)).toEqual({
@@ -137,11 +161,20 @@ describe('files an internal user sends in a portal room', () => {
 			...SAFETY_HEADERS
 		});
 		expect(page).toContain('Aucun fichier n’est disponible à cette adresse');
-		expect(page).toContain('No file is available at this address');
+		expect(page).not.toContain('No file is available at this address');
 		for (const other of otherAnswers) {
 			expect(other.status).toBe(404);
 			expect(readSafetyHeaders(other)).toEqual(readSafetyHeaders(answer));
 			expect(await other.text()).toBe(page);
+		}
+		for (const { acceptLanguage, language, page: inLanguage } of inEachLanguage) {
+			expect(inLanguage.status, acceptLanguage).toBe(404);
+			expect(inLanguage.html, acceptLanguage).toContain(`<h1>${NO_FILE_TITLES[language]}</h1>`);
+			// One language alone: the title of no other language is on the page.
+			for (const other of LANGUAGES.filter((candidate) => candidate !== language)) {
+				expect(inLanguage.html, acceptLanguage).not.toContain(NO_FILE_TITLES[other]);
+			}
+			expectPageInLanguage(inLanguage, language, acceptLanguage);
 		}
 	});
 
@@ -367,7 +400,7 @@ describe('files an internal user sends in a portal room', () => {
 		expect(await fetchOpenings(stack(), 'not_found')).toBe(notFound + 2);
 	});
 
-	it('answer a page in French and English that asks to retry, with a 503, while the homeserver fails or does not answer, then serve the file once it answers again, and count each opening', async () => {
+	it("answer a page in the reader's language that asks to retry, with a 503, while the homeserver fails or does not answer, then serve the file once it answers again, and count each opening", async () => {
 		const room = await openPortalRoom(stack(), 'lea', 'Xena');
 		const name = `${stack().logGuard.makeCanary()}.pdf`;
 		await sendFile(room, { bytes: PDF, type: 'application/pdf', name });
@@ -378,26 +411,38 @@ describe('files an internal user sends in a portal room', () => {
 
 		proxy.setDownloadFault('server_error');
 		const failing = await fetch(message.href);
+		const failingForGerman = await fetch(message.href, {
+			headers: { 'accept-language': 'de-DE,de;q=0.9,en;q=0.5' }
+		});
 		proxy.setDownloadFault('no_answer');
 		const silent = await fetch(message.href);
 		proxy.setDownloadFault('none');
 		const answering = await fetch(message.href);
 
 		const page = await failing.text();
-		expect([failing.status, silent.status, answering.status]).toEqual([503, 503, 200]);
+		const pageForGerman = await failingForGerman.text();
+		expect([failing.status, failingForGerman.status, silent.status, answering.status]).toEqual([
+			503, 503, 503, 200
+		]);
 		expect(page).toContain(
 			'Ce fichier est momentanément indisponible. Réessayez dans quelques minutes.'
 		);
-		expect(page).toContain('This file is unavailable for now. Try again in a few minutes.');
+		expect(page).not.toContain('This file is unavailable for now');
+		expect(pageForGerman).toContain(
+			'Diese Datei ist vorübergehend nicht verfügbar. Versuchen Sie es in einigen Minuten erneut.'
+		);
+		expect(pageForGerman).not.toContain('Ce fichier est momentanément indisponible');
 		expect(await silent.text()).toBe(page);
 		expect(readSafetyHeaders(failing)).toEqual({
 			type: 'text/html; charset=utf-8',
 			disposition: null,
 			...SAFETY_HEADERS
 		});
+		expect(failing.headers.get('content-language')).toBe('fr');
+		expect(failingForGerman.headers.get('content-language')).toBe('de');
 		expect((await readBytes(answering)).equals(PDF)).toBe(true);
 		expect(await fetchOpenings(stack(), 'served')).toBe(served + 1);
-		expect(await fetchOpenings(stack(), 'unavailable')).toBe(unavailable + 2);
+		expect(await fetchOpenings(stack(), 'unavailable')).toBe(unavailable + 3);
 	});
 
 	// The send queue reads an image's event before it downloads the image: a deletion during the

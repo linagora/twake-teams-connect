@@ -4,6 +4,11 @@ import { describe, expect, it } from 'vitest';
 
 import { followRedirect, readForm, visit } from './harness/browser.js';
 import {
+	expectPageInLanguage,
+	LANGUAGE_CHOICES,
+	UNKNOWN_SIGN_IN_URL_TITLES
+} from './harness/languages.js';
+import {
 	askBot,
 	completeSignIn,
 	readSignInUrls,
@@ -44,6 +49,26 @@ describe('linking a Teams account', () => {
 		}, 'a database dump without any secret');
 	});
 
+	it('opens its pages in the language the browser prefers among the seven, names it for the browser and for a screen reader, and lets no cache give it to a reader of another', async () => {
+		const unknown = `${stack().bridge.httpUrl}/signin/no-such-token`;
+
+		const answers = await Promise.all(
+			LANGUAGE_CHOICES.map(async ([acceptLanguage, language]) => ({
+				acceptLanguage,
+				language,
+				page: await visit(unknown, { 'accept-language': acceptLanguage })
+			}))
+		);
+
+		for (const { acceptLanguage, language, page } of answers) {
+			expect(page.status, acceptLanguage).toBe(404);
+			expect(page.html, acceptLanguage).toContain(
+				`<h1>${UNKNOWN_SIGN_IN_URL_TITLES[language]}</h1>`
+			);
+			expectPageInLanguage(page, language, acceptLanguage);
+		}
+	});
+
 	it('answers status tenant by tenant, and unlink ends the link of one tenant or all of them', async () => {
 		const frank = await stack().registerInternalUser('frank');
 		const { home, partner } = stack().teams;
@@ -75,7 +100,7 @@ describe('linking a Teams account', () => {
 		expect(await askBot(stack(), frank, roomId, 'unlink')).toBe('Vous n’avez aucune liaison.');
 	});
 
-	it('refuses an expired or reused state, while the sign-in URL opens sign-ins until its tenant is linked', async () => {
+	it('refuses an expired or reused state, in the language the browser prefers, while the sign-in URL opens sign-ins until its tenant is linked', async () => {
 		const erin = await stack().registerInternalUser('erin');
 		const { home } = stack().teams;
 		await stack().simulator.addUser(home.id, erin.entry.email, 'Member');
@@ -87,6 +112,7 @@ describe('linking a Teams account', () => {
 		const onTime = await startSignIn(stack(), url, erin.entry.email);
 		const linked = await completeSignIn(stack(), onTime);
 		const reused = await completeSignIn(stack(), onTime);
+		const reusedInGerman = await completeSignIn(stack(), onTime, { 'accept-language': 'de-DE' });
 		const afterLink = await visit(url);
 
 		expect(expired.status).toBe(400);
@@ -94,6 +120,9 @@ describe('linking a Teams account', () => {
 		expect(linked.status).toBe(200);
 		expect(reused.status).toBe(400);
 		expect(reused.html).toMatch(/Cette connexion a expiré ou a déjà servi/);
+		expect(reusedInGerman.status).toBe(400);
+		expect(reusedInGerman.html).toContain('<h1>Anmeldung abgelaufen</h1>');
+		expectPageInLanguage(reusedInGerman, 'de', 'de-DE');
 		expect(afterLink.location).toBeNull();
 		expect(afterLink.html).toMatch(/est déjà lié : cette adresse n’ouvre plus de connexion/);
 	});

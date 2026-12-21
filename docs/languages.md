@@ -1,0 +1,123 @@
+# The languages of the pages
+
+The pages that a person reads in a browser come in the seven languages of Twake's front ends: German (`de`), English (`en`), Spanish (`es`), French (`fr`), Italian (`it`), Russian (`ru`) and Vietnamese (`vi`). The decision is in [docs/decisions.md](decisions.md), 2026-12-21 (#351). The texts of German, Spanish, Italian, Russian and Vietnamese were written by agents and re-read by other agents: **no native speaker has read them**, and corrections follow what users report.
+
+## Which pages, in which languages
+
+| Surface | Served by | Languages | Notes |
+| ------- | --------- | --------- | ----- |
+| The page of a connection URL, the page that ends the connection, and each failure of a connection | the platform | the seven | the steps name the Microsoft Entra admin center's pages in the language, then in English in brackets (in English alone in Vietnamese) |
+| The sign-in URL's pages and the sign-in callback's | the bridge | the seven | French only before #351 |
+| The two pages of a file URL, for a URL that serves nothing and for a homeserver that fails | the bridge | the seven | one language on each page, the reader's, where there were French then English |
+| The platform's answers for a callback of no bridge and for a bridge that does not run | the platform | the seven | French only before #351 |
+| A bridge's page that the platform forwards | the bridge | the seven | the platform forwards the reader's `Accept-Language` and the bridge's answer |
+| The bridge bot's messages in Twake Chat | the bridge | French | #352 |
+| The console | the platform | French and English | its own `twake-i18n` catalogues |
+
+## How the language is chosen
+
+One function, `pickLanguage` in `src/i18n/languages.ts`, reads the browser's `Accept-Language` header, and `readLanguage(request)` in `src/infra/pages.ts` is its only caller on a request.
+
+- The browser's preferred language among the seven wins: the header lists language tags with weights (RFC 9110, section 12.5.4), the highest weight first, the first of equal weights first.
+- A regional variant gets its language: `fr-CA` is French, `de-AT` German, `es-MX` Spanish.
+- A language with a weight of 0 is one the browser refuses: `de;q=0,en;q=0.5` is English.
+- A wildcard names no language, and Node's `fetch` sends one by default: `*` is French.
+- French is the language when the header names none of the seven, or is absent.
+
+Each page names its language for the browser and for a screen reader, in `<html lang>` and in `Content-Language`, and sends `Vary: Accept-Language`, with `Cache-Control: no-store`: no cache gives a page to a reader of another language. Both servers get the headers from `makeLanguageHeaders` in `src/infra/pages.ts`.
+
+## Dates, sizes, lists and counts
+
+A text never calls `Intl` itself. `FORMATS` in `src/i18n/formats.ts` holds the one way each language writes them, and a text that holds one takes the language's `Formats` as its last parameter.
+
+| `Formats` | What it writes | `fr` | `en` | `de` |
+| --------- | -------------- | ---- | ---- | ---- |
+| `date` | a day and an hour, in UTC | 28 décembre 2026 à 19:24 UTC | December 28, 2026 at 7:24 PM UTC | 28. Dezember 2026 um 19:24 UTC |
+| `size` | a size in the largest unit it reaches once rounded | 12,3 ko, 1 Mo | 12.3 kB, 1 MB | 12,3 kB, 1 MB |
+| `list` | items joined with the language's "and" | A, B et C | A, B, and C | A, B und C |
+| `count` | a whole number | 1 234 567 | 1,234,567 | 1.234.567 |
+| `plural` | the form of a noun for a count | one, many, other | one, other | one, other |
+
+| `Formats` | `es` | `it` | `ru` | `vi` |
+| --------- | ---- | ---- | ---- | ---- |
+| `date` | 28 de diciembre de 2026 a las 19:24 UTC | 28 dicembre 2026 alle ore 19:24 UTC | 28 декабря 2026 г. в 19:24 UTC | lúc 19:24 28 tháng 12, 2026 UTC |
+| `size` | 12,3 kB, 1 MB | 12,3 kB, 1 MB | 12,3 кБ, 1 МБ | 12,3 kB, 1 MB |
+| `list` | A, B y C | A, B e C | A, B и C | A, B và C |
+| `count` | 1.234.567 | 1.234.567 | 1 234 567 | 1.234.567 |
+| `plural` | one, many, other | one, many, other | one, few, many, other | other |
+
+The outputs are those of Node 24's `Intl` (ICU 78, CLDR 48), read on 2026-12-21. Spanish and Italian group the digits of a number from five digits (1234 and 12.345), and the plural categories are those of CLDR, `many` included for French, Spanish and Italian, which it gives to the millions. A text that needs a plural gives the forms its language has, `formats.plural(count, { one: …, other: … })`, and a form the language lacks falls back to `other`. `date` is the only format a page uses today; `size`, `list`, `count` and `plural` wait for the bridge bot's messages (#352).
+
+## The catalogue
+
+- `src/i18n/catalogue.ts` holds the shape of a catalogue, `Catalogue`, once, and `CATALOGUES`, which gives the catalogue of each language. `src/i18n/catalogues/<language>.ts` holds the texts of one language, as a plain typed object.
+- A text is a string, or a function with the values it holds as parameters and the language's `Formats` last. A list of a fixed length is a tuple, so that a language with one step fewer or more does not compile.
+- A language that lacks a text another has fails the type check (TypeScript names the property that is missing), and a language that has one more fails it too (TypeScript names the property it does not know): `npm run check` fails. The same goes for a language missing from `CATALOGUES` or from `FORMATS`.
+- The code never imports a language's file: it reads `CATALOGUES[language]`.
+- The status of a page, and the address its link goes back to, stay in the code: they do not depend on the language.
+
+### How to add a text
+
+1. Add the text to the right section of `Catalogue` in `src/i18n/catalogue.ts`, typed: a `string`, or a function whose last parameter is `formats: Formats` when it holds a date, a size, a list or a count. A text that a later ticket adds starts a new section of `Catalogue`, as #352 does for the bridge bot's messages (about fifty texts, with counts, lists and dates).
+2. The type check names the seven files that lack it. Write it in French first, which is the register of the bridge bot, then in the six others, with the words of the table below.
+3. Read the text where the page is built, as `CATALOGUES[language].<section>.<text>`, with `FORMATS[language]` passed to a text that takes the formats.
+4. A format that no text has needed yet, as a day in Paris time with its "1er", is added to `Formats` and to `makeFormats` once, for the seven languages, never in a text.
+
+### How to add a language
+
+1. Add its code to `LANGUAGES` in `src/i18n/languages.ts`: `CATALOGUES`, `FORMATS` and the tables of the tests, which are typed by the languages, fail the type check until they have an entry.
+2. Write its catalogue in `src/i18n/catalogues/<language>.ts`, with the words of the table below, and read the Microsoft Entra admin center's names in its Learn pages ([the research note](research/2026-12-21-entra-labels-in-seven-languages.md)).
+3. Have a reviewer that did not write it compare each text with the French and the English for the meaning, the register and the terms.
+4. Add the language to the tables of this page and of [architecture.md](architecture.md).
+
+## The words
+
+The texts of each language use these words for the recurring terms. The French and English are those of [GLOSSARY.md](../GLOSSARY.md); a name of Microsoft's is the one Microsoft gives in its documentation in the language ([the research note](research/2026-12-21-entra-labels-in-seven-languages.md)).
+
+| Term | `fr` | `en` | `de` | `es` |
+| ---- | ---- | ---- | ---- | ---- |
+| bridge | passerelle | bridge | Bridge | puente |
+| bridge bot | bot de la passerelle | bridge bot | Bridge-Bot | bot del puente |
+| tenant | tenant | tenant | Mandant | inquilino |
+| home tenant | tenant d’accueil | home tenant | Heimatmandant | inquilino de origen |
+| partner tenant | tenant partenaire | partner tenant | Partnermandant | inquilino asociado |
+| allowlist | liste d’autorisation | allowlist | Zulassungsliste | lista de permitidos |
+| link | liaison | link | Verknüpfung | vinculación |
+| guest account | compte invité | guest account | Gastkonto | cuenta de invitado |
+| licensed account | compte sous licence | licensed account | lizenziertes Konto | cuenta con licencia |
+| connection URL | URL de connexion | connection URL | Verbindungs-URL | URL de conexión |
+| sign-in URL | adresse de connexion | sign-in URL | Anmelde-URL | dirección de inicio de sesión |
+| tenant admin | administrateur du tenant | tenant admin | Administrator des Mandanten | administrador del inquilino |
+| organization admin | administrateur de l’organisation | organization admin | Administrator der Organisation | administrador de la organización |
+| email address (written in full where a text means one, since an address is also a URL) | adresse e-mail | email address | E-Mail-Adresse | dirección de correo electrónico |
+| application (the LINAGORA app in the tenant) | application | application | Anwendung | aplicación |
+
+| Term | `it` | `ru` | `vi` |
+| ---- | ---- | ---- | ---- |
+| bridge | bridge | мост | cầu nối |
+| bridge bot | bot del bridge | бот моста | bot của cầu nối |
+| tenant | tenant | арендатор | tenant |
+| home tenant | tenant di origine | домашний арендатор | tenant gốc |
+| partner tenant | tenant partner | арендатор-партнер | tenant đối tác |
+| allowlist | elenco di elementi consentiti | список разрешений | danh sách cho phép |
+| link | collegamento | связь | liên kết |
+| guest account | account guest | гостевая учетная запись | tài khoản khách |
+| licensed account | account con licenza | учетная запись с лицензией | tài khoản có giấy phép |
+| connection URL | URL di connessione | URL-адрес подключения | URL kết nối |
+| sign-in URL | indirizzo di accesso | адрес для входа | địa chỉ đăng nhập |
+| tenant admin | amministratore del tenant | администратор арендатора | quản trị viên tenant |
+| organization admin | amministratore dell’organizzazione | администратор организации | quản trị viên tổ chức |
+| email address | indirizzo e-mail | адрес электронной почты | địa chỉ email |
+| application | applicazione | приложение | ứng dụng |
+
+Product names stay as they are in every language: Twake Chat, Microsoft Teams, Microsoft 365, Microsoft Entra, LINAGORA, and the names of the app and of the script, which `src/i18n/names.ts` holds.
+
+## The register
+
+- German addresses the reader as Sie, Spanish as usted, Italian as Lei (`Le` and `Suo` written with a capital, the steps in the infinitive as Microsoft's Italian pages give theirs), Russian as вы.
+- Vietnamese has no formal and informal pair of pronouns: the reader is `bạn`, each request starts with `vui lòng`, and the steps use the verbs of an instruction, which is the register of Microsoft's own Vietnamese.
+- Russian writes `е` for `ё`, as Microsoft's pages do.
+- A tenant's name sits after a word that names what it is ("Your Teams account in Contoso", "Ihr Teams-Konto bei Contoso", "Ваша учетная запись Teams в арендаторе Contoso"), so that no article, case or agreement depends on the name.
+- Where a text asks the reader to send the bridge bot's command `link`, the new languages write it between the language's quotation marks, so that it is not read as a word. The French keeps its existing text, which writes it bare.
+- The steps of the connection give the label of the Microsoft Entra admin center's page in the language, then the English label in brackets, as the French text did: an admin may run the center in English. Vietnamese gives the English label alone, since the Vietnamese pages of learn.microsoft.com are in English ([the research note](research/2026-12-21-entra-labels-in-seven-languages.md)).
+- Where the French and the English texts of a failure differ, the new languages follow the French message, which says more (what a used URL means for a tenant, what a step that expired lets the admin do), and the English title of "Microsoft does not answer", which says what the message says.

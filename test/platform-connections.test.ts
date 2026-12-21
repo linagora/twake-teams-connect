@@ -16,6 +16,7 @@ import {
 } from './harness/connections.js';
 import { startFakeMicrosoft, type FakeMicrosoft } from './harness/fake-microsoft.js';
 import { startFakeWorkplace, type FakeWorkplace } from './harness/fake-workplace.js';
+import { expectPageInLanguage, LANGUAGE_CHOICES, type Language } from './harness/languages.js';
 import {
 	CHART_VERSION,
 	hideRegistrationTokens,
@@ -72,6 +73,39 @@ const SUMMIT = {
 	name: 'Summit Outfitters',
 	verifiedDomains: ['summit.test'],
 	admin: 'admin@summit.test'
+};
+
+// The title of the page a connection URL opens, and of the page of a URL that matches no
+// connection, in each language of the pages.
+const CONNECT_TITLES: Readonly<Record<Language, string>> = {
+	de: 'Ihren Microsoft 365-Mandanten verbinden',
+	en: 'Connect your Microsoft 365 tenant',
+	es: 'Conectar su inquilino de Microsoft 365',
+	fr: 'Connecter votre tenant Microsoft 365',
+	it: 'Connettere il proprio tenant Microsoft 365',
+	ru: 'Подключение вашего арендатора Microsoft 365',
+	vi: 'Kết nối tenant Microsoft 365 của bạn'
+};
+const UNKNOWN_TITLES: Readonly<Record<Language, string>> = {
+	de: 'Unbekannte Verbindungs-URL',
+	en: 'Unknown connection URL',
+	es: 'URL de conexión desconocida',
+	fr: 'URL de connexion inconnue',
+	it: 'URL di connessione sconosciuto',
+	ru: 'Неизвестный URL-адрес подключения',
+	vi: 'URL kết nối không xác định'
+};
+
+// How each language writes the day and the hour a connection URL expires, in UTC: the page gives
+// no more than the shape, since the instant is the platform's clock plus the URL's lifetime.
+const EXPIRY_DATES: Readonly<Record<Language, RegExp>> = {
+	de: /\d{1,2}\. \p{L}+ \d{4} um \d{2}:\d{2} UTC/u,
+	en: /\p{L}+ \d{1,2}, \d{4} at \d{1,2}:\d{2}\s[AP]M UTC/u,
+	es: /\d{1,2} de \p{L}+ de \d{4} a las \d{1,2}:\d{2} UTC/u,
+	fr: /\d{1,2} \p{L}+ \d{4} à \d{2}:\d{2} UTC/u,
+	it: /\d{1,2} \p{L}+ \d{4} alle ore \d{2}:\d{2} UTC/u,
+	ru: /\d{1,2} \p{L}+ \d{4} г\. в \d{2}:\d{2} UTC/u,
+	vi: /lúc \d{2}:\d{2} \d{1,2} tháng \d{1,2}, \d{4} UTC/u
 };
 
 interface AskedConnection {
@@ -228,12 +262,12 @@ describe('a tenant admin connects a tenant through a connection URL', () => {
 		);
 	});
 
-	it("opens a page that names the organization, the role and the app's permissions, in French or English as the browser asks, and sends the tenant admin to Microsoft's admin consent", async () => {
+	it("opens a page that names the organization, the role and the app's permissions, in French and in English, and sends the tenant admin to Microsoft's admin consent", async () => {
 		const url = await askUrl();
 
 		const french = await visit(url, { 'accept-language': 'fr-FR,fr;q=0.9,en;q=0.8' });
-		const english = await visit(url, { 'accept-language': 'de;q=0.9,en-GB;q=0.8,fr;q=0.2' });
-		const neither = await visit(url, { 'accept-language': 'de-DE,de;q=0.9' });
+		const english = await visit(url, { 'accept-language': 'ja;q=0.9,en-GB;q=0.8,fr;q=0.2' });
+		const neither = await visit(url, { 'accept-language': 'pt-BR,pt;q=0.9' });
 		const framing = await fetch(url);
 		const consentStart = await startConsent(url);
 
@@ -268,6 +302,29 @@ describe('a tenant admin connects a tenant through a connection URL', () => {
 			state: expect.stringMatching(/^[A-Za-z0-9_-]{43}$/) as string
 		});
 		platform.logGuard.addCanary(consent.searchParams.get('state') ?? '');
+	});
+
+	it('opens its pages in the language the browser prefers among the seven, writes the expiry as that language does, names the language for the browser and for a screen reader, and lets no cache give it to a reader of another', async () => {
+		const url = await askUrl();
+		const unknown = `${platform.publicUrl}/connect/no-such-token`;
+
+		const answers = await Promise.all(
+			LANGUAGE_CHOICES.map(async ([acceptLanguage, language]) => ({
+				acceptLanguage,
+				language,
+				connect: await visit(url, { 'accept-language': acceptLanguage }),
+				failure: await visit(unknown, { 'accept-language': acceptLanguage })
+			}))
+		);
+
+		for (const { acceptLanguage, language, connect, failure } of answers) {
+			expect(connect.status, acceptLanguage).toBe(200);
+			expect(connect.html, acceptLanguage).toContain(`<h1>${CONNECT_TITLES[language]}</h1>`);
+			expect(connect.html, acceptLanguage).toMatch(EXPIRY_DATES[language]);
+			expect(failure.status, acceptLanguage).toBe(404);
+			expect(failure.html, acceptLanguage).toContain(`<h1>${UNKNOWN_TITLES[language]}</h1>`);
+			for (const page of [connect, failure]) expectPageInLanguage(page, language, acceptLanguage);
+		}
 	});
 
 	it('stops at startup, naming the variable, when the app registration it connects tenants with is missing or invalid, or an address of Microsoft is not one', async () => {

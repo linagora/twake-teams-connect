@@ -1,0 +1,225 @@
+import type { Catalogue } from '../catalogue.js';
+import { APP_NAME, SCRIPT_NAME } from '../names.js';
+
+const SIGN_IN_URL_SENT = 'the sign-in URL from the bridge bot';
+const RETRY = `Open ${SIGN_IN_URL_SENT} again.`;
+
+// The steps of the connection are those of docs/setup-m365.md, in the Microsoft Entra admin
+// center's own words.
+export const ENGLISH: Catalogue = {
+	common: { backToTwakeChat: 'Return to Twake Chat' },
+	connection: {
+		connectTitle: 'Connect your Microsoft 365 tenant',
+		connectIntro: (organization, rolePhrase) =>
+			`${organization} asks you to connect your Microsoft 365 tenant to its Twake Chat, ${rolePhrase}.`,
+		rolePhrase: { home: 'as its home tenant', partner: 'as a partner tenant' },
+		roleExplanation: {
+			home: 'The home tenant is the organization’s own Microsoft 365 tenant, where the people who moved to Twake Chat keep a licensed Teams account.',
+			partner:
+				'A partner tenant is the Microsoft 365 tenant of partners who stay on Teams: the organization’s people chat with them from Twake Chat, through guest accounts in your tenant.'
+		},
+		permissionsTitle: `What the ${APP_NAME} app may do in your tenant`,
+		permissionsIntro:
+			'You consent on Microsoft’s page to these permissions, all of them delegated: the app acts only in the name of an account that signs in to it. Once your tenant is connected, this page tells you how to limit it to the accounts you assign to it.',
+		permissions: {
+			'User.Read':
+				'Read the profile of the account that signs in: its id, its type, its email address and its organization.',
+			offline_access: 'Stay signed in, so that an account’s link outlives its first sign-in.',
+			'Chat.Read':
+				'Read the messages and the members of the Teams chats of the accounts that link, and subscribe to their change notifications.',
+			'ChatMessage.Send':
+				'Send in Teams the messages that the accounts that link write in Twake Chat.',
+			'Chat.Create': 'Open Teams chats for the accounts that link.',
+			'ChatMember.ReadWrite':
+				'Add and remove the members of the group chats of the accounts that link.'
+		},
+		nextTitle: 'What happens next',
+		next: [
+			'You sign in on Microsoft’s page, as an administrator of your tenant, and consent for the whole tenant.',
+			'You sign in once more, with the same account, so that we read your tenant’s name and domains: that sign-in only asks to read your profile, and no token of it is kept.',
+			'This page then lists what is left to do in your tenant.'
+		],
+		continueLabel: 'Continue to Microsoft',
+		validity: (expiresAt, formats) =>
+			`This connection URL works once and expires on ${formats.date(expiresAt)}.`,
+		connectedTitle: 'Tenant connected',
+		connectedIntro: (tenant, organization, rolePhrase) =>
+			`The tenant ${tenant} is connected to ${organization}’s Twake Chat, ${rolePhrase}.`,
+		progress: {
+			starting: 'The organization’s bridge is being started, which takes a few minutes.',
+			restarting:
+				'The organization’s bridge is restarting with your tenant, which takes a few seconds.',
+			waiting: 'The organization’s bridge starts once its home tenant is connected.'
+		},
+		leftTitle: 'What is left to do in your tenant',
+		leftIntro:
+			'Until you require assignment, Microsoft lets every account of your tenant sign in to the app: do these steps now, so that only the accounts concerned use it.',
+		requireAssignmentStep: `Require assignment: in the Microsoft Entra admin center, under Enterprise applications, open ${APP_NAME}, then Properties, set “Assignment required?” to Yes and save. Users and other applications must then be assigned to the app before they can use it.`,
+		assignStep:
+			'Assign the accounts concerned, and only them: under Users and groups, Add user/group, pick each account, then Assign.',
+		inviteStep:
+			'Invite the guest accounts: under Users, New user, Invite external user, with the email address the organization gives you for each person. Each person receives an invitation by email, which they redeem.',
+		teamStep:
+			'Add the guest accounts to a team in Microsoft Teams: a guest must be in at least one team before Teams works for them, which can take up to 12 hours.',
+		assignGuestsStep:
+			'Assign the guest accounts to the app: under Users and groups, Add user/group, pick each guest account, then Assign.',
+		script: (appId) =>
+			`For a partner tenant, one script does all of this in one command, the guest accounts included: ${SCRIPT_NAME}, which the person who sent you this connection URL can give you. Its -AppId is ${appId}.`,
+		failures: {
+			unknown: {
+				title: 'Unknown connection URL',
+				message:
+					'This connection URL matches no connection in progress. Ask the person who sent it for a new one.'
+			},
+			used: {
+				title: 'Connection URL already used',
+				message:
+					'This connection URL was already used: it works once. Ask the person who sent it for a new one.'
+			},
+			expired: {
+				title: 'Connection URL expired',
+				message: 'This connection URL expired. Ask the person who sent it for a new one.'
+			},
+			revoked: {
+				title: 'Connection URL revoked',
+				message:
+					'This connection URL was revoked: it can no longer connect a tenant. Ask the person who sent it for a new one.'
+			},
+			'step expired': {
+				title: 'Step expired',
+				message:
+					'This step of the connection expired or was already used: no tenant is connected. Open the connection URL again to start over.'
+			},
+			'bridge unavailable': {
+				title: 'Connection unavailable for now',
+				message:
+					'The organization’s bridge cannot take a tenant for now. Open the connection URL again in a few minutes, or ask the person who sent it.'
+			},
+			'home tenant exists': {
+				title: 'Home tenant already connected',
+				message:
+					'The organization already has a home tenant: this connection URL can no longer connect yours. Ask the person who sent it.'
+			},
+			'consent refused': {
+				title: 'Consent not given',
+				message:
+					'Microsoft did not give the consent: no tenant is connected. Open the connection URL again to start over, with an administrator account of your tenant.'
+			},
+			'sign-in refused': {
+				title: 'Sign-in interrupted',
+				message:
+					'The sign-in to your tenant did not complete: no tenant is connected. Open the connection URL again to start over.'
+			},
+			'other tenant': {
+				title: 'Not the tenant that consented',
+				message:
+					'The account that signed in does not belong to the tenant that consented: no tenant is connected. Open the connection URL again to start over, with the same administrator account.'
+			},
+			'unusable organization': {
+				title: 'Tenant unreadable',
+				message:
+					'Microsoft gave no name or domain that the bridge can take for your tenant: no tenant is connected. Ask the person who sent you this connection URL.'
+			},
+			'already connected': {
+				title: 'Tenant already connected',
+				message:
+					'Your tenant is already connected to the organization: nothing changed. Ask the person who sent you this connection URL.'
+			},
+			'name taken': {
+				title: 'Name already taken',
+				message:
+					'Another tenant of the organization has your tenant’s name: no tenant is connected. Ask the person who sent you this connection URL.'
+			},
+			'credentials rejected': {
+				title: 'Connection impossible for now',
+				message:
+					'The connection could not be made: the problem is on our side, and we were told. Open the connection URL again in a few hours.'
+			},
+			'microsoft unavailable': {
+				title: 'Microsoft does not answer',
+				message:
+					'Microsoft did not answer in time: no tenant is connected. Open the connection URL again in a few minutes.'
+			},
+			'not connected': {
+				title: 'Tenant not connected',
+				message:
+					'The bridge could not take your tenant: no tenant is connected. Open the connection URL again in a few minutes, or ask the person who sent it.'
+			}
+		}
+	},
+	signIn: {
+		unknownUrl: {
+			title: 'Unknown sign-in URL',
+			message: 'This sign-in URL is not valid. Send “link” to the bridge bot to receive yours.'
+		},
+		failed: {
+			title: 'Sign-in failed',
+			message:
+				'The bridge could not process your sign-in. Open the sign-in URL again in a few minutes.'
+		},
+		noDoublePuppet: {
+			title: 'Link not possible yet',
+			message:
+				'The bridge must be able to post the messages you write in Teams to Twake Chat under your account, and your account does not allow it yet: the bridge admin must finish the setup. Open this URL again once it is done.'
+		},
+		linkedUrl: (tenant) => ({
+			title: 'Account already linked',
+			message: `Your Teams account in ${tenant} is already linked: this URL no longer opens a sign-in.`
+		}),
+		otherAccount: (accountEmail) => ({
+			title: 'Account refused',
+			message: `You signed in with the account ${accountEmail}, but your entry in the bridge’s allowlist has a different email address: no link was made. If this account is yours, ask your organization admin to replace the email address in your entry with ${accountEmail}, then open ${SIGN_IN_URL_SENT} again: it will link this account. Otherwise, open ${SIGN_IN_URL_SENT} again and sign in with the email address the page suggests.`
+		}),
+		linked: (tenant) => ({
+			title: 'Account linked',
+			message: `Your Teams account in ${tenant} is linked. You will receive a confirmation from the bridge bot in Twake Chat.`
+		}),
+		expired: {
+			title: 'Sign-in expired',
+			message: `This sign-in expired or was already used. ${RETRY}`
+		},
+		notCompleted: (tenant) => ({
+			title: 'Sign-in interrupted',
+			message: `The sign-in to ${tenant} did not complete. ${RETRY}`
+		}),
+		notOnAllowlist: {
+			title: 'Link not possible',
+			message:
+				'Your account is no longer on the bridge’s allowlist: ask the bridge admin to add you to it.'
+		},
+		notConfirmed: (tenant) => ({
+			title: 'Sign-in not confirmed',
+			message: `Microsoft did not confirm the sign-in to ${tenant}. ${RETRY}`
+		}),
+		otherTenant: (tenant) => ({
+			title: 'Account refused',
+			message: `You signed in with an account from a tenant other than ${tenant}: no link was made. ${RETRY} Sign in with the email address the page suggests.`
+		}),
+		alreadyLinked: (tenant) => ({
+			title: 'Account already linked',
+			message: `Your Teams account in ${tenant} is already linked: nothing changed.`
+		})
+	},
+	fileUrl: {
+		noFile: {
+			title: 'File not found',
+			message:
+				'No file is available at this address, which may have expired. Ask the person who sent you the file to send it again.'
+		},
+		unavailable: {
+			title: 'File unavailable for now',
+			message: 'This file is unavailable for now. Try again in a few minutes.'
+		}
+	},
+	platform: {
+		unknownCallback: {
+			title: 'Unknown sign-in',
+			message:
+				'This sign-in does not match any bridge. Open the sign-in URL from the bridge bot again.'
+		},
+		bridgeUnavailable: {
+			title: 'Bridge unavailable for now',
+			message: 'The bridge does not answer for now. Open this URL again in a few minutes.'
+		}
+	}
+};
