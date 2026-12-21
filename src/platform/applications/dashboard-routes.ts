@@ -5,15 +5,20 @@ import { getOrganizationScope } from '../console/organization-scope.js';
 
 // The Twake dashboard's list of organizations: the control plane's, each with its bridge if it has
 // one, and the bridges whose organization the control plane no longer deploys. When the control
-// plane does not answer, the list says so, as the console's does, and tells no organization.
+// plane does not answer, the list says so, as the console's does, and tells no organization. It
+// is the platform admin's, as the console's is, and the Twake dashboard is one.
 export function registerDashboardListRoutes(api: FastifyInstance, context: ApiContext): void {
-	api.get('/organizations', async (_request, reply) => {
-		const read = await context.platform.reads.listOrganizationsWithTenants();
-		if (read.kind === 'control plane unavailable') {
-			return reply.code(502).send({ error: 'control plane unavailable' });
+	api.get(
+		'/organizations',
+		{ preHandler: context.requireRole('platform-admin') },
+		async (_request, reply) => {
+			const read = await context.platform.reads.listOrganizationsWithTenants();
+			if (read.kind === 'control plane unavailable') {
+				return reply.code(502).send({ error: 'control plane unavailable' });
+			}
+			return reply.send({ organizations: read.organizations });
 		}
-		return reply.send({ organizations: read.organizations });
-	});
+	);
 }
 
 // One organization, in the organization's scope: where the dashboard opens any, by its id. Without
