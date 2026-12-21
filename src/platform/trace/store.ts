@@ -22,11 +22,6 @@ export const TRACE_ACTIONS = [
 ] as const;
 export type TraceAction = (typeof TRACE_ACTIONS)[number];
 
-// Who made a change, the application it came through and the role the call was let in with. The
-// console, which signs a person in through Twake's single sign-on, has the SSO's subject and the
-// address it gave; Twake Pro and the Twake dashboard name their person by an address and have no
-// subject. Records written before the platform kept the application and the role tell neither: the
-// command line then, and a person, who has a subject.
 export interface CommandLineAuthor {
 	readonly kind: 'command-line';
 	readonly application: 'command-line' | null;
@@ -57,6 +52,11 @@ export interface EarlierPersonAuthor {
 	readonly email: string;
 }
 
+// Who made a change, the application it came through and the role the call was let in with. The
+// console, which signs a person in through Twake's single sign-on, has the SSO's subject and the
+// address it gave; Twake Pro and the Twake dashboard name their person by an address and have no
+// subject. Records written before the platform kept the application and the role tell neither: the
+// command line then, and a person, who has a subject.
 export type TraceAuthor =
 	CommandLineAuthor | ConsoleAuthor | ApplicationAuthor | EarlierPersonAuthor;
 
@@ -72,7 +72,7 @@ export interface NewTraceRecord {
 	readonly reason?: string;
 }
 
-// A record, as the admin API tells it. Its action is any name a build of the platform recorded.
+// A record, as the trace keeps it. Its action is any name a build of the platform recorded.
 export interface TraceRecord {
 	readonly id: number;
 	readonly at: string;

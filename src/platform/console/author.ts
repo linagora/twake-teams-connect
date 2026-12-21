@@ -8,8 +8,8 @@ import { getOrganizationScope } from './organization-scope.js';
 // stands for in the application the call came through, and the role the organization's scope let
 // them in with: it is taken from the scope, which decided it, and never worked out again. The
 // console's person has the SSO's subject; Twake Pro and the Twake dashboard name theirs by an
-// address, which a change must carry, so that the application's hook refuses one without it before
-// any route runs.
+// address, which a change must carry: Twake Pro's hook refuses a call without one before any route
+// runs, and a change that reaches here without one is a fault, which throws.
 export function makeAuthor(request: FastifyRequest): TraceAuthor {
 	const caller = getCaller(request);
 	const { role } = getOrganizationScope(request);

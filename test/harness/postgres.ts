@@ -321,8 +321,8 @@ export async function failConnection(
 	});
 }
 
-// An author as the platform's tables keep it. No interface of the platform tells its application
-// and its role yet, so that a test reads them where they are kept.
+// An author as the platform's tables keep it, with the application and the role that the admin
+// API's trace never tells, so that a test reads them where they are kept.
 export interface StoredAuthor {
 	readonly kind: string;
 	readonly application: string | null;

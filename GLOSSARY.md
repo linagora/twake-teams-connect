@@ -178,7 +178,7 @@ Twake Workplace's directory of accounts and organizations, ldap-rest in front of
 _Avoid_: LDAP, user base, address book
 
 **Trace**:
-The platform's record, kept for twelve months, of each change made to its bridges, wherever it was asked, and of each failed attempt through a connection URL: its time, its author, its organization, its action, its targets by id and its outcome, with the step and the reason of a failure, and with no message's content, token or URL. A platform admin reads every organization's; an organization admin reads their own organization's, where a LINAGORA person is named LINAGORA alone and a failure is told without its technical reason. French: trace.
+The platform's record, kept for twelve months, of each change made to its bridges, wherever it was asked, and of each failed attempt through a connection URL: its time, its author with the application the change came through (the command line, the console, Twake Pro or the Twake dashboard) and the role the author acted in (platform admin or organization admin), its organization, its action, its targets by id and its outcome, with the step and the reason of a failure, and with no message's content, token or URL. A platform admin reads every organization's; an organization admin reads their own organization's, where a LINAGORA person is named LINAGORA alone and a failure is told without its technical reason. French: trace.
 _Avoid_: audit log, journal, history
 
 **Tenant connection**:
