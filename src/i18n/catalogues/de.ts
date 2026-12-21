@@ -1,0 +1,232 @@
+import type { Catalogue } from '../catalogue.js';
+import { APP_NAME, SCRIPT_NAME } from '../names.js';
+
+const SIGN_IN_URL_SENT = 'die Anmelde-URL, die der Bridge-Bot Ihnen geschickt hat';
+const RETRY = `Öffnen Sie erneut ${SIGN_IN_URL_SENT}.`;
+
+// The reader is addressed as Sie. Where Microsoft has a word, the page uses it as the Microsoft
+// Entra pages in German do (docs/research/2026-12-21-entra-labels-in-seven-languages.md): Mandant,
+// Gastkonto, Einwilligung. The steps give the label of the Microsoft Entra admin center in German,
+// then in English in brackets, since an admin may run the center in English.
+export const GERMAN: Catalogue = {
+	common: { backToTwakeChat: 'Zurück zu Twake Chat' },
+	connection: {
+		connectTitle: 'Ihren Microsoft 365-Mandanten verbinden',
+		connectIntro: (organization, rolePhrase) =>
+			`Die Organisation ${organization} bittet Sie, Ihren Microsoft 365-Mandanten mit ihrem Twake Chat zu verbinden, ${rolePhrase}.`,
+		rolePhrase: { home: 'und zwar als Heimatmandant', partner: 'und zwar als Partnermandant' },
+		roleExplanation: {
+			home: 'Der Heimatmandant ist der Microsoft 365-Mandant der Organisation selbst, in dem die Personen, die zu Twake Chat gewechselt sind, ein lizenziertes Teams-Konto behalten.',
+			partner:
+				'Ein Partnermandant ist der Microsoft 365-Mandant von Partnern, die bei Teams bleiben: Die Personen der Organisation chatten von Twake Chat aus mit ihnen, über Gastkonten in Ihrem Mandanten.'
+		},
+		permissionsTitle: `Was die Anwendung ${APP_NAME} in Ihrem Mandanten tun darf`,
+		permissionsIntro:
+			'Auf der Seite von Microsoft erteilen Sie Ihre Einwilligung für diese Berechtigungen, die alle delegiert sind: Die Anwendung handelt nur im Namen eines Kontos, das sich bei ihr anmeldet. Sobald Ihr Mandant verbunden ist, erklärt Ihnen diese Seite, wie Sie die Anwendung auf die Konten beschränken, die Sie ihr zuweisen.',
+		permissions: {
+			'User.Read':
+				'Das Profil des Kontos lesen, das sich anmeldet: seine Kennung, seinen Typ, seine E-Mail-Adresse und seine Organisation.',
+			offline_access:
+				'Angemeldet bleiben, damit die Verknüpfung eines Kontos über dessen erste Anmeldung hinaus bestehen bleibt.',
+			'Chat.Read':
+				'Die Nachrichten und die Mitglieder der Teams-Chats der verknüpften Konten lesen und deren Änderungsbenachrichtigungen abonnieren.',
+			'ChatMessage.Send':
+				'In Teams die Nachrichten senden, die die verknüpften Konten in Twake Chat schreiben.',
+			'Chat.Create': 'Teams-Chats für die verknüpften Konten erstellen.',
+			'ChatMember.ReadWrite':
+				'Die Mitglieder der Gruppenchats der verknüpften Konten hinzufügen und entfernen.'
+		},
+		nextTitle: 'Wie es weitergeht',
+		next: [
+			'Sie melden sich auf der Seite von Microsoft als Administrator Ihres Mandanten an und erteilen die Einwilligung für den gesamten Mandanten.',
+			'Sie melden sich noch einmal mit demselben Konto an, damit wir den Namen und die Domänen Ihres Mandanten lesen können: Diese Anmeldung verlangt nur die Berechtigung, Ihr Profil zu lesen, und von ihr wird kein Token gespeichert.',
+			'Diese Seite listet Ihnen anschließend auf, was in Ihrem Mandanten noch zu tun ist.'
+		],
+		continueLabel: 'Weiter zu Microsoft',
+		validity: (expiresAt, formats) =>
+			`Diese Verbindungs-URL funktioniert nur einmal und läuft am ${formats.date(expiresAt)} ab.`,
+		connectedTitle: 'Mandant verbunden',
+		connectedIntro: (tenant, organization, rolePhrase) =>
+			`Der Mandant ${tenant} ist mit dem Twake Chat von ${organization} verbunden, ${rolePhrase}.`,
+		progress: {
+			starting: 'Die Bridge der Organisation wird gerade gestartet, was einige Minuten dauert.',
+			restarting:
+				'Die Bridge der Organisation startet mit Ihrem Mandanten neu, was einige Sekunden dauert.',
+			waiting: 'Die Bridge der Organisation startet, sobald ihr Heimatmandant verbunden ist.'
+		},
+		leftTitle: 'Was in Ihrem Mandanten noch zu tun ist',
+		leftIntro:
+			'Solange Sie keine Zuweisung verlangen, erlaubt Microsoft allen Konten Ihres Mandanten, sich bei der Anwendung anzumelden: Führen Sie diese Schritte jetzt aus, damit nur die betroffenen Konten die Anwendung verwenden.',
+		requireAssignmentStep: `Zuweisung verlangen: Öffnen Sie im Microsoft Entra Admin Center unter Unternehmensanwendungen (Enterprise applications) die Anwendung ${APP_NAME} und wählen Sie dann Eigenschaften (Properties) aus. Setzen Sie die Option „Zuweisung erforderlich?“ („Assignment required?“) auf Ja und speichern Sie. Benutzer und andere Anwendungen müssen der Anwendung dann zugewiesen werden, bevor sie darauf zugreifen können.`,
+		assignStep:
+			'Die betroffenen Konten zuweisen, und nur diese: Wählen Sie unter Benutzer und Gruppen (Users and groups) die Option Benutzer/Gruppe hinzufügen (Add user/group), wählen Sie jedes Konto aus und dann Zuweisen (Assign).',
+		inviteStep:
+			'Die Gastkonten einladen: Wählen Sie unter Benutzer (Users) die Option Neuer Benutzer (New user) und dann Externe Benutzer einladen (Invite external user), mit der E-Mail-Adresse, die die Organisation Ihnen für jede Person nennt. Jede Person erhält eine Einladung per E-Mail, die sie annimmt.',
+		teamStep:
+			'Die Gastkonten in Microsoft Teams zu einem Team hinzufügen: Ein Gast muss mindestens einem Team angehören, bevor Teams für ihn funktioniert, was bis zu 12 Stunden dauern kann.',
+		assignGuestsStep:
+			'Die Gastkonten der Anwendung zuweisen: Wählen Sie unter Benutzer und Gruppen (Users and groups) die Option Benutzer/Gruppe hinzufügen (Add user/group), wählen Sie jedes Gastkonto aus und dann Zuweisen (Assign).',
+		script: (appId) =>
+			`Für einen Partnermandanten erledigt ein Skript all das mit einem Befehl, einschließlich der Gastkonten: ${SCRIPT_NAME}, das Ihnen die Person geben kann, die Ihnen diese Verbindungs-URL geschickt hat. Sein Parameter -AppId lautet ${appId}.`,
+		failures: {
+			unknown: {
+				title: 'Unbekannte Verbindungs-URL',
+				message:
+					'Diese Verbindungs-URL passt zu keiner laufenden Verbindung. Bitten Sie die Person, die sie Ihnen geschickt hat, um eine neue.'
+			},
+			used: {
+				title: 'Verbindungs-URL bereits verwendet',
+				message:
+					'Diese Verbindungs-URL wurde bereits verwendet und kann nur einmal genutzt werden. Wenn Sie die URL selbst verwendet haben, ist Ihr Mandant verbunden; andernfalls bitten Sie die Person, die sie Ihnen geschickt hat, um eine neue.'
+			},
+			expired: {
+				title: 'Verbindungs-URL abgelaufen',
+				message:
+					'Diese Verbindungs-URL ist abgelaufen. Bitten Sie die Person, die sie Ihnen geschickt hat, um eine neue.'
+			},
+			revoked: {
+				title: 'Verbindungs-URL widerrufen',
+				message:
+					'Diese Verbindungs-URL wurde widerrufen: Sie kann keinen Mandanten mehr verbinden. Bitten Sie die Person, die sie Ihnen geschickt hat, um eine neue.'
+			},
+			'step expired': {
+				title: 'Schritt abgelaufen',
+				message:
+					'Dieser Schritt der Verbindung ist abgelaufen oder wurde bereits verwendet. Öffnen Sie die Verbindungs-URL erneut: Dort sehen Sie, ob Ihr Mandant verbunden ist, oder Sie können von vorn beginnen.'
+			},
+			'bridge unavailable': {
+				title: 'Verbindung vorübergehend nicht verfügbar',
+				message:
+					'Die Bridge der Organisation kann derzeit keinen Mandanten aufnehmen. Öffnen Sie die Verbindungs-URL in einigen Minuten erneut oder wenden Sie sich an die Person, die sie Ihnen geschickt hat.'
+			},
+			'home tenant exists': {
+				title: 'Heimatmandant bereits verbunden',
+				message:
+					'Die Organisation hat bereits einen Heimatmandanten: Diese Verbindungs-URL kann Ihren nicht mehr verbinden. Wenden Sie sich an die Person, die sie Ihnen geschickt hat.'
+			},
+			'consent refused': {
+				title: 'Einwilligung nicht erteilt',
+				message:
+					'Auf der Seite von Microsoft wurde die Einwilligung nicht erteilt: Es ist kein Mandant verbunden. Öffnen Sie die Verbindungs-URL erneut und beginnen Sie mit einem Administratorkonto Ihres Mandanten von vorn.'
+			},
+			'sign-in refused': {
+				title: 'Anmeldung unterbrochen',
+				message:
+					'Die Anmeldung bei Ihrem Mandanten wurde nicht abgeschlossen: Es ist kein Mandant verbunden. Öffnen Sie die Verbindungs-URL erneut, um von vorn zu beginnen.'
+			},
+			'other tenant': {
+				title: 'Nicht der Mandant, der eingewilligt hat',
+				message:
+					'Das Konto, das sich angemeldet hat, gehört nicht zu dem Mandanten, der eingewilligt hat: Es ist kein Mandant verbunden. Öffnen Sie die Verbindungs-URL erneut und beginnen Sie mit demselben Administratorkonto von vorn.'
+			},
+			'unusable organization': {
+				title: 'Mandant nicht lesbar',
+				message:
+					'Microsoft hat weder einen Namen noch eine Domäne geliefert, die die Bridge für Ihren Mandanten übernehmen kann: Es ist kein Mandant verbunden. Wenden Sie sich an die Person, die Ihnen diese Verbindungs-URL geschickt hat.'
+			},
+			'already connected': {
+				title: 'Mandant bereits verbunden',
+				message:
+					'Ihr Mandant ist bereits mit der Organisation verbunden: Es hat sich nichts geändert. Wenden Sie sich an die Person, die Ihnen diese Verbindungs-URL geschickt hat.'
+			},
+			'name taken': {
+				title: 'Name bereits vergeben',
+				message:
+					'Ein anderer Mandant der Organisation trägt den Namen Ihres Mandanten: Es ist kein Mandant verbunden. Wenden Sie sich an die Person, die Ihnen diese Verbindungs-URL geschickt hat.'
+			},
+			'credentials rejected': {
+				title: 'Verbindung vorerst nicht möglich',
+				message:
+					'Die Verbindung konnte nicht hergestellt werden: Das Problem liegt auf unserer Seite, und wir wurden benachrichtigt. Öffnen Sie die Verbindungs-URL in einigen Stunden erneut.'
+			},
+			'microsoft unavailable': {
+				title: 'Microsoft antwortet nicht',
+				message:
+					'Microsoft hat nicht wie erwartet oder nicht rechtzeitig geantwortet: Es ist kein Mandant verbunden. Öffnen Sie die Verbindungs-URL in einigen Minuten erneut.'
+			},
+			'not connected': {
+				title: 'Mandant nicht verbunden',
+				message:
+					'Die Bridge konnte Ihren Mandanten nicht aufnehmen: Es ist kein Mandant verbunden. Öffnen Sie die Verbindungs-URL in einigen Minuten erneut oder wenden Sie sich an die Person, die sie Ihnen geschickt hat.'
+			}
+		}
+	},
+	signIn: {
+		unknownUrl: {
+			title: 'Unbekannte Anmelde-URL',
+			message:
+				'Diese Anmelde-URL ist nicht gültig. Senden Sie „link“ an den Bridge-Bot, um Ihre Anmelde-URLs zu erhalten.'
+		},
+		failed: {
+			title: 'Anmeldung vorerst nicht möglich',
+			message:
+				'Die Bridge konnte Ihre Anmeldung nicht verarbeiten. Öffnen Sie die Anmelde-URL in einigen Minuten erneut.'
+		},
+		noDoublePuppet: {
+			title: 'Verknüpfung noch nicht möglich',
+			message:
+				'Die Bridge muss die Nachrichten, die Sie in Teams schreiben, unter Ihrem Konto in Twake Chat veröffentlichen können, und Ihr Konto erlaubt ihr das noch nicht: Der Administrator der Bridge muss die Einrichtung abschließen. Öffnen Sie diese Anmelde-URL erneut, sobald das erledigt ist.'
+		},
+		linkedUrl: (tenant) => ({
+			title: 'Konto bereits verknüpft',
+			message: `Ihr Teams-Konto bei ${tenant} ist bereits verknüpft: Diese Anmelde-URL öffnet keine Anmeldung mehr.`
+		}),
+		otherAccount: (accountEmail) => ({
+			title: 'Konto abgelehnt',
+			message: `Sie haben sich mit dem Konto ${accountEmail} angemeldet, aber die E-Mail-Adresse Ihres Eintrags in der Zulassungsliste der Bridge ist eine andere: Es wurde keine Verknüpfung hergestellt. Wenn dieses Konto Ihnen gehört, bitten Sie den Administrator Ihrer Organisation, die E-Mail-Adresse Ihres Eintrags durch die E-Mail-Adresse dieses Kontos zu ersetzen, und öffnen Sie dann erneut ${SIGN_IN_URL_SENT}: Dadurch wird dieses Konto verknüpft. Andernfalls öffnen Sie erneut ${SIGN_IN_URL_SENT} und melden Sie sich mit der E-Mail-Adresse an, die die Seite vorschlägt.`
+		}),
+		linked: (tenant) => ({
+			title: 'Konto verknüpft',
+			message: `Ihr Teams-Konto bei ${tenant} ist verknüpft. Der Bridge-Bot bestätigt Ihnen das in Twake Chat.`
+		}),
+		expired: {
+			title: 'Anmeldung abgelaufen',
+			message: `Diese Anmeldung ist abgelaufen oder wurde bereits verwendet. ${RETRY}`
+		},
+		notCompleted: (tenant) => ({
+			title: 'Anmeldung unterbrochen',
+			message: `Die Anmeldung bei ${tenant} wurde nicht abgeschlossen. ${RETRY}`
+		}),
+		notOnAllowlist: {
+			title: 'Verknüpfung nicht möglich',
+			message:
+				'Ihr Konto steht nicht mehr auf der Zulassungsliste der Bridge: Bitten Sie den Administrator der Bridge, Sie dort hinzuzufügen.'
+		},
+		notConfirmed: (tenant) => ({
+			title: 'Anmeldung nicht bestätigt',
+			message: `Microsoft hat die Anmeldung bei ${tenant} nicht bestätigt. ${RETRY}`
+		}),
+		otherTenant: (tenant) => ({
+			title: 'Konto abgelehnt',
+			message: `Sie haben sich mit einem Konto eines anderen Mandanten als ${tenant} angemeldet: Es wurde keine Verknüpfung hergestellt. ${RETRY} Melden Sie sich mit der E-Mail-Adresse an, die die Seite vorschlägt.`
+		}),
+		alreadyLinked: (tenant) => ({
+			title: 'Konto bereits verknüpft',
+			message: `Ihr Teams-Konto bei ${tenant} ist bereits verknüpft: Es hat sich nichts geändert.`
+		})
+	},
+	fileUrl: {
+		noFile: {
+			title: 'Datei nicht gefunden',
+			message:
+				'Unter dieser Adresse ist keine Datei verfügbar; die Adresse ist möglicherweise abgelaufen. Bitten Sie die Person, die Ihnen die Datei geschickt hat, sie erneut zu senden.'
+		},
+		unavailable: {
+			title: 'Datei vorübergehend nicht verfügbar',
+			message:
+				'Diese Datei ist vorübergehend nicht verfügbar. Versuchen Sie es in einigen Minuten erneut.'
+		}
+	},
+	platform: {
+		unknownCallback: {
+			title: 'Unbekannte Anmeldung',
+			message:
+				'Diese Anmeldung passt zu keiner Bridge. Öffnen Sie erneut die Anmelde-URL, die der Bridge-Bot Ihnen geschickt hat.'
+		},
+		bridgeUnavailable: {
+			title: 'Bridge vorübergehend nicht verfügbar',
+			message:
+				'Die Bridge antwortet derzeit nicht. Öffnen Sie diese Adresse in einigen Minuten erneut.'
+		}
+	}
+};

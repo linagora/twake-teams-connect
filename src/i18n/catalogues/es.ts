@@ -1,0 +1,233 @@
+import type { Catalogue } from '../catalogue.js';
+import { APP_NAME, SCRIPT_NAME } from '../names.js';
+
+const SIGN_IN_URL_SENT = 'la dirección de inicio de sesión que el bot del puente le envió';
+const RETRY = `Vuelva a abrir ${SIGN_IN_URL_SENT}.`;
+
+// The reader is addressed as usted. Where Microsoft has a word, the page uses it as the Microsoft
+// Entra pages in Spanish do (docs/research/2026-12-21-entra-labels-in-seven-languages.md):
+// inquilino, cuenta de invitado, consentimiento. The steps give the label of the Microsoft Entra
+// admin center in Spanish, then in English in brackets, since an admin may run the center in
+// English.
+export const SPANISH: Catalogue = {
+	common: { backToTwakeChat: 'Volver a Twake Chat' },
+	connection: {
+		connectTitle: 'Conectar su inquilino de Microsoft 365',
+		connectIntro: (organization, rolePhrase) =>
+			`${organization} le pide que conecte su inquilino de Microsoft 365 al Twake Chat de la organización, ${rolePhrase}.`,
+		rolePhrase: { home: 'como inquilino de origen', partner: 'como inquilino asociado' },
+		roleExplanation: {
+			home: 'El inquilino de origen es el propio inquilino de Microsoft 365 de la organización, donde las personas que han pasado a Twake Chat conservan una cuenta de Teams con licencia.',
+			partner:
+				'Un inquilino asociado es el inquilino de Microsoft 365 de organizaciones asociadas que siguen en Teams: las personas de la organización chatean con ellas desde Twake Chat, mediante cuentas de invitado en su inquilino.'
+		},
+		permissionsTitle: `Lo que la aplicación ${APP_NAME} puede hacer en su inquilino`,
+		permissionsIntro:
+			'Usted da su consentimiento, en la página de Microsoft, a estos permisos, todos delegados: la aplicación solo actúa en nombre de una cuenta que inicia sesión en ella. Una vez conectado su inquilino, esta página le explica cómo limitarla a las cuentas que usted le asigne.',
+		permissions: {
+			'User.Read':
+				'Leer el perfil de la cuenta que inicia sesión: su identificador, su tipo, su dirección de correo electrónico y su organización.',
+			offline_access:
+				'Mantener la sesión iniciada, para que la vinculación de una cuenta sobreviva a su primer inicio de sesión.',
+			'Chat.Read':
+				'Leer los mensajes y los miembros de los chats de Teams de las cuentas vinculadas, y suscribirse a sus notificaciones de cambios.',
+			'ChatMessage.Send':
+				'Enviar a Teams los mensajes que las cuentas vinculadas escriben en Twake Chat.',
+			'Chat.Create': 'Abrir chats de Teams para las cuentas vinculadas.',
+			'ChatMember.ReadWrite':
+				'Agregar y quitar los miembros de los chats de grupo de las cuentas vinculadas.'
+		},
+		nextTitle: 'Qué ocurre a continuación',
+		next: [
+			'Usted inicia sesión en la página de Microsoft, como administrador de su inquilino, y da su consentimiento para todo el inquilino.',
+			'Usted inicia sesión una vez más, con la misma cuenta, para que leamos el nombre y los dominios de su inquilino: ese inicio de sesión solo pide leer su perfil, y no se guarda ningún token.',
+			'A continuación, esta página le indica lo que queda por hacer en su inquilino.'
+		],
+		continueLabel: 'Continuar con Microsoft',
+		validity: (expiresAt, formats) =>
+			`Esta URL de conexión solo puede utilizarse una vez y caduca el ${formats.date(expiresAt)}.`,
+		connectedTitle: 'Inquilino conectado',
+		connectedIntro: (tenant, organization, rolePhrase) =>
+			`El inquilino ${tenant} está conectado al Twake Chat de ${organization}, ${rolePhrase}.`,
+		progress: {
+			starting: 'El puente de la organización se está iniciando, lo que tarda unos minutos.',
+			restarting:
+				'El puente de la organización se reinicia con su inquilino, lo que tarda unos segundos.',
+			waiting:
+				'El puente de la organización se iniciará cuando se conecte el inquilino de origen de la organización.'
+		},
+		leftTitle: 'Lo que queda por hacer en su inquilino',
+		leftIntro:
+			'Mientras no exija la asignación, Microsoft deja que todas las cuentas de su inquilino inicien sesión en la aplicación: siga estos pasos ahora, para que solo la usen las cuentas correspondientes.',
+		requireAssignmentStep: `Exigir la asignación: en el Centro de administración de Microsoft Entra, en Aplicaciones empresariales (Enterprise applications), abra ${APP_NAME} y, a continuación, seleccione Propiedades (Properties); establezca la opción «¿Asignación necesaria?» («Assignment required?») en Sí y guarde. Los usuarios y las demás aplicaciones deberán entonces estar asignados a la aplicación antes de poder usarla.`,
+		assignStep:
+			'Asignar las cuentas correspondientes, y solo ellas: en Usuarios y grupos (Users and groups), seleccione Agregar usuario o grupo (Add user/group), elija cada cuenta y seleccione Asignar (Assign).',
+		inviteStep:
+			'Invitar a las cuentas de invitado: en Usuarios (Users), seleccione Nuevo usuario (New user) y, a continuación, Invitar usuario externo (Invite external user), con la dirección de correo electrónico que la organización le da para cada persona. Cada persona recibe una invitación por correo electrónico y la acepta.',
+		teamStep:
+			'Agregar las cuentas de invitado a un equipo de Microsoft Teams: un invitado debe pertenecer al menos a un equipo para que Teams funcione para él, lo que puede tardar hasta 12 horas.',
+		assignGuestsStep:
+			'Asignar las cuentas de invitado a la aplicación: en Usuarios y grupos (Users and groups), seleccione Agregar usuario o grupo (Add user/group), elija cada cuenta de invitado y seleccione Asignar (Assign).',
+		script: (appId) =>
+			`Para un inquilino asociado, un script hace todo esto con un solo comando, cuentas de invitado incluidas: ${SCRIPT_NAME}, que puede darle la persona que le envió esta URL de conexión. Su parámetro -AppId es ${appId}.`,
+		failures: {
+			unknown: {
+				title: 'URL de conexión desconocida',
+				message:
+					'Esta URL de conexión no corresponde a ninguna conexión en curso. Pida una nueva a la persona que se la envió.'
+			},
+			used: {
+				title: 'URL de conexión ya utilizada',
+				message:
+					'Esta URL de conexión ya se ha utilizado: solo puede utilizarse una vez. Si la utilizó usted, su inquilino está conectado; de lo contrario, pida una nueva a la persona que se la envió.'
+			},
+			expired: {
+				title: 'URL de conexión caducada',
+				message: 'Esta URL de conexión ha caducado. Pida una nueva a la persona que se la envió.'
+			},
+			revoked: {
+				title: 'URL de conexión revocada',
+				message:
+					'Esta URL de conexión ha sido revocada: ya no puede conectar ningún inquilino. Pida una nueva a la persona que se la envió.'
+			},
+			'step expired': {
+				title: 'Paso caducado',
+				message:
+					'Este paso de la conexión ha caducado o ya se ha utilizado. Vuelva a abrir la URL de conexión: le dirá si su inquilino está conectado, o le dejará empezar de nuevo.'
+			},
+			'bridge unavailable': {
+				title: 'Conexión no disponible por el momento',
+				message:
+					'El puente de la organización no puede recibir un inquilino por el momento. Vuelva a abrir la URL de conexión dentro de unos minutos, o pregunte a la persona que se la envió.'
+			},
+			'home tenant exists': {
+				title: 'Inquilino de origen ya conectado',
+				message:
+					'La organización ya tiene un inquilino de origen: esta URL de conexión ya no puede conectar el suyo. Pregunte a la persona que se la envió.'
+			},
+			'consent refused': {
+				title: 'Consentimiento no dado',
+				message:
+					'Microsoft no ha dado el consentimiento: no hay ningún inquilino conectado. Vuelva a abrir la URL de conexión para empezar de nuevo, con una cuenta de administrador de su inquilino.'
+			},
+			'sign-in refused': {
+				title: 'Inicio de sesión interrumpido',
+				message:
+					'El inicio de sesión en su inquilino no se completó: no hay ningún inquilino conectado. Vuelva a abrir la URL de conexión para empezar de nuevo.'
+			},
+			'other tenant': {
+				title: 'Inquilino distinto del que dio su consentimiento',
+				message:
+					'La cuenta que inició sesión no pertenece al inquilino que dio su consentimiento: no hay ningún inquilino conectado. Vuelva a abrir la URL de conexión para empezar de nuevo, con la misma cuenta de administrador.'
+			},
+			'unusable organization': {
+				title: 'Inquilino ilegible',
+				message:
+					'Microsoft no ha dado ningún nombre ni dominio que el puente pueda usar para su inquilino: no hay ningún inquilino conectado. Pregunte a la persona que le envió esta URL de conexión.'
+			},
+			'already connected': {
+				title: 'Inquilino ya conectado',
+				message:
+					'Su inquilino ya está conectado a la organización: no ha cambiado nada. Pregunte a la persona que le envió esta URL de conexión.'
+			},
+			'name taken': {
+				title: 'Nombre ya en uso',
+				message:
+					'Otro inquilino de la organización tiene el nombre de su inquilino: no hay ningún inquilino conectado. Pregunte a la persona que le envió esta URL de conexión.'
+			},
+			'credentials rejected': {
+				title: 'Conexión no posible por el momento',
+				message:
+					'No se pudo realizar la conexión: el problema es nuestro, y se nos ha avisado. Vuelva a abrir la URL de conexión dentro de unas horas.'
+			},
+			'microsoft unavailable': {
+				title: 'Microsoft no responde',
+				message:
+					'Microsoft no ha respondido como se esperaba, o no a tiempo: no hay ningún inquilino conectado. Vuelva a abrir la URL de conexión dentro de unos minutos.'
+			},
+			'not connected': {
+				title: 'Inquilino no conectado',
+				message:
+					'El puente no pudo recibir su inquilino: no hay ningún inquilino conectado. Vuelva a abrir la URL de conexión dentro de unos minutos, o pregunte a la persona que se la envió.'
+			}
+		}
+	},
+	signIn: {
+		unknownUrl: {
+			title: 'Dirección de inicio de sesión desconocida',
+			message:
+				'Esta dirección de inicio de sesión no es válida. Envíe «link» al bot del puente para recibir las que le corresponden.'
+		},
+		failed: {
+			title: 'Inicio de sesión no posible por el momento',
+			message:
+				'El puente no pudo procesar su inicio de sesión. Vuelva a abrir la dirección de inicio de sesión dentro de unos minutos.'
+		},
+		noDoublePuppet: {
+			title: 'Vinculación todavía no posible',
+			message:
+				'El puente debe poder publicar en Twake Chat, con su cuenta, los mensajes que usted escribe en Teams, y su cuenta todavía no se lo permite: el administrador del puente debe terminar la configuración. Vuelva a abrir esta dirección de inicio de sesión cuando haya terminado.'
+		},
+		linkedUrl: (tenant) => ({
+			title: 'Cuenta ya vinculada',
+			message: `Su cuenta de Teams en ${tenant} ya está vinculada: esta dirección ya no sirve para iniciar sesión.`
+		}),
+		otherAccount: (accountEmail) => ({
+			title: 'Cuenta rechazada',
+			message: `Inició sesión con la cuenta ${accountEmail}, pero la dirección de correo electrónico de su entrada en la lista de permitidos del puente es otra: no se ha hecho ninguna vinculación. Si esta cuenta es suya, pida al administrador de su organización que sustituya esa dirección por la de esta cuenta. Después, vuelva a abrir ${SIGN_IN_URL_SENT}: se vinculará esta cuenta. De lo contrario, vuelva a abrir ${SIGN_IN_URL_SENT} e inicie sesión con la dirección de correo electrónico que propone la página.`
+		}),
+		linked: (tenant) => ({
+			title: 'Cuenta vinculada',
+			message: `Su cuenta de Teams en ${tenant} está vinculada. El bot del puente se lo confirma en Twake Chat.`
+		}),
+		expired: {
+			title: 'Inicio de sesión caducado',
+			message: `Este inicio de sesión ha caducado o ya se ha utilizado. ${RETRY}`
+		},
+		notCompleted: (tenant) => ({
+			title: 'Inicio de sesión interrumpido',
+			message: `El inicio de sesión en ${tenant} no se completó. ${RETRY}`
+		}),
+		notOnAllowlist: {
+			title: 'Vinculación no posible',
+			message:
+				'Su cuenta ya no está en la lista de permitidos del puente: pida al administrador del puente que la agregue.'
+		},
+		notConfirmed: (tenant) => ({
+			title: 'Inicio de sesión no confirmado',
+			message: `Microsoft no ha confirmado el inicio de sesión en ${tenant}. ${RETRY}`
+		}),
+		otherTenant: (tenant) => ({
+			title: 'Cuenta rechazada',
+			message: `Inició sesión con una cuenta de un inquilino distinto de ${tenant}: no se ha hecho ninguna vinculación. ${RETRY} Inicie sesión con la dirección de correo electrónico que propone la página.`
+		}),
+		alreadyLinked: (tenant) => ({
+			title: 'Cuenta ya vinculada',
+			message: `Su cuenta de Teams en ${tenant} ya está vinculada: no ha cambiado nada.`
+		})
+	},
+	fileUrl: {
+		noFile: {
+			title: 'Archivo no encontrado',
+			message:
+				'No hay ningún archivo disponible en esta dirección, que puede haber caducado. Pida a la persona que le envió el archivo que se lo envíe de nuevo.'
+		},
+		unavailable: {
+			title: 'Archivo no disponible por el momento',
+			message:
+				'Este archivo no está disponible por el momento. Inténtelo de nuevo dentro de unos minutos.'
+		}
+	},
+	platform: {
+		unknownCallback: {
+			title: 'Inicio de sesión desconocido',
+			message:
+				'Este inicio de sesión no corresponde a ningún puente. Vuelva a abrir la dirección de inicio de sesión que el bot del puente le envió.'
+		},
+		bridgeUnavailable: {
+			title: 'Puente no disponible por el momento',
+			message:
+				'El puente no responde por el momento. Vuelva a abrir esta dirección dentro de unos minutos.'
+		}
+	}
+};
