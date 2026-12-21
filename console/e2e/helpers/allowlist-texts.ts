@@ -47,6 +47,7 @@ export interface AllowlistTexts {
 		// The title of the form of an entry whose person the directory does not name.
 		readonly editTitleUnnamed: string;
 		readonly address: string;
+		readonly addressHint: string;
 		readonly problemAddress: string;
 		readonly problemTenants: string;
 		readonly submitAdd: string;
@@ -146,6 +147,8 @@ export const ALLOWLIST_TEXTS: Readonly<Record<Locale, AllowlistTexts>> = {
 			editTitle: (name) => `Change the entry of ${name}`,
 			editTitleUnnamed: 'Change the entry',
 			address: "Address of this person's Teams accounts",
+			addressHint:
+				'The address the partner tenant invited their guest account at: their Twake address, unless the invitation went to another one.',
 			problemAddress: 'Enter an email address.',
 			problemTenants: 'Tick at least one tenant.',
 			submitAdd: 'Add to the list',
@@ -242,6 +245,8 @@ export const ALLOWLIST_TEXTS: Readonly<Record<Locale, AllowlistTexts>> = {
 			editTitle: (name) => `Modifier l’entrée de ${name}`,
 			editTitleUnnamed: 'Modifier l’entrée',
 			address: 'Adresse des comptes Teams de cette personne',
+			addressHint:
+				'L’adresse à laquelle le tenant partenaire a invité son compte invité : son adresse Twake, sauf si l’invitation a été envoyée à une autre.',
 			problemAddress: 'Saisissez une adresse électronique.',
 			problemTenants: 'Cochez au moins un tenant.',
 			submitAdd: 'Ajouter à la liste',

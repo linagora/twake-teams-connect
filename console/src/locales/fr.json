@@ -321,7 +321,7 @@
 			"editTitleUnnamed": "Modifier l’entrée",
 			"back": "Retour à la recherche",
 			"address": "Adresse des comptes Teams de cette personne",
-			"addressHint": "Son adresse Twake, sauf si son compte invité a une autre adresse.",
+			"addressHint": "L’adresse à laquelle le tenant partenaire a invité son compte invité : son adresse Twake, sauf si l’invitation a été envoyée à une autre.",
 			"problemAddress": "Saisissez une adresse électronique.",
 			"tenants": "Tenants où cette personne a un compte Teams",
 			"tenantsHint": "Décochez les tenants où elle n’en a pas.",
