@@ -459,12 +459,14 @@ describe('what Twake Pro and the Twake dashboard read of the platform', () => {
 			await expectSample('refusal-not-found', answer);
 		});
 
-		it('refuses the organizations that the person does not own, those nobody knows and the ids that cannot be one, alike', async () => {
-			for (const id of ['globex', 'nowhere', '-nowhere', 'now%20here']) {
-				await expectSample(
-					'refusal-forbidden',
-					await callTwakePro(OWNERS.acme, `/organizations/${id}`)
-				);
+		it('refuses the organizations that the person does not own, those nobody knows and the ids that cannot be one, alike, on every route', async () => {
+			for (const route of ['', '/tenants', '/allowlist', '/directory?q=acme']) {
+				for (const id of ['globex', 'nowhere', '-nowhere', 'now%20here']) {
+					await expectSample(
+						'refusal-forbidden',
+						await callTwakePro(OWNERS.acme, `/organizations/${id}${route}`)
+					);
+				}
 			}
 			await expectSample(
 				'refusal-forbidden',

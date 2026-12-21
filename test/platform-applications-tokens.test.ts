@@ -148,6 +148,20 @@ describe("the platform's tokens for Twake Pro and the Twake dashboard", () => {
 			}
 		});
 
+		it('refuses any other token with 401 whatever the method, on the routes that it reads and those that it does not', async () => {
+			for (const method of ['POST', 'PUT', 'PATCH', 'DELETE']) {
+				for (const path of ['/dashboard/organizations', '/dashboard/organizations/acme']) {
+					const answer = await callApplication(both, path, { method, token: TWAKE_PRO_TOKEN });
+					expect([method, path, answer.status, answer.body]).toEqual([
+						method,
+						path,
+						401,
+						UNAUTHORIZED
+					]);
+				}
+			}
+		});
+
 		it('tells a path that is no route 404 to its own token', async () => {
 			const answer = await callApplication(both, '/dashboard/nothing', { token: DASHBOARD_TOKEN });
 
@@ -194,6 +208,29 @@ describe("the platform's tokens for Twake Pro and the Twake dashboard", () => {
 							...(actor === undefined ? {} : { actor })
 						});
 						expect([who, path, answer.status, answer.body]).toEqual([who, path, 401, UNAUTHORIZED]);
+					}
+				}
+			}
+		});
+
+		it('refuses any other token with 401 whatever the method, a person named or not', async () => {
+			for (const method of ['POST', 'PUT', 'PATCH', 'DELETE']) {
+				for (const path of [
+					'/twake-pro/organizations/acme',
+					'/twake-pro/organizations/acme/allowlist'
+				]) {
+					for (const actor of [undefined, encodeURIComponent(ACTOR)]) {
+						const answer = await callApplication(both, path, {
+							method,
+							token: DASHBOARD_TOKEN,
+							...(actor === undefined ? {} : { actor })
+						});
+						expect([method, path, answer.status, answer.body]).toEqual([
+							method,
+							path,
+							401,
+							UNAUTHORIZED
+						]);
 					}
 				}
 			}
