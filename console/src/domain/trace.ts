@@ -1,8 +1,9 @@
-// Who made a change: the command line, which holds the platform's admin token, or a person the
-// console signed in through Twake's single sign-on, by the subject and the address it gave.
+// Who made a change: the command line, which holds the platform's admin token, or a person, by the
+// subject and the address that Twake's single sign-on gave when the console signed them in, or by
+// the address alone when Twake Pro or the Twake dashboard named them, who have no subject.
 export type TraceAuthor =
 	| { readonly kind: 'command-line' }
-	| { readonly kind: 'person'; readonly subject: string; readonly email: string };
+	| { readonly kind: 'person'; readonly subject: string | null; readonly email: string };
 
 // What a change touched, by id alone, and what it did to it, if it did.
 export interface TraceTarget {

@@ -11,7 +11,11 @@ export type TraceDeps = Pick<BridgeRunnerDeps, 'database' | 'logger'>;
 
 // The admin API trusts its token alone, which the command line holds: a change made through it
 // has the command line as its author.
-export const COMMAND_LINE: TraceAuthor = { kind: 'command-line' };
+export const COMMAND_LINE: TraceAuthor = {
+	kind: 'command-line',
+	application: 'command-line',
+	role: null
+};
 
 // Records a change once it ended, with its author, in one call. A change that is made stays made
 // whatever happens to its record, so that a record that cannot be written is reported, and never

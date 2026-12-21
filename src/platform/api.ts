@@ -31,6 +31,7 @@ import {
 	revokeConnectionAs
 } from './trace/changes.js';
 import { parseTraceQuery } from './trace/query.js';
+import { makeAdminTracePage } from './trace/admin-page.js';
 import { COMMAND_LINE } from './trace/recording.js';
 import { fetchTracePage } from './trace/store.js';
 
@@ -284,7 +285,7 @@ export function registerAdminApi(app: FastifyInstance, deps: BridgeRunnerDeps): 
 				if (parsed.kind === 'invalid') {
 					return reply.code(400).send({ error: 'invalid', issues: parsed.issues });
 				}
-				return reply.send(await fetchTracePage(deps.database, parsed.query));
+				return reply.send(makeAdminTracePage(await fetchTracePage(deps.database, parsed.query)));
 			});
 			api.get<{ Params: { id: string; month: string } }>(
 				'/bridges/:id/statements/:month',

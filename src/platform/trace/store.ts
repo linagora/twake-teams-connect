@@ -1,7 +1,14 @@
 import { and, desc, eq, lt } from 'drizzle-orm';
 
 import type { DatabaseHandle } from '../../infra/db.js';
-import { trace, type TraceAuthorKind, type TraceOutcome, type TraceTarget } from '../schema.js';
+import {
+	trace,
+	type TraceApplication,
+	type TraceAuthorKind,
+	type TraceOutcome,
+	type TraceRole,
+	type TraceTarget
+} from '../schema.js';
 
 // The changes the trace records, named by what they change and how.
 export const TRACE_ACTIONS = [
@@ -15,11 +22,43 @@ export const TRACE_ACTIONS = [
 ] as const;
 export type TraceAction = (typeof TRACE_ACTIONS)[number];
 
-// Who made a change. The console, which signs a person in through Twake's single sign-on, records
-// its changes with that person, by the SSO's subject and the address it gave.
+export interface CommandLineAuthor {
+	readonly kind: 'command-line';
+	readonly application: 'command-line' | null;
+	readonly role: null;
+}
+
+export interface ConsoleAuthor {
+	readonly kind: 'person';
+	readonly application: 'console';
+	readonly role: TraceRole;
+	readonly subject: string;
+	readonly email: string;
+}
+
+export interface ApplicationAuthor {
+	readonly kind: 'person';
+	readonly application: 'dashboard' | 'twake-pro';
+	readonly role: TraceRole;
+	readonly subject: null;
+	readonly email: string;
+}
+
+export interface EarlierPersonAuthor {
+	readonly kind: 'person';
+	readonly application: null;
+	readonly role: null;
+	readonly subject: string;
+	readonly email: string;
+}
+
+// Who made a change, the application it came through and the role the call was let in with. The
+// console, which signs a person in through Twake's single sign-on, has the SSO's subject and the
+// address it gave; Twake Pro and the Twake dashboard name their person by an address and have no
+// subject. Records written before the platform kept the application and the role tell neither: the
+// command line then, and a person, who has a subject.
 export type TraceAuthor =
-	| { readonly kind: 'command-line' }
-	| { readonly kind: 'person'; readonly subject: string; readonly email: string };
+	CommandLineAuthor | ConsoleAuthor | ApplicationAuthor | EarlierPersonAuthor;
 
 // A record before it is written, which the database gives its id and its time. Its targets are ids
 // alone: nothing a person typed, no message, no token, no URL.
@@ -33,7 +72,7 @@ export interface NewTraceRecord {
 	readonly reason?: string;
 }
 
-// A record, as the admin API tells it. Its action is any name a build of the platform recorded.
+// A record, as the trace keeps it. Its action is any name a build of the platform recorded.
 export interface TraceRecord {
 	readonly id: number;
 	readonly at: string;
@@ -61,9 +100,12 @@ export interface TraceQuery {
 
 type TraceRow = typeof trace.$inferSelect;
 
-// How a table keeps an author: its kind, and a person's subject and address.
+// How a table keeps an author: its kind, the application and the role, and a person's subject and
+// address.
 export interface AuthorColumns {
 	readonly authorKind: TraceAuthorKind;
+	readonly authorApplication: TraceApplication | null;
+	readonly authorRole: TraceRole | null;
 	readonly authorSubject: string | null;
 	readonly authorEmail: string | null;
 }
@@ -71,18 +113,39 @@ export interface AuthorColumns {
 export function makeAuthorColumns(author: TraceAuthor): AuthorColumns {
 	return {
 		authorKind: author.kind,
+		authorApplication: author.application,
+		authorRole: author.role,
 		authorSubject: author.kind === 'person' ? author.subject : null,
 		authorEmail: author.kind === 'person' ? author.email : null
 	};
 }
 
-// The tables' checks hold a person's subject and address, which the command line has none of.
+// The tables' checks (`makeAuthorChecks`, schema.ts) refuse any other combination of columns, so
+// that the failure here is a table that someone wrote past them.
 export function readAuthor(columns: AuthorColumns): TraceAuthor {
-	if (columns.authorKind === 'command-line') return { kind: 'command-line' };
-	if (columns.authorSubject === null || columns.authorEmail === null) {
-		throw new Error('A person who made a change has no subject or address');
+	const {
+		authorKind: kind,
+		authorApplication: application,
+		authorRole: role,
+		authorSubject: subject,
+		authorEmail: email
+	} = columns;
+	if (kind === 'command-line') {
+		if (role === null && (application === null || application === 'command-line')) {
+			return { kind, application, role };
+		}
+	} else if (email !== null) {
+		if (application === null && role === null && subject !== null) {
+			return { kind, application, role, subject, email };
+		}
+		if (application === 'console' && role !== null && subject !== null) {
+			return { kind, application, role, subject, email };
+		}
+		if ((application === 'dashboard' || application === 'twake-pro') && role !== null) {
+			if (subject === null) return { kind, application, role, subject, email };
+		}
 	}
-	return { kind: 'person', subject: columns.authorSubject, email: columns.authorEmail };
+	throw new Error('The author of a change is not one that the trace records');
 }
 
 export async function saveTraceRecord(
