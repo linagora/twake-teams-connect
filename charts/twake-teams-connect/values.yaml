@@ -217,13 +217,15 @@ platform:
   # The secret settings: DATABASE_URL, PLATFORM_ADMIN_TOKEN, PLATFORM_SECRET_KEY,
   # PLATFORM_DATABASE_ADMIN_URL, CONTROL_PLANE_OPS_TOKEN, BRIDGE_MICROSOFT_CLIENT_CERTIFICATE with
   # BRIDGE_MICROSOFT_CLIENT_PRIVATE_KEY, or BRIDGE_MICROSOFT_CLIENT_SECRET, SSO_PLATFORM_CLIENT_SECRET
-  # with the console, LDAP_REST_HMAC_SECRET with the directory's address, and, for Sentry,
-  # SENTRY_DSN and BRIDGE_SENTRY_DSN. They come from the Secret named here, or else from secretEnv,
-  # as the bridge's do.
+  # with the console, LDAP_REST_HMAC_SECRET with the directory's address, PLATFORM_DASHBOARD_TOKEN
+  # and PLATFORM_TWAKE_PRO_TOKEN, which open the Twake dashboard's and Twake Pro's reads on the
+  # internal listener, each served only when its token is set, and, for Sentry, SENTRY_DSN and
+  # BRIDGE_SENTRY_DSN. They come from the Secret named here, or else from secretEnv, as the bridge's
+  # do.
   existingSecret: ''
   secretEnv: {}
   # The ingress controller reaches the public listener, and the organizations' homeservers, the
-  # platform's admins and Prometheus the internal one.
+  # platform's admins, Prometheus, Twake Pro and the Twake dashboard the internal one.
   service:
     publicPort: 8080
     internalPort: 8081
