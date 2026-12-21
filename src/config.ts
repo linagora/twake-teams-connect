@@ -322,7 +322,11 @@ const bridgeSchema = z
 				.int()
 				.min(1)
 				.default(24 * 60 * 60)
-		)
+		),
+		// Off by default. The platform turns it on for the last start of a bridge it deletes (#318):
+		// that start ends every link whatever the allowlist says, and closes the bridge's rooms in
+		// Twake Chat.
+		BEING_REMOVED: setting(z.stringbool().default(false))
 	})
 	.superRefine(checkServicePorts)
 	.refine((env) => env.SUBSCRIPTION_RENEWAL_SECONDS < env.SUBSCRIPTION_LIFETIME_SECONDS, {
@@ -510,6 +514,8 @@ export interface Config extends RegistrationSettings, Omit<ServiceSettings, 'mic
 	// How long after its queuing a call of the homeserver outbox that fails for now is still tried
 	// again.
 	readonly homeserverOutboxRetryMs: number;
+	// Whether this start is the bridge's last, as the platform starts the bridge it deletes.
+	readonly isBeingRemoved: boolean;
 	// How long after its cursor each link's chats are read again, whatever the notifications.
 	readonly reconciliationMs: number;
 	// How long a ghost's photo serves before the bridge reads it again.
@@ -573,6 +579,7 @@ export function loadConfig(env: NodeJS.ProcessEnv): SettingsResult<Config> {
 				maxMs: values.TEAMS_RETRY_SECONDS * 1_000
 			},
 			homeserverOutboxRetryMs: values.HOMESERVER_OUTBOX_RETRY_SECONDS * 1_000,
+			isBeingRemoved: values.BEING_REMOVED,
 			reconciliationMs: values.RECONCILIATION_SECONDS * 1_000,
 			photoRereadMs: values.PHOTO_REREAD_SECONDS * 1_000,
 			matrixAccountLookupMs: values.MATRIX_ACCOUNT_LOOKUP_SECONDS * 1_000,

@@ -2,8 +2,10 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { request as httpRequest, type IncomingHttpHeaders } from 'node:http';
 import type { Readable } from 'node:stream';
 
+import { CATALOGUES } from '../i18n/catalogue.js';
+import type { Language } from '../i18n/languages.js';
 import type { Logger } from '../infra/logger.js';
-import { sendPage, type Page } from '../infra/pages.js';
+import { makePage, readLanguage, sendPage, type Page } from '../infra/pages.js';
 import type { BridgeProcesses } from './bridges/processes.js';
 import { findStateBridgeId } from './bridges/sign-ins.js';
 import type { ConsoleRoutes } from './console/index.js';
@@ -21,21 +23,13 @@ const PUBLIC_PATHS = [
 // A request the bridge answers nothing to for so long goes no further.
 const IDLE_TIMEOUT_MS = 60_000;
 
-const UNKNOWN_CALLBACK: Page = {
-	status: 404,
-	title: 'Connexion inconnue',
-	message:
-		'Cette connexion ne correspond à aucune passerelle. Rouvrez l’adresse de connexion que le bot de la passerelle vous a envoyée.',
-	backTo: null
-};
+function describeUnknownCallback(language: Language): Page {
+	return makePage(language, 404, CATALOGUES[language].platform.unknownCallback);
+}
 
-const BRIDGE_UNAVAILABLE: Page = {
-	status: 503,
-	title: 'Passerelle indisponible pour l’instant',
-	message:
-		'La passerelle ne répond pas pour l’instant. Rouvrez cette adresse dans quelques minutes.',
-	backTo: null
-};
+function describeBridgeUnavailable(language: Language): Page {
+	return makePage(language, 503, CATALOGUES[language].platform.bridgeUnavailable);
+}
 
 // Forwards what comes under /bridges/<id>/ to that bridge, with the prefix taken away, as each
 // organization's homeserver sends its bridge's transactions there (ADR 0009), and its metrics,
@@ -77,7 +71,7 @@ export function registerPublicRoutes(
 			const bridge = processes.find(target.bridgeId);
 			if (bridge === null || !bridge.isRunning()) {
 				return request.method === 'GET'
-					? sendPage(reply, BRIDGE_UNAVAILABLE)
+					? sendPage(reply, describeBridgeUnavailable(readLanguage(request)))
 					: reply.code(503).send({ error: 'bridge not running' });
 			}
 			forward(request, reply, bridge.ports.http, target.path);
@@ -87,7 +81,7 @@ export function registerPublicRoutes(
 			const bridgeId = findStateBridgeId(new URLSearchParams(query).get('state') ?? '');
 			if (bridgeId === null) {
 				logger.warn({ requestId: request.id }, 'sign-in callback without a bridge');
-				return sendPage(reply, UNKNOWN_CALLBACK);
+				return sendPage(reply, describeUnknownCallback(readLanguage(request)));
 			}
 			const bridge = processes.find(bridgeId);
 			if (bridge === null || !bridge.isRunning()) {
@@ -95,7 +89,7 @@ export function registerPublicRoutes(
 					{ requestId: request.id, bridge: bridgeId },
 					'sign-in callback of a bridge that does not run'
 				);
-				return sendPage(reply, BRIDGE_UNAVAILABLE);
+				return sendPage(reply, describeBridgeUnavailable(readLanguage(request)));
 			}
 			forward(request, reply, bridge.ports.http, `/signin/callback${query}`);
 		});

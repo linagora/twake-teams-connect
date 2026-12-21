@@ -308,7 +308,7 @@ async function endLinksAndWait(
 	const ids = { bridge: bridge.id, organization: bridge.organizationId, change: 'tenants' };
 	try {
 		// The bridge starts with the tenants it has, which its start needs, and none allowed.
-		await endLinksAndStop(deps, { ...bridge, allowlist: [] });
+		await endLinksAndStop(deps, { ...bridge, allowlist: [] }, { beingRemoved: false });
 		return null;
 	} catch (error: unknown) {
 		const reason = describeFailure(error);

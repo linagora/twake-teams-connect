@@ -12,7 +12,7 @@ import { hashToken, makeRandomToken, type SecretBox } from '../../infra/crypto.j
 import type { DatabaseHandle, DatabaseTransaction } from '../../infra/db.js';
 import { reportError } from '../../infra/errors.js';
 import type { Logger } from '../../infra/logger.js';
-import { sendPage } from '../../infra/pages.js';
+import { readLanguage, sendPage } from '../../infra/pages.js';
 import { makeUrlUnder } from '../../infra/url.js';
 import type { LinkKind } from '../../notices.js';
 import { makeCodeChallenge, type TeamsAdapter } from '../../product/port.js';
@@ -23,10 +23,10 @@ import { reportBridgeCredentialsRejected } from './bridge-credentials.js';
 import {
 	describeCallbackOutcome,
 	describeLinkedUrl,
+	describeNoDoublePuppet,
 	describeOtherAccount,
-	NO_DOUBLE_PUPPET,
-	SIGN_IN_FAILED,
-	UNKNOWN_SIGN_IN_URL,
+	describeSignInFailed,
+	describeUnknownSignInUrl,
 	type CallbackOutcomeKind
 } from './pages.js';
 import { openLinkPeriod } from './periods.js';
@@ -56,6 +56,7 @@ export interface SignInRoutesDeps {
 // rather than Fastify's, which would show the error's message.
 export function registerSignInRoutes(app: FastifyInstance, deps: SignInRoutesDeps): void {
 	app.get('/signin/callback', async (request, reply) => {
+		const language = readLanguage(request);
 		try {
 			const query = new URL(request.url, 'http://bridge').searchParams;
 			const outcome = await completeSignIn(deps, query);
@@ -65,23 +66,24 @@ export function registerSignInRoutes(app: FastifyInstance, deps: SignInRoutesDep
 			);
 			const page =
 				outcome.kind === 'other account'
-					? describeOtherAccount(outcome.accountEmail)
-					: describeCallbackOutcome(outcome.kind, outcome.tenantName, deps.twakeChatUrl);
+					? describeOtherAccount(language, outcome.accountEmail)
+					: describeCallbackOutcome(language, outcome.kind, outcome.tenantName, deps.twakeChatUrl);
 			return await sendPage(reply, page);
 		} catch (error: unknown) {
 			reportError(deps.logger, error, { requestId: request.id }, 'sign-in callback failed');
-			return sendPage(reply, SIGN_IN_FAILED);
+			return sendPage(reply, describeSignInFailed(language));
 		}
 	});
 
 	app.get<{ Params: { token: string } }>('/signin/:token', async (request, reply) => {
+		const language = readLanguage(request);
 		try {
 			const started = await startSignIn(deps, request.params.token);
 			switch (started.kind) {
 				case 'unknown url':
-					return await sendPage(reply, UNKNOWN_SIGN_IN_URL);
+					return await sendPage(reply, describeUnknownSignInUrl(language));
 				case 'tenant linked':
-					return await sendPage(reply, describeLinkedUrl(started.tenant.name));
+					return await sendPage(reply, describeLinkedUrl(language, started.tenant.name));
 				case 'no double puppet': {
 					const ids = { tenantId: started.tenant.id };
 					deps.logger.warn(
@@ -90,14 +92,14 @@ export function registerSignInRoutes(app: FastifyInstance, deps: SignInRoutesDep
 							: makeFailureIds(started.failure, ids),
 						'sign-in refused: the homeserver does not let the bridge act as the user'
 					);
-					return await sendPage(reply, NO_DOUBLE_PUPPET);
+					return await sendPage(reply, describeNoDoublePuppet(language));
 				}
 				case 'homeserver unavailable':
 					deps.logger.warn(
 						makeFailureIds(started.failure, { tenantId: started.tenant.id }),
 						'sign-in not started: the homeserver did not answer whether the bridge acts as the user'
 					);
-					return await sendPage(reply, SIGN_IN_FAILED);
+					return await sendPage(reply, describeSignInFailed(language));
 				case 'started':
 					deps.logger.info({ tenantId: started.tenant.id }, 'sign-in started');
 					return reply
@@ -106,7 +108,7 @@ export function registerSignInRoutes(app: FastifyInstance, deps: SignInRoutesDep
 			}
 		} catch (error: unknown) {
 			reportError(deps.logger, error, { requestId: request.id }, 'sign-in start failed');
-			return sendPage(reply, SIGN_IN_FAILED);
+			return sendPage(reply, describeSignInFailed(language));
 		}
 	});
 }

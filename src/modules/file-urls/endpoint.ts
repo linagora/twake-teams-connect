@@ -12,13 +12,8 @@ import type { DatabaseHandle } from '../../infra/db.js';
 import { reportError } from '../../infra/errors.js';
 import type { Logger } from '../../infra/logger.js';
 import type { Metrics } from '../../infra/metrics.js';
-import { sendPage } from '../../infra/pages.js';
-import {
-	FILE_UNAVAILABLE,
-	FILE_UNAVAILABLE_IN_ENGLISH,
-	NO_FILE,
-	NO_FILE_IN_ENGLISH
-} from './pages.js';
+import { readLanguage, sendPage } from '../../infra/pages.js';
+import { describeFileUnavailable, describeNoFile } from './pages.js';
 import { fileUrls } from './schema.js';
 
 export interface FileUrlRoutesDeps {
@@ -93,14 +88,14 @@ export function registerFileUrlRoutes(app: FastifyInstance, deps: FileUrlRoutesD
 			if (!opened.ok) {
 				const failureIds = makeFailureIds(opened.failure, { ...ids, outcome: 'unavailable' });
 				deps.logger.warn(failureIds, 'file URL opened');
-				return await sendUnavailable(deps, reply);
+				return await sendUnavailable(deps, request, reply);
 			}
 			deps.logger.info({ ...ids, outcome: 'served' }, 'file URL opened');
 			deps.metrics.fileUrlOpenings.inc({ outcome: 'served' });
 			return await sendFile(reply, opened.value);
 		} catch (error: unknown) {
 			reportError(deps.logger, error, { requestId: request.id }, 'file URL failed');
-			return sendUnavailable(deps, reply);
+			return sendUnavailable(deps, request, reply);
 		}
 	});
 }
@@ -130,15 +125,16 @@ async function sendNoFile(
 ): Promise<FastifyReply> {
 	deps.logger.info({ requestId: request.id, outcome: 'not found' }, 'file URL opened');
 	deps.metrics.fileUrlOpenings.inc({ outcome: 'not_found' });
-	return sendPage(reply, NO_FILE, NO_FILE_IN_ENGLISH);
+	return sendPage(reply, describeNoFile(readLanguage(request)));
 }
 
 async function sendUnavailable(
 	deps: FileUrlRoutesDeps,
+	request: FastifyRequest,
 	reply: FastifyReply
 ): Promise<FastifyReply> {
 	deps.metrics.fileUrlOpenings.inc({ outcome: 'unavailable' });
-	return sendPage(reply, FILE_UNAVAILABLE, FILE_UNAVAILABLE_IN_ENGLISH);
+	return sendPage(reply, describeFileUnavailable(readLanguage(request)));
 }
 
 function isMediaGone(failure: HomeserverFailure): boolean {

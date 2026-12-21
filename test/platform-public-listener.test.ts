@@ -5,6 +5,12 @@ import { afterAll, afterEach, beforeAll, describe, expect, inject, it } from 'vi
 import { visit } from './harness/browser.js';
 import { startFakeWorkplace, type FakeWorkplace } from './harness/fake-workplace.js';
 import {
+	expectPageInLanguage,
+	LANGUAGE_CHOICES,
+	UNKNOWN_SIGN_IN_URL_TITLES,
+	type Language
+} from './harness/languages.js';
+import {
 	completeSignIn,
 	hideIssuedTokens,
 	requestSignInUrls,
@@ -25,6 +31,27 @@ import { waitForValue } from './harness/wait.js';
 
 // Time for a message to reach the other organization, had the platform sent it there.
 const SETTLING_MS = 3_000;
+
+// The titles of the platform's own pages: the sign-in callback of a state that matches no bridge,
+// and of a bridge that does not run, in each language of the pages.
+const UNKNOWN_CALLBACK_TITLES: Readonly<Record<Language, string>> = {
+	de: 'Unbekannte Anmeldung',
+	en: 'Unknown sign-in',
+	es: 'Inicio de sesión desconocido',
+	fr: 'Connexion inconnue',
+	it: 'Accesso sconosciuto',
+	ru: 'Неизвестный вход',
+	vi: 'Đăng nhập không xác định'
+};
+const STOPPED_BRIDGE_TITLES: Readonly<Record<Language, string>> = {
+	de: 'Bridge vorübergehend nicht verfügbar',
+	en: 'Bridge unavailable for now',
+	es: 'Puente no disponible por el momento',
+	fr: 'Passerelle indisponible pour l’instant',
+	it: 'Bridge non disponibile al momento',
+	ru: 'Мост временно недоступен',
+	vi: 'Cầu nối hiện không khả dụng'
+};
 
 // A chat of Teams that crossed into a portal room of its linked internal user.
 interface CrossedChat {
@@ -143,6 +170,41 @@ describe("the platform's public listener", () => {
 		expect(unknownCallback.html).toContain('Connexion inconnue');
 		expect(stoppedCallback.status).toBe(503);
 		expect(stoppedCallback.html).toContain('Passerelle indisponible');
+	});
+
+	it("answers a browser that reaches no bridge in the language it prefers among the seven, and forwards a bridge's page in it", async () => {
+		const unknownCallback = `${platform.publicUrl}/signin/callback?state=anything&code=anything`;
+		const stoppedCallback = `${platform.publicUrl}/signin/callback?state=0123456789ab.anything&code=anything`;
+		const bridgeSignIn = `${platform.publicUrl}/bridges/${north.bridge.id}/signin/no-such-token`;
+
+		const answers = await Promise.all(
+			LANGUAGE_CHOICES.map(async ([acceptLanguage, language]) => {
+				const headers = { 'accept-language': acceptLanguage };
+				return {
+					acceptLanguage,
+					language,
+					unknown: await visit(unknownCallback, headers),
+					stopped: await visit(stoppedCallback, headers),
+					forwarded: await visit(bridgeSignIn, headers)
+				};
+			})
+		);
+
+		for (const { acceptLanguage, language, unknown, stopped, forwarded } of answers) {
+			expect(unknown.status, acceptLanguage).toBe(404);
+			expect(unknown.html, acceptLanguage).toContain(
+				`<h1>${UNKNOWN_CALLBACK_TITLES[language]}</h1>`
+			);
+			expect(stopped.status, acceptLanguage).toBe(503);
+			expect(stopped.html, acceptLanguage).toContain(`<h1>${STOPPED_BRIDGE_TITLES[language]}</h1>`);
+			expect(forwarded.status, acceptLanguage).toBe(404);
+			expect(forwarded.html, acceptLanguage).toContain(
+				`<h1>${UNKNOWN_SIGN_IN_URL_TITLES[language]}</h1>`
+			);
+			for (const page of [unknown, stopped, forwarded]) {
+				expectPageInLanguage(page, language, acceptLanguage);
+			}
+		}
 	});
 
 	it("links a guest account through the bridge bot's sign-in URL and the shared callback, and messages cross both ways, Graph's validations and notifications coming through the public listener", async () => {

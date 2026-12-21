@@ -1,0 +1,231 @@
+import type { Catalogue } from '../catalogue.js';
+import { APP_NAME, SCRIPT_NAME } from '../names.js';
+
+const SIGN_IN_URL_SENT = 'địa chỉ đăng nhập mà bot của cầu nối đã gửi cho bạn';
+const RETRY = `Vui lòng mở lại ${SIGN_IN_URL_SENT}.`;
+
+// Vietnamese has no formal and informal pair of pronouns: the reader is addressed as bạn, with
+// vui lòng for each request, which is the register of Microsoft's own Vietnamese. The pages of
+// learn.microsoft.com in Vietnamese give no name of the Microsoft Entra admin center's pages (they
+// are in English: docs/research/2026-12-21-entra-labels-in-seven-languages.md), so the steps name
+// them in English alone, and keep the word tenant.
+export const VIETNAMESE: Catalogue = {
+	common: { backToTwakeChat: 'Quay lại Twake Chat' },
+	connection: {
+		connectTitle: 'Kết nối tenant Microsoft 365 của bạn',
+		connectIntro: (organization, rolePhrase) =>
+			`${organization} đề nghị bạn kết nối tenant Microsoft 365 của bạn với Twake Chat của tổ chức này, ${rolePhrase}.`,
+		rolePhrase: { home: 'với vai trò tenant gốc', partner: 'với vai trò tenant đối tác' },
+		roleExplanation: {
+			home: 'Tenant gốc là tenant Microsoft 365 của chính tổ chức, nơi những người đã chuyển sang Twake Chat giữ một tài khoản Teams có giấy phép.',
+			partner:
+				'Tenant đối tác là tenant Microsoft 365 của các đối tác tiếp tục dùng Teams: người của tổ chức trò chuyện với họ từ Twake Chat, thông qua các tài khoản khách trong tenant của bạn.'
+		},
+		permissionsTitle: `Những việc ứng dụng ${APP_NAME} được phép làm trong tenant của bạn`,
+		permissionsIntro:
+			'Trên trang của Microsoft, bạn sẽ đồng ý cấp các quyền sau cho ứng dụng, tất cả đều là quyền được ủy quyền: ứng dụng chỉ hoạt động thay mặt cho tài khoản đã đăng nhập vào đó. Sau khi tenant của bạn được kết nối, trang này sẽ hướng dẫn bạn cách giới hạn ứng dụng cho những tài khoản mà bạn gán cho ứng dụng.',
+		permissions: {
+			'User.Read':
+				'Đọc hồ sơ của tài khoản đăng nhập: mã định danh, loại, địa chỉ email và tổ chức của tài khoản.',
+			offline_access:
+				'Duy trì trạng thái đăng nhập, để liên kết của một tài khoản vẫn còn sau lần đăng nhập đầu tiên.',
+			'Chat.Read':
+				'Đọc tin nhắn và thành viên của các cuộc trò chuyện Teams của những tài khoản đã liên kết, và đăng ký nhận thông báo thay đổi của chúng.',
+			'ChatMessage.Send':
+				'Gửi vào Teams những tin nhắn mà các tài khoản đã liên kết viết trong Twake Chat.',
+			'Chat.Create': 'Mở các cuộc trò chuyện Teams cho những tài khoản đã liên kết.',
+			'ChatMember.ReadWrite':
+				'Thêm và xóa thành viên của các cuộc trò chuyện nhóm của những tài khoản đã liên kết.'
+		},
+		nextTitle: 'Các bước tiếp theo',
+		next: [
+			'Bạn đăng nhập trên trang của Microsoft với tư cách quản trị viên tenant của bạn, và đồng ý cho toàn bộ tenant.',
+			'Bạn đăng nhập thêm một lần nữa, bằng cùng một tài khoản, để chúng tôi đọc tên và các tên miền của tenant: lần đăng nhập đó chỉ yêu cầu đọc hồ sơ của bạn, và không có mã thông báo nào của lần đăng nhập đó được lưu giữ.',
+			'Sau đó, trang này liệt kê những việc còn lại cần làm trong tenant của bạn.'
+		],
+		continueLabel: 'Tiếp tục đến Microsoft',
+		validity: (expiresAt, formats) =>
+			`URL kết nối này chỉ dùng được một lần và hết hạn vào ${formats.date(expiresAt)}.`,
+		connectedTitle: 'Tenant đã được kết nối',
+		connectedIntro: (tenant, organization, rolePhrase) =>
+			`Tenant ${tenant} đã được kết nối với Twake Chat của ${organization}, ${rolePhrase}.`,
+		progress: {
+			starting: 'Cầu nối của tổ chức đang được khởi động, quá trình này mất vài phút.',
+			restarting:
+				'Cầu nối của tổ chức đang khởi động lại với tenant của bạn, quá trình này mất vài giây.',
+			waiting: 'Cầu nối của tổ chức sẽ khởi động khi tenant gốc của nó được kết nối.'
+		},
+		leftTitle: 'Những việc còn lại cần làm trong tenant của bạn',
+		leftIntro:
+			'Cho đến khi bạn bật yêu cầu gán, Microsoft vẫn cho phép mọi tài khoản trong tenant của bạn đăng nhập vào ứng dụng: vui lòng thực hiện các bước này ngay, để chỉ những tài khoản có liên quan mới dùng được ứng dụng.',
+		requireAssignmentStep: `Bật yêu cầu gán: trong Microsoft Entra admin center, mục Enterprise applications, mở ${APP_NAME}, sau đó chọn Properties, đặt tùy chọn “Assignment required?” thành Yes rồi lưu. Khi đó, người dùng và các ứng dụng khác phải được gán vào ứng dụng thì mới dùng được.`,
+		assignStep:
+			'Gán các tài khoản có liên quan, và chỉ những tài khoản đó: trong Users and groups, chọn Add user/group, chọn từng tài khoản, rồi chọn Assign.',
+		inviteStep:
+			'Mời các tài khoản khách: trong Users, chọn New user, rồi Invite external user, với địa chỉ email của từng người mà tổ chức đã cung cấp cho bạn. Mỗi người nhận được một lời mời qua email và chấp nhận lời mời đó.',
+		teamStep:
+			'Thêm các tài khoản khách vào một nhóm trong Microsoft Teams: khách phải thuộc ít nhất một nhóm thì Teams mới hoạt động với họ, việc này có thể mất tới 12 giờ.',
+		assignGuestsStep:
+			'Gán các tài khoản khách vào ứng dụng: trong Users and groups, chọn Add user/group, chọn từng tài khoản khách, rồi chọn Assign.',
+		script: (appId) =>
+			`Với tenant đối tác, tập lệnh ${SCRIPT_NAME} thực hiện tất cả những việc này chỉ bằng một lệnh, kể cả các tài khoản khách; người đã gửi cho bạn URL kết nối này có thể cung cấp tập lệnh đó. Tham số -AppId của tập lệnh là ${appId}.`,
+		failures: {
+			unknown: {
+				title: 'URL kết nối không xác định',
+				message:
+					'URL kết nối này không khớp với kết nối nào đang diễn ra. Vui lòng nhờ người đã gửi URL này cấp cho bạn một URL mới.'
+			},
+			used: {
+				title: 'URL kết nối đã được sử dụng',
+				message:
+					'URL kết nối này đã được sử dụng: nó chỉ dùng được một lần. Nếu chính bạn đã dùng, tenant của bạn đã được kết nối; nếu không, vui lòng nhờ người đã gửi URL này cấp cho bạn một URL mới.'
+			},
+			expired: {
+				title: 'URL kết nối đã hết hạn',
+				message:
+					'URL kết nối này đã hết hạn. Vui lòng nhờ người đã gửi URL này cấp cho bạn một URL mới.'
+			},
+			revoked: {
+				title: 'URL kết nối đã bị thu hồi',
+				message:
+					'URL kết nối này đã bị thu hồi: nó không còn kết nối được tenant nào nữa. Vui lòng nhờ người đã gửi URL này cấp cho bạn một URL mới.'
+			},
+			'step expired': {
+				title: 'Bước đã hết hạn',
+				message:
+					'Bước này của quá trình kết nối đã hết hạn hoặc đã được sử dụng. Vui lòng mở lại URL kết nối: trang sẽ cho biết tenant của bạn đã được kết nối chưa, hoặc cho phép bạn bắt đầu lại.'
+			},
+			'bridge unavailable': {
+				title: 'Kết nối hiện không khả dụng',
+				message:
+					'Cầu nối của tổ chức hiện chưa thể tiếp nhận tenant. Vui lòng mở lại URL kết nối sau vài phút, hoặc liên hệ với người đã gửi URL này cho bạn.'
+			},
+			'home tenant exists': {
+				title: 'Tenant gốc đã được kết nối',
+				message:
+					'Tổ chức đã có tenant gốc: URL kết nối này không thể kết nối tenant của bạn nữa. Vui lòng liên hệ với người đã gửi URL này cho bạn.'
+			},
+			'consent refused': {
+				title: 'Chưa có sự đồng ý',
+				message:
+					'Microsoft chưa cấp sự đồng ý: chưa có tenant nào được kết nối. Vui lòng mở lại URL kết nối và bắt đầu lại bằng tài khoản quản trị viên tenant của bạn.'
+			},
+			'sign-in refused': {
+				title: 'Đăng nhập bị gián đoạn',
+				message:
+					'Việc đăng nhập vào tenant của bạn chưa hoàn tất: chưa có tenant nào được kết nối. Vui lòng mở lại URL kết nối để bắt đầu lại.'
+			},
+			'other tenant': {
+				title: 'Không phải tenant đã đồng ý',
+				message:
+					'Tài khoản đã đăng nhập không thuộc tenant đã đồng ý: chưa có tenant nào được kết nối. Vui lòng mở lại URL kết nối và bắt đầu lại bằng cùng một tài khoản quản trị viên.'
+			},
+			'unusable organization': {
+				title: 'Không đọc được tenant',
+				message:
+					'Microsoft không cung cấp tên hoặc tên miền nào mà cầu nối có thể coi là của tenant của bạn: chưa có tenant nào được kết nối. Vui lòng liên hệ với người đã gửi URL kết nối này cho bạn.'
+			},
+			'already connected': {
+				title: 'Tenant đã được kết nối từ trước',
+				message:
+					'Tenant của bạn đã được kết nối với tổ chức: không có gì thay đổi. Vui lòng liên hệ với người đã gửi URL kết nối này cho bạn.'
+			},
+			'name taken': {
+				title: 'Tên đã được sử dụng',
+				message:
+					'Một tenant khác của tổ chức đã mang tên tenant của bạn: chưa có tenant nào được kết nối. Vui lòng liên hệ với người đã gửi URL kết nối này cho bạn.'
+			},
+			'credentials rejected': {
+				title: 'Tạm thời không thể kết nối',
+				message:
+					'Không thể thực hiện kết nối: sự cố nằm ở phía chúng tôi và chúng tôi đã được thông báo. Vui lòng mở lại URL kết nối sau vài giờ.'
+			},
+			'microsoft unavailable': {
+				title: 'Microsoft không phản hồi',
+				message:
+					'Microsoft không phản hồi như mong đợi hoặc không kịp thời: chưa có tenant nào được kết nối. Vui lòng mở lại URL kết nối sau vài phút.'
+			},
+			'not connected': {
+				title: 'Tenant chưa được kết nối',
+				message:
+					'Cầu nối không tiếp nhận được tenant của bạn: chưa có tenant nào được kết nối. Vui lòng mở lại URL kết nối sau vài phút, hoặc liên hệ với người đã gửi URL này cho bạn.'
+			}
+		}
+	},
+	signIn: {
+		unknownUrl: {
+			title: 'Địa chỉ đăng nhập không xác định',
+			message:
+				'Địa chỉ đăng nhập này không hợp lệ. Vui lòng gửi tin nhắn “link” cho bot của cầu nối để nhận các địa chỉ đăng nhập của bạn.'
+		},
+		failed: {
+			title: 'Tạm thời không thể đăng nhập',
+			message:
+				'Cầu nối không xử lý được việc đăng nhập của bạn. Vui lòng mở lại địa chỉ đăng nhập sau vài phút.'
+		},
+		noDoublePuppet: {
+			title: 'Chưa thể liên kết',
+			message:
+				'Cầu nối phải có khả năng đăng các tin nhắn bạn viết trong Teams vào Twake Chat bằng chính tài khoản của bạn, nhưng tài khoản của bạn chưa cho phép điều đó: quản trị viên của cầu nối phải hoàn tất việc thiết lập. Vui lòng mở lại địa chỉ đăng nhập này khi việc đó đã xong.'
+		},
+		linkedUrl: (tenant) => ({
+			title: 'Tài khoản đã được liên kết từ trước',
+			message: `Tài khoản Teams của bạn trong tenant ${tenant} đã được liên kết: địa chỉ này không còn mở phiên đăng nhập nữa.`
+		}),
+		otherAccount: (accountEmail) => ({
+			title: 'Tài khoản bị từ chối',
+			message: `Bạn đã đăng nhập bằng tài khoản ${accountEmail}, nhưng địa chỉ email trong mục của bạn thuộc danh sách cho phép của cầu nối là một địa chỉ khác: chưa có liên kết nào được tạo. Nếu tài khoản này là của bạn, vui lòng nhờ quản trị viên tổ chức của bạn thay địa chỉ email của mục đó bằng địa chỉ email của tài khoản này, rồi mở lại ${SIGN_IN_URL_SENT}: địa chỉ đó sẽ liên kết tài khoản này. Nếu không, vui lòng mở lại ${SIGN_IN_URL_SENT} và đăng nhập bằng địa chỉ email mà trang đề xuất.`
+		}),
+		linked: (tenant) => ({
+			title: 'Đã liên kết tài khoản',
+			message: `Tài khoản Teams của bạn trong tenant ${tenant} đã được liên kết. Bot của cầu nối xác nhận điều đó với bạn trong Twake Chat.`
+		}),
+		expired: {
+			title: 'Phiên đăng nhập đã hết hạn',
+			message: `Phiên đăng nhập này đã hết hạn hoặc đã được sử dụng. ${RETRY}`
+		},
+		notCompleted: (tenant) => ({
+			title: 'Đăng nhập bị gián đoạn',
+			message: `Việc đăng nhập vào ${tenant} chưa hoàn tất. ${RETRY}`
+		}),
+		notOnAllowlist: {
+			title: 'Không thể liên kết',
+			message:
+				'Tài khoản của bạn không còn trong danh sách cho phép của cầu nối: vui lòng nhờ quản trị viên của cầu nối thêm bạn vào.'
+		},
+		notConfirmed: (tenant) => ({
+			title: 'Đăng nhập chưa được xác nhận',
+			message: `Microsoft chưa xác nhận việc đăng nhập vào ${tenant}. ${RETRY}`
+		}),
+		otherTenant: (tenant) => ({
+			title: 'Tài khoản bị từ chối',
+			message: `Bạn đã đăng nhập bằng tài khoản của một tenant khác với ${tenant}: chưa có liên kết nào được tạo. ${RETRY} Vui lòng đăng nhập bằng địa chỉ email mà trang đề xuất.`
+		}),
+		alreadyLinked: (tenant) => ({
+			title: 'Tài khoản đã được liên kết từ trước',
+			message: `Tài khoản Teams của bạn trong tenant ${tenant} đã được liên kết: không có gì thay đổi.`
+		})
+	},
+	fileUrl: {
+		noFile: {
+			title: 'Không tìm thấy tệp',
+			message:
+				'Không có tệp nào tại địa chỉ này, địa chỉ có thể đã hết hạn. Vui lòng nhờ người đã gửi tệp cho bạn gửi lại.'
+		},
+		unavailable: {
+			title: 'Tệp hiện không khả dụng',
+			message: 'Tệp này tạm thời không khả dụng. Vui lòng thử lại sau vài phút.'
+		}
+	},
+	platform: {
+		unknownCallback: {
+			title: 'Đăng nhập không xác định',
+			message:
+				'Lần đăng nhập này không khớp với cầu nối nào. Vui lòng mở lại địa chỉ đăng nhập mà bot của cầu nối đã gửi cho bạn.'
+		},
+		bridgeUnavailable: {
+			title: 'Cầu nối hiện không khả dụng',
+			message: 'Cầu nối hiện không phản hồi. Vui lòng mở lại địa chỉ này sau vài phút.'
+		}
+	}
+};

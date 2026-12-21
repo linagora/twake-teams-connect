@@ -23,7 +23,8 @@ describe('the configuration', () => {
 			LOG_LEVEL: canary,
 			BOT_LOCALPART: `Teams ${canary}`,
 			TEAMS_ADAPTER: canary,
-			FILE_URLS_ENABLED: canary
+			FILE_URLS_ENABLED: canary,
+			BEING_REMOVED: canary
 		});
 
 		expect(await bridge.waitForExit()).toBe(1);
@@ -36,6 +37,7 @@ describe('the configuration', () => {
 			'APPSERVICE_HS_TOKEN',
 			'APPSERVICE_ID',
 			'APPSERVICE_URL',
+			'BEING_REMOVED',
 			'BOT_LOCALPART',
 			'DATABASE_URL',
 			'DOUBLE_PUPPET_AS_TOKEN',
