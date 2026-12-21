@@ -59,7 +59,7 @@ describe("the platform's tokens for Twake Pro and the Twake dashboard", () => {
 	// The platform names the setting and what is wrong with it, never its value.
 	it.each<Refusal>([
 		{
-			refused: "a dashboard token that is the admin token's",
+			refused: "a Twake dashboard token that is the admin token's",
 			key: 'PLATFORM_DASHBOARD_TOKEN',
 			settings: {
 				PLATFORM_ADMIN_TOKEN: DASHBOARD_TOKEN,
@@ -77,7 +77,7 @@ describe("the platform's tokens for Twake Pro and the Twake dashboard", () => {
 			problem: 'Same as PLATFORM_ADMIN_TOKEN'
 		},
 		{
-			refused: "a Twake Pro token that is the dashboard's",
+			refused: "a Twake Pro token that is the Twake dashboard's",
 			key: 'PLATFORM_TWAKE_PRO_TOKEN',
 			settings: {
 				PLATFORM_DASHBOARD_TOKEN: DASHBOARD_TOKEN,
@@ -86,7 +86,7 @@ describe("the platform's tokens for Twake Pro and the Twake dashboard", () => {
 			problem: 'Same as PLATFORM_DASHBOARD_TOKEN'
 		},
 		{
-			refused: 'a dashboard token that is too short',
+			refused: 'a Twake dashboard token that is too short',
 			key: 'PLATFORM_DASHBOARD_TOKEN',
 			settings: { PLATFORM_DASHBOARD_TOKEN: 'a-dashboard-token-too-short' },
 			problem: 'Shorter than 32 characters'
@@ -176,7 +176,7 @@ describe("the platform's tokens for Twake Pro and the Twake dashboard", () => {
 		it('refuses any other token with 401, a person named or not, on a path that is no route as on one that is', async () => {
 			const tokens = {
 				'no token': undefined,
-				"the dashboard's token": DASHBOARD_TOKEN,
+				"the Twake dashboard's token": DASHBOARD_TOKEN,
 				"the command line's token": both.adminToken,
 				'a token that is nearly its own': nearly(TWAKE_PRO_TOKEN)
 			};

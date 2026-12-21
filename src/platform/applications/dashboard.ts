@@ -6,7 +6,7 @@ import {
 } from './dashboard-routes.js';
 
 // The Twake dashboard reads every organization, so that it has the role that sees them all, and
-// names nobody: its own people's roles are the dashboard's to check.
+// names nobody: its own people's roles are its own to check.
 export function makeDashboard(token: string): ApplicationDefinition {
 	return {
 		application: 'dashboard',

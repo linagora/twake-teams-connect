@@ -21,9 +21,9 @@ export function registerDashboardListRoutes(api: FastifyInstance, context: ApiCo
 	);
 }
 
-// One organization, in the organization's scope: where the dashboard opens any, by its id. Without
-// the control plane's answer, it still tells the organization's bridge, which the platform holds
-// itself; an organization with none is then not known to exist.
+// One organization, in the organization's scope: where the Twake dashboard opens any, by its id.
+// Without the control plane's answer, it still tells the organization's bridge, which the platform
+// holds itself; an organization with none is then not known to exist.
 export function registerDashboardOrganizationRoutes(
 	scope: FastifyInstance,
 	context: ApiContext

@@ -17,7 +17,7 @@ A prefix is served only when its token is set. A token is at least 32 characters
 
 Every call carries `Authorization: Bearer <token>`, the token of the prefix it calls. Any other token, the other application's and the command line's included, and no token at all, get 401, on every path under the prefix, those that do not exist too.
 
-Twake Pro's calls carry one more header, `x-actor`: the address of the person who acts, URL-encoded (`encodeURIComponent`). The platform lets the call read an organization only for a person the Workplace directory lists as owner or admin of it. The directory's answer is kept for a few minutes (`LDAP_REST_CACHE_SECONDS`, at most 300), so that a person who stops administering an organization may read it for that long. The dashboard sends none, and the platform ignores it there.
+Twake Pro's calls carry one more header, `x-actor`: the address of the person who acts, URL-encoded (`encodeURIComponent`). The platform lets the call read an organization only for a person the Workplace directory lists as owner or admin of it. The directory's answer is kept for a few minutes (`LDAP_REST_CACHE_SECONDS`, at most 300), so that a person who stops administering an organization may read it for that long. The Twake dashboard sends none, and the platform ignores it there.
 
 An answer is JSON, with `cache-control: no-store`. A refusal is `{ "error": "<words>" }` and holds nothing else of the platform's. The platform logs the ids of a call and the application's name, never an address, a token or an answer.
 
@@ -134,7 +134,7 @@ The answers hold words, never a sentence of the platform's, so that each applica
 | 403 | `forbidden` | Twake Pro: the person is not listed as owner or admin of the organization, or the organization is unknown, or the platform has no directory | [refusal-forbidden.json](applications-api-samples/refusal-forbidden.json) |
 | 400 | `invalid` | A parameter is wrong | [refusal-invalid.json](applications-api-samples/refusal-invalid.json) |
 | 404 | `not found` | The organization or the route does not exist | [refusal-not-found.json](applications-api-samples/refusal-not-found.json) |
-| 502 | `control plane unavailable` | The dashboard: the control plane does not answer | [refusal-control-plane-unavailable.json](applications-api-samples/refusal-control-plane-unavailable.json) |
+| 502 | `control plane unavailable` | The Twake dashboard: the control plane does not answer | [refusal-control-plane-unavailable.json](applications-api-samples/refusal-control-plane-unavailable.json) |
 | 503 | `unavailable` | Twake Pro: the directory does not answer | [refusal-directory-unavailable.json](applications-api-samples/refusal-directory-unavailable.json) |
 
 A request that the platform's server cannot read gets 400 `bad request`, and a call that fails inside the platform gets 500 `failed`: neither names anything of the failure.
