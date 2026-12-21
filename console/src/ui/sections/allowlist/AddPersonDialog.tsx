@@ -83,6 +83,8 @@ export function AddPersonDialog({
 		<StandardDialog
 			open
 			size="medium"
+			// The field stays where it is as the results come and go while the person types.
+			align="top"
 			actionsLayout={isNarrow && picked !== null ? 'column' : 'row'}
 			onClose={handleDismiss}
 			title={

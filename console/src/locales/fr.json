@@ -302,7 +302,7 @@
 			"title": "Ajouter une personne",
 			"intro": "Cherchez dans l’annuaire de l’organisation, par nom ou par adresse.",
 			"label": "Nom ou adresse",
-			"hint": "Au moins deux caractères.",
+			"hint": "Au moins deux caractères. La recherche démarre pendant la saisie.",
 			"problem": "Saisissez au moins deux caractères.",
 			"submit": "Rechercher",
 			"progress": "Recherche dans l’annuaire…",

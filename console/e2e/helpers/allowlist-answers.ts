@@ -9,7 +9,7 @@ type JsonObject = Record<string, unknown>;
 
 const ALLOWLIST_READ = /\/console\/api\/organizations\/[^/]+\/allowlist$/;
 const ENTRY_CHANGE = /\/console\/api\/organizations\/[^/]+\/allowlist\/[^/]+$/;
-const DIRECTORY_SEARCH = /\/console\/api\/organizations\/[^/]+\/directory\?/;
+export const DIRECTORY_SEARCH = /\/console\/api\/organizations\/[^/]+\/directory\?/;
 
 function toObject(value: unknown): JsonObject {
 	if (typeof value !== 'object' || value === null || Array.isArray(value)) {

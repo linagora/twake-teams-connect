@@ -64,6 +64,8 @@ export type AnalyticsEvent =
 	| { readonly name: 'allowlist_add_cancelled'; readonly input: InputKind }
 	| { readonly name: 'allowlist_outcome_closed'; readonly input: InputKind }
 	| { readonly name: 'allowlist_person_search_submitted'; readonly input: InputKind }
+	// The pause in the typing starts it, so that no pointer, key or touch asks for it.
+	| { readonly name: 'allowlist_person_search_started' }
 	| { readonly name: 'allowlist_person_search_rejected'; readonly input: InputKind }
 	| { readonly name: 'allowlist_person_search_failed'; readonly code: FailureCode | 'directory' }
 	| { readonly name: 'allowlist_person_more_requested'; readonly input: InputKind }

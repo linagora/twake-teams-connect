@@ -12,11 +12,18 @@ import { Alert, Button, CircularProgress, List, TextField, Typography } from '@l
 
 import type { InputKind } from '@/application/analytics/events';
 import { ConsoleApiError } from '@/application/ports/console-api';
-import { isSearchable, type DirectoryPage, type DirectoryPerson } from '@/domain/allowlist';
+import type { SearchTrigger } from '@/application/use-cases/search-directory';
+import {
+	isSearchable,
+	MAX_SEARCH_LENGTH,
+	type DirectoryPage,
+	type DirectoryPerson
+} from '@/domain/allowlist';
 import { DetailRow } from '@/ds/DetailRow/DetailRow';
 import { StatusChip } from '@/ds/StatusChip/StatusChip';
 import { useAnalytics } from '@/ui/analytics-context';
 import { readInputKind } from '@/ui/hooks/input-kind';
+import { useTypingPause } from '@/ui/hooks/use-typing-pause';
 import { useMessages } from '@/ui/i18n/use-messages';
 import { useNumberFormat } from '@/ui/i18n/use-number-format';
 import { useDirectorySearch } from '@/ui/sections/allowlist/queries';
@@ -71,9 +78,15 @@ function PersonResult({ person, onPick }: PersonResultProps): ReactElement {
 	);
 }
 
+// The search starts by itself once the typing has paused this long. Each search is a request to the
+// directory, which reads the organization's users for each page it serves: it starts when the typing
+// stops and not at each key.
+const SEARCH_PAUSE_MS = 400;
+
 // The search of the organization's directory that a person is picked from: by name or address, a
 // page at a time, from the platform, which asks the directory for the search alone and never reads
-// the directory whole.
+// the directory whole. It starts by itself as the typing pauses, and at once on the Search button or
+// the Enter key.
 export function PersonSearch({
 	organizationId,
 	inputRef,
@@ -83,6 +96,7 @@ export function PersonSearch({
 	const analytics = useAnalytics();
 	const formatNumber = useNumberFormat();
 	const search = useDirectorySearch();
+	const pause = useTypingPause(SEARCH_PAUSE_MS);
 	const [text, setText] = useState('');
 	const [isTooShort, setIsTooShort] = useState(false);
 	// What the search found so far: the people of its pages, and whether the directory has more.
@@ -92,7 +106,10 @@ export function PersonSearch({
 	// What the shown results are for, so that more of them are asked for the same search.
 	const searched = useRef('');
 
-	const requestPage = (page: number, input: InputKind): void => {
+	// What is shown is what the last search found: the mutation gives its state, and the callbacks of
+	// `mutate`, to the last call alone, so that an answer that comes after another search started is
+	// dropped.
+	const requestPage = (page: number, input: SearchTrigger): void => {
 		search.mutate(
 			{ organizationId, text: searched.current, page, input },
 			{
@@ -102,32 +119,60 @@ export function PersonSearch({
 						page: answer.page,
 						hasNextPage: answer.hasNextPage
 					}));
+				},
+				// A search that failed found nothing, so the text typed again is searched again. The pages
+				// after the first keep the text, which asks for them again.
+				onError: () => {
+					if (page === 1) searched.current = '';
 				}
 			}
 		);
 	};
+	const startSearch = (query: string, input: SearchTrigger): void => {
+		searched.current = query.trim();
+		setFound(null);
+		requestPage(1, input);
+	};
+	// A text too short to search for is a search for nothing: the one that ran or waited is let go, and
+	// what it found is no longer shown.
+	const forgetSearch = (): void => {
+		pause.cancel();
+		search.reset();
+		searched.current = '';
+		setFound(null);
+	};
 	const handleChange = (event: ChangeEvent<HTMLInputElement>): void => {
-		setText(event.target.value);
+		const typed = event.target.value;
+		setText(typed);
 		setIsTooShort(false);
+		if (!isSearchable(typed)) {
+			forgetSearch();
+			return;
+		}
+		pause.restart(() => {
+			// A text that differs from the last search's by its spaces alone has the same results.
+			if (typed.trim() !== searched.current) startSearch(typed, 'typing');
+		});
 	};
 	const handleSubmitClick = (event: MouseEvent<HTMLButtonElement>): void => {
 		submitInput.current = readInputKind(event);
 	};
 	// The buttons stay enabled while the directory answers, since a person who asked with the keyboard
-	// would lose the focus of a disabled one: what they ask meanwhile is ignored, for the answer under
-	// way is what they wait for.
+	// would lose the focus of a disabled one. What they ask meanwhile for the text whose answer is under
+	// way is ignored, for that answer is what they wait for; what they ask for another text is the last
+	// search, which the one under way gives way to.
 	const handleSubmit = (event: FormEvent<HTMLFormElement>): void => {
 		event.preventDefault();
-		if (search.isPending) return;
+		const input = submitInput.current;
+		submitInput.current = 'keyboard';
+		pause.cancel();
 		if (!isSearchable(text)) {
-			analytics.track({ name: 'allowlist_person_search_rejected', input: submitInput.current });
+			analytics.track({ name: 'allowlist_person_search_rejected', input });
 			setIsTooShort(true);
 			return;
 		}
-		searched.current = text.trim();
-		setFound(null);
-		requestPage(1, submitInput.current);
-		submitInput.current = 'keyboard';
+		if (search.isPending && searched.current === text.trim()) return;
+		startSearch(text, input);
 	};
 	const handleMore = (event: MouseEvent<HTMLButtonElement>): void => {
 		if (found !== null && !search.isPending) requestPage(found.page + 1, readInputKind(event));
@@ -161,7 +206,12 @@ export function PersonSearch({
 						fullWidth
 						margin="normal"
 						slotProps={{
-							htmlInput: { 'data-testid': 'search-input', spellCheck: false, autoComplete: 'off' }
+							htmlInput: {
+								'data-testid': 'search-input',
+								spellCheck: false,
+								autoComplete: 'off',
+								maxLength: MAX_SEARCH_LENGTH
+							}
 						}}
 					/>
 					<Button

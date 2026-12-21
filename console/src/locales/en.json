@@ -302,7 +302,7 @@
 			"title": "Add a person",
 			"intro": "Search the organization's directory by name or address.",
 			"label": "Name or address",
-			"hint": "At least two characters.",
+			"hint": "At least two characters. The search starts as you type.",
 			"problem": "Enter at least two characters.",
 			"submit": "Search",
 			"progress": "Searching the directory…",

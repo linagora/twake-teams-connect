@@ -90,8 +90,9 @@ export function useRemoveEntry(
 	);
 }
 
-// A search is something the person does, once for each submit and each ask for more, and says what
-// it was for: a mutation, whose use case reports the action, and the dialog keeps what it found.
+// A search is something the person does, once for each submit, each pause in the typing and each ask
+// for more, and says what it was for: a mutation, whose use case reports the action, and the dialog
+// keeps what it found.
 export function searchDirectoryMutationOptions(
 	useCases: UseCases
 ): UseMutationOptions<DirectoryPage, Error, SearchDirectoryInput> {

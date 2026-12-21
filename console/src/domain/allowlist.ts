@@ -72,6 +72,8 @@ export interface DirectoryPage {
 
 // A search needs this many characters at least, which the directory's own search asks.
 export const MIN_SEARCH_LENGTH = 2;
+// And takes this many at most, which the platform's route takes.
+export const MAX_SEARCH_LENGTH = 100;
 
 export function isSearchable(text: string): boolean {
 	return text.trim().length >= MIN_SEARCH_LENGTH;
