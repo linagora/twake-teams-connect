@@ -1,0 +1,38 @@
+{
+  "status": 200,
+  "body": {
+    "id": "initech",
+    "domain": "initech.example.com",
+    "deployment": {
+      "status": "failed",
+      "step": "verify-upgrade",
+      "suspended": true
+    },
+    "bridge": {
+      "id": "f08b4d6a2c13",
+      "serverName": "initech.example.com",
+      "homeserverUrl": "http://chat-org-initech-twake-synapse.saas-a.svc:8008",
+      "twakeChatUrl": "https://chat.initech.example.com",
+      "state": "creating",
+      "failedStep": "registrations",
+      "exitsInRow": 0,
+      "links": null,
+      "tenants": {
+        "home": {
+          "id": "2d9c7a41-e3b8-4c05-b6f2-8a1d4e7c9b36",
+          "name": "Initech",
+          "emailDomains": [
+            "initech.example.com"
+          ]
+        },
+        "partners": []
+      }
+    },
+    "proposal": {
+      "serverName": "initech.example.com",
+      "homeserverUrl": "http://chat-org-initech-twake-synapse.saas-a.svc:8008",
+      "twakeChatUrl": "https://chat.initech.example.com"
+    },
+    "controlPlane": "available"
+  }
+}

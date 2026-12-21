@@ -1,0 +1,15 @@
+{
+  "status": 200,
+  "body": {
+    "bridge": {
+      "state": "deleting",
+      "failedStep": null
+    },
+    "tenants": {
+      "home": null,
+      "partners": []
+    },
+    "connections": [],
+    "appId": "7b1e3f9a-5c2d-4e86-a0b4-3d9f6c8e1a57"
+  }
+}

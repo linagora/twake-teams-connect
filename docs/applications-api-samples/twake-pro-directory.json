@@ -1,0 +1,51 @@
+{
+  "status": 200,
+  "body": {
+    "people": [
+      {
+        "matrixUserId": "@adam:acme.example.com",
+        "displayName": "Adam Admin",
+        "mail": "adam@acme.example.com",
+        "status": "active",
+        "onAllowlist": true
+      },
+      {
+        "matrixUserId": "@dana:acme.example.com",
+        "displayName": "Dana Disabled",
+        "mail": "dana@acme.example.com",
+        "status": "disabled",
+        "onAllowlist": true
+      },
+      {
+        "matrixUserId": "@mia:acme.example.com",
+        "displayName": "Mia Member",
+        "mail": "mia@acme.example.com",
+        "status": "active",
+        "onAllowlist": true
+      },
+      {
+        "matrixUserId": "@moe:acme.example.com",
+        "displayName": "Moe Moderator",
+        "mail": "moe@acme.example.com",
+        "status": "active",
+        "onAllowlist": false
+      },
+      {
+        "matrixUserId": "@olga:acme.example.com",
+        "displayName": "Olga Owner",
+        "mail": "olga@acme.example.com",
+        "status": "active",
+        "onAllowlist": false
+      },
+      {
+        "matrixUserId": "@rob:acme.example.com",
+        "displayName": "Rob Brown",
+        "mail": "rob@acme.example.com",
+        "status": "active",
+        "onAllowlist": false
+      }
+    ],
+    "page": 1,
+    "hasNextPage": false
+  }
+}

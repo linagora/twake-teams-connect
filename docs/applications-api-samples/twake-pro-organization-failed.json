@@ -1,0 +1,21 @@
+{
+  "status": 200,
+  "body": {
+    "id": "initech",
+    "name": "Initech",
+    "domain": "initech.example.com",
+    "bridge": {
+      "state": "creating"
+    },
+    "tenants": {
+      "home": {
+        "id": "2d9c7a41-e3b8-4c05-b6f2-8a1d4e7c9b36",
+        "name": "Initech",
+        "emailDomains": [
+          "initech.example.com"
+        ]
+      },
+      "partners": []
+    }
+  }
+}

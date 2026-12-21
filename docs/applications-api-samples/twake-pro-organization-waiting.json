@@ -1,0 +1,15 @@
+{
+  "status": 200,
+  "body": {
+    "id": "globex",
+    "name": "Globex Corporation",
+    "domain": "globex.example.com",
+    "bridge": {
+      "state": "waiting for its home tenant"
+    },
+    "tenants": {
+      "home": null,
+      "partners": []
+    }
+  }
+}

@@ -1,0 +1,21 @@
+{
+  "status": 200,
+  "body": {
+    "bridge": {
+      "state": "creating",
+      "failedStep": "registrations"
+    },
+    "tenants": {
+      "home": {
+        "id": "2d9c7a41-e3b8-4c05-b6f2-8a1d4e7c9b36",
+        "name": "Initech",
+        "emailDomains": [
+          "initech.example.com"
+        ]
+      },
+      "partners": []
+    },
+    "connections": [],
+    "appId": "7b1e3f9a-5c2d-4e86-a0b4-3d9f6c8e1a57"
+  }
+}
