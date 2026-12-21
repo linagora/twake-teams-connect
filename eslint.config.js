@@ -12,9 +12,10 @@ const ROOT_RESTRICTED_SYNTAX = [
 ];
 
 // The platform's changes that record nothing, or record the command line. The console's API makes
-// every change as the person who signed in, through the `...As` change that records it with them as
-// its author (src/platform/trace/changes.ts), so that none of these is for it. A module is matched
-// by its path's end, so that `./../bridges/creation.js` is `../bridges/creation.js` all the same.
+// every change as its caller, the person who signed in, through the `...As` change that records it
+// with them as its author (src/platform/trace/changes.ts), so that none of these is for it. A
+// module is matched by its path's end, so that `./../bridges/creation.js` is
+// `../bridges/creation.js` all the same.
 const UNAUTHORED_CHANGES = [
 	{
 		regex: String.raw`(^|/)bridges/creation(\.js)?$`,

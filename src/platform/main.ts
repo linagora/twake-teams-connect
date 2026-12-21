@@ -24,6 +24,9 @@ import type { ConnectionDeps } from './connections/flow.js';
 import { makeConnectionMicrosoft } from './connections/microsoft.js';
 import { registerConnectionRoutes } from './connections/routes.js';
 import { makeConsoleRoutes } from './console/index.js';
+import { makeConsolePlatform } from './console/platform.js';
+import { makeDirectory } from './directory/directory.js';
+import { makeLdapRest } from './directory/ldap-rest.js';
 import { makePlatformMetrics } from './metrics.js';
 import { makeControlPlaneApi } from './organizations/control-plane.js';
 import { makeSecretsApi } from './organizations/kubernetes.js';
@@ -88,6 +91,21 @@ async function start(config: PlatformConfig, logger: Logger): Promise<void> {
 
 	const linkPeriodsCopy = makeLinkPeriodsCopy(deps);
 
+	// Made once, whether the console runs or not: one directory has one cache, so that calls that come
+	// together ask it once, and the reads and changes of the platform have one set of patterns.
+	const workplaceDirectory =
+		config.ldapRest === null
+			? null
+			: makeDirectory({
+					ldapRest: makeLdapRest(config.ldapRest),
+					cacheMs: config.ldapRest.cacheMs
+				});
+	const platform = makeConsolePlatform({
+		bridges: deps,
+		controlPlane,
+		patterns: config.organizationPatterns
+	});
+
 	let shuttingDown = false;
 	// The probes are on the internal listener, which listens first: ready means the public one
 	// accepts connections too, or a deployment would send people to a port nobody listens on yet.
@@ -120,8 +138,8 @@ async function start(config: PlatformConfig, logger: Logger): Promise<void> {
 					publicUrl: config.publicUrl,
 					database,
 					logger,
-					bridges: deps,
-					controlPlane
+					platform,
+					workplaceDirectory
 				})
 	);
 	registerConnectionRoutes(publicServer, connectionDeps);

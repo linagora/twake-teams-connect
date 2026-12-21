@@ -1,15 +1,17 @@
-import type { FastifyError, FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import type { FastifyError, FastifyInstance, FastifyReply } from 'fastify';
 
 import { hashToken } from '../../infra/crypto.js';
 import { reportError } from '../../infra/errors.js';
 import { makeAccessFetcher } from './access.js';
+import { makeConsoleCaller } from './caller.js';
 import {
 	findBearerToken,
-	getPerson,
+	makeRequireRole,
 	type ConsoleApiContext,
-	type ConsoleApiDeps
+	type ConsoleApiDeps,
+	type RouteHook
 } from './context.js';
-import { computeRoles, type Identity, type PlatformAdminRole } from './identity.js';
+import { computeRoles, type Identity } from './identity.js';
 import { registerOrganizationRoutes } from './organization-routes.js';
 import { refuseRoutesOutsideOrganizationScope } from './organization-scope.js';
 import { registerOrganizationsRoutes } from './organizations-routes.js';
@@ -21,9 +23,10 @@ import { registerTraceRoutes } from './trace-routes.js';
 // console's sections: each section adds its own `register...` call below, with its routes in a file
 // of their own next to this one, and checks the person's roles in them. The routes that name an
 // organization are the organization scope's, under /organizations/{id}: they join there, where the
-// person's access to the organization is checked for them.
+// caller's access to the organization is checked for them.
 export function registerConsoleApi(api: FastifyInstance, deps: ConsoleApiDeps): void {
 	api.decorateRequest('person', null);
+	api.decorateRequest('caller', null);
 	// The SSO posts its back-channel logouts as a form.
 	api.addContentTypeParser<string>(
 		'application/x-www-form-urlencoded',
@@ -52,7 +55,7 @@ export function registerConsoleApi(api: FastifyInstance, deps: ConsoleApiDeps): 
 	api.setNotFoundHandler(async (_request, reply) => reply.code(404).send({ error: 'not found' }));
 	refuseRoutesOutsideOrganizationScope(api, deps.logger);
 
-	const requirePerson = async (request: FastifyRequest, reply: FastifyReply): Promise<void> => {
+	const requirePerson: RouteHook = async (request, reply) => {
 		const token = findBearerToken(request);
 		if (token === null) return sendUnauthorized(reply, null);
 		let identity: Identity | null;
@@ -71,21 +74,14 @@ export function registerConsoleApi(api: FastifyInstance, deps: ConsoleApiDeps): 
 			roles: computeRoles(identity, deps.config.platformAdmins),
 			tokenHash: hashToken(token)
 		};
+		request.caller = makeConsoleCaller(request.person);
 		return undefined;
 	};
-	const requireRole =
-		(role: PlatformAdminRole) =>
-		async (request: FastifyRequest, reply: FastifyReply): Promise<void> => {
-			await requirePerson(request, reply);
-			if (reply.sent) return;
-			if (!getPerson(request).roles.includes(role)) {
-				await reply.code(403).send({ error: 'forbidden' });
-			}
-		};
 	const context: ConsoleApiContext = {
 		...deps,
 		requirePerson,
-		requireRole,
+		requireCaller: requirePerson,
+		requireRole: makeRequireRole(requirePerson),
 		fetchAccess: makeAccessFetcher(deps.workplaceDirectory)
 	};
 

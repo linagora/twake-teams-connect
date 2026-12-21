@@ -1,6 +1,6 @@
 import type { FastifyInstance, FastifyReply } from 'fastify';
 
-import type { ConsoleApiContext } from './context.js';
+import type { ApiContext } from './context.js';
 import { getOrganizationScope } from './organization-scope.js';
 import type { ConsoleTenantChange } from './tenant-changes.js';
 
@@ -9,7 +9,7 @@ import type { ConsoleTenantChange } from './tenant-changes.js';
 // own languages, never a text of the platform's.
 export function registerOrganizationTenantsRoutes(
 	scope: FastifyInstance,
-	context: ConsoleApiContext
+	context: ApiContext
 ): void {
 	const { reads, changes } = context.platform;
 

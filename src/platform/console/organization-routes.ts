@@ -1,8 +1,8 @@
-import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 
 import type { ConsoleAccess } from './access.js';
-import { requireAccess, type ConsoleApiContext } from './context.js';
+import { requireAccess, type ApiContext, type RouteHook } from './context.js';
 import { registerOrganizationAllowlistRoutes } from './organization-allowlist-routes.js';
 import { registerOrganizationBridgeRoutes } from './organization-bridge-routes.js';
 import { registerOrganizationDirectoryRoutes } from './organization-directory-routes.js';
@@ -43,12 +43,10 @@ function computeScopeVerdict(access: ConsoleAccess, organizationId: string | nul
 }
 
 // Every route that names an organization goes through this check, which runs before its handler
-// and before its body is read: signed in, then in the organization's scope.
-function makeScopeCheck(
-	context: ConsoleApiContext
-): (request: FastifyRequest, reply: FastifyReply) => Promise<void> {
+// and before its body is read: a caller who is let in, then in the organization's scope.
+function makeScopeCheck(context: ApiContext): RouteHook {
 	return async (request, reply) => {
-		await context.requirePerson(request, reply);
+		await context.requireCaller(request, reply);
 		if (reply.sent) return;
 		const params = paramsSchema.safeParse(request.params);
 		const organizationId = params.success ? params.data.organizationId : null;
@@ -79,11 +77,11 @@ function makeScopeCheck(
 	};
 }
 
-// The routes under /organizations/{id}, in a scope of their own: the person's access to that
+// The routes under /organizations/{id}, in a scope of their own: the caller's access to that
 // organization is checked once, for the scope's every route, whatever its method and path, those
 // no route serves included, and no route of the scope can be reached without it. The routes of an
 // organization's sections join below, each in a file of its own, as `registerSessionRoutes` does.
-export function registerOrganizationRoutes(api: FastifyInstance, context: ConsoleApiContext): void {
+export function registerOrganizationRoutes(api: FastifyInstance, context: ApiContext): void {
 	void api.register(
 		async (scope) => {
 			scope.decorateRequest('organization', null);

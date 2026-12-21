@@ -19,7 +19,7 @@ import {
 import { recordChange } from '../trace/recording.js';
 import type { TraceAuthor } from '../trace/store.js';
 import { makeAuthor } from './author.js';
-import { getPerson } from './context.js';
+import { getCaller } from './caller.js';
 import { checkCorrection, type TenantIssue } from './tenant-correction.js';
 
 // What the Tenants section changes: the connection URLs an organization admin asks for and revokes,
@@ -192,7 +192,7 @@ export function makeTenantChanges({ bridges }: TenantChangesDeps): TenantChanges
 
 	return {
 		askConnection: async (request, organization, body) => {
-			const author = makeAuthor(getPerson(request));
+			const author = makeAuthor(getCaller(request));
 			const bridge = await findOrganizationBridge(bridges.database, organization);
 			if (bridge === null) {
 				await recordChange(bridges, author, {
@@ -227,7 +227,7 @@ export function makeTenantChanges({ bridges }: TenantChangesDeps): TenantChanges
 			}
 		},
 		revokeConnection: async (request, organization, connectionId) => {
-			const author = makeAuthor(getPerson(request));
+			const author = makeAuthor(getCaller(request));
 			const bridge = await findOrganizationBridge(bridges.database, organization);
 			if (bridge === null) {
 				await recordChange(bridges, author, {
@@ -257,7 +257,7 @@ export function makeTenantChanges({ bridges }: TenantChangesDeps): TenantChanges
 			}
 		},
 		correctTenant: async (request, organization, tenantId, body) => {
-			const author = makeAuthor(getPerson(request));
+			const author = makeAuthor(getCaller(request));
 			const named = await fetchNamedTenant(organization, tenantId);
 			if (named.bridge === null || named.tenantId === null) {
 				await recordRefusal(author, organization, named, 'not found');
@@ -275,7 +275,7 @@ export function makeTenantChanges({ bridges }: TenantChangesDeps): TenantChanges
 			});
 		},
 		disconnectTenant: async (request, organization, tenantId) => {
-			const author = makeAuthor(getPerson(request));
+			const author = makeAuthor(getCaller(request));
 			const named = await fetchNamedTenant(organization, tenantId);
 			if (named.bridge === null || named.tenantId === null) {
 				await recordRefusal(author, organization, named, 'not found');

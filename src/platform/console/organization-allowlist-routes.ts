@@ -11,7 +11,7 @@ import {
 	type DirectoryState,
 	type EntryPerson
 } from './allowlist-people.js';
-import type { ConsoleApiContext } from './context.js';
+import type { ApiContext } from './context.js';
 import type { BridgeView, TenantsView } from './organization-overview-routes.js';
 import { getOrganizationScope } from './organization-scope.js';
 
@@ -70,7 +70,7 @@ function answerChange(reply: FastifyReply, change: AllowlistChange): FastifyRepl
 // the changes of its entries.
 export function registerOrganizationAllowlistRoutes(
 	scope: FastifyInstance,
-	context: ConsoleApiContext
+	context: ApiContext
 ): void {
 	const reportDirectoryFailure =
 		(requestId: string) =>
