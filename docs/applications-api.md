@@ -10,7 +10,7 @@ Both applications call the platform's internal listener, `INTERNAL_PORT` (8081 b
 
 | Application | Prefix | Token setting | What it reaches |
 | --- | --- | --- | --- |
-| The Twake dashboard | `/dashboard` | `PLATFORM_DASHBOARD_TOKEN` | Every organization: the list of those that have a bridge, and one organization |
+| The Twake dashboard | `/dashboard` | `PLATFORM_DASHBOARD_TOKEN` | Every organization: the list of them with their bridges, and one organization |
 | Twake Pro | `/twake-pro` | `PLATFORM_TWAKE_PRO_TOKEN` | One organization, for a person the directory lists as its owner or admin |
 
 A prefix is served only when its token is set. A token is at least 32 characters, differs from the other application's and from `PLATFORM_ADMIN_TOKEN`, and the platform does not start otherwise. Neither prefix collides with `/api`, the admin API of the command line, or with `/bridges/`, the bridges' own paths.
