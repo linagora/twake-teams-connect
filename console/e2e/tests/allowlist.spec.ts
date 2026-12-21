@@ -190,6 +190,7 @@ for (const locale of LOCALES) {
 
 			await expect(findDialog(page)).toContainText(texts.form.addTitle(person.name));
 			await expect(findDialog(page)).toContainText(texts.form.address);
+			await expect(findDialog(page)).toContainText(texts.form.addressHint);
 			await expect(findEntryPerson(page)).toContainText(texts.account(person.matrixUserId));
 			await expect(findEntrySubmit(page)).toHaveText(texts.form.submitAdd);
 			await expect(findAddBack(page)).toHaveText(texts.form.back);

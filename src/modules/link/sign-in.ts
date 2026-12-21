@@ -23,6 +23,7 @@ import { reportBridgeCredentialsRejected } from './bridge-credentials.js';
 import {
 	describeCallbackOutcome,
 	describeLinkedUrl,
+	describeOtherAccount,
 	NO_DOUBLE_PUPPET,
 	SIGN_IN_FAILED,
 	UNKNOWN_SIGN_IN_URL,
@@ -62,7 +63,10 @@ export function registerSignInRoutes(app: FastifyInstance, deps: SignInRoutesDep
 				{ tenantId: outcome.tenantId, linkId: outcome.linkId, outcome: outcome.kind },
 				'sign-in callback'
 			);
-			const page = describeCallbackOutcome(outcome.kind, outcome.tenantName, deps.twakeChatUrl);
+			const page =
+				outcome.kind === 'other account'
+					? describeOtherAccount(outcome.accountEmail)
+					: describeCallbackOutcome(outcome.kind, outcome.tenantName, deps.twakeChatUrl);
 			return await sendPage(reply, page);
 		} catch (error: unknown) {
 			reportError(deps.logger, error, { requestId: request.id }, 'sign-in callback failed');
@@ -189,12 +193,17 @@ async function startSignIn(deps: SignInRoutesDeps, token: string): Promise<Start
 	};
 }
 
-interface CallbackOutcome {
-	readonly kind: CallbackOutcomeKind;
+interface CallbackIds {
 	readonly tenantId: string | null;
 	readonly tenantName: string | null;
 	readonly linkId: string | null;
 }
+
+// The sign-in refused for another address carries the account that signed in: only its page names
+// it, a log holds ids.
+type CallbackOutcome =
+	| (CallbackIds & { readonly kind: Exclude<CallbackOutcomeKind, 'other account'> })
+	| (CallbackIds & { readonly kind: 'other account'; readonly accountEmail: string });
 
 // Takes the visit's state, once, then links the account that signed in if it is the one the
 // allowlist expects in the URL's tenant. Any other account's tokens are dropped.
@@ -235,7 +244,13 @@ async function completeSignIn(
 	const { account, refreshToken } = connected.value;
 	if (account.tenantId !== tenant.id) return makeOutcome('other tenant', tenant);
 	if (account.email.toLowerCase() !== user.email.toLowerCase()) {
-		return makeOutcome('other account', tenant);
+		return {
+			kind: 'other account',
+			tenantId: tenant.id,
+			tenantName: tenant.name,
+			linkId: null,
+			accountEmail: account.email
+		};
 	}
 	const kind: LinkKind = account.type === 'Guest' ? 'guest' : 'licensed';
 	const sealed = sealRefreshToken(
@@ -304,7 +319,10 @@ async function relinkBrokenLink(tx: DatabaseTransaction, values: NewLink): Promi
 	return link.id;
 }
 
-function makeOutcome(kind: CallbackOutcomeKind, tenant: Tenant | null = null): CallbackOutcome {
+function makeOutcome(
+	kind: Exclude<CallbackOutcomeKind, 'other account'>,
+	tenant: Tenant | null = null
+): CallbackOutcome {
 	return { kind, tenantId: tenant?.id ?? null, tenantName: tenant?.name ?? null, linkId: null };
 }
 

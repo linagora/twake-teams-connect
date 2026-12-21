@@ -321,7 +321,7 @@
 			"editTitleUnnamed": "Change the entry",
 			"back": "Back to the search",
 			"address": "Address of this person's Teams accounts",
-			"addressHint": "Their Twake address, unless their guest account has another one.",
+			"addressHint": "The address the partner tenant invited their guest account at: their Twake address, unless the invitation went to another one.",
 			"problemAddress": "Enter an email address.",
 			"tenants": "Tenants where this person has a Teams account",
 			"tenantsHint": "Untick the tenants where they have none.",
