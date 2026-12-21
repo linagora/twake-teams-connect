@@ -71,9 +71,10 @@ export default ts.config(
 		}
 	},
 	{
-		// Every file of the console's API: none makes a change that has no author, and none imports
-		// what the rule cannot read at the top of the file.
-		files: ['src/platform/console/**/*.ts'],
+		// Every file of the platform's API for people, the console's and each other application's:
+		// none makes a change that has no author, and none imports what the rule cannot read at the
+		// top of the file.
+		files: ['src/platform/console/**/*.ts', 'src/platform/applications/**/*.ts'],
 		rules: {
 			'@typescript-eslint/no-restricted-imports': ['error', { patterns: UNAUTHORED_CHANGES }],
 			'no-restricted-syntax': [
@@ -88,12 +89,12 @@ export default ts.config(
 		}
 	},
 	{
-		// A route of the console's API reaches the platform through `context.platform` alone: its reads
-		// change nothing, and each of its changes takes the request, makes the change as the person who
-		// sent it and records it in the trace with them as its author. A route that imported the
-		// platform's own modules could make a change that has none (console/README.md). A module that
-		// climbs out of the console's folder is any whose path holds a `..`. Types are free.
-		files: ['src/platform/console/**/*-routes.ts'],
+		// A route of the platform's API for people reaches the platform through `context.platform`
+		// alone: its reads change nothing, and each of its changes takes the request, makes the change
+		// as the person who sent it and records it in the trace with them as its author. A route that
+		// imported the platform's own modules could make a change that has none (console/README.md). A
+		// module that climbs out of its folder is any whose path holds a `..`. Types are free.
+		files: ['src/platform/console/**/*-routes.ts', 'src/platform/applications/**/*-routes.ts'],
 		rules: {
 			'@typescript-eslint/no-restricted-imports': [
 				'error',
@@ -103,8 +104,10 @@ export default ts.config(
 						{
 							// Any such module but the two that tell an error: the one that words it for a log, and
 							// the directory's client, whose error class a route tells a failed read by. The client
-							// reads the directory and changes nothing of the platform.
-							regex: String.raw`^(?!\.\./\.\./infra/errors\.js$|\.\./directory/ldap-rest\.js$)(?:.*/)?\.\.(?:/|$)`,
+							// reads the directory and changes nothing of the platform. The two that an application's
+							// route reads the request with, in the console's folder, are no more a door to the
+							// platform's own modules than the console's own are.
+							regex: String.raw`^(?!\.\./\.\./infra/errors\.js$|\.\./directory/ldap-rest\.js$|\.\./console/(?:organization-scope|caller)\.js$)(?:.*/)?\.\.(?:/|$)`,
 							allowTypeImports: true,
 							message:
 								'A route reaches the platform through context.platform: add a read to ConsoleReads or a change to ConsoleChanges (console/README.md).'
