@@ -3,11 +3,16 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
 
+import {
+	makeConsentRedirectUri,
+	makeSignInRedirectUri
+} from '../../src/platform/connections/microsoft.js';
 import { startFakeHomeserver } from '../harness/fake-homeserver.js';
 import {
 	startFakeLdapRest,
 	type FakeOrganization as FakeDirectoryOrganization
 } from '../harness/fake-ldap-rest.js';
+import { startFakeMicrosoft } from '../harness/fake-microsoft.js';
 import { startFakeSso, type FakePerson } from '../harness/fake-sso.js';
 import { startFakeWorkplace, type FakeOrganization } from '../harness/fake-workplace.js';
 import { CHART_VERSION } from '../harness/platform-bridge.js';
@@ -179,12 +184,17 @@ const TWAKE_CHAT_URL_PATTERN = 'https://chat-{organization}.example.org';
 const ldapRest = await startFakeLdapRest({ listenHost: LOOPBACK });
 ldapRest.setDirectory([...DIRECTORY, ALLOWLIST_DIRECTORY]);
 ldapRest.failForAddress(DIRECTORY_UNREACHABLE.email);
+// Microsoft, as a tenant admin meets it when a connection URL sends them to its pages: the Teams
+// simulator plays the admin consent, the sign-in and Graph's organization, and a journey adds the
+// tenants and administrators it needs through its control surface.
+const microsoft = await startFakeMicrosoft();
 const platform = await startPlatform(postgres.adminUrl, workplace, {
 	...(IMAGE === undefined ? {} : { image: IMAGE }),
 	settings: {
 		HTTP_HOST: LOOPBACK,
 		ORGANIZATIONS_HOMESERVER_URL_PATTERN: HOMESERVER_URL_PATTERN,
-		ORGANIZATIONS_TWAKE_CHAT_URL_PATTERN: TWAKE_CHAT_URL_PATTERN
+		ORGANIZATIONS_TWAKE_CHAT_URL_PATTERN: TWAKE_CHAT_URL_PATTERN,
+		...microsoft.platformSettings
 	},
 	console: {
 		sso,
@@ -193,6 +203,9 @@ const platform = await startPlatform(postgres.adminUrl, workplace, {
 		...(IMAGE === undefined ? { directory: CONSOLE_DIR } : {})
 	}
 });
+// The app registration lists the platform's two redirect URIs of a connection, as its script adds.
+await microsoft.control.registerRedirectUri(makeConsentRedirectUri(platform.publicUrl));
+await microsoft.control.registerRedirectUri(makeSignInRedirectUri(platform.publicUrl));
 
 // A bridge is created without tenants, as the console creates them, so that it waits for its home
 // tenant: Acme Industries', which takes a partner tenant, and one the directory knows nothing of.
@@ -250,6 +263,8 @@ for (const [person, role] of [
 const control = await startControl({
 	organizations,
 	platform,
+	sso,
+	directory: ldapRest,
 	homeserverUrl: homeserver.url,
 	chartVersion: CHART_VERSION,
 	listenHost: LOOPBACK
@@ -263,6 +278,10 @@ await writeFile(
 		platformUrl: platform.publicUrl,
 		ssoUrl: sso.issuer,
 		controlUrl: control.url,
+		// Where a journey adds the Microsoft tenants and administrators a connection needs.
+		microsoftUrl: microsoft.authorityUrl,
+		// The LINAGORA app's id, which a partner tenant's script takes as its `-AppId`.
+		microsoftAppId: microsoft.clientId,
 		persons: {
 			platformAdmin: PLATFORM_ADMIN,
 			organizationAdmin: ORGANIZATION_ADMIN,
@@ -305,6 +324,7 @@ async function stop(): Promise<void> {
 	await control.close();
 	const failures = await platform.stop();
 	await ldapRest.close();
+	await microsoft.close();
 	await workplace.close();
 	await homeserver.close();
 	await sso.close();

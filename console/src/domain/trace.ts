@@ -49,6 +49,8 @@ export const TRACE_ACTIONS = [
 	'bridge.delete',
 	'tenants.set',
 	'allowlist.set',
+	'connection.ask',
+	'connection.revoke',
 	'connection.use'
 ] as const;
 export type TraceAction = (typeof TRACE_ACTIONS)[number];

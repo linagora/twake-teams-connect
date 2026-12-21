@@ -81,6 +81,11 @@ export interface Stack {
 	readonly ssoUrl: string;
 	// Where a journey makes the organizations it needs (helpers/seed.ts).
 	readonly controlUrl: string;
+	// Microsoft's, which the Teams simulator plays: where a journey adds the tenants and the
+	// administrators that a tenant admin connects with (helpers/microsoft.ts).
+	readonly microsoftUrl: string;
+	// The LINAGORA app's id, which the console gives a partner tenant's script as its `-AppId`.
+	readonly microsoftAppId: string;
 	// What the platform proposes for an organization's bridge, and an address where no homeserver answers.
 	readonly organizations: {
 		readonly homeserverUrlPattern: string;
@@ -213,6 +218,8 @@ function isStack(value: unknown): value is Stack {
 		typeof stack['platformUrl'] === 'string' &&
 		typeof stack['ssoUrl'] === 'string' &&
 		typeof stack['controlUrl'] === 'string' &&
+		typeof stack['microsoftUrl'] === 'string' &&
+		typeof stack['microsoftAppId'] === 'string' &&
 		typeof organizations?.['homeserverUrlPattern'] === 'string' &&
 		typeof organizations['twakeChatUrlPattern'] === 'string' &&
 		typeof organizations['unreachableHomeserverUrl'] === 'string' &&

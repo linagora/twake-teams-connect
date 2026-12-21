@@ -16,13 +16,14 @@ import { makeAuthor } from './author.js';
 import { readDeployments } from './deployments.js';
 import { getPerson } from './context.js';
 import { toConsoleBridge, type ConsoleBridge } from './organizations.js';
+import { makeTenantChanges, type TenantChanges } from './tenant-changes.js';
 
 // What a console route changes in the platform: each change takes the request of the person who
 // asked for it, makes the change as that person and records it in the trace with them as its author,
 // whatever its outcome (docs/decisions.md, 2026-12-20, #290). A route is given these and not the
 // platform's own changes, whose author is a parameter that a route could get wrong
 // (console/README.md).
-export interface ConsoleChanges extends AllowlistChanges {
+export interface ConsoleChanges extends AllowlistChanges, TenantChanges {
 	// Creates the bridge of an organization the control plane deploys, without tenants, so that it
 	// waits for its home tenant. A creation asked again for a bridge that did not end resumes it with
 	// the tenants it holds, which the console has no way to give. `values` is the request's body as
@@ -79,6 +80,7 @@ export function makeConsoleChanges(deps: ConsoleChangesDeps): ConsoleChanges {
 
 	return {
 		...makeAllowlistChanges(bridges),
+		...makeTenantChanges(deps),
 		createBridge: async (request, organization, values) => {
 			const author = makeAuthor(getPerson(request));
 			const id = organizationId.safeParse(organization);

@@ -41,6 +41,88 @@ export interface Texts {
 	readonly organizationForbiddenTitle: string;
 	readonly organizationForbiddenWindowTitle: string;
 	readonly trace: TraceTexts;
+	readonly tenants: TenantsTexts;
+}
+
+// The Tenants section's words.
+export interface TenantsTexts {
+	readonly navigation: string;
+	readonly title: string;
+	readonly windowTitle: (name: string) => string;
+	readonly status: {
+		readonly waiting: string;
+		readonly starting: string;
+		readonly startFailed: string;
+		readonly running: string;
+		readonly creationFailed: string;
+		readonly waitingDescription: string;
+		readonly runningDescription: string;
+		// The step a failed start stopped at is given in words, as the other sections word it.
+		readonly startFailedDescription: (step: string) => string;
+	};
+	readonly step: { readonly registrations: string };
+	readonly connected: {
+		readonly home: string;
+		readonly partner: string;
+		readonly noHome: string;
+		readonly noPartners: string;
+		// The two email domains of a tenant, listed as the language lists two.
+		readonly domains: (first: string, second: string) => string;
+		readonly correct: string;
+		readonly disconnect: string;
+	};
+	readonly todo: {
+		readonly summary: string;
+		readonly requireAssignment: string;
+		readonly invite: string;
+		readonly script: (appId: string) => string;
+	};
+	readonly connect: {
+		readonly askHome: string;
+		readonly askPartner: string;
+		readonly homeConnected: string;
+		readonly givenTitleHome: string;
+		readonly givenTitlePartner: string;
+		readonly copied: string;
+		// What the sentence says of a URL's expiry, around the time that the console writes.
+		readonly expires: RegExp;
+		readonly notRunning: string;
+	};
+	readonly pending: {
+		readonly empty: string;
+		readonly noAttempt: string;
+		readonly revoke: string;
+		readonly revoked: string;
+		readonly consentRefused: string;
+		readonly alreadyConnected: string;
+		readonly nameTaken: string;
+	};
+	readonly correct: {
+		readonly title: string;
+		readonly submit: string;
+		readonly cancel: string;
+		readonly problemEmpty: string;
+		readonly problemNone: string;
+		readonly problemNotADomain: string;
+		readonly problemTaken: string;
+		readonly unchanged: string;
+		readonly done: (name: string, progress: string) => string;
+	};
+	readonly disconnect: {
+		readonly titlePartner: string;
+		readonly titleHome: string;
+		readonly warningPartner: string;
+		readonly warningHome: string;
+		readonly confirm: string;
+		readonly cancel: string;
+		readonly donePartner: (name: string, progress: string) => string;
+		readonly doneHome: (name: string, progress: string) => string;
+	};
+	readonly progress: {
+		readonly starting: string;
+		readonly restarting: string;
+		readonly waiting: string;
+	};
 }
 
 // The Trace section's words.
@@ -182,6 +264,91 @@ export const TEXTS: Readonly<Record<Locale, Texts>> = {
 			failed: 'Failed',
 			failedAtHomeserver: 'Failed at: homeserver check',
 			bridgeAdded: 'Bridge: added'
+		},
+		tenants: {
+			navigation: 'Tenants',
+			title: 'Tenants',
+			windowTitle: (name) => `Tenants of ${name} - Twake Teams Connect`,
+			status: {
+				waiting: 'Waiting for its home tenant',
+				starting: 'Starting',
+				startFailed: 'Start failed',
+				running: 'Running',
+				creationFailed: 'Creation stopped',
+				waitingDescription:
+					"The bridge starts once the organization's home tenant is connected. Ask for its connection URL below, and send it to the tenant admin of your Microsoft 365 tenant.",
+				runningDescription:
+					'The bridge runs. The people on the allowlist can link their Teams accounts in the tenants below.',
+				startFailedDescription: (step) =>
+					`The home tenant is connected, but the bridge did not start: it stopped at: ${step}. Tell LINAGORA.`
+			},
+			step: { registrations: 'registration with the homeserver' },
+			connected: {
+				home: 'Home tenant',
+				partner: 'Partner tenant',
+				noHome: 'No home tenant is connected yet.',
+				noPartners: 'No partner tenant is connected.',
+				domains: (first, second) => `Email domains: ${first} and ${second}`,
+				correct: 'Correct',
+				disconnect: 'Disconnect'
+			},
+			todo: {
+				summary: 'What is left to do in this tenant',
+				requireAssignment: 'Require assignment: in the Microsoft Entra admin center',
+				invite: 'Invite the guest accounts: under Users, New user, Invite external user',
+				script: (appId) =>
+					`For a partner tenant, one script does all of this in one command, the guest accounts included: setup-partner-tenant.ps1, which LINAGORA gives. Its -AppId is ${appId}.`
+			},
+			connect: {
+				askHome: 'Ask for a URL for the home tenant',
+				askPartner: 'Ask for a URL for a partner tenant',
+				homeConnected: "The organization's home tenant is connected: a bridge has one.",
+				givenTitleHome: 'Connection URL for the home tenant',
+				givenTitlePartner: 'Connection URL for a partner tenant',
+				copied: 'The URL is copied.',
+				expires: /^It is valid until .+ UTC and works once\.$/,
+				notRunning:
+					'A connection URL can be asked for once the bridge is made, and not while it is being deleted.'
+			},
+			pending: {
+				empty: 'No connection URL is waiting for a tenant admin.',
+				noAttempt: 'Not opened yet',
+				revoke: 'Revoke',
+				revoked: 'The connection URL was revoked: it works no more.',
+				consentRefused:
+					'The tenant admin did not give the consent. They open the URL again and consent with an administrator account of their tenant.',
+				alreadyConnected: 'This tenant is connected to the organization already: nothing changed.',
+				nameTaken:
+					"Another tenant of the organization has this tenant's name. Correct the name of the other one above, then the tenant admin opens the URL again."
+			},
+			correct: {
+				title: 'Correct the tenant',
+				submit: 'Save',
+				cancel: 'Cancel',
+				problemEmpty: 'Enter a name.',
+				problemNone: 'Enter at least one domain, such as contoso.com.',
+				problemNotADomain: 'Enter domains such as contoso.com, one on each line.',
+				problemTaken: 'Another tenant of the organization has this name.',
+				unchanged: 'Nothing changed: correct the name or the domains first.',
+				done: (name, progress) => `${name} was corrected. ${progress}`
+			},
+			disconnect: {
+				titlePartner: 'Disconnect the partner tenant?',
+				titleHome: 'Disconnect the home tenant?',
+				warningPartner: 'The tenant leaves the bridge. The links made in it end',
+				warningHome: 'Every link of the organization ends, whatever the tenant it is made in',
+				confirm: 'Disconnect',
+				cancel: 'Cancel',
+				donePartner: (name, progress) =>
+					`${name} was disconnected. The links made in it end, and the bridge bot tells the people concerned. ${progress}`,
+				doneHome: (name, progress) =>
+					`${name} was disconnected. Every link ends, and the bridge bot tells the people concerned. ${progress}`
+			},
+			progress: {
+				starting: 'The bridge starts with the tenants, which takes a few minutes.',
+				restarting: 'The bridge restarts with the change, which takes a few seconds.',
+				waiting: 'The bridge now waits for its home tenant.'
+			}
 		}
 	},
 	fr: {
@@ -213,7 +380,7 @@ export const TEXTS: Readonly<Record<Locale, Texts>> = {
 			},
 			bridge: {
 				none: 'Pas de passerelle',
-				waiting: 'En attente de son tenant domicile',
+				waiting: 'En attente de son tenant d’accueil',
 				creating: 'En création',
 				failedAtRegistration: 'Échec à : enregistrement auprès du homeserver'
 			},
@@ -227,7 +394,7 @@ export const TEXTS: Readonly<Record<Locale, Texts>> = {
 			cancel: 'Annuler',
 			close: 'Fermer',
 			homeserverStep: 'Échec à : vérification du homeserver',
-			created: 'La passerelle est créée. Elle attend son tenant domicile.',
+			created: 'La passerelle est créée. Elle attend son tenant d’accueil.',
 			invalidAddress: 'Saisissez une adresse qui commence par http:// ou https://.'
 		},
 		organizationAdminRole: 'Administrateur de l’organisation',
@@ -236,9 +403,9 @@ export const TEXTS: Readonly<Record<Locale, Texts>> = {
 		organizationWindowTitle: (name) => `Organisation ${name} - Twake Teams Connect`,
 		organizationDomain: (domain) => `Domaine : ${domain}`,
 		bridgeWaitingDescription:
-			'La passerelle démarre dès que le tenant domicile de l’organisation est connecté.',
+			'La passerelle démarre dès que le tenant d’accueil de l’organisation est connecté.',
 		bridgeNone: 'Cette organisation n’a pas encore de passerelle. LINAGORA la crée.',
-		tenantNoHome: 'Aucun tenant domicile n’est encore connecté.',
+		tenantNoHome: 'Aucun tenant d’accueil n’est encore connecté.',
 		tenantPartner: 'Tenant partenaire',
 		tenantDomains: (first, second) => `Domaines de messagerie : ${first} et ${second}`,
 		adminOwner: 'Propriétaire',
@@ -268,6 +435,94 @@ export const TEXTS: Readonly<Record<Locale, Texts>> = {
 			failed: 'Échec',
 			failedAtHomeserver: 'Échec à : vérification du homeserver',
 			bridgeAdded: 'Passerelle : ajout'
+		},
+		tenants: {
+			navigation: 'Tenants',
+			title: 'Tenants',
+			windowTitle: (name) => `Tenants de ${name} - Twake Teams Connect`,
+			status: {
+				waiting: 'En attente de son tenant d’accueil',
+				starting: 'Démarrage',
+				startFailed: 'Démarrage en échec',
+				running: 'En marche',
+				creationFailed: 'Création interrompue',
+				waitingDescription:
+					'La passerelle démarre dès que le tenant d’accueil de l’organisation est connecté. Demandez ci-dessous l’URL de connexion de ce tenant, et envoyez-la à l’administrateur de votre tenant Microsoft 365.',
+				runningDescription:
+					'La passerelle fonctionne. Les personnes de la liste d’autorisation peuvent lier leurs comptes Teams dans les tenants ci-dessous.',
+				startFailedDescription: (step) =>
+					`Le tenant d’accueil est connecté, mais la passerelle n’a pas démarré : elle s’est arrêtée à l’étape : ${step}. Prévenez LINAGORA.`
+			},
+			step: { registrations: 'enregistrement auprès du homeserver' },
+			connected: {
+				home: 'Tenant d’accueil',
+				partner: 'Tenant partenaire',
+				noHome: 'Aucun tenant d’accueil n’est encore connecté.',
+				noPartners: 'Aucun tenant partenaire n’est connecté.',
+				domains: (first, second) => `Domaines de messagerie : ${first} et ${second}`,
+				correct: 'Corriger',
+				disconnect: 'Déconnecter'
+			},
+			todo: {
+				summary: 'Ce qu’il reste à faire dans ce tenant',
+				requireAssignment: 'Exiger l’attribution : dans le centre d’administration Microsoft Entra',
+				invite: 'Inviter les comptes invités : sous Utilisateurs (Users)',
+				script: (appId) =>
+					`Pour un tenant partenaire, un script fait tout cela en une commande, comptes invités compris : setup-partner-tenant.ps1, que LINAGORA fournit. Son paramètre -AppId est ${appId}.`
+			},
+			connect: {
+				askHome: 'Demander une URL pour le tenant d’accueil',
+				askPartner: 'Demander une URL pour un tenant partenaire',
+				homeConnected:
+					'Le tenant d’accueil de l’organisation est connecté : une passerelle n’en a qu’un.',
+				givenTitleHome: 'URL de connexion du tenant d’accueil',
+				givenTitlePartner: 'URL de connexion d’un tenant partenaire',
+				copied: 'L’URL est copiée.',
+				expires: /^Elle est valable jusqu’au .+ UTC et ne sert qu’une fois\.$/,
+				notRunning:
+					'On peut demander une URL de connexion une fois la passerelle créée, et pas pendant sa suppression.'
+			},
+			pending: {
+				empty: 'Aucune URL de connexion n’attend un administrateur du tenant.',
+				noAttempt: 'Pas encore ouverte',
+				revoke: 'Révoquer',
+				revoked: 'L’URL de connexion est révoquée : elle ne sert plus.',
+				consentRefused:
+					'L’administrateur du tenant n’a pas donné son consentement. Il rouvre l’URL et consent avec un compte administrateur de son tenant.',
+				alreadyConnected: 'Ce tenant est déjà connecté à l’organisation : rien n’a changé.',
+				nameTaken:
+					'Un autre tenant de l’organisation porte le nom de ce tenant. Corrigez le nom de l’autre ci-dessus, puis l’administrateur du tenant rouvre l’URL.'
+			},
+			correct: {
+				title: 'Corriger le tenant',
+				submit: 'Enregistrer',
+				cancel: 'Annuler',
+				problemEmpty: 'Saisissez un nom.',
+				problemNone: 'Saisissez au moins un domaine, comme contoso.com.',
+				problemNotADomain: 'Saisissez des domaines comme contoso.com, un par ligne.',
+				problemTaken: 'Un autre tenant de l’organisation porte ce nom.',
+				unchanged: 'Rien n’a changé : corrigez d’abord le nom ou les domaines.',
+				done: (name, progress) => `${name} est corrigé. ${progress}`
+			},
+			disconnect: {
+				titlePartner: 'Déconnecter le tenant partenaire ?',
+				titleHome: 'Déconnecter le tenant d’accueil ?',
+				warningPartner:
+					'Le tenant quitte la passerelle. Les liaisons faites dans ce tenant prennent fin',
+				warningHome:
+					'Toutes les liaisons de l’organisation prennent fin, quel que soit le tenant où elles sont faites',
+				confirm: 'Déconnecter',
+				cancel: 'Annuler',
+				donePartner: (name, progress) =>
+					`${name} est déconnecté. Les liaisons faites dans ce tenant prennent fin, et le bot de la passerelle prévient les personnes concernées. ${progress}`,
+				doneHome: (name, progress) =>
+					`${name} est déconnecté. Toutes les liaisons prennent fin, et le bot de la passerelle prévient les personnes concernées. ${progress}`
+			},
+			progress: {
+				starting: 'La passerelle démarre avec les tenants, ce qui prend quelques minutes.',
+				restarting: 'La passerelle redémarre avec la modification, ce qui prend quelques secondes.',
+				waiting: 'La passerelle attend maintenant son tenant d’accueil.'
+			}
 		}
 	}
 };

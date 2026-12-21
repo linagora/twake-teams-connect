@@ -1,11 +1,11 @@
 import { tenantId as tenantIdSchema, type Tenant } from '../../config.js';
 import { hashToken, makeRandomToken } from '../../infra/crypto.js';
-import { reportError, summarizeError, type LogIds } from '../../infra/errors.js';
 import { reportBridgeCredentialsRejected } from '../../modules/link/bridge-credentials.js';
 import { makeCodeChallenge, type AdapterFailure } from '../../product/port.js';
 import type { BridgeRunnerDeps } from '../bridges/creation.js';
 import { findBridge, type BridgeRow } from '../bridges/store.js';
 import type { ChangeResult } from '../bridges/tenants-and-allowlist.js';
+import { runUntilSaved, type EndLogWords, type UntilSaved } from '../bridges/until-saved.js';
 import type { ConnectionFailure } from '../schema.js';
 import { changeTenantsOrAllowlistAs } from '../trace/changes.js';
 import { readAuthor } from '../trace/store.js';
@@ -183,24 +183,13 @@ export async function receiveSignIn(
 	return connectTenant(deps, opened, tenant);
 }
 
-// What a change comes to once it ended: its result, or the failure nobody expected that ended it.
-type ChangeEnd =
-	| { readonly kind: 'ended'; readonly result: ChangeResult }
-	| { readonly kind: 'threw'; readonly error: unknown };
-
-async function settleChange(change: Promise<ChangeResult>): Promise<ChangeEnd> {
-	try {
-		return { kind: 'ended', result: await change };
-	} catch (error: unknown) {
-		return { kind: 'threw', error };
-	}
-}
-
-async function awaitSaved(
-	saved: Promise<BridgeRow>
-): Promise<{ readonly kind: 'saved'; readonly bridge: BridgeRow }> {
-	return { kind: 'saved', bridge: await saved };
-}
+// What the log says of a connection's change once it ended after the answer.
+const END_LOG_WORDS: EndLogWords = {
+	made: 'connection tenant connected',
+	notReady: 'connection tenant saved, bridge not ready',
+	failed: 'connection change failed after the answer',
+	notReported: 'connection change end not reported'
+};
 
 // Joins the tenant to the bridge's tenants, once the connection is claimed: only one request
 // connects a tenant through a URL. It answers once the tenant is saved: the registration and the
@@ -226,33 +215,31 @@ async function connectTenant(
 		const spent = (latest === null ? null : findSpentReason(latest)) ?? 'used';
 		return fail(deps, 'sign-in', spent, opened, tenant.id);
 	}
-	const saved = Promise.withResolvers<BridgeRow>();
-	const end = settleChange(
-		changeTenantsOrAllowlistAs(
-			deps,
-			// Whoever gave the URL answers for the tenant that connects through it: a tenant admin has no
-			// account to be named by.
-			readAuthor(connection),
-			bridge.id,
-			{ kind: 'connection', connectionId: connection.id, role: connection.role, tenant },
-			{ onSaved: saved.resolve }
-		)
-	);
-	const first = await Promise.race([awaitSaved(saved.promise), end]);
+	let first: UntilSaved;
+	try {
+		first = await runUntilSaved(
+			deps.logger,
+			ids,
+			(listener) =>
+				changeTenantsOrAllowlistAs(
+					deps,
+					// Whoever gave the URL answers for the tenant that connects through it: a tenant admin has
+					// no account to be named by.
+					readAuthor(connection),
+					bridge.id,
+					{ kind: 'connection', connectionId: connection.id, role: connection.role, tenant },
+					listener
+				),
+			END_LOG_WORDS
+		);
+	} catch (error: unknown) {
+		await releaseUnlessSaved(deps, connection, tenant);
+		throw error;
+	}
 	if (first.kind === 'saved') {
 		const progress = describeBridgeProgress(first.bridge);
 		deps.logger.info({ ...ids, progress }, 'connection tenant saved');
-		reportEnd(deps, end, ids).catch((error: unknown) => {
-			deps.logger.error(
-				{ ...ids, error: summarizeError(error) },
-				'connection change end not reported'
-			);
-		});
 		return { kind: 'connected', connection, bridge: first.bridge, tenant, progress };
-	}
-	if (first.kind === 'threw') {
-		await releaseUnlessSaved(deps, connection, tenant);
-		throw first.error;
 	}
 	// The change ended before it saved the tenant: the bridge refused it, or is gone, or could not be
 	// made ready to restart, and nothing of its tenants changed, even where another request has joined
@@ -265,26 +252,6 @@ async function connectTenant(
 	const failure = describeUnsaved(result, latest, connection, tenant);
 	await keepFailure(deps, connection, failure);
 	return makeFailed(failure);
-}
-
-// What a change that goes on after the answer comes to, which nobody waits for: it is logged, and a
-// failure nobody expected is reported. It never rejects.
-async function reportEnd(
-	deps: ConnectionDeps,
-	end: Promise<ChangeEnd>,
-	ids: LogIds
-): Promise<void> {
-	const ended = await end;
-	if (ended.kind === 'threw') {
-		reportError(deps.logger, ended.error, ids, 'connection change failed after the answer');
-	} else if (ended.result.kind === 'changed') {
-		deps.logger.info(ids, 'connection tenant connected');
-	} else {
-		deps.logger.warn(
-			{ ...ids, change: ended.result.kind },
-			'connection tenant saved, bridge not ready'
-		);
-	}
 }
 
 // Why the change joined the tenant to nothing: the bridge is gone, or another request joined the

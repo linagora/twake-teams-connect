@@ -28,13 +28,16 @@ const CONNECTION_ASK: TraceAction = 'connection.ask';
 const CONNECTION_REVOCATION: TraceAction = 'connection.revoke';
 
 // A change of a bridge's tenants or allowlist is named by its kind: a tenant that joins the bridge
-// through a connection URL is the use of that URL, and an entry that is set or taken away is a
-// change of the allowlist, whose targets tell which.
+// through a connection URL is the use of that URL, an entry that is set or taken away is a change
+// of the allowlist, and a tenant corrected or disconnected is a change of the tenants, whose targets
+// tell which.
 const CHANGE_ACTIONS = {
 	tenants: 'tenants.set',
 	allowlist: 'allowlist.set',
 	connection: 'connection.use',
-	entry: 'allowlist.set'
+	entry: 'allowlist.set',
+	correction: 'tenants.set',
+	disconnection: 'tenants.set'
 } as const satisfies Record<TenantsOrAllowlist['kind'], TraceAction>;
 
 export function createBridgeAs(
@@ -136,10 +139,16 @@ export function changeTenantsOrAllowlistAs(
 		action,
 		run: () => changeTenantsOrAllowlist(deps, bridgeId, change, listener),
 		describe: async (result) =>
-			withConnectionTarget(await describeChange(deps, action, bridgeId, result), change),
+			withNamedTenant(
+				withConnectionTarget(await describeChange(deps, action, bridgeId, result), change),
+				change
+			),
 		describeCrash: async () =>
-			withTouchedConnection(
-				describeUntouched(action, bridgeId, await findOrganizationId(deps, bridgeId), 'failed'),
+			withNamedTenant(
+				withTouchedConnection(
+					describeUntouched(action, bridgeId, await findOrganizationId(deps, bridgeId), 'failed'),
+					change
+				),
 				change
 			)
 	});
@@ -223,6 +232,22 @@ function withConnectionTarget(record: NewTraceRecord, change: TenantsOrAllowlist
 			{ kind: 'connection', id: change.connectionId, change: isSaved ? 'removed' : null }
 		]
 	};
+}
+
+// A correction and a disconnection name the tenant they are about, which the record shows as touched
+// when the change made it so, and as named when it did not, as for a refusal or a tenant the bridge
+// does not hold: the trace holds the id the request gave, which the console checked to be one.
+function withNamedTenant(record: NewTraceRecord, change: TenantsOrAllowlist): NewTraceRecord {
+	if (change.kind !== 'correction' && change.kind !== 'disconnection') return record;
+	const isNamed = record.targets.some(
+		({ kind, id }) => kind === 'tenant' && id === change.tenantId
+	);
+	return isNamed
+		? record
+		: {
+				...record,
+				targets: [...record.targets, { kind: 'tenant', id: change.tenantId, change: null }]
+			};
 }
 
 // A use that threw may have saved its tenant and consumed its URL, or not: the record names both as

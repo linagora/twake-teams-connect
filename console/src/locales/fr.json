@@ -65,7 +65,7 @@
 					"description": "La plateforme crée la passerelle."
 				},
 				"waiting": {
-					"description": "La passerelle démarre dès que le tenant domicile de l’organisation est connecté."
+					"description": "La passerelle démarre dès que le tenant d’accueil de l’organisation est connecté."
 				},
 				"running": {
 					"description": "La passerelle fonctionne : les personnes de la liste d’autorisation peuvent lier leurs comptes Teams."
@@ -80,11 +80,11 @@
 		},
 		"tenants": {
 			"title": "Tenants Microsoft",
-			"description": "Le tenant domicile est celui de l’organisation. Les tenants partenaires sont ceux de ses partenaires.",
-			"home": "Tenant domicile",
+			"description": "Le tenant d’accueil est celui de l’organisation. Les tenants partenaires sont ceux de ses partenaires.",
+			"home": "Tenant d’accueil",
 			"partner": "Tenant partenaire",
 			"domains": "Domaines de messagerie :",
-			"noHome": "Aucun tenant domicile n’est encore connecté.",
+			"noHome": "Aucun tenant d’accueil n’est encore connecté.",
 			"noHomeHint": "La passerelle démarre dès qu’il l’est.",
 			"noPartners": "Aucun tenant partenaire n’est connecté."
 		},
@@ -150,7 +150,7 @@
 		"bridge": {
 			"none": "Pas de passerelle",
 			"creating": "En création",
-			"waiting": "En attente de son tenant domicile",
+			"waiting": "En attente de son tenant d’accueil",
 			"running": "En marche",
 			"failing": "En panne",
 			"deleting": "En suppression",
@@ -164,7 +164,7 @@
 			"buttonAgainFor": "Reprendre la création de la passerelle de %{domain}",
 			"title": "Créer la passerelle",
 			"titleAgain": "Reprendre la création de la passerelle",
-			"intro": "La plateforme vérifie que le homeserver répond, puis crée la base de données de la passerelle. La passerelle attend ensuite son tenant domicile, que l’administrateur de l’organisation connecte, et ne s’enregistre pas auprès du homeserver avant de l’avoir.",
+			"intro": "La plateforme vérifie que le homeserver répond, puis crée la base de données de la passerelle. La passerelle attend ensuite son tenant d’accueil, que l’administrateur de l’organisation connecte, et ne s’enregistre pas auprès du homeserver avant de l’avoir.",
 			"serverName": "Nom du serveur",
 			"serverNameHint": "Le nom dans les identifiants Matrix de l’organisation. Proposé : le domaine du déploiement.",
 			"homeserverUrl": "Adresse du homeserver",
@@ -177,7 +177,7 @@
 			"cancel": "Annuler",
 			"close": "Fermer",
 			"progress": "Vérification du homeserver et création de la passerelle…",
-			"done": "La passerelle est créée. Elle attend son tenant domicile.",
+			"done": "La passerelle est créée. Elle attend son tenant d’accueil.",
 			"doneRunning": "La passerelle est créée et fonctionne.",
 			"exists": "Cette organisation a déjà sa passerelle.",
 			"notFound": "Le control plane du chat ne déploie plus cette organisation.",
@@ -228,6 +228,8 @@
 			"bridgeDelete": "Suppression de passerelle",
 			"tenantsSet": "Modification des tenants",
 			"allowlistSet": "Modification de la liste d’autorisation",
+			"connectionAsk": "Demande d’une URL de connexion",
+			"connectionRevoke": "Révocation d’une URL de connexion",
 			"connectionUse": "Utilisation d’une URL de connexion"
 		},
 		"target": {
@@ -364,6 +366,192 @@
 			"stepSaved": "La modification est enregistrée, mais la passerelle n’a pas redémarré avec elle. Elle redémarre d’elle-même ; sinon, prévenez LINAGORA.",
 			"stepNotSaved": "La modification n’est pas enregistrée : la passerelle n’a pas pu redémarrer, et continue avec la liste d’autorisation qu’elle avait. Réessayez dans un instant, et prévenez LINAGORA si cela échoue encore.",
 			"platform": "La plateforme ne répond pas. Actualisez la page pour voir si la modification a eu lieu, ou réessayez dans un instant."
+		}
+	},
+	"tenants": {
+		"navigation": "Tenants",
+		"page": "Tenants de %{name}",
+		"title": "Tenants",
+		"intro": "Les tenants Microsoft 365 que tient la passerelle de l’organisation : son tenant d’accueil, où ses collaborateurs ont leurs comptes Teams sous licence, et les tenants partenaires des partenaires avec lesquels ils discutent. Connectez un tenant en donnant une URL de connexion à l’administrateur du tenant.",
+		"refresh": "Actualiser",
+		"platform": "La plateforme ne répond pas. Réessayez dans un instant.",
+		"platformChange": "La plateforme n’a pas répondu à temps. La modification peut encore être en cours : cette page la relit dans un instant.",
+		"feedbackLabel": "Ce qu’a fait la dernière modification",
+		"status": {
+			"label": "Passerelle",
+			"none": {
+				"label": "Pas de passerelle",
+				"description": "Cette organisation n’a pas encore de passerelle. LINAGORA la crée, et ses tenants pourront être connectés ici dès qu’elle existera."
+			},
+			"creating": {
+				"label": "En création",
+				"description": "La plateforme crée la passerelle. Les tenants pourront être connectés une fois qu’elle sera créée."
+			},
+			"creationFailed": {
+				"label": "Création interrompue",
+				"description": "La création de la passerelle s’est arrêtée à l’étape : %{step}. Prévenez LINAGORA."
+			},
+			"waiting": {
+				"label": "En attente de son tenant d’accueil",
+				"description": "La passerelle démarre dès que le tenant d’accueil de l’organisation est connecté. Demandez ci-dessous l’URL de connexion de ce tenant, et envoyez-la à l’administrateur de votre tenant Microsoft 365."
+			},
+			"starting": {
+				"label": "Démarrage",
+				"description": "Le tenant d’accueil est connecté. La plateforme enregistre la passerelle auprès du homeserver de l’organisation et la démarre, ce qui prend quelques minutes : cette page suit son avancement."
+			},
+			"startFailed": {
+				"label": "Démarrage en échec",
+				"description": "Le tenant d’accueil est connecté, mais la passerelle n’a pas démarré : elle s’est arrêtée à l’étape : %{step}. Prévenez LINAGORA."
+			},
+			"running": {
+				"label": "En marche",
+				"description": "La passerelle fonctionne. Les personnes de la liste d’autorisation peuvent lier leurs comptes Teams dans les tenants ci-dessous."
+			},
+			"failing": {
+				"label": "En panne",
+				"description": "La passerelle s’arrête sans cesse. LINAGORA s’en occupe."
+			},
+			"deleting": {
+				"label": "En suppression",
+				"description": "La plateforme supprime la passerelle et met fin à ses liaisons."
+			},
+			"unknown": {
+				"label": "État : %{state}",
+				"description": "La passerelle est dans un état que cette console ne connaît pas."
+			}
+		},
+		"connected": {
+			"title": "Tenants connectés",
+			"description": "Les tenants dont l’administrateur du tenant a donné son consentement, avec le nom et les domaines de messagerie que Microsoft a donnés. Corrigez-les à la main là où ils sont faux.",
+			"locked": "Une correction ou une déconnexion attend que la passerelle ait démarré, ce qui prend quelques minutes : elles sont proposées de nouveau une fois la passerelle démarrée.",
+			"correct": "Corriger",
+			"correctFor": "Corriger %{name}",
+			"disconnect": "Déconnecter",
+			"disconnectFor": "Déconnecter %{name}"
+		},
+		"todo": {
+			"summary": "Ce qu’il reste à faire dans ce tenant",
+			"intro": "L’administrateur du tenant fait ces étapes dans son propre tenant Microsoft : rien ici n’y écrit. Tant que l’attribution n’est pas exigée, Microsoft laisse tous les comptes du tenant se connecter à l’application.",
+			"requireAssignment": "Exiger l’attribution : dans le centre d’administration Microsoft Entra, sous Applications d’entreprise (Enterprise applications), ouvrir Twake Teams Connect, puis Propriétés (Properties), mettre l’option « Assignment required? » (« Affectation requise ? ») sur Oui et enregistrer. Les utilisateurs et les autres applications doivent alors être attribués à l’application avant de pouvoir s’en servir.",
+			"assign": "Attribuer les comptes concernés, et eux seuls : sous Utilisateurs et groupes (Users and groups), Ajouter un utilisateur/groupe (Add user/group), choisir chaque compte, puis Attribuer (Assign).",
+			"invite": "Inviter les comptes invités : sous Utilisateurs (Users), Nouvel utilisateur (New user), Inviter un utilisateur externe (Invite external user), avec l’adresse e-mail que l’organisation donne pour chaque personne. Chaque personne reçoit une invitation par e-mail, qu’elle accepte.",
+			"team": "Ajouter les comptes invités à une équipe dans Microsoft Teams : un invité doit appartenir à au moins une équipe avant que Teams fonctionne pour lui, ce qui peut prendre jusqu’à 12 heures.",
+			"assignGuests": "Attribuer les comptes invités à l’application : sous Utilisateurs et groupes (Users and groups), Ajouter un utilisateur/groupe (Add user/group), choisir chaque compte invité, puis Attribuer (Assign).",
+			"script": "Pour un tenant partenaire, un script fait tout cela en une commande, comptes invités compris : setup-partner-tenant.ps1, que LINAGORA fournit. Son paramètre -AppId est %{appId}."
+		},
+		"connect": {
+			"title": "Connecter un tenant",
+			"description": "Demandez une URL de connexion et envoyez-la, par e-mail ou par message, à l’administrateur du tenant à connecter. Il donne son consentement à l’application LINAGORA sur la page de Microsoft et se connecte une fois : aucun compte Twake n’est nécessaire.",
+			"askHome": "Demander une URL pour le tenant d’accueil",
+			"askPartner": "Demander une URL pour un tenant partenaire",
+			"homeConnected": "Le tenant d’accueil de l’organisation est connecté : une passerelle n’en a qu’un.",
+			"unavailable": "On peut demander une URL de connexion une fois la passerelle créée, et pas pendant sa suppression.",
+			"progress": "Demande d’une URL de connexion à la plateforme…",
+			"givenTitleHome": "URL de connexion du tenant d’accueil",
+			"givenTitlePartner": "URL de connexion d’un tenant partenaire",
+			"urlLabel": "URL de connexion",
+			"copy": "Copier l’URL",
+			"copied": "L’URL est copiée.",
+			"copyFailed": "L’URL n’a pas pu être copiée : sélectionnez-la et copiez-la à la main.",
+			"expires": "Elle est valable jusqu’au %{date} et ne sert qu’une fois.",
+			"shownOnce": "Cette page ne l’affiche qu’une fois : la plateforme n’en garde aucune copie. Si vous la perdez, révoquez-la ci-dessous et demandez-en une autre.",
+			"hide": "Masquer l’URL",
+			"refused": {
+				"invalid": "La plateforme n’a pas pris la demande. Rechargez la page et réessayez.",
+				"notFound": "Cette organisation n’a pas encore de passerelle.",
+				"notRunning": "La passerelle est en cours de création ou de suppression : un tenant se connecte une fois qu’elle fonctionne ou qu’elle attend son tenant d’accueil.",
+				"homeTenantExists": "L’organisation a déjà un tenant d’accueil : une passerelle n’en a qu’un."
+			}
+		},
+		"pending": {
+			"title": "URL de connexion pas encore utilisées",
+			"description": "Chacune ne sert qu’une fois, jusqu’à son expiration. Une URL qu’un administrateur du tenant a utilisée n’est plus dans cette liste : son tenant est connecté.",
+			"tableLabel": "Les URL de connexion pas encore utilisées",
+			"statusLabel": "Ce qu’a fait la dernière révocation",
+			"empty": "Aucune URL de connexion n’attend un administrateur du tenant.",
+			"columns": {
+				"role": "Pour",
+				"asked": "Demandée",
+				"expires": "Expire",
+				"attempt": "Dernière tentative",
+				"action": "Action"
+			},
+			"noAttempt": "Pas encore ouverte",
+			"revoke": "Révoquer",
+			"revokeFor": "Révoquer l’URL de connexion (%{role}, demandée le %{date})",
+			"revoked": "L’URL de connexion est révoquée : elle ne sert plus.",
+			"refused": {
+				"notFound": "Cette URL de connexion n’existe plus : elle a pu être utilisée ou révoquée entre-temps.",
+				"used": "Un administrateur du tenant a utilisé cette URL de connexion entre-temps : son tenant est connecté.",
+				"expired": "Cette URL de connexion a expiré entre-temps.",
+				"revoked": "Cette URL de connexion était déjà révoquée."
+			},
+			"failure": {
+				"other": "La dernière tentative a échoué pour une raison que cette console ne sait pas encore dire.",
+				"unknown": "La plateforme ne connaît pas l’URL.",
+				"used": "L’URL a déjà servi.",
+				"expired": "L’URL a expiré.",
+				"revoked": "L’URL a été révoquée.",
+				"stepExpired": "Une étape de la connexion a expiré ou a déjà servi. L’administrateur du tenant rouvre l’URL de connexion pour recommencer.",
+				"bridgeUnavailable": "La passerelle ne pouvait pas recevoir de tenant à ce moment-là, comme pendant qu’elle démarre ou redémarre. L’administrateur du tenant rouvre l’URL dans quelques minutes.",
+				"homeTenantExists": "L’organisation a déjà un tenant d’accueil : cette URL ne peut pas en connecter un autre.",
+				"consentRefused": "L’administrateur du tenant n’a pas donné son consentement. Il rouvre l’URL et consent avec un compte administrateur de son tenant.",
+				"signInRefused": "La connexion de l’administrateur du tenant n’a pas abouti. L’administrateur du tenant rouvre l’URL pour recommencer.",
+				"otherTenant": "Le compte qui s’est connecté n’est pas du tenant qui a consenti. L’administrateur du tenant rouvre l’URL, avec le même compte administrateur.",
+				"unusableOrganization": "Microsoft n’a pas donné de nom ou de domaine que la passerelle puisse prendre pour ce tenant. Prévenez LINAGORA.",
+				"alreadyConnected": "Ce tenant est déjà connecté à l’organisation : rien n’a changé.",
+				"nameTaken": "Un autre tenant de l’organisation porte le nom de ce tenant. Corrigez le nom de l’autre ci-dessus, puis l’administrateur du tenant rouvre l’URL.",
+				"credentialsRejected": "Microsoft a refusé les identifiants de la plateforme elle-même : prévenez LINAGORA. L’administrateur du tenant rouvre l’URL une fois le problème réglé.",
+				"microsoftUnavailable": "Microsoft n’a pas répondu comme attendu, ou pas à temps. L’administrateur du tenant rouvre l’URL dans quelques minutes.",
+				"notConnected": "La passerelle n’a pas pu prendre le tenant. L’administrateur du tenant rouvre l’URL dans quelques minutes, ou prévenez LINAGORA."
+			}
+		},
+		"correct": {
+			"title": "Corriger le tenant",
+			"intro": "La plateforme a lu le nom et les domaines de messagerie chez Microsoft quand le tenant s’est connecté. Corrigez-les à la main là où ils sont faux : l’administrateur du tenant ne consent pas de nouveau. L’adresse d’un collègue Teams est comparée à ces domaines.",
+			"name": "Nom",
+			"nameHint": "Le nom que la liste d’autorisation donne au tenant. Deux tenants ne peuvent pas porter le même nom.",
+			"domains": "Domaines de messagerie",
+			"domainsHint": "Un domaine par ligne, comme contoso.com.",
+			"problem": {
+				"empty": "Saisissez un nom.",
+				"none": "Saisissez au moins un domaine, comme contoso.com.",
+				"notADomain": "Saisissez des domaines comme contoso.com, un par ligne.",
+				"taken": "Un autre tenant de l’organisation porte ce nom."
+			},
+			"submit": "Enregistrer",
+			"cancel": "Annuler",
+			"progress": "Enregistrement de la correction…",
+			"unchanged": "Rien n’a changé : corrigez d’abord le nom ou les domaines.",
+			"refused": {
+				"notFound": "Ce tenant n’est plus l’un des tenants de la passerelle.",
+				"notRunning": "La passerelle est en cours de création ou de suppression : ses tenants ne peuvent pas changer maintenant.",
+				"invalid": "La plateforme n’a pas pris les valeurs. Vérifiez-les et réessayez."
+			},
+			"failed": "La correction n’a pas été faite : la plateforme s’est arrêtée à l’étape : %{step}. Rien n’a changé.",
+			"done": "%{name} est corrigé. %{progress}"
+		},
+		"disconnect": {
+			"titlePartner": "Déconnecter le tenant partenaire ?",
+			"titleHome": "Déconnecter le tenant d’accueil ?",
+			"warningPartner": "Le tenant quitte la passerelle. Les liaisons faites dans ce tenant prennent fin : le bot de la passerelle prévient les personnes concernées, et elles ne discutent plus depuis Twake Chat avec les comptes Teams de ce tenant. Une entrée de la liste d’autorisation qui ne nomme que ce tenant est retirée. Pour le reconnecter, demandez une nouvelle URL de connexion.",
+			"warningHome": "Toutes les liaisons de l’organisation prennent fin, quel que soit le tenant où elles sont faites : le bot de la passerelle prévient les personnes concernées. La passerelle s’arrête et attend qu’un tenant d’accueil soit de nouveau connecté. Les tenants partenaires restent connectés. Pour repartir, demandez une nouvelle URL de connexion pour le tenant d’accueil.",
+			"confirm": "Déconnecter",
+			"cancel": "Annuler",
+			"progress": "Déconnexion du tenant…",
+			"progressHome": "Fin des liaisons, puis déconnexion du tenant : cela peut prendre une minute…",
+			"refused": {
+				"notFound": "Ce tenant n’est plus l’un des tenants de la passerelle.",
+				"notRunning": "La passerelle est en cours de création ou de suppression : ses tenants ne peuvent pas changer maintenant."
+			},
+			"failed": "Le tenant n’a pas été déconnecté : la plateforme s’est arrêtée à l’étape : %{step}. Rien n’a changé.",
+			"donePartner": "%{name} est déconnecté. Les liaisons faites dans ce tenant prennent fin, et le bot de la passerelle prévient les personnes concernées. %{progress}",
+			"doneHome": "%{name} est déconnecté. Toutes les liaisons prennent fin, et le bot de la passerelle prévient les personnes concernées. %{progress}"
+		},
+		"progress": {
+			"starting": "La passerelle démarre avec les tenants, ce qui prend quelques minutes.",
+			"restarting": "La passerelle redémarre avec la modification, ce qui prend quelques secondes.",
+			"waiting": "La passerelle attend maintenant son tenant d’accueil."
 		}
 	},
 	"noRole": {

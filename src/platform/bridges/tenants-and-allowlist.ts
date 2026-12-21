@@ -6,6 +6,7 @@ import {
 	computeAllowlistIssues,
 	findDeclaredTenant,
 	listTenants,
+	normalizeName,
 	tenantsSchema,
 	type HeldTenants,
 	type Tenant
@@ -46,8 +47,11 @@ export interface EntryRequest {
 
 // A change a platform admin asks for: the bridge's tenants, or its allowlist, in the bridge's
 // formats. Tenants without a home tenant make the bridge wait for one. A connection joins a tenant,
-// in its role, to the tenants as they are when the change runs, and an entry is set or taken away
-// in the allowlist as it is then (`null` takes it away).
+// in its role, to the tenants as they are when the change runs; a correction changes the name and
+// the email domains of one of them, and a disconnection takes one out, which the console asks for,
+// each reading the tenants under the bridge's lock as a connection does, so that none loses a
+// tenant that another change joined meanwhile. An entry is set or taken away in the allowlist as it
+// is then (`null` takes it away).
 export type TenantsOrAllowlist =
 	| { readonly kind: 'tenants'; readonly tenants: unknown }
 	| { readonly kind: 'allowlist'; readonly allowlist: unknown }
@@ -62,16 +66,27 @@ export type TenantsOrAllowlist =
 			readonly kind: 'entry';
 			readonly matrixUserId: string;
 			readonly entry: EntryRequest | null;
-	  };
+	  }
+	| {
+			readonly kind: 'correction';
+			readonly tenantId: string;
+			readonly name: string;
+			readonly emailDomains: readonly string[];
+	  }
+	| { readonly kind: 'disconnection'; readonly tenantId: string };
 
 type ConnectionChange = Extract<TenantsOrAllowlist, { readonly kind: 'connection' }>;
 type EntryChange = Extract<TenantsOrAllowlist, { readonly kind: 'entry' }>;
-type InvalidChange = Extract<ChangeResult, { readonly kind: 'invalid' }>;
-type NotFoundChange = Extract<ChangeResult, { readonly kind: 'not found' }>;
+type CorrectionChange = Extract<TenantsOrAllowlist, { readonly kind: 'correction' }>;
+type DisconnectionChange = Extract<TenantsOrAllowlist, { readonly kind: 'disconnection' }>;
 
-// A change of one of the bridge's settings, which a connection or an entry becomes once it has read
-// the settings.
-type SettingChange = Exclude<TenantsOrAllowlist, ConnectionChange | EntryChange>;
+// A change of one of the bridge's settings, which a connection, an entry, a correction and a
+// disconnection become once they have read the settings.
+type SettingChange = Extract<TenantsOrAllowlist, { readonly kind: 'tenants' | 'allowlist' }>;
+
+// What a change that reads the settings asks of them, or why it asks nothing: the bridge has no
+// such tenant or entry, or what it would make is not what the bridge takes.
+type ReadChange = SettingChange | Extract<ChangeResult, { readonly kind: 'invalid' | 'not found' }>;
 
 // A problem, and where it is in what the admin sent.
 export interface ChangeIssue {
@@ -139,7 +154,7 @@ export function changeTenantsOrAllowlist(
 		if (change.kind === 'entry' && bridge.state !== 'running') {
 			return { kind: 'not running', bridge };
 		}
-		const requested = readRequestedSetting(bridge, change);
+		const requested = readChange(bridge, change);
 		if (requested.kind === 'invalid' || requested.kind === 'not found') return requested;
 		const isWaiting = bridge.state === WAITING_FOR_HOME_TENANT;
 		const losesHomeTenant =
@@ -160,28 +175,28 @@ export function changeTenantsOrAllowlist(
 	});
 }
 
-function readRequestedSetting(
-	bridge: BridgeRow,
-	change: TenantsOrAllowlist
-): SettingChange | InvalidChange | NotFoundChange {
+// What a change asks of the bridge's settings, read in the bridge's turn: a change of the tenants or
+// of the allowlist asks what it says, and the others read the settings as they are.
+function readChange(bridge: BridgeRow, change: TenantsOrAllowlist): ReadChange {
 	switch (change.kind) {
+		case 'tenants':
+		case 'allowlist':
+			return change;
 		case 'connection':
 			return readConnection(bridge, change);
 		case 'entry':
 			return readEntry(bridge, change);
-		case 'tenants':
-		case 'allowlist':
-			return change;
+		case 'correction':
+			return readCorrection(bridge, change);
+		case 'disconnection':
+			return readDisconnection(bridge, change);
 	}
 }
 
 // What an entry asks of the allowlist, read in the bridge's turn: the allowlist as it is, with the
 // entry in its place when it is there and after the others when it is new, or without it. The
 // bridge's own checks of an allowlist then run on it, as for any change of the allowlist.
-function readEntry(
-	bridge: BridgeRow,
-	change: EntryChange
-): SettingChange | InvalidChange | NotFoundChange {
+function readEntry(bridge: BridgeRow, change: EntryChange): ReadChange {
 	const allowlist = allowlistSchema.parse(bridge.allowlist);
 	const { matrixUserId, entry } = change;
 	if (entry === null) {
@@ -221,10 +236,7 @@ function readEntry(
 
 // What a connection asks of the tenants, read in the bridge's turn: the tenants as they are, with
 // the tenant joined in its role, or the refusal of a home tenant to a bridge that has one.
-function readConnection(
-	bridge: BridgeRow,
-	change: ConnectionChange
-): SettingChange | InvalidChange {
+function readConnection(bridge: BridgeRow, change: ConnectionChange): ReadChange {
 	const connected = computeConnectedTenants(
 		normalizeTenants(bridge.tenants),
 		change.role,
@@ -237,6 +249,52 @@ function readConnection(
 		};
 	}
 	return { kind: 'tenants', tenants: connected.tenants };
+}
+
+// What a correction asks of the tenants: the tenants as they are, the name and the email domains of
+// the tenant changed. The bridge has no such tenant, or another tenant has the name, which the
+// bridge compares as people type it in commands.
+function readCorrection(bridge: BridgeRow, change: CorrectionChange): ReadChange {
+	const tenants = normalizeTenants(bridge.tenants);
+	const held = listTenants(tenants);
+	if (!held.some(({ id }) => id === change.tenantId)) return { kind: 'not found' };
+	const hasNamesake = held.some(
+		({ id, name }) => id !== change.tenantId && normalizeName(name) === normalizeName(change.name)
+	);
+	if (hasNamesake) {
+		return { kind: 'invalid', issues: [{ path: 'name', message: 'Another tenant has this name' }] };
+	}
+	const correct = (tenant: Tenant): Tenant =>
+		tenant.id === change.tenantId
+			? { ...tenant, name: change.name, emailDomains: change.emailDomains }
+			: tenant;
+	return {
+		kind: 'tenants',
+		tenants: {
+			...(tenants.home === undefined || tenants.home === null
+				? {}
+				: { home: correct(tenants.home) }),
+			partners: tenants.partners.map(correct)
+		}
+	};
+}
+
+// What a disconnection asks of the tenants: the tenants as they are, without the tenant. Without
+// its home tenant, a running bridge ends every link, stops and waits; the allowlist follows the
+// tenants as it does for any tenant that leaves them. The bridge has no such tenant.
+function readDisconnection(bridge: BridgeRow, change: DisconnectionChange): ReadChange {
+	const tenants = normalizeTenants(bridge.tenants);
+	if (!listTenants(tenants).some(({ id }) => id === change.tenantId)) return { kind: 'not found' };
+	const isHome = tenants.home?.id === change.tenantId;
+	return {
+		kind: 'tenants',
+		tenants: {
+			...(isHome || tenants.home === undefined || tenants.home === null
+				? {}
+				: { home: tenants.home }),
+			partners: tenants.partners.filter(({ id }) => id !== change.tenantId)
+		}
+	};
 }
 
 // Ends every link of a running bridge whose tenants lose their home tenant, as a deletion does, and

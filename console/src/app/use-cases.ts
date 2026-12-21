@@ -1,15 +1,20 @@
 import type { Analytics } from '@/application/analytics/ports';
 import type { AuthSession } from '@/application/ports/auth-session';
 import type { ConsoleApi } from '@/application/ports/console-api';
+import { askConnection } from '@/application/use-cases/ask-connection';
+import { correctTenant } from '@/application/use-cases/correct-tenant';
 import { createBridge } from '@/application/use-cases/create-bridge';
+import { disconnectTenant } from '@/application/use-cases/disconnect-tenant';
 import { fetchAllowlist } from '@/application/use-cases/fetch-allowlist';
 import { fetchOrganizationOverview } from '@/application/use-cases/fetch-organization-overview';
+import { fetchOrganizationTenants } from '@/application/use-cases/fetch-organization-tenants';
 import { fetchPerson } from '@/application/use-cases/fetch-person';
 import { fetchTrace } from '@/application/use-cases/fetch-trace';
 import { listOrganizations } from '@/application/use-cases/list-organizations';
 import { removeAllowlistEntry } from '@/application/use-cases/remove-allowlist-entry';
 import { restoreSession } from '@/application/use-cases/restore-session';
 import { retrySignIn } from '@/application/use-cases/retry-sign-in';
+import { revokeConnection } from '@/application/use-cases/revoke-connection';
 import { saveAllowlistEntry } from '@/application/use-cases/save-allowlist-entry';
 import { searchDirectory } from '@/application/use-cases/search-directory';
 import { signOut } from '@/application/use-cases/sign-out';
@@ -37,6 +42,11 @@ export function makeUseCases({ session, api, analytics }: UseCasesDeps): UseCase
 		fetchAllowlist: (organizationId) => fetchAllowlist(api, organizationId),
 		searchDirectory: (input) => searchDirectory({ api, analytics }, input),
 		saveAllowlistEntry: (input) => saveAllowlistEntry({ api, analytics }, input),
-		removeAllowlistEntry: (input) => removeAllowlistEntry({ api, analytics }, input)
+		removeAllowlistEntry: (input) => removeAllowlistEntry({ api, analytics }, input),
+		fetchOrganizationTenants: (organizationId) => fetchOrganizationTenants(api, organizationId),
+		askConnection: (input) => askConnection({ api, analytics }, input),
+		revokeConnection: (input) => revokeConnection({ api, analytics }, input),
+		correctTenant: (input) => correctTenant({ api, analytics }, input),
+		disconnectTenant: (input) => disconnectTenant({ api, analytics }, input)
 	};
 }

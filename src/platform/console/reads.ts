@@ -12,6 +12,7 @@ import { parseTraceQuery } from '../trace/query.js';
 import { fetchTracePage, type TracePage } from '../trace/store.js';
 import { readDeployments } from './deployments.js';
 import { joinOrganizations, type ConsoleOrganization } from './organizations.js';
+import { readOrganizationTenants, type OrganizationTenantsRead } from './tenants.js';
 
 // A read that depends on a system outside the platform says so in its result, which a route answers.
 export type OrganizationsRead =
@@ -52,6 +53,9 @@ export interface ConsoleReads {
 	// The trace of the platform's changes, newest first. `query` is the request's, as it came, which
 	// the read checks.
 	readTrace(query: unknown): Promise<TraceRead>;
+	// What the Tenants section shows of the organization: its bridge's state, its tenants and the
+	// connection URLs not used yet.
+	readOrganizationTenants(organizationId: string): Promise<OrganizationTenantsRead>;
 }
 
 export interface ConsoleReadsDeps {
@@ -101,6 +105,8 @@ export function makeConsoleReads(deps: ConsoleReadsDeps): ConsoleReads {
 			const parsed = parseTraceQuery(query);
 			if (parsed.kind === 'invalid') return parsed;
 			return { kind: 'page', page: await fetchTracePage(deps.bridges.database, parsed.query) };
-		}
+		},
+		readOrganizationTenants: (organizationId) =>
+			readOrganizationTenants(deps.bridges, organizationId)
 	};
 }

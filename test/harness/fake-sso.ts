@@ -30,6 +30,9 @@ export interface FakeSso {
 	// back-channel logouts, `<public URL>/console/api/backchannel-logout`, and where it sends the
 	// browsers back, the console's callback and its home.
 	registerConsole(publicUrl: string): void;
+	// The sign-in page offers one more person, as the SSO knows one more: a journey makes the
+	// organization admin it needs.
+	addPerson(person: FakePerson): void;
 	// Signs a person in as the console's client would, and gives the session and its access token.
 	signIn(person: FakePerson, options?: SignInOptions): FakeSignIn;
 	// Ends a token's life at the SSO, as an administrator revokes it.
@@ -528,6 +531,9 @@ ${buttons}
 				homeUri: `${publicUrl}/console/`,
 				logoutUri: `${publicUrl}/console/api/backchannel-logout`
 			};
+		},
+		addPerson: (person) => {
+			persons.set(person.email, person);
 		},
 		signIn: (person, signInOptions = {}) => {
 			const existing =
