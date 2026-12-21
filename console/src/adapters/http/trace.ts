@@ -10,7 +10,11 @@ function readAuthor(value: unknown): TraceAuthor | null {
 	if (body === null) return null;
 	if (body['kind'] === 'command-line') return { kind: 'command-line' };
 	const { subject, email } = body;
-	if (body['kind'] !== 'person' || typeof subject !== 'string' || typeof email !== 'string') {
+	if (
+		body['kind'] !== 'person' ||
+		(subject !== null && typeof subject !== 'string') ||
+		typeof email !== 'string'
+	) {
 		return null;
 	}
 	return { kind: 'person', subject, email };
