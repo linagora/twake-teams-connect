@@ -1,6 +1,6 @@
 # The console
 
-The web application of the platform admins and the organization admins: a single-page application in React 19, built to the twake-react-app standard, that the platform serves under its public address at `/console` (ADR 0011, [architecture.md](../docs/architecture.md#the-console)). It signs people in through Twake's single sign-on, in French and English.
+The web application of the platform admins and the organization admins: a single-page application in React 19, built to the twake-react-app standard, that the platform serves under its public address at `/console` (ADR 0011, [architecture.md](../docs/architecture.md#the-console)). It signs people in through Twake's single sign-on, in French and English. Twake Pro and the Twake dashboard are to take its place, so that it gets fixes only (ADR 0012).
 
 It is a package of its own, with its own dependencies and lockfile, and `e2e/` is another, with the journeys that drive it in a browser. The platform's image builds the console in a stage of its own and carries the result at `./console` ([decisions.md](../docs/decisions.md), 2026-12-20).
 
