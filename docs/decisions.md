@@ -2642,3 +2642,17 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: the maintainer, in a design session with the agent on 2026-12-22, as the agent recommended
 - Why: the evidence rule asks for two independent tenants, and the partner tenant of the earlier runs expired on 2026-12-13. "Trial-only tenants are limited to 30 days" ([Try or buy a Microsoft 365 for business subscription](https://learn.microsoft.com/en-us/microsoft-365/commerce/try-or-buy-microsoft-365), updated 2026-12-15, read 2026-12-22), so the run happens within the trial's month.
 - Scope: the run of ADR 0013.
+
+## 2026-12-22, [Product] Each organization has a guests' team of its own in each partner tenant
+
+- Decision: the tenant setup creates one guests' team per organization in each partner tenant, named after the organization, so that a partner tenant where the internal users of two organizations have guest accounts holds two guests' teams.
+- Decided by: the maintainer, on the spec [#376](https://github.com/linagora/twake-teams-connect/issues/376), on 2026-12-22, as the agent recommended, over one team for every organization of a partner tenant
+- Why: the members of a team see each other, so that one team for two organizations would show each organization's guest accounts to the other's. A team named after its organization tells the tenant admin whose it is in the Teams admin center.
+- Scope: #376, partner tenants.
+
+## 2026-12-22, [Product] The session gives the optional consents of files and photos when the tenant admin ticks them
+
+- Decision: the session's page offers `Files.Read.All` and `User.ReadBasic.All` as two boxes, unticked. A ticked box makes the onboarding app ask for `DelegatedPermissionGrant.ReadWrite.All` in that session alone, and the setup adds the ticked scopes to the LINAGORA app's tenant-wide grant, removing none. How the onboarding app gets that permission only when a box is ticked, the run of ADR 0013 decides.
+- Decided by: the maintainer, on the spec [#376](https://github.com/linagora/twake-teams-connect/issues/376), on 2026-12-22, as the agent recommended, over leaving these consents to the tenant admin by hand
+- Why: today a tenant admin gives them by hand with LINAGORA's help, and the maintainer wants every step that can be automated to be. `DelegatedPermissionGrant.ReadWrite.All` manages "permission grants for delegated permissions exposed by any API", so it is asked for only when the tenant admin chose a box, and the platform keeps no token that holds it ([facts of 2026-12-22](research/2026-12-22-onboarding-automation.md), §1.1, §1.3).
+- Scope: #376.
