@@ -50,17 +50,21 @@ export interface JoinedOrganization<Bridge> {
 // What the console tells of an organization.
 export type ConsoleOrganization = JoinedOrganization<ConsoleBridge>;
 
-// An organization's bridge as the Twake dashboard reads it: the console's, with the tenants it holds,
-// none for a bridge that waits for its home tenant.
+// An organization's bridge as the Twake dashboard reads it: the console's, with why its failed step
+// failed, in the platform's own words, and the tenants it holds, none for a bridge that waits for its
+// home tenant.
 export interface ConsoleBridgeWithTenants extends ConsoleBridge {
+	readonly failedReason: string | null;
 	readonly tenants: {
 		readonly home: Tenant | null;
 		readonly partners: readonly Tenant[];
 	};
 }
 
-// A bridge's summary with the tenants its row holds, which the Twake dashboard's reads tell it from.
+// A bridge's summary with the tenants its row holds, and the reason of its failed step, which the
+// Twake dashboard's reads tell it from.
 export interface BridgeWithTenants extends BridgeSummary {
+	readonly failedReason: string | null;
 	readonly tenants: ConsoleBridgeWithTenants['tenants'];
 }
 
@@ -135,11 +139,15 @@ export async function summarizeBridgeWithTenants(
 	processes: BridgeProcesses,
 	row: BridgeRow
 ): Promise<BridgeWithTenants> {
-	return { ...(await summarizeBridge(processes, row)), tenants: describeTenants(row) };
+	return {
+		...(await summarizeBridge(processes, row)),
+		failedReason: row.failedReason,
+		tenants: describeTenants(row)
+	};
 }
 
 export function toConsoleBridgeWithTenants(bridge: BridgeWithTenants): ConsoleBridgeWithTenants {
-	return { ...toConsoleBridge(bridge), tenants: bridge.tenants };
+	return { ...toConsoleBridge(bridge), failedReason: bridge.failedReason, tenants: bridge.tenants };
 }
 
 // One organization, from its deployment and its bridge, either of which may be missing, with the

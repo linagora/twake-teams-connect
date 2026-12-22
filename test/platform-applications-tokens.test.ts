@@ -150,7 +150,11 @@ describe("the platform's tokens for Twake Pro and the Twake dashboard", () => {
 
 		it('refuses any other token with 401 whatever the method, on the routes that it reads and those that it does not', async () => {
 			for (const method of ['POST', 'PUT', 'PATCH', 'DELETE']) {
-				for (const path of ['/dashboard/organizations', '/dashboard/organizations/acme']) {
+				for (const path of [
+					'/dashboard/organizations',
+					'/dashboard/organizations/acme',
+					'/dashboard/organizations/acme/bridge'
+				]) {
 					const answer = await callApplication(both, path, { method, token: TWAKE_PRO_TOKEN });
 					expect([method, path, answer.status, answer.body]).toEqual([
 						method,

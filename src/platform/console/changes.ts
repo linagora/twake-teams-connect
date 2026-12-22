@@ -10,7 +10,7 @@ import { runUntilSaved, type EndLogWords } from '../bridges/until-saved.js';
 import { organizationId, serverName } from '../config.js';
 import type { ControlPlaneApi } from '../organizations/control-plane.js';
 import { checkHomeserver } from '../organizations/homeserver.js';
-import { createBridgeAs, recordInvalidCreation } from '../trace/changes.js';
+import { createBridgeAs, recordInvalidCreation, startDeletionAs } from '../trace/changes.js';
 import { recordChange } from '../trace/recording.js';
 import type { TraceAuthor } from '../trace/store.js';
 import { makeAllowlistChanges, type AllowlistChanges } from './allowlist-changes.js';
@@ -49,7 +49,19 @@ export interface ConsoleChanges extends AllowlistChanges, TenantChanges {
 		organization: string,
 		values: unknown
 	): Promise<DashboardCreation>;
+	// Deletes the bridge of an organization for the Twake dashboard, whatever the bridge's state and
+	// whether the control plane still deploys the organization or not. It is answered once the bridge
+	// is marked `deleting`, which does not wait for the bridge's other work: the steps go on after the
+	// answer, in the bridge's turn, and the record is written when they end. A deletion that goes on is
+	// told as it is, and run once.
+	startBridgeDeletion(request: FastifyRequest, organization: string): Promise<DashboardDeletion>;
 }
+
+// How a deletion that the Twake dashboard asked for stands when it is answered: it goes on, from this
+// ask or from an earlier one, or the organization has no bridge to delete.
+export type DashboardDeletion =
+	| { readonly kind: 'going on'; readonly bridge: ConsoleBridgeWithTenants }
+	| { readonly kind: 'not found' };
 
 // How a creation ended, with the bridge as `Bridge` tells it. A creation that stops at the
 // homeserver or at the control plane stops before any step of the platform's own, and has no
@@ -212,6 +224,21 @@ export function makeConsoleChanges(deps: ConsoleChangesDeps): ConsoleChanges {
 			return result.kind === 'failed'
 				? { kind: 'failed', step: result.step, reason: result.reason, bridge }
 				: { kind: result.kind, bridge };
+		},
+		startBridgeDeletion: async (request, organization) => {
+			const author = makeAuthor(request);
+			const found = await findOrganizationBridge(bridges.database, organization);
+			const marked = found === null ? null : await startDeletionAs(bridges, author, found.id);
+			if (marked === null || marked.kind === 'deleted' || marked.kind === 'not found') {
+				await recordChange(bridges, author, {
+					action: 'bridge.delete',
+					organizationId: organization,
+					targets: [],
+					outcome: 'not found'
+				});
+				return { kind: 'not found' };
+			}
+			return { kind: 'going on', bridge: await describeBridgeWithTenants(marked.bridge) };
 		}
 	};
 }

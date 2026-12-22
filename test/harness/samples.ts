@@ -26,7 +26,7 @@ export async function listSamples(): Promise<string[]> {
 // The suite that holds the real answer to each sample, and fails unless it compared every one of its
 // own. A suite of its own names its samples here; the reads' suite holds all the others, so that a
 // sample that no suite names fails the reads' suite until a suite takes it.
-export type SampleSuite = 'reads' | 'changes';
+export type SampleSuite = 'reads' | 'changes' | 'deletion';
 
 const CHANGES_SAMPLES: readonly string[] = [
 	'dashboard-bridge-created',
@@ -54,9 +54,17 @@ const CHANGES_SAMPLES: readonly string[] = [
 	'twake-pro-tenant-disconnected-partner'
 ];
 
+// The deletion of a bridge runs a platform of its own, with the bridges it deletes, and holds its two
+// samples there.
+const DELETION_SAMPLES: readonly string[] = [
+	'dashboard-bridge-deletion-started',
+	'dashboard-organization-deletion-stopped'
+];
+
 function isOwnedBy(suite: SampleSuite, name: string): boolean {
-	const isChanges = CHANGES_SAMPLES.includes(name);
-	return suite === 'changes' ? isChanges : !isChanges;
+	if (CHANGES_SAMPLES.includes(name)) return suite === 'changes';
+	if (DELETION_SAMPLES.includes(name)) return suite === 'deletion';
+	return suite === 'reads';
 }
 
 // The name of every sample the docs hold that the suite holds the real answer to, in order.

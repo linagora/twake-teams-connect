@@ -681,10 +681,7 @@ describe('what Twake Pro and the Twake dashboard change in the platform', () => 
 			});
 		});
 
-		it.each([
-			...CHANGES,
-			{ name: 'deletes the bridge', method: 'DELETE', path: () => '/bridge' } satisfies Change
-		])(
+		it.each(CHANGES)(
 			'has no route that $name, even for a person it names, and changes nothing',
 			async (change) => {
 				const before = await readEverything();

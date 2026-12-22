@@ -26,7 +26,8 @@ export function registerDashboardListRoutes(api: FastifyInstance, context: ApiCo
 // holds itself; an organization with none is then not known to exist. The Twake dashboard creates
 // the bridge of the organization too, as the console does, and tells it with the tenants it holds:
 // a creation that resumes one that did not end, with its home tenant, is answered with 202 once its
-// request is saved, since its registrations and its start take minutes.
+// request is saved, since its registrations and its start take minutes. It deletes the bridge, which
+// the console does not.
 export function registerDashboardOrganizationRoutes(
 	scope: FastifyInstance,
 	context: ApiContext
@@ -59,6 +60,23 @@ export function registerDashboardOrganizationRoutes(
 						...(result.bridge === null ? {} : { bridge: result.bridge })
 					});
 			}
+		}
+	);
+
+	// A deletion is answered with 202 once the bridge is marked `deleting`, whatever its state and
+	// whether the control plane still deploys its organization: its steps go on after the answer, and
+	// the reads of the bridge tell where they stand, and where and why one stopped. A deletion that
+	// goes on is answered as it is, and run once.
+	scope.delete(
+		'/bridge',
+		{ preHandler: context.requireRole('platform-admin') },
+		async (request, reply) => {
+			const result = await context.platform.changes.startBridgeDeletion(
+				request,
+				getOrganizationScope(request).id
+			);
+			if (result.kind === 'not found') return reply.code(404).send({ error: 'not found' });
+			return reply.code(202).send({ bridge: result.bridge });
 		}
 	);
 

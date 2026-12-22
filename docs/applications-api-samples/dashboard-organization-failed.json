@@ -15,6 +15,7 @@
       "twakeChatUrl": "https://chat.initech.example.com",
       "state": "creating",
       "failedStep": "registrations",
+      "failedReason": "The control plane holds the deployment stopped: its deployment of the organization is failed at verify-upgrade",
       "exitsInRow": 0,
       "links": null,
       "tenants": {

@@ -10,7 +10,7 @@ Both applications call the platform's internal listener, `INTERNAL_PORT` (8081 b
 
 | Application | Prefix | Token setting | What it reaches |
 | --- | --- | --- | --- |
-| The Twake dashboard | `/dashboard` | `PLATFORM_DASHBOARD_TOKEN` | Every organization: the list of them with their bridges, one organization, and the creation of its bridge; the trace of the platform's changes |
+| The Twake dashboard | `/dashboard` | `PLATFORM_DASHBOARD_TOKEN` | Every organization: the list of them with their bridges, one organization, and the creation and the deletion of its bridge; the trace of the platform's changes |
 | Twake Pro | `/twake-pro` | `PLATFORM_TWAKE_PRO_TOKEN` | One organization, for a person the directory lists as its owner or admin: its reads, its trace, in which LINAGORA's people are not named, and its changes of connection URLs, tenants and allowlist |
 
 A prefix is served only when its token is set. A token is at least 32 characters, differs from the other application's and from `PLATFORM_ADMIN_TOKEN`, and the platform does not start otherwise. Neither prefix collides with `/api`, the admin API of the command line, or with `/bridges/`, the bridges' own paths.
@@ -25,7 +25,7 @@ An answer is JSON, except [a statement's file](#the-files), and carries `cache-c
 
 ## The Twake dashboard
 
-Every read answers for any organization, and needs no `x-actor`. The creation of a bridge needs one.
+Every read answers for any organization, and needs no `x-actor`. The creation and the deletion of a bridge need one.
 
 ### `GET /dashboard/organizations`
 
@@ -45,6 +45,7 @@ Answers, by case:
 - A bridge that waits for its home tenant: [dashboard-organization-waiting.json](applications-api-samples/dashboard-organization-waiting.json).
 - A bridge that failed at a step of its creation, with the values it was asked with, which a new creation resumes: [dashboard-organization-failed.json](applications-api-samples/dashboard-organization-failed.json).
 - A bridge being deleted: [dashboard-organization-deleting.json](applications-api-samples/dashboard-organization-deleting.json).
+- A bridge whose deletion stopped at a step, which says the step and why, and waits to be asked again: [dashboard-organization-deletion-stopped.json](applications-api-samples/dashboard-organization-deletion-stopped.json).
 - An organization without a bridge, with the values a creation is proposed with: [dashboard-organization-without-bridge.json](applications-api-samples/dashboard-organization-without-bridge.json).
 - A bridge whose organization the control plane no longer deploys: [dashboard-organization-not-deployed.json](applications-api-samples/dashboard-organization-not-deployed.json).
 - The control plane does not answer: the bridge is still told, and `domain`, `deployment` and `proposal` are null, which come from the control plane. `controlPlane` is then `unavailable`: [dashboard-organization-control-plane-unavailable.json](applications-api-samples/dashboard-organization-control-plane-unavailable.json).
@@ -71,6 +72,22 @@ Answers, by case:
 Each refusal is recorded in the trace in the name of the person. These leave the platform as it was: 400 `invalid` with the `issues` of the values, each a `path` and an English `message` that is not for a screen ([refusal-bridge-invalid.json](applications-api-samples/refusal-bridge-invalid.json)); 404 `not found` when the control plane does not deploy the organization ([refusal-not-found.json](applications-api-samples/refusal-not-found.json)); 409 `exists` with the `bridge` as it stands, when it runs or waits for its home tenant ([refusal-bridge-exists.json](applications-api-samples/refusal-bridge-exists.json)); 502 `failed` with the `step` and the `reason` and no `bridge`, when the creation stopped before any step of its own, at `control plane` or `homeserver` ([refusal-bridge-not-made.json](applications-api-samples/refusal-bridge-not-made.json)). This one leaves a bridge that stopped: 502 `failed` with the `step`, the `reason` and the `bridge`, when the creation stopped at one of its own steps, `database`, `registrations` or `start` ([refusal-bridge-stopped.json](applications-api-samples/refusal-bridge-stopped.json)).
 
 A creation asked while another one of the same bridge goes on waits for that one, for as long as its steps take, which is minutes for a bridge with a home tenant and so past the bounds below: it is answered 409 `exists` once the bridge runs, and resumes the creation from the step it stopped at when it did not. A screen follows a creation that goes on by reading the organization, and asks again only for one that stopped.
+
+### `DELETE /dashboard/organizations/{organizationId}/bridge`
+
+Deletes the bridge of an organization, whatever state it is in (running, waiting for its home tenant, creating, stopped at a step, or being deleted) and whether the control plane still deploys the organization or not. Needs `x-actor`, and has no body. The platform answers 202 once the bridge is marked `deleting`, which does not wait for the bridge's other work, and the deletion goes on after the answer: it ends the bridge's links, tells its internal users and closes its rooms in Twake Chat, stops it, takes its registrations off the organization's Synapse, then drops its database and erases its secrets and tenants. [dashboard-bridge-deletion-started.json](applications-api-samples/dashboard-bridge-deletion-started.json): the bridge as the reads tell it, `deleting`, with a `failedStep` and a `failedReason` that are null.
+
+Read the organization, or the list, to follow the deletion:
+
+- It goes on while the bridge is `deleting` with a null `failedStep`. A creation or a change of the tenants that goes on when the deletion is asked ends first, and the deletion follows it: the bridge does not read `creating` or `running` again.
+- It ended when the organization has no bridge: `bridge` is null in its read, which is 404 for an organization that the control plane no longer deploys, and the list no longer has the bridge.
+- It stopped when the bridge is `deleting` with a `failedStep` (`links`, `registrations` or `database`) and a `failedReason` that says why: [dashboard-organization-deletion-stopped.json](applications-api-samples/dashboard-organization-deletion-stopped.json). A deletion that stopped waits to be asked again.
+
+Asked again, a deletion does what is left of it: one that stopped goes on from the step it stopped at, and its failure is told no more. Asked again while it goes on, it is answered as it was, with the same 202, and runs once. A platform that restarts while a deletion goes on leaves it so, with nothing running: asking again resumes it.
+
+The trace gets one record of each run of the deletion once it ends, in the name of the person who asked: `done`, or `failed` with the `step` and the `reason`. A deletion that stopped and was asked again has both. A deletion asked while one goes on is no run of its own, and is not recorded.
+
+Refusal: 404 `not found` when the organization has no bridge to delete, whether it never had one or its bridge is deleted, recorded in the trace as `not found` in the person's name, with the organization. [404](applications-api-samples/refusal-not-found.json), [400](applications-api-samples/refusal-actor-required.json) `actor required`, [401](applications-api-samples/refusal-unauthorized.json).
 
 ### `GET /dashboard/trace`
 
@@ -248,6 +265,7 @@ A change that the platform answers once it is saved has its work still to do: gi
 | `POST` and `DELETE` of a connection | 10 seconds |
 | `PUT` and `DELETE` of a tenant | 30 seconds |
 | `PUT` and `DELETE` of an allowlist entry, `POST` of a bridge | 60 seconds |
+| `DELETE` of a bridge | 10 seconds |
 
 ## The statements
 
@@ -314,12 +332,13 @@ Samples, in French, which is the default: [statement.csv](applications-api-sampl
 
 ## The words in the answers
 
-The answers hold words, never a sentence of the platform's, so that each application words them in its own languages.
+The answers hold words, never a sentence of the platform's, so that each application words them in its own languages. The reasons of a failure are the one exception: they tell what failed, in English, and an application shows them as they come.
 
 | Field | Words |
 | --- | --- |
 | A bridge's `state` | `creating`, `waiting for its home tenant`, `running`, `failing` (it runs and its process keeps exiting), `deleting` |
-| `failedStep` of a bridge | The step of its creation, its deletion or a change of its tenants that failed last: `database`, `registrations`, `start`, `restart`, `links`; null until one fails, and null again while a creation that was asked again goes on |
+| `failedStep` of a bridge | The step of its creation, its deletion or a change of its tenants that failed last: `database`, `registrations`, `start`, `restart`, `links`; null until one fails, and null again while a creation or a deletion that was asked again goes on |
+| `failedReason` of a bridge | Why that step failed, in the platform's own English sentence, which names the call and the status that failed, such as `The control plane answered 503 to the forced update`, or the kind of the failure; null when `failedStep` is. It is no word: show it as it comes, for a platform admin to read, as the `reason` of a refusal is |
 | `deployment.status` and `deployment.step` | The control plane's own, such as `succeeded` or `failed`; null when it says none |
 | `controlPlane` | `available`, `unavailable` |
 | A connection's `role` | `home`, `partner` |
