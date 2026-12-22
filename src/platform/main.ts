@@ -33,6 +33,7 @@ import { makeControlPlaneApi } from './organizations/control-plane.js';
 import { makeSecretsApi } from './organizations/kubernetes.js';
 import { makeOrganizationRegistrar } from './organizations/registrar.js';
 import { registerBridgeProxy, registerPublicRoutes } from './proxy.js';
+import { makeTraceErasure } from './trace/erasure.js';
 
 const READINESS_TIMEOUT_MS = 3_000;
 const SENTRY_FLUSH_TIMEOUT_MS = 2_000;
@@ -91,6 +92,7 @@ async function start(config: PlatformConfig, logger: Logger): Promise<void> {
 	};
 
 	const linkPeriodsCopy = makeLinkPeriodsCopy(deps);
+	const traceErasure = makeTraceErasure({ database, logger });
 
 	// Made once, whether the console runs or not: one directory has one cache, so that calls that come
 	// together ask it once, and the reads and changes of the platform have one set of patterns.
@@ -168,6 +170,7 @@ async function start(config: PlatformConfig, logger: Logger): Promise<void> {
 	}
 	// It reads the bridges' databases, whether their processes run yet or not.
 	linkPeriodsCopy.start();
+	traceErasure.start();
 
 	installShutdown({
 		service: 'platform',
@@ -177,7 +180,12 @@ async function start(config: PlatformConfig, logger: Logger): Promise<void> {
 			shuttingDown = true;
 		},
 		steps: [
-			{ name: 'workers', run: () => linkPeriodsCopy.stop() },
+			{
+				name: 'workers',
+				run: async () => {
+					await Promise.all([linkPeriodsCopy.stop(), traceErasure.stop()]);
+				}
+			},
 			{ name: 'bridges', run: () => processes.stopAll() },
 			{
 				name: 'http',

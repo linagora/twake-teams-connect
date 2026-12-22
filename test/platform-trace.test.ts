@@ -497,7 +497,13 @@ describe("the platform's trace of each change of its admin API", () => {
 			'?before=next',
 			'?organization=Org%20Trace',
 			'?org=org-trace',
-			'?page=2'
+			'?page=2',
+			// The filters of the Twake dashboard's trace are the dashboard's alone.
+			'?person=adam%40acme.example.com',
+			'?action=allowlist.set',
+			'?outcome=done',
+			'?from=2026-12-18T10%3A20%3A00Z',
+			'?to=2026-12-18T10%3A20%3A00Z'
 		]) {
 			const answer = await platform.callApi('GET', `/trace${query}`);
 			expect([query, answer.status]).toEqual([query, 400]);

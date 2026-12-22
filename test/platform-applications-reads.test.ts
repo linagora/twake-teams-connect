@@ -13,6 +13,12 @@ import { startFakeHomeserver, type FakeHomeserver } from './harness/fake-homeser
 import { startFakeWorkplace, type FakeWorkplace } from './harness/fake-workplace.js';
 import { CHART_VERSION } from './harness/platform-bridge.js';
 import { startPlatform, type RunningPlatform } from './harness/platform.js';
+import {
+	COMMAND_LINE_AUTHOR,
+	makeApplicationAuthor,
+	makeConsoleAuthor,
+	saveTraceRecords
+} from './harness/trace-records.js';
 import { failConnection, saveLink, setBridgeState } from './harness/postgres.js';
 import {
 	expectSample,
@@ -540,6 +546,100 @@ describe('what Twake Pro and the Twake dashboard read of the platform', () => {
 			}
 
 			await expectSample('refusal-directory-unavailable', answer);
+		});
+	});
+
+	// The trace holds the changes of the sample, written as the tables keep them, with the ids and the
+	// instants of the sample. The platform's own records of this world are older than the first of
+	// them, so that a page of six ends before them.
+	describe('the trace', () => {
+		beforeAll(async () => {
+			const adam = makeApplicationAuthor(
+				'twake-pro',
+				'adam@acme.example.com',
+				'organization-admin'
+			);
+			const lena = 'lena@linagora.example.com';
+			await saveTraceRecords(platform.databaseUrl, [
+				{
+					id: 56,
+					at: new Date('2026-12-14T09:30:00.000Z'),
+					author: COMMAND_LINE_AUTHOR,
+					organizationId: 'acme',
+					action: 'bridge.create',
+					targets: [{ kind: 'bridge', id: SAMPLE_BRIDGE_IDS.acme, change: 'added' }],
+					outcome: 'done'
+				},
+				{
+					id: 57,
+					at: new Date('2026-12-17T14:30:00.000Z'),
+					author: makeConsoleAuthor(lena, 'platform-admin'),
+					organizationId: 'acme',
+					action: 'tenants.set',
+					targets: [
+						{ kind: 'bridge', id: SAMPLE_BRIDGE_IDS.acme, change: null },
+						{ kind: 'tenant', id: ACME_HOME.id, change: 'changed' }
+					],
+					outcome: 'done'
+				},
+				{
+					id: 58,
+					at: new Date('2026-12-17T15:02:00.000Z'),
+					author: adam,
+					organizationId: 'acme',
+					action: 'connection.use',
+					targets: [
+						{ kind: 'bridge', id: SAMPLE_BRIDGE_IDS.acme, change: null },
+						{ kind: 'tenant', id: STARK.id, change: 'added' },
+						{ kind: 'connection', id: SAMPLE_CONNECTION_IDS.acme, change: 'removed' }
+					],
+					outcome: 'done'
+				},
+				{
+					id: 59,
+					at: new Date('2026-12-18T10:18:00.000Z'),
+					author: adam,
+					organizationId: 'acme',
+					action: 'allowlist.set',
+					targets: [{ kind: 'bridge', id: SAMPLE_BRIDGE_IDS.acme, change: null }],
+					outcome: 'invalid'
+				},
+				{
+					id: 60,
+					at: new Date('2026-12-18T10:20:00.000Z'),
+					author: adam,
+					organizationId: 'acme',
+					action: 'allowlist.set',
+					targets: [
+						{ kind: 'bridge', id: SAMPLE_BRIDGE_IDS.acme, change: null },
+						{ kind: 'matrix-user', id: '@mia:acme.example.com', change: 'added' }
+					],
+					outcome: 'done'
+				},
+				{
+					id: 61,
+					at: new Date('2026-12-18T16:45:00.000Z'),
+					author: makeApplicationAuthor('dashboard', lena, 'platform-admin'),
+					organizationId: 'initech',
+					action: 'bridge.create',
+					targets: [{ kind: 'bridge', id: SAMPLE_BRIDGE_IDS.initech, change: null }],
+					outcome: 'failed',
+					step: 'registrations',
+					reason: 'The control plane answered 503 to the update of initech'
+				}
+			]);
+		});
+
+		it('is read whole by the Twake dashboard, newest first, with each author and the step and reason of a failure', async () => {
+			await expectSample('dashboard-trace', await callDashboard('/trace?limit=6'));
+		});
+
+		it('lists the people who acted for the Twake dashboard, and tells that the command line did', async () => {
+			await expectSample('dashboard-trace-people', await callDashboard('/trace/people'));
+		});
+
+		it('refuses a filter that is none of the words of its parameter', async () => {
+			await expectSample('refusal-invalid', await callDashboard('/trace?outcome=weird'));
 		});
 	});
 

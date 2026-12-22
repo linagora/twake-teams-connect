@@ -1,0 +1,1 @@
+CREATE INDEX "trace_by_person" ON "platform"."trace" USING btree (lower("author_email"),"id");

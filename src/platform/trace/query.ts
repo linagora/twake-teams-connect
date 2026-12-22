@@ -7,13 +7,19 @@ import type { TraceQuery } from './store.js';
 const TRACE_PAGE_SIZE = 50;
 const TRACE_MAX_PAGE_SIZE = 200;
 
+// The two parameters of every page of the trace: the records older than `before`, which is the
+// `next` of the page before, and how many it holds.
+export const tracePageShape = {
+	before: z.coerce.number().int().min(1).optional(),
+	limit: z.coerce.number().int().min(1).max(TRACE_MAX_PAGE_SIZE).default(TRACE_PAGE_SIZE)
+};
+
 // A page of the trace: for an organization or every one, and the records older than `before`. A
 // parameter the API does not know is refused, so that a mistyped `organization` does not answer
 // with every organization's records.
 const traceQuerySchema = z.strictObject({
 	organization: organizationId.optional(),
-	before: z.coerce.number().int().min(1).optional(),
-	limit: z.coerce.number().int().min(1).max(TRACE_MAX_PAGE_SIZE).default(TRACE_PAGE_SIZE)
+	...tracePageShape
 });
 
 export type TraceQueryParsing =
@@ -29,7 +35,8 @@ export function parseTraceQuery(raw: unknown): TraceQueryParsing {
 		query: {
 			organizationId: parsed.data.organization ?? null,
 			before: parsed.data.before ?? null,
-			limit: parsed.data.limit
+			limit: parsed.data.limit,
+			filters: null
 		}
 	};
 }
