@@ -25,12 +25,26 @@ export interface MicrosoftDeps {
 	// cloud's, or the simulator that plays them in the platform's tests.
 	readonly authorityUrl?: string;
 	readonly graphUrl?: string;
+	// Told of each answer Microsoft gives, for what its body does not hold. It never sees a body, and
+	// a Location only where a resource was created or an operation accepted.
+	readonly observeAnswer?: (answer: ObservedAnswer) => void;
 }
 
 // A call is logged under the port's operation that made it, the bridge's, the notification
-// service's or the platform's, never with the id of a chat or a message: a Teams chat id looks like
-// an email address.
-export type Operation = keyof TeamsAdapter | TeamsAppOperation | 'readOrganization';
+// service's, the platform's or the tenant setup run's, never with the id of a chat or a message: a
+// Teams chat id looks like an email address.
+export type Operation =
+	keyof TeamsAdapter | TeamsAppOperation | 'readOrganization' | 'tenantSetupRun';
+
+// What an answer shows beyond its body: its status, the id of the request that Graph gives in its
+// headers, and, for a creation (201) or an accepted operation (202) alone, where the resource or its
+// operation is, as a team's creation answers.
+export interface ObservedAnswer {
+	readonly operation: Operation;
+	readonly status: number;
+	readonly requestId: string | null;
+	readonly location: string | null;
+}
 
 export interface Tokens {
 	readonly accessToken: string;
@@ -273,14 +287,38 @@ async function fetchRawGraphAnswer(
 	);
 }
 
-// Microsoft's answer, or a log line when none came. A refusal's body is JSON, whatever the
-// resource.
+// The statuses whose Location the observer sees. A redirect's stays out: a drive item's download
+// answers 302 with a preauthenticated URL, which carries its own authorization and which this client
+// keeps out of its logs (fetchGraphDownload).
+const OBSERVED_LOCATION_STATUSES: ReadonlySet<number> = new Set([201, 202]);
+
+// Microsoft's answer, or a log line when none came, which the deps' observer sees too.
 async function fetchRawAnswer(
 	deps: MicrosoftDeps,
 	operation: Operation,
 	url: string,
 	init: RequestInit,
 	reading: BodyReading = 'json'
+): Promise<RawAnswer | NoAnswer> {
+	const answer = await receiveAnswer(deps, operation, url, init, reading);
+	if (!isNoAnswer(answer)) {
+		deps.observeAnswer?.({
+			operation,
+			status: answer.status,
+			requestId: answer.requestId,
+			location: OBSERVED_LOCATION_STATUSES.has(answer.status) ? answer.location : null
+		});
+	}
+	return answer;
+}
+
+// A refusal's body is JSON, whatever the resource.
+async function receiveAnswer(
+	deps: MicrosoftDeps,
+	operation: Operation,
+	url: string,
+	init: RequestInit,
+	reading: BodyReading
 ): Promise<RawAnswer | NoAnswer> {
 	try {
 		const response = await fetch(url, { ...init, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
