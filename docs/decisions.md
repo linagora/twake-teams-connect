@@ -2812,6 +2812,27 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Why: ADR 0013 asks the run to settle first whether the sign-in redeems an invitation, since the bridge bot's message to the internal user depends on it, and an invitation that has been redeemed is not pending again, which fixes the order of the chats and of that sign-in. The matrix resets the onboarding app's consent between its cells and would leave the tenant with none for the questions that need one, so it comes after them. A permission tried alone shows which one a refusal lacked, and Entra may put into a token the permissions of an earlier consent besides the ones asked, a hypothesis that the record of each sign-in tests. The guests' team holds the guest accounts alone (#376, stories 28 and 29), so that the second answer to the question of the chats is for the state the platform leaves, and a consent for oneself alone is tried on objects that no earlier token changed, so that a call that works is not a no-op. The trial is where the roles can be made and the consents reset at will, and a second address keeps a pending account for the deletion test while the first is in use.
 - Scope: `docs/research/2026-12-23-tenant-setup-run.md` (#381).
 
+## 2026-12-22, [Architecture] Each link reads a group chat's notifications with its own access, in place of a chat's reader
+
+- Decision: a Teams group chat that holds several linked internal users has no reader among their links. Each link's subscription reports the chat's messages, each notification is read with that link's own access, and the message map, looked up before the message is read, posts a message in the portal room once. #14's criterion on the chat's reader says so from now on, and #17 no longer hands the reader over when a link ends.
+- Decided by: the maintainer on 2026-12-22, as the agent recommended during the triage of the open issues, over building the reader that #14 named and #116 deferred
+- Why: the one post per message that the reader was to give, the message map already gives (`bridgeNotifiedMessage` finds a message's direction before it reads it). A reader would add a choice among the links and a handover when its link ends or breaks, to save one read per extra linked member of a chat on each edit or deletion, the cost #116 names.
+- Scope: group chats (#14, #17).
+
+## 2026-12-22, [Process] The image runs of 2026-12-12 on a real tenant stand for the scripted runs that #78 and #79 name
+
+- Decision: the images that crossed both ways on the development platform on 2026-12-12 (`docs/test-report.md`) are the run record of #78 and #79, and their scripted runs R1, R2, R4, R5 and R10 do not run for them. R1, R2 and R5 stay in #80, where a GIF needs them; R4's timing is in #96; R10's limit is the homeserver's upload limit, which the bridge reads (decision of 2026-12-12 on an attached file's size).
+- Decided by: the maintainer on 2026-12-22, as the agent recommended during the triage of the open issues
+- Why: what those calls were to settle for an image, how Teams carries a pasted image, when its notification comes and how Twake Chat shows the `m.image`, the runs of 2026-12-12 and #96 record; running them again needs the test tenant, the guest account's link and a person in Teams for no new answer.
+- Scope: #78, #79, #80.
+
+## 2026-12-22, [Process] Lot 2's run ticket closes on its scenarios, without a test plan of its own, a message count or a report in French
+
+- Decision: #22 closes on the scenarios that `docs/test-report.md` marks PASS (T01, T02, T04, T05, T06, T09 and T10) and on its contract run against Graph. The report's account of each run stands for the test plan with a manual protocol per scenario that `docs/prd.md` lists, the runs of T01, T02 and T04 stand for the count of twenty messages both ways, the report stays in English, and the one-time passcode and a sign-in page with the address filled in go unrecorded. T07 stays BLOCKED in the report, and the decision of 2026-12-17 on the production readiness review keeps it as the 1:1 scope's own condition.
+- Decided by: the maintainer on 2026-12-22, as the agent recommended during the triage of the open issues
+- Why: each scenario the ticket names ran on the real test tenant, with its date and its evidence; what is missing is form, which the runs since have not needed.
+- Scope: #22, `docs/test-report.md`.
+
 ## 2026-12-23, [Security] The platform registers bridges through the control plane, and has no right on the cluster
 
 - Decision: the platform gives a bridge's two registrations to the chat control plane, `PUT .../deployment/<orgId>/teams-bridges/<bridgeId>`, and takes them away with `DELETE` on the same address, then on its `/registrations` once the update ended. The control plane writes the Secrets, edits the organization's values and forces the update. The platform calls Kubernetes for nothing: the chart drops its Role, its RoleBinding, its ServiceAccount's token and `platform.config.organizationsNamespace`. `CONTROL_PLANE_TOKEN`, the platform's own token on the control plane, replaces `CONTROL_PLANE_OPS_TOKEN`.
