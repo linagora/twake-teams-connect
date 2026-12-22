@@ -2,8 +2,8 @@
 
 <#
 .SYNOPSIS
-Creates the LINAGORA app every bridge of the platform acts through, or finds it, and gives an
-environment a certificate of its own.
+Creates the LINAGORA app every bridge of the platform acts through and LINAGORA's onboarding app, or
+finds them, and gives an environment a certificate of its own for each.
 
 .DESCRIPTION
 Creates in LINAGORA's tenant the multi-tenant Microsoft Entra app the platform's bridges act through
@@ -12,11 +12,19 @@ environment's redirect URIs, the bridges' sign-in callback and the two callbacks
 connection, and a certificate of the environment's own, whose private key goes to the environment's
 OpenBao alone, before Entra receives the certificate, and never to a file, an argument or the output.
 
+It does the same for LINAGORA's onboarding app (ADR 0013), a second multi-tenant app apart from the
+first, which the platform signs a tenant admin in with to set their tenant up: it holds the ten
+delegated permissions of that setup and no other, no application permission and no offline_access, it
+takes the environment's session callback, /connect/signin/callback, as its redirect URI, and a
+certificate of the environment's own, whose private key goes to the same secret under
+ONBOARDING_MICROSOFT_CLIENT_CERTIFICATE and ONBOARDING_MICROSOFT_CLIENT_PRIVATE_KEY, which no bridge
+receives. The script leaves the LINAGORA app's registration as it is when it makes the onboarding app.
+
 Sign in first, in a terminal of your own, to Azure's command line with an account that is an
 Application Administrator or a Cloud Application Administrator in LINAGORA's tenant,
 az login --tenant <tenant id> --allow-no-subscriptions, and to OpenBao's, bao login -method=oidc, in
 the environment's namespace. Run it with -WhatIf first: the dry run reads only, and lists every
-change. A run changes nothing that is already done. The script prints the app's client id, and no
+change. A run changes nothing that is already done. The script prints each app's client id, and no
 secret.
 
 .PARAMETER TenantId
@@ -24,12 +32,13 @@ LINAGORA's tenant, which Azure's command line is signed in to.
 
 .PARAMETER Environment
 The environment, such as dev, staging, production, or contract for the contract suite's runs, which
-names its certificate.
+names its certificates.
 
 .PARAMETER PublicUrl
 The environment's public address, the platform's PLATFORM_PUBLIC_URL in HTTPS, or http://localhost
 for the contract suite's runs: its /signin/callback, and, for an address in HTTPS, its
-/connect/consent/callback and /connect/signin/callback, become redirect URIs of the app.
+/connect/consent/callback and /connect/signin/callback, become redirect URIs of the LINAGORA app, and
+its /connect/signin/callback the onboarding app's.
 
 .PARAMETER OpenBaoNamespace
 The environment's OpenBao namespace.
@@ -38,8 +47,9 @@ The environment's OpenBao namespace.
 The secret, in OpenBao's KV store, that the environment reads its secrets from.
 
 .PARAMETER OpenBaoKeyPrefix
-What precedes BRIDGE_MICROSOFT_CLIENT_CERTIFICATE and BRIDGE_MICROSOFT_CLIENT_PRIVATE_KEY in that
-secret's keys.
+What precedes BRIDGE_MICROSOFT_CLIENT_CERTIFICATE and BRIDGE_MICROSOFT_CLIENT_PRIVATE_KEY, and
+ONBOARDING_MICROSOFT_CLIENT_CERTIFICATE and ONBOARDING_MICROSOFT_CLIENT_PRIVATE_KEY, in that secret's
+keys.
 
 .PARAMETER OpenBaoAddress
 OpenBao's address, BAO_ADDR's by default.
@@ -48,7 +58,11 @@ OpenBao's address, BAO_ADDR's by default.
 The KV store's mount.
 
 .PARAMETER AppId
-The app's client id, to find it by its id when the tenant has more than one app of its name.
+The LINAGORA app's client id, to find it by its id when the tenant has more than one app of its name.
+
+.PARAMETER OnboardingAppId
+The onboarding app's client id, to find it by its id when the tenant has more than one app of its
+name. It is never the LINAGORA app's.
 
 .EXAMPLE
 ./setup-linagora-app.ps1 -TenantId <tenant id> -Environment dev -PublicUrl https://teams-connect-platform.example.org -OpenBaoNamespace <namespace> -OpenBaoPath <path> -OpenBaoKeyPrefix <prefix> -WhatIf
@@ -63,18 +77,36 @@ param(
 	[ValidatePattern('^([A-Z][A-Z0-9_]*_)?$')] [string] $OpenBaoKeyPrefix = '',
 	[string] $OpenBaoAddress = $env:BAO_ADDR,
 	[string] $OpenBaoMount = 'secret',
-	[guid] $AppId
+	[guid] $AppId,
+	[guid] $OnboardingAppId
 )
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
 $DisplayName = 'Twake Teams Connect'
+# The onboarding app's name begins with the LINAGORA app's. Azure's command line lists the apps whose
+# name starts with the one given, so that the script matches names in full (list_applications), and it
+# patches the app of exactly the name it is given, where there is one, instead of making another, so
+# that the script creates an app only where it found none (create_application): azure-cli 2.94.1,
+# role/custom.py, read on 2026-12-22, which docs/decisions.md cites in full.
+$OnboardingDisplayName = "$DisplayName onboarding"
 $GraphAppId = '00000003-0000-0000-c000-000000000000'
 # The six delegated permissions of the bridge's sign-in (SIGN_IN_SCOPES in src/product/port.ts) and no
 # other: a tenant admin's consent to the app grants what it declares, and a tenant admin consents to
 # Files.Read.All and User.ReadBasic.All apart, by choice (docs/setup-m365.md).
 $BridgeScopes = @('User.Read', 'offline_access', 'Chat.Read', 'ChatMessage.Send', 'Chat.Create', 'ChatMember.ReadWrite')
+# The delegated permissions of the tenant setup, the least privileged ones of the calls it makes, and no
+# other: no application permission, no offline_access, since the platform keeps no refresh token of the
+# session, and no DelegatedPermissionGrant.ReadWrite.All, which the optional consents will need. A tenant
+# admin's consent to the app grants what it declares. Microsoft's pages for each call give the least
+# privileged permission (docs/research/2026-12-22-onboarding-automation.md); the page that deletes a user
+# gives User.ReadWrite.All for the deletion of a guest account (docs/decisions.md).
+$OnboardingScopes = @(
+	'User.Read', 'User.ReadBasic.All', 'User.Invite.All', 'User.ReadWrite.All', 'Application.Read.All',
+	'Application.ReadWrite.All', 'AppRoleAssignment.ReadWrite.All', 'Team.Create', 'TeamMember.Read.All',
+	'TeamMember.ReadWriteNonOwnerRole.All'
+)
 $MultiTenant = 'AzureADMultipleOrgs'
 # A certificate within this many days of its end gets a successor, which the environment's next
 # deployment takes before the old one stops working.
@@ -97,21 +129,54 @@ $authority = if ($isLocal) { 'localhost' } else { $PublicUrl.Authority }
 # admin's consent, then to their sign-in. The contract suite's runs need the first alone.
 $RedirectPaths = @('/signin/callback') + @(if (-not $isLocal) { '/connect/consent/callback', '/connect/signin/callback' })
 $WantedRedirectUris = @($RedirectPaths | ForEach-Object { "$($PublicUrl.Scheme)://$authority$_" })
+# The onboarding app's redirect URI is the callback of the sign-in that a connection's session opens
+# with it, whose token does the tenant setup, as the platform names it (makeSignInRedirectUri in
+# src/platform/connections/microsoft.ts). The platform serves it at its public address alone, and the
+# runs of the tenant setup catch it on localhost.
+$SessionRedirectPath = '/connect/signin/callback'
+$WantedOnboardingRedirectUris = @("$($PublicUrl.Scheme)://$authority$SessionRedirectPath")
 if ([string]::IsNullOrWhiteSpace($OpenBaoAddress)) {
 	throw "Give OpenBao's address with -OpenBaoAddress, or in BAO_ADDR."
 }
 
-# What a run makes of an app: how it finds the app and what it gives it. The functions below take the
-# definition of the app they work on. GivenAppId is the client id given on the command line, if any.
-# The OpenBao keys are the names of the secret's keys that hold the certificate and its private key.
+# What tells the two apps apart. The functions below take the definition of the app they work on.
+# GivenAppId is the client id given on the command line, if any. ShortName, PermissionsDescription and
+# RedirectUriNoun are what the lines of the change list call the app, its permissions and its redirect
+# URIs. The OpenBao keys are the names of the secret's keys that hold the certificate and its private
+# key.
 $LinagoraDefinition = [pscustomobject]@{
-	DisplayName           = $DisplayName
-	GivenAppId            = $AppId
-	Scopes                = $BridgeScopes
-	RedirectUris          = $WantedRedirectUris
-	CertificateName       = "$DisplayName $Environment"
-	OpenBaoCertificateKey = "${OpenBaoKeyPrefix}BRIDGE_MICROSOFT_CLIENT_CERTIFICATE"
-	OpenBaoPrivateKeyKey  = "${OpenBaoKeyPrefix}BRIDGE_MICROSOFT_CLIENT_PRIVATE_KEY"
+	DisplayName            = $DisplayName
+	GivenAppId             = $AppId
+	AmbiguousHint          = "give the platform's with -AppId"
+	ShortName              = 'app'
+	PermissionsDescription = "the six delegated permissions of the bridge's sign-in"
+	Scopes                 = $BridgeScopes
+	RedirectUris           = $WantedRedirectUris
+	RedirectUriNoun        = 'redirect URI'
+	KeepsOtherAccess       = $true
+	ClientIdLine           = "The app's client id: {0}, for bridgeMicrosoftClientId in the platform's values."
+	CertificateName        = "$DisplayName $Environment"
+	OpenBaoCertificateKey  = "${OpenBaoKeyPrefix}BRIDGE_MICROSOFT_CLIENT_CERTIFICATE"
+	OpenBaoPrivateKeyKey   = "${OpenBaoKeyPrefix}BRIDGE_MICROSOFT_CLIENT_PRIVATE_KEY"
+}
+$OnboardingDefinition = [pscustomobject]@{
+	DisplayName            = $OnboardingDisplayName
+	GivenAppId             = $OnboardingAppId
+	AmbiguousHint          = "give the platform's onboarding app with -OnboardingAppId"
+	ShortName              = 'onboarding app'
+	PermissionsDescription = 'the delegated permissions of the tenant setup'
+	Scopes                 = $OnboardingScopes
+	RedirectUris           = $WantedOnboardingRedirectUris
+	RedirectUriNoun        = "onboarding app's redirect URI"
+	# The onboarding app holds Microsoft Graph's delegated permissions of the setup and nothing else, so
+	# that no hand-made access to another resource outlives a run.
+	KeepsOtherAccess       = $false
+	ClientIdLine           = "The onboarding app's client id: {0}, for ONBOARDING_MICROSOFT_CLIENT_ID in the platform's settings."
+	CertificateName        = "$OnboardingDisplayName $Environment"
+	# Not BRIDGE_: the platform hands every BRIDGE_ setting to every bridge, which must not hold the
+	# onboarding app's key.
+	OpenBaoCertificateKey  = "${OpenBaoKeyPrefix}ONBOARDING_MICROSOFT_CLIENT_CERTIFICATE"
+	OpenBaoPrivateKeyKey   = "${OpenBaoKeyPrefix}ONBOARDING_MICROSOFT_CLIENT_PRIVATE_KEY"
 }
 
 enum ChangeKind {
@@ -192,32 +257,40 @@ function Find-App($Definition) {
 	if ($Definition.GivenAppId) {
 		return Invoke-Az @('ad', 'app', 'show', '--id', $Definition.GivenAppId.ToString())
 	}
+	# Azure's command line lists the apps whose name starts with the one given (list_applications in
+	# azure-cli 2.94.1's role/custom.py, read on 2026-12-22), and the onboarding app's name starts with
+	# the LINAGORA app's: keeping the apps of exactly the name tells them apart.
 	$found = @(Invoke-Az @('ad', 'app', 'list', '--display-name', $Definition.DisplayName) |
 			Where-Object { (Get-Field $_ 'displayName') -eq $Definition.DisplayName })
 	if ($found.Count -gt 1) {
-		throw "The tenant has $($found.Count) apps named $($Definition.DisplayName): give the platform's with -AppId."
+		throw "The tenant has $($found.Count) apps named $($Definition.DisplayName): $($Definition.AmbiguousHint)."
 	}
 	return $found | Select-Object -First 1
 }
 
+# The entries of the app's requiredResourceAccess for the resources other than Microsoft Graph.
+function Get-OtherResourceAccess($App) {
+	return @((Get-List $App 'requiredResourceAccess') | Where-Object { (Get-Field $_ 'resourceAppId') -ne $GraphAppId })
+}
+
 # The app's requiredResourceAccess, with Microsoft Graph's entry made of the app's permissions alone,
-# as Graph's ids name them, and the other resources' entries as they are.
+# as Graph's ids name them, and the other resources' entries as they are, where the app keeps them.
 function Get-RequiredAccess($App, $GraphScopes, $Definition) {
 	$scopeIds = foreach ($scope in $Definition.Scopes) {
 		$found = $GraphScopes | Where-Object { (Get-Field $_ 'value') -eq $scope }
 		if ($null -eq $found) { throw "Microsoft Graph declares no delegated permission $scope." }
 		$found.id
 	}
-	$others = @((Get-List $App 'requiredResourceAccess') | Where-Object { (Get-Field $_ 'resourceAppId') -ne $GraphAppId })
-	return @($others) + @([ordered]@{
+	$others = @(if ($Definition.KeepsOtherAccess) { Get-OtherResourceAccess $App })
+	return $others + @([ordered]@{
 			resourceAppId  = $GraphAppId
 			resourceAccess = @($scopeIds | ForEach-Object { [ordered]@{ id = $_; type = 'Scope' } })
 		})
 }
 
 # The Graph permissions the app declares, by name, an application permission or an unknown one by its
-# type and id.
-function Get-DeclaredScopeList($App, $GraphScopes) {
+# type and id, and, for an app that holds Graph's alone, each other resource it asks access to.
+function Get-DeclaredScopeList($App, $GraphScopes, $Definition) {
 	$graph = (Get-List $App 'requiredResourceAccess') | Where-Object { (Get-Field $_ 'resourceAppId') -eq $GraphAppId } |
 		Select-Object -First 1
 	$names = foreach ($access in (Get-List $graph 'resourceAccess')) {
@@ -225,7 +298,10 @@ function Get-DeclaredScopeList($App, $GraphScopes) {
 		if ((Get-Field $access 'type') -eq 'Scope' -and $null -ne $scope) { $scope.value }
 		else { "$(Get-Field $access 'type') $(Get-Field $access 'id')" }
 	}
-	return @($names | Sort-Object)
+	$others = @(if (-not $Definition.KeepsOtherAccess) {
+			Get-OtherResourceAccess $App | ForEach-Object { "access to resource $(Get-Field $_ 'resourceAppId')" }
+		})
+	return @(@($names) + $others | Where-Object { $null -ne $_ } | Sort-Object)
 }
 
 # The certificate and private key OpenBao holds for the environment, once they make a pair: the key
@@ -357,8 +433,8 @@ function Invoke-Change([Change]$Change) {
 	}
 }
 
-function Format-RedirectUris([string[]]$Uris) {
-	return "redirect URI$(if ($Uris.Count -gt 1) { 's' }) $($Uris -join ', ')"
+function Format-RedirectUris([string[]]$Uris, [string]$Noun = 'redirect URI') {
+	return "$Noun$(if ($Uris.Count -gt 1) { 's' }) $($Uris -join ', ')"
 }
 
 # What a run does to one app: the app as it is, found or not, and the changes that give it what its
@@ -377,20 +453,20 @@ function Get-AppPlan($Definition, $App, $GraphScopes) {
 
 	if ($null -eq $App) {
 		$plan.Changes.Add([Change]::new('CreateApplication',
-				"Create the multi-tenant app $($Definition.DisplayName), with the six delegated permissions of the bridge's sign-in and the $(Format-RedirectUris $Definition.RedirectUris)", $plan))
+				"Create the multi-tenant $($Definition.ShortName) $($Definition.DisplayName), with $($Definition.PermissionsDescription) and the $(Format-RedirectUris $Definition.RedirectUris)", $plan))
 	} else {
 		if ((Get-Field $App 'signInAudience') -ne $MultiTenant) {
-			$plan.Changes.Add([Change]::new('MakeMultiTenant', 'Make the app multi-tenant', $plan))
+			$plan.Changes.Add([Change]::new('MakeMultiTenant', "Make the $($Definition.ShortName) multi-tenant", $plan))
 		}
 		$missingRedirectUris = @($Definition.RedirectUris | Where-Object { $plan.RedirectUris -notcontains $_ })
 		if ($missingRedirectUris.Count -gt 0) {
-			$plan.Changes.Add([Change]::new('AddRedirectUri', "Add the $(Format-RedirectUris $missingRedirectUris)", $plan))
+			$plan.Changes.Add([Change]::new('AddRedirectUri', "Add the $(Format-RedirectUris $missingRedirectUris $Definition.RedirectUriNoun)", $plan))
 		}
-		$declared = @(Get-DeclaredScopeList $App $GraphScopes)
+		$declared = @(Get-DeclaredScopeList $App $GraphScopes $Definition)
 		if (($declared -join ' ') -ne (($Definition.Scopes | Sort-Object) -join ' ')) {
 			$current = if ($declared.Count -gt 0) { $declared -join ', ' } else { 'none' }
 			$plan.Changes.Add([Change]::new('DeclarePermissions',
-					"Declare the six delegated permissions of the bridge's sign-in, $($Definition.Scopes -join ' '), in place of: $current", $plan))
+					"Declare $($Definition.PermissionsDescription), $($Definition.Scopes -join ' '), in place of: $current", $plan))
 		}
 	}
 	if (-not (Test-CertificateInPlace $listedCertificates $stored $Definition)) {
@@ -407,19 +483,29 @@ if ((Get-Field $account 'tenantId') -ne $TenantId.ToString()) {
 Assert-OpenBaoAccess
 
 $linagoraApp = Find-App $LinagoraDefinition
+$onboardingApp = Find-App $OnboardingDefinition
+# One app cannot be both: the plan of the second would declare the setup's permissions in place of the
+# bridge's, and the bridges would lose theirs.
+if ($null -ne $linagoraApp -and $null -ne $onboardingApp -and $linagoraApp.appId -eq $onboardingApp.appId) {
+	throw "The LINAGORA app and the onboarding app are one app, $($linagoraApp.appId): give the onboarding app's own id with -OnboardingAppId, or none, to make it."
+}
 $graphScopes = Get-List (Invoke-Az @('ad', 'sp', 'show', '--id', $GraphAppId)) 'oauth2PermissionScopes'
-$plan = Get-AppPlan $LinagoraDefinition $linagoraApp $graphScopes
-$changes = $plan.Changes
+$plans = @((Get-AppPlan $LinagoraDefinition $linagoraApp $graphScopes), (Get-AppPlan $OnboardingDefinition $onboardingApp $graphScopes))
+$changes = @($plans | ForEach-Object { $_.Changes })
 
 if ($changes.Count -eq 0) {
 	Write-Line 'Nothing to change.'
 } else {
 	Write-Line "Changes in the tenant ${TenantId}:"
 	$changes | ForEach-Object { Write-Line $_.Line }
-	if ($PSCmdlet.ShouldProcess("$DisplayName in $TenantId", "Make the $($changes.Count) changes listed")) {
-		$plan.AccessFile = Join-Path ([System.IO.Path]::GetTempPath()) "linagora-app-access-$([guid]::NewGuid()).json"
-		Set-Content -Path $plan.AccessFile -Value (ConvertTo-Json -InputObject @($plan.RequiredAccess) -Depth 5)
+	if ($PSCmdlet.ShouldProcess("$DisplayName and $OnboardingDisplayName in $TenantId", "Make the $($changes.Count) changes listed")) {
+		$accessFiles = [System.Collections.Generic.List[string]]::new()
 		try {
+			foreach ($plan in ($plans | Where-Object { $_.Changes.Count -gt 0 })) {
+				$plan.AccessFile = Join-Path ([System.IO.Path]::GetTempPath()) "linagora-app-access-$([guid]::NewGuid()).json"
+				$accessFiles.Add($plan.AccessFile)
+				Set-Content -Path $plan.AccessFile -Value (ConvertTo-Json -InputObject @($plan.RequiredAccess) -Depth 5)
+			}
 			foreach ($change in $changes) {
 				try {
 					Invoke-Change $change
@@ -433,7 +519,8 @@ if ($changes.Count -eq 0) {
 				}
 			}
 		} finally {
-			Remove-Item -Force $plan.AccessFile
+			# A file that was never made must not hide the error that stopped the run.
+			$accessFiles | ForEach-Object { Remove-Item -Force -ErrorAction SilentlyContinue $_ }
 		}
 		Write-Line 'Done.'
 	} elseif ($WhatIfPreference) {
@@ -443,6 +530,8 @@ if ($changes.Count -eq 0) {
 	}
 }
 
-if ($null -ne $plan.App) {
-	Write-Line "The app's client id: $(Get-Field $plan.App 'appId'), for bridgeMicrosoftClientId in the platform's values."
+foreach ($plan in $plans) {
+	if ($null -ne $plan.App) {
+		Write-Line ($plan.Definition.ClientIdLine -f (Get-Field $plan.App 'appId'))
+	}
 }

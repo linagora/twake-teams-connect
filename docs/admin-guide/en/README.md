@@ -196,6 +196,36 @@ Revoking a guest account's sessions in Microsoft Entra does not end its link: Mi
 
 To stop using the integration, ask LINAGORA to remove the bridge with Contact us. Twake Pro refuses to turn off the last chat application of your organization, or to delete the organization, while it has a bridge.
 
+## LINAGORA's onboarding app
+
+LINAGORA registers, in its own Microsoft tenant, a second app next to the one the bridge acts through: the onboarding app. It exists so that the platform can set a tenant up for a tenant admin, in that admin's own session, where the tenant pages ask the admin to do it by hand or with a script: require assignment on the bridge's app, assign the accounts and, in a partner tenant, invite the guest accounts and add them to a team. It is apart from the bridge's app on purpose: a consent to an app covers every permission registered on it, so the consent that a connection URL asks for never grants anything of the setup.
+
+Today no connection URL asks a tenant admin to consent to the onboarding app or to sign in with it, and the process in this guide does not change. When one does, Microsoft's consent page names the app and its permissions, and a tenant admin who declines it connects the tenant as they do today, with its setup done by hand.
+
+What the onboarding app may do is what its registration lists, and no more:
+
+- It holds delegated permissions of Microsoft Graph alone: it acts only as the tenant admin who is signed in, with the rights that admin has in their tenant. It holds no application permission, so it can do nothing in a tenant while no tenant admin is signed in.
+- It holds no offline access, so Microsoft gives the platform no refresh token for it. By design, the platform keeps its token in memory for the setup alone and drops it when the setup ends.
+- It holds no permission to read a chat, a message or a file.
+- It holds no `DelegatedPermissionGrant.ReadWrite.All`, so it grants no delegated consent: the optional consents, described in the tenant pages, stay the tenant admin's to give. Its `AppRoleAssignment.ReadWrite.All` is another power. Microsoft says it manages "permission grants for application permissions to any API" and "application assignments for any app", and warns that such a permission allows an application to grant additional privileges to itself, to other applications or to any user. The platform uses it to assign the bridge's users to the bridge's enterprise application.
+
+Its ten permissions, with what the setup uses each for and what Microsoft says each allows ([Microsoft Graph permissions reference](https://learn.microsoft.com/en-us/graph/permissions-reference), read on 2026-12-22):
+
+| Permission | The setup uses it to | Microsoft says it allows |
+| --- | --- | --- |
+| `User.Read` | Read the tenant's name and domains | Read the profile of the signed-in user and basic company information |
+| `User.ReadBasic.All` | Find an account by its address | Read a basic profile of other users: display name, first and last name, email address and photo |
+| `User.Invite.All` | Invite a guest account | Invite guest users to the organization |
+| `User.ReadWrite.All` | Delete a guest account | Read and write the full set of profile properties, reports and managers of other users in the organization. Microsoft's "Delete a user" page names it for deleting a user. Whether `User.DeleteRestore.All`, "Delete and restore users", is enough is left to a test run |
+| `Application.Read.All` | Find the bridge's enterprise application | Read applications and service principals |
+| `Application.ReadWrite.All` | Require assignment on the bridge's enterprise application, and create it where the tenant has none | Create, read, update and delete applications and service principals, and manage app role assignments except those exposed by Microsoft Graph, but not delegated permission grants |
+| `AppRoleAssignment.ReadWrite.All` | Assign an account to the bridge's enterprise application | Manage permission grants for application permissions to any API, and application assignments for any app. Microsoft cautions that it allows an application to grant additional privileges to itself, to other applications or to any user |
+| `Team.Create` | Create the guests' team | Create teams |
+| `TeamMember.Read.All` | Read the members of the guests' team | Read the members of teams |
+| `TeamMember.ReadWriteNonOwnerRole.All` | Add a guest account to the guests' team | Add and remove the members of teams, but not owners |
+
+The permissions are registered for these steps, and they allow what the last column says: three of them are broad, `User.ReadWrite.All`, `Application.ReadWrite.All` and `AppRoleAssignment.ReadWrite.All`. A tenant admin who does not want to give them declines the onboarding app, and does the setup by hand, as the pages [connecting your home tenant](home-tenant.md) and [connecting a partner tenant](partner-tenant.md) say.
+
 ## About this guide
 
 The Microsoft pages linked in this guide were last read on 2026-12-22. Microsoft renames the menus of its admin centers from time to time: where a step does not match what you see, the linked page says where the setting is now.

@@ -28,6 +28,29 @@ BeforeAll {
 	$connectionSource = Get-Content -Raw (Join-Path $PSScriptRoot '../src/platform/connections/microsoft.ts')
 	$connectionPaths = @([regex]::Matches($connectionSource, "makeUrlUnder\(publicUrl, '([^']+)'\)") | ForEach-Object { "/$($_.Groups[1].Value)" })
 	$script:DevRedirectUris = @(@('/signin/callback') + $connectionPaths | ForEach-Object { "$($script:Dev.PublicUrl)$_" })
+
+	# The onboarding app's redirect URI is the callback of the session's sign-in, whose token does the
+	# tenant setup, built as the platform builds the connection's sign-in callback.
+	$signInPath = [regex]::Match($connectionSource,
+		"makeSignInRedirectUri\(publicUrl: string\): string \{\s*return makeUrlUnder\(publicUrl, '([^']+)'\)").Groups[1].Value
+	$script:SessionRedirectPath = "/$signInPath"
+	$script:DevSessionRedirectUris = @("$($script:Dev.PublicUrl)$($script:SessionRedirectPath)")
+	$script:OnboardingName = 'Twake Teams Connect onboarding'
+	# The delegated permissions of the tenant setup, the least privileged ones of its Graph calls
+	# (docs/research/2026-12-22-onboarding-automation.md; the deletion of a guest account, the page for
+	# deleting a user, read 2026-12-22), by what each is for.
+	$script:OnboardingScopes = @(
+		'User.Read'                            # the organization's read, as the sign-in does
+		'User.ReadBasic.All'                   # find an account by its address
+		'User.Invite.All'                      # invite a guest account
+		'User.ReadWrite.All'                   # delete a guest account
+		'Application.Read.All'                 # read the LINAGORA app's service principal, to assign it
+		'Application.ReadWrite.All'            # require assignment, create that service principal
+		'AppRoleAssignment.ReadWrite.All'      # assign the account
+		'Team.Create'                          # create the guests' team
+		'TeamMember.Read.All'                  # read the team's members
+		'TeamMember.ReadWriteNonOwnerRole.All' # add a guest account to the team
+	)
 	$script:Staging = @{
 		Environment      = 'staging'
 		PublicUrl        = 'https://teams-connect-platform.staging.example.org'
@@ -38,6 +61,11 @@ BeforeAll {
 	$script:DevKeys = @{
 		Certificate = 'TWAKE_TEAMS_CONNECT_PLATFORM_BRIDGE_MICROSOFT_CLIENT_CERTIFICATE'
 		PrivateKey  = 'TWAKE_TEAMS_CONNECT_PLATFORM_BRIDGE_MICROSOFT_CLIENT_PRIVATE_KEY'
+	}
+	# The onboarding app's keys are not the bridges' (BRIDGE_ settings reach every bridge).
+	$script:DevOnboardingKeys = @{
+		Certificate = 'TWAKE_TEAMS_CONNECT_PLATFORM_ONBOARDING_MICROSOFT_CLIENT_CERTIFICATE'
+		PrivateKey  = 'TWAKE_TEAMS_CONNECT_PLATFORM_ONBOARDING_MICROSOFT_CLIENT_PRIVATE_KEY'
 	}
 
 	# LINAGORA's tenant and OpenBao in memory. A module keeps their state in its own scope, which the
@@ -52,7 +80,12 @@ BeforeAll {
 				# Microsoft Graph's delegated permissions, each with an id of its own.
 				GraphScopes              = @(
 					'User.Read', 'offline_access', 'Chat.Read', 'ChatMessage.Send', 'Chat.Create', 'ChatMember.ReadWrite',
-					'Files.Read.All', 'User.ReadBasic.All', 'Chat.ReadWrite'
+					'Files.Read.All', 'User.ReadBasic.All', 'Chat.ReadWrite',
+					'User.Invite.All', 'User.ReadWrite.All', 'Application.Read.All', 'Application.ReadWrite.All',
+					'AppRoleAssignment.ReadWrite.All', 'Team.Create', 'TeamMember.Read.All', 'TeamMember.ReadWriteNonOwnerRole.All',
+					# Permissions the onboarding app must not hold, listed beside the others as Graph lists them.
+					'DelegatedPermissionGrant.ReadWrite.All', 'Directory.ReadWrite.All', 'User.Read.All', 'Team.ReadBasic.All',
+					'TeamMember.ReadWrite.All'
 				) | ForEach-Object { @{ value = $_; id = [guid]::NewGuid().ToString() } }
 				# Entra answers that it does not find the app, to this many credential resets.
 				RefusedCredentialResets  = 0
@@ -60,7 +93,7 @@ BeforeAll {
 				Bao                      = @{}
 				BaoCapabilities          = 'create, read, update, patch, delete, list'
 				BaoRefusesWrites         = $false
-				# Each change, in order, as its command's first words.
+				# Each change, in order, as its command's first words, and the name of the app it changes.
 				Events                   = [System.Collections.Generic.List[string]]::new()
 				# Everything that left the script: the command lines' arguments, the files Azure's read,
 				# what OpenBao's read on its standard input, and what the script wrote to files.
@@ -113,8 +146,11 @@ BeforeAll {
 			switch -Wildcard ($command) {
 				'account show*' { return Send-Answer 0 @{ tenantId = $script:State.SignedInTenant } }
 				'ad app list*' {
+					# Azure's command line filters on startswith(displayName, ...): the apps whose name
+					# begins with the one given (azure-cli, role/custom.py, read 2026-12-22).
 					$name = Get-Option $Arguments '--display-name'
-					return Send-Answer 0 @($script:State.Apps | Where-Object { $_.displayName -eq $name })
+					return Send-Answer 0 @($script:State.Apps |
+							Where-Object { $_.displayName.StartsWith($name, [System.StringComparison]::OrdinalIgnoreCase) })
 				}
 				'ad app show*' {
 					$app = Find-FakeApp (Get-Option $Arguments '--id')
@@ -140,7 +176,7 @@ BeforeAll {
 						keyCredentials         = @()
 					}
 					$script:State.Apps.Add($app)
-					$script:State.Events.Add('az ad app create')
+					$script:State.Events.Add("az ad app create $($app.displayName)")
 					return Send-Answer 0 $app
 				}
 				'ad app update*' {
@@ -151,7 +187,7 @@ BeforeAll {
 					if ($null -ne $uris) { $app.web = @{ redirectUris = @($uris) } }
 					$access = Get-Option $Arguments '--required-resource-accesses'
 					if ($null -ne $access) { $app.requiredResourceAccess = @(Read-AzFile $access | ConvertFrom-Json -AsHashtable) }
-					$script:State.Events.Add('az ad app update')
+					$script:State.Events.Add("az ad app update $($app.displayName)")
 					return Send-Answer 0
 				}
 				'ad app credential reset*' {
@@ -172,7 +208,7 @@ BeforeAll {
 					}
 					$kept = @(if ($Arguments -contains '--append') { $app.keyCredentials })
 					$app.keyCredentials = $kept + @($credential)
-					$script:State.Events.Add('az ad app credential reset')
+					$script:State.Events.Add("az ad app credential reset $($app.displayName)")
 					return Send-Answer 0 @{ appId = $app.appId; tenant = $script:State.SignedInTenant }
 				}
 				default { throw "The fake tenant has no answer for: az $command" }
@@ -234,6 +270,10 @@ BeforeAll {
 		}
 	}
 
+	function Get-AppNamed([string]$Name) {
+		return (Get-Fake).Apps | Where-Object { $_.displayName -eq $Name } | Select-Object -First 1
+	}
+
 	# The names of the Graph permissions the app declares, in order.
 	function Get-DeclaredScopeList($App) {
 		$graph = $App.requiredResourceAccess | Where-Object { $_.resourceAppId -eq '00000003-0000-0000-c000-000000000000' }
@@ -248,13 +288,28 @@ BeforeAll {
 		return (Get-Fake).Bao["$($Environment.OpenBaoNamespace)/secret/$($Environment.OpenBaoPath)"]
 	}
 
-	# The environment's certificate and private key, as OpenBao holds them: building the pair fails
-	# when the key is not the certificate's.
-	function Get-StoredPair([hashtable]$Environment) {
+	# The environment's certificate and private key of an app, the bridges' unless the owner is given, as
+	# OpenBao holds them: building the pair fails when the key is not the certificate's.
+	function Get-StoredPair([hashtable]$Environment, [string]$Owner = 'BRIDGE') {
 		$secret = Get-StoredSecret $Environment
 		$prefix = if ($Environment.ContainsKey('OpenBaoKeyPrefix')) { $Environment.OpenBaoKeyPrefix } else { '' }
 		return [System.Security.Cryptography.X509Certificates.X509Certificate2]::CreateFromPem(
-			$secret["${prefix}BRIDGE_MICROSOFT_CLIENT_CERTIFICATE"], $secret["${prefix}BRIDGE_MICROSOFT_CLIENT_PRIVATE_KEY"])
+			$secret["${prefix}${Owner}_MICROSOFT_CLIENT_CERTIFICATE"], $secret["${prefix}${Owner}_MICROSOFT_CLIENT_PRIVATE_KEY"])
+	}
+
+	# The private key reaches OpenBao on its standard input alone: no part of it is in the command line's
+	# arguments, in what Azure's command line reads, in a file the script writes or in a line it shows.
+	# Any part of the key's body would show where the key went.
+	function Assert-KeyReachedOpenBaoAlone($Run, [hashtable]$Write, [string]$KeyName, [hashtable]$Environment) {
+		$fake = Get-Fake
+		$Write.Arguments | Should -Contain "$KeyName=-"
+		$body = ((Get-StoredSecret $Environment)[$KeyName] -split "`n" | Where-Object { $_ -notmatch '-----' }) -join ''
+		$part = $body.Substring([int]($body.Length / 2), 40)
+		$Write.Stdin -replace "`n", '' | Should -Match ([regex]::Escape($part))
+		$Write.Arguments -join '' | Should -Not -Match ([regex]::Escape($part))
+		($fake.AzInputs -join '') -replace "`n", '' | Should -Not -Match ([regex]::Escape($part))
+		($fake.FileWrites -join '') -replace "`n", '' | Should -Not -Match ([regex]::Escape($part))
+		(($Run.Lines + $Run.Output) -join '') -replace "`n", '' | Should -Not -Match ([regex]::Escape($part))
 	}
 
 	# The thumbprint of a certificate the app lists.
@@ -278,8 +333,10 @@ BeforeAll {
 		}
 	}
 
+	# An app of LINAGORA's name, unless the properties given name another.
 	function Add-HandMadeApp([hashtable]$App) {
-		$made = @{ appId = [guid]::NewGuid().ToString(); id = [guid]::NewGuid().ToString(); displayName = 'Twake Teams Connect' } + $App
+		$made = @{ appId = [guid]::NewGuid().ToString(); id = [guid]::NewGuid().ToString(); displayName = 'Twake Teams Connect' }
+		foreach ($property in $App.Keys) { $made[$property] = $App[$property] }
 		(Get-Fake).Apps.Add($made)
 		return $made
 	}
@@ -309,6 +366,10 @@ Describe 'The platform admin''s script for the LINAGORA app' {
 				"the bridge's sign-in and the redirect URIs $($script:DevRedirectUris -join ', ')")
 			$run.Lines | Should -Contain ('Add the certificate Twake Teams Connect dev, valid one year, whose private key goes to ' +
 				'OpenBao, secret/cicd in twake/dev')
+			$run.Lines | Should -Contain ("Create the multi-tenant onboarding app Twake Teams Connect onboarding, with the delegated " +
+				"permissions of the tenant setup and the redirect URI $($script:DevSessionRedirectUris -join ', ')")
+			$run.Lines | Should -Contain ('Add the certificate Twake Teams Connect onboarding dev, valid one year, whose private key goes ' +
+				'to OpenBao, secret/cicd in twake/dev')
 			$run.Lines | Should -Contain 'Dry run: nothing changed.'
 			(Get-Fake).Events | Should -BeNullOrEmpty
 			(Get-Fake).BaoWrites | Should -BeNullOrEmpty
@@ -318,9 +379,7 @@ Describe 'The platform admin''s script for the LINAGORA app' {
 			$run = Invoke-Setup
 
 			$fake = Get-Fake
-			$fake.Apps.Count | Should -Be 1
-			$app = $fake.Apps[0]
-			$app.displayName | Should -Be 'Twake Teams Connect'
+			$app = Get-AppNamed 'Twake Teams Connect'
 			$app.signInAudience | Should -Be 'AzureADMultipleOrgs'
 			$app.web.redirectUris | Should -Be $script:DevRedirectUris
 			Get-DeclaredScopeList $app | Should -Be $script:BridgeScopes
@@ -328,21 +387,57 @@ Describe 'The platform admin''s script for the LINAGORA app' {
 			$pair = Get-StoredPair $script:Dev
 			$pair.HasPrivateKey | Should -BeTrue
 			Get-Thumbprint $app.keyCredentials[0] | Should -Be $pair.Thumbprint
-			$fake.Events | Should -Be @('az ad app create', 'bao kv patch', 'az ad app credential reset')
+			$fake.Events | Should -Be @(
+				'az ad app create Twake Teams Connect', 'bao kv patch', 'az ad app credential reset Twake Teams Connect'
+				"az ad app create $($script:OnboardingName)", 'bao kv patch', "az ad app credential reset $($script:OnboardingName)"
+			)
 			$write = $fake.BaoWrites[0]
 			$write.Arguments | Should -Contain '-namespace=twake/dev'
 			$write.Arguments | Should -Contain '-address=https://openbao.example.org'
-			$write.Arguments | Should -Contain "$($script:DevKeys.PrivateKey)=-"
-			# Any part of the key's body would show where the key went.
-			$body = ((Get-StoredSecret $script:Dev)[$script:DevKeys.PrivateKey] -split "`n" | Where-Object { $_ -notmatch '-----' }) -join ''
-			$part = $body.Substring([int]($body.Length / 2), 40)
-			$write.Stdin -replace "`n", '' | Should -Match ([regex]::Escape($part))
-			$write.Arguments -join '' | Should -Not -Match ([regex]::Escape($part))
-			($fake.AzInputs -join '') -replace "`n", '' | Should -Not -Match ([regex]::Escape($part))
-			($fake.FileWrites -join '') -replace "`n", '' | Should -Not -Match ([regex]::Escape($part))
-			(($run.Lines + $run.Output) -join '') -replace "`n", '' | Should -Not -Match ([regex]::Escape($part))
+			Assert-KeyReachedOpenBaoAlone $run $write $script:DevKeys.PrivateKey $script:Dev
 			$fake.CertificateFiles | ForEach-Object { Test-Path $_ | Should -BeFalse }
 			$run.Lines | Should -Contain "The app's client id: $($app.appId), for bridgeMicrosoftClientId in the platform's values."
+		}
+
+		It "creates the multi-tenant onboarding app apart from the LINAGORA app, with the session's redirect URI alone" {
+			Invoke-Setup | Out-Null
+
+			$fake = Get-Fake
+			$fake.Apps.Count | Should -Be 2
+			$linagora = Get-AppNamed 'Twake Teams Connect'
+			$onboarding = Get-AppNamed $script:OnboardingName
+			$onboarding.appId | Should -Not -Be $linagora.appId
+			$onboarding.signInAudience | Should -Be 'AzureADMultipleOrgs'
+			$onboarding.web.redirectUris | Should -Be $script:DevSessionRedirectUris
+		}
+
+		It "gives the onboarding app the delegated permissions of the tenant setup alone: no application permission, no offline_access, and nothing of another resource" {
+			Invoke-Setup | Out-Null
+
+			$onboarding = Get-AppNamed $script:OnboardingName
+			Get-DeclaredScopeList $onboarding | Should -Be ($script:OnboardingScopes | Sort-Object)
+			@($onboarding.requiredResourceAccess).Count | Should -Be 1
+		}
+
+		It "gives the onboarding app a certificate of the environment, as the LINAGORA app has one, whose private key reaches OpenBao alone, in keys of its own, before Entra gets the certificate" {
+			$run = Invoke-Setup
+
+			$fake = Get-Fake
+			$onboarding = Get-AppNamed $script:OnboardingName
+			$onboarding.keyCredentials.displayName | Should -Be 'Twake Teams Connect onboarding dev'
+			$pair = Get-StoredPair $script:Dev 'ONBOARDING'
+			$pair.HasPrivateKey | Should -BeTrue
+			Get-Thumbprint $onboarding.keyCredentials[0] | Should -Be $pair.Thumbprint
+			# The LINAGORA app's pair is left as it is, beside the onboarding app's.
+			(Get-StoredPair $script:Dev).Thumbprint | Should -Not -Be $pair.Thumbprint
+			$write = $fake.BaoWrites[1]
+			$write.Arguments | Should -Contain '-namespace=twake/dev'
+			$write.Arguments | Should -Not -Contain "$($script:DevKeys.PrivateKey)=-"
+			Assert-KeyReachedOpenBaoAlone $run $write $script:DevOnboardingKeys.PrivateKey $script:Dev
+			$fake.CertificateFiles | ForEach-Object { Test-Path $_ | Should -BeFalse }
+			$run.Lines | Should -Contain ('Add the certificate Twake Teams Connect onboarding dev, valid one year, whose private key goes ' +
+				'to OpenBao, secret/cicd in twake/dev')
+			$run.Lines | Should -Contain "The onboarding app's client id: $($onboarding.appId), for ONBOARDING_MICROSOFT_CLIENT_ID in the platform's settings."
 		}
 
 		It "tries again to give Entra the certificate while Entra does not find the app it has just made" {
@@ -372,6 +467,9 @@ Describe 'The platform admin''s script for the LINAGORA app' {
 
 			(Get-Fake).Apps[0].web.redirectUris | Should -Be @('http://localhost/signin/callback')
 			(Get-Fake).Apps[0].keyCredentials.displayName | Should -Be 'Twake Teams Connect contract'
+			# The runs of the tenant setup catch the session's sign-in on localhost, as the contract suite does.
+			(Get-AppNamed $script:OnboardingName).web.redirectUris | Should -Be @("http://localhost$($script:SessionRedirectPath)")
+			(Get-AppNamed $script:OnboardingName).keyCredentials.displayName | Should -Be 'Twake Teams Connect onboarding contract'
 		}
 	}
 
@@ -391,8 +489,7 @@ Describe 'The platform admin''s script for the LINAGORA app' {
 		It "adds another environment's redirect URIs and a certificate of its own, and keeps the first environment's" {
 			Invoke-Setup $script:Staging | Out-Null
 
-			$app = (Get-Fake).Apps[0]
-			(Get-Fake).Apps.Count | Should -Be 1
+			$app = Get-AppNamed 'Twake Teams Connect'
 			$app.web.redirectUris | Should -Be @(
 				$script:DevRedirectUris
 				'https://teams-connect-platform.staging.example.org/signin/callback'
@@ -402,7 +499,18 @@ Describe 'The platform admin''s script for the LINAGORA app' {
 			$app.keyCredentials.displayName | Should -Be @('Twake Teams Connect dev', 'Twake Teams Connect staging')
 			Get-Thumbprint $app.keyCredentials[0] | Should -Be (Get-StoredPair $script:Dev).Thumbprint
 			Get-Thumbprint $app.keyCredentials[1] | Should -Be (Get-StoredPair $script:Staging).Thumbprint
-			(Get-Fake).Events | Should -Be @('az ad app update', 'bao kv patch', 'az ad app credential reset')
+			$onboarding = Get-AppNamed $script:OnboardingName
+			$onboarding.web.redirectUris | Should -Be @(
+				$script:DevSessionRedirectUris
+				'https://teams-connect-platform.staging.example.org/connect/signin/callback'
+			)
+			$onboarding.keyCredentials.displayName | Should -Be @('Twake Teams Connect onboarding dev', 'Twake Teams Connect onboarding staging')
+			Get-Thumbprint $onboarding.keyCredentials[0] | Should -Be (Get-StoredPair $script:Dev 'ONBOARDING').Thumbprint
+			Get-Thumbprint $onboarding.keyCredentials[1] | Should -Be (Get-StoredPair $script:Staging 'ONBOARDING').Thumbprint
+			(Get-Fake).Events | Should -Be @(
+				'az ad app update Twake Teams Connect', 'bao kv patch', 'az ad app credential reset Twake Teams Connect'
+				"az ad app update $($script:OnboardingName)", 'bao kv patch', "az ad app credential reset $($script:OnboardingName)"
+			)
 		}
 
 		It "adds the two redirect URIs of a tenant's connection to an app that lists the bridges' sign-in callback alone, and nothing else" {
@@ -413,7 +521,7 @@ Describe 'The platform admin''s script for the LINAGORA app' {
 
 			$run.Lines | Should -Contain "Add the redirect URIs $($script:DevRedirectUris[1..2] -join ', ')"
 			(Get-Fake).Apps[0].web.redirectUris | Should -Be $script:DevRedirectUris
-			(Get-Fake).Events | Should -Be @('az ad app update')
+			(Get-Fake).Events | Should -Be @('az ad app update Twake Teams Connect')
 		}
 
 		It 'gives the environment a new certificate when OpenBao no longer holds the one Entra lists' {
@@ -469,6 +577,66 @@ Describe 'The platform admin''s script for the LINAGORA app' {
 
 			$run.Lines | Should -Contain 'Nothing to change.'
 		}
+
+		It 'finds the onboarding app by its id when the tenant has another of its name' {
+			$id = (Get-AppNamed $script:OnboardingName).appId
+			Add-HandMadeApp @{
+				displayName = $script:OnboardingName; signInAudience = 'AzureADMyOrg'; web = @{ redirectUris = @() }
+				requiredResourceAccess = @(); keyCredentials = @()
+			} | Out-Null
+
+			{ Invoke-Setup } | Should -Throw "*apps named $($script:OnboardingName): give the platform's onboarding app with -OnboardingAppId*"
+			$run = Invoke-Setup -Arguments @{ OnboardingAppId = $id }
+
+			$run.Lines | Should -Contain 'Nothing to change.'
+		}
+
+		It "refuses an id that makes the LINAGORA app the onboarding app, or the onboarding app the LINAGORA app, before it changes anything" {
+			$linagora = Get-AppNamed 'Twake Teams Connect'
+			$onboarding = Get-AppNamed $script:OnboardingName
+
+			{ Invoke-Setup -Arguments @{ OnboardingAppId = $linagora.appId } } | Should -Throw '*are one app*-OnboardingAppId*'
+			{ Invoke-Setup -Arguments @{ AppId = $onboarding.appId } } | Should -Throw '*are one app*-OnboardingAppId*'
+			(Get-Fake).Events | Should -BeNullOrEmpty
+		}
+
+		It "makes the onboarding app beside a LINAGORA app that exists, and changes nothing of the LINAGORA app's registration" {
+			# An environment the previous version of the script registered: the LINAGORA app and its
+			# certificate, and no onboarding app.
+			$fake = Get-Fake
+			$fake.Apps.Remove((Get-AppNamed $script:OnboardingName)) | Out-Null
+			$secret = Get-StoredSecret $script:Dev
+			$secret.Remove($script:DevOnboardingKeys.Certificate)
+			$secret.Remove($script:DevOnboardingKeys.PrivateKey)
+			$linagoraBefore = ConvertTo-Json (Get-AppNamed 'Twake Teams Connect') -Depth 10
+			$pairBefore = (Get-StoredPair $script:Dev).Thumbprint
+
+			$run = Invoke-Setup
+
+			$fake.Events | Should -Be @(
+				"az ad app create $($script:OnboardingName)", 'bao kv patch', "az ad app credential reset $($script:OnboardingName)"
+			)
+			ConvertTo-Json (Get-AppNamed 'Twake Teams Connect') -Depth 10 | Should -Be $linagoraBefore
+			(Get-StoredPair $script:Dev).Thumbprint | Should -Be $pairBefore
+			$run.Lines | Should -Not -Contain 'Make the app multi-tenant'
+			Get-DeclaredScopeList (Get-AppNamed 'Twake Teams Connect') | Should -Be $script:BridgeScopes
+		}
+
+		It "makes the LINAGORA app in a tenant that has the onboarding app alone, though the onboarding app's name begins with the LINAGORA app's, and leaves the onboarding app as it is" {
+			$fake = Get-Fake
+			$fake.Apps.Remove((Get-AppNamed 'Twake Teams Connect')) | Out-Null
+			$secret = Get-StoredSecret $script:Dev
+			$secret.Remove($script:DevKeys.Certificate)
+			$secret.Remove($script:DevKeys.PrivateKey)
+			$onboardingBefore = ConvertTo-Json (Get-AppNamed $script:OnboardingName) -Depth 10
+
+			Invoke-Setup | Out-Null
+
+			$fake.Events | Should -Be @(
+				'az ad app create Twake Teams Connect', 'bao kv patch', 'az ad app credential reset Twake Teams Connect'
+			)
+			ConvertTo-Json (Get-AppNamed $script:OnboardingName) -Depth 10 | Should -Be $onboardingBefore
+		}
 	}
 
 	Context 'with an app made by hand' {
@@ -495,6 +663,50 @@ Describe 'The platform admin''s script for the LINAGORA app' {
 			$app.web.redirectUris | Should -Be (@('https://other.example.org/callback') + $script:DevRedirectUris)
 			Get-DeclaredScopeList $app | Should -Be $script:BridgeScopes
 			$app.keyCredentials.displayName | Should -Be 'Twake Teams Connect dev'
+		}
+
+		It "makes the onboarding app multi-tenant, with the delegated permissions of the tenant setup in place of the permissions and the other resources' access it declared, and adds the session's redirect URI" {
+			$graphScopes = (Get-Fake).GraphScopes
+			$idOf = { param([string]$Name) ($graphScopes | Where-Object { $_.value -eq $Name }).id }
+			Add-HandMadeApp @{
+				displayName            = $script:OnboardingName
+				signInAudience         = 'AzureADMyOrg'
+				web                    = @{ redirectUris = @('https://other.example.org/callback') }
+				requiredResourceAccess = @(
+					@{
+						resourceAppId  = '00000003-0000-0000-c000-000000000000'
+						resourceAccess = @(
+							@{ id = (& $idOf 'User.Read'); type = 'Scope' }
+							@{ id = (& $idOf 'offline_access'); type = 'Scope' }
+							@{ id = (& $idOf 'DelegatedPermissionGrant.ReadWrite.All'); type = 'Scope' }
+							@{ id = '33333333-4444-5555-6666-777777777777'; type = 'Role' }
+						)
+					}
+					@{
+						resourceAppId  = '22222222-3333-4444-5555-666666666666'
+						resourceAccess = @(@{ id = '44444444-5555-6666-7777-888888888888'; type = 'Scope' })
+					}
+				)
+				keyCredentials         = @()
+			} | Out-Null
+
+			$run = Invoke-Setup
+
+			$run.Lines | Should -Contain 'Make the onboarding app multi-tenant'
+			$run.Lines | Should -Contain "Add the onboarding app's redirect URI $($script:DevSessionRedirectUris -join ', ')"
+			$declare = @($run.Lines | Where-Object { $_.StartsWith('Declare the delegated permissions of the tenant setup, ') })
+			$declare.Count | Should -Be 1
+			foreach ($was in 'DelegatedPermissionGrant.ReadWrite.All', 'offline_access', 'Role 33333333-4444-5555-6666-777777777777',
+				'access to resource 22222222-3333-4444-5555-666666666666') {
+				$declare[0] | Should -Match ("in place of: .*" + [regex]::Escape($was))
+			}
+			$onboarding = Get-AppNamed $script:OnboardingName
+			$onboarding.signInAudience | Should -Be 'AzureADMultipleOrgs'
+			$onboarding.web.redirectUris | Should -Be (@('https://other.example.org/callback') + $script:DevSessionRedirectUris)
+			Get-DeclaredScopeList $onboarding | Should -Be ($script:OnboardingScopes | Sort-Object)
+			@($onboarding.requiredResourceAccess).Count | Should -Be 1
+			# The LINAGORA app, made in the same run, keeps the bridge's permissions apart from the onboarding app's.
+			Get-DeclaredScopeList (Get-AppNamed 'Twake Teams Connect') | Should -Be $script:BridgeScopes
 		}
 
 		It 'completes an app whose answer leaves out its redirect URIs and its permissions' {
@@ -533,6 +745,23 @@ Describe 'The platform admin''s script for the LINAGORA app' {
 			Invoke-Setup | Out-Null
 
 			Get-Thumbprint (Get-Fake).Apps[0].keyCredentials[0] | Should -Be (Get-StoredPair $script:Dev).Thumbprint
+		}
+
+		It "gives Entra no certificate of the onboarding app when OpenBao refuses its write, and a run once it accepts adds it, beside the LINAGORA app's" {
+			Invoke-Setup | Out-Null
+			$linagoraPair = (Get-StoredPair $script:Dev).Thumbprint
+			(Get-AppNamed $script:OnboardingName).keyCredentials = @()
+			(Get-StoredSecret $script:Dev).Remove($script:DevOnboardingKeys.Certificate)
+			(Get-Fake).BaoRefusesWrites = $true
+
+			{ Invoke-Setup } | Should -Throw "*Could not add the certificate $($script:OnboardingName) dev*OpenBao refused*Run the script again*"
+			(Get-AppNamed $script:OnboardingName).keyCredentials | Should -BeNullOrEmpty
+
+			(Get-Fake).BaoRefusesWrites = $false
+			Invoke-Setup | Out-Null
+
+			Get-Thumbprint (Get-AppNamed $script:OnboardingName).keyCredentials[0] | Should -Be (Get-StoredPair $script:Dev 'ONBOARDING').Thumbprint
+			(Get-StoredPair $script:Dev).Thumbprint | Should -Be $linagoraPair
 		}
 	}
 }

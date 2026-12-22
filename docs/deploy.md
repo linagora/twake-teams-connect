@@ -174,7 +174,7 @@ The chart runs the platform, which runs the bridge of each Twake Workplace B2B o
        organizationsNamespace: <the namespace of the organizations' Synapses>
        controlPlaneUrl: https://<the control plane's host>/api/v1/deployments
        controlPlaneActor: <the email address the control plane's audit names as acting>
-       bridgeMicrosoftClientId: <the client ID of the platform's app registration, which the script prints>
+       bridgeMicrosoftClientId: <the client ID of the platform's app registration, the LINAGORA app's, on the line of the script's output that starts "The app's client id">
      ingress:
        enabled: true
        className: <the cluster's ingress class>
