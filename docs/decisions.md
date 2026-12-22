@@ -2412,3 +2412,31 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: agent (autonomous run of Lot 9, ticket #329), with the times that the run's brief gave for the tickets #329 to #333, to be confirmed by the maintainer
 - Why: a screen needs a time to give each call, and the calls differ in what they wait for: a read and a connection URL wait for the platform alone, a tenant's change for its save, an allowlist change for the bridge to run with it, and a creation for the homeserver's check and its first steps. The numbers are the brief's and were not measured here.
 - Scope: the docs of the applications' API, #329 and the tickets of #326 that add a call.
+
+## 2026-12-21, [Product] An organization's statement counts each person once over all its bridges, and each bridge's own statement does not change
+
+- Decision: the statement of an organization for a month merges the Matrix accounts that each of its bridges bills that month, deleted bridges included, as `computeStatements` counts them, so that a person with several links, or with links in two bridges of the organization, counts once. `GET /api/statements/{month}`, `GET /api/bridges/{id}/statements/{month}`, `statements show` and `bridges statement` still count each bridge on its own. Twake Pro and the Twake dashboard read the organization's statement, and neither reads a bridge's.
+- Decided by: agent (autonomous run of Lot 9, ticket #333), to be confirmed by the maintainer
+- Why: the sponsor is invoiced for an organization, which can have had a bridge deleted and made again within a month, and GLOSSARY.md counts a billed internal user once whatever the number of their links and of the organization's bridges. The per-bridge statement is what the platform admin reads to find which bridge holds which link, and #242's docs and tests describe it: changing it would change both for no gain.
+- Scope: #333.
+
+## 2026-12-21, [Product] The months that have a statement run from an organization's first bridge or link to the current month, and the current month is not over
+
+- Decision: the first month of an organization is the month, in UTC, of the earliest of its bridges' creation, deleted bridges included, and of the start of its links' periods; the platform's is the earliest of any organization, and `firstMonth` is null while nothing was made, when no month can be opened. Each month from the first to the current one can be opened and no other: a month before the first or after the current one is `404`, and one not written `YYYY-MM` is `400`. The current month has `isOver` false, since its numbers change until the next month begins, which the answer and the file say, and a month before it is over. The Twake dashboard has no route for one organization's months, as the contract has none: it opens an organization's statement of any month from the organization's own first month to the current one.
+- Decided by: agent (autonomous run of Lot 9, ticket #333), to be confirmed by the maintainer
+- Why: a month before the organization's first bridge would be a statement of zeros that a screen lists forever, and the platform holds the two instants without a new column. A link's period can be older than its bridge, when a bridge is made again over copied periods, so the first month takes the earlier instant, and no billed person falls in a month that cannot be opened. The contract says each month between the first and the current one can be opened, and no other.
+- Scope: #333; the periods are those of #242.
+
+## 2026-12-21, [Product] In an organization's first month everybody has joined and there is no month before
+
+- Decision: in the first month of an organization, `previous` is null, `left` is empty and every person has `hasJoined` true. In the first month of the platform, the Twake dashboard's page has `previousMonth` null, every line's previous number 0 and `joined` equal to its number. A file says "none (first month)" for the month before and gives no change.
+- Decided by: agent (autonomous run of Lot 9, ticket #333), to be confirmed by the maintainer
+- Why: a first month has nothing to compare with, and nobody was billed before it: that everybody joined is true, and tells the sponsor how many new users to invoice, where a `hasJoined` that is null would be a third state for each screen to handle. The contract's fields keep one shape, with `previous` null as its only mark.
+- Scope: #333.
+
+## 2026-12-21, [Tech] The Twake dashboard's month lists the organizations billed in it or in the month before, and those with a bridge that is not deleted, from their own first month
+
+- Decision: a line for each organization billed in the month or in the month before, and for each organization that has a bridge that is not deleted, in any of its states, with zeros when nobody is billed, from the organization's own first month on: a month before an organization's first has no line of it, though it has a bridge now. An organization whose only bridge is deleted has a line for the months it billed in and for the month after each. The numbers are those of the organization's statement, so that the line and the statement of the same month agree, and each line leads to a statement that opens.
+- Decided by: agent (autonomous run of Lot 9, ticket #333), to be confirmed by the maintainer
+- Why: the contract says billed in one of the two months or with a bridge; a bridge that is being created or deleted is one the sponsor may ask about, and the line of a deleted one's last month shows the users it still billed. An organization has no statement before its first month, which is `404`: a line of zeros for a month in which it did not exist would lead to a statement that does not open, and the organization's file would be refused.
+- Scope: #333.
