@@ -19,6 +19,18 @@ export function setting<T extends z.ZodType>(schema: T): z.ZodPreprocess<T> {
 }
 
 export const httpUrl = z.url({ protocol: /^https?$/, error: 'Not an http(s) URL' });
+
+// An address that a credential may be shown to: HTTPS, or plain HTTP on the machine itself, for the
+// stacks that run a fake of the server.
+export function isSecureOrLocal(url: URL): boolean {
+	return (
+		url.protocol === 'https:' ||
+		/(^|\.)localhost$/.test(url.hostname) ||
+		url.hostname === '127.0.0.1' ||
+		url.hostname === '[::1]'
+	);
+}
+
 export const postgresUrl = z.url({ protocol: /^postgres(ql)?$/, error: 'Not a postgres URL' });
 // A token a service checks or presents, long enough not to be guessed.
 export const secretToken = z.string().min(32, 'Shorter than 32 characters');
