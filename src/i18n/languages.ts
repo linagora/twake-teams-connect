@@ -4,8 +4,9 @@ export const LANGUAGES = ['de', 'en', 'es', 'fr', 'it', 'ru', 'vi'] as const;
 
 export type Language = (typeof LANGUAGES)[number];
 
-// The language of a reader whose browser names none of the seven: the bridge bot's.
-const DEFAULT_LANGUAGE: Language = 'fr';
+// The language of a reader who names none of the seven, whose browser or caller does not: the
+// bridge bot's.
+export const DEFAULT_LANGUAGE: Language = 'fr';
 
 // The language the browser prefers among the seven: its Accept-Language header lists language
 // tags, each with a weight (RFC 9110, section 12.5.4). A regional variant gets its language, a
