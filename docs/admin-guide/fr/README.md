@@ -40,7 +40,7 @@ Ce qui passe et ce qui ne passe pas :
 
 ### 1. Demander à LINAGORA d’activer Microsoft Teams
 
-Connectez-vous à Twake Pro et ouvrez Microsoft Teams dans le menu de gauche, sous Configuration du Workplace. Si vous ne le voyez pas, ou si la page indique « Microsoft Teams n’est pas activé pour votre organisation », sélectionnez Contactez-nous et dites que vous le voulez, en précisant si c’est pour le cas 1, le cas 2 ou les deux. LINAGORA active la section et crée la passerelle de votre organisation. La page affiche alors l’état de la passerelle, En attente de son tenant d’accueil.
+Connectez-vous à Twake Pro et ouvrez Microsoft Teams dans le menu de gauche, sous Configuration du Workplace. Si vous ne le voyez pas, ou si la page indique « Microsoft Teams n’est pas activé pour votre organisation », sélectionnez Contactez-nous et dites que vous le voulez, en précisant si c’est pour le cas 1, le cas 2 ou les deux et, si vous voulez l’aide du bot de la passerelle dans une autre langue que le français, laquelle. LINAGORA active la section et crée la passerelle de votre organisation. La page affiche alors l’état de la passerelle, En attente de son tenant d’accueil. [Ce que voit un collaborateur](#ce-que-voit-un-collaborateur) dit ce que change la langue de la passerelle.
 
 Si Twake Pro indique que votre compte ne peut pas gérer la passerelle Microsoft Teams, demandez à un propriétaire de votre organisation de vous y donner accès.
 
@@ -149,7 +149,7 @@ Tenants Microsoft liste le tenant d’accueil et les tenants partenaires, chacun
 
 ### Trace
 
-Trace liste les changements faits à votre passerelle, le plus récent d’abord : qui les a faits, quand et s’ils ont abouti. Vous pouvez filtrer par Auteur, Action, Du et Au, et la trace garde douze mois. Elle enregistre la création et la suppression de la passerelle, les changements de tenants et de liste d’autorisation, ainsi que les demandes, les révocations et les utilisations d’URL de connexion. Les personnes de LINAGORA apparaissent sous le nom LINAGORA, et un échec est dit sans sa raison technique.
+Trace liste les changements faits à votre passerelle, le plus récent d’abord : qui les a faits, quand et s’ils ont abouti. Vous pouvez filtrer par Auteur, Action, Du et Au, et la trace garde douze mois. Elle enregistre la création et la suppression de la passerelle, les changements de tenants, de liste d’autorisation et de langue de la passerelle, ainsi que les demandes, les révocations et les utilisations d’URL de connexion. Les personnes de LINAGORA apparaissent sous le nom LINAGORA, et un échec est dit sans sa raison technique.
 
 ### Relevés
 
@@ -165,7 +165,7 @@ Relevés liste les collaborateurs facturés à votre organisation, mois par mois
 
 **Ce que la passerelle dit dans les salons.** Le premier message de chaque salon liste ce qui ne passe pas. Quand un message ne peut pas être envoyé ni montré, le bot de la passerelle le dit dans le salon, par exemple quand une modification faite dans Twake Chat n’est pas arrivée dans Microsoft Teams.
 
-**La langue.** Le bot de la passerelle écrit aujourd’hui en français, quelle que soit la langue de la personne, et ses avis dans les salons aussi. Les pages de connexion suivent la langue du navigateur.
+**La langue.** Le bot de la passerelle écrit aujourd’hui en français, quelle que soit la langue de la personne : ses messages sur les liaisons et les adresses de connexion, et ses avis dans les salons, sont en français. Seuls son aide, sa réponse à une commande inconnue et le sujet de chaque salon suivent la langue de la passerelle, qui est l’une des sept langues de Twake (allemand, anglais, espagnol, français, italien, russe ou vietnamien). LINAGORA la fixe quand il crée la passerelle, le français sauf demande contraire, et peut la changer ensuite : demandez-le à LINAGORA. Les pages de connexion suivent la langue du navigateur.
 
 **Une liaison rompue.** Quand Microsoft ne laisse plus la passerelle agir par un compte, par exemple parce que l’administrateur du tenant l’a désactivé, le bot le dit et envoie une nouvelle adresse de connexion. La personne l’ouvre une fois la cause disparue, et les messages Microsoft Teams envoyés entre-temps arrivent ensuite.
 
