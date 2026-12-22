@@ -372,6 +372,9 @@ export const SPANISH: Catalogue = {
 			imageTooLarge: (maxMegabytes) =>
 				`Esta imagen no se ha enviado a Teams: supera ${maxMegabytes} MB, el tamaño máximo que el puente puede enviar allí.`,
 			fileNotSent: 'Este archivo no se ha enviado a Teams: el puente no envía archivos allí.',
+			reactionNotSent: 'Su reacción a este mensaje no se ha podido transmitir a Teams.',
+			reactionNotTakenBack:
+				'Su reacción a este mensaje no se ha podido quitar en Teams: quítela desde Teams.',
 			imagesNotShown: (count, formats) =>
 				count === 1
 					? 'Una imagen enviada en Teams no se ha podido transmitir: abra Teams para verla.'
@@ -382,9 +385,6 @@ export const SPANISH: Catalogue = {
 					: `Los archivos ${formats.list(names.map((name) => `«${name}»`))}, enviados en Teams, no se han podido transmitir: abra Teams para verlos.`,
 			attachmentsNotShown:
 				'Un elemento de un mensaje enviado en Teams, por ejemplo una tarjeta, no se puede mostrar aquí: abra Teams para verlo.',
-			reactionNotSent: 'Su reacción a este mensaje no se ha podido transmitir a Teams.',
-			reactionNotTakenBack:
-				'Su reacción a este mensaje no se ha podido quitar en Teams: quítela desde Teams.',
 			editNotSent:
 				'Su modificación no se ha transmitido a Teams: sus interlocutores de Teams ven este mensaje tal como lo envió.',
 			deletionNotSent:

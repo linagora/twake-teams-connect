@@ -373,6 +373,10 @@ export const ITALIAN: Catalogue = {
 			imageTooLarge: (maxMegabytes) =>
 				`Questa immagine non è stata inviata a Teams: supera ${maxMegabytes} MB, la dimensione massima che il bridge può inviarvi.`,
 			fileNotSent: 'Questo file non è stato inviato a Teams: il bridge non vi invia file.',
+			reactionNotSent:
+				'Non è stato possibile trasmettere a Teams la Sua reazione a questo messaggio.',
+			reactionNotTakenBack:
+				'Non è stato possibile rimuovere in Teams la Sua reazione a questo messaggio: la rimuova da Teams.',
 			imagesNotShown: (count, formats) =>
 				count === 1
 					? 'Non è stato possibile trasmettere un’immagine inviata in Teams: apra Teams per vederla.'
@@ -383,10 +387,6 @@ export const ITALIAN: Catalogue = {
 					: `Non è stato possibile trasmettere i file ${formats.list(names.map((name) => `«${name}»`))}, inviati in Teams: apra Teams per vederli.`,
 			attachmentsNotShown:
 				'Un elemento di un messaggio inviato in Teams, ad esempio una scheda, non può essere mostrato qui: apra Teams per vederlo.',
-			reactionNotSent:
-				'Non è stato possibile trasmettere a Teams la Sua reazione a questo messaggio.',
-			reactionNotTakenBack:
-				'Non è stato possibile rimuovere in Teams la Sua reazione a questo messaggio: la rimuova da Teams.',
 			editNotSent:
 				'La Sua modifica non è stata trasmessa a Teams: i Suoi interlocutori in Teams vedono questo messaggio come lo ha inviato.',
 			deletionNotSent:

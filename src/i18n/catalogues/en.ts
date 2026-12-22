@@ -360,6 +360,9 @@ export const ENGLISH: Catalogue = {
 			imageTooLarge: (maxMegabytes) =>
 				`This image was not sent to Teams: it exceeds ${maxMegabytes} MB, the largest size the bridge can send there.`,
 			fileNotSent: 'This file was not sent to Teams: the bridge does not send files there.',
+			reactionNotSent: 'Your reaction to this message could not be passed on to Teams.',
+			reactionNotTakenBack:
+				'Your reaction to this message could not be removed in Teams: remove it from Teams.',
 			imagesNotShown: (count, formats) =>
 				count === 1
 					? 'An image sent in Teams could not be passed on: open Teams to see it.'
@@ -370,9 +373,6 @@ export const ENGLISH: Catalogue = {
 					: `The files ${formats.list(names.map((name) => `“${name}”`))}, sent in Teams, could not be passed on: open Teams to see them.`,
 			attachmentsNotShown:
 				'An item in a message sent in Teams, such as a card, cannot be shown here: open Teams to see it.',
-			reactionNotSent: 'Your reaction to this message could not be passed on to Teams.',
-			reactionNotTakenBack:
-				'Your reaction to this message could not be removed in Teams: remove it from Teams.',
 			editNotSent:
 				'Your edit was not passed on to Teams: the other people in the Teams chat see this message as you sent it.',
 			deletionNotSent:

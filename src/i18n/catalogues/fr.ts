@@ -371,6 +371,9 @@ export const FRENCH: Catalogue = {
 				`Cette image n’a pas été envoyée dans Teams : elle dépasse ${maxMegabytes} Mo, la taille que la passerelle peut y envoyer.`,
 			fileNotSent:
 				'Ce fichier n’a pas été envoyé dans Teams : la passerelle n’y envoie pas de fichiers.',
+			reactionNotSent: 'Votre réaction à ce message n’a pas pu être transmise à Teams.',
+			reactionNotTakenBack:
+				'Votre réaction à ce message n’a pas pu être retirée dans Teams : retirez-la depuis Teams.',
 			imagesNotShown: (count, formats) =>
 				count === 1
 					? 'Une image envoyée dans Teams n’a pas pu être transmise : ouvrez Teams pour la voir.'
@@ -381,9 +384,6 @@ export const FRENCH: Catalogue = {
 					: `Les fichiers ${formats.list(names.map((name) => `« ${name} »`))}, envoyés dans Teams, n’ont pas pu être transmis : ouvrez Teams pour les voir.`,
 			attachmentsNotShown:
 				'Un élément d’un message envoyé dans Teams, une carte par exemple, ne peut pas être affiché ici : ouvrez Teams pour le voir.',
-			reactionNotSent: 'Votre réaction à ce message n’a pas pu être transmise à Teams.',
-			reactionNotTakenBack:
-				'Votre réaction à ce message n’a pas pu être retirée dans Teams : retirez-la depuis Teams.',
 			editNotSent:
 				'Votre modification n’a pas été transmise à Teams : vos interlocuteurs Teams voient ce message tel que vous l’avez envoyé.',
 			deletionNotSent:

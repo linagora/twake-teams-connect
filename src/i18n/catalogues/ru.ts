@@ -378,6 +378,9 @@ export const RUSSIAN: Catalogue = {
 			imageTooLarge: (maxMegabytes) =>
 				`Это изображение не отправлено в Teams: оно превышает ${maxMegabytes} МБ, максимальный размер, который мост может туда отправлять.`,
 			fileNotSent: 'Этот файл не отправлен в Teams: мост не отправляет туда файлы.',
+			reactionNotSent: 'Вашу реакцию на это сообщение не удалось передать в Teams.',
+			reactionNotTakenBack:
+				'Вашу реакцию на это сообщение не удалось убрать в Teams: уберите ее из Teams.',
 			imagesNotShown: (count, formats) =>
 				count === 1
 					? 'Изображение, отправленное из Teams, не удалось передать: откройте Teams, чтобы увидеть его.'
@@ -392,9 +395,6 @@ export const RUSSIAN: Catalogue = {
 					: `Файлы ${formats.list(names.map((name) => `«${name}»`))}, отправленные из Teams, не удалось передать: откройте Teams, чтобы увидеть их.`,
 			attachmentsNotShown:
 				'Элемент сообщения, отправленного из Teams, например карточку, нельзя показать здесь: откройте Teams, чтобы увидеть его.',
-			reactionNotSent: 'Вашу реакцию на это сообщение не удалось передать в Teams.',
-			reactionNotTakenBack:
-				'Вашу реакцию на это сообщение не удалось убрать в Teams: уберите ее из Teams.',
 			editNotSent:
 				'Ваше изменение не передано в Teams: ваши собеседники в Teams видят это сообщение таким, каким вы его отправили.',
 			deletionNotSent:

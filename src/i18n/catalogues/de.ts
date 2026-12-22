@@ -372,6 +372,10 @@ export const GERMAN: Catalogue = {
 				`Dieses Bild wurde nicht an Teams gesendet: Es überschreitet ${maxMegabytes} MB, die maximale Größe, die die Bridge dorthin senden kann.`,
 			fileNotSent:
 				'Diese Datei wurde nicht an Teams gesendet: Die Bridge sendet dorthin keine Dateien.',
+			reactionNotSent:
+				'Ihre Reaktion auf diese Nachricht konnte nicht an Teams übermittelt werden.',
+			reactionNotTakenBack:
+				'Ihre Reaktion auf diese Nachricht konnte in Teams nicht entfernt werden: Entfernen Sie sie in Teams.',
 			imagesNotShown: (count, formats) =>
 				count === 1
 					? 'Ein in Teams gesendetes Bild konnte nicht übermittelt werden: Öffnen Sie Teams, um es zu sehen.'
@@ -382,10 +386,6 @@ export const GERMAN: Catalogue = {
 					: `Die in Teams gesendeten Dateien ${formats.list(names.map((name) => `„${name}“`))} konnten nicht übermittelt werden: Öffnen Sie Teams, um sie zu sehen.`,
 			attachmentsNotShown:
 				'Ein Element einer in Teams gesendeten Nachricht, zum Beispiel eine Karte, kann hier nicht angezeigt werden: Öffnen Sie Teams, um es zu sehen.',
-			reactionNotSent:
-				'Ihre Reaktion auf diese Nachricht konnte nicht an Teams übermittelt werden.',
-			reactionNotTakenBack:
-				'Ihre Reaktion auf diese Nachricht konnte in Teams nicht entfernt werden: Entfernen Sie sie in Teams.',
 			editNotSent:
 				'Ihre Änderung wurde nicht an Teams übermittelt: Ihre Gesprächspartner in Teams sehen diese Nachricht so, wie Sie sie gesendet haben.',
 			deletionNotSent:

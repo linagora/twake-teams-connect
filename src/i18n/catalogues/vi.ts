@@ -365,6 +365,9 @@ export const VIETNAMESE: Catalogue = {
 			imageTooLarge: (maxMegabytes) =>
 				`Ảnh này không được gửi đến Teams: ảnh vượt quá ${maxMegabytes} MB, kích thước tối đa mà cầu nối có thể gửi đến đó.`,
 			fileNotSent: 'Tệp này không được gửi đến Teams: cầu nối không gửi tệp đến đó.',
+			reactionNotSent: 'Không thể chuyển phản ứng của bạn với tin nhắn này đến Teams.',
+			reactionNotTakenBack:
+				'Không thể gỡ phản ứng của bạn với tin nhắn này trong Teams: vui lòng gỡ phản ứng đó trực tiếp trong Teams.',
 			imagesNotShown: (count, formats) =>
 				count === 1
 					? 'Một ảnh được gửi trong Teams không thể chuyển sang đây: vui lòng mở Teams để xem ảnh.'
@@ -375,9 +378,6 @@ export const VIETNAMESE: Catalogue = {
 					: `Các tệp ${formats.list(names.map((name) => `“${name}”`))} được gửi trong Teams không thể chuyển sang đây: vui lòng mở Teams để xem các tệp.`,
 			attachmentsNotShown:
 				'Một thành phần trong tin nhắn được gửi trong Teams, chẳng hạn một thẻ, không thể hiển thị tại đây: vui lòng mở Teams để xem.',
-			reactionNotSent: 'Không thể chuyển phản ứng của bạn với tin nhắn này đến Teams.',
-			reactionNotTakenBack:
-				'Không thể gỡ phản ứng của bạn với tin nhắn này trong Teams: vui lòng gỡ phản ứng đó trực tiếp trong Teams.',
 			editNotSent:
 				'Chỉnh sửa của bạn không được chuyển đến Teams: những người trò chuyện với bạn trong Teams vẫn thấy tin nhắn này như khi bạn gửi.',
 			deletionNotSent:

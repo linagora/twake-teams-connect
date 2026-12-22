@@ -223,13 +223,14 @@ export interface MessagesTexts {
 	readonly imageTooLarge: (maxMegabytes: number) => string;
 	// In reply to a file, a video or a sound, while the bridge admin turned file URLs off.
 	readonly fileNotSent: string;
+	// In reply to a person's reaction that did not reach Teams, or that Teams did not take back.
+	readonly reactionNotSent: string;
+	readonly reactionNotTakenBack: string;
 	// After what crossed of a Teams message, or alone when nothing did: to the whole room, in the
 	// bridge's language.
 	readonly imagesNotShown: (count: number, formats: Formats) => string;
 	readonly filesNotShown: (names: readonly string[], formats: Formats) => string;
 	readonly attachmentsNotShown: string;
-	readonly reactionNotSent: string;
-	readonly reactionNotTakenBack: string;
 	// In reply to a message the bridge sent to Teams, which an internal user edited or deleted in
 	// Twake Chat, or to a message of a type the bridge does not carry.
 	readonly editNotSent: string;
