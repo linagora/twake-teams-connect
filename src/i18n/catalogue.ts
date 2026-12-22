@@ -1,3 +1,4 @@
+import type { LinkBreakReason, LinkKind } from '../notices.js';
 import type { BridgeProgress } from '../platform/connections/tenants.js';
 import type { ConnectionFailure, ConnectionRole } from '../platform/schema.js';
 import type { SIGN_IN_SCOPES } from '../product/port.js';
@@ -125,6 +126,61 @@ export interface StatementTexts {
 	readonly noNames: string;
 }
 
+// A text that reads one way for one and another for several: the code counts, and the text does
+// not, so that a language that has one form for both says it twice.
+export interface OneOrSeveral {
+	readonly one: string;
+	readonly several: string;
+}
+
+// The links the allowlist ended, as the notice says them: the names of the tenants in the order of
+// the language, once each, the number of those the bridge no longer declares, which have no name,
+// and whether more than one link ended.
+export interface EndedLinks {
+	readonly named: readonly string[];
+	readonly removed: number;
+	readonly several: boolean;
+}
+
+// What the bridge bot says of a person's links and of the bridge itself, in their direct chat with
+// it. A tenant's name sits after a word that says what it is, so that no case or agreement depends
+// on the name. A notice that holds a sign-in URL goes with it, on a line of its own.
+export interface LinkingTexts {
+	readonly notOnAllowlist: string;
+	// A tenant's sign-in URL, on a line of its own.
+	readonly signInLine: (tenant: string, url: string) => string;
+	// What introduces the lines of sign-in URLs: for one tenant, or for several.
+	readonly signInOffer: OneOrSeveral;
+	// The first message to a person the allowlist names: what a link lets the bridge do in their
+	// name, then the sign-in offer, then how long the URLs stay valid.
+	readonly firstSignInUrls: {
+		readonly introduction: string;
+		readonly validity: OneOrSeveral;
+	};
+	// Once the allowlist names a tenant for a person that it did not name before.
+	readonly addedSignInUrls: OneOrSeveral;
+	readonly allLinked: string;
+	readonly linkStatus: {
+		readonly title: string;
+		readonly none: (tenant: string) => string;
+		readonly broken: (tenant: string, linkKind: LinkKind) => string;
+		readonly active: (tenant: string, linkKind: LinkKind, receivesEvents: boolean) => string;
+	};
+	readonly unlinked: (tenants: readonly string[]) => string;
+	readonly linksEndedByAllowlist: (ended: EndedLinks, formats: Formats) => string;
+	// In the direct chat of each person, once the bridge is removed: the bot leaves it.
+	readonly bridgeRemoved: string;
+	readonly noLink: {
+		readonly any: string;
+		readonly tenant: (tenant: string) => string;
+	};
+	readonly unknownTenant: (tenants: readonly string[]) => string;
+	readonly linked: (tenant: string, linkKind: LinkKind, email: string) => string;
+	readonly cannotReceiveEvents: (tenant: string) => string;
+	// Why the link broke, as its first line: the sign-in URL that relinks it follows.
+	readonly linkBroken: Readonly<Record<LinkBreakReason, (tenant: string) => string>>;
+}
+
 // What the bridge bot writes in Twake Chat, in its direct chats and in the portal rooms. The
 // commands keep their English names in every language: a text names them as the person types them.
 export interface BotTexts {
@@ -141,6 +197,9 @@ export interface BotTexts {
 		help: string
 	];
 	readonly unknownCommand: string;
+	// In the unencrypted direct chat that the bot opened for a person whose own was encrypted.
+	readonly unencryptedDirectChat: string;
+	readonly linking: LinkingTexts;
 }
 
 export interface Catalogue {

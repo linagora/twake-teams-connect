@@ -1,8 +1,14 @@
+import type { LinkKind } from '../../notices.js';
 import type { Catalogue } from '../catalogue.js';
 import { APP_NAME, SCRIPT_NAME } from '../names.js';
 
 const SIGN_IN_URL_SENT = 'la dirección de inicio de sesión que el bot del puente le envió';
 const RETRY = `Vuelva a abrir ${SIGN_IN_URL_SENT}.`;
+
+const ACCOUNT_KINDS: Readonly<Record<LinkKind, string>> = {
+	guest: 'cuenta de invitado',
+	licensed: 'cuenta con licencia'
+};
 
 // The reader is addressed as usted. Where Microsoft has a word, the page uses it as the Microsoft
 // Entra pages in Spanish do (docs/research/2026-12-21-entra-labels-in-seven-languages.md):
@@ -260,6 +266,74 @@ export const SPANISH: Catalogue = {
 			'• chat <correo> [<correo> ...]: abre un chat de Teams con estas personas',
 			'• help: muestra esta ayuda'
 		],
-		unknownCommand: 'Comando desconocido. Envíe «help» para ver los comandos.'
+		unknownCommand: 'Comando desconocido. Envíe «help» para ver los comandos.',
+		unencryptedDirectChat:
+			'El bot del puente no puede leer los mensajes del chat directo cifrado de extremo a extremo al que lo invitó: aquí lee sus comandos. Envíe «help» para verlos.',
+		linking: {
+			notOnAllowlist:
+				'Su cuenta no está en la lista de permitidos del puente: pida al administrador del puente que la añada.',
+			signInLine: (tenant, url) => `• ${tenant}: ${url}`,
+			signInOffer: {
+				one: 'Para vincular su cuenta de Teams, abra la dirección de inicio de sesión del inquilino e inicie sesión:',
+				several:
+					'Para vincular sus cuentas de Teams, abra la dirección de inicio de sesión de cada inquilino e inicie sesión:'
+			},
+			firstSignInUrls: {
+				introduction:
+					'Hola, soy el bot del puente de Teams, que conecta Twake Chat con sus cuentas de Teams. Usted está en la lista de permitidos del puente: puede vincular sus cuentas. Una vez vinculada una cuenta, el puente actúa en Teams en su nombre: lee sus chats de Teams para mostrarlos aquí, envía sus mensajes a esos chats y abre otros nuevos cuando usted lo pide. Puede poner fin a una vinculación en cualquier momento enviándome «unlink».',
+				validity: {
+					one: 'Esta dirección de inicio de sesión sigue siendo válida mientras la cuenta no esté vinculada. Envíe «help» para ver los comandos.',
+					several:
+						'Estas direcciones de inicio de sesión siguen siendo válidas mientras la cuenta del inquilino no esté vinculada. Envíe «help» para ver los comandos.'
+				}
+			},
+			addedSignInUrls: {
+				one: 'Su acceso al puente de Teams ha cambiado. Para vincular su cuenta de Teams en el siguiente inquilino, abra su dirección de inicio de sesión e inicie sesión:',
+				several:
+					'Su acceso al puente de Teams ha cambiado. Para vincular sus cuentas de Teams en los siguientes inquilinos, abra la dirección de inicio de sesión de cada uno e inicie sesión:'
+			},
+			allLinked:
+				'Cada uno de sus inquilinos ya tiene una vinculación activa: envíe «status» para verlas.',
+			linkStatus: {
+				title: 'Estado de sus vinculaciones:',
+				none: (tenant) => `• ${tenant}: ninguna`,
+				broken: (tenant, linkKind) =>
+					`• ${tenant}: rota (${ACCOUNT_KINDS[linkKind]}), envíe «link» para restablecerla`,
+				active: (tenant, linkKind, receivesEvents) =>
+					`• ${tenant}: activa (${ACCOUNT_KINDS[linkKind]})${receivesEvents ? '' : ', sin recepción de mensajes de Teams'}`
+			},
+			unlinked: (tenants) =>
+				`${tenants.length > 1 ? 'Vinculaciones eliminadas' : 'Vinculación eliminada'}: ${tenants.join(', ')}.`,
+			linksEndedByAllowlist: ({ named, removed, several }, formats) => {
+				const removedLabel = formats.plural(removed, {
+					one: 'un inquilino retirado del puente',
+					other: `${formats.count(removed)} inquilinos retirados del puente`
+				});
+				const list = formats.list(removed === 0 ? named : [...named, removedLabel]);
+				return [
+					`La lista de permitidos del puente ya no permite ${several ? 'sus vinculaciones' : 'su vinculación'} con ${list}:`,
+					`${several ? 'han terminado' : 'ha terminado'}, y el puente ya no actúa en Teams en su nombre ${several ? 'en esos inquilinos' : 'en ese inquilino'}.`,
+					'Si se trata de un error, póngase en contacto con el administrador del puente.'
+				].join(' ');
+			},
+			bridgeRemoved:
+				'El puente entre Twake Chat y Microsoft Teams se ha eliminado: ya no es posible ninguna vinculación con Teams, y el puente ya no actúa en Teams en su nombre. Sus salas conectadas a chats de Teams permanecen aquí con su historial, pero lo que se escriba en ellas ya no llega a Teams. Abandono este chat: ya no responderé a sus comandos.',
+			noLink: {
+				any: 'No tiene ninguna vinculación.',
+				tenant: (tenant) => `No tiene ninguna vinculación con ${tenant}.`
+			},
+			unknownTenant: (tenants) =>
+				`Ninguno de sus inquilinos tiene ese nombre. Sus inquilinos: ${tenants.join(', ')}.`,
+			linked: (tenant, linkKind, email) =>
+				`Vinculación establecida con ${tenant}: el puente actúa en Teams mediante su ${ACCOUNT_KINDS[linkKind]} ${email}.`,
+			cannotReceiveEvents: (tenant) =>
+				`${tenant}: esta cuenta de Teams no permite recibir mensajes de Teams; no llegarán a Twake Chat.`,
+			linkBroken: {
+				SIGN_IN_REQUIRED: (tenant) =>
+					`Su vinculación con ${tenant} está rota: Microsoft ya no permite que el puente actúe mediante su cuenta de Teams. Para restablecerla, abra esta dirección de inicio de sesión e inicie sesión; los mensajes de Teams recibidos entretanto llegarán después:`,
+				QUOTA_REACHED: (tenant) =>
+					`Su vinculación con ${tenant} está rota: Teams se niega a enviar al puente los mensajes de sus chats de Teams, como hace cuando se alcanza una cuota de Microsoft, para su cuenta o para ${tenant}. Avise al administrador del inquilino ${tenant}; una vez liberada la cuota, abra esta dirección de inicio de sesión e inicie sesión, y los mensajes de Teams recibidos entretanto llegarán después:`
+			}
+		}
 	}
 };

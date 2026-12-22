@@ -1,8 +1,14 @@
+import type { LinkKind } from '../../notices.js';
 import type { Catalogue } from '../catalogue.js';
 import { APP_NAME, SCRIPT_NAME } from '../names.js';
 
 const SIGN_IN_URL_SENT = 'die Anmelde-URL, die der Bridge-Bot Ihnen geschickt hat';
 const RETRY = `Öffnen Sie erneut ${SIGN_IN_URL_SENT}.`;
+
+const ACCOUNT_KINDS: Readonly<Record<LinkKind, string>> = {
+	guest: 'Gastkonto',
+	licensed: 'lizenziertes Konto'
+};
 
 // The reader is addressed as Sie. Where Microsoft has a word, the page uses it as the Microsoft
 // Entra pages in German do (docs/research/2026-12-21-entra-labels-in-seven-languages.md): Mandant,
@@ -260,6 +266,74 @@ export const GERMAN: Catalogue = {
 			'• chat <E-Mail> [<E-Mail> ...]: öffnet einen Teams-Chat mit diesen Personen',
 			'• help: zeigt diese Hilfe an'
 		],
-		unknownCommand: 'Unbekannter Befehl. Senden Sie „help“, um die Befehle zu sehen.'
+		unknownCommand: 'Unbekannter Befehl. Senden Sie „help“, um die Befehle zu sehen.',
+		unencryptedDirectChat:
+			'Der Bridge-Bot kann die Nachrichten des Ende-zu-Ende-verschlüsselten Direktchats, in den Sie ihn eingeladen haben, nicht lesen: Er liest Ihre Befehle hier. Senden Sie „help“, um sie zu sehen.',
+		linking: {
+			notOnAllowlist:
+				'Ihr Konto steht nicht auf der Zulassungsliste der Bridge: Bitten Sie den Administrator der Bridge, Sie dort hinzuzufügen.',
+			signInLine: (tenant, url) => `• ${tenant}: ${url}`,
+			signInOffer: {
+				one: 'Um Ihr Teams-Konto zu verknüpfen, öffnen Sie die Anmelde-URL des Mandanten und melden Sie sich an:',
+				several:
+					'Um Ihre Teams-Konten zu verknüpfen, öffnen Sie die Anmelde-URL jedes Mandanten und melden Sie sich an:'
+			},
+			firstSignInUrls: {
+				introduction:
+					'Hallo, ich bin der Bridge-Bot der Teams-Bridge, die Twake Chat mit Ihren Teams-Konten verbindet. Sie stehen auf der Zulassungsliste der Bridge: Sie können Ihre Konten verknüpfen. Sobald ein Konto verknüpft ist, handelt die Bridge in Teams in Ihrem Namen: Die Bridge liest Ihre Teams-Chats, um sie hier anzuzeigen, sendet Ihre Nachrichten dorthin und öffnet auf Ihre Anfrage neue Chats. Sie können eine Verknüpfung jederzeit beenden, indem Sie mir „unlink“ senden.',
+				validity: {
+					one: 'Diese Anmelde-URL bleibt gültig, bis das Konto verknüpft ist. Senden Sie „help“, um die Befehle zu sehen.',
+					several:
+						'Diese Anmelde-URLs bleiben gültig, bis das Konto des jeweiligen Mandanten verknüpft ist. Senden Sie „help“, um die Befehle zu sehen.'
+				}
+			},
+			addedSignInUrls: {
+				one: 'Ihr Zugriff auf die Teams-Bridge hat sich geändert. Um Ihr Teams-Konto des folgenden Mandanten zu verknüpfen, öffnen Sie dessen Anmelde-URL und melden Sie sich an:',
+				several:
+					'Ihr Zugriff auf die Teams-Bridge hat sich geändert. Um Ihre Teams-Konten der folgenden Mandanten zu verknüpfen, öffnen Sie die Anmelde-URL jedes Mandanten und melden Sie sich an:'
+			},
+			allLinked:
+				'Jeder Ihrer Mandanten hat bereits eine aktive Verknüpfung: Senden Sie „status“, um sie zu sehen.',
+			linkStatus: {
+				title: 'Zustand Ihrer Verknüpfungen:',
+				none: (tenant) => `• ${tenant}: keine`,
+				broken: (tenant, linkKind) =>
+					`• ${tenant}: unterbrochen (${ACCOUNT_KINDS[linkKind]}), senden Sie „link“, um sie wiederherzustellen`,
+				active: (tenant, linkKind, receivesEvents) =>
+					`• ${tenant}: aktiv (${ACCOUNT_KINDS[linkKind]})${receivesEvents ? '' : ', ohne Empfang von Teams-Nachrichten'}`
+			},
+			unlinked: (tenants) =>
+				`${tenants.length > 1 ? 'Verknüpfungen entfernt' : 'Verknüpfung entfernt'}: ${tenants.join(', ')}.`,
+			linksEndedByAllowlist: ({ named, removed, several }, formats) => {
+				const removedLabel = formats.plural(removed, {
+					one: 'einem aus der Bridge entfernten Mandanten',
+					other: `${formats.count(removed)} aus der Bridge entfernten Mandanten`
+				});
+				const list = formats.list(removed === 0 ? named : [...named, removedLabel]);
+				return [
+					`Die Zulassungsliste der Bridge erlaubt ${several ? 'Ihre Verknüpfungen' : 'Ihre Verknüpfung'} mit ${list} nicht mehr:`,
+					`${several ? 'Die Verknüpfungen wurden beendet' : 'Die Verknüpfung wurde beendet'}, und die Bridge handelt in Teams ${several ? 'in diesen Mandanten' : 'in diesem Mandanten'} nicht mehr in Ihrem Namen.`,
+					'Wenn das ein Fehler ist, wenden Sie sich an den Administrator der Bridge.'
+				].join(' ');
+			},
+			bridgeRemoved:
+				'Die Bridge zwischen Twake Chat und Microsoft Teams wurde gelöscht: Es ist keine Verknüpfung mit Teams mehr möglich, und die Bridge handelt in Teams nicht mehr in Ihrem Namen. Ihre mit Teams-Chats verbundenen Räume bleiben mit ihrem Verlauf hier erhalten, doch was dort geschrieben wird, gelangt nicht mehr zu Teams. Ich verlasse diesen Chat: Ich werde auf Ihre Befehle nicht mehr antworten.',
+			noLink: {
+				any: 'Sie haben keine Verknüpfung.',
+				tenant: (tenant) => `Sie haben keine Verknüpfung mit ${tenant}.`
+			},
+			unknownTenant: (tenants) =>
+				`Keiner Ihrer Mandanten trägt diesen Namen. Ihre Mandanten: ${tenants.join(', ')}.`,
+			linked: (tenant, linkKind, email) =>
+				`Verknüpfung mit ${tenant} hergestellt: Die Bridge handelt in Teams über Ihr ${ACCOUNT_KINDS[linkKind]} ${email}.`,
+			cannotReceiveEvents: (tenant) =>
+				`${tenant}: Dieses Teams-Konto kann keine Teams-Nachrichten empfangen; sie kommen nicht in Twake Chat an.`,
+			linkBroken: {
+				SIGN_IN_REQUIRED: (tenant) =>
+					`Ihre Verknüpfung mit ${tenant} ist unterbrochen: Microsoft lässt die Bridge nicht mehr über Ihr Teams-Konto handeln. Um sie wiederherzustellen, öffnen Sie diese Anmelde-URL und melden Sie sich an; die zwischenzeitlich eingegangenen Teams-Nachrichten kommen anschließend an:`,
+				QUOTA_REACHED: (tenant) =>
+					`Ihre Verknüpfung mit ${tenant} ist unterbrochen: Teams weigert sich, der Bridge die Nachrichten Ihrer Teams-Chats zu senden, wie es das tut, wenn ein Microsoft-Kontingent erreicht ist, für Ihr Konto oder für ${tenant}. Informieren Sie den Administrator des Mandanten ${tenant}; sobald das Kontingent wieder frei ist, öffnen Sie diese Anmelde-URL und melden Sie sich an, und die zwischenzeitlich eingegangenen Teams-Nachrichten kommen anschließend an:`
+			}
+		}
 	}
 };

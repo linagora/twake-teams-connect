@@ -1,8 +1,14 @@
+import type { LinkKind } from '../../notices.js';
 import type { Catalogue } from '../catalogue.js';
 import { APP_NAME, SCRIPT_NAME } from '../names.js';
 
 const SIGN_IN_URL_SENT = 'the sign-in URL from the bridge bot';
 const RETRY = `Open ${SIGN_IN_URL_SENT} again.`;
+
+const ACCOUNT_KINDS: Readonly<Record<LinkKind, string>> = {
+	guest: 'guest account',
+	licensed: 'licensed account'
+};
 
 // The steps of the connection are those of docs/setup-m365.md, in the Microsoft Entra admin
 // center's own words.
@@ -252,6 +258,72 @@ export const ENGLISH: Catalogue = {
 			'• chat <email> [<email> ...]: opens a Teams chat with these people',
 			'• help: shows this help'
 		],
-		unknownCommand: 'Unknown command. Send “help” to see the commands.'
+		unknownCommand: 'Unknown command. Send “help” to see the commands.',
+		unencryptedDirectChat:
+			'The bridge bot cannot read the messages in the end-to-end encrypted direct chat you invited it to: it reads your commands here. Send “help” to see them.',
+		linking: {
+			notOnAllowlist:
+				'Your account is not on the bridge’s allowlist: ask the bridge admin to add you to it.',
+			signInLine: (tenant, url) => `• ${tenant}: ${url}`,
+			signInOffer: {
+				one: 'To link your Teams account, open the tenant’s sign-in URL and sign in:',
+				several: 'To link your Teams accounts, open the sign-in URL of each tenant and sign in:'
+			},
+			firstSignInUrls: {
+				introduction:
+					'Hello, I am the Teams bridge bot. The bridge connects Twake Chat to your Teams accounts. You are on the bridge’s allowlist: you can link your accounts. Once an account is linked, the bridge acts in Teams on your behalf: it reads your Teams chats to show them here, sends your messages to them and opens new ones when you ask. You can end a link at any time by sending me “unlink”.',
+				validity: {
+					one: 'This sign-in URL stays valid until the account is linked. Send “help” to see the commands.',
+					several:
+						'These sign-in URLs stay valid until the tenant’s account is linked. Send “help” to see the commands.'
+				}
+			},
+			addedSignInUrls: {
+				one: 'Your access to the Teams bridge has changed. To link your Teams account in the following tenant, open its sign-in URL and sign in:',
+				several:
+					'Your access to the Teams bridge has changed. To link your Teams accounts in the following tenants, open the sign-in URL of each and sign in:'
+			},
+			allLinked: 'Each of your tenants already has an active link: send “status” to see them.',
+			linkStatus: {
+				title: 'Status of your links:',
+				none: (tenant) => `• ${tenant}: none`,
+				broken: (tenant, linkKind) =>
+					`• ${tenant}: broken (${ACCOUNT_KINDS[linkKind]}), send “link” to restore it`,
+				active: (tenant, linkKind, receivesEvents) =>
+					`• ${tenant}: active (${ACCOUNT_KINDS[linkKind]})${receivesEvents ? '' : ', not receiving Teams messages'}`
+			},
+			unlinked: (tenants) =>
+				`${tenants.length > 1 ? 'Links removed' : 'Link removed'}: ${tenants.join(', ')}.`,
+			linksEndedByAllowlist: ({ named, removed, several }, formats) => {
+				const removedLabel = formats.plural(removed, {
+					one: 'a tenant removed from the bridge',
+					other: `${formats.count(removed)} tenants removed from the bridge`
+				});
+				const list = formats.list(removed === 0 ? named : [...named, removedLabel]);
+				return [
+					`The bridge’s allowlist no longer allows your ${several ? 'links' : 'link'} with ${list}:`,
+					`${several ? 'they have ended' : 'it has ended'}, and the bridge no longer acts in Teams on your behalf in ${several ? 'these tenants' : 'this tenant'}.`,
+					'If this is a mistake, ask the bridge admin.'
+				].join(' ');
+			},
+			bridgeRemoved:
+				'The bridge between Twake Chat and Microsoft Teams has been removed: no link with Teams is possible anymore, and the bridge no longer acts in Teams on your behalf. Your rooms bridged to Teams chats stay here with their history, but what is written in them no longer reaches Teams. I am leaving this chat: I will no longer answer your commands.',
+			noLink: {
+				any: 'You have no links.',
+				tenant: (tenant) => `You have no link with ${tenant}.`
+			},
+			unknownTenant: (tenants) =>
+				`None of your tenants has that name. Your tenants: ${tenants.join(', ')}.`,
+			linked: (tenant, linkKind, email) =>
+				`Link established with ${tenant}: the bridge acts in Teams through your ${ACCOUNT_KINDS[linkKind]} ${email}.`,
+			cannotReceiveEvents: (tenant) =>
+				`${tenant}: this Teams account does not let the bridge receive Teams messages; they will not arrive in Twake Chat.`,
+			linkBroken: {
+				SIGN_IN_REQUIRED: (tenant) =>
+					`Your link with ${tenant} is broken: Microsoft no longer lets the bridge act through your Teams account. To restore it, open this sign-in URL and sign in; the Teams messages received in the meantime will then arrive:`,
+				QUOTA_REACHED: (tenant) =>
+					`Your link with ${tenant} is broken: Teams refuses to send the bridge the messages from your Teams chats, as it does when a Microsoft quota is reached for your account or for ${tenant}. Notify the tenant admin of ${tenant}; once the quota has been freed up, open this sign-in URL and sign in, and the Teams messages received in the meantime will then arrive:`
+			}
+		}
 	}
 };

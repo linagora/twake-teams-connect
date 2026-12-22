@@ -1,14 +1,22 @@
+import { DEFAULT_LANGUAGE } from '../../src/i18n/languages.js';
 import { followRedirect, makeSubmissionUrl, readForm, visit, type Page } from './browser.js';
+import {
+	FIRST_MESSAGE_STARTS,
+	LANGUAGES,
+	LINK_CONFIRMATION_STARTS,
+	TENANT_ADDED_STARTS,
+	type Language
+} from './languages.js';
 import type { Invite, TimelineMessage } from './matrix-user.js';
 import type { InternalUser, Stack } from './stack.js';
 import { waitForValue } from './wait.js';
 
 // What the linking helpers need of a running bridge: the bridge suite's stack, or a bridge of the
-// platform.
+// platform. The bot confirms a link in the bridge's language, French when it names none.
 export type LinkingBridge = Pick<
 	Stack,
 	'logGuard' | 'simulator' | 'botUserId' | 'openDirectChat' | 'waitForAnswer'
->;
+> & { readonly bridgeLanguage?: Language };
 
 export interface SignInUrls {
 	readonly roomId: string;
@@ -77,9 +85,12 @@ export async function hideIssuedTokens(stack: LinkingBridge): Promise<void> {
 
 // What the bridge bot writes on its own to offer sign-in URLs, in a chat the user has with it, when
 // the bridge starts and the user has a tenant to link (#37): its first message, and its message of
-// the tenants added. No command asks for it, and none gets it as its answer.
-const SIGN_IN_OFFER =
-	/^(Bonjour, je suis le bot de la passerelle Teams|Votre accès à la passerelle Teams a changé)/;
+// the tenants added, in the language of the person it writes to, which the helper does not know. No
+// command asks for it, and none gets it as its answer.
+const SIGN_IN_OFFERS = LANGUAGES.flatMap((language) => [
+	FIRST_MESSAGE_STARTS[language],
+	TENANT_ADDED_STARTS[language]
+]);
 
 // The bridge bot's messages in the room, but for the offers it writes on its own.
 async function fetchBotAnswers(
@@ -88,7 +99,7 @@ async function fetchBotAnswers(
 	roomId: string
 ): Promise<TimelineMessage[]> {
 	const messages = await user.matrix.fetchMessages(roomId, stack.botUserId);
-	return messages.filter(({ body }) => !SIGN_IN_OFFER.test(body ?? ''));
+	return messages.filter(({ body }) => !SIGN_IN_OFFERS.some((offer) => offer.test(body ?? '')));
 }
 
 // Sends a message to the bridge bot and returns its answer: the bot's next message in the room, but
@@ -175,11 +186,12 @@ export async function requestSignInUrls(
 	return { roomId, urls: readSignInUrls(stack, answer.body) };
 }
 
-// The sign-in URLs of a notice by tenant name, one per line as "• <tenant> : <URL>". Each URL's
-// token joins the canaries: no log line may hold it.
+// The sign-in URLs of a notice by tenant name, one per line as "• <tenant> : <URL>", which French
+// writes with a space before its colon and the other languages without. Each URL's token joins the
+// canaries: no log line may hold it.
 export function readSignInUrls(stack: LinkingBridge, body: string | null): Map<string, string> {
 	const urls = new Map(
-		[...(body ?? '').matchAll(/^• (.+) : (\S+)$/gm)].map(([, tenant = '', url = '']) => [
+		[...(body ?? '').matchAll(/^• (.+?) ?: (\S+)$/gm)].map(([, tenant = '', url = '']) => [
 			tenant,
 			url
 		])
@@ -199,6 +211,11 @@ export async function linkAccount(
 ): Promise<string> {
 	const { roomId, urls } = await requestSignInUrls(stack, user);
 	await signIn(stack, urls.get(tenantName) ?? '', user.entry.email);
-	await waitForBotMessage(stack, user, roomId, /^Liaison établie/);
+	await waitForBotMessage(
+		stack,
+		user,
+		roomId,
+		LINK_CONFIRMATION_STARTS[stack.bridgeLanguage ?? DEFAULT_LANGUAGE]
+	);
 	return roomId;
 }

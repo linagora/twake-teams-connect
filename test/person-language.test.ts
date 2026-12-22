@@ -1,4 +1,5 @@
-import { afterEach, beforeAll, describe, expect, inject, it } from 'vitest';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { afterEach, describe, expect, inject, it } from 'vitest';
 import { z } from 'zod';
 
 import type { PersonLanguageOutcome } from '../src/modules/language/notice-languages.js';
@@ -13,8 +14,13 @@ import {
 	queueNoticeBeforeAudiences,
 	saveKnownLanguage
 } from './harness/postgres.js';
-import { BRIDGE_REMOVED_NOTICE } from './harness/removal-notices.js';
-import { getHomeserverProxy, getTwakeChat, useStack, type Stack } from './harness/stack.js';
+import {
+	getHomeserverProxy,
+	getTwakeChat,
+	hideTwakeChatTokens,
+	useStack,
+	type Stack
+} from './harness/stack.js';
 import { waitForValue, waitUntil } from './harness/wait.js';
 
 // How long the bridge goes without asking the server after it failed to answer, short for a test
@@ -26,6 +32,10 @@ const BEFORE_AUDIENCES = '0029_bridge_removal';
 const NOT_ON =
 	'the common settings of the Twake Chat server are not on, so that the bridge asks it for no language';
 const BOT_DEVICE_ID = 'twake-teams-connect';
+// What the bot tells a person in their chat once the bridge is removed, in German: the language
+// the server last answered for them, since a removed bridge asks no one, and not the bridge's Italian.
+const BRIDGE_REMOVED_IN_GERMAN =
+	/^Die Bridge zwischen Twake Chat und Microsoft Teams wurde gelöscht: Es ist keine Verknüpfung mit Teams mehr möglich/;
 const devicesAnswer = z.object({ devices: z.array(z.object({ device_id: z.string() })) });
 
 describe("a bridge on a homeserver of Twake Chat, whose language is Italian, and the people's languages (#352)", () => {
@@ -33,7 +43,7 @@ describe("a bridge on a homeserver of Twake Chat, whose language is Italian, and
 		twakeChat: true,
 		env: { BRIDGE_LANGUAGE: 'it', PERSON_LANGUAGE_PAUSE_SECONDS: String(PAUSE_SECONDS) }
 	});
-	hideTokens(stack);
+	hideTwakeChatTokens(stack);
 	// A fault a test left on the server or the homeserver befalls no later test.
 	afterEach(() => {
 		getTwakeChat(stack()).setMode('up');
@@ -263,7 +273,7 @@ describe('a bridge on a homeserver of Twake Chat whose common settings are off (
 		twakeChatCommonSettings: 'off',
 		env: { BRIDGE_LANGUAGE: 'it' }
 	});
-	hideTokens(stack);
+	hideTwakeChatTokens(stack);
 
 	it('asks the server nothing and signs its bot in nowhere, says why in its logs, and writes to a person in the language it last knew for them, in its own before any', async () => {
 		const server = getTwakeChat(stack());
@@ -307,8 +317,13 @@ describe('a bridge on a homeserver of Twake Chat whose common settings are off (
 });
 
 describe('a bridge that starts again, on a homeserver of Twake Chat (#352)', () => {
-	const stack = useStack({ twakeChat: true, env: { BRIDGE_LANGUAGE: 'it' } });
-	hideTokens(stack);
+	// A pause of a second, which a test that starts the bridge on a server that does not answer
+	// leaves behind, and which the next test waits out before it asks.
+	const stack = useStack({
+		twakeChat: true,
+		env: { BRIDGE_LANGUAGE: 'it', PERSON_LANGUAGE_PAUSE_SECONDS: '1' }
+	});
+	hideTwakeChatTokens(stack);
 	afterEach(() => {
 		getTwakeChat(stack()).setMode('up');
 	});
@@ -331,12 +346,15 @@ describe('a bridge that starts again, on a homeserver of Twake Chat (#352)', () 
 		]);
 	});
 
-	it('asks the server nothing once it starts as being removed, and tells each person in their chat that it is removed', async () => {
+	it('asks the server nothing once it starts as being removed, and tells each person in their chat that it is removed, in the language the server last answered for them', async () => {
 		const server = getTwakeChat(stack());
 		const ida = await stack().registerUser('ida');
 		server.setLanguage(ida.userId, 'de');
 		const roomId = await stack().openDirectChat(ida);
-		await askBot(stack(), { matrix: ida }, roomId, 'hilfe');
+		await sleep(1_000);
+		expect(await askBot(stack(), { matrix: ida }, roomId, 'hilfe')).toBe(
+			UNKNOWN_COMMAND_ANSWERS.de
+		);
 		const asksBefore = server.asks.length;
 
 		expect(await stack().stopBridge()).toBe(0);
@@ -344,19 +362,19 @@ describe('a bridge that starts again, on a homeserver of Twake Chat (#352)', () 
 		const removed = await waitForValue(
 			async () =>
 				(await ida.fetchMessages(roomId, stack().botUserId)).find(({ body }) =>
-					BRIDGE_REMOVED_NOTICE.test(body ?? '')
+					BRIDGE_REMOVED_IN_GERMAN.test(body ?? '')
 				) ?? null,
 			'the bridge bot to tell that the bridge is removed'
 		);
 
-		expect(removed.body).toMatch(BRIDGE_REMOVED_NOTICE);
+		expect(removed.body).toMatch(BRIDGE_REMOVED_IN_GERMAN);
 		expect(server.asks).toHaveLength(asksBefore);
 	});
 });
 
 describe('a bridge that upgrades from the build before the audiences of the notices, on a homeserver of Twake Chat (#352)', () => {
 	const stack = useStack({ twakeChat: true, env: { BRIDGE_LANGUAGE: 'it' } });
-	hideTokens(stack);
+	hideTwakeChatTokens(stack);
 
 	it("sends a notice that an older build queued with no audience as one to the whole room, in the bridge's language, whatever language the person in the room reads, and asks the server nothing", async () => {
 		const server = getTwakeChat(stack());
@@ -393,7 +411,7 @@ describe('a bridge that upgrades from the build before the audiences of the noti
 
 describe('a bridge whose homeserver names a Twake Chat server that is neither on HTTPS nor local (#352)', () => {
 	const stack = useStack({ twakeChat: true, env: { BRIDGE_LANGUAGE: 'it' } });
-	hideTokens(stack);
+	hideTwakeChatTokens(stack);
 
 	it('signs its bot nowhere, asks that server nothing, writes in its own language and says why in its logs', async () => {
 		getHomeserverProxy(stack()).setTwakeServer('http://twake-chat.example.org');
@@ -417,7 +435,7 @@ describe('a bridge whose homeserver names a Twake Chat server that is neither on
 
 describe('a Twake Chat server that sends the bridge to another address (#352)', () => {
 	const stack = useStack({ twakeChat: true, env: { BRIDGE_LANGUAGE: 'it' } });
-	hideTokens(stack);
+	hideTwakeChatTokens(stack);
 
 	it('is not followed, which would carry the session of the bot there, and leaves the bot writing in the bridge’s language', async () => {
 		const server = getTwakeChat(stack());
@@ -441,7 +459,7 @@ describe('a bridge that is not asked to look for the people’s languages (#352)
 		twakeChat: true,
 		env: { PERSON_LANGUAGES_FROM_TWAKE_CHAT: '' }
 	});
-	hideTokens(stack);
+	hideTwakeChatTokens(stack);
 
 	it('writes in its own language, French by default, and asks the server nothing', async () => {
 		const server = getTwakeChat(stack());
@@ -455,19 +473,6 @@ describe('a bridge that is not asked to look for the people’s languages (#352)
 		expect(server.asks).toEqual([]);
 	});
 });
-
-// The application service's tokens are for the homeserver alone, and the sessions of the bridge bot
-// for the Twake Chat server: no line of the bridge's logs holds one. A session joins the canaries
-// once the server received it, before the logs of the test are checked.
-function hideTokens(stack: () => Stack): void {
-	beforeAll(() => {
-		stack().logGuard.addCanary(stack().appserviceToken);
-		stack().logGuard.addCanary(stack().doublePuppetToken);
-	});
-	afterEach(() => {
-		for (const token of getTwakeChat(stack()).receivedTokens) stack().logGuard.addCanary(token);
-	});
-}
 
 // What the bridge counted so far of the server's answers to a person's language.
 async function fetchPersonLanguageCounts(

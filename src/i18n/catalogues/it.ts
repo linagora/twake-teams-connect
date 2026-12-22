@@ -1,8 +1,14 @@
+import type { LinkKind } from '../../notices.js';
 import type { Catalogue } from '../catalogue.js';
 import { APP_NAME, SCRIPT_NAME } from '../names.js';
 
 const SIGN_IN_URL_SENT = 'l’indirizzo di accesso che il bot del bridge Le ha inviato';
 const RETRY = `Riapra ${SIGN_IN_URL_SENT}.`;
+
+const ACCOUNT_KINDS: Readonly<Record<LinkKind, string>> = {
+	guest: 'account guest',
+	licensed: 'account con licenza'
+};
 
 // The reader is addressed as Lei, with Le and Suo written with a capital. The steps are in the
 // infinitive, as Microsoft's Italian pages give theirs. Where Microsoft has a word, the page uses
@@ -261,6 +267,74 @@ export const ITALIAN: Catalogue = {
 			'• chat <e-mail> [<e-mail> ...]: apre una chat di Teams con queste persone',
 			'• help: mostra questo aiuto'
 		],
-		unknownCommand: 'Comando sconosciuto. Invii «help» per vedere i comandi.'
+		unknownCommand: 'Comando sconosciuto. Invii «help» per vedere i comandi.',
+		unencryptedDirectChat:
+			'Il bot del bridge non può leggere i messaggi della chat diretta con crittografia end-to-end in cui lo ha invitato: qui legge i Suoi comandi. Invii «help» per vederli.',
+		linking: {
+			notOnAllowlist:
+				'Il Suo account non è nell’elenco di elementi consentiti del bridge: chieda all’amministratore del bridge di aggiungerlo.',
+			signInLine: (tenant, url) => `• ${tenant}: ${url}`,
+			signInOffer: {
+				one: 'Per collegare il Suo account Teams, apra l’indirizzo di accesso del tenant e acceda:',
+				several:
+					'Per collegare i Suoi account Teams, apra l’indirizzo di accesso di ciascun tenant e acceda:'
+			},
+			firstSignInUrls: {
+				introduction:
+					'Salve, sono il bot del bridge Teams, che collega Twake Chat ai Suoi account Teams. Lei è nell’elenco di elementi consentiti del bridge: può collegare i Suoi account. Una volta collegato un account, il bridge agisce in Teams a Suo nome: legge le Sue chat di Teams per mostrarle qui, vi invia i Suoi messaggi e ne apre di nuove quando Lei lo chiede. Può terminare un collegamento in qualsiasi momento inviandomi «unlink».',
+				validity: {
+					one: 'Questo indirizzo di accesso resta valido finché l’account non è collegato. Invii «help» per vedere i comandi.',
+					several:
+						'Questi indirizzi di accesso restano validi finché l’account del tenant non è collegato. Invii «help» per vedere i comandi.'
+				}
+			},
+			addedSignInUrls: {
+				one: 'Il Suo accesso al bridge Teams è cambiato. Per collegare il Suo account Teams del tenant seguente, apra il suo indirizzo di accesso e acceda:',
+				several:
+					'Il Suo accesso al bridge Teams è cambiato. Per collegare i Suoi account Teams dei tenant seguenti, apra l’indirizzo di accesso di ciascuno e acceda:'
+			},
+			allLinked:
+				'Ciascuno dei Suoi tenant ha già un collegamento attivo: invii «status» per vederli.',
+			linkStatus: {
+				title: 'Stato dei Suoi collegamenti:',
+				none: (tenant) => `• ${tenant}: nessuno`,
+				broken: (tenant, linkKind) =>
+					`• ${tenant}: interrotto (${ACCOUNT_KINDS[linkKind]}), invii «link» per ripristinarlo`,
+				active: (tenant, linkKind, receivesEvents) =>
+					`• ${tenant}: attivo (${ACCOUNT_KINDS[linkKind]})${receivesEvents ? '' : ', senza ricezione dei messaggi di Teams'}`
+			},
+			unlinked: (tenants) =>
+				`${tenants.length > 1 ? 'Collegamenti rimossi' : 'Collegamento rimosso'}: ${tenants.join(', ')}.`,
+			linksEndedByAllowlist: ({ named, removed, several }, formats) => {
+				const removedLabel = formats.plural(removed, {
+					one: 'un tenant rimosso dal bridge',
+					other: `${formats.count(removed)} tenant rimossi dal bridge`
+				});
+				const list = formats.list(removed === 0 ? named : [...named, removedLabel]);
+				return [
+					`L’elenco di elementi consentiti del bridge non permette più ${several ? 'i Suoi collegamenti' : 'il Suo collegamento'} con ${list}:`,
+					`${several ? 'sono terminati' : 'è terminato'}, e il bridge non agisce più in Teams a Suo nome ${several ? 'in questi tenant' : 'in questo tenant'}.`,
+					'Se si tratta di un errore, si rivolga all’amministratore del bridge.'
+				].join(' ');
+			},
+			bridgeRemoved:
+				'Il bridge tra Twake Chat e Microsoft Teams è stato eliminato: non è più possibile alcun collegamento con Teams, e il bridge non agisce più in Teams a Suo nome. Le Sue stanze collegate a chat di Teams restano qui con la loro cronologia, ma ciò che vi si scrive non arriva più in Teams. Lascio questa chat: non risponderò più ai Suoi comandi.',
+			noLink: {
+				any: 'Non ha alcun collegamento.',
+				tenant: (tenant) => `Non ha alcun collegamento con ${tenant}.`
+			},
+			unknownTenant: (tenants) =>
+				`Nessuno dei Suoi tenant porta questo nome. I Suoi tenant: ${tenants.join(', ')}.`,
+			linked: (tenant, linkKind, email) =>
+				`Collegamento stabilito con ${tenant}: il bridge agisce in Teams tramite il Suo ${ACCOUNT_KINDS[linkKind]} ${email}.`,
+			cannotReceiveEvents: (tenant) =>
+				`${tenant}: questo account Teams non consente di ricevere i messaggi di Teams; non arriveranno in Twake Chat.`,
+			linkBroken: {
+				SIGN_IN_REQUIRED: (tenant) =>
+					`Il Suo collegamento con ${tenant} è interrotto: Microsoft non consente più al bridge di agire tramite il Suo account Teams. Per ripristinarlo, apra questo indirizzo di accesso e acceda; i messaggi di Teams ricevuti nel frattempo arriveranno in seguito:`,
+				QUOTA_REACHED: (tenant) =>
+					`Il Suo collegamento con ${tenant} è interrotto: Teams rifiuta di inviare al bridge i messaggi delle Sue chat di Teams, come fa quando viene raggiunta una quota di Microsoft, per il Suo account o per ${tenant}. Avvisi l’amministratore del tenant ${tenant}; una volta liberata la quota, apra questo indirizzo di accesso e acceda, e i messaggi di Teams ricevuti nel frattempo arriveranno in seguito:`
+			}
+		}
 	}
 };

@@ -1,8 +1,20 @@
+import type { LinkKind } from '../../notices.js';
 import type { Catalogue } from '../catalogue.js';
 import { APP_NAME, SCRIPT_NAME } from '../names.js';
 
 const SIGN_IN_URL_SENT = 'адрес для входа, который прислал вам бот моста';
 const RETRY = `Снова откройте ${SIGN_IN_URL_SENT}.`;
+
+const ACCOUNT_KINDS: Readonly<Record<LinkKind, string>> = {
+	guest: 'гостевая учетная запись',
+	licensed: 'учетная запись с лицензией'
+};
+
+// The account that a link acts through is the object of the sentence that says so.
+const ACCOUNT_KINDS_ACCUSATIVE: Readonly<Record<LinkKind, string>> = {
+	guest: 'гостевую учетную запись',
+	licensed: 'учетную запись с лицензией'
+};
 
 // The reader is addressed as вы. Where Microsoft has a word, the page uses it as the Microsoft Entra
 // pages in Russian do (docs/research/2026-12-21-entra-labels-in-seven-languages.md): арендатор,
@@ -261,6 +273,75 @@ export const RUSSIAN: Catalogue = {
 			'• chat <почта> [<почта> ...]: открывает чат Teams с этими людьми',
 			'• help: показывает эту справку'
 		],
-		unknownCommand: 'Неизвестная команда. Отправьте «help», чтобы увидеть команды.'
+		unknownCommand: 'Неизвестная команда. Отправьте «help», чтобы увидеть команды.',
+		unencryptedDirectChat:
+			'Бот моста не может читать сообщения в личном чате со сквозным шифрованием, в который вы его пригласили: ваши команды он читает здесь. Отправьте «help», чтобы увидеть их.',
+		linking: {
+			notOnAllowlist:
+				'Вашей учетной записи нет в списке разрешений моста: попросите администратора моста добавить вас в него.',
+			signInLine: (tenant, url) => `• ${tenant}: ${url}`,
+			signInOffer: {
+				one: 'Чтобы связать свою учетную запись Teams, откройте адрес для входа арендатора и войдите:',
+				several:
+					'Чтобы связать свои учетные записи Teams, откройте адрес для входа каждого арендатора и войдите:'
+			},
+			firstSignInUrls: {
+				introduction:
+					'Здравствуйте, я бот моста Teams, который соединяет Twake Chat с вашими учетными записями Teams. Вы включены в список разрешений моста: вы можете связать свои учетные записи. После того как учетная запись связана, мост действует в Teams от вашего имени: он читает ваши чаты Teams, чтобы показывать их здесь, отправляет в них ваши сообщения и по вашей просьбе открывает новые. Вы можете в любой момент прекратить связь, отправив мне «unlink».',
+				validity: {
+					one: 'Этот адрес для входа действует, пока учетная запись не связана. Отправьте «help», чтобы увидеть команды.',
+					several:
+						'Эти адреса для входа действуют, пока учетная запись в соответствующем арендаторе не связана. Отправьте «help», чтобы увидеть команды.'
+				}
+			},
+			addedSignInUrls: {
+				one: 'Ваш доступ к мосту Teams изменился. Чтобы связать свою учетную запись Teams в следующем арендаторе, откройте его адрес для входа и войдите:',
+				several:
+					'Ваш доступ к мосту Teams изменился. Чтобы связать свои учетные записи Teams в следующих арендаторах, откройте адрес для входа каждого из них и войдите:'
+			},
+			allLinked:
+				'У каждого из ваших арендаторов уже есть активная связь: отправьте «status», чтобы увидеть их.',
+			linkStatus: {
+				title: 'Состояние ваших связей:',
+				none: (tenant) => `• ${tenant}: нет`,
+				broken: (tenant, linkKind) =>
+					`• ${tenant}: нарушена (${ACCOUNT_KINDS[linkKind]}), отправьте «link», чтобы восстановить ее`,
+				active: (tenant, linkKind, receivesEvents) =>
+					`• ${tenant}: активна (${ACCOUNT_KINDS[linkKind]})${receivesEvents ? '' : ', без получения сообщений Teams'}`
+			},
+			unlinked: (tenants) =>
+				`${tenants.length > 1 ? 'Связи удалены' : 'Связь удалена'}: ${tenants.join(', ')}.`,
+			linksEndedByAllowlist: ({ named, removed, several }, formats) => {
+				const removedLabel = formats.plural(removed, {
+					one: `${removed === 1 ? 'одним' : formats.count(removed)} арендатором, удаленным из моста`,
+					other: `${formats.count(removed)} арендаторами, удаленными из моста`
+				});
+				const namedLabels = named.map((name) => `арендатором ${name}`);
+				const list = formats.list(removed === 0 ? namedLabels : [...namedLabels, removedLabel]);
+				return [
+					`Список разрешений моста больше не разрешает ${several ? 'ваши связи' : 'вашу связь'} с ${list}:`,
+					`${several ? 'они прекращены' : 'она прекращена'}, и мост больше не действует в Teams от вашего имени ${several ? 'в этих арендаторах' : 'в этом арендаторе'}.`,
+					'Если это ошибка, обратитесь к администратору моста.'
+				].join(' ');
+			},
+			bridgeRemoved:
+				'Мост между Twake Chat и Microsoft Teams удален: связь с Teams больше невозможна, и мост больше не действует в Teams от вашего имени. Ваши комнаты, связанные с чатами Teams, остаются здесь вместе с историей, но то, что в них пишется, больше не попадает в Teams. Я покидаю этот чат: я больше не буду отвечать на ваши команды.',
+			noLink: {
+				any: 'У вас нет связей.',
+				tenant: (tenant) => `У вас нет связи с арендатором ${tenant}.`
+			},
+			unknownTenant: (tenants) =>
+				`Среди ваших арендаторов нет арендатора с таким названием. Ваши арендаторы: ${tenants.join(', ')}.`,
+			linked: (tenant, linkKind, email) =>
+				`Связь с арендатором ${tenant} установлена: мост действует в Teams через вашу ${ACCOUNT_KINDS_ACCUSATIVE[linkKind]} ${email}.`,
+			cannotReceiveEvents: (tenant) =>
+				`Арендатор ${tenant}: эта учетная запись Teams не позволяет получать сообщения Teams; они не будут приходить в Twake Chat.`,
+			linkBroken: {
+				SIGN_IN_REQUIRED: (tenant) =>
+					`Ваша связь с арендатором ${tenant} нарушена: Microsoft больше не позволяет мосту действовать через вашу учетную запись Teams. Чтобы восстановить ее, откройте этот адрес для входа и войдите; сообщения Teams, полученные за это время, придут после этого:`,
+				QUOTA_REACHED: (tenant) =>
+					`Ваша связь с арендатором ${tenant} нарушена: Teams отказывается отправлять мосту сообщения ваших чатов Teams, как это происходит при достижении квоты Microsoft, для вашей учетной записи или для арендатора ${tenant}. Сообщите администратору арендатора ${tenant}; когда квота освободится, откройте этот адрес для входа и войдите, и сообщения Teams, полученные за это время, придут после этого:`
+			}
+		}
 	}
 };

@@ -1,8 +1,14 @@
+import type { LinkKind } from '../../notices.js';
 import type { Catalogue } from '../catalogue.js';
 import { APP_NAME, SCRIPT_NAME } from '../names.js';
 
 const SIGN_IN_URL_SENT = 'l’adresse de connexion que le bot de la passerelle vous a envoyée';
 const RETRY = `Rouvrez ${SIGN_IN_URL_SENT}.`;
+
+const ACCOUNT_KINDS: Readonly<Record<LinkKind, string>> = {
+	guest: 'compte invité',
+	licensed: 'compte sous licence'
+};
 
 // French is the language of the bridge bot, and the one of a reader whose browser names none of
 // the seven. The steps of the connection are those of docs/setup-m365.md, in the Microsoft Entra
@@ -259,6 +265,73 @@ export const FRENCH: Catalogue = {
 			'• chat <email> [<email> ...] : ouvre une discussion Teams avec ces personnes',
 			'• help : affiche cette aide'
 		],
-		unknownCommand: 'Commande inconnue. Envoyez help pour voir les commandes.'
+		unknownCommand: 'Commande inconnue. Envoyez help pour voir les commandes.',
+		unencryptedDirectChat:
+			'Le bot de la passerelle ne peut pas lire les messages de la discussion directe chiffrée de bout en bout où vous l’avez invité : il lit vos commandes ici. Envoyez help pour les voir.',
+		linking: {
+			notOnAllowlist:
+				'Votre compte n’est pas sur la liste d’autorisation de la passerelle : demandez à l’administrateur de la passerelle de vous y ajouter.',
+			signInLine: (tenant, url) => `• ${tenant} : ${url}`,
+			signInOffer: {
+				one: 'Pour lier votre compte Teams, ouvrez l’adresse du tenant et connectez-vous :',
+				several:
+					'Pour lier vos comptes Teams, ouvrez l’adresse de chaque tenant et connectez-vous :'
+			},
+			firstSignInUrls: {
+				introduction:
+					'Bonjour, je suis le bot de la passerelle Teams, qui relie Twake Chat à vos comptes Teams. Vous êtes sur la liste d’autorisation de la passerelle : vous pouvez lier vos comptes. Une fois un compte lié, la passerelle agit dans Teams en votre nom : elle lit vos discussions Teams pour les afficher ici, y envoie vos messages et en ouvre de nouvelles quand vous le demandez. Vous pouvez mettre fin à une liaison à tout moment en m’envoyant unlink.',
+				validity: {
+					one: 'Cette adresse reste valable tant que le compte n’est pas lié. Envoyez help pour voir les commandes.',
+					several:
+						'Ces adresses restent valables tant que le compte du tenant n’est pas lié. Envoyez help pour voir les commandes.'
+				}
+			},
+			addedSignInUrls: {
+				one: 'Votre accès à la passerelle Teams a changé. Pour lier votre compte Teams du tenant suivant, ouvrez son adresse de connexion et connectez-vous :',
+				several:
+					'Votre accès à la passerelle Teams a changé. Pour lier vos comptes Teams des tenants suivants, ouvrez l’adresse de connexion de chacun et connectez-vous :'
+			},
+			allLinked: 'Chacun de vos tenants a déjà une liaison active : envoyez status pour les voir.',
+			linkStatus: {
+				title: 'État de vos liaisons :',
+				none: (tenant) => `• ${tenant} : aucune`,
+				broken: (tenant, linkKind) =>
+					`• ${tenant} : rompue (${ACCOUNT_KINDS[linkKind]}), envoyez link pour la rétablir`,
+				active: (tenant, linkKind, receivesEvents) =>
+					`• ${tenant} : active (${ACCOUNT_KINDS[linkKind]})${receivesEvents ? '' : ', sans réception des messages Teams'}`
+			},
+			unlinked: (tenants) =>
+				`${tenants.length > 1 ? 'Liaisons supprimées' : 'Liaison supprimée'} : ${tenants.join(', ')}.`,
+			linksEndedByAllowlist: ({ named, removed, several }, formats) => {
+				const removedLabel = formats.plural(removed, {
+					one: 'un tenant retiré de la passerelle',
+					other: `${formats.count(removed)} tenants retirés de la passerelle`
+				});
+				const list = formats.list(removed === 0 ? named : [...named, removedLabel]);
+				return [
+					`La liste d’autorisation de la passerelle ne permet plus ${several ? 'vos liaisons' : 'votre liaison'} avec ${list} :`,
+					`${several ? 'elles ont pris fin' : 'elle a pris fin'}, et la passerelle n’agit plus dans Teams en votre nom ${several ? 'dans ces tenants' : 'dans ce tenant'}.`,
+					'Si c’est une erreur, demandez à l’administrateur de la passerelle.'
+				].join(' ');
+			},
+			bridgeRemoved:
+				'La passerelle entre Twake Chat et Microsoft Teams est supprimée : plus aucune liaison avec Teams n’est possible, et la passerelle n’agit plus dans Teams en votre nom. Vos salons reliés à des discussions Teams restent ici avec leur historique, mais ce qui s’y écrit n’arrive plus dans Teams. Je quitte cette discussion : je ne répondrai plus à vos commandes.',
+			noLink: {
+				any: 'Vous n’avez aucune liaison.',
+				tenant: (tenant) => `Vous n’avez pas de liaison avec ${tenant}.`
+			},
+			unknownTenant: (tenants) =>
+				`Aucun de vos tenants ne porte ce nom. Vos tenants : ${tenants.join(', ')}.`,
+			linked: (tenant, linkKind, email) =>
+				`Liaison établie avec ${tenant} : la passerelle agit dans Teams par votre ${ACCOUNT_KINDS[linkKind]} ${email}.`,
+			cannotReceiveEvents: (tenant) =>
+				`${tenant} : ce compte Teams ne permet pas de recevoir les messages Teams ; ils n’arriveront pas dans Twake Chat.`,
+			linkBroken: {
+				SIGN_IN_REQUIRED: (tenant) =>
+					`Votre liaison avec ${tenant} est rompue : Microsoft ne laisse plus la passerelle agir par votre compte Teams. Pour la rétablir, ouvrez cette adresse et connectez-vous ; les messages Teams reçus entre-temps arriveront ensuite :`,
+				QUOTA_REACHED: (tenant) =>
+					`Votre liaison avec ${tenant} est rompue : Teams refuse d’envoyer à la passerelle les messages de vos discussions Teams, comme il le fait quand un quota de Microsoft est atteint, pour votre compte ou pour ${tenant}. Prévenez l’administrateur du tenant ${tenant} ; une fois le quota libéré, ouvrez cette adresse et connectez-vous, et les messages Teams reçus entre-temps arriveront ensuite :`
+			}
+		}
 	}
 };
