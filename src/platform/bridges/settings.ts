@@ -1,3 +1,4 @@
+import type { Language } from '../../i18n/languages.js';
 import { makeRedirectUri } from '../../modules/link/sign-in.js';
 import type { PlatformConfig } from '../config.js';
 import type { BridgePorts } from './ports.js';
@@ -11,6 +12,7 @@ export interface PlatformBridge {
 	readonly serverName: string;
 	readonly homeserverUrl: string;
 	readonly twakeChatUrl: string;
+	readonly language: Language;
 	readonly tenants: unknown;
 	readonly allowlist: unknown;
 }
@@ -36,6 +38,7 @@ export function makeBridgeSettings(
 		HOMESERVER_URL: bridge.homeserverUrl,
 		HOMESERVER_NAME: bridge.serverName,
 		TWAKE_CHAT_URL: bridge.twakeChatUrl,
+		BRIDGE_LANGUAGE: bridge.language,
 		APPSERVICE_ID,
 		APPSERVICE_URL: makeBridgeUrl(config.internalUrl, bridge.id),
 		APPSERVICE_AS_TOKEN: secrets.asToken,

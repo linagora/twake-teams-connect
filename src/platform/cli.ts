@@ -17,6 +17,8 @@ const USAGE = [
 	'                               --homeserver-url <url> --twake-chat-url <url>',
 	'                               [--tenants <file of the tenants, as the bridge reads TENANTS>]',
 	'                               (without tenants, the bridge waits for its home tenant)',
+	"                               [--language <the bridge's language: de, en, es, fr, it, ru or vi>]",
+	'                               (French when none is given)',
 	'       platform bridges set-tenants <bridge id> --tenants <file, as the bridge reads TENANTS>',
 	'                               (without a home tenant, the bridge ends its links and waits)',
 	'       platform bridges set-allowlist <bridge id> --allowlist <file, as the bridge reads ALLOWLIST>',
@@ -88,7 +90,8 @@ async function readRequest(args: readonly string[]): Promise<ApiRequest> {
 			'server-name',
 			'homeserver-url',
 			'twake-chat-url',
-			'tenants'
+			'tenants',
+			'language'
 		]);
 		const tenants = values.get('tenants');
 		return {
@@ -99,6 +102,7 @@ async function readRequest(args: readonly string[]): Promise<ApiRequest> {
 				serverName: values.get('server-name'),
 				homeserverUrl: values.get('homeserver-url'),
 				twakeChatUrl: values.get('twake-chat-url'),
+				language: values.get('language'),
 				tenants: tenants === undefined ? undefined : await readJsonFile(tenants)
 			}
 		};

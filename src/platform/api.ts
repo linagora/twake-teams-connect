@@ -2,6 +2,7 @@ import type { FastifyError, FastifyInstance, FastifyReply } from 'fastify';
 import { z } from 'zod';
 
 import { httpUrl, tenantsSchema } from '../config.js';
+import { LANGUAGES } from '../i18n/languages.js';
 import { isSameSecret } from '../infra/crypto.js';
 import { reportError } from '../infra/errors.js';
 import { fetchAllowlistLinks } from './bridges/allowlist-links.js';
@@ -47,6 +48,7 @@ const bridgeRequestSchema = z.strictObject({
 	serverName,
 	homeserverUrl: httpUrl,
 	twakeChatUrl: httpUrl,
+	language: z.enum(LANGUAGES).optional(),
 	tenants: tenantsSchema.optional()
 });
 
