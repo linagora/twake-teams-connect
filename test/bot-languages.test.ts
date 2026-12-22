@@ -2,8 +2,14 @@ import { randomUUID } from 'node:crypto';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import {
+	FIRST_MESSAGE_STARTS,
+	LINK_CONFIRMATION_STARTS,
+	TENANT_ADDED_STARTS
+} from './harness/languages.js';
+import {
 	askBot,
 	hideIssuedTokens,
+	joinBotChat,
 	readSignInUrls,
 	signIn,
 	waitForBotMessage
@@ -22,6 +28,7 @@ import {
 	waitForTeamsCopy
 } from './harness/portal-rooms.js';
 import { getTwakeChat, hideTwakeChatTokens, useStack } from './harness/stack.js';
+import { toAllowlistSetting } from './harness/teams.js';
 
 // An edit of the event to a new text, as a client sends one (Matrix specification v1.19, Event
 // replacements).
@@ -60,7 +67,7 @@ describe('the bridge bot writing to a person who reads German (#352)', () => {
 		const offer = await askBot(stack(), hanna, roomId, 'link');
 		const urls = readSignInUrls(stack(), offer);
 		for (const url of urls.values()) await signIn(stack(), url, hanna.entry.email);
-		await waitForBotMessage(stack(), hanna, roomId, /^Verknüpfung mit /, 2);
+		await waitForBotMessage(stack(), hanna, roomId, LINK_CONFIRMATION_STARTS.de, 2);
 
 		expect(offer.split('\n')[0]).toBe(
 			'Um Ihre Teams-Konten zu verknüpfen, öffnen Sie die Anmelde-URL jedes Mandanten und melden Sie sich an:'
@@ -211,5 +218,52 @@ describe('the bridge bot writing to a person who reads German (#352)', () => {
 		expect(answer).toBe(
 			'Ihr Konto steht nicht auf der Zulassungsliste der Bridge: Bitten Sie den Administrator der Bridge, Sie dort hinzuzufügen.'
 		);
+	});
+});
+
+// What the bridge bot writes first, on its own, when the bridge starts: it speaks to one person, so
+// it reads their language and not the bridge's, whatever that is (#352). The bridge starts again
+// with an allowlist of its own, which no other test of this file may meet.
+describe('the bridge bot writing first to a person who reads German (#352)', () => {
+	const stack = useStack({
+		twakeChat: true,
+		internalUsers: ['hedda'],
+		env: { BRIDGE_LANGUAGE: 'it' }
+	});
+	hideTwakeChatTokens(stack);
+	afterEach(async () => {
+		await hideIssuedTokens(stack());
+	});
+
+	it('offers the sign-in URL of the tenant of their entry in its first message, then that of a tenant added to it, in German', async () => {
+		const hedda = await stack().registerInternalUser('hedda');
+		getTwakeChat(stack()).setLanguage(hedda.matrix.userId, 'de');
+		const { home, partner } = stack().teams;
+		await stack().simulator.addUser(home.id, hedda.entry.email, 'Member');
+		await stack().simulator.addUser(partner.id, hedda.entry.email, 'Guest');
+		const startAgainWith = async (tenantNames: readonly string[]) => {
+			expect(await stack().stopBridge()).toBe(0);
+			await stack().startBridgeAgain({
+				ALLOWLIST: JSON.stringify([{ ...toAllowlistSetting(hedda.entry), tenants: tenantNames }])
+			});
+		};
+
+		await startAgainWith([home.name]);
+		const roomId = await joinBotChat(stack(), hedda);
+		const first = await waitForBotMessage(stack(), hedda, roomId, FIRST_MESSAGE_STARTS.de);
+		await startAgainWith([home.name, partner.name]);
+		const added = await waitForBotMessage(stack(), hedda, roomId, TENANT_ADDED_STARTS.de);
+
+		expect(first.body).toMatch(
+			/Sie können eine Verknüpfung jederzeit beenden, indem Sie mir „unlink“ senden\./
+		);
+		expect([...readSignInUrls(stack(), first.body).keys()]).toEqual([home.name]);
+		expect(first.body).toMatch(
+			/Diese Anmelde-URL bleibt gültig, bis das Konto verknüpft ist\. Senden Sie „help“, um die Befehle zu sehen\.$/
+		);
+		expect(added.body?.split('\n')[0]).toBe(
+			'Ihr Zugriff auf die Teams-Bridge hat sich geändert. Um Ihr Teams-Konto des folgenden Mandanten zu verknüpfen, öffnen Sie dessen Anmelde-URL und melden Sie sich an:'
+		);
+		expect([...readSignInUrls(stack(), added.body).keys()]).toEqual([partner.name]);
 	});
 });
