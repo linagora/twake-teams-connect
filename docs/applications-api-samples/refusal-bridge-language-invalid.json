@@ -1,0 +1,12 @@
+{
+  "status": 400,
+  "body": {
+    "error": "invalid",
+    "issues": [
+      {
+        "path": "language",
+        "message": "Not one of de, en, es, fr, it, ru, vi"
+      }
+    ]
+  }
+}

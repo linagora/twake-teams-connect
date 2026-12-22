@@ -37,6 +37,7 @@ const CHANGES_SAMPLES: readonly string[] = [
 	'refusal-allowlist-not-running',
 	'refusal-bridge-exists',
 	'refusal-bridge-invalid',
+	'refusal-bridge-language-invalid',
 	'refusal-bridge-not-made',
 	'refusal-bridge-stopped',
 	'refusal-connection-spent',

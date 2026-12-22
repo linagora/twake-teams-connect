@@ -195,6 +195,7 @@ function makeAllowlistPath(organization: OrganizationName, localpart: string): s
 interface BridgeView {
 	readonly id: string;
 	readonly state: string;
+	readonly language: string;
 	readonly failedStep: string | null;
 	readonly tenants: { readonly home: unknown; readonly partners: readonly { id: string }[] };
 	readonly allowlist: readonly { matrixUserId: string; email: string; tenants: string[] }[];
@@ -306,6 +307,9 @@ describe('what Twake Pro and the Twake dashboard change in the platform', () => 
 		if (id === undefined) throw new Error(`The suite made no bridge for ${organization}`);
 		return id;
 	};
+	// The bridge that a creation's answer tells, as it made it or as it stopped.
+	const getAnsweredBridgeId = (answer: ApplicationAnswer): string =>
+		(answer.body as { bridge: { id: string } }).bridge.id;
 	const createBridge = async (
 		organization: OrganizationName,
 		status: number,
@@ -536,6 +540,10 @@ describe('what Twake Pro and the Twake dashboard change in the platform', () => 
 					...values,
 					homeserverUrl: 'not a url'
 				});
+				const notALanguage = await callDashboard(PAULA, 'POST', path, {
+					...values,
+					language: 'pt'
+				});
 				const withTenants = await callDashboard(PAULA, 'POST', path, {
 					...values,
 					tenants: { home: ACME_HOME, partners: [] }
@@ -544,11 +552,12 @@ describe('what Twake Pro and the Twake dashboard change in the platform', () => 
 				const nothing = await callDashboard(PAULA, 'POST', path);
 
 				await expectSample('refusal-bridge-invalid', notAnUrl);
+				await expectSample('refusal-bridge-language-invalid', notALanguage);
 				for (const refused of [withTenants, empty, nothing]) {
 					expect(refused).toMatchObject({ status: 400, body: { error: 'invalid' } });
 				}
 				expect(await readRecordsSince(records)).toEqual(
-					Array.from({ length: 4 }, () => ({
+					Array.from({ length: 5 }, () => ({
 						action: 'bridge.create',
 						outcome: 'invalid',
 						...asDashboard(PAULA)
@@ -592,17 +601,15 @@ describe('what Twake Pro and the Twake dashboard change in the platform', () => 
 				expect((await platform.callApi('GET', '/bridges')).body).toEqual(bridges);
 			});
 
-			it('creates the bridge with no tenant, which waits for its home tenant, and records it in the name of its person, whose address the platform writes in lowercase', async () => {
+			it('creates the bridge with no tenant, in the language it is asked in, which waits for its home tenant, and records it in the name of its person, whose address the platform writes in lowercase', async () => {
 				const records = await countRecords();
 
-				const answer = await callDashboard(
-					PAULA_IN_CAPITALS,
-					'POST',
-					path,
-					makeCreationValues('umbrella')
-				);
+				const answer = await callDashboard(PAULA_IN_CAPITALS, 'POST', path, {
+					...makeCreationValues('umbrella'),
+					language: 'de'
+				});
 
-				bridgeIds.set('umbrella', (answer.body as { bridge: { id: string } }).bridge.id);
+				bridgeIds.set('umbrella', getAnsweredBridgeId(answer));
 				await expectSample(
 					'dashboard-bridge-created',
 					answer,
@@ -613,26 +620,26 @@ describe('what Twake Pro and the Twake dashboard change in the platform', () => 
 				]);
 				expect(await readBridge('umbrella')).toMatchObject({
 					state: 'waiting for its home tenant',
+					language: 'de',
 					failedStep: null
 				});
 			});
 
-			it('tells a bridge that exists as it stands, with its tenants, and changes nothing', async () => {
+			it('tells a bridge that exists as it stands, with its tenants, and changes nothing, its language included', async () => {
 				const records = await countRecords();
 				const bridges = (await platform.callApi('GET', '/bridges')).body;
 
-				const answer = await callDashboard(
-					PAULA,
-					'POST',
-					'/organizations/acme/bridge',
-					makeCreationValues('acme')
-				);
+				const answer = await callDashboard(PAULA, 'POST', '/organizations/acme/bridge', {
+					...makeCreationValues('acme'),
+					language: 'vi'
+				});
 
 				await expectSample('refusal-bridge-exists', answer, makeMasks(SAMPLE_HOMESERVERS.acme));
 				expect(await readRecordsSince(records)).toEqual([
 					{ action: 'bridge.create', outcome: 'exists', ...asDashboard(PAULA) }
 				]);
 				expect((await platform.callApi('GET', '/bridges')).body).toEqual(bridges);
+				expect(await readBridge('acme')).toMatchObject({ language: 'fr' });
 			});
 
 			describe('when the database of the bridge cannot be made', () => {
@@ -658,25 +665,49 @@ describe('what Twake Pro and the Twake dashboard change in the platform', () => 
 					expect((await stopped?.stop()) ?? []).toEqual([]);
 				});
 
-				it('answers 502 with the step it stopped at and the bridge as it stands, which resumes with the next creation, and records the failure in the name of its person', async () => {
-					const answer = await callApplication(stopped, `/dashboard${path}`, {
+				const askToCreateUmbrella = (language?: string): Promise<ApplicationAnswer> =>
+					callApplication(stopped, `/dashboard${path}`, {
 						token: DASHBOARD_TOKEN,
 						actor: encodeURIComponent(PAULA),
 						method: 'POST',
-						body: makeCreationValues('umbrella')
+						body: {
+							...makeCreationValues('umbrella'),
+							...(language === undefined ? {} : { language })
+						}
 					});
 
-					const { bridge } = answer.body as { bridge: { id: string } };
+				const readLanguageOf = async (bridgeId: string): Promise<unknown> =>
+					((await stopped.callApi('GET', `/bridges/${bridgeId}`)).body as { language: unknown })
+						.language;
+
+				it('answers 502 with the step it stopped at and the bridge as it stands, in French when the creation asked for no language, which resumes with the next creation, and records the failure in the name of its person', async () => {
+					const answer = await askToCreateUmbrella();
+
+					const bridgeId = getAnsweredBridgeId(answer);
 					await expectSample('refusal-bridge-stopped', answer, {
 						values: new Map([
 							[homeserver.url, SAMPLE_HOMESERVERS.umbrella],
-							[bridge.id, SAMPLE_BRIDGE_IDS.umbrella]
+							[bridgeId, SAMPLE_BRIDGE_IDS.umbrella]
 						]),
 						instants: SAMPLE_INSTANTS
 					});
 					expect(await fetchStoredTraceAuthors(stopped.databaseUrl)).toEqual([
 						{ action: 'bridge.create', outcome: 'failed', ...asDashboard(PAULA) }
 					]);
+					expect(await readLanguageOf(bridgeId)).toBe('fr');
+				});
+
+				it('takes the language of a creation asked again for the bridge it stopped at, and keeps it when the next creation names none', async () => {
+					const named = await askToCreateUmbrella('it');
+					const bridgeId = getAnsweredBridgeId(named);
+					expect(named.status).toBe(502);
+					expect(await readLanguageOf(bridgeId)).toBe('it');
+
+					const unnamed = await askToCreateUmbrella();
+
+					expect(unnamed.status).toBe(502);
+					expect(getAnsweredBridgeId(unnamed)).toBe(bridgeId);
+					expect(await readLanguageOf(bridgeId)).toBe('it');
 				});
 			});
 		});
@@ -1221,20 +1252,22 @@ describe('what Twake Pro and the Twake dashboard change in the platform', () => 
 	// After Twake Pro, whose tests need Initech's bridge as its creation left it.
 	describe('the Twake dashboard resumes a creation that did not end', () => {
 		it(
-			'answers 202 once its request is saved, with the bridge as it goes on, while the control plane holds the update that registers it, and records the creation once it ended',
+			'answers 202 once its request is saved, with the bridge as it goes on and in the language it is asked in, while the control plane holds the update that registers it, and records the creation once it ended',
 			async () => {
 				const records = await countRecords();
 				const stopped = await readBridge('initech');
-				expect(stopped).toMatchObject({ state: 'creating', failedStep: 'registrations' });
+				expect(stopped).toMatchObject({
+					state: 'creating',
+					failedStep: 'registrations',
+					language: 'fr'
+				});
 
 				const { answer, during, recordedDuring } = await callWhileUpdateHeld(
 					() =>
-						callDashboard(
-							PAULA,
-							'POST',
-							'/organizations/initech/bridge',
-							makeCreationValues('initech')
-						),
+						callDashboard(PAULA, 'POST', '/organizations/initech/bridge', {
+							...makeCreationValues('initech'),
+							language: 'ru'
+						}),
 					'initech',
 					records
 				);
@@ -1245,13 +1278,17 @@ describe('what Twake Pro and the Twake dashboard change in the platform', () => 
 					makeMasks(SAMPLE_HOMESERVERS.initech)
 				);
 				// The failure of the attempt before is told no more: a creation goes on.
-				expect(during).toMatchObject({ state: 'creating', failedStep: null });
+				expect(during).toMatchObject({ state: 'creating', failedStep: null, language: 'ru' });
 				expect(recordedDuring).toBe(0);
 				await waitForRecords(records, 1);
 				expect(await readRecordsSince(records)).toEqual([
 					{ action: 'bridge.create', outcome: 'done', ...asDashboard(PAULA) }
 				]);
-				expect(await readBridge('initech')).toMatchObject({ state: 'running', failedStep: null });
+				expect(await readBridge('initech')).toMatchObject({
+					state: 'running',
+					failedStep: null,
+					language: 'ru'
+				});
 			},
 			START_TIMEOUT_MS
 		);

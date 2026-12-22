@@ -2,7 +2,6 @@ import type { FastifyError, FastifyInstance, FastifyReply } from 'fastify';
 import { z } from 'zod';
 
 import { httpUrl, tenantsSchema } from '../config.js';
-import { LANGUAGES } from '../i18n/languages.js';
 import { isSameSecret } from '../infra/crypto.js';
 import { reportError } from '../infra/errors.js';
 import { fetchAllowlistLinks } from './bridges/allowlist-links.js';
@@ -15,7 +14,7 @@ import {
 	type ChangeResult,
 	type TenantsOrAllowlist
 } from './bridges/tenants-and-allowlist.js';
-import { organizationId, serverName } from './config.js';
+import { bridgeLanguage, organizationId, serverName } from './config.js';
 import { fetchPendingConnections } from './connections/pending.js';
 import type { ConnectionRow, RevokedConnectionRow } from './connections/store.js';
 import { CONNECTION_ROLES, type ConnectionFailure, type ConnectionRole } from './schema.js';
@@ -53,7 +52,7 @@ const bridgeRequestSchema = z.strictObject({
 	serverName,
 	homeserverUrl: httpUrl,
 	twakeChatUrl: httpUrl,
-	language: z.enum(LANGUAGES).optional(),
+	language: bridgeLanguage.optional(),
 	tenants: tenantsSchema.optional()
 });
 

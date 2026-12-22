@@ -17,6 +17,7 @@ import {
 	type LogLevel,
 	type SettingsResult
 } from '../config.js';
+import { LANGUAGES } from '../i18n/languages.js';
 import { AUTHORITY_URL, GRAPH_URL } from '../product/graph/client.js';
 import type { PortRange } from './bridges/ports.js';
 import { fillPattern, findUnknownPlaceholder } from './organizations/patterns.js';
@@ -36,6 +37,10 @@ export const serverName = z
 	.string()
 	.regex(/^[a-z0-9-]+(\.[a-z0-9-]+)*(:\d+)?$/i, 'Not a server name')
 	.max(255);
+
+// The language of a bridge, one of the seven. Its message is the platform's own, as the other
+// values' are, so that no sample of the docs holds the wording of the validation library.
+export const bridgeLanguage = z.enum(LANGUAGES, { error: `Not one of ${LANGUAGES.join(', ')}` });
 
 // The command that runs a bridge, the image's own by default, from the platform's working directory.
 const DEFAULT_BRIDGE_COMMAND = ['node', '--import', './dist/instrument.js', 'dist/main.js'];

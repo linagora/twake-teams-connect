@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, afterEach, beforeAll, describe, expect, inject, it } from 'vitest';
 
+import { callApplication } from './harness/applications.js';
+import { makeToken } from './harness/bridge-process.js';
 import { startFakeWorkplace, type FakeWorkplace } from './harness/fake-workplace.js';
 import { TestMatrixUser } from './harness/matrix-user.js';
 import { CHART_VERSION, hideRegistrationTokens } from './harness/platform-bridge.js';
@@ -17,6 +19,10 @@ const ORGANIZATION = 'org-language';
 const WAITING_ORGANIZATION = 'org-language-waiting';
 // An organization the control plane deploys no Twake Chat for, whose bridge stays `creating`.
 const UNDEPLOYED_ORGANIZATION = 'org-undeployed';
+// An organization with a Synapse of its own, whose stopped creation the Twake dashboard resumes.
+const DASHBOARD_ORGANIZATION = 'org-language-dashboard';
+const DASHBOARD_TOKEN = makeToken();
+const DASHBOARD_ACTOR = 'dana.dashboard@example.test';
 const WAITING = 'waiting for its home tenant';
 const TWAKE_CHAT_URL = 'https://chat.example.org';
 const TENANTS = {
@@ -54,6 +60,7 @@ interface TraceRecord {
 
 describe("a bridge's language on the platform (#352)", () => {
 	let synapse: OrganizationSynapse;
+	let dashboardSynapse: OrganizationSynapse;
 	let workplace: FakeWorkplace;
 	let platform: RunningPlatform;
 	// The running bridge's id, and the person who asks its bridge bot for help, in their room with it.
@@ -79,13 +86,16 @@ describe("a bridge's language on the platform (#352)", () => {
 		if (alice === null) throw new Error('The creation did not run');
 		return alice;
 	};
-	// The first line of the bridge bot's answer to `help`: its next message in the room.
-	const askHelp = async (): Promise<string | null> => {
-		const asker = getAlice();
-		const before = (await asker.fetchMessages(aliceRoomId, BOT_USER_ID)).length;
-		await asker.sendText(aliceRoomId, 'help');
+	// The first line of the bridge bot's answer to `help`, asked by Alice unless another person asks
+	// in their own room: its next message in the room.
+	const askHelp = async (
+		asker: TestMatrixUser = getAlice(),
+		roomId: string = aliceRoomId
+	): Promise<string | null> => {
+		const before = (await asker.fetchMessages(roomId, BOT_USER_ID)).length;
+		await asker.sendText(roomId, 'help');
 		const answer = await waitForValue(
-			async () => (await asker.fetchMessages(aliceRoomId, BOT_USER_ID))[before] ?? null,
+			async () => (await asker.fetchMessages(roomId, BOT_USER_ID))[before] ?? null,
 			'the answer of the bridge bot to help'
 		);
 		return answer.body?.split('\n')[0] ?? null;
@@ -98,10 +108,17 @@ describe("a bridge's language on the platform (#352)", () => {
 
 	beforeAll(async () => {
 		synapse = await startOrganizationSynapse();
+		dashboardSynapse = await startOrganizationSynapse();
 		workplace = await startFakeWorkplace(
-			new Map([[ORGANIZATION, { chartVersion: CHART_VERSION, synapse }]])
+			new Map([
+				[ORGANIZATION, { chartVersion: CHART_VERSION, synapse }],
+				[DASHBOARD_ORGANIZATION, { chartVersion: CHART_VERSION, synapse: dashboardSynapse }]
+			])
 		);
-		platform = await startPlatform(inject('postgresAdminUrl'), workplace);
+		platform = await startPlatform(inject('postgresAdminUrl'), workplace, {
+			settings: { PLATFORM_DASHBOARD_TOKEN: DASHBOARD_TOKEN }
+		});
+		platform.logGuard.addCanary(DASHBOARD_TOKEN);
 	}, 300_000);
 
 	afterEach(() => {
@@ -118,6 +135,7 @@ describe("a bridge's language on the platform (#352)", () => {
 		const failures = (await platform?.stop()) ?? [];
 		await workplace?.close();
 		await synapse?.remove();
+		await dashboardSynapse?.remove();
 		expect(failures).toEqual([]);
 	});
 
@@ -186,6 +204,48 @@ describe("a bridge's language on the platform (#352)", () => {
 		expect(await readBridge(bridge.id)).toMatchObject({ state: WAITING, language: 'it' });
 		expect(platform.findBridgeStarts(bridge.id)).toEqual([]);
 	});
+
+	it('starts a bridge whose stopped creation the Twake dashboard resumes in the language it asks, whose bridge bot answers in it', async () => {
+		workplace.refuseNextUpdate();
+		const stopped = await platform.callApi('POST', '/bridges', {
+			...request(DASHBOARD_ORGANIZATION, { homeserverUrl: dashboardSynapse.url }),
+			tenants: TENANTS
+		});
+		expect(stopped.status).toBe(502);
+		const resumedId = (stopped.body as { bridge: Bridge }).bridge.id;
+		hideRegistrationTokens(platform, workplace, resumedId);
+
+		const resumed = await callApplication(
+			platform,
+			`/dashboard/organizations/${DASHBOARD_ORGANIZATION}/bridge`,
+			{
+				token: DASHBOARD_TOKEN,
+				actor: encodeURIComponent(DASHBOARD_ACTOR),
+				method: 'POST',
+				body: {
+					serverName: SERVER_NAME,
+					homeserverUrl: dashboardSynapse.url,
+					twakeChatUrl: TWAKE_CHAT_URL,
+					language: 'es'
+				}
+			}
+		);
+
+		expect(resumed.status).toBe(202);
+		await waitUntil(
+			async () => (await readBridge(resumedId)).state === 'running',
+			'the bridge that the Twake dashboard resumed to run',
+			{ timeoutMs: 180_000 }
+		);
+		expect(await readBridge(resumedId)).toMatchObject({ running: true, language: 'es' });
+		const bob = await TestMatrixUser.register(dashboardSynapse.url, 'bob');
+		const bobRoomId = await bob.createDirectChat(BOT_USER_ID);
+		await waitUntil(
+			async () => (await bob.fetchMembership(bobRoomId, BOT_USER_ID)) === 'join',
+			'the bridge bot to join'
+		);
+		expect(await askHelp(bob, bobRoomId)).toBe(HELP_TITLES.es);
+	}, 300_000);
 
 	it('changes the language of a running bridge from the command line, which starts it again with it, and from the API, which starts nothing when the language is the same', async () => {
 		const starts = platform.findBridgeStarts(bridgeId).length;
