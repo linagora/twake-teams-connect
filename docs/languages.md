@@ -11,6 +11,7 @@ The pages that a person reads in a browser come in the seven languages of Twake'
 | The two pages of a file URL, for a URL that serves nothing and for a homeserver that fails | the bridge | the seven | one language on each page, the reader's, where there were French then English |
 | The platform's answers for a callback of no bridge and for a bridge that does not run | the platform | the seven | French only before #351 |
 | A bridge's page that the platform forwards | the bridge | the seven | the platform forwards the reader's `Accept-Language` and the bridge's answer |
+| The CSV files of the statements that Twake Pro and the Twake dashboard hand over (#333) | the platform | the seven | the call's `language` names it, French by default, since no browser reads them; a month is `YYYY-MM` and a number digits alone in every language |
 | The bridge bot's messages in Twake Chat | the bridge | French | #352 |
 | The console | the platform | French and English | its own `twake-i18n` catalogues |
 
@@ -23,6 +24,7 @@ One function, `pickLanguage` in `src/i18n/languages.ts`, reads the browser's `Ac
 - A language with a weight of 0 is one the browser refuses: `de;q=0,en;q=0.5` is English.
 - A wildcard names no language, and Node's `fetch` sends one by default: `*` is French.
 - French is the language when the header names none of the seven, or is absent.
+- The statements' files read no header: the call's `language` parameter names the language, one of the seven, French by default, and any other value is refused (`parseStatementLanguage` in `src/platform/applications/statement-csv.ts`).
 
 Each page names its language for the browser and for a screen reader, in `<html lang>` and in `Content-Language`, and sends `Vary: Accept-Language`, with `Cache-Control: no-store`: no cache gives a page to a reader of another language. Both servers get the headers from `makeLanguageHeaders` in `src/infra/pages.ts`.
 
@@ -91,6 +93,12 @@ The texts of each language use these words for the recurring terms. The French a
 | organization admin | administrateur de l’organisation | organization admin | Administrator der Organisation | administrador de la organización |
 | email address (written in full where a text means one, since an address is also a URL) | adresse e-mail | email address | E-Mail-Adresse | dirección de correo electrónico |
 | application (the LINAGORA app in the tenant) | application | application | Anwendung | aplicación |
+| billed internal user | collaborateur facturé | billed internal user | abgerechneter interner Benutzer | usuario interno facturado |
+| month before | mois précédent | month before | Vormonat | mes anterior |
+| directory (Twake Workplace's) | annuaire | directory | Verzeichnis | directorio |
+| organization ID | identifiant de l’organisation | organization ID | Kennung der Organisation | identificador de la organización |
+| Matrix account | compte Matrix | Matrix account | Matrix-Konto | cuenta de Matrix |
+| domain | domaine | domain | Domäne | dominio |
 
 | Term | `it` | `ru` | `vi` |
 | ---- | ---- | ---- | ---- |
@@ -109,6 +117,12 @@ The texts of each language use these words for the recurring terms. The French a
 | organization admin | amministratore dell’organizzazione | администратор организации | quản trị viên tổ chức |
 | email address | indirizzo e-mail | адрес электронной почты | địa chỉ email |
 | application | applicazione | приложение | ứng dụng |
+| billed internal user | utente interno fatturato | внутренний пользователь, включенный в счет | người dùng nội bộ được tính phí |
+| month before | mese precedente | предыдущий месяц | tháng trước |
+| directory | directory | каталог | thư mục |
+| organization ID | identificatore dell’organizzazione | идентификатор организации | mã định danh của tổ chức |
+| Matrix account | account Matrix | учетная запись Matrix | tài khoản Matrix |
+| domain | dominio | домен | tên miền |
 
 Product names stay as they are in every language: Twake Chat, Microsoft Teams, Microsoft 365, Microsoft Entra, LINAGORA, and the names of the app and of the script, which `src/i18n/names.ts` holds.
 
