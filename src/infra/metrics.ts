@@ -24,6 +24,7 @@ export interface Metrics {
 	readonly homeserverTransactions: Counter<'outcome'>;
 	readonly homeserverActions: Counter<'kind' | 'outcome'>;
 	readonly homeserverOutboxPending: Gauge;
+	readonly personLanguages: Counter<'outcome'>;
 	readonly subscriptions: Gauge<'state'>;
 	readonly subscriptionCalls: Counter<'operation' | 'result'>;
 	readonly lifecycleEvents: Counter<'event' | 'result'>;
@@ -65,6 +66,12 @@ export function makeMetrics(): Metrics {
 		homeserverOutboxPending: new Gauge({
 			name: 'teams_connect_homeserver_outbox_pending',
 			help: 'Calls to the homeserver waiting in the outbox',
+			registers: [registry]
+		}),
+		personLanguages: new Counter({
+			name: 'teams_connect_person_languages_total',
+			help: "The Twake Chat server's answers when asked a person's language, by outcome (language: one of the seven, other: a language of none of the seven, absent: none named, off: the common settings are not on, so that nobody was asked, unanswered)",
+			labelNames: ['outcome'],
 			registers: [registry]
 		}),
 		subscriptions: new Gauge({

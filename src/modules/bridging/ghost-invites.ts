@@ -28,7 +28,8 @@ export function makeGhostInviteHandler(deps: GhostInviteDeps): EventHandler {
 			await enqueueHomeserverAction(tx, {
 				kind: 'notice',
 				roomId: directChatId,
-				notice: { kind: 'ghostInviteDeclined' }
+				notice: { kind: 'ghostInviteDeclined' },
+				audience: { kind: 'person', matrixUserId: sender }
 			});
 		}
 		afterCommit(async () => {

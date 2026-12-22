@@ -161,6 +161,11 @@ type StateEvent = z.infer<typeof roomState>[number];
 // Who the homeserver took the caller for.
 const whoAmI = z.object({ user_id: z.string() });
 
+// A session the homeserver opened: its access token.
+const sessionOpened = z
+	.object({ access_token: z.string().min(1) })
+	.transform((answer) => answer.access_token);
+
 // A room member, by the membership its member event gives, join, invite, leave, ban or knock, and
 // who set it: a member who left sets their own, and one removed has it set by whoever removed them.
 export interface RoomMembership {
@@ -380,6 +385,17 @@ export interface HomeserverGateway {
 		otherUserId: string,
 		roomId: string
 	): Promise<HomeserverCallResult>;
+	// The homeserver's client well-known (Matrix specification v1.19, Well-known URI), read with no
+	// credential: its body as JSON. A homeserver of Twake Chat names the organization's Twake Chat
+	// server in it. The call ends with the signal, as well as with the gateway's own time limit.
+	fetchClientWellKnown(signal: AbortSignal): Promise<HomeserverResult<unknown>>;
+	// A session of the bridge bot's own, for a server other than the homeserver, to which the
+	// application service's token must never go: the bot signs in as its application service does
+	// (the login type of the specification's Application Service API) under the device given, so
+	// that its sessions do not pile up at the homeserver; the session's access token.
+	signInBot(deviceId: string, signal: AbortSignal): Promise<HomeserverResult<string>>;
+	// Ends a session of the bridge bot, which deletes its device.
+	signOutBot(accessToken: string, signal: AbortSignal): Promise<HomeserverCallResult>;
 }
 
 // A failed call's status and errcode, for the log line of what it failed.
@@ -889,6 +905,48 @@ export function makeHomeserverGateway(config: Config): HomeserverGateway {
 					[otherUserId]: [...rooms, roomId]
 				})
 			);
+		},
+		fetchClientWellKnown: (signal) =>
+			fetchJsonFromHomeserver(config, '/.well-known/matrix/client', { method: 'GET' }, signal),
+		signInBot: async (deviceId, signal) => {
+			const answered = await fetchJsonFromHomeserver(
+				config,
+				'/_matrix/client/v3/login',
+				{
+					method: 'POST',
+					headers: {
+						authorization: `Bearer ${config.asToken}`,
+						'content-type': 'application/json'
+					},
+					body: JSON.stringify({
+						type: 'm.login.application_service',
+						identifier: { type: 'm.id.user', user: config.botLocalpart },
+						device_id: deviceId
+					})
+				},
+				signal
+			);
+			if (!answered.ok) return answered;
+			const session = sessionOpened.safeParse(answered.value);
+			return session.success
+				? { ok: true, value: session.data }
+				: { ok: false, failure: UNEXPECTED_ANSWER };
+		},
+		signOutBot: async (accessToken, signal) => {
+			const ended = await fetchJsonFromHomeserver(
+				config,
+				'/_matrix/client/v3/logout',
+				{
+					method: 'POST',
+					headers: {
+						authorization: `Bearer ${accessToken}`,
+						'content-type': 'application/json'
+					},
+					body: '{}'
+				},
+				signal
+			);
+			return ended.ok ? { ok: true } : ended;
 		}
 	};
 }
@@ -997,6 +1055,33 @@ type HomeserverAnswer =
 	| { readonly ok: true; readonly answer: unknown }
 	| { readonly ok: false; readonly failure: HomeserverFailure };
 
+// One call to the homeserver outside the SDK, for the paths the SDK's client does not serve with
+// the credential the call needs. It follows no redirect, which would carry the credential to another
+// address, and ends with the signal or the gateway's time limit. Its answer is the JSON body, or
+// null when the body is none; a failure is classified.
+async function fetchJsonFromHomeserver(
+	config: Config,
+	path: string,
+	init: RequestInit,
+	signal: AbortSignal
+): Promise<HomeserverResult<unknown>> {
+	try {
+		const response = await fetch(`${config.homeserverUrl.replace(/\/+$/u, '')}${path}`, {
+			...init,
+			redirect: 'error',
+			signal: AbortSignal.any([signal, AbortSignal.timeout(REQUEST_TIMEOUT_MS)])
+		});
+		if (!response.ok) {
+			await response.body?.cancel();
+			return { ok: false, failure: classifyStatus(response.status) };
+		}
+		const body: unknown = await response.json().catch(() => null);
+		return { ok: true, value: body };
+	} catch {
+		return { ok: false, failure: { kind: 'transient', status: null, errcode: null } };
+	}
+}
+
 // The unauthenticated download endpoints are frozen since v1.12, and Synapse answers 404 there for
 // media stored since it turned authenticated media on: a client downloads under
 // /_matrix/client/v1/media/, following redirects (docs/research/2026-12-06-media-both-ways.md,
@@ -1015,7 +1100,7 @@ async function fetchMedia(
 		});
 		if (!response.ok) {
 			await response.body?.cancel();
-			return { ok: false, failure: classifyMediaStatus(response.status) };
+			return { ok: false, failure: classifyStatus(response.status) };
 		}
 		const declared = Number(response.headers.get('content-length') ?? Number.NaN);
 		if (declared > maxBytes) {
@@ -1049,7 +1134,7 @@ async function openMediaStream(
 		});
 		if (!response.ok) {
 			await response.body?.cancel();
-			return { ok: false, failure: classifyMediaStatus(response.status) };
+			return { ok: false, failure: classifyStatus(response.status) };
 		}
 		if (response.body === null) return { ok: false, failure: UNEXPECTED_ANSWER };
 		const { headers } = response;
@@ -1080,7 +1165,8 @@ function makeMediaDownloadUrl(config: Config, contentUri: string): string | null
 	return `${config.homeserverUrl}/_matrix/client/v1/media/download/${encodeURIComponent(serverName)}/${encodeURIComponent(mediaId)}`;
 }
 
-function classifyMediaStatus(status: number): HomeserverFailure {
+// A failed call made outside the SDK: only the status tells what kind of failure it was.
+function classifyStatus(status: number): HomeserverFailure {
 	const transient = status === 401 || status === 408 || status === 429 || status >= 500;
 	return { kind: transient ? 'transient' : 'permanent', status, errcode: null };
 }

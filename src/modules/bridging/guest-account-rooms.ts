@@ -47,7 +47,12 @@ export async function ensureLicensedRoomPointed(
 			)
 			.returning({ roomId: portalRooms.roomId });
 		if (updated === undefined) return false;
-		await enqueueHomeserverAction(tx, { kind: 'notice', roomId: toPoint.licensedRoomId, notice });
+		await enqueueHomeserverAction(tx, {
+			kind: 'notice',
+			roomId: toPoint.licensedRoomId,
+			notice,
+			audience: { kind: 'room' }
+		});
 		return true;
 	});
 	if (!pointed) return;

@@ -311,7 +311,8 @@ async function queueOffer(
 				await enqueueHomeserverAction(tx, {
 					kind: 'notice',
 					roomId,
-					notice: { kind: 'unencryptedDirectChat' }
+					notice: { kind: 'unencryptedDirectChat' },
+					audience: { kind: 'person', matrixUserId: user.matrixUserId }
 				});
 			}
 		});
@@ -344,7 +345,8 @@ async function queueSignInUrls(
 	await enqueueHomeserverAction(tx, {
 		kind: 'notice',
 		roomId,
-		notice: { kind: offer.kind, urls }
+		notice: { kind: offer.kind, urls },
+		audience: { kind: 'person', matrixUserId: user.matrixUserId }
 	});
 }
 

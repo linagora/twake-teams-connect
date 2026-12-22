@@ -11,7 +11,7 @@ import {
 	makeWorker,
 	type Worker
 } from '../infra/worker.js';
-import { parseNotice, renderNotice, type Notice } from '../notices.js';
+import { parseNotice, renderNotice, type Notice, type NoticeAudience } from '../notices.js';
 import type { HomeserverCallResult, HomeserverGateway } from './gateway.js';
 import { homeserverOutbox } from './schema.js';
 
@@ -20,7 +20,8 @@ const BATCH_SIZE = 50;
 const POLL_INTERVAL_MS = 1_000;
 const MAX_BACKOFF_MS = 60_000;
 
-// A notice may answer an event of its room, as a reply to it.
+// A notice may answer an event of its room, as a reply to it. It says whom it speaks to, so that
+// none goes out in the wrong language for want of anyone having said.
 export type HomeserverAction =
 	| { readonly kind: 'join'; readonly roomId: string }
 	| { readonly kind: 'leave'; readonly roomId: string }
@@ -28,6 +29,7 @@ export type HomeserverAction =
 			readonly kind: 'notice';
 			readonly roomId: string;
 			readonly notice: Notice;
+			readonly audience: NoticeAudience;
 			readonly inReplyTo?: string;
 	  }
 	| { readonly kind: 'revokeInvite'; readonly roomId: string; readonly invitee: string }
@@ -42,11 +44,13 @@ export async function enqueueHomeserverAction(
 	tx: DatabaseTransaction,
 	action: HomeserverAction
 ): Promise<void> {
+	const notice = action.kind === 'notice' ? action : null;
 	await tx.insert(homeserverOutbox).values({
 		kind: action.kind,
 		roomId: action.roomId,
-		notice: action.kind === 'notice' ? action.notice : null,
-		inReplyTo: action.kind === 'notice' ? (action.inReplyTo ?? null) : null,
+		notice: notice?.notice ?? null,
+		noticeFor: notice?.audience.kind === 'person' ? notice.audience.matrixUserId : null,
+		inReplyTo: notice?.inReplyTo ?? null,
 		invitee:
 			action.kind === 'revokeInvite' || action.kind === 'declineInvite' ? action.invitee : null
 	});
@@ -57,9 +61,10 @@ export interface OutboxRelayDeps {
 	readonly gateway: HomeserverGateway;
 	readonly logger: Logger;
 	readonly metrics: Metrics;
-	// A row holds the notice and not its text, which the relay renders when it sends: a notice that
-	// waits across a restart that changes the language goes out in the new one.
-	readonly bridgeLanguage: Language;
+	// A row holds the notice and not its text, which the relay renders when it sends, in the language
+	// the audience reads then: a notice that waits across a change of language, the bridge's or a
+	// person's, goes out in the new one.
+	readonly fetchNoticeLanguage: (audience: NoticeAudience) => Promise<Language>;
 	readonly stuckAfterMs: number;
 	// How long after its queuing a call that fails for now is still tried again.
 	readonly retryMs: number;
@@ -162,7 +167,7 @@ async function perform(deps: OutboxRelayDeps, row: OutboxRow): Promise<void> {
 }
 
 async function call(
-	{ gateway, bridgeLanguage }: Pick<OutboxRelayDeps, 'gateway' | 'bridgeLanguage'>,
+	{ gateway, fetchNoticeLanguage }: Pick<OutboxRelayDeps, 'gateway' | 'fetchNoticeLanguage'>,
 	row: OutboxRow
 ): Promise<HomeserverCallResult | null> {
 	switch (row.kind) {
@@ -173,9 +178,10 @@ async function call(
 		case 'notice': {
 			const notice = parseNotice(row.notice);
 			if (notice === null) return null;
+			const language = await fetchNoticeLanguage(readAudience(row));
 			return gateway.sendNotice(
 				row.roomId,
-				renderNotice(notice, bridgeLanguage),
+				renderNotice(notice, language),
 				row.matrixTransactionId,
 				row.inReplyTo,
 				null
@@ -186,9 +192,10 @@ async function call(
 			// The bridge bot says the invite is revoked once it is, and never over an invite that stands.
 			const revoked = await gateway.revokeInvite(row.roomId, row.invitee);
 			if (!revoked.ok) return revoked;
+			const language = await fetchNoticeLanguage({ kind: 'room' });
 			return gateway.sendNotice(
 				row.roomId,
-				renderNotice({ kind: 'inviteRevoked' }, bridgeLanguage),
+				renderNotice({ kind: 'inviteRevoked' }, language),
 				row.matrixTransactionId,
 				null,
 				null
@@ -199,6 +206,13 @@ async function call(
 		case 'leaveGhosts':
 			return leaveGhosts(gateway, row.roomId);
 	}
+}
+
+// A notice queued before its audience was kept has none, and speaks to the room.
+function readAudience(row: OutboxRow): NoticeAudience {
+	return row.noticeFor === null
+		? { kind: 'room' }
+		: { kind: 'person', matrixUserId: row.noticeFor };
 }
 
 // Each ghost the room's members list shows, joined or invited, leaves the room. The bridge bot
@@ -223,8 +237,8 @@ async function leaveGhosts(
 	return answer;
 }
 
-// A finished call keeps no parameters: a sign-in URL, an email address or an invitee stays in the
-// database only while its call waits.
+// A finished call keeps no parameters: a sign-in URL, an email address, an invitee or the person a
+// notice speaks to stays in the database only while its call waits.
 async function finish(
 	database: DatabaseHandle,
 	id: number,
@@ -232,6 +246,6 @@ async function finish(
 ): Promise<void> {
 	await database.db
 		.update(homeserverOutbox)
-		.set({ state, finishedAt: new Date(), notice: null, invitee: null })
+		.set({ state, finishedAt: new Date(), notice: null, noticeFor: null, invitee: null })
 		.where(eq(homeserverOutbox.id, id));
 }

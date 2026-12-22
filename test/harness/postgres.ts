@@ -174,6 +174,52 @@ export async function fetchSendState(url: string, eventId: string): Promise<stri
 	});
 }
 
+// Whom each notice of the homeserver outbox in the room speaks to, with the state of its call,
+// oldest first: a Matrix user id, or null for the whole room.
+export async function fetchNoticeAudiences(
+	url: string,
+	roomId: string
+): Promise<{ state: string; noticeFor: string | null }[]> {
+	return withConnection(url, async (sql) => {
+		return sql<{ state: string; noticeFor: string | null }[]>`
+			select state, notice_for as "noticeFor" from homeserver_outbox
+			where kind = 'notice' and room_id = ${roomId} order by id
+		`;
+	});
+}
+
+// Queues a notice in the homeserver outbox of a database that dates from before the notices said
+// whom they speak to, as the build of the time did: with the columns it had, none of which names a
+// person. The notice is the JSON a bridge keeps of it.
+export async function queueNoticeBeforeAudiences(
+	url: string,
+	roomId: string,
+	notice: object
+): Promise<void> {
+	await withConnection(url, async (sql) => {
+		await sql`
+			insert into homeserver_outbox (kind, room_id, notice)
+			values ('notice', ${roomId}, ${JSON.stringify(notice)}::jsonb)
+		`;
+	});
+}
+
+// Keeps the language a person last had at the Twake Chat server, as the bridge does once it asked:
+// the one it writes to them in while the server tells it nothing. None is the answer that they chose
+// none of the seven.
+export async function saveKnownLanguage(
+	url: string,
+	matrixUserId: string,
+	language: string | null
+): Promise<void> {
+	await withConnection(url, async (sql) => {
+		await sql`
+			insert into person_languages (matrix_user_id, language) values (${matrixUserId}, ${language})
+			on conflict (matrix_user_id) do update set language = excluded.language
+		`;
+	});
+}
+
 // How many file URLs the store holds for the event.
 export async function countFileUrls(url: string, eventId: string): Promise<number> {
 	return withConnection(url, async (sql) => {
@@ -584,15 +630,27 @@ export async function migrateUpTo(
 		for (const { tag } of entries) {
 			await copyFile(join(migrations.folder, `${tag}.sql`), join(folder, `${tag}.sql`));
 		}
-		await withConnection(url, (sql) =>
-			migrate(drizzle(sql), {
-				migrationsFolder: folder,
-				...(migrations.table === undefined ? {} : { migrationsTable: migrations.table })
-			})
-		);
+		await applyMigrations(url, folder, migrations);
 	} finally {
 		await rm(folder, { recursive: true, force: true });
 	}
+}
+
+// Migrates the database as far as this build goes, as the bridge does when it starts.
+export async function migrateFully(
+	url: string,
+	migrations: Migrations = BRIDGE_MIGRATIONS
+): Promise<void> {
+	await applyMigrations(url, migrations.folder, migrations);
+}
+
+async function applyMigrations(url: string, folder: string, migrations: Migrations): Promise<void> {
+	await withConnection(url, (sql) =>
+		migrate(drizzle(sql), {
+			migrationsFolder: folder,
+			...(migrations.table === undefined ? {} : { migrationsTable: migrations.table })
+		})
+	);
 }
 
 // A service's migration history: the migrations its journal lists, and those its table records as

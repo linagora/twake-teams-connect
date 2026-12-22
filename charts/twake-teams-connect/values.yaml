@@ -37,6 +37,14 @@ config:
   # The bridge's language, which its bot and the topic of each portal room are written in: de, en,
   # es, fr, it, ru or vi, French when empty.
   bridgeLanguage: ''
+  # Whether the bridge bot writes to each person in the language they chose in the common settings
+  # of Twake Workplace, which it asks the Twake Chat server that the homeserver's well-known names,
+  # where that well-known says its common settings are on: true on a homeserver of Twake Chat, off
+  # when empty.
+  personLanguagesFromTwakeChat: ''
+  # How long, in seconds, the bridge leaves that server alone after it failed to answer, 30 when
+  # empty.
+  personLanguagePauseSeconds: ''
   subscriptionLifetimeSeconds: ''
   subscriptionRenewalSeconds: ''
   reconciliationSeconds: ''

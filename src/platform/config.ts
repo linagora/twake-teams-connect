@@ -3,6 +3,7 @@ import { z } from 'zod';
 import {
 	encryptionKey,
 	httpUrl,
+	isSecureOrLocal,
 	jsonSetting,
 	listInvalidSettings,
 	loadConfidentialClient,
@@ -96,15 +97,6 @@ const hmacCredentialPart = z
 const ssoIssuer = httpUrl.refine((url) => isSecureOrLocal(new URL(url)), {
 	error: 'Not HTTPS, nor on localhost'
 });
-
-function isSecureOrLocal(url: URL): boolean {
-	return (
-		url.protocol === 'https:' ||
-		/(^|\.)localhost$/.test(url.hostname) ||
-		url.hostname === '127.0.0.1' ||
-		url.hostname === '[::1]'
-	);
-}
 
 // An address that follows an organization, with `{organization}` and `{domain}` where they go: once
 // they are filled in, it is an http(s) URL, as the bridge takes its homeserver and Twake Chat.

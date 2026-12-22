@@ -12,7 +12,12 @@ import {
 	type RunningBridge
 } from './bridge-process.js';
 import { startFakeSentry, type FakeSentry } from './fake-sentry.js';
-import { startHomeserverProxy, type HomeserverProxy } from './homeserver-proxy.js';
+import { startFakeTwakeChat, type FakeTwakeChat } from './fake-twake-chat.js';
+import {
+	startHomeserverProxy,
+	type CommonSettings,
+	type HomeserverProxy
+} from './homeserver-proxy.js';
 import { LogGuard } from './log-guard.js';
 import { TestMatrixUser, type TimelineMessage } from './matrix-user.js';
 import { createDatabase } from './postgres.js';
@@ -47,6 +52,13 @@ export interface StackOptions {
 	readonly maxUploadSize?: string;
 	// Whether the bridge reaches the homeserver through a proxy whose faults a test sets.
 	readonly homeserverProxy?: boolean;
+	// Whether the homeserver is one of Twake Chat, whose well-known names the organization's Twake
+	// Chat server, here a fake that keeps each person's language, and the bridge asks it, as the
+	// platform has it do. It comes with the proxy that answers the well-known.
+	readonly twakeChat?: boolean;
+	// What that well-known says of the common settings, where a person chooses their language: on,
+	// unless the options say off, or that it says nothing of them.
+	readonly twakeChatCommonSettings?: CommonSettings;
 	// Whether the bridge reports its errors to a fake Sentry the test reads.
 	readonly sentry?: boolean;
 	// The internal users the double-puppeting registration the homeserver loads covers, by name, as
@@ -75,6 +87,8 @@ export interface Stack {
 	readonly simulator: SimulatorControl;
 	// The proxy between the bridge and the homeserver, when the options ask for one.
 	readonly homeserverProxy: HomeserverProxy | null;
+	// The fake Twake Chat server the homeserver's well-known names, when the options ask for one.
+	readonly twakeChat: FakeTwakeChat | null;
 	// The fake Sentry that gets the bridge's error reports, when the options ask for one.
 	readonly sentry: FakeSentry | null;
 	registerUser(name: string): Promise<TestMatrixUser>;
@@ -134,7 +148,11 @@ export async function startStack(options: StackOptions = {}): Promise<Stack> {
 		options.maxUploadSize === undefined ? {} : { maxUploadSize: options.maxUploadSize }
 	);
 	const homeserverProxy =
-		options.homeserverProxy === true ? await startHomeserverProxy(synapse.url) : null;
+		options.homeserverProxy === true || options.twakeChat === true
+			? await startHomeserverProxy(synapse.url)
+			: null;
+	const twakeChat = options.twakeChat === true ? await startFakeTwakeChat(synapse.url) : null;
+	homeserverProxy?.setTwakeServer(twakeChat?.url ?? null, options.twakeChatCommonSettings);
 	const sentry = options.sentry === true ? await startFakeSentry() : null;
 	const stateDirectory = await mkdtemp(join(tmpdir(), 'ttc-simulator-'));
 	const env = {
@@ -144,6 +162,7 @@ export async function startStack(options: StackOptions = {}): Promise<Stack> {
 		HTTP_HOST: LISTEN_HOST_FOR_CONTAINERS,
 		LOG_LEVEL: 'debug',
 		SIMULATOR_STATE_FILE: join(stateDirectory, 'state'),
+		...(twakeChat === null ? {} : { PERSON_LANGUAGES_FROM_TWAKE_CHAT: 'true' }),
 		...(sentry === null ? {} : { SENTRY_DSN: sentry.dsn }),
 		...makeTeamsEnv(teams),
 		...options.env
@@ -164,6 +183,7 @@ export async function startStack(options: StackOptions = {}): Promise<Stack> {
 	const release = async (): Promise<(number | null)[]> => {
 		const exitCodes = await Promise.all(bridges.map((running) => running.process.stop()));
 		await rm(stateDirectory, { recursive: true, force: true });
+		await twakeChat?.close();
 		await homeserverProxy?.close();
 		await sentry?.close();
 		await synapse.remove();
@@ -193,6 +213,7 @@ export async function startStack(options: StackOptions = {}): Promise<Stack> {
 		teams,
 		simulator: new SimulatorControl(bridge.simulatorUrl),
 		homeserverProxy,
+		twakeChat,
 		sentry,
 		registerUser: (name) => TestMatrixUser.register(synapse.url, name),
 		registerInternalUser: async (name) => {
@@ -267,6 +288,12 @@ export function useStack(options: StackOptions = {}): () => Stack {
 export function getHomeserverProxy(running: Stack): HomeserverProxy {
 	if (running.homeserverProxy === null) throw new Error('The stack has no homeserver proxy');
 	return running.homeserverProxy;
+}
+
+// The fake Twake Chat server of a stack whose options ask for one.
+export function getTwakeChat(running: Stack): FakeTwakeChat {
+	if (running.twakeChat === null) throw new Error('The stack has no fake Twake Chat server');
+	return running.twakeChat;
 }
 
 // The fake Sentry of a stack whose options ask for one.

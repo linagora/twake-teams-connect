@@ -31,7 +31,7 @@ None: the bridge publishes no event on a message broker.
 
 ## Calls to the homeserver
 
-The bridge calls the Client-Server API with the registration's `as_token`, as the bridge bot or as a ghost. The bridge bot's calls, but the readiness check's, those that create a group's portal room and make it follow the chat's members, which the inbox worker makes itself under the notification or the message that brings them, and the first message worker's reads of a profile and its creations of a direct chat (#37), go through the homeserver outbox. So do the revocation of an invite into a portal room, which the room's creator makes, a ghost's decline of an invite into another room (#12), and the leave of each ghost of a portal room once its bridge is removed (#318).
+The bridge calls the Client-Server API with the registration's `as_token`, as the bridge bot or as a ghost, but for the logout of the bot's own session, which it opens to ask a person's language (#352). The bridge bot's calls, but the readiness check's, those that create a group's portal room and make it follow the chat's members, which the inbox worker makes itself under the notification or the message that brings them, and the first message worker's reads of a profile and its creations of a direct chat (#37), go through the homeserver outbox. So do the revocation of an invite into a portal room, which the room's creator makes, a ghost's decline of an invite into another room (#12), and the leave of each ghost of a portal room once its bridge is removed (#318).
 
 | Call | When |
 | --- | --- |
@@ -50,6 +50,9 @@ The bridge calls the Client-Server API with the registration's `as_token`, as th
 | `PUT /_matrix/client/v3/rooms/{roomId}/send/m.room.message/{txnId}` with msgtype `m.notice` | The bridge bot answers, writes first to an allowlisted user or tells them of a tenant added to their entry (#37), confirms a link, tells of its limits or points a licensed account's portal room to a guest account's (#40), or, once its bridge is removed, tells each person it has a direct chat with so, and each portal room that it no longer crosses (#318), with the Matrix transaction id of the outbox entry |
 | `GET /_matrix/client/v3/account/whoami` | Each readiness check: the homeserver must accept the bridge's token |
 | `POST /_matrix/client/v3/register` with type `m.login.application_service`, `inhibit_login` and the bridge bot's localpart | The readiness checks, until the homeserver has accepted it once; `M_USER_IN_USE` means the bot exists |
+| `GET /.well-known/matrix/client`, with no token | A person's language is asked for (setting `PERSON_LANGUAGES_FROM_TWAKE_CHAT`, #352): its `t.server.base_url` is the address of the organization's Twake Chat server, and its `app.twake.chat.common_settings.enabled` says whether that server keeps a copy of the languages, which only the common settings of Twake Workplace write. The bridge keeps both for an hour, or until a lookup fails to reach the server, and asks nobody where the common settings are off or the entry is missing |
+| `POST /_matrix/client/v3/login` with type `m.login.application_service`, the bridge bot's localpart and the device id `twake-teams-connect`, with the registration's `as_token` | The first lookup of a person's language, and the next after the Twake Chat server answered `401`: the bot's own session, which is the only credential that server gets. The homeserver keeps one device for it, whatever the number of sign-ins |
+| `POST /_matrix/client/v3/logout`, with the bot's session | The bridge stops, once it signed the bot in: it waits two seconds at most |
 
 The inbox worker, the send queue and the chat request worker make the ghosts' calls themselves, with the ghost's id in the `user_id` query parameter, but for the registration:
 
@@ -80,6 +83,14 @@ The sign-in pages, the inbox worker and the chat request worker make these calls
 | `GET /_matrix/client/v3/user/{userId}/account_data/m.direct`, then `PUT` of the list with the room added under its ghost | The membership read shows an invite to a 1:1's portal room that the list does not hold yet |
 | `POST /_matrix/client/v3/rooms/{roomId}/join` | The membership read shows an invite, in a 1:1's room after the list holds it |
 | `POST /_matrix/media/v3/upload`, then `PUT /_matrix/client/v3/rooms/{roomId}/send/m.room.message/{txnId}`, with `?ts={created}` in a room's history | A message a linked internal user wrote in Teams, its images and its files, as a ghost's would go, with `com.linagora.twake_teams_connect.double_puppet: true` in each event's content |
+
+## Calls to the Twake Chat server
+
+Where the setting `PERSON_LANGUAGES_FROM_TWAKE_CHAT` is on (#352), which the platform does for the bridges it runs, the homeserver outbox's relay asks the organization's Twake Chat server for a person's language each time it sends them a notice. The server's address is the homeserver's well-known above, over HTTPS, or over HTTP on the machine itself: the bridge shows any other address no credential and sends it nothing. It asks only where the well-known says the common settings are on, since the server answers a language only then. The bridge never sends the server the application service's token, which lets it act as any of its ghosts: the bot's session above is its only credential, and the call follows no redirect.
+
+| Call | When |
+| --- | --- |
+| `GET /_twake/v1/user_info/{userId}`, with the bot's session as the bearer token | A notice that speaks to a person is sent: the tag in `language` is the one they chose in the common settings of Twake Workplace, read as one of the seven languages, or as another, which the bridge has no texts in and answers in its own language, whatever they read before. An answer with no usable `language`, which is none, null, empty or not a text, and a `404`, which says the server has no profile for that person, name no language and leave what the bridge last knew for them. A failure, a timeout of two seconds or any other status leaves the language unknown the same way, and the bridge leaves the server alone for `PERSON_LANGUAGE_PAUSE_SECONDS` |
 
 ## The notification service
 

@@ -58,7 +58,12 @@ export function makeSendQueueHandler(logger: Logger): EventHandler {
 		}
 		const unsent = await fetchUnsentNotice(tx, event);
 		if (unsent !== null) {
-			await enqueueHomeserverAction(tx, { kind: 'notice', roomId, ...unsent });
+			await enqueueHomeserverAction(tx, {
+				kind: 'notice',
+				roomId,
+				...unsent,
+				audience: { kind: 'person', matrixUserId: event.sender }
+			});
 			// A message of another type shows in the room as any message does.
 			if (event.kind === 'other') await saveOpeningStopped(tx, room.teamsChatId);
 			afterCommit(async () => {

@@ -140,6 +140,12 @@ const noticeSchema = z.discriminatedUnion('kind', [
 
 export type Notice = z.infer<typeof noticeSchema>;
 
+// Whom a notice speaks to (#352): a person, whom it answers or whose direct chat with the bridge
+// bot it is posted in, and who reads it in their own language; or the whole room, whose members
+// may each have another, and which reads the bridge's.
+export type NoticeAudience =
+	{ readonly kind: 'room' } | { readonly kind: 'person'; readonly matrixUserId: string };
+
 // A notice that names a message's content: the files of a Teams message that did not cross, one
 // name at least. The bridge bot posts it at once, and the database never holds it: the homeserver
 // outbox, which keeps a notice until the homeserver took it, takes a Notice only.

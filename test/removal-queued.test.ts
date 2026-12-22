@@ -4,19 +4,20 @@ import { connectDatabase, type DatabaseHandle } from '../src/infra/db.js';
 import { BRIDGE_SERVICE_NAME, makeLogger } from '../src/infra/logger.js';
 import { queueBridgeRemoval } from '../src/modules/removal/bridge-removal.js';
 import { hasRemovalToQueue } from '../src/modules/removal/queued.js';
-import { createDatabase, migrateUpTo, savePortalRoom } from './harness/postgres.js';
+import { createDatabase, migrateFully, migrateUpTo, savePortalRoom } from './harness/postgres.js';
 
 // The last migration before the table that records a removal.
 const BEFORE_REMOVALS = '0028_sign_in_offers';
 const WITH_REMOVALS = '0029_bridge_removal';
 
-// Runs the work on a database migrated up to the tag, and closes it.
+// Runs the work on a database migrated up to the tag, or as far as this build goes where there is
+// none, and closes it.
 async function withMigratedDatabase(
-	lastTag: string,
+	lastTag: string | null,
 	work: (database: DatabaseHandle, url: string) => Promise<void>
 ): Promise<void> {
 	const url = await createDatabase(inject('postgresAdminUrl'));
-	await migrateUpTo(url, lastTag);
+	await (lastTag === null ? migrateFully(url) : migrateUpTo(url, lastTag));
 	const database = connectDatabase(url);
 	try {
 		await work(database, url);
@@ -67,7 +68,8 @@ describe('whether a bridge has a removal to queue', () => {
 
 describe('what the removal of a bridge queues for its direct chats', () => {
 	it('drops the pending checks of the chats, which the bot leaves, so that no check opens a new chat after the removal', async () => {
-		await withMigratedDatabase(WITH_REMOVALS, async (database) => {
+		// The removal runs as the bridge starts, on the schema of its build.
+		await withMigratedDatabase(null, async (database) => {
 			await database.sql`
 				insert into bot_direct_chats (room_id, user_id) values ('!chat:localhost', '@dora:localhost')
 			`;

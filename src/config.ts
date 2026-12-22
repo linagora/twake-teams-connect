@@ -19,6 +19,18 @@ export function setting<T extends z.ZodType>(schema: T): z.ZodPreprocess<T> {
 }
 
 export const httpUrl = z.url({ protocol: /^https?$/, error: 'Not an http(s) URL' });
+
+// An address that a credential may be shown to: HTTPS, or plain HTTP on the machine itself, for the
+// stacks that run a fake of the server.
+export function isSecureOrLocal(url: URL): boolean {
+	return (
+		url.protocol === 'https:' ||
+		/(^|\.)localhost$/.test(url.hostname) ||
+		url.hostname === '127.0.0.1' ||
+		url.hostname === '[::1]'
+	);
+}
+
 export const postgresUrl = z.url({ protocol: /^postgres(ql)?$/, error: 'Not a postgres URL' });
 // A token a service checks or presents, long enough not to be guessed.
 export const secretToken = z.string().min(32, 'Shorter than 32 characters');
@@ -270,6 +282,14 @@ const bridgeSchema = z
 		// named LANGUAGE, which gettext reads from a shell's environment (`en_US:en`): a bridge started
 		// from such a shell would refuse to start.
 		BRIDGE_LANGUAGE: setting(z.enum(LANGUAGES).default(DEFAULT_LANGUAGE)),
+		// Off by default, so that a bridge outside the platform writes in its own language alone. The
+		// platform turns it on for the bridges it runs, whose homeserver is Twake Chat's: the bridge
+		// then asks the organization's Twake Chat server which language each person chose (#352).
+		PERSON_LANGUAGES_FROM_TWAKE_CHAT: setting(z.stringbool().default(false)),
+		// Thirty seconds by default: the bridge does not ask that server for a person's language again
+		// that long after it failed to answer, so that a server down costs a notice no wait. Shorter
+		// serves tests.
+		PERSON_LANGUAGE_PAUSE_SECONDS: setting(z.coerce.number().int().min(1).default(30)),
 		SIMULATOR_PUBLIC_URL: setting(httpUrl.default('http://localhost:8090')),
 		SIMULATOR_STATE_FILE: setting(z.string().optional()),
 		// Microsoft keeps a Teams chatMessage subscription between 45 minutes and three days
@@ -513,8 +533,13 @@ export interface Config extends RegistrationSettings, Omit<ServiceSettings, 'mic
 	readonly signInStatePrefix: string;
 	readonly fileUrlLifetimeMs: number;
 	readonly fileUrlsEnabled: boolean;
-	// What the bridge bot and the topic of each portal room are written in.
+	// What the bridge bot and the topic of each portal room are written in, unless the bridge asks
+	// each person's language.
 	readonly bridgeLanguage: Language;
+	// Whether the bridge asks the organization's Twake Chat server for each person's language, and
+	// how long it then goes without asking after that server failed to answer.
+	readonly personLanguagesFromTwakeChat: boolean;
+	readonly personLanguagePauseMs: number;
 	readonly simulator: SimulatorSettings;
 	readonly subscriptions: SubscriptionSettings;
 	readonly retries: RetrySettings;
@@ -573,6 +598,8 @@ export function loadConfig(env: NodeJS.ProcessEnv): SettingsResult<Config> {
 			fileUrlLifetimeMs: values.FILE_URL_LIFETIME_SECONDS * 1_000,
 			fileUrlsEnabled: values.FILE_URLS_ENABLED,
 			bridgeLanguage: values.BRIDGE_LANGUAGE,
+			personLanguagesFromTwakeChat: values.PERSON_LANGUAGES_FROM_TWAKE_CHAT,
+			personLanguagePauseMs: values.PERSON_LANGUAGE_PAUSE_SECONDS * 1_000,
 			simulator: {
 				port: values.SIMULATOR_PORT,
 				publicUrl: values.SIMULATOR_PUBLIC_URL,

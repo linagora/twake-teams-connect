@@ -338,7 +338,8 @@ async function saveFailure(
 			notice: {
 				kind: 'cannotReceiveEvents',
 				tenant: deps.linkNotices.findTenantName(link.tenantId)
-			}
+			},
+			audience: { kind: 'person', matrixUserId: link.matrixUserId }
 		});
 	});
 	deps.linkNotices.onNoticeQueued();

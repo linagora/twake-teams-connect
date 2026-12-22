@@ -25,6 +25,8 @@ describe('the configuration', () => {
 			TEAMS_ADAPTER: canary,
 			FILE_URLS_ENABLED: canary,
 			BRIDGE_LANGUAGE: canary,
+			PERSON_LANGUAGES_FROM_TWAKE_CHAT: canary,
+			PERSON_LANGUAGE_PAUSE_SECONDS: canary,
 			BEING_REMOVED: canary
 		});
 
@@ -50,6 +52,8 @@ describe('the configuration', () => {
 			'LOG_LEVEL',
 			'MICROSOFT_CLIENT_ID',
 			'MICROSOFT_CLIENT_SECRET',
+			'PERSON_LANGUAGES_FROM_TWAKE_CHAT',
+			'PERSON_LANGUAGE_PAUSE_SECONDS',
 			'PUBLIC_URL',
 			'TEAMS_ADAPTER',
 			'TENANTS',

@@ -251,9 +251,19 @@ export async function settleInterruptedSends(deps: SendQueueWorkerDeps): Promise
 				.update(sendQueue)
 				.set({ state })
 				.where(eq(sendQueue.state, 'sending'))
-				.returning({ eventId: sendQueue.eventId, roomId: sendQueue.roomId });
-			for (const { eventId, roomId } of entries) {
-				const action: HomeserverAction = { kind: 'notice', roomId, notice, inReplyTo: eventId };
+				.returning({
+					eventId: sendQueue.eventId,
+					roomId: sendQueue.roomId,
+					sender: sendQueue.sender
+				});
+			for (const { eventId, roomId, sender } of entries) {
+				const action: HomeserverAction = {
+					kind: 'notice',
+					roomId,
+					notice,
+					audience: { kind: 'person', matrixUserId: sender },
+					inReplyTo: eventId
+				};
 				await enqueueHomeserverAction(tx, action);
 			}
 			return entries;
@@ -828,6 +838,7 @@ async function finishNotSent(
 				kind: 'notice',
 				roomId: entry.roomId,
 				notice,
+				audience: { kind: 'person', matrixUserId: entry.sender },
 				inReplyTo: entry.annotatedEventId ?? entry.eventId
 			};
 			await enqueueHomeserverAction(tx, action);

@@ -19,8 +19,8 @@ export const homeserverTransactions = pgTable('homeserver_transactions', {
 
 // The calls to the homeserver that applied transactions decided, run in id order in each room by
 // the relay. A notice keeps its key and parameters, rendered from the catalogue when it is sent,
-// and the event it answers, if any; an invite to revoke, or that a ghost declines, keeps its
-// invitee.
+// the person it speaks to, if it speaks to one, and the event it answers, if any; an invite to
+// revoke, or that a ghost declines, keeps its invitee.
 export const homeserverOutbox = pgTable(
 	'homeserver_outbox',
 	{
@@ -30,6 +30,9 @@ export const homeserverOutbox = pgTable(
 		}).notNull(),
 		roomId: text('room_id').notNull(),
 		notice: jsonb('notice'),
+		// The Matrix user a notice speaks to; none for a notice that speaks to the whole room, and for
+		// the notices queued before the audience was kept.
+		noticeFor: text('notice_for'),
 		inReplyTo: text('in_reply_to'),
 		invitee: text('invitee'),
 		matrixTransactionId: uuid('matrix_transaction_id').notNull().defaultRandom(),

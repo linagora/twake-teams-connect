@@ -275,7 +275,8 @@ async function completeSignIn(
 		await enqueueHomeserverAction(tx, {
 			kind: 'notice',
 			roomId: pending.roomId,
-			notice: { kind: 'linked', tenant: tenant.name, linkKind: kind, email: account.email }
+			notice: { kind: 'linked', tenant: tenant.name, linkKind: kind, email: account.email },
+			audience: { kind: 'person', matrixUserId: user.matrixUserId }
 		});
 		return id;
 	});

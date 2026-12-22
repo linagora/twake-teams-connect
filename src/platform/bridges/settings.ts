@@ -39,6 +39,9 @@ export function makeBridgeSettings(
 		HOMESERVER_NAME: bridge.serverName,
 		TWAKE_CHAT_URL: bridge.twakeChatUrl,
 		BRIDGE_LANGUAGE: bridge.language,
+		// The homeserver of a bridge the platform runs is Twake Chat's: its server keeps each person's
+		// language.
+		PERSON_LANGUAGES_FROM_TWAKE_CHAT: 'true',
 		APPSERVICE_ID,
 		APPSERVICE_URL: makeBridgeUrl(config.internalUrl, bridge.id),
 		APPSERVICE_AS_TOKEN: secrets.asToken,

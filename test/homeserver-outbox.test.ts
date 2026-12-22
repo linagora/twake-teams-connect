@@ -4,6 +4,7 @@ import { askBot } from './harness/linking.js';
 import type { LogLine } from './harness/log-guard.js';
 import { computeLogTimeMs, findLogLines, waitForRoomLogLine } from './harness/log-lines.js';
 import { fetchMetric } from './harness/metrics.js';
+import { fetchNoticeAudiences } from './harness/postgres.js';
 import { getHomeserverProxy, useStack, type Stack } from './harness/stack.js';
 import { waitForValue, waitUntil } from './harness/wait.js';
 
@@ -16,7 +17,7 @@ const HELP_TITLE = 'Commandes de la passerelle Teams :';
 const RETRY_SECONDS = 3;
 
 describe('the homeserver outbox', () => {
-	const stack = useStack({ internalUsers: ['ines', 'jules'], homeserverProxy: true });
+	const stack = useStack({ internalUsers: ['ines', 'jules', 'lola'], homeserverProxy: true });
 	// A fault a test left behind befalls no later test.
 	afterEach(() => {
 		getHomeserverProxy(stack()).setRoomFault('none');
@@ -51,6 +52,29 @@ describe('the homeserver outbox', () => {
 		const retries = findRetries(stack(), inesRoom);
 		expect(new Set(retries.map((line) => line['outboxId'])).size).toBe(1);
 		expect(retries[0]).toMatchObject({ kind: 'notice', status: 503 });
+	});
+
+	it('keeps whom a notice speaks to while its call waits, and nothing of it once the call is done', async () => {
+		const lola = await stack().registerInternalUser('lola');
+		const room = await stack().openDirectChat(lola.matrix);
+		const proxy = getHomeserverProxy(stack());
+		proxy.setRoomFault({ roomId: room });
+
+		await lola.matrix.sendText(room, 'help');
+		await waitForRetries(stack(), room, 1);
+		const waiting = await fetchNoticeAudiences(stack().databaseUrl, room);
+		proxy.setRoomFault('none');
+		const done = await waitForValue(
+			async () => {
+				const audiences = await fetchNoticeAudiences(stack().databaseUrl, room);
+				return audiences.every(({ state }) => state === 'done') ? audiences : null;
+			},
+			'the notice to be done',
+			{ timeoutMs: 40_000 }
+		);
+
+		expect(waiting).toEqual([{ state: 'pending', noticeFor: lola.matrix.userId }]);
+		expect(done).toEqual([{ state: 'done', noticeFor: null }]);
 	});
 });
 

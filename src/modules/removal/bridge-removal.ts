@@ -56,11 +56,12 @@ async function queueCalls(tx: DatabaseTransaction): Promise<RemovalCounts> {
 		.orderBy(botDirectChats.openedAt);
 	// Oldest first: a user's later chat replaces their earlier one, where the notice goes.
 	const latestChatIds = new Map(chats.map(({ userId, roomId }) => [userId, roomId]));
-	for (const roomId of latestChatIds.values()) {
+	for (const [userId, roomId] of latestChatIds) {
 		await enqueueHomeserverAction(tx, {
 			kind: 'notice',
 			roomId,
-			notice: { kind: 'bridgeRemoved' }
+			notice: { kind: 'bridgeRemoved' },
+			audience: { kind: 'person', matrixUserId: userId }
 		});
 	}
 	// The outbox runs a room's calls in the order they were queued: each leave comes after the notice
@@ -78,7 +79,8 @@ async function queueCalls(tx: DatabaseTransaction): Promise<RemovalCounts> {
 		await enqueueHomeserverAction(tx, {
 			kind: 'notice',
 			roomId,
-			notice: { kind: 'portalRoomUnbridged' }
+			notice: { kind: 'portalRoomUnbridged' },
+			audience: { kind: 'room' }
 		});
 		await enqueueHomeserverAction(tx, { kind: 'leaveGhosts', roomId });
 		await enqueueHomeserverAction(tx, { kind: 'leave', roomId });

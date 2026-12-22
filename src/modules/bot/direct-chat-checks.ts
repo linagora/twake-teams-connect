@@ -95,7 +95,8 @@ async function handleCheck(deps: DirectChatCheckDeps, check: DirectChatCheck): P
 			await enqueueHomeserverAction(tx, {
 				kind: 'notice',
 				roomId: openedRoomId,
-				notice: { kind: 'unencryptedDirectChat' }
+				notice: { kind: 'unencryptedDirectChat' },
+				audience: { kind: 'person', matrixUserId: check.userId }
 			});
 			await tx.delete(botDirectChatChecks).where(eq(botDirectChatChecks.roomId, check.roomId));
 		});

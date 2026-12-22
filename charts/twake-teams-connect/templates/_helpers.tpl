@@ -64,6 +64,8 @@ Graph: the simulator's control surface, which hands out tokens, would answer any
   "FILE_URL_LIFETIME_SECONDS" $config.fileUrlLifetimeSeconds
   "FILE_URLS_ENABLED" $config.fileUrlsEnabled
   "BRIDGE_LANGUAGE" $config.bridgeLanguage
+  "PERSON_LANGUAGES_FROM_TWAKE_CHAT" $config.personLanguagesFromTwakeChat
+  "PERSON_LANGUAGE_PAUSE_SECONDS" $config.personLanguagePauseSeconds
   "SUBSCRIPTION_LIFETIME_SECONDS" $config.subscriptionLifetimeSeconds
   "SUBSCRIPTION_RENEWAL_SECONDS" $config.subscriptionRenewalSeconds
   "RECONCILIATION_SECONDS" $config.reconciliationSeconds

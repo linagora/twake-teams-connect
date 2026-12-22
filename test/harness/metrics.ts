@@ -1,3 +1,5 @@
+import type { PersonLanguageOutcome } from '../../src/modules/language/notice-languages.js';
+
 // How many notifications the bridge counted with this outcome.
 export async function fetchNotificationCount(metricsUrl: string, outcome: string): Promise<number> {
 	return (await fetchMetric(metricsUrl, 'teams_connect_notifications_total', { outcome })) ?? 0;
@@ -39,6 +41,15 @@ export async function fetchActivityNotificationCount(
 ): Promise<number> {
 	const name = 'teams_connect_activity_notifications_total';
 	return (await fetchMetric(metricsUrl, name, { outcome })) ?? 0;
+}
+
+// How many times the Twake Chat server answered a person's language with this outcome: a language
+// of the seven, none, or no answer at all.
+export async function fetchPersonLanguageCount(
+	metricsUrl: string,
+	outcome: PersonLanguageOutcome
+): Promise<number> {
+	return (await fetchMetric(metricsUrl, 'teams_connect_person_languages_total', { outcome })) ?? 0;
 }
 
 // How many calls of this operation to Microsoft a service made again after a failure that may pass.
