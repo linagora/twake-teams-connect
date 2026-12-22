@@ -1,10 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { COMMAND_NAMES } from '../src/notices.js';
 import {
 	FIRST_MESSAGE_STARTS,
+	LANGUAGES,
 	LINK_CONFIRMATION_STARTS,
-	TENANT_ADDED_STARTS
+	TENANT_ADDED_STARTS,
+	UNKNOWN_COMMAND_ANSWERS
 } from './harness/languages.js';
 import {
 	askBot,
@@ -265,5 +268,38 @@ describe('the bridge bot writing first to a person who reads German (#352)', () 
 			'Ihr Zugriff auf die Teams-Bridge hat sich geändert. Um Ihr Teams-Konto des folgenden Mandanten zu verknüpfen, öffnen Sie dessen Anmelde-URL und melden Sie sich an:'
 		);
 		expect([...readSignInUrls(stack(), added.body).keys()]).toEqual([partner.name]);
+	});
+});
+
+// The two answers that any person may ask for, in each of the seven languages on one bridge: a
+// person reads the language the server answers for them, as a page reads the one a browser asks
+// for, whatever the bridge's own.
+describe('the bridge bot writing to people who each read one of the seven languages (#352)', () => {
+	const stack = useStack({ twakeChat: true });
+	hideTwakeChatTokens(stack);
+	afterEach(async () => {
+		await hideIssuedTokens(stack());
+	});
+
+	it('answers the help command and an unknown command in the language each person reads, and names its commands as they are typed, in their order', async () => {
+		const helps: string[] = [];
+		const answersToUnknown: Record<string, string> = {};
+		for (const language of LANGUAGES) {
+			const person = await stack().registerUser(`reader-${language}`);
+			getTwakeChat(stack()).setLanguage(person.userId, language);
+			const roomId = await stack().openDirectChat(person);
+			helps.push(await askBot(stack(), { matrix: person }, roomId, 'help'));
+			answersToUnknown[language] = await askBot(stack(), { matrix: person }, roomId, 'zzz');
+		}
+
+		expect(answersToUnknown).toEqual(UNKNOWN_COMMAND_ANSWERS);
+		expect(new Set(helps).size).toBe(LANGUAGES.length);
+		for (const help of helps) {
+			const [, ...commandLines] = help.split('\n');
+			expect(
+				commandLines.map((line) => /^• ([a-z]+)/u.exec(line)?.[1]),
+				help
+			).toEqual([...COMMAND_NAMES]);
+		}
 	});
 });
