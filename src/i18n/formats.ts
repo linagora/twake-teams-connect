@@ -34,8 +34,11 @@ export interface Formats {
 	readonly plural: (count: number, forms: PluralForms) => string;
 }
 
-// The first of a month, in the languages that write it otherwise than as a number of the month.
-const FIRST_OF_MONTH: Readonly<Partial<Record<Language, string>>> = { fr: '1er' };
+// How a language writes the first of a month, for each language that writes it otherwise than as
+// the number of the day.
+type FirstsOfMonth = Partial<Record<Language, string>>;
+
+const FIRST_OF_MONTH: Readonly<FirstsOfMonth> = { fr: '1er' };
 
 function makeFormats(language: Language): Formats {
 	const dates = new Intl.DateTimeFormat(language, {
