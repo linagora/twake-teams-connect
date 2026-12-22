@@ -6,7 +6,7 @@ import {
 	signIn,
 	waitForBotMessage
 } from './harness/linking.js';
-import { OPENING_NOTICE } from './harness/matrix-user.js';
+import { FRENCH_OPENING_NOTICE } from './harness/matrix-user.js';
 import {
 	addTeamsUser,
 	joinPortalRoom,
@@ -126,13 +126,13 @@ describe('an internal user who moves to a guest account', () => {
 		expect(newRoom.roomId).not.toBe(oldRoom.roomId);
 		expect(newRoom.ghostUserId).toBe(ghost);
 		expect(await fetchTimeline(links, oldRoom)).toEqual([
-			[bot, OPENING_NOTICE],
+			[bot, FRENCH_OPENING_NOTICE],
 			[ghost, 'Avant'],
 			[bot, makeMoveNotice(stack().teams.partner.name, newRoom.roomId)],
 			[ghost, 'Encore ici']
 		]);
 		expect(await fetchTimeline(links, newRoom)).toEqual([
-			[bot, OPENING_NOTICE],
+			[bot, FRENCH_OPENING_NOTICE],
 			[ghost, 'Sur le compte invité'],
 			[ghost, 'Et là']
 		]);
@@ -196,7 +196,7 @@ describe('an internal user who moves to a guest account', () => {
 
 		const bot = stack().botUserId;
 		expect(await fetchTimeline(links, oldRoom)).toEqual([
-			[bot, OPENING_NOTICE],
+			[bot, FRENCH_OPENING_NOTICE],
 			[oldRoom.ghostUserId, 'Il y a trois jours'],
 			[bot, makeMoveNotice(partner.name, newRoom.roomId)]
 		]);

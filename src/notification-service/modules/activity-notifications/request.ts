@@ -23,8 +23,8 @@ interface ActivityTexts {
 	readonly text: string;
 }
 
-// What the Teams colleague reads, in French like the bridge's notices: spec #188's texts, and the
-// invitation's preview (docs/decisions.md, 2026-12-17).
+// What the Teams colleague reads, in French, which is not the bridge bot's catalogue (#352): spec
+// #188's texts, and the invitation's preview (docs/decisions.md, 2026-12-17).
 const TEXTS_BY_KIND: Readonly<
 	Record<ActivityNotificationKind, (senderName: string) => ActivityTexts>
 > = {

@@ -32,6 +32,7 @@ import { makeFileUrlHandler } from './modules/file-urls/handlers.js';
 import { makeFileUrlPurge } from './modules/file-urls/purge.js';
 import { makeNotificationUrls, registerNotificationRoutes } from './modules/inbox/endpoint.js';
 import { makeInboxWorker } from './modules/inbox/worker.js';
+import { forgetLanguagesTheAllowlistNoLongerNames } from './modules/language/forget.js';
 import { makeNoticeLanguages } from './modules/language/notice-languages.js';
 import { makeTwakeChatSource } from './modules/language/twake-chat.js';
 import { endLinksTheAllowlistNoLongerAllows } from './modules/link/allowlist-ends.js';
@@ -78,13 +79,16 @@ async function start(config: Config, logger: Logger): Promise<void> {
 	const metrics = makeMetrics();
 	const gateway = makeHomeserverGateway(config);
 	const stuckAfterMs = config.workerStuckMs;
+	// A bridge that is being removed names nobody: none may link, and none is offered a sign-in.
+	const allowlist = makeAllowlist(config.tenants, config.isBeingRemoved ? [] : config.allowlist);
 	const noticeLanguages = makeNoticeLanguages({
 		database,
 		metrics,
 		bridgeLanguage: config.bridgeLanguage,
 		source: config.personLanguagesFromTwakeChat ? makeTwakeChatSource({ gateway, logger }) : null,
 		pauseMs: config.personLanguagePauseMs,
-		isBeingRemoved: config.isBeingRemoved
+		isBeingRemoved: config.isBeingRemoved,
+		allowlist
 	});
 	const relay = makeHomeserverOutboxRelay({
 		database,
@@ -95,8 +99,6 @@ async function start(config: Config, logger: Logger): Promise<void> {
 		stuckAfterMs,
 		retryMs: config.homeserverOutboxRetryMs
 	});
-	// A bridge that is being removed names nobody: none may link, and none is offered a sign-in.
-	const allowlist = makeAllowlist(config.tenants, config.isBeingRemoved ? [] : config.allowlist);
 	const product = makeProductSide(config, logger);
 	const secretBox = makeSecretBox(config.tokenEncryptionKey);
 	const linkNotices = {
@@ -310,6 +312,7 @@ async function start(config: Config, logger: Logger): Promise<void> {
 			logger,
 			deleteEndedSubscriptions: deleteEnded
 		});
+		await forgetLanguagesTheAllowlistNoLongerNames({ database, allowlist, logger });
 	}
 	await endOffersTheAllowlistNoLongerNames({ database, allowlist, logger });
 	await app.listen({ host: config.httpHost, port: config.httpPort });

@@ -1,8 +1,14 @@
+import type { LinkKind } from '../../notices.js';
 import type { Catalogue } from '../catalogue.js';
 import { APP_NAME, SCRIPT_NAME } from '../names.js';
 
 const SIGN_IN_URL_SENT = 'l’adresse de connexion que le bot de la passerelle vous a envoyée';
 const RETRY = `Rouvrez ${SIGN_IN_URL_SENT}.`;
+
+const ACCOUNT_KINDS: Readonly<Record<LinkKind, string>> = {
+	guest: 'compte invité',
+	licensed: 'compte sous licence'
+};
 
 // French is the language of the bridge bot, and the one of a reader whose browser names none of
 // the seven. The steps of the connection are those of docs/setup-m365.md, in the Microsoft Entra
@@ -215,6 +221,10 @@ export const FRENCH: Catalogue = {
 		unavailable: {
 			title: 'Fichier momentanément indisponible',
 			message: 'Ce fichier est momentanément indisponible. Réessayez dans quelques minutes.'
+		},
+		fileDetails: (size, expiresAt, formats) => {
+			const until = `disponible jusqu’au ${formats.day(expiresAt)}`;
+			return size === null ? until : `${formats.size(size)}, ${until}`;
 		}
 	},
 	platform: {
@@ -259,6 +269,139 @@ export const FRENCH: Catalogue = {
 			'• chat <email> [<email> ...] : ouvre une discussion Teams avec ces personnes',
 			'• help : affiche cette aide'
 		],
-		unknownCommand: 'Commande inconnue. Envoyez help pour voir les commandes.'
+		unknownCommand: 'Commande inconnue. Envoyez help pour voir les commandes.',
+		unencryptedDirectChat:
+			'Le bot de la passerelle ne peut pas lire les messages de la discussion directe chiffrée de bout en bout où vous l’avez invité : il lit vos commandes ici. Envoyez help pour les voir.',
+		linking: {
+			notOnAllowlist:
+				'Votre compte n’est pas sur la liste d’autorisation de la passerelle : demandez à l’administrateur de la passerelle de vous y ajouter.',
+			signInLine: (tenant, url) => `• ${tenant} : ${url}`,
+			signInOffer: {
+				one: 'Pour lier votre compte Teams, ouvrez l’adresse du tenant et connectez-vous :',
+				several:
+					'Pour lier vos comptes Teams, ouvrez l’adresse de chaque tenant et connectez-vous :'
+			},
+			firstSignInUrls: {
+				introduction:
+					'Bonjour, je suis le bot de la passerelle Teams, qui relie Twake Chat à vos comptes Teams. Vous êtes sur la liste d’autorisation de la passerelle : vous pouvez lier vos comptes. Une fois un compte lié, la passerelle agit dans Teams en votre nom : elle lit vos discussions Teams pour les afficher ici, y envoie vos messages et en ouvre de nouvelles quand vous le demandez. Vous pouvez mettre fin à une liaison à tout moment en m’envoyant unlink.',
+				validity: {
+					one: 'Cette adresse reste valable tant que le compte n’est pas lié. Envoyez help pour voir les commandes.',
+					several:
+						'Ces adresses restent valables tant que le compte du tenant n’est pas lié. Envoyez help pour voir les commandes.'
+				}
+			},
+			addedSignInUrls: {
+				one: 'Votre accès à la passerelle Teams a changé. Pour lier votre compte Teams du tenant suivant, ouvrez son adresse de connexion et connectez-vous :',
+				several:
+					'Votre accès à la passerelle Teams a changé. Pour lier vos comptes Teams des tenants suivants, ouvrez l’adresse de connexion de chacun et connectez-vous :'
+			},
+			allLinked: 'Chacun de vos tenants a déjà une liaison active : envoyez status pour les voir.',
+			linkStatus: {
+				title: 'État de vos liaisons :',
+				none: (tenant) => `• ${tenant} : aucune`,
+				broken: (tenant, linkKind) =>
+					`• ${tenant} : rompue (${ACCOUNT_KINDS[linkKind]}), envoyez link pour la rétablir`,
+				active: (tenant, linkKind, receivesEvents) =>
+					`• ${tenant} : active (${ACCOUNT_KINDS[linkKind]})${receivesEvents ? '' : ', sans réception des messages Teams'}`
+			},
+			unlinked: (tenants) =>
+				`${tenants.length > 1 ? 'Liaisons supprimées' : 'Liaison supprimée'} : ${tenants.join(', ')}.`,
+			linksEndedByAllowlist: ({ named, removed, several }, formats) => {
+				const removedLabel = formats.plural(removed, {
+					one: 'un tenant retiré de la passerelle',
+					other: `${formats.count(removed)} tenants retirés de la passerelle`
+				});
+				const list = formats.list(removed === 0 ? named : [...named, removedLabel]);
+				return [
+					`La liste d’autorisation de la passerelle ne permet plus ${several ? 'vos liaisons' : 'votre liaison'} avec ${list} :`,
+					`${several ? 'elles ont pris fin' : 'elle a pris fin'}, et la passerelle n’agit plus dans Teams en votre nom ${several ? 'dans ces tenants' : 'dans ce tenant'}.`,
+					'Si c’est une erreur, demandez à l’administrateur de la passerelle.'
+				].join(' ');
+			},
+			bridgeRemoved:
+				'La passerelle entre Twake Chat et Microsoft Teams est supprimée : plus aucune liaison avec Teams n’est possible, et la passerelle n’agit plus dans Teams en votre nom. Vos salons reliés à des discussions Teams restent ici avec leur historique, mais ce qui s’y écrit n’arrive plus dans Teams. Je quitte cette discussion : je ne répondrai plus à vos commandes.',
+			noLink: {
+				any: 'Vous n’avez aucune liaison.',
+				tenant: (tenant) => `Vous n’avez pas de liaison avec ${tenant}.`
+			},
+			unknownTenant: (tenants) =>
+				`Aucun de vos tenants ne porte ce nom. Vos tenants : ${tenants.join(', ')}.`,
+			linked: (tenant, linkKind, email) =>
+				`Liaison établie avec ${tenant} : la passerelle agit dans Teams par votre ${ACCOUNT_KINDS[linkKind]} ${email}.`,
+			cannotReceiveEvents: (tenant) =>
+				`${tenant} : ce compte Teams ne permet pas de recevoir les messages Teams ; ils n’arriveront pas dans Twake Chat.`,
+			linkBroken: {
+				SIGN_IN_REQUIRED: (tenant) =>
+					`Votre liaison avec ${tenant} est rompue : Microsoft ne laisse plus la passerelle agir par votre compte Teams. Pour la rétablir, ouvrez cette adresse et connectez-vous ; les messages Teams reçus entre-temps arriveront ensuite :`,
+				QUOTA_REACHED: (tenant) =>
+					`Votre liaison avec ${tenant} est rompue : Teams refuse d’envoyer à la passerelle les messages de vos discussions Teams, comme il le fait quand un quota de Microsoft est atteint, pour votre compte ou pour ${tenant}. Prévenez l’administrateur du tenant ${tenant} ; une fois le quota libéré, ouvrez cette adresse et connectez-vous, et les messages Teams reçus entre-temps arriveront ensuite :`
+			}
+		},
+		chats: {
+			usage: 'Indiquez l’adresse de la personne : chat <email>.',
+			groupNotYet:
+				'Les discussions de groupe ne sont pas encore disponibles : indiquez une seule adresse.',
+			opened: (email) =>
+				`La discussion Teams avec ${email} est prête : écrivez-lui dans le salon qui porte son nom.`,
+			unsupported: (email) =>
+				`La passerelle ne peut pas ouvrir de discussion Teams avec ${email} depuis Twake Chat : demandez à cette personne de vous écrire depuis Teams, la discussion apparaîtra alors ici.`,
+			failed: (email) =>
+				`La passerelle n’a pas pu ouvrir la discussion Teams avec ${email} : réessayez plus tard.`,
+			linkBroken: (email, tenant) =>
+				`La passerelle n’a pas pu ouvrir la discussion Teams avec ${email} : votre liaison avec ${tenant} est rompue. Pour la rétablir, ouvrez l’adresse de connexion envoyée plus haut, ou envoyez link pour en recevoir une ; demandez ensuite cette discussion à nouveau.`,
+			encrypted: (email) =>
+				`Le salon de votre discussion Teams avec ${email} est chiffré de bout en bout : la passerelle ne le relaie plus.`,
+			guestAccountRoom: (tenant, url) =>
+				[
+					`Une autre discussion Teams avec cette personne passe par votre compte invité chez ${tenant}, dans ce salon : ${url}`,
+					'Ce salon-ci reste relié à l’ancienne discussion, celle de votre compte sous licence.'
+				].join('\n'),
+			ghostInviteDeclined:
+				'Une personne de Microsoft Teams ne peut pas être invitée : pour lui écrire, envoyez ici chat <email>.'
+		},
+		messages: {
+			failed: 'Ce message n’a pas pu être envoyé dans Teams.',
+			unsupported:
+				'Ce message n’a pas été envoyé : votre compte Teams ne permet pas à la passerelle d’envoyer des messages.',
+			unknown:
+				'Teams n’a pas confirmé ce message : vérifiez dans Teams s’il est arrivé. La passerelle ne le renvoie pas, pour ne pas le doubler.',
+			linkBroken:
+				'Ce message n’a pas été envoyé dans Teams : votre liaison est rompue. Pour la rétablir, ouvrez l’adresse de connexion que le bot de la passerelle vous a envoyée, ou envoyez-lui link ; renvoyez ensuite ce message.',
+			imageTooLarge: (maxMegabytes) =>
+				`Cette image n’a pas été envoyée dans Teams : elle dépasse ${maxMegabytes} Mo, la taille que la passerelle peut y envoyer.`,
+			fileNotSent:
+				'Ce fichier n’a pas été envoyé dans Teams : la passerelle n’y envoie pas de fichiers.',
+			reactionNotSent: 'Votre réaction à ce message n’a pas pu être transmise à Teams.',
+			reactionNotTakenBack:
+				'Votre réaction à ce message n’a pas pu être retirée dans Teams : retirez-la depuis Teams.',
+			imagesNotShown: (count, formats) =>
+				count === 1
+					? 'Une image envoyée dans Teams n’a pas pu être transmise : ouvrez Teams pour la voir.'
+					: `${formats.count(count)} images envoyées dans Teams n’ont pas pu être transmises : ouvrez Teams pour les voir.`,
+			filesNotShown: (names, formats) =>
+				names.length === 1
+					? `Le fichier ${formats.list(names.map((name) => `« ${name} »`))}, envoyé dans Teams, n’a pas pu être transmis : ouvrez Teams pour le voir.`
+					: `Les fichiers ${formats.list(names.map((name) => `« ${name} »`))}, envoyés dans Teams, n’ont pas pu être transmis : ouvrez Teams pour les voir.`,
+			attachmentsNotShown:
+				'Un élément d’un message envoyé dans Teams, une carte par exemple, ne peut pas être affiché ici : ouvrez Teams pour le voir.',
+			editNotSent:
+				'Votre modification n’a pas été transmise à Teams : vos interlocuteurs Teams voient ce message tel que vous l’avez envoyé.',
+			deletionNotSent:
+				'Ce message n’a pas été supprimé dans Teams : vos interlocuteurs Teams le voient toujours.',
+			notSent:
+				'Ce message n’a pas été envoyé dans Teams : la passerelle n’y transmet pas ce type de message.',
+			editNotShown:
+				'Ce message a été modifié dans Teams, mais la modification ne peut pas être affichée ici : ouvrez Teams pour la voir.'
+		},
+		rooms: {
+			openingNotice:
+				'Ce salon est relié à une discussion Microsoft Teams. Ne passent pas d’un côté à l’autre : la mise en forme du texte, les anciens messages de la discussion Teams, les modifications et suppressions faites ici, les sondages, autocollants et localisations, ni les cartes et autres éléments propres à Teams.',
+			inviteRevoked:
+				'Invitation retirée : seule la passerelle invite dans ce salon, et seulement les personnes de la discussion Teams à laquelle il est relié.',
+			encrypted:
+				'Ce salon est désormais chiffré de bout en bout : la passerelle ne peut plus lire ses messages, et ne relaie plus cette discussion avec Microsoft Teams, dans un sens comme dans l’autre.',
+			unbridged:
+				'La passerelle entre Twake Chat et Microsoft Teams est supprimée : ce salon n’est plus relié à sa discussion Teams. Ce qui s’y écrit n’arrive plus dans Teams, et les messages de Teams n’y arrivent plus. Le salon et son historique restent ici ; les personnes de Teams et le bot de la passerelle le quittent.'
+		}
 	}
 };

@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { askBot, hideIssuedTokens } from './harness/linking.js';
 import { parseLogLines } from './harness/log-guard.js';
-import { OPENING_NOTICE } from './harness/matrix-user.js';
+import { FRENCH_OPENING_NOTICE } from './harness/matrix-user.js';
 import {
 	addTeamsUser,
 	joinPortalRoom,
@@ -45,7 +45,7 @@ describe('the opening notice of a portal room', () => {
 		const [notice] = await guest.user.matrix.fetchMessageContents(room.roomId, stack().botUserId);
 
 		expect(messages.map(({ sender, msgtype, body }) => [sender, msgtype, body])).toEqual([
-			[stack().botUserId, 'm.notice', OPENING_NOTICE],
+			[stack().botUserId, 'm.notice', FRENCH_OPENING_NOTICE],
 			[room.ghostUserId, 'm.text', 'Avant'],
 			[room.ghostUserId, 'm.text', 'Maintenant'],
 			[room.ghostUserId, 'm.text', 'Ensuite']
@@ -73,7 +73,7 @@ describe('the opening notice of a portal room', () => {
 		const messages = await waitForRoomMessages(guest, invite.roomId, 3);
 
 		expect(messages.map(({ sender, msgtype, body }) => [sender, msgtype, body])).toEqual([
-			[stack().botUserId, 'm.notice', OPENING_NOTICE],
+			[stack().botUserId, 'm.notice', FRENCH_OPENING_NOTICE],
 			[expect.stringMatching(/^@teams_/u), 'm.text', 'Bonjour'],
 			[expect.stringMatching(/^@teams_/u), 'm.text', 'Salut']
 		]);
@@ -95,7 +95,7 @@ describe('the opening notice of a portal room', () => {
 		const messages = await waitForRoomMessages(guest, invite.roomId, 3);
 
 		expect(messages.map(({ sender, msgtype, body }) => [sender, msgtype, body])).toEqual([
-			[stack().botUserId, 'm.notice', OPENING_NOTICE],
+			[stack().botUserId, 'm.notice', FRENCH_OPENING_NOTICE],
 			[guest.user.matrix.userId, 'm.text', 'Bonjour'],
 			[invite.inviter, 'm.text', 'Salut']
 		]);
@@ -104,7 +104,7 @@ describe('the opening notice of a portal room', () => {
 	it('holds back the message that opens a portal room while the homeserver fails the opening notice, then comes first, once', async () => {
 		const { guest, teamsUser, chat } = await startChat(stack(), 'dora', 'Jade');
 		const proxy = getHomeserverProxy(stack());
-		proxy.setSendFault({ body: OPENING_NOTICE, times: 1, answer: 'server_error' });
+		proxy.setSendFault({ body: FRENCH_OPENING_NOTICE, times: 1, answer: 'server_error' });
 		const faulted = proxy.countFaultedSends();
 
 		await stack().simulator.postMessage(chat.id, teamsUser.id, '<p>Bonjour</p>');
@@ -113,7 +113,7 @@ describe('the opening notice of a portal room', () => {
 		const messages = await guest.user.matrix.fetchRoomMessages(room.roomId);
 
 		expect(messages.map(({ sender, body }) => [sender, body])).toEqual([
-			[stack().botUserId, OPENING_NOTICE],
+			[stack().botUserId, FRENCH_OPENING_NOTICE],
 			[room.ghostUserId, 'Bonjour']
 		]);
 		expect(proxy.countFaultedSends()).toBe(faulted + 1);
@@ -127,7 +127,7 @@ describe('the opening notice of a portal room', () => {
 	it('stops once the internal user writes first in a portal room the homeserver failed it in, after whose message it would come', async () => {
 		const { guest, teamsUser, chat } = await startChat(stack(), 'emma', 'Karl');
 		const proxy = getHomeserverProxy(stack());
-		proxy.setSendFault({ body: OPENING_NOTICE, times: 1000, answer: 'server_error' });
+		proxy.setSendFault({ body: FRENCH_OPENING_NOTICE, times: 1000, answer: 'server_error' });
 		const faulted = proxy.countFaultedSends();
 
 		await stack().simulator.postMessage(chat.id, teamsUser.id, '<p>Bonjour</p>');
@@ -154,7 +154,7 @@ describe('the opening notice of a portal room', () => {
 	it('logs a refusal for good of the opening notice and lets the portal room go on without it, which no later message tries again', async () => {
 		const { guest, teamsUser, chat } = await startChat(stack(), 'fanny', 'Lena');
 		const proxy = getHomeserverProxy(stack());
-		proxy.setSendFault({ body: OPENING_NOTICE, times: 1000, answer: 'forbidden' });
+		proxy.setSendFault({ body: FRENCH_OPENING_NOTICE, times: 1000, answer: 'forbidden' });
 		const faulted = proxy.countFaultedSends();
 
 		await stack().simulator.postMessage(chat.id, teamsUser.id, '<p>Bonjour</p>');

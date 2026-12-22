@@ -85,12 +85,16 @@ _Avoid_: invitation, proposal
 The address the bridge serves for one file an internal user sent in a portal room, which a Teams message carries and which opens the file for whoever has it while the bridge admin leaves file URLs on, until it expires or the file's event is deleted. French: adresse de fichier.
 _Avoid_: file link, download link
 
+**File details**:
+What the bridge writes in parentheses after a file's name in the Teams message that carries its file URL: the file's size, when the event gives one, and the day the file URL expires. The Teams users of the chat read it, so it is in the bridge's language. French: détails du fichier.
+_Avoid_: file line, file info
+
 **Bridge bot**:
 The Matrix user owned by the bridge that talks with each internal user in a direct chat, where it sends the sign-in URLs and answers the commands, and that posts the bridge's notices in each portal room. French: bot de la passerelle.
 _Avoid_: bridge account, service bot
 
 **Bridge's language**:
-The language in which the bridge writes what speaks to a whole room, as the topic of a portal room, and to a person whose own language it does not know. One of the seven languages of Twake's front ends, French unless the bridge admin chooses another. French: langue de la passerelle.
+The language in which the bridge writes what speaks to a whole room, as the topic of a portal room, what the Teams users of a chat read, as the file details, and what it says to a person whose own language it does not know. One of the seven languages of Twake's front ends, French unless the bridge admin chooses another. French: langue de la passerelle.
 _Avoid_: default language, bot language
 
 **Notice's audience**:
@@ -102,7 +106,7 @@ The server of an organization's Twake Chat that keeps what its Matrix homeserver
 _Avoid_: Twake server, chat backend
 
 **Person's language**:
-The language in which the bridge bot writes to an internal user, in their direct chat with it or in reply to their message: the one among the seven that they chose in the common settings of Twake Workplace, which the organization's Twake Chat server keeps a copy of and the bridge asks each time it writes. When the server does not name one, because it does not answer, names none or is not asked, it is the language the server last named for them, which the bridge keeps. It is the bridge's language when they chose a language of none of the seven, or when the server never named one for them. French: langue de la personne.
+The language in which the bridge bot writes to an internal user, in their direct chat with it or in reply to their message: the one among the seven that they chose in the common settings of Twake Workplace, which the organization's Twake Chat server keeps a copy of and the bridge asks each time it writes. When the server does not name one, because it does not answer, names none or is not asked, it is the language the server last named for them, which the bridge keeps while its allowlist names them. It is the bridge's language when they chose a language of none of the seven, or when the server never named one for them. French: langue de la personne.
 _Avoid_: user language, locale
 
 **First message**:

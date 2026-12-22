@@ -1,3 +1,4 @@
+import type { LinkBreakReason, LinkKind } from '../notices.js';
 import type { BridgeProgress } from '../platform/connections/tenants.js';
 import type { ConnectionFailure, ConnectionRole } from '../platform/schema.js';
 import type { SIGN_IN_SCOPES } from '../product/port.js';
@@ -82,11 +83,15 @@ export interface SignInTexts {
 	readonly alreadyLinked: (tenant: string) => PageText;
 }
 
-// The pages of a file URL, which anyone may open: one answers every URL that serves nothing, so
-// that it does not tell whether the URL existed.
+// What a file URL says: its pages, which anyone may open, one of which answers every URL that
+// serves nothing, so that it does not tell whether the URL existed, and the file details of the
+// Teams message that gives the file, which the Teams users of the chat read: they are the bridge's.
 export interface FileUrlTexts {
 	readonly noFile: PageText;
 	readonly unavailable: PageText;
+	// The file details: what follows the file's name in the Teams message, its size, when the event
+	// gives one, and the day the URL expires.
+	readonly fileDetails: (size: number | null, expiresAt: Date, formats: Formats) => string;
 }
 
 // The pages of the platform's public listener, for a browser that reaches no bridge.
@@ -125,6 +130,133 @@ export interface StatementTexts {
 	readonly noNames: string;
 }
 
+// A text that reads one way for one and another for several: the code counts, and the text does
+// not, so that a language that has one form for both says it twice.
+export interface OneOrSeveral {
+	readonly one: string;
+	readonly several: string;
+}
+
+// The links the allowlist ended, as the notice says them: the names of the tenants in the order of
+// the language, once each, the number of those the bridge no longer declares, which have no name,
+// and whether more than one link ended.
+export interface EndedLinks {
+	readonly named: readonly string[];
+	readonly removed: number;
+	readonly several: boolean;
+}
+
+// What the bridge bot says of a person's links and of the bridge itself, in their direct chat with
+// it. A tenant's name sits after a word that says what it is, so that no case or agreement depends
+// on the name. A notice that holds a sign-in URL goes with it, on a line of its own.
+export interface LinkingTexts {
+	readonly notOnAllowlist: string;
+	// A tenant's sign-in URL, on a line of its own.
+	readonly signInLine: (tenant: string, url: string) => string;
+	// What introduces the lines of sign-in URLs: for one tenant, or for several.
+	readonly signInOffer: OneOrSeveral;
+	// The first message to a person the allowlist names: what a link lets the bridge do in their
+	// name, then the sign-in offer, then how long the URLs stay valid.
+	readonly firstSignInUrls: {
+		readonly introduction: string;
+		readonly validity: OneOrSeveral;
+	};
+	// Once the allowlist names a tenant for a person that it did not name before.
+	readonly addedSignInUrls: OneOrSeveral;
+	readonly allLinked: string;
+	readonly linkStatus: {
+		readonly title: string;
+		readonly none: (tenant: string) => string;
+		readonly broken: (tenant: string, linkKind: LinkKind) => string;
+		readonly active: (tenant: string, linkKind: LinkKind, receivesEvents: boolean) => string;
+	};
+	readonly unlinked: (tenants: readonly string[]) => string;
+	readonly linksEndedByAllowlist: (ended: EndedLinks, formats: Formats) => string;
+	// In the direct chat of each person, once the bridge is removed: the bot leaves it.
+	readonly bridgeRemoved: string;
+	readonly noLink: {
+		readonly any: string;
+		readonly tenant: (tenant: string) => string;
+	};
+	readonly unknownTenant: (tenants: readonly string[]) => string;
+	readonly linked: (tenant: string, linkKind: LinkKind, email: string) => string;
+	readonly cannotReceiveEvents: (tenant: string) => string;
+	// Why the link broke, as its first line: the sign-in URL that relinks it follows.
+	readonly linkBroken: Readonly<Record<LinkBreakReason, (tenant: string) => string>>;
+}
+
+// What the bridge bot answers to the chat command, and says of a person's chat with a Teams user.
+// An address is the one the person gave, since a display name never waits in the database.
+export interface ChatsTexts {
+	readonly usage: string;
+	readonly groupNotYet: string;
+	readonly opened: (email: string) => string;
+	readonly unsupported: (email: string) => string;
+	readonly failed: (email: string) => string;
+	readonly linkBroken: (email: string, tenant: string) => string;
+	// The chat's portal room got encrypted, which the bridge relays no more.
+	readonly encrypted: (email: string) => string;
+	// In the portal room of a licensed account's 1:1, once the Teams user it is with has a 1:1 with
+	// one of the person's guest accounts too: that account's tenant, and the link to that chat's
+	// portal room. It names no one, since a display name never waits in the database. It speaks to the
+	// whole room, so that it is in the bridge's language.
+	readonly guestAccountRoom: (tenant: string, url: string) => string;
+	// In the bot's direct chat with a person who invited a ghost into a room the bridge did not
+	// create, which the ghost declines.
+	readonly ghostInviteDeclined: string;
+}
+
+// What the bridge bot says of a message of a portal room that did not cross, in reply to it, or
+// after what crossed of a Teams message. A Teams user's message is never quoted: the notices name
+// a file and count images, and nothing else of what a message holds.
+export interface MessagesTexts {
+	// In reply to a message of a portal room that did not reach Teams, or may have.
+	readonly failed: string;
+	readonly unsupported: string;
+	readonly unknown: string;
+	// In reply to a message none of the sender's links sent, while one was broken. A group's other
+	// members read it: it names no tenant, and points to the sign-in URL, a secret of the bridge
+	// bot's direct chat with the sender, without carrying it.
+	readonly linkBroken: string;
+	// In reply to an image larger than the bridge sends to Teams, in megabytes, while the bridge
+	// admin turned file URLs off.
+	readonly imageTooLarge: (maxMegabytes: number) => string;
+	// In reply to a file, a video or a sound, while the bridge admin turned file URLs off.
+	readonly fileNotSent: string;
+	// In reply to a person's reaction that did not reach Teams, or that Teams did not take back.
+	readonly reactionNotSent: string;
+	readonly reactionNotTakenBack: string;
+	// After what crossed of a Teams message, or alone when nothing did: to the whole room, in the
+	// bridge's language.
+	readonly imagesNotShown: (count: number, formats: Formats) => string;
+	readonly filesNotShown: (names: readonly string[], formats: Formats) => string;
+	readonly attachmentsNotShown: string;
+	// In reply to a message the bridge sent to Teams, which an internal user edited or deleted in
+	// Twake Chat, or to a message of a type the bridge does not carry.
+	readonly editNotSent: string;
+	readonly deletionNotSent: string;
+	readonly notSent: string;
+	// In reply to a Teams message whose writer edited it in a way the portal room cannot show: to the
+	// whole room, in the bridge's language.
+	readonly editNotShown: string;
+}
+
+// What the bridge bot writes to the whole of a portal room, whose members may each read another
+// language, so that it is the bridge's. Two texts of the groups above speak to the room too, and
+// say so: the pointer to a guest account's room, and what follows a Teams message that did not
+// cross whole.
+export interface RoomsTexts {
+	// A portal room's first message, before its history: what does not cross.
+	readonly openingNotice: string;
+	// Once the bridge revoked an invite into a portal room that it did not send.
+	readonly inviteRevoked: string;
+	// Once the bridge found a portal room encrypted, after which it relays the room no more.
+	readonly encrypted: string;
+	// In each portal room of a bridge that is being removed, before the bridge bot and the ghosts
+	// leave it: the room stays with its history, and no longer crosses.
+	readonly unbridged: string;
+}
+
 // What the bridge bot writes in Twake Chat, in its direct chats and in the portal rooms. The
 // commands keep their English names in every language: a text names them as the person types them.
 export interface BotTexts {
@@ -141,6 +273,12 @@ export interface BotTexts {
 		help: string
 	];
 	readonly unknownCommand: string;
+	// In the unencrypted direct chat that the bot opened for a person whose own was encrypted.
+	readonly unencryptedDirectChat: string;
+	readonly linking: LinkingTexts;
+	readonly chats: ChatsTexts;
+	readonly messages: MessagesTexts;
+	readonly rooms: RoomsTexts;
 }
 
 export interface Catalogue {

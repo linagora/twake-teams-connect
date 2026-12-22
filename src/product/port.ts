@@ -213,7 +213,7 @@ export interface ImageContent {
 }
 
 // A file the bridge serves at its file URL, as a message gives it: the file's name, which opens the
-// URL, and what the bridge says of the file after it, such as its size and the day the URL expires
+// URL, and the file details that follow it, such as its size and the day the URL expires
 // (ADR 0008).
 export interface ServedFile {
 	readonly name: string;

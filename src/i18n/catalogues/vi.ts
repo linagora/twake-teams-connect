@@ -1,8 +1,14 @@
+import type { LinkKind } from '../../notices.js';
 import type { Catalogue } from '../catalogue.js';
 import { APP_NAME, SCRIPT_NAME } from '../names.js';
 
 const SIGN_IN_URL_SENT = 'địa chỉ đăng nhập mà bot của cầu nối đã gửi cho bạn';
 const RETRY = `Vui lòng mở lại ${SIGN_IN_URL_SENT}.`;
+
+const ACCOUNT_KINDS: Readonly<Record<LinkKind, string>> = {
+	guest: 'tài khoản khách',
+	licensed: 'tài khoản có giấy phép'
+};
 
 // Vietnamese has no formal and informal pair of pronouns: the reader is addressed as bạn, with
 // vui lòng for each request, which is the register of Microsoft's own Vietnamese. The pages of
@@ -215,6 +221,10 @@ export const VIETNAMESE: Catalogue = {
 		unavailable: {
 			title: 'Tệp hiện không khả dụng',
 			message: 'Tệp này tạm thời không khả dụng. Vui lòng thử lại sau vài phút.'
+		},
+		fileDetails: (size, expiresAt, formats) => {
+			const until = `có sẵn đến ngày ${formats.day(expiresAt)}`;
+			return size === null ? until : `${formats.size(size)}, ${until}`;
 		}
 	},
 	platform: {
@@ -258,6 +268,134 @@ export const VIETNAMESE: Catalogue = {
 			'• chat <email> [<email> ...]: mở một cuộc trò chuyện Teams với những người này',
 			'• help: hiển thị trợ giúp này'
 		],
-		unknownCommand: 'Lệnh không xác định. Vui lòng gửi “help” để xem các lệnh.'
+		unknownCommand: 'Lệnh không xác định. Vui lòng gửi “help” để xem các lệnh.',
+		unencryptedDirectChat:
+			'Bot của cầu nối không thể đọc tin nhắn trong cuộc trò chuyện trực tiếp được mã hóa đầu cuối mà bạn đã mời nó vào: bot đọc các lệnh của bạn tại đây. Vui lòng gửi “help” để xem các lệnh.',
+		linking: {
+			notOnAllowlist:
+				'Tài khoản của bạn không có trong danh sách cho phép của cầu nối: vui lòng nhờ quản trị viên cầu nối thêm bạn vào danh sách.',
+			signInLine: (tenant, url) => `• ${tenant}: ${url}`,
+			signInOffer: {
+				one: 'Để liên kết tài khoản Teams của bạn, vui lòng mở địa chỉ đăng nhập của tenant và đăng nhập:',
+				several:
+					'Để liên kết các tài khoản Teams của bạn, vui lòng mở địa chỉ đăng nhập của từng tenant và đăng nhập:'
+			},
+			firstSignInUrls: {
+				introduction:
+					'Xin chào, tôi là bot của cầu nối Teams, kết nối Twake Chat với các tài khoản Teams của bạn. Bạn có tên trong danh sách cho phép của cầu nối: bạn có thể liên kết các tài khoản của mình. Khi một tài khoản đã được liên kết, cầu nối hành động trong Teams thay mặt bạn: đọc các cuộc trò chuyện Teams của bạn để hiển thị tại đây, gửi tin nhắn của bạn vào đó và mở cuộc trò chuyện mới khi bạn yêu cầu. Bạn có thể chấm dứt một liên kết bất cứ lúc nào bằng cách gửi cho tôi “unlink”.',
+				validity: {
+					one: 'Địa chỉ đăng nhập này còn hiệu lực cho đến khi tài khoản được liên kết. Vui lòng gửi “help” để xem các lệnh.',
+					several:
+						'Các địa chỉ đăng nhập này còn hiệu lực cho đến khi tài khoản của tenant được liên kết. Vui lòng gửi “help” để xem các lệnh.'
+				}
+			},
+			addedSignInUrls: {
+				one: 'Quyền truy cập của bạn vào cầu nối Teams đã thay đổi. Để liên kết tài khoản Teams của bạn thuộc tenant sau, vui lòng mở địa chỉ đăng nhập của tenant đó và đăng nhập:',
+				several:
+					'Quyền truy cập của bạn vào cầu nối Teams đã thay đổi. Để liên kết các tài khoản Teams của bạn thuộc các tenant sau, vui lòng mở địa chỉ đăng nhập của từng tenant và đăng nhập:'
+			},
+			allLinked:
+				'Mỗi tenant của bạn đã có một liên kết đang hoạt động: vui lòng gửi “status” để xem các liên kết đó.',
+			linkStatus: {
+				title: 'Trạng thái các liên kết của bạn:',
+				none: (tenant) => `• ${tenant}: chưa có`,
+				broken: (tenant, linkKind) =>
+					`• ${tenant}: bị gián đoạn (${ACCOUNT_KINDS[linkKind]}), vui lòng gửi “link” để khôi phục`,
+				active: (tenant, linkKind, receivesEvents) =>
+					`• ${tenant}: đang hoạt động (${ACCOUNT_KINDS[linkKind]})${receivesEvents ? '' : ', không nhận tin nhắn Teams'}`
+			},
+			unlinked: (tenants) => `Đã xóa liên kết: ${tenants.join(', ')}.`,
+			linksEndedByAllowlist: ({ named, removed, several }, formats) => {
+				const removedLabel = `${formats.count(removed)} tenant đã bị gỡ khỏi cầu nối`;
+				const list = formats.list(removed === 0 ? named : [...named, removedLabel]);
+				return [
+					`Danh sách cho phép của cầu nối không còn cho phép ${several ? 'các liên kết' : 'liên kết'} của bạn với ${list}:`,
+					`${several ? 'các liên kết này đã chấm dứt' : 'liên kết này đã chấm dứt'}, và cầu nối không còn hành động trong Teams thay mặt bạn ${several ? 'trong các tenant này' : 'trong tenant này'}.`,
+					'Nếu đây là nhầm lẫn, vui lòng liên hệ quản trị viên cầu nối.'
+				].join(' ');
+			},
+			bridgeRemoved:
+				'Cầu nối giữa Twake Chat và Microsoft Teams đã bị xóa: không còn có thể liên kết với Teams, và cầu nối không còn hành động trong Teams thay mặt bạn. Các phòng của bạn được kết nối với các cuộc trò chuyện Teams vẫn ở lại đây cùng lịch sử, nhưng những gì được viết trong đó sẽ không còn đến Teams. Tôi rời cuộc trò chuyện này: tôi sẽ không trả lời các lệnh của bạn nữa.',
+			noLink: {
+				any: 'Bạn chưa có liên kết nào.',
+				tenant: (tenant) => `Bạn chưa có liên kết với tenant ${tenant}.`
+			},
+			unknownTenant: (tenants) =>
+				`Không có tenant nào của bạn mang tên này. Các tenant của bạn: ${tenants.join(', ')}.`,
+			linked: (tenant, linkKind, email) =>
+				`Đã thiết lập liên kết với tenant ${tenant}: cầu nối hành động trong Teams thông qua ${ACCOUNT_KINDS[linkKind]} của bạn ${email}.`,
+			cannotReceiveEvents: (tenant) =>
+				`Tenant ${tenant}: tài khoản Teams này không thể nhận tin nhắn Teams; các tin nhắn đó sẽ không đến Twake Chat.`,
+			linkBroken: {
+				SIGN_IN_REQUIRED: (tenant) =>
+					`Liên kết của bạn với tenant ${tenant} bị gián đoạn: Microsoft không còn cho phép cầu nối hành động thông qua tài khoản Teams của bạn. Để khôi phục, vui lòng mở địa chỉ đăng nhập này và đăng nhập; các tin nhắn Teams nhận được trong thời gian đó sẽ đến sau:`,
+				QUOTA_REACHED: (tenant) =>
+					`Liên kết của bạn với tenant ${tenant} bị gián đoạn: Teams từ chối gửi cho cầu nối các tin nhắn trong các cuộc trò chuyện Teams của bạn, như khi đạt hạn mức của Microsoft, đối với tài khoản của bạn hoặc đối với tenant ${tenant}. Vui lòng báo cho quản trị viên của tenant ${tenant}; khi hạn mức được giải phóng, vui lòng mở địa chỉ đăng nhập này và đăng nhập, và các tin nhắn Teams nhận được trong thời gian đó sẽ đến sau:`
+			}
+		},
+		chats: {
+			usage: 'Vui lòng nhập địa chỉ email của người đó: “chat <email>”.',
+			groupNotYet: 'Cuộc trò chuyện nhóm hiện chưa khả dụng: vui lòng chỉ nhập một địa chỉ email.',
+			opened: (email) =>
+				`Cuộc trò chuyện Teams với ${email} đã sẵn sàng: vui lòng nhắn cho người này trong phòng mang tên của họ.`,
+			unsupported: (email) =>
+				`Cầu nối không thể mở cuộc trò chuyện Teams với ${email} từ Twake Chat: vui lòng nhờ người này nhắn cho bạn từ Teams, khi đó cuộc trò chuyện sẽ xuất hiện tại đây.`,
+			failed: (email) =>
+				`Cầu nối không thể mở cuộc trò chuyện Teams với ${email}: vui lòng thử lại sau.`,
+			linkBroken: (email, tenant) =>
+				`Cầu nối không thể mở cuộc trò chuyện Teams với ${email}: liên kết của bạn với tenant ${tenant} bị gián đoạn. Để khôi phục, vui lòng mở địa chỉ đăng nhập đã gửi ở trên, hoặc gửi “link” để nhận một địa chỉ; sau đó vui lòng yêu cầu lại cuộc trò chuyện này.`,
+			encrypted: (email) =>
+				`Phòng của cuộc trò chuyện Teams của bạn với ${email} được mã hóa đầu cuối: cầu nối không còn chuyển tiếp phòng này nữa.`,
+			guestAccountRoom: (tenant, url) =>
+				[
+					`Một cuộc trò chuyện Teams khác với người này diễn ra thông qua tài khoản khách của bạn tại tenant ${tenant}, trong phòng sau đây: ${url}`,
+					'Phòng hiện tại vẫn được kết nối với cuộc trò chuyện trước đó, cuộc trò chuyện của tài khoản có giấy phép của bạn.'
+				].join('\n'),
+			ghostInviteDeclined:
+				'Không thể mời một người dùng Microsoft Teams: để nhắn cho họ, vui lòng gửi “chat <email>” tại đây.'
+		},
+		messages: {
+			failed: 'Không thể gửi tin nhắn này đến Teams.',
+			unsupported:
+				'Tin nhắn này không được gửi: tài khoản Teams của bạn không cho phép cầu nối gửi tin nhắn.',
+			unknown:
+				'Teams chưa xác nhận tin nhắn này: vui lòng kiểm tra trong Teams xem tin nhắn đã đến chưa. Cầu nối không gửi lại tin nhắn, để tránh gửi trùng.',
+			linkBroken:
+				'Tin nhắn này chưa được gửi đến Teams: liên kết của bạn bị gián đoạn. Để khôi phục, vui lòng mở địa chỉ đăng nhập mà bot của cầu nối đã gửi cho bạn, hoặc gửi cho bot “link”; sau đó vui lòng gửi lại tin nhắn này.',
+			imageTooLarge: (maxMegabytes) =>
+				`Ảnh này không được gửi đến Teams: ảnh vượt quá ${maxMegabytes} MB, kích thước tối đa mà cầu nối có thể gửi đến đó.`,
+			fileNotSent: 'Tệp này không được gửi đến Teams: cầu nối không gửi tệp đến đó.',
+			reactionNotSent: 'Không thể chuyển phản ứng của bạn với tin nhắn này đến Teams.',
+			reactionNotTakenBack:
+				'Không thể gỡ phản ứng của bạn với tin nhắn này trong Teams: vui lòng gỡ phản ứng đó trực tiếp trong Teams.',
+			imagesNotShown: (count, formats) =>
+				count === 1
+					? 'Một ảnh được gửi trong Teams không thể chuyển sang đây: vui lòng mở Teams để xem ảnh.'
+					: `${formats.count(count)} ảnh được gửi trong Teams không thể chuyển sang đây: vui lòng mở Teams để xem các ảnh.`,
+			filesNotShown: (names, formats) =>
+				names.length === 1
+					? `Tệp ${formats.list(names.map((name) => `“${name}”`))} được gửi trong Teams không thể chuyển sang đây: vui lòng mở Teams để xem tệp.`
+					: `Các tệp ${formats.list(names.map((name) => `“${name}”`))} được gửi trong Teams không thể chuyển sang đây: vui lòng mở Teams để xem các tệp.`,
+			attachmentsNotShown:
+				'Một thành phần trong tin nhắn được gửi trong Teams, chẳng hạn một thẻ, không thể hiển thị tại đây: vui lòng mở Teams để xem.',
+			editNotSent:
+				'Chỉnh sửa của bạn không được chuyển đến Teams: những người trò chuyện với bạn trong Teams vẫn thấy tin nhắn này như khi bạn gửi.',
+			deletionNotSent:
+				'Tin nhắn này không bị xóa trong Teams: những người trò chuyện với bạn trong Teams vẫn thấy tin nhắn.',
+			notSent:
+				'Tin nhắn này không được gửi đến Teams: cầu nối không chuyển loại tin nhắn này đến đó.',
+			editNotShown:
+				'Tin nhắn này đã được chỉnh sửa trong Teams, nhưng bản chỉnh sửa không thể hiển thị tại đây: vui lòng mở Teams để xem.'
+		},
+		rooms: {
+			openingNotice:
+				'Phòng này được kết nối với một cuộc trò chuyện Microsoft Teams. Những nội dung sau không được chuyển qua lại giữa hai bên: định dạng văn bản, các tin nhắn cũ của cuộc trò chuyện Teams, các chỉnh sửa và việc xóa được thực hiện tại đây, các cuộc thăm dò ý kiến, nhãn dán và vị trí, cũng như thẻ và các thành phần khác riêng của Teams.',
+			inviteRevoked:
+				'Lời mời đã bị thu hồi: chỉ cầu nối mới mời vào phòng này, và chỉ mời những người trong cuộc trò chuyện Teams được kết nối với phòng.',
+			encrypted:
+				'Phòng này hiện được mã hóa đầu cuối: cầu nối không còn đọc được tin nhắn của phòng và không còn chuyển tiếp cuộc trò chuyện này với Microsoft Teams theo bất kỳ chiều nào.',
+			unbridged:
+				'Cầu nối giữa Twake Chat và Microsoft Teams đã bị xóa: phòng này không còn được kết nối với cuộc trò chuyện Teams của nó. Những gì được viết tại đây không còn đến Teams, và tin nhắn từ Teams không còn đến đây. Phòng và lịch sử của phòng vẫn ở lại đây; những người từ Teams và bot của cầu nối rời khỏi phòng.'
+		}
 	}
 };

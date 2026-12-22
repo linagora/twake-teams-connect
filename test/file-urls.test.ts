@@ -25,7 +25,13 @@ import {
 	type JoinedRoom
 } from './harness/portal-rooms.js';
 import type { ChatMessage } from './harness/simulator.js';
-import { getHomeserverProxy, useStack, type Stack } from './harness/stack.js';
+import {
+	getHomeserverProxy,
+	getTwakeChat,
+	hideTwakeChatTokens,
+	useStack,
+	type Stack
+} from './harness/stack.js';
 import type { LinkedGuest } from './harness/subscriptions.js';
 import { waitForValue, waitUntil } from './harness/wait.js';
 
@@ -105,7 +111,7 @@ describe('files an internal user sends in a portal room', () => {
 		expect(message.caption).toBe(caption);
 		expect(fileUrl.origin).toBe(new URL(stack().bridge.httpUrl).origin);
 		expect(fileUrl.pathname).toMatch(/^\/files\/[A-Za-z0-9_-]{43}$/);
-		expect(describeDetailsBetween('12,3 ko', sentAfter, sentBefore)).toContain(message.details);
+		expect(describeFileDetailsBetween('12,3 ko', sentAfter, sentBefore)).toContain(message.details);
 		expect(opened.status).toBe(200);
 		expect((await readBytes(opened)).equals(PDF)).toBe(true);
 		expect(readSafetyHeaders(opened)).toEqual({
@@ -128,7 +134,7 @@ describe('files an internal user sends in a portal room', () => {
 		const opened = await fetch(message.href);
 
 		expect(message.caption).toBe('');
-		expect(describeDetailsBetween(null, sentAfter, sentBefore)).toContain(message.details);
+		expect(describeFileDetailsBetween(null, sentAfter, sentBefore)).toContain(message.details);
 		expect(opened.status).toBe(200);
 		expect((await readBytes(opened)).equals(PAGE)).toBe(true);
 		expect(readSafetyHeaders(opened)).toEqual({
@@ -258,8 +264,8 @@ describe('files an internal user sends in a portal room', () => {
 		const openedSound = await fetch(sound.href);
 
 		expect([video.caption, sound.caption]).toEqual([caption, '']);
-		expect(describeDetailsBetween('2,5 ko', sentAfter, sentBefore)).toContain(video.details);
-		expect(describeDetailsBetween('1 ko', sentAfter, sentBefore)).toContain(sound.details);
+		expect(describeFileDetailsBetween('2,5 ko', sentAfter, sentBefore)).toContain(video.details);
+		expect(describeFileDetailsBetween('1 ko', sentAfter, sentBefore)).toContain(sound.details);
 		expect((await readBytes(openedVideo)).equals(VIDEO)).toBe(true);
 		expect((await readBytes(openedSound)).equals(SOUND)).toBe(true);
 		expect([openedVideo, openedSound].map(readSafetyHeaders)).toEqual([
@@ -302,9 +308,9 @@ describe('files an internal user sends in a portal room', () => {
 		const opened = await fetch(declared.href);
 
 		expect(declared.caption).toBe(caption);
-		expect(describeDetailsBetween('3 Mo', sentAfter, sentBefore)).toContain(declared.details);
-		expect(describeDetailsBetween(null, sentAfter, sentBefore)).toContain(unsized.details);
-		expect(describeDetailsBetween(null, sentAfter, sentBefore)).toContain(understated.details);
+		expect(describeFileDetailsBetween('3 Mo', sentAfter, sentBefore)).toContain(declared.details);
+		expect(describeFileDetailsBetween(null, sentAfter, sentBefore)).toContain(unsized.details);
+		expect(describeFileDetailsBetween(null, sentAfter, sentBefore)).toContain(understated.details);
 		expect(opened.status).toBe(200);
 		expect((await readBytes(opened)).equals(LARGE_IMAGE)).toBe(true);
 		expect(readSafetyHeaders(opened)).toEqual({
@@ -339,7 +345,7 @@ describe('files an internal user sends in a portal room', () => {
 		);
 
 		for (const [index, message] of messages.entries()) {
-			expect(describeDetailsBetween(sizes[index] ?? null, sentAfter, sentBefore)).toContain(
+			expect(describeFileDetailsBetween(sizes[index] ?? null, sentAfter, sentBefore)).toContain(
 				message.details
 			);
 			expect(served[index]?.equals(files[index]?.bytes ?? Buffer.alloc(0))).toBe(true);
@@ -486,6 +492,35 @@ describe('files an internal user sends in a portal room', () => {
 
 		expect(opened.status).toBe(200);
 		expect((await readBytes(opened)).equals(PDF)).toBe(true);
+	});
+});
+
+// What follows the name of a file in the Teams message is read by the Teams users of the chat, so
+// it is in the bridge's language, whichever one the person who sent the file reads (#352).
+describe('files an internal user sends in a portal room of an Italian bridge', () => {
+	const stack = useStack({
+		twakeChat: true,
+		internalUsers: ['nina'],
+		env: { BRIDGE_LANGUAGE: 'it' }
+	});
+	hideTwakeChatTokens(stack);
+	afterEach(async () => {
+		await hideIssuedTokens(stack());
+	});
+
+	it("reach the Teams chat with their size and the day their URL expires in the bridge's Italian, whatever the person who sent them reads", async () => {
+		const room = await openPortalRoom(stack(), 'nina', 'Nora');
+		getTwakeChat(stack()).setLanguage(room.guest.user.matrix.userId, 'de');
+		const name = `${stack().logGuard.makeCanary()}.pdf`;
+		const sentAfter = new Date();
+
+		await sendFile(room, { bytes: PDF, type: 'application/pdf', name });
+		const message = await waitForFileMessage(stack(), room, name);
+		const sentBefore = new Date();
+
+		expect(
+			describeFileDetailsBetween('12,3 kB', sentAfter, sentBefore, SEVEN_DAYS_MS, ITALIAN)
+		).toContain(message.details);
 	});
 });
 
@@ -728,35 +763,72 @@ function readFileUrlMessage(message: ChatMessage): FileUrlMessage {
 	};
 }
 
-const MONTHS = [
-	'janvier',
-	'février',
-	'mars',
-	'avril',
-	'mai',
-	'juin',
-	'juillet',
-	'août',
-	'septembre',
-	'octobre',
-	'novembre',
-	'décembre'
-];
+// How a bridge of a language writes the day its file URL expires in the file details.
+interface DayWording {
+	readonly until: string;
+	readonly months: readonly string[];
+	// The first of a month, which French writes 1er.
+	readonly first: string;
+}
 
-// What the message may say after a file's name when its URL was made between the two times, which
-// may fall on either side of midnight in Paris.
-function describeDetailsBetween(
+const FRENCH: DayWording = {
+	until: 'disponible jusqu’au',
+	months: [
+		'janvier',
+		'février',
+		'mars',
+		'avril',
+		'mai',
+		'juin',
+		'juillet',
+		'août',
+		'septembre',
+		'octobre',
+		'novembre',
+		'décembre'
+	],
+	first: '1er'
+};
+
+const ITALIAN: DayWording = {
+	until: 'disponibile fino al giorno',
+	months: [
+		'gennaio',
+		'febbraio',
+		'marzo',
+		'aprile',
+		'maggio',
+		'giugno',
+		'luglio',
+		'agosto',
+		'settembre',
+		'ottobre',
+		'novembre',
+		'dicembre'
+	],
+	first: '1'
+};
+
+// The file details the message may give when its URL was made between the two times, which may
+// fall on either side of midnight in Paris.
+function describeFileDetailsBetween(
 	size: string | null,
 	sentAfter: Date,
 	sentBefore: Date,
-	lifetimeMs = SEVEN_DAYS_MS
+	lifetimeMs = SEVEN_DAYS_MS,
+	wording = FRENCH
 ): string[] {
-	return [sentAfter, sentBefore].map((at) => describeDetails(size, at, lifetimeMs));
+	return [sentAfter, sentBefore].map((at) => describeFileDetails(size, at, lifetimeMs, wording));
 }
 
-// What the message says after a file's name: its size, when given, and the day its URL, made at
-// that time, expires in Paris, the first of a month as French writes it.
-function describeDetails(size: string | null, madeAt: Date, lifetimeMs: number): string {
+// The file details the message gives: the size, when given, and the day the URL, made at that
+// time, expires in Paris.
+function describeFileDetails(
+	size: string | null,
+	madeAt: Date,
+	lifetimeMs: number,
+	wording: DayWording
+): string {
 	const parts = new Intl.DateTimeFormat('en-GB', {
 		day: 'numeric',
 		month: 'numeric',
@@ -764,7 +836,7 @@ function describeDetails(size: string | null, madeAt: Date, lifetimeMs: number):
 	}).formatToParts(new Date(madeAt.getTime() + lifetimeMs));
 	const day = Number(parts.find(({ type }) => type === 'day')?.value);
 	const month = Number(parts.find(({ type }) => type === 'month')?.value);
-	const until = `disponible jusqu’au ${day === 1 ? '1er' : String(day)} ${MONTHS[month - 1] ?? ''}`;
+	const until = `${wording.until} ${day === 1 ? wording.first : String(day)} ${wording.months[month - 1] ?? ''}`;
 	return ` (${size === null ? until : `${size}, ${until}`})`;
 }
 

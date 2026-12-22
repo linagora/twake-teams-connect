@@ -1,12 +1,13 @@
 import { z } from 'zod';
 
-import { CATALOGUES } from './i18n/catalogue.js';
+import { CATALOGUES, type EndedLinks, type LinkingTexts } from './i18n/catalogue.js';
+import { FORMATS } from './i18n/formats.js';
 import type { Language } from './i18n/languages.js';
 import type { AdapterFailure } from './product/port.js';
 
-// What the bridge writes in Matrix, and how each kind reads: in the catalogue's language for the
-// kinds the catalogue holds, and in French, the internal users' language, with the glossary's
-// French terms, for the others. Command names stay short English words.
+// What the bridge writes in Matrix, and how each kind reads: in the language of the catalogue it is
+// given, which the caller picks by the notice's audience, a person's own or the bridge's for a whole
+// room (docs/languages.md). Command names stay short English words.
 
 export const COMMAND_NAMES = ['link', 'unlink', 'status', 'chat', 'help'] as const;
 
@@ -154,185 +155,143 @@ export interface ContentNotice {
 	readonly names: readonly string[];
 }
 
-const ACCOUNT_KINDS: Readonly<Record<LinkKind, string>> = {
-	guest: 'compte invité',
-	licensed: 'compte sous licence'
-};
-
 export function renderNotice(notice: Notice | ContentNotice, language: Language): string {
+	const { bot } = CATALOGUES[language];
+	const { linking, chats, messages, rooms } = bot;
 	switch (notice.kind) {
 		case 'help':
-			return CATALOGUES[language].bot.help.join('\n');
+			return bot.help.join('\n');
 		case 'unencryptedDirectChat':
-			return 'Le bot de la passerelle ne peut pas lire les messages de la discussion directe chiffrée de bout en bout où vous l’avez invité : il lit vos commandes ici. Envoyez help pour les voir.';
+			return bot.unencryptedDirectChat;
 		case 'unknownCommand':
-			return CATALOGUES[language].bot.unknownCommand;
+			return bot.unknownCommand;
 		case 'notOnAllowlist':
-			return 'Votre compte n’est pas sur la liste d’autorisation de la passerelle : demandez à l’administrateur de la passerelle de vous y ajouter.';
+			return linking.notOnAllowlist;
 		case 'signInUrls':
+			return [linking.signInOffer.several, ...renderSignInLines(linking, notice.urls)].join('\n');
+		case 'firstSignInUrls': {
+			const several = notice.urls.length > 1;
 			return [
-				'Pour lier vos comptes Teams, ouvrez l’adresse de chaque tenant et connectez-vous :',
-				...notice.urls.map(({ tenant, url }) => `• ${tenant} : ${url}`)
+				linking.firstSignInUrls.introduction,
+				several ? linking.signInOffer.several : linking.signInOffer.one,
+				...renderSignInLines(linking, notice.urls),
+				several ? linking.firstSignInUrls.validity.several : linking.firstSignInUrls.validity.one
 			].join('\n');
-		case 'firstSignInUrls':
-			return renderFirstSignInUrls(notice.urls);
+		}
 		case 'addedSignInUrls':
-			return renderAddedSignInUrls(notice.urls);
+			return [
+				notice.urls.length > 1 ? linking.addedSignInUrls.several : linking.addedSignInUrls.one,
+				...renderSignInLines(linking, notice.urls)
+			].join('\n');
 		case 'allLinked':
-			return 'Chacun de vos tenants a déjà une liaison active : envoyez status pour les voir.';
+			return linking.allLinked;
 		case 'linkStatus':
 			return [
-				'État de vos liaisons :',
+				linking.linkStatus.title,
 				...notice.tenants.map(({ tenant, linkKind, broken, receivesEvents }) => {
-					if (linkKind === null) return `• ${tenant} : aucune`;
-					if (broken) {
-						return `• ${tenant} : rompue (${ACCOUNT_KINDS[linkKind]}), envoyez link pour la rétablir`;
-					}
-					const active = `• ${tenant} : active (${ACCOUNT_KINDS[linkKind]})`;
-					return receivesEvents ? active : `${active}, sans réception des messages Teams`;
+					if (linkKind === null) return linking.linkStatus.none(tenant);
+					return broken
+						? linking.linkStatus.broken(tenant, linkKind)
+						: linking.linkStatus.active(tenant, linkKind, receivesEvents);
 				})
 			].join('\n');
 		case 'unlinked':
-			return `${notice.tenants.length > 1 ? 'Liaisons supprimées' : 'Liaison supprimée'} : ${notice.tenants.join(', ')}.`;
+			return linking.unlinked(notice.tenants);
 		case 'linksEndedByAllowlist':
-			return renderLinksEndedByAllowlist(notice.tenants);
+			return linking.linksEndedByAllowlist(
+				computeEndedLinks(notice.tenants, language),
+				FORMATS[language]
+			);
 		case 'bridgeRemoved':
-			return 'La passerelle entre Twake Chat et Microsoft Teams est supprimée : plus aucune liaison avec Teams n’est possible, et la passerelle n’agit plus dans Teams en votre nom. Vos salons reliés à des discussions Teams restent ici avec leur historique, mais ce qui s’y écrit n’arrive plus dans Teams. Je quitte cette discussion : je ne répondrai plus à vos commandes.';
+			return linking.bridgeRemoved;
 		case 'portalRoomUnbridged':
-			return 'La passerelle entre Twake Chat et Microsoft Teams est supprimée : ce salon n’est plus relié à sa discussion Teams. Ce qui s’y écrit n’arrive plus dans Teams, et les messages de Teams n’y arrivent plus. Le salon et son historique restent ici ; les personnes de Teams et le bot de la passerelle le quittent.';
+			return rooms.unbridged;
 		case 'noLink':
-			return notice.tenant === null
-				? 'Vous n’avez aucune liaison.'
-				: `Vous n’avez pas de liaison avec ${notice.tenant}.`;
+			return notice.tenant === null ? linking.noLink.any : linking.noLink.tenant(notice.tenant);
 		case 'unknownTenant':
-			return `Aucun de vos tenants ne porte ce nom. Vos tenants : ${notice.tenants.join(', ')}.`;
+			return linking.unknownTenant(notice.tenants);
 		case 'linked':
-			return `Liaison établie avec ${notice.tenant} : la passerelle agit dans Teams par votre ${ACCOUNT_KINDS[notice.linkKind]} ${notice.email}.`;
+			return linking.linked(notice.tenant, notice.linkKind, notice.email);
 		case 'cannotReceiveEvents':
-			return `${notice.tenant} : ce compte Teams ne permet pas de recevoir les messages Teams ; ils n’arriveront pas dans Twake Chat.`;
+			return linking.cannotReceiveEvents(notice.tenant);
 		case 'linkBroken':
 			return [
-				notice.reason === 'QUOTA_REACHED'
-					? `Votre liaison avec ${notice.tenant} est rompue : Teams refuse d’envoyer à la passerelle les messages de vos discussions Teams, comme il le fait quand un quota de Microsoft est atteint, pour votre compte ou pour ${notice.tenant}. Prévenez l’administrateur du tenant ${notice.tenant} ; une fois le quota libéré, ouvrez cette adresse et connectez-vous, et les messages Teams reçus entre-temps arriveront ensuite :`
-					: `Votre liaison avec ${notice.tenant} est rompue : Microsoft ne laisse plus la passerelle agir par votre compte Teams. Pour la rétablir, ouvrez cette adresse et connectez-vous ; les messages Teams reçus entre-temps arriveront ensuite :`,
-				`• ${notice.tenant} : ${notice.url}`
+				linking.linkBroken[notice.reason](notice.tenant),
+				linking.signInLine(notice.tenant, notice.url)
 			].join('\n');
 		case 'chatUsage':
-			return 'Indiquez l’adresse de la personne : chat <email>.';
+			return chats.usage;
 		case 'groupChatNotYet':
-			return 'Les discussions de groupe ne sont pas encore disponibles : indiquez une seule adresse.';
+			return chats.groupNotYet;
 		case 'chatOpened':
-			return `La discussion Teams avec ${notice.email} est prête : écrivez-lui dans le salon qui porte son nom.`;
+			return chats.opened(notice.email);
 		case 'chatUnsupported':
-			return `La passerelle ne peut pas ouvrir de discussion Teams avec ${notice.email} depuis Twake Chat : demandez à cette personne de vous écrire depuis Teams, la discussion apparaîtra alors ici.`;
+			return chats.unsupported(notice.email);
 		case 'chatFailed':
-			return `La passerelle n’a pas pu ouvrir la discussion Teams avec ${notice.email} : réessayez plus tard.`;
+			return chats.failed(notice.email);
 		case 'chatEncrypted':
-			return `Le salon de votre discussion Teams avec ${notice.email} est chiffré de bout en bout : la passerelle ne le relaie plus.`;
+			return chats.encrypted(notice.email);
 		case 'guestAccountRoom':
-			return [
-				`Une autre discussion Teams avec cette personne passe par votre ${ACCOUNT_KINDS.guest} chez ${notice.tenant}, dans ce salon : ${notice.url}`,
-				`Ce salon-ci reste relié à l’ancienne discussion, celle de votre ${ACCOUNT_KINDS.licensed}.`
-			].join('\n');
+			return chats.guestAccountRoom(notice.tenant, notice.url);
 		case 'chatLinkBroken':
-			return `La passerelle n’a pas pu ouvrir la discussion Teams avec ${notice.email} : votre liaison avec ${notice.tenant} est rompue. Pour la rétablir, ouvrez l’adresse de connexion envoyée plus haut, ou envoyez link pour en recevoir une ; demandez ensuite cette discussion à nouveau.`;
+			return chats.linkBroken(notice.email, notice.tenant);
 		case 'sendFailed':
-			return 'Ce message n’a pas pu être envoyé dans Teams.';
+			return messages.failed;
 		case 'sendUnsupported':
-			return 'Ce message n’a pas été envoyé : votre compte Teams ne permet pas à la passerelle d’envoyer des messages.';
+			return messages.unsupported;
 		case 'sendUnknown':
-			return 'Teams n’a pas confirmé ce message : vérifiez dans Teams s’il est arrivé. La passerelle ne le renvoie pas, pour ne pas le doubler.';
+			return messages.unknown;
 		case 'sendLinkBroken':
-			return 'Ce message n’a pas été envoyé dans Teams : votre liaison est rompue. Pour la rétablir, ouvrez l’adresse de connexion que le bot de la passerelle vous a envoyée, ou envoyez-lui link ; renvoyez ensuite ce message.';
+			return messages.linkBroken;
 		case 'imageTooLarge':
-			return `Cette image n’a pas été envoyée dans Teams : elle dépasse ${notice.maxMegabytes} Mo, la taille que la passerelle peut y envoyer.`;
+			return messages.imageTooLarge(notice.maxMegabytes);
 		case 'fileNotSent':
-			return 'Ce fichier n’a pas été envoyé dans Teams : la passerelle n’y envoie pas de fichiers.';
+			return messages.fileNotSent;
 		case 'imagesNotShown':
-			return notice.count === 1
-				? 'Une image envoyée dans Teams n’a pas pu être transmise : ouvrez Teams pour la voir.'
-				: `${notice.count} images envoyées dans Teams n’ont pas pu être transmises : ouvrez Teams pour les voir.`;
+			return messages.imagesNotShown(notice.count, FORMATS[language]);
 		case 'filesNotShown':
-			return notice.names.length === 1
-				? `Le fichier ${quoteNames(notice.names)}, envoyé dans Teams, n’a pas pu être transmis : ouvrez Teams pour le voir.`
-				: `Les fichiers ${quoteNames(notice.names)}, envoyés dans Teams, n’ont pas pu être transmis : ouvrez Teams pour les voir.`;
+			return messages.filesNotShown(notice.names, FORMATS[language]);
 		case 'attachmentsNotShown':
-			return 'Un élément d’un message envoyé dans Teams, une carte par exemple, ne peut pas être affiché ici : ouvrez Teams pour le voir.';
+			return messages.attachmentsNotShown;
 		case 'reactionNotSent':
-			return 'Votre réaction à ce message n’a pas pu être transmise à Teams.';
+			return messages.reactionNotSent;
 		case 'reactionNotTakenBack':
-			return 'Votre réaction à ce message n’a pas pu être retirée dans Teams : retirez-la depuis Teams.';
+			return messages.reactionNotTakenBack;
 		case 'editNotSent':
-			return 'Votre modification n’a pas été transmise à Teams : vos interlocuteurs Teams voient ce message tel que vous l’avez envoyé.';
+			return messages.editNotSent;
 		case 'deletionNotSent':
-			return 'Ce message n’a pas été supprimé dans Teams : vos interlocuteurs Teams le voient toujours.';
+			return messages.deletionNotSent;
 		case 'messageNotSent':
-			return 'Ce message n’a pas été envoyé dans Teams : la passerelle n’y transmet pas ce type de message.';
+			return messages.notSent;
 		case 'editNotShown':
-			return 'Ce message a été modifié dans Teams, mais la modification ne peut pas être affichée ici : ouvrez Teams pour la voir.';
+			return messages.editNotShown;
 		case 'openingNotice':
-			return 'Ce salon est relié à une discussion Microsoft Teams. Ne passent pas d’un côté à l’autre : la mise en forme du texte, les anciens messages de la discussion Teams, les modifications et suppressions faites ici, les sondages, autocollants et localisations, ni les cartes et autres éléments propres à Teams.';
+			return rooms.openingNotice;
 		case 'inviteRevoked':
-			return 'Invitation retirée : seule la passerelle invite dans ce salon, et seulement les personnes de la discussion Teams à laquelle il est relié.';
+			return rooms.inviteRevoked;
 		case 'roomEncrypted':
-			return 'Ce salon est désormais chiffré de bout en bout : la passerelle ne peut plus lire ses messages, et ne relaie plus cette discussion avec Microsoft Teams, dans un sens comme dans l’autre.';
+			return rooms.encrypted;
 		case 'ghostInviteDeclined':
-			return 'Une personne de Microsoft Teams ne peut pas être invitée : pour lui écrire, envoyez ici chat <email>.';
+			return chats.ghostInviteDeclined;
 	}
 }
 
-// What a link lets the bridge do in the user's name, then each tenant's sign-in URL on a line of
-// its own, which stays valid until the tenant is linked.
-function renderFirstSignInUrls(urls: SignInUrls): string {
-	const several = urls.length > 1;
-	return [
-		'Bonjour, je suis le bot de la passerelle Teams, qui relie Twake Chat à vos comptes Teams. Vous êtes sur la liste d’autorisation de la passerelle : vous pouvez lier vos comptes. Une fois un compte lié, la passerelle agit dans Teams en votre nom : elle lit vos discussions Teams pour les afficher ici, y envoie vos messages et en ouvre de nouvelles quand vous le demandez. Vous pouvez mettre fin à une liaison à tout moment en m’envoyant unlink.',
-		several
-			? 'Pour lier vos comptes Teams, ouvrez l’adresse de chaque tenant et connectez-vous :'
-			: 'Pour lier votre compte Teams, ouvrez l’adresse du tenant et connectez-vous :',
-		...urls.map(({ tenant, url }) => `• ${tenant} : ${url}`),
-		`${several ? 'Ces adresses restent valables tant que le compte du tenant n’est pas lié' : 'Cette adresse reste valable tant que le compte n’est pas lié'}. Envoyez help pour voir les commandes.`
-	].join('\n');
+// A tenant's sign-in URL on a line of its own, for each tenant a notice names.
+function renderSignInLines(texts: LinkingTexts, urls: SignInUrls): string[] {
+	return urls.map(({ tenant, url }) => texts.signInLine(tenant, url));
 }
 
-// Why the user hears from the bot again, then the sign-in URL of each tenant added.
-function renderAddedSignInUrls(urls: SignInUrls): string {
-	return [
-		urls.length > 1
-			? 'Votre accès à la passerelle Teams a changé. Pour lier vos comptes Teams des tenants suivants, ouvrez l’adresse de connexion de chacun et connectez-vous :'
-			: 'Votre accès à la passerelle Teams a changé. Pour lier votre compte Teams du tenant suivant, ouvrez son adresse de connexion et connectez-vous :',
-		...urls.map(({ tenant, url }) => `• ${tenant} : ${url}`)
-	].join('\n');
-}
-
-// The links the allowlist no longer allows, by their tenants, in the order of their names: those
-// the bridge no longer declares have no name to give, and are counted together last, as "Contoso
-// et un tenant retiré de la passerelle".
-function renderLinksEndedByAllowlist(tenants: readonly (string | null)[]): string {
-	const named = [...new Set(tenants.filter((tenant) => tenant !== null))].sort((one, other) =>
-		one.localeCompare(other, 'fr')
-	);
-	const removed = tenants.filter((tenant) => tenant === null).length;
-	const removedLabel =
-		removed === 1
-			? 'un tenant retiré de la passerelle'
-			: `${removed} tenants retirés de la passerelle`;
-	const list = new Intl.ListFormat('fr', { type: 'conjunction' }).format(
-		removed === 0 ? named : [...named, removedLabel]
-	);
-	const several = tenants.length > 1;
-	return [
-		`La liste d’autorisation de la passerelle ne permet plus ${several ? 'vos liaisons' : 'votre liaison'} avec ${list} :`,
-		`${several ? 'elles ont pris fin' : 'elle a pris fin'}, et la passerelle n’agit plus dans Teams en votre nom ${several ? 'dans ces tenants' : 'dans ce tenant'}.`,
-		'Si c’est une erreur, demandez à l’administrateur de la passerelle.'
-	].join(' ');
-}
-
-// The names between French quotation marks, in the order given: « a », « b » et « c ».
-function quoteNames(names: readonly string[]): string {
-	return new Intl.ListFormat('fr', { type: 'conjunction' }).format(
-		names.map((name) => `« ${name} »`)
-	);
+// The links the allowlist no longer allows, by their tenants, in the order of their names in the
+// language: those the bridge no longer declares have no name to give, and the text counts them
+// together last, as "Contoso and a tenant removed from the bridge".
+function computeEndedLinks(tenants: readonly (string | null)[], language: Language): EndedLinks {
+	return {
+		named: [...new Set(tenants.filter((tenant) => tenant !== null))].sort((one, other) =>
+			one.localeCompare(other, language)
+		),
+		removed: tenants.filter((tenant) => tenant === null).length,
+		several: tenants.length > 1
+	};
 }
 
 // A notice read back from the database is checked like any external data.

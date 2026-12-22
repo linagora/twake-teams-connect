@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { askBot, hideIssuedTokens, linkAccount } from './harness/linking.js';
-import { OPENING_NOTICE } from './harness/matrix-user.js';
+import { FRENCH_OPENING_NOTICE } from './harness/matrix-user.js';
 import { fetchMetric } from './harness/metrics.js';
 import {
 	addTeamsUser,
@@ -77,7 +77,7 @@ describe('the portal rooms a new link opens', () => {
 		const messages = await guest.user.matrix.fetchRoomMessages(room.roomId);
 
 		expect(messages.map(({ sender, body }) => [sender, body])).toEqual([
-			[stack().botUserId, OPENING_NOTICE],
+			[stack().botUserId, FRENCH_OPENING_NOTICE],
 			[room.ghostUserId, written]
 		]);
 		expect(shown?.sentAt).toBe(writtenAt.getTime());
@@ -117,7 +117,7 @@ describe('the portal rooms a new link opens', () => {
 		const messages = await waitForRoomMessages(guest, invite.roomId, 3);
 
 		expect(messages.map(({ sender, body }) => [sender, body])).toEqual([
-			[stack().botUserId, OPENING_NOTICE],
+			[stack().botUserId, FRENCH_OPENING_NOTICE],
 			[expect.stringMatching(/^@teams_/u), 'Une question'],
 			[expect.stringMatching(/^@teams_/u), 'La réponse']
 		]);
@@ -145,7 +145,7 @@ describe('the portal rooms a new link opens', () => {
 		const messages = await waitForRoomMessages(guest, room.roomId, 2);
 
 		expect(messages.map(({ sender, body }) => [sender, body])).toEqual([
-			[stack().botUserId, OPENING_NOTICE],
+			[stack().botUserId, FRENCH_OPENING_NOTICE],
 			[guest.user.matrix.userId, 'Mon message']
 		]);
 		expect(room.ghostUserId).toMatch(/^@teams_/u);
@@ -173,7 +173,7 @@ describe('the portal rooms a new link opens', () => {
 		const messages = await waitForRoomMessages(guest, room.roomId, 1);
 
 		expect(messages.map(({ sender, body }) => [sender, body])).toEqual([
-			[stack().botUserId, OPENING_NOTICE]
+			[stack().botUserId, FRENCH_OPENING_NOTICE]
 		]);
 		expect(room.ghostUserId).toMatch(/^@teams_/u);
 	});
@@ -220,7 +220,7 @@ describe('the portal rooms a new link opens', () => {
 		const roomMessages = await first.user.matrix.fetchRoomMessages(firstInvite.roomId);
 
 		expect(invite.roomId).toBe(firstInvite.roomId);
-		expect(roomMessages.map(({ body }) => body)).toEqual([OPENING_NOTICE, 'Bonjour à tous']);
+		expect(roomMessages.map(({ body }) => body)).toEqual([FRENCH_OPENING_NOTICE, 'Bonjour à tous']);
 	});
 
 	it('opens, at a relink, the portal room of a chat started while the account was unlinked, with its messages, and gives a chat that has one no second one and no history', async () => {
@@ -252,11 +252,11 @@ describe('the portal rooms a new link opens', () => {
 		const directMessages = await guest.user.matrix.fetchRoomMessages(directRoom.roomId);
 
 		expect(groupMessages.map(({ sender, body }) => [sender, body])).toEqual([
-			[stack().botUserId, OPENING_NOTICE],
+			[stack().botUserId, FRENCH_OPENING_NOTICE],
 			[expect.stringMatching(/^@teams_/u), 'Pendant la déconnexion']
 		]);
 		expect(directMessages.map(({ sender, body }) => [sender, body])).toEqual([
-			[stack().botUserId, OPENING_NOTICE],
+			[stack().botUserId, FRENCH_OPENING_NOTICE],
 			[directRoom.ghostUserId, 'Avant']
 		]);
 		expect(await fetchMetric(metricsUrl, CATCH_UP_METRIC, LINKING_READ_LABELS)).toBe(

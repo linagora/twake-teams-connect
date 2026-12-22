@@ -1,8 +1,14 @@
+import type { LinkKind } from '../../notices.js';
 import type { Catalogue } from '../catalogue.js';
 import { APP_NAME, SCRIPT_NAME } from '../names.js';
 
 const SIGN_IN_URL_SENT = 'die Anmelde-URL, die der Bridge-Bot Ihnen geschickt hat';
 const RETRY = `Öffnen Sie erneut ${SIGN_IN_URL_SENT}.`;
+
+const ACCOUNT_KINDS: Readonly<Record<LinkKind, string>> = {
+	guest: 'Gastkonto',
+	licensed: 'lizenziertes Konto'
+};
 
 // The reader is addressed as Sie. Where Microsoft has a word, the page uses it as the Microsoft
 // Entra pages in German do (docs/research/2026-12-21-entra-labels-in-seven-languages.md): Mandant,
@@ -215,6 +221,10 @@ export const GERMAN: Catalogue = {
 			title: 'Datei vorübergehend nicht verfügbar',
 			message:
 				'Diese Datei ist vorübergehend nicht verfügbar. Versuchen Sie es in einigen Minuten erneut.'
+		},
+		fileDetails: (size, expiresAt, formats) => {
+			const until = `verfügbar bis ${formats.day(expiresAt)}`;
+			return size === null ? until : `${formats.size(size)}, ${until}`;
 		}
 	},
 	platform: {
@@ -260,6 +270,140 @@ export const GERMAN: Catalogue = {
 			'• chat <E-Mail> [<E-Mail> ...]: öffnet einen Teams-Chat mit diesen Personen',
 			'• help: zeigt diese Hilfe an'
 		],
-		unknownCommand: 'Unbekannter Befehl. Senden Sie „help“, um die Befehle zu sehen.'
+		unknownCommand: 'Unbekannter Befehl. Senden Sie „help“, um die Befehle zu sehen.',
+		unencryptedDirectChat:
+			'Der Bridge-Bot kann die Nachrichten des Ende-zu-Ende-verschlüsselten Direktchats, in den Sie ihn eingeladen haben, nicht lesen: Er liest Ihre Befehle hier. Senden Sie „help“, um sie zu sehen.',
+		linking: {
+			notOnAllowlist:
+				'Ihr Konto steht nicht auf der Zulassungsliste der Bridge: Bitten Sie den Administrator der Bridge, Sie dort hinzuzufügen.',
+			signInLine: (tenant, url) => `• ${tenant}: ${url}`,
+			signInOffer: {
+				one: 'Um Ihr Teams-Konto zu verknüpfen, öffnen Sie die Anmelde-URL des Mandanten und melden Sie sich an:',
+				several:
+					'Um Ihre Teams-Konten zu verknüpfen, öffnen Sie die Anmelde-URL jedes Mandanten und melden Sie sich an:'
+			},
+			firstSignInUrls: {
+				introduction:
+					'Hallo, ich bin der Bridge-Bot der Teams-Bridge, die Twake Chat mit Ihren Teams-Konten verbindet. Sie stehen auf der Zulassungsliste der Bridge: Sie können Ihre Konten verknüpfen. Sobald ein Konto verknüpft ist, handelt die Bridge in Teams in Ihrem Namen: Die Bridge liest Ihre Teams-Chats, um sie hier anzuzeigen, sendet Ihre Nachrichten dorthin und öffnet auf Ihre Anfrage neue Chats. Sie können eine Verknüpfung jederzeit beenden, indem Sie mir „unlink“ senden.',
+				validity: {
+					one: 'Diese Anmelde-URL bleibt gültig, bis das Konto verknüpft ist. Senden Sie „help“, um die Befehle zu sehen.',
+					several:
+						'Diese Anmelde-URLs bleiben gültig, bis das Konto des jeweiligen Mandanten verknüpft ist. Senden Sie „help“, um die Befehle zu sehen.'
+				}
+			},
+			addedSignInUrls: {
+				one: 'Ihr Zugriff auf die Teams-Bridge hat sich geändert. Um Ihr Teams-Konto des folgenden Mandanten zu verknüpfen, öffnen Sie dessen Anmelde-URL und melden Sie sich an:',
+				several:
+					'Ihr Zugriff auf die Teams-Bridge hat sich geändert. Um Ihre Teams-Konten der folgenden Mandanten zu verknüpfen, öffnen Sie die Anmelde-URL jedes Mandanten und melden Sie sich an:'
+			},
+			allLinked:
+				'Jeder Ihrer Mandanten hat bereits eine aktive Verknüpfung: Senden Sie „status“, um sie zu sehen.',
+			linkStatus: {
+				title: 'Zustand Ihrer Verknüpfungen:',
+				none: (tenant) => `• ${tenant}: keine`,
+				broken: (tenant, linkKind) =>
+					`• ${tenant}: unterbrochen (${ACCOUNT_KINDS[linkKind]}), senden Sie „link“, um sie wiederherzustellen`,
+				active: (tenant, linkKind, receivesEvents) =>
+					`• ${tenant}: aktiv (${ACCOUNT_KINDS[linkKind]})${receivesEvents ? '' : ', ohne Empfang von Teams-Nachrichten'}`
+			},
+			unlinked: (tenants) =>
+				`${tenants.length > 1 ? 'Verknüpfungen entfernt' : 'Verknüpfung entfernt'}: ${tenants.join(', ')}.`,
+			linksEndedByAllowlist: ({ named, removed, several }, formats) => {
+				const removedLabel = formats.plural(removed, {
+					one: 'einem aus der Bridge entfernten Mandanten',
+					other: `${formats.count(removed)} aus der Bridge entfernten Mandanten`
+				});
+				const list = formats.list(removed === 0 ? named : [...named, removedLabel]);
+				return [
+					`Die Zulassungsliste der Bridge erlaubt ${several ? 'Ihre Verknüpfungen' : 'Ihre Verknüpfung'} mit ${list} nicht mehr:`,
+					`${several ? 'Die Verknüpfungen wurden beendet' : 'Die Verknüpfung wurde beendet'}, und die Bridge handelt in Teams ${several ? 'in diesen Mandanten' : 'in diesem Mandanten'} nicht mehr in Ihrem Namen.`,
+					'Wenn das ein Fehler ist, wenden Sie sich an den Administrator der Bridge.'
+				].join(' ');
+			},
+			bridgeRemoved:
+				'Die Bridge zwischen Twake Chat und Microsoft Teams wurde gelöscht: Es ist keine Verknüpfung mit Teams mehr möglich, und die Bridge handelt in Teams nicht mehr in Ihrem Namen. Ihre mit Teams-Chats verbundenen Räume bleiben mit ihrem Verlauf hier erhalten, doch was dort geschrieben wird, gelangt nicht mehr zu Teams. Ich verlasse diesen Chat: Ich werde auf Ihre Befehle nicht mehr antworten.',
+			noLink: {
+				any: 'Sie haben keine Verknüpfung.',
+				tenant: (tenant) => `Sie haben keine Verknüpfung mit ${tenant}.`
+			},
+			unknownTenant: (tenants) =>
+				`Keiner Ihrer Mandanten trägt diesen Namen. Ihre Mandanten: ${tenants.join(', ')}.`,
+			linked: (tenant, linkKind, email) =>
+				`Verknüpfung mit ${tenant} hergestellt: Die Bridge handelt in Teams über Ihr ${ACCOUNT_KINDS[linkKind]} ${email}.`,
+			cannotReceiveEvents: (tenant) =>
+				`${tenant}: Dieses Teams-Konto kann keine Teams-Nachrichten empfangen; sie kommen nicht in Twake Chat an.`,
+			linkBroken: {
+				SIGN_IN_REQUIRED: (tenant) =>
+					`Ihre Verknüpfung mit ${tenant} ist unterbrochen: Microsoft lässt die Bridge nicht mehr über Ihr Teams-Konto handeln. Um sie wiederherzustellen, öffnen Sie diese Anmelde-URL und melden Sie sich an; die zwischenzeitlich eingegangenen Teams-Nachrichten kommen anschließend an:`,
+				QUOTA_REACHED: (tenant) =>
+					`Ihre Verknüpfung mit ${tenant} ist unterbrochen: Teams weigert sich, der Bridge die Nachrichten Ihrer Teams-Chats zu senden, wie es das tut, wenn ein Microsoft-Kontingent erreicht ist, für Ihr Konto oder für ${tenant}. Informieren Sie den Administrator des Mandanten ${tenant}; sobald das Kontingent wieder frei ist, öffnen Sie diese Anmelde-URL und melden Sie sich an, und die zwischenzeitlich eingegangenen Teams-Nachrichten kommen anschließend an:`
+			}
+		},
+		chats: {
+			usage: 'Geben Sie die E-Mail-Adresse der Person an: „chat <E-Mail>“.',
+			groupNotYet: 'Gruppenchats sind noch nicht verfügbar: Geben Sie nur eine E-Mail-Adresse an.',
+			opened: (email) =>
+				`Der Teams-Chat mit ${email} ist bereit: Schreiben Sie der Person in dem Raum, der ihren Namen trägt.`,
+			unsupported: (email) =>
+				`Die Bridge kann von Twake Chat aus keinen Teams-Chat mit ${email} öffnen: Bitten Sie diese Person, Ihnen aus Teams zu schreiben; der Chat erscheint dann hier.`,
+			failed: (email) =>
+				`Die Bridge konnte den Teams-Chat mit ${email} nicht öffnen: Versuchen Sie es später erneut.`,
+			linkBroken: (email, tenant) =>
+				`Die Bridge konnte den Teams-Chat mit ${email} nicht öffnen: Ihre Verknüpfung mit ${tenant} ist unterbrochen. Um sie wiederherzustellen, öffnen Sie die weiter oben geschickte Anmelde-URL oder senden Sie „link“, um eine zu erhalten; fordern Sie diesen Chat danach erneut an.`,
+			encrypted: (email) =>
+				`Der Raum Ihres Teams-Chats mit ${email} ist Ende-zu-Ende-verschlüsselt: Die Bridge leitet ihn nicht mehr weiter.`,
+			guestAccountRoom: (tenant, url) =>
+				[
+					`Ein weiterer Teams-Chat mit dieser Person läuft über Ihr Gastkonto bei ${tenant}, in diesem Raum: ${url}`,
+					'Dieser Raum hier bleibt mit dem früheren Chat verbunden, dem Ihres lizenzierten Kontos.'
+				].join('\n'),
+			ghostInviteDeclined:
+				'Eine Person aus Microsoft Teams kann nicht eingeladen werden: Um ihr zu schreiben, senden Sie hier „chat <E-Mail>“.'
+		},
+		messages: {
+			failed: 'Diese Nachricht konnte nicht an Teams gesendet werden.',
+			unsupported:
+				'Diese Nachricht wurde nicht gesendet: Ihr Teams-Konto erlaubt der Bridge nicht, Nachrichten zu senden.',
+			unknown:
+				'Teams hat diese Nachricht nicht bestätigt: Prüfen Sie in Teams, ob sie angekommen ist. Die Bridge sendet sie nicht erneut, damit sie nicht doppelt ankommt.',
+			linkBroken:
+				'Diese Nachricht wurde nicht an Teams gesendet: Ihre Verknüpfung ist unterbrochen. Um sie wiederherzustellen, öffnen Sie die Anmelde-URL, die der Bridge-Bot Ihnen geschickt hat, oder senden Sie ihm „link“; senden Sie diese Nachricht danach erneut.',
+			imageTooLarge: (maxMegabytes) =>
+				`Dieses Bild wurde nicht an Teams gesendet: Es überschreitet ${maxMegabytes} MB, die maximale Größe, die die Bridge dorthin senden kann.`,
+			fileNotSent:
+				'Diese Datei wurde nicht an Teams gesendet: Die Bridge sendet dorthin keine Dateien.',
+			reactionNotSent:
+				'Ihre Reaktion auf diese Nachricht konnte nicht an Teams übermittelt werden.',
+			reactionNotTakenBack:
+				'Ihre Reaktion auf diese Nachricht konnte in Teams nicht entfernt werden: Entfernen Sie sie in Teams.',
+			imagesNotShown: (count, formats) =>
+				count === 1
+					? 'Ein in Teams gesendetes Bild konnte nicht übermittelt werden: Öffnen Sie Teams, um es zu sehen.'
+					: `${formats.count(count)} in Teams gesendete Bilder konnten nicht übermittelt werden: Öffnen Sie Teams, um sie zu sehen.`,
+			filesNotShown: (names, formats) =>
+				names.length === 1
+					? `Die in Teams gesendete Datei ${formats.list(names.map((name) => `„${name}“`))} konnte nicht übermittelt werden: Öffnen Sie Teams, um sie zu sehen.`
+					: `Die in Teams gesendeten Dateien ${formats.list(names.map((name) => `„${name}“`))} konnten nicht übermittelt werden: Öffnen Sie Teams, um sie zu sehen.`,
+			attachmentsNotShown:
+				'Ein Element einer in Teams gesendeten Nachricht, zum Beispiel eine Karte, kann hier nicht angezeigt werden: Öffnen Sie Teams, um es zu sehen.',
+			editNotSent:
+				'Ihre Änderung wurde nicht an Teams übermittelt: Ihre Gesprächspartner in Teams sehen diese Nachricht so, wie Sie sie gesendet haben.',
+			deletionNotSent:
+				'Diese Nachricht wurde in Teams nicht gelöscht: Ihre Gesprächspartner in Teams sehen sie weiterhin.',
+			notSent:
+				'Diese Nachricht wurde nicht an Teams gesendet: Die Bridge übermittelt diese Art von Nachrichten nicht dorthin.',
+			editNotShown:
+				'Diese Nachricht wurde in Teams bearbeitet, aber die Änderung kann hier nicht angezeigt werden: Öffnen Sie Teams, um sie zu sehen.'
+		},
+		rooms: {
+			openingNotice:
+				'Dieser Raum ist mit einem Microsoft-Teams-Chat verbunden. Folgendes gelangt nicht von der einen Seite zur anderen: die Textformatierung, die früheren Nachrichten des Teams-Chats, hier vorgenommene Änderungen und Löschungen, Umfragen, Sticker und Standorte sowie Karten und andere Teams-eigene Elemente.',
+			inviteRevoked:
+				'Einladung zurückgezogen: In diesen Raum lädt nur die Bridge ein, und zwar nur die Personen des Teams-Chats, mit dem er verbunden ist.',
+			encrypted:
+				'Dieser Raum ist jetzt Ende-zu-Ende-verschlüsselt: Die Bridge kann seine Nachrichten nicht mehr lesen und leitet diesen Chat mit Microsoft Teams in keine Richtung mehr weiter.',
+			unbridged:
+				'Die Bridge zwischen Twake Chat und Microsoft Teams wurde gelöscht: Dieser Raum ist nicht mehr mit seinem Teams-Chat verbunden. Was hier geschrieben wird, gelangt nicht mehr zu Teams, und Nachrichten aus Teams kommen hier nicht mehr an. Der Raum und sein Verlauf bleiben hier erhalten; die Personen aus Teams und der Bridge-Bot verlassen ihn.'
+		}
 	}
 };

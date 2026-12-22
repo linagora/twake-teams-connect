@@ -1,8 +1,14 @@
+import type { LinkKind } from '../../notices.js';
 import type { Catalogue } from '../catalogue.js';
 import { APP_NAME, SCRIPT_NAME } from '../names.js';
 
 const SIGN_IN_URL_SENT = 'l’indirizzo di accesso che il bot del bridge Le ha inviato';
 const RETRY = `Riapra ${SIGN_IN_URL_SENT}.`;
+
+const ACCOUNT_KINDS: Readonly<Record<LinkKind, string>> = {
+	guest: 'account guest',
+	licensed: 'account con licenza'
+};
 
 // The reader is addressed as Lei, with Le and Suo written with a capital. The steps are in the
 // infinitive, as Microsoft's Italian pages give theirs. Where Microsoft has a word, the page uses
@@ -218,6 +224,10 @@ export const ITALIAN: Catalogue = {
 		unavailable: {
 			title: 'File non disponibile al momento',
 			message: 'Questo file non è disponibile al momento. Riprovi tra qualche minuto.'
+		},
+		fileDetails: (size, expiresAt, formats) => {
+			const until = `disponibile fino al giorno ${formats.day(expiresAt)}`;
+			return size === null ? until : `${formats.size(size)}, ${until}`;
 		}
 	},
 	platform: {
@@ -261,6 +271,140 @@ export const ITALIAN: Catalogue = {
 			'• chat <e-mail> [<e-mail> ...]: apre una chat di Teams con queste persone',
 			'• help: mostra questo aiuto'
 		],
-		unknownCommand: 'Comando sconosciuto. Invii «help» per vedere i comandi.'
+		unknownCommand: 'Comando sconosciuto. Invii «help» per vedere i comandi.',
+		unencryptedDirectChat:
+			'Il bot del bridge non può leggere i messaggi della chat diretta con crittografia end-to-end in cui lo ha invitato: qui legge i Suoi comandi. Invii «help» per vederli.',
+		linking: {
+			notOnAllowlist:
+				'Il Suo account non è nell’elenco di elementi consentiti del bridge: chieda all’amministratore del bridge di aggiungerlo.',
+			signInLine: (tenant, url) => `• ${tenant}: ${url}`,
+			signInOffer: {
+				one: 'Per collegare il Suo account Teams, apra l’indirizzo di accesso del tenant e acceda:',
+				several:
+					'Per collegare i Suoi account Teams, apra l’indirizzo di accesso di ciascun tenant e acceda:'
+			},
+			firstSignInUrls: {
+				introduction:
+					'Salve, sono il bot del bridge Teams, che collega Twake Chat ai Suoi account Teams. Lei è nell’elenco di elementi consentiti del bridge: può collegare i Suoi account. Una volta collegato un account, il bridge agisce in Teams a Suo nome: legge le Sue chat di Teams per mostrarle qui, vi invia i Suoi messaggi e ne apre di nuove quando Lei lo chiede. Può terminare un collegamento in qualsiasi momento inviandomi «unlink».',
+				validity: {
+					one: 'Questo indirizzo di accesso resta valido finché l’account non è collegato. Invii «help» per vedere i comandi.',
+					several:
+						'Questi indirizzi di accesso restano validi finché l’account del tenant non è collegato. Invii «help» per vedere i comandi.'
+				}
+			},
+			addedSignInUrls: {
+				one: 'Il Suo accesso al bridge Teams è cambiato. Per collegare il Suo account Teams del tenant seguente, apra il suo indirizzo di accesso e acceda:',
+				several:
+					'Il Suo accesso al bridge Teams è cambiato. Per collegare i Suoi account Teams dei tenant seguenti, apra l’indirizzo di accesso di ciascuno e acceda:'
+			},
+			allLinked:
+				'Ciascuno dei Suoi tenant ha già un collegamento attivo: invii «status» per vederli.',
+			linkStatus: {
+				title: 'Stato dei Suoi collegamenti:',
+				none: (tenant) => `• ${tenant}: nessuno`,
+				broken: (tenant, linkKind) =>
+					`• ${tenant}: interrotto (${ACCOUNT_KINDS[linkKind]}), invii «link» per ripristinarlo`,
+				active: (tenant, linkKind, receivesEvents) =>
+					`• ${tenant}: attivo (${ACCOUNT_KINDS[linkKind]})${receivesEvents ? '' : ', senza ricezione dei messaggi di Teams'}`
+			},
+			unlinked: (tenants) =>
+				`${tenants.length > 1 ? 'Collegamenti rimossi' : 'Collegamento rimosso'}: ${tenants.join(', ')}.`,
+			linksEndedByAllowlist: ({ named, removed, several }, formats) => {
+				const removedLabel = formats.plural(removed, {
+					one: 'un tenant rimosso dal bridge',
+					other: `${formats.count(removed)} tenant rimossi dal bridge`
+				});
+				const list = formats.list(removed === 0 ? named : [...named, removedLabel]);
+				return [
+					`L’elenco di elementi consentiti del bridge non permette più ${several ? 'i Suoi collegamenti' : 'il Suo collegamento'} con ${list}:`,
+					`${several ? 'sono terminati' : 'è terminato'}, e il bridge non agisce più in Teams a Suo nome ${several ? 'in questi tenant' : 'in questo tenant'}.`,
+					'Se si tratta di un errore, si rivolga all’amministratore del bridge.'
+				].join(' ');
+			},
+			bridgeRemoved:
+				'Il bridge tra Twake Chat e Microsoft Teams è stato eliminato: non è più possibile alcun collegamento con Teams, e il bridge non agisce più in Teams a Suo nome. Le Sue stanze collegate a chat di Teams restano qui con la loro cronologia, ma ciò che vi si scrive non arriva più in Teams. Lascio questa chat: non risponderò più ai Suoi comandi.',
+			noLink: {
+				any: 'Non ha alcun collegamento.',
+				tenant: (tenant) => `Non ha alcun collegamento con ${tenant}.`
+			},
+			unknownTenant: (tenants) =>
+				`Nessuno dei Suoi tenant porta questo nome. I Suoi tenant: ${tenants.join(', ')}.`,
+			linked: (tenant, linkKind, email) =>
+				`Collegamento stabilito con ${tenant}: il bridge agisce in Teams tramite il Suo ${ACCOUNT_KINDS[linkKind]} ${email}.`,
+			cannotReceiveEvents: (tenant) =>
+				`${tenant}: questo account Teams non consente di ricevere i messaggi di Teams; non arriveranno in Twake Chat.`,
+			linkBroken: {
+				SIGN_IN_REQUIRED: (tenant) =>
+					`Il Suo collegamento con ${tenant} è interrotto: Microsoft non consente più al bridge di agire tramite il Suo account Teams. Per ripristinarlo, apra questo indirizzo di accesso e acceda; i messaggi di Teams ricevuti nel frattempo arriveranno in seguito:`,
+				QUOTA_REACHED: (tenant) =>
+					`Il Suo collegamento con ${tenant} è interrotto: Teams rifiuta di inviare al bridge i messaggi delle Sue chat di Teams, come fa quando viene raggiunta una quota di Microsoft, per il Suo account o per ${tenant}. Avvisi l’amministratore del tenant ${tenant}; una volta liberata la quota, apra questo indirizzo di accesso e acceda, e i messaggi di Teams ricevuti nel frattempo arriveranno in seguito:`
+			}
+		},
+		chats: {
+			usage: 'Indichi l’indirizzo e-mail della persona: «chat <e-mail>».',
+			groupNotYet:
+				'Le chat di gruppo non sono ancora disponibili: indichi un solo indirizzo e-mail.',
+			opened: (email) =>
+				`La chat di Teams con ${email} è pronta: scriva a questa persona nella stanza che porta il suo nome.`,
+			unsupported: (email) =>
+				`Il bridge non può aprire da Twake Chat una chat di Teams con ${email}: chieda a questa persona di scriverLe da Teams; a quel punto la chat apparirà qui.`,
+			failed: (email) =>
+				`Il bridge non è riuscito ad aprire la chat di Teams con ${email}: riprovi più tardi.`,
+			linkBroken: (email, tenant) =>
+				`Il bridge non è riuscito ad aprire la chat di Teams con ${email}: il Suo collegamento con ${tenant} è interrotto. Per ripristinarlo, apra l’indirizzo di accesso inviato sopra, oppure invii «link» per riceverne uno; richieda poi di nuovo questa chat.`,
+			encrypted: (email) =>
+				`La stanza della Sua chat di Teams con ${email} è crittografata end-to-end: il bridge non la inoltra più.`,
+			guestAccountRoom: (tenant, url) =>
+				[
+					`Un’altra chat di Teams con questa persona passa dal Suo account guest presso ${tenant}, in questa stanza: ${url}`,
+					'La stanza attuale resta collegata alla chat precedente, quella del Suo account con licenza.'
+				].join('\n'),
+			ghostInviteDeclined:
+				'Una persona di Microsoft Teams non può essere invitata: per scriverle, invii qui «chat <e-mail>».'
+		},
+		messages: {
+			failed: 'Non è stato possibile inviare questo messaggio a Teams.',
+			unsupported:
+				'Questo messaggio non è stato inviato: il Suo account Teams non consente al bridge di inviare messaggi.',
+			unknown:
+				'Teams non ha confermato questo messaggio: verifichi in Teams se è arrivato. Il bridge non lo reinvia, per non duplicarlo.',
+			linkBroken:
+				'Questo messaggio non è stato inviato a Teams: il Suo collegamento è interrotto. Per ripristinarlo, apra l’indirizzo di accesso che il bot del bridge Le ha inviato, oppure gli invii «link»; invii poi di nuovo questo messaggio.',
+			imageTooLarge: (maxMegabytes) =>
+				`Questa immagine non è stata inviata a Teams: supera ${maxMegabytes} MB, la dimensione massima che il bridge può inviarvi.`,
+			fileNotSent: 'Questo file non è stato inviato a Teams: il bridge non vi invia file.',
+			reactionNotSent:
+				'Non è stato possibile trasmettere a Teams la Sua reazione a questo messaggio.',
+			reactionNotTakenBack:
+				'Non è stato possibile rimuovere in Teams la Sua reazione a questo messaggio: la rimuova da Teams.',
+			imagesNotShown: (count, formats) =>
+				count === 1
+					? 'Non è stato possibile trasmettere un’immagine inviata in Teams: apra Teams per vederla.'
+					: `Non è stato possibile trasmettere ${formats.count(count)} immagini inviate in Teams: apra Teams per vederle.`,
+			filesNotShown: (names, formats) =>
+				names.length === 1
+					? `Non è stato possibile trasmettere il file ${formats.list(names.map((name) => `«${name}»`))}, inviato in Teams: apra Teams per vederlo.`
+					: `Non è stato possibile trasmettere i file ${formats.list(names.map((name) => `«${name}»`))}, inviati in Teams: apra Teams per vederli.`,
+			attachmentsNotShown:
+				'Un elemento di un messaggio inviato in Teams, ad esempio una scheda, non può essere mostrato qui: apra Teams per vederlo.',
+			editNotSent:
+				'La Sua modifica non è stata trasmessa a Teams: i Suoi interlocutori in Teams vedono questo messaggio come lo ha inviato.',
+			deletionNotSent:
+				'Questo messaggio non è stato eliminato in Teams: i Suoi interlocutori in Teams lo vedono ancora.',
+			notSent:
+				'Questo messaggio non è stato inviato a Teams: il bridge non vi trasmette questo tipo di messaggio.',
+			editNotShown:
+				'Questo messaggio è stato modificato in Teams, ma la modifica non può essere mostrata qui: apra Teams per vederla.'
+		},
+		rooms: {
+			openingNotice:
+				'Questa stanza è collegata a una chat di Microsoft Teams. Non passano da una parte all’altra: la formattazione del testo, i messaggi precedenti della chat di Teams, le modifiche e le eliminazioni fatte qui, i sondaggi, gli adesivi e le posizioni, né le schede e gli altri elementi specifici di Teams.',
+			inviteRevoked:
+				'Invito revocato: solo il bridge invita in questa stanza, e solo le persone della chat di Teams a cui è collegata.',
+			encrypted:
+				'Questa stanza è ora crittografata end-to-end: il bridge non può più leggere i suoi messaggi e non inoltra più questa chat con Microsoft Teams, in nessuna direzione.',
+			unbridged:
+				'Il bridge tra Twake Chat e Microsoft Teams è stato eliminato: questa stanza non è più collegata alla sua chat di Teams. Ciò che vi si scrive non arriva più in Teams, e i messaggi di Teams non arrivano più qui. La stanza e la sua cronologia restano qui; le persone di Teams e il bot del bridge la lasciano.'
+		}
 	}
 };

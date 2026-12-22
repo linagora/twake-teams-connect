@@ -54,6 +54,40 @@ export const UNKNOWN_COMMAND_ANSWERS: Readonly<Record<Language, string>> = {
 	vi: 'Lệnh không xác định. Vui lòng gửi “help” để xem các lệnh.'
 };
 
+// How the bridge bot's confirmation of a link starts, in each language, for the helpers that wait
+// for it (#352).
+export const LINK_CONFIRMATION_STARTS: Readonly<Record<Language, RegExp>> = {
+	de: /^Verknüpfung mit /,
+	en: /^Link established with /,
+	es: /^Vinculación establecida con /,
+	fr: /^Liaison établie/,
+	it: /^Collegamento stabilito con /,
+	ru: /^Связь с арендатором /,
+	vi: /^Đã thiết lập liên kết với tenant /
+};
+
+// How the bridge bot's first message to a person starts in each language, and how its message of
+// the tenants added to their entry does: the two it writes on its own, which no command asks for,
+// so that the helpers that read its answers can tell them from an answer (#352).
+export const FIRST_MESSAGE_STARTS: Readonly<Record<Language, RegExp>> = {
+	de: /^Hallo, ich bin der Bridge-Bot/,
+	en: /^Hello, I am the Teams bridge bot/,
+	es: /^Hola, soy el bot del puente de Teams/,
+	fr: /^Bonjour, je suis le bot de la passerelle Teams/,
+	it: /^Salve, sono il bot del bridge Teams/,
+	ru: /^Здравствуйте, я бот моста Teams/,
+	vi: /^Xin chào, tôi là bot của cầu nối Teams/
+};
+export const TENANT_ADDED_STARTS: Readonly<Record<Language, RegExp>> = {
+	de: /^Ihr Zugriff auf die Teams-Bridge hat sich geändert/,
+	en: /^Your access to the Teams bridge has changed/,
+	es: /^Su acceso al puente de Teams ha cambiado/,
+	fr: /^Votre accès à la passerelle Teams a changé/,
+	it: /^Il Suo accesso al bridge Teams è cambiato/,
+	ru: /^Ваш доступ к мосту Teams изменился/,
+	vi: /^Quyền truy cập của bạn vào cầu nối Teams đã thay đổi/
+};
+
 // What a page says of its language and of the readers it may not be given to: the language in its
 // document, for a screen reader, and in its Content-Language header, for the browser, and a cache
 // that held it would have to ask for the reader's Accept-Language first.

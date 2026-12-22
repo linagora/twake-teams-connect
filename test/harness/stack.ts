@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, expect, inject } from 'vitest';
 
+import { DEFAULT_LANGUAGE, findLanguage, type Language } from '../../src/i18n/languages.js';
 import {
 	findBridgePorts,
 	makeToken,
@@ -75,6 +76,9 @@ export interface Stack {
 	readonly homeserverUrl: string;
 	readonly databaseUrl: string;
 	readonly botUserId: string;
+	// The language the options give the bridge, French when they give none, in which the bot writes
+	// to a person the bridge knows no language of.
+	readonly bridgeLanguage: Language;
 	// The token the bridge calls the homeserver with, for tests that act as one of its ghosts.
 	readonly appserviceToken: string;
 	// The double-puppeting registration's token, for tests that check whom it lets the bridge act as.
@@ -204,6 +208,7 @@ export async function startStack(options: StackOptions = {}): Promise<Stack> {
 		homeserverUrl: synapse.url,
 		databaseUrl: env.DATABASE_URL,
 		botUserId,
+		bridgeLanguage: findLanguage(options.env?.BRIDGE_LANGUAGE ?? '') ?? DEFAULT_LANGUAGE,
 		appserviceToken: registrationEnv.APPSERVICE_AS_TOKEN,
 		doublePuppetToken: registrationEnv.DOUBLE_PUPPET_AS_TOKEN,
 		get bridge() {
@@ -294,6 +299,19 @@ export function getHomeserverProxy(running: Stack): HomeserverProxy {
 export function getTwakeChat(running: Stack): FakeTwakeChat {
 	if (running.twakeChat === null) throw new Error('The stack has no fake Twake Chat server');
 	return running.twakeChat;
+}
+
+// The application service's tokens are for the homeserver alone, and the sessions of the bridge bot
+// for the Twake Chat server: no line of the bridge's logs holds one. A session joins the canaries
+// once the server received it, before the logs of the test are checked.
+export function hideTwakeChatTokens(stack: () => Stack): void {
+	beforeAll(() => {
+		stack().logGuard.addCanary(stack().appserviceToken);
+		stack().logGuard.addCanary(stack().doublePuppetToken);
+	});
+	afterEach(() => {
+		for (const token of getTwakeChat(stack()).receivedTokens) stack().logGuard.addCanary(token);
+	});
 }
 
 // The fake Sentry of a stack whose options ask for one.
