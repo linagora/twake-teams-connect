@@ -3,6 +3,10 @@ import { describe, expect, it } from 'vitest';
 import { FORMATS } from '../src/i18n/formats.js';
 import { LANGUAGES, type Language } from './harness/languages.js';
 
+// A test at the module, which the decision of 2026-12-22, "The tests of the texts and the formats of
+// the seven languages stand at the module", allows: what the formats of each of the seven languages
+// write, which a black box reaches in the language of its bridge and of its people, a few at a time.
+
 // Intl separates a number from its unit, and the groups of its digits, with a space of one width
 // or another by language: the tests read them all as one space.
 function read(text: string): string {
@@ -76,6 +80,7 @@ describe('the formats of a language', () => {
 			expect(read(FORMATS[language].count(1_234_567)), language).toBe(COUNTS[language]);
 		}
 		expect(FORMATS.de.count(1_234)).toBe('1.234');
+		expect(read(FORMATS.fr.count(1_234))).toBe('1 234');
 		expect(FORMATS.es.count(1_234)).toBe('1234');
 	});
 

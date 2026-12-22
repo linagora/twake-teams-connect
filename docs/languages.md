@@ -70,6 +70,7 @@ The outputs are those of Node 24's `Intl` (ICU 78, CLDR 48), read on 2026-12-21.
 2. The type check names the seven files that lack it. Write it in French first, which is the register of the bridge bot, then in the six others, with the words of the table below.
 3. Read the text where the page is built, as `CATALOGUES[language].<section>.<text>`, with `FORMATS[language]` passed to a text that takes the formats.
 4. A format that no text has needed yet is added to `Formats` and to `makeFormats` once, for the seven languages, never in a text, as `day` was for the file details of a Teams message.
+5. A new kind of notice of the bridge bot fails the type check of `test/i18n-bot-texts.test.ts` until it has samples there: the values its text must show, and the commands it names. The test renders them in the seven languages and fails a text that lacks a value, leaves a hole, or reads as another language's.
 
 ### How to add a language
 

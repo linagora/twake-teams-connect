@@ -1,22 +1,39 @@
 import { describe, expect, it } from 'vitest';
 
 import { CATALOGUES } from '../src/i18n/catalogue.js';
-import { COMMAND_NAMES } from '../src/notices.js';
+import { FORMATS } from '../src/i18n/formats.js';
+import { COMMAND_NAMES, renderNotice, type ContentNotice, type Notice } from '../src/notices.js';
 import { LANGUAGES, type Language } from './harness/languages.js';
 
-// What the tuple of the help cannot say: it fixes how many lines a language writes, and not that
-// each line names its command, as it is typed, in the order of the commands (#352).
-describe('the help of the bridge bot', () => {
-	it.each(LANGUAGES)('names the commands in %s as they are typed, in their order', (language) => {
-		const [, ...commandLines] = CATALOGUES[language].bot.help;
+// A test at the module, which the decision of 2026-12-22, "The tests of the texts and the formats of
+// the seven languages stand at the module", allows for what no scenario of a black box reaches: a
+// property of every text in each of the seven languages. It renders each notice of the bridge bot
+// as the outbox does, with values it can look for, and checks the text of each language for them.
+// The black boxes reach what a person's language and a room's do to the bot's answers (#352).
 
-		expect(commandLines.map((line) => /^• ([a-z]+)/u.exec(line)?.[1])).toEqual([...COMMAND_NAMES]);
-	});
+type AnyNotice = Notice | ContentNotice;
+type Kind = AnyNotice['kind'];
 
-	it.each(LANGUAGES)('sends a person to the help command by its name in %s', (language) => {
-		expect(CATALOGUES[language].bot.unknownCommand).toContain('help');
-	});
-});
+// A notice and what its text must show of it in a language: the tenants, addresses, names and counts
+// it carries, and the commands it names, as they are typed.
+interface Sample<N extends AnyNotice> {
+	readonly notice: N;
+	readonly shows: (language: Language) => readonly string[];
+}
+
+// A sample or more for each kind of notice, so that a kind added to the bridge fails the type check
+// until its samples are written.
+type Samples = { readonly [K in Kind]: readonly Sample<Extract<AnyNotice, { kind: K }>>[] };
+
+function sample<N extends AnyNotice>(notice: N, shows: Sample<N>['shows'] = () => []): Sample<N> {
+	return { notice, shows };
+}
+
+// Intl separates a number from its unit, and the groups of its digits, with a space of one width
+// or another by language: the tests read them all as one space.
+function read(text: string): string {
+	return text.replace(/\s/gu, ' ');
+}
 
 // The quotation marks a language puts around a command, so that it is not read as a word; French
 // writes it bare (docs/languages.md).
@@ -46,27 +63,270 @@ const EMAIL_PLACEHOLDERS: Readonly<Record<Language, string>> = {
 	vi: '<email>'
 };
 
-// A text that sends a person to a command gives its name as they type it, whatever the language:
-// the commands keep their names, and only the words around them change (#352).
-describe('the texts of the bridge bot that name a command', () => {
-	it.each(LANGUAGES)('name it as it is typed, in %s', (language) => {
-		const { linking, chats, messages, unencryptedDirectChat } = CATALOGUES[language].bot;
-		const chat = `chat ${EMAIL_PLACEHOLDERS[language]}`;
-		const named: readonly (readonly [string, string])[] = [
-			[unencryptedDirectChat, 'help'],
-			[linking.firstSignInUrls.introduction, 'unlink'],
-			[linking.firstSignInUrls.validity.one, 'help'],
-			[linking.firstSignInUrls.validity.several, 'help'],
-			[linking.allLinked, 'status'],
-			[linking.linkStatus.broken('Contoso', 'guest'), 'link'],
-			[chats.usage, chat],
-			[chats.linkBroken('ada@example.org', 'Contoso'), 'link'],
-			[chats.ghostInviteDeclined, chat],
-			[messages.linkBroken, 'link']
-		];
+const named = (language: Language, ...commands: readonly string[]): string[] =>
+	commands.map((command) => quoteCommand(language, command));
+const chatCommand = (language: Language): string =>
+	quoteCommand(language, `chat ${EMAIL_PLACEHOLDERS[language]}`);
 
-		for (const [text, command] of named) {
-			expect(text, text).toContain(quoteCommand(language, command));
+const CONTOSO = 'Contoso';
+const FABRIKAM = 'Fabrikam';
+const NORTHWIND = 'Northwind Traders';
+const ADATUM = 'Adatum';
+const FIRST_URL = 'https://bridge.example/signin/aaaa1111';
+const SECOND_URL = 'https://bridge.example/signin/bbbb2222';
+const ROOM_URL = 'https://chat.example/#/room/!abcdef:example.org';
+const EMAIL = 'ada@example.org';
+const URLS_OF_ONE = [{ tenant: CONTOSO, url: FIRST_URL }];
+const URLS_OF_TWO = [...URLS_OF_ONE, { tenant: FABRIKAM, url: SECOND_URL }];
+const SHOWN_OF_ONE = [CONTOSO, FIRST_URL];
+const SHOWN_OF_TWO = [...SHOWN_OF_ONE, FABRIKAM, SECOND_URL];
+
+// The links the allowlist ended, as the bridge sorts them: the tenants it still names, and how many
+// it no longer declares, which the text counts together.
+function endedLinks(
+	...tenants: readonly (string | null)[]
+): Sample<Extract<Notice, { kind: 'linksEndedByAllowlist' }>> {
+	const removed = tenants.filter((tenant) => tenant === null).length;
+	return sample({ kind: 'linksEndedByAllowlist', tenants: [...tenants] }, (language) => [
+		...tenants.filter((tenant) => tenant !== null),
+		...(removed > 1 ? [FORMATS[language].count(removed)] : [])
+	]);
+}
+
+// A count of images that a text shows, but for one, which a text may write as an image.
+function imagesNotShown(count: number): Sample<Extract<Notice, { kind: 'imagesNotShown' }>> {
+	return sample({ kind: 'imagesNotShown', count }, (language) =>
+		count > 1 ? [FORMATS[language].count(count)] : []
+	);
+}
+
+const FILE_NAMES = ['rapport.pdf', 'Plan d’été.pptx', 'budget.xlsx'];
+
+const SAMPLES: Samples = {
+	help: [sample({ kind: 'help' }, () => COMMAND_NAMES.map((command) => `• ${command}`))],
+	unencryptedDirectChat: [
+		sample({ kind: 'unencryptedDirectChat' }, (language) => named(language, 'help'))
+	],
+	unknownCommand: [sample({ kind: 'unknownCommand' }, (language) => named(language, 'help'))],
+	notOnAllowlist: [sample({ kind: 'notOnAllowlist' })],
+	signInUrls: [
+		sample({ kind: 'signInUrls', urls: URLS_OF_ONE }, () => SHOWN_OF_ONE),
+		sample({ kind: 'signInUrls', urls: URLS_OF_TWO }, () => SHOWN_OF_TWO)
+	],
+	firstSignInUrls: [
+		sample({ kind: 'firstSignInUrls', urls: URLS_OF_ONE }, (language) => [
+			...SHOWN_OF_ONE,
+			...named(language, 'unlink', 'help')
+		]),
+		sample({ kind: 'firstSignInUrls', urls: URLS_OF_TWO }, (language) => [
+			...SHOWN_OF_TWO,
+			...named(language, 'unlink', 'help')
+		])
+	],
+	addedSignInUrls: [
+		sample({ kind: 'addedSignInUrls', urls: URLS_OF_ONE }, () => SHOWN_OF_ONE),
+		sample({ kind: 'addedSignInUrls', urls: URLS_OF_TWO }, () => SHOWN_OF_TWO)
+	],
+	allLinked: [sample({ kind: 'allLinked' }, (language) => named(language, 'status'))],
+	linkStatus: [
+		sample(
+			{
+				kind: 'linkStatus',
+				tenants: [{ tenant: CONTOSO, linkKind: 'licensed', broken: false, receivesEvents: true }]
+			},
+			() => [CONTOSO]
+		),
+		sample(
+			{
+				kind: 'linkStatus',
+				tenants: [
+					{ tenant: CONTOSO, linkKind: null, broken: false, receivesEvents: true },
+					{ tenant: FABRIKAM, linkKind: 'guest', broken: false, receivesEvents: false },
+					{ tenant: NORTHWIND, linkKind: 'licensed', broken: true, receivesEvents: true },
+					{ tenant: ADATUM, linkKind: 'guest', broken: true, receivesEvents: false }
+				]
+			},
+			(language) => [CONTOSO, FABRIKAM, NORTHWIND, ADATUM, ...named(language, 'link')]
+		)
+	],
+	unlinked: [
+		sample({ kind: 'unlinked', tenants: [CONTOSO] }, () => [CONTOSO]),
+		sample({ kind: 'unlinked', tenants: [CONTOSO, FABRIKAM, NORTHWIND] }, () => [
+			CONTOSO,
+			FABRIKAM,
+			NORTHWIND
+		])
+	],
+	linksEndedByAllowlist: [
+		endedLinks(CONTOSO),
+		endedLinks(CONTOSO, FABRIKAM),
+		endedLinks(null),
+		endedLinks(CONTOSO, null),
+		endedLinks(null, null, null),
+		endedLinks(NORTHWIND, CONTOSO, null, null, null)
+	],
+	bridgeRemoved: [sample({ kind: 'bridgeRemoved' })],
+	portalRoomUnbridged: [sample({ kind: 'portalRoomUnbridged' })],
+	noLink: [
+		sample({ kind: 'noLink', tenant: null }),
+		sample({ kind: 'noLink', tenant: CONTOSO }, () => [CONTOSO])
+	],
+	unknownTenant: [
+		sample({ kind: 'unknownTenant', tenants: [CONTOSO, FABRIKAM] }, () => [CONTOSO, FABRIKAM])
+	],
+	linked: [
+		sample({ kind: 'linked', tenant: CONTOSO, linkKind: 'guest', email: EMAIL }, () => [
+			CONTOSO,
+			EMAIL
+		]),
+		sample({ kind: 'linked', tenant: FABRIKAM, linkKind: 'licensed', email: EMAIL }, () => [
+			FABRIKAM,
+			EMAIL
+		])
+	],
+	cannotReceiveEvents: [sample({ kind: 'cannotReceiveEvents', tenant: CONTOSO }, () => [CONTOSO])],
+	linkBroken: [
+		sample(
+			{ kind: 'linkBroken', tenant: CONTOSO, url: FIRST_URL, reason: 'SIGN_IN_REQUIRED' },
+			() => [CONTOSO, FIRST_URL]
+		),
+		sample(
+			{ kind: 'linkBroken', tenant: FABRIKAM, url: SECOND_URL, reason: 'QUOTA_REACHED' },
+			() => [FABRIKAM, SECOND_URL]
+		)
+	],
+	chatUsage: [sample({ kind: 'chatUsage' }, (language) => [chatCommand(language)])],
+	groupChatNotYet: [sample({ kind: 'groupChatNotYet' })],
+	chatOpened: [sample({ kind: 'chatOpened', email: EMAIL }, () => [EMAIL])],
+	chatUnsupported: [sample({ kind: 'chatUnsupported', email: EMAIL }, () => [EMAIL])],
+	chatFailed: [sample({ kind: 'chatFailed', email: EMAIL }, () => [EMAIL])],
+	chatLinkBroken: [
+		sample({ kind: 'chatLinkBroken', email: EMAIL, tenant: CONTOSO }, (language) => [
+			EMAIL,
+			CONTOSO,
+			...named(language, 'link')
+		])
+	],
+	chatEncrypted: [sample({ kind: 'chatEncrypted', email: EMAIL }, () => [EMAIL])],
+	sendFailed: [sample({ kind: 'sendFailed' })],
+	sendUnsupported: [sample({ kind: 'sendUnsupported' })],
+	sendUnknown: [sample({ kind: 'sendUnknown' })],
+	sendLinkBroken: [sample({ kind: 'sendLinkBroken' }, (language) => named(language, 'link'))],
+	imageTooLarge: [sample({ kind: 'imageTooLarge', maxMegabytes: 3 }, () => ['3'])],
+	fileNotSent: [sample({ kind: 'fileNotSent' })],
+	imagesNotShown: [1, 2, 5, 21, 1_234].map(imagesNotShown),
+	filesNotShown: [1, 2, 3].map((count) => {
+		const names = FILE_NAMES.slice(0, count);
+		return sample({ kind: 'filesNotShown', names }, () => names);
+	}),
+	attachmentsNotShown: [sample({ kind: 'attachmentsNotShown' })],
+	reactionNotSent: [sample({ kind: 'reactionNotSent' })],
+	reactionNotTakenBack: [sample({ kind: 'reactionNotTakenBack' })],
+	editNotSent: [sample({ kind: 'editNotSent' })],
+	deletionNotSent: [sample({ kind: 'deletionNotSent' })],
+	messageNotSent: [sample({ kind: 'messageNotSent' })],
+	editNotShown: [sample({ kind: 'editNotShown' })],
+	openingNotice: [sample({ kind: 'openingNotice' })],
+	inviteRevoked: [sample({ kind: 'inviteRevoked' })],
+	roomEncrypted: [sample({ kind: 'roomEncrypted' })],
+	ghostInviteDeclined: [
+		sample({ kind: 'ghostInviteDeclined' }, (language) => [chatCommand(language)])
+	],
+	guestAccountRoom: [
+		sample({ kind: 'guestAccountRoom', tenant: CONTOSO, url: ROOM_URL }, () => [CONTOSO, ROOM_URL])
+	]
+};
+
+// What a text that was not filled in leaves behind: a template's hole, a printf's, a value the code
+// had none for.
+const LEFTOVERS = /\$\{|\{\w*\}|%[sd]|\bundefined\b|\bNaN\b|\[object |\bnull\b/u;
+
+function escapeRegExp(text: string): string {
+	return text.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
+}
+
+const SAMPLED_NOTICES = Object.values(SAMPLES).flat();
+
+describe('every notice of the bridge bot, written in each of the seven languages', () => {
+	it.each(LANGUAGES)(
+		'shows the values of each notice and names its commands as they are typed, in %s',
+		(language) => {
+			for (const { notice, shows } of SAMPLED_NOTICES) {
+				const where = `${notice.kind} ${JSON.stringify(notice)}`;
+				const written = renderNotice(notice, language);
+				const text = read(written);
+
+				expect(text, where).not.toBe('');
+				expect(text, where).not.toMatch(LEFTOVERS);
+				for (const value of shows(language)) {
+					expect(text, `${where} shows ${value}`).toContain(read(value));
+					// An address a person opens ends its line, with no punctuation that a click would take.
+					if (value.startsWith('https://')) {
+						expect(written, `${where} ends ${value}`).toMatch(
+							new RegExp(`${escapeRegExp(value)}(\\n|$)`, 'u')
+						);
+					}
+				}
+			}
 		}
+	);
+
+	it('writes each notice differently in each language, so that no catalogue is a copy of another', () => {
+		for (const { notice } of SAMPLED_NOTICES) {
+			const texts = LANGUAGES.map((language) => renderNotice(notice, language));
+
+			expect(new Set(texts).size, `${notice.kind} ${JSON.stringify(notice)}`).toBe(
+				LANGUAGES.length
+			);
+		}
+	});
+
+	it('writes the noun of a count in Russian by the plural form that the count picks', () => {
+		const written = [1, 2, 5, 11, 21, 22, 1_234].map(
+			(count) => read(renderNotice({ kind: 'imagesNotShown', count }, 'ru')).split(',')[0]
+		);
+
+		expect(written).toEqual([
+			'Изображение',
+			'2 изображения',
+			'5 изображений',
+			'11 изображений',
+			'21 изображение',
+			'22 изображения',
+			'1 234 изображения'
+		]);
+	});
+});
+
+// What the bridge bot writes in Twake Chat that is no notice: the topic of a portal room, and the
+// line that follows a file's name in the Teams message that gives the file.
+describe('the other texts of the bridge bot, written in each of the seven languages', () => {
+	const EXPIRES_AT = new Date(Date.UTC(2026, 11, 19, 12));
+
+	it.each(LANGUAGES)('write the topic of a portal room and the file details in %s', (language) => {
+		const { bot, fileUrl } = CATALOGUES[language];
+		const formats = FORMATS[language];
+		const sized = read(fileUrl.fileDetails(12_345, EXPIRES_AT, formats));
+		const unsized = read(fileUrl.fileDetails(null, EXPIRES_AT, formats));
+		const size = read(formats.size(12_345));
+		const day = read(formats.day(EXPIRES_AT));
+
+		expect(bot.portalRoomTopic).not.toMatch(LEFTOVERS);
+		expect(sized).not.toMatch(LEFTOVERS);
+		expect(sized).toContain(size);
+		expect(sized).toContain(day);
+		expect(unsized).not.toMatch(LEFTOVERS);
+		expect(unsized).not.toContain(size);
+		expect(unsized).toContain(day);
+	});
+
+	it('write them differently in each language', () => {
+		const topics = LANGUAGES.map((language) => CATALOGUES[language].bot.portalRoomTopic);
+		const details = LANGUAGES.map((language) =>
+			CATALOGUES[language].fileUrl.fileDetails(12_345, EXPIRES_AT, FORMATS[language])
+		);
+
+		expect(new Set(topics).size).toBe(LANGUAGES.length);
+		expect(new Set(details).size).toBe(LANGUAGES.length);
 	});
 });
