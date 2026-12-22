@@ -1,9 +1,11 @@
 import {
 	createBridge,
+	resumeCreation,
 	type BridgeRunnerDeps,
 	type ChangeListener,
 	type CreationRequest,
-	type CreationResult
+	type CreationResult,
+	type CreationStepsResult
 } from '../bridges/creation.js';
 import { askConnection, type AskResult } from '../connections/ask.js';
 import { isConnectionId, revokeConnection, type RevocationResult } from '../connections/pending.js';
@@ -188,6 +190,23 @@ export async function startDeletionAs(
 	return marked;
 }
 
+// Goes on with a creation that a stop of the platform interrupted, in the bridge's turn, from the
+// request the bridge holds, and records it as the creation of the author who asked. A creation that
+// ended or stopped at a step before its turn came is left as it is, and recorded no more.
+export function resumeCreationAs(
+	deps: BridgeRunnerDeps,
+	author: TraceAuthor,
+	bridgeId: string
+): Promise<CreationStepsResult | { readonly kind: 'nothing left' }> {
+	return runTraced(deps, author, {
+		action: CREATION,
+		run: () => resumeCreation(deps, bridgeId),
+		describe: (result) => (result.kind === 'nothing left' ? null : describeCreation(result)),
+		describeCrash: async () =>
+			describeUntouched(CREATION, bridgeId, await findOrganizationId(deps, bridgeId), 'failed')
+	});
+}
+
 async function describeDeletionCrash(deps: TraceDeps, bridgeId: string): Promise<NewTraceRecord> {
 	return describeUntouched(DELETION, bridgeId, await findOrganizationId(deps, bridgeId), 'failed');
 }
@@ -195,8 +214,9 @@ async function describeDeletionCrash(deps: TraceDeps, bridgeId: string): Promise
 interface TracedChange<Result extends { readonly kind: string }> {
 	readonly action: TraceAction;
 	readonly run: () => Promise<Result>;
-	// What the record says of what the change answered, or of a failure nobody expected.
-	readonly describe: (result: Result) => Promise<NewTraceRecord> | NewTraceRecord;
+	// What the record says of what the change answered, or of a failure nobody expected. A change
+	// that found nothing to do, as a creation that ended before its turn came, has none.
+	readonly describe: (result: Result) => Promise<NewTraceRecord | null> | NewTraceRecord | null;
 	readonly describeCrash: () => Promise<NewTraceRecord> | NewTraceRecord;
 }
 

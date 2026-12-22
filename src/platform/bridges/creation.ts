@@ -14,7 +14,12 @@ import { WAITING_FOR_HOME_TENANT } from '../schema.js';
 import type { TraceAuthor } from '../trace/store.js';
 import { ensureBridgeDatabase } from './databases.js';
 import type { BridgeLocks } from './locks.js';
-import type { BridgeProcess, BridgeProcesses, Readiness } from './processes.js';
+import {
+	PlatformStoppingError,
+	type BridgeProcess,
+	type BridgeProcesses,
+	type Readiness
+} from './processes.js';
 import { renderBridgeRegistrations } from './registrations.js';
 import {
 	makeBridgeSecrets,
@@ -132,6 +137,23 @@ export async function createBridge(
 }
 
 export type CreationStepsResult = Exclude<CreationResult, { readonly kind: 'exists' }>;
+
+// Goes on with the steps of a creation that a stop of the platform interrupted, in the bridge's turn,
+// from the request the bridge holds: its row is `creating` with no failed step, which a reader takes
+// for steps that go on. The bridge may be registered, whatever its request says, so that the steps
+// take its registrations away when it waits for its home tenant. It finds nothing left when the
+// bridge is no longer `creating` with no failed step once its turn comes: its steps ended or stopped
+// meanwhile, run by a creation asked again.
+export async function resumeCreation(
+	deps: BridgeRunnerDeps,
+	bridgeId: string
+): Promise<CreationStepsResult | { readonly kind: 'nothing left' }> {
+	return deps.locks.run(bridgeId, async () => {
+		const found = await findBridge(deps.database, bridgeId);
+		if (found?.state !== 'creating' || found.failedStep !== null) return { kind: 'nothing left' };
+		return runCreationSteps(deps, found);
+	});
+}
 
 // Runs the steps a bridge's tenants ask: with a home tenant, the database, the registrations and
 // the start, which leave the bridge `running`; without, the database and, while the bridge may be
@@ -254,7 +276,8 @@ export function describeFailure(error: unknown): string {
 		error instanceof ForcedUpdateError ||
 		error instanceof OrganizationRegistrationError ||
 		error instanceof BridgeNotReadyError ||
-		error instanceof BridgeNoticesPendingError
+		error instanceof BridgeNoticesPendingError ||
+		error instanceof PlatformStoppingError
 	) {
 		return error.message;
 	}

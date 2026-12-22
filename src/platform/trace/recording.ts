@@ -28,16 +28,18 @@ export async function recordChange(
 	await recordDescribedChange(deps, author, record.action, () => record);
 }
 
-// The same, for a change whose record takes a read of its own to describe.
+// The same, for a change whose record takes a read of its own to describe, and which may turn out to
+// be none: a description that is null records nothing.
 export async function recordDescribedChange(
 	deps: TraceDeps,
 	author: TraceAuthor,
 	action: TraceAction,
-	describe: () => Promise<NewTraceRecord> | NewTraceRecord
+	describe: () => Promise<NewTraceRecord | null> | NewTraceRecord | null
 ): Promise<void> {
 	let record: NewTraceRecord | null = null;
 	try {
 		record = await describe();
+		if (record === null) return;
 		await saveTraceRecord(deps.database, author, record);
 	} catch (error: unknown) {
 		reportError(deps.logger, error, makeLostRecordIds(action, record), 'change not recorded');

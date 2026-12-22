@@ -21,11 +21,13 @@ import {
 } from './harness/samples.js';
 import { waitUntil } from './harness/wait.js';
 
-// What the Twake dashboard deletes of the platform: a deletion is answered once the bridge is marked
-// `deleting`, even while another change holds the bridge's turn, goes on after the answer, tells where
-// and why it stopped, goes on when it is asked again, runs once, and is recorded once, in the name of
-// the person who asked. The bridges run against a fake homeserver and a fake control plane. The suite
-// runs in order: a test that needs the platform as the one before left it says so.
+// What the Twake dashboard deletes of the platform, and what the platform does with the creations
+// and the deletions that go on: a deletion is answered once the bridge is marked `deleting`, even
+// while another change holds the bridge's turn, goes on after the answer, tells where and why it
+// stopped, goes on when it is asked again, runs once, and is recorded once, in the name of the person
+// who asked, which a platform that starts again after a stop does for the work it finds going on. The
+// bridges run against a fake homeserver and a fake control plane. The suite runs in order: a test that
+// needs the platform as the one before left it says so.
 const DASHBOARD_TOKEN = makeToken();
 // The control plane holds an update for the minutes that it deploys and checks an organization's
 // releases, where a call of an application gives up after seconds.
@@ -43,6 +45,16 @@ const STARK = {
 	id: 'b83d5e07-92c1-4f6a-8a3e-5d7c1e9f0a42',
 	name: 'Stark Partners',
 	emailDomains: ['stark.example.com']
+};
+const GLOBEX_HOME = {
+	id: randomUUID(),
+	name: 'Globex Corporation',
+	emailDomains: ['globex.example.com']
+};
+const INITECH_HOME = {
+	id: randomUUID(),
+	name: 'Initech',
+	emailDomains: ['initech.example.com']
 };
 const VANDELAY_HOME = {
 	id: randomUUID(),
@@ -62,8 +74,17 @@ const SAMPLE_HOMESERVER = 'http://chat-org-acme-twake-synapse.saas-a.svc:8008';
 // A platform admin as the Twake dashboard names them, whom no directory lists.
 const PAULA = 'paula@umbrella.example.com';
 const REFUSED_UPDATE = 'The control plane answered 503 to the forced update';
+const RESUMED_WORK = 'bridge work goes on after a stop of the platform';
 
-const ORGANIZATIONS = ['acme', 'hooli', 'umbrella', 'vandelay', 'wayne'] as const;
+const ORGANIZATIONS = [
+	'acme',
+	'globex',
+	'hooli',
+	'initech',
+	'umbrella',
+	'vandelay',
+	'wayne'
+] as const;
 type OrganizationName = (typeof ORGANIZATIONS)[number];
 
 // A bridge as the Twake dashboard reads it.
@@ -439,6 +460,88 @@ describe('what the Twake dashboard deletes of the platform', () => {
 			const umbrella = await readTrace('umbrella');
 			expect(umbrella.map(summarize)).toEqual([byPaula('bridge.delete', 'not found')]);
 			expect(umbrella.map(({ targets }) => targets)).toEqual([[]]);
+		},
+		START_TIMEOUT_MS
+	);
+
+	it(
+		'goes on by itself with a deletion that a stop of the platform interrupted, and records it once, in the name of the person who asked',
+		async () => {
+			await createBridge('globex', 201, { home: GLOBEX_HOME, partners: [] });
+			const held = workplace.holdNextUpdate();
+			try {
+				const asked = await callDashboard('DELETE', '/organizations/globex/bridge');
+				expect(asked.status).toBe(202);
+				await held.taken;
+				await platform.restart();
+			} finally {
+				held.release();
+			}
+
+			await waitUntilDeleted('globex');
+			expect(platform.findLogLines(RESUMED_WORK)).toMatchObject([
+				{ bridge: getBridgeId('globex'), organization: 'globex', work: 'deletion' }
+			]);
+			expect(await platform.databaseExists(`teamsconnect_${getBridgeId('globex')}`)).toBe(false);
+			expect((await readTrace('globex')).map(summarize)).toEqual([
+				byCommandLine('bridge.create', 'done'),
+				byPaula('bridge.delete', 'done')
+			]);
+		},
+		START_TIMEOUT_MS
+	);
+
+	it(
+		'goes on by itself with a creation that a stop of the platform interrupted, and records it once, in the name of the person who asked',
+		async () => {
+			workplace.refuseNextUpdate();
+			await createBridge('initech', 502, { home: INITECH_HOME, partners: [] });
+			const held = workplace.holdNextUpdate();
+			try {
+				const resumed = await callDashboard(
+					'POST',
+					'/organizations/initech/bridge',
+					makeCreationValues('initech')
+				);
+				expect(resumed.status).toBe(202);
+				await held.taken;
+				await platform.restart();
+			} finally {
+				held.release();
+			}
+
+			await waitUntil(
+				async () => (await readBridge('initech'))?.state === 'running',
+				'the creation to go on to its end',
+				{ timeoutMs: START_TIMEOUT_MS }
+			);
+			const id = getBridgeId('initech');
+			expect(await readBridge('initech')).toMatchObject({ failedStep: null, failedReason: null });
+			expect(platform.findLogLines(RESUMED_WORK)).toContainEqual(
+				expect.objectContaining({ bridge: id, organization: 'initech', work: 'creation' })
+			);
+			// The platform that was interrupted never reached the start: the one that goes on made it.
+			expect(platform.findBridgeStarts(id)).toHaveLength(1);
+			expect((await readTrace('initech')).map(summarize)).toEqual([
+				byCommandLine('bridge.create', 'failed', AT_REGISTRATIONS),
+				byPaula('bridge.create', 'done')
+			]);
+		},
+		START_TIMEOUT_MS
+	);
+
+	it(
+		'goes on with a deletion that a platform which kept nobody who asked left going on, and records nothing',
+		async () => {
+			const bridge = await createBridge('umbrella', 201);
+			const records = (await readTrace('umbrella')).length;
+			await setBridgeState(platform.databaseUrl, bridge, 'deleting');
+
+			await platform.restart();
+
+			await waitUntilDeleted('umbrella');
+			expect(await platform.databaseExists(`teamsconnect_${bridge}`)).toBe(false);
+			expect(await readTrace('umbrella')).toHaveLength(records);
 		},
 		START_TIMEOUT_MS
 	);
