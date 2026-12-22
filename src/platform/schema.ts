@@ -14,6 +14,8 @@ import {
 	uuid
 } from 'drizzle-orm/pg-core';
 
+import { DEFAULT_LANGUAGE, LANGUAGES } from '../i18n/languages.js';
+
 // The platform's tables live in a Postgres schema of their own, as the notification service's do.
 export const platform = pgSchema('platform');
 
@@ -90,6 +92,9 @@ export const bridges = platform.table(
 		serverName: text('server_name').notNull(),
 		homeserverUrl: text('homeserver_url').notNull(),
 		twakeChatUrl: text('twake_chat_url').notNull(),
+		// The bridge's language (#352), which its start gives it as its setting. French until a platform
+		// admin chooses another.
+		language: text('language', { enum: LANGUAGES }).notNull().default(DEFAULT_LANGUAGE),
 		tenants: jsonb('tenants').notNull(),
 		allowlist: jsonb('allowlist').notNull(),
 		secrets: text('secrets').notNull(),

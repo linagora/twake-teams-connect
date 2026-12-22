@@ -17,6 +17,7 @@ export const TRACE_ACTIONS = [
 	'bridge.delete',
 	'tenants.set',
 	'allowlist.set',
+	'language.set',
 	'connection.ask',
 	'connection.revoke',
 	'connection.use'

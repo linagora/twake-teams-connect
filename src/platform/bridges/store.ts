@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { and, asc, eq, inArray, isNotNull, ne, notInArray, or } from 'drizzle-orm';
 
+import type { Language } from '../../i18n/languages.js';
 import type { Sealed } from '../../infra/crypto.js';
 import type { DatabaseHandle } from '../../infra/db.js';
 import { bridges, WAITING_FOR_HOME_TENANT, type BridgeState } from '../schema.js';
@@ -56,12 +57,14 @@ export function readAskedBy(row: BridgeRow): TraceAuthor | null {
 }
 
 // What a platform admin asks of a bridge: the organization's Twake Chat, and its tenants in the
-// bridge's format.
+// bridge's format. A request that names no language leaves the bridge's as it is: French for a new
+// bridge, and the one a creation asked again for a bridge still `creating` already holds.
 export interface BridgeRequest {
 	readonly organizationId: string;
 	readonly serverName: string;
 	readonly homeserverUrl: string;
 	readonly twakeChatUrl: string;
+	readonly language?: Language;
 	readonly tenants: unknown;
 }
 
@@ -286,6 +289,21 @@ export async function saveBridgeWaiting(
 			...NO_FAILURE,
 			updatedAt: new Date()
 		})
+		.where(and(eq(bridges.id, id), inArray(bridges.state, ['running', WAITING_FOR_HOME_TENANT])))
+		.returning();
+	return saved ?? null;
+}
+
+// Saves the language of a bridge that runs, or waits for its home tenant, or nothing when it is
+// neither any longer.
+export async function saveLanguage(
+	database: DatabaseHandle,
+	id: string,
+	language: Language
+): Promise<BridgeRow | null> {
+	const [saved] = await database.db
+		.update(bridges)
+		.set({ language, updatedAt: new Date() })
 		.where(and(eq(bridges.id, id), inArray(bridges.state, ['running', WAITING_FOR_HOME_TENANT])))
 		.returning();
 	return saved ?? null;

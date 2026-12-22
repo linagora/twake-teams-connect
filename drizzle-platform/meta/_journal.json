@@ -71,6 +71,13 @@
       "when": 1797899082617,
       "tag": "0009_bridge_failed_reason_and_asker",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1797909061933,
+      "tag": "0010_bridge_language",
+      "breakpoints": true
     }
   ]
 }

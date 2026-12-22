@@ -1,10 +1,12 @@
 import { z } from 'zod';
 
 import { allowlistSchema, normalizeName, tenantsSchema, type Tenant } from '../../config.js';
+import type { Language } from '../../i18n/languages.js';
 import type { TraceTarget, TraceTargetChange, TraceTargetKind } from '../schema.js';
 
 // The settings of a bridge that a change can change, as its row holds them.
 export interface BridgeSettings {
+	readonly language: Language;
 	readonly tenants: unknown;
 	readonly allowlist: unknown;
 }
@@ -130,17 +132,16 @@ function computeSettingsTargets(
 }
 
 // What a change of a bridge's settings touched: the bridge, `changed` unless nothing was, and what
-// the settings changed in.
+// the settings changed in. The bridge's language is no target of its own: a change of it changes
+// the bridge.
 export function computeChangeTargets(
 	bridgeId: string,
 	before: BridgeSettings,
 	after: BridgeSettings
 ): TraceTarget[] {
 	const touched = computeSettingsTargets(before, after);
-	return [
-		{ kind: 'bridge', id: bridgeId, change: touched.length === 0 ? null : 'changed' },
-		...touched
-	];
+	const isChanged = touched.length > 0 || before.language !== after.language;
+	return [{ kind: 'bridge', id: bridgeId, change: isChanged ? 'changed' : null }, ...touched];
 }
 
 // What a creation touched: the bridge, and the settings it starts with.

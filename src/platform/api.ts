@@ -2,6 +2,7 @@ import type { FastifyError, FastifyInstance, FastifyReply } from 'fastify';
 import { z } from 'zod';
 
 import { httpUrl, tenantsSchema } from '../config.js';
+import { LANGUAGES } from '../i18n/languages.js';
 import { isSameSecret } from '../infra/crypto.js';
 import { reportError } from '../infra/errors.js';
 import { fetchAllowlistLinks } from './bridges/allowlist-links.js';
@@ -9,7 +10,11 @@ import type { BridgeRunnerDeps } from './bridges/creation.js';
 import { fetchCopiedLinkPeriods } from './bridges/link-periods.js';
 import { findBridge, listBridges, type BridgeRow } from './bridges/store.js';
 import { summarizeBridge, type BridgeSummary } from './bridges/summary.js';
-import { toChangeIssue, type TenantsOrAllowlist } from './bridges/tenants-and-allowlist.js';
+import {
+	toChangeIssue,
+	type ChangeResult,
+	type TenantsOrAllowlist
+} from './bridges/tenants-and-allowlist.js';
 import { organizationId, serverName } from './config.js';
 import { fetchPendingConnections } from './connections/pending.js';
 import type { ConnectionRow, RevokedConnectionRow } from './connections/store.js';
@@ -23,6 +28,7 @@ import {
 } from './statements.js';
 import {
 	askConnectionAs,
+	changeLanguageAs,
 	changeTenantsOrAllowlistAs,
 	createBridgeAs,
 	deleteBridgeAs,
@@ -47,6 +53,7 @@ const bridgeRequestSchema = z.strictObject({
 	serverName,
 	homeserverUrl: httpUrl,
 	twakeChatUrl: httpUrl,
+	language: z.enum(LANGUAGES).optional(),
 	tenants: tenantsSchema.optional()
 });
 
@@ -106,13 +113,8 @@ export function registerAdminApi(app: FastifyInstance, deps: BridgeRunnerDeps): 
 		bridge: BridgeRow
 	): Promise<FastifyReply> =>
 		reply.code(502).send({ error: 'failed', step, reason, bridge: await toBridgeView(bridge) });
-	// A change of a bridge's tenants or allowlist answers once its process runs with them.
-	const changeOf = async (
-		reply: FastifyReply,
-		bridgeId: string,
-		change: TenantsOrAllowlist
-	): Promise<FastifyReply> => {
-		const result = await changeTenantsOrAllowlistAs(deps, COMMAND_LINE, bridgeId, change);
+	// A change of a bridge's settings answers once its process runs with them.
+	const answerChange = async (reply: FastifyReply, result: ChangeResult): Promise<FastifyReply> => {
 		switch (result.kind) {
 			case 'changed':
 				return reply.send(await toBridgeView(result.bridge));
@@ -128,6 +130,12 @@ export function registerAdminApi(app: FastifyInstance, deps: BridgeRunnerDeps): 
 				return sendFailure(reply, result.step, result.reason, result.bridge);
 		}
 	};
+	const changeOf = async (
+		reply: FastifyReply,
+		bridgeId: string,
+		change: TenantsOrAllowlist
+	): Promise<FastifyReply> =>
+		answerChange(reply, await changeTenantsOrAllowlistAs(deps, COMMAND_LINE, bridgeId, change));
 	// A scope of its own keeps its token check and its error handler off the probes and the
 	// bridges' paths.
 	void app.register(
@@ -187,6 +195,13 @@ export function registerAdminApi(app: FastifyInstance, deps: BridgeRunnerDeps): 
 			);
 			api.put<{ Params: { id: string } }>('/bridges/:id/allowlist', (request, reply) =>
 				changeOf(reply, request.params.id, { kind: 'allowlist', allowlist: request.body })
+			);
+			// The bridge's language, which the bridge reads as it starts.
+			api.put<{ Params: { id: string } }>('/bridges/:id/language', async (request, reply) =>
+				answerChange(
+					reply,
+					await changeLanguageAs(deps, COMMAND_LINE, request.params.id, request.body)
+				)
 			);
 			// The URL a tenant admin opens to connect their tenant to the bridge, which is only here.
 			api.post<{ Params: { id: string } }>('/bridges/:id/connections', async (request, reply) => {

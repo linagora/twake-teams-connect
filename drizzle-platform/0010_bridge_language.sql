@@ -1,0 +1,1 @@
+ALTER TABLE "platform"."bridges" ADD COLUMN "language" text DEFAULT 'fr' NOT NULL;

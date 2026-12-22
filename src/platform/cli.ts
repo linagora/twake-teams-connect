@@ -17,9 +17,13 @@ const USAGE = [
 	'                               --homeserver-url <url> --twake-chat-url <url>',
 	'                               [--tenants <file of the tenants, as the bridge reads TENANTS>]',
 	'                               (without tenants, the bridge waits for its home tenant)',
+	"                               [--language <the bridge's language: de, en, es, fr, it, ru or vi>]",
+	'                               (French when none is given)',
 	'       platform bridges set-tenants <bridge id> --tenants <file, as the bridge reads TENANTS>',
 	'                               (without a home tenant, the bridge ends its links and waits)',
 	'       platform bridges set-allowlist <bridge id> --allowlist <file, as the bridge reads ALLOWLIST>',
+	'       platform bridges set-language <bridge id>',
+	"                               --language <the bridge bot's: de, en, es, fr, it, ru or vi>",
 	'       platform bridges connection-url <bridge id> --role <home|partner>',
 	'       platform bridges connection-urls <bridge id>',
 	'       platform bridges revoke-connection-url <bridge id> <connection id>',
@@ -88,7 +92,8 @@ async function readRequest(args: readonly string[]): Promise<ApiRequest> {
 			'server-name',
 			'homeserver-url',
 			'twake-chat-url',
-			'tenants'
+			'tenants',
+			'language'
 		]);
 		const tenants = values.get('tenants');
 		return {
@@ -99,6 +104,7 @@ async function readRequest(args: readonly string[]): Promise<ApiRequest> {
 				serverName: values.get('server-name'),
 				homeserverUrl: values.get('homeserver-url'),
 				twakeChatUrl: values.get('twake-chat-url'),
+				language: values.get('language'),
 				tenants: tenants === undefined ? undefined : await readJsonFile(tenants)
 			}
 		};
@@ -139,6 +145,11 @@ async function readRequest(args: readonly string[]): Promise<ApiRequest> {
 	if (command === 'allowlist') {
 		if (options.length > 0) throw new CommandLineError('');
 		return { method: 'GET', path: `${bridgePath}/allowlist` };
+	}
+	if (command === 'set-language') {
+		const language = readOptions(options, ['language']).get('language');
+		if (language === undefined) throw new CommandLineError('');
+		return { method: 'PUT', path: `${bridgePath}/language`, body: { language } };
 	}
 	const settingName = SETTING_COMMANDS.get(command ?? '');
 	if (settingName === undefined) throw new CommandLineError('');

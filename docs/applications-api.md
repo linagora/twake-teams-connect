@@ -348,7 +348,7 @@ The answers hold words, never a sentence of the platform's, so that each applica
 | An entry's `person.state` | `listed`, `not listed`, `unknown` |
 | A person's `status` | `active`, `disabled` |
 | A link's `state` | `made`, `broken` (with `brokenAt`), `not made` |
-| A trace record's `action` | `bridge.create`, `bridge.delete`, `tenants.set`, `allowlist.set`, `connection.ask`, `connection.revoke`, `connection.use` |
+| A trace record's `action` | `bridge.create`, `bridge.delete`, `tenants.set`, `allowlist.set`, `language.set`, `connection.ask`, `connection.revoke`, `connection.use` |
 | A trace record's `outcome` | `done`; a refusal of the change, `invalid`, `not found`, `not running`, `exists`, `home tenant exists` and, for a connection URL, `used`, `expired`, `revoked`; or `failed`, at a `step` |
 | A trace author's `application` | `command-line`, `console`, `twake-pro`, `dashboard`; null for a record written before the platform kept it |
 | A trace author's `role` | `platform-admin`, `organization-admin`; null for the command line and for a record written before the platform kept it |

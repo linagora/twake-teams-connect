@@ -1,3 +1,4 @@
+import type { Language } from '../../i18n/languages.js';
 import { fetchLinkCount } from './links.js';
 import type { BridgeProcesses } from './processes.js';
 import { computeBridgeState, type BridgeViewState } from './states.js';
@@ -10,6 +11,8 @@ export interface BridgeSummary {
 	readonly serverName: string;
 	readonly homeserverUrl: string;
 	readonly twakeChatUrl: string;
+	// The bridge's language, which its bridge bot and its portal rooms' topics follow.
+	readonly language: Language;
 	readonly state: BridgeViewState;
 	readonly failedStep: string | null;
 	readonly running: boolean;
@@ -31,6 +34,7 @@ export async function summarizeBridge(
 		serverName: bridge.serverName,
 		homeserverUrl: bridge.homeserverUrl,
 		twakeChatUrl: bridge.twakeChatUrl,
+		language: bridge.language,
 		state: computeBridgeState(bridge.state, status),
 		failedStep: bridge.failedStep,
 		running: status.running,
