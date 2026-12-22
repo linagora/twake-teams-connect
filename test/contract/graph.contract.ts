@@ -1,6 +1,5 @@
 import { execFile } from 'node:child_process';
 import { generateKeyPairSync, randomBytes, randomUUID } from 'node:crypto';
-import { createServer, type Server } from 'node:http';
 import { z } from 'zod';
 
 import {
@@ -20,6 +19,7 @@ import type {
 	TeamsAdapter,
 	TeamsUserType
 } from '../../src/product/port.js';
+import { startCallbackServer } from '../harness/sign-in-callback.js';
 import { makeReceiverUrls, startReceiver } from './receiver.js';
 import {
 	authorize,
@@ -79,17 +79,25 @@ describeTeamsAdapterContract('Graph', async () => {
 			? null
 			: await startReceiver(settings.CONTRACT_RECEIVER_PORT);
 	const callbacks = await startCallbackServer(settings.CONTRACT_CALLBACK_PORT);
+	// The app registration holds http://localhost/signin/callback: Entra ignores the port of a
+	// localhost redirect URI (Redirect URI best practices, 2026-12-05).
+	const redirectUri = `http://localhost:${settings.CONTRACT_CALLBACK_PORT}/signin/callback`;
 	const signInTarget: ContractSignIn = {
 		adapter,
-		// The app registration holds http://localhost/signin/callback: Entra ignores the port of a
-		// localhost redirect URI (Redirect URI best practices, 2026-12-05).
-		redirectUri: `http://localhost:${settings.CONTRACT_CALLBACK_PORT}/signin/callback`,
+		redirectUri,
 		signIn: async (url, email) => {
 			const state = new URL(url).searchParams.get('state');
 			if (state === null) throw new Error('The sign-in URL holds no state');
-			const redirect = callbacks.waitFor(state);
+			const redirect = callbacks.waitForReturn({
+				state,
+				path: '/signin/callback',
+				timeoutMs: SIGN_IN_TIMEOUT_MS
+			});
 			openSignInPage(settings.CONTRACT_BROWSER_COMMAND, url, email);
-			return redirect;
+			const back = await redirect;
+			if (back.kind !== 'returned') throw new Error('No sign-in came back in time');
+			// The redirect URI's address, with the query Microsoft's page gave the browser.
+			return new URL(`${redirectUri}?${back.params.toString()}`);
 		}
 	};
 	const writer = await signInWriter(signInTarget, {
@@ -358,48 +366,6 @@ function parseJson(text: string): unknown {
 	} catch {
 		return null;
 	}
-}
-
-interface CallbackServer {
-	// The redirect URI's address, with its query, once a sign-in with this state comes back.
-	waitFor(state: string): Promise<URL>;
-	close(): Promise<void>;
-}
-
-// Plays the bridge's sign-in callback for the run: the browser comes back to it from Microsoft.
-async function startCallbackServer(callbackPort: number): Promise<CallbackServer> {
-	const waiting = new Map<string, (url: URL) => void>();
-	const server: Server = createServer((request, response) => {
-		const url = new URL(request.url ?? '/', `http://localhost:${callbackPort}`);
-		const resolve = waiting.get(url.searchParams.get('state') ?? '');
-		if (url.pathname !== '/signin/callback' || resolve === undefined) {
-			response.writeHead(404).end();
-			return;
-		}
-		resolve(url);
-		response
-			.writeHead(200, { 'content-type': 'text/plain; charset=utf-8' })
-			.end('Sign-in received by the contract run: this tab can be closed.');
-	});
-	await new Promise<void>((resolve) => server.listen(callbackPort, '127.0.0.1', resolve));
-	return {
-		waitFor: (state) =>
-			new Promise<URL>((resolve, reject) => {
-				const timer = setTimeout(() => {
-					waiting.delete(state);
-					reject(new Error('No sign-in came back in time'));
-				}, SIGN_IN_TIMEOUT_MS);
-				waiting.set(state, (url) => {
-					clearTimeout(timer);
-					waiting.delete(state);
-					resolve(url);
-				});
-			}),
-		close: () =>
-			new Promise<void>((resolve, reject) => {
-				server.close((error) => (error === undefined ? resolve() : reject(error)));
-			})
-	};
 }
 
 // Opening a browser is best effort, so nothing to return: without one, the run prints the page's
