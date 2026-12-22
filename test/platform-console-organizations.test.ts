@@ -40,6 +40,7 @@ describe("the console's organizations", () => {
 		synapse = await startOrganizationSynapse();
 		workplace = await startFakeWorkplace(
 			new Map([
+				['org-central', { chartVersion: CHART_VERSION, domain: 'central.example.test' }],
 				['org-north', { chartVersion: CHART_VERSION, domain: 'north.example.test' }],
 				['org-west', { chartVersion: CHART_VERSION, domain: 'west.example.test', synapse }],
 				[
@@ -88,6 +89,17 @@ describe("the console's organizations", () => {
 		expect(answer.status).toBe(200);
 		expect(answer.body).toEqual({
 			organizations: [
+				{
+					id: 'org-central',
+					domain: 'central.example.test',
+					deployment: { status: 'succeeded', step: 'record-new-version', suspended: false },
+					bridge: null,
+					proposal: {
+						serverName: 'central.example.test',
+						homeserverUrl: `${homeserver.url}/central.example.test/org-central`,
+						twakeChatUrl: 'https://org-central.chat.example.test'
+					}
+				},
 				{
 					id: 'org-east',
 					domain: 'east.example.test',
@@ -183,6 +195,7 @@ describe("the console's organizations", () => {
 		expect(answer.status).toBe(200);
 		expect(answer.body).toEqual({
 			organizations: [
+				expect.objectContaining({ id: 'org-central', bridge: null }),
 				expect.objectContaining({ id: 'org-east', bridge: null }),
 				// Ordered by domain, which a bridge's server name stands in for.
 				{
@@ -387,6 +400,32 @@ describe("the console's organizations", () => {
 					}
 				).organizations.find(({ id }) => id === 'org-east')?.bridge?.id
 			).toBe(bridge.id);
+		});
+
+		it('creates the bridge in the language the platform admin chooses, which a creation asked again does not change', async () => {
+			const asked = { ...makeValues(homeserver.url), serverName: 'central.example.test' };
+
+			const created = await admin.call('POST', '/organizations/org-central/bridge', {
+				...asked,
+				language: 'de'
+			});
+			const again = await admin.call('POST', '/organizations/org-central/bridge', {
+				...asked,
+				language: 'vi'
+			});
+
+			expect(created.status).toBe(201);
+			const { bridge } = created.body as { bridge: { id: string } };
+			expect(again).toMatchObject({
+				status: 409,
+				body: { error: 'exists', bridge: { id: bridge.id } }
+			});
+			// The console's views do not tell the language: the admin API's do.
+			expect((await platform.callApi('GET', `/bridges/${bridge.id}`)).body).toMatchObject({
+				organizationId: 'org-central',
+				state: 'waiting for its home tenant',
+				language: 'de'
+			});
 		});
 
 		it('answers a creation of an organization that has its bridge already with the bridge, and records the attempt', async () => {

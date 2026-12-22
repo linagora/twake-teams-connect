@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { LANGUAGES } from '../../i18n/languages.js';
+import { bridgeLanguage } from '../config.js';
 import { WAITING_FOR_HOME_TENANT } from '../schema.js';
 import type { BridgeRunnerDeps } from './creation.js';
 import { findBridge, saveLanguage, type BridgeRow } from './store.js';
@@ -8,7 +8,7 @@ import { saveAndRestart, toChangeIssue, type ChangeResult } from './tenants-and-
 
 // What a platform admin asks: the bridge's language, one of the seven, and nothing else, so that a
 // mistyped key changes nothing.
-const languageRequestSchema = z.strictObject({ language: z.enum(LANGUAGES) });
+const languageRequestSchema = z.strictObject({ language: bridgeLanguage });
 
 // Sets a bridge's language, after the bridge's other work. A running bridge's process starts again
 // with it, since the bridge reads its settings as it starts; a bridge that waits for its home tenant

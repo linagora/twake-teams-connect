@@ -7,7 +7,7 @@ import { findOrganizationBridge, type BridgeRow } from '../bridges/store.js';
 import { summarizeBridge } from '../bridges/summary.js';
 import { toChangeIssue, type ChangeIssue } from '../bridges/tenants-and-allowlist.js';
 import { runUntilSaved, type EndLogWords } from '../bridges/until-saved.js';
-import { organizationId, serverName } from '../config.js';
+import { bridgeLanguage, organizationId, serverName } from '../config.js';
 import type { ControlPlaneApi } from '../organizations/control-plane.js';
 import { checkHomeserver } from '../organizations/homeserver.js';
 import { createBridgeAs, recordInvalidCreation, startDeletionAs } from '../trace/changes.js';
@@ -104,12 +104,14 @@ export interface ConsoleChangesDeps {
 const HOMESERVER_STEP = 'homeserver';
 const CONTROL_PLANE_STEP = 'control plane';
 
-// A creation takes the three values a platform admin corrects, and nothing else, so that a mistyped
-// `tenants` does not make a bridge that waits.
+// A creation takes the three values a platform admin corrects and, if they choose one, the bridge's
+// language, and nothing else, so that a mistyped `tenants` does not make a bridge that waits. What a
+// creation that names no language leaves is `BridgeRequest`'s to say (../bridges/store.ts).
 const creationValuesSchema = z.strictObject({
 	serverName,
 	homeserverUrl: httpUrl,
-	twakeChatUrl: httpUrl
+	twakeChatUrl: httpUrl,
+	language: bridgeLanguage.optional()
 });
 
 // What the Twake dashboard's creation says of how it ends after the answer, for the log.
