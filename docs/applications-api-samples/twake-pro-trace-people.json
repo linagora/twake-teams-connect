@@ -1,0 +1,13 @@
+{
+  "status": 200,
+  "body": {
+    "directory": "available",
+    "people": [
+      {
+        "address": "adam@acme.example.com",
+        "name": "Adam Admin"
+      }
+    ],
+    "linagora": true
+  }
+}
