@@ -665,6 +665,20 @@ describe('what Twake Pro and the Twake dashboard read of the platform', () => {
 		it('refuses a filter that is none of the words of its parameter', async () => {
 			await expectSample('refusal-invalid', await callDashboard('/trace?outcome=weird'));
 		});
+
+		it("tells an organization's admin their organization's trace, with the people of LINAGORA told as LINAGORA", async () => {
+			await expectSample(
+				'twake-pro-trace',
+				await callTwakePro(OWNERS.acme, '/organizations/acme/trace?limit=5')
+			);
+		});
+
+		it('lists the people who acted in the organization for Twake Pro, and tells that LINAGORA did', async () => {
+			await expectSample(
+				'twake-pro-trace-people',
+				await callTwakePro(OWNERS.acme, '/organizations/acme/trace/people')
+			);
+		});
 	});
 
 	// The statements of a month, which the platform counts from the periods of its bridges' links: a

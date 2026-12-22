@@ -1,0 +1,92 @@
+{
+  "status": 200,
+  "body": {
+    "directory": "available",
+    "records": [
+      {
+        "id": 60,
+        "at": "2026-12-18T10:20:00.000Z",
+        "author": {
+          "kind": "person",
+          "address": "adam@acme.example.com",
+          "name": "Adam Admin"
+        },
+        "action": "allowlist.set",
+        "targets": [
+          {
+            "kind": "matrix-user",
+            "id": "@mia:acme.example.com",
+            "name": "Mia Member",
+            "change": "added"
+          }
+        ],
+        "outcome": "done"
+      },
+      {
+        "id": 59,
+        "at": "2026-12-18T10:18:00.000Z",
+        "author": {
+          "kind": "person",
+          "address": "adam@acme.example.com",
+          "name": "Adam Admin"
+        },
+        "action": "allowlist.set",
+        "targets": [],
+        "outcome": "invalid"
+      },
+      {
+        "id": 58,
+        "at": "2026-12-17T15:02:00.000Z",
+        "author": {
+          "kind": "person",
+          "address": "adam@acme.example.com",
+          "name": "Adam Admin"
+        },
+        "action": "connection.use",
+        "targets": [
+          {
+            "kind": "tenant",
+            "id": "b83d5e07-92c1-4f6a-8a3e-5d7c1e9f0a42",
+            "name": "Stark Partners",
+            "change": "added"
+          },
+          {
+            "kind": "connection",
+            "id": "0b5c7e92-3d14-4a68-b9f1-6e8a2c4d7f03",
+            "name": null,
+            "change": "removed"
+          }
+        ],
+        "outcome": "done"
+      },
+      {
+        "id": 57,
+        "at": "2026-12-17T14:30:00.000Z",
+        "author": {
+          "kind": "linagora"
+        },
+        "action": "tenants.set",
+        "targets": [
+          {
+            "kind": "tenant",
+            "id": "6f2a1c64-0b5e-4a7d-9d41-1f3c8e5a7b20",
+            "name": "Acme Industries",
+            "change": "changed"
+          }
+        ],
+        "outcome": "done"
+      },
+      {
+        "id": 56,
+        "at": "2026-12-14T09:30:00.000Z",
+        "author": {
+          "kind": "linagora"
+        },
+        "action": "bridge.create",
+        "targets": [],
+        "outcome": "done"
+      }
+    ],
+    "next": 56
+  }
+}

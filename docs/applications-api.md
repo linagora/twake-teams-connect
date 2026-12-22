@@ -11,7 +11,7 @@ Both applications call the platform's internal listener, `INTERNAL_PORT` (8081 b
 | Application | Prefix | Token setting | What it reaches |
 | --- | --- | --- | --- |
 | The Twake dashboard | `/dashboard` | `PLATFORM_DASHBOARD_TOKEN` | Every organization: the list of them with their bridges, one organization, and the creation of its bridge; the trace of the platform's changes |
-| Twake Pro | `/twake-pro` | `PLATFORM_TWAKE_PRO_TOKEN` | One organization, for a person the directory lists as its owner or admin: its reads, and its changes of connection URLs, tenants and allowlist |
+| Twake Pro | `/twake-pro` | `PLATFORM_TWAKE_PRO_TOKEN` | One organization, for a person the directory lists as its owner or admin: its reads, its trace, in which LINAGORA's people are not named, and its changes of connection URLs, tenants and allowlist |
 
 A prefix is served only when its token is set. A token is at least 32 characters, differs from the other application's and from `PLATFORM_ADMIN_TOKEN`, and the platform does not start otherwise. Neither prefix collides with `/api`, the admin API of the command line, or with `/bridges/`, the bridges' own paths.
 
@@ -160,6 +160,38 @@ Answer: [twake-pro-directory.json](applications-api-samples/twake-pro-directory.
 
 Refusals: [400 `invalid`](applications-api-samples/refusal-invalid.json) for a missing or too short `q` or a `page` that is no number from 1; [404](applications-api-samples/refusal-not-found.json) for an organization without a bridge, which has no account to name.
 
+### `GET /twake-pro/organizations/{organizationId}/trace`
+
+The organization's trace: the changes made to its bridge, newest first, a page at a time. The platform keeps a record for twelve months, and erases it within a day after that. A record tells its author, its action, what the change touched and how it ended, and tells no more than an organization admin may read:
+
+- An author is a `person`, with their `address` in lowercase and the `name` the directory gives them, when they made the change as an organization admin, through Twake Pro or the console. Every other author is `linagora` and nothing more: a platform admin, the command line, and a change that the platform recorded before it kept the application and the role, by a person or by the command line, whose record does not say how its author acted: such a person is LINAGORA here even when they administer the organization today. A person who is a platform admin and also administers the organization is a person for what they did as its admin, and LINAGORA for the rest.
+- A failure is told by its `outcome` alone: its step and its reason are not told. A record holds no organization and no application.
+- A target is a tenant, a Matrix account or a connection URL, by its id, with what the change did to it and the `name` the platform knows for it: a tenant's while the organization's bridge holds it, a person's while the directory lists them, and null for any other, and for a connection URL, which a screen shows by its id. The bridge is not a target, since an organization has one.
+- `directory` says how the directory answered the lookups of the names, in the allowlist's words. When it did not answer, no name is told, not even one that an earlier lookup gave, and the rest of the answer is the same.
+
+| Parameter | Meaning |
+| --- | --- |
+| `person` | Only this person's, by their address, whatever its capitals, or `linagora` for what is told as LINAGORA's. |
+| `action` | Only this action's, in the words below. |
+| `from` | Only the records from this instant, which is in the period. |
+| `to` | Only the records before this instant, which is not in the period. |
+| `before` | The `next` of the page before. |
+| `limit` | The records of a page, 1 to 200. 50 by default. |
+
+The instants, the filters that narrow one another and `next` are the Twake dashboard's. An address that no record tells as a person's holds no record, whoever it is the address of, so that the page of a platform admin's address is the one of a person who never acted. The organization is the path's: `organization` is no parameter, and neither are `outcome` and `command-line`.
+
+Answer: [twake-pro-trace.json](applications-api-samples/twake-pro-trace.json), the first page of the trace of `acme` read with `limit=5`: three changes of an organization admin, one of which the platform refused, and two that are told as LINAGORA's, a platform admin's and the command line's.
+
+Refusals: [400 `invalid`](applications-api-samples/refusal-invalid.json) for a parameter that is none of these, a parameter given twice, a value that is none of the words of its parameter and an instant that is not told with its offset. It says nothing of the query.
+
+### `GET /twake-pro/organizations/{organizationId}/trace/people`
+
+The people who made a change of the organization's trace as an organization admin, for a screen to offer in its filter by person: each once, with their `address` in lowercase and their `name`, null when the directory does not list them, in the order of the addresses' characters; and whether a change is told as LINAGORA's, `linagora`, which has no address to offer. `directory` is the trace's. It has no parameter.
+
+Answer: [twake-pro-trace-people.json](applications-api-samples/twake-pro-trace-people.json).
+
+Refusals: [400 `invalid`](applications-api-samples/refusal-invalid.json) for a parameter.
+
 ### The changes
 
 Twake Pro changes an organization as an organization admin does in the console, through the same steps and with the same refusals, in the name of the person `x-actor` gives, who is recorded in the trace with the application and the role. Every change needs `x-actor`, and goes only into an organization the person may open: the others get 403, as a read does, and nothing changes. The bodies are JSON, and a key that is not listed is refused as invalid. Twake Pro creates no bridge and deletes none, whatever it asks: those routes do not exist under its prefix, and get 404.
@@ -292,7 +324,8 @@ The answers hold words, never a sentence of the platform's, so that each applica
 | `controlPlane` | `available`, `unavailable` |
 | A connection's `role` | `home`, `partner` |
 | A connection's `failure.reason` | `unknown`, `used`, `expired`, `revoked`, `step expired`, `bridge unavailable`, `home tenant exists`, `consent refused`, `sign-in refused`, `other tenant`, `unusable organization`, `already connected`, `name taken`, `credentials rejected`, `microsoft unavailable`, `not connected` |
-| An allowlist's or a statement's `directory` | `available`, `unavailable`, `unknown` (the directory does not know the organization), `unconfigured` (the platform has no credential for it) |
+| The `directory` of an allowlist, of a statement, of a trace and of its people | `available`, `unavailable`, `unknown` (the directory does not know the organization), `unconfigured` (the platform has no credential for it) |
+| A Twake Pro trace author's `kind` | `person`, `linagora` |
 | An entry's `person.state` | `listed`, `not listed`, `unknown` |
 | A person's `status` | `active`, `disabled` |
 | A link's `state` | `made`, `broken` (with `brokenAt`), `not made` |

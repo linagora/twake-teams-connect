@@ -3,8 +3,10 @@ import { z } from 'zod';
 import { TRACE_OUTCOMES } from '../schema.js';
 import { TRACE_ACTIONS } from './store.js';
 
-// The word that names the command line in a filter by person, where a person's address would stand.
+// The word that names the command line in a filter by person, where a person's address would stand,
+// and the one that names LINAGORA in an organization admin's.
 export const COMMAND_LINE_PERSON = 'command-line';
+export const LINAGORA_PERSON = 'linagora';
 
 // The longest address that can be one (RFC 5321's limit on a path, less its brackets), as the
 // applications read the address of the person who acts.

@@ -26,6 +26,11 @@ import {
 	type ConsoleOrganizationWithTenants,
 	type JoinedOrganization
 } from './organizations.js';
+import {
+	makeOrganizationTraceReads,
+	type OrganizationTracePeopleRead,
+	type OrganizationTraceRead
+} from './organization-trace-reads.js';
 import { readOrganizationTenants, type OrganizationTenantsRead } from './tenants.js';
 import {
 	makeTraceReads,
@@ -92,6 +97,14 @@ export interface ConsoleReads extends StatementReads {
 	readDashboardTrace(query: unknown): Promise<DashboardTraceRead>;
 	// The people who made a change of the trace, for the Twake dashboard's filter by person.
 	readDashboardTracePeople(query: unknown): Promise<DashboardTracePeopleRead>;
+	// The trace of one organization as its admin reads it in Twake Pro: the authors masked and no
+	// failure's step or reason.
+	readOrganizationTrace(organizationId: string, query: unknown): Promise<OrganizationTraceRead>;
+	// The people who acted in one organization, as the mask tells them, for Twake Pro's filter.
+	readOrganizationTracePeople(
+		organizationId: string,
+		query: unknown
+	): Promise<OrganizationTracePeopleRead>;
 }
 
 export interface ConsoleReadsDeps {
@@ -210,6 +223,7 @@ export function makeConsoleReads(deps: ConsoleReadsDeps): ConsoleReads {
 		},
 		readOrganizationTenants: (organizationId) =>
 			readOrganizationTenants(deps.bridges, organizationId),
-		...makeTraceReads(deps.bridges.database)
+		...makeTraceReads(deps.bridges.database),
+		...makeOrganizationTraceReads(deps.bridges.database)
 	};
 }
