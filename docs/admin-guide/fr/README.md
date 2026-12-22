@@ -196,6 +196,36 @@ Révoquer les sessions de connexion d’un compte invité dans Microsoft Entra n
 
 Pour cesser d’utiliser l’intégration, demandez à LINAGORA de retirer la passerelle avec Contactez-nous. Twake Pro refuse de désactiver la dernière application de discussion de votre organisation, ou de supprimer l’organisation, tant qu’elle a une passerelle.
 
+## L’application d’onboarding de LINAGORA
+
+LINAGORA inscrit, dans son propre tenant Microsoft, une seconde application à côté de celle par laquelle la passerelle agit : l’application d’onboarding. Elle existe pour que la plateforme puisse préparer un tenant pour son administrateur, dans la session de cet administrateur, là où les pages des tenants lui demandent de le faire à la main ou avec un script : exiger l’attribution sur l’application de la passerelle, attribuer les comptes et, dans un tenant partenaire, inviter les comptes invités et les ajouter à une équipe. Elle est à part exprès : un consentement à une application couvre toutes les permissions inscrites sur elle, de sorte que le consentement que demande une URL de connexion n’accorde jamais rien de la préparation.
+
+Aujourd’hui aucune URL de connexion ne demande à un administrateur de tenant de consentir à l’application d’onboarding ni de se connecter avec elle, et le processus de ce guide ne change pas. Quand l’une le fera, la page de consentement de Microsoft nommera l’application et ses permissions, et un administrateur de tenant qui la refuse connecte le tenant comme aujourd’hui, avec sa préparation faite à la main.
+
+Ce que l’application d’onboarding peut faire est ce que son inscription liste, et rien de plus :
+
+- Elle ne détient que des permissions déléguées de Microsoft Graph : elle n’agit qu’en tant qu’administrateur du tenant connecté, avec les droits que cet administrateur a dans son tenant. Elle ne détient aucune permission d’application, de sorte qu’elle ne peut rien faire dans un tenant tant qu’aucun administrateur du tenant n’est connecté.
+- Elle ne détient pas l’accès hors connexion (offline access), de sorte que Microsoft ne donne à la plateforme aucun jeton d’actualisation pour elle. Par conception, la plateforme garde son jeton en mémoire pour la seule préparation et l’abandonne quand elle se termine.
+- Elle ne détient aucune permission de lire une discussion, un message ou un fichier.
+- Elle ne détient pas `DelegatedPermissionGrant.ReadWrite.All`, de sorte qu’elle n’accorde aucun consentement délégué : les consentements facultatifs, décrits dans les pages des tenants, restent à l’administrateur du tenant de les donner. Son `AppRoleAssignment.ReadWrite.All` est un autre pouvoir. Microsoft dit qu’elle gère les octrois de permissions d’application pour n’importe quelle API et les attributions d’application pour n’importe quelle application, et avertit qu’une telle permission permet à une application de s’accorder des privilèges supplémentaires, d’en accorder à d’autres applications ou à n’importe quel utilisateur. La plateforme s’en sert pour attribuer les utilisateurs de la passerelle à l’application d’entreprise de la passerelle.
+
+Ses dix permissions, avec ce que la préparation en fait et ce que Microsoft dit qu’elles permettent ([Référence des permissions Microsoft Graph](https://learn.microsoft.com/fr-fr/graph/permissions-reference), lue le 22 décembre 2026) :
+
+| Permission | La préparation s’en sert pour | Microsoft dit qu’elle permet de |
+| --- | --- | --- |
+| `User.Read` | Lire le nom et les domaines du tenant | Lire le profil de l’utilisateur connecté et des informations de base sur son entreprise |
+| `User.ReadBasic.All` | Trouver un compte par son adresse | Lire un profil de base des autres utilisateurs : nom affiché, prénom et nom, adresse e-mail et photo |
+| `User.Invite.All` | Inviter un compte invité | Inviter des utilisateurs invités dans l’organisation |
+| `User.ReadWrite.All` | Supprimer un compte invité | Lire et écrire l’ensemble des propriétés de profil, les rapports et les responsables des autres utilisateurs de l’organisation. La page « Delete a user » de Microsoft la nomme pour supprimer un utilisateur. Savoir si `User.DeleteRestore.All`, « Delete and restore users », suffit est laissé à un essai |
+| `Application.Read.All` | Trouver l’application d’entreprise de la passerelle | Lire les applications et les principaux de service |
+| `Application.ReadWrite.All` | Exiger l’attribution sur l’application d’entreprise de la passerelle, et la créer là où le tenant n’en a pas | Créer, lire, modifier et supprimer les applications et les principaux de service, et gérer les attributions de rôles d’application sauf celles que Microsoft Graph expose, mais pas les octrois de permissions déléguées |
+| `AppRoleAssignment.ReadWrite.All` | Attribuer un compte à l’application d’entreprise de la passerelle | Gérer les octrois de permissions d’application pour n’importe quelle API, et les attributions d’application pour n’importe quelle application. Microsoft avertit qu’elle permet à une application de s’accorder des privilèges supplémentaires, d’en accorder à d’autres applications ou à n’importe quel utilisateur |
+| `Team.Create` | Créer l’équipe des invités | Créer des équipes |
+| `TeamMember.Read.All` | Lire les membres de l’équipe des invités | Lire les membres des équipes |
+| `TeamMember.ReadWriteNonOwnerRole.All` | Ajouter un compte invité à l’équipe des invités | Ajouter et retirer les membres des équipes, mais pas les propriétaires |
+
+Les permissions sont inscrites pour ces étapes, et elles permettent ce que dit la dernière colonne : trois d’entre elles sont larges, `User.ReadWrite.All`, `Application.ReadWrite.All` et `AppRoleAssignment.ReadWrite.All`. Un administrateur de tenant qui ne veut pas les donner refuse l’application d’onboarding et fait la préparation à la main, comme le disent les pages [Connecter votre tenant d’accueil](home-tenant.md) et [Connecter un tenant partenaire](partner-tenant.md).
+
 ## À propos de ce guide
 
 Les pages Microsoft liées dans ce guide ont été lues pour la dernière fois le 22 décembre 2026. Microsoft renomme de temps à autre les menus de ses centres d’administration : là où une étape ne correspond pas à ce que vous voyez, la page liée dit où se trouve le réglage aujourd’hui.
