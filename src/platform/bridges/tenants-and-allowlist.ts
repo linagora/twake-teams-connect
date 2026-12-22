@@ -372,10 +372,39 @@ async function changeRunningBridge(
 	const isUnchanged =
 		isDeepStrictEqual(checked.tenants, current.tenants) &&
 		isDeepStrictEqual(checked.allowlist, current.allowlist);
-	if (isUnchanged && deps.processes.find(bridge.id)?.isRunning() === true) {
+	return saveAndRestart(
+		deps,
+		bridge,
+		{ name: change.kind, isUnchanged },
+		() => saveTenantsAndAllowlist(deps.database, bridge.id, checked),
+		listener
+	);
+}
+
+// What a change of a running bridge's settings tells the steps it shares with the others: its name,
+// for the logs, and whether it asks for what the bridge has already.
+export interface RunningBridgeChange {
+	readonly name: string;
+	readonly isUnchanged: boolean;
+}
+
+// Saves a change of a running bridge's settings and starts its process again with it, which it reads
+// as it starts. A change that changes nothing starts nothing again, unless the bridge's process does
+// not run, which the change then starts. A failure of what the start needs, before the change is
+// saved, leaves the bridge as it is and fails the change at the step `restart`, as does a process
+// that is not ready in time, whose change stays saved for the bridge's next start. `save` gives null
+// when the bridge no longer runs.
+export async function saveAndRestart(
+	deps: BridgeRunnerDeps,
+	bridge: BridgeRow,
+	change: RunningBridgeChange,
+	save: () => Promise<BridgeRow | null>,
+	listener: ChangeListener = {}
+): Promise<ChangeResult> {
+	if (change.isUnchanged && deps.processes.find(bridge.id)?.isRunning() === true) {
 		return { kind: 'changed', bridge, before: bridge };
 	}
-	const ids = { bridge: bridge.id, organization: bridge.organizationId, change: change.kind };
+	const ids = { bridge: bridge.id, organization: bridge.organizationId, change: change.name };
 	let prerequisites: BridgeStartPrerequisites;
 	try {
 		prerequisites = await ensureBridgeStartPrerequisites(deps, bridge);
@@ -389,7 +418,7 @@ async function changeRunningBridge(
 			reason: describeFailure(error)
 		};
 	}
-	const saved = await saveTenantsAndAllowlist(deps.database, bridge.id, checked);
+	const saved = await save();
 	if (saved === null) return { kind: 'not running', bridge };
 	listener.onSaved?.(saved);
 	const reason = await restart(deps, saved, prerequisites);
