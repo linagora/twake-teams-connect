@@ -90,7 +90,7 @@ The Matrix user owned by the bridge that talks with each internal user in a dire
 _Avoid_: bridge account, service bot
 
 **Bridge's language**:
-The language in which the bridge writes what speaks to a whole room, as the topic of a portal room, and to a person whose own language it does not know. One of the seven languages of Twake's front ends, French unless the bridge admin chooses another. French: langue de la passerelle.
+The language in which the bridge writes what speaks to a whole room, as the topic of a portal room, what the Teams users of a chat read, as the line that follows a file's name, and what it says to a person whose own language it does not know. One of the seven languages of Twake's front ends, French unless the bridge admin chooses another. French: langue de la passerelle.
 _Avoid_: default language, bot language
 
 **Notice's audience**:

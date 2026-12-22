@@ -34,8 +34,9 @@ config:
   signInTimeoutSeconds: ''
   fileUrlLifetimeSeconds: ''
   fileUrlsEnabled: ''
-  # The bridge's language, which its bot and the topic of each portal room are written in: de, en,
-  # es, fr, it, ru or vi, French when empty.
+  # The bridge's language: what its bot says to a whole room, as the topic of each portal room, the
+  # line that follows a file's name in Teams, and what the bot says to a person whose own language
+  # it does not know, are written in it. One of de, en, es, fr, it, ru or vi, French when empty.
   bridgeLanguage: ''
   # Whether the bridge bot writes to each person in the language they chose in the common settings
   # of Twake Workplace, which it asks the Twake Chat server that the homeserver's well-known names,
