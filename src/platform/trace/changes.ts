@@ -10,6 +10,7 @@ import {
 import { askConnection, type AskResult } from '../connections/ask.js';
 import { isConnectionId, revokeConnection, type RevocationResult } from '../connections/pending.js';
 import { deleteBridge, type DeletionResult } from '../bridges/deletion.js';
+import { changeLanguage } from '../bridges/language.js';
 import { findBridge, isBridgeId, saveBridgeDeleting, type DeletionMark } from '../bridges/store.js';
 import {
 	changeTenantsOrAllowlist,
@@ -27,6 +28,7 @@ import { computeChangeTargets, computeCreationTargets } from './targets.js';
 
 const CREATION: TraceAction = 'bridge.create';
 const DELETION: TraceAction = 'bridge.delete';
+const LANGUAGE_CHANGE: TraceAction = 'language.set';
 const CONNECTION_ASK: TraceAction = 'connection.ask';
 const CONNECTION_REVOCATION: TraceAction = 'connection.revoke';
 
@@ -155,6 +157,28 @@ export function changeTenantsOrAllowlistAs(
 					change
 				),
 				change
+			)
+	});
+}
+
+// The change of a bridge's language is recorded once it ended. The request is the body as it came,
+// which the change checks.
+export function changeLanguageAs(
+	deps: BridgeRunnerDeps,
+	author: TraceAuthor,
+	bridgeId: string,
+	request: unknown
+): Promise<ChangeResult> {
+	return runTraced(deps, author, {
+		action: LANGUAGE_CHANGE,
+		run: () => changeLanguage(deps, bridgeId, request),
+		describe: (result) => describeChange(deps, LANGUAGE_CHANGE, bridgeId, result),
+		describeCrash: async () =>
+			describeUntouched(
+				LANGUAGE_CHANGE,
+				bridgeId,
+				await findOrganizationId(deps, bridgeId),
+				'failed'
 			)
 	});
 }

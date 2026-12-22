@@ -294,6 +294,21 @@ export async function saveBridgeWaiting(
 	return saved ?? null;
 }
 
+// Saves the language of a bridge that runs, or waits for its home tenant, or nothing when it is
+// neither any longer.
+export async function saveLanguage(
+	database: DatabaseHandle,
+	id: string,
+	language: Language
+): Promise<BridgeRow | null> {
+	const [saved] = await database.db
+		.update(bridges)
+		.set({ language, updatedAt: new Date() })
+		.where(and(eq(bridges.id, id), inArray(bridges.state, ['running', WAITING_FOR_HOME_TENANT])))
+		.returning();
+	return saved ?? null;
+}
+
 // Saves a running bridge's tenants and allowlist, in the bridge's formats, or nothing when it no
 // longer runs.
 export async function saveTenantsAndAllowlist(

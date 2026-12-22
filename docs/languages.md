@@ -12,7 +12,7 @@ The pages that a person reads in a browser come in the seven languages of Twake'
 | The platform's answers for a callback of no bridge and for a bridge that does not run | the platform | the seven | French only before #351 |
 | A bridge's page that the platform forwards | the bridge | the seven | the platform forwards the reader's `Accept-Language` and the bridge's answer |
 | The CSV files of the statements that Twake Pro and the Twake dashboard hand over (#333) | the platform | the seven | the call's `language` names it, French by default, since no browser reads them; a month is `YYYY-MM` and a number digits alone in every language |
-| The bridge bot's help, its answer to an unknown command, and the topic of each portal room (#352) | the bridge | the seven | the bridge's language, the `BRIDGE_LANGUAGE` setting its admin chooses, French by default; the commands keep their English names in every language |
+| The bridge bot's help, its answer to an unknown command, and the topic of each portal room (#352) | the bridge | the seven | the bridge's language, the `BRIDGE_LANGUAGE` setting its admin chooses, or, on the platform, the `language` that a platform admin gives when they create the bridge and changes with `set-language`, French by default; the commands keep their English names in every language |
 | The bridge bot's other messages in Twake Chat | the bridge | French | #352, the next changes |
 | The console | the platform | French and English | its own `twake-i18n` catalogues |
 
@@ -26,7 +26,7 @@ One function, `pickLanguage` in `src/i18n/languages.ts`, reads the browser's `Ac
 - A wildcard names no language, and Node's `fetch` sends one by default: `*` is French.
 - French is the language when the header names none of the seven, or is absent.
 - The statements' files read no header: the call's `language` parameter names the language, one of the seven, French by default, and any other value is refused (`parseStatementLanguage` in `src/platform/applications/statement-csv.ts`).
-- The bridge bot reads no header either: it writes in the bridge's language, the `BRIDGE_LANGUAGE` setting of the bridge, one of the seven, French by default, and the bridge refuses to start on any other value (`Config.bridgeLanguage` in `src/config.ts`). It is not named `LANGUAGE`, which a shell's environment may hold as a list for gettext (`en_US:en`).
+- The bridge bot reads no header either: it writes in the bridge's language, the `BRIDGE_LANGUAGE` setting of the bridge, one of the seven, French by default, and the bridge refuses to start on any other value (`Config.bridgeLanguage` in `src/config.ts`). It is not named `LANGUAGE`, which a shell's environment may hold as a list for gettext (`en_US:en`). On the platform, the bridge's row holds the language, which a platform admin gives when they create the bridge and changes with `set-language`, and the platform gives it to the bridge as `BRIDGE_LANGUAGE`, whatever its own `BRIDGE_` variables say (`makeBridgeSettings` in `src/platform/bridges/settings.ts`).
 
 Each page names its language for the browser and for a screen reader, in `<html lang>` and in `Content-Language`, and sends `Vary: Accept-Language`, with `Cache-Control: no-store`: no cache gives a page to a reader of another language. Both servers get the headers from `makeLanguageHeaders` in `src/infra/pages.ts`.
 

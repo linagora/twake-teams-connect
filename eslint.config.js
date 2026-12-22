@@ -33,6 +33,11 @@ const UNAUTHORED_CHANGES = [
 		message: 'Use changeTenantsOrAllowlistAs, which records the change with its author.'
 	},
 	{
+		regex: String.raw`(^|/)bridges/language(\.js)?$`,
+		importNames: ['changeLanguage'],
+		message: 'Use changeLanguageAs, which records the change with its author.'
+	},
+	{
 		regex: String.raw`(^|/)trace/recording(\.js)?$`,
 		importNames: ['COMMAND_LINE'],
 		message: "The console's changes are the signed-in person's, never the command line's."
