@@ -1,0 +1,203 @@
+# Microsoft Teams in Twake Chat: the organization admin's guide
+
+This guide is for the administrator of a Twake Workplace organization who sets up the link between Twake Chat and Microsoft Teams. It follows the whole process in order, from asking for the integration to the first chat, and tells what to do in each Microsoft 365 tenant, who does it, and what to send to whom. It is also available [in French](../fr/README.md).
+
+The administrator of a Microsoft 365 tenant is often not you: it may be the IT of your own company, or of a partner. Two pages are written to be forwarded to them, and each is complete on its own:
+
+- [The home tenant](home-tenant.md), for the administrator of your organization's own Microsoft 365 tenant.
+- [A partner tenant](partner-tenant.md), for the administrator of a partner's Microsoft 365 tenant, where your people get guest accounts.
+
+## What the integration does
+
+Your people move to Twake Chat, and the people they work with can stay in Microsoft Teams without installing anything. Two cases are covered, and your organization can use one or both.
+
+**Case 1: chat from Twake Chat with Microsoft Teams users.** An internal user, a person of your organization who moved to Twake Chat, keeps their one-to-one and group text chats with Microsoft Teams users: colleagues in your own Microsoft 365 tenant, which is the home tenant, and people of partners in other tenants, the partner tenants. Each Microsoft Teams chat shows in Twake Chat as a room. What the internal user writes in the room arrives in the Microsoft Teams chat, and what the others write there arrives in the room.
+
+To do this, the integration, called the bridge, acts in Microsoft Teams in the name of each internal user who agrees, through a Microsoft Teams account that the person holds in each tenant. In a partner tenant it is a guest account, which needs no Microsoft licence and which the partner's tenant admin creates. In your home tenant it is the account they already have there, under a licence that includes Microsoft Teams. The Microsoft Teams users change nothing: they write to the internal user as they would to any guest, whose name Microsoft Teams follows with (Guest).
+
+What crosses and what does not:
+
+- Text, replies, reactions, images and files cross, and so do the edits and deletions made in Microsoft Teams. A room that a Microsoft Teams message opens starts with the chat's latest messages, twenty at most, from the last thirty days.
+- A file that someone attaches in Microsoft Teams crosses when the tenant gave an optional consent, described in the tenant pages. Without it, the person in Twake Chat sees the file's name and a note that it did not cross.
+- A file or a large image sent from Twake Chat reaches the Microsoft Teams chat as a link that opens the file without signing in, for seven days.
+- What does not cross: the formatting of text, the older messages of a chat, the edits and deletions made in Twake Chat, polls, stickers, locations, and cards or other elements that exist only in Microsoft Teams. The first message of each room says so.
+- Group chats made in Microsoft Teams appear in Twake Chat. An internal user cannot start a group chat from Twake Chat yet.
+
+**Case 2: the Twake Chat tab in Microsoft Teams.** A Teams colleague, a person of your organization who stays on Microsoft Teams, chats with the internal users from inside Microsoft Teams, in a tab called Twake Chat that shows Twake Chat, signed in with a Twake Chat account of their own. When a message or an invitation waits for them, Microsoft Teams tells them in its activity feed, and a click opens the chat in the tab. This needs a Teams app that the administrator of your home tenant installs, and it needs Twake Chat to let Microsoft Teams show it: ask LINAGORA whether it does for your organization.
+
+## Who does what
+
+| Who | What they do |
+| --- | --- |
+| LINAGORA | Turns on the Microsoft Teams section of Twake Pro for your organization, creates and removes its bridge, and runs it. For case 2, runs the service that sends the activity notifications. |
+| You, the organization admin | Ask for the bridge, ask for a connection URL for each tenant and send it, keep the allowlist, follow the bridge in Twake Pro, and tell your people what to expect. |
+| The administrator of your home tenant | Consents for the tenant with the connection URL, limits the app to the accounts concerned, and for case 2 sets up and installs the Teams app. See [the home tenant](home-tenant.md). |
+| The administrator of each partner tenant | Consents for the tenant with the connection URL, creates the guest accounts of your people and limits the app to them. See [a partner tenant](partner-tenant.md). |
+| The internal users | Open the sign-in URL that the bridge bot sends them, once for each tenant, and sign in to Microsoft with their account there. |
+| The Teams colleagues, for case 2 | Open Twake Chat in Microsoft Teams and sign in to Twake Chat. |
+
+## The process, in order
+
+### 1. Ask LINAGORA to turn on Microsoft Teams
+
+Sign in to Twake Pro and open Microsoft Teams in the left menu, under Workplace configuration. If you do not see it, or if the page says "Microsoft Teams is not activated for your organization", select Contact us and say that you want it, whether you want case 1, case 2 or both, and, if you want the bridge bot's help in another language than French, which one. LINAGORA turns the section on and creates the bridge of your organization. The page then shows the bridge's state, Waiting for its home tenant. [What an internal user sees](#what-an-internal-user-sees) tells what the bridge's language changes.
+
+If Twake Pro says that your account cannot manage the Microsoft Teams bridge, ask an owner of your organization to give you access.
+
+### 2. Connect your home tenant
+
+The bridge starts once the home tenant is connected. In Twake Pro, under Connect a tenant, select Get a URL for the home tenant. A window shows the connection URL, with a Copy button. Send it to the administrator of your Microsoft 365 tenant together with the page [the home tenant](home-tenant.md), by email or chat.
+
+About the connection URL:
+
+- Twake Pro shows it once and keeps no copy. If you lose it, revoke it in the list Connection URLs not used yet and ask for another.
+- It works once, and it is valid until the date the window shows: seven days after you asked, unless LINAGORA set another time.
+- Send it to the right person and to nobody else: whoever opens it can connect a tenant to your bridge.
+- The page it opens names your organization, the role of the tenant, the permissions the app asks and what happens next, in the language of the browser. Then the administrator consents on Microsoft's page and signs in once. No Twake account is needed.
+
+Once the tenant is connected, it appears in Twake Pro under Microsoft tenants, with the name and the email domains that Microsoft gave, and the bridge goes to Starting, then to Running after a few minutes. If a connection does not finish, the list Connection URLs not used yet shows the reason of the last attempt under the URL, and what the administrator does about it, which is usually to open the URL again.
+
+### 3. Decide who needs an account where
+
+For each internal user, list the tenants where they will have a Microsoft Teams account: your home tenant, where it is their licensed account, and each partner tenant, where it is a guest account. For each person, write down their name and one email address. It must be the address that their Microsoft Teams accounts carry: for a guest account, the address that the invitation goes to, which is their Twake address unless you use another one. An address belongs to one person on the allowlist.
+
+You need this list for the next two steps: the partner tenant's administrator invites the guest accounts at those addresses, and the allowlist holds the same addresses.
+
+### 4. Connect each partner tenant
+
+A partner's tenant admin decides to invite your people as guests and to consent: ask them first. For each partner tenant, in Twake Pro, under Connect a tenant, select Get a URL for a partner tenant, and send the partner's tenant admin:
+
+- the connection URL, with the same rules as above;
+- the page [a partner tenant](partner-tenant.md);
+- the list of your people for that tenant, with their name and address: one line per person, in a CSV file with the columns Name and Email if they use the script;
+- if they use the script, [setup-partner-tenant.ps1](https://github.com/linagora/twake-teams-connect/blob/main/scripts/setup-partner-tenant.ps1). Under What is left to do in this tenant, Twake Pro gives the app id that the script asks for.
+
+The administrator consents, signs in once, then creates the guest accounts. The tenant appears in Twake Pro as a partner tenant. Its name is what your people read in the bridge bot's message and what the allowlist calls the tenant: correct it in Twake Pro, with Correct, if it is not clear. Its email domains matter too: when an internal user asks the bridge bot to open a chat with an address, the bridge looks for the person among those it has already seen, then in the partner tenants whose email domains include that address's domain. Correct them if a partner's people use another domain than the ones Microsoft gave.
+
+A guest account can take up to 12 hours to reach Microsoft Teams after it was added to a team, as Microsoft says: plan for it before asking your people to link.
+
+### 5. Put the people on the allowlist
+
+The allowlist holds the people who may link their Microsoft Teams accounts. In Twake Pro, open Microsoft Teams, then Allowlist, then Add a person:
+
+1. Search your organization's directory by name or address. Type at least two characters: the search starts as you type, or when you select Search, and Show more people lists the next ones.
+2. Pick the person. Check the Email address that Twake Pro proposes: it must be the address that their Microsoft Teams accounts carry (step 3), which for a guest account is the one that the invitation went to.
+3. Under Tenants where this person has a Microsoft Teams account, tick the tenants, and untick those where they have none.
+4. Select Add.
+
+The bridge restarts to apply the change, which takes a few seconds, and messages written meanwhile cross once it runs again. The bridge bot then writes to the person first, with their sign-in URLs, as soon as their Twake Chat account exists: at once if they already signed in to Twake Chat, otherwise within the hour that follows their first sign-in. To fix an entry later, select Change on it: the address and the tenants can change. Remove takes the person off the allowlist and ends their links.
+
+A person who left your organization shows the chip No longer in the directory, and one whose account is disabled shows Account disabled. Each entry also shows the state of its link: Link made, Link not made, Link broken since a date, or Link state unknown.
+
+### 6. Tell the people
+
+Each internal user gets, in Twake Chat, a direct chat from the bridge bot, and, for each guest account, an invitation email from the partner's tenant. [What an internal user sees](#what-an-internal-user-sees) tells what happens to them. Tell them before it does. You can adapt this message:
+
+> Microsoft Teams is now connected to Twake Chat. A bot called the bridge bot will write to you in a direct chat in Twake Chat, with a link for each Microsoft Teams account you have. Where a partner invited you as a guest, accept their invitation email first. Then open each link and sign in to Microsoft with that account: it takes one sign-in for each account, once. After that your Microsoft Teams chats appear in Twake Chat as rooms, and what you write there reaches Microsoft Teams. The bot writes in French. Send it help to see its commands, and unlink to end a link whenever you want.
+
+### 7. Case 2: set up the Twake Chat tab
+
+The administrator of your home tenant sets up the Teams app of the tab and installs it for your Teams colleagues, as [the home tenant](home-tenant.md#case-2-the-twake-chat-tabs-teams-app) says. LINAGORA does its part of it: ask LINAGORA how to hand over what the page lists. Each Teams colleague also needs a Twake Chat account of your organization, which you create as for any person of your organization.
+
+Tell the Teams colleagues that Twake Chat is now among their apps in Microsoft Teams, that they may need to restart Microsoft Teams to see it, and that on the first opening Twake Chat asks them to sign in with their Twake Chat account, in a window that Microsoft Teams opens. They stay signed in after that, and Microsoft Teams tells them in its activity feed of each new message or invitation that their Twake Chat notification settings let through. A click on it opens the chat in the tab. Nothing needs to be typed to make the notifications reach them: the tab pairs the two accounts by itself at the first sign-in.
+
+### 8. Check with a first chat
+
+The surest first test: ask a Microsoft Teams user of a tenant where an internal user has an account to write to that account, found by the person's name followed by (Guest) in a partner tenant. The room appears in Twake Chat, where the internal user answers. An internal user can also open a chat: in their direct chat with the bridge bot, they send chat followed by the address of the person. If the bridge cannot find the person that way, the bot says so, and asks them to write first from Microsoft Teams.
+
+## What to send to whom
+
+| When | You send | To |
+| --- | --- | --- |
+| Step 2 | The connection URL for the home tenant, and [the home tenant](home-tenant.md) | The administrator of your home tenant, and for case 2 the list of the Teams colleagues |
+| Step 4 | The connection URL for the partner tenant, [a partner tenant](partner-tenant.md), the list of your people with their addresses, and the script if they use it | The administrator of that partner tenant |
+| Step 6 | The message above | The internal users |
+| Step 7 | A word that Twake Chat is among their Microsoft Teams apps | The Teams colleagues |
+
+## In Twake Pro, day to day
+
+Everything is under Microsoft Teams in the left menu. The page links to three more: Allowlist, Trace and Statements.
+
+### The bridge's state
+
+| State | What it means | What to do |
+| --- | --- | --- |
+| Being created | LINAGORA is creating the bridge | Nothing |
+| Creation stopped | The creation stopped at a step that the page names | Contact us |
+| Waiting for its home tenant | The bridge starts once the home tenant is connected | Get a connection URL for the home tenant (step 2) |
+| Starting | The home tenant is connected and the bridge starts, which takes a few minutes | Nothing |
+| Start failed | The bridge did not start, at a step that the page names | Contact us |
+| Running | The people on the allowlist can link their Microsoft Teams accounts | Nothing |
+| Failing | The bridge keeps stopping | Contact us |
+| Being deleted | The bridge is being removed and its links end | Nothing |
+| Deletion stopped | The removal stopped at a step that the page names | Contact us |
+| In another state | A state that the page does not know | Contact us if something seems wrong |
+
+If the service that runs the bridge does not answer, the page says that what it shows may be out of date, and offers Try again.
+
+### Tenants and connection URLs
+
+Microsoft tenants lists the home tenant and the partner tenants, each with its name and email domains. Each has a collapsible What is left to do in this tenant, which lists what its administrator does in Microsoft and, for a partner tenant, names the script and gives its app id.
+
+- Correct changes a tenant's name or email domains by hand, where Microsoft's are wrong. The tenant admin does not consent again. Correct and Disconnect wait for the bridge to start, which takes a few minutes, and are offered once it has.
+- Disconnect takes a tenant off the bridge. For a partner tenant, the links made in it end, the bridge bot tells the people concerned, and an allowlist entry that names this tenant alone is removed. For the home tenant, every link of the organization ends, whatever the tenant it is made in, the bridge stops, and it waits until a home tenant is connected again. The partner tenants stay connected. To connect a tenant again, get a new connection URL. The consent stays given in the tenant until its administrator takes it back, which the tenant pages tell how to do.
+- Connection URLs not used yet lists each URL that nobody used, with its role, the day you asked and its last day, and the reason of the last attempt if one failed. Revoke makes one stop working, for a URL sent to the wrong person.
+
+### Allowlist
+
+[Step 5](#5-put-the-people-on-the-allowlist) tells how to add a person and what the entries show. Change corrects an address or the tenants of an entry. Remove takes the person off: Twake Pro warns that their links end and that the bridge restarts, which takes a few seconds, and the bridge bot tells them.
+
+### Trace
+
+Trace lists the changes made to your bridge, newest first: who made them, when and whether they worked. You can filter by Author, Action, From and To, and the trace keeps twelve months. It records the creation and the deletion of the bridge, the changes of tenants, of the allowlist and of the bridge's language, and the asks, the revocations and the uses of connection URLs. The people of LINAGORA appear as LINAGORA, and a failure is told without its technical reason.
+
+### Statements
+
+Statements lists the internal users billed for your organization, month by month, from the first month where your organization had a bridge or a link. An internal user is billed for a month when they had a link on at least one day of it, a broken one included, and counts once however many links and tenants they have. Months run in UTC. Open a month to read the number of billed internal users, the number the month before, who joined and who left since, and to Download CSV. The current month shows Not over, since its figures may still change. No price appears: the statement counts people.
+
+## What an internal user sees
+
+**The bridge bot's first message.** The bridge bot writes to each person on the allowlist in Twake Chat, in their latest direct chat with it or in one it opens, once their Twake Chat account exists. The message says that they are on the allowlist and may link their accounts, what a link lets the bridge do, which is to read their Microsoft Teams chats to show them in Twake Chat, send their messages there and open new chats when they ask, and that they can end a link at any time by sending unlink. It then gives one sign-in URL for each tenant of their entry, and says that each stays valid until that tenant's account is linked. If you add a tenant to their entry later, the bot writes again with that tenant's URL.
+
+**The sign-in.** They open the URL and sign in to Microsoft with the account of that tenant: Microsoft's own sign-in, with the tenant's multifactor authentication and Conditional Access rules in force. A page then says that the account is linked, and the bridge bot confirms it in the chat with the tenant's name. It takes one sign-in for each tenant, once. The pages are in the language of their browser.
+
+**After the link.** The Microsoft Teams chats that the account had in the last thirty days appear as rooms in Twake Chat, with their latest messages, and new messages cross both ways. To start a chat, they send the bot chat and the address of the person, or the other person writes first. The bot's commands are link, unlink, status, chat and help: link sends the sign-in URLs of the tenants that have no active link, status shows each link as active, none or broken, unlink with a tenant's name ends one link, and unlink alone ends them all. The rooms stay in Twake Chat when a link ends.
+
+**What the bridge says in the rooms.** The first message of each room lists what does not cross. When a message cannot be sent or shown, the bridge bot says so in the room, for example when an edit made in Twake Chat did not reach Microsoft Teams.
+
+**The language.** The bridge bot writes in French today, whatever the language of the person: its messages about links and sign-in URLs, and its notices in the rooms, are in French. Only its help, its answer to an unknown command and the topic of each room follow the language of the bridge, which is one of the seven languages of Twake (German, English, Spanish, French, Italian, Russian or Vietnamese). LINAGORA sets it when it creates the bridge, French unless you ask for another, and can change it later: ask LINAGORA. The sign-in and connection pages follow the language of the browser.
+
+**A broken link.** When Microsoft no longer lets the bridge act through an account, for example when the tenant's administrator disabled it, the bot says so and sends a new sign-in URL. The person opens it once the cause is gone, and the Microsoft Teams messages sent meanwhile arrive after it.
+
+If a person cannot link:
+
+| What they see | What it means | What to do |
+| --- | --- | --- |
+| Account refused, with the account they signed in with | The address of their allowlist entry is not that account's | If the account is theirs, change the address of their entry in Twake Pro to that account's address, then they open the same sign-in URL again. Otherwise they sign in with the address that the page suggests. |
+| Account refused, about another tenant | They used an account of another tenant than the URL's | They open the URL again and use the address that the page suggests |
+| Sign-in expired, Sign-in interrupted, Sign-in failed or Sign-in not confirmed | The sign-in did not complete or was already used | They open the sign-in URL again, or send link to the bridge bot for a new one |
+| Unknown sign-in URL | The address is not valid | They send link to the bridge bot |
+| Link not possible, about the allowlist | They are no longer on the allowlist | Add them again if that is wrong |
+| Link not possible yet | The bridge must still be set up to post their messages under their Twake Chat account | Contact us |
+| Microsoft refuses the sign-in itself | The tenant requires assignment, and the account is not assigned to the app, or the tenant has not consented | Ask the tenant's administrator, using the tenant page |
+
+## How a link ends
+
+| Who | How | What happens |
+| --- | --- | --- |
+| The internal user | Sends unlink to the bridge bot | The link ends. The rooms stay. They can link again with link. |
+| You | Remove the person from the allowlist | Their links end when the bridge restarts, a few seconds later, and the bridge bot tells them. |
+| You | Untick a tenant in their entry with Change | Their link in that tenant ends, and the bridge bot tells them. |
+| You | Disconnect a tenant | See Tenants and connection URLs above. |
+| The tenant admin | Disables the person's account in Microsoft Entra | The link breaks the next time the bridge refreshes it, which is for each message and at least every 45 minutes. Enabling the account again lets the person link again. |
+| LINAGORA | Removes the bridge, at your request | Every link ends, and the bot tells each person. Their rooms stay with their history, but nothing crosses any more, and the bot and the Microsoft Teams people leave them. |
+
+Revoking a guest account's sessions in Microsoft Entra does not end its link: Microsoft documents that refresh tokens are not revoked for guest users in the tenant that invited them. Disable the account instead.
+
+To stop using the integration, ask LINAGORA to remove the bridge with Contact us. Twake Pro refuses to turn off the last chat application of your organization, or to delete the organization, while it has a bridge.
+
+## About this guide
+
+The Microsoft pages linked in this guide were last read on 2026-12-22. Microsoft renames the menus of its admin centers from time to time: where a step does not match what you see, the linked page says where the setting is now.
+
+This guide lives with the integration's code, in [English](../en/README.md) and in [French](../fr/README.md), and changes in the same change as the process it describes.

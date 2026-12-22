@@ -41,6 +41,7 @@ A step that needs an admin consent, a licence, a test account or a second tenant
 - Comments explain a why or a constraint the code cannot show.
 - `LICENSE` comes once the dependencies are checked against AGPL-3.0 and LINAGORA has validated the licence.
 - From Lot 1 on, run the repository's check (`npm run check` under ADR 068) before pushing and paste its result.
+- A change of what an organization admin or a tenant admin does updates [docs/admin-guide/](docs/admin-guide/), in English and in French, in the same pull request.
 
 ## Agent skills
 
