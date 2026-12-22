@@ -80,6 +80,7 @@ async function start(config: Config, logger: Logger): Promise<void> {
 	const stuckAfterMs = config.workerStuckMs;
 	const noticeLanguages = makeNoticeLanguages({
 		database,
+		metrics,
 		bridgeLanguage: config.bridgeLanguage,
 		source: config.personLanguagesFromTwakeChat
 			? makeTwakeChatSource({

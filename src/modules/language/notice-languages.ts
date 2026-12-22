@@ -1,8 +1,9 @@
 import type { Language } from '../../i18n/languages.js';
 import type { DatabaseHandle } from '../../infra/db.js';
+import type { Metrics } from '../../infra/metrics.js';
 import type { NoticeAudience } from '../../notices.js';
 import { fetchLastLanguage, saveLastLanguage } from './last-known.js';
-import type { LanguageSource } from './twake-chat.js';
+import type { LanguageAnswer, LanguageSource } from './twake-chat.js';
 
 // The language each notice is written in, once the homeserver outbox sends it (#352).
 export interface NoticeLanguages {
@@ -12,6 +13,7 @@ export interface NoticeLanguages {
 
 export interface NoticeLanguagesDeps {
 	readonly database: DatabaseHandle;
+	readonly metrics: Metrics;
 	readonly bridgeLanguage: Language;
 	// Where each person's language is kept; none when the bridge writes in its own language alone.
 	readonly source: LanguageSource | null;
@@ -29,7 +31,7 @@ export interface NoticeLanguagesDeps {
 // answered for them, which the database keeps, and the bridge's before it ever did. One that
 // failed to answer is then left alone for a pause, which the notices meanwhile do not wait for.
 export function makeNoticeLanguages(deps: NoticeLanguagesDeps): NoticeLanguages {
-	const { database, bridgeLanguage, source, pauseMs, isBeingRemoved } = deps;
+	const { database, metrics, bridgeLanguage, source, pauseMs, isBeingRemoved } = deps;
 	let pausedUntil = 0;
 	return {
 		fetchLanguage: async (audience) => {
@@ -37,6 +39,7 @@ export function makeNoticeLanguages(deps: NoticeLanguagesDeps): NoticeLanguages 
 			const { matrixUserId } = audience;
 			if (!isBeingRemoved && Date.now() >= pausedUntil) {
 				const answer = await source.fetchAnswer(matrixUserId);
+				metrics.personLanguages.inc({ outcome: readOutcome(answer) });
 				if (answer.kind === 'answered') {
 					await saveLastLanguage(database, matrixUserId, answer.language);
 					return answer.language ?? bridgeLanguage;
@@ -49,4 +52,14 @@ export function makeNoticeLanguages(deps: NoticeLanguagesDeps): NoticeLanguages 
 			await source?.close();
 		}
 	};
+}
+
+// What the bridge counts of an answer: a language of the seven, none, or no answer at all.
+export type PersonLanguageOutcome = 'language' | 'none' | 'unanswered';
+
+// A server that answers under a field the bridge does not read shows as a rise of `none` and none
+// of `language`.
+function readOutcome(answer: LanguageAnswer): PersonLanguageOutcome {
+	if (answer.kind === 'unanswered') return 'unanswered';
+	return answer.language === null ? 'none' : 'language';
 }

@@ -90,7 +90,7 @@ Where the setting `PERSON_LANGUAGES_FROM_TWAKE_CHAT` is on (#352), which the pla
 
 | Call | When |
 | --- | --- |
-| `GET /_twake/v1/user_info/{userId}`, with the bot's session as the bearer token | A notice that speaks to a person is sent: the tag in `language` is the one they chose in Twake Chat's settings, read as one of the seven languages. An answer of `200` with none, or with a tag of none of the seven, means they chose none. A failure, a timeout of two seconds or any other status leaves the language unknown, which the bridge then takes from the last answer it kept for the person, and the bridge leaves the server alone for `PERSON_LANGUAGE_PAUSE_SECONDS`; a `404`, which says the server has no profile for that person, does not |
+| `GET /_twake/v1/user_info/{userId}`, with the bot's session as the bearer token | A notice that speaks to a person is sent: the tag in `language` is the one they chose in Twake Chat's settings, read as one of the seven languages. An answer of `200` with none, or with a tag of none of the seven, means they chose none. A failure, a timeout of two seconds or any other status leaves the language unknown, which the bridge then takes from the last answer it kept for the person, and the bridge leaves the server alone for `PERSON_LANGUAGE_PAUSE_SECONDS`; a `404`, which says the server has no profile for that person, leaves their language unknown the same way, and pauses nothing |
 
 ## The notification service
 

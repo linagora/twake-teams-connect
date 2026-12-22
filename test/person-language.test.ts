@@ -1,9 +1,11 @@
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
+import type { PersonLanguageOutcome } from '../src/modules/language/notice-languages.js';
 import { UNKNOWN_COMMAND_ANSWERS } from './harness/languages.js';
 import { askBot } from './harness/linking.js';
 import { parseLogLines } from './harness/log-guard.js';
+import { fetchPersonLanguageCount } from './harness/metrics.js';
 import { BRIDGE_REMOVED_NOTICE } from './harness/removal-notices.js';
 import { getHomeserverProxy, getTwakeChat, useStack, type Stack } from './harness/stack.js';
 import { waitForValue, waitUntil } from './harness/wait.js';
@@ -155,6 +157,30 @@ describe("a bridge on a homeserver of Twake Chat, whose language is Italian, and
 		expect(await fetchBotDevices(stack())).toEqual([BOT_DEVICE_ID]);
 	});
 
+	it('counts what the server answers: a language of the seven, none chosen, and no profile', async () => {
+		const server = getTwakeChat(stack());
+		const gina = await stack().registerUser('gina');
+		const gus = await stack().registerUser('gus');
+		const gwen = await stack().registerUser('gwen');
+		server.setLanguage(gina.userId, 'de');
+		server.setNoProfile(gwen.userId, true);
+		const ginaRoom = await stack().openDirectChat(gina);
+		const gusRoom = await stack().openDirectChat(gus);
+		const gwenRoom = await stack().openDirectChat(gwen);
+		const before = await fetchPersonLanguageCounts(stack());
+
+		await askBot(stack(), { matrix: gina }, ginaRoom, 'hilfe');
+		await askBot(stack(), { matrix: gus }, gusRoom, 'aiuto');
+		await askBot(stack(), { matrix: gwen }, gwenRoom, 'aiuto');
+
+		const after = await fetchPersonLanguageCounts(stack());
+		expect({
+			language: after.language - before.language,
+			none: after.none - before.none,
+			unanswered: after.unanswered - before.unanswered
+		}).toEqual({ language: 1, none: 1, unanswered: 1 });
+	});
+
 	it('writes to a person in the language the server last answered for them when it does not answer, and in the bridge’s once it last answered that they chose none', async () => {
 		const server = getTwakeChat(stack());
 		const hilde = await stack().registerUser('hilde');
@@ -292,6 +318,18 @@ function hideTokens(stack: () => Stack): void {
 	afterEach(() => {
 		for (const token of getTwakeChat(stack()).receivedTokens) stack().logGuard.addCanary(token);
 	});
+}
+
+// What the bridge counted so far of the server's answers to a person's language.
+async function fetchPersonLanguageCounts(
+	stack: Stack
+): Promise<Record<PersonLanguageOutcome, number>> {
+	const { metricsUrl } = stack.bridge;
+	return {
+		language: await fetchPersonLanguageCount(metricsUrl, 'language'),
+		none: await fetchPersonLanguageCount(metricsUrl, 'none'),
+		unanswered: await fetchPersonLanguageCount(metricsUrl, 'unanswered')
+	};
 }
 
 // Ends the session the token belongs to, as a homeserver does when it signs a device out.
