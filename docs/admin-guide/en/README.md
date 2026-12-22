@@ -40,7 +40,7 @@ What crosses and what does not:
 
 ### 1. Ask LINAGORA to turn on Microsoft Teams
 
-Sign in to Twake Pro and open Microsoft Teams in the left menu, under Workplace configuration. If you do not see it, or if the page says "Microsoft Teams is not activated for your organization", select Contact us and say that you want it, and whether you want case 1, case 2 or both. LINAGORA turns the section on and creates the bridge of your organization. The page then shows the bridge's state, Waiting for its home tenant.
+Sign in to Twake Pro and open Microsoft Teams in the left menu, under Workplace configuration. If you do not see it, or if the page says "Microsoft Teams is not activated for your organization", select Contact us and say that you want it, whether you want case 1, case 2 or both, and, if you want the bridge bot's help in another language than French, which one. LINAGORA turns the section on and creates the bridge of your organization. The page then shows the bridge's state, Waiting for its home tenant. [What an internal user sees](#what-an-internal-user-sees) tells what the bridge's language changes.
 
 If Twake Pro says that your account cannot manage the Microsoft Teams bridge, ask an owner of your organization to give you access.
 
@@ -149,7 +149,7 @@ Microsoft tenants lists the home tenant and the partner tenants, each with its n
 
 ### Trace
 
-Trace lists the changes made to your bridge, newest first: who made them, when and whether they worked. You can filter by Author, Action, From and To, and the trace keeps twelve months. It records the creation and the deletion of the bridge, the changes of tenants and of the allowlist, and the asks, the revocations and the uses of connection URLs. The people of LINAGORA appear as LINAGORA, and a failure is told without its technical reason.
+Trace lists the changes made to your bridge, newest first: who made them, when and whether they worked. You can filter by Author, Action, From and To, and the trace keeps twelve months. It records the creation and the deletion of the bridge, the changes of tenants, of the allowlist and of the bridge's language, and the asks, the revocations and the uses of connection URLs. The people of LINAGORA appear as LINAGORA, and a failure is told without its technical reason.
 
 ### Statements
 
@@ -165,7 +165,7 @@ Statements lists the internal users billed for your organization, month by month
 
 **What the bridge says in the rooms.** The first message of each room lists what does not cross. When a message cannot be sent or shown, the bridge bot says so in the room, for example when an edit made in Twake Chat did not reach Microsoft Teams.
 
-**The language.** The bridge bot writes in French today, whatever the language of the person, and so do its notices in the rooms. The sign-in and connection pages follow the language of the browser.
+**The language.** The bridge bot writes in French today, whatever the language of the person: its messages about links and sign-in URLs, and its notices in the rooms, are in French. Only its help, its answer to an unknown command and the topic of each room follow the language of the bridge, which is one of the seven languages of Twake (German, English, Spanish, French, Italian, Russian or Vietnamese). LINAGORA sets it when it creates the bridge, French unless you ask for another, and can change it later: ask LINAGORA. The sign-in and connection pages follow the language of the browser.
 
 **A broken link.** When Microsoft no longer lets the bridge act through an account, for example when the tenant's administrator disabled it, the bot says so and sends a new sign-in URL. The person opens it once the cause is gone, and the Microsoft Teams messages sent meanwhile arrive after it.
 
