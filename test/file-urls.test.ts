@@ -111,7 +111,7 @@ describe('files an internal user sends in a portal room', () => {
 		expect(message.caption).toBe(caption);
 		expect(fileUrl.origin).toBe(new URL(stack().bridge.httpUrl).origin);
 		expect(fileUrl.pathname).toMatch(/^\/files\/[A-Za-z0-9_-]{43}$/);
-		expect(describeDetailsBetween('12,3 ko', sentAfter, sentBefore)).toContain(message.details);
+		expect(describeFileDetailsBetween('12,3 ko', sentAfter, sentBefore)).toContain(message.details);
 		expect(opened.status).toBe(200);
 		expect((await readBytes(opened)).equals(PDF)).toBe(true);
 		expect(readSafetyHeaders(opened)).toEqual({
@@ -134,7 +134,7 @@ describe('files an internal user sends in a portal room', () => {
 		const opened = await fetch(message.href);
 
 		expect(message.caption).toBe('');
-		expect(describeDetailsBetween(null, sentAfter, sentBefore)).toContain(message.details);
+		expect(describeFileDetailsBetween(null, sentAfter, sentBefore)).toContain(message.details);
 		expect(opened.status).toBe(200);
 		expect((await readBytes(opened)).equals(PAGE)).toBe(true);
 		expect(readSafetyHeaders(opened)).toEqual({
@@ -264,8 +264,8 @@ describe('files an internal user sends in a portal room', () => {
 		const openedSound = await fetch(sound.href);
 
 		expect([video.caption, sound.caption]).toEqual([caption, '']);
-		expect(describeDetailsBetween('2,5 ko', sentAfter, sentBefore)).toContain(video.details);
-		expect(describeDetailsBetween('1 ko', sentAfter, sentBefore)).toContain(sound.details);
+		expect(describeFileDetailsBetween('2,5 ko', sentAfter, sentBefore)).toContain(video.details);
+		expect(describeFileDetailsBetween('1 ko', sentAfter, sentBefore)).toContain(sound.details);
 		expect((await readBytes(openedVideo)).equals(VIDEO)).toBe(true);
 		expect((await readBytes(openedSound)).equals(SOUND)).toBe(true);
 		expect([openedVideo, openedSound].map(readSafetyHeaders)).toEqual([
@@ -308,9 +308,9 @@ describe('files an internal user sends in a portal room', () => {
 		const opened = await fetch(declared.href);
 
 		expect(declared.caption).toBe(caption);
-		expect(describeDetailsBetween('3 Mo', sentAfter, sentBefore)).toContain(declared.details);
-		expect(describeDetailsBetween(null, sentAfter, sentBefore)).toContain(unsized.details);
-		expect(describeDetailsBetween(null, sentAfter, sentBefore)).toContain(understated.details);
+		expect(describeFileDetailsBetween('3 Mo', sentAfter, sentBefore)).toContain(declared.details);
+		expect(describeFileDetailsBetween(null, sentAfter, sentBefore)).toContain(unsized.details);
+		expect(describeFileDetailsBetween(null, sentAfter, sentBefore)).toContain(understated.details);
 		expect(opened.status).toBe(200);
 		expect((await readBytes(opened)).equals(LARGE_IMAGE)).toBe(true);
 		expect(readSafetyHeaders(opened)).toEqual({
@@ -345,7 +345,7 @@ describe('files an internal user sends in a portal room', () => {
 		);
 
 		for (const [index, message] of messages.entries()) {
-			expect(describeDetailsBetween(sizes[index] ?? null, sentAfter, sentBefore)).toContain(
+			expect(describeFileDetailsBetween(sizes[index] ?? null, sentAfter, sentBefore)).toContain(
 				message.details
 			);
 			expect(served[index]?.equals(files[index]?.bytes ?? Buffer.alloc(0))).toBe(true);
@@ -519,7 +519,7 @@ describe('files an internal user sends in a portal room of an Italian bridge', (
 		const sentBefore = new Date();
 
 		expect(
-			describeDetailsBetween('12,3 kB', sentAfter, sentBefore, SEVEN_DAYS_MS, ITALIAN)
+			describeFileDetailsBetween('12,3 kB', sentAfter, sentBefore, SEVEN_DAYS_MS, ITALIAN)
 		).toContain(message.details);
 	});
 });
@@ -763,7 +763,7 @@ function readFileUrlMessage(message: ChatMessage): FileUrlMessage {
 	};
 }
 
-// How a bridge of a language writes the day its file's URL expires after a file's name.
+// How a bridge of a language writes the day its file URL expires in the file details.
 interface DayWording {
 	readonly until: string;
 	readonly months: readonly string[];
@@ -809,21 +809,21 @@ const ITALIAN: DayWording = {
 	first: '1'
 };
 
-// What the message may say after a file's name when its URL was made between the two times, which
-// may fall on either side of midnight in Paris.
-function describeDetailsBetween(
+// The file details the message may give when its URL was made between the two times, which may
+// fall on either side of midnight in Paris.
+function describeFileDetailsBetween(
 	size: string | null,
 	sentAfter: Date,
 	sentBefore: Date,
 	lifetimeMs = SEVEN_DAYS_MS,
 	wording = FRENCH
 ): string[] {
-	return [sentAfter, sentBefore].map((at) => describeDetails(size, at, lifetimeMs, wording));
+	return [sentAfter, sentBefore].map((at) => describeFileDetails(size, at, lifetimeMs, wording));
 }
 
-// What the message says after a file's name: its size, when given, and the day its URL, made at
-// that time, expires in Paris.
-function describeDetails(
+// The file details the message gives: the size, when given, and the day the URL, made at that
+// time, expires in Paris.
+function describeFileDetails(
 	size: string | null,
 	madeAt: Date,
 	lifetimeMs: number,

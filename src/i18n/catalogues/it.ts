@@ -225,7 +225,7 @@ export const ITALIAN: Catalogue = {
 			title: 'File non disponibile al momento',
 			message: 'Questo file non è disponibile al momento. Riprovi tra qualche minuto.'
 		},
-		servedFile: (size, expiresAt, formats) => {
+		fileDetails: (size, expiresAt, formats) => {
 			const until = `disponibile fino al giorno ${formats.day(expiresAt)}`;
 			return size === null ? until : `${formats.size(size)}, ${until}`;
 		}

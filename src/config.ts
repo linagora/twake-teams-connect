@@ -533,9 +533,9 @@ export interface Config extends RegistrationSettings, Omit<ServiceSettings, 'mic
 	readonly signInStatePrefix: string;
 	readonly fileUrlLifetimeMs: number;
 	readonly fileUrlsEnabled: boolean;
-	// What speaks to a whole room, as the topic of each portal room, and the line that follows a
-	// file's name in a Teams message, are written in it, and so is the bridge bot unless the bridge
-	// asks each person's language.
+	// What speaks to a whole room, as the topic of each portal room, and the file details of a Teams
+	// message, are written in it, and so is the bridge bot unless the bridge asks each person's
+	// language.
 	readonly bridgeLanguage: Language;
 	// Whether the bridge asks the organization's Twake Chat server for each person's language, and
 	// how long it then goes without asking after that server failed to answer.

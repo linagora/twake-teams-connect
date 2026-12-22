@@ -216,7 +216,7 @@ export const ENGLISH: Catalogue = {
 			title: 'File unavailable for now',
 			message: 'This file is unavailable for now. Try again in a few minutes.'
 		},
-		servedFile: (size, expiresAt, formats) => {
+		fileDetails: (size, expiresAt, formats) => {
 			const until = `available until ${formats.day(expiresAt)}`;
 			return size === null ? until : `${formats.size(size)}, ${until}`;
 		}

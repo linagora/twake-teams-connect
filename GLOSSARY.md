@@ -85,12 +85,16 @@ _Avoid_: invitation, proposal
 The address the bridge serves for one file an internal user sent in a portal room, which a Teams message carries and which opens the file for whoever has it while the bridge admin leaves file URLs on, until it expires or the file's event is deleted. French: adresse de fichier.
 _Avoid_: file link, download link
 
+**File details**:
+What the bridge writes in parentheses after a file's name in the Teams message that carries its file URL: the file's size, when the event gives one, and the day the file URL expires. The Teams users of the chat read it, so it is in the bridge's language. French: détails du fichier.
+_Avoid_: file line, file info
+
 **Bridge bot**:
 The Matrix user owned by the bridge that talks with each internal user in a direct chat, where it sends the sign-in URLs and answers the commands, and that posts the bridge's notices in each portal room. French: bot de la passerelle.
 _Avoid_: bridge account, service bot
 
 **Bridge's language**:
-The language in which the bridge writes what speaks to a whole room, as the topic of a portal room, what the Teams users of a chat read, as the line that follows a file's name, and what it says to a person whose own language it does not know. One of the seven languages of Twake's front ends, French unless the bridge admin chooses another. French: langue de la passerelle.
+The language in which the bridge writes what speaks to a whole room, as the topic of a portal room, what the Teams users of a chat read, as the file details, and what it says to a person whose own language it does not know. One of the seven languages of Twake's front ends, French unless the bridge admin chooses another. French: langue de la passerelle.
 _Avoid_: default language, bot language
 
 **Notice's audience**:

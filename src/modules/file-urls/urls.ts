@@ -55,12 +55,13 @@ export async function deleteFileUrl(database: DatabaseHandle, id: string): Promi
 	await database.db.delete(fileUrls).where(eq(fileUrls.id, id));
 }
 
-// What the Teams message says of a file after its name: its size, when the event gives one, and
-// the day its URL expires, in the language the Teams users of the chat read, which is the bridge's.
-export function describeServedFile(
+// The file details: what the Teams message says of a file after its name, its size, when the event
+// gives one, and the day its URL expires, in the language the Teams users of the chat read, which
+// is the bridge's.
+export function describeFileDetails(
 	size: number | null,
 	expiresAt: Date,
 	language: Language
 ): string {
-	return CATALOGUES[language].fileUrl.servedFile(size, expiresAt, FORMATS[language]);
+	return CATALOGUES[language].fileUrl.fileDetails(size, expiresAt, FORMATS[language]);
 }

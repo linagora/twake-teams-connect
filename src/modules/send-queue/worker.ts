@@ -49,7 +49,7 @@ import {
 import { findEmoji } from '../bridging/reactions.js';
 import {
 	deleteFileUrl,
-	describeServedFile,
+	describeFileDetails,
 	saveFileUrl,
 	type FileUrlSettings
 } from '../file-urls/urls.js';
@@ -83,7 +83,7 @@ export interface SendQueueWorkerDeps extends LinkAccessDeps {
 	readonly metrics: Metrics;
 	readonly stuckAfterMs: number;
 	readonly retries: RetrySettings;
-	// The language of what the Teams users of a chat read, as the line that follows a file's name.
+	// The language of what the Teams users of a chat read, as the file details.
 	readonly bridgeLanguage: Language;
 	// Null when the bridge admin turned file URLs off.
 	readonly fileUrls: FileUrlSettings | null;
@@ -718,7 +718,7 @@ async function fetchFileToSend(
 	const served: ServedFile = {
 		name: file.name,
 		url: saved.url,
-		details: describeServedFile(file.size, saved.expiresAt, deps.bridgeLanguage)
+		details: describeFileDetails(file.size, saved.expiresAt, deps.bridgeLanguage)
 	};
 	const content: SentContent = { kind: 'file', file: served, caption: computeCaption(file) };
 	return { kind: 'ready', ...link, content, ids: { ...ids, fileUrlId: saved.id } };

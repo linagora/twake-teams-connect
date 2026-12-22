@@ -231,7 +231,7 @@ export const RUSSIAN: Catalogue = {
 			title: 'Файл временно недоступен',
 			message: 'Этот файл временно недоступен. Повторите попытку через несколько минут.'
 		},
-		servedFile: (size, expiresAt, formats) => {
+		fileDetails: (size, expiresAt, formats) => {
 			const until = `доступно до ${formats.day(expiresAt)}`;
 			return size === null ? until : `${formats.size(size)}, ${until}`;
 		}
