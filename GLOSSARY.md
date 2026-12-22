@@ -47,6 +47,10 @@ Linagora's Microsoft 365 tenant that stands in for the home tenant during the pr
 An internal user's Teams account in a partner tenant, invited by that tenant, without a licence. French: compte invité.
 _Avoid_: B2B account, external account
 
+**Guests' team**:
+The team that a partner tenant holds for the guest accounts alone, since Microsoft requires a guest account to be in a team before Teams works for it. French: équipe des invités.
+_Avoid_: shared team, partner team
+
 **Licensed account**:
 An internal user's Teams account in the home tenant, under a licence that includes Teams. French: compte sous licence.
 _Avoid_: home account, Teams licence
@@ -192,6 +196,18 @@ _Avoid_: tenant onboarding, tenant registration
 **Connection URL**:
 The unguessable URL, serving once and for a limited time, that an organization admin gives a tenant admin for a tenant connection, and that can be revoked before it is used. It is pending until it is used, expires or is revoked. French: URL de connexion.
 _Avoid_: connection link, consent link, invitation
+
+**Tenant setup**:
+What the platform does in a tenant, in its tenant admin's session, so that the bridge can act there: require assignment on the LINAGORA app, assign the accounts and, in a partner tenant, invite the guest accounts and add them to the guests' team, or take these away from a person who left the allowlist. French: préparation du tenant.
+_Avoid_: provisioning, onboarding
+
+**Onboarding app**:
+LINAGORA's second Microsoft Entra app, apart from the one the bridge acts through, whose delegated permissions the platform uses for a tenant setup, with a token it keeps for no longer than the tenant admin's session. French: application d'onboarding.
+_Avoid_: setup app, admin app
+
+**Update URL**:
+The URL, unguessable, serving once and for a limited time, that an organization admin asks for when a connected tenant's tenant setup has changes waiting, and gives its tenant admin, whose session applies them all. It can be revoked before it is used. French: URL de mise à jour.
+_Avoid_: update link, reconnection URL
 
 **Billed internal user**:
 An internal user who had a link, broken or not, on at least one day of a month, and for whom the platform bills the sponsor that month. French: collaborateur facturé.
