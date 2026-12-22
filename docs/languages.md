@@ -99,6 +99,10 @@ The texts of each language use these words for the recurring terms. The French a
 | organization ID | identifiant de l’organisation | organization ID | Kennung der Organisation | identificador de la organización |
 | Matrix account | compte Matrix | Matrix account | Matrix-Konto | cuenta de Matrix |
 | domain | domaine | domain | Domäne | dominio |
+| portal room | salon | room | Raum | sala |
+| Teams chat | discussion Teams | Teams chat | Teams-Chat | chat de Teams |
+| command (the bridge bot's) | commande | command | Befehl | comando |
+| end-to-end encryption | chiffrement de bout en bout | end-to-end encryption | Ende-zu-Ende-Verschlüsselung | cifrado de extremo a extremo |
 
 | Term | `it` | `ru` | `vi` |
 | ---- | ---- | ---- | ---- |
@@ -123,6 +127,10 @@ The texts of each language use these words for the recurring terms. The French a
 | organization ID | identificatore dell’organizzazione | идентификатор организации | mã định danh của tổ chức |
 | Matrix account | account Matrix | учетная запись Matrix | tài khoản Matrix |
 | domain | dominio | домен | tên miền |
+| portal room | stanza | комната | phòng |
+| Teams chat | chat di Teams | чат Teams | cuộc trò chuyện Teams |
+| command | comando | команда | lệnh |
+| end-to-end encryption | crittografia end-to-end | сквозное шифрование | mã hóa đầu cuối |
 
 Product names stay as they are in every language: Twake Chat, Microsoft Teams, Microsoft 365, Microsoft Entra, LINAGORA, and the names of the app and of the script, which `src/i18n/names.ts` holds.
 
@@ -133,5 +141,6 @@ Product names stay as they are in every language: Twake Chat, Microsoft Teams, M
 - Russian writes `е` for `ё`, as Microsoft's pages do.
 - A tenant's name sits after a word that names what it is ("Your Teams account in Contoso", "Ihr Teams-Konto bei Contoso", "Ваша учетная запись Teams в арендаторе Contoso"), so that no article, case or agreement depends on the name.
 - Where a text asks the reader to send the bridge bot's command `link`, the new languages write it between the language's quotation marks, so that it is not read as a word. The French keeps its existing text, which writes it bare.
+- In the usage of a command, the placeholder of a value is the table's word for it, shortened to the part that names it: `<email>` for an email address (`<E-Mail>` in German, `<correo>` in Spanish, `<e-mail>` in Italian, `<почта>` in Russian) and `<tenant>` for a tenant (`<Mandant>`, `<inquilino>`, `<арендатор>`).
 - The steps of the connection give the label of the Microsoft Entra admin center's page in the language, then the English label in brackets, as the French text did: an admin may run the center in English. Vietnamese gives the English label alone, since the Vietnamese pages of learn.microsoft.com are in English ([the research note](research/2026-12-21-entra-labels-in-seven-languages.md)).
 - Where the French and the English texts of a failure differ, the new languages follow the French message, which says more (what a used URL means for a tenant, what a step that expired lets the admin do), and the English title of "Microsoft does not answer", which says what the message says.

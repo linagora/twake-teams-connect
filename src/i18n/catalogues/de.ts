@@ -248,5 +248,18 @@ export const GERMAN: Catalogue = {
 		noDomains: 'Die Domänen konnten nicht gelesen werden: Die zugehörige Spalte bleibt leer.',
 		noNames:
 			'Die Namen konnten nicht aus dem Verzeichnis gelesen werden: Die zugehörige Spalte bleibt leer.'
+	},
+	bot: {
+		portalRoomTopic:
+			'Mit einem Microsoft-Teams-Chat verbunden. Dieser Raum ist nicht Ende-zu-Ende-verschlüsselt: Ihre Nachrichten verlassen Twake Chat in Richtung Teams.',
+		help: [
+			'Befehle der Teams-Bridge:',
+			'• link: sendet Ihnen Ihre Anmelde-URLs für jeden Mandanten ohne aktive Verknüpfung',
+			'• unlink [<Mandant>]: entfernt Ihre Verknüpfung mit diesem Mandanten oder alle Ihre Verknüpfungen',
+			'• status: zeigt den Zustand Ihrer Verknüpfungen, Mandant für Mandant',
+			'• chat <E-Mail> [<E-Mail> ...]: öffnet einen Teams-Chat mit diesen Personen',
+			'• help: zeigt diese Hilfe an'
+		],
+		unknownCommand: 'Unbekannter Befehl. Senden Sie „help“, um die Befehle zu sehen.'
 	}
 };
