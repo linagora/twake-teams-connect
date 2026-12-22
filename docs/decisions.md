@@ -2572,3 +2572,73 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: maintainer, in a session with the agent on 2026-12-22
 - Why: the admin of a Microsoft tenant is often not the organization admin: it may be the IT of the organization's company, or of a partner for a partner tenant, so a page per kind of tenant spares them the rest of the process and is the one that gets forwarded. A guide kept with the code changes in the pull request that changes the process, so that it never describes a process that is gone, and it is written now, before the organizations onboard. Twake Academy is Twake's public knowledge base, with pages on administration in French and English.
 - Scope: Lot 9 (spec #326), `docs/admin-guide/` and `AGENTS.md`. The links to the guide from Twake Pro's section and from the connection page, and its move to Twake Academy, are separate changes.
+
+## 2026-12-22, [Architecture] The platform sets up a tenant in its tenant admin's session, through a LINAGORA onboarding app, and keeps no token
+
+- Decision: after the bridge's consent, the session that a connection URL opens asks the tenant admin to consent to LINAGORA's onboarding app, whose delegated permissions cover the tenant setup, and the platform makes every change of the setup with the tenant admin's token in that session, then drops the token. The bridge's own app keeps its six delegated permissions, and no application permission is asked for. A later change of the setup waits for an update URL. [ADR 0013](adr/0013-the-platform-sets-up-a-tenant-in-its-tenant-admins-session.md) records it, proposed until a run in two tenants.
+- Decided by: the maintainer, in a design session with the agent on 2026-12-22, as the agent recommended
+- Why: the maintainer wants an onboarding with as few technical steps as possible for the organization admin and the tenant admins, the date of 2027-01-04 being theoretical. Microsoft refuses application permissions for adding a guest account to a team and for the organization's app catalog, consent to application permissions takes a Privileged Role Administrator, and `AppRoleAssignment.ReadWrite.All` held by the platform would be an escalation path in every connected tenant ([facts of 2026-12-22](research/2026-12-22-onboarding-automation.md), §1.1, §1.2, §1.5). The setup's permissions on the bridge's own app would be asked for by every consent of the bridge, whose `/.default` asks for everything registered on the app (inference, §1.1).
+- Scope: the tenant connection, case 1 and case 2.
+
+## 2026-12-22, [Product] A guest account is invited without Microsoft's email, and the bridge bot gives its internal user the redemption link
+
+- Decision: the tenant setup invites each guest account without Microsoft's invitation email (`sendInvitationMessage` false), and the bridge bot gives the internal user, in Twake Chat, the redemption link that Microsoft returns, with the sign-in URL of that tenant. The run checks first whether the bridge's own sign-in redeems the invitation by itself, which would spare the person the redemption link.
+- Decided by: the maintainer, in a design session with the agent on 2026-12-22, as the agent recommended
+- Why: Microsoft's invitation email opens with a phishing warning, and Microsoft advises telling the partners in advance ([the guide's partner tenant page](admin-guide/en/partner-tenant.md)). The redemption has no API, so the person still goes through it once ([facts of 2026-12-22](research/2026-12-22-onboarding-automation.md), §2.1), and the bridge bot is where they already get their sign-in URLs.
+- Scope: case 1, partner tenants.
+
+## 2026-12-22, [Security] The tenant setup requires assignment on the LINAGORA app and assigns the accounts itself
+
+- Decision: every tenant setup, home or partner, requires assignment on the app the bridge acts through, and assigns the account of each person of the allowlist whose entry names the tenant. An update removes the assignment of a person who left.
+- Decided by: the maintainer, in a design session with the agent on 2026-12-22, as the agent recommended
+- Why: a tenant-wide consent lets every account of the tenant use the app "unless otherwise restricted" ([the guide's home tenant page](admin-guide/en/home-tenant.md)), which the guide asks every tenant admin to restrict by hand. Requiring assignment and assigning take delegated `Application.ReadWrite.All` and `AppRoleAssignment.ReadWrite.All` with `Application.Read.All` ([facts of 2026-12-22](research/2026-12-22-onboarding-automation.md), §1.2).
+- Scope: case 1.
+
+## 2026-12-22, [Product] The guest accounts of a partner tenant join a guests' team that the tenant setup creates
+
+- Decision: the tenant setup creates, or finds again, a team for the guest accounts alone, and adds each guest account to it. It never uses a team that holds the partner's own channels and files, and the tenant admin chooses no team.
+- Decided by: the maintainer, in a design session with the agent on 2026-12-22, as the agent recommended
+- Why: Microsoft requires a guest account to be in a team before Teams works for it, and a guest can take part in the team's channels and open its files ([the guide's partner tenant page](admin-guide/en/partner-tenant.md)). Creating a team takes delegated `Team.Create`, works for work or school accounts and answers `202 Accepted` with an operation to follow, and the page does not say who becomes its owner ([Create team](https://learn.microsoft.com/en-us/graph/api/team-post), updated 2026-12-05, read 2026-12-22): the run checks it.
+- Scope: case 1, partner tenants.
+
+## 2026-12-22, [Product] A connected tenant's later changes wait for an update URL that the organization admin asks for in Twake Pro
+
+- Decision: when a change of the allowlist calls for a change in a connected tenant, such as a person added or one who left, Twake Pro shows that the tenant has changes waiting. The organization admin asks for an update URL, which serves once and for a limited time like a connection URL, and gives it to the tenant admin, whose one session applies every change waiting.
+- Decided by: the maintainer, in a design session with the agent on 2026-12-22, as the agent recommended, over an email that the platform would send the tenant admin
+- Why: the platform keeps no token of the tenant admin, so the tenant admin comes back for a change. The organization admin already gives the connection URLs, and an email would make the platform keep the tenant admin's address.
+- Scope: case 1, Twake Pro and the platform.
+
+## 2026-12-22, [UX] A tenant setup whose tenant admin lacks a role does what the roles allow and names what is left
+
+- Decision: the session makes the changes that the signed-in tenant admin's roles allow, and its page says what is done, what is left with the role that it needs, and gives a URL for another admin to finish. Twake Pro shows the tenant as incomplete until then.
+- Decided by: the maintainer, in a design session with the agent on 2026-12-22, as the agent recommended, over requiring a Global Administrator
+- Why: the steps take several Entra roles ([facts of 2026-12-22](research/2026-12-22-onboarding-automation.md), §1.2, §1.3), which a tenant may split between its admins, and refusing until one admin holds them all would block those tenants.
+- Scope: the tenant setup.
+
+## 2026-12-22, [Product] A person who leaves a partner tenant's allowlist loses their guest account at the next update
+
+- Decision: the next update session of a partner tenant removes the assignment of a person who left its allowlist and their place in the guests' team, and deletes their guest account, which the tenant setup created for the bridge alone. By the agent's reading, a guest account that the tenant had before its setup is not deleted: the spec settles it.
+- Decided by: the maintainer, in a design session with the agent on 2026-12-22, as the agent recommended
+- Why: the guest account served the bridge only. "After you delete a user, the account remains in a suspended state for 30 days" ([Restore a deleted user](https://learn.microsoft.com/en-us/entra/fundamentals/users-restore), updated 2026-06-18, read 2026-12-22), a page that does not name guest accounts.
+- Scope: case 1, partner tenants.
+
+## 2026-12-22, [Architecture] The same session sets up case 2's Teams app once case 1 works, and a study weighs one LINAGORA app in the Teams Store
+
+- Decision: once the tenant setup of case 1 works, the home tenant's session also registers the tab's Entra app and its secret, writes and uploads the Teams app's package and reads its catalog id. Installing the app for the Teams colleagues stays a step of the tenant admin in the Teams admin center. A feasibility study weighs one LINAGORA app published in the Teams Store, which would spare each tenant its own Entra app.
+- Decided by: the maintainer, in a design session with the agent on 2026-12-22, who added the study of the Teams Store to the agent's recommendation
+- Why: a custom app's `webApplicationInfo.id` must be registered in the tenant that installs it, so that each tenant has its own Entra app and package outside the Store, and a delegated install covers only the signed-in account. The Store asks for Partner Center, publisher verification and at least one business day of validation, and "Tabs must provide value beyond hosting an existing website." ([facts of 2026-12-22](research/2026-12-22-onboarding-automation.md), §1.5, §1.7, §3).
+- Scope: case 2.
+
+## 2026-12-22, [Product] The partner tenant's script stays, as the way of a tenant admin who does not consent to the onboarding app
+
+- Decision: `scripts/setup-partner-tenant.ps1` and its tests stay once the session does the tenant setup, and the guide gives it, with the steps by hand, to a tenant admin who does not consent to the onboarding app.
+- Decided by: the maintainer, in a design session with the agent on 2026-12-22, as the agent recommended
+- Why: a tenant admin may refuse a second LINAGORA app, and the script does the same steps under Microsoft's own command-line app.
+- Scope: case 1, partner tenants.
+
+## 2026-12-22, [Tech] The run of the tenant setup takes the test tenant as home tenant and a new Microsoft 365 trial as partner tenant
+
+- Decision: the run that decides ADR 0013 uses the test tenant as home tenant and, as partner tenant, a new free trial of Microsoft 365 that the maintainer creates, with the agent's steps. The maintainer signs in and consents, and scripts do the rest.
+- Decided by: the maintainer, in a design session with the agent on 2026-12-22, as the agent recommended
+- Why: the evidence rule asks for two independent tenants, and the partner tenant of the earlier runs expired on 2026-12-13. "Trial-only tenants are limited to 30 days" ([Try or buy a Microsoft 365 for business subscription](https://learn.microsoft.com/en-us/microsoft-365/commerce/try-or-buy-microsoft-365), updated 2026-12-15, read 2026-12-22), so the run happens within the trial's month.
+- Scope: the run of ADR 0013.
