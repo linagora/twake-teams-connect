@@ -11,6 +11,13 @@ import {
 } from './harness/fake-ldap-rest.js';
 import { startFakeHomeserver, type FakeHomeserver } from './harness/fake-homeserver.js';
 import { startFakeWorkplace, type FakeWorkplace } from './harness/fake-workplace.js';
+import {
+	clearLinkPeriods,
+	formatMonthAfter,
+	formatMonthBefore,
+	makeTestMonths,
+	saveCopiedLinkPeriods
+} from './harness/link-periods.js';
 import { CHART_VERSION } from './harness/platform-bridge.js';
 import { startPlatform, type RunningPlatform } from './harness/platform.js';
 import {
@@ -26,6 +33,13 @@ import {
 	listSamplesOf,
 	type AnswerMasks
 } from './harness/samples.js';
+import {
+	callApplicationFile,
+	expectFileSample,
+	listComparedFileSamples,
+	listFileSamples,
+	readFileText
+} from './harness/statement-files.js';
 
 // What the two applications read of the platform, each answer held to its sample in the docs
 // (docs/applications-api-samples/): a screen's own tests take these samples as the platform's
@@ -143,12 +157,21 @@ const DIRECTORY: readonly FakeOrganization[] = [
 	)
 ];
 
+// The statements are read on the platform's own clock: this month and the one before, which a
+// sample holds as the constants 2026-12 and 2026-11.
+const months = makeTestMonths();
+const sampleMonths = new Map([
+	[months.current, '2026-12'],
+	[months.previous, '2026-11']
+]);
+
 describe('what Twake Pro and the Twake dashboard read of the platform', () => {
 	let directory: FakeLdapRest;
 	let homeserver: FakeHomeserver;
 	let workplace: FakeWorkplace;
 	let platform: RunningPlatform;
 	let masks: AnswerMasks;
+	let monthMasks: AnswerMasks;
 	let closedWorkplace = false;
 
 	const callDashboard = (path: string): Promise<ApplicationAnswer> =>
@@ -644,6 +667,189 @@ describe('what Twake Pro and the Twake dashboard read of the platform', () => {
 		});
 	});
 
+	// The statements of a month, which the platform counts from the periods of its bridges' links: a
+	// link is made by signing in at Microsoft, which no test does, so that the periods are put in the
+	// platform's database as the copy of a bridge's periods does. The months are this one and the one
+	// before on the platform's own clock, which every sample holds as 2026-12 and 2026-11.
+	describe('the statements', () => {
+		const bridgeIds = new Map<string, string>();
+
+		const callTwakeProFile = (
+			actor: string,
+			path: string
+		): ReturnType<typeof callApplicationFile> =>
+			callApplicationFile(platform, `/twake-pro${path}`, {
+				token: TWAKE_PRO_TOKEN,
+				actor: encodeURIComponent(actor)
+			});
+		const callDashboardFile = (path: string): ReturnType<typeof callApplicationFile> =>
+			callApplicationFile(platform, `/dashboard${path}`, { token: DASHBOARD_TOKEN });
+		const seedAccounts = (
+			organization: string,
+			localparts: readonly string[],
+			startedAt: Date,
+			endedAt: Date | null
+		): Promise<void> =>
+			saveCopiedLinkPeriods(
+				platform.databaseUrl,
+				localparts.map((localpart) => ({
+					bridgeId: bridgeIds.get(organization) ?? '',
+					matrixUserId: `@${localpart}:${organization}.example.com`,
+					startedAt,
+					endedAt
+				}))
+			);
+
+		beforeAll(async () => {
+			const sampleIds = new Map(
+				[...(masks.values ?? new Map<string, string>())].map(([id, constant]) => [constant, id])
+			);
+			for (const organization of ['acme', 'globex', 'hooli', 'soylent'] as const) {
+				bridgeIds.set(organization, sampleIds.get(SAMPLE_BRIDGE_IDS[organization]) ?? '');
+			}
+			monthMasks = {
+				values: new Map([...(masks.values ?? new Map<string, string>()), ...sampleMonths]),
+				instants: masks.instants
+			};
+			// Three people are billed this month, and three were the month before, one of whom left and
+			// one of whom came; hooli's two were billed the month before alone.
+			await seedAccounts('acme', ['adam', 'leaver'], months.inPrevious(3), null);
+			await seedAccounts('acme', ['dana'], months.inPrevious(3), months.inPrevious(20));
+			await seedAccounts('acme', ['mia'], months.startOfCurrent, null);
+			await seedAccounts(
+				'hooli',
+				['harriet', 'hazel'],
+				months.inPrevious(5),
+				months.inPrevious(20)
+			);
+		});
+
+		it('tells the months that have a statement, from the first that the organization or the platform has to this one', async () => {
+			await expectSample(
+				'twake-pro-statements',
+				await callTwakePro(OWNERS.acme, '/organizations/acme/statements'),
+				monthMasks
+			);
+			await expectSample('dashboard-statements', await callDashboard('/statements'), monthMasks);
+		});
+
+		it('reads the statement of an organization, each person once, with the name the directory gives, and what changed since the month before', async () => {
+			const route = `/organizations/acme/statements/${months.current}`;
+
+			const answer = await callTwakePro(OWNERS.acme, route);
+
+			await expectSample('statement', answer, monthMasks);
+			expect(answer.headers.get('cache-control')).toBe('no-store');
+			await expectSample('statement', await callDashboard(route), monthMasks);
+		});
+
+		it('tells that the directory does not answer, and names nobody', async () => {
+			directory.setAvailable(false);
+			let answer: ApplicationAnswer;
+			try {
+				answer = await callTwakePro(
+					OWNERS.acme,
+					`/organizations/acme/statements/${months.current}`
+				);
+			} finally {
+				directory.setAvailable(true);
+			}
+
+			await expectSample('statement-directory-unavailable', answer, monthMasks);
+		});
+
+		it("reads every organization's statement of the month, one line each", async () => {
+			const answer = await callDashboard(`/statements/${months.current}`);
+
+			await expectSample('dashboard-statements-month', answer, monthMasks);
+		});
+
+		it('hands the statements over as files, in the language asked, French by default, that open in a spreadsheet', async () => {
+			const statement = await callTwakeProFile(
+				OWNERS.acme,
+				`/organizations/acme/statements/${months.current}/csv`
+			);
+			const month = await callDashboardFile(`/statements/${months.current}/csv`);
+
+			for (const file of [statement, month]) {
+				expect(file.status).toBe(200);
+				expect(file.headers.get('content-type')).toBe('text/csv; charset=utf-8');
+				expect([...file.bytes.subarray(0, 3)]).toEqual([0xef, 0xbb, 0xbf]);
+			}
+			expect(statement.headers.get('content-disposition')).toBe(
+				`attachment; filename="statement-acme.example.com-${months.current}.csv"`
+			);
+			expect(month.headers.get('content-disposition')).toBe(
+				`attachment; filename="statements-${months.current}.csv"`
+			);
+			await expectFileSample('statement', readFileText(statement), sampleMonths);
+			await expectFileSample('dashboard-statements-month', readFileText(month), sampleMonths);
+		});
+
+		it('reads the first month of an organization with no month before, where everybody joined, and tells that the directory does not know an organization that it has none of', async () => {
+			await seedAccounts('globex', ['gus'], months.startOfCurrent, null);
+			await seedAccounts('soylent', ['sam'], months.startOfCurrent, null);
+			try {
+				await expectSample(
+					'statement-first-month',
+					await callTwakePro(OWNERS.globex, `/organizations/globex/statements/${months.current}`),
+					monthMasks
+				);
+				await expectSample(
+					'statement-directory-unknown',
+					await callDashboard(`/organizations/soylent/statements/${months.current}`),
+					monthMasks
+				);
+			} finally {
+				// What the later tests read is the platform's before these two organizations had a person.
+				await clearLinkPeriods(platform.databaseUrl, bridgeIds.get('globex') ?? '');
+				await clearLinkPeriods(platform.databaseUrl, bridgeIds.get('soylent') ?? '');
+			}
+		});
+
+		it('refuses what is no month, a language that is none and a month that has no statement, as every read refuses', async () => {
+			const statements = '/organizations/acme/statements';
+			for (const month of ['2026-13', 'december', '2026-12-01']) {
+				await expectSample(
+					'refusal-invalid',
+					await callTwakePro(OWNERS.acme, `${statements}/${month}`)
+				);
+				await expectSample('refusal-invalid', await callDashboard(`/statements/${month}`));
+			}
+			await expectSample(
+				'refusal-invalid',
+				await callTwakePro(OWNERS.acme, `${statements}/${months.current}/csv?language=pt`)
+			);
+			for (const month of [formatMonthBefore(months.previous), formatMonthAfter(months.current)]) {
+				await expectSample(
+					'refusal-not-found',
+					await callTwakePro(OWNERS.acme, `${statements}/${month}`)
+				);
+				await expectSample('refusal-not-found', await callDashboard(`/statements/${month}`));
+			}
+			await expectSample(
+				'refusal-not-found',
+				await callTwakePro(OWNERS.umbrella, `/organizations/umbrella/statements/${months.current}`)
+			);
+		});
+
+		it('refuses the statements of an organization that the person does not own, and a call without its token or its actor', async () => {
+			const route = `/organizations/acme/statements/${months.current}`;
+			await expectSample('refusal-forbidden', await callTwakePro(OWNERS.globex, route));
+			await expectSample('refusal-forbidden', await callTwakePro(OWNERS.globex, `${route}/csv`));
+			await expectSample(
+				'refusal-actor-required',
+				await callApplication(platform, `/twake-pro${route}`, { token: TWAKE_PRO_TOKEN })
+			);
+			await expectSample(
+				'refusal-unauthorized',
+				await callApplication(platform, `/dashboard/statements/${months.current}`, {
+					token: TWAKE_PRO_TOKEN
+				})
+			);
+		});
+	});
+
 	// The control plane goes away last: what it says of an organization is not told then, and the
 	// bridge, which the platform holds itself, is.
 	describe('when the control plane does not answer', () => {
@@ -670,9 +876,20 @@ describe('what Twake Pro and the Twake dashboard read of the platform', () => {
 
 			await expectSample('refusal-control-plane-unavailable', answer);
 		});
+
+		it('still counts the statements of the month, which the platform holds itself, and gives no domain to any organization', async () => {
+			const answer = await callDashboard(`/statements/${months.current}`);
+
+			await expectSample(
+				'dashboard-statements-month-control-plane-unavailable',
+				answer,
+				monthMasks
+			);
+		});
 	});
 
 	it('is held to a sample by a test for each of the samples that the docs hold', async () => {
 		expect(listComparedSamplesOf('reads')).toEqual(await listSamplesOf('reads'));
+		expect(listComparedFileSamples()).toEqual(await listFileSamples());
 	});
 });

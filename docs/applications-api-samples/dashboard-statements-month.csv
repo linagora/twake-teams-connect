@@ -1,0 +1,10 @@
+﻿Mois;2026-12
+Mois précédent;2026-11
+Ce mois n’est pas terminé : les chiffres peuvent encore changer.
+
+Identifiant de l’organisation;Domaine;Collaborateurs facturés;Collaborateurs facturés le mois précédent;Arrivés depuis le mois précédent;Partis depuis le mois précédent
+acme;acme.example.com;3;3;1;1
+globex;globex.example.com;0;0;0;0
+hooli;hooli.example.com;0;2;0;2
+initech;initech.example.com;0;0;0;0
+soylent;;0;0;0;0

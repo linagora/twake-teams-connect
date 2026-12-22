@@ -1,0 +1,22 @@
+{
+  "status": 200,
+  "body": {
+    "month": "2026-12",
+    "isOver": false,
+    "organization": {
+      "id": "soylent",
+      "domain": null
+    },
+    "directory": "unknown",
+    "billedInternalUsers": 1,
+    "previous": null,
+    "people": [
+      {
+        "matrixUserId": "@sam:soylent.example.com",
+        "displayName": null,
+        "hasJoined": true
+      }
+    ],
+    "left": []
+  }
+}

@@ -1,0 +1,22 @@
+{
+  "status": 200,
+  "body": {
+    "month": "2026-12",
+    "isOver": false,
+    "organization": {
+      "id": "globex",
+      "domain": "globex.example.com"
+    },
+    "directory": "available",
+    "billedInternalUsers": 1,
+    "previous": null,
+    "people": [
+      {
+        "matrixUserId": "@gus:globex.example.com",
+        "displayName": "Gus Owner",
+        "hasJoined": true
+      }
+    ],
+    "left": []
+  }
+}

@@ -1,0 +1,51 @@
+{
+  "status": 200,
+  "body": {
+    "month": "2026-12",
+    "isOver": false,
+    "previousMonth": "2026-11",
+    "controlPlane": "unavailable",
+    "organizations": [
+      {
+        "id": "acme",
+        "domain": null,
+        "billedInternalUsers": 3,
+        "previousBilledInternalUsers": 3,
+        "joined": 1,
+        "left": 1
+      },
+      {
+        "id": "globex",
+        "domain": null,
+        "billedInternalUsers": 0,
+        "previousBilledInternalUsers": 0,
+        "joined": 0,
+        "left": 0
+      },
+      {
+        "id": "hooli",
+        "domain": null,
+        "billedInternalUsers": 0,
+        "previousBilledInternalUsers": 2,
+        "joined": 0,
+        "left": 2
+      },
+      {
+        "id": "initech",
+        "domain": null,
+        "billedInternalUsers": 0,
+        "previousBilledInternalUsers": 0,
+        "joined": 0,
+        "left": 0
+      },
+      {
+        "id": "soylent",
+        "domain": null,
+        "billedInternalUsers": 0,
+        "previousBilledInternalUsers": 0,
+        "joined": 0,
+        "left": 0
+      }
+    ]
+  }
+}
