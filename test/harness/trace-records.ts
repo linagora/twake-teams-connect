@@ -117,6 +117,17 @@ export async function saveTraceRecords(
 	}
 }
 
+// Empties the trace, so that a world starts from the records it writes: the creation of a bridge
+// records itself.
+export async function clearTrace(platformUrl: string): Promise<void> {
+	const sql = postgres(platformUrl, { max: 1, onnotice: () => undefined });
+	try {
+		await sql`delete from platform.trace`;
+	} finally {
+		await sql.end();
+	}
+}
+
 // Whether each of the records is still in the trace, by id.
 export async function fetchTraceIds(platformUrl: string): Promise<number[]> {
 	const sql = postgres(platformUrl, { max: 1, onnotice: () => undefined });
