@@ -11,6 +11,7 @@
       "twakeChatUrl": "https://chat.soylent.example.com",
       "state": "waiting for its home tenant",
       "failedStep": null,
+      "failedReason": null,
       "exitsInRow": 0,
       "links": null,
       "tenants": {

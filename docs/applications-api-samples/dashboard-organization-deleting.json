@@ -15,6 +15,7 @@
       "twakeChatUrl": "https://chat.hooli.example.com",
       "state": "deleting",
       "failedStep": null,
+      "failedReason": null,
       "exitsInRow": 0,
       "links": null,
       "tenants": {

@@ -8,6 +8,7 @@
       "twakeChatUrl": "https://chat.initech.example.com",
       "state": "creating",
       "failedStep": null,
+      "failedReason": null,
       "exitsInRow": 0,
       "links": null,
       "tenants": {

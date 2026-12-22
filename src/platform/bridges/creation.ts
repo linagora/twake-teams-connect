@@ -11,9 +11,15 @@ import {
 	type OrganizationRegistrar
 } from '../organizations/registrar.js';
 import { WAITING_FOR_HOME_TENANT } from '../schema.js';
+import type { TraceAuthor } from '../trace/store.js';
 import { ensureBridgeDatabase } from './databases.js';
 import type { BridgeLocks } from './locks.js';
-import type { BridgeProcess, BridgeProcesses, Readiness } from './processes.js';
+import {
+	PlatformStoppingError,
+	type BridgeProcess,
+	type BridgeProcesses,
+	type Readiness
+} from './processes.js';
 import { renderBridgeRegistrations } from './registrations.js';
 import {
 	makeBridgeSecrets,
@@ -28,7 +34,7 @@ import {
 	makeBridgeId,
 	saveBridge,
 	saveBridgeRequest,
-	saveBridgeState,
+	saveBridgeStepsEnd,
 	type BridgeRequest,
 	type BridgeRow
 } from './store.js';
@@ -103,26 +109,51 @@ export interface ChangeListener {
 // without tenants creates the bridge's database alone: the bridge waits for its home tenant,
 // registered nowhere and without a process. A caller that answers before the creation ends hears
 // when a request with a home tenant is saved, since only its registrations and its start take
-// minutes: the database of a bridge that waits is made in seconds.
+// minutes: the database of a bridge that waits is made in seconds. The bridge keeps the author who
+// asked until the steps end, so that a platform that starts before they do goes on with them, and
+// records them, under the same one.
 export async function createBridge(
 	deps: BridgeRunnerDeps,
+	author: TraceAuthor,
 	creation: CreationRequest,
 	listener: ChangeListener = {}
 ): Promise<CreationResult> {
 	const request = { ...creation, tenants: creation.tenants ?? makeWaitingTenants() };
-	const ensured = await ensureOrganizationBridge(deps, request);
+	const ensured = await ensureOrganizationBridge(deps, request, author);
 	return deps.locks.run(ensured.id, async () => {
 		const found = (await findBridge(deps.database, ensured.id)) ?? ensured;
 		if (found.state !== 'creating') return { kind: 'exists', bridge: found };
 		// Only an earlier request with a home tenant may have registered the bridge.
 		const mayBeRegistered = hasHomeTenant(found.tenants);
-		const bridge = (await saveBridgeRequest(deps.database, found.id, request)) ?? found;
+		// A deletion marks the bridge without waiting for its turn: one that came since the bridge was
+		// read wins, and the request is not saved over it.
+		const bridge = await saveBridgeRequest(deps.database, found.id, request, author);
+		if (bridge === null) {
+			return { kind: 'exists', bridge: (await findBridge(deps.database, found.id)) ?? found };
+		}
 		if (hasHomeTenant(bridge.tenants)) listener.onSaved?.(bridge);
 		return runCreationSteps(deps, bridge, mayBeRegistered);
 	});
 }
 
 export type CreationStepsResult = Exclude<CreationResult, { readonly kind: 'exists' }>;
+
+// Goes on with the steps of a creation that a stop of the platform interrupted, in the bridge's turn,
+// from the request the bridge holds: its row is `creating` with no failed step, which a reader takes
+// for steps that go on. The bridge may be registered, whatever its request says, so that the steps
+// take its registrations away when it waits for its home tenant. It finds nothing left when the
+// bridge is no longer `creating` with no failed step once its turn comes: its steps ended or stopped
+// meanwhile, run by a creation asked again.
+export async function resumeCreation(
+	deps: BridgeRunnerDeps,
+	bridgeId: string
+): Promise<CreationStepsResult | { readonly kind: 'nothing left' }> {
+	return deps.locks.run(bridgeId, async () => {
+		const found = await findBridge(deps.database, bridgeId);
+		if (found?.state !== 'creating' || found.failedStep !== null) return { kind: 'nothing left' };
+		return runCreationSteps(deps, found);
+	});
+}
 
 // Runs the steps a bridge's tenants ask: with a home tenant, the database, the registrations and
 // the start, which leave the bridge `running`; without, the database and, while the bridge may be
@@ -178,13 +209,18 @@ export async function runCreationSteps(
 			{ ...ids, step, reason, error: summarizeError(error) },
 			isCreation ? 'bridge creation failed' : 'bridge change failed'
 		);
-		await saveBridgeState(deps.database, bridge.id, bridge.state, step);
-		return { kind: 'failed', bridge: { ...bridge, failedStep: step }, step, reason };
+		await saveBridgeStepsEnd(deps.database, bridge.id, bridge.state, { step, reason });
+		return {
+			kind: 'failed',
+			bridge: { ...bridge, failedStep: step, failedReason: reason },
+			step,
+			reason
+		};
 	}
 	const state = waits ? WAITING_FOR_HOME_TENANT : 'running';
-	await saveBridgeState(deps.database, bridge.id, state, null);
+	await saveBridgeStepsEnd(deps.database, bridge.id, state, null);
 	deps.logger.info(ids, isCreation ? 'bridge created' : 'bridge changed');
-	return { kind: 'created', bridge: { ...bridge, state, failedStep: null } };
+	return { kind: 'created', bridge: { ...bridge, state, failedStep: null, failedReason: null } };
 }
 
 // What a start of a bridge the platform created needs, made before its process stops: its secrets,
@@ -240,7 +276,8 @@ export function describeFailure(error: unknown): string {
 		error instanceof ForcedUpdateError ||
 		error instanceof OrganizationRegistrationError ||
 		error instanceof BridgeNotReadyError ||
-		error instanceof BridgeNoticesPendingError
+		error instanceof BridgeNoticesPendingError ||
+		error instanceof PlatformStoppingError
 	) {
 		return error.message;
 	}
@@ -253,7 +290,8 @@ export function describeFailure(error: unknown): string {
 // The organization's bridge that is not deleted, made with the request if it has none.
 async function ensureOrganizationBridge(
 	deps: BridgeRunnerDeps,
-	request: BridgeRequest
+	request: BridgeRequest,
+	author: TraceAuthor
 ): Promise<BridgeRow> {
 	const existing = await findOrganizationBridge(deps.database, request.organizationId);
 	if (existing !== null) return existing;
@@ -262,7 +300,8 @@ async function ensureOrganizationBridge(
 		deps.database,
 		id,
 		request,
-		sealBridgeSecrets(deps.secretBox, id, makeBridgeSecrets())
+		sealBridgeSecrets(deps.secretBox, id, makeBridgeSecrets()),
+		author
 	);
 	// Another creation of the same organization recorded its bridge meanwhile.
 	const found = saved ?? (await findOrganizationBridge(deps.database, request.organizationId));

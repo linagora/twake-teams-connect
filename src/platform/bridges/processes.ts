@@ -91,7 +91,9 @@ interface Supervision {
 	stopped: boolean;
 }
 
-class PlatformStoppingError extends Error {
+// A start that the platform refuses once it began to stop: the creation, the change or the deletion
+// that asked for it fails at its step with this reason, and waits to be asked again.
+export class PlatformStoppingError extends Error {
 	override readonly name = 'PlatformStoppingError';
 
 	constructor() {

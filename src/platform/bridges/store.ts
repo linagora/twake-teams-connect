@@ -1,11 +1,59 @@
 import { randomBytes } from 'node:crypto';
-import { and, asc, eq, inArray, ne } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNotNull, ne, notInArray, or } from 'drizzle-orm';
 
 import type { Sealed } from '../../infra/crypto.js';
 import type { DatabaseHandle } from '../../infra/db.js';
 import { bridges, WAITING_FOR_HOME_TENANT, type BridgeState } from '../schema.js';
+import { makeAuthorColumns, readAuthor, type TraceAuthor } from '../trace/store.js';
 
 export type BridgeRow = typeof bridges.$inferSelect;
+
+type AskedByColumns = Pick<
+	BridgeRow,
+	'askedByKind' | 'askedByApplication' | 'askedByRole' | 'askedBySubject' | 'askedByEmail'
+>;
+
+// How the row keeps the author who asked for the work that goes on, as the trace keeps an author:
+// none when nobody has, once the work ended or stopped at a step.
+function makeAskedByColumns(author: TraceAuthor | null): AskedByColumns {
+	if (author === null) {
+		return {
+			askedByKind: null,
+			askedByApplication: null,
+			askedByRole: null,
+			askedBySubject: null,
+			askedByEmail: null
+		};
+	}
+	const columns = makeAuthorColumns(author);
+	return {
+		askedByKind: columns.authorKind,
+		askedByApplication: columns.authorApplication,
+		askedByRole: columns.authorRole,
+		askedBySubject: columns.authorSubject,
+		askedByEmail: columns.authorEmail
+	};
+}
+
+const NO_ASKED_BY = makeAskedByColumns(null);
+
+// The step a bridge's work stopped at, and why, which a bridge whose work goes on, or ended, has none
+// of.
+const NO_FAILURE = { failedStep: null, failedReason: null } as const;
+
+// The author who asked for the creation or the deletion that goes on with the bridge, or null for a
+// bridge that has none going on, and for work that a platform which did not keep who asked left
+// going on.
+export function readAskedBy(row: BridgeRow): TraceAuthor | null {
+	if (row.askedByKind === null) return null;
+	return readAuthor({
+		authorKind: row.askedByKind,
+		authorApplication: row.askedByApplication,
+		authorRole: row.askedByRole,
+		authorSubject: row.askedBySubject,
+		authorEmail: row.askedByEmail
+	});
+}
 
 // What a platform admin asks of a bridge: the organization's Twake Chat, and its tenants in the
 // bridge's format.
@@ -26,12 +74,14 @@ export function isBridgeId(text: string): boolean {
 	return /^[0-9a-f]{12}$/.test(text);
 }
 
-// Saves a new bridge, `creating`, or nothing when its organization has a bridge already.
+// Saves a new bridge, `creating`, or nothing when its organization has a bridge already. Its
+// creation is asked by `author`, whom a platform that starts before it ends records it under.
 export async function saveBridge(
 	database: DatabaseHandle,
 	id: string,
 	request: BridgeRequest,
-	sealedSecrets: Sealed
+	sealedSecrets: Sealed,
+	author: TraceAuthor
 ): Promise<BridgeRow | null> {
 	const [saved] = await database.db
 		.insert(bridges)
@@ -40,7 +90,8 @@ export async function saveBridge(
 			...request,
 			allowlist: [],
 			secrets: sealedSecrets.ciphertext,
-			secretsKeyId: sealedSecrets.keyId
+			secretsKeyId: sealedSecrets.keyId,
+			...makeAskedByColumns(author)
 		})
 		.onConflictDoNothing()
 		.returning();
@@ -48,17 +99,25 @@ export async function saveBridge(
 }
 
 // A creation run again takes the request it is given, as one that mends a mistyped address, and is
-// a new attempt: the step that the one before stopped at is told no more, so that a bridge that is
-// `creating` with no failed step is one whose steps go on.
+// a new attempt, by the one who asks again: the step that the one before stopped at, and why, are
+// told no more, so that a bridge that is `creating` with no failed step is one whose steps go on.
+// A bridge that is no longer `creating`, since a deletion marked it meanwhile, keeps its request and
+// gives null.
 export async function saveBridgeRequest(
 	database: DatabaseHandle,
 	id: string,
-	request: BridgeRequest
+	request: BridgeRequest,
+	author: TraceAuthor
 ): Promise<BridgeRow | null> {
 	const [saved] = await database.db
 		.update(bridges)
-		.set({ ...request, failedStep: null, updatedAt: new Date() })
-		.where(eq(bridges.id, id))
+		.set({
+			...request,
+			...NO_FAILURE,
+			...makeAskedByColumns(author),
+			updatedAt: new Date()
+		})
+		.where(and(eq(bridges.id, id), eq(bridges.state, 'creating')))
 		.returning();
 	return saved ?? null;
 }
@@ -91,29 +150,92 @@ export async function listBridgesIn(
 	return database.db.select().from(bridges).where(eq(bridges.state, state));
 }
 
-export async function saveBridgeState(
+// A step that failed, and why, in the platform's own words.
+export interface StepFailure {
+	readonly step: string;
+	readonly reason: string;
+}
+
+// Saves where the steps of a creation, or of a change of a waiting bridge's tenants, ended: the
+// state they leave the bridge in, and the step they failed at with why, or neither. Nothing is saved
+// for a bridge that a deletion marked `deleting` meanwhile, which no state saved by steps that began
+// before the mark may hide: its deletion follows in the bridge's turn, and the steps have nothing to
+// do about that, so that this tells nothing of whether it saved.
+export async function saveBridgeStepsEnd(
 	database: DatabaseHandle,
 	id: string,
 	state: BridgeState,
-	failedStep: string | null
+	failure: StepFailure | null
 ): Promise<void> {
 	await database.db
 		.update(bridges)
-		.set({ state, failedStep, updatedAt: new Date() })
-		.where(eq(bridges.id, id));
+		.set({
+			state,
+			failedStep: failure?.step ?? null,
+			failedReason: failure?.reason ?? null,
+			...NO_ASKED_BY,
+			updatedAt: new Date()
+		})
+		.where(and(eq(bridges.id, id), notInArray(bridges.state, ['deleting', 'deleted'])));
 }
 
-// Marks the bridge `deleting`, with an empty allowlist, which its next start ends every link by.
+// What the mark of a deletion finds. A deletion goes on when the bridge is `deleting` with no failed
+// step, which the readers take for work that goes on; a deletion that stopped at a step is marked
+// again, so that it goes on.
+export type DeletionMark =
+	| { readonly kind: 'marked'; readonly bridge: BridgeRow }
+	| { readonly kind: 'going on'; readonly bridge: BridgeRow }
+	| { readonly kind: 'deleted'; readonly bridge: BridgeRow }
+	| { readonly kind: 'not found' };
+
+// Marks the bridge `deleting`, with an empty allowlist, which its next start ends every link by,
+// and with the step that an earlier deletion stopped at, and why, told no more: in one statement,
+// whatever the bridge's work holds, so that a deletion that goes on is not marked again, and two
+// asks do not both mark it. The author who asks is kept for a platform that starts before it ends.
 export async function saveBridgeDeleting(
 	database: DatabaseHandle,
-	id: string
-): Promise<BridgeRow | null> {
-	const [saved] = await database.db
+	id: string,
+	author: TraceAuthor | null
+): Promise<DeletionMark> {
+	const [marked] = await database.db
 		.update(bridges)
-		.set({ state: 'deleting', allowlist: [], failedStep: null, updatedAt: new Date() })
-		.where(eq(bridges.id, id))
+		.set({
+			state: 'deleting',
+			allowlist: [],
+			...NO_FAILURE,
+			...makeAskedByColumns(author),
+			updatedAt: new Date()
+		})
+		.where(
+			and(
+				eq(bridges.id, id),
+				ne(bridges.state, 'deleted'),
+				or(ne(bridges.state, 'deleting'), isNotNull(bridges.failedStep))
+			)
+		)
 		.returning();
-	return saved ?? null;
+	if (marked !== undefined) return { kind: 'marked', bridge: marked };
+	const found = await findBridge(database, id);
+	if (found === null) return { kind: 'not found' };
+	return { kind: found.state === 'deleted' ? 'deleted' : 'going on', bridge: found };
+}
+
+// Saves the step that a deletion stopped at, and why: the bridge stays `deleting`, and nobody has
+// asked for work that goes on.
+export async function saveBridgeDeletionFailed(
+	database: DatabaseHandle,
+	id: string,
+	failure: StepFailure
+): Promise<void> {
+	await database.db
+		.update(bridges)
+		.set({
+			failedStep: failure.step,
+			failedReason: failure.reason,
+			...NO_ASKED_BY,
+			updatedAt: new Date()
+		})
+		.where(and(eq(bridges.id, id), eq(bridges.state, 'deleting')));
 }
 
 // Marks the bridge `deleted`, at the deletion's time, and erases its secrets, tenants and
@@ -131,7 +253,8 @@ export async function saveBridgeDeleted(
 			secretsKeyId: '',
 			tenants: {},
 			allowlist: [],
-			failedStep: null,
+			...NO_FAILURE,
+			...NO_ASKED_BY,
 			updatedAt: deletedAt,
 			deletedAt
 		})
@@ -160,7 +283,7 @@ export async function saveBridgeWaiting(
 			state: WAITING_FOR_HOME_TENANT,
 			tenants,
 			allowlist,
-			failedStep: null,
+			...NO_FAILURE,
 			updatedAt: new Date()
 		})
 		.where(and(eq(bridges.id, id), inArray(bridges.state, ['running', WAITING_FOR_HOME_TENANT])))

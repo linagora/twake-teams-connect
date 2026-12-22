@@ -17,6 +17,7 @@
           "twakeChatUrl": "https://chat.acme.example.com",
           "state": "running",
           "failedStep": null,
+          "failedReason": null,
           "exitsInRow": 0,
           "links": 2,
           "tenants": {
@@ -54,6 +55,7 @@
           "twakeChatUrl": "https://chat.globex.example.com",
           "state": "waiting for its home tenant",
           "failedStep": null,
+          "failedReason": null,
           "exitsInRow": 0,
           "links": null,
           "tenants": {
@@ -77,6 +79,7 @@
           "twakeChatUrl": "https://chat.hooli.example.com",
           "state": "deleting",
           "failedStep": null,
+          "failedReason": null,
           "exitsInRow": 0,
           "links": null,
           "tenants": {
@@ -100,6 +103,7 @@
           "twakeChatUrl": "https://chat.initech.example.com",
           "state": "creating",
           "failedStep": "registrations",
+          "failedReason": "The control plane holds the deployment stopped: its deployment of the organization is failed at verify-upgrade",
           "exitsInRow": 0,
           "links": null,
           "tenants": {
@@ -125,6 +129,7 @@
           "twakeChatUrl": "https://chat.soylent.example.com",
           "state": "waiting for its home tenant",
           "failedStep": null,
+          "failedReason": null,
           "exitsInRow": 0,
           "links": null,
           "tenants": {

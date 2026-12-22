@@ -14,6 +14,7 @@ import { startBridge, type BridgeRunnerDeps } from './bridges/creation.js';
 import { makeLinkPeriodsCopy } from './bridges/link-periods.js';
 import { makeBridgeLocks } from './bridges/locks.js';
 import { makeBridgeProcesses } from './bridges/processes.js';
+import { fetchInterruptedBridgeWork, resumeBridgeWorkAndForget } from './bridges/resume.js';
 import {
 	BRIDGE_VIEW_STATES,
 	computeBridgeState,
@@ -109,6 +110,10 @@ async function start(config: PlatformConfig, logger: Logger): Promise<void> {
 		patterns: config.organizationPatterns
 	});
 
+	// Read before a call can ask for work of its own, which this must not take for work that a stop
+	// interrupted.
+	const interruptedWork = await fetchInterruptedBridgeWork(database);
+
 	let shuttingDown = false;
 	// The probes are on the internal listener, which listens first: ready means the public one
 	// accepts connections too, or a deployment would send people to a port nobody listens on yet.
@@ -168,6 +173,8 @@ async function start(config: PlatformConfig, logger: Logger): Promise<void> {
 				logger.error({ bridge: id, error: summarizeError(error) }, 'bridge failed to start');
 			});
 	}
+	// The creations and the deletions that the platform's last stop interrupted go on, each on its own.
+	resumeBridgeWorkAndForget(deps, interruptedWork);
 	// It reads the bridges' databases, whether their processes run yet or not.
 	linkPeriodsCopy.start();
 	traceErasure.start();

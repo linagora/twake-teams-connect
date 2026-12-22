@@ -11,6 +11,7 @@
       "twakeChatUrl": "https://chat.umbrella.example.com",
       "state": "creating",
       "failedStep": "database",
+      "failedReason": "Failed with the code ECONNREFUSED",
       "exitsInRow": 0,
       "links": null,
       "tenants": {

@@ -3,6 +3,7 @@ import type { DatabaseHandle } from '../../infra/db.js';
 import { summarizeError } from '../../infra/errors.js';
 import { fetchLinkCounts } from '../../modules/link/counts.js';
 import { hasRemovalToQueue } from '../../modules/removal/queued.js';
+import type { TraceAuthor } from '../trace/store.js';
 import {
 	BridgeNoticesPendingError,
 	BridgeNotReadyError,
@@ -16,10 +17,9 @@ import { dropBridgeDatabase, hasBridgeDatabase, withBridgeDatabase } from './dat
 import { copyBridgeLinkPeriods, endCopiedLinkPeriods } from './link-periods.js';
 import { waitUntilNoneLeft } from './outbox-wait.js';
 import {
-	findBridge,
 	saveBridgeDeleted,
 	saveBridgeDeleting,
-	saveBridgeState,
+	saveBridgeDeletionFailed,
 	type BridgeRow
 } from './store.js';
 import { hasHomeTenant } from './tenants.js';
@@ -49,16 +49,25 @@ export type DeletionResult =
 // it, takes its registrations off its organization's Synapse, then drops its database and role, and
 // erases its secrets, tenants and allowlist. Each step does what is left of it, so that a deletion
 // run again for a bridge still `deleting`, after a failure or a stop of the platform, resumes; a
-// deleted bridge stays as it is. Its row and its copied periods stay, for the statements.
+// deleted bridge stays as it is. Its row and its copied periods stay, for the statements. The mark
+// may be there already, made by a deletion that does not wait for the bridge's turn (#330): it
+// changes nothing for a deletion that goes on, and clears the failure of one that stopped
+// meanwhile, the step that fails again saving its own. `author`, who asked, is kept with the mark
+// for a platform that starts before the deletion ends, and is none for a deletion that nobody is
+// known to have asked.
 export async function deleteBridge(
 	deps: BridgeRunnerDeps,
-	bridgeId: string
+	bridgeId: string,
+	author: TraceAuthor | null
 ): Promise<DeletionResult> {
 	return deps.locks.run(bridgeId, async () => {
-		const found = await findBridge(deps.database, bridgeId);
-		if (found === null) return { kind: 'not found' };
-		if (found.state === 'deleted') return { kind: 'deleted', bridge: found, removed: false };
-		const bridge = (await saveBridgeDeleting(deps.database, bridgeId)) ?? found;
+		const marked = await saveBridgeDeleting(deps.database, bridgeId, author);
+		if (marked.kind === 'not found') return { kind: 'not found' };
+		if (marked.kind === 'deleted') {
+			return { kind: 'deleted', bridge: marked.bridge, removed: false };
+		}
+		// Whatever marked the bridge, its links end whatever its allowlist says.
+		const bridge = { ...marked.bridge, allowlist: [] };
 		const ids = { bridge: bridge.id, organization: bridge.organizationId };
 		let step: DeletionStep = 'links';
 		try {
@@ -73,8 +82,13 @@ export async function deleteBridge(
 				{ ...ids, step, reason, error: summarizeError(error) },
 				'bridge deletion failed'
 			);
-			await saveBridgeState(deps.database, bridge.id, 'deleting', step);
-			return { kind: 'failed', bridge: { ...bridge, failedStep: step }, step, reason };
+			await saveBridgeDeletionFailed(deps.database, bridge.id, { step, reason });
+			return {
+				kind: 'failed',
+				bridge: { ...bridge, failedStep: step, failedReason: reason },
+				step,
+				reason
+			};
 		}
 		const deleted = (await saveBridgeDeleted(deps.database, bridge.id, new Date())) ?? bridge;
 		deps.logger.info(ids, 'bridge deleted');
