@@ -188,6 +188,22 @@ export async function fetchNoticeAudiences(
 	});
 }
 
+// Queues a notice in the homeserver outbox of a database that dates from before the notices said
+// whom they speak to, as the build of the time did: with the columns it had, none of which names a
+// person. The notice is the JSON a bridge keeps of it.
+export async function queueNoticeBeforeAudiences(
+	url: string,
+	roomId: string,
+	notice: object
+): Promise<void> {
+	await withConnection(url, async (sql) => {
+		await sql`
+			insert into homeserver_outbox (kind, room_id, notice)
+			values ('notice', ${roomId}, ${JSON.stringify(notice)}::jsonb)
+		`;
+	});
+}
+
 // How many file URLs the store holds for the event.
 export async function countFileUrls(url: string, eventId: string): Promise<number> {
 	return withConnection(url, async (sql) => {

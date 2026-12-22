@@ -1,4 +1,4 @@
-import { afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, describe, expect, inject, it } from 'vitest';
 import { z } from 'zod';
 
 import type { PersonLanguageOutcome } from '../src/modules/language/notice-languages.js';
@@ -6,6 +6,12 @@ import { UNKNOWN_COMMAND_ANSWERS } from './harness/languages.js';
 import { askBot } from './harness/linking.js';
 import { parseLogLines } from './harness/log-guard.js';
 import { fetchPersonLanguageCount } from './harness/metrics.js';
+import {
+	createDatabase,
+	fetchNoticeAudiences,
+	migrateUpTo,
+	queueNoticeBeforeAudiences
+} from './harness/postgres.js';
 import { BRIDGE_REMOVED_NOTICE } from './harness/removal-notices.js';
 import { getHomeserverProxy, getTwakeChat, useStack, type Stack } from './harness/stack.js';
 import { waitForValue, waitUntil } from './harness/wait.js';
@@ -13,6 +19,8 @@ import { waitForValue, waitUntil } from './harness/wait.js';
 // How long the bridge goes without asking the server after it failed to answer, short for a test
 // to wait it out, long enough for a second message to meet it.
 const PAUSE_SECONDS = 8;
+// The last migration before the one that keeps whom each notice of the outbox speaks to.
+const BEFORE_AUDIENCES = '0029_bridge_removal';
 const BOT_DEVICE_ID = 'twake-teams-connect';
 const devicesAnswer = z.object({ devices: z.array(z.object({ device_id: z.string() })) });
 
@@ -258,6 +266,43 @@ describe('a bridge that starts again, on a homeserver of Twake Chat (#352)', () 
 
 		expect(removed.body).toMatch(BRIDGE_REMOVED_NOTICE);
 		expect(server.asks).toHaveLength(asksBefore);
+	});
+});
+
+describe('a bridge that upgrades from the build before the audiences of the notices, on a homeserver of Twake Chat (#352)', () => {
+	const stack = useStack({ twakeChat: true, env: { BRIDGE_LANGUAGE: 'it' } });
+	hideTokens(stack);
+
+	it("sends a notice that an older build queued with no audience as one to the whole room, in the bridge's language, whatever language the person in the room reads, and asks the server nothing", async () => {
+		const server = getTwakeChat(stack());
+		const heidi = await stack().registerUser('heidi');
+		server.setLanguage(heidi.userId, 'de');
+		const roomId = await stack().openDirectChat(heidi);
+		const toThePerson = await askBot(stack(), { matrix: heidi }, roomId, 'hilfe');
+		const asksBefore = server.asks.length;
+		// What a bridge of the build before the audiences left in its outbox, which this build reads.
+		const olderDatabase = await createDatabase(inject('postgresAdminUrl'));
+		await migrateUpTo(olderDatabase, BEFORE_AUDIENCES);
+		await queueNoticeBeforeAudiences(olderDatabase, roomId, { kind: 'unknownCommand' });
+
+		expect(await stack().stopBridge()).toBe(0);
+		await stack().startBridgeAgain({ DATABASE_URL: olderDatabase });
+		const toTheRoom = await waitForValue(
+			async () =>
+				(await heidi.fetchMessages(roomId, stack().botUserId)).find(
+					({ body }) => body === UNKNOWN_COMMAND_ANSWERS.it
+				) ?? null,
+			'the notice the older build queued'
+		);
+
+		expect([toThePerson, toTheRoom.body]).toEqual([
+			UNKNOWN_COMMAND_ANSWERS.de,
+			UNKNOWN_COMMAND_ANSWERS.it
+		]);
+		expect(server.asks).toHaveLength(asksBefore);
+		expect(await fetchNoticeAudiences(olderDatabase, roomId)).toEqual([
+			{ state: 'done', noticeFor: null }
+		]);
 	});
 });
 
