@@ -8,8 +8,26 @@ import {
 	signIn,
 	waitForBotMessage
 } from './harness/linking.js';
-import { linkGuestWithSubscription } from './harness/portal-rooms.js';
+import {
+	joinPortalRoom,
+	linkGuestWithSubscription,
+	startChat,
+	waitForContents,
+	waitForNotices,
+	waitForTeamsCopy
+} from './harness/portal-rooms.js';
 import { getTwakeChat, hideTwakeChatTokens, useStack } from './harness/stack.js';
+
+// An edit of the event to a new text, as a client sends one (Matrix specification v1.19, Event
+// replacements).
+function makeEdit(eventId: string, text: string): object {
+	return {
+		msgtype: 'm.text',
+		body: `* ${text}`,
+		'm.new_content': { msgtype: 'm.text', body: text },
+		'm.relates_to': { rel_type: 'm.replace', event_id: eventId }
+	};
+}
 
 // What the bridge bot writes to a person who reads German, on a bridge whose language is Italian
 // (#352): a notice answers one person and reads in their language, and only a notice for a whole
@@ -17,7 +35,7 @@ import { getTwakeChat, hideTwakeChatTokens, useStack } from './harness/stack.js'
 describe('the bridge bot writing to a person who reads German (#352)', () => {
 	const stack = useStack({
 		twakeChat: true,
-		internalUsers: ['hanna', 'heike'],
+		internalUsers: ['hanna', 'heike', 'hilde'],
 		env: { BRIDGE_LANGUAGE: 'it' }
 	});
 	hideTwakeChatTokens(stack);
@@ -88,6 +106,46 @@ describe('the bridge bot writing to a person who reads German (#352)', () => {
 			'Gruppenchats sind noch nicht verfügbar: Geben Sie nur eine E-Mail-Adresse an.',
 			`Der Teams-Chat mit ${colleague} ist bereit: Schreiben Sie der Person in dem Raum, der ihren Namen trägt.`,
 			`Die Bridge kann von Twake Chat aus keinen Teams-Chat mit ${stranger} öffnen: Bitten Sie diese Person, Ihnen aus Teams zu schreiben; der Chat erscheint dann hier.`
+		]);
+	});
+
+	it('answers a change that does not reach Teams in German, in reply to the message it concerns', async () => {
+		const { guest, teamsUser, chat } = await startChat(stack(), 'hilde', 'Hana');
+		getTwakeChat(stack()).setLanguage(guest.user.matrix.userId, 'de');
+		await stack().simulator.postMessage(chat.id, teamsUser.id, '<p>Hallo</p>');
+		const room = await joinPortalRoom(guest);
+		await waitForContents(guest, room, 1);
+		const asked = await guest.user.matrix.sendText(
+			room.roomId,
+			`Erste Fassung ${stack().logGuard.makeCanary()}`
+		);
+		await waitForTeamsCopy(stack(), chat.id, guest, asked);
+
+		await guest.user.matrix.sendMessage(
+			room.roomId,
+			makeEdit(asked, `Zweite Fassung ${stack().logGuard.makeCanary()}`)
+		);
+		await guest.user.matrix.redact(room.roomId, asked);
+		const location = await guest.user.matrix.sendMessage(room.roomId, {
+			msgtype: 'm.location',
+			body: 'Hier',
+			geo_uri: 'geo:48.8584,2.2945'
+		});
+		const notices = await waitForNotices(stack(), guest, room, 3);
+
+		expect(notices.map(({ body, inReplyTo }) => [body, inReplyTo])).toEqual([
+			[
+				'Ihre Änderung wurde nicht an Teams übermittelt: Ihre Gesprächspartner in Teams sehen diese Nachricht so, wie Sie sie gesendet haben.',
+				asked
+			],
+			[
+				'Diese Nachricht wurde in Teams nicht gelöscht: Ihre Gesprächspartner in Teams sehen sie weiterhin.',
+				asked
+			],
+			[
+				'Diese Nachricht wurde nicht an Teams gesendet: Die Bridge übermittelt diese Art von Nachrichten nicht dorthin.',
+				location
+			]
 		]);
 	});
 

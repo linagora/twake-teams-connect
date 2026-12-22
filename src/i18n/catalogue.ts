@@ -201,6 +201,38 @@ export interface ChatsTexts {
 	readonly ghostInviteDeclined: string;
 }
 
+// What the bridge bot says of a message of a portal room that did not cross, in reply to it, or
+// after what crossed of a Teams message. A Teams user's message is never quoted: the notices name
+// a file and count images, and nothing else of what a message holds.
+export interface MessagesTexts {
+	// In reply to a message of a portal room that did not reach Teams, or may have.
+	readonly failed: string;
+	readonly unsupported: string;
+	readonly unknown: string;
+	// In reply to a message none of the sender's links sent, while one was broken. A group's other
+	// members read it: it names no tenant, and points to the sign-in URL, a secret of the bridge
+	// bot's direct chat with the sender, without carrying it.
+	readonly linkBroken: string;
+	// In reply to an image larger than the bridge sends to Teams, in megabytes, while the bridge
+	// admin turned file URLs off.
+	readonly imageTooLarge: (maxMegabytes: number) => string;
+	// In reply to a file, a video or a sound, while the bridge admin turned file URLs off.
+	readonly fileNotSent: string;
+	// After what crossed of a Teams message, or alone when nothing did.
+	readonly imagesNotShown: (count: number, formats: Formats) => string;
+	readonly filesNotShown: (names: readonly string[], formats: Formats) => string;
+	readonly attachmentsNotShown: string;
+	readonly reactionNotSent: string;
+	readonly reactionNotTakenBack: string;
+	// In reply to a message the bridge sent to Teams, which an internal user edited or deleted in
+	// Twake Chat, or to a message of a type the bridge does not carry.
+	readonly editNotSent: string;
+	readonly deletionNotSent: string;
+	readonly notSent: string;
+	// In reply to a Teams message whose writer edited it in a way the portal room cannot show.
+	readonly editNotShown: string;
+}
+
 // What the bridge bot writes in Twake Chat, in its direct chats and in the portal rooms. The
 // commands keep their English names in every language: a text names them as the person types them.
 export interface BotTexts {
@@ -221,6 +253,7 @@ export interface BotTexts {
 	readonly unencryptedDirectChat: string;
 	readonly linking: LinkingTexts;
 	readonly chats: ChatsTexts;
+	readonly messages: MessagesTexts;
 }
 
 export interface Catalogue {

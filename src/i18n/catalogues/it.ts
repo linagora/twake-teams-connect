@@ -357,6 +357,40 @@ export const ITALIAN: Catalogue = {
 				].join('\n'),
 			ghostInviteDeclined:
 				'Una persona di Microsoft Teams non può essere invitata: per scriverle, invii qui «chat <e-mail>».'
+		},
+		messages: {
+			failed: 'Non è stato possibile inviare questo messaggio a Teams.',
+			unsupported:
+				'Questo messaggio non è stato inviato: il Suo account Teams non consente al bridge di inviare messaggi.',
+			unknown:
+				'Teams non ha confermato questo messaggio: verifichi in Teams se è arrivato. Il bridge non lo reinvia, per non duplicarlo.',
+			linkBroken:
+				'Questo messaggio non è stato inviato a Teams: il Suo collegamento è interrotto. Per ripristinarlo, apra l’indirizzo di accesso che il bot del bridge Le ha inviato, oppure gli invii «link»; invii poi di nuovo questo messaggio.',
+			imageTooLarge: (maxMegabytes) =>
+				`Questa immagine non è stata inviata a Teams: supera ${maxMegabytes} MB, la dimensione massima che il bridge può inviarvi.`,
+			fileNotSent: 'Questo file non è stato inviato a Teams: il bridge non vi invia file.',
+			imagesNotShown: (count, formats) =>
+				count === 1
+					? 'Non è stato possibile trasmettere un’immagine inviata in Teams: apra Teams per vederla.'
+					: `Non è stato possibile trasmettere ${formats.count(count)} immagini inviate in Teams: apra Teams per vederle.`,
+			filesNotShown: (names, formats) =>
+				names.length === 1
+					? `Non è stato possibile trasmettere il file ${formats.list(names.map((name) => `«${name}»`))}, inviato in Teams: apra Teams per vederlo.`
+					: `Non è stato possibile trasmettere i file ${formats.list(names.map((name) => `«${name}»`))}, inviati in Teams: apra Teams per vederli.`,
+			attachmentsNotShown:
+				'Un elemento di un messaggio inviato in Teams, ad esempio una scheda, non può essere mostrato qui: apra Teams per vederlo.',
+			reactionNotSent:
+				'Non è stato possibile trasmettere a Teams la Sua reazione a questo messaggio.',
+			reactionNotTakenBack:
+				'Non è stato possibile rimuovere in Teams la Sua reazione a questo messaggio: la rimuova da Teams.',
+			editNotSent:
+				'La Sua modifica non è stata trasmessa a Teams: i Suoi interlocutori in Teams vedono questo messaggio come lo ha inviato.',
+			deletionNotSent:
+				'Questo messaggio non è stato eliminato in Teams: i Suoi interlocutori in Teams lo vedono ancora.',
+			notSent:
+				'Questo messaggio non è stato inviato a Teams: il bridge non vi trasmette questo tipo di messaggio.',
+			editNotShown:
+				'Questo messaggio è stato modificato in Teams, ma la modifica non può essere mostrata qui: apra Teams per vederla.'
 		}
 	}
 };

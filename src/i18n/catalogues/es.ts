@@ -356,6 +356,39 @@ export const SPANISH: Catalogue = {
 				].join('\n'),
 			ghostInviteDeclined:
 				'No se puede invitar a una persona de Microsoft Teams: para escribirle, envíe aquí «chat <correo>».'
+		},
+		messages: {
+			failed: 'Este mensaje no se ha podido enviar a Teams.',
+			unsupported:
+				'Este mensaje no se ha enviado: su cuenta de Teams no permite que el puente envíe mensajes.',
+			unknown:
+				'Teams no ha confirmado este mensaje: compruebe en Teams si ha llegado. El puente no lo reenvía, para no duplicarlo.',
+			linkBroken:
+				'Este mensaje no se ha enviado a Teams: su vinculación está rota. Para restablecerla, abra la dirección de inicio de sesión que el bot del puente le envió, o envíele «link»; después, vuelva a enviar este mensaje.',
+			imageTooLarge: (maxMegabytes) =>
+				`Esta imagen no se ha enviado a Teams: supera ${maxMegabytes} MB, el tamaño máximo que el puente puede enviar allí.`,
+			fileNotSent: 'Este archivo no se ha enviado a Teams: el puente no envía archivos allí.',
+			imagesNotShown: (count, formats) =>
+				count === 1
+					? 'Una imagen enviada en Teams no se ha podido transmitir: abra Teams para verla.'
+					: `${formats.count(count)} imágenes enviadas en Teams no se han podido transmitir: abra Teams para verlas.`,
+			filesNotShown: (names, formats) =>
+				names.length === 1
+					? `El archivo ${formats.list(names.map((name) => `«${name}»`))}, enviado en Teams, no se ha podido transmitir: abra Teams para verlo.`
+					: `Los archivos ${formats.list(names.map((name) => `«${name}»`))}, enviados en Teams, no se han podido transmitir: abra Teams para verlos.`,
+			attachmentsNotShown:
+				'Un elemento de un mensaje enviado en Teams, por ejemplo una tarjeta, no se puede mostrar aquí: abra Teams para verlo.',
+			reactionNotSent: 'Su reacción a este mensaje no se ha podido transmitir a Teams.',
+			reactionNotTakenBack:
+				'Su reacción a este mensaje no se ha podido quitar en Teams: quítela desde Teams.',
+			editNotSent:
+				'Su modificación no se ha transmitido a Teams: sus interlocutores de Teams ven este mensaje tal como lo envió.',
+			deletionNotSent:
+				'Este mensaje no se ha eliminado en Teams: sus interlocutores de Teams lo siguen viendo.',
+			notSent:
+				'Este mensaje no se ha enviado a Teams: el puente no transmite este tipo de mensaje.',
+			editNotShown:
+				'Este mensaje se ha modificado en Teams, pero la modificación no se puede mostrar aquí: abra Teams para verla.'
 		}
 	}
 };

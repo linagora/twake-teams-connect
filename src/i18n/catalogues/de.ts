@@ -355,6 +355,41 @@ export const GERMAN: Catalogue = {
 				].join('\n'),
 			ghostInviteDeclined:
 				'Eine Person aus Microsoft Teams kann nicht eingeladen werden: Um ihr zu schreiben, senden Sie hier „chat <E-Mail>“.'
+		},
+		messages: {
+			failed: 'Diese Nachricht konnte nicht an Teams gesendet werden.',
+			unsupported:
+				'Diese Nachricht wurde nicht gesendet: Ihr Teams-Konto erlaubt der Bridge nicht, Nachrichten zu senden.',
+			unknown:
+				'Teams hat diese Nachricht nicht bestätigt: Prüfen Sie in Teams, ob sie angekommen ist. Die Bridge sendet sie nicht erneut, damit sie nicht doppelt ankommt.',
+			linkBroken:
+				'Diese Nachricht wurde nicht an Teams gesendet: Ihre Verknüpfung ist unterbrochen. Um sie wiederherzustellen, öffnen Sie die Anmelde-URL, die der Bridge-Bot Ihnen geschickt hat, oder senden Sie ihm „link“; senden Sie diese Nachricht danach erneut.',
+			imageTooLarge: (maxMegabytes) =>
+				`Dieses Bild wurde nicht an Teams gesendet: Es überschreitet ${maxMegabytes} MB, die maximale Größe, die die Bridge dorthin senden kann.`,
+			fileNotSent:
+				'Diese Datei wurde nicht an Teams gesendet: Die Bridge sendet dorthin keine Dateien.',
+			imagesNotShown: (count, formats) =>
+				count === 1
+					? 'Ein in Teams gesendetes Bild konnte nicht übermittelt werden: Öffnen Sie Teams, um es zu sehen.'
+					: `${formats.count(count)} in Teams gesendete Bilder konnten nicht übermittelt werden: Öffnen Sie Teams, um sie zu sehen.`,
+			filesNotShown: (names, formats) =>
+				names.length === 1
+					? `Die in Teams gesendete Datei ${formats.list(names.map((name) => `„${name}“`))} konnte nicht übermittelt werden: Öffnen Sie Teams, um sie zu sehen.`
+					: `Die in Teams gesendeten Dateien ${formats.list(names.map((name) => `„${name}“`))} konnten nicht übermittelt werden: Öffnen Sie Teams, um sie zu sehen.`,
+			attachmentsNotShown:
+				'Ein Element einer in Teams gesendeten Nachricht, zum Beispiel eine Karte, kann hier nicht angezeigt werden: Öffnen Sie Teams, um es zu sehen.',
+			reactionNotSent:
+				'Ihre Reaktion auf diese Nachricht konnte nicht an Teams übermittelt werden.',
+			reactionNotTakenBack:
+				'Ihre Reaktion auf diese Nachricht konnte in Teams nicht entfernt werden: Entfernen Sie sie in Teams.',
+			editNotSent:
+				'Ihre Änderung wurde nicht an Teams übermittelt: Ihre Gesprächspartner in Teams sehen diese Nachricht so, wie Sie sie gesendet haben.',
+			deletionNotSent:
+				'Diese Nachricht wurde in Teams nicht gelöscht: Ihre Gesprächspartner in Teams sehen sie weiterhin.',
+			notSent:
+				'Diese Nachricht wurde nicht an Teams gesendet: Die Bridge übermittelt diese Art von Nachrichten nicht dorthin.',
+			editNotShown:
+				'Diese Nachricht wurde in Teams bearbeitet, aber die Änderung kann hier nicht angezeigt werden: Öffnen Sie Teams, um sie zu sehen.'
 		}
 	}
 };

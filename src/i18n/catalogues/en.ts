@@ -344,6 +344,39 @@ export const ENGLISH: Catalogue = {
 				].join('\n'),
 			ghostInviteDeclined:
 				'A person from Microsoft Teams cannot be invited: to write to them, send “chat <email>” here.'
+		},
+		messages: {
+			failed: 'This message could not be sent to Teams.',
+			unsupported:
+				'This message was not sent: your Teams account does not let the bridge send messages.',
+			unknown:
+				'Teams did not confirm this message: check in Teams whether it arrived. The bridge does not send it again, so as not to duplicate it.',
+			linkBroken:
+				'This message was not sent to Teams: your link is broken. To restore it, open the sign-in URL the bridge bot sent you, or send it “link”; then send this message again.',
+			imageTooLarge: (maxMegabytes) =>
+				`This image was not sent to Teams: it exceeds ${maxMegabytes} MB, the largest size the bridge can send there.`,
+			fileNotSent: 'This file was not sent to Teams: the bridge does not send files there.',
+			imagesNotShown: (count, formats) =>
+				count === 1
+					? 'An image sent in Teams could not be passed on: open Teams to see it.'
+					: `${formats.count(count)} images sent in Teams could not be passed on: open Teams to see them.`,
+			filesNotShown: (names, formats) =>
+				names.length === 1
+					? `The file ${formats.list(names.map((name) => `“${name}”`))}, sent in Teams, could not be passed on: open Teams to see it.`
+					: `The files ${formats.list(names.map((name) => `“${name}”`))}, sent in Teams, could not be passed on: open Teams to see them.`,
+			attachmentsNotShown:
+				'An item in a message sent in Teams, such as a card, cannot be shown here: open Teams to see it.',
+			reactionNotSent: 'Your reaction to this message could not be passed on to Teams.',
+			reactionNotTakenBack:
+				'Your reaction to this message could not be removed in Teams: remove it from Teams.',
+			editNotSent:
+				'Your edit was not passed on to Teams: the other people in the Teams chat see this message as you sent it.',
+			deletionNotSent:
+				'This message was not deleted in Teams: the other people in the Teams chat still see it.',
+			notSent:
+				'This message was not sent to Teams: the bridge does not pass this type of message on to Teams.',
+			editNotShown:
+				'This message was edited in Teams, but the edit cannot be shown here: open Teams to see it.'
 		}
 	}
 };

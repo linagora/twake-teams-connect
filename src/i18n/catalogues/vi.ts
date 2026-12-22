@@ -349,6 +349,39 @@ export const VIETNAMESE: Catalogue = {
 				].join('\n'),
 			ghostInviteDeclined:
 				'Không thể mời một người dùng Microsoft Teams: để nhắn cho họ, vui lòng gửi “chat <email>” tại đây.'
+		},
+		messages: {
+			failed: 'Không thể gửi tin nhắn này đến Teams.',
+			unsupported:
+				'Tin nhắn này không được gửi: tài khoản Teams của bạn không cho phép cầu nối gửi tin nhắn.',
+			unknown:
+				'Teams chưa xác nhận tin nhắn này: vui lòng kiểm tra trong Teams xem tin nhắn đã đến chưa. Cầu nối không gửi lại tin nhắn, để tránh gửi trùng.',
+			linkBroken:
+				'Tin nhắn này chưa được gửi đến Teams: liên kết của bạn bị gián đoạn. Để khôi phục, vui lòng mở địa chỉ đăng nhập mà bot của cầu nối đã gửi cho bạn, hoặc gửi cho bot “link”; sau đó vui lòng gửi lại tin nhắn này.',
+			imageTooLarge: (maxMegabytes) =>
+				`Ảnh này không được gửi đến Teams: ảnh vượt quá ${maxMegabytes} MB, kích thước tối đa mà cầu nối có thể gửi đến đó.`,
+			fileNotSent: 'Tệp này không được gửi đến Teams: cầu nối không gửi tệp đến đó.',
+			imagesNotShown: (count, formats) =>
+				count === 1
+					? 'Một ảnh được gửi trong Teams không thể chuyển sang đây: vui lòng mở Teams để xem ảnh.'
+					: `${formats.count(count)} ảnh được gửi trong Teams không thể chuyển sang đây: vui lòng mở Teams để xem các ảnh.`,
+			filesNotShown: (names, formats) =>
+				names.length === 1
+					? `Tệp ${formats.list(names.map((name) => `“${name}”`))} được gửi trong Teams không thể chuyển sang đây: vui lòng mở Teams để xem tệp.`
+					: `Các tệp ${formats.list(names.map((name) => `“${name}”`))} được gửi trong Teams không thể chuyển sang đây: vui lòng mở Teams để xem các tệp.`,
+			attachmentsNotShown:
+				'Một thành phần trong tin nhắn được gửi trong Teams, chẳng hạn một thẻ, không thể hiển thị tại đây: vui lòng mở Teams để xem.',
+			reactionNotSent: 'Không thể chuyển phản ứng của bạn với tin nhắn này đến Teams.',
+			reactionNotTakenBack:
+				'Không thể gỡ phản ứng của bạn với tin nhắn này trong Teams: vui lòng gỡ phản ứng đó trực tiếp trong Teams.',
+			editNotSent:
+				'Chỉnh sửa của bạn không được chuyển đến Teams: những người trò chuyện với bạn trong Teams vẫn thấy tin nhắn này như khi bạn gửi.',
+			deletionNotSent:
+				'Tin nhắn này không bị xóa trong Teams: những người trò chuyện với bạn trong Teams vẫn thấy tin nhắn.',
+			notSent:
+				'Tin nhắn này không được gửi đến Teams: cầu nối không chuyển loại tin nhắn này đến đó.',
+			editNotShown:
+				'Tin nhắn này đã được chỉnh sửa trong Teams, nhưng bản chỉnh sửa không thể hiển thị tại đây: vui lòng mở Teams để xem.'
 		}
 	}
 };

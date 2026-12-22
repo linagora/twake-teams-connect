@@ -354,6 +354,40 @@ export const FRENCH: Catalogue = {
 				].join('\n'),
 			ghostInviteDeclined:
 				'Une personne de Microsoft Teams ne peut pas être invitée : pour lui écrire, envoyez ici chat <email>.'
+		},
+		messages: {
+			failed: 'Ce message n’a pas pu être envoyé dans Teams.',
+			unsupported:
+				'Ce message n’a pas été envoyé : votre compte Teams ne permet pas à la passerelle d’envoyer des messages.',
+			unknown:
+				'Teams n’a pas confirmé ce message : vérifiez dans Teams s’il est arrivé. La passerelle ne le renvoie pas, pour ne pas le doubler.',
+			linkBroken:
+				'Ce message n’a pas été envoyé dans Teams : votre liaison est rompue. Pour la rétablir, ouvrez l’adresse de connexion que le bot de la passerelle vous a envoyée, ou envoyez-lui link ; renvoyez ensuite ce message.',
+			imageTooLarge: (maxMegabytes) =>
+				`Cette image n’a pas été envoyée dans Teams : elle dépasse ${maxMegabytes} Mo, la taille que la passerelle peut y envoyer.`,
+			fileNotSent:
+				'Ce fichier n’a pas été envoyé dans Teams : la passerelle n’y envoie pas de fichiers.',
+			imagesNotShown: (count, formats) =>
+				count === 1
+					? 'Une image envoyée dans Teams n’a pas pu être transmise : ouvrez Teams pour la voir.'
+					: `${formats.count(count)} images envoyées dans Teams n’ont pas pu être transmises : ouvrez Teams pour les voir.`,
+			filesNotShown: (names, formats) =>
+				names.length === 1
+					? `Le fichier ${formats.list(names.map((name) => `« ${name} »`))}, envoyé dans Teams, n’a pas pu être transmis : ouvrez Teams pour le voir.`
+					: `Les fichiers ${formats.list(names.map((name) => `« ${name} »`))}, envoyés dans Teams, n’ont pas pu être transmis : ouvrez Teams pour les voir.`,
+			attachmentsNotShown:
+				'Un élément d’un message envoyé dans Teams, une carte par exemple, ne peut pas être affiché ici : ouvrez Teams pour le voir.',
+			reactionNotSent: 'Votre réaction à ce message n’a pas pu être transmise à Teams.',
+			reactionNotTakenBack:
+				'Votre réaction à ce message n’a pas pu être retirée dans Teams : retirez-la depuis Teams.',
+			editNotSent:
+				'Votre modification n’a pas été transmise à Teams : vos interlocuteurs Teams voient ce message tel que vous l’avez envoyé.',
+			deletionNotSent:
+				'Ce message n’a pas été supprimé dans Teams : vos interlocuteurs Teams le voient toujours.',
+			notSent:
+				'Ce message n’a pas été envoyé dans Teams : la passerelle n’y transmet pas ce type de message.',
+			editNotShown:
+				'Ce message a été modifié dans Teams, mais la modification ne peut pas être affichée ici : ouvrez Teams pour la voir.'
 		}
 	}
 };

@@ -157,7 +157,7 @@ export interface ContentNotice {
 
 export function renderNotice(notice: Notice | ContentNotice, language: Language): string {
 	const { bot } = CATALOGUES[language];
-	const { linking, chats } = bot;
+	const { linking, chats, messages } = bot;
 	switch (notice.kind) {
 		case 'help':
 			return bot.help.join('\n');
@@ -236,39 +236,35 @@ export function renderNotice(notice: Notice | ContentNotice, language: Language)
 		case 'chatLinkBroken':
 			return chats.linkBroken(notice.email, notice.tenant);
 		case 'sendFailed':
-			return 'Ce message n’a pas pu être envoyé dans Teams.';
+			return messages.failed;
 		case 'sendUnsupported':
-			return 'Ce message n’a pas été envoyé : votre compte Teams ne permet pas à la passerelle d’envoyer des messages.';
+			return messages.unsupported;
 		case 'sendUnknown':
-			return 'Teams n’a pas confirmé ce message : vérifiez dans Teams s’il est arrivé. La passerelle ne le renvoie pas, pour ne pas le doubler.';
+			return messages.unknown;
 		case 'sendLinkBroken':
-			return 'Ce message n’a pas été envoyé dans Teams : votre liaison est rompue. Pour la rétablir, ouvrez l’adresse de connexion que le bot de la passerelle vous a envoyée, ou envoyez-lui link ; renvoyez ensuite ce message.';
+			return messages.linkBroken;
 		case 'imageTooLarge':
-			return `Cette image n’a pas été envoyée dans Teams : elle dépasse ${notice.maxMegabytes} Mo, la taille que la passerelle peut y envoyer.`;
+			return messages.imageTooLarge(notice.maxMegabytes);
 		case 'fileNotSent':
-			return 'Ce fichier n’a pas été envoyé dans Teams : la passerelle n’y envoie pas de fichiers.';
+			return messages.fileNotSent;
 		case 'imagesNotShown':
-			return notice.count === 1
-				? 'Une image envoyée dans Teams n’a pas pu être transmise : ouvrez Teams pour la voir.'
-				: `${notice.count} images envoyées dans Teams n’ont pas pu être transmises : ouvrez Teams pour les voir.`;
+			return messages.imagesNotShown(notice.count, FORMATS[language]);
 		case 'filesNotShown':
-			return notice.names.length === 1
-				? `Le fichier ${quoteNames(notice.names)}, envoyé dans Teams, n’a pas pu être transmis : ouvrez Teams pour le voir.`
-				: `Les fichiers ${quoteNames(notice.names)}, envoyés dans Teams, n’ont pas pu être transmis : ouvrez Teams pour les voir.`;
+			return messages.filesNotShown(notice.names, FORMATS[language]);
 		case 'attachmentsNotShown':
-			return 'Un élément d’un message envoyé dans Teams, une carte par exemple, ne peut pas être affiché ici : ouvrez Teams pour le voir.';
+			return messages.attachmentsNotShown;
 		case 'reactionNotSent':
-			return 'Votre réaction à ce message n’a pas pu être transmise à Teams.';
+			return messages.reactionNotSent;
 		case 'reactionNotTakenBack':
-			return 'Votre réaction à ce message n’a pas pu être retirée dans Teams : retirez-la depuis Teams.';
+			return messages.reactionNotTakenBack;
 		case 'editNotSent':
-			return 'Votre modification n’a pas été transmise à Teams : vos interlocuteurs Teams voient ce message tel que vous l’avez envoyé.';
+			return messages.editNotSent;
 		case 'deletionNotSent':
-			return 'Ce message n’a pas été supprimé dans Teams : vos interlocuteurs Teams le voient toujours.';
+			return messages.deletionNotSent;
 		case 'messageNotSent':
-			return 'Ce message n’a pas été envoyé dans Teams : la passerelle n’y transmet pas ce type de message.';
+			return messages.notSent;
 		case 'editNotShown':
-			return 'Ce message a été modifié dans Teams, mais la modification ne peut pas être affichée ici : ouvrez Teams pour la voir.';
+			return messages.editNotShown;
 		case 'openingNotice':
 			return 'Ce salon est relié à une discussion Microsoft Teams. Ne passent pas d’un côté à l’autre : la mise en forme du texte, les anciens messages de la discussion Teams, les modifications et suppressions faites ici, les sondages, autocollants et localisations, ni les cartes et autres éléments propres à Teams.';
 		case 'inviteRevoked':
@@ -296,13 +292,6 @@ function computeEndedLinks(tenants: readonly (string | null)[], language: Langua
 		removed: tenants.filter((tenant) => tenant === null).length,
 		several: tenants.length > 1
 	};
-}
-
-// The names between French quotation marks, in the order given: « a », « b » et « c ».
-function quoteNames(names: readonly string[]): string {
-	return new Intl.ListFormat('fr', { type: 'conjunction' }).format(
-		names.map((name) => `« ${name} »`)
-	);
 }
 
 // A notice read back from the database is checked like any external data.
