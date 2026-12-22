@@ -85,7 +85,7 @@ function toListedPerson(user: DirectoryUser): EntryPerson {
 
 // The person of the matches whose account the entry names: the one whose address says it, before
 // the one whose uid does.
-function findMatchedPerson(
+export function findMatchedPerson(
 	matches: readonly DirectoryUser[],
 	localpart: string
 ): DirectoryUser | null {
