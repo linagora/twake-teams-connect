@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import {
@@ -7,6 +8,7 @@ import {
 	signIn,
 	waitForBotMessage
 } from './harness/linking.js';
+import { linkGuestWithSubscription } from './harness/portal-rooms.js';
 import { getTwakeChat, hideTwakeChatTokens, useStack } from './harness/stack.js';
 
 // What the bridge bot writes to a person who reads German, on a bridge whose language is Italian
@@ -15,7 +17,7 @@ import { getTwakeChat, hideTwakeChatTokens, useStack } from './harness/stack.js'
 describe('the bridge bot writing to a person who reads German (#352)', () => {
 	const stack = useStack({
 		twakeChat: true,
-		internalUsers: ['hanna'],
+		internalUsers: ['hanna', 'heike'],
 		env: { BRIDGE_LANGUAGE: 'it' }
 	});
 	hideTwakeChatTokens(stack);
@@ -60,6 +62,33 @@ describe('the bridge bot writing to a person who reads German (#352)', () => {
 			`Zustand Ihrer Verknüpfungen:\n• ${home.name}: keine\n• ${partner.name}: keine`
 		);
 		expect(await askBot(stack(), hanna, roomId, 'unlink')).toBe('Sie haben keine Verknüpfung.');
+	});
+
+	it('answers the chat command in German, with the address as the person gave it', async () => {
+		// The link is made while the server keeps no language for them, in the bridge's Italian.
+		const guest = await linkGuestWithSubscription(stack(), 'heike');
+		getTwakeChat(stack()).setLanguage(guest.user.matrix.userId, 'de');
+		const { partner } = stack().teams;
+		const colleague = `erin-${randomUUID().slice(0, 8)}@${partner.emailDomain}`;
+		await stack().simulator.addUser(partner.id, colleague, 'Member');
+		const stranger = 'nobody@elsewhere.example';
+
+		const answers = [];
+		for (const command of [
+			'chat',
+			`chat a@${partner.emailDomain} b@${partner.emailDomain}`,
+			`chat ${colleague}`,
+			`chat ${stranger}`
+		]) {
+			answers.push(await askBot(stack(), guest.user, guest.roomId, command));
+		}
+
+		expect(answers).toEqual([
+			'Geben Sie die E-Mail-Adresse der Person an: „chat <E-Mail>“.',
+			'Gruppenchats sind noch nicht verfügbar: Geben Sie nur eine E-Mail-Adresse an.',
+			`Der Teams-Chat mit ${colleague} ist bereit: Schreiben Sie der Person in dem Raum, der ihren Namen trägt.`,
+			`Die Bridge kann von Twake Chat aus keinen Teams-Chat mit ${stranger} öffnen: Bitten Sie diese Person, Ihnen aus Teams zu schreiben; der Chat erscheint dann hier.`
+		]);
 	});
 
 	it('tells a person who is not on the allowlist so in German', async () => {

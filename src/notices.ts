@@ -155,14 +155,9 @@ export interface ContentNotice {
 	readonly names: readonly string[];
 }
 
-const ACCOUNT_KINDS: Readonly<Record<LinkKind, string>> = {
-	guest: 'compte invité',
-	licensed: 'compte sous licence'
-};
-
 export function renderNotice(notice: Notice | ContentNotice, language: Language): string {
 	const { bot } = CATALOGUES[language];
-	const { linking } = bot;
+	const { linking, chats } = bot;
 	switch (notice.kind) {
 		case 'help':
 			return bot.help.join('\n');
@@ -225,24 +220,21 @@ export function renderNotice(notice: Notice | ContentNotice, language: Language)
 				linking.signInLine(notice.tenant, notice.url)
 			].join('\n');
 		case 'chatUsage':
-			return 'Indiquez l’adresse de la personne : chat <email>.';
+			return chats.usage;
 		case 'groupChatNotYet':
-			return 'Les discussions de groupe ne sont pas encore disponibles : indiquez une seule adresse.';
+			return chats.groupNotYet;
 		case 'chatOpened':
-			return `La discussion Teams avec ${notice.email} est prête : écrivez-lui dans le salon qui porte son nom.`;
+			return chats.opened(notice.email);
 		case 'chatUnsupported':
-			return `La passerelle ne peut pas ouvrir de discussion Teams avec ${notice.email} depuis Twake Chat : demandez à cette personne de vous écrire depuis Teams, la discussion apparaîtra alors ici.`;
+			return chats.unsupported(notice.email);
 		case 'chatFailed':
-			return `La passerelle n’a pas pu ouvrir la discussion Teams avec ${notice.email} : réessayez plus tard.`;
+			return chats.failed(notice.email);
 		case 'chatEncrypted':
-			return `Le salon de votre discussion Teams avec ${notice.email} est chiffré de bout en bout : la passerelle ne le relaie plus.`;
+			return chats.encrypted(notice.email);
 		case 'guestAccountRoom':
-			return [
-				`Une autre discussion Teams avec cette personne passe par votre ${ACCOUNT_KINDS.guest} chez ${notice.tenant}, dans ce salon : ${notice.url}`,
-				`Ce salon-ci reste relié à l’ancienne discussion, celle de votre ${ACCOUNT_KINDS.licensed}.`
-			].join('\n');
+			return chats.guestAccountRoom(notice.tenant, notice.url);
 		case 'chatLinkBroken':
-			return `La passerelle n’a pas pu ouvrir la discussion Teams avec ${notice.email} : votre liaison avec ${notice.tenant} est rompue. Pour la rétablir, ouvrez l’adresse de connexion envoyée plus haut, ou envoyez link pour en recevoir une ; demandez ensuite cette discussion à nouveau.`;
+			return chats.linkBroken(notice.email, notice.tenant);
 		case 'sendFailed':
 			return 'Ce message n’a pas pu être envoyé dans Teams.';
 		case 'sendUnsupported':
@@ -284,7 +276,7 @@ export function renderNotice(notice: Notice | ContentNotice, language: Language)
 		case 'roomEncrypted':
 			return 'Ce salon est désormais chiffré de bout en bout : la passerelle ne peut plus lire ses messages, et ne relaie plus cette discussion avec Microsoft Teams, dans un sens comme dans l’autre.';
 		case 'ghostInviteDeclined':
-			return 'Une personne de Microsoft Teams ne peut pas être invitée : pour lui écrire, envoyez ici chat <email>.';
+			return chats.ghostInviteDeclined;
 	}
 }
 

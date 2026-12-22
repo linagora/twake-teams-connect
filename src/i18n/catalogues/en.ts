@@ -324,6 +324,26 @@ export const ENGLISH: Catalogue = {
 				QUOTA_REACHED: (tenant) =>
 					`Your link with ${tenant} is broken: Teams refuses to send the bridge the messages from your Teams chats, as it does when a Microsoft quota is reached for your account or for ${tenant}. Notify the tenant admin of ${tenant}; once the quota has been freed up, open this sign-in URL and sign in, and the Teams messages received in the meantime will then arrive:`
 			}
+		},
+		chats: {
+			usage: 'Give the person’s email address: “chat <email>”.',
+			groupNotYet: 'Group chats are not available yet: give a single email address.',
+			opened: (email) =>
+				`The Teams chat with ${email} is ready: write to them in the room with their name.`,
+			unsupported: (email) =>
+				`The bridge cannot open a Teams chat with ${email} from Twake Chat: ask this person to write to you from Teams, and the chat will then appear here.`,
+			failed: (email) => `The bridge could not open the Teams chat with ${email}: try again later.`,
+			linkBroken: (email, tenant) =>
+				`The bridge could not open the Teams chat with ${email}: your link with ${tenant} is broken. To restore it, open the sign-in URL sent above, or send “link” to receive one; then ask for this chat again.`,
+			encrypted: (email) =>
+				`The room for your Teams chat with ${email} is end-to-end encrypted: the bridge no longer relays it.`,
+			guestAccountRoom: (tenant, url) =>
+				[
+					`Another Teams chat with this person goes through your guest account at ${tenant}, in this room: ${url}`,
+					'The room you are in now stays bridged to the earlier chat, the one through your licensed account.'
+				].join('\n'),
+			ghostInviteDeclined:
+				'A person from Microsoft Teams cannot be invited: to write to them, send “chat <email>” here.'
 		}
 	}
 };

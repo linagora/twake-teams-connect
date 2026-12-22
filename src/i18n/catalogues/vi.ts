@@ -328,6 +328,27 @@ export const VIETNAMESE: Catalogue = {
 				QUOTA_REACHED: (tenant) =>
 					`Liên kết của bạn với tenant ${tenant} bị gián đoạn: Teams từ chối gửi cho cầu nối các tin nhắn trong các cuộc trò chuyện Teams của bạn, như khi đạt hạn mức của Microsoft, đối với tài khoản của bạn hoặc đối với tenant ${tenant}. Vui lòng báo cho quản trị viên của tenant ${tenant}; khi hạn mức được giải phóng, vui lòng mở địa chỉ đăng nhập này và đăng nhập, và các tin nhắn Teams nhận được trong thời gian đó sẽ đến sau:`
 			}
+		},
+		chats: {
+			usage: 'Vui lòng nhập địa chỉ email của người đó: “chat <email>”.',
+			groupNotYet: 'Cuộc trò chuyện nhóm hiện chưa khả dụng: vui lòng chỉ nhập một địa chỉ email.',
+			opened: (email) =>
+				`Cuộc trò chuyện Teams với ${email} đã sẵn sàng: vui lòng nhắn cho người này trong phòng mang tên của họ.`,
+			unsupported: (email) =>
+				`Cầu nối không thể mở cuộc trò chuyện Teams với ${email} từ Twake Chat: vui lòng nhờ người này nhắn cho bạn từ Teams, khi đó cuộc trò chuyện sẽ xuất hiện tại đây.`,
+			failed: (email) =>
+				`Cầu nối không thể mở cuộc trò chuyện Teams với ${email}: vui lòng thử lại sau.`,
+			linkBroken: (email, tenant) =>
+				`Cầu nối không thể mở cuộc trò chuyện Teams với ${email}: liên kết của bạn với tenant ${tenant} bị gián đoạn. Để khôi phục, vui lòng mở địa chỉ đăng nhập đã gửi ở trên, hoặc gửi “link” để nhận một địa chỉ; sau đó vui lòng yêu cầu lại cuộc trò chuyện này.`,
+			encrypted: (email) =>
+				`Phòng của cuộc trò chuyện Teams của bạn với ${email} được mã hóa đầu cuối: cầu nối không còn chuyển tiếp phòng này nữa.`,
+			guestAccountRoom: (tenant, url) =>
+				[
+					`Một cuộc trò chuyện Teams khác với người này diễn ra thông qua tài khoản khách của bạn tại tenant ${tenant}, trong phòng sau đây: ${url}`,
+					'Phòng hiện tại vẫn được kết nối với cuộc trò chuyện trước đó, cuộc trò chuyện của tài khoản có giấy phép của bạn.'
+				].join('\n'),
+			ghostInviteDeclined:
+				'Không thể mời một người dùng Microsoft Teams: để nhắn cho họ, vui lòng gửi “chat <email>” tại đây.'
 		}
 	}
 };

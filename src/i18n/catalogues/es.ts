@@ -334,6 +334,28 @@ export const SPANISH: Catalogue = {
 				QUOTA_REACHED: (tenant) =>
 					`Su vinculación con ${tenant} está rota: Teams se niega a enviar al puente los mensajes de sus chats de Teams, como hace cuando se alcanza una cuota de Microsoft, para su cuenta o para ${tenant}. Avise al administrador del inquilino ${tenant}; una vez liberada la cuota, abra esta dirección de inicio de sesión e inicie sesión, y los mensajes de Teams recibidos entretanto llegarán después:`
 			}
+		},
+		chats: {
+			usage: 'Indique la dirección de correo electrónico de la persona: «chat <correo>».',
+			groupNotYet:
+				'Los chats de grupo aún no están disponibles: indique una sola dirección de correo electrónico.',
+			opened: (email) =>
+				`El chat de Teams con ${email} está listo: escríbale en la sala que lleva su nombre.`,
+			unsupported: (email) =>
+				`El puente no puede abrir un chat de Teams con ${email} desde Twake Chat: pida a esa persona que le escriba desde Teams y el chat aparecerá entonces aquí.`,
+			failed: (email) =>
+				`El puente no ha podido abrir el chat de Teams con ${email}: inténtelo de nuevo más tarde.`,
+			linkBroken: (email, tenant) =>
+				`El puente no ha podido abrir el chat de Teams con ${email}: su vinculación con ${tenant} está rota. Para restablecerla, abra la dirección de inicio de sesión enviada más arriba, o envíe «link» para recibir una; después, solicite de nuevo este chat.`,
+			encrypted: (email) =>
+				`La sala de su chat de Teams con ${email} está cifrada de extremo a extremo: el puente ya no la retransmite.`,
+			guestAccountRoom: (tenant, url) =>
+				[
+					`Otro chat de Teams con esta persona pasa por su cuenta de invitado en ${tenant}, en esta sala: ${url}`,
+					'La sala actual sigue conectada al chat anterior, el de su cuenta con licencia.'
+				].join('\n'),
+			ghostInviteDeclined:
+				'No se puede invitar a una persona de Microsoft Teams: para escribirle, envíe aquí «chat <correo>».'
 		}
 	}
 };

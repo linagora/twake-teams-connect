@@ -335,6 +335,28 @@ export const ITALIAN: Catalogue = {
 				QUOTA_REACHED: (tenant) =>
 					`Il Suo collegamento con ${tenant} è interrotto: Teams rifiuta di inviare al bridge i messaggi delle Sue chat di Teams, come fa quando viene raggiunta una quota di Microsoft, per il Suo account o per ${tenant}. Avvisi l’amministratore del tenant ${tenant}; una volta liberata la quota, apra questo indirizzo di accesso e acceda, e i messaggi di Teams ricevuti nel frattempo arriveranno in seguito:`
 			}
+		},
+		chats: {
+			usage: 'Indichi l’indirizzo e-mail della persona: «chat <e-mail>».',
+			groupNotYet:
+				'Le chat di gruppo non sono ancora disponibili: indichi un solo indirizzo e-mail.',
+			opened: (email) =>
+				`La chat di Teams con ${email} è pronta: scriva a questa persona nella stanza che porta il suo nome.`,
+			unsupported: (email) =>
+				`Il bridge non può aprire da Twake Chat una chat di Teams con ${email}: chieda a questa persona di scriverLe da Teams; a quel punto la chat apparirà qui.`,
+			failed: (email) =>
+				`Il bridge non è riuscito ad aprire la chat di Teams con ${email}: riprovi più tardi.`,
+			linkBroken: (email, tenant) =>
+				`Il bridge non è riuscito ad aprire la chat di Teams con ${email}: il Suo collegamento con ${tenant} è interrotto. Per ripristinarlo, apra l’indirizzo di accesso inviato sopra, oppure invii «link» per riceverne uno; richieda poi di nuovo questa chat.`,
+			encrypted: (email) =>
+				`La stanza della Sua chat di Teams con ${email} è crittografata end-to-end: il bridge non la inoltra più.`,
+			guestAccountRoom: (tenant, url) =>
+				[
+					`Un’altra chat di Teams con questa persona passa dal Suo account guest presso ${tenant}, in questa stanza: ${url}`,
+					'La stanza attuale resta collegata alla chat precedente, quella del Suo account con licenza.'
+				].join('\n'),
+			ghostInviteDeclined:
+				'Una persona di Microsoft Teams non può essere invitata: per scriverle, invii qui «chat <e-mail>».'
 		}
 	}
 };

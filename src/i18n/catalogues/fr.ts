@@ -332,6 +332,28 @@ export const FRENCH: Catalogue = {
 				QUOTA_REACHED: (tenant) =>
 					`Votre liaison avec ${tenant} est rompue : Teams refuse d’envoyer à la passerelle les messages de vos discussions Teams, comme il le fait quand un quota de Microsoft est atteint, pour votre compte ou pour ${tenant}. Prévenez l’administrateur du tenant ${tenant} ; une fois le quota libéré, ouvrez cette adresse et connectez-vous, et les messages Teams reçus entre-temps arriveront ensuite :`
 			}
+		},
+		chats: {
+			usage: 'Indiquez l’adresse de la personne : chat <email>.',
+			groupNotYet:
+				'Les discussions de groupe ne sont pas encore disponibles : indiquez une seule adresse.',
+			opened: (email) =>
+				`La discussion Teams avec ${email} est prête : écrivez-lui dans le salon qui porte son nom.`,
+			unsupported: (email) =>
+				`La passerelle ne peut pas ouvrir de discussion Teams avec ${email} depuis Twake Chat : demandez à cette personne de vous écrire depuis Teams, la discussion apparaîtra alors ici.`,
+			failed: (email) =>
+				`La passerelle n’a pas pu ouvrir la discussion Teams avec ${email} : réessayez plus tard.`,
+			linkBroken: (email, tenant) =>
+				`La passerelle n’a pas pu ouvrir la discussion Teams avec ${email} : votre liaison avec ${tenant} est rompue. Pour la rétablir, ouvrez l’adresse de connexion envoyée plus haut, ou envoyez link pour en recevoir une ; demandez ensuite cette discussion à nouveau.`,
+			encrypted: (email) =>
+				`Le salon de votre discussion Teams avec ${email} est chiffré de bout en bout : la passerelle ne le relaie plus.`,
+			guestAccountRoom: (tenant, url) =>
+				[
+					`Une autre discussion Teams avec cette personne passe par votre compte invité chez ${tenant}, dans ce salon : ${url}`,
+					'Ce salon-ci reste relié à l’ancienne discussion, celle de votre compte sous licence.'
+				].join('\n'),
+			ghostInviteDeclined:
+				'Une personne de Microsoft Teams ne peut pas être invitée : pour lui écrire, envoyez ici chat <email>.'
 		}
 	}
 };

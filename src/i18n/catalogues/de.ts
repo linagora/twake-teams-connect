@@ -334,6 +334,27 @@ export const GERMAN: Catalogue = {
 				QUOTA_REACHED: (tenant) =>
 					`Ihre Verknüpfung mit ${tenant} ist unterbrochen: Teams weigert sich, der Bridge die Nachrichten Ihrer Teams-Chats zu senden, wie es das tut, wenn ein Microsoft-Kontingent erreicht ist, für Ihr Konto oder für ${tenant}. Informieren Sie den Administrator des Mandanten ${tenant}; sobald das Kontingent wieder frei ist, öffnen Sie diese Anmelde-URL und melden Sie sich an, und die zwischenzeitlich eingegangenen Teams-Nachrichten kommen anschließend an:`
 			}
+		},
+		chats: {
+			usage: 'Geben Sie die E-Mail-Adresse der Person an: „chat <E-Mail>“.',
+			groupNotYet: 'Gruppenchats sind noch nicht verfügbar: Geben Sie nur eine E-Mail-Adresse an.',
+			opened: (email) =>
+				`Der Teams-Chat mit ${email} ist bereit: Schreiben Sie der Person in dem Raum, der ihren Namen trägt.`,
+			unsupported: (email) =>
+				`Die Bridge kann von Twake Chat aus keinen Teams-Chat mit ${email} öffnen: Bitten Sie diese Person, Ihnen aus Teams zu schreiben; der Chat erscheint dann hier.`,
+			failed: (email) =>
+				`Die Bridge konnte den Teams-Chat mit ${email} nicht öffnen: Versuchen Sie es später erneut.`,
+			linkBroken: (email, tenant) =>
+				`Die Bridge konnte den Teams-Chat mit ${email} nicht öffnen: Ihre Verknüpfung mit ${tenant} ist unterbrochen. Um sie wiederherzustellen, öffnen Sie die weiter oben geschickte Anmelde-URL oder senden Sie „link“, um eine zu erhalten; fordern Sie diesen Chat danach erneut an.`,
+			encrypted: (email) =>
+				`Der Raum Ihres Teams-Chats mit ${email} ist Ende-zu-Ende-verschlüsselt: Die Bridge leitet ihn nicht mehr weiter.`,
+			guestAccountRoom: (tenant, url) =>
+				[
+					`Ein weiterer Teams-Chat mit dieser Person läuft über Ihr Gastkonto bei ${tenant}, in diesem Raum: ${url}`,
+					'Dieser Raum hier bleibt mit dem früheren Chat verbunden, dem Ihres lizenzierten Kontos.'
+				].join('\n'),
+			ghostInviteDeclined:
+				'Eine Person aus Microsoft Teams kann nicht eingeladen werden: Um ihr zu schreiben, senden Sie hier „chat <E-Mail>“.'
 		}
 	}
 };

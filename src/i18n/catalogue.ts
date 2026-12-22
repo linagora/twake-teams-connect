@@ -181,6 +181,26 @@ export interface LinkingTexts {
 	readonly linkBroken: Readonly<Record<LinkBreakReason, (tenant: string) => string>>;
 }
 
+// What the bridge bot answers to the chat command, and says of a person's chat with a Teams user.
+// An address is the one the person gave, since a display name never waits in the database.
+export interface ChatsTexts {
+	readonly usage: string;
+	readonly groupNotYet: string;
+	readonly opened: (email: string) => string;
+	readonly unsupported: (email: string) => string;
+	readonly failed: (email: string) => string;
+	readonly linkBroken: (email: string, tenant: string) => string;
+	// The chat's portal room got encrypted, which the bridge relays no more.
+	readonly encrypted: (email: string) => string;
+	// In the portal room of a licensed account's 1:1, once the Teams user it is with has a 1:1 with
+	// one of the person's guest accounts too: that account's tenant, and the link to that chat's
+	// portal room. It names no one, since a display name never waits in the database.
+	readonly guestAccountRoom: (tenant: string, url: string) => string;
+	// In the bot's direct chat with a person who invited a ghost into a room the bridge did not
+	// create, which the ghost declines.
+	readonly ghostInviteDeclined: string;
+}
+
 // What the bridge bot writes in Twake Chat, in its direct chats and in the portal rooms. The
 // commands keep their English names in every language: a text names them as the person types them.
 export interface BotTexts {
@@ -200,6 +220,7 @@ export interface BotTexts {
 	// In the unencrypted direct chat that the bot opened for a person whose own was encrypted.
 	readonly unencryptedDirectChat: string;
 	readonly linking: LinkingTexts;
+	readonly chats: ChatsTexts;
 }
 
 export interface Catalogue {
