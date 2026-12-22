@@ -220,6 +220,20 @@ export async function saveKnownLanguage(
 	});
 }
 
+// The languages the bridge keeps for a person: none, as long as it never kept one, or once it
+// forgot it, and otherwise one, which is null when they chose none of the seven.
+export async function fetchKnownLanguages(
+	url: string,
+	matrixUserId: string
+): Promise<(string | null)[]> {
+	return withConnection(url, async (sql) => {
+		const rows = await sql<{ language: string | null }[]>`
+			select language from person_languages where matrix_user_id = ${matrixUserId}
+		`;
+		return rows.map(({ language }) => language);
+	});
+}
+
 // How many file URLs the store holds for the event.
 export async function countFileUrls(url: string, eventId: string): Promise<number> {
 	return withConnection(url, async (sql) => {

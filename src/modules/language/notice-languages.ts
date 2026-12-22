@@ -2,6 +2,7 @@ import type { Language } from '../../i18n/languages.js';
 import type { DatabaseHandle } from '../../infra/db.js';
 import type { Metrics } from '../../infra/metrics.js';
 import type { NoticeAudience } from '../../notices.js';
+import type { Allowlist } from '../link/allowlist.js';
 import { fetchLastLanguage, saveLastLanguage } from './last-known.js';
 import type { LanguageAnswer, LanguageSource } from './twake-chat.js';
 
@@ -22,6 +23,10 @@ export interface NoticeLanguagesDeps {
 	// A bridge that is being removed asks nobody, so that its last notices depend on no other server:
 	// the language it last knew for a person serves.
 	readonly isBeingRemoved: boolean;
+	// The bridge keeps a language only for a person the allowlist names. It writes to any other in
+	// the language the source answers, as to one it tells that they are not on the allowlist, or that
+	// their links ended, and keeps none of it: what it kept goes when the allowlist stops naming them.
+	readonly allowlist: Allowlist;
 }
 
 // A room reads the bridge's language. A person reads their own, which the source is asked each
@@ -29,13 +34,19 @@ export interface NoticeLanguagesDeps {
 // restart. A person who chose a language of none of the seven reads the bridge's, whatever they
 // read before. An answer that names no language, a source that is not asked and one that does not
 // answer tell nothing of what the person chose: they read the language the source last named for
-// them, which the database keeps, and the bridge's before it ever did. A source that failed to
-// answer is then left alone for a pause, which the notices meanwhile do not wait for.
+// them, which the database keeps for a person the allowlist names, and the bridge's before it ever
+// did. A source that failed to answer is then left alone for a pause, which the notices meanwhile do
+// not wait for.
 export function makeNoticeLanguages(deps: NoticeLanguagesDeps): NoticeLanguages {
-	const { database, metrics, bridgeLanguage, source, pauseMs, isBeingRemoved } = deps;
+	const { database, metrics, bridgeLanguage, source, pauseMs, isBeingRemoved, allowlist } = deps;
 	let pausedUntil = 0;
 	const readKnownLanguage = async (matrixUserId: string): Promise<Language> =>
 		(await fetchLastLanguage(database, matrixUserId)) ?? bridgeLanguage;
+	const keepLanguage = async (matrixUserId: string, language: Language | null): Promise<void> => {
+		if (allowlist.findUser(matrixUserId) !== null) {
+			await saveLastLanguage(database, matrixUserId, language);
+		}
+	};
 	return {
 		fetchLanguage: async (audience) => {
 			if (audience.kind === 'room' || source === null) return bridgeLanguage;
@@ -45,10 +56,10 @@ export function makeNoticeLanguages(deps: NoticeLanguagesDeps): NoticeLanguages 
 			metrics.personLanguages.inc({ outcome: answer.kind });
 			switch (answer.kind) {
 				case 'language':
-					await saveLastLanguage(database, matrixUserId, answer.language);
+					await keepLanguage(matrixUserId, answer.language);
 					return answer.language;
 				case 'other':
-					await saveLastLanguage(database, matrixUserId, null);
+					await keepLanguage(matrixUserId, null);
 					return bridgeLanguage;
 				case 'unanswered':
 					pausedUntil = Date.now() + pauseMs;
