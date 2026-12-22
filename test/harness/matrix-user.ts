@@ -120,9 +120,9 @@ export interface TimelineContent {
 	readonly content: Readonly<Record<string, unknown>>;
 }
 
-// The bridge bot's opening notice, the first message of every portal room (docs/decisions.md,
-// 2026-12-14).
-export const OPENING_NOTICE =
+// The bridge bot's opening notice in French, the language of a bridge that has no other (docs/
+// decisions.md, 2026-12-14): the first message of every portal room of such a bridge.
+export const FRENCH_OPENING_NOTICE =
 	'Ce salon est relié à une discussion Microsoft Teams. Ne passent pas d’un côté à l’autre : la mise en forme du texte, les anciens messages de la discussion Teams, les modifications et suppressions faites ici, les sondages, autocollants et localisations, ni les cartes et autres éléments propres à Teams.';
 
 // The opening notice of a bridge of any language: the notices a test waits for are those a message

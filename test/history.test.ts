@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { askBot, hideIssuedTokens } from './harness/linking.js';
 import { parseLogLines } from './harness/log-guard.js';
-import { OPENING_NOTICE, type RoomMember } from './harness/matrix-user.js';
+import { FRENCH_OPENING_NOTICE, type RoomMember } from './harness/matrix-user.js';
 import { fetchMetric } from './harness/metrics.js';
 import {
 	addTeamsUser,
@@ -146,7 +146,7 @@ describe('the history a portal room a Teams message opens shows', () => {
 		);
 
 		expect(messages.map(({ sender, body }) => [sender, body])).toEqual([
-			[stack().botUserId, OPENING_NOTICE],
+			[stack().botUserId, FRENCH_OPENING_NOTICE],
 			[findGhostId(members, ines.displayName), 'Une question'],
 			[findGhostId(members, jules.displayName), 'La réponse'],
 			[findGhostId(members, ines.displayName), 'Merci']
@@ -256,7 +256,7 @@ describe('the history a portal room a Teams message opens shows', () => {
 		const messages = await guest.user.matrix.fetchRoomMessages(room.roomId);
 
 		expect(messages.map(({ eventId, body }) => (eventId === answer ? 'answer' : body))).toEqual([
-			OPENING_NOTICE,
+			FRENCH_OPENING_NOTICE,
 			'Premier',
 			'answer',
 			'Maintenant'
