@@ -70,7 +70,7 @@ export function makeMetrics(): Metrics {
 		}),
 		personLanguages: new Counter({
 			name: 'teams_connect_person_languages_total',
-			help: "The Twake Chat server's answers when asked a person's language, by outcome (language: one of the seven, none: no language or none of the seven, unanswered)",
+			help: "The Twake Chat server's answers when asked a person's language, by outcome (language: one of the seven, other: a language of none of the seven, absent: none named, off: the common settings are not on, so that nobody was asked, unanswered)",
 			labelNames: ['outcome'],
 			registers: [registry]
 		}),

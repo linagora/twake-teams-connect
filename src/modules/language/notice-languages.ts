@@ -26,27 +26,37 @@ export interface NoticeLanguagesDeps {
 
 // A room reads the bridge's language. A person reads their own, which the source is asked each
 // time a notice goes out, so that one who changes it reads the next notice in the new, with no
-// restart. A person who chose none of the seven, which the source answers, reads the bridge's. A
-// source that does not answer tells nothing of the person: they read the language it last
-// answered for them, which the database keeps, and the bridge's before it ever did. One that
-// failed to answer is then left alone for a pause, which the notices meanwhile do not wait for.
+// restart. A person who chose a language of none of the seven reads the bridge's, whatever they
+// read before. An answer that names no language, a source that is not asked and one that does not
+// answer tell nothing of what the person chose: they read the language the source last named for
+// them, which the database keeps, and the bridge's before it ever did. A source that failed to
+// answer is then left alone for a pause, which the notices meanwhile do not wait for.
 export function makeNoticeLanguages(deps: NoticeLanguagesDeps): NoticeLanguages {
 	const { database, metrics, bridgeLanguage, source, pauseMs, isBeingRemoved } = deps;
 	let pausedUntil = 0;
+	const readKnownLanguage = async (matrixUserId: string): Promise<Language> =>
+		(await fetchLastLanguage(database, matrixUserId)) ?? bridgeLanguage;
 	return {
 		fetchLanguage: async (audience) => {
 			if (audience.kind === 'room' || source === null) return bridgeLanguage;
 			const { matrixUserId } = audience;
-			if (!isBeingRemoved && Date.now() >= pausedUntil) {
-				const answer = await source.fetchAnswer(matrixUserId);
-				metrics.personLanguages.inc({ outcome: readOutcome(answer) });
-				if (answer.kind === 'answered') {
+			if (isBeingRemoved || Date.now() < pausedUntil) return readKnownLanguage(matrixUserId);
+			const answer = await source.fetchAnswer(matrixUserId);
+			metrics.personLanguages.inc({ outcome: answer.kind });
+			switch (answer.kind) {
+				case 'language':
 					await saveLastLanguage(database, matrixUserId, answer.language);
-					return answer.language ?? bridgeLanguage;
-				}
-				if (answer.serverFailed) pausedUntil = Date.now() + pauseMs;
+					return answer.language;
+				case 'other':
+					await saveLastLanguage(database, matrixUserId, null);
+					return bridgeLanguage;
+				case 'unanswered':
+					pausedUntil = Date.now() + pauseMs;
+					return readKnownLanguage(matrixUserId);
+				case 'absent':
+				case 'off':
+					return readKnownLanguage(matrixUserId);
 			}
-			return (await fetchLastLanguage(database, matrixUserId)) ?? bridgeLanguage;
 		},
 		close: async () => {
 			await source?.close();
@@ -54,12 +64,7 @@ export function makeNoticeLanguages(deps: NoticeLanguagesDeps): NoticeLanguages 
 	};
 }
 
-// What the bridge counts of an answer: a language of the seven, none, or no answer at all.
-export type PersonLanguageOutcome = 'language' | 'none' | 'unanswered';
-
-// A server that answers under a field the bridge does not read shows as a rise of `none` and none
-// of `language`.
-function readOutcome(answer: LanguageAnswer): PersonLanguageOutcome {
-	if (answer.kind === 'unanswered') return 'unanswered';
-	return answer.language === null ? 'none' : 'language';
-}
+// What the bridge counts of an answer, as the answer is: a language of the seven, one of none of
+// them, none named, nobody asked, or no answer at all. A server that answers under a field the
+// bridge does not read shows as a rise of `absent` and none of `language`.
+export type PersonLanguageOutcome = LanguageAnswer['kind'];

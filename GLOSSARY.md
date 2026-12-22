@@ -98,11 +98,11 @@ Whom a notice of the bridge bot speaks to: a person, whom it answers or whose di
 _Avoid_: recipient, target
 
 **Twake Chat server**:
-The server of an organization's Twake Chat that keeps what its Matrix homeserver does not, such as the language each person chose in the settings, and whose address the homeserver's well-known names. The bridge asks it for a person's language. It is not the address of Twake Chat the app, which `TWAKE_CHAT_URL` holds. French: serveur Twake Chat.
+The server of an organization's Twake Chat that keeps what its Matrix homeserver does not, such as a copy of the language each person chose in the common settings of Twake Workplace, which it answers while its own common settings are on, and whose address and common settings the homeserver's well-known names. The bridge asks it for a person's language. It is not the address of Twake Chat the app, which `TWAKE_CHAT_URL` holds. French: serveur Twake Chat.
 _Avoid_: Twake server, chat backend
 
 **Person's language**:
-The language in which the bridge bot writes to an internal user, in their direct chat with it or in reply to their message: the one among the seven that they chose in Twake Chat's settings, which the organization's Twake Chat server keeps and the bridge asks each time it writes. When the server does not answer, it is the language the server last answered for them, which the bridge keeps. It is the bridge's language when they chose none of the seven, or when the server never answered for them. French: langue de la personne.
+The language in which the bridge bot writes to an internal user, in their direct chat with it or in reply to their message: the one among the seven that they chose in the common settings of Twake Workplace, which the organization's Twake Chat server keeps a copy of and the bridge asks each time it writes. When the server does not name one, because it does not answer, names none or is not asked, it is the language the server last named for them, which the bridge keeps. It is the bridge's language when they chose a language of none of the seven, or when the server never named one for them. French: langue de la personne.
 _Avoid_: user language, locale
 
 **First message**:

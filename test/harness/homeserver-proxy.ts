@@ -56,6 +56,10 @@ export type JoinFault =
 // unavailable for now, until the test sets none again.
 export type RoomFault = 'none' | { readonly roomId: string };
 
+// What the homeserver's well-known says of the common settings of Twake Workplace, where a person
+// chooses their language: that they are on, that they are off, or nothing.
+export type CommonSettings = 'on' | 'off' | 'absent';
+
 // Stands between the bridge and the homeserver, passing every request on but the uploads, the
 // downloads, the message sends, the who-am-I, the joins in a user's name and the calls in a room a
 // fault befalls, and the room creations it encrypts. Synapse never calls it: it reaches the bridge
@@ -74,9 +78,10 @@ export interface HomeserverProxy {
 	// the rooms it creates (ADR 0003): each creation's initial state gets an encryption event.
 	setCreatedRoomsEncrypted(encrypted: boolean): void;
 	// The address of the organization's Twake Chat server, which a homeserver of Twake Chat names in
-	// its well-known (`t.server`): the proxy answers the well-known with it, as such a homeserver
-	// does, or passes the request on while there is none.
-	setTwakeServer(url: string | null): void;
+	// its well-known (`t.server`), with whether the common settings are on (`app.twake.chat`): the
+	// proxy answers the well-known with them, as such a homeserver does, or passes the request on
+	// while there is no address. The common settings are on unless the test says otherwise.
+	setTwakeServer(url: string | null, commonSettings?: CommonSettings): void;
 	// The uploads a fault befell so far.
 	countFaultedUploads(): number;
 	// The message sends a fault befell so far.
@@ -103,6 +108,7 @@ export async function startHomeserverProxy(homeserverUrl: string): Promise<Homes
 	let profileDelayMs = 0;
 	let createdRoomsEncrypted = false;
 	let twakeServerUrl: string | null = null;
+	let commonSettingsSaid: CommonSettings = 'on';
 	const heldDownloads: (() => void)[] = [];
 	// A room creation is read whole, for its initial state to get the encryption event.
 	const passEncryptedCreation = (incoming: IncomingMessage, outgoing: ServerResponse): void => {
@@ -144,7 +150,10 @@ export async function startHomeserverProxy(homeserverUrl: string): Promise<Homes
 			outgoing.end(
 				JSON.stringify({
 					'm.homeserver': { base_url: target.origin },
-					't.server': { base_url: twakeServerUrl }
+					't.server': { base_url: twakeServerUrl },
+					...(commonSettingsSaid === 'absent'
+						? {}
+						: { 'app.twake.chat': { common_settings: { enabled: commonSettingsSaid === 'on' } } })
 				})
 			);
 			return;
@@ -245,8 +254,9 @@ export async function startHomeserverProxy(homeserverUrl: string): Promise<Homes
 		setCreatedRoomsEncrypted: (encrypted) => {
 			createdRoomsEncrypted = encrypted;
 		},
-		setTwakeServer: (url) => {
+		setTwakeServer: (url, commonSettings = 'on') => {
 			twakeServerUrl = url;
+			commonSettingsSaid = commonSettings;
 		},
 		countFaultedUploads: () => faultedUploads,
 		countFaultedSends: () => faultedSends,

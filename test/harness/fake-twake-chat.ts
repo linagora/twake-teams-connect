@@ -20,9 +20,12 @@ export interface UserInfoAsk {
 
 export interface FakeTwakeChat {
 	readonly url: string;
-	// The language the server keeps for a person, as a tag; none for a person who chose none.
-	// A person it was told nothing of has none.
+	// The language the server keeps for a person, as a tag; none for a person who chose none, for
+	// whom its answer has no `language` at all. A person it was told nothing of has none.
 	setLanguage(userId: string, language: string | null): void;
+	// What the server answers in `language` for a person, whatever it is: a null, an empty string, a
+	// number, as a server that keeps its settings in another shape does.
+	setLanguageValue(userId: string, value: unknown): void;
 	// Whether the server has no profile for a person, which it answers with a 404.
 	setNoProfile(userId: string, noProfile: boolean): void;
 	setMode(mode: TwakeChatMode): void;
@@ -42,7 +45,8 @@ const whoAmI = z.object({ user_id: z.string() });
 // at a route that any account of the homeserver may call. The server knows a token as the
 // homeserver does, which it asks, as Twake Chat's server does.
 export async function startFakeTwakeChat(homeserverUrl: string): Promise<FakeTwakeChat> {
-	const languages = new Map<string, string | null>();
+	// What each person's `language` is in the answer: undefined leaves the field out.
+	const languages = new Map<string, unknown>();
 	const withoutProfile = new Set<string>();
 	const asks: UserInfoAsk[] = [];
 	const receivedTokens: string[] = [];
@@ -94,14 +98,9 @@ export async function startFakeTwakeChat(homeserverUrl: string): Promise<FakeTwa
 			outgoing.end(JSON.stringify({ message: 'No such user' }));
 			return;
 		}
-		const language = languages.get(about) ?? null;
 		outgoing.writeHead(200, { 'content-type': 'application/json' });
 		outgoing.end(
-			JSON.stringify({
-				uid: about,
-				display_name: 'Someone',
-				...(language === null ? {} : { language })
-			})
+			JSON.stringify({ uid: about, display_name: 'Someone', language: languages.get(about) })
 		);
 	};
 	const server = createServer((incoming, outgoing) => {
@@ -115,7 +114,10 @@ export async function startFakeTwakeChat(homeserverUrl: string): Promise<FakeTwa
 	return {
 		url: `http://127.0.0.1:${port}`,
 		setLanguage: (userId, language) => {
-			languages.set(userId, language);
+			languages.set(userId, language ?? undefined);
+		},
+		setLanguageValue: (userId, value) => {
+			languages.set(userId, value);
 		},
 		setNoProfile: (userId, noProfile) => {
 			if (noProfile) withoutProfile.add(userId);

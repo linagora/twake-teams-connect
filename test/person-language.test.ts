@@ -10,7 +10,8 @@ import {
 	createDatabase,
 	fetchNoticeAudiences,
 	migrateUpTo,
-	queueNoticeBeforeAudiences
+	queueNoticeBeforeAudiences,
+	saveKnownLanguage
 } from './harness/postgres.js';
 import { BRIDGE_REMOVED_NOTICE } from './harness/removal-notices.js';
 import { getHomeserverProxy, getTwakeChat, useStack, type Stack } from './harness/stack.js';
@@ -21,6 +22,9 @@ import { waitForValue, waitUntil } from './harness/wait.js';
 const PAUSE_SECONDS = 8;
 // The last migration before the one that keeps whom each notice of the outbox speaks to.
 const BEFORE_AUDIENCES = '0029_bridge_removal';
+// What the bridge logs, once, as it reads that the common settings are not on.
+const NOT_ON =
+	'the common settings of the Twake Chat server are not on, so that the bridge asks it for no language';
 const BOT_DEVICE_ID = 'twake-teams-connect';
 const devicesAnswer = z.object({ devices: z.array(z.object({ device_id: z.string() })) });
 
@@ -165,59 +169,140 @@ describe("a bridge on a homeserver of Twake Chat, whose language is Italian, and
 		expect(await fetchBotDevices(stack())).toEqual([BOT_DEVICE_ID]);
 	});
 
-	it('counts what the server answers: a language of the seven, none chosen, and no profile', async () => {
+	it('counts what the server answers: a language of the seven, one of none of them, and none kept, whether the answer has none or the server has no profile', async () => {
 		const server = getTwakeChat(stack());
 		const gina = await stack().registerUser('gina');
+		const gert = await stack().registerUser('gert');
 		const gus = await stack().registerUser('gus');
 		const gwen = await stack().registerUser('gwen');
 		server.setLanguage(gina.userId, 'de');
+		server.setLanguage(gert.userId, 'pt');
 		server.setNoProfile(gwen.userId, true);
 		const ginaRoom = await stack().openDirectChat(gina);
+		const gertRoom = await stack().openDirectChat(gert);
 		const gusRoom = await stack().openDirectChat(gus);
 		const gwenRoom = await stack().openDirectChat(gwen);
 		const before = await fetchPersonLanguageCounts(stack());
 
 		await askBot(stack(), { matrix: gina }, ginaRoom, 'hilfe');
+		await askBot(stack(), { matrix: gert }, gertRoom, 'ajuda');
 		await askBot(stack(), { matrix: gus }, gusRoom, 'aiuto');
 		await askBot(stack(), { matrix: gwen }, gwenRoom, 'aiuto');
 
 		const after = await fetchPersonLanguageCounts(stack());
 		expect({
 			language: after.language - before.language,
-			none: after.none - before.none,
+			other: after.other - before.other,
+			absent: after.absent - before.absent,
+			off: after.off - before.off,
 			unanswered: after.unanswered - before.unanswered
-		}).toEqual({ language: 1, none: 1, unanswered: 1 });
+		}).toEqual({ language: 1, other: 1, absent: 2, off: 0, unanswered: 0 });
 	});
 
-	it('writes to a person in the language the server last answered for them when it does not answer, and in the bridge’s once it last answered that they chose none', async () => {
+	it("keeps writing to a person in the language they last had when the server's answer names none, and in the bridge’s once it answers a language of none of the seven, which a later answer with none leaves be", async () => {
 		const server = getTwakeChat(stack());
 		const hilde = await stack().registerUser('hilde');
 		server.setLanguage(hilde.userId, 'de');
 		const roomId = await stack().openDirectChat(hilde);
 
-		const answered = await askBot(stack(), { matrix: hilde }, roomId, 'hilfe');
-		server.setMode('down');
-		const unanswered = await askBot(stack(), { matrix: hilde }, roomId, 'hilfe');
-		// The server is back and names no language for them: they chose none, which is no silence.
-		server.setMode('up');
+		const answers = [await askBot(stack(), { matrix: hilde }, roomId, 'hilfe')];
+		// The answer has no `language`: the server keeps none for them, which is no choice of another.
 		server.setLanguage(hilde.userId, null);
-		const none = await waitForValue(
-			async () => {
-				const answer = await askBot(stack(), { matrix: hilde }, roomId, 'hilfe');
-				return answer === UNKNOWN_COMMAND_ANSWERS.it ? answer : null;
-			},
-			'the bridge to ask the server again',
-			{ timeoutMs: (PAUSE_SECONDS + 20) * 1_000 }
-		);
-		server.setMode('down');
-		const noneThenUnanswered = await askBot(stack(), { matrix: hilde }, roomId, 'hilfe');
+		answers.push(await askBot(stack(), { matrix: hilde }, roomId, 'hilfe'));
+		// They chose a language the bridge has no texts in.
+		server.setLanguage(hilde.userId, 'pt');
+		answers.push(await askBot(stack(), { matrix: hilde }, roomId, 'hilfe'));
+		server.setLanguage(hilde.userId, null);
+		answers.push(await askBot(stack(), { matrix: hilde }, roomId, 'hilfe'));
 
-		expect([answered, unanswered, none, noneThenUnanswered]).toEqual([
+		expect(answers).toEqual([
 			UNKNOWN_COMMAND_ANSWERS.de,
 			UNKNOWN_COMMAND_ANSWERS.de,
 			UNKNOWN_COMMAND_ANSWERS.it,
 			UNKNOWN_COMMAND_ANSWERS.it
 		]);
+	});
+
+	it('takes a language that is null, empty or not a text for none named, which leaves the language a person had', async () => {
+		const server = getTwakeChat(stack());
+		const heidi = await stack().registerUser('heidi');
+		server.setLanguage(heidi.userId, 'de');
+		const roomId = await stack().openDirectChat(heidi);
+
+		const answers = [await askBot(stack(), { matrix: heidi }, roomId, 'hilfe')];
+		server.setLanguageValue(heidi.userId, null);
+		answers.push(await askBot(stack(), { matrix: heidi }, roomId, 'hilfe'));
+		server.setLanguageValue(heidi.userId, '');
+		answers.push(await askBot(stack(), { matrix: heidi }, roomId, 'hilfe'));
+		server.setLanguageValue(heidi.userId, 42);
+		answers.push(await askBot(stack(), { matrix: heidi }, roomId, 'hilfe'));
+
+		expect(answers).toEqual(Array.from({ length: 4 }, () => UNKNOWN_COMMAND_ANSWERS.de));
+	});
+
+	it('writes to a person in the language the server last answered for them when it does not answer', async () => {
+		const server = getTwakeChat(stack());
+		const hilke = await stack().registerUser('hilke');
+		server.setLanguage(hilke.userId, 'de');
+		const roomId = await stack().openDirectChat(hilke);
+
+		const answered = await askBot(stack(), { matrix: hilke }, roomId, 'hilfe');
+		server.setMode('down');
+		const unanswered = await askBot(stack(), { matrix: hilke }, roomId, 'hilfe');
+
+		expect([answered, unanswered]).toEqual([
+			UNKNOWN_COMMAND_ANSWERS.de,
+			UNKNOWN_COMMAND_ANSWERS.de
+		]);
+	});
+});
+
+describe('a bridge on a homeserver of Twake Chat whose common settings are off (#352)', () => {
+	const stack = useStack({
+		twakeChat: true,
+		twakeChatCommonSettings: 'off',
+		env: { BRIDGE_LANGUAGE: 'it' }
+	});
+	hideTokens(stack);
+
+	it('asks the server nothing and signs its bot in nowhere, says why in its logs, and writes to a person in the language it last knew for them, in its own before any', async () => {
+		const server = getTwakeChat(stack());
+		const hanna = await stack().registerUser('hanna');
+		const hugo = await stack().registerUser('hugo');
+		server.setLanguage(hanna.userId, 'de');
+		server.setLanguage(hugo.userId, 'de');
+		await saveKnownLanguage(stack().databaseUrl, hugo.userId, 'es');
+		const hannaRoom = await stack().openDirectChat(hanna);
+		const hugoRoom = await stack().openDirectChat(hugo);
+		const before = await fetchPersonLanguageCounts(stack());
+
+		const answers = [
+			await askBot(stack(), { matrix: hanna }, hannaRoom, 'hilfe'),
+			await askBot(stack(), { matrix: hugo }, hugoRoom, 'hilfe')
+		];
+
+		expect(answers).toEqual([UNKNOWN_COMMAND_ANSWERS.it, UNKNOWN_COMMAND_ANSWERS.es]);
+		expect(server.asks).toEqual([]);
+		expect(await fetchBotDevices(stack())).toEqual([]);
+		expect(findCommonSettingsLogs(stack())).toEqual([{ commonSettings: 'off', msg: NOT_ON }]);
+		expect((await fetchPersonLanguageCounts(stack())).off - before.off).toBe(2);
+	});
+
+	it('does the same when its homeserver’s well-known says nothing of the common settings', async () => {
+		const server = getTwakeChat(stack());
+		getHomeserverProxy(stack()).setTwakeServer(server.url, 'absent');
+		expect(await stack().stopBridge()).toBe(0);
+		await stack().startBridgeAgain();
+		const heike = await stack().registerUser('heike');
+		server.setLanguage(heike.userId, 'de');
+		const roomId = await stack().openDirectChat(heike);
+
+		const answer = await askBot(stack(), { matrix: heike }, roomId, 'hilfe');
+
+		expect(answer).toBe(UNKNOWN_COMMAND_ANSWERS.it);
+		expect(server.asks).toEqual([]);
+		expect(await fetchBotDevices(stack())).toEqual([]);
+		expect(findCommonSettingsLogs(stack())).toEqual([{ commonSettings: 'absent', msg: NOT_ON }]);
 	});
 });
 
@@ -391,9 +476,18 @@ async function fetchPersonLanguageCounts(
 	const { metricsUrl } = stack.bridge;
 	return {
 		language: await fetchPersonLanguageCount(metricsUrl, 'language'),
-		none: await fetchPersonLanguageCount(metricsUrl, 'none'),
+		other: await fetchPersonLanguageCount(metricsUrl, 'other'),
+		absent: await fetchPersonLanguageCount(metricsUrl, 'absent'),
+		off: await fetchPersonLanguageCount(metricsUrl, 'off'),
 		unanswered: await fetchPersonLanguageCount(metricsUrl, 'unanswered')
 	};
+}
+
+// What the bridge said as it read the common settings of the homeserver's well-known, and how.
+function findCommonSettingsLogs(stack: Stack): { commonSettings: unknown; msg: unknown }[] {
+	return parseLogLines(stack.bridge.process)
+		.filter((line) => line['commonSettings'] !== undefined)
+		.map((line) => ({ commonSettings: line['commonSettings'], msg: line['msg'] }));
 }
 
 // Ends the session the token belongs to, as a homeserver does when it signs a device out.

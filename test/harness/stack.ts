@@ -13,7 +13,11 @@ import {
 } from './bridge-process.js';
 import { startFakeSentry, type FakeSentry } from './fake-sentry.js';
 import { startFakeTwakeChat, type FakeTwakeChat } from './fake-twake-chat.js';
-import { startHomeserverProxy, type HomeserverProxy } from './homeserver-proxy.js';
+import {
+	startHomeserverProxy,
+	type CommonSettings,
+	type HomeserverProxy
+} from './homeserver-proxy.js';
 import { LogGuard } from './log-guard.js';
 import { TestMatrixUser, type TimelineMessage } from './matrix-user.js';
 import { createDatabase } from './postgres.js';
@@ -52,6 +56,9 @@ export interface StackOptions {
 	// Chat server, here a fake that keeps each person's language, and the bridge asks it, as the
 	// platform has it do. It comes with the proxy that answers the well-known.
 	readonly twakeChat?: boolean;
+	// What that well-known says of the common settings, where a person chooses their language: on,
+	// unless the options say off, or that it says nothing of them.
+	readonly twakeChatCommonSettings?: CommonSettings;
 	// Whether the bridge reports its errors to a fake Sentry the test reads.
 	readonly sentry?: boolean;
 	// The internal users the double-puppeting registration the homeserver loads covers, by name, as
@@ -145,7 +152,7 @@ export async function startStack(options: StackOptions = {}): Promise<Stack> {
 			? await startHomeserverProxy(synapse.url)
 			: null;
 	const twakeChat = options.twakeChat === true ? await startFakeTwakeChat(synapse.url) : null;
-	homeserverProxy?.setTwakeServer(twakeChat?.url ?? null);
+	homeserverProxy?.setTwakeServer(twakeChat?.url ?? null, options.twakeChatCommonSettings);
 	const sentry = options.sentry === true ? await startFakeSentry() : null;
 	const stateDirectory = await mkdtemp(join(tmpdir(), 'ttc-simulator-'));
 	const env = {

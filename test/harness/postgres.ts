@@ -204,6 +204,22 @@ export async function queueNoticeBeforeAudiences(
 	});
 }
 
+// Keeps the language a person last had at the Twake Chat server, as the bridge does once it asked:
+// the one it writes to them in while the server tells it nothing. None is the answer that they chose
+// none of the seven.
+export async function saveKnownLanguage(
+	url: string,
+	matrixUserId: string,
+	language: string | null
+): Promise<void> {
+	await withConnection(url, async (sql) => {
+		await sql`
+			insert into person_languages (matrix_user_id, language) values (${matrixUserId}, ${language})
+			on conflict (matrix_user_id) do update set language = excluded.language
+		`;
+	});
+}
+
 // How many file URLs the store holds for the event.
 export async function countFileUrls(url: string, eventId: string): Promise<number> {
 	return withConnection(url, async (sql) => {

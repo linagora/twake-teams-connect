@@ -4,8 +4,8 @@ import type { Language } from '../../i18n/languages.js';
 import type { DatabaseHandle } from '../../infra/db.js';
 import { personLanguages } from './schema.js';
 
-// The language the Twake Chat server last answered for a person, or null when it never answered for
-// them or answered that they chose none of the seven: either way, the bridge's language serves.
+// The language the Twake Chat server last named for a person, or null when it never named one or
+// named one of none of the seven: either way, the bridge's language serves.
 export async function fetchLastLanguage(
 	database: DatabaseHandle,
 	matrixUserId: string
@@ -17,8 +17,8 @@ export async function fetchLastLanguage(
 	return row?.language ?? null;
 }
 
-// Keeps the server's answer for a person, which writes nothing while it is the one already kept:
-// the server is asked for each notice.
+// Keeps the language the server named for a person, or none for one of none of the seven, which
+// writes nothing while it is the one already kept: the server is asked for each notice.
 export async function saveLastLanguage(
 	database: DatabaseHandle,
 	matrixUserId: string,
