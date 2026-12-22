@@ -17,6 +17,9 @@ export interface NoticeLanguagesDeps {
 	readonly source: LanguageSource | null;
 	// How long the source is left alone after it failed to answer.
 	readonly pauseMs: number;
+	// A bridge that is being removed asks nobody, so that its last notices depend on no other server:
+	// the language it last knew for a person serves.
+	readonly isBeingRemoved: boolean;
 }
 
 // A room reads the bridge's language. A person reads their own, which the source is asked each
@@ -26,13 +29,13 @@ export interface NoticeLanguagesDeps {
 // answered for them, which the database keeps, and the bridge's before it ever did. One that
 // failed to answer is then left alone for a pause, which the notices meanwhile do not wait for.
 export function makeNoticeLanguages(deps: NoticeLanguagesDeps): NoticeLanguages {
-	const { database, bridgeLanguage, source, pauseMs } = deps;
+	const { database, bridgeLanguage, source, pauseMs, isBeingRemoved } = deps;
 	let pausedUntil = 0;
 	return {
 		fetchLanguage: async (audience) => {
 			if (audience.kind === 'room' || source === null) return bridgeLanguage;
 			const { matrixUserId } = audience;
-			if (Date.now() >= pausedUntil) {
+			if (!isBeingRemoved && Date.now() >= pausedUntil) {
 				const answer = await source.fetchAnswer(matrixUserId);
 				if (answer.kind === 'answered') {
 					await saveLastLanguage(database, matrixUserId, answer.language);

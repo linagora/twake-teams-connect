@@ -89,7 +89,8 @@ async function start(config: Config, logger: Logger): Promise<void> {
 					logger
 				})
 			: null,
-		pauseMs: config.personLanguagePauseMs
+		pauseMs: config.personLanguagePauseMs,
+		isBeingRemoved: config.isBeingRemoved
 	});
 	const relay = makeHomeserverOutboxRelay({
 		database,

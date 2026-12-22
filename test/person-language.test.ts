@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { UNKNOWN_COMMAND_ANSWERS } from './harness/languages.js';
 import { askBot } from './harness/linking.js';
 import { parseLogLines } from './harness/log-guard.js';
+import { BRIDGE_REMOVED_NOTICE } from './harness/removal-notices.js';
 import { getHomeserverProxy, getTwakeChat, useStack, type Stack } from './harness/stack.js';
 import { waitForValue, waitUntil } from './harness/wait.js';
 
@@ -189,6 +190,9 @@ describe("a bridge on a homeserver of Twake Chat, whose language is Italian, and
 describe('a bridge that starts again, on a homeserver of Twake Chat (#352)', () => {
 	const stack = useStack({ twakeChat: true, env: { BRIDGE_LANGUAGE: 'it' } });
 	hideTokens(stack);
+	afterEach(() => {
+		getTwakeChat(stack()).setMode('up');
+	});
 
 	it('keeps the language it last knew for a person, which the server does not answer for the moment', async () => {
 		const server = getTwakeChat(stack());
@@ -206,6 +210,28 @@ describe('a bridge that starts again, on a homeserver of Twake Chat (#352)', () 
 			UNKNOWN_COMMAND_ANSWERS.es,
 			UNKNOWN_COMMAND_ANSWERS.es
 		]);
+	});
+
+	it('asks the server nothing once it starts as being removed, and tells each person in their chat that it is removed', async () => {
+		const server = getTwakeChat(stack());
+		const ida = await stack().registerUser('ida');
+		server.setLanguage(ida.userId, 'de');
+		const roomId = await stack().openDirectChat(ida);
+		await askBot(stack(), { matrix: ida }, roomId, 'hilfe');
+		const asksBefore = server.asks.length;
+
+		expect(await stack().stopBridge()).toBe(0);
+		await stack().startBridgeAgain({ BEING_REMOVED: 'true' });
+		const removed = await waitForValue(
+			async () =>
+				(await ida.fetchMessages(roomId, stack().botUserId)).find(({ body }) =>
+					BRIDGE_REMOVED_NOTICE.test(body ?? '')
+				) ?? null,
+			'the bridge bot to tell that the bridge is removed'
+		);
+
+		expect(removed.body).toMatch(BRIDGE_REMOVED_NOTICE);
+		expect(server.asks).toHaveLength(asksBefore);
 	});
 });
 
