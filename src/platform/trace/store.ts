@@ -9,6 +9,7 @@ import {
 	type TraceRole,
 	type TraceTarget
 } from '../schema.js';
+import { makeToldAsLinagoraCondition, makeToldAsPersonCondition } from './mask.js';
 
 // The changes the trace records, named by what they change and how.
 export const TRACE_ACTIONS = [
@@ -92,9 +93,14 @@ export interface TracePage {
 }
 
 // Whose records a filter keeps: the command line's, or a person's by their address, whatever the
-// capitals of the address in the trace and in the filter.
+// capitals of the address in the trace and in the filter. An organization admin's trace has two of
+// its own, which keep the records as the mask tells their author (mask.ts): those told as LINAGORA,
+// and those told as the person of the address.
 export type TracePersonFilter =
-	{ readonly kind: 'command-line' } | { readonly kind: 'address'; readonly address: string };
+	| { readonly kind: 'command-line' }
+	| { readonly kind: 'address'; readonly address: string }
+	| { readonly kind: 'told-as-linagora' }
+	| { readonly kind: 'told-as-person'; readonly address: string };
 
 // What narrows a page of the trace beside its organization. A part that is null keeps every record,
 // and the parts together keep the records that every one of them keeps.
@@ -219,8 +225,16 @@ function makeFilterConditions(filters: TraceFilters): (SQL | undefined)[] {
 // The address is compared as the index `trace_by_person` (schema.ts) is made, by `lower(author_email)`:
 // another way to write it would read the whole trace.
 function makePersonCondition(person: TracePersonFilter): SQL {
-	if (person.kind === 'command-line') return eq(trace.authorKind, 'command-line');
-	return sql`lower(${trace.authorEmail}) = lower(${person.address})`;
+	switch (person.kind) {
+		case 'command-line':
+			return eq(trace.authorKind, 'command-line');
+		case 'address':
+			return sql`lower(${trace.authorEmail}) = lower(${person.address})`;
+		case 'told-as-linagora':
+			return makeToldAsLinagoraCondition();
+		case 'told-as-person':
+			return sql`${makeToldAsPersonCondition()} and lower(${trace.authorEmail}) = lower(${person.address})`;
+	}
 }
 
 function toTraceRecord(row: TraceRow): TraceRecord {
