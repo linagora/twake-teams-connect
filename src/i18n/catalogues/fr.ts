@@ -388,6 +388,16 @@ export const FRENCH: Catalogue = {
 				'Ce message n’a pas été envoyé dans Teams : la passerelle n’y transmet pas ce type de message.',
 			editNotShown:
 				'Ce message a été modifié dans Teams, mais la modification ne peut pas être affichée ici : ouvrez Teams pour la voir.'
+		},
+		rooms: {
+			openingNotice:
+				'Ce salon est relié à une discussion Microsoft Teams. Ne passent pas d’un côté à l’autre : la mise en forme du texte, les anciens messages de la discussion Teams, les modifications et suppressions faites ici, les sondages, autocollants et localisations, ni les cartes et autres éléments propres à Teams.',
+			inviteRevoked:
+				'Invitation retirée : seule la passerelle invite dans ce salon, et seulement les personnes de la discussion Teams à laquelle il est relié.',
+			encrypted:
+				'Ce salon est désormais chiffré de bout en bout : la passerelle ne peut plus lire ses messages, et ne relaie plus cette discussion avec Microsoft Teams, dans un sens comme dans l’autre.',
+			unbridged:
+				'La passerelle entre Twake Chat et Microsoft Teams est supprimée : ce salon n’est plus relié à sa discussion Teams. Ce qui s’y écrit n’arrive plus dans Teams, et les messages de Teams n’y arrivent plus. Le salon et son historique restent ici ; les personnes de Teams et le bot de la passerelle le quittent.'
 		}
 	}
 };

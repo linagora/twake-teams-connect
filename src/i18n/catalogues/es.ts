@@ -389,6 +389,16 @@ export const SPANISH: Catalogue = {
 				'Este mensaje no se ha enviado a Teams: el puente no transmite este tipo de mensaje.',
 			editNotShown:
 				'Este mensaje se ha modificado en Teams, pero la modificación no se puede mostrar aquí: abra Teams para verla.'
+		},
+		rooms: {
+			openingNotice:
+				'Esta sala está conectada a un chat de Microsoft Teams. No pasan de un lado a otro: el formato del texto, los mensajes anteriores del chat de Teams, las modificaciones y eliminaciones hechas aquí, las encuestas, los stickers y las ubicaciones, ni las tarjetas y otros elementos propios de Teams.',
+			inviteRevoked:
+				'Invitación retirada: solo el puente invita a esta sala, y solo a las personas del chat de Teams al que está conectada.',
+			encrypted:
+				'Esta sala está ahora cifrada de extremo a extremo: el puente ya no puede leer sus mensajes y ya no retransmite este chat con Microsoft Teams, en ninguno de los dos sentidos.',
+			unbridged:
+				'El puente entre Twake Chat y Microsoft Teams se ha eliminado: esta sala ya no está conectada a su chat de Teams. Lo que se escriba aquí ya no llega a Teams, y los mensajes de Teams ya no llegan aquí. La sala y su historial permanecen aquí; las personas de Teams y el bot del puente la abandonan.'
 		}
 	}
 };

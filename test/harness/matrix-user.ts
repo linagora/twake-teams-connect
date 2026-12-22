@@ -1,6 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 
+import { CATALOGUES } from '../../src/i18n/catalogue.js';
+import { LANGUAGES } from '../../src/i18n/languages.js';
+
 const registered = z.object({ user_id: z.string(), access_token: z.string() });
 const registeredGhost = z.object({ user_id: z.string() });
 const createdRoom = z.object({ room_id: z.string() });
@@ -121,6 +124,12 @@ export interface TimelineContent {
 // 2026-12-14).
 export const OPENING_NOTICE =
 	'Ce salon est relié à une discussion Microsoft Teams. Ne passent pas d’un côté à l’autre : la mise en forme du texte, les anciens messages de la discussion Teams, les modifications et suppressions faites ici, les sondages, autocollants et localisations, ni les cartes et autres éléments propres à Teams.';
+
+// The opening notice of a bridge of any language: the notices a test waits for are those a message
+// brings, which the opening notice is not (#352).
+const OPENING_NOTICES: ReadonlySet<unknown> = new Set(
+	LANGUAGES.map((language) => CATALOGUES[language].bot.rooms.openingNotice)
+);
 
 // An m.notice, with the event it answers, or null.
 export interface TimelineNotice {
@@ -622,7 +631,7 @@ export class TestMatrixUser {
 					event.type === 'm.room.message' &&
 					event.sender === sender &&
 					event.content['msgtype'] === 'm.notice' &&
-					event.content['body'] !== OPENING_NOTICE
+					!OPENING_NOTICES.has(event.content['body'])
 			)
 			.reverse()
 			.map((event) => {

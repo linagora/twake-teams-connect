@@ -377,6 +377,16 @@ export const ENGLISH: Catalogue = {
 				'This message was not sent to Teams: the bridge does not pass this type of message on to Teams.',
 			editNotShown:
 				'This message was edited in Teams, but the edit cannot be shown here: open Teams to see it.'
+		},
+		rooms: {
+			openingNotice:
+				'This room is bridged to a Microsoft Teams chat. The following do not cross from one side to the other: text formatting, the earlier messages in the Teams chat, edits and deletions made here, polls, stickers and locations, or cards and other items specific to Teams.',
+			inviteRevoked:
+				'Invitation withdrawn: only the bridge invites people to this room, and only the people in the Teams chat it is bridged to.',
+			encrypted:
+				'This room is now end-to-end encrypted: the bridge can no longer read its messages, and no longer relays this chat with Microsoft Teams, in either direction.',
+			unbridged:
+				'The bridge between Twake Chat and Microsoft Teams has been removed: this room is no longer bridged to its Teams chat. What is written here no longer reaches Teams, and messages from Teams no longer arrive here. The room and its history stay here; the people from Teams and the bridge bot leave it.'
 		}
 	}
 };

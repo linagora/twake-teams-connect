@@ -390,6 +390,16 @@ export const GERMAN: Catalogue = {
 				'Diese Nachricht wurde nicht an Teams gesendet: Die Bridge übermittelt diese Art von Nachrichten nicht dorthin.',
 			editNotShown:
 				'Diese Nachricht wurde in Teams bearbeitet, aber die Änderung kann hier nicht angezeigt werden: Öffnen Sie Teams, um sie zu sehen.'
+		},
+		rooms: {
+			openingNotice:
+				'Dieser Raum ist mit einem Microsoft-Teams-Chat verbunden. Folgendes gelangt nicht von der einen Seite zur anderen: die Textformatierung, die früheren Nachrichten des Teams-Chats, hier vorgenommene Änderungen und Löschungen, Umfragen, Sticker und Standorte sowie Karten und andere Teams-eigene Elemente.',
+			inviteRevoked:
+				'Einladung zurückgezogen: In diesen Raum lädt nur die Bridge ein, und zwar nur die Personen des Teams-Chats, mit dem er verbunden ist.',
+			encrypted:
+				'Dieser Raum ist jetzt Ende-zu-Ende-verschlüsselt: Die Bridge kann seine Nachrichten nicht mehr lesen und leitet diesen Chat mit Microsoft Teams in keine Richtung mehr weiter.',
+			unbridged:
+				'Die Bridge zwischen Twake Chat und Microsoft Teams wurde gelöscht: Dieser Raum ist nicht mehr mit seinem Teams-Chat verbunden. Was hier geschrieben wird, gelangt nicht mehr zu Teams, und Nachrichten aus Teams kommen hier nicht mehr an. Der Raum und sein Verlauf bleiben hier erhalten; die Personen aus Teams und der Bridge-Bot verlassen ihn.'
 		}
 	}
 };

@@ -9,11 +9,16 @@ import {
 	waitForBotMessage
 } from './harness/linking.js';
 import {
+	addTeamsUser,
+	changePowerLevels,
 	joinPortalRoom,
 	linkGuestWithSubscription,
 	startChat,
 	waitForContents,
+	waitForInvite,
+	waitForMessages,
 	waitForNotices,
+	waitForRoomMessages,
 	waitForTeamsCopy
 } from './harness/portal-rooms.js';
 import { getTwakeChat, hideTwakeChatTokens, useStack } from './harness/stack.js';
@@ -35,7 +40,7 @@ function makeEdit(eventId: string, text: string): object {
 describe('the bridge bot writing to a person who reads German (#352)', () => {
 	const stack = useStack({
 		twakeChat: true,
-		internalUsers: ['hanna', 'heike', 'hilde'],
+		internalUsers: ['hanna', 'heike', 'hilde', 'herta'],
 		env: { BRIDGE_LANGUAGE: 'it' }
 	});
 	hideTwakeChatTokens(stack);
@@ -147,6 +152,53 @@ describe('the bridge bot writing to a person who reads German (#352)', () => {
 				location
 			]
 		]);
+	});
+
+	it('writes to the whole room in the bridge’s Italian, and to the person in German, whatever the person reads', async () => {
+		const server = getTwakeChat(stack());
+		const guest = await linkGuestWithSubscription(stack(), 'herta');
+		server.setLanguage(guest.user.matrix.userId, 'de');
+		const grace = await addTeamsUser(stack(), 'Grace', stack().teams.partner);
+		const chat = await stack().simulator.createChat('oneOnOne', [grace.id, guest.teamsUserId]);
+		await stack().simulator.postMessage(chat.id, grace.id, '<p>Hallo</p>');
+		const invite = await waitForInvite(guest);
+		await guest.user.matrix.joinRoom(invite.roomId);
+		await waitForMessages(guest, invite);
+		const room = { roomId: invite.roomId, ghostUserId: invite.inviter };
+		await changePowerLevels(stack(), room.ghostUserId, room.roomId, (levels) => ({
+			...levels,
+			users: { ...levels.users, [guest.user.matrix.userId]: 100 }
+		}));
+		const asksBefore = server.asks.length;
+		await guest.user.matrix.sendState(room.roomId, 'm.room.encryption', {
+			algorithm: 'm.megolm.v1.aes-sha2'
+		});
+
+		const messages = await waitForRoomMessages(guest, room.roomId, 3);
+		// The notice to the whole room asked the server nothing: whom it reads for is no one person.
+		expect(server.asks).toHaveLength(asksBefore);
+		const answer = await askBot(stack(), guest.user, guest.roomId, `chat ${grace.email}`);
+
+		expect(await guest.user.matrix.fetchState(room.roomId, 'm.room.topic')).toMatchObject({
+			topic:
+				'Collegata a una chat di Microsoft Teams. Questa stanza non è crittografata end-to-end: i Suoi messaggi escono da Twake Chat per arrivare in Teams.'
+		});
+		expect(messages.map(({ sender, msgtype, body }) => [sender, msgtype, body])).toEqual([
+			[
+				stack().botUserId,
+				'm.notice',
+				'Questa stanza è collegata a una chat di Microsoft Teams. Non passano da una parte all’altra: la formattazione del testo, i messaggi precedenti della chat di Teams, le modifiche e le eliminazioni fatte qui, i sondaggi, gli adesivi e le posizioni, né le schede e gli altri elementi specifici di Teams.'
+			],
+			[room.ghostUserId, 'm.text', 'Hallo'],
+			[
+				stack().botUserId,
+				'm.notice',
+				'Questa stanza è ora crittografata end-to-end: il bridge non può più leggere i suoi messaggi e non inoltra più questa chat con Microsoft Teams, in nessuna direzione.'
+			]
+		]);
+		expect(answer).toBe(
+			`Der Raum Ihres Teams-Chats mit ${grace.email} ist Ende-zu-Ende-verschlüsselt: Die Bridge leitet ihn nicht mehr weiter.`
+		);
 	});
 
 	it('tells a person who is not on the allowlist so in German', async () => {

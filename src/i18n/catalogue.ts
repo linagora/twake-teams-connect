@@ -194,7 +194,8 @@ export interface ChatsTexts {
 	readonly encrypted: (email: string) => string;
 	// In the portal room of a licensed account's 1:1, once the Teams user it is with has a 1:1 with
 	// one of the person's guest accounts too: that account's tenant, and the link to that chat's
-	// portal room. It names no one, since a display name never waits in the database.
+	// portal room. It names no one, since a display name never waits in the database. It speaks to the
+	// whole room, so that it is in the bridge's language.
 	readonly guestAccountRoom: (tenant: string, url: string) => string;
 	// In the bot's direct chat with a person who invited a ghost into a room the bridge did not
 	// create, which the ghost declines.
@@ -218,7 +219,8 @@ export interface MessagesTexts {
 	readonly imageTooLarge: (maxMegabytes: number) => string;
 	// In reply to a file, a video or a sound, while the bridge admin turned file URLs off.
 	readonly fileNotSent: string;
-	// After what crossed of a Teams message, or alone when nothing did.
+	// After what crossed of a Teams message, or alone when nothing did: to the whole room, in the
+	// bridge's language.
 	readonly imagesNotShown: (count: number, formats: Formats) => string;
 	readonly filesNotShown: (names: readonly string[], formats: Formats) => string;
 	readonly attachmentsNotShown: string;
@@ -229,8 +231,25 @@ export interface MessagesTexts {
 	readonly editNotSent: string;
 	readonly deletionNotSent: string;
 	readonly notSent: string;
-	// In reply to a Teams message whose writer edited it in a way the portal room cannot show.
+	// In reply to a Teams message whose writer edited it in a way the portal room cannot show: to the
+	// whole room, in the bridge's language.
 	readonly editNotShown: string;
+}
+
+// What the bridge bot writes to the whole of a portal room, whose members may each read another
+// language, so that it is the bridge's. Two texts of the groups above speak to the room too, and
+// say so: the pointer to a guest account's room, and what follows a Teams message that did not
+// cross whole.
+export interface RoomsTexts {
+	// A portal room's first message, before its history: what does not cross.
+	readonly openingNotice: string;
+	// Once the bridge revoked an invite into a portal room that it did not send.
+	readonly inviteRevoked: string;
+	// Once the bridge found a portal room encrypted, after which it relays the room no more.
+	readonly encrypted: string;
+	// In each portal room of a bridge that is being removed, before the bridge bot and the ghosts
+	// leave it: the room stays with its history, and no longer crosses.
+	readonly unbridged: string;
 }
 
 // What the bridge bot writes in Twake Chat, in its direct chats and in the portal rooms. The
@@ -254,6 +273,7 @@ export interface BotTexts {
 	readonly linking: LinkingTexts;
 	readonly chats: ChatsTexts;
 	readonly messages: MessagesTexts;
+	readonly rooms: RoomsTexts;
 }
 
 export interface Catalogue {

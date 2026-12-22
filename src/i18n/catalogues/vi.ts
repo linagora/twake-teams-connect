@@ -382,6 +382,16 @@ export const VIETNAMESE: Catalogue = {
 				'Tin nhắn này không được gửi đến Teams: cầu nối không chuyển loại tin nhắn này đến đó.',
 			editNotShown:
 				'Tin nhắn này đã được chỉnh sửa trong Teams, nhưng bản chỉnh sửa không thể hiển thị tại đây: vui lòng mở Teams để xem.'
+		},
+		rooms: {
+			openingNotice:
+				'Phòng này được kết nối với một cuộc trò chuyện Microsoft Teams. Những nội dung sau không được chuyển qua lại giữa hai bên: định dạng văn bản, các tin nhắn cũ của cuộc trò chuyện Teams, các chỉnh sửa và việc xóa được thực hiện tại đây, các cuộc thăm dò ý kiến, nhãn dán và vị trí, cũng như thẻ và các thành phần khác riêng của Teams.',
+			inviteRevoked:
+				'Lời mời đã bị thu hồi: chỉ cầu nối mới mời vào phòng này, và chỉ mời những người trong cuộc trò chuyện Teams được kết nối với phòng.',
+			encrypted:
+				'Phòng này hiện được mã hóa đầu cuối: cầu nối không còn đọc được tin nhắn của phòng và không còn chuyển tiếp cuộc trò chuyện này với Microsoft Teams theo bất kỳ chiều nào.',
+			unbridged:
+				'Cầu nối giữa Twake Chat và Microsoft Teams đã bị xóa: phòng này không còn được kết nối với cuộc trò chuyện Teams của nó. Những gì được viết tại đây không còn đến Teams, và tin nhắn từ Teams không còn đến đây. Phòng và lịch sử của phòng vẫn ở lại đây; những người từ Teams và bot của cầu nối rời khỏi phòng.'
 		}
 	}
 };

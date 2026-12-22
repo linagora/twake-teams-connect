@@ -5,9 +5,9 @@ import { FORMATS } from './i18n/formats.js';
 import type { Language } from './i18n/languages.js';
 import type { AdapterFailure } from './product/port.js';
 
-// What the bridge writes in Matrix, and how each kind reads: in the catalogue's language for the
-// kinds the catalogue holds, and in French, the internal users' language, with the glossary's
-// French terms, for the others. Command names stay short English words.
+// What the bridge writes in Matrix, and how each kind reads: in the language of the catalogue it is
+// given, which the caller picks by the notice's audience, a person's own or the bridge's for a whole
+// room (docs/languages.md). Command names stay short English words.
 
 export const COMMAND_NAMES = ['link', 'unlink', 'status', 'chat', 'help'] as const;
 
@@ -157,7 +157,7 @@ export interface ContentNotice {
 
 export function renderNotice(notice: Notice | ContentNotice, language: Language): string {
 	const { bot } = CATALOGUES[language];
-	const { linking, chats, messages } = bot;
+	const { linking, chats, messages, rooms } = bot;
 	switch (notice.kind) {
 		case 'help':
 			return bot.help.join('\n');
@@ -205,7 +205,7 @@ export function renderNotice(notice: Notice | ContentNotice, language: Language)
 		case 'bridgeRemoved':
 			return linking.bridgeRemoved;
 		case 'portalRoomUnbridged':
-			return 'La passerelle entre Twake Chat et Microsoft Teams est supprimée : ce salon n’est plus relié à sa discussion Teams. Ce qui s’y écrit n’arrive plus dans Teams, et les messages de Teams n’y arrivent plus. Le salon et son historique restent ici ; les personnes de Teams et le bot de la passerelle le quittent.';
+			return rooms.unbridged;
 		case 'noLink':
 			return notice.tenant === null ? linking.noLink.any : linking.noLink.tenant(notice.tenant);
 		case 'unknownTenant':
@@ -266,11 +266,11 @@ export function renderNotice(notice: Notice | ContentNotice, language: Language)
 		case 'editNotShown':
 			return messages.editNotShown;
 		case 'openingNotice':
-			return 'Ce salon est relié à une discussion Microsoft Teams. Ne passent pas d’un côté à l’autre : la mise en forme du texte, les anciens messages de la discussion Teams, les modifications et suppressions faites ici, les sondages, autocollants et localisations, ni les cartes et autres éléments propres à Teams.';
+			return rooms.openingNotice;
 		case 'inviteRevoked':
-			return 'Invitation retirée : seule la passerelle invite dans ce salon, et seulement les personnes de la discussion Teams à laquelle il est relié.';
+			return rooms.inviteRevoked;
 		case 'roomEncrypted':
-			return 'Ce salon est désormais chiffré de bout en bout : la passerelle ne peut plus lire ses messages, et ne relaie plus cette discussion avec Microsoft Teams, dans un sens comme dans l’autre.';
+			return rooms.encrypted;
 		case 'ghostInviteDeclined':
 			return chats.ghostInviteDeclined;
 	}
