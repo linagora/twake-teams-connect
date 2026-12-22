@@ -194,7 +194,7 @@ If a person cannot link:
 
 Revoking a guest account's sessions in Microsoft Entra does not end its link: Microsoft documents that refresh tokens are not revoked for guest users in the tenant that invited them. Disable the account instead.
 
-To stop using the integration, ask LINAGORA to remove the bridge with Contact us. Twake Pro refuses to turn off the last chat application of your organization, or to delete the organization, while it has a bridge.
+To stop using the integration, ask LINAGORA to remove the bridge with Contact us. Twake Pro refuses to turn off any chat application of your organization, or to delete the organization, while it has a bridge.
 
 ## LINAGORA's onboarding app
 

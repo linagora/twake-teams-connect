@@ -194,7 +194,7 @@ Si une personne ne peut pas se lier :
 
 Révoquer les sessions de connexion d’un compte invité dans Microsoft Entra ne met pas fin à sa liaison : Microsoft documente que les jetons d’actualisation ne sont pas révoqués pour les utilisateurs invités B2B dans le tenant qui les a invités. Désactivez plutôt le compte.
 
-Pour cesser d’utiliser l’intégration, demandez à LINAGORA de retirer la passerelle avec Contactez-nous. Twake Pro refuse de désactiver la dernière application de discussion de votre organisation, ou de supprimer l’organisation, tant qu’elle a une passerelle.
+Pour cesser d’utiliser l’intégration, demandez à LINAGORA de retirer la passerelle avec Contactez-nous. Twake Pro refuse de désactiver l’une ou l’autre des applications de discussion de votre organisation, ou de supprimer l’organisation, tant qu’elle a une passerelle.
 
 ## L’application d’onboarding de LINAGORA
 
