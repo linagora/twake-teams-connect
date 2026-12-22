@@ -61,9 +61,10 @@ export interface OutboxRelayDeps {
 	readonly gateway: HomeserverGateway;
 	readonly logger: Logger;
 	readonly metrics: Metrics;
-	// A row holds the notice and not its text, which the relay renders when it sends: a notice that
-	// waits across a restart that changes the language goes out in the new one.
-	readonly bridgeLanguage: Language;
+	// A row holds the notice and not its text, which the relay renders when it sends, in the language
+	// the audience reads then: a notice that waits across a change of language, the bridge's or a
+	// person's, goes out in the new one.
+	readonly fetchNoticeLanguage: (audience: NoticeAudience) => Promise<Language>;
 	readonly stuckAfterMs: number;
 	// How long after its queuing a call that fails for now is still tried again.
 	readonly retryMs: number;
@@ -166,7 +167,7 @@ async function perform(deps: OutboxRelayDeps, row: OutboxRow): Promise<void> {
 }
 
 async function call(
-	{ gateway, bridgeLanguage }: Pick<OutboxRelayDeps, 'gateway' | 'bridgeLanguage'>,
+	{ gateway, fetchNoticeLanguage }: Pick<OutboxRelayDeps, 'gateway' | 'fetchNoticeLanguage'>,
 	row: OutboxRow
 ): Promise<HomeserverCallResult | null> {
 	switch (row.kind) {
@@ -177,9 +178,10 @@ async function call(
 		case 'notice': {
 			const notice = parseNotice(row.notice);
 			if (notice === null) return null;
+			const language = await fetchNoticeLanguage(readAudience(row));
 			return gateway.sendNotice(
 				row.roomId,
-				renderNotice(notice, bridgeLanguage),
+				renderNotice(notice, language),
 				row.matrixTransactionId,
 				row.inReplyTo,
 				null
@@ -190,9 +192,10 @@ async function call(
 			// The bridge bot says the invite is revoked once it is, and never over an invite that stands.
 			const revoked = await gateway.revokeInvite(row.roomId, row.invitee);
 			if (!revoked.ok) return revoked;
+			const language = await fetchNoticeLanguage({ kind: 'room' });
 			return gateway.sendNotice(
 				row.roomId,
-				renderNotice({ kind: 'inviteRevoked' }, bridgeLanguage),
+				renderNotice({ kind: 'inviteRevoked' }, language),
 				row.matrixTransactionId,
 				null,
 				null
@@ -203,6 +206,13 @@ async function call(
 		case 'leaveGhosts':
 			return leaveGhosts(gateway, row.roomId);
 	}
+}
+
+// A notice queued before its audience was kept has none, and speaks to the room.
+function readAudience(row: OutboxRow): NoticeAudience {
+	return row.noticeFor === null
+		? { kind: 'room' }
+		: { kind: 'person', matrixUserId: row.noticeFor };
 }
 
 // Each ghost the room's members list shows, joined or invited, leaves the room. The bridge bot

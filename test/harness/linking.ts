@@ -84,7 +84,7 @@ const SIGN_IN_OFFER =
 // The bridge bot's messages in the room, but for the offers it writes on its own.
 async function fetchBotAnswers(
 	stack: LinkingBridge,
-	user: InternalUser,
+	user: Pick<InternalUser, 'matrix'>,
 	roomId: string
 ): Promise<TimelineMessage[]> {
 	const messages = await user.matrix.fetchMessages(roomId, stack.botUserId);
@@ -95,7 +95,7 @@ async function fetchBotAnswers(
 // for the sign-in offers it may write there meanwhile, which a restart brings.
 export async function askBot(
 	stack: LinkingBridge,
-	user: InternalUser,
+	user: Pick<InternalUser, 'matrix'>,
 	roomId: string,
 	text: string
 ): Promise<string> {

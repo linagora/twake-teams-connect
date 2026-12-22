@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { UNKNOWN_COMMAND_ANSWERS } from './harness/languages.js';
 import { hideIssuedTokens } from './harness/linking.js';
 import type { TestMatrixUser } from './harness/matrix-user.js';
 import {
@@ -21,7 +22,6 @@ const HELP_IN_GERMAN = [
 	'• chat <E-Mail> [<E-Mail> ...]: öffnet einen Teams-Chat mit diesen Personen',
 	'• help: zeigt diese Hilfe an'
 ].join('\n');
-const UNKNOWN_COMMAND_IN_GERMAN = 'Unbekannter Befehl. Senden Sie „help“, um die Befehle zu sehen.';
 const TOPIC_IN_GERMAN =
 	'Mit einem Microsoft-Teams-Chat verbunden. Dieser Raum ist nicht Ende-zu-Ende-verschlüsselt: Ihre Nachrichten verlassen Twake Chat in Richtung Teams.';
 
@@ -44,7 +44,7 @@ describe('a bridge whose language is German', () => {
 
 		expect(await waitForAnswers(stack(), hans, roomId, 2)).toEqual([
 			HELP_IN_GERMAN,
-			UNKNOWN_COMMAND_IN_GERMAN
+			UNKNOWN_COMMAND_ANSWERS.de
 		]);
 	});
 

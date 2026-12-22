@@ -1,0 +1,228 @@
+import { afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { z } from 'zod';
+
+import { UNKNOWN_COMMAND_ANSWERS } from './harness/languages.js';
+import { askBot } from './harness/linking.js';
+import { parseLogLines } from './harness/log-guard.js';
+import { getHomeserverProxy, getTwakeChat, useStack, type Stack } from './harness/stack.js';
+import { waitForValue, waitUntil } from './harness/wait.js';
+
+// How long the bridge goes without asking the server after it failed to answer, short for a test
+// to wait it out, long enough for a second message to meet it.
+const PAUSE_SECONDS = 8;
+const BOT_DEVICE_ID = 'twake-teams-connect';
+const devicesAnswer = z.object({ devices: z.array(z.object({ device_id: z.string() })) });
+
+describe("a bridge on a homeserver of Twake Chat, whose language is Italian, and the people's languages (#352)", () => {
+	const stack = useStack({
+		twakeChat: true,
+		env: { BRIDGE_LANGUAGE: 'it', PERSON_LANGUAGE_PAUSE_SECONDS: String(PAUSE_SECONDS) }
+	});
+	// The application service's tokens are for the homeserver alone: no line of the bridge's logs
+	// holds one.
+	beforeAll(() => {
+		stack().logGuard.addCanary(stack().appserviceToken);
+		stack().logGuard.addCanary(stack().doublePuppetToken);
+	});
+	// The sessions the bridge bot opened join the canaries before the logs of a test are checked, and
+	// a fault a test left on the server or the homeserver befalls no later test.
+	afterEach(() => {
+		const server = getTwakeChat(stack());
+		server.setMode('up');
+		getHomeserverProxy(stack()).setRoomFault('none');
+		for (const token of server.receivedTokens) stack().logGuard.addCanary(token);
+	});
+
+	it('answers a person in the language the server keeps for them, and in their next one when they change it, with no restart', async () => {
+		const hans = await stack().registerUser('hans');
+		getTwakeChat(stack()).setLanguage(hans.userId, 'de');
+		const roomId = await stack().openDirectChat(hans);
+
+		const first = await askBot(stack(), { matrix: hans }, roomId, 'hilfe');
+		getTwakeChat(stack()).setLanguage(hans.userId, 'es');
+		const second = await askBot(stack(), { matrix: hans }, roomId, 'ayuda');
+		getTwakeChat(stack()).setLanguage(hans.userId, 'fr-CA');
+		const third = await askBot(stack(), { matrix: hans }, roomId, 'aide');
+		getTwakeChat(stack()).setLanguage(hans.userId, 'DE_at');
+		const fourth = await askBot(stack(), { matrix: hans }, roomId, 'hilfe');
+
+		expect([first, second, third, fourth]).toEqual([
+			UNKNOWN_COMMAND_ANSWERS.de,
+			UNKNOWN_COMMAND_ANSWERS.es,
+			UNKNOWN_COMMAND_ANSWERS.fr,
+			UNKNOWN_COMMAND_ANSWERS.de
+		]);
+	});
+
+	it("answers in the bridge's language a person for whom the server keeps no language, or none of the seven", async () => {
+		const hanna = await stack().registerUser('hanna');
+		const pia = await stack().registerUser('pia');
+		getTwakeChat(stack()).setLanguage(pia.userId, 'pt');
+		const hannaRoom = await stack().openDirectChat(hanna);
+		const piaRoom = await stack().openDirectChat(pia);
+
+		const answers = [
+			await askBot(stack(), { matrix: hanna }, hannaRoom, 'aiuto'),
+			await askBot(stack(), { matrix: pia }, piaRoom, 'ajuda')
+		];
+
+		expect(answers).toEqual([UNKNOWN_COMMAND_ANSWERS.it, UNKNOWN_COMMAND_ANSWERS.it]);
+	});
+
+	it('writes a notice that waits in the language its person has when it goes out, not the one they had when it came', async () => {
+		const server = getTwakeChat(stack());
+		const proxy = getHomeserverProxy(stack());
+		const hilda = await stack().registerUser('hilda');
+		server.setLanguage(hilda.userId, 'de');
+		const roomId = await stack().openDirectChat(hilda);
+		proxy.setRoomFault({ roomId });
+
+		await hilda.sendText(roomId, 'hilfe');
+		await waitUntil(
+			async () =>
+				proxy.countFaultedRoomCalls() > 0 &&
+				server.asks.some(({ about }) => about === hilda.userId),
+			'the notice to meet the fault, written in German'
+		);
+		server.setLanguage(hilda.userId, 'es');
+		proxy.setRoomFault('none');
+		const answer = await waitForValue(
+			async () => (await hilda.fetchMessages(roomId, stack().botUserId))[0]?.body ?? null,
+			"the bridge bot's answer",
+			{ timeoutMs: 40_000 }
+		);
+
+		expect(answer).toBe(UNKNOWN_COMMAND_ANSWERS.es);
+	});
+
+	it('answers in the bridge’s language a person the server has no profile for, and asks it about the next person at once', async () => {
+		const server = getTwakeChat(stack());
+		const nora = await stack().registerUser('nora');
+		const otto = await stack().registerUser('otto');
+		server.setNoProfile(nora.userId, true);
+		server.setLanguage(otto.userId, 'de');
+		const noraRoom = await stack().openDirectChat(nora);
+		const ottoRoom = await stack().openDirectChat(otto);
+
+		const noraAnswer = await askBot(stack(), { matrix: nora }, noraRoom, 'aiuto');
+		const ottoAnswer = await askBot(stack(), { matrix: otto }, ottoRoom, 'hilfe');
+
+		expect([noraAnswer, ottoAnswer]).toEqual([
+			UNKNOWN_COMMAND_ANSWERS.it,
+			UNKNOWN_COMMAND_ANSWERS.de
+		]);
+		expect(server.asks.slice(-2).map(({ about }) => about)).toEqual([nora.userId, otto.userId]);
+	});
+
+	it("answers in the bridge's language when the server does not answer in time, then does not ask it for the pause, and asks again after", async () => {
+		const server = getTwakeChat(stack());
+		const hugo = await stack().registerUser('hugo');
+		server.setLanguage(hugo.userId, 'de');
+		const roomId = await stack().openDirectChat(hugo);
+		server.setMode({ slowMs: 2_500 });
+
+		const slow = await askBot(stack(), { matrix: hugo }, roomId, 'hilfe');
+		// The server is back, and the bridge leaves it be until the pause is over.
+		server.setMode('up');
+		const asksBefore = server.asks.length;
+		const paused = await askBot(stack(), { matrix: hugo }, roomId, 'hilfe');
+		const asksDuringPause = server.asks.length - asksBefore;
+		const recovered = await waitForValue(
+			async () => {
+				const answer = await askBot(stack(), { matrix: hugo }, roomId, 'hilfe');
+				return answer === UNKNOWN_COMMAND_ANSWERS.de ? answer : null;
+			},
+			'the bridge to ask the server again',
+			{ timeoutMs: (PAUSE_SECONDS + 20) * 1_000 }
+		);
+
+		expect([slow, paused]).toEqual([UNKNOWN_COMMAND_ANSWERS.it, UNKNOWN_COMMAND_ANSWERS.it]);
+		expect(asksDuringPause).toBe(0);
+		expect(recovered).toBe(UNKNOWN_COMMAND_ANSWERS.de);
+	});
+
+	it('signs its bot in at the homeserver under one device, sends the server that session alone and never the token of its application service, and signs in again when the homeserver ends the session', async () => {
+		const server = getTwakeChat(stack());
+		const hedwig = await stack().registerUser('hedwig');
+		server.setLanguage(hedwig.userId, 'de');
+		const roomId = await stack().openDirectChat(hedwig);
+
+		const first = await askBot(stack(), { matrix: hedwig }, roomId, 'hilfe');
+		const [session] = server.receivedTokens;
+		await endSession(stack().homeserverUrl, session ?? '');
+		const second = await askBot(stack(), { matrix: hedwig }, roomId, 'hilfe');
+
+		expect([first, second]).toEqual([UNKNOWN_COMMAND_ANSWERS.de, UNKNOWN_COMMAND_ANSWERS.de]);
+		expect(server.receivedTokens).not.toContain(stack().appserviceToken);
+		expect(server.receivedTokens).not.toContain(stack().doublePuppetToken);
+		expect(new Set(server.asks.map(({ signedInAs }) => signedInAs))).toEqual(
+			new Set([stack().botUserId, null])
+		);
+		expect(new Set(server.receivedTokens).size).toBe(2);
+		expect(await fetchBotDevices(stack())).toEqual([BOT_DEVICE_ID]);
+	});
+});
+
+describe('a bridge whose homeserver names a Twake Chat server that is neither on HTTPS nor local (#352)', () => {
+	const stack = useStack({ twakeChat: true, env: { BRIDGE_LANGUAGE: 'it' } });
+
+	it('signs its bot nowhere, asks that server nothing, writes in its own language and says why in its logs', async () => {
+		getHomeserverProxy(stack()).setTwakeServer('http://twake-chat.example.org');
+		const server = getTwakeChat(stack());
+		const hans = await stack().registerUser('hans');
+		server.setLanguage(hans.userId, 'de');
+		const roomId = await stack().openDirectChat(hans);
+
+		const answer = await askBot(stack(), { matrix: hans }, roomId, 'hilfe');
+
+		expect(answer).toBe(UNKNOWN_COMMAND_ANSWERS.it);
+		expect(server.asks).toEqual([]);
+		expect(await fetchBotDevices(stack())).toEqual([]);
+		expect(
+			parseLogLines(stack().bridge.process)
+				.filter((line) => line['step'] === 'well-known')
+				.map((line) => line['msg'])
+		).toContain('the Twake Chat server is neither on HTTPS nor local');
+	});
+});
+
+describe('a bridge that is not asked to look for the people’s languages (#352)', () => {
+	// The setting is left empty, which is unset: a bridge outside the platform is given none, and
+	// keeps writing as before whatever the homeserver's well-known names.
+	const stack = useStack({
+		twakeChat: true,
+		env: { PERSON_LANGUAGES_FROM_TWAKE_CHAT: '' }
+	});
+
+	it('writes in its own language, French by default, and asks the server nothing', async () => {
+		const server = getTwakeChat(stack());
+		const hans = await stack().registerUser('hans');
+		server.setLanguage(hans.userId, 'de');
+		const roomId = await stack().openDirectChat(hans);
+
+		const answer = await askBot(stack(), { matrix: hans }, roomId, 'hilfe');
+
+		expect(answer).toBe(UNKNOWN_COMMAND_ANSWERS.fr);
+		expect(server.asks).toEqual([]);
+	});
+});
+
+// Ends the session the token belongs to, as a homeserver does when it signs a device out.
+async function endSession(homeserverUrl: string, token: string): Promise<void> {
+	const response = await fetch(`${homeserverUrl}/_matrix/client/v3/logout`, {
+		method: 'POST',
+		headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+		body: '{}'
+	});
+	expect(response.status).toBe(200);
+}
+
+// The devices the bridge bot has at the homeserver, as its application service lists them.
+async function fetchBotDevices(stack: Stack): Promise<string[]> {
+	const response = await fetch(
+		`${stack.homeserverUrl}/_matrix/client/v3/devices?user_id=${encodeURIComponent(stack.botUserId)}`,
+		{ headers: { authorization: `Bearer ${stack.appserviceToken}` } }
+	);
+	expect(response.status).toBe(200);
+	return devicesAnswer.parse(await response.json()).devices.map(({ device_id: id }) => id);
+}

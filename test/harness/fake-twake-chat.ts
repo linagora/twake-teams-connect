@@ -1,0 +1,114 @@
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { z } from 'zod';
+
+const USER_INFO_PATH = /^\/_twake\/v1\/user_info\/([^/]+)$/u;
+
+// How the server answers: as it does, or after a wait.
+export type TwakeChatMode = 'up' | { readonly slowMs: number };
+
+// A request for a person's information, as the server saw it: whom it asked about, and whose token
+// it came with, as the homeserver tells it, none for a token the homeserver does not know.
+export interface UserInfoAsk {
+	readonly about: string;
+	readonly signedInAs: string | null;
+}
+
+export interface FakeTwakeChat {
+	readonly url: string;
+	// The language the server keeps for a person, as a tag; none for a person who chose none.
+	// A person it was told nothing of has none.
+	setLanguage(userId: string, language: string | null): void;
+	// Whether the server has no profile for a person, which it answers with a 404.
+	setNoProfile(userId: string, noProfile: boolean): void;
+	setMode(mode: TwakeChatMode): void;
+	readonly asks: readonly UserInfoAsk[];
+	// Every token the server received, a valid one or not: the tests that the bridge never sends the
+	// token of its application service read it, and hide the others from the bridge's logs.
+	readonly receivedTokens: readonly string[];
+	close(): Promise<void>;
+}
+
+const whoAmI = z.object({ user_id: z.string() });
+
+// Plays the organization's Twake Chat server for what the bridge asks of it: a person's language,
+// at a route that any account of the homeserver may call. The server knows a token as the
+// homeserver does, which it asks, as Twake Chat's server does.
+export async function startFakeTwakeChat(homeserverUrl: string): Promise<FakeTwakeChat> {
+	const languages = new Map<string, string | null>();
+	const withoutProfile = new Set<string>();
+	const asks: UserInfoAsk[] = [];
+	const receivedTokens: string[] = [];
+	let mode: TwakeChatMode = 'up';
+	const fetchSignedInUser = async (token: string): Promise<string | null> => {
+		const answer = await fetch(`${homeserverUrl}/_matrix/client/v3/account/whoami`, {
+			headers: { authorization: `Bearer ${token}` }
+		});
+		return answer.status === 200 ? whoAmI.parse(await answer.json()).user_id : null;
+	};
+	const answerRequest = async (
+		incoming: IncomingMessage,
+		outgoing: ServerResponse
+	): Promise<void> => {
+		const asked = new URL(incoming.url ?? '/', 'http://server');
+		const match = USER_INFO_PATH.exec(asked.pathname);
+		if (incoming.method !== 'GET' || match?.[1] === undefined) {
+			outgoing.writeHead(404).end();
+			return;
+		}
+		const about = decodeURIComponent(match[1]);
+		const token = /^Bearer (.+)$/u.exec(incoming.headers.authorization ?? '')?.[1] ?? null;
+		if (token !== null) receivedTokens.push(token);
+		const signedInAs = token === null ? null : await fetchSignedInUser(token);
+		asks.push({ about, signedInAs });
+		if (mode !== 'up') await sleep(mode.slowMs);
+		if (signedInAs === null) {
+			outgoing.writeHead(401, { 'content-type': 'application/json' });
+			outgoing.end(JSON.stringify({ message: 'Unauthorized' }));
+			return;
+		}
+		if (withoutProfile.has(about)) {
+			outgoing.writeHead(404, { 'content-type': 'application/json' });
+			outgoing.end(JSON.stringify({ message: 'No such user' }));
+			return;
+		}
+		const language = languages.get(about) ?? null;
+		outgoing.writeHead(200, { 'content-type': 'application/json' });
+		outgoing.end(
+			JSON.stringify({
+				uid: about,
+				display_name: 'Someone',
+				...(language === null ? {} : { language })
+			})
+		);
+	};
+	const server = createServer((incoming, outgoing) => {
+		// A request the fake cannot answer, as when the homeserver is gone, ends with the connection.
+		answerRequest(incoming, outgoing).catch(() => {
+			outgoing.destroy();
+		});
+	});
+	await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+	const { port } = server.address() as AddressInfo;
+	return {
+		url: `http://127.0.0.1:${port}`,
+		setLanguage: (userId, language) => {
+			languages.set(userId, language);
+		},
+		setNoProfile: (userId, noProfile) => {
+			if (noProfile) withoutProfile.add(userId);
+			else withoutProfile.delete(userId);
+		},
+		setMode: (next) => {
+			mode = next;
+		},
+		asks,
+		receivedTokens,
+		close: () =>
+			new Promise<void>((resolve, reject) => {
+				server.closeAllConnections();
+				server.close((error) => (error ? reject(error) : resolve()));
+			})
+	};
+}

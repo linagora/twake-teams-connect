@@ -42,6 +42,18 @@ export const UNKNOWN_SIGN_IN_URL_TITLES: Readonly<Record<Language, string>> = {
 	vi: 'Địa chỉ đăng nhập không xác định'
 };
 
+// What the bridge bot answers to a command it does not know, in each language, with the command
+// between the language's quotation marks but in French (#352).
+export const UNKNOWN_COMMAND_ANSWERS: Readonly<Record<Language, string>> = {
+	de: 'Unbekannter Befehl. Senden Sie „help“, um die Befehle zu sehen.',
+	en: 'Unknown command. Send “help” to see the commands.',
+	es: 'Comando desconocido. Envíe «help» para ver los comandos.',
+	fr: 'Commande inconnue. Envoyez help pour voir les commandes.',
+	it: 'Comando sconosciuto. Invii «help» per vedere i comandi.',
+	ru: 'Неизвестная команда. Отправьте «help», чтобы увидеть команды.',
+	vi: 'Lệnh không xác định. Vui lòng gửi “help” để xem các lệnh.'
+};
+
 // What a page says of its language and of the readers it may not be given to: the language in its
 // document, for a screen reader, and in its Content-Language header, for the browser, and a cache
 // that held it would have to ask for the reader's Accept-Language first.

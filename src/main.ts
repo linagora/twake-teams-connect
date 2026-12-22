@@ -32,6 +32,8 @@ import { makeFileUrlHandler } from './modules/file-urls/handlers.js';
 import { makeFileUrlPurge } from './modules/file-urls/purge.js';
 import { makeNotificationUrls, registerNotificationRoutes } from './modules/inbox/endpoint.js';
 import { makeInboxWorker } from './modules/inbox/worker.js';
+import { makeNoticeLanguages } from './modules/language/notice-languages.js';
+import { makeTwakeChatSource } from './modules/language/twake-chat.js';
 import { endLinksTheAllowlistNoLongerAllows } from './modules/link/allowlist-ends.js';
 import { makeAllowlist } from './modules/link/allowlist.js';
 import { makeLinkBreakingAdapter } from './modules/link/breaking-adapter.js';
@@ -76,12 +78,24 @@ async function start(config: Config, logger: Logger): Promise<void> {
 	const metrics = makeMetrics();
 	const gateway = makeHomeserverGateway(config);
 	const stuckAfterMs = config.workerStuckMs;
+	const noticeLanguages = makeNoticeLanguages({
+		bridgeLanguage: config.bridgeLanguage,
+		source: config.personLanguagesFromTwakeChat
+			? makeTwakeChatSource({
+					homeserverUrl: config.homeserverUrl,
+					asToken: config.asToken,
+					botLocalpart: config.botLocalpart,
+					logger
+				})
+			: null,
+		pauseMs: config.personLanguagePauseMs
+	});
 	const relay = makeHomeserverOutboxRelay({
 		database,
 		gateway,
 		logger,
 		metrics,
-		bridgeLanguage: config.bridgeLanguage,
+		fetchNoticeLanguage: (audience) => noticeLanguages.fetchLanguage(audience),
 		stuckAfterMs,
 		retryMs: config.homeserverOutboxRetryMs
 	});
@@ -321,6 +335,7 @@ async function start(config: Config, logger: Logger): Promise<void> {
 		},
 		steps: [
 			{ name: 'homeserver outbox', run: () => relay.stop() },
+			{ name: 'person languages', run: () => noticeLanguages.close() },
 			{ name: 'subscription manager', run: () => subscriptionManager.stop() },
 			{ name: 'catch-up', run: () => catchUpWorker.stop() },
 			{ name: 'inbox worker', run: () => inboxWorker.stop() },

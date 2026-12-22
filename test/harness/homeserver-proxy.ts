@@ -10,6 +10,7 @@ const JOIN_PATH = /^\/_matrix\/client\/v3\/rooms\/[^/]+\/join$/u;
 const CREATE_ROOM_PATH = '/_matrix/client/v3/createRoom';
 const PROFILE_PATH = /^\/_matrix\/client\/v3\/profile\//u;
 const ROOM_PATH = /^\/_matrix\/client\/v3\/rooms\/([^/]+)\//u;
+const WELL_KNOWN_CLIENT_PATH = '/.well-known/matrix/client';
 
 // The encryption event the proxy adds to a room's creation.
 const ENCRYPTION_STATE = {
@@ -72,6 +73,10 @@ export interface HomeserverProxy {
 	// Whether the rooms the bridge creates come out encrypted, as from a homeserver that encrypts
 	// the rooms it creates (ADR 0003): each creation's initial state gets an encryption event.
 	setCreatedRoomsEncrypted(encrypted: boolean): void;
+	// The address of the organization's Twake Chat server, which a homeserver of Twake Chat names in
+	// its well-known (`t.server`): the proxy answers the well-known with it, as such a homeserver
+	// does, or passes the request on while there is none.
+	setTwakeServer(url: string | null): void;
 	// The uploads a fault befell so far.
 	countFaultedUploads(): number;
 	// The message sends a fault befell so far.
@@ -97,6 +102,7 @@ export async function startHomeserverProxy(homeserverUrl: string): Promise<Homes
 	let faultedRoomCalls = 0;
 	let profileDelayMs = 0;
 	let createdRoomsEncrypted = false;
+	let twakeServerUrl: string | null = null;
 	const heldDownloads: (() => void)[] = [];
 	// A room creation is read whole, for its initial state to get the encryption event.
 	const passEncryptedCreation = (incoming: IncomingMessage, outgoing: ServerResponse): void => {
@@ -129,6 +135,20 @@ export async function startHomeserverProxy(homeserverUrl: string): Promise<Homes
 	};
 	const server = createServer((incoming, outgoing) => {
 		const asked = new URL(incoming.url ?? '/', 'http://proxy');
+		if (
+			twakeServerUrl !== null &&
+			incoming.method === 'GET' &&
+			asked.pathname === WELL_KNOWN_CLIENT_PATH
+		) {
+			outgoing.writeHead(200, { 'content-type': 'application/json' });
+			outgoing.end(
+				JSON.stringify({
+					'm.homeserver': { base_url: target.origin },
+					't.server': { base_url: twakeServerUrl }
+				})
+			);
+			return;
+		}
 		if (roomFault !== 'none' && findRoomId(asked.pathname) === roomFault.roomId) {
 			faultedRoomCalls += 1;
 			incoming.resume();
@@ -224,6 +244,9 @@ export async function startHomeserverProxy(homeserverUrl: string): Promise<Homes
 		},
 		setCreatedRoomsEncrypted: (encrypted) => {
 			createdRoomsEncrypted = encrypted;
+		},
+		setTwakeServer: (url) => {
+			twakeServerUrl = url;
 		},
 		countFaultedUploads: () => faultedUploads,
 		countFaultedSends: () => faultedSends,
