@@ -86,7 +86,7 @@ The sign-in pages, the inbox worker and the chat request worker make these calls
 
 ## Calls to the Twake Chat server
 
-Where the setting `PERSON_LANGUAGES_FROM_TWAKE_CHAT` is on (#352), the homeserver outbox's relay asks the organization's Twake Chat server for a person's language each time it sends them a notice. The server's address is the homeserver's well-known above, over HTTPS, or over HTTP on the machine itself: the bridge shows any other address no credential and sends it nothing. The bridge never sends the server the application service's token, which the server may keep: the bot's session above is its only credential, and the call follows no redirect.
+Where the setting `PERSON_LANGUAGES_FROM_TWAKE_CHAT` is on (#352), which the platform does for the bridges it runs, the homeserver outbox's relay asks the organization's Twake Chat server for a person's language each time it sends them a notice. The server's address is the homeserver's well-known above, over HTTPS, or over HTTP on the machine itself: the bridge shows any other address no credential and sends it nothing. The bridge never sends the server the application service's token, which the server may keep: the bot's session above is its only credential, and the call follows no redirect.
 
 | Call | When |
 | --- | --- |
