@@ -247,5 +247,18 @@ export const FRENCH: Catalogue = {
 		notOver: 'Ce mois n’est pas terminé : les chiffres peuvent encore changer.',
 		noDomains: 'Les domaines n’ont pas pu être lus : leur colonne est laissée vide.',
 		noNames: 'Les noms n’ont pas pu être lus dans l’annuaire : leur colonne est laissée vide.'
+	},
+	bot: {
+		portalRoomTopic:
+			'Relié à une discussion Microsoft Teams. Ce salon n’est pas chiffré de bout en bout : vos messages quittent Twake Chat pour Teams.',
+		help: [
+			'Commandes de la passerelle Teams :',
+			'• link : renvoie vos adresses de connexion, pour chaque tenant sans liaison active',
+			'• unlink [<tenant>] : supprime votre liaison avec ce tenant, ou toutes vos liaisons',
+			'• status : donne l’état de vos liaisons, tenant par tenant',
+			'• chat <email> [<email> ...] : ouvre une discussion Teams avec ces personnes',
+			'• help : affiche cette aide'
+		],
+		unknownCommand: 'Commande inconnue. Envoyez help pour voir les commandes.'
 	}
 };

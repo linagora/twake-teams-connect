@@ -12,7 +12,8 @@ The pages that a person reads in a browser come in the seven languages of Twake'
 | The platform's answers for a callback of no bridge and for a bridge that does not run | the platform | the seven | French only before #351 |
 | A bridge's page that the platform forwards | the bridge | the seven | the platform forwards the reader's `Accept-Language` and the bridge's answer |
 | The CSV files of the statements that Twake Pro and the Twake dashboard hand over (#333) | the platform | the seven | the call's `language` names it, French by default, since no browser reads them; a month is `YYYY-MM` and a number digits alone in every language |
-| The bridge bot's messages in Twake Chat | the bridge | French | #352 |
+| The bridge bot's help, its answer to an unknown command, and the topic of each portal room (#352) | the bridge | the seven | the bridge's language, the `BRIDGE_LANGUAGE` setting its admin chooses, French by default; the commands keep their English names in every language |
+| The bridge bot's other messages in Twake Chat | the bridge | French | #352, the next changes |
 | The console | the platform | French and English | its own `twake-i18n` catalogues |
 
 ## How the language is chosen
@@ -25,6 +26,7 @@ One function, `pickLanguage` in `src/i18n/languages.ts`, reads the browser's `Ac
 - A wildcard names no language, and Node's `fetch` sends one by default: `*` is French.
 - French is the language when the header names none of the seven, or is absent.
 - The statements' files read no header: the call's `language` parameter names the language, one of the seven, French by default, and any other value is refused (`parseStatementLanguage` in `src/platform/applications/statement-csv.ts`).
+- The bridge bot reads no header either: it writes in the bridge's language, the `BRIDGE_LANGUAGE` setting of the bridge, one of the seven, French by default, and the bridge refuses to start on any other value (`Config.bridgeLanguage` in `src/config.ts`). It is not named `LANGUAGE`, which a shell's environment may hold as a list for gettext (`en_US:en`).
 
 Each page names its language for the browser and for a screen reader, in `<html lang>` and in `Content-Language`, and sends `Vary: Accept-Language`, with `Cache-Control: no-store`: no cache gives a page to a reader of another language. Both servers get the headers from `makeLanguageHeaders` in `src/infra/pages.ts`.
 
@@ -99,6 +101,10 @@ The texts of each language use these words for the recurring terms. The French a
 | organization ID | identifiant de l’organisation | organization ID | Kennung der Organisation | identificador de la organización |
 | Matrix account | compte Matrix | Matrix account | Matrix-Konto | cuenta de Matrix |
 | domain | domaine | domain | Domäne | dominio |
+| portal room | salon | room | Raum | sala |
+| Teams chat | discussion Teams | Teams chat | Teams-Chat | chat de Teams |
+| command (the bridge bot's) | commande | command | Befehl | comando |
+| end-to-end encryption | chiffrement de bout en bout | end-to-end encryption | Ende-zu-Ende-Verschlüsselung | cifrado de extremo a extremo |
 
 | Term | `it` | `ru` | `vi` |
 | ---- | ---- | ---- | ---- |
@@ -123,6 +129,10 @@ The texts of each language use these words for the recurring terms. The French a
 | organization ID | identificatore dell’organizzazione | идентификатор организации | mã định danh của tổ chức |
 | Matrix account | account Matrix | учетная запись Matrix | tài khoản Matrix |
 | domain | dominio | домен | tên miền |
+| portal room | stanza | комната | phòng |
+| Teams chat | chat di Teams | чат Teams | cuộc trò chuyện Teams |
+| command | comando | команда | lệnh |
+| end-to-end encryption | crittografia end-to-end | сквозное шифрование | mã hóa đầu cuối |
 
 Product names stay as they are in every language: Twake Chat, Microsoft Teams, Microsoft 365, Microsoft Entra, LINAGORA, and the names of the app and of the script, which `src/i18n/names.ts` holds.
 
@@ -133,5 +143,6 @@ Product names stay as they are in every language: Twake Chat, Microsoft Teams, M
 - Russian writes `е` for `ё`, as Microsoft's pages do.
 - A tenant's name sits after a word that names what it is ("Your Teams account in Contoso", "Ihr Teams-Konto bei Contoso", "Ваша учетная запись Teams в арендаторе Contoso"), so that no article, case or agreement depends on the name.
 - Where a text asks the reader to send the bridge bot's command `link`, the new languages write it between the language's quotation marks, so that it is not read as a word. The French keeps its existing text, which writes it bare.
+- In the usage of a command, the placeholder of a value is the table's word for it, shortened to the part that names it: `<email>` for an email address (`<E-Mail>` in German, `<correo>` in Spanish, `<e-mail>` in Italian, `<почта>` in Russian) and `<tenant>` for a tenant (`<Mandant>`, `<inquilino>`, `<арендатор>`).
 - The steps of the connection give the label of the Microsoft Entra admin center's page in the language, then the English label in brackets, as the French text did: an admin may run the center in English. Vietnamese gives the English label alone, since the Vietnamese pages of learn.microsoft.com are in English ([the research note](research/2026-12-21-entra-labels-in-seven-languages.md)).
 - Where the French and the English texts of a failure differ, the new languages follow the French message, which says more (what a used URL means for a tenant, what a step that expired lets the admin do), and the English title of "Microsoft does not answer", which says what the message says.

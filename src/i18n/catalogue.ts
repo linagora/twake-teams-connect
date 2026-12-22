@@ -125,6 +125,24 @@ export interface StatementTexts {
 	readonly noNames: string;
 }
 
+// What the bridge bot writes in Twake Chat, in its direct chats and in the portal rooms. The
+// commands keep their English names in every language: a text names them as the person types them.
+export interface BotTexts {
+	// What a client shows under the name of every portal room.
+	readonly portalRoomTopic: string;
+	// The commands, one line each after the title, as a tuple, so that a language that lacks one does
+	// not compile.
+	readonly help: readonly [
+		title: string,
+		link: string,
+		unlink: string,
+		status: string,
+		chat: string,
+		help: string
+	];
+	readonly unknownCommand: string;
+}
+
 export interface Catalogue {
 	readonly common: CommonTexts;
 	readonly connection: ConnectionTexts;
@@ -132,6 +150,7 @@ export interface Catalogue {
 	readonly fileUrl: FileUrlTexts;
 	readonly platform: PlatformTexts;
 	readonly statements: StatementTexts;
+	readonly bot: BotTexts;
 }
 
 export const CATALOGUES: Readonly<Record<Language, Catalogue>> = {

@@ -246,5 +246,18 @@ export const VIETNAMESE: Catalogue = {
 		notOver: 'Tháng này chưa kết thúc: các số liệu vẫn có thể thay đổi.',
 		noDomains: 'Không thể đọc các tên miền: cột của chúng được để trống.',
 		noNames: 'Không thể đọc các tên từ thư mục: cột của chúng được để trống.'
+	},
+	bot: {
+		portalRoomTopic:
+			'Được kết nối với một cuộc trò chuyện Microsoft Teams. Phòng này không được mã hóa đầu cuối: tin nhắn của bạn rời Twake Chat để đến Teams.',
+		help: [
+			'Các lệnh của cầu nối Teams:',
+			'• link: gửi cho bạn các địa chỉ đăng nhập, cho từng tenant chưa có liên kết đang hoạt động',
+			'• unlink [<tenant>]: xóa liên kết của bạn với tenant đó, hoặc tất cả liên kết của bạn',
+			'• status: cho biết trạng thái các liên kết của bạn, theo từng tenant',
+			'• chat <email> [<email> ...]: mở một cuộc trò chuyện Teams với những người này',
+			'• help: hiển thị trợ giúp này'
+		],
+		unknownCommand: 'Lệnh không xác định. Vui lòng gửi “help” để xem các lệnh.'
 	}
 };

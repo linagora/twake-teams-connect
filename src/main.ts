@@ -81,6 +81,7 @@ async function start(config: Config, logger: Logger): Promise<void> {
 		gateway,
 		logger,
 		metrics,
+		bridgeLanguage: config.bridgeLanguage,
 		stuckAfterMs,
 		retryMs: config.homeserverOutboxRetryMs
 	});
@@ -120,6 +121,7 @@ async function start(config: Config, logger: Logger): Promise<void> {
 		botRooms,
 		internalUserRooms,
 		homeserverName: config.homeserverName,
+		bridgeLanguage: config.bridgeLanguage,
 		stuckAfterMs,
 		retries: config.retries
 	};

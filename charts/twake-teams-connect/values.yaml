@@ -34,6 +34,9 @@ config:
   signInTimeoutSeconds: ''
   fileUrlLifetimeSeconds: ''
   fileUrlsEnabled: ''
+  # The bridge's language, which its bot and the topic of each portal room are written in: de, en,
+  # es, fr, it, ru or vi, French when empty.
+  bridgeLanguage: ''
   subscriptionLifetimeSeconds: ''
   subscriptionRenewalSeconds: ''
   reconciliationSeconds: ''

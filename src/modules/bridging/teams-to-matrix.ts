@@ -888,7 +888,7 @@ async function relay(
 		const noticeTransactionId = `${transactionId}.notice.${key}`;
 		const sent = await deps.gateway.sendNotice(
 			room.roomId,
-			renderNotice(notice),
+			renderNotice(notice, deps.bridgeLanguage),
 			noticeTransactionId,
 			shown,
 			sentAt
@@ -1082,7 +1082,7 @@ async function showEdit(
 	const editTransactionKey = `${computeDigest(eventId)}.${String(editedAt.getTime())}`;
 	if (reason !== null) {
 		if (NOTICED_EDITS.has(reason) && !isBotEvent) {
-			const notice = renderNotice({ kind: 'editNotShown' });
+			const notice = renderNotice({ kind: 'editNotShown' }, deps.bridgeLanguage);
 			const transactionId = `${correlationId}.edit-notice.${editTransactionKey}`;
 			const sent = await deps.gateway.sendNotice(room.roomId, notice, transactionId, eventId, null);
 			if (!sent.ok && sent.failure.kind === 'transient') {

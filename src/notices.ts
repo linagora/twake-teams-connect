@@ -1,9 +1,12 @@
 import { z } from 'zod';
 
+import { CATALOGUES } from './i18n/catalogue.js';
+import type { Language } from './i18n/languages.js';
 import type { AdapterFailure } from './product/port.js';
 
-// The one catalogue of what the bridge writes in Matrix: in French, the internal users' language,
-// with the glossary's French terms. Command names stay short English words.
+// What the bridge writes in Matrix, and how each kind reads: in the catalogue's language for the
+// kinds the catalogue holds, and in French, the internal users' language, with the glossary's
+// French terms, for the others. Command names stay short English words.
 
 export const COMMAND_NAMES = ['link', 'unlink', 'status', 'chat', 'help'] as const;
 
@@ -22,11 +25,6 @@ export const LINK_BREAK_REASONS = [
 ] as const satisfies readonly AdapterFailure[];
 
 export type LinkBreakReason = (typeof LINK_BREAK_REASONS)[number];
-
-// The topic of every portal room, which a client shows with its name: the room is bridged to Teams,
-// and unencrypted (#12).
-export const PORTAL_ROOM_TOPIC =
-	'Relié à une discussion Microsoft Teams. Ce salon n’est pas chiffré de bout en bout : vos messages quittent Twake Chat pour Teams.';
 
 // A sign-in URL for each tenant a notice names, in the order it lists them.
 const signInUrlList = z.array(z.object({ tenant: z.string(), url: z.string() }));
@@ -155,23 +153,14 @@ const ACCOUNT_KINDS: Readonly<Record<LinkKind, string>> = {
 	licensed: 'compte sous licence'
 };
 
-const HELP = [
-	'Commandes de la passerelle Teams :',
-	'• link : renvoie vos adresses de connexion, pour chaque tenant sans liaison active',
-	'• unlink [<tenant>] : supprime votre liaison avec ce tenant, ou toutes vos liaisons',
-	'• status : donne l’état de vos liaisons, tenant par tenant',
-	'• chat <email> [<email> ...] : ouvre une discussion Teams avec ces personnes',
-	'• help : affiche cette aide'
-].join('\n');
-
-export function renderNotice(notice: Notice | ContentNotice): string {
+export function renderNotice(notice: Notice | ContentNotice, language: Language): string {
 	switch (notice.kind) {
 		case 'help':
-			return HELP;
+			return CATALOGUES[language].bot.help.join('\n');
 		case 'unencryptedDirectChat':
 			return 'Le bot de la passerelle ne peut pas lire les messages de la discussion directe chiffrée de bout en bout où vous l’avez invité : il lit vos commandes ici. Envoyez help pour les voir.';
 		case 'unknownCommand':
-			return 'Commande inconnue. Envoyez help pour voir les commandes.';
+			return CATALOGUES[language].bot.unknownCommand;
 		case 'notOnAllowlist':
 			return 'Votre compte n’est pas sur la liste d’autorisation de la passerelle : demandez à l’administrateur de la passerelle de vous y ajouter.';
 		case 'signInUrls':

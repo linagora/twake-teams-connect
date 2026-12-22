@@ -248,5 +248,18 @@ export const SPANISH: Catalogue = {
 		notOver: 'Este mes no ha terminado: las cifras aún pueden cambiar.',
 		noDomains: 'No se pudieron leer los dominios: su columna queda vacía.',
 		noNames: 'No se pudieron leer los nombres del directorio: su columna queda vacía.'
+	},
+	bot: {
+		portalRoomTopic:
+			'Conectada a un chat de Microsoft Teams. Esta sala no está cifrada de extremo a extremo: sus mensajes salen de Twake Chat hacia Teams.',
+		help: [
+			'Comandos del puente de Teams:',
+			'• link: envía sus direcciones de inicio de sesión, para cada inquilino sin vinculación activa',
+			'• unlink [<inquilino>]: elimina su vinculación con ese inquilino, o todas sus vinculaciones',
+			'• status: muestra el estado de sus vinculaciones, inquilino por inquilino',
+			'• chat <correo> [<correo> ...]: abre un chat de Teams con estas personas',
+			'• help: muestra esta ayuda'
+		],
+		unknownCommand: 'Comando desconocido. Envíe «help» para ver los comandos.'
 	}
 };

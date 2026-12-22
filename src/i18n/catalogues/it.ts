@@ -249,5 +249,18 @@ export const ITALIAN: Catalogue = {
 		notOver: 'Questo mese non è ancora concluso: i dati possono ancora cambiare.',
 		noDomains: 'Non è stato possibile leggere i domini: la loro colonna resta vuota.',
 		noNames: 'Non è stato possibile leggere i nomi dalla directory: la loro colonna resta vuota.'
+	},
+	bot: {
+		portalRoomTopic:
+			'Collegata a una chat di Microsoft Teams. Questa stanza non è crittografata end-to-end: i Suoi messaggi escono da Twake Chat per arrivare in Teams.',
+		help: [
+			'Comandi del bridge Teams:',
+			'• link: invia i Suoi indirizzi di accesso, per ogni tenant senza collegamento attivo',
+			'• unlink [<tenant>]: rimuove il Suo collegamento con quel tenant, o tutti i Suoi collegamenti',
+			'• status: mostra lo stato dei Suoi collegamenti, tenant per tenant',
+			'• chat <e-mail> [<e-mail> ...]: apre una chat di Teams con queste persone',
+			'• help: mostra questo aiuto'
+		],
+		unknownCommand: 'Comando sconosciuto. Invii «help» per vedere i comandi.'
 	}
 };
