@@ -285,6 +285,25 @@ describe('a bridge whose homeserver names a Twake Chat server that is neither on
 	});
 });
 
+describe('a Twake Chat server that sends the bridge to another address (#352)', () => {
+	const stack = useStack({ twakeChat: true, env: { BRIDGE_LANGUAGE: 'it' } });
+	hideTokens(stack);
+
+	it('is not followed, which would carry the session of the bot there, and leaves the bot writing in the bridge’s language', async () => {
+		const server = getTwakeChat(stack());
+		server.setMode('redirects');
+		const hans = await stack().registerUser('hans');
+		server.setLanguage(hans.userId, 'de');
+		const roomId = await stack().openDirectChat(hans);
+
+		const answer = await askBot(stack(), { matrix: hans }, roomId, 'hilfe');
+
+		expect(answer).toBe(UNKNOWN_COMMAND_ANSWERS.it);
+		expect(server.asks).toHaveLength(1);
+		expect(server.followed).toEqual([]);
+	});
+});
+
 describe('a bridge that is not asked to look for the people’s languages (#352)', () => {
 	// The setting is left empty, which is unset: a bridge outside the platform is given none, and
 	// keeps writing as before whatever the homeserver's well-known names.
