@@ -95,12 +95,43 @@ export interface PlatformTexts {
 	readonly bridgeUnavailable: PageText;
 }
 
+// The lines and the columns of the CSV file of a statement, which the platform makes for Twake Pro
+// and the Twake dashboard: an organization's month, and every organization's. The month itself is
+// written YYYY-MM in every language, and a number as digits alone.
+export interface StatementTexts {
+	readonly month: string;
+	readonly previousMonth: string;
+	// What the previous month's line says in the first month, which has none.
+	readonly noPreviousMonth: string;
+	readonly organizationId: string;
+	readonly domain: string;
+	readonly billedInternalUsers: string;
+	readonly previousBilledInternalUsers: string;
+	readonly matrixAccount: string;
+	readonly name: string;
+	// The column that says, for each person, whether they were not billed the month before.
+	readonly hasJoined: string;
+	// The column that counts the people who were not billed the month before, for each organization.
+	readonly joined: string;
+	// The people who were billed the month before and are not this month, or their count.
+	readonly left: string;
+	readonly yes: string;
+	readonly no: string;
+	// The lines that say what may not be trusted in the file: a month that is not over, whose figures
+	// may still change, domains that the control plane did not give, and names that the directory
+	// did not give.
+	readonly notOver: string;
+	readonly noDomains: string;
+	readonly noNames: string;
+}
+
 export interface Catalogue {
 	readonly common: CommonTexts;
 	readonly connection: ConnectionTexts;
 	readonly signIn: SignInTexts;
 	readonly fileUrl: FileUrlTexts;
 	readonly platform: PlatformTexts;
+	readonly statements: StatementTexts;
 }
 
 export const CATALOGUES: Readonly<Record<Language, Catalogue>> = {

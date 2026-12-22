@@ -230,5 +230,24 @@ export const ITALIAN: Catalogue = {
 			title: 'Bridge non disponibile al momento',
 			message: 'Il bridge non risponde al momento. Riapra questo indirizzo tra qualche minuto.'
 		}
+	},
+	statements: {
+		month: 'Mese',
+		previousMonth: 'Mese precedente',
+		noPreviousMonth: 'nessuno (primo mese)',
+		organizationId: 'Identificatore dell’organizzazione',
+		domain: 'Dominio',
+		billedInternalUsers: 'Utenti interni fatturati',
+		previousBilledInternalUsers: 'Utenti interni fatturati il mese precedente',
+		matrixAccount: 'Account Matrix',
+		name: 'Nome',
+		hasJoined: 'Nuovo rispetto al mese precedente',
+		joined: 'Nuovi rispetto al mese precedente',
+		left: 'Usciti rispetto al mese precedente',
+		yes: 'sì',
+		no: 'no',
+		notOver: 'Questo mese non è ancora concluso: i dati possono ancora cambiare.',
+		noDomains: 'Non è stato possibile leggere i domini: la loro colonna resta vuota.',
+		noNames: 'Non è stato possibile leggere i nomi dalla directory: la loro colonna resta vuota.'
 	}
 };

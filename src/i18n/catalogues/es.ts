@@ -229,5 +229,24 @@ export const SPANISH: Catalogue = {
 			message:
 				'El puente no responde por el momento. Vuelva a abrir esta dirección dentro de unos minutos.'
 		}
+	},
+	statements: {
+		month: 'Mes',
+		previousMonth: 'Mes anterior',
+		noPreviousMonth: 'ninguno (primer mes)',
+		organizationId: 'Identificador de la organización',
+		domain: 'Dominio',
+		billedInternalUsers: 'Usuarios internos facturados',
+		previousBilledInternalUsers: 'Usuarios internos facturados el mes anterior',
+		matrixAccount: 'Cuenta de Matrix',
+		name: 'Nombre',
+		hasJoined: 'Alta desde el mes anterior',
+		joined: 'Altas desde el mes anterior',
+		left: 'Bajas desde el mes anterior',
+		yes: 'sí',
+		no: 'no',
+		notOver: 'Este mes no ha terminado: las cifras aún pueden cambiar.',
+		noDomains: 'No se pudieron leer los dominios: su columna queda vacía.',
+		noNames: 'No se pudieron leer los nombres del directorio: su columna queda vacía.'
 	}
 };

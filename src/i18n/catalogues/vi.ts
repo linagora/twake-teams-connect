@@ -227,5 +227,24 @@ export const VIETNAMESE: Catalogue = {
 			title: 'Cầu nối hiện không khả dụng',
 			message: 'Cầu nối hiện không phản hồi. Vui lòng mở lại địa chỉ này sau vài phút.'
 		}
+	},
+	statements: {
+		month: 'Tháng',
+		previousMonth: 'Tháng trước',
+		noPreviousMonth: 'không có (tháng đầu tiên)',
+		organizationId: 'Mã định danh của tổ chức',
+		domain: 'Tên miền',
+		billedInternalUsers: 'Người dùng nội bộ được tính phí',
+		previousBilledInternalUsers: 'Người dùng nội bộ được tính phí tháng trước',
+		matrixAccount: 'Tài khoản Matrix',
+		name: 'Tên',
+		hasJoined: 'Mới tham gia từ tháng trước',
+		joined: 'Mới tham gia từ tháng trước',
+		left: 'Đã rời đi từ tháng trước',
+		yes: 'có',
+		no: 'không',
+		notOver: 'Tháng này chưa kết thúc: các số liệu vẫn có thể thay đổi.',
+		noDomains: 'Không thể đọc các tên miền: cột của chúng được để trống.',
+		noNames: 'Không thể đọc các tên từ thư mục: cột của chúng được để trống.'
 	}
 };
