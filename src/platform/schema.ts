@@ -33,37 +33,6 @@ export const BRIDGE_STATES = [
 ] as const;
 export type BridgeState = (typeof BRIDGE_STATES)[number];
 
-// The bridge of each Twake Workplace B2B organization the platform runs (ADR 0009): where its
-// organization's Twake Chat is, its tenants and allowlist in the bridge's own format, and its
-// tokens and keys sealed with the platform's key. An organization has one bridge that is not
-// deleted.
-export const bridges = platform.table(
-	'bridges',
-	{
-		id: text('id').primaryKey(),
-		organizationId: text('organization_id').notNull(),
-		serverName: text('server_name').notNull(),
-		homeserverUrl: text('homeserver_url').notNull(),
-		twakeChatUrl: text('twake_chat_url').notNull(),
-		tenants: jsonb('tenants').notNull(),
-		allowlist: jsonb('allowlist').notNull(),
-		secrets: text('secrets').notNull(),
-		secretsKeyId: text('secrets_key_id').notNull(),
-		state: text('state', { enum: BRIDGE_STATES }).notNull().default('creating'),
-		// The step of the creation or the deletion that failed last, until it passes, or of the change of
-		// a waiting bridge's tenants that registers it and starts it, or takes its registrations away.
-		failedStep: text('failed_step'),
-		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
-		updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
-		deletedAt: timestamp('deleted_at', { withTimezone: true })
-	},
-	(table) => [
-		uniqueIndex('bridges_one_per_organization')
-			.on(table.organizationId)
-			.where(sql`state <> 'deleted'`)
-	]
-);
-
 // Who made a change: the command line, which holds the admin token, or a person, whom the console
 // signed in through Twake's single sign-on, by the SSO's subject and the address it gave, or whom
 // Twake Pro or the Twake dashboard names by their address alone.
@@ -78,8 +47,8 @@ export type TraceApplication = (typeof TRACE_APPLICATIONS)[number];
 export const TRACE_ROLES = ['platform-admin', 'organization-admin'] as const;
 export type TraceRole = (typeof TRACE_ROLES)[number];
 
-// The columns that keep an author, in the trace and in a connection URL, which is used under the
-// author who asked for it.
+// The columns that keep an author, in the trace, in a connection URL, which is used under the author
+// who asked for it, and in a bridge, for the work that goes on with it.
 type AuthorColumnRefs = Record<
 	'authorKind' | 'authorApplication' | 'authorRole' | 'authorSubject' | 'authorEmail',
 	AnyPgColumn
@@ -108,6 +77,61 @@ function makeAuthorChecks(prefix: string, author: AuthorColumnRefs): CheckBuilde
 		)
 	];
 }
+
+// The bridge of each Twake Workplace B2B organization the platform runs (ADR 0009): where its
+// organization's Twake Chat is, its tenants and allowlist in the bridge's own format, and its
+// tokens and keys sealed with the platform's key. An organization has one bridge that is not
+// deleted.
+export const bridges = platform.table(
+	'bridges',
+	{
+		id: text('id').primaryKey(),
+		organizationId: text('organization_id').notNull(),
+		serverName: text('server_name').notNull(),
+		homeserverUrl: text('homeserver_url').notNull(),
+		twakeChatUrl: text('twake_chat_url').notNull(),
+		tenants: jsonb('tenants').notNull(),
+		allowlist: jsonb('allowlist').notNull(),
+		secrets: text('secrets').notNull(),
+		secretsKeyId: text('secrets_key_id').notNull(),
+		state: text('state', { enum: BRIDGE_STATES }).notNull().default('creating'),
+		// The step of the creation or the deletion that failed last, until it passes, or of the change of
+		// a waiting bridge's tenants that registers it and starts it, or takes its registrations away.
+		failedStep: text('failed_step'),
+		// Why that step failed, in the platform's own words, which name no person and no address: it goes
+		// and comes with the step.
+		failedReason: text('failed_reason'),
+		// Who asked for the creation or the deletion that goes on, `creating` or `deleting` with no failed
+		// step, kept as an author is kept anywhere: the platform that starts after a stop goes on with it
+		// and records it under them. None once the work ended or stopped at a step.
+		askedByKind: text('asked_by_kind', { enum: TRACE_AUTHOR_KINDS }),
+		askedByApplication: text('asked_by_application', { enum: TRACE_APPLICATIONS }),
+		askedByRole: text('asked_by_role', { enum: TRACE_ROLES }),
+		askedBySubject: text('asked_by_subject'),
+		askedByEmail: text('asked_by_email'),
+		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+		updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+		deletedAt: timestamp('deleted_at', { withTimezone: true })
+	},
+	(table) => [
+		uniqueIndex('bridges_one_per_organization')
+			.on(table.organizationId)
+			.where(sql`state <> 'deleted'`),
+		...makeAuthorChecks('bridges_asker', {
+			authorKind: table.askedByKind,
+			authorApplication: table.askedByApplication,
+			authorRole: table.askedByRole,
+			authorSubject: table.askedBySubject,
+			authorEmail: table.askedByEmail
+		}),
+		// Nobody has asked, or somebody has: no column of an author without its kind, which the checks
+		// above, true for a kind that is null, would let in.
+		check(
+			'bridges_asker_has_a_kind',
+			sql`${table.askedByKind} is not null or (${table.askedByApplication} is null and ${table.askedByRole} is null and ${table.askedBySubject} is null and ${table.askedByEmail} is null)`
+		)
+	]
+);
 
 // How a change ended, in the admin API's own words: `done`, one of the refusals it answers with
 // (`invalid`, `not found`, `not running`, `exists`, `home tenant exists`, or, for a connection URL
