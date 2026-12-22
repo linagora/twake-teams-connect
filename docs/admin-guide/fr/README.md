@@ -1,0 +1,203 @@
+# Microsoft Teams dans Twake Chat : le guide de l’administrateur de l’organisation
+
+Ce guide s’adresse à l’administrateur d’une organisation Twake Workplace qui met en place le lien entre Twake Chat et Microsoft Teams. Il suit tout le processus dans l’ordre, de la demande de l’intégration à la première discussion, et dit quoi faire dans chaque tenant Microsoft 365, qui le fait et quoi envoyer à qui. Il existe aussi [en anglais](../en/README.md).
+
+L’administrateur d’un tenant Microsoft 365 n’est souvent pas vous : ce peut être l’informatique de votre propre entreprise, ou celle d’un partenaire. Deux pages sont écrites pour leur être transmises, et chacune se suffit à elle-même :
+
+- [Connecter votre tenant d’accueil](home-tenant.md), pour l’administrateur du tenant Microsoft 365 de votre organisation.
+- [Connecter un tenant partenaire](partner-tenant.md), pour l’administrateur du tenant Microsoft 365 d’un partenaire, où vos collaborateurs reçoivent des comptes invités.
+
+## Ce que fait l’intégration
+
+Vos collaborateurs passent sur Twake Chat, et les personnes avec qui ils travaillent peuvent rester sur Microsoft Teams sans rien installer. Deux cas sont couverts, et votre organisation peut en utiliser un seul ou les deux.
+
+**Cas 1 : discuter depuis Twake Chat avec des utilisateurs de Microsoft Teams.** Un collaborateur, c’est-à-dire une personne de votre organisation passée sur Twake Chat, garde ses discussions de texte, à deux ou en groupe, avec des utilisateurs de Microsoft Teams : des collègues de votre propre tenant Microsoft 365, qui est le tenant d’accueil, et des personnes de partenaires dans d’autres tenants, les tenants partenaires. Chaque discussion Microsoft Teams apparaît dans Twake Chat sous la forme d’un salon. Ce que le collaborateur écrit dans le salon arrive dans la discussion Microsoft Teams, et ce que les autres y écrivent arrive dans le salon.
+
+Pour cela, l’intégration, appelée la passerelle, agit dans Microsoft Teams au nom de chaque collaborateur qui l’accepte, par un compte Microsoft Teams qu’il détient dans chaque tenant. Dans un tenant partenaire, c’est un compte invité, qui n’a besoin d’aucune licence Microsoft et que l’administrateur du tenant du partenaire crée. Dans votre tenant d’accueil, c’est le compte qu’il y a déjà, sous une licence qui comprend Microsoft Teams. Les utilisateurs de Microsoft Teams ne changent rien : ils écrivent au collaborateur comme à n’importe quel invité, dont Microsoft Teams fait suivre le nom de (Invité).
+
+Ce qui passe et ce qui ne passe pas :
+
+- Le texte, les réponses, les réactions, les images et les fichiers passent, ainsi que les modifications et les suppressions faites dans Microsoft Teams. Un salon qu’un message Microsoft Teams ouvre commence par les derniers messages de la discussion, vingt au plus, des trente derniers jours.
+- Un fichier joint dans Microsoft Teams passe quand le tenant a donné un consentement facultatif, décrit dans les pages des tenants. Sans lui, la personne dans Twake Chat voit le nom du fichier et une note disant qu’il n’est pas passé.
+- Un fichier ou une grande image envoyé depuis Twake Chat arrive dans la discussion Microsoft Teams sous la forme d’un lien qui ouvre le fichier sans connexion, pendant sept jours.
+- Ce qui ne passe pas : la mise en forme du texte, les messages plus anciens d’une discussion, les modifications et les suppressions faites dans Twake Chat, les sondages, les autocollants, les positions, et les cartes ou autres éléments qui n’existent que dans Microsoft Teams. Le premier message de chaque salon le dit.
+- Les discussions de groupe créées dans Microsoft Teams apparaissent dans Twake Chat. Un collaborateur ne peut pas encore lancer une discussion de groupe depuis Twake Chat.
+
+**Cas 2 : l’onglet Twake Chat dans Microsoft Teams.** Un collègue Teams, c’est-à-dire une personne de votre organisation qui reste sur Microsoft Teams, discute avec les collaborateurs depuis Microsoft Teams, dans un onglet appelé Twake Chat qui affiche Twake Chat, avec un compte Twake Chat qui lui est propre. Quand un message ou une invitation l’attend, Microsoft Teams le lui signale dans son flux d’activité, et un clic ouvre la discussion dans l’onglet. Cela demande une application Teams, que l’administrateur de votre tenant d’accueil installe, et un Twake Chat qui laisse Microsoft Teams l’afficher : demandez à LINAGORA si c’est le cas pour votre organisation.
+
+## Qui fait quoi
+
+| Qui | Ce qu’il fait |
+| --- | --- |
+| LINAGORA | Active la section Microsoft Teams de Twake Pro pour votre organisation, crée et retire sa passerelle, et la fait fonctionner. Pour le cas 2, fait fonctionner le service qui envoie les notifications d’activité. |
+| L’administrateur de l’organisation, c’est-à-dire vous | Demande la passerelle, demande une URL de connexion pour chaque tenant et l’envoie, tient la liste d’autorisation, suit la passerelle dans Twake Pro et dit à ses collaborateurs à quoi s’attendre. |
+| L’administrateur de votre tenant d’accueil | Donne le consentement pour le tenant avec l’URL de connexion, limite l’application aux comptes concernés et, pour le cas 2, met en place et installe l’application Teams. Voir [Connecter votre tenant d’accueil](home-tenant.md). |
+| L’administrateur de chaque tenant partenaire | Donne le consentement pour le tenant avec l’URL de connexion, crée les comptes invités de vos collaborateurs et limite l’application à eux. Voir [Connecter un tenant partenaire](partner-tenant.md). |
+| Les collaborateurs | Ouvrent l’adresse de connexion que le bot de la passerelle leur envoie, une fois pour chaque tenant, et se connectent à Microsoft avec leur compte de ce tenant. |
+| Les collègues Teams, pour le cas 2 | Ouvrent Twake Chat dans Microsoft Teams et se connectent à Twake Chat. |
+
+## Le processus, dans l’ordre
+
+### 1. Demander à LINAGORA d’activer Microsoft Teams
+
+Connectez-vous à Twake Pro et ouvrez Microsoft Teams dans le menu de gauche, sous Configuration du Workplace. Si vous ne le voyez pas, ou si la page indique « Microsoft Teams n’est pas activé pour votre organisation », sélectionnez Contactez-nous et dites que vous le voulez, en précisant si c’est pour le cas 1, le cas 2 ou les deux et, si vous voulez l’aide du bot de la passerelle dans une autre langue que le français, laquelle. LINAGORA active la section et crée la passerelle de votre organisation. La page affiche alors l’état de la passerelle, En attente de son tenant d’accueil. [Ce que voit un collaborateur](#ce-que-voit-un-collaborateur) dit ce que change la langue de la passerelle.
+
+Si Twake Pro indique que votre compte ne peut pas gérer la passerelle Microsoft Teams, demandez à un propriétaire de votre organisation de vous y donner accès.
+
+### 2. Connecter votre tenant d’accueil
+
+La passerelle démarre dès que le tenant d’accueil est connecté. Dans Twake Pro, sous Connecter un tenant, sélectionnez Obtenir une URL pour le tenant d’accueil. Une fenêtre affiche l’URL de connexion, avec un bouton Copier. Envoyez-la, par e-mail ou par messagerie, à l’administrateur de votre tenant Microsoft 365, avec la page [Connecter votre tenant d’accueil](home-tenant.md).
+
+À propos de l’URL de connexion :
+
+- Twake Pro ne la montre qu’une fois et n’en garde aucune copie. Si vous la perdez, révoquez-la dans la liste URL de connexion pas encore utilisées et demandez-en une autre.
+- Elle ne sert qu’une fois, et elle est valable jusqu’à la date que la fenêtre affiche : sept jours après votre demande, sauf si LINAGORA a fixé un autre délai.
+- Envoyez-la à la bonne personne et à personne d’autre : quiconque l’ouvre peut connecter un tenant à votre passerelle.
+- La page qu’elle ouvre nomme votre organisation, le rôle du tenant, les permissions que l’application demande et la suite, dans la langue du navigateur. L’administrateur consent ensuite sur la page de Microsoft et se connecte une fois. Aucun compte Twake n’est nécessaire.
+
+Une fois le tenant connecté, il apparaît dans Twake Pro sous Tenants Microsoft, avec le nom et les domaines de messagerie que Microsoft a donnés, et la passerelle passe à Démarrage, puis à En marche après quelques minutes. Si une connexion n’aboutit pas, la liste URL de connexion pas encore utilisées montre, sous l’URL, la raison de la dernière tentative et ce que l’administrateur doit faire, le plus souvent rouvrir l’URL.
+
+### 3. Décider qui a besoin d’un compte où
+
+Pour chaque collaborateur, listez les tenants où il aura un compte Microsoft Teams : votre tenant d’accueil, où c’est son compte sous licence, et chaque tenant partenaire, où c’est un compte invité. Pour chaque personne, notez son nom et une adresse e-mail. Ce doit être l’adresse que portent ses comptes Microsoft Teams : pour un compte invité, l’adresse à laquelle l’invitation est envoyée, qui est son adresse Twake sauf si vous en utilisez une autre. Sur la liste d’autorisation, une adresse appartient à une seule personne.
+
+Cette liste vous sert pour les deux étapes suivantes : l’administrateur du tenant partenaire invite les comptes invités à ces adresses, et la liste d’autorisation contient les mêmes adresses.
+
+### 4. Connecter chaque tenant partenaire
+
+L’administrateur du tenant d’un partenaire décide d’inviter vos collaborateurs comme invités et de consentir : demandez-le-lui d’abord. Pour chaque tenant partenaire, dans Twake Pro, sous Connecter un tenant, sélectionnez Obtenir une URL pour un tenant partenaire, et envoyez à l’administrateur du tenant du partenaire :
+
+- l’URL de connexion, avec les mêmes règles que ci-dessus ;
+- la page [Connecter un tenant partenaire](partner-tenant.md) ;
+- la liste de vos collaborateurs pour ce tenant, avec leur nom et leur adresse : une ligne par personne, dans un fichier CSV avec les colonnes Name et Email s’il utilise le script ;
+- s’il utilise le script, [setup-partner-tenant.ps1](https://github.com/linagora/twake-teams-connect/blob/main/scripts/setup-partner-tenant.ps1). Sous Ce qu’il reste à faire dans ce tenant, Twake Pro donne l’ID d’application que le script demande.
+
+L’administrateur consent, se connecte une fois, puis crée les comptes invités. Le tenant apparaît dans Twake Pro comme tenant partenaire. Son nom est ce que vos collaborateurs lisent dans le message du bot de la passerelle et ce que la liste d’autorisation appelle le tenant : corrigez-le dans Twake Pro, avec Corriger, s’il n’est pas clair. Ses domaines de messagerie comptent aussi : quand un collaborateur demande au bot de la passerelle d’ouvrir une discussion avec une adresse, la passerelle cherche la personne parmi celles qu’elle a déjà vues, puis dans les tenants partenaires dont les domaines de messagerie comprennent le domaine de cette adresse. Corrigez-les si les personnes d’un partenaire utilisent un autre domaine que ceux que Microsoft a donnés.
+
+Un compte invité peut mettre jusqu’à 12 heures à atteindre Microsoft Teams après son ajout à une équipe, comme Microsoft le dit : prévoyez ce délai avant de demander à vos collaborateurs de se lier.
+
+### 5. Mettre les personnes sur la liste d’autorisation
+
+La liste d’autorisation contient les personnes qui peuvent lier leurs comptes Microsoft Teams. Dans Twake Pro, ouvrez Microsoft Teams, puis Liste d’autorisation, puis Ajouter une personne :
+
+1. Cherchez dans l’annuaire de votre organisation, par nom ou par adresse. Saisissez au moins deux caractères : la recherche démarre pendant la saisie, ou quand vous sélectionnez Rechercher, et Afficher plus de personnes liste les suivantes.
+2. Choisissez la personne. Vérifiez l’Adresse e-mail que Twake Pro propose : ce doit être l’adresse que portent ses comptes Microsoft Teams (étape 3), qui, pour un compte invité, est celle à laquelle l’invitation est allée.
+3. Sous Tenants où cette personne a un compte Microsoft Teams, cochez les tenants, et décochez ceux où elle n’en a pas.
+4. Sélectionnez Ajouter.
+
+La passerelle redémarre pour appliquer la modification, ce qui prend quelques secondes, et les messages écrits entre-temps passent dès qu’elle refonctionne. Le bot de la passerelle écrit ensuite en premier à la personne, avec ses adresses de connexion, dès que son compte Twake Chat existe : tout de suite si elle s’est déjà connectée à Twake Chat, sinon dans l’heure qui suit sa première connexion. Pour corriger une entrée plus tard, sélectionnez Modifier sur elle : l’adresse et les tenants peuvent changer. Retirer enlève la personne de la liste d’autorisation et met fin à ses liaisons.
+
+Une personne qui a quitté votre organisation porte la pastille Plus dans l’annuaire, et celle dont le compte est désactivé porte Compte désactivé. Chaque entrée montre aussi l’état de sa liaison : Liaison faite, Liaison non faite, Liaison rompue depuis une date, ou État de la liaison inconnu.
+
+### 6. Prévenir les personnes
+
+Chaque collaborateur reçoit, dans Twake Chat, une discussion directe du bot de la passerelle et, pour chaque compte invité, un e-mail d’invitation du tenant du partenaire. [Ce que voit un collaborateur](#ce-que-voit-un-collaborateur) dit ce qui leur arrive. Prévenez-les avant que cela arrive. Vous pouvez adapter ce message :
+
+> Microsoft Teams est maintenant relié à Twake Chat. Un bot appelé le bot de la passerelle va vous écrire dans une discussion directe de Twake Chat, avec un lien pour chaque compte Microsoft Teams que vous avez. Là où un partenaire vous a invité en tant qu’invité, acceptez d’abord son e-mail d’invitation. Ouvrez ensuite chaque lien et connectez-vous à Microsoft avec ce compte : il faut une connexion pour chaque compte, une seule fois. Après cela, vos discussions Microsoft Teams apparaissent dans Twake Chat sous forme de salons, et ce que vous y écrivez arrive dans Microsoft Teams. Envoyez-lui help pour voir ses commandes, et unlink pour mettre fin à une liaison quand vous le voulez.
+
+### 7. Cas 2 : mettre en place l’onglet Twake Chat
+
+L’administrateur de votre tenant d’accueil met en place l’application Teams de l’onglet et l’installe pour vos collègues Teams, comme le dit la page [Connecter votre tenant d’accueil](home-tenant.md#cas-2-lapplication-teams-de-longlet-twake-chat). LINAGORA fait sa part : demandez-lui comment remettre ce que la page liste. Chaque collègue Teams a aussi besoin d’un compte Twake Chat de votre organisation, que vous créez comme pour toute personne de votre organisation.
+
+Dites aux collègues Teams que Twake Chat figure maintenant parmi leurs applications dans Microsoft Teams, qu’ils devront peut-être redémarrer Microsoft Teams pour la voir, et qu’à la première ouverture Twake Chat leur demande de se connecter avec leur compte Twake Chat, dans une fenêtre que Microsoft Teams ouvre. Ils restent connectés ensuite, et Microsoft Teams les prévient dans son flux d’activité de chaque nouveau message ou invitation que leurs réglages de notification de Twake Chat laissent passer. Un clic dessus ouvre la discussion dans l’onglet. Il n’y a rien à saisir pour que les notifications leur parviennent : l’onglet apparie lui-même les deux comptes à la première connexion.
+
+### 8. Vérifier avec une première discussion
+
+Le test le plus sûr : demandez à un utilisateur de Microsoft Teams d’un tenant où un collaborateur a un compte d’écrire à ce compte, qu’il trouve par le nom de la personne suivi de (Invité) dans un tenant partenaire. Le salon apparaît dans Twake Chat, où le collaborateur répond. Un collaborateur peut aussi ouvrir une discussion : dans sa discussion directe avec le bot de la passerelle, il envoie chat suivi de l’adresse de la personne. Si la passerelle ne trouve pas la personne ainsi, le bot le dit et lui demande d’écrire d’abord depuis Microsoft Teams.
+
+## Quoi envoyer à qui
+
+| Quand | Vous envoyez | À qui |
+| --- | --- | --- |
+| Étape 2 | L’URL de connexion du tenant d’accueil, et la page [Connecter votre tenant d’accueil](home-tenant.md) | L’administrateur de votre tenant d’accueil, et, pour le cas 2, la liste des collègues Teams |
+| Étape 4 | L’URL de connexion du tenant partenaire, la page [Connecter un tenant partenaire](partner-tenant.md), la liste de vos collaborateurs avec leurs adresses, et le script s’il l’utilise | L’administrateur de ce tenant partenaire |
+| Étape 6 | Le message ci-dessus | Les collaborateurs |
+| Étape 7 | Un mot disant que Twake Chat figure parmi leurs applications Microsoft Teams | Les collègues Teams |
+
+## Dans Twake Pro, au quotidien
+
+Tout se trouve sous Microsoft Teams dans le menu de gauche. La page renvoie vers trois autres : Liste d’autorisation, Trace et Relevés.
+
+### L’état de la passerelle
+
+| État | Ce que cela veut dire | Quoi faire |
+| --- | --- | --- |
+| En création | LINAGORA crée la passerelle | Rien |
+| Création interrompue | La création s’est arrêtée à une étape que la page nomme | Contactez-nous |
+| En attente de son tenant d’accueil | La passerelle démarre dès que le tenant d’accueil est connecté | Obtenir une URL de connexion pour le tenant d’accueil (étape 2) |
+| Démarrage | Le tenant d’accueil est connecté et la passerelle démarre, ce qui prend quelques minutes | Rien |
+| Démarrage en échec | La passerelle n’a pas démarré, à une étape que la page nomme | Contactez-nous |
+| En marche | Les personnes de la liste d’autorisation peuvent lier leurs comptes Microsoft Teams | Rien |
+| En panne | La passerelle s’arrête sans cesse | Contactez-nous |
+| En suppression | La passerelle est en cours de suppression et ses liaisons prennent fin | Rien |
+| Suppression interrompue | La suppression s’est arrêtée à une étape que la page nomme | Contactez-nous |
+| Dans un autre état | Un état que la page ne connaît pas | Contactez-nous si quelque chose vous semble anormal |
+
+Si le service qui fait fonctionner la passerelle ne répond pas, la page dit que ce qu’elle montre peut ne plus être à jour, et propose Réessayer.
+
+### Tenants et URL de connexion
+
+Tenants Microsoft liste le tenant d’accueil et les tenants partenaires, chacun avec son nom et ses domaines de messagerie. Chacun a un volet repliable Ce qu’il reste à faire dans ce tenant, qui liste ce que son administrateur fait dans Microsoft et, pour un tenant partenaire, nomme le script et donne son ID d’application.
+
+- Corriger change à la main le nom ou les domaines de messagerie d’un tenant, là où ceux de Microsoft sont faux. L’administrateur du tenant ne consent pas de nouveau. Corriger et Déconnecter attendent que la passerelle ait démarré, ce qui prend quelques minutes, et sont proposés de nouveau une fois qu’elle a démarré.
+- Déconnecter retire un tenant de la passerelle. Pour un tenant partenaire, les liaisons faites dans ce tenant prennent fin, le bot de la passerelle prévient les personnes concernées, et une entrée de la liste d’autorisation qui ne nomme que ce tenant est retirée. Pour le tenant d’accueil, toutes les liaisons de l’organisation prennent fin, quel que soit le tenant où elles sont faites, la passerelle s’arrête et attend qu’un tenant d’accueil soit de nouveau connecté. Les tenants partenaires restent connectés. Pour connecter de nouveau un tenant, obtenez une nouvelle URL de connexion. Le consentement reste donné dans le tenant jusqu’à ce que son administrateur le reprenne, ce que les pages des tenants expliquent.
+- URL de connexion pas encore utilisées liste chaque URL que personne n’a utilisée, avec son rôle, le jour de la demande et son dernier jour de validité, et la raison de la dernière tentative si l’une a échoué. Révoquer en arrête une, pour une URL envoyée à la mauvaise personne.
+
+### Liste d’autorisation
+
+[L’étape 5](#5-mettre-les-personnes-sur-la-liste-dautorisation) dit comment ajouter une personne et ce que les entrées montrent. Modifier corrige l’adresse ou les tenants d’une entrée. Retirer enlève la personne : Twake Pro prévient que ses liaisons prennent fin et que la passerelle redémarre, ce qui prend quelques secondes, et le bot de la passerelle la prévient.
+
+### Trace
+
+Trace liste les changements faits à votre passerelle, le plus récent d’abord : qui les a faits, quand et s’ils ont abouti. Vous pouvez filtrer par Auteur, Action, Du et Au, et la trace garde douze mois. Elle enregistre la création et la suppression de la passerelle, les changements de tenants, de liste d’autorisation et de langue de la passerelle, ainsi que les demandes, les révocations et les utilisations d’URL de connexion. Les personnes de LINAGORA apparaissent sous le nom LINAGORA, et un échec est dit sans sa raison technique.
+
+### Relevés
+
+Relevés liste les collaborateurs facturés à votre organisation, mois par mois, à partir du premier mois où votre organisation a eu une passerelle ou une liaison. Un collaborateur est facturé pour un mois quand il a eu une liaison un jour au moins de ce mois, même rompue, et il compte une seule fois, quel que soit le nombre de ses liaisons et de ses tenants. Les mois courent en UTC. Ouvrez un mois pour lire le nombre de collaborateurs facturés, celui du mois précédent, qui est arrivé et qui est parti depuis, et pour Télécharger en CSV. Le mois en cours porte Non terminé, puisque ses chiffres peuvent encore changer. Aucun prix n’apparaît : le relevé compte des personnes.
+
+## Ce que voit un collaborateur
+
+**Le premier message du bot de la passerelle.** Le bot de la passerelle écrit à chaque personne de la liste d’autorisation dans Twake Chat, dans sa dernière discussion directe avec lui ou dans une nouvelle qu’il ouvre, dès que son compte Twake Chat existe. Le message dit qu’elle est sur la liste d’autorisation et peut lier ses comptes, ce qu’une liaison permet à la passerelle de faire, à savoir lire ses discussions Microsoft Teams pour les montrer dans Twake Chat, y envoyer ses messages et ouvrir de nouvelles discussions quand elle le demande, et qu’elle peut mettre fin à une liaison à tout moment en envoyant unlink. Il donne ensuite une adresse de connexion pour chaque tenant de son entrée, et précise que chacune reste valable jusqu’à ce que le compte de ce tenant soit lié. Si vous ajoutez plus tard un tenant à son entrée, le bot écrit de nouveau, avec l’adresse de ce tenant.
+
+**La connexion.** La personne ouvre l’adresse et se connecte à Microsoft avec le compte de ce tenant : c’est la connexion propre à Microsoft, avec l’authentification multifacteur et les règles d’accès conditionnel du tenant en vigueur. Une page dit ensuite que le compte est lié, et le bot de la passerelle le confirme dans la discussion en nommant le tenant. Il faut une connexion par tenant, une seule fois. Les pages sont dans la langue de son navigateur.
+
+**Après la liaison.** Les discussions Microsoft Teams que le compte avait dans les trente derniers jours apparaissent comme salons dans Twake Chat, avec leurs derniers messages, et les nouveaux messages passent dans les deux sens. Pour lancer une discussion, la personne envoie au bot chat et l’adresse de son interlocuteur, ou bien l’autre écrit d’abord. Les commandes du bot sont link, unlink, status, chat et help : link envoie les adresses de connexion des tenants sans liaison active, status montre chaque liaison comme active, aucune ou rompue, unlink suivi du nom d’un tenant met fin à une liaison, et unlink seul les arrête toutes. Les salons restent dans Twake Chat quand une liaison prend fin.
+
+**Ce que la passerelle dit dans les salons.** Le premier message de chaque salon liste ce qui ne passe pas. Quand un message ne peut pas être envoyé ni montré, le bot de la passerelle le dit dans le salon, par exemple quand une modification faite dans Twake Chat n’est pas arrivée dans Microsoft Teams.
+
+**La langue.** Le bot de la passerelle écrit aujourd’hui en français, quelle que soit la langue de la personne : ses messages sur les liaisons et les adresses de connexion, et ses avis dans les salons, sont en français. Seuls son aide, sa réponse à une commande inconnue et le sujet de chaque salon suivent la langue de la passerelle, qui est l’une des sept langues de Twake (allemand, anglais, espagnol, français, italien, russe ou vietnamien). LINAGORA la fixe quand il crée la passerelle, le français sauf demande contraire, et peut la changer ensuite : demandez-le à LINAGORA. Les pages de connexion suivent la langue du navigateur.
+
+**Une liaison rompue.** Quand Microsoft ne laisse plus la passerelle agir par un compte, par exemple parce que l’administrateur du tenant l’a désactivé, le bot le dit et envoie une nouvelle adresse de connexion. La personne l’ouvre une fois la cause disparue, et les messages Microsoft Teams envoyés entre-temps arrivent ensuite.
+
+Si une personne ne peut pas se lier :
+
+| Ce qu’elle voit | Ce que cela veut dire | Quoi faire |
+| --- | --- | --- |
+| Compte refusé, avec le compte avec lequel elle s’est connectée | L’adresse de son entrée de la liste d’autorisation n’est pas celle de ce compte | Si le compte est le sien, vous changez dans Twake Pro l’adresse de son entrée pour celle de ce compte, puis elle rouvre la même adresse de connexion. Sinon, elle se connecte avec l’adresse que la page propose. |
+| Compte refusé, à propos d’un autre tenant | Elle a utilisé un compte d’un autre tenant que celui de l’adresse | Elle rouvre l’adresse de connexion et utilise l’adresse que la page propose |
+| Connexion expirée, Connexion interrompue, Connexion impossible pour l’instant ou Connexion non confirmée | La connexion n’a pas abouti ou a déjà servi | Elle rouvre l’adresse de connexion, ou envoie link au bot de la passerelle pour en recevoir une nouvelle |
+| Adresse de connexion inconnue | L’adresse n’est pas valable | Elle envoie link au bot de la passerelle |
+| Liaison impossible | Elle n’est plus sur la liste d’autorisation | Ajoutez-la de nouveau si c’est une erreur |
+| Liaison pas encore possible | La passerelle doit encore être mise en place pour publier ses messages sous son compte Twake Chat | Contactez-nous |
+| Microsoft refuse la connexion elle-même | Le tenant exige l’attribution et le compte n’est pas attribué à l’application, ou le tenant n’a pas consenti | Demandez à l’administrateur du tenant, en lui envoyant la page qui le concerne |
+
+## Comment une liaison prend fin
+
+| Qui | Comment | Ce qui se passe |
+| --- | --- | --- |
+| Le collaborateur | Envoie unlink au bot de la passerelle | La liaison prend fin. Les salons restent. Il peut se lier de nouveau avec link. |
+| Vous | Retirez la personne de la liste d’autorisation | Ses liaisons prennent fin quand la passerelle redémarre, quelques secondes plus tard, et le bot de la passerelle la prévient. |
+| Vous | Décochez un tenant dans son entrée avec Modifier | Sa liaison dans ce tenant prend fin, et le bot de la passerelle la prévient. |
+| Vous | Déconnectez un tenant | Voir Tenants et URL de connexion ci-dessus. |
+| L’administrateur du tenant | Désactive le compte de la personne dans Microsoft Entra | La liaison se rompt la prochaine fois que la passerelle la rafraîchit, c’est-à-dire à chaque message et au moins toutes les 45 minutes. Réactiver le compte permet à la personne de se lier de nouveau. |
+| LINAGORA | Retire la passerelle, à votre demande | Toutes les liaisons prennent fin, et le bot prévient chaque personne. Leurs salons restent avec leur historique, mais plus rien ne passe, et le bot et les personnes de Microsoft Teams les quittent. |
+
+Révoquer les sessions de connexion d’un compte invité dans Microsoft Entra ne met pas fin à sa liaison : Microsoft documente que les jetons d’actualisation ne sont pas révoqués pour les utilisateurs invités B2B dans le tenant qui les a invités. Désactivez plutôt le compte.
+
+Pour cesser d’utiliser l’intégration, demandez à LINAGORA de retirer la passerelle avec Contactez-nous. Twake Pro refuse de désactiver la dernière application de discussion de votre organisation, ou de supprimer l’organisation, tant qu’elle a une passerelle.
+
+## À propos de ce guide
+
+Les pages Microsoft liées dans ce guide ont été lues pour la dernière fois le 22 décembre 2026. Microsoft renomme de temps à autre les menus de ses centres d’administration : là où une étape ne correspond pas à ce que vous voyez, la page liée dit où se trouve le réglage aujourd’hui.
+
+Ce guide vit avec le code de l’intégration, [en anglais](../en/README.md) et [en français](README.md), et change dans la même modification que le processus qu’il décrit.
