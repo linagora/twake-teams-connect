@@ -228,5 +228,25 @@ export const GERMAN: Catalogue = {
 			message:
 				'Die Bridge antwortet derzeit nicht. Öffnen Sie diese Adresse in einigen Minuten erneut.'
 		}
+	},
+	statements: {
+		month: 'Monat',
+		previousMonth: 'Vormonat',
+		noPreviousMonth: 'keiner (erster Monat)',
+		organizationId: 'Kennung der Organisation',
+		domain: 'Domäne',
+		billedInternalUsers: 'Abgerechnete interne Benutzer',
+		previousBilledInternalUsers: 'Abgerechnete interne Benutzer im Vormonat',
+		matrixAccount: 'Matrix-Konto',
+		name: 'Name',
+		hasJoined: 'Seit dem Vormonat hinzugekommen',
+		joined: 'Seit dem Vormonat hinzugekommen',
+		left: 'Seit dem Vormonat ausgeschieden',
+		yes: 'ja',
+		no: 'nein',
+		notOver: 'Dieser Monat ist noch nicht abgeschlossen: Die Zahlen können sich noch ändern.',
+		noDomains: 'Die Domänen konnten nicht gelesen werden: Die zugehörige Spalte bleibt leer.',
+		noNames:
+			'Die Namen konnten nicht aus dem Verzeichnis gelesen werden: Die zugehörige Spalte bleibt leer.'
 	}
 };

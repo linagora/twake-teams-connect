@@ -11,6 +11,7 @@ import { makeAdminTracePage, type AdminTracePage } from '../trace/admin-page.js'
 import { parseTraceQuery } from '../trace/query.js';
 import { fetchTracePage } from '../trace/store.js';
 import { readDeployments } from './deployments.js';
+import { makeStatementReads, type StatementReads } from './statement-reads.js';
 import {
 	describeTenants,
 	joinOrganizations,
@@ -68,7 +69,7 @@ export type TraceRead =
 
 // What a console route reads of the platform, and nothing it could change: with `ConsoleChanges`,
 // the only doors a route has to the platform's own modules (console/README.md).
-export interface ConsoleReads {
+export interface ConsoleReads extends StatementReads {
 	// The organizations the chat control plane deploys, joined with the platform's bridges.
 	listOrganizations(): Promise<OrganizationsRead>;
 	// The same, for the Twake dashboard: each bridge with its tenants, and no proposal.
@@ -129,6 +130,7 @@ export function makeConsoleReads(deps: ConsoleReadsDeps): ConsoleReads {
 		return joinOrganizations(deps.patterns, deployments, bridges, tell);
 	};
 	return {
+		...makeStatementReads(deps),
 		listOrganizations: async () => {
 			const organizations = await listJoined(
 				(row) => summarizeBridge(deps.bridges.processes, row),

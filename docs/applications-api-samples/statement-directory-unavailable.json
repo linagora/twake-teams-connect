@@ -1,0 +1,40 @@
+{
+  "status": 200,
+  "body": {
+    "month": "2026-12",
+    "isOver": false,
+    "organization": {
+      "id": "acme",
+      "domain": "acme.example.com"
+    },
+    "directory": "unavailable",
+    "billedInternalUsers": 3,
+    "previous": {
+      "month": "2026-11",
+      "billedInternalUsers": 3
+    },
+    "people": [
+      {
+        "matrixUserId": "@adam:acme.example.com",
+        "displayName": null,
+        "hasJoined": false
+      },
+      {
+        "matrixUserId": "@leaver:acme.example.com",
+        "displayName": null,
+        "hasJoined": false
+      },
+      {
+        "matrixUserId": "@mia:acme.example.com",
+        "displayName": null,
+        "hasJoined": true
+      }
+    ],
+    "left": [
+      {
+        "matrixUserId": "@dana:acme.example.com",
+        "displayName": null
+      }
+    ]
+  }
+}

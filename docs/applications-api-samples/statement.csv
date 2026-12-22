@@ -1,0 +1,18 @@
+﻿Mois;2026-12
+Identifiant de l’organisation;acme
+Domaine;acme.example.com
+Collaborateurs facturés;3
+Mois précédent;2026-11
+Collaborateurs facturés le mois précédent;3
+Arrivés depuis le mois précédent;1
+Partis depuis le mois précédent;1
+Ce mois n’est pas terminé : les chiffres peuvent encore changer.
+
+Compte Matrix;Nom;Arrivé depuis le mois précédent
+'@adam:acme.example.com;Adam Admin;non
+'@leaver:acme.example.com;;non
+'@mia:acme.example.com;Mia Member;oui
+
+Partis depuis le mois précédent
+Compte Matrix;Nom
+'@dana:acme.example.com;Dana Disabled

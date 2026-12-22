@@ -221,5 +221,24 @@ export const ENGLISH: Catalogue = {
 			title: 'Bridge unavailable for now',
 			message: 'The bridge does not answer for now. Open this URL again in a few minutes.'
 		}
+	},
+	statements: {
+		month: 'Month',
+		previousMonth: 'Month before',
+		noPreviousMonth: 'none (first month)',
+		organizationId: 'Organization ID',
+		domain: 'Domain',
+		billedInternalUsers: 'Billed internal users',
+		previousBilledInternalUsers: 'Billed internal users the month before',
+		matrixAccount: 'Matrix account',
+		name: 'Name',
+		hasJoined: 'Joined since the month before',
+		joined: 'Joined since the month before',
+		left: 'Left since the month before',
+		yes: 'yes',
+		no: 'no',
+		notOver: 'This month is not over: the figures may still change.',
+		noDomains: 'The domains could not be read: their column is left empty.',
+		noNames: 'The names could not be read from the directory: their column is left empty.'
 	}
 };

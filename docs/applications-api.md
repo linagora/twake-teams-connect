@@ -21,7 +21,7 @@ Twake Pro's calls carry one more header, `x-actor`: the address of the person wh
 
 A call of the Twake dashboard needs `x-actor` for a change alone, and not for a read, where the platform ignores one that is no address. A change names its person whoever the application is, wherever it goes, and the routes that do not exist too: without an address, or with one that cannot be decoded or is no address, the call gets 400 `actor required` and nothing changes. The platform makes each change in that person's name and records it in the trace with the person, the application and the role they acted in: a platform admin for the Twake dashboard, whose token reaches every organization, and an organization admin for Twake Pro, whatever else the directory says of them. The platform writes the address in lowercase, so that the same person is the same whatever the case they were sent in.
 
-An answer is JSON, with `cache-control: no-store`. A refusal is `{ "error": "<words>" }` and holds nothing else of the platform's. The platform logs the ids of a call and the application's name, never an address, a token or an answer.
+An answer is JSON, except [a statement's file](#the-files), and carries `cache-control: no-store`. A refusal is `{ "error": "<words>" }`, a file's included, and holds nothing else of the platform's. The platform logs the ids of a call and the application's name, never an address, a token or an answer.
 
 ## The Twake dashboard
 
@@ -217,6 +217,69 @@ A change that the platform answers once it is saved has its work still to do: gi
 | `PUT` and `DELETE` of a tenant | 30 seconds |
 | `PUT` and `DELETE` of an allowlist entry, `POST` of a bridge | 60 seconds |
 
+## The statements
+
+A statement is what the platform counts of an organization's billed internal users for a month, which the sponsor's invoice is made from: each person once, whatever the number of their links and of the organization's bridges they made them in, a deleted bridge and the one made again after it included. A month is written `YYYY-MM`, in UTC. The platform counts people and gives no price: no answer and no file holds one, and the application that invoices puts its prices on the numbers. The statement of each bridge that the command line and the admin API give (`GET /api/statements/{month}`, `GET /api/bridges/{id}/statements/{month}`) counts each bridge on its own and does not change.
+
+The current month is not over: its numbers change until it is, and the answer says so (`isOver`), in its file too. A month that is over does not change again, unless a bridge's copy of its periods was late. Twake Pro reads the statements of the organization it acts for, with `x-actor`; the Twake dashboard reads those of any organization and the month's line of every organization, and sends none.
+
+### `GET /twake-pro/organizations/{organizationId}/statements`, `GET /dashboard/statements`
+
+The months that have a statement: from `firstMonth`, the month of the organization's first bridge or of its first link's period, whichever is earlier, to `currentMonth`, the month the platform's clock is in. Each month between the two can be opened, and no other. For the Twake dashboard, `firstMonth` is the earliest of any organization. It is null while nothing was made: no month can be opened then.
+
+Answers: [twake-pro-statements.json](applications-api-samples/twake-pro-statements.json), [dashboard-statements.json](applications-api-samples/dashboard-statements.json).
+
+### `GET /twake-pro/organizations/{organizationId}/statements/{month}`, `GET /dashboard/organizations/{organizationId}/statements/{month}`
+
+The organization's statement of a month, the same in both applications. The Twake dashboard opens any organization by its id.
+
+| Field | Meaning |
+| --- | --- |
+| `month`, `isOver` | The month asked for, and whether it is over |
+| `organization` | `id`, and `domain`: Twake Pro's is the directory's, the Twake dashboard's is the one the control plane deploys the organization for, null for one it does not deploy and while it does not answer |
+| `directory` | How the directory answered the names, in [the words](#the-words-in-the-answers) |
+| `billedInternalUsers` | The number of people that `people` lists |
+| `previous` | The month before and its number, null in the organization's first month |
+| `people` | The billed internal users, in the order of their Matrix accounts, each with their `displayName` and `hasJoined`, true when the month before did not bill them |
+| `left` | The people billed the month before and not this month, in the same order, with their `displayName` |
+
+The names come from the Workplace directory when the statement is read, not from what an earlier read kept: a person it no longer lists stays in the month by their Matrix account, with a null `displayName`, and so does everybody while the directory does not answer, which `directory` says. The platform reads the organization's people a page at a time, whatever their number, and never one at a time. In an organization's first month there is no month before: `previous` is null, `left` is empty, and every person has joined.
+
+Answers, by case:
+
+- [statement.json](applications-api-samples/statement.json): a person who has links in two bridges counts once, one person is no longer in the directory, one joined and one left since the month before.
+- [statement-directory-unavailable.json](applications-api-samples/statement-directory-unavailable.json)
+- [statement-first-month.json](applications-api-samples/statement-first-month.json)
+- The directory does not know the organization, and the control plane does not deploy it: [statement-directory-unknown.json](applications-api-samples/statement-directory-unknown.json).
+
+Refusals: [400 `invalid`](applications-api-samples/refusal-invalid.json) for a month that is not written `YYYY-MM`, with a month 01 to 12 and a year from 1000; [404](applications-api-samples/refusal-not-found.json) for a month before the first or after the current one, and for an organization that has no month.
+
+### `GET /dashboard/statements/{month}`
+
+The month of every organization, one line each, for the organizations billed in the month or in the month before, and those that have a bridge that is not deleted, even with nobody billed. An organization has its lines from its own first month on, so that each line leads to a statement that opens: a month before the organization's first has no line of it. The lines are ordered by domain then by id, the organizations without a domain last. `previousMonth` is null in the first month of the platform, when every organization's previous number is 0 and everybody has joined. `controlPlane` is `unavailable` when the control plane does not answer: every `domain` is then null, which the lines' order follows, and the numbers are still given, since the platform holds them.
+
+Answers: [dashboard-statements-month.json](applications-api-samples/dashboard-statements-month.json) and [dashboard-statements-month-control-plane-unavailable.json](applications-api-samples/dashboard-statements-month-control-plane-unavailable.json). Refusals: [400](applications-api-samples/refusal-invalid.json) and [404](applications-api-samples/refusal-not-found.json), as for an organization's statement.
+
+### The files
+
+Each statement has its file, to hand to a person who opens it in a spreadsheet:
+
+- `GET /twake-pro/organizations/{organizationId}/statements/{month}/csv`
+- `GET /dashboard/organizations/{organizationId}/statements/{month}/csv`
+- `GET /dashboard/statements/{month}/csv`
+
+| Parameter | Meaning |
+| --- | --- |
+| `language` | The language of the file's words: `de`, `en`, `es`, `fr`, `it`, `ru` or `vi`. `fr` by default. |
+
+A parameter the route does not know, and a language that is not one of the seven, are refused as an invalid one. The answer is 200 with `content-type: text/csv; charset=utf-8` and `content-disposition: attachment; filename="<name>.csv"`: the name is plain ASCII, `statement-<domain>-<month>.csv` for an organization, or its id when it has no domain, and `statements-<month>.csv` for the month's lines. An application passes the file on as it is, with these two headers. The refusals are those of the statement, in JSON.
+
+The file is made to open in the spreadsheets of French offices as it is: UTF-8 with its byte order mark, so that accents stay what they are, a semicolon between cells, the separator those spreadsheets open at once, and CRLF between rows. A cell that holds a semicolon, a double quote or a line break is in double quotes, with its quotes doubled. A cell of text that starts with `=`, `+`, `-`, `@`, a tab or a carriage return, or their full-width forms, which a spreadsheet would read as a formula, is written with a `'` before it, so that a name such as `=HYPERLINK(...)` stays text, and so is each Matrix account, since every one starts with `@`: the `'` shows in the cell. Numbers are digits alone and months are `YYYY-MM` in every language.
+
+An organization's file starts with its summary, one label and one value a row: the month, the organization's id and domain, its billed internal users and the month before, or that there is none; once there is one, the month before's number and the numbers of people who joined and left since. A row follows that says the month is not over, when it is not, and another that says the names could not be read, when `directory` is not `available`. Then comes the table of the people, with their Matrix account, name, and whether they joined, and, when someone left, the table of those who left. The month's file starts with the month and the month before, the same notices, with one that says the domains could not be read when the control plane does not answer, then a row for each organization.
+
+Samples, in French, which is the default: [statement.csv](applications-api-samples/statement.csv) and [dashboard-statements-month.csv](applications-api-samples/dashboard-statements-month.csv). A sample file keeps its bytes (`.gitattributes`): open it as a file, not as text.
+
 ## The words in the answers
 
 The answers hold words, never a sentence of the platform's, so that each application words them in its own languages.
@@ -229,7 +292,7 @@ The answers hold words, never a sentence of the platform's, so that each applica
 | `controlPlane` | `available`, `unavailable` |
 | A connection's `role` | `home`, `partner` |
 | A connection's `failure.reason` | `unknown`, `used`, `expired`, `revoked`, `step expired`, `bridge unavailable`, `home tenant exists`, `consent refused`, `sign-in refused`, `other tenant`, `unusable organization`, `already connected`, `name taken`, `credentials rejected`, `microsoft unavailable`, `not connected` |
-| An allowlist's `directory` | `available`, `unavailable`, `unknown` (the directory does not know the organization), `unconfigured` (the platform has no credential for it) |
+| An allowlist's or a statement's `directory` | `available`, `unavailable`, `unknown` (the directory does not know the organization), `unconfigured` (the platform has no credential for it) |
 | An entry's `person.state` | `listed`, `not listed`, `unknown` |
 | A person's `status` | `active`, `disabled` |
 | A link's `state` | `made`, `broken` (with `brokenAt`), `not made` |
@@ -249,8 +312,8 @@ The answers hold words, never a sentence of the platform's, so that each applica
 | 401 | `unauthorized` | The token is missing or is not the prefix's | [refusal-unauthorized.json](applications-api-samples/refusal-unauthorized.json) |
 | 400 | `actor required` | Twake Pro on every call, the Twake dashboard on a call that is not a `GET` or a `HEAD`: `x-actor` is missing, cannot be decoded or is no address | [refusal-actor-required.json](applications-api-samples/refusal-actor-required.json) |
 | 403 | `forbidden` | Twake Pro: the person is not listed as owner or admin of the organization, or the organization is unknown, or the platform has no directory | [refusal-forbidden.json](applications-api-samples/refusal-forbidden.json) |
-| 400 | `invalid` | A parameter is wrong: it is not one the route has, it is given twice, its value is none of its words, or an instant of the trace's period is not told with its offset | [refusal-invalid.json](applications-api-samples/refusal-invalid.json) |
-| 404 | `not found` | The organization or the route does not exist | [refusal-not-found.json](applications-api-samples/refusal-not-found.json) |
+| 400 | `invalid` | A parameter is wrong: it is not one the route has, it is given twice, its value is none of its words, an instant of the trace's period is not told with its offset, or a statement's month is none | [refusal-invalid.json](applications-api-samples/refusal-invalid.json) |
+| 404 | `not found` | The organization or the route does not exist, or a statement's month is before the first or after the current one | [refusal-not-found.json](applications-api-samples/refusal-not-found.json) |
 | 502 | `control plane unavailable` | The Twake dashboard: the control plane does not answer | [refusal-control-plane-unavailable.json](applications-api-samples/refusal-control-plane-unavailable.json) |
 | 503 | `unavailable` | Twake Pro: the directory does not answer, for a person it has not listed within its cache | [refusal-directory-unavailable.json](applications-api-samples/refusal-directory-unavailable.json) |
 

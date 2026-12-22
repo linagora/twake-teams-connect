@@ -228,5 +228,24 @@ export const FRENCH: Catalogue = {
 			message:
 				'La passerelle ne répond pas pour l’instant. Rouvrez cette adresse dans quelques minutes.'
 		}
+	},
+	statements: {
+		month: 'Mois',
+		previousMonth: 'Mois précédent',
+		noPreviousMonth: 'aucun (premier mois)',
+		organizationId: 'Identifiant de l’organisation',
+		domain: 'Domaine',
+		billedInternalUsers: 'Collaborateurs facturés',
+		previousBilledInternalUsers: 'Collaborateurs facturés le mois précédent',
+		matrixAccount: 'Compte Matrix',
+		name: 'Nom',
+		hasJoined: 'Arrivé depuis le mois précédent',
+		joined: 'Arrivés depuis le mois précédent',
+		left: 'Partis depuis le mois précédent',
+		yes: 'oui',
+		no: 'non',
+		notOver: 'Ce mois n’est pas terminé : les chiffres peuvent encore changer.',
+		noDomains: 'Les domaines n’ont pas pu être lus : leur colonne est laissée vide.',
+		noNames: 'Les noms n’ont pas pu être lus dans l’annuaire : leur colonne est laissée vide.'
 	}
 };

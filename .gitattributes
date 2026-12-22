@@ -1,0 +1,3 @@
+# The CSV samples keep the bytes the platform writes, their byte order mark and their CRLF line
+# breaks, whatever the line endings a checkout is set to convert.
+docs/applications-api-samples/*.csv -text

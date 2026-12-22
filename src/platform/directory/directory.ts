@@ -48,6 +48,34 @@ const MAX_MATCH_PAGES = 5;
 // and a server that never says its last one does not keep the platform reading.
 const MAX_PAGES = 100;
 
+// Every user of an organization, a page at a time, or those that a search matches: null when the
+// directory does not know the organization. It throws ldap-rest's error when a read fails, and when
+// the list runs past `maxPages` pages, since a person missing from a list that is not whole would
+// read as one who left.
+export async function fetchEveryUser(
+	source: Pick<Directory, 'fetchUsers'>,
+	organizationId: string,
+	search?: string,
+	maxPages: number = MAX_PAGES
+): Promise<readonly DirectoryUser[] | null> {
+	const users: DirectoryUser[] = [];
+	for (let page = 1; page <= maxPages; page += 1) {
+		const read = await source.fetchUsers(organizationId, {
+			page,
+			limit: USERS_PAGE_LIMIT,
+			...(search === undefined ? {} : { search })
+		});
+		if (read === null) {
+			if (page === 1) return null;
+			// An organization that goes while it is read is one whose list is not whole.
+			throw new LdapRestError('failed', 404);
+		}
+		users.push(...read.users);
+		if (!read.hasNextPage) return users;
+	}
+	throw new LdapRestError('unreadable');
+}
+
 export interface DirectoryDeps {
 	readonly ldapRest: LdapRest;
 	readonly cacheMs: number;
@@ -110,42 +138,17 @@ export function makeDirectory({ ldapRest, cacheMs }: DirectoryDeps): Directory {
 		(matches) => matches !== null
 	);
 
-	const fetchAllMatches = async (
+	const fetchAllMatches = (
 		organizationId: string,
 		text: string
-	): Promise<readonly DirectoryUser[] | null> => {
-		const matches: DirectoryUser[] = [];
-		for (let page = 1; page <= MAX_MATCH_PAGES; page += 1) {
-			const read = await ldapRest.fetchUsers(organizationId, {
-				page,
-				limit: USERS_PAGE_LIMIT,
-				search: text
-			});
-			if (read === null) {
-				if (page === 1) return null;
-				throw new LdapRestError('failed', 404);
-			}
-			matches.push(...read.users);
-			if (!read.hasNextPage) return matches;
-		}
-		throw new LdapRestError('unreadable');
-	};
+	): Promise<readonly DirectoryUser[] | null> =>
+		fetchEveryUser(ldapRest, organizationId, text, MAX_MATCH_PAGES);
 
 	const fetchAllAdmins = async (
 		organizationId: string
 	): Promise<readonly DirectoryAdmin[] | null> => {
-		const admins: DirectoryAdmin[] = [];
-		for (let page = 1; page <= MAX_PAGES; page += 1) {
-			const read = await ldapRest.fetchUsers(organizationId, { page, limit: USERS_PAGE_LIMIT });
-			if (read === null) {
-				if (page === 1) return null;
-				// An organization that goes while it is read is one whose list is not whole.
-				throw new LdapRestError('failed', 404);
-			}
-			admins.push(...read.users.filter(isDirectoryAdmin));
-			if (!read.hasNextPage) return admins;
-		}
-		throw new LdapRestError('unreadable');
+		const users = await fetchEveryUser(ldapRest, organizationId);
+		return users === null ? null : users.filter(isDirectoryAdmin);
 	};
 
 	return {
