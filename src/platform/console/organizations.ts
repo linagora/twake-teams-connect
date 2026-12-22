@@ -1,6 +1,9 @@
 import type { Tenant } from '../../config.js';
-import type { BridgeSummary } from '../bridges/summary.js';
+import type { BridgeProcesses } from '../bridges/processes.js';
 import type { BridgeViewState } from '../bridges/states.js';
+import type { BridgeRow } from '../bridges/store.js';
+import { summarizeBridge, type BridgeSummary } from '../bridges/summary.js';
+import { normalizeTenants } from '../bridges/tenants.js';
 import type { OrganizationPatterns } from '../config.js';
 import type { Deployment } from '../organizations/control-plane.js';
 import { fillPattern } from '../organizations/patterns.js';
@@ -117,6 +120,22 @@ function computeProposalFor(
 				twakeChatUrl: bridge.twakeChatUrl
 			}
 		: null;
+}
+
+// The tenants a bridge's row holds, as the Twake dashboard tells them: none for a bridge that waits
+// for its home tenant.
+export function describeTenants(row: BridgeRow): ConsoleBridgeWithTenants['tenants'] {
+	const { home, partners } = normalizeTenants(row.tenants);
+	return { home: home ?? null, partners };
+}
+
+// A bridge's summary with the tenants its row holds, from which the Twake dashboard's reads and its
+// creation tell the bridge.
+export async function summarizeBridgeWithTenants(
+	processes: BridgeProcesses,
+	row: BridgeRow
+): Promise<BridgeWithTenants> {
+	return { ...(await summarizeBridge(processes, row)), tenants: describeTenants(row) };
 }
 
 export function toConsoleBridgeWithTenants(bridge: BridgeWithTenants): ConsoleBridgeWithTenants {

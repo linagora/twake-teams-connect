@@ -1,0 +1,22 @@
+{
+  "status": 502,
+  "body": {
+    "error": "failed",
+    "step": "database",
+    "reason": "Failed with the code ECONNREFUSED",
+    "bridge": {
+      "id": "8e1b7d40f2a6",
+      "serverName": "umbrella.example.com",
+      "homeserverUrl": "http://chat-org-umbrella-twake-synapse.saas-a.svc:8008",
+      "twakeChatUrl": "https://chat.umbrella.example.com",
+      "state": "creating",
+      "failedStep": "database",
+      "exitsInRow": 0,
+      "links": null,
+      "tenants": {
+        "home": null,
+        "partners": []
+      }
+    }
+  }
+}

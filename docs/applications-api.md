@@ -1,6 +1,6 @@
 # The platform's API for Twake Pro and the Twake dashboard
 
-Twake Pro and the Twake dashboard read the platform through two prefixes of its internal listener, each with a token of its own (ADR 0012, spec #326). This file tells their developers how to call it: each route with its method, its parameters, the sample of its answer and its refusals. Later tickets of #326 add the changes and their routes here.
+Twake Pro and the Twake dashboard read the platform, and change it, through two prefixes of its internal listener, each with a token of its own (ADR 0012, spec #326). This file tells their developers how to call it: each route with its method, its parameters, the sample of its answer and its refusals. Later tickets of #326 add the rest of the routes here.
 
 Each answer has a sample file in [applications-api-samples/](applications-api-samples/): `{ "status": ..., "body": ... }`, with invented people and organizations and nothing that changes from one run to the next. The platform's test suite compares each real answer with its sample and fails on a difference, so that a route's answer and its sample change in the same pull request. Use the samples as the fixtures of a screen's own tests.
 
@@ -10,20 +10,22 @@ Both applications call the platform's internal listener, `INTERNAL_PORT` (8081 b
 
 | Application | Prefix | Token setting | What it reaches |
 | --- | --- | --- | --- |
-| The Twake dashboard | `/dashboard` | `PLATFORM_DASHBOARD_TOKEN` | Every organization: the list of them with their bridges, and one organization; the trace of the platform's changes |
-| Twake Pro | `/twake-pro` | `PLATFORM_TWAKE_PRO_TOKEN` | One organization, for a person the directory lists as its owner or admin |
+| The Twake dashboard | `/dashboard` | `PLATFORM_DASHBOARD_TOKEN` | Every organization: the list of them with their bridges, one organization, and the creation of its bridge; the trace of the platform's changes |
+| Twake Pro | `/twake-pro` | `PLATFORM_TWAKE_PRO_TOKEN` | One organization, for a person the directory lists as its owner or admin: its reads, and its changes of connection URLs, tenants and allowlist |
 
 A prefix is served only when its token is set. A token is at least 32 characters, differs from the other application's and from `PLATFORM_ADMIN_TOKEN`, and the platform does not start otherwise. Neither prefix collides with `/api`, the admin API of the command line, or with `/bridges/`, the bridges' own paths.
 
 Every call carries `Authorization: Bearer <token>`, the token of the prefix it calls. Any other token, the other application's and the command line's included, and no token at all, get 401, on every path under the prefix, those that do not exist too. The only answers that come before the token is read are the router's own, in [the refusals](#the-refusals).
 
-Twake Pro's calls carry one more header, `x-actor`: the address of the person who acts, URL-encoded (`encodeURIComponent`). The platform lets the call read an organization only for a person the Workplace directory lists as owner or admin of it. The directory's answer is kept for a few minutes (`LDAP_REST_CACHE_SECONDS`, at most 300), so that a person who stops administering an organization may read it for that long. The Twake dashboard sends none, and the platform ignores it there.
+Twake Pro's calls carry one more header, `x-actor`: the address of the person who acts, URL-encoded (`encodeURIComponent`). The platform lets the call read or change an organization only for a person the Workplace directory lists as owner or admin of it. The directory's answer is kept for a few minutes (`LDAP_REST_CACHE_SECONDS`, at most 300), so that a person who stops administering an organization may read and change it for that long.
+
+A call of the Twake dashboard needs `x-actor` for a change alone, and not for a read, where the platform ignores one that is no address. A change names its person whoever the application is, wherever it goes, and the routes that do not exist too: without an address, or with one that cannot be decoded or is no address, the call gets 400 `actor required` and nothing changes. The platform makes each change in that person's name and records it in the trace with the person, the application and the role they acted in: a platform admin for the Twake dashboard, whose token reaches every organization, and an organization admin for Twake Pro, whatever else the directory says of them. The platform writes the address in lowercase, so that the same person is the same whatever the case they were sent in.
 
 An answer is JSON, with `cache-control: no-store`. A refusal is `{ "error": "<words>" }` and holds nothing else of the platform's. The platform logs the ids of a call and the application's name, never an address, a token or an answer.
 
 ## The Twake dashboard
 
-Every route answers for any organization, and needs no `x-actor`.
+Every read answers for any organization, and needs no `x-actor`. The creation of a bridge needs one.
 
 ### `GET /dashboard/organizations`
 
@@ -48,6 +50,27 @@ Answers, by case:
 - The control plane does not answer: the bridge is still told, and `domain`, `deployment` and `proposal` are null, which come from the control plane. `controlPlane` is then `unavailable`: [dashboard-organization-control-plane-unavailable.json](applications-api-samples/dashboard-organization-control-plane-unavailable.json).
 
 Refusals: 404 `not found` for an organization that is neither deployed nor has a bridge, and for an id that cannot be an organization's; 502 `control plane unavailable` for an organization without a bridge when the control plane does not answer, since the platform cannot tell whether it exists. [401](applications-api-samples/refusal-unauthorized.json), [404](applications-api-samples/refusal-not-found.json), [502](applications-api-samples/refusal-control-plane-unavailable.json).
+
+### `POST /dashboard/organizations/{organizationId}/bridge`
+
+Creates the bridge of an organization that the control plane deploys, or resumes the creation of one that did not end. Needs `x-actor`. The body is a JSON object with the three values that `proposal` gives, as they are or as the platform admin corrected them, and no other key:
+
+| Value | Meaning |
+| --- | --- |
+| `serverName` | The Matrix server name of the organization's Twake Chat |
+| `homeserverUrl` | The address of its homeserver, which the platform asks for its versions first |
+| `twakeChatUrl` | The address of its Twake Chat |
+
+A bridge made here holds no tenant, so that it waits for its home tenant, which a tenant admin gives by a connection URL. A creation asked again for a bridge whose creation did not end takes the values it is given, and goes on from the step it stopped at, with the tenants the bridge holds. The bridge is told as the reads tell it, with its tenants.
+
+Answers, by case:
+
+- 201 once the bridge is created, a few seconds and half a minute when the homeserver or the control plane is slow: [dashboard-bridge-created.json](applications-api-samples/dashboard-bridge-created.json).
+- 202 with the same body, the state `creating` and a `failedStep` that is null, for a creation that takes longer, as one that resumes a bridge with its home tenant does, since its registrations and its start take minutes. The platform answers once the request is saved, and the creation goes on after the answer: read the organization again to see it end, in `running` or in `creating` with the `failedStep` it stopped at. Its record in the trace is written when it ends. [dashboard-bridge-creation-started.json](applications-api-samples/dashboard-bridge-creation-started.json). A bridge in `creating` with a null `failedStep` is one whose steps go on, and a platform that restarts meanwhile leaves it so, with nothing running: asking again resumes it.
+
+Each refusal is recorded in the trace in the name of the person. These leave the platform as it was: 400 `invalid` with the `issues` of the values, each a `path` and an English `message` that is not for a screen ([refusal-bridge-invalid.json](applications-api-samples/refusal-bridge-invalid.json)); 404 `not found` when the control plane does not deploy the organization ([refusal-not-found.json](applications-api-samples/refusal-not-found.json)); 409 `exists` with the `bridge` as it stands, when it runs or waits for its home tenant ([refusal-bridge-exists.json](applications-api-samples/refusal-bridge-exists.json)); 502 `failed` with the `step` and the `reason` and no `bridge`, when the creation stopped before any step of its own, at `control plane` or `homeserver` ([refusal-bridge-not-made.json](applications-api-samples/refusal-bridge-not-made.json)). This one leaves a bridge that stopped: 502 `failed` with the `step`, the `reason` and the `bridge`, when the creation stopped at one of its own steps, `database`, `registrations` or `start` ([refusal-bridge-stopped.json](applications-api-samples/refusal-bridge-stopped.json)).
+
+A creation asked while another one of the same bridge goes on waits for that one, for as long as its steps take, which is minutes for a bridge with a home tenant and so past the bounds below: it is answered 409 `exists` once the bridge runs, and resumes the creation from the step it stopped at when it did not. A screen follows a creation that goes on by reading the organization, and asks again only for one that stopped.
 
 ### `GET /dashboard/trace`
 
@@ -137,6 +160,63 @@ Answer: [twake-pro-directory.json](applications-api-samples/twake-pro-directory.
 
 Refusals: [400 `invalid`](applications-api-samples/refusal-invalid.json) for a missing or too short `q` or a `page` that is no number from 1; [404](applications-api-samples/refusal-not-found.json) for an organization without a bridge, which has no account to name.
 
+### The changes
+
+Twake Pro changes an organization as an organization admin does in the console, through the same steps and with the same refusals, in the name of the person `x-actor` gives, who is recorded in the trace with the application and the role. Every change needs `x-actor`, and goes only into an organization the person may open: the others get 403, as a read does, and nothing changes. The bodies are JSON, and a key that is not listed is refused as invalid. Twake Pro creates no bridge and deletes none, whatever it asks: those routes do not exist under its prefix, and get 404.
+
+Each answer that tells a bridge's tenants tells them as they are once the change is saved. What the bridge does next, which takes seconds or minutes, goes on after the answer, and the reads tell it.
+
+#### `POST /twake-pro/organizations/{organizationId}/connections`
+
+Asks for a connection URL, which a tenant admin opens to consent to the LINAGORA app and sign in. Body `{ "role": "home" | "partner" }`. The URL is in this answer alone, and nothing gives it again. When a tenant admin uses it, its use is recorded in the name of the person who asked for it.
+
+Answer: 201, [twake-pro-connection-asked.json](applications-api-samples/twake-pro-connection-asked.json).
+
+Refusals: [400 `invalid`](applications-api-samples/refusal-invalid.json); [404](applications-api-samples/refusal-not-found.json) when the organization has no bridge; [409 `not running`](applications-api-samples/refusal-not-running.json) when the bridge neither runs nor waits for its home tenant; [409 `home tenant exists`](applications-api-samples/refusal-home-tenant-exists.json) for a home tenant's URL when the bridge has one.
+
+#### `DELETE /twake-pro/organizations/{organizationId}/connections/{connectionId}`
+
+Revokes a connection URL that nobody used yet. `connectionId` is the id the answer that made it, and the tenants' read, give.
+
+Answer: 200, [twake-pro-connection-revoked.json](applications-api-samples/twake-pro-connection-revoked.json).
+
+Refusals: [404](applications-api-samples/refusal-not-found.json) for an id that is no connection of the organization's bridge; 409 with the reason it cannot be revoked, `used`, `expired` or `revoked` ([refusal-connection-spent.json](applications-api-samples/refusal-connection-spent.json)).
+
+#### `PUT /twake-pro/organizations/{organizationId}/tenants/{tenantId}`
+
+Corrects a tenant's name and email domains, the home tenant's or a partner's. Body `{ "name": string, "emailDomains": string[] }`, both. The answer comes once the tenants are saved: `tenants`, as they are now, and `progress`, what the bridge does next, `restarting` (seconds), `starting` (minutes) or `waiting` (for its home tenant).
+
+Answer: 200, [twake-pro-tenant-corrected.json](applications-api-samples/twake-pro-tenant-corrected.json).
+
+Refusals: 400 `invalid` with `issues`, each a `field` and a `problem`: `name` is `empty` or `taken`, and `emailDomains` is `none` or `not a domain` ([refusal-tenant-invalid.json](applications-api-samples/refusal-tenant-invalid.json), [refusal-tenant-name-taken.json](applications-api-samples/refusal-tenant-name-taken.json)); a body that is not those two values is refused with no issue; [404](applications-api-samples/refusal-not-found.json) for a tenant the bridge does not hold, and for an organization without a bridge; [409 `not running`](applications-api-samples/refusal-not-running.json) while the bridge is being created or deleted; 502 `failed` with the `step` it stopped at, and nothing was saved ([refusal-tenant-failed.json](applications-api-samples/refusal-tenant-failed.json)).
+
+#### `DELETE /twake-pro/organizations/{organizationId}/tenants/{tenantId}`
+
+Disconnects a tenant. The links made in a partner tenant end, and the bridge starts again without it ([twake-pro-tenant-disconnected-partner.json](applications-api-samples/twake-pro-tenant-disconnected-partner.json)). The home tenant's disconnection ends every link and leaves the bridge waiting for a new home tenant ([twake-pro-tenant-disconnected-home.json](applications-api-samples/twake-pro-tenant-disconnected-home.json)), and answers once the tenants are saved, though the control plane's update that follows takes minutes. Answers and refusals are those of a correction, without 400.
+
+#### `PUT /twake-pro/organizations/{organizationId}/allowlist/{matrixUserId}`
+
+Adds a person to the allowlist, or changes their entry. The Matrix account is URL-encoded in the path (`%40mia%3Aacme.example.com`). Body `{ "email"?: string, "tenantIds"?: string[] }`: what is left out keeps the entry's own value, and for a new entry it is the address the directory gives and every tenant. The directory must list the account, which the platform asks for an addition.
+
+The answer comes once the bridge runs with the new allowlist, a few seconds: [twake-pro-allowlist-changed.json](applications-api-samples/twake-pro-allowlist-changed.json), where `appliedAt` is the time it did, or [twake-pro-allowlist-unchanged.json](applications-api-samples/twake-pro-allowlist-unchanged.json) when the entry already was as asked, and nothing was started again.
+
+Refusals: 400 `invalid` with `issues`, each a `code`: `invalid email`, `email taken`, `no tenant`, `unknown tenant`, `foreign account`, `malformed` or `other` ([refusal-allowlist-invalid.json](applications-api-samples/refusal-allowlist-invalid.json)); [404](applications-api-samples/refusal-not-found.json) for an organization without a bridge; 409 `not running` with the bridge's `state` ([refusal-allowlist-not-running.json](applications-api-samples/refusal-allowlist-not-running.json)); 422 `not listed` when the directory lists nobody with that account ([refusal-allowlist-not-listed.json](applications-api-samples/refusal-allowlist-not-listed.json)); 502 `failed` with the `step` it stopped at and `saved`, which says whether the allowlist has the change all the same ([refusal-allowlist-failed.json](applications-api-samples/refusal-allowlist-failed.json)); [503 `unavailable`](applications-api-samples/refusal-directory-unavailable.json) for an addition while the directory does not answer, since the platform cannot tell that the person is listed.
+
+#### `DELETE /twake-pro/organizations/{organizationId}/allowlist/{matrixUserId}`
+
+Takes a person off the allowlist. The answers are those of an entry that is set, and 404 too for an account that the allowlist does not hold.
+
+### How long to wait
+
+A change that the platform answers once it is saved has its work still to do: give each call the time it needs, and read again when it does not answer in time, since a change may still be made after its bound.
+
+| Call | Bound |
+| --- | --- |
+| Every read | 10 seconds |
+| `POST` and `DELETE` of a connection | 10 seconds |
+| `PUT` and `DELETE` of a tenant | 30 seconds |
+| `PUT` and `DELETE` of an allowlist entry, `POST` of a bridge | 60 seconds |
+
 ## The words in the answers
 
 The answers hold words, never a sentence of the platform's, so that each application words them in its own languages.
@@ -144,7 +224,7 @@ The answers hold words, never a sentence of the platform's, so that each applica
 | Field | Words |
 | --- | --- |
 | A bridge's `state` | `creating`, `waiting for its home tenant`, `running`, `failing` (it runs and its process keeps exiting), `deleting` |
-| `failedStep` of a bridge | The step of its creation, its deletion or a change of its tenants that failed last: `database`, `registrations`, `start`, `restart`, `links`; null until one fails |
+| `failedStep` of a bridge | The step of its creation, its deletion or a change of its tenants that failed last: `database`, `registrations`, `start`, `restart`, `links`; null until one fails, and null again while a creation that was asked again goes on |
 | `deployment.status` and `deployment.step` | The control plane's own, such as `succeeded` or `failed`; null when it says none |
 | `controlPlane` | `available`, `unavailable` |
 | A connection's `role` | `home`, `partner` |
@@ -167,7 +247,7 @@ The answers hold words, never a sentence of the platform's, so that each applica
 | Status | Body | When | Sample |
 | --- | --- | --- | --- |
 | 401 | `unauthorized` | The token is missing or is not the prefix's | [refusal-unauthorized.json](applications-api-samples/refusal-unauthorized.json) |
-| 400 | `actor required` | Twake Pro: `x-actor` is missing, cannot be decoded or is no address | [refusal-actor-required.json](applications-api-samples/refusal-actor-required.json) |
+| 400 | `actor required` | Twake Pro on every call, the Twake dashboard on a call that is not a `GET` or a `HEAD`: `x-actor` is missing, cannot be decoded or is no address | [refusal-actor-required.json](applications-api-samples/refusal-actor-required.json) |
 | 403 | `forbidden` | Twake Pro: the person is not listed as owner or admin of the organization, or the organization is unknown, or the platform has no directory | [refusal-forbidden.json](applications-api-samples/refusal-forbidden.json) |
 | 400 | `invalid` | A parameter is wrong: it is not one the route has, it is given twice, its value is none of its words, or an instant of the trace's period is not told with its offset | [refusal-invalid.json](applications-api-samples/refusal-invalid.json) |
 | 404 | `not found` | The organization or the route does not exist | [refusal-not-found.json](applications-api-samples/refusal-not-found.json) |

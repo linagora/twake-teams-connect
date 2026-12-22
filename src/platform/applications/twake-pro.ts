@@ -1,14 +1,22 @@
-import { registerOrganizationAllowlistReadRoutes } from '../console/organization-allowlist-routes.js';
+import {
+	registerOrganizationAllowlistChangeRoutes,
+	registerOrganizationAllowlistReadRoutes
+} from '../console/organization-allowlist-routes.js';
 import { registerOrganizationDirectoryRoutes } from '../console/organization-directory-routes.js';
 import { registerOrganizationScope } from '../console/organization-routes.js';
 import { registerOrganizationSummaryRoutes } from '../console/organization-overview-routes.js';
-import { registerOrganizationTenantsReadRoutes } from '../console/organization-tenants-routes.js';
+import {
+	registerOrganizationTenantsChangeRoutes,
+	registerOrganizationTenantsReadRoutes
+} from '../console/organization-tenants-routes.js';
 import { parseActor } from './actor.js';
 import type { ApplicationDefinition } from './application.js';
 
-// Twake Pro reads one organization at a time, for the person it names: the platform lets the call
-// into the organizations that the directory lists the person as owner or admin of, and no other.
-// The routes are the console's reads of an organization, with the organization's admins left out.
+// Twake Pro works on one organization at a time, for the person it names: the platform lets the call
+// into the organizations that the directory lists the person as owner or admin of, and no other. The
+// routes are the console's reads of an organization, with the organization's admins left out, and
+// its changes to the connection URLs, the tenants and the allowlist, made and traced in that
+// person's name. The creation and the deletion of a bridge are not Twake Pro's.
 export function makeTwakePro(token: string): ApplicationDefinition {
 	return {
 		application: 'twake-pro',
@@ -24,7 +32,9 @@ export function makeTwakePro(token: string): ApplicationDefinition {
 			registerOrganizationScope(api, context, (scope) => {
 				registerOrganizationSummaryRoutes(scope, context);
 				registerOrganizationTenantsReadRoutes(scope, context);
+				registerOrganizationTenantsChangeRoutes(scope, context);
 				registerOrganizationAllowlistReadRoutes(scope, context);
+				registerOrganizationAllowlistChangeRoutes(scope, context);
 				registerOrganizationDirectoryRoutes(scope, context);
 			});
 		}

@@ -4,7 +4,6 @@ import type { BridgeRunnerDeps } from '../bridges/creation.js';
 import { computeBridgeState, type BridgeViewState } from '../bridges/states.js';
 import { findOrganizationBridge, listBridges, type BridgeRow } from '../bridges/store.js';
 import { summarizeBridge, type BridgeSummary } from '../bridges/summary.js';
-import { normalizeTenants } from '../bridges/tenants.js';
 import type { ChangeIssue } from '../bridges/tenants-and-allowlist.js';
 import type { OrganizationPatterns } from '../config.js';
 import type { ControlPlaneApi } from '../organizations/control-plane.js';
@@ -13,13 +12,14 @@ import { parseTraceQuery } from '../trace/query.js';
 import { fetchTracePage } from '../trace/store.js';
 import { readDeployments } from './deployments.js';
 import {
+	describeTenants,
 	joinOrganizations,
+	summarizeBridgeWithTenants,
 	toConsoleBridge,
 	toConsoleBridgeWithTenants,
 	toJoinedOrganization,
 	type BridgeWithTenants,
 	type ConsoleBridge,
-	type ConsoleBridgeWithTenants,
 	type ConsoleOrganization,
 	type ConsoleOrganizationDetails,
 	type ConsoleOrganizationWithTenants,
@@ -100,10 +100,6 @@ export interface ConsoleReadsDeps {
 }
 
 export function makeConsoleReads(deps: ConsoleReadsDeps): ConsoleReads {
-	const describeTenants = (row: BridgeRow): ConsoleBridgeWithTenants['tenants'] => {
-		const { home, partners } = normalizeTenants(row.tenants);
-		return { home: home ?? null, partners };
-	};
 	const describeBridge = (row: BridgeRow): OrganizationBridgeRead => ({
 		serverName: row.serverName,
 		state: computeBridgeState(row.state, deps.bridges.processes.getStatus(row.id)),
@@ -112,10 +108,8 @@ export function makeConsoleReads(deps: ConsoleReadsDeps): ConsoleReads {
 			allowlistSchema.parse(row.allowlist).map(({ matrixUserId }) => matrixUserId.toLowerCase())
 		)
 	});
-	const summarizeWithTenants = async (row: BridgeRow): Promise<BridgeWithTenants> => ({
-		...(await summarizeBridge(deps.bridges.processes, row)),
-		tenants: describeTenants(row)
-	});
+	const summarizeWithTenants = (row: BridgeRow): Promise<BridgeWithTenants> =>
+		summarizeBridgeWithTenants(deps.bridges.processes, row);
 	// The organizations the control plane deploys joined with the platform's bridges that are not
 	// deleted, each bridge told as `tell` says from what `summarize` reads of its row, or null while
 	// the control plane does not answer.

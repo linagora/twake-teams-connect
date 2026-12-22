@@ -85,6 +85,14 @@ export interface CreationRequest extends Omit<BridgeRequest, 'tenants'> {
 	readonly tenants?: unknown;
 }
 
+// What a caller that answers before a change ends hears of it while it goes on.
+export interface ChangeListener {
+	// The change is saved, and its steps still to run in the bridge's turn, which for a bridge that
+	// gets its home tenant take the control plane's update and the bridge's start: the caller may
+	// answer now.
+	readonly onSaved?: (saved: BridgeRow) => void;
+}
+
 // Creates the bridge of an organization: records it with secrets of its own, creates its database
 // and role, registers it on the organization's Synapse, then starts it and waits until it is
 // ready. Each step can run again, so that a creation run again for a bridge still `creating`
@@ -93,10 +101,13 @@ export interface CreationRequest extends Omit<BridgeRequest, 'tenants'> {
 // bridge asked meanwhile, whose request the bridge takes only once the steps before it ended, if
 // it is still `creating`: the request saved is always the one its steps ran with. A request
 // without tenants creates the bridge's database alone: the bridge waits for its home tenant,
-// registered nowhere and without a process.
+// registered nowhere and without a process. A caller that answers before the creation ends hears
+// when a request with a home tenant is saved, since only its registrations and its start take
+// minutes: the database of a bridge that waits is made in seconds.
 export async function createBridge(
 	deps: BridgeRunnerDeps,
-	creation: CreationRequest
+	creation: CreationRequest,
+	listener: ChangeListener = {}
 ): Promise<CreationResult> {
 	const request = { ...creation, tenants: creation.tenants ?? makeWaitingTenants() };
 	const ensured = await ensureOrganizationBridge(deps, request);
@@ -106,6 +117,7 @@ export async function createBridge(
 		// Only an earlier request with a home tenant may have registered the bridge.
 		const mayBeRegistered = hasHomeTenant(found.tenants);
 		const bridge = (await saveBridgeRequest(deps.database, found.id, request)) ?? found;
+		if (hasHomeTenant(bridge.tenants)) listener.onSaved?.(bridge);
 		return runCreationSteps(deps, bridge, mayBeRegistered);
 	});
 }

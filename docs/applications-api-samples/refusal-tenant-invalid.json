@@ -1,0 +1,16 @@
+{
+  "status": 400,
+  "body": {
+    "error": "invalid",
+    "issues": [
+      {
+        "field": "name",
+        "problem": "empty"
+      },
+      {
+        "field": "emailDomains",
+        "problem": "not a domain"
+      }
+    ]
+  }
+}

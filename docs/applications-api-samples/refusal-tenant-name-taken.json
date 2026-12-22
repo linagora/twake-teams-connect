@@ -1,0 +1,12 @@
+{
+  "status": 400,
+  "body": {
+    "error": "invalid",
+    "issues": [
+      {
+        "field": "name",
+        "problem": "taken"
+      }
+    ]
+  }
+}

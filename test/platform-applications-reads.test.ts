@@ -22,8 +22,8 @@ import {
 import { failConnection, saveLink, setBridgeState } from './harness/postgres.js';
 import {
 	expectSample,
-	listComparedSamples,
-	listSamples,
+	listComparedSamplesOf,
+	listSamplesOf,
 	type AnswerMasks
 } from './harness/samples.js';
 
@@ -371,18 +371,19 @@ describe('what Twake Pro and the Twake dashboard read of the platform', () => {
 			await expectSample('refusal-unauthorized', answer);
 		});
 
-		it('reads no more than the organizations, and changes nothing', async () => {
+		it('reads no more than the organizations, and has no change but the creation of a bridge', async () => {
 			for (const [method, path] of [
 				['GET', '/organizations/acme/tenants'],
 				['GET', '/organizations/acme/allowlist'],
 				['GET', '/organizations/acme/directory?q=acme'],
 				['POST', '/organizations'],
-				['POST', '/organizations/acme/bridge'],
 				['PUT', '/organizations/acme/allowlist'],
 				['DELETE', '/organizations/acme/bridge']
 			]) {
+				// A change names its person, wherever it goes: the routes that are not there answer then.
 				const answer = await callApplication(platform, `/dashboard${path}`, {
 					token: DASHBOARD_TOKEN,
+					actor: encodeURIComponent(OWNERS.acme),
 					method
 				});
 				await expectSample('refusal-not-found', answer);
@@ -502,7 +503,7 @@ describe('what Twake Pro and the Twake dashboard read of the platform', () => {
 			}
 		});
 
-		it('reads no list of organizations, and changes nothing', async () => {
+		it('reads no list of organizations, and creates and deletes no bridge', async () => {
 			for (const [method, path] of [
 				['GET', '/organizations'],
 				['POST', '/organizations'],
@@ -672,6 +673,6 @@ describe('what Twake Pro and the Twake dashboard read of the platform', () => {
 	});
 
 	it('is held to a sample by a test for each of the samples that the docs hold', async () => {
-		expect(listComparedSamples()).toEqual(await listSamples());
+		expect(listComparedSamplesOf('reads')).toEqual(await listSamplesOf('reads'));
 	});
 });

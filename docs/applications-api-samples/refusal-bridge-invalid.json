@@ -1,0 +1,12 @@
+{
+  "status": 400,
+  "body": {
+    "error": "invalid",
+    "issues": [
+      {
+        "path": "homeserverUrl",
+        "message": "Not an http(s) URL"
+      }
+    ]
+  }
+}
