@@ -82,9 +82,6 @@ $RenewalMarginDays = 30
 # Entra may not find yet an app it has just made, as Graph did not find accounts it had just made for
 # the partner tenant's script.
 $RetryDelaysInSeconds = @(5, 10, 15, 30)
-$CertificateName = "$DisplayName $Environment"
-$CertificateKey = "${OpenBaoKeyPrefix}BRIDGE_MICROSOFT_CLIENT_CERTIFICATE"
-$PrivateKeyKey = "${OpenBaoKeyPrefix}BRIDGE_MICROSOFT_CLIENT_PRIVATE_KEY"
 $OpenBaoSecret = "$OpenBaoMount/$OpenBaoPath in $OpenBaoNamespace"
 $Invariant = [System.Globalization.CultureInfo]::InvariantCulture
 
@@ -104,6 +101,19 @@ if ([string]::IsNullOrWhiteSpace($OpenBaoAddress)) {
 	throw "Give OpenBao's address with -OpenBaoAddress, or in BAO_ADDR."
 }
 
+# What a run makes of an app: how it finds the app and what it gives it. The functions below take the
+# definition of the app they work on. GivenAppId is the client id given on the command line, if any.
+# The OpenBao keys are the names of the secret's keys that hold the certificate and its private key.
+$LinagoraDefinition = [pscustomobject]@{
+	DisplayName           = $DisplayName
+	GivenAppId            = $AppId
+	Scopes                = $BridgeScopes
+	RedirectUris          = $WantedRedirectUris
+	CertificateName       = "$DisplayName $Environment"
+	OpenBaoCertificateKey = "${OpenBaoKeyPrefix}BRIDGE_MICROSOFT_CLIENT_CERTIFICATE"
+	OpenBaoPrivateKeyKey  = "${OpenBaoKeyPrefix}BRIDGE_MICROSOFT_CLIENT_PRIVATE_KEY"
+}
+
 enum ChangeKind {
 	CreateApplication
 	MakeMultiTenant
@@ -112,13 +122,16 @@ enum ChangeKind {
 	AddCertificate
 }
 
+# A change to one app: its plan holds the app as it is, which each change updates for the next.
 class Change {
 	[ChangeKind] $Kind
 	[string] $Line
+	[object] $Plan
 
-	Change([ChangeKind]$Kind, [string]$Line) {
+	Change([ChangeKind]$Kind, [string]$Line, [object]$Plan) {
 		$this.Kind = $Kind
 		$this.Line = $Line
+		$this.Plan = $Plan
 	}
 }
 
@@ -175,22 +188,22 @@ function Assert-OpenBaoAccess {
 	}
 }
 
-function Find-App($Id) {
-	if ($Id) {
-		return Invoke-Az @('ad', 'app', 'show', '--id', $Id.ToString())
+function Find-App($Definition) {
+	if ($Definition.GivenAppId) {
+		return Invoke-Az @('ad', 'app', 'show', '--id', $Definition.GivenAppId.ToString())
 	}
-	$found = @(Invoke-Az @('ad', 'app', 'list', '--display-name', $DisplayName) |
-			Where-Object { (Get-Field $_ 'displayName') -eq $DisplayName })
+	$found = @(Invoke-Az @('ad', 'app', 'list', '--display-name', $Definition.DisplayName) |
+			Where-Object { (Get-Field $_ 'displayName') -eq $Definition.DisplayName })
 	if ($found.Count -gt 1) {
-		throw "The tenant has $($found.Count) apps named ${DisplayName}: give the platform's with -AppId."
+		throw "The tenant has $($found.Count) apps named $($Definition.DisplayName): give the platform's with -AppId."
 	}
 	return $found | Select-Object -First 1
 }
 
-# The app's requiredResourceAccess, with Microsoft Graph's entry made of the bridge's permissions alone,
+# The app's requiredResourceAccess, with Microsoft Graph's entry made of the app's permissions alone,
 # as Graph's ids name them, and the other resources' entries as they are.
-function Get-RequiredAccess($App, $GraphScopes) {
-	$scopeIds = foreach ($scope in $BridgeScopes) {
+function Get-RequiredAccess($App, $GraphScopes, $Definition) {
+	$scopeIds = foreach ($scope in $Definition.Scopes) {
 		$found = $GraphScopes | Where-Object { (Get-Field $_ 'value') -eq $scope }
 		if ($null -eq $found) { throw "Microsoft Graph declares no delegated permission $scope." }
 		$found.id
@@ -217,9 +230,9 @@ function Get-DeclaredScopeList($App, $GraphScopes) {
 
 # The certificate and private key OpenBao holds for the environment, once they make a pair: the key
 # goes no further than this check.
-function Read-StoredCertificate {
-	$certificatePem = Invoke-Bao @('kv', 'get') @("-mount=$OpenBaoMount", "-field=$CertificateKey", $OpenBaoPath) -Quiet
-	$privateKeyPem = Invoke-Bao @('kv', 'get') @("-mount=$OpenBaoMount", "-field=$PrivateKeyKey", $OpenBaoPath) -Quiet
+function Read-StoredCertificate($Definition) {
+	$certificatePem = Invoke-Bao @('kv', 'get') @("-mount=$OpenBaoMount", "-field=$($Definition.OpenBaoCertificateKey)", $OpenBaoPath) -Quiet
+	$privateKeyPem = Invoke-Bao @('kv', 'get') @("-mount=$OpenBaoMount", "-field=$($Definition.OpenBaoPrivateKeyKey)", $OpenBaoPath) -Quiet
 	if ([string]::IsNullOrWhiteSpace($certificatePem) -or [string]::IsNullOrWhiteSpace($privateKeyPem)) { return $null }
 	try {
 		$pair = [System.Security.Cryptography.X509Certificates.X509Certificate2]::CreateFromPem($certificatePem, $privateKeyPem)
@@ -245,10 +258,10 @@ function ConvertTo-Thumbprint([string]$Identifier) {
 	}
 }
 
-function Test-CertificateInPlace($ListedCertificates, $Stored) {
+function Test-CertificateInPlace($ListedCertificates, $Stored, $Definition) {
 	if ($null -eq $Stored -or $Stored.NotAfter -le [DateTimeOffset]::UtcNow.AddDays($RenewalMarginDays)) { return $false }
 	$listed = @($ListedCertificates | Where-Object {
-			(Get-Field $_ 'displayName') -eq $CertificateName -and
+			(Get-Field $_ 'displayName') -eq $Definition.CertificateName -and
 			(ConvertTo-Thumbprint (Get-Field $_ 'customKeyIdentifier')) -eq $Stored.Thumbprint
 		})
 	return $listed.Count -gt 0
@@ -256,11 +269,11 @@ function Test-CertificateInPlace($ListedCertificates, $Stored) {
 
 # A key pair and its self-signed certificate, made in memory. The certificate starts five minutes
 # back, so that a clock a little ahead of Entra's does not give it a start to come.
-function Build-Certificate {
+function Build-Certificate([string]$Name) {
 	$rsa = [System.Security.Cryptography.RSA]::Create(2048)
 	try {
 		$request = [System.Security.Cryptography.X509Certificates.CertificateRequest]::new(
-			"CN=$CertificateName", $rsa,
+			"CN=$Name", $rsa,
 			[System.Security.Cryptography.HashAlgorithmName]::SHA256,
 			[System.Security.Cryptography.RSASignaturePadding]::Pkcs1)
 		$notBefore = [DateTimeOffset]::UtcNow.AddMinutes(-5)
@@ -296,9 +309,9 @@ function Invoke-WithRetry([scriptblock]$Action) {
 # that Entra never lists a certificate whose key OpenBao lacks. The key reaches OpenBao's command line
 # through its standard input, which no list of processes shows, and patch keeps the secret's other
 # keys.
-function Add-EnvironmentCertificate([string]$ClientId) {
-	$built = Build-Certificate
-	$written = Invoke-Bao @('kv', 'patch') @("-mount=$OpenBaoMount", $OpenBaoPath, "$PrivateKeyKey=-", "$CertificateKey=$($built.CertificatePem)") $built.PrivateKeyPem
+function Add-EnvironmentCertificate([string]$ClientId, $Definition) {
+	$built = Build-Certificate $Definition.CertificateName
+	$written = Invoke-Bao @('kv', 'patch') @("-mount=$OpenBaoMount", $OpenBaoPath, "$($Definition.OpenBaoPrivateKeyKey)=-", "$($Definition.OpenBaoCertificateKey)=$($built.CertificatePem)") $built.PrivateKeyPem
 	if ($null -eq $written) { throw "OpenBao refused to write the certificate to $OpenBaoSecret, as it says above." }
 	$directory = New-Item -ItemType Directory -Path (Join-Path ([System.IO.Path]::GetTempPath()) "linagora-app-$([guid]::NewGuid())")
 	try {
@@ -308,7 +321,7 @@ function Add-EnvironmentCertificate([string]$ClientId) {
 		# certificate says.
 		$reset = @(
 			'ad', 'app', 'credential', 'reset', '--id', $ClientId, '--cert', "@$file", '--append',
-			'--display-name', $CertificateName, '--end-date', $built.NotAfter.ToString('yyyy-MM-ddTHH:mm:ssK', $Invariant)
+			'--display-name', $Definition.CertificateName, '--end-date', $built.NotAfter.ToString('yyyy-MM-ddTHH:mm:ssK', $Invariant)
 		)
 		Invoke-WithRetry { Invoke-Az $reset | Out-Null }
 	} finally {
@@ -317,30 +330,74 @@ function Add-EnvironmentCertificate([string]$ClientId) {
 	return [pscustomobject]@{ Thumbprint = $built.Thumbprint; NotAfter = $built.NotAfter }
 }
 
-# Makes a change, and gives the app as it is then.
-function Invoke-Change([Change]$Change, $App, [string]$AccessFile, [string[]]$RedirectUris) {
+# Makes a change to its app, and keeps the app as it is then in the plan, for the changes after it.
+function Invoke-Change([Change]$Change) {
+	$plan = $Change.Plan
+	$definition = $plan.Definition
 	switch ($Change.Kind) {
 		CreateApplication {
-			return Invoke-Az (@(
-					'ad', 'app', 'create', '--display-name', $DisplayName, '--sign-in-audience', $MultiTenant,
-					'--web-redirect-uris') + $WantedRedirectUris + @('--required-resource-accesses', "@$AccessFile"))
+			$plan.App = Invoke-Az (@(
+					'ad', 'app', 'create', '--display-name', $definition.DisplayName, '--sign-in-audience', $MultiTenant,
+					'--web-redirect-uris') + $definition.RedirectUris + @('--required-resource-accesses', "@$($plan.AccessFile)"))
 		}
 		MakeMultiTenant {
-			Invoke-Az @('ad', 'app', 'update', '--id', $App.appId, '--sign-in-audience', $MultiTenant) | Out-Null
+			Invoke-Az @('ad', 'app', 'update', '--id', $plan.App.appId, '--sign-in-audience', $MultiTenant) | Out-Null
 		}
 		AddRedirectUri {
-			$missing = @($WantedRedirectUris | Where-Object { $RedirectUris -notcontains $_ })
-			Invoke-Az (@('ad', 'app', 'update', '--id', $App.appId, '--web-redirect-uris') + $RedirectUris + $missing) | Out-Null
+			$missing = @($definition.RedirectUris | Where-Object { $plan.RedirectUris -notcontains $_ })
+			Invoke-Az (@('ad', 'app', 'update', '--id', $plan.App.appId, '--web-redirect-uris') + $plan.RedirectUris + $missing) | Out-Null
 		}
 		DeclarePermissions {
-			Invoke-Az @('ad', 'app', 'update', '--id', $App.appId, '--required-resource-accesses', "@$AccessFile") | Out-Null
+			Invoke-Az @('ad', 'app', 'update', '--id', $plan.App.appId, '--required-resource-accesses', "@$($plan.AccessFile)") | Out-Null
 		}
 		AddCertificate {
-			$added = Add-EnvironmentCertificate $App.appId
-			Write-Line "Certificate ${CertificateName}: thumbprint $($added.Thumbprint), valid until $($added.NotAfter.ToString('yyyy-MM-dd', $Invariant))."
+			$added = Add-EnvironmentCertificate $plan.App.appId $definition
+			Write-Line "Certificate $($definition.CertificateName): thumbprint $($added.Thumbprint), valid until $($added.NotAfter.ToString('yyyy-MM-dd', $Invariant))."
 		}
 	}
-	return $App
+}
+
+function Format-RedirectUris([string[]]$Uris) {
+	return "redirect URI$(if ($Uris.Count -gt 1) { 's' }) $($Uris -join ', ')"
+}
+
+# What a run does to one app: the app as it is, found or not, and the changes that give it what its
+# definition says. The changes read nothing more of the tenant: everything they need is here.
+function Get-AppPlan($Definition, $App, $GraphScopes) {
+	$plan = [pscustomobject]@{
+		Definition     = $Definition
+		App            = $App
+		RedirectUris   = Get-List (Get-Field $App 'web') 'redirectUris'
+		RequiredAccess = Get-RequiredAccess $App $GraphScopes $Definition
+		AccessFile     = $null
+		Changes        = [System.Collections.Generic.List[Change]]::new()
+	}
+	$listedCertificates = @(if ($null -ne $App) { Invoke-Az @('ad', 'app', 'credential', 'list', '--id', $App.appId, '--cert') })
+	$stored = Read-StoredCertificate $Definition
+
+	if ($null -eq $App) {
+		$plan.Changes.Add([Change]::new('CreateApplication',
+				"Create the multi-tenant app $($Definition.DisplayName), with the six delegated permissions of the bridge's sign-in and the $(Format-RedirectUris $Definition.RedirectUris)", $plan))
+	} else {
+		if ((Get-Field $App 'signInAudience') -ne $MultiTenant) {
+			$plan.Changes.Add([Change]::new('MakeMultiTenant', 'Make the app multi-tenant', $plan))
+		}
+		$missingRedirectUris = @($Definition.RedirectUris | Where-Object { $plan.RedirectUris -notcontains $_ })
+		if ($missingRedirectUris.Count -gt 0) {
+			$plan.Changes.Add([Change]::new('AddRedirectUri', "Add the $(Format-RedirectUris $missingRedirectUris)", $plan))
+		}
+		$declared = @(Get-DeclaredScopeList $App $GraphScopes)
+		if (($declared -join ' ') -ne (($Definition.Scopes | Sort-Object) -join ' ')) {
+			$current = if ($declared.Count -gt 0) { $declared -join ', ' } else { 'none' }
+			$plan.Changes.Add([Change]::new('DeclarePermissions',
+					"Declare the six delegated permissions of the bridge's sign-in, $($Definition.Scopes -join ' '), in place of: $current", $plan))
+		}
+	}
+	if (-not (Test-CertificateInPlace $listedCertificates $stored $Definition)) {
+		$plan.Changes.Add([Change]::new('AddCertificate',
+				"Add the certificate $($Definition.CertificateName), valid one year, whose private key goes to OpenBao, $OpenBaoSecret", $plan))
+	}
+	return $plan
 }
 
 $account = Invoke-Az @('account', 'show')
@@ -349,40 +406,10 @@ if ((Get-Field $account 'tenantId') -ne $TenantId.ToString()) {
 }
 Assert-OpenBaoAccess
 
-$app = Find-App $AppId
+$linagoraApp = Find-App $LinagoraDefinition
 $graphScopes = Get-List (Invoke-Az @('ad', 'sp', 'show', '--id', $GraphAppId)) 'oauth2PermissionScopes'
-$required = Get-RequiredAccess $app $graphScopes
-$redirectUris = Get-List (Get-Field $app 'web') 'redirectUris'
-$listedCertificates = @(if ($null -ne $app) { Invoke-Az @('ad', 'app', 'credential', 'list', '--id', $app.appId, '--cert') })
-$stored = Read-StoredCertificate
-
-$changes = [System.Collections.Generic.List[Change]]::new()
-function Format-RedirectUris([string[]]$Uris) {
-	return "redirect URI$(if ($Uris.Count -gt 1) { 's' }) $($Uris -join ', ')"
-}
-
-if ($null -eq $app) {
-	$changes.Add([Change]::new('CreateApplication',
-			"Create the multi-tenant app $DisplayName, with the six delegated permissions of the bridge's sign-in and the $(Format-RedirectUris $WantedRedirectUris)"))
-} else {
-	if ((Get-Field $app 'signInAudience') -ne $MultiTenant) {
-		$changes.Add([Change]::new('MakeMultiTenant', 'Make the app multi-tenant'))
-	}
-	$missingRedirectUris = @($WantedRedirectUris | Where-Object { $redirectUris -notcontains $_ })
-	if ($missingRedirectUris.Count -gt 0) {
-		$changes.Add([Change]::new('AddRedirectUri', "Add the $(Format-RedirectUris $missingRedirectUris)"))
-	}
-	$declared = @(Get-DeclaredScopeList $app $graphScopes)
-	if (($declared -join ' ') -ne (($BridgeScopes | Sort-Object) -join ' ')) {
-		$current = if ($declared.Count -gt 0) { $declared -join ', ' } else { 'none' }
-		$changes.Add([Change]::new('DeclarePermissions',
-				"Declare the six delegated permissions of the bridge's sign-in, $($BridgeScopes -join ' '), in place of: $current"))
-	}
-}
-if (-not (Test-CertificateInPlace $listedCertificates $stored)) {
-	$changes.Add([Change]::new('AddCertificate',
-			"Add the certificate $CertificateName, valid one year, whose private key goes to OpenBao, $OpenBaoSecret"))
-}
+$plan = Get-AppPlan $LinagoraDefinition $linagoraApp $graphScopes
+$changes = $plan.Changes
 
 if ($changes.Count -eq 0) {
 	Write-Line 'Nothing to change.'
@@ -390,12 +417,12 @@ if ($changes.Count -eq 0) {
 	Write-Line "Changes in the tenant ${TenantId}:"
 	$changes | ForEach-Object { Write-Line $_.Line }
 	if ($PSCmdlet.ShouldProcess("$DisplayName in $TenantId", "Make the $($changes.Count) changes listed")) {
-		$accessFile = Join-Path ([System.IO.Path]::GetTempPath()) "linagora-app-access-$([guid]::NewGuid()).json"
-		Set-Content -Path $accessFile -Value (ConvertTo-Json -InputObject @($required) -Depth 5)
+		$plan.AccessFile = Join-Path ([System.IO.Path]::GetTempPath()) "linagora-app-access-$([guid]::NewGuid()).json"
+		Set-Content -Path $plan.AccessFile -Value (ConvertTo-Json -InputObject @($plan.RequiredAccess) -Depth 5)
 		try {
 			foreach ($change in $changes) {
 				try {
-					$app = Invoke-Change $change $app $accessFile $redirectUris
+					Invoke-Change $change
 				} catch {
 					$what = $change.Line.Substring(0, 1).ToLower() + $change.Line.Substring(1)
 					throw [System.Management.Automation.ErrorRecord]::new(
@@ -406,7 +433,7 @@ if ($changes.Count -eq 0) {
 				}
 			}
 		} finally {
-			Remove-Item -Force $accessFile
+			Remove-Item -Force $plan.AccessFile
 		}
 		Write-Line 'Done.'
 	} elseif ($WhatIfPreference) {
@@ -416,6 +443,6 @@ if ($changes.Count -eq 0) {
 	}
 }
 
-if ($null -ne $app) {
-	Write-Line "The app's client id: $(Get-Field $app 'appId'), for bridgeMicrosoftClientId in the platform's values."
+if ($null -ne $plan.App) {
+	Write-Line "The app's client id: $(Get-Field $plan.App 'appId'), for bridgeMicrosoftClientId in the platform's values."
 }
