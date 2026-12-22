@@ -2,8 +2,9 @@ import { Appservice, LogService, MatrixClient } from '@vector-im/matrix-bot-sdk'
 import { z } from 'zod';
 
 import type { Config } from '../config.js';
+import { CATALOGUES } from '../i18n/catalogue.js';
+import type { Language } from '../i18n/languages.js';
 import { summarizeError, type LogIds } from '../infra/errors.js';
-import { PORTAL_ROOM_TOPIC } from '../notices.js';
 import {
 	DOUBLE_PUPPET_MARK,
 	roomEventSchema,
@@ -577,7 +578,7 @@ export function makeHomeserverGateway(config: Config): HomeserverGateway {
 					method: 'POST',
 					path: '/_matrix/client/v3/createRoom',
 					body: {
-						...makePortalRoomBody(teamsChatId, appservice.botUserId),
+						...makePortalRoomBody(teamsChatId, appservice.botUserId, config.bridgeLanguage),
 						is_direct: true,
 						invite: [inviteeUserId],
 						name
@@ -593,7 +594,7 @@ export function makeHomeserverGateway(config: Config): HomeserverGateway {
 					method: 'POST',
 					path: '/_matrix/client/v3/createRoom',
 					body: {
-						...makePortalRoomBody(teamsChatId, appservice.botUserId),
+						...makePortalRoomBody(teamsChatId, appservice.botUserId, config.bridgeLanguage),
 						invite: [...inviteeUserIds],
 						name
 					},
@@ -894,11 +895,15 @@ export function makeHomeserverGateway(config: Config): HomeserverGateway {
 
 // Every portal room is the bridge's own (#12, ADR 0003), unencrypted since its creation sends no
 // encryption event.
-function makePortalRoomBody(teamsChatId: string, botUserId: string): Record<string, unknown> {
+function makePortalRoomBody(
+	teamsChatId: string,
+	botUserId: string,
+	language: Language
+): Record<string, unknown> {
 	return {
 		preset: 'private_chat',
-		// With the bridge information, what the room says of itself.
-		topic: PORTAL_ROOM_TOPIC,
+		// With the bridge information, what the room says of itself, in the bridge's language.
+		topic: CATALOGUES[language].bot.portalRoomTopic,
 		// Its creator, the ghost of a 1:1 or the bridge bot of a group, alone invites: with the preset's
 		// own power levels, any member could (black-box suite, 2026-12-12). The homeserver's default
 		// power levels already keep for the creator alone the power to encrypt the room and to change

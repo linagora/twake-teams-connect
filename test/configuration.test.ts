@@ -24,6 +24,7 @@ describe('the configuration', () => {
 			BOT_LOCALPART: `Teams ${canary}`,
 			TEAMS_ADAPTER: canary,
 			FILE_URLS_ENABLED: canary,
+			BRIDGE_LANGUAGE: canary,
 			BEING_REMOVED: canary
 		});
 
@@ -39,6 +40,7 @@ describe('the configuration', () => {
 			'APPSERVICE_URL',
 			'BEING_REMOVED',
 			'BOT_LOCALPART',
+			'BRIDGE_LANGUAGE',
 			'DATABASE_URL',
 			'DOUBLE_PUPPET_AS_TOKEN',
 			'FILE_URLS_ENABLED',

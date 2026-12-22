@@ -287,7 +287,8 @@ The pages that a person reads in a browser come in the seven languages of Twake'
 - The two pages of a file URL, for a URL that serves nothing and for a homeserver that fails: the bridge, in the seven, one language on each page.
 - The platform's answers for a callback of no bridge and for a bridge that does not run: the platform, in the seven. A bridge's page that the platform forwards keeps the language the bridge chose, since the platform forwards the reader's `Accept-Language`.
 - The CSV files of the statements that Twake Pro and the Twake dashboard hand over (#333): the platform, in the seven, the language asked by the call and French by default, since no browser reads them.
-- Not in the seven: the bridge bot's messages in Twake Chat, in French until #352, and the console, in French and English.
+- The bridge bot's help, its answer to an unknown command and the topic of each portal room (#352): the bridge, in the seven, in the language its admin chose with the `BRIDGE_LANGUAGE` setting, French by default; the commands keep their English names. Its other messages in Twake Chat stay in French until the next changes of #352.
+- Not in the seven: the console, in French and English.
 
 Each page names its language for the browser and for a screen reader, in its document and in `Content-Language`, and sends `Vary: Accept-Language`, so that no cache gives a page to a reader of another language.
 

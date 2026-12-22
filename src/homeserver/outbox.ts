@@ -1,5 +1,6 @@
 import { eq, lte, sql } from 'drizzle-orm';
 
+import type { Language } from '../i18n/languages.js';
 import type { DatabaseHandle, DatabaseTransaction } from '../infra/db.js';
 import type { Logger } from '../infra/logger.js';
 import type { Metrics } from '../infra/metrics.js';
@@ -56,6 +57,9 @@ export interface OutboxRelayDeps {
 	readonly gateway: HomeserverGateway;
 	readonly logger: Logger;
 	readonly metrics: Metrics;
+	// A row holds the notice and not its text, which the relay renders when it sends: a notice that
+	// waits across a restart that changes the language goes out in the new one.
+	readonly bridgeLanguage: Language;
 	readonly stuckAfterMs: number;
 	// How long after its queuing a call that fails for now is still tried again.
 	readonly retryMs: number;
@@ -122,7 +126,7 @@ async function fetchDueRoomHeads(database: DatabaseHandle): Promise<OutboxRow[]>
 async function perform(deps: OutboxRelayDeps, row: OutboxRow): Promise<void> {
 	const { logger, metrics } = deps;
 	const ids = { outboxId: row.id, roomId: row.roomId, kind: row.kind };
-	const result = await call(deps.gateway, row);
+	const result = await call(deps, row);
 	if (result === null) {
 		await finish(deps.database, row.id, 'failed');
 		logger.error(ids, 'homeserver outbox entry unreadable');
@@ -158,7 +162,7 @@ async function perform(deps: OutboxRelayDeps, row: OutboxRow): Promise<void> {
 }
 
 async function call(
-	gateway: HomeserverGateway,
+	{ gateway, bridgeLanguage }: Pick<OutboxRelayDeps, 'gateway' | 'bridgeLanguage'>,
 	row: OutboxRow
 ): Promise<HomeserverCallResult | null> {
 	switch (row.kind) {
@@ -171,7 +175,7 @@ async function call(
 			if (notice === null) return null;
 			return gateway.sendNotice(
 				row.roomId,
-				renderNotice(notice),
+				renderNotice(notice, bridgeLanguage),
 				row.matrixTransactionId,
 				row.inReplyTo,
 				null
@@ -184,7 +188,7 @@ async function call(
 			if (!revoked.ok) return revoked;
 			return gateway.sendNotice(
 				row.roomId,
-				renderNotice({ kind: 'inviteRevoked' }),
+				renderNotice({ kind: 'inviteRevoked' }, bridgeLanguage),
 				row.matrixTransactionId,
 				null,
 				null

@@ -1,6 +1,7 @@
 import { createPrivateKey, X509Certificate, type KeyObject } from 'node:crypto';
 import { z } from 'zod';
 
+import { DEFAULT_LANGUAGE, LANGUAGES, type Language } from './i18n/languages.js';
 import type { ClientCertificate } from './product/client-assertion.js';
 
 export const LOG_LEVELS = ['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'] as const;
@@ -265,6 +266,10 @@ const bridgeSchema = z
 		// On by default (ADR 0008); off for an organization that refuses addresses that open for
 		// whoever has them.
 		FILE_URLS_ENABLED: setting(z.stringbool().default(true)),
+		// The bridge's language: French unless its admin chooses another of the seven (#352). It is not
+		// named LANGUAGE, which gettext reads from a shell's environment (`en_US:en`): a bridge started
+		// from such a shell would refuse to start.
+		BRIDGE_LANGUAGE: setting(z.enum(LANGUAGES).default(DEFAULT_LANGUAGE)),
 		SIMULATOR_PUBLIC_URL: setting(httpUrl.default('http://localhost:8090')),
 		SIMULATOR_STATE_FILE: setting(z.string().optional()),
 		// Microsoft keeps a Teams chatMessage subscription between 45 minutes and three days
@@ -508,6 +513,8 @@ export interface Config extends RegistrationSettings, Omit<ServiceSettings, 'mic
 	readonly signInStatePrefix: string;
 	readonly fileUrlLifetimeMs: number;
 	readonly fileUrlsEnabled: boolean;
+	// What the bridge bot and the topic of each portal room are written in.
+	readonly bridgeLanguage: Language;
 	readonly simulator: SimulatorSettings;
 	readonly subscriptions: SubscriptionSettings;
 	readonly retries: RetrySettings;
@@ -565,6 +572,7 @@ export function loadConfig(env: NodeJS.ProcessEnv): SettingsResult<Config> {
 			signInStatePrefix: values.SIGN_IN_STATE_PREFIX ?? '',
 			fileUrlLifetimeMs: values.FILE_URL_LIFETIME_SECONDS * 1_000,
 			fileUrlsEnabled: values.FILE_URLS_ENABLED,
+			bridgeLanguage: values.BRIDGE_LANGUAGE,
 			simulator: {
 				port: values.SIMULATOR_PORT,
 				publicUrl: values.SIMULATOR_PUBLIC_URL,

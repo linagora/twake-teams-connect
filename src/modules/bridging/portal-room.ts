@@ -10,6 +10,7 @@ import {
 	type RoomMembership
 } from '../../homeserver/gateway.js';
 import { enqueueHomeserverAction } from '../../homeserver/outbox.js';
+import type { Language } from '../../i18n/languages.js';
 import type { Database, DatabaseHandle, DatabaseTransaction } from '../../infra/db.js';
 import type { LogIds } from '../../infra/errors.js';
 import { renderNotice } from '../../notices.js';
@@ -27,6 +28,8 @@ export interface PortalRoomDeps extends GuestAccountRoomDeps {
 	readonly ghosts: GhostDirectory;
 	readonly botRooms: BridgeBotRooms;
 	readonly internalUserRooms: InternalUserRooms;
+	// What the bridge bot writes to a whole room in.
+	readonly bridgeLanguage: Language;
 }
 
 // The link of the internal user a 1:1's portal room is for: their Matrix account, and the kind and
@@ -313,7 +316,7 @@ async function ensureOpeningNotice(
 	const sent = botJoined.ok
 		? await deps.gateway.sendNotice(
 				roomId,
-				renderNotice({ kind: 'openingNotice' }),
+				renderNotice({ kind: 'openingNotice' }, deps.bridgeLanguage),
 				`portal-room.${computeDigest(teamsChatId)}.opening-notice`,
 				null,
 				opening.sentAt === null ? null : new Date(opening.sentAt.getTime() - 1)
