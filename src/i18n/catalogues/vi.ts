@@ -221,6 +221,10 @@ export const VIETNAMESE: Catalogue = {
 		unavailable: {
 			title: 'Tệp hiện không khả dụng',
 			message: 'Tệp này tạm thời không khả dụng. Vui lòng thử lại sau vài phút.'
+		},
+		servedFile: (size, expiresAt, formats) => {
+			const until = `có sẵn đến ngày ${formats.day(expiresAt)}`;
+			return size === null ? until : `${formats.size(size)}, ${until}`;
 		}
 	},
 	platform: {

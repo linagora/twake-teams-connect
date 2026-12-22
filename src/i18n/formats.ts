@@ -20,6 +20,9 @@ export interface PluralForms {
 export interface Formats {
 	// A day and an hour in UTC, since the reader may be anywhere: 28 décembre 2026 à 19:24 UTC.
 	readonly date: (date: Date) => string;
+	// A day with no year, in Paris time, that of the platform's team, since a text that gives one
+	// cannot know where its reader is: 19 décembre, and 1er janvier.
+	readonly day: (date: Date) => string;
 	// A size of a file in the largest unit it reaches once rounded: 999,96 ko reads 1 Mo.
 	readonly size: (bytes: number) => string;
 	// Items joined as the language joins a list: A, B et C.
@@ -31,17 +34,32 @@ export interface Formats {
 	readonly plural: (count: number, forms: PluralForms) => string;
 }
 
+// The first of a month, in the languages that write it otherwise than as a number of the month.
+const FIRST_OF_MONTH: Readonly<Partial<Record<Language, string>>> = { fr: '1er' };
+
 function makeFormats(language: Language): Formats {
 	const dates = new Intl.DateTimeFormat(language, {
 		dateStyle: 'long',
 		timeStyle: 'short',
 		timeZone: 'UTC'
 	});
+	const days = new Intl.DateTimeFormat(language, {
+		day: 'numeric',
+		month: 'long',
+		timeZone: 'Europe/Paris'
+	});
 	const lists = new Intl.ListFormat(language, { type: 'conjunction' });
 	const counts = new Intl.NumberFormat(language);
 	const rules = new Intl.PluralRules(language);
 	return {
 		date: (date) => `${dates.format(date)} UTC`,
+		day: (date) =>
+			days
+				.formatToParts(date)
+				.map(({ type, value }) =>
+					type === 'day' && value === '1' ? (FIRST_OF_MONTH[language] ?? value) : value
+				)
+				.join(''),
 		size: (bytes) => {
 			let value = bytes;
 			let unitIndex = 0;

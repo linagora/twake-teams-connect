@@ -221,6 +221,10 @@ export const FRENCH: Catalogue = {
 		unavailable: {
 			title: 'Fichier momentanément indisponible',
 			message: 'Ce fichier est momentanément indisponible. Réessayez dans quelques minutes.'
+		},
+		servedFile: (size, expiresAt, formats) => {
+			const until = `disponible jusqu’au ${formats.day(expiresAt)}`;
+			return size === null ? until : `${formats.size(size)}, ${until}`;
 		}
 	},
 	platform: {

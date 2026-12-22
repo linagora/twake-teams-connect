@@ -1,5 +1,8 @@
 import { eq } from 'drizzle-orm';
 
+import { CATALOGUES } from '../../i18n/catalogue.js';
+import { FORMATS } from '../../i18n/formats.js';
+import type { Language } from '../../i18n/languages.js';
 import { hashToken, makeRandomToken } from '../../infra/crypto.js';
 import type { DatabaseHandle } from '../../infra/db.js';
 import { makeUrlUnder } from '../../infra/url.js';
@@ -22,15 +25,6 @@ export interface SavedFileUrl {
 	readonly url: string;
 	readonly expiresAt: Date;
 }
-
-// The units of a file's size, a thousand times larger each, as the bridge's notices count them.
-const SIZE_UNITS = ['byte', 'kilobyte', 'megabyte', 'gigabyte'] as const;
-
-const PARIS_DAY = new Intl.DateTimeFormat('fr-FR', {
-	day: 'numeric',
-	month: 'long',
-	timeZone: 'Europe/Paris'
-});
 
 // Saves the event's file URL with a new secret, which replaces any an earlier attempt of its send
 // saved: that attempt reached no one, since a send goes again only when Teams made no message of it.
@@ -62,30 +56,11 @@ export async function deleteFileUrl(database: DatabaseHandle, id: string): Promi
 }
 
 // What the Teams message says of a file after its name: its size, when the event gives one, and
-// the day its URL expires, in Paris time.
-export function describeServedFile(size: number | null, expiresAt: Date): string {
-	const until = `disponible jusqu’au ${formatDay(expiresAt)}`;
-	return size === null ? until : `${formatSize(size)}, ${until}`;
-}
-
-// A size in the largest unit it reaches once rounded, so that 999,96 ko reads 1 Mo.
-function formatSize(bytes: number): string {
-	let value = bytes;
-	let unit = 0;
-	while (unit < SIZE_UNITS.length - 1 && Math.round(value * 10) / 10 >= 1_000) {
-		value /= 1_000;
-		unit += 1;
-	}
-	return new Intl.NumberFormat('fr-FR', {
-		style: 'unit',
-		unit: SIZE_UNITS[unit],
-		maximumFractionDigits: 1
-	}).format(value);
-}
-
-// The first of a month reads 1er in French.
-function formatDay(at: Date): string {
-	return PARIS_DAY.formatToParts(at)
-		.map(({ type, value }) => (type === 'day' && value === '1' ? '1er' : value))
-		.join('');
+// the day its URL expires, in the language the Teams users of the chat read, which is the bridge's.
+export function describeServedFile(
+	size: number | null,
+	expiresAt: Date,
+	language: Language
+): string {
+	return CATALOGUES[language].fileUrl.servedFile(size, expiresAt, FORMATS[language]);
 }

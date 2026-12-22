@@ -222,6 +222,10 @@ export const SPANISH: Catalogue = {
 			title: 'Archivo no disponible por el momento',
 			message:
 				'Este archivo no está disponible por el momento. Inténtelo de nuevo dentro de unos minutos.'
+		},
+		servedFile: (size, expiresAt, formats) => {
+			const until = `disponible hasta el ${formats.day(expiresAt)}`;
+			return size === null ? until : `${formats.size(size)}, ${until}`;
 		}
 	},
 	platform: {

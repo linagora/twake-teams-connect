@@ -41,6 +41,18 @@ const COUNTS: Readonly<Record<Language, string>> = {
 	vi: '1.234.567'
 };
 
+// The 19th of December at noon UTC, and the evening of the 31st, which Paris already reads as the
+// first of January.
+const DAYS: Readonly<Record<Language, readonly [string, string]>> = {
+	de: ['19. Dezember', '1. Januar'],
+	en: ['December 19', 'January 1'],
+	es: ['19 de diciembre', '1 de enero'],
+	fr: ['19 décembre', '1er janvier'],
+	it: ['19 dicembre', '1 gennaio'],
+	ru: ['19 декабря', '1 января'],
+	vi: ['19 tháng 12', '1 tháng 1']
+};
+
 const FORMS = { one: 'one', few: 'few', many: 'many', other: 'other' };
 
 describe('the formats of a language', () => {
@@ -95,6 +107,17 @@ describe('the formats of a language', () => {
 	it('falls back to the other form when a text gives none for the category a count picks', () => {
 		expect(FORMATS.ru.plural(5, { one: 'file', other: 'files' })).toBe('files');
 		expect(FORMATS.ru.plural(21, { one: 'file', other: 'files' })).toBe('file');
+	});
+
+	it('writes a day in Paris time as the language writes it, with the 1er of French alone', () => {
+		const noon = new Date(Date.UTC(2026, 11, 19, 12));
+		const newYearsEve = new Date(Date.UTC(2026, 11, 31, 23, 30));
+		for (const language of LANGUAGES) {
+			expect(
+				[noon, newYearsEve].map((at) => read(FORMATS[language].day(at))),
+				language
+			).toEqual(DAYS[language]);
+		}
 	});
 
 	it('writes the day and the hour of a date in UTC, whatever the time zone of the machine', () => {

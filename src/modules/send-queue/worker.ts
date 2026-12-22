@@ -17,6 +17,7 @@ import {
 	type HomeserverGateway
 } from '../../homeserver/gateway.js';
 import { enqueueHomeserverAction, type HomeserverAction } from '../../homeserver/outbox.js';
+import type { Language } from '../../i18n/languages.js';
 import { withAdvisoryLock, type DatabaseHandle } from '../../infra/db.js';
 import { reportError, type LogIds } from '../../infra/errors.js';
 import { withLogContext } from '../../infra/logger.js';
@@ -82,6 +83,8 @@ export interface SendQueueWorkerDeps extends LinkAccessDeps {
 	readonly metrics: Metrics;
 	readonly stuckAfterMs: number;
 	readonly retries: RetrySettings;
+	// The language of what the Teams users of a chat read, as the line that follows a file's name.
+	readonly bridgeLanguage: Language;
 	// Null when the bridge admin turned file URLs off.
 	readonly fileUrls: FileUrlSettings | null;
 	// Wakes the outbox relay once a notice waits there.
@@ -715,7 +718,7 @@ async function fetchFileToSend(
 	const served: ServedFile = {
 		name: file.name,
 		url: saved.url,
-		details: describeServedFile(file.size, saved.expiresAt)
+		details: describeServedFile(file.size, saved.expiresAt, deps.bridgeLanguage)
 	};
 	const content: SentContent = { kind: 'file', file: served, caption: computeCaption(file) };
 	return { kind: 'ready', ...link, content, ids: { ...ids, fileUrlId: saved.id } };

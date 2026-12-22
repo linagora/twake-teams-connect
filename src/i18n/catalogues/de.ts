@@ -221,6 +221,10 @@ export const GERMAN: Catalogue = {
 			title: 'Datei vorübergehend nicht verfügbar',
 			message:
 				'Diese Datei ist vorübergehend nicht verfügbar. Versuchen Sie es in einigen Minuten erneut.'
+		},
+		servedFile: (size, expiresAt, formats) => {
+			const until = `verfügbar bis ${formats.day(expiresAt)}`;
+			return size === null ? until : `${formats.size(size)}, ${until}`;
 		}
 	},
 	platform: {

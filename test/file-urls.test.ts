@@ -25,7 +25,13 @@ import {
 	type JoinedRoom
 } from './harness/portal-rooms.js';
 import type { ChatMessage } from './harness/simulator.js';
-import { getHomeserverProxy, useStack, type Stack } from './harness/stack.js';
+import {
+	getHomeserverProxy,
+	getTwakeChat,
+	hideTwakeChatTokens,
+	useStack,
+	type Stack
+} from './harness/stack.js';
 import type { LinkedGuest } from './harness/subscriptions.js';
 import { waitForValue, waitUntil } from './harness/wait.js';
 
@@ -489,6 +495,35 @@ describe('files an internal user sends in a portal room', () => {
 	});
 });
 
+// What follows the name of a file in the Teams message is read by the Teams users of the chat, so
+// it is in the bridge's language, whichever one the person who sent the file reads (#352).
+describe('files an internal user sends in a portal room of an Italian bridge', () => {
+	const stack = useStack({
+		twakeChat: true,
+		internalUsers: ['nina'],
+		env: { BRIDGE_LANGUAGE: 'it' }
+	});
+	hideTwakeChatTokens(stack);
+	afterEach(async () => {
+		await hideIssuedTokens(stack());
+	});
+
+	it("reach the Teams chat with their size and the day their URL expires in the bridge's Italian, whatever the person who sent them reads", async () => {
+		const room = await openPortalRoom(stack(), 'nina', 'Nora');
+		getTwakeChat(stack()).setLanguage(room.guest.user.matrix.userId, 'de');
+		const name = `${stack().logGuard.makeCanary()}.pdf`;
+		const sentAfter = new Date();
+
+		await sendFile(room, { bytes: PDF, type: 'application/pdf', name });
+		const message = await waitForFileMessage(stack(), room, name);
+		const sentBefore = new Date();
+
+		expect(
+			describeDetailsBetween('12,3 kB', sentAfter, sentBefore, SEVEN_DAYS_MS, ITALIAN)
+		).toContain(message.details);
+	});
+});
+
 describe('file URLs the bridge admin turned off', () => {
 	const stack = useStack({ internalUsers: ['max'], env: { FILE_URLS_ENABLED: 'false' } });
 	afterEach(async () => {
@@ -728,20 +763,51 @@ function readFileUrlMessage(message: ChatMessage): FileUrlMessage {
 	};
 }
 
-const MONTHS = [
-	'janvier',
-	'février',
-	'mars',
-	'avril',
-	'mai',
-	'juin',
-	'juillet',
-	'août',
-	'septembre',
-	'octobre',
-	'novembre',
-	'décembre'
-];
+// How a bridge of a language writes the day its file's URL expires after a file's name.
+interface DayWording {
+	readonly until: string;
+	readonly months: readonly string[];
+	// The first of a month, which French writes 1er.
+	readonly first: string;
+}
+
+const FRENCH: DayWording = {
+	until: 'disponible jusqu’au',
+	months: [
+		'janvier',
+		'février',
+		'mars',
+		'avril',
+		'mai',
+		'juin',
+		'juillet',
+		'août',
+		'septembre',
+		'octobre',
+		'novembre',
+		'décembre'
+	],
+	first: '1er'
+};
+
+const ITALIAN: DayWording = {
+	until: 'disponibile fino al giorno',
+	months: [
+		'gennaio',
+		'febbraio',
+		'marzo',
+		'aprile',
+		'maggio',
+		'giugno',
+		'luglio',
+		'agosto',
+		'settembre',
+		'ottobre',
+		'novembre',
+		'dicembre'
+	],
+	first: '1'
+};
 
 // What the message may say after a file's name when its URL was made between the two times, which
 // may fall on either side of midnight in Paris.
@@ -749,14 +815,20 @@ function describeDetailsBetween(
 	size: string | null,
 	sentAfter: Date,
 	sentBefore: Date,
-	lifetimeMs = SEVEN_DAYS_MS
+	lifetimeMs = SEVEN_DAYS_MS,
+	wording = FRENCH
 ): string[] {
-	return [sentAfter, sentBefore].map((at) => describeDetails(size, at, lifetimeMs));
+	return [sentAfter, sentBefore].map((at) => describeDetails(size, at, lifetimeMs, wording));
 }
 
 // What the message says after a file's name: its size, when given, and the day its URL, made at
-// that time, expires in Paris, the first of a month as French writes it.
-function describeDetails(size: string | null, madeAt: Date, lifetimeMs: number): string {
+// that time, expires in Paris.
+function describeDetails(
+	size: string | null,
+	madeAt: Date,
+	lifetimeMs: number,
+	wording: DayWording
+): string {
 	const parts = new Intl.DateTimeFormat('en-GB', {
 		day: 'numeric',
 		month: 'numeric',
@@ -764,7 +836,7 @@ function describeDetails(size: string | null, madeAt: Date, lifetimeMs: number):
 	}).formatToParts(new Date(madeAt.getTime() + lifetimeMs));
 	const day = Number(parts.find(({ type }) => type === 'day')?.value);
 	const month = Number(parts.find(({ type }) => type === 'month')?.value);
-	const until = `disponible jusqu’au ${day === 1 ? '1er' : String(day)} ${MONTHS[month - 1] ?? ''}`;
+	const until = `${wording.until} ${day === 1 ? wording.first : String(day)} ${wording.months[month - 1] ?? ''}`;
 	return ` (${size === null ? until : `${size}, ${until}`})`;
 }
 

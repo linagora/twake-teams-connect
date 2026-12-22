@@ -83,11 +83,15 @@ export interface SignInTexts {
 	readonly alreadyLinked: (tenant: string) => PageText;
 }
 
-// The pages of a file URL, which anyone may open: one answers every URL that serves nothing, so
-// that it does not tell whether the URL existed.
+// What a file URL says: its pages, which anyone may open, one of which answers every URL that
+// serves nothing, so that it does not tell whether the URL existed, and the line of the Teams
+// message that gives the file, which the Teams users of the chat read: it is the bridge's.
 export interface FileUrlTexts {
 	readonly noFile: PageText;
 	readonly unavailable: PageText;
+	// What follows the file's name in the Teams message: its size, when the event gives one, and the
+	// day the URL expires.
+	readonly servedFile: (size: number | null, expiresAt: Date, formats: Formats) => string;
 }
 
 // The pages of the platform's public listener, for a browser that reaches no bridge.
