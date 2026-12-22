@@ -93,6 +93,10 @@ _Avoid_: bridge account, service bot
 The language in which the bridge writes what speaks to a whole room, as the topic of a portal room, and to a person whose own language it does not know. One of the seven languages of Twake's front ends, French unless the bridge admin chooses another. French: langue de la passerelle.
 _Avoid_: default language, bot language
 
+**Notice's audience**:
+Whom a notice of the bridge bot speaks to: a person, whom it answers or whose direct chat with the bot it is posted in, or the whole room, whose members may each read another language. The homeserver outbox keeps it with the notice while the notice waits to be sent, so that the notice is written in the language its audience reads then. French: destinataire d'un avis.
+_Avoid_: recipient, target
+
 **First message**:
 What the bridge bot writes first to an internal user the allowlist names, in the direct chat they have with it, or in an unencrypted one it opens once their Matrix account exists: that they may link, what a link lets the bridge do in their name, and a sign-in offer for each tenant of their entry without a link. French: premier message.
 _Avoid_: welcome message, onboarding message

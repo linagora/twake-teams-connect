@@ -170,7 +170,12 @@ export async function saveRoomEncrypted(tx: DatabaseTransaction, roomId: string)
 		.returning({ teamsChatId: portalRooms.teamsChatId });
 	if (room === undefined) return false;
 	await saveOpeningStopped(tx, room.teamsChatId);
-	await enqueueHomeserverAction(tx, { kind: 'notice', roomId, notice: { kind: 'roomEncrypted' } });
+	await enqueueHomeserverAction(tx, {
+		kind: 'notice',
+		roomId,
+		notice: { kind: 'roomEncrypted' },
+		audience: { kind: 'room' }
+	});
 	return true;
 }
 

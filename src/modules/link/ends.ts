@@ -6,8 +6,10 @@ import { fetchEndedSubscriptions } from '../subscription/subscriptions.js';
 import { closeLinkPeriods } from './periods.js';
 import { links } from './schema.js';
 
-// A link that ended: its tenant, and the bridge bot's direct chat where it confirmed the link.
+// A link that ended: its internal user, its tenant, and the bridge bot's direct chat where it
+// confirmed the link.
 export interface EndedLink {
+	readonly matrixUserId: string;
 	readonly tenantId: string;
 	readonly roomId: string;
 }
@@ -38,7 +40,7 @@ export async function endLinks(
 	await tx.delete(links).where(inArray(links.id, endedIds));
 	await closeLinkPeriods(tx, endedIds);
 	return {
-		links: ended.map(({ tenantId, roomId }) => ({ tenantId, roomId })),
+		links: ended.map(({ matrixUserId, tenantId, roomId }) => ({ matrixUserId, tenantId, roomId })),
 		subscriptions: endedSubscriptions
 	};
 }

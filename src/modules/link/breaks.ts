@@ -46,7 +46,8 @@ export async function breakLink(
 		await enqueueHomeserverAction(tx, {
 			kind: 'notice',
 			roomId,
-			notice: { kind: 'linkBroken', tenant: findTenantName(tenantId), url, reason }
+			notice: { kind: 'linkBroken', tenant: findTenantName(tenantId), url, reason },
+			audience: { kind: 'person', matrixUserId }
 		});
 		return true;
 	});

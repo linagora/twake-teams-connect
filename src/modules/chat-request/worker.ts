@@ -271,7 +271,8 @@ async function finish(
 		await enqueueHomeserverAction(tx, {
 			kind: 'notice',
 			roomId: request.roomId,
-			notice: opening.notice
+			notice: opening.notice,
+			audience: { kind: 'person', matrixUserId: request.matrixUserId }
 		});
 		return true;
 	});

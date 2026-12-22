@@ -174,6 +174,20 @@ export async function fetchSendState(url: string, eventId: string): Promise<stri
 	});
 }
 
+// Whom each notice of the homeserver outbox in the room speaks to, with the state of its call,
+// oldest first: a Matrix user id, or null for the whole room.
+export async function fetchNoticeAudiences(
+	url: string,
+	roomId: string
+): Promise<{ state: string; noticeFor: string | null }[]> {
+	return withConnection(url, async (sql) => {
+		return sql<{ state: string; noticeFor: string | null }[]>`
+			select state, notice_for as "noticeFor" from homeserver_outbox
+			where kind = 'notice' and room_id = ${roomId} order by id
+		`;
+	});
+}
+
 // How many file URLs the store holds for the event.
 export async function countFileUrls(url: string, eventId: string): Promise<number> {
 	return withConnection(url, async (sql) => {
@@ -584,15 +598,27 @@ export async function migrateUpTo(
 		for (const { tag } of entries) {
 			await copyFile(join(migrations.folder, `${tag}.sql`), join(folder, `${tag}.sql`));
 		}
-		await withConnection(url, (sql) =>
-			migrate(drizzle(sql), {
-				migrationsFolder: folder,
-				...(migrations.table === undefined ? {} : { migrationsTable: migrations.table })
-			})
-		);
+		await applyMigrations(url, folder, migrations);
 	} finally {
 		await rm(folder, { recursive: true, force: true });
 	}
+}
+
+// Migrates the database as far as this build goes, as the bridge does when it starts.
+export async function migrateFully(
+	url: string,
+	migrations: Migrations = BRIDGE_MIGRATIONS
+): Promise<void> {
+	await applyMigrations(url, migrations.folder, migrations);
+}
+
+async function applyMigrations(url: string, folder: string, migrations: Migrations): Promise<void> {
+	await withConnection(url, (sql) =>
+		migrate(drizzle(sql), {
+			migrationsFolder: folder,
+			...(migrations.table === undefined ? {} : { migrationsTable: migrations.table })
+		})
+	);
 }
 
 // A service's migration history: the migrations its journal lists, and those its table records as

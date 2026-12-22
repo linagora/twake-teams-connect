@@ -107,7 +107,12 @@ async function handleText(
 	if (chats.length === 0) return;
 	const notice = await applyCommand(tx, context, message, afterCommit);
 	if (notice === null) return;
-	await enqueueHomeserverAction(tx, { kind: 'notice', roomId: message.roomId, notice });
+	await enqueueHomeserverAction(tx, {
+		kind: 'notice',
+		roomId: message.roomId,
+		notice,
+		audience: { kind: 'person', matrixUserId: message.sender }
+	});
 }
 
 // Runs the message's command, if it is one, and returns the notice that answers it, or null for a

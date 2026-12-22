@@ -1,0 +1,1 @@
+ALTER TABLE "homeserver_outbox" ADD COLUMN "notice_for" text;

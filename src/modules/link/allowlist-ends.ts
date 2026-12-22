@@ -32,11 +32,15 @@ export async function endLinksTheAllowlistNoLongerAllows(deps: AllowlistEndsDeps
 	if (disallowedIds.length === 0) return;
 	const ended = await deps.database.db.transaction(async (tx) => {
 		const endedLinks = await endLinks(tx, inArray(links.id, disallowedIds));
-		for (const [roomId, tenants] of groupTenantsByRoom(deps.allowlist, endedLinks.links)) {
+		for (const [roomId, { matrixUserId, tenants }] of groupTenantsByRoom(
+			deps.allowlist,
+			endedLinks.links
+		)) {
 			await enqueueHomeserverAction(tx, {
 				kind: 'notice',
 				roomId,
-				notice: { kind: 'linksEndedByAllowlist', tenants }
+				notice: { kind: 'linksEndedByAllowlist', tenants },
+				audience: { kind: 'person', matrixUserId }
 			});
 		}
 		return endedLinks;
@@ -46,17 +50,23 @@ export async function endLinksTheAllowlistNoLongerAllows(deps: AllowlistEndsDeps
 	await deps.deleteEndedSubscriptions(ended.subscriptions);
 }
 
-// One notice per direct chat, naming the tenants of the links the bridge bot confirmed there: a
-// tenant the bridge no longer declares has no name.
+// The internal user whose direct chat it is, and the tenants of the links the bridge bot confirmed
+// there that ended: a tenant the bridge no longer declares has no name.
+interface EndedTenants {
+	readonly matrixUserId: string;
+	readonly tenants: (string | null)[];
+}
+
+// One notice per direct chat.
 function groupTenantsByRoom(
 	allowlist: Allowlist,
 	endedLinks: readonly EndedLink[]
-): Map<string, (string | null)[]> {
-	const byRoom = new Map<string, (string | null)[]>();
+): Map<string, EndedTenants> {
+	const byRoom = new Map<string, EndedTenants>();
 	for (const link of endedLinks) {
-		const tenants = byRoom.get(link.roomId) ?? [];
-		tenants.push(allowlist.findTenant(link.tenantId)?.name ?? null);
-		byRoom.set(link.roomId, tenants);
+		const room = byRoom.get(link.roomId) ?? { matrixUserId: link.matrixUserId, tenants: [] };
+		room.tenants.push(allowlist.findTenant(link.tenantId)?.name ?? null);
+		byRoom.set(link.roomId, room);
 	}
 	return byRoom;
 }
