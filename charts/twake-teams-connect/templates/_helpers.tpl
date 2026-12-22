@@ -63,6 +63,7 @@ Graph: the simulator's control surface, which hands out tokens, would answer any
   "SIGN_IN_TIMEOUT_SECONDS" $config.signInTimeoutSeconds
   "FILE_URL_LIFETIME_SECONDS" $config.fileUrlLifetimeSeconds
   "FILE_URLS_ENABLED" $config.fileUrlsEnabled
+  "BRIDGE_LANGUAGE" $config.bridgeLanguage
   "SUBSCRIPTION_LIFETIME_SECONDS" $config.subscriptionLifetimeSeconds
   "SUBSCRIPTION_RENEWAL_SECONDS" $config.subscriptionRenewalSeconds
   "RECONCILIATION_SECONDS" $config.reconciliationSeconds
