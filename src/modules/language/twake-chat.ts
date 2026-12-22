@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { httpUrl, isSecureOrLocal } from '../../config.js';
+import { makeFailureIds, type HomeserverGateway } from '../../homeserver/gateway.js';
 import { findLanguage, type Language } from '../../i18n/languages.js';
 import { summarizeError } from '../../infra/errors.js';
 import type { Logger } from '../../infra/logger.js';
@@ -21,12 +22,10 @@ export interface LanguageSource {
 }
 
 export interface TwakeChatSourceDeps {
-	// The homeserver the bridge reaches: its well-known names the Twake Chat server, and the bridge
-	// bot signs in there.
-	readonly homeserverUrl: string;
-	// The application service's token, which the homeserver alone gets, and the bot's localpart.
-	readonly asToken: string;
-	readonly botLocalpart: string;
+	// What the lookup asks of the homeserver, whose gateway holds the application service's token and
+	// shows it to no one else: its well-known, which names the Twake Chat server, and a session for
+	// the bridge bot to show that server in the token's place.
+	readonly gateway: Pick<HomeserverGateway, 'fetchClientWellKnown' | 'signInBot' | 'signOutBot'>;
 	readonly logger: Logger;
 }
 
@@ -43,7 +42,6 @@ const NO_PROFILE: LanguageAnswer = { kind: 'unanswered', serverFailed: false };
 const wellKnownSchema = z.object({
 	't.server': z.object({ base_url: httpUrl }).optional()
 });
-const loginSchema = z.object({ access_token: z.string().min(1) });
 const userInfoSchema = z.object({ language: z.unknown().optional() });
 
 interface HttpAnswer {
@@ -58,22 +56,20 @@ interface HttpAnswer {
 // homeserver as its application service, with a session of its own, which it shows the server in
 // place of the application service's token: that server keeps the tokens it receives.
 export function makeTwakeChatSource(deps: TwakeChatSourceDeps): LanguageSource {
-	const { homeserverUrl, asToken, botLocalpart, logger } = deps;
+	const { gateway, logger } = deps;
 	let server: { readonly url: string; readonly readAt: number } | null = null;
 	let sessionToken: string | null = null;
 
-	const findServerUrl = async (signal: AbortSignal): Promise<string | null> => {
+	const fetchServerUrl = async (signal: AbortSignal): Promise<string | null> => {
 		if (server !== null && Date.now() - server.readAt < SERVER_URL_KEPT_MS) return server.url;
-		const read = await fetchJson(
-			`${withoutSlash(homeserverUrl)}/.well-known/matrix/client`,
-			{},
-			signal
-		);
-		const parsed = read.status === 200 ? wellKnownSchema.safeParse(read.body) : null;
+		const read = await gateway.fetchClientWellKnown(signal);
+		const parsed = read.ok ? wellKnownSchema.safeParse(read.value) : null;
 		const url = parsed?.success ? (parsed.data['t.server']?.base_url ?? null) : null;
 		if (url === null) {
 			logger.warn(
-				{ step: 'well-known', status: read.status },
+				read.ok
+					? { step: 'well-known', status: 200 }
+					: makeFailureIds(read.failure, { step: 'well-known' }),
 				'the Twake Chat server was not found'
 			);
 			return null;
@@ -88,25 +84,15 @@ export function makeTwakeChatSource(deps: TwakeChatSourceDeps): LanguageSource {
 	};
 
 	const fetchSessionToken = async (signal: AbortSignal): Promise<string | null> => {
-		const answer = await fetchJson(
-			`${withoutSlash(homeserverUrl)}/_matrix/client/v3/login`,
-			{
-				method: 'POST',
-				headers: { authorization: `Bearer ${asToken}`, 'content-type': 'application/json' },
-				body: JSON.stringify({
-					type: 'm.login.application_service',
-					identifier: { type: 'm.id.user', user: botLocalpart },
-					device_id: DEVICE_ID
-				})
-			},
-			signal
-		);
-		const parsed = answer.status === 200 ? loginSchema.safeParse(answer.body) : null;
-		if (!parsed?.success) {
-			logger.warn({ step: 'sign-in', status: answer.status }, 'the bridge bot could not sign in');
+		const signedIn = await gateway.signInBot(DEVICE_ID, signal);
+		if (!signedIn.ok) {
+			logger.warn(
+				makeFailureIds(signedIn.failure, { step: 'sign-in' }),
+				'the bridge bot could not sign in'
+			);
 			return null;
 		}
-		sessionToken = parsed.data.access_token;
+		sessionToken = signedIn.value;
 		return sessionToken;
 	};
 
@@ -126,7 +112,7 @@ export function makeTwakeChatSource(deps: TwakeChatSourceDeps): LanguageSource {
 		matrixUserId: string,
 		signal: AbortSignal
 	): Promise<LanguageAnswer> => {
-		const serverUrl = await findServerUrl(signal);
+		const serverUrl = await fetchServerUrl(signal);
 		if (serverUrl === null) return SERVER_FAILED;
 		const token = sessionToken ?? (await fetchSessionToken(signal));
 		if (token === null) return SERVER_FAILED;
@@ -176,18 +162,12 @@ export function makeTwakeChatSource(deps: TwakeChatSourceDeps): LanguageSource {
 			const token = sessionToken;
 			sessionToken = null;
 			if (token === null) return;
-			try {
-				await fetchJson(
-					`${withoutSlash(homeserverUrl)}/_matrix/client/v3/logout`,
-					{
-						method: 'POST',
-						headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
-						body: '{}'
-					},
-					AbortSignal.timeout(SIGN_OUT_TIMEOUT_MS)
+			const signedOut = await gateway.signOutBot(token, AbortSignal.timeout(SIGN_OUT_TIMEOUT_MS));
+			if (!signedOut.ok) {
+				logger.warn(
+					makeFailureIds(signedOut.failure, { step: 'sign-out' }),
+					'the bridge bot did not sign out'
 				);
-			} catch (error: unknown) {
-				logger.warn({ error: summarizeError(error) }, 'the bridge bot did not sign out');
 			}
 		}
 	};

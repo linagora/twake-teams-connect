@@ -82,14 +82,7 @@ async function start(config: Config, logger: Logger): Promise<void> {
 		database,
 		metrics,
 		bridgeLanguage: config.bridgeLanguage,
-		source: config.personLanguagesFromTwakeChat
-			? makeTwakeChatSource({
-					homeserverUrl: config.homeserverUrl,
-					asToken: config.asToken,
-					botLocalpart: config.botLocalpart,
-					logger
-				})
-			: null,
+		source: config.personLanguagesFromTwakeChat ? makeTwakeChatSource({ gateway, logger }) : null,
 		pauseMs: config.personLanguagePauseMs,
 		isBeingRemoved: config.isBeingRemoved
 	});
