@@ -102,7 +102,7 @@ The server of an organization's Twake Chat that keeps what its Matrix homeserver
 _Avoid_: Twake server, chat backend
 
 **Person's language**:
-The language in which the bridge bot writes to an internal user, in their direct chat with it or in reply to their message: the one among the seven that they chose in Twake Chat's settings, which the organization's Twake Chat server keeps and the bridge asks each time it writes, or the bridge's language when they chose none of the seven or the server does not answer. French: langue de la personne.
+The language in which the bridge bot writes to an internal user, in their direct chat with it or in reply to their message: the one among the seven that they chose in Twake Chat's settings, which the organization's Twake Chat server keeps and the bridge asks each time it writes. When the server does not answer, it is the language the server last answered for them, which the bridge keeps. It is the bridge's language when they chose none of the seven, or when the server never answered for them. French: langue de la personne.
 _Avoid_: user language, locale
 
 **First message**:

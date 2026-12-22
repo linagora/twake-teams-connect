@@ -1,5 +1,7 @@
 import type { Language } from '../../i18n/languages.js';
+import type { DatabaseHandle } from '../../infra/db.js';
 import type { NoticeAudience } from '../../notices.js';
+import { fetchLastLanguage, saveLastLanguage } from './last-known.js';
 import type { LanguageSource } from './twake-chat.js';
 
 // The language each notice is written in, once the homeserver outbox sends it (#352).
@@ -9,6 +11,7 @@ export interface NoticeLanguages {
 }
 
 export interface NoticeLanguagesDeps {
+	readonly database: DatabaseHandle;
 	readonly bridgeLanguage: Language;
 	// Where each person's language is kept; none when the bridge writes in its own language alone.
 	readonly source: LanguageSource | null;
@@ -16,24 +19,28 @@ export interface NoticeLanguagesDeps {
 	readonly pauseMs: number;
 }
 
-// A person reads their own language, and a room, or a person who chose none of the seven, the
-// bridge's. The source is asked each time a notice goes out, so that a person who changes their
-// language reads the next one in the new, with no restart; one that failed to answer is left alone
-// for a pause, which the notices that meanwhile go out in the bridge's language do not wait for.
+// A room reads the bridge's language. A person reads their own, which the source is asked each
+// time a notice goes out, so that one who changes it reads the next notice in the new, with no
+// restart. A person who chose none of the seven, which the source answers, reads the bridge's. A
+// source that does not answer tells nothing of the person: they read the language it last
+// answered for them, which the database keeps, and the bridge's before it ever did. One that
+// failed to answer is then left alone for a pause, which the notices meanwhile do not wait for.
 export function makeNoticeLanguages(deps: NoticeLanguagesDeps): NoticeLanguages {
-	const { bridgeLanguage, source, pauseMs } = deps;
+	const { database, bridgeLanguage, source, pauseMs } = deps;
 	let pausedUntil = 0;
 	return {
 		fetchLanguage: async (audience) => {
-			if (audience.kind === 'room' || source === null || Date.now() < pausedUntil) {
-				return bridgeLanguage;
-			}
-			const answer = await source.fetchAnswer(audience.matrixUserId);
-			if (answer.kind === 'unanswered') {
+			if (audience.kind === 'room' || source === null) return bridgeLanguage;
+			const { matrixUserId } = audience;
+			if (Date.now() >= pausedUntil) {
+				const answer = await source.fetchAnswer(matrixUserId);
+				if (answer.kind === 'answered') {
+					await saveLastLanguage(database, matrixUserId, answer.language);
+					return answer.language ?? bridgeLanguage;
+				}
 				if (answer.serverFailed) pausedUntil = Date.now() + pauseMs;
-				return bridgeLanguage;
 			}
-			return answer.language ?? bridgeLanguage;
+			return (await fetchLastLanguage(database, matrixUserId)) ?? bridgeLanguage;
 		},
 		close: async () => {
 			await source?.close();

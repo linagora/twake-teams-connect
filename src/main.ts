@@ -79,6 +79,7 @@ async function start(config: Config, logger: Logger): Promise<void> {
 	const gateway = makeHomeserverGateway(config);
 	const stuckAfterMs = config.workerStuckMs;
 	const noticeLanguages = makeNoticeLanguages({
+		database,
 		bridgeLanguage: config.bridgeLanguage,
 		source: config.personLanguagesFromTwakeChat
 			? makeTwakeChatSource({

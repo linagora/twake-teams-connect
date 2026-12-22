@@ -5,8 +5,8 @@ import { z } from 'zod';
 
 const USER_INFO_PATH = /^\/_twake\/v1\/user_info\/([^/]+)$/u;
 
-// How the server answers: as it does, or after a wait.
-export type TwakeChatMode = 'up' | { readonly slowMs: number };
+// How the server answers: as it does, as a server that fails does, or after a wait.
+export type TwakeChatMode = 'up' | 'down' | { readonly slowMs: number };
 
 // A request for a person's information, as the server saw it: whom it asked about, and whose token
 // it came with, as the homeserver tells it, none for a token the homeserver does not know.
@@ -62,7 +62,11 @@ export async function startFakeTwakeChat(homeserverUrl: string): Promise<FakeTwa
 		if (token !== null) receivedTokens.push(token);
 		const signedInAs = token === null ? null : await fetchSignedInUser(token);
 		asks.push({ about, signedInAs });
-		if (mode !== 'up') await sleep(mode.slowMs);
+		if (typeof mode === 'object') await sleep(mode.slowMs);
+		if (mode === 'down') {
+			outgoing.writeHead(503).end();
+			return;
+		}
 		if (signedInAs === null) {
 			outgoing.writeHead(401, { 'content-type': 'application/json' });
 			outgoing.end(JSON.stringify({ message: 'Unauthorized' }));
