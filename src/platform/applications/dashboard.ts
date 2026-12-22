@@ -5,6 +5,10 @@ import {
 	registerDashboardListRoutes,
 	registerDashboardOrganizationRoutes
 } from './dashboard-routes.js';
+import {
+	registerDashboardOrganizationStatementRoutes,
+	registerDashboardStatementRoutes
+} from './statements-routes.js';
 import { registerDashboardTraceRoutes } from './trace-routes.js';
 
 // The Twake dashboard reads every organization, so that it has the role that sees them all, and
@@ -23,9 +27,11 @@ export function makeDashboard(token: string): ApplicationDefinition {
 			roles: ['platform-admin']
 		}),
 		registerRoutes: (api, context) => {
+			registerDashboardStatementRoutes(api, context);
 			registerDashboardListRoutes(api, context);
 			registerDashboardTraceRoutes(api, context);
 			registerOrganizationScope(api, context, (scope) => {
+				registerDashboardOrganizationStatementRoutes(scope, context);
 				registerDashboardOrganizationRoutes(scope, context);
 			});
 		}

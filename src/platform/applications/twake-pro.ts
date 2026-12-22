@@ -11,6 +11,7 @@ import {
 } from '../console/organization-tenants-routes.js';
 import { parseActor } from './actor.js';
 import type { ApplicationDefinition } from './application.js';
+import { registerTwakeProStatementRoutes } from './statements-routes.js';
 
 // Twake Pro works on one organization at a time, for the person it names: the platform lets the call
 // into the organizations that the directory lists the person as owner or admin of, and no other. The
@@ -30,6 +31,7 @@ export function makeTwakePro(token: string): ApplicationDefinition {
 		},
 		registerRoutes: (api, context) => {
 			registerOrganizationScope(api, context, (scope) => {
+				registerTwakeProStatementRoutes(scope, context);
 				registerOrganizationSummaryRoutes(scope, context);
 				registerOrganizationTenantsReadRoutes(scope, context);
 				registerOrganizationTenantsChangeRoutes(scope, context);
