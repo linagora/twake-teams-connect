@@ -662,6 +662,19 @@ describe('the tenant setup run', () => {
 		expectNoLeak(run, [admin.address]);
 	});
 
+	it('keeps a note whole, up to the 500 characters the command takes, and refuses a longer one', async () => {
+		const { run } = await begin();
+		const words = 'The page listed the permissions and no box for the organization. ';
+		const longest = words.repeat(8).slice(0, 500);
+
+		const kept = await run.command(command('note', { text: longest }));
+		const refused = await run.command(command('note', { text: `${longest}.` }));
+
+		expect(kept.results[0]?.facts).toEqual({ note: longest.trim() });
+		expect(refused.results).toEqual([]);
+		expect(refused.events).toContainEqual(expect.objectContaining({ type: 'done', ok: false }));
+	});
+
 	it('does the accounts steps with the token of the session it is told, a record for each call', async () => {
 		const { run, fake, graph } = await begin();
 		await signIn(run, fake, { session: 'home-admin', app: 'onboarding', scopes: 'setup' });

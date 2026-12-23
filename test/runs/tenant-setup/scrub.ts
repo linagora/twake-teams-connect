@@ -1,6 +1,8 @@
 const GUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
 const GUID_ONLY = new RegExp(`^${GUID.source}$`, 'i');
 const MAX_TEXT_LENGTH = 300;
+// The longest note the agent may write of a page, which the results file keeps whole.
+export const MAX_NOTE_LENGTH = 500;
 const ADDRESS = /[^\s<>()'"]+@[^\s<>()'"]+/g;
 // A segment of a path of Graph: a word or an id, with a key between brackets that is an id too.
 const LOCATION = new RegExp(
@@ -22,8 +24,8 @@ export function scrubPath(path: string): string {
 }
 
 // A text the agent writes of what it saw, which keeps its words and loses any address.
-export function maskAddresses(text: string): string {
-	return text.replace(ADDRESS, '<address>').trim().slice(0, MAX_TEXT_LENGTH);
+export function maskAddresses(text: string, maxLength = MAX_TEXT_LENGTH): string {
+	return text.replace(ADDRESS, '<address>').trim().slice(0, maxLength);
 }
 
 // The ids a refusal's description holds of the request, which the sign-in pages give in place of a
