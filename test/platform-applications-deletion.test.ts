@@ -73,7 +73,8 @@ const SAMPLE_HOMESERVER = 'http://chat-org-acme-twake-synapse.saas-a.svc:8008';
 
 // A platform admin as the Twake dashboard names them, whom no directory lists.
 const PAULA = 'paula@umbrella.example.com';
-const REFUSED_UPDATE = 'The control plane answered 503 to the forced update';
+const REFUSED_REGISTRATION = 'The control plane answered 503 to the registration of the bridge';
+const REFUSED_UNREGISTRATION = 'The control plane answered 503 to the unregistration of the bridge';
 const RESUMED_WORK = 'bridge work goes on after a stop of the platform';
 
 const ORGANIZATIONS = [
@@ -144,8 +145,8 @@ function summarize({ author, action, outcome, step, reason }: TraceRecordAnswer)
 		step === null || reason === null ? null : { step, reason }
 	);
 }
-// The failure that a refused update makes of the step that asks for it.
-const AT_REGISTRATIONS: Failure = { step: 'registrations', reason: REFUSED_UPDATE };
+const AT_REGISTRATION: Failure = { step: 'registrations', reason: REFUSED_REGISTRATION };
+const AT_UNREGISTRATION: Failure = { step: 'registrations', reason: REFUSED_UNREGISTRATION };
 
 describe('what the Twake dashboard deletes of the platform', () => {
 	let homeserver: FakeHomeserver;
@@ -318,7 +319,7 @@ describe('what the Twake dashboard deletes of the platform', () => {
 				'acme'
 			]);
 			expect((await readTrace('acme')).map(summarize)).toEqual([
-				byCommandLine('bridge.create', 'failed', AT_REGISTRATIONS),
+				byCommandLine('bridge.create', 'failed', AT_REGISTRATION),
 				byPaula('bridge.create', 'done'),
 				byPaula('bridge.delete', 'done')
 			]);
@@ -386,7 +387,7 @@ describe('what the Twake dashboard deletes of the platform', () => {
 			expect(await listBridge('acme')).toMatchObject({
 				state: 'deleting',
 				failedStep: 'registrations',
-				failedReason: REFUSED_UPDATE
+				failedReason: REFUSED_UNREGISTRATION
 			});
 			const updates = workplace.updates.length;
 			await platform.restart();
@@ -395,7 +396,7 @@ describe('what the Twake dashboard deletes of the platform', () => {
 			expect(await readBridge('acme')).toMatchObject({
 				state: 'deleting',
 				failedStep: 'registrations',
-				failedReason: REFUSED_UPDATE
+				failedReason: REFUSED_UNREGISTRATION
 			});
 			expect(workplace.updates).toHaveLength(updates);
 
@@ -409,7 +410,7 @@ describe('what the Twake dashboard deletes of the platform', () => {
 			const bridge = getBridgeId('acme');
 			const records = (await readTrace('acme')).slice(-2);
 			expect(records.map(summarize)).toEqual([
-				byPaula('bridge.delete', 'failed', AT_REGISTRATIONS),
+				byPaula('bridge.delete', 'failed', AT_UNREGISTRATION),
 				byPaula('bridge.delete', 'done')
 			]);
 			expect(records.map(({ targets }) => targets)).toEqual([
@@ -454,7 +455,7 @@ describe('what the Twake dashboard deletes of the platform', () => {
 				byPaula('bridge.delete', 'not found')
 			]);
 			expect((await readTrace('vandelay')).map(summarize)).toEqual([
-				byCommandLine('bridge.create', 'failed', AT_REGISTRATIONS),
+				byCommandLine('bridge.create', 'failed', AT_REGISTRATION),
 				byPaula('bridge.delete', 'done')
 			]);
 			const umbrella = await readTrace('umbrella');
@@ -523,7 +524,7 @@ describe('what the Twake dashboard deletes of the platform', () => {
 			// The platform that was interrupted never reached the start: the one that goes on made it.
 			expect(platform.findBridgeStarts(id)).toHaveLength(1);
 			expect((await readTrace('initech')).map(summarize)).toEqual([
-				byCommandLine('bridge.create', 'failed', AT_REGISTRATIONS),
+				byCommandLine('bridge.create', 'failed', AT_REGISTRATION),
 				byPaula('bridge.create', 'done')
 			]);
 		},

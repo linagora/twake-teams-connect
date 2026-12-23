@@ -22,15 +22,12 @@ import { AUTHORITY_URL, GRAPH_URL } from '../product/graph/client.js';
 import type { PortRange } from './bridges/ports.js';
 import { fillPattern, findUnknownPlaceholder } from './organizations/patterns.js';
 
-// A Kubernetes object's name, as the organizations' namespace and their Secrets take them.
-export const kubernetesName = z
+// An organization's id names Kubernetes objects of the control plane's, as its values Secret,
+// `twake-chat-values-<orgId>`, which Kubernetes keeps under 64 characters.
+export const organizationId = z
 	.string()
 	.regex(/^[a-z0-9]([-a-z0-9]*[a-z0-9])?$/, 'Not a Kubernetes name')
-	.max(63);
-
-// An organization's id names its values Secret, `twake-chat-values-<orgId>`, which Kubernetes
-// keeps under 64 characters.
-export const organizationId = kubernetesName.max(40);
+	.max(40);
 
 // The name of an organization's homeserver, as its users' Matrix ids carry it.
 export const serverName = z
@@ -176,18 +173,10 @@ const platformSchema = z
 		),
 		// The Postgres role that creates each bridge's database and role.
 		PLATFORM_DATABASE_ADMIN_URL: setting(postgresUrl),
-		// The namespace of the organizations' Synapses, where their registrations go.
-		ORGANIZATIONS_NAMESPACE: setting(kubernetesName),
-		KUBERNETES_API_URL: setting(httpUrl.default('https://kubernetes.default.svc')),
-		KUBERNETES_TOKEN_FILE: setting(
-			z.string().min(1).default('/var/run/secrets/kubernetes.io/serviceaccount/token')
-		),
-		KUBERNETES_CA_FILE: setting(
-			z.string().min(1).default('/var/run/secrets/kubernetes.io/serviceaccount/ca.crt')
-		),
-		// Twake Workplace's chat control plane: its deployments' API, as `.../api/v1/deployments`.
+		// Twake Workplace's chat control plane: its deployments' API, as `.../api/v1/deployments`, and
+		// the token it gives the platform, its own TEAMS_CONNECT_TOKEN.
 		CONTROL_PLANE_URL: setting(httpUrl),
-		CONTROL_PLANE_OPS_TOKEN: setting(z.string().min(1, 'Empty')),
+		CONTROL_PLANE_TOKEN: setting(z.string().min(1, 'Empty')),
 		// Who the platform's calls to the control plane name as acting, an email address.
 		CONTROL_PLANE_ACTOR: setting(z.email('Not an email address')),
 		// Where Microsoft's sign-in and Graph are, for the tenant connections the platform makes
@@ -275,16 +264,9 @@ const platformSchema = z
 		{ path: ['PLATFORM_BRIDGE_PORTS_FROM'], error: 'Holds PUBLIC_PORT or INTERNAL_PORT' }
 	);
 
-export interface Kubernetes {
-	readonly apiUrl: string;
-	readonly tokenFile: string;
-	readonly caFile: string;
-	readonly namespace: string;
-}
-
 export interface ControlPlane {
 	readonly url: string;
-	readonly opsToken: string;
+	readonly token: string;
 	readonly actor: string;
 }
 
@@ -353,7 +335,6 @@ export interface PlatformConfig {
 	readonly linkPeriodsCopyMs: number;
 	readonly connectionUrlLifetimeMs: number;
 	readonly databaseAdminUrl: string;
-	readonly kubernetes: Kubernetes;
 	readonly controlPlane: ControlPlane;
 	readonly microsoft: PlatformMicrosoft;
 	// The patterns that the addresses proposed for an organization's bridge are made from.
@@ -407,15 +388,9 @@ export function loadPlatformConfig(env: NodeJS.ProcessEnv): SettingsResult<Platf
 			linkPeriodsCopyMs: values.PLATFORM_LINK_PERIODS_COPY_SECONDS * 1_000,
 			connectionUrlLifetimeMs: values.PLATFORM_CONNECTION_URL_LIFETIME_SECONDS * 1_000,
 			databaseAdminUrl: values.PLATFORM_DATABASE_ADMIN_URL,
-			kubernetes: {
-				apiUrl: values.KUBERNETES_API_URL,
-				tokenFile: values.KUBERNETES_TOKEN_FILE,
-				caFile: values.KUBERNETES_CA_FILE,
-				namespace: values.ORGANIZATIONS_NAMESPACE
-			},
 			controlPlane: {
 				url: values.CONTROL_PLANE_URL,
-				opsToken: values.CONTROL_PLANE_OPS_TOKEN,
+				token: values.CONTROL_PLANE_TOKEN,
 				actor: values.CONTROL_PLANE_ACTOR
 			},
 			microsoft: {

@@ -165,9 +165,7 @@ interface Launcher {
 	start(env: ServiceEnv): ServiceProcess;
 }
 
-// `files` are the host's files that the platform's settings name, which an image reads where its
-// settings say.
-function makeLauncher(image: string | undefined, files: readonly string[]): Launcher {
+function makeLauncher(image: string | undefined): Launcher {
 	if (image === undefined) {
 		return {
 			env: { PLATFORM_BRIDGE_COMMAND: JSON.stringify(BRIDGE_COMMAND) },
@@ -178,7 +176,7 @@ function makeLauncher(image: string | undefined, files: readonly string[]): Laun
 	return {
 		env: {},
 		makeConsoleDirectory: async () => null,
-		start: (env) => startImageProcess(image, PLATFORM_IMAGE_COMMAND, env, files)
+		start: (env) => startImageProcess(image, PLATFORM_IMAGE_COMMAND, env)
 	};
 }
 
@@ -196,7 +194,7 @@ export async function startPlatform(
 	const adminToken = logGuard.addCanary(makeToken());
 	const databaseUrl = await createDatabase(postgresAdminUrl);
 	await options.prepareDatabase?.(databaseUrl);
-	const launcher = makeLauncher(options.image, [workplace.tokenFile]);
+	const launcher = makeLauncher(options.image);
 	let consoleEnv: ServiceEnv = {};
 	if (options.console !== undefined) {
 		options.console.sso.registerConsole(publicUrl);
@@ -218,11 +216,8 @@ export async function startPlatform(
 		PLATFORM_BRIDGE_PORTS_FROM: String(PLATFORM_BRIDGE_PORTS.from),
 		PLATFORM_BRIDGE_PORTS_TO: String(PLATFORM_BRIDGE_PORTS.to),
 		PLATFORM_DATABASE_ADMIN_URL: postgresAdminUrl,
-		ORGANIZATIONS_NAMESPACE: workplace.namespace,
-		KUBERNETES_API_URL: workplace.kubernetesUrl,
-		KUBERNETES_TOKEN_FILE: workplace.tokenFile,
 		CONTROL_PLANE_URL: workplace.controlPlaneUrl,
-		CONTROL_PLANE_OPS_TOKEN: logGuard.addCanary(workplace.opsToken),
+		CONTROL_PLANE_TOKEN: logGuard.addCanary(workplace.token),
 		CONTROL_PLANE_ACTOR: PLATFORM_ACTOR,
 		BRIDGE_TEAMS_ADAPTER: 'simulator',
 		BRIDGE_MICROSOFT_CLIENT_ID: randomUUID(),
@@ -233,7 +228,6 @@ export async function startPlatform(
 		...options.bridgeSettings,
 		...options.settings
 	};
-	logGuard.addCanary(workplace.serviceAccountToken);
 	const processes: ServiceProcess[] = [];
 	const spawn = (): ServiceProcess => {
 		const platform = launcher.start(env);

@@ -43,7 +43,7 @@ import { waitForValue, waitUntil } from './harness/wait.js';
 const ORGANIZATION = 'org-waiting';
 const COMMAND_LINE_ORGANIZATION = 'org-waiting-cli';
 const RETRIED_ORGANIZATION = 'org-waiting-retried';
-// The one a platform that reaches neither Kubernetes nor the control plane creates a bridge for.
+// The one a platform that does not reach the control plane creates a bridge for.
 const OFFLINE_ORGANIZATION = 'org-waiting-offline';
 const TWAKE_CHAT_URL = 'https://chat.example.org';
 // What a bridge that has no home tenant yet is in, as the admin API and the command line say it.
@@ -309,7 +309,7 @@ describe('a bridge created without tenants', () => {
 		expect(refused.body).toMatchObject({
 			error: 'failed',
 			step: 'registrations',
-			reason: 'The control plane answered 503 to the forced update',
+			reason: 'The control plane answered 503 to the registration of the bridge',
 			bridge: { id, state: WAITING, failedStep: 'registrations', running: false }
 		});
 		expect(platform.findBridgeStarts(id)).toEqual([]);
@@ -348,9 +348,8 @@ describe('a bridge created without tenants', () => {
 		expect(workplace.updates).toEqual([
 			{
 				organizationId: ORGANIZATION,
-				app: 'twake-chat',
-				version: CHART_VERSION,
-				force: true,
+				bridgeId: id,
+				change: 'register',
 				actor: PLATFORM_ACTOR
 			}
 		]);
@@ -392,7 +391,7 @@ describe('a bridge created without tenants', () => {
 		expect(refused.body).toMatchObject({
 			error: 'failed',
 			step: 'registrations',
-			reason: 'The control plane answered 503 to the forced update',
+			reason: 'The control plane answered 503 to the unregistration of the bridge',
 			bridge: {
 				id,
 				state: WAITING,
@@ -651,14 +650,11 @@ describe('a bridge created without tenants', () => {
 		expect(platform.findBridgeStarts(id)).toEqual([]);
 	}, 300_000);
 
-	it('is answered once its database exists although the platform reaches neither Kubernetes nor the control plane', async () => {
+	it('is answered once its database exists although the platform does not reach the control plane', async () => {
 		// Nothing of the organization is read or written for a bridge that waits and never had a home
-		// tenant: a platform whose two calls find nobody there creates it all the same.
+		// tenant: a platform whose calls find nobody there creates it all the same.
 		const offline = await startPlatform(inject('postgresAdminUrl'), workplace, {
-			settings: {
-				KUBERNETES_API_URL: 'http://127.0.0.1:9',
-				CONTROL_PLANE_URL: 'http://127.0.0.1:9/api/v1/deployments'
-			}
+			settings: { CONTROL_PLANE_URL: 'http://127.0.0.1:9/api/v1/deployments' }
 		});
 		const failures: string[] = [];
 		try {

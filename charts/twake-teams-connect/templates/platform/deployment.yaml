@@ -33,8 +33,7 @@ spec:
         {{- end }}
     spec:
       serviceAccountName: {{ include "twake-teams-connect.platform.name" . }}
-      # The platform writes the bridges' registrations with this token, through Kubernetes' API
-      automountServiceAccountToken: true
+      automountServiceAccountToken: false
       enableServiceLinks: false
       # The platform stops its bridges within its shutdown deadline, then itself: Kubernetes waits
       # ten seconds more before it kills the pod

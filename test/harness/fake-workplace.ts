@@ -1,54 +1,44 @@
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { fastify } from 'fastify';
-import { parse } from 'yaml';
+import { fastify, type FastifyReply, type FastifyRequest } from 'fastify';
+import { parse, stringify } from 'yaml';
 
 import { makeToken } from './bridge-process.js';
 import { LISTEN_HOST_FOR_CONTAINERS, type OrganizationSynapse } from './synapse.js';
 
-// What the platform registers bridges through, as Twake Workplace runs it: Kubernetes' Secrets of
-// the organizations' namespace, and the chat control plane, whose forced update renders an
-// organization's Synapse with the application services its values name (docs/deploy.md). The
-// fake answers the update at once, as the control plane does with 202, and starts the
-// organization's Synapse again with those registrations afterwards. Its status shows the
-// deployment before the update until it takes the update, then updating with the update's
-// deployment time, verifying once Synapse answers, and succeeded; while it is not succeeded, a
-// forced update answers 409, as the control plane does (5.3.24's source, read 2026-12-19).
+// Twake Workplace's chat control plane, which registers bridges (docs/deploy.md), as its source at
+// 6574d8372 does it, read 2026-12-23: a change answers 202 at once, and the organization's Synapse
+// starts again with the registrations afterwards. The status goes from the deployment before the
+// update to updating, verifying and succeeded; until it succeeded, a change answers 409.
 export interface FakeWorkplace {
-	readonly kubernetesUrl: string;
-	readonly tokenFile: string;
 	readonly controlPlaneUrl: string;
-	// The platform's ServiceAccount's token and the control plane's operations token.
-	readonly serviceAccountToken: string;
-	readonly opsToken: string;
-	readonly namespace: string;
+	readonly token: string;
 	readonly updates: readonly ForcedUpdate[];
+	// The control plane's Secrets: the bridges' registrations and the organizations' values.
 	listSecretNames(): readonly string[];
 	readSecret(name: string): Readonly<Record<string, string>> | null;
 	writeSecret(name: string, data: Readonly<Record<string, string>>): void;
-	// The next forced update answers 503, as a control plane that cannot render then would, and
-	// renders nothing.
+	// The next change is made, but its forced update answers 503, as a control plane whose bus is
+	// down, and renders nothing.
 	refuseNextUpdate(): void;
 	// The check of the next forced update fails after its render: the fake renders the
 	// organization's Synapse again with the registrations of its last update that passed, and its
 	// status says failed, as the control plane's rollback does.
 	failNextCheck(): void;
-	// The next forced update answers 409, as when another operation began just before it.
+	// The next change answers 409, as another operation began just before it, which ends soon after.
 	answerNextUpdateBusy(): void;
+	answerNextDeletionBusy(): void;
 	// The control plane takes the next forced update and holds it: its status says updating until the
 	// hold is released, as it does for the minutes that it deploys and checks an organization's
 	// releases. A test that holds an update releases it, or the fake cannot close.
 	holdNextUpdate(): HeldUpdate;
 	// The organization's status says verifying, as while the control plane checks an operation
-	// someone else began, until the returned function ends it with a deployment of its own: a forced
-	// update meanwhile answers 409.
+	// someone else began, until the returned function ends it with a deployment of its own: a change
+	// meanwhile answers 409.
 	holdAnotherOperation(organizationId: string): () => void;
 	// The organization's deployment succeeded again, as after the deployment team's fix, with the
 	// registrations of its last update that passed.
 	recoverDeployment(organizationId: string): void;
-	// The forced updates that answered 409, and the status reads while another operation ran.
+	// The changes that answered 409 to another operation, and the status reads while one ran.
 	readonly busyAnswers: number;
 	readonly busyStatusReads: number;
 	close(): Promise<void>;
@@ -89,9 +79,8 @@ function makeStatus(
 
 export interface ForcedUpdate {
 	readonly organizationId: string;
-	readonly app: unknown;
-	readonly version: unknown;
-	readonly force: unknown;
+	readonly bridgeId: string;
+	readonly change: 'register' | 'unregister';
 	readonly actor: string;
 }
 
@@ -108,29 +97,44 @@ export interface FakeOrganization {
 	readonly suspended?: boolean;
 }
 
-interface StoredSecret {
-	readonly labels: Readonly<Record<string, string>>;
-	readonly data: Readonly<Record<string, string>>;
-	readonly resourceVersion: string;
-}
-
-const NAMESPACE = 'saas-a';
-
 export interface FakeWorkplaceOptions {
 	// The address it listens on: every address on Linux by default, where a container reaches it.
 	readonly listenHost?: string;
+}
+
+interface AppServiceEntry {
+	readonly name?: unknown;
+	readonly secretName?: unknown;
+}
+
+interface OrganizationValues {
+	readonly synapse?: { readonly extraAppServices?: readonly AppServiceEntry[] };
+}
+
+interface BridgeRoute {
+	readonly Params: { readonly organizationId: string; readonly bridgeId: string };
+}
+
+interface RegistrationRoute extends BridgeRoute {
+	readonly Body: { readonly registration?: unknown; readonly doublePuppetRegistration?: unknown };
+}
+
+function makeEntries(bridgeId: string): readonly { name: string; secretName: string }[] {
+	return [
+		{ name: 'twakeTeamsConnect', secretName: `twake-teams-connect-${bridgeId}` },
+		{
+			name: 'twakeTeamsConnectDoublePuppet',
+			secretName: `twake-teams-connect-${bridgeId}-double-puppet`
+		}
+	];
 }
 
 export async function startFakeWorkplace(
 	organizations: ReadonlyMap<string, FakeOrganization>,
 	options: FakeWorkplaceOptions = {}
 ): Promise<FakeWorkplace> {
-	const serviceAccountToken = makeToken();
-	const opsToken = makeToken();
-	const tokenDir = await mkdtemp(join(tmpdir(), 'teams-connect-service-account-'));
-	const tokenFile = join(tokenDir, 'token');
-	await writeFile(tokenFile, `${serviceAccountToken}\n`);
-	const secrets = new Map<string, StoredSecret>();
+	const token = makeToken();
+	const secrets = new Map<string, Readonly<Record<string, string>>>();
 	const updates: ForcedUpdate[] = [];
 	const renders = new Map<string, Promise<void>>();
 	const statuses = new Map<string, FakeDeploymentStatus>();
@@ -144,36 +148,32 @@ export async function startFakeWorkplace(
 	const updateControls = {
 		failsNextCheck: false,
 		busyNextUpdate: false,
+		busyNextDeletion: false,
 		busyAnswers: 0,
 		busyStatusReads: 0
 	};
-	let version = 0;
 	const startedAt = new Date().toISOString();
 	const readStatus = (organizationId: string): FakeDeploymentStatus =>
 		statuses.get(organizationId) ??
 		makeStatus(organizations.get(organizationId)?.status ?? 'succeeded', startedAt);
-	const store = (
-		name: string,
-		labels: Record<string, string>,
-		data: Record<string, string>
-	): StoredSecret => {
-		version += 1;
-		const stored = { labels, data, resourceVersion: String(version) };
-		secrets.set(name, stored);
-		return stored;
+
+	const readValues = (organizationId: string): OrganizationValues =>
+		(parse(secrets.get(`twake-chat-values-${organizationId}`)?.['values.yaml'] ?? '', {
+			version: '1.1'
+		}) as OrganizationValues | null) ?? {};
+	const listEntries = (organizationId: string): readonly AppServiceEntry[] =>
+		readValues(organizationId).synapse?.extraAppServices ?? [];
+	const writeEntries = (organizationId: string, entries: readonly AppServiceEntry[]): void => {
+		const values = readValues(organizationId);
+		const changed = { ...values, synapse: { ...values.synapse, extraAppServices: entries } };
+		secrets.set(`twake-chat-values-${organizationId}`, {
+			'values.yaml': stringify(changed, { version: '1.1' })
+		});
 	};
-	const toObject = (name: string, secret: StoredSecret): object => ({
-		apiVersion: 'v1',
-		kind: 'Secret',
-		type: 'Opaque',
-		metadata: {
-			name,
-			namespace: NAMESPACE,
-			labels: secret.labels,
-			resourceVersion: secret.resourceVersion
-		},
-		data: encode(secret.data)
-	});
+	const isNamed = (organizationId: string, bridgeId: string): boolean =>
+		listEntries(organizationId).some(({ secretName }) =>
+			makeEntries(bridgeId).some((entry) => entry.secretName === secretName)
+		);
 
 	// The registrations an organization's values name, in their order, from the Secrets they name,
 	// which it loads.
@@ -181,18 +181,11 @@ export async function startFakeWorkplace(
 		organizationId: string,
 		synapse: OrganizationSynapse | undefined
 	): Promise<ReadonlyMap<string, string>> => {
-		const values = secrets.get(`twake-chat-values-${organizationId}`)?.data['values.yaml'] ?? '';
-		const parsed = parse(values, { version: '1.1' }) as {
-			synapse?: { extraAppServices?: unknown };
-		} | null;
-		const entries = Array.isArray(parsed?.synapse?.extraAppServices)
-			? parsed.synapse.extraAppServices
-			: [];
 		const registrations = new Map<string, string>();
-		for (const entry of entries as { name?: unknown; secretName?: unknown }[]) {
-			if (typeof entry.name !== 'string' || typeof entry.secretName !== 'string') continue;
-			const registration = secrets.get(entry.secretName)?.data['registration.yaml'];
-			if (registration !== undefined) registrations.set(entry.name, registration);
+		for (const { name, secretName } of listEntries(organizationId)) {
+			if (typeof name !== 'string' || typeof secretName !== 'string') continue;
+			const registration = secrets.get(secretName)?.['registration.yaml'];
+			if (registration !== undefined) registrations.set(name, registration);
 		}
 		await synapse?.loadRegistrations(registrations);
 		return registrations;
@@ -200,57 +193,10 @@ export async function startFakeWorkplace(
 
 	const app = fastify({ logger: false });
 	app.addHook('onRequest', async (request, reply) => {
-		const expected = request.url.startsWith('/api/v1/deployments') ? opsToken : serviceAccountToken;
-		if (request.headers.authorization !== `Bearer ${expected}`) {
-			await reply.code(401).send({ kind: 'Status', code: 401 });
+		if (request.headers.authorization !== `Bearer ${token}`) {
+			await reply.code(401).send({ error: 'Unauthorized' });
 		}
 	});
-
-	const secretPath = '/api/v1/namespaces/:namespace/secrets';
-	app.get<{ Params: { namespace: string; name: string } }>(
-		`${secretPath}/:name`,
-		async (request, reply) => {
-			const secret =
-				request.params.namespace === NAMESPACE ? secrets.get(request.params.name) : undefined;
-			if (secret === undefined) return reply.code(404).send({ kind: 'Status', code: 404 });
-			return reply.send(toObject(request.params.name, secret));
-		}
-	);
-	app.post<{ Params: { namespace: string }; Body: SecretBody }>(
-		secretPath,
-		async (request, reply) => {
-			const name = request.body.metadata?.name ?? '';
-			if (request.params.namespace !== NAMESPACE || name === '')
-				return reply.code(400).send({ kind: 'Status', code: 400 });
-			if (secrets.has(name)) return reply.code(409).send({ kind: 'Status', code: 409 });
-			const stored = store(name, request.body.metadata?.labels ?? {}, readData(request.body));
-			return reply.code(201).send(toObject(name, stored));
-		}
-	);
-	app.put<{ Params: { namespace: string; name: string }; Body: SecretBody }>(
-		`${secretPath}/:name`,
-		async (request, reply) => {
-			const { name } = request.params;
-			const current = secrets.get(name);
-			if (request.params.namespace !== NAMESPACE || current === undefined) {
-				return reply.code(404).send({ kind: 'Status', code: 404 });
-			}
-			if (request.body.metadata?.resourceVersion !== current.resourceVersion) {
-				return reply.code(409).send({ kind: 'Status', code: 409 });
-			}
-			const stored = store(name, request.body.metadata?.labels ?? {}, readData(request.body));
-			return reply.send(toObject(name, stored));
-		}
-	);
-	app.delete<{ Params: { namespace: string; name: string } }>(
-		`${secretPath}/:name`,
-		async (request, reply) => {
-			if (request.params.namespace !== NAMESPACE || !secrets.delete(request.params.name)) {
-				return reply.code(404).send({ kind: 'Status', code: 404 });
-			}
-			return reply.send({ kind: 'Status', code: 200 });
-		}
-	);
 
 	// The list of the control plane's deployments, deleted ones left out, as listDeploymentSummaries
 	// gives it (twake-chat-control-plane, services/deployments/index.ts, read 2026-12-20): the
@@ -282,64 +228,161 @@ export async function startFakeWorkplace(
 			})
 		)
 	);
-	app.post<{ Params: { organizationId: string }; Body: Record<string, unknown> }>(
-		'/api/v1/deployments/deployment/:organizationId/update',
-		async (request, reply) => {
-			const actor = request.headers['x-actor'];
-			if (typeof actor !== 'string' || actor === '')
-				return reply.code(400).send({ error: 'No actor' });
-			const { organizationId } = request.params;
-			const organization = organizations.get(organizationId);
-			if (organization === undefined)
-				return reply.code(404).send({ error: 'Deployment not found' });
-			if (refusesUpdate) {
-				refusesUpdate = false;
-				return reply.code(503).send({ error: 'Unavailable' });
-			}
-			const current = readStatus(organizationId);
-			if (current.status !== 'succeeded' || updateControls.busyNextUpdate) {
-				updateControls.busyNextUpdate = false;
-				updateControls.busyAnswers += 1;
-				return reply.code(409).send({
-					error: `Deployment for ${organizationId} must be in succeeded state to update its chart (current: ${current.status})`
-				});
-			}
-			updates.push({
-				organizationId,
-				app: request.body.app,
-				version: request.body.version,
-				force: request.body.force,
-				actor: decodeURIComponent(actor)
-			});
-			const fails = updateControls.failsNextCheck;
-			updateControls.failsNextCheck = false;
-			const hold = heldNextUpdate;
-			heldNextUpdate = null;
-			// The renders of an organization run one after the other, after the answer.
-			const previous = renders.get(organizationId) ?? null;
-			const renderAfter = async (): Promise<void> => {
-				await previous;
-				await sleep(PICKUP_MS);
-				const deployedAt = new Date().toISOString();
-				statuses.set(organizationId, makeStatus('updating', deployedAt));
-				hold?.markTaken();
-				await hold?.released;
-				const rendered = await render(organizationId, organization.synapse);
-				statuses.set(organizationId, makeStatus('verifying', deployedAt));
-				if (fails) {
-					await organization.synapse?.loadRegistrations(
-						passedRegistrations.get(organizationId) ?? new Map<string, string>()
-					);
-					statuses.set(organizationId, makeStatus('failed', deployedAt));
-					return;
-				}
-				passedRegistrations.set(organizationId, rendered);
-				statuses.set(organizationId, makeStatus('succeeded', deployedAt));
-			};
-			renders.set(organizationId, renderAfter());
-			return reply.code(202).send({ success: true, organizationId });
+
+	const readActor = (request: FastifyRequest): string | null => {
+		const actor = request.headers['x-actor'];
+		return typeof actor === 'string' && actor !== '' ? decodeURIComponent(actor) : null;
+	};
+	// Someone else's operation, which ends soon after.
+	const beginOperation = (organizationId: string): void => {
+		statuses.set(organizationId, makeStatus('verifying', readStatus(organizationId).deployedAt));
+		const endOperation = async (): Promise<void> => {
+			await sleep(PICKUP_MS);
+			statuses.set(organizationId, makeStatus('succeeded', new Date().toISOString()));
+		};
+		renders.set(organizationId, endOperation());
+	};
+	// Why the control plane takes no change of the organization's bridge now, null when it does.
+	const findRefusal = (organizationId: string): string | null => {
+		if (updateControls.busyNextUpdate) {
+			updateControls.busyNextUpdate = false;
+			beginOperation(organizationId);
+		} else if (readStatus(organizationId).status === 'succeeded') {
+			return organizations.get(organizationId)?.suspended === true
+				? `${organizationId} is suspended, unsuspend it before changing its Teams bridge`
+				: null;
 		}
-	);
+		updateControls.busyAnswers += 1;
+		return `Deployment for ${organizationId} must be in succeeded state to change its Teams bridge (current: ${readStatus(organizationId).status})`;
+	};
+	// The answer of a change whose Secrets and values are written: its forced update, or its refusal.
+	const enqueueUpdate = (update: ForcedUpdate, reply: FastifyReply): FastifyReply => {
+		const { organizationId, bridgeId } = update;
+		if (refusesUpdate) {
+			refusesUpdate = false;
+			return reply.code(503).send({ error: 'Unavailable' });
+		}
+		updates.push(update);
+		const synapse = organizations.get(organizationId)?.synapse;
+		const fails = updateControls.failsNextCheck;
+		updateControls.failsNextCheck = false;
+		const hold = heldNextUpdate;
+		heldNextUpdate = null;
+		// The renders of an organization run one after the other, after the answer.
+		const previous = renders.get(organizationId) ?? null;
+		const renderAfter = async (): Promise<void> => {
+			await previous;
+			await sleep(PICKUP_MS);
+			const deployedAt = new Date().toISOString();
+			statuses.set(organizationId, makeStatus('updating', deployedAt));
+			hold?.markTaken();
+			await hold?.released;
+			const rendered = await render(organizationId, synapse);
+			statuses.set(organizationId, makeStatus('verifying', deployedAt));
+			if (fails) {
+				await synapse?.loadRegistrations(
+					passedRegistrations.get(organizationId) ?? new Map<string, string>()
+				);
+				statuses.set(organizationId, makeStatus('failed', deployedAt));
+				return;
+			}
+			passedRegistrations.set(organizationId, rendered);
+			statuses.set(organizationId, makeStatus('succeeded', deployedAt));
+		};
+		renders.set(organizationId, renderAfter());
+		return reply.code(202).send({ accepted: true, organizationId, bridgeId, updateEnqueued: true });
+	};
+
+	const bridgePath = '/api/v1/deployments/deployment/:organizationId/teams-bridges/:bridgeId';
+	app.put<RegistrationRoute>(bridgePath, async (request, reply) => {
+		const actor = readActor(request);
+		const { organizationId, bridgeId } = request.params;
+		const { registration, doublePuppetRegistration } = request.body;
+		if (
+			actor === null ||
+			!/^[0-9a-f]{12}$/.test(bridgeId) ||
+			typeof registration !== 'string' ||
+			typeof doublePuppetRegistration !== 'string'
+		) {
+			return reply.code(400).send({ error: 'Invalid request' });
+		}
+		if (!organizations.has(organizationId)) {
+			return reply.code(404).send({ error: 'Deployment not found' });
+		}
+		const refusal = findRefusal(organizationId);
+		if (refusal !== null) return reply.code(409).send({ error: refusal });
+		const entries = makeEntries(bridgeId);
+		const current = listEntries(organizationId);
+		const missing = entries.filter(({ name }) => !current.some((entry) => entry.name === name));
+		if (
+			entries.some(({ name, secretName }) =>
+				current.some((entry) => entry.name === name && entry.secretName !== secretName)
+			)
+		) {
+			return reply.code(409).send({ error: `${organizationId} already has another Teams bridge` });
+		}
+		const contents = [registration, doublePuppetRegistration];
+		const isOther = entries.some(({ secretName }, index) => {
+			const stored = secrets.get(secretName)?.['registration.yaml'];
+			return stored !== undefined && stored !== contents[index];
+		});
+		if (isOther) {
+			return reply.code(409).send({
+				error: `Teams bridge ${bridgeId} has other registrations: unregister it and delete them first`
+			});
+		}
+		entries.forEach(({ secretName }, index) => {
+			secrets.set(secretName, { 'registration.yaml': contents[index] ?? '' });
+		});
+		writeEntries(organizationId, [...current, ...missing]);
+		return enqueueUpdate({ organizationId, bridgeId, change: 'register', actor }, reply);
+	});
+	app.delete<BridgeRoute>(bridgePath, async (request, reply) => {
+		const actor = readActor(request);
+		if (actor === null) return reply.code(400).send({ error: 'No actor' });
+		const { organizationId, bridgeId } = request.params;
+		const named = isNamed(organizationId, bridgeId);
+		const getsNoUpdate =
+			!organizations.has(organizationId) || readStatus(organizationId).status === 'failed';
+		const refusal = getsNoUpdate ? null : findRefusal(organizationId);
+		if (refusal !== null) return reply.code(409).send({ error: refusal });
+		const entries = makeEntries(bridgeId);
+		if (named) {
+			writeEntries(
+				organizationId,
+				listEntries(organizationId).filter(
+					({ secretName }) => !entries.some((entry) => entry.secretName === secretName)
+				)
+			);
+		}
+		if (getsNoUpdate || (!named && !entries.some(({ secretName }) => secrets.has(secretName)))) {
+			return reply.send({ accepted: true, organizationId, bridgeId, updateEnqueued: false });
+		}
+		return enqueueUpdate({ organizationId, bridgeId, change: 'unregister', actor }, reply);
+	});
+	app.delete<BridgeRoute>(`${bridgePath}/registrations`, async (request, reply) => {
+		if (readActor(request) === null) return reply.code(400).send({ error: 'No actor' });
+		const { organizationId, bridgeId } = request.params;
+		const isDeployed = organizations.has(organizationId);
+		if (updateControls.busyNextDeletion) {
+			updateControls.busyNextDeletion = false;
+			beginOperation(organizationId);
+		}
+		const { status } = readStatus(organizationId);
+		if (isDeployed && status !== 'succeeded') {
+			updateControls.busyAnswers += 1;
+			return reply.code(409).send({
+				error: `Deployment for ${organizationId} must be in succeeded state to delete a bridge's registrations (current: ${status})`
+			});
+		}
+		if (isNamed(organizationId, bridgeId)) {
+			return reply
+				.code(409)
+				.send({ error: `The registrations of Teams bridge ${bridgeId} are still in use` });
+		}
+		for (const { secretName } of makeEntries(bridgeId)) secrets.delete(secretName);
+		return reply.send({ success: true, organizationId, bridgeId });
+	});
 	app.get<{ Params: { organizationId: string } }>(
 		'/api/v1/deployments/deployment/:organizationId/status',
 		async (request, reply) => {
@@ -356,25 +399,23 @@ export async function startFakeWorkplace(
 	await app.listen({ host: options.listenHost ?? LISTEN_HOST_FOR_CONTAINERS, port: 0 });
 	const address = app.server.address();
 	if (address === null || typeof address === 'string') throw new Error('The fake has no port');
-	const url = `http://127.0.0.1:${address.port}`;
 	return {
-		kubernetesUrl: url,
-		tokenFile,
-		controlPlaneUrl: `${url}/api/v1/deployments`,
-		serviceAccountToken,
-		opsToken,
-		namespace: NAMESPACE,
+		controlPlaneUrl: `http://127.0.0.1:${address.port}/api/v1/deployments`,
+		token,
 		updates,
 		listSecretNames: () => [...secrets.keys()].sort(),
-		readSecret: (name) => secrets.get(name)?.data ?? null,
+		readSecret: (name) => secrets.get(name) ?? null,
 		writeSecret: (name, data) => {
-			store(name, {}, { ...data });
+			secrets.set(name, { ...data });
 		},
 		failNextCheck: () => {
 			updateControls.failsNextCheck = true;
 		},
 		answerNextUpdateBusy: () => {
 			updateControls.busyNextUpdate = true;
+		},
+		answerNextDeletionBusy: () => {
+			updateControls.busyNextDeletion = true;
 		},
 		holdNextUpdate: () => {
 			const taken = Promise.withResolvers<void>();
@@ -403,33 +444,6 @@ export async function startFakeWorkplace(
 		close: async () => {
 			await Promise.allSettled([...renders.values()]);
 			await app.close();
-			await rm(tokenDir, { recursive: true, force: true });
 		}
 	};
-}
-
-interface SecretBody {
-	readonly metadata?: {
-		readonly name?: string;
-		readonly labels?: Record<string, string>;
-		readonly resourceVersion?: string;
-	};
-	readonly data?: Record<string, string>;
-	readonly stringData?: Record<string, string>;
-}
-
-function readData(body: SecretBody): Record<string, string> {
-	const decoded = Object.fromEntries(
-		Object.entries(body.data ?? {}).map(([key, value]) => [
-			key,
-			Buffer.from(value, 'base64').toString('utf8')
-		])
-	);
-	return { ...decoded, ...body.stringData };
-}
-
-function encode(data: Readonly<Record<string, string>>): Record<string, string> {
-	return Object.fromEntries(
-		Object.entries(data).map(([key, value]) => [key, Buffer.from(value, 'utf8').toString('base64')])
-	);
 }

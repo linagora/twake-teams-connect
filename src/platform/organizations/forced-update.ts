@@ -1,6 +1,11 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 
-import type { ControlPlaneApi, DeploymentStatus } from './control-plane.js';
+import {
+	RegistrationRefusedError,
+	type ControlPlaneApi,
+	type DeploymentStatus,
+	type RegistrationChange
+} from './control-plane.js';
 
 // How often the platform reads the control plane's status while another operation or its own
 // update runs: a status read costs the control plane one row, where a refused update costs it an
@@ -27,17 +32,21 @@ export class ForcedUpdateError extends Error {
 	}
 }
 
-// Forces the organization's update and follows it to its end (#278). The control plane takes an
-// update only while its deployment of the organization succeeded, deploys the chart, checks the
-// organization's releases, and rolls the chart back when the check fails. The platform forces the
-// update once a read shows the deployment succeeded, a read that then stands for the deployment
-// before the update: the update ended once the status succeeded with another deployedAt, or
-// failed. A status read that fails is read again until the time runs out. An update the control
-// plane took and then skipped looks like one it has not started, until the time runs out.
-export async function forceUpdateToItsEnd(
+export interface AskedChange {
+	readonly ask: () => Promise<RegistrationChange>;
+	// Whether the control plane is asked even when the deployment failed, where it makes the change
+	// without an update: the deployment team's retry then renders the organization with it.
+	readonly asksOnceFailed: boolean;
+}
+
+// The control plane takes a change only while its deployment of the organization succeeded (#278).
+// The read before the change stands for the deployment before the update: the update ended once the
+// status succeeded with another deployedAt, or failed. An update the control plane took and then
+// skipped looks like one it has not started, until the time runs out.
+export async function changeRegistrationToItsEnd(
 	controlPlane: ControlPlaneApi,
 	organizationId: string,
-	chartVersion: string,
+	change: AskedChange,
 	timeoutMs: number
 ): Promise<void> {
 	const deadline = Date.now() + timeoutMs;
@@ -54,13 +63,21 @@ export async function forceUpdateToItsEnd(
 	let before = await fetchUntilDeadline();
 	for (;;) {
 		if (STOPPED_STATES.has(before.status)) {
+			if (before.status === 'failed' && change.asksOnceFailed) await change.ask();
 			throw new ForcedUpdateError('holds the deployment stopped', before);
 		}
-		// A 409 means another operation began after the read.
-		const taken =
-			before.status === 'succeeded' &&
-			(await controlPlane.forceUpdate(organizationId, chartVersion)) === 'accepted';
-		if (taken) break;
+		if (before.status === 'succeeded') {
+			const answer = await change.ask();
+			if (answer.kind === 'accepted') break;
+			if (answer.kind === 'nothing to update') return;
+			// Another operation that began after the read shows in the status; without one, the control
+			// plane refuses the change itself, and would again.
+			const now = await fetchUntilDeadline();
+			if (now.status === 'succeeded' && now.deployedAt === before.deployedAt) {
+				throw new RegistrationRefusedError(answer.reason);
+			}
+			before = now;
+		}
 		if (Date.now() >= deadline) {
 			throw new ForcedUpdateError('ran another operation until the time ran out', before);
 		}

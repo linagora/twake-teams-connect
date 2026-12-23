@@ -191,7 +191,7 @@ describe("a sponsor's bridge deleted from the platform", () => {
 		expect(interrupted.body).toMatchObject({
 			error: 'failed',
 			step: 'registrations',
-			reason: 'The control plane answered 503 to the forced update',
+			reason: 'The control plane answered 503 to the unregistration of the bridge',
 			bridge: { state: 'deleting', failedStep: 'registrations' }
 		});
 		expect(proxy.countFaultedSends()).toBe(1);

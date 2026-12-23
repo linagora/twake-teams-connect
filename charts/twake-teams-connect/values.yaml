@@ -155,9 +155,9 @@ notificationService:
 # The platform, which runs the bridge of each Twake Workplace B2B organization, each as a process of
 # its own (ADR 0009): true deploys it, once bridge.enabled and notificationService.enabled are false,
 # since the platform runs the bridges itself. Each key under its config sets the variable of the
-# same name in camel case, which .env.platform.example describes: organizationsNamespace sets
-# ORGANIZATIONS_NAMESPACE. A key left empty is not set, and the platform's default applies.
-# Kubernetes' API and the bridges' command keep their defaults, the pod's own.
+# same name in camel case, which .env.platform.example describes: controlPlaneUrl sets
+# CONTROL_PLANE_URL. A key left empty is not set, and the platform's default applies. The bridges'
+# command keeps its default, the image's own.
 platform:
   enabled: false
   config:
@@ -183,10 +183,8 @@ platform:
     # Defaults to 604800, seven days: how long a connection URL serves, unless it was used or
     # revoked.
     platformConnectionUrlLifetimeSeconds: ''
-    # Required: the namespace of the organizations' Synapses, where the platform writes each
-    # bridge's registrations and the organization's twake-chat values.
-    organizationsNamespace: ''
-    # Required: the chat control plane's deployments API, https://<host>/api/v1/deployments.
+    # Required: the chat control plane's deployments API, https://<host>/api/v1/deployments, which
+    # registers each bridge on its organization's Synapse.
     controlPlaneUrl: ''
     # Required: the email address the control plane's audit names as acting.
     controlPlaneActor: ''
@@ -229,7 +227,7 @@ platform:
     ldapRestServiceId: ''
     ldapRestCacheSeconds: ''
   # The secret settings: DATABASE_URL, PLATFORM_ADMIN_TOKEN, PLATFORM_SECRET_KEY,
-  # PLATFORM_DATABASE_ADMIN_URL, CONTROL_PLANE_OPS_TOKEN, BRIDGE_MICROSOFT_CLIENT_CERTIFICATE with
+  # PLATFORM_DATABASE_ADMIN_URL, CONTROL_PLANE_TOKEN, BRIDGE_MICROSOFT_CLIENT_CERTIFICATE with
   # BRIDGE_MICROSOFT_CLIENT_PRIVATE_KEY, or BRIDGE_MICROSOFT_CLIENT_SECRET, SSO_PLATFORM_CLIENT_SECRET
   # with the console, LDAP_REST_HMAC_SECRET with the directory's address, and, for Sentry,
   # SENTRY_DSN and BRIDGE_SENTRY_DSN. They come from the Secret named here, or else from secretEnv,

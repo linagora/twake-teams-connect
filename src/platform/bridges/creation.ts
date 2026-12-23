@@ -3,9 +3,8 @@ import type { DatabaseHandle } from '../../infra/db.js';
 import type { SecretBox } from '../../infra/crypto.js';
 import type { Logger } from '../../infra/logger.js';
 import type { PlatformConfig } from '../config.js';
-import { ControlPlaneError } from '../organizations/control-plane.js';
+import { ControlPlaneError, RegistrationRefusedError } from '../organizations/control-plane.js';
 import { ForcedUpdateError } from '../organizations/forced-update.js';
-import { KubernetesError } from '../organizations/kubernetes.js';
 import {
 	OrganizationRegistrationError,
 	type OrganizationRegistrar
@@ -180,7 +179,7 @@ export async function runCreationSteps(
 		if (waits) {
 			// A bridge that waits is registered nowhere: what a run of the steps registered, before the
 			// bridge's tenants lost their home tenant, goes. A creation that never had a home tenant has
-			// nothing to take away, and reads no Secret of the organization.
+			// nothing to take away, and asks the control plane nothing.
 			if (mayBeRegistered) await deps.registrar.unregister(bridge);
 		} else {
 			await deps.registrar.register(
@@ -266,13 +265,12 @@ export async function startBridgeToRemove(
 	return startBridgeProcess(deps, bridge, secrets, databaseUrl, true);
 }
 
-// What a failure says to the platform admin: the messages of the platform's own errors, which name
-// a call and a status, or the control plane's state and step, short names it bounds, Postgres's
-// code, or else the kind of error, never a message of another's, which may carry a name or a value.
+// What a failure says to the platform admin. Only the messages of the platform's own errors are
+// shown: another's may carry a name or a value.
 export function describeFailure(error: unknown): string {
 	if (
-		error instanceof KubernetesError ||
 		error instanceof ControlPlaneError ||
+		error instanceof RegistrationRefusedError ||
 		error instanceof ForcedUpdateError ||
 		error instanceof OrganizationRegistrationError ||
 		error instanceof BridgeNotReadyError ||

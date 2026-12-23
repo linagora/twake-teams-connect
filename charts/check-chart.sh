@@ -17,7 +17,6 @@ notification_public=(--set notificationService.ingress.enabled=true
 # The platform turned on, alone, with the values it needs and its public address, and with the
 # Secret its secret manager fills, or with its own.
 platform=(--set bridge.enabled=false --set platform.enabled=true
-	--set platform.config.organizationsNamespace=saas-a
 	--set platform.config.controlPlaneUrl=https://control-plane.example.org/api/v1/deployments
 	--set platform.config.controlPlaneActor=platform@example.org
 	--set platform.config.bridgeMicrosoftClientId=00000000-0000-4000-8000-000000000000
@@ -322,7 +321,7 @@ expect_refusal 'platform beside the notification service' "$beside" \
 	"${platform[@]}" "${platform_secret[@]}" "${notification_secret[@]}"
 expect_refusal 'platform without its secret settings' 'platform.existingSecret or platform.secretEnv' \
 	"${platform[@]}"
-for value in organizationsNamespace controlPlaneUrl controlPlaneActor bridgeMicrosoftClientId shutdownDeadlineMs; do
+for value in controlPlaneUrl controlPlaneActor bridgeMicrosoftClientId shutdownDeadlineMs; do
 	expect_refusal "platform without $value" "platform.config.$value" \
 		"${platform[@]}" "${platform_secret[@]}" --set "platform.config.$value="
 done
@@ -331,12 +330,12 @@ expect_refusal 'platform without its public address' \
 	"${platform[@]}" "${platform_secret[@]}" --set platform.ingress.enabled=false
 expect 'platform alone' \
 	"$(render "${platform[@]}" "${platform_secret[@]}" | sed -n 's/^kind: //p' | sort | tr '\n' ' ')" \
-	'Deployment Ingress Role RoleBinding Service ServiceAccount '
+	'Deployment Ingress Service ServiceAccount '
 
 # One platform at a time, replaced rather than doubled at an upgrade, by its own command, which
 # runs as the bridge does: as non-root, on a read-only root filesystem, without privileges, with
-# its probes on its internal listener. It keeps the token of its ServiceAccount, for Kubernetes'
-# API, and stops its bridges within its pod's grace period.
+# its probes on its internal listener. It has no token for Kubernetes' API, and stops its bridges
+# within its pod's grace period.
 expect 'platform Deployment' "$(render_platform_deployment | sed -n 's/^  name: //p')" 'bridge-platform'
 expect 'platform command' "$(render_platform_deployment | sed -n 's/^ *command: //p')" \
 	'[node, --import, ./dist/platform/instrument.js, dist/platform/main.js]'
@@ -354,7 +353,7 @@ expect 'platform probes' "$(render_platform_deployment | sed -n 's/^ *path: //p'
 expect 'platform probes port' \
 	"$(render_platform_deployment | sed -n 's/^ *port: //p' | sort -u | tr '\n' ' ')" 'internal '
 expect 'platform ServiceAccount token' \
-	"$(render_platform_deployment | sed -n 's/^ *automountServiceAccountToken: //p')" 'true'
+	"$(render_platform_deployment | sed -n 's/^ *automountServiceAccountToken: //p')" 'false'
 expect 'platform grace period' \
 	"$(render_platform_deployment | sed -n 's/^ *terminationGracePeriodSeconds: //p')" '40'
 expect 'platform grace period after its deadline' \
@@ -471,18 +470,6 @@ expect 'platform directory service id' \
 expect 'platform directory cache' \
 	"$(platform_env_value LDAP_REST_CACHE_SECONDS "${platform_console[@]}" --set platform.config.ldapRestCacheSeconds=120)" '"120"'
 
-# The platform's rights: read, write and delete the Secrets of the organizations' namespace, and
-# nothing else, through its own ServiceAccount.
-platform_rights_manifest=$(render "${platform[@]}" "${platform_secret[@]}" \
-	--show-only templates/platform/rbac.yaml)
-expect 'platform rights namespace' \
-	"$(sed -n 's/^  namespace: //p' <<<"$platform_rights_manifest" | tr '\n' ' ')" 'saas-a saas-a '
-expect 'platform rights resources' "$(sed -n 's/^ *resources: //p' <<<"$platform_rights_manifest")" '[secrets]'
-expect 'platform rights verbs' "$(sed -n 's/^ *verbs: //p' <<<"$platform_rights_manifest")" '[get, create, update, delete]'
-expect 'platform rights subject' \
-	"$(sed -n '/^subjects:/,$p' <<<"$platform_rights_manifest" | sed -n 's/^ *name: //p; s/^ *namespace: //p' | tr '\n' ' ')" \
-	'bridge-platform chat '
-
 # The platform's secret settings come from the Secret its secret manager fills, which wins, or from
 # the chart's, and never from its Deployment's environment.
 expect 'platform existing secret wins' \
@@ -496,7 +483,7 @@ expect 'platform own secret reference' \
 	"$(render "${platform[@]}" "${platform_own_secret[@]}" --show-only templates/platform/deployment.yaml |
 		grep -A1 'secretRef:' | sed -n 's/^ *name: //p')" 'bridge-platform-env'
 platform_secrets=(DATABASE_URL PLATFORM_ADMIN_TOKEN PLATFORM_DASHBOARD_TOKEN PLATFORM_TWAKE_PRO_TOKEN
-	PLATFORM_SECRET_KEY PLATFORM_DATABASE_ADMIN_URL CONTROL_PLANE_OPS_TOKEN
+	PLATFORM_SECRET_KEY PLATFORM_DATABASE_ADMIN_URL CONTROL_PLANE_TOKEN
 	BRIDGE_MICROSOFT_CLIENT_CERTIFICATE BRIDGE_MICROSOFT_CLIENT_PRIVATE_KEY
 	BRIDGE_MICROSOFT_CLIENT_SECRET SSO_PLATFORM_CLIENT_SECRET LDAP_REST_HMAC_SECRET SENTRY_DSN
 	BRIDGE_SENTRY_DSN)

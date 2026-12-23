@@ -339,7 +339,7 @@ The answers hold words, never a sentence of the platform's, so that each applica
 | --- | --- |
 | A bridge's `state` | `creating`, `waiting for its home tenant`, `running`, `failing` (it runs and its process keeps exiting), `deleting` |
 | `failedStep` of a bridge | The step of its creation, its deletion or a change of its tenants that failed last: `database`, `registrations`, `start`, `restart`, `links`; null until one fails, and null again while a creation or a deletion that was asked again goes on |
-| `failedReason` of a bridge | Why that step failed, in the platform's own English sentence, which names the call and the status that failed, such as `The control plane answered 503 to the forced update`, or the kind of the failure; null when `failedStep` is. It is no word: show it as it comes, for a platform admin to read, as the `reason` of a refusal is |
+| `failedReason` of a bridge | Why that step failed, in the platform's own English sentence, which names the call and the status that failed, such as `The control plane answered 503 to the unregistration of the bridge`, or the kind of the failure; null when `failedStep` is. It is no word: show it as it comes, for a platform admin to read, as the `reason` of a refusal is |
 | `deployment.status` and `deployment.step` | The control plane's own, such as `succeeded` or `failed`; null when it says none |
 | `controlPlane` | `available`, `unavailable` |
 | A connection's `role` | `home`, `partner` |
