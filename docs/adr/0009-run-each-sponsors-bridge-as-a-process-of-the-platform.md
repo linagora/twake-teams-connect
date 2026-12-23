@@ -9,7 +9,7 @@ From the pilot on, LINAGORA runs the bridge of each sponsor on a platform that c
 ## Consequences
 
 - One installation holds every sponsor's bridge: when its pod stops, every bridge stops until it starts again. The platform starts again a bridge whose process exits. Past what one pod holds, a second installation takes its own sponsors.
-- The platform holds every bridge's secrets, the certificate of the Entra app (ADR 0010) and the operations token of Twake Workplace's chat control plane, through which it registers a bridge on an organization's Synapse: reaching the platform reaches every sponsor. The threat model of `docs/production-readiness.md` covers it.
+- The platform holds every bridge's secrets, the certificate of the Entra app (ADR 0010) and its token of Twake Workplace's chat control plane, through which it registers a bridge on an organization's Synapse: reaching the platform reaches every sponsor. The threat model of `docs/production-readiness.md` covers it.
 - The platform's public address serves every bridge's sign-in callback, Graph's notifications and file URLs.
 - A bridge outside the platform, deployed with the chart, stays possible: the bridge itself does not change.
 

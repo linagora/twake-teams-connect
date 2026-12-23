@@ -6,17 +6,13 @@ import { watchProcess, type ServiceEnv, type ServiceProcess } from './service-pr
 // command, as the non-root user it names, on a read-only root filesystem, on the host's network so
 // that it reaches the fakes and the database the harness started, and is reached as a service run
 // from the sources is. The environment goes by name, never by value, so that no secret is on a
-// command line. The files that the settings name, which the harness wrote on the host, are in the
-// container at the same path, read-only, as a deployment's secret volume is. Linux only: Docker
-// Desktop's host network is not the Mac's.
+// command line. Linux only: Docker Desktop's host network is not the Mac's.
 export function startImageProcess(
 	image: string,
 	command: readonly string[],
-	env: ServiceEnv,
-	files: readonly string[] = []
+	env: ServiceEnv
 ): ServiceProcess {
 	const names = Object.keys(env).flatMap((name) => ['--env', name]);
-	const mounts = files.flatMap((file) => ['--volume', `${file}:${file}:ro`]);
 	const child = spawn(
 		'docker',
 		[
@@ -30,7 +26,6 @@ export function startImageProcess(
 			'--label',
 			'twake-teams-connect.test=true',
 			...names,
-			...mounts,
 			image,
 			...command
 		],

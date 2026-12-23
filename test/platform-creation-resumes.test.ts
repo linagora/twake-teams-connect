@@ -122,7 +122,7 @@ describe("a bridge's creation interrupted midway", () => {
 		expect(refused.body).toMatchObject({
 			error: 'failed',
 			step: 'registrations',
-			reason: 'The control plane answered 503 to the forced update',
+			reason: 'The control plane answered 503 to the registration of the bridge',
 			bridge: { state: 'creating', failedStep: 'registrations', running: false }
 		});
 		const bridgeId = (refused.body as { bridge: Bridge }).bridge.id;

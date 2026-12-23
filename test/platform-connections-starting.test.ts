@@ -302,7 +302,7 @@ describe('a tenant admin whose connection starts the bridge', () => {
 			expect(use).toMatchObject({
 				outcome: 'failed',
 				step: 'registrations',
-				reason: 'The control plane answered 503 to the forced update',
+				reason: 'The control plane answered 503 to the registration of the bridge',
 				targets: [
 					{ kind: 'bridge', id, change: 'changed' },
 					{ kind: 'tenant', id: CONTOSO.id, change: 'added' },

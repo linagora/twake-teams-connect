@@ -171,9 +171,8 @@ describe('the platform', () => {
 		expect(workplace.updates).toEqual([
 			{
 				organizationId: ORGANIZATION,
-				app: 'twake-chat',
-				version: CHART_VERSION,
-				force: true,
+				bridgeId: bridge.id,
+				change: 'register',
 				actor: PLATFORM_ACTOR
 			}
 		]);
@@ -210,7 +209,7 @@ describe('the platform', () => {
 		expect(synapse.restarts).toBe(1);
 	});
 
-	it('writes nothing for an organization whose values name another Teams bridge, and says why', async () => {
+	it('registers nothing for an organization whose values name another Teams bridge, and says why in the words of the control plane', async () => {
 		const secretsBefore = workplace.listSecretNames();
 
 		const answer = await askToCreate(TAKEN_ORGANIZATION);
@@ -219,7 +218,7 @@ describe('the platform', () => {
 		expect(answer.body).toMatchObject({
 			error: 'failed',
 			step: 'registrations',
-			reason: "The organization's twake-chat values name another Teams bridge",
+			reason: `The control plane refused the change: ${TAKEN_ORGANIZATION} already has another Teams bridge`,
 			bridge: { state: 'creating', failedStep: 'registrations' }
 		});
 		expect(workplace.listSecretNames()).toEqual(secretsBefore);

@@ -15,7 +15,7 @@
       "twakeChatUrl": "https://chat.acme.example.com",
       "state": "deleting",
       "failedStep": "registrations",
-      "failedReason": "The control plane answered 503 to the forced update",
+      "failedReason": "The control plane answered 503 to the unregistration of the bridge",
       "exitsInRow": 0,
       "links": null,
       "tenants": {

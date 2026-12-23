@@ -184,9 +184,9 @@ describe("the console's organizations", () => {
 		});
 		const running = await createPlatformBridge(platform, 'org-west', synapse, teams);
 		const failedId = (failed.body as { bridge: { id: string } }).bridge.id;
-		hideRegistrationTokens(platform, workplace, failedId);
 		hideRegistrationTokens(platform, workplace, running.id);
 		expect([waiting.status, orphan.status, failed.status]).toEqual([201, 201, 502]);
+		expect(workplace.listSecretNames().filter((name) => name.includes(failedId))).toEqual([]);
 
 		const answer = await admin.call('GET', '/organizations');
 

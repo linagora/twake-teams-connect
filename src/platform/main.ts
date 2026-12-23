@@ -31,7 +31,6 @@ import { makeDirectory } from './directory/directory.js';
 import { makeLdapRest } from './directory/ldap-rest.js';
 import { makePlatformMetrics } from './metrics.js';
 import { makeControlPlaneApi } from './organizations/control-plane.js';
-import { makeSecretsApi } from './organizations/kubernetes.js';
 import { makeOrganizationRegistrar } from './organizations/registrar.js';
 import { registerBridgeProxy, registerPublicRoutes } from './proxy.js';
 import { makeTraceErasure } from './trace/erasure.js';
@@ -78,7 +77,6 @@ async function start(config: PlatformConfig, logger: Logger): Promise<void> {
 		processes,
 		locks: makeBridgeLocks(),
 		registrar: makeOrganizationRegistrar({
-			secrets: makeSecretsApi(config.kubernetes),
 			controlPlane,
 			updateTimeoutMs: config.controlPlaneUpdateTimeoutMs
 		}),

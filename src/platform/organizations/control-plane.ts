@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import type { BridgeRegistrations } from '../bridges/registrations.js';
 import type { ControlPlane } from '../config.js';
 
 const REQUEST_TIMEOUT_MS = 15_000;
@@ -25,24 +26,52 @@ export interface Deployment {
 	readonly suspended: boolean;
 }
 
-// What a forced update got: taken, or refused with 409 while the control plane deploys or checks
-// another update of the organization, which holds it in a state other than succeeded.
-export type ForcedUpdateAnswer = 'accepted' | 'busy';
+// A bridge's place on the control plane: its id names its two registrations there.
+export interface OrganizationBridge {
+	readonly id: string;
+	readonly organizationId: string;
+}
 
-// Twake Workplace's chat control plane, with its operations token and the actor its audit names
-// (twake-chat-control-plane's README, routes and ops-auth middleware, read 2026-12-18).
+// The control plane refuses a change with 409 while it deploys or checks another update of the
+// organization, and for good when the organization cannot take the change, as when it has another
+// Teams bridge.
+export type RegistrationChange =
+	| { readonly kind: 'accepted' }
+	| { readonly kind: 'nothing to update' }
+	| { readonly kind: 'refused'; readonly reason: string };
+
+// Twake Workplace's chat control plane, with the token it gives the platform, which opens these
+// calls alone, and the actor its audit names (twake-chat-control-plane's deployments' routes and
+// controllers, at 6574d8372, read 2026-12-23).
 export interface ControlPlaneApi {
-	// The twake-chat chart version the organization runs, null when the control plane deploys no
-	// Twake Chat for it.
-	findChartVersion(organizationId: string): Promise<string | null>;
+	// Whether the control plane deploys a Twake Chat for the organization.
+	isDeployed(organizationId: string): Promise<boolean>;
 	// The organizations the control plane deploys, its deleted ones left out, in its own order.
 	listDeployments(): Promise<readonly Deployment[]>;
 	// The organization's deployment as the control plane's status route gives it (5.3.24's source,
 	// its deployments' routes and status controller, read 2026-12-19).
 	fetchDeploymentStatus(organizationId: string): Promise<DeploymentStatus>;
-	// Renders the organization's Synapse again at that version, which loads the application
-	// services its values name, once the control plane takes it.
-	forceUpdate(organizationId: string, chartVersion: string): Promise<ForcedUpdateAnswer>;
+	// Puts the bridge's two registrations on the organization's Synapse. The same ones can be put
+	// again; others only once unregisterBridge and deleteRegistrations took the first away.
+	registerBridge(
+		bridge: OrganizationBridge,
+		registrations: BridgeRegistrations
+	): Promise<RegistrationChange>;
+	// Takes the bridge off the organization's Synapse. The control plane keeps its registrations,
+	// which the Synapse uses until the update ends. An organization whose deployment failed gets no
+	// update: the deployment team's retry then renders it without the bridge.
+	unregisterBridge(bridge: OrganizationBridge): Promise<RegistrationChange>;
+	// Deletes the registrations of a bridge that no Synapse uses anymore, which needs no update.
+	deleteRegistrations(bridge: OrganizationBridge): Promise<RegistrationChange>;
+}
+
+// Its message carries the control plane's reason, which names the organization, its chart version
+// or the bridge, and no value of theirs.
+export class RegistrationRefusedError extends Error {
+	override readonly name = 'RegistrationRefusedError';
+	constructor(reason: string) {
+		super(`The control plane refused the change: ${reason}`);
+	}
 }
 
 // A call the control plane answered with an unexpected status. Its message names the call and the
@@ -76,6 +105,8 @@ const deployments = z.array(
 	})
 );
 
+const refusal = z.looseObject({ error: z.string().min(1).max(300) });
+
 const deploymentStatus = z.looseObject({
 	chat: z.looseObject({
 		status: shortName,
@@ -86,7 +117,7 @@ const deploymentStatus = z.looseObject({
 
 export function makeControlPlaneApi(controlPlane: ControlPlane): ControlPlaneApi {
 	const headers = {
-		authorization: `Bearer ${controlPlane.opsToken}`,
+		authorization: `Bearer ${controlPlane.token}`,
 		// As Twake Workplace's dashboard sends it.
 		'x-actor': encodeURIComponent(controlPlane.actor),
 		accept: 'application/json'
@@ -108,13 +139,28 @@ export function makeControlPlaneApi(controlPlane: ControlPlane): ControlPlaneApi
 		}
 		return summaries.data;
 	};
+	const bridgeUrl = (bridge: OrganizationBridge): URL =>
+		deploymentUrl(bridge.organizationId, `teams-bridges/${encodeURIComponent(bridge.id)}`);
+	const changeRegistration = async (
+		operation: string,
+		url: URL,
+		request: RequestInit
+	): Promise<RegistrationChange> => {
+		const answer = await fetch(url, {
+			...request,
+			signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
+		});
+		if (answer.status === 202) return { kind: 'accepted' };
+		if (answer.status === 200) return { kind: 'nothing to update' };
+		if (answer.status === 409) return { kind: 'refused', reason: await readRefusal(answer) };
+		throw new ControlPlaneError(operation, answer.status);
+	};
 	return {
-		findChartVersion: async (organizationId) => {
-			const found = (await fetchList(chartVersions)).find(
-				(summary) => summary.organization === organizationId
-			);
-			return found?.chartVersion ?? null;
-		},
+		isDeployed: async (organizationId) =>
+			(await fetchList(chartVersions)).some(
+				({ organization, chartVersion }) =>
+					organization === organizationId && typeof chartVersion === 'string'
+			),
 		listDeployments: async () =>
 			(await fetchList(deployments)).map(
 				({ organization, domain, status, currentStep, suspended }): Deployment => ({
@@ -137,18 +183,30 @@ export function makeControlPlaneApi(controlPlane: ControlPlane): ControlPlaneApi
 			const { status, currentStep, deployedAt } = parsed.data.chat;
 			return { status, currentStep: currentStep ?? null, deployedAt: deployedAt ?? null };
 		},
-		forceUpdate: async (organizationId, chartVersion) => {
-			const updated = await fetch(deploymentUrl(organizationId, 'update'), {
-				method: 'POST',
+		registerBridge: (bridge, registrations) =>
+			changeRegistration('the registration of the bridge', bridgeUrl(bridge), {
+				method: 'PUT',
 				headers: { ...headers, 'content-type': 'application/json' },
-				body: JSON.stringify({ app: 'twake-chat', version: chartVersion, force: true }),
-				signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
-			});
-			if (updated.status === 409) return 'busy';
-			if (updated.status !== 202 && updated.status !== 200) {
-				throw new ControlPlaneError('the forced update', updated.status);
-			}
-			return 'accepted';
-		}
+				body: JSON.stringify({
+					registration: registrations.main,
+					doublePuppetRegistration: registrations.doublePuppet
+				})
+			}),
+		unregisterBridge: (bridge) =>
+			changeRegistration('the unregistration of the bridge', bridgeUrl(bridge), {
+				method: 'DELETE',
+				headers
+			}),
+		deleteRegistrations: (bridge) =>
+			changeRegistration(
+				"the deletion of the bridge's registrations",
+				new URL(`${bridgeUrl(bridge).href}/registrations`),
+				{ method: 'DELETE', headers }
+			)
 	};
+}
+
+async function readRefusal(answer: Response): Promise<string> {
+	const parsed = refusal.safeParse(await answer.json().catch(() => null));
+	return parsed.success ? parsed.data.error : 'it gave no reason';
 }

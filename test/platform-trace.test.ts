@@ -440,7 +440,7 @@ describe("the platform's trace of each change of its admin API", () => {
 			organizationId: ORGANIZATION,
 			outcome: 'failed',
 			step: 'registrations',
-			reason: 'The control plane answered 503 to the forced update',
+			reason: 'The control plane answered 503 to the unregistration of the bridge',
 			targets: [{ kind: 'bridge', id: bridgeId, change: 'changed' }]
 		});
 		expect(done).toMatchObject({

@@ -85,12 +85,49 @@ describe("the platform and the control plane's check of its updates", () => {
 		expect((await platformBridge.waitForAnswer(alice, roomId)).body).toMatch(/^Commandes/);
 	}, 300_000);
 
-	it('forces no update while the control plane runs another operation, asks again one it refuses with 409, and completes a deletion once its update is taken and checked', async () => {
+	it('takes a bridge off an organization whose deployment failed without an update, and keeps its registrations until an update passed', async () => {
+		if (bridgeId === null) throw new Error('No bridge was created');
+		const readValues = () => workplace.readSecret(`twake-chat-values-${ORGANIZATION}`);
+		const registrations = [
+			`twake-teams-connect-${bridgeId}`,
+			`twake-teams-connect-${bridgeId}-double-puppet`
+		];
+		workplace.failNextCheck();
+		const failed = await platform.callApi('DELETE', `/bridges/${bridgeId}`);
+		const updates = workplace.updates.length;
+
+		const stopped = await platform.callApi('DELETE', `/bridges/${bridgeId}`);
+
+		expect(failed).toMatchObject({
+			status: 502,
+			body: {
+				step: 'registrations',
+				reason:
+					'The control plane failed the update: its deployment of the organization is failed at verify-upgrade'
+			}
+		});
+		expect(stopped).toMatchObject({
+			status: 502,
+			body: {
+				step: 'registrations',
+				reason:
+					'The control plane holds the deployment stopped: its deployment of the organization is failed at verify-upgrade',
+				bridge: { state: 'deleting' }
+			}
+		});
+		expect(workplace.updates).toHaveLength(updates);
+		expect(readValues()?.['values.yaml']).not.toContain(bridgeId);
+		expect(workplace.listSecretNames()).toEqual(expect.arrayContaining(registrations));
+		workplace.recoverDeployment(ORGANIZATION);
+	}, 300_000);
+
+	it('forces no update while the control plane runs another operation, asks again a change it refuses with 409, and completes a deletion once its update is taken and checked and the registrations are deleted', async () => {
 		if (bridgeId === null) throw new Error('No bridge was created');
 		const updatesBefore = workplace.updates.length;
 		const readsBefore = workplace.busyStatusReads;
 		const endOtherOperation = workplace.holdAnotherOperation(ORGANIZATION);
 		workplace.answerNextUpdateBusy();
+		workplace.answerNextDeletionBusy();
 
 		const deletion = platform.callApi('DELETE', `/bridges/${bridgeId}`);
 		await waitUntil(
@@ -103,7 +140,9 @@ describe("the platform and the control plane's check of its updates", () => {
 
 		expect(deleted.status).toBe(200);
 		expect(deleted.body).toMatchObject({ state: 'deleted' });
-		expect(workplace.busyAnswers).toBe(1);
+		// The update's, then the deletion's of the registrations.
+		expect(workplace.busyAnswers).toBe(2);
 		expect(workplace.updates).toHaveLength(updatesBefore + 1);
+		expect(workplace.listSecretNames()).toEqual([`twake-chat-values-${ORGANIZATION}`]);
 	}, 300_000);
 });
