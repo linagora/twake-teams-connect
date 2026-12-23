@@ -345,7 +345,7 @@ function isTooEarly(call: Call<unknown>): boolean {
 	return status === 400 && errorCode === 'Request_BadRequest';
 }
 
-interface FoundServicePrincipal {
+export interface FoundServicePrincipal {
 	readonly call: Call<z.output<typeof servicePrincipalsSchema>>;
 	readonly service: z.output<typeof servicePrincipalSchema> | null;
 }
@@ -356,7 +356,15 @@ async function fetchServicePrincipal(
 	session: Session,
 	appName: AppName
 ): Promise<FoundServicePrincipal> {
-	const { clientId } = requireApp(context, appName).client;
+	return fetchServicePrincipalOf(context, session, requireApp(context, appName).client.clientId);
+}
+
+// The service principal of any app in the session's tenant, by the app's id.
+export async function fetchServicePrincipalOf(
+	context: RunContext,
+	session: Session,
+	clientId: string
+): Promise<FoundServicePrincipal> {
 	const call = await context.calls.graph(
 		session,
 		{

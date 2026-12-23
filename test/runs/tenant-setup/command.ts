@@ -1,6 +1,7 @@
 import type { z } from 'zod';
 
 import type { CallbackServer } from '../../harness/sign-in-callback.js';
+import type { KnownChat } from './chats.js';
 import type { MicrosoftCalls } from './microsoft.js';
 import type { Results } from './results.js';
 import type { SessionStore } from './sessions.js';
@@ -18,6 +19,8 @@ export interface RunContext {
 	// invitation, by the id of the account they invite. They are in memory, and shown only by the
 	// command that asks for one.
 	readonly redemptionUrls: Map<string, string>;
+	// The chats of the questions on messages, by the label the agent gave each, in memory alone.
+	readonly chats: Map<string, KnownChat>;
 	// Asks the maintainer to open a page: the run prints its address and what to do there.
 	askToOpen(page: PageToOpen): void;
 }

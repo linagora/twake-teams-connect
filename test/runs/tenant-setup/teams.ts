@@ -6,7 +6,7 @@ import { isGuid } from './scrub.js';
 import { objectId, pickOne, recordCall, sessionName } from './steps.js';
 
 const OPERATION_STATUSES = ['notStarted', 'inProgress', 'succeeded', 'failed'] as const;
-const MEMBER_ROLES = z.array(z.enum(['owner', 'guest'])).default([]);
+export const MEMBER_ROLES = z.array(z.enum(['owner', 'guest'])).default([]);
 
 // A team's creation answers "202 Accepted" and its Location header holds the operation, as
 // /teams('{team id}')/operations('{id}') (Create team, updated 2026-12-05, read 2026-12-22).
@@ -150,38 +150,6 @@ export const teamCommands: readonly Command[] = [
 			recordCall(context, 'add-to-team', null, session, call, {
 				ids: { teamId: args.teamId, userId: args.userId },
 				facts: { roles: args.roles }
-			});
-		}
-	}),
-	defineCommand({
-		name: 'create-chat',
-		help:
-			'Creates a 1:1 chat between two accounts in the session, and keeps no id of the chat. ' +
-			'Arguments: session, members (two of userId and roles).',
-		args: z.strictObject({
-			session: sessionName,
-			members: z.array(z.strictObject({ userId: objectId, roles: MEMBER_ROLES })).length(2)
-		}),
-		run: async (context, args) => {
-			const session = context.sessions.require(args.session);
-			const call = await context.calls.graph(
-				session,
-				{
-					method: 'POST',
-					path: '/chats',
-					body: {
-						chatType: 'oneOnOne',
-						members: args.members.map(({ userId, roles }) => ({
-							'@odata.type': '#microsoft.graph.aadUserConversationMember',
-							roles,
-							'user@odata.bind': `https://graph.microsoft.com/v1.0/users('${userId}')`
-						}))
-					}
-				},
-				z.unknown()
-			);
-			recordCall(context, 'create-chat', null, session, call, {
-				facts: { memberCount: args.members.length }
 			});
 		}
 	})

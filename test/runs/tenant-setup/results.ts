@@ -32,7 +32,7 @@ export interface ResultRecord {
 	readonly deleted?: readonly Listed[];
 }
 
-export const LISTED_KINDS = ['guest', 'team', 'servicePrincipal', 'assignment'] as const;
+export const LISTED_KINDS = ['guest', 'team', 'servicePrincipal', 'assignment', 'grant'] as const;
 export type ListedKind = (typeof LISTED_KINDS)[number];
 
 export interface Listed {

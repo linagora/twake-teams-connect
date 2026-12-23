@@ -36,6 +36,7 @@ async function main(): Promise<number> {
 		sessions: makeSessionStore(),
 		calls: makeMicrosoftCalls(settings),
 		redemptionUrls: new Map(),
+		chats: new Map(),
 		askToOpen: (page) => {
 			results.say({ type: 'action', ...page });
 		}
