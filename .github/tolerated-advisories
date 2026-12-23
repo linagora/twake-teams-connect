@@ -1,0 +1,13 @@
+# Advisories that the check's audits leave out, one GitHub advisory id per line, each group with why
+# and when it goes (docs/architecture.md, Dependency audit; docs/decisions.md, 2026-12-23).
+
+# domutils 3, which @vector-im/matrix-bot-sdk 0.12 pulls through html-to-text 9 and htmlparser2 8.
+# Only the SDK's HTML helpers (sendHtmlText, sendHtmlNotice, replyHtmlText, replyHtmlNotice) reach
+# it, and neither the bridge nor the SDK calls them. domutils 4.1.0 fixes them; the bridge's own
+# htmlparser2 uses it. They go once html-to-text or the SDK depends on it.
+GHSA-42h4-gpjh-8xhf
+GHSA-qx47-vpjg-465w
+GHSA-f3vc-4w2g-4762
+GHSA-5pwf-qwq7-cwxj
+GHSA-pvqx-4ghw-x6gp
+GHSA-67qx-9g9r-35qr

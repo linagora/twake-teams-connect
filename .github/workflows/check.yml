@@ -19,9 +19,10 @@ jobs:
           cache: npm
       - run: npm ci
       # What ships is audited at every level, the development tools from high: drizzle-kit 0.31
-      # pulls a moderate esbuild advisory that only a development server exposes (docs/architecture.md).
-      - run: npm audit --omit=dev
-      - run: npm audit --audit-level=high
+      # pulls a moderate esbuild advisory that only a development server exposes. Both audits leave
+      # out the advisories that .github/tolerated-advisories lists, each with why (docs/architecture.md).
+      - run: .github/audit.sh low --omit=dev
+      - run: .github/audit.sh high
       - run: npm run check
 
   # The console and its journeys are packages of their own (console/): lint, types and build for
