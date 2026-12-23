@@ -63,6 +63,9 @@ async function main(): Promise<number> {
 		queue.push(() => runLine(text, table, context, () => input.close()));
 	});
 	await new Promise<void>((resolve) => input.once('close', resolve));
+	// Closing the interface leaves standard input open, and a pipe that the agent keeps open would
+	// keep the run alive after `quit`.
+	process.stdin.destroy();
 	callbacks.stopWaiting();
 	await queue.idle();
 	await callbacks.close();

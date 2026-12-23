@@ -151,6 +151,15 @@ describe('the tenant setup run', () => {
 		expect(await run.end()).toBe(0);
 	});
 
+	it("ends at quit while its standard input stays open, as the agent's pipe does", async () => {
+		const { run } = await begin();
+
+		run.send('quit');
+
+		const ended = await Promise.race([run.exited(), sleep(10_000).then(() => 'still running')]);
+		expect(ended).toBe(0);
+	});
+
 	it('signs in at the page the maintainer opens, redeems the code with the certificate and keeps no token', async () => {
 		const { run, fake } = await begin();
 		fake.decideNextPage({ kind: 'signs-in', person: admin });

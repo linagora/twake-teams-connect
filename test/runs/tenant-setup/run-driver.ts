@@ -74,6 +74,8 @@ export interface Run {
 	readEverything(): string;
 	// Closes the run's standard input, as the end of the agent's pipe does, and waits for its exit.
 	end(): Promise<number | null>;
+	// Waits for the run's exit with its standard input left open, as the agent's pipe stays open.
+	exited(): Promise<number | null>;
 	stop(): Promise<void>;
 }
 
@@ -196,6 +198,7 @@ export async function startRun(env: RunEnv): Promise<Run> {
 			child.stdin.end();
 			return closed;
 		},
+		exited: () => closed,
 		stop: async () => {
 			if (!hasEnded()) {
 				child.kill('SIGTERM');
