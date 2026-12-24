@@ -281,6 +281,8 @@ export const ITALIAN: Catalogue = {
 				several:
 					'Per collegare i Suoi account Teams, apra l’indirizzo di accesso di ciascun tenant e acceda:'
 			},
+			microsoftAsks:
+				'Microsoft Le chiede di accedere con l’account Microsoft della Sua organizzazione, se ne ha uno, altrimenti Le invia un codice al Suo indirizzo e-mail, che deve poter ricevere e-mail. Se poi Microsoft mostra una pagina in cui un’organizzazione partner chiede di leggere il Suo nome e il Suo indirizzo e-mail, la accetti.',
 			firstSignInUrls: {
 				introduction:
 					'Salve, sono il bot del bridge Teams, che collega Twake Chat ai Suoi account Teams. Lei è nell’elenco di elementi consentiti del bridge: può collegare i Suoi account. Una volta collegato un account, il bridge agisce in Teams a Suo nome: legge le Sue chat di Teams per mostrarle qui, vi invia i Suoi messaggi e ne apre di nuove quando Lei lo chiede. Può terminare un collegamento in qualsiasi momento inviandomi «unlink».',

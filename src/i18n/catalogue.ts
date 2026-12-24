@@ -154,8 +154,14 @@ export interface LinkingTexts {
 	readonly signInLine: (tenant: string, url: string) => string;
 	// What introduces the lines of sign-in URLs: for one tenant, or for several.
 	readonly signInOffer: OneOrSeveral;
+	// What Microsoft asks at a sign-in URL, on a line of its own after the lines of URLs: the account
+	// of the person's organization if they have one, otherwise a code sent to their address, which
+	// must receive mail, then, if Microsoft shows it, the page where a partner organization asks to
+	// read their name and email address.
+	readonly microsoftAsks: string;
 	// The first message to a person the allowlist names: what a link lets the bridge do in their
-	// name, then the sign-in offer, then how long the URLs stay valid.
+	// name, then the sign-in offer, then what Microsoft asks at the URLs, then how long they stay
+	// valid.
 	readonly firstSignInUrls: {
 		readonly introduction: string;
 		readonly validity: OneOrSeveral;

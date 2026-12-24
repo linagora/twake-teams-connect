@@ -271,6 +271,8 @@ export const ENGLISH: Catalogue = {
 				one: 'To link your Teams account, open the tenant’s sign-in URL and sign in:',
 				several: 'To link your Teams accounts, open the sign-in URL of each tenant and sign in:'
 			},
+			microsoftAsks:
+				'Microsoft asks you to sign in with your organization’s Microsoft account if you have one, and otherwise sends a code to your email address, which must be able to receive mail. If Microsoft then shows a page where a partner organization asks to read your name and email address, accept it.',
 			firstSignInUrls: {
 				introduction:
 					'Hello, I am the Teams bridge bot. The bridge connects Twake Chat to your Teams accounts. You are on the bridge’s allowlist: you can link your accounts. Once an account is linked, the bridge acts in Teams on your behalf: it reads your Teams chats to show them here, sends your messages to them and opens new ones when you ask. You can end a link at any time by sending me “unlink”.',

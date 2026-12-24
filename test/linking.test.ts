@@ -6,6 +6,7 @@ import { followRedirect, readForm, visit } from './harness/browser.js';
 import {
 	expectPageInLanguage,
 	LANGUAGE_CHOICES,
+	MICROSOFT_ASKS,
 	UNKNOWN_SIGN_IN_URL_TITLES
 } from './harness/languages.js';
 import {
@@ -215,12 +216,13 @@ describe('linking a Teams account', () => {
 	it('answers link with one sign-in URL per tenant of the allowlist entry, each named after its tenant', async () => {
 		const alice = await stack().registerInternalUser('alice');
 
-		const { urls } = await requestSignInUrls(stack(), alice);
+		const { urls, answer } = await requestSignInUrls(stack(), alice);
 
 		expect([...urls.keys()]).toEqual(['Contoso', 'Fabrikam']);
 		for (const url of urls.values()) {
 			expect(url.startsWith(`${stack().bridge.httpUrl}/signin/`)).toBe(true);
 		}
 		expect(new Set(urls.values()).size).toBe(2);
+		expect(answer.split('\n').at(-1)).toBe(MICROSOFT_ASKS.fr);
 	});
 });

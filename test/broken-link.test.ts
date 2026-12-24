@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { MICROSOFT_ASKS } from './harness/languages.js';
 import {
 	askBot,
 	hideIssuedTokens,
@@ -111,6 +112,8 @@ describe('a broken link', () => {
 		expect(lostPost.deliveries).toEqual([]);
 		expect(brokenStatus).toContain(`• ${partner.name} : rompue`);
 		expect([...readSignInUrls(stack(), linkAnswer).keys()]).toContain(partner.name);
+		expect(notice.body?.split('\n').at(-1)).toBe(MICROSOFT_ASKS.fr);
+		expect(linkAnswer.split('\n').at(-1)).toBe(MICROSOFT_ASKS.fr);
 		expect(page.status).toBe(200);
 		const contents = await guest.user.matrix.fetchMessageContents(room.roomId, room.ghostUserId);
 		expect(contents.map(({ content }) => content['body'])).toEqual([before, notified, lost]);

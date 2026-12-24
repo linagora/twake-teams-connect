@@ -22,6 +22,8 @@ export interface SignInUrls {
 	readonly roomId: string;
 	// Each tenant's sign-in URL by tenant name, in the order of the bot's notice.
 	readonly urls: ReadonlyMap<string, string>;
+	// The bot's whole answer.
+	readonly answer: string;
 }
 
 // Follows a sign-in URL to the simulator's page, signs in there with the address, and returns the
@@ -175,7 +177,8 @@ export async function relinkFromNotice(
 	return signIn(stack, url, user.entry.email);
 }
 
-// Sends link to the bridge bot in a new direct chat, and returns the chat and the sign-in URLs.
+// Sends link to the bridge bot in a new direct chat, and returns the chat, the sign-in URLs and the
+// bot's whole answer.
 export async function requestSignInUrls(
 	stack: LinkingBridge,
 	user: InternalUser
@@ -183,7 +186,7 @@ export async function requestSignInUrls(
 	const roomId = await stack.openDirectChat(user.matrix);
 	await user.matrix.sendText(roomId, 'link');
 	const answer = await stack.waitForAnswer(user.matrix, roomId);
-	return { roomId, urls: readSignInUrls(stack, answer.body) };
+	return { roomId, urls: readSignInUrls(stack, answer.body), answer: answer.body ?? '' };
 }
 
 // The sign-in URLs of a notice by tenant name, one per line as "• <tenant> : <URL>", which French

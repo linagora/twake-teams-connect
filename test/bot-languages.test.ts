@@ -7,6 +7,7 @@ import {
 	HELP_CHAT_LINES,
 	LANGUAGES,
 	LINK_CONFIRMATION_STARTS,
+	MICROSOFT_ASKS,
 	TENANT_ADDED_STARTS,
 	UNKNOWN_COMMAND_ANSWERS
 } from './harness/languages.js';
@@ -76,6 +77,7 @@ describe('the bridge bot writing to a person who reads German (#352)', () => {
 		expect(offer.split('\n')[0]).toBe(
 			'Um Ihre Teams-Konten zu verknüpfen, öffnen Sie die Anmelde-URL jedes Mandanten und melden Sie sich an:'
 		);
+		expect(offer.split('\n').at(-1)).toBe(MICROSOFT_ASKS.de);
 		expect([...urls.keys()]).toEqual([home.name, partner.name]);
 		expect(await askBot(stack(), hanna, roomId, 'status')).toBe(
 			`Zustand Ihrer Verknüpfungen:\n• ${home.name}: aktiv (lizenziertes Konto)\n• ${partner.name}: aktiv (Gastkonto)`
@@ -262,12 +264,14 @@ describe('the bridge bot writing first to a person who reads German (#352)', () 
 			/Sie können eine Verknüpfung jederzeit beenden, indem Sie mir „unlink“ senden\./
 		);
 		expect([...readSignInUrls(stack(), first.body).keys()]).toEqual([home.name]);
+		expect(first.body?.split('\n').at(-2)).toBe(MICROSOFT_ASKS.de);
 		expect(first.body).toMatch(
 			/Diese Anmelde-URL bleibt gültig, bis das Konto verknüpft ist\. Senden Sie „help“, um die Befehle zu sehen\.$/
 		);
 		expect(added.body?.split('\n')[0]).toBe(
 			'Ihr Zugriff auf die Teams-Bridge hat sich geändert. Um Ihr Teams-Konto des folgenden Mandanten zu verknüpfen, öffnen Sie dessen Anmelde-URL und melden Sie sich an:'
 		);
+		expect(added.body?.split('\n').at(-1)).toBe(MICROSOFT_ASKS.de);
 		expect([...readSignInUrls(stack(), added.body).keys()]).toEqual([partner.name]);
 	});
 });

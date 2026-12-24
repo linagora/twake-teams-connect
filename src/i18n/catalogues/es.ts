@@ -280,6 +280,8 @@ export const SPANISH: Catalogue = {
 				several:
 					'Para vincular sus cuentas de Teams, abra la dirección de inicio de sesión de cada inquilino e inicie sesión:'
 			},
+			microsoftAsks:
+				'Microsoft le pide que inicie sesión con la cuenta de Microsoft de su organización, si tiene una, y, si no, le envía un código a su dirección de correo electrónico, que debe poder recibir correo. Si Microsoft muestra después una página en la que una organización asociada pide leer su nombre y su dirección de correo electrónico, acéptela.',
 			firstSignInUrls: {
 				introduction:
 					'Hola, soy el bot del puente de Teams, que conecta Twake Chat con sus cuentas de Teams. Usted está en la lista de permitidos del puente: puede vincular sus cuentas. Una vez vinculada una cuenta, el puente actúa en Teams en su nombre: lee sus chats de Teams para mostrarlos aquí, envía sus mensajes a esos chats y abre otros nuevos cuando usted lo pide. Puede poner fin a una vinculación en cualquier momento enviándome «unlink».',

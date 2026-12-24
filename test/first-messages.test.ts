@@ -1,6 +1,7 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { MICROSOFT_ASKS } from './harness/languages.js';
 import {
 	askBot,
 	fetchBotInvites,
@@ -67,6 +68,8 @@ describe('the bridge bot writing first', () => {
 		expect(first.body).toMatch(/agit dans Teams en votre nom/);
 		const urls = readSignInUrls(stack(), first.body);
 		expect([...urls.keys()]).toEqual([home.name, partner.name]);
+		expect(first.body?.split('\n').at(-2)).toBe(MICROSOFT_ASKS.fr);
+		expect(first.body?.split('\n').at(-1)).toMatch(/^Ces adresses de connexion restent valables/);
 		expect(await alice.matrix.fetchMessages(roomId, stack().botUserId)).toHaveLength(1);
 		expect(await alice.matrix.fetchState(roomId, 'm.room.encryption')).toBeNull();
 
