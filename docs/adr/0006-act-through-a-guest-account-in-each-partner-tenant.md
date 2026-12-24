@@ -10,7 +10,7 @@ For each partner tenant, the sponsor offers guest accounts first, then Twake Cha
 
 ## Consequences
 
-- In each partner tenant, the tenant admin invites the guest accounts, adds each to at least one team, which Microsoft requires before guest features work, and consents to the bridge: under the default consent settings, a user cannot consent alone to `Chat.ReadWrite` (§4.2).
+- In each partner tenant, the tenant admin invites the guest accounts and consents to the bridge: under the default consent settings, a user cannot consent alone to `Chat.ReadWrite` (§4.2). Microsoft asks for a guest account to be in at least one team before guest features work, but the runs of 2026-12-22 to 24 showed that one in no team chats both ways ([decisions](../decisions.md), 2026-12-24).
 - [ADR 0005](0005-subscribe-to-each-linked-users-chat-messages.md) applies to each link. By inference, a guest account's subscription counts against the 10,000 Teams subscriptions of its partner tenant.
 - A partner who chatted with an internal user's licensed account writes to their guest account in a new chat: by inference, the guest account is another Teams account, so the earlier messages stay in the old chat. The bridge opens a portal room for the new chat and posts in the old one a notice that points to it.
 - For a guest signed in with a one-time passcode, "User sessions expire after 24 hours" (§8.5): the run checks over three days whether the bridge keeps a valid token.
