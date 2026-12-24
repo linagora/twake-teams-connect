@@ -407,6 +407,16 @@ export class SimulatorControl {
 		return postedMessage.parse(await response.json());
 	}
 
+	// A read of the message lists its reactions as they are now, until released: a read that comes
+	// just after a reaction was set, which Teams may not list yet.
+	async holdReactionsListing(chatId: string, messageId: string): Promise<void> {
+		await this.#send('PUT', makeListingPath(chatId, messageId), { held: true });
+	}
+
+	async releaseReactionsListing(chatId: string, messageId: string): Promise<void> {
+		await this.#send('PUT', makeListingPath(chatId, messageId), { held: false });
+	}
+
 	async postSystemEvent(chatId: string, eventDetail: string): Promise<PostedMessage> {
 		const response = await this.#send(
 			'POST',
@@ -577,6 +587,10 @@ export class SimulatorControl {
 		if (!response.ok) throw new Error(`${method} ${path} answered ${response.status}`);
 		return response;
 	}
+}
+
+function makeListingPath(chatId: string, messageId: string): string {
+	return `/_control/chats/${encodeURIComponent(chatId)}/messages/${encodeURIComponent(messageId)}/reactions-listing`;
 }
 
 function makeDeletionPath(chatId: string, messageId: string): string {
