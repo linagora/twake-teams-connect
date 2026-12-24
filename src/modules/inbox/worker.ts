@@ -269,7 +269,9 @@ async function postpone(
 
 // The entry's next attempt after the failure, with the start of its bounds, which the first bounded
 // failure opens, a call to Teams or an upload the homeserver answered with a server error, and a
-// failure without a bound leaves as it is; without one, no bound.
+// failure without a bound leaves as it is; without one, no bound. A reaction the bridge set a moment
+// ago, which the message does not list yet, waits for the end of the time Teams has to list it, which
+// ends by itself (#428).
 function computeEntryNextAttempt(
 	deps: InboxWorkerDeps,
 	entry: InboxEntry,
@@ -280,7 +282,7 @@ function computeEntryNextAttempt(
 		: entry.teamsFailedAt;
 	const next =
 		teamsFailedAt === null
-			? { attempts: entry.attempts + 1, delayMs: computeUnboundedDelayMs(entry.attempts) }
+			? { attempts: entry.attempts + 1, delayMs: computeUnboundedDelayMs(entry.attempts, cause) }
 			: computeNextAttempt(deps.retries, entry.attempts, teamsFailedAt, cause);
 	return { ...next, teamsFailedAt };
 }

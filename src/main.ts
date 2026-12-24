@@ -136,7 +136,8 @@ async function start(config: Config, logger: Logger): Promise<void> {
 		homeserverName: config.homeserverName,
 		bridgeLanguage: config.bridgeLanguage,
 		stuckAfterMs,
-		retries: config.retries
+		retries: config.retries,
+		reactionListingMs: config.reactionListingMs
 	};
 	const inboxWorker = makeInboxWorker(bridgingDeps);
 	const catchUpWorker = makeCatchUpWorker({

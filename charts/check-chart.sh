@@ -158,6 +158,8 @@ expect 'unset photo reread' "$(env_value PHOTO_REREAD_SECONDS)" ''
 expect 'photo reread' "$(env_value PHOTO_REREAD_SECONDS --set config.photoRereadSeconds=3600)" '"3600"'
 expect 'unset Matrix account lookup' "$(env_value MATRIX_ACCOUNT_LOOKUP_SECONDS)" ''
 expect 'Matrix account lookup' "$(env_value MATRIX_ACCOUNT_LOOKUP_SECONDS --set config.matrixAccountLookupSeconds=1800)" '"1800"'
+expect 'unset reaction listing' "$(env_value REACTION_LISTING_SECONDS)" ''
+expect 'reaction listing' "$(env_value REACTION_LISTING_SECONDS --set config.reactionListingSeconds=60)" '"60"'
 expect 'unset outbox retry' "$(env_value HOMESERVER_OUTBOX_RETRY_SECONDS)" ''
 expect 'outbox retry' "$(env_value HOMESERVER_OUTBOX_RETRY_SECONDS --set config.homeserverOutboxRetrySeconds=172800)" '"172800"'
 

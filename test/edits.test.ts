@@ -12,7 +12,6 @@ import {
 	startChat,
 	waitForContents,
 	waitForInvite,
-	waitForTeamsCopy,
 	type TeamsUser
 } from './harness/portal-rooms.js';
 import { useStack } from './harness/stack.js';
@@ -166,27 +165,6 @@ describe('a message a Teams user edits in Teams', () => {
 		expect(contents.map(({ eventId, content }) => [eventId, Object.keys(content)])).toEqual(
 			edited.map(({ eventId }) => [eventId, []])
 		);
-		expect(stack().logGuard.findViolations(stack().bridge.process)).toEqual([]);
-	});
-
-	it('changes nothing in the portal room when it is a message the internal user sent from Twake Chat', async () => {
-		const { guest, teamsUser, chat } = await startChat(stack(), 'ivy', 'Nora');
-		await stack().simulator.postMessage(chat.id, teamsUser.id, '<p>Bonjour</p>');
-		const room = await joinPortalRoom(guest);
-		await waitForContents(guest, room, 1);
-		const text = stack().logGuard.makeCanary();
-		const asked = await guest.user.matrix.sendText(room.roomId, text);
-		const sent = await waitForTeamsCopy(stack(), chat.id, guest, asked);
-
-		await stack().simulator.editMessage(chat.id, sent, `<p>${stack().logGuard.makeCanary()}</p>`);
-		const handled = await waitForLogLine(stack(), sent, 'notification handled', 2);
-		const contents = await guest.user.matrix.fetchMessageContents(
-			room.roomId,
-			guest.user.matrix.userId
-		);
-
-		expect(handled).toMatchObject({ outcome: 'unsupported' });
-		expect(contents.map(({ content }) => content['body'])).toEqual([text]);
 		expect(stack().logGuard.findViolations(stack().bridge.process)).toEqual([]);
 	});
 });

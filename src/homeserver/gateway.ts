@@ -434,9 +434,10 @@ export interface HomeserverGateway {
 		eventId: string,
 		key: string
 	): Promise<HomeserverResult<string | null>>;
-	// The poster redacts one of its own events of the room.
+	// The poster redacts one of its own events of the room, or the bridge bot, for null, any event of a
+	// room it created, which it holds the power over (#428).
 	redactEvent(
-		poster: Poster,
+		poster: Poster | null,
 		roomId: string,
 		eventId: string,
 		matrixTransactionId: string

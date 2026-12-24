@@ -52,6 +52,35 @@ export async function startChat(
 	return { guest, teamsUser, chat };
 }
 
+// A linked internal user in a group chat with two Teams users without a link, whose portal room
+// they joined once the first message of the chat opened it, which Grace wrote.
+export interface StartedGroup {
+	readonly guest: LinkedGuest;
+	readonly chat: CreatedChat;
+	readonly roomId: string;
+	readonly grace: TeamsUser;
+	readonly greeting: { readonly messageId: string; readonly eventId: string };
+}
+
+export async function startGroup(stack: Stack, internalUser: string): Promise<StartedGroup> {
+	const guest = await linkGuestWithSubscription(stack, internalUser);
+	const [grace, hedy] = [await addTeamsUser(stack, 'Grace'), await addTeamsUser(stack, 'Hedy')];
+	const chat = await stack.simulator.createChat(
+		'group',
+		[grace.id, hedy.id, guest.teamsUserId],
+		'Projet'
+	);
+	const text = stack.logGuard.makeCanary();
+	const { messageId } = await stack.simulator.postMessage(chat.id, grace.id, `<p>${text}</p>`);
+	const invite = await waitForInvite(guest);
+	await guest.user.matrix.joinRoom(invite.roomId);
+	const eventId = await waitForValue(async () => {
+		const messages = await guest.user.matrix.fetchRoomMessages(invite.roomId);
+		return messages.find(({ body }) => body === text)?.eventId ?? null;
+	}, "Grace's message");
+	return { guest, chat, roomId: invite.roomId, grace, greeting: { messageId, eventId } };
+}
+
 // The ghost of a Teams user, registered as the bridge registers one.
 export async function registerGhostOf(stack: Stack, teamsUserId: string): Promise<TestMatrixUser> {
 	return TestMatrixUser.registerGhost(

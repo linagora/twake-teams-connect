@@ -23,7 +23,15 @@ export type MayWait = (cause: TemporaryFailure) => boolean;
 // store that keeps failing holds back no more than its message (#102).
 export type TemporaryFailure =
 	| { readonly reason: string; readonly call: FailedCall | null }
-	| { readonly reason: string; readonly call: null; readonly uploadStatus: number };
+	| { readonly reason: string; readonly call: null; readonly uploadStatus: number }
+	// A reaction the bridge set a moment ago, which a read of its message may not list yet, names the
+	// wait before the next attempt (#428), as a call to Teams names its own, retryAfterMs.
+	| { readonly reason: string; readonly call: null; readonly waitMs: number };
+
+// The wait the cause itself names before the next attempt, Teams' or its own; null for none.
+function findNamedWaitMs(cause: TemporaryFailure): number | null {
+	return 'waitMs' in cause ? cause.waitMs : (cause.call?.retryAfterMs ?? null);
+}
 
 // Whether the failure counts toward the retry bounds: a call to Teams, or an upload the homeserver
 // answered with a server error. A homeserver that does not answer, or an error of the bridge's,
@@ -71,15 +79,16 @@ export function computeNextAttempt(
 	maxBackoffMs: number = MAX_BACKOFF_MS
 ): NextAttempt {
 	const attempts = attemptsBefore + 1;
-	const delayMs = cause.call?.retryAfterMs ?? computeBackoffMs(attemptsBefore, maxBackoffMs);
+	const delayMs = findNamedWaitMs(cause) ?? computeBackoffMs(attemptsBefore, maxBackoffMs);
 	const isPastBounds =
 		attempts >= settings.maxAttempts || Date.now() + delayMs > start.getTime() + settings.maxMs;
 	return { attempts, delayMs: isPastBounds ? null : delayMs };
 }
 
-// The backoff before the next attempt of a failure that has no bound, the homeserver's.
-export function computeUnboundedDelayMs(attemptsBefore: number): number {
-	return computeBackoffMs(attemptsBefore, MAX_BACKOFF_MS);
+// The backoff before the next attempt of a failure that has no bound, the homeserver's, or the wait
+// the cause names, as a reaction that Teams may not list yet does.
+export function computeUnboundedDelayMs(attemptsBefore: number, cause: TemporaryFailure): number {
+	return findNamedWaitMs(cause) ?? computeBackoffMs(attemptsBefore, MAX_BACKOFF_MS);
 }
 
 // A link's work at Teams that goes on as long as the link lasts, as its subscription and its

@@ -9,18 +9,15 @@ import type {
 } from './harness/matrix-user.js';
 import { PNG } from './harness/media.js';
 import {
-	addTeamsUser,
 	joinPortalRoom,
 	linkGuestWithSubscription,
 	startChat,
+	startGroup,
 	waitForContents,
-	waitForInvite,
-	waitForTeamsCopy,
-	type TeamsUser
+	waitForTeamsCopy
 } from './harness/portal-rooms.js';
 import { fetchSendState, forgetPortalRoomGhost } from './harness/postgres.js';
-import type { CreatedChat } from './harness/simulator.js';
-import { useStack, type Stack } from './harness/stack.js';
+import { useStack } from './harness/stack.js';
 import { addPartnerGuest, linkAddedGuest, type LinkedGuest } from './harness/subscriptions.js';
 import { waitForValue } from './harness/wait.js';
 
@@ -320,35 +317,6 @@ describe('a reaction a linked internal user makes in Teams', () => {
 		expect(await guest.user.matrix.fetchReactions(roomId)).toEqual([]);
 	});
 });
-
-// A linked internal user in a group chat with two Teams users without a link, whose portal room
-// they joined once the first message of the chat opened it, which Grace wrote.
-interface StartedGroup {
-	readonly guest: LinkedGuest;
-	readonly chat: CreatedChat;
-	readonly roomId: string;
-	readonly grace: TeamsUser;
-	readonly greeting: { readonly messageId: string; readonly eventId: string };
-}
-
-async function startGroup(stack: Stack, internalUser: string): Promise<StartedGroup> {
-	const guest = await linkGuestWithSubscription(stack, internalUser);
-	const [grace, hedy] = [await addTeamsUser(stack, 'Grace'), await addTeamsUser(stack, 'Hedy')];
-	const chat = await stack.simulator.createChat(
-		'group',
-		[grace.id, hedy.id, guest.teamsUserId],
-		'Projet'
-	);
-	const text = stack.logGuard.makeCanary();
-	const { messageId } = await stack.simulator.postMessage(chat.id, grace.id, `<p>${text}</p>`);
-	const invite = await waitForInvite(guest);
-	await guest.user.matrix.joinRoom(invite.roomId);
-	const eventId = await waitForValue(async () => {
-		const messages = await guest.user.matrix.fetchRoomMessages(invite.roomId);
-		return messages.find(({ body }) => body === text)?.eventId ?? null;
-	}, "Grace's message");
-	return { guest, chat, roomId: invite.roomId, grace, greeting: { messageId, eventId } };
-}
 
 // The internal user's own m.room.message events in the room, once there are as many as expected.
 async function waitForOwnEvents(

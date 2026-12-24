@@ -164,8 +164,10 @@ const annotation = z.object({
 	})
 });
 
-// An m.room.redaction of a room's timeline: who redacted, the event it redacts, and its content.
+// An m.room.redaction of a room's timeline: its own event, who redacted, the event it redacts, and
+// its content.
 export interface TimelineRedaction {
+	readonly eventId: string;
 	readonly sender: string;
 	readonly redacts: string;
 	readonly content: Readonly<Record<string, unknown>>;
@@ -630,7 +632,7 @@ export class TestMatrixUser {
 				const redacts = typeof inContent === 'string' ? inContent : event.redacts;
 				return redacts === undefined
 					? []
-					: [{ sender: event.sender, redacts, content: event.content }];
+					: [{ eventId: event.event_id, sender: event.sender, redacts, content: event.content }];
 			});
 	}
 

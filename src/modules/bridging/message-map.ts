@@ -1,5 +1,16 @@
 import { createHash } from 'node:crypto';
-import { and, asc, eq, inArray, isNotNull, isNull, lt, or } from 'drizzle-orm';
+import {
+	and,
+	asc,
+	eq,
+	getTableColumns,
+	inArray,
+	isNotNull,
+	isNull,
+	lt,
+	or,
+	sql
+} from 'drizzle-orm';
 
 import type { DatabaseHandle, DatabaseTransaction } from '../../infra/db.js';
 import { messageMappings, relayedImages, sentReactions, type MessageDirection } from './schema.js';
@@ -124,21 +135,23 @@ export async function findMappedDirection(
 	return mapped?.direction ?? null;
 }
 
-// The events a Teams message the bridge relayed became: its first event, then those of its images
-// and files, each once; when they were redacted, as when its writer deleted it in Teams, or null;
-// and the edit time Teams gave of the last edit the bridge handled, or null.
-export interface RelayedEvents {
+// The events a Teams message the bridge carried either way became: its first event, then those of
+// its images and files, each once, for a message relayed from Teams; the one event of a message sent
+// from Twake Chat, which shows its images and files in one; when they were redacted, as when its
+// writer deleted it in Teams, or null; and the edit time Teams gave of the last edit the bridge
+// handled, or null.
+export interface MappedEvents {
 	readonly eventIds: readonly string[];
 	readonly redactedAt: Date | null;
 	readonly handledEditAt: Date | null;
 }
 
-// Null when the bridge did not relay the message from Teams.
-export async function fetchRelayedEvents(
+// Null when the bridge carried the message neither way.
+export async function fetchMappedEvents(
 	database: DatabaseHandle,
 	teamsChatId: string,
 	teamsMessageId: string
-): Promise<RelayedEvents | null> {
+): Promise<MappedEvents | null> {
 	const [mapped] = await database.db
 		.select({
 			eventId: messageMappings.eventId,
@@ -149,8 +162,7 @@ export async function fetchRelayedEvents(
 		.where(
 			and(
 				eq(messageMappings.teamsChatId, teamsChatId),
-				eq(messageMappings.teamsMessageId, teamsMessageId),
-				eq(messageMappings.direction, 'teams_to_matrix')
+				eq(messageMappings.teamsMessageId, teamsMessageId)
 			)
 		);
 	if (mapped === undefined) return null;
@@ -267,14 +279,25 @@ export async function fetchSentReaction(
 	return sent ?? null;
 }
 
-// The reactions the bridge set in Teams to the message, for the internal users it acted for.
+// A reaction the bridge set in Teams, with how long ago, by the database's clock, which stamped it
+// when the send queue recorded it, right after Teams answered.
+export interface RecordedReactionRead extends RecordedReaction {
+	readonly ageMs: number;
+}
+
+// The reactions the bridge set in Teams to the message, for the internal users it acted for. The
+// notification's handling reads them before it reads the message, so that a record found was made
+// before that read (#428).
 export async function fetchSentReactions(
 	database: DatabaseHandle,
 	teamsChatId: string,
 	teamsMessageId: string
-): Promise<RecordedReaction[]> {
+): Promise<RecordedReactionRead[]> {
 	return database.db
-		.select()
+		.select({
+			...getTableColumns(sentReactions),
+			ageMs: sql<number>`(extract(epoch from now() - ${sentReactions.sentAt}) * 1000)::float8`
+		})
 		.from(sentReactions)
 		.where(
 			and(
@@ -295,4 +318,14 @@ export async function saveSentReaction(
 // Forgets a reaction taken back in Teams, with its send queue entry's state.
 export async function deleteSentReaction(tx: DatabaseTransaction, eventId: string): Promise<void> {
 	await tx.delete(sentReactions).where(eq(sentReactions.eventId, eventId));
+}
+
+// Forgets the reactions the bridge took back from the portal room once Teams no longer listed them,
+// with the notification's state: nothing more would redact them (#428).
+export async function deleteSentReactions(
+	tx: DatabaseTransaction,
+	eventIds: readonly string[]
+): Promise<void> {
+	if (eventIds.length === 0) return;
+	await tx.delete(sentReactions).where(inArray(sentReactions.eventId, [...eventIds]));
 }

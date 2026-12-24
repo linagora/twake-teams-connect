@@ -1,4 +1,4 @@
-import type { Poster } from '../../homeserver/gateway.js';
+import type { HomeserverGateway, Poster } from '../../homeserver/gateway.js';
 import type { TeamsUser } from '../../product/port.js';
 import type { GhostDirectory } from './ghosts.js';
 import type { LinkRow } from './member-links.js';
@@ -17,12 +17,44 @@ export function makePosterOfUser(
 }
 
 // Who edits or redacts an event, as its sender tells: the Matrix account of the link when it sent
-// the event, in their name (#7), and any other sender, a ghost, as the ghost. A message posted before
-// its writer linked stays their ghost's.
-export function makePosterOfSender(sender: string, link: LinkRow | null): Poster {
-	return link !== null && sender === link.matrixUserId
-		? { kind: 'internalUser', userId: sender }
-		: { kind: 'ghost', userId: sender };
+// the event, in their name (#7), whether the bridge posted it from Teams or the internal user wrote
+// it in Twake Chat (#428), and a ghost as itself. A message posted before its writer linked stays
+// their ghost's. Null for any other sender, an account the bridge has no right to act as, such as the
+// internal user of a link that ended.
+export function makePosterOfSender(
+	sender: string,
+	link: LinkRow | null,
+	gateway: Pick<HomeserverGateway, 'isBridgeUser'>
+): Poster | null {
+	if (link !== null && sender === link.matrixUserId)
+		return { kind: 'internalUser', userId: sender };
+	return gateway.isBridgeUser(sender) ? { kind: 'ghost', userId: sender } : null;
+}
+
+// Who redacts an event of a message its writer deleted in Teams: its sender as for an edit, but for
+// the ghost of the writer themselves once they linked, in a group's room, which that ghost left, or
+// leaves once the room follows the chat's members; the bridge bot redacts there, as it created the
+// room and holds its power (#428). Nobody when the sender is an account the bridge has no right to
+// act as.
+export type Redactor =
+	| { readonly kind: 'poster'; readonly poster: Poster }
+	| { readonly kind: 'bot' }
+	| { readonly kind: 'nobody' };
+
+export function makeRedactorOfSender(
+	ghosts: GhostDirectory,
+	room: Pick<PortalRoom, 'chatType'>,
+	sender: string,
+	link: LinkRow | null,
+	gateway: Pick<HomeserverGateway, 'isBridgeUser'>
+): Redactor {
+	const poster = makePosterOfSender(sender, link, gateway);
+	if (poster === null) return { kind: 'nobody' };
+	const isGhostOfLinkedWriter =
+		poster.kind === 'ghost' && link !== null && sender === ghosts.makeGhostUserId(link.teamsUserId);
+	return isGhostOfLinkedWriter && room.chatType === 'group'
+		? { kind: 'bot' }
+		: { kind: 'poster', poster };
 }
 
 // Who reads the events of a portal room that concern a Teams user, null when Teams names none: the

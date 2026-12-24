@@ -773,6 +773,17 @@ export async function savePortalRoom(
 	});
 }
 
+// The events of the reactions the bridge set in Teams for internal users and still records, which
+// taking one back, in Teams or in Twake Chat, makes it forget.
+export async function fetchSentReactionEvents(url: string): Promise<string[]> {
+	return withConnection(url, async (sql) => {
+		const rows = await sql<{ eventId: string }[]>`
+			select event_id as "eventId" from sent_reactions order by sent_at
+		`;
+		return rows.map(({ eventId }) => eventId);
+	});
+}
+
 // A reaction the portal room shows as Teams', as the bridge records one it showed from Teams: who
 // set it, a digest of its key, and its event.
 export async function saveRelayedReaction(
