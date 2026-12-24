@@ -6,11 +6,11 @@
 Sets up a partner tenant for the Twake Teams Connect bridge, in one command.
 
 .DESCRIPTION
-Invites each internal user of the list as a guest account under their name, adds the guest accounts
-to a team, consents for the whole tenant to the bridge's delegated permissions, requires assignment
-on the bridge's enterprise application, and assigns the guest accounts to it. Internal users are the
-people of the bridge's sponsor who moved to Twake Chat: each chats with the tenant's Teams users
-from their guest account, through the bridge.
+Invites each internal user of the list as a guest account under their name, consents for the whole
+tenant to the bridge's delegated permissions, requires assignment on the bridge's enterprise
+application, and assigns the guest accounts to it. Internal users are the people of the bridge's
+sponsor who moved to Twake Chat: each chats with the tenant's Teams users from their guest account,
+through the bridge.
 
 Run it with -WhatIf first: the dry run signs in to read only, lists every change, and makes none.
 A second run changes nothing that is already done. The script prints what the bridge admin
@@ -22,9 +22,6 @@ The bridge's app id, which the bridge admin gives.
 .PARAMETER InternalUsers
 A CSV file in UTF-8, with the columns Name and Email, which commas or semicolons separate: one
 internal user per line, with the email address the bridge admin gives for them.
-
-.PARAMETER TeamId
-The id of the team the guest accounts join, its group id.
 
 .PARAMETER TenantId
 The tenant to sign in to, when the account can sign in to several.
@@ -41,13 +38,12 @@ Consent to User.ReadBasic.All too, so that Twake Chat shows the profile photos o
 Teams users.
 
 .EXAMPLE
-./setup-partner-tenant.ps1 -AppId <app id> -InternalUsers internal-users.csv -TeamId <team id> -WhatIf
+./setup-partner-tenant.ps1 -AppId <app id> -InternalUsers internal-users.csv -WhatIf
 #>
 [CmdletBinding(SupportsShouldProcess)]
 param(
 	[Parameter(Mandatory)] [guid] $AppId,
 	[Parameter(Mandatory)] [string] $InternalUsers,
-	[Parameter(Mandatory)] [guid] $TeamId,
 	[guid] $TenantId,
 	[switch] $UseDeviceCode,
 	[switch] $Files,
@@ -63,10 +59,9 @@ $BridgeScopes = @('User.Read', 'offline_access', 'Chat.Read', 'ChatMessage.Send'
 if ($Files) { $BridgeScopes += 'Files.Read.All' }
 if ($Photos) { $BridgeScopes += 'User.ReadBasic.All' }
 # A dry run signs in with the read permissions alone, so that it can change nothing, whatever happens.
-$ReadScopes = @('Directory.Read.All', 'TeamMember.Read.All')
+$ReadScopes = @('Directory.Read.All')
 $WriteScopes = @(
 	'User.Invite.All',
-	'TeamMember.ReadWriteNonOwnerRole.All',
 	'Application.ReadWrite.All',
 	'DelegatedPermissionGrant.ReadWrite.All',
 	'AppRoleAssignment.ReadWrite.All'
@@ -81,7 +76,6 @@ enum ChangeKind {
 	RequireAssignment
 	Consent
 	Invite
-	AddToTeam
 	Assign
 }
 
@@ -270,13 +264,6 @@ function Invoke-Change([Change]$Change, [TenantState]$Tenant) {
 			$Change.InternalUser.UserId = $invitation.invitedUser.id
 			$Change.InternalUser.Invited = $true
 		}
-		([ChangeKind]::AddToTeam) {
-			$null = Invoke-Graph 'POST' "/v1.0/teams/$TeamId/members" @{
-				'@odata.type'     = '#microsoft.graph.aadUserConversationMember'
-				roles             = @()
-				'user@odata.bind' = "https://graph.microsoft.com/v1.0/users('$($Change.InternalUser.UserId)')"
-			}
-		}
 		([ChangeKind]::Assign) {
 			$null = Invoke-Graph 'POST' "/v1.0/servicePrincipals/$($Tenant.Application.id)/appRoleAssignedTo" @{
 				principalId = $Change.InternalUser.UserId; resourceId = $Tenant.Application.id; appRoleId = $DefaultAccess
@@ -326,7 +313,6 @@ try {
 		$assigned = @(Get-GraphList "/v1.0/servicePrincipals/$($tenant.Application.id)/appRoleAssignedTo" |
 				ForEach-Object { $_.principalId })
 	}
-	$members = @(Get-GraphList "/v1.0/teams/$TeamId/members" | ForEach-Object { $_.userId })
 	$tenant.MissingScopes = @($BridgeScopes | Where-Object { $tenant.Consented -notcontains $_ })
 	# A tenant admin may have consented to more than this run asks for, such as the files' permission.
 	$extraScopes = @($tenant.Consented | Where-Object { $BridgeScopes -notcontains $_ })
@@ -350,9 +336,6 @@ try {
 			$changes.Add([Change]::new('Invite', "Invite $internalUser as a guest account", $internalUser))
 		} else {
 			$internalUser.UserId = $user.id
-		}
-		if ($null -eq $user -or $members -notcontains $user.id) {
-			$changes.Add([Change]::new('AddToTeam', "Add $internalUser to the team", $internalUser))
 		}
 		if ($null -eq $user -or $assigned -notcontains $user.id) {
 			$changes.Add([Change]::new('Assign', "Assign $internalUser to the bridge's enterprise application", $internalUser))

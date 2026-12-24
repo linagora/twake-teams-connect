@@ -126,7 +126,6 @@ const TODO_WORDS: Readonly<Record<TodoStep, MessageKey>> = {
 	'require assignment': 'tenants.todo.requireAssignment',
 	assign: 'tenants.todo.assign',
 	invite: 'tenants.todo.invite',
-	team: 'tenants.todo.team',
 	'assign guests': 'tenants.todo.assignGuests'
 };
 

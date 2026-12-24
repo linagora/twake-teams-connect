@@ -6,20 +6,27 @@ export const GRAPH_DEFAULT_SCOPE = 'https://graph.microsoft.com/.default';
 const GRAPH_RESOURCE = 'https://graph.microsoft.com/';
 
 // The delegated permissions of the onboarding app, as scripts/setup-linagora-app.ps1 registers them
-// ($OnboardingScopes, which the test of the run compares with this list): the setup's sign-in asks
-// for all of them at once, which is what the platform will do.
-export const SETUP_SCOPES = [
+// ($OnboardingScopes, which the test of the run compares with this list).
+export const ONBOARDING_SCOPES = [
 	'User.Read',
 	'User.ReadBasic.All',
 	'User.Invite.All',
 	'User.ReadWrite.All',
 	'Application.Read.All',
 	'Application.ReadWrite.All',
-	'AppRoleAssignment.ReadWrite.All',
+	'AppRoleAssignment.ReadWrite.All'
+] as const;
+
+// The permissions of the team's calls, which the registration does not declare: the run asks for
+// them to make those calls.
+export const TEAM_SCOPES = [
 	'Team.Create',
 	'TeamMember.Read.All',
 	'TeamMember.ReadWriteNonOwnerRole.All'
 ] as const;
+
+// What the setup's sign-in asks for at once.
+export const SETUP_SCOPES = [...ONBOARDING_SCOPES, ...TEAM_SCOPES] as const;
 
 // What every sign-in of the run carries besides the permission a question is about: the OpenID
 // Connect scopes, the refresh token's, and the one that lets an account read its own profile.

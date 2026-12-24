@@ -16,7 +16,7 @@ import {
 	type RunEnv,
 	type RunEvent
 } from './run-driver.js';
-import { SETUP_SCOPES } from './scopes.js';
+import { ONBOARDING_SCOPES, SETUP_SCOPES } from './scopes.js';
 
 // The run of the tenant setup, as a black box: the script the agent starts, its commands on its
 // standard input, what it prints, its results file, and a fake Microsoft at the other end of its
@@ -1457,7 +1457,7 @@ describe('the tenant setup run', () => {
 });
 
 describe('the permissions of the run', () => {
-	it('are the ten that the registration script declares for the onboarding app', () => {
+	it('include the seven that the registration script declares for the onboarding app', () => {
 		const script = readFileSync(
 			fileURLToPath(new URL('../../../scripts/setup-linagora-app.ps1', import.meta.url)),
 			'utf8'
@@ -1466,7 +1466,7 @@ describe('the permissions of the run', () => {
 
 		const names = [...declared.matchAll(/'([A-Za-z.]+)'/g)].map((match) => match[1] ?? '');
 
-		expect(names).toHaveLength(10);
-		expect([...names].sort()).toEqual([...SETUP_SCOPES].sort());
+		expect(names).toHaveLength(7);
+		expect([...names].sort()).toEqual([...ONBOARDING_SCOPES].sort());
 	});
 });

@@ -74,8 +74,6 @@ A partner's tenant admin decides to invite your people as guests and to consent:
 
 The administrator consents, signs in once, then creates the guest accounts. The tenant appears in Twake Pro as a partner tenant. Its name is what your people read in the bridge bot's message and what the allowlist calls the tenant: correct it in Twake Pro, with Correct, if it is not clear. Its email domains matter too: when an internal user asks the bridge bot to open a chat with an address, the bridge looks for the person among those it has already seen, then in the partner tenants whose email domains include that address's domain. Correct them if a partner's people use another domain than the ones Microsoft gave.
 
-A guest account can take up to 12 hours to reach Microsoft Teams after it was added to a team, as Microsoft says: plan for it before asking your people to link.
-
 ### 5. Put the people on the allowlist
 
 The allowlist holds the people who may link their Microsoft Teams accounts. In Twake Pro, open Microsoft Teams, then Allowlist, then Add a person:
@@ -198,7 +196,7 @@ To stop using the integration, ask LINAGORA to remove the bridge with Contact us
 
 ## LINAGORA's onboarding app
 
-LINAGORA registers, in its own Microsoft tenant, a second app next to the one the bridge acts through: the onboarding app. It exists so that the platform can set a tenant up for a tenant admin, in that admin's own session, where the tenant pages ask the admin to do it by hand or with a script: require assignment on the bridge's app, assign the accounts and, in a partner tenant, invite the guest accounts and add them to a team. It is apart from the bridge's app on purpose: a consent to an app covers every permission registered on it, so the consent that a connection URL asks for never grants anything of the setup.
+LINAGORA registers, in its own Microsoft tenant, a second app next to the one the bridge acts through: the onboarding app. It exists so that the platform can set a tenant up for a tenant admin, in that admin's own session, where the tenant pages ask the admin to do it by hand or with a script: require assignment on the bridge's app, assign the accounts and, in a partner tenant, invite the guest accounts. It is apart from the bridge's app on purpose: a consent to an app covers every permission registered on it, so the consent that a connection URL asks for never grants anything of the setup.
 
 Today no connection URL asks a tenant admin to consent to the onboarding app or to sign in with it, and the process in this guide does not change. When one does, Microsoft's consent page names the app and its permissions, and a tenant admin who declines it connects the tenant as they do today, with its setup done by hand.
 
@@ -209,7 +207,7 @@ What the onboarding app may do is what its registration lists, and no more:
 - It holds no permission to read a chat, a message or a file.
 - It holds no `DelegatedPermissionGrant.ReadWrite.All`, so it grants no delegated consent: the optional consents, described in the tenant pages, stay the tenant admin's to give. Its `AppRoleAssignment.ReadWrite.All` is another power. Microsoft says it manages "permission grants for application permissions to any API" and "application assignments for any app", and warns that such a permission allows an application to grant additional privileges to itself, to other applications or to any user. The platform uses it to assign the bridge's users to the bridge's enterprise application.
 
-Its ten permissions, with what the setup uses each for and what Microsoft says each allows ([Microsoft Graph permissions reference](https://learn.microsoft.com/en-us/graph/permissions-reference), read on 2026-12-22):
+Its seven permissions, with what the setup uses each for and what Microsoft says each allows ([Microsoft Graph permissions reference](https://learn.microsoft.com/en-us/graph/permissions-reference), read on 2026-12-22):
 
 | Permission | The setup uses it to | Microsoft says it allows |
 | --- | --- | --- |
@@ -220,9 +218,6 @@ Its ten permissions, with what the setup uses each for and what Microsoft says e
 | `Application.Read.All` | Find the bridge's enterprise application | Read applications and service principals |
 | `Application.ReadWrite.All` | Require assignment on the bridge's enterprise application, and create it where the tenant has none | Create, read, update and delete applications and service principals, and manage app role assignments except those exposed by Microsoft Graph, but not delegated permission grants |
 | `AppRoleAssignment.ReadWrite.All` | Assign an account to the bridge's enterprise application | Manage permission grants for application permissions to any API, and application assignments for any app. Microsoft cautions that it allows an application to grant additional privileges to itself, to other applications or to any user |
-| `Team.Create` | Create the guests' team | Create teams |
-| `TeamMember.Read.All` | Read the members of the guests' team | Read the members of teams |
-| `TeamMember.ReadWriteNonOwnerRole.All` | Add a guest account to the guests' team | Add and remove the members of teams, but not owners |
 
 The permissions are registered for these steps, and they allow what the last column says: three of them are broad, `User.ReadWrite.All`, `Application.ReadWrite.All` and `AppRoleAssignment.ReadWrite.All`. A tenant admin who does not want to give them declines the onboarding app, and does the setup by hand, as the pages [connecting your home tenant](home-tenant.md) and [connecting a partner tenant](partner-tenant.md) say.
 

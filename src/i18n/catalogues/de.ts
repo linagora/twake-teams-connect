@@ -68,8 +68,6 @@ export const GERMAN: Catalogue = {
 			'Die betroffenen Konten zuweisen, und nur diese: Wählen Sie unter Benutzer und Gruppen (Users and groups) die Option Benutzer/Gruppe hinzufügen (Add user/group), wählen Sie jedes Konto aus und dann Zuweisen (Assign).',
 		inviteStep:
 			'Die Gastkonten einladen: Wählen Sie unter Benutzer (Users) die Option Neuer Benutzer (New user) und dann Externe Benutzer einladen (Invite external user), mit der E-Mail-Adresse, die die Organisation Ihnen für jede Person nennt. Jede Person erhält eine Einladung per E-Mail, die sie annimmt.',
-		teamStep:
-			'Die Gastkonten in Microsoft Teams zu einem Team hinzufügen: Ein Gast muss mindestens einem Team angehören, bevor Teams für ihn funktioniert, was bis zu 12 Stunden dauern kann.',
 		assignGuestsStep:
 			'Die Gastkonten der Anwendung zuweisen: Wählen Sie unter Benutzer und Gruppen (Users and groups) die Option Benutzer/Gruppe hinzufügen (Add user/group), wählen Sie jedes Gastkonto aus und dann Zuweisen (Assign).',
 		script: (appId) =>

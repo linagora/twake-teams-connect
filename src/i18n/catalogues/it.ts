@@ -72,8 +72,6 @@ export const ITALIAN: Catalogue = {
 			'Assegnare gli account interessati, e solo quelli: in Utenti e gruppi (Users and groups), selezionare Aggiungi utente/gruppo (Add user/group), scegliere ogni account, quindi selezionare Assegna (Assign).',
 		inviteStep:
 			'Invitare gli account guest: in Utenti (Users), selezionare Nuovo utente (New user), quindi Invitare utente esterno (Invite external user), con l’indirizzo e-mail che l’organizzazione Le fornisce per ciascuna persona. Ogni persona riceve un invito via e-mail e lo accetta.',
-		teamStep:
-			'Aggiungere gli account guest a un team in Microsoft Teams: un guest deve appartenere ad almeno un team prima che Teams funzioni per lui, il che può richiedere fino a 12 ore.',
 		assignGuestsStep:
 			'Assegnare gli account guest all’applicazione: in Utenti e gruppi (Users and groups), selezionare Aggiungi utente/gruppo (Add user/group), scegliere ogni account guest, quindi selezionare Assegna (Assign).',
 		script: (appId) =>

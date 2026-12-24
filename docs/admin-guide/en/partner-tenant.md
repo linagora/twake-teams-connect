@@ -39,7 +39,6 @@ You need:
 | --- | --- |
 | Consent for the tenant ([step 1](#1-connect-the-tenant-with-the-connection-url)) | Privileged Role Administrator, or, for permissions that are all delegated as these are, Cloud Application Administrator, AI Administrator or Application Administrator. See [Grant tenant-wide admin consent to an application](https://learn.microsoft.com/en-us/entra/identity/enterprise-apps/grant-admin-consent). |
 | Invite the guest accounts ([step 2](#2-create-the-guest-accounts-and-limit-the-app)) | At least User Administrator. See [Add and manage B2B collaboration users in the Microsoft Entra admin center](https://learn.microsoft.com/en-us/entra/external-id/add-users-administrator). |
-| Add them to a team | A team owner, or a Teams Administrator in the Teams admin center. See [Guest access in Microsoft Teams](https://learn.microsoft.com/en-us/microsoftteams/guest-access). |
 | Require assignment | Cloud Application Administrator or Application Administrator, or the owner of the enterprise application. See [Configure enterprise application properties](https://learn.microsoft.com/en-us/entra/identity/enterprise-apps/add-application-portal-configure). |
 | Assign the guest accounts | Cloud Application Administrator, Application Administrator, User Administrator, or the owner of the enterprise application. See [Manage users and groups assignment to an application](https://learn.microsoft.com/en-us/entra/identity/enterprise-apps/assign-user-or-group-access-portal). |
 
@@ -64,11 +63,11 @@ Consent alone lets every account of your tenant use the app: "By default, granti
 
 ## 2. Create the guest accounts and limit the app
 
-This step does four things: invite each person as a guest account, add the guest accounts to a team, require assignment on the app, and assign the guest accounts to it. A script does all of them in one command, and you can also do them by hand.
+This step does three things: invite each person as a guest account, require assignment on the app, and assign the guest accounts to it. A script does all of them in one command, and you can also do them by hand.
 
 ### The script
 
-[setup-partner-tenant.ps1](https://github.com/linagora/twake-teams-connect/blob/main/scripts/setup-partner-tenant.ps1) does the four things in this order: it requires assignment on the app, which it creates in your tenant if it is not there yet; it consents for the six permissions, the missing ones only; then, for each person of your list, it invites them as a guest account under their name unless an account carries their address already, adds the guest account to the team and assigns it to the app. It reads your tenant first and makes only the changes still to make, so a second run changes nothing that is done, and it never removes a permission, a member or an assignment.
+[setup-partner-tenant.ps1](https://github.com/linagora/twake-teams-connect/blob/main/scripts/setup-partner-tenant.ps1) does them in this order: it requires assignment on the app, which it creates in your tenant if it is not there yet; it consents for the six permissions, the missing ones only; then, for each person of your list, it invites them as a guest account under their name unless an account carries their address already, and assigns it to the app. It reads your tenant first and makes only the changes still to make, so a second run changes nothing that is done, and it never removes a permission or an assignment.
 
 What you need:
 
@@ -80,22 +79,20 @@ What you need:
   Alice Martin,alice.martin@example.com
   ```
 
-- The team's ID, which is its group's ID. Choose the team with care: Microsoft says that a guest can take part in the team's channels and open its files, so use a team made for these guests, not one that holds your own channels and files. The [Microsoft Teams admin center](https://admin.teams.microsoft.com) shows the ID under Teams, then Manage teams, in the column GroupID ([Manage teams in the Microsoft Teams admin center](https://learn.microsoft.com/en-us/microsoftteams/manage-teams-in-modern-portal)).
 - The app's ID, which the page of step 1 and the organization's administrator give you.
 
 Run it first as a dry run, which signs in to read only, lists every change and makes none, then without `-WhatIf`:
 
 ```powershell
-./setup-partner-tenant.ps1 -AppId <app id> -InternalUsers internal-users.csv -TeamId <team id> -WhatIf
-./setup-partner-tenant.ps1 -AppId <app id> -InternalUsers internal-users.csv -TeamId <team id>
+./setup-partner-tenant.ps1 -AppId <app id> -InternalUsers internal-users.csv -WhatIf
+./setup-partner-tenant.ps1 -AppId <app id> -InternalUsers internal-users.csv
 ```
 
 Four more options exist: `-TenantId`, when your account can sign in to several tenants; `-UseDeviceCode`, which signs in with a code to type in a browser elsewhere, for a shell that can open no browser, such as Azure Cloud Shell; and `-Files` and `-Photos`, which add the optional permissions, [below](#optional-files-and-photos).
 
-The script signs in with Microsoft's own sign-in, through the app Microsoft Graph Command Line Tools. The first time, it asks you to consent to the permissions it needs, which typically takes a Privileged Role Administrator ([Get started with the Microsoft Graph PowerShell SDK](https://learn.microsoft.com/en-us/powershell/microsoftgraph/get-started)). A dry run asks for two only, Directory.Read.All and TeamMember.Read.All, which read your tenant, the app, its consent and assignments, the accounts and the team's members. A real run asks for five more:
+The script signs in with Microsoft's own sign-in, through the app Microsoft Graph Command Line Tools. The first time, it asks you to consent to the permissions it needs, which typically takes a Privileged Role Administrator ([Get started with the Microsoft Graph PowerShell SDK](https://learn.microsoft.com/en-us/powershell/microsoftgraph/get-started)). A dry run asks for one only, Directory.Read.All, which reads your tenant, the app, its consent and assignments and the accounts. A real run asks for four more:
 
 - User.Invite.All, to invite the guest accounts;
-- TeamMember.ReadWriteNonOwnerRole.All, to add them to the team;
 - Application.ReadWrite.All, to create the app in your tenant and require assignment;
 - DelegatedPermissionGrant.ReadWrite.All, to consent for the tenant;
 - AppRoleAssignment.ReadWrite.All, to assign the guest accounts.
@@ -110,12 +107,11 @@ Good to know:
 
 ### By hand
 
-Do these four steps in this order, so that no other account of your tenant can use the app while you work.
+Do these three steps in this order, so that no other account of your tenant can use the app while you work.
 
 1. **Require assignment.** In the [Microsoft Entra admin center](https://entra.microsoft.com), browse to Entra ID, Enterprise apps, All applications, and open Twake Teams Connect. Under Properties, set Assignment required? to Yes and save ([Properties of an enterprise application](https://learn.microsoft.com/en-us/entra/identity/enterprise-apps/application-properties)).
 2. **Invite each person.** Under Entra ID, then Users, select New user, then Invite external user. Enter the address the organization gave and the person's name, then select Review + invite and Invite. Microsoft sends the invitation by email ([Add and manage B2B collaboration users in the Microsoft Entra admin center](https://learn.microsoft.com/en-us/entra/external-id/add-users-administrator)). Avoid an address with a plus sign in it: Microsoft Graph refused one when the script invited it.
-3. **Add each guest account to a team.** A guest must be in at least one team before Microsoft Teams features work for it, and it can take up to 12 hours to have access ([Guest access in Microsoft Teams](https://learn.microsoft.com/en-us/microsoftteams/guest-access)). A team owner adds it with More team options, then Add member: they type the address, select it again to confirm, and select Add (name) as a guest. If Teams answers that it found no match, your tenant does not allow guests ([Add guests to a team in Microsoft Teams](https://support.microsoft.com/en-us/office/add-guests-to-a-team-in-microsoft-teams-fccb4fa6-f864-4508-bdde-256e7384a14f)). Use a team made for these guests, as above.
-4. **Assign each guest account to the app.** In Twake Teams Connect, under Users and groups, select Add user/group, pick the guest accounts and confirm with Select, then select Assign ([Manage users and groups assignment to an application](https://learn.microsoft.com/en-us/entra/identity/enterprise-apps/assign-user-or-group-access-portal)). You can assign a group instead, which needs Microsoft Entra ID P1 or P2. If Microsoft refuses an assignment right after an invitation, try again a minute later.
+3. **Assign each guest account to the app.** In Twake Teams Connect, under Users and groups, select Add user/group, pick the guest accounts and confirm with Select, then select Assign ([Manage users and groups assignment to an application](https://learn.microsoft.com/en-us/entra/identity/enterprise-apps/assign-user-or-group-access-portal)). You can assign a group instead, which needs Microsoft Entra ID P1 or P2. If Microsoft refuses an assignment right after an invitation, try again a minute later.
 
 ### Optional: files and photos
 
@@ -131,7 +127,9 @@ Tell the people to expect an invitation: Microsoft's email starts with a phishin
 4. They land on the My Apps page of your tenant, `https://myapps.microsoft.com/?tenantid=<your tenant ID>`, and there is nothing to do there.
 5. In Twake Chat, the bridge bot sends them a sign-in URL for your tenant. They open it and sign in with the guest account once. The organization's administrator tells them.
 
-A guest account can take up to 12 hours to reach Microsoft Teams after it was added to a team, as Microsoft says. Plan for it before the invited people link.
+## If Microsoft Teams refuses a guest account
+
+If Microsoft Teams ever refuses a guest account, add it to a team by hand: a team owner selects More team options, then Add member ([Add guests to a team in Microsoft Teams](https://support.microsoft.com/en-us/office/add-guests-to-a-team-in-microsoft-teams-fccb4fa6-f864-4508-bdde-256e7384a14f)). Use a team made for these guests, not one that holds your own channels and files, which a guest can open ([Guest access in Microsoft Teams](https://learn.microsoft.com/en-us/microsoftteams/guest-access)).
 
 ## Ending access
 

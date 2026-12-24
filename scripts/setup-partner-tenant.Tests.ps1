@@ -17,7 +17,6 @@ BeforeAll {
 	$script:PhotoScope = @(Read-ScopeList 'PHOTO_SCOPES' | Where-Object { $_ -ne 'offline_access' })
 
 	$script:AppId = '0c3e8f21-7b4d-4c55-8e0f-6a2d9b1c4e77'
-	$script:TeamId = '9e7d1f30-2c5b-4f6a-b8d1-3e4f5a6b7c88'
 	$script:InternalUsers = @(
 		[pscustomobject]@{ Name = 'Alice Martin'; Email = 'alice.martin@contoso.com' },
 		[pscustomobject]@{ Name = 'Bruno Petit'; Email = 'bruno+teams@contoso.com' }
@@ -28,16 +27,14 @@ BeforeAll {
 	New-Module -Name FakeTenant -ScriptBlock {
 		$script:Tenant = $null
 
-		function Initialize-FakeTenant([string]$TeamId) {
+		function Initialize-FakeTenant {
 			$script:Tenant = @{
 				Organization      = @{
 					id              = '5b0f6c2e-1d8a-4a8e-9a43-2f1e7c9d0b11'
 					displayName     = 'Fabrikam'
 					verifiedDomains = @(@{ name = 'fabrikam.com' }, @{ name = 'fabrikam.onmicrosoft.com' })
 				}
-				TeamId            = $TeamId
 				Users             = [System.Collections.Generic.List[hashtable]]::new()
-				TeamMembers       = [System.Collections.Generic.List[string]]::new()
 				ServicePrincipals = [System.Collections.Generic.List[hashtable]]::new()
 				Grants            = [System.Collections.Generic.List[hashtable]]::new()
 				Assignments       = [System.Collections.Generic.List[hashtable]]::new()
@@ -169,11 +166,6 @@ BeforeAll {
 						status          = 'PendingAcceptance'
 					}
 				}
-				"^POST /v1\.0/teams/$($tenant.TeamId)/members$" {
-					$user = Find-User ($content['user@odata.bind'] -replace "^.*/users\('([^']+)'\)$", '$1')
-					$tenant.TeamMembers.Add($user.id)
-					return @{ userId = $user.id; roles = $content.roles }
-				}
 				'^POST /v1\.0/servicePrincipals$' {
 					$application = @{
 						id = 'bridge-sp'; appId = $content.appId; appRoleAssignmentRequired = [bool]$content.appRoleAssignmentRequired
@@ -224,10 +216,6 @@ BeforeAll {
 					$mail = $Matches[1] -replace "''", "'"
 					return @{ value = @($tenant.Users | Where-Object { $_.mail -eq $mail }) }
 				}
-				"^GET (?<list>/v1\.0/teams/$($tenant.TeamId)/members)(\?\`$skiptoken=(?<skip>\d+))?$" {
-					$list = $Matches.list; $skip = $Matches.skip
-					return Get-Page @($tenant.TeamMembers | ForEach-Object { @{ userId = $_ } }) $list $skip
-				}
 				"^GET /v1\.0/servicePrincipals\?\`$filter=appId eq '(.+)'$" {
 					$appId = $Matches[1]
 					return @{ value = @($tenant.ServicePrincipals | Where-Object { $_.appId -eq $appId }) }
@@ -248,7 +236,7 @@ BeforeAll {
 			$File = Join-Path $TestDrive 'internal-users.csv'
 			$InternalUsers | Export-Csv -Path $File
 		}
-		$all = & $script:SetupScript -AppId $script:AppId -InternalUsers $File -TeamId $script:TeamId @Arguments 6>&1
+		$all = & $script:SetupScript -AppId $script:AppId -InternalUsers $File @Arguments 6>&1
 		@{
 			Lines  = @($all | Where-Object { $_ -is [System.Management.Automation.InformationRecord] } |
 				ForEach-Object { "$($_.MessageData)" })
@@ -270,7 +258,7 @@ AfterAll {
 
 Describe 'The partner tenant admin''s script' {
 	BeforeEach {
-		Initialize-FakeTenant -TeamId $script:TeamId
+		Initialize-FakeTenant
 		Mock Connect-MgGraph { Add-SignIn -Scopes $Scopes -TenantId $TenantId -UseDeviceCode $UseDeviceCode.IsPresent }
 		Mock Get-MgContext { Get-Session }
 		Mock Start-Sleep { }
@@ -282,7 +270,7 @@ Describe 'The partner tenant admin''s script' {
 		It 'lists every change in a dry run, signed in to read only, and changes nothing' {
 			$run = Invoke-Setup @{ WhatIf = $true }
 
-			(Get-FakeTenant).SignIns.Scopes | Should -Be @('Directory.Read.All', 'TeamMember.Read.All')
+			(Get-FakeTenant).SignIns.Scopes | Should -Be @('Directory.Read.All')
 			$run.Lines | Should -Contain ("Changes in Fabrikam ($((Get-FakeTenant).Organization.id)) " +
 				"for the bridge's app $($script:AppId):")
 			$run.Lines | Should -Contain 'Create the bridge''s enterprise application, assignment required'
@@ -290,7 +278,8 @@ Describe 'The partner tenant admin''s script' {
 			foreach ($internalUser in $script:InternalUsers) {
 				$who = "$($internalUser.Name) <$($internalUser.Email)>"
 				$run.Lines | Should -Contain "Invite $who as a guest account"
-				$run.Lines | Should -Contain "Add $who to the team"
+				# A guest account in no team chats with the tenant's Teams users (docs/decisions.md, 2026-12-24).
+				$run.Lines | Should -Not -Contain "Add $who to the team"
 				$run.Lines | Should -Contain "Assign $who to the bridge's enterprise application"
 			}
 			$run.Lines | Should -Contain 'Dry run: nothing changed.'
@@ -302,8 +291,7 @@ Describe 'The partner tenant admin''s script' {
 			$tenant = Get-FakeTenant
 
 			$tenant.SignIns[0].Scopes | Should -Be @(
-				'Directory.Read.All', 'TeamMember.Read.All', 'User.Invite.All',
-				'TeamMember.ReadWriteNonOwnerRole.All', 'Application.ReadWrite.All',
+				'Directory.Read.All', 'User.Invite.All', 'Application.ReadWrite.All',
 				'DelegatedPermissionGrant.ReadWrite.All', 'AppRoleAssignment.ReadWrite.All'
 			)
 			$application = $tenant.ServicePrincipals | Where-Object { $_.appId -eq $script:AppId }
@@ -318,7 +306,6 @@ Describe 'The partner tenant admin''s script' {
 				$user.displayName | Should -Be $internalUser.Name
 				$user.invitation.inviteRedirectUrl | Should -Be "https://myapps.microsoft.com/?tenantid=$($tenant.Organization.id)"
 				$user.invitation.sendInvitationMessage | Should -BeTrue
-				$tenant.TeamMembers | Should -Contain $user.id
 				$assignment = $tenant.Assignments | Where-Object { $_.principalId -eq $user.id }
 				$assignment.resourceId | Should -Be $application.id
 				$assignment.appRoleId | Should -Be '00000000-0000-0000-0000-000000000000'
@@ -343,7 +330,7 @@ Describe 'The partner tenant admin''s script' {
 				'(request 7d6c5b4a-3f2e-4d1c-9b8a-7f6e5d4c3b2a)*')
 			$failure.Exception.InnerException.InnerException.Message |
 				Should -Be 'Response status code does not indicate success: BadRequest (Bad Request).'
-			(Get-FakeTenant).Writes | Where-Object { $_ -match '/members$|/appRoleAssignedTo$' } | Should -BeNullOrEmpty
+			(Get-FakeTenant).Writes | Where-Object { $_ -match '/appRoleAssignedTo$' } | Should -BeNullOrEmpty
 		}
 
 		It 'assigns a guest account it just invited once Graph finds it, saying it waits' {
