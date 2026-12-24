@@ -354,6 +354,13 @@ export interface GroupChat {
 	readonly linkedUserIds: readonly string[];
 }
 
+// The name of a group's portal room: the chat's topic, or else the display names of its Teams users
+// without a link, in the order Teams lists them, joined by commas, without the "(Teams)" their ghosts
+// carry (docs/decisions.md, 2026-12-12). Empty for a chat with neither.
+export function computeGroupRoomName(group: Pick<GroupChat, 'topic' | 'unlinked'>): string {
+	return group.topic ?? group.unlinked.map(({ displayName }) => displayName).join(', ');
+}
+
 // The portal room of a group chat, under the chat's lock, which the caller holds: the bridge bot
 // creates it once, named after the chat's topic, or else after its Teams users as Teams lists them,
 // with the ghost of each Teams user without a link in it, each under their name in the room, and
@@ -417,9 +424,8 @@ async function createGroupPortalRoom(
 		if (!ensured.ok) return { ok: false, step: 'ghost', failure: ensured.failure };
 		ghosts.push(ensured.value);
 	}
-	const name = group.topic ?? group.unlinked.map(({ displayName }) => displayName).join(', ');
 	const created = await deps.gateway.createGroupRoom(
-		name,
+		computeGroupRoomName(group),
 		[...new Set(group.linkedUserIds), ...ghosts.map(({ userId }) => userId)],
 		group.chatId
 	);

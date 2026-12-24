@@ -199,6 +199,12 @@ const roomAvatarContent = z.object({ url: z.string().nullish() });
 
 type RoomAvatarContent = z.infer<typeof roomAvatarContent>;
 
+// A room's name event's content: its name, which is none when the event gives an absent, null or
+// empty one (Matrix specification, matrix-org/matrix-spec main, m.room.name, read 2026-12-24).
+const roomNameContent = z.object({ name: z.string().nullish() });
+
+type RoomNameContent = z.infer<typeof roomNameContent>;
+
 // A room's member events, as the members endpoint lists them: each one's user and membership; an
 // event of another shape is left out.
 const membersPage = z.object({ chunk: z.array(z.unknown()) });
@@ -293,6 +299,12 @@ export interface HomeserverGateway {
 		roomId: string,
 		avatarUrl: string | null
 	): Promise<HomeserverCallResult>;
+	// The bridge bot, which created a group's portal room and holds its power, gives the room the name
+	// unless it shows it already; true when it renamed the room. A state event is overwritten by the
+	// next of its type and key and its PUT takes no transaction id, so a call that goes again after a
+	// lost answer finds the name set (Matrix specification, matrix-org/matrix-spec main, Send a state
+	// event to the given room, read 2026-12-24).
+	ensurePortalRoomName(roomId: string, name: string): Promise<HomeserverResult<boolean>>;
 	// The portal room of a 1:1 Teams chat, a direct chat the ghost creates and names, inviting the
 	// user; its room id.
 	createDirectRoom(
@@ -516,7 +528,13 @@ export function makeHomeserverGateway(config: Config): HomeserverGateway {
 		return toCallResult(await request({ method, path, body, ghostUserId }));
 	};
 	const requestParsed = async <
-		T extends string | EventContent | MemberContent | RoomAvatarContent | PowerLevelsContent
+		T extends
+			| string
+			| EventContent
+			| MemberContent
+			| RoomAvatarContent
+			| RoomNameContent
+			| PowerLevelsContent
 	>(
 		homeserverRequest: HomeserverRequest,
 		schema: z.ZodType<T>
@@ -661,6 +679,20 @@ export function makeHomeserverGateway(config: Config): HomeserverGateway {
 			const shownUrl = current.ok ? (current.value.url ?? null) : null;
 			if (shownUrl === avatarUrl) return { ok: true };
 			return call('PUT', path, avatarUrl === null ? {} : { url: avatarUrl }, ghostUserId);
+		},
+		// A room without a name event answers its read M_NOT_FOUND: "The room has no state with the
+		// given type or key" (Matrix specification, matrix-org/matrix-spec main, Get the state
+		// identified by the type and key, read 2026-12-24), as one without an avatar does.
+		ensurePortalRoomName: async (roomId, name) => {
+			const path = `${room(roomId)}/state/m.room.name`;
+			const current = await requestParsed(
+				{ method: 'GET', path, body: null, ghostUserId: null },
+				roomNameContent
+			);
+			if (!current.ok && current.failure.errcode !== 'M_NOT_FOUND') return current;
+			if (current.ok && current.value.name === name) return { ok: true, value: false };
+			const renamed = await call('PUT', path, { name });
+			return renamed.ok ? { ok: true, value: true } : renamed;
 		},
 		createDirectRoom: (ghostUserId, inviteeUserId, name, teamsChatId) =>
 			requestParsed(

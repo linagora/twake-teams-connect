@@ -113,6 +113,12 @@ export interface TimelineKind {
 	readonly membership: string | null;
 }
 
+// A name the room was given, and who gave it: an empty name is one that was taken away.
+export interface TimelineRoomName {
+	readonly sender: string;
+	readonly name: string;
+}
+
 // An event with its whole content, and when the homeserver received it, in milliseconds.
 export interface TimelineContent {
 	readonly eventId: string;
@@ -514,6 +520,19 @@ export class TestMatrixUser {
 			null
 		);
 		return content === null ? null : roomName.parse(content).name;
+	}
+
+	// Each name the room was given, oldest first, as the user's view of the timeline holds them.
+	async fetchRoomNameEvents(roomId: string): Promise<TimelineRoomName[]> {
+		const path = `/rooms/${encodeURIComponent(roomId)}/messages?dir=b&limit=100`;
+		const page = timeline.parse(await this.#request('GET', path, null));
+		return page.chunk
+			.filter((event) => event.type === 'm.room.name')
+			.reverse()
+			.map((event) => ({
+				sender: event.sender,
+				name: typeof event.content['name'] === 'string' ? event.content['name'] : ''
+			}));
 	}
 
 	// The content of the room's state event of that type and state key, or null when it has none.

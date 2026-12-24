@@ -92,6 +92,8 @@ const memberChange = z.object({
 	added: z.array(z.string().min(1)).default([]),
 	removed: z.array(z.string().min(1)).default([])
 });
+// A topic, or null to take it away.
+const topicChange = z.object({ topic: z.string().min(1).nullable() });
 const messageEdit = z.object({ html: z.string() });
 const newReaction = z.object({ from: z.string().min(1), reactionType: z.string().min(1) });
 const health = z.object({ healthy: z.boolean() });
@@ -485,6 +487,19 @@ export function makeSimulatorServer(
 					.code(400)
 					.send({ error: 'Not a group chat, or members unknown, already in it, or not in it' });
 			}
+			return reply.code(201).send(makePostedView(posted));
+		}
+	);
+
+	app.post<{ Params: { chatId: string } }>(
+		'/_control/chats/:chatId/topic',
+		async (request, reply) => {
+			const parsed = topicChange.safeParse(request.body);
+			if (!parsed.success) {
+				return reply.code(400).send({ error: 'Expected a topic, or null to take it away' });
+			}
+			const posted = await chats.changeTopic(request.params.chatId, parsed.data.topic);
+			if (posted === null) return reply.code(400).send({ error: 'Not a group chat' });
 			return reply.code(201).send(makePostedView(posted));
 		}
 	);

@@ -263,6 +263,8 @@ export interface TeamsMessage {
 	readonly isSystemEvent: boolean;
 	// Whether it is a system event that reports members added to the chat or removed from it (#16).
 	readonly isMemberChange: boolean;
+	// Whether it is a system event that reports the chat's topic changed (#403).
+	readonly isTopicChange: boolean;
 	readonly body: MessageBody;
 	readonly images: readonly MessageImage[];
 	readonly files: readonly MessageFile[];
@@ -294,12 +296,33 @@ export const MEMBER_CHANGE_EVENT_DETAILS = [
 	'membersDeletedEventMessageDetail'
 ] as const;
 
+// An eventDetail's type without Graph's namespace before it; null for a type that is no string.
+function getEventDetailName(eventDetailType: unknown): string | null {
+	return typeof eventDetailType === 'string'
+		? eventDetailType.replace(/^#microsoft\.graph\./, '')
+		: null;
+}
+
 // Whether an eventDetail's type, with or without Graph's namespace before it, reports a change of
 // members; a type that is no string reports none.
 export function isMemberChangeEventDetail(eventDetailType: unknown): boolean {
-	if (typeof eventDetailType !== 'string') return false;
-	const name = eventDetailType.replace(/^#microsoft\.graph\./, '');
-	return (MEMBER_CHANGE_EVENT_DETAILS as readonly string[]).includes(name);
+	const name = getEventDetailName(eventDetailType);
+	return name !== null && (MEMBER_CHANGE_EVENT_DETAILS as readonly string[]).includes(name);
+}
+
+// The system event that reports a chat's topic changed, by the type of its eventDetail:
+// chatRenamedEventMessageDetail "Represents the details of an event message about a renamed chat.
+// This message is generated when a group or a meeting chat topic is updated" (updated 2024-12-06,
+// read 2026-12-24). The feasibility study's run saw it when a group was named, notified like a
+// message (§8.4). Its chatDisplayName is "The updated name of the chat", and the page says nothing
+// of what it holds once a topic is taken away: the bridge reads the topic from the chat itself, and
+// takes the event only as the sign that it changed. A meeting's chat is no chat the bridge carries.
+export const TOPIC_CHANGE_EVENT_DETAIL = 'chatRenamedEventMessageDetail';
+
+// Whether an eventDetail's type, with or without Graph's namespace before it, reports a change of
+// topic; a type that is no string reports none.
+export function isTopicChangeEventDetail(eventDetailType: unknown): boolean {
+	return getEventDetailName(eventDetailType) === TOPIC_CHANGE_EVENT_DETAIL;
 }
 
 // A reaction to a message, as Graph lists it: its type, "Unicode characters, custom, and some

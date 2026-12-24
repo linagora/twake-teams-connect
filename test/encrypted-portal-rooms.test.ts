@@ -99,7 +99,7 @@ describe('an encrypted portal room', () => {
 		]);
 	});
 
-	it('of a group chat that the homeserver encrypted as it created it shows the notice alone too, and follows no change of its members', async () => {
+	it("of a group chat that the homeserver encrypted as it created it shows the notice alone too, and follows no change of its members, nor of the chat's topic", async () => {
 		const emma = await linkGuestWithSubscription(stack(), 'emma');
 		const nora = await addTeamsUser(stack(), 'Nora');
 		const omar = await addTeamsUser(stack(), 'Omar');
@@ -124,5 +124,9 @@ describe('an encrypted portal room', () => {
 		const changed = await stack().simulator.changeMembers(chat.id, { added: [piet.id] });
 		const followed = await waitForLogLine(stack(), changed.messageId, 'notification handled');
 		expect(followed['outcome']).toBe('encrypted');
+		const retitled = await stack().simulator.changeTopic(chat.id, 'Autre projet');
+		const kept = await waitForLogLine(stack(), retitled.messageId, 'notification handled');
+		expect(kept['outcome']).toBe('encrypted');
+		expect(await emma.user.matrix.fetchRoomName(room.roomId)).toBe('Projet');
 	});
 });
