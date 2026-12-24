@@ -75,11 +75,11 @@ The inbox worker, the send queue and the chat request worker make the ghosts' ca
 | `GET /_matrix/client/v1/media/config`, as the bridge bot | A Teams message attaches files the bridge has not handled yet: their reads stop at its `m.upload.size`, 50 MiB when it names none, and at 100 MiB. While the homeserver does not answer, the message waits |
 | `PUT /_matrix/client/v3/rooms/{roomId}/send/m.reaction/{txnId}` with an `m.annotation` of the message's event and the emoji as key | A Teams user's reaction the portal room does not show yet, by the ghost of the user who reacted, with a transaction id derived from the Teams chat and message, the user, the key and when Teams says it was set |
 | `GET /_matrix/client/v1/rooms/{roomId}/relations/{eventId}/m.annotation/m.reaction` | The homeserver refused that reaction as `M_DUPLICATE_ANNOTATION`: the ghost's reaction with the key is found among the event's annotations |
-| `PUT /_matrix/client/v3/rooms/{roomId}/redact/{eventId}/{txnId}` | A reaction the portal room shows that Teams no longer lists, by the ghost that set it |
+| `PUT /_matrix/client/v3/rooms/{roomId}/redact/{eventId}/{txnId}` | A reaction the portal room shows that Teams no longer lists, by the ghost that set it, or in the internal user's name for a linked internal user's (below) |
 | `GET /_matrix/client/v3/rooms/{roomId}/event/{eventId}` | The send queue sends a queued message or reaction: it reads the event again, as the ghost of the chat's other member, who is in the portal room, or as the bridge bot in a group's; once more after it saved a file URL for it, to delete the URL if the event was redacted meanwhile |
 | `GET /_matrix/client/v1/media/download/{serverName}/{mediaId}` | The send queue sends an image of a portal room's event, read up to 3 MB; a file URL opens, its media streamed to the reader. A `404` or `410` ends the file URL's opening with the `404` page, any other failure with the `503` page |
 
-The sign-in pages, the inbox worker and the chat request worker make these calls about an internal user's own account (#7). The first, with the main registration's token, as a ghost or the bridge bot; the others with the double-puppeting registration's `as_token`, in the internal user's name, given in `user_id`:
+The sign-in pages, the inbox worker and the chat request worker make these calls about an internal user's own account (#7). The first, with the main registration's token, as a ghost or the bridge bot; the others with the double-puppeting registration's `as_token`, in the internal user's name, given in `user_id`, but for the reads of the last row, which any of the three may make:
 
 | Call | When |
 | --- | --- |
@@ -88,6 +88,8 @@ The sign-in pages, the inbox worker and the chat request worker make these calls
 | `GET /_matrix/client/v3/user/{userId}/account_data/m.direct`, then `PUT` of the list with the room added under its ghost | The membership read shows an invite to a 1:1's portal room that the list does not hold yet |
 | `POST /_matrix/client/v3/rooms/{roomId}/join` | The membership read shows an invite, in a 1:1's room after the list holds it |
 | `POST /_matrix/media/v3/upload`, then `PUT /_matrix/client/v3/rooms/{roomId}/send/m.room.message/{txnId}`, with `?ts={created}` in a room's history | A message a linked internal user wrote in Teams, its images and its files, as a ghost's would go, with `com.linagora.twake_teams_connect.double_puppet: true` in each event's content |
+| `PUT /_matrix/client/v3/rooms/{roomId}/send/m.room.message/{txnId}` with an `m.replace` relation, `PUT /_matrix/client/v3/rooms/{roomId}/send/m.reaction/{txnId}` and `PUT /_matrix/client/v3/rooms/{roomId}/redact/{eventId}/{txnId}` | A linked internal user's edit of their message in Teams, a reaction they add there, and the redaction of the events of a message they deleted there and of a reaction they took back, each in their name and with the same marker in its content. An event their ghost posted before they linked is redacted by that ghost, with the main registration's token |
+| `GET /_matrix/client/v3/rooms/{roomId}/event/{eventId}` and `GET /_matrix/client/v1/rooms/{roomId}/relations/{eventId}/m.replace` | Before such a change, to tell who sent the event, and to find the replacements of a deleted message's text: as the bridge bot in a group's room, as the ghost that created a 1:1's room, and in the internal user's name in a 1:1 whose room names none |
 
 ## Calls to the Twake Chat server
 

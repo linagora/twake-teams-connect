@@ -114,7 +114,7 @@ A Matrix user owned by the bridge that stands in Twake Chat for one Teams user w
 _Avoid_: puppet, virtual user, bridged user
 
 **Double puppeting**:
-The bridge acting in Twake Chat through a linked internal user's own Matrix account, rather than through a ghost, as when it shows there a message they wrote in Teams. The bridge admin lets it do so for each internal user of the allowlist. French: double puppeting.
+The bridge acting in Twake Chat through a linked internal user's own Matrix account, rather than through a ghost, as when it shows there a message they wrote in Teams, their edit or deletion of it, or a reaction they made. The bridge admin lets it do so for each internal user of the allowlist. French: double puppeting.
 _Avoid_: impersonation, puppet alone
 
 **Portal room**:
