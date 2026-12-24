@@ -3,7 +3,12 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { afterAll, afterEach, beforeAll, describe, expect, inject, it } from 'vitest';
 import { parse } from 'yaml';
 
-import { startFakeWorkplace, type FakeWorkplace } from './harness/fake-workplace.js';
+import { startFakeHomeserver, type FakeHomeserver } from './harness/fake-homeserver.js';
+import {
+	startFakeWorkplace,
+	type FakeOrganization,
+	type FakeWorkplace
+} from './harness/fake-workplace.js';
 import { TestMatrixUser } from './harness/matrix-user.js';
 import {
 	CHART_VERSION,
@@ -19,9 +24,12 @@ import {
 import { waitUntil } from './harness/wait.js';
 
 // The organization whose creation the control plane interrupts, then the one whose creation waits
-// while the platform starts again.
+// while the platform starts again, then the one whose creation is asked again with another server
+// name, which the control plane refuses.
 const FIRST = 'org-first';
 const SECOND = 'org-second';
+const THIRD = 'org-third';
+const OTHER_SERVER_NAME = 'other.example.org';
 const TWAKE_CHAT_URL = 'https://chat.example.org';
 const TENANTS = {
 	home: { id: randomUUID(), name: 'Contoso', emailDomains: ['contoso.test'] },
@@ -47,6 +55,7 @@ interface Registrations {
 
 describe("a bridge's creation interrupted midway", () => {
 	const synapses = new Map<string, OrganizationSynapse>();
+	let homeserver: FakeHomeserver;
 	let workplace: FakeWorkplace;
 	let platform: RunningPlatform;
 	let firstBridgeId: string | null = null;
@@ -58,15 +67,17 @@ describe("a bridge's creation interrupted midway", () => {
 		return synapse;
 	};
 	// Asks for the organization's bridge, then makes the tokens of the registrations the platform
-	// wrote canaries, a creation that failed midway included.
+	// wrote canaries, a creation that failed midway included. It names its Synapse's server name and
+	// address, unless the call gives others, as for an organization that has no Synapse.
 	const askToCreate = async (
 		organizationId: string,
-		twakeChatUrl = TWAKE_CHAT_URL
+		twakeChatUrl = TWAKE_CHAT_URL,
+		instead: { readonly serverName?: string; readonly homeserverUrl?: string } = {}
 	): Promise<ApiAnswer> => {
 		const answer = await platform.callApi('POST', '/bridges', {
 			organizationId,
-			serverName: SERVER_NAME,
-			homeserverUrl: getSynapse(organizationId).url,
+			serverName: instead.serverName ?? SERVER_NAME,
+			homeserverUrl: instead.homeserverUrl ?? getSynapse(organizationId).url,
 			twakeChatUrl,
 			tenants: TENANTS
 		});
@@ -94,9 +105,14 @@ describe("a bridge's creation interrupted midway", () => {
 
 	beforeAll(async () => {
 		for (const id of [FIRST, SECOND]) synapses.set(id, await startOrganizationSynapse());
-		workplace = await startFakeWorkplace(
-			new Map([...synapses].map(([id, synapse]) => [id, { chartVersion: CHART_VERSION, synapse }]))
+		const organizations = new Map<string, FakeOrganization>(
+			[...synapses].map(([id, synapse]) => [id, { chartVersion: CHART_VERSION, synapse }])
 		);
+		// The third organization has no Synapse to load registrations: its bridge runs against a fake
+		// homeserver, which is all a bridge needs to be ready.
+		organizations.set(THIRD, { chartVersion: CHART_VERSION });
+		homeserver = await startFakeHomeserver();
+		workplace = await startFakeWorkplace(organizations);
 		// A new organization's values hold no synapse key, or do not exist yet.
 		workplace.writeSecret(`twake-chat-values-${FIRST}`, { 'values.yaml': 'other: kept\n' });
 		platform = await startPlatform(inject('postgresAdminUrl'), workplace);
@@ -109,6 +125,7 @@ describe("a bridge's creation interrupted midway", () => {
 	afterAll(async () => {
 		const failures = (await platform?.stop()) ?? [];
 		await workplace?.close();
+		await homeserver?.close();
 		for (const synapse of synapses.values()) await synapse.remove();
 		expect(failures).toEqual([]);
 	});
@@ -226,5 +243,59 @@ describe("a bridge's creation interrupted midway", () => {
 			twakeChatUrl: TWAKE_CHAT_URL
 		});
 		expect(platform.findBridgeStarts(bridgeId)).toHaveLength(1);
+	}, 300_000);
+
+	// A creation run again renders the registrations again, from the server name it is given, and the
+	// control plane keeps the bridge's first ones until they are deleted (docs/decisions.md,
+	// 2026-12-23).
+	it("refuses a creation run again with another server name, whose registrations differ from those the control plane holds, in the control plane's words, leaves the bridge creating, and creates it again once the platform admin deleted it", async () => {
+		const homeserverUrl = homeserver.url;
+		workplace.refuseNextUpdate();
+		const interrupted = await askToCreate(THIRD, TWAKE_CHAT_URL, { homeserverUrl });
+		expect(interrupted.status).toBe(502);
+		const bridgeId = (interrupted.body as { bridge: Bridge }).bridge.id;
+		const held = getRegistrations(THIRD, bridgeId);
+		expect(held.secrets).toHaveLength(2);
+		const contents = held.secrets.map((name) => workplace.readSecret(name));
+		const updates = workplace.updates.length;
+
+		const refused = await askToCreate(THIRD, TWAKE_CHAT_URL, {
+			serverName: OTHER_SERVER_NAME,
+			homeserverUrl
+		});
+
+		expect(refused.status).toBe(502);
+		expect(refused.body).toMatchObject({
+			error: 'failed',
+			step: 'registrations',
+			reason: `The control plane refused the change: Teams bridge ${bridgeId} has other registrations: unregister it and delete them first`,
+			bridge: { id: bridgeId, state: 'creating', failedStep: 'registrations', running: false }
+		});
+		expect(await fetchBridge(bridgeId)).toMatchObject({
+			state: 'creating',
+			failedStep: 'registrations',
+			running: false
+		});
+		// The control plane still holds the first registrations, and took no update.
+		expect(getRegistrations(THIRD, bridgeId)).toEqual(held);
+		expect(held.secrets.map((name) => workplace.readSecret(name))).toEqual(contents);
+		expect(workplace.updates).toHaveLength(updates);
+		expect(platform.findBridgeStarts(bridgeId)).toEqual([]);
+
+		const deleted = await platform.callApi('DELETE', `/bridges/${bridgeId}`);
+
+		expect(deleted).toMatchObject({ status: 200, body: { id: bridgeId, state: 'deleted' } });
+		expect(getRegistrations(THIRD, bridgeId)).toEqual({ secrets: [], entries: [] });
+		const created = await askToCreate(THIRD, TWAKE_CHAT_URL, {
+			serverName: OTHER_SERVER_NAME,
+			homeserverUrl
+		});
+		expect(created.status).toBe(201);
+		expect(created.body).toMatchObject({
+			state: 'running',
+			running: true,
+			serverName: OTHER_SERVER_NAME
+		});
+		expect((created.body as Bridge).id).not.toBe(bridgeId);
 	}, 300_000);
 });
