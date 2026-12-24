@@ -266,7 +266,7 @@ export const FRENCH: Catalogue = {
 			'• link : renvoie vos adresses de connexion, pour chaque tenant sans liaison active',
 			'• unlink [<tenant>] : supprime votre liaison avec ce tenant, ou toutes vos liaisons',
 			'• status : donne l’état de vos liaisons, tenant par tenant',
-			'• chat <email> [<email> ...] : ouvre une discussion Teams avec ces personnes',
+			'• chat <email> : ouvre une discussion Microsoft Teams avec cette personne',
 			'• help : affiche cette aide'
 		],
 		unknownCommand: 'Commande inconnue. Envoyez help pour voir les commandes.',

@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { COMMAND_NAMES } from '../src/notices.js';
 import {
 	FIRST_MESSAGE_STARTS,
+	HELP_CHAT_LINES,
 	LANGUAGES,
 	LINK_CONFIRMATION_STARTS,
 	TENANT_ADDED_STARTS,
@@ -281,7 +282,7 @@ describe('the bridge bot writing to people who each read one of the seven langua
 		await hideIssuedTokens(stack());
 	});
 
-	it('answers the help command and an unknown command in the language each person reads, and names its commands as they are typed, in their order', async () => {
+	it('answers the help command and an unknown command in the language each person reads, names its commands as they are typed, in their order, and offers chat with one address', async () => {
 		const helps: string[] = [];
 		const answersToUnknown: Record<string, string> = {};
 		for (const language of LANGUAGES) {
@@ -301,5 +302,10 @@ describe('the bridge bot writing to people who each read one of the seven langua
 				help
 			).toEqual([...COMMAND_NAMES]);
 		}
+		// An internal user cannot start a group chat from Twake Chat yet, so that the help offers chat
+		// with one address and says it opens a Microsoft Teams chat with that person (#375).
+		expect(helps.map((help) => help.split('\n').find((line) => line.startsWith('• chat')))).toEqual(
+			LANGUAGES.map((language) => HELP_CHAT_LINES[language])
+		);
 	});
 });

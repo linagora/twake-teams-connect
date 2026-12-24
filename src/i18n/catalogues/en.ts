@@ -259,7 +259,7 @@ export const ENGLISH: Catalogue = {
 			'• link: sends your sign-in URLs, for each tenant without an active link',
 			'• unlink [<tenant>]: removes your link with that tenant, or all your links',
 			'• status: shows the state of your links, tenant by tenant',
-			'• chat <email> [<email> ...]: opens a Teams chat with these people',
+			'• chat <email>: opens a Microsoft Teams chat with that person',
 			'• help: shows this help'
 		],
 		unknownCommand: 'Unknown command. Send “help” to see the commands.',

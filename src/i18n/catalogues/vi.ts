@@ -265,7 +265,7 @@ export const VIETNAMESE: Catalogue = {
 			'• link: gửi cho bạn các địa chỉ đăng nhập, cho từng tenant chưa có liên kết đang hoạt động',
 			'• unlink [<tenant>]: xóa liên kết của bạn với tenant đó, hoặc tất cả liên kết của bạn',
 			'• status: cho biết trạng thái các liên kết của bạn, theo từng tenant',
-			'• chat <email> [<email> ...]: mở một cuộc trò chuyện Teams với những người này',
+			'• chat <email>: mở một cuộc trò chuyện Microsoft Teams với người đó',
 			'• help: hiển thị trợ giúp này'
 		],
 		unknownCommand: 'Lệnh không xác định. Vui lòng gửi “help” để xem các lệnh.',
