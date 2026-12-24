@@ -310,7 +310,7 @@ describe('the tenant setup run', () => {
 		};
 
 		await signIn(run, fake, { ...asksFor, session: 'fresh' });
-		// A consent given earlier for the ten permissions, which Entra may put into the token as well: a
+		// A consent given earlier for the setup's permissions, which Entra may put into the token as well: a
 		// hypothesis that the run tests, and that the fake plays.
 		await signIn(
 			run,
@@ -1519,13 +1519,13 @@ describe('the tenant setup run', () => {
 
 	it('grants the LINAGORA app its six permissions for every account of the tenant, and lists the grant for the cleanup', async () => {
 		const { run, fake, graph } = await begin();
+		await signIn(run, fake, { session: 'home-admin', app: 'onboarding', scopes: 'setup' });
+		// A session that reads the app and holds no permission to grant it its own.
 		await signIn(run, fake, {
-			session: 'home-admin',
+			session: 'plain-admin',
 			app: 'onboarding',
-			scopes: 'setup',
-			plus: ['DelegatedPermissionGrant.ReadWrite.All']
+			scopes: ['Application.Read.All']
 		});
-		await signIn(run, fake, { session: 'plain-admin', app: 'onboarding', scopes: 'setup' });
 		const graphServiceId = graph.seedServicePrincipal(admin.tenantId, {
 			appId: '00000003-0000-0000-c000-000000000000',
 			appRoleAssignmentRequired: false
@@ -1701,7 +1701,7 @@ describe('the tenant setup run', () => {
 });
 
 describe('the permissions of the run', () => {
-	it('include the seven that the registration script declares for the onboarding app', () => {
+	it('include the eight that the registration script declares for the onboarding app', () => {
 		const script = readFileSync(
 			fileURLToPath(new URL('../../../scripts/setup-linagora-app.ps1', import.meta.url)),
 			'utf8'
@@ -1710,7 +1710,8 @@ describe('the permissions of the run', () => {
 
 		const names = [...declared.matchAll(/'([A-Za-z.]+)'/g)].map((match) => match[1] ?? '');
 
-		expect(names).toHaveLength(7);
+		expect(names).toHaveLength(8);
 		expect([...names].sort()).toEqual([...ONBOARDING_SCOPES].sort());
+		expect(names).not.toContain('User.ReadWrite.All');
 	});
 });

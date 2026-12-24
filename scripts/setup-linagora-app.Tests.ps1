@@ -37,16 +37,24 @@ BeforeAll {
 	$script:DevSessionRedirectUris = @("$($script:Dev.PublicUrl)$($script:SessionRedirectPath)")
 	$script:OnboardingName = 'Twake Teams Connect onboarding'
 	# The delegated permissions of the tenant setup, the least privileged ones of its Graph calls
-	# (docs/research/2026-12-22-onboarding-automation.md; the deletion of a guest account, the page for
-	# deleting a user, read 2026-12-22), by what each is for.
+	# (docs/research/2026-12-22-onboarding-automation.md; the deletion of a guest account, a run of
+	# 2026-12-23, docs/test-report.md), by what each is for.
 	$script:OnboardingScopes = @(
 		'User.Read'                            # the organization's read, as the sign-in does
 		'User.ReadBasic.All'                   # find an account by its address
-		'User.Invite.All'                      # invite a guest account
-		'User.ReadWrite.All'                   # delete a guest account
 		'Application.Read.All'                 # read the LINAGORA app's service principal, to assign it
 		'Application.ReadWrite.All'            # require assignment, create that service principal
 		'AppRoleAssignment.ReadWrite.All'      # assign the account
+		'DelegatedPermissionGrant.ReadWrite.All' # grant the LINAGORA app its permissions for the whole tenant
+		'User.Invite.All'                      # invite a guest account
+		'User.DeleteRestore.All'               # delete a guest account
+	)
+	# What the script declared for the onboarding app before the eight, which an environment registered
+	# earlier still declares beside the team's permissions: no grant, and User.ReadWrite.All to delete a
+	# guest account.
+	$script:EarlierOnboardingScopes = @(
+		'User.Read', 'User.ReadBasic.All', 'User.Invite.All', 'User.ReadWrite.All', 'Application.Read.All',
+		'Application.ReadWrite.All', 'AppRoleAssignment.ReadWrite.All'
 	)
 	# The permissions of a team, which an onboarding app registered with the earlier ten declares.
 	$script:TeamScopes = @('Team.Create', 'TeamMember.Read.All', 'TeamMember.ReadWriteNonOwnerRole.All')
@@ -80,12 +88,11 @@ BeforeAll {
 				GraphScopes              = @(
 					'User.Read', 'offline_access', 'Chat.Read', 'ChatMessage.Send', 'Chat.Create', 'ChatMember.ReadWrite',
 					'Files.Read.All', 'User.ReadBasic.All', 'Chat.ReadWrite',
-					'User.Invite.All', 'User.ReadWrite.All', 'Application.Read.All', 'Application.ReadWrite.All',
-					'AppRoleAssignment.ReadWrite.All',
+					'User.Invite.All', 'User.DeleteRestore.All', 'Application.Read.All', 'Application.ReadWrite.All',
+					'AppRoleAssignment.ReadWrite.All', 'DelegatedPermissionGrant.ReadWrite.All',
 					# Permissions the onboarding app must not hold, listed beside the others as Graph lists them.
-					'Team.Create', 'TeamMember.Read.All', 'TeamMember.ReadWriteNonOwnerRole.All',
-					'DelegatedPermissionGrant.ReadWrite.All', 'Directory.ReadWrite.All', 'User.Read.All', 'Team.ReadBasic.All',
-					'TeamMember.ReadWrite.All'
+					'User.ReadWrite.All', 'Team.Create', 'TeamMember.Read.All', 'TeamMember.ReadWriteNonOwnerRole.All',
+					'Directory.ReadWrite.All', 'User.Read.All', 'Team.ReadBasic.All', 'TeamMember.ReadWrite.All'
 				) | ForEach-Object { @{ value = $_; id = [guid]::NewGuid().ToString() } }
 				# Entra answers that it does not find the app, to this many credential resets.
 				RefusedCredentialResets  = 0
@@ -419,11 +426,16 @@ Describe 'The platform admin''s script for the LINAGORA app' {
 			$onboarding.web.redirectUris | Should -Be $script:DevSessionRedirectUris
 		}
 
-		It "gives the onboarding app the delegated permissions of the tenant setup alone: no application permission, no offline_access, and nothing of another resource" {
+		It "gives the onboarding app the eight delegated permissions of the tenant setup alone: the grant and the deletion of a guest account come, User.ReadWrite.All does not, and neither do an application permission, offline_access or the access to another resource" {
 			Invoke-Setup | Out-Null
 
 			$onboarding = Get-AppNamed $script:OnboardingName
-			Get-DeclaredScopeList $onboarding | Should -Be ($script:OnboardingScopes | Sort-Object)
+			$declared = Get-DeclaredScopeList $onboarding
+			$declared | Should -Be ($script:OnboardingScopes | Sort-Object)
+			$declared | Should -Contain 'DelegatedPermissionGrant.ReadWrite.All'
+			$declared | Should -Contain 'User.DeleteRestore.All'
+			$declared | Should -Not -Contain 'User.ReadWrite.All'
+			$declared | Should -Not -Contain 'offline_access'
 			@($onboarding.requiredResourceAccess).Count | Should -Be 1
 		}
 
@@ -686,7 +698,7 @@ Describe 'The platform admin''s script for the LINAGORA app' {
 						resourceAccess = @(
 							@{ id = (& $idOf 'User.Read'); type = 'Scope' }
 							@{ id = (& $idOf 'offline_access'); type = 'Scope' }
-							@{ id = (& $idOf 'DelegatedPermissionGrant.ReadWrite.All'); type = 'Scope' }
+							@{ id = (& $idOf 'Directory.ReadWrite.All'); type = 'Scope' }
 							@{ id = '33333333-4444-5555-6666-777777777777'; type = 'Role' }
 						)
 					}
@@ -703,7 +715,7 @@ Describe 'The platform admin''s script for the LINAGORA app' {
 			$run.Lines | Should -Contain 'Make the onboarding app multi-tenant'
 			$run.Lines | Should -Contain "Add the onboarding app's redirect URI $($script:DevSessionRedirectUris -join ', ')"
 			$declaration = Get-OnboardingDeclaration $run
-			foreach ($was in 'DelegatedPermissionGrant.ReadWrite.All', 'offline_access', 'Role 33333333-4444-5555-6666-777777777777',
+			foreach ($was in 'Directory.ReadWrite.All', 'offline_access', 'Role 33333333-4444-5555-6666-777777777777',
 				'access to resource 22222222-3333-4444-5555-666666666666') {
 				$declaration | Should -Match ("in place of: .*" + [regex]::Escape($was))
 			}
@@ -716,9 +728,9 @@ Describe 'The platform admin''s script for the LINAGORA app' {
 			Get-DeclaredScopeList (Get-AppNamed 'Twake Teams Connect') | Should -Be $script:BridgeScopes
 		}
 
-		It 'takes the team permissions off an onboarding app that the earlier version of the script registered with them' {
+		It 'takes the team permissions and User.ReadWrite.All off an onboarding app that the earlier version of the script registered with them, and adds the grant and the deletion of a guest account' {
 			$graphScopes = (Get-Fake).GraphScopes
-			$earlier = @(($script:OnboardingScopes + $script:TeamScopes) | ForEach-Object {
+			$earlier = @(($script:EarlierOnboardingScopes + $script:TeamScopes) | ForEach-Object {
 					$name = $_
 					@{ id = ($graphScopes | Where-Object { $_.value -eq $name }).id; type = 'Scope' }
 				})
@@ -733,10 +745,12 @@ Describe 'The platform admin''s script for the LINAGORA app' {
 			$run = Invoke-Setup
 
 			$declaration = Get-OnboardingDeclaration $run
-			foreach ($permission in $script:TeamScopes) {
+			foreach ($permission in ($script:TeamScopes + 'User.ReadWrite.All')) {
 				$declaration | Should -Match ('in place of: .*' + [regex]::Escape($permission))
 			}
-			Get-DeclaredScopeList (Get-AppNamed $script:OnboardingName) | Should -Be ($script:OnboardingScopes | Sort-Object)
+			$declared = Get-DeclaredScopeList (Get-AppNamed $script:OnboardingName)
+			$declared | Should -Be ($script:OnboardingScopes | Sort-Object)
+			$declared | Should -Not -Contain 'User.ReadWrite.All'
 		}
 
 		It 'completes an app whose answer leaves out its redirect URIs and its permissions' {
