@@ -29,7 +29,8 @@ import {
 	type ContractAccount,
 	type ContractChat,
 	type ContractImage,
-	type ContractSignIn
+	type ContractSignIn,
+	type ContractTarget
 } from './teams-adapter.js';
 
 // The contract suite against Graph, run by hand with accounts of the test tenant, from the
@@ -49,6 +50,9 @@ const settingsSchema = z.object({
 	// chat cases that name one run once both settings are given.
 	CONTRACT_OTHER_PARTNER_TENANT_ID: setting(z.guid().optional()),
 	CONTRACT_OTHER_PARTNER_ID: setting(z.guid().optional()),
+	// An access token of the writer that carries Chat.ReadWrite, for the cases that change a chat's
+	// topic: they run once it is given.
+	CONTRACT_TOPIC_ACCESS_TOKEN: setting(z.string().min(1).optional()),
 	CONTRACT_RECEIVER_URL: setting(z.url({ protocol: /^https$/ })),
 	CONTRACT_RECEIVER_PORT: setting(port.optional()),
 	CONTRACT_CALLBACK_PORT: setting(port.default(8765)),
@@ -141,6 +145,7 @@ describeTeamsAdapterContract('Graph', async () => {
 		// people of two tenants, which an account of a second tenant brings (Lot 4). The cases of #20
 		// open theirs through the adapter.
 		makeGroupChat: null,
+		changeTopic: makeTopicChanger(settings.CONTRACT_TOPIC_ACCESS_TOKEN, writer),
 		postAnotherMessage: async (chat) =>
 			postMessage(await writer.fetchAccess(), chat.chatId, `Hello again from ${randomUUID()}`),
 		postImageMessage: async (chat, image) =>
@@ -260,6 +265,26 @@ async function makeOneOnOneChat(
 	};
 }
 
+// The writer, a member of the group chats the cases open, changes a chat's topic: Update chat's topic
+// "can only be set for a chat with a chatType value of group", and the operation answers 200 with the
+// chat (updated 2025-07-23, read 2026-12-24). Its delegated permission, Chat.ReadWrite, is outside
+// the sign-in's scopes, so the run gets an access token that carries it, which expires within the
+// hour. The page says nothing of how a topic is taken away: the run sends null, and a refusal tells.
+function makeTopicChanger(
+	accessToken: string | undefined,
+	writer: Writer
+): ContractTarget['changeTopic'] {
+	if (accessToken === undefined) return null;
+	const access: LinkAccess = {
+		tenantId: writer.member.tenantId,
+		teamsUserId: writer.member.teamsUserId,
+		accessToken
+	};
+	return async (chatId, topic) => {
+		await fetchGraphJson(access, 'PATCH', `/chats/${encodeURIComponent(chatId)}`, { topic });
+	};
+}
+
 // The writer writes the text in the chat, in HTML as the Teams client does; the message's id.
 async function postMessage(access: LinkAccess, chatId: string, text: string): Promise<string> {
 	const posted = createdSchema.parse(
@@ -357,7 +382,7 @@ async function fetchOldestSystemEventId(access: LinkAccess, firstPath: string): 
 // not these calls. The error names Graph's code and request id, never what the answer holds.
 async function fetchGraphJson(
 	access: LinkAccess,
-	method: 'GET' | 'POST',
+	method: 'GET' | 'POST' | 'PATCH',
 	pathOrUrl: string,
 	body?: object
 ): Promise<unknown> {

@@ -116,6 +116,11 @@ export interface ContractTarget {
 	// one: the Graph run's writer opens none.
 	readonly makeGroupChat:
 		((account: LinkedAccount, topic: string) => Promise<ContractGroupChat>) | null;
+	// A member of the group chat gives it the topic, or takes the topic away for null, as in Teams;
+	// null for a target that cannot. Update chat asks Chat.ReadWrite (updated 2025-07-23, read
+	// 2026-12-24), which the sign-in's scopes lack: a run against Graph has it once it is given the
+	// access token of a member of its chats that carries that permission.
+	readonly changeTopic: ((chatId: string, topic: string | null) => Promise<void>) | null;
 	// The chat's Teams user without a link writes again; the new message's id.
 	postAnotherMessage(chat: ContractChat): Promise<string>;
 	// The chat's Teams user without a link writes a message with the image pasted in it, which Teams
@@ -296,6 +301,22 @@ export function describeTeamsAdapterContract(
 					LIST_POLL
 				)
 				.toBe(true);
+		};
+
+		const fetchTopicChangeIds = async (access: LinkAccess, chatId: string): Promise<string[]> =>
+			(await fetchRecentMessages(access, chatId))
+				.filter(({ isSystemEvent, isTopicChange }) => isSystemEvent && isTopicChange)
+				.map(({ id }) => id);
+		// Once Microsoft lists a change of topic that the ids given do not hold, the chat's changes.
+		const waitForTopicChange = async (
+			access: LinkAccess,
+			chatId: string,
+			known: readonly string[]
+		): Promise<string[]> => {
+			await expect
+				.poll(async () => (await fetchTopicChangeIds(access, chatId)).length, LIST_POLL)
+				.toBeGreaterThan(known.length);
+			return fetchTopicChangeIds(access, chatId);
 		};
 
 		it('connects a licensed account, and reads its id, tenant, type and email address', async () => {
@@ -988,6 +1009,7 @@ export function describeTeamsAdapterContract(
 				sender: link,
 				isSystemEvent: false,
 				isMemberChange: false,
+				isTopicChange: false,
 				body: { contentType: 'text', content: text },
 				images: [],
 				files: [],
@@ -1643,6 +1665,55 @@ export function describeTeamsAdapterContract(
 				ok: false,
 				failure: 'NOT_FOUND'
 			});
+		});
+
+		it("tells a change of a group chat's topic apart from a change of members, as a system event, and lists the new topic", async (context) => {
+			const { adapter, guest, changeTopic } = current();
+			if (changeTopic === null) return context.skip('The target cannot change the topic of a chat');
+			const { access } = await fetchLinkedAccess(guest);
+			const chatId = await openGroupChat(access, guest.type, [makePartnerPerson()]);
+			const [creationId = ''] = await fetchSettledMemberChangeIds(access, chatId);
+			const known = await fetchTopicChangeIds(access, chatId);
+			const topic = `Contract ${randomUUID()}`;
+
+			await changeTopic(chatId, topic);
+
+			const changes = await waitForTopicChange(access, chatId, known);
+			const changeId = changes.find((id) => !known.includes(id)) ?? '';
+			// A topic's change is no change of members, and a chat's creation, which adds its members, is
+			// no change of topic.
+			expect(expectSuccess(await adapter.readMessage(access, chatId, changeId))).toMatchObject({
+				chatId,
+				isSystemEvent: true,
+				isMemberChange: false,
+				isTopicChange: true
+			});
+			expect(expectSuccess(await adapter.readMessage(access, chatId, creationId))).toMatchObject({
+				isSystemEvent: true,
+				isMemberChange: true,
+				isTopicChange: false
+			});
+			expect(expectSuccess(await adapter.listMembers(access, chatId)).topic).toBe(topic);
+		});
+
+		it("tells a group chat's topic taken away as a change of topic, and lists none", async (context) => {
+			const { adapter, guest, changeTopic } = current();
+			if (changeTopic === null) return context.skip('The target cannot change the topic of a chat');
+			const { access } = await fetchLinkedAccess(guest);
+			const chatId = await openGroupChat(access, guest.type, [makePartnerPerson()]);
+			const before = await fetchTopicChangeIds(access, chatId);
+			await changeTopic(chatId, `Contract ${randomUUID()}`);
+			const given = await waitForTopicChange(access, chatId, before);
+
+			await changeTopic(chatId, null);
+
+			const taken = await waitForTopicChange(access, chatId, given);
+			const takenId = taken.find((id) => !given.includes(id)) ?? '';
+			expect(expectSuccess(await adapter.readMessage(access, chatId, takenId))).toMatchObject({
+				isSystemEvent: true,
+				isTopicChange: true
+			});
+			expect(expectSuccess(await adapter.listMembers(access, chatId)).topic).toBeNull();
 		});
 
 		it('answers UNSUPPORTED to add and remove a member for a link without them, and leaves them out of the capabilities', async (context) => {

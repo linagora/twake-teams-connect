@@ -12,6 +12,7 @@ import {
 	type ReplyCreation
 } from '../graph/protocol.js';
 import {
+	TOPIC_CHANGE_EVENT_DETAIL,
 	isSameTenant,
 	type ChangeType,
 	type ChatType,
@@ -613,6 +614,21 @@ export class SimulatedChats {
 		const eventDetail =
 			added.length > 0 ? 'membersAddedEventMessageDetail' : 'membersDeletedEventMessageDetail';
 		return this.#post(changed, null, hostNothing(SYSTEM_EVENT_BODY), eventDetail);
+	}
+
+	// A member changes a group chat's topic, or takes it away with null: Teams posts a system event of
+	// chatRenamedEventMessageDetail, "generated when a group or a meeting chat topic is updated"
+	// (updated 2024-12-06, read 2026-12-24), which the chat's members are notified of, as the
+	// feasibility study's run saw it for a group's naming (§8.4). Update chat's topic "can only be set
+	// for a chat with a chatType value of group" (updated 2025-07-23, read 2026-12-24), so a 1:1 and
+	// an unknown chat give null. That Teams posts the event when a topic is taken away is the
+	// simulator's assumption: no page or run says it.
+	async changeTopic(chatId: string, topic: string | null): Promise<PostedMessage | null> {
+		const chat = this.#chats.get(chatId);
+		if (chat?.chatType !== 'group') return null;
+		const changed = { ...chat, topic };
+		this.#chats.set(chatId, changed);
+		return this.#post(changed, null, hostNothing(SYSTEM_EVENT_BODY), TOPIC_CHANGE_EVENT_DETAIL);
 	}
 
 	// The chats the user is a member of, for tests to find a chat the bridge created.

@@ -380,6 +380,17 @@ export class SimulatorControl {
 		return postedMessage.parse(await response.json());
 	}
 
+	// Gives a group chat the topic, or takes it away for null, as someone in Teams does, which posts
+	// and notifies a system event.
+	async changeTopic(chatId: string, topic: string | null): Promise<PostedMessage> {
+		const response = await this.#send(
+			'POST',
+			`/_control/chats/${encodeURIComponent(chatId)}/topic`,
+			{ topic }
+		);
+		return postedMessage.parse(await response.json());
+	}
+
 	// The chat's messages, oldest first, system events included.
 	async listMessages(chatId: string): Promise<ChatMessage[]> {
 		const response = await fetch(

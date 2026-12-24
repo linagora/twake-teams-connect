@@ -236,6 +236,10 @@ describeTeamsAdapterContract('the simulator', async () => {
 				messageText
 			};
 		},
+		changeTopic: async (chatId, topic) => {
+			const changed = await chats.changeTopic(chatId, topic);
+			if (changed === null) throw new Error('The simulator refused the topic');
+		},
 		postAnotherMessage: (chat) =>
 			postMessage(chat.chatId, chat.other.teamsUserId, `Hello again from ${randomUUID()}`),
 		postImageMessage: async (chat, image) => {
