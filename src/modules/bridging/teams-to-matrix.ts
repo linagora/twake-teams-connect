@@ -23,7 +23,7 @@ import { fetchCachedAccess, type AccessCache, type LinkAccessDeps } from '../lin
 import { fetchMembersAndSavePeopleSeen } from '../people-seen/people.js';
 import { makeTeamsCorrelationId } from './correlation.js';
 import { showGhostPhotos, showPortalRoomPhoto, type PhotoSource } from './ghost-photos.js';
-import { fetchMemberLinks, makeIsLinked, type LinkRow } from './member-links.js';
+import { fetchMemberLinks, makeIsLinked, splitGroupMembers, type LinkRow } from './member-links.js';
 import {
 	computeDigest,
 	fetchFirstMappedEventId,
@@ -647,12 +647,7 @@ async function handleMemberChange(
 	if (room?.chatType !== 'group') return makeHandled('system_event', ids);
 	const listed = await listChatMembers(deps, linkId, access, chatId, ids);
 	if (!listed.ok) return listed.handling;
-	const linked = await fetchMemberLinks(deps.database, listed.chat.members);
-	const isLinked = makeIsLinked(linked);
-	const group = {
-		unlinked: listed.chat.members.filter((member) => !isLinked(member)),
-		linkedUserIds: linked.map(({ matrixUserId }) => matrixUserId)
-	};
+	const group = await splitGroupMembers(deps.database, listed.chat.members);
 	const roomIds = { ...ids, roomId: room.roomId };
 	const followed = await followGroupMembers(deps, room.roomId, group, roomIds);
 	if (!followed.ok) return handleHomeserverFailure(followed.failure, 'members', roomIds);

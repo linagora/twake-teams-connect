@@ -83,6 +83,19 @@ export class GhostDirectory {
 		return `@${this.#settings.localpartPrefix}${encoded}:${this.#settings.homeserverName}`;
 	}
 
+	// The Teams user id a ghost's Matrix id stands for, lowercased as makeGhostUserId leaves it; null
+	// for an id that is no ghost's.
+	findTeamsUserId(ghostUserId: string): string | null {
+		const prefix = `@${this.#settings.localpartPrefix}`;
+		const suffix = `:${this.#settings.homeserverName}`;
+		if (!ghostUserId.startsWith(prefix) || !ghostUserId.endsWith(suffix)) return null;
+		return ghostUserId
+			.slice(prefix.length, ghostUserId.length - suffix.length)
+			.replace(/(?:=[0-9a-f]{2})+/g, (run) =>
+				Buffer.from(run.replaceAll('=', ''), 'hex').toString('utf8')
+			);
+	}
+
 	// Registers the Teams user's ghost and gives it their display name, followed by "(Teams)",
 	// unless this process already did, or already met the homeserver's refusal.
 	async ensureGhost(

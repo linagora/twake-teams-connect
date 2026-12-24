@@ -14,7 +14,8 @@ export interface GhostInviteDeps {
 // the bridge did not create, a direct chat included, it declines, and the bridge bot tells the
 // inviter, in their latest direct chat with it, to write to a Teams user with the chat command
 // (#12). An inviter who never opened a direct chat with the bot gets no notice. An invite into a
-// portal room is revoked instead (portal-room-invites.ts).
+// portal room is the member change handler's, which revokes it or has the Teams chat follow it
+// (member-changes/handlers.ts).
 export function makeGhostInviteHandler(deps: GhostInviteDeps): EventHandler {
 	return async (tx, event, afterCommit, transactionId) => {
 		if (event.kind !== 'invite') return;

@@ -401,7 +401,17 @@ export const ITALIAN: Catalogue = {
 			notSent:
 				'Questo messaggio non è stato inviato a Teams: il bridge non vi trasmette questo tipo di messaggio.',
 			editNotShown:
-				'Questo messaggio è stato modificato in Teams, ma la modifica non può essere mostrata qui: apra Teams per vederla.'
+				'Questo messaggio è stato modificato in Teams, ma la modifica non può essere mostrata qui: apra Teams per vederla.',
+			inviteRevokedGroup:
+				'Invito revocato: in questa stanza si possono invitare solo persone di Microsoft Teams o persone collegate a Teams, come Lei, perché tutti i suoi membri partecipano alla chat di Teams a cui è collegata.',
+			memberAdditionUnsupported:
+				'Invito revocato: Teams non ha aggiunto questa persona alla chat, oppure non lo consente al Suo account. La aggiunga da Teams.',
+			memberAdditionFailed:
+				'Invito revocato: il bridge non ha potuto aggiungere questa persona alla chat di Teams. Riprovi più tardi; se il Suo collegamento è interrotto, lo ripristini prima: apra l’indirizzo di accesso che il bot del bridge Le ha inviato, oppure gli invii «link».',
+			memberRemovalUnsupported:
+				'Teams non ha rimosso questa persona dalla chat, oppure non lo consente al Suo account: torna in questa stanza. La rimuova da Teams.',
+			memberRemovalFailed:
+				'Il bridge non ha potuto rimuovere questa persona dalla chat di Teams: torna in questa stanza. Riprovi più tardi; se il Suo collegamento è interrotto, lo ripristini prima: apra l’indirizzo di accesso che il bot del bridge Le ha inviato, oppure gli invii «link».'
 		},
 		rooms: {
 			openingNotice:

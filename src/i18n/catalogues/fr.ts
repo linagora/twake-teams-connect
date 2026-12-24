@@ -398,7 +398,17 @@ export const FRENCH: Catalogue = {
 			notSent:
 				'Ce message n’a pas été envoyé dans Teams : la passerelle n’y transmet pas ce type de message.',
 			editNotShown:
-				'Ce message a été modifié dans Teams, mais la modification ne peut pas être affichée ici : ouvrez Teams pour la voir.'
+				'Ce message a été modifié dans Teams, mais la modification ne peut pas être affichée ici : ouvrez Teams pour la voir.',
+			inviteRevokedGroup:
+				'Invitation retirée : on ne peut inviter dans ce salon que des personnes de Microsoft Teams, ou des personnes reliées à Teams comme vous, puisque tous les membres de ce salon participent à la discussion Teams à laquelle il est relié.',
+			memberAdditionUnsupported:
+				'Invitation retirée : Teams n’a pas ajouté cette personne à la discussion, ou ne le permet pas à votre compte. Ajoutez-la depuis Teams.',
+			memberAdditionFailed:
+				'Invitation retirée : la passerelle n’a pas pu ajouter cette personne à la discussion Teams. Réessayez plus tard ; si votre liaison est rompue, rétablissez-la d’abord : ouvrez l’adresse de connexion que le bot de la passerelle vous a envoyée, ou envoyez-lui link.',
+			memberRemovalUnsupported:
+				'Teams n’a pas retiré cette personne de la discussion, ou ne le permet pas à votre compte : elle revient dans le salon. Retirez-la depuis Teams.',
+			memberRemovalFailed:
+				'La passerelle n’a pas pu retirer cette personne de la discussion Teams : elle revient dans le salon. Réessayez plus tard ; si votre liaison est rompue, rétablissez-la d’abord : ouvrez l’adresse de connexion que le bot de la passerelle vous a envoyée, ou envoyez-lui link.'
 		},
 		rooms: {
 			openingNotice:

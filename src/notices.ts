@@ -136,6 +136,14 @@ const noticeSchema = z.discriminatedUnion('kind', [
 	z.object({ kind: z.literal('openingNotice') }),
 	// Once the bridge revoked an invite into a portal room that it did not send (#12).
 	z.object({ kind: z.literal('inviteRevoked') }),
+	// In a group's portal room, whose members invite and remove people (#15): once the bridge revoked
+	// an invite of someone the room cannot take, and once Teams did not carry out an addition, whose
+	// invite is revoked, or a removal, whose member comes back.
+	z.object({ kind: z.literal('inviteRevokedGroup') }),
+	z.object({ kind: z.literal('memberAdditionUnsupported') }),
+	z.object({ kind: z.literal('memberAdditionFailed') }),
+	z.object({ kind: z.literal('memberRemovalUnsupported') }),
+	z.object({ kind: z.literal('memberRemovalFailed') }),
 	// Once the bridge found a portal room encrypted, after which it relays the room no more (#12).
 	z.object({ kind: z.literal('roomEncrypted') }),
 	// In the bot's direct chat with a user who invited a ghost into a room the bridge did not
@@ -285,6 +293,16 @@ export function renderNotice(notice: Notice | ContentNotice, language: Language)
 			return rooms.openingNotice;
 		case 'inviteRevoked':
 			return rooms.inviteRevoked;
+		case 'inviteRevokedGroup':
+			return messages.inviteRevokedGroup;
+		case 'memberAdditionUnsupported':
+			return messages.memberAdditionUnsupported;
+		case 'memberAdditionFailed':
+			return messages.memberAdditionFailed;
+		case 'memberRemovalUnsupported':
+			return messages.memberRemovalUnsupported;
+		case 'memberRemovalFailed':
+			return messages.memberRemovalFailed;
 		case 'roomEncrypted':
 			return rooms.encrypted;
 		case 'ghostInviteDeclined':

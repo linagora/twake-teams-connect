@@ -18,7 +18,6 @@ import { BridgeBotRooms } from './modules/bridging/bot-rooms.js';
 import { InternalUserRooms } from './modules/bridging/internal-user-rooms.js';
 import { makeGhostInviteHandler } from './modules/bridging/ghost-invites.js';
 import { makePortalRoomEncryptionHandler } from './modules/bridging/portal-room-encryption.js';
-import { makePortalRoomInviteHandler } from './modules/bridging/portal-room-invites.js';
 import { makeCatchUpWorker } from './modules/catch-up/worker.js';
 import { GhostDirectory } from './modules/bridging/ghosts.js';
 import { makeDirectChatCheckWorker } from './modules/bot/direct-chat-checks.js';
@@ -41,6 +40,8 @@ import { makeLinkBreakingAdapter } from './modules/link/breaking-adapter.js';
 import { makeLinkCommands } from './modules/link/commands.js';
 import { fetchLinkCounts } from './modules/link/counts.js';
 import { makeRedirectUri, registerSignInRoutes } from './modules/link/sign-in.js';
+import { makeMemberChangeHandler } from './modules/member-changes/handlers.js';
+import { makeMemberChangeWorker } from './modules/member-changes/worker.js';
 import { queueBridgeRemoval } from './modules/removal/bridge-removal.js';
 import { deleteEndedSubscriptions, type EndedSubscription } from './modules/subscription/calls.js';
 import { makeSendQueueHandler } from './modules/send-queue/handlers.js';
@@ -158,6 +159,10 @@ async function start(config: Config, logger: Logger): Promise<void> {
 		...bridgingDeps,
 		onNoticeQueued: () => relay.wake()
 	});
+	const memberChangeWorker = makeMemberChangeWorker({
+		...bridgingDeps,
+		onNoticeQueued: () => relay.wake()
+	});
 	const directChatCheckWorker = makeDirectChatCheckWorker({
 		database,
 		gateway,
@@ -206,6 +211,7 @@ async function start(config: Config, logger: Logger): Promise<void> {
 		subscriptionManager.wake();
 		sendQueueWorker.wake();
 		chatRequestWorker.wake();
+		memberChangeWorker.wake();
 		directChatCheckWorker.wake();
 	};
 
@@ -218,6 +224,7 @@ async function start(config: Config, logger: Logger): Promise<void> {
 			!catchUpWorker.isStuck() &&
 			!sendQueueWorker.isStuck() &&
 			!chatRequestWorker.isStuck() &&
+			!memberChangeWorker.isStuck() &&
 			!directChatCheckWorker.isStuck() &&
 			!firstMessageWorker.isStuck() &&
 			!fileUrlPurge.isStuck(),
@@ -267,7 +274,11 @@ async function start(config: Config, logger: Logger): Promise<void> {
 			botHandler,
 			makeSendQueueHandler(logger),
 			makeFileUrlHandler(logger),
-			makePortalRoomInviteHandler({ botUserId: gateway.botUserId, logger }),
+			makeMemberChangeHandler({
+				botUserId: gateway.botUserId,
+				isBridgeUser: (userId) => gateway.isBridgeUser(userId),
+				logger
+			}),
 			makeGhostInviteHandler({
 				botUserId: gateway.botUserId,
 				isBridgeUser: (userId) => gateway.isBridgeUser(userId),
@@ -322,6 +333,7 @@ async function start(config: Config, logger: Logger): Promise<void> {
 	catchUpWorker.start();
 	sendQueueWorker.start();
 	chatRequestWorker.start();
+	memberChangeWorker.start();
 	directChatCheckWorker.start();
 	firstMessageWorker.start();
 	fileUrlPurge.start();
@@ -340,6 +352,7 @@ async function start(config: Config, logger: Logger): Promise<void> {
 			{ name: 'inbox worker', run: () => inboxWorker.stop() },
 			{ name: 'send queue', run: () => sendQueueWorker.stop() },
 			{ name: 'chat requests', run: () => chatRequestWorker.stop() },
+			{ name: 'member changes', run: () => memberChangeWorker.stop() },
 			{ name: 'bridge bot direct chat checks', run: () => directChatCheckWorker.stop() },
 			{ name: 'bridge bot first messages', run: () => firstMessageWorker.stop() },
 			{ name: 'file URL purge', run: () => fileUrlPurge.stop() },

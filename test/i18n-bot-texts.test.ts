@@ -241,6 +241,11 @@ const SAMPLES: Samples = {
 	editNotShown: [sample({ kind: 'editNotShown' })],
 	openingNotice: [sample({ kind: 'openingNotice' })],
 	inviteRevoked: [sample({ kind: 'inviteRevoked' })],
+	inviteRevokedGroup: [sample({ kind: 'inviteRevokedGroup' })],
+	memberAdditionUnsupported: [sample({ kind: 'memberAdditionUnsupported' })],
+	memberAdditionFailed: [sample({ kind: 'memberAdditionFailed' })],
+	memberRemovalUnsupported: [sample({ kind: 'memberRemovalUnsupported' })],
+	memberRemovalFailed: [sample({ kind: 'memberRemovalFailed' })],
 	roomEncrypted: [sample({ kind: 'roomEncrypted' })],
 	ghostInviteDeclined: [
 		sample({ kind: 'ghostInviteDeclined' }, (language) => [chatCommand(language)])

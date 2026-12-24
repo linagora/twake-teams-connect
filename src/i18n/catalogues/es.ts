@@ -399,7 +399,17 @@ export const SPANISH: Catalogue = {
 			notSent:
 				'Este mensaje no se ha enviado a Teams: el puente no transmite este tipo de mensaje.',
 			editNotShown:
-				'Este mensaje se ha modificado en Teams, pero la modificación no se puede mostrar aquí: abra Teams para verla.'
+				'Este mensaje se ha modificado en Teams, pero la modificación no se puede mostrar aquí: abra Teams para verla.',
+			inviteRevokedGroup:
+				'Invitación retirada: a esta sala solo se puede invitar a personas de Microsoft Teams o a personas vinculadas a Teams, como usted, ya que todos sus miembros participan en el chat de Teams al que está conectada.',
+			memberAdditionUnsupported:
+				'Invitación retirada: Teams no ha añadido a esta persona al chat, o no lo permite a su cuenta. Añádala desde Teams.',
+			memberAdditionFailed:
+				'Invitación retirada: el puente no ha podido añadir a esta persona al chat de Teams. Inténtelo de nuevo más tarde; si su vinculación está rota, restablézcala primero: abra la dirección de inicio de sesión que el bot del puente le envió, o envíele «link».',
+			memberRemovalUnsupported:
+				'Teams no ha quitado a esta persona del chat, o no lo permite a su cuenta: vuelve a esta sala. Quítela desde Teams.',
+			memberRemovalFailed:
+				'El puente no ha podido quitar a esta persona del chat de Teams: vuelve a esta sala. Inténtelo de nuevo más tarde; si su vinculación está rota, restablézcala primero: abra la dirección de inicio de sesión que el bot del puente le envió, o envíele «link».'
 		},
 		rooms: {
 			openingNotice:

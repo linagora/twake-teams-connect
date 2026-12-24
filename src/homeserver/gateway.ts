@@ -131,6 +131,69 @@ const memberContent = z
 
 type MemberContent = z.infer<typeof memberContent>;
 
+// A room's power levels event's content, whose other keys a change of the levels the bridge sets
+// keeps. A level the event does not name is the default of the Matrix specification's m.room.power_levels
+// (matrix-org/matrix-spec a54c00c, read 2026-12-24).
+const powerLevelsContent = z
+	.object({
+		users: z.record(z.string(), z.number()).optional(),
+		users_default: z.number().optional(),
+		events: z.record(z.string(), z.number()).optional(),
+		invite: z.number().optional(),
+		ban: z.number().optional(),
+		redact: z.number().optional(),
+		state_default: z.number().optional()
+	})
+	.loose();
+
+type PowerLevelsContent = z.infer<typeof powerLevelsContent>;
+
+// The level a linked internal user takes in a group's portal room: it invites, and it removes a
+// member of a lower level, which the specification's kick level of 50 allows (the authorisation
+// rules of room version 1, matrix-org/matrix-spec a54c00c, read 2026-12-24); the bridge bot, above,
+// keeps the room.
+const LINKED_USER_POWER_LEVEL = 50;
+const BOT_POWER_LEVEL = 100;
+
+// The power levels that give the linked internal users theirs and keep the rest of the room's
+// powers at the bot's level, or null when the room's levels are so already. An event type that
+// anyone in the room may send stays so: a homeserver may list some at 0 in the rooms it creates
+// (Synapse's default_power_level_content_override, configuration manual, v1.160.0, read
+// 2026-12-24), and the ghosts, at the default level, send the chat's messages.
+function makeMemberRights(
+	current: PowerLevelsContent,
+	linkedUserIds: readonly string[]
+): PowerLevelsContent | null {
+	const users = { ...current.users };
+	const events = { ...current.events };
+	const anyoneLevel = current.users_default ?? 0;
+	let isChanged =
+		current.invite !== LINKED_USER_POWER_LEVEL ||
+		current.ban !== BOT_POWER_LEVEL ||
+		current.redact !== BOT_POWER_LEVEL ||
+		current.state_default !== BOT_POWER_LEVEL;
+	for (const userId of linkedUserIds) {
+		if ((users[userId] ?? 0) >= LINKED_USER_POWER_LEVEL) continue;
+		users[userId] = LINKED_USER_POWER_LEVEL;
+		isChanged = true;
+	}
+	for (const [eventType, level] of Object.entries(events)) {
+		if (level <= anyoneLevel || level >= BOT_POWER_LEVEL) continue;
+		events[eventType] = BOT_POWER_LEVEL;
+		isChanged = true;
+	}
+	if (!isChanged) return null;
+	return {
+		...current,
+		users,
+		events,
+		invite: LINKED_USER_POWER_LEVEL,
+		ban: BOT_POWER_LEVEL,
+		redact: BOT_POWER_LEVEL,
+		state_default: BOT_POWER_LEVEL
+	};
+}
+
 // A room's avatar event's content: its image, if any.
 const roomAvatarContent = z.object({ url: z.string().nullish() });
 
@@ -252,10 +315,19 @@ export interface HomeserverGateway {
 	joinRoomAsGhost(ghostUserId: string, roomId: string): Promise<HomeserverCallResult>;
 	// The ghost leaves a room it is in, or declines its invite into one.
 	leaveRoomAsGhost(ghostUserId: string, roomId: string): Promise<HomeserverCallResult>;
-	// The bridge bot invites the user to a room it created, or removes them from it: in a group's
-	// portal room, only the bot invites, at power level 100 (#14).
+	// The bridge bot invites the user to a room it created, or removes them from it.
 	inviteToRoom(roomId: string, userId: string): Promise<HomeserverCallResult>;
 	kickFromRoom(roomId: string, userId: string): Promise<HomeserverCallResult>;
+	// The bridge bot, which holds the room's power levels as its creator, lets a group's linked
+	// internal users invite people and remove those of a lower level, by giving them power level 50,
+	// and keeps anything else from them: the room's name, topic and avatar, the redaction of another's
+	// message and a ban stay the bot's, as they were at the default power level 0 (#15). A level
+	// already given stands and a room already so is left as it is, so that the call serves a room
+	// again, as one opened before.
+	ensureMemberRights(
+		roomId: string,
+		linkedUserIds: readonly string[]
+	): Promise<HomeserverCallResult>;
 	// Takes the invitee out of a room the bridge created, as the room's creator, which the room's
 	// state names (#12). The bridge bot reads that state as a member. The creator is the ghost of a
 	// 1:1, where the bot, at the default power level 0, cannot kick, which takes 50 (black-box run,
@@ -443,7 +515,9 @@ export function makeHomeserverGateway(config: Config): HomeserverGateway {
 	): Promise<HomeserverCallResult> => {
 		return toCallResult(await request({ method, path, body, ghostUserId }));
 	};
-	const requestParsed = async <T extends string | EventContent | MemberContent | RoomAvatarContent>(
+	const requestParsed = async <
+		T extends string | EventContent | MemberContent | RoomAvatarContent | PowerLevelsContent
+	>(
 		homeserverRequest: HomeserverRequest,
 		schema: z.ZodType<T>
 	): Promise<HomeserverResult<T>> => {
@@ -651,6 +725,16 @@ export function makeHomeserverGateway(config: Config): HomeserverGateway {
 			call('POST', `${room(roomId)}/leave`, {}, ghostUserId),
 		inviteToRoom: (roomId, userId) => call('POST', `${room(roomId)}/invite`, { user_id: userId }),
 		kickFromRoom: (roomId, userId) => call('POST', `${room(roomId)}/kick`, { user_id: userId }),
+		ensureMemberRights: async (roomId, linkedUserIds) => {
+			const path = `${room(roomId)}/state/m.room.power_levels`;
+			const current = await requestParsed(
+				{ method: 'GET', path, body: null, ghostUserId: null },
+				powerLevelsContent
+			);
+			if (!current.ok) return current;
+			const given = makeMemberRights(current.value, linkedUserIds);
+			return given === null ? { ok: true } : call('PUT', path, given);
+		},
 		revokeInvite: async (roomId, invitee) => {
 			const state = await fetchRoomState(roomId);
 			if (!state.ok) return state;

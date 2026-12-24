@@ -1,5 +1,5 @@
 import { setTimeout as sleep } from 'node:timers/promises';
-import { and, asc, eq, lte, ne, sql } from 'drizzle-orm';
+import { and, eq, lte, ne, sql } from 'drizzle-orm';
 
 import type { RetrySettings } from '../../config.js';
 import {
@@ -36,6 +36,7 @@ import {
 	type TeamsAdapter
 } from '../../product/port.js';
 import type { BridgeBotRooms } from '../bridging/bot-rooms.js';
+import { findLinkInChat } from '../bridging/chat-link.js';
 import { withChatLock } from '../bridging/chat-lock.js';
 import { makeMatrixCorrelationId } from '../bridging/correlation.js';
 import type { GhostDirectory } from '../bridging/ghosts.js';
@@ -57,14 +58,11 @@ import {
 	computeNextAttempt,
 	countRateLimited,
 	countRetry,
-	isTemporary,
 	makeFailedCall,
 	type TemporaryFailure
 } from '../bridging/retry.js';
 import type { MessageDirection } from '../bridging/schema.js';
-import { fetchCachedAccess, type AccessCache, type LinkAccessDeps } from '../link/access.js';
-import { links } from '../link/schema.js';
-import { fetchMembersAndSavePeopleSeen } from '../people-seen/people.js';
+import type { AccessCache, LinkAccessDeps } from '../link/access.js';
 import { makeSendPacer, type PacedSend, type SendPacer } from './pacing.js';
 import { sendQueue, type SendKind, type SendState } from './schema.js';
 
@@ -492,67 +490,31 @@ function isReactionContent(content: SentContent): content is SentReaction {
 	return content.kind === 'reaction' || content.kind === 'reaction_removal';
 }
 
-// A link of the sender reaches the chat when Teams lists its account among the chat's members. The
-// links are tried oldest first. One whose refresh or listing failed in a way that may pass later
-// postpones the message, unless another reaches the chat; one Teams refused, or that does not see
-// the chat, is passed over. A throttled call counts when it happens, whatever comes of the message.
-// A broken link is passed over too, but no retry mends it: when no link sent the message, its
-// sender learns that a relink may.
+// The message goes through a link of its sender that reaches the chat. A search that may pass later
+// postpones the message; when no link reached the chat, the sender learns that a relink may help, if
+// a link was broken.
 async function prepareSend(
 	deps: SendQueueWorkerDeps,
 	entry: SendEntry,
 	accesses: AccessCache,
 	ids: LogIds
 ): Promise<Preparation> {
-	const senderLinks = await deps.database.db
-		.select({ id: links.id })
-		.from(links)
-		.where(eq(links.matrixUserId, entry.sender))
-		.orderBy(asc(links.linkedAt));
-	let postponed: Preparation | null = null;
-	let hasBrokenLink = false;
-	for (const link of senderLinks) {
-		const linkIds = { ...ids, linkId: link.id };
-		const fresh = await fetchCachedAccess(deps, link.id, accesses, linkIds);
-		if (fresh.kind === 'ended') continue;
-		if (fresh.kind === 'failed') {
-			const call = makeFailedCall('refreshAccess', fresh);
-			if (isTemporary(call.failure)) {
-				postponed ??= makePostponed({ reason: `refresh ${call.failure}`, call }, linkIds);
-			}
-			hasBrokenLink ||= call.failure === 'SIGN_IN_REQUIRED';
-			continue;
-		}
-		const listed = await fetchMembersAndSavePeopleSeen(
-			deps,
-			link.id,
-			fresh.access,
-			entry.teamsChatId
-		);
-		if (!listed.ok) {
-			const call = makeFailedCall('listMembers', listed);
-			countRateLimited(deps.metrics, call);
-			if (isTemporary(call.failure)) {
-				postponed ??= makePostponed({ reason: `members ${call.failure}`, call }, linkIds);
-			}
-			hasBrokenLink ||= call.failure === 'SIGN_IN_REQUIRED';
-			continue;
-		}
-		const { chatType, members } = listed.value;
-		if (!members.some((member) => isSameTeamsUser(member, fresh.access))) continue;
-		const sender = { linkId: link.id, access: fresh.access };
-		// The bridge bot created a group's portal room and reads its events: the chat's other members
-		// may be linked internal users, or Teams users whose ghost is not in the room yet (#14).
-		if (chatType === 'group') return fetchMessageToSend(deps, entry, sender, null, linkIds);
-		const other = members.find((member) => !isSameTeamsUser(member, fresh.access));
-		if (other === undefined) return makeNotSent('failed', 'no other member in the chat', linkIds);
-		const ghostUserId = deps.ghosts.makeGhostUserId(other.teamsUserId);
-		await ensureBotInRoom(deps, ghostUserId, entry.roomId, linkIds);
-		return fetchMessageToSend(deps, entry, sender, ghostUserId, linkIds);
+	const found = await findLinkInChat(deps, entry.sender, entry.teamsChatId, accesses, ids);
+	if (found.kind === 'postponed') return makePostponed(found.cause, found.ids);
+	if (found.kind === 'link_broken') return makeNotSent('link_broken', 'link broken', ids);
+	if (found.kind === 'absent') {
+		return makeNotSent('failed', 'no link of the sender in the chat', ids);
 	}
-	if (postponed !== null) return postponed;
-	if (hasBrokenLink) return makeNotSent('link_broken', 'link broken', ids);
-	return makeNotSent('failed', 'no link of the sender in the chat', ids);
+	const { chatType, members } = found.chat;
+	const sender = { linkId: found.linkId, access: found.access };
+	// The bridge bot created a group's portal room and reads its events: the chat's other members
+	// may be linked internal users, or Teams users whose ghost is not in the room yet (#14).
+	if (chatType === 'group') return fetchMessageToSend(deps, entry, sender, null, found.ids);
+	const other = members.find((member) => !isSameTeamsUser(member, found.access));
+	if (other === undefined) return makeNotSent('failed', 'no other member in the chat', found.ids);
+	const ghostUserId = deps.ghosts.makeGhostUserId(other.teamsUserId);
+	await ensureBotInRoom(deps, ghostUserId, entry.roomId, found.ids);
+	return fetchMessageToSend(deps, entry, sender, ghostUserId, found.ids);
 }
 
 // The bridge bot answers the message in its room if it does not go: a portal room opened before
