@@ -95,7 +95,7 @@ The steps of the console's first slice (#282), from the run of #296 on 2026-12-2
 
 ## Tenant setup
 
-The facts that the platform's tenant setup leans on ([ADR 0013](adr/0013-the-platform-sets-up-a-tenant-in-its-tenant-admins-session.md), proposed), from the run of #381 on 2026-12-22 and 2026-12-23, Paris time, in a new Microsoft 365 trial and in the test tenant ([the run's note](research/2026-12-23-tenant-setup-run.md), section 8). Each answer comes from that run, against real tenants. In the test tenant, the consents, the lookup, the assignment and Léa Moreau's sign-in gave the trial's results.
+The facts that the platform's tenant setup leans on ([ADR 0013](adr/0013-the-platform-sets-up-a-tenant-in-its-tenant-admins-session.md), accepted on 2026-12-24), from the run of #381 on 2026-12-22 and 2026-12-23, Paris time, in a new Microsoft 365 trial and in the test tenant ([the run's note](research/2026-12-23-tenant-setup-run.md), section 8). Each answer comes from that run, against real tenants. In the test tenant, the consents, the lookup, the assignment and Léa Moreau's sign-in gave the trial's results.
 
 | Question | Answer | Evidence |
 | --- | --- | --- |

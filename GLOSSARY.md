@@ -214,15 +214,15 @@ The unguessable URL, serving once and for a limited time, that an organization a
 _Avoid_: connection link, consent link, invitation
 
 **Tenant setup**:
-What the platform does in a tenant, in its tenant admin's session, so that the bridge can act there: require assignment on the LINAGORA app, assign the accounts and, in a partner tenant, invite the guest accounts, or take these away from a person who left the allowlist. French: préparation du tenant.
+What the platform does in a tenant, in its tenant admin's session, so that the bridge can act there: add the LINAGORA app with its permissions, require assignment on it, assign the accounts and, in a partner tenant, invite the guest accounts; and, for a person who left the allowlist, remove the assignment and, if the tenant admin chooses it, delete the guest account that a tenant setup created. French: préparation du tenant.
 _Avoid_: provisioning, onboarding
 
 **Onboarding app**:
-LINAGORA's second Microsoft Entra app, apart from the one the bridge acts through, whose delegated permissions the platform uses for a tenant setup, with a token it keeps for no longer than the tenant admin's session. French: application d'onboarding.
+LINAGORA's second Microsoft Entra app, apart from the one the bridge acts through, whose delegated permissions the platform uses for a tenant setup, with a token it keeps for no longer than the tenant admin's session, at whose end the platform deletes the app from the tenant. French: application d'onboarding.
 _Avoid_: setup app, admin app
 
 **Update URL**:
-The URL, unguessable, serving once and for a limited time, that an organization admin asks for when a connected tenant's tenant setup has changes waiting, and gives its tenant admin, whose session applies them all. It can be revoked before it is used. French: URL de mise à jour.
+The URL, unguessable, serving once and for a limited time, whose session applies every change waiting in a connected tenant's tenant setup. An organization admin asks for it and gives it to the tenant admin, or the page of a session that left steps gives it. It can be revoked before it is used. French: URL de mise à jour.
 _Avoid_: update link, reconnection URL
 
 **Billed internal user**:
