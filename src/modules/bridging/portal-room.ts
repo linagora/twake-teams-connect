@@ -16,6 +16,7 @@ import type { LogIds } from '../../infra/errors.js';
 import { renderNotice } from '../../notices.js';
 import type { ChatMember, ChatType } from '../../product/port.js';
 import { links } from '../link/schema.js';
+import { memberChanges } from '../member-changes/schema.js';
 import type { BridgeBotRooms } from './bot-rooms.js';
 import type { Ghost, GhostDirectory } from './ghosts.js';
 import { ensureLicensedRoomPointed, type GuestAccountRoomDeps } from './guest-account-rooms.js';
@@ -425,6 +426,7 @@ async function createGroupPortalRoom(
 	if (!created.ok) return { ok: false, step: 'room', failure: created.failure };
 	await saveNewPortalRoom(deps.database, group.chatId, created.value, 'group', historyState, null);
 	const roomIds = { ...ids, roomId: created.value };
+	await giveMemberRights(deps, created.value, group.linkedUserIds, roomIds);
 	for (const ghost of ghosts) {
 		const joined = await deps.ghosts.ensureJoined(ghost, created.value);
 		if (joined.ok) {
@@ -435,6 +437,20 @@ async function createGroupPortalRoom(
 	}
 	deps.botRooms.rememberMembers(created.value, computeGroupMemberIds(deps, group));
 	return { ok: true, roomId: created.value };
+}
+
+// The linked internal users of a group's portal room invite people there and remove them, which the
+// Teams chat follows (#15): the homeserver then lets the bridge see the invites and the removals.
+// A failure is logged and left to the next time the room follows the chat's members, which gives
+// the rights again, as it does for a room opened before.
+async function giveMemberRights(
+	deps: PortalRoomDeps,
+	roomId: string,
+	linkedUserIds: readonly string[],
+	ids: LogIds
+): Promise<void> {
+	const given = await deps.gateway.ensureMemberRights(roomId, linkedUserIds);
+	if (!given.ok) deps.logger.warn(makeFailureIds(given.failure, ids), 'member rights not given');
 }
 
 // What the room did to follow the chat's members.
@@ -450,9 +466,11 @@ export interface FollowedMembers {
 // linked internal user is invited, unless they left the room themselves, whom #73 leaves to the
 // chat command, then joined in their name (#7); a ghost the chat no longer holds a Teams user for
 // leaves; and an internal user with a link whose Teams account the chat no longer lists is removed
-// by the bot, while one without a link, as after unlink, stays. A failure the homeserver may not
-// meet again holds the room back, and the caller's next attempt follows the members again; one for
-// good, the room's members unread included, is logged and leaves the others to follow.
+// by the bot, while one without a link, as after unlink, stays; and the linked internal users are
+// given the power to invite and remove people, as they are when the room opens. A failure the
+// homeserver may not meet again holds the room back, and the caller's next attempt follows the
+// members again; one for good, the room's members unread included, is logged and leaves the others
+// to follow.
 export async function followGroupMembers(
 	deps: PortalRoomDeps,
 	roomId: string,
@@ -470,6 +488,7 @@ export async function followGroupMembers(
 	const members = new Map(listed.value.map((member) => [member.userId, member]));
 	const memberships = new Map(listed.value.map(({ userId, membership }) => [userId, membership]));
 	const isInRoom = (userId: string): boolean => isJoinedOrInvited(memberships.get(userId));
+	const pending = await fetchPendingMemberChanges(deps.database, roomId);
 	let ghostsJoined = 0;
 	let ghostsLeft = 0;
 	let usersInvited = 0;
@@ -484,6 +503,7 @@ export async function followGroupMembers(
 		}
 		const ghost = ensured.value;
 		ghostIds.add(ghost.userId);
+		if (pending.removed.has(ghost.userId)) continue;
 		if (memberships.get(ghost.userId) !== 'join') {
 			const joined = await inviteAndJoin(deps, roomId, ghost, isInRoom(ghost.userId));
 			if (!joined.ok && joined.failure.kind === 'transient') return joined;
@@ -498,6 +518,7 @@ export async function followGroupMembers(
 	const linkedUserIds = new Set(group.linkedUserIds);
 	for (const userId of linkedUserIds) {
 		if (isInRoom(userId) || hasLeftThemselves(members.get(userId))) continue;
+		if (pending.removed.has(userId)) continue;
 		const invited = await deps.gateway.inviteToRoom(roomId, userId);
 		if (!invited.ok && invited.failure.kind === 'transient') return invited;
 		if (invited.ok) {
@@ -507,11 +528,14 @@ export async function followGroupMembers(
 			deps.logger.warn(makeFailureIds(invited.failure, roomIds), 'user not invited');
 		}
 	}
+	await giveMemberRights(deps, roomId, [...linkedUserIds], roomIds);
 	const others = [...memberships].flatMap(([userId, membership]) =>
 		isJoinedOrInvited(membership) &&
 		userId !== deps.gateway.botUserId &&
 		!ghostIds.has(userId) &&
-		!linkedUserIds.has(userId)
+		!linkedUserIds.has(userId) &&
+		!pending.added.has(userId) &&
+		!isInvitedByMember(deps, members.get(userId))
 			? [userId]
 			: []
 	);
@@ -535,6 +559,28 @@ export async function followGroupMembers(
 	if (!usersJoined.ok) return usersJoined;
 	deps.botRooms.rememberMembers(roomId, [...ghostIds, ...linkedUserIds]);
 	return { ok: true, value: { ghostsJoined, ghostsLeft, usersInvited, usersRemoved } };
+}
+
+// An invite that a member sent, not the bridge bot: the bridge carries it to Teams, whose change
+// may not have reached the room's follow yet, before it keeps or revokes it (#15).
+function isInvitedByMember(deps: PortalRoomDeps, member: RoomMembership | undefined): boolean {
+	return member?.membership === 'invite' && member.setBy !== deps.gateway.botUserId;
+}
+
+// The members that the room's changes still waiting for Teams concern, which the room follows no
+// further than the chat does (#15): an invite whose addition waits is no member to remove, and a
+// member whose removal waits is none to bring back.
+async function fetchPendingMemberChanges(
+	database: DatabaseHandle,
+	roomId: string
+): Promise<{ readonly added: ReadonlySet<string>; readonly removed: ReadonlySet<string> }> {
+	const pending = await database.db
+		.select({ kind: memberChanges.kind, target: memberChanges.target })
+		.from(memberChanges)
+		.where(eq(memberChanges.roomId, roomId));
+	const targetsOf = (kind: 'addition' | 'removal'): Set<string> =>
+		new Set(pending.filter((change) => change.kind === kind).map(({ target }) => target));
+	return { added: targetsOf('addition'), removed: targetsOf('removal') };
 }
 
 // The bot invites a ghost the room holds no invite for, then the ghost joins.

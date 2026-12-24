@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { hideIssuedTokens } from './harness/linking.js';
-import { findLogLines } from './harness/log-lines.js';
 import type { TestMatrixUser } from './harness/matrix-user.js';
 import {
 	addTeamsUser,
@@ -9,7 +8,6 @@ import {
 	fetchPowerLevels,
 	joinPortalRoom,
 	linkGuestWithSubscription,
-	registerGhostOf,
 	waitForInvite,
 	waitForLeave,
 	waitForNotices
@@ -25,7 +23,7 @@ const INVITE_REVOKED =
 	'Invitation retirée : seule la passerelle invite dans ce salon, et seulement les personnes de la discussion Teams à laquelle il est relié.';
 
 describe('a portal room', () => {
-	const stack = useStack({ internalUsers: ['amelie', 'bruno', 'chloe', 'denis', 'emma'] });
+	const stack = useStack({ internalUsers: ['amelie', 'bruno', 'chloe'] });
 	// The tokens the bridge's refreshes got join the canaries before the logs of a test are checked.
 	afterEach(async () => {
 		await hideIssuedTokens(stack());
@@ -79,43 +77,6 @@ describe('a portal room', () => {
 		await waitForLeave(chloe.user.matrix, room.roomId, stranger.userId);
 		const notices = await waitForNotices(stack(), chloe, room);
 		expect(notices.map(({ body }) => body)).toEqual([INVITE_REVOKED]);
-	});
-
-	it("of a group whose members may invite gets every invite the bridge did not send revoked at once, a linked internal user's and a ghost's too, with the notice", async () => {
-		const denis = await linkGuestWithSubscription(stack(), 'denis');
-		const emma = await linkGuestWithSubscription(stack(), 'emma');
-		const nora = await addTeamsUser(stack(), 'Nora');
-		const omar = await addTeamsUser(stack(), 'Omar');
-		const paul = await addTeamsUser(stack(), 'Paul');
-		const stranger = await stack().registerUser('stranger');
-		// The ghost of a Teams user outside the chat.
-		const ghost = await registerGhostOf(stack(), paul.id);
-		const chat = await stack().simulator.createChat(
-			'group',
-			[nora.id, omar.id, denis.teamsUserId],
-			'Équipe'
-		);
-		await stack().simulator.postMessage(chat.id, nora.id, '<p>Bonjour à tous</p>');
-		const room = await joinPortalRoom(denis);
-		await openInvitesToMembers(stack(), stack().botUserId, room.roomId);
-
-		await denis.user.matrix.inviteUser(room.roomId, emma.user.matrix.userId);
-		await denis.user.matrix.inviteUser(room.roomId, stranger.userId);
-		await denis.user.matrix.inviteUser(room.roomId, ghost.userId);
-
-		await waitForLeave(denis.user.matrix, room.roomId, emma.user.matrix.userId);
-		await waitForLeave(denis.user.matrix, room.roomId, stranger.userId);
-		await waitForLeave(denis.user.matrix, room.roomId, ghost.userId);
-		const notices = await waitForNotices(stack(), denis, room, 3);
-		expect(notices.map(({ body }) => body)).toEqual([
-			INVITE_REVOKED,
-			INVITE_REVOKED,
-			INVITE_REVOKED
-		]);
-		// The ghost's invite is revoked, not declined as one into a room the bridge did not create.
-		expect(
-			findLogLines(stack(), 'roomId', room.roomId, 'invite of a ghost queued for decline')
-		).toEqual([]);
 	});
 });
 

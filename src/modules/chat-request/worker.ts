@@ -38,7 +38,7 @@ import { links } from '../link/schema.js';
 import { fetchMembersAndSavePeopleSeen, findPersonSeen } from '../people-seen/people.js';
 import { chatRequests } from './schema.js';
 
-const CHAT_REQUEST_LOCK = 'twake-teams-connect:chat-request-worker';
+export const CHAT_REQUEST_LOCK = 'twake-teams-connect:chat-request-worker';
 const BATCH_SIZE = 20;
 const POLL_INTERVAL_MS = 1_000;
 // The user waits for the answer: seven attempts, the last six after 1, 2, 4, 8, 16 and 30 seconds,

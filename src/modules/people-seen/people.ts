@@ -1,4 +1,4 @@
-import { and, eq, inArray, sql } from 'drizzle-orm';
+import { and, eq, inArray, sql, type SQL } from 'drizzle-orm';
 
 import type { DatabaseHandle, DatabaseTransaction } from '../../infra/db.js';
 import { reportError } from '../../infra/errors.js';
@@ -75,6 +75,23 @@ export async function findPersonSeen(
 	linkId: string,
 	email: string
 ): Promise<ResolvedIdentity | null> {
+	return findSeen(database, linkId, eq(peopleSeen.email, email.toLowerCase()));
+}
+
+// The person the link saw with that Teams user id, who is the one of a ghost for a Matrix user.
+export async function findPersonSeenById(
+	database: DatabaseHandle,
+	linkId: string,
+	teamsUserId: string
+): Promise<ResolvedIdentity | null> {
+	return findSeen(database, linkId, eq(peopleSeen.teamsUserId, teamsUserId.toLowerCase()));
+}
+
+async function findSeen(
+	database: DatabaseHandle,
+	linkId: string,
+	condition: SQL
+): Promise<ResolvedIdentity | null> {
 	const [person] = await database.db
 		.select({
 			tenantId: links.tenantId,
@@ -83,7 +100,7 @@ export async function findPersonSeen(
 		})
 		.from(peopleSeen)
 		.innerJoin(links, eq(links.id, peopleSeen.linkId))
-		.where(and(eq(peopleSeen.linkId, linkId), eq(peopleSeen.email, email.toLowerCase())))
+		.where(and(eq(peopleSeen.linkId, linkId), condition))
 		.limit(1);
 	if (person === undefined) return null;
 	return {

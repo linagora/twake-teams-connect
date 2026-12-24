@@ -232,6 +232,13 @@
       "when": 1798107552717,
       "tag": "0032_chat_request_addresses",
       "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1798111216806,
+      "tag": "0033_member_changes",
+      "breakpoints": true
     }
   ]
 }

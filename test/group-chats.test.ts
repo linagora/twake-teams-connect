@@ -17,7 +17,7 @@ import { waitForValue, waitUntil } from './harness/wait.js';
 
 describe('group chats', () => {
 	const stack = useStack({
-		internalUsers: ['olga', 'paul', 'quinn', 'rita', 'sam', 'tina', 'vera', 'wendy']
+		internalUsers: ['olga', 'paul', 'quinn', 'rita', 'sam', 'vera', 'wendy']
 	});
 	// The tokens the bridge's refreshes got join the canaries before the logs of a test are checked.
 	afterEach(async () => {
@@ -174,27 +174,6 @@ describe('group chats', () => {
 
 		expect(fromXavier.map(({ body }) => body)).toEqual(['Bonjour de Contoso']);
 		expect(sent.map(({ body }) => body)).toEqual([{ contentType: 'text', content: answer }]);
-	});
-
-	it('leave the invites to a group portal room to the bridge bot', async () => {
-		const guest = await linkGuestWithSubscription(stack(), 'tina');
-		const nora = await addTeamsUser(stack(), 'Nora');
-		const omar = await addTeamsUser(stack(), 'Omar');
-		const outsider = await stack().registerUser('ursula');
-		const chat = await stack().simulator.createChat(
-			'group',
-			[nora.id, omar.id, guest.teamsUserId],
-			'Réservé'
-		);
-
-		await stack().simulator.postMessage(chat.id, nora.id, '<p>Bonjour</p>');
-		const invite = await waitForInvite(guest);
-		await guest.user.matrix.joinRoom(invite.roomId);
-
-		// The room's members stay the bridge bot, the ghosts and the chat's linked internal users.
-		await expect(guest.user.matrix.inviteUser(invite.roomId, outsider.userId)).rejects.toThrow(
-			/failed with 403/
-		);
 	});
 
 	it('name the portal room of a group chat without a topic after its Teams users', async () => {

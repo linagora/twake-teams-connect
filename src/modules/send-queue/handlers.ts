@@ -24,6 +24,10 @@ interface UnsentNotice {
 	readonly inReplyTo: string;
 }
 
+// The events of a room that may carry a message or a reaction: the changes of its members and of its
+// encryption are other handlers' (member-changes, portal-room-encryption).
+type MessageEvent = Exclude<InboundEvent, { kind: 'invite' | 'memberRemoval' | 'encryption' }>;
+
 // The states of a message's send after which its Teams message is in the chat, or may be: one still
 // pending goes as the homeserver serves its event then, and one that failed is in no chat.
 const REACHED_STATES: ReadonlySet<SendState> = new Set(['sending', 'sent', 'unknown']);
@@ -42,7 +46,9 @@ const REACHED_STATES: ReadonlySet<SendState> = new Set(['sending', 'sent', 'unkn
 // bot said once (#12).
 export function makeSendQueueHandler(logger: Logger): EventHandler {
 	return async (tx, event, afterCommit, transactionId) => {
-		if (event.kind === 'invite' || event.kind === 'encryption') return;
+		if (event.kind === 'invite' || event.kind === 'memberRemoval' || event.kind === 'encryption') {
+			return;
+		}
 		const [room] = await tx
 			.select({ teamsChatId: portalRooms.teamsChatId, encryptedAt: portalRooms.encryptedAt })
 			.from(portalRooms)
@@ -96,7 +102,7 @@ export function makeSendQueueHandler(logger: Logger): EventHandler {
 // itself.
 async function fetchUnsentNotice(
 	tx: DatabaseTransaction,
-	event: Exclude<InboundEvent, { kind: 'invite' | 'encryption' }>
+	event: MessageEvent
 ): Promise<UnsentNotice | null> {
 	switch (event.kind) {
 		case 'edit': {
@@ -133,7 +139,7 @@ async function fetchMessageSendState(
 
 async function findQueuedKind(
 	tx: DatabaseTransaction,
-	event: Exclude<InboundEvent, { kind: 'invite' | 'encryption' }>
+	event: MessageEvent
 ): Promise<QueuedKind | null> {
 	switch (event.kind) {
 		case 'reaction':

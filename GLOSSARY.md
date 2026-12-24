@@ -141,6 +141,10 @@ _Avoid_: sync, backfill, polling
 An internal user's `chat <email> [<email> ...]` that the bridge bot took and has yet to answer, once the bridge opened the 1:1 Teams chat with the person the address names, or the Teams group chat with the people the addresses name, or found it could not. A link reaches an address when a person it saw has it, or when it is a guest link in the partner tenant the address's domain belongs to, and a group chat goes through the one link that reaches every address. French: demande de discussion.
 _Avoid_: chat invite, chat order
 
+**Member change**:
+An invite of a ghost or of an internal user with a link into a group's portal room, or the removal of a member from it, that an internal user makes and the bridge carries to the Teams chat through that user's link. French: changement de membres.
+_Avoid_: membership sync, member update
+
 **People seen**:
 The Teams users of a link's tenant whom the link saw among the members of its chats, each with the address Teams lists for them, by which a chat request finds them. French: personnes vues.
 _Avoid_: contacts, address book, directory

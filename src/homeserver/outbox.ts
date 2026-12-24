@@ -32,25 +32,43 @@ export type HomeserverAction =
 			readonly audience: NoticeAudience;
 			readonly inReplyTo?: string;
 	  }
-	| { readonly kind: 'revokeInvite'; readonly roomId: string; readonly invitee: string }
+	| {
+			readonly kind: 'revokeInvite';
+			readonly roomId: string;
+			readonly invitee: string;
+			// What the bridge bot says once the invite is revoked, and to whom, where it is not the
+			// room's own notice (#12).
+			readonly explanation?: Explanation;
+	  }
 	| { readonly kind: 'declineInvite'; readonly roomId: string; readonly invitee: string }
 	// Every ghost in the room, joined or invited, leaves it (#318).
 	| { readonly kind: 'leaveGhosts'; readonly roomId: string };
 
+interface Explanation {
+	readonly notice: Notice;
+	readonly audience: NoticeAudience;
+}
+
 type OutboxRow = typeof homeserverOutbox.$inferSelect;
+
+// The notice an action has the bridge bot post, and to whom, if it has one.
+function findNoticeOf(action: HomeserverAction): Explanation | null {
+	if (action.kind === 'notice') return action;
+	return action.kind === 'revokeInvite' ? (action.explanation ?? null) : null;
+}
 
 // Written in the database transaction that applies a homeserver transaction, with its id.
 export async function enqueueHomeserverAction(
 	tx: DatabaseTransaction,
 	action: HomeserverAction
 ): Promise<void> {
-	const notice = action.kind === 'notice' ? action : null;
+	const said = findNoticeOf(action);
 	await tx.insert(homeserverOutbox).values({
 		kind: action.kind,
 		roomId: action.roomId,
-		notice: notice?.notice ?? null,
-		noticeFor: notice?.audience.kind === 'person' ? notice.audience.matrixUserId : null,
-		inReplyTo: notice?.inReplyTo ?? null,
+		notice: said?.notice ?? null,
+		noticeFor: said?.audience.kind === 'person' ? said.audience.matrixUserId : null,
+		inReplyTo: action.kind === 'notice' ? (action.inReplyTo ?? null) : null,
 		invitee:
 			action.kind === 'revokeInvite' || action.kind === 'declineInvite' ? action.invitee : null
 	});
@@ -192,10 +210,12 @@ async function call(
 			// The bridge bot says the invite is revoked once it is, and never over an invite that stands.
 			const revoked = await gateway.revokeInvite(row.roomId, row.invitee);
 			if (!revoked.ok) return revoked;
-			const language = await fetchNoticeLanguage({ kind: 'room' });
+			// A revocation queued without an explanation says what the room's own notice does.
+			const notice = parseNotice(row.notice) ?? { kind: 'inviteRevoked' };
+			const language = await fetchNoticeLanguage(readAudience(row));
 			return gateway.sendNotice(
 				row.roomId,
-				renderNotice({ kind: 'inviteRevoked' }, language),
+				renderNotice(notice, language),
 				row.matrixTransactionId,
 				null,
 				null

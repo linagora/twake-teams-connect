@@ -344,6 +344,15 @@ export class TestMatrixUser {
 		await this.#request('POST', `/rooms/${encodeURIComponent(roomId)}/invite`, { user_id: userId });
 	}
 
+	// Removes a member from the room, as a client does for a member of a lower power level.
+	async kickUser(roomId: string, userId: string): Promise<void> {
+		await this.#request('POST', `/rooms/${encodeURIComponent(roomId)}/kick`, { user_id: userId });
+	}
+
+	async banUser(roomId: string, userId: string): Promise<void> {
+		await this.#request('POST', `/rooms/${encodeURIComponent(roomId)}/ban`, { user_id: userId });
+	}
+
 	async fetchMembership(roomId: string, userId: string): Promise<string | null> {
 		const path = `/rooms/${encodeURIComponent(roomId)}/state/m.room.member/${encodeURIComponent(userId)}`;
 		const content = await this.#request('GET', path, null);

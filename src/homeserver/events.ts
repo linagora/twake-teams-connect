@@ -49,6 +49,14 @@ export interface InviteEvent extends RoomEventIds {
 	readonly isDirect: boolean;
 }
 
+// A member who left the room by another's act, as a member removed or an invite withdrawn: a leave
+// whose sender is not the one who left (matrix-org/matrix-spec a54c00c, m.room.member, read
+// 2026-12-24).
+export interface MemberRemovalEvent extends RoomEventIds {
+	readonly kind: 'memberRemoval';
+	readonly removed: string;
+}
+
 // The body of a text message or an emote, which lives in memory only: it is never stored or logged.
 export interface MessageText {
 	readonly kind: 'text' | 'emote';
@@ -151,6 +159,7 @@ export interface EncryptionEvent extends RoomEventIds {
 
 export type InboundEvent =
 	| InviteEvent
+	| MemberRemovalEvent
 	| EncryptionEvent
 	| TextEvent
 	| EmoteEvent
@@ -203,6 +212,14 @@ function toInboundEvent(event: RoomEvent): InboundEvent | null {
 			invitee: event.state_key,
 			isDirect: event.content['is_direct'] === true
 		};
+	}
+	if (
+		event.type === 'm.room.member' &&
+		event.state_key !== undefined &&
+		event.state_key !== event.sender &&
+		event.content['membership'] === 'leave'
+	) {
+		return { kind: 'memberRemoval', ...ids, removed: event.state_key };
 	}
 	if (event.type === 'm.room.encryption' && event.state_key === '') {
 		return { kind: 'encryption', ...ids };
