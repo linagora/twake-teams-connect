@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process';
 
+import { LABEL_ARGS } from './docker.js';
 import { watchProcess, type ServiceEnv, type ServiceProcess } from './service-process.js';
 
 // A service of the repository as its image runs it, the way a deployment does: the image's own
@@ -23,8 +24,7 @@ export function startImageProcess(
 			'--user',
 			'10000:10000',
 			'--read-only',
-			'--label',
-			'twake-teams-connect.test=true',
+			...LABEL_ARGS,
 			...names,
 			image,
 			...command
