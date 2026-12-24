@@ -3242,3 +3242,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: the agent on 2026-12-24; confirmed by the maintainer on 2026-12-24, as the agent recommended
 - Why: in the run of 2026-12-24 against a real tenant (`docs/test-report.md`, "Beyond the brief"), Graph added a member for a guest account and answered `403` when it removed one, from a group it had created. The simulator let it remove one, so that a scenario showed as working what Teams refuses, and the contract's removals, which went through the guest account, would have failed against Graph. No page of Microsoft says so, and one run in one tenant does not tell whether a setting of the tenant decides it: to stop offering the capability would refuse what another tenant may allow.
 - Scope: the simulator's chats (`src/product/simulator/chats.ts`), the contract suite (`test/contract/teams-adapter.ts`), the scenarios of #15 (`test/group-member-changes.test.ts`) and `docs/architecture.md`.
+
+## 2026-12-24, [Tech] The simulator's edit in Teams writes HTML
+
+- Decision: the simulator's `editMessage` writes the new body as HTML, whatever the body of the message it edits.
+- Decided by: the agent on 2026-12-24, to be confirmed by the maintainer
+- Why: the feasibility study's run saw that the messages written in Teams arrive as HTML, `<p>…</p>`, and those Graph sends without a `contentType` as text (`docs/feasibility.md`, §8.4, point 3, run of 2026-11-14), which `MessageBody` records. That an edit made in the Teams client writes HTML too is an INFERENCE: no run edited a message. The edit kept the body type of the message it replaced, so that the edit of a message the bridge sent through Graph, whose body is text, held the new HTML as typed text, which the bridge would show as it came, while the same edit made in Teams would show as its text (#428 plays the edit of such a message).
+- Scope: `SimulatedChats.editMessage` (`src/product/simulator/chats.ts`) (#428).

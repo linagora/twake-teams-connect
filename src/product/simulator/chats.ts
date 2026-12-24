@@ -561,7 +561,10 @@ export class SimulatedChats {
 
 	// The writer edits the message's text, which sets when it was edited (chatMessage, read
 	// 2026-12-07); that Graph then serves the new body and notifies the edit as updated is inferred
-	// (docs/research/2026-12-07-beyond-plain-text.md). The images and files stay as they were.
+	// (docs/research/2026-12-07-beyond-plain-text.md). The images and files stay as they were. What
+	// the Teams client writes is HTML (feasibility study, §8.4, run of 2026-11-14), whatever the body
+	// of a message sent through Graph, which is text (MessageBody); that an edit writes HTML too is
+	// inferred, no run edited a message.
 	async editMessage(
 		chatId: string,
 		messageId: string,
@@ -569,7 +572,7 @@ export class SimulatedChats {
 	): Promise<PostedMessage | null> {
 		return this.#replaceMessage(chatId, messageId, null, (message) => ({
 			...message,
-			body: { ...message.body, content: html },
+			body: { contentType: 'html', content: html },
 			lastEditedAt: new Date()
 		}));
 	}
