@@ -19,7 +19,7 @@ What crosses and what does not:
 
 - Text, replies, reactions, images and files cross, and so do the edits and deletions made in Microsoft Teams. A room that a Microsoft Teams message opens starts with the chat's latest messages, twenty at most, from the last thirty days.
 - A file that someone attaches in Microsoft Teams crosses when the tenant gave an optional consent, described in the tenant pages. Without it, the person in Twake Chat sees the file's name and a note that it did not cross.
-- A file or a large image sent from Twake Chat reaches the Microsoft Teams chat as a link that opens the file without signing in, for seven days.
+- A file, or an image larger than 3 MB, sent from Twake Chat reaches the Microsoft Teams chat as a file URL, an address that opens the file without signing in, for seven days unless LINAGORA set another time. LINAGORA can turn file URLs off for an organization that refuses addresses that open for whoever has them: a file then does not cross, and its author is told.
 - What does not cross: the formatting of text, the older messages of a chat, the edits and deletions made in Twake Chat, polls, stickers, locations, and cards or other elements that exist only in Microsoft Teams. The first message of each room says so.
 - Group chats made in Microsoft Teams appear in Twake Chat. An internal user starts one from Twake Chat by sending the bridge bot `chat` with several email addresses, all of people that one link of theirs finds. In a group's room they invite a person of Microsoft Teams, or another internal user, and remove a person of Microsoft Teams, and the Microsoft Teams chat follows through their link; when Microsoft Teams refuses, the bridge undoes the change in the room and says so.
 
@@ -33,7 +33,7 @@ What crosses and what does not:
 | You, the organization admin | Ask for the bridge, ask for a connection URL for each tenant and send it, keep the allowlist, follow the bridge in Twake Pro, and tell your people what to expect. |
 | The administrator of your home tenant | Consents for the tenant with the connection URL, limits the app to the accounts concerned, and for case 2 sets up and installs the Teams app. See [the home tenant](home-tenant.md). |
 | The administrator of each partner tenant | Consents for the tenant with the connection URL, creates the guest accounts of your people and limits the app to them. See [a partner tenant](partner-tenant.md). |
-| The internal users | Open the sign-in URL that the bridge bot sends them, once for each tenant, and sign in to Microsoft with their account there. |
+| The internal users | Open the sign-in URL that the bridge bot sends them, once for each tenant, and sign in to Microsoft: with their organization's Microsoft account if they have one, and otherwise with a code sent to their email address. |
 | The Teams colleagues, for case 2 | Open Twake Chat in Microsoft Teams and sign in to Twake Chat. |
 
 ## The process, in order
@@ -59,7 +59,7 @@ Once the tenant is connected, it appears in Twake Pro under Microsoft tenants, w
 
 ### 3. Decide who needs an account where
 
-For each internal user, list the tenants where they will have a Microsoft Teams account: your home tenant, where it is their licensed account, and each partner tenant, where it is a guest account. For each person, write down their name and one email address. It must be the address that their Microsoft Teams accounts carry: for a guest account, the address that the invitation goes to, which is their Twake address unless you use another one. An address belongs to one person on the allowlist.
+For each internal user, list the tenants where they will have a Microsoft Teams account: your home tenant, where it is their licensed account, and each partner tenant, where it is a guest account. For each person, write down their name and one email address. It must be the address that their Microsoft Teams accounts carry: for a guest account, the address that the invitation goes to, which is their Twake address unless you use another one. It must be able to receive mail, since Microsoft may send the person a code there at the sign-in. An address belongs to one person on the allowlist.
 
 You need this list for the next two steps: the partner tenant's administrator invites the guest accounts at those addresses, and the allowlist holds the same addresses.
 
@@ -71,6 +71,8 @@ A partner's tenant admin decides to invite your people as guests and to consent:
 - the page [a partner tenant](partner-tenant.md);
 - the list of your people for that tenant, with their name and address: one line per person, in a CSV file with the columns Name and Email if they use the script;
 - if they use the script, [setup-partner-tenant.ps1](https://github.com/linagora/twake-teams-connect/blob/main/scripts/setup-partner-tenant.ps1). Under What is left to do in this tenant, Twake Pro gives the app id that the script asks for.
+
+The partner page also tells the partner's tenant admin what to pass on to the people of their tenant who chat with your internal users: to find a guest account by its email address, and to pick the entry marked Guest.
 
 The administrator consents, signs in once, then creates the guest accounts. The tenant appears in Twake Pro as a partner tenant. Its name is what your people read in the bridge bot's message and what the allowlist calls the tenant: correct it in Twake Pro, with Correct, if it is not clear. Its email domains matter too: when an internal user asks the bridge bot to open a chat with an address, the bridge looks for the person among those it has already seen, then in the partner tenants whose email domains include that address's domain. Correct them if a partner's people use another domain than the ones Microsoft gave.
 
@@ -89,9 +91,9 @@ A person who left your organization shows the chip No longer in the directory, a
 
 ### 6. Tell the people
 
-Each internal user gets, in Twake Chat, a direct chat from the bridge bot, and, for each guest account, an invitation email from the partner's tenant. [What an internal user sees](#what-an-internal-user-sees) tells what happens to them. Tell them before it does. You can adapt this message:
+Each internal user gets, in Twake Chat, a direct chat from the bridge bot, and, for each guest account, an invitation email from the partner's tenant. They need not accept that email first: opening the bridge bot's sign-in URL redeems the invitation. [What an internal user sees](#what-an-internal-user-sees) tells what happens to them. Tell them before it does. You can adapt this message:
 
-> Microsoft Teams is now connected to Twake Chat. A bot called the bridge bot will write to you in a direct chat in Twake Chat, with a link for each Microsoft Teams account you have. Where a partner invited you as a guest, accept their invitation email first. Then open each link and sign in to Microsoft with that account: it takes one sign-in for each account, once. After that your Microsoft Teams chats appear in Twake Chat as rooms, and what you write there reaches Microsoft Teams. The bot writes to you in the language you chose in the common settings of Twake Workplace. Send it help to see its commands, and unlink to end a link whenever you want.
+> Microsoft Teams is now connected to Twake Chat. A bot called the bridge bot will write to you in a direct chat in Twake Chat, with a sign-in URL for each Microsoft Teams account you have. Open each URL: Microsoft asks you to sign in with your organization's Microsoft account if you have one, and otherwise sends a code to your email address, which must be able to receive mail. Where a partner invited you as a guest, Microsoft may then show a page where the partner organization asks to read your name and email address: accept it. It takes one sign-in for each account, once. After that your Microsoft Teams chats appear in Twake Chat as rooms, and what you write there reaches Microsoft Teams. The bot writes to you in the language you chose in the common settings of Twake Workplace. Send it help to see its commands, and unlink to end a link whenever you want.
 
 ### 7. Case 2: set up the Twake Chat tab
 
@@ -101,7 +103,7 @@ Tell the Teams colleagues that Twake Chat is now among their apps in Microsoft T
 
 ### 8. Check with a first chat
 
-The surest first test: ask a Microsoft Teams user of a tenant where an internal user has an account to write to that account, found by the person's name followed by (Guest) in a partner tenant. The room appears in Twake Chat, where the internal user answers. An internal user can also open a chat: in their direct chat with the bridge bot, they send chat followed by the address of the person. If the bridge cannot find the person that way, the bot says so, and asks them to write first from Microsoft Teams.
+The surest first test: ask a Microsoft Teams user of a tenant where an internal user has an account to write to that account. In a partner tenant, they search the guest account by its email address, since a search by name may find nothing, and pick the entry marked Guest, not the entry Search the address externally that Teams shows below it, as [the partner's page](partner-tenant.md#how-your-people-find-a-guest-account) says. The room appears in Twake Chat, where the internal user answers. An internal user can also open a chat: in their direct chat with the bridge bot, they send chat followed by the address of the person. If the bridge cannot find the person that way, the bot says so, and asks them to write first from Microsoft Teams.
 
 ## What to send to whom
 
@@ -114,7 +116,7 @@ The surest first test: ask a Microsoft Teams user of a tenant where an internal 
 
 ## In Twake Pro, day to day
 
-Everything is under Microsoft Teams in the left menu. The page links to three more: Allowlist, Trace and Statements.
+Everything is under Microsoft Teams in the left menu. The page links to three more: Allowlist, Trace and Statements. While the bridge is being deleted, it lists no tenant and no person, and links to Trace and Statements only.
 
 ### The bridge's state
 
@@ -131,7 +133,7 @@ Everything is under Microsoft Teams in the left menu. The page links to three mo
 | Deletion stopped | The removal stopped at a step that the page names | Contact us |
 | In another state | A state that the page does not know | Contact us if something seems wrong |
 
-If the service that runs the bridge does not answer, the page says that what it shows may be out of date, and offers Try again.
+If the service that runs the bridge does not answer, the page says that what it shows may be out of date, and offers Try again. If the directory of your organization does not answer, Twake Pro cannot check your access, or show the names of the people, and says so: try again in a moment.
 
 ### Tenants and connection URLs
 
@@ -155,9 +157,9 @@ Statements lists the internal users billed for your organization, month by month
 
 ## What an internal user sees
 
-**The bridge bot's first message.** The bridge bot writes to each person on the allowlist in Twake Chat, in their latest direct chat with it or in one it opens, once their Twake Chat account exists. The message says that they are on the allowlist and may link their accounts, what a link lets the bridge do, which is to read their Microsoft Teams chats to show them in Twake Chat, send their messages there and open new chats when they ask, and that they can end a link at any time by sending unlink. It then gives one sign-in URL for each tenant of their entry, and says that each stays valid until that tenant's account is linked. If you add a tenant to their entry later, the bot writes again with that tenant's URL.
+**The bridge bot's first message.** The bridge bot writes to each person on the allowlist in Twake Chat, in their latest direct chat with it or in one it opens, once their Twake Chat account exists. The message says that they are on the allowlist and may link their accounts, what a link lets the bridge do, which is to read their Microsoft Teams chats to show them in Twake Chat, send their messages there and open new chats when they ask, and that they can end a link at any time by sending unlink. It then gives one sign-in URL for each tenant of their entry, tells what Microsoft asks at them (the next paragraph), and says that each stays valid until that tenant's account is linked. If you add a tenant to their entry later, the bot writes again with that tenant's URL. Each of its messages that gives a sign-in URL, including its answer to link and its message when a link breaks, tells what Microsoft asks too.
 
-**The sign-in.** They open the URL and sign in to Microsoft with the account of that tenant: Microsoft's own sign-in, with the tenant's multifactor authentication and Conditional Access rules in force. A page then says that the account is linked, and the bridge bot confirms it in the chat with the tenant's name. It takes one sign-in for each tenant, once. The pages are in the language of their browser.
+**The sign-in.** They open the URL, which opens Microsoft's own sign-in. Microsoft asks them to sign in with their organization's Microsoft account if they have one for their address, and otherwise sends a code to their email address, which must be able to receive mail. For a guest account, the sign-in redeems the partner's invitation: the person need not have accepted the invitation email, and Microsoft may then show a page where the partner organization asks to read their name and email address, which they accept. That page appears at a first sign-in only. The tenant's multifactor authentication and Conditional Access rules stay in force, so Microsoft may also ask the person to register a multifactor method, as [the partner page](partner-tenant.md#multifactor-authentication) tells. A page then says that the account is linked, and the bridge bot confirms it in the chat with the tenant's name. It takes one sign-in for each tenant, once. The pages are in the language of their browser.
 
 **After the link.** The Microsoft Teams chats that the account had in the last thirty days appear as rooms in Twake Chat, with their latest messages, and new messages cross both ways. To start a chat, they send the bot chat followed by the address of one person, or of several, and the bot opens a Microsoft Teams chat with that person, or a group chat with these people; or the other person writes first. A group chat opens through one of their Teams accounts, which must reach every address: otherwise the bot says so, and creates nothing. The bot's commands are link, unlink, status, chat and help: link sends the sign-in URLs of the tenants that have no active link, status shows each link as active, none or broken, unlink with a tenant's name ends one link, and unlink alone ends them all. The rooms stay in Twake Chat when a link ends.
 
@@ -165,7 +167,7 @@ Statements lists the internal users billed for your organization, month by month
 
 **The language.** The bridge bot writes to each person in the language that person chose in the common settings of Twake Workplace, one of the seven languages of Twake (German, English, Spanish, French, Italian, Russian or Vietnamese): its help, its answers to the commands, its messages about links and sign-in URLs, and its notices in reply to a message of the person's. The bridge asks your organization's Twake Chat server for that language each time the bot writes, and reads nothing else of the person, so that a person who changes it reads the next message in the new one. The server answers only while its common settings are on. Where they are off, or while it does not answer, the bot writes in the language it last knew for the person, which the bridge keeps for the people on your allowlist and forgets for a person once the allowlist stops naming them. Where it never knew one, and to a person who chose a language of none of the seven, the bot writes in the language of the bridge, which LINAGORA sets when it creates the bridge, French unless you ask for another, and can change later: ask LINAGORA. What speaks to a whole room, whose members may each read another language, is in the language of the bridge: the topic of each room, the notice that opens it, the notices that a room got encrypted, that an invitation was revoked and that the bridge is removed, the pointer from a room to the room of the same person's chat through a guest account, and what a Teams message could not bring. A change of the language of the bridge does not rewrite the topic of the rooms it already made. When a person sends a file from Twake Chat, the file details that follow its name in the Teams chat, its size and the day its URL expires, are in the language of the bridge too, since the Teams users of the chat read them. The sign-in and connection pages follow the language of the browser.
 
-**A broken link.** When Microsoft no longer lets the bridge act through an account, for example when the tenant's administrator disabled it, the bot says so and sends a new sign-in URL. The person opens it once the cause is gone, and the Microsoft Teams messages sent meanwhile arrive after it.
+**A broken link.** A link breaks when Microsoft no longer lets the bridge act through an account, for example when the tenant's administrator disabled it, or when Microsoft Teams stops sending the bridge the messages of the account's chats, as it does when a Microsoft quota is reached for the account or its tenant. The bot says which, and sends a new sign-in URL. In the second case it tells the person to notify the tenant's administrator. The person opens the URL once the cause is gone, and the Microsoft Teams messages sent meanwhile arrive after it.
 
 If a person cannot link:
 
@@ -175,9 +177,12 @@ If a person cannot link:
 | Account refused, about another tenant | They used an account of another tenant than the URL's | They open the URL again and use the address that the page suggests |
 | Sign-in expired, Sign-in interrupted, Sign-in failed or Sign-in not confirmed | The sign-in did not complete or was already used | They open the sign-in URL again, or send link to the bridge bot for a new one |
 | Unknown sign-in URL | The address is not valid | They send link to the bridge bot |
+| Account already linked | Their account in that tenant is linked already: the URL opens no sign-in, or nothing changes | Nothing: they send status to see their links |
 | Link not possible, about the allowlist | They are no longer on the allowlist | Add them again if that is wrong |
 | Link not possible yet | The bridge must still be set up to post their messages under their Twake Chat account | Contact us |
+| Bridge unavailable for now, or Unknown sign-in | The bridge does not answer, or the sign-in matches no bridge | They open the sign-in URL from the bridge bot again in a few minutes |
 | Microsoft refuses the sign-in itself | The tenant requires assignment, and the account is not assigned to the app, or the tenant has not consented | Ask the tenant's administrator, using the tenant page |
+| Microsoft asks them to register a multifactor method, or to install Microsoft Authenticator | The tenant requires multifactor authentication | They follow Microsoft's page, once. See [the partner page](partner-tenant.md#multifactor-authentication) |
 
 ## How a link ends
 
@@ -214,7 +219,7 @@ Its seven permissions, with what the setup uses each for and what Microsoft says
 | `User.Read` | Read the tenant's name and domains | Read the profile of the signed-in user and basic company information |
 | `User.ReadBasic.All` | Find an account by its address | Read a basic profile of other users: display name, first and last name, email address and photo |
 | `User.Invite.All` | Invite a guest account | Invite guest users to the organization |
-| `User.ReadWrite.All` | Delete a guest account | Read and write the full set of profile properties, reports and managers of other users in the organization. Microsoft's "Delete a user" page names it for deleting a user. Whether `User.DeleteRestore.All`, "Delete and restore users", is enough is left to a test run |
+| `User.ReadWrite.All` | Delete a guest account | Read and write the full set of profile properties, reports and managers of other users in the organization. Microsoft's "Delete a user" page names it for deleting a user. A test run showed on 2026-12-23 that `User.DeleteRestore.All`, "Delete and restore users", is enough to delete a guest account, and the registration still holds `User.ReadWrite.All` |
 | `Application.Read.All` | Find the bridge's enterprise application | Read applications and service principals |
 | `Application.ReadWrite.All` | Require assignment on the bridge's enterprise application, and create it where the tenant has none | Create, read, update and delete applications and service principals, and manage app role assignments except those exposed by Microsoft Graph, but not delegated permission grants |
 | `AppRoleAssignment.ReadWrite.All` | Assign an account to the bridge's enterprise application | Manage permission grants for application permissions to any API, and application assignments for any app. Microsoft cautions that it allows an application to grant additional privileges to itself, to other applications or to any user |

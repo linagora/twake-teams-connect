@@ -49,6 +49,8 @@ You need:
 
 If your tenant already uses the app for another organization and requires assignment, the second sign-in must be that of a Global Administrator or of an account assigned to the app: Microsoft lets a Global Administrator sign in to an app whatever its assignment setting. See [Properties of an enterprise application](https://learn.microsoft.com/en-us/entra/identity/enterprise-apps/application-properties).
 
+Microsoft may ask you, when you sign in as an administrator, to install Microsoft Authenticator and register it. That is Microsoft's own multifactor authentication, which your security defaults or your Conditional Access rules decide ([Security defaults in Microsoft Entra ID](https://learn.microsoft.com/en-us/entra/fundamentals/security-defaults), updated 2026-10-16, read 2026-12-24): on 2026-12-24, in a Microsoft 365 trial tenant under security defaults, it asked two administrator accounts and a member of the tenant to. The people who link their accounts meet the same rules.
+
 If something goes wrong, the page says why, usually that you open the URL again. If it says that the URL was used, expired or revoked, ask the organization's administrator for a new one. The organization's administrator sees the reason of your last attempt in Twake Pro.
 
 ## 2. Limit the app to the accounts concerned
@@ -60,7 +62,7 @@ Consent alone lets every account of your tenant use the app: "By default, granti
 
 With assignment required, a person who is not assigned cannot sign in to the app, and Microsoft's sign-in refuses them.
 
-The organization's administrator then puts these people on the bridge's allowlist. Each receives, in Twake Chat, a message from the bridge bot with a sign-in URL, which they open to sign in to Microsoft with their account of your tenant, once.
+The organization's administrator then puts these people on the bridge's allowlist. Each receives, in Twake Chat, a message from the bridge bot with a sign-in URL, which they open once: Microsoft asks them to sign in with their account of your tenant.
 
 ## 3. Files and photos, if the organization wants them
 
@@ -120,4 +122,4 @@ To update, upload a package whose version is higher, from the app's details page
 
 ## About this page
 
-The Microsoft pages linked here were last read on 2026-12-22. Microsoft renames the menus of its admin centers from time to time: where a step does not match what you see, the linked page says where the setting is now. This page changes in the same change as the process it describes.
+The Microsoft pages linked here were last read on 2026-12-22, but those that the text cites with a later date. Microsoft renames the menus of its admin centers from time to time: where a step does not match what you see, the linked page says where the setting is now. This page changes in the same change as the process it describes.
