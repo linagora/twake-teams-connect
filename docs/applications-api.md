@@ -59,7 +59,7 @@ Creates the bridge of an organization that the control plane deploys, or resumes
 | Value | Meaning |
 | --- | --- |
 | `serverName` | The Matrix server name of the organization's Twake Chat |
-| `homeserverUrl` | The address of its homeserver, which the platform asks for its versions first |
+| `homeserverUrl` | The address of its homeserver, which the platform asks for its versions first. A bridge created with the address `proposal` gives follows the platform's pattern: after a rename, it reaches its homeserver at the address the pattern then gives, from the platform's next start. An address that differs stays as it was typed. |
 | `twakeChatUrl` | The address of its Twake Chat |
 | `language` | Optional. The bridge's language, in which its bridge bot writes to a person whose own language it does not know and to a whole room, and in which it writes the file details that Teams users read: `de`, `en`, `es`, `fr`, `it`, `ru` or `vi`. `fr` for a new bridge when it is left out. |
 

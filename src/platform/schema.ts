@@ -1,6 +1,7 @@
 import { sql } from 'drizzle-orm';
 import {
 	bigint,
+	boolean,
 	check,
 	index,
 	type AnyPgColumn,
@@ -91,6 +92,13 @@ export const bridges = platform.table(
 		organizationId: text('organization_id').notNull(),
 		serverName: text('server_name').notNull(),
 		homeserverUrl: text('homeserver_url').notNull(),
+		// Whether that address is the one the environment's pattern gives the organization, which the
+		// platform then gives again each time it starts, so that a bridge reaches its homeserver at its
+		// new address after a rename (#317): decided when the creation is saved. False for an address a
+		// platform admin typed, which the platform keeps. Null for a bridge made before the platform kept
+		// it, or while no pattern was set: it follows from the first start at which its address is the
+		// pattern's.
+		homeserverUrlFollowsPattern: boolean('homeserver_url_follows_pattern'),
 		twakeChatUrl: text('twake_chat_url').notNull(),
 		// The bridge's language (#352), which its start gives it as its setting. French until a platform
 		// admin chooses another.

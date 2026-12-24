@@ -212,7 +212,11 @@ platform:
     # which the platform reaches inside the cluster, and the Twake Chat web address. Each environment
     # names its organizations' Services and hosts its own way, so the patterns are the environment's;
     # the platform admin corrects what one misses. Left empty, nothing is proposed for that address.
-    # For Twake's development platform:
+    # A bridge created with the homeserver address its pattern gives follows the pattern: after a
+    # rename, change the pattern and roll the platform out, and the bridge reaches its homeserver at
+    # the new address, with its links. A bridge made by an earlier build, or while no pattern was set,
+    # follows from the first start at which its address is the pattern's: roll the platform out with
+    # the pattern as it stands before changing it. For Twake's development platform:
     # http://chat-org-{organization}-twake-synapse.saas-a.svc:8008 and
     # https://chat-{organization}.tc-apps.dev.twake.lin-saas.com
     organizationsHomeserverUrlPattern: ''

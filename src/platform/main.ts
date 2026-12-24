@@ -11,6 +11,7 @@ import { registerMetricsRoute, registerReadGauge } from '../infra/metrics.js';
 import { registerAdminApi } from './api.js';
 import { registerApplications } from './applications/index.js';
 import { startBridge, type BridgeRunnerDeps } from './bridges/creation.js';
+import { followHomeserverPattern } from './bridges/homeserver-url.js';
 import { makeLinkPeriodsCopy } from './bridges/link-periods.js';
 import { makeBridgeLocks } from './bridges/locks.js';
 import { makeBridgeProcesses } from './bridges/processes.js';
@@ -47,6 +48,7 @@ const MIGRATION_HISTORY: MigrationHistory = {
 async function start(config: PlatformConfig, logger: Logger): Promise<void> {
 	const database = connectDatabase(config.databaseUrl);
 	await migrateUnderLock(database, MIGRATION_HISTORY);
+	await followHomeserverPattern(database, config.organizationPatterns.homeserverUrl, logger);
 	const metrics = makePlatformMetrics();
 	const processes = makeBridgeProcesses({
 		command: config.bridgeCommand,

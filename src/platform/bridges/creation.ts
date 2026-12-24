@@ -12,6 +12,7 @@ import {
 import { WAITING_FOR_HOME_TENANT } from '../schema.js';
 import type { TraceAuthor } from '../trace/store.js';
 import { ensureBridgeDatabase } from './databases.js';
+import { decideFollowsPattern } from './homeserver-url.js';
 import type { BridgeLocks } from './locks.js';
 import {
 	PlatformStoppingError,
@@ -86,7 +87,10 @@ export function describeReadiness(readiness: Readiness): string | null {
 	}
 }
 
-export interface CreationRequest extends Omit<BridgeRequest, 'tenants'> {
+export interface CreationRequest extends Omit<
+	BridgeRequest,
+	'tenants' | 'homeserverUrlFollowsPattern'
+> {
 	readonly tenants?: unknown;
 }
 
@@ -117,7 +121,16 @@ export async function createBridge(
 	creation: CreationRequest,
 	listener: ChangeListener = {}
 ): Promise<CreationResult> {
-	const request = { ...creation, tenants: creation.tenants ?? makeWaitingTenants() };
+	// Worked out for each request, since a creation asked again for a bridge still `creating` may
+	// mend its address.
+	const request: BridgeRequest = {
+		...creation,
+		tenants: creation.tenants ?? makeWaitingTenants(),
+		homeserverUrlFollowsPattern: decideFollowsPattern(
+			deps.config.organizationPatterns.homeserverUrl,
+			creation
+		)
+	};
 	const ensured = await ensureOrganizationBridge(deps, request, author);
 	return deps.locks.run(ensured.id, async () => {
 		const found = (await findBridge(deps.database, ensured.id)) ?? ensured;
