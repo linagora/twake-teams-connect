@@ -13,7 +13,7 @@ connection, and a certificate of the environment's own, whose private key goes t
 OpenBao alone, before Entra receives the certificate, and never to a file, an argument or the output.
 
 It does the same for LINAGORA's onboarding app (ADR 0013), a second multi-tenant app apart from the
-first, which the platform signs a tenant admin in with to set their tenant up: it holds the seven
+first, which the platform signs a tenant admin in with to set their tenant up: it holds the eight
 delegated permissions of that setup and no other, no application permission and no offline_access, it
 takes the environment's session callback, /connect/signin/callback, as its redirect URI, and a
 certificate of the environment's own, whose private key goes to the same secret under
@@ -97,14 +97,17 @@ $GraphAppId = '00000003-0000-0000-c000-000000000000'
 # Files.Read.All and User.ReadBasic.All apart, by choice (docs/setup-m365.md).
 $BridgeScopes = @('User.Read', 'offline_access', 'Chat.Read', 'ChatMessage.Send', 'Chat.Create', 'ChatMember.ReadWrite')
 # The delegated permissions of the tenant setup, the least privileged ones of the calls it makes, and no
-# other: no application permission, no offline_access, since the platform keeps no refresh token of the
-# session, and no DelegatedPermissionGrant.ReadWrite.All, which the optional consents will need. A tenant
-# admin's consent to the app grants what it declares. Microsoft's pages for each call give the least
-# privileged permission (docs/research/2026-12-22-onboarding-automation.md); the page that deletes a user
-# gives User.ReadWrite.All for the deletion of a guest account (docs/decisions.md).
+# other: no application permission and no offline_access, since the platform keeps no refresh token of
+# the session. The registration declares all eight, and a session's sign-in asks only for those its
+# changes need: the first five every time, DelegatedPermissionGrant.ReadWrite.All in a tenant's first
+# session and when an optional consent is ticked later, User.Invite.All to invite a guest account and
+# User.DeleteRestore.All to delete one (docs/decisions.md, 2026-12-24). Microsoft's pages for each call give the least privileged permission
+# (docs/research/2026-12-22-onboarding-automation.md), but for the deletion of a guest account, where the
+# page names User.ReadWrite.All and a run showed User.DeleteRestore.All enough (docs/test-report.md).
 $OnboardingScopes = @(
-	'User.Read', 'User.ReadBasic.All', 'User.Invite.All', 'User.ReadWrite.All', 'Application.Read.All',
-	'Application.ReadWrite.All', 'AppRoleAssignment.ReadWrite.All'
+	'User.Read', 'User.ReadBasic.All', 'Application.Read.All', 'Application.ReadWrite.All',
+	'AppRoleAssignment.ReadWrite.All', 'DelegatedPermissionGrant.ReadWrite.All', 'User.Invite.All',
+	'User.DeleteRestore.All'
 )
 $MultiTenant = 'AzureADMultipleOrgs'
 # A certificate within this many days of its end gets a successor, which the environment's next

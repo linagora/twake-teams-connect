@@ -10,12 +10,17 @@ const GRAPH_RESOURCE = 'https://graph.microsoft.com/';
 export const ONBOARDING_SCOPES = [
 	'User.Read',
 	'User.ReadBasic.All',
-	'User.Invite.All',
-	'User.ReadWrite.All',
 	'Application.Read.All',
 	'Application.ReadWrite.All',
-	'AppRoleAssignment.ReadWrite.All'
+	'AppRoleAssignment.ReadWrite.All',
+	'DelegatedPermissionGrant.ReadWrite.All',
+	'User.Invite.All',
+	'User.DeleteRestore.All'
 ] as const;
+
+// The permission of the read of a guest account's invitation state, which the registration does not
+// declare: the run asks for it to make that read.
+export const ACCOUNT_STATE_SCOPES = ['User.ReadWrite.All'] as const;
 
 // The permissions of the team's calls, which the registration does not declare: the run asks for
 // them to make those calls.
@@ -26,7 +31,11 @@ export const TEAM_SCOPES = [
 ] as const;
 
 // What the setup's sign-in asks for at once.
-export const SETUP_SCOPES = [...ONBOARDING_SCOPES, ...TEAM_SCOPES] as const;
+export const SETUP_SCOPES = [
+	...ONBOARDING_SCOPES,
+	...ACCOUNT_STATE_SCOPES,
+	...TEAM_SCOPES
+] as const;
 
 // What every sign-in of the run carries besides the permission a question is about: the OpenID
 // Connect scopes, the refresh token's, and the one that lets an account read its own profile.
