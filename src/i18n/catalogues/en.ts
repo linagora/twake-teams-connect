@@ -65,8 +65,6 @@ export const ENGLISH: Catalogue = {
 			'Assign the accounts concerned, and only them: under Users and groups, Add user/group, pick each account, then Assign.',
 		inviteStep:
 			'Invite the guest accounts: under Users, New user, Invite external user, with the email address the organization gives you for each person. Each person receives an invitation by email, which they redeem.',
-		teamStep:
-			'Add the guest accounts to a team in Microsoft Teams: a guest must be in at least one team before Teams works for them, which can take up to 12 hours.',
 		assignGuestsStep:
 			'Assign the guest accounts to the app: under Users and groups, Add user/group, pick each guest account, then Assign.',
 		script: (appId) =>

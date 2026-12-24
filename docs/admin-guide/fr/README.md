@@ -74,8 +74,6 @@ L’administrateur du tenant d’un partenaire décide d’inviter vos collabora
 
 L’administrateur consent, se connecte une fois, puis crée les comptes invités. Le tenant apparaît dans Twake Pro comme tenant partenaire. Son nom est ce que vos collaborateurs lisent dans le message du bot de la passerelle et ce que la liste d’autorisation appelle le tenant : corrigez-le dans Twake Pro, avec Corriger, s’il n’est pas clair. Ses domaines de messagerie comptent aussi : quand un collaborateur demande au bot de la passerelle d’ouvrir une discussion avec une adresse, la passerelle cherche la personne parmi celles qu’elle a déjà vues, puis dans les tenants partenaires dont les domaines de messagerie comprennent le domaine de cette adresse. Corrigez-les si les personnes d’un partenaire utilisent un autre domaine que ceux que Microsoft a donnés.
 
-Un compte invité peut mettre jusqu’à 12 heures à atteindre Microsoft Teams après son ajout à une équipe, comme Microsoft le dit : prévoyez ce délai avant de demander à vos collaborateurs de se lier.
-
 ### 5. Mettre les personnes sur la liste d’autorisation
 
 La liste d’autorisation contient les personnes qui peuvent lier leurs comptes Microsoft Teams. Dans Twake Pro, ouvrez Microsoft Teams, puis Liste d’autorisation, puis Ajouter une personne :
@@ -198,7 +196,7 @@ Pour cesser d’utiliser l’intégration, demandez à LINAGORA de retirer la pa
 
 ## L’application d’onboarding de LINAGORA
 
-LINAGORA inscrit, dans son propre tenant Microsoft, une seconde application à côté de celle par laquelle la passerelle agit : l’application d’onboarding. Elle existe pour que la plateforme puisse préparer un tenant pour son administrateur, dans la session de cet administrateur, là où les pages des tenants lui demandent de le faire à la main ou avec un script : exiger l’attribution sur l’application de la passerelle, attribuer les comptes et, dans un tenant partenaire, inviter les comptes invités et les ajouter à une équipe. Elle est à part exprès : un consentement à une application couvre toutes les permissions inscrites sur elle, de sorte que le consentement que demande une URL de connexion n’accorde jamais rien de la préparation.
+LINAGORA inscrit, dans son propre tenant Microsoft, une seconde application à côté de celle par laquelle la passerelle agit : l’application d’onboarding. Elle existe pour que la plateforme puisse préparer un tenant pour son administrateur, dans la session de cet administrateur, là où les pages des tenants lui demandent de le faire à la main ou avec un script : exiger l’attribution sur l’application de la passerelle, attribuer les comptes et, dans un tenant partenaire, inviter les comptes invités. Elle est à part exprès : un consentement à une application couvre toutes les permissions inscrites sur elle, de sorte que le consentement que demande une URL de connexion n’accorde jamais rien de la préparation.
 
 Aujourd’hui aucune URL de connexion ne demande à un administrateur de tenant de consentir à l’application d’onboarding ni de se connecter avec elle, et le processus de ce guide ne change pas. Quand l’une le fera, la page de consentement de Microsoft nommera l’application et ses permissions, et un administrateur de tenant qui la refuse connecte le tenant comme aujourd’hui, avec sa préparation faite à la main.
 
@@ -209,7 +207,7 @@ Ce que l’application d’onboarding peut faire est ce que son inscription list
 - Elle ne détient aucune permission de lire une discussion, un message ou un fichier.
 - Elle ne détient pas `DelegatedPermissionGrant.ReadWrite.All`, de sorte qu’elle n’accorde aucun consentement délégué : les consentements facultatifs, décrits dans les pages des tenants, restent à l’administrateur du tenant de les donner. Son `AppRoleAssignment.ReadWrite.All` est un autre pouvoir. Microsoft dit qu’elle gère les octrois de permissions d’application pour n’importe quelle API et les attributions d’application pour n’importe quelle application, et avertit qu’une telle permission permet à une application de s’accorder des privilèges supplémentaires, d’en accorder à d’autres applications ou à n’importe quel utilisateur. La plateforme s’en sert pour attribuer les utilisateurs de la passerelle à l’application d’entreprise de la passerelle.
 
-Ses dix permissions, avec ce que la préparation en fait et ce que Microsoft dit qu’elles permettent ([Référence des permissions Microsoft Graph](https://learn.microsoft.com/fr-fr/graph/permissions-reference), lue le 22 décembre 2026) :
+Ses sept permissions, avec ce que la préparation en fait et ce que Microsoft dit qu’elles permettent ([Référence des permissions Microsoft Graph](https://learn.microsoft.com/fr-fr/graph/permissions-reference), lue le 22 décembre 2026) :
 
 | Permission | La préparation s’en sert pour | Microsoft dit qu’elle permet de |
 | --- | --- | --- |
@@ -220,9 +218,6 @@ Ses dix permissions, avec ce que la préparation en fait et ce que Microsoft dit
 | `Application.Read.All` | Trouver l’application d’entreprise de la passerelle | Lire les applications et les principaux de service |
 | `Application.ReadWrite.All` | Exiger l’attribution sur l’application d’entreprise de la passerelle, et la créer là où le tenant n’en a pas | Créer, lire, modifier et supprimer les applications et les principaux de service, et gérer les attributions de rôles d’application sauf celles que Microsoft Graph expose, mais pas les octrois de permissions déléguées |
 | `AppRoleAssignment.ReadWrite.All` | Attribuer un compte à l’application d’entreprise de la passerelle | Gérer les octrois de permissions d’application pour n’importe quelle API, et les attributions d’application pour n’importe quelle application. Microsoft avertit qu’elle permet à une application de s’accorder des privilèges supplémentaires, d’en accorder à d’autres applications ou à n’importe quel utilisateur |
-| `Team.Create` | Créer l’équipe des invités | Créer des équipes |
-| `TeamMember.Read.All` | Lire les membres de l’équipe des invités | Lire les membres des équipes |
-| `TeamMember.ReadWriteNonOwnerRole.All` | Ajouter un compte invité à l’équipe des invités | Ajouter et retirer les membres des équipes, mais pas les propriétaires |
 
 Les permissions sont inscrites pour ces étapes, et elles permettent ce que dit la dernière colonne : trois d’entre elles sont larges, `User.ReadWrite.All`, `Application.ReadWrite.All` et `AppRoleAssignment.ReadWrite.All`. Un administrateur de tenant qui ne veut pas les donner refuse l’application d’onboarding et fait la préparation à la main, comme le disent les pages [Connecter votre tenant d’accueil](home-tenant.md) et [Connecter un tenant partenaire](partner-tenant.md).
 

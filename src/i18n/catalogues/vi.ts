@@ -69,8 +69,6 @@ export const VIETNAMESE: Catalogue = {
 			'Gán các tài khoản có liên quan, và chỉ những tài khoản đó: trong Users and groups, chọn Add user/group, chọn từng tài khoản, rồi chọn Assign.',
 		inviteStep:
 			'Mời các tài khoản khách: trong Users, chọn New user, rồi Invite external user, với địa chỉ email của từng người mà tổ chức đã cung cấp cho bạn. Mỗi người nhận được một lời mời qua email và chấp nhận lời mời đó.',
-		teamStep:
-			'Thêm các tài khoản khách vào một nhóm trong Microsoft Teams: khách phải thuộc ít nhất một nhóm thì Teams mới hoạt động với họ, việc này có thể mất tới 12 giờ.',
 		assignGuestsStep:
 			'Gán các tài khoản khách vào ứng dụng: trong Users and groups, chọn Add user/group, chọn từng tài khoản khách, rồi chọn Assign.',
 		script: (appId) =>

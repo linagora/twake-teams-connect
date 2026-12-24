@@ -47,10 +47,9 @@ BeforeAll {
 		'Application.Read.All'                 # read the LINAGORA app's service principal, to assign it
 		'Application.ReadWrite.All'            # require assignment, create that service principal
 		'AppRoleAssignment.ReadWrite.All'      # assign the account
-		'Team.Create'                          # create the guests' team
-		'TeamMember.Read.All'                  # read the team's members
-		'TeamMember.ReadWriteNonOwnerRole.All' # add a guest account to the team
 	)
+	# The permissions of a team, which an onboarding app registered with the earlier ten declares.
+	$script:TeamScopes = @('Team.Create', 'TeamMember.Read.All', 'TeamMember.ReadWriteNonOwnerRole.All')
 	$script:Staging = @{
 		Environment      = 'staging'
 		PublicUrl        = 'https://teams-connect-platform.staging.example.org'
@@ -82,8 +81,9 @@ BeforeAll {
 					'User.Read', 'offline_access', 'Chat.Read', 'ChatMessage.Send', 'Chat.Create', 'ChatMember.ReadWrite',
 					'Files.Read.All', 'User.ReadBasic.All', 'Chat.ReadWrite',
 					'User.Invite.All', 'User.ReadWrite.All', 'Application.Read.All', 'Application.ReadWrite.All',
-					'AppRoleAssignment.ReadWrite.All', 'Team.Create', 'TeamMember.Read.All', 'TeamMember.ReadWriteNonOwnerRole.All',
+					'AppRoleAssignment.ReadWrite.All',
 					# Permissions the onboarding app must not hold, listed beside the others as Graph lists them.
+					'Team.Create', 'TeamMember.Read.All', 'TeamMember.ReadWriteNonOwnerRole.All',
 					'DelegatedPermissionGrant.ReadWrite.All', 'Directory.ReadWrite.All', 'User.Read.All', 'Team.ReadBasic.All',
 					'TeamMember.ReadWrite.All'
 				) | ForEach-Object { @{ value = $_; id = [guid]::NewGuid().ToString() } }
@@ -331,6 +331,14 @@ BeforeAll {
 			Thumbprint     = $certificate.Thumbprint
 			NotAfter       = $now.AddDays($Days)
 		}
+	}
+
+	# The line of a run that says what it declares for the onboarding app, in place of what the app
+	# declared.
+	function Get-OnboardingDeclaration($Run) {
+		$declared = @($Run.Lines | Where-Object { $_.StartsWith('Declare the delegated permissions of the tenant setup, ') })
+		$declared.Count | Should -Be 1
+		return $declared[0]
 	}
 
 	# An app of LINAGORA's name, unless the properties given name another.
@@ -694,11 +702,10 @@ Describe 'The platform admin''s script for the LINAGORA app' {
 
 			$run.Lines | Should -Contain 'Make the onboarding app multi-tenant'
 			$run.Lines | Should -Contain "Add the onboarding app's redirect URI $($script:DevSessionRedirectUris -join ', ')"
-			$declare = @($run.Lines | Where-Object { $_.StartsWith('Declare the delegated permissions of the tenant setup, ') })
-			$declare.Count | Should -Be 1
+			$declaration = Get-OnboardingDeclaration $run
 			foreach ($was in 'DelegatedPermissionGrant.ReadWrite.All', 'offline_access', 'Role 33333333-4444-5555-6666-777777777777',
 				'access to resource 22222222-3333-4444-5555-666666666666') {
-				$declare[0] | Should -Match ("in place of: .*" + [regex]::Escape($was))
+				$declaration | Should -Match ("in place of: .*" + [regex]::Escape($was))
 			}
 			$onboarding = Get-AppNamed $script:OnboardingName
 			$onboarding.signInAudience | Should -Be 'AzureADMultipleOrgs'
@@ -707,6 +714,29 @@ Describe 'The platform admin''s script for the LINAGORA app' {
 			@($onboarding.requiredResourceAccess).Count | Should -Be 1
 			# The LINAGORA app, made in the same run, keeps the bridge's permissions apart from the onboarding app's.
 			Get-DeclaredScopeList (Get-AppNamed 'Twake Teams Connect') | Should -Be $script:BridgeScopes
+		}
+
+		It 'takes the team permissions off an onboarding app that the earlier version of the script registered with them' {
+			$graphScopes = (Get-Fake).GraphScopes
+			$earlier = @(($script:OnboardingScopes + $script:TeamScopes) | ForEach-Object {
+					$name = $_
+					@{ id = ($graphScopes | Where-Object { $_.value -eq $name }).id; type = 'Scope' }
+				})
+			Add-HandMadeApp @{
+				displayName            = $script:OnboardingName
+				signInAudience         = 'AzureADMultipleOrgs'
+				web                    = @{ redirectUris = $script:DevSessionRedirectUris }
+				requiredResourceAccess = @(@{ resourceAppId = '00000003-0000-0000-c000-000000000000'; resourceAccess = $earlier })
+				keyCredentials         = @()
+			} | Out-Null
+
+			$run = Invoke-Setup
+
+			$declaration = Get-OnboardingDeclaration $run
+			foreach ($permission in $script:TeamScopes) {
+				$declaration | Should -Match ('in place of: .*' + [regex]::Escape($permission))
+			}
+			Get-DeclaredScopeList (Get-AppNamed $script:OnboardingName) | Should -Be ($script:OnboardingScopes | Sort-Object)
 		}
 
 		It 'completes an app whose answer leaves out its redirect URIs and its permissions' {

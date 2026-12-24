@@ -47,10 +47,6 @@ Linagora's Microsoft 365 tenant that stands in for the home tenant during the pr
 An internal user's Teams account in a partner tenant, invited by that tenant, without a licence. French: compte invité.
 _Avoid_: B2B account, external account
 
-**Guests' team**:
-The team that a partner tenant holds for the guest accounts alone, since Microsoft requires a guest account to be in a team before Teams works for it. French: équipe des invités.
-_Avoid_: shared team, partner team
-
 **Licensed account**:
 An internal user's Teams account in the home tenant, under a licence that includes Teams. French: compte sous licence.
 _Avoid_: home account, Teams licence
@@ -218,7 +214,7 @@ The unguessable URL, serving once and for a limited time, that an organization a
 _Avoid_: connection link, consent link, invitation
 
 **Tenant setup**:
-What the platform does in a tenant, in its tenant admin's session, so that the bridge can act there: require assignment on the LINAGORA app, assign the accounts and, in a partner tenant, invite the guest accounts and add them to the guests' team, or take these away from a person who left the allowlist. French: préparation du tenant.
+What the platform does in a tenant, in its tenant admin's session, so that the bridge can act there: require assignment on the LINAGORA app, assign the accounts and, in a partner tenant, invite the guest accounts, or take these away from a person who left the allowlist. French: préparation du tenant.
 _Avoid_: provisioning, onboarding
 
 **Onboarding app**:
@@ -248,5 +244,5 @@ The phase after the proof of concept in which a few of a sponsor's internal user
 _Avoid_: trial, beta, rollout
 
 **Switchover**:
-The moment a partner tenant starts reaching the sponsor's internal users through their guest accounts there, once its tenant admin has invited them, added them to a team and consented to the bridge. An internal user can give up their licensed account once every partner tenant they chat with has switched over. French: bascule.
+The moment a partner tenant starts reaching the sponsor's internal users through their guest accounts there, once its tenant admin has invited them and consented to the bridge. An internal user can give up their licensed account once every partner tenant they chat with has switched over. French: bascule.
 _Avoid_: migration, cutover, onboarding

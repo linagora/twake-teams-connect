@@ -57,7 +57,6 @@ export interface ConnectionTexts {
 	readonly requireAssignmentStep: string;
 	readonly assignStep: string;
 	readonly inviteStep: string;
-	readonly teamStep: string;
 	readonly assignGuestsStep: string;
 	readonly script: (appId: string) => string;
 	readonly failures: Readonly<Record<ConnectionFailure, PageText>>;

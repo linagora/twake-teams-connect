@@ -394,10 +394,14 @@ describe('a tenant admin connects a tenant through a connection URL', () => {
 			expect(connected.status).toBe(200);
 			expect(connected.html).toContain('Tenant connecté');
 			expect(connected.html).toContain(NORTHWIND.name);
-			// The page says what is left in the tenant: require assignment, then the guest accounts and
-			// the partner tenant's script, which takes the app's id.
+			// The page says what is left in the tenant: require assignment, then the guest accounts to
+			// invite and to assign, and the partner tenant's script, which takes the app's id. No step
+			// adds a guest account to a team, which Teams does not need to chat with it.
+			expect(connected.html.match(/<li>/g)).toHaveLength(3);
 			expect(connected.html).toContain('Exiger l’attribution');
 			expect(connected.html).toContain('Inviter les comptes invités');
+			expect(connected.html).toContain('Attribuer les comptes invités à l’application');
+			expect(connected.html).not.toMatch(/équipe/i);
 			expect(connected.html).toContain(`-AppId est ${microsoft.clientId}`);
 			// The tenant's name is its display name, and its domains are its verified domains.
 			expect(await readTenants()).toEqual({

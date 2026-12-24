@@ -39,7 +39,6 @@ Il vous faut :
 | --- | --- |
 | Consentir pour le tenant ([étape 1](#1-connecter-le-tenant-avec-lurl-de-connexion)) | Administrateur de rôle privilégié (Privileged Role Administrator) ou, pour des permissions toutes déléguées comme celles-ci, Administrateur d’application cloud (Cloud Application Administrator), Administrateur d’IA (AI Administrator) ou Administrateur d’application (Application Administrator). Voir [Accorder le consentement administrateur au niveau locataire à une application](https://learn.microsoft.com/fr-fr/entra/identity/enterprise-apps/grant-admin-consent). |
 | Inviter les comptes invités ([étape 2](#2-créer-les-comptes-invités-et-limiter-lapplication)) | Administrateur d’utilisateurs (User Administrator) au moins. Voir [Ajouter et gérer des utilisateurs B2B Collaboration dans le Centre d’administration Microsoft Entra](https://learn.microsoft.com/fr-fr/entra/external-id/add-users-administrator). |
-| Les ajouter à une équipe | Un propriétaire de l’équipe, ou un administrateur Teams (Teams Administrator) dans le Centre d’administration Microsoft Teams. Voir [Accès invité dans Microsoft Teams](https://learn.microsoft.com/fr-fr/microsoftteams/guest-access). |
 | Exiger l’attribution | Administrateur d’application cloud ou Administrateur d’application, ou le propriétaire de l’application d’entreprise. Voir [Configurer les propriétés d’une application d’entreprise](https://learn.microsoft.com/fr-fr/entra/identity/enterprise-apps/add-application-portal-configure). |
 | Attribuer les comptes invités | Administrateur d’application cloud, Administrateur d’application, Administrateur d’utilisateurs, ou le propriétaire de l’application d’entreprise. Voir [Gérer l’attribution d’utilisateurs et de groupes à une application](https://learn.microsoft.com/fr-fr/entra/identity/enterprise-apps/assign-user-or-group-access-portal). |
 
@@ -64,11 +63,11 @@ Le consentement seul laisse tous les comptes de votre tenant utiliser l’applic
 
 ## 2. Créer les comptes invités et limiter l’application
 
-Cette étape fait quatre choses : inviter chaque personne comme compte invité, ajouter les comptes invités à une équipe, exiger l’attribution sur l’application, et la leur attribuer. Un script fait tout cela en une commande, et vous pouvez aussi le faire à la main.
+Cette étape fait trois choses : inviter chaque personne comme compte invité, exiger l’attribution sur l’application, et la leur attribuer. Un script fait tout cela en une commande, et vous pouvez aussi le faire à la main.
 
 ### Le script
 
-[setup-partner-tenant.ps1](https://github.com/linagora/twake-teams-connect/blob/main/scripts/setup-partner-tenant.ps1) fait ces quatre choses dans cet ordre : il exige l’attribution sur l’application, qu’il crée dans votre tenant si elle n’y est pas encore ; il consent aux six permissions, à celles qui manquent seulement ; puis, pour chaque personne de votre liste, il l’invite comme compte invité sous son nom, sauf si un compte porte déjà son adresse, ajoute le compte invité à l’équipe et l’attribue à l’application. Il lit d’abord votre tenant et ne fait que les changements qui restent à faire : une seconde exécution ne change rien de ce qui est fait, et il ne retire jamais une permission, un membre ni une attribution. Ses messages sont en anglais.
+[setup-partner-tenant.ps1](https://github.com/linagora/twake-teams-connect/blob/main/scripts/setup-partner-tenant.ps1) fait cela dans cet ordre : il exige l’attribution sur l’application, qu’il crée dans votre tenant si elle n’y est pas encore ; il consent aux six permissions, à celles qui manquent seulement ; puis, pour chaque personne de votre liste, il l’invite comme compte invité sous son nom, sauf si un compte porte déjà son adresse, et l’attribue à l’application. Il lit d’abord votre tenant et ne fait que les changements qui restent à faire : une seconde exécution ne change rien de ce qui est fait, et il ne retire jamais une permission ni une attribution. Ses messages sont en anglais.
 
 Ce qu’il vous faut :
 
@@ -80,22 +79,20 @@ Ce qu’il vous faut :
   Alice Martin,alice.martin@example.com
   ```
 
-- L’ID de l’équipe, qui est l’ID de son groupe. Choisissez l’équipe avec soin : Microsoft dit qu’un invité peut participer aux canaux de l’équipe et ouvrir ses fichiers, donc utilisez une équipe faite pour ces invités, pas une qui contient vos propres canaux et fichiers. Le [Centre d’administration Microsoft Teams](https://admin.teams.microsoft.com) montre l’ID sous Équipes (Teams), puis Gérer les équipes (Manage teams), dans la colonne GroupID ([Gérer les équipes dans le Centre d’administration Microsoft Teams](https://learn.microsoft.com/fr-fr/microsoftteams/manage-teams-in-modern-portal)).
 - L’ID de l’application, que la page de l’étape 1 et l’administrateur de l’organisation vous donnent.
 
 Lancez-le d’abord à blanc, avec `-WhatIf` : il se connecte en lecture seule, liste chaque changement et n’en fait aucun. Lancez-le ensuite sans `-WhatIf` :
 
 ```powershell
-./setup-partner-tenant.ps1 -AppId <id-application> -InternalUsers internal-users.csv -TeamId <id-équipe> -WhatIf
-./setup-partner-tenant.ps1 -AppId <id-application> -InternalUsers internal-users.csv -TeamId <id-équipe>
+./setup-partner-tenant.ps1 -AppId <id-application> -InternalUsers internal-users.csv -WhatIf
+./setup-partner-tenant.ps1 -AppId <id-application> -InternalUsers internal-users.csv
 ```
 
 Quatre autres options existent : `-TenantId`, quand votre compte peut se connecter à plusieurs tenants ; `-UseDeviceCode`, qui se connecte avec un code à saisir dans un navigateur ailleurs, pour un interpréteur de commandes qui ne peut ouvrir aucun navigateur, comme Azure Cloud Shell ; et `-Files` et `-Photos`, qui ajoutent les permissions facultatives, [plus bas](#en-option-les-fichiers-et-les-photos).
 
-Le script se connecte par la connexion propre à Microsoft, avec l’application Microsoft Graph Command Line Tools. La première fois, il vous demande de consentir aux permissions dont il a besoin, ce qui demande en général un administrateur de rôle privilégié ([Get started with the Microsoft Graph PowerShell SDK](https://learn.microsoft.com/en-us/powershell/microsoftgraph/get-started), en anglais). Une exécution à blanc n’en demande que deux, Directory.Read.All et TeamMember.Read.All, qui lisent votre tenant, l’application, son consentement et ses attributions, les comptes et les membres de l’équipe. Une exécution réelle en demande cinq de plus :
+Le script se connecte par la connexion propre à Microsoft, avec l’application Microsoft Graph Command Line Tools. La première fois, il vous demande de consentir aux permissions dont il a besoin, ce qui demande en général un administrateur de rôle privilégié ([Get started with the Microsoft Graph PowerShell SDK](https://learn.microsoft.com/en-us/powershell/microsoftgraph/get-started), en anglais). Une exécution à blanc n’en demande qu’une, Directory.Read.All, qui lit votre tenant, l’application, son consentement et ses attributions, et les comptes. Une exécution réelle en demande quatre de plus :
 
 - User.Invite.All, pour inviter les comptes invités ;
-- TeamMember.ReadWriteNonOwnerRole.All, pour les ajouter à l’équipe ;
 - Application.ReadWrite.All, pour créer l’application dans votre tenant et exiger l’attribution ;
 - DelegatedPermissionGrant.ReadWrite.All, pour consentir pour le tenant ;
 - AppRoleAssignment.ReadWrite.All, pour attribuer les comptes invités.
@@ -110,12 +107,11 @@ Bon à savoir :
 
 ### À la main
 
-Faites ces quatre étapes dans cet ordre, pour qu’aucun autre compte de votre tenant ne puisse utiliser l’application pendant que vous travaillez.
+Faites ces trois étapes dans cet ordre, pour qu’aucun autre compte de votre tenant ne puisse utiliser l’application pendant que vous travaillez.
 
 1. **Exiger l’attribution.** Dans le [Centre d’administration Microsoft Entra](https://entra.microsoft.com), allez dans Entra ID, Applications d’entreprise (Enterprise apps), Toutes les applications (All applications), et ouvrez Twake Teams Connect. Sous Propriétés (Properties), mettez l’option « Affectation requise ? » (« Assignment required? ») sur Oui, et enregistrez ([Propriétés d’une application d’entreprise](https://learn.microsoft.com/fr-fr/entra/identity/enterprise-apps/application-properties)).
 2. **Inviter chaque personne.** Sous Entra ID, puis Utilisateurs (Users), sélectionnez Nouvel utilisateur (New user), puis Inviter un utilisateur externe (Invite external user). Saisissez l’adresse que l’organisation a donnée et le nom de la personne, puis sélectionnez Vérifier + inviter (Review + invite) et Inviter (Invite). Microsoft envoie l’invitation par e-mail ([Ajouter et gérer des utilisateurs B2B Collaboration dans le Centre d’administration Microsoft Entra](https://learn.microsoft.com/fr-fr/entra/external-id/add-users-administrator)). Évitez une adresse contenant un signe plus : Microsoft Graph en a refusé une quand le script l’a invitée.
-3. **Ajouter chaque compte invité à une équipe.** Un invité doit être dans au moins une équipe pour que les fonctionnalités d’accès invité de Microsoft Teams soient disponibles pour lui, et l’accès peut prendre jusqu’à 12 heures ([Accès invité dans Microsoft Teams](https://learn.microsoft.com/fr-fr/microsoftteams/guest-access)). Un propriétaire de l’équipe l’ajoute avec Autres options d’équipe (More team options), puis Ajouter un membre (Add member) : il saisit l’adresse, la sélectionne de nouveau pour confirmer, et sélectionne Ajouter (nom) en tant qu’invité (Add (name) as a guest). Si Teams répond « nous n’avons trouvé aucune correspondance », votre tenant n’accepte pas les invités ([Ajouter des invités à une équipe dans Microsoft Teams](https://support.microsoft.com/fr-fr/office/fccb4fa6-f864-4508-bdde-256e7384a14f)). Utilisez une équipe faite pour ces invités, comme plus haut.
-4. **Attribuer chaque compte invité à l’application.** Dans Twake Teams Connect, sous Utilisateurs et groupes (Users and groups), sélectionnez Ajouter un utilisateur/groupe (Add user/group), choisissez les comptes invités et confirmez avec Sélectionner (Select), puis sélectionnez Attribuer (Assign) ([Gérer l’attribution d’utilisateurs et de groupes à une application](https://learn.microsoft.com/fr-fr/entra/identity/enterprise-apps/assign-user-or-group-access-portal)). Vous pouvez attribuer un groupe à la place, ce qui demande Microsoft Entra ID P1 ou P2. Si Microsoft refuse une attribution juste après une invitation, réessayez une minute plus tard.
+3. **Attribuer chaque compte invité à l’application.** Dans Twake Teams Connect, sous Utilisateurs et groupes (Users and groups), sélectionnez Ajouter un utilisateur/groupe (Add user/group), choisissez les comptes invités et confirmez avec Sélectionner (Select), puis sélectionnez Attribuer (Assign) ([Gérer l’attribution d’utilisateurs et de groupes à une application](https://learn.microsoft.com/fr-fr/entra/identity/enterprise-apps/assign-user-or-group-access-portal)). Vous pouvez attribuer un groupe à la place, ce qui demande Microsoft Entra ID P1 ou P2. Si Microsoft refuse une attribution juste après une invitation, réessayez une minute plus tard.
 
 ### En option, les fichiers et les photos
 
@@ -131,7 +127,9 @@ Prévenez les personnes qu’elles vont recevoir une invitation : l’e-mail de
 4. Elle arrive sur le panneau d’accès des applications (My Apps) de votre tenant, `https://myapps.microsoft.com/?tenantid=<ID de votre tenant>`, et n’a rien à y faire.
 5. Dans Twake Chat, le bot de la passerelle lui envoie une adresse de connexion pour votre tenant. Elle l’ouvre et se connecte une fois avec le compte invité. L’administrateur de l’organisation l’en informe.
 
-Un compte invité peut mettre jusqu’à 12 heures à atteindre Microsoft Teams après son ajout à une équipe, comme Microsoft le dit. Prévoyez ce délai avant que les personnes invitées se lient.
+## Si Microsoft Teams refuse un compte invité
+
+Si Microsoft Teams refuse un jour un compte invité, ajoutez-le à une équipe à la main : un propriétaire de l’équipe sélectionne Autres options d’équipe (More team options), puis Ajouter un membre (Add member) ([Ajouter des invités à une équipe dans Microsoft Teams](https://support.microsoft.com/fr-fr/office/fccb4fa6-f864-4508-bdde-256e7384a14f)). Utilisez une équipe faite pour ces invités, pas une qui contient vos propres canaux et fichiers, qu’un invité peut ouvrir ([Accès invité dans Microsoft Teams](https://learn.microsoft.com/fr-fr/microsoftteams/guest-access)).
 
 ## Mettre fin à l’accès
 

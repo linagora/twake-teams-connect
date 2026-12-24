@@ -106,7 +106,7 @@ export function renderConnectedPage(language: Language, view: ConnectedPageView)
 	const steps =
 		view.role === 'home'
 			? [text.requireAssignmentStep, text.assignStep]
-			: [text.requireAssignmentStep, text.inviteStep, text.teamStep, text.assignGuestsStep];
+			: [text.requireAssignmentStep, text.inviteStep, text.assignGuestsStep];
 	return {
 		status: 200,
 		language,

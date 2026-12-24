@@ -145,12 +145,12 @@ export function isFollowed(overview: TenantsOverview): boolean {
 
 // What is left to do in a tenant once it is connected, in the order of docs/setup-m365.md: the
 // accounts that may use the app, and, for a partner tenant, its guest accounts.
-export type TodoStep = 'require assignment' | 'assign' | 'invite' | 'team' | 'assign guests';
+export type TodoStep = 'require assignment' | 'assign' | 'invite' | 'assign guests';
 
 export function listTodoSteps(role: ConnectionRole): readonly TodoStep[] {
 	return role === 'home'
 		? ['require assignment', 'assign']
-		: ['require assignment', 'invite', 'team', 'assign guests'];
+		: ['require assignment', 'invite', 'assign guests'];
 }
 
 // What the bridge does once a change of the tenants is saved: it starts, which takes minutes for

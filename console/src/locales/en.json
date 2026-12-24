@@ -436,7 +436,6 @@
 			"requireAssignment": "Require assignment: in the Microsoft Entra admin center, under Enterprise applications, open Twake Teams Connect, then Properties, set “Assignment required?” to Yes and save. Users and other applications must then be assigned to the app before they can use it.",
 			"assign": "Assign the accounts concerned, and only them: under Users and groups, Add user/group, pick each account, then Assign.",
 			"invite": "Invite the guest accounts: under Users, New user, Invite external user, with the email address the organization gives for each person. Each person receives an invitation by email, which they redeem.",
-			"team": "Add the guest accounts to a team in Microsoft Teams: a guest must be in at least one team before Teams works for them, which can take up to 12 hours.",
 			"assignGuests": "Assign the guest accounts to the app: under Users and groups, Add user/group, pick each guest account, then Assign.",
 			"script": "For a partner tenant, one script does all of this in one command, the guest accounts included: setup-partner-tenant.ps1, which LINAGORA gives. Its -AppId is %{appId}."
 		},

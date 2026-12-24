@@ -69,8 +69,6 @@ export const FRENCH: Catalogue = {
 			'Attribuer les comptes concernés, et eux seuls : sous Utilisateurs et groupes (Users and groups), Ajouter un utilisateur/groupe (Add user/group), choisissez chaque compte, puis Attribuer (Assign).',
 		inviteStep:
 			'Inviter les comptes invités : sous Utilisateurs (Users), Nouvel utilisateur (New user), Inviter un utilisateur externe (Invite external user), avec l’adresse e-mail que l’organisation vous donne pour chaque personne. Chaque personne reçoit une invitation par e-mail, qu’elle accepte.',
-		teamStep:
-			'Ajouter les comptes invités à une équipe dans Microsoft Teams : un invité doit appartenir à au moins une équipe avant que Teams fonctionne pour lui, ce qui peut prendre jusqu’à 12 heures.',
 		assignGuestsStep:
 			'Attribuer les comptes invités à l’application : sous Utilisateurs et groupes (Users and groups), Ajouter un utilisateur/groupe (Add user/group), choisissez chaque compte invité, puis Attribuer (Assign).',
 		script: (appId) =>

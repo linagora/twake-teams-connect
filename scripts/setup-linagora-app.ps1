@@ -13,7 +13,7 @@ connection, and a certificate of the environment's own, whose private key goes t
 OpenBao alone, before Entra receives the certificate, and never to a file, an argument or the output.
 
 It does the same for LINAGORA's onboarding app (ADR 0013), a second multi-tenant app apart from the
-first, which the platform signs a tenant admin in with to set their tenant up: it holds the ten
+first, which the platform signs a tenant admin in with to set their tenant up: it holds the seven
 delegated permissions of that setup and no other, no application permission and no offline_access, it
 takes the environment's session callback, /connect/signin/callback, as its redirect URI, and a
 certificate of the environment's own, whose private key goes to the same secret under
@@ -104,8 +104,7 @@ $BridgeScopes = @('User.Read', 'offline_access', 'Chat.Read', 'ChatMessage.Send'
 # gives User.ReadWrite.All for the deletion of a guest account (docs/decisions.md).
 $OnboardingScopes = @(
 	'User.Read', 'User.ReadBasic.All', 'User.Invite.All', 'User.ReadWrite.All', 'Application.Read.All',
-	'Application.ReadWrite.All', 'AppRoleAssignment.ReadWrite.All', 'Team.Create', 'TeamMember.Read.All',
-	'TeamMember.ReadWriteNonOwnerRole.All'
+	'Application.ReadWrite.All', 'AppRoleAssignment.ReadWrite.All'
 )
 $MultiTenant = 'AzureADMultipleOrgs'
 # A certificate within this many days of its end gets a successor, which the environment's next

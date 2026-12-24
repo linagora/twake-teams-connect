@@ -436,7 +436,6 @@
 			"requireAssignment": "Exiger l’attribution : dans le centre d’administration Microsoft Entra, sous Applications d’entreprise (Enterprise applications), ouvrir Twake Teams Connect, puis Propriétés (Properties), mettre l’option « Assignment required? » (« Affectation requise ? ») sur Oui et enregistrer. Les utilisateurs et les autres applications doivent alors être attribués à l’application avant de pouvoir s’en servir.",
 			"assign": "Attribuer les comptes concernés, et eux seuls : sous Utilisateurs et groupes (Users and groups), Ajouter un utilisateur/groupe (Add user/group), choisir chaque compte, puis Attribuer (Assign).",
 			"invite": "Inviter les comptes invités : sous Utilisateurs (Users), Nouvel utilisateur (New user), Inviter un utilisateur externe (Invite external user), avec l’adresse e-mail que l’organisation donne pour chaque personne. Chaque personne reçoit une invitation par e-mail, qu’elle accepte.",
-			"team": "Ajouter les comptes invités à une équipe dans Microsoft Teams : un invité doit appartenir à au moins une équipe avant que Teams fonctionne pour lui, ce qui peut prendre jusqu’à 12 heures.",
 			"assignGuests": "Attribuer les comptes invités à l’application : sous Utilisateurs et groupes (Users and groups), Ajouter un utilisateur/groupe (Add user/group), choisir chaque compte invité, puis Attribuer (Assign).",
 			"script": "Pour un tenant partenaire, un script fait tout cela en une commande, comptes invités compris : setup-partner-tenant.ps1, que LINAGORA fournit. Son paramètre -AppId est %{appId}."
 		},
