@@ -279,13 +279,15 @@ export const FRENCH: Catalogue = {
 				several:
 					'Pour lier vos comptes Teams, ouvrez l’adresse de chaque tenant et connectez-vous :'
 			},
+			microsoftAsks:
+				'Microsoft vous demande de vous connecter avec le compte Microsoft de votre organisation si vous en avez un, et sinon vous envoie un code à votre adresse e-mail, qui doit pouvoir recevoir du courrier. Si Microsoft affiche ensuite une page où une organisation partenaire demande à lire votre nom et votre adresse e-mail, acceptez-la.',
 			firstSignInUrls: {
 				introduction:
 					'Bonjour, je suis le bot de la passerelle Teams, qui relie Twake Chat à vos comptes Teams. Vous êtes sur la liste d’autorisation de la passerelle : vous pouvez lier vos comptes. Une fois un compte lié, la passerelle agit dans Teams en votre nom : elle lit vos discussions Teams pour les afficher ici, y envoie vos messages et en ouvre de nouvelles quand vous le demandez. Vous pouvez mettre fin à une liaison à tout moment en m’envoyant unlink.',
 				validity: {
-					one: 'Cette adresse reste valable tant que le compte n’est pas lié. Envoyez help pour voir les commandes.',
+					one: 'Cette adresse de connexion reste valable tant que le compte n’est pas lié. Envoyez help pour voir les commandes.',
 					several:
-						'Ces adresses restent valables tant que le compte du tenant n’est pas lié. Envoyez help pour voir les commandes.'
+						'Ces adresses de connexion restent valables tant que le compte du tenant n’est pas lié. Envoyez help pour voir les commandes.'
 				}
 			},
 			addedSignInUrls: {

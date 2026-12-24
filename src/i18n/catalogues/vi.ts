@@ -278,6 +278,8 @@ export const VIETNAMESE: Catalogue = {
 				several:
 					'Để liên kết các tài khoản Teams của bạn, vui lòng mở địa chỉ đăng nhập của từng tenant và đăng nhập:'
 			},
+			microsoftAsks:
+				'Microsoft sẽ yêu cầu bạn đăng nhập bằng tài khoản Microsoft của tổ chức của bạn nếu bạn có, nếu không sẽ gửi một mã đến địa chỉ email của bạn, và địa chỉ này phải nhận được email. Nếu sau đó Microsoft hiển thị một trang trong đó tổ chức đối tác yêu cầu được đọc tên và địa chỉ email của bạn, vui lòng chấp nhận trang đó.',
 			firstSignInUrls: {
 				introduction:
 					'Xin chào, tôi là bot của cầu nối Teams, kết nối Twake Chat với các tài khoản Teams của bạn. Bạn có tên trong danh sách cho phép của cầu nối: bạn có thể liên kết các tài khoản của mình. Khi một tài khoản đã được liên kết, cầu nối hành động trong Teams thay mặt bạn: đọc các cuộc trò chuyện Teams của bạn để hiển thị tại đây, gửi tin nhắn của bạn vào đó và mở cuộc trò chuyện mới khi bạn yêu cầu. Bạn có thể chấm dứt một liên kết bất cứ lúc nào bằng cách gửi cho tôi “unlink”.',

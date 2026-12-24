@@ -184,20 +184,20 @@ export function renderNotice(notice: Notice | ContentNotice, language: Language)
 		case 'notOnAllowlist':
 			return linking.notOnAllowlist;
 		case 'signInUrls':
-			return [linking.signInOffer.several, ...renderSignInLines(linking, notice.urls)].join('\n');
+			return [linking.signInOffer.several, ...renderSignInUrls(linking, notice.urls)].join('\n');
 		case 'firstSignInUrls': {
 			const several = notice.urls.length > 1;
 			return [
 				linking.firstSignInUrls.introduction,
 				several ? linking.signInOffer.several : linking.signInOffer.one,
-				...renderSignInLines(linking, notice.urls),
+				...renderSignInUrls(linking, notice.urls),
 				several ? linking.firstSignInUrls.validity.several : linking.firstSignInUrls.validity.one
 			].join('\n');
 		}
 		case 'addedSignInUrls':
 			return [
 				notice.urls.length > 1 ? linking.addedSignInUrls.several : linking.addedSignInUrls.one,
-				...renderSignInLines(linking, notice.urls)
+				...renderSignInUrls(linking, notice.urls)
 			].join('\n');
 		case 'allLinked':
 			return linking.allLinked;
@@ -233,7 +233,7 @@ export function renderNotice(notice: Notice | ContentNotice, language: Language)
 		case 'linkBroken':
 			return [
 				linking.linkBroken[notice.reason](notice.tenant),
-				linking.signInLine(notice.tenant, notice.url)
+				...renderSignInUrls(linking, [{ tenant: notice.tenant, url: notice.url }])
 			].join('\n');
 		case 'chatUsage':
 			return chats.usage;
@@ -310,9 +310,10 @@ export function renderNotice(notice: Notice | ContentNotice, language: Language)
 	}
 }
 
-// A tenant's sign-in URL on a line of its own, for each tenant a notice names.
-function renderSignInLines(texts: LinkingTexts, urls: SignInUrls): string[] {
-	return urls.map(({ tenant, url }) => texts.signInLine(tenant, url));
+// A tenant's sign-in URL on a line of its own, for each tenant a notice names, then the line that
+// tells what Microsoft asks at them.
+function renderSignInUrls(texts: LinkingTexts, urls: SignInUrls): string[] {
+	return [...urls.map(({ tenant, url }) => texts.signInLine(tenant, url)), texts.microsoftAsks];
 }
 
 // The links the allowlist no longer allows, by their tenants, in the order of their names in the

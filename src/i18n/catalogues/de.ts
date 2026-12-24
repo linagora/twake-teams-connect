@@ -280,6 +280,8 @@ export const GERMAN: Catalogue = {
 				several:
 					'Um Ihre Teams-Konten zu verknüpfen, öffnen Sie die Anmelde-URL jedes Mandanten und melden Sie sich an:'
 			},
+			microsoftAsks:
+				'Microsoft bittet Sie, sich mit dem Microsoft-Konto Ihrer Organisation anzumelden, falls Sie eines haben, und sendet Ihnen andernfalls einen Code per E-Mail: Ihre E-Mail-Adresse muss E-Mails empfangen können. Wenn Microsoft danach eine Seite anzeigt, auf der eine Partnerorganisation darum bittet, Ihren Namen und Ihre E-Mail-Adresse lesen zu dürfen, akzeptieren Sie sie.',
 			firstSignInUrls: {
 				introduction:
 					'Hallo, ich bin der Bridge-Bot der Teams-Bridge, die Twake Chat mit Ihren Teams-Konten verbindet. Sie stehen auf der Zulassungsliste der Bridge: Sie können Ihre Konten verknüpfen. Sobald ein Konto verknüpft ist, handelt die Bridge in Teams in Ihrem Namen: Die Bridge liest Ihre Teams-Chats, um sie hier anzuzeigen, sendet Ihre Nachrichten dorthin und öffnet auf Ihre Anfrage neue Chats. Sie können eine Verknüpfung jederzeit beenden, indem Sie mir „unlink“ senden.',

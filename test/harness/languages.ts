@@ -66,6 +66,20 @@ export const HELP_CHAT_LINES: Readonly<Record<Language, string>> = {
 	vi: '• chat <email> [<email> ...]: mở một cuộc trò chuyện Microsoft Teams với những người này'
 };
 
+// The line that follows the sign-in URLs in each message of the bridge bot that gives some, in each
+// language: what Microsoft asks at a sign-in URL, the account of the person's organization if they
+// have one, otherwise a code sent to their address, which must receive mail, then the page where a
+// partner organization asks to read their name and email address.
+export const MICROSOFT_ASKS: Readonly<Record<Language, string>> = {
+	de: 'Microsoft bittet Sie, sich mit dem Microsoft-Konto Ihrer Organisation anzumelden, falls Sie eines haben, und sendet Ihnen andernfalls einen Code per E-Mail: Ihre E-Mail-Adresse muss E-Mails empfangen können. Wenn Microsoft danach eine Seite anzeigt, auf der eine Partnerorganisation darum bittet, Ihren Namen und Ihre E-Mail-Adresse lesen zu dürfen, akzeptieren Sie sie.',
+	en: 'Microsoft asks you to sign in with your organization’s Microsoft account if you have one, and otherwise sends a code to your email address, which must be able to receive mail. If Microsoft then shows a page where a partner organization asks to read your name and email address, accept it.',
+	es: 'Microsoft le pide que inicie sesión con la cuenta de Microsoft de su organización, si tiene una, y, si no, le envía un código a su dirección de correo electrónico, que debe poder recibir correo. Si Microsoft muestra después una página en la que una organización asociada pide leer su nombre y su dirección de correo electrónico, acéptela.',
+	fr: 'Microsoft vous demande de vous connecter avec le compte Microsoft de votre organisation si vous en avez un, et sinon vous envoie un code à votre adresse e-mail, qui doit pouvoir recevoir du courrier. Si Microsoft affiche ensuite une page où une organisation partenaire demande à lire votre nom et votre adresse e-mail, acceptez-la.',
+	it: 'Microsoft Le chiede di accedere con l’account Microsoft della Sua organizzazione, se ne ha uno, altrimenti Le invia un codice al Suo indirizzo e-mail, che deve poter ricevere e-mail. Se poi Microsoft mostra una pagina in cui un’organizzazione partner chiede di leggere il Suo nome e il Suo indirizzo e-mail, la accetti.',
+	ru: 'Microsoft попросит вас войти с учетной записью Microsoft вашей организации, если она у вас есть, а если нет, отправит код на ваш адрес электронной почты: на него должны приходить письма. Если затем Microsoft покажет страницу, на которой организация-партнер запрашивает разрешение на чтение вашего имени и адреса электронной почты, примите ее.',
+	vi: 'Microsoft sẽ yêu cầu bạn đăng nhập bằng tài khoản Microsoft của tổ chức của bạn nếu bạn có, nếu không sẽ gửi một mã đến địa chỉ email của bạn, và địa chỉ này phải nhận được email. Nếu sau đó Microsoft hiển thị một trang trong đó tổ chức đối tác yêu cầu được đọc tên và địa chỉ email của bạn, vui lòng chấp nhận trang đó.'
+};
+
 // How the bridge bot's confirmation of a link starts, in each language, for the helpers that wait
 // for it (#352).
 export const LINK_CONFIRMATION_STARTS: Readonly<Record<Language, RegExp>> = {

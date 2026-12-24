@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { CATALOGUES } from '../src/i18n/catalogue.js';
 import { FORMATS } from '../src/i18n/formats.js';
 import { COMMAND_NAMES, renderNotice, type ContentNotice, type Notice } from '../src/notices.js';
-import { LANGUAGES, type Language } from './harness/languages.js';
+import { LANGUAGES, MICROSOFT_ASKS, type Language } from './harness/languages.js';
 
 // A test at the module, which the decision of 2026-12-22, "The tests of the texts and the formats of
 // the seven languages stand at the module", allows for what no scenario of a black box reaches: a
@@ -77,8 +77,10 @@ const CONTOSO = 'Contoso';
 const FABRIKAM = 'Fabrikam';
 const NORTHWIND = 'Northwind Traders';
 const ADATUM = 'Adatum';
-const FIRST_URL = 'https://bridge.example/signin/aaaa1111';
-const SECOND_URL = 'https://bridge.example/signin/bbbb2222';
+// A sign-in URL has this path, which no other address of a notice has.
+const SIGN_IN_PATH = '/signin/';
+const FIRST_URL = `https://bridge.example${SIGN_IN_PATH}aaaa1111`;
+const SECOND_URL = `https://bridge.example${SIGN_IN_PATH}bbbb2222`;
 const ROOM_URL = 'https://chat.example/#/room/!abcdef:example.org';
 const EMAIL = 'ada@example.org';
 // The addresses of a group chat's request, as its notices write them.
@@ -288,6 +290,24 @@ describe('every notice of the bridge bot, written in each of the seven languages
 			}
 		}
 	);
+
+	it('tells what Microsoft asks at a sign-in URL on a line of its own, right after the lines of URLs, in each message that gives one', () => {
+		const givingUrls = SAMPLED_NOTICES.filter(({ notice }) =>
+			renderNotice(notice, 'en').includes(SIGN_IN_PATH)
+		);
+
+		expect(new Set(givingUrls.map(({ notice }) => notice.kind))).toEqual(
+			new Set<Kind>(['signInUrls', 'firstSignInUrls', 'addedSignInUrls', 'linkBroken'])
+		);
+		for (const language of LANGUAGES) {
+			for (const { notice } of givingUrls) {
+				const lines = renderNotice(notice, language).split('\n');
+				const lastUrl = lines.findLastIndex((line) => line.includes(SIGN_IN_PATH));
+
+				expect(lines[lastUrl + 1], `${notice.kind} in ${language}`).toBe(MICROSOFT_ASKS[language]);
+			}
+		}
+	});
 
 	it('writes each notice differently in each language, so that no catalogue is a copy of another', () => {
 		for (const { notice } of SAMPLED_NOTICES) {
