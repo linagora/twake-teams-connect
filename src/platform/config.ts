@@ -199,7 +199,9 @@ const platformSchema = z
 		// Where an organization's homeserver is in the cluster and where its Twake Chat is, which the
 		// platform proposes when a platform admin creates the organization's bridge. They differ from
 		// one environment to the next, and a value that a pattern misses is the platform admin's to
-		// correct. Left unset, the platform proposes nothing for it.
+		// correct. Left unset, the platform proposes nothing for it. A bridge created with the address
+		// the homeserver pattern gives follows it: it reaches its homeserver at the address the pattern
+		// gives as the platform starts (bridges/homeserver-url.ts).
 		ORGANIZATIONS_HOMESERVER_URL_PATTERN: setting(organizationUrlPattern.optional()),
 		ORGANIZATIONS_TWAKE_CHAT_URL_PATTERN: setting(organizationUrlPattern.optional()),
 		// Twake Workplace's directory API, ldap-rest, which tells the platform who administers each

@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { and, asc, eq, inArray, isNotNull, ne, notInArray, or } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNotNull, isNull, ne, notInArray, or } from 'drizzle-orm';
 
 import type { Language } from '../../i18n/languages.js';
 import type { Sealed } from '../../infra/crypto.js';
@@ -63,6 +63,9 @@ export interface BridgeRequest {
 	readonly organizationId: string;
 	readonly serverName: string;
 	readonly homeserverUrl: string;
+	// Whether that address is the pattern's, which the platform works out as it saves the request:
+	// the platform admin never says it. Null while no pattern is set.
+	readonly homeserverUrlFollowsPattern: boolean | null;
 	readonly twakeChatUrl: string;
 	readonly language?: Language;
 	readonly tenants: unknown;
@@ -151,6 +154,45 @@ export async function listBridgesIn(
 	state: BridgeState
 ): Promise<BridgeRow[]> {
 	return database.db.select().from(bridges).where(eq(bridges.state, state));
+}
+
+// The bridges whose homeserver address is the environment's pattern's, or may be: those that follow
+// it, and those made before the platform kept whether they do. A deleted bridge, with no process to
+// start, is none of them.
+export async function listBridgesToFollowPattern(database: DatabaseHandle): Promise<BridgeRow[]> {
+	return database.db
+		.select()
+		.from(bridges)
+		.where(
+			and(
+				or(
+					eq(bridges.homeserverUrlFollowsPattern, true),
+					isNull(bridges.homeserverUrlFollowsPattern)
+				),
+				ne(bridges.state, 'deleted')
+			)
+		);
+}
+
+// Saves that a bridge made before the platform kept whether it follows the pattern does.
+export async function saveFollowsPattern(database: DatabaseHandle, id: string): Promise<void> {
+	await database.db
+		.update(bridges)
+		.set({ homeserverUrlFollowsPattern: true, updatedAt: new Date() })
+		.where(and(eq(bridges.id, id), isNull(bridges.homeserverUrlFollowsPattern)));
+}
+
+// Saves the address that the pattern now gives a bridge, which its next start reaches its
+// homeserver at.
+export async function saveHomeserverUrl(
+	database: DatabaseHandle,
+	id: string,
+	homeserverUrl: string
+): Promise<void> {
+	await database.db
+		.update(bridges)
+		.set({ homeserverUrl, updatedAt: new Date() })
+		.where(and(eq(bridges.id, id), ne(bridges.state, 'deleted')));
 }
 
 // A step that failed, and why, in the platform's own words.

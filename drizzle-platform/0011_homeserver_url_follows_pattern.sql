@@ -1,0 +1,1 @@
+ALTER TABLE "platform"."bridges" ADD COLUMN "homeserver_url_follows_pattern" boolean;

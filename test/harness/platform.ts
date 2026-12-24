@@ -92,8 +92,10 @@ export interface RunningPlatform {
 	findLogLines(message: string): readonly LogLine[];
 	// The lines of the platform's standard error, its bridges' included.
 	findErrorOutput(): readonly string[];
-	// Stops the platform, then starts it again with the same settings and database.
-	restart(): Promise<void>;
+	// Stops the platform, then starts it again with the same settings and database, the settings
+	// given replacing those of its first start, as when the deployment team changes the release's
+	// values. An empty value leaves its setting unset.
+	restart(settings?: ServiceEnv): Promise<void>;
 	// Stops the platform, and gives each exit that was not 0, with its last lines.
 	stop(): Promise<readonly string[]>;
 }
@@ -232,8 +234,10 @@ export async function startPlatform(
 		...options.settings
 	};
 	const processes: ServiceProcess[] = [];
+	// The settings the restarts changed: each start uses them in place of the first start's.
+	const changedSettings: Record<string, string> = {};
 	const spawn = (): ServiceProcess => {
-		const platform = launcher.start(env);
+		const platform = launcher.start({ ...env, ...changedSettings });
 		processes.push(platform);
 		return platform;
 	};
@@ -326,10 +330,11 @@ export async function startPlatform(
 				.flatMap((platform) => parseLogLines(platform))
 				.filter((line) => line['msg'] === message),
 		findErrorOutput: () => processes.flatMap((platform) => platform.stderr),
-		restart: async () => {
+		restart: async (settings = {}) => {
 			const failures = await stopLast();
 			if (failures.length > 0)
 				throw new Error(`The platform stopped badly: ${failures.join('\n')}`);
+			Object.assign(changedSettings, settings);
 			await start();
 		},
 		stop: stopLast

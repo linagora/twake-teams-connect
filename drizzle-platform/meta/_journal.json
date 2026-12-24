@@ -78,6 +78,13 @@
       "when": 1797909061933,
       "tag": "0010_bridge_language",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1798124453176,
+      "tag": "0011_homeserver_url_follows_pattern",
+      "breakpoints": true
     }
   ]
 }

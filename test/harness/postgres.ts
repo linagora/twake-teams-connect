@@ -402,6 +402,20 @@ export async function setBridgeState(
 	});
 }
 
+// Leaves the bridges of these organizations as a build that kept no record of where their homeserver
+// address came from left them, which no interface of the platform can make now.
+export async function forgetWhereHomeserverUrlsCameFrom(
+	platformUrl: string,
+	organizationIds: readonly string[]
+): Promise<void> {
+	await withConnection(platformUrl, async (sql) => {
+		await sql`
+			update platform.bridges set homeserver_url_follows_pattern = null
+			where organization_id in ${sql(organizationIds)}
+		`;
+	});
+}
+
 // Records that the last attempt through a connection URL failed, as the pages of a connection do
 // when a tenant admin refuses the consent, at the time the test says, which a page gives its own.
 export async function failConnection(
