@@ -25,6 +25,43 @@ export interface FakeGraph {
 	readonly redemptionUrls: readonly string[];
 	// The chat ids the fake gave, which look like email addresses and which no output may hold.
 	readonly chatIds: readonly string[];
+	// A chat that a member started in Teams, which the run did not create.
+	seedChat(
+		tenantId: string,
+		chat: {
+			readonly chatType: string;
+			readonly memberIds: readonly string[];
+			readonly lastUpdatedDateTime: string;
+		}
+	): string;
+	// A member writes in a chat, in Teams.
+	writeInChat(chatId: string, fromUserId: string, content: string): void;
+	// The message ids the fake gave, which no output holds.
+	readonly messageIds: readonly string[];
+	// The delegated permission grants made through Graph and not deleted.
+	readonly grants: readonly Grant[];
+}
+
+export interface Grant {
+	readonly id: string;
+	readonly clientId: string;
+	readonly consentType: string;
+	readonly resourceId: string;
+	readonly scope: string;
+}
+
+interface ChatMessage {
+	readonly id: string;
+	readonly fromUserId: string;
+	readonly content: string;
+}
+
+interface Chat {
+	readonly id: string;
+	readonly chatType: string;
+	readonly memberIds: readonly string[];
+	readonly lastUpdatedDateTime: string;
+	readonly messages: ChatMessage[];
 }
 
 interface ServicePrincipal {
@@ -56,6 +93,7 @@ interface Tenant {
 	readonly servicePrincipals: ServicePrincipal[];
 	readonly accounts: Account[];
 	readonly teams: Team[];
+	readonly chats: Chat[];
 }
 
 const REFUSED_FOR = 'alice.fixture@fixture.invalid';
@@ -68,7 +106,18 @@ const bodies = {
 		invitedUserEmailAddress: z.string(),
 		invitedUserDisplayName: z.string().optional()
 	}),
-	member: z.object({ roles: z.array(z.string()), 'user@odata.bind': z.string() })
+	member: z.object({ roles: z.array(z.string()), 'user@odata.bind': z.string() }),
+	chat: z.object({
+		chatType: z.string(),
+		members: z.array(z.object({ roles: z.array(z.string()), 'user@odata.bind': z.string() }))
+	}),
+	message: z.object({ body: z.object({ contentType: z.string(), content: z.string() }) }),
+	grant: z.strictObject({
+		clientId: z.string(),
+		consentType: z.string(),
+		resourceId: z.string(),
+		scope: z.string()
+	})
 };
 const BAD_REQUEST: FakeResponse = { status: 400, body: { error: { code: 'BadRequest' } } };
 
@@ -76,11 +125,13 @@ export function makeFakeGraph(): FakeGraph {
 	const tenants = new Map<string, Tenant>();
 	const redemptionUrls: string[] = [];
 	const chatIds: string[] = [];
+	const messageIds: string[] = [];
+	const grants: Grant[] = [];
 	const assignments = { refusals: 0 };
 	const tenantOf = (tenantId: string): Tenant => {
 		const found = tenants.get(tenantId);
 		if (found !== undefined) return found;
-		const created: Tenant = { servicePrincipals: [], accounts: [], teams: [] };
+		const created: Tenant = { servicePrincipals: [], accounts: [], teams: [], chats: [] };
 		tenants.set(tenantId, created);
 		return created;
 	};
@@ -105,7 +156,8 @@ export function makeFakeGraph(): FakeGraph {
 			answerServicePrincipals(call, tenant, needs, assignments) ??
 			answerAccounts(call, tenant, needs, redemptionUrls) ??
 			answerTeams(call, tenant, needs) ??
-			answerChats(call, needs, chatIds) ??
+			answerChats(call, tenant, needs, { chatIds, messageIds }) ??
+			answerGrants(call, needs, grants) ??
 			answerDeletions(call, tenant, needs)
 		);
 	};
@@ -114,6 +166,23 @@ export function makeFakeGraph(): FakeGraph {
 		handler,
 		redemptionUrls,
 		chatIds,
+		messageIds,
+		grants,
+		seedChat: (tenantId, chat) => {
+			const id = makeChatId(chat.chatType);
+			chatIds.push(id);
+			tenantOf(tenantId).chats.push({ id, ...chat, messages: [] });
+			return id;
+		},
+		writeInChat: (chatId, fromUserId, content) => {
+			const chat = [...tenants.values()]
+				.flatMap((tenant) => tenant.chats)
+				.find(({ id }) => id === chatId);
+			if (chat === undefined) throw new Error('The fake holds no such chat');
+			const id = randomBytes(8).toString('hex');
+			messageIds.push(id);
+			chat.messages.push({ id, fromUserId, content });
+		},
 		refuseNextAssignments: (count) => {
 			assignments.refusals = count;
 		},
@@ -322,17 +391,117 @@ function answerTeams(call: GraphCall, tenant: Tenant, needs: Needs): FakeRespons
 	return null;
 }
 
-function answerChats(call: GraphCall, needs: Needs, chatIds: string[]): FakeResponse | null {
-	if (call.path !== '/chats' || call.method !== 'POST') return null;
-	const refused = needs('Chat.Create');
+// A chat's id as Teams gives one, which looks like an address.
+function makeChatId(chatType: string): string {
+	const suffix = chatType === 'oneOnOne' ? 'unq.gbl.spaces' : 'thread.v2';
+	return `19:${randomBytes(8).toString('hex')}@${suffix}`;
+}
+
+const NOT_FOUND: FakeResponse = { status: 404, body: { error: { code: 'NotFound' } } };
+
+// The chats of the signed-in account: those it creates, lists, reads and writes in, as a member.
+function answerChats(
+	call: GraphCall,
+	tenant: Tenant,
+	needs: Needs,
+	given: { readonly chatIds: string[]; readonly messageIds: string[] }
+): FakeResponse | null {
+	const { method, path, bearer } = call;
+	if (bearer === null) return null;
+	const me = bearer.person.userId;
+	if (path === '/chats' && method === 'POST') {
+		const refused = needs('Chat.Create');
+		if (refused !== null) return refused;
+		const body = bodies.chat.safeParse(call.body);
+		if (!body.success) return BAD_REQUEST;
+		const memberIds = body.data.members.flatMap(
+			(member) => /users\('([^']+)'\)/.exec(member['user@odata.bind'])?.[1] ?? []
+		);
+		if (!memberIds.includes(me)) return { status: 403, body: { error: { code: 'Forbidden' } } };
+		const id = makeChatId(body.data.chatType);
+		given.chatIds.push(id);
+		tenant.chats.push({
+			id,
+			chatType: body.data.chatType,
+			memberIds,
+			lastUpdatedDateTime: new Date().toISOString(),
+			messages: []
+		});
+		return {
+			status: 201,
+			headers: { location: `/chats('${id}')` },
+			body: { id, chatType: body.data.chatType }
+		};
+	}
+	if (path === '/me/chats' && method === 'GET') {
+		const refused = needs('Chat.Read', 'Chat.ReadWrite');
+		if (refused !== null) return refused;
+		const mine = tenant.chats.filter(({ memberIds }) => memberIds.includes(me));
+		return {
+			status: 200,
+			body: {
+				value: mine.map(({ id, chatType, lastUpdatedDateTime }) => ({
+					id,
+					chatType,
+					lastUpdatedDateTime
+				}))
+			}
+		};
+	}
+	const messages = /^\/chats\/([^/]+)\/messages$/.exec(path);
+	if (messages === null) return null;
+	const chat = tenant.chats.find(({ id }) => id === messages[1]);
+	if (chat === undefined || !chat.memberIds.includes(me)) return NOT_FOUND;
+	if (method === 'GET') {
+		const refused = needs('Chat.Read', 'Chat.ReadWrite');
+		if (refused !== null) return refused;
+		// Newest first, as Graph lists a chat's messages.
+		return {
+			status: 200,
+			body: {
+				value: [...chat.messages].reverse().map(({ id, fromUserId, content }) => ({
+					id,
+					messageType: 'message',
+					from: { user: { id: fromUserId } },
+					body: { contentType: 'text', content }
+				}))
+			}
+		};
+	}
+	if (method === 'POST') {
+		const refused = needs('ChatMessage.Send', 'Chat.ReadWrite');
+		if (refused !== null) return refused;
+		const body = bodies.message.safeParse(call.body);
+		if (!body.success) return BAD_REQUEST;
+		const id = randomBytes(8).toString('hex');
+		given.messageIds.push(id);
+		chat.messages.push({ id, fromUserId: me, content: body.data.body.content });
+		return { status: 201, body: { id } };
+	}
+	return null;
+}
+
+// The delegated permission grants that a session with `DelegatedPermissionGrant.ReadWrite.All` makes
+// and deletes.
+function answerGrants(call: GraphCall, needs: Needs, grants: Grant[]): FakeResponse | null {
+	const { method, path } = call;
+	if (path === '/oauth2PermissionGrants' && method === 'POST') {
+		const refused = needs('DelegatedPermissionGrant.ReadWrite.All');
+		if (refused !== null) return refused;
+		const body = bodies.grant.safeParse(call.body);
+		if (!body.success) return BAD_REQUEST;
+		const grant: Grant = { id: randomBytes(24).toString('base64url'), ...body.data };
+		grants.push(grant);
+		return { status: 201, body: grant };
+	}
+	const one = /^\/oauth2PermissionGrants\/([^/]+)$/.exec(path);
+	if (one === null || method !== 'DELETE') return null;
+	const refused = needs('DelegatedPermissionGrant.ReadWrite.All');
 	if (refused !== null) return refused;
-	const id = `19:${randomBytes(8).toString('hex')}@unq.gbl.spaces`;
-	chatIds.push(id);
-	return {
-		status: 201,
-		headers: { location: `/chats('${id}')` },
-		body: { id, chatType: 'oneOnOne' }
-	};
+	const index = grants.findIndex(({ id }) => id === one[1]);
+	if (index === -1) return { status: 404, body: { error: { code: 'Request_ResourceNotFound' } } };
+	grants.splice(index, 1);
+	return { status: 204 };
 }
 
 function answerDeletions(call: GraphCall, tenant: Tenant, needs: Needs): FakeResponse | null {

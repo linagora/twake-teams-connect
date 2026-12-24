@@ -3,9 +3,11 @@ import { z } from 'zod';
 import { accountCommands } from './accounts.js';
 import { authorizeCommands } from './authorize.js';
 import { bookkeepingCommands } from './bookkeeping.js';
+import { chatCommands } from './chats.js';
 import { cleanupCommands } from './cleanup.js';
 import { defineCommand, type Command } from './command.js';
 import { genericCommands } from './generic-call.js';
+import { grantCommands } from './grants.js';
 import { teamCommands } from './teams.js';
 
 // Every command the run takes, in the order the help lists them.
@@ -26,7 +28,9 @@ export function makeCommandTable(): readonly Command[] {
 		help,
 		...authorizeCommands,
 		...accountCommands,
+		...grantCommands,
 		...teamCommands,
+		...chatCommands,
 		...genericCommands,
 		...cleanupCommands,
 		...bookkeepingCommands

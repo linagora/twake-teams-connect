@@ -1216,6 +1216,158 @@ describe('the tenant setup run', () => {
 		expectNoLeak(run, [...graph.chatIds, ...listIssuedSecrets(fake), admin.address]);
 	});
 
+	it("keeps a chat it creates under a label, in memory alone, writes the run's own text there and counts what each side reads", async () => {
+		const { run, fake, graph } = await begin();
+		await signIn(run, fake, { session: 'guest-link', app: 'bridge', scopes: 'bridge' }, guest);
+		await signIn(run, fake, { session: 'member-link', app: 'bridge', scopes: 'bridge' });
+
+		const created = await run.command(
+			command('create-chat', {
+				session: 'guest-link',
+				label: 'one',
+				members: [
+					{ userId: guest.userId, roles: ['guest'] },
+					{ userId: admin.userId, roles: ['owner'] }
+				]
+			})
+		);
+		const sent = await run.command(command('send-message', { session: 'guest-link', chat: 'one' }));
+		// The member writes in Teams, words the run must never keep.
+		const chatId = graph.chatIds[0] ?? '';
+		graph.writeInChat(chatId, admin.userId, 'Hello from Teams, says Alice Fixture');
+		const readByMember = await run.command(
+			command('read-messages', { session: 'member-link', chat: 'one' })
+		);
+		const answered = await run.command(
+			command('send-message', { session: 'member-link', chat: 'one' })
+		);
+		const readByGuest = await run.command(
+			command('read-messages', { session: 'guest-link', chat: 'one' })
+		);
+		const unknown = await run.command(
+			command('send-message', { session: 'guest-link', chat: 'two' })
+		);
+
+		expect(created.results[0]).toMatchObject({
+			step: 'create-chat',
+			status: 201,
+			ids: {},
+			facts: { memberCount: 2, label: 'one' }
+		});
+		expect(sent.results[0]).toMatchObject({
+			step: 'send-message',
+			session: 'guest-link',
+			status: 201,
+			ok: true,
+			ids: {},
+			facts: { chat: 'one', number: 1 }
+		});
+		expect(readByMember.results[0]).toMatchObject({
+			step: 'read-messages',
+			session: 'member-link',
+			status: 200,
+			ids: { senders: [admin.userId, guest.userId].sort() },
+			facts: { chat: 'one', count: 2, runMessages: 1, otherMessages: 1, events: 0 }
+		});
+		expect(answered.results[0]).toMatchObject({ status: 201, facts: { chat: 'one', number: 2 } });
+		expect(readByGuest.results[0]).toMatchObject({
+			facts: { chat: 'one', count: 3, runMessages: 2, otherMessages: 1 }
+		});
+		expect(unknown.results).toEqual([]);
+		expect(unknown.events).toContainEqual(
+			expect.objectContaining({ type: 'error', message: expect.stringMatching(/No chat/) })
+		);
+		expect(
+			fake.requests
+				.filter(({ method, path }) => method === 'POST' && path.endsWith('/messages'))
+				.map(({ path, body }) => ({ path, body }))
+		).toEqual([
+			{
+				// The fake reads a path decoded, as Graph does.
+				path: `/chats/${chatId}/messages`,
+				body: {
+					body: { contentType: 'text', content: 'A message of the tenant setup run, number 1.' }
+				}
+			},
+			{
+				path: `/chats/${chatId}/messages`,
+				body: {
+					body: { contentType: 'text', content: 'A message of the tenant setup run, number 2.' }
+				}
+			}
+		]);
+		expectNoLeak(run, [
+			...graph.chatIds,
+			...graph.messageIds,
+			'Hello from Teams',
+			...listIssuedSecrets(fake),
+			admin.address,
+			guest.address
+		]);
+	});
+
+	it('finds the latest chat of a kind that a member started in Teams, keeps it under a label and writes there', async () => {
+		const { run, fake, graph } = await begin();
+		await signIn(run, fake, { session: 'guest-link', app: 'bridge', scopes: 'bridge' }, guest);
+		const third = crypto.randomUUID();
+		const members = [admin.userId, guest.userId, third];
+		graph.seedChat(admin.tenantId, {
+			chatType: 'group',
+			memberIds: members,
+			lastUpdatedDateTime: '2027-01-05T10:00:00Z'
+		});
+		const latest = graph.seedChat(admin.tenantId, {
+			chatType: 'group',
+			memberIds: members,
+			lastUpdatedDateTime: '2027-01-05T11:00:00Z'
+		});
+		graph.seedChat(admin.tenantId, {
+			chatType: 'oneOnOne',
+			memberIds: [admin.userId, guest.userId],
+			lastUpdatedDateTime: '2027-01-05T12:00:00Z'
+		});
+		graph.writeInChat(latest, admin.userId, 'A group of three, says Alice Fixture');
+
+		const found = await run.command(
+			command('find-chat', { session: 'guest-link', chatType: 'group', label: 'group' })
+		);
+		const read = await run.command(
+			command('read-messages', { session: 'guest-link', chat: 'group' })
+		);
+		const sent = await run.command(
+			command('send-message', { session: 'guest-link', chat: 'group' })
+		);
+		const none = await run.command(
+			command('find-chat', { session: 'guest-link', chatType: 'meeting', label: 'meeting' })
+		);
+
+		expect(found.results[0]).toMatchObject({
+			step: 'find-chat',
+			status: 200,
+			ids: {},
+			facts: { chatType: 'group', label: 'group', found: true, ofThatType: 2 }
+		});
+		expect(read.results[0]).toMatchObject({
+			ids: { senders: [admin.userId] },
+			facts: { chat: 'group', count: 1, runMessages: 0, otherMessages: 1 }
+		});
+		expect(sent.results[0]).toMatchObject({ status: 201, facts: { chat: 'group', number: 1 } });
+		expect(
+			fake.requests
+				.filter(({ method, path }) => method === 'POST' && path.endsWith('/messages'))
+				.map(({ path }) => path)
+		).toEqual([`/chats/${latest}/messages`]);
+		expect(none.results[0]).toMatchObject({
+			facts: { chatType: 'meeting', label: 'meeting', found: false, ofThatType: 0 }
+		});
+		expectNoLeak(run, [
+			...graph.chatIds,
+			...graph.messageIds,
+			'A group of three',
+			...listIssuedSecrets(fake)
+		]);
+	});
+
 	it('keeps the Location of a creation or of an accepted call, in the shape of an id path, and no other', async () => {
 		const { run, fake } = await begin();
 		await signIn(run, fake, { session: 'home-admin', app: 'onboarding', scopes: 'setup' });
@@ -1363,6 +1515,98 @@ describe('the tenant setup run', () => {
 		expect(items(left)).toEqual([
 			{ kind: 'servicePrincipal', id: serviceId, tenantId: admin.tenantId }
 		]);
+	});
+
+	it('grants the LINAGORA app its six permissions for every account of the tenant, and lists the grant for the cleanup', async () => {
+		const { run, fake, graph } = await begin();
+		await signIn(run, fake, {
+			session: 'home-admin',
+			app: 'onboarding',
+			scopes: 'setup',
+			plus: ['DelegatedPermissionGrant.ReadWrite.All']
+		});
+		await signIn(run, fake, { session: 'plain-admin', app: 'onboarding', scopes: 'setup' });
+		const graphServiceId = graph.seedServicePrincipal(admin.tenantId, {
+			appId: '00000003-0000-0000-c000-000000000000',
+			appRoleAssignmentRequired: false
+		});
+
+		// No service principal of the app in the tenant yet: nothing to grant to.
+		const absent = await run.command(command('grant', { session: 'home-admin' }));
+		const bridgeServiceId = graph.seedServicePrincipal(admin.tenantId, {
+			appId: bridgeApp.clientId,
+			appRoleAssignmentRequired: true
+		});
+		const refused = await run.command(command('grant', { session: 'plain-admin' }));
+		const granted = await run.command(command('grant', { session: 'home-admin' }));
+		const grantId = granted.results[2]?.ids['grantId'];
+		const listed = await run.command('created');
+		const removed = await run.command(
+			command('cleanup', { session: 'home-admin', kind: 'grant', id: grantId })
+		);
+		const left = await run.command('created');
+
+		const items = (output: { events: readonly RunEvent[] }): unknown =>
+			output.events.find(({ type }) => type === 'created')?.['items'];
+		const calls = (output: CommandOutput): unknown =>
+			output.results.map(({ step, call, status, ok }) => ({ step, call, status, ok }));
+		expect(calls(absent)).toEqual([{ step: 'grant', call: 'find-app', status: 200, ok: true }]);
+		expect(absent.results[0]?.facts).toMatchObject({ app: 'bridge', found: false });
+		expect(calls(refused)).toEqual([
+			{ step: 'grant', call: 'find-app', status: 200, ok: true },
+			{ step: 'grant', call: 'find-graph', status: 200, ok: true },
+			{ step: 'grant', call: 'grant', status: 403, ok: false }
+		]);
+		expect(refused.results[2]?.created).toBeUndefined();
+		expect(calls(granted)).toEqual([
+			{ step: 'grant', call: 'find-app', status: 200, ok: true },
+			{ step: 'grant', call: 'find-graph', status: 200, ok: true },
+			{ step: 'grant', call: 'grant', status: 201, ok: true }
+		]);
+		expect(granted.results[2]).toMatchObject({
+			ids: {
+				servicePrincipalId: bridgeServiceId,
+				resourceId: graphServiceId,
+				grantId: expect.stringMatching(/^[A-Za-z0-9_-]{16,}$/)
+			},
+			facts: {
+				app: 'bridge',
+				consentType: 'AllPrincipals',
+				scopes: [
+					'User.Read',
+					'offline_access',
+					'Chat.Read',
+					'ChatMessage.Send',
+					'Chat.Create',
+					'ChatMember.ReadWrite'
+				]
+			},
+			created: [{ kind: 'grant', id: grantId }]
+		});
+		const posted = fake.requests.filter(
+			({ method, path }) => method === 'POST' && path === '/oauth2PermissionGrants'
+		);
+		expect(posted.map(({ body }) => body)).toEqual([
+			expect.anything(),
+			{
+				clientId: bridgeServiceId,
+				consentType: 'AllPrincipals',
+				resourceId: graphServiceId,
+				scope:
+					'User.Read offline_access Chat.Read ChatMessage.Send Chat.Create ChatMember.ReadWrite'
+			}
+		]);
+		expect(items(listed)).toEqual([{ kind: 'grant', id: grantId, tenantId: admin.tenantId }]);
+		expect(removed.results[0]).toMatchObject({
+			ok: true,
+			status: 204,
+			deleted: [{ kind: 'grant', id: grantId }]
+		});
+		expect(
+			fake.requests.filter(({ method }) => method === 'DELETE').map(({ path }) => path)
+		).toEqual([`/oauth2PermissionGrants/${grantId}`]);
+		expect(graph.grants).toEqual([]);
+		expect(items(left)).toEqual([]);
 	});
 
 	it('refuses what it cannot do and goes on: no session, bad arguments, an unknown command', async () => {

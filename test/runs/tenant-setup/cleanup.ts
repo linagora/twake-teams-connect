@@ -16,7 +16,7 @@ export const cleanupCommands: readonly Command[] = [
 	defineCommand({
 		name: 'cleanup',
 		help:
-			'Deletes one thing the run created, in the session of a person who may: guest, team, servicePrincipal or assignment. ' +
+			'Deletes one thing the run created, in the session of a person who may: guest, team, servicePrincipal, assignment or grant. ' +
 			'Arguments: session, kind, id, parent (the service principal of an assignment).',
 		args: z
 			.strictObject({
@@ -35,7 +35,8 @@ export const cleanupCommands: readonly Command[] = [
 				guest: `/users/${args.id}`,
 				team: `/groups/${args.id}`,
 				servicePrincipal: `/servicePrincipals/${args.id}`,
-				assignment: `/servicePrincipals/${args.parent}/appRoleAssignedTo/${args.id}`
+				assignment: `/servicePrincipals/${args.parent}/appRoleAssignedTo/${args.id}`,
+				grant: `/oauth2PermissionGrants/${args.id}`
 			}[args.kind];
 			const call = await context.calls.graph(session, { method: 'DELETE', path }, z.unknown());
 			// A thing that is not there any more is as deleted as one the call removed.
