@@ -267,7 +267,7 @@ export const SPANISH: Catalogue = {
 			'• link: envía sus direcciones de inicio de sesión, para cada inquilino sin vinculación activa',
 			'• unlink [<inquilino>]: elimina su vinculación con ese inquilino, o todas sus vinculaciones',
 			'• status: muestra el estado de sus vinculaciones, inquilino por inquilino',
-			'• chat <correo>: abre un chat de Microsoft Teams con esa persona',
+			'• chat <correo> [<correo> ...]: abre un chat de Microsoft Teams con estas personas',
 			'• help: muestra esta ayuda'
 		],
 		unknownCommand: 'Comando desconocido. Envíe «help» para ver los comandos.',
@@ -340,9 +340,16 @@ export const SPANISH: Catalogue = {
 			}
 		},
 		chats: {
-			usage: 'Indique la dirección de correo electrónico de la persona: «chat <correo>».',
-			groupNotYet:
-				'Los chats de grupo aún no están disponibles: indique una sola dirección de correo electrónico.',
+			usage:
+				'Indique la dirección de correo electrónico de una persona o de varias: «chat <correo> [<correo> ...]».',
+			groupOpened: (emails) =>
+				`El chat de grupo de Teams con ${emails} está listo: escríbales en la sala que lleva sus nombres.`,
+			groupUnsupported: (emails) =>
+				`El puente no puede abrir un chat de grupo de Teams con ${emails} desde Twake Chat: Teams no encuentra a una de estas personas, o no se lo permite a su cuenta. Cree el chat desde Teams y aparecerá aquí con su primer mensaje.`,
+			groupUnknown: (emails) =>
+				`Teams no ha confirmado la creación del chat de grupo con ${emails}: compruebe en Teams si existe. El puente no lo crea una segunda vez, para no duplicarlo.`,
+			groupNoLink:
+				'Ninguna de sus vinculaciones llega a todas estas personas: el puente crea un chat de grupo de Teams a través de una sola vinculación, con personas a las que esta llega. No se ha creado ningún chat. Cree el chat desde Teams y aparecerá aquí con su primer mensaje.',
 			opened: (email) =>
 				`El chat de Teams con ${email} está listo: escríbale en la sala que lleva su nombre.`,
 			unsupported: (email) =>

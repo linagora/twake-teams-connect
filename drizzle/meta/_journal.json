@@ -225,6 +225,13 @@
       "when": 1797915208492,
       "tag": "0031_person_languages",
       "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1798107552717,
+      "tag": "0032_chat_request_addresses",
+      "breakpoints": true
     }
   ]
 }

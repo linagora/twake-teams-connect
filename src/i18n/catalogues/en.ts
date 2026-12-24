@@ -259,7 +259,7 @@ export const ENGLISH: Catalogue = {
 			'• link: sends your sign-in URLs, for each tenant without an active link',
 			'• unlink [<tenant>]: removes your link with that tenant, or all your links',
 			'• status: shows the state of your links, tenant by tenant',
-			'• chat <email>: opens a Microsoft Teams chat with that person',
+			'• chat <email> [<email> ...]: opens a Microsoft Teams chat with these people',
 			'• help: shows this help'
 		],
 		unknownCommand: 'Unknown command. Send “help” to see the commands.',
@@ -330,8 +330,15 @@ export const ENGLISH: Catalogue = {
 			}
 		},
 		chats: {
-			usage: 'Give the person’s email address: “chat <email>”.',
-			groupNotYet: 'Group chats are not available yet: give a single email address.',
+			usage: 'Give the email address of one person, or of several: “chat <email> [<email> ...]”.',
+			groupOpened: (emails) =>
+				`The Teams group chat with ${emails} is ready: write to them in the room with their names.`,
+			groupUnsupported: (emails) =>
+				`The bridge cannot open a Teams group chat with ${emails} from Twake Chat: Teams does not find one of these people, or does not allow your account to. Create the chat from Teams, and it will appear here with its first message.`,
+			groupUnknown: (emails) =>
+				`Teams did not confirm the creation of the group chat with ${emails}: check in Teams whether it exists. The bridge does not create it a second time, so as not to duplicate it.`,
+			groupNoLink:
+				'None of your links reaches all these people: the bridge creates a Teams group chat through a single link, with people that link reaches. No chat was created. Create the chat from Teams, and it will appear here with its first message.',
 			opened: (email) =>
 				`The Teams chat with ${email} is ready: write to them in the room with their name.`,
 			unsupported: (email) =>

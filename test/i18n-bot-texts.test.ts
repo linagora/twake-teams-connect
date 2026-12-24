@@ -67,6 +67,11 @@ const named = (language: Language, ...commands: readonly string[]): string[] =>
 	commands.map((command) => quoteCommand(language, command));
 const chatCommand = (language: Language): string =>
 	quoteCommand(language, `chat ${EMAIL_PLACEHOLDERS[language]}`);
+// The chat command as its usage line writes it, with the addresses that may follow the first.
+function chatUsageCommand(language: Language): string {
+	const placeholder = EMAIL_PLACEHOLDERS[language];
+	return quoteCommand(language, `chat ${placeholder} [${placeholder} ...]`);
+}
 
 const CONTOSO = 'Contoso';
 const FABRIKAM = 'Fabrikam';
@@ -76,6 +81,8 @@ const FIRST_URL = 'https://bridge.example/signin/aaaa1111';
 const SECOND_URL = 'https://bridge.example/signin/bbbb2222';
 const ROOM_URL = 'https://chat.example/#/room/!abcdef:example.org';
 const EMAIL = 'ada@example.org';
+// The addresses of a group chat's request, as its notices write them.
+const EMAILS = `${EMAIL}, grace@example.org`;
 const URLS_OF_ONE = [{ tenant: CONTOSO, url: FIRST_URL }];
 const URLS_OF_TWO = [...URLS_OF_ONE, { tenant: FABRIKAM, url: SECOND_URL }];
 const SHOWN_OF_ONE = [CONTOSO, FIRST_URL];
@@ -195,8 +202,14 @@ const SAMPLES: Samples = {
 			() => [FABRIKAM, SECOND_URL]
 		)
 	],
-	chatUsage: [sample({ kind: 'chatUsage' }, (language) => [chatCommand(language)])],
-	groupChatNotYet: [sample({ kind: 'groupChatNotYet' })],
+	chatUsage: [sample({ kind: 'chatUsage' }, (language) => [chatUsageCommand(language)])],
+	groupChatNotYet: [
+		sample({ kind: 'groupChatNotYet' }, (language) => [chatUsageCommand(language)])
+	],
+	groupChatOpened: [sample({ kind: 'groupChatOpened', emails: EMAILS }, () => [EMAILS])],
+	groupChatUnsupported: [sample({ kind: 'groupChatUnsupported', emails: EMAILS }, () => [EMAILS])],
+	groupChatUnknown: [sample({ kind: 'groupChatUnknown', emails: EMAILS }, () => [EMAILS])],
+	groupChatNoLink: [sample({ kind: 'groupChatNoLink' })],
 	chatOpened: [sample({ kind: 'chatOpened', email: EMAIL }, () => [EMAIL])],
 	chatUnsupported: [sample({ kind: 'chatUnsupported', email: EMAIL }, () => [EMAIL])],
 	chatFailed: [sample({ kind: 'chatFailed', email: EMAIL }, () => [EMAIL])],

@@ -90,14 +90,22 @@ const noticeSchema = z.discriminatedUnion('kind', [
 		reason: z.enum(LINK_BREAK_REASONS).default('SIGN_IN_REQUIRED')
 	}),
 	z.object({ kind: z.literal('chatUsage') }),
+	// Kept for a row queued before several addresses made a group chat, which the outbox reads back.
 	z.object({ kind: z.literal('groupChatNotYet') }),
-	// The address the user gave: a display name never waits in the database.
+	// The address the user gave, or the addresses of a group chat joined by commas: a display name
+	// never waits in the database.
 	z.object({ kind: z.literal('chatOpened'), email: z.string() }),
 	z.object({ kind: z.literal('chatUnsupported'), email: z.string() }),
 	z.object({ kind: z.literal('chatFailed'), email: z.string() }),
 	z.object({ kind: z.literal('chatLinkBroken'), email: z.string(), tenant: z.string() }),
 	// The chat's portal room got encrypted, which the bridge relays no more (#12).
 	z.object({ kind: z.literal('chatEncrypted'), email: z.string() }),
+	// A group chat's request, with its addresses joined by commas.
+	z.object({ kind: z.literal('groupChatOpened'), emails: z.string() }),
+	z.object({ kind: z.literal('groupChatUnsupported'), emails: z.string() }),
+	// Teams may have opened the chat: the bridge does not open it again.
+	z.object({ kind: z.literal('groupChatUnknown'), emails: z.string() }),
+	z.object({ kind: z.literal('groupChatNoLink') }),
 	// In reply to a message of a portal room that did not reach Teams, or may have.
 	z.object({ kind: z.literal('sendFailed') }),
 	z.object({ kind: z.literal('sendUnsupported') }),
@@ -222,7 +230,15 @@ export function renderNotice(notice: Notice | ContentNotice, language: Language)
 		case 'chatUsage':
 			return chats.usage;
 		case 'groupChatNotYet':
-			return chats.groupNotYet;
+			return chats.usage;
+		case 'groupChatOpened':
+			return chats.groupOpened(notice.emails);
+		case 'groupChatUnsupported':
+			return chats.groupUnsupported(notice.emails);
+		case 'groupChatUnknown':
+			return chats.groupUnknown(notice.emails);
+		case 'groupChatNoLink':
+			return chats.groupNoLink;
 		case 'chatOpened':
 			return chats.opened(notice.email);
 		case 'chatUnsupported':

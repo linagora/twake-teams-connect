@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { CHAT_USAGE, makeOpenedAnswer, makeUnsupportedAnswer } from './harness/chat-answers.js';
 import { askBot, linkAccount } from './harness/linking.js';
 import { parseLogLines, type LogLine } from './harness/log-guard.js';
 import { fetchMetric } from './harness/metrics.js';
@@ -39,14 +40,6 @@ const RETRIES_METRIC = 'teams_connect_teams_retries_total';
 // When pino stamped the bridge's log line.
 function computeLogTimeMs(line: LogLine | undefined): number {
 	return typeof line?.['time'] === 'string' ? Date.parse(line['time']) : Number.NaN;
-}
-
-function makeOpenedAnswer(email: string): string {
-	return `La discussion Teams avec ${email} est prête : écrivez-lui dans le salon qui porte son nom.`;
-}
-
-function makeUnsupportedAnswer(email: string): string {
-	return `La passerelle ne peut pas ouvrir de discussion Teams avec ${email} depuis Twake Chat : demandez à cette personne de vous écrire depuis Teams, la discussion apparaîtra alors ici.`;
 }
 
 describe('the chat command', () => {
@@ -218,7 +211,7 @@ describe('the chat command', () => {
 		expect(answer).toBe('Vous n’avez aucune liaison.');
 	});
 
-	it('answers chat without one address with how to use it, and several addresses with the wait for group chats', async () => {
+	it('answers chat without an address, or with one that is none among several, with how to use it', async () => {
 		const guest = await linkGuestWithSubscription(stack(), 'kim');
 		const { partner } = stack().teams;
 
@@ -226,15 +219,11 @@ describe('the chat command', () => {
 		for (const command of [
 			'chat',
 			'chat not-an-address',
-			`chat a@${partner.emailDomain} b@${partner.emailDomain}`
+			`chat a@${partner.emailDomain} not-an-address`
 		]) {
 			answers.push(await askBot(stack(), guest.user, guest.roomId, command));
 		}
 
-		expect(answers).toEqual([
-			'Indiquez l’adresse de la personne : chat <email>.',
-			'Indiquez l’adresse de la personne : chat <email>.',
-			'Les discussions de groupe ne sont pas encore disponibles : indiquez une seule adresse.'
-		]);
+		expect(answers).toEqual([CHAT_USAGE, CHAT_USAGE, CHAT_USAGE]);
 	});
 });

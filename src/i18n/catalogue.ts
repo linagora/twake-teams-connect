@@ -189,7 +189,11 @@ export interface LinkingTexts {
 // An address is the one the person gave, since a display name never waits in the database.
 export interface ChatsTexts {
 	readonly usage: string;
-	readonly groupNotYet: string;
+	// The addresses of a group chat's request come joined by commas.
+	readonly groupOpened: (emails: string) => string;
+	readonly groupUnsupported: (emails: string) => string;
+	readonly groupUnknown: (emails: string) => string;
+	readonly groupNoLink: string;
 	readonly opened: (email: string) => string;
 	readonly unsupported: (email: string) => string;
 	readonly failed: (email: string) => string;

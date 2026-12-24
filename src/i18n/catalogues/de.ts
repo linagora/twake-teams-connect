@@ -267,7 +267,7 @@ export const GERMAN: Catalogue = {
 			'• link: sendet Ihnen Ihre Anmelde-URLs für jeden Mandanten ohne aktive Verknüpfung',
 			'• unlink [<Mandant>]: entfernt Ihre Verknüpfung mit diesem Mandanten oder alle Ihre Verknüpfungen',
 			'• status: zeigt den Zustand Ihrer Verknüpfungen, Mandant für Mandant',
-			'• chat <E-Mail>: öffnet einen Microsoft-Teams-Chat mit dieser Person',
+			'• chat <E-Mail> [<E-Mail> ...]: öffnet einen Microsoft-Teams-Chat mit diesen Personen',
 			'• help: zeigt diese Hilfe an'
 		],
 		unknownCommand: 'Unbekannter Befehl. Senden Sie „help“, um die Befehle zu sehen.',
@@ -340,8 +340,16 @@ export const GERMAN: Catalogue = {
 			}
 		},
 		chats: {
-			usage: 'Geben Sie die E-Mail-Adresse der Person an: „chat <E-Mail>“.',
-			groupNotYet: 'Gruppenchats sind noch nicht verfügbar: Geben Sie nur eine E-Mail-Adresse an.',
+			usage:
+				'Geben Sie die E-Mail-Adresse einer Person oder mehrerer Personen an: „chat <E-Mail> [<E-Mail> ...]“.',
+			groupOpened: (emails) =>
+				`Der Teams-Gruppenchat mit ${emails} ist bereit: Schreiben Sie den Personen in dem Raum, der ihre Namen trägt.`,
+			groupUnsupported: (emails) =>
+				`Die Bridge kann von Twake Chat aus keinen Teams-Gruppenchat mit ${emails} öffnen: Teams findet eine dieser Personen nicht oder erlaubt es Ihrem Konto nicht. Erstellen Sie den Chat in Teams; er erscheint dann hier mit seiner ersten Nachricht.`,
+			groupUnknown: (emails) =>
+				`Teams hat die Erstellung des Gruppenchats mit ${emails} nicht bestätigt: Prüfen Sie in Teams, ob er existiert. Die Bridge erstellt ihn nicht ein zweites Mal, um ihn nicht zu verdoppeln.`,
+			groupNoLink:
+				'Keine Ihrer Verknüpfungen erreicht alle diese Personen: Die Bridge erstellt einen Teams-Gruppenchat nur über eine einzige Verknüpfung, mit Personen, die diese erreicht. Es wurde kein Chat erstellt. Erstellen Sie den Chat in Teams; er erscheint dann hier mit seiner ersten Nachricht.',
 			opened: (email) =>
 				`Der Teams-Chat mit ${email} ist bereit: Schreiben Sie der Person in dem Raum, der ihren Namen trägt.`,
 			unsupported: (email) =>

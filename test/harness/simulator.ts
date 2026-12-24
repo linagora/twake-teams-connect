@@ -85,11 +85,14 @@ export type ChatMessage = z.infer<typeof chatMessage>;
 const listedChat = z.object({
 	id: z.string(),
 	chatType: z.enum(['oneOnOne', 'group']),
-	memberIds: z.array(z.string())
+	memberIds: z.array(z.string()),
+	topic: z.string().nullable(),
+	guestIds: z.array(z.string())
 });
 const listedChats = z.object({ chats: z.array(listedChat) });
 
-// A chat the simulator holds, with its members' ids.
+// A chat the simulator holds, with its members' ids, its topic, and the ids of those who hold the
+// role guest in it.
 export type ListedChat = z.infer<typeof listedChat>;
 
 const repeated = z.object({ deliveries: z.array(delivery) });
