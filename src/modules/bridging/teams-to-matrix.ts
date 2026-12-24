@@ -42,6 +42,7 @@ import {
 	type RelayedEvents
 } from './message-map.js';
 import {
+	computeGroupRoomName,
 	ensureGroupPortalRoom,
 	ensurePortalRoom,
 	fetchPortalRoom,
@@ -99,6 +100,9 @@ export const NOTIFICATION_OUTCOMES = [
 	'edited',
 	// Someone added members to a group chat or removed them in Teams, which its portal room followed.
 	'members',
+	// Someone changed a group chat's topic in Teams, or took it away, which its portal room took as
+	// its name (#403).
+	'renamed',
 	'duplicate',
 	'own_send',
 	'system_event',
@@ -265,7 +269,8 @@ export async function bridgeNotifiedMessage(
 	if (mapped === 'matrix_to_teams' && !isChange) return makeHandled('own_send', ids);
 	if (mapped === 'teams_to_matrix' && !isChange) return makeHandled('duplicate', ids);
 	// Nothing of a chat whose portal room the bridge found encrypted crosses (#12): neither a message
-	// nor a change of one it carried, as an edit, a deletion or a reaction, nor a change of members.
+	// nor a change of one it carried, as an edit, a deletion or a reaction, nor a change of members or
+	// of the chat's topic.
 	const portalRoom = await fetchPortalRoom(deps.database, notified.chatId);
 	if (portalRoom?.isEncrypted === true) {
 		return makeHandled('encrypted', { ...ids, roomId: portalRoom.roomId });
@@ -283,8 +288,11 @@ export async function bridgeNotifiedMessage(
 	}
 	const message = read.value;
 	if (message.isSystemEvent) {
-		return message.isMemberChange
-			? handleMemberChange(deps, notified.linkId, accesses, fresh.access, message.chatId, ids)
+		if (message.isMemberChange) {
+			return handleMemberChange(deps, notified.linkId, accesses, fresh.access, message.chatId, ids);
+		}
+		return message.isTopicChange
+			? handleTopicChange(deps, notified.linkId, fresh.access, message.chatId, ids)
 			: makeHandled('system_event', ids);
 	}
 	const relayedEvents =
@@ -654,6 +662,37 @@ async function handleMemberChange(
 	const source = { linkId, tenantId: access.tenantId, accesses, ids };
 	await showGhostPhotos(deps, source, room.roomId, group.unlinked);
 	return makeHandled('members', { ...roomIds, ...followed.value });
+}
+
+// A system event that reports a group chat's topic changed has the chat's portal room take the
+// name its topic gives now, or the name it would get at its creation once the topic is taken away,
+// from the bridge bot (#403). The topic is the one the chat holds when the bridge reads it with the
+// accesses of the link whose subscription notified the event, not the event's: the page says
+// nothing of what the event holds once a topic is taken away, and a change that Teams reports twice,
+// or a late notification of an earlier change, then reads as the chat is. The bot renames the room
+// unless it shows that name already, which counts a duplicate, so that the room is renamed once. A
+// chat with no group's portal room has nothing to rename: a room opened later takes the topic the
+// chat has then. A chat with neither a topic nor a Teams user without a link has nothing to name
+// its room after, and the room keeps its name.
+async function handleTopicChange(
+	deps: TeamsToMatrixDeps,
+	linkId: string,
+	access: LinkAccess,
+	chatId: string,
+	ids: LogIds
+): Promise<Handling> {
+	const room = await fetchPortalRoom(deps.database, chatId);
+	if (room?.chatType !== 'group') return makeHandled('system_event', ids);
+	const listed = await listChatMembers(deps, linkId, access, chatId, ids);
+	if (!listed.ok) return listed.handling;
+	const { topic, members } = listed.chat;
+	const { unlinked } = await splitGroupMembers(deps.database, members);
+	const name = computeGroupRoomName({ topic, unlinked });
+	const roomIds = { ...ids, roomId: room.roomId };
+	if (name === '') return makeHandled('system_event', roomIds);
+	const named = await deps.gateway.ensurePortalRoomName(room.roomId, name);
+	if (!named.ok) return handleHomeserverFailure(named.failure, 'rename', roomIds);
+	return makeHandled(named.value ? 'renamed' : 'duplicate', roomIds);
 }
 
 // A chat is bridged when it has at least one linked internal user and at least one member without
