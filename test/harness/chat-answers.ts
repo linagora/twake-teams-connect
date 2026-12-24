@@ -24,6 +24,14 @@ export function makeGroupUnknownAnswer(emails: readonly string[]): string {
 	return `Teams n’a pas confirmé la création de la discussion de groupe avec ${emails.join(', ')} : vérifiez dans Teams si elle existe. La passerelle ne la crée pas une seconde fois, pour ne pas la doubler.`;
 }
 
+export function makeGroupAllLinkedAnswer(emails: readonly string[]): string {
+	return `Toutes ces personnes sont sur Twake Chat : ${emails.join(', ')}. Elles peuvent s’y écrire mutuellement, la passerelle n’a donc créé aucune discussion Teams de groupe.`;
+}
+
+export function makeGroupOpenedNoRoomAnswer(emails: readonly string[]): string {
+	return `Teams a ouvert la discussion de groupe avec ${emails.join(', ')}, mais aucun salon n’y est relié : ces personnes sont toutes sur Twake Chat, où elles peuvent s’écrire mutuellement.`;
+}
+
 // What the bot's answer for a broken link holds whichever the chat, to wait for it.
 export const LINK_BROKEN_ANSWER = /votre liaison avec .* est rompue/;
 
