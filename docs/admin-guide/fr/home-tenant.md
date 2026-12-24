@@ -49,6 +49,8 @@ Il vous faut :
 
 Si votre tenant utilise déjà l’application pour une autre organisation et exige l’attribution, la seconde connexion doit être celle d’un administrateur général (Global Administrator) ou d’un compte attribué à l’application : Microsoft laisse un administrateur général se connecter à une application quel que soit son réglage d’attribution. Voir [Propriétés d’une application d’entreprise](https://learn.microsoft.com/fr-fr/entra/identity/enterprise-apps/application-properties).
 
+Microsoft peut vous demander, quand vous vous connectez en tant qu’administrateur, d’installer Microsoft Authenticator et de l’enregistrer. C’est l’authentification multifacteur propre à Microsoft, que décident vos paramètres de sécurité par défaut ou vos règles d’accès conditionnel ([Security defaults in Microsoft Entra ID](https://learn.microsoft.com/en-us/entra/fundamentals/security-defaults), en anglais, mise à jour le 16 octobre 2026, lue le 24 décembre 2026) : le 24 décembre 2026, dans un tenant d’essai Microsoft 365 sous les paramètres de sécurité par défaut, elle l’a demandé à deux comptes d’administrateur et à un membre du tenant. Les personnes qui lient leurs comptes rencontrent les mêmes règles.
+
 Si quelque chose se passe mal, la page dit pourquoi, le plus souvent qu’il faut rouvrir l’URL. Si elle dit que l’URL a servi, a expiré ou a été révoquée, demandez-en une nouvelle à l’administrateur de l’organisation. L’administrateur de l’organisation voit dans Twake Pro la raison de votre dernière tentative.
 
 ## 2. Limiter l’application aux comptes concernés
@@ -60,7 +62,7 @@ Le consentement seul laisse tous les comptes de votre tenant utiliser l’applic
 
 Quand l’attribution est exigée, une personne qui n’est pas attribuée ne peut pas se connecter à l’application, et la connexion de Microsoft la refuse.
 
-L’administrateur de l’organisation met ensuite ces personnes sur la liste d’autorisation de la passerelle. Chacune reçoit, dans Twake Chat, un message du bot de la passerelle avec une adresse de connexion, qu’elle ouvre pour se connecter à Microsoft avec son compte de votre tenant, une seule fois.
+L’administrateur de l’organisation met ensuite ces personnes sur la liste d’autorisation de la passerelle. Chacune reçoit, dans Twake Chat, un message du bot de la passerelle avec une adresse de connexion, qu’elle ouvre une seule fois : Microsoft lui demande de se connecter avec son compte de votre tenant.
 
 ## 3. Fichiers et photos, si l’organisation les veut
 
@@ -120,4 +122,4 @@ Pour la mettre à jour, chargez un package dont la version est plus élevée, de
 
 ## À propos de cette page
 
-Les pages Microsoft liées ici ont été lues pour la dernière fois le 22 décembre 2026. Microsoft renomme de temps à autre les menus de ses centres d’administration : là où une étape ne correspond pas à ce que vous voyez, la page liée dit où se trouve le réglage aujourd’hui. Cette page change dans la même modification que le processus qu’elle décrit.
+Les pages Microsoft liées ici ont été lues pour la dernière fois le 22 décembre 2026, sauf celles que le texte cite avec une date postérieure. Microsoft renomme de temps à autre les menus de ses centres d’administration : là où une étape ne correspond pas à ce que vous voyez, la page liée dit où se trouve le réglage aujourd’hui. Cette page change dans la même modification que le processus qu’elle décrit.
