@@ -34,7 +34,7 @@ export interface MicrosoftDeps {
 // service's, the platform's or the tenant setup run's, never with the id of a chat or a message: a
 // Teams chat id looks like an email address.
 export type Operation =
-	keyof TeamsAdapter | TeamsAppOperation | 'readOrganization' | 'tenantSetupRun';
+	keyof TeamsAdapter | TeamsAppOperation | 'readOrganization' | 'tenantSetup' | 'tenantSetupRun';
 
 // What an answer shows beyond its body: its status, the id of the request that Graph gives in its
 // headers, and, for a creation (201) or an accepted operation (202) alone, where the resource or its

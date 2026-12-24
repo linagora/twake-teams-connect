@@ -6,6 +6,7 @@ import { escapeHtml } from '../../infra/html.js';
 import { CLIENT_ASSERTION_TYPE } from '../client-assertion.js';
 import { makeInputHtml, readQuery, sendHtml } from './html.js';
 import type { ClientAuthentication, SimulatedMicrosoft, TokenError } from './microsoft.js';
+import { registerTenantSetupRoutes } from './tenant-setup.js';
 
 // What a platform that connects tenants asks of Microsoft over HTTP, as Microsoft documents it: the
 // tenant admin's consent, the token endpoint, and Graph's organization. The simulator's sign-in
@@ -233,6 +234,8 @@ export function registerTenantConnectionRoutes(
 			consented: microsoft.hasConsented(request.params.tenantId)
 		})
 	);
+
+	registerTenantSetupRoutes(app, microsoft);
 }
 
 // A token request's client, by the secret it sends or by the assertion it signs: "The parameters

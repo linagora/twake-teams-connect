@@ -55,11 +55,11 @@ export interface ConnectionMicrosoft {
 	readOrganization(request: TenantCodeRedemption): Promise<AdapterResult<TenantOrganization>>;
 }
 
-const accessTokenSchema = z
+export const accessTokenSchema = z
 	.object({ access_token: z.string().min(1) })
 	.transform(({ access_token: accessToken }) => ({ accessToken }));
 
-const organizationSchema = z
+export const organizationSchema = z
 	.object({
 		value: z.tuple([
 			z.object({

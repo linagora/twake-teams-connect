@@ -1,0 +1,253 @@
+import { z } from 'zod';
+
+import type { ConfidentialClient } from '../../config.js';
+import type { Logger } from '../../infra/logger.js';
+import { makeUrlUnder } from '../../infra/url.js';
+import {
+	fetchGraph,
+	fetchGraphItems,
+	fetchTokenAnswer,
+	type GraphRequest,
+	type MicrosoftDeps
+} from '../../product/graph/client.js';
+import { toAdapterFailure, toTokenFailure } from '../../product/graph/protocol.js';
+import type { AdapterResult } from '../../product/port.js';
+import { accessTokenSchema, organizationSchema } from './microsoft.js';
+import type { TenantOrganization } from './tenants.js';
+
+// What a tenant setup asks of Microsoft in its tenant admin's session (ADR 0013): the sign-in of the
+// onboarding app, which the tenant admin accepts for their own account alone, and the calls that
+// the setup's steps make with the token it gives. The token stays inside the session, which the
+// platform ends once the steps are done: it is never stored, and never asked to be refreshed.
+
+// Microsoft Graph's own app, whose enterprise application a grant of Graph's permissions names as
+// its resource (Create oAuth2PermissionGrant, updated 2025-07-23, read 2026-12-24).
+const GRAPH_APP_ID = '00000003-0000-0000-c000-000000000000';
+
+// The delegated permissions that every session asks for, and the one that a tenant's first session
+// adds, to grant the LINAGORA app its permissions (docs/decisions.md, 2026-12-24). A connection URL's
+// session is a tenant's first, so it asks for both. The onboarding app's registration declares these
+// and the two that a session asks for apart, `User.Invite.All` and `User.DeleteRestore.All`. No `offline_access`: Microsoft then gives no refresh token, "Only provided
+// if offline_access scope was requested" (Microsoft identity platform and OAuth 2.0 authorization
+// code flow, updated 2026-12-05, read 2026-12-24).
+export const SESSION_SCOPES = [
+	'User.Read',
+	'User.ReadBasic.All',
+	'Application.Read.All',
+	'Application.ReadWrite.All',
+	'AppRoleAssignment.ReadWrite.All'
+] as const;
+export const GRANT_SCOPE = 'DelegatedPermissionGrant.ReadWrite.All';
+
+// An app in the tenant, its enterprise application: Graph's service principal, by its object id and
+// the app's client id.
+export interface EnterpriseApplication {
+	readonly id: string;
+	readonly appId: string;
+}
+
+// A tenant admin's session, once they signed in to the onboarding app. Each call acts as them, with
+// the rights their roles give them in their tenant, and fails as Microsoft refuses it.
+export interface TenantSetupSession {
+	// The tenant's organization, as today's sign-in reads it, with the session's token.
+	readOrganization(): Promise<AdapterResult<TenantOrganization>>;
+	// The enterprise application of an app in the tenant, or null where the tenant holds none.
+	findApplication(appId: string): Promise<AdapterResult<EnterpriseApplication | null>>;
+	addApplication(appId: string): Promise<AdapterResult<EnterpriseApplication>>;
+	// Gives the application these permissions of Microsoft Graph for every account of the tenant: it
+	// makes the grant, or adds to the one it finds the permissions that one lacks, and removes none.
+	grantToAllAccounts(
+		application: EnterpriseApplication,
+		scopes: readonly string[]
+	): Promise<AdapterResult<null>>;
+	removeApplication(application: EnterpriseApplication): Promise<AdapterResult<null>>;
+	// Drops the token: no call goes after it.
+	end(): void;
+}
+
+export interface TenantSetupSignIn {
+	readonly state: string;
+	readonly codeChallenge: string;
+}
+
+export interface TenantSetupCodeRedemption {
+	readonly code: string;
+	readonly codeVerifier: string;
+}
+
+export interface TenantSetupMicrosoft {
+	// The onboarding app's sign-in page, where the tenant is not known yet: its consent page lists the
+	// permissions, and the tenant admin accepts them for their own account alone.
+	makeSignInUrl(request: TenantSetupSignIn): string;
+	openSession(request: TenantSetupCodeRedemption): Promise<AdapterResult<TenantSetupSession>>;
+}
+
+export interface TenantSetupDeps {
+	// The onboarding app's registration, with its certificate.
+	readonly client: ConfidentialClient;
+	readonly authorityUrl: string;
+	readonly graphUrl: string;
+	// The callback of the sign-in, a redirect URI of the onboarding app.
+	readonly redirectUri: string;
+	readonly logger: Logger;
+}
+
+// The sign-in is at `organizations`, which "can be used to control who can sign into the
+// application", work and school accounts, and which a request for a code and its redemption name
+// alike (Microsoft identity platform and OAuth 2.0 authorization code flow, updated 2026-12-05,
+// read 2026-12-24).
+const ANY_ORGANIZATION = 'organizations';
+
+const applicationSchema = z.object({ id: z.string().min(1), appId: z.string().min(1) });
+const applicationsSchema = z.object({ value: z.array(applicationSchema) });
+const grantSchema = z.object({
+	id: z.string().min(1),
+	consentType: z.string(),
+	resourceId: z.string(),
+	scope: z.string().nullish()
+});
+
+export function makeTenantSetupMicrosoft(setup: TenantSetupDeps): TenantSetupMicrosoft {
+	const deps: MicrosoftDeps = {
+		client: setup.client,
+		logger: setup.logger,
+		authorityUrl: setup.authorityUrl,
+		graphUrl: setup.graphUrl
+	};
+	const scopes = [...SESSION_SCOPES, GRANT_SCOPE];
+	return {
+		makeSignInUrl: ({ state, codeChallenge }) => {
+			const url = makeUrlUnder(setup.authorityUrl, `${ANY_ORGANIZATION}/oauth2/v2.0/authorize`);
+			url.search = new URLSearchParams({
+				client_id: setup.client.clientId,
+				response_type: 'code',
+				redirect_uri: setup.redirectUri,
+				response_mode: 'query',
+				scope: scopes.join(' '),
+				state,
+				code_challenge: codeChallenge,
+				code_challenge_method: 'S256'
+			}).toString();
+			return url.toString();
+		},
+		openSession: async ({ code, codeVerifier }) => {
+			const tokens = await fetchTokenAnswer(
+				deps,
+				'tenantSetup',
+				ANY_ORGANIZATION,
+				scopes,
+				{
+					grant_type: 'authorization_code',
+					code,
+					redirect_uri: setup.redirectUri,
+					code_verifier: codeVerifier
+				},
+				accessTokenSchema
+			);
+			if (!tokens.ok) return toTokenFailure(tokens.failure);
+			return { ok: true, value: makeSession(deps, tokens.value.accessToken) };
+		}
+	};
+}
+
+function makeSession(deps: MicrosoftDeps, accessToken: string): TenantSetupSession {
+	// Held in this closure alone, and dropped by `end`.
+	let token: string | null = accessToken;
+	const call = async <S extends z.ZodType>(
+		request: GraphRequest,
+		schema: S
+	): Promise<AdapterResult<z.output<S>>> => {
+		if (token === null) return { ok: false, failure: 'SIGN_IN_REQUIRED' };
+		const answer = await fetchGraph(deps, 'tenantSetup', token, request, schema);
+		return answer.ok ? { ok: true, value: answer.value } : toAdapterFailure(answer.failure);
+	};
+	// Every item of a collection that Graph gives in pages, the grants of an application among them:
+	// the tenant-wide grant may sit past the first page of an application whose accounts consented for
+	// themselves.
+	const callEach = async <S extends z.ZodType>(
+		request: GraphRequest,
+		schema: S
+	): Promise<AdapterResult<readonly z.output<S>[]>> => {
+		if (token === null) return { ok: false, failure: 'SIGN_IN_REQUIRED' };
+		const answer = await fetchGraphItems(deps, 'tenantSetup', token, request, schema);
+		return answer.ok ? { ok: true, value: answer.value } : toAdapterFailure(answer.failure);
+	};
+	const findApplication = async (
+		appId: string
+	): Promise<AdapterResult<EnterpriseApplication | null>> => {
+		const found = await call(
+			{
+				method: 'GET',
+				path: '/servicePrincipals',
+				query: { $filter: `appId eq '${appId}'`, $select: 'id,appId' }
+			},
+			applicationsSchema
+		);
+		return found.ok ? { ok: true, value: found.value.value[0] ?? null } : found;
+	};
+	return {
+		readOrganization: () =>
+			call(
+				{
+					method: 'GET',
+					path: '/organization',
+					query: { $select: 'id,displayName,verifiedDomains' }
+				},
+				organizationSchema
+			),
+		findApplication,
+		addApplication: (appId) =>
+			call({ method: 'POST', path: '/servicePrincipals', body: { appId } }, applicationSchema),
+		grantToAllAccounts: async (application, wanted) => {
+			const graph = await findApplication(GRAPH_APP_ID);
+			if (!graph.ok) return graph;
+			if (graph.value === null) return { ok: false, failure: 'NOT_FOUND' };
+			const grants = await callEach(
+				{ method: 'GET', path: `/servicePrincipals/${application.id}/oauth2PermissionGrants` },
+				grantSchema
+			);
+			if (!grants.ok) return grants;
+			const held = grants.value.find(
+				(grant) => grant.consentType === 'AllPrincipals' && grant.resourceId === graph.value?.id
+			);
+			if (held === undefined) {
+				const made = await call(
+					{
+						method: 'POST',
+						path: '/oauth2PermissionGrants',
+						body: {
+							clientId: application.id,
+							consentType: 'AllPrincipals',
+							resourceId: graph.value.id,
+							scope: wanted.join(' ')
+						}
+					},
+					z.unknown()
+				);
+				return made.ok ? { ok: true, value: null } : made;
+			}
+			const heldScopes = (held.scope ?? '').split(' ').filter((scope) => scope !== '');
+			const missing = wanted.filter((scope) => !heldScopes.includes(scope));
+			if (missing.length === 0) return { ok: true, value: null };
+			const widened = await call(
+				{
+					method: 'PATCH',
+					path: `/oauth2PermissionGrants/${held.id}`,
+					body: { scope: [...heldScopes, ...missing].join(' ') }
+				},
+				z.unknown()
+			);
+			return widened.ok ? { ok: true, value: null } : widened;
+		},
+		removeApplication: async (application) => {
+			const removed = await call(
+				{ method: 'DELETE', path: `/servicePrincipals/${application.id}` },
+				z.unknown()
+			);
+			return removed.ok ? { ok: true, value: null } : removed;
+		},
+		end: () => {
+			token = null;
+		}
+	};
+}
