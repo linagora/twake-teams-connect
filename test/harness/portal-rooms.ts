@@ -253,7 +253,10 @@ export async function waitForTeamsMessages(
 }
 
 // A room's power levels, whose other keys pass on as they came.
-const powerLevelsContent = z.looseObject({ users: z.record(z.string(), z.number()) });
+const powerLevelsContent = z.looseObject({
+	users: z.record(z.string(), z.number()),
+	events: z.record(z.string(), z.number())
+});
 
 export type PowerLevels = z.infer<typeof powerLevelsContent>;
 

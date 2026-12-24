@@ -145,7 +145,8 @@ describe("a group portal room's members and the Teams chat's", () => {
 			'hugo',
 			'ivo',
 			'jade',
-			'kai'
+			'kai',
+			'lena'
 		],
 		env: { TEAMS_RETRY_ATTEMPTS: String(RETRY_ATTEMPTS) }
 	});
@@ -343,5 +344,36 @@ describe("a group portal room's members and the Teams chat's", () => {
 		).rejects.toThrow(refused);
 		await expect(kai.user.matrix.redact(roomId, message.eventId)).rejects.toThrow(refused);
 		await expect(kai.user.matrix.banUser(roomId, noraGhost)).rejects.toThrow(refused);
+	});
+
+	it('leave to everyone in the room an event the room lists at the level of anyone, as a homeserver may have its new rooms do', async () => {
+		const lena = await linkGuestWithSubscription(stack(), 'lena');
+		const nora = await addTeamsUser(stack(), 'Nora');
+		const omar = await addTeamsUser(stack(), 'Omar');
+		const { chatId, roomId } = await openGroupRoom(stack(), [lena], [nora]);
+		// The examples of Synapse's default_power_level_content_override list an event type at 0
+		// (configuration manual, v1.160.0, read 2026-12-24).
+		await changePowerLevels(stack(), stack().botUserId, roomId, (levels) => ({
+			...levels,
+			events: { ...levels.events, 'm.room.message': 0 }
+		}));
+
+		// The bridge gives the levels again as the room follows the chat's members, before the message.
+		await stack().simulator.changeMembers(chatId, { added: [omar.id] });
+		await stack().simulator.postMessage(chatId, omar.id, '<p>Me voici</p>');
+		const members = await waitForJoined(() => lena.user.matrix.fetchMembers(roomId), 4, [
+			nora,
+			omar
+		]);
+		const message = await waitForValue(
+			async () =>
+				(await lena.user.matrix.fetchMessages(roomId, findGhostId(members, omar)))[0] ?? null,
+			"the newcomer's message"
+		);
+
+		expect(message.body).toBe('Me voici');
+		await lena.user.matrix.sendText(roomId, 'Bienvenue');
+		const levels = await fetchPowerLevels(lena.user.matrix, roomId);
+		expect(levels.events).toMatchObject({ 'm.room.message': 0, 'm.room.name': 100 });
 	});
 });

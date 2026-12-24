@@ -137,6 +137,7 @@ type MemberContent = z.infer<typeof memberContent>;
 const powerLevelsContent = z
 	.object({
 		users: z.record(z.string(), z.number()).optional(),
+		users_default: z.number().optional(),
 		events: z.record(z.string(), z.number()).optional(),
 		invite: z.number().optional(),
 		ban: z.number().optional(),
@@ -155,13 +156,17 @@ const LINKED_USER_POWER_LEVEL = 50;
 const BOT_POWER_LEVEL = 100;
 
 // The power levels that give the linked internal users theirs and keep the rest of the room's
-// powers at the bot's level, or null when the room's levels are so already.
+// powers at the bot's level, or null when the room's levels are so already. An event type that
+// anyone in the room may send stays so: a homeserver may list some at 0 in the rooms it creates
+// (Synapse's default_power_level_content_override, configuration manual, v1.160.0, read
+// 2026-12-24), and the ghosts, at the default level, send the chat's messages.
 function makeMemberRights(
 	current: PowerLevelsContent,
 	linkedUserIds: readonly string[]
 ): PowerLevelsContent | null {
 	const users = { ...current.users };
 	const events = { ...current.events };
+	const anyoneLevel = current.users_default ?? 0;
 	let isChanged =
 		current.invite !== LINKED_USER_POWER_LEVEL ||
 		current.ban !== BOT_POWER_LEVEL ||
@@ -173,7 +178,7 @@ function makeMemberRights(
 		isChanged = true;
 	}
 	for (const [eventType, level] of Object.entries(events)) {
-		if (level >= BOT_POWER_LEVEL) continue;
+		if (level <= anyoneLevel || level >= BOT_POWER_LEVEL) continue;
 		events[eventType] = BOT_POWER_LEVEL;
 		isChanged = true;
 	}
