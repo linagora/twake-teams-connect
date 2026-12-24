@@ -4,18 +4,22 @@ import { makeClientAssertion } from '../client-assertion.js';
 import {
 	IMAGE_READ_SPACING_MS,
 	computeUnshownAttachmentCount,
+	findMembershipId,
 	getAttachedFiles,
 	getHostedImages,
 	getQuotedMessageIds,
 	makeChatCreation,
 	makeFileUrlMessageCreation,
+	makeGroupChatCreation,
 	makeImageMessageCreation,
 	makeMessageCreation,
+	makePersonMember,
 	makeReplyCreation,
 	makeSubscriptionCreation,
 	toAdapterFailure,
 	toApartAccessFailure,
 	toChatCreationFailure,
+	toGroupChatCreationFailure,
 	toRefreshFailure,
 	toSendFailure,
 	toSubscriptionCreationFailure,
@@ -67,7 +71,9 @@ const SIMULATED_CAPABILITIES: readonly Capability[] = [
 	'receiveEvents',
 	'resolveIdentity',
 	'createChat',
-	'listMembers'
+	'listMembers',
+	'addMember',
+	'removeMember'
 ];
 
 export interface SimulatorAdapterOptions {
@@ -262,6 +268,50 @@ export function makeSimulatorAdapter(options: SimulatorAdapterOptions): TeamsAda
 					}
 				)
 			),
+		createGroupChat: (access, accountType, people) =>
+			ifCapable(access, 'createChat', () =>
+				callMicrosoft(
+					'createGroupChat',
+					toGroupChatCreationFailure,
+					async (): Promise<AdapterResult<OpenedChat>> => {
+						const answer = await chats.createChatAs(
+							access.accessToken,
+							makeGroupChatCreation(access, accountType, people)
+						);
+						return 'value' in answer
+							? { ok: true, value: { chatId: answer.value.id } }
+							: toGroupChatCreationFailure(makeStatusFailure(answer.status));
+					}
+				)
+			),
+		addMember: (access, chatId, person) =>
+			ifCapable(access, 'addMember', () =>
+				callMicrosoft('addMember', toChatCreationFailure, async (): Promise<AdapterResult<null>> =>
+					toNothing(
+						await chats.addMemberAs(access.accessToken, chatId, makePersonMember(access, person)),
+						toChatCreationFailure
+					)
+				)
+			),
+		removeMember: (access, chatId, user) =>
+			ifCapable(access, 'removeMember', () =>
+				callMicrosoft(
+					'removeMember',
+					toChatCreationFailure,
+					async (): Promise<AdapterResult<null>> => {
+						const memberships = await chats.listMemberships(access.accessToken, chatId);
+						if (!('value' in memberships)) {
+							return toChatCreationFailure(makeStatusFailure(memberships.status));
+						}
+						const membershipId = findMembershipId(memberships.value, user);
+						if (membershipId === null) return { ok: false, failure: 'NOT_FOUND' };
+						return toNothing(
+							await chats.removeMemberAs(access.accessToken, chatId, membershipId),
+							toChatCreationFailure
+						);
+					}
+				)
+			),
 		sendMessage: (access, chatId, text) =>
 			ifCapable(access, 'sendMessage', () =>
 				callMicrosoft('sendMessage', toSendFailure, async () =>
@@ -447,9 +497,13 @@ function toSentMessage(answer: GraphAnswer<SimulatedMessage>): AdapterResult<Sen
 	return { ok: true, value: { id: answer.value.id } };
 }
 
-// An answer that carries nothing but its status, as setReaction's 204.
-function toNothing(answer: GraphAnswer<null>): AdapterResult<null> {
-	if (!('value' in answer)) return toAdapterFailure(makeStatusFailure(answer.status));
+// An answer that carries nothing but its status, as setReaction's 204, read as the operation reads
+// a failure.
+function toNothing(
+	answer: GraphAnswer<null>,
+	readFailure: FailureReading = toAdapterFailure
+): AdapterResult<null> {
+	if (!('value' in answer)) return readFailure(makeStatusFailure(answer.status));
 	return { ok: true, value: null };
 }
 
@@ -547,19 +601,20 @@ function toChatActivities(
 
 function toChatMembers(answer: GraphAnswer<ChatWithMembers>): AdapterResult<ChatMembers> {
 	if (!('value' in answer)) return toAdapterFailure(makeStatusFailure(answer.status));
+	const { chat, members } = answer.value;
 	return {
 		ok: true,
 		value: {
-			chatType: answer.value.chat.chatType,
-			topic: answer.value.chat.topic,
+			chatType: chat.chatType,
+			topic: chat.topic,
 			// The runs listed a member as an owner and a guest account as a guest (feasibility study,
-			// §8.4, E5, and §8.5, I5).
-			members: answer.value.members.map((user) => ({
+			// §8.4, E5, and §8.5, I5): the role each member took when they joined the chat.
+			members: members.map((user) => ({
 				tenantId: user.tenantId,
 				teamsUserId: user.id,
 				displayName: user.displayName,
 				email: user.email,
-				roles: [user.type === 'Guest' ? 'guest' : 'owner']
+				roles: [chat.guestIds.includes(user.id) ? 'guest' : 'owner']
 			}))
 		}
 	};

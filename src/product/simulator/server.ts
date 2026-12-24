@@ -476,7 +476,10 @@ export function makeSimulatorServer(
 			const parsed = memberChange.safeParse(request.body);
 			if (!parsed.success)
 				return reply.code(400).send({ error: 'Expected members added or removed' });
-			const posted = await chats.changeMembers(request.params.chatId, parsed.data);
+			const posted = await chats.changeMembers(request.params.chatId, {
+				...parsed.data,
+				guestIds: null
+			});
 			if (posted === null) {
 				return reply
 					.code(400)
