@@ -12,6 +12,7 @@ import {
 	type TeamsAdapter,
 	type TeamsUserType
 } from '../port.js';
+import { SimulatedDirectory } from './directory.js';
 import { replaceEntries, replaceItems, replaceMembers } from './replace.js';
 
 const CODE_LIFETIME_MS = 5 * 60_000;
@@ -47,6 +48,17 @@ export const CALLING_OPERATIONS = [
 
 export type CallingOperation = (typeof CALLING_OPERATIONS)[number];
 
+// The calls of a tenant setup that a test may have Microsoft refuse once, by the status it answers
+// with, as it refuses one for a role or a setting of the tenant.
+export const SETUP_CALLS = [
+	'findApplication',
+	'addApplication',
+	'grant',
+	'removeApplication'
+] as const;
+
+export type SetupCall = (typeof SETUP_CALLS)[number];
+
 // What may befall a call on its way to Microsoft: a 429, with the seconds of its Retry-After or
 // without one; a 400 Microsoft refuses it with, as it refuses a subscription whose notification
 // URL failed its validation; a 401, as Graph answers an access token it does not take, one it
@@ -72,6 +84,15 @@ export interface SimulatedApp {
 	readonly credential: { readonly secret: string } | { readonly certificate: X509Certificate };
 	readonly redirectUri: string;
 	readonly authorityUrl: string;
+}
+
+// LINAGORA's onboarding app, a second multi-tenant app beside the bridge's, which a platform signs a
+// tenant admin in with to set their tenant up (ADR 0013): its client id, the certificate of its
+// certificate credential, and its name, which the tenants list as its enterprise application's.
+export interface SimulatedOnboardingApp {
+	readonly clientId: string;
+	readonly certificate: X509Certificate;
+	readonly displayName: string;
 }
 
 // How a request to the token endpoint proves the app: its secret, or an assertion its
@@ -160,6 +181,18 @@ export type ConsentOutcome =
 // platform admin consent protocols, updated 2026-12-05, read 2026-12-20).
 const ANY_ORGANIZATION = 'organizations';
 
+// The bridge's app, as its tenants list its enterprise application.
+const APP_DISPLAY_NAME = 'Twake Teams Connect';
+
+// The error a tenant admin's refusal of the onboarding app's consent page ends with, at the app's
+// redirect URI: "access_denied: Resource owner denied consent" (Microsoft identity platform and
+// OAuth 2.0 authorization code flow, updated 2026-12-05, read 2026-12-24). The description is the
+// simulator's, with the number of the refusal of an admin consent above.
+const CONSENT_DENIED = {
+	error: 'access_denied',
+	error_description: 'AADSTS65004: User declined to consent to access the app.'
+} as const;
+
 // The scopes that need no resource: OpenID Connect's and the refresh token's.
 const OPEN_ID_SCOPES: ReadonlySet<string> = new Set([
 	'openid',
@@ -221,6 +254,7 @@ export class SimulatedMicrosoft {
 	readonly #retiredRefreshTokens = new Set<string>();
 	readonly #deletedUserIds = new Set<string>();
 	readonly #faults = new Map<CallingOperation, ScriptedFault[]>();
+	readonly #setupFaults = new Map<SetupCall, number[]>();
 	// The tenants whose tenant admin consented to FILE_SCOPES, which no sign-in asks for.
 	readonly #fileConsents = new Set<string>();
 	// The access tokens that read files.
@@ -238,12 +272,23 @@ export class SimulatedMicrosoft {
 	// The certificate the tenants know for an app that authenticates with one, which a test may
 	// replace, as a tenant admin who replaced the app's certificate would.
 	#knownCertificate: X509Certificate | null;
+	// What each tenant holds of the apps that act in it: their enterprise applications and grants.
+	readonly directory = new SimulatedDirectory();
+	// LINAGORA's onboarding app once its registration is known, and the permissions that each access
+	// token issued to it carries. They stay out of the state a file keeps, as the directory does.
+	#onboarding: SimulatedOnboardingApp | null = null;
+	readonly #onboardingTokens = new Map<string, readonly string[]>();
+	// The tenants that joined after the simulator started, as a platform's tests add them: the
+	// bridge's sign-in waits for their tenant admin's consent to the app, where the tenants of the
+	// configuration, which the bridge's tests link in, need none.
+	readonly #tenantsAwaitingConsent = new Set<string>();
 
 	constructor(app: SimulatedApp, tenants: readonly SimulatedTenant[]) {
 		this.#app = app;
 		this.#knownCertificate = 'certificate' in app.credential ? app.credential.certificate : null;
 		this.#tenants = new Map(tenants.map((tenant) => [tenant.id, tenant]));
 		this.#redirectUris = new Set([app.redirectUri]);
+		this.directory.registerApp(app.clientId, APP_DISPLAY_NAME);
 	}
 
 	// A tenant joins those the simulator plays, as one Microsoft already ran does for the app. False
@@ -251,6 +296,7 @@ export class SimulatedMicrosoft {
 	addTenant(tenant: SimulatedTenant): boolean {
 		if (this.#tenants.has(tenant.id)) return false;
 		this.#tenants.set(tenant.id, tenant);
+		this.#tenantsAwaitingConsent.add(tenant.id);
 		return true;
 	}
 
@@ -259,8 +305,24 @@ export class SimulatedMicrosoft {
 		this.#redirectUris.add(redirectUri);
 	}
 
+	// LINAGORA registers its onboarding app, whose sign-in the platform's callback answers: it lists the
+	// redirect URIs of the app registration, the platform's script adding them to both.
+	registerOnboardingApp(onboarding: SimulatedOnboardingApp): void {
+		this.#onboarding = onboarding;
+		this.directory.registerApp(onboarding.clientId, onboarding.displayName);
+	}
+
+	isOnboardingApp(clientId: string): boolean {
+		return this.#onboarding !== null && this.#onboarding.clientId === clientId;
+	}
+
+	// Whether the tenant lets every account use the bridge's app: its tenant admin consented on the
+	// app's own page, or a session granted the app its six permissions for every account.
 	hasConsented(tenantId: string): boolean {
-		return this.#consentedTenants.has(tenantId);
+		return (
+			this.#consentedTenants.has(tenantId) ||
+			this.directory.hasAllAccountsGrant(tenantId, this.#app.clientId, SIGN_IN_SCOPES)
+		);
 	}
 
 	get isHealthy(): boolean {
@@ -307,6 +369,18 @@ export class SimulatedMicrosoft {
 	// No call meets a fault any more, so that one a test left behind befalls no later test.
 	clearFaults(): void {
 		this.#faults.clear();
+		this.#setupFaults.clear();
+	}
+
+	// The next call of the tenant setup's kind is refused with this status, after those scripted
+	// before it.
+	scriptSetupFault(call: SetupCall, status: number): void {
+		this.#setupFaults.set(call, [...(this.#setupFaults.get(call) ?? []), status]);
+	}
+
+	// The status that refuses this call of the tenant setup, if one is left.
+	takeSetupFault(call: SetupCall): number | null {
+		return this.#setupFaults.get(call)?.shift() ?? null;
 	}
 
 	findTenant(tenantId: string): SimulatedTenant | null {
@@ -377,20 +451,40 @@ export class SimulatedMicrosoft {
 	}
 
 	// What is wrong with an authorization request the sign-in page receives, or null. The bridge's
-	// sign-in asks for all of its scopes. Any other redirect URI of the app, as a platform's tenant
-	// connection, asks to read the profile alone.
+	// sign-in asks for all of its scopes, in a tenant whose tenant admin consented to the app, or lets
+	// no account in, since an end user cannot consent to Chat.Read, one of its six (Manage app consent policies, updated
+	// 2026-12-07, read 2026-12-24). Any other redirect URI of the app, as a platform's tenant
+	// connection, asks to read the profile alone. The onboarding app's session asks for what it needs
+	// of the permissions it declares, at `organizations` since it does not know the tenant yet: "The
+	// {tenant} value in the path of the request can be used to control who can sign into the
+	// application. Valid values are common, organizations, consumers, and tenant identifiers"
+	// (Microsoft identity platform and OAuth 2.0 authorization code flow, updated 2026-12-05, read
+	// 2026-12-24).
 	findRequestProblem(tenantId: string, request: URLSearchParams): string | null {
 		const redirectUri = request.get('redirect_uri') ?? '';
-		if (!this.#tenants.has(tenantId)) return 'unknown tenant';
-		if (request.get('client_id') !== this.#app.clientId) return 'unknown client';
+		const clientId = request.get('client_id');
+		const isOnboarding = this.isOnboardingApp(clientId ?? '');
+		if (!(isOnboarding && tenantId === ANY_ORGANIZATION) && !this.#tenants.has(tenantId)) {
+			return 'unknown tenant';
+		}
+		if (clientId !== this.#app.clientId && !isOnboarding) return 'unknown client';
 		if (!this.#redirectUris.has(redirectUri)) return 'unregistered redirect URI';
 		if (request.get('response_type') !== 'code') return 'unsupported response type';
 		if (request.get('code_challenge_method') !== 'S256') return 'no S256 code challenge';
 		if ((request.get('code_challenge') ?? '') === '') return 'no code challenge';
 		if ((request.get('state') ?? '') === '') return 'no state';
-		const scopes = new Set((request.get('scope') ?? '').split(' '));
-		const required = redirectUri === this.#app.redirectUri ? SIGN_IN_SCOPES : ['User.Read'];
+		const scopes = new Set((request.get('scope') ?? '').split(' ').filter((scope) => scope !== ''));
+		if (isOnboarding) return scopes.size === 0 ? 'no scope' : null;
+		const isBridgeSignIn = redirectUri === this.#app.redirectUri;
+		const required = isBridgeSignIn ? SIGN_IN_SCOPES : ['User.Read'];
 		if (required.some((scope) => !scopes.has(scope))) return 'missing scopes';
+		if (
+			isBridgeSignIn &&
+			this.#tenantsAwaitingConsent.has(tenantId) &&
+			!this.hasConsented(tenantId)
+		) {
+			return 'needs admin approval';
+		}
 		return null;
 	}
 
@@ -467,23 +561,46 @@ export class SimulatedMicrosoft {
 		};
 	}
 
-	signIn(tenantId: string, request: URLSearchParams, email: string): SignInOutcome {
+	// The sign-in page's answer. The onboarding app's page is also its consent page, which the account
+	// accepts, for itself alone, or declines: the browser then goes back to the app with
+	// `access_denied`, as Microsoft's page does for a tenant admin who cancels it.
+	signIn(
+		tenantId: string,
+		request: URLSearchParams,
+		email: string,
+		decision: ConsentDecision = 'accept'
+	): SignInOutcome {
 		const problem = this.findRequestProblem(tenantId, request);
 		if (problem !== null) return { ok: false, problem };
+		const clientId = request.get('client_id') ?? '';
+		const redirectUri = request.get('redirect_uri') ?? '';
+		const state = request.get('state') ?? '';
+		const scopes = (request.get('scope') ?? '').split(' ').filter((scope) => scope !== '');
+		const redirect = new URL(redirectUri);
+		const isOnboarding = this.isOnboardingApp(clientId);
+		if (isOnboarding && decision === 'decline') {
+			redirect.search = new URLSearchParams({ ...CONSENT_DENIED, state }).toString();
+			return { ok: true, redirectTo: redirect.toString() };
+		}
 		const user = this.#findAccountByEmail(tenantId, email);
 		if (user === undefined) return { ok: false, problem: 'unknown account' };
+		// "Some permissions are admin-restricted": an account that may not consent to them gets an
+		// error message that says they're not authorized to consent to the app's permissions
+		// (Microsoft identity platform and OAuth 2.0 authorization code flow, updated 2026-12-05, read
+		// 2026-12-24).
+		if (isOnboarding && !this.#consentToOnboardingApp(user, scopes)) {
+			return { ok: false, problem: 'needs admin approval' };
+		}
 		const code = randomBytes(32).toString('base64url');
-		const redirectUri = request.get('redirect_uri') ?? '';
 		this.#codes.set(code, {
 			user,
-			clientId: this.#app.clientId,
+			clientId,
 			redirectUri,
 			codeChallenge: request.get('code_challenge') ?? '',
-			scopes: (request.get('scope') ?? '').split(' ').filter((scope) => scope !== ''),
+			scopes,
 			expiresAt: Date.now() + CODE_LIFETIME_MS
 		});
-		const redirect = new URL(redirectUri);
-		redirect.search = new URLSearchParams({ code, state: request.get('state') ?? '' }).toString();
+		redirect.search = new URLSearchParams({ code, state }).toString();
 		return { ok: true, redirectTo: redirect.toString() };
 	}
 
@@ -504,7 +621,21 @@ export class SimulatedMicrosoft {
 		) {
 			return { ok: false, error: 'invalid_grant' };
 		}
-		return this.#issueTokens(issued.user, issued.scopes);
+		const issuedTokens = this.#issueTokens(issued.user, issued.scopes);
+		if (issuedTokens.ok && this.isOnboardingApp(issued.clientId)) {
+			this.#onboardingTokens.set(issuedTokens.accessToken, issued.scopes);
+		}
+		return issuedTokens;
+	}
+
+	// The account and the permissions an access token of the onboarding app carries, or null for any
+	// other token: what Graph checks of a tenant admin's session before it lets a call through.
+	findOnboardingAccess(
+		accessToken: string
+	): { readonly user: SimulatedUser; readonly scopes: readonly string[] } | null {
+		const scopes = this.#onboardingTokens.get(accessToken);
+		const user = this.#accessTokens.get(accessToken);
+		return scopes === undefined || user === undefined ? null : { user, scopes };
 	}
 
 	// The token endpoint's refresh grant. A refresh token serves once: the new one replaces it, so
@@ -651,7 +782,19 @@ export class SimulatedMicrosoft {
 	// an assertion its certificate's key signed for the token endpoint of the tenant the request
 	// concerns, when the code or the refresh token names one, as Microsoft checks it.
 	#acceptsClient(client: ClientAuthentication): boolean {
-		if (this.#isClientRejected || client.clientId !== this.#app.clientId) return false;
+		if (this.#isClientRejected) return false;
+		const onboarding = this.#onboarding;
+		if (onboarding !== null && client.clientId === onboarding.clientId) {
+			return (
+				'clientAssertion' in client &&
+				isValidClientAssertion(client.clientAssertion, {
+					clientId: onboarding.clientId,
+					certificate: onboarding.certificate,
+					isTokenEndpoint: (audience) => this.#isTokenEndpoint(audience)
+				})
+			);
+		}
+		if (client.clientId !== this.#app.clientId) return false;
 		const certificate = this.#knownCertificate;
 		if (certificate === null) {
 			return (
@@ -676,9 +819,19 @@ export class SimulatedMicrosoft {
 	// the bridge's process.
 	#isTokenEndpoint(audience: string): boolean {
 		const authority = this.#app.authorityUrl.replace(/\/+$/, '');
-		return [...this.#tenants.keys()].some(
+		return [ANY_ORGANIZATION, ...this.#tenants.keys()].some(
 			(tenantId) => audience === `${authority}/${encodeURIComponent(tenantId)}/oauth2/v2.0/token`
 		);
+	}
+
+	// An account consents to the onboarding app for itself alone, as a tenant admin does on its
+	// consent page: the app's enterprise application joins the account's tenant if it was not there,
+	// with a grant of the permissions for that account. Only an account that administers its tenant
+	// consents to them, since they are admin-restricted.
+	#consentToOnboardingApp(user: SimulatedUser, scopes: readonly string[]): boolean {
+		const onboarding = this.#onboarding;
+		if (onboarding === null || !user.isAdmin) return false;
+		return this.directory.consentForAccount(user.tenantId, onboarding.clientId, user.id, scopes);
 	}
 
 	#issueTokens(user: SimulatedUser, scopes: readonly string[]): RedemptionOutcome {

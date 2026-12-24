@@ -15,7 +15,7 @@ import {
 } from './chats.js';
 import type { SimulatedGraph, SimulatedSubscription } from './graph.js';
 import { makeInputHtml, readQuery, sendHtml } from './html.js';
-import { CALLING_OPERATIONS, type SimulatedMicrosoft } from './microsoft.js';
+import { CALLING_OPERATIONS, SETUP_CALLS, type SimulatedMicrosoft } from './microsoft.js';
 import { registerTenantConnectionRoutes } from './tenant-connection.js';
 
 // The most cards a test message attaches, which tests need few of.
@@ -103,6 +103,10 @@ const delay = z.object({ ms: z.number().int().min(0) });
 const notificationCount = z.object({ count: z.number().int().min(0) });
 const notification = z.object({ clientState: z.string().nullable().default(null) });
 const lifecycle = z.object({ event: z.enum(LIFECYCLE_EVENTS) });
+const setupFault = z.object({
+	call: z.enum(SETUP_CALLS),
+	status: z.number().int().min(400).max(599)
+});
 const scriptedFaults = z.object({
 	operation: z.enum(CALLING_OPERATIONS),
 	faults: z
@@ -145,22 +149,31 @@ export function makeSimulatorServer(
 			const { tenantId } = request.params;
 			const query = readQuery(request.url);
 			const problem = microsoft.findRequestProblem(tenantId, query);
+			if (problem !== null) return sendHtml(reply, 400, `<p>${escapeHtml(problem)}</p>`);
+			// The onboarding app's session signs in at `organizations`, which names no tenant.
 			const tenant = microsoft.findTenant(tenantId);
-			if (problem !== null || tenant === null) {
-				return sendHtml(reply, 400, `<p>${escapeHtml(problem ?? 'unknown tenant')}</p>`);
-			}
 			const hidden = [...query]
 				.filter(([name]) => name !== 'login_hint')
 				.map(([name, value]) => makeInputHtml('hidden', name, value));
+			// The onboarding app's page is its consent page too: the permissions it asks for, and the
+			// tenant admin's two answers.
+			const buttons = microsoft.isOnboardingApp(query.get('client_id') ?? '')
+				? [
+						'<p>Permissions requested</p>',
+						`<p>${escapeHtml(query.get('scope') ?? '')}</p>`,
+						'<button type="submit" name="decision" value="accept">Accept</button>',
+						'<button type="submit" name="decision" value="decline">Cancel</button>'
+					]
+				: ['<button type="submit">Sign in</button>'];
 			return sendHtml(
 				reply,
 				200,
 				[
-					`<h1>Sign in to ${escapeHtml(tenant.name)}</h1>`,
+					`<h1>Sign in${tenant === null ? '' : ` to ${escapeHtml(tenant.name)}`}</h1>`,
 					'<form method="get" action="login">',
 					makeInputHtml('email', 'login', query.get('login_hint') ?? ''),
 					...hidden,
-					'<button type="submit">Sign in</button>',
+					...buttons,
 					'</form>'
 				].join('\n')
 			);
@@ -171,7 +184,12 @@ export function makeSimulatorServer(
 		'/:tenantId/oauth2/v2.0/login',
 		async (request, reply) => {
 			const query = readQuery(request.url);
-			const outcome = microsoft.signIn(request.params.tenantId, query, query.get('login') ?? '');
+			const outcome = microsoft.signIn(
+				request.params.tenantId,
+				query,
+				query.get('login') ?? '',
+				query.get('decision') === 'decline' ? 'decline' : 'accept'
+			);
 			if (!outcome.ok) return sendHtml(reply, 400, `<p>${escapeHtml(outcome.problem)}</p>`);
 			return reply.redirect(outcome.redirectTo, 302);
 		}
@@ -282,6 +300,15 @@ export function makeSimulatorServer(
 
 	app.delete('/_control/faults', async (_request, reply) => {
 		microsoft.clearFaults();
+		return reply.code(204).send();
+	});
+
+	// The next call of a tenant setup is refused with a status, as Microsoft refuses one for a role or
+	// a setting of the tenant.
+	app.post('/_control/setup-faults', async (request, reply) => {
+		const parsed = setupFault.safeParse(request.body);
+		if (!parsed.success) return reply.code(400).send({ error: 'Expected a call and a status' });
+		microsoft.scriptSetupFault(parsed.data.call, parsed.data.status);
 		return reply.code(204).send();
 	});
 

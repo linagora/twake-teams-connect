@@ -1,6 +1,10 @@
 import { z } from 'zod';
 
-import type { CallingOperation, ScriptedFault } from '../../src/product/simulator/microsoft.js';
+import type {
+	CallingOperation,
+	ScriptedFault,
+	SetupCall
+} from '../../src/product/simulator/microsoft.js';
 
 // The simulator's control surface, as tests play Microsoft: tenants' accounts, health, the tokens
 // it issued, Graph's subscriptions with their notifications and lifecycle events, Teams chats with
@@ -33,6 +37,26 @@ export interface AttachedFile {
 const issuedTokens = z.object({ tokens: z.array(z.string()) });
 const addedUser = z.object({ id: z.string() });
 const consentState = z.object({ consented: z.boolean() });
+const heldApplications = z.object({
+	applications: z.array(
+		z.object({
+			id: z.string(),
+			appId: z.string(),
+			displayName: z.string(),
+			grants: z.array(
+				z.object({
+					consentType: z.enum(['AllPrincipals', 'Principal']),
+					principalId: z.string().nullable(),
+					resource: z.string().nullable(),
+					scope: z.string()
+				})
+			)
+		})
+	)
+});
+
+// An enterprise application a tenant holds, with the delegated permission grants it is the client of.
+export type HeldApplication = z.infer<typeof heldApplications>['applications'][number];
 
 const subscription = z.object({
 	id: z.string(),
@@ -157,6 +181,32 @@ export class SimulatorControl {
 		);
 		if (!response.ok) throw new Error(`Reading the consent failed with ${response.status}`);
 		return consentState.parse(await response.json()).consented;
+	}
+
+	// The next call of a tenant setup is refused with the status, as Microsoft refuses one for a role
+	// or a setting of the tenant, or fails.
+	async scriptSetupFault(call: SetupCall, status: number): Promise<void> {
+		await this.#send('POST', '/_control/setup-faults', { call, status });
+	}
+
+	// Accounts of the tenant consent to the app each for themselves alone, which gives the app a grant
+	// for each.
+	async consentIndividually(tenantId: string, appId: string, count: number): Promise<void> {
+		await this.#send(
+			'POST',
+			`/_control/tenants/${encodeURIComponent(tenantId)}/individual-grants`,
+			{ appId, count }
+		);
+	}
+
+	// What the tenant holds of the apps that act in it: their enterprise applications, with their
+	// grants, Microsoft Graph's own included.
+	async listApplications(tenantId: string): Promise<readonly HeldApplication[]> {
+		const response = await fetch(
+			`${this.#url}/_control/tenants/${encodeURIComponent(tenantId)}/applications`
+		);
+		if (!response.ok) throw new Error(`Reading the applications failed with ${response.status}`);
+		return heldApplications.parse(await response.json()).applications;
 	}
 
 	// The first member creates the chat, which notifies the system event of its creation. A group

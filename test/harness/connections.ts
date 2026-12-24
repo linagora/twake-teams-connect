@@ -55,6 +55,19 @@ export async function signInAs(
 	return visit(makeSubmissionUrl(form, { login: account }));
 }
 
+// The onboarding app's page, which is its consent page too: the tenant admin signs in and accepts
+// it for their own account alone, or declines it. The page sends the browser back to the platform,
+// with Microsoft's answer in the address.
+export async function answerOnboardingApp(
+	authorizeUrl: string | URL,
+	account: string,
+	decision: 'accept' | 'decline' = 'accept'
+): Promise<Page> {
+	const authorize = new URL(authorizeUrl);
+	const form = readForm((await visit(authorize)).html, authorize);
+	return visit(makeSubmissionUrl(form, { login: account, decision }));
+}
+
 // The whole way, from the connection URL to the page that ends it, for a tenant admin who consents
 // and signs in as the account, with the browser's headers.
 export async function connectAs(
