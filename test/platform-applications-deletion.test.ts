@@ -19,7 +19,7 @@ import {
 	listSamplesOf,
 	type AnswerMasks
 } from './harness/samples.js';
-import { waitUntil } from './harness/wait.js';
+import { waitForValue, waitUntil } from './harness/wait.js';
 
 // What the Twake dashboard deletes of the platform, and what the platform does with the creations
 // and the deletions that go on: a deletion is answered once the bridge is marked `deleting`, even
@@ -33,6 +33,9 @@ const DASHBOARD_TOKEN = makeToken();
 // releases, where a call of an application gives up after seconds.
 const ANSWER_DEADLINE_MS = 20_000;
 const START_TIMEOUT_MS = 180_000;
+// A deletion the control plane refuses asks it for no update, and stops in the seconds its bridge
+// takes to stop.
+const STOP_TIMEOUT_MS = 60_000;
 // Time for a platform that starts to do what it would do, had it to, before a test looks.
 const SETTLING_MS = 3_000;
 
@@ -66,6 +69,11 @@ const WAYNE_HOME = {
 	name: 'Wayne Enterprises',
 	emailDomains: ['wayne.example.com']
 };
+const OSCORP_HOME = {
+	id: randomUUID(),
+	name: 'Oscorp Industries',
+	emailDomains: ['oscorp.example.com']
+};
 
 // What the platform makes when it is asked, which a sample holds as a constant.
 const SAMPLE_BRIDGE_ID = '5d2f8a1c9e47';
@@ -79,14 +87,53 @@ const RESUMED_WORK = 'bridge work goes on after a stop of the platform';
 
 const ORGANIZATIONS = [
 	'acme',
+	'cyberdyne',
 	'globex',
 	'hooli',
 	'initech',
+	'oscorp',
+	'tyrell',
 	'umbrella',
 	'vandelay',
 	'wayne'
 ] as const;
 type OrganizationName = (typeof ORGANIZATIONS)[number];
+
+// What the platform tells when the control plane will not take a bridge off its organization (the
+// limits of docs/decisions.md, 2026-12-23): the control plane's own sentence for an organization it
+// holds suspended, and the platform's, naming the control plane's state and step, for one whose last
+// deployment failed.
+function makeSuspendedReason(organization: OrganizationName): string {
+	return `The control plane refused the change: ${organization} is suspended, unsuspend it before changing its Teams bridge`;
+}
+const DEPLOYMENT_FAILED =
+	'The control plane holds the deployment stopped: its deployment of the organization is failed at verify-upgrade';
+
+// What makes the control plane refuse to take a bridge off an organization, as a test sets it and
+// lifts it, and what the platform tells of the refusal.
+interface Refusal {
+	readonly condition: string;
+	readonly organization: OrganizationName;
+	readonly cause: Partial<FakeOrganization>;
+	readonly remedy: Partial<FakeOrganization>;
+	readonly reason: string;
+}
+const REFUSALS: readonly Refusal[] = [
+	{
+		condition: 'the control plane holds its organization suspended',
+		organization: 'cyberdyne',
+		cause: { suspended: true },
+		remedy: { suspended: false },
+		reason: makeSuspendedReason('cyberdyne')
+	},
+	{
+		condition: "the control plane's last deployment of its organization failed",
+		organization: 'tyrell',
+		cause: { status: 'failed' },
+		remedy: { status: 'succeeded' },
+		reason: DEPLOYMENT_FAILED
+	}
+];
 
 // A bridge as the Twake dashboard reads it.
 interface BridgeAnswer {
@@ -234,6 +281,29 @@ describe('what the Twake dashboard deletes of the platform', () => {
 			{ timeoutMs: START_TIMEOUT_MS }
 		);
 		return seen;
+	};
+	// Waits until the deletion of the organization's bridge stopped at a step, or the bridge is gone,
+	// and gives the bridge as the Twake dashboard reads it then, none once it is gone.
+	const waitUntilStopped = async (organization: OrganizationName): Promise<BridgeAnswer | null> =>
+		(
+			await waitForValue(
+				async () => {
+					const bridge = await readBridge(organization);
+					return bridge === null || bridge.failedStep !== null ? { bridge } : null;
+				},
+				`the deletion of the bridge of ${organization} to stop`,
+				{ timeoutMs: STOP_TIMEOUT_MS }
+			)
+		).bridge;
+	// What the control plane says of the organization from now on: whether it holds it suspended and,
+	// until an update takes it, where its deployment stands.
+	const setDeployment = (
+		organization: OrganizationName,
+		changes: Partial<FakeOrganization>
+	): void => {
+		const current = deployed.get(organization);
+		if (current === undefined) throw new Error(`The control plane deploys no ${organization}`);
+		deployed.set(organization, { ...current, ...changes });
 	};
 	// The records the organization's changes left in the trace, the oldest first.
 	const readTrace = async (organization: OrganizationName): Promise<TraceRecordAnswer[]> => {
@@ -543,6 +613,101 @@ describe('what the Twake dashboard deletes of the platform', () => {
 			await waitUntilDeleted('umbrella');
 			expect(await platform.databaseExists(`teamsconnect_${bridge}`)).toBe(false);
 			expect(await readTrace('umbrella')).toHaveLength(records);
+		},
+		START_TIMEOUT_MS
+	);
+
+	// The control plane takes a bridge off an organization only while it does not hold the
+	// organization suspended and its last deployment of it succeeded, whether or not the bridge was
+	// registered: a deletion stops at its registrations, with the control plane's reason, and does
+	// what is left once it is asked again after the organization is back to normal.
+	it(
+		"stops the deletion of a bridge that runs while the control plane holds its organization suspended, tells where and why in the control plane's words, leaves it registered, and deletes it once the organization is not suspended",
+		async () => {
+			const id = await createBridge('oscorp', 201, { home: OSCORP_HOME, partners: [] });
+			const registrations = [
+				`twake-teams-connect-${id}`,
+				`twake-teams-connect-${id}-double-puppet`
+			];
+			const updates = workplace.updates.length;
+			setDeployment('oscorp', { suspended: true });
+
+			const asked = await callDashboard('DELETE', '/organizations/oscorp/bridge');
+
+			expect(asked.status).toBe(202);
+			expect(await waitUntilStopped('oscorp')).toMatchObject({
+				id,
+				state: 'deleting',
+				failedStep: 'registrations',
+				failedReason: makeSuspendedReason('oscorp')
+			});
+			// The organization's last deployment succeeded: only its suspension stops the deletion.
+			expect((await callDashboard('GET', '/organizations/oscorp')).body).toMatchObject({
+				deployment: { status: 'succeeded', suspended: true }
+			});
+			// The control plane changed nothing: it still holds the bridge's registrations and names them
+			// in the organization's values, and no update took them away.
+			expect(workplace.updates).toHaveLength(updates);
+			expect(workplace.listSecretNames()).toEqual(expect.arrayContaining(registrations));
+			expect(workplace.readSecret('twake-chat-values-oscorp')?.['values.yaml']).toContain(id);
+			expect(await platform.databaseExists(`teamsconnect_${id}`)).toBe(true);
+
+			setDeployment('oscorp', { suspended: false });
+			const resumed = await callDashboard('DELETE', '/organizations/oscorp/bridge');
+
+			expect(resumed.status).toBe(202);
+			await waitUntilDeleted('oscorp');
+			expect(
+				workplace.updates.slice(updates).map(({ bridgeId, change }) => ({ bridgeId, change }))
+			).toEqual([{ bridgeId: id, change: 'unregister' }]);
+			expect(workplace.listSecretNames().filter((name) => name.includes(id))).toEqual([]);
+			expect(await platform.databaseExists(`teamsconnect_${id}`)).toBe(false);
+			expect((await readTrace('oscorp')).map(summarize)).toEqual([
+				byCommandLine('bridge.create', 'done'),
+				byPaula('bridge.delete', 'failed', {
+					step: 'registrations',
+					reason: makeSuspendedReason('oscorp')
+				}),
+				byPaula('bridge.delete', 'done')
+			]);
+		},
+		START_TIMEOUT_MS
+	);
+
+	it.each(REFUSALS)(
+		'stops the deletion of a bridge that waits for its home tenant, registered nowhere, while $condition, as for a bridge that runs, and deletes it once that is lifted',
+		async ({ organization, cause, remedy, reason }) => {
+			const id = await createBridge(organization, 201);
+			expect(await readBridge(organization)).toMatchObject({
+				state: 'waiting for its home tenant',
+				failedStep: null
+			});
+			const updates = workplace.updates.length;
+			setDeployment(organization, cause);
+
+			const asked = await callDashboard('DELETE', `/organizations/${organization}/bridge`);
+
+			expect(asked.status).toBe(202);
+			expect(await waitUntilStopped(organization)).toMatchObject({
+				id,
+				state: 'deleting',
+				failedStep: 'registrations',
+				failedReason: reason
+			});
+			expect(workplace.updates).toHaveLength(updates);
+			expect(await platform.databaseExists(`teamsconnect_${id}`)).toBe(true);
+
+			setDeployment(organization, remedy);
+			const resumed = await callDashboard('DELETE', `/organizations/${organization}/bridge`);
+
+			expect(resumed.status).toBe(202);
+			await waitUntilDeleted(organization);
+			expect(await platform.databaseExists(`teamsconnect_${id}`)).toBe(false);
+			expect(await platform.roleExists(`teamsconnect_${id}`)).toBe(false);
+			// Nothing of the bridge was ever registered, so that no update took anything away.
+			expect(workplace.updates).toHaveLength(updates);
+			expect(workplace.listSecretNames().filter((name) => name.includes(id))).toEqual([]);
+			expect(platform.findBridgeStarts(id)).toEqual([]);
 		},
 		START_TIMEOUT_MS
 	);
