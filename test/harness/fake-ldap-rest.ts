@@ -20,6 +20,9 @@ import { makeToken } from './bridge-process.js';
 // development platform), so that a directory this fake is stricter than still finds an address
 // that the platform writes in lowercase, and a test shows that the platform does.
 //
+// A test can give it the size limit of an OpenLDAP account that is not the root's, which stops the
+// listings of an organization that more than that many people match (`setEntryLimit`).
+//
 // It holds no write route, so that a request of another method or to another path is one the
 // platform must not make: the fake records it with the others, which a test reads.
 export interface FakeLdapRest {
@@ -48,6 +51,15 @@ export interface FakeLdapRest {
 	restoreCredential(): void;
 	// The most users a page holds, whatever limit a request asks for.
 	setMaxPageLimit(limit: number): void;
+	// Stops a listing of an organization's users as ldap-rest's is when the OpenLDAP account it binds
+	// as has a size limit (#371): ldap-rest searches the organization's branch whole before it
+	// pages what it finds, so that a search which more people match than the limit answers 500
+	// `INTERNAL_ERROR` for each of its pages, the first included, and gives none of the people. What
+	// counts is how many people match, wherever each stands in the organization: a search that
+	// fewer match answers. The organizations of an address are one search that a few entries
+	// match, which no limit stops. Null takes the limit away, as on the development platform, where
+	// ldap-rest binds as OpenLDAP's root account, which no size limit applies to.
+	setEntryLimit(limit: number | null): void;
 	// The next request of the users of an organization answers an entry the platform cannot read:
 	// a `uid` that is an object, with a secret in another field.
 	answerNextUsersMalformed(): void;
@@ -106,6 +118,7 @@ export async function startFakeLdapRest(options: FakeLdapRestOptions = {}): Prom
 	let available = true;
 	let credentialRevoked = false;
 	let maxPageLimit = DEFAULT_MAX_PAGE_LIMIT;
+	let entryLimit: number | null = null;
 	let malformedNext = false;
 	const failingAddresses = new Set<string>();
 
@@ -266,6 +279,13 @@ export async function startFakeLdapRest(options: FakeLdapRestOptions = {}): Prom
 					)
 			)
 			.toSorted((a, b) => (sortBy === 'uid' ? a.uid.localeCompare(b.uid) : 0));
+		// ldap-rest 2.15.2 searches the whole branch with no paging control and no client size limit
+		// (`UserManager.listUsers` of twake-ldap-rest 0.9.8), so that OpenLDAP stops after its limit and
+		// ldapts throws `SizeLimitExceededError` where it would hand the entries back, and the plugin
+		// answers this, `sendInternalError` (read 2026-12-24, and run against OpenLDAP 2.6.7).
+		if (entryLimit !== null && matching.length > entryLimit) {
+			return reply.code(500).send({ error: 'Error listing users', code: 'INTERNAL_ERROR' });
+		}
 		const totalPages = Math.ceil(matching.length / limit);
 		return {
 			users: matching
@@ -326,6 +346,9 @@ export async function startFakeLdapRest(options: FakeLdapRestOptions = {}): Prom
 		},
 		setMaxPageLimit: (limit) => {
 			maxPageLimit = limit;
+		},
+		setEntryLimit: (limit) => {
+			entryLimit = limit;
 		},
 		answerNextUsersMalformed: () => {
 			malformedNext = true;
