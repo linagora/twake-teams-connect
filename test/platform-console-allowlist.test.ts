@@ -206,7 +206,10 @@ describe("the console's allowlist, kept from the organization's directory", () =
 			expect(answer.status).toBe(200);
 			expect(answer.body).toEqual({
 				bridge: { state: 'running' },
-				tenants: { home: HOME, partners: [PARTNER] },
+				tenants: {
+					home: { ...HOME, setup: 'byHand' },
+					partners: [{ ...PARTNER, setup: 'byHand' }]
+				},
 				directory: 'available',
 				entries: [
 					{

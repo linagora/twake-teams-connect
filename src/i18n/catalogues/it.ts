@@ -76,6 +76,45 @@ export const ITALIAN: Catalogue = {
 			'Assegnare gli account guest all’applicazione: in Utenti e gruppi (Users and groups), selezionare Aggiungi utente/gruppo (Add user/group), scegliere ogni account guest, quindi selezionare Assegna (Assign).',
 		script: (appId) =>
 			`Per un tenant partner, uno script fa tutto questo con un solo comando, account guest inclusi: ${SCRIPT_NAME}, che la persona che Le ha inviato questo URL di connessione può fornirLe. Il suo parametro -AppId è ${appId}.`,
+		setup: {
+			title: 'Che cosa fa inoltre la piattaforma nel Suo tenant',
+			intro: `Dopo il Suo consenso, la piattaforma prepara anche il Suo tenant, nella Sua sessione: aggiunge l’applicazione ${APP_NAME} al Suo tenant, le concede le sei autorizzazioni qui sotto per tutti gli account del Suo tenant, poi elimina dal Suo tenant la propria applicazione di onboarding e non conserva alcun token.`,
+			roles:
+				'Il Suo account deve avere il ruolo Amministratore applicazione cloud (Cloud Application Administrator) o Amministratore applicazione (Application Administrator) di Microsoft Entra. Non serve alcuna licenza Teams.',
+			onboardingTitle: `Che cosa può fare l’applicazione di onboarding ${APP_NAME} nel Suo tenant`,
+			onboardingIntro:
+				'Microsoft Le mostra queste autorizzazioni nella sua pagina di consenso, che Lei accetta solo per il Suo account. Sono tutte delegate: l’applicazione agisce solo a Suo nome, con i diritti che i Suoi ruoli Le danno.',
+			onboardingPermissions: {
+				'User.Read': 'Leggere il Suo profilo, il nome e i domini della Sua organizzazione.',
+				'User.ReadBasic.All': 'Trovare un account del Suo tenant dal suo indirizzo e-mail.',
+				'Application.Read.All':
+					'Leggere le applicazioni del Suo tenant, per trovare quella del bridge.',
+				'Application.ReadWrite.All': `Aggiungere l’applicazione ${APP_NAME} al Suo tenant ed eliminarne l’applicazione di onboarding.`,
+				'AppRoleAssignment.ReadWrite.All': `Assegnare account all’applicazione ${APP_NAME}.`,
+				'DelegatedPermissionGrant.ReadWrite.All': `Concedere all’applicazione ${APP_NAME} le sue autorizzazioni per tutti gli account del Suo tenant.`
+			},
+			grantTitle: `Che cosa concede la piattaforma all’applicazione ${APP_NAME}`,
+			grantIntro:
+				'Microsoft non Le mostra questa concessione, che la piattaforma fa da sé dopo il Suo consenso all’applicazione di onboarding. L’applicazione riceve queste sei autorizzazioni, per tutti gli account del Suo tenant:',
+			next: [
+				'Lei accede sulla pagina di Microsoft, come amministratore del Suo tenant, e accetta le autorizzazioni dell’applicazione di onboarding solo per il Suo account. Lasci deselezionata la casella per tutta la Sua organizzazione, se Microsoft la mostra: la sessione funziona in entrambi i casi.',
+				'La piattaforma legge il nome e i domini del Suo tenant, vi aggiunge l’applicazione, le concede le sue autorizzazioni ed elimina dal Suo tenant l’applicazione di onboarding. Non conserva alcun token.',
+				'Questa pagina dice poi che cosa è stato fatto e che cosa resta da fare nel Suo tenant.'
+			],
+			byHand:
+				'Se rifiuta l’applicazione di onboarding, può comunque connettere il Suo tenant: dà Lei stesso il consenso all’applicazione sulla pagina di Microsoft, come prima, e prepara a mano il Suo tenant.',
+			byHandLabel: 'Connettere senza la preparazione',
+			declinedTitle: 'Applicazione di onboarding rifiutata',
+			declinedMessage:
+				'Ha rifiutato l’applicazione di onboarding, quindi la piattaforma non prepara nulla nel Suo tenant. Può comunque connettere il Suo tenant: dia il consenso all’applicazione sulla pagina di Microsoft, poi prepari a mano il Suo tenant.',
+			declinedLabel: `Dare il consenso all’applicazione ${APP_NAME}`,
+			done: `La piattaforma ha aggiunto l’applicazione ${APP_NAME} al Suo tenant e le ha concesso le sue sei autorizzazioni per tutti gli account del Suo tenant. Ha poi eliminato dal Suo tenant la propria applicazione di onboarding e non ha conservato alcun token.`,
+			incomplete: {
+				application: `La piattaforma non ha potuto aggiungere l’applicazione ${APP_NAME} al Suo tenant: Microsoft ha rifiutato o non ha risposto. Dia il consenso all’applicazione sulla pagina di Microsoft, come dice la guida, poi esegua i passaggi qui sotto.`,
+				grant: `La piattaforma ha aggiunto l’applicazione ${APP_NAME} al Suo tenant, ma non ha potuto concederle le sue autorizzazioni: Microsoft ha rifiutato o non ha risposto. Dia il consenso all’applicazione sulla pagina di Microsoft, come dice la guida, poi esegua i passaggi qui sotto.`,
+				cleanup: `La piattaforma non ha potuto eliminare la propria applicazione di onboarding dal Suo tenant. Elimini Lei stesso l’applicazione aziendale chiamata ${APP_NAME} onboarding: nell’interfaccia di amministrazione di Microsoft Entra, in Applicazioni aziendali (Enterprise applications).`
+			}
+		},
 		failures: {
 			unknown: {
 				title: 'URL di connessione sconosciuto',

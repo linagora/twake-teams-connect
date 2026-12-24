@@ -277,8 +277,9 @@ export const connections = platform.table(
 	]
 );
 
-// The two legs a tenant admin goes through on Microsoft's pages, consent then sign-in.
-export const CONNECTION_STEPS = ['consent', 'sign-in'] as const;
+// The legs a tenant admin goes through on Microsoft's pages: the consent to the LINAGORA app then its
+// sign-in, or the sign-in to the onboarding app, whose page is its consent page.
+export const CONNECTION_STEPS = ['consent', 'sign-in', 'onboarding'] as const;
 export type ConnectionStep = (typeof CONNECTION_STEPS)[number];
 
 // A leg of a connection that Microsoft sends the browser back from, found by its state's hash, which
@@ -294,6 +295,32 @@ export const connectionAttempts = platform.table('connection_attempts', {
 	keyId: text('key_id'),
 	expiresAt: timestamp('expires_at', { withTimezone: true }).notNull()
 });
+
+// The steps of a tenant setup that a session makes in the tenant: the LINAGORA app's enterprise
+// application, the grant of its permissions, and the deletion of the onboarding app's own.
+export const SETUP_STEPS = ['application', 'grant', 'cleanup'] as const;
+export type SetupStep = (typeof SETUP_STEPS)[number];
+
+// How the platform's session left a tenant it connected: `incomplete` from the tenant's connection
+// until the last step passed, so that a session the platform did not survive leaves it so. A tenant
+// with no row was set up by hand, or by nobody.
+export const TENANT_SETUP_STATES = ['done', 'incomplete'] as const;
+export type TenantSetupState = (typeof TENANT_SETUP_STATES)[number];
+
+export const tenantSetups = platform.table(
+	'tenant_setups',
+	{
+		bridgeId: text('bridge_id')
+			.notNull()
+			.references(() => bridges.id),
+		tenantId: uuid('tenant_id').notNull(),
+		state: text('state', { enum: TENANT_SETUP_STATES }).notNull(),
+		// Null for an `incomplete` setup that no step failed: a session the platform did not survive.
+		failedStep: text('failed_step', { enum: SETUP_STEPS }),
+		updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
+	},
+	(table) => [primaryKey({ columns: [table.bridgeId, table.tenantId] })]
+);
 
 // What the console refuses though Twake's SSO still vouches for it: a session that ended, by its id
 // at the SSO, which the SSO's back-channel logout names, and the access token of a person who signed

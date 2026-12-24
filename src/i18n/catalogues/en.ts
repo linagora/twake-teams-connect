@@ -69,6 +69,44 @@ export const ENGLISH: Catalogue = {
 			'Assign the guest accounts to the app: under Users and groups, Add user/group, pick each guest account, then Assign.',
 		script: (appId) =>
 			`For a partner tenant, one script does all of this in one command, the guest accounts included: ${SCRIPT_NAME}, which the person who sent you this connection URL can give you. Its -AppId is ${appId}.`,
+		setup: {
+			title: 'What the platform also does in your tenant',
+			intro: `Once you consent, the platform also sets your tenant up, in your own session: it adds the ${APP_NAME} app to your tenant, grants it the six permissions below for every account of your tenant, then deletes its onboarding app from your tenant and keeps no token.`,
+			roles:
+				'Your account needs the Cloud Application Administrator or the Application Administrator role of Microsoft Entra. It needs no Teams licence.',
+			onboardingTitle: `What the ${APP_NAME} onboarding app may do in your tenant`,
+			onboardingIntro:
+				'Microsoft shows you these permissions on its consent page, which you accept for your own account alone. They are all delegated: the app acts only as you, with the rights your roles give you.',
+			onboardingPermissions: {
+				'User.Read': 'Read your profile and your organization’s name and domains.',
+				'User.ReadBasic.All': 'Find an account of your tenant by its email address.',
+				'Application.Read.All': 'Read the apps of your tenant, to find the bridge’s app.',
+				'Application.ReadWrite.All': `Add the ${APP_NAME} app to your tenant, and delete the onboarding app from it.`,
+				'AppRoleAssignment.ReadWrite.All': `Assign accounts to the ${APP_NAME} app.`,
+				'DelegatedPermissionGrant.ReadWrite.All': `Grant the ${APP_NAME} app its permissions for every account of your tenant.`
+			},
+			grantTitle: `What the platform grants the ${APP_NAME} app`,
+			grantIntro:
+				'Microsoft does not show you this grant, which the platform makes itself once you consent to the onboarding app. The app gets these six permissions, for every account of your tenant:',
+			next: [
+				'You sign in on Microsoft’s page, as an administrator of your tenant, and accept the onboarding app’s permissions for your own account alone. Leave the box for your whole organization unticked, if Microsoft shows it: the session works either way.',
+				'The platform reads your tenant’s name and domains, adds the app to your tenant, grants it its permissions, and deletes the onboarding app from your tenant. It keeps no token.',
+				'This page then says what was done and what is left to do in your tenant.'
+			],
+			byHand:
+				'If you decline the onboarding app, you can still connect your tenant: you consent to the app yourself on Microsoft’s page, as before, and set your tenant up by hand.',
+			byHandLabel: 'Connect without the setup',
+			declinedTitle: 'Onboarding app declined',
+			declinedMessage:
+				'You declined the onboarding app, so the platform sets nothing up in your tenant. You can still connect your tenant: consent to the app on Microsoft’s page, then set your tenant up by hand.',
+			declinedLabel: `Consent to the ${APP_NAME} app`,
+			done: `The platform added the ${APP_NAME} app to your tenant and granted it its six permissions for every account of your tenant. It then deleted its onboarding app from your tenant and kept no token.`,
+			incomplete: {
+				application: `The platform could not add the ${APP_NAME} app to your tenant: Microsoft refused, or did not answer. Consent to the app on Microsoft’s page, as the guide says, then do the steps below.`,
+				grant: `The platform added the ${APP_NAME} app to your tenant but could not grant it its permissions: Microsoft refused, or did not answer. Consent to the app on Microsoft’s page, as the guide says, then do the steps below.`,
+				cleanup: `The platform could not delete its onboarding app from your tenant. Delete the enterprise application named ${APP_NAME} onboarding yourself: in the Microsoft Entra admin center, under Enterprise applications.`
+			}
+		},
 		failures: {
 			unknown: {
 				title: 'Unknown connection URL',

@@ -236,7 +236,10 @@ describe("the console's tenants of an organization", () => {
 			expect(answer.status).toBe(200);
 			expect(answer.body).toEqual({
 				bridge: { state: WAITING, failedStep: null },
-				tenants: { home: null, partners: [FABRIKAM, NORTHWIND_TRADERS] },
+				tenants: {
+					home: null,
+					partners: [FABRIKAM, NORTHWIND_TRADERS].map((tenant) => ({ ...tenant, setup: 'byHand' }))
+				},
 				connections: [],
 				appId: microsoft.clientId
 			});
@@ -625,7 +628,9 @@ describe("the console's tenants of an organization", () => {
 					tenants: { home: null, partners: [corrected, NORTHWIND_TRADERS] }
 				}
 			});
-			expect(await readPartners()).toEqual([corrected, NORTHWIND_TRADERS]);
+			expect(await readPartners()).toEqual(
+				[corrected, NORTHWIND_TRADERS].map((tenant) => ({ ...tenant, setup: 'byHand' }))
+			);
 			const record = await waitForPersonChange('acme', 'tenants.set');
 			expect(record).toMatchObject({
 				action: 'tenants.set',

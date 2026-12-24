@@ -8,6 +8,8 @@ import { escapeHtml } from '../../infra/html.js';
 import { makeLanguageHeaders } from '../../infra/pages.js';
 import { SIGN_IN_SCOPES } from '../../product/port.js';
 import type { ConnectionFailure, ConnectionRole } from '../schema.js';
+import type { SetupOutcome } from './flow.js';
+import { GRANT_SCOPE, SESSION_SCOPES } from './setup-microsoft.js';
 import type { BridgeProgress } from './tenants.js';
 
 // The pages a connection URL opens, and the callbacks of Microsoft end on, which the platform
@@ -60,12 +62,20 @@ export interface RenderedPage {
 	readonly html: string;
 }
 
+// Where the page goes where the platform also sets the tenant up: its button, which sends the browser
+// to the onboarding app's page, and its link to the way by hand, which is the LINAGORA app's consent.
+export interface SetupLinks {
+	readonly continuePath: string;
+	readonly byHandPath: string;
+}
+
 export interface ConnectPageView {
 	readonly organization: string;
 	readonly role: ConnectionRole;
 	readonly expiresAt: Date;
 	// Where the button goes, on the platform: it sends the browser to Microsoft's admin consent.
 	readonly continuePath: string;
+	readonly setup: SetupLinks | null;
 }
 
 export function renderConnectPage(language: Language, view: ConnectPageView): RenderedPage {
@@ -73,6 +83,7 @@ export function renderConnectPage(language: Language, view: ConnectPageView): Re
 	const permissions = SIGN_IN_SCOPES.map(
 		(scope) => `<li><code>${escapeHtml(scope)}</code> ${escapeHtml(text.permissions[scope])}</li>`
 	);
+	if (view.setup !== null) return renderSetupConnectPage(language, view, view.setup, permissions);
 	const next = text.next.map((step) => `<li>${escapeHtml(step)}</li>`);
 	return {
 		status: 200,
@@ -92,6 +103,46 @@ export function renderConnectPage(language: Language, view: ConnectPageView): Re
 	};
 }
 
+// The page of a platform that also sets the tenant up: what the session does, the permissions of the
+// onboarding app, which Microsoft's page shows, and the six that the platform grants the LINAGORA app
+// for the whole tenant, which Microsoft's page does not show.
+function renderSetupConnectPage(
+	language: Language,
+	view: ConnectPageView,
+	setup: SetupLinks,
+	permissions: readonly string[]
+): RenderedPage {
+	const text = CATALOGUES[language].connection;
+	const onboarding = [...SESSION_SCOPES, GRANT_SCOPE].map(
+		(scope) =>
+			`<li><code>${escapeHtml(scope)}</code> ${escapeHtml(text.setup.onboardingPermissions[scope])}</li>`
+	);
+	const next = text.setup.next.map((step) => `<li>${escapeHtml(step)}</li>`);
+	return {
+		status: 200,
+		language,
+		html: renderDocument(language, text.connectTitle, [
+			`<h1>${escapeHtml(text.connectTitle)}</h1>`,
+			`<p>${escapeHtml(text.connectIntro(view.organization, text.rolePhrase[view.role]))}</p>`,
+			`<p>${escapeHtml(text.roleExplanation[view.role])}</p>`,
+			`<h2>${escapeHtml(text.setup.title)}</h2>`,
+			`<p>${escapeHtml(text.setup.intro)}</p>`,
+			`<p>${escapeHtml(text.setup.roles)}</p>`,
+			`<h2>${escapeHtml(text.setup.onboardingTitle)}</h2>`,
+			`<p>${escapeHtml(text.setup.onboardingIntro)}</p>`,
+			`<ul>${onboarding.join('')}</ul>`,
+			`<h2>${escapeHtml(text.setup.grantTitle)}</h2>`,
+			`<p>${escapeHtml(text.setup.grantIntro)}</p>`,
+			`<ul>${permissions.join('')}</ul>`,
+			`<h2>${escapeHtml(text.nextTitle)}</h2>`,
+			`<ol>${next.join('')}</ol>`,
+			`<p><a class="continue" href="${escapeHtml(setup.continuePath)}">${escapeHtml(text.continueLabel)}</a></p>`,
+			`<p class="note">${escapeHtml(text.setup.byHand)} <a href="${escapeHtml(setup.byHandPath)}">${escapeHtml(text.setup.byHandLabel)}</a></p>`,
+			`<p class="note">${escapeHtml(text.validity(view.expiresAt, FORMATS[language]))}</p>`
+		])
+	};
+}
+
 export interface ConnectedPageView {
 	readonly organization: string;
 	readonly role: ConnectionRole;
@@ -99,6 +150,8 @@ export interface ConnectedPageView {
 	readonly progress: BridgeProgress;
 	// The platform's app registration, which the partner tenant's script takes as its -AppId.
 	readonly appId: string;
+	// What the platform's session did in the tenant, if one ran.
+	readonly setup: SetupOutcome;
 }
 
 export function renderConnectedPage(language: Language, view: ConnectedPageView): RenderedPage {
@@ -114,10 +167,30 @@ export function renderConnectedPage(language: Language, view: ConnectedPageView)
 			`<h1>${escapeHtml(text.connectedTitle)}</h1>`,
 			`<p>${escapeHtml(text.connectedIntro(view.tenantName, view.organization, text.rolePhrase[view.role]))}</p>`,
 			`<p>${escapeHtml(text.progress[view.progress])}</p>`,
+			...(view.setup.kind === 'by hand'
+				? []
+				: [
+						`<p>${escapeHtml(view.setup.kind === 'done' ? text.setup.done : text.setup.incomplete[view.setup.step])}</p>`
+					]),
 			`<h2>${escapeHtml(text.leftTitle)}</h2>`,
 			`<p>${escapeHtml(text.leftIntro)}</p>`,
 			`<ol>${steps.map((step) => `<li>${escapeHtml(step)}</li>`).join('')}</ol>`,
 			...(view.role === 'partner' ? [`<p>${escapeHtml(text.script(view.appId))}</p>`] : [])
+		])
+	};
+}
+
+// A tenant admin who declined the onboarding app goes on with the consent to the LINAGORA app, at
+// the address that carries the leg already saved for Microsoft's answer.
+export function renderDeclinedPage(language: Language, consentUrl: string): RenderedPage {
+	const text = CATALOGUES[language].connection.setup;
+	return {
+		status: 200,
+		language,
+		html: renderDocument(language, text.declinedTitle, [
+			`<h1>${escapeHtml(text.declinedTitle)}</h1>`,
+			`<p>${escapeHtml(text.declinedMessage)}</p>`,
+			`<p><a class="continue" href="${escapeHtml(consentUrl)}">${escapeHtml(text.declinedLabel)}</a></p>`
 		])
 	};
 }

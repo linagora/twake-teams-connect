@@ -402,6 +402,18 @@ export async function setBridgeState(
 	});
 }
 
+// Records how a session of the platform left a tenant of a bridge, as the session does.
+export async function saveTenantSetup(
+	platformUrl: string,
+	bridgeId: string,
+	tenantId: string,
+	setup: { readonly state: 'done' | 'incomplete'; readonly failedStep: string | null }
+): Promise<void> {
+	await withConnection(platformUrl, async (sql) => {
+		await sql`insert into platform.tenant_setups (bridge_id, tenant_id, state, failed_step) values (${bridgeId}, ${tenantId}, ${setup.state}, ${setup.failedStep})`;
+	});
+}
+
 // Leaves the bridges of these organizations as a build that kept no record of where their homeserver
 // address came from left them, which no interface of the platform can make now.
 export async function forgetWhereHomeserverUrlsCameFrom(

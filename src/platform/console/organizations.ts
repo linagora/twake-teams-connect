@@ -1,10 +1,10 @@
-import type { Tenant } from '../../config.js';
+import type { DatabaseHandle } from '../../infra/db.js';
 import type { BridgeProcesses } from '../bridges/processes.js';
 import type { BridgeViewState } from '../bridges/states.js';
 import type { BridgeRow } from '../bridges/store.js';
 import { summarizeBridge, type BridgeSummary } from '../bridges/summary.js';
-import { normalizeTenants } from '../bridges/tenants.js';
 import type { OrganizationPatterns } from '../config.js';
+import { describeSetUpTenants, type SetUpTenant } from '../connections/setups.js';
 import type { Deployment } from '../organizations/control-plane.js';
 import { fillPattern } from '../organizations/patterns.js';
 
@@ -56,8 +56,8 @@ export type ConsoleOrganization = JoinedOrganization<ConsoleBridge>;
 export interface ConsoleBridgeWithTenants extends ConsoleBridge {
 	readonly failedReason: string | null;
 	readonly tenants: {
-		readonly home: Tenant | null;
-		readonly partners: readonly Tenant[];
+		readonly home: SetUpTenant | null;
+		readonly partners: readonly SetUpTenant[];
 	};
 }
 
@@ -126,23 +126,27 @@ function computeProposalFor(
 		: null;
 }
 
-// The tenants a bridge's row holds, as the Twake dashboard tells them: none for a bridge that waits
-// for its home tenant.
-export function describeTenants(row: BridgeRow): ConsoleBridgeWithTenants['tenants'] {
-	const { home, partners } = normalizeTenants(row.tenants);
+// The tenants a bridge's row holds, each with how it was set up, as the Twake dashboard tells them:
+// none for a bridge that waits for its home tenant.
+export async function describeTenants(
+	database: DatabaseHandle,
+	row: BridgeRow
+): Promise<ConsoleBridgeWithTenants['tenants']> {
+	const { home, partners } = await describeSetUpTenants(database, row);
 	return { home: home ?? null, partners };
 }
 
 // A bridge's summary with the tenants its row holds, from which the Twake dashboard's reads and its
 // creation tell the bridge.
 export async function summarizeBridgeWithTenants(
+	database: DatabaseHandle,
 	processes: BridgeProcesses,
 	row: BridgeRow
 ): Promise<BridgeWithTenants> {
 	return {
 		...(await summarizeBridge(processes, row)),
 		failedReason: row.failedReason,
-		tenants: describeTenants(row)
+		tenants: await describeTenants(database, row)
 	};
 }
 

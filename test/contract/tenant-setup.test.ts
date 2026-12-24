@@ -45,7 +45,9 @@ async function makeSimulatedContext(): Promise<TenantSetupContext> {
 			authorityUrl: microsoft.authorityUrl,
 			graphUrl: microsoft.graphUrl,
 			redirectUri: REDIRECT_URI,
-			logger: makeLogger(BRIDGE_SERVICE_NAME, 'silent')
+			logger: makeLogger(BRIDGE_SERVICE_NAME, 'silent'),
+			// Graph is quick to answer here, so the wait for it to see a new app is short.
+			retry: { intervalMs: 5, limitMs: 100 }
 		}),
 		bridgeAppId: microsoft.clientId,
 		onboardingAppId: onboarding.clientId,

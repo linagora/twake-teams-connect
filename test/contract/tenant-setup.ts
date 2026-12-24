@@ -52,6 +52,9 @@ export interface TenantSetupContext {
 // The grants of an application fill more than one page of Graph's answer past this number.
 const MORE_THAN_A_PAGE = 25;
 
+// Answers of 400 that outlast the wait of a session that has just added an app.
+const LASTING_REFUSAL = 60;
+
 function expectOk<T extends object | null>(result: AdapterResult<T>): T {
 	if (!result.ok) throw new Error(`The call failed with ${result.failure}`);
 	return result.value;
@@ -231,6 +234,63 @@ export function describeTenantSetupContract(
 					'Chat.Read',
 					'User.Read'
 				]);
+			});
+		});
+
+		it('waits for Graph to see an app that it has just added, and makes the grant when Graph answers 400 or 404 at first', async (testContext) => {
+			await withSession(async (session, tenant) => {
+				if (tenant.scriptFault === null) return testContext.skip('The target cannot script faults');
+				const application = expectOk(await session.addApplication(tenant.bridgeAppId));
+				await tenant.scriptFault('grant', 400);
+				await tenant.scriptFault('grant', 404);
+
+				expectOk(await session.grantToAllAccounts(application, SIGN_IN_SCOPES));
+
+				const grants = findHeld(await tenant.listApplications(), tenant.bridgeAppId)?.grants;
+				expect(grants).toHaveLength(1);
+				expect(grants?.[0]?.scope.split(' ').sort()).toEqual([...SIGN_IN_SCOPES].sort());
+			});
+		});
+
+		it('gives up on an app that it has just added when Graph goes on answering 400', async (testContext) => {
+			await withSession(async (session, tenant) => {
+				if (tenant.scriptFault === null) return testContext.skip('The target cannot script faults');
+				const application = expectOk(await session.addApplication(tenant.bridgeAppId));
+				for (let answered = 0; answered < LASTING_REFUSAL; answered += 1) {
+					await tenant.scriptFault('grant', 400);
+				}
+
+				const refused = await session.grantToAllAccounts(application, SIGN_IN_SCOPES);
+
+				expect(refused).toMatchObject({ ok: false, failure: 'REFUSED' });
+			});
+		});
+
+		it('does not wait at a 403, which Graph does not answer for an object that it does not see yet', async (testContext) => {
+			await withSession(async (session, tenant) => {
+				if (tenant.scriptFault === null) return testContext.skip('The target cannot script faults');
+				const application = expectOk(await session.addApplication(tenant.bridgeAppId));
+				await tenant.scriptFault('grant', 403);
+
+				const refused = await session.grantToAllAccounts(application, SIGN_IN_SCOPES);
+
+				expect(refused).toMatchObject({ ok: false, failure: 'REFUSED' });
+			});
+		});
+
+		it('does not wait for an app that it did not add', async (testContext) => {
+			await withSession(async (session, tenant) => {
+				if (tenant.scriptFault === null || tenant.consentIndividually === null) {
+					return testContext.skip('The target cannot script faults or have accounts consent');
+				}
+				await tenant.consentIndividually(tenant.bridgeAppId, 1);
+				const held = expectOk(await session.findApplication(tenant.bridgeAppId));
+				if (held === null) throw new Error('The tenant holds no LINAGORA app');
+				await tenant.scriptFault('grant', 400);
+
+				const refused = await session.grantToAllAccounts(held, SIGN_IN_SCOPES);
+
+				expect(refused).toMatchObject({ ok: false, failure: 'REFUSED' });
 			});
 		});
 

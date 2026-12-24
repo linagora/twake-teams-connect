@@ -26,7 +26,8 @@
               "name": "Acme Industries",
               "emailDomains": [
                 "acme.example.com"
-              ]
+              ],
+              "setup": "done"
             },
             "partners": [
               {
@@ -34,7 +35,8 @@
                 "name": "Stark Partners",
                 "emailDomains": [
                   "stark.example.com"
-                ]
+                ],
+                "setup": "incomplete"
               }
             ]
           }
@@ -112,7 +114,8 @@
               "name": "Initech",
               "emailDomains": [
                 "initech.example.com"
-              ]
+              ],
+              "setup": "byHand"
             },
             "partners": []
           }

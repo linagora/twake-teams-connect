@@ -1,4 +1,4 @@
-import { allowlistSchema, type Tenant } from '../../config.js';
+import { allowlistSchema } from '../../config.js';
 import { fetchAllowlistLinks, type AllowlistEntryLinks } from '../bridges/allowlist-links.js';
 import type { BridgeRunnerDeps } from '../bridges/creation.js';
 import { computeBridgeState, type BridgeViewState } from '../bridges/states.js';
@@ -6,6 +6,7 @@ import { findOrganizationBridge, listBridges, type BridgeRow } from '../bridges/
 import { summarizeBridge, type BridgeSummary } from '../bridges/summary.js';
 import type { ChangeIssue } from '../bridges/tenants-and-allowlist.js';
 import type { OrganizationPatterns } from '../config.js';
+import type { SetUpTenant } from '../connections/setups.js';
 import type { ControlPlaneApi } from '../organizations/control-plane.js';
 import { makeAdminTracePage, type AdminTracePage } from '../trace/admin-page.js';
 import { parseTraceQuery } from '../trace/query.js';
@@ -55,8 +56,8 @@ export type OrganizationDetailsRead =
 export interface OrganizationBridgeRead {
 	readonly serverName: string;
 	readonly state: BridgeViewState;
-	readonly home: Tenant | null;
-	readonly partners: readonly Tenant[];
+	readonly home: SetUpTenant | null;
+	readonly partners: readonly SetUpTenant[];
 	// The Matrix accounts of the bridge's allowlist, which its row holds, in lowercase.
 	readonly allowlistedUserIds: ReadonlySet<string>;
 }
@@ -114,16 +115,16 @@ export interface ConsoleReadsDeps {
 }
 
 export function makeConsoleReads(deps: ConsoleReadsDeps): ConsoleReads {
-	const describeBridge = (row: BridgeRow): OrganizationBridgeRead => ({
+	const describeBridge = async (row: BridgeRow): Promise<OrganizationBridgeRead> => ({
 		serverName: row.serverName,
 		state: computeBridgeState(row.state, deps.bridges.processes.getStatus(row.id)),
-		...describeTenants(row),
+		...(await describeTenants(deps.bridges.database, row)),
 		allowlistedUserIds: new Set(
 			allowlistSchema.parse(row.allowlist).map(({ matrixUserId }) => matrixUserId.toLowerCase())
 		)
 	});
 	const summarizeWithTenants = (row: BridgeRow): Promise<BridgeWithTenants> =>
-		summarizeBridgeWithTenants(deps.bridges.processes, row);
+		summarizeBridgeWithTenants(deps.bridges.database, deps.bridges.processes, row);
 	// The organizations the control plane deploys joined with the platform's bridges that are not
 	// deleted, each bridge told as `tell` says from what `summarize` reads of its row, or null while
 	// the control plane does not answer.
@@ -206,12 +207,15 @@ export function makeConsoleReads(deps: ConsoleReadsDeps): ConsoleReads {
 		},
 		readOrganizationBridge: async (organizationId) => {
 			const row = await findOrganizationBridge(deps.bridges.database, organizationId);
-			return row === null ? null : describeBridge(row);
+			return row === null ? null : await describeBridge(row);
 		},
 		readAllowlist: async (organizationId) => {
 			const row = await findOrganizationBridge(deps.bridges.database, organizationId);
 			if (row === null) return null;
-			return { ...describeBridge(row), entries: await fetchAllowlistLinks(deps.bridges, row) };
+			return {
+				...(await describeBridge(row)),
+				entries: await fetchAllowlistLinks(deps.bridges, row)
+			};
 		},
 		readTrace: async (query) => {
 			const parsed = parseTraceQuery(query);

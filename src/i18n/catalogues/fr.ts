@@ -73,6 +73,45 @@ export const FRENCH: Catalogue = {
 			'Attribuer les comptes invités à l’application : sous Utilisateurs et groupes (Users and groups), Ajouter un utilisateur/groupe (Add user/group), choisissez chaque compte invité, puis Attribuer (Assign).',
 		script: (appId) =>
 			`Pour un tenant partenaire, un script fait tout cela en une commande, comptes invités compris : ${SCRIPT_NAME}, que la personne qui vous a envoyé cette URL de connexion peut vous donner. Son paramètre -AppId est ${appId}.`,
+		setup: {
+			title: 'Ce que la plateforme fait aussi dans votre tenant',
+			intro: `Une fois que vous avez consenti, la plateforme prépare aussi votre tenant, dans votre propre session : elle ajoute l’application ${APP_NAME} à votre tenant, lui accorde les six permissions ci-dessous pour tous les comptes de votre tenant, puis supprime de votre tenant son application d’onboarding et ne garde aucun jeton.`,
+			roles:
+				'Votre compte doit avoir le rôle Administrateur d’application cloud (Cloud Application Administrator) ou Administrateur d’application (Application Administrator) de Microsoft Entra. Il n’a besoin d’aucune licence Teams.',
+			onboardingTitle: `Ce que l’application d’onboarding ${APP_NAME} peut faire dans votre tenant`,
+			onboardingIntro:
+				'Microsoft vous montre ces permissions sur sa page de consentement, que vous acceptez pour votre seul compte. Elles sont toutes déléguées : l’application n’agit qu’en votre nom, avec les droits que vos rôles vous donnent.',
+			onboardingPermissions: {
+				'User.Read': 'Lire votre profil, ainsi que le nom et les domaines de votre organisation.',
+				'User.ReadBasic.All': 'Trouver un compte de votre tenant par son adresse e-mail.',
+				'Application.Read.All':
+					'Lire les applications de votre tenant, pour trouver celle de la passerelle.',
+				'Application.ReadWrite.All': `Ajouter l’application ${APP_NAME} à votre tenant, et en supprimer l’application d’onboarding.`,
+				'AppRoleAssignment.ReadWrite.All': `Attribuer des comptes à l’application ${APP_NAME}.`,
+				'DelegatedPermissionGrant.ReadWrite.All': `Accorder à l’application ${APP_NAME} ses permissions pour tous les comptes de votre tenant.`
+			},
+			grantTitle: `Ce que la plateforme accorde à l’application ${APP_NAME}`,
+			grantIntro:
+				'Microsoft ne vous montre pas cet octroi, que la plateforme fait elle-même une fois que vous avez consenti à l’application d’onboarding. L’application reçoit ces six permissions, pour tous les comptes de votre tenant :',
+			next: [
+				'Vous vous connectez sur la page de Microsoft, en administrateur de votre tenant, et vous acceptez les permissions de l’application d’onboarding pour votre seul compte. Laissez décochée la case pour toute votre organisation, si Microsoft la montre : la session fonctionne dans les deux cas.',
+				'La plateforme lit le nom et les domaines de votre tenant, y ajoute l’application, lui accorde ses permissions et supprime l’application d’onboarding de votre tenant. Elle ne garde aucun jeton.',
+				'Cette page dit ensuite ce qui a été fait et ce qui reste à faire dans votre tenant.'
+			],
+			byHand:
+				'Si vous refusez l’application d’onboarding, vous pouvez quand même connecter votre tenant : vous consentez vous-même à l’application sur la page de Microsoft, comme avant, et vous préparez votre tenant à la main.',
+			byHandLabel: 'Connecter sans la préparation',
+			declinedTitle: 'Application d’onboarding refusée',
+			declinedMessage:
+				'Vous avez refusé l’application d’onboarding : la plateforme ne prépare rien dans votre tenant. Vous pouvez quand même connecter votre tenant : consentez à l’application sur la page de Microsoft, puis préparez votre tenant à la main.',
+			declinedLabel: `Consentir à l’application ${APP_NAME}`,
+			done: `La plateforme a ajouté l’application ${APP_NAME} à votre tenant et lui a accordé ses six permissions pour tous les comptes de votre tenant. Elle a ensuite supprimé son application d’onboarding de votre tenant et n’a gardé aucun jeton.`,
+			incomplete: {
+				application: `La plateforme n’a pas pu ajouter l’application ${APP_NAME} à votre tenant : Microsoft a refusé, ou n’a pas répondu. Consentez à l’application sur la page de Microsoft, comme le dit le guide, puis faites les étapes ci-dessous.`,
+				grant: `La plateforme a ajouté l’application ${APP_NAME} à votre tenant, mais n’a pas pu lui accorder ses permissions : Microsoft a refusé, ou n’a pas répondu. Consentez à l’application sur la page de Microsoft, comme le dit le guide, puis faites les étapes ci-dessous.`,
+				cleanup: `La plateforme n’a pas pu supprimer son application d’onboarding de votre tenant. Supprimez vous-même l’application d’entreprise nommée ${APP_NAME} onboarding : dans le centre d’administration Microsoft Entra, sous Applications d’entreprise (Enterprise applications).`
+			}
+		},
 		failures: {
 			unknown: {
 				title: 'URL de connexion inconnue',

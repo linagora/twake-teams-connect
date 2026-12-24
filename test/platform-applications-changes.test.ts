@@ -1112,7 +1112,8 @@ describe('what Twake Pro and the Twake dashboard change in the platform', () => 
 						{
 							id: STARK.id,
 							name: 'Stark Industries',
-							emailDomains: ['stark.example.com', 'stark-labs.example.com']
+							emailDomains: ['stark.example.com', 'stark-labs.example.com'],
+							setup: 'byHand'
 						}
 					]);
 				},
@@ -1135,7 +1136,10 @@ describe('what Twake Pro and the Twake dashboard change in the platform', () => 
 					expect(await readRecordsSince(records)).toEqual([
 						{ action: 'tenants.set', outcome: 'done', ...asTwakePro(ADAM) }
 					]);
-					expect((await readBridge('acme')).tenants).toEqual({ home: ACME_HOME, partners: [] });
+					expect((await readBridge('acme')).tenants).toEqual({
+						home: { ...ACME_HOME, setup: 'byHand' },
+						partners: []
+					});
 				},
 				START_TIMEOUT_MS
 			);

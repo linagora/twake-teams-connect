@@ -24,7 +24,8 @@
           "name": "Initech",
           "emailDomains": [
             "initech.example.com"
-          ]
+          ],
+          "setup": "byHand"
         },
         "partners": []
       }

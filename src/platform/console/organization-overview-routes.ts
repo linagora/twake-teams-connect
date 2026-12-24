@@ -1,8 +1,8 @@
 import type { FastifyInstance } from 'fastify';
 
-import type { Tenant } from '../../config.js';
 import { reportError } from '../../infra/errors.js';
 import type { BridgeViewState } from '../bridges/states.js';
+import type { SetUpTenant } from '../connections/setups.js';
 import { LdapRestError, type DirectoryAdmin } from '../directory/ldap-rest.js';
 import type { ApiContext } from './context.js';
 import { getOrganizationScope, type OrganizationScope } from './organization-scope.js';
@@ -32,11 +32,11 @@ export interface BridgeView {
 	readonly state: BridgeViewState;
 }
 
-// The tenants the bridge holds: none for a bridge that waits for its home tenant, and the partner
-// tenants it has so far.
+// The tenants the bridge holds, each with how it was set up: none for a bridge that waits for its
+// home tenant, and the partner tenants it has so far.
 export interface TenantsView {
-	readonly home: Tenant | null;
-	readonly partners: readonly Tenant[];
+	readonly home: SetUpTenant | null;
+	readonly partners: readonly SetUpTenant[];
 }
 
 export type AdminView = Pick<DirectoryAdmin, 'uid' | 'displayName' | 'mail' | 'role' | 'status'>;

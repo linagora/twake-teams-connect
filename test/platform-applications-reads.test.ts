@@ -26,7 +26,7 @@ import {
 	makeConsoleAuthor,
 	saveTraceRecords
 } from './harness/trace-records.js';
-import { failConnection, saveLink, setBridgeState } from './harness/postgres.js';
+import { failConnection, saveLink, saveTenantSetup, setBridgeState } from './harness/postgres.js';
 import {
 	expectSample,
 	listComparedSamplesOf,
@@ -294,6 +294,15 @@ describe('what Twake Pro and the Twake dashboard read of the platform', () => {
 			},
 			201
 		);
+		// The platform's session set its home tenant up, and stopped at a step in its partner's.
+		await saveTenantSetup(platform.databaseUrl, acme, ACME_HOME.id, {
+			state: 'done',
+			failedStep: null
+		});
+		await saveTenantSetup(platform.databaseUrl, acme, STARK.id, {
+			state: 'incomplete',
+			failedStep: 'grant'
+		});
 		const entry = (localpart: string, email: string, tenants: readonly string[]) => ({
 			matrixUserId: `@${localpart}:acme.example.com`,
 			email,

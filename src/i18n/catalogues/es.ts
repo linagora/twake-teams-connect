@@ -74,6 +74,46 @@ export const SPANISH: Catalogue = {
 			'Asignar las cuentas de invitado a la aplicación: en Usuarios y grupos (Users and groups), seleccione Agregar usuario o grupo (Add user/group), elija cada cuenta de invitado y seleccione Asignar (Assign).',
 		script: (appId) =>
 			`Para un inquilino asociado, un script hace todo esto con un solo comando, cuentas de invitado incluidas: ${SCRIPT_NAME}, que puede darle la persona que le envió esta URL de conexión. Su parámetro -AppId es ${appId}.`,
+		setup: {
+			title: 'Lo que la plataforma hace además en su inquilino',
+			intro: `Una vez que usted da su consentimiento, la plataforma también prepara su inquilino, en su propia sesión: añade la aplicación ${APP_NAME} a su inquilino, le concede los seis permisos de abajo para todas las cuentas de su inquilino, luego elimina de su inquilino su aplicación de incorporación y no conserva ningún token.`,
+			roles:
+				'Su cuenta necesita el rol de Administrador de aplicaciones en la nube (Cloud Application Administrator) o de Administrador de aplicaciones (Application Administrator) de Microsoft Entra. No necesita ninguna licencia de Teams.',
+			onboardingTitle: `Lo que la aplicación de incorporación ${APP_NAME} puede hacer en su inquilino`,
+			onboardingIntro:
+				'Microsoft le muestra estos permisos en su página de consentimiento, que usted acepta solo para su propia cuenta. Todos son delegados: la aplicación solo actúa en su nombre, con los derechos que le dan sus roles.',
+			onboardingPermissions: {
+				'User.Read': 'Leer su perfil, y el nombre y los dominios de su organización.',
+				'User.ReadBasic.All':
+					'Encontrar una cuenta de su inquilino por su dirección de correo electrónico.',
+				'Application.Read.All':
+					'Leer las aplicaciones de su inquilino, para encontrar la de la pasarela.',
+				'Application.ReadWrite.All': `Añadir la aplicación ${APP_NAME} a su inquilino y eliminar de él la aplicación de incorporación.`,
+				'AppRoleAssignment.ReadWrite.All': `Asignar cuentas a la aplicación ${APP_NAME}.`,
+				'DelegatedPermissionGrant.ReadWrite.All': `Conceder a la aplicación ${APP_NAME} sus permisos para todas las cuentas de su inquilino.`
+			},
+			grantTitle: `Lo que la plataforma concede a la aplicación ${APP_NAME}`,
+			grantIntro:
+				'Microsoft no le muestra esta concesión, que la plataforma hace ella misma cuando usted ha dado su consentimiento a la aplicación de incorporación. La aplicación recibe estos seis permisos, para todas las cuentas de su inquilino:',
+			next: [
+				'Usted inicia sesión en la página de Microsoft, como administrador de su inquilino, y acepta los permisos de la aplicación de incorporación solo para su propia cuenta. Deje sin marcar la casilla para toda su organización, si Microsoft la muestra: la sesión funciona de las dos maneras.',
+				'La plataforma lee el nombre y los dominios de su inquilino, le añade la aplicación, le concede sus permisos y elimina de su inquilino la aplicación de incorporación. No conserva ningún token.',
+				'Esta página dice luego lo que se hizo y lo que queda por hacer en su inquilino.'
+			],
+			byHand:
+				'Si rechaza la aplicación de incorporación, aun así puede conectar su inquilino: usted mismo da su consentimiento a la aplicación en la página de Microsoft, como antes, y prepara su inquilino a mano.',
+			byHandLabel: 'Conectar sin la preparación',
+			declinedTitle: 'Aplicación de incorporación rechazada',
+			declinedMessage:
+				'Usted rechazó la aplicación de incorporación, así que la plataforma no prepara nada en su inquilino. Aun así puede conectar su inquilino: dé su consentimiento a la aplicación en la página de Microsoft y luego prepare su inquilino a mano.',
+			declinedLabel: `Dar el consentimiento a la aplicación ${APP_NAME}`,
+			done: `La plataforma añadió la aplicación ${APP_NAME} a su inquilino y le concedió sus seis permisos para todas las cuentas de su inquilino. Luego eliminó de su inquilino su aplicación de incorporación y no conservó ningún token.`,
+			incomplete: {
+				application: `La plataforma no pudo añadir la aplicación ${APP_NAME} a su inquilino: Microsoft la rechazó o no respondió. Dé su consentimiento a la aplicación en la página de Microsoft, como dice la guía, y haga luego los pasos de abajo.`,
+				grant: `La plataforma añadió la aplicación ${APP_NAME} a su inquilino, pero no pudo concederle sus permisos: Microsoft lo rechazó o no respondió. Dé su consentimiento a la aplicación en la página de Microsoft, como dice la guía, y haga luego los pasos de abajo.`,
+				cleanup: `La plataforma no pudo eliminar su aplicación de incorporación de su inquilino. Elimine usted mismo la aplicación empresarial llamada ${APP_NAME} onboarding: en el centro de administración de Microsoft Entra, en Aplicaciones empresariales (Enterprise applications).`
+			}
+		},
 		failures: {
 			unknown: {
 				title: 'URL de conexión desconocida',
