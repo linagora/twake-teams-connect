@@ -4,7 +4,7 @@ What the bridge reads from the homeserver and the calls it makes to it, as ADR 0
 
 ## Events consumed
 
-The homeserver pushes its transactions to `PUT /_matrix/app/v1/transactions/{txnId}`. The bridge skips the events its own users sent, the bridge bot's and the ghosts', and acts on these:
+The homeserver pushes its transactions to `PUT /_matrix/app/v1/transactions/{txnId}`. The bridge skips the events its own users sent, the bridge bot's and the ghosts', and those it sent in a linked internal user's name, which carry its marker (#7), such as the redaction of a message the user sent from Twake Chat that they deleted in Teams (#428), and acts on these:
 
 | Event | When | Effect |
 | --- | --- | --- |
@@ -88,7 +88,7 @@ The sign-in pages, the inbox worker and the chat request worker make these calls
 | `GET /_matrix/client/v3/user/{userId}/account_data/m.direct`, then `PUT` of the list with the room added under its ghost | The membership read shows an invite to a 1:1's portal room that the list does not hold yet |
 | `POST /_matrix/client/v3/rooms/{roomId}/join` | The membership read shows an invite, in a 1:1's room after the list holds it |
 | `POST /_matrix/media/v3/upload`, then `PUT /_matrix/client/v3/rooms/{roomId}/send/m.room.message/{txnId}`, with `?ts={created}` in a room's history | A message a linked internal user wrote in Teams, its images and its files, as a ghost's would go, with `com.linagora.twake_teams_connect.double_puppet: true` in each event's content |
-| `PUT /_matrix/client/v3/rooms/{roomId}/send/m.room.message/{txnId}` with an `m.replace` relation, `PUT /_matrix/client/v3/rooms/{roomId}/send/m.reaction/{txnId}` and `PUT /_matrix/client/v3/rooms/{roomId}/redact/{eventId}/{txnId}` | A linked internal user's edit of their message in Teams, a reaction they add there, and the redaction of the events of a message they deleted there and of a reaction they took back, each in their name and with the same marker in its content. An event their ghost posted before they linked is redacted by that ghost, with the main registration's token |
+| `PUT /_matrix/client/v3/rooms/{roomId}/send/m.room.message/{txnId}` with an `m.replace` relation, `PUT /_matrix/client/v3/rooms/{roomId}/send/m.reaction/{txnId}` and `PUT /_matrix/client/v3/rooms/{roomId}/redact/{eventId}/{txnId}` | A linked internal user's edit of their message in Teams, a reaction they add there, and the redaction of the events of a message they deleted there and of a reaction they took back, each in their name and with the same marker in its content, whether the bridge relayed the message from Teams or they sent it from Twake Chat, which a reaction they set from Twake Chat is as well (#428). An event their ghost posted before they linked is redacted by that ghost, with the main registration's token, or, in a group's room, whose ghost of a person who linked left it, by the bridge bot, with no marker, as for any call the bot makes (#428) |
 | `GET /_matrix/client/v3/rooms/{roomId}/event/{eventId}` and `GET /_matrix/client/v1/rooms/{roomId}/relations/{eventId}/m.replace` | Before such a change, to tell who sent the event, and to find the replacements of a deleted message's text: as the bridge bot in a group's room, as the ghost that created a 1:1's room, and in the internal user's name in a 1:1 whose room names none |
 
 ## Calls to the Twake Chat server
