@@ -4,15 +4,24 @@ import { isRedactedMessage } from '../../homeserver/events.js';
 import {
 	makeFailureIds,
 	type HomeserverFailure,
-	type HomeserverGateway
+	type HomeserverGateway,
+	type Poster
 } from '../../homeserver/gateway.js';
 import type { DatabaseHandle, DatabaseTransaction } from '../../infra/db.js';
 import type { LogIds } from '../../infra/errors.js';
 import type { Logger } from '../../infra/logger.js';
-import type { ChatType, MessageReaction, TeamsMessage, TeamsUser } from '../../product/port.js';
+import {
+	isSameTeamsUser,
+	type MessageReaction,
+	type TeamsMessage,
+	type TeamsUser
+} from '../../product/port.js';
 import { makeTeamsCorrelationId } from './correlation.js';
 import type { GhostDirectory } from './ghosts.js';
-import { computeDigest } from './message-map.js';
+import { fetchLinksByTeamsUserIds, fetchMemberLinks, type LinkRow } from './member-links.js';
+import { computeDigest, fetchSentReactions, type RecordedReaction } from './message-map.js';
+import type { PortalRoom } from './portal-room.js';
+import { makeEventReader, makePosterOfUser } from './posters.js';
 import { relayedReactions } from './schema.js';
 
 export interface ReactionDeps {
@@ -34,12 +43,10 @@ export interface ReactionChanges {
 
 export const NO_REACTION_CHANGES: ReactionChanges = { shown: [], hidden: [] };
 
-// The message whose reactions cross: its portal room, its chat's type, and the event it became
-// there.
+// The message whose reactions cross: its portal room, and the event it became there.
 export interface ReactedMessage {
 	readonly message: TeamsMessage;
-	readonly roomId: string;
-	readonly chatType: ChatType;
+	readonly room: Pick<PortalRoom, 'roomId' | 'chatType' | 'teamsUserId'>;
 	readonly eventId: string;
 	readonly ids: LogIds;
 }
@@ -87,43 +94,50 @@ export function findEmoji(text: string): string | null {
 	return RGI_EMOJI.test(qualified) ? qualified : null;
 }
 
-// Shows in the portal room each reaction of the message that a Teams user without a link set and
-// the room does not show yet, as that user's ghost's m.reaction, and redacts each one the room
-// shows that Teams no longer lists. A reaction of a link's account, as one the bridge set for an
-// internal user, never comes back as a ghost's, and one without an emoji does not cross. Reactions
-// count by their key, so that two Teams types with one emoji show once. Each reaction's transaction
-// id holds the event it annotates and when Teams says it was set, so that one set again after it was
-// taken back, or on a message posted again after its writer undid its deletion, gets an event of its
-// own; the homeserver keeps a transaction id for a while only, so a reaction it already shows, which
-// it refuses again as M_DUPLICATE_ANNOTATION, is found among the event's annotations.
+// Shows in the portal room each reaction of the message that the room does not show yet, as the
+// m.reaction of the Teams user who set it: their ghost's, or, for a linked internal user, their own
+// Matrix account's, in their name (#7), and redacts each one the room shows that Teams no longer
+// lists. A reaction of a link's account that the bridge set itself for the internal user comes back
+// in Teams' list, and shows nothing more: their reaction is in the room already; it counts as listed
+// all the same, so that a row of it, as a reaction taken for one added in Teams leaves, goes only
+// when Teams no longer lists it. One without an emoji does not cross. Reactions count by their key,
+// so that two Teams types with one emoji show once. Each reaction's transaction id holds the event
+// it annotates and when Teams says it was set, so that one set again after it was taken back, or on
+// a message posted again after its writer undid its deletion, gets an event of its own; the
+// homeserver keeps a transaction id for a while only, so a reaction it already shows, which it
+// refuses again as M_DUPLICATE_ANNOTATION, is found among the event's annotations.
 export async function relayReactions(
 	deps: ReactionDeps,
-	reacted: ReactedMessage,
-	isLinked: (user: TeamsUser) => boolean
+	reacted: ReactedMessage
 ): Promise<ReactionHandling> {
-	const { message, roomId, eventId, ids } = reacted;
+	const { message, room, eventId, ids } = reacted;
 	const shownRows = await fetchShownReactions(deps.database, message.chatId, message.id);
-	const wanted = findWantedReactions(deps, message, isLinked, ids);
-	const unshown = wanted.filter(
-		({ user, key }) =>
+	const reactors = message.reactions.flatMap(({ user }) => (user === null ? [] : [user]));
+	const links = await fetchMemberLinks(deps.database, reactors);
+	const sentRows =
+		links.length === 0 ? [] : await fetchSentReactions(deps.database, message.chatId, message.id);
+	const listed = findListedReactions(deps, message, { links, sentRows }, ids);
+	const unshown = listed.filter(
+		({ user, key, isSetByBridge }) =>
+			!isSetByBridge &&
 			!shownRows.some((candidate) => isSameReaction(candidate, makeRow(message, user, key)))
 	);
 	const [first] = unshown;
 	const state =
-		first === undefined ? EVENT_SHOWN : await fetchReactedEventState(deps, reacted, first.user);
+		first === undefined ? EVENT_SHOWN : await fetchReactedEventState(deps, reacted, first);
 	if (state.kind === 'postponed') return state;
 	const toShow = state.kind === 'shown' ? unshown : [];
 	const correlationId = makeTeamsCorrelationId(message.chatId, message.id);
 	const shown: ShownReaction[] = [];
-	for (const { reaction, user, key } of toShow) {
+	for (const { reaction, user, key, link } of toShow) {
 		const row = makeRow(message, user, key);
-		const ghostUserId = deps.ghosts.makeGhostUserId(user.teamsUserId);
+		const poster = makePosterOfUser(deps.ghosts, user.teamsUserId, link);
 		const digest = computeReactionDigest(eventId, user, key, reaction);
 		const transactionId = `${correlationId}.reaction.${digest}`;
-		const sent = await deps.gateway.sendReaction(ghostUserId, roomId, eventId, key, transactionId);
+		const sent = await deps.gateway.sendReaction(poster, room.roomId, eventId, key, transactionId);
 		const shownEventId = sent.ok
 			? sent.value
-			: await findShownReaction(deps, sent.failure, { ghostUserId, roomId, eventId, key });
+			: await findShownReaction(deps, sent.failure, { poster, roomId: room.roomId, eventId, key });
 		if (typeof shownEventId === 'string') {
 			shown.push({ ...row, eventId: shownEventId });
 		} else if (shownEventId.kind === 'transient') {
@@ -134,14 +148,22 @@ export async function relayReactions(
 	}
 	// A redaction the homeserver refuses for good is not tried again: the row goes all the same.
 	const hidden: ShownReaction[] = [];
-	const wantedRows = wanted.map(({ user, key }) => makeRow(message, user, key));
-	for (const row of shownRows) {
-		if (wantedRows.some((candidate) => isSameReaction(candidate, row))) continue;
-		const ghostUserId = deps.ghosts.makeGhostUserId(row.teamsUserId);
+	const listedRows = listed.map(({ user, key }) => makeRow(message, user, key));
+	const toHide = shownRows.filter(
+		(row) => !listedRows.some((candidate) => isSameReaction(candidate, row))
+	);
+	const hiddenLinks = await fetchLinksByTeamsUserIds(
+		deps.database,
+		toHide.map(({ teamsUserId }) => teamsUserId)
+	);
+	for (const row of toHide) {
+		const link =
+			hiddenLinks.find(({ teamsUserId }) => teamsUserId.toLowerCase() === row.teamsUserId) ?? null;
 		const transactionId = `${correlationId}.unreaction.${computeDigest(row.eventId)}`;
+		const poster = makePosterOfUser(deps.ghosts, row.teamsUserId, link);
 		const redacted = await deps.gateway.redactEvent(
-			ghostUserId,
-			roomId,
+			poster,
+			room.roomId,
 			row.eventId,
 			transactionId
 		);
@@ -181,10 +203,15 @@ export async function saveReactionChanges(
 	}
 }
 
-interface WantedReaction {
+// A reaction Teams lists, as one user and key.
+interface ListedReaction {
 	readonly reaction: MessageReaction;
 	readonly user: TeamsUser;
 	readonly key: string;
+	// The link of the user, when they are a linked internal user.
+	readonly link: LinkRow | null;
+	// Whether the bridge set it in Teams for that user, from Twake Chat.
+	readonly isSetByBridge: boolean;
 }
 
 // Whether the event the reactions annotate still shows its message.
@@ -200,17 +227,17 @@ const EVENT_HIDDEN: EventState = { kind: 'hidden' };
 // message in Twake Chat redacts its event, but the Teams message stays, since that deletion does not
 // reach Teams, and the chat's Teams users may still react to it: on the redacted event, no client
 // would show their reactions (run R17, docs/research/2026-12-07-beyond-plain-text.md). The room's
-// ghost reads the event in a 1:1; the bridge bot does in a group, where the ghost of a member who
-// reacted may be outside the room. An event the homeserver refuses to serve for good takes no
-// reaction either.
+// ghost reads the event in a 1:1, as the reactor's own when they have no link; the bridge bot does
+// in a group, where the ghost of a member who reacted may be outside the room. An event the
+// homeserver refuses to serve for good takes no reaction either.
 async function fetchReactedEventState(
 	deps: ReactionDeps,
 	reacted: ReactedMessage,
-	reactor: TeamsUser
+	first: ListedReaction
 ): Promise<EventState> {
-	const { roomId, chatType, eventId, ids } = reacted;
-	const reader = chatType === 'group' ? null : deps.ghosts.makeGhostUserId(reactor.teamsUserId);
-	const read = await deps.gateway.fetchEvent(reader, roomId, eventId);
+	const { room, eventId, ids } = reacted;
+	const reader = makeEventReader(deps.ghosts, room, first.user, first.link);
+	const read = await deps.gateway.fetchEvent(reader, room.roomId, eventId);
 	if (!read.ok && read.failure.kind === 'transient') {
 		return { kind: 'postponed', failure: read.failure };
 	}
@@ -223,41 +250,56 @@ async function fetchReactedEventState(
 	return EVENT_HIDDEN;
 }
 
-// The message's reactions that cross, one for each user and key.
-function findWantedReactions(
+// The links of the message's reactors, and the reactions the bridge set in Teams to the message.
+interface Reactors {
+	readonly links: readonly LinkRow[];
+	readonly sentRows: readonly RecordedReaction[];
+}
+
+// The message's reactions that cross, one for each user and key, those of Teams users without a link
+// and of linked internal users, with the reaction types read as the room shows them, by their key.
+// Those the bridge set for an internal user are listed too, and marked: the room shows them
+// already as theirs.
+function findListedReactions(
 	deps: ReactionDeps,
 	message: TeamsMessage,
-	isLinked: (user: TeamsUser) => boolean,
+	{ links, sentRows }: Reactors,
 	ids: LogIds
-): WantedReaction[] {
-	const wanted: WantedReaction[] = [];
+): ListedReaction[] {
+	const listed: ListedReaction[] = [];
 	for (const reaction of message.reactions) {
 		const { user } = reaction;
-		if (user === null || isLinked(user)) continue;
+		if (user === null) continue;
 		const key = computeReactionKey(reaction.reactionType);
 		if (key === null) {
 			deps.logger.info({ ...ids, reason: 'no emoji' }, 'reaction not shown');
 			continue;
 		}
 		const row = makeRow(message, user, key);
-		if (wanted.some((other) => isSameReaction(makeRow(message, other.user, other.key), row))) {
+		if (listed.some((other) => isSameReaction(makeRow(message, other.user, other.key), row))) {
 			continue;
 		}
-		wanted.push({ reaction, user, key });
+		const link = links.find((candidate) => isSameTeamsUser(candidate, user)) ?? null;
+		const isSetByBridge =
+			link !== null &&
+			sentRows.some(
+				(sent) => sent.linkId === link.id && computeReactionKey(sent.reactionType) === key
+			);
+		listed.push({ reaction, user, key, link, isSetByBridge });
 	}
-	return wanted;
+	return listed;
 }
 
-// The event of the ghost's reaction with the key, which the homeserver refused to make twice, among
+// The event of the poster's reaction with the key, which the homeserver refused to make twice, among
 // the annotations of the event; the failure otherwise.
 async function findShownReaction(
 	deps: ReactionDeps,
 	failure: HomeserverFailure,
-	reaction: { ghostUserId: string; roomId: string; eventId: string; key: string }
+	reaction: { poster: Poster; roomId: string; eventId: string; key: string }
 ): Promise<string | HomeserverFailure> {
 	if (failure.errcode !== 'M_DUPLICATE_ANNOTATION') return failure;
 	const found = await deps.gateway.findReactionEvent(
-		reaction.ghostUserId,
+		reaction.poster,
 		reaction.roomId,
 		reaction.eventId,
 		reaction.key

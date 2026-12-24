@@ -13,6 +13,7 @@ import {
 } from '../../homeserver/events.js';
 import {
 	makeFailureIds,
+	makeGhostReader,
 	type HomeserverFailure,
 	type HomeserverGateway
 } from '../../homeserver/gateway.js';
@@ -541,7 +542,11 @@ async function fetchMessageToSend(
 	ghostUserId: string | null,
 	ids: LogIds
 ): Promise<Preparation> {
-	const read = await deps.gateway.fetchEvent(ghostUserId, entry.roomId, entry.eventId);
+	const read = await deps.gateway.fetchEvent(
+		makeGhostReader(ghostUserId),
+		entry.roomId,
+		entry.eventId
+	);
 	if (!read.ok) return makeEventReadFailure(read.failure, ids);
 	if (entry.kind !== 'message') {
 		return fetchReactionToSend(deps, entry, link, findOutgoingChange(read.value), ids);
@@ -671,7 +676,11 @@ async function fetchFileToSend(
 	// found none if it came between the event's read and the URL's save: the event is read again,
 	// and a URL saved for a redacted one deleted. A redaction this read does not show yet comes to
 	// the endpoint once the URL is saved.
-	const reread = await deps.gateway.fetchEvent(entry.ghostUserId, entry.roomId, entry.eventId);
+	const reread = await deps.gateway.fetchEvent(
+		makeGhostReader(entry.ghostUserId),
+		entry.roomId,
+		entry.eventId
+	);
 	if (!reread.ok) return makeEventReadFailure(reread.failure, ids);
 	if (findOutgoingMessage(reread.value) === null) {
 		await deleteFileUrl(deps.database, saved.id);

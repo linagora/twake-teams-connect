@@ -12,7 +12,6 @@ import {
 	isSameTeamsUser,
 	type ChatMember,
 	type ChatMembers,
-	type ChatType,
 	type ImageContent,
 	type LinkAccess,
 	type MessageImage,
@@ -58,6 +57,7 @@ import {
 	type PortalRoomDeps,
 	type PortalRoomOpening
 } from './portal-room.js';
+import { makeEventReader, makePosterOfSender } from './posters.js';
 import {
 	NO_REACTION_CHANGES,
 	relayReactions,
@@ -300,7 +300,7 @@ export async function bridgeNotifiedMessage(
 			? await fetchRelayedEvents(deps.database, message.chatId, message.id)
 			: null;
 	if (message.deletedAt !== null) {
-		return relayedEvents === null || (await isWrittenByLinkedUser(deps, message))
+		return relayedEvents === null
 			? makeHandled('unsupported', ids)
 			: redactDeletedMessage(deps, message, relayedEvents, ids);
 	}
@@ -318,16 +318,11 @@ export async function bridgeNotifiedMessage(
 	if (decision.kind === 'skip') return makeHandled(decision.outcome, ids);
 	// An edit of a message relayed already shows as a replacement of its text, before the images and
 	// files the message did not show yet, which cross as with any update: whether Teams marks as an
-	// edit the update that brings a pasted image is not known. One a linked internal user made waits
-	// for #7's fourth slice, as their deletions do.
+	// edit the update that brings a pasted image is not known.
 	const { editedAt } = message;
 	const edit =
-		decision.author === null &&
-		isRelayed &&
-		relayedEvents !== null &&
-		editedAt !== null &&
-		isNewEdit(editedAt, relayedEvents)
-			? await showEdit(deps, message, editedAt, relayedEvents, ids)
+		isRelayed && relayedEvents !== null && editedAt !== null && isNewEdit(editedAt, relayedEvents)
+			? await showEdit(deps, message, editedAt, relayedEvents, decision.author, ids)
 			: null;
 	if (edit !== null && (edit.kind !== 'handled' || edit.outcome === 'failed')) return edit;
 	const handled =
@@ -976,14 +971,16 @@ async function relayMappedReactions(
 	return withReactions(deps, message, makeHandled('unsupported', ids), true);
 }
 
-// A message its writer deleted in Teams disappears from the portal room: each event the writer's
-// ghost posted of it, its text, images and files, is redacted by that ghost, then each reaction the
-// room shows of it is taken back, as when Teams no longer lists it. The bridge bot's notices about
-// the message stay. Each event is read first, as the room's ghost in a 1:1 and as the bridge bot in
-// a group, as for a reaction, to find who posted it and whether a redaction emptied it already, so
-// that the deletion handled again redacts nothing twice. A failure that may pass later holds the
-// notification back, whose redactions go again with the same transaction ids; an event the
-// homeserver refuses for good stays, and the others go.
+// A message its writer deleted in Teams disappears from the portal room: each event posted of it,
+// its text, images and files, is redacted by its sender, the writer's ghost, or the writer
+// themselves when they are a linked internal user, in their name (#7), then each reaction the room
+// shows of it is taken back, as when Teams no longer lists it. A message posted before its writer
+// linked is still its ghost's to redact. The bridge bot's notices about the message stay. Each
+// event is read first, as the bridge bot in a group and in a 1:1 as the room's ghost, or the
+// internal user for a room that names none (posters.ts), as for a reaction, to find who posted it
+// and whether a redaction emptied it already, so that the deletion handled again redacts nothing
+// twice. A failure that may pass later holds the notification back, whose redactions go again with
+// the same transaction ids; an event the homeserver refuses for good stays, and the others go.
 async function redactDeletedMessage(
 	deps: TeamsToMatrixDeps,
 	message: TeamsMessage,
@@ -997,7 +994,8 @@ async function redactDeletedMessage(
 	if (relayedEvents.redactedAt === null) {
 		await saveMessageRedaction(deps.database, message.chatId, message.id);
 	}
-	const reader = computeEventReader(deps, room.chatType, message.sender);
+	const author = await findWriterLink(deps, message.sender);
+	const reader = makeEventReader(deps.ghosts, room, message.sender, author);
 	const correlationId = makeTeamsCorrelationId(message.chatId, message.id);
 	// The replacements of its text, an edit's new text included, go with it, and first: Synapse lists
 	// no replacement of a redacted event (probe on the black-box suite's Synapse, 2026-12-13), so a
@@ -1023,7 +1021,8 @@ async function redactDeletedMessage(
 		const { sender } = read.value;
 		if (sender === deps.gateway.botUserId || isRedactedMessage(read.value)) continue;
 		const transactionId = `${correlationId}.redaction.${computeDigest(eventId)}`;
-		const done = await deps.gateway.redactEvent(sender, room.roomId, eventId, transactionId);
+		const poster = makePosterOfSender(sender, author);
+		const done = await deps.gateway.redactEvent(poster, room.roomId, eventId, transactionId);
 		if (!done.ok && done.failure.kind === 'transient') {
 			return handleHomeserverFailure(done.failure, 'redaction', eventIds);
 		}
@@ -1031,11 +1030,12 @@ async function redactDeletedMessage(
 		else deps.logger.warn(makeFailureIds(done.failure, eventIds), 'event not redacted');
 	}
 	// Listing no reaction, the message takes back each one the room shows, whoever set it.
-	const takenBack = await relayReactions(
-		deps,
-		{ ...room, message: { ...message, reactions: [] }, eventId: firstEventId, ids: roomIds },
-		() => false
-	);
+	const takenBack = await relayReactions(deps, {
+		message: { ...message, reactions: [] },
+		room,
+		eventId: firstEventId,
+		ids: roomIds
+	});
 	if (takenBack.kind === 'postponed') {
 		return handleHomeserverFailure(takenBack.failure, 'reaction', roomIds);
 	}
@@ -1049,18 +1049,6 @@ async function redactDeletedMessage(
 		reactions: takenBack.changes,
 		ids: { ...roomIds, eventsRedacted: redacted, reactionsHidden }
 	};
-}
-
-// The room's ghost reads an event of a 1:1; the bridge bot reads one of a group, where the ghost of
-// the message's writer may be outside the room, as for a reaction.
-function computeEventReader(
-	deps: TeamsToMatrixDeps,
-	chatType: ChatType,
-	writer: TeamsUser | null
-): string | null {
-	return chatType === 'group' || writer === null
-		? null
-		: deps.ghosts.makeGhostUserId(writer.teamsUserId);
 }
 
 // An edit the bridge has not handled yet: Teams moves the time of the last edit at each one.
@@ -1077,29 +1065,32 @@ type EditSkipReason = 'text not shown' | 'text emptied' | 'text unchanged';
 const NOTICED_EDITS: ReadonlySet<EditSkipReason> = new Set(['text not shown', 'text emptied']);
 
 // An edit of a Teams message's text shows in the portal room as a replacement of its text event,
-// sent by the ghost that posted it, once per time Teams says the message was edited. The text the
+// sent by whoever posted that event, its sender: the writer's ghost, or the writer themselves when
+// they are a linked internal user, in their name (#7), once per time Teams says the message was
+// edited. A message posted before its writer linked is still their ghost's. The text the
 // room shows, its latest replacement's or the event's own, tells an edit of the text from one that
 // left it as it was, as an edit of the images or files alone; that one changes nothing, as an edit
 // of a message whose text did not cross or that took all its text away: those are logged and
 // recorded as handled, and count unsupported unless something else crosses. Of a message whose
-// first event its ghost posted, the last two get a notice of the bridge bot in reply to that event,
-// since the room keeps showing what Teams no longer does (#11); a notice of the bot's own, standing
-// for a message nothing else of crossed, gets none, as a reply to it would read as about the notice.
-// A failure that may pass later holds the notification back, whose replacement or notice goes again
-// with the same transaction id; a refusal for good counts failed and is recorded as handled too, so
-// that the message's later updates, as its reactions, still cross.
+// first event a Teams user posted, the last two get a notice of the bridge bot in reply to that
+// event, since the room keeps showing what Teams no longer does (#11); a notice of the bot's own,
+// standing for a message nothing else of crossed, gets none, as a reply to it would read as about
+// the notice. A failure that may pass later holds the notification back, whose replacement or
+// notice goes again with the same transaction id; a refusal for good counts failed and is recorded
+// as handled too, so that the message's later updates, as its reactions, still cross.
 async function showEdit(
 	deps: TeamsToMatrixDeps,
 	message: TeamsMessage,
 	editedAt: Date,
 	relayedEvents: RelayedEvents,
+	author: LinkRow | null,
 	ids: LogIds
 ): Promise<Handling> {
 	const [eventId] = relayedEvents.eventIds;
 	const room = await fetchPortalRoom(deps.database, message.chatId);
 	if (room === null || eventId === undefined) return makeHandled('unsupported', ids);
 	const eventIds = { ...ids, roomId: room.roomId, eventId };
-	const reader = computeEventReader(deps, room.chatType, message.sender);
+	const reader = makeEventReader(deps.ghosts, room, message.sender, author);
 	const read = await deps.gateway.fetchEvent(reader, room.roomId, eventId);
 	if (!read.ok) return handleEditFailure(deps, message, editedAt, read.failure, eventIds);
 	const text = computePlainText(message.body);
@@ -1125,8 +1116,8 @@ async function showEdit(
 		return makeHandled('unsupported', eventIds);
 	}
 	const transactionId = `${correlationId}.edit.${editTransactionKey}`;
-	const { sender } = read.value;
-	const sent = await deps.gateway.sendTextEdit(sender, room.roomId, eventId, text, transactionId);
+	const poster = makePosterOfSender(read.value.sender, author);
+	const sent = await deps.gateway.sendTextEdit(poster, room.roomId, eventId, text, transactionId);
 	if (!sent.ok) return handleEditFailure(deps, message, editedAt, sent.failure, eventIds);
 	await saveMessageEdit(deps.database, message.chatId, message.id, editedAt);
 	return {
@@ -1179,12 +1170,8 @@ async function withReactions(
 		fetchPortalRoom(deps.database, message.chatId)
 	]);
 	if (eventId === null || room === null) return handled;
-	const { roomId, chatType } = room;
-	const roomIds = { ...handled.ids, roomId };
-	const reactors = message.reactions.flatMap(({ user }) => (user === null ? [] : [user]));
-	const isLinked = makeIsLinked(await fetchMemberLinks(deps.database, reactors));
-	const reacted = { message, roomId, chatType, eventId, ids: roomIds };
-	const synced = await relayReactions(deps, reacted, isLinked);
+	const roomIds = { ...handled.ids, roomId: room.roomId };
+	const synced = await relayReactions(deps, { message, room, eventId, ids: roomIds });
 	if (synced.kind === 'postponed')
 		return handleHomeserverFailure(synced.failure, 'reaction', roomIds);
 	const { shown, hidden } = synced.changes;
@@ -1288,15 +1275,16 @@ function toImageMessage(
 	};
 }
 
-// Whether a linked internal user wrote the message, whose events show under their own Matrix account
-// (#7): its deletion in Teams waits for #7's fourth slice, which deletes as them. The bridge's main
-// token cannot act as them, and the ghost of their Teams account is in no 1:1's room.
-async function isWrittenByLinkedUser(
+// The link of the message's writer when they are a linked internal user, whose events show under
+// their own Matrix account (#7); null for a Teams user without a link, and for a message with no
+// known writer.
+async function findWriterLink(
 	deps: TeamsToMatrixDeps,
-	message: TeamsMessage
-): Promise<boolean> {
-	const writer = message.sender;
-	return writer !== null && (await fetchMemberLinks(deps.database, [writer])).length > 0;
+	writer: TeamsUser | null
+): Promise<LinkRow | null> {
+	if (writer === null) return null;
+	const [link = null] = await fetchMemberLinks(deps.database, [writer]);
+	return link;
 }
 
 // A call Teams throttled, or that may pass later, waits for its next attempt (#9). One Teams refused

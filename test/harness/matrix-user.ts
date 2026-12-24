@@ -51,7 +51,9 @@ const timeline = z.object({
 			event_id: z.string(),
 			origin_server_ts: z.number(),
 			state_key: z.string().optional(),
-			content: z.record(z.string(), z.unknown())
+			content: z.record(z.string(), z.unknown()),
+			// A redaction's event, at the top of the event before room version 11.
+			redacts: z.string().optional()
 		})
 	)
 });
@@ -161,6 +163,13 @@ const annotation = z.object({
 		key: z.string()
 	})
 });
+
+// An m.room.redaction of a room's timeline: who redacted, the event it redacts, and its content.
+export interface TimelineRedaction {
+	readonly sender: string;
+	readonly redacts: string;
+	readonly content: Readonly<Record<string, unknown>>;
+}
 
 // A room the user is invited to, as their sync shows it.
 export interface Invite {
@@ -605,6 +614,23 @@ export class TestMatrixUser {
 				if (!parsed.success) return [];
 				const { event_id: relatesTo, key } = parsed.data['m.relates_to'];
 				return [{ eventId: event.event_id, sender: event.sender, relatesTo, key }];
+			});
+	}
+
+	// The room's redactions, oldest first: who redacted which event. The event a redaction names is
+	// in its content from room version 11 and at the top of the event before.
+	async fetchRedactions(roomId: string): Promise<TimelineRedaction[]> {
+		const path = `/rooms/${encodeURIComponent(roomId)}/messages?dir=b&limit=100`;
+		const page = timeline.parse(await this.#request('GET', path, null));
+		return page.chunk
+			.filter((event) => event.type === 'm.room.redaction')
+			.reverse()
+			.flatMap((event) => {
+				const inContent = event.content['redacts'];
+				const redacts = typeof inContent === 'string' ? inContent : event.redacts;
+				return redacts === undefined
+					? []
+					: [{ sender: event.sender, redacts, content: event.content }];
 			});
 	}
 

@@ -91,7 +91,7 @@ describe('a reaction a Teams user sets in a 1:1', () => {
 		expect(reaction).toMatchObject({ relatesTo: shown?.eventId, key: '👍' });
 	});
 
-	it("never shows a reaction of the internal user's own Teams account as a ghost's", async () => {
+	it("shows a reaction of the internal user's own Teams account under their own Matrix account, never as a ghost's", async () => {
 		const { guest, teamsUser, chat } = await startChat(stack(), 'lia', 'Tom');
 		const posted = await stack().simulator.postMessage(chat.id, teamsUser.id, '<p>Bonjour</p>');
 		const room = await joinPortalRoom(guest);
@@ -99,10 +99,15 @@ describe('a reaction a Teams user sets in a 1:1', () => {
 
 		await stack().simulator.addReaction(chat.id, posted.messageId, guest.teamsUserId, 'like');
 		await stack().simulator.addReaction(chat.id, posted.messageId, teamsUser.id, '😮');
-		const [reaction, ...others] = await waitForReactions(guest, room, 1);
+		const reactions = await waitForReactions(guest, room, 2);
 
-		expect(others).toEqual([]);
-		expect(reaction).toMatchObject({ sender: room.ghostUserId, key: '😮' });
+		expect(reactions).toHaveLength(2);
+		expect(reactions).toEqual(
+			expect.arrayContaining([
+				expect.objectContaining({ sender: guest.user.matrix.userId, key: '👍' }),
+				expect.objectContaining({ sender: room.ghostUserId, key: '😮' })
+			])
+		);
 	});
 
 	it('does not show a reaction to a message whose event was redacted in the portal room', async () => {

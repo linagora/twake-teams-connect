@@ -30,6 +30,20 @@ export async function fetchMemberLinks(
 		);
 }
 
+// The links of the Teams accounts with these ids, in any tenant: for the users whose reaction a
+// portal room shows and Teams no longer lists, whose tenant the room does not keep. Ids come
+// lowercased, as the portal room keeps them.
+export async function fetchLinksByTeamsUserIds(
+	database: DatabaseHandle,
+	teamsUserIds: readonly string[]
+): Promise<LinkRow[]> {
+	if (teamsUserIds.length === 0) return [];
+	return database.db
+		.select()
+		.from(links)
+		.where(or(...teamsUserIds.map((id) => eq(sql`lower(${links.teamsUserId})`, id))));
+}
+
 // Whether a Teams user is the account of one of the links.
 export function makeIsLinked(linked: readonly LinkRow[]): (user: TeamsUser) => boolean {
 	return (user) => linked.some((link) => isSameTeamsUser(link, user));
