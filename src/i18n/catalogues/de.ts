@@ -401,7 +401,17 @@ export const GERMAN: Catalogue = {
 			notSent:
 				'Diese Nachricht wurde nicht an Teams gesendet: Die Bridge übermittelt diese Art von Nachrichten nicht dorthin.',
 			editNotShown:
-				'Diese Nachricht wurde in Teams bearbeitet, aber die Änderung kann hier nicht angezeigt werden: Öffnen Sie Teams, um sie zu sehen.'
+				'Diese Nachricht wurde in Teams bearbeitet, aber die Änderung kann hier nicht angezeigt werden: Öffnen Sie Teams, um sie zu sehen.',
+			inviteRevokedGroup:
+				'Einladung zurückgezogen: In diesen Raum können nur Personen aus Microsoft Teams oder, wie Sie, mit Teams verknüpfte Personen eingeladen werden, da alle seine Mitglieder an dem Teams-Chat teilnehmen, mit dem er verbunden ist.',
+			memberAdditionUnsupported:
+				'Einladung zurückgezogen: Teams hat diese Person dem Chat nicht hinzugefügt oder erlaubt es Ihrem Konto nicht. Fügen Sie sie in Teams hinzu.',
+			memberAdditionFailed:
+				'Einladung zurückgezogen: Die Bridge konnte diese Person dem Teams-Chat nicht hinzufügen. Versuchen Sie es später erneut; ist Ihre Verknüpfung unterbrochen, stellen Sie sie zuerst wieder her: Öffnen Sie die Anmelde-URL, die der Bridge-Bot Ihnen geschickt hat, oder senden Sie ihm „link“.',
+			memberRemovalUnsupported:
+				'Teams hat diese Person nicht aus dem Chat entfernt oder erlaubt es Ihrem Konto nicht: Sie kehrt in diesen Raum zurück. Entfernen Sie sie in Teams.',
+			memberRemovalFailed:
+				'Die Bridge konnte diese Person nicht aus dem Teams-Chat entfernen: Sie kehrt in diesen Raum zurück. Versuchen Sie es später erneut; ist Ihre Verknüpfung unterbrochen, stellen Sie sie zuerst wieder her: Öffnen Sie die Anmelde-URL, die der Bridge-Bot Ihnen geschickt hat, oder senden Sie ihm „link“.'
 		},
 		rooms: {
 			openingNotice:

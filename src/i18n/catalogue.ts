@@ -243,6 +243,14 @@ export interface MessagesTexts {
 	// In reply to a Teams message whose writer edited it in a way the portal room cannot show: to the
 	// whole room, in the bridge's language.
 	readonly editNotShown: string;
+	// To the person who invited into a group's portal room someone the room cannot take, which the
+	// bridge revoked, and to the one whose invite or removal Teams did not carry out: the invite is
+	// revoked, or the member comes back. Unsupported when Teams refused the change, failed otherwise.
+	readonly inviteRevokedGroup: string;
+	readonly memberAdditionUnsupported: string;
+	readonly memberAdditionFailed: string;
+	readonly memberRemovalUnsupported: string;
+	readonly memberRemovalFailed: string;
 }
 
 // What the bridge bot writes to the whole of a portal room, whose members may each read another

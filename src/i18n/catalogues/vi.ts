@@ -393,7 +393,17 @@ export const VIETNAMESE: Catalogue = {
 			notSent:
 				'Tin nhắn này không được gửi đến Teams: cầu nối không chuyển loại tin nhắn này đến đó.',
 			editNotShown:
-				'Tin nhắn này đã được chỉnh sửa trong Teams, nhưng bản chỉnh sửa không thể hiển thị tại đây: vui lòng mở Teams để xem.'
+				'Tin nhắn này đã được chỉnh sửa trong Teams, nhưng bản chỉnh sửa không thể hiển thị tại đây: vui lòng mở Teams để xem.',
+			inviteRevokedGroup:
+				'Lời mời đã bị thu hồi: chỉ có thể mời vào phòng này những người dùng Microsoft Teams hoặc những người đã được liên kết với Teams như bạn, vì mọi thành viên trong phòng đều tham gia cuộc trò chuyện Teams được kết nối với phòng.',
+			memberAdditionUnsupported:
+				'Lời mời đã bị thu hồi: Teams không thêm người này vào cuộc trò chuyện, hoặc không cho phép tài khoản của bạn làm việc đó. Vui lòng thêm họ trực tiếp trong Teams.',
+			memberAdditionFailed:
+				'Lời mời đã bị thu hồi: cầu nối không thể thêm người này vào cuộc trò chuyện Teams. Vui lòng thử lại sau; nếu liên kết của bạn bị gián đoạn, hãy khôi phục nó trước: mở địa chỉ đăng nhập mà bot của cầu nối đã gửi cho bạn, hoặc gửi cho bot “link”.',
+			memberRemovalUnsupported:
+				'Teams không gỡ người này khỏi cuộc trò chuyện, hoặc không cho phép tài khoản của bạn làm việc đó: họ sẽ quay lại phòng này. Vui lòng gỡ họ trực tiếp trong Teams.',
+			memberRemovalFailed:
+				'Cầu nối không thể gỡ người này khỏi cuộc trò chuyện Teams: họ sẽ quay lại phòng này. Vui lòng thử lại sau; nếu liên kết của bạn bị gián đoạn, hãy khôi phục nó trước: mở địa chỉ đăng nhập mà bot của cầu nối đã gửi cho bạn, hoặc gửi cho bot “link”.'
 		},
 		rooms: {
 			openingNotice:

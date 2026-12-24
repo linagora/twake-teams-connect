@@ -387,7 +387,17 @@ export const ENGLISH: Catalogue = {
 			notSent:
 				'This message was not sent to Teams: the bridge does not pass this type of message on to Teams.',
 			editNotShown:
-				'This message was edited in Teams, but the edit cannot be shown here: open Teams to see it.'
+				'This message was edited in Teams, but the edit cannot be shown here: open Teams to see it.',
+			inviteRevokedGroup:
+				'Invitation withdrawn: only people from Microsoft Teams, or people linked to Teams like you, can be invited to this room, since all its members take part in the Teams chat it is bridged to.',
+			memberAdditionUnsupported:
+				'Invitation withdrawn: Teams did not add this person to the chat, or does not allow your account to. Add them from Teams.',
+			memberAdditionFailed:
+				'Invitation withdrawn: the bridge could not add this person to the Teams chat. Try again later; if your link is broken, restore it first: open the sign-in URL the bridge bot sent you, or send it “link”.',
+			memberRemovalUnsupported:
+				'Teams did not remove this person from the chat, or does not allow your account to: they come back to this room. Remove them from Teams.',
+			memberRemovalFailed:
+				'The bridge could not remove this person from the Teams chat: they come back to this room. Try again later; if your link is broken, restore it first: open the sign-in URL the bridge bot sent you, or send it “link”.'
 		},
 		rooms: {
 			openingNotice:
