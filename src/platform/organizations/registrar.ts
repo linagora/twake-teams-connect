@@ -12,7 +12,9 @@ import { changeRegistrationToItsEnd } from './forced-update.js';
 export interface OrganizationRegistrar {
 	register(bridge: OrganizationBridge, registrations: BridgeRegistrations): Promise<void>;
 	// Takes the bridge off the organization's Synapse, then deletes its registrations, which no
-	// render then uses. Nothing changes for a bridge that is not registered. Each part can run again.
+	// render then uses. A bridge that is not registered gets no update, but the control plane is
+	// asked all the same, and refuses while the organization is suspended or its last deployment did
+	// not succeed (decisions, 2026-12-24). Each part can run again.
 	unregister(bridge: OrganizationBridge): Promise<void>;
 	isDeployed(bridge: OrganizationBridge): Promise<boolean>;
 }
