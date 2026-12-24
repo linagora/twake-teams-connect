@@ -108,6 +108,9 @@ export interface PortalRoom {
 	readonly chatType: ChatType;
 	// Whether the bridge found the room encrypted, after which it relays the room no more (#12).
 	readonly isEncrypted: boolean;
+	// The Teams user, lowercased, whose ghost created a 1:1's room and is in it for good; null for a
+	// group's room, which the bridge bot created, and for a 1:1's the bridge opened before #40.
+	readonly teamsUserId: string | null;
 }
 
 // The portal room of the Teams chat, or null when the bridge opened none.
@@ -119,13 +122,14 @@ export async function fetchPortalRoom(
 		.select({
 			roomId: portalRooms.roomId,
 			chatType: portalRooms.chatType,
-			encryptedAt: portalRooms.encryptedAt
+			encryptedAt: portalRooms.encryptedAt,
+			teamsUserId: portalRooms.teamsUserId
 		})
 		.from(portalRooms)
 		.where(eq(portalRooms.teamsChatId, teamsChatId));
 	if (room === undefined) return null;
-	const { roomId, chatType, encryptedAt } = room;
-	return { roomId, chatType, isEncrypted: encryptedAt !== null };
+	const { roomId, chatType, encryptedAt, teamsUserId } = room;
+	return { roomId, chatType, isEncrypted: encryptedAt !== null, teamsUserId };
 }
 
 // Whether the chat's history is still to post: the bridge opened no portal room for the chat yet,

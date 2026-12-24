@@ -32,12 +32,18 @@ export type HomeserverResult<T> =
 // A call that makes a room or an event: its id.
 export type HomeserverIdResult = HomeserverResult<string>;
 
-// Who posts what the bridge relays from Teams: the ghost of the Teams user who wrote it, with the
-// main registration's token, or the linked internal user who wrote it, in their name, with the
-// double-puppeting registration's (#7), whose events carry the bridge's mark.
+// Who posts what the bridge relays from Teams, and edits it, reacts to it and takes it back: the
+// ghost of the Teams user who did it, with the main registration's token, or the linked internal
+// user who did it, in their name, with the double-puppeting registration's (#7), whose events
+// carry the bridge's mark.
 export type Poster =
 	| { readonly kind: 'ghost'; readonly userId: string }
 	| { readonly kind: 'internalUser'; readonly userId: string };
+
+// The ghost as a poster, or the bridge bot, null, when there is no ghost: who reads a room's events.
+export function makeGhostReader(ghostUserId: string | null): Poster | null {
+	return ghostUserId === null ? null : { kind: 'ghost', userId: ghostUserId };
+}
 
 // Content a ghost uploads to the homeserver's media repository.
 export interface MediaUpload {
@@ -205,6 +211,10 @@ const roomNameContent = z.object({ name: z.string().nullish() });
 
 type RoomNameContent = z.infer<typeof roomNameContent>;
 
+// What the gateway reads in the homeserver's answers: an id, or an event's content.
+type AnswerContent =
+	string | EventContent | MemberContent | RoomAvatarContent | RoomNameContent | PowerLevelsContent;
+
 // A room's member events, as the members endpoint lists them: each one's user and membership; an
 // event of another shape is left out.
 const membersPage = z.object({ chunk: z.array(z.unknown()) });
@@ -348,12 +358,12 @@ export interface HomeserverGateway {
 	revokeInvite(roomId: string, invitee: string): Promise<HomeserverCallResult>;
 	// The room's members, read as the bridge bot, which must be in the room.
 	listRoomMembers(roomId: string): Promise<HomeserverResult<readonly RoomMembership[]>>;
-	// A replacement of the ghost's own text message with a new text; its event id. It names the
+	// A replacement of the poster's own text message with a new text; its event id. It names the
 	// message it replaces, never a replacement, with the same sender and type (Event replacements,
 	// v1.19, read 2026-12-13); its body, a star before the text as the specification's examples
 	// show, is the fallback a client that does not apply it shows.
 	sendTextEdit(
-		ghostUserId: string,
+		poster: Poster,
 		roomId: string,
 		eventId: string,
 		text: string,
@@ -401,40 +411,40 @@ export interface HomeserverGateway {
 		inReplyTo: string | null,
 		sentAt: Date | null
 	): Promise<HomeserverIdResult>;
-	// A reaction the ghost sets on an event of the room, as an m.reaction; its event id.
+	// A reaction the poster sets on an event of the room, as an m.reaction; its event id.
 	sendReaction(
-		ghostUserId: string,
+		poster: Poster,
 		roomId: string,
 		eventId: string,
 		key: string,
 		matrixTransactionId: string
 	): Promise<HomeserverIdResult>;
-	// The replacements of an event of the room, read as the ghost or as the bridge bot for null: a
+	// The replacements of an event of the room, read as the reader or as the bridge bot for null: a
 	// redaction of the event leaves them, "the subsequent edits are not actually redacted
 	// themselves" (Matrix specification v1.19, Event replacements, read 2026-12-13).
 	listReplacementIds(
-		ghostUserId: string | null,
+		reader: Poster | null,
 		roomId: string,
 		eventId: string
 	): Promise<HomeserverResult<readonly string[]>>;
-	// The event of the ghost's reaction with the key to an event of the room, or null for none.
+	// The event of the poster's reaction with the key to an event of the room, or null for none.
 	findReactionEvent(
-		ghostUserId: string,
+		poster: Poster,
 		roomId: string,
 		eventId: string,
 		key: string
 	): Promise<HomeserverResult<string | null>>;
-	// The ghost redacts one of its own events of the room.
+	// The poster redacts one of its own events of the room.
 	redactEvent(
-		ghostUserId: string,
+		poster: Poster,
 		roomId: string,
 		eventId: string,
 		matrixTransactionId: string
 	): Promise<HomeserverCallResult>;
-	// A room event, read as the ghost, or as the bridge bot for null, which must be in the room. Its
+	// A room event, read as the reader, or as the bridge bot for null, which must be in the room. Its
 	// content lives in memory only.
 	fetchEvent(
-		ghostUserId: string | null,
+		reader: Poster | null,
 		roomId: string,
 		eventId: string
 	): Promise<HomeserverResult<FetchedEvent>>;
@@ -527,24 +537,34 @@ export function makeHomeserverGateway(config: Config): HomeserverGateway {
 	): Promise<HomeserverCallResult> => {
 		return toCallResult(await request({ method, path, body, ghostUserId }));
 	};
-	const requestParsed = async <
-		T extends
-			| string
-			| EventContent
-			| MemberContent
-			| RoomAvatarContent
-			| RoomNameContent
-			| PowerLevelsContent
-	>(
-		homeserverRequest: HomeserverRequest,
+	const parseAnswer = <T extends AnswerContent>(
+		result: HomeserverAnswer,
 		schema: z.ZodType<T>
-	): Promise<HomeserverResult<T>> => {
-		const result = await request(homeserverRequest);
+	): HomeserverResult<T> => {
 		if (!result.ok) return result;
 		const parsed = schema.safeParse(result.answer);
 		return parsed.success
 			? { ok: true, value: parsed.data }
 			: { ok: false, failure: UNEXPECTED_ANSWER };
+	};
+	const requestParsed = async <T extends AnswerContent>(
+		homeserverRequest: HomeserverRequest,
+		schema: z.ZodType<T>
+	): Promise<HomeserverResult<T>> => parseAnswer(await request(homeserverRequest), schema);
+	// A call made as the poster, or as the bridge bot for null: a ghost's with the application
+	// service's token, an internal user's with the double-puppeting registration's, whose content
+	// the bridge marks as its own (#7).
+	const requestAs = async (
+		poster: Poster | null,
+		method: HomeserverRequest['method'],
+		path: string,
+		content: object | null
+	): Promise<HomeserverAnswer> => {
+		if (poster?.kind !== 'internalUser') {
+			return request({ method, path, body: content, ghostUserId: poster?.userId ?? null });
+		}
+		const marked = content === null ? null : { ...content, [DOUBLE_PUPPET_MARK]: true };
+		return callAsUser(method, path, poster.userId, marked);
 	};
 
 	// The room's state events, which the bridge bot reads as a member of the room.
@@ -602,29 +622,14 @@ export function makeHomeserverGateway(config: Config): HomeserverGateway {
 		`${room(roomId)}/send/m.room.message/${encodeURIComponent(matrixTransactionId)}${
 			sentAt === null ? '' : `?ts=${String(sentAt.getTime())}`
 		}`;
-	// The poster sends the message's content: a ghost, or an internal user, whose content the
-	// bridge marks as its own (#7). The ts parameter holds for both: each is an application service.
+	// The poster sends the event's content: a message, a replacement of one, a reaction. The ts
+	// parameter holds for a ghost and for an internal user: each is an application service.
 	const sendAs = async (
 		poster: Poster,
 		path: string,
 		content: object
-	): Promise<HomeserverIdResult> => {
-		if (poster.kind === 'ghost') {
-			return requestParsed(
-				{ method: 'PUT', path, body: content, ghostUserId: poster.userId },
-				eventSent
-			);
-		}
-		const answered = await callAsUser('PUT', path, poster.userId, {
-			...content,
-			[DOUBLE_PUPPET_MARK]: true
-		});
-		if (!answered.ok) return answered;
-		const parsed = eventSent.safeParse(answered.answer);
-		return parsed.success
-			? { ok: true, value: parsed.data }
-			: { ok: false, failure: UNEXPECTED_ANSWER };
-	};
+	): Promise<HomeserverIdResult> =>
+		parseAnswer(await requestAs(poster, 'PUT', path, content), eventSent);
 
 	return {
 		botUserId: appservice.botUserId,
@@ -805,21 +810,13 @@ export function makeHomeserverGateway(config: Config): HomeserverGateway {
 			});
 			return { ok: true, value: members };
 		},
-		sendTextEdit: (ghostUserId, roomId, eventId, text, matrixTransactionId) =>
-			requestParsed(
-				{
-					method: 'PUT',
-					path: send(roomId, matrixTransactionId),
-					body: {
-						msgtype: 'm.text',
-						body: `* ${text}`,
-						'm.new_content': { msgtype: 'm.text', body: text },
-						'm.relates_to': { rel_type: 'm.replace', event_id: eventId }
-					},
-					ghostUserId
-				},
-				eventSent
-			),
+		sendTextEdit: (poster, roomId, eventId, text, matrixTransactionId) =>
+			sendAs(poster, send(roomId, matrixTransactionId), {
+				msgtype: 'm.text',
+				body: `* ${text}`,
+				'm.new_content': { msgtype: 'm.text', body: text },
+				'm.relates_to': { rel_type: 'm.replace', event_id: eventId }
+			}),
 		sendText: (poster, roomId, text, matrixTransactionId, inReplyTo, sentAt) =>
 			sendAs(poster, send(roomId, matrixTransactionId, sentAt), {
 				msgtype: 'm.text',
@@ -902,24 +899,18 @@ export function makeHomeserverGateway(config: Config): HomeserverGateway {
 		// A reaction annotates its event with its key: an m.reaction whose m.relates_to has the
 		// rel_type m.annotation, the event_id and the key (Matrix specification v1.19, Reactions, read
 		// 2026-12-07: docs/research/2026-12-07-beyond-plain-text.md, C.3).
-		sendReaction: (ghostUserId, roomId, eventId, key, matrixTransactionId) =>
-			requestParsed(
-				{
-					method: 'PUT',
-					path: `${room(roomId)}/send/m.reaction/${encodeURIComponent(matrixTransactionId)}`,
-					body: { 'm.relates_to': { rel_type: 'm.annotation', event_id: eventId, key } },
-					ghostUserId
-				},
-				eventSent
-			),
+		sendReaction: (poster, roomId, eventId, key, matrixTransactionId) =>
+			sendAs(poster, `${room(roomId)}/send/m.reaction/${encodeURIComponent(matrixTransactionId)}`, {
+				'm.relates_to': { rel_type: 'm.annotation', event_id: eventId, key }
+			}),
 		// A message's few edits fit the first page of the relations endpoint.
-		listReplacementIds: async (ghostUserId, roomId, eventId) => {
-			const listed = await request({
-				method: 'GET',
-				path: `/_matrix/client/v1/rooms/${encodeURIComponent(roomId)}/relations/${encodeURIComponent(eventId)}/m.replace?limit=100`,
-				body: null,
-				ghostUserId
-			});
+		listReplacementIds: async (reader, roomId, eventId) => {
+			const listed = await requestAs(
+				reader,
+				'GET',
+				`/_matrix/client/v1/rooms/${encodeURIComponent(roomId)}/relations/${encodeURIComponent(eventId)}/m.replace?limit=100`,
+				null
+			);
 			if (!listed.ok) return listed;
 			const page = relationsPage.safeParse(listed.answer);
 			if (!page.success) return { ok: false, failure: UNEXPECTED_ANSWER };
@@ -931,13 +922,13 @@ export function makeHomeserverGateway(config: Config): HomeserverGateway {
 		},
 		// The annotations of an event, as the relations endpoint lists them (Matrix specification
 		// v1.19, Relationships, read 2026-12-07): a 1:1's few reactions fit its first page.
-		findReactionEvent: async (ghostUserId, roomId, eventId, key) => {
-			const listed = await request({
-				method: 'GET',
-				path: `/_matrix/client/v1/rooms/${encodeURIComponent(roomId)}/relations/${encodeURIComponent(eventId)}/m.annotation/m.reaction?limit=100`,
-				body: null,
-				ghostUserId
-			});
+		findReactionEvent: async (poster, roomId, eventId, key) => {
+			const listed = await requestAs(
+				poster,
+				'GET',
+				`/_matrix/client/v1/rooms/${encodeURIComponent(roomId)}/relations/${encodeURIComponent(eventId)}/m.annotation/m.reaction?limit=100`,
+				null
+			);
 			if (!listed.ok) return listed;
 			const page = relationsPage.safeParse(listed.answer);
 			if (!page.success) return { ok: false, failure: UNEXPECTED_ANSWER };
@@ -946,28 +937,30 @@ export function makeHomeserverGateway(config: Config): HomeserverGateway {
 				const reaction = annotation.safeParse(raw);
 				return (
 					reaction.success &&
-					reaction.data.sender === ghostUserId &&
+					reaction.data.sender === poster.userId &&
 					reaction.data.content['m.relates_to'].key === key
 				);
 			});
 			const event = annotation.safeParse(found);
 			return { ok: true, value: event.success ? event.data.event_id : null };
 		},
-		redactEvent: (ghostUserId, roomId, eventId, matrixTransactionId) =>
-			call(
-				'PUT',
-				`${room(roomId)}/redact/${encodeURIComponent(eventId)}/${encodeURIComponent(matrixTransactionId)}`,
-				{},
-				ghostUserId
+		redactEvent: async (poster, roomId, eventId, matrixTransactionId) =>
+			toCallResult(
+				await requestAs(
+					poster,
+					'PUT',
+					`${room(roomId)}/redact/${encodeURIComponent(eventId)}/${encodeURIComponent(matrixTransactionId)}`,
+					{}
+				)
 			),
-		fetchEvent: (ghostUserId, roomId, eventId) =>
-			requestParsed(
-				{
-					method: 'GET',
-					path: `${room(roomId)}/event/${encodeURIComponent(eventId)}`,
-					body: null,
-					ghostUserId
-				},
+		fetchEvent: async (reader, roomId, eventId) =>
+			parseAnswer(
+				await requestAs(
+					reader,
+					'GET',
+					`${room(roomId)}/event/${encodeURIComponent(eventId)}`,
+					null
+				),
 				eventFetched
 			),
 		isTokenAccepted: async () => (await call('GET', WHO_AM_I_PATH, null)).ok,

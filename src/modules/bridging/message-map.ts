@@ -267,6 +267,23 @@ export async function fetchSentReaction(
 	return sent ?? null;
 }
 
+// The reactions the bridge set in Teams to the message, for the internal users it acted for.
+export async function fetchSentReactions(
+	database: DatabaseHandle,
+	teamsChatId: string,
+	teamsMessageId: string
+): Promise<RecordedReaction[]> {
+	return database.db
+		.select()
+		.from(sentReactions)
+		.where(
+			and(
+				eq(sentReactions.teamsChatId, teamsChatId),
+				eq(sentReactions.teamsMessageId, teamsMessageId)
+			)
+		);
+}
+
 // Records a reaction set in Teams, with its send queue entry's state.
 export async function saveSentReaction(
 	tx: DatabaseTransaction,

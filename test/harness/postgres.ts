@@ -761,6 +761,37 @@ export async function savePortalRoom(
 	});
 }
 
+// A reaction the portal room shows as Teams', as the bridge records one it showed from Teams: who
+// set it, a digest of its key, and its event.
+export async function saveRelayedReaction(
+	url: string,
+	reaction: {
+		readonly teamsChatId: string;
+		readonly teamsMessageId: string;
+		readonly teamsUserId: string;
+		readonly reactionKey: string;
+		readonly eventId: string;
+	}
+): Promise<void> {
+	await withConnection(url, async (sql) => {
+		await sql`
+			insert into relayed_reactions
+				(teams_chat_id, teams_message_id, teams_user_id, reaction_key, event_id)
+			values (${reaction.teamsChatId}, ${reaction.teamsMessageId}, ${reaction.teamsUserId},
+				${reaction.reactionKey}, ${reaction.eventId})
+			on conflict do nothing
+		`;
+	});
+}
+
+// A 1:1's portal room as a bridge of the build before #40 recorded it: without the Teams user whose
+// ghost created it, which the bridge then reads the room's events without.
+export async function forgetPortalRoomGhost(url: string, roomId: string): Promise<void> {
+	await withConnection(url, async (sql) => {
+		await sql`update portal_rooms set teams_user_id = null where room_id = ${roomId}`;
+	});
+}
+
 // Whether the chat's portal room, which the test recorded, waits for its opening notice: the bridge
 // would post one before the room's next message.
 export async function isOpeningNoticeDue(url: string, teamsChatId: string): Promise<boolean> {

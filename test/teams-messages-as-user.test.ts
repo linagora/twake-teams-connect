@@ -1,7 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 
-import { parseLogLines, type LogLine } from './harness/log-guard.js';
 import { waitForLogLine } from './harness/log-lines.js';
 import { TestMatrixUser } from './harness/matrix-user.js';
 import { PNG } from './harness/media.js';
@@ -19,7 +18,7 @@ const PDF = Buffer.from('%PDF-1.4\n% A file an internal user attached in Teams.\
 
 describe('a message a linked internal user writes in Teams', () => {
 	const stack = useStack({
-		internalUsers: ['alice', 'bob', 'carol', 'dave', 'erin', 'fay'],
+		internalUsers: ['alice', 'bob', 'carol', 'dave', 'fay'],
 		homeserverProxy: true
 	});
 
@@ -155,64 +154,7 @@ describe('a message a linked internal user writes in Teams', () => {
 		);
 		expect(own).toEqual([]);
 	});
-
-	it('leaves the message and its reactions as the room shows them when the internal user edits it, then deletes it, in Teams, changes that wait for the fourth slice', async () => {
-		const erin = await linkGuestWithSubscription(stack(), 'erin');
-		const grace = await addTeamsUser(stack(), 'Grace');
-		const hedy = await addTeamsUser(stack(), 'Hedy');
-		const chat = await stack().simulator.createChat(
-			'group',
-			[grace.id, hedy.id, erin.teamsUserId],
-			'Équipe'
-		);
-		await stack().simulator.postMessage(chat.id, grace.id, '<p>Bonjour à tous</p>');
-		const room = await waitForInvite(erin);
-		await erin.user.matrix.joinRoom(room.roomId);
-		const posted = await stack().simulator.postMessage(
-			chat.id,
-			erin.teamsUserId,
-			'<p>Première version</p>'
-		);
-		await waitForValue(async () => {
-			const own = await erin.user.matrix.fetchMessages(room.roomId, erin.user.matrix.userId);
-			return own.length === 1 ? own : null;
-		}, "Erin's message");
-		await stack().simulator.addReaction(chat.id, posted.messageId, grace.id, '👍');
-		await waitForValue(async () => {
-			const reactions = await erin.user.matrix.fetchReactions(room.roomId);
-			return reactions.length === 1 ? reactions : null;
-		}, "Grace's reaction");
-
-		await stack().simulator.editMessage(chat.id, posted.messageId, '<p>Seconde version</p>');
-		await stack().simulator.deleteMessage(chat.id, posted.messageId);
-		const ends = await waitForNotificationEnds(stack(), posted.messageId, 4);
-
-		const own = await erin.user.matrix.fetchMessages(room.roomId, erin.user.matrix.userId);
-		expect(own.map(({ body }) => body)).toEqual(['Première version']);
-		expect(await erin.user.matrix.fetchReactions(room.roomId)).toHaveLength(1);
-		// The message's creation and Grace's reaction come first; then the edit and the deletion.
-		expect(ends.slice(2).map(({ msg, outcome }) => [msg, outcome])).toEqual([
-			['notification handled', 'unsupported'],
-			['notification handled', 'unsupported']
-		]);
-	});
 });
-
-// The lines that end the handling of the Teams message's notifications, once there are as many,
-// whether it went or failed.
-async function waitForNotificationEnds(
-	stack: Stack,
-	messageId: string,
-	expected: number
-): Promise<LogLine[]> {
-	return waitForValue(async () => {
-		const ends = parseLogLines(stack.bridge.process).filter(
-			({ messageId: id, msg }) =>
-				id === messageId && (msg === 'notification handled' || msg === 'notification failed')
-		);
-		return ends.length >= expected ? ends : null;
-	}, `${expected} notification(s) of the message handled`);
-}
 
 // The bodies of the messages the internal user's Teams account holds in the chat, once there are
 // as many as expected: a message the bridge sent back to Teams would come before a later one, as
