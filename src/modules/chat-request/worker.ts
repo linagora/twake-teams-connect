@@ -16,7 +16,7 @@ import {
 } from '../../product/port.js';
 import { withChatLock } from '../bridging/chat-lock.js';
 import { showGhostPhotos, showPortalRoomPhoto } from '../bridging/ghost-photos.js';
-import { fetchMemberLinks, makeIsLinked } from '../bridging/member-links.js';
+import { splitGroupMembers } from '../bridging/member-links.js';
 import {
 	ensureGroupPortalRoom,
 	ensurePortalRoom,
@@ -241,9 +241,8 @@ async function openGroupChat(
 	const listed = await fetchMembersAndSavePeopleSeen(deps, request.linkId, access, chatId);
 	if (!listed.ok) return failCall(deps, 'listMembers', listed, 'members', answerNames, ids);
 	const { members, topic } = listed.value;
-	const linked = await fetchMemberLinks(deps.database, members);
-	const isLinked = makeIsLinked(linked);
-	const [firstUnlinked, ...otherUnlinked] = members.filter((member) => !isLinked(member));
+	const group = await splitGroupMembers(deps.database, members);
+	const [firstUnlinked] = group.unlinked;
 	if (firstUnlinked === undefined) {
 		// Linked internal users alone: they talk in Twake Chat already, and no room mirrors the chat.
 		return makeAnswered(
@@ -252,11 +251,10 @@ async function openGroupChat(
 			{ ...ids, reason: 'no member without a link' }
 		);
 	}
-	const unlinked = [firstUnlinked, ...otherUnlinked];
 	const room = await withChatLock(deps.database, chatId, async () => {
 		const ensured = await ensureGroupPortalRoom(
 			deps,
-			{ chatId, topic, unlinked, linkedUserIds: linked.map(({ matrixUserId }) => matrixUserId) },
+			{ chatId, topic, ...group },
 			firstUnlinked,
 			{ historyState: 'imported', sentAt: null },
 			ids
@@ -265,7 +263,7 @@ async function openGroupChat(
 		await saveHistoryImported(deps.database.db, chatId);
 		// Each ghost shows its Teams user's photo before they write (#168).
 		const source = { linkId: request.linkId, tenantId: access.tenantId, accesses, ids };
-		await showGhostPhotos(deps, source, ensured.roomId, unlinked);
+		await showGhostPhotos(deps, source, ensured.roomId, group.unlinked);
 		return ensured;
 	});
 	// A room the bridge found encrypted it relays no more (#12).
