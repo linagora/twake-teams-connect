@@ -7,6 +7,8 @@ import type { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
+// What ends a service with the tests that started it, preloaded from the root like the service.
+export const END_WITH_TESTS = `./test/harness/end-with-tests.ts?startedBy=${String(process.pid)}`;
 const STOP_TIMEOUT_MS = 15_000;
 const LINES_BEFORE_STOP = 40;
 const STDERR_LINES = 20;
@@ -33,6 +35,8 @@ let nextInSlice = Math.floor(Math.random() * PORTS_PER_WORKER);
 export type ServiceEnv = Readonly<Record<string, string>>;
 
 export interface ServiceProcess {
+	// Null when the process could not start.
+	readonly pid: number | null;
 	readonly stdout: readonly string[];
 	readonly stderr: readonly string[];
 	readonly exitCode: number | null;
@@ -43,6 +47,8 @@ export interface ServiceProcess {
 	describeExit(): string;
 	waitForExit(): Promise<number | null>;
 	stop(): Promise<number | null>;
+	// Ends the process at once, with no chance to clean up.
+	kill(): void;
 }
 
 // What a service wrote last, for a failure's message: its log lines from shortly before the one
@@ -144,14 +150,14 @@ function spawnFromSources(
 	args: readonly string[],
 	env: ServiceEnv
 ): ChildProcessByStdio<null, Readable, Readable> {
-	return spawn(process.execPath, ['--import', 'tsx', ...args], {
+	return spawn(process.execPath, ['--import', 'tsx', '--import', END_WITH_TESTS, ...args], {
 		cwd: ROOT,
 		env: { PATH: process.env['PATH'] ?? '', ...env },
 		stdio: ['ignore', 'pipe', 'pipe']
 	});
 }
 
-function startFromSources(args: readonly string[], env: ServiceEnv): ServiceProcess {
+export function startFromSources(args: readonly string[], env: ServiceEnv): ServiceProcess {
 	return watchProcess(spawnFromSources(args, env));
 }
 
@@ -171,6 +177,7 @@ export function watchProcess(child: ChildProcessByStdio<null, Readable, Readable
 		if (child.kill(signal)) sentSignals.add(signal);
 	};
 	return {
+		pid: child.pid ?? null,
 		stdout,
 		stderr,
 		get exitCode() {
@@ -191,6 +198,7 @@ export function watchProcess(child: ChildProcessByStdio<null, Readable, Readable
 			const code = await closed;
 			clearTimeout(timeout);
 			return code;
-		}
+		},
+		kill: () => send('SIGKILL')
 	};
 }

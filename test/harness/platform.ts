@@ -14,6 +14,7 @@ import { LogGuard, parseLogLines, type LogLine } from './log-guard.js';
 import { createDatabase, dumpDatabase } from './postgres.js';
 import {
 	findFreePort,
+	END_WITH_TESTS,
 	HARNESS_PORTS_END,
 	runCommand,
 	runCommandToItsEnd,
@@ -31,6 +32,8 @@ const BRIDGE_COMMAND = [
 	process.execPath,
 	'--import',
 	'tsx',
+	'--import',
+	END_WITH_TESTS,
 	'--import',
 	'./src/instrument.ts',
 	'src/main.ts'

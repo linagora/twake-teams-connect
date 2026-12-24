@@ -13,7 +13,7 @@ import type { LinkKind } from '../../src/notices.js';
 import { runContainer, type Container } from './docker.js';
 import { waitUntil } from './wait.js';
 
-const POSTGRES_IMAGE = 'postgres:17';
+export const POSTGRES_IMAGE = 'postgres:17';
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 // A service's migrations: the folder drizzle-kit writes them to, and the table that records which of
 // them ran, drizzle's own by default.
