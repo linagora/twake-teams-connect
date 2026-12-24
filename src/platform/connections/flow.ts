@@ -1,5 +1,5 @@
 import { tenantId as tenantIdSchema, type Tenant } from '../../config.js';
-import { hashToken, makeRandomToken } from '../../infra/crypto.js';
+import { hashToken, makeRandomToken, type Sealed } from '../../infra/crypto.js';
 import { reportError } from '../../infra/errors.js';
 import { reportBridgeCredentialsRejected } from '../../modules/link/bridge-credentials.js';
 import { makeCodeChallenge, SIGN_IN_SCOPES, type AdapterFailure } from '../../product/port.js';
@@ -7,12 +7,13 @@ import type { BridgeRunnerDeps } from '../bridges/creation.js';
 import { findBridge, type BridgeRow } from '../bridges/store.js';
 import type { ChangeResult } from '../bridges/tenants-and-allowlist.js';
 import { runUntilSaved, type EndLogWords, type UntilSaved } from '../bridges/until-saved.js';
-import type { ConnectionFailure, SetupStep, TraceTarget } from '../schema.js';
+import type { ConnectionFailure, ConnectionStep, SetupStep, TraceTarget } from '../schema.js';
 import { changeTenantsOrAllowlistAs } from '../trace/changes.js';
 import { recordChange } from '../trace/recording.js';
 import { readAuthor } from '../trace/store.js';
 import { findRoleRefusal, isConnectable } from './ask.js';
 import { keepFailure, recordFailedUse, type OpenedConnection, type UseStep } from './failures.js';
+import { LEG_LIFETIME_MS, makeLegCookieName, makeLegKey, type LegCookie } from './legs.js';
 import type { ConnectionMicrosoft } from './microsoft.js';
 import { findSpentReason } from './pending.js';
 import type {
@@ -29,7 +30,8 @@ import {
 	saveAttempt,
 	takeAttempt,
 	type AttemptRow,
-	type ConnectionRow
+	type ConnectionRow,
+	type TakenAttempt
 } from './store.js';
 import {
 	describeBridgeProgress,
@@ -37,9 +39,6 @@ import {
 	makeTenantOf,
 	type BridgeProgress
 } from './tenants.js';
-
-// How long a tenant admin may take on one of Microsoft's pages, before it sends the browser back.
-const ATTEMPT_LIFETIME_MS = 30 * 60 * 1000;
 
 export interface ConnectionDeps extends BridgeRunnerDeps {
 	readonly microsoft: ConnectionMicrosoft;
@@ -61,20 +60,65 @@ export async function openConnection(deps: ConnectionDeps, token: string): Promi
 	return checkConnection(deps, 'open', await findConnectionByToken(deps.database, token));
 }
 
-export type RedirectResult = { readonly kind: 'redirect'; readonly url: string } | Failed;
+// Where Microsoft's page is, and the cookie that ties the leg it answers to the browser that goes
+// there.
+export type RedirectResult =
+	{ readonly kind: 'redirect'; readonly url: string; readonly leg: LegCookie } | Failed;
+
+// Saves a leg that Microsoft will send the browser back from, under a key that only the browser it
+// goes to holds, in the cookie that the answer sets.
+async function saveLeg(
+	deps: ConnectionDeps,
+	values: {
+		readonly state: string;
+		readonly connectionId: string;
+		readonly step: ConnectionStep;
+		readonly tenantId?: string;
+		readonly sealedCodeVerifier?: Sealed;
+	}
+): Promise<LegCookie> {
+	const browserKey = makeLegKey();
+	await saveAttempt(deps.database, {
+		...values,
+		browserKey,
+		expiresAt: new Date(Date.now() + LEG_LIFETIME_MS)
+	});
+	return { name: makeLegCookieName(values.state), value: browserKey };
+}
 
 // Sends the tenant admin to Microsoft's admin consent, with a state of its own for each visit.
 export async function startConsent(deps: ConnectionDeps, token: string): Promise<RedirectResult> {
 	const opened = await openConnection(deps, token);
 	if (opened.kind === 'failed') return opened;
 	const state = makeRandomToken();
-	await saveAttempt(deps.database, {
-		state,
-		connectionId: opened.connection.id,
-		step: 'consent',
-		expiresAt: new Date(Date.now() + ATTEMPT_LIFETIME_MS)
-	});
-	return { kind: 'redirect', url: deps.microsoft.makeConsentUrl(state) };
+	const leg = await saveLeg(deps, { state, connectionId: opened.connection.id, step: 'consent' });
+	return { kind: 'redirect', url: deps.microsoft.makeConsentUrl(state), leg };
+}
+
+// Takes Microsoft's answer to a leg, once, for the browser that gives the leg's key. The answer of
+// another browser is a use of the URL that failed, which stays pending, and leaves the leg to its
+// own browser.
+async function takeLeg(
+	deps: ConnectionDeps,
+	state: string,
+	step: ConnectionStep | readonly ConnectionStep[],
+	browserKey: string | null
+): Promise<{ readonly kind: 'taken'; readonly attempt: AttemptRow } | Failed> {
+	const taken: TakenAttempt = await takeAttempt(deps.database, state, step, browserKey);
+	if (taken.kind === 'taken') return taken;
+	if (taken.kind === 'none') return makeFailed('step expired');
+	const opened = await checkConnection(
+		deps,
+		taken.step,
+		await findConnection(deps.database, taken.connectionId),
+		taken.tenantId
+	);
+	if (opened.kind === 'failed') return opened;
+	deps.logger.info(
+		{ ...describeConnection(opened.connection), step: taken.step },
+		'connection answer in another browser'
+	);
+	return fail(deps, taken.step, 'other browser', opened, taken.tenantId);
 }
 
 // Takes Microsoft's answer to the admin consent, once. The tenant it names is not relied on to
@@ -84,10 +128,12 @@ export async function startConsent(deps: ConnectionDeps, token: string): Promise
 // its.
 export async function receiveConsent(
 	deps: ConnectionDeps,
-	query: URLSearchParams
+	query: URLSearchParams,
+	browserKey: string | null
 ): Promise<RedirectResult> {
-	const attempt = await takeAttempt(deps.database, query.get('state') ?? '', 'consent');
-	if (attempt === null) return makeFailed('step expired');
+	const taken = await takeLeg(deps, query.get('state') ?? '', 'consent', browserKey);
+	if (taken.kind === 'failed') return taken;
+	const { attempt } = taken;
 	const opened = await checkConnection(
 		deps,
 		'consent',
@@ -104,13 +150,12 @@ export async function receiveConsent(
 	}
 	const state = makeRandomToken();
 	const codeVerifier = makeRandomToken();
-	await saveAttempt(deps.database, {
+	const leg = await saveLeg(deps, {
 		state,
 		connectionId: opened.connection.id,
 		step: 'sign-in',
 		tenantId: tenant.data,
-		sealedCodeVerifier: deps.secretBox.seal(codeVerifier, makeVerifierContext(hashToken(state))),
-		expiresAt: new Date(Date.now() + ATTEMPT_LIFETIME_MS)
+		sealedCodeVerifier: deps.secretBox.seal(codeVerifier, makeVerifierContext(hashToken(state)))
 	});
 	deps.logger.info({ ...ids, tenantId: tenant.data }, 'connection consent given');
 	return {
@@ -119,7 +164,8 @@ export async function receiveConsent(
 			tenantId: tenant.data,
 			state,
 			codeChallenge: makeCodeChallenge(codeVerifier)
-		})
+		}),
+		leg
 	};
 }
 
@@ -143,10 +189,11 @@ export type ConnectedResult = Connected | Failed;
 
 // The tenant admin declined the onboarding app's consent page: Microsoft's admin consent for the
 // LINAGORA app, as before the setup, is where they go on, with the leg that it answers to already
-// saved.
+// saved, and tied to the browser that holds this cookie.
 export interface Declined {
 	readonly kind: 'declined';
 	readonly consentUrl: string;
+	readonly leg: LegCookie;
 }
 
 // Takes Microsoft's answer to the sign-in, once, reads the tenant's organization with it, and
@@ -154,11 +201,13 @@ export interface Declined {
 // just long enough to read the organization.
 export async function receiveSignIn(
 	deps: ConnectionDeps,
-	query: URLSearchParams
+	query: URLSearchParams,
+	browserKey: string | null
 ): Promise<ConnectedResult | Declined> {
 	const state = query.get('state') ?? '';
-	const attempt = await takeAttempt(deps.database, state, ['sign-in', 'onboarding']);
-	if (attempt === null) return makeFailed('step expired');
+	const taken = await takeLeg(deps, state, ['sign-in', 'onboarding'], browserKey);
+	if (taken.kind === 'failed') return taken;
+	const { attempt } = taken;
 	if (attempt.step === 'onboarding') return receiveOnboarding(deps, query, state, attempt);
 	// The tenant that consented, which the sign-in is for, and the failures of the sign-in name.
 	const consentedId = attempt.tenantId;
@@ -230,16 +279,16 @@ export async function startSetup(deps: ConnectionDeps, token: string): Promise<R
 	if (opened.kind === 'failed') return opened;
 	const state = makeRandomToken();
 	const codeVerifier = makeRandomToken();
-	await saveAttempt(deps.database, {
+	const leg = await saveLeg(deps, {
 		state,
 		connectionId: opened.connection.id,
 		step: 'onboarding',
-		sealedCodeVerifier: deps.secretBox.seal(codeVerifier, makeVerifierContext(hashToken(state))),
-		expiresAt: new Date(Date.now() + ATTEMPT_LIFETIME_MS)
+		sealedCodeVerifier: deps.secretBox.seal(codeVerifier, makeVerifierContext(hashToken(state)))
 	});
 	return {
 		kind: 'redirect',
-		url: deps.setup.makeSignInUrl({ state, codeChallenge: makeCodeChallenge(codeVerifier) })
+		url: deps.setup.makeSignInUrl({ state, codeChallenge: makeCodeChallenge(codeVerifier) }),
+		leg
 	};
 }
 
@@ -286,13 +335,12 @@ async function receiveOnboarding(
 		deps.logger.info(ids, 'connection onboarding app declined');
 		await recordFailedUse(deps, 'onboarding', 'consent refused', opened, null);
 		const consentState = makeRandomToken();
-		await saveAttempt(deps.database, {
+		const leg = await saveLeg(deps, {
 			state: consentState,
 			connectionId: opened.connection.id,
-			step: 'consent',
-			expiresAt: new Date(Date.now() + ATTEMPT_LIFETIME_MS)
+			step: 'consent'
 		});
-		return { kind: 'declined', consentUrl: deps.microsoft.makeConsentUrl(consentState) };
+		return { kind: 'declined', consentUrl: deps.microsoft.makeConsentUrl(consentState), leg };
 	}
 	const code = query.get('code');
 	const codeVerifier =

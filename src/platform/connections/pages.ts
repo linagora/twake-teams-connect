@@ -22,6 +22,7 @@ const FAILURE_STATUS: Readonly<Record<ConnectionFailure, number>> = {
 	expired: 410,
 	revoked: 410,
 	'step expired': 400,
+	'other browser': 403,
 	'bridge unavailable': 503,
 	'home tenant exists': 409,
 	'consent refused': 400,

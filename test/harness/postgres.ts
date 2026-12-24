@@ -414,6 +414,21 @@ export async function saveTenantSetup(
 	});
 }
 
+// Saves a leg of a connection as a platform from before the cookie did, with no key of its browser.
+export async function saveAttemptWithoutBrowserKey(
+	platformUrl: string,
+	leg: {
+		readonly stateHash: string;
+		readonly connectionId: string;
+		readonly step: 'consent' | 'sign-in' | 'onboarding';
+		readonly expiresAt: Date;
+	}
+): Promise<void> {
+	await withConnection(platformUrl, async (sql) => {
+		await sql`insert into platform.connection_attempts (state_hash, connection_id, step, expires_at) values (${leg.stateHash}, ${leg.connectionId}, ${leg.step}, ${leg.expiresAt})`;
+	});
+}
+
 // Leaves the bridges of these organizations as a build that kept no record of where their homeserver
 // address came from left them, which no interface of the platform can make now.
 export async function forgetWhereHomeserverUrlsCameFrom(

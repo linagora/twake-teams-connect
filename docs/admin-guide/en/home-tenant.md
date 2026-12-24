@@ -53,6 +53,8 @@ If your tenant already uses the app for another organization and requires assign
 
 Microsoft may ask you, when you sign in as an administrator, to install Microsoft Authenticator and register it. That is Microsoft's own multifactor authentication, which your security defaults or your Conditional Access rules decide ([Security defaults in Microsoft Entra ID](https://learn.microsoft.com/en-us/entra/fundamentals/security-defaults), updated 2026-10-16, read 2026-12-24): on 2026-12-24, in a Microsoft 365 trial tenant under security defaults, it asked two administrator accounts and a member of the tenant to. The people who link their accounts meet the same rules.
 
+Open the connection URL and go through every page in one browser, from start to end: the platform ties each step to the browser that started it, so that an answer of Microsoft that reaches another browser is refused, with a page that says to open the URL again, in one browser. The URL stays valid.
+
 If something goes wrong, the page says why, usually that you open the URL again. If it says that the URL was used, expired or revoked, ask the organization's administrator for a new one. The organization's administrator sees the reason of your last attempt in Twake Pro.
 
 ## 2. Limit the app to the accounts concerned

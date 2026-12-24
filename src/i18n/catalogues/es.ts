@@ -139,6 +139,11 @@ export const SPANISH: Catalogue = {
 				message:
 					'Este paso de la conexión ha caducado o ya se ha utilizado. Vuelva a abrir la URL de conexión: le dirá si su inquilino está conectado, o le dejará empezar de nuevo.'
 			},
+			'other browser': {
+				title: 'Otro navegador',
+				message:
+					'Esta respuesta de Microsoft ha llegado a un navegador distinto del que inició la conexión: no hay ningún inquilino conectado. Vuelva a abrir la URL de conexión, en un solo navegador, y recorra todas las páginas de principio a fin.'
+			},
 			'bridge unavailable': {
 				title: 'Conexión no disponible por el momento',
 				message:

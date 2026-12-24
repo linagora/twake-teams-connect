@@ -493,6 +493,7 @@
 				"expired": "The URL expired.",
 				"revoked": "The URL was revoked.",
 				"stepExpired": "A step of the connection expired or was already used. The tenant admin opens the connection URL again to start over.",
+				"otherBrowser": "Microsoft’s answer reached another browser than the one that started the connection. The tenant admin opens the connection URL again, in one browser, and goes through every page.",
 				"bridgeUnavailable": "The bridge could not take a tenant at that moment, as while it starts or restarts. The tenant admin opens the URL again in a few minutes.",
 				"homeTenantExists": "The organization has a home tenant already, so that this URL cannot connect another.",
 				"consentRefused": "The tenant admin did not give the consent. They open the URL again and consent with an administrator account of their tenant.",

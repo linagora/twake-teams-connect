@@ -132,6 +132,11 @@ export const ENGLISH: Catalogue = {
 				message:
 					'This step of the connection expired or was already used: no tenant is connected. Open the connection URL again to start over.'
 			},
+			'other browser': {
+				title: 'Another browser',
+				message:
+					'This answer from Microsoft reached a browser other than the one that started the connection: no tenant is connected. Open the connection URL again, in one browser, and go through every page from start to end.'
+			},
 			'bridge unavailable': {
 				title: 'Connection unavailable for now',
 				message:

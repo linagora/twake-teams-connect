@@ -92,6 +92,13 @@
       "when": 1798132295966,
       "tag": "0012_tenant_setups",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1798138025226,
+      "tag": "0013_connection_attempts_browser_hash",
+      "breakpoints": true
     }
   ]
 }

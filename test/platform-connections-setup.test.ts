@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, afterEach, beforeAll, describe, expect, inject, it } from 'vitest';
 
 import { CATALOGUES } from '../src/i18n/catalogue.js';
+import { hashToken, makeRandomToken } from '../src/infra/crypto.js';
 import { escapeHtml } from '../src/infra/html.js';
 import {
 	makeConsentRedirectUri,
@@ -9,9 +10,16 @@ import {
 } from '../src/platform/connections/microsoft.js';
 import { GRANT_SCOPE, SESSION_SCOPES } from '../src/platform/connections/setup-microsoft.js';
 import { SIGN_IN_SCOPES } from '../src/product/port.js';
-import { makeSubmissionUrl, readForm, visit, type Page } from './harness/browser.js';
+import { Browser, makeSubmissionUrl, readForm, type Page } from './harness/browser.js';
 import { getKeyCanary, makeTestCertificate } from './harness/certificates.js';
-import { answerOnboardingApp, followToPlatform, signInAs } from './harness/connections.js';
+import {
+	answerConsent,
+	answerOnboardingApp,
+	followToPlatform,
+	signInAs,
+	startConsent,
+	visitAsTenantAdmin as visit
+} from './harness/connections.js';
 import { startFakeMicrosoft, type FakeMicrosoft } from './harness/fake-microsoft.js';
 import { startFakeWorkplace, type FakeWorkplace } from './harness/fake-workplace.js';
 import { LANGUAGES } from './harness/languages.js';
@@ -22,6 +30,7 @@ import {
 	type PlatformBridge
 } from './harness/platform-bridge.js';
 import { startPlatform, type RunningPlatform } from './harness/platform.js';
+import { saveAttemptWithoutBrowserKey } from './harness/postgres.js';
 import {
 	SERVER_NAME,
 	startOrganizationSynapse,
@@ -58,9 +67,36 @@ const FORGE = makeTenant('Forge Metals', 'forge.test'); // Graph does not see th
 const ANVIL = makeTenant('Anvil Supply', 'anvil.test'); // Graph does not see it for as long as the platform waits
 const LATHE = makeTenant('Lathe Tools', 'lathe.test'); // Microsoft refuses the LINAGORA app's creation
 const DUNE = makeTenant('Dune Outfitters', 'dune.test'); // consents to nothing
+const GLACIER = makeTenant('Glacier Peak', 'glacier.test'); // goes through every leg, by hand
 
 interface AskedConnection {
+	readonly id: string;
 	readonly url: string;
+}
+
+// A cookie that a response sets, as the browser reads it: its name, its value and its attributes.
+interface SetCookie {
+	readonly name: string;
+	readonly value: string;
+	readonly attributes: readonly string[];
+}
+
+function readSetCookies(page: Page): SetCookie[] {
+	return page.headers.getSetCookie().map((line) => {
+		const [pair = '', ...attributes] = line.split('; ');
+		const separator = pair.indexOf('=');
+		return { name: pair.slice(0, separator), value: pair.slice(separator + 1), attributes };
+	});
+}
+
+// What the platform sets for a leg: its lifetime, under the pages and callbacks of a connection, for
+// that browser alone and for Microsoft's top-level GET navigations back, and no more once answered.
+const LEG_COOKIE_ATTRIBUTES = ['Max-Age=1800', 'Path=/connect', 'HttpOnly', 'SameSite=Lax'];
+const CLEARING_ATTRIBUTES = ['Max-Age=0', 'Path=/connect', 'HttpOnly', 'SameSite=Lax'];
+
+function expectLocation(page: Page): URL {
+	if (page.location === null) throw new Error(`No redirect, but ${page.status}: ${page.html}`);
+	return page.location;
 }
 
 interface TracedRecord {
@@ -175,7 +211,7 @@ describe('the platform sets a tenant up in its tenant admin’s session', () => 
 		}
 		await microsoft.control.registerRedirectUri(makeConsentRedirectUri(platform.publicUrl));
 		await microsoft.control.registerRedirectUri(makeSignInRedirectUri(platform.publicUrl));
-		for (const tenant of [HARBOR, ORCHARD, QUARRY, KILN, FORGE, ANVIL, LATHE, DUNE]) {
+		for (const tenant of [HARBOR, ORCHARD, QUARRY, KILN, FORGE, ANVIL, LATHE, DUNE, GLACIER]) {
 			await microsoft.control.addTenant(tenant.id, tenant.name, tenant.verifiedDomains);
 			await microsoft.control.addUser(tenant.id, tenant.admin, 'Member', [], null, true);
 			await microsoft.control.addUser(tenant.id, tenant.member, 'Member');
@@ -465,6 +501,219 @@ describe('the platform sets a tenant up in its tenant admin’s session', () => 
 		},
 		RESTART_TIMEOUT_MS
 	);
+
+	it(
+		'ties each leg to the browser that started it, with a cookie of its own that the leg’s answer takes off',
+		async () => {
+			const url = await askUrl();
+			const browser = new Browser();
+
+			// The onboarding app's leg, which the tenant admin declines.
+			const started = await browser.visit(`${url}/setup`);
+			const [onboardingLeg] = readSetCookies(started);
+			if (onboardingLeg === undefined) throw new Error('The setup set no cookie');
+			platform.logGuard.addCanary(onboardingLeg.value);
+			// The platform keeps the hash of the cookie's value, as it keeps its state's.
+			const dump = await platform.dumpDatabase();
+			expect(dump).not.toContain(onboardingLeg.value);
+			expect(dump).toContain(hashToken(onboardingLeg.value));
+			const declinedAt = await answerOnboardingApp(
+				expectLocation(started),
+				GLACIER.admin,
+				'decline',
+				browser
+			);
+			const declined = await followToPlatform(declinedAt, {}, browser);
+
+			// The way by hand: the decline sets the cookie of the consent's leg, and takes off the first.
+			const declinedCookies = readSetCookies(declined);
+			const consentLeg = declinedCookies.find(({ name }) => name !== onboardingLeg.name);
+			if (consentLeg === undefined) throw new Error('The decline set no cookie');
+			platform.logGuard.addCanary(consentLeg.value);
+			expect(declinedCookies).toHaveLength(2);
+			expect(declinedCookies).toContainEqual({
+				name: onboardingLeg.name,
+				value: '',
+				attributes: CLEARING_ATTRIBUTES
+			});
+			const consentUrl = /href="([^"]*adminconsent[^"]*)"/.exec(declined.html)?.[1];
+			if (consentUrl === undefined) throw new Error(`No way to the consent in: ${declined.html}`);
+			const consentPage = new URL(consentUrl.replaceAll('&amp;', '&'));
+			const form = readForm((await browser.visit(consentPage)).html, consentPage);
+			const consented = await browser.visit(
+				makeSubmissionUrl(form, { login: GLACIER.admin, decision: 'accept' })
+			);
+
+			// The consent's answer sends the browser to the sign-in, whose leg has its cookie.
+			const signInStart = await followToPlatform(consented, {}, browser);
+			const signInCookies = readSetCookies(signInStart);
+			const signInLeg = signInCookies.find(({ name }) => name !== consentLeg.name);
+			if (signInLeg === undefined) throw new Error('The consent set no cookie');
+			platform.logGuard.addCanary(signInLeg.value);
+			expect(signInCookies).toHaveLength(2);
+			expect(signInCookies).toContainEqual({
+				name: consentLeg.name,
+				value: '',
+				attributes: CLEARING_ATTRIBUTES
+			});
+			const connected = await followToPlatform(
+				await signInAs(signInStart, GLACIER.admin, null, browser),
+				{},
+				browser
+			);
+			await hideIssuedTokens(started, declinedAt, consented);
+
+			expect(connected.status).toBe(200);
+			expect(readSetCookies(connected)).toEqual([
+				{ name: signInLeg.name, value: '', attributes: CLEARING_ATTRIBUTES }
+			]);
+			const legs = [onboardingLeg, consentLeg, signInLeg];
+			for (const leg of legs) {
+				expect(leg.name).toMatch(/^connect-[A-Za-z0-9_-]{16}$/);
+				expect(leg.value).toMatch(/^[A-Za-z0-9_-]{43}$/);
+				expect(leg.attributes).toEqual(LEG_COOKIE_ATTRIBUTES);
+			}
+			expect(new Set(legs.map(({ name }) => name)).size).toBe(3);
+			expect(new Set(legs.map(({ value }) => value)).size).toBe(3);
+			expect(browser.listCookies(new URL(platform.publicUrl).hostname)).toEqual([]);
+			await waitForConnectedUses(8);
+			expect(await readSetup(GLACIER.id)).toBe('byHand');
+		},
+		RESTART_TIMEOUT_MS
+	);
+
+	it(
+		'refuses the answer of another browser than the one that started the leg, in each language, as a use of the URL that failed, and leaves the URL pending and the leg to its own browser',
+		async () => {
+			const asked = (
+				await platform.callApi('POST', `/bridges/${bridge.id}/connections`, {
+					role: 'partner'
+				})
+			).body as AskedConnection;
+			platform.logGuard.addCanary(new URL(asked.url).pathname.split('/').at(-1) ?? '');
+			const owner = new Browser();
+			let answer: Page | null = null;
+			let legName = '';
+
+			for (const language of LANGUAGES) {
+				const started = await startConsent(asked.url, owner);
+				legName = readSetCookies(started)[0]?.name ?? '';
+				answer = await answerConsent(started, DUNE.admin, 'decline', owner);
+				const refused = await followToPlatform(
+					answer,
+					{ 'accept-language': language },
+					new Browser()
+				);
+
+				const text = CATALOGUES[language].connection.failures['other browser'];
+				expect(refused.status).toBe(403);
+				expect(refused.html).toContain(`<html lang="${language}">`);
+				expect(refused.html).toContain(escapeHtml(text.title));
+				expect(refused.html).toContain(escapeHtml(text.message));
+			}
+			if (answer === null) throw new Error('No answer was made');
+			platform.logGuard.addCanary(expectLocation(answer).searchParams.get('state') ?? '');
+			// A cookie of the leg's name with another value is no better than none.
+			const wrongValue = await new Browser().visit(expectLocation(answer), {
+				cookie: `${legName}=${'A'.repeat(43)}`
+			});
+
+			expect(wrongValue.status).toBe(403);
+			const uses = (await readRecords()).filter(
+				({ action, targets }) =>
+					action === 'connection.use' &&
+					targets.some(({ kind, id }) => kind === 'connection' && id === asked.id)
+			);
+			expect(uses).toEqual([
+				expect.objectContaining({
+					action: 'connection.use',
+					outcome: 'failed',
+					step: 'consent',
+					reason: 'other browser'
+				})
+			]);
+			const readListed = async (): Promise<{ reason: string } | null | undefined> =>
+				(
+					(await platform.callApi('GET', `/bridges/${bridge.id}/connections`)).body as {
+						connections: { id: string; failure: { reason: string } | null }[];
+					}
+				).connections.find(({ id }) => id === asked.id)?.failure;
+			expect(await readListed()).toMatchObject({ reason: 'other browser' });
+
+			// The leg stayed for its own browser: its answer reaches the flow, which Microsoft's own
+			// refusal ends, and the URL is pending still. The leg served once.
+			const answered = await followToPlatform(answer, {}, owner);
+			const replayed = await followToPlatform(answer, {}, owner);
+			expect(answered.status).toBe(400);
+			expect(answered.html).toContain(
+				escapeHtml(CATALOGUES.fr.connection.failures['consent refused'].title)
+			);
+			expect(replayed.html).toContain(
+				escapeHtml(CATALOGUES.fr.connection.failures['step expired'].title)
+			);
+			expect(await readListed()).toMatchObject({ reason: 'consent refused' });
+		},
+		RESTART_TIMEOUT_MS
+	);
+
+	it('keeps the legs of two connection URLs open in one browser apart', async () => {
+		const [first, second] = [await askUrl(), await askUrl()];
+		const browser = new Browser();
+		const firstStart = await startConsent(first, browser);
+		const secondStart = await startConsent(second, browser);
+
+		const secondAnswer = await answerConsent(secondStart, DUNE.admin, 'decline', browser);
+		const firstAnswer = await answerConsent(firstStart, DUNE.admin, 'decline', browser);
+		const pages = [
+			await followToPlatform(secondAnswer, {}, browser),
+			await followToPlatform(firstAnswer, {}, browser)
+		];
+
+		// Each answer reached its leg, and Microsoft's refusal ended it: no answer was for another browser.
+		for (const page of pages) {
+			expect(page.status).toBe(400);
+			expect(page.html).toContain(
+				escapeHtml(CATALOGUES.fr.connection.failures['consent refused'].title)
+			);
+		}
+	});
+
+	it('refuses a leg that a platform from before the cookie saved, as a step that expired, with no record', async () => {
+		const asked = (
+			await platform.callApi('POST', `/bridges/${bridge.id}/connections`, {
+				role: 'partner'
+			})
+		).body as AskedConnection;
+		platform.logGuard.addCanary(new URL(asked.url).pathname.split('/').at(-1) ?? '');
+		const state = makeRandomToken();
+		platform.logGuard.addCanary(state);
+		await saveAttemptWithoutBrowserKey(platform.databaseUrl, {
+			stateHash: hashToken(state),
+			connectionId: asked.id,
+			step: 'consent',
+			expiresAt: new Date(Date.now() + 60_000)
+		});
+
+		const answer = await new Browser().visit(
+			`${makeConsentRedirectUri(platform.publicUrl)}?${new URLSearchParams({
+				admin_consent: 'True',
+				tenant: DUNE.id,
+				state
+			}).toString()}`
+		);
+
+		expect(answer.status).toBe(400);
+		expect(answer.html).toContain(
+			escapeHtml(CATALOGUES.fr.connection.failures['step expired'].title)
+		);
+		expect(
+			(await readRecords()).filter(
+				({ action, targets }) =>
+					action === 'connection.use' &&
+					targets.some(({ kind, id }) => kind === 'connection' && id === asked.id)
+			)
+		).toEqual([]);
+	});
 });
 
 describe('a platform whose settings name the onboarding app in part', () => {

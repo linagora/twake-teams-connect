@@ -138,6 +138,11 @@ export const FRENCH: Catalogue = {
 				message:
 					'Cette étape de la connexion a expiré ou a déjà servi. Rouvrez l’URL de connexion : elle dit si votre tenant est connecté, ou vous laisse recommencer.'
 			},
+			'other browser': {
+				title: 'Autre navigateur',
+				message:
+					'Cette réponse de Microsoft est arrivée dans un autre navigateur que celui qui a commencé la connexion : aucun tenant n’est connecté. Rouvrez l’URL de connexion, dans un seul navigateur, et passez par toutes les pages, du début à la fin.'
+			},
 			'bridge unavailable': {
 				title: 'Connexion indisponible pour l’instant',
 				message:

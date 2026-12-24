@@ -493,6 +493,7 @@
 				"expired": "L’URL a expiré.",
 				"revoked": "L’URL a été révoquée.",
 				"stepExpired": "Une étape de la connexion a expiré ou a déjà servi. L’administrateur du tenant rouvre l’URL de connexion pour recommencer.",
+				"otherBrowser": "La réponse de Microsoft est arrivée dans un autre navigateur que celui qui a commencé la connexion. L’administrateur du tenant rouvre l’URL de connexion, dans un seul navigateur, et passe par toutes les pages.",
 				"bridgeUnavailable": "La passerelle ne pouvait pas recevoir de tenant à ce moment-là, comme pendant qu’elle démarre ou redémarre. L’administrateur du tenant rouvre l’URL dans quelques minutes.",
 				"homeTenantExists": "L’organisation a déjà un tenant d’accueil : cette URL ne peut pas en connecter un autre.",
 				"consentRefused": "L’administrateur du tenant n’a pas donné son consentement. Il rouvre l’URL et consent avec un compte administrateur de son tenant.",

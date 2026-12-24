@@ -53,6 +53,8 @@ Si votre tenant utilise déjà l’application pour une autre organisation et ex
 
 Microsoft peut vous demander, quand vous vous connectez en tant qu’administrateur, d’installer Microsoft Authenticator et de l’enregistrer. C’est l’authentification multifacteur propre à Microsoft, que décident vos paramètres de sécurité par défaut ou vos règles d’accès conditionnel ([Security defaults in Microsoft Entra ID](https://learn.microsoft.com/en-us/entra/fundamentals/security-defaults), en anglais, mise à jour le 16 octobre 2026, lue le 24 décembre 2026) : le 24 décembre 2026, dans un tenant d’essai Microsoft 365 sous les paramètres de sécurité par défaut, elle l’a demandé à deux comptes d’administrateur et à un membre du tenant. Les personnes qui lient leurs comptes rencontrent les mêmes règles.
 
+Ouvrez l’URL de connexion et passez par toutes les pages dans un seul navigateur, du début à la fin : la plateforme lie chaque étape au navigateur qui l’a commencée, de sorte qu’une réponse de Microsoft qui arrive dans un autre navigateur est refusée, avec une page qui dit de rouvrir l’URL, dans un seul navigateur. L’URL reste valable.
+
 Si quelque chose se passe mal, la page dit pourquoi, le plus souvent qu’il faut rouvrir l’URL. Si elle dit que l’URL a servi, a expiré ou a été révoquée, demandez-en une nouvelle à l’administrateur de l’organisation. L’administrateur de l’organisation voit dans Twake Pro la raison de votre dernière tentative.
 
 ## 2. Limiter l’application aux comptes concernés

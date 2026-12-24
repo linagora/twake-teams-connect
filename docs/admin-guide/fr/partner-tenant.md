@@ -60,6 +60,8 @@ Si vous refusez l’application d’onboarding, sur la page de Microsoft ou avec
 
 Si votre tenant utilise déjà l’application pour une autre organisation et exige l’attribution, la seconde connexion doit être celle d’un administrateur général (Global Administrator) ou d’un compte attribué à l’application : Microsoft laisse un administrateur général se connecter à une application quel que soit son réglage d’attribution. Voir [Propriétés d’une application d’entreprise](https://learn.microsoft.com/fr-fr/entra/identity/enterprise-apps/application-properties).
 
+Ouvrez l’URL de connexion et passez par toutes les pages dans un seul navigateur, du début à la fin : la plateforme lie chaque étape au navigateur qui l’a commencée, de sorte qu’une réponse de Microsoft qui arrive dans un autre navigateur est refusée, avec une page qui dit de rouvrir l’URL, dans un seul navigateur. L’URL reste valable.
+
 Si quelque chose se passe mal, la page dit pourquoi, le plus souvent qu’il faut rouvrir l’URL. Si elle dit que l’URL a servi, a expiré ou a été révoquée, demandez-en une nouvelle à l’administrateur de l’organisation. L’administrateur de l’organisation voit dans Twake Pro la raison de votre dernière tentative.
 
 Le consentement seul laisse tous les comptes de votre tenant utiliser l’application : « Par défaut, l’octroi d’un consentement administrateur à l’échelle du locataire à une application permet à tous les utilisateurs d’accéder à l’application, sauf restriction contraire » ([Accorder le consentement administrateur au niveau locataire à une application](https://learn.microsoft.com/fr-fr/entra/identity/enterprise-apps/grant-admin-consent)). Faites l’étape suivante tout de suite.

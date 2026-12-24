@@ -19,6 +19,10 @@ export async function visit(
 	headers: Readonly<Record<string, string>> = {}
 ): Promise<Page> {
 	const response = await fetch(url, { redirect: 'manual', headers });
+	return readPage(url, response);
+}
+
+async function readPage(url: string | URL, response: Response): Promise<Page> {
 	const location = response.headers.get('location');
 	return {
 		status: response.status,
@@ -26,6 +30,80 @@ export async function visit(
 		location: location === null ? null : new URL(location, url),
 		headers: response.headers
 	};
+}
+
+export interface StoredCookie {
+	readonly host: string;
+	readonly name: string;
+	readonly value: string;
+	readonly path: string;
+	readonly isSecure: boolean;
+	readonly expiresAt: number | null;
+}
+
+// A person's browser, which keeps the cookies that the pages it visits set, and gives them back to
+// the paths they name, as a browser does: a cookie belongs to the host that set it, whatever the
+// port, goes with the requests under its path, only over https if it is secure, and goes when its
+// time is up. Two of them are two browsers.
+export class Browser {
+	readonly #cookies = new Map<string, StoredCookie>();
+
+	async visit(url: string | URL, headers: Readonly<Record<string, string>> = {}): Promise<Page> {
+		const target = new URL(url);
+		const cookie = this.#makeCookieHeader(target);
+		const response = await fetch(target, {
+			redirect: 'manual',
+			headers: { ...headers, ...(cookie === '' ? {} : { cookie }) }
+		});
+		this.#keep(target, response.headers.getSetCookie());
+		return readPage(target, response);
+	}
+
+	// The cookies that a host holds, as the browser would show them.
+	listCookies(host: string): readonly StoredCookie[] {
+		return [...this.#cookies.values()].filter((cookie) => cookie.host === host);
+	}
+
+	#makeCookieHeader(target: URL): string {
+		const now = Date.now();
+		return [...this.#cookies.values()]
+			.filter(
+				(cookie) =>
+					cookie.host === target.hostname &&
+					(cookie.expiresAt === null || cookie.expiresAt > now) &&
+					(!cookie.isSecure || target.protocol === 'https:') &&
+					(target.pathname === cookie.path || target.pathname.startsWith(`${cookie.path}/`))
+			)
+			.map(({ name, value }) => `${name}=${value}`)
+			.join('; ');
+	}
+
+	#keep(target: URL, setCookies: readonly string[]): void {
+		for (const line of setCookies) {
+			const [pair = '', ...attributes] = line.split(';').map((part) => part.trim());
+			const separator = pair.indexOf('=');
+			if (separator === -1) continue;
+			const name = pair.slice(0, separator);
+			const value = pair.slice(separator + 1);
+			const attribute = (wanted: string): string | undefined =>
+				attributes
+					.find((part) => part.toLowerCase().startsWith(`${wanted.toLowerCase()}=`))
+					?.slice(wanted.length + 1);
+			const path = attribute('path') ?? '/';
+			const maxAge = attribute('max-age');
+			const cookie: StoredCookie = {
+				host: target.hostname,
+				name,
+				value,
+				path,
+				isSecure: attributes.some((part) => part.toLowerCase() === 'secure'),
+				expiresAt: maxAge === undefined ? null : Date.now() + Number(maxAge) * 1000
+			};
+			const key = `${cookie.host}|${cookie.path}|${cookie.name}`;
+			if (cookie.expiresAt !== null && cookie.expiresAt <= Date.now()) this.#cookies.delete(key);
+			else this.#cookies.set(key, cookie);
+		}
+	}
 }
 
 export async function followRedirect(url: string | URL): Promise<URL> {
