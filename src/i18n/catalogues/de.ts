@@ -267,7 +267,7 @@ export const GERMAN: Catalogue = {
 			'• link: sendet Ihnen Ihre Anmelde-URLs für jeden Mandanten ohne aktive Verknüpfung',
 			'• unlink [<Mandant>]: entfernt Ihre Verknüpfung mit diesem Mandanten oder alle Ihre Verknüpfungen',
 			'• status: zeigt den Zustand Ihrer Verknüpfungen, Mandant für Mandant',
-			'• chat <E-Mail> [<E-Mail> ...]: öffnet einen Teams-Chat mit diesen Personen',
+			'• chat <E-Mail>: öffnet einen Microsoft-Teams-Chat mit dieser Person',
 			'• help: zeigt diese Hilfe an'
 		],
 		unknownCommand: 'Unbekannter Befehl. Senden Sie „help“, um die Befehle zu sehen.',

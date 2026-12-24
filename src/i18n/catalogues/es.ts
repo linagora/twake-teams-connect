@@ -267,7 +267,7 @@ export const SPANISH: Catalogue = {
 			'• link: envía sus direcciones de inicio de sesión, para cada inquilino sin vinculación activa',
 			'• unlink [<inquilino>]: elimina su vinculación con ese inquilino, o todas sus vinculaciones',
 			'• status: muestra el estado de sus vinculaciones, inquilino por inquilino',
-			'• chat <correo> [<correo> ...]: abre un chat de Teams con estas personas',
+			'• chat <correo>: abre un chat de Microsoft Teams con esa persona',
 			'• help: muestra esta ayuda'
 		],
 		unknownCommand: 'Comando desconocido. Envíe «help» para ver los comandos.',

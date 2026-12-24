@@ -268,7 +268,7 @@ export const ITALIAN: Catalogue = {
 			'• link: invia i Suoi indirizzi di accesso, per ogni tenant senza collegamento attivo',
 			'• unlink [<tenant>]: rimuove il Suo collegamento con quel tenant, o tutti i Suoi collegamenti',
 			'• status: mostra lo stato dei Suoi collegamenti, tenant per tenant',
-			'• chat <e-mail> [<e-mail> ...]: apre una chat di Teams con queste persone',
+			'• chat <e-mail>: apre una chat di Microsoft Teams con quella persona',
 			'• help: mostra questo aiuto'
 		],
 		unknownCommand: 'Comando sconosciuto. Invii «help» per vedere i comandi.',
