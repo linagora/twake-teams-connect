@@ -1585,12 +1585,12 @@ export function describeTeamsAdapterContract(
 			expect(await fetchMemberCount(access, chatId)).toBe(3);
 		});
 
-		it('removes a Teams user from a group chat, which then lists the others only, and reports the change as a system event', async () => {
+		it('removes a Teams user from a group chat through the licensed account, which then lists the others only, and reports the change as a system event', async () => {
 			const { adapter, guest, licensed } = current();
-			const { creator, access } = await fetchCreator(guest);
-			const kept = await fetchPerson(licensed);
+			const { creator, access } = await fetchCreator(licensed);
+			const kept = await fetchPerson(guest);
 			const removed = makePartnerPerson();
-			const chatId = await openGroupChat(access, guest.type, [kept, removed]);
+			const chatId = await openGroupChat(access, licensed.type, [kept, removed]);
 			const known = await fetchSettledMemberChangeIds(access, chatId);
 
 			expect(await adapter.removeMember(access, chatId, removed)).toEqual({
@@ -1606,14 +1606,31 @@ export function describeTeamsAdapterContract(
 			await expectMemberChangeSince(access, chatId, known);
 		});
 
+		it('answers UNSUPPORTED to a removal the guest account asks for, which Teams forbids it, and removes nobody', async () => {
+			const { adapter, guest, licensed } = current();
+			const { access } = await fetchLinkedAccess(guest);
+			const partnerPerson = makePartnerPerson();
+			const chatId = await openGroupChat(access, guest.type, [
+				partnerPerson,
+				await fetchPerson(licensed)
+			]);
+
+			expect(await adapter.removeMember(access, chatId, partnerPerson)).toEqual({
+				ok: false,
+				failure: 'UNSUPPORTED'
+			});
+
+			expect(await fetchMemberCount(access, chatId)).toBe(3);
+		});
+
 		it('removes a partner of another tenant from a group chat by their id and their tenant', async (context) => {
-			const { adapter, guest, partnerOfAnotherTenant } = current();
+			const { adapter, licensed, partnerOfAnotherTenant } = current();
 			if (partnerOfAnotherTenant === null) {
 				return context.skip('The target has no partner of another tenant');
 			}
-			const { creator, access } = await fetchCreator(guest);
+			const { creator, access } = await fetchCreator(licensed);
 			const kept = makePartnerPerson();
-			const chatId = await openGroupChat(access, guest.type, [
+			const chatId = await openGroupChat(access, licensed.type, [
 				kept,
 				{ ...partnerOfAnotherTenant, type: 'Member' }
 			]);
@@ -1643,10 +1660,10 @@ export function describeTeamsAdapterContract(
 		it('answers UNSUPPORTED to a removal Teams forbids and TRANSIENT to one whose answer is lost, which took effect, and does not find the person again', async (context) => {
 			const { adapter, guest, licensed, scriptFaults } = current();
 			if (scriptFaults === null) return context.skip('The target cannot script faults');
-			const { access } = await fetchLinkedAccess(guest);
+			const { access } = await fetchLinkedAccess(licensed);
 			const removed = makePartnerPerson();
-			const chatId = await openGroupChat(access, guest.type, [
-				await fetchPerson(licensed),
+			const chatId = await openGroupChat(access, licensed.type, [
+				await fetchPerson(guest),
 				removed
 			]);
 			scriptFaults('removeMember', [{ kind: 'forbidden' }, { kind: 'unanswered' }]);

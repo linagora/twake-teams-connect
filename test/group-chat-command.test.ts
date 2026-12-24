@@ -17,7 +17,6 @@ import {
 	askBot,
 	hideIssuedTokens,
 	LINK_BROKEN_NOTICE,
-	linkAccount,
 	waitForBotMessage
 } from './harness/linking.js';
 import { parseLogLines } from './harness/log-guard.js';
@@ -34,11 +33,7 @@ import {
 } from './harness/portal-rooms.js';
 import type { CreatedChat } from './harness/simulator.js';
 import { useStack, type Stack } from './harness/stack.js';
-import {
-	linkBothAccounts,
-	waitForSubscription,
-	type LinkedGuest
-} from './harness/subscriptions.js';
+import { linkBothAccounts, linkHomeAccount, type LinkedGuest } from './harness/subscriptions.js';
 
 // Starts a Teams chat of the asker's guest account and the others', where the first of the others
 // writes, and waits for each link to read its members, which records the people the link sees. A
@@ -60,19 +55,6 @@ async function startChatSeenByLinks(
 	);
 	await waitForLogLines(stack, posted.messageId, 'notification handled', members.length);
 	return chat;
-}
-
-// An internal user's account in the home tenant, linked, with its subscription.
-async function linkHomeAccount(
-	stack: Stack,
-	name: string,
-	type: 'Member' | 'Guest'
-): Promise<LinkedGuest> {
-	const user = await stack.registerInternalUser(name);
-	const teamsUserId = await stack.simulator.addUser(stack.teams.home.id, user.entry.email, type);
-	const roomId = await linkAccount(stack, user, stack.teams.home.name);
-	await waitForSubscription(stack, teamsUserId);
-	return { user, teamsUserId, roomId };
 }
 
 describe('the chat command with several addresses', () => {

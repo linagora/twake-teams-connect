@@ -363,7 +363,8 @@ export class SimulatedChats {
 	// DELETE /chats/{chat-id}/members/{membership-id} by the access token's account: "a 204 No
 	// Content", and the system event of the removal (Remove member from a chat, updated 2025-07-23,
 	// read 2026-12-24). A membership the chat does not hold is a 404; the page names no status for a
-	// 1:1, for which the simulator answers 400.
+	// 1:1, for which the simulator answers 400. A member whose role is guest removes nobody from a
+	// group: Graph answered 403 to one in the run of 2026-12-24, which no page says.
 	async removeMemberAs(
 		accessToken: string,
 		chatId: string,
@@ -376,6 +377,9 @@ export class SimulatedChats {
 			(one) => one.membershipId === membershipId
 		);
 		if (membership === undefined) return { status: 404 };
+		if (found.chat.chatType === 'group' && found.chat.guestIds.includes(found.user.id)) {
+			return { status: 403 };
+		}
 		const changed = await this.changeMembers(chatId, {
 			added: [],
 			removed: [membership.user.teamsUserId],

@@ -55,6 +55,22 @@ export async function linkAddedGuest(
 	return { ...guest, roomId };
 }
 
+// Registers the internal user, adds their account to the home tenant, a licensed account or a guest
+// account, and links it, once its first subscription's catch-up is over.
+export async function linkHomeAccount(
+	stack: Stack,
+	name: string,
+	type: 'Member' | 'Guest'
+): Promise<LinkedGuest> {
+	const user = await stack.registerInternalUser(name);
+	const { home } = stack.teams;
+	const teamsUserId = await stack.simulator.addUser(home.id, user.entry.email, type);
+	const roomId = await linkAccount(stack, user, home.name);
+	await waitForSubscription(stack, teamsUserId);
+	await waitForLinkCatchUp(stack, teamsUserId);
+	return { user, teamsUserId, roomId };
+}
+
 // An internal user's licensed account in the home tenant and guest account in the partner tenant,
 // both linked, each with its subscription and its first catch-up.
 export interface TwoLinks {

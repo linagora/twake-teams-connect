@@ -22,7 +22,7 @@ import {
 	type TeamsUser
 } from './harness/portal-rooms.js';
 import { useStack, type Stack } from './harness/stack.js';
-import type { LinkedGuest } from './harness/subscriptions.js';
+import { linkHomeAccount, type LinkedGuest } from './harness/subscriptions.js';
 import { waitForValue, waitUntil } from './harness/wait.js';
 
 // Graph takes four additions a minute to a chat, "a sustained limit of approximately 83 percent of
@@ -243,8 +243,8 @@ describe("a group portal room's members and the Teams chat's", () => {
 		expect(stack().logGuard.findViolations(stack().bridge.process)).toEqual([]);
 	});
 
-	it('remove from the Teams chat a ghost that an internal user removes from the room, which stays out', async () => {
-		const flora = await linkGuestWithSubscription(stack(), 'flora');
+	it('remove from the Teams chat a ghost that an internal user with a licensed account removes from the room, which stays out', async () => {
+		const flora = await linkHomeAccount(stack(), 'flora', 'Member');
 		const nora = await addTeamsUser(stack(), 'Nora');
 		const omar = await addTeamsUser(stack(), 'Omar');
 		const { chatId, roomId, members } = await openGroupRoom(stack(), [flora], [nora, omar]);
@@ -261,13 +261,12 @@ describe("a group portal room's members and the Teams chat's", () => {
 		expect(stack().logGuard.findViolations(stack().bridge.process)).toEqual([]);
 	});
 
-	it('bring back a ghost whose removal Teams refuses, which joins again, with a notice', async () => {
+	it('bring back a ghost that an internal user with a guest account removes, which Teams refuses, and which joins again, with a notice', async () => {
 		const gina = await linkGuestWithSubscription(stack(), 'gina');
 		const nora = await addTeamsUser(stack(), 'Nora');
 		const omar = await addTeamsUser(stack(), 'Omar');
 		const { chatId, roomId, members } = await openGroupRoom(stack(), [gina], [nora, omar]);
 		const omarGhost = findGhostId(members, omar);
-		await stack().simulator.scriptFaults('removeMember', [{ kind: 'forbidden' }]);
 
 		await gina.user.matrix.kickUser(roomId, omarGhost);
 		await waitForJoinedAgain(gina, roomId, omarGhost);
@@ -297,7 +296,7 @@ describe("a group portal room's members and the Teams chat's", () => {
 		expect(stack().logGuard.findViolations(stack().bridge.process)).toEqual([]);
 	});
 
-	it('bring back by a new invite an internal user whom a member of a higher level removes from the room and Teams refuses to remove, with a notice', async () => {
+	it('bring back by a new invite an internal user whom a member of a higher level with a guest account removes, which Teams refuses, with a notice', async () => {
 		const ivo = await linkGuestWithSubscription(stack(), 'ivo');
 		const jade = await linkGuestWithSubscription(stack(), 'jade');
 		const nora = await addTeamsUser(stack(), 'Nora');
@@ -308,7 +307,6 @@ describe("a group portal room's members and the Teams chat's", () => {
 			...levels,
 			users: { ...levels.users, [ivo.user.matrix.userId]: 100 }
 		}));
-		await stack().simulator.scriptFaults('removeMember', [{ kind: 'forbidden' }]);
 
 		await ivo.user.matrix.kickUser(roomId, jade.user.matrix.userId);
 		const membership = await waitForInvitedOrJoined(ivo, roomId, jade.user.matrix.userId);
