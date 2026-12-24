@@ -8,6 +8,12 @@ on:
 permissions:
   contents: read
 
+# A push to a pull request ends the run of the head it replaces. Each of main's runs is alone in its
+# group, so none is ended.
+concurrency:
+  group: check-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
   check:
     runs-on: ubuntu-latest
