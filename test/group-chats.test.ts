@@ -5,11 +5,12 @@ import type { RoomMember, TimelineMessage } from './harness/matrix-user.js';
 import { fetchNotificationCount } from './harness/metrics.js';
 import {
 	addTeamsUser,
+	findGhostId,
 	linkGuestWithSubscription,
 	waitForInvite,
-	type TeamsUser
+	waitForJoined,
+	waitForTeamsMessages
 } from './harness/portal-rooms.js';
-import type { ChatMessage, SimulatorControl } from './harness/simulator.js';
 import { useStack } from './harness/stack.js';
 import type { LinkedGuest } from './harness/subscriptions.js';
 import { waitForValue, waitUntil } from './harness/wait.js';
@@ -240,33 +241,6 @@ describe('group chats', () => {
 	});
 });
 
-// The room's joined members, once as many have joined and the ghost of each Teams user carries
-// their name followed by "(Teams)". A ghost the homeserver refuses a display name joins under its
-// localpart, and the bridge gives it its name in the room just after.
-async function waitForJoined(
-	fetchMembers: () => Promise<RoomMember[]>,
-	expected: number,
-	teamsUsers: readonly TeamsUser[]
-): Promise<RoomMember[]> {
-	return waitForValue(async () => {
-		const joined = (await fetchMembers()).filter(({ membership }) => membership === 'join');
-		const names = new Set(joined.map(({ displayName }) => displayName));
-		return joined.length >= expected &&
-			teamsUsers.every(({ displayName }) => names.has(`${displayName} (Teams)`))
-			? joined
-			: null;
-	}, `${expected} members joined, the ghosts named`);
-}
-
-// The Teams user's ghost among the room's members.
-function findGhostId(members: readonly RoomMember[], teamsUser: TeamsUser): string {
-	const ghost = members.find(
-		({ displayName }) => displayName === `${teamsUser.displayName} (Teams)`
-	);
-	if (ghost === undefined) throw new Error('No ghost of the Teams user among the members');
-	return ghost.userId;
-}
-
 async function waitForGhostMessages(
 	guest: LinkedGuest,
 	roomId: string,
@@ -276,21 +250,6 @@ async function waitForGhostMessages(
 		const messages = await guest.user.matrix.fetchMessages(roomId, ghostUserId);
 		return messages.length > 0 ? messages : null;
 	}, "the ghost's messages");
-}
-
-// The messages the senders wrote in the Teams chat, once there are as many.
-async function waitForTeamsMessages(
-	simulator: SimulatorControl,
-	chatId: string,
-	senderIds: readonly string[],
-	expected: number
-): Promise<ChatMessage[]> {
-	return waitForValue(async () => {
-		const messages = (await simulator.listMessages(chatId)).filter(
-			({ fromId }) => fromId !== null && senderIds.includes(fromId)
-		);
-		return messages.length >= expected ? messages : null;
-	}, `${expected} message(s) of the internal users in the Teams chat`);
 }
 
 async function waitForRoomName(guest: LinkedGuest, roomId: string): Promise<string> {

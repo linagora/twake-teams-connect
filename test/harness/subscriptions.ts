@@ -1,4 +1,10 @@
-import { hideIssuedTokens, linkAccount } from './linking.js';
+import {
+	hideIssuedTokens,
+	linkAccount,
+	requestSignInUrls,
+	signIn,
+	waitForBotMessage
+} from './linking.js';
 import { parseLogLines } from './log-guard.js';
 import { fetchLinkId } from './postgres.js';
 import type { SimulatedSubscription } from './simulator.js';
@@ -47,6 +53,30 @@ export async function linkAddedGuest(
 	await waitForSubscription(stack, guest.teamsUserId);
 	await waitForLinkCatchUp(stack, guest.teamsUserId);
 	return { ...guest, roomId };
+}
+
+// An internal user's licensed account in the home tenant and guest account in the partner tenant,
+// both linked, each with its subscription and its first catch-up.
+export interface TwoLinks {
+	readonly licensed: LinkedGuest;
+	readonly guest: LinkedGuest;
+}
+
+export async function linkBothAccounts(stack: Stack, user: InternalUser): Promise<TwoLinks> {
+	const { home, partner } = stack.teams;
+	const licensedId = await stack.simulator.addUser(home.id, user.entry.email, 'Member');
+	const guestId = await stack.simulator.addUser(partner.id, user.entry.email, 'Guest');
+	const { roomId, urls } = await requestSignInUrls(stack, user);
+	for (const url of urls.values()) await signIn(stack, url, user.entry.email);
+	await waitForBotMessage(stack, user, roomId, /^Liaison établie/, 2);
+	for (const teamsUserId of [licensedId, guestId]) {
+		await waitForSubscription(stack, teamsUserId);
+		await waitForLinkCatchUp(stack, teamsUserId);
+	}
+	return {
+		licensed: { user, teamsUserId: licensedId, roomId },
+		guest: { user, teamsUserId: guestId, roomId }
+	};
 }
 
 // The simulator's subscription for the Teams account, other than the given one, once the bridge
