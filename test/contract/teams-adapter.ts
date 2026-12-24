@@ -4,9 +4,11 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import {
 	CAPABILITIES,
+	isSameTenant,
 	type AdapterResult,
 	type ChatActivity,
 	type ChatMember,
+	type ChatMembers,
 	type Connection,
 	type LinkAccess,
 	type LinkedAccount,
@@ -73,6 +75,8 @@ export interface ContractTarget {
 	readonly withoutListMembers: ContractAccount | null;
 	// An account whose links lack sendMessage, or null when the target has none.
 	readonly withoutSendMessage: ContractAccount | null;
+	// An account whose links lack addMember and removeMember, or null when the target has none.
+	readonly withoutMemberChanges: ContractAccount | null;
 	// An account of a tenant whose tenant admin did not consent to FILE_SCOPES, or null when the
 	// target has none.
 	readonly withoutFileConsent: ContractAccount | null;
@@ -85,6 +89,10 @@ export interface ContractTarget {
 	// A Teams user of the guest account's tenant without a profile photo, or null when the target
 	// knows none.
 	readonly withoutPhoto: TeamsUser | null;
+	// A partner of a tenant other than the guest account's and the licensed account's, whom their
+	// links may name in a chat, or null when the target has none: a run against Graph has one once it
+	// has an account of a second tenant (Lot 4).
+	readonly partnerOfAnotherTenant: TeamsUser | null;
 	// A member account whose sessions a test revokes, as its tenant admin would, or null for a target
 	// that cannot: in a Graph run, the tenant admin revokes them by hand. A member's, since Microsoft
 	// revokes a guest account's refresh tokens in its home tenant only.
@@ -104,8 +112,8 @@ export interface ContractTarget {
 	// Graph gives an in-tenant guest account another role in a chat than a member account.
 	makeOneOnOneChat(account: LinkedAccount, type: TeamsUserType): Promise<ContractChat>;
 	// A group chat with the topic between the account, a Teams user of its tenant and one of another
-	// tenant; null for a target that cannot open one: the Graph run's writer opens group chats with
-	// #20.
+	// tenant, opened by someone other than the adapter under test; null for a target that cannot open
+	// one: the Graph run's writer opens none.
 	readonly makeGroupChat:
 		((account: LinkedAccount, topic: string) => Promise<ContractGroupChat>) | null;
 	// The chat's Teams user without a link writes again; the new message's id.
@@ -232,6 +240,63 @@ export function describeTeamsAdapterContract(
 					before: new Date(Date.now() + RECENT_MS)
 				})
 			);
+		const fetchPerson = async (account: ContractAccount): Promise<ContractPerson> => {
+			const { link } = await fetchKeptLink(current(), links, account);
+			return { ...link, type: account.type };
+		};
+		// The account that opens or changes a chat, as the person it is there, with its access.
+		const fetchCreator = async (account: ContractAccount): Promise<CreatorAccess> => {
+			const { link, access } = await fetchLinkedAccess(account);
+			return { link, creator: { ...link, type: account.type }, access };
+		};
+		// A member of the guest account's tenant, whom no link stands for.
+		const makePartnerPerson = (): ContractPerson => ({
+			tenantId: current().guest.tenantId,
+			teamsUserId: current().partner.teamsUserId,
+			type: 'Member'
+		});
+		const fetchChatIds = async (access: LinkAccess): Promise<string[]> =>
+			expectSuccess(
+				await current().adapter.listChatsSince(access, new Date(Date.now() - RECENT_MS))
+			).map(({ chatId }) => chatId);
+		const fetchMemberCount = async (access: LinkAccess, chatId: string): Promise<number> =>
+			expectSuccess(await current().adapter.listMembers(access, chatId)).members.length;
+		const openGroupChat = async (
+			access: LinkAccess,
+			accountType: TeamsUserType,
+			people: readonly ContractPerson[]
+		): Promise<string> =>
+			expectSuccess(
+				await current().adapter.createGroupChat(access, accountType, people.map(toIdentity))
+			).chatId;
+		const fetchMemberChangeIds = async (access: LinkAccess, chatId: string): Promise<string[]> =>
+			(await fetchRecentMessages(access, chatId))
+				.filter(({ isSystemEvent, isMemberChange }) => isSystemEvent && isMemberChange)
+				.map(({ id }) => id);
+		// The chat's creation reports its members added: once Microsoft lists that event, the events
+		// that come after it are the changes made since.
+		const fetchSettledMemberChangeIds = async (
+			access: LinkAccess,
+			chatId: string
+		): Promise<string[]> => {
+			await expect
+				.poll(async () => (await fetchMemberChangeIds(access, chatId)).length, LIST_POLL)
+				.toBeGreaterThan(0);
+			return fetchMemberChangeIds(access, chatId);
+		};
+		const expectMemberChangeSince = async (
+			access: LinkAccess,
+			chatId: string,
+			known: readonly string[]
+		): Promise<void> => {
+			await expect
+				.poll(
+					async () =>
+						(await fetchMemberChangeIds(access, chatId)).some((id) => !known.includes(id)),
+					LIST_POLL
+				)
+				.toBe(true);
+		};
 
 		it('connects a licensed account, and reads its id, tenant, type and email address', async () => {
 			const { adapter, licensed } = current();
@@ -1206,6 +1271,395 @@ export function describeTeamsAdapterContract(
 			});
 		});
 
+		it('opens a group chat from the guest account with a partner of its tenant and the licensed account, and lists each member with the role Create chat gives', async () => {
+			const { adapter, guest, licensed } = current();
+			const { link, creator, access } = await fetchCreator(guest);
+			const partnerPerson = makePartnerPerson();
+			const people = [partnerPerson, await fetchPerson(licensed)];
+
+			const opened = expectSuccess(
+				await adapter.createGroupChat(access, guest.type, people.map(toIdentity))
+			);
+
+			const listed = expectSuccess(await adapter.listMembers(access, opened.chatId));
+			expectGroupMembers(listed, creator, people);
+			// "In-tenant guest users must be assigned the guest role" (Create chat, updated 2025-12-03,
+			// read 2026-12-24): the guest account is one in its own tenant.
+			expect(listed.members).toContainEqual(expect.objectContaining({ ...link, roles: ['guest'] }));
+			expect(listed.members).toContainEqual(
+				expect.objectContaining({
+					tenantId: partnerPerson.tenantId,
+					teamsUserId: partnerPerson.teamsUserId,
+					roles: ['owner']
+				})
+			);
+		});
+
+		it('opens a group chat from the licensed account with a partner and the guest account, and lists each member with the role Create chat gives', async () => {
+			const { adapter, guest, licensed } = current();
+			const { link, creator, access } = await fetchCreator(licensed);
+			const people = [makePartnerPerson(), await fetchPerson(guest)];
+
+			const opened = expectSuccess(
+				await adapter.createGroupChat(access, licensed.type, people.map(toIdentity))
+			);
+
+			const listed = expectSuccess(await adapter.listMembers(access, opened.chatId));
+			expect(listed.topic).toBeNull();
+			expectGroupMembers(listed, creator, people);
+			expect(listed.members).toContainEqual(expect.objectContaining({ ...link, roles: ['owner'] }));
+		});
+
+		for (const accountName of ['guest', 'licensed'] as const) {
+			it(`opens a group chat from the ${accountName} account with a partner of another tenant, whom it names with their tenant, and who takes the role owner`, async (context) => {
+				const { adapter, partnerOfAnotherTenant, [accountName]: account } = current();
+				if (partnerOfAnotherTenant === null) {
+					return context.skip('The target has no partner of another tenant');
+				}
+				const { creator, access } = await fetchCreator(account);
+				const people: ContractPerson[] = [
+					makePartnerPerson(),
+					{ ...partnerOfAnotherTenant, type: 'Member' }
+				];
+
+				const opened = expectSuccess(
+					await adapter.createGroupChat(access, account.type, people.map(toIdentity))
+				);
+
+				const listed = expectSuccess(await adapter.listMembers(access, opened.chatId));
+				expectGroupMembers(listed, creator, people);
+				expect(listed.members).toContainEqual(
+					expect.objectContaining({ ...partnerOfAnotherTenant, roles: ['owner'] })
+				);
+			});
+		}
+
+		it('opens another group chat at each call for the same people, where it gives back the 1:1 two people share', async () => {
+			const { adapter, guest, licensed } = current();
+			const { access } = await fetchLinkedAccess(guest);
+			const people = [makePartnerPerson(), await fetchPerson(licensed)].map(toIdentity);
+
+			const first = expectSuccess(await adapter.createGroupChat(access, guest.type, people));
+			const second = expectSuccess(await adapter.createGroupChat(access, guest.type, people));
+
+			expect(second.chatId).not.toBe(first.chatId);
+		});
+
+		it('does not find a person whom Teams does not know, to open a group chat with, and opens none', async () => {
+			const { adapter, guest, partner } = current();
+			const { link, access } = await fetchLinkedAccess(guest);
+			const domain = partner.email.slice(partner.email.indexOf('@'));
+			const unknown = expectSuccess(
+				await adapter.resolveIdentity(link, `nobody-${randomBytes(4).toString('hex')}${domain}`)
+			);
+			const before = await fetchChatIds(access);
+
+			expect(
+				await adapter.createGroupChat(access, guest.type, [
+					toIdentity(makePartnerPerson()),
+					unknown
+				])
+			).toEqual({ ok: false, failure: 'NOT_FOUND' });
+			expect(await fetchChatIds(access)).toEqual(before);
+		});
+
+		it('refuses a group chat of the account alone, and opens none', async () => {
+			const { adapter, guest } = current();
+			const { access } = await fetchLinkedAccess(guest);
+			const before = await fetchChatIds(access);
+
+			expect(await adapter.createGroupChat(access, guest.type, [])).toEqual({
+				ok: false,
+				failure: 'REFUSED'
+			});
+			expect(await fetchChatIds(access)).toEqual(before);
+		});
+
+		it("answers RATE_LIMITED, TRANSIENT and UNKNOWN to a group chat's creation Microsoft throttles, that never reaches it, and whose answer is lost, and opens a chat in the last case only", async (context) => {
+			const { adapter, guest, scriptFaults } = current();
+			if (scriptFaults === null) return context.skip('The target cannot script faults');
+			const { access } = await fetchLinkedAccess(guest);
+			const people = [toIdentity(makePartnerPerson())];
+			const before = await fetchChatIds(access);
+			scriptFaults('createGroupChat', [
+				{ kind: 'rate_limited', retryAfterSeconds: 7 },
+				{ kind: 'unsent' },
+				{ kind: 'unanswered' }
+			]);
+
+			expect(await adapter.createGroupChat(access, guest.type, people)).toEqual({
+				ok: false,
+				failure: 'RATE_LIMITED',
+				retryAfterMs: 7_000
+			});
+			expect(await adapter.createGroupChat(access, guest.type, people)).toEqual({
+				ok: false,
+				failure: 'TRANSIENT'
+			});
+			expect(await fetchChatIds(access)).toEqual(before);
+			expect(await adapter.createGroupChat(access, guest.type, people)).toEqual({
+				ok: false,
+				failure: 'UNKNOWN'
+			});
+			const opened = (await fetchChatIds(access)).filter((chatId) => !before.includes(chatId));
+			expect(opened).toHaveLength(1);
+		});
+
+		it("answers UNSUPPORTED to a group chat's creation Teams forbids the account, and opens none", async (context) => {
+			const { adapter, guest, scriptFaults } = current();
+			if (scriptFaults === null) return context.skip('The target cannot script faults');
+			const { access } = await fetchLinkedAccess(guest);
+			const before = await fetchChatIds(access);
+			scriptFaults('createGroupChat', [{ kind: 'forbidden' }]);
+
+			expect(
+				await adapter.createGroupChat(access, guest.type, [toIdentity(makePartnerPerson())])
+			).toEqual({ ok: false, failure: 'UNSUPPORTED' });
+			expect(await fetchChatIds(access)).toEqual(before);
+		});
+
+		it("adds a Teams user of the guest account's tenant to a group chat, which then lists them with the role Create chat gives, and reports the change as a system event", async () => {
+			const { adapter, guest, licensed } = current();
+			const { link, creator, access } = await fetchCreator(guest);
+			const first = await fetchPerson(licensed);
+			const added = makePartnerPerson();
+			const chatId = await openGroupChat(access, guest.type, [first]);
+			const known = await fetchSettledMemberChangeIds(access, chatId);
+
+			expect(await adapter.addMember(access, chatId, toIdentity(added))).toEqual({
+				ok: true,
+				value: null
+			});
+
+			expect(expectSuccess(await adapter.listCapabilities(link))).toEqual(
+				expect.arrayContaining(['addMember', 'removeMember'])
+			);
+			const listed = expectSuccess(await adapter.listMembers(access, chatId));
+			expectGroupMembers(listed, creator, [first, added]);
+			expect(listed.members).toContainEqual(
+				expect.objectContaining({
+					tenantId: added.tenantId,
+					teamsUserId: added.teamsUserId,
+					roles: ['owner']
+				})
+			);
+			await expectMemberChangeSince(access, chatId, known);
+		});
+
+		it('adds a partner of another tenant to a group chat as an owner, with their tenant', async (context) => {
+			const { adapter, guest, partnerOfAnotherTenant } = current();
+			if (partnerOfAnotherTenant === null) {
+				return context.skip('The target has no partner of another tenant');
+			}
+			const { creator, access } = await fetchCreator(guest);
+			const partnerPerson = makePartnerPerson();
+			const added: ContractPerson = { ...partnerOfAnotherTenant, type: 'Member' };
+			const chatId = await openGroupChat(access, guest.type, [partnerPerson]);
+
+			expect(await adapter.addMember(access, chatId, toIdentity(added))).toEqual({
+				ok: true,
+				value: null
+			});
+
+			const listed = expectSuccess(await adapter.listMembers(access, chatId));
+			expectGroupMembers(listed, creator, [partnerPerson, added]);
+			expect(listed.members).toContainEqual(
+				expect.objectContaining({ ...partnerOfAnotherTenant, roles: ['owner'] })
+			);
+		});
+
+		it('adds the guest account to a group chat the licensed account opened, with the role Create chat gives it', async () => {
+			const { adapter, guest, licensed } = current();
+			const { creator, access } = await fetchCreator(licensed);
+			const partnerPerson = makePartnerPerson();
+			const added = await fetchPerson(guest);
+			const chatId = await openGroupChat(access, licensed.type, [partnerPerson]);
+
+			expect(await adapter.addMember(access, chatId, toIdentity(added))).toEqual({
+				ok: true,
+				value: null
+			});
+
+			const listed = expectSuccess(await adapter.listMembers(access, chatId));
+			expectGroupMembers(listed, creator, [partnerPerson, added]);
+		});
+
+		it('refuses to add a Teams user the group chat lists already, and changes nothing', async () => {
+			const { adapter, guest, licensed } = current();
+			const { access } = await fetchLinkedAccess(guest);
+			const partnerPerson = makePartnerPerson();
+			const chatId = await openGroupChat(access, guest.type, [
+				partnerPerson,
+				await fetchPerson(licensed)
+			]);
+
+			expect(await adapter.addMember(access, chatId, toIdentity(partnerPerson))).toEqual({
+				ok: false,
+				failure: 'REFUSED'
+			});
+
+			expect(await fetchMemberCount(access, chatId)).toBe(3);
+		});
+
+		it('refuses to add a member to a 1:1 chat or to remove one from it, and changes nothing', async () => {
+			const { adapter, guest, licensed } = current();
+			const { link, access } = await fetchLinkedAccess(guest);
+			const chat = await current().makeOneOnOneChat(link, guest.type);
+			const added = await fetchPerson(licensed);
+			const refused = { ok: false, failure: 'REFUSED' };
+
+			expect(await adapter.addMember(access, chat.chatId, toIdentity(added))).toEqual(refused);
+			expect(await adapter.removeMember(access, chat.chatId, chat.other)).toEqual(refused);
+
+			expect(await fetchMemberCount(access, chat.chatId)).toBe(2);
+		});
+
+		it('does not let an account outside a group chat find it to add a member to it or to remove one from it, and changes nothing', async () => {
+			const { adapter, guest, licensed } = current();
+			const member = await fetchLinkedAccess(licensed);
+			const { access } = await fetchLinkedAccess(guest);
+			const partnerPerson = makePartnerPerson();
+			const chatId = await openGroupChat(member.access, licensed.type, [partnerPerson]);
+			const added = await fetchPerson(guest);
+			const notFound = { ok: false, failure: 'NOT_FOUND' };
+
+			expect(await adapter.addMember(access, chatId, toIdentity(added))).toEqual(notFound);
+			expect(await adapter.removeMember(access, chatId, partnerPerson)).toEqual(notFound);
+
+			expect(await fetchMemberCount(member.access, chatId)).toBe(2);
+		});
+
+		it('answers RATE_LIMITED, UNSUPPORTED and TRANSIENT to an addition Microsoft throttles, forbids, or fails to answer, and adds the person only when the answer was lost', async (context) => {
+			const { adapter, guest, licensed, scriptFaults } = current();
+			if (scriptFaults === null) return context.skip('The target cannot script faults');
+			const { access } = await fetchLinkedAccess(guest);
+			const chatId = await openGroupChat(access, guest.type, [await fetchPerson(licensed)]);
+			const added = makePartnerPerson();
+			scriptFaults('addMember', [
+				{ kind: 'rate_limited', retryAfterSeconds: 7 },
+				{ kind: 'forbidden' },
+				{ kind: 'unsent' },
+				{ kind: 'unanswered' }
+			]);
+
+			expect(await adapter.addMember(access, chatId, toIdentity(added))).toEqual({
+				ok: false,
+				failure: 'RATE_LIMITED',
+				retryAfterMs: 7_000
+			});
+			expect(await adapter.addMember(access, chatId, toIdentity(added))).toEqual({
+				ok: false,
+				failure: 'UNSUPPORTED'
+			});
+			expect(await adapter.addMember(access, chatId, toIdentity(added))).toEqual({
+				ok: false,
+				failure: 'TRANSIENT'
+			});
+			expect(await fetchMemberCount(access, chatId)).toBe(2);
+			expect(await adapter.addMember(access, chatId, toIdentity(added))).toEqual({
+				ok: false,
+				failure: 'TRANSIENT'
+			});
+			expect(await fetchMemberCount(access, chatId)).toBe(3);
+		});
+
+		it('removes a Teams user from a group chat, which then lists the others only, and reports the change as a system event', async () => {
+			const { adapter, guest, licensed } = current();
+			const { creator, access } = await fetchCreator(guest);
+			const kept = await fetchPerson(licensed);
+			const removed = makePartnerPerson();
+			const chatId = await openGroupChat(access, guest.type, [kept, removed]);
+			const known = await fetchSettledMemberChangeIds(access, chatId);
+
+			expect(await adapter.removeMember(access, chatId, removed)).toEqual({
+				ok: true,
+				value: null
+			});
+
+			const listed = expectSuccess(await adapter.listMembers(access, chatId));
+			expectGroupMembers(listed, creator, [kept]);
+			expect(listed.members).not.toContainEqual(
+				expect.objectContaining({ teamsUserId: removed.teamsUserId })
+			);
+			await expectMemberChangeSince(access, chatId, known);
+		});
+
+		it('removes a partner of another tenant from a group chat by their id and their tenant', async (context) => {
+			const { adapter, guest, partnerOfAnotherTenant } = current();
+			if (partnerOfAnotherTenant === null) {
+				return context.skip('The target has no partner of another tenant');
+			}
+			const { creator, access } = await fetchCreator(guest);
+			const kept = makePartnerPerson();
+			const chatId = await openGroupChat(access, guest.type, [
+				kept,
+				{ ...partnerOfAnotherTenant, type: 'Member' }
+			]);
+
+			expect(await adapter.removeMember(access, chatId, partnerOfAnotherTenant)).toEqual({
+				ok: true,
+				value: null
+			});
+
+			expectGroupMembers(expectSuccess(await adapter.listMembers(access, chatId)), creator, [kept]);
+		});
+
+		it('does not find a Teams user the group chat does not list, to remove, and removes nobody', async () => {
+			const { adapter, guest, licensed } = current();
+			const { access } = await fetchLinkedAccess(guest);
+			const members = [await fetchPerson(licensed)];
+			const chatId = await openGroupChat(access, guest.type, members);
+
+			expect(await adapter.removeMember(access, chatId, makePartnerPerson())).toEqual({
+				ok: false,
+				failure: 'NOT_FOUND'
+			});
+
+			expect(await fetchMemberCount(access, chatId)).toBe(2);
+		});
+
+		it('answers UNSUPPORTED to a removal Teams forbids and TRANSIENT to one whose answer is lost, which took effect, and does not find the person again', async (context) => {
+			const { adapter, guest, licensed, scriptFaults } = current();
+			if (scriptFaults === null) return context.skip('The target cannot script faults');
+			const { access } = await fetchLinkedAccess(guest);
+			const removed = makePartnerPerson();
+			const chatId = await openGroupChat(access, guest.type, [
+				await fetchPerson(licensed),
+				removed
+			]);
+			scriptFaults('removeMember', [{ kind: 'forbidden' }, { kind: 'unanswered' }]);
+
+			expect(await adapter.removeMember(access, chatId, removed)).toEqual({
+				ok: false,
+				failure: 'UNSUPPORTED'
+			});
+			expect(await fetchMemberCount(access, chatId)).toBe(3);
+			expect(await adapter.removeMember(access, chatId, removed)).toEqual({
+				ok: false,
+				failure: 'TRANSIENT'
+			});
+			expect(await fetchMemberCount(access, chatId)).toBe(2);
+			expect(await adapter.removeMember(access, chatId, removed)).toEqual({
+				ok: false,
+				failure: 'NOT_FOUND'
+			});
+		});
+
+		it('answers UNSUPPORTED to add and remove a member for a link without them, and leaves them out of the capabilities', async (context) => {
+			const account = current().withoutMemberChanges;
+			if (account === null) return context.skip('The target has no account without addMember');
+			const { adapter } = current();
+			const { link, access } = await fetchLinkedAccess(account);
+			const unsupported = { ok: false, failure: 'UNSUPPORTED' };
+			const person = makePartnerPerson();
+
+			const capabilities = expectSuccess(await adapter.listCapabilities(link));
+			expect(capabilities).not.toContain('addMember');
+			expect(capabilities).not.toContain('removeMember');
+			expect(await adapter.addMember(access, 'any', toIdentity(person))).toEqual(unsupported);
+			expect(await adapter.removeMember(access, 'any', person)).toEqual(unsupported);
+		});
+
 		it('answers UNSUPPORTED to resolve an identity and to create a chat for a link without them, and leaves them out of the capabilities', async (context) => {
 			const account = current().withoutCreateChat;
 			if (account === null) return context.skip('The target has no account without createChat');
@@ -1224,6 +1678,7 @@ export function describeTeamsAdapterContract(
 			expect(capabilities).not.toContain('createChat');
 			expect(await adapter.resolveIdentity(link, partner.email)).toEqual(unsupported);
 			expect(await adapter.createChat(access, account.type, named)).toEqual(unsupported);
+			expect(await adapter.createGroupChat(access, account.type, [named])).toEqual(unsupported);
 		});
 
 		it('answers UNSUPPORTED to send a message for a link without sendMessage, and leaves it out of the capabilities', async (context) => {
@@ -1422,6 +1877,58 @@ export async function connect(
 function expectSuccess<T>(result: AdapterResult<T>): T {
 	if (!result.ok) throw new Error(`The adapter answered ${result.failure}`);
 	return result.value;
+}
+
+// A Teams user of a chat, with the type their tenant gives them.
+interface ContractPerson extends TeamsUser {
+	readonly type: TeamsUserType;
+}
+
+// A linked account that opens or changes a chat: its link, itself as a person of the chat, and its
+// access.
+interface CreatorAccess {
+	readonly link: LinkedAccount;
+	readonly creator: ContractPerson;
+	readonly access: LinkAccess;
+}
+
+function toIdentity(person: ContractPerson): ResolvedIdentity {
+	return {
+		tenantId: person.tenantId,
+		userReference: person.teamsUserId,
+		type: person.type,
+		isVerified: true
+	};
+}
+
+// The role Create chat gives a member of a chat the creator's tenant opens: "In-tenant guest users
+// must be assigned the guest role. Out-of-tenant external users must be assigned with owner role."
+// (Create chat, updated 2025-12-03, read 2026-12-24). A guest account of another tenant is an
+// out-of-tenant user, so an owner.
+function computeCreationRole(creatorTenantId: string, person: ContractPerson): 'owner' | 'guest' {
+	return person.type === 'Guest' && isSameTenant(person.tenantId, creatorTenantId)
+		? 'guest'
+		: 'owner';
+}
+
+// The chat lists the creator and the people, each of their tenant, with the role their tenant gives
+// them in a chat the creator opened or changed.
+function expectGroupMembers(
+	listed: ChatMembers,
+	creator: ContractPerson,
+	people: readonly ContractPerson[]
+): void {
+	expect(listed.chatType).toBe('group');
+	expect(listed.members).toHaveLength(people.length + 1);
+	for (const member of [creator, ...people]) {
+		expect(listed.members).toContainEqual(
+			expect.objectContaining({
+				tenantId: member.tenantId,
+				teamsUserId: member.teamsUserId,
+				roles: [computeCreationRole(creator.tenantId, member)]
+			})
+		);
+	}
 }
 
 // A group chat's id, of the form Graph gives one (feasibility study, §8.4), that names no chat.

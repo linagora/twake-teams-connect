@@ -74,6 +74,13 @@ describeTeamsAdapterContract('the simulator', async () => {
 		displayName: 'Dan',
 		lacks: ['sendMessage']
 	});
+	const withoutMemberChanges = 'mallory@contoso.test';
+	microsoft.addUser(partner.id, {
+		email: withoutMemberChanges,
+		type: 'Guest',
+		displayName: 'Mallory',
+		lacks: ['addMember', 'removeMember']
+	});
 	microsoft.addUser(withoutConsents.id, { email, type: 'Guest', displayName, lacks: [] });
 	const revocableEmail = 'heidi@contoso.test';
 	const revocable = microsoft.addUser(home.id, {
@@ -100,6 +107,15 @@ describeTeamsAdapterContract('the simulator', async () => {
 		lacks: []
 	});
 	if (unphotographed === null) throw new Error('The simulator refused the member without a photo');
+	// A partner of a third tenant, other than the licensed account's and the guest account's.
+	const otherTenantPartner = microsoft.addUser(withoutConsents.id, {
+		email: `${randomUUID()}@northwind.test`,
+		type: 'Member',
+		displayName: 'Oscar',
+		lacks: []
+	});
+	if (otherTenantPartner === null)
+		throw new Error('The simulator refused the other tenant partner');
 	const makeAdapter = (clientSecret: string): ReturnType<typeof makeSimulatorAdapter> =>
 		makeSimulatorAdapter({
 			microsoft,
@@ -144,6 +160,7 @@ describeTeamsAdapterContract('the simulator', async () => {
 		withoutReceiveEvents: { tenantId: partner.id, email: withoutEvents, type: 'Guest' },
 		withoutListMembers: { tenantId: partner.id, email: withoutMembers, type: 'Guest' },
 		withoutSendMessage: { tenantId: partner.id, email: withoutSending, type: 'Guest' },
+		withoutMemberChanges: { tenantId: partner.id, email: withoutMemberChanges, type: 'Guest' },
 		withoutFileConsent: { tenantId: withoutConsents.id, email, type: 'Guest' },
 		withoutPhotoConsent: { tenantId: withoutConsents.id, email, type: 'Guest' },
 		photographed: {
@@ -151,6 +168,7 @@ describeTeamsAdapterContract('the simulator', async () => {
 			contentType: CONTRACT_IMAGE.contentType
 		},
 		withoutPhoto: { tenantId: partner.id, teamsUserId: unphotographed.id },
+		partnerOfAnotherTenant: { tenantId: withoutConsents.id, teamsUserId: otherTenantPartner.id },
 		revocable: {
 			account: { tenantId: home.id, email: revocableEmail, type: 'Member' },
 			revokeSessions: async () => {

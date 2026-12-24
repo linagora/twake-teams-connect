@@ -140,9 +140,13 @@ export interface TeamsUser {
 }
 
 // Tenant and Entra object ids are GUIDs, whatever their case.
+export function isSameTenant(one: string, other: string): boolean {
+	return one.toLowerCase() === other.toLowerCase();
+}
+
 export function isSameTeamsUser(one: TeamsUser, other: TeamsUser): boolean {
 	return (
-		one.tenantId.toLowerCase() === other.tenantId.toLowerCase() &&
+		isSameTenant(one.tenantId, other.tenantId) &&
 		one.teamsUserId.toLowerCase() === other.teamsUserId.toLowerCase()
 	);
 }
@@ -172,8 +176,10 @@ export interface ResolvedIdentity {
 	readonly tenantId: string;
 	// A Teams user id or a user principal name.
 	readonly userReference: string;
-	// A guest takes the role guest in the chat. An address names a member: a B2B guest's user
-	// principal name holds #EXT# (User properties, updated 2026-12-01, read 2026-12-06).
+	// A guest of the link's tenant takes the role guest in the chat, and a person of another tenant
+	// the role owner whatever their type (Create chat, updated 2025-12-03, read 2026-12-24). An
+	// address names a member: a B2B guest's user principal name holds #EXT# (User properties,
+	// updated 2026-12-01, read 2026-12-06).
 	readonly type: TeamsUserType;
 	// Whether Teams showed the person in the tenant, such as among a chat's members.
 	readonly isVerified: boolean;
@@ -339,7 +345,8 @@ export interface Period {
 // account does not see it, such as a chat it is not in when it lists the chat's members.
 // RATE_LIMITED: Teams throttled the operation, which took no effect. TRANSIENT: the request did not
 // reach Teams, or Teams failed or did not answer an operation the bridge may make again. UNKNOWN: a
-// send that may have reached the chat unheard, Teams having failed or its answer not having come.
+// send that may have reached the chat unheard, or a group chat's creation that may have opened one,
+// Teams having failed or its answer not having come.
 // SIGN_IN_REQUIRED: Microsoft no longer lets the bridge act through the link's account until its
 // user signs in again, as when it refuses the link's refresh token, or a call's access token.
 // CREDENTIALS_REJECTED: Microsoft rejected the bridge's own client credentials, so that no link's
@@ -391,6 +398,31 @@ export interface TeamsAdapter {
 		accountType: TeamsUserType,
 		person: ResolvedIdentity
 	): Promise<AdapterResult<OpenedChat>>;
+	// createGroupChat: the group chat between the link's account, of the given type, and the people.
+	// Teams opens another chat at each call, where it gives a 1:1 back, so a creation whose answer was
+	// lost may have opened one: UNKNOWN says so, and no second call should answer it. A person of
+	// another tenant than the link's takes the role owner, whatever their type, and an in-tenant guest
+	// the role guest (Create chat, updated 2025-12-03, read 2026-12-24). NOT_FOUND when Teams does not
+	// know one of the people, UNSUPPORTED when it refuses the account such a chat.
+	createGroupChat(
+		access: LinkAccess,
+		accountType: TeamsUserType,
+		people: readonly ResolvedIdentity[]
+	): Promise<AdapterResult<OpenedChat>>;
+	// addMember: the person joins the group chat, which the link's account adds them to, sharing no
+	// chat history with them. UNSUPPORTED when Teams refuses the account a change of the chat's
+	// members, NOT_FOUND when it does not know the chat or the person. A lost answer is TRANSIENT,
+	// though the addition may have taken effect: a caller reads the chat's members before it repeats
+	// the call, which Teams may refuse for a person who is a member already.
+	addMember(
+		access: LinkAccess,
+		chatId: string,
+		person: ResolvedIdentity
+	): Promise<AdapterResult<null>>;
+	// removeMember: the Teams user leaves the group chat, which the link's account removes them from,
+	// by the id of their membership, which Graph reads from the chat's members. NOT_FOUND when the
+	// chat does not list them, as when it never did, or a removal whose answer was lost took effect.
+	removeMember(access: LinkAccess, chatId: string, user: TeamsUser): Promise<AdapterResult<null>>;
 	// sendMessage: a message from the link's account in the chat, as plain text.
 	sendMessage(
 		access: LinkAccess,

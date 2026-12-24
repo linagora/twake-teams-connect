@@ -5,11 +5,20 @@ import {
 	GRAPH_USERS_URL,
 	makeHostedContentUrl,
 	type ChatCreation,
+	type ChatMembership,
 	type CreationRole,
+	type MemberCreation,
 	type MessageCreation,
 	type ReplyCreation
 } from '../graph/protocol.js';
-import type { ChangeType, ChatType, ImageContent, MessageBody, Period } from '../port.js';
+import {
+	isSameTenant,
+	type ChangeType,
+	type ChatType,
+	type ImageContent,
+	type MessageBody,
+	type Period
+} from '../port.js';
 import type { Delivery, GraphAnswer, SimulatedGraph } from './graph.js';
 import type { SimulatedMicrosoft, SimulatedUser } from './microsoft.js';
 import { replaceEntries, replaceItems } from './replace.js';
@@ -50,8 +59,18 @@ export interface SimulatedChat {
 	readonly id: string;
 	readonly chatType: ChatType;
 	readonly memberIds: readonly string[];
+	// The members whose role in the chat is guest, which only an in-tenant guest takes; any other
+	// member, one of another tenant included, is an owner (Create chat, updated 2025-12-03, read
+	// 2026-12-24).
+	readonly guestIds: readonly string[];
 	// A group chat's subject, or null.
 	readonly topic: string | null;
+}
+
+// A member of a creation as the simulator found them, with the roles the creation gave them.
+interface CreationMember {
+	readonly user: SimulatedUser;
+	readonly roles: readonly CreationRole[];
 }
 
 // Who wrote a message, as Graph's from.user gives it.
@@ -209,12 +228,14 @@ export class SimulatedChats {
 
 	// A 1:1 holds two members and no topic, which Get chat's example gives as null (updated
 	// 2026-06-19, read 2026-12-12), and its id has the form Graph gave in the run, with both members'
-	// ids; a group's ends in @thread.v2 (feasibility study, §8.4).
+	// ids; a group's ends in @thread.v2 (feasibility study, §8.4). The members take the role guest
+	// when they are guest accounts, unless the maker names who does.
 	async createChat(
 		chatType: ChatType,
 		memberIds: readonly string[],
 		topic: string | null = null,
-		createdAt: Date | null = null
+		createdAt: Date | null = null,
+		guestIds: readonly string[] | null = null
 	): Promise<CreatedChat | null> {
 		if (
 			memberIds.length === 0 ||
@@ -229,7 +250,13 @@ export class SimulatedChats {
 				? `19:${memberIds.join('_')}@unq.gbl.spaces`
 				: `19:${randomBytes(16).toString('hex')}@thread.v2`;
 		if (this.#chats.has(id)) return null;
-		const chat = { id, chatType, memberIds: [...memberIds], topic };
+		const chat = {
+			id,
+			chatType,
+			memberIds: [...memberIds],
+			guestIds: guestIds === null ? this.#findGuestIds(memberIds) : [...guestIds],
+			topic
+		};
 		this.#chats.set(id, chat);
 		this.#messages.set(id, []);
 		const creation = await this.#post(
@@ -243,11 +270,11 @@ export class SimulatedChats {
 		return { chat, creation };
 	}
 
-	// POST /chats for a 1:1, by the access token's account. The page asks that each member, its
-	// creator included, be listed, and take the role owner, or guest for an in-tenant guest; an
-	// existing 1:1 comes back (Create chat, updated 2025-12-03, read 2026-12-06; feasibility study,
-	// E3). For a user it does not find, the simulator answers 404, as Graph did in the contract run
-	// of 2026-12-07; the page names no status for a body that breaks those rules, for which the
+	// POST /chats by the access token's account. The page asks that each member, its creator
+	// included, be listed, and take the role owner, or guest for an in-tenant guest; an existing 1:1
+	// comes back (Create chat, updated 2025-12-03, read 2026-12-06; feasibility study, E3). For a
+	// user it does not find, the simulator answers 404, as Graph did in the contract run of
+	// 2026-12-07; the page names no status for a body that breaks those rules, for which the
 	// simulator answers 400.
 	async createChatAs(
 		accessToken: string,
@@ -256,21 +283,17 @@ export class SimulatedChats {
 		await this.#microsoft.waitToAnswer();
 		const account = this.#microsoft.findAccount(accessToken);
 		if (account === null) return { status: 401 };
-		const members: { user: SimulatedUser; roles: readonly CreationRole[] }[] = [];
-		for (const member of creation.members) {
-			const user = this.#findBoundUser(account.tenantId, member['user@odata.bind']);
-			if (user === null) return { status: 404 };
-			members.push({ user, roles: member.roles });
-		}
+		const members = this.#findCreationMembers(account, creation.members);
+		if (members === null) return { status: 404 };
+		if (creation.chatType === 'group') return this.#createGroupChat(account, members);
 		const [first, second, ...others] = members;
 		if (
-			creation.chatType !== 'oneOnOne' ||
 			first === undefined ||
 			second === undefined ||
 			others.length > 0 ||
 			first.user.id === second.user.id ||
 			(first.user.id !== account.id && second.user.id !== account.id) ||
-			members.some(({ user, roles }) => !hasCreationRole(user, roles))
+			members.some(({ user, roles }) => !hasCreationRole(account.tenantId, user, roles))
 		) {
 			return { status: 400 };
 		}
@@ -278,6 +301,86 @@ export class SimulatedChats {
 		if (existing !== null) return { status: 201, value: existing };
 		const created = await this.createChat('oneOnOne', [first.user.id, second.user.id]);
 		return created === null ? { status: 400 } : { status: 201, value: created.chat };
+	}
+
+	// Create chat gives an existing chat back for a 1:1 only (updated 2025-12-03, read 2026-12-24),
+	// so that a group's creation opens a chat at each call. Its members are the creator, who must be
+	// listed, and at least one other: a group of two is accepted (feasibility study, §8.4).
+	async #createGroupChat(
+		account: SimulatedUser,
+		members: readonly CreationMember[]
+	): Promise<GraphAnswer<SimulatedChat>> {
+		const ids = members.map(({ user }) => user.id);
+		if (
+			ids.length < 2 ||
+			!ids.includes(account.id) ||
+			members.some(({ user, roles }) => !hasCreationRole(account.tenantId, user, roles))
+		) {
+			return { status: 400 };
+		}
+		const guestIds = members.flatMap(({ user, roles }) =>
+			roles.includes('guest') ? [user.id] : []
+		);
+		const created = await this.createChat('group', ids, null, null, guestIds);
+		return created === null ? { status: 400 } : { status: 201, value: created.chat };
+	}
+
+	// POST /chats/{chat-id}/members by the access token's account: "a 201 Created response code and
+	// a Location header", with no body, whose member takes the role hasCreationRole gives (Add member
+	// to a chat, updated 2025-07-23, read 2026-12-24). Teams posts the system event of the addition.
+	// The page names no status for a 1:1, whose members the simulator holds fixed, for a user who is a
+	// member already, or for a body that breaks the rules: the simulator answers 400 to each.
+	async addMemberAs(
+		accessToken: string,
+		chatId: string,
+		addition: MemberCreation
+	): Promise<GraphAnswer<null>> {
+		await this.#microsoft.waitToAnswer();
+		const found = this.#findChatAsMember(accessToken, chatId);
+		if (!('chat' in found)) return found;
+		const user = this.#findMemberUser(found.user.tenantId, addition);
+		if (user === null) return { status: 404 };
+		if (!hasCreationRole(found.user.tenantId, user, addition.roles)) return { status: 400 };
+		const guestIds = addition.roles.includes('guest') ? [user.id] : [];
+		const changed = await this.changeMembers(chatId, { added: [user.id], removed: [], guestIds });
+		return changed === null ? { status: 400 } : { status: 201, value: null };
+	}
+
+	// The memberships of a chat, as List members gives them to a member of the chat: each with an
+	// opaque id, "must be treated as opaque strings" (List members of a chat, updated 2026-06-19,
+	// read 2026-12-24).
+	async listMemberships(
+		accessToken: string,
+		chatId: string
+	): Promise<GraphAnswer<readonly ChatMembership[]>> {
+		await this.#microsoft.waitToAnswer();
+		const found = this.#findChatAsMember(accessToken, chatId);
+		if (!('chat' in found)) return found;
+		return { status: 200, value: this.#makeMemberships(found.chat) };
+	}
+
+	// DELETE /chats/{chat-id}/members/{membership-id} by the access token's account: "a 204 No
+	// Content", and the system event of the removal (Remove member from a chat, updated 2025-07-23,
+	// read 2026-12-24). A membership the chat does not hold is a 404; the page names no status for a
+	// 1:1, for which the simulator answers 400.
+	async removeMemberAs(
+		accessToken: string,
+		chatId: string,
+		membershipId: string
+	): Promise<GraphAnswer<null>> {
+		await this.#microsoft.waitToAnswer();
+		const found = this.#findChatAsMember(accessToken, chatId);
+		if (!('chat' in found)) return found;
+		const membership = this.#makeMemberships(found.chat).find(
+			(one) => one.membershipId === membershipId
+		);
+		if (membership === undefined) return { status: 404 };
+		const changed = await this.changeMembers(chatId, {
+			added: [],
+			removed: [membership.user.teamsUserId],
+			guestIds: null
+		});
+		return changed === null ? { status: 400 } : { status: 204, value: null };
 	}
 
 	// A member writes, as the Teams client does: in HTML, followed by the images pasted in it and the
@@ -476,10 +579,15 @@ export class SimulatedChats {
 	// membersAddedEventMessageDetail or membersDeletedEventMessageDetail (eventMessageDetail,
 	// updated 2024-11-21, read 2026-12-13), which the chat's members after the change are notified
 	// of. Null for a 1:1, an unknown user, a member added twice, a stranger removed, or members
-	// added and removed at once, which two events tell.
+	// added and removed at once, which two events tell. An added member takes the role guest when
+	// they are a guest account, unless the change names the added who do.
 	async changeMembers(
 		chatId: string,
-		change: { readonly added: readonly string[]; readonly removed: readonly string[] }
+		change: {
+			readonly added: readonly string[];
+			readonly removed: readonly string[];
+			readonly guestIds: readonly string[] | null;
+		}
 	): Promise<PostedMessage | null> {
 		const chat = this.#chats.get(chatId);
 		const { added, removed } = change;
@@ -495,7 +603,11 @@ export class SimulatedChats {
 		}
 		const changed = {
 			...chat,
-			memberIds: [...chat.memberIds.filter((id) => !removed.includes(id)), ...added]
+			memberIds: [...chat.memberIds.filter((id) => !removed.includes(id)), ...added],
+			guestIds: [
+				...chat.guestIds.filter((id) => !removed.includes(id)),
+				...(change.guestIds ?? this.#findGuestIds(added))
+			]
 		};
 		this.#chats.set(chatId, changed);
 		const eventDetail =
@@ -756,14 +868,70 @@ export class SimulatedChats {
 		return { chat, user };
 	}
 
+	// The chat and the account that is in it. An account outside a chat does not find it to change
+	// or list its members, as Graph answered to List members in the contract run of 2026-12-06: 404,
+	// where a read or a send meets a 403.
+	#findChatAsMember(
+		accessToken: string,
+		chatId: string
+	):
+		| { readonly chat: SimulatedChat; readonly user: SimulatedUser }
+		| { readonly status: 401 | 404 } {
+		const found = this.#findAccountInChat(accessToken, chatId);
+		if ('chat' in found) return found;
+		return { status: found.status === 403 ? 404 : found.status };
+	}
+
 	// A binding names a user of Graph's users by id, or by user principal name in the tenant.
 	#findBoundUser(tenantId: string, binding: string): SimulatedUser | null {
 		const prefix = `${GRAPH_USERS_URL}('`;
 		if (!binding.startsWith(prefix) || !binding.endsWith("')")) return null;
 		const reference = binding.slice(prefix.length, -2).replaceAll("''", "'");
 		const byId = this.#microsoft.findUserById(reference);
-		if (byId !== null) return byId.tenantId === tenantId ? byId : null;
+		if (byId !== null) return isSameTenant(byId.tenantId, tenantId) ? byId : null;
 		return this.#microsoft.findUserByPrincipalName(tenantId, reference);
+	}
+
+	// A member names the user in the account's tenant, unless it carries the tenant of another, as
+	// Create chat's Example 7 (updated 2025-12-03) and Add member's Example 6 (updated 2025-07-23)
+	// give it, read 2026-12-24: "tenantId" beside the binding.
+	#findMemberUser(accountTenantId: string, member: MemberCreation): SimulatedUser | null {
+		return this.#findBoundUser(member.tenantId ?? accountTenantId, member['user@odata.bind']);
+	}
+
+	// The members of a creation, each with the roles it gives them, or null when it names a user the
+	// simulator does not find.
+	#findCreationMembers(
+		account: SimulatedUser,
+		members: readonly MemberCreation[]
+	): CreationMember[] | null {
+		const found: CreationMember[] = [];
+		for (const member of members) {
+			const user = this.#findMemberUser(account.tenantId, member);
+			if (user === null) return null;
+			found.push({ user, roles: member.roles });
+		}
+		return found;
+	}
+
+	// The guest accounts among the users, who take the role guest unless a chat's maker says
+	// otherwise.
+	#findGuestIds(userIds: readonly string[]): string[] {
+		return userIds.filter((id) => this.#microsoft.findUserById(id)?.type === 'Guest');
+	}
+
+	// A chat's members with the id of their membership, which only the simulator can read back.
+	#makeMemberships(chat: SimulatedChat): ChatMembership[] {
+		const memberships: ChatMembership[] = [];
+		for (const id of chat.memberIds) {
+			const user = this.#microsoft.findUserById(id);
+			if (user === null) continue;
+			memberships.push({
+				membershipId: makeMembershipId(chat.id, id),
+				user: { tenantId: user.tenantId, teamsUserId: id }
+			});
+		}
+		return memberships;
 	}
 
 	#findOneOnOne(oneId: string, otherId: string): SimulatedChat | null {
@@ -969,9 +1137,23 @@ function makeAttachmentTags(
 		.join('');
 }
 
-function hasCreationRole(user: SimulatedUser, roles: readonly CreationRole[]): boolean {
+// The role a member of a chat takes, by the tenant of the account that lists them: "In-tenant guest
+// users must be assigned the guest role. Out-of-tenant external users must be assigned with owner
+// role." (Create chat, updated 2025-12-03, read 2026-12-24). A guest account of another tenant than
+// the account's is an out-of-tenant user, so an owner.
+function hasCreationRole(
+	accountTenantId: string,
+	user: SimulatedUser,
+	roles: readonly CreationRole[]
+): boolean {
 	const [role] = roles;
-	return roles.length === 1 && role === (user.type === 'Guest' ? 'guest' : 'owner');
+	const isInTenantGuest = user.type === 'Guest' && isSameTenant(user.tenantId, accountTenantId);
+	return roles.length === 1 && role === (isInTenantGuest ? 'guest' : 'owner');
+}
+
+// A membership's id is opaque to its readers: the simulator's holds the chat and the user.
+function makeMembershipId(chatId: string, userId: string): string {
+	return Buffer.from(`${chatId}|${userId}`).toString('base64url');
 }
 
 function toSender(user: SimulatedUser): SimulatedSender {

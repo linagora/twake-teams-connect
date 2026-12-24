@@ -38,22 +38,27 @@ import {
 	getAttachedFiles,
 	getHostedImages,
 	makeShareId,
+	findMembershipId,
 	getQuotedMessageIds,
 	makeChatCreation,
 	makeFileUrlMessageCreation,
+	makeGroupChatCreation,
 	makeImageMessageCreation,
 	makeMessageCreation,
+	makePersonMember,
 	makeReplyCreation,
 	makeSubscriptionCreation,
 	toAdapterFailure,
 	toApartAccessFailure,
 	toChatCreationFailure,
+	toGroupChatCreationFailure,
 	toRefreshFailure,
 	toSendFailure,
 	toSubscriptionCreationFailure,
 	toTokenFailure,
 	type CallFailure,
-	type CallResult
+	type CallResult,
+	type ChatMembership
 } from './protocol.js';
 
 // Graph offers these to every link: in the contract runs against Graph of 2026-12-06, signed in
@@ -62,13 +67,20 @@ import {
 // study, §8.5) under Chat.ReadWrite. That run's guest account also created a 1:1 with a member of
 // its tenant by their user principal name (I3); the sign-in asks for Chat.Create, the permission
 // Create chat names (§4.2), and create chat answered with the sign-in's scopes alone in the
-// contract run against Graph of 2026-12-07. Resolving an address calls nothing.
+// contract run against Graph of 2026-12-07. Resolving an address calls nothing. Add member and
+// Remove member name ChatMember.ReadWrite as their least privileged delegated permission, which
+// the sign-in asks for (Add member to a chat and Remove member from a chat, updated 2025-07-23,
+// read 2026-12-24). Whether Graph lets a guest account change a chat's members is for the contract
+// run to tell: a link that Teams refuses a change of members, with a 403, gets UNSUPPORTED at the
+// call.
 const GRAPH_CAPABILITIES: readonly Capability[] = [
 	'sendMessage',
 	'receiveEvents',
 	'resolveIdentity',
 	'createChat',
-	'listMembers'
+	'listMembers',
+	'addMember',
+	'removeMember'
 ];
 
 // A tenant's OpenID Connect discovery document needs no token ("a publicly accessible endpoint",
@@ -78,6 +90,7 @@ const DISCOVERY_URL = `${AUTHORITY_URL}/organizations/v2.0/.well-known/openid-co
 const HEALTH_TIMEOUT_MS = 3_000;
 
 const UNSUPPORTED = { ok: false, failure: 'UNSUPPORTED' } as const;
+const NOT_FOUND = { ok: false, failure: 'NOT_FOUND' } as const;
 
 // A guest account's user principal name is its address followed by #EXT# and the tenant's
 // domain (User properties, 2026-12-01): the address it carries is in mail, when set.
@@ -175,6 +188,10 @@ const memberSchema = z.object({
 	email: z.string().nullish(),
 	roles: z.array(z.string()).nullish()
 });
+
+// The same member with the id of their membership, which Remove member takes and which "must be
+// treated as opaque strings" (List members of a chat, updated 2026-06-19, read 2026-12-24).
+const membershipSchema = memberSchema.extend({ id: z.string().min(1) });
 
 // A chat as List chats gives it, with the time of its last message, null for a chat without one.
 interface ListedChat {
@@ -330,6 +347,67 @@ export function makeGraphAdapter(deps: MicrosoftDeps): TeamsAdapter {
 			return created.ok
 				? { ok: true, value: { chatId: created.value.id } }
 				: toChatCreationFailure(created.failure);
+		},
+		// The same POST with chatType group: "Every user who will participate in the chat, including
+		// the user who initiates the create request, must be specified in this list" (Create chat,
+		// updated 2025-12-03, read 2026-12-24).
+		createGroupChat: async (access, accountType, people) => {
+			const created = await fetchGraph(
+				deps,
+				'createGroupChat',
+				access.accessToken,
+				{
+					method: 'POST',
+					path: '/chats',
+					body: makeGroupChatCreation(access, accountType, people)
+				},
+				createdSchema
+			);
+			return created.ok
+				? { ok: true, value: { chatId: created.value.id } }
+				: toGroupChatCreationFailure(created.failure);
+		},
+		// "If successful, this method returns a 201 Created response code and a Location header that
+		// provides a URL path to the newly created member object": the answer has no body to read. The
+		// member leaves visibleHistoryStartDateTime out, so that no chat history is shared, as in
+		// Example 2 (Add member to a chat, updated 2025-07-23, read 2026-12-24).
+		addMember: async (access, chatId, person) => {
+			const added = await fetchGraph(
+				deps,
+				'addMember',
+				access.accessToken,
+				{
+					method: 'POST',
+					path: `/chats/${encodeURIComponent(chatId)}/members`,
+					body: makePersonMember(access, person)
+				},
+				z.unknown()
+			);
+			return added.ok ? { ok: true, value: null } : toChatCreationFailure(added.failure);
+		},
+		// Remove member takes a membership id, which is no user id: the chat's members tell it, then
+		// DELETE answers 204 No Content (Remove member from a chat, updated 2025-07-23, and List members
+		// of a chat, updated 2026-06-19, read 2026-12-24).
+		removeMember: async (access, chatId, user) => {
+			const path = `/chats/${encodeURIComponent(chatId)}/members`;
+			const members = await fetchGraphItems(
+				deps,
+				'removeMember',
+				access.accessToken,
+				{ method: 'GET', path },
+				membershipSchema
+			);
+			if (!members.ok) return toChatCreationFailure(members.failure);
+			const membershipId = findMembershipId(members.value.flatMap(toChatMembership), user);
+			if (membershipId === null) return NOT_FOUND;
+			const removed = await fetchGraph(
+				deps,
+				'removeMember',
+				access.accessToken,
+				{ method: 'DELETE', path: `${path}/${encodeURIComponent(membershipId)}` },
+				z.unknown()
+			);
+			return removed.ok ? { ok: true, value: null } : toChatCreationFailure(removed.failure);
 		},
 		sendMessage: async (access, chatId, text) => {
 			const sent = await fetchGraph(
@@ -716,6 +794,13 @@ function toChatMember(member: z.output<typeof memberSchema>): ChatMember[] {
 			roles: roles ?? []
 		}
 	];
+}
+
+function toChatMembership(member: z.output<typeof membershipSchema>): ChatMembership[] {
+	return toChatMember(member).map(({ tenantId, teamsUserId }) => ({
+		membershipId: member.id,
+		user: { tenantId, teamsUserId }
+	}));
 }
 
 function toSubscriptionResult(answer: CallResult<Subscription>): AdapterResult<Subscription> {

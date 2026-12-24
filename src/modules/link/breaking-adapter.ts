@@ -33,6 +33,16 @@ export function makeLinkBreakingAdapter(adapter: TeamsAdapter, deps: LinkBreakDe
 		resolveIdentity: (link, email) => adapter.resolveIdentity(link, email),
 		createChat: (access, ...rest) =>
 			breakLinkIfSignInRequired(access, 'createChat', adapter.createChat(access, ...rest)),
+		createGroupChat: (access, ...rest) =>
+			breakLinkIfSignInRequired(
+				access,
+				'createGroupChat',
+				adapter.createGroupChat(access, ...rest)
+			),
+		addMember: (access, ...rest) =>
+			breakLinkIfSignInRequired(access, 'addMember', adapter.addMember(access, ...rest)),
+		removeMember: (access, ...rest) =>
+			breakLinkIfSignInRequired(access, 'removeMember', adapter.removeMember(access, ...rest)),
 		sendMessage: (access, ...rest) =>
 			breakLinkIfSignInRequired(access, 'sendMessage', adapter.sendMessage(access, ...rest)),
 		sendImage: (access, ...rest) =>

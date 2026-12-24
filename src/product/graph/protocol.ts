@@ -3,9 +3,12 @@ import { Parser } from 'htmlparser2';
 import { escapeHtml } from '../../infra/html.js';
 import {
 	CHANGE_TYPES,
+	isSameTeamsUser,
+	isSameTenant,
 	type AdapterResult,
 	type ImageContent,
 	type LinkAccess,
+	type LinkedAccount,
 	type MessageBody,
 	type MessageFile,
 	type MessageImage,
@@ -13,6 +16,7 @@ import {
 	type ResolvedIdentity,
 	type ServedFile,
 	type SubscriptionRequest,
+	type TeamsUser,
 	type TeamsUserType
 } from '../port.js';
 
@@ -290,20 +294,27 @@ export function makeSubscriptionCreation(
 }
 
 // A chat member's role at its creation: "Each member must be assigned a role of owner or guest",
-// and "In-tenant guest users must be assigned the guest role" (Create chat, updated 2025-12-03,
-// read 2026-12-06).
+// "In-tenant guest users must be assigned the guest role", and "Out-of-tenant external users must be
+// assigned with owner role" (Create chat, updated 2025-12-03, read 2026-12-24).
 export type CreationRole = 'owner' | 'guest';
 
+// A member as Create chat and Add member take them: both pages give a conversationMember.
 export interface MemberCreation {
 	readonly '@odata.type': '#microsoft.graph.aadUserConversationMember';
 	readonly roles: readonly CreationRole[];
-	// The user, bound by id or by user principal name, as the page's examples bind them.
+	// The user, bound by id or by user principal name, as Create chat's examples bind them. Add
+	// member's examples write `users/{id}` where these write `users('{id}')` (updated 2025-07-23,
+	// read 2026-12-24): the run against Graph tells whether it takes this form there.
 	readonly 'user@odata.bind': string;
+	// The tenant of a user of another tenant than the account's, beside the binding, as Create chat's
+	// Example 7 (updated 2025-12-03) and Add member's Example 6 (updated 2025-07-23) give it, read
+	// 2026-12-24; left out for the account's own.
+	readonly tenantId?: string;
 }
 
-// The body of a 1:1 chat's creation, as Graph receives it: the link's account and the person.
+// The body of a chat's creation, as Graph receives it: the link's account and the others.
 export interface ChatCreation {
-	readonly chatType: 'oneOnOne';
+	readonly chatType: 'oneOnOne' | 'group';
 	readonly members: readonly MemberCreation[];
 }
 
@@ -318,10 +329,41 @@ export function makeChatCreation(
 	return {
 		chatType: 'oneOnOne',
 		members: [
-			makeMemberCreation(access.teamsUserId, computeCreationRole(accountType)),
+			makeAccountMember(access, accountType),
 			makeMemberCreation(person.userReference, computeCreationRole(person.type))
 		]
 	};
+}
+
+// Every member is listed, "including the user who initiates the create request", which a group's
+// creation does as a 1:1's does.
+export function makeGroupChatCreation(
+	access: LinkAccess,
+	accountType: TeamsUserType,
+	people: readonly ResolvedIdentity[]
+): ChatCreation {
+	return {
+		chatType: 'group',
+		members: [
+			makeAccountMember(access, accountType),
+			...people.map((person) => makePersonMember(access, person))
+		]
+	};
+}
+
+function makeAccountMember(access: LinkAccess, accountType: TeamsUserType): MemberCreation {
+	return makeMemberCreation(access.teamsUserId, computeCreationRole(accountType));
+}
+
+// The member of a group chat that a creation or an addition names, a person other than the link's
+// account: one of the account's tenant takes the role of their type, a guest the role guest; one of
+// another tenant takes the role owner, whatever their type there, with their tenant beside their
+// binding.
+export function makePersonMember(access: LinkedAccount, person: ResolvedIdentity): MemberCreation {
+	if (isSameTenant(person.tenantId, access.tenantId)) {
+		return makeMemberCreation(person.userReference, computeCreationRole(person.type));
+	}
+	return makeMemberCreation(person.userReference, 'owner', person.tenantId);
 }
 
 function computeCreationRole(type: TeamsUserType): CreationRole {
@@ -331,12 +373,35 @@ function computeCreationRole(type: TeamsUserType): CreationRole {
 // The binding puts the reference between single quotes, where a quote is written twice: "if any
 // parameter values also contain single quotes, they should be double escaped" (Use query
 // parameters, updated 2026-03-07, read 2026-12-06), which the page shows in a $filter.
-function makeMemberCreation(userReference: string, role: CreationRole): MemberCreation {
+function makeMemberCreation(
+	userReference: string,
+	role: CreationRole,
+	tenantId?: string
+): MemberCreation {
 	return {
 		'@odata.type': '#microsoft.graph.aadUserConversationMember',
 		roles: [role],
-		'user@odata.bind': `${GRAPH_USERS_URL}('${userReference.replaceAll("'", "''")}')`
+		'user@odata.bind': `${GRAPH_USERS_URL}('${userReference.replaceAll("'", "''")}')`,
+		...(tenantId === undefined ? {} : { tenantId })
 	};
+}
+
+// A member of a chat with the id of their membership, as Graph lists the chat's members. Remove
+// member takes a `{membership-id}`, which is no user id: a member's `id` differs from their `userId`
+// in List members' example, and "The membership IDs returned by the server must be treated as opaque
+// strings" (Remove member from a chat, updated 2025-07-23, and List members of a chat, updated
+// 2026-06-19, read 2026-12-24).
+export interface ChatMembership {
+	readonly membershipId: string;
+	readonly user: TeamsUser;
+}
+
+export function findMembershipId(
+	memberships: readonly ChatMembership[],
+	user: TeamsUser
+): string | null {
+	const found = memberships.find((membership) => isSameTeamsUser(membership.user, user));
+	return found?.membershipId ?? null;
 }
 
 // How a call to Microsoft failed: an answer with a status other than a success, the wait its
@@ -458,14 +523,26 @@ export function toSendFailure(failure: CallFailure): AdapterResult<never> {
 	return mayHaveReached ? { ok: false, failure: 'UNKNOWN' } : toAdapterFailure(failure);
 }
 
+function isForbidden(failure: CallFailure): boolean {
+	return failure.kind === 'answered' && failure.status === 403;
+}
+
 // Create chat's 403 says the account may not open that chat, which no later attempt would change,
 // whether a tenant's policy or a consent withholds it: UNSUPPORTED, so that the bridge bot advises
 // to start the chat from Teams (#39); no run has met one yet. Graph answers 404 for a user
 // principal name that names no one (contract run against Graph, 2026-12-07). Creating a 1:1 again
 // gives the same chat (feasibility study, §8.4, E3, and the same run), so a creation may be made
-// again.
+// again. Add member and Remove member name no status for an account Teams does not let change a
+// chat's members (updated 2025-07-23, read 2026-12-24): a 403 reads the same, and a 404 says Graph
+// holds no such chat, user or membership.
 export function toChatCreationFailure(failure: CallFailure): AdapterResult<never> {
-	return failure.kind === 'answered' && failure.status === 403
-		? { ok: false, failure: 'UNSUPPORTED' }
-		: toAdapterFailure(failure);
+	return isForbidden(failure) ? { ok: false, failure: 'UNSUPPORTED' } : toAdapterFailure(failure);
+}
+
+// Create chat gives an existing chat back for a 1:1 only (updated 2025-12-03, read 2026-12-24): a
+// group's creation that Microsoft failed, or whose answer did not come or was unexpected, may have
+// opened a chat, as a send may have reached its own, and is not made again: UNKNOWN. A 403 reads as a
+// 1:1's.
+export function toGroupChatCreationFailure(failure: CallFailure): AdapterResult<never> {
+	return isForbidden(failure) ? { ok: false, failure: 'UNSUPPORTED' } : toSendFailure(failure);
 }

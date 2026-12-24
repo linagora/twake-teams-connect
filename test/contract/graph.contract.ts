@@ -17,6 +17,7 @@ import type {
 	LinkAccess,
 	LinkedAccount,
 	TeamsAdapter,
+	TeamsUser,
 	TeamsUserType
 } from '../../src/product/port.js';
 import { startCallbackServer } from '../harness/sign-in-callback.js';
@@ -44,6 +45,10 @@ const settingsSchema = z.object({
 	CONTRACT_GUEST_EMAIL: setting(z.email()),
 	CONTRACT_LICENSED_EMAIL: setting(z.email()),
 	CONTRACT_WRITER_EMAIL: setting(z.email()),
+	// A partner of another tenant, whom the test tenant lets its accounts name in a chat: the group
+	// chat cases that name one run once both settings are given.
+	CONTRACT_OTHER_PARTNER_TENANT_ID: setting(z.guid().optional()),
+	CONTRACT_OTHER_PARTNER_ID: setting(z.guid().optional()),
 	CONTRACT_RECEIVER_URL: setting(z.url({ protocol: /^https$/ })),
 	CONTRACT_RECEIVER_PORT: setting(port.optional()),
 	CONTRACT_CALLBACK_PORT: setting(port.default(8765)),
@@ -120,6 +125,7 @@ describeTeamsAdapterContract('Graph', async () => {
 		withoutReceiveEvents: null,
 		withoutListMembers: null,
 		withoutSendMessage: null,
+		withoutMemberChanges: null,
 		withoutFileConsent: null,
 		withoutPhotoConsent: null,
 		// The writer, to whom the tenant admin gave a photo, a JPEG, for run R12 on 2026-12-14
@@ -127,10 +133,13 @@ describeTeamsAdapterContract('Graph', async () => {
 		// fails NOT_FOUND here.
 		photographed: { user: writer.member, contentType: 'image/jpeg' },
 		withoutPhoto: null,
+		partnerOfAnotherTenant: makePartnerOfAnotherTenant(settings),
 		revocable: null,
 		scriptFaults: null,
 		makeOneOnOneChat: (account, type) => makeOneOnOneChat(writer, account, type),
-		// The run's writer opens group chats with #20, which covers them against Graph.
+		// The run's writer opens no group chat: the three cases that read one the writer opened need
+		// people of two tenants, which an account of a second tenant brings (Lot 4). The cases of #20
+		// open theirs through the adapter.
 		makeGroupChat: null,
 		postAnotherMessage: async (chat) =>
 			postMessage(await writer.fetchAccess(), chat.chatId, `Hello again from ${randomUUID()}`),
@@ -147,6 +156,18 @@ describeTeamsAdapterContract('Graph', async () => {
 		}
 	};
 });
+
+// The partner of another tenant that the two settings name, or none: one without the other is a
+// mistake of the run's settings.
+function makePartnerOfAnotherTenant(settings: z.output<typeof settingsSchema>): TeamsUser | null {
+	const tenantId = settings.CONTRACT_OTHER_PARTNER_TENANT_ID;
+	const teamsUserId = settings.CONTRACT_OTHER_PARTNER_ID;
+	if (tenantId === undefined && teamsUserId === undefined) return null;
+	if (tenantId === undefined || teamsUserId === undefined) {
+		throw new Error('CONTRACT_OTHER_PARTNER_TENANT_ID and CONTRACT_OTHER_PARTNER_ID go together');
+	}
+	return { tenantId, teamsUserId };
+}
 
 // The same app with a credential it does not hold: another client secret, or its certificate with
 // another private key, whose signature the certificate does not verify. The run checks that Entra
