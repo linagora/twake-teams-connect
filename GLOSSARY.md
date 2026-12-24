@@ -138,7 +138,7 @@ A reading of one link's Teams chats for the messages that changed since its last
 _Avoid_: sync, backfill, polling
 
 **Chat request**:
-An internal user's `chat <email>` that the bridge bot took and has yet to answer, once the bridge opened the 1:1 Teams chat with the person the address names, or found it could not. French: demande de discussion.
+An internal user's `chat <email> [<email> ...]` that the bridge bot took and has yet to answer, once the bridge opened the 1:1 Teams chat with the person the address names, or the Teams group chat with the people the addresses name, or found it could not. A link reaches an address when a person it saw has it, or when it is a guest link in the partner tenant the address's domain belongs to, and a group chat goes through the one link that reaches every address. French: demande de discussion.
 _Avoid_: chat invite, chat order
 
 **People seen**:

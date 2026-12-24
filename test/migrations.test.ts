@@ -5,9 +5,11 @@ import { makeStandaloneEnv, startBridge } from './harness/bridge-process.js';
 import { LogGuard } from './harness/log-guard.js';
 import {
 	createDatabase,
+	fetchChatRequests,
 	fetchLinkPeriods,
 	isOpeningNoticeDue,
 	migrateUpTo,
+	saveOlderChatRequest,
 	saveOlderLink,
 	savePortalRoom
 } from './harness/postgres.js';
@@ -78,6 +80,37 @@ describe('the migrations', () => {
 				startedAt: link.linkedAt,
 				endedAt: null
 			}
+		]);
+	});
+
+	it('keep the address of a chat request that a build before group chats left waiting, as the only one of its list', async () => {
+		const url = await createDatabase(inject('postgresAdminUrl'));
+		await migrateUpTo(url, '0031_person_languages');
+		const teams = makeTestTeams(['alice']);
+		const [entry] = teams.allowlist;
+		if (entry === undefined) throw new Error('No allowlist entry');
+		const linkId = await saveOlderLink(url, {
+			matrixUserId: entry.matrixUserId,
+			tenantId: teams.partner.id,
+			teamsUserId: randomUUID(),
+			linkedAt: new Date('2026-11-02T08:00:00Z')
+		});
+		await saveOlderChatRequest(url, {
+			linkId,
+			matrixUserId: entry.matrixUserId,
+			roomId: '!direct:localhost',
+			email: 'erin@partner.example'
+		});
+
+		const bridge = await startBridge(
+			{ ...makeStandaloneEnv(url), ...makeTeamsEnv(teams) },
+			await findFreePort()
+		);
+		await waitUntil(() => isLive(bridge.httpUrl), 'the bridge to be live');
+		await bridge.process.stop();
+
+		expect(await fetchChatRequests(url, entry.matrixUserId)).toEqual([
+			{ emails: ['erin@partner.example'], teamsChatId: null }
 		]);
 	});
 });

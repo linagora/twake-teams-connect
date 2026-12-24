@@ -1,5 +1,3 @@
-import { and, eq, or, sql } from 'drizzle-orm';
-
 import { findShownText, isRedactedMessage } from '../../homeserver/events.js';
 import {
 	makeFailureIds,
@@ -22,10 +20,10 @@ import {
 	type TeamsUser
 } from '../../product/port.js';
 import { fetchCachedAccess, type AccessCache, type LinkAccessDeps } from '../link/access.js';
-import { links } from '../link/schema.js';
 import { fetchMembersAndSavePeopleSeen } from '../people-seen/people.js';
 import { makeTeamsCorrelationId } from './correlation.js';
 import { showGhostPhotos, showPortalRoomPhoto, type PhotoSource } from './ghost-photos.js';
+import { fetchMemberLinks, makeIsLinked, type LinkRow } from './member-links.js';
 import {
 	computeDigest,
 	fetchFirstMappedEventId,
@@ -211,8 +209,6 @@ interface RelayedMessage {
 interface ImageSource extends RelayedMessage {
 	readonly poster: Poster;
 }
-
-type LinkRow = typeof links.$inferSelect;
 
 // A chat the bridging rule bridges, with the Teams user whose ghost its portal room opens with: the
 // writer of a message to relay, or one of its Teams users without a link for a room a new link
@@ -651,7 +647,7 @@ async function handleMemberChange(
 	if (room?.chatType !== 'group') return makeHandled('system_event', ids);
 	const listed = await listChatMembers(deps, linkId, access, chatId, ids);
 	if (!listed.ok) return listed.handling;
-	const linked = await fetchMemberLinks(deps, listed.chat.members);
+	const linked = await fetchMemberLinks(deps.database, listed.chat.members);
 	const isLinked = makeIsLinked(linked);
 	const group = {
 		unlinked: listed.chat.members.filter((member) => !isLinked(member)),
@@ -692,7 +688,7 @@ async function findBridgedMembers(
 	deps: TeamsToMatrixDeps,
 	chat: ChatMembers
 ): Promise<BridgedMembers | null> {
-	const linked = await fetchMemberLinks(deps, chat.members);
+	const linked = await fetchMemberLinks(deps.database, chat.members);
 	const isLinked = makeIsLinked(linked);
 	const [firstUnlinked, ...otherUnlinked] = chat.members.filter((member) => !isLinked(member));
 	const [first, ...others] = linked;
@@ -1152,7 +1148,7 @@ async function withReactions(
 	const { roomId, chatType } = room;
 	const roomIds = { ...handled.ids, roomId };
 	const reactors = message.reactions.flatMap(({ user }) => (user === null ? [] : [user]));
-	const isLinked = makeIsLinked(await fetchMemberLinks(deps, reactors));
+	const isLinked = makeIsLinked(await fetchMemberLinks(deps.database, reactors));
 	const reacted = { message, roomId, chatType, eventId, ids: roomIds };
 	const synced = await relayReactions(deps, reacted, isLinked);
 	if (synced.kind === 'postponed')
@@ -1258,11 +1254,6 @@ function toImageMessage(
 	};
 }
 
-// Whether a Teams user is the account of one of the links.
-function makeIsLinked(linked: readonly LinkRow[]): (user: TeamsUser) => boolean {
-	return (user) => linked.some((link) => isSameTeamsUser(link, user));
-}
-
 // Whether a linked internal user wrote the message, whose events show under their own Matrix account
 // (#7): its deletion in Teams waits for #7's fourth slice, which deletes as them. The bridge's main
 // token cannot act as them, and the ghost of their Teams account is in no 1:1's room.
@@ -1271,28 +1262,7 @@ async function isWrittenByLinkedUser(
 	message: TeamsMessage
 ): Promise<boolean> {
 	const writer = message.sender;
-	return writer !== null && (await fetchMemberLinks(deps, [writer])).length > 0;
-}
-
-// The links of Teams users, the chat's members or those who reacted, checked on every message.
-async function fetchMemberLinks(
-	deps: TeamsToMatrixDeps,
-	members: readonly TeamsUser[]
-): Promise<LinkRow[]> {
-	if (members.length === 0) return [];
-	return deps.database.db
-		.select()
-		.from(links)
-		.where(
-			or(
-				...members.map((member) =>
-					and(
-						eq(links.tenantId, member.tenantId),
-						eq(sql`lower(${links.teamsUserId})`, member.teamsUserId.toLowerCase())
-					)
-				)
-			)
-		);
+	return writer !== null && (await fetchMemberLinks(deps.database, [writer])).length > 0;
 }
 
 // A call Teams throttled, or that may pass later, waits for its next attempt (#9). One Teams refused

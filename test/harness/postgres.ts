@@ -310,6 +310,43 @@ export async function saveOlderLink(url: string, link: OlderLink): Promise<strin
 	});
 }
 
+// A chat request as a build before group chats saved it, which waits a day so that the worker the
+// next build runs leaves it alone: the migrations' tests start from it.
+export interface OlderChatRequest {
+	readonly linkId: string;
+	readonly matrixUserId: string;
+	readonly roomId: string;
+	readonly email: string;
+}
+
+export async function saveOlderChatRequest(url: string, request: OlderChatRequest): Promise<void> {
+	await withConnection(url, async (sql) => {
+		await sql`
+			insert into chat_requests (matrix_user_id, room_id, link_id, email, next_attempt_at)
+			values (${request.matrixUserId}, ${request.roomId}, ${request.linkId}, ${request.email},
+				now() + interval '1 day')
+		`;
+	});
+}
+
+// What a chat request holds: its addresses, and the id of the group chat Teams opened for it.
+export interface StoredChatRequest {
+	readonly emails: string[];
+	readonly teamsChatId: string | null;
+}
+
+export async function fetchChatRequests(
+	url: string,
+	matrixUserId: string
+): Promise<StoredChatRequest[]> {
+	return withConnection(url, async (sql) => [
+		...(await sql<StoredChatRequest[]>`
+			select emails, teams_chat_id as "teamsChatId" from chat_requests
+			where matrix_user_id = ${matrixUserId}
+		`)
+	]);
+}
+
 // A link as the bridge's database holds one: made, or broken since a time. For what reads links
 // where none can be made, as the platform's read of an allowlist's links and the console's journeys:
 // a link is made by an internal user who signs in at Microsoft from the sign-in URL that the bridge

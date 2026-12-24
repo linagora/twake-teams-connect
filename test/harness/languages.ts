@@ -54,17 +54,16 @@ export const UNKNOWN_COMMAND_ANSWERS: Readonly<Record<Language, string>> = {
 	vi: 'Lệnh không xác định. Vui lòng gửi “help” để xem các lệnh.'
 };
 
-// The line of the bridge bot's help for the chat command, in each language: one address, and a
-// Microsoft Teams chat with that person, since an internal user cannot start a group chat from
-// Twake Chat yet (#375).
+// The line of the bridge bot's help for the chat command, in each language: one address or
+// several, and a Microsoft Teams chat with these people (#18, #375).
 export const HELP_CHAT_LINES: Readonly<Record<Language, string>> = {
-	de: '• chat <E-Mail>: öffnet einen Microsoft-Teams-Chat mit dieser Person',
-	en: '• chat <email>: opens a Microsoft Teams chat with that person',
-	es: '• chat <correo>: abre un chat de Microsoft Teams con esa persona',
-	fr: '• chat <email> : ouvre une discussion Microsoft Teams avec cette personne',
-	it: '• chat <e-mail>: apre una chat di Microsoft Teams con quella persona',
-	ru: '• chat <почта>: открывает чат Microsoft Teams с этим человеком',
-	vi: '• chat <email>: mở một cuộc trò chuyện Microsoft Teams với người đó'
+	de: '• chat <E-Mail> [<E-Mail> ...]: öffnet einen Microsoft-Teams-Chat mit diesen Personen',
+	en: '• chat <email> [<email> ...]: opens a Microsoft Teams chat with these people',
+	es: '• chat <correo> [<correo> ...]: abre un chat de Microsoft Teams con estas personas',
+	fr: '• chat <email> [<email> ...] : ouvre une discussion Microsoft Teams avec ces personnes',
+	it: '• chat <e-mail> [<e-mail> ...]: apre una chat di Microsoft Teams con queste persone',
+	ru: '• chat <почта> [<почта> ...]: открывает чат Microsoft Teams с этими людьми',
+	vi: '• chat <email> [<email> ...]: mở một cuộc trò chuyện Microsoft Teams với những người này'
 };
 
 // How the bridge bot's confirmation of a link starts, in each language, for the helpers that wait

@@ -506,7 +506,13 @@ export function makeSimulatorServer(
 	app.get<{ Params: { userId: string } }>('/_control/users/:userId/chats', async (request) => ({
 		chats: chats
 			.listChatsOf(request.params.userId)
-			.map(({ id, chatType, memberIds }) => ({ id, chatType, memberIds }))
+			.map(({ id, chatType, memberIds, topic, guestIds }) => ({
+				id,
+				chatType,
+				memberIds,
+				topic,
+				guestIds
+			}))
 	}));
 
 	// The account's refresh tokens no longer serve, as when its sessions are revoked.

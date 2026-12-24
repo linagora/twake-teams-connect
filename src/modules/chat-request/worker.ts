@@ -7,13 +7,18 @@ import { handleDueEntries, makePassDeadline, makeWorker, type Worker } from '../
 import type { Notice } from '../../notices.js';
 import {
 	isSameTeamsUser,
+	type AdapterFailure,
 	type AdapterResult,
 	type LinkAccess,
-	type ResolvedIdentity
+	type ResolvedIdentity,
+	type TeamsAdapter,
+	type TeamsUserType
 } from '../../product/port.js';
 import { withChatLock } from '../bridging/chat-lock.js';
 import { showGhostPhotos, showPortalRoomPhoto } from '../bridging/ghost-photos.js';
+import { fetchMemberLinks, makeIsLinked } from '../bridging/member-links.js';
 import {
+	ensureGroupPortalRoom,
 	ensurePortalRoom,
 	saveHistoryImported,
 	type PortalRoomDeps,
@@ -49,7 +54,8 @@ export interface ChatRequestWorkerDeps extends LinkAccessDeps, PortalRoomDeps {
 
 type ChatRequest = typeof chatRequests.$inferSelect;
 
-type ChatRequestOutcome = 'opened' | 'unsupported' | 'link_ended' | 'link_broken' | 'failed';
+type ChatRequestOutcome =
+	'opened' | 'unsupported' | 'unknown' | 'link_ended' | 'link_broken' | 'failed';
 
 // What became of a request; a postponed one may pass on a later attempt.
 type Opening =
@@ -61,10 +67,18 @@ type Opening =
 	  }
 	| { readonly kind: 'postponed'; readonly cause: TemporaryFailure; readonly ids: LogIds };
 
-// Opens the 1:1 of each request through its link, or finds the one Teams holds, and its portal
-// room, which the other member's ghost creates as for a message they write first, then answers in
-// the bridge bot's direct chat. Its logs carry ids only: neither the address, nor the chat's id,
-// which reads like an address.
+// What an answer names: the addresses of the request, joined by commas, whether they ask a group
+// chat, and the tenant of the link the request goes through.
+interface AnswerNames {
+	readonly email: string;
+	readonly isGroup: boolean;
+	readonly tenant: string;
+}
+
+// Opens the 1:1 or the group chat of each request through its link, or finds the 1:1 Teams holds,
+// and its portal room, which the other member's ghost creates for a 1:1, as for a message they
+// write first, and the bridge bot for a group chat, then answers in the bridge bot's direct chat.
+// Its logs carry ids only: neither the addresses, nor the chat's id, which reads like an address.
 export function makeChatRequestWorker(deps: ChatRequestWorkerDeps): Worker {
 	return makeWorker({
 		database: deps.database,
@@ -119,16 +133,21 @@ async function openChat(
 	accesses: AccessCache,
 	ids: LogIds
 ): Promise<Opening> {
-	const { email } = request;
+	const [email, ...others] = request.emails;
+	const named = nameAddresses(request);
 	// The link is gone, and its request with it: finish finds nothing left to answer.
-	const ended = makeAnswered('link_ended', { kind: 'chatFailed', email }, ids);
+	const ended = makeAnswered('link_ended', { kind: 'chatFailed', email: named }, ids);
+	if (email === undefined) return ended;
 	const [link] = await deps.database.db
 		.select({ kind: links.kind, tenantId: links.tenantId })
 		.from(links)
 		.where(eq(links.id, request.linkId));
 	if (link === undefined) return ended;
-	// The address the request asks for, and the tenant of the link it goes through.
-	const answerNames = { email, tenant: deps.linkNotices.findTenantName(link.tenantId) };
+	const answerNames: AnswerNames = {
+		email: named,
+		isGroup: others.length > 0,
+		tenant: deps.linkNotices.findTenantName(link.tenantId)
+	};
 	const fresh = await fetchCachedAccess(deps, request.linkId, accesses, ids);
 	if (fresh.kind === 'ended') return ended;
 	if (fresh.kind === 'failed') {
@@ -137,26 +156,19 @@ async function openChat(
 		return handleAdapterFailure(call, 'refresh', answerNames, ids);
 	}
 	const { access } = fresh;
+	const accountType = link.kind === 'guest' ? 'Guest' : 'Member';
+	if (answerNames.isGroup) {
+		return openGroupChat(deps, request, { access, accountType, accesses, answerNames }, ids);
+	}
 	const resolved = await resolveAddress(deps, request.linkId, access, email);
 	if (!resolved.ok) {
-		const call = makeFailedCall('resolveIdentity', resolved);
-		countRateLimited(deps.metrics, call);
-		return handleAdapterFailure(call, 'resolve', answerNames, ids);
+		return failCall(deps, 'resolveIdentity', resolved, 'resolve', answerNames, ids);
 	}
-	const accountType = link.kind === 'guest' ? 'Guest' : 'Member';
 	const opened = await deps.adapter.createChat(access, accountType, resolved.value);
-	if (!opened.ok) {
-		const call = makeFailedCall('createChat', opened);
-		countRateLimited(deps.metrics, call);
-		return handleAdapterFailure(call, 'create', answerNames, ids);
-	}
+	if (!opened.ok) return failCall(deps, 'createChat', opened, 'create', answerNames, ids);
 	const { chatId } = opened.value;
 	const listed = await fetchMembersAndSavePeopleSeen(deps, request.linkId, access, chatId);
-	if (!listed.ok) {
-		const call = makeFailedCall('listMembers', listed);
-		countRateLimited(deps.metrics, call);
-		return handleAdapterFailure(call, 'members', answerNames, ids);
-	}
+	if (!listed.ok) return failCall(deps, 'listMembers', listed, 'members', answerNames, ids);
 	const otherMember = listed.value.members.find((member) => !isSameTeamsUser(member, access));
 	if (otherMember === undefined) {
 		return makeAnswered(
@@ -201,6 +213,117 @@ async function openChat(
 	);
 }
 
+// What a group request needs of its link: its access, the type of its account, and what its answers
+// name.
+interface GroupRequestContext {
+	readonly access: LinkAccess;
+	readonly accountType: TeamsUserType;
+	readonly accesses: AccessCache;
+	readonly answerNames: AnswerNames;
+}
+
+// Opens the group chat of the request, unless Teams opened it at an earlier attempt, and its portal
+// room, which the bridge bot creates with the ghosts of the Teams users without a link and each
+// linked internal user invited, as for a message that opens a group's room. The internal user opens
+// the chat and writes first, so the room imports no history.
+async function openGroupChat(
+	deps: ChatRequestWorkerDeps,
+	request: ChatRequest,
+	{ access, accountType, accesses, answerNames }: GroupRequestContext,
+	ids: LogIds
+): Promise<Opening> {
+	const created =
+		request.teamsChatId === null
+			? await createGroupChat(deps, request, { access, accountType, answerNames }, ids)
+			: ({ kind: 'created', chatId: request.teamsChatId } as const);
+	if (created.kind !== 'created') return created;
+	const { chatId } = created;
+	const listed = await fetchMembersAndSavePeopleSeen(deps, request.linkId, access, chatId);
+	if (!listed.ok) return failCall(deps, 'listMembers', listed, 'members', answerNames, ids);
+	const { members, topic } = listed.value;
+	const linked = await fetchMemberLinks(deps.database, members);
+	const isLinked = makeIsLinked(linked);
+	const [firstUnlinked, ...otherUnlinked] = members.filter((member) => !isLinked(member));
+	if (firstUnlinked === undefined) {
+		// Linked internal users alone: they talk in Twake Chat already, and no room mirrors the chat.
+		return makeAnswered(
+			'failed',
+			{ kind: 'chatFailed', email: answerNames.email },
+			{ ...ids, reason: 'no member without a link' }
+		);
+	}
+	const unlinked = [firstUnlinked, ...otherUnlinked];
+	const room = await withChatLock(deps.database, chatId, async () => {
+		const ensured = await ensureGroupPortalRoom(
+			deps,
+			{ chatId, topic, unlinked, linkedUserIds: linked.map(({ matrixUserId }) => matrixUserId) },
+			firstUnlinked,
+			{ historyState: 'imported', sentAt: null },
+			ids
+		);
+		if (!ensured.ok) return ensured;
+		await saveHistoryImported(deps.database.db, chatId);
+		// Each ghost shows its Teams user's photo before they write (#168).
+		const source = { linkId: request.linkId, tenantId: access.tenantId, accesses, ids };
+		await showGhostPhotos(deps, source, ensured.roomId, unlinked);
+		return ensured;
+	});
+	// A room the bridge found encrypted it relays no more (#12).
+	if (!room.ok && room.step === 'encrypted') {
+		return makeAnswered(
+			'unsupported',
+			{ kind: 'chatEncrypted', email: answerNames.email },
+			{ ...ids, portalRoomId: room.roomId, reason: 'portal room encrypted' }
+		);
+	}
+	if (!room.ok) return handleHomeserverFailure(room.failure, room.step, answerNames.email, ids);
+	return makeAnswered(
+		'opened',
+		{ kind: 'groupChatOpened', emails: answerNames.email },
+		{ ...ids, portalRoomId: room.roomId }
+	);
+}
+
+// A second call may open a second group chat, since Create chat gives an existing chat back for a
+// 1:1 only (read 2026-12-24), so the call is made once: an attempt that Teams throttled or that
+// never left the bridge took no effect and may go again, while one whose outcome is open, or which
+// an error of the bridge's cut short, is answered as unknown and not repeated. The chat's id is
+// saved as soon as Teams gives it, so that a later attempt goes on from there.
+async function createGroupChat(
+	deps: ChatRequestWorkerDeps,
+	request: ChatRequest,
+	{ access, accountType, answerNames }: Omit<GroupRequestContext, 'accesses'>,
+	ids: LogIds
+): Promise<Opening | { readonly kind: 'created'; readonly chatId: string }> {
+	const people: ResolvedIdentity[] = [];
+	for (const email of request.emails) {
+		const resolved = await resolveAddress(deps, request.linkId, access, email);
+		if (!resolved.ok) {
+			return failCall(deps, 'resolveIdentity', resolved, 'resolve', answerNames, ids);
+		}
+		people.push(resolved.value);
+	}
+	const opened = await deps.adapter.createGroupChat(access, accountType, people);
+	if (!opened.ok) return failCall(deps, 'createGroupChat', opened, 'create', answerNames, ids);
+	const { chatId } = opened.value;
+	try {
+		await deps.database.db
+			.update(chatRequests)
+			.set({ teamsChatId: chatId })
+			.where(eq(chatRequests.id, request.id));
+	} catch (error: unknown) {
+		// Teams opened the chat and the bridge could not record which: the request is answered, so that
+		// no later attempt opens another, unless the database fails again before it is.
+		reportError(deps.logger, error, ids, 'group chat not recorded');
+		return makeAnswered(
+			'unknown',
+			{ kind: 'groupChatUnknown', emails: answerNames.email },
+			{ ...ids, reason: 'create not recorded' }
+		);
+	}
+	return { kind: 'created', chatId };
+}
+
 // A person the link saw is named by their Teams user id, anyone else by the address.
 async function resolveAddress(
 	deps: ChatRequestWorkerDeps,
@@ -212,17 +335,35 @@ async function resolveAddress(
 	return seen === null ? deps.adapter.resolveIdentity(access, email) : { ok: true, value: seen };
 }
 
+type AdapterStep = 'refresh' | 'resolve' | 'create' | 'members';
+
+// What a call to Teams that failed makes of its request, the call counted among the throttled when
+// Teams throttled it.
+function failCall(
+	deps: ChatRequestWorkerDeps,
+	operation: keyof TeamsAdapter,
+	failed: { readonly failure: AdapterFailure; readonly retryAfterMs?: number },
+	step: Exclude<AdapterStep, 'refresh'>,
+	names: AnswerNames,
+	ids: LogIds
+): Opening {
+	const call = makeFailedCall(operation, failed);
+	countRateLimited(deps.metrics, call);
+	return handleAdapterFailure(call, step, names, ids);
+}
+
 // SIGN_IN_REQUIRED, from the refresh or a call: the link broke, which only its user can mend, and
 // no attempt again would do for them; the direct chat is theirs alone, so the answer names the
 // tenant. UNSUPPORTED from resolve, create or members: the link cannot open the chat; NOT_FOUND
-// from resolve or create: Teams does not know the address. A call Teams throttled, or that may pass
-// later, goes again (#9): creating a 1:1 again gives the same chat (feasibility study, §8.4, E3,
-// and the contract run against Graph of 2026-12-07). Any other failure, a refusal that would come
-// again included, is answered as a failure at once.
+// from resolve or create: Teams does not know the address. UNKNOWN, from a group chat's creation
+// alone: Teams may have opened it, and the bridge does not make the call again. A call Teams
+// throttled, or that may pass later, goes again (#9): creating a 1:1 again gives the same chat
+// (feasibility study, §8.4, E3, and the contract run against Graph of 2026-12-07). Any other
+// failure, a refusal that would come again included, is answered as a failure at once.
 function handleAdapterFailure(
 	call: FailedCall,
-	step: 'refresh' | 'resolve' | 'create' | 'members',
-	{ email, tenant }: { readonly email: string; readonly tenant: string },
+	step: AdapterStep,
+	{ email, isGroup, tenant }: AnswerNames,
 	ids: LogIds
 ): Opening {
 	const reason = `${step} ${call.failure}`;
@@ -233,11 +374,17 @@ function handleAdapterFailure(
 			{ ...ids, reason }
 		);
 	}
+	if (call.failure === 'UNKNOWN' && isGroup) {
+		return makeAnswered('unknown', { kind: 'groupChatUnknown', emails: email }, { ...ids, reason });
+	}
 	const isUnsupported =
 		(call.failure === 'UNSUPPORTED' && step !== 'refresh') ||
 		(call.failure === 'NOT_FOUND' && (step === 'resolve' || step === 'create'));
 	if (isUnsupported) {
-		return makeAnswered('unsupported', { kind: 'chatUnsupported', email }, { ...ids, reason });
+		const notice: Notice = isGroup
+			? { kind: 'groupChatUnsupported', emails: email }
+			: { kind: 'chatUnsupported', email };
+		return makeAnswered('unsupported', notice, { ...ids, reason });
 	}
 	if (isTemporary(call.failure)) return makePostponed({ reason, call }, ids);
 	return makeAnswered('failed', { kind: 'chatFailed', email }, { ...ids, reason });
@@ -282,7 +429,7 @@ async function finish(
 		return;
 	}
 	deps.onNoticeQueued();
-	if (opening.outcome === 'failed') {
+	if (opening.outcome === 'failed' || opening.outcome === 'unknown') {
 		deps.logger.error(ids, 'chat request answered');
 	} else {
 		deps.logger.info(ids, 'chat request answered');
@@ -309,7 +456,7 @@ async function postpone(
 		await finish(deps, request, {
 			kind: 'answered',
 			outcome: 'failed',
-			notice: { kind: 'chatFailed', email: request.email },
+			notice: { kind: 'chatFailed', email: nameAddresses(request) },
 			ids: { ...ids, reason, attempts }
 		});
 		return;
@@ -320,6 +467,11 @@ async function postpone(
 		.where(eq(chatRequests.id, request.id));
 	countRetry(deps.metrics, call);
 	deps.logger.warn({ ...ids, reason, attempts, delayMs }, 'chat request postponed');
+}
+
+// The request's addresses as its answers name them.
+function nameAddresses(request: ChatRequest): string {
+	return request.emails.join(', ');
 }
 
 function makeAnswered(outcome: ChatRequestOutcome, notice: Notice, ids: LogIds): Opening {

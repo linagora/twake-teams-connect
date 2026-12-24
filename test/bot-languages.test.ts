@@ -118,8 +118,8 @@ describe('the bridge bot writing to a person who reads German (#352)', () => {
 		}
 
 		expect(answers).toEqual([
-			'Geben Sie die E-Mail-Adresse der Person an: „chat <E-Mail>“.',
-			'Gruppenchats sind noch nicht verfügbar: Geben Sie nur eine E-Mail-Adresse an.',
+			'Geben Sie die E-Mail-Adresse einer Person oder mehrerer Personen an: „chat <E-Mail> [<E-Mail> ...]“.',
+			`Die Bridge kann von Twake Chat aus keinen Teams-Gruppenchat mit a@${partner.emailDomain}, b@${partner.emailDomain} öffnen: Teams findet eine dieser Personen nicht oder erlaubt es Ihrem Konto nicht. Erstellen Sie den Chat in Teams; er erscheint dann hier mit seiner ersten Nachricht.`,
 			`Der Teams-Chat mit ${colleague} ist bereit: Schreiben Sie der Person in dem Raum, der ihren Namen trägt.`,
 			`Die Bridge kann von Twake Chat aus keinen Teams-Chat mit ${stranger} öffnen: Bitten Sie diese Person, Ihnen aus Teams zu schreiben; der Chat erscheint dann hier.`
 		]);
@@ -302,8 +302,8 @@ describe('the bridge bot writing to people who each read one of the seven langua
 				help
 			).toEqual([...COMMAND_NAMES]);
 		}
-		// An internal user cannot start a group chat from Twake Chat yet, so that the help offers chat
-		// with one address and says it opens a Microsoft Teams chat with that person (#375).
+		// The help offers chat with one address or several, and says it opens a Microsoft Teams chat
+		// with these people (#18, #375).
 		expect(helps.map((help) => help.split('\n').find((line) => line.startsWith('• chat')))).toEqual(
 			LANGUAGES.map((language) => HELP_CHAT_LINES[language])
 		);

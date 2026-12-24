@@ -1,4 +1,4 @@
-import { and, asc, eq, sql } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 
 import type { DatabaseHandle, DatabaseTransaction } from '../../infra/db.js';
 import { reportError } from '../../infra/errors.js';
@@ -43,20 +43,30 @@ export async function fetchMembersAndSavePeopleSeen(
 	return listed;
 }
 
-// The oldest link of the user that saw a person with that address.
-export async function findLinkThatSaw(
+// For each link of the user that saw a person with one of the addresses, those addresses, lowercased.
+export async function fetchAddressesSeenByLinks(
 	tx: DatabaseTransaction,
 	matrixUserId: string,
-	email: string
-): Promise<string | null> {
-	const [row] = await tx
-		.select({ linkId: peopleSeen.linkId })
+	emails: readonly string[]
+): Promise<ReadonlyMap<string, ReadonlySet<string>>> {
+	const rows = await tx
+		.select({ linkId: peopleSeen.linkId, email: peopleSeen.email })
 		.from(peopleSeen)
 		.innerJoin(links, eq(links.id, peopleSeen.linkId))
-		.where(and(eq(links.matrixUserId, matrixUserId), eq(peopleSeen.email, email.toLowerCase())))
-		.orderBy(asc(links.linkedAt))
-		.limit(1);
-	return row?.linkId ?? null;
+		.where(
+			and(
+				eq(links.matrixUserId, matrixUserId),
+				inArray(
+					peopleSeen.email,
+					emails.map((email) => email.toLowerCase())
+				)
+			)
+		);
+	const seen = new Map<string, Set<string>>();
+	for (const { linkId, email } of rows) {
+		seen.set(linkId, (seen.get(linkId) ?? new Set<string>()).add(email));
+	}
+	return seen;
 }
 
 // The person the link saw with that address, named by their Teams user id in the link's tenant.

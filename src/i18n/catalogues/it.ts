@@ -268,7 +268,7 @@ export const ITALIAN: Catalogue = {
 			'• link: invia i Suoi indirizzi di accesso, per ogni tenant senza collegamento attivo',
 			'• unlink [<tenant>]: rimuove il Suo collegamento con quel tenant, o tutti i Suoi collegamenti',
 			'• status: mostra lo stato dei Suoi collegamenti, tenant per tenant',
-			'• chat <e-mail>: apre una chat di Microsoft Teams con quella persona',
+			'• chat <e-mail> [<e-mail> ...]: apre una chat di Microsoft Teams con queste persone',
 			'• help: mostra questo aiuto'
 		],
 		unknownCommand: 'Comando sconosciuto. Invii «help» per vedere i comandi.',
@@ -341,9 +341,16 @@ export const ITALIAN: Catalogue = {
 			}
 		},
 		chats: {
-			usage: 'Indichi l’indirizzo e-mail della persona: «chat <e-mail>».',
-			groupNotYet:
-				'Le chat di gruppo non sono ancora disponibili: indichi un solo indirizzo e-mail.',
+			usage:
+				'Indichi l’indirizzo e-mail di una persona o di più persone: «chat <e-mail> [<e-mail> ...]».',
+			groupOpened: (emails) =>
+				`La chat di gruppo di Teams con ${emails} è pronta: scriva a queste persone nella stanza che porta i loro nomi.`,
+			groupUnsupported: (emails) =>
+				`Il bridge non può aprire da Twake Chat una chat di gruppo di Teams con ${emails}: Teams non trova una di queste persone, oppure non lo consente al Suo account. Crei la chat da Teams; apparirà qui con il suo primo messaggio.`,
+			groupUnknown: (emails) =>
+				`Teams non ha confermato la creazione della chat di gruppo con ${emails}: verifichi in Teams se esiste. Il bridge non la crea una seconda volta, per non duplicarla.`,
+			groupNoLink:
+				'Nessuno dei Suoi collegamenti raggiunge tutte queste persone: il bridge crea una chat di gruppo di Teams tramite un solo collegamento, con persone che esso raggiunge. Non è stata creata alcuna chat. Crei la chat da Teams; apparirà qui con il suo primo messaggio.',
 			opened: (email) =>
 				`La chat di Teams con ${email} è pronta: scriva a questa persona nella stanza che porta il suo nome.`,
 			unsupported: (email) =>

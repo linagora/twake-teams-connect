@@ -15,11 +15,12 @@ import {
 	waitForTeamsCopy,
 	type JoinedRoom
 } from './harness/portal-rooms.js';
-import { useStack, type InternalUser, type Stack } from './harness/stack.js';
+import { useStack, type Stack } from './harness/stack.js';
 import {
+	linkBothAccounts,
 	waitForLinkCatchUp,
 	waitForSubscription,
-	type LinkedGuest
+	type TwoLinks
 } from './harness/subscriptions.js';
 import { SERVER_NAME } from './harness/synapse.js';
 import { waitForValue } from './harness/wait.js';
@@ -32,30 +33,6 @@ function makeMoveNotice(tenant: string, roomId: string): string {
 		`dans ce salon : https://matrix.to/#/${encodeURIComponent(roomId)}?via=${SERVER_NAME}\n` +
 		'Ce salon-ci reste relié à l’ancienne discussion, celle de votre compte sous licence.'
 	);
-}
-
-// An internal user's licensed account in the home tenant and guest account in the partner tenant,
-// both linked, each with its subscription and its first catch-up.
-interface TwoLinks {
-	readonly licensed: LinkedGuest;
-	readonly guest: LinkedGuest;
-}
-
-async function linkBothAccounts(stack: Stack, user: InternalUser): Promise<TwoLinks> {
-	const { home, partner } = stack.teams;
-	const licensedId = await stack.simulator.addUser(home.id, user.entry.email, 'Member');
-	const guestId = await stack.simulator.addUser(partner.id, user.entry.email, 'Guest');
-	const { roomId, urls } = await requestSignInUrls(stack, user);
-	for (const url of urls.values()) await signIn(stack, url, user.entry.email);
-	await waitForBotMessage(stack, user, roomId, /^Liaison établie/, 2);
-	for (const teamsUserId of [licensedId, guestId]) {
-		await waitForSubscription(stack, teamsUserId);
-		await waitForLinkCatchUp(stack, teamsUserId);
-	}
-	return {
-		licensed: { user, teamsUserId: licensedId, roomId },
-		guest: { user, teamsUserId: guestId, roomId }
-	};
 }
 
 // The portal room the internal user joins after those given, and the ghost that invited them.

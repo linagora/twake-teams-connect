@@ -265,7 +265,7 @@ export const VIETNAMESE: Catalogue = {
 			'• link: gửi cho bạn các địa chỉ đăng nhập, cho từng tenant chưa có liên kết đang hoạt động',
 			'• unlink [<tenant>]: xóa liên kết của bạn với tenant đó, hoặc tất cả liên kết của bạn',
 			'• status: cho biết trạng thái các liên kết của bạn, theo từng tenant',
-			'• chat <email>: mở một cuộc trò chuyện Microsoft Teams với người đó',
+			'• chat <email> [<email> ...]: mở một cuộc trò chuyện Microsoft Teams với những người này',
 			'• help: hiển thị trợ giúp này'
 		],
 		unknownCommand: 'Lệnh không xác định. Vui lòng gửi “help” để xem các lệnh.',
@@ -334,8 +334,16 @@ export const VIETNAMESE: Catalogue = {
 			}
 		},
 		chats: {
-			usage: 'Vui lòng nhập địa chỉ email của người đó: “chat <email>”.',
-			groupNotYet: 'Cuộc trò chuyện nhóm hiện chưa khả dụng: vui lòng chỉ nhập một địa chỉ email.',
+			usage:
+				'Vui lòng nhập địa chỉ email của một người hoặc của nhiều người: “chat <email> [<email> ...]”.',
+			groupOpened: (emails) =>
+				`Cuộc trò chuyện nhóm Teams với ${emails} đã sẵn sàng: vui lòng nhắn cho những người này trong phòng mang tên của họ.`,
+			groupUnsupported: (emails) =>
+				`Cầu nối không thể mở cuộc trò chuyện nhóm Teams với ${emails} từ Twake Chat: Teams không tìm thấy một trong những người này, hoặc không cho phép tài khoản của bạn làm việc đó. Vui lòng tạo cuộc trò chuyện từ Teams, khi đó nó sẽ xuất hiện tại đây cùng tin nhắn đầu tiên.`,
+			groupUnknown: (emails) =>
+				`Teams chưa xác nhận việc tạo cuộc trò chuyện nhóm với ${emails}: vui lòng kiểm tra trong Teams xem cuộc trò chuyện đó có tồn tại không. Cầu nối không tạo lại lần thứ hai để tránh trùng lặp.`,
+			groupNoLink:
+				'Không liên kết nào của bạn tiếp cận được tất cả những người này: cầu nối chỉ tạo cuộc trò chuyện nhóm Teams thông qua một liên kết, với những người mà liên kết đó tiếp cận được. Chưa có cuộc trò chuyện nào được tạo. Vui lòng tạo cuộc trò chuyện từ Teams, khi đó nó sẽ xuất hiện tại đây cùng tin nhắn đầu tiên.',
 			opened: (email) =>
 				`Cuộc trò chuyện Teams với ${email} đã sẵn sàng: vui lòng nhắn cho người này trong phòng mang tên của họ.`,
 			unsupported: (email) =>

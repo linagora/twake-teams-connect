@@ -5,10 +5,10 @@ import type { DatabaseTransaction } from '../../infra/db.js';
 import type { Notice } from '../../notices.js';
 import { hasEmailDomain, type Allowlist } from '../link/allowlist.js';
 import { links } from '../link/schema.js';
-import { findLinkThatSaw } from '../people-seen/people.js';
+import { fetchAddressesSeenByLinks } from '../people-seen/people.js';
 import { chatRequests } from './schema.js';
 
-// A `chat <email>` the bridge bot received in its direct chat with the user.
+// A `chat <email> [<email> ...]` the bridge bot received in its direct chat with the user.
 export interface ChatCommand {
 	readonly userId: string;
 	readonly roomId: string;
@@ -29,11 +29,10 @@ export async function requestChat(
 ): Promise<Notice | null> {
 	if (allowlist.findUser(command.userId) === null) return { kind: 'notOnAllowlist' };
 	const words = command.argument.split(/\s+/).filter((word) => word !== '');
-	const [email] = words;
-	if (email === undefined || words.some((word) => !addressSchema.safeParse(word).success)) {
+	if (words.length === 0 || words.some((word) => !addressSchema.safeParse(word).success)) {
 		return { kind: 'chatUsage' };
 	}
-	if (words.length > 1) return { kind: 'groupChatNotYet' };
+	const emails = removeRepeatedAddresses(words);
 	const userLinks: UserLink[] = await tx
 		.select({ id: links.id, tenantId: links.tenantId, kind: links.kind })
 		.from(links)
@@ -41,32 +40,61 @@ export async function requestChat(
 		.orderBy(asc(links.linkedAt));
 	// Without a link, no chat started from Teams would reach the user either.
 	if (userLinks.length === 0) return { kind: 'noLink', tenant: null };
-	const linkId = await findRequestLink(tx, allowlist, command.userId, userLinks, email);
-	if (linkId === null) return { kind: 'chatUnsupported', email };
+	const choice = await chooseRequestLink(tx, allowlist, command.userId, userLinks, emails);
+	if (choice.kind === 'unreachable') return { kind: 'chatUnsupported', email: choice.email };
+	if (choice.kind === 'noCommonLink') return { kind: 'groupChatNoLink' };
 	await tx.insert(chatRequests).values({
 		matrixUserId: command.userId,
 		roomId: command.roomId,
-		linkId,
-		email
+		linkId: choice.linkId,
+		emails
 	});
 	return null;
 }
 
-// The oldest link that saw a person with that address; otherwise, the oldest guest link in a
-// partner tenant the address's domain belongs to (docs/decisions.md, "Chat finds the people each
-// link saw, in its own tenant").
-async function findRequestLink(
+// An address typed twice, in any case, names one person: the first spelling stays.
+function removeRepeatedAddresses(words: readonly string[]): string[] {
+	const typed = new Set<string>();
+	return words.filter((word) => {
+		const address = word.toLowerCase();
+		if (typed.has(address)) return false;
+		typed.add(address);
+		return true;
+	});
+}
+
+type RequestLinkChoice =
+	| { readonly kind: 'link'; readonly linkId: string }
+	| { readonly kind: 'unreachable'; readonly email: string }
+	| { readonly kind: 'noCommonLink' };
+
+// The link the chat goes through: of those that reach every address, the one that saw the most of
+// them, since it names the most people exactly, then the oldest (docs/decisions.md, 2026-12-24,
+// "A chat command with several addresses opens a Teams group chat through the one link that reaches
+// them all").
+async function chooseRequestLink(
 	tx: DatabaseTransaction,
 	allowlist: Allowlist,
 	matrixUserId: string,
 	userLinks: readonly UserLink[],
-	email: string
-): Promise<string | null> {
-	const sawThem = await findLinkThatSaw(tx, matrixUserId, email);
-	if (sawThem !== null) return sawThem;
-	const byDomain = userLinks.find((link) => {
+	emails: readonly string[]
+): Promise<RequestLinkChoice> {
+	const seenByLink = await fetchAddressesSeenByLinks(tx, matrixUserId, emails);
+	const reaches = (link: UserLink, email: string): boolean => {
+		if (seenByLink.get(link.id)?.has(email.toLowerCase()) === true) return true;
 		const tenant = allowlist.findTenant(link.tenantId);
 		return link.kind === 'guest' && tenant !== null && hasEmailDomain(tenant, email);
-	});
-	return byDomain?.id ?? null;
+	};
+	const unreachable = emails.find((email) => !userLinks.some((link) => reaches(link, email)));
+	if (unreachable !== undefined) return { kind: 'unreachable', email: unreachable };
+	const [oldest, ...others] = userLinks.filter((link) =>
+		emails.every((email) => reaches(link, email))
+	);
+	if (oldest === undefined) return { kind: 'noCommonLink' };
+	const countSeen = (link: UserLink): number => seenByLink.get(link.id)?.size ?? 0;
+	const best = others.reduce(
+		(chosen, link) => (countSeen(link) > countSeen(chosen) ? link : chosen),
+		oldest
+	);
+	return { kind: 'link', linkId: best.id };
 }

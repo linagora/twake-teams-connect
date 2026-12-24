@@ -266,7 +266,7 @@ export const FRENCH: Catalogue = {
 			'• link : renvoie vos adresses de connexion, pour chaque tenant sans liaison active',
 			'• unlink [<tenant>] : supprime votre liaison avec ce tenant, ou toutes vos liaisons',
 			'• status : donne l’état de vos liaisons, tenant par tenant',
-			'• chat <email> : ouvre une discussion Microsoft Teams avec cette personne',
+			'• chat <email> [<email> ...] : ouvre une discussion Microsoft Teams avec ces personnes',
 			'• help : affiche cette aide'
 		],
 		unknownCommand: 'Commande inconnue. Envoyez help pour voir les commandes.',
@@ -338,9 +338,16 @@ export const FRENCH: Catalogue = {
 			}
 		},
 		chats: {
-			usage: 'Indiquez l’adresse de la personne : chat <email>.',
-			groupNotYet:
-				'Les discussions de groupe ne sont pas encore disponibles : indiquez une seule adresse.',
+			usage:
+				'Indiquez l’adresse de la personne, ou celles de plusieurs personnes : chat <email> [<email> ...].',
+			groupOpened: (emails) =>
+				`La discussion Teams de groupe avec ${emails} est prête : écrivez-leur dans le salon qui porte leurs noms.`,
+			groupUnsupported: (emails) =>
+				`La passerelle ne peut pas ouvrir de discussion Teams de groupe avec ${emails} depuis Twake Chat : Teams ne trouve pas l’une de ces personnes, ou ne le permet pas à votre compte. Créez la discussion depuis Teams : elle apparaîtra ici avec son premier message.`,
+			groupUnknown: (emails) =>
+				`Teams n’a pas confirmé la création de la discussion de groupe avec ${emails} : vérifiez dans Teams si elle existe. La passerelle ne la crée pas une seconde fois, pour ne pas la doubler.`,
+			groupNoLink:
+				'Aucune de vos liaisons n’atteint toutes ces personnes : la passerelle ne crée une discussion Teams de groupe que par une seule liaison, avec des personnes que celle-ci atteint. Aucune discussion n’a été créée. Créez la discussion depuis Teams : elle apparaîtra ici avec son premier message.',
 			opened: (email) =>
 				`La discussion Teams avec ${email} est prête : écrivez-lui dans le salon qui porte son nom.`,
 			unsupported: (email) =>

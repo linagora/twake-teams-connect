@@ -4,12 +4,13 @@ import { z } from 'zod';
 import {
 	TestMatrixUser,
 	type Invite,
+	type RoomMember,
 	type TimelineContent,
 	type TimelineMessage,
 	type TimelineNotice
 } from './matrix-user.js';
 import { fetchSendState, isInboxPassRunning } from './postgres.js';
-import type { CreatedChat } from './simulator.js';
+import type { ChatMessage, CreatedChat, SimulatorControl } from './simulator.js';
 import type { Stack } from './stack.js';
 import {
 	linkPartnerGuest,
@@ -207,6 +208,48 @@ export async function waitForGhosts(
 		},
 		`${String(expected)} ghosts in the room`
 	);
+}
+
+// The room's joined members, once as many have joined and the ghost of each Teams user carries
+// their name followed by "(Teams)". A ghost the homeserver refuses a display name joins under its
+// localpart, and the bridge gives it its name in the room just after.
+export async function waitForJoined(
+	fetchMembers: () => Promise<RoomMember[]>,
+	expected: number,
+	teamsUsers: readonly TeamsUser[]
+): Promise<RoomMember[]> {
+	return waitForValue(async () => {
+		const joined = (await fetchMembers()).filter(({ membership }) => membership === 'join');
+		const names = new Set(joined.map(({ displayName }) => displayName));
+		return joined.length >= expected &&
+			teamsUsers.every(({ displayName }) => names.has(`${displayName} (Teams)`))
+			? joined
+			: null;
+	}, `${expected} members joined, the ghosts named`);
+}
+
+// The Teams user's ghost among the room's members.
+export function findGhostId(members: readonly RoomMember[], teamsUser: TeamsUser): string {
+	const ghost = members.find(
+		({ displayName }) => displayName === `${teamsUser.displayName} (Teams)`
+	);
+	if (ghost === undefined) throw new Error('No ghost of the Teams user among the members');
+	return ghost.userId;
+}
+
+// The messages the senders wrote in the Teams chat, once there are as many.
+export async function waitForTeamsMessages(
+	simulator: SimulatorControl,
+	chatId: string,
+	senderIds: readonly string[],
+	expected: number
+): Promise<ChatMessage[]> {
+	return waitForValue(async () => {
+		const messages = (await simulator.listMessages(chatId)).filter(
+			({ fromId }) => fromId !== null && senderIds.includes(fromId)
+		);
+		return messages.length >= expected ? messages : null;
+	}, `${expected} message(s) of the internal users in the Teams chat`);
 }
 
 // A room's power levels, whose other keys pass on as they came.
