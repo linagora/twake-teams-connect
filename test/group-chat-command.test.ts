@@ -6,6 +6,7 @@ import {
 	LINK_BROKEN_ANSWER,
 	makeGroupAllLinkedAnswer,
 	makeGroupOpenedAnswer,
+	makeGroupOpenedNoRoomAnswer,
 	makeGroupUnknownAnswer,
 	makeGroupUnsupportedAnswer,
 	makeLinkBrokenAnswer,
@@ -94,6 +95,9 @@ describe('the chat command with several addresses', () => {
 			'otto',
 			'pam',
 			'quin',
+			'rita',
+			'sven',
+			'tess',
 			'ugo',
 			'vera',
 			'wes',
@@ -423,6 +427,28 @@ describe('the chat command with several addresses', () => {
 		expect(answer).toBe(makeOpenedAnswer(vera.user.entry.email));
 		const chats = await stack().simulator.listChatsOf(vera.teamsUserId);
 		expect(chats.map(({ id }) => id)).toEqual([seen.id]);
+		expect(stack().logGuard.findViolations(stack().bridge.process)).toEqual([]);
+	});
+
+	it('answers that Teams opened the chat and that no room is bridged to it, not a failure, when the people turn out to have a link only once Teams lists its members', async () => {
+		// A guest account reaches the addresses of its tenant's domains though no chat showed it who they
+		// are: here the home tenant's, whose people are internal users with a link.
+		const rita = await linkHomeAccount(stack(), 'rita', 'Guest');
+		const sven = await linkHomeAccount(stack(), 'sven', 'Member');
+		const tess = await linkHomeAccount(stack(), 'tess', 'Member');
+		const emails = [sven.user.entry.email, tess.user.entry.email];
+
+		const answer = await askBot(stack(), rita.user, rita.roomId, `chat ${emails.join(' ')}`);
+
+		expect(answer).toBe(makeGroupOpenedNoRoomAnswer(emails));
+		const chats = await stack().simulator.listChatsOf(sven.teamsUserId);
+		expect(chats.map(({ chatType }) => chatType)).toEqual(['group']);
+		expect(await rita.user.matrix.fetchInvites()).toEqual([]);
+		// An answer, not the error that a failure logs.
+		const answered = parseLogLines(stack().bridge.process).find(
+			(line) => line['msg'] === 'chat request answered' && line['outcome'] === 'no_room'
+		);
+		expect(answered).toMatchObject({ level: 'info', reason: 'no member without a link' });
 		expect(stack().logGuard.findViolations(stack().bridge.process)).toEqual([]);
 	});
 });

@@ -55,7 +55,7 @@ export interface ChatRequestWorkerDeps extends LinkAccessDeps, PortalRoomDeps {
 type ChatRequest = typeof chatRequests.$inferSelect;
 
 type ChatRequestOutcome =
-	'opened' | 'unsupported' | 'unknown' | 'link_ended' | 'link_broken' | 'failed';
+	'opened' | 'no_room' | 'unsupported' | 'unknown' | 'link_ended' | 'link_broken' | 'failed';
 
 // What became of a request; a postponed one may pass on a later attempt.
 type Opening =
@@ -245,9 +245,11 @@ async function openGroupChat(
 	const [firstUnlinked] = group.unlinked;
 	if (firstUnlinked === undefined) {
 		// Linked internal users alone: they talk in Twake Chat already, and no room mirrors the chat.
+		// The command knew it before the creation for the people its link saw; this is what it learns
+		// only now, and Teams has opened the chat (#429).
 		return makeAnswered(
-			'failed',
-			{ kind: 'chatFailed', email: answerNames.email },
+			'no_room',
+			{ kind: 'groupChatOpenedNoRoom', emails: answerNames.email },
 			{ ...ids, reason: 'no member without a link' }
 		);
 	}
