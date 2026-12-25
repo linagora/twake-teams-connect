@@ -9,7 +9,7 @@ import { makeLanguageHeaders } from '../../infra/pages.js';
 import { SIGN_IN_SCOPES } from '../../product/port.js';
 import type { ConnectionFailure, ConnectionRole, SetupStep } from '../schema.js';
 import type { SetupPageView } from './setup-run.js';
-import { GRANT_SCOPE, SESSION_SCOPES } from './setup-microsoft.js';
+import { listSessionScopes } from './setup-microsoft.js';
 import type { BridgeProgress } from './tenants.js';
 
 // The pages a connection URL opens, and the callbacks of Microsoft end on, which the platform
@@ -114,7 +114,7 @@ function renderSetupConnectPage(
 	permissions: readonly string[]
 ): RenderedPage {
 	const text = CATALOGUES[language].connection;
-	const onboarding = [...SESSION_SCOPES, GRANT_SCOPE].map(
+	const onboarding = listSessionScopes(view.role).map(
 		(scope) =>
 			`<li><code>${escapeHtml(scope)}</code> ${escapeHtml(text.setup.onboardingPermissions[scope])}</li>`
 	);
@@ -128,7 +128,7 @@ function renderSetupConnectPage(
 			`<p>${escapeHtml(text.roleExplanation[view.role])}</p>`,
 			`<h2>${escapeHtml(text.setup.title)}</h2>`,
 			`<p>${escapeHtml(text.setup.intro)}</p>`,
-			...(view.role === 'home' ? [`<p>${escapeHtml(text.setup.homeIntro)}</p>`] : []),
+			`<p>${escapeHtml(view.role === 'home' ? text.setup.homeIntro : text.setup.partnerIntro)}</p>`,
 			`<p>${escapeHtml(text.setup.roles)}</p>`,
 			`<h2>${escapeHtml(text.setup.onboardingTitle)}</h2>`,
 			`<p>${escapeHtml(text.setup.onboardingIntro)}</p>`,
@@ -200,26 +200,40 @@ export function renderSetupPage(language: Language, view: SetupPageView): Render
 		({ address, reason }) =>
 			`<li><code>${escapeHtml(address)}</code>: ${escapeHtml(progress.peopleReasons[reason])}</li>`
 	);
-	// A home tenant's session that found no entry of the allowlist naming the tenant assigned nobody, and
-	// required assignment: the app lets nobody in until the accounts of the people added later are
-	// assigned, which the tenant admin does.
-	const isNobodyNamed =
-		view.role === 'home' && view.done.includes('assignment') && view.named === 0;
-	// What the tenant admin does by hand: what the session did not do, which for a partner tenant is
-	// the invitation and the assignment of its guest accounts, until its session does them.
-	const byHand =
-		view.role === 'home'
-			? [
-					...(stateOf('requirement') === 'done' ? [] : [text.requireAssignmentStep]),
-					...(stateOf('assignment') === 'done' && !isNobodyNamed ? [] : [text.assignStep])
-				]
-			: [text.requireAssignmentStep, text.inviteStep, text.assignGuestsStep];
+	// A session that found no entry of the allowlist naming the tenant assigned nobody, and required
+	// assignment: the app lets nobody in until the people added later have their accounts assigned, which
+	// the tenant admin does, after the invitation of a guest account in a partner tenant.
+	const isNobodyNamed = view.done.includes('assignment') && view.named === 0;
+	// The invitations that Microsoft stopped, or that the platform's stop cut short: a person left for
+	// their address alone, whom the list names, is not one.
+	const isInviteLeft =
+		view.plan.includes('invitation') &&
+		stateOf('invitation') !== 'done' &&
+		view.left.find(({ step }) => step === 'invitation')?.reason !== 'people left';
+	// What the tenant admin does by hand: what the session did not do, with the people it left. Where
+	// guest accounts are still to invite, they are the ones to assign.
+	const needsInvite = isInviteLeft || (isNobodyNamed && view.role === 'partner');
+	// Nothing is left to do by hand for a bridge that the organization removed: what the session did stays.
+	const byHand = view.isBridgeRemoved
+		? []
+		: [
+				...(stateOf('requirement') === 'done' ? [] : [text.requireAssignmentStep]),
+				...(needsInvite ? [text.inviteStep] : []),
+				...(stateOf('assignment') !== 'done' ||
+				isNobodyNamed ||
+				view.people.length > 0 ||
+				needsInvite
+					? [needsInvite ? text.assignGuestsStep : text.assignStep]
+					: [])
+			];
 	const closing =
 		view.state === 'interrupted'
 			? progress.interrupted
-			: view.failedStep !== null
-				? text.setup.incomplete[view.failedStep]
-				: text.setup.done;
+			: view.isBridgeRemoved
+				? progress.bridgeRemoved
+				: view.failedStep !== null
+					? text.setup.incomplete[view.failedStep]
+					: text.setup.done;
 	return {
 		status: 200,
 		language,
@@ -233,8 +247,13 @@ export function renderSetupPage(language: Language, view: SetupPageView): Render
 				...(isRunning ? [`<p class="note">${escapeHtml(progress.running)}</p>`] : []),
 				`<h2>${escapeHtml(progress.stepsTitle)}</h2>`,
 				`<ol>${steps.join('')}</ol>`,
-				...(view.role === 'home' && view.named > 0 && !isRunning
-					? [`<p>${escapeHtml(progress.assigned(view.assigned))}</p>`]
+				...(view.named > 0 && !isRunning
+					? [
+							...(view.plan.includes('invitation')
+								? [`<p>${escapeHtml(progress.invited(view.invited))}</p>`]
+								: []),
+							`<p>${escapeHtml(progress.assigned(view.assigned, view.named))}</p>`
+						]
 					: []),
 				...(people.length === 0
 					? []
@@ -243,8 +262,13 @@ export function renderSetupPage(language: Language, view: SetupPageView): Render
 							`<p>${escapeHtml(progress.peopleIntro)}</p>`,
 							`<ul>${people.join('')}</ul>`
 						]),
+				...(view.refusal === null || isRunning
+					? []
+					: [`<p>${escapeHtml(progress.refusals[view.refusal])}</p>`]),
 				...(isRunning ? [] : [`<p>${escapeHtml(closing)}</p>`]),
-				...(isNobodyNamed && !isRunning ? [`<p>${escapeHtml(progress.nobody)}</p>`] : []),
+				...(isNobodyNamed && !isRunning && !view.isBridgeRemoved
+					? [`<p>${escapeHtml(progress.nobody)}</p>`]
+					: []),
 				...(!isRunning && byHand.length > 0
 					? [
 							`<h2>${escapeHtml(text.leftTitle)}</h2>`,

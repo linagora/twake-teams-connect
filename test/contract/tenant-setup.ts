@@ -3,13 +3,16 @@ import { describe, expect, it } from 'vitest';
 
 import {
 	GRANT_SCOPE,
+	INVITE_SCOPE,
+	listSessionScopes,
 	SESSION_SCOPES,
 	type TenantSetupMicrosoft,
 	type TenantSetupSession
 } from '../../src/platform/connections/setup-microsoft.js';
+import type { ConnectionRole } from '../../src/platform/schema.js';
 import { makeCodeChallenge, SIGN_IN_SCOPES, type AdapterResult } from '../../src/product/port.js';
 import type { SetupCall } from '../../src/product/simulator/microsoft.js';
-import type { HeldApplication } from '../harness/simulator.js';
+import type { HeldApplication, HeldInvitation, InvitationBlock } from '../harness/simulator.js';
 
 // What the sign-in page does with an account: it sends the browser back to the app, with a code or
 // with an error, or it refuses the account, as it does one that may not consent to the permissions.
@@ -59,6 +62,15 @@ export interface TenantSetupContext {
 		((account: 'admin' | 'member') => Promise<'signed in' | 'not assigned' | 'other'>) | null;
 	// Has Microsoft refuse the next call of the setup, or null where the target cannot.
 	readonly scriptFault: ((call: SetupCall, status: number) => Promise<void>) | null;
+	// The invitations that the sessions made in the tenant, or null where the target cannot say: Graph
+	// lists none.
+	readonly listInvitations: (() => Promise<readonly HeldInvitation[]>) | null;
+	// Has the tenant's settings refuse every invitation as the block says, or no longer, or null where
+	// the target cannot.
+	readonly blockInvitations: ((blockedBy: InvitationBlock | null) => Promise<void>) | null;
+	// How long after its invitation a guest account stays unseen by the assignments of an app, or null
+	// where the target cannot: Graph sets it, and it was 1 s at most, then 6 to 7 s, in the runs.
+	readonly setGuestVisibleAfter: ((milliseconds: number) => Promise<void>) | null;
 	// Has accounts of the tenant consent to the app each for themselves alone, which gives the app a
 	// grant for each, or null where the target cannot.
 	readonly consentIndividually: ((appId: string, count: number) => Promise<void>) | null;
@@ -70,6 +82,9 @@ const MORE_THAN_A_PAGE = 25;
 
 // Answers of 400 that outlast the wait of a session that has just added an app.
 const LASTING_REFUSAL = 60;
+
+// The invitation of a guest account that a test makes: an address no account of the tenant carries.
+const GUEST_ADDRESS = 'guest@fabrikam.test';
 
 function expectOk<T extends object | null>(result: AdapterResult<T>): T {
 	if (!result.ok) throw new Error(`The call failed with ${result.failure}`);
@@ -87,19 +102,23 @@ export function describeTenantSetupContract(
 	describe(`the tenant setup's calls, against ${name}`, () => {
 		// Each case starts from a tenant with nothing of the apps in it: a new context makes one.
 		async function withSession(
-			run: (session: TenantSetupSession, context: TenantSetupContext) => Promise<void>
+			run: (session: TenantSetupSession, context: TenantSetupContext) => Promise<void>,
+			role: ConnectionRole = 'home'
 		): Promise<void> {
 			const context = await makeContext();
 			try {
 				const verifier = randomUUID() + randomUUID();
 				const url = context.setup.makeSignInUrl({
 					state: randomUUID(),
-					codeChallenge: makeCodeChallenge(verifier)
+					codeChallenge: makeCodeChallenge(verifier),
+					role
 				});
 				const answer = await context.signIn(url, 'admin', 'accept');
 				const code = answer.kind === 'redirect' ? answer.url.searchParams.get('code') : null;
 				if (code === null) throw new Error('The sign-in gave no code');
-				const session = expectOk(await context.setup.openSession({ code, codeVerifier: verifier }));
+				const session = expectOk(
+					await context.setup.openSession({ code, codeVerifier: verifier, role })
+				);
 				try {
 					await run(session, context);
 				} finally {
@@ -114,7 +133,11 @@ export function describeTenantSetupContract(
 			const context = await makeContext();
 			try {
 				const url = new URL(
-					context.setup.makeSignInUrl({ state: 'state', codeChallenge: makeCodeChallenge('v') })
+					context.setup.makeSignInUrl({
+						state: 'state',
+						codeChallenge: makeCodeChallenge('v'),
+						role: 'home'
+					})
 				);
 
 				const asked = url.searchParams.get('scope')?.split(' ');
@@ -135,12 +158,39 @@ export function describeTenantSetupContract(
 			});
 		});
 
+		it("asks a partner tenant's session for the right to invite guests, and no other session, and for no right over teams", async () => {
+			const context = await makeContext();
+			try {
+				const ask = (role: ConnectionRole): string[] =>
+					new URL(
+						context.setup.makeSignInUrl({
+							state: 'state',
+							codeChallenge: makeCodeChallenge('v'),
+							role
+						})
+					).searchParams
+						.get('scope')
+						?.split(' ') ?? [];
+
+				const home = ask('home');
+				const partner = ask('partner');
+
+				expect(home).not.toContain(INVITE_SCOPE);
+				expect(partner).toEqual([...home, INVITE_SCOPE]);
+				expect(partner).toEqual(listSessionScopes('partner'));
+				expect(partner.filter((scope) => /^(Team|Group|Channel)/.test(scope))).toEqual([]);
+			} finally {
+				await context.close();
+			}
+		});
+
 		it('sends the browser back with access_denied and no code when the tenant admin declines the consent page', async () => {
 			const context = await makeContext();
 			try {
 				const url = context.setup.makeSignInUrl({
 					state: 'declined-state',
-					codeChallenge: makeCodeChallenge('v')
+					codeChallenge: makeCodeChallenge('v'),
+					role: 'home'
 				});
 
 				const answer = await context.signIn(url, 'admin', 'decline');
@@ -159,7 +209,8 @@ export function describeTenantSetupContract(
 			try {
 				const url = context.setup.makeSignInUrl({
 					state: 'member-state',
-					codeChallenge: makeCodeChallenge('v')
+					codeChallenge: makeCodeChallenge('v'),
+					role: 'home'
 				});
 
 				const answer = await context.signIn(url, 'member', 'accept');
@@ -456,6 +507,164 @@ export function describeTenantSetupContract(
 				expect(failed).toMatchObject({ ok: false, failure: 'TRANSIENT' });
 				expectOk(await session.addApplication(tenant.bridgeAppId));
 			});
+		});
+
+		it('invites a guest account at the address, under the name given and without Microsoft’s message, which the address then finds', async (testContext) => {
+			await withSession(async (session, tenant) => {
+				if (tenant.listInvitations === null) {
+					return testContext.skip('The target cannot list the invitations');
+				}
+
+				const invited = expectOk(
+					await session.inviteGuest({
+						address: GUEST_ADDRESS,
+						displayName: 'Ada Lovelace',
+						tenantId: tenant.organization.id
+					})
+				);
+
+				const found = expectOk(await session.findAccounts(GUEST_ADDRESS));
+				// The invitation made the account, which is pending until its person signs in.
+				expect(invited.isNew).toBe(true);
+				expect(found).toEqual([invited.account]);
+				const made = await tenant.listInvitations();
+				expect(made).toHaveLength(1);
+				expect(made[0]).toMatchObject({
+					address: GUEST_ADDRESS,
+					displayName: 'Ada Lovelace',
+					invitedUserId: invited.account.id,
+					sendInvitationMessage: false
+				});
+				expect(made[0]?.redirectUrl).toContain(tenant.organization.id);
+			}, 'partner');
+		});
+
+		it('invites a guest account under no name where the directory gave none, which Microsoft fills with the address', async () => {
+			await withSession(async (session, tenant) => {
+				const invited = expectOk(
+					await session.inviteGuest({
+						address: GUEST_ADDRESS,
+						displayName: null,
+						tenantId: tenant.organization.id
+					})
+				);
+
+				expect(expectOk(await session.findAccounts(GUEST_ADDRESS))).toEqual([invited.account]);
+			}, 'partner');
+		});
+
+		it('refuses the invitation of a home tenant’s session, whose token lacks the right to invite, as a refusal for a role or a setting', async () => {
+			await withSession(async (session, tenant) => {
+				const refused = await session.inviteGuest({
+					address: GUEST_ADDRESS,
+					displayName: null,
+					tenantId: tenant.organization.id
+				});
+
+				expect(refused).toEqual({
+					ok: false,
+					failure: 'REFUSED',
+					setting: 'guest invite settings'
+				});
+			});
+		});
+
+		it('names the setting of the tenant that refuses an invitation, where the refusal says it, and none where it does not', async (testContext) => {
+			await withSession(async (session, tenant) => {
+				if (tenant.blockInvitations === null) {
+					return testContext.skip('The target cannot have its settings refuse invitations');
+				}
+				const invite = (): ReturnType<TenantSetupSession['inviteGuest']> =>
+					session.inviteGuest({
+						address: GUEST_ADDRESS,
+						displayName: null,
+						tenantId: tenant.organization.id
+					});
+
+				await tenant.blockInvitations('guest invite settings');
+				const byInvitationSettings = await invite();
+				await tenant.blockInvitations('cross-tenant access settings');
+				const byCrossTenantSettings = await invite();
+				await tenant.blockInvitations('unrecognized');
+				const byAnother = await invite();
+				await tenant.blockInvitations(null);
+				const allowed = await invite();
+
+				expect(byInvitationSettings).toEqual({
+					ok: false,
+					failure: 'REFUSED',
+					setting: 'guest invite settings'
+				});
+				expect(byCrossTenantSettings).toEqual({
+					ok: false,
+					failure: 'REFUSED',
+					setting: 'cross-tenant access settings'
+				});
+				expect(byAnother).toEqual({ ok: false, failure: 'REFUSED', setting: null });
+				expect(allowed.ok).toBe(true);
+			}, 'partner');
+		});
+
+		it('reports an invitation that Microsoft failed as TRANSIENT, with no setting', async (testContext) => {
+			await withSession(async (session, tenant) => {
+				if (tenant.scriptFault === null) return testContext.skip('The target cannot script faults');
+				await tenant.scriptFault('invite', 503);
+
+				const failed = await session.inviteGuest({
+					address: GUEST_ADDRESS,
+					displayName: null,
+					tenantId: tenant.organization.id
+				});
+
+				expect(failed).toEqual({ ok: false, failure: 'TRANSIENT', setting: null });
+			}, 'partner');
+		});
+
+		it('waits for Graph to see a guest account that it has just invited, and assigns it once it does', async (testContext) => {
+			await withSession(async (session, tenant) => {
+				if (tenant.setGuestVisibleAfter === null) {
+					return testContext.skip('The target cannot set how long Graph takes to see a guest');
+				}
+				const application = expectOk(await session.addApplication(tenant.bridgeAppId));
+				await tenant.setGuestVisibleAfter(50);
+				const guest = expectOk(
+					await session.inviteGuest({
+						address: GUEST_ADDRESS,
+						displayName: null,
+						tenantId: tenant.organization.id
+					})
+				);
+
+				const assigned = await session.assignAccount(application, guest.account);
+
+				expect(assigned.ok).toBe(true);
+				expect(
+					findHeld(await tenant.listApplications(), tenant.bridgeAppId)?.assignedAccountIds
+				).toEqual([guest.account.id]);
+			}, 'partner');
+		});
+
+		it('gives up on a guest account that Graph goes on not seeing, and waits for none that it did not invite', async (testContext) => {
+			await withSession(async (session, tenant) => {
+				if (tenant.setGuestVisibleAfter === null || tenant.addAccount === null) {
+					return testContext.skip('The target cannot set how long Graph takes to see a guest');
+				}
+				const application = expectOk(await session.addApplication(tenant.bridgeAppId));
+				await tenant.setGuestVisibleAfter(60_000);
+				const guest = expectOk(
+					await session.inviteGuest({
+						address: GUEST_ADDRESS,
+						displayName: null,
+						tenantId: tenant.organization.id
+					})
+				);
+
+				const refused = await session.assignAccount(application, guest.account);
+				const member = await session.assignAccount(application, tenant.accounts.member);
+
+				expect(refused).toMatchObject({ ok: false, failure: 'REFUSED' });
+				expect(member.ok).toBe(true);
+			}, 'partner');
 		});
 
 		it('refuses every call once the session ended', async () => {

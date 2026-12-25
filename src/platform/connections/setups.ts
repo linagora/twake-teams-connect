@@ -1,9 +1,11 @@
-import { and, eq, isNotNull, isNull } from 'drizzle-orm';
+import { and, eq, isNotNull, isNull, sql, type SQL } from 'drizzle-orm';
 import { z } from 'zod';
 
 import type { Tenant } from '../../config.js';
 import { hashToken } from '../../infra/crypto.js';
 import type { DatabaseHandle } from '../../infra/db.js';
+import { INVITATION_SETTINGS } from '../../product/graph/protocol.js';
+import { makeLiveBridgeCondition } from '../bridges/store.js';
 import { normalizeTenants } from '../bridges/tenants.js';
 import {
 	CONNECTION_ROLES,
@@ -116,6 +118,11 @@ const leftPersonSchema = z.object({
 });
 export type LeftPerson = z.infer<typeof leftPersonSchema>;
 
+// Why an invitation was refused, where one was: the setting of the tenant that Microsoft's answer
+// pointed to, or none that it could tell. A lookup that Microsoft refused is no refusal of an invitation.
+export const INVITATION_REFUSALS = [...INVITATION_SETTINGS, 'other'] as const;
+export type InvitationRefusal = (typeof INVITATION_REFUSALS)[number];
+
 // What the page that follows a session shows of it, which the session keeps up to date as it runs:
 // what the page says of the tenant, the steps of this session and where each stands, the people it
 // left, and whether the platform stopped before it ended.
@@ -129,12 +136,18 @@ const progressSchema = z.object({
 	// The steps left, in the order they were left, each with why in the English words of the trace.
 	left: z.array(z.object({ step: z.enum(SETUP_STEPS), reason: z.string() })),
 	running: z.enum(SETUP_STEPS).nullable(),
-	// How many people of the allowlist have an entry that names the tenant, and how many of their
-	// accounts are assigned.
+	// How many people of the allowlist have an entry that names the tenant, how many guest accounts
+	// the session invited, and how many of their accounts are assigned.
 	named: z.number().int().nonnegative(),
+	// A session of the platform from before the invitations kept none.
+	invited: z.number().int().nonnegative().default(0),
 	assigned: z.number().int().nonnegative(),
 	people: z.array(leftPersonSchema),
-	interrupted: z.boolean()
+	// Where the invitations stopped at a refusal of an invitation: why, for the page.
+	refusal: z.enum(INVITATION_REFUSALS).nullable().default(null),
+	interrupted: z.boolean(),
+	// Where the organization removed its bridge before the setup ended, so that the setup stopped.
+	removed: z.boolean().default(false)
 });
 export type SetupProgress = z.infer<typeof progressSchema>;
 
@@ -193,6 +206,14 @@ export async function startTenantSetup(
 		});
 }
 
+// The progress as a statement writes it: where the bridge is being deleted, or is, the people that the
+// page names are not kept in it, so that a write that comes after the deletion, which erased them, puts
+// none back. The statement decides, not a read before it.
+function makeProgressValue(bridgeId: string, progress: SetupProgress): SQL {
+	const json = JSON.stringify(progress);
+	return sql`case when ${makeLiveBridgeCondition(bridgeId)} then ${json}::jsonb else jsonb_set(${json}::jsonb, '{people}', '[]'::jsonb) end`;
+}
+
 export async function saveSetupProgress(
 	database: DatabaseHandle,
 	target: SetupTarget,
@@ -200,7 +221,7 @@ export async function saveSetupProgress(
 ): Promise<void> {
 	await database.db
 		.update(tenantSetups)
-		.set({ progress, updatedAt: new Date() })
+		.set({ progress: makeProgressValue(target.bridgeId, progress), updatedAt: new Date() })
 		.where(
 			and(eq(tenantSetups.bridgeId, target.bridgeId), eq(tenantSetups.tenantId, target.tenantId))
 		);
@@ -218,7 +239,13 @@ export async function endTenantSetup(
 ): Promise<void> {
 	await database.db
 		.update(tenantSetups)
-		.set({ ...ended, endedAt: new Date(), updatedAt: new Date() })
+		.set({
+			state: ended.state,
+			failedStep: ended.failedStep,
+			progress: makeProgressValue(target.bridgeId, ended.progress),
+			endedAt: new Date(),
+			updatedAt: new Date()
+		})
 		.where(
 			and(eq(tenantSetups.bridgeId, target.bridgeId), eq(tenantSetups.tenantId, target.tenantId))
 		);

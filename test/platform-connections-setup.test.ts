@@ -8,7 +8,12 @@ import {
 	makeConsentRedirectUri,
 	makeSignInRedirectUri
 } from '../src/platform/connections/microsoft.js';
-import { GRANT_SCOPE, SESSION_SCOPES } from '../src/platform/connections/setup-microsoft.js';
+import {
+	GRANT_SCOPE,
+	INVITE_SCOPE,
+	listSessionScopes,
+	SESSION_SCOPES
+} from '../src/platform/connections/setup-microsoft.js';
 import { SIGN_IN_SCOPES } from '../src/product/port.js';
 import { Browser, makeSubmissionUrl, readForm, type Page } from './harness/browser.js';
 import { getKeyCanary, makeTestCertificate } from './harness/certificates.js';
@@ -121,6 +126,8 @@ describe('the platform sets a tenant up in its tenant admin’s session', () => 
 	let microsoft: FakeMicrosoft;
 	let platform: RunningPlatform;
 	let bridge: PlatformBridge;
+	// The account of each tenant's member, by the tenant's id.
+	const memberIds = new Map<string, string>();
 
 	const askUrl = async (): Promise<string> => {
 		const asked = await platform.callApi('POST', `/bridges/${bridge.id}/connections`, {
@@ -223,7 +230,7 @@ describe('the platform sets a tenant up in its tenant admin’s session', () => 
 		for (const tenant of [HARBOR, ORCHARD, QUARRY, KILN, FORGE, ANVIL, LATHE, DUNE, GLACIER]) {
 			await microsoft.control.addTenant(tenant.id, tenant.name, tenant.verifiedDomains);
 			await microsoft.control.addUser(tenant.id, tenant.admin, 'Member', [], null, true);
-			await microsoft.control.addUser(tenant.id, tenant.member, 'Member');
+			memberIds.set(tenant.id, await microsoft.control.addUser(tenant.id, tenant.member, 'Member'));
 		}
 		const created = await platform.callApi('POST', '/bridges', {
 			organizationId: ORGANIZATION,
@@ -259,7 +266,8 @@ describe('the platform sets a tenant up in its tenant admin’s session', () => 
 			const text = CATALOGUES[language].connection;
 
 			expect(page.status, language).toBe(200);
-			for (const scope of [...SESSION_SCOPES, GRANT_SCOPE]) {
+			// The connection is a partner tenant's, whose session also invites guest accounts.
+			for (const scope of listSessionScopes('partner')) {
 				expect(page.html, `${language} ${scope}`).toContain(
 					`<code>${scope}</code> ${escapeHtml(text.setup.onboardingPermissions[scope])}`
 				);
@@ -294,20 +302,27 @@ describe('the platform sets a tenant up in its tenant admin’s session', () => 
 			expect(authorize.searchParams.get('redirect_uri')).toBe(
 				makeSignInRedirectUri(platform.publicUrl)
 			);
-			expect(asked).toEqual([...SESSION_SCOPES, GRANT_SCOPE]);
+			// A partner tenant's session also asks for the right to invite guest accounts, and for none
+			// over teams.
+			expect(asked).toEqual([...SESSION_SCOPES, GRANT_SCOPE, INVITE_SCOPE]);
 			expect(asked).not.toContain('offline_access');
 			expect(page.status).toBe(200);
 			expect(page.html).toContain(escapeHtml(CATALOGUES.fr.connection.setup.done));
-			// What a partner tenant's session does not do yet is left to its tenant admin: the
-			// requirement, the guest accounts and their assignment, with the script that does them.
-			const { requireAssignmentStep, inviteStep, assignGuestsStep, leftIntro, script } =
+			// No entry of the allowlist names this partner tenant: its session invited and assigned
+			// nobody, and required assignment, so the page says that nobody gets in, and keeps the steps
+			// that the people added later take, with the script that does them.
+			const { requireAssignmentStep, inviteStep, assignGuestsStep, leftIntro, script, setup } =
 				CATALOGUES.fr.connection;
-			for (const step of [requireAssignmentStep, inviteStep, assignGuestsStep, leftIntro]) {
+			expect(page.html).toContain(escapeHtml(setup.progress.nobody));
+			for (const step of [inviteStep, assignGuestsStep]) {
 				expect(page.html).toContain(escapeHtml(step));
 			}
+			expect(page.html).not.toContain(escapeHtml(requireAssignmentStep));
+			expect(page.html).not.toContain(escapeHtml(leftIntro));
 			expect(page.html).toContain(escapeHtml(script(microsoft.clientId)));
 			const held = await microsoft.control.listApplications(HARBOR.id);
 			const bridgeApp = held.find(({ appId }) => appId === microsoft.clientId);
+			expect(bridgeApp?.assignmentRequired).toBe(true);
 			expect(bridgeApp?.grants).toHaveLength(1);
 			expect(bridgeApp?.grants[0]).toMatchObject({
 				consentType: 'AllPrincipals',
@@ -335,12 +350,25 @@ describe('the platform sets a tenant up in its tenant admin’s session', () => 
 					])
 				})
 			]);
-			// An internal user of the tenant links there with no consent page, and one of a tenant that
-			// consented to nothing meets Microsoft's request for an administrator's approval.
+			// The session assigned nobody and required assignment, so an internal user of the tenant is
+			// refused until the tenant admin assigns their account. Once it is, they link there with no
+			// consent page, and one of a tenant that consented to nothing meets Microsoft's request for an
+			// administrator's approval.
 			const signInUrl = makeBridgeSignInUrl(HARBOR.id);
 			const linked = await visit(signInUrl);
-			const signedIn = await visit(
+			const unassigned = await visit(
 				makeSubmissionUrl(readForm(linked.html, signInUrl), { login: HARBOR.member })
+			);
+			expect(unassigned.location?.searchParams.has('code')).toBeFalsy();
+			expect(unassigned.html).toContain('not assigned');
+			await microsoft.control.assignByHand(
+				HARBOR.id,
+				microsoft.clientId,
+				memberIds.get(HARBOR.id) ?? ''
+			);
+			const assignedLink = await visit(signInUrl);
+			const signedIn = await visit(
+				makeSubmissionUrl(readForm(assignedLink.html, signInUrl), { login: HARBOR.member })
 			);
 			const refused = await visit(makeBridgeSignInUrl(DUNE.id));
 			expect(linked.status).toBe(200);

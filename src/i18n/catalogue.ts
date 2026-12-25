@@ -1,5 +1,6 @@
 import type { LinkBreakReason, LinkKind } from '../notices.js';
 import type { OnboardingScope } from '../platform/connections/setup-microsoft.js';
+import type { InvitationRefusal } from '../platform/connections/setups.js';
 import type { BridgeProgress } from '../platform/connections/tenants.js';
 import type {
 	ConnectionFailure,
@@ -49,15 +50,24 @@ export interface ConnectionSetupProgressTexts {
 	readonly stepsTitle: string;
 	readonly steps: Readonly<Record<SetupStep, string>>;
 	readonly states: Readonly<Record<'waiting' | 'running' | 'done' | 'left', string>>;
-	readonly assigned: (count: number) => string;
+	// How many guest accounts the session invited, and how many of the accounts it assigned, of the people
+	// of the allowlist whose entry names the tenant.
+	readonly invited: (count: number) => string;
+	readonly assigned: (count: number, named: number) => string;
 	readonly peopleTitle: string;
 	readonly peopleIntro: string;
 	readonly peopleReasons: Readonly<Record<LeftReason, string>>;
 	// The session found no entry of the allowlist that names the tenant: it assigned nobody, and the app,
-	// which requires assignment, lets nobody in until each person added later has their account assigned.
+	// which requires assignment, lets nobody in until each person added later has their account assigned,
+	// after the invitation of a guest account in a partner tenant.
 	readonly nobody: string;
+	// Why Microsoft refused to invite the guest accounts, naming the setting of the tenant that its answer
+	// points to where it does, and the settings that usually refuse an invitation where it does not.
+	readonly refusals: Readonly<Record<InvitationRefusal, string>>;
 	// The platform stopped before the setup ended.
 	readonly interrupted: string;
+	// The organization removed its bridge before the setup ended, so that the platform stopped.
+	readonly bridgeRemoved: string;
 	// The page of a setup that is not for this browser, or that is no more: the same for both, so that
 	// it tells nothing of the tenant to a browser that did not start the setup.
 	readonly elsewhereTitle: string;
@@ -69,6 +79,9 @@ export interface ConnectionSetupTexts {
 	readonly intro: string;
 	// What the session also does in the organization's home tenant: the assignments.
 	readonly homeIntro: string;
+	// What it also does in a partner tenant: the guest accounts, their assignments, and the Entra roles
+	// that an invitation takes where the tenant restricts them.
+	readonly partnerIntro: string;
 	// The Entra roles whose holder may open the session, and that it needs no Teams licence.
 	readonly roles: string;
 	readonly onboardingTitle: string;

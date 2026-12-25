@@ -76,6 +76,7 @@ export const GERMAN: Catalogue = {
 			title: 'Was die Plattform in Ihrem Mandanten außerdem tut',
 			intro: `Sobald Sie zustimmen, richtet die Plattform Ihren Mandanten auch in Ihrer eigenen Sitzung ein: Sie fügt die App ${APP_NAME} zu Ihrem Mandanten hinzu, erteilt ihr die sechs unten genannten Berechtigungen für alle Konten Ihres Mandanten, löscht dann ihre Onboarding-App aus Ihrem Mandanten und behält kein Token.`,
 			homeIntro: `Im Heimatmandanten der Organisation weist die Plattform die App außerdem den Konten der Personen auf der Zulassungsliste der Organisation zu, die sie anhand ihrer E-Mail-Adresse findet, und verlangt dann die Zuweisung, sodass sich nur diese Konten bei der App anmelden können.`,
+			partnerIntro: `In einem Partnermandanten lädt die Plattform außerdem für jede Person der Zulassungsliste der Organisation, deren Eintrag Ihren Mandanten nennt, ein Gastkonto ein: unter der E-Mail-Adresse ihres Eintrags, unter ihrem Namen im Verzeichnis der Organisation und ohne die Einladungs-E-Mail von Microsoft. Danach weist sie die App diesen Konten zu und verlangt die Zuweisung, sodass sich nur diese Konten bei der App anmelden können. Sie legt kein Team an und fügt kein Gastkonto zu einem Team hinzu. Wenn Ihr Mandant einschränkt, wer Gäste einladen darf, braucht Ihr Konto außerdem die Rolle Gastladener (Guest Inviter) oder Benutzer-Administrator (User Administrator) von Microsoft Entra, sonst lehnt Microsoft die Einladungen ab, und die Seite, die auf die Einrichtung folgt, sagt es.`,
 			roles:
 				'Ihr Konto braucht die Microsoft-Entra-Rolle Cloud-Anwendungsadministrator (Cloud Application Administrator) oder Anwendungsadministrator (Application Administrator). Eine Teams-Lizenz braucht es nicht.',
 			onboardingTitle: `Was die Onboarding-App ${APP_NAME} in Ihrem Mandanten darf`,
@@ -87,7 +88,9 @@ export const GERMAN: Catalogue = {
 				'Application.Read.All': 'Die Apps Ihres Mandanten lesen, um die App der Bridge zu finden.',
 				'Application.ReadWrite.All': `Die App ${APP_NAME} zu Ihrem Mandanten hinzufügen und die Onboarding-App daraus löschen.`,
 				'AppRoleAssignment.ReadWrite.All': `Konten der App ${APP_NAME} zuweisen.`,
-				'DelegatedPermissionGrant.ReadWrite.All': `Der App ${APP_NAME} ihre Berechtigungen für alle Konten Ihres Mandanten erteilen.`
+				'DelegatedPermissionGrant.ReadWrite.All': `Der App ${APP_NAME} ihre Berechtigungen für alle Konten Ihres Mandanten erteilen.`,
+				'User.Invite.All':
+					'Die Gastkonten der Personen auf der Zulassungsliste in Ihren Mandanten einladen, nur in einem Partnermandanten.'
 			},
 			grantTitle: `Was die Plattform der App ${APP_NAME} erteilt`,
 			grantIntro:
@@ -108,6 +111,7 @@ export const GERMAN: Catalogue = {
 			incomplete: {
 				application: `Die Plattform konnte die App ${APP_NAME} nicht zu Ihrem Mandanten hinzufügen: Microsoft hat abgelehnt oder nicht geantwortet. Stimmen Sie der App auf der Seite von Microsoft zu, wie es der Leitfaden beschreibt, und führen Sie dann die Schritte unten aus.`,
 				grant: `Die Plattform hat die App ${APP_NAME} zu Ihrem Mandanten hinzugefügt, konnte ihr aber ihre Berechtigungen nicht erteilen: Microsoft hat abgelehnt oder nicht geantwortet. Stimmen Sie der App auf der Seite von Microsoft zu, wie es der Leitfaden beschreibt, und führen Sie dann die Schritte unten aus.`,
+				invitation: `Die Plattform hat nicht für jede betroffene Person ein Gastkonto eingeladen: Microsoft hat einen Aufruf abgelehnt oder nicht geantwortet, oder die Personen, die diese Seite nennt, haben eine E-Mail-Adresse in einer der eigenen Domänen Ihres Mandanten oder eine, die mehrere Konten tragen. Laden Sie die betroffenen Gastkonten selbst ein, wie die folgenden Schritte es beschreiben.`,
 				assignment: `Die Plattform hat die App nicht allen betroffenen Konten zugewiesen: Microsoft hat einen Aufruf abgelehnt oder nicht beantwortet, oder die auf dieser Seite genannten Personen haben unter ihrer Adresse kein Konto oder mehrere. Weisen Sie die betroffenen Konten selbst zu, wie die folgenden Schritte es beschreiben.`,
 				requirement: `Die Plattform hat die Zuweisung für die App nicht verlangt, sodass sich weiterhin jedes Konto Ihres Mandanten bei der App anmelden kann. Verlangen Sie sie selbst, wie die folgenden Schritte es beschreiben, sobald die betroffenen Konten zugewiesen sind.`,
 				cleanup: `Die Plattform konnte ihre Onboarding-App nicht aus Ihrem Mandanten löschen. Löschen Sie die Unternehmensanwendung namens ${APP_NAME} onboarding selbst: im Microsoft Entra Admin Center unter Unternehmensanwendungen (Enterprise applications).`
@@ -119,6 +123,7 @@ export const GERMAN: Catalogue = {
 				steps: {
 					application: `Die App ${APP_NAME} zu Ihrem Mandanten hinzufügen`,
 					grant: `Der App ${APP_NAME} ihre sechs Berechtigungen für alle Konten Ihres Mandanten erteilen`,
+					invitation: `Für jede Person der Zulassungsliste ein Gastkonto einladen`,
 					assignment: `Die App den Konten der Personen auf der Zulassungsliste zuweisen`,
 					requirement: `Die Zuweisung für die Anmeldung bei der App verlangen`,
 					cleanup: `Die Onboarding-App aus Ihrem Mandanten löschen`
@@ -129,15 +134,24 @@ export const GERMAN: Catalogue = {
 					done: `Erledigt`,
 					left: `Noch zu tun`
 				},
-				assigned: (count) => `Zugewiesene Konten: ${count}.`,
+				invited: (count) => `Eingeladene Gastkonten: ${count}.`,
+				assigned: (count, named) => `Zugewiesene Konten: ${count} von ${named}.`,
 				peopleTitle: `Personen, denen die Plattform kein Konto zuweisen konnte`,
 				peopleIntro: `Die Plattform hat unter der E-Mail-Adresse dieser Personen der Zulassungsliste kein Konto oder mehrere gefunden und ihnen keines zugewiesen. Korrigieren Sie die Adresse in der Zulassungsliste oder das Konto und weisen Sie das Konto dann selbst zu, wie die folgenden Schritte es beschreiben.`,
 				peopleReasons: {
 					'no account': `kein Konto unter dieser Adresse`,
-					'several accounts': `mehrere Konten unter dieser Adresse`
+					'several accounts': `mehrere Konten unter dieser Adresse`,
+					'own domain': `kein Konto unter dieser Adresse, die zu einer der eigenen Domänen Ihres Mandanten gehört: dafür wird kein Gastkonto angelegt`,
+					'invalid address': `Microsoft akzeptiert diese Adresse nicht für ein Gastkonto (zum Beispiel ein Pluszeichen): dafür wird kein Gastkonto angelegt`
 				},
-				nobody: `Noch keine Person der Zulassungsliste der Organisation ist Ihrem Mandanten zugeordnet, daher hat die Plattform niemanden zugewiesen, und die App, die jetzt die Zuweisung verlangt, lässt niemanden herein. Jede Person, die später zur Zulassungsliste hinzukommt, braucht ihr der App zugewiesenes Konto: Weisen Sie es zu, wie die folgenden Schritte es beschreiben.`,
+				nobody: `Noch keine Person der Zulassungsliste der Organisation ist Ihrem Mandanten zugeordnet, daher hat die Plattform niemanden zugewiesen, und die App, die jetzt die Zuweisung verlangt, lässt niemanden herein. Für jede Person, die später zur Zulassungsliste hinzukommt, muss der App ein Konto zugewiesen werden, das ein Partnermandant zuvor als Gast einladen muss: Gehen Sie vor, wie die folgenden Schritte es beschreiben.`,
+				refusals: {
+					'guest invite settings': `Microsoft hat das Einladen der Gastkonten abgelehnt: Die Einstellungen für Gastseinladungen (Guest invite settings) Ihres Mandanten oder die Rollen des Kontos, mit dem Sie angemeldet sind, erlauben es nicht. Im Microsoft Entra Admin Center entscheidet unter Entra ID, Externe Identitäten (External Identities), Einstellungen für externe Zusammenarbeit (External collaboration settings) die Einstellung „Einstellungen für Gastseinladungen“, wer Gäste einladen darf: Sie muss Ihr Konto erlauben, oder Ihr Konto muss die Rolle Gastladener (Guest Inviter) oder Benutzer-Administrator (User Administrator) haben. Eine Änderung kann 15 bis 60 Minuten brauchen, bis sie gilt. Laden Sie die Gastkonten danach selbst ein, wie die folgenden Schritte es beschreiben.`,
+					'cross-tenant access settings': `Microsoft hat das Einladen eines Gastkontos wegen der mandantenübergreifenden Zugriffseinstellungen (Cross-tenant access settings) Ihres Mandanten abgelehnt: Sie müssen die B2B-Zusammenarbeit mit der Organisation der eingeladenen Person erlauben, und auch der Administrator dieser Organisation muss sie erlauben. Prüfen Sie im Microsoft Entra Admin Center unter Entra ID, Externe Identitäten (External Identities), die mandantenübergreifenden Zugriffseinstellungen. Laden Sie die Gastkonten danach selbst ein, wie die folgenden Schritte es beschreiben.`,
+					other: `Microsoft hat das Einladen eines Gastkontos abgelehnt, ohne den Grund zu nennen. Meist liegt es an einer Einstellung Ihres Mandanten. Prüfen Sie im Microsoft Entra Admin Center unter Entra ID, Externe Identitäten (External Identities), die Einstellungen für externe Zusammenarbeit (External collaboration settings: „Einstellungen für Gastseinladungen“ (Guest invite settings) entscheidet, wer Gäste einladen darf, und „Einschränkungen für die Zusammenarbeit“ (Collaboration restrictions) erlaubt oder verweigert Einladungen an Domänen) und die mandantenübergreifenden Zugriffseinstellungen (Cross-tenant access settings). Ihr Konto braucht möglicherweise auch die Rolle Gastladener (Guest Inviter) oder Benutzer-Administrator (User Administrator). Laden Sie die Gastkonten danach selbst ein, wie die folgenden Schritte es beschreiben.`
+				},
 				interrupted: `Die Plattform wurde angehalten, während sie Ihren Mandanten einrichtete. Die Schritte oben zeigen, was sie davor getan hat: Führen Sie die anderen selbst aus, wie die folgenden Schritte es beschreiben, und löschen Sie die Onboarding-App, falls sie noch in Ihrem Mandanten ist.`,
+				bridgeRemoved: `Die Organisation hat ihre Bridge entfernt, während die Plattform Ihren Mandanten einrichtete, daher hat die Plattform angehalten. Die Schritte oben zeigen, was sie zuvor getan hat: Es bleibt in Ihrem Mandanten, bis Sie es entfernen, wie der Leitfaden es beschreibt.`,
 				elsewhereTitle: `Seite nicht verfügbar`,
 				elsewhereMessage: `Diese Seite ist für den Browser bestimmt, der die Einrichtung gestartet hat, und nur für kurze Zeit. Öffnen Sie sie in diesem Browser; ist die Zeit abgelaufen, fragen Sie die Person, die Ihnen die Verbindungs-URL geschickt hat.`
 			}

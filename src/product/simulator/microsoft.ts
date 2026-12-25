@@ -57,6 +57,7 @@ export const SETUP_CALLS = [
 	'removeApplication',
 	'findAccount',
 	'listAssignments',
+	'invite',
 	'assign',
 	'requireAssignment'
 ] as const;
@@ -188,6 +189,11 @@ const ANY_ORGANIZATION = 'organizations';
 // The bridge's app, as its tenants list its enterprise application.
 const APP_DISPLAY_NAME = 'Twake Teams Connect';
 
+// How long a guest account that was just invited is unseen by the assignments of an app: the runs of
+// 2026-12-22 to 24 saw an assignment refused 1.2 s and 0.7 s after an invitation, and accepted 6 to 7 s
+// after it.
+const GUEST_VISIBLE_AFTER_MS = 1_000;
+
 // The error a tenant admin's refusal of the onboarding app's consent page ends with, at the app's
 // redirect URI: "access_denied: Resource owner denied consent" (Microsoft identity platform and
 // OAuth 2.0 authorization code flow, updated 2026-12-05, read 2026-12-24). The description is the
@@ -259,6 +265,13 @@ export class SimulatedMicrosoft {
 	readonly #deletedUserIds = new Set<string>();
 	readonly #faults = new Map<CallingOperation, ScriptedFault[]>();
 	readonly #setupFaults = new Map<SetupCall, number[]>();
+	// When each guest account was invited, by its id, and for how long Graph's assignments do not see
+	// it yet.
+	readonly #invitedAt = new Map<string, number>();
+	#guestVisibleAfterMs = GUEST_VISIBLE_AFTER_MS;
+	// The addresses that an account carries besides its `mail` and its user principal name, which the
+	// lookups by those do not find: `otherMails`, `proxyAddresses`, a `mail` changed since.
+	readonly #aliases = new Map<string, string[]>();
 	readonly #heldSetupCalls = new Map<SetupCall, PromiseWithResolvers<void>>();
 	// The holds that a call is waiting at.
 	readonly #waitingSetupCalls = new Set<PromiseWithResolvers<void>>();
@@ -458,6 +471,54 @@ export class SimulatedMicrosoft {
 		const added = { id: randomUUID(), tenantId, ...user, isAdmin: user.isAdmin ?? false };
 		this.#users.push(added);
 		return added;
+	}
+
+	// Invites a guest account into the tenant, which carries the address, and is pending until the
+	// person signs in. Graph's assignments do not see it at once.
+	inviteGuest(
+		tenantId: string,
+		guest: { readonly address: string; readonly displayName: string | null }
+	): SimulatedUser | null {
+		const added = this.addUser(tenantId, {
+			email: guest.address,
+			type: 'Guest',
+			displayName: guest.displayName ?? guest.address,
+			lacks: []
+		});
+		if (added !== null) this.#invitedAt.set(added.id, Date.now());
+		return added;
+	}
+
+	// An account carries one more address, which the lookups by `mail` and user principal name do not see.
+	addAlias(userId: string, address: string): boolean {
+		if (this.findUserById(userId) === null) return false;
+		this.#aliases.set(userId, [...(this.#aliases.get(userId) ?? []), address.toLowerCase()]);
+		return true;
+	}
+
+	findUserByAlias(tenantId: string, address: string): SimulatedUser | null {
+		return (
+			this.#users.find(
+				(user) =>
+					user.tenantId === tenantId &&
+					(this.#aliases.get(user.id) ?? []).includes(address.toLowerCase()) &&
+					!this.#deletedUserIds.has(user.id)
+			) ?? null
+		);
+	}
+
+	// Whether the assignments of an app see the account: Graph refused with 400 the assignment of a
+	// guest account invited less than a second before, and accepted it 6 to 7 s after the invitation
+	// (runs of 2026-12-22 to 24, docs/research/2026-12-23-tenant-setup-run.md, section 8.2).
+	isSeenByAssignments(userId: string): boolean {
+		const invitedAt = this.#invitedAt.get(userId);
+		return invitedAt === undefined || Date.now() - invitedAt >= this.#guestVisibleAfterMs;
+	}
+
+	// How long after its invitation a guest account is seen by the assignments, which a test makes
+	// longer than the wait of a session, or none.
+	setGuestVisibleAfter(milliseconds: number): void {
+		this.#guestVisibleAfterMs = milliseconds;
 	}
 
 	findUser(tenantId: string, userId: string): SimulatedUser | null {

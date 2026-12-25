@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
+import type { InvitationSetting } from '../graph/protocol.js';
+
 // Microsoft Graph's own app, whose enterprise application every tenant holds: a grant of Graph's
 // delegated permissions names it as its resource (Create oAuth2PermissionGrant, updated 2025-07-23,
 // read 2026-12-24).
@@ -41,6 +43,26 @@ export interface SimulatedGrant {
 	readonly scope: string;
 }
 
+// An invitation of a guest account that a session made, as the tenant admin's tenant kept it.
+export interface SimulatedInvitation {
+	readonly id: string;
+	// The guest account's object id.
+	readonly invitedUserId: string;
+	readonly address: string;
+	readonly displayName: string | null;
+	// Whether Microsoft sent the person its invitation email.
+	readonly sendInvitationMessage: boolean;
+	readonly redirectUrl: string;
+	// What the invitation answered: `PendingAcceptance` for a guest account that it made, `Completed` for an
+	// address that an account of the tenant already carries (the invitation resource's `status`, updated
+	// 2025-12-03, read 2026-12-25: no page says what Graph answers for such an address).
+	readonly status: 'PendingAcceptance' | 'Completed';
+}
+
+// What makes a tenant refuse every invitation: one of the settings that Microsoft's pages name, or a
+// refusal that no word of its message attributes.
+export type InvitationBlock = InvitationSetting | 'unrecognized';
+
 export type GrantRefusal = 'unknown client' | 'unknown resource' | 'exists';
 export type ApplicationRefusal = 'unknown app' | 'exists';
 export type AssignmentRefusal = 'unknown application' | 'exists';
@@ -57,6 +79,8 @@ export class SimulatedDirectory {
 	readonly #applications = new Map<string, SimulatedEnterpriseApplication[]>();
 	readonly #grants = new Map<string, SimulatedGrant[]>();
 	readonly #assignments = new Map<string, SimulatedAssignment[]>();
+	readonly #invitations = new Map<string, SimulatedInvitation[]>();
+	readonly #invitationBlocks = new Map<string, InvitationBlock>();
 
 	registerApp(appId: string, displayName: string): void {
 		this.#registrations.set(appId, displayName);
@@ -104,6 +128,24 @@ export class SimulatedDirectory {
 			)
 		);
 		return true;
+	}
+
+	listInvitations(tenantId: string): readonly SimulatedInvitation[] {
+		return this.#invitations.get(tenantId) ?? [];
+	}
+
+	addInvitation(tenantId: string, invitation: SimulatedInvitation): void {
+		this.#invitations.set(tenantId, [...this.listInvitations(tenantId), invitation]);
+	}
+
+	// The tenant's settings now refuse every invitation, or none does.
+	setInvitationBlock(tenantId: string, block: InvitationBlock | null): void {
+		if (block === null) this.#invitationBlocks.delete(tenantId);
+		else this.#invitationBlocks.set(tenantId, block);
+	}
+
+	findInvitationBlock(tenantId: string): InvitationBlock | null {
+		return this.#invitationBlocks.get(tenantId) ?? null;
 	}
 
 	listAssignments(tenantId: string, applicationId: string): readonly SimulatedAssignment[] {

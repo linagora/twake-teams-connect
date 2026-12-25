@@ -80,6 +80,7 @@ export const ITALIAN: Catalogue = {
 			title: 'Che cosa fa inoltre la piattaforma nel Suo tenant',
 			intro: `Dopo il Suo consenso, la piattaforma prepara anche il Suo tenant, nella Sua sessione: aggiunge l’applicazione ${APP_NAME} al Suo tenant, le concede le sei autorizzazioni qui sotto per tutti gli account del Suo tenant, poi elimina dal Suo tenant la propria applicazione di onboarding e non conserva alcun token.`,
 			homeIntro: `Nel tenant di origine dell’organizzazione, la piattaforma assegna inoltre l’applicazione agli account delle persone dell’elenco di elementi consentiti dell’organizzazione, che trova dal loro indirizzo e-mail, poi richiede l’assegnazione, in modo che solo questi account possano accedervi.`,
+			partnerIntro: `In un tenant partner, la piattaforma invita inoltre un account guest per ciascuna persona dell’elenco di elementi consentiti dell’organizzazione la cui voce nomina il Suo tenant, all’indirizzo e-mail della sua voce e con il suo nome nella directory dell’organizzazione, senza l’e-mail di invito di Microsoft. Poi assegna l’applicazione a questi account e richiede l’assegnazione, in modo che solo questi account possano accedervi. Non crea alcun team e non aggiunge alcun account guest a un team. Se il Suo tenant limita chi può invitare gli ospiti, il Suo account ha inoltre bisogno del ruolo Mittente dell’invito guest (Guest Inviter) o Amministratore utenti (User Administrator) di Microsoft Entra, altrimenti Microsoft rifiuta gli inviti, e la pagina che segue la preparazione lo dice.`,
 			roles:
 				'Il Suo account deve avere il ruolo Amministratore applicazione cloud (Cloud Application Administrator) o Amministratore applicazione (Application Administrator) di Microsoft Entra. Non serve alcuna licenza Teams.',
 			onboardingTitle: `Che cosa può fare l’applicazione di onboarding ${APP_NAME} nel Suo tenant`,
@@ -92,7 +93,9 @@ export const ITALIAN: Catalogue = {
 					'Leggere le applicazioni del Suo tenant, per trovare quella del bridge.',
 				'Application.ReadWrite.All': `Aggiungere l’applicazione ${APP_NAME} al Suo tenant ed eliminarne l’applicazione di onboarding.`,
 				'AppRoleAssignment.ReadWrite.All': `Assegnare account all’applicazione ${APP_NAME}.`,
-				'DelegatedPermissionGrant.ReadWrite.All': `Concedere all’applicazione ${APP_NAME} le sue autorizzazioni per tutti gli account del Suo tenant.`
+				'DelegatedPermissionGrant.ReadWrite.All': `Concedere all’applicazione ${APP_NAME} le sue autorizzazioni per tutti gli account del Suo tenant.`,
+				'User.Invite.All':
+					'Invitare nel Suo tenant gli account guest delle persone dell’elenco di elementi consentiti, solo in un tenant partner.'
 			},
 			grantTitle: `Che cosa concede la piattaforma all’applicazione ${APP_NAME}`,
 			grantIntro:
@@ -113,6 +116,7 @@ export const ITALIAN: Catalogue = {
 			incomplete: {
 				application: `La piattaforma non ha potuto aggiungere l’applicazione ${APP_NAME} al Suo tenant: Microsoft ha rifiutato o non ha risposto. Dia il consenso all’applicazione sulla pagina di Microsoft, come dice la guida, poi esegua i passaggi qui sotto.`,
 				grant: `La piattaforma ha aggiunto l’applicazione ${APP_NAME} al Suo tenant, ma non ha potuto concederle le sue autorizzazioni: Microsoft ha rifiutato o non ha risposto. Dia il consenso all’applicazione sulla pagina di Microsoft, come dice la guida, poi esegua i passaggi qui sotto.`,
+				invitation: `La piattaforma non ha invitato un account guest per ciascuna persona interessata: Microsoft ha rifiutato una chiamata o non ha risposto, oppure le persone che questa pagina nomina hanno un indirizzo e-mail in uno dei domini propri del Suo tenant, o che più account portano. Inviti Lei stesso gli account guest interessati, come indicano i passaggi qui sotto.`,
 				assignment: `La piattaforma non ha assegnato l’applicazione a tutti gli account interessati: Microsoft ha rifiutato una chiamata o non ha risposto, oppure le persone che questa pagina nomina non hanno alcun account al loro indirizzo, o ne hanno diversi. Assegni Lei stesso gli account interessati, come indicano i passaggi qui sotto.`,
 				requirement: `La piattaforma non ha richiesto l’assegnazione per l’applicazione, quindi ogni account del Suo tenant può ancora accedervi. La richieda Lei stesso, come indicano i passaggi qui sotto, una volta assegnati gli account interessati.`,
 				cleanup: `La piattaforma non ha potuto eliminare la propria applicazione di onboarding dal Suo tenant. Elimini Lei stesso l’applicazione aziendale chiamata ${APP_NAME} onboarding: nell’interfaccia di amministrazione di Microsoft Entra, in Applicazioni aziendali (Enterprise applications).`
@@ -124,6 +128,7 @@ export const ITALIAN: Catalogue = {
 				steps: {
 					application: `Aggiungere l’applicazione ${APP_NAME} al Suo tenant`,
 					grant: `Concedere all’applicazione ${APP_NAME} le sue sei autorizzazioni per tutti gli account del Suo tenant`,
+					invitation: `Invitare un account guest per ciascuna persona dell’elenco di elementi consentiti`,
 					assignment: `Assegnare l’applicazione agli account delle persone dell’elenco di elementi consentiti`,
 					requirement: `Richiedere l’assegnazione per accedere all’applicazione`,
 					cleanup: `Eliminare dal Suo tenant l’applicazione di onboarding`
@@ -134,15 +139,24 @@ export const ITALIAN: Catalogue = {
 					done: `Fatto`,
 					left: `Da fare`
 				},
-				assigned: (count) => `Account assegnati: ${count}.`,
+				invited: (count) => `Account guest invitati: ${count}.`,
+				assigned: (count, named) => `Account assegnati: ${count} su ${named}.`,
 				peopleTitle: `Persone a cui la piattaforma non ha potuto assegnare l’applicazione`,
 				peopleIntro: `La piattaforma non ha trovato alcun account, o ne ha trovati diversi, all’indirizzo e-mail di queste persone dell’elenco di elementi consentiti, e non ne ha assegnato nessuno. Corregga l’indirizzo nell’elenco o l’account, poi assegni Lei stesso l’account, come indicano i passaggi qui sotto.`,
 				peopleReasons: {
 					'no account': `nessun account a questo indirizzo`,
-					'several accounts': `diversi account a questo indirizzo`
+					'several accounts': `diversi account a questo indirizzo`,
+					'own domain': `nessun account a questo indirizzo, che appartiene a uno dei domini propri del Suo tenant: per esso non viene creato alcun account guest`,
+					'invalid address': `Microsoft non accetta questo indirizzo per un account guest (per esempio un segno più): per esso non viene creato alcun account guest`
 				},
-				nobody: `Nessuna persona dell’elenco di elementi consentiti dell’organizzazione è ancora collegata al Suo tenant, quindi la piattaforma non ha assegnato nessuno, e l’applicazione, che ora richiede l’assegnazione, non lascia entrare nessuno. Ogni persona aggiunta in seguito all’elenco ha bisogno che il suo account sia assegnato all’applicazione: lo faccia come indicano i passaggi qui sotto.`,
+				nobody: `Nessuna persona dell’elenco di elementi consentiti dell’organizzazione è ancora collegata al Suo tenant, quindi la piattaforma non ha assegnato nessuno, e l’applicazione, che ora richiede l’assegnazione, non lascia entrare nessuno. Ogni persona aggiunta in seguito all’elenco ha bisogno di un account assegnato all’applicazione, che un tenant partner deve prima invitare come guest: lo faccia come indicano i passaggi qui sotto.`,
+				refusals: {
+					'guest invite settings': `Microsoft ha rifiutato di invitare gli account guest: le impostazioni invito guest (Guest invite settings) del Suo tenant, o i ruoli dell’account con cui ha effettuato l’accesso, non lo consentono. Nell’interfaccia di amministrazione di Microsoft Entra, in Entra ID, Identità esterne (External Identities), Impostazioni di collaborazione esterna (External collaboration settings), «Impostazioni invito guest» stabilisce chi può invitare ospiti: deve consentirlo al Suo account, oppure il Suo account deve avere il ruolo Mittente dell’invito guest (Guest Inviter) o Amministratore utenti (User Administrator). Una modifica può richiedere da 15 a 60 minuti per essere applicata. Poi inviti Lei stesso gli account guest, come indicano i passaggi qui sotto.`,
+					'cross-tenant access settings': `Microsoft ha rifiutato di invitare un account guest a causa delle impostazioni di accesso tra tenant (Cross-tenant access settings) del Suo tenant: devono consentire la collaborazione B2B con l’organizzazione della persona invitata, e anche l’amministratore di quell’organizzazione deve consentirla. Nell’interfaccia di amministrazione di Microsoft Entra, in Entra ID, Identità esterne (External Identities), controlli le impostazioni di accesso tra tenant. Poi inviti Lei stesso gli account guest, come indicano i passaggi qui sotto.`,
+					other: `Microsoft ha rifiutato di invitare un account guest senza dire perché. Di solito la causa è un’impostazione del Suo tenant. Nell’interfaccia di amministrazione di Microsoft Entra, in Entra ID, Identità esterne (External Identities), controlli le impostazioni di collaborazione esterna (External collaboration settings: «Impostazioni invito guest» (Guest invite settings) stabilisce chi può invitare ospiti e «Restrizioni di collaborazione» (Collaboration restrictions) consente o nega gli inviti ai domini) e le impostazioni di accesso tra tenant (Cross-tenant access settings). Il Suo account può anche aver bisogno del ruolo Mittente dell’invito guest (Guest Inviter) o Amministratore utenti (User Administrator). Poi inviti Lei stesso gli account guest, come indicano i passaggi qui sotto.`
+				},
 				interrupted: `La piattaforma si è fermata mentre preparava il Suo tenant. I passaggi qui sopra mostrano che cosa ha fatto prima: faccia Lei stesso gli altri, come indicano i passaggi qui sotto, ed elimini l’applicazione di onboarding se è ancora nel Suo tenant.`,
+				bridgeRemoved: `L’organizzazione ha rimosso il proprio bridge mentre la piattaforma preparava il Suo tenant, quindi la piattaforma si è fermata. I passaggi qui sopra mostrano che cosa ha fatto prima: resta nel Suo tenant finché Lei non lo rimuove, come dice la guida.`,
 				elsewhereTitle: `Pagina non disponibile`,
 				elsewhereMessage: `Questa pagina è riservata al browser che ha avviato la preparazione, e solo per poco tempo. La apra in quel browser; se quel tempo è trascorso, lo chieda alla persona che Le ha inviato l’URL di connessione.`
 			}

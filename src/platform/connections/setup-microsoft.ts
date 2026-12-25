@@ -10,8 +10,14 @@ import {
 	type GraphRequest,
 	type MicrosoftDeps
 } from '../../product/graph/client.js';
-import { toAdapterFailure, toTokenFailure } from '../../product/graph/protocol.js';
-import type { AdapterResult } from '../../product/port.js';
+import {
+	toAdapterFailure,
+	toInvitationFailure,
+	toTokenFailure,
+	type InvitationSetting
+} from '../../product/graph/protocol.js';
+import type { AdapterFailure, AdapterResult } from '../../product/port.js';
+import type { ConnectionRole } from '../schema.js';
 import { accessTokenSchema, organizationSchema } from './microsoft.js';
 import { ASSIGNMENT_RETRY, NEW_OBJECT_RETRY, retryWhileNotSeen, type RetryPlan } from './retry.js';
 import type { TenantOrganization } from './tenants.js';
@@ -25,13 +31,14 @@ import type { TenantOrganization } from './tenants.js';
 // its resource (Create oAuth2PermissionGrant, updated 2025-07-23, read 2026-12-24).
 const GRAPH_APP_ID = '00000003-0000-0000-c000-000000000000';
 
-// The delegated permissions that every session asks for, and the one that a tenant's first session
-// adds, to grant the LINAGORA app its permissions (docs/decisions.md, 2026-12-24). A connection URL's
-// session is a tenant's first, so it asks for both. The onboarding app's registration declares these
-// and the two that a session asks for apart, `User.Invite.All` and `User.DeleteRestore.All`. No
-// `offline_access`: Microsoft then gives no refresh token, "Only provided if offline_access scope was
-// requested" (Microsoft identity platform and OAuth 2.0 authorization code flow, updated 2026-12-05,
-// read 2026-12-24).
+// The delegated permissions that every session asks for, the one that a tenant's first session adds,
+// to grant the LINAGORA app its permissions (docs/decisions.md, 2026-12-24), and the one that a partner
+// tenant's session adds, to invite its guest accounts. A connection URL's session is a tenant's first,
+// so it asks for the first two, and the third where the tenant is a partner tenant: a home tenant's
+// session invites nobody, and is not asked for the right to. The onboarding app's registration declares
+// these and `User.DeleteRestore.All`, which a session asks for apart. No `offline_access`: Microsoft
+// then gives no refresh token, "Only provided if offline_access scope was requested" (Microsoft
+// identity platform and OAuth 2.0 authorization code flow, updated 2026-12-05, read 2026-12-24).
 export const SESSION_SCOPES = [
 	'User.Read',
 	'User.ReadBasic.All',
@@ -40,7 +47,18 @@ export const SESSION_SCOPES = [
 	'AppRoleAssignment.ReadWrite.All'
 ] as const;
 export const GRANT_SCOPE = 'DelegatedPermissionGrant.ReadWrite.All' as const;
-export type OnboardingScope = (typeof SESSION_SCOPES)[number] | typeof GRANT_SCOPE;
+// "User.Invite.All" is the least privileged delegated permission for Create invitation (updated
+// 2025-07-30, read 2026-12-25).
+export const INVITE_SCOPE = 'User.Invite.All' as const;
+export type OnboardingScope =
+	(typeof SESSION_SCOPES)[number] | typeof GRANT_SCOPE | typeof INVITE_SCOPE;
+
+// The permissions that a session asks for in a tenant of this role, in the order the page lists them.
+export function listSessionScopes(role: ConnectionRole): readonly OnboardingScope[] {
+	return role === 'partner'
+		? [...SESSION_SCOPES, GRANT_SCOPE, INVITE_SCOPE]
+		: [...SESSION_SCOPES, GRANT_SCOPE];
+}
 
 // An app in the tenant, its enterprise application: Graph's service principal, by its object id and
 // the app's client id.
@@ -55,6 +73,36 @@ export interface EnterpriseApplication {
 export interface Account {
 	readonly id: string;
 }
+
+// A guest account to invite: at this address, under this name where the directory gave one, in the
+// tenant that the session reads.
+export interface GuestInvitation {
+	readonly address: string;
+	readonly displayName: string | null;
+	readonly tenantId: string;
+}
+
+// The account that an invitation answered with, and whether the invitation made it: its `status` is
+// "PendingAcceptance" for a guest account that it created, which the person has not redeemed yet, and
+// another of "Completed", "InProgress" and "Error" (invitation resource type, updated 2025-12-03, read
+// 2026-12-25) otherwise. No page says what Graph answers for an address that a guest account of the
+// tenant already carries, where the lookups by `mail` and user principal name did not find it
+// (`otherMails`, `proxyAddresses`, a `mail` changed since), so that only a "PendingAcceptance" counts as
+// an account that the session made: this narrows the case, and a run settles it.
+export interface InvitedGuest {
+	readonly account: Account;
+	readonly isNew: boolean;
+}
+
+// The guest account that Microsoft answered, or why it refused: its failure, and the setting of the
+// tenant that the refusal points to where it can be told.
+export type InvitationResult =
+	| { readonly ok: true; readonly value: InvitedGuest }
+	| {
+			readonly ok: false;
+			readonly failure: AdapterFailure;
+			readonly setting: InvitationSetting | null;
+	  };
 
 // A tenant admin's session, once they signed in to the onboarding app. Each call acts as them, with
 // the rights their roles give them in their tenant, and fails as Microsoft refuses it.
@@ -78,7 +126,12 @@ export interface TenantSetupSession {
 	listAssignedPrincipals(
 		application: EnterpriseApplication
 	): Promise<AdapterResult<ReadonlySet<string>>>;
-	// Assigns the account to the application, with the default access.
+	// Invites a guest account, without Microsoft's invitation message, and gives the account it made:
+	// the person accepts the invitation at their first sign-in to the LINAGORA app, whose sign-in URL
+	// stands in for the invitation's redemption URL (docs/research/2026-12-23-tenant-setup-run.md, Q1).
+	inviteGuest(invitation: GuestInvitation): Promise<InvitationResult>;
+	// Assigns the account to the application, with the default access. Graph may not see an account
+	// that the session has just invited for a few seconds, and the call waits for it.
 	assignAccount(application: EnterpriseApplication, account: Account): Promise<AdapterResult<null>>;
 	// Has Microsoft let only the accounts assigned to the application sign in to it.
 	requireAssignment(application: EnterpriseApplication): Promise<AdapterResult<null>>;
@@ -89,11 +142,14 @@ export interface TenantSetupSession {
 export interface TenantSetupSignIn {
 	readonly state: string;
 	readonly codeChallenge: string;
+	// The tenant's role asks for the permissions that its session needs and no other.
+	readonly role: ConnectionRole;
 }
 
 export interface TenantSetupCodeRedemption {
 	readonly code: string;
 	readonly codeVerifier: string;
+	readonly role: ConnectionRole;
 }
 
 export interface TenantSetupMicrosoft {
@@ -138,11 +194,19 @@ const applicationSchema = z
 const applicationsSchema = z.object({ value: z.array(applicationSchema) });
 const accountSchema = z.object({ id: z.string().min(1) });
 const assignmentSchema = z.object({ principalId: z.string().min(1) });
+const invitationSchema = z.object({ status: z.string().optional(), invitedUser: accountSchema });
 
 // The access that an assignment gives where the app defines no role of its own: "the default access
 // role" (Grant an appRoleAssignment for a service principal, updated 2025-07-23, read 2026-12-24),
 // as the runs of 2026-12-22 to 24 assigned accounts with it.
 const DEFAULT_ACCESS_ROLE = '00000000-0000-0000-0000-000000000000';
+// Where Microsoft sends a guest after it redeemed an invitation: Graph asks for an address, and the
+// invitation's redemption URL is never given out, since the bridge's own sign-in accepts the invitation.
+// The runs of 2026-12-22 to 24 sent it to the tenant's page of My Apps.
+function makeInviteRedirectUrl(tenantId: string): string {
+	return `https://myapps.microsoft.com/?tenantid=${encodeURIComponent(tenantId)}`;
+}
+
 const grantSchema = z.object({
 	id: z.string().min(1),
 	consentType: z.string(),
@@ -157,28 +221,27 @@ export function makeTenantSetupMicrosoft(setup: TenantSetupDeps): TenantSetupMic
 		authorityUrl: setup.authorityUrl,
 		graphUrl: setup.graphUrl
 	};
-	const scopes = [...SESSION_SCOPES, GRANT_SCOPE];
 	return {
-		makeSignInUrl: ({ state, codeChallenge }) => {
+		makeSignInUrl: ({ state, codeChallenge, role }) => {
 			const url = makeUrlUnder(setup.authorityUrl, `${ANY_ORGANIZATION}/oauth2/v2.0/authorize`);
 			url.search = new URLSearchParams({
 				client_id: setup.client.clientId,
 				response_type: 'code',
 				redirect_uri: setup.redirectUri,
 				response_mode: 'query',
-				scope: scopes.join(' '),
+				scope: listSessionScopes(role).join(' '),
 				state,
 				code_challenge: codeChallenge,
 				code_challenge_method: 'S256'
 			}).toString();
 			return url.toString();
 		},
-		openSession: async ({ code, codeVerifier }) => {
+		openSession: async ({ code, codeVerifier, role }) => {
 			const tokens = await fetchTokenAnswer(
 				deps,
 				'tenantSetup',
 				ANY_ORGANIZATION,
-				scopes,
+				listSessionScopes(role),
 				{
 					grant_type: 'authorization_code',
 					code,
@@ -212,8 +275,10 @@ function makeSession(
 ): TenantSetupSession {
 	// Held in this closure alone, and dropped by `end`.
 	let token: string | null = accessToken;
-	// The enterprise applications that this session made, which Graph may not see yet.
+	// The enterprise applications that this session made, and the guest accounts that it invited, which
+	// Graph may not see yet.
 	const made = new Set<string>();
+	const invited = new Set<string>();
 	// A call with a plan waits for Graph to see the object it is about.
 	const call = async <S extends z.ZodType>(
 		request: GraphRequest,
@@ -357,6 +422,33 @@ function makeSession(
 				? { ok: true, value: new Set(assigned.value.map(({ principalId }) => principalId)) }
 				: assigned;
 		},
+		inviteGuest: async ({ address, displayName, tenantId }) => {
+			if (token === null) return { ok: false, failure: 'SIGN_IN_REQUIRED', setting: null };
+			const answer = await fetchGraph(
+				deps,
+				'tenantSetup',
+				token,
+				{
+					method: 'POST',
+					path: '/invitations',
+					body: {
+						invitedUserEmailAddress: address,
+						...(displayName === null ? {} : { invitedUserDisplayName: displayName }),
+						inviteRedirectUrl: makeInviteRedirectUrl(tenantId),
+						sendInvitationMessage: false
+					}
+				},
+				invitationSchema
+			);
+			if (!answer.ok) {
+				const { failure, setting } = toInvitationFailure(answer.failure);
+				return { ok: false, failure, setting };
+			}
+			const { invitedUser, status } = answer.value;
+			const isNew = status === 'PendingAcceptance';
+			if (isNew) invited.add(invitedUser.id);
+			return { ok: true, value: { account: { id: invitedUser.id }, isNew } };
+		},
 		assignAccount: async (application, account) => {
 			const assigned = await call(
 				{
@@ -369,7 +461,7 @@ function makeSession(
 					}
 				},
 				z.unknown(),
-				made.has(application.id) ? retries.assignment : null
+				made.has(application.id) || invited.has(account.id) ? retries.assignment : null
 			);
 			return assigned.ok ? { ok: true, value: null } : assigned;
 		},

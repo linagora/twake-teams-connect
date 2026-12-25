@@ -1,10 +1,28 @@
 import { randomBytes } from 'node:crypto';
-import { and, asc, eq, inArray, isNotNull, isNull, ne, notInArray, or } from 'drizzle-orm';
+import {
+	and,
+	asc,
+	eq,
+	inArray,
+	isNotNull,
+	isNull,
+	ne,
+	notInArray,
+	or,
+	sql,
+	type SQL
+} from 'drizzle-orm';
 
 import type { Language } from '../../i18n/languages.js';
 import type { Sealed } from '../../infra/crypto.js';
 import type { DatabaseHandle } from '../../infra/db.js';
-import { bridges, WAITING_FOR_HOME_TENANT, type BridgeState } from '../schema.js';
+import {
+	bridges,
+	tenantAccounts,
+	tenantSetups,
+	WAITING_FOR_HOME_TENANT,
+	type BridgeState
+} from '../schema.js';
 import { makeAuthorColumns, readAuthor, type TraceAuthor } from '../trace/store.js';
 
 export type BridgeRow = typeof bridges.$inferSelect;
@@ -143,6 +161,31 @@ export async function findOrganizationBridge(
 export async function findBridge(database: DatabaseHandle, id: string): Promise<BridgeRow | null> {
 	const [found] = await database.db.select().from(bridges).where(eq(bridges.id, id));
 	return found ?? null;
+}
+
+// The state of a bridge, a light read for what asks it often, or null for a bridge that is not there.
+export async function findBridgeState(
+	database: DatabaseHandle,
+	id: string
+): Promise<BridgeState | null> {
+	const [found] = await database.db
+		.select({ state: bridges.state })
+		.from(bridges)
+		.where(eq(bridges.id, id));
+	return found?.state ?? null;
+}
+
+// Whether a bridge is being deleted, or is: what is kept about its people goes with its allowlist.
+export function isBridgeGoing(state: BridgeState | null): boolean {
+	return state === null || state === 'deleting' || state === 'deleted';
+}
+
+// The condition that a statement puts on the bridge's state, for a write about its tenants' people, so
+// that one that comes after the deletion starts keeps nothing: the statement decides, where a read
+// before it would not, and the share lock on the bridge's row makes the deletion's update, which takes
+// the row, wait for a statement that already holds it, whose rows the deletion then erases.
+export function makeLiveBridgeCondition(bridgeId: string): SQL {
+	return sql`exists (select 1 from ${bridges} where ${bridges.id} = ${bridgeId} and ${bridges.state} not in ('deleting', 'deleted') for share)`;
 }
 
 export async function listBridges(database: DatabaseHandle): Promise<BridgeRow[]> {
@@ -284,28 +327,36 @@ export async function saveBridgeDeletionFailed(
 }
 
 // Marks the bridge `deleted`, at the deletion's time, and erases its secrets, tenants and
-// allowlist: its row stays, for the statements.
+// allowlist: its row stays, for the statements. The people that its tenants' setups kept go with its
+// allowlist: the account of each, and those that a setup's page named.
 export async function saveBridgeDeleted(
 	database: DatabaseHandle,
 	id: string,
 	deletedAt: Date
 ): Promise<BridgeRow | null> {
-	const [saved] = await database.db
-		.update(bridges)
-		.set({
-			state: 'deleted',
-			secrets: '',
-			secretsKeyId: '',
-			tenants: {},
-			allowlist: [],
-			...NO_FAILURE,
-			...NO_ASKED_BY,
-			updatedAt: deletedAt,
-			deletedAt
-		})
-		.where(eq(bridges.id, id))
-		.returning();
-	return saved ?? null;
+	return database.db.transaction(async (tx) => {
+		const [saved] = await tx
+			.update(bridges)
+			.set({
+				state: 'deleted',
+				secrets: '',
+				secretsKeyId: '',
+				tenants: {},
+				allowlist: [],
+				...NO_FAILURE,
+				...NO_ASKED_BY,
+				updatedAt: deletedAt,
+				deletedAt
+			})
+			.where(eq(bridges.id, id))
+			.returning();
+		await tx.delete(tenantAccounts).where(eq(tenantAccounts.bridgeId, id));
+		await tx
+			.update(tenantSetups)
+			.set({ progress: sql`jsonb_set(${tenantSetups.progress}, '{people}', '[]'::jsonb)` })
+			.where(and(eq(tenantSetups.bridgeId, id), isNotNull(tenantSetups.progress)));
+		return saved ?? null;
+	});
 }
 
 // A bridge's tenants and allowlist, in the bridge's formats.

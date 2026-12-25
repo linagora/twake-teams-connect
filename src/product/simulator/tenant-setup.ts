@@ -3,7 +3,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 
 import { readQuery } from './html.js';
-import type { SimulatedEnterpriseApplication } from './directory.js';
+import type { InvitationBlock, SimulatedEnterpriseApplication } from './directory.js';
 import type { SetupCall, SimulatedMicrosoft, SimulatedUser } from './microsoft.js';
 
 // What a tenant setup asks of Graph in its tenant admin's session: the tenant's enterprise
@@ -11,7 +11,8 @@ import type { SetupCall, SimulatedMicrosoft, SimulatedUser } from './microsoft.j
 // permission it asks for. The pages are cited with their dates and the day they were read: Create
 // servicePrincipal (updated 2026-03-14), Delete servicePrincipal (2026-03-14), List a service
 // principal's oauth2PermissionGrants (2025-07-23), Create oAuth2PermissionGrant and Update
-// oAuth2PermissionGrant (2025-07-23), all read on 2026-12-24. The lookup of an enterprise application
+// oAuth2PermissionGrant (2025-07-23), all read on 2026-12-24, and Create invitation (2025-07-30), read
+// on 2026-12-25. The lookup of an enterprise application
 // by its client id is the call that the run of 2026-12-22 to 24 made (test/runs/tenant-setup/accounts.ts).
 
 // Graph's wording of a refusal of a token that lacks the permission.
@@ -38,6 +39,9 @@ const WRITE_GRANTS = ['DelegatedPermissionGrant.ReadWrite.All'];
 // both read 2026-12-24).
 const READ_ACCOUNTS = ['User.ReadBasic.All', 'User.Read.All', 'Directory.Read.All'];
 const WRITE_ASSIGNMENTS = ['AppRoleAssignment.ReadWrite.All'];
+// An invitation is made with "User.Invite.All" at the least, or with the permissions above it (Create
+// invitation, updated 2025-07-30, read 2026-12-25).
+const INVITE = ['User.Invite.All', 'User.ReadWrite.All', 'Directory.ReadWrite.All'];
 
 // Graph gives a collection in pages, each linking the next with `@odata.nextLink`. The simulator's
 // page of grants is short, so that a test meets more than one.
@@ -62,6 +66,19 @@ const newAssignment = z.object({
 	appRoleId: z.guid()
 });
 const requirementChange = z.object({ appRoleAssignmentRequired: z.boolean() });
+const newInvitation = z.object({
+	invitedUserEmailAddress: z.email(),
+	inviteRedirectUrl: z.url(),
+	invitedUserDisplayName: z.string().min(1).optional(),
+	sendInvitationMessage: z.boolean().optional()
+});
+const invitationBlock = z.object({
+	blockedBy: z
+		.enum(['guest invite settings', 'cross-tenant access settings', 'unrecognized'])
+		.nullable()
+});
+const guestDelay = z.object({ milliseconds: z.number().int().min(0).max(600_000) });
+const newAlias = z.object({ userId: z.guid(), address: z.email() });
 const handAssignment = z.object({
 	appId: z.guid().transform((id) => id.toLowerCase()),
 	userId: z.guid()
@@ -107,6 +124,26 @@ function sendGraphError(
 				innerError: { 'request-id': requestId, date: new Date().toISOString() }
 			}
 		});
+}
+
+// How a tenant's settings refuse an invitation. Microsoft's pages quote the message of a refusal by the
+// cross-tenant access settings, and say that the guest invite settings refuse an account that may not
+// invite with Graph's usual words for a missing permission; the statuses are inferences, which a run in
+// a tenant that restricts them settles (docs/decisions.md, 2026-12-25).
+function sendInvitationRefusal(reply: FastifyReply, block: InvitationBlock): FastifyReply {
+	switch (block) {
+		case 'guest invite settings':
+			return sendGraphError(reply, 403, FORBIDDEN.code, FORBIDDEN.message);
+		case 'cross-tenant access settings':
+			return sendGraphError(
+				reply,
+				403,
+				FORBIDDEN.code,
+				"This invitation is blocked by cross-tenant access settings. Admins in both your organization and the invited user's organization must configure cross-tenant access settings to allow the invitation."
+			);
+		case 'unrecognized':
+			return sendGraphError(reply, 400, 'Request_BadRequest', 'The invitation was refused.');
+	}
 }
 
 // A call that a test had Microsoft refuse, once: a 403, a 400 or a 404 as Graph answers a call about
@@ -327,7 +364,11 @@ export function registerTenantSetupRoutes(
 			if (!parsed.success || parsed.data.resourceId !== request.params.id) {
 				return sendGraphError(reply, 400, 'Request_BadRequest', 'Invalid assignment.');
 			}
-			if (microsoft.findUser(tenantId, parsed.data.principalId) === null) {
+			// An account that was just invited is unseen for a moment, as one that does not exist.
+			if (
+				microsoft.findUser(tenantId, parsed.data.principalId) === null ||
+				!microsoft.isSeenByAssignments(parsed.data.principalId)
+			) {
 				return sendGraphError(reply, 400, 'Request_BadRequest', 'Unable to find the principal.');
 			}
 			const added = directory.addAssignment(tenantId, request.params.id, parsed.data.principalId);
@@ -353,6 +394,62 @@ export function registerTenantSetupRoutes(
 				.send({ ...added, principalType: 'User', appRoleId: DEFAULT_ACCESS_ROLE });
 		}
 	);
+
+	// An invitation makes a guest account that is pending until its person signs in, at 201 Created
+	// (Create invitation, updated 2025-07-30, read 2026-12-25), and sends the person Microsoft's email
+	// only when `sendInvitationMessage` is true, which it is not by default.
+	app.post('/v1.0/invitations', async (request, reply) => {
+		const authorized = await authorize(request, reply, INVITE, 'invite');
+		if (isReply(authorized)) return authorized;
+		const { tenantId } = authorized.user;
+		const parsed = newInvitation.safeParse(request.body);
+		if (!parsed.success) {
+			return sendGraphError(reply, 400, 'Request_BadRequest', 'Invalid invitation.');
+		}
+		const block = directory.findInvitationBlock(tenantId);
+		if (block !== null) return sendInvitationRefusal(reply, block);
+		const { invitedUserEmailAddress: address, inviteRedirectUrl: redirectUrl } = parsed.data;
+		const displayName = parsed.data.invitedUserDisplayName ?? null;
+		// An address that an account of the tenant carries besides its `mail`: the simulator plays that no
+		// account is made, and that the invitation is `Completed` with the account that carries it. No page
+		// says what Graph answers.
+		const carrier = microsoft.findUserByAlias(tenantId, address);
+		const guest = carrier ?? microsoft.inviteGuest(tenantId, { address, displayName });
+		if (guest === null) {
+			return sendGraphError(reply, 404, 'Request_ResourceNotFound', 'The resource does not exist.');
+		}
+		const sendInvitationMessage = parsed.data.sendInvitationMessage ?? false;
+		const id = randomUUID();
+		const status = carrier === null ? 'PendingAcceptance' : 'Completed';
+		directory.addInvitation(tenantId, {
+			id,
+			invitedUserId: guest.id,
+			address,
+			displayName,
+			sendInvitationMessage,
+			redirectUrl,
+			status
+		});
+		const domain = microsoft.findTenant(tenantId)?.verifiedDomains?.[0] ?? 'onmicrosoft.com';
+		return reply
+			.code(201)
+			.header('request-id', randomUUID())
+			.send({
+				id,
+				inviteRedeemUrl: `https://login.microsoftonline.com/redeem?rd=${encodeURIComponent(id)}`,
+				invitedUserDisplayName: displayName,
+				invitedUserType: 'Guest',
+				invitedUserEmailAddress: address,
+				sendInvitationMessage,
+				resetRedemption: false,
+				inviteRedirectUrl: redirectUrl,
+				status,
+				invitedUser: {
+					id: guest.id,
+					userPrincipalName: `${address.replace('@', '_')}#EXT#@${domain}`
+				}
+			});
+	});
 
 	app.post('/v1.0/oauth2PermissionGrants', async (request, reply) => {
 		const authorized = await authorize(request, reply, WRITE_GRANTS, 'grant');
@@ -429,6 +526,45 @@ export function registerTenantSetupRoutes(
 			};
 		}
 	);
+
+	// The invitations that the sessions made in a tenant, for a test to check what they asked of Microsoft.
+	app.get<{ Params: { tenantId: string } }>(
+		'/_control/tenants/:tenantId/invitations',
+		async (request) => ({ invitations: directory.listInvitations(request.params.tenantId) })
+	);
+
+	// An account of the tenant that carries one more address, which the lookups by `mail` and user
+	// principal name do not find.
+	app.post<{ Params: { tenantId: string } }>(
+		'/_control/tenants/:tenantId/aliases',
+		async (request, reply) => {
+			const parsed = newAlias.safeParse(request.body);
+			if (!parsed.success)
+				return reply.code(400).send({ error: 'Expected an account and an address' });
+			const isAdded = microsoft.addAlias(parsed.data.userId, parsed.data.address);
+			return reply.code(isAdded ? 204 : 404).send();
+		}
+	);
+
+	// A tenant whose settings refuse every invitation, or no longer do.
+	app.post<{ Params: { tenantId: string } }>(
+		'/_control/tenants/:tenantId/invitation-block',
+		async (request, reply) => {
+			const parsed = invitationBlock.safeParse(request.body);
+			if (!parsed.success) return reply.code(400).send({ error: 'Expected a setting or null' });
+			directory.setInvitationBlock(request.params.tenantId, parsed.data.blockedBy);
+			return reply.code(204).send();
+		}
+	);
+
+	// How long a guest account that was just invited stays unseen by the assignments.
+	app.post('/_control/guest-visible-after', async (request, reply) => {
+		const parsed = guestDelay.safeParse(request.body);
+		if (!parsed.success)
+			return reply.code(400).send({ error: 'Expected a number of milliseconds' });
+		microsoft.setGuestVisibleAfter(parsed.data.milliseconds);
+		return reply.code(204).send();
+	});
 
 	// A tenant admin who assigned an account to an app, or required assignment on it, by hand.
 	app.post<{ Params: { tenantId: string } }>(
