@@ -97,6 +97,11 @@ export const ITALIAN: Catalogue = {
 					label: 'Foto del profilo',
 					name: 'foto',
 					text: 'Permette al bridge di mostrare la foto del profilo di ogni persona di Teams come avatar in Twake Chat. Senza, l’avatar è una lettera. Una foto può impiegare un giorno ad apparire. L’autorizzazione stessa dà accesso al profilo di base di tutti gli account del Suo tenant (nome, indirizzo e-mail e foto); il bridge legge solo le foto.'
+				},
+				edits: {
+					label: 'Modifiche ed eliminazioni fatte in Twake Chat',
+					name: 'modifiche ed eliminazioni',
+					text: 'Permette al bridge di modificare o eliminare in Teams un messaggio che il suo autore modifica o elimina in Twake Chat. Senza, il messaggio resta com’è in Teams, e il bot lo dice al suo autore. L’autorizzazione copre la lettura e la scrittura in tutte le chat che l’account collegato può aprire; il bridge modifica ed elimina solo i messaggi della persona che fa la modifica.'
 				}
 			}
 		},

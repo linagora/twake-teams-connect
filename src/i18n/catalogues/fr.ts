@@ -95,6 +95,11 @@ export const FRENCH: Catalogue = {
 					label: 'Photos de profil',
 					name: 'photos',
 					text: 'Permet à la passerelle d’afficher la photo de profil de chaque personne de Teams comme avatar dans Twake Chat. Sans elle, l’avatar est une lettre. Une photo peut mettre un jour à apparaître. La permission donne accès au profil de base de tous les comptes de votre tenant (nom, adresse e-mail et photo) ; la passerelle ne lit que les photos.'
+				},
+				edits: {
+					label: 'Modifications et suppressions faites dans Twake Chat',
+					name: 'modifications et suppressions',
+					text: 'Permet à la passerelle de modifier ou de supprimer dans Teams un message que son auteur modifie ou supprime dans Twake Chat. Sans elle, le message reste tel quel dans Teams, et le bot le dit à son auteur. La permission couvre la lecture et l’écriture dans toutes les discussions que le compte lié peut ouvrir ; la passerelle ne modifie et ne supprime que les messages de la personne qui fait le changement.'
 				}
 			}
 		},

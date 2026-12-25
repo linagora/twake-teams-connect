@@ -39,14 +39,25 @@ export interface FakeMicrosoft {
 	// A person's link, as the bridge makes it: an account signs in to the bridge's app, whose app registration
 	// is this fake's, and the bridge keeps the refresh token that the sign-in gives.
 	linkAsBridge(tenantId: string, address: string): Promise<BridgeLink>;
-	// The bridge's refresh of a link's access for the permissions it asks for apart, the files' or the
-	// photos': it gives an access where the tenant consented to them, which a session's grant does, and
-	// `consent_required` where not, the link's refresh token left to serve.
+	// The bridge's refresh of a link's access for the permissions it asks for apart, the files', the
+	// photos' or the edits': it gives an access where the tenant consented to them, which a session's grant
+	// does, and `consent_required` where not, the link's refresh token left to serve.
 	refreshAsBridge(link: BridgeLink, scopes: readonly string[]): Promise<BridgeRefresh>;
 	// The status that Graph answers to a read of a profile photo with this access, and whether the access
 	// reads files: what a refresh for the photos', or the files', permission gave.
 	readPhotoAsBridge(accessToken: string, userId: string): Promise<number>;
 	canReadFilesAsBridge(accessToken: string): boolean;
+	// What a refresh for the edits' permission gave: whether the access edits and deletes, and the status
+	// that Graph answers to the edit of a message the account wrote, with the text as a paragraph, and to
+	// its deletion: 204 with that access, 403 with the access of the sign-in's permissions.
+	canEditAsBridge(accessToken: string): boolean;
+	editAsBridge(
+		accessToken: string,
+		chatId: string,
+		messageId: string,
+		text: string
+	): Promise<number>;
+	deleteAsBridge(accessToken: string, chatId: string, messageId: string): Promise<number>;
 	// Runs once, before Graph answers the next read of the organization, which holds that answer
 	// until the action is done: what another request does while the platform waits for Microsoft.
 	beforeNextOrganization(action: () => Promise<void>): void;
@@ -193,6 +204,15 @@ export async function startFakeMicrosoft(
 		readPhotoAsBridge: async (accessToken, userId) =>
 			(await chats.readPhoto(accessToken, userId)).status,
 		canReadFilesAsBridge: (accessToken) => microsoft.hasFileAccess(accessToken),
+		canEditAsBridge: (accessToken) => microsoft.hasEditAccess(accessToken),
+		editAsBridge: async (accessToken, chatId, messageId, text) =>
+			(
+				await chats.editMessageAs(accessToken, chatId, messageId, {
+					body: { contentType: 'html', content: `<p>${text}</p>` }
+				})
+			).status,
+		deleteAsBridge: async (accessToken, chatId, messageId) =>
+			(await chats.softDeleteAs(accessToken, chatId, messageId)).status,
 		beforeNextOrganization: (action) => {
 			beforeOrganization = action;
 		},

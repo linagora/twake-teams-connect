@@ -344,7 +344,7 @@ describe("the update page's section of the optional permissions", () => {
 					guests: [],
 					guestsDigest: null,
 					departures: [],
-					consentsOffered: ['files', 'photos']
+					consentsOffered: OPTIONAL_CONSENTS
 				})
 			);
 
@@ -430,7 +430,7 @@ describe("the update page's section of the optional permissions", () => {
 					guests: [],
 					guestsDigest: null,
 					departures: [],
-					consentsOffered: ['files', 'photos']
+					consentsOffered: OPTIONAL_CONSENTS
 				})
 			);
 			const partner = renderUpdatePage(
@@ -439,7 +439,7 @@ describe("the update page's section of the optional permissions", () => {
 					guests: [],
 					guestsDigest: null,
 					departures: [],
-					consentsOffered: ['files', 'photos']
+					consentsOffered: OPTIONAL_CONSENTS
 				})
 			);
 
@@ -465,7 +465,7 @@ describe("the update page's section of the optional permissions", () => {
 					guests: [],
 					guestsDigest: null,
 					departures: [],
-					consentsOffered: ['photos'],
+					consentsOffered: ['photos', 'edits'],
 					consentsGiven: ['files']
 				})
 			);
@@ -474,6 +474,7 @@ describe("the update page's section of the optional permissions", () => {
 				makePageText(language, optional.given(optional.consents.files.name))
 			);
 			expect(page.html, language).toContain('name="photos"');
+			expect(page.html, language).toContain('name="edits"');
 			expect(page.html, language).not.toContain('name="files"');
 		}
 	});
@@ -487,7 +488,7 @@ describe("the update page's section of the optional permissions", () => {
 					guests: [],
 					guestsDigest: null,
 					departures: [],
-					consentsGiven: ['files', 'photos']
+					consentsGiven: OPTIONAL_CONSENTS
 				})
 			);
 
@@ -496,7 +497,7 @@ describe("the update page's section of the optional permissions", () => {
 			expect(page.html, language).toContain(
 				makePageText(
 					language,
-					optional.given(`${optional.consents.files.name}, ${optional.consents.photos.name}`)
+					optional.given(OPTIONAL_CONSENTS.map((word) => optional.consents[word].name).join(', '))
 				)
 			);
 			expect(page.html, language).not.toContain(makePageText(language, optional.intro));
@@ -544,7 +545,7 @@ describe("the connection URL's page and the optional permissions", () => {
 		continuePath: '/connect/token/consent'
 	} as const;
 
-	it('offers both boxes in the form of a platform that sets the tenant up, in a home tenant and in a partner tenant, beside the way by hand', () => {
+	it('offers every box in the form of a platform that sets the tenant up, in a home tenant and in a partner tenant, beside the way by hand', () => {
 		for (const language of LANGUAGES) {
 			for (const role of ['home', 'partner'] as const) {
 				const { optional } = CATALOGUES[language].connection;
@@ -589,10 +590,10 @@ describe('the page that follows a session, and the permissions that the app hold
 		for (const language of LANGUAGES) {
 			const { optional } = CATALOGUES[language].connection;
 			const { progress } = CATALOGUES[language].connection.setup;
-			const list = `${optional.consents.files.name}, ${optional.consents.photos.name}`;
+			const list = OPTIONAL_CONSENTS.map((word) => optional.consents[word].name).join(', ');
 			const held = renderSetupPage(
 				language,
-				makeSetupView({ optionalConsents: ['files', 'photos'] })
+				makeSetupView({ optionalConsents: OPTIONAL_CONSENTS })
 			).html;
 			const running = renderSetupPage(
 				language,

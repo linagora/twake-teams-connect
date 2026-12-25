@@ -37,6 +37,11 @@ Consent to Files.Read.All too, so that the files attached in the tenant's chats 
 Consent to User.ReadBasic.All too, so that Twake Chat shows the profile photos of the tenant's
 Teams users.
 
+.PARAMETER Edits
+Consent to Chat.ReadWrite too, so that the edits and deletions that people make in Twake Chat reach
+the tenant's Teams chats. Without it, the message stays as it is in Teams, and the bridge tells its
+author.
+
 .EXAMPLE
 ./setup-partner-tenant.ps1 -AppId <app id> -InternalUsers internal-users.csv -WhatIf
 #>
@@ -47,17 +52,20 @@ param(
 	[guid] $TenantId,
 	[switch] $UseDeviceCode,
 	[switch] $Files,
-	[switch] $Photos
+	[switch] $Photos,
+	[switch] $Edits
 )
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
 # The bridge's delegated permissions, which its sign-in asks for (SIGN_IN_SCOPES, src/product/port.ts),
-# and the two it asks for apart, when the tenant admin consented to them (FILE_SCOPES, PHOTO_SCOPES).
+# and the three it asks for apart, when the tenant admin consented to them (FILE_SCOPES, PHOTO_SCOPES,
+# EDIT_SCOPES), which no option adds unless it is given.
 $BridgeScopes = @('User.Read', 'offline_access', 'Chat.Read', 'ChatMessage.Send', 'Chat.Create', 'ChatMember.ReadWrite')
 if ($Files) { $BridgeScopes += 'Files.Read.All' }
 if ($Photos) { $BridgeScopes += 'User.ReadBasic.All' }
+if ($Edits) { $BridgeScopes += 'Chat.ReadWrite' }
 # A dry run signs in with the read permissions alone, so that it can change nothing, whatever happens.
 $ReadScopes = @('Directory.Read.All')
 $WriteScopes = @(
