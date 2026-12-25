@@ -116,6 +116,10 @@ export const NOTIFICATION_OUTCOMES = [
 	'not_found',
 	'link_ended',
 	'failed',
+	// Teams refused the read of a group chat's message with the link's access, as it did to an account
+	// removed from the chat, which a member who leaves it is taken to meet too, and the chat's portal
+	// room is reviewed (#17).
+	'refused',
 	// A new link's read opened the portal room of a chat active in the last thirty days (#38).
 	'opened',
 	// The chat's portal room is one the bridge found encrypted, which it relays no more (#12).
@@ -304,6 +308,15 @@ export async function bridgeNotifiedMessage(
 	if (!read.ok) {
 		const call = makeFailedCall('readMessage', read);
 		countRateLimited(deps.metrics, call);
+		// Graph notified the subscription of an account removed from a group chat of the removal, and
+		// refused the account the read of that message with a 403 (docs/microsoft-events.md, Read a
+		// message): the notification ends there, and the chat's portal room is reviewed, since the link
+		// may have been the only one to read the chat. Any other refusal, as an answer the adapter does
+		// not classify, which a change of Graph's format would make, stays a failure, and so does a
+		// 1:1's chat, which nobody leaves.
+		if (read.isForbidden === true && portalRoom?.chatType === 'group') {
+			return makeHandled('refused', { ...ids, reason: 'read REFUSED' });
+		}
 		return handleTeamsFailure(call, 'read', ids);
 	}
 	const message = read.value;

@@ -36,13 +36,18 @@ export type LinkInChat =
 // A broken link is passed over too, but no retry mends it: when no link reached the chat, the user
 // learns that a relink may.
 // A failure whose outcome Teams left open, or that the bridge's own credentials caused, is passed
-// over as well, but it proves nothing of the chat, which the search says.
+// over as well, but it proves nothing of the chat, which the search says. A review that a refused
+// read asked for takes a refusal of the listing for no more: the refusal it follows proves nothing
+// of the chat either. A listing without the account says that it is not in the chat, as Graph
+// served one to the account removed from it, and so does a chat Teams does not find, as it answered
+// an account that never was in it (docs/microsoft-events.md).
 export async function findLinkInChat(
 	deps: LinkAccessDeps,
 	matrixUserId: string,
 	teamsChatId: string,
 	accesses: AccessCache,
-	ids: LogIds
+	ids: LogIds,
+	{ isRefusalEvidence = true }: { readonly isRefusalEvidence?: boolean } = {}
 ): Promise<LinkInChat> {
 	const userLinks = await deps.database.db
 		.select({ id: links.id })
@@ -73,7 +78,8 @@ export async function findLinkInChat(
 				postponed ??= { cause: { reason: `members ${call.failure}`, call }, ids: linkIds };
 			}
 			hasBrokenLink ||= call.failure === 'SIGN_IN_REQUIRED';
-			isInconclusive ||= isFailureOfNoEvidence(call.failure);
+			isInconclusive ||=
+				isFailureOfNoEvidence(call.failure) || (!isRefusalEvidence && call.failure === 'REFUSED');
 			continue;
 		}
 		if (!listed.value.members.some((member) => isSameTeamsUser(member, fresh.access))) continue;

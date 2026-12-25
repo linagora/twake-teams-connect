@@ -2,6 +2,7 @@ import { and, eq, isNotNull, isNull, or, type SQL } from 'drizzle-orm';
 
 import type { DatabaseTransaction } from '../../infra/db.js';
 import { portalRooms } from '../bridging/schema.js';
+import { links } from '../link/schema.js';
 import { roomReviews } from './schema.js';
 
 // A statement takes at most 65,535 values, which these rows of four stay well under.
@@ -62,6 +63,49 @@ export async function enqueueReviewsOfStartedLink(
 		}))
 	);
 	return rooms.length;
+}
+
+// In the transaction that ends the handling of a notification whose message Teams refused to read
+// with the link's access, as it did to an account removed from a group chat, which an account that
+// left it is taken to meet too (#17), queues the review of the chat's portal room, unless one
+// waits already: the room closes when no link reads the chat any more. Nothing is queued for a chat
+// with no room, or one found encrypted, or a 1:1's, which nobody leaves, or for a link that ended
+// meanwhile.
+export async function enqueueReviewOfRefusedRead(
+	tx: DatabaseTransaction,
+	read: { readonly linkId: string; readonly teamsChatId: string }
+): Promise<void> {
+	const [link] = await tx
+		.select({ matrixUserId: links.matrixUserId })
+		.from(links)
+		.where(eq(links.id, read.linkId));
+	if (link === undefined) return;
+	const [room] = await tx
+		.select({ teamsChatId: portalRooms.teamsChatId })
+		.from(portalRooms)
+		.where(
+			and(
+				eq(portalRooms.teamsChatId, read.teamsChatId),
+				eq(portalRooms.chatType, 'group'),
+				isNull(portalRooms.encryptedAt)
+			)
+		);
+	if (room === undefined) return;
+	const [waiting] = await tx
+		.select({ id: roomReviews.id })
+		.from(roomReviews)
+		.where(
+			and(eq(roomReviews.kind, 'read_refused'), eq(roomReviews.teamsChatId, read.teamsChatId))
+		);
+	if (waiting !== undefined) return;
+	await insertReviews(tx, [
+		{
+			kind: 'read_refused',
+			teamsChatId: read.teamsChatId,
+			matrixUserId: link.matrixUserId,
+			teamsUserId: null
+		}
+	]);
 }
 
 // The portal rooms a change of links may reach: a group's, a 1:1 handed to the bridge bot, and the

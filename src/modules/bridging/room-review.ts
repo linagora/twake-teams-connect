@@ -3,6 +3,7 @@ import { and, eq } from 'drizzle-orm';
 import { makeFailureIds, type HomeserverFailure } from '../../homeserver/gateway.js';
 import { enqueueRoomClosing } from '../../homeserver/outbox.js';
 import type { LogIds } from '../../infra/errors.js';
+import type { PortalRoomClosingCause } from '../../notices.js';
 import type { AccessCache, LinkAccessDeps } from '../link/access.js';
 import { findLinkInChat, type LinkInChat } from './chat-link.js';
 import { showGhostPhotos } from './ghost-photos.js';
@@ -24,11 +25,13 @@ import { portalRooms } from './schema.js';
 export type RoomReviewDeps = LinkAccessDeps & PortalRoomDeps;
 
 // The portal room to review, and the internal user whose link ended, who leaves it, if the review
-// concerns one.
+// concerns one. A review that a refused read asked for takes a refusal of a link's listing of the
+// chat's members for no evidence that the link does not read it (findLinkInChat).
 export interface ReviewedRoom {
 	readonly roomId: string;
 	readonly teamsChatId: string;
 	readonly endedUserId: string | null;
+	readonly isRefusalEvidence: boolean;
 }
 
 // What the review of a portal room came to: the room closed, or kept as it was with a broken link
@@ -97,7 +100,16 @@ export async function reviewPortalRoom(
 	let postponed: TemporaryFailure | null = null;
 	const mayStillRead = new Set<string>();
 	for (const matrixUserId of candidates) {
-		const found = await findLinkInChat(deps, matrixUserId, reviewed.teamsChatId, accesses, roomIds);
+		const found = await findLinkInChat(
+			deps,
+			matrixUserId,
+			reviewed.teamsChatId,
+			accesses,
+			roomIds,
+			{
+				isRefusalEvidence: reviewed.isRefusalEvidence
+			}
+		);
 		switch (found.kind) {
 			case 'found':
 				return followChat(deps, room, found, accesses);
@@ -116,7 +128,20 @@ export async function reviewPortalRoom(
 	const leaving = computeLeaving(people, reviewed.endedUserId, mayStillRead);
 	return mayStillRead.size > 0
 		? keepRoomTakingOut(deps, reviewed, leaving, roomIds)
-		: closeRoom(deps, reviewed, leaving);
+		: closeRoom(deps, reviewed, leaving, computeClosingCause(people, leaving));
+}
+
+// Why a room closes, which tells the people who stay in it what to do: a user with a link who stays
+// has a link that does not read the chat, which Teams removed them from, and they ask someone to
+// add them again; when none stays, the links of the room's people ended, and they link again to
+// have the chat.
+function computeClosingCause(
+	{ users, withLinks }: RoomPeople,
+	leaving: readonly string[]
+): PortalRoomClosingCause {
+	return users.some((userId) => !leaving.includes(userId) && withLinks.has(userId))
+		? 'removed'
+		: 'no_link';
 }
 
 // The internal users who leave a room that is closed or kept as it is: those without any link, whose
@@ -167,7 +192,8 @@ async function followChat(
 async function closeRoom(
 	deps: RoomReviewDeps,
 	reviewed: ReviewedRoom,
-	leaving: readonly string[]
+	leaving: readonly string[],
+	cause: PortalRoomClosingCause
 ): Promise<RoomReview> {
 	const { roomId, teamsChatId } = reviewed;
 	const closed = await deps.database.db.transaction(async (tx) => {
@@ -178,7 +204,7 @@ async function closeRoom(
 		if (deleted.length === 0) return false;
 		await enqueueRoomClosing(tx, {
 			roomId,
-			notice: { kind: 'portalRoomClosed', cause: 'no_link' },
+			notice: { kind: 'portalRoomClosed', cause },
 			removed: leaving
 		});
 		return true;
