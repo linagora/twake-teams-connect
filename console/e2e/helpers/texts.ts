@@ -70,6 +70,11 @@ export interface TenantsTexts {
 		readonly domains: (first: string, second: string) => string;
 		readonly correct: string;
 		readonly disconnect: string;
+		// The optional permissions that a tenant's last session found given, by their names in the language
+		// (the two the platform knows), and the sentence for none.
+		readonly optionalConsents: (names: string) => string;
+		readonly optionalConsentsNone: string;
+		readonly optionalConsentNames: { readonly files: string; readonly photos: string };
 	};
 	readonly todo: {
 		readonly summary: string;
@@ -295,7 +300,10 @@ export const TEXTS: Readonly<Record<Locale, Texts>> = {
 				noPartners: 'No partner tenant is connected.',
 				domains: (first, second) => `Email domains: ${first} and ${second}`,
 				correct: 'Correct',
-				disconnect: 'Disconnect'
+				disconnect: 'Disconnect',
+				optionalConsents: (names) => `Optional permissions given: ${names}.`,
+				optionalConsentsNone: 'Optional permissions given: none.',
+				optionalConsentNames: { files: 'files', photos: 'photos' }
 			},
 			todo: {
 				summary: 'What is left to do in this tenant',
@@ -477,7 +485,10 @@ export const TEXTS: Readonly<Record<Locale, Texts>> = {
 				noPartners: 'Aucun tenant partenaire n’est connecté.',
 				domains: (first, second) => `Domaines de messagerie : ${first} et ${second}`,
 				correct: 'Corriger',
-				disconnect: 'Déconnecter'
+				disconnect: 'Déconnecter',
+				optionalConsents: (names) => `Permissions facultatives données : ${names}.`,
+				optionalConsentsNone: 'Permissions facultatives données : aucune.',
+				optionalConsentNames: { files: 'fichiers', photos: 'photos' }
 			},
 			todo: {
 				summary: 'Ce qu’il reste à faire dans ce tenant',

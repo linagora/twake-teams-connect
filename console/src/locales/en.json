@@ -429,7 +429,13 @@
 			"correct": "Correct",
 			"correctFor": "Correct %{name}",
 			"disconnect": "Disconnect",
-			"disconnectFor": "Disconnect %{name}"
+			"disconnectFor": "Disconnect %{name}",
+			"optionalConsents": "Optional permissions given: %{list}.",
+			"optionalConsentsNone": "Optional permissions given: none.",
+			"optionalConsent": {
+				"files": "files",
+				"photos": "photos"
+			}
 		},
 		"todo": {
 			"summary": "What is left to do in this tenant",

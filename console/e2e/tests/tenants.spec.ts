@@ -4,6 +4,7 @@ import { expect, expectNoA11yViolations, test } from '../helpers/fixtures';
 import { seedMicrosoftTenant } from '../helpers/microsoft';
 import { getAdmin, seedOrganization } from '../helpers/seed';
 import { LOCALES, TEXTS } from '../helpers/texts';
+import { answerOptionalConsentsOfTenants } from '../helpers/tenants-answers';
 import { findNavigationLink, findOrganizationTitle } from '../pages/console';
 import { findConnectedHeading, followConnectionUrl } from '../pages/microsoft';
 import { signInAs } from '../pages/sso';
@@ -39,6 +40,7 @@ import {
 	findTenantCorrect,
 	findTenantDisconnect,
 	findTenantsFeedback,
+	findTenantsOptionalConsents,
 	findTenantsRefresh,
 	findTenantsStatusDescription,
 	findTenantsStatusLabel,
@@ -411,6 +413,47 @@ for (const locale of LOCALES) {
 			await expect(findAskHomeConnection(page)).toHaveCount(0);
 			await expect(findHomeConnectedNote(page)).toHaveText(words.connect.homeConnected);
 			await expect(findAskPartnerConnection(page)).toBeEnabled();
+			await expectNoA11yViolations(page);
+		});
+
+		test("an organization admin reads, in a tenant's row, the optional permissions that its last session found given", async ({
+			page,
+			request,
+			stack
+		}) => {
+			const organization = await seedOrganization(request, stack, {
+				name: 'consents',
+				status: 'failed',
+				bridge: 'failed start',
+				admin: { name: 'Olga Fournier', organizationName: 'Acme Industries' }
+			});
+			const tell = await answerOptionalConsentsOfTenants(page);
+
+			await page.goto(stack.consoleUrl);
+			await signInAs(page, getAdmin(organization));
+			await findNavigationLink(page, 'tenants').click();
+
+			// No session set the tenant up: the platform tells no permission, and its row has no line for them.
+			await expect(findConnectedTenants(page)).toHaveCount(1);
+			await expect(findTenantsOptionalConsents(page)).toHaveCount(0);
+			const { files, photos } = words.connected.optionalConsentNames;
+			// Each read says something other than the one before it, so that the line cannot pass for the
+			// answer that the page has not shown yet.
+			const reads: readonly { readonly told: readonly string[]; readonly says: string }[] = [
+				{
+					told: ['files', 'photos'],
+					says: words.connected.optionalConsents(`${files}, ${photos}`)
+				},
+				{ told: ['photos'], says: words.connected.optionalConsents(photos) },
+				{ told: [], says: words.connected.optionalConsentsNone },
+				// A permission of a later platform is one that this build cannot word: it leaves it out.
+				{ told: ['files', 'calendars'], says: words.connected.optionalConsents(files) }
+			];
+			for (const read of reads) {
+				tell(read.told);
+				await findTenantsRefresh(page).click();
+				await expect(findTenantsOptionalConsents(page)).toHaveText(read.says);
+			}
 			await expectNoA11yViolations(page);
 		});
 

@@ -3,6 +3,7 @@ import type {
 	ConnectionRevocationRefusal,
 	TenantIssue
 } from '@/application/ports/console-api';
+import type { OptionalConsent } from '@/domain/organization';
 import {
 	findConnectionFailure,
 	type BridgeStatus,
@@ -124,6 +125,11 @@ const PROGRESS_WORDS: Readonly<Record<TenantChangeProgress, MessageKey>> = {
 	waiting: 'tenants.progress.waiting'
 };
 
+const OPTIONAL_CONSENT_WORDS: Readonly<Record<OptionalConsent, MessageKey>> = {
+	files: 'tenants.connected.optionalConsent.files',
+	photos: 'tenants.connected.optionalConsent.photos'
+};
+
 const TODO_WORDS: Readonly<Record<TodoStep, MessageKey>> = {
 	'require assignment': 'tenants.todo.requireAssignment',
 	assign: 'tenants.todo.assign',
@@ -158,6 +164,9 @@ export interface TenantsLabels {
 	readonly staying: (staysInTenant: readonly StayingInTenant[]) => string;
 	readonly todo: (step: TodoStep) => string;
 	readonly step: (step: string) => string;
+	// The optional permissions of the app's grant that the tenant's last session found given, or that it
+	// found none.
+	readonly optionalConsents: (consents: readonly OptionalConsent[]) => string;
 }
 
 export function useTenantsLabels(): TenantsLabels {
@@ -202,6 +211,12 @@ export function useTenantsLabels(): TenantsLabels {
 						t('tenants.disconnect.staysGuide')
 					].join(' '),
 		todo: (step) => t(TODO_WORDS[step]),
-		step: (step) => stepLabels.name(step)
+		step: (step) => stepLabels.name(step),
+		optionalConsents: (consents) =>
+			consents.length === 0
+				? t('tenants.connected.optionalConsentsNone')
+				: t('tenants.connected.optionalConsents', {
+						list: consents.map((consent) => t(OPTIONAL_CONSENT_WORDS[consent])).join(', ')
+					})
 	};
 }

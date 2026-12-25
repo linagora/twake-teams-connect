@@ -49,6 +49,11 @@ export function TenantRow({
 			details={
 				<>
 					{t('organization.tenants.domains')} <DomainList domains={tenant.emailDomains} />
+					{tenant.optionalConsents === undefined ? null : (
+						<span className="u-db" data-testid={`connected-tenant-${tenant.id}-optional-consents`}>
+							{labels.optionalConsents(tenant.optionalConsents)}
+						</span>
+					)}
 				</>
 			}
 			aside={

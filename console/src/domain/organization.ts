@@ -171,10 +171,24 @@ export function trimBridgeValues(values: BridgeValues): BridgeValues {
 // What an organization's own admin sees of it, read-only: its bridge's state, its tenants and its
 // admins, as the platform tells them at GET /console/api/organizations/{id}.
 
+// The optional permissions that a tenant admin gives the LINAGORA app by ticking a box on the page of a
+// connection URL or of an update URL, in the platform's own words: the console words each in its own
+// languages.
+export const OPTIONAL_CONSENTS = ['files', 'photos'] as const;
+export type OptionalConsent = (typeof OPTIONAL_CONSENTS)[number];
+
+// The permission a word names, or null for one that a later platform adds, which this build cannot word.
+export function findOptionalConsent(word: string): OptionalConsent | null {
+	return OPTIONAL_CONSENTS.find((consent) => consent === word) ?? null;
+}
+
 export interface Tenant {
 	readonly id: string;
 	readonly name: string;
 	readonly emailDomains: readonly string[];
+	// The optional permissions that the grant held when the last session of the tenant read it, which the
+	// platform tells only for a tenant that a session set up: absent for any other.
+	readonly optionalConsents?: readonly OptionalConsent[];
 }
 
 // The tenants a bridge holds: none for a bridge that waits for its home tenant, and the partner
