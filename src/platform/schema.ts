@@ -16,6 +16,7 @@ import {
 } from 'drizzle-orm/pg-core';
 
 import { DEFAULT_LANGUAGE, LANGUAGES } from '../i18n/languages.js';
+import type { OptionalConsent } from './connections/optional-consents.js';
 
 // The platform's tables live in a Postgres schema of their own, as the notification service's do.
 export const platform = pgSchema('platform');
@@ -373,7 +374,15 @@ export const tenantSetups = platform.table(
 		startedAt: timestamp('started_at', { withTimezone: true }),
 		// Null while the session runs: a session that the platform did not survive is ended by the
 		// platform's next start, still `incomplete`.
-		endedAt: timestamp('ended_at', { withTimezone: true })
+		endedAt: timestamp('ended_at', { withTimezone: true }),
+		// The optional permissions that the LINAGORA app's tenant-wide grant held when the last session that
+		// read it did (#389): words, not scopes. A column of its own, since each session rewrites `progress`.
+		// A session that reads no grant leaves it as it was, and a tenant set up before the column holds none.
+		optionalConsents: text('optional_consents')
+			.array()
+			.$type<OptionalConsent[]>()
+			.notNull()
+			.default(sql`'{}'::text[]`)
 	},
 	(table) => [
 		primaryKey({ columns: [table.bridgeId, table.tenantId] }),

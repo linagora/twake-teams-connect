@@ -429,7 +429,13 @@
 			"correct": "Corriger",
 			"correctFor": "Corriger %{name}",
 			"disconnect": "Déconnecter",
-			"disconnectFor": "Déconnecter %{name}"
+			"disconnectFor": "Déconnecter %{name}",
+			"optionalConsents": "Permissions facultatives données : %{list}.",
+			"optionalConsentsNone": "Permissions facultatives données : aucune.",
+			"optionalConsent": {
+				"files": "fichiers",
+				"photos": "photos"
+			}
 		},
 		"todo": {
 			"summary": "Ce qu’il reste à faire dans ce tenant",

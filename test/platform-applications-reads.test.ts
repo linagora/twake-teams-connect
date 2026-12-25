@@ -315,10 +315,12 @@ describe('what Twake Pro and the Twake dashboard read of the platform', () => {
 			},
 			201
 		);
-		// The platform's session set its home tenant up, and stopped at a step in its partner's.
+		// The platform's session set its home tenant up, with the two optional permissions that its tenant admin
+		// ticked, and stopped at a step in its partner's, where its tenant admin ticked none.
 		await saveTenantSetup(platform.databaseUrl, acme, ACME_HOME.id, {
 			state: 'done',
-			failedStep: null
+			failedStep: null,
+			optionalConsents: ['files', 'photos']
 		});
 		// Microsoft refused the invitations because of the tenant's guest invite settings, which a role of the
 		// admin's account would have got round: the step left, with the roles that would let an account make it.

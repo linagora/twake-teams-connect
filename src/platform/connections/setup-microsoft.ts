@@ -72,14 +72,15 @@ export function listSessionScopes(role: ConnectionRole): readonly OnboardingScop
 }
 
 // What an update session's changes need: the grant of the LINAGORA app's permissions where the tenant's
-// earlier session did not make it, an invitation where a partner tenant has a person waiting, whose
-// account the session finds only once it is signed in, and the deletion of the guest accounts of the
-// people who left where the tenant admin ticked it.
+// earlier session did not make it, or where the tenant admin ticked an optional permission to add to it, an
+// invitation where a partner tenant has a person waiting, whose account the session finds only once it is
+// signed in, and the deletion of the guest accounts of the people who left where the tenant admin ticked it.
 export interface UpdateNeeds {
 	readonly role: ConnectionRole;
 	readonly needsGrant: boolean;
 	readonly hasPeopleWaiting: boolean;
 	readonly deletesGuests: boolean;
+	readonly givesConsents: boolean;
 }
 
 // The permissions that an update session asks for, in the order the page lists them: the ones every
@@ -88,11 +89,12 @@ export function listUpdateScopes({
 	role,
 	needsGrant,
 	hasPeopleWaiting,
-	deletesGuests
+	deletesGuests,
+	givesConsents
 }: UpdateNeeds): readonly OnboardingScope[] {
 	return [
 		...SESSION_SCOPES,
-		...(needsGrant ? [GRANT_SCOPE] : []),
+		...(needsGrant || givesConsents ? [GRANT_SCOPE] : []),
 		...(role === 'partner' && hasPeopleWaiting ? [INVITE_SCOPE] : []),
 		...(role === 'partner' && deletesGuests ? [DELETE_SCOPE] : [])
 	];
@@ -158,11 +160,21 @@ export interface TenantSetupSession {
 	findApplication(appId: string): Promise<AdapterResult<EnterpriseApplication | null>>;
 	addApplication(appId: string): Promise<AdapterResult<EnterpriseApplication>>;
 	// Gives the application these permissions of Microsoft Graph for every account of the tenant: it
-	// makes the grant, or adds to the one it finds the permissions that one lacks, and removes none.
+	// makes the grant, or adds to the one it finds the permissions that one lacks, and removes none. It
+	// tells the permissions that the grant holds once the write is made: those of Microsoft's answer to the
+	// creation of a grant, or what it sent where the answer gives none; after the update of one, which
+	// replaces the whole `scope` and answers `204` with nothing, those it read just before plus those it
+	// added; and those it read where it had nothing to add. It reads no grant again after a write, since the
+	// directory is eventually consistent and a read right after may meet a replica that is behind.
 	grantToAllAccounts(
 		application: EnterpriseApplication,
 		scopes: readonly string[]
-	): Promise<AdapterResult<null>>;
+	): Promise<AdapterResult<readonly string[]>>;
+	// The permissions that the grant of the application for every account of the tenant holds, none where
+	// the tenant holds no such grant. The run of 2026-12-23 read it with a token that held neither
+	// Directory.Read.All nor DelegatedPermissionGrant.ReadWrite.All, the permissions that Microsoft's page
+	// names (docs/decisions.md, 2026-12-25), so that a refusal is one to expect and to say.
+	readGrantedScopes(application: EnterpriseApplication): Promise<AdapterResult<readonly string[]>>;
 	removeApplication(application: EnterpriseApplication): Promise<AdapterResult<null>>;
 	// The accounts of the tenant that carry the address, as their mail or as their user principal
 	// name: none, one, or several.
@@ -273,6 +285,11 @@ const grantSchema = z.object({
 	resourceId: z.string(),
 	scope: z.string().nullish()
 });
+
+// The permissions of a grant's `scope`, a space-separated list that Microsoft may start with a space.
+function readGrantScopes(scope: string | null | undefined): string[] {
+	return (scope ?? '').split(' ').filter((word) => word !== '');
+}
 
 export function makeTenantSetupMicrosoft(setup: TenantSetupDeps): TenantSetupMicrosoft {
 	const deps: MicrosoftDeps = {
@@ -431,21 +448,48 @@ function makeSession(
 					z.unknown(),
 					plan
 				);
-				return granted.ok ? { ok: true, value: null } : granted;
+				if (!granted.ok) return granted;
+				// The creation answers with the grant: what Microsoft says it holds, else what was sent.
+				const created = grantSchema.safeParse(granted.value);
+				return {
+					ok: true,
+					value:
+						created.success && typeof created.data.scope === 'string'
+							? readGrantScopes(created.data.scope)
+							: [...wanted]
+				};
 			}
-			const heldScopes = (held.scope ?? '').split(' ').filter((scope) => scope !== '');
+			const heldScopes = readGrantScopes(held.scope);
 			const missing = wanted.filter((scope) => !heldScopes.includes(scope));
-			if (missing.length === 0) return { ok: true, value: null };
+			if (missing.length === 0) return { ok: true, value: heldScopes };
+			// The update replaces the whole `scope` and answers `204` with nothing, so that what the grant
+			// holds once it is accepted is what it was sent: the grant is not read again, which could meet a
+			// replica that is behind.
+			const widenedScopes = [...heldScopes, ...missing];
 			const widened = await call(
 				{
 					method: 'PATCH',
 					path: `/oauth2PermissionGrants/${held.id}`,
-					body: { scope: [...heldScopes, ...missing].join(' ') }
+					body: { scope: widenedScopes.join(' ') }
 				},
 				z.unknown(),
 				plan
 			);
-			return widened.ok ? { ok: true, value: null } : widened;
+			return widened.ok ? { ok: true, value: widenedScopes } : widened;
+		},
+		readGrantedScopes: async (application) => {
+			const graph = await findApplication(GRAPH_APP_ID);
+			if (!graph.ok) return graph;
+			if (graph.value === null) return { ok: false, failure: 'NOT_FOUND' };
+			const grants = await callEach(
+				{ method: 'GET', path: `/servicePrincipals/${application.id}/oauth2PermissionGrants` },
+				grantSchema
+			);
+			if (!grants.ok) return grants;
+			const held = grants.value.find(
+				(grant) => grant.consentType === 'AllPrincipals' && grant.resourceId === graph.value?.id
+			);
+			return { ok: true, value: held === undefined ? [] : readGrantScopes(held.scope) };
 		},
 		removeApplication: async (application) => {
 			const removed = await call(

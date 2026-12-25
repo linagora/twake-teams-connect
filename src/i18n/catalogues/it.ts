@@ -79,6 +79,27 @@ export const ITALIAN: Catalogue = {
 			'Assegnare gli account guest all’applicazione: in Utenti e gruppi (Users and groups), selezionare Aggiungi utente/gruppo (Add user/group), scegliere ogni account guest, quindi selezionare Assegna (Assign).',
 		script: (appId) =>
 			`Per un tenant partner, uno script fa tutto questo con un solo comando, account guest inclusi: ${SCRIPT_NAME}, che la persona che Le ha inviato questo URL di connessione può fornirLe. Il suo parametro -AppId è ${appId}.`,
+		optional: {
+			title: 'Autorizzazioni facoltative',
+			intro: `Il bridge funziona anche senza di esse. Un’autorizzazione che Lei seleziona si aggiunge a quelle che l’applicazione ${APP_NAME} detiene per tutti gli account del Suo tenant, e nessuna viene rimossa.`,
+			grantNote:
+				'Se seleziona una casella, la pagina di consenso di Microsoft elenca anche DelegatedPermissionGrant.ReadWrite.All: la sessione ne ha bisogno per aggiungere un’autorizzazione all’applicazione.',
+			unticked:
+				'Una casella lasciata deselezionata non aggiunge nulla. Potrà dare l’autorizzazione più tardi, con un URL di aggiornamento che l’organizzazione Le invierà.',
+			given: (list) => `Già concesse, secondo l’ultima registrazione della piattaforma: ${list}.`,
+			consents: {
+				files: {
+					label: 'File allegati in Teams',
+					name: 'file',
+					text: 'Permette al bridge di leggere i file che le persone allegano ai loro messaggi di Teams e di trasmetterli a Twake Chat. Senza, Twake Chat mostra solo il nome del file. L’autorizzazione copre tutti i file che l’account collegato può aprire; il bridge legge solo quelli che un messaggio allega.'
+				},
+				photos: {
+					label: 'Foto del profilo',
+					name: 'foto',
+					text: 'Permette al bridge di mostrare la foto del profilo di ogni persona di Teams come avatar in Twake Chat. Senza, l’avatar è una lettera. Una foto può impiegare un giorno ad apparire. L’autorizzazione stessa dà accesso al profilo di base di tutti gli account del Suo tenant (nome, indirizzo e-mail e foto); il bridge legge solo le foto.'
+				}
+			}
+		},
 		setup: {
 			title: 'Che cosa fa inoltre la piattaforma nel Suo tenant',
 			intro: `Dopo il Suo consenso, la piattaforma prepara anche il Suo tenant, nella Sua sessione: aggiunge l’applicazione ${APP_NAME} al Suo tenant, le concede le sei autorizzazioni qui sotto per tutti gli account del Suo tenant, poi elimina dal Suo tenant la propria applicazione di onboarding e non conserva alcun token.`,
@@ -93,7 +114,7 @@ export const ITALIAN: Catalogue = {
 				'User.Read': 'Leggere il Suo profilo, il nome e i domini della Sua organizzazione.',
 				'User.ReadBasic.All': 'Trovare un account del Suo tenant dal suo indirizzo e-mail.',
 				'Application.Read.All':
-					'Leggere le applicazioni del Suo tenant, per trovare quella del bridge.',
+					'Leggere le applicazioni del Suo tenant, per trovare quella del bridge e leggere le autorizzazioni che le sono state concesse.',
 				'Application.ReadWrite.All': `Aggiungere l’applicazione ${APP_NAME} al Suo tenant ed eliminarne l’applicazione di onboarding.`,
 				'AppRoleAssignment.ReadWrite.All': `Assegnare account all’applicazione ${APP_NAME}.`,
 				'DelegatedPermissionGrant.ReadWrite.All': `Concedere all’applicazione ${APP_NAME} le sue autorizzazioni per tutti gli account del Suo tenant.`,
@@ -155,6 +176,8 @@ export const ITALIAN: Catalogue = {
 				deleted: (count) => `Account guest eliminati: ${count}.`,
 				guestsKept: (count) =>
 					`Account guest conservati: ${count}. O l’elenco di elementi consentiti di un’altra organizzazione li nomina ancora, oppure la loro persona è tornata, oppure la loro assegnazione non è stata rimossa.`,
+				optionalHeld: (list) =>
+					`Autorizzazioni facoltative che l’applicazione detiene nel Suo tenant: ${list}.`,
 				peopleTitle: `Persone a cui la piattaforma non ha potuto assegnare l’applicazione`,
 				peopleIntro: `La piattaforma non ha trovato alcun account, o ne ha trovati diversi, all’indirizzo e-mail di queste persone dell’elenco di elementi consentiti, e non ne ha assegnato nessuno. Corregga l’indirizzo nell’elenco o l’account, poi assegni Lei stesso l’account, come indicano i passaggi qui sotto.`,
 				peopleReasons: {
@@ -213,6 +236,7 @@ export const ITALIAN: Catalogue = {
 				'Questo elenco è cambiato mentre la pagina era aperta. Lo rilegga prima di selezionare la casella.',
 			deleteGone:
 				'Non resta alcun account guest da eliminare: l’elenco è cambiato mentre la pagina era aperta.',
+			ticksCleared: 'Nessuna casella è più selezionata: selezioni di nuovo quelle che desidera.',
 			noChanges:
 				'Nessuna modifica è in sospeso: la sessione verifica soltanto che il Suo tenant sia come lo chiede l’elenco di elementi consentiti dell’organizzazione, poi elimina dal Suo tenant la propria applicazione di onboarding.',
 			againTitle: 'Perché Microsoft Le chiede di nuovo il consenso',

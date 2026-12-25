@@ -1,4 +1,5 @@
 import type { LinkBreakReason, LinkKind } from '../notices.js';
+import type { OptionalConsent } from '../platform/connections/optional-consents.js';
 import type { OnboardingScope } from '../platform/connections/setup-microsoft.js';
 import type { EntraRole } from '../platform/connections/roles.js';
 import type { InvitationRefusal } from '../platform/connections/setups.js';
@@ -71,6 +72,9 @@ export interface ConnectionSetupProgressTexts {
 	// where its assignment was not removed.
 	readonly deleted: (count: number) => string;
 	readonly guestsKept: (count: number) => string;
+	// The optional permissions that the app holds in the tenant by the platform's record, once the session
+	// is over, as a list of their short names.
+	readonly optionalHeld: (list: string) => string;
 	readonly peopleTitle: string;
 	readonly peopleIntro: string;
 	readonly peopleReasons: Readonly<Record<LeftReason, string>>;
@@ -159,6 +163,9 @@ export interface ConnectionUpdateTexts {
 	// The same, where the list is empty now and the box is gone: the page shows no box, so that its sentence
 	// stands above the button, and says why the person finds no box any more.
 	readonly deleteGone: string;
+	// What the page adds after either of those two where it still has a box of the optional permissions: no
+	// box is ticked now, since the page that comes back holds each one unticked.
+	readonly ticksCleared: string;
 	// No person waits: the session only checks the tenant.
 	readonly noChanges: string;
 	readonly againTitle: string;
@@ -187,6 +194,26 @@ export const UPDATE_FAILURES = [
 	'microsoft unavailable'
 ] as const;
 export type UpdateFailure = (typeof UPDATE_FAILURES)[number];
+
+// The optional permissions of the LINAGORA app's grant, which the page of a connection URL and the page of an
+// update URL offer as unticked boxes (#389): the section's title and intro, what ticking one makes the
+// session ask for (on an update page, where the session did not ask for it already), what an unticked box
+// leaves, the line that names those already recorded as given, and, for each permission, its label, its
+// short name in a list and what it lets the bridge do and what it does not without it. The list of the
+// permissions is one constant, which types this: a permission added to it asks for its texts here.
+export interface OptionalConsentTexts {
+	readonly title: string;
+	readonly intro: string;
+	readonly grantNote: string;
+	readonly unticked: string;
+	readonly given: (list: string) => string;
+	readonly consents: Readonly<
+		Record<
+			OptionalConsent,
+			{ readonly label: string; readonly name: string; readonly text: string }
+		>
+	>;
+}
 
 // The pages a tenant admin meets when a connection URL opens, and after. The steps are those of
 // docs/setup-m365.md, in the words of the Microsoft Entra admin center's own pages in the language
@@ -217,6 +244,7 @@ export interface ConnectionTexts {
 	readonly inviteStep: string;
 	readonly assignGuestsStep: string;
 	readonly script: (appId: string) => string;
+	readonly optional: OptionalConsentTexts;
 	readonly setup: ConnectionSetupTexts;
 	readonly update: ConnectionUpdateTexts;
 	readonly failures: Readonly<Record<ConnectionFailure, PageText>>;

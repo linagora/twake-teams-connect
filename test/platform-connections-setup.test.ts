@@ -284,7 +284,11 @@ describe('the platform sets a tenant up in its tenant admin’s session', () => 
 				page.html.split('Application Administrator').length - 1,
 				language
 			).toBeGreaterThanOrEqual(2);
-			expect(page.html, language).toContain(`href="${new URL(url).pathname}/setup"`);
+			// The session starts from the page's form, which holds the boxes of the optional permissions, and the
+			// way by hand stays a link.
+			expect(page.html, language).toContain(
+				`<form method="get" action="${new URL(url).pathname}/setup">`
+			);
 			expect(page.html, language).toContain(`href="${new URL(url).pathname}/consent"`);
 		}
 	});
@@ -338,7 +342,9 @@ describe('the platform sets a tenant up in its tenant admin’s session', () => 
 				id: HARBOR.id,
 				name: HARBOR.name,
 				emailDomains: HARBOR.verifiedDomains,
-				setup: 'done'
+				setup: 'done',
+				// The session read the grant, which holds the six and none of the optional permissions.
+				optionalConsents: []
 			});
 			const records = await readRecords();
 			expect(records.filter(({ action }) => action === 'tenant.setup')).toEqual([

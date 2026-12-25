@@ -138,6 +138,10 @@ const individualGrants = z.object({
 	appId: z.guid().transform((id) => id.toLowerCase()),
 	count: z.number().int().min(1).max(100)
 });
+const allAccountsScopes = z.object({
+	appId: z.guid().transform((id) => id.toLowerCase()),
+	scopes: z.array(z.string().min(1)).min(1)
+});
 const APP_ID_FILTER = /^appId eq '([0-9a-fA-F-]{36})'$/;
 
 interface Session {
@@ -723,6 +727,35 @@ export function registerTenantSetupRoutes(
 			if (application === null) return reply.code(404).send({ error: 'Unknown app' });
 			directory.setAssignmentRequired(tenantId, application.id, parsed.data.isRequired);
 			return reply.code(204).send();
+		}
+	);
+
+	// A tenant admin gives the app permissions for every account by hand, or takes them back: the grant is
+	// the one a session writes, which a tenant admin may also change in the Entra admin center.
+	app.post<{ Params: { tenantId: string } }>(
+		'/_control/tenants/:tenantId/all-accounts-grants',
+		async (request, reply) => {
+			const parsed = allAccountsScopes.safeParse(request.body);
+			if (!parsed.success) return reply.code(400).send({ error: 'Expected an app id and scopes' });
+			const isGiven = directory.grantToAllAccountsByHand(
+				request.params.tenantId,
+				parsed.data.appId,
+				parsed.data.scopes
+			);
+			return isGiven ? reply.code(204).send() : reply.code(404).send({ error: 'Unknown app' });
+		}
+	);
+	app.delete<{ Params: { tenantId: string } }>(
+		'/_control/tenants/:tenantId/all-accounts-grants',
+		async (request, reply) => {
+			const parsed = allAccountsScopes.safeParse(request.body);
+			if (!parsed.success) return reply.code(400).send({ error: 'Expected an app id and scopes' });
+			const isRevoked = directory.revokeFromAllAccountsByHand(
+				request.params.tenantId,
+				parsed.data.appId,
+				parsed.data.scopes
+			);
+			return isRevoked ? reply.code(204).send() : reply.code(404).send({ error: 'No such grant' });
 		}
 	);
 

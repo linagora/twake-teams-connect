@@ -72,6 +72,27 @@ export const ENGLISH: Catalogue = {
 			'Assign the guest accounts to the app: under Users and groups, Add user/group, pick each guest account, then Assign.',
 		script: (appId) =>
 			`For a partner tenant, one script does all of this in one command, the guest accounts included: ${SCRIPT_NAME}, which the person who sent you this connection URL can give you. Its -AppId is ${appId}.`,
+		optional: {
+			title: 'Optional permissions',
+			intro: `The bridge works without them. A permission that you tick is added to those that the ${APP_NAME} app holds for every account of your tenant, and none is removed.`,
+			grantNote:
+				'If you tick a box, Microsoft’s consent page also lists DelegatedPermissionGrant.ReadWrite.All: the session needs it to add a permission to the app.',
+			unticked:
+				'A box left unticked adds nothing. You can give the permission later, with an update URL that the organization sends you.',
+			given: (list) => `Already given, as the platform last recorded: ${list}.`,
+			consents: {
+				files: {
+					label: 'Files attached in Teams',
+					name: 'files',
+					text: 'Lets the bridge read the files that people attach to their Teams messages, and bring them to Twake Chat. Without it, Twake Chat shows only the name of the file. The permission covers every file that the account of a link can open; the bridge reads only those that a message attaches.'
+				},
+				photos: {
+					label: 'Profile photos',
+					name: 'photos',
+					text: 'Lets the bridge show the profile photo of each Teams person as their avatar in Twake Chat. Without it, each of them shows as a letter. A photo can take a day to appear. The permission itself reads the basic profile of every account of your tenant, its name, email address and photo; the bridge reads photos only.'
+				}
+			}
+		},
 		setup: {
 			title: 'What the platform also does in your tenant',
 			intro: `Once you consent, the platform also sets your tenant up, in your own session: it adds the ${APP_NAME} app to your tenant, grants it the six permissions below for every account of your tenant, then deletes its onboarding app from your tenant and keeps no token.`,
@@ -85,7 +106,8 @@ export const ENGLISH: Catalogue = {
 			onboardingPermissions: {
 				'User.Read': 'Read your profile and your organization’s name and domains.',
 				'User.ReadBasic.All': 'Find an account of your tenant by its email address.',
-				'Application.Read.All': 'Read the apps of your tenant, to find the bridge’s app.',
+				'Application.Read.All':
+					'Read the apps of your tenant, to find the bridge’s app and to read the permissions granted to it.',
 				'Application.ReadWrite.All': `Add the ${APP_NAME} app to your tenant, and delete the onboarding app from it.`,
 				'AppRoleAssignment.ReadWrite.All': `Assign accounts to the ${APP_NAME} app.`,
 				'DelegatedPermissionGrant.ReadWrite.All': `Grant the ${APP_NAME} app its permissions for every account of your tenant.`,
@@ -147,6 +169,7 @@ export const ENGLISH: Catalogue = {
 				deleted: (count) => `Guest accounts deleted: ${count}.`,
 				guestsKept: (count) =>
 					`Guest accounts kept: ${count}. Either another organization’s allowlist still names them, or their person came back, or their assignment was not removed.`,
+				optionalHeld: (list) => `Optional permissions that the app holds in your tenant: ${list}.`,
 				peopleTitle: `People the platform could not assign`,
 				peopleIntro: `The platform found no account, or more than one, at the email address of these people of the allowlist, and assigned none to them. Fix the address in the allowlist or the account, then assign the account yourself, as the steps below say.`,
 				peopleReasons: {
@@ -204,6 +227,7 @@ export const ENGLISH: Catalogue = {
 				'This list changed while the page was open. Read it again before you tick the box.',
 			deleteGone:
 				'There is no guest account left to delete: the list changed while the page was open.',
+			ticksCleared: 'No box is ticked now: tick again the ones you want.',
 			noChanges:
 				'No change is waiting: the session only checks that your tenant is as the organization’s allowlist asks, then deletes its onboarding app from your tenant.',
 			againTitle: 'Why Microsoft asks for your consent again',

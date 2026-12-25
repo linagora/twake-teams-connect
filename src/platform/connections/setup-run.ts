@@ -2,7 +2,7 @@ import { allowlistSchema, type Tenant } from '../../config.js';
 import { hashToken, isSameSecret, makeRandomToken, type Sealed } from '../../infra/crypto.js';
 import { reportError, type LogIds } from '../../infra/errors.js';
 import type { InvitationSetting } from '../../product/graph/protocol.js';
-import { SIGN_IN_SCOPES, type AdapterFailure, type AdapterResult } from '../../product/port.js';
+import { SIGN_IN_SCOPES, type AdapterFailure } from '../../product/port.js';
 import { findBridge, findBridgeState, isBridgeGoing, type BridgeRow } from '../bridges/store.js';
 import { fetchEntryPeople } from '../console/allowlist-people.js';
 import type { ConnectionRole, LeftReason, SetupStep, TraceTarget } from '../schema.js';
@@ -27,6 +27,7 @@ import {
 import type { ConnectionDeps } from './flow.js';
 import { isInvitableAddress } from './guest-address.js';
 import { readCookie, SETUP_PAGE_LIFETIME_MS } from './legs.js';
+import { listConsentScopes, listConsentsHeld, type OptionalConsent } from './optional-consents.js';
 import { restartBridgeOfPeopleMadeReady } from './ready-restart.js';
 import type { Account, EnterpriseApplication, TenantSetupSession } from './setup-microsoft.js';
 import {
@@ -35,6 +36,7 @@ import {
 	findSetupByPage,
 	findStopStep,
 	interruptRunningSetups,
+	saveOptionalConsents,
 	saveSetupProgress,
 	startTenantSetup,
 	type InvitationRefusal,
@@ -78,6 +80,16 @@ const PARTNER_PLAN: readonly SetupStep[] = [
 	'requirement',
 	'cleanup'
 ];
+
+// Records the optional permissions that the grant holds, as the session just read or wrote them, whatever
+// put them there.
+async function recordGrantHeld(
+	deps: ConnectionDeps,
+	input: SetupRunInput,
+	held: readonly string[]
+): Promise<void> {
+	await saveOptionalConsents(deps.database, targetOf(input), listConsentsHeld(held));
+}
 
 // The plan of a session in a tenant of this role, with the deletion of guest accounts after the assignments
 // where the tenant admin ticked it.
@@ -170,6 +182,9 @@ export interface SetupRunInput {
 	// The guest accounts that the tenant admin ticked the deletion of, by their object ids, which an update
 	// session deletes among and never beyond: none where the box was not ticked, and for a connection URL's.
 	readonly guestIds: readonly string[];
+	// The optional permissions that the tenant admin ticked, which the session adds to the LINAGORA app's
+	// grant: any for a connection URL's, and for an update URL's those that its record did not hold.
+	readonly optionalConsents: readonly OptionalConsent[];
 	// Runs once the session holds its tenant, and before its turn starts, so that what it writes comes
 	// before anything the turn writes. A failure of it is reported, and the turn starts all the same.
 	readonly onHolding: (() => Promise<void>) | null;
@@ -533,13 +548,38 @@ async function makeSteps(
 
 	await check();
 	await keeper.begin('grant');
-	// An update session grants only where the tenant lacks the grant, which is the only case where its
-	// sign-in asked for the permission to: a tenant whose session made it keeps it, and the step is done.
-	const mustGrant = input.update === null || input.update.needsGrant || wasApplicationAdded;
-	const granted: AdapterResult<null> = mustGrant
-		? await session.grantToAllAccounts(application, SIGN_IN_SCOPES)
-		: { ok: true, value: null };
-	await keeper.finish('grant', outcomeOf('grant', granted.ok ? null : granted.failure));
+	// An update session grants only where the tenant lacks the grant, or where a box of the optional
+	// permissions was ticked, which are the only cases where its sign-in asked for the permission to: a
+	// tenant whose session made the grant keeps it, and the step is done.
+	const mustGrant =
+		input.update === null ||
+		input.update.needsGrant ||
+		wasApplicationAdded ||
+		input.optionalConsents.length > 0;
+	let grantFailure: AdapterFailure | null = null;
+	if (mustGrant) {
+		const granted = await session.grantToAllAccounts(application, [
+			...SIGN_IN_SCOPES,
+			...listConsentScopes(input.optionalConsents)
+		]);
+		if (granted.ok) await recordGrantHeld(deps, input, granted.value);
+		else grantFailure = granted.failure;
+	} else {
+		// Nothing to write, but the grant is read all the same, so that the record of the optional permissions
+		// is what the grant holds, a permission taken back since included, and a wrong record is corrected.
+		// Nothing that the session needs rests on this read, and Microsoft's table does not promise it to a
+		// token without the permission to grant (docs/decisions.md, 2026-12-25): a refusal leaves the record
+		// and the step as they are, and is logged.
+		const read = await session.readGrantedScopes(application);
+		if (read.ok) await recordGrantHeld(deps, input, read.value);
+		else {
+			deps.logger.warn(
+				{ ...input.ids, tenantId: tenant.id, adapterFailure: read.failure },
+				'grant not read'
+			);
+		}
+	}
+	await keeper.finish('grant', outcomeOf('grant', grantFailure));
 
 	// The allowlist as it is now, which may have changed since the tenant connected, read once for the
 	// steps that follow: the invitations and the assignments are about the same people.
@@ -1169,6 +1209,9 @@ export interface SetupPageView {
 	// How many guest accounts the session deleted, and how many that its tenant admin ticked stay.
 	readonly deleted: number;
 	readonly guestsKept: number;
+	// The optional permissions that the app holds in the tenant by the platform's record, which the last
+	// session that read the grant made: the page says them once the session is over.
+	readonly optionalConsents: readonly OptionalConsent[];
 	// The people left, by the address that their allowlist entry gives: a person no longer on the
 	// allowlist is not left.
 	readonly people: readonly { readonly address: string; readonly reason: LeftPerson['reason'] }[];
@@ -1241,6 +1284,7 @@ export async function readSetupPage(
 			kept: progress.kept,
 			deleted: progress.deleted,
 			guestsKept: progress.guestsKept,
+			optionalConsents: row.optionalConsents,
 			people: progress.people.flatMap(({ matrixUserId, reason }) => {
 				const entry = entries.find((candidate) => candidate.matrixUserId === matrixUserId);
 				return entry === undefined ? [] : [{ address: entry.email, reason }];

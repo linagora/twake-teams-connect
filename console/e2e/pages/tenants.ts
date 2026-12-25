@@ -53,6 +53,12 @@ export function findTenantTodo(page: Page, tenantId: string): Locator {
 	return page.getByTestId(`connected-tenant-${tenantId}-todo`);
 }
 
+// What the rows of the connected tenants say of the optional permissions that the last session of
+// each found given: a row has the line only for a tenant that a session set up.
+export function findTenantsOptionalConsents(page: Page): Locator {
+	return page.locator('[data-testid^="connected-tenant-"][data-testid$="-optional-consents"]');
+}
+
 export function findAskHomeConnection(page: Page): Locator {
 	return page.getByTestId('ask-connection-home');
 }

@@ -44,6 +44,7 @@ function makeView(overrides: Partial<SetupPageView>): SetupPageView {
 		kept: 0,
 		deleted: 0,
 		guestsKept: 0,
+		optionalConsents: [],
 		people: [],
 		finishUrl: null,
 		...overrides

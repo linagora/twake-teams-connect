@@ -284,16 +284,65 @@ export class SimulatedDirectory {
 		return typeof added !== 'string';
 	}
 
-	hasAllAccountsGrant(tenantId: string, appId: string, scopes: readonly string[]): boolean {
+	// The permissions of Graph that the grant of the app for every account of the tenant holds: none where the
+	// tenant holds no such grant. The scopes that the bridge's refresh asks for apart, the files' and the
+	// photos', are consented to by what a session wrote here.
+	listAllAccountsGrantScopes(tenantId: string, appId: string): readonly string[] {
+		const application = this.findApplicationByAppId(tenantId, appId);
+		const graph = this.findApplicationByAppId(tenantId, GRAPH_APP_ID);
+		if (application === null || graph === null) return [];
+		return [
+			...new Set(
+				this.listGrantsOf(tenantId, application.id)
+					.filter((grant) => grant.consentType === 'AllPrincipals' && grant.resourceId === graph.id)
+					.flatMap((grant) => grant.scope.split(' '))
+					.filter((scope) => scope !== '')
+			)
+		];
+	}
+
+	// A tenant admin gives the app permissions of Graph for every account by hand, in the Entra admin center: the
+	// grant that the app holds for every account of the tenant, made if there is none, holds them besides what
+	// it held. False for an app the simulator does not know.
+	grantToAllAccountsByHand(tenantId: string, appId: string, scopes: readonly string[]): boolean {
+		const application =
+			this.findApplicationByAppId(tenantId, appId) ?? this.addApplication(tenantId, appId);
+		const graph = this.findApplicationByAppId(tenantId, GRAPH_APP_ID);
+		if (typeof application === 'string' || graph === null) return false;
+		const held = this.listGrantsOf(tenantId, application.id).find(
+			(grant) => grant.consentType === 'AllPrincipals' && grant.resourceId === graph.id
+		);
+		const named = [...new Set([...(held?.scope.split(' ') ?? []), ...scopes])]
+			.filter((scope) => scope !== '')
+			.join(' ');
+		if (held !== undefined) return this.updateGrantScope(tenantId, held.id, named) !== null;
+		const added = this.addGrant(tenantId, {
+			clientId: application.id,
+			consentType: 'AllPrincipals',
+			principalId: null,
+			resourceId: graph.id,
+			scope: named
+		});
+		return typeof added !== 'string';
+	}
+
+	// A tenant admin takes permissions back from the grant that the app holds for every account, by hand:
+	// "Revoke permission", as the guide says. False where the app holds no such grant.
+	revokeFromAllAccountsByHand(tenantId: string, appId: string, scopes: readonly string[]): boolean {
 		const application = this.findApplicationByAppId(tenantId, appId);
 		const graph = this.findApplicationByAppId(tenantId, GRAPH_APP_ID);
 		if (application === null || graph === null) return false;
-		const granted = new Set(
-			this.listGrantsOf(tenantId, application.id)
-				.filter((grant) => grant.consentType === 'AllPrincipals' && grant.resourceId === graph.id)
-				.flatMap((grant) => grant.scope.split(' '))
+		const held = this.listGrantsOf(tenantId, application.id).find(
+			(grant) => grant.consentType === 'AllPrincipals' && grant.resourceId === graph.id
 		);
-		return scopes.every((scope) => granted.has(scope));
+		if (held === undefined) return false;
+		const kept = held.scope.split(' ').filter((scope) => scope !== '' && !scopes.includes(scope));
+		return this.updateGrantScope(tenantId, held.id, kept.join(' ')) !== null;
+	}
+
+	hasAllAccountsGrant(tenantId: string, appId: string, scopes: readonly string[]): boolean {
+		const granted = new Set(this.listAllAccountsGrantScopes(tenantId, appId));
+		return scopes.length > 0 && scopes.every((scope) => granted.has(scope));
 	}
 
 	#ensureGraph(tenantId: string): void {

@@ -77,6 +77,27 @@ export const SPANISH: Catalogue = {
 			'Asignar las cuentas de invitado a la aplicación: en Usuarios y grupos (Users and groups), seleccione Agregar usuario o grupo (Add user/group), elija cada cuenta de invitado y seleccione Asignar (Assign).',
 		script: (appId) =>
 			`Para un inquilino asociado, un script hace todo esto con un solo comando, cuentas de invitado incluidas: ${SCRIPT_NAME}, que puede darle la persona que le envió esta URL de conexión. Su parámetro -AppId es ${appId}.`,
+		optional: {
+			title: 'Permisos opcionales',
+			intro: `El puente funciona sin ellos. Un permiso que usted marca se suma a los que la aplicación ${APP_NAME} tiene para todas las cuentas de su inquilino, y no se quita ninguno.`,
+			grantNote:
+				'Si marca una casilla, la página de consentimiento de Microsoft también enumera DelegatedPermissionGrant.ReadWrite.All: la sesión lo necesita para añadir un permiso a la aplicación.',
+			unticked:
+				'Una casilla sin marcar no añade nada. Podrá dar el permiso más tarde, con una URL de actualización que la organización le enviará.',
+			given: (list) => `Ya concedidos, según el último registro de la plataforma: ${list}.`,
+			consents: {
+				files: {
+					label: 'Archivos adjuntos en Teams',
+					name: 'archivos',
+					text: 'Permite al puente leer los archivos que las personas adjuntan a sus mensajes de Teams y transmitirlos a Twake Chat. Sin él, Twake Chat solo muestra el nombre del archivo. El permiso cubre todos los archivos que la cuenta vinculada puede abrir; el puente solo lee los que adjunta un mensaje.'
+				},
+				photos: {
+					label: 'Fotos de perfil',
+					name: 'fotos',
+					text: 'Permite al puente mostrar la foto de perfil de cada persona de Teams como avatar en Twake Chat. Sin él, el avatar es una letra. Una foto puede tardar un día en aparecer. El permiso en sí da acceso al perfil básico de todas las cuentas de su inquilino (nombre, dirección de correo electrónico y foto); el puente solo lee las fotos.'
+				}
+			}
+		},
 		setup: {
 			title: 'Lo que la plataforma hace además en su inquilino',
 			intro: `Una vez que usted da su consentimiento, la plataforma también prepara su inquilino, en su propia sesión: añade la aplicación ${APP_NAME} a su inquilino, le concede los seis permisos de abajo para todas las cuentas de su inquilino, luego elimina de su inquilino su aplicación de incorporación y no conserva ningún token.`,
@@ -92,7 +113,7 @@ export const SPANISH: Catalogue = {
 				'User.ReadBasic.All':
 					'Encontrar una cuenta de su inquilino por su dirección de correo electrónico.',
 				'Application.Read.All':
-					'Leer las aplicaciones de su inquilino, para encontrar la de la pasarela.',
+					'Leer las aplicaciones de su inquilino, para encontrar la del puente y leer los permisos que se le han concedido.',
 				'Application.ReadWrite.All': `Añadir la aplicación ${APP_NAME} a su inquilino y eliminar de él la aplicación de incorporación.`,
 				'AppRoleAssignment.ReadWrite.All': `Asignar cuentas a la aplicación ${APP_NAME}.`,
 				'DelegatedPermissionGrant.ReadWrite.All': `Conceder a la aplicación ${APP_NAME} sus permisos para todas las cuentas de su inquilino.`,
@@ -154,6 +175,8 @@ export const SPANISH: Catalogue = {
 				deleted: (count) => `Cuentas de invitado eliminadas: ${count}.`,
 				guestsKept: (count) =>
 					`Cuentas de invitado conservadas: ${count}. O bien la lista de permitidos de otra organización aún las nombra, o bien su persona ha vuelto, o bien su asignación no se quitó.`,
+				optionalHeld: (list) =>
+					`Permisos opcionales que la aplicación tiene en su inquilino: ${list}.`,
 				peopleTitle: `Personas a las que la plataforma no pudo asignar`,
 				peopleIntro: `La plataforma no encontró ninguna cuenta, o encontró varias, en la dirección de correo electrónico de estas personas de la lista de permitidos, y no les asignó ninguna. Corrija la dirección en la lista de permitidos o la cuenta, y asigne después la cuenta usted mismo, como dicen los pasos de abajo.`,
 				peopleReasons: {
@@ -212,6 +235,7 @@ export const SPANISH: Catalogue = {
 				'Esta lista cambió mientras la página estaba abierta. Vuelva a leerla antes de marcar la casilla.',
 			deleteGone:
 				'Ya no queda ninguna cuenta de invitado que eliminar: la lista cambió mientras la página estaba abierta.',
+			ticksCleared: 'Ya no hay ninguna casilla marcada: marque de nuevo las que quiera.',
 			noChanges:
 				'No hay ningún cambio pendiente: la sesión solo comprueba que su inquilino está como lo pide la lista de permitidos de la organización, y después elimina de su inquilino su aplicación de incorporación.',
 			againTitle: 'Por qué Microsoft le vuelve a pedir su consentimiento',

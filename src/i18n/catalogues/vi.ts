@@ -76,6 +76,27 @@ export const VIETNAMESE: Catalogue = {
 			'Gán các tài khoản khách vào ứng dụng: trong Users and groups, chọn Add user/group, chọn từng tài khoản khách, rồi chọn Assign.',
 		script: (appId) =>
 			`Với tenant đối tác, tập lệnh ${SCRIPT_NAME} thực hiện tất cả những việc này chỉ bằng một lệnh, kể cả các tài khoản khách; người đã gửi cho bạn URL kết nối này có thể cung cấp tập lệnh đó. Tham số -AppId của tập lệnh là ${appId}.`,
+		optional: {
+			title: 'Quyền tùy chọn',
+			intro: `Cầu nối vẫn hoạt động khi không có chúng. Quyền mà bạn chọn sẽ được thêm vào các quyền mà ứng dụng ${APP_NAME} đang có cho mọi tài khoản trong tenant của bạn, và không quyền nào bị gỡ.`,
+			grantNote:
+				'Nếu bạn chọn một ô, trang đồng ý của Microsoft cũng liệt kê DelegatedPermissionGrant.ReadWrite.All: phiên cần quyền này để thêm một quyền vào ứng dụng.',
+			unticked:
+				'Ô để trống thì không thêm gì. Bạn có thể cấp quyền sau, bằng một URL cập nhật mà tổ chức sẽ gửi cho bạn.',
+			given: (list) => `Đã cấp, theo bản ghi gần nhất của nền tảng: ${list}.`,
+			consents: {
+				files: {
+					label: 'Tệp đính kèm trong Teams',
+					name: 'tệp',
+					text: 'Cho phép cầu nối đọc các tệp mà mọi người đính kèm vào tin nhắn Teams của họ và chuyển chúng sang Twake Chat. Nếu không có, Twake Chat chỉ hiển thị tên tệp. Quyền này bao gồm mọi tệp mà tài khoản đã liên kết có thể mở; cầu nối chỉ đọc những tệp mà tin nhắn đính kèm.'
+				},
+				photos: {
+					label: 'Ảnh hồ sơ',
+					name: 'ảnh',
+					text: 'Cho phép cầu nối hiển thị ảnh hồ sơ của từng người trong Teams làm ảnh đại diện trong Twake Chat. Nếu không có, ảnh đại diện chỉ là một chữ cái. Một ảnh có thể mất một ngày mới xuất hiện. Bản thân quyền này cho truy cập hồ sơ cơ bản của mọi tài khoản trong tenant của bạn (tên, địa chỉ email và ảnh); cầu nối chỉ đọc ảnh.'
+				}
+			}
+		},
 		setup: {
 			title: 'Nền tảng còn làm gì trong tenant của bạn',
 			intro: `Sau khi bạn đồng ý, nền tảng cũng thiết lập tenant của bạn, ngay trong phiên của bạn: thêm ứng dụng ${APP_NAME} vào tenant của bạn, cấp cho ứng dụng sáu quyền dưới đây cho mọi tài khoản trong tenant của bạn, rồi xóa ứng dụng onboarding của nền tảng khỏi tenant của bạn và không giữ lại token nào.`,
@@ -90,7 +111,7 @@ export const VIETNAMESE: Catalogue = {
 				'User.Read': 'Đọc hồ sơ của bạn, cùng tên và các miền của tổ chức bạn.',
 				'User.ReadBasic.All': 'Tìm một tài khoản trong tenant của bạn theo địa chỉ email.',
 				'Application.Read.All':
-					'Đọc các ứng dụng trong tenant của bạn, để tìm ứng dụng của cầu nối.',
+					'Đọc các ứng dụng trong tenant của bạn, để tìm ứng dụng của cầu nối và đọc các quyền đã cấp cho nó.',
 				'Application.ReadWrite.All': `Thêm ứng dụng ${APP_NAME} vào tenant của bạn và xóa ứng dụng onboarding khỏi đó.`,
 				'AppRoleAssignment.ReadWrite.All': `Gán tài khoản cho ứng dụng ${APP_NAME}.`,
 				'DelegatedPermissionGrant.ReadWrite.All': `Cấp cho ứng dụng ${APP_NAME} các quyền của nó cho mọi tài khoản trong tenant của bạn.`,
@@ -152,6 +173,7 @@ export const VIETNAMESE: Catalogue = {
 				deleted: (count) => `Số tài khoản khách đã xóa: ${count}.`,
 				guestsKept: (count) =>
 					`Số tài khoản khách được giữ lại: ${count}. Hoặc danh sách cho phép của một tổ chức khác vẫn nêu họ, hoặc người đó đã quay lại, hoặc việc gán của họ chưa được hủy.`,
+				optionalHeld: (list) => `Quyền tùy chọn mà ứng dụng đang có trong tenant của bạn: ${list}.`,
 				peopleTitle: `Những người mà nền tảng không gán được`,
 				peopleIntro: `Nền tảng không tìm thấy tài khoản nào, hoặc tìm thấy nhiều tài khoản, ở địa chỉ email của những người này trong danh sách cho phép, và không gán gì cho họ. Hãy sửa địa chỉ trong danh sách cho phép hoặc sửa tài khoản, rồi tự gán tài khoản, như các bước bên dưới nêu.`,
 				peopleReasons: {
@@ -209,6 +231,7 @@ export const VIETNAMESE: Catalogue = {
 			deleteChanged:
 				'Danh sách này đã thay đổi khi trang đang mở. Hãy đọc lại trước khi chọn ô này.',
 			deleteGone: 'Không còn tài khoản khách nào để xóa: danh sách đã thay đổi khi trang đang mở.',
+			ticksCleared: 'Hiện không còn ô nào được chọn: hãy chọn lại những ô bạn muốn.',
 			noChanges:
 				'Không có thay đổi nào đang chờ: phiên chỉ kiểm tra tenant của bạn có đúng như danh sách cho phép của tổ chức yêu cầu, rồi xóa ứng dụng onboarding của mình khỏi tenant của bạn.',
 			againTitle: 'Vì sao Microsoft hỏi lại sự đồng ý của bạn',

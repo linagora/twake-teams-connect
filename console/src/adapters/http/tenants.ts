@@ -5,7 +5,12 @@ import type {
 	TenantChange,
 	TenantIssue
 } from '@/application/ports/console-api';
-import type { OrganizationTenants, Tenant } from '@/domain/organization';
+import {
+	findOptionalConsent,
+	type OptionalConsent,
+	type OrganizationTenants,
+	type Tenant
+} from '@/domain/organization';
 import {
 	findTenantValueName,
 	findTenantValueProblem,
@@ -25,6 +30,17 @@ function readRole(value: unknown): ConnectionRole | null {
 	return value === 'home' || value === 'partner' ? value : null;
 }
 
+// The optional permissions a tenant's answer names, or null where it names none because no session set the
+// tenant up. A word of a later platform, which this build cannot word, is left out as a role is in
+// /console/api/me.
+function readOptionalConsents(value: unknown): readonly OptionalConsent[] | null {
+	if (!Array.isArray(value)) return null;
+	return value.flatMap((word: unknown) => {
+		const known = typeof word === 'string' ? findOptionalConsent(word) : null;
+		return known === null ? [] : [known];
+	});
+}
+
 function readTenant(value: unknown): Tenant | null {
 	const body = asRecord(value);
 	if (body === null) return null;
@@ -37,7 +53,13 @@ function readTenant(value: unknown): Tenant | null {
 	) {
 		return null;
 	}
-	return { id, name, emailDomains: emailDomains.map(String) };
+	const optionalConsents = readOptionalConsents(body['optionalConsents']);
+	return {
+		id,
+		name,
+		emailDomains: emailDomains.map(String),
+		...(optionalConsents === null ? {} : { optionalConsents })
+	};
 }
 
 function readTenants(value: unknown): OrganizationTenants | null {

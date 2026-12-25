@@ -76,6 +76,28 @@ export const FRENCH: Catalogue = {
 			'Attribuer les comptes invités à l’application : sous Utilisateurs et groupes (Users and groups), Ajouter un utilisateur/groupe (Add user/group), choisissez chaque compte invité, puis Attribuer (Assign).',
 		script: (appId) =>
 			`Pour un tenant partenaire, un script fait tout cela en une commande, comptes invités compris : ${SCRIPT_NAME}, que la personne qui vous a envoyé cette URL de connexion peut vous donner. Son paramètre -AppId est ${appId}.`,
+		optional: {
+			title: 'Permissions facultatives',
+			intro: `La passerelle fonctionne sans elles. Une permission que vous cochez s’ajoute à celles que l’application ${APP_NAME} détient pour tous les comptes de votre tenant, et aucune n’est retirée.`,
+			grantNote:
+				'Si vous cochez une case, la page de consentement de Microsoft liste aussi DelegatedPermissionGrant.ReadWrite.All : la session en a besoin pour ajouter une permission à l’application.',
+			unticked:
+				'Une case non cochée n’ajoute rien. Vous pourrez donner la permission plus tard, avec une URL de mise à jour que l’organisation vous enverra.',
+			given: (list) =>
+				`Déjà données, d’après le dernier enregistrement de la plateforme : ${list}.`,
+			consents: {
+				files: {
+					label: 'Fichiers joints dans Teams',
+					name: 'fichiers',
+					text: 'Permet à la passerelle de lire les fichiers que les gens joignent à leurs messages Teams et de les transmettre dans Twake Chat. Sans elle, Twake Chat n’affiche que le nom du fichier. La permission couvre tous les fichiers que le compte lié peut ouvrir ; la passerelle ne lit que ceux qu’un message joint.'
+				},
+				photos: {
+					label: 'Photos de profil',
+					name: 'photos',
+					text: 'Permet à la passerelle d’afficher la photo de profil de chaque personne de Teams comme avatar dans Twake Chat. Sans elle, l’avatar est une lettre. Une photo peut mettre un jour à apparaître. La permission donne accès au profil de base de tous les comptes de votre tenant (nom, adresse e-mail et photo) ; la passerelle ne lit que les photos.'
+				}
+			}
+		},
 		setup: {
 			title: 'Ce que la plateforme fait aussi dans votre tenant',
 			intro: `Une fois que vous avez consenti, la plateforme prépare aussi votre tenant, dans votre propre session : elle ajoute l’application ${APP_NAME} à votre tenant, lui accorde les six permissions ci-dessous pour tous les comptes de votre tenant, puis supprime de votre tenant son application d’onboarding et ne garde aucun jeton.`,
@@ -90,7 +112,7 @@ export const FRENCH: Catalogue = {
 				'User.Read': 'Lire votre profil, ainsi que le nom et les domaines de votre organisation.',
 				'User.ReadBasic.All': 'Trouver un compte de votre tenant par son adresse e-mail.',
 				'Application.Read.All':
-					'Lire les applications de votre tenant, pour trouver celle de la passerelle.',
+					'Lire les applications de votre tenant, pour trouver celle de la passerelle et lire les permissions qui lui sont accordées.',
 				'Application.ReadWrite.All': `Ajouter l’application ${APP_NAME} à votre tenant, et en supprimer l’application d’onboarding.`,
 				'AppRoleAssignment.ReadWrite.All': `Attribuer des comptes à l’application ${APP_NAME}.`,
 				'DelegatedPermissionGrant.ReadWrite.All': `Accorder à l’application ${APP_NAME} ses permissions pour tous les comptes de votre tenant.`,
@@ -152,6 +174,8 @@ export const FRENCH: Catalogue = {
 				deleted: (count) => `Comptes invités supprimés : ${count}.`,
 				guestsKept: (count) =>
 					`Comptes invités conservés : ${count}. Soit la liste d’autorisation d’une autre organisation les nomme encore, soit leur personne est revenue, soit leur attribution n’a pas été retirée.`,
+				optionalHeld: (list) =>
+					`Permissions facultatives que l’application détient dans votre tenant : ${list}.`,
 				peopleTitle: `Personnes que la plateforme n’a pas pu attribuer`,
 				peopleIntro: `La plateforme n’a trouvé aucun compte, ou plusieurs, à l’adresse e-mail de ces personnes de la liste d’autorisation, et n’en a attribué aucun. Corrigez l’adresse dans la liste d’autorisation ou le compte, puis attribuez vous-même le compte, comme le disent les étapes ci-dessous.`,
 				peopleReasons: {
@@ -212,6 +236,7 @@ export const FRENCH: Catalogue = {
 				'Cette liste a changé pendant que la page était ouverte. Relisez-la avant de cocher la case.',
 			deleteGone:
 				'Il n’y a plus de compte invité à supprimer : la liste a changé pendant que la page était ouverte.',
+			ticksCleared: 'Plus aucune case n’est cochée : cochez de nouveau celles que vous voulez.',
 			noChanges:
 				'Aucun changement n’est en attente : la session vérifie seulement que votre tenant est tel que la liste d’autorisation de l’organisation le demande, puis supprime son application d’onboarding de votre tenant.',
 			againTitle: 'Pourquoi Microsoft vous redemande votre consentement',

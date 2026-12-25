@@ -268,16 +268,18 @@ describe('the deletion of the guest accounts of the people who left', () => {
 		expect(failures).toEqual([]);
 	});
 
-	it('shows no box while nobody left, and answers the link of the page with the redirect to Microsoft', async () => {
+	it('shows no box of the guest accounts while nobody left, and answers the link of the page with the redirect to Microsoft', async () => {
 		const url = await askUpdateUrl();
 		const owner = new Browser();
 
 		const shown = await owner.visit(url);
 		const started = await owner.visit(`${url}/setup`);
 
-		expect(shown.html).not.toContain('<form');
-		expect(shown.html).toContain(`href="${new URL(url).pathname}/setup"`);
-		expect(shown.headers.get('content-security-policy')).toContain("form-action 'none'");
+		expect(shown.html).not.toContain('name="deleteGuests"');
+		expect(shown.html).not.toContain(makePageText('fr', fr.update.deleteTitle));
+		// The tenant gave no optional permission, so that their boxes are the page's one form.
+		expect(shown.html).toContain('<input type="checkbox" name="files" value="1">');
+		expect(shown.headers.get('content-security-policy')).toContain("form-action 'self'");
 		expect(started.status).toBe(302);
 		expect(started.location?.searchParams.get('scope')).not.toContain(DELETE_SCOPE);
 		expect(await readTenant()).toMatchObject({ setup: 'done' });
@@ -448,7 +450,7 @@ describe('the deletion of the guest accounts of the people who left', () => {
 		await restoreEverybody();
 	});
 
-	it('tells a tick that names a list that is empty now that no guest account is left to delete, above the button, and shows no box', async () => {
+	it('tells a tick that names a list that is empty now that no guest account is left to delete, above the button, and shows no box of the guest accounts', async () => {
 		await putAllowlist([ADA, CAL, DEE, EVA]);
 		const url = await askUpdateUrl();
 		const owner = new Browser();
@@ -463,7 +465,11 @@ describe('the deletion of the guest accounts of the people who left', () => {
 		const again = await owner.visit(sent.location);
 		expect(again.html).toContain(makePageText('fr', fr.update.deleteGone));
 		expect(again.html).not.toContain(makePageText('fr', fr.update.deleteChanged));
-		expect(again.html).not.toContain('<form');
+		expect(again.html).not.toContain('name="deleteGuests"');
+		// The boxes of the optional permissions are still on the page, and none is ticked now: the sentence
+		// says so, in the same alert.
+		expect(again.html).toContain('name="files"');
+		expect(again.html).toContain(makePageText('fr', fr.update.ticksCleared));
 		// Nothing waits, and the title has its sentence under it.
 		expect(again.html).toContain(makePageText('fr', fr.update.noChanges));
 	});

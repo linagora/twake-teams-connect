@@ -1,0 +1,1 @@
+ALTER TABLE "platform"."tenant_setups" ADD COLUMN "optional_consents" text[] DEFAULT '{}'::text[] NOT NULL;

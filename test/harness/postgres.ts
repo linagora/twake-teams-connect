@@ -413,8 +413,11 @@ export async function saveTenantSetup(
 		readonly state: 'done' | 'incomplete';
 		readonly failedStep: string | null;
 		readonly left?: readonly { readonly step: string; readonly reason: string }[];
+		// The optional permissions that the grant held when the session read it, as the platform's words.
+		readonly optionalConsents?: readonly string[];
 	}
 ): Promise<void> {
+	const optionalConsents = [...(setup.optionalConsents ?? [])];
 	const progress =
 		setup.left === undefined
 			? null
@@ -438,7 +441,7 @@ export async function saveTenantSetup(
 					finishUrl: null
 				});
 	await withConnection(platformUrl, async (sql) => {
-		await sql`insert into platform.tenant_setups (bridge_id, tenant_id, state, failed_step, progress) values (${bridgeId}, ${tenantId}, ${setup.state}, ${setup.failedStep}, ${progress}::jsonb)`;
+		await sql`insert into platform.tenant_setups (bridge_id, tenant_id, state, failed_step, progress, optional_consents) values (${bridgeId}, ${tenantId}, ${setup.state}, ${setup.failedStep}, ${progress}::jsonb, ${optionalConsents}::text[])`;
 	});
 }
 
