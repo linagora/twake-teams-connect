@@ -434,7 +434,8 @@
 			"optionalConsentsNone": "Optional permissions given: none.",
 			"optionalConsent": {
 				"files": "files",
-				"photos": "photos"
+				"photos": "photos",
+				"edits": "edits and deletions"
 			}
 		},
 		"todo": {

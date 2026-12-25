@@ -436,15 +436,19 @@ for (const locale of LOCALES) {
 			// No session set the tenant up: the platform tells no permission, and its row has no line for them.
 			await expect(findConnectedTenants(page)).toHaveCount(1);
 			await expect(findTenantsOptionalConsents(page)).toHaveCount(0);
-			const { files, photos } = words.connected.optionalConsentNames;
+			const { files, photos, edits } = words.connected.optionalConsentNames;
 			// Each read says something other than the one before it, so that the line cannot pass for the
 			// answer that the page has not shown yet.
 			const reads: readonly { readonly told: readonly string[]; readonly says: string }[] = [
 				{
+					told: ['files', 'photos', 'edits'],
+					says: words.connected.optionalConsents(`${files}, ${photos}, ${edits}`)
+				},
+				{
 					told: ['files', 'photos'],
 					says: words.connected.optionalConsents(`${files}, ${photos}`)
 				},
-				{ told: ['photos'], says: words.connected.optionalConsents(photos) },
+				{ told: ['edits'], says: words.connected.optionalConsents(edits) },
 				{ told: [], says: words.connected.optionalConsentsNone },
 				// A permission of a later platform is one that this build cannot word: it leaves it out.
 				{ told: ['files', 'calendars'], says: words.connected.optionalConsents(files) }
