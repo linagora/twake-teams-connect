@@ -351,8 +351,12 @@ export interface RoomsTexts {
 	// leave it: the room stays with its history, and no longer crosses.
 	readonly unbridged: string;
 	// In a portal room that closes because no internal user with a link is left in its chat, before
-	// the bridge bot and the ghosts leave it: the same, and what to do to have the chat again.
+	// the bridge bot and the ghosts leave it: the same, and what to do to have the chat again by
+	// linking again, since the links of its internal users ended.
 	readonly closed: string;
+	// The same room closing because Teams removed its last linked internal users from the chat: their
+	// links stand, so that they ask someone in the chat to add them again, or open another chat.
+	readonly closedAfterRemoval: string;
 }
 
 // What the bridge bot writes in Twake Chat, in its direct chats and in the portal rooms. The

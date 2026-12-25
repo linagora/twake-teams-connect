@@ -520,7 +520,9 @@ export const ITALIAN: Catalogue = {
 			unbridged:
 				'Il bridge tra Twake Chat e Microsoft Teams è stato eliminato: questa stanza non è più collegata alla sua chat di Teams. Ciò che vi si scrive non arriva più in Teams, e i messaggi di Teams non arrivano più qui. La stanza e la sua cronologia restano qui; le persone di Teams e il bot del bridge la lasciano.',
 			closed:
-				'Questa stanza non è più collegata alla sua chat di Microsoft Teams: nessuna persona di Twake Chat partecipa più a quella chat tramite un collegamento con Teams. Ciò che vi si scrive non arriva più in Teams, e i messaggi di Teams non arrivano più qui. Le persone di Teams e il bot del bridge la lasciano, così come le persone il cui collegamento è terminato. Per riprendere questa chat in Twake Chat, colleghi di nuovo il Suo account Teams inviando «link» al bot del bridge: si aprirà in una nuova stanza.'
+				'Questa stanza non è più collegata alla sua chat di Microsoft Teams: nessuna persona di Twake Chat partecipa più a quella chat tramite un collegamento con Teams. Ciò che vi si scrive non arriva più in Teams, e i messaggi di Teams non arrivano più qui. Le persone di Teams e il bot del bridge la lasciano, così come le persone il cui collegamento è terminato. Per riprendere questa chat in Twake Chat, colleghi di nuovo il Suo account Teams inviando «link» al bot del bridge: si aprirà in una nuova stanza.',
+			closedAfterRemoval:
+				'Questa stanza non è più collegata alla sua chat di Microsoft Teams: nessuna persona di Twake Chat fa più parte di quella chat in Teams. Ciò che vi si scrive non arriva più in Teams, e i messaggi di Teams non arrivano più qui. Le persone di Teams e il bot del bridge la lasciano; la stanza e la sua cronologia restano qui. Per riprendere questa chat, chieda a qualcuno della chat di Teams di aggiungerLa di nuovo: si aprirà in una nuova stanza con il suo prossimo messaggio. Può anche aprire un’altra chat inviando «chat <e-mail>» al bot del bridge.'
 		}
 	}
 };

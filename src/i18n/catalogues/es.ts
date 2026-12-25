@@ -519,7 +519,9 @@ export const SPANISH: Catalogue = {
 			unbridged:
 				'El puente entre Twake Chat y Microsoft Teams se ha eliminado: esta sala ya no está conectada a su chat de Teams. Lo que se escriba aquí ya no llega a Teams, y los mensajes de Teams ya no llegan aquí. La sala y su historial permanecen aquí; las personas de Teams y el bot del puente la abandonan.',
 			closed:
-				'Esta sala ya no está conectada a su chat de Microsoft Teams: nadie de Twake Chat participa ya en ese chat mediante una vinculación con Teams. Lo que se escriba aquí ya no llega a Teams, y los mensajes de Teams ya no llegan aquí. Las personas de Teams y el bot del puente la abandonan, igual que las personas cuya vinculación ha terminado. Para retomar este chat en Twake Chat, vincule de nuevo su cuenta de Teams enviando «link» al bot del puente: se abrirá en una sala nueva.'
+				'Esta sala ya no está conectada a su chat de Microsoft Teams: nadie de Twake Chat participa ya en ese chat mediante una vinculación con Teams. Lo que se escriba aquí ya no llega a Teams, y los mensajes de Teams ya no llegan aquí. Las personas de Teams y el bot del puente la abandonan, igual que las personas cuya vinculación ha terminado. Para retomar este chat en Twake Chat, vincule de nuevo su cuenta de Teams enviando «link» al bot del puente: se abrirá en una sala nueva.',
+			closedAfterRemoval:
+				'Esta sala ya no está conectada a su chat de Microsoft Teams: nadie de Twake Chat forma ya parte de ese chat en Teams. Lo que se escriba aquí ya no llega a Teams, y los mensajes de Teams ya no llegan aquí. Las personas de Teams y el bot del puente la abandonan; la sala y su historial permanecen aquí. Para retomar este chat, pida a alguien del chat de Teams que le vuelva a añadir: se abrirá en una sala nueva con su próximo mensaje. También puede abrir otro chat enviando «chat <correo>» al bot del puente.'
 		}
 	}
 };

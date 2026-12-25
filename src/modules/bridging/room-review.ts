@@ -178,7 +178,7 @@ async function closeRoom(
 		if (deleted.length === 0) return false;
 		await enqueueRoomClosing(tx, {
 			roomId,
-			notice: { kind: 'portalRoomClosed' },
+			notice: { kind: 'portalRoomClosed', cause: 'no_link' },
 			removed: leaving
 		});
 		return true;

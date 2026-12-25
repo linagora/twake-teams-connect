@@ -517,7 +517,9 @@ export const FRENCH: Catalogue = {
 			unbridged:
 				'La passerelle entre Twake Chat et Microsoft Teams est supprimée : ce salon n’est plus relié à sa discussion Teams. Ce qui s’y écrit n’arrive plus dans Teams, et les messages de Teams n’y arrivent plus. Le salon et son historique restent ici ; les personnes de Teams et le bot de la passerelle le quittent.',
 			closed:
-				'Ce salon n’est plus relié à sa discussion Microsoft Teams : plus aucune personne de Twake Chat n’y participe avec une liaison à Teams. Ce qui s’y écrit n’arrive plus dans Teams, et les messages de Teams n’y arrivent plus. Les personnes de Teams et le bot de la passerelle le quittent, ainsi que les personnes dont la liaison a pris fin. Pour reprendre cette discussion dans Twake Chat, reliez de nouveau votre compte Teams en envoyant link au bot de la passerelle : elle s’ouvrira dans un nouveau salon.'
+				'Ce salon n’est plus relié à sa discussion Microsoft Teams : plus aucune personne de Twake Chat n’y participe avec une liaison à Teams. Ce qui s’y écrit n’arrive plus dans Teams, et les messages de Teams n’y arrivent plus. Les personnes de Teams et le bot de la passerelle le quittent, ainsi que les personnes dont la liaison a pris fin. Pour reprendre cette discussion dans Twake Chat, reliez de nouveau votre compte Teams en envoyant link au bot de la passerelle : elle s’ouvrira dans un nouveau salon.',
+			closedAfterRemoval:
+				'Ce salon n’est plus relié à sa discussion Microsoft Teams : plus aucune personne de Twake Chat n’en fait partie dans Teams. Ce qui s’y écrit n’arrive plus dans Teams, et les messages de Teams n’y arrivent plus. Les personnes de Teams et le bot de la passerelle le quittent ; le salon et son historique restent ici. Pour reprendre cette discussion, demandez à une personne de la discussion Teams de vous y ajouter de nouveau : elle s’ouvrira dans un nouveau salon avec son prochain message. Vous pouvez aussi ouvrir une autre discussion en envoyant chat <email> au bot de la passerelle.'
 		}
 	}
 };

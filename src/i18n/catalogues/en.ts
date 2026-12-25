@@ -505,7 +505,9 @@ export const ENGLISH: Catalogue = {
 			unbridged:
 				'The bridge between Twake Chat and Microsoft Teams has been removed: this room is no longer bridged to its Teams chat. What is written here no longer reaches Teams, and messages from Teams no longer arrive here. The room and its history stay here; the people from Teams and the bridge bot leave it.',
 			closed:
-				'This room is no longer bridged to its Microsoft Teams chat: no one from Twake Chat takes part in that chat through a link to Teams anymore. What is written here no longer reaches Teams, and messages from Teams no longer arrive here. The people from Teams and the bridge bot leave it, and so do the people whose link ended. To pick this chat up again in Twake Chat, link your Teams account again by sending “link” to the bridge bot: it will open in a new room.'
+				'This room is no longer bridged to its Microsoft Teams chat: no one from Twake Chat takes part in that chat through a link to Teams anymore. What is written here no longer reaches Teams, and messages from Teams no longer arrive here. The people from Teams and the bridge bot leave it, and so do the people whose link ended. To pick this chat up again in Twake Chat, link your Teams account again by sending “link” to the bridge bot: it will open in a new room.',
+			closedAfterRemoval:
+				'This room is no longer bridged to its Microsoft Teams chat: no one from Twake Chat is a member of that chat in Teams anymore. What is written here no longer reaches Teams, and messages from Teams no longer arrive here. The people from Teams and the bridge bot leave it; the room and its history stay here. To pick this chat up again, ask someone in the Teams chat to add you back: it will open in a new room with its next message. You can also start another chat by sending “chat <email>” to the bridge bot.'
 		}
 	}
 };
