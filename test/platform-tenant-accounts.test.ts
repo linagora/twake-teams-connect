@@ -32,6 +32,7 @@ function makeProgress(people: SetupProgress['people']): SetupProgress {
 		organization: 'srv.example.com',
 		role: 'partner',
 		tenantName: 'Fabrikam Partners',
+		kind: 'connect',
 		bridgeProgress: 'waiting',
 		plan: ['application', 'grant', 'invitation', 'assignment', 'requirement', 'cleanup'],
 		done: ['application', 'grant'],

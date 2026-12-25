@@ -2,9 +2,10 @@ import { makeRandomToken } from '../../infra/crypto.js';
 import { makeUrlUnder } from '../../infra/url.js';
 import type { BridgeRunnerDeps } from '../bridges/creation.js';
 import { findBridge, type BridgeRow } from '../bridges/store.js';
-import { hasHomeTenant } from '../bridges/tenants.js';
+import { hasHomeTenant, normalizeTenants } from '../bridges/tenants.js';
 import { WAITING_FOR_HOME_TENANT, type ConnectionRole } from '../schema.js';
 import type { TraceAuthor } from '../trace/store.js';
+import { readTenantSetups } from './setups.js';
 import { saveConnection, type ConnectionRow } from './store.js';
 
 // A connection URL is the public address's `connect` path, then its token.
@@ -26,6 +27,20 @@ export function findRoleRefusal(
 	return role === 'home' && hasHomeTenant(bridge.tenants) ? 'home tenant exists' : null;
 }
 
+// What a URL is asked for: a connection URL, for the role that a tenant takes in the bridge, or an
+// update URL, for a tenant that the bridge holds already.
+export type ConnectionRequest =
+	| { readonly kind: 'connect'; readonly role: ConnectionRole }
+	| { readonly kind: 'update'; readonly tenantId: string };
+
+// The role of the tenant of the bridge that this id names, or null where the bridge holds none.
+function findHeldRole(bridge: BridgeRow, tenantId: string): ConnectionRole | null {
+	const { home, partners } = normalizeTenants(bridge.tenants);
+	const wanted = tenantId.toLowerCase();
+	if (home?.id.toLowerCase() === wanted) return 'home';
+	return partners.some(({ id }) => id.toLowerCase() === wanted) ? 'partner' : null;
+}
+
 export type AskResult =
 	| {
 			readonly kind: 'asked';
@@ -35,31 +50,59 @@ export type AskResult =
 	  }
 	| { readonly kind: 'not found' }
 	| { readonly kind: 'not running'; readonly bridge: BridgeRow }
-	| { readonly kind: 'home tenant exists'; readonly bridge: BridgeRow };
+	| { readonly kind: 'home tenant exists'; readonly bridge: BridgeRow }
+	// An update URL for a tenant that the bridge does not hold.
+	| { readonly kind: 'tenant not found'; readonly bridge: BridgeRow }
+	// An update URL for a tenant whose changes are made by hand, or with the script, as they were: no
+	// session set it up, so that no record tells what is left in it, or the platform's settings name no
+	// onboarding app, so that no session runs.
+	| { readonly kind: 'by hand'; readonly bridge: BridgeRow };
 
-// Gives a URL for a tenant to connect to the bridge in its role: its token goes to whoever asked in
-// the answer, and nowhere else. The URL keeps its author, whose name its use is recorded under.
+// Gives a URL for a tenant to connect to the bridge in its role, or, for a tenant that a session set
+// up, to apply the changes waiting in it: its token goes to whoever asked in the answer, and nowhere
+// else. The URL keeps its author, whose name its use is recorded under.
 export async function askConnection(
 	deps: BridgeRunnerDeps,
 	author: TraceAuthor,
 	bridgeId: string,
-	role: ConnectionRole
+	request: ConnectionRequest
 ): Promise<AskResult> {
 	const bridge = await findBridge(deps.database, bridgeId);
 	if (bridge === null || bridge.state === 'deleted') return { kind: 'not found' };
 	if (!isConnectable(bridge)) return { kind: 'not running', bridge };
-	const refusal = findRoleRefusal(bridge, role);
-	if (refusal !== null) return { kind: refusal, bridge };
+	let role: ConnectionRole;
+	if (request.kind === 'connect') {
+		const refusal = findRoleRefusal(bridge, request.role);
+		if (refusal !== null) return { kind: refusal, bridge };
+		role = request.role;
+	} else {
+		const held = findHeldRole(bridge, request.tenantId);
+		if (held === null) return { kind: 'tenant not found', bridge };
+		// Without an onboarding app the platform runs no session, so that every tenant is set up by hand,
+		// even one whose earlier session left a record.
+		const setups = await readTenantSetups(deps.database, bridge.id);
+		if (deps.config.onboarding === null || !setups.has(request.tenantId.toLowerCase())) {
+			return { kind: 'by hand', bridge };
+		}
+		role = held;
+	}
 	const token = makeRandomToken();
 	const connection = await saveConnection(deps.database, {
 		bridgeId: bridge.id,
 		role,
 		token,
 		expiresAt: new Date(Date.now() + deps.config.connectionUrlLifetimeMs),
+		...(request.kind === 'update' ? { forTenantId: request.tenantId.toLowerCase() } : {}),
 		author
 	});
 	deps.logger.info(
-		{ bridge: bridge.id, organization: bridge.organizationId, connection: connection.id, role },
+		{
+			bridge: bridge.id,
+			organization: bridge.organizationId,
+			connection: connection.id,
+			role,
+			...(connection.forTenantId === null ? {} : { forTenantId: connection.forTenantId })
+		},
 		'connection url asked'
 	);
 	return {

@@ -111,13 +111,17 @@ export function describeTenantSetupContract(
 				const url = context.setup.makeSignInUrl({
 					state: randomUUID(),
 					codeChallenge: makeCodeChallenge(verifier),
-					role
+					scopes: listSessionScopes(role)
 				});
 				const answer = await context.signIn(url, 'admin', 'accept');
 				const code = answer.kind === 'redirect' ? answer.url.searchParams.get('code') : null;
 				if (code === null) throw new Error('The sign-in gave no code');
 				const session = expectOk(
-					await context.setup.openSession({ code, codeVerifier: verifier, role })
+					await context.setup.openSession({
+						code,
+						codeVerifier: verifier,
+						scopes: listSessionScopes(role)
+					})
 				);
 				try {
 					await run(session, context);
@@ -136,7 +140,7 @@ export function describeTenantSetupContract(
 					context.setup.makeSignInUrl({
 						state: 'state',
 						codeChallenge: makeCodeChallenge('v'),
-						role: 'home'
+						scopes: listSessionScopes('home')
 					})
 				);
 
@@ -166,7 +170,7 @@ export function describeTenantSetupContract(
 						context.setup.makeSignInUrl({
 							state: 'state',
 							codeChallenge: makeCodeChallenge('v'),
-							role
+							scopes: listSessionScopes(role)
 						})
 					).searchParams
 						.get('scope')
@@ -190,7 +194,7 @@ export function describeTenantSetupContract(
 				const url = context.setup.makeSignInUrl({
 					state: 'declined-state',
 					codeChallenge: makeCodeChallenge('v'),
-					role: 'home'
+					scopes: listSessionScopes('home')
 				});
 
 				const answer = await context.signIn(url, 'admin', 'decline');
@@ -210,7 +214,7 @@ export function describeTenantSetupContract(
 				const url = context.setup.makeSignInUrl({
 					state: 'member-state',
 					codeChallenge: makeCodeChallenge('v'),
-					role: 'home'
+					scopes: listSessionScopes('home')
 				});
 
 				const answer = await context.signIn(url, 'member', 'accept');

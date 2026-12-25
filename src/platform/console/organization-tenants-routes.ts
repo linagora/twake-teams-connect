@@ -45,9 +45,11 @@ export function registerOrganizationTenantsChangeRoutes(
 			case 'invalid':
 				return reply.code(400).send({ error: 'invalid' });
 			case 'not found':
-				return reply.code(404).send({ error: 'not found' });
+			case 'tenant not found':
+				return reply.code(404).send({ error: asked.kind });
 			case 'not running':
 			case 'home tenant exists':
+			case 'by hand':
 				return reply.code(409).send({ error: asked.kind });
 		}
 	});

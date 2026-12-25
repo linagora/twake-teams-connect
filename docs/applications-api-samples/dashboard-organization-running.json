@@ -15,9 +15,9 @@
       "twakeChatUrl": "https://chat.acme.example.com",
       "state": "running",
       "failedStep": null,
-      "failedReason": null,
       "exitsInRow": 0,
       "links": 2,
+      "failedReason": null,
       "tenants": {
         "home": {
           "id": "6f2a1c64-0b5e-4a7d-9d41-1f3c8e5a7b20",
@@ -25,7 +25,13 @@
           "emailDomains": [
             "acme.example.com"
           ],
-          "setup": "done"
+          "setup": "waiting",
+          "changes": [
+            {
+              "kind": "person added",
+              "matrixUserId": "@j:acme.example.com"
+            }
+          ]
         },
         "partners": [
           {

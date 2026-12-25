@@ -1,7 +1,7 @@
 import type { FastifyError, FastifyInstance, FastifyReply } from 'fastify';
 import { z } from 'zod';
 
-import { httpUrl, tenantsSchema } from '../config.js';
+import { httpUrl, tenantId, tenantsSchema } from '../config.js';
 import { isSameSecret } from '../infra/crypto.js';
 import { reportError } from '../infra/errors.js';
 import { fetchAllowlistLinks } from './bridges/allowlist-links.js';
@@ -57,8 +57,13 @@ const bridgeRequestSchema = z.strictObject({
 	tenants: tenantsSchema.optional()
 });
 
-// The tenant a connection URL connects is the bridge's home tenant or one of its partner tenants.
-const connectionRequestSchema = z.object({ role: z.enum(CONNECTION_ROLES) });
+// The tenant a connection URL connects is the bridge's home tenant or one of its partner tenants, and
+// an update URL is for a tenant that the bridge holds already, which it names by its id: one or the
+// other, and nothing else, so that a mistyped key asks for nothing.
+const connectionRequestSchema = z.union([
+	z.strictObject({ role: z.enum(CONNECTION_ROLES) }),
+	z.strictObject({ tenantId })
+]);
 
 // What the API tells of a connection URL it gives: the URL itself, which holds the token that the
 // platform keeps no copy of, and which no other answer repeats.
@@ -66,6 +71,8 @@ export interface ConnectionView {
 	readonly id: string;
 	readonly bridgeId: string;
 	readonly role: ConnectionRole;
+	// The tenant that an update URL is for, null for a connection URL.
+	readonly tenantId: string | null;
 	readonly url: string;
 	readonly expiresAt: string;
 }
@@ -76,6 +83,7 @@ export interface PendingConnectionView {
 	readonly id: string;
 	readonly bridgeId: string;
 	readonly role: ConnectionRole;
+	readonly tenantId: string | null;
 	readonly createdAt: string;
 	readonly expiresAt: string;
 	// Why the last attempt through the URL failed, by the words of its page, and when.
@@ -87,6 +95,7 @@ export interface RevokedConnectionView {
 	readonly id: string;
 	readonly bridgeId: string;
 	readonly role: ConnectionRole;
+	readonly tenantId: string | null;
 	readonly expiresAt: string;
 	readonly revokedAt: string;
 }
@@ -216,7 +225,9 @@ export function registerAdminApi(app: FastifyInstance, deps: BridgeRunnerDeps): 
 					deps,
 					COMMAND_LINE,
 					request.params.id,
-					parsed.data.role
+					'role' in parsed.data
+						? { kind: 'connect', role: parsed.data.role }
+						: { kind: 'update', tenantId: parsed.data.tenantId }
 				);
 				switch (result.kind) {
 					case 'asked':
@@ -224,6 +235,7 @@ export function registerAdminApi(app: FastifyInstance, deps: BridgeRunnerDeps): 
 							id: result.connection.id,
 							bridgeId: result.connection.bridgeId,
 							role: result.connection.role,
+							tenantId: result.connection.forTenantId,
 							url: result.url,
 							expiresAt: result.connection.expiresAt.toISOString()
 						} satisfies ConnectionView);
@@ -234,7 +246,10 @@ export function registerAdminApi(app: FastifyInstance, deps: BridgeRunnerDeps): 
 							.code(409)
 							.send({ error: 'not running', bridge: await toBridgeView(result.bridge) });
 					case 'home tenant exists':
+					case 'by hand':
 						return reply.code(409).send({ error: result.kind });
+					case 'tenant not found':
+						return reply.code(404).send({ error: result.kind });
 				}
 			});
 			// The URLs still pending, for the platform admin to see before they give another.
@@ -326,6 +341,7 @@ function toPendingConnectionView(connection: ConnectionRow): PendingConnectionVi
 		id: connection.id,
 		bridgeId: connection.bridgeId,
 		role: connection.role,
+		tenantId: connection.forTenantId,
 		createdAt: connection.createdAt.toISOString(),
 		expiresAt: connection.expiresAt.toISOString(),
 		failure:
@@ -340,6 +356,7 @@ function toRevokedConnectionView(connection: RevokedConnectionRow): RevokedConne
 		id: connection.id,
 		bridgeId: connection.bridgeId,
 		role: connection.role,
+		tenantId: connection.forTenantId,
 		expiresAt: connection.expiresAt.toISOString(),
 		revokedAt: connection.revokedAt.toISOString()
 	};

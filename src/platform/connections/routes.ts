@@ -25,6 +25,7 @@ import {
 	renderFailurePage,
 	renderSetupElsewherePage,
 	renderSetupPage,
+	renderUpdatePage,
 	sendRenderedPage
 } from './pages.js';
 import { readSetupPage } from './setup-run.js';
@@ -60,7 +61,26 @@ export function registerConnectionRoutes(app: FastifyInstance, deps: ConnectionD
 		guarded(async (request, reply) => {
 			const { token } = request.params;
 			const opened = await openConnection(deps, token);
-			if (opened.kind === 'failed') return sendFailurePage(reply, request, opened.failure);
+			if (opened.kind === 'failed') {
+				return sendFailurePage(reply, request, opened.failure, opened.isUpdate);
+			}
+			if (opened.update !== null) {
+				// A platform that sets no tenant up has nothing to update, and no way by hand.
+				if (deps.setup === null) {
+					return sendFailurePage(reply, request, 'no tenant setup', true);
+				}
+				return sendRenderedPage(
+					reply,
+					renderUpdatePage(readLanguage(request), {
+						organization: opened.bridge.serverName,
+						role: opened.connection.role,
+						expiresAt: opened.connection.expiresAt,
+						addresses: opened.update.people.map(({ email }) => email),
+						scopes: opened.update.scopes,
+						continuePath: `/connect/${token}/setup`
+					})
+				);
+			}
 			const consentPath = `/connect/${token}/consent`;
 			return sendRenderedPage(
 				reply,
@@ -94,7 +114,9 @@ export function registerConnectionRoutes(app: FastifyInstance, deps: ConnectionD
 		'/connect/:token/setup',
 		guarded(async (request, reply) => {
 			const started = await startSetup(deps, request.params.token);
-			if (started.kind === 'failed') return sendFailurePage(reply, request, started.failure);
+			if (started.kind === 'failed') {
+				return sendFailurePage(reply, request, started.failure, started.isUpdate);
+			}
 			setLegCookie(reply, started.leg);
 			return sendRedirect(reply, started.url);
 		})
@@ -104,7 +126,9 @@ export function registerConnectionRoutes(app: FastifyInstance, deps: ConnectionD
 		'/connect/:token/consent',
 		guarded(async (request, reply) => {
 			const started = await startConsent(deps, request.params.token);
-			if (started.kind === 'failed') return sendFailurePage(reply, request, started.failure);
+			if (started.kind === 'failed') {
+				return sendFailurePage(reply, request, started.failure, started.isUpdate);
+			}
 			setLegCookie(reply, started.leg);
 			return sendRedirect(reply, started.url);
 		})
@@ -120,7 +144,9 @@ export function registerConnectionRoutes(app: FastifyInstance, deps: ConnectionD
 				readLegKey(request.headers.cookie, query.get('state') ?? '')
 			);
 			clearLegCookie(reply, query);
-			if (answered.kind === 'failed') return sendFailurePage(reply, request, answered.failure);
+			if (answered.kind === 'failed') {
+				return sendFailurePage(reply, request, answered.failure, answered.isUpdate);
+			}
 			setLegCookie(reply, answered.leg);
 			return sendRedirect(reply, answered.url);
 		})
@@ -141,7 +167,9 @@ export function registerConnectionRoutes(app: FastifyInstance, deps: ConnectionD
 				return sendSeeOther(reply, `/connect/setups/${connected.pageToken}`);
 			}
 			clearLegCookie(reply, query);
-			if (connected.kind === 'failed') return sendFailurePage(reply, request, connected.failure);
+			if (connected.kind === 'failed') {
+				return sendFailurePage(reply, request, connected.failure, connected.isUpdate);
+			}
 			if (connected.kind === 'declined') {
 				setLegCookie(reply, connected.leg);
 				return sendRenderedPage(
@@ -184,9 +212,10 @@ function readQuery(request: FastifyRequest): URLSearchParams {
 async function sendFailurePage(
 	reply: FastifyReply,
 	request: FastifyRequest,
-	failure: ConnectionFailure
+	failure: ConnectionFailure,
+	isUpdate = false
 ): Promise<FastifyReply> {
-	return sendRenderedPage(reply, renderFailurePage(readLanguage(request), failure));
+	return sendRenderedPage(reply, renderFailurePage(readLanguage(request), failure, isUpdate));
 }
 
 // To the page that follows a setup, once the browser has made its request: a refresh of that page

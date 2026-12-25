@@ -414,6 +414,65 @@ export async function saveTenantSetup(
 	});
 }
 
+// Leaves a tenant's setup as a session that started this long ago and never wrote its end does: no end
+// and an old start, which no turn is running behind.
+export async function leaveSetupRunning(
+	platformUrl: string,
+	bridgeId: string,
+	tenantId: string,
+	startedHoursAgo: number
+): Promise<void> {
+	await withConnection(platformUrl, async (sql) => {
+		await sql`update platform.tenant_setups set started_at = now() - make_interval(hours => ${startedHoursAgo}), ended_at = null where bridge_id = ${bridgeId} and tenant_id = ${tenantId}::uuid`;
+	});
+}
+
+// Leaves a tenant's setup as a session does at the end of its last step, when the cleanup is done and
+// its end is not written yet: it started a moment ago and has no end.
+export async function leaveSetupAtItsCleanup(
+	platformUrl: string,
+	bridgeId: string,
+	tenantId: string
+): Promise<void> {
+	await withConnection(platformUrl, async (sql) => {
+		await sql`update platform.tenant_setups set started_at = now(), ended_at = null, progress = jsonb_set(progress, '{done}', '["application","grant","invitation","assignment","requirement","cleanup"]'::jsonb) where bridge_id = ${bridgeId} and tenant_id = ${tenantId}::uuid`;
+	});
+}
+
+// Writes the end of a tenant's setup by hand, as a session's turn does.
+export async function endSetupByHand(
+	platformUrl: string,
+	bridgeId: string,
+	tenantId: string
+): Promise<void> {
+	await withConnection(platformUrl, async (sql) => {
+		await sql`update platform.tenant_setups set ended_at = now() where bridge_id = ${bridgeId} and tenant_id = ${tenantId}::uuid`;
+	});
+}
+
+// Forgets how a session left a tenant, which is then set up by hand again.
+export async function removeTenantSetup(
+	platformUrl: string,
+	bridgeId: string,
+	tenantId: string
+): Promise<void> {
+	await withConnection(platformUrl, async (sql) => {
+		await sql`delete from platform.tenant_setups where bridge_id = ${bridgeId} and tenant_id = ${tenantId}::uuid`;
+	});
+}
+
+// Records, as a session does, that a person's account in a tenant is assigned to the LINAGORA app.
+export async function saveAssignedAccount(
+	platformUrl: string,
+	bridgeId: string,
+	tenantId: string,
+	person: { readonly matrixUserId: string; readonly address: string }
+): Promise<void> {
+	await withConnection(platformUrl, async (sql) => {
+		await sql`insert into platform.tenant_accounts (bridge_id, tenant_id, account_id, matrix_user_id, address, created_by_setup, assigned_at) values (${bridgeId}, ${tenantId}::uuid, ${`account-${person.matrixUserId}`}, ${person.matrixUserId}, ${person.address.toLowerCase()}, false, now())`;
+	});
+}
+
 // What a tenant's setups kept of the account that each person of the allowlist has in the tenant.
 export interface TenantAccountRow {
 	readonly matrixUserId: string;

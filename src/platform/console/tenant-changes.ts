@@ -56,6 +56,8 @@ export interface TenantChanges {
 export interface GivenConnection {
 	readonly id: string;
 	readonly role: ConnectionRole;
+	// The tenant that an update URL is for, null for a connection URL.
+	readonly tenantId: string | null;
 	readonly url: string;
 	readonly expiresAt: string;
 }
@@ -68,12 +70,17 @@ export type ConsoleAsk =
 	| { readonly kind: 'not found' }
 	// The bridge neither runs nor waits for its home tenant.
 	| { readonly kind: 'not running' }
-	| { readonly kind: 'home tenant exists' };
+	| { readonly kind: 'home tenant exists' }
+	// The body names a tenant that the organization's bridge does not hold.
+	| { readonly kind: 'tenant not found' }
+	// The tenant is set up by hand, or by the script: no session did it, so that no update URL applies.
+	| { readonly kind: 'by hand' };
 
 // A connection URL revoked: it serves no more, and its page says so.
 export interface RevokedConnection {
 	readonly id: string;
 	readonly role: ConnectionRole;
+	readonly tenantId: string | null;
 	readonly expiresAt: string;
 	readonly revokedAt: string;
 }
@@ -109,8 +116,12 @@ export interface TenantChangesDeps {
 	readonly bridges: BridgeRunnerDeps;
 }
 
-// A connection URL is asked for a role, and nothing else, so that a mistyped key asks for nothing.
-const askBodySchema = z.strictObject({ role: z.enum(CONNECTION_ROLES) });
+// A connection URL is asked for a role, and an update URL for a connected tenant, by its id, and
+// nothing else, so that a mistyped key asks for nothing.
+const askBodySchema = z.union([
+	z.strictObject({ role: z.enum(CONNECTION_ROLES) }),
+	z.strictObject({ tenantId: tenantIdSchema })
+]);
 
 // The bridge and the tenant a request names, as far as the platform knows them, which a refusal
 // records: the bridge of the organization, if it has one, and the tenant's id, if the text is one.
@@ -207,7 +218,14 @@ export function makeTenantChanges({ bridges }: TenantChangesDeps): TenantChanges
 				await recordInvalidAsk(bridges, author, bridge.id);
 				return { kind: 'invalid' };
 			}
-			const result = await askConnectionAs(bridges, author, bridge.id, asked.data.role);
+			const result = await askConnectionAs(
+				bridges,
+				author,
+				bridge.id,
+				'role' in asked.data
+					? { kind: 'connect', role: asked.data.role }
+					: { kind: 'update', tenantId: asked.data.tenantId }
+			);
 			switch (result.kind) {
 				case 'asked':
 					return {
@@ -215,6 +233,7 @@ export function makeTenantChanges({ bridges }: TenantChangesDeps): TenantChanges
 						connection: {
 							id: result.connection.id,
 							role: result.connection.role,
+							tenantId: result.connection.forTenantId,
 							url: result.url,
 							expiresAt: result.connection.expiresAt.toISOString()
 						}
@@ -222,6 +241,8 @@ export function makeTenantChanges({ bridges }: TenantChangesDeps): TenantChanges
 				case 'not found':
 				case 'not running':
 				case 'home tenant exists':
+				case 'tenant not found':
+				case 'by hand':
 					return { kind: result.kind };
 			}
 		},
@@ -245,6 +266,7 @@ export function makeTenantChanges({ bridges }: TenantChangesDeps): TenantChanges
 						connection: {
 							id: result.connection.id,
 							role: result.connection.role,
+							tenantId: result.connection.forTenantId,
 							expiresAt: result.connection.expiresAt.toISOString(),
 							revokedAt: result.connection.revokedAt.toISOString()
 						}

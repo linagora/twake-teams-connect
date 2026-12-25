@@ -1,21 +1,22 @@
-import { allowlistSchema, findDeclaredTenant, type Tenant } from '../../config.js';
+import { allowlistSchema, type Tenant } from '../../config.js';
 import { hashToken, isSameSecret } from '../../infra/crypto.js';
 import { reportError, type LogIds } from '../../infra/errors.js';
 import type { InvitationSetting } from '../../product/graph/protocol.js';
-import { SIGN_IN_SCOPES, type AdapterFailure } from '../../product/port.js';
+import { SIGN_IN_SCOPES, type AdapterFailure, type AdapterResult } from '../../product/port.js';
 import { findBridge, findBridgeState, isBridgeGoing, type BridgeRow } from '../bridges/store.js';
-import { normalizeTenants } from '../bridges/tenants.js';
 import { fetchEntryPeople } from '../console/allowlist-people.js';
 import type { LeftReason, SetupStep, TraceTarget } from '../schema.js';
 import { recordChange } from '../trace/recording.js';
 import { readAuthor } from '../trace/store.js';
 import { markTenantAccountAssigned, saveTenantAccount } from './accounts.js';
+import { findPeopleWaiting, listPeopleOfTenant, type PersonOfTenant } from './changes.js';
 import type { ConnectionDeps } from './flow.js';
 import { isInvitableAddress } from './guest-address.js';
 import { readCookie, SETUP_PAGE_LIFETIME_MS } from './legs.js';
 import type { Account, EnterpriseApplication, TenantSetupSession } from './setup-microsoft.js';
 import {
 	endTenantSetup,
+	findRunningSetup,
 	findSetupByPage,
 	findStopStep,
 	interruptRunningSetups,
@@ -23,11 +24,13 @@ import {
 	startTenantSetup,
 	type InvitationRefusal,
 	type LeftPerson,
+	type SetupKind,
 	type SetupProgress,
 	type SetupTarget
 } from './setups.js';
 import { findConnection, type ConnectionRow } from './store.js';
 import type { BridgeProgress } from './tenants.js';
+import type { UpdatePlan } from './update.js';
 
 // The platform's own turn for a session's setup. The sign-in's answer connects the tenant and ends
 // with the page that follows the setup, and the steps run after it, with the token that the session
@@ -126,7 +129,14 @@ export interface SetupRunInput {
 	readonly connection: ConnectionRow;
 	readonly bridge: BridgeRow;
 	readonly tenant: Tenant;
-	readonly bridgeProgress: BridgeProgress;
+	// What the bridge does next with the tenant that joined it: none for an update session, whose tenant
+	// is the bridge's already.
+	readonly bridgeProgress: BridgeProgress | null;
+	// What an update session applies, null for the session of a connection URL, which sets its tenant up.
+	readonly update: UpdatePlan | null;
+	// Runs once the session holds its tenant, and before its turn starts, so that what it writes comes
+	// before anything the turn writes. A failure of it is reported, and the turn starts all the same.
+	readonly onHolding: (() => Promise<void>) | null;
 	// The page's address holds this token, of which the platform keeps a hash.
 	readonly pageToken: string;
 	// The cookie that the page asks of the browser, and the hash of the key it holds.
@@ -136,13 +146,15 @@ export interface SetupRunInput {
 }
 
 // Records the session, `incomplete` from the start, and runs its steps in the platform's own turn,
-// which this does not wait for: the answer that follows it only needs the record, for its page.
-export async function startSetupRun(deps: ConnectionDeps, input: SetupRunInput): Promise<void> {
+// which this does not wait for: the answer that follows it only needs the record, for its page. An update
+// session of a tenant that another session is setting up starts nothing, and the answer says so, false.
+export async function startSetupRun(deps: ConnectionDeps, input: SetupRunInput): Promise<boolean> {
 	const { connection, bridge, tenant } = input;
 	const initial: SetupProgress = {
 		organization: bridge.serverName,
 		role: connection.role,
 		tenantName: tenant.name,
+		kind: input.update === null ? 'connect' : 'update',
 		bridgeProgress: input.bridgeProgress,
 		plan: [...(connection.role === 'home' ? HOME_PLAN : PARTNER_PLAN)],
 		done: [],
@@ -157,18 +169,32 @@ export async function startSetupRun(deps: ConnectionDeps, input: SetupRunInput):
 		removed: false
 	};
 	const target = { bridgeId: bridge.id, tenantId: tenant.id };
-	await startTenantSetup(deps.database, target, {
-		connectionId: connection.id,
-		pageToken: input.pageToken,
-		browserCookie: input.browserCookie,
-		browserHash: input.browserHash,
-		progress: initial
-	});
+	const isStarted = await startTenantSetup(
+		deps.database,
+		target,
+		{
+			connectionId: connection.id,
+			pageToken: input.pageToken,
+			browserCookie: input.browserCookie,
+			browserHash: input.browserHash,
+			progress: initial
+		},
+		{ unlessRunning: input.update !== null }
+	);
+	if (!isStarted) return false;
+	// From here the session holds the tenant, and its turn runs whatever this does: nothing may stop it
+	// between the record and the turn, which deletes the onboarding app at its end.
+	try {
+		await input.onHolding?.();
+	} catch (error: unknown) {
+		reportError(deps.logger, error, input.ids, 'connection setup start not recorded');
+	}
 	deps.setupRuns.track(
 		runTurn(deps, input, target, initial).catch((error: unknown) => {
 			reportError(deps.logger, error, input.ids, 'connection setup turn failed');
 		})
 	);
+	return true;
 }
 
 // What the session counts as it goes, which its page shows.
@@ -285,26 +311,39 @@ async function runTurn(
 			);
 		}
 		await makeCleanup(deps, input, keeper);
-		const [first] = keeper.current.left;
-		// The trace first: a page that says the setup ended is read after a record that tells it.
-		await recordSetup(deps, input.connection, input.bridge, input.tenant.id, first ?? null);
-		await keeper.end(isInterrupted);
-		deps.logger.info(
-			{
-				...input.ids,
-				tenantId: input.tenant.id,
-				invited: keeper.current.invited,
-				assigned: keeper.current.assigned,
-				people: keeper.current.people.length,
-				...(first === undefined ? {} : { step: first.step })
-			},
-			first === undefined ? 'connection tenant set up' : 'connection tenant set up in part'
-		);
+		await endRun(deps, input, keeper, isInterrupted);
 	} catch (error: unknown) {
 		reportError(deps.logger, error, input.ids, 'connection setup not recorded');
 	} finally {
 		input.session.end();
 	}
+}
+
+// The end of every session, of a connection URL's and of an update URL's, whatever its steps came to:
+// the trace first, since a page that says the setup ended is read after a record that tells it, then
+// the record of the tenant's setup, with the accounts of its people as the steps left them. It is the
+// one place where the platform knows what a session made of its tenant, and where what follows a
+// session hooks on.
+async function endRun(
+	deps: ConnectionDeps,
+	input: SetupRunInput,
+	keeper: ProgressKeeper,
+	isInterrupted: boolean
+): Promise<void> {
+	const [first] = keeper.current.left;
+	await recordSetup(deps, input.connection, input.bridge, input.tenant.id, first ?? null);
+	await keeper.end(isInterrupted);
+	deps.logger.info(
+		{
+			...input.ids,
+			tenantId: input.tenant.id,
+			invited: keeper.current.invited,
+			assigned: keeper.current.assigned,
+			people: keeper.current.people.length,
+			...(first === undefined ? {} : { step: first.step })
+		},
+		first === undefined ? 'connection tenant set up' : 'connection tenant set up in part'
+	);
 }
 
 // The steps that make the tenant ready for the bridge: the LINAGORA app's enterprise application, the
@@ -341,14 +380,20 @@ async function makeSteps(
 	const found = await session.findApplication(appId);
 	let application: EnterpriseApplication | null = null;
 	let applicationWhy: LeftWhy | null = null;
+	// An enterprise application that this session makes has no grant, whatever an earlier session did.
+	let wasApplicationAdded = false;
 	if (!found.ok) {
 		applicationWhy = found.failure;
 	} else if (found.value !== null) {
 		application = found.value;
 	} else {
 		const added = await session.addApplication(appId);
-		if (added.ok) application = added.value;
-		else applicationWhy = added.failure;
+		if (added.ok) {
+			application = added.value;
+			wasApplicationAdded = true;
+		} else {
+			applicationWhy = added.failure;
+		}
 	}
 	await keeper.finish('application', outcomeOf('application', applicationWhy));
 	// Nothing else can be made without the app's enterprise application.
@@ -356,7 +401,12 @@ async function makeSteps(
 
 	await check();
 	await keeper.begin('grant');
-	const granted = await session.grantToAllAccounts(application, SIGN_IN_SCOPES);
+	// An update session grants only where the tenant lacks the grant, which is the only case where its
+	// sign-in asked for the permission to: a tenant whose session made it keeps it, and the step is done.
+	const mustGrant = input.update === null || input.update.needsGrant || wasApplicationAdded;
+	const granted: AdapterResult<null> = mustGrant
+		? await session.grantToAllAccounts(application, SIGN_IN_SCOPES)
+		: { ok: true, value: null };
 	await keeper.finish('grant', outcomeOf('grant', granted.ok ? null : granted.failure));
 
 	// The allowlist as it is now, which may have changed since the tenant connected, read once for the
@@ -437,12 +487,7 @@ async function makeSteps(
 	await keeper.finish('requirement', outcomeOf('requirement', requirementWhy));
 }
 
-// A person of the allowlist whose entry names the tenant, by their Matrix account and the address that
-// their account carries in it.
-interface Person {
-	readonly matrixUserId: string;
-	readonly email: string;
-}
+type Person = PersonOfTenant;
 
 // A person and the account of the tenant that they are to use, which the session found or made.
 interface Resolved {
@@ -450,19 +495,13 @@ interface Resolved {
 	readonly account: Account;
 }
 
-// The people whose allowlist entry names the tenant, in the bridge's allowlist as it is now.
+// The people whose allowlist entry names the tenant, in the bridge's allowlist as it is now: for an update
+// session, those among them whose account no setup recorded assigned, which are its changes waiting.
 async function readPeople(deps: ConnectionDeps, input: SetupRunInput): Promise<Person[]> {
 	const bridge = (await findBridge(deps.database, input.bridge.id)) ?? input.bridge;
-	const tenants = normalizeTenants(bridge.tenants);
-	return allowlistSchema
-		.parse(bridge.allowlist)
-		.filter((entry) =>
-			entry.tenants.some(
-				(name) =>
-					findDeclaredTenant(tenants, name)?.id.toLowerCase() === input.tenant.id.toLowerCase()
-			)
-		)
-		.map(({ matrixUserId, email }) => ({ matrixUserId, email }));
+	return input.update === null
+		? listPeopleOfTenant(bridge, input.tenant.id)
+		: findPeopleWaiting(deps.database, bridge, input.tenant.id);
 }
 
 function targetOf(input: SetupRunInput): SetupTarget {
@@ -728,6 +767,32 @@ export async function removeOnboardingApp(
 	return removed.failure;
 }
 
+// Deletes the onboarding app from the tenant of a session that goes no further, which is refused, or
+// whose URL was spent, unless a session of the bridge runs in that tenant: it works through the same app,
+// in the same tenant, and its own cleanup deletes it, where nobody has checked what Graph answers to a
+// token whose app has left the tenant. The refused session leaves the app to it, except where that
+// session's progress says that its cleanup is done already: the app is then the one that this session's
+// consent made, and nothing else would delete it. A tenant that the token did not read is not known, and
+// its app is deleted as before.
+export async function removeOnboardingAppUnlessRunning(
+	deps: Pick<ConnectionDeps, 'config' | 'logger' | 'database'>,
+	session: TenantSetupSession,
+	ids: LogIds,
+	target: SetupTarget | null
+): Promise<AdapterFailure | null> {
+	if (target !== null) {
+		const running = await findRunningSetup(deps.database, target);
+		if (running !== null && !running.isCleanupSettled) {
+			deps.logger.info(
+				{ ...ids, tenantId: target.tenantId },
+				'connection onboarding app left to the session that runs'
+			);
+			return null;
+		}
+	}
+	return removeOnboardingApp(deps, session, ids);
+}
+
 // The last step, whatever came before: it is left where the onboarding app is not gone.
 async function makeCleanup(
 	deps: ConnectionDeps,
@@ -786,7 +851,10 @@ export interface SetupPageView {
 	readonly organization: string;
 	readonly role: ConnectionRow['role'];
 	readonly tenantName: string;
-	readonly bridgeProgress: BridgeProgress;
+	// Whether the session connected the tenant or applied the changes waiting in it.
+	readonly kind: SetupKind;
+	// What the bridge does next with the tenant, which a session of an update URL has none to say.
+	readonly bridgeProgress: BridgeProgress | null;
 	readonly appId: string;
 	readonly state: 'running' | 'interrupted' | 'ended';
 	readonly plan: readonly SetupStep[];
@@ -835,6 +903,7 @@ export async function readSetupPage(
 			organization: progress.organization,
 			role: progress.role,
 			tenantName: progress.tenantName,
+			kind: progress.kind,
 			bridgeProgress: progress.bridgeProgress,
 			appId: deps.config.microsoft.client.clientId,
 			state: row.endedAt === null ? 'running' : progress.interrupted ? 'interrupted' : 'ended',

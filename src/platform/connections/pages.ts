@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { FastifyReply } from 'fastify';
 
-import { CATALOGUES } from '../../i18n/catalogue.js';
+import { CATALOGUES, UPDATE_FAILURES, type UpdateFailure } from '../../i18n/catalogue.js';
 import { FORMATS } from '../../i18n/formats.js';
 import type { Language } from '../../i18n/languages.js';
 import { escapeHtml } from '../../infra/html.js';
@@ -9,7 +9,7 @@ import { makeLanguageHeaders } from '../../infra/pages.js';
 import { SIGN_IN_SCOPES } from '../../product/port.js';
 import type { ConnectionFailure, ConnectionRole, SetupStep } from '../schema.js';
 import type { SetupPageView } from './setup-run.js';
-import { listSessionScopes } from './setup-microsoft.js';
+import { listSessionScopes, type OnboardingScope } from './setup-microsoft.js';
 import type { BridgeProgress } from './tenants.js';
 
 // The pages a connection URL opens, and the callbacks of Microsoft end on, which the platform
@@ -33,7 +33,9 @@ const FAILURE_STATUS: Readonly<Record<ConnectionFailure, number>> = {
 	'name taken': 409,
 	'credentials rejected': 500,
 	'microsoft unavailable': 502,
-	'not connected': 500
+	'not connected': 500,
+	'setup running': 409,
+	'no tenant setup': 409
 };
 
 // One stylesheet for every page, whose hash the content security policy names: no page runs a
@@ -145,6 +147,57 @@ function renderSetupConnectPage(
 	};
 }
 
+export interface UpdatePageView {
+	readonly organization: string;
+	readonly role: ConnectionRole;
+	readonly expiresAt: Date;
+	// The addresses of the people whose accounts the session sets up, in the allowlist's order: its
+	// changes waiting, which a tenant admin reads before they sign in.
+	readonly addresses: readonly string[];
+	// The permissions that the session asks for: the ones its changes need.
+	readonly scopes: readonly OnboardingScope[];
+	// Where the button goes: it sends the browser to the onboarding app's page.
+	readonly continuePath: string;
+}
+
+// The page of an update URL: the changes waiting in the tenant, why Microsoft asks for the onboarding
+// app's consent again, the permissions that the session asks for, and what follows. It has no way by
+// hand: the tenant has consented to the LINAGORA app already.
+export function renderUpdatePage(language: Language, view: UpdatePageView): RenderedPage {
+	const text = CATALOGUES[language].connection;
+	const { update } = text;
+	const people = view.addresses.map((address) => `<li><code>${escapeHtml(address)}</code></li>`);
+	const permissions = view.scopes.map(
+		(scope) =>
+			`<li><code>${escapeHtml(scope)}</code> ${escapeHtml(text.setup.onboardingPermissions[scope])}</li>`
+	);
+	const next = [text.setup.next[0], update.apply, text.setup.next[2]].map(
+		(step) => `<li>${escapeHtml(step)}</li>`
+	);
+	return {
+		status: 200,
+		language,
+		html: renderDocument(language, update.title, [
+			`<h1>${escapeHtml(update.title)}</h1>`,
+			`<p>${escapeHtml(update.intro(view.organization, text.rolePhrase[view.role]))}</p>`,
+			`<h2>${escapeHtml(update.changesTitle)}</h2>`,
+			...(people.length === 0
+				? [`<p>${escapeHtml(update.noChanges)}</p>`]
+				: [`<p>${escapeHtml(update.changesIntro[view.role])}</p>`, `<ul>${people.join('')}</ul>`]),
+			`<h2>${escapeHtml(update.againTitle)}</h2>`,
+			`<p>${escapeHtml(update.again)}</p>`,
+			`<p>${escapeHtml(text.setup.roles)}</p>`,
+			`<h2>${escapeHtml(text.setup.onboardingTitle)}</h2>`,
+			`<p>${escapeHtml(text.setup.onboardingIntro)}</p>`,
+			`<ul>${permissions.join('')}</ul>`,
+			`<h2>${escapeHtml(text.nextTitle)}</h2>`,
+			`<ol>${next.join('')}</ol>`,
+			`<p><a class="continue" href="${escapeHtml(view.continuePath)}">${escapeHtml(text.continueLabel)}</a></p>`,
+			`<p class="note">${escapeHtml(update.validity(view.expiresAt, FORMATS[language]))}</p>`
+		])
+	};
+}
+
 export interface ConnectedPageView {
 	readonly organization: string;
 	readonly role: ConnectionRole;
@@ -202,8 +255,10 @@ export function renderSetupPage(language: Language, view: SetupPageView): Render
 	);
 	// A session that found no entry of the allowlist naming the tenant assigned nobody, and required
 	// assignment: the app lets nobody in until the people added later have their accounts assigned, which
-	// the tenant admin does, after the invitation of a guest account in a partner tenant.
-	const isNobodyNamed = view.done.includes('assignment') && view.named === 0;
+	// the tenant admin does, after the invitation of a guest account in a partner tenant. An update session
+	// that finds nobody waiting says nothing of the kind: the people of an earlier session are assigned.
+	const isNobodyNamed =
+		view.kind === 'connect' && view.done.includes('assignment') && view.named === 0;
 	// The invitations that Microsoft stopped, or that the platform's stop cut short: a person left for
 	// their address alone, whom the list names, is not one.
 	const isInviteLeft =
@@ -233,7 +288,9 @@ export function renderSetupPage(language: Language, view: SetupPageView): Render
 				? progress.bridgeRemoved
 				: view.failedStep !== null
 					? text.setup.incomplete[view.failedStep]
-					: text.setup.done;
+					: view.kind === 'update'
+						? text.update.done
+						: text.setup.done;
 	return {
 		status: 200,
 		language,
@@ -243,7 +300,9 @@ export function renderSetupPage(language: Language, view: SetupPageView): Render
 			[
 				`<h1>${escapeHtml(isRunning ? progress.title : text.connectedTitle)}</h1>`,
 				`<p>${escapeHtml(text.connectedIntro(view.tenantName, view.organization, text.rolePhrase[view.role]))}</p>`,
-				`<p>${escapeHtml(text.progress[view.bridgeProgress])}</p>`,
+				...(view.bridgeProgress === null
+					? []
+					: [`<p>${escapeHtml(text.progress[view.bridgeProgress])}</p>`]),
 				...(isRunning ? [`<p class="note">${escapeHtml(progress.running)}</p>`] : []),
 				`<h2>${escapeHtml(progress.stepsTitle)}</h2>`,
 				`<ol>${steps.join('')}</ol>`,
@@ -316,8 +375,20 @@ export function renderDeclinedPage(language: Language, consentUrl: string): Rend
 	};
 }
 
-export function renderFailurePage(language: Language, failure: ConnectionFailure): RenderedPage {
-	const { title, message } = CATALOGUES[language].connection.failures[failure];
+function isUpdateFailure(failure: ConnectionFailure): failure is UpdateFailure {
+	return (UPDATE_FAILURES as readonly string[]).includes(failure);
+}
+
+// The page of a failure, in the words of an update URL's where it has them: a failure that says that a
+// tenant connects or is connected would be false of a tenant that is connected already.
+export function renderFailurePage(
+	language: Language,
+	failure: ConnectionFailure,
+	isUpdate = false
+): RenderedPage {
+	const text = CATALOGUES[language].connection;
+	const { title, message } =
+		isUpdate && isUpdateFailure(failure) ? text.updateFailures[failure] : text.failures[failure];
 	return {
 		status: FAILURE_STATUS[failure],
 		language,

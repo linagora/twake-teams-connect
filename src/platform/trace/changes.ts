@@ -7,7 +7,7 @@ import {
 	type CreationResult,
 	type CreationStepsResult
 } from '../bridges/creation.js';
-import { askConnection, type AskResult } from '../connections/ask.js';
+import { askConnection, type AskResult, type ConnectionRequest } from '../connections/ask.js';
 import { isConnectionId, revokeConnection, type RevocationResult } from '../connections/pending.js';
 import { deleteBridge, type DeletionResult } from '../bridges/deletion.js';
 import { changeLanguage } from '../bridges/language.js';
@@ -18,7 +18,7 @@ import {
 	type TenantsOrAllowlist
 } from '../bridges/tenants-and-allowlist.js';
 import { reportError } from '../../infra/errors.js';
-import type { ConnectionRole, TraceOutcome, TraceTarget, TraceTargetChange } from '../schema.js';
+import type { TraceOutcome, TraceTarget, TraceTargetChange } from '../schema.js';
 import { recordChange, recordDescribedChange, type TraceDeps } from './recording.js';
 import type { NewTraceRecord, TraceAction, TraceAuthor } from './store.js';
 import { computeChangeTargets, computeCreationTargets } from './targets.js';
@@ -80,17 +80,17 @@ export function recordInvalidCreation(
 	});
 }
 
-// A connection URL asked for, whose author its use is recorded under.
+// A connection URL asked for, or an update URL, whose author its use is recorded under.
 export function askConnectionAs(
 	deps: BridgeRunnerDeps,
 	author: TraceAuthor,
 	bridgeId: string,
-	role: ConnectionRole
+	request: ConnectionRequest
 ): Promise<AskResult> {
 	return runTraced(deps, author, {
 		action: CONNECTION_ASK,
-		run: () => askConnection(deps, author, bridgeId, role),
-		describe: (result) => describeAsk(deps, bridgeId, result),
+		run: () => askConnection(deps, author, bridgeId, request),
+		describe: (result) => describeAsk(deps, bridgeId, request, result),
 		describeCrash: async () =>
 			describeUntouched(
 				CONNECTION_ASK,
@@ -374,12 +374,21 @@ async function describeChange(
 	}
 }
 
-// The URL asked is a connection added; a refusal touches the bridge's id alone.
+// The URL asked is a connection added, and an update URL names the tenant it is for; a refusal touches
+// the bridge's id alone, and the tenant that an update URL named, as the request gave it.
 async function describeAsk(
 	deps: TraceDeps,
 	bridgeId: string,
+	request: ConnectionRequest,
 	result: AskResult
 ): Promise<NewTraceRecord> {
+	const named = (record: NewTraceRecord): NewTraceRecord =>
+		request.kind === 'update'
+			? {
+					...record,
+					targets: [...record.targets, { kind: 'tenant', id: request.tenantId, change: null }]
+				}
+			: record;
 	switch (result.kind) {
 		case 'asked':
 			return {
@@ -387,17 +396,32 @@ async function describeAsk(
 				organizationId: result.bridge.organizationId,
 				targets: [
 					{ kind: 'bridge', id: result.bridge.id, change: null },
+					...(result.connection.forTenantId === null
+						? []
+						: [{ kind: 'tenant', id: result.connection.forTenantId, change: null } as const]),
 					{ kind: 'connection', id: result.connection.id, change: 'added' }
 				],
 				outcome: 'done'
 			};
 		case 'not running':
 		case 'home tenant exists':
-			return describeUntouched(
-				CONNECTION_ASK,
-				result.bridge.id,
-				result.bridge.organizationId,
-				result.kind
+		case 'by hand':
+			return named(
+				describeUntouched(
+					CONNECTION_ASK,
+					result.bridge.id,
+					result.bridge.organizationId,
+					result.kind
+				)
+			);
+		case 'tenant not found':
+			return named(
+				describeUntouched(
+					CONNECTION_ASK,
+					result.bridge.id,
+					result.bridge.organizationId,
+					'not found'
+				)
 			);
 		case 'not found':
 			return describeUntouched(
@@ -422,7 +446,12 @@ async function describeRevocation(
 			return {
 				action: CONNECTION_REVOCATION,
 				organizationId: result.bridge.organizationId,
-				targets: computeConnectionTargets(result.bridge.id, connectionId, 'removed'),
+				targets: computeConnectionTargets(
+					result.bridge.id,
+					connectionId,
+					'removed',
+					result.connection.forTenantId
+				),
 				outcome: 'done'
 			};
 		case 'spent':
@@ -485,14 +514,17 @@ function computeBridgeTargets(bridgeId: string): TraceTarget[] {
 	return isBridgeId(bridgeId) ? [{ kind: 'bridge', id: bridgeId, change: null }] : [];
 }
 
-// The bridge and the connection a request names, each if what names it is an id.
+// The bridge and the connection a request names, each if what names it is an id, and the tenant that
+// the URL is for, where it is an update URL.
 function computeConnectionTargets(
 	bridgeId: string,
 	connectionId: string,
-	change: TraceTargetChange | null
+	change: TraceTargetChange | null,
+	forTenantId: string | null = null
 ): TraceTarget[] {
 	return [
 		...computeBridgeTargets(bridgeId),
+		...(forTenantId === null ? [] : [{ kind: 'tenant', id: forTenantId, change: null } as const]),
 		...(isConnectionId(connectionId)
 			? [{ kind: 'connection', id: connectionId.toLowerCase(), change } satisfies TraceTarget]
 			: [])

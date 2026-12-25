@@ -16,8 +16,19 @@ import { keepFailure, recordFailedUse, type OpenedConnection, type UseStep } fro
 import { LEG_LIFETIME_MS, makeLegCookieName, makeLegKey, type LegCookie } from './legs.js';
 import type { ConnectionMicrosoft } from './microsoft.js';
 import { findSpentReason } from './pending.js';
-import type { TenantSetupMicrosoft, TenantSetupSession } from './setup-microsoft.js';
-import { removeOnboardingApp, startSetupRun, type SetupRuns } from './setup-run.js';
+import {
+	isOnboardingScope,
+	listSessionScopes,
+	type OnboardingScope,
+	type TenantSetupMicrosoft,
+	type TenantSetupSession
+} from './setup-microsoft.js';
+import {
+	removeOnboardingApp,
+	removeOnboardingAppUnlessRunning,
+	startSetupRun,
+	type SetupRuns
+} from './setup-run.js';
 import { deleteTenantSetup } from './setups.js';
 import {
 	claimConnection,
@@ -36,6 +47,7 @@ import {
 	makeTenantOf,
 	type BridgeProgress
 } from './tenants.js';
+import { readUpdate, recordUpdateUse, type UpdatePlan } from './update.js';
 
 export interface ConnectionDeps extends BridgeRunnerDeps {
 	readonly microsoft: ConnectionMicrosoft;
@@ -54,9 +66,15 @@ export interface ConnectionDeps extends BridgeRunnerDeps {
 export interface Failed {
 	readonly kind: 'failed';
 	readonly failure: ConnectionFailure;
+	// Whether the URL that failed is an update URL, whose page says it in its own words.
+	readonly isUpdate: boolean;
 }
 
-export type OpenResult = ({ readonly kind: 'open' } & OpenedConnection) | Failed;
+// A connection that serves, with the plan of its session where it is an update URL.
+type Opened = OpenedConnection & { readonly update: UpdatePlan | null };
+
+// What the URL opens to: a connection URL's page, or an update URL's.
+export type OpenResult = ({ readonly kind: 'open' } & Opened) | Failed;
 
 // The connection a URL's token names, if it still serves.
 export async function openConnection(deps: ConnectionDeps, token: string): Promise<OpenResult> {
@@ -93,6 +111,9 @@ async function saveLeg(
 export async function startConsent(deps: ConnectionDeps, token: string): Promise<RedirectResult> {
 	const opened = await openConnection(deps, token);
 	if (opened.kind === 'failed') return opened;
+	// An update URL's tenant has consented to the LINAGORA app already: it has no consent of its own, and
+	// this path is no path of its URL.
+	if (opened.update !== null) return makeFailed('unknown', true);
 	const state = makeRandomToken();
 	const leg = await saveLeg(deps, { state, connectionId: opened.connection.id, step: 'consent' });
 	return { kind: 'redirect', url: deps.microsoft.makeConsentUrl(state), leg };
@@ -273,26 +294,64 @@ export async function receiveSignIn(
 // Sends the tenant admin to the onboarding app's page, where they sign in and accept or decline its
 // consent for their own account alone, with a state of its own for each visit.
 export async function startSetup(deps: ConnectionDeps, token: string): Promise<RedirectResult> {
-	if (deps.setup === null) return startConsent(deps, token);
 	const opened = await openConnection(deps, token);
 	if (opened.kind === 'failed') return opened;
+	if (deps.setup === null) {
+		// An update URL has no way by hand: a platform that sets no tenant up has nothing to update.
+		return opened.update === null
+			? startConsent(deps, token)
+			: fail(deps, 'open', 'no tenant setup', opened);
+	}
 	const state = makeRandomToken();
 	const codeVerifier = makeRandomToken();
+	const scopes = findSessionScopes(opened);
 	const leg = await saveLeg(deps, {
 		state,
 		connectionId: opened.connection.id,
 		step: 'onboarding',
-		sealedCodeVerifier: deps.secretBox.seal(codeVerifier, makeVerifierContext(hashToken(state)))
+		sealedCodeVerifier: deps.secretBox.seal(
+			makeLegSecret(codeVerifier, scopes),
+			makeVerifierContext(hashToken(state))
+		)
 	});
 	return {
 		kind: 'redirect',
 		url: deps.setup.makeSignInUrl({
 			state,
 			codeChallenge: makeCodeChallenge(codeVerifier),
-			role: opened.connection.role
+			scopes
 		}),
 		leg
 	};
+}
+
+// The permissions that the session of this URL asks for: the tenant's role's for a connection, and what
+// its changes need for an update.
+function findSessionScopes(opened: { update: UpdatePlan | null; connection: ConnectionRow }) {
+	return opened.update === null ? listSessionScopes(opened.connection.role) : opened.update.scopes;
+}
+
+// What an onboarding leg seals: the PKCE verifier, and the permissions that its sign-in asked for, so that
+// the redemption of its code names them as they were asked, whatever the bridge and its setups say by
+// the time Microsoft answers. A verifier has no `|`, and a leg that an earlier platform sealed, with the
+// verifier alone, names no permissions: the role's are then the ones that it asked for.
+const SCOPES_SEPARATOR = '|';
+
+function makeLegSecret(codeVerifier: string, scopes: readonly OnboardingScope[]): string {
+	return `${codeVerifier}${SCOPES_SEPARATOR}${scopes.join(' ')}`;
+}
+
+function readLegSecret(secret: string): {
+	readonly codeVerifier: string;
+	readonly scopes: readonly OnboardingScope[] | null;
+} {
+	const at = secret.indexOf(SCOPES_SEPARATOR);
+	if (at === -1) return { codeVerifier: secret, scopes: null };
+	const asked = secret
+		.slice(at + 1)
+		.split(' ')
+		.filter(isOnboardingScope);
+	return { codeVerifier: secret.slice(0, at), scopes: asked.length === 0 ? null : asked };
 }
 
 // What a session's sign-in comes to: the tenant is connected, and the setup runs in the platform's own
@@ -323,6 +382,8 @@ async function receiveOnboarding(
 	const ids = describeConnection(opened.connection);
 	if (query.get('error') === 'access_denied') {
 		deps.logger.info(ids, 'connection onboarding app declined');
+		// An update URL has no way by hand: a tenant admin who declines changes nothing.
+		if (opened.update !== null) return fail(deps, 'onboarding', 'consent refused', opened);
 		await recordFailedUse(deps, 'onboarding', 'consent refused', opened, null);
 		const consentState = makeRandomToken();
 		const leg = await saveLeg(deps, {
@@ -333,21 +394,22 @@ async function receiveOnboarding(
 		return { kind: 'declined', consentUrl: deps.microsoft.makeConsentUrl(consentState), leg };
 	}
 	const code = query.get('code');
-	const codeVerifier =
+	const secret =
 		attempt.codeVerifier === null || attempt.keyId === null
 			? null
 			: deps.secretBox.open(
 					{ ciphertext: attempt.codeVerifier, keyId: attempt.keyId },
 					makeVerifierContext(hashToken(state))
 				);
-	if (deps.setup === null || code === null || query.has('error') || codeVerifier === null) {
+	if (deps.setup === null || code === null || query.has('error') || secret === null) {
 		deps.logger.info(ids, 'connection onboarding sign-in not completed');
 		return fail(deps, 'onboarding', 'sign-in refused', opened);
 	}
+	const { codeVerifier, scopes } = readLegSecret(secret);
 	const session = await deps.setup.openSession({
 		code,
 		codeVerifier,
-		role: opened.connection.role
+		scopes: scopes ?? findSessionScopes(opened)
 	});
 	if (!session.ok) {
 		deps.logger.warn({ ...ids, adapterFailure: session.failure }, 'connection session not opened');
@@ -366,45 +428,145 @@ async function receiveOnboarding(
 // steps leaves it so; a platform that stops between the connection and the record leaves a connected
 // tenant that reads as set up by hand, with the onboarding app still in it: the window is one write
 // wide, and the admin guide tells the tenant admin to delete that app where the page never came.
+//
+// The session of an update URL does the same for a tenant that is connected already: it checks that the
+// account signed in to the tenant that the URL names, which is all it reads there before it writes
+// anything, claims the URL, and takes the tenant's setup unless another session holds it. A session that
+// fails at any of these deletes the onboarding app, which the sign-in's consent made, and nothing else:
+// the other tenant of an account that signed in elsewhere, and the tenant of a URL that was revoked or
+// used meanwhile, are left as they were. The app stays where a session of the bridge runs in that
+// tenant, whose turn deletes it. Once a session holds its tenant, its turn is the only one to delete the
+// app: nothing here goes on after the handover.
 async function runSession(
 	deps: ConnectionDeps,
-	opened: OpenedConnection,
+	opened: Opened,
 	session: TenantSetupSession,
 	ids: Record<string, string>,
 	browser: { readonly cookie: string; readonly key: string }
 ): Promise<SetupStarted | Failed> {
 	let isHandedOver = false;
+	let claimed: ConnectionRow | null = null;
 	try {
-		const connected = await connectSessionTenant(deps, opened, session, ids);
-		if (connected.kind === 'failed') {
-			await removeOnboardingApp(deps, session, ids);
-			return connected;
+		const { update } = opened;
+		const ready =
+			update === null
+				? await connectSessionTenant(deps, opened, session, ids)
+				: await claimUpdateTenant(deps, opened, update, session, ids);
+		if (ready.kind === 'failed') {
+			await removeOnboardingAppUnlessRunning(
+				deps,
+				session,
+				ids,
+				ready.tenantId === null ? null : { bridgeId: opened.bridge.id, tenantId: ready.tenantId }
+			);
+			return ready;
 		}
+		if (update !== null) claimed = ready.connection;
 		const pageToken = makeRandomToken();
-		await startSetupRun(deps, {
+		const isStarted = await startSetupRun(deps, {
 			session,
-			connection: connected.connection,
-			bridge: connected.bridge,
-			tenant: connected.tenant,
-			bridgeProgress: connected.progress,
+			connection: ready.connection,
+			bridge: ready.bridge,
+			tenant: ready.tenant,
+			bridgeProgress: ready.kind === 'connected' ? ready.progress : null,
+			update,
+			// The use of an update URL is recorded once its session holds the tenant, and before its turn
+			// writes anything, so that nothing comes before it in the trace.
+			onHolding:
+				update === null
+					? null
+					: () => recordUpdateUse(deps, ready.bridge, ready.connection, ready.tenant.id),
 			pageToken,
 			browserCookie: browser.cookie,
 			browserHash: hashToken(browser.key),
 			ids
 		});
+		if (!isStarted) {
+			// Another session is setting the tenant up: the URL goes back to its tenant admin, who opens it
+			// again once that session ended, and nothing was written in the tenant.
+			await releaseConnection(deps.database, ready.connection.id);
+			claimed = null;
+			await removeOnboardingAppUnlessRunning(deps, session, ids, {
+				bridgeId: ready.bridge.id,
+				tenantId: ready.tenant.id
+			});
+			return fail(deps, 'onboarding', 'setup running', opened);
+		}
 		isHandedOver = true;
 		return { kind: 'setup', pageToken, leg: { name: browser.cookie, value: browser.key } };
 	} catch (error: unknown) {
+		// A session that holds its tenant has a turn of its own, which deletes the app: nothing here may.
 		// The first error is the one that goes on, whatever the deletion does.
-		try {
-			await removeOnboardingApp(deps, session, ids);
-		} catch (second: unknown) {
-			reportError(deps.logger, second, ids, 'connection onboarding app not removed');
+		if (!isHandedOver) {
+			try {
+				await removeOnboardingApp(deps, session, ids);
+				if (claimed !== null) await releaseConnection(deps.database, claimed.id);
+			} catch (second: unknown) {
+				reportError(deps.logger, second, ids, 'connection onboarding app not removed');
+			}
 		}
 		throw error;
 	} finally {
 		if (!isHandedOver) session.end();
 	}
+}
+
+// The tenant that an update session works in, once the URL is claimed for it: the tenant the bridge holds.
+interface UpdateReady {
+	readonly kind: 'update ready';
+	readonly connection: ConnectionRow;
+	readonly bridge: BridgeRow;
+	readonly tenant: Tenant;
+}
+
+// A session that goes no further, with the tenant that its token read where it read one, whose onboarding
+// app the session's consent made, and which another session of the bridge may be working in.
+type Stopped = Failed & { readonly tenantId: string | null };
+
+function stop(failed: Failed, tenantId: string | null): Stopped {
+	return { ...failed, tenantId };
+}
+
+// Checks, with the session's token, that the account signed in to the tenant that the URL names, then
+// claims the URL for it: only one request uses it. This reads the tenant's organization and writes
+// nothing, so that an account of another tenant changes nothing in its tenant or in the URL's, and the
+// refusal names neither on its page nor in the trace, which only names the URL's tenant.
+async function claimUpdateTenant(
+	deps: ConnectionDeps,
+	opened: Opened,
+	update: UpdatePlan,
+	session: TenantSetupSession,
+	ids: Record<string, string>
+): Promise<UpdateReady | Stopped> {
+	const organization = await session.readOrganization();
+	if (!organization.ok) {
+		deps.logger.warn(
+			{ ...ids, adapterFailure: organization.failure },
+			'update organization not read'
+		);
+		return stop(
+			await fail(
+				deps,
+				'onboarding',
+				describeSessionFailure(deps, organization.failure, ids),
+				opened
+			),
+			null
+		);
+	}
+	const signedInTo = organization.value.id.toLowerCase();
+	if (signedInTo !== update.tenant.id.toLowerCase()) {
+		deps.logger.warn(ids, 'update session in another tenant');
+		return stop(await fail(deps, 'onboarding', 'other tenant', opened), signedInTo);
+	}
+	const { connection, bridge } = opened;
+	if (!(await claimConnection(deps.database, connection.id, update.tenant.id))) {
+		// Another request used the URL since the checks, or it was revoked or expired.
+		const latest = await findConnection(deps.database, connection.id);
+		const spent = (latest === null ? null : findSpentReason(latest)) ?? 'used';
+		return stop(await fail(deps, 'onboarding', spent, opened), update.tenant.id);
+	}
+	return { kind: 'update ready', connection, bridge, tenant: update.tenant };
 }
 
 // Reads the organization with the session's token and connects the tenant it names, which a connection
@@ -414,18 +576,21 @@ async function connectSessionTenant(
 	opened: OpenedConnection,
 	session: TenantSetupSession,
 	ids: Record<string, string>
-): Promise<ConnectedResult> {
+): Promise<Connected | Stopped> {
 	const organization = await session.readOrganization();
 	if (!organization.ok) {
 		deps.logger.warn(
 			{ ...ids, adapterFailure: organization.failure },
 			'connection organization not read'
 		);
-		return fail(
-			deps,
-			'onboarding',
-			describeSessionFailure(deps, organization.failure, ids),
-			opened
+		return stop(
+			await fail(
+				deps,
+				'onboarding',
+				describeSessionFailure(deps, organization.failure, ids),
+				opened
+			),
+			null
 		);
 	}
 	const tenant = makeTenantOf(organization.value);
@@ -434,9 +599,13 @@ async function connectSessionTenant(
 			{ ...ids, tenantId: organization.value.id },
 			'connection organization unusable'
 		);
-		return fail(deps, 'onboarding', 'unusable organization', opened, organization.value.id);
+		return stop(
+			await fail(deps, 'onboarding', 'unusable organization', opened, organization.value.id),
+			organization.value.id.toLowerCase()
+		);
 	}
-	return connectTenant(deps, opened, tenant, 'onboarding');
+	const connected = await connectTenant(deps, opened, tenant, 'onboarding');
+	return connected.kind === 'failed' ? stop(connected, tenant.id) : connected;
 }
 
 // What the log says of a connection's change once it ended after the answer.
@@ -559,15 +728,23 @@ async function checkConnection(
 ): Promise<OpenResult> {
 	if (connection === null) return makeFailed('unknown');
 	const bridge = await findBridge(deps.database, connection.bridgeId);
-	if (bridge === null) return makeFailed('bridge unavailable');
+	if (bridge === null) return makeFailed('bridge unavailable', connection.forTenantId !== null);
 	const opened = { connection, bridge };
 	const spent = findSpentReason(connection);
 	if (spent !== null) return fail(deps, step, spent, opened, consentedId);
 	if (!isConnectable(bridge)) return fail(deps, step, 'bridge unavailable', opened, consentedId);
-	const refusal = findRoleRefusal(bridge, connection.role);
-	return refusal === null
-		? { kind: 'open', ...opened }
-		: fail(deps, step, refusal, opened, consentedId);
+	if (connection.forTenantId === null) {
+		const refusal = findRoleRefusal(bridge, connection.role);
+		return refusal === null
+			? { kind: 'open', update: null, ...opened }
+			: fail(deps, step, refusal, opened, consentedId);
+	}
+	// An update URL is for a tenant that the bridge holds and that a session set up, as it was when the
+	// URL was asked for: a tenant disconnected since, or connected again by hand, has nothing to update.
+	const read = await readUpdate(deps.database, bridge, connection);
+	return read.kind === 'plan'
+		? { kind: 'open', update: read.plan, ...opened }
+		: fail(deps, step, 'no tenant setup', opened);
 }
 
 function describeConnection(connection: ConnectionRow): Record<string, string> {
@@ -606,8 +783,8 @@ function describeSessionFailure(
 	return describeAdapterFailure(deps, failure, ids);
 }
 
-function makeFailed(failure: ConnectionFailure): Failed {
-	return { kind: 'failed', failure };
+function makeFailed(failure: ConnectionFailure, isUpdate = false): Failed {
+	return { kind: 'failed', failure, isUpdate };
 }
 
 // A failure of a connection that is known: it joins the trace, and the URL that stays pending keeps
@@ -620,7 +797,7 @@ async function fail(
 	tenantId: string | null = null
 ): Promise<Failed> {
 	await recordFailedUse(deps, step, failure, opened, tenantId);
-	return makeFailed(failure);
+	return makeFailed(failure, opened.connection.forTenantId !== null);
 }
 
 // A verifier opens only for the state it was sealed with.

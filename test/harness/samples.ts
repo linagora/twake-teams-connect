@@ -43,16 +43,20 @@ const CHANGES_SAMPLES: readonly string[] = [
 	'refusal-connection-spent',
 	'refusal-home-tenant-exists',
 	'refusal-not-running',
+	'refusal-tenant-by-hand',
 	'refusal-tenant-failed',
 	'refusal-tenant-invalid',
 	'refusal-tenant-name-taken',
+	'refusal-tenant-not-found',
 	'twake-pro-allowlist-changed',
 	'twake-pro-allowlist-unchanged',
 	'twake-pro-connection-asked',
 	'twake-pro-connection-revoked',
 	'twake-pro-tenant-corrected',
 	'twake-pro-tenant-disconnected-home',
-	'twake-pro-tenant-disconnected-partner'
+	'twake-pro-tenant-disconnected-partner',
+	'twake-pro-update-asked',
+	'twake-pro-update-revoked'
 ];
 
 // The deletion of a bridge runs a platform of its own, with the bridges it deletes, and holds its two

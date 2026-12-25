@@ -25,6 +25,7 @@ const USAGE = [
 	'       platform bridges set-language <bridge id>',
 	"                               --language <the bridge bot's: de, en, es, fr, it, ru or vi>",
 	'       platform bridges connection-url <bridge id> --role <home|partner>',
+	'       platform bridges connection-url <bridge id> --tenant <tenant id>',
 	'       platform bridges connection-urls <bridge id>',
 	'       platform bridges revoke-connection-url <bridge id> <connection id>',
 	'       platform bridges statement <bridge id> <month, as YYYY-MM>',
@@ -124,9 +125,16 @@ async function readRequest(args: readonly string[]): Promise<ApiRequest> {
 		return { method: 'GET', path: `${bridgePath}/statements/${encodeURIComponent(month)}` };
 	}
 	if (command === 'connection-url') {
-		const role = readOptions(options, ['role']).get('role');
-		if (role === undefined) throw new CommandLineError('');
-		return { method: 'POST', path: `${bridgePath}/connections`, body: { role } };
+		// A connection URL is for a role, an update URL for a connected tenant: one or the other.
+		const values = readOptions(options, ['role', 'tenant']);
+		const role = values.get('role');
+		const tenant = values.get('tenant');
+		if ((role === undefined) === (tenant === undefined)) throw new CommandLineError('');
+		return {
+			method: 'POST',
+			path: `${bridgePath}/connections`,
+			body: role === undefined ? { tenantId: tenant } : { role }
+		};
 	}
 	if (command === 'connection-urls') {
 		if (options.length > 0) throw new CommandLineError('');

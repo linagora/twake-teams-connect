@@ -113,6 +113,13 @@
       "when": 1798166824786,
       "tag": "0015_tenant_accounts",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1798168851356,
+      "tag": "0016_update_urls",
+      "breakpoints": true
     }
   ]
 }

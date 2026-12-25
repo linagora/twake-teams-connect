@@ -158,6 +158,26 @@ export const VIETNAMESE: Catalogue = {
 				elsewhereMessage: `Trang này dành cho trình duyệt đã bắt đầu việc thiết lập, và chỉ trong thời gian ngắn. Hãy mở trang trong trình duyệt đó; nếu hết thời gian, hãy hỏi người đã gửi URL kết nối cho bạn.`
 			}
 		},
+		update: {
+			title: 'Cập nhật tenant Microsoft 365 của bạn',
+			intro: (organization, rolePhrase) =>
+				`${organization} đề nghị bạn áp dụng các thay đổi đang chờ trong tenant Microsoft 365 của bạn, tenant này đã được kết nối với Twake Chat của tổ chức, ${rolePhrase}.`,
+			changesTitle: 'Các thay đổi đang chờ trong tenant của bạn',
+			changesIntro: {
+				home: `Kể từ khi tenant của bạn được thiết lập, tổ chức đã thêm những người này vào danh sách cho phép của mình. Phiên tìm tài khoản của từng người theo địa chỉ email bên dưới rồi gán tài khoản đó cho ứng dụng ${APP_NAME}, để người đó đăng nhập được vào ứng dụng:`,
+				partner: `Kể từ khi tenant của bạn được thiết lập, tổ chức đã thêm những người này vào danh sách cho phép của mình. Phiên tìm tài khoản khách của từng người theo địa chỉ email bên dưới, mời một tài khoản ở nơi tenant của bạn chưa có, rồi gán tài khoản đó cho ứng dụng ${APP_NAME}, để người đó đăng nhập được vào ứng dụng. Nếu tenant của bạn hạn chế ai được mời khách, tài khoản của bạn còn cần vai trò Guest Inviter hoặc User Administrator của Microsoft Entra:`
+			},
+			noChanges:
+				'Không có thay đổi nào đang chờ: phiên chỉ kiểm tra tenant của bạn có đúng như danh sách cho phép của tổ chức yêu cầu, rồi xóa ứng dụng onboarding của mình khỏi tenant của bạn.',
+			againTitle: 'Vì sao Microsoft hỏi lại sự đồng ý của bạn',
+			again:
+				'Mỗi phiên xóa ứng dụng onboarding khỏi tenant của bạn khi kết thúc, để không còn gì của nó ở lại. Vì vậy Microsoft hiển thị lại trang đồng ý của mình, và bạn chỉ chấp nhận cho riêng tài khoản của bạn. Trang này chỉ yêu cầu những quyền mà các thay đổi ở trên cần.',
+			apply:
+				'Nền tảng áp dụng các thay đổi ở trên vào tenant của bạn, xóa ứng dụng onboarding khỏi tenant của bạn và không giữ lại token nào.',
+			validity: (expiresAt, formats) =>
+				`URL cập nhật này chỉ dùng được một lần và hết hạn vào ${formats.date(expiresAt)}.`,
+			done: `Nền tảng đã áp dụng các thay đổi đang chờ trong tenant của bạn. Sau đó nền tảng đã xóa ứng dụng onboarding của mình khỏi tenant của bạn và không giữ lại token nào.`
+		},
 		failures: {
 			unknown: {
 				title: 'URL kết nối không xác định',
@@ -243,6 +263,68 @@ export const VIETNAMESE: Catalogue = {
 				title: 'Tenant chưa được kết nối',
 				message:
 					'Cầu nối không tiếp nhận được tenant của bạn: chưa có tenant nào được kết nối. Vui lòng mở lại URL kết nối sau vài phút, hoặc liên hệ với người đã gửi URL này cho bạn.'
+			},
+			'setup running': {
+				title: 'Đang thiết lập',
+				message:
+					'Một lần thiết lập tenant của bạn đang chạy: chưa có gì thay đổi và URL này vẫn dùng được. Hãy đợi đến khi nó kết thúc rồi mở lại URL này.'
+			},
+			'no tenant setup': {
+				title: 'Không có gì để cập nhật',
+				message:
+					'Nền tảng không còn thiết lập tenant mà URL này dành cho: tenant đó đã bị ngắt kết nối, hoặc được kết nối lại thủ công. Chưa có gì thay đổi. Vui lòng liên hệ với người đã gửi URL này cho bạn.'
+			}
+		},
+		updateFailures: {
+			used: {
+				title: 'URL cập nhật đã được sử dụng',
+				message:
+					'URL cập nhật này đã được sử dụng: nó chỉ dùng được một lần. Nếu tenant của bạn vẫn còn thay đổi đang chờ, vui lòng nhờ người đã gửi URL này cấp cho bạn một URL mới.'
+			},
+			expired: {
+				title: 'URL cập nhật đã hết hạn',
+				message:
+					'URL cập nhật này đã hết hạn. Vui lòng nhờ người đã gửi URL này cấp cho bạn một URL mới.'
+			},
+			revoked: {
+				title: 'URL cập nhật đã bị thu hồi',
+				message:
+					'URL cập nhật này đã bị thu hồi, nên nền tảng không thay đổi gì trong tenant của bạn. Vui lòng nhờ người đã gửi URL này cấp cho bạn một URL mới.'
+			},
+			'other browser': {
+				title: 'Trình duyệt khác',
+				message:
+					'Phản hồi này của Microsoft đã đến một trình duyệt khác với trình duyệt đã bắt đầu cập nhật, nên nền tảng không thay đổi gì trong tenant của bạn. Vui lòng mở lại URL này, trong một trình duyệt duy nhất, và đi qua tất cả các trang từ đầu đến cuối.'
+			},
+			'bridge unavailable': {
+				title: 'Cập nhật hiện không khả dụng',
+				message:
+					'Cầu nối của tổ chức hiện không khả dụng, nên nền tảng không thay đổi gì trong tenant của bạn. Vui lòng mở lại URL này sau vài phút, hoặc liên hệ với người đã gửi URL này cho bạn.'
+			},
+			'consent refused': {
+				title: 'Chưa có sự đồng ý',
+				message:
+					'Microsoft chưa cấp sự đồng ý, nên nền tảng không thay đổi gì trong tenant của bạn. Vui lòng mở lại URL này để bắt đầu lại, bằng tài khoản quản trị viên tenant của bạn.'
+			},
+			'sign-in refused': {
+				title: 'Đăng nhập bị gián đoạn',
+				message:
+					'Việc đăng nhập vào tenant của bạn chưa hoàn tất, nên nền tảng không thay đổi gì trong đó. Vui lòng mở lại URL này để bắt đầu lại.'
+			},
+			'other tenant': {
+				title: 'Không phải tenant của URL này',
+				message:
+					'Tài khoản đã đăng nhập không thuộc tenant mà URL này dành cho, nên nền tảng không thay đổi gì. Vui lòng mở lại URL này và đăng nhập bằng tài khoản quản trị viên của tenant liên quan.'
+			},
+			'credentials rejected': {
+				title: 'Tạm thời không thể cập nhật',
+				message:
+					'Không thể thực hiện cập nhật: sự cố nằm ở phía chúng tôi và chúng tôi đã được thông báo. Nền tảng không thay đổi gì trong tenant của bạn. Vui lòng mở lại URL này sau vài giờ.'
+			},
+			'microsoft unavailable': {
+				title: 'Microsoft không phản hồi',
+				message:
+					'Microsoft không phản hồi như mong đợi hoặc không kịp thời, nên nền tảng không thay đổi gì trong tenant của bạn. Vui lòng mở lại URL này sau vài phút.'
 			}
 		}
 	},

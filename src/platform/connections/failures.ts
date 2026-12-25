@@ -23,7 +23,9 @@ const RECORD_AGAIN_AFTER_MS = 10 * 60 * 1000;
 type FailureDeps = Pick<BridgeRunnerDeps, 'database' | 'logger'>;
 
 // Records a use that failed, by ids, under the author of the URL's ask, and keeps why on the URL.
-// Nothing here changes the bridge's tenants: a use that fails leaves them as they were.
+// Nothing here changes the bridge's tenants: a use that fails leaves them as they were. The tenant
+// that the record names is the one that the use came to: for an update URL it is the tenant the URL
+// is for, and never the tenant of an account that signed in elsewhere.
 export async function recordFailedUse(
 	deps: FailureDeps,
 	step: UseStep,
@@ -32,14 +34,15 @@ export async function recordFailedUse(
 	tenantId: string | null
 ): Promise<void> {
 	if (isRecordedLately(connection, failure)) return;
+	const named = connection.forTenantId ?? tenantId;
 	await recordChange(deps, readAuthor(connection), {
 		action: 'connection.use',
 		organizationId: bridge.organizationId,
 		targets: [
 			{ kind: 'bridge', id: bridge.id, change: null },
-			...(tenantId === null
+			...(named === null
 				? []
-				: [{ kind: 'tenant', id: tenantId, change: null } satisfies TraceTarget]),
+				: [{ kind: 'tenant', id: named, change: null } satisfies TraceTarget]),
 			{ kind: 'connection', id: connection.id, change: null }
 		],
 		outcome: 'failed',

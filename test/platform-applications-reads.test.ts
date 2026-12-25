@@ -3,6 +3,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, inject, it } from 'vi
 
 import { callApplication, type ApplicationAnswer } from './harness/applications.js';
 import { makeToken } from './harness/bridge-process.js';
+import { makeOnboardingSettings } from './harness/certificates.js';
 import {
 	startFakeLdapRest,
 	type FakeLdapRest,
@@ -26,7 +27,13 @@ import {
 	makeConsoleAuthor,
 	saveTraceRecords
 } from './harness/trace-records.js';
-import { failConnection, saveLink, saveTenantSetup, setBridgeState } from './harness/postgres.js';
+import {
+	failConnection,
+	saveAssignedAccount,
+	saveLink,
+	saveTenantSetup,
+	setBridgeState
+} from './harness/postgres.js';
 import {
 	expectSample,
 	listComparedSamplesOf,
@@ -77,6 +84,7 @@ const SAMPLE_ACME_HOMESERVER = 'http://chat-org-acme-twake-synapse.saas-a.svc:80
 const SAMPLE_CONNECTION_IDS = {
 	acme: '0b5c7e92-3d14-4a68-b9f1-6e8a2c4d7f03',
 	acmeFailed: '7c1d9e45-8a2b-4f36-a0d7-3b5e1f9c6a82',
+	acmeUpdate: '9e4b6a18-5c3d-4f72-b0a9-2d8e1c7f5b36',
 	globex: '4a8f2c61-d9e3-4b07-85a1-0c7e3d6b9f24'
 } as const;
 const SAMPLE_INSTANTS = {
@@ -189,8 +197,16 @@ describe('what Twake Pro and the Twake dashboard read of the platform', () => {
 		if (id === undefined) throw new Error('The platform told no id for the bridge');
 		return id;
 	};
-	const askConnection = async (bridgeId: string, role: 'home' | 'partner'): Promise<string> => {
-		const asked = await platform.callApi('POST', `/bridges/${bridgeId}/connections`, { role });
+	// A connection URL, for a role, or an update URL, for a connected tenant.
+	const askConnection = async (
+		bridgeId: string,
+		request: 'home' | 'partner' | { readonly tenantId: string }
+	): Promise<string> => {
+		const asked = await platform.callApi(
+			'POST',
+			`/bridges/${bridgeId}/connections`,
+			typeof request === 'string' ? { role: request } : request
+		);
 		expect(asked.status).toBe(201);
 		const { id, url } = asked.body as { id: string; url: string };
 		platform.logGuard.addCanary(url.split('/').at(-1) ?? '');
@@ -218,8 +234,12 @@ describe('what Twake Pro and the Twake dashboard read of the platform', () => {
 				['umbrella', { chartVersion: CHART_VERSION, domain: 'umbrella.example.com' }]
 			])
 		);
+		// The platform knows an onboarding app, as it must for an update URL to be asked for: no test here
+		// runs a session of it.
+		const onboarding = makeOnboardingSettings();
 		platform = await startPlatform(inject('postgresAdminUrl'), workplace, {
 			settings: {
+				...onboarding.settings,
 				PLATFORM_DASHBOARD_TOKEN: DASHBOARD_TOKEN,
 				PLATFORM_TWAKE_PRO_TOKEN: TWAKE_PRO_TOKEN,
 				BRIDGE_MICROSOFT_CLIENT_ID: APP_ID,
@@ -237,6 +257,7 @@ describe('what Twake Pro and the Twake dashboard read of the platform', () => {
 		for (const secret of [
 			DASHBOARD_TOKEN,
 			TWAKE_PRO_TOKEN,
+			onboarding.keyCanary,
 			directory.secret,
 			...directory.secrets
 		]) {
@@ -308,14 +329,25 @@ describe('what Twake Pro and the Twake dashboard read of the platform', () => {
 			email,
 			tenants
 		});
-		const listed = await platform.callApi('PUT', `/bridges/${acme}/allowlist`, [
+		const entries = [
 			entry('adam', 'adam@acme.example.com', [ACME_HOME.name, STARK.name]),
 			entry('mia', 'mia@stark.example.com', [STARK.name]),
 			entry('dana', 'dana@acme.example.com', [ACME_HOME.name]),
 			entry('leaver', 'leaver@acme.example.com', [ACME_HOME.name]),
 			entry('j', 'j@acme.example.com', [ACME_HOME.name])
-		]);
+		];
+		const listed = await platform.callApi('PUT', `/bridges/${acme}/allowlist`, entries);
 		expect(listed.status).toBe(200);
+		// The session assigned the accounts of the people whom the allowlist named for the home tenant then,
+		// and a person was added to it since: `j`, whose account no session has seen, is a change waiting.
+		for (const { matrixUserId, email, tenants } of entries) {
+			if (tenants.includes(ACME_HOME.name) && matrixUserId !== '@j:acme.example.com') {
+				await saveAssignedAccount(platform.databaseUrl, acme, ACME_HOME.id, {
+					matrixUserId,
+					address: email
+				});
+			}
+		}
 		// An internal user makes a link by signing in at Microsoft, which no test does: two are in the
 		// bridge's database as they would be.
 		const database = `teamsconnect_${acme}`;
@@ -345,6 +377,8 @@ describe('what Twake Pro and the Twake dashboard read of the platform', () => {
 			CONSENT_REFUSED_AT
 		);
 		const globexConnection = await askConnection(globex, 'home');
+		// An update URL, for the home tenant that a person was added to since its session.
+		const acmeUpdate = await askConnection(acme, { tenantId: ACME_HOME.id });
 
 		masks = {
 			values: new Map([
@@ -356,6 +390,7 @@ describe('what Twake Pro and the Twake dashboard read of the platform', () => {
 				[homeserver.url, SAMPLE_ACME_HOMESERVER],
 				[acmeConnection, SAMPLE_CONNECTION_IDS.acme],
 				[acmeFailedConnection, SAMPLE_CONNECTION_IDS.acmeFailed],
+				[acmeUpdate, SAMPLE_CONNECTION_IDS.acmeUpdate],
 				[globexConnection, SAMPLE_CONNECTION_IDS.globex]
 			]),
 			instants: SAMPLE_INSTANTS

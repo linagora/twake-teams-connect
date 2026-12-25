@@ -53,11 +53,38 @@ export const INVITE_SCOPE = 'User.Invite.All' as const;
 export type OnboardingScope =
 	(typeof SESSION_SCOPES)[number] | typeof GRANT_SCOPE | typeof INVITE_SCOPE;
 
+export function isOnboardingScope(word: string): word is OnboardingScope {
+	return ([...SESSION_SCOPES, GRANT_SCOPE, INVITE_SCOPE] as readonly string[]).includes(word);
+}
+
 // The permissions that a session asks for in a tenant of this role, in the order the page lists them.
 export function listSessionScopes(role: ConnectionRole): readonly OnboardingScope[] {
 	return role === 'partner'
 		? [...SESSION_SCOPES, GRANT_SCOPE, INVITE_SCOPE]
 		: [...SESSION_SCOPES, GRANT_SCOPE];
+}
+
+// What an update session's changes need: the grant of the LINAGORA app's permissions where the tenant's
+// earlier session did not make it, and an invitation where a partner tenant has a person waiting, whose
+// account the session finds only once it is signed in.
+export interface UpdateNeeds {
+	readonly role: ConnectionRole;
+	readonly needsGrant: boolean;
+	readonly hasPeopleWaiting: boolean;
+}
+
+// The permissions that an update session asks for, in the order the page lists them: the ones every
+// session needs, and no more than its changes need.
+export function listUpdateScopes({
+	role,
+	needsGrant,
+	hasPeopleWaiting
+}: UpdateNeeds): readonly OnboardingScope[] {
+	return [
+		...SESSION_SCOPES,
+		...(needsGrant ? [GRANT_SCOPE] : []),
+		...(role === 'partner' && hasPeopleWaiting ? [INVITE_SCOPE] : [])
+	];
 }
 
 // An app in the tenant, its enterprise application: Graph's service principal, by its object id and
@@ -142,14 +169,16 @@ export interface TenantSetupSession {
 export interface TenantSetupSignIn {
 	readonly state: string;
 	readonly codeChallenge: string;
-	// The tenant's role asks for the permissions that its session needs and no other.
-	readonly role: ConnectionRole;
+	// The permissions that the session needs and no other: a connection's, by the tenant's role
+	// (`listSessionScopes`), or an update's, by its changes (`listUpdateScopes`).
+	readonly scopes: readonly OnboardingScope[];
 }
 
 export interface TenantSetupCodeRedemption {
 	readonly code: string;
 	readonly codeVerifier: string;
-	readonly role: ConnectionRole;
+	// The ones that the sign-in asked for.
+	readonly scopes: readonly OnboardingScope[];
 }
 
 export interface TenantSetupMicrosoft {
@@ -222,26 +251,26 @@ export function makeTenantSetupMicrosoft(setup: TenantSetupDeps): TenantSetupMic
 		graphUrl: setup.graphUrl
 	};
 	return {
-		makeSignInUrl: ({ state, codeChallenge, role }) => {
+		makeSignInUrl: ({ state, codeChallenge, scopes }) => {
 			const url = makeUrlUnder(setup.authorityUrl, `${ANY_ORGANIZATION}/oauth2/v2.0/authorize`);
 			url.search = new URLSearchParams({
 				client_id: setup.client.clientId,
 				response_type: 'code',
 				redirect_uri: setup.redirectUri,
 				response_mode: 'query',
-				scope: listSessionScopes(role).join(' '),
+				scope: scopes.join(' '),
 				state,
 				code_challenge: codeChallenge,
 				code_challenge_method: 'S256'
 			}).toString();
 			return url.toString();
 		},
-		openSession: async ({ code, codeVerifier, role }) => {
+		openSession: async ({ code, codeVerifier, scopes }) => {
 			const tokens = await fetchTokenAnswer(
 				deps,
 				'tenantSetup',
 				ANY_ORGANIZATION,
-				listSessionScopes(role),
+				scopes,
 				{
 					grant_type: 'authorization_code',
 					code,

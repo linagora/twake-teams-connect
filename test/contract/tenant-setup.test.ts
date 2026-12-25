@@ -7,6 +7,7 @@ import { BRIDGE_SERVICE_NAME, makeLogger } from '../../src/infra/logger.js';
 import {
 	GRANT_SCOPE,
 	INVITE_SCOPE,
+	listSessionScopes,
 	makeTenantSetupMicrosoft,
 	SESSION_SCOPES
 } from '../../src/platform/connections/setup-microsoft.js';
@@ -113,7 +114,7 @@ describe("the simulator's refusal of a call that the token's permissions do not 
 				context.setup.makeSignInUrl({
 					state: 'narrow',
 					codeChallenge: makeCodeChallenge(verifier),
-					role: 'home'
+					scopes: listSessionScopes('home')
 				})
 			);
 			url.searchParams.set('scope', 'User.Read');
@@ -123,7 +124,7 @@ describe("the simulator's refusal of a call that the token's permissions do not 
 			const opened = await context.setup.openSession({
 				code,
 				codeVerifier: verifier,
-				role: 'home'
+				scopes: listSessionScopes('home')
 			});
 			if (!opened.ok) throw new Error('The code did not redeem');
 

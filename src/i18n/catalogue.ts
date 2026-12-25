@@ -102,6 +102,44 @@ export interface ConnectionSetupTexts {
 	readonly progress: ConnectionSetupProgressTexts;
 }
 
+// What the page of an update URL says, which a tenant admin opens to apply the changes waiting in a
+// tenant that is connected already: the changes before the sign-in, why Microsoft shows the onboarding
+// app's consent page again, and how the session ends. The rest of the session's pages are the setup's.
+export interface ConnectionUpdateTexts {
+	readonly title: string;
+	readonly intro: (organization: string, rolePhrase: string) => string;
+	readonly changesTitle: string;
+	// What the session does for the people listed after it, in a tenant of each role.
+	readonly changesIntro: Readonly<Record<ConnectionRole, string>>;
+	// No person waits: the session only checks the tenant.
+	readonly noChanges: string;
+	readonly againTitle: string;
+	readonly again: string;
+	// What the session does once the tenant admin is signed in, in place of a first session's.
+	readonly apply: string;
+	readonly validity: (expiresAt: Date, formats: Formats) => string;
+	// What the page that ends the session says where every step was done.
+	readonly done: string;
+}
+
+// The failures that an update URL words apart from a connection URL's, whose words say that no tenant
+// is connected, or that the URL connects one: false of a tenant that is connected already. The failures
+// that no connection URL meets, `setup running` and `no tenant setup`, have the one text, and so have an
+// unknown URL and an expired step, which say nothing of the kind of their URL.
+export const UPDATE_FAILURES = [
+	'used',
+	'expired',
+	'revoked',
+	'other browser',
+	'bridge unavailable',
+	'consent refused',
+	'sign-in refused',
+	'other tenant',
+	'credentials rejected',
+	'microsoft unavailable'
+] as const;
+export type UpdateFailure = (typeof UPDATE_FAILURES)[number];
+
 // The pages a tenant admin meets when a connection URL opens, and after. The steps are those of
 // docs/setup-m365.md, in the words of the Microsoft Entra admin center's own pages in the language
 // (docs/research/2026-12-21-entra-labels-in-seven-languages.md): a label that the language's
@@ -132,7 +170,11 @@ export interface ConnectionTexts {
 	readonly assignGuestsStep: string;
 	readonly script: (appId: string) => string;
 	readonly setup: ConnectionSetupTexts;
+	readonly update: ConnectionUpdateTexts;
 	readonly failures: Readonly<Record<ConnectionFailure, PageText>>;
+	// The words of the failures that an update URL says differently, which `failures` holds for a
+	// connection URL.
+	readonly updateFailures: Readonly<Record<UpdateFailure, PageText>>;
 }
 
 // The pages of a sign-in URL and of its callback, which the bridge serves to a person who links a

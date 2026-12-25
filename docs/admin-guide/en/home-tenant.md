@@ -59,7 +59,7 @@ If something goes wrong, the page says why, usually that you open the URL again.
 
 ## 2. Limit the app to the accounts concerned
 
-Where the platform set your tenant up, it did these two steps for the people on the organization's allowlist: it assigned the app to their accounts, found by their email address, then required assignment. Do them yourself for a tenant that the platform did not set up, and for the people whom the page of the setup names. At an organization's first connection, its allowlist can name your tenant only once the bridge holds it: the platform then assigns nobody and requires assignment, and the page says that the app lets nobody in. Each person added to the allowlist afterwards needs their account assigned to the app, which you do as the steps below say.
+Where the platform set your tenant up, it did these two steps for the people on the organization's allowlist: it assigned the app to their accounts, found by their email address, then required assignment. Do them yourself for a tenant that the platform did not set up, and for the people whom the page of the setup names. At an organization's first connection, its allowlist can name your tenant only once the bridge holds it: the platform then assigns nobody and requires assignment, and the page says that the app lets nobody in. Each person added to the allowlist afterwards needs their account assigned to the app: where the platform set your tenant up, the organization sends you an update URL, whose session does it, as [When the organization sends you an update URL](#when-the-organization-sends-you-an-update-url) tells; for a tenant that the platform did not set up, you do it as the steps below say.
 
 Consent alone lets every account of your tenant use the app: "By default, granting tenant-wide admin consent to an application allows all users to access the application unless otherwise restricted" ([Grant tenant-wide admin consent to an application](https://learn.microsoft.com/en-us/entra/identity/enterprise-apps/grant-admin-consent)). Do the two steps below now. Both are in the [Microsoft Entra admin center](https://entra.microsoft.com), where you browse to Entra ID, then Enterprise apps, then All applications, and open Twake Teams Connect.
 
@@ -78,6 +78,16 @@ Two more permissions are optional. The connection never asks for them, and witho
 - **User.ReadBasic.All**, so that the Microsoft Teams people show their profile photos in Twake Chat. Without it they show a letter. Microsoft describes it as allowing the app "to read a basic set of profile properties of other users in your organization on behalf of the signed-in user", which includes display name, first and last name, email address and photo (same page).
 
 To give one of them, tell the organization's administrator: LINAGORA tells how to give them for your tenant. Microsoft warns that granting tenant-wide admin consent "may revoke permissions that have already been granted tenant-wide for that application": if you consent again later, through a new connection URL, give the optional ones again.
+
+## When the organization sends you an update URL
+
+Where the platform set your tenant up, the organization's administrator may send you another URL later, an update URL, once they added people to the organization's allowlist. It lets you apply the changes waiting in your tenant: the accounts of the people added since your tenant was set up.
+
+1. Open the update URL. Its page lists the people whose accounts the session assigns to the Twake Teams Connect app, by email address, says why Microsoft asks for your consent again, and lists the permissions that this session asks for, which are the ones its changes need and no more. It works once and until the date it shows, as a connection URL does, and you go through its pages in one browser, from start to end.
+2. Select Continue to Microsoft and sign in with an account of your tenant that holds the Cloud Application Administrator or the Application Administrator role. Microsoft shows the onboarding app's consent page again, because each session deletes that app from your tenant when it ends, so that nothing of it stays there: accept it for your own account alone. An account of another tenant is refused, and nothing changes, in either tenant.
+3. The session finds the account of each person at their email address, assigns the app to it, requires assignment where it is not required yet, deletes the onboarding app from your tenant and keeps no token. The page that follows says what was done and what is left, as it did for your first session.
+
+If a setup of your tenant is running already, the page says so: nothing changed, and the URL still works. Open it again once the other setup ended. If the page says that there is nothing to update, your tenant is no longer one that the platform sets up: ask the organization's administrator. Where your tenant was set up by hand, the organization sends you no update URL: assign the accounts of the people added later as the steps above say.
 
 ## Case 2: the Twake Chat tab's Teams app
 

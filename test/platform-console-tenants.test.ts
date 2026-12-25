@@ -296,6 +296,8 @@ describe("the console's tenants of an organization", () => {
 			expect(connection).toEqual({
 				id: expect.stringMatching(/^[0-9a-f-]{36}$/) as string,
 				role: 'home',
+				// A connection URL is for no tenant that is connected: an update URL names its tenant.
+				tenantId: null,
 				url: expect.stringMatching(
 					/^http:\/\/127\.0\.0\.1:\d+\/connect\/[A-Za-z0-9_-]{43}$/
 				) as string,
