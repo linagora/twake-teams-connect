@@ -387,9 +387,16 @@ export type AdapterFailure =
 	| 'QUOTA_REACHED';
 
 // retryAfterMs: the wait Teams asked for before another attempt, in its Retry-After header.
+// isForbidden: Teams answered `403`, as it did to the account removed from a group chat that read a
+// message of it (#17), where REFUSED also covers any other answer the adapter does not classify.
 export type AdapterResult<T> =
 	| { readonly ok: true; readonly value: T }
-	| { readonly ok: false; readonly failure: AdapterFailure; readonly retryAfterMs?: number };
+	| {
+			readonly ok: false;
+			readonly failure: AdapterFailure;
+			readonly retryAfterMs?: number;
+			readonly isForbidden?: boolean;
+	  };
 
 export interface TeamsAdapter {
 	// The address of the tenant's sign-in page for this authorization code request.

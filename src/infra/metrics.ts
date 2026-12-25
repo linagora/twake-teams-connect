@@ -94,7 +94,7 @@ export function makeMetrics(): Metrics {
 		}),
 		notifications: new Counter({
 			name: 'teams_connect_notifications_total',
-			help: 'Change notifications, by outcome: rejected on receipt; relayed, reactions, deleted, edited, members, renamed, duplicate, own_send, system_event, not_bridged, unsupported, not_found, link_ended, encrypted or failed once the inbox worker handled them',
+			help: 'Change notifications, by outcome: rejected on receipt; relayed, reactions, deleted, edited, members, renamed, duplicate, own_send, system_event, not_bridged, unsupported, not_found, link_ended, refused, encrypted or failed once the inbox worker handled them',
 			labelNames: ['outcome'],
 			registers: [registry]
 		}),

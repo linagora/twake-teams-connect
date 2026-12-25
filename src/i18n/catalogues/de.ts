@@ -519,7 +519,9 @@ export const GERMAN: Catalogue = {
 			unbridged:
 				'Die Bridge zwischen Twake Chat und Microsoft Teams wurde gelöscht: Dieser Raum ist nicht mehr mit seinem Teams-Chat verbunden. Was hier geschrieben wird, gelangt nicht mehr zu Teams, und Nachrichten aus Teams kommen hier nicht mehr an. Der Raum und sein Verlauf bleiben hier erhalten; die Personen aus Teams und der Bridge-Bot verlassen ihn.',
 			closed:
-				'Dieser Raum ist nicht mehr mit seinem Teams-Chat verbunden: Niemand aus Twake Chat nimmt mehr über eine Verknüpfung mit Teams an diesem Chat teil. Was hier geschrieben wird, gelangt nicht mehr zu Teams, und Nachrichten aus Teams kommen hier nicht mehr an. Die Personen aus Teams und der Bridge-Bot verlassen ihn, ebenso die Personen, deren Verknüpfung beendet wurde. Um diesen Chat in Twake Chat wieder aufzunehmen, verknüpfen Sie Ihr Teams-Konto erneut, indem Sie dem Bridge-Bot „link“ senden: Er wird in einem neuen Raum geöffnet.'
+				'Dieser Raum ist nicht mehr mit seinem Teams-Chat verbunden: Niemand aus Twake Chat nimmt mehr über eine Verknüpfung mit Teams an diesem Chat teil. Was hier geschrieben wird, gelangt nicht mehr zu Teams, und Nachrichten aus Teams kommen hier nicht mehr an. Die Personen aus Teams und der Bridge-Bot verlassen ihn, ebenso die Personen, deren Verknüpfung beendet wurde. Um diesen Chat in Twake Chat wieder aufzunehmen, verknüpfen Sie Ihr Teams-Konto erneut, indem Sie dem Bridge-Bot „link“ senden: Er wird in einem neuen Raum geöffnet.',
+			closedAfterRemoval:
+				'Dieser Raum ist nicht mehr mit seinem Teams-Chat verbunden: Niemand aus Twake Chat gehört in Teams noch zu diesem Chat. Was hier geschrieben wird, gelangt nicht mehr zu Teams, und Nachrichten aus Teams kommen hier nicht mehr an. Die Personen aus Teams und der Bridge-Bot verlassen ihn; der Raum und sein Verlauf bleiben hier erhalten. Um diesen Chat wieder aufzunehmen, bitten Sie jemanden im Teams-Chat, Sie wieder hinzuzufügen: Er wird mit der nächsten Nachricht in einem neuen Raum geöffnet. Sie können auch einen anderen Chat beginnen, indem Sie dem Bridge-Bot „chat <E-Mail>“ senden.'
 		}
 	}
 };

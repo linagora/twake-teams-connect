@@ -27,6 +27,13 @@ export const LINK_BREAK_REASONS = [
 
 export type LinkBreakReason = (typeof LINK_BREAK_REASONS)[number];
 
+// Why no link reads the chat of a portal room that closes: the links of its internal users ended, or
+// their links stand and Teams removed them from the chat (#17), which a member who left it is
+// taken to meet too, as no run has seen.
+export const PORTAL_ROOM_CLOSING_CAUSES = ['no_link', 'removed'] as const;
+
+export type PortalRoomClosingCause = (typeof PORTAL_ROOM_CLOSING_CAUSES)[number];
+
 // A sign-in URL for each tenant a notice names, in the order it lists them.
 const signInUrlList = z.array(z.object({ tenant: z.string(), url: z.string() }));
 
@@ -74,8 +81,12 @@ const noticeSchema = z.discriminatedUnion('kind', [
 	z.object({ kind: z.literal('portalRoomUnbridged') }),
 	// In a portal room that closes because no internal user with a link is left in its chat (#17),
 	// before the bridge bot and the ghosts leave it: the room stays with its history, and no longer
-	// crosses.
-	z.object({ kind: z.literal('portalRoomClosed') }),
+	// crosses, and what to do to have the chat again, which depends on why no link reads it. A notice
+	// queued before the cause existed says that the links ended.
+	z.object({
+		kind: z.literal('portalRoomClosed'),
+		cause: z.enum(PORTAL_ROOM_CLOSING_CAUSES).default('no_link')
+	}),
 	z.object({ kind: z.literal('noLink'), tenant: z.string().nullable() }),
 	z.object({ kind: z.literal('unknownTenant'), tenants: z.array(z.string()) }),
 	z.object({
@@ -233,7 +244,7 @@ export function renderNotice(notice: Notice | ContentNotice, language: Language)
 		case 'portalRoomUnbridged':
 			return rooms.unbridged;
 		case 'portalRoomClosed':
-			return rooms.closed;
+			return notice.cause === 'removed' ? rooms.closedAfterRemoval : rooms.closed;
 		case 'noLink':
 			return notice.tenant === null ? linking.noLink.any : linking.noLink.tenant(notice.tenant);
 		case 'unknownTenant':

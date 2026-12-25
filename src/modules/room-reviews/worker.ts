@@ -24,15 +24,22 @@ export interface RoomReviewWorkerDeps extends RoomReviewDeps {
 
 type QueuedReview = typeof roomReviews.$inferSelect;
 
-// What came of a queued review: done, with why and, for a room it reviewed, how; or postponed.
+// What came of a queued review: done, with why and, for a room it reviewed, how, and which room it
+// was, if the chat had one; or postponed.
 type Outcome =
-	| { readonly kind: 'done'; readonly reason: string; readonly review: RoomReview | null }
+	| {
+			readonly kind: 'done';
+			readonly reason: string;
+			readonly review: RoomReview | null;
+			readonly roomId: string | null;
+	  }
 	| { readonly kind: 'postponed'; readonly cause: TemporaryFailure };
 
-// Reviews the portal rooms that the links which ended or started may reach (#17), each under its
-// chat's lock, as the inbox worker handles a chat: a room whose members list the internal user
-// whose link ended, or hold the ghost of the account a link gave, is followed or closed
-// (reviewPortalRoom), and any other is left alone. A failure of the homeserver or of Teams
+// Reviews the portal rooms that the links which ended or started, or that Teams refused a read,
+// may reach (#17), each under its chat's lock, as the inbox worker handles a chat: a room whose
+// members list the internal user whose link ended, or hold the ghost of the account a link gave,
+// or whose chat a link was refused the read of, is followed or closed (reviewPortalRoom), and any
+// other is left alone. A failure of the homeserver or of Teams
 // that may pass later puts the review off, with a backoff, until it was queued as long ago as the
 // homeserver outbox keeps trying, so that a stop of the bridge or of either loses none. Its logs
 // carry ids only, never a Matrix id, which holds a Teams user id. Its pass takes the chat request
@@ -96,41 +103,56 @@ async function carryOut(
 	ids: LogIds
 ): Promise<Outcome> {
 	const room = await fetchPortalRoom(deps.database, queued.teamsChatId);
-	if (room === null || room.isEncrypted) return { kind: 'done', reason: 'no room', review: null };
-	const roomIds = { ...ids, roomId: room.roomId };
-	const listed = await deps.gateway.listRoomMembers(room.roomId);
+	if (room === null || room.isEncrypted) {
+		return { kind: 'done', reason: 'no room', review: null, roomId: null };
+	}
+	const { roomId } = room;
+	const roomIds = { ...ids, roomId };
+	const listed = await deps.gateway.listRoomMembers(roomId);
 	if (!listed.ok) {
 		if (listed.failure.kind === 'transient') {
 			return { kind: 'postponed', cause: { reason: 'room members failed', call: null } };
 		}
-		return { kind: 'done', reason: 'room members not read', review: null };
+		return { kind: 'done', reason: 'room members not read', review: null, roomId };
 	}
 	const reason = findReasonToLeaveAlone(deps, listed.value, queued);
-	if (reason !== null) return { kind: 'done', reason, review: null };
+	if (reason !== null) return { kind: 'done', reason, review: null, roomId };
 	const endedUserId = queued.kind === 'link_ended' ? queued.matrixUserId : null;
-	const review = await withChatLock(deps.database, queued.teamsChatId, () =>
-		reviewPortalRoom(
+	const isRefusalEvidence = queued.kind !== 'read_refused';
+	// The row of a review that is done goes under the chat's lock, before the notification of a read
+	// Teams refused is handled: it takes the same lock, and queues no second review while one waits.
+	// Handled before the review's listing of the chat's members, the refusal is covered by it; handled
+	// after the row went, it queues its own; between the listing and the deletion it would be lost,
+	// as the removal of a second linked member that the listing still showed.
+	const review = await withChatLock(deps.database, queued.teamsChatId, async () => {
+		const reviewed = await reviewPortalRoom(
 			deps,
-			{ roomId: room.roomId, teamsChatId: queued.teamsChatId, endedUserId },
+			{ roomId, teamsChatId: queued.teamsChatId, endedUserId, isRefusalEvidence },
 			accesses,
 			roomIds
-		)
-	);
+		);
+		if (reviewed.kind !== 'postponed') {
+			await deps.database.db.delete(roomReviews).where(eq(roomReviews.id, queued.id));
+		}
+		return reviewed;
+	});
 	return review.kind === 'postponed'
 		? { kind: 'postponed', cause: review.cause }
-		: { kind: 'done', reason: 'reviewed', review };
+		: { kind: 'done', reason: 'reviewed', review, roomId };
 }
 
 // Why the room is left alone, or null when the review concerns it. For a link that ended, the room's
 // members list the user, whatever their membership: one who left the room by themselves may have
 // been the last whose link read its chat, which closes it once their link ends. For a link that
 // started, the room holds the ghost of the Teams account the link gave, joined or invited, which
-// the user takes the place of, or the user, still invited.
+// the user takes the place of, or the user, still invited. For a read Teams refused, the room is
+// the chat's whoever it holds, since the link that was refused may have been the last to read it.
 function findReasonToLeaveAlone(
 	deps: RoomReviewWorkerDeps,
 	members: readonly RoomMembership[],
 	queued: QueuedReview
 ): string | null {
+	if (queued.kind === 'read_refused') return null;
 	if (queued.kind === 'link_ended') {
 		return members.some((member) => member.userId === queued.matrixUserId)
 			? null
@@ -151,9 +173,10 @@ function findReasonToLeaveAlone(
 function logReview(
 	deps: RoomReviewWorkerDeps,
 	outcome: Extract<Outcome, { kind: 'done' }>,
-	ids: LogIds
+	reviewIds: LogIds
 ): void {
 	const { review } = outcome;
+	const ids = outcome.roomId === null ? reviewIds : { ...reviewIds, roomId: outcome.roomId };
 	if (review === null) {
 		deps.logger.info({ ...ids, reason: outcome.reason }, 'room review done');
 		return;

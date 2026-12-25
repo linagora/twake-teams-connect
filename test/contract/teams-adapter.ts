@@ -546,7 +546,8 @@ export function describeTeamsAdapterContract(
 
 			expect(await adapter.renewSubscription(access, created.id, later)).toEqual({
 				ok: false,
-				failure: 'REFUSED'
+				failure: 'REFUSED',
+				isForbidden: true
 			});
 			expectSuccess(await adapter.deleteSubscription(access, created.id));
 		});
@@ -928,16 +929,16 @@ export function describeTeamsAdapterContract(
 			// gave.
 			expect
 				.soft(await adapter.readMessage(access, chat.chatId, chat.messageId))
-				.toEqual({ ok: false, failure: 'REFUSED' });
+				.toEqual({ ok: false, failure: 'REFUSED', isForbidden: true });
 			expect
 				.soft(await adapter.listMembers(access, chat.chatId))
 				.toEqual({ ok: false, failure: 'NOT_FOUND' });
 			expect
 				.soft(await adapter.listMessagesModified(access, chat.chatId, period))
-				.toEqual({ ok: false, failure: 'REFUSED' });
+				.toMatchObject({ ok: false, failure: 'REFUSED' });
 			expect
 				.soft(await adapter.listRecentMessages(access, chat.chatId, period.before, 10))
-				.toEqual({ ok: false, failure: 'REFUSED' });
+				.toMatchObject({ ok: false, failure: 'REFUSED' });
 		});
 
 		it('answers SIGN_IN_REQUIRED to a read, a send and a subscription with an access token Microsoft refuses', async () => {
@@ -1106,7 +1107,7 @@ export function describeTeamsAdapterContract(
 			const chat = await current().makeOneOnOneChat(member.link, licensed.type);
 			const text = `Bonjour ${randomBytes(4).toString('hex')}`;
 
-			expect(await adapter.sendMessage(access, chat.chatId, text)).toEqual({
+			expect(await adapter.sendMessage(access, chat.chatId, text)).toMatchObject({
 				ok: false,
 				failure: 'REFUSED'
 			});
@@ -1604,6 +1605,26 @@ export function describeTeamsAdapterContract(
 				expect.objectContaining({ teamsUserId: removed.teamsUserId })
 			);
 			await expectMemberChangeSince(access, chatId, known);
+		});
+
+		it('lists the others to the account removed from a group chat, and refuses it the messages with a 403', async () => {
+			const { adapter, guest, licensed } = current();
+			const { creator, access: remover } = await fetchCreator(licensed);
+			const { access } = await fetchLinkedAccess(guest);
+			const kept = makePartnerPerson();
+			const removed = await fetchPerson(guest);
+			const chatId = await openGroupChat(remover, licensed.type, [kept, removed]);
+			const sent = expectSuccess(await adapter.sendMessage(remover, chatId, 'Bonjour'));
+			expectSuccess(await adapter.readMessage(access, chatId, sent.id));
+
+			expectSuccess(await adapter.removeMember(remover, chatId, removed));
+
+			expectGroupMembers(expectSuccess(await adapter.listMembers(access, chatId)), creator, [kept]);
+			expect(await adapter.readMessage(access, chatId, sent.id)).toEqual({
+				ok: false,
+				failure: 'REFUSED',
+				isForbidden: true
+			});
 		});
 
 		it('answers UNSUPPORTED to a removal the guest account asks for, which Teams forbids it, and removes nobody', async () => {

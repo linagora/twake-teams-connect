@@ -214,6 +214,9 @@ export class SimulatedChats {
 	readonly #microsoft: SimulatedMicrosoft;
 	readonly #graph: SimulatedGraph;
 	readonly #chats = new Map<string, SimulatedChat>();
+	// The accounts removed from each group chat, until they are added back: Graph serves them the
+	// chat and its members, and refuses them its messages (run of 2026-12-25, docs/test-report.md).
+	readonly #formerMemberIds = new Map<string, ReadonlySet<string>>();
 	readonly #messages = new Map<string, SimulatedMessage[]>();
 	readonly #reads: SimulatedRead[] = [];
 	// When each chat's images were last read.
@@ -589,9 +592,13 @@ export class SimulatedChats {
 	// Someone adds members to a group chat, or removes them: Teams posts a system event of
 	// membersAddedEventMessageDetail or membersDeletedEventMessageDetail (eventMessageDetail,
 	// updated 2024-11-21, read 2026-12-13), which the chat's members after the change are notified
-	// of. Null for a 1:1, an unknown user, a member added twice, a stranger removed, or members
-	// added and removed at once, which two events tell. An added member takes the role guest when
-	// they are a guest account, unless the change names the added who do.
+	// of, and the members removed too: Graph notified the subscription of the guest account removed
+	// from a group chat of its own removal, and refused the account the read of that message, which
+	// the simulator refuses it, as it refuses an account out of the chat any message of it (run of
+	// 2026-12-24, 18:30 UTC, docs/test-report.md). Null for a 1:1, an unknown user, a member added
+	// twice, a stranger removed, or members added and removed at once, which two events tell. An
+	// added member takes the role guest when they are a guest account, unless the change names the
+	// added who do.
 	async changeMembers(
 		chatId: string,
 		change: {
@@ -621,9 +628,25 @@ export class SimulatedChats {
 			]
 		};
 		this.#chats.set(chatId, changed);
+		this.#formerMemberIds.set(
+			chatId,
+			new Set(
+				[...(this.#formerMemberIds.get(chatId) ?? []), ...removed].filter(
+					(id) => !added.includes(id)
+				)
+			)
+		);
 		const eventDetail =
 			added.length > 0 ? 'membersAddedEventMessageDetail' : 'membersDeletedEventMessageDetail';
-		return this.#post(changed, null, hostNothing(SYSTEM_EVENT_BODY), eventDetail);
+		return this.#post(
+			changed,
+			null,
+			hostNothing(SYSTEM_EVENT_BODY),
+			eventDetail,
+			[],
+			null,
+			removed
+		);
 	}
 
 	// A member changes a group chat's topic, or takes it away with null: Teams posts a system event of
@@ -802,18 +825,35 @@ export class SimulatedChats {
 		return { status: 201, value: posted.message };
 	}
 
-	// The chat with its members, for a member of the chat. Graph answers an account outside the chat
-	// 404 here, where it answers 403 to read one of the chat's messages (contract run, 2026-12-06).
+	// The chat with its members, for a member of the chat and for an account removed from it, which
+	// Graph served both, the list without the account, two seconds after its removal and forty after
+	// (run of 2026-12-25, docs/test-report.md), where it refused it the chat's messages with 403.
+	// Graph answers an account that never was in the chat 404 here (contract run, 2026-12-06).
 	async readChat(accessToken: string, chatId: string): Promise<GraphAnswer<ChatWithMembers>> {
 		await this.#microsoft.waitToAnswer();
 		this.#reads.push({ operation: 'listMembers', chatId, messageId: null });
 		const found = this.#findAccountInChat(accessToken, chatId);
-		if (!('chat' in found)) return found.status === 403 ? { status: 404 } : found;
-		const members = found.chat.memberIds.flatMap((id) => {
+		if ('chat' in found) return this.#serveChat(found.chat);
+		const former = this.#findChatOfFormerMember(accessToken, chatId);
+		if (former !== null) return this.#serveChat(former);
+		return found.status === 403 ? { status: 404 } : found;
+	}
+
+	// The chat with its members as they are now.
+	#serveChat(chat: SimulatedChat): GraphAnswer<ChatWithMembers> {
+		const members = chat.memberIds.flatMap((id) => {
 			const user = this.#microsoft.findUserById(id);
 			return user === null ? [] : [user];
 		});
-		return { status: 200, value: { chat: found.chat, members } };
+		return { status: 200, value: { chat, members } };
+	}
+
+	// The chat an account was removed from, which it has not been added back to.
+	#findChatOfFormerMember(accessToken: string, chatId: string): SimulatedChat | null {
+		const user = this.#microsoft.findAccount(accessToken);
+		const chat = this.#chats.get(chatId);
+		if (user === null || chat === undefined) return null;
+		return this.#formerMemberIds.get(chatId)?.has(user.id) === true ? chat : null;
 	}
 
 	// GET /me/chats with each chat's last message, newest first, as Graph sorts them on
@@ -1068,7 +1108,8 @@ export class SimulatedChats {
 		host: Hosting,
 		eventDetail: string | null,
 		attachments: readonly SimulatedAttachment[] = [],
-		createdAt: Date | null = null
+		createdAt: Date | null = null,
+		alsoNotified: readonly string[] = []
 	): Promise<PostedMessage> {
 		this.#lastMessageId = Math.max(Date.now(), this.#lastMessageId + 1);
 		// A message sent days before keeps an id of now: ids only tell messages apart.
@@ -1088,7 +1129,11 @@ export class SimulatedChats {
 			lastEditedAt: null
 		};
 		this.#messages.get(chat.id)?.push(message);
-		const deliveries = await this.#graph.notifyMessage(chat.memberIds, chat.id, message.id);
+		const deliveries = await this.#graph.notifyMessage(
+			[...chat.memberIds, ...alsoNotified],
+			chat.id,
+			message.id
+		);
 		return { message, deliveries };
 	}
 }

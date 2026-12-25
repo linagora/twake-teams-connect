@@ -28,6 +28,7 @@ import {
 } from '../bridging/teams-to-matrix.js';
 import type { AccessCache } from '../link/access.js';
 import { links } from '../link/schema.js';
+import { enqueueReviewOfRefusedRead } from '../room-reviews/queue.js';
 import { inbox, RECENT_CHAT_EVENT } from './schema.js';
 
 const INBOX_LOCK = 'twake-teams-connect:inbox-worker';
@@ -186,7 +187,13 @@ async function handleEntry(
 						deps.logger.info({ ...ids, ...handling.ids }, 'notification waits for a relink');
 						return;
 					case 'handled':
-						await finish(deps, entry, handling, { ...ids, ...handling.ids });
+						await finish(
+							deps,
+							entry,
+							handling,
+							{ ...ids, ...handling.ids },
+							handling.outcome === 'refused' ? chatId : null
+						);
 				}
 			});
 		} catch (error: unknown) {
@@ -210,14 +217,21 @@ const FAILED: Ending = {
 	reactions: NO_REACTION_CHANGES
 };
 
+// Ends the entry. When Teams refused the read of its message, which the link may have lost the chat
+// by, the review of the chat's portal room is queued in the same transaction, so that a stop of the
+// bridge does not lose it (#17).
 async function finish(
 	deps: InboxWorkerDeps,
 	entry: InboxEntry,
 	{ outcome, relayed, images, reactions }: Ending,
-	ids: LogIds
+	ids: LogIds,
+	refusedChatId: string | null = null
 ): Promise<void> {
 	await deps.database.db.transaction(async (tx) => {
 		await saveHandling(tx, { relayed, images, reactions });
+		if (refusedChatId !== null) {
+			await enqueueReviewOfRefusedRead(tx, { linkId: entry.linkId, teamsChatId: refusedChatId });
+		}
 		await tx
 			.update(inbox)
 			.set({ state: outcome === 'failed' ? 'failed' : 'done' })

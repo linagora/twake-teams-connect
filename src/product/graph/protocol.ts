@@ -475,6 +475,7 @@ export function toAdapterFailure(failure: CallFailure): FailedResult {
 	if (status === 401) return { ok: false, failure: 'SIGN_IN_REQUIRED' };
 	if (status === 429) return { ok: false, failure: 'RATE_LIMITED', ...wait };
 	if (status >= 500) return { ok: false, failure: 'TRANSIENT', ...wait };
+	if (status === 403) return { ok: false, failure: 'REFUSED', isForbidden: true };
 	return { ok: false, failure: status === 404 ? 'NOT_FOUND' : 'REFUSED' };
 }
 

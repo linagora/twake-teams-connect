@@ -513,7 +513,9 @@ export const VIETNAMESE: Catalogue = {
 			unbridged:
 				'Cầu nối giữa Twake Chat và Microsoft Teams đã bị xóa: phòng này không còn được kết nối với cuộc trò chuyện Teams của nó. Những gì được viết tại đây không còn đến Teams, và tin nhắn từ Teams không còn đến đây. Phòng và lịch sử của phòng vẫn ở lại đây; những người từ Teams và bot của cầu nối rời khỏi phòng.',
 			closed:
-				'Phòng này không còn được kết nối với cuộc trò chuyện Microsoft Teams của nó: không còn ai từ Twake Chat tham gia cuộc trò chuyện đó thông qua một liên kết với Teams. Những gì được viết tại đây không còn đến Teams, và tin nhắn từ Teams không còn đến đây. Những người từ Teams và bot của cầu nối rời khỏi phòng, cũng như những người có liên kết đã chấm dứt. Để tiếp tục cuộc trò chuyện này trong Twake Chat, vui lòng liên kết lại tài khoản Teams của bạn bằng cách gửi “link” cho bot của cầu nối: cuộc trò chuyện sẽ mở trong một phòng mới.'
+				'Phòng này không còn được kết nối với cuộc trò chuyện Microsoft Teams của nó: không còn ai từ Twake Chat tham gia cuộc trò chuyện đó thông qua một liên kết với Teams. Những gì được viết tại đây không còn đến Teams, và tin nhắn từ Teams không còn đến đây. Những người từ Teams và bot của cầu nối rời khỏi phòng, cũng như những người có liên kết đã chấm dứt. Để tiếp tục cuộc trò chuyện này trong Twake Chat, vui lòng liên kết lại tài khoản Teams của bạn bằng cách gửi “link” cho bot của cầu nối: cuộc trò chuyện sẽ mở trong một phòng mới.',
+			closedAfterRemoval:
+				'Phòng này không còn được kết nối với cuộc trò chuyện Microsoft Teams của nó: không còn ai từ Twake Chat là thành viên của cuộc trò chuyện đó trong Teams. Những gì được viết tại đây không còn đến Teams, và tin nhắn từ Teams không còn đến đây. Những người từ Teams và bot của cầu nối rời khỏi phòng; phòng và lịch sử của phòng vẫn ở lại đây. Để tiếp tục cuộc trò chuyện này, vui lòng nhờ một người trong cuộc trò chuyện Teams thêm lại bạn: cuộc trò chuyện sẽ mở trong một phòng mới với tin nhắn tiếp theo. Bạn cũng có thể bắt đầu cuộc trò chuyện khác bằng cách gửi “chat <email>” cho bot của cầu nối.'
 		}
 	}
 };
