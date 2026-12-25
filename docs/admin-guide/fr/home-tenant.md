@@ -91,7 +91,7 @@ Si une préparation de votre tenant est déjà en cours, la page le dit : rien 
 
 ## Si la session laisse une étape : les rôles, et l’URL de mise à jour qui la termine
 
-Une étape que Microsoft refuse faute d’un rôle qui manque à votre compte est laissée, et la page de la session dit laquelle, avec les rôles qui auraient permis à votre compte de la faire. La session fait toutes les autres étapes qui n’en dépendent pas, si bien que ce que vos rôles permettent est fait tout de suite. Le tenant est alors incomplet, et l’administrateur de l’organisation voit les étapes laissées dans Twake Pro.
+Une étape que Microsoft refuse est laissée, et la page de la session nomme les rôles qui permettent de la faire ; un seul suffit. Microsoft refuse ainsi une étape quand votre compte n’a aucun de ces rôles, mais un paramètre de votre tenant peut produire le même refus, et la page ne distingue pas les deux. La session fait toutes les autres étapes qui n’en dépendent pas, si bien que ce que vos rôles permettent est fait tout de suite. Le tenant est alors incomplet, et l’administrateur de l’organisation voit les étapes laissées dans Twake Pro.
 
 | L’étape laissée | Ajoutez à votre compte l’un de ces rôles |
 | --- | --- |
@@ -99,7 +99,7 @@ Une étape que Microsoft refuse faute d’un rôle qui manque à votre compte es
 | Octroyer à l’application ses permissions | Administrateur de rôle privilégié (Privileged Role Administrator), Administrateur d’applications cloud ou Administrateur d’application |
 | Attribuer les comptes | Administrateur d’applications cloud, Administrateur d’application ou Administrateur d’utilisateurs (User Administrator) |
 
-La page donne aussi une URL de mise à jour. Pour terminer, ajoutez le rôle, puis ouvrez-la : elle ne sert qu’une fois, jusqu’à la date que la page montre, et sa session ne fait que les étapes laissées. Un Administrateur général (Global Administrator) a tous les rôles, et tout administrateur de votre tenant qui a le rôle manquant et le rôle Administrateur d’applications cloud ou Administrateur d’application peut ouvrir l’URL à votre place. Si vous avez perdu l’URL, ou si elle a expiré, demandez-en une autre à l’administrateur de l’organisation, ou faites les étapes laissées à la main, comme le disent les étapes ci-dessus. Là où Microsoft n’a pas répondu, l’URL de mise à jour termine la préparation dès qu’il répond.
+La page donne aussi une URL de mise à jour. Pour terminer, vérifiez que votre compte a l’un des rôles, puis ouvrez-la : elle ne sert qu’une fois, jusqu’à la date que la page montre, et sa session ne fait que les étapes laissées. Un Administrateur général (Global Administrator) a tous les rôles, et tout administrateur de votre tenant qui a l’un des rôles et le rôle Administrateur d’applications cloud ou Administrateur d’application peut ouvrir l’URL à votre place. Si vous avez perdu l’URL, ou si elle a expiré, demandez-en une autre à l’administrateur de l’organisation, ou faites les étapes laissées à la main, comme le disent les étapes ci-dessus. Là où Microsoft n’a pas répondu, l’URL de mise à jour termine la préparation dès qu’il répond.
 
 ## Cas 2, l’application Teams de l’onglet Twake Chat
 

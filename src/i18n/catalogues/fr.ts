@@ -15,7 +15,10 @@ const ACCOUNT_KINDS: Readonly<Record<LinkKind, string>> = {
 // admin center's own words: the labels of its pages are given in English too, since no run saw
 // them in French.
 export const FRENCH: Catalogue = {
-	common: { backToTwakeChat: 'Retourner dans Twake Chat' },
+	common: {
+		backToTwakeChat: 'Retourner dans Twake Chat',
+		labelled: (label, value) => `${label} : ${value}`
+	},
 	connection: {
 		connectTitle: 'Connecter votre tenant Microsoft 365',
 		connectIntro: (organization, rolePhrase) =>
@@ -134,6 +137,7 @@ export const FRENCH: Catalogue = {
 					waiting: `En attente`,
 					running: `En cours`,
 					done: `Fait`,
+					nobody: `Personne pour l’instant`,
 					left: `À faire`
 				},
 				invited: (count) => `Comptes invités par la plateforme : ${count}.`,
@@ -161,12 +165,12 @@ export const FRENCH: Catalogue = {
 					'User Administrator': 'Administrateur d’utilisateurs (User Administrator)',
 					'Guest Inviter': 'Inviteur d’invités (Guest Inviter)'
 				},
-				rolesTitle: `Rôles qui manquent à votre compte`,
-				rolesIntro: `Microsoft a refusé ces étapes faute d’un rôle du compte avec lequel vous vous êtes connecté. Ajoutez à votre compte l’un des rôles nommés pour chaque étape :`,
+				rolesTitle: `Rôles dont ces étapes ont besoin`,
+				rolesIntro: `Microsoft a refusé ces étapes, comme il le fait quand un rôle manque au compte avec lequel vous vous êtes connecté. Ajoutez à votre compte l’un des rôles nommés pour chaque étape :`,
 				finishTitle: `Pour terminer`,
 				finishIntro: (expiresAt, formats) =>
 					`Pour terminer les étapes qui restent, ouvrez cette URL de mise à jour une fois réglé ce qui les a arrêtées : là où un rôle est nommé ci-dessus, une fois que votre compte l’a. Sa session ne fait que les étapes restantes. Elle ne sert qu’une fois et expire le ${formats.date(expiresAt)}. Gardez-la pour vous.`,
-				finishWho: `Un administrateur de votre tenant qui a ce rôle et le rôle Administrateur d’applications cloud (Cloud Application Administrator) ou Administrateur d’application (Application Administrator), ou un Administrateur général (Global Administrator), peut l’ouvrir à votre place : le rôle manquant seul ne permet pas à son titulaire de consentir à l’application d’onboarding.`,
+				finishWho: `Un administrateur de votre tenant qui a ce rôle et le rôle Administrateur d’applications cloud (Cloud Application Administrator) ou Administrateur d’application (Application Administrator), ou un Administrateur général (Global Administrator), peut l’ouvrir à votre place : ce rôle seul ne permet pas à son titulaire de consentir à l’application d’onboarding.`,
 				interrupted: `La plateforme s’est arrêtée pendant la préparation de votre tenant. Les étapes ci-dessus montrent ce qu’elle a fait avant : faites les autres vous-même, comme le disent les étapes ci-dessous, et supprimez l’application d’onboarding si elle est encore dans votre tenant.`,
 				bridgeRemoved: `L’organisation a supprimé sa passerelle pendant que la plateforme préparait votre tenant : la plateforme s’est donc arrêtée. Les étapes ci-dessus montrent ce qu’elle a fait avant : cela reste dans votre tenant tant que vous ne le retirez pas, comme le dit le guide.`,
 				elsewhereTitle: `Page indisponible`,

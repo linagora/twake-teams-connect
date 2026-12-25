@@ -30,7 +30,7 @@ describe('a sign-in refused for another account than the entry’s', () => {
 			/demandez à l’administrateur de votre organisation de remplacer l’adresse de votre entrée par celle de ce compte/
 		);
 		expect(refused.html).toMatch(
-			/puis rouvrez l’adresse de connexion que le bot de la passerelle vous a envoyée : elle liera ce compte/
+			/puis rouvrez l’adresse de connexion que le bot de la passerelle vous a envoyée\u00A0: elle liera ce compte/
 		);
 		expect(await fetchLinkId(stack().databaseUrl, guestId)).toBeNull();
 

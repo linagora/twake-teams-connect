@@ -127,7 +127,7 @@ describe('linking a Teams account', () => {
 		expect(reusedInGerman.html).toContain('<h1>Anmeldung abgelaufen</h1>');
 		expectPageInLanguage(reusedInGerman, 'de', 'de-DE');
 		expect(afterLink.location).toBeNull();
-		expect(afterLink.html).toMatch(/est déjà lié : cette adresse n’ouvre plus de connexion/);
+		expect(afterLink.html).toMatch(/est déjà lié\u00A0: cette adresse n’ouvre plus de connexion/);
 	});
 
 	it('refuses an account of another tenant than the URL’s, or with another address, and makes no link', async () => {

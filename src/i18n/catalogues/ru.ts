@@ -22,7 +22,10 @@ const ACCOUNT_KINDS_ACCUSATIVE: Readonly<Record<LinkKind, string>> = {
 // in Russian, then in English in brackets, since an admin may run the center in English. Like
 // Microsoft's pages, the text writes е for ё.
 export const RUSSIAN: Catalogue = {
-	common: { backToTwakeChat: 'Вернуться в Twake Chat' },
+	common: {
+		backToTwakeChat: 'Вернуться в Twake Chat',
+		labelled: (label, value) => `${label}: ${value}`
+	},
 	connection: {
 		connectTitle: 'Подключение вашего арендатора Microsoft 365',
 		connectIntro: (organization, rolePhrase) =>
@@ -144,6 +147,7 @@ export const RUSSIAN: Catalogue = {
 					waiting: `Ожидает`,
 					running: `Выполняется`,
 					done: `Готово`,
+					nobody: `Пока никого`,
 					left: `Осталось сделать`
 				},
 				invited: (count) => `Приглашено гостевых учетных записей: ${count}.`,
@@ -170,12 +174,12 @@ export const RUSSIAN: Catalogue = {
 					'User Administrator': '«Администратор пользователей» (User Administrator)',
 					'Guest Inviter': '«Приглашенный гостей» (Guest Inviter)'
 				},
-				rolesTitle: `Роли, которых не хватает вашей учетной записи`,
-				rolesIntro: `Microsoft отклонил эти шаги из-за отсутствия роли у учетной записи, с которой вы вошли. Добавьте своей учетной записи одну из ролей, названных для каждого шага:`,
+				rolesTitle: `Роли, которые нужны этим шагам`,
+				rolesIntro: `Microsoft отклонил эти шаги, как он делает, когда у учетной записи, с которой вы вошли, нет нужной роли. Добавьте своей учетной записи одну из ролей, названных для каждого шага:`,
 				finishTitle: `Чтобы завершить`,
 				finishIntro: (expiresAt, formats) =>
 					`Чтобы завершить оставшиеся шаги, откройте этот URL-адрес обновления, когда устранено то, что их остановило: там, где выше названа роль, когда она есть у вашей учетной записи. Его сеанс выполняет только оставшиеся шаги. Он действует один раз и истекает ${formats.date(expiresAt)}. Никому его не передавайте.`,
-				finishWho: `Администратор вашего арендатора, у которого есть эта роль и роль «Администратор облачных приложений» (Cloud Application Administrator) или «Администратор приложений» (Application Administrator), или Global Administrator, может открыть его вместо вас: одной недостающей роли недостаточно, чтобы ее обладатель мог дать согласие приложению онбординга.`,
+				finishWho: `Администратор вашего арендатора, у которого есть эта роль и роль «Администратор облачных приложений» (Cloud Application Administrator) или «Администратор приложений» (Application Administrator), или Global Administrator, может открыть его вместо вас: одной этой роли недостаточно, чтобы ее обладатель мог дать согласие приложению онбординга.`,
 				interrupted: `Платформа остановилась во время настройки вашего арендатора. Шаги выше показывают, что она успела сделать: остальное сделайте сами, как описано в шагах ниже, и удалите приложение онбординга, если оно еще есть в вашем арендаторе.`,
 				bridgeRemoved: `Организация удалила свой мост, пока платформа настраивала вашего арендатора, поэтому платформа остановилась. Шаги выше показывают, что она сделала до этого: это остается в вашем арендаторе, пока вы не удалите его, как сказано в руководстве.`,
 				elsewhereTitle: `Страница недоступна`,

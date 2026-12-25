@@ -13,7 +13,10 @@ const ACCOUNT_KINDS: Readonly<Record<LinkKind, string>> = {
 // The steps of the connection are those of docs/setup-m365.md, in the Microsoft Entra admin
 // center's own words.
 export const ENGLISH: Catalogue = {
-	common: { backToTwakeChat: 'Return to Twake Chat' },
+	common: {
+		backToTwakeChat: 'Return to Twake Chat',
+		labelled: (label, value) => `${label}: ${value}`
+	},
 	connection: {
 		connectTitle: 'Connect your Microsoft 365 tenant',
 		connectIntro: (organization, rolePhrase) =>
@@ -129,6 +132,7 @@ export const ENGLISH: Catalogue = {
 					waiting: `Waiting`,
 					running: `In progress`,
 					done: `Done`,
+					nobody: `No one for now`,
 					left: `Left to do`
 				},
 				invited: (count) => `Guest accounts invited: ${count}.`,
@@ -154,12 +158,12 @@ export const ENGLISH: Catalogue = {
 					'User Administrator': 'User Administrator',
 					'Guest Inviter': 'Guest Inviter'
 				},
-				rolesTitle: `Roles your account lacks`,
-				rolesIntro: `Microsoft refused these steps for want of a role of the account you signed in with. Add one of the roles named for each step to your account:`,
+				rolesTitle: `Roles these steps need`,
+				rolesIntro: `Microsoft refused these steps, as it does when the account you signed in with lacks a role. Add one of the roles named for each step to your account:`,
 				finishTitle: `To finish`,
 				finishIntro: (expiresAt, formats) =>
 					`To finish the steps that are left, open this update URL once what stopped them is mended: where a role is named above, once your account holds it. Its session makes the steps left and no other. It works once and expires on ${formats.date(expiresAt)}. Keep it to yourself.`,
-				finishWho: `An administrator of your tenant who holds that role and the Cloud Application Administrator or the Application Administrator role, or a Global Administrator, can open it in your place: the missing role alone does not let its holder consent to the onboarding app.`,
+				finishWho: `An administrator of your tenant who holds that role and the Cloud Application Administrator or the Application Administrator role, or a Global Administrator, can open it in your place: that role alone does not let its holder consent to the onboarding app.`,
 				interrupted: `The platform stopped while it was setting your tenant up. The steps above show what it did before: do the others yourself, as the steps below say, and delete the onboarding app if it is still in your tenant.`,
 				bridgeRemoved: `The organization removed its bridge while the platform was setting your tenant up, so the platform stopped. The steps above show what it did before: it stays in your tenant until you remove it, as the guide says.`,
 				elsewhereTitle: `Page not available`,

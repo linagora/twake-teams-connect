@@ -1,8 +1,8 @@
 import type { SetupStep } from '../schema.js';
 
 // The Entra roles that a step of a tenant setup may ask of the tenant admin's account, by the names of
-// Microsoft's page of built-in roles: the ones the guide names for each step, which a page tells a tenant
-// admin to add when Microsoft refuses the step for want of one.
+// Microsoft's page of built-in roles: the ones the guide names for each step, which a page names to a tenant
+// admin when Microsoft refuses the step, as it does when the account lacks one of them.
 export const ENTRA_ROLES = [
 	'Cloud Application Administrator',
 	'Application Administrator',
@@ -39,12 +39,14 @@ const STEP_ROLES: Readonly<Record<SetupStep, readonly EntraRole[]>> = {
 	cleanup: ['Cloud Application Administrator', 'Application Administrator']
 };
 
-// The roles that would have let an account make a step that it was left at, from the reason it was left
-// for: Microsoft's refusal of a call, which is the refusal of the account's rights where the tenant's
-// settings name no other cause, and a refusal of the invitations that the guest invite settings cause,
-// which a Guest Inviter or a User Administrator is not subject to. A step left for another reason, such as
-// Microsoft not answering, or a person's address, is not one that a role mends.
-export function findMissingRoles(step: SetupStep, reason: string): readonly EntraRole[] {
+// The roles that Microsoft documents for a step that was left, from the reason it was left for: Microsoft's
+// refusal of a call, which is the refusal of the account's rights where the tenant's settings name no other
+// cause, and a refusal of the invitations that the guest invite settings cause, which a Guest Inviter or a
+// User Administrator is not subject to. The platform knows the refusal and the step, not whether the account
+// lacks the role: a tenant's setting may refuse an account that holds it, so that a page names these roles
+// and does not say that one is lacking. A step left for another reason, such as Microsoft not answering, or
+// a person's address, is not one that a role mends.
+export function findRolesToMend(step: SetupStep, reason: string): readonly EntraRole[] {
 	if (reason === 'refused') return STEP_ROLES[step];
 	if (reason === 'guest invite settings') return STEP_ROLES.invitation;
 	return [];

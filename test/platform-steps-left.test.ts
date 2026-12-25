@@ -13,9 +13,11 @@ import { answerOnboardingApp, followSetupPage, followToPlatform } from './harnes
 import { startFakeHomeserver, type FakeHomeserver } from './harness/fake-homeserver.js';
 import { startFakeMicrosoft, type FakeMicrosoft } from './harness/fake-microsoft.js';
 import { startFakeWorkplace, type FakeWorkplace } from './harness/fake-workplace.js';
+import { makePageText } from './harness/page-text.js';
 import { CHART_VERSION } from './harness/platform-bridge.js';
 import { startPlatform, type RunningPlatform } from './harness/platform.js';
 import { readTenantAccounts, setBridgeAllowlist } from './harness/postgres.js';
+import { makeListLine, makeStepLine as makeSetupStepLine } from './harness/setup-page.js';
 
 const ORGANIZATION = 'org-steps-left';
 const SERVER_NAME = `${ORGANIZATION}.example.com`;
@@ -64,7 +66,7 @@ function makeStepLine(
 	step: keyof typeof progress.steps,
 	state: keyof typeof progress.states
 ): string {
-	return `<li>${escapeHtml(progress.steps[step])}: <strong>${escapeHtml(progress.states[state])}</strong></li>`;
+	return makeSetupStepLine('fr', step, state);
 }
 
 // The update URL that the page of an incomplete setup gives.
@@ -249,15 +251,19 @@ describe('a tenant admin whose roles allow part of the setup gets that part done
 		expect(page.html).toContain(makeStepLine('invitation', 'left'));
 		// The page names the roles that would let the account invite, beside the step.
 		const roles = [progress.roleNames['Guest Inviter'], progress.roleNames['User Administrator']];
-		expect(page.html).toContain(escapeHtml(progress.rolesTitle));
+		expect(page.html).toContain(makePageText('fr', progress.rolesTitle));
 		expect(page.html).toContain(
-			`<li>${escapeHtml(progress.steps.invitation)}: ${roles.map((role) => escapeHtml(role)).join(' / ')}</li>`
+			makeListLine(
+				'fr',
+				escapeHtml(progress.steps.invitation),
+				roles.map((role) => escapeHtml(role)).join(' / ')
+			)
 		);
 		// It gives an update URL, and says who else can open it.
 		const finishUrl = readFinishUrl(page);
 		expect(finishUrl).not.toBeNull();
-		expect(page.html).toContain(escapeHtml(progress.finishTitle));
-		expect(page.html).toContain(escapeHtml(progress.finishWho));
+		expect(page.html).toContain(makePageText('fr', progress.finishTitle));
+		expect(page.html).toContain(makePageText('fr', progress.finishWho));
 		finishUrls.set(FABRIKAM.name, finishUrl ?? '');
 		platform.logGuard.addCanary(new URL(finishUrl ?? '').pathname.split('/').at(-1) ?? '');
 
@@ -312,7 +318,7 @@ describe('a tenant admin whose roles allow part of the setup gets that part done
 		] as const) {
 			expect(page.html).toContain(makeStepLine(step, 'done'));
 		}
-		expect(page.html).toContain(escapeHtml(fr.update.done));
+		expect(page.html).toContain(makePageText('fr', fr.update.done));
 		const invitations = await microsoft.control.listInvitations(FABRIKAM.id);
 		expect(invitations.map(({ address }) => address)).toEqual([ADA.address]);
 		const kept = (await readTenantAccounts(platform.databaseUrl, bridgeId))[FABRIKAM.id] ?? [];
@@ -349,9 +355,9 @@ describe('a tenant admin whose roles allow part of the setup gets that part done
 		const page = await connect(LITWARE, [IRIS]);
 
 		expect(page.html).toContain(makeStepLine('invitation', 'left'));
-		expect(page.html).not.toContain(escapeHtml(progress.rolesTitle));
-		expect(page.html).not.toContain(escapeHtml(progress.finishWho));
-		expect(page.html).toContain(escapeHtml(progress.finishTitle));
+		expect(page.html).not.toContain(makePageText('fr', progress.rolesTitle));
+		expect(page.html).not.toContain(makePageText('fr', progress.finishWho));
+		expect(page.html).toContain(makePageText('fr', progress.finishTitle));
 		expect(readFinishUrl(page)).not.toBeNull();
 		expect(await readTenant(LITWARE)).toMatchObject({
 			setup: 'incomplete',

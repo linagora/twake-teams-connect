@@ -91,7 +91,7 @@ If a setup of your tenant is running already, the page says so: nothing changed,
 
 ## If the session leaves a step: the roles, and the update URL that finishes it
 
-A step that Microsoft refuses for a role that your account lacks is left, and the page of the session says which, with the roles that would have let your account make it. The session makes every other step that does not depend on it, so that what your roles allow is done at once. The tenant is then incomplete, and the organization's administrator sees the steps left in Twake Pro.
+A step that Microsoft refuses is left, and the page of the session names the roles that let an account make it: one is enough. Microsoft refuses a step this way when your account holds none of these roles, but a setting of your tenant can produce the same refusal, and the page does not tell the two apart. The session makes every other step that does not depend on it, so that what your roles allow is done at once. The tenant is then incomplete, and the organization's administrator sees the steps left in Twake Pro.
 
 | The step left | Add one of these roles to your account |
 | --- | --- |
@@ -99,7 +99,7 @@ A step that Microsoft refuses for a role that your account lacks is left, and th
 | Grant the app its permissions | Privileged Role Administrator, Cloud Application Administrator or Application Administrator |
 | Assign the accounts | Cloud Application Administrator, Application Administrator or User Administrator |
 
-The page also gives an update URL. To finish, add the role, then open it: it works once, until the date the page shows, and its session makes the steps left and no other. A Global Administrator holds every role, and any administrator of your tenant who holds the missing role and the Cloud Application Administrator or the Application Administrator role may open the URL in your place. If you lost the URL, or it expired, ask the organization's administrator for another, or make the steps left by hand, as the steps above say. Where Microsoft did not answer, the update URL finishes the setup once it does.
+The page also gives an update URL. To finish, make sure that your account holds one of the roles, then open it: it works once, until the date the page shows, and its session makes the steps left and no other. A Global Administrator holds every role, and any administrator of your tenant who holds one of the roles and the Cloud Application Administrator or the Application Administrator role may open the URL in your place. If you lost the URL, or it expired, ask the organization's administrator for another, or make the steps left by hand, as the steps above say. Where Microsoft did not answer, the update URL finishes the setup once it does.
 
 ## Case 2: the Twake Chat tab's Teams app
 

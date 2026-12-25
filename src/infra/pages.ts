@@ -2,6 +2,7 @@ import type { FastifyReply, FastifyRequest } from 'fastify';
 
 import { CATALOGUES, type PageText } from '../i18n/catalogue.js';
 import { pickLanguage, type Language } from '../i18n/languages.js';
+import { normalizePageSpaces } from '../i18n/typography.js';
 import { escapeHtml } from './html.js';
 
 // A page a browser sees, in the one language its Accept-Language header prefers among the seven.
@@ -50,14 +51,17 @@ export async function sendPage(reply: FastifyReply, page: Page): Promise<Fastify
 		})
 		.type('text/html; charset=utf-8')
 		.send(
-			[
-				'<!doctype html>',
-				`<html lang="${page.language}">`,
-				'<meta charset="utf-8">',
-				`<title>${escapeHtml(page.title)}</title>`,
-				`<h1>${escapeHtml(page.title)}</h1>`,
-				`<p>${escapeHtml(page.message)}</p>`,
-				`${back}</html>`
-			].join('\n')
+			normalizePageSpaces(
+				page.language,
+				[
+					'<!doctype html>',
+					`<html lang="${page.language}">`,
+					'<meta charset="utf-8">',
+					`<title>${escapeHtml(page.title)}</title>`,
+					`<h1>${escapeHtml(page.title)}</h1>`,
+					`<p>${escapeHtml(page.message)}</p>`,
+					`${back}</html>`
+				].join('\n')
+			)
 		);
 }

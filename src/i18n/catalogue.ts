@@ -34,6 +34,9 @@ export interface PageText {
 
 export interface CommonTexts {
 	readonly backToTwakeChat: string;
+	// A label and its value, with the language's own punctuation between them: French puts a space before
+	// the colon, which a page's template cannot know. Both arrive escaped, as the page writes them.
+	readonly labelled: (label: string, value: string) => string;
 }
 
 type SignInScope = (typeof SIGN_IN_SCOPES)[number];
@@ -50,7 +53,9 @@ export interface ConnectionSetupProgressTexts {
 	readonly running: string;
 	readonly stepsTitle: string;
 	readonly steps: Readonly<Record<SetupStep, string>>;
-	readonly states: Readonly<Record<'waiting' | 'running' | 'done' | 'left', string>>;
+	// A step of the invitations or of the assignments that no entry of the allowlist gave a person to do
+	// for is done, and did nothing: the page says that nobody was there, and not that it was done.
+	readonly states: Readonly<Record<'waiting' | 'running' | 'done' | 'nobody' | 'left', string>>;
 	// How many guest accounts the session invited, and how many of the accounts it assigned, of the people
 	// of the allowlist whose entry names the tenant.
 	readonly invited: (count: number) => string;
@@ -68,11 +73,12 @@ export interface ConnectionSetupProgressTexts {
 	// The Entra roles that a step left may ask of the account, by their names in the language, with the
 	// English name beside, since an admin may run the Microsoft Entra admin center in English.
 	readonly roleNames: Readonly<Record<EntraRole, string>>;
-	// Which role each step left asks, where Microsoft refused it for the roles of the account.
+	// The roles that each step left needs, where Microsoft refused it as it does when the account lacks one:
+	// the page does not say that the account lacks it, which it cannot tell from a setting of the tenant.
 	readonly rolesTitle: string;
 	readonly rolesIntro: string;
-	// The update URL that finishes an incomplete setup, once the account holds the role: when it expires,
-	// and who else may open it, since the missing role alone cannot consent to the onboarding app.
+	// The update URL that finishes an incomplete setup, once what stopped it is mended: when it expires,
+	// and who else may open it, since one of those roles alone cannot consent to the onboarding app.
 	readonly finishTitle: string;
 	readonly finishIntro: (expiresAt: Date, formats: Formats) => string;
 	readonly finishWho: string;

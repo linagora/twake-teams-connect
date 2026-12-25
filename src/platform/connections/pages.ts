@@ -4,6 +4,7 @@ import type { FastifyReply } from 'fastify';
 import { CATALOGUES, UPDATE_FAILURES, type UpdateFailure } from '../../i18n/catalogue.js';
 import { FORMATS } from '../../i18n/formats.js';
 import type { Language } from '../../i18n/languages.js';
+import { normalizePageSpaces } from '../../i18n/typography.js';
 import { escapeHtml } from '../../infra/html.js';
 import { makeLanguageHeaders } from '../../infra/pages.js';
 import { SIGN_IN_SCOPES } from '../../product/port.js';
@@ -245,20 +246,29 @@ export function renderSetupPage(language: Language, view: SetupPageView): Render
 		if (!isRunning) return 'left';
 		return view.running === step ? 'running' : 'waiting';
 	};
-	const steps = view.plan.map(
-		(step) =>
-			`<li>${escapeHtml(progress.steps[step])}: <strong>${escapeHtml(progress.states[stateOf(step)])}</strong></li>`
-	);
-	const people = view.people.map(
-		({ address, reason }) =>
-			`<li><code>${escapeHtml(address)}</code>: ${escapeHtml(progress.peopleReasons[reason])}</li>`
-	);
 	// A session that found no entry of the allowlist naming the tenant assigned nobody, and required
 	// assignment: the app lets nobody in until the people added later have their accounts assigned, which
 	// the tenant admin does, after the invitation of a guest account in a partner tenant. An update session
 	// that finds nobody waiting says nothing of the kind: the people of an earlier session are assigned.
-	const isNobodyNamed =
-		view.kind === 'connect' && view.done.includes('assignment') && view.named === 0;
+	const hasNobodyNamed = view.kind === 'connect' && view.named === 0;
+	// The word the page gives a step: a step of the invitations or of the assignments that a session did for
+	// nobody is done, and did nothing, which "done" would hide. It is the page's word only: the record of
+	// the session keeps the step done.
+	const wordOf = (step: SetupStep): keyof typeof progress.states =>
+		(step === 'invitation' || step === 'assignment') && stateOf(step) === 'done' && hasNobodyNamed
+			? 'nobody'
+			: stateOf(step);
+	// A label and its value are joined by the language's own punctuation, which the catalogue knows.
+	const { labelled } = CATALOGUES[language].common;
+	const steps = view.plan.map(
+		(step) =>
+			`<li>${labelled(escapeHtml(progress.steps[step]), `<strong>${escapeHtml(progress.states[wordOf(step)])}</strong>`)}</li>`
+	);
+	const people = view.people.map(
+		({ address, reason }) =>
+			`<li>${labelled(`<code>${escapeHtml(address)}</code>`, escapeHtml(progress.peopleReasons[reason]))}</li>`
+	);
+	const isNobodyNamed = hasNobodyNamed && view.done.includes('assignment');
 	// The invitations that Microsoft stopped, or that the platform's stop cut short: a person left for
 	// their address alone, whom the list names, is not one.
 	const isInviteLeft =
@@ -281,8 +291,9 @@ export function renderSetupPage(language: Language, view: SetupPageView): Render
 					? [needsInvite ? text.assignGuestsStep : text.assignStep]
 					: [])
 			];
-	// The steps that Microsoft refused for want of a role of the account, with the roles that would do.
-	const missing = view.left.filter(({ roles }) => roles.length > 0);
+	// The steps that Microsoft refused, as it does when the account lacks a role, with the roles that the step
+	// needs: the page cannot tell that cause from a setting of the tenant that refuses an account with the role.
+	const withRoles = view.left.filter(({ roles }) => roles.length > 0);
 	const closing =
 		view.state === 'interrupted'
 			? progress.interrupted
@@ -330,17 +341,18 @@ export function renderSetupPage(language: Language, view: SetupPageView): Render
 				...(isNobodyNamed && !isRunning && !view.isBridgeRemoved
 					? [`<p>${escapeHtml(progress.nobody)}</p>`]
 					: []),
-				...(isRunning || view.isBridgeRemoved || missing.length === 0
+				...(isRunning || view.isBridgeRemoved || withRoles.length === 0
 					? []
 					: [
 							`<h2>${escapeHtml(progress.rolesTitle)}</h2>`,
 							`<p>${escapeHtml(progress.rolesIntro)}</p>`,
-							`<ul>${missing
+							`<ul>${withRoles
 								.map(
 									({ step, roles }) =>
-										`<li>${escapeHtml(progress.steps[step])}: ${roles
-											.map((role) => escapeHtml(progress.roleNames[role]))
-											.join(' / ')}</li>`
+										`<li>${labelled(
+											escapeHtml(progress.steps[step]),
+											roles.map((role) => escapeHtml(progress.roleNames[role])).join(' / ')
+										)}</li>`
 								)
 								.join('')}</ul>`
 						]),
@@ -350,7 +362,7 @@ export function renderSetupPage(language: Language, view: SetupPageView): Render
 							`<h2>${escapeHtml(progress.finishTitle)}</h2>`,
 							`<p>${escapeHtml(progress.finishIntro(view.finishUrl.expiresAt, FORMATS[language]))}</p>`,
 							`<p><a href="${escapeHtml(view.finishUrl.url)}"><code>${escapeHtml(view.finishUrl.url)}</code></a></p>`,
-							...(missing.length === 0
+							...(withRoles.length === 0
 								? []
 								: [`<p class="note">${escapeHtml(progress.finishWho)}</p>`])
 						]),
@@ -450,7 +462,7 @@ function renderDocument(
 	body: readonly string[],
 	refreshSeconds: number | null = null
 ): string {
-	return [
+	const document = [
 		'<!doctype html>',
 		`<html lang="${language}">`,
 		'<head>',
@@ -468,4 +480,5 @@ function renderDocument(
 		'</html>',
 		''
 	].join('\n');
+	return normalizePageSpaces(language, document);
 }
