@@ -2,26 +2,22 @@ import { tenantId as tenantIdSchema, type Tenant } from '../../config.js';
 import { hashToken, makeRandomToken, type Sealed } from '../../infra/crypto.js';
 import { reportError } from '../../infra/errors.js';
 import { reportBridgeCredentialsRejected } from '../../modules/link/bridge-credentials.js';
-import { makeCodeChallenge, SIGN_IN_SCOPES, type AdapterFailure } from '../../product/port.js';
+import { makeCodeChallenge, type AdapterFailure } from '../../product/port.js';
 import type { BridgeRunnerDeps } from '../bridges/creation.js';
 import { findBridge, type BridgeRow } from '../bridges/store.js';
 import type { ChangeResult } from '../bridges/tenants-and-allowlist.js';
 import { runUntilSaved, type EndLogWords, type UntilSaved } from '../bridges/until-saved.js';
-import type { ConnectionFailure, ConnectionStep, SetupStep, TraceTarget } from '../schema.js';
+import type { ConnectionFailure, ConnectionStep } from '../schema.js';
 import { changeTenantsOrAllowlistAs } from '../trace/changes.js';
-import { recordChange } from '../trace/recording.js';
 import { readAuthor } from '../trace/store.js';
 import { findRoleRefusal, isConnectable } from './ask.js';
 import { keepFailure, recordFailedUse, type OpenedConnection, type UseStep } from './failures.js';
 import { LEG_LIFETIME_MS, makeLegCookieName, makeLegKey, type LegCookie } from './legs.js';
 import type { ConnectionMicrosoft } from './microsoft.js';
 import { findSpentReason } from './pending.js';
-import type {
-	EnterpriseApplication,
-	TenantSetupMicrosoft,
-	TenantSetupSession
-} from './setup-microsoft.js';
-import { deleteTenantSetup, saveTenantSetup } from './setups.js';
+import type { TenantSetupMicrosoft, TenantSetupSession } from './setup-microsoft.js';
+import { removeOnboardingApp, startSetupRun, type SetupRuns } from './setup-run.js';
+import { deleteTenantSetup } from './setups.js';
 import {
 	claimConnection,
 	findConnection,
@@ -46,6 +42,8 @@ export interface ConnectionDeps extends BridgeRunnerDeps {
 	// onboarding app: tenants then connect by the consent to the LINAGORA app alone, as they did
 	// before the setup.
 	readonly setup: TenantSetupMicrosoft | null;
+	// The turns of the sessions that run, which a stop of the platform asks to end.
+	readonly setupRuns: SetupRuns;
 }
 
 export interface Failed {
@@ -103,7 +101,9 @@ async function takeLeg(
 	state: string,
 	step: ConnectionStep | readonly ConnectionStep[],
 	browserKey: string | null
-): Promise<{ readonly kind: 'taken'; readonly attempt: AttemptRow } | Failed> {
+): Promise<
+	{ readonly kind: 'taken'; readonly attempt: AttemptRow; readonly browserKey: string } | Failed
+> {
 	const taken: TakenAttempt = await takeAttempt(deps.database, state, step, browserKey);
 	if (taken.kind === 'taken') return taken;
 	if (taken.kind === 'none') return makeFailed('step expired');
@@ -169,20 +169,12 @@ export async function receiveConsent(
 	};
 }
 
-// How the tenant was set up when it connected: by hand, which the tenant admin does with the page's
-// steps, or by the platform's session, which may stop at a step.
-export type SetupOutcome =
-	| { readonly kind: 'by hand' }
-	| { readonly kind: 'done' }
-	| { readonly kind: 'incomplete'; readonly step: SetupStep };
-
 export interface Connected {
 	readonly kind: 'connected';
 	readonly connection: ConnectionRow;
 	readonly bridge: BridgeRow;
 	readonly tenant: Tenant;
 	readonly progress: BridgeProgress;
-	readonly setup: SetupOutcome;
 }
 
 export type ConnectedResult = Connected | Failed;
@@ -203,12 +195,14 @@ export async function receiveSignIn(
 	deps: ConnectionDeps,
 	query: URLSearchParams,
 	browserKey: string | null
-): Promise<ConnectedResult | Declined> {
+): Promise<ConnectedResult | Declined | SetupStarted> {
 	const state = query.get('state') ?? '';
 	const taken = await takeLeg(deps, state, ['sign-in', 'onboarding'], browserKey);
 	if (taken.kind === 'failed') return taken;
 	const { attempt } = taken;
-	if (attempt.step === 'onboarding') return receiveOnboarding(deps, query, state, attempt);
+	if (attempt.step === 'onboarding') {
+		return receiveOnboarding(deps, query, state, attempt, taken.browserKey);
+	}
 	// The tenant that consented, which the sign-in is for, and the failures of the sign-in name.
 	const consentedId = attempt.tenantId;
 	const opened = await checkConnection(
@@ -292,28 +286,14 @@ export async function startSetup(deps: ConnectionDeps, token: string): Promise<R
 	};
 }
 
-// The English words that the trace gives for why a step of the setup stopped, as an application
-// shows them.
-const SETUP_REASONS: Readonly<Record<AdapterFailure, string>> = {
-	REFUSED: 'refused',
-	UNSUPPORTED: 'unsupported',
-	NOT_FOUND: 'not found',
-	RATE_LIMITED: 'rate limited',
-	TRANSIENT: 'microsoft unavailable',
-	UNKNOWN: 'unknown',
-	SIGN_IN_REQUIRED: 'sign-in required',
-	CREDENTIALS_REJECTED: 'credentials rejected',
-	QUOTA_REACHED: 'quota reached'
-};
-
-interface SetupStop {
-	readonly step: SetupStep;
-	readonly failure: AdapterFailure;
+// What a session's sign-in comes to: the tenant is connected, and the setup runs in the platform's own
+// turn, which the page at this address follows. The leg's cookie goes on for that page, which only the
+// browser that started the session reads.
+export interface SetupStarted {
+	readonly kind: 'setup';
+	readonly pageToken: string;
+	readonly leg: LegCookie;
 }
-
-type SessionOutcome =
-	| { readonly kind: 'failed'; readonly failed: Failed }
-	| { readonly kind: 'connected'; readonly connected: Connected; readonly stop: SetupStop | null };
 
 // Takes Microsoft's answer to the onboarding app's page, once. A tenant admin who declined goes on
 // with the consent to the LINAGORA app. One who accepted has the platform set their tenant up with
@@ -322,8 +302,9 @@ async function receiveOnboarding(
 	deps: ConnectionDeps,
 	query: URLSearchParams,
 	state: string,
-	attempt: AttemptRow
-): Promise<ConnectedResult | Declined> {
+	attempt: AttemptRow,
+	browserKey: string
+): Promise<SetupStarted | Declined | Failed> {
 	const opened = await checkConnection(
 		deps,
 		'onboarding',
@@ -359,79 +340,80 @@ async function receiveOnboarding(
 		deps.logger.warn({ ...ids, adapterFailure: session.failure }, 'connection session not opened');
 		return fail(deps, 'onboarding', describeSessionFailure(deps, session.failure, ids), opened);
 	}
-	return runSession(deps, opened, session.value, ids);
+	return runSession(deps, opened, session.value, ids, {
+		cookie: makeLegCookieName(state),
+		key: browserKey
+	});
 }
 
-// The session's steps, then the deletion of the onboarding app, whatever came before: a step that
-// failed, or threw, leaves none of the onboarding app in the tenant, and the token goes with the
-// session.
+// Connects the tenant that the session's token reads, then hands the session to the turn that makes the
+// steps, which ends it. A session that does not get that far is ended here, with the deletion of the
+// onboarding app, which leaves none of it in the tenant, and the token goes with it. The tenant is
+// recorded incomplete once it connects, before the first step, so that a platform that stops among the
+// steps leaves it so; a platform that stops between the connection and the record leaves a connected
+// tenant that reads as set up by hand, with the onboarding app still in it: the window is one write
+// wide, and the admin guide tells the tenant admin to delete that app where the page never came.
 async function runSession(
+	deps: ConnectionDeps,
+	opened: OpenedConnection,
+	session: TenantSetupSession,
+	ids: Record<string, string>,
+	browser: { readonly cookie: string; readonly key: string }
+): Promise<SetupStarted | Failed> {
+	let isHandedOver = false;
+	try {
+		const connected = await connectSessionTenant(deps, opened, session, ids);
+		if (connected.kind === 'failed') {
+			await removeOnboardingApp(deps, session, ids);
+			return connected;
+		}
+		const pageToken = makeRandomToken();
+		await startSetupRun(deps, {
+			session,
+			connection: connected.connection,
+			bridge: connected.bridge,
+			tenant: connected.tenant,
+			bridgeProgress: connected.progress,
+			pageToken,
+			browserCookie: browser.cookie,
+			browserHash: hashToken(browser.key),
+			ids
+		});
+		isHandedOver = true;
+		return { kind: 'setup', pageToken, leg: { name: browser.cookie, value: browser.key } };
+	} catch (error: unknown) {
+		// The first error is the one that goes on, whatever the deletion does.
+		try {
+			await removeOnboardingApp(deps, session, ids);
+		} catch (second: unknown) {
+			reportError(deps.logger, second, ids, 'connection onboarding app not removed');
+		}
+		throw error;
+	} finally {
+		if (!isHandedOver) session.end();
+	}
+}
+
+// Reads the organization with the session's token and connects the tenant it names, which a connection
+// by hand does the same way.
+async function connectSessionTenant(
 	deps: ConnectionDeps,
 	opened: OpenedConnection,
 	session: TenantSetupSession,
 	ids: Record<string, string>
 ): Promise<ConnectedResult> {
-	try {
-		let outcome: SessionOutcome;
-		try {
-			outcome = await connectAndSetUp(deps, opened, session, ids);
-		} catch (error: unknown) {
-			// The first error is the one that goes on, whatever the deletion does.
-			try {
-				await removeOnboardingApp(deps, session, ids);
-			} catch (second: unknown) {
-				reportError(deps.logger, second, ids, 'connection onboarding app not removed');
-			}
-			throw error;
-		}
-		const removal = await removeOnboardingApp(deps, session, ids);
-		if (outcome.kind === 'failed') return outcome.failed;
-		const stop: SetupStop | null =
-			outcome.stop ?? (removal === null ? null : { step: 'cleanup', failure: removal });
-		const { connected } = outcome;
-		const target = { bridgeId: connected.bridge.id, tenantId: connected.tenant.id };
-		await saveTenantSetup(
-			deps.database,
-			target,
-			stop === null
-				? { state: 'done', failedStep: null }
-				: { state: 'incomplete', failedStep: stop.step }
-		);
-		await recordSetup(deps, connected, stop);
-		deps.logger.info(
-			{ ...ids, tenantId: connected.tenant.id, ...(stop === null ? {} : { step: stop.step }) },
-			stop === null ? 'connection tenant set up' : 'connection tenant set up in part'
-		);
-		return {
-			...connected,
-			setup: stop === null ? { kind: 'done' } : { kind: 'incomplete', step: stop.step }
-		};
-	} finally {
-		// The token goes with the session, though the deletion or the record threw.
-		session.end();
-	}
-}
-
-// Reads the organization with the session's token, connects the tenant it names, and makes the
-// setup's steps. The tenant is recorded incomplete after it connects and before the first step, so
-// that a platform that stops among the steps leaves it so. A platform that stops between the
-// connection and the record leaves a connected tenant that reads as set up by hand, with the
-// onboarding app still in it: the window is one write wide, and the admin guide tells the tenant
-// admin to delete that app where the page never came.
-async function connectAndSetUp(
-	deps: ConnectionDeps,
-	opened: OpenedConnection,
-	session: TenantSetupSession,
-	ids: Record<string, string>
-): Promise<SessionOutcome> {
 	const organization = await session.readOrganization();
 	if (!organization.ok) {
 		deps.logger.warn(
 			{ ...ids, adapterFailure: organization.failure },
 			'connection organization not read'
 		);
-		const failure = describeSessionFailure(deps, organization.failure, ids);
-		return { kind: 'failed', failed: await fail(deps, 'onboarding', failure, opened) };
+		return fail(
+			deps,
+			'onboarding',
+			describeSessionFailure(deps, organization.failure, ids),
+			opened
+		);
 	}
 	const tenant = makeTenantOf(organization.value);
 	if (tenant === null) {
@@ -439,89 +421,9 @@ async function connectAndSetUp(
 			{ ...ids, tenantId: organization.value.id },
 			'connection organization unusable'
 		);
-		const failed = await fail(
-			deps,
-			'onboarding',
-			'unusable organization',
-			opened,
-			organization.value.id
-		);
-		return { kind: 'failed', failed };
+		return fail(deps, 'onboarding', 'unusable organization', opened, organization.value.id);
 	}
-	const connected = await connectTenant(deps, opened, tenant, 'onboarding');
-	if (connected.kind === 'failed') return { kind: 'failed', failed: connected };
-	await saveTenantSetup(
-		deps.database,
-		{ bridgeId: connected.bridge.id, tenantId: tenant.id },
-		{ state: 'incomplete', failedStep: null }
-	);
-	const stop = await ensureLinagoraApp(deps, session, { ...ids, tenantId: tenant.id });
-	return { kind: 'connected', connected, stop };
-}
-
-// The LINAGORA app's enterprise application, where the tenant holds none, and the grant of its six
-// permissions to every account of the tenant, which Microsoft's page does not show the tenant admin.
-async function ensureLinagoraApp(
-	deps: ConnectionDeps,
-	session: TenantSetupSession,
-	ids: Record<string, string>
-): Promise<SetupStop | null> {
-	const appId = deps.config.microsoft.client.clientId;
-	const stopAt = (step: SetupStep, failure: AdapterFailure): SetupStop => {
-		deps.logger.warn({ ...ids, step, adapterFailure: failure }, 'connection setup step failed');
-		return { step, failure };
-	};
-	const found = await session.findApplication(appId);
-	if (!found.ok) return stopAt('application', found.failure);
-	let application: EnterpriseApplication | null = found.value;
-	if (application === null) {
-		const added = await session.addApplication(appId);
-		if (!added.ok) return stopAt('application', added.failure);
-		application = added.value;
-	}
-	const granted = await session.grantToAllAccounts(application, SIGN_IN_SCOPES);
-	return granted.ok ? null : stopAt('grant', granted.failure);
-}
-
-// Deletes the onboarding app's enterprise application from the tenant, which the token survives:
-// null when none is left in it, else why the deletion failed.
-async function removeOnboardingApp(
-	deps: ConnectionDeps,
-	session: TenantSetupSession,
-	ids: Record<string, string>
-): Promise<AdapterFailure | null> {
-	const clientId = deps.config.onboarding?.clientId;
-	if (clientId === undefined) return null;
-	const found = await session.findApplication(clientId);
-	const removed =
-		found.ok && found.value !== null ? await session.removeApplication(found.value) : found;
-	if (removed.ok) return null;
-	deps.logger.warn(
-		{ ...ids, step: 'cleanup', adapterFailure: removed.failure },
-		'connection setup step failed'
-	);
-	return removed.failure;
-}
-
-// The trace names the connection, the bridge and the tenant, as `connection.use` does, since the
-// tenant admin has no account to be named by.
-async function recordSetup(
-	deps: ConnectionDeps,
-	{ connection, bridge, tenant }: Connected,
-	stop: SetupStop | null
-): Promise<void> {
-	const targets: TraceTarget[] = [
-		{ kind: 'bridge', id: bridge.id, change: null },
-		{ kind: 'tenant', id: tenant.id, change: null },
-		{ kind: 'connection', id: connection.id, change: null }
-	];
-	await recordChange(deps, readAuthor(connection), {
-		action: 'tenant.setup',
-		organizationId: bridge.organizationId,
-		targets,
-		outcome: stop === null ? 'done' : 'failed',
-		...(stop === null ? {} : { step: stop.step, reason: SETUP_REASONS[stop.failure] })
-	});
+	return connectTenant(deps, opened, tenant, 'onboarding');
 }
 
 // What the log says of a connection's change once it ended after the answer.
@@ -586,8 +488,7 @@ async function connectTenant(
 			connection,
 			bridge: first.bridge,
 			tenant,
-			progress,
-			setup: { kind: 'by hand' }
+			progress
 		};
 	}
 	// The change ended before it saved the tenant: the bridge refused it, or is gone, or could not be

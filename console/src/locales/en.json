@@ -231,7 +231,8 @@
 			"allowlistSet": "Allowlist change",
 			"connectionAsk": "Connection URL asked",
 			"connectionRevoke": "Connection URL revoked",
-			"connectionUse": "Connection URL used"
+			"connectionUse": "Connection URL used",
+			"tenantSetup": "Tenant setup"
 		},
 		"target": {
 			"bridge": "Bridge",

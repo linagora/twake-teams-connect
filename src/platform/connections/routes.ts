@@ -11,14 +11,23 @@ import {
 	startSetup,
 	type ConnectionDeps
 } from './flow.js';
-import { makeLegCookieClearing, makeLegCookieHeader, readLegKey, type LegCookie } from './legs.js';
+import {
+	makeLegCookieClearing,
+	makeLegCookieHeader,
+	readLegKey,
+	SETUP_PAGE_LIFETIME_MS,
+	type LegCookie
+} from './legs.js';
 import {
 	renderConnectedPage,
 	renderConnectPage,
 	renderDeclinedPage,
 	renderFailurePage,
+	renderSetupElsewherePage,
+	renderSetupPage,
 	sendRenderedPage
 } from './pages.js';
+import { readSetupPage } from './setup-run.js';
 
 // The params of a route are strings, as Fastify reads them from the path.
 type Params = Record<string, string>;
@@ -71,8 +80,8 @@ export function registerConnectionRoutes(app: FastifyInstance, deps: ConnectionD
 
 	// The cookie that ties a leg to the browser it goes to is set on the answer that sends the browser
 	// there, and taken off the answer that takes the leg back, whatever that answer is.
-	const setLegCookie = (reply: FastifyReply, leg: LegCookie): void => {
-		reply.header('set-cookie', makeLegCookieHeader(leg, deps.config.publicUrl));
+	const setLegCookie = (reply: FastifyReply, leg: LegCookie, lifetimeMs?: number): void => {
+		reply.header('set-cookie', makeLegCookieHeader(leg, deps.config.publicUrl, lifetimeMs));
 	};
 	const clearLegCookie = (reply: FastifyReply, query: URLSearchParams): void => {
 		reply.header(
@@ -126,6 +135,11 @@ export function registerConnectionRoutes(app: FastifyInstance, deps: ConnectionD
 				query,
 				readLegKey(request.headers.cookie, query.get('state') ?? '')
 			);
+			if (connected.kind === 'setup') {
+				// The leg's cookie stays, for as long as the page that follows the setup may be read.
+				setLegCookie(reply, connected.leg, SETUP_PAGE_LIFETIME_MS);
+				return sendSeeOther(reply, `/connect/setups/${connected.pageToken}`);
+			}
 			clearLegCookie(reply, query);
 			if (connected.kind === 'failed') return sendFailurePage(reply, request, connected.failure);
 			if (connected.kind === 'declined') {
@@ -142,10 +156,23 @@ export function registerConnectionRoutes(app: FastifyInstance, deps: ConnectionD
 					role: connected.connection.role,
 					tenantName: connected.tenant.name,
 					progress: connected.progress,
-					appId: deps.config.microsoft.client.clientId,
-					setup: connected.setup
+					appId: deps.config.microsoft.client.clientId
 				})
 			);
+		})
+	);
+
+	// The page that follows a session, which only the browser that started the session reads: it
+	// follows the steps as they run, and shows what was done once they ended.
+	app.get<{ Params: { token: string } }>(
+		'/connect/setups/:token',
+		guarded(async (request, reply) => {
+			const read = await readSetupPage(deps, request.params.token, request.headers.cookie);
+			const language = readLanguage(request);
+			if (read.kind === 'elsewhere') {
+				return sendRenderedPage(reply, renderSetupElsewherePage(language));
+			}
+			return sendRenderedPage(reply, renderSetupPage(language, read.view));
 		})
 	);
 }
@@ -160,6 +187,14 @@ async function sendFailurePage(
 	failure: ConnectionFailure
 ): Promise<FastifyReply> {
 	return sendRenderedPage(reply, renderFailurePage(readLanguage(request), failure));
+}
+
+// To the page that follows a setup, once the browser has made its request: a refresh of that page
+// does not make the request again.
+function sendSeeOther(reply: FastifyReply, path: string): FastifyReply {
+	return reply
+		.headers({ 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' })
+		.redirect(path, 303);
 }
 
 // To Microsoft's page: no cache keeps the URL, which holds a state, and nothing sends it on.

@@ -1,9 +1,18 @@
-import { and, eq } from 'drizzle-orm';
+import { and, eq, isNotNull, isNull } from 'drizzle-orm';
+import { z } from 'zod';
 
 import type { Tenant } from '../../config.js';
+import { hashToken } from '../../infra/crypto.js';
 import type { DatabaseHandle } from '../../infra/db.js';
 import { normalizeTenants } from '../bridges/tenants.js';
-import { tenantSetups, type SetupStep, type TenantSetupState } from '../schema.js';
+import {
+	CONNECTION_ROLES,
+	LEFT_REASONS,
+	SETUP_STEPS,
+	tenantSetups,
+	type SetupStep,
+	type TenantSetupState
+} from '../schema.js';
 
 // How a tenant was set up, in the words the APIs give: by a session of the platform, `done` or
 // `incomplete`, or by hand, which is every tenant that no session set up.
@@ -97,4 +106,211 @@ export async function describeHeldTenants(
 	if (home !== undefined) held.home = home;
 	if ('partners' in held) held.partners = partners;
 	return held;
+}
+
+// A person of the allowlist whom the session left without an account assigned, by their Matrix
+// account: the page tells their address from the allowlist, where they still are.
+const leftPersonSchema = z.object({
+	matrixUserId: z.string().min(1),
+	reason: z.enum(LEFT_REASONS)
+});
+export type LeftPerson = z.infer<typeof leftPersonSchema>;
+
+// What the page that follows a session shows of it, which the session keeps up to date as it runs:
+// what the page says of the tenant, the steps of this session and where each stands, the people it
+// left, and whether the platform stopped before it ended.
+const progressSchema = z.object({
+	organization: z.string(),
+	role: z.enum(CONNECTION_ROLES),
+	tenantName: z.string(),
+	bridgeProgress: z.enum(['starting', 'restarting', 'waiting']),
+	plan: z.array(z.enum(SETUP_STEPS)),
+	done: z.array(z.enum(SETUP_STEPS)),
+	// The steps left, in the order they were left, each with why in the English words of the trace.
+	left: z.array(z.object({ step: z.enum(SETUP_STEPS), reason: z.string() })),
+	running: z.enum(SETUP_STEPS).nullable(),
+	// How many people of the allowlist have an entry that names the tenant, and how many of their
+	// accounts are assigned.
+	named: z.number().int().nonnegative(),
+	assigned: z.number().int().nonnegative(),
+	people: z.array(leftPersonSchema),
+	interrupted: z.boolean()
+});
+export type SetupProgress = z.infer<typeof progressSchema>;
+
+// The step that a stop interrupted, or that an error that nobody expected broke: the one that was
+// running, else the first of the plan that is neither done nor left, which a stop between two steps
+// finds next, and the last of the plan when none is left to make.
+export function findStopStep(progress: {
+	readonly plan: readonly SetupStep[];
+	readonly done: readonly SetupStep[];
+	readonly left: readonly { readonly step: SetupStep; readonly reason: string }[];
+	readonly running: SetupStep | null;
+}): SetupStep {
+	if (progress.running !== null) return progress.running;
+	const next = progress.plan.find(
+		(step) => !progress.done.includes(step) && !progress.left.some((left) => left.step === step)
+	);
+	return next ?? progress.plan.at(-1) ?? 'application';
+}
+
+export interface SetupTarget {
+	readonly bridgeId: string;
+	readonly tenantId: string;
+}
+
+// Starts the record of a session that the platform follows: `incomplete` from the start, so that a
+// session that the platform does not survive leaves the tenant so, with the page that shows it, which
+// only the browser that holds the key reads. A session of the same tenant that came before is replaced.
+export async function startTenantSetup(
+	database: DatabaseHandle,
+	target: SetupTarget,
+	run: {
+		readonly connectionId: string;
+		readonly pageToken: string;
+		readonly browserCookie: string;
+		readonly browserHash: string;
+		readonly progress: SetupProgress;
+	}
+): Promise<void> {
+	const values = {
+		state: 'incomplete' as const,
+		failedStep: null,
+		connectionId: run.connectionId,
+		pageHash: hashToken(run.pageToken),
+		browserCookie: run.browserCookie,
+		browserHash: run.browserHash,
+		progress: run.progress,
+		startedAt: new Date(),
+		endedAt: null
+	};
+	await database.db
+		.insert(tenantSetups)
+		.values({ ...target, ...values })
+		.onConflictDoUpdate({
+			target: [tenantSetups.bridgeId, tenantSetups.tenantId],
+			set: { ...values, updatedAt: new Date() }
+		});
+}
+
+export async function saveSetupProgress(
+	database: DatabaseHandle,
+	target: SetupTarget,
+	progress: SetupProgress
+): Promise<void> {
+	await database.db
+		.update(tenantSetups)
+		.set({ progress, updatedAt: new Date() })
+		.where(
+			and(eq(tenantSetups.bridgeId, target.bridgeId), eq(tenantSetups.tenantId, target.tenantId))
+		);
+}
+
+// Ends the record of a session: `done`, or `incomplete` with the first step it left.
+export async function endTenantSetup(
+	database: DatabaseHandle,
+	target: SetupTarget,
+	ended: {
+		readonly state: TenantSetupState;
+		readonly failedStep: SetupStep | null;
+		readonly progress: SetupProgress;
+	}
+): Promise<void> {
+	await database.db
+		.update(tenantSetups)
+		.set({ ...ended, endedAt: new Date(), updatedAt: new Date() })
+		.where(
+			and(eq(tenantSetups.bridgeId, target.bridgeId), eq(tenantSetups.tenantId, target.tenantId))
+		);
+}
+
+// A session as its page reads it, found by the hash of the page's address.
+export interface SetupPageRow extends SetupTarget {
+	readonly state: TenantSetupState;
+	readonly failedStep: SetupStep | null;
+	readonly browserCookie: string;
+	readonly browserHash: string;
+	readonly progress: SetupProgress;
+	readonly startedAt: Date;
+	readonly endedAt: Date | null;
+}
+
+export async function findSetupByPage(
+	database: DatabaseHandle,
+	pageToken: string
+): Promise<SetupPageRow | null> {
+	const [found] = await database.db
+		.select()
+		.from(tenantSetups)
+		.where(eq(tenantSetups.pageHash, hashToken(pageToken)));
+	if (
+		found === undefined ||
+		found.browserCookie === null ||
+		found.browserHash === null ||
+		found.startedAt === null ||
+		found.progress === null
+	) {
+		return null;
+	}
+	return {
+		bridgeId: found.bridgeId,
+		tenantId: found.tenantId,
+		state: found.state,
+		failedStep: found.failedStep,
+		browserCookie: found.browserCookie,
+		browserHash: found.browserHash,
+		progress: progressSchema.parse(found.progress),
+		startedAt: found.startedAt,
+		endedAt: found.endedAt
+	};
+}
+
+// A session that the platform did not survive, which its next start ends: still `incomplete`, with the
+// steps that were done, the page saying that the platform stopped.
+export interface InterruptedSetup extends SetupTarget {
+	readonly connectionId: string | null;
+	readonly progress: SetupProgress;
+}
+
+export async function interruptRunningSetups(
+	database: DatabaseHandle
+): Promise<InterruptedSetup[]> {
+	return database.db.transaction(async (tx) => {
+		const running = await tx
+			.select()
+			.from(tenantSetups)
+			.where(and(isNull(tenantSetups.endedAt), isNotNull(tenantSetups.startedAt)));
+		const interrupted: InterruptedSetup[] = [];
+		for (const row of running) {
+			const parsed = progressSchema.safeParse(row.progress);
+			if (!parsed.success) continue;
+			const stopped = findStopStep(parsed.data);
+			const progress = {
+				...parsed.data,
+				running: null,
+				interrupted: true,
+				left: parsed.data.left.some(({ step }) => step === stopped)
+					? parsed.data.left
+					: [...parsed.data.left, { step: stopped, reason: 'platform stopped' }]
+			};
+			await tx
+				.update(tenantSetups)
+				.set({
+					progress,
+					failedStep: progress.left[0]?.step ?? null,
+					endedAt: new Date(),
+					updatedAt: new Date()
+				})
+				.where(
+					and(eq(tenantSetups.bridgeId, row.bridgeId), eq(tenantSetups.tenantId, row.tenantId))
+				);
+			interrupted.push({
+				bridgeId: row.bridgeId,
+				tenantId: row.tenantId,
+				connectionId: row.connectionId,
+				progress
+			});
+		}
+		return interrupted;
+	});
 }

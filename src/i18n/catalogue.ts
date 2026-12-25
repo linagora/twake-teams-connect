@@ -1,7 +1,12 @@
 import type { LinkBreakReason, LinkKind } from '../notices.js';
 import type { OnboardingScope } from '../platform/connections/setup-microsoft.js';
 import type { BridgeProgress } from '../platform/connections/tenants.js';
-import type { ConnectionFailure, ConnectionRole, SetupStep } from '../platform/schema.js';
+import type {
+	ConnectionFailure,
+	ConnectionRole,
+	LeftReason,
+	SetupStep
+} from '../platform/schema.js';
 import type { SIGN_IN_SCOPES } from '../product/port.js';
 import { GERMAN } from './catalogues/de.js';
 import { ENGLISH } from './catalogues/en.js';
@@ -34,9 +39,36 @@ type SignInScope = (typeof SIGN_IN_SCOPES)[number];
 // What the connection pages say of the tenant setup, which the platform makes in the tenant admin's
 // session where its settings name the onboarding app: the permissions of both apps, what the session
 // does, the way by hand for a tenant admin who declines, and what was done.
+// What the page that follows a session says while the setup runs and once it ended: its steps, one
+// by one, the people it left and why, and what to do where the platform stopped.
+export interface ConnectionSetupProgressTexts {
+	// The page's title while the setup runs: once it ended, the page's title says the tenant is
+	// connected.
+	readonly title: string;
+	readonly running: string;
+	readonly stepsTitle: string;
+	readonly steps: Readonly<Record<SetupStep, string>>;
+	readonly states: Readonly<Record<'waiting' | 'running' | 'done' | 'left', string>>;
+	readonly assigned: (count: number) => string;
+	readonly peopleTitle: string;
+	readonly peopleIntro: string;
+	readonly peopleReasons: Readonly<Record<LeftReason, string>>;
+	// The session found no entry of the allowlist that names the tenant: it assigned nobody, and the app,
+	// which requires assignment, lets nobody in until each person added later has their account assigned.
+	readonly nobody: string;
+	// The platform stopped before the setup ended.
+	readonly interrupted: string;
+	// The page of a setup that is not for this browser, or that is no more: the same for both, so that
+	// it tells nothing of the tenant to a browser that did not start the setup.
+	readonly elsewhereTitle: string;
+	readonly elsewhereMessage: string;
+}
+
 export interface ConnectionSetupTexts {
 	readonly title: string;
 	readonly intro: string;
+	// What the session also does in the organization's home tenant: the assignments.
+	readonly homeIntro: string;
 	// The Entra roles whose holder may open the session, and that it needs no Teams licence.
 	readonly roles: string;
 	readonly onboardingTitle: string;
@@ -54,6 +86,7 @@ export interface ConnectionSetupTexts {
 	readonly done: string;
 	// What the tenant admin does where the session stopped at a step.
 	readonly incomplete: Readonly<Record<SetupStep, string>>;
+	readonly progress: ConnectionSetupProgressTexts;
 }
 
 // The pages a tenant admin meets when a connection URL opens, and after. The steps are those of

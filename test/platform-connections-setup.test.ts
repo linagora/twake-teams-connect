@@ -15,6 +15,7 @@ import { getKeyCanary, makeTestCertificate } from './harness/certificates.js';
 import {
 	answerConsent,
 	answerOnboardingApp,
+	followSetupPage,
 	followToPlatform,
 	signInAs,
 	startConsent,
@@ -173,13 +174,21 @@ describe('the platform sets a tenant up in its tenant admin’s session', () => 
 		connectionUrl: string,
 		account: string,
 		answer: 'accept' | 'decline' = 'accept'
-	): Promise<{ readonly authorize: URL; readonly callback: Page; readonly page: Page }> => {
+	): Promise<{
+		readonly authorize: URL;
+		readonly callback: Page;
+		readonly answered: Page;
+		readonly page: Page;
+	}> => {
 		const started = await visit(`${connectionUrl}/setup`);
 		if (started.location === null) throw new Error(`The setup went nowhere: ${started.status}`);
 		const callback = await answerOnboardingApp(started.location, account, answer);
-		const page = await followToPlatform(callback);
+		const answered = await followToPlatform(callback);
 		await hideIssuedTokens(started, callback);
-		return { authorize: started.location, callback, page };
+		// The platform's answer to the sign-in is a redirect to the page that follows the setup, which
+		// is read until the setup ends.
+		const page = await followSetupPage(answered);
+		return { authorize: started.location, callback, answered, page };
 	};
 	// The sign-in of an internal user to the bridge's own app, at Microsoft's page.
 	const makeBridgeSignInUrl = (tenantId: string): URL => {
@@ -289,6 +298,14 @@ describe('the platform sets a tenant up in its tenant admin’s session', () => 
 			expect(asked).not.toContain('offline_access');
 			expect(page.status).toBe(200);
 			expect(page.html).toContain(escapeHtml(CATALOGUES.fr.connection.setup.done));
+			// What a partner tenant's session does not do yet is left to its tenant admin: the
+			// requirement, the guest accounts and their assignment, with the script that does them.
+			const { requireAssignmentStep, inviteStep, assignGuestsStep, leftIntro, script } =
+				CATALOGUES.fr.connection;
+			for (const step of [requireAssignmentStep, inviteStep, assignGuestsStep, leftIntro]) {
+				expect(page.html).toContain(escapeHtml(step));
+			}
+			expect(page.html).toContain(escapeHtml(script(microsoft.clientId)));
 			const held = await microsoft.control.listApplications(HARBOR.id);
 			const bridgeApp = held.find(({ appId }) => appId === microsoft.clientId);
 			expect(bridgeApp?.grants).toHaveLength(1);

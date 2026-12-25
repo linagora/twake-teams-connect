@@ -72,6 +72,7 @@ export const ENGLISH: Catalogue = {
 		setup: {
 			title: 'What the platform also does in your tenant',
 			intro: `Once you consent, the platform also sets your tenant up, in your own session: it adds the ${APP_NAME} app to your tenant, grants it the six permissions below for every account of your tenant, then deletes its onboarding app from your tenant and keeps no token.`,
+			homeIntro: `In the organization’s home tenant, the platform also assigns the app to the accounts of the people on the organization’s allowlist, found by their email address, and then requires assignment, so that only these accounts can sign in to it.`,
 			roles:
 				'Your account needs the Cloud Application Administrator or the Application Administrator role of Microsoft Entra. It needs no Teams licence.',
 			onboardingTitle: `What the ${APP_NAME} onboarding app may do in your tenant`,
@@ -104,7 +105,38 @@ export const ENGLISH: Catalogue = {
 			incomplete: {
 				application: `The platform could not add the ${APP_NAME} app to your tenant: Microsoft refused, or did not answer. Consent to the app on Microsoft’s page, as the guide says, then do the steps below.`,
 				grant: `The platform added the ${APP_NAME} app to your tenant but could not grant it its permissions: Microsoft refused, or did not answer. Consent to the app on Microsoft’s page, as the guide says, then do the steps below.`,
+				assignment: `The platform did not assign the app to every account concerned: Microsoft refused or did not answer a call, or the people this page names have no account at their address, or several. Assign the accounts concerned yourself, as the steps below say.`,
+				requirement: `The platform did not require assignment on the app, so that every account of your tenant can still sign in to it. Require it yourself, as the steps below say, once the accounts concerned are assigned.`,
 				cleanup: `The platform could not delete its onboarding app from your tenant. Delete the enterprise application named ${APP_NAME} onboarding yourself: in the Microsoft Entra admin center, under Enterprise applications.`
+			},
+			progress: {
+				title: `Setting up your tenant`,
+				running: `The platform is setting your tenant up, in your session. This page refreshes itself every few seconds while the setup runs: refresh it yourself if it does not.`,
+				stepsTitle: `The steps of the setup`,
+				steps: {
+					application: `Add the ${APP_NAME} app to your tenant`,
+					grant: `Grant the ${APP_NAME} app its six permissions for every account of your tenant`,
+					assignment: `Assign the app to the accounts of the people on the allowlist`,
+					requirement: `Require assignment to sign in to the app`,
+					cleanup: `Delete the onboarding app from your tenant`
+				},
+				states: {
+					waiting: `Waiting`,
+					running: `In progress`,
+					done: `Done`,
+					left: `Left to do`
+				},
+				assigned: (count) => `Accounts assigned: ${count}.`,
+				peopleTitle: `People the platform could not assign`,
+				peopleIntro: `The platform found no account, or more than one, at the email address of these people of the allowlist, and assigned none to them. Fix the address in the allowlist or the account, then assign the account yourself, as the steps below say.`,
+				peopleReasons: {
+					'no account': `no account at this address`,
+					'several accounts': `several accounts at this address`
+				},
+				nobody: `No person of the organization’s allowlist is attached to your tenant yet, so the platform assigned nobody, and the app, which now requires assignment, lets nobody in. Each person added to the allowlist later needs their account assigned to the app: do it as the steps below say.`,
+				interrupted: `The platform stopped while it was setting your tenant up. The steps above show what it did before: do the others yourself, as the steps below say, and delete the onboarding app if it is still in your tenant.`,
+				elsewhereTitle: `Page not available`,
+				elsewhereMessage: `This page is for the browser that started the setup, and for a short time only. Open it in that browser; if the time has passed, ask the person who sent you the connection URL.`
 			}
 		},
 		failures: {

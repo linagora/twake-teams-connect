@@ -75,6 +75,7 @@ export const GERMAN: Catalogue = {
 		setup: {
 			title: 'Was die Plattform in Ihrem Mandanten außerdem tut',
 			intro: `Sobald Sie zustimmen, richtet die Plattform Ihren Mandanten auch in Ihrer eigenen Sitzung ein: Sie fügt die App ${APP_NAME} zu Ihrem Mandanten hinzu, erteilt ihr die sechs unten genannten Berechtigungen für alle Konten Ihres Mandanten, löscht dann ihre Onboarding-App aus Ihrem Mandanten und behält kein Token.`,
+			homeIntro: `Im Heimatmandanten der Organisation weist die Plattform die App außerdem den Konten der Personen auf der Zulassungsliste der Organisation zu, die sie anhand ihrer E-Mail-Adresse findet, und verlangt dann die Zuweisung, sodass sich nur diese Konten bei der App anmelden können.`,
 			roles:
 				'Ihr Konto braucht die Microsoft-Entra-Rolle Cloud-Anwendungsadministrator (Cloud Application Administrator) oder Anwendungsadministrator (Application Administrator). Eine Teams-Lizenz braucht es nicht.',
 			onboardingTitle: `Was die Onboarding-App ${APP_NAME} in Ihrem Mandanten darf`,
@@ -107,7 +108,38 @@ export const GERMAN: Catalogue = {
 			incomplete: {
 				application: `Die Plattform konnte die App ${APP_NAME} nicht zu Ihrem Mandanten hinzufügen: Microsoft hat abgelehnt oder nicht geantwortet. Stimmen Sie der App auf der Seite von Microsoft zu, wie es der Leitfaden beschreibt, und führen Sie dann die Schritte unten aus.`,
 				grant: `Die Plattform hat die App ${APP_NAME} zu Ihrem Mandanten hinzugefügt, konnte ihr aber ihre Berechtigungen nicht erteilen: Microsoft hat abgelehnt oder nicht geantwortet. Stimmen Sie der App auf der Seite von Microsoft zu, wie es der Leitfaden beschreibt, und führen Sie dann die Schritte unten aus.`,
+				assignment: `Die Plattform hat die App nicht allen betroffenen Konten zugewiesen: Microsoft hat einen Aufruf abgelehnt oder nicht beantwortet, oder die auf dieser Seite genannten Personen haben unter ihrer Adresse kein Konto oder mehrere. Weisen Sie die betroffenen Konten selbst zu, wie die folgenden Schritte es beschreiben.`,
+				requirement: `Die Plattform hat die Zuweisung für die App nicht verlangt, sodass sich weiterhin jedes Konto Ihres Mandanten bei der App anmelden kann. Verlangen Sie sie selbst, wie die folgenden Schritte es beschreiben, sobald die betroffenen Konten zugewiesen sind.`,
 				cleanup: `Die Plattform konnte ihre Onboarding-App nicht aus Ihrem Mandanten löschen. Löschen Sie die Unternehmensanwendung namens ${APP_NAME} onboarding selbst: im Microsoft Entra Admin Center unter Unternehmensanwendungen (Enterprise applications).`
+			},
+			progress: {
+				title: `Ihr Mandant wird eingerichtet`,
+				running: `Die Plattform richtet Ihren Mandanten in Ihrer Sitzung ein. Diese Seite aktualisiert sich während der Einrichtung alle paar Sekunden selbst: Aktualisieren Sie sie selbst, falls sie es nicht tut.`,
+				stepsTitle: `Die Schritte der Einrichtung`,
+				steps: {
+					application: `Die App ${APP_NAME} zu Ihrem Mandanten hinzufügen`,
+					grant: `Der App ${APP_NAME} ihre sechs Berechtigungen für alle Konten Ihres Mandanten erteilen`,
+					assignment: `Die App den Konten der Personen auf der Zulassungsliste zuweisen`,
+					requirement: `Die Zuweisung für die Anmeldung bei der App verlangen`,
+					cleanup: `Die Onboarding-App aus Ihrem Mandanten löschen`
+				},
+				states: {
+					waiting: `Wartet`,
+					running: `Läuft`,
+					done: `Erledigt`,
+					left: `Noch zu tun`
+				},
+				assigned: (count) => `Zugewiesene Konten: ${count}.`,
+				peopleTitle: `Personen, denen die Plattform kein Konto zuweisen konnte`,
+				peopleIntro: `Die Plattform hat unter der E-Mail-Adresse dieser Personen der Zulassungsliste kein Konto oder mehrere gefunden und ihnen keines zugewiesen. Korrigieren Sie die Adresse in der Zulassungsliste oder das Konto und weisen Sie das Konto dann selbst zu, wie die folgenden Schritte es beschreiben.`,
+				peopleReasons: {
+					'no account': `kein Konto unter dieser Adresse`,
+					'several accounts': `mehrere Konten unter dieser Adresse`
+				},
+				nobody: `Noch keine Person der Zulassungsliste der Organisation ist Ihrem Mandanten zugeordnet, daher hat die Plattform niemanden zugewiesen, und die App, die jetzt die Zuweisung verlangt, lässt niemanden herein. Jede Person, die später zur Zulassungsliste hinzukommt, braucht ihr der App zugewiesenes Konto: Weisen Sie es zu, wie die folgenden Schritte es beschreiben.`,
+				interrupted: `Die Plattform wurde angehalten, während sie Ihren Mandanten einrichtete. Die Schritte oben zeigen, was sie davor getan hat: Führen Sie die anderen selbst aus, wie die folgenden Schritte es beschreiben, und löschen Sie die Onboarding-App, falls sie noch in Ihrem Mandanten ist.`,
+				elsewhereTitle: `Seite nicht verfügbar`,
+				elsewhereMessage: `Diese Seite ist für den Browser bestimmt, der die Einrichtung gestartet hat, und nur für kurze Zeit. Öffnen Sie sie in diesem Browser; ist die Zeit abgelaufen, fragen Sie die Person, die Ihnen die Verbindungs-URL geschickt hat.`
 			}
 		},
 		failures: {

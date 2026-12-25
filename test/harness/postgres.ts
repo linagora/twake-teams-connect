@@ -414,6 +414,18 @@ export async function saveTenantSetup(
 	});
 }
 
+// Gives a bridge an allowlist whose entries name a tenant that the bridge does not hold yet, as the
+// entries of a bridge that held it once do: the platform saves no such entry itself.
+export async function setBridgeAllowlist(
+	platformUrl: string,
+	bridgeId: string,
+	entries: readonly { matrixUserId: string; email: string; tenants: readonly string[] }[]
+): Promise<void> {
+	await withConnection(platformUrl, async (sql) => {
+		await sql`update platform.bridges set allowlist = ${sql.json([...entries])} where id = ${bridgeId}`;
+	});
+}
+
 // Saves a leg of a connection as a platform from before the cookie did, with no key of its browser.
 export async function saveAttemptWithoutBrowserKey(
 	platformUrl: string,

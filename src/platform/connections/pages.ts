@@ -7,8 +7,8 @@ import type { Language } from '../../i18n/languages.js';
 import { escapeHtml } from '../../infra/html.js';
 import { makeLanguageHeaders } from '../../infra/pages.js';
 import { SIGN_IN_SCOPES } from '../../product/port.js';
-import type { ConnectionFailure, ConnectionRole } from '../schema.js';
-import type { SetupOutcome } from './flow.js';
+import type { ConnectionFailure, ConnectionRole, SetupStep } from '../schema.js';
+import type { SetupPageView } from './setup-run.js';
 import { GRANT_SCOPE, SESSION_SCOPES } from './setup-microsoft.js';
 import type { BridgeProgress } from './tenants.js';
 
@@ -128,6 +128,7 @@ function renderSetupConnectPage(
 			`<p>${escapeHtml(text.roleExplanation[view.role])}</p>`,
 			`<h2>${escapeHtml(text.setup.title)}</h2>`,
 			`<p>${escapeHtml(text.setup.intro)}</p>`,
+			...(view.role === 'home' ? [`<p>${escapeHtml(text.setup.homeIntro)}</p>`] : []),
 			`<p>${escapeHtml(text.setup.roles)}</p>`,
 			`<h2>${escapeHtml(text.setup.onboardingTitle)}</h2>`,
 			`<p>${escapeHtml(text.setup.onboardingIntro)}</p>`,
@@ -151,8 +152,6 @@ export interface ConnectedPageView {
 	readonly progress: BridgeProgress;
 	// The platform's app registration, which the partner tenant's script takes as its -AppId.
 	readonly appId: string;
-	// What the platform's session did in the tenant, if one ran.
-	readonly setup: SetupOutcome;
 }
 
 export function renderConnectedPage(language: Language, view: ConnectedPageView): RenderedPage {
@@ -168,15 +167,112 @@ export function renderConnectedPage(language: Language, view: ConnectedPageView)
 			`<h1>${escapeHtml(text.connectedTitle)}</h1>`,
 			`<p>${escapeHtml(text.connectedIntro(view.tenantName, view.organization, text.rolePhrase[view.role]))}</p>`,
 			`<p>${escapeHtml(text.progress[view.progress])}</p>`,
-			...(view.setup.kind === 'by hand'
-				? []
-				: [
-						`<p>${escapeHtml(view.setup.kind === 'done' ? text.setup.done : text.setup.incomplete[view.setup.step])}</p>`
-					]),
 			`<h2>${escapeHtml(text.leftTitle)}</h2>`,
 			`<p>${escapeHtml(text.leftIntro)}</p>`,
 			`<ol>${steps.map((step) => `<li>${escapeHtml(step)}</li>`).join('')}</ol>`,
 			...(view.role === 'partner' ? [`<p>${escapeHtml(text.script(view.appId))}</p>`] : [])
+		])
+	};
+}
+
+// How often a page that follows a running setup asks the browser to read itself again, which needs no
+// script: a refresh by hand does as well.
+const REFRESH_SECONDS = 3;
+
+// The page that follows a session, at an address that only the browser that started the session
+// reads: the steps as they run, then what was done, the people it left and what is left to do by
+// hand.
+export function renderSetupPage(language: Language, view: SetupPageView): RenderedPage {
+	const text = CATALOGUES[language].connection;
+	const progress = text.setup.progress;
+	const isRunning = view.state === 'running';
+	// A step that an ended setup did not do is left to do, whether it failed or came after one that did.
+	const stateOf = (step: SetupStep): 'waiting' | 'running' | 'done' | 'left' => {
+		if (view.done.includes(step)) return 'done';
+		if (!isRunning) return 'left';
+		return view.running === step ? 'running' : 'waiting';
+	};
+	const steps = view.plan.map(
+		(step) =>
+			`<li>${escapeHtml(progress.steps[step])}: <strong>${escapeHtml(progress.states[stateOf(step)])}</strong></li>`
+	);
+	const people = view.people.map(
+		({ address, reason }) =>
+			`<li><code>${escapeHtml(address)}</code>: ${escapeHtml(progress.peopleReasons[reason])}</li>`
+	);
+	// A home tenant's session that found no entry of the allowlist naming the tenant assigned nobody, and
+	// required assignment: the app lets nobody in until the accounts of the people added later are
+	// assigned, which the tenant admin does.
+	const isNobodyNamed =
+		view.role === 'home' && view.done.includes('assignment') && view.named === 0;
+	// What the tenant admin does by hand: what the session did not do, which for a partner tenant is
+	// the invitation and the assignment of its guest accounts, until its session does them.
+	const byHand =
+		view.role === 'home'
+			? [
+					...(stateOf('requirement') === 'done' ? [] : [text.requireAssignmentStep]),
+					...(stateOf('assignment') === 'done' && !isNobodyNamed ? [] : [text.assignStep])
+				]
+			: [text.requireAssignmentStep, text.inviteStep, text.assignGuestsStep];
+	const closing =
+		view.state === 'interrupted'
+			? progress.interrupted
+			: view.failedStep !== null
+				? text.setup.incomplete[view.failedStep]
+				: text.setup.done;
+	return {
+		status: 200,
+		language,
+		html: renderDocument(
+			language,
+			isRunning ? progress.title : text.connectedTitle,
+			[
+				`<h1>${escapeHtml(isRunning ? progress.title : text.connectedTitle)}</h1>`,
+				`<p>${escapeHtml(text.connectedIntro(view.tenantName, view.organization, text.rolePhrase[view.role]))}</p>`,
+				`<p>${escapeHtml(text.progress[view.bridgeProgress])}</p>`,
+				...(isRunning ? [`<p class="note">${escapeHtml(progress.running)}</p>`] : []),
+				`<h2>${escapeHtml(progress.stepsTitle)}</h2>`,
+				`<ol>${steps.join('')}</ol>`,
+				...(view.role === 'home' && view.named > 0 && !isRunning
+					? [`<p>${escapeHtml(progress.assigned(view.assigned))}</p>`]
+					: []),
+				...(people.length === 0
+					? []
+					: [
+							`<h2>${escapeHtml(progress.peopleTitle)}</h2>`,
+							`<p>${escapeHtml(progress.peopleIntro)}</p>`,
+							`<ul>${people.join('')}</ul>`
+						]),
+				...(isRunning ? [] : [`<p>${escapeHtml(closing)}</p>`]),
+				...(isNobodyNamed && !isRunning ? [`<p>${escapeHtml(progress.nobody)}</p>`] : []),
+				...(!isRunning && byHand.length > 0
+					? [
+							`<h2>${escapeHtml(text.leftTitle)}</h2>`,
+							// "Until you require assignment, Microsoft lets every account of your tenant sign in":
+							// false where the requirement is made.
+							...(stateOf('requirement') === 'done'
+								? []
+								: [`<p>${escapeHtml(text.leftIntro)}</p>`]),
+							`<ol>${byHand.map((step) => `<li>${escapeHtml(step)}</li>`).join('')}</ol>`,
+							...(view.role === 'partner' ? [`<p>${escapeHtml(text.script(view.appId))}</p>`] : [])
+						]
+					: [])
+			],
+			isRunning ? REFRESH_SECONDS : null
+		)
+	};
+}
+
+// The page of a setup that is not for this browser, that is no more or that never was, which says the
+// same for each, so that its address tells a browser that did not start the setup nothing.
+export function renderSetupElsewherePage(language: Language): RenderedPage {
+	const { elsewhereTitle, elsewhereMessage } = CATALOGUES[language].connection.setup.progress;
+	return {
+		status: 404,
+		language,
+		html: renderDocument(language, elsewhereTitle, [
+			`<h1>${escapeHtml(elsewhereTitle)}</h1>`,
+			`<p>${escapeHtml(elsewhereMessage)}</p>`
 		])
 	};
 }
@@ -227,12 +323,18 @@ export async function sendRenderedPage(
 		.send(page.html);
 }
 
-function renderDocument(language: Language, title: string, body: readonly string[]): string {
+function renderDocument(
+	language: Language,
+	title: string,
+	body: readonly string[],
+	refreshSeconds: number | null = null
+): string {
 	return [
 		'<!doctype html>',
 		`<html lang="${language}">`,
 		'<head>',
 		'<meta charset="utf-8">',
+		...(refreshSeconds === null ? [] : [`<meta http-equiv="refresh" content="${refreshSeconds}">`]),
 		'<meta name="viewport" content="width=device-width, initial-scale=1">',
 		`<title>${escapeHtml(title)}</title>`,
 		`<style>${STYLE}</style>`,
