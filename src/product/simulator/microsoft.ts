@@ -1000,13 +1000,16 @@ export class SimulatedMicrosoft {
 		replaceEntries(this.#photos, state.photos);
 	}
 
-	// The sign-in's scopes, which each account consents to as it signs in, and FILE_SCOPES and
-	// PHOTO_SCOPES once the tenant admin consented to them.
+	// The scopes that a refresh of the bridge's app may ask for in the tenant: the sign-in's, which each
+	// account consents to as it signs in, FILE_SCOPES and PHOTO_SCOPES once a test consented to them by its
+	// controls, and whatever the app's grant for every account holds in the directory, which a session writes
+	// where a box of its page was ticked.
 	#listConsentedScopes(tenantId: string): ReadonlySet<string> {
 		return new Set([
 			...SIGN_IN_SCOPES,
 			...(this.#fileConsents.has(tenantId) ? FILE_SCOPES : []),
-			...(this.#photoConsents.has(tenantId) ? PHOTO_SCOPES : [])
+			...(this.#photoConsents.has(tenantId) ? PHOTO_SCOPES : []),
+			...this.directory.listAllAccountsGrantScopes(tenantId, this.#app.clientId)
 		]);
 	}
 

@@ -75,6 +75,27 @@ export const GERMAN: Catalogue = {
 			'Die Gastkonten der Anwendung zuweisen: Wählen Sie unter Benutzer und Gruppen (Users and groups) die Option Benutzer/Gruppe hinzufügen (Add user/group), wählen Sie jedes Gastkonto aus und dann Zuweisen (Assign).',
 		script: (appId) =>
 			`Für einen Partnermandanten erledigt ein Skript all das mit einem Befehl, einschließlich der Gastkonten: ${SCRIPT_NAME}, das Ihnen die Person geben kann, die Ihnen diese Verbindungs-URL geschickt hat. Sein Parameter -AppId lautet ${appId}.`,
+		optional: {
+			title: 'Optionale Berechtigungen',
+			intro: `Die Bridge funktioniert auch ohne sie. Eine Berechtigung, die Sie ankreuzen, wird zu denen hinzugefügt, die die App ${APP_NAME} für alle Konten Ihres Mandanten besitzt, und keine wird entfernt.`,
+			grantNote:
+				'Wenn Sie ein Kästchen ankreuzen, listet die Einwilligungsseite von Microsoft auch DelegatedPermissionGrant.ReadWrite.All auf: Die Sitzung braucht diese Berechtigung, um der App eine Berechtigung hinzuzufügen.',
+			unticked:
+				'Ein nicht angekreuztes Kästchen fügt nichts hinzu. Sie können die Berechtigung später erteilen, mit einer Aktualisierungs-URL, die die Organisation Ihnen schickt.',
+			given: (list) => `Bereits erteilt, nach der letzten Aufzeichnung der Plattform: ${list}.`,
+			consents: {
+				files: {
+					label: 'In Teams angehängte Dateien',
+					name: 'Dateien',
+					text: 'Erlaubt der Bridge, die Dateien zu lesen, die Personen an ihre Teams-Nachrichten anhängen, und sie nach Twake Chat zu übertragen. Ohne sie zeigt Twake Chat nur den Namen der Datei. Die Berechtigung umfasst jede Datei, die das verknüpfte Konto öffnen kann; die Bridge liest nur die, die eine Nachricht anhängt.'
+				},
+				photos: {
+					label: 'Profilfotos',
+					name: 'Fotos',
+					text: 'Erlaubt der Bridge, das Profilfoto jeder Person aus Teams als Avatar in Twake Chat anzuzeigen. Ohne sie ist der Avatar ein Buchstabe. Ein Foto kann einen Tag brauchen, bis es erscheint. Die Berechtigung selbst gibt Zugriff auf das Basisprofil aller Konten Ihres Mandanten (Name, E-Mail-Adresse und Foto); die Bridge liest nur die Fotos.'
+				}
+			}
+		},
 		setup: {
 			title: 'Was die Plattform in Ihrem Mandanten außerdem tut',
 			intro: `Sobald Sie zustimmen, richtet die Plattform Ihren Mandanten auch in Ihrer eigenen Sitzung ein: Sie fügt die App ${APP_NAME} zu Ihrem Mandanten hinzu, erteilt ihr die sechs unten genannten Berechtigungen für alle Konten Ihres Mandanten, löscht dann ihre Onboarding-App aus Ihrem Mandanten und behält kein Token.`,
@@ -88,7 +109,8 @@ export const GERMAN: Catalogue = {
 			onboardingPermissions: {
 				'User.Read': 'Ihr Profil sowie den Namen und die Domänen Ihrer Organisation lesen.',
 				'User.ReadBasic.All': 'Ein Konto Ihres Mandanten anhand seiner E-Mail-Adresse finden.',
-				'Application.Read.All': 'Die Apps Ihres Mandanten lesen, um die App der Bridge zu finden.',
+				'Application.Read.All':
+					'Die Apps Ihres Mandanten lesen, um die App der Bridge zu finden und die ihr erteilten Berechtigungen zu lesen.',
 				'Application.ReadWrite.All': `Die App ${APP_NAME} zu Ihrem Mandanten hinzufügen und die Onboarding-App daraus löschen.`,
 				'AppRoleAssignment.ReadWrite.All': `Konten der App ${APP_NAME} zuweisen.`,
 				'DelegatedPermissionGrant.ReadWrite.All': `Der App ${APP_NAME} ihre Berechtigungen für alle Konten Ihres Mandanten erteilen.`,
@@ -151,6 +173,8 @@ export const GERMAN: Catalogue = {
 				deleted: (count) => `Gelöschte Gastkonten: ${count}.`,
 				guestsKept: (count) =>
 					`Behaltene Gastkonten: ${count}. Entweder nennt die Zulassungsliste einer anderen Organisation sie noch, oder ihre Person ist zurückgekehrt, oder ihre Zuweisung wurde nicht aufgehoben.`,
+				optionalHeld: (list) =>
+					`Optionale Berechtigungen, die die App in Ihrem Mandanten besitzt: ${list}.`,
 				peopleTitle: `Personen, denen die Plattform kein Konto zuweisen konnte`,
 				peopleIntro: `Die Plattform hat unter der E-Mail-Adresse dieser Personen der Zulassungsliste kein Konto oder mehrere gefunden und ihnen keines zugewiesen. Korrigieren Sie die Adresse in der Zulassungsliste oder das Konto und weisen Sie das Konto dann selbst zu, wie die folgenden Schritte es beschreiben.`,
 				peopleReasons: {
@@ -209,6 +233,7 @@ export const GERMAN: Catalogue = {
 				'Diese Liste hat sich geändert, während die Seite geöffnet war. Lesen Sie sie erneut, bevor Sie das Kästchen ankreuzen.',
 			deleteGone:
 				'Es ist kein Gastkonto mehr zu löschen: Die Liste hat sich geändert, während die Seite geöffnet war.',
+			ticksCleared: 'Kein Kästchen ist mehr angekreuzt: Kreuzen Sie die gewünschten erneut an.',
 			noChanges:
 				'Es steht keine Änderung aus: Die Sitzung prüft nur, ob Ihr Mandant so ist, wie es die Zulassungsliste der Organisation verlangt, und löscht danach ihre Onboarding-App aus Ihrem Mandanten.',
 			againTitle: 'Warum Microsoft Ihre Einwilligung erneut verlangt',

@@ -7,6 +7,7 @@ import type { DatabaseHandle } from '../../infra/db.js';
 import { INVITATION_SETTINGS } from '../../product/graph/protocol.js';
 import { listChangesWaiting, listRecordedAccounts, type WaitingChange } from './changes.js';
 import { SETUP_PAGE_LIFETIME_MS } from './legs.js';
+import { readConsentWords, type OptionalConsent } from './optional-consents.js';
 import { findRolesToMend, type EntraRole } from './roles.js';
 import { makeLiveBridgeCondition } from '../bridges/store.js';
 import { normalizeTenants } from '../bridges/tenants.js';
@@ -69,6 +70,8 @@ export interface StepLeft {
 // A tenant's setup as it is read, with the steps that its last session left.
 export interface ReadTenantSetup extends TenantSetup {
 	readonly left: readonly StepLeft[];
+	// The optional permissions that the grant held when the last session that read it did.
+	readonly optionalConsents: readonly OptionalConsent[];
 }
 
 // The steps that a session left, from its progress, with the roles that each reason says: a record that
@@ -95,9 +98,14 @@ export async function readTenantSetups(
 		.from(tenantSetups)
 		.where(eq(tenantSetups.bridgeId, bridgeId));
 	return new Map(
-		rows.map(({ tenantId, state, failedStep, progress }) => [
+		rows.map(({ tenantId, state, failedStep, progress, optionalConsents }) => [
 			tenantId.toLowerCase(),
-			{ state, failedStep, left: readStepsLeft(progress, failedStep) }
+			{
+				state,
+				failedStep,
+				left: readStepsLeft(progress, failedStep),
+				optionalConsents: readConsentWords(optionalConsents)
+			}
 		])
 	);
 }
@@ -113,6 +121,11 @@ export interface SetUpTenant extends Tenant {
 	// The steps that the last session left, each with the Entra roles that would have let the account make
 	// it, for a tenant whose setup is `incomplete`.
 	readonly stepsLeft?: readonly StepLeft[];
+	// The optional permissions that the LINAGORA app's grant held when the last session that read it did,
+	// for a tenant that a session set up: none is told for a tenant set up by hand, whose grant the platform
+	// never read. One tenant admin's consent serves every organization of the platform, so that another
+	// organization's session may have given more than this record says.
+	readonly optionalConsents?: readonly OptionalConsent[];
 }
 
 export interface SetUpTenants {
@@ -133,10 +146,11 @@ export async function describeSetUpTenants(
 	const setUp = (tenant: Tenant): SetUpTenant => {
 		const setup = setups.get(tenant.id.toLowerCase());
 		const changes = setup?.state === 'done' ? listChangesWaiting(bridge, tenant.id, accounts) : [];
-		if (changes.length > 0) return { ...tenant, setup: 'waiting', changes };
+		const consents = setup === undefined ? {} : { optionalConsents: setup.optionalConsents };
+		if (changes.length > 0) return { ...tenant, setup: 'waiting', changes, ...consents };
 		return setup?.state === 'incomplete'
-			? { ...tenant, setup: 'incomplete', stepsLeft: setup.left }
-			: { ...tenant, setup: describeSetup(setup) };
+			? { ...tenant, setup: 'incomplete', stepsLeft: setup.left, ...consents }
+			: { ...tenant, setup: describeSetup(setup), ...consents };
 	};
 	const { home, partners } = normalizeTenants(bridge.tenants);
 	return {
@@ -343,6 +357,8 @@ export interface SetupRecord {
 	readonly state: TenantSetupState;
 	readonly failedStep: SetupStep | null;
 	readonly done: readonly SetupStep[] | null;
+	// The optional permissions that the grant held when the last session that read it did.
+	readonly optionalConsents: readonly OptionalConsent[];
 }
 
 export async function findSetupRecord(
@@ -360,8 +376,26 @@ export async function findSetupRecord(
 	return {
 		state: found.state,
 		failedStep: found.failedStep,
-		done: progress.success ? progress.data.done : null
+		done: progress.success ? progress.data.done : null,
+		optionalConsents: readConsentWords(found.optionalConsents)
 	};
+}
+
+// What the LINAGORA app's grant held when a session read it, which the session just did: the words of the
+// optional permissions, whatever put them there, a tick of this session, of an earlier one, of another
+// organization's, or the tenant admin's own hand. The record changes only here, so that a session that
+// could not read the grant leaves it as it was.
+export async function saveOptionalConsents(
+	database: DatabaseHandle,
+	target: SetupTarget,
+	consents: readonly OptionalConsent[]
+): Promise<void> {
+	await database.db
+		.update(tenantSetups)
+		.set({ optionalConsents: [...consents], updatedAt: new Date() })
+		.where(
+			and(eq(tenantSetups.bridgeId, target.bridgeId), eq(tenantSetups.tenantId, target.tenantId))
+		);
 }
 
 // The progress as a statement writes it: where the bridge is being deleted, or is, the people that the
@@ -418,6 +452,8 @@ export interface SetupPageRow extends SetupTarget {
 	readonly progress: SetupProgress;
 	readonly startedAt: Date;
 	readonly endedAt: Date | null;
+	// The optional permissions that the grant held when the last session that read it did.
+	readonly optionalConsents: readonly OptionalConsent[];
 }
 
 export async function findSetupByPage(
@@ -446,7 +482,8 @@ export async function findSetupByPage(
 		browserHash: found.browserHash,
 		progress: progressSchema.parse(found.progress),
 		startedAt: found.startedAt,
-		endedAt: found.endedAt
+		endedAt: found.endedAt,
+		optionalConsents: readConsentWords(found.optionalConsents)
 	};
 }
 

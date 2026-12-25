@@ -1,9 +1,11 @@
 import { randomUUID, X509Certificate } from 'node:crypto';
 
+import { makeCodeChallenge, SIGN_IN_SCOPES } from '../../src/product/port.js';
 import { SimulatedChats } from '../../src/product/simulator/chats.js';
 import { SimulatedGraph } from '../../src/product/simulator/graph.js';
 import { SimulatedMicrosoft } from '../../src/product/simulator/microsoft.js';
 import { makeSimulatorServer } from '../../src/product/simulator/server.js';
+import { makeSubmissionUrl, readForm, visit } from './browser.js';
 import { makeToken } from './bridge-process.js';
 import { makeTestCertificate, type TestCertificate } from './certificates.js';
 import { findFreePort, type ServiceEnv } from './service-process.js';
@@ -34,6 +36,17 @@ export interface FakeMicrosoft {
 	readonly platformSettings: ServiceEnv;
 	// The onboarding app, where the fake plays it.
 	readonly onboardingApp: FakeOnboardingApp | null;
+	// A person's link, as the bridge makes it: an account signs in to the bridge's app, whose app registration
+	// is this fake's, and the bridge keeps the refresh token that the sign-in gives.
+	linkAsBridge(tenantId: string, address: string): Promise<BridgeLink>;
+	// The bridge's refresh of a link's access for the permissions it asks for apart, the files' or the
+	// photos': it gives an access where the tenant consented to them, which a session's grant does, and
+	// `consent_required` where not, the link's refresh token left to serve.
+	refreshAsBridge(link: BridgeLink, scopes: readonly string[]): Promise<BridgeRefresh>;
+	// The status that Graph answers to a read of a profile photo with this access, and whether the access
+	// reads files: what a refresh for the photos', or the files', permission gave.
+	readPhotoAsBridge(accessToken: string, userId: string): Promise<number>;
+	canReadFilesAsBridge(accessToken: string): boolean;
 	// Runs once, before Graph answers the next read of the organization, which holds that answer
 	// until the action is done: what another request does while the platform waits for Microsoft.
 	beforeNextOrganization(action: () => Promise<void>): void;
@@ -42,6 +55,17 @@ export interface FakeMicrosoft {
 	failNextRequestTo(endpoint: 'token' | 'organization'): void;
 	close(): Promise<void>;
 }
+
+// A link of an account to the bridge's app: the tenant it is in, and the refresh token that the bridge keeps,
+// which each refresh replaces.
+export interface BridgeLink {
+	readonly tenantId: string;
+	refreshToken: string;
+}
+
+export type BridgeRefresh =
+	| { readonly ok: true; readonly accessToken: string }
+	| { readonly ok: false; readonly error: string };
 
 export interface FakeMicrosoftOptions {
 	// Whether Microsoft knows LINAGORA's onboarding app, which the platform then signs a tenant admin
@@ -78,7 +102,8 @@ export async function startFakeMicrosoft(
 		});
 	}
 	const graph = new SimulatedGraph(microsoft);
-	const server = makeSimulatorServer(microsoft, graph, new SimulatedChats(microsoft, graph));
+	const chats = new SimulatedChats(microsoft, graph);
+	const server = makeSimulatorServer(microsoft, graph, chats);
 	let beforeOrganization: (() => Promise<void>) | null = null;
 	const failures = new Set<string>();
 	server.addHook('onRequest', async (request, reply) => {
@@ -119,6 +144,55 @@ export async function startFakeMicrosoft(
 					})
 		},
 		onboardingApp,
+		linkAsBridge: async (tenantId, address) => {
+			const verifier = `${randomUUID()}${randomUUID()}`;
+			const redirectUri = `${authorityUrl}/signin/callback`;
+			const url = new URL(`/${tenantId}/oauth2/v2.0/authorize`, authorityUrl);
+			url.search = new URLSearchParams({
+				client_id: clientId,
+				response_type: 'code',
+				redirect_uri: redirectUri,
+				scope: SIGN_IN_SCOPES.join(' '),
+				state: 'link',
+				code_challenge: makeCodeChallenge(verifier),
+				code_challenge_method: 'S256'
+			}).toString();
+			const form = readForm((await visit(url)).html, url);
+			const answered = await visit(makeSubmissionUrl(form, { login: address }));
+			const code = answered.location?.searchParams.get('code') ?? null;
+			if (code === null)
+				throw new Error(`The account did not sign in to the bridge's app: ${answered.status}`);
+			const response = await fetch(`${authorityUrl}/${tenantId}/oauth2/v2.0/token`, {
+				method: 'POST',
+				headers: { 'content-type': 'application/x-www-form-urlencoded' },
+				body: new URLSearchParams({
+					grant_type: 'authorization_code',
+					client_id: clientId,
+					client_secret: clientSecret,
+					code,
+					redirect_uri: redirectUri,
+					code_verifier: verifier,
+					scope: SIGN_IN_SCOPES.join(' ')
+				})
+			});
+			const tokens = (await response.json()) as { refresh_token?: string };
+			if (tokens.refresh_token === undefined) throw new Error('The sign-in gave no refresh token');
+			return { tenantId, refreshToken: tokens.refresh_token };
+		},
+		refreshAsBridge: async (link, scopes) => {
+			const refreshed = await microsoft.refresh({
+				clientId,
+				clientSecret,
+				refreshToken: link.refreshToken,
+				scopes
+			});
+			if (!refreshed.ok) return { ok: false, error: refreshed.error };
+			link.refreshToken = refreshed.refreshToken;
+			return { ok: true, accessToken: refreshed.accessToken };
+		},
+		readPhotoAsBridge: async (accessToken, userId) =>
+			(await chats.readPhoto(accessToken, userId)).status,
+		canReadFilesAsBridge: (accessToken) => microsoft.hasFileAccess(accessToken),
 		beforeNextOrganization: (action) => {
 			beforeOrganization = action;
 		},

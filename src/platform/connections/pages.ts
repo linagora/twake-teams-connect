@@ -9,8 +9,13 @@ import { escapeHtml } from '../../infra/html.js';
 import { makeLanguageHeaders } from '../../infra/pages.js';
 import { SIGN_IN_SCOPES } from '../../product/port.js';
 import type { ConnectionFailure, ConnectionRole, SetupStep } from '../schema.js';
+import {
+	OPTIONAL_CONSENT_SCOPES,
+	OPTIONAL_CONSENTS,
+	type OptionalConsent
+} from './optional-consents.js';
 import type { SetupPageView } from './setup-run.js';
-import { listSessionScopes, type OnboardingScope } from './setup-microsoft.js';
+import { GRANT_SCOPE, listSessionScopes, type OnboardingScope } from './setup-microsoft.js';
 import type { BridgeProgress } from './tenants.js';
 
 // The pages a connection URL opens, and the callbacks of Microsoft end on, which the platform
@@ -154,11 +159,67 @@ function renderSetupConnectPage(
 			`<ul>${permissions.join('')}</ul>`,
 			`<h2>${escapeHtml(text.nextTitle)}</h2>`,
 			`<ol>${next.join('')}</ol>`,
-			`<p><a class="continue" href="${escapeHtml(setup.continuePath)}">${escapeHtml(text.continueLabel)}</a></p>`,
+			// The button goes to the platform as a form, with the optional permissions that the person ticks: the
+			// session of a connection URL grants the app its permissions anyway, so that a box asks nothing more
+			// of the sign-in. The way by hand is a link of its own, which adds nothing to the grant.
+			`<form method="get" action="${escapeHtml(setup.continuePath)}">`,
+			'<input type="hidden" name="form" value="setup">',
+			...renderOptionalSection(language, {
+				offered: OPTIONAL_CONSENTS,
+				given: [],
+				asksGrant: false
+			}),
+			`<p><button class="continue" type="submit">${escapeHtml(text.continueLabel)}</button></p>`,
+			'</form>',
 			`<p class="note">${escapeHtml(text.setup.byHand)} <a href="${escapeHtml(setup.byHandPath)}">${escapeHtml(text.setup.byHandLabel)}</a></p>`,
 			`<p class="note">${escapeHtml(text.validity(view.expiresAt, FORMATS[language]))}</p>`
-		])
+		]),
+		hasForm: true
 	};
+}
+
+// The sentence that a page says above a box where a tick came back with the page because its list changed,
+// with the one that follows it where the page still holds a box of the optional permissions.
+function renderAlert(sentence: string, ticksCleared: string | null): string {
+	const said = ticksCleared === null ? sentence : `${sentence} ${ticksCleared}`;
+	return `<p role="alert"><strong>${escapeHtml(said)}</strong></p>`;
+}
+
+// The section of the optional permissions: one box for each that the grant is not recorded to hold, each
+// unticked, with its permission and what it lets the bridge do, and a line for those already recorded.
+// A tick makes the session of an update URL ask for the permission to grant, which the section says where
+// it does not ask for it already. Nothing is said of the other organizations that share the tenant's grant.
+function renderOptionalSection(
+	language: Language,
+	{
+		offered,
+		given,
+		asksGrant
+	}: {
+		readonly offered: readonly OptionalConsent[];
+		readonly given: readonly OptionalConsent[];
+		readonly asksGrant: boolean;
+	}
+): string[] {
+	const { optional } = CATALOGUES[language].connection;
+	if (offered.length === 0 && given.length === 0) return [];
+	return [
+		`<h2>${escapeHtml(optional.title)}</h2>`,
+		...(offered.length === 0 ? [] : [`<p>${escapeHtml(optional.intro)}</p>`]),
+		...(offered.length > 0 && asksGrant
+			? [`<p class="note">${escapeHtml(optional.grantNote)}</p>`]
+			: []),
+		...(given.length === 0
+			? []
+			: [
+					`<p>${escapeHtml(optional.given(given.map((word) => optional.consents[word].name).join(', ')))}</p>`
+				]),
+		...offered.flatMap((word) => [
+			`<p><label><input type="checkbox" name="${word}" value="1"> ${escapeHtml(optional.consents[word].label)}</label> (<code>${escapeHtml(OPTIONAL_CONSENT_SCOPES[word])}</code>)</p>`,
+			`<p class="note">${escapeHtml(optional.consents[word].text)}</p>`
+		]),
+		...(offered.length === 0 ? [] : [`<p class="note">${escapeHtml(optional.unticked)}</p>`])
+	];
 }
 
 export interface UpdatePageView {
@@ -179,6 +240,10 @@ export interface UpdatePageView {
 	// Whether the list of guest accounts changed while the page was open: the platform found another list than
 	// the one that a tick named, and sent the browser back here, with no sign-in.
 	readonly isListChanged: boolean;
+	// The optional permissions that the page offers as boxes, which the grant is not recorded to hold, and
+	// those that the record says it holds, which the page only names.
+	readonly consentsOffered: readonly OptionalConsent[];
+	readonly consentsGiven: readonly OptionalConsent[];
 	// The permissions that the session asks for: the ones its changes need.
 	readonly scopes: readonly OnboardingScope[];
 	// Where the button goes: it sends the browser to the onboarding app's page.
@@ -203,6 +268,14 @@ export function renderUpdatePage(language: Language, view: UpdatePageView): Rend
 	const next = [text.setup.next[0], update.apply, text.setup.next[2]].map(
 		(step) => `<li>${escapeHtml(step)}</li>`
 	);
+	// A box is on the page where there are guest accounts to delete or an optional permission to give.
+	const hasBoxes = view.guestsDigest !== null || view.consentsOffered.length > 0;
+	// A tick of an optional permission adds the permission to grant to what the sign-in asks, unless the page
+	// lists it already, which it does where the tenant's last session left the step `grant`.
+	const tickAsksGrant = !view.scopes.includes(GRANT_SCOPE);
+	// What a tick that came back with the page says besides: where the page still has a box of the optional
+	// permissions, that no box is ticked now.
+	const ticksCleared = view.consentsOffered.length > 0 ? update.ticksCleared : null;
 	return {
 		status: 200,
 		language,
@@ -227,40 +300,55 @@ export function renderUpdatePage(language: Language, view: UpdatePageView): Rend
 			`<ul>${permissions.join('')}</ul>`,
 			`<h2>${escapeHtml(text.nextTitle)}</h2>`,
 			`<ol>${next.join('')}</ol>`,
-			...(view.guestsDigest === null
+			...(hasBoxes
 				? [
-						// The tick named a list that is empty now: the box is gone, and the person is told why.
-						...(view.isListChanged
-							? [`<p role="alert"><strong>${escapeHtml(update.deleteGone)}</strong></p>`]
-							: []),
-						`<p><a class="continue" href="${escapeHtml(view.continuePath)}">${escapeHtml(text.continueLabel)}</a></p>`
-					]
-				: [
-						// The box and the button go to the platform as a form: a tick sends the digest of the list
-						// above it, which the platform compares with what it finds, and consents to nothing else.
-						`<h2>${escapeHtml(update.deleteTitle)}</h2>`,
-						...(view.isListChanged
-							? [`<p role="alert"><strong>${escapeHtml(update.deleteChanged)}</strong></p>`]
-							: []),
-						`<p>${escapeHtml(update.deleteIntro)}</p>`,
-						`<ul>${guests.join('')}</ul>`,
-						// The accounts listed above that the box does not cover, whatever the reason: the page
-						// does not say it, which would tell who reads it that another organization names one.
-						...(view.departures.some((address) => !view.guests.includes(address))
-							? [`<p>${escapeHtml(update.deleteOthers)}</p>`]
-							: []),
+						// The boxes and the button go to the platform as a form, which it answers with a page that
+						// redirects, and a link with a redirect. A tick of the deletion sends the digest of the list
+						// above it, which the platform compares with what it finds, and a tick of a permission its
+						// word, of which the platform keeps the ones it offers: no tick consents to anything else.
 						`<form method="get" action="${escapeHtml(view.continuePath)}">`,
-						// The platform answers a form with a page that redirects, and a link with a redirect.
 						'<input type="hidden" name="form" value="setup">',
-						`<p><label><input type="checkbox" name="deleteGuests" value="${escapeHtml(view.guestsDigest)}"> ${escapeHtml(update.deleteLabel)}</label></p>`,
-						`<p class="note">${escapeHtml(update.deleteNote)}</p>`,
-						`<p class="note">${escapeHtml(update.deleteUnticked)}</p>`,
+						...(view.guestsDigest === null
+							? // The tick named a list that is empty now: the box is gone, and the person is told why.
+								view.isListChanged
+								? [renderAlert(update.deleteGone, ticksCleared)]
+								: []
+							: [
+									`<h2>${escapeHtml(update.deleteTitle)}</h2>`,
+									...(view.isListChanged ? [renderAlert(update.deleteChanged, ticksCleared)] : []),
+									`<p>${escapeHtml(update.deleteIntro)}</p>`,
+									`<ul>${guests.join('')}</ul>`,
+									// The accounts listed above that the box does not cover, whatever the reason: the
+									// page does not say it, which would tell who reads it that another organization
+									// names one.
+									...(view.departures.some((address) => !view.guests.includes(address))
+										? [`<p>${escapeHtml(update.deleteOthers)}</p>`]
+										: []),
+									`<p><label><input type="checkbox" name="deleteGuests" value="${escapeHtml(view.guestsDigest)}"> ${escapeHtml(update.deleteLabel)}</label></p>`,
+									`<p class="note">${escapeHtml(update.deleteNote)}</p>`,
+									`<p class="note">${escapeHtml(update.deleteUnticked)}</p>`
+								]),
+						...renderOptionalSection(language, {
+							offered: view.consentsOffered,
+							given: view.consentsGiven,
+							asksGrant: tickAsksGrant
+						}),
 						`<p><button class="continue" type="submit">${escapeHtml(text.continueLabel)}</button></p>`,
 						'</form>'
+					]
+				: [
+						// The tick named a list that is empty now, and no box is left on the page: the person is told why.
+						...(view.isListChanged ? [renderAlert(update.deleteGone, null)] : []),
+						...renderOptionalSection(language, {
+							offered: [],
+							given: view.consentsGiven,
+							asksGrant: tickAsksGrant
+						}),
+						`<p><a class="continue" href="${escapeHtml(view.continuePath)}">${escapeHtml(text.continueLabel)}</a></p>`
 					]),
 			`<p class="note">${escapeHtml(update.validity(view.expiresAt, FORMATS[language]))}</p>`
 		]),
-		hasForm: view.guestsDigest !== null
+		hasForm: hasBoxes
 	};
 }
 
@@ -419,6 +507,15 @@ export function renderSetupPage(language: Language, view: SetupPageView): Render
 					: []),
 				...(view.guestsKept > 0 && !isRunning
 					? [`<p>${escapeHtml(progress.guestsKept(view.guestsKept))}</p>`]
+					: []),
+				...(view.optionalConsents.length > 0 && !isRunning
+					? [
+							`<p>${escapeHtml(
+								progress.optionalHeld(
+									view.optionalConsents.map((word) => text.optional.consents[word].name).join(', ')
+								)
+							)}</p>`
+						]
 					: []),
 				...(people.length === 0
 					? []

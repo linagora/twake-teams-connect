@@ -281,8 +281,8 @@ export function describeTenantSetupContract(
 			await withSession(async (session, tenant) => {
 				const application = expectOk(await session.addApplication(tenant.bridgeAppId));
 
-				expectOk(await session.grantToAllAccounts(application, SIGN_IN_SCOPES));
-				expectOk(await session.grantToAllAccounts(application, SIGN_IN_SCOPES));
+				const created = expectOk(await session.grantToAllAccounts(application, SIGN_IN_SCOPES));
+				const again = expectOk(await session.grantToAllAccounts(application, SIGN_IN_SCOPES));
 
 				const grants = findHeld(await tenant.listApplications(), tenant.bridgeAppId)?.grants;
 				expect(grants).toHaveLength(1);
@@ -291,7 +291,11 @@ export function describeTenantSetupContract(
 					principalId: null,
 					resource: '00000003-0000-0000-c000-000000000000'
 				});
-				expect(grants?.[0]?.scope.split(' ').sort()).toEqual([...SIGN_IN_SCOPES].sort());
+				const held = grants?.[0]?.scope.split(' ').sort();
+				expect(held).toEqual([...SIGN_IN_SCOPES].sort());
+				// The creation and the call that adds nothing each say what the grant holds.
+				expect(created.toSorted()).toEqual(held);
+				expect(again.toSorted()).toEqual(held);
 			});
 		});
 
@@ -300,15 +304,75 @@ export function describeTenantSetupContract(
 				const application = expectOk(await session.addApplication(tenant.bridgeAppId));
 				expectOk(await session.grantToAllAccounts(application, ['User.Read', 'Chat.Read']));
 
-				expectOk(await session.grantToAllAccounts(application, ['Chat.Read', 'Chat.Create']));
+				const widened = expectOk(
+					await session.grantToAllAccounts(application, ['Chat.Read', 'Chat.Create'])
+				);
 
 				const grants = findHeld(await tenant.listApplications(), tenant.bridgeAppId)?.grants;
 				expect(grants).toHaveLength(1);
-				expect(grants?.[0]?.scope.split(' ').sort()).toEqual([
-					'Chat.Create',
-					'Chat.Read',
-					'User.Read'
-				]);
+				const held = grants?.[0]?.scope.split(' ').sort();
+				expect(held).toEqual(['Chat.Create', 'Chat.Read', 'User.Read']);
+				// The update answers with nothing: the call says what the grant holds from what it read and added.
+				expect(widened.toSorted()).toEqual(held);
+			});
+		});
+
+		it('says what the grant holds, which is more than the call asked for where the grant held more', async () => {
+			await withSession(async (session, tenant) => {
+				const application = expectOk(await session.addApplication(tenant.bridgeAppId));
+				expectOk(await session.grantToAllAccounts(application, ['User.Read', 'Chat.Read']));
+				expectOk(await session.grantToAllAccounts(application, ['Chat.Create']));
+
+				const asked = expectOk(await session.grantToAllAccounts(application, ['User.Read']));
+
+				const held = findHeld(await tenant.listApplications(), tenant.bridgeAppId)
+					?.grants[0]?.scope.split(' ')
+					.sort();
+				expect(held).toEqual(['Chat.Create', 'Chat.Read', 'User.Read']);
+				expect(asked.toSorted()).toEqual(held);
+			});
+		});
+
+		it('reads the permissions that the grant for every account holds, and none where there is no grant', async () => {
+			await withSession(async (session, tenant) => {
+				const application = expectOk(await session.addApplication(tenant.bridgeAppId));
+
+				const before = expectOk(await session.readGrantedScopes(application));
+				expectOk(await session.grantToAllAccounts(application, ['User.Read', 'Chat.Read']));
+				const given = expectOk(await session.readGrantedScopes(application));
+				expectOk(await session.grantToAllAccounts(application, ['Chat.Read', 'Chat.Create']));
+				const widened = expectOk(await session.readGrantedScopes(application));
+
+				expect(before).toEqual([]);
+				expect(given.toSorted()).toEqual(['Chat.Read', 'User.Read']);
+				expect(widened.toSorted()).toEqual(['Chat.Create', 'Chat.Read', 'User.Read']);
+			});
+		});
+
+		it("reads the tenant's grant past the pages of the grants that accounts made for themselves, and none of theirs", async (testContext) => {
+			await withSession(async (session, tenant) => {
+				if (tenant.consentIndividually === null) {
+					return testContext.skip('The target cannot have accounts consent for themselves');
+				}
+				const application = expectOk(await session.addApplication(tenant.bridgeAppId));
+				expectOk(await session.grantToAllAccounts(application, ['User.Read', 'Chat.Read']));
+				await tenant.consentIndividually(tenant.bridgeAppId, MORE_THAN_A_PAGE);
+
+				const crowded = expectOk(await session.readGrantedScopes(application));
+
+				expect(crowded.toSorted()).toEqual(['Chat.Read', 'User.Read']);
+			});
+		});
+
+		it('says what a refused read of the grants is, as Graph refuses it', async (testContext) => {
+			await withSession(async (session, tenant) => {
+				if (tenant.scriptFault === null) return testContext.skip('The target cannot script faults');
+				const application = expectOk(await session.addApplication(tenant.bridgeAppId));
+				await tenant.scriptFault('grant', 403);
+
+				const refused = await session.readGrantedScopes(application);
+
+				expect(refused).toMatchObject({ ok: false, failure: 'REFUSED' });
 			});
 		});
 

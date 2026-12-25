@@ -3,11 +3,17 @@ import { describe, expect, it } from 'vitest';
 
 import { CATALOGUES } from '../src/i18n/catalogue.js';
 import {
+	renderConnectPage,
 	renderRedirectPage,
 	renderSetupPage,
 	renderUpdatePage,
 	sendRenderedPage
 } from '../src/platform/connections/pages.js';
+import {
+	OPTIONAL_CONSENT_SCOPES,
+	OPTIONAL_CONSENTS
+} from '../src/platform/connections/optional-consents.js';
+import { GRANT_SCOPE } from '../src/platform/connections/setup-microsoft.js';
 import type { SetupPageView } from '../src/platform/connections/setup-run.js';
 import { makeGuestsDigest } from '../src/platform/connections/update.js';
 import { LANGUAGES } from './harness/languages.js';
@@ -29,6 +35,8 @@ function makeUpdateView(overrides: Partial<Parameters<typeof renderUpdatePage>[1
 		guests: ['bob@elsewhere.test'],
 		guestsDigest: 'a-digest-of-the-list',
 		isListChanged: false,
+		consentsOffered: [],
+		consentsGiven: [],
 		scopes: ['User.Read'],
 		continuePath: '/connect/token/setup',
 		...overrides
@@ -58,6 +66,7 @@ function makeSetupView(overrides: Partial<SetupPageView>): SetupPageView {
 		kept: 0,
 		deleted: 0,
 		guestsKept: 0,
+		optionalConsents: [],
 		people: [],
 		finishUrl: null,
 		...overrides
@@ -321,6 +330,281 @@ describe('the page that follows a session that deleted guest accounts', () => {
 			}
 			// What is kept is not said where the deletion was refused: the step says it.
 			expect(page, language).not.toContain(makePageText(language, progress.guestsKept(1)));
+		}
+	});
+});
+
+describe("the update page's section of the optional permissions", () => {
+	it('offers a box for each permission not recorded as given, unticked, with its permission, what it lets the bridge do, what the box asks of the sign-in and what an unticked one leaves, in each language', () => {
+		for (const language of LANGUAGES) {
+			const { optional } = CATALOGUES[language].connection;
+			const page = renderUpdatePage(
+				language,
+				makeUpdateView({
+					guests: [],
+					guestsDigest: null,
+					departures: [],
+					consentsOffered: ['files', 'photos']
+				})
+			);
+
+			for (const word of OPTIONAL_CONSENTS) {
+				expect(page.html, `${language} ${word}`).toContain(
+					`<input type="checkbox" name="${word}" value="1">`
+				);
+				expect(page.html, language).toContain(`<code>${OPTIONAL_CONSENT_SCOPES[word]}</code>`);
+				expect(page.html, language).toContain(
+					makePageText(language, optional.consents[word].label)
+				);
+				expect(page.html, language).toContain(makePageText(language, optional.consents[word].text));
+			}
+			for (const sentence of [
+				optional.title,
+				optional.intro,
+				optional.grantNote,
+				optional.unticked
+			]) {
+				expect(page.html, language).toContain(makePageText(language, sentence));
+			}
+			expect(page.html, language).toContain('<input type="hidden" name="form" value="setup">');
+			expect(page.html, language).toContain('type="submit"');
+			expect(page.hasForm, language).toBe(true);
+			// Nothing of the deletion where nobody left.
+			expect(page.html, language).not.toContain('name="deleteGuests"');
+		}
+	});
+
+	it('says that a tick adds the permission to grant only where the page does not list it already, as it does where the last session left the step grant', () => {
+		for (const language of LANGUAGES) {
+			const { optional } = CATALOGUES[language].connection;
+			const note = makePageText(language, optional.grantNote);
+			const without = renderUpdatePage(
+				language,
+				makeUpdateView({ consentsOffered: ['files'], scopes: ['User.Read'] })
+			).html;
+			const listed = renderUpdatePage(
+				language,
+				makeUpdateView({ consentsOffered: ['files'], scopes: ['User.Read', GRANT_SCOPE] })
+			).html;
+
+			expect(without, language).toContain(note);
+			expect(without, language).not.toContain(`<code>${GRANT_SCOPE}</code>`);
+			expect(listed, language).not.toContain(note);
+			expect(listed, language).toContain(`<code>${GRANT_SCOPE}</code>`);
+			// The box is there all the same.
+			expect(listed, language).toContain('name="files"');
+		}
+	});
+
+	it('names the permission to grant in the sentence about the sign-in, and says nothing of the other organizations that share the grant', () => {
+		for (const language of LANGUAGES) {
+			const { optional } = CATALOGUES[language].connection;
+
+			expect(optional.grantNote, language).toContain('DelegatedPermissionGrant.ReadWrite.All');
+			expect(optional.intro, language).not.toMatch(/LINAGORA|organization|organisation/iu);
+		}
+	});
+
+	it('comes after the changes waiting and the box of the deletion, and before the button', () => {
+		for (const language of LANGUAGES) {
+			const { update, optional } = CATALOGUES[language].connection;
+			const html = renderUpdatePage(
+				language,
+				makeUpdateView({ addresses: ['carol@elsewhere.test'], consentsOffered: ['photos'] })
+			).html;
+			const at = (text: string): number => html.indexOf(makePageText(language, text));
+
+			expect(at(update.changesTitle), language).toBeGreaterThan(-1);
+			expect(at(update.changesTitle), language).toBeLessThan(at(update.deleteTitle));
+			expect(at(update.deleteTitle), language).toBeLessThan(at(optional.title));
+			expect(at(optional.title), language).toBeLessThan(html.indexOf('type="submit"'));
+		}
+	});
+
+	it('offers the same boxes in the home tenant, which holds no guest account to delete', () => {
+		for (const language of LANGUAGES) {
+			const home = renderUpdatePage(
+				language,
+				makeUpdateView({
+					role: 'home',
+					guests: [],
+					guestsDigest: null,
+					departures: [],
+					consentsOffered: ['files', 'photos']
+				})
+			);
+			const partner = renderUpdatePage(
+				language,
+				makeUpdateView({
+					guests: [],
+					guestsDigest: null,
+					departures: [],
+					consentsOffered: ['files', 'photos']
+				})
+			);
+
+			for (const word of OPTIONAL_CONSENTS) {
+				expect(home.html, `${language} ${word}`).toContain(
+					`<input type="checkbox" name="${word}" value="1">`
+				);
+			}
+			expect(home.html, language).not.toContain('name="deleteGuests"');
+			// Only what the page says of the tenant's role differs, not the section of the permissions.
+			const section = (html: string): string =>
+				html.slice(html.indexOf('<h2>', html.indexOf('<form')));
+			expect(section(home.html), language).toBe(section(partner.html));
+		}
+	});
+
+	it('names the permissions recorded as given instead of a box, and offers the others', () => {
+		for (const language of LANGUAGES) {
+			const { optional } = CATALOGUES[language].connection;
+			const page = renderUpdatePage(
+				language,
+				makeUpdateView({
+					guests: [],
+					guestsDigest: null,
+					departures: [],
+					consentsOffered: ['photos'],
+					consentsGiven: ['files']
+				})
+			);
+
+			expect(page.html, language).toContain(
+				makePageText(language, optional.given(optional.consents.files.name))
+			);
+			expect(page.html, language).toContain('name="photos"');
+			expect(page.html, language).not.toContain('name="files"');
+		}
+	});
+
+	it('is no form where every permission is recorded as given and nothing else is offered, and keeps the plain link', () => {
+		for (const language of LANGUAGES) {
+			const { optional } = CATALOGUES[language].connection;
+			const page = renderUpdatePage(
+				language,
+				makeUpdateView({
+					guests: [],
+					guestsDigest: null,
+					departures: [],
+					consentsGiven: ['files', 'photos']
+				})
+			);
+
+			expect(page.html, language).not.toContain('<form');
+			expect(page.html, language).toContain('<a class="continue" href="/connect/token/setup">');
+			expect(page.html, language).toContain(
+				makePageText(
+					language,
+					optional.given(`${optional.consents.files.name}, ${optional.consents.photos.name}`)
+				)
+			);
+			expect(page.html, language).not.toContain(makePageText(language, optional.intro));
+			expect(page.hasForm, language).toBe(false);
+		}
+	});
+
+	it('adds that no box is ticked now to the sentence of a list that changed, only where the page still has a box of the permissions', () => {
+		for (const language of LANGUAGES) {
+			const { update } = CATALOGUES[language].connection;
+			const withBox = renderUpdatePage(
+				language,
+				makeUpdateView({ isListChanged: true, consentsOffered: ['files'] })
+			).html;
+			const gone = renderUpdatePage(
+				language,
+				makeUpdateView({
+					isListChanged: true,
+					guests: [],
+					guestsDigest: null,
+					departures: [],
+					consentsOffered: ['files']
+				})
+			).html;
+			const withoutBox = renderUpdatePage(
+				language,
+				makeUpdateView({ isListChanged: true, consentsOffered: [] })
+			).html;
+
+			expect(withBox, language).toContain(
+				`<p role="alert"><strong>${makePageText(language, `${update.deleteChanged} ${update.ticksCleared}`)}</strong></p>`
+			);
+			expect(gone, language).toContain(
+				`<p role="alert"><strong>${makePageText(language, `${update.deleteGone} ${update.ticksCleared}`)}</strong></p>`
+			);
+			expect(withoutBox, language).not.toContain(makePageText(language, update.ticksCleared));
+		}
+	});
+});
+
+describe("the connection URL's page and the optional permissions", () => {
+	const view = {
+		organization: 'org.example.com',
+		expiresAt: EXPIRES_AT,
+		continuePath: '/connect/token/consent'
+	} as const;
+
+	it('offers both boxes in the form of a platform that sets the tenant up, in a home tenant and in a partner tenant, beside the way by hand', () => {
+		for (const language of LANGUAGES) {
+			for (const role of ['home', 'partner'] as const) {
+				const { optional } = CATALOGUES[language].connection;
+				const page = renderConnectPage(language, {
+					...view,
+					role,
+					setup: { continuePath: '/connect/token/setup', byHandPath: '/connect/token/consent' }
+				});
+
+				expect(page.html, `${language} ${role}`).toContain(
+					'<form method="get" action="/connect/token/setup">'
+				);
+				expect(page.html).toContain('<input type="hidden" name="form" value="setup">');
+				for (const word of OPTIONAL_CONSENTS) {
+					expect(page.html).toContain(`<input type="checkbox" name="${word}" value="1">`);
+				}
+				expect(page.html).toContain(makePageText(language, optional.title));
+				expect(page.html).not.toContain(makePageText(language, optional.grantNote));
+				expect(page.html).toContain('<a href="/connect/token/consent">');
+				expect(page.hasForm).toBe(true);
+			}
+		}
+	});
+
+	it('offers no box, and no form, where the platform sets nothing up, since the way by hand consents to the app’s permissions alone', () => {
+		for (const language of LANGUAGES) {
+			for (const role of ['home', 'partner'] as const) {
+				const { optional } = CATALOGUES[language].connection;
+				const page = renderConnectPage(language, { ...view, role, setup: null });
+
+				expect(page.html, `${language} ${role}`).not.toContain('<form');
+				expect(page.html).not.toContain('type="checkbox"');
+				expect(page.html).not.toContain(makePageText(language, optional.title));
+				expect(page.hasForm).toBeUndefined();
+			}
+		}
+	});
+});
+
+describe('the page that follows a session, and the permissions that the app holds', () => {
+	it('names them once the session is over, by their short names, and says nothing where it holds none or while it runs', () => {
+		for (const language of LANGUAGES) {
+			const { optional } = CATALOGUES[language].connection;
+			const { progress } = CATALOGUES[language].connection.setup;
+			const list = `${optional.consents.files.name}, ${optional.consents.photos.name}`;
+			const held = renderSetupPage(
+				language,
+				makeSetupView({ optionalConsents: ['files', 'photos'] })
+			).html;
+			const running = renderSetupPage(
+				language,
+				makeSetupView({ state: 'running', optionalConsents: ['files'] })
+			).html;
+			const none = renderSetupPage(language, makeSetupView({})).html;
+
+			expect(held, language).toContain(makePageText(language, progress.optionalHeld(list)));
+			expect(running, language).not.toContain(
+				makePageText(language, progress.optionalHeld(optional.consents.files.name))
+			);
+			expect(none, language).not.toContain(makePageText(language, progress.optionalHeld('')));
 		}
 	});
 });

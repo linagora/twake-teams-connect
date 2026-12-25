@@ -284,6 +284,33 @@ export class SimulatorControl {
 		);
 	}
 
+	// A tenant admin gives an app permissions of Graph for every account of the tenant by hand, in the Entra
+	// admin center, which adds them to the grant the app holds for every account, or makes it.
+	async grantToAllByHand(
+		tenantId: string,
+		appId: string,
+		scopes: readonly string[]
+	): Promise<void> {
+		await this.#send(
+			'POST',
+			`/_control/tenants/${encodeURIComponent(tenantId)}/all-accounts-grants`,
+			{ appId, scopes }
+		);
+	}
+
+	// A tenant admin takes permissions back from the grant, by hand: Revoke permission.
+	async revokeFromAllByHand(
+		tenantId: string,
+		appId: string,
+		scopes: readonly string[]
+	): Promise<void> {
+		await this.#send(
+			'DELETE',
+			`/_control/tenants/${encodeURIComponent(tenantId)}/all-accounts-grants`,
+			{ appId, scopes }
+		);
+	}
+
 	// The next call of a tenant setup is not answered until `releaseSetupCalls`: the setup stands at
 	// that step. The call that waits is the one after the given number of calls that go through, none by
 	// default.

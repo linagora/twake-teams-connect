@@ -48,6 +48,7 @@ import {
 	makeTenantOf,
 	type BridgeProgress
 } from './tenants.js';
+import { OPTIONAL_CONSENTS, readConsentWords, type OptionalConsent } from './optional-consents.js';
 import { makeGuestsDigest, readUpdate, recordUpdateUse, type UpdatePlan } from './update.js';
 
 export interface ConnectionDeps extends BridgeRunnerDeps {
@@ -297,14 +298,22 @@ export async function receiveSignIn(
 	return connected;
 }
 
+// What a request to start the session carries of the page's boxes: the digest of the guest accounts that the
+// page listed, which the tick of the box of the deletion sends, and the optional permissions that the person
+// ticked, by their words. Nothing in it is believed, only compared or looked up in what the platform knows.
+export interface Ticks {
+	readonly deleteGuests: string | null;
+	readonly consents: readonly OptionalConsent[];
+}
+
+export const NO_TICKS: Ticks = { deleteGuests: null, consents: [] };
+
 // Sends the tenant admin to the onboarding app's page, where they sign in and accept or decline its
 // consent for their own account alone, with a state of its own for each visit.
 export async function startSetup(
 	deps: ConnectionDeps,
 	token: string,
-	// The digest of the guest accounts that the page listed, which the tick of its box sends: the deletion
-	// is asked for only by a tick that names the list as the platform finds it now.
-	ticked: string | null = null
+	ticks: Ticks = NO_TICKS
 ): Promise<StartResult> {
 	const opened = await openConnection(deps, token);
 	if (opened.kind === 'failed') return opened;
@@ -317,21 +326,31 @@ export async function startSetup(
 	// What a tick asks to delete is the list that it names, which the platform finds again here: nothing that
 	// a browser sends is believed, only compared.
 	let guestIds: readonly string[] = [];
-	if (ticked !== null) {
+	if (ticks.deleteGuests !== null) {
 		const offered = opened.update?.guests ?? [];
-		if (offered.length === 0 || makeGuestsDigest(offered) !== ticked)
+		if (offered.length === 0 || makeGuestsDigest(offered) !== ticks.deleteGuests)
 			return { kind: 'list changed' };
 		guestIds = offered.map(({ accountId }) => accountId);
 	}
+	// A box that the person ticked gives its permission only where the platform offers it: any for a tenant
+	// that a connection URL connects, and for an update URL those that the grant is not recorded to hold.
+	const consentsOffered =
+		opened.update === null ? OPTIONAL_CONSENTS : opened.update.consentsOffered;
+	const consents = OPTIONAL_CONSENTS.filter(
+		(word) => ticks.consents.includes(word) && consentsOffered.includes(word)
+	);
 	const state = makeRandomToken();
 	const codeVerifier = makeRandomToken();
-	const scopes = findSessionScopes(opened, guestIds.length > 0);
+	const scopes = findSessionScopes(opened, {
+		deletesGuests: guestIds.length > 0,
+		givesConsents: consents.length > 0
+	});
 	const leg = await saveLeg(deps, {
 		state,
 		connectionId: opened.connection.id,
 		step: 'onboarding',
 		sealedCodeVerifier: deps.secretBox.seal(
-			makeLegSecret(codeVerifier, scopes, guestIds),
+			makeLegSecret(codeVerifier, scopes, guestIds, consents),
 			makeVerifierContext(hashToken(state))
 		)
 	});
@@ -346,30 +365,39 @@ export async function startSetup(
 	};
 }
 
+// What the boxes ask of a sign-in: nothing, where none was ticked, or where a leg that an earlier platform
+// sealed says nothing of them.
+const NO_BOXES_TICKED = { deletesGuests: false, givesConsents: false } as const;
+
 // The permissions that the session of this URL asks for: the tenant's role's for a connection, and what
-// its changes need for an update, with the one that the deletion of guest accounts needs where it was ticked.
+// its changes need for an update, with the ones that the boxes that were ticked need.
 function findSessionScopes(
 	opened: { update: UpdatePlan | null; connection: ConnectionRow },
-	deletesGuests = false
+	ticked: { readonly deletesGuests: boolean; readonly givesConsents: boolean }
 ) {
 	return opened.update === null
 		? listSessionScopes(opened.connection.role)
-		: listUpdateScopes({ ...opened.update.needs, deletesGuests });
+		: listUpdateScopes({ ...opened.update.needs, ...ticked });
 }
 
 // What an onboarding leg seals: the PKCE verifier, the permissions that its sign-in asked for, so that
 // the redemption of its code names them as they were asked, whatever the bridge and its setups say by
-// the time Microsoft answers, and the accounts that the tenant admin ticked the deletion of, which the
-// session deletes among, and never beyond. A verifier has no `|`, and a leg that an earlier platform sealed,
-// with the verifier alone, names no permissions: the role's are then the ones that it asked for.
+// the time Microsoft answers, the accounts that the tenant admin ticked the deletion of, which the
+// session deletes among, and never beyond, and the optional permissions that they ticked, by their words.
+// A verifier has no `|`, and a leg that an earlier platform sealed, with the verifier alone, names no
+// permissions: the role's are then the ones that it asked for.
 const SCOPES_SEPARATOR = '|';
 
 function makeLegSecret(
 	codeVerifier: string,
 	scopes: readonly OnboardingScope[],
-	guestIds: readonly string[]
+	guestIds: readonly string[],
+	consents: readonly OptionalConsent[]
 ): string {
 	const sealed = `${codeVerifier}${SCOPES_SEPARATOR}${scopes.join(' ')}`;
+	if (consents.length > 0) {
+		return `${sealed}${SCOPES_SEPARATOR}${guestIds.join(' ')}${SCOPES_SEPARATOR}${consents.join(' ')}`;
+	}
 	return guestIds.length === 0 ? sealed : `${sealed}${SCOPES_SEPARATOR}${guestIds.join(' ')}`;
 }
 
@@ -377,14 +405,16 @@ function readLegSecret(secret: string): {
 	readonly codeVerifier: string;
 	readonly scopes: readonly OnboardingScope[] | null;
 	readonly guestIds: readonly string[];
+	readonly consents: readonly OptionalConsent[];
 } {
-	const [codeVerifier = '', scopeWords, guestWords] = secret.split(SCOPES_SEPARATOR);
-	if (scopeWords === undefined) return { codeVerifier, scopes: null, guestIds: [] };
+	const [codeVerifier = '', scopeWords, guestWords, consentWords] = secret.split(SCOPES_SEPARATOR);
+	if (scopeWords === undefined) return { codeVerifier, scopes: null, guestIds: [], consents: [] };
 	const asked = scopeWords.split(' ').filter(isOnboardingScope);
 	return {
 		codeVerifier,
 		scopes: asked.length === 0 ? null : asked,
-		guestIds: (guestWords ?? '').split(' ').filter((id) => id !== '')
+		guestIds: (guestWords ?? '').split(' ').filter((id) => id !== ''),
+		consents: readConsentWords((consentWords ?? '').split(' '))
 	};
 }
 
@@ -439,11 +469,11 @@ async function receiveOnboarding(
 		deps.logger.info(ids, 'connection onboarding sign-in not completed');
 		return fail(deps, 'onboarding', 'sign-in refused', opened);
 	}
-	const { codeVerifier, scopes, guestIds } = readLegSecret(secret);
+	const { codeVerifier, scopes, guestIds, consents } = readLegSecret(secret);
 	const session = await deps.setup.openSession({
 		code,
 		codeVerifier,
-		scopes: scopes ?? findSessionScopes(opened)
+		scopes: scopes ?? findSessionScopes(opened, NO_BOXES_TICKED)
 	});
 	if (!session.ok) {
 		deps.logger.warn({ ...ids, adapterFailure: session.failure }, 'connection session not opened');
@@ -455,7 +485,8 @@ async function receiveOnboarding(
 		session.value,
 		ids,
 		{ cookie: makeLegCookieName(state), key: browserKey },
-		guestIds
+		guestIds,
+		consents
 	);
 }
 
@@ -481,7 +512,8 @@ async function runSession(
 	session: TenantSetupSession,
 	ids: Record<string, string>,
 	browser: { readonly cookie: string; readonly key: string },
-	guestIds: readonly string[]
+	guestIds: readonly string[],
+	consents: readonly OptionalConsent[]
 ): Promise<SetupStarted | Failed> {
 	let isHandedOver = false;
 	let claimed: ConnectionRow | null = null;
@@ -510,6 +542,7 @@ async function runSession(
 			bridgeProgress: ready.kind === 'connected' ? ready.progress : null,
 			update,
 			guestIds: update === null ? [] : guestIds,
+			optionalConsents: consents,
 			// The use of an update URL is recorded once its session holds the tenant, and before its turn
 			// writes anything, so that nothing comes before it in the trace.
 			onHolding:

@@ -57,6 +57,7 @@ function makeSetupView(overrides: Partial<SetupPageView>): SetupPageView {
 		kept: 0,
 		deleted: 0,
 		guestsKept: 0,
+		optionalConsents: [],
 		people: [],
 		finishUrl: null,
 		...overrides
@@ -91,6 +92,8 @@ function renderEveryPage(language: Language): readonly RenderedPage[] {
 				guests: [],
 				guestsDigest: null,
 				isListChanged: false,
+				consentsOffered: [],
+				consentsGiven: [],
 				scopes: ['User.Read', 'User.Invite.All'],
 				continuePath: '/connect/token/continue'
 			}),
@@ -104,10 +107,27 @@ function renderEveryPage(language: Language): readonly RenderedPage[] {
 					guests: ['bob@example.com'],
 					guestsDigest: 'digest',
 					isListChanged,
+					consentsOffered: ['files', 'photos'],
+					consentsGiven: [],
 					scopes: ['User.Read'],
 					continuePath: '/connect/token/setup'
 				})
 			),
+			// The optional permissions alone: one box offered, one recorded as given, and the list that came back.
+			renderUpdatePage(language, {
+				organization: 'org.example.com',
+				role,
+				expiresAt: EXPIRES_AT,
+				addresses: [],
+				departures: [],
+				guests: [],
+				guestsDigest: null,
+				isListChanged: true,
+				consentsOffered: ['photos'],
+				consentsGiven: ['files'],
+				scopes: ['User.Read'],
+				continuePath: '/connect/token/setup'
+			}),
 			renderRedirectPage(language, 'https://login.example/authorize?state=a&scope=b'),
 			renderConnectedPage(language, {
 				organization: 'org.example.com',
@@ -132,6 +152,7 @@ function renderEveryPage(language: Language): readonly RenderedPage[] {
 			),
 			renderSetupPage(language, makeSetupView({ role, named: 2, unassigned: 2, kept: 1 })),
 			renderSetupPage(language, makeSetupView({ role, deleted: 2, guestsKept: 1 })),
+			renderSetupPage(language, makeSetupView({ role, optionalConsents: ['files', 'photos'] })),
 			renderSetupPage(language, makeSetupView({ role, state: 'running', done: ['application'] }))
 		]),
 		renderSetupElsewherePage(language),

@@ -315,9 +315,12 @@ describe('an update URL applies the changes waiting in a tenant that a session s
 			expect(page.html).not.toContain(address);
 		}
 		for (const scope of scopes) expect(page.html).toContain(`<code>${scope}</code>`);
-		expect(page.html).not.toContain(GRANT_SCOPE);
-		// Its only way goes to the onboarding app, and it has none by hand.
-		expect(page.html).toContain(`href="/connect/${token}/setup"`);
+		// The permission to grant is no permission of this session's list: the sentence of the optional boxes
+		// names it, for the session that ticks one.
+		expect(page.html).not.toContain(`<code>${GRANT_SCOPE}</code>`);
+		// Its only way goes to the onboarding app, through the form of its optional boxes, and it has none
+		// by hand.
+		expect(page.html).toContain(`<form method="get" action="/connect/${token}/setup">`);
 		expect(page.html).not.toContain(`/connect/${token}/consent`);
 		for (const language of LANGUAGES) {
 			const localized = await new Browser().visit(url, { 'accept-language': language });

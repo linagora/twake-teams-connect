@@ -16,7 +16,8 @@ describe('the permissions that an update session asks for', () => {
 				role: 'home',
 				needsGrant: false,
 				hasPeopleWaiting: true,
-				deletesGuests: false
+				deletesGuests: false,
+				givesConsents: false
 			})
 		).toEqual([...SESSION_SCOPES]);
 		expect(
@@ -24,7 +25,8 @@ describe('the permissions that an update session asks for', () => {
 				role: 'home',
 				needsGrant: true,
 				hasPeopleWaiting: false,
-				deletesGuests: false
+				deletesGuests: false,
+				givesConsents: false
 			})
 		).toEqual([...SESSION_SCOPES, GRANT_SCOPE]);
 		expect(
@@ -32,7 +34,8 @@ describe('the permissions that an update session asks for', () => {
 				role: 'partner',
 				needsGrant: false,
 				hasPeopleWaiting: false,
-				deletesGuests: false
+				deletesGuests: false,
+				givesConsents: false
 			})
 		).toEqual([...SESSION_SCOPES]);
 		expect(
@@ -40,7 +43,8 @@ describe('the permissions that an update session asks for', () => {
 				role: 'partner',
 				needsGrant: false,
 				hasPeopleWaiting: true,
-				deletesGuests: false
+				deletesGuests: false,
+				givesConsents: false
 			})
 		).toEqual([...SESSION_SCOPES, INVITE_SCOPE]);
 	});
@@ -51,7 +55,8 @@ describe('the permissions that an update session asks for', () => {
 				role: 'partner',
 				needsGrant: true,
 				hasPeopleWaiting: true,
-				deletesGuests: false
+				deletesGuests: false,
+				givesConsents: false
 			})
 		).toEqual(listSessionScopes('partner'));
 		expect(
@@ -59,7 +64,8 @@ describe('the permissions that an update session asks for', () => {
 				role: 'home',
 				needsGrant: true,
 				hasPeopleWaiting: true,
-				deletesGuests: false
+				deletesGuests: false,
+				givesConsents: false
 			})
 		).toEqual(listSessionScopes('home'));
 	});
@@ -70,7 +76,8 @@ describe('the permissions that an update session asks for', () => {
 				role: 'partner',
 				needsGrant: false,
 				hasPeopleWaiting: false,
-				deletesGuests: true
+				deletesGuests: true,
+				givesConsents: false
 			})
 		).toEqual([...SESSION_SCOPES, DELETE_SCOPE]);
 		expect(
@@ -78,7 +85,8 @@ describe('the permissions that an update session asks for', () => {
 				role: 'partner',
 				needsGrant: true,
 				hasPeopleWaiting: true,
-				deletesGuests: true
+				deletesGuests: true,
+				givesConsents: false
 			})
 		).toEqual([...listSessionScopes('partner'), DELETE_SCOPE]);
 		expect(
@@ -86,8 +94,33 @@ describe('the permissions that an update session asks for', () => {
 				role: 'home',
 				needsGrant: false,
 				hasPeopleWaiting: false,
-				deletesGuests: true
+				deletesGuests: true,
+				givesConsents: false
 			})
 		).toEqual([...SESSION_SCOPES]);
+	});
+
+	it('asks for the permission to grant where a box of the optional permissions was ticked, whatever the tenant had, in a home and a partner tenant, and for nothing else', () => {
+		for (const role of ['home', 'partner'] as const) {
+			expect(
+				listUpdateScopes({
+					role,
+					needsGrant: false,
+					hasPeopleWaiting: false,
+					deletesGuests: false,
+					givesConsents: true
+				})
+			).toEqual([...SESSION_SCOPES, GRANT_SCOPE]);
+			// A tenant that needs the grant anyway asks once.
+			expect(
+				listUpdateScopes({
+					role,
+					needsGrant: true,
+					hasPeopleWaiting: false,
+					deletesGuests: false,
+					givesConsents: true
+				})
+			).toEqual([...SESSION_SCOPES, GRANT_SCOPE]);
+		}
 	});
 });

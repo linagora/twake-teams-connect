@@ -13,6 +13,7 @@ import {
 	type PersonOfTenant,
 	type RecordedAccount
 } from './changes.js';
+import { OPTIONAL_CONSENTS, type OptionalConsent } from './optional-consents.js';
 import { listUpdateScopes, type OnboardingScope, type UpdateNeeds } from './setup-microsoft.js';
 import { findSetupRecord } from './setups.js';
 import type { ConnectionRow } from './store.js';
@@ -31,8 +32,14 @@ export interface UpdatePlan {
 	// The guest accounts that a setup made for people who left, which the tenant admin may have the session
 	// delete by ticking the box: what the page lists beside it, and nothing else is deleted.
 	readonly guests: readonly RecordedAccount[];
-	// What the changes need of the sign-in, but for the deletion that the box asks for.
-	readonly needs: Omit<UpdateNeeds, 'deletesGuests'>;
+	// What the changes need of the sign-in, but for what the boxes ask for: the deletion, and the optional
+	// permissions.
+	readonly needs: Omit<UpdateNeeds, 'deletesGuests' | 'givesConsents'>;
+	// The optional permissions that the grant held when the last session that read it did, and those that
+	// the page offers, which are the others: a box is offered until a session found its permission in the
+	// grant.
+	readonly consentsGiven: readonly OptionalConsent[];
+	readonly consentsOffered: readonly OptionalConsent[];
 	// Whether the tenant still lacks the grant of the LINAGORA app's permissions: a session that left that
 	// step, or that no record tells the steps of, did not make it. The tenant admin's session then asks for
 	// the permission to grant, which a tenant whose grant stands is not asked for.
@@ -98,7 +105,9 @@ export async function readUpdate(
 			guests,
 			needsGrant,
 			needs,
-			scopes: listUpdateScopes({ ...needs, deletesGuests: false })
+			consentsGiven: record.optionalConsents,
+			consentsOffered: OPTIONAL_CONSENTS.filter((word) => !record.optionalConsents.includes(word)),
+			scopes: listUpdateScopes({ ...needs, deletesGuests: false, givesConsents: false })
 		}
 	};
 }

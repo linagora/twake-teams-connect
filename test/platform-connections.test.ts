@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, afterEach, beforeAll, describe, expect, inject, it } from 'vitest';
 
+import { CATALOGUES } from '../src/i18n/catalogue.js';
 import { SIGN_IN_SCOPES } from '../src/product/port.js';
 import {
 	makeConsentRedirectUri,
@@ -18,6 +19,7 @@ import {
 import { startFakeMicrosoft, type FakeMicrosoft } from './harness/fake-microsoft.js';
 import { startFakeWorkplace, type FakeWorkplace } from './harness/fake-workplace.js';
 import { expectPageInLanguage, LANGUAGE_CHOICES, type Language } from './harness/languages.js';
+import { makePageText } from './harness/page-text.js';
 import {
 	CHART_VERSION,
 	hideRegistrationTokens,
@@ -289,6 +291,15 @@ describe('a tenant admin connects a tenant through a connection URL', () => {
 		expect(framing.headers.get('content-security-policy')).toContain("frame-ancestors 'none'");
 		expect(framing.headers.get('cache-control')).toBe('no-store');
 		expect(framing.headers.get('referrer-policy')).toBe('no-referrer');
+		// A platform that sets no tenant up has no boxes: the way by hand consents to the app's own permissions
+		// alone, and the page has no form, so that no form may send anywhere.
+		for (const page of [french, english]) {
+			expect(page.html).not.toContain('<form');
+			expect(page.html).not.toContain('type="checkbox"');
+			expect(page.html).not.toContain(makePageText('fr', CATALOGUES.fr.connection.optional.title));
+			expect(page.html).not.toContain(makePageText('en', CATALOGUES.en.connection.optional.title));
+		}
+		expect(framing.headers.get('content-security-policy')).toContain("form-action 'none'");
 		// The button leads to Microsoft's admin consent for the permissions the app registers, at the
 		// tenant the administrator signs in to, and back to the platform's callback.
 		expect(consentStart.status).toBe(302);

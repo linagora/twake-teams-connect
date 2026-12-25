@@ -4,9 +4,11 @@ import type { FakeMicrosoft } from './fake-microsoft.js';
 import type { RunningPlatform } from './platform.js';
 import { waitUntil } from './wait.js';
 
-// What a tenant admin asks the platform for: the connection URL of a partner tenant, or the update
-// URL of a tenant that a session set up.
-export type SessionAsk = { readonly role: 'partner' } | { readonly tenantId: string };
+// What a tenant admin asks the platform for: the connection URL of a partner or of a home tenant, or the
+// update URL of a tenant that a session set up; or the URL that they hold already, as the one that the page
+// of an incomplete setup gave them.
+export type SessionAsk =
+	{ readonly role: 'partner' | 'home' } | { readonly tenantId: string } | { readonly url: string };
 
 // How the tenant admin starts the session from the page of its URL: through the link, which an update URL
 // whose page has no box shows, or through the form of its boxes, with the boxes named ticked, as a browser
@@ -35,9 +37,14 @@ export async function beginTenantSession(
 	ask: SessionAsk,
 	start: SessionStart = {}
 ): Promise<BegunSession> {
-	const asked = await platform.callApi('POST', `/bridges/${bridgeId}/connections`, ask);
-	if (asked.status !== 201) throw new Error(`The ask answered ${String(asked.status)}`);
-	const { url } = asked.body as { url: string };
+	let url: string;
+	if ('url' in ask) {
+		url = ask.url;
+	} else {
+		const asked = await platform.callApi('POST', `/bridges/${bridgeId}/connections`, ask);
+		if (asked.status !== 201) throw new Error(`The ask answered ${String(asked.status)}`);
+		url = (asked.body as { url: string }).url;
+	}
 	platform.logGuard.addCanary(new URL(url).pathname.split('/').at(-1) ?? '');
 	const owner = new Browser();
 	const before = await owner.visit(url);

@@ -9,7 +9,8 @@ import {
 	receiveSignIn,
 	startConsent,
 	startSetup,
-	type ConnectionDeps
+	type ConnectionDeps,
+	type Ticks
 } from './flow.js';
 import {
 	makeLegCookieClearing,
@@ -29,6 +30,7 @@ import {
 	renderUpdatePage,
 	sendRenderedPage
 } from './pages.js';
+import { OPTIONAL_CONSENTS } from './optional-consents.js';
 import { readSetupPage } from './setup-run.js';
 import { makeGuestsDigest } from './update.js';
 
@@ -83,6 +85,8 @@ export function registerConnectionRoutes(app: FastifyInstance, deps: ConnectionD
 						guestsDigest:
 							opened.update.guests.length === 0 ? null : makeGuestsDigest(opened.update.guests),
 						isListChanged: readQuery(request).has('listChanged'),
+						consentsOffered: opened.update.consentsOffered,
+						consentsGiven: opened.update.consentsGiven,
 						scopes: opened.update.scopes,
 						continuePath: `/connect/${token}/setup`
 					})
@@ -121,16 +125,14 @@ export function registerConnectionRoutes(app: FastifyInstance, deps: ConnectionD
 		'/connect/:token/setup',
 		guarded(async (request, reply) => {
 			const query = readQuery(request);
-			const ticked = query.get('deleteGuests');
 			// A box is ticked by the person on the page, who read what it costs, and by no address that
 			// another sent them: the organization's admin holds the URL, and could read the digest of the page
-			// and send the tenant admin the address with the box ticked already. The page again, with no
-			// sentence, since nothing changed in the list, and no sign-in.
-			if (ticked !== null && !isFromOwnPage(request)) {
+			// and send the tenant admin the address with a box ticked already. The page again, with no
+			// sentence, since nothing changed in its lists, and no sign-in. One rule over every box.
+			if (hasTick(query) && !isFromOwnPage(request)) {
 				return sendSeeOther(reply, `/connect/${request.params.token}`);
 			}
-			// The box of the deletion sends the digest of the list the page showed, which a tick alone carries.
-			const started = await startSetup(deps, request.params.token, ticked);
+			const started = await startSetup(deps, request.params.token, readTicks(query));
 			if (started.kind === 'failed') {
 				return sendFailurePage(reply, request, started.failure, started.isUpdate);
 			}
@@ -234,6 +236,26 @@ export function registerConnectionRoutes(app: FastifyInstance, deps: ConnectionD
 
 function readQuery(request: FastifyRequest): URLSearchParams {
 	return new URL(request.url, 'http://platform').searchParams;
+}
+
+// The boxes of the pages' form, by the name of their field: the deletion of the guest accounts of the people
+// who left, and one for each optional permission. A box added to the pages is added here, which is the one
+// place that the rule on where a tick may come from reads.
+const BOX_NAMES: readonly string[] = ['deleteGuests', ...OPTIONAL_CONSENTS];
+
+// Whether the request ticks a box, whatever its value.
+function hasTick(query: URLSearchParams): boolean {
+	return BOX_NAMES.some((name) => query.has(name));
+}
+
+// What the request ticks, as words and a digest: nothing in it is believed (`startSetup` compares the digest
+// with the list it finds, and keeps the permissions it offers), and a field that is no box is none of its
+// business, a scope name that a browser sends least of all.
+function readTicks(query: URLSearchParams): Ticks {
+	return {
+		deleteGuests: query.get('deleteGuests'),
+		consents: OPTIONAL_CONSENTS.filter((word) => query.has(word))
+	};
 }
 
 // Whether the browser says that a request comes from the platform's own page, as the form of the update page

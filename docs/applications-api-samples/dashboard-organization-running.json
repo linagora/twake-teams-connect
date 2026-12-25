@@ -35,6 +35,10 @@
               "kind": "person left",
               "matrixUserId": "@gone:acme.example.com"
             }
+          ],
+          "optionalConsents": [
+            "files",
+            "photos"
           ]
         },
         "partners": [
@@ -53,7 +57,8 @@
                   "User Administrator"
                 ]
               }
-            ]
+            ],
+            "optionalConsents": []
           }
         ]
       }
