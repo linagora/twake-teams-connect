@@ -3,6 +3,11 @@ import type { DatabaseHandle } from '../../infra/db.js';
 import type { SecretBox } from '../../infra/crypto.js';
 import type { Logger } from '../../infra/logger.js';
 import type { PlatformConfig } from '../config.js';
+import {
+	fetchPreparingTenants,
+	type PreparingTenants,
+	type ToldTenants
+} from '../connections/readiness.js';
 import { ControlPlaneError, RegistrationRefusedError } from '../organizations/control-plane.js';
 import { ForcedUpdateError } from '../organizations/forced-update.js';
 import {
@@ -59,6 +64,8 @@ export interface BridgeRunnerDeps {
 	readonly secretBox: SecretBox;
 	readonly processes: BridgeProcesses;
 	readonly locks: BridgeLocks;
+	// What each bridge's process was told at its last start of the tenants being prepared for its people.
+	readonly told: ToldTenants;
 	readonly registrar: OrganizationRegistrar;
 	readonly logger: Logger;
 }
@@ -320,14 +327,24 @@ async function ensureOrganizationBridge(
 	return found;
 }
 
-function startBridgeProcess(
+// Starts the bridge's process with the tenants being prepared for its people as the setups record them
+// at this start, which a restart of the process by the platform, after a crash, keeps: the next start
+// that the platform makes reads them again. A bridge that is being removed ends every link and tells
+// nobody that an access is being prepared.
+async function startBridgeProcess(
 	deps: BridgeRunnerDeps,
 	bridge: BridgeRow,
 	secrets: BridgeSecrets,
 	databaseUrl: string,
 	beingRemoved = false
 ): Promise<BridgeProcess> {
-	return deps.processes.start(bridge.id, (ports) =>
-		makeBridgeSettings(deps.config, bridge, secrets, databaseUrl, ports, beingRemoved)
+	const preparing: PreparingTenants = beingRemoved
+		? new Map()
+		: await fetchPreparingTenants(deps.database, bridge, deps.config.onboarding !== null);
+	const started = await deps.processes.start(bridge.id, (ports) =>
+		makeBridgeSettings(deps.config, bridge, secrets, databaseUrl, ports, beingRemoved, preparing)
 	);
+	// What the process knows, for the session that ends later to tell whether it made someone ready.
+	deps.told.remember(bridge.id, preparing);
+	return started;
 }
