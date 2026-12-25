@@ -40,6 +40,8 @@ function makeView(overrides: Partial<SetupPageView>): SetupPageView {
 		named: 2,
 		invited: 0,
 		assigned: 0,
+		unassigned: 0,
+		kept: 0,
 		people: [],
 		finishUrl: null,
 		...overrides

@@ -57,3 +57,23 @@ export async function markTenantAccountAssigned(
 			)
 		);
 }
+
+// The setup removed the account's assignment to the app: the account no longer counts as assigned, so
+// that its person, if the allowlist names them again, waits for the next session to assign it. The
+// record of the account stays, with whether the setup made it.
+export async function markTenantAccountUnassigned(
+	database: DatabaseHandle,
+	target: SetupTarget,
+	accountId: string
+): Promise<void> {
+	await database.db
+		.update(tenantAccounts)
+		.set({ assignedAt: null, updatedAt: new Date() })
+		.where(
+			and(
+				eq(tenantAccounts.bridgeId, target.bridgeId),
+				eq(tenantAccounts.tenantId, target.tenantId),
+				eq(tenantAccounts.accountId, accountId)
+			)
+		);
+}

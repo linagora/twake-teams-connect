@@ -200,6 +200,12 @@ const progressSchema = z.object({
 	// A session of the platform from before the invitations kept none.
 	invited: z.number().int().nonnegative().default(0),
 	assigned: z.number().int().nonnegative(),
+	// How many assignments the session removed, for the people who left, and how many accounts of people
+	// who left it kept assigned for now: where another organization's allowlist still names the account,
+	// or where the person's account at their new address is not assigned yet. A session of the platform
+	// from before the departures kept none.
+	unassigned: z.number().int().nonnegative().default(0),
+	kept: z.number().int().nonnegative().default(0),
 	people: z.array(leftPersonSchema),
 	// Where the invitations stopped at a refusal of an invitation: why, for the page.
 	refusal: z.enum(INVITATION_REFUSALS).nullable().default(null),

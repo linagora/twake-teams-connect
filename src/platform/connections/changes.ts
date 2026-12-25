@@ -139,6 +139,33 @@ export function listAccountsLeft(
 	);
 }
 
+// The departures that a session may remove now: the accounts that left and hold the assignment, but not
+// those of a person whom an entry still names at another address, whose account there is not assigned yet.
+// A person whose address changed is cut off from the bridge by the removal of their earlier account while
+// they have no other to open it, and the bridge hands a person with a link a sign-in URL that Microsoft
+// would refuse: the earlier account stays assigned until the one at the new address is.
+export function listDeparturesToRemove(
+	bridge: { readonly tenants: unknown; readonly allowlist: unknown },
+	tenantId: string,
+	accounts: readonly RecordedAccount[]
+): RecordedAccount[] {
+	const assigned = new Set(
+		accounts
+			.filter(({ isAssigned }) => isAssigned)
+			.map(({ tenantId: id, matrixUserId, address }) => makeAssignedKey(id, matrixUserId, address))
+	);
+	const notReady = new Set(
+		listPeopleOfTenant(bridge, tenantId)
+			.filter(
+				({ matrixUserId, email }) => !assigned.has(makeAssignedKey(tenantId, matrixUserId, email))
+			)
+			.map(({ matrixUserId }) => matrixUserId)
+	);
+	return listAccountsLeft(bridge, tenantId, accounts).filter(
+		({ isAssigned, matrixUserId }) => isAssigned && !notReady.has(matrixUserId)
+	);
+}
+
 // The changes that wait for the tenant's next update session, given the accounts that its setups recorded:
 // the people added, in the allowlist's order, then the people who left, in the order of their Matrix
 // accounts, each once however many accounts of theirs the tenant holds assigned.

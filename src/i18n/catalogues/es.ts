@@ -144,6 +144,9 @@ export const SPANISH: Catalogue = {
 				},
 				invited: (count) => `Cuentas de invitado invitadas: ${count}.`,
 				assigned: (count, named) => `Cuentas asignadas: ${count} de ${named}.`,
+				unassigned: (count) => `Asignaciones quitadas a las personas que se han ido: ${count}.`,
+				kept: (count) =>
+					`Cuentas de personas que se han ido y que siguen asignadas por ahora: ${count}. O bien la lista de permitidos de otra organización aún las nombra, o bien la cuenta de la misma persona con su nueva dirección aún no está lista.`,
 				peopleTitle: `Personas a las que la plataforma no pudo asignar`,
 				peopleIntro: `La plataforma no encontró ninguna cuenta, o encontró varias, en la dirección de correo electrónico de estas personas de la lista de permitidos, y no les asignó ninguna. Corrija la dirección en la lista de permitidos o la cuenta, y asigne después la cuenta usted mismo, como dicen los pasos de abajo.`,
 				peopleReasons: {
@@ -187,6 +190,7 @@ export const SPANISH: Catalogue = {
 				home: `Desde la preparación de su inquilino, la organización ha añadido a estas personas a su lista de permitidos. La sesión busca la cuenta de cada una con la dirección de correo electrónico indicada y la asigna a la aplicación ${APP_NAME}, para que la persona pueda iniciar sesión en ella:`,
 				partner: `Desde la preparación de su inquilino, la organización ha añadido a estas personas a su lista de permitidos. La sesión busca la cuenta de invitado de cada una con la dirección de correo electrónico indicada, invita una donde su inquilino no tiene ninguna, y la asigna a la aplicación ${APP_NAME}, para que la persona pueda iniciar sesión en ella. Si su inquilino limita quién puede invitar a invitados, su cuenta necesita además el rol Invitador de invitados (Guest Inviter) o Administrador de usuarios (User Administrator) de Microsoft Entra:`
 			},
+			leftIntro: `Desde la preparación de su inquilino, la organización ha quitado a estas personas de su lista de permitidos, o su entrada ya no nombra su inquilino, o su dirección ha cambiado. La sesión quita la asignación a la aplicación ${APP_NAME} de la cuenta de cada dirección de correo electrónico indicada, para que esa cuenta ya no abra el puente. Deja una cuenta asignada donde la cuenta de la misma persona con su nueva dirección aún no está lista:`,
 			noChanges:
 				'No hay ningún cambio pendiente: la sesión solo comprueba que su inquilino está como lo pide la lista de permitidos de la organización, y después elimina de su inquilino su aplicación de incorporación.',
 			againTitle: 'Por qué Microsoft le vuelve a pedir su consentimiento',

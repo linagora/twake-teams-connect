@@ -155,6 +155,10 @@ export interface UpdatePageView {
 	// The addresses of the people whose accounts the session sets up, in the allowlist's order: its
 	// changes waiting, which a tenant admin reads before they sign in.
 	readonly addresses: readonly string[];
+	// The addresses of the accounts that left, whose assignments the session removes, in lowercase. The page
+	// says nothing of an account that another organization names too, as it is read before the sign-in by
+	// whoever holds the URL.
+	readonly departures: readonly string[];
 	// The permissions that the session asks for: the ones its changes need.
 	readonly scopes: readonly OnboardingScope[];
 	// Where the button goes: it sends the browser to the onboarding app's page.
@@ -168,6 +172,9 @@ export function renderUpdatePage(language: Language, view: UpdatePageView): Rend
 	const text = CATALOGUES[language].connection;
 	const { update } = text;
 	const people = view.addresses.map((address) => `<li><code>${escapeHtml(address)}</code></li>`);
+	const departures = view.departures.map(
+		(address) => `<li><code>${escapeHtml(address)}</code></li>`
+	);
 	const permissions = view.scopes.map(
 		(scope) =>
 			`<li><code>${escapeHtml(scope)}</code> ${escapeHtml(text.setup.onboardingPermissions[scope])}</li>`
@@ -182,9 +189,15 @@ export function renderUpdatePage(language: Language, view: UpdatePageView): Rend
 			`<h1>${escapeHtml(update.title)}</h1>`,
 			`<p>${escapeHtml(update.intro(view.organization, text.rolePhrase[view.role]))}</p>`,
 			`<h2>${escapeHtml(update.changesTitle)}</h2>`,
-			...(people.length === 0
+			...(people.length === 0 && departures.length === 0
 				? [`<p>${escapeHtml(update.noChanges)}</p>`]
+				: []),
+			...(people.length === 0
+				? []
 				: [`<p>${escapeHtml(update.changesIntro[view.role])}</p>`, `<ul>${people.join('')}</ul>`]),
+			...(departures.length === 0
+				? []
+				: [`<p>${escapeHtml(update.leftIntro)}</p>`, `<ul>${departures.join('')}</ul>`]),
 			`<h2>${escapeHtml(update.againTitle)}</h2>`,
 			`<p>${escapeHtml(update.again)}</p>`,
 			`<p>${escapeHtml(text.setup.roles)}</p>`,
@@ -327,6 +340,10 @@ export function renderSetupPage(language: Language, view: SetupPageView): Render
 							`<p>${escapeHtml(progress.assigned(view.assigned, view.named))}</p>`
 						]
 					: []),
+				...(view.unassigned > 0 && !isRunning
+					? [`<p>${escapeHtml(progress.unassigned(view.unassigned))}</p>`]
+					: []),
+				...(view.kept > 0 && !isRunning ? [`<p>${escapeHtml(progress.kept(view.kept))}</p>`] : []),
 				...(people.length === 0
 					? []
 					: [

@@ -60,6 +60,12 @@ export interface ConnectionSetupProgressTexts {
 	// of the allowlist whose entry names the tenant.
 	readonly invited: (count: number) => string;
 	readonly assigned: (count: number, named: number) => string;
+	// How many assignments the session removed for the people who left, and how many accounts of people who
+	// left it kept assigned for now, whether because another organization's allowlist still names the account
+	// or because the person's account at a new address is not assigned yet: the page of the session says
+	// it, to the tenant admin, and names no organization.
+	readonly unassigned: (count: number) => string;
+	readonly kept: (count: number) => string;
 	readonly peopleTitle: string;
 	readonly peopleIntro: string;
 	readonly peopleReasons: Readonly<Record<LeftReason, string>>;
@@ -129,6 +135,9 @@ export interface ConnectionUpdateTexts {
 	readonly changesTitle: string;
 	// What the session does for the people listed after it, in a tenant of each role.
 	readonly changesIntro: Readonly<Record<ConnectionRole, string>>;
+	// What the session does for the accounts listed after it: it removes their assignments, as the people
+	// left the tenant, and keeps an account assigned where its person's new account is not ready yet.
+	readonly leftIntro: string;
 	// No person waits: the session only checks the tenant.
 	readonly noChanges: string;
 	readonly againTitle: string;
