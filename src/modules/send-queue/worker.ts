@@ -65,6 +65,7 @@ import {
 } from '../bridging/retry.js';
 import type { MessageDirection } from '../bridging/schema.js';
 import type { AccessCache, LinkAccessDeps } from '../link/access.js';
+import { finishChange, prepareChange, type ChangeEntry, type SentChange } from './changes.js';
 import { makeSendPacer, type PacedSend, type SendPacer } from './pacing.js';
 import { sendQueue, type SendKind, type SendState } from './schema.js';
 
@@ -155,14 +156,15 @@ interface ReadySend {
 }
 
 // What a send carries to Teams: a text, a text that replies to a Teams message with a quote of it,
-// an image with its caption, a file at its file URL with its caption, or a reaction to a Teams
-// message, set or taken back.
+// an image with its caption, a file at its file URL with its caption, a reaction to a Teams
+// message, set or taken back, or the edit or the deletion of one.
 type SentContent =
 	| { readonly kind: 'text'; readonly text: string }
 	| { readonly kind: 'reply'; readonly quotedMessageId: string; readonly text: string }
 	| { readonly kind: 'image'; readonly image: ImageContent; readonly caption: string }
 	| { readonly kind: 'file'; readonly file: ServedFile; readonly caption: string }
-	| SentReaction;
+	| SentReaction
+	| SentChange;
 
 // A reaction to the Teams message of the event it annotates, set, or taken back by the redaction
 // of the reaction's event.
@@ -173,7 +175,7 @@ interface SentReaction {
 	readonly reactionType: string;
 }
 
-type ReactionKind = Exclude<SendKind, 'message'>;
+type ReactionKind = Extract<SendKind, 'reaction' | 'reaction_removal'>;
 
 // The adapter's operation that sends each content, which names a failed send.
 const SEND_OPERATIONS = {
@@ -182,14 +184,21 @@ const SEND_OPERATIONS = {
 	image: 'sendImage',
 	file: 'sendFileUrl',
 	reaction: 'setReaction',
-	reaction_removal: 'unsetReaction'
+	reaction_removal: 'unsetReaction',
+	edit: 'editMessage',
+	deletion: 'deleteMessage'
 } as const satisfies Record<SentContent['kind'], keyof TeamsAdapter>;
 
-// The notice of a reaction that did not reach Teams, whatever stopped it, in reply to the event it
-// annotates: a client shows no reaction event (docs/research/2026-12-07-beyond-plain-text.md, C.5).
-const REACTION_NOTICES: Readonly<Record<ReactionKind, Notice>> = {
+// The notice of an entry that did not reach Teams, whatever stopped it, in reply to the event it
+// concerns: the event a reaction annotates, since a client shows no reaction event
+// (docs/research/2026-12-07-beyond-plain-text.md, C.5), the message an edit or a deletion changes.
+// The edit's and the deletion's are those of #160, which a tenant that did not consent to the
+// bridge editing and deleting in Teams gets.
+const ENTRY_NOTICES: Readonly<Record<Exclude<SendKind, 'message'>, Notice>> = {
 	reaction: { kind: 'reactionNotSent' },
-	reaction_removal: { kind: 'reactionNotTakenBack' }
+	reaction_removal: { kind: 'reactionNotTakenBack' },
+	edit: { kind: 'editNotSent' },
+	deletion: { kind: 'deletionNotSent' }
 };
 
 // What the sends of a pass share. The accesses last the pass; the pacing outlives it.
@@ -239,9 +248,11 @@ export function makeSendQueueWorker(deps: SendQueueWorkerDeps): Worker {
 // A message left sending by a process that stopped, or met an error, before Teams' answer was
 // recorded may be in the chat: at startup, before the workers run, it turns unknown, with the
 // notice in reply to its message, and is never sent again (#8). A reaction left sending goes
-// again: setting or taking back a reaction twice leaves Teams as once (INFERENCE). The settling
-// waits for the send queue's lock, which a pass holds while its sends are in flight, so that it
-// leaves alone an entry another process is sending, however many processes run.
+// again: setting or taking back a reaction twice leaves Teams as once (INFERENCE). So does an
+// edit, which leaves the message with the same text, and a deletion, which counts as done for a
+// message deleted already (#404). The settling waits for the send queue's lock, which a pass holds
+// while its sends are in flight, so that it leaves alone an entry another process is sending,
+// however many processes run.
 export async function settleInterruptedSends(deps: SendQueueWorkerDeps): Promise<void> {
 	const { state, level, notice } = ENDINGS.unknown;
 	const settled = await withAdvisoryLock(deps.database.sql, SEND_QUEUE_LOCK, () =>
@@ -364,6 +375,18 @@ async function sendEntry(
 				else await endFailedSend(deps, entry, content, changed, prepared.ids);
 				return;
 			}
+			if (isChangeContent(content)) {
+				const changed = await callChange(deps, pass.pacer, paced, prepared.access, content);
+				// A deletion of a message that Teams no longer holds is done.
+				const isDone =
+					changed.ok || (content.kind === 'deletion' && changed.failure === 'NOT_FOUND');
+				if (isDone) {
+					await finishChange(deps, changeEntry(entry), prepared.access, content, prepared.ids);
+				} else {
+					await endFailedSend(deps, entry, content, changed, prepared.ids);
+				}
+				return;
+			}
 			const sent = await sendAndRecord(deps, pass.pacer, paced, prepared.access, content);
 			if (sent.ok) await finishSent(deps, entry, sent.value.id, prepared.ids);
 			else await endFailedSend(deps, entry, content, sent, prepared.ids);
@@ -431,7 +454,7 @@ async function sendAndRecord(
 	pacer: SendPacer,
 	paced: PacedSend,
 	access: LinkAccess,
-	content: Exclude<SentContent, SentReaction>
+	content: Exclude<SentContent, SentReaction | SentChange>
 ): Promise<AdapterResult<SentMessage>> {
 	const chatId = paced.teamsChatId;
 	try {
@@ -468,8 +491,29 @@ async function changeReaction(
 	}
 }
 
+// An edit or a deletion is paced as a message, and goes through the adapter's own call, which reads
+// the message first (port.ts). One that Teams throttled or that did not reach it goes again: an edit
+// leaves the message with the same text, and a deletion of a message deleted is done.
+async function callChange(
+	deps: SendQueueWorkerDeps,
+	pacer: SendPacer,
+	paced: PacedSend,
+	access: LinkAccess,
+	change: SentChange
+): Promise<AdapterResult<null>> {
+	try {
+		return change.kind === 'edit'
+			? await deps.adapter.editMessage(access, paced.teamsChatId, change.messageId, change.text)
+			: await deps.adapter.deleteMessage(access, paced.teamsChatId, change.messageId);
+	} finally {
+		pacer.recordSend(paced);
+	}
+}
+
 // A send Teams throttled, or that may pass later, waits for its next attempt; another ends with the
-// notice of its outcome.
+// notice of its outcome. An edit of a message that Teams no longer holds, deleted there, has nothing
+// to change and ends with no word: what its author did is lost nowhere, the portal room takes the
+// message away with the notification of its deletion.
 async function endFailedSend(
 	deps: SendQueueWorkerDeps,
 	entry: SendEntry,
@@ -480,6 +524,15 @@ async function endFailedSend(
 	const reason = `send ${failed.failure}`;
 	const call = makeFailedCall(SEND_OPERATIONS[content.kind], failed);
 	countRateLimited(deps.metrics, call);
+	if (isChangeContent(content) && failed.failure === 'NOT_FOUND') {
+		await finishNotSent(deps, entry, 'sending', {
+			outcome: 'unsupported',
+			reason: 'message gone from Teams',
+			ids,
+			notifies: false
+		});
+		return;
+	}
 	const outcome = computeSendFailureOutcome(failed.failure);
 	if (outcome === 'retry') {
 		await postpone(deps, entry, 'sending', { reason, call }, ids);
@@ -490,6 +543,20 @@ async function endFailedSend(
 
 function isReactionContent(content: SentContent): content is SentReaction {
 	return content.kind === 'reaction' || content.kind === 'reaction_removal';
+}
+
+function isChangeContent(content: SentContent): content is SentChange {
+	return content.kind === 'edit' || content.kind === 'deletion';
+}
+
+function isChangeEntry(entry: SendEntry): entry is SendEntry & ChangeEntry {
+	return entry.kind === 'edit' || entry.kind === 'deletion';
+}
+
+// The entry as the change reads it.
+function changeEntry(entry: SendEntry): ChangeEntry {
+	if (!isChangeEntry(entry)) throw new Error('A queue entry that carries no change');
+	return entry;
 }
 
 // The message goes through a link of its sender that reaches the chat. A search that may pass later
@@ -511,17 +578,19 @@ async function prepareSend(
 	const sender = { linkId: found.linkId, access: found.access };
 	// The bridge bot created a group's portal room and reads its events: the chat's other members
 	// may be linked internal users, or Teams users whose ghost is not in the room yet (#14).
-	if (chatType === 'group') return fetchMessageToSend(deps, entry, sender, null, found.ids);
+	if (chatType === 'group') {
+		return fetchMessageToSend(deps, entry, sender, null, accesses, found.ids);
+	}
 	// A 1:1's ghost made the room and reads it, unless it handed the room over to leave it for the
 	// user who linked (#17): the bridge bot, which holds the room's power since, is in it and reads.
 	if ((await fetchPortalRoom(deps.database, entry.teamsChatId))?.isHandedToBot === true) {
-		return fetchMessageToSend(deps, entry, sender, null, found.ids);
+		return fetchMessageToSend(deps, entry, sender, null, accesses, found.ids);
 	}
 	const other = members.find((member) => !isSameTeamsUser(member, found.access));
 	if (other === undefined) return makeNotSent('failed', 'no other member in the chat', found.ids);
 	const ghostUserId = deps.ghosts.makeGhostUserId(other.teamsUserId);
 	await ensureBotInRoom(deps, ghostUserId, entry.roomId, found.ids);
-	return fetchMessageToSend(deps, entry, sender, ghostUserId, found.ids);
+	return fetchMessageToSend(deps, entry, sender, ghostUserId, accesses, found.ids);
 }
 
 // The bridge bot answers the message in its room if it does not go: a portal room opened before
@@ -541,20 +610,33 @@ async function ensureBotInRoom(
 
 // No message body is stored: the message is read again from the homeserver, as the ghost of a 1:1's
 // other member, or as the bridge bot in a group's portal room, or a 1:1's whose ghost left for the
-// user who linked (#17), null here, both of whom are in it.
+// user who linked (#17), null here, both of whom are in it. The edit of a message and its deletion
+// read their own event the same way, then the one they concern (changes.ts).
 async function fetchMessageToSend(
 	deps: SendQueueWorkerDeps,
 	entry: SendEntry,
 	link: Pick<ReadySend, 'linkId' | 'access'>,
 	ghostUserId: string | null,
+	accesses: AccessCache,
 	ids: LogIds
 ): Promise<Preparation> {
-	const read = await deps.gateway.fetchEvent(
-		makeGhostReader(ghostUserId),
-		entry.roomId,
-		entry.eventId
-	);
+	const eventReader = makeGhostReader(ghostUserId);
+	const read = await deps.gateway.fetchEvent(eventReader, entry.roomId, entry.eventId);
 	if (!read.ok) return makeEventReadFailure(read.failure, ids);
+	if (isChangeEntry(entry)) {
+		const prepared = await prepareChange(
+			deps,
+			entry,
+			link.linkId,
+			eventReader,
+			read.value,
+			accesses,
+			ids
+		);
+		if (prepared.kind !== 'ready') return prepared;
+		const { access, change } = prepared;
+		return { kind: 'ready', linkId: link.linkId, access, content: change, ids: prepared.ids };
+	}
 	if (entry.kind !== 'message') {
 		return fetchReactionToSend(deps, entry, link, findOutgoingChange(read.value), ids);
 	}
@@ -581,10 +663,9 @@ async function fetchMessageToSend(
 
 // A reaction goes to the Teams message the bridge carried as the event it annotates, or from it, and
 // the redaction of a reaction the bridge set takes it back. A reaction to another event gets a
-// notice, in reply to that event, that it did not reach Teams. The redaction of anything else is
-// left as it is: a deletion from Twake Chat needs a permission the sign-in lacks
-// (docs/research/2026-12-07-beyond-plain-text.md, B.5). A reaction redacted since it was queued
-// reads as no change at all, and is not sent.
+// notice, in reply to that event, that it did not reach Teams. The redaction of anything else is a
+// deletion of a message, which has an entry of its own (changes.ts). A reaction redacted since it
+// was queued reads as no change at all, and is not sent.
 async function fetchReactionToSend(
 	deps: SendQueueWorkerDeps,
 	entry: SendEntry,
@@ -802,11 +883,11 @@ async function finishNotSent(
 ): Promise<void> {
 	const { outcome, reason, ids, notifies } = notSent;
 	const { state, level } = ENDINGS[outcome];
-	// A reaction's notice answers the event it annotates, whatever stopped it.
+	// The notice of a reaction, an edit or a deletion answers the event it concerns, whatever stopped it.
 	const notice =
 		entry.kind === 'message'
 			? (notSent.notice ?? ENDINGS[outcome].notice)
-			: REACTION_NOTICES[entry.kind];
+			: ENTRY_NOTICES[entry.kind];
 	const ended = await deps.database.db.transaction(async (tx) => {
 		const updated = await tx
 			.update(sendQueue)
@@ -832,8 +913,9 @@ async function finishNotSent(
 	}
 	if (notifies) deps.onNoticeQueued();
 	if (entry.kind !== 'message') {
-		// A reaction ending without a word, such as one taken back before its turn, is no failure.
-		deps.logger[notifies ? level : 'info']({ ...ids, outcome, reason }, 'reaction not sent');
+		// An entry ending without a word, such as a reaction taken back before its turn, is no failure.
+		const message = isChangeEntry(entry) ? 'change not sent' : 'reaction not sent';
+		deps.logger[notifies ? level : 'info']({ ...ids, outcome, reason }, message);
 		return;
 	}
 	deps.metrics.messages.inc({ direction: TO_TEAMS, outcome });

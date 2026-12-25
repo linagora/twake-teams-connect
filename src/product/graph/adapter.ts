@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import { callSpaced, makeSpacing } from '../../infra/spacing.js';
 import {
+	EDIT_SCOPES,
 	FILE_SCOPES,
 	PHOTO_SCOPES,
 	SIGN_IN_SCOPES,
@@ -34,6 +35,8 @@ import {
 } from './client.js';
 import {
 	IMAGE_READ_SPACING_MS,
+	checkDeletion,
+	checkEdit,
 	computeOtherImageSourceKinds,
 	computeUnshownAttachmentCount,
 	getAttachedFiles,
@@ -46,6 +49,7 @@ import {
 	makeGroupChatCreation,
 	makeImageMessageCreation,
 	makeMessageCreation,
+	makeMessageEdit,
 	makePersonMember,
 	makeReplyCreation,
 	makeSubscriptionCreation,
@@ -59,7 +63,8 @@ import {
 	toTokenFailure,
 	type CallFailure,
 	type CallResult,
-	type ChatMembership
+	type ChatMembership,
+	type MessageToChange
 } from './protocol.js';
 
 // Graph offers these to every link: in the contract runs against Graph of 2026-12-06, signed in
@@ -165,6 +170,23 @@ const messageSchema = z.object({
 	lastEditedDateTime: dateTimeSchema.nullish()
 });
 
+// A message as an edit or a deletion reads it first: its writer, whether it was deleted, its body,
+// and its attachments whole, which the schema above would leave the parts of out: an edit sends
+// them back as they were read (run R18).
+const messageToChangeSchema = z
+	.object({
+		from: z.object({ user: z.object({ id: z.string().min(1) }).nullish() }).nullish(),
+		body: z.object({ contentType: z.enum(['html', 'text']), content: z.string() }),
+		attachments: z.array(z.record(z.string(), z.unknown())).nullish(),
+		deletedDateTime: z.string().nullish()
+	})
+	.transform((message): MessageToChange => ({
+		senderId: message.from?.user?.id ?? null,
+		isDeleted: message.deletedDateTime !== null && message.deletedDateTime !== undefined,
+		body: message.body,
+		attachments: message.attachments ?? []
+	}));
+
 // A chat's type, and its topic, which Get chat's examples give as a string for a group chat and as
 // null for a 1:1 (updated 2026-06-19, read 2026-12-12). A missing or blank topic counts as none.
 const chatSchema = z.object({
@@ -255,6 +277,12 @@ const PHOTO_ACCESS_REFRESH: TokenRefreshing = {
 	readFailure: toApartAccessFailure
 };
 
+const EDIT_ACCESS_REFRESH: TokenRefreshing = {
+	operation: 'refreshEditAccess',
+	scopes: EDIT_SCOPES,
+	readFailure: toApartAccessFailure
+};
+
 // A refresh of the link's tokens, at the authority of the link's tenant.
 async function refreshLinkTokens(
 	deps: MicrosoftDeps,
@@ -332,6 +360,8 @@ export function makeGraphAdapter(deps: MicrosoftDeps): TeamsAdapter {
 			refreshLinkTokens(deps, FILE_ACCESS_REFRESH, link, refreshToken),
 		refreshPhotoAccess: (link, refreshToken) =>
 			refreshLinkTokens(deps, PHOTO_ACCESS_REFRESH, link, refreshToken),
+		refreshEditAccess: (link, refreshToken) =>
+			refreshLinkTokens(deps, EDIT_ACCESS_REFRESH, link, refreshToken),
 		listCapabilities: async () => ({ ok: true, value: GRAPH_CAPABILITIES }),
 		resolveIdentity: async (link, email) => ({
 			ok: true,
@@ -476,6 +506,62 @@ export function makeGraphAdapter(deps: MicrosoftDeps): TeamsAdapter {
 			changeReaction(deps, 'setReaction', access, { chatId, messageId, reactionType }),
 		unsetReaction: (access, chatId, messageId, reactionType) =>
 			changeReaction(deps, 'unsetReaction', access, { chatId, messageId, reactionType }),
+		// The message is read first: an edit replaces the whole of it, so that what it does not send
+		// is lost with a 204 all the same, and the read gives the quote, the attachments and the
+		// images' tags it sends back, and who wrote the message, which an edit of another member's
+		// answers 403 with the code of a message deleted (run R18, 2026-12-25). PATCH answers "204 No
+		// Content" (Update chatMessage, updated 2026-04-03, read 2026-12-25). An edit sent again leaves
+		// the message with the same text: a lost answer reads as any read's.
+		editMessage: async (access, chatId, messageId, text) => {
+			const path = makeMessagePath(chatId, messageId);
+			const read = await fetchGraph(
+				deps,
+				'editMessage',
+				access.accessToken,
+				{ method: 'GET', path },
+				messageToChangeSchema
+			);
+			if (!read.ok) return toAdapterFailure(read.failure);
+			const refusal = checkEdit(read.value, access);
+			if (refusal !== null) return refusal;
+			const edited = await fetchGraph(
+				deps,
+				'editMessage',
+				access.accessToken,
+				{ method: 'PATCH', path, body: makeMessageEdit(read.value, text) },
+				z.unknown()
+			);
+			return edited.ok ? { ok: true, value: null } : toAdapterFailure(edited.failure);
+		},
+		// softDelete takes the account's own id in its path and no body, and answers "204 No Content"
+		// (chatMessage: softDelete, updated 2025-07-23, read 2026-12-25). The message is read first,
+		// for who wrote it: run R18 deleted none of another member's, and the page says nothing of who
+		// may. A second deletion answered 204 too.
+		deleteMessage: async (access, chatId, messageId) => {
+			const path = makeMessagePath(chatId, messageId);
+			const read = await fetchGraph(
+				deps,
+				'deleteMessage',
+				access.accessToken,
+				{ method: 'GET', path },
+				messageToChangeSchema
+			);
+			if (!read.ok) return toAdapterFailure(read.failure);
+			const checked = checkDeletion(read.value, access);
+			if (checked === 'done') return { ok: true, value: null };
+			if (checked !== null) return checked;
+			const deleted = await fetchGraph(
+				deps,
+				'deleteMessage',
+				access.accessToken,
+				{
+					method: 'POST',
+					path: `/users/${encodeURIComponent(access.teamsUserId)}${path}/softDelete`
+				},
+				z.unknown()
+			);
+			return deleted.ok ? { ok: true, value: null } : toAdapterFailure(deleted.failure);
+		},
 		createSubscription: async (access, request) => {
 			const created = await fetchGraph(
 				deps,
@@ -747,6 +833,11 @@ function normalizeMessage(
 		deletedAt: deletedDateTime ?? null,
 		editedAt: lastEditedDateTime ?? null
 	};
+}
+
+// A chat's message, which a read, an edit and a deletion address.
+function makeMessagePath(chatId: string, messageId: string): string {
+	return `/chats/${encodeURIComponent(chatId)}/messages/${encodeURIComponent(messageId)}`;
 }
 
 // A reaction of the link's account to a message of the chat.

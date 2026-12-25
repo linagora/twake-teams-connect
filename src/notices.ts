@@ -188,8 +188,11 @@ const noticeSchema = z.discriminatedUnion('kind', [
 	z.object({ kind: z.literal('messageNotSent') }),
 	// In reply to a Teams message whose writer edited it in a way the portal room cannot show (#11).
 	z.object({ kind: z.literal('editNotShown') }),
-	// A portal room's first message, before its history: what does not cross (#11).
-	z.object({ kind: z.literal('openingNotice') }),
+	// A portal room's first message, before its history: what does not cross (#11). The edits and
+	// deletions made in Twake Chat cross when the tenant of the link that opens the room consented to
+	// the bridge making them in Teams (#404), which the notice then leaves out of what does not. One
+	// the homeserver outbox kept from before has no such consent.
+	z.object({ kind: z.literal('openingNotice'), editsCross: z.boolean().default(false) }),
 	// Once the bridge revoked an invite into a portal room that it did not send (#12).
 	z.object({ kind: z.literal('inviteRevoked') }),
 	// In a group's portal room, whose members invite and remove people (#15): once the bridge revoked
@@ -385,7 +388,7 @@ export function renderNotice(notice: Notice | ContentNotice, language: Language)
 		case 'editNotShown':
 			return messages.editNotShown;
 		case 'openingNotice':
-			return rooms.openingNotice;
+			return notice.editsCross ? rooms.openingNoticeEditsCross : rooms.openingNotice;
 		case 'inviteRevoked':
 			return rooms.inviteRevoked;
 		case 'inviteRevokedGroup':

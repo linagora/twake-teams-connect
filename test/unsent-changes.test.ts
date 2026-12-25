@@ -49,6 +49,9 @@ describe('what an internal user changes or writes in a portal room that does not
 
 		const edited = `Seconde version ${stack().logGuard.makeCanary()}`;
 		await guest.user.matrix.sendMessage(room.roomId, makeEdit(asked, edited));
+		// The deletion comes once the edit has ended: the bridge makes no word of an edit of an event
+		// redacted before its turn, whose message the deletion's notice already says stays as it was.
+		await waitForNotices(stack(), guest, room, 1);
 		await guest.user.matrix.redact(room.roomId, asked);
 		const notices = await waitForNotices(stack(), guest, room, 2);
 		const sent = (await stack().simulator.listMessages(chat.id)).filter(

@@ -12,7 +12,7 @@ import {
 	sql
 } from 'drizzle-orm';
 
-import type { DatabaseHandle, DatabaseTransaction } from '../../infra/db.js';
+import type { Database, DatabaseHandle, DatabaseTransaction } from '../../infra/db.js';
 import { messageMappings, relayedImages, sentReactions, type MessageDirection } from './schema.js';
 
 // A reaction the bridge set in Teams for an internal user, by its event.
@@ -211,7 +211,19 @@ export async function saveMessageEdit(
 	teamsMessageId: string,
 	editedAt: Date
 ): Promise<void> {
-	await database.db
+	await saveMessageEditIn(database.db, teamsChatId, teamsMessageId, editedAt);
+}
+
+// The same in a transaction of the caller's: the send queue records an edit the bridge made in Teams
+// with its entry's state, so that the notification Teams sends of it, which the inbox worker handles
+// once the chat's lock is free, finds it handled (#404).
+export async function saveMessageEditIn(
+	db: Database | DatabaseTransaction,
+	teamsChatId: string,
+	teamsMessageId: string,
+	editedAt: Date
+): Promise<void> {
+	await db
 		.update(messageMappings)
 		.set({ handledEditAt: editedAt })
 		.where(

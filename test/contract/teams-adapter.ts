@@ -83,6 +83,15 @@ export interface ContractTarget {
 	// An account of a tenant whose tenant admin did not consent to PHOTO_SCOPES, or null when the
 	// target has none: the Graph run's tenant consented on 2026-12-14.
 	readonly withoutPhotoConsent: ContractAccount | null;
+	// An account of a tenant whose tenant admin did not consent to EDIT_SCOPES, or null when the
+	// target has none.
+	readonly withoutEditConsent: ContractAccount | null;
+	// Where the access that edits and deletes the guest account's messages comes from: 'refresh' for
+	// a target where a link refreshes it, as the bridge does, once its tenant consented to
+	// Chat.ReadWrite; an access token of the guest account that carries that permission, which a run
+	// against Graph is given by a person right before it, as it expires within the hour; or null for a
+	// target with neither, whose cases that edit and delete skip.
+	readonly editAccess: 'refresh' | { readonly accessToken: string } | null;
 	// A Teams user of the guest account's tenant with a profile photo, and the photo's type, or null
 	// when the target has none.
 	readonly photographed: ContractPhotographed | null;
@@ -230,6 +239,18 @@ export function describeTeamsAdapterContract(
 			const kept = await fetchKeptLink(current(), links, account);
 			const refreshed = expectSuccess(
 				await current().adapter.refreshPhotoAccess(kept.link, kept.refreshToken)
+			);
+			links.set(account, { link: kept.link, refreshToken: refreshed.refreshToken });
+			return refreshed.access;
+		};
+		// The access that edits and deletes the account's messages, or null for a target that gives none.
+		const fetchEditAccess = async (account: ContractAccount): Promise<LinkAccess | null> => {
+			const { editAccess } = current();
+			if (editAccess === null) return null;
+			const kept = await fetchKeptLink(current(), links, account);
+			if (editAccess !== 'refresh') return { ...kept.link, accessToken: editAccess.accessToken };
+			const refreshed = expectSuccess(
+				await current().adapter.refreshEditAccess(kept.link, kept.refreshToken)
 			);
 			links.set(account, { link: kept.link, refreshToken: refreshed.refreshToken });
 			return refreshed.access;
@@ -661,6 +682,7 @@ export function describeTeamsAdapterContract(
 			expect(others).toEqual([]);
 			expect(image).toEqual({
 				id: expect.any(String),
+				key: expect.any(String),
 				width: CONTRACT_IMAGE.width,
 				height: CONTRACT_IMAGE.height
 			});
@@ -961,6 +983,258 @@ export function describeTeamsAdapterContract(
 			expect
 				.soft(await adapter.createSubscription(refused, request))
 				.toEqual({ ok: false, failure: 'SIGN_IN_REQUIRED' });
+			expect
+				.soft(await adapter.editMessage(refused, chat.chatId, chat.messageId, 'never sent'))
+				.toEqual({ ok: false, failure: 'SIGN_IN_REQUIRED' });
+			expect
+				.soft(await adapter.deleteMessage(refused, chat.chatId, chat.messageId))
+				.toEqual({ ok: false, failure: 'SIGN_IN_REQUIRED' });
+		});
+
+		it("refreshes the edit access of a link whose tenant consented to Chat.ReadWrite, with a refresh token that replaces the one it used and still refreshes the link's access", async (context) => {
+			if (current().editAccess !== 'refresh') {
+				return context.skip('The target gives no edit access by a refresh');
+			}
+			const { adapter, guest } = current();
+			const kept = await fetchKeptLink(current(), links, guest);
+
+			const refreshed = expectSuccess(
+				await adapter.refreshEditAccess(kept.link, kept.refreshToken)
+			);
+			links.set(guest, { link: kept.link, refreshToken: refreshed.refreshToken });
+
+			expect(refreshed.access).toEqual({ ...kept.link, accessToken: expect.any(String) });
+			expect(refreshed.refreshToken).not.toBe(kept.refreshToken);
+			expect((await fetchLinkedAccess(guest)).link).toEqual(kept.link);
+		});
+
+		it("edits the text of a message the link's account wrote in a 1:1 chat, once, which Teams then serves as HTML and edited", async (context) => {
+			const { adapter, guest } = current();
+			const edit = await fetchEditAccess(guest);
+			if (edit === null) return context.skip('The target gives no access that edits');
+			const { link, access } = await fetchLinkedAccess(guest);
+			const chat = await current().makeOneOnOneChat(link, guest.type);
+			const word = randomBytes(4).toString('hex');
+			const sent = expectSuccess(await adapter.sendMessage(access, chat.chatId, `Avant ${word}`));
+
+			const edited = await adapter.editMessage(
+				edit,
+				chat.chatId,
+				sent.id,
+				`Après ${word} & <b>pas du HTML</b>`
+			);
+
+			expect(edited).toEqual({ ok: true, value: null });
+			const message = expectSuccess(await adapter.readMessage(access, chat.chatId, sent.id));
+			const document = parseDocument(message.body.content);
+			expect(message).toMatchObject({
+				id: sent.id,
+				sender: link,
+				body: { contentType: 'html' },
+				deletedAt: null
+			});
+			expect(message.editedAt).toBeInstanceOf(Date);
+			expect(DomUtils.textContent(document)).toContain(`Après ${word} & <b>pas du HTML</b>`);
+			expect(DomUtils.getElementsByTagName('b', document)).toEqual([]);
+			await expect
+				.poll(
+					async () => (await fetchRecentMessages(access, chat.chatId)).map(({ id }) => id),
+					LIST_POLL
+				)
+				.toContain(sent.id);
+			const copies = (await fetchRecentMessages(access, chat.chatId)).filter(({ body }) =>
+				body.content.includes(word)
+			);
+			expect(copies.map(({ id }) => id)).toEqual([sent.id]);
+		});
+
+		it("keeps the quote of a reply the link's account wrote when it edits its text", async (context) => {
+			const { adapter, guest } = current();
+			const edit = await fetchEditAccess(guest);
+			if (edit === null) return context.skip('The target gives no access that edits');
+			const { link, access } = await fetchLinkedAccess(guest);
+			const chat = await current().makeOneOnOneChat(link, guest.type);
+			const word = randomBytes(4).toString('hex');
+			const sent = expectSuccess(
+				await adapter.sendReply(access, chat.chatId, chat.messageId, `Réponse ${word}`)
+			);
+
+			expectSuccess(
+				await adapter.editMessage(edit, chat.chatId, sent.id, `Réponse modifiée ${word}`)
+			);
+
+			const reply = expectSuccess(await adapter.readMessage(access, chat.chatId, sent.id));
+			expect(reply.quotedMessageIds).toEqual([chat.messageId]);
+			expect(DomUtils.textContent(parseDocument(reply.body.content))).toContain(
+				`Réponse modifiée ${word}`
+			);
+		});
+
+		it("keeps the image of a message the link's account wrote when it edits its caption, which Graph gives another id and the same bytes, and the same key", async (context) => {
+			const { adapter, guest } = current();
+			const edit = await fetchEditAccess(guest);
+			if (edit === null) return context.skip('The target gives no access that edits');
+			const { link, access } = await fetchLinkedAccess(guest);
+			const chat = await current().makeOneOnOneChat(link, guest.type);
+			const word = randomBytes(4).toString('hex');
+			const sent = expectSuccess(
+				await adapter.sendImage(access, chat.chatId, CONTRACT_IMAGE, `Avant ${word}`)
+			);
+			const before = expectSuccess(await adapter.readMessage(access, chat.chatId, sent.id));
+
+			expect(await adapter.editMessage(edit, chat.chatId, sent.id, `Après ${word}`)).toEqual({
+				ok: true,
+				value: null
+			});
+
+			const after = expectSuccess(await adapter.readMessage(access, chat.chatId, sent.id));
+			const [image, ...others] = after.images;
+			if (image === undefined) throw new Error('The edit took the image away');
+			// The run of 2026-12-25 that followed R18 saw each image take another id, one more `x_` in
+			// the id's decoded text, which the image's key leaves out.
+			expect(image.id).not.toBe(before.images[0]?.id);
+			expect(image.key).toBe(before.images[0]?.key);
+			expect(others).toEqual([]);
+			expect(DomUtils.textContent(parseDocument(after.body.content))).toContain(`Après ${word}`);
+			// A second edit gives it another id again, and the same key.
+			expectSuccess(await adapter.editMessage(edit, chat.chatId, sent.id, `Encore ${word}`));
+			const [again] = expectSuccess(await adapter.readMessage(access, chat.chatId, sent.id)).images;
+			if (again === undefined) throw new Error('The second edit took the image away');
+			expect(again.id).not.toBe(image.id);
+			expect(again.key).toBe(before.images[0]?.key);
+			// The image is read with its current id, whose bytes are the ones it was sent with.
+			const content = expectSuccess(
+				await adapter.readImage(access, chat.chatId, sent.id, again.id)
+			);
+			expect(Buffer.from(content.bytes).equals(Buffer.from(CONTRACT_IMAGE.bytes))).toBe(true);
+		});
+
+		it('refuses to edit and to delete a message another member wrote, and changes nothing of it', async (context) => {
+			const { adapter, guest } = current();
+			const edit = await fetchEditAccess(guest);
+			if (edit === null) return context.skip('The target gives no access that edits');
+			const { link, access } = await fetchLinkedAccess(guest);
+			const chat = await current().makeOneOnOneChat(link, guest.type);
+			const refused = { ok: false, failure: 'REFUSED', isForbidden: true };
+
+			expect(await adapter.editMessage(edit, chat.chatId, chat.messageId, 'Pas le mien')).toEqual(
+				refused
+			);
+			expect(await adapter.deleteMessage(edit, chat.chatId, chat.messageId)).toEqual(refused);
+
+			const message = expectSuccess(await adapter.readMessage(access, chat.chatId, chat.messageId));
+			expect(message).toMatchObject({ editedAt: null, deletedAt: null });
+			expect(message.body.content).toContain(chat.messageText);
+		});
+
+		it("deletes a message the link's account wrote, which Teams then serves as deleted, leaves it so at a second deletion, and finds nothing to edit in it", async (context) => {
+			const { adapter, guest } = current();
+			const edit = await fetchEditAccess(guest);
+			if (edit === null) return context.skip('The target gives no access that edits');
+			const { link, access } = await fetchLinkedAccess(guest);
+			const chat = await current().makeOneOnOneChat(link, guest.type);
+			const sent = expectSuccess(
+				await adapter.sendMessage(
+					access,
+					chat.chatId,
+					`À supprimer ${randomBytes(4).toString('hex')}`
+				)
+			);
+
+			expect(await adapter.deleteMessage(edit, chat.chatId, sent.id)).toEqual({
+				ok: true,
+				value: null
+			});
+			const deleted = expectSuccess(await adapter.readMessage(access, chat.chatId, sent.id));
+			expect(await adapter.deleteMessage(edit, chat.chatId, sent.id)).toEqual({
+				ok: true,
+				value: null
+			});
+			expect(await adapter.editMessage(edit, chat.chatId, sent.id, 'Trop tard')).toEqual({
+				ok: false,
+				failure: 'NOT_FOUND'
+			});
+
+			expect(deleted.deletedAt).toBeInstanceOf(Date);
+			expect(
+				expectSuccess(await adapter.readMessage(access, chat.chatId, sent.id)).deletedAt
+			).toBeInstanceOf(Date);
+		});
+
+		it('answers RATE_LIMITED, TRANSIENT and REFUSED to an edit Microsoft throttles, that never reaches it, or forbids, and TRANSIENT to one whose answer is lost, which took effect and may be made again', async (context) => {
+			const { adapter, guest, scriptFaults } = current();
+			if (scriptFaults === null) return context.skip('The target cannot script faults');
+			const edit = await fetchEditAccess(guest);
+			if (edit === null) return context.skip('The target gives no access that edits');
+			const { link, access } = await fetchLinkedAccess(guest);
+			const chat = await current().makeOneOnOneChat(link, guest.type);
+			const word = randomBytes(4).toString('hex');
+			const sent = expectSuccess(await adapter.sendMessage(access, chat.chatId, `Avant ${word}`));
+			const readText = async (): Promise<string> =>
+				DomUtils.textContent(
+					parseDocument(
+						expectSuccess(await adapter.readMessage(access, chat.chatId, sent.id)).body.content
+					)
+				);
+			scriptFaults('editMessage', [
+				{ kind: 'rate_limited', retryAfterSeconds: 7 },
+				{ kind: 'unsent' },
+				{ kind: 'forbidden' },
+				{ kind: 'unanswered' }
+			]);
+
+			expect(await adapter.editMessage(edit, chat.chatId, sent.id, `Après ${word}`)).toEqual({
+				ok: false,
+				failure: 'RATE_LIMITED',
+				retryAfterMs: 7_000
+			});
+			expect(await adapter.editMessage(edit, chat.chatId, sent.id, `Après ${word}`)).toEqual({
+				ok: false,
+				failure: 'TRANSIENT'
+			});
+			expect(await adapter.editMessage(edit, chat.chatId, sent.id, `Après ${word}`)).toEqual({
+				ok: false,
+				failure: 'REFUSED',
+				isForbidden: true
+			});
+			expect(await readText()).toContain(`Avant ${word}`);
+			expect(await adapter.editMessage(edit, chat.chatId, sent.id, `Après ${word}`)).toEqual({
+				ok: false,
+				failure: 'TRANSIENT'
+			});
+			expect(await readText()).toContain(`Après ${word}`);
+			expect(await adapter.editMessage(edit, chat.chatId, sent.id, `Après ${word}`)).toMatchObject({
+				ok: true
+			});
+		});
+
+		it('answers TRANSIENT to a deletion whose answer is lost, which took effect, and counts a second one done', async (context) => {
+			const { adapter, guest, scriptFaults } = current();
+			if (scriptFaults === null) return context.skip('The target cannot script faults');
+			const edit = await fetchEditAccess(guest);
+			if (edit === null) return context.skip('The target gives no access that edits');
+			const { link, access } = await fetchLinkedAccess(guest);
+			const chat = await current().makeOneOnOneChat(link, guest.type);
+			const sent = expectSuccess(
+				await adapter.sendMessage(
+					access,
+					chat.chatId,
+					`À supprimer ${randomBytes(4).toString('hex')}`
+				)
+			);
+			scriptFaults('deleteMessage', [{ kind: 'unanswered' }]);
+
+			expect(await adapter.deleteMessage(edit, chat.chatId, sent.id)).toEqual({
+				ok: false,
+				failure: 'TRANSIENT'
+			});
+			expect(
+				expectSuccess(await adapter.readMessage(access, chat.chatId, sent.id)).deletedAt
+			).toBeInstanceOf(Date);
+			expect(await adapter.deleteMessage(edit, chat.chatId, sent.id)).toEqual({
+				ok: true,
+				value: null
+			});
 		});
 
 		it("sends a reply in a 1:1 chat from the link's account, once, quoting the message it answers, its text as written", async () => {
@@ -1817,6 +2091,14 @@ export function describeTeamsAdapterContract(
 				ok: false,
 				failure: 'UNSUPPORTED'
 			});
+			expect(await adapter.editMessage(access, 'any', 'any', 'Bonjour')).toEqual({
+				ok: false,
+				failure: 'UNSUPPORTED'
+			});
+			expect(await adapter.deleteMessage(access, 'any', 'any')).toEqual({
+				ok: false,
+				failure: 'UNSUPPORTED'
+			});
 		});
 
 		it('answers UNSUPPORTED to each receiveEvents operation of a link without it, and leaves it out of the capabilities', async (context) => {
@@ -1867,6 +2149,21 @@ export function describeTeamsAdapterContract(
 			const kept = await fetchKeptLink(current(), links, account);
 
 			expect(await adapter.refreshPhotoAccess(kept.link, kept.refreshToken)).toEqual({
+				ok: false,
+				failure: 'UNSUPPORTED'
+			});
+			expect((await fetchLinkedAccess(account)).link).toEqual(kept.link);
+		});
+
+		it("answers UNSUPPORTED to the edit access of a link whose tenant did not consent to Chat.ReadWrite, and leaves the link's refresh token to serve", async (context) => {
+			const account = current().withoutEditConsent;
+			if (account === null) {
+				return context.skip('The target has no account of a tenant without the consent');
+			}
+			const { adapter } = current();
+			const kept = await fetchKeptLink(current(), links, account);
+
+			expect(await adapter.refreshEditAccess(kept.link, kept.refreshToken)).toEqual({
 				ok: false,
 				failure: 'UNSUPPORTED'
 			});

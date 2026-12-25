@@ -19,7 +19,12 @@ import {
 	type TeamsUser
 } from '../../product/port.js';
 import { endFileUrlOfEvent } from '../file-urls/urls.js';
-import { fetchCachedAccess, type AccessCache, type LinkAccessDeps } from '../link/access.js';
+import {
+	fetchCachedAccess,
+	isEditAccessGiven,
+	type AccessCache,
+	type LinkAccessDeps
+} from '../link/access.js';
 import { fetchMembersAndSavePeopleSeen } from '../people-seen/people.js';
 import { makeTeamsCorrelationId } from './correlation.js';
 import { showGhostPhotos, showPortalRoomPhoto, type PhotoSource } from './ghost-photos.js';
@@ -396,7 +401,11 @@ export async function bridgeNotifiedMessage(
 				accesses,
 				ids
 			};
-			const opening = { historyState: 'imported', sentAt: null } as const;
+			const opening = {
+				historyState: 'imported',
+				sentAt: null,
+				editsCross: () => isEditAccessGiven(deps, notified.linkId, accesses, ids)
+			} as const;
 			const room = await ensureRoomToPostIn(deps, message.chatId, decision, opening, photoSource);
 			if (!room.ok) return handleUnopenedRoom(room, ids);
 		}
@@ -461,10 +470,12 @@ function hasNothingToShow(
 	return text === '' && images.length === 0 && files.length === 0 && unshownAttachments === 0;
 }
 
-// The images of the message the bridge has not handled yet, by their keys, with their places.
+// The images of the message the bridge has not handled yet, by their keys, with their places. An
+// image's key is the same through the edits of its message, whoever makes them, though each gives
+// the image another id: an edited message does not show its images again (port.ts, MessageImage).
 function findPendingImages(message: TeamsMessage, handled: ReadonlySet<string>): PendingImage[] {
 	return message.images.flatMap((image, index) => {
-		const key = makeImageKey(image.id);
+		const key = makeImageKey(image.key);
 		return handled.has(key) ? [] : [{ index, image, key }];
 	});
 }
@@ -632,7 +643,11 @@ export async function openRecentChat(
 		deps,
 		chatId,
 		{ sender, chat, ...bridged },
-		{ historyState: 'imported', sentAt: null },
+		{
+			historyState: 'imported',
+			sentAt: null,
+			editsCross: () => isEditAccessGiven(deps, linkId, accesses, ids)
+		},
 		{ linkId, tenantId: access.tenantId, accesses, ids }
 	);
 	if (!room.ok) return handleUnopenedRoom(room, ids);
@@ -921,7 +936,11 @@ async function relay(
 	decision: RelayedDecision
 ): Promise<Handling> {
 	const { message, ids } = relayed;
-	const opening = { historyState: relayed.historyState, sentAt: relayed.sentAt };
+	const opening = {
+		historyState: relayed.historyState,
+		sentAt: relayed.sentAt,
+		editsCross: () => isEditAccessGiven(deps, relayed.linkId, relayed.accesses, ids)
+	};
 	const photoSource = { ...relayed, tenantId: relayed.access.tenantId };
 	const room = await ensureRoomToPostIn(deps, message.chatId, decision, opening, photoSource);
 	if (!room.ok) return handleUnopenedRoom(room, ids);

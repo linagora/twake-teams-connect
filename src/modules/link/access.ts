@@ -1,7 +1,7 @@
 import { eq } from 'drizzle-orm';
 
 import { withAdvisoryLock, type DatabaseHandle } from '../../infra/db.js';
-import type { LogIds } from '../../infra/errors.js';
+import { reportError, type LogIds } from '../../infra/errors.js';
 import type { Metrics } from '../../infra/metrics.js';
 import type { AdapterFailure, LinkAccess } from '../../product/port.js';
 import { breakLink, type LinkBreakDeps } from './breaks.js';
@@ -53,6 +53,26 @@ export async function fetchCachedAccess(
 	if (fresh.kind !== 'failed' || fresh.failure !== 'SIGN_IN_REQUIRED') accesses.set(key, fresh);
 	else accesses.delete(key);
 	return fresh;
+}
+
+// Whether the link's tenant consented to the bridge editing and deleting its account's messages, as
+// a refresh for that access tells, which the pass keeps with the link's other accesses. Any failure
+// of the refresh says no, one that may pass later included, and so does an error of the bridge's
+// own, which is logged: what the answer feeds, a notice, must not promise what may fail, and holds
+// nothing back (#404).
+export async function isEditAccessGiven(
+	deps: LinkAccessDeps,
+	linkId: string,
+	accesses: AccessCache,
+	ids: LogIds
+): Promise<boolean> {
+	try {
+		const fresh = await fetchCachedAccess(deps, linkId, accesses, ids, 'edits');
+		return fresh.kind === 'fresh';
+	} catch (error: unknown) {
+		reportError(deps.logger, error, ids, 'edit access not read');
+		return false;
+	}
 }
 
 // A link unlinked since is not broken: its row is gone, and the refresh tells so.

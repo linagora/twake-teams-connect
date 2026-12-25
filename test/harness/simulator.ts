@@ -149,6 +149,17 @@ const chatMessages = z.object({ messages: z.array(chatMessage) });
 // A chat's message as the simulator holds it: system events have no writer.
 export type ChatMessage = z.infer<typeof chatMessage>;
 
+// When a message was deleted, and when it was last edited, which the other reads of a message leave
+// out, so that the tests that compare a whole message are left as they were.
+const messageTimes = z.object({
+	id: z.string(),
+	deletedDateTime: z.iso.datetime().nullable(),
+	lastEditedDateTime: z.iso.datetime().nullable()
+});
+const messageTimeList = z.object({ messages: z.array(messageTimes) });
+
+export type MessageTimes = Omit<z.infer<typeof messageTimes>, 'id'>;
+
 const listedChat = z.object({
 	id: z.string(),
 	chatType: z.enum(['oneOnOne', 'group']),
@@ -468,6 +479,14 @@ export class SimulatorControl {
 		});
 	}
 
+	// The tenant admin consents to the bridge editing and deleting its accounts' messages, or takes
+	// the consent back.
+	async setEditConsent(tenantId: string, granted: boolean): Promise<void> {
+		await this.#send('PUT', `/_control/tenants/${encodeURIComponent(tenantId)}/edit-consent`, {
+			granted
+		});
+	}
+
 	// The user is given a profile photo, in place of the one they had.
 	async setPhoto(userId: string, bytes: Uint8Array, contentType: string): Promise<void> {
 		await this.#send('PUT', `/_control/users/${encodeURIComponent(userId)}/photo`, {
@@ -558,6 +577,15 @@ export class SimulatorControl {
 		return postedMessage.parse(await response.json());
 	}
 
+	// Another application edits the message through Graph, as the bridge does: the new text around
+	// the quote, the attachments and the images' tags of the message as it read them, which gives each
+	// image another id. The simulator notifies it, updated.
+	async patchMessage(chatId: string, messageId: string, text: string): Promise<PostedMessage> {
+		const path = `/_control/chats/${encodeURIComponent(chatId)}/messages/${encodeURIComponent(messageId)}/patches`;
+		const response = await this.#send('POST', path, { text });
+		return postedMessage.parse(await response.json());
+	}
+
 	// A member reacts to a message of the chat, as the Teams client does: the simulator notifies it,
 	// updated, as the research note infers Graph does.
 	async addReaction(
@@ -641,6 +669,16 @@ export class SimulatorControl {
 		);
 		if (!response.ok) throw new Error(`Listing the chat's messages failed with ${response.status}`);
 		return chatMessages.parse(await response.json()).messages;
+	}
+
+	// When each of the chat's messages was deleted and last edited, or null, by the message's id.
+	async listMessageTimes(chatId: string): Promise<Map<string, MessageTimes>> {
+		const response = await fetch(
+			`${this.#url}/_control/chats/${encodeURIComponent(chatId)}/messages`
+		);
+		if (!response.ok) throw new Error(`Listing the chat's messages failed with ${response.status}`);
+		const { messages } = messageTimeList.parse(await response.json());
+		return new Map(messages.map(({ id, ...times }) => [id, times]));
 	}
 
 	// The chats the user is a member of, such as one the bridge created.

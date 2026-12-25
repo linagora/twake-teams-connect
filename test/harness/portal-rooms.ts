@@ -118,7 +118,7 @@ export async function waitForTeamsCopy(
 export async function waitForNotices(
 	stack: Stack,
 	guest: LinkedGuest,
-	room: JoinedRoom,
+	room: Pick<JoinedRoom, 'roomId'>,
 	expected = 1
 ): Promise<TimelineNotice[]> {
 	return waitForValue(

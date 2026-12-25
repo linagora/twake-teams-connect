@@ -143,7 +143,11 @@ describe('the bridge bot writing to a person who reads German (#352)', () => {
 			room.roomId,
 			makeEdit(asked, `Zweite Fassung ${stack().logGuard.makeCanary()}`)
 		);
+		// Each change comes once the one before has been answered: the notices of the edit and of the
+		// deletion come from the send queue's pass, and the location's at once.
+		await waitForNotices(stack(), guest, room, 1);
 		await guest.user.matrix.redact(room.roomId, asked);
+		await waitForNotices(stack(), guest, room, 2);
 		const location = await guest.user.matrix.sendMessage(room.roomId, {
 			msgtype: 'm.location',
 			body: 'Hier',

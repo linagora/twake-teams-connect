@@ -8,16 +8,21 @@ export const SEND_STATES = ['pending', 'sending', 'sent', 'failed', 'unknown'] a
 
 export type SendState = (typeof SEND_STATES)[number];
 
-// What an entry carries to Teams: a message, a reaction, or the taking back of one.
-export const SEND_KINDS = ['message', 'reaction', 'reaction_removal'] as const;
+// What an entry carries to Teams: a message, a reaction, the taking back of one, the edit of a
+// message, or its deletion (#404). `kind` is a plain text column: a kind of this list needs no
+// migration.
+export const SEND_KINDS = ['message', 'reaction', 'reaction_removal', 'edit', 'deletion'] as const;
 
 export type SendKind = (typeof SEND_KINDS)[number];
 
 // Each Matrix message of a portal room the bridge sends to Teams, and each reaction set or taken
-// back there, queued once, keyed by its event id, in the transaction that applies its homeserver
-// transaction. No message body: the text is read again from the homeserver when it is sent. A
-// message's entry turns sending before the call to Teams, and is never sent again from there,
-// unless Teams throttled the send or it stayed in the bridge: Teams makes a new message of each send.
+// back there, each edit and each deletion of a message the bridge carried, queued once, keyed by its
+// event id, in the transaction that applies its homeserver transaction. No message body: the text is
+// read again from the homeserver when it is sent. A message's entry turns sending before the call to
+// Teams, and is never sent again from there, unless Teams throttled the send or it stayed in the
+// bridge: Teams makes a new message of each send. An edit or a deletion, like a reaction, is safe to
+// send again: an edit leaves the message with the same text, and a deletion of a message deleted
+// counts as done.
 export const sendQueue = pgTable(
 	'send_queue',
 	{
@@ -29,7 +34,9 @@ export const sendQueue = pgTable(
 			.notNull()
 			.references(() => portalRooms.teamsChatId, { onDelete: 'cascade' }),
 		kind: text('kind', { enum: SEND_KINDS }).notNull().default('message'),
-		// For a reaction, or its taking back, the event it annotates, which its notices answer.
+		// The event the entry concerns, which its notices answer: for a reaction, or its taking back,
+		// the event it annotates; for an edit, the event it replaces; for a deletion, the event it
+		// redacts.
 		annotatedEventId: text('annotated_event_id'),
 		sender: text('sender').notNull(),
 		state: text('state', { enum: SEND_STATES }).notNull().default('pending'),

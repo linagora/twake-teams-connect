@@ -29,6 +29,7 @@ export function makeLinkBreakingAdapter(adapter: TeamsAdapter, deps: LinkBreakDe
 		refreshAccess: (link, refreshToken) => adapter.refreshAccess(link, refreshToken),
 		refreshFileAccess: (link, refreshToken) => adapter.refreshFileAccess(link, refreshToken),
 		refreshPhotoAccess: (link, refreshToken) => adapter.refreshPhotoAccess(link, refreshToken),
+		refreshEditAccess: (link, refreshToken) => adapter.refreshEditAccess(link, refreshToken),
 		listCapabilities: (link) => adapter.listCapabilities(link),
 		resolveIdentity: (link, email) => adapter.resolveIdentity(link, email),
 		createChat: (access, ...rest) =>
@@ -55,6 +56,10 @@ export function makeLinkBreakingAdapter(adapter: TeamsAdapter, deps: LinkBreakDe
 			breakLinkIfSignInRequired(access, 'setReaction', adapter.setReaction(access, ...rest)),
 		unsetReaction: (access, ...rest) =>
 			breakLinkIfSignInRequired(access, 'unsetReaction', adapter.unsetReaction(access, ...rest)),
+		editMessage: (access, ...rest) =>
+			breakLinkIfSignInRequired(access, 'editMessage', adapter.editMessage(access, ...rest)),
+		deleteMessage: (access, ...rest) =>
+			breakLinkIfSignInRequired(access, 'deleteMessage', adapter.deleteMessage(access, ...rest)),
 		createSubscription: (access, ...rest) =>
 			breakLinkIfSignInRequired(
 				access,

@@ -17,8 +17,8 @@ describeTeamsAdapterContract('the simulator', async () => {
 	};
 	const home = { id: randomUUID(), name: 'Contoso' };
 	const partner = { id: randomUUID(), name: 'Fabrikam' };
-	// A tenant whose tenant admin consented neither to the bridge reading files nor to it reading
-	// photos.
+	// A tenant whose tenant admin consented neither to the bridge reading files, nor to it reading
+	// photos, nor to it editing and deleting messages.
 	const withoutConsents = { id: randomUUID(), name: 'Northwind' };
 	const microsoft = new SimulatedMicrosoft(
 		{
@@ -33,6 +33,8 @@ describeTeamsAdapterContract('the simulator', async () => {
 	microsoft.setFileConsent(partner.id, true);
 	microsoft.setPhotoConsent(home.id, true);
 	microsoft.setPhotoConsent(partner.id, true);
+	microsoft.setEditConsent(home.id, true);
+	microsoft.setEditConsent(partner.id, true);
 	const graph = new SimulatedGraph(microsoft);
 	const chats = new SimulatedChats(microsoft, graph);
 	const email = 'alice@contoso.test';
@@ -163,6 +165,8 @@ describeTeamsAdapterContract('the simulator', async () => {
 		withoutMemberChanges: { tenantId: partner.id, email: withoutMemberChanges, type: 'Guest' },
 		withoutFileConsent: { tenantId: withoutConsents.id, email, type: 'Guest' },
 		withoutPhotoConsent: { tenantId: withoutConsents.id, email, type: 'Guest' },
+		withoutEditConsent: { tenantId: withoutConsents.id, email, type: 'Guest' },
+		editAccess: 'refresh',
 		photographed: {
 			user: { tenantId: partner.id, teamsUserId: photographed.id },
 			contentType: CONTRACT_IMAGE.contentType
