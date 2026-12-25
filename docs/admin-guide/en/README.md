@@ -89,6 +89,8 @@ The bridge restarts to apply the change, which takes a few seconds, and messages
 
 A person who left your organization shows the chip No longer in the directory, and one whose account is disabled shows Account disabled. Each entry also shows the state of its link: Link made, Link not made, Link broken since a date, or Link state unknown.
 
+**A person added later to a tenant that the platform set up.** The platform set up the accounts of the people whom the allowlist named for the tenant when its session ran. A person you add later, or whose address you change, has no account assigned there yet: the tenant then has changes waiting, which Twake Pro's answer lists by person, and until its administrator applies them Microsoft refuses the person's sign-in in that tenant, since the app requires assignment. Ask for an update URL for the tenant and send it to its administrator with the same page as before, [the home tenant](home-tenant.md) or [a partner tenant](partner-tenant.md), which tell what its session does. The URL works as a connection URL does: once, until the date it shows, and you can revoke it. Where Twake Pro does not offer it yet, ask LINAGORA, who asks for it on the platform. A tenant that was set up by hand has no changes waiting and no update URL: its administrator creates and assigns the accounts as before. A session that applies changes removes nothing: the account of a person's earlier address, and of a person you took off the allowlist, stays as it is.
+
 ### 6. Tell the people
 
 Each internal user gets, in Twake Chat, a direct chat from the bridge bot, and, for each guest account, an invitation email from the partner's tenant. They need not accept that email first: opening the bridge bot's sign-in URL redeems the invitation. [What an internal user sees](#what-an-internal-user-sees) tells what happens to them. Tell them before it does. You can adapt this message:
@@ -111,6 +113,7 @@ The surest first test: ask a Microsoft Teams user of a tenant where an internal 
 | --- | --- | --- |
 | Step 2 | The connection URL for the home tenant, and [the home tenant](home-tenant.md) | The administrator of your home tenant, and for case 2 the list of the Teams colleagues |
 | Step 4 | The connection URL for the partner tenant, [a partner tenant](partner-tenant.md), the list of your people with their addresses, and the script if they use it | The administrator of that partner tenant |
+| When a person is added to a tenant that the platform set up | An update URL for that tenant, and the page of that tenant | The administrator of that tenant |
 | Step 6 | The message above | The internal users |
 | Step 7 | A word that Twake Chat is among their Microsoft Teams apps | The Teams colleagues |
 
@@ -141,7 +144,7 @@ Microsoft tenants lists the home tenant and the partner tenants, each with its n
 
 - Correct changes a tenant's name or email domains by hand, where Microsoft's are wrong. The tenant admin does not consent again. Correct and Disconnect wait for the bridge to start, which takes a few minutes, and are offered once it has.
 - Disconnect takes a tenant off the bridge. For a partner tenant, the links made in it end, the bridge bot tells the people concerned, and an allowlist entry that names this tenant alone is removed. For the home tenant, every link of the organization ends, whatever the tenant it is made in, the bridge stops, and it waits until a home tenant is connected again. The partner tenants stay connected. To connect a tenant again, get a new connection URL. The consent stays given in the tenant until its administrator takes it back, which the tenant pages tell how to do.
-- Connection URLs not used yet lists each URL that nobody used, with its role, the day you asked and its last day, and the reason of the last attempt if one failed. Revoke makes one stop working, for a URL sent to the wrong person.
+- Connection URLs not used yet lists each URL that nobody used, with its role, the day you asked and its last day, and the reason of the last attempt if one failed. Update URLs are listed too, and name the tenant they are for. Revoke makes one stop working, for a URL sent to the wrong person.
 
 ### Allowlist
 
@@ -149,7 +152,7 @@ Microsoft tenants lists the home tenant and the partner tenants, each with its n
 
 ### Trace
 
-Trace lists the changes made to your bridge, newest first: who made them, when and whether they worked. You can filter by Author, Action, From and To, and the trace keeps twelve months. It records the creation and the deletion of the bridge, the changes of tenants, of the allowlist and of the bridge's language, and the asks, the revocations and the uses of connection URLs. The people of LINAGORA appear as LINAGORA, and a failure is told without its technical reason.
+Trace lists the changes made to your bridge, newest first: who made them, when and whether they worked. You can filter by Author, Action, From and To, and the trace keeps twelve months. It records the creation and the deletion of the bridge, the changes of tenants, of the allowlist and of the bridge's language, and the asks, the revocations and the uses of connection URLs and of update URLs. The people of LINAGORA appear as LINAGORA, and a failure is told without its technical reason.
 
 ### Statements
 
@@ -203,6 +206,8 @@ To stop using the integration, ask LINAGORA to remove the bridge with Contact us
 
 LINAGORA registers, in its own Microsoft tenant, a second app next to the one the bridge acts through: the onboarding app. It exists so that the platform can set a tenant up for a tenant admin, in that admin's own session. Where a connection URL's page offers it, the tenant admin signs in to the onboarding app and accepts its consent page for their own account alone. The platform then adds the bridge's app to the tenant, grants it its six permissions for every account of the tenant, which Microsoft's page does not show, deletes the onboarding app from the tenant and keeps no token. Requiring assignment, assigning the accounts and, in a partner tenant, inviting the guest accounts stay the tenant admin's, by hand or with a script, as the tenant pages say. The onboarding app is apart from the bridge's app on purpose: a consent to an app covers every permission registered on it, so the consent to the bridge's app never grants anything of the setup.
 
+An update URL's session signs in to the onboarding app again, for the changes waiting in a tenant that is set up: the consent page shows again, since each session deletes the app when it ends, and the session asks for the permissions that its changes need, as the list below says. It refuses an account of another tenant than the URL's before it writes anything.
+
 A connection URL's page says whether the platform also sets the tenant up, which it does where LINAGORA's settings name the onboarding app. Microsoft's consent page then names the onboarding app and its permissions, and a tenant admin who declines it connects the tenant as before, with Microsoft's own consent to the bridge's app and the setup done by hand. If a step of the session fails, the tenant stays connected, the platform's admin API and its answer for Twake Pro tell that its setup is incomplete, and the page that the tenant admin reads says what they do. If that page never comes, because the platform stopped during the session, the onboarding app's enterprise application may still be in your tenant: delete it from Enterprise applications in the Microsoft Entra admin center, and do the setup by hand.
 
 What the onboarding app may do is what its registration lists, and no more:
@@ -211,7 +216,7 @@ What the onboarding app may do is what its registration lists, and no more:
 - It holds no offline access, so Microsoft gives the platform no refresh token for it. By design, the platform keeps its token in memory for the setup alone and drops it when the setup ends.
 - It holds no permission to read a chat, a message or a file.
 - It holds `DelegatedPermissionGrant.ReadWrite.All`, so that a session can grant delegated consent for the whole tenant: the bridge's six permissions, and the optional consents that a tenant admin ticks. Microsoft says it allows the app to "manage permission grants for delegated permissions exposed by any API (including Microsoft Graph), on behalf of the signed in user", and its consent page names it "Manage all delegated permission grants". Its `AppRoleAssignment.ReadWrite.All` is another power. Microsoft says it manages "permission grants for application permissions to any API" and "application assignments for any app", and warns that such a permission allows an application to grant additional privileges to itself, to other applications or to any user. The platform uses it to assign the bridge's users to the bridge's enterprise application.
-- By design, a session asks only for the permissions that its changes need: `User.Read`, `User.ReadBasic.All`, `Application.Read.All`, `Application.ReadWrite.All` and `AppRoleAssignment.ReadWrite.All` every time, `DelegatedPermissionGrant.ReadWrite.All` in a tenant's first session and when an optional consent is ticked later, `User.Invite.All` when a guest account is to be invited, and `User.DeleteRestore.All` when the tenant admin ticks the deletion of guest accounts.
+- By design, a session asks only for the permissions that its changes need: `User.Read`, `User.ReadBasic.All`, `Application.Read.All`, `Application.ReadWrite.All` and `AppRoleAssignment.ReadWrite.All` every time, `DelegatedPermissionGrant.ReadWrite.All` in a tenant's first session, in a later session of a tenant whose last session did not make the grant, and when an optional consent is ticked later, `User.Invite.All` when a guest account is to be invited, and `User.DeleteRestore.All` when the tenant admin ticks the deletion of guest accounts.
 
 Its eight permissions, with what the setup uses each for and what Microsoft says each allows ([Microsoft Graph permissions reference](https://learn.microsoft.com/en-us/graph/permissions-reference), read on 2026-12-22, and on 2026-12-24 for `DelegatedPermissionGrant.ReadWrite.All` and `User.DeleteRestore.All`):
 

@@ -84,11 +84,11 @@ If Microsoft refuses an invitation, the session stops inviting, since the next i
 - The cross-tenant access settings must allow B2B collaboration with the organization of the person, and that organization's administrator must allow it too.
 - Where Microsoft's answer names no setting, the page lists the three that usually refuse an invitation: those two, and the collaboration restrictions, which allow or deny invitations to domains.
 
-A change of these settings can take 15 to 60 minutes to apply ([Troubleshoot B2B issues in Microsoft Entra External ID](https://learn.microsoft.com/en-us/entra/external-id/troubleshoot), updated 2026-12-08, read 2026-12-25). The page then keeps the invitations to you, with the people it left. A person added to the allowlist after your session is not invited by it: do the same for them, as step 2 tells.
+A change of these settings can take 15 to 60 minutes to apply ([Troubleshoot B2B issues in Microsoft Entra External ID](https://learn.microsoft.com/en-us/entra/external-id/troubleshoot), updated 2026-12-08, read 2026-12-25). The page then keeps the invitations to you, with the people it left. A person added to the allowlist after your session is invited by an update session: see [When the organization sends you an update URL](#when-the-organization-sends-you-an-update-url). For a tenant that the platform did not set up, do the same for them, as step 2 tells.
 
 ## 2. Create the guest accounts and limit the app
 
-The session of step 1 does this step for the people whom the allowlist names for your tenant. Do it yourself for the people that the page leaves, for each person added to the allowlist later, and for a tenant that you connected without the session.
+The session of step 1 does this step for the people whom the allowlist names for your tenant. Do it yourself for the people that the page leaves, for each person added to the allowlist later where the organization sends you no update URL, and for a tenant that you connected without the session.
 
 This step does three things: invite each person as a guest account, require assignment on the app, and assign the guest accounts to it. A script does all of them in one command, and you can also do them by hand.
 
@@ -143,6 +143,16 @@ Do these three steps in this order, so that no other account of your tenant can 
 ### Optional: files and photos
 
 With the script, add `-Files` for Files.Read.All and `-Photos` for User.ReadBasic.All to a run: it adds the missing consent and changes nothing else. Without the script, ask the organization's administrator: LINAGORA tells how to give them for your tenant. Microsoft warns that granting tenant-wide admin consent "may revoke permissions that have already been granted tenant-wide for that application": if you consent again later, through a new connection URL, give the optional ones again.
+
+## When the organization sends you an update URL
+
+Where the platform set your tenant up, the organization's administrator may send you another URL later, an update URL, once they added people to the organization's allowlist, or changed a person's address. It lets you apply the changes waiting in your tenant: the guest accounts of the people added since your tenant was set up.
+
+1. Open the update URL. Its page lists the people whom the session sets up, by email address, says why Microsoft asks for your consent again, and lists the permissions that this session asks for, which are the ones its changes need and no more: the right to invite guest accounts only where a person waits, and the right to grant the app its permissions only where your tenant's last session did not make the grant. It works once and until the date it shows, as a connection URL does, and you go through its pages in one browser, from start to end.
+2. Select Continue to Microsoft and sign in with an account of your tenant that holds the Cloud Application Administrator or the Application Administrator role, and, where your tenant restricts who may invite guests, the Guest Inviter or the User Administrator role as well, as the table above says. Microsoft shows the onboarding app's consent page again, because each session deletes that app from your tenant when it ends, so that nothing of it stays there: accept it for your own account alone. An account of another tenant is refused, and nothing changes, in either tenant.
+3. The session does for each person what [the first session did](#what-the-session-does-for-the-people): it uses the account that carries their address, invites a guest account where none does and the address allows it, assigns the app to the account, requires assignment where it is not required yet, deletes the onboarding app from your tenant and keeps no token. It leaves the guest accounts that your tenant already has as they are, including the one of a person whose address changed, and removes nothing. The page that follows says what was done and what is left, as it did for your first session.
+
+If a setup of your tenant is running already, the page says so: nothing changed, and the URL still works. Open it again once the other setup ended. If the page says that there is nothing to update, your tenant is no longer one that the platform sets up: ask the organization's administrator. Where your tenant was set up by hand, or with the script, the organization sends you no update URL: invite and assign the people added later as step 2 says.
 
 ## What each invited person receives and does
 
