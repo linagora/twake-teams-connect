@@ -188,8 +188,9 @@ export interface ChatWithMembers {
 }
 
 // A Graph read of chats, under the port's operation that made it, for tests to check that the
-// bridge reads only what a notification names, or catches up when it may have lost some. Listing
-// a user's chats names no chat.
+// bridge reads only what a notification names, or catches up when it may have lost some, and which
+// link it reads through. Listing a user's chats names no chat; an access token the simulator never
+// issued names no account.
 export interface SimulatedRead {
 	readonly operation:
 		| 'readMessage'
@@ -202,6 +203,7 @@ export interface SimulatedRead {
 		| 'listRecentMessages';
 	readonly chatId: string | null;
 	readonly messageId: string | null;
+	readonly accountId: string | null;
 }
 
 // What Teams holds of its chats, which outlasts the bridge's process when the simulator keeps a
@@ -788,7 +790,7 @@ export class SimulatedChats {
 		messageId: string
 	): Promise<GraphAnswer<SimulatedMessage>> {
 		await this.#microsoft.waitToAnswer();
-		this.#reads.push({ operation: 'readMessage', chatId, messageId });
+		this.#recordRead(accessToken, 'readMessage', chatId, messageId);
 		const found = this.#findAccountInChat(accessToken, chatId);
 		if (!('chat' in found)) return found;
 		const message = this.#findMessage(chatId, messageId);
@@ -807,7 +809,7 @@ export class SimulatedChats {
 		imageId: string
 	): Promise<GraphAnswer<SimulatedHostedContent>> {
 		await this.#microsoft.waitToAnswer();
-		this.#reads.push({ operation: 'readImage', chatId, messageId });
+		this.#recordRead(accessToken, 'readImage', chatId, messageId);
 		const found = this.#findAccountInChat(accessToken, chatId);
 		if (!('chat' in found)) return found;
 		const now = Date.now();
@@ -826,7 +828,7 @@ export class SimulatedChats {
 	async readFile(accessToken: string, location: string): Promise<GraphAnswer<SimulatedFile>> {
 		await this.#microsoft.waitToAnswer();
 		const file = this.#files.get(location);
-		this.#reads.push({ operation: 'readFile', chatId: file?.chatId ?? null, messageId: null });
+		this.#recordRead(accessToken, 'readFile', file?.chatId ?? null, null);
 		const user = this.#microsoft.findAccount(accessToken);
 		if (user === null) return { status: 401 };
 		if (!this.#microsoft.hasFileAccess(accessToken)) return { status: 403 };
@@ -842,7 +844,7 @@ export class SimulatedChats {
 	// to be out of its directory, 404, which no run checked.
 	async readPhoto(accessToken: string, userId: string): Promise<GraphAnswer<ImageContent>> {
 		await this.#microsoft.waitToAnswer();
-		this.#reads.push({ operation: 'readUserPhoto', chatId: null, messageId: null });
+		this.#recordRead(accessToken, 'readUserPhoto', null, null);
 		const account = this.#microsoft.findAccount(accessToken);
 		if (account === null) return { status: 401 };
 		if (!this.#microsoft.hasPhotoAccess(accessToken)) return { status: 403 };
@@ -915,7 +917,7 @@ export class SimulatedChats {
 	// Graph answers an account that never was in the chat 404 here (contract run, 2026-12-06).
 	async readChat(accessToken: string, chatId: string): Promise<GraphAnswer<ChatWithMembers>> {
 		await this.#microsoft.waitToAnswer();
-		this.#reads.push({ operation: 'listMembers', chatId, messageId: null });
+		this.#recordRead(accessToken, 'listMembers', chatId, null);
 		const found = this.#findAccountInChat(accessToken, chatId);
 		if ('chat' in found) return this.#serveChat(found.chat);
 		const former = this.#findChatOfFormerMember(accessToken, chatId);
@@ -945,7 +947,7 @@ export class SimulatedChats {
 	// simulated chat holds at least the system event of its creation.
 	async listChats(accessToken: string): Promise<GraphAnswer<readonly ChatWithLastMessage[]>> {
 		await this.#microsoft.waitToAnswer();
-		this.#reads.push({ operation: 'listChatsSince', chatId: null, messageId: null });
+		this.#recordRead(accessToken, 'listChatsSince', null, null);
 		const user = this.#microsoft.findAccount(accessToken);
 		if (user === null) return { status: 401 };
 		const listed = [...this.#chats.values()].flatMap((chat) => {
@@ -967,7 +969,7 @@ export class SimulatedChats {
 		period: Period
 	): Promise<GraphAnswer<readonly SimulatedMessage[]>> {
 		await this.#microsoft.waitToAnswer();
-		this.#reads.push({ operation: 'listMessagesModified', chatId, messageId: null });
+		this.#recordRead(accessToken, 'listMessagesModified', chatId, null);
 		const found = this.#findAccountInChat(accessToken, chatId);
 		if (!('chat' in found)) return found;
 		const messages = (this.#messages.get(chatId) ?? []).filter(
@@ -986,13 +988,24 @@ export class SimulatedChats {
 		count: number
 	): Promise<GraphAnswer<readonly SimulatedMessage[]>> {
 		await this.#microsoft.waitToAnswer();
-		this.#reads.push({ operation: 'listRecentMessages', chatId, messageId: null });
+		this.#recordRead(accessToken, 'listRecentMessages', chatId, null);
 		const found = this.#findAccountInChat(accessToken, chatId);
 		if (!('chat' in found)) return found;
 		const messages = (this.#messages.get(chatId) ?? []).filter(
 			({ createdAt }) => createdAt < before
 		);
 		return { status: 200, value: messages.reverse().slice(0, count).map(makeServedMessage) };
+	}
+
+	// A read joins the list tests check, with the account whose access token made it.
+	#recordRead(
+		accessToken: string,
+		operation: SimulatedRead['operation'],
+		chatId: string | null,
+		messageId: string | null
+	): void {
+		const accountId = this.#microsoft.findAccount(accessToken)?.id ?? null;
+		this.#reads.push({ operation, chatId, messageId, accountId });
 	}
 
 	listReads(): readonly SimulatedRead[] {

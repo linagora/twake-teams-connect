@@ -188,10 +188,15 @@ const read = z.object({
 	messageId: z.string().nullable()
 });
 const reads = z.object({ reads: z.array(read) });
+const accountRead = read.extend({ accountId: z.string().nullable() });
+const accountReads = z.object({ reads: z.array(accountRead) });
 
 // A read the bridge made at Graph, under the port's operation that made it. Listing the link's
 // chats names no chat.
 export type GraphRead = z.infer<typeof read>;
+
+// A read with the Teams account whose access token made it, which tells the link it went through.
+export type AccountRead = z.infer<typeof accountRead>;
 
 export class SimulatorControl {
 	readonly #url: string;
@@ -699,6 +704,12 @@ export class SimulatorControl {
 	async listReads(): Promise<GraphRead[]> {
 		const response = await fetch(`${this.#url}/_control/reads`);
 		return reads.parse(await response.json()).reads;
+	}
+
+	// The same reads, each with the account it was made as.
+	async listAccountReads(): Promise<AccountRead[]> {
+		const response = await fetch(`${this.#url}/_control/reads`);
+		return accountReads.parse(await response.json()).reads;
 	}
 
 	async setHealthy(healthy: boolean): Promise<void> {

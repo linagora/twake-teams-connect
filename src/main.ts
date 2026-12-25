@@ -15,6 +15,7 @@ import { BRIDGE_SERVICE_NAME, makeLogger, type Logger } from './infra/logger.js'
 import { makeMetrics, makeMetricsServer, registerReadGauge } from './infra/metrics.js';
 import { makeBotEventHandler, makeRemovedBotEventHandler } from './modules/bot/handlers.js';
 import { BridgeBotRooms } from './modules/bridging/bot-rooms.js';
+import { ChatLinkMemory } from './modules/bridging/chat-link-memory.js';
 import { InternalUserRooms } from './modules/bridging/internal-user-rooms.js';
 import { makeGhostInviteHandler } from './modules/bridging/ghost-invites.js';
 import { makePortalRoomEncryptionHandler } from './modules/bridging/portal-room-encryption.js';
@@ -127,6 +128,9 @@ async function start(config: Config, logger: Logger): Promise<void> {
 	});
 	const botRooms = new BridgeBotRooms(gateway);
 	const internalUserRooms = new InternalUserRooms(gateway, logger);
+	// One memory for the process: the workers that look for the link a person's chat goes through
+	// share it, so that what one learned of a chat saves the others the call Teams would refuse.
+	const chatLinks = new ChatLinkMemory();
 	const bridgingDeps = {
 		...subscriptionCalls,
 		database,
@@ -134,6 +138,7 @@ async function start(config: Config, logger: Logger): Promise<void> {
 		ghosts,
 		botRooms,
 		internalUserRooms,
+		chatLinks,
 		homeserverName: config.homeserverName,
 		bridgeLanguage: config.bridgeLanguage,
 		stuckAfterMs,

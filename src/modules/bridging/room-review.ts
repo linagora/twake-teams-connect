@@ -4,8 +4,8 @@ import { makeFailureIds, type HomeserverFailure } from '../../homeserver/gateway
 import { enqueueRoomClosing } from '../../homeserver/outbox.js';
 import type { LogIds } from '../../infra/errors.js';
 import type { PortalRoomClosingCause } from '../../notices.js';
-import type { AccessCache, LinkAccessDeps } from '../link/access.js';
-import { findLinkInChat, type LinkInChat } from './chat-link.js';
+import type { AccessCache } from '../link/access.js';
+import { findLinkInChat, type ChatLinkDeps, type LinkInChat } from './chat-link.js';
 import { showGhostPhotos } from './ghost-photos.js';
 import {
 	fetchLinksByTeamsUserIds,
@@ -22,7 +22,7 @@ import {
 import type { TemporaryFailure } from './retry.js';
 import { portalRooms } from './schema.js';
 
-export type RoomReviewDeps = LinkAccessDeps & PortalRoomDeps;
+export type RoomReviewDeps = ChatLinkDeps & PortalRoomDeps;
 
 // The portal room to review, and the internal user whose link ended, who leaves it, if the review
 // concerns one. A review that a refused read asked for takes a refusal of a link's listing of the
