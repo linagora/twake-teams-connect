@@ -404,11 +404,35 @@ export function findMembershipId(
 	return found?.membershipId ?? null;
 }
 
+// The settings of a tenant that Microsoft's own pages name as what refuses an invitation of a guest
+// account, as far as an answer tells which: the tenant's guest invite settings, which "verify that
+// your user account is authorized to invite external users" (Troubleshoot B2B issues, updated
+// 2026-12-08, read 2026-12-25), and its cross-tenant access settings, whose message reads "This
+// invitation is blocked by cross-tenant access settings" (the same page). The third setting that
+// refuses invitations, the collaboration restrictions that allow or deny domains, "fail[s] and the
+// inviter sees a blocked-domain message" (Allow or block invitations, updated 2026-08-14, read
+// 2026-12-25), which no page quotes: an answer that no word names is told apart by none.
+export const INVITATION_SETTINGS = [
+	'guest invite settings',
+	'cross-tenant access settings'
+] as const;
+export type InvitationSetting = (typeof INVITATION_SETTINGS)[number];
+
+// Which of the settings the message of Microsoft's refusal names, by the words of its documented
+// texts, or none. The message is read here and goes no further: it holds a tenant's id, and the
+// bridge does not control its text.
+export function findInvitationSetting(message: string): InvitationSetting | null {
+	if (/cross-tenant access settings/i.test(message)) return 'cross-tenant access settings';
+	if (/invitations have been disabled/i.test(message)) return 'guest invite settings';
+	return null;
+}
+
 // How a call to Microsoft failed: an answer with a status other than a success, the wait its
 // Retry-After header asked for, the error code Graph or the token endpoint answered, the AADSTS
-// numbers of a token endpoint's error, and the error its WWW-Authenticate challenge named, such as
-// insufficient_claims for a claims challenge; an answer the bridge did not expect; or none, for a
-// request that never left the bridge or one whose answer did not come.
+// numbers of a token endpoint's error, the error its WWW-Authenticate challenge named, such as
+// insufficient_claims for a claims challenge, and the setting of the tenant that the words of its
+// message name, where they do; an answer the bridge did not expect; or none, for a request that
+// never left the bridge or one whose answer did not come.
 export type CallFailure =
 	| {
 			readonly kind: 'answered';
@@ -417,6 +441,7 @@ export type CallFailure =
 			readonly code: string | null;
 			readonly errorCodes: readonly number[];
 			readonly challenge: string | null;
+			readonly blockedBy: InvitationSetting | null;
 	  }
 	| { readonly kind: 'unexpected' }
 	| { readonly kind: 'unsent' }
@@ -440,7 +465,7 @@ export type CallResult<T> =
 // Graph sends one "only if the calling client app declares that it's capable of handling them",
 // which the bridge does not (Claims challenges, updated 2026-12-05, read 2026-12-13): one sent all
 // the same reads as any 401, since only the user's sign-in can satisfy its claims.
-export function toAdapterFailure(failure: CallFailure): AdapterResult<never> {
+export function toAdapterFailure(failure: CallFailure): FailedResult {
 	if (failure.kind === 'unsent' || failure.kind === 'unanswered') {
 		return { ok: false, failure: 'TRANSIENT' };
 	}
@@ -451,6 +476,34 @@ export function toAdapterFailure(failure: CallFailure): AdapterResult<never> {
 	if (status === 429) return { ok: false, failure: 'RATE_LIMITED', ...wait };
 	if (status >= 500) return { ok: false, failure: 'TRANSIENT', ...wait };
 	return { ok: false, failure: status === 404 ? 'NOT_FOUND' : 'REFUSED' };
+}
+
+// A call's failure as the adapter's result gives it.
+export type FailedResult = Extract<AdapterResult<never>, { readonly ok: false }>;
+
+// An invitation that Microsoft refused: the adapter's failure, and the setting of the tenant that
+// the refusal points to where it can be told. An invitation is refused with 403 where the account
+// may not invite: "the signed-in user must be assigned a supported Microsoft Entra role" or the
+// tenant admin must not have restricted "the default user permissions" (Create invitation, updated
+// 2025-07-30, read 2026-12-25), which is the guest invite settings; that the status is the one
+// Microsoft answers is an inference, which a run in a tenant that restricts them settles.
+export interface InvitationFailure {
+	readonly failure: FailedResult['failure'];
+	readonly retryAfterMs?: number;
+	readonly setting: InvitationSetting | null;
+}
+
+export function toInvitationFailure(failure: CallFailure): InvitationFailure {
+	const { failure: adapterFailure, retryAfterMs } = toAdapterFailure(failure);
+	const named = failure.kind === 'answered' ? failure.blockedBy : null;
+	const setting =
+		named ??
+		(failure.kind === 'answered' && failure.status === 403 ? 'guest invite settings' : null);
+	return {
+		failure: adapterFailure,
+		...(retryAfterMs === undefined ? {} : { retryAfterMs }),
+		setting
+	};
 }
 
 // The token endpoint's invalid_client: "Client authentication failed", for which "the Application

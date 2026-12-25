@@ -473,7 +473,8 @@ function makeStatusFailure(status: number): AnsweredFailure {
 		retryAfterMs: null,
 		code: null,
 		errorCodes: [],
-		challenge: null
+		challenge: null,
+		blockedBy: null
 	};
 }
 

@@ -7,7 +7,12 @@ import type { Logger } from '../../infra/logger.js';
 import type { TeamsAppOperation } from '../../notification-service/product/port.js';
 import { CLIENT_ASSERTION_TYPE, makeClientAssertion } from '../client-assertion.js';
 import type { TeamsAdapter } from '../port.js';
-import type { CallFailure, CallResult } from './protocol.js';
+import {
+	findInvitationSetting,
+	type CallFailure,
+	type CallResult,
+	type InvitationSetting
+} from './protocol.js';
 
 // The Microsoft identity platform, and Graph's v1.0 endpoint, where the run of 2026-12-05 made its
 // calls.
@@ -71,9 +76,12 @@ const tokensSchema = z
 
 // The error codes the logs may carry: Graph's error code, or the token endpoint's error with its
 // AADSTS numbers. Microsoft's messages and descriptions stay out: the bridge does not control their
-// text.
+// text. A Graph message is read for the words of the refusals that name a setting of the tenant, which
+// become one of a few words of the bridge's own, and goes no further.
 const errorCode = z.string().max(100);
-const graphErrorSchema = z.object({ error: z.object({ code: errorCode }) });
+const graphErrorSchema = z.object({
+	error: z.object({ code: errorCode, message: z.string().max(2_000).optional().catch(undefined) })
+});
 const tokenErrorSchema = z.object({
 	error: errorCode,
 	error_codes: z.array(z.number()).max(10).optional()
@@ -389,9 +397,10 @@ function normalizeAnswer<S extends z.ZodType>(
 		);
 		const { errorCodes } = error;
 		const code = error.code ?? null;
+		const blockedBy = error.blockedBy ?? null;
 		return {
 			ok: false,
-			failure: { kind: 'answered', status, retryAfterMs, code, errorCodes, challenge }
+			failure: { kind: 'answered', status, retryAfterMs, code, errorCodes, challenge, blockedBy }
 		};
 	}
 	const parsed = schema.safeParse(answer.body);
@@ -412,15 +421,24 @@ function reportUnexpected(
 	return { ok: false, failure: { kind: 'unexpected' } };
 }
 
-// The error code Graph or the token endpoint answered, and the token endpoint's numbered codes.
+// The error code Graph or the token endpoint answered, the token endpoint's numbered codes, and the
+// setting of the tenant that a Graph message names.
 interface DescribedError {
 	readonly code?: string;
 	readonly errorCodes: readonly number[];
+	readonly blockedBy?: InvitationSetting;
 }
 
 function describeError(body: unknown): DescribedError {
 	const graph = graphErrorSchema.safeParse(body);
-	if (graph.success) return { code: graph.data.error.code, errorCodes: [] };
+	if (graph.success) {
+		const blockedBy = findInvitationSetting(graph.data.error.message ?? '');
+		return {
+			code: graph.data.error.code,
+			errorCodes: [],
+			...(blockedBy === null ? {} : { blockedBy })
+		};
+	}
 	const token = tokenErrorSchema.safeParse(body);
 	if (token.success) return { code: token.data.error, errorCodes: token.data.error_codes ?? [] };
 	return { errorCodes: [] };
