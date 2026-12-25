@@ -74,6 +74,24 @@ export async function enqueueHomeserverAction(
 	});
 }
 
+// A portal room that closes: the bridge bot says so to the whole room, then its ghosts leave, then
+// its bot, which reads the ghosts while it is in the room (#318). The relay runs a room's calls in
+// the order they were queued, so that the notice comes before anyone leaves, and the bot leaves last.
+export async function enqueueRoomClosing(
+	tx: DatabaseTransaction,
+	room: { readonly roomId: string; readonly notice: Notice }
+): Promise<void> {
+	const { roomId } = room;
+	await enqueueHomeserverAction(tx, {
+		kind: 'notice',
+		roomId,
+		notice: room.notice,
+		audience: { kind: 'room' }
+	});
+	await enqueueHomeserverAction(tx, { kind: 'leaveGhosts', roomId });
+	await enqueueHomeserverAction(tx, { kind: 'leave', roomId });
+}
+
 export interface OutboxRelayDeps {
 	readonly database: DatabaseHandle;
 	readonly gateway: HomeserverGateway;
