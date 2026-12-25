@@ -162,12 +162,12 @@ export const GERMAN: Catalogue = {
 					'User Administrator': 'Benutzer-Administrator (User Administrator)',
 					'Guest Inviter': 'Gastladener (Guest Inviter)'
 				},
-				rolesTitle: `Rollen, die Ihrem Konto fehlen`,
-				rolesIntro: `Microsoft hat diese Schritte abgelehnt, weil dem Konto, mit dem Sie sich angemeldet haben, eine Rolle fehlt. Fügen Sie Ihrem Konto eine der Rollen hinzu, die für jeden Schritt genannt sind:`,
+				rolesTitle: `Rollen, die diese Schritte brauchen`,
+				rolesIntro: `Microsoft hat diese Schritte abgelehnt, wie es das tut, wenn dem Konto, mit dem Sie sich angemeldet haben, eine Rolle fehlt. Fügen Sie Ihrem Konto eine der Rollen hinzu, die für jeden Schritt genannt sind:`,
 				finishTitle: `So schließen Sie ab`,
 				finishIntro: (expiresAt, formats) =>
 					`Öffnen Sie diese Aktualisierungs-URL, um die verbliebenen Schritte abzuschließen, sobald behoben ist, was sie gestoppt hat: wo oben eine Rolle genannt ist, sobald Ihr Konto sie hat. Ihre Sitzung macht nur die verbliebenen Schritte. Sie funktioniert nur einmal und läuft am ${formats.date(expiresAt)} ab. Behalten Sie sie für sich.`,
-				finishWho: `Ein Administrator Ihres Mandanten, der diese Rolle und die Rolle Cloud-Anwendungsadministrator (Cloud Application Administrator) oder Anwendungsadministrator (Application Administrator) hat, oder ein Global Administrator, kann sie an Ihrer Stelle öffnen: Die fehlende Rolle allein erlaubt ihrem Inhaber nicht, der Onboarding-App zuzustimmen.`,
+				finishWho: `Ein Administrator Ihres Mandanten, der diese Rolle und die Rolle Cloud-Anwendungsadministrator (Cloud Application Administrator) oder Anwendungsadministrator (Application Administrator) hat, oder ein Global Administrator, kann sie an Ihrer Stelle öffnen: Diese Rolle allein erlaubt ihrem Inhaber nicht, der Onboarding-App zuzustimmen.`,
 				interrupted: `Die Plattform wurde angehalten, während sie Ihren Mandanten einrichtete. Die Schritte oben zeigen, was sie davor getan hat: Führen Sie die anderen selbst aus, wie die folgenden Schritte es beschreiben, und löschen Sie die Onboarding-App, falls sie noch in Ihrem Mandanten ist.`,
 				bridgeRemoved: `Die Organisation hat ihre Bridge entfernt, während die Plattform Ihren Mandanten einrichtete, daher hat die Plattform angehalten. Die Schritte oben zeigen, was sie zuvor getan hat: Es bleibt in Ihrem Mandanten, bis Sie es entfernen, wie der Leitfaden es beschreibt.`,
 				elsewhereTitle: `Seite nicht verfügbar`,

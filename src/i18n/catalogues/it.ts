@@ -167,12 +167,12 @@ export const ITALIAN: Catalogue = {
 					'User Administrator': 'Amministratore utenti (User Administrator)',
 					'Guest Inviter': 'Mittente dell’invito guest (Guest Inviter)'
 				},
-				rolesTitle: `Ruoli che mancano al Suo account`,
-				rolesIntro: `Microsoft ha rifiutato questi passaggi per mancanza di un ruolo dell’account con cui ha effettuato l’accesso. Aggiunga al Suo account uno dei ruoli indicati per ciascun passaggio:`,
+				rolesTitle: `Ruoli di cui questi passaggi hanno bisogno`,
+				rolesIntro: `Microsoft ha rifiutato questi passaggi, come fa quando all’account con cui ha effettuato l’accesso manca un ruolo. Aggiunga al Suo account uno dei ruoli indicati per ciascun passaggio:`,
 				finishTitle: `Per terminare`,
 				finishIntro: (expiresAt, formats) =>
 					`Per terminare i passaggi rimasti, apra questo URL di aggiornamento una volta risolto ciò che li ha fermati: dove sopra è indicato un ruolo, una volta che il Suo account lo ha. La sua sessione esegue solo i passaggi rimasti. È valido per un solo utilizzo e scade il ${formats.date(expiresAt)}. Lo tenga per sé.`,
-				finishWho: `Un amministratore del Suo tenant che ha quel ruolo e il ruolo Amministratore applicazione cloud (Cloud Application Administrator) o Amministratore applicazione (Application Administrator), o un Global Administrator, può aprirlo al Suo posto: il ruolo mancante da solo non basta perché il suo titolare dia il consenso all’applicazione di onboarding.`,
+				finishWho: `Un amministratore del Suo tenant che ha quel ruolo e il ruolo Amministratore applicazione cloud (Cloud Application Administrator) o Amministratore applicazione (Application Administrator), o un Global Administrator, può aprirlo al Suo posto: quel ruolo da solo non basta perché il suo titolare dia il consenso all’applicazione di onboarding.`,
 				interrupted: `La piattaforma si è fermata mentre preparava il Suo tenant. I passaggi qui sopra mostrano che cosa ha fatto prima: faccia Lei stesso gli altri, come indicano i passaggi qui sotto, ed elimini l’applicazione di onboarding se è ancora nel Suo tenant.`,
 				bridgeRemoved: `L’organizzazione ha rimosso il proprio bridge mentre la piattaforma preparava il Suo tenant, quindi la piattaforma si è fermata. I passaggi qui sopra mostrano che cosa ha fatto prima: resta nel Suo tenant finché Lei non lo rimuove, come dice la guida.`,
 				elsewhereTitle: `Pagina non disponibile`,

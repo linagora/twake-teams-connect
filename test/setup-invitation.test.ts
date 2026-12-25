@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { CATALOGUES } from '../src/i18n/catalogue.js';
+import { FORMATS } from '../src/i18n/formats.js';
 import { escapeHtml } from '../src/infra/html.js';
 import { renderSetupPage } from '../src/platform/connections/pages.js';
 import type { SetupPageView } from '../src/platform/connections/setup-run.js';
@@ -200,6 +201,24 @@ describe("the page of a partner tenant's session once its invitations were refus
 			expect(withoutRoles, language).not.toContain(makePageText(language, progress.rolesTitle));
 			expect(withoutRoles, language).not.toContain(makePageText(language, progress.finishWho));
 			expect(withoutRoles, language).toContain(`<a href="${url}"><code>${url}</code></a>`);
+		}
+	});
+
+	it('names the roles that the steps need and does not say that the account lacks one, which the platform cannot tell from a setting of the tenant that refuses an account that holds the role', () => {
+		const { progress } = CATALOGUES.en.connection.setup;
+
+		expect(progress.rolesTitle).toBe('Roles these steps need');
+		expect(progress.rolesIntro).toBe(
+			'Microsoft refused these steps, as it does when the account you signed in with lacks a role. Add one of the roles named for each step to your account:'
+		);
+		// The one place that says lacks is the conditional: no other sentence names the cause.
+		for (const text of [
+			progress.rolesTitle,
+			progress.finishTitle,
+			progress.finishIntro(new Date('2027-01-01T10:00:00.000Z'), FORMATS.en),
+			progress.finishWho
+		]) {
+			expect(text).not.toMatch(/lack|missing|for want of/iu);
 		}
 	});
 

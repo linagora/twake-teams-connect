@@ -291,8 +291,9 @@ export function renderSetupPage(language: Language, view: SetupPageView): Render
 					? [needsInvite ? text.assignGuestsStep : text.assignStep]
 					: [])
 			];
-	// The steps that Microsoft refused for want of a role of the account, with the roles that would do.
-	const missing = view.left.filter(({ roles }) => roles.length > 0);
+	// The steps that Microsoft refused, as it does when the account lacks a role, with the roles that the step
+	// needs: the page cannot tell that cause from a setting of the tenant that refuses an account with the role.
+	const withRoles = view.left.filter(({ roles }) => roles.length > 0);
 	const closing =
 		view.state === 'interrupted'
 			? progress.interrupted
@@ -340,12 +341,12 @@ export function renderSetupPage(language: Language, view: SetupPageView): Render
 				...(isNobodyNamed && !isRunning && !view.isBridgeRemoved
 					? [`<p>${escapeHtml(progress.nobody)}</p>`]
 					: []),
-				...(isRunning || view.isBridgeRemoved || missing.length === 0
+				...(isRunning || view.isBridgeRemoved || withRoles.length === 0
 					? []
 					: [
 							`<h2>${escapeHtml(progress.rolesTitle)}</h2>`,
 							`<p>${escapeHtml(progress.rolesIntro)}</p>`,
-							`<ul>${missing
+							`<ul>${withRoles
 								.map(
 									({ step, roles }) =>
 										`<li>${labelled(
@@ -361,7 +362,7 @@ export function renderSetupPage(language: Language, view: SetupPageView): Render
 							`<h2>${escapeHtml(progress.finishTitle)}</h2>`,
 							`<p>${escapeHtml(progress.finishIntro(view.finishUrl.expiresAt, FORMATS[language]))}</p>`,
 							`<p><a href="${escapeHtml(view.finishUrl.url)}"><code>${escapeHtml(view.finishUrl.url)}</code></a></p>`,
-							...(missing.length === 0
+							...(withRoles.length === 0
 								? []
 								: [`<p class="note">${escapeHtml(progress.finishWho)}</p>`])
 						]),

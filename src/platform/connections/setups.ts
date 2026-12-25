@@ -7,7 +7,7 @@ import type { DatabaseHandle } from '../../infra/db.js';
 import { INVITATION_SETTINGS } from '../../product/graph/protocol.js';
 import { listAssignedPeople, listChangesWaiting, type WaitingChange } from './changes.js';
 import { SETUP_PAGE_LIFETIME_MS } from './legs.js';
-import { findMissingRoles, type EntraRole } from './roles.js';
+import { findRolesToMend, type EntraRole } from './roles.js';
 import { makeLiveBridgeCondition } from '../bridges/store.js';
 import { normalizeTenants } from '../bridges/tenants.js';
 import {
@@ -79,7 +79,7 @@ function readStepsLeft(progress: unknown, failedStep: SetupStep | null): readonl
 	if (parsed.success) {
 		return parsed.data.left.map(({ step, reason }) => ({
 			step,
-			roles: findMissingRoles(step, reason)
+			roles: findRolesToMend(step, reason)
 		}));
 	}
 	return failedStep === null ? [] : [{ step: failedStep, roles: [] }];

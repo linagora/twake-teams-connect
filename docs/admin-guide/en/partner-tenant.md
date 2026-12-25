@@ -156,7 +156,7 @@ If a setup of your tenant is running already, the page says so: nothing changed,
 
 ## If the session leaves a step: the roles, and the update URL that finishes it
 
-A step that Microsoft refuses for a role that your account lacks is left, and the page of the session says which, with the roles that would have let your account make it. The session makes every other step that does not depend on it, so that what your roles allow is done at once. The tenant is then incomplete, and the organization's administrator sees the steps left in Twake Pro.
+A step that Microsoft refuses is left, and the page of the session names the roles that let an account make it: one is enough. Microsoft refuses a step this way when your account holds none of these roles, but a setting of your tenant can produce the same refusal, and the page does not tell the two apart. The session makes every other step that does not depend on it, so that what your roles allow is done at once. The tenant is then incomplete, and the organization's administrator sees the steps left in Twake Pro.
 
 | The step left | Add one of these roles to your account |
 | --- | --- |
@@ -165,9 +165,9 @@ A step that Microsoft refuses for a role that your account lacks is left, and th
 | Assign the accounts | Cloud Application Administrator, Application Administrator or User Administrator |
 | Invite the guest accounts | Guest Inviter or User Administrator, where your tenant lets only users of specific admin roles invite guests |
 
-The page also gives an update URL. To finish, add the role, then open it: it works once, until the date the page shows, and its session makes the steps left and no other. It needs an account that can consent to the onboarding app, as step 1 says, and the Guest Inviter and the User Administrator roles alone cannot: sign in with an account that holds one of them and the Cloud Application Administrator or the Application Administrator role. A Global Administrator holds every role, and any administrator of your tenant who holds the missing role and one of those two roles may open the URL in your place. If you lost the URL, or it expired, ask the organization's administrator for another, or make the steps left by hand, as step 2 says.
+The page also gives an update URL. To finish, make sure that your account holds one of the roles, then open it: it works once, until the date the page shows, and its session makes the steps left and no other. It needs an account that can consent to the onboarding app, as step 1 says, and the Guest Inviter and the User Administrator roles alone cannot: sign in with an account that holds one of them and the Cloud Application Administrator or the Application Administrator role. A Global Administrator holds every role, and any administrator of your tenant who holds one of the roles of the step and one of those two roles may open the URL in your place. If you lost the URL, or it expired, ask the organization's administrator for another, or make the steps left by hand, as step 2 says.
 
-Not every step is left for a role. Where Microsoft did not answer, the update URL finishes the setup once it does. Where your tenant's cross-tenant access settings refuse the invitations, or a person's address is one that no guest account can take, the page says so and names no role: fix the setting or the address, then open the URL.
+A step may name no role. Where Microsoft did not answer, the update URL finishes the setup once it does. Where your tenant's cross-tenant access settings refuse the invitations, or a person's address is one that no guest account can take, the page says so and names no role: fix the setting or the address, then open the URL.
 
 ## What each invited person receives and does
 

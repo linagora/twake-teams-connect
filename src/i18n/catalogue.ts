@@ -73,11 +73,12 @@ export interface ConnectionSetupProgressTexts {
 	// The Entra roles that a step left may ask of the account, by their names in the language, with the
 	// English name beside, since an admin may run the Microsoft Entra admin center in English.
 	readonly roleNames: Readonly<Record<EntraRole, string>>;
-	// Which role each step left asks, where Microsoft refused it for the roles of the account.
+	// The roles that each step left needs, where Microsoft refused it as it does when the account lacks one:
+	// the page does not say that the account lacks it, which it cannot tell from a setting of the tenant.
 	readonly rolesTitle: string;
 	readonly rolesIntro: string;
-	// The update URL that finishes an incomplete setup, once the account holds the role: when it expires,
-	// and who else may open it, since the missing role alone cannot consent to the onboarding app.
+	// The update URL that finishes an incomplete setup, once what stopped it is mended: when it expires,
+	// and who else may open it, since one of those roles alone cannot consent to the onboarding app.
 	readonly finishTitle: string;
 	readonly finishIntro: (expiresAt: Date, formats: Formats) => string;
 	readonly finishWho: string;

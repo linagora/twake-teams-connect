@@ -164,12 +164,12 @@ export const VIETNAMESE: Catalogue = {
 					'User Administrator': 'User Administrator',
 					'Guest Inviter': 'Guest Inviter'
 				},
-				rolesTitle: `Các vai trò mà tài khoản của bạn còn thiếu`,
-				rolesIntro: `Microsoft từ chối các bước này vì tài khoản bạn dùng để đăng nhập thiếu một vai trò. Hãy thêm vào tài khoản của bạn một trong các vai trò được nêu cho từng bước:`,
+				rolesTitle: `Các vai trò mà những bước này cần`,
+				rolesIntro: `Microsoft từ chối các bước này, như khi tài khoản bạn dùng để đăng nhập thiếu một vai trò. Hãy thêm vào tài khoản của bạn một trong các vai trò được nêu cho từng bước:`,
 				finishTitle: `Để hoàn tất`,
 				finishIntro: (expiresAt, formats) =>
 					`Để hoàn tất các bước còn lại, hãy mở URL cập nhật này sau khi đã khắc phục điều đã chặn chúng: nơi phía trên nêu một vai trò, hãy đợi đến khi tài khoản của bạn có vai trò đó. Phiên của URL này chỉ thực hiện các bước còn lại. URL chỉ dùng được một lần và hết hạn vào ${formats.date(expiresAt)}. Hãy giữ kín URL này.`,
-				finishWho: `Một quản trị viên của tenant của bạn có vai trò đó cùng với vai trò Quản trị viên ứng dụng đám mây (Cloud Application Administrator) hoặc Quản trị viên ứng dụng (Application Administrator), hoặc một Global Administrator, có thể mở URL này thay bạn: riêng vai trò còn thiếu không đủ để người giữ vai trò đó đồng ý cho ứng dụng onboarding.`,
+				finishWho: `Một quản trị viên của tenant của bạn có vai trò đó cùng với vai trò Quản trị viên ứng dụng đám mây (Cloud Application Administrator) hoặc Quản trị viên ứng dụng (Application Administrator), hoặc một Global Administrator, có thể mở URL này thay bạn: riêng vai trò đó không đủ để người giữ vai trò đó đồng ý cho ứng dụng onboarding.`,
 				interrupted: `Nền tảng đã dừng trong khi thiết lập tenant của bạn. Các bước ở trên cho thấy những gì nó đã làm trước đó: hãy tự làm các bước còn lại, như các bước bên dưới nêu, và xóa ứng dụng onboarding nếu nó vẫn còn trong tenant của bạn.`,
 				bridgeRemoved: `Tổ chức đã xóa cầu nối của mình trong khi nền tảng đang thiết lập tenant của bạn, nên nền tảng đã dừng lại. Các bước ở trên cho thấy những gì nền tảng đã làm trước đó: chúng vẫn còn trong tenant của bạn cho đến khi bạn gỡ bỏ, như hướng dẫn nêu.`,
 				elsewhereTitle: `Trang không khả dụng`,

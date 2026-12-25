@@ -38,7 +38,7 @@ import {
 	type ConnectionRow
 } from './store.js';
 import { findSpentReason } from './pending.js';
-import { findMissingRoles, type EntraRole } from './roles.js';
+import { findRolesToMend, type EntraRole } from './roles.js';
 import type { BridgeProgress } from './tenants.js';
 import type { UpdatePlan } from './update.js';
 
@@ -1010,7 +1010,7 @@ export async function readSetupPage(
 			left: progress.left.map(({ step, reason }) => ({
 				step,
 				reason,
-				roles: findMissingRoles(step, reason)
+				roles: findRolesToMend(step, reason)
 			})),
 			running: progress.running,
 			failedStep: row.failedStep,

@@ -166,12 +166,12 @@ export const SPANISH: Catalogue = {
 					'User Administrator': 'Administrador de usuarios (User Administrator)',
 					'Guest Inviter': 'Invitador de invitados (Guest Inviter)'
 				},
-				rolesTitle: `Roles que faltan a su cuenta`,
-				rolesIntro: `Microsoft rechazó estos pasos por falta de un rol de la cuenta con la que inició sesión. Añada a su cuenta uno de los roles indicados para cada paso:`,
+				rolesTitle: `Roles que necesitan estos pasos`,
+				rolesIntro: `Microsoft rechazó estos pasos, como lo hace cuando falta un rol a la cuenta con la que inició sesión. Añada a su cuenta uno de los roles indicados para cada paso:`,
 				finishTitle: `Para terminar`,
 				finishIntro: (expiresAt, formats) =>
 					`Para terminar los pasos que quedan, abra esta URL de actualización una vez resuelto lo que los detuvo: donde arriba se indica un rol, una vez que su cuenta lo tenga. Su sesión solo hace los pasos que quedan. Solo puede utilizarse una vez y caduca el ${formats.date(expiresAt)}. Guárdela para usted.`,
-				finishWho: `Un administrador de su inquilino que tenga ese rol y el rol Administrador de aplicaciones en la nube (Cloud Application Administrator) o Administrador de aplicaciones (Application Administrator), o un Global Administrator, puede abrirla en su lugar: el rol que falta no basta por sí solo para que su titular dé su consentimiento a la aplicación de incorporación.`,
+				finishWho: `Un administrador de su inquilino que tenga ese rol y el rol Administrador de aplicaciones en la nube (Cloud Application Administrator) o Administrador de aplicaciones (Application Administrator), o un Global Administrator, puede abrirla en su lugar: ese rol no basta por sí solo para que su titular dé su consentimiento a la aplicación de incorporación.`,
 				interrupted: `La plataforma se detuvo mientras preparaba su inquilino. Los pasos de arriba muestran lo que hizo antes: haga usted mismo los demás, como dicen los pasos de abajo, y elimine la aplicación de incorporación si aún está en su inquilino.`,
 				bridgeRemoved: `La organización eliminó su puente mientras la plataforma preparaba su inquilino, así que la plataforma se detuvo. Los pasos de arriba muestran lo que hizo antes: eso sigue en su inquilino hasta que usted lo quite, como dice la guía.`,
 				elsewhereTitle: `Página no disponible`,
