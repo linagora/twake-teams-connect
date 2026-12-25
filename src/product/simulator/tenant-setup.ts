@@ -4,7 +4,7 @@ import { z } from 'zod';
 
 import { readQuery } from './html.js';
 import type { InvitationBlock, SimulatedEnterpriseApplication } from './directory.js';
-import type { SetupCall, SimulatedMicrosoft, SimulatedUser } from './microsoft.js';
+import type { EntraRole, SetupCall, SimulatedMicrosoft, SimulatedUser } from './microsoft.js';
 
 // What a tenant setup asks of Graph in its tenant admin's session: the tenant's enterprise
 // applications and their delegated permission grants, each as Microsoft documents it, with the
@@ -42,6 +42,37 @@ const WRITE_ASSIGNMENTS = ['AppRoleAssignment.ReadWrite.All'];
 // An invitation is made with "User.Invite.All" at the least, or with the permissions above it (Create
 // invitation, updated 2025-07-30, read 2026-12-25).
 const INVITE = ['User.Invite.All', 'User.ReadWrite.All', 'Directory.ReadWrite.All'];
+
+// The roles that Microsoft's pages ask for each kind of change, which the account behind the token holds or
+// does not: a token's permissions say what the app may do, and the account's roles what the account may
+// (Create servicePrincipal, Update servicePrincipal and Delete servicePrincipal, updated 2026-03-14;
+// Create oAuth2PermissionGrant, 2025-07-23; Grant an appRoleAssignment for a service principal, 2025-07-23;
+// Create invitation, 2025-07-30; and, for the roles of a user who assigns an app or invites a guest,
+// Manage users and groups assignment to an application and Configure external collaboration settings for
+// B2B, all read 2026-12-24 and 2026-12-25). A Global Administrator holds the rights of every role.
+const CHANGE_APPLICATIONS_ROLES: readonly EntraRole[] = [
+	'Global Administrator',
+	'Cloud Application Administrator',
+	'Application Administrator'
+];
+const GRANT_ROLES: readonly EntraRole[] = [
+	'Global Administrator',
+	'Privileged Role Administrator',
+	'Cloud Application Administrator',
+	'Application Administrator'
+];
+const ASSIGN_ROLES: readonly EntraRole[] = [
+	'Global Administrator',
+	'Cloud Application Administrator',
+	'Application Administrator',
+	'User Administrator'
+];
+// Where a tenant's guest invite settings let only the users of specific admin roles invite guests.
+const INVITING_ROLES: readonly EntraRole[] = [
+	'Global Administrator',
+	'Guest Inviter',
+	'User Administrator'
+];
 
 // Graph gives a collection in pages, each linking the next with `@odata.nextLink`. The simulator's
 // page of grants is short, so that a test meets more than one.
@@ -175,7 +206,9 @@ export function registerTenantSetupRoutes(
 		request: FastifyRequest,
 		reply: FastifyReply,
 		allowedBy: readonly string[],
-		call: SetupCall
+		call: SetupCall,
+		// The roles of which the account must hold one for a change: none for a read.
+		roles: readonly EntraRole[] | null = null
 	): Promise<Session | FastifyReply> => {
 		const token = /^Bearer (.+)$/.exec(request.headers.authorization ?? '')?.[1];
 		const access = token === undefined ? null : microsoft.findOnboardingAccess(token);
@@ -188,6 +221,9 @@ export function registerTenantSetupRoutes(
 			);
 		}
 		if (!access.scopes.some((scope) => allowedBy.includes(scope))) {
+			return sendGraphError(reply, 403, FORBIDDEN.code, FORBIDDEN.message);
+		}
+		if (roles !== null && !roles.some((role) => access.user.roles.includes(role))) {
 			return sendGraphError(reply, 403, FORBIDDEN.code, FORBIDDEN.message);
 		}
 		await microsoft.waitIfSetupCallHeld(call);
@@ -215,7 +251,13 @@ export function registerTenantSetupRoutes(
 	});
 
 	app.post('/v1.0/servicePrincipals', async (request, reply) => {
-		const authorized = await authorize(request, reply, WRITE_APPLICATIONS, 'addApplication');
+		const authorized = await authorize(
+			request,
+			reply,
+			WRITE_APPLICATIONS,
+			'addApplication',
+			CHANGE_APPLICATIONS_ROLES
+		);
 		if (isReply(authorized)) return authorized;
 		const parsed = newApplication.safeParse(request.body);
 		if (!parsed.success) {
@@ -244,7 +286,13 @@ export function registerTenantSetupRoutes(
 	// An admin has the app let only the accounts assigned to it sign in: "204 No Content" (Update
 	// serviceprincipal, updated 2026-05-19, read 2026-12-24).
 	app.patch<{ Params: { id: string } }>('/v1.0/servicePrincipals/:id', async (request, reply) => {
-		const authorized = await authorize(request, reply, WRITE_APPLICATIONS, 'requireAssignment');
+		const authorized = await authorize(
+			request,
+			reply,
+			WRITE_APPLICATIONS,
+			'requireAssignment',
+			CHANGE_APPLICATIONS_ROLES
+		);
 		if (isReply(authorized)) return authorized;
 		const parsed = requirementChange.safeParse(request.body);
 		if (!parsed.success) {
@@ -265,7 +313,13 @@ export function registerTenantSetupRoutes(
 	// Deleting an enterprise application takes its grants with it, and a session's token goes on
 	// working after the deletion of its own app's (runs of 2026-12-22 to 24).
 	app.delete<{ Params: { id: string } }>('/v1.0/servicePrincipals/:id', async (request, reply) => {
-		const authorized = await authorize(request, reply, WRITE_APPLICATIONS, 'removeApplication');
+		const authorized = await authorize(
+			request,
+			reply,
+			WRITE_APPLICATIONS,
+			'removeApplication',
+			CHANGE_APPLICATIONS_ROLES
+		);
 		if (isReply(authorized)) return authorized;
 		if (!directory.removeApplication(authorized.user.tenantId, request.params.id)) {
 			return sendGraphError(reply, 404, 'Request_ResourceNotFound', 'The resource does not exist.');
@@ -357,7 +411,7 @@ export function registerTenantSetupRoutes(
 	app.post<{ Params: { id: string } }>(
 		'/v1.0/servicePrincipals/:id/appRoleAssignedTo',
 		async (request, reply) => {
-			const authorized = await authorize(request, reply, WRITE_ASSIGNMENTS, 'assign');
+			const authorized = await authorize(request, reply, WRITE_ASSIGNMENTS, 'assign', ASSIGN_ROLES);
 			if (isReply(authorized)) return authorized;
 			const { tenantId } = authorized.user;
 			const parsed = newAssignment.safeParse(request.body);
@@ -406,8 +460,14 @@ export function registerTenantSetupRoutes(
 		if (!parsed.success) {
 			return sendGraphError(reply, 400, 'Request_BadRequest', 'Invalid invitation.');
 		}
+		// Where the tenant lets only the users of specific admin roles invite guests, an account that holds
+		// one of them invites as it did before, and any other is refused: the cross-tenant access settings
+		// refuse every invitation, whatever the roles of the account.
 		const block = directory.findInvitationBlock(tenantId);
-		if (block !== null) return sendInvitationRefusal(reply, block);
+		const isInviter = INVITING_ROLES.some((role) => authorized.user.roles.includes(role));
+		if (block !== null && !(block === 'guest invite settings' && isInviter)) {
+			return sendInvitationRefusal(reply, block);
+		}
 		const { invitedUserEmailAddress: address, inviteRedirectUrl: redirectUrl } = parsed.data;
 		const displayName = parsed.data.invitedUserDisplayName ?? null;
 		// An address that an account of the tenant carries besides its `mail`: the simulator plays that no
@@ -452,7 +512,7 @@ export function registerTenantSetupRoutes(
 	});
 
 	app.post('/v1.0/oauth2PermissionGrants', async (request, reply) => {
-		const authorized = await authorize(request, reply, WRITE_GRANTS, 'grant');
+		const authorized = await authorize(request, reply, WRITE_GRANTS, 'grant', GRANT_ROLES);
 		if (isReply(authorized)) return authorized;
 		const parsed = newGrant.safeParse(request.body);
 		if (!parsed.success) {
@@ -482,7 +542,7 @@ export function registerTenantSetupRoutes(
 	app.patch<{ Params: { id: string } }>(
 		'/v1.0/oauth2PermissionGrants/:id',
 		async (request, reply) => {
-			const authorized = await authorize(request, reply, WRITE_GRANTS, 'grant');
+			const authorized = await authorize(request, reply, WRITE_GRANTS, 'grant', GRANT_ROLES);
 			if (isReply(authorized)) return authorized;
 			const parsed = grantChange.safeParse(request.body);
 			if (!parsed.success) {
