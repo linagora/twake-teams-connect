@@ -288,17 +288,33 @@ export interface LinkingTexts {
 	readonly microsoftAsks: string;
 	// The first message to a person the allowlist names: what a link lets the bridge do in their
 	// name, then the sign-in offer, then what Microsoft asks at the URLs, then how long they stay
-	// valid.
+	// valid, then, where the access to some tenants is being prepared, that. A first message with no
+	// URL to give is the introduction, that, and the pointer to the commands that the validity ends
+	// with.
 	readonly firstSignInUrls: {
 		readonly introduction: string;
 		readonly validity: OneOrSeveral;
+		readonly help: string;
 	};
 	// Once the allowlist names a tenant for a person that it did not name before.
 	readonly addedSignInUrls: OneOrSeveral;
+	// Once the account is ready in each tenant that the bot told a person their access to was being
+	// prepared: the sign-in offer of each, which follows.
+	readonly readySignInUrls: OneOrSeveral;
+	// The tenants whose access is being prepared, named after a word that says what they are, which
+	// the bot has no sign-in URL of yet. What the bot tells once, where it promises to write again
+	// with the sign-in URL once the account is ready; and what it answers to a command, where it
+	// promises nothing, since the person may hold a URL of an earlier offer.
+	readonly beingPrepared: {
+		readonly announced: (tenants: readonly string[], formats: Formats) => string;
+		readonly unavailable: (tenants: readonly string[], formats: Formats) => string;
+	};
 	readonly allLinked: string;
 	readonly linkStatus: {
 		readonly title: string;
 		readonly none: (tenant: string) => string;
+		// A tenant with no link whose access is being prepared.
+		readonly preparing: (tenant: string) => string;
 		readonly broken: (tenant: string, linkKind: LinkKind) => string;
 		readonly active: (tenant: string, linkKind: LinkKind, receivesEvents: boolean) => string;
 	};
@@ -335,6 +351,9 @@ export interface ChatsTexts {
 	readonly unsupported: (email: string) => string;
 	readonly failed: (email: string) => string;
 	readonly linkBroken: (email: string, tenant: string) => string;
+	// The address is that of a tenant of the person's entry whose access is being prepared, where
+	// they have no link yet: the chat waits for it.
+	readonly beingPrepared: (email: string, tenant: string) => string;
 	// The chat's portal room got encrypted, which the bridge relays no more.
 	readonly encrypted: (email: string) => string;
 	// In the portal room of a licensed account's 1:1, once the Teams user it is with has a 1:1 with

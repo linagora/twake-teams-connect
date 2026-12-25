@@ -12,10 +12,12 @@ import { LISTEN_HOST_FOR_CONTAINERS } from './synapse.js';
 // A bridge that runs against it gets ready, which is all that a test of the platform asks of the
 // bridge's process: it answers the registration of the bridge bot and the check of the bot's token,
 // the two calls of the bridge's readiness (`ensureBot` and `isTokenAccepted`, src/homeserver/
-// gateway.ts). It knows no other account and no room, as a homeserver whose people have not signed in
-// yet, so that the bridge bot finds no Matrix account to write to, which Twake Chat makes when its
-// user first signs in. What a bridge does with real accounts, rooms and messages is the bridge's own
-// black-box suite's, against a Synapse.
+// gateway.ts). It knows no other account unless a test gives it one, as a homeserver whose people
+// have not signed in yet, so that the bridge bot finds no Matrix account to write to, which Twake Chat
+// makes when its user first signs in. For an account it knows, it opens the direct chat that the bot
+// asks for and keeps what the bot writes there, so that a test of the platform sees what the bot says
+// once a session made an account ready; what a bridge does with real rooms and messages is the
+// bridge's own black-box suite's, against a Synapse.
 export interface FakeHomeserver {
 	// Where the platform reaches it, with no trailing slash.
 	readonly url: string;
@@ -24,6 +26,16 @@ export interface FakeHomeserver {
 	readonly requests: readonly { readonly path: string; readonly authorization: string | null }[];
 	// What it answers from now on.
 	answerWith(behaviour: HomeserverBehaviour): void;
+	// A person whose Matrix account exists, as one who signed in to Twake Chat: the bridge bot finds
+	// their profile, opens a direct chat with them, and what it writes there is kept in `messages`.
+	knowAccount(userId: string): void;
+	// What the bridge bot wrote in the rooms it opened, in order.
+	readonly messages: readonly {
+		readonly roomId: string;
+		// The person whom the bot opened the room for.
+		readonly to: string | null;
+		readonly body: string;
+	}[];
 	close(): Promise<void>;
 }
 
@@ -44,12 +56,21 @@ export interface FakeHomeserverOptions {
 const VERSIONS_PATH = '/_matrix/client/versions';
 const REGISTER_PATH = '/_matrix/client/v3/register';
 const WHO_AM_I_PATH = '/_matrix/client/v3/account/whoami';
+const CREATE_ROOM_PATH = '/_matrix/client/v3/createRoom';
+const PROFILE_PATH = /\/_matrix\/client\/v3\/profile\/([^/]+)$/;
+const ENCRYPTION_STATE_PATH = /\/_matrix\/client\/v3\/rooms\/[^/]+\/state\/m\.room\.encryption\/?$/;
+const SEND_PATH = /\/_matrix\/client\/v3\/rooms\/([^/]+)\/send\/m\.room\.message\/[^/]+$/;
 
 export async function startFakeHomeserver(
 	options: FakeHomeserverOptions = {}
 ): Promise<FakeHomeserver> {
 	const requests: { path: string; authorization: string | null }[] = [];
 	let behaviour: HomeserverBehaviour = 'versions';
+	const knownAccounts = new Set<string>();
+	const messages: { roomId: string; to: string | null; body: string }[] = [];
+	const invitees = new Map<string, string>();
+	let roomCount = 0;
+	let eventCount = 0;
 	const app = fastify({ logger: false });
 	const unrecognized = {
 		errcode: 'M_UNRECOGNIZED',
@@ -64,6 +85,14 @@ export async function startFakeHomeserver(
 		const path = record(request.url, request.headers.authorization);
 		if (path.endsWith(WHO_AM_I_PATH))
 			return reply.send({ user_id: '@teamsbot:fake', is_guest: false });
+		// A direct chat that the bridge bot opened is not encrypted: the room has no such state.
+		if (ENCRYPTION_STATE_PATH.test(path)) {
+			return reply.code(404).send({ errcode: 'M_NOT_FOUND', error: 'No such state' });
+		}
+		const profile = PROFILE_PATH.exec(path);
+		if (profile !== null && knownAccounts.has(decodeURIComponent(profile[1] ?? ''))) {
+			return reply.send({});
+		}
 		if (!path.endsWith(VERSIONS_PATH)) return reply.code(404).send(unrecognized);
 		if (behaviour === 'versions') return reply.send({ versions: ['v1.1', 'v1.11'] });
 		if (behaviour === 'not a homeserver') {
@@ -71,13 +100,38 @@ export async function startFakeHomeserver(
 		}
 		return reply.code(behaviour.status).send({ errcode: 'M_UNKNOWN', error: 'Not today' });
 	});
+	// A room that the bridge bot opens for a person, as the direct chat where it writes to them.
 	app.post('/*', async (request, reply) => {
 		const path = record(request.url, request.headers.authorization);
+		if (path.endsWith(CREATE_ROOM_PATH)) {
+			roomCount += 1;
+			const roomId = `!room-${String(roomCount)}:fake`;
+			const creation: unknown = request.body;
+			const invite =
+				typeof creation === 'object' && creation !== null && 'invite' in creation
+					? creation.invite
+					: null;
+			const [invitee] = Array.isArray(invite) ? (invite as unknown[]) : [];
+			if (typeof invitee === 'string') invitees.set(roomId, invitee);
+			return reply.send({ room_id: roomId });
+		}
 		if (!path.endsWith(REGISTER_PATH)) return reply.code(404).send(unrecognized);
 		const body: unknown = request.body;
 		const username =
 			typeof body === 'object' && body !== null && 'username' in body ? String(body.username) : '';
 		return reply.send({ user_id: `@${username}:fake` });
+	});
+	// A message of the bridge bot, which the fake keeps and takes as sent.
+	app.put('/*', async (request, reply) => {
+		const path = record(request.url, request.headers.authorization);
+		const sent = SEND_PATH.exec(path);
+		if (sent === null) return reply.code(404).send(unrecognized);
+		const body: unknown = request.body;
+		const text = typeof body === 'object' && body !== null && 'body' in body ? body.body : '';
+		const roomId = decodeURIComponent(sent[1] ?? '');
+		messages.push({ roomId, to: invitees.get(roomId) ?? null, body: String(text) });
+		eventCount += 1;
+		return reply.send({ event_id: `$event-${String(eventCount)}` });
 	});
 	await app.listen({ host: options.listenHost ?? LISTEN_HOST_FOR_CONTAINERS, port: 0 });
 	const address = app.server.address();
@@ -88,6 +142,10 @@ export async function startFakeHomeserver(
 		answerWith: (next) => {
 			behaviour = next;
 		},
+		knowAccount: (userId) => {
+			knownAccounts.add(userId);
+		},
+		messages,
 		close: () => app.close()
 	};
 }

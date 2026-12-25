@@ -1,6 +1,8 @@
+import { allowlistSchema } from '../../config.js';
 import type { Language } from '../../i18n/languages.js';
 import { makeRedirectUri } from '../../modules/link/sign-in.js';
 import type { PlatformConfig } from '../config.js';
+import type { PreparingTenants } from '../connections/readiness.js';
 import type { BridgePorts } from './ports.js';
 import { APPSERVICE_ID, BOT_LOCALPART, GHOST_LOCALPART_PREFIX } from './registrations.js';
 import type { BridgeSecrets } from './secrets.js';
@@ -22,15 +24,29 @@ export function makeBridgeUrl(base: string, bridgeId: string): string {
 	return `${base.replace(/\/+$/, '')}/bridges/${bridgeId}`;
 }
 
+// The bridge's ALLOWLIST: the stored allowlist as it is, with `preparing` added to the entry of each
+// person who waits for a tenant. The stored allowlist, and every answer of the platform, keep their
+// shape: only the bridge's process gets the key.
+export function makeAllowlistSetting(allowlist: unknown, preparing: PreparingTenants): unknown {
+	if (preparing.size === 0) return allowlist;
+	return allowlistSchema.parse(allowlist).map((entry) => {
+		const names = preparing.get(entry.matrixUserId);
+		return names === undefined ? entry : { ...entry, preparing: names };
+	});
+}
+
 // A bridge's settings: the platform's BRIDGE_ ones first, then its own, which they cannot change.
 // Whether this start is the bridge's last is the platform's to say, as the one that deletes it (#318).
+// Its allowlist carries, for each person, the tenants being prepared for them, which the platform
+// computes at each start (#386).
 export function makeBridgeSettings(
 	config: PlatformConfig,
 	bridge: PlatformBridge,
 	secrets: BridgeSecrets,
 	databaseUrl: string,
 	ports: BridgePorts,
-	beingRemoved: boolean
+	beingRemoved: boolean,
+	preparing: PreparingTenants
 ): Record<string, string> {
 	return {
 		...config.bridgeSettings,
@@ -56,7 +72,7 @@ export function makeBridgeSettings(
 		SIGN_IN_REDIRECT_URI: makeRedirectUri(config.publicUrl),
 		SIGN_IN_STATE_PREFIX: makeStatePrefix(bridge.id),
 		TENANTS: JSON.stringify(bridge.tenants),
-		ALLOWLIST: JSON.stringify(bridge.allowlist),
+		ALLOWLIST: JSON.stringify(makeAllowlistSetting(bridge.allowlist, preparing)),
 		BEING_REMOVED: String(beingRemoved),
 		HTTP_HOST: '127.0.0.1',
 		HTTP_PORT: String(ports.http),

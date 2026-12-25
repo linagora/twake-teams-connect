@@ -22,7 +22,7 @@ import { makeCatchUpWorker } from './modules/catch-up/worker.js';
 import { GhostDirectory } from './modules/bridging/ghosts.js';
 import { makeDirectChatCheckWorker } from './modules/bot/direct-chat-checks.js';
 import {
-	endOffersTheAllowlistNoLongerNames,
+	endOffersAndNoticesTheAllowlistNoLongerNames,
 	makeFirstMessageWorker
 } from './modules/bot/first-messages.js';
 import { makeChatRequestWorker } from './modules/chat-request/worker.js';
@@ -334,7 +334,7 @@ async function start(config: Config, logger: Logger): Promise<void> {
 		});
 		await forgetLanguagesTheAllowlistNoLongerNames({ database, allowlist, logger });
 	}
-	await endOffersTheAllowlistNoLongerNames({ database, allowlist, logger });
+	await endOffersAndNoticesTheAllowlistNoLongerNames({ database, allowlist, logger });
 	await app.listen({ host: config.httpHost, port: config.httpPort });
 	relay.start();
 	subscriptionManager.start();

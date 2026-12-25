@@ -66,15 +66,23 @@ The report that tells the bridge admin of a failure only they can mend, such as 
 _Avoid_: alarm, page
 
 **Allowlist**:
-The internal users who may link, kept by the bridge admin in the bridge's configuration: for each one, their Matrix account, the email address their Teams accounts carry, and the tenants where they have one. French: liste d'autorisation.
+The internal users who may link, kept by the bridge admin in the bridge's configuration: for each one, their Matrix account, the email address their Teams accounts carry, and the tenants where they have one. On the platform, the bridge's start also tells it which of those tenants are still being prepared for the person. French: liste d'autorisation.
 _Avoid_: whitelist, ACL
+
+**Tenant being prepared**:
+A tenant of an internal user's allowlist entry where their account is not ready yet, because a tenant setup has not assigned it, and where they have no link: the bridge bot gives them no sign-in URL of it, which Microsoft would refuse, and says that the access there is being prepared. A tenant set up by hand is never being prepared. French: tenant en cours de préparation.
+_Avoid_: pending tenant, inactive tenant
+
+**Preparation notice**:
+The bridge bot's writing, on its own, that an internal user's access to a tenant being prepared is being prepared, and that it writes again with the sign-in URL once the account there is ready: in the first message, or in a message of its own. The bridge records each notice, so that it makes it once. French: avis de préparation.
+_Avoid_: waiting message, delay message
 
 **Sign-in URL**:
 The address the bridge bot sends an internal user for one tenant of their allowlist entry without a link, or whose link broke. Each visit opens a sign-in at that tenant, until the tenant has a link that is not broken, and only while the bridge admin has let double puppeting cover the internal user. French: adresse de connexion.
 _Avoid_: sign-in link, login URL
 
 **Sign-in offer**:
-The bridge bot's writing, on its own, of the sign-in URL of one tenant of an internal user's allowlist entry: in the first message, or in a message of its own once the allowlist names the tenant for them: a tenant added to their entry, or one named again after the allowlist dropped it. The bridge records each offer, so that it makes it once. French: offre de connexion.
+The bridge bot's writing, on its own, of the sign-in URL of one tenant of an internal user's allowlist entry: in the first message, or in a message of its own: once the allowlist names the tenant for them, as a tenant added to their entry or one named again after the allowlist dropped it, or once the account is ready in a tenant that was being prepared. The bridge records each offer, so that it makes it once. French: offre de connexion.
 _Avoid_: invitation, proposal
 
 **File URL**:
@@ -106,7 +114,7 @@ The language in which the bridge bot writes to an internal user, in their direct
 _Avoid_: user language, locale
 
 **First message**:
-What the bridge bot writes first to an internal user the allowlist names, in the direct chat they have with it, or in an unencrypted one it opens once their Matrix account exists: that they may link, what a link lets the bridge do in their name, and a sign-in offer for each tenant of their entry without a link. French: premier message.
+What the bridge bot writes first to an internal user the allowlist names, in the direct chat they have with it, or in an unencrypted one it opens once their Matrix account exists: that they may link, what a link lets the bridge do in their name, a sign-in offer for each tenant of their entry without a link whose account is ready, and a preparation notice for each tenant being prepared. French: premier message.
 _Avoid_: welcome message, onboarding message
 
 **Ghost**:

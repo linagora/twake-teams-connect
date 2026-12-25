@@ -3,7 +3,7 @@ import { z } from 'zod';
 
 import type { DatabaseTransaction } from '../../infra/db.js';
 import type { Notice } from '../../notices.js';
-import { hasEmailDomain, type Allowlist } from '../link/allowlist.js';
+import { hasEmailDomain, listPreparingTenants, type Allowlist } from '../link/allowlist.js';
 import { links } from '../link/schema.js';
 import {
 	fetchAddressesOfLinkedPeopleSeen,
@@ -30,7 +30,8 @@ export async function requestChat(
 	allowlist: Allowlist,
 	command: ChatCommand
 ): Promise<Notice | null> {
-	if (allowlist.findUser(command.userId) === null) return { kind: 'notOnAllowlist' };
+	const user = allowlist.findUser(command.userId);
+	if (user === null) return { kind: 'notOnAllowlist' };
 	const words = command.argument.split(/\s+/).filter((word) => word !== '');
 	if (words.length === 0 || words.some((word) => !addressSchema.safeParse(word).success)) {
 		return { kind: 'chatUsage' };
@@ -41,10 +42,29 @@ export async function requestChat(
 		.from(links)
 		.where(eq(links.matrixUserId, command.userId))
 		.orderBy(asc(links.linkedAt));
-	// Without a link, no chat started from Teams would reach the user either.
-	if (userLinks.length === 0) return { kind: 'noLink', tenant: null };
+	// Without a link, no chat started from Teams would reach the user either. The answer tells why the
+	// user has none yet where the access to their tenants is being prepared (#386).
+	const linkedTenantIds = new Set(userLinks.map(({ tenantId }) => tenantId));
+	const preparing = listPreparingTenants(user, linkedTenantIds);
+	if (userLinks.length === 0) {
+		return { kind: 'noLink', tenant: null, preparing: preparing.map(({ name }) => name) };
+	}
 	const choice = await chooseRequestLink(tx, allowlist, command.userId, userLinks, emails);
-	if (choice.kind === 'unreachable') return { kind: 'chatUnsupported', email: choice.email };
+	if (choice.kind === 'unreachable') {
+		// An address of a tenant whose access is being prepared for the user is reached once it is
+		// ready: the chat is not unsupported, it waits. The answer names the one of those addresses that
+		// sorts first, and none of the others, so that the order the user typed the addresses in changes
+		// nothing to it, whether they are mixed with addresses that no tenant of the user reaches or not.
+		const waiting = choice.emails
+			.flatMap((email) => {
+				const tenant = preparing.find((candidate) => hasEmailDomain(candidate, email));
+				return tenant === undefined ? [] : [{ email, tenant }];
+			})
+			.sort((one, other) => one.email.toLowerCase().localeCompare(other.email.toLowerCase()))[0];
+		return waiting === undefined
+			? { kind: 'chatUnsupported', email: choice.emails[0] }
+			: { kind: 'chatBeingPrepared', email: waiting.email, tenant: waiting.tenant.name };
+	}
 	if (choice.kind === 'noCommonLink') return { kind: 'groupChatNoLink' };
 	// People who all have a link talk in Twake Chat already, and no room would mirror a Teams chat of
 	// theirs: the bridge creates none (docs/decisions.md, 2026-12-24, "The command checks that a
@@ -86,7 +106,9 @@ async function areAllPeopleSeenAndLinked(
 
 type RequestLinkChoice =
 	| { readonly kind: 'link'; readonly linkId: string }
-	| { readonly kind: 'unreachable'; readonly email: string }
+	// Each address that no link reaches, in the order typed, the first of which the answer names unless
+	// one is of a tenant being prepared.
+	| { readonly kind: 'unreachable'; readonly emails: readonly [string, ...string[]] }
 	| { readonly kind: 'noCommonLink' };
 
 // The link the chat goes through: of those that reach every address, the one that saw the most of
@@ -106,8 +128,12 @@ async function chooseRequestLink(
 		const tenant = allowlist.findTenant(link.tenantId);
 		return link.kind === 'guest' && tenant !== null && hasEmailDomain(tenant, email);
 	};
-	const unreachable = emails.find((email) => !userLinks.some((link) => reaches(link, email)));
-	if (unreachable !== undefined) return { kind: 'unreachable', email: unreachable };
+	const [firstUnreachable, ...otherUnreachable] = emails.filter(
+		(email) => !userLinks.some((link) => reaches(link, email))
+	);
+	if (firstUnreachable !== undefined) {
+		return { kind: 'unreachable', emails: [firstUnreachable, ...otherUnreachable] };
+	}
 	const [oldest, ...others] = userLinks.filter((link) =>
 		emails.every((email) => reaches(link, email))
 	);

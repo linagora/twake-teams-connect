@@ -463,17 +463,34 @@ export const ENGLISH: Catalogue = {
 					one: 'This sign-in URL stays valid until the account is linked. Send “help” to see the commands.',
 					several:
 						'These sign-in URLs stay valid until the tenant’s account is linked. Send “help” to see the commands.'
-				}
+				},
+				help: 'Send “help” to see the commands.'
 			},
 			addedSignInUrls: {
 				one: 'Your access to the Teams bridge has changed. To link your Teams account in the following tenant, open its sign-in URL and sign in:',
 				several:
 					'Your access to the Teams bridge has changed. To link your Teams accounts in the following tenants, open the sign-in URL of each and sign in:'
 			},
+			readySignInUrls: {
+				one: 'Your access to the following tenant is ready. To link your Teams account, open its sign-in URL and sign in:',
+				several:
+					'Your access to the following tenants is ready. To link your Teams accounts, open the sign-in URL of each and sign in:'
+			},
+			beingPrepared: {
+				announced: (tenants, formats) =>
+					tenants.length > 1
+						? `Your access to the tenants ${formats.list(tenants)} is being prepared: I will write to you again, with their sign-in URLs, as soon as each is ready.`
+						: `Your access to the tenant ${formats.list(tenants)} is being prepared: I will write to you again, with its sign-in URL, as soon as it is ready.`,
+				unavailable: (tenants, formats) =>
+					tenants.length > 1
+						? `Your access to the tenants ${formats.list(tenants)} is being prepared: their sign-in URLs are not available yet.`
+						: `Your access to the tenant ${formats.list(tenants)} is being prepared: its sign-in URL is not available yet.`
+			},
 			allLinked: 'Each of your tenants already has an active link: send “status” to see them.',
 			linkStatus: {
 				title: 'Status of your links:',
 				none: (tenant) => `• ${tenant}: none`,
+				preparing: (tenant) => `• ${tenant}: none yet, your access is being prepared`,
 				broken: (tenant, linkKind) =>
 					`• ${tenant}: broken (${ACCOUNT_KINDS[linkKind]}), send “link” to restore it`,
 				active: (tenant, linkKind, receivesEvents) =>
@@ -536,6 +553,8 @@ export const ENGLISH: Catalogue = {
 			failed: (email) => `The bridge could not open the Teams chat with ${email}: try again later.`,
 			linkBroken: (email, tenant) =>
 				`The bridge could not open the Teams chat with ${email}: your link with ${tenant} is broken. To restore it, open the sign-in URL sent above, or send “link” to receive one; then ask for this chat again.`,
+			beingPrepared: (email, tenant) =>
+				`The bridge cannot open a Teams chat with ${email} yet: your access to the tenant ${tenant}, where this address is, is being prepared.`,
 			encrypted: (email) =>
 				`The room for your Teams chat with ${email} is end-to-end encrypted: the bridge no longer relays it.`,
 			guestAccountRoom: (tenant, url) =>

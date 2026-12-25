@@ -119,16 +119,44 @@ const SAMPLES: Samples = {
 	unknownCommand: [sample({ kind: 'unknownCommand' }, (language) => named(language, 'help'))],
 	notOnAllowlist: [sample({ kind: 'notOnAllowlist' })],
 	signInUrls: [
-		sample({ kind: 'signInUrls', urls: URLS_OF_ONE }, () => SHOWN_OF_ONE),
-		sample({ kind: 'signInUrls', urls: URLS_OF_TWO }, () => SHOWN_OF_TWO)
+		sample({ kind: 'signInUrls', urls: URLS_OF_ONE, preparing: [] }, () => SHOWN_OF_ONE),
+		sample({ kind: 'signInUrls', urls: URLS_OF_TWO, preparing: [] }, () => SHOWN_OF_TWO),
+		sample({ kind: 'signInUrls', urls: URLS_OF_ONE, preparing: [FABRIKAM] }, () => [
+			...SHOWN_OF_ONE,
+			FABRIKAM
+		]),
+		sample({ kind: 'signInUrls', urls: [], preparing: [CONTOSO] }, () => [CONTOSO]),
+		sample({ kind: 'signInUrls', urls: [], preparing: [CONTOSO, FABRIKAM, NORTHWIND] }, () => [
+			CONTOSO,
+			FABRIKAM,
+			NORTHWIND
+		])
 	],
 	firstSignInUrls: [
-		sample({ kind: 'firstSignInUrls', urls: URLS_OF_ONE }, (language) => [
+		sample({ kind: 'firstSignInUrls', urls: URLS_OF_ONE, preparing: [] }, (language) => [
 			...SHOWN_OF_ONE,
 			...named(language, 'unlink', 'help')
 		]),
-		sample({ kind: 'firstSignInUrls', urls: URLS_OF_TWO }, (language) => [
+		sample({ kind: 'firstSignInUrls', urls: URLS_OF_TWO, preparing: [] }, (language) => [
 			...SHOWN_OF_TWO,
+			...named(language, 'unlink', 'help')
+		]),
+		sample({ kind: 'firstSignInUrls', urls: URLS_OF_ONE, preparing: [FABRIKAM] }, (language) => [
+			...SHOWN_OF_ONE,
+			FABRIKAM,
+			...named(language, 'unlink', 'help')
+		]),
+		sample(
+			{ kind: 'firstSignInUrls', urls: URLS_OF_ONE, preparing: [FABRIKAM, NORTHWIND] },
+			(language) => [...SHOWN_OF_ONE, FABRIKAM, NORTHWIND, ...named(language, 'unlink', 'help')]
+		),
+		sample({ kind: 'firstSignInUrls', urls: [], preparing: [CONTOSO] }, (language) => [
+			CONTOSO,
+			...named(language, 'unlink', 'help')
+		]),
+		sample({ kind: 'firstSignInUrls', urls: [], preparing: [CONTOSO, FABRIKAM] }, (language) => [
+			CONTOSO,
+			FABRIKAM,
 			...named(language, 'unlink', 'help')
 		])
 	],
@@ -136,12 +164,32 @@ const SAMPLES: Samples = {
 		sample({ kind: 'addedSignInUrls', urls: URLS_OF_ONE }, () => SHOWN_OF_ONE),
 		sample({ kind: 'addedSignInUrls', urls: URLS_OF_TWO }, () => SHOWN_OF_TWO)
 	],
+	readySignInUrls: [
+		sample({ kind: 'readySignInUrls', urls: URLS_OF_ONE }, () => SHOWN_OF_ONE),
+		sample({ kind: 'readySignInUrls', urls: URLS_OF_TWO }, () => SHOWN_OF_TWO)
+	],
+	tenantsBeingPrepared: [
+		sample({ kind: 'tenantsBeingPrepared', tenants: [CONTOSO] }, () => [CONTOSO]),
+		sample({ kind: 'tenantsBeingPrepared', tenants: [CONTOSO, FABRIKAM, NORTHWIND] }, () => [
+			CONTOSO,
+			FABRIKAM,
+			NORTHWIND
+		])
+	],
 	allLinked: [sample({ kind: 'allLinked' }, (language) => named(language, 'status'))],
 	linkStatus: [
 		sample(
 			{
 				kind: 'linkStatus',
-				tenants: [{ tenant: CONTOSO, linkKind: 'licensed', broken: false, receivesEvents: true }]
+				tenants: [
+					{
+						tenant: CONTOSO,
+						linkKind: 'licensed',
+						broken: false,
+						beingPrepared: false,
+						receivesEvents: true
+					}
+				]
 			},
 			() => [CONTOSO]
 		),
@@ -149,13 +197,59 @@ const SAMPLES: Samples = {
 			{
 				kind: 'linkStatus',
 				tenants: [
-					{ tenant: CONTOSO, linkKind: null, broken: false, receivesEvents: true },
-					{ tenant: FABRIKAM, linkKind: 'guest', broken: false, receivesEvents: false },
-					{ tenant: NORTHWIND, linkKind: 'licensed', broken: true, receivesEvents: true },
-					{ tenant: ADATUM, linkKind: 'guest', broken: true, receivesEvents: false }
+					{
+						tenant: CONTOSO,
+						linkKind: null,
+						broken: false,
+						beingPrepared: false,
+						receivesEvents: true
+					},
+					{
+						tenant: FABRIKAM,
+						linkKind: 'guest',
+						broken: false,
+						beingPrepared: false,
+						receivesEvents: false
+					},
+					{
+						tenant: NORTHWIND,
+						linkKind: 'licensed',
+						broken: true,
+						beingPrepared: false,
+						receivesEvents: true
+					},
+					{
+						tenant: ADATUM,
+						linkKind: 'guest',
+						broken: true,
+						beingPrepared: false,
+						receivesEvents: false
+					}
 				]
 			},
 			(language) => [CONTOSO, FABRIKAM, NORTHWIND, ADATUM, ...named(language, 'link')]
+		),
+		sample(
+			{
+				kind: 'linkStatus',
+				tenants: [
+					{
+						tenant: CONTOSO,
+						linkKind: 'licensed',
+						broken: false,
+						beingPrepared: false,
+						receivesEvents: true
+					},
+					{
+						tenant: FABRIKAM,
+						linkKind: null,
+						broken: false,
+						beingPrepared: true,
+						receivesEvents: true
+					}
+				]
+			},
+			() => [CONTOSO, FABRIKAM]
 		)
 	],
 	unlinked: [
@@ -181,8 +275,12 @@ const SAMPLES: Samples = {
 		sample({ kind: 'portalRoomClosed', cause: 'removed' }, (language) => [chatCommand(language)])
 	],
 	noLink: [
-		sample({ kind: 'noLink', tenant: null }),
-		sample({ kind: 'noLink', tenant: CONTOSO }, () => [CONTOSO])
+		sample({ kind: 'noLink', tenant: null, preparing: [] }),
+		sample({ kind: 'noLink', tenant: CONTOSO, preparing: [] }, () => [CONTOSO]),
+		sample({ kind: 'noLink', tenant: null, preparing: [CONTOSO, FABRIKAM] }, () => [
+			CONTOSO,
+			FABRIKAM
+		])
 	],
 	unknownTenant: [
 		sample({ kind: 'unknownTenant', tenants: [CONTOSO, FABRIKAM] }, () => [CONTOSO, FABRIKAM])
@@ -229,6 +327,9 @@ const SAMPLES: Samples = {
 			CONTOSO,
 			...named(language, 'link')
 		])
+	],
+	chatBeingPrepared: [
+		sample({ kind: 'chatBeingPrepared', email: EMAIL, tenant: FABRIKAM }, () => [EMAIL, FABRIKAM])
 	],
 	chatEncrypted: [sample({ kind: 'chatEncrypted', email: EMAIL }, () => [EMAIL])],
 	sendFailed: [sample({ kind: 'sendFailed' })],
@@ -305,7 +406,13 @@ describe('every notice of the bridge bot, written in each of the seven languages
 		);
 
 		expect(new Set(givingUrls.map(({ notice }) => notice.kind))).toEqual(
-			new Set<Kind>(['signInUrls', 'firstSignInUrls', 'addedSignInUrls', 'linkBroken'])
+			new Set<Kind>([
+				'signInUrls',
+				'firstSignInUrls',
+				'addedSignInUrls',
+				'readySignInUrls',
+				'linkBroken'
+			])
 		);
 		for (const language of LANGUAGES) {
 			for (const { notice } of givingUrls) {

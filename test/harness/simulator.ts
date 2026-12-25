@@ -37,6 +37,9 @@ export interface AttachedFile {
 
 const issuedTokens = z.object({ tokens: z.array(z.string()) });
 const addedUser = z.object({ id: z.string() });
+const externalUserState = z.object({
+	externalUserState: z.enum(['PendingAcceptance', 'Accepted']).nullable()
+});
 const consentState = z.object({ consented: z.boolean() });
 const heldApplications = z.object({
 	applications: z.array(
@@ -201,6 +204,34 @@ export class SimulatorControl {
 	// A tenant admin gives an account other Entra roles, or takes them away: its next sign-in has them.
 	async setRoles(userId: string, roles: readonly EntraRole[]): Promise<void> {
 		await this.#send('POST', `/_control/users/${encodeURIComponent(userId)}/roles`, { roles });
+	}
+
+	// Adds a guest account whose invitation is pending, as one a tenant admin invited: its person's
+	// sign-in at the bridge's app accepts the invitation. Returns its Teams user id.
+	async addPendingGuest(
+		tenantId: string,
+		email: string,
+		displayName: string | null = null
+	): Promise<string> {
+		const response = await this.#send(
+			'POST',
+			`/_control/tenants/${encodeURIComponent(tenantId)}/users`,
+			{
+				email,
+				type: 'Guest',
+				invitationPending: true,
+				...(displayName === null ? {} : { displayName })
+			}
+		);
+		return addedUser.parse(await response.json()).id;
+	}
+
+	// How the account's invitation stands: `PendingAcceptance` until its person signs in, then
+	// `Accepted`, and none for a member, whom nobody invited.
+	async fetchExternalUserState(userId: string): Promise<'PendingAcceptance' | 'Accepted' | null> {
+		const response = await fetch(`${this.#url}/_control/users/${encodeURIComponent(userId)}`);
+		if (!response.ok) throw new Error(`Reading the account failed with ${response.status}`);
+		return externalUserState.parse(await response.json()).externalUserState;
 	}
 
 	// Microsoft plays one more tenant, with the verified domains its organization lists.

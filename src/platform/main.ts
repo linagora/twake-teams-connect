@@ -14,6 +14,7 @@ import { startBridge, type BridgeRunnerDeps } from './bridges/creation.js';
 import { followHomeserverPattern } from './bridges/homeserver-url.js';
 import { makeLinkPeriodsCopy } from './bridges/link-periods.js';
 import { makeBridgeLocks } from './bridges/locks.js';
+import { makeToldTenants } from './connections/readiness.js';
 import { makeBridgeProcesses } from './bridges/processes.js';
 import { fetchInterruptedBridgeWork, resumeBridgeWorkAndForget } from './bridges/resume.js';
 import {
@@ -82,6 +83,7 @@ async function start(config: PlatformConfig, logger: Logger): Promise<void> {
 		secretBox: makeSecretBox(config.secretKey),
 		processes,
 		locks: makeBridgeLocks(),
+		told: makeToldTenants(),
 		registrar: makeOrganizationRegistrar({
 			controlPlane,
 			updateTimeoutMs: config.controlPlaneUpdateTimeoutMs

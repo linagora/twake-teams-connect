@@ -114,6 +114,30 @@ export const TENANT_ADDED_STARTS: Readonly<Record<Language, RegExp>> = {
 	vi: /^Quyền truy cập của bạn vào cầu nối Teams đã thay đổi/
 };
 
+// How the two more messages that the bridge bot writes on its own start, in each language (#386): the
+// one that gives the sign-in URL of tenants it told a person were being prepared, once the account
+// is ready, and the one that tells a person who had a first message that the access to a tenant is
+// being prepared. The second starts as the answer to a command that gives no URL for such a tenant
+// does, so that it is told by its promise to write again.
+export const READY_SIGN_IN_URLS_STARTS: Readonly<Record<Language, RegExp>> = {
+	de: /^Ihr Zugriff auf (den|die) folgenden Mandanten steht bereit/,
+	en: /^Your access to the following tenants? is ready/,
+	es: /^Su acceso a(l| los) siguientes? inquilinos? está listo/,
+	fr: /^Votre accès aux? tenants? suivants? est prêt/,
+	it: /^Il Suo accesso a(l|i) tenant seguent[ei] è pronto/,
+	ru: /^Ваш доступ к следующ(ему|им) арендатор(у|ам) готов/,
+	vi: /^Quyền truy cập của bạn vào (các )?tenant sau đã sẵn sàng/
+};
+export const TENANTS_BEING_PREPARED_STARTS: Readonly<Record<Language, RegExp>> = {
+	de: /^Ihr Zugriff auf (den|die) Mandanten .+ wird vorbereitet: Sobald /,
+	en: /^Your access to the tenants? .+ is being prepared: I will write to you again/,
+	es: /^Su acceso a(l| los) inquilinos? .+ se está preparando: le escribiré de nuevo/,
+	fr: /^Votre accès aux? tenants? .+ est en cours de préparation : je vous écrirai de nouveau/,
+	it: /^Il Suo accesso a(l|i) tenant .+ è in preparazione: Le scriverò di nuovo/,
+	ru: /^Ваш доступ к арендатор(у|ам) .+ подготавливается: как только /,
+	vi: /^Quyền truy cập của bạn vào (các )?tenant .+ đang được chuẩn bị: ngay khi /
+};
+
 // What a page says of its language and of the readers it may not be given to: the language in its
 // document, for a screen reader, and in its Content-Language header, for the browser, and a cache
 // that held it would have to ask for the reader's Accept-Language first.

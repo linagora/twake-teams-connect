@@ -474,18 +474,35 @@ export const GERMAN: Catalogue = {
 					one: 'Diese Anmelde-URL bleibt gültig, bis das Konto verknüpft ist. Senden Sie „help“, um die Befehle zu sehen.',
 					several:
 						'Diese Anmelde-URLs bleiben gültig, bis das Konto des jeweiligen Mandanten verknüpft ist. Senden Sie „help“, um die Befehle zu sehen.'
-				}
+				},
+				help: 'Senden Sie „help“, um die Befehle zu sehen.'
 			},
 			addedSignInUrls: {
 				one: 'Ihr Zugriff auf die Teams-Bridge hat sich geändert. Um Ihr Teams-Konto des folgenden Mandanten zu verknüpfen, öffnen Sie dessen Anmelde-URL und melden Sie sich an:',
 				several:
 					'Ihr Zugriff auf die Teams-Bridge hat sich geändert. Um Ihre Teams-Konten der folgenden Mandanten zu verknüpfen, öffnen Sie die Anmelde-URL jedes Mandanten und melden Sie sich an:'
 			},
+			readySignInUrls: {
+				one: 'Ihr Zugriff auf den folgenden Mandanten steht bereit. Um Ihr Teams-Konto zu verknüpfen, öffnen Sie dessen Anmelde-URL und melden Sie sich an:',
+				several:
+					'Ihr Zugriff auf die folgenden Mandanten steht bereit. Um Ihre Teams-Konten zu verknüpfen, öffnen Sie die Anmelde-URL jedes Mandanten und melden Sie sich an:'
+			},
+			beingPrepared: {
+				announced: (tenants, formats) =>
+					tenants.length > 1
+						? `Ihr Zugriff auf die Mandanten ${formats.list(tenants)} wird vorbereitet: Sobald ein Zugriff bereit ist, schreibe ich Ihnen noch einmal und sende Ihnen die Anmelde-URL des jeweiligen Mandanten.`
+						: `Ihr Zugriff auf den Mandanten ${formats.list(tenants)} wird vorbereitet: Sobald er bereit ist, schreibe ich Ihnen noch einmal und sende Ihnen die Anmelde-URL.`,
+				unavailable: (tenants, formats) =>
+					tenants.length > 1
+						? `Ihr Zugriff auf die Mandanten ${formats.list(tenants)} wird vorbereitet: Deren Anmelde-URLs sind noch nicht verfügbar.`
+						: `Ihr Zugriff auf den Mandanten ${formats.list(tenants)} wird vorbereitet: Dessen Anmelde-URL ist noch nicht verfügbar.`
+			},
 			allLinked:
 				'Jeder Ihrer Mandanten hat bereits eine aktive Verknüpfung: Senden Sie „status“, um sie zu sehen.',
 			linkStatus: {
 				title: 'Zustand Ihrer Verknüpfungen:',
 				none: (tenant) => `• ${tenant}: keine`,
+				preparing: (tenant) => `• ${tenant}: noch keine, Ihr Zugriff wird vorbereitet`,
 				broken: (tenant, linkKind) =>
 					`• ${tenant}: unterbrochen (${ACCOUNT_KINDS[linkKind]}), senden Sie „link“, um sie wiederherzustellen`,
 				active: (tenant, linkKind, receivesEvents) =>
@@ -550,6 +567,8 @@ export const GERMAN: Catalogue = {
 				`Die Bridge konnte den Teams-Chat mit ${email} nicht öffnen: Versuchen Sie es später erneut.`,
 			linkBroken: (email, tenant) =>
 				`Die Bridge konnte den Teams-Chat mit ${email} nicht öffnen: Ihre Verknüpfung mit ${tenant} ist unterbrochen. Um sie wiederherzustellen, öffnen Sie die weiter oben geschickte Anmelde-URL oder senden Sie „link“, um eine zu erhalten; fordern Sie diesen Chat danach erneut an.`,
+			beingPrepared: (email, tenant) =>
+				`Die Bridge kann noch keinen Teams-Chat mit ${email} öffnen: Ihr Zugriff auf den Mandanten ${tenant}, zu dem diese Adresse gehört, wird vorbereitet.`,
 			encrypted: (email) =>
 				`Der Raum Ihres Teams-Chats mit ${email} ist Ende-zu-Ende-verschlüsselt: Die Bridge leitet ihn nicht mehr weiter.`,
 			guestAccountRoom: (tenant, url) =>

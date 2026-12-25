@@ -11,11 +11,16 @@ import type { DatabaseHandle, DatabaseTransaction } from '../../infra/db.js';
 import { reportError } from '../../infra/errors.js';
 import type { Logger } from '../../infra/logger.js';
 import { makePassDeadline, makeWorker, type Worker } from '../../infra/worker.js';
-import type { SignInUrls } from '../../notices.js';
-import { findAllowedTenant, type AllowedUser, type Allowlist } from '../link/allowlist.js';
+import type { Notice, SignInUrls } from '../../notices.js';
+import {
+	findAllowedTenant,
+	listPreparingTenants,
+	type AllowedUser,
+	type Allowlist
+} from '../link/allowlist.js';
 import { links } from '../link/schema.js';
 import { saveSignInUrl } from '../link/sign-in-urls.js';
-import { botDirectChats, signInOffers } from './schema.js';
+import { botDirectChats, preparationNotices, signInOffers } from './schema.js';
 
 const FIRST_MESSAGE_LOCK = 'twake-teams-connect:bot-first-messages';
 const CHECKED = 'bridge bot first messages checked';
@@ -37,89 +42,119 @@ export interface FirstMessageDeps {
 // without a Matrix account yet; or failed, which the next pass tries again.
 type Outcome = 'written' | 'nothing' | 'absent' | 'failed';
 
-// The two messages that carry sign-in offers: the first one, and one for the tenants added later.
-type OfferMessageKind = 'firstSignInUrls' | 'addedSignInUrls';
-
-// What the bot offers a user: the tenants whose sign-in URL it writes them, in which message.
-interface Offer {
-	readonly kind: OfferMessageKind;
-	readonly tenants: readonly Tenant[];
+// What one message of the bot to a user says of their tenants (#37, #386). The first message gives
+// the sign-in URL of each tenant whose account is ready and says that the access to each of the
+// others is being prepared. Later, a message gives the URL of tenants added to the user's entry, or
+// of tenants that the bot told them were being prepared and that are ready now; and another says,
+// once, that the access to tenants named since is being prepared.
+interface PlannedMessage {
+	readonly kind: 'firstSignInUrls' | 'addedSignInUrls' | 'readySignInUrls' | 'tenantsBeingPrepared';
+	// The tenants whose sign-in URL the message gives.
+	readonly offered: readonly Tenant[];
+	// The tenants whose access it says is being prepared.
+	readonly preparing: readonly Tenant[];
 }
 
-// The room the bot writes an offer in. opened: the bot just opened it, as the user's direct chat
+// The room the bot writes its messages to a user in. opened: the bot just opened it, as the user's direct chat
 // with it from now on. replacesEncryptedChat: it opened it for a user whose direct chat is
 // encrypted, as the check of #271 does, and says why there.
-interface OfferRoom {
+interface MessageRoom {
 	readonly roomId: string;
 	readonly opened: boolean;
 	readonly replacesEncryptedChat: boolean;
 }
 
-export interface OfferEndsDeps {
+export interface EndsDeps {
 	readonly database: DatabaseHandle;
 	readonly allowlist: Allowlist;
 	readonly logger: Logger;
 }
 
-// Ends each offer the allowlist no longer holds, as it no longer names the user or their entry no
-// longer names the tenant, so that a user or a tenant named again is offered again. It runs when
-// the bridge starts, before it takes any request, as the end of the links the allowlist no longer
-// allows does: the bridge reads its allowlist only then, and the platform starts it again at each
-// change, so that the next pass finds the offers as the allowlist leaves them.
-export async function endOffersTheAllowlistNoLongerNames(deps: OfferEndsDeps): Promise<void> {
+// Ends each offer and each notice of a preparation that the allowlist no longer holds, as it no
+// longer names the user or their entry no longer names the tenant, so that a user or a tenant named
+// again is offered, or told of, again. It runs when the bridge starts, before it takes any request,
+// as the end of the links the allowlist no longer allows does: the bridge reads its allowlist only
+// then, and the platform starts it again at each change, so that the next pass finds the offers and
+// the notices as the allowlist leaves them.
+export async function endOffersAndNoticesTheAllowlistNoLongerNames(deps: EndsDeps): Promise<void> {
+	const offers = await endRowsTheAllowlistNoLongerNames(deps, signInOffers);
+	const notices = await endRowsTheAllowlistNoLongerNames(deps, preparationNotices);
+	if (offers > 0) {
+		deps.logger.info({ offers }, 'sign-in offers the allowlist no longer holds ended');
+	}
+	if (notices > 0) {
+		deps.logger.info({ notices }, 'preparation notices the allowlist no longer holds ended');
+	}
+}
+
+// The tables that keep what the bot wrote to a user about a tenant, by the user and the tenant, until
+// the allowlist stops naming the tenant for the user.
+type WrittenTable = typeof signInOffers | typeof preparationNotices;
+
+async function endRowsTheAllowlistNoLongerNames(
+	deps: EndsDeps,
+	table: WrittenTable
+): Promise<number> {
 	const { db } = deps.database;
 	const open = await db
-		.select({ userId: signInOffers.matrixUserId, tenantId: signInOffers.tenantId })
-		.from(signInOffers)
-		.where(isNull(signInOffers.endedAt));
+		.select({ userId: table.matrixUserId, tenantId: table.tenantId })
+		.from(table)
+		.where(isNull(table.endedAt));
 	const dropped = open.filter(
 		({ userId, tenantId }) => findAllowedTenant(deps.allowlist, userId, tenantId) === null
 	);
 	for (const [userId, tenantIds] of groupTenantIds(dropped)) {
 		await db
-			.update(signInOffers)
+			.update(table)
 			.set({ endedAt: sql`now()` })
 			.where(
 				and(
-					isNull(signInOffers.endedAt),
-					eq(signInOffers.matrixUserId, userId),
-					inArray(signInOffers.tenantId, [...tenantIds])
+					isNull(table.endedAt),
+					eq(table.matrixUserId, userId),
+					inArray(table.tenantId, [...tenantIds])
 				)
 			);
 	}
-	if (dropped.length > 0) {
-		deps.logger.info(
-			{ offers: dropped.length },
-			'sign-in offers the allowlist no longer holds ended'
-		);
-	}
+	return dropped.length;
 }
 
 // What a pass knows of the people it looks at, read once.
 interface Knowledge {
 	// Each user's latest direct chat with the bot, where it reads their commands.
 	readonly latestChatIds: ReadonlyMap<string, string>;
-	// Each user's links, broken or not: a tenant with a link needs no sign-in URL.
+	// Each user's links, broken or not: a tenant with a link needs no sign-in URL, and is never being
+	// prepared.
 	readonly linkedTenantIds: ReadonlyMap<string, ReadonlySet<string>>;
 	// The tenants whose sign-in URL the bot offered each user, and the allowlist still names for them.
 	readonly offeredTenantIds: ReadonlyMap<string, ReadonlySet<string>>;
-	// The users the bot offered a sign-in URL at some time, whether the offer ended or not.
-	readonly offeredUserIds: ReadonlySet<string>;
+	// The tenants the bot told each user that their access is being prepared, which the allowlist
+	// still names for them.
+	readonly toldTenantIds: ReadonlyMap<string, ReadonlySet<string>>;
+	// The users the bot wrote to at some time, by an offer or a notice, whether it ended or not: what it
+	// writes them next is not a first message.
+	readonly writtenUserIds: ReadonlySet<string>;
 }
 
 // The bridge bot writes first (#37). For each internal user the allowlist names, it offers the
-// sign-in URL of each tenant of their entry that has no link and that it did not offer them yet, in
-// their latest direct chat with it, the existing one, or in a chat it opens when they have none,
-// once their Matrix account exists, unencrypted as `gateway.createBotDirectChat` makes it. A latest
-// chat that is encrypted, where the bot can neither read nor write usefully, gets another that the
-// bot opens, as the check of #271 does, and says why there. The pass reads the encryption itself,
-// since the chats recorded before that check have none; one it meets in the few seconds before the
-// check of a new chat ran gets a chat from the pass and another from the check.
+// sign-in URL of each tenant of their entry that has no link, whose access is not being prepared and
+// that it did not offer them yet, in their latest direct chat with it, the existing one, or in a
+// chat it opens when they have none, once their Matrix account exists, unencrypted as
+// `gateway.createBotDirectChat` makes it. A latest chat that is encrypted, where the bot can neither
+// read nor write usefully, gets another that the bot opens, as the check of #271 does, and says why
+// there. The pass reads the encryption itself, since the chats recorded before that check have
+// none; one it meets in the few seconds before the check of a new chat ran gets a chat from the
+// pass and another from the check.
 //
-// To a user it never offered a sign-in URL, the message is the first message, which tells that
-// they may link and what a link lets the bridge do in their name. Later, for a tenant added to
-// their entry, newly declared, or named again after the allowlist dropped it, it holds that
-// tenant's URL only.
+// To a user it never wrote to, the message is the first message, which tells that they may link
+// and what a link lets the bridge do in their name. Later, for a tenant added to their entry, newly
+// declared, or named again after the allowlist dropped it, it holds that tenant's URL only.
+//
+// A tenant whose access is being prepared for the user, which the allowlist says and where the user
+// has no link, gets no URL: the bot tells them once, in the first message or in one of its own, that
+// the access is being prepared and that it writes again, then gives the URL once, in a message of its
+// own, when the account is ready. A tenant offered before it was being prepared is not told: each
+// message is written once for a user and a tenant, whatever the allowlist then says, until it stops
+// naming them (docs/decisions.md, 2026-12-25).
 //
 // A pass runs when the bridge starts, then every `lookupIntervalMs`, for the Matrix accounts that
 // did not exist yet: Twake Chat makes one when its user first signs in (ADR 057). What a pass
@@ -186,12 +221,20 @@ async function fetchKnowledge(database: DatabaseHandle): Promise<Knowledge> {
 			endedAt: signInOffers.endedAt
 		})
 		.from(signInOffers);
+	const notices = await db
+		.select({
+			userId: preparationNotices.matrixUserId,
+			tenantId: preparationNotices.tenantId,
+			endedAt: preparationNotices.endedAt
+		})
+		.from(preparationNotices);
 	return {
 		// Oldest first: a user's later chat replaces their earlier one.
 		latestChatIds: new Map(chats.map(({ userId, roomId }) => [userId, roomId])),
 		linkedTenantIds: groupTenantIds(linked),
 		offeredTenantIds: groupTenantIds(offers.filter(({ endedAt }) => endedAt === null)),
-		offeredUserIds: new Set(offers.map(({ userId }) => userId))
+		toldTenantIds: groupTenantIds(notices.filter(({ endedAt }) => endedAt === null)),
+		writtenUserIds: new Set([...offers, ...notices].map(({ userId }) => userId))
 	};
 }
 
@@ -213,29 +256,22 @@ async function handleUser(
 	user: AllowedUser
 ): Promise<Outcome> {
 	try {
-		return await offerTo(deps, knowledge, user);
+		return await writeTo(deps, knowledge, user);
 	} catch (error: unknown) {
 		reportError(deps.logger, error, {}, 'bridge bot first message failed');
 		return 'failed';
 	}
 }
 
-async function offerTo(
+async function writeTo(
 	deps: FirstMessageDeps,
 	knowledge: Knowledge,
 	user: AllowedUser
 ): Promise<Outcome> {
-	const userId = user.matrixUserId;
-	const linked = knowledge.linkedTenantIds.get(userId) ?? new Set<string>();
-	const offered = knowledge.offeredTenantIds.get(userId) ?? new Set<string>();
-	const tenants = user.tenants.filter(({ id }) => !linked.has(id) && !offered.has(id));
-	if (tenants.length === 0) return 'nothing';
-	const offer: Offer = {
-		kind: knowledge.offeredUserIds.has(userId) ? 'addedSignInUrls' : 'firstSignInUrls',
-		tenants
-	};
-	const chatId = knowledge.latestChatIds.get(userId) ?? null;
-	if (chatId === null) return writeInNewChat(deps, user, offer, false);
+	const messages = planMessages(knowledge, user);
+	if (messages.length === 0) return 'nothing';
+	const chatId = knowledge.latestChatIds.get(user.matrixUserId) ?? null;
+	if (chatId === null) return writeInNewChat(deps, user, messages, false);
 	const encrypted = await deps.gateway.isRoomEncrypted(null, chatId);
 	if (!encrypted.ok) {
 		logFailure(
@@ -246,12 +282,50 @@ async function offerTo(
 		return 'failed';
 	}
 	return encrypted.value
-		? writeInNewChat(deps, user, offer, true)
-		: queueOffer(deps, user, offer, {
+		? writeInNewChat(deps, user, messages, true)
+		: queueMessages(deps, user, messages, {
 				roomId: chatId,
 				opened: false,
 				replacesEncryptedChat: false
 			});
+}
+
+// What the bot has yet to write a user, in the order it writes it, from what it wrote them before.
+// A tenant is offered, or told of, once: a tenant with a link, broken or not, needs neither, and one
+// that the bot offered needs no more, whether its access is being prepared now or not.
+function planMessages(knowledge: Knowledge, user: AllowedUser): readonly PlannedMessage[] {
+	const userId = user.matrixUserId;
+	const linked = knowledge.linkedTenantIds.get(userId) ?? new Set<string>();
+	const offered = knowledge.offeredTenantIds.get(userId) ?? new Set<string>();
+	const told = knowledge.toldTenantIds.get(userId) ?? new Set<string>();
+	const offers = user.tenants.filter(
+		({ id }) => !linked.has(id) && !offered.has(id) && !user.preparingTenantIds.has(id)
+	);
+	const notices = listPreparingTenants(user, linked).filter(
+		({ id }) => !offered.has(id) && !told.has(id)
+	);
+	if (!knowledge.writtenUserIds.has(userId)) {
+		return offers.length === 0 && notices.length === 0
+			? []
+			: [{ kind: 'firstSignInUrls', offered: offers, preparing: notices }];
+	}
+	return [
+		...(offers.length === 0
+			? []
+			: [
+					{
+						// What the person was told was being prepared is ready now, and nothing else.
+						kind: offers.every(({ id }) => told.has(id)) ? 'readySignInUrls' : 'addedSignInUrls',
+						offered: offers,
+						preparing: []
+					} satisfies PlannedMessage
+				]),
+		...(notices.length === 0
+			? []
+			: [
+					{ kind: 'tenantsBeingPrepared', offered: [], preparing: notices } satisfies PlannedMessage
+				])
+	];
 }
 
 // In a chat the bot opens with the user: for a user with no chat with it, whose Matrix account must
@@ -259,7 +333,7 @@ async function offerTo(
 async function writeInNewChat(
 	deps: FirstMessageDeps,
 	user: AllowedUser,
-	offer: Offer,
+	messages: readonly PlannedMessage[],
 	replacesEncryptedChat: boolean
 ): Promise<Outcome> {
 	if (!replacesEncryptedChat) {
@@ -279,21 +353,23 @@ async function writeInNewChat(
 		logFailure(deps, opened.failure, 'bridge bot could not open a direct chat');
 		return 'failed';
 	}
-	return queueOffer(deps, user, offer, {
+	return queueMessages(deps, user, messages, {
 		roomId: opened.value,
 		opened: true,
 		replacesEncryptedChat
 	});
 }
 
-// Records the offer and queues the message in one transaction: the outbox entry that carries the
-// URLs holds them only until the homeserver took the message. A failure leaves a chat the bot just
-// opened empty with its invite, and the next pass opens another, as for a portal room.
-async function queueOffer(
+// Records the offers and the notices and queues the messages in one transaction: the outbox entry
+// that carries the URLs holds them only until the homeserver took the message, and a restart or a
+// crash before the commit leaves nothing recorded and nothing queued, for the next pass to do again.
+// A failure leaves a chat the bot just opened empty with its invite, and the next pass opens
+// another, as for a portal room.
+async function queueMessages(
 	deps: FirstMessageDeps,
 	user: AllowedUser,
-	offer: Offer,
-	room: OfferRoom
+	messages: readonly PlannedMessage[],
+	room: MessageRoom
 ): Promise<Outcome> {
 	const { roomId } = room;
 	try {
@@ -306,7 +382,9 @@ async function queueOffer(
 					.values({ roomId, userId: user.matrixUserId })
 					.onConflictDoNothing();
 			}
-			await queueSignInUrls(tx, deps, user, offer, roomId);
+			for (const message of messages) {
+				await queueMessage(tx, deps, user, message, roomId);
+			}
 			if (room.replacesEncryptedChat) {
 				await enqueueHomeserverAction(tx, {
 					kind: 'notice',
@@ -322,32 +400,53 @@ async function queueOffer(
 	}
 	deps.onNoticeQueued();
 	deps.logger.info(
-		{ roomId, kind: offer.kind, tenants: offer.tenants.length, opened: room.opened },
-		'bridge bot sign-in offers queued'
+		{
+			roomId,
+			kinds: messages.map(({ kind }) => kind),
+			offered: messages.reduce((count, { offered }) => count + offered.length, 0),
+			preparing: messages.reduce((count, { preparing }) => count + preparing.length, 0),
+			opened: room.opened
+		},
+		'bridge bot messages queued'
 	);
 	return 'written';
 }
 
-// A sign-in URL for each tenant, which confirms its link in the room, and the record of the offer.
-async function queueSignInUrls(
+// One message: a sign-in URL for each tenant it offers, which confirms its link in the room, the
+// record of each offer and of each notice, and the notice itself.
+async function queueMessage(
 	tx: DatabaseTransaction,
 	deps: FirstMessageDeps,
 	user: AllowedUser,
-	offer: Offer,
+	message: PlannedMessage,
 	roomId: string
 ): Promise<void> {
 	const urls: SignInUrls = [];
-	for (const tenant of offer.tenants) {
+	for (const tenant of message.offered) {
 		const owner = { matrixUserId: user.matrixUserId, tenantId: tenant.id, roomId };
 		urls.push({ tenant: tenant.name, url: await saveSignInUrl(tx, deps.publicUrl, owner) });
 	}
-	await saveOffers(tx, user.matrixUserId, offer.tenants);
+	await saveOffers(tx, user.matrixUserId, message.offered);
+	await saveNotices(tx, user.matrixUserId, message.preparing);
 	await enqueueHomeserverAction(tx, {
 		kind: 'notice',
 		roomId,
-		notice: { kind: offer.kind, urls },
+		notice: makeNotice(message, urls),
 		audience: { kind: 'person', matrixUserId: user.matrixUserId }
 	});
+}
+
+function makeNotice(message: PlannedMessage, urls: SignInUrls): Notice {
+	const preparing = message.preparing.map(({ name }) => name);
+	switch (message.kind) {
+		case 'firstSignInUrls':
+			return { kind: message.kind, urls, preparing };
+		case 'addedSignInUrls':
+		case 'readySignInUrls':
+			return { kind: message.kind, urls };
+		case 'tenantsBeingPrepared':
+			return { kind: message.kind, tenants: preparing };
+	}
 }
 
 // A tenant offered again after the allowlist stopped naming it starts anew.
@@ -356,12 +455,29 @@ async function saveOffers(
 	userId: string,
 	tenants: readonly Tenant[]
 ): Promise<void> {
+	if (tenants.length === 0) return;
 	await tx
 		.insert(signInOffers)
 		.values(tenants.map(({ id }) => ({ matrixUserId: userId, tenantId: id })))
 		.onConflictDoUpdate({
 			target: [signInOffers.matrixUserId, signInOffers.tenantId],
 			set: { offeredAt: sql`now()`, endedAt: null }
+		});
+}
+
+// A tenant told of again after the allowlist stopped naming it starts anew, as an offer does.
+async function saveNotices(
+	tx: DatabaseTransaction,
+	userId: string,
+	tenants: readonly Tenant[]
+): Promise<void> {
+	if (tenants.length === 0) return;
+	await tx
+		.insert(preparationNotices)
+		.values(tenants.map(({ id }) => ({ matrixUserId: userId, tenantId: id })))
+		.onConflictDoUpdate({
+			target: [preparationNotices.matrixUserId, preparationNotices.tenantId],
+			set: { toldAt: sql`now()`, endedAt: null }
 		});
 }
 

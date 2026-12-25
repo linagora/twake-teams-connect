@@ -475,17 +475,35 @@ export const FRENCH: Catalogue = {
 					one: 'Cette adresse de connexion reste valable tant que le compte n’est pas lié. Envoyez help pour voir les commandes.',
 					several:
 						'Ces adresses de connexion restent valables tant que le compte du tenant n’est pas lié. Envoyez help pour voir les commandes.'
-				}
+				},
+				help: 'Envoyez help pour voir les commandes.'
 			},
 			addedSignInUrls: {
 				one: 'Votre accès à la passerelle Teams a changé. Pour lier votre compte Teams du tenant suivant, ouvrez son adresse de connexion et connectez-vous :',
 				several:
 					'Votre accès à la passerelle Teams a changé. Pour lier vos comptes Teams des tenants suivants, ouvrez l’adresse de connexion de chacun et connectez-vous :'
 			},
+			readySignInUrls: {
+				one: 'Votre accès au tenant suivant est prêt. Pour lier votre compte Teams, ouvrez son adresse de connexion et connectez-vous :',
+				several:
+					'Votre accès aux tenants suivants est prêt. Pour lier vos comptes Teams, ouvrez l’adresse de connexion de chacun et connectez-vous :'
+			},
+			beingPrepared: {
+				announced: (tenants, formats) =>
+					tenants.length > 1
+						? `Votre accès aux tenants ${formats.list(tenants)} est en cours de préparation : je vous écrirai de nouveau, avec leurs adresses de connexion, dès que chacun sera prêt.`
+						: `Votre accès au tenant ${formats.list(tenants)} est en cours de préparation : je vous écrirai de nouveau, avec son adresse de connexion, dès qu’il sera prêt.`,
+				unavailable: (tenants, formats) =>
+					tenants.length > 1
+						? `Votre accès aux tenants ${formats.list(tenants)} est en cours de préparation : leurs adresses de connexion ne sont pas encore disponibles.`
+						: `Votre accès au tenant ${formats.list(tenants)} est en cours de préparation : son adresse de connexion n’est pas encore disponible.`
+			},
 			allLinked: 'Chacun de vos tenants a déjà une liaison active : envoyez status pour les voir.',
 			linkStatus: {
 				title: 'État de vos liaisons :',
 				none: (tenant) => `• ${tenant} : aucune`,
+				preparing: (tenant) =>
+					`• ${tenant} : aucune pour l’instant, votre accès est en cours de préparation`,
 				broken: (tenant, linkKind) =>
 					`• ${tenant} : rompue (${ACCOUNT_KINDS[linkKind]}), envoyez link pour la rétablir`,
 				active: (tenant, linkKind, receivesEvents) =>
@@ -550,6 +568,8 @@ export const FRENCH: Catalogue = {
 				`La passerelle n’a pas pu ouvrir la discussion Teams avec ${email} : réessayez plus tard.`,
 			linkBroken: (email, tenant) =>
 				`La passerelle n’a pas pu ouvrir la discussion Teams avec ${email} : votre liaison avec ${tenant} est rompue. Pour la rétablir, ouvrez l’adresse de connexion envoyée plus haut, ou envoyez link pour en recevoir une ; demandez ensuite cette discussion à nouveau.`,
+			beingPrepared: (email, tenant) =>
+				`La passerelle ne peut pas encore ouvrir de discussion Teams avec ${email} : votre accès au tenant ${tenant}, celui de cette adresse, est en cours de préparation.`,
 			encrypted: (email) =>
 				`Le salon de votre discussion Teams avec ${email} est chiffré de bout en bout : la passerelle ne le relaie plus.`,
 			guestAccountRoom: (tenant, url) =>

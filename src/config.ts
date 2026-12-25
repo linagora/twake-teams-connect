@@ -111,26 +111,43 @@ export function checkDistinctTenants(tenants: HeldTenants, context: z.Refinement
 	}
 }
 
-export const allowlistSchema = z
-	.array(
-		z.object({
-			matrixUserId: z.string().regex(/^@[^:\s]+:\S+$/, 'Not a Matrix user id'),
-			email: z.email('Not an email address'),
-			tenants: z.array(z.string()).min(1, 'No tenant')
-		})
-	)
-	.refine((entries) => isUnique(entries.map((entry) => entry.matrixUserId)), {
-		error: 'Two entries for the same Matrix account'
-	})
-	.refine((entries) => isUnique(entries.map((entry) => entry.email.toLowerCase())), {
-		error: 'Two entries with the same email address'
-	});
+const allowlistEntrySchema = z.object({
+	matrixUserId: z.string().regex(/^@[^:\s]+:\S+$/, 'Not a Matrix user id'),
+	email: z.email('Not an email address'),
+	tenants: z.array(z.string()).min(1, 'No tenant')
+});
 
-// The tenants and the allowlist are checked together: an entry names tenants the other declares.
+function hasDistinctAccounts(entries: readonly { readonly matrixUserId: string }[]): boolean {
+	return isUnique(entries.map((entry) => entry.matrixUserId));
+}
+
+function hasDistinctAddresses(entries: readonly { readonly email: string }[]): boolean {
+	return isUnique(entries.map((entry) => entry.email.toLowerCase()));
+}
+
+// The allowlist as the platform keeps it and its APIs give it: no entry holds anything but these
+// three keys, since the schema drops any other.
+export const allowlistSchema = z
+	.array(allowlistEntrySchema)
+	.refine(hasDistinctAccounts, { error: 'Two entries for the same Matrix account' })
+	.refine(hasDistinctAddresses, { error: 'Two entries with the same email address' });
+
+// The bridge's ALLOWLIST: the same entries, each of which may also name, in `preparing`, the tenants
+// of its entry that are being prepared for the person, whose account is not ready, so that the bridge
+// bot gives no sign-in URL of them, which Microsoft would refuse (#386). Only the platform writes it,
+// at each start of a bridge, from what its tenant setups recorded; a bridge outside the platform
+// leaves it out, and its bot offers every tenant of an entry.
+const bridgeAllowlistSchema = z
+	.array(allowlistEntrySchema.extend({ preparing: z.array(z.string()).optional() }))
+	.refine(hasDistinctAccounts, { error: 'Two entries for the same Matrix account' })
+	.refine(hasDistinctAddresses, { error: 'Two entries with the same email address' });
+
+// The tenants and the allowlist are checked together: an entry names tenants the other declares,
+// and the tenants it prepares are among its own.
 const directorySchema = z
 	.object({
 		TENANTS: setting(jsonSetting(tenantsSchema)),
-		ALLOWLIST: setting(jsonSetting(allowlistSchema))
+		ALLOWLIST: setting(jsonSetting(bridgeAllowlistSchema))
 	})
 	.transform(({ TENANTS, ALLOWLIST }, context) => {
 		const allowlist = ALLOWLIST.map((entry, index) => {
@@ -142,10 +159,27 @@ const directorySchema = z
 					message: 'Names an undeclared tenant'
 				});
 			}
+			const preparingIds = (entry.preparing ?? []).map(
+				(name) => findDeclaredTenant(TENANTS, name)?.id
+			);
+			if (preparingIds.includes(undefined)) {
+				context.addIssue({
+					code: 'custom',
+					path: ['ALLOWLIST', index, 'preparing'],
+					message: 'Names an undeclared tenant'
+				});
+			} else if (preparingIds.some((id) => !tenantIds.includes(id))) {
+				context.addIssue({
+					code: 'custom',
+					path: ['ALLOWLIST', index, 'preparing'],
+					message: 'Names a tenant that the entry does not name'
+				});
+			}
 			return {
 				matrixUserId: entry.matrixUserId,
 				email: entry.email,
-				tenantIds: tenantIds.filter((id) => id !== undefined)
+				tenantIds: tenantIds.filter((id) => id !== undefined),
+				preparingTenantIds: [...new Set(preparingIds.filter((id) => id !== undefined))]
 			};
 		});
 		return { tenants: { home: TENANTS.home, partners: TENANTS.partners }, allowlist };
@@ -461,11 +495,13 @@ export function listTenants(tenants: HeldTenants): readonly Tenant[] {
 }
 
 // An internal user the bridge admin allows to link: their Matrix account, the address their
-// Teams accounts carry, and the tenants where they have one.
+// Teams accounts carry, and the tenants where they have one, among which the tenants whose setup is
+// still being prepared for them, which the bridge bot gives no sign-in URL of yet.
 export interface AllowlistEntry {
 	readonly matrixUserId: string;
 	readonly email: string;
 	readonly tenantIds: readonly string[];
+	readonly preparingTenantIds: readonly string[];
 }
 
 export interface MicrosoftClient {

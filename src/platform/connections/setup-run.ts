@@ -14,6 +14,7 @@ import { findPeopleWaiting, listPeopleOfTenant, type PersonOfTenant } from './ch
 import type { ConnectionDeps } from './flow.js';
 import { isInvitableAddress } from './guest-address.js';
 import { readCookie, SETUP_PAGE_LIFETIME_MS } from './legs.js';
+import { restartBridgeOfPeopleMadeReady } from './ready-restart.js';
 import type { Account, EnterpriseApplication, TenantSetupSession } from './setup-microsoft.js';
 import {
 	endTenantSetup,
@@ -387,7 +388,8 @@ async function giveFinishUrl(
 // the trace first, since a page that says the setup ended is read after a record that tells it, then
 // the record of the tenant's setup, with the accounts of its people as the steps left them. It is the
 // one place where the platform knows what a session made of its tenant, and where what follows a
-// session hooks on.
+// session hooks on: the bridge starts again, once, if the session made the account of a person ready,
+// so that its bot writes to them (#386).
 async function endRun(
 	deps: ConnectionDeps,
 	input: SetupRunInput,
@@ -411,6 +413,10 @@ async function endRun(
 		},
 		first === undefined ? 'connection tenant set up' : 'connection tenant set up in part'
 	);
+	// The session's calls are over: its token goes before the restart, which waits for the bridge to be
+	// ready, and drops again at the turn's end.
+	input.session.end();
+	await restartBridgeOfPeopleMadeReady(deps, input.bridge.id, input.ids);
 }
 
 // The steps that make the tenant ready for the bridge: the LINAGORA app's enterprise application, the

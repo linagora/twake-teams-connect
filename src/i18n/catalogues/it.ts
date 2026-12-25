@@ -476,18 +476,35 @@ export const ITALIAN: Catalogue = {
 					one: 'Questo indirizzo di accesso resta valido finché l’account non è collegato. Invii «help» per vedere i comandi.',
 					several:
 						'Questi indirizzi di accesso restano validi finché l’account del tenant non è collegato. Invii «help» per vedere i comandi.'
-				}
+				},
+				help: 'Invii «help» per vedere i comandi.'
 			},
 			addedSignInUrls: {
 				one: 'Il Suo accesso al bridge Teams è cambiato. Per collegare il Suo account Teams del tenant seguente, apra il suo indirizzo di accesso e acceda:',
 				several:
 					'Il Suo accesso al bridge Teams è cambiato. Per collegare i Suoi account Teams dei tenant seguenti, apra l’indirizzo di accesso di ciascuno e acceda:'
 			},
+			readySignInUrls: {
+				one: 'Il Suo accesso al tenant seguente è pronto. Per collegare il Suo account Teams, apra il suo indirizzo di accesso e acceda:',
+				several:
+					'Il Suo accesso ai tenant seguenti è pronto. Per collegare i Suoi account Teams, apra l’indirizzo di accesso di ciascuno e acceda:'
+			},
+			beingPrepared: {
+				announced: (tenants, formats) =>
+					tenants.length > 1
+						? `Il Suo accesso ai tenant ${formats.list(tenants)} è in preparazione: Le scriverò di nuovo, con i loro indirizzi di accesso, non appena ciascuno sarà pronto.`
+						: `Il Suo accesso al tenant ${formats.list(tenants)} è in preparazione: Le scriverò di nuovo, con il suo indirizzo di accesso, non appena sarà pronto.`,
+				unavailable: (tenants, formats) =>
+					tenants.length > 1
+						? `Il Suo accesso ai tenant ${formats.list(tenants)} è in preparazione: i loro indirizzi di accesso non sono ancora disponibili.`
+						: `Il Suo accesso al tenant ${formats.list(tenants)} è in preparazione: il suo indirizzo di accesso non è ancora disponibile.`
+			},
 			allLinked:
 				'Ciascuno dei Suoi tenant ha già un collegamento attivo: invii «status» per vederli.',
 			linkStatus: {
 				title: 'Stato dei Suoi collegamenti:',
 				none: (tenant) => `• ${tenant}: nessuno`,
+				preparing: (tenant) => `• ${tenant}: nessuno per ora, il Suo accesso è in preparazione`,
 				broken: (tenant, linkKind) =>
 					`• ${tenant}: interrotto (${ACCOUNT_KINDS[linkKind]}), invii «link» per ripristinarlo`,
 				active: (tenant, linkKind, receivesEvents) =>
@@ -552,6 +569,8 @@ export const ITALIAN: Catalogue = {
 				`Il bridge non è riuscito ad aprire la chat di Teams con ${email}: riprovi più tardi.`,
 			linkBroken: (email, tenant) =>
 				`Il bridge non è riuscito ad aprire la chat di Teams con ${email}: il Suo collegamento con ${tenant} è interrotto. Per ripristinarlo, apra l’indirizzo di accesso inviato sopra, oppure invii «link» per riceverne uno; richieda poi di nuovo questa chat.`,
+			beingPrepared: (email, tenant) =>
+				`Il bridge non può ancora aprire una chat di Teams con ${email}: il Suo accesso al tenant ${tenant}, a cui appartiene questo indirizzo, è in preparazione.`,
 			encrypted: (email) =>
 				`La stanza della Sua chat di Teams con ${email} è crittografata end-to-end: il bridge non la inoltra più.`,
 			guestAccountRoom: (tenant, url) =>
