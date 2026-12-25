@@ -5,6 +5,12 @@ export async function fetchNotificationCount(metricsUrl: string, outcome: string
 	return (await fetchMetric(metricsUrl, 'teams_connect_notifications_total', { outcome })) ?? 0;
 }
 
+// How many changes a catch-up read the bridge counted with this outcome, once handled, the recent
+// chats a new link's read stores included.
+export async function fetchCaughtUpCount(metricsUrl: string, outcome: string): Promise<number> {
+	return (await fetchMetric(metricsUrl, 'teams_connect_caught_up_total', { outcome })) ?? 0;
+}
+
 // How many messages the bridge counted in this direction with this outcome.
 export async function fetchMessageCount(
 	metricsUrl: string,

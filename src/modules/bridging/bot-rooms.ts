@@ -1,8 +1,9 @@
 import type { HomeserverCallResult, HomeserverGateway } from '../../homeserver/gateway.js';
 
 // The portal rooms this process brought the bridge bot into, where it posts its notices, and the
-// members it made each group's room hold. After a restart, it brings the bot in again, which
-// changes nothing, and reads each group's room again before its next message.
+// members it made each room hold that follows its chat's members: a group's, and a 1:1's whose chat
+// holds no Teams user without a link any more (#17). After a restart, it brings the bot in again,
+// which changes nothing, and reads each such room again before its next message.
 export class BridgeBotRooms {
 	readonly #gateway: HomeserverGateway;
 	readonly #rooms = new Set<string>();

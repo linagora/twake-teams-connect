@@ -46,6 +46,7 @@ import {
 import {
 	computeGroupRoomName,
 	ensureGroupPortalRoom,
+	ensureOpenPortalRoom,
 	ensurePortalRoom,
 	fetchPortalRoom,
 	followGroupMembers,
@@ -53,6 +54,7 @@ import {
 	isHistoryDue,
 	isPortalRoomOpened,
 	saveHistoryImported,
+	type ClosedPortalRoom,
 	type EncryptedPortalRoom,
 	type EnsuredPortalRoom,
 	type FailedStep,
@@ -250,10 +252,23 @@ interface RelayedChat extends BridgedChat {
 	readonly author: LinkRow | null;
 }
 
+// A chat whose members all have a link, and whose portal room is open (#17): no Teams user without
+// a link writes there or holds a ghost, so that the writer is a linked internal user, who posts under
+// their own Matrix account (#7).
+interface LinkedChat {
+	readonly chat: ChatMembers;
+	readonly recipients: readonly [LinkRow, ...LinkRow[]];
+	readonly author: LinkRow;
+}
+
 // A message to relay, or why the bridge leaves it.
 type Decision =
 	| { readonly kind: 'skip'; readonly outcome: NotificationOutcome }
-	| ({ readonly kind: 'relay' } & RelayedChat);
+	| ({ readonly kind: 'relay' } & RelayedChat)
+	| ({ readonly kind: 'relay_in_open_room' } & LinkedChat);
+
+// A message to relay, as a Teams user without a link or a linked internal user wrote it.
+type RelayedDecision = Exclude<Decision, { readonly kind: 'skip' }>;
 
 // Relays a message a Teams user without a link wrote in a 1:1 or a group chat with linked internal
 // users: the ghost of the Teams user creates a 1:1's portal room once, as a direct chat with the
@@ -261,9 +276,10 @@ type Decision =
 // name in the room, and posts the message's text as plain text, then each image
 // pasted in it and each file attached to it, the first of them in reply to the event of a message
 // it quotes. A message a linked internal user wrote in Teams goes the same way under their own
-// Matrix account (#7), in a room the ghost of one of the chat's Teams users without a link opens.
-// The bridge reads only what the notification names, with the accesses of the link whose
-// subscription sent it, or whose catch-up read it.
+// Matrix account (#7), in a room the ghost of one of the chat's Teams users without a link opens, or
+// in one that is open already, whoever else the chat holds (#17). The bridge reads only what the
+// notification names, with the accesses of the link whose subscription sent it, or whose catch-up
+// read it.
 //
 // Graph notified a message with a pasted image created, read then with no hosted image in it, then
 // twice updated within two seconds (development platform run, 2026-12-07): the image came with an
@@ -347,7 +363,7 @@ export async function bridgeNotifiedMessage(
 	}
 	const listed = await listChatMembers(deps, notified.linkId, fresh.access, notified.chatId, ids);
 	if (!listed.ok) return listed.handling;
-	const decision = await decide(deps, message, listed.chat);
+	const decision = await decide(deps, message, listed.chat, portalRoom !== null);
 	if (decision.kind === 'skip') return makeHandled(decision.outcome, ids);
 	// An edit of a message relayed already shows as a replacement of its text, before the images and
 	// files the message did not show yet, which cross as with any update: whether Teams marks as an
@@ -385,6 +401,7 @@ export async function bridgeNotifiedMessage(
 			chat: listed.chat,
 			chatId: message.chatId,
 			listedBefore: message.createdAt,
+			hasOpenRoom: portalRoom !== null,
 			mayWait,
 			ids
 		};
@@ -480,6 +497,11 @@ interface HistorySource {
 	// The history holds the messages created before this moment, and in the thirty days before it:
 	// the creation of the message that opens the room, or the new link's read that asks for the room.
 	readonly listedBefore: Date;
+	// Whether the chat's room is open, as the message or the read that asks for the history found it
+	// (#17): a room open stays bridged while a linked internal user is left in it, so that the history
+	// it still waits for crosses, but for the messages of a Teams user without a link who left the
+	// chat, which no ghost posts.
+	readonly hasOpenRoom: boolean;
 	readonly mayWait: MayWait;
 	readonly ids: LogIds;
 }
@@ -552,7 +574,8 @@ export interface RecentChat {
 // nothing left to do, and a group's invites the internal users who linked since, as a message would.
 // A retry goes on with what a failure that may pass held back, the rest of the history or the
 // notice, as the retry of a message that opens a room does. A chat the bridging rule leaves out
-// gets no room.
+// gets no room, but one whose room is open already, which the rule does not read (#17): nothing is
+// left to open there, and the room's members follow the room review of the new link and the messages.
 export async function openRecentChat(
 	deps: TeamsToMatrixDeps,
 	recent: RecentChat,
@@ -575,7 +598,7 @@ export async function openRecentChat(
 	if (!listed.ok) return listed.handling;
 	const { chat } = listed;
 	const bridged = await findBridgedMembers(deps, chat);
-	if (bridged === null) return makeHandled('not_bridged', ids);
+	if (bridged === null) return makeHandled(existing === null ? 'not_bridged' : 'duplicate', ids);
 	const source = {
 		linkId,
 		accesses,
@@ -583,6 +606,7 @@ export async function openRecentChat(
 		chat,
 		chatId,
 		listedBefore: recent.receivedAt,
+		hasOpenRoom: existing !== null,
 		mayWait,
 		ids
 	};
@@ -634,7 +658,7 @@ async function importHistoryMessage(
 	if ((await findMappedDirection(deps.database, message.chatId, message.id)) !== null) {
 		return makeHandled('duplicate', ids);
 	}
-	const decision = await decide(deps, message, source.chat);
+	const decision = await decide(deps, message, source.chat, source.hasOpenRoom);
 	if (decision.kind === 'skip') return makeHandled(decision.outcome, ids);
 	const text = computePlainText(message.body);
 	const images = findPendingImages(message, NONE_HANDLED);
@@ -733,16 +757,27 @@ async function handleTopicChange(
 }
 
 // A chat is bridged when it has at least one linked internal user and at least one member without
-// a link, a 1:1 or a group (#14). A message a Teams user without a link wrote crosses under their
-// ghost, and one a linked internal user wrote in Teams under their own Matrix account (#7).
+// a link, a 1:1 or a group (#14); that rule decides when a chat starts being bridged, and a chat
+// whose portal room is open stays bridged while a linked internal user is left in it, whoever
+// else is (#17). A message a Teams user without a link wrote crosses under their ghost, and one a
+// linked internal user wrote in Teams under their own Matrix account (#7).
 async function decide(
 	deps: TeamsToMatrixDeps,
 	message: TeamsMessage,
-	chat: ChatMembers
+	chat: ChatMembers,
+	hasOpenRoom: boolean
 ): Promise<Decision> {
-	const bridged = await findBridgedMembers(deps, chat);
-	if (bridged === null) return { kind: 'skip', outcome: 'not_bridged' };
+	const linked = await fetchMemberLinks(deps.database, chat.members);
+	const bridged = computeBridgedMembers(chat, linked);
 	const writer = message.sender;
+	if (bridged === null) {
+		const [first, ...others] = linked;
+		if (!hasOpenRoom || first === undefined) return { kind: 'skip', outcome: 'not_bridged' };
+		const author =
+			writer === null ? undefined : linked.find((link) => isSameTeamsUser(link, writer));
+		if (author === undefined) return { kind: 'skip', outcome: 'unsupported' };
+		return { kind: 'relay_in_open_room', chat, recipients: [first, ...others], author };
+	}
 	if (writer === null) return { kind: 'skip', outcome: 'unsupported' };
 	const member = bridged.unlinked.find((candidate) => isSameTeamsUser(candidate, writer));
 	if (member !== undefined)
@@ -759,7 +794,15 @@ async function findBridgedMembers(
 	deps: TeamsToMatrixDeps,
 	chat: ChatMembers
 ): Promise<BridgedMembers | null> {
-	const linked = await fetchMemberLinks(deps.database, chat.members);
+	return computeBridgedMembers(chat, await fetchMemberLinks(deps.database, chat.members));
+}
+
+// The bridging rule, from the chat's members and the links among them: null for a chat that has
+// no linked internal user or no member without a link.
+function computeBridgedMembers(
+	chat: ChatMembers,
+	linked: readonly LinkRow[]
+): BridgedMembers | null {
 	const isLinked = makeIsLinked(linked);
 	const [firstUnlinked, ...otherUnlinked] = chat.members.filter((member) => !isLinked(member));
 	const [first, ...others] = linked;
@@ -808,6 +851,50 @@ async function ensurePortalRoomWithPhotos(
 	return room;
 }
 
+// The portal room a message is posted in, and who posts there: the ghost of the Teams user without
+// a link who wrote it, or the linked internal user who wrote it, under their own Matrix account
+// (#7), in a room the bridging rule opens or makes ready; or, in a chat whose members all have a link
+// and whose room is open already, the linked internal user, with no ghost made or brought in (#17).
+async function ensureRoomToPostIn(
+	deps: TeamsToMatrixDeps,
+	chatId: string,
+	decision: RelayedDecision,
+	opening: PortalRoomOpening,
+	photoSource: PhotoSource
+): Promise<
+	| { readonly ok: true; readonly roomId: string; readonly poster: Poster }
+	| FailedStep
+	| EncryptedPortalRoom
+	| ClosedPortalRoom
+> {
+	if (decision.kind === 'relay_in_open_room') {
+		const open = await ensureOpenPortalRoom(
+			deps,
+			{
+				chatId,
+				chatType: decision.chat.chatType,
+				linkedUserIds: decision.recipients.map(({ matrixUserId }) => matrixUserId)
+			},
+			opening,
+			photoSource.ids
+		);
+		return open.ok
+			? {
+					ok: true,
+					roomId: open.roomId,
+					poster: { kind: 'internalUser', userId: decision.author.matrixUserId }
+				}
+			: open;
+	}
+	const room = await ensurePortalRoomWithPhotos(deps, chatId, decision, opening, photoSource);
+	if (!room.ok) return room;
+	const poster: Poster =
+		decision.author === null
+			? { kind: 'ghost', userId: room.ghost.userId }
+			: { kind: 'internalUser', userId: decision.author.matrixUserId };
+	return { ok: true, roomId: room.roomId, poster };
+}
+
 // The images and files are read and uploaded before anything is posted, so that a read Teams
 // throttles holds the message back whole while its notification may wait. An image or a file that
 // will not cross leaves the rest of the message to cross, followed by a notice of the bridge bot in
@@ -819,23 +906,14 @@ async function relay(
 	deps: TeamsToMatrixDeps,
 	relayed: RelayedMessage,
 	text: string,
-	bridged: RelayedChat
+	decision: RelayedDecision
 ): Promise<Handling> {
 	const { message, ids } = relayed;
 	const opening = { historyState: relayed.historyState, sentAt: relayed.sentAt };
 	const photoSource = { ...relayed, tenantId: relayed.access.tenantId };
-	const room = await ensurePortalRoomWithPhotos(
-		deps,
-		message.chatId,
-		bridged,
-		opening,
-		photoSource
-	);
+	const room = await ensureRoomToPostIn(deps, message.chatId, decision, opening, photoSource);
 	if (!room.ok) return handleUnopenedRoom(room, ids);
-	const poster: Poster =
-		bridged.author === null
-			? { kind: 'ghost', userId: room.ghost.userId }
-			: { kind: 'internalUser', userId: bridged.author.matrixUserId };
+	const { poster } = room;
 	const roomIds = { ...ids, roomId: room.roomId };
 	const images = await uploadImages(deps, { ...relayed, poster, ids: roomIds });
 	if (images.kind !== 'uploaded') return images;
@@ -1431,9 +1509,14 @@ function handleTeamsFailure(call: FailedCall, step: string, ids: LogIds): Handli
 	}
 }
 
-// A portal room that did not open: one the bridge found encrypted, which it relays no more (#12), or
-// the step that failed.
-function handleUnopenedRoom(room: FailedStep | EncryptedPortalRoom, ids: LogIds): Handling {
+// A portal room that did not open: one the bridge found encrypted, which it relays no more (#12),
+// one that closed since the message was read, which leaves the chat bridged no more, or the step
+// that failed.
+function handleUnopenedRoom(
+	room: FailedStep | EncryptedPortalRoom | ClosedPortalRoom,
+	ids: LogIds
+): Handling {
+	if (room.step === 'closed') return makeHandled('not_bridged', ids);
 	return room.step === 'encrypted'
 		? makeHandled('encrypted', { ...ids, roomId: room.roomId })
 		: handleHomeserverFailure(room.failure, room.step, ids);
