@@ -385,12 +385,24 @@ export async function bridgeNotifiedMessage(
 	// What the bridge shows nothing of, as a card, a notice tells at the message's first relay.
 	const unshownAttachments = isRelayed ? 0 : message.unshownAttachments;
 	if (hasNothingToShow(text, images, files, unshownAttachments)) {
-		if (edit?.kind === 'handled' && edit.outcome === 'edited') {
-			return withReactions(deps, message, edit, true, sentReactions);
+		if (!isRelayed) return makeHandled('unsupported', ids);
+		// The reactions of a message the room shows cross with no message to post, so that the room
+		// follows its members before them as it does before a message: a user who linked since may react
+		// before the room review of their link has run, when their account is not in the room yet (#17).
+		if (message.reactions.length > 0) {
+			const photoSource = {
+				linkId: notified.linkId,
+				tenantId: fresh.access.tenantId,
+				accesses,
+				ids
+			};
+			const opening = { historyState: 'imported', sentAt: null } as const;
+			const room = await ensureRoomToPostIn(deps, message.chatId, decision, opening, photoSource);
+			if (!room.ok) return handleUnopenedRoom(room, ids);
 		}
-		return isRelayed
-			? relayMappedReactions(deps, message, sentReactions, ids)
-			: makeHandled('unsupported', ids);
+		return edit?.kind === 'handled' && edit.outcome === 'edited'
+			? withReactions(deps, message, edit, true, sentReactions)
+			: relayMappedReactions(deps, message, sentReactions, ids);
 	}
 	// A message that opens a portal room comes after the chat's recent messages (#98).
 	if (!isRelayed) {
@@ -1226,12 +1238,22 @@ function isNewEdit(editedAt: Date, mappedEvents: MappedEvents): boolean {
 
 // Why an edit changes nothing in the portal room.
 type EditSkipReason =
-	'text not shown' | 'text emptied' | 'text unchanged' | 'event redacted' | 'author not linked';
+	| 'text not shown'
+	| 'text emptied'
+	| 'text unchanged'
+	| 'event redacted'
+	| 'author not linked'
+	| 'ghost left';
 
 // The edits the portal room cannot show, which its internal user is told of (#11); one that left
 // the text as it was changed nothing they would see, and one of a message the room no longer shows,
-// or one the bridge could show but for an account to act as, has nothing to tell.
-const NOTICED_EDITS: ReadonlySet<EditSkipReason> = new Set(['text not shown', 'text emptied']);
+// or one the bridge could show but for an account to act as, has nothing to tell. An edit of a
+// message whose ghost left the room is told: the room keeps showing what Teams no longer does.
+const NOTICED_EDITS: ReadonlySet<EditSkipReason> = new Set([
+	'text not shown',
+	'text emptied',
+	'ghost left'
+]);
 
 // An edit of a message's text shows in the portal room as a replacement of its text event, sent by
 // whoever posted that event, its sender: the writer's ghost, or the writer themselves when they are a
@@ -1243,14 +1265,16 @@ const NOTICED_EDITS: ReadonlySet<EditSkipReason> = new Set(['text not shown', 't
 // did not cross, as an image or a file sent from Twake Chat is, or that took all its text away:
 // those are logged and recorded as handled, and count unsupported unless something else crosses. So
 // is an edit of an event a redaction emptied, and of one whose sender the bridge has no right to act
-// as, as an internal user's after their link ended. Of a message whose first event a ghost or the
-// linked internal user who wrote it posted, an edit of a message whose text did not cross, or that
-// took all its text away, gets a notice of the bridge bot in reply to that event, since the room
-// keeps showing what Teams no longer does (#11); a notice of the bot's own, standing for a message
-// nothing else of crossed, gets none, as a reply to it would read as about the notice. A failure
-// that may pass later holds the notification back, whose replacement or notice goes again with the
-// same transaction id; a refusal for good counts failed and is recorded as handled too, so that the
-// message's later updates, as its reactions, still cross.
+// as, as an internal user's after their link ended, or whose sender is a ghost that left the room,
+// as the writer's does once they linked: only the sender may replace an event, so that the edit is
+// not sent, and ends unsupported rather than failed (#17). Of a message whose first event a ghost or
+// the linked internal user who wrote it posted, an edit of a message whose text did not cross, or
+// that took all its text away, or whose ghost left, gets a notice of the bridge bot in reply to that
+// event, since the room keeps showing what Teams no longer does (#11); a notice of the bot's own,
+// standing for a message nothing else of crossed, gets none, as a reply to it would read as about
+// the notice. A failure that may pass later holds the notification back, whose replacement or
+// notice goes again with the same transaction id; a refusal for good counts failed and is recorded
+// as handled too, so that the message's later updates, as its reactions, still cross.
 async function showEdit(
 	deps: TeamsToMatrixDeps,
 	message: TeamsMessage,
@@ -1272,12 +1296,19 @@ async function showEdit(
 	// Only the event's sender may replace it: null for an account the bridge has no right to act as.
 	const poster = makePosterOfSender(read.value.sender, author, deps.gateway);
 	const reason = isRedactedMessage(read.value) ? 'event redacted' : findEditSkipReason(shown, text);
+	// A ghost that left the room, as the writer's does once they linked (#17), cannot replace its
+	// event, and no one may in its place: the edit would be refused.
+	const isGhostGone =
+		reason === null &&
+		poster?.kind === 'ghost' &&
+		(await isGhostOutOfRoom(deps, room.roomId, poster.userId));
 	// The replaced event's digest keeps the replacement apart from one of the same edit time sent to
 	// an event the message had before its deletion was undone, and so does the notice's.
 	const correlationId = makeTeamsCorrelationId(message.chatId, message.id);
 	const editTransactionKey = `${computeDigest(eventId)}.${String(editedAt.getTime())}`;
-	if (reason !== null || poster === null) {
-		const skipped: EditSkipReason = reason ?? 'author not linked';
+	if (reason !== null || poster === null || isGhostGone) {
+		const skipped: EditSkipReason =
+			reason ?? (poster === null ? 'author not linked' : 'ghost left');
 		if (NOTICED_EDITS.has(skipped) && !isBotEvent) {
 			const notice = renderNotice({ kind: 'editNotShown' }, deps.bridgeLanguage);
 			const transactionId = `${correlationId}.edit-notice.${editTransactionKey}`;
@@ -1310,6 +1341,18 @@ function findEditSkipReason(shown: string | null, text: string): EditSkipReason 
 	if (text === '') return 'text emptied';
 	if (shown === text) return 'text unchanged';
 	return null;
+}
+
+// Whether the ghost is out of the room, as the bridge bot reads its membership: one that left, or
+// was never in, sends nothing there. False when the homeserver does not say, so that the edit is
+// sent and a refusal is told as before.
+async function isGhostOutOfRoom(
+	deps: TeamsToMatrixDeps,
+	roomId: string,
+	ghostUserId: string
+): Promise<boolean> {
+	const membership = await deps.gateway.fetchMembership(null, roomId, ghostUserId);
+	return membership.ok && membership.value !== 'join';
 }
 
 async function handleEditFailure(
