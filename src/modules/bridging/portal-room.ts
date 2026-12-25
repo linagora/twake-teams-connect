@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNull } from 'drizzle-orm';
+import { and, eq, isNull } from 'drizzle-orm';
 
 import {
 	makeFailureIds,
@@ -475,8 +475,8 @@ export interface FollowedMembers {
 // bot, show them: the ghost of each Teams user without a link joins, the bot inviting it first; each
 // linked internal user is invited, unless they left the room themselves, whom #73 leaves to the
 // chat command, then joined in their name (#7); a ghost the chat no longer holds a Teams user for
-// leaves; and an internal user with a link whose Teams account the chat no longer lists is removed
-// by the bot, while one without a link, as after unlink, stays; and the linked internal users are
+// leaves; and an internal user whose Teams account the chat no longer lists is removed by the bot,
+// as is one without a link, whose link ended (#17); and the linked internal users are
 // given the power to invite and remove people, as they are when the room opens. A failure the
 // homeserver may not meet again holds the room back, and the caller's next attempt follows the
 // members again; one for good, the room's members unread included, is logged and leaves the others
@@ -549,13 +549,8 @@ export async function followGroupMembers(
 			? [userId]
 			: []
 	);
-	const withLinks = await fetchUsersWithLinks(
-		deps.database,
-		others.filter((userId) => !deps.gateway.isBridgeUser(userId))
-	);
 	for (const userId of others) {
 		const isGhost = deps.gateway.isBridgeUser(userId);
-		if (!isGhost && !withLinks.has(userId)) continue;
 		const removal = isGhost
 			? await deps.ghosts.leave(userId, roomId)
 			: await deps.gateway.kickFromRoom(roomId, userId);
@@ -624,19 +619,6 @@ function isJoinedOrInvited(membership: string | undefined): boolean {
 // bridge bot.
 function hasLeftThemselves(member: RoomMembership | undefined): boolean {
 	return member?.membership === 'leave' && member.setBy === member.userId;
-}
-
-// The Matrix users among those given who have a link, in any tenant.
-async function fetchUsersWithLinks(
-	database: DatabaseHandle,
-	userIds: readonly string[]
-): Promise<ReadonlySet<string>> {
-	if (userIds.length === 0) return new Set();
-	const linked = await database.db
-		.selectDistinct({ matrixUserId: links.matrixUserId })
-		.from(links)
-		.where(inArray(links.matrixUserId, [...userIds]));
-	return new Set(linked.map(({ matrixUserId }) => matrixUserId));
 }
 
 // The Matrix users a group's portal room holds besides the bridge bot: the ghosts of its Teams

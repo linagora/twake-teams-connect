@@ -349,7 +349,9 @@ export const FRENCH: Catalogue = {
 					`• ${tenant} : active (${ACCOUNT_KINDS[linkKind]})${receivesEvents ? '' : ', sans réception des messages Teams'}`
 			},
 			unlinked: (tenants) =>
-				`${tenants.length > 1 ? 'Liaisons supprimées' : 'Liaison supprimée'} : ${tenants.join(', ')}.`,
+				tenants.length > 1
+					? `Liaisons supprimées : ${tenants.join(', ')}. Vous quittez les salons de ces tenants.`
+					: `Liaison supprimée : ${tenants.join(', ')}. Vous quittez les salons de ce tenant.`,
 			linksEndedByAllowlist: ({ named, removed, several }, formats) => {
 				const removedLabel = formats.plural(removed, {
 					one: 'un tenant retiré de la passerelle',
@@ -359,6 +361,7 @@ export const FRENCH: Catalogue = {
 				return [
 					`La liste d’autorisation de la passerelle ne permet plus ${several ? 'vos liaisons' : 'votre liaison'} avec ${list} :`,
 					`${several ? 'elles ont pris fin' : 'elle a pris fin'}, et la passerelle n’agit plus dans Teams en votre nom ${several ? 'dans ces tenants' : 'dans ce tenant'}.`,
+					`Vous quittez les salons ${several ? 'de ces tenants' : 'de ce tenant'}.`,
 					'Si c’est une erreur, demandez à l’administrateur de la passerelle.'
 				].join(' ');
 			},
@@ -466,7 +469,9 @@ export const FRENCH: Catalogue = {
 			encrypted:
 				'Ce salon est désormais chiffré de bout en bout : la passerelle ne peut plus lire ses messages, et ne relaie plus cette discussion avec Microsoft Teams, dans un sens comme dans l’autre.',
 			unbridged:
-				'La passerelle entre Twake Chat et Microsoft Teams est supprimée : ce salon n’est plus relié à sa discussion Teams. Ce qui s’y écrit n’arrive plus dans Teams, et les messages de Teams n’y arrivent plus. Le salon et son historique restent ici ; les personnes de Teams et le bot de la passerelle le quittent.'
+				'La passerelle entre Twake Chat et Microsoft Teams est supprimée : ce salon n’est plus relié à sa discussion Teams. Ce qui s’y écrit n’arrive plus dans Teams, et les messages de Teams n’y arrivent plus. Le salon et son historique restent ici ; les personnes de Teams et le bot de la passerelle le quittent.',
+			closed:
+				'Ce salon n’est plus relié à sa discussion Microsoft Teams : plus aucune personne de Twake Chat n’y participe avec une liaison à Teams. Ce qui s’y écrit n’arrive plus dans Teams, et les messages de Teams n’y arrivent plus. Les personnes de Teams et le bot de la passerelle le quittent, ainsi que les personnes dont la liaison a pris fin. Pour reprendre cette discussion dans Twake Chat, reliez de nouveau votre compte Teams en envoyant link au bot de la passerelle : elle s’ouvrira dans un nouveau salon.'
 		}
 	}
 };

@@ -1,0 +1,193 @@
+import { eq, lte, sql } from 'drizzle-orm';
+
+import type { RoomMembership } from '../../homeserver/gateway.js';
+import { reportError, type LogIds } from '../../infra/errors.js';
+import { handleDueEntries, makePassDeadline, makeWorker, type Worker } from '../../infra/worker.js';
+import { withChatLock } from '../bridging/chat-lock.js';
+import { fetchPortalRoom } from '../bridging/portal-room.js';
+import { countRetry, computeUnboundedDelayMs, type TemporaryFailure } from '../bridging/retry.js';
+import { reviewPortalRoom, type RoomReview, type RoomReviewDeps } from '../bridging/room-review.js';
+import { CHAT_REQUEST_LOCK } from '../chat-request/worker.js';
+import type { AccessCache } from '../link/access.js';
+import { roomReviews } from './schema.js';
+
+const BATCH_SIZE = 20;
+const POLL_INTERVAL_MS = 1_000;
+
+export interface RoomReviewWorkerDeps extends RoomReviewDeps {
+	readonly stuckAfterMs: number;
+	// How long after its queuing a review that fails for now is still tried again, as the homeserver
+	// outbox's calls are.
+	readonly retryMs: number;
+	readonly onNoticeQueued: () => void;
+}
+
+type QueuedReview = typeof roomReviews.$inferSelect;
+
+// What came of a queued review: done, with why and, for a room it reviewed, how; or postponed.
+type Outcome =
+	| { readonly kind: 'done'; readonly reason: string; readonly review: RoomReview | null }
+	| { readonly kind: 'postponed'; readonly cause: TemporaryFailure };
+
+// Reviews the portal rooms that the links which ended may reach (#17), each under its chat's lock,
+// as the inbox worker handles a chat: a room whose members list the internal user whose link ended
+// is followed or closed (reviewPortalRoom), and any other is left alone. A failure of the homeserver or of Teams
+// that may pass later puts the review off, with a backoff, until it was queued as long ago as the
+// homeserver outbox keeps trying, so that a stop of the bridge or of either loses none. Its logs
+// carry ids only, never a Matrix id, which holds a Teams user id. Its pass takes the chat request
+// worker's lock, as the member change worker's does, so that they take turns and the connections the
+// locks hold stay at fourteen (architecture.md, Sending).
+export function makeRoomReviewWorker(deps: RoomReviewWorkerDeps): Worker {
+	return makeWorker({
+		database: deps.database,
+		logger: deps.logger,
+		lock: CHAT_REQUEST_LOCK,
+		pollIntervalMs: POLL_INTERVAL_MS,
+		stuckAfterMs: deps.stuckAfterMs,
+		failureMessage: 'room review pass failed',
+		runPass: async (isStopping) => {
+			const accesses: AccessCache = new Map();
+			await handleDueEntries(
+				() => fetchDueReviews(deps),
+				(queued) => handleReview(deps, queued, accesses),
+				makePassDeadline(deps.stuckAfterMs, isStopping)
+			);
+		}
+	});
+}
+
+async function fetchDueReviews(deps: RoomReviewWorkerDeps): Promise<QueuedReview[]> {
+	return deps.database.db
+		.select()
+		.from(roomReviews)
+		.where(lte(roomReviews.nextAttemptAt, sql`now()`))
+		.orderBy(roomReviews.id)
+		.limit(BATCH_SIZE);
+}
+
+async function handleReview(
+	deps: RoomReviewWorkerDeps,
+	queued: QueuedReview,
+	accesses: AccessCache
+): Promise<void> {
+	const ids: LogIds = { reviewId: queued.id };
+	try {
+		const outcome = await carryOut(deps, queued, accesses, ids);
+		if (outcome.kind === 'postponed') {
+			await postpone(deps, queued, outcome.cause, ids);
+			return;
+		}
+		await deps.database.db.delete(roomReviews).where(eq(roomReviews.id, queued.id));
+		logReview(deps, outcome, ids);
+		if (outcome.review?.kind === 'closed') deps.onNoticeQueued();
+	} catch (error: unknown) {
+		reportError(deps.logger, error, ids, 'room review failed');
+		await postpone(deps, queued, { reason: 'error', call: null }, ids);
+	}
+}
+
+// The room, if it is still one the bridge opened and its members list the internal user whose link
+// ended: the review asks the homeserver, and costs the other rooms of a pass only that read.
+async function carryOut(
+	deps: RoomReviewWorkerDeps,
+	queued: QueuedReview,
+	accesses: AccessCache,
+	ids: LogIds
+): Promise<Outcome> {
+	const room = await fetchPortalRoom(deps.database, queued.teamsChatId);
+	if (room === null || room.isEncrypted) return { kind: 'done', reason: 'no room', review: null };
+	const roomIds = { ...ids, roomId: room.roomId };
+	const listed = await deps.gateway.listRoomMembers(room.roomId);
+	if (!listed.ok) {
+		if (listed.failure.kind === 'transient') {
+			return { kind: 'postponed', cause: { reason: 'room members failed', call: null } };
+		}
+		return { kind: 'done', reason: 'room members not read', review: null };
+	}
+	if (!hasMemberEvent(listed.value, queued.matrixUserId)) {
+		return { kind: 'done', reason: 'user never in the room', review: null };
+	}
+	const review = await withChatLock(deps.database, queued.teamsChatId, () =>
+		reviewPortalRoom(
+			deps,
+			{ roomId: room.roomId, teamsChatId: queued.teamsChatId, endedUserId: queued.matrixUserId },
+			accesses,
+			roomIds
+		)
+	);
+	return review.kind === 'postponed'
+		? { kind: 'postponed', cause: review.cause }
+		: { kind: 'done', reason: 'reviewed', review };
+}
+
+// Whether the room's members list the user, whatever their membership: one who left the room by
+// themselves may have been the last whose link read its chat, which closes it once their link ends.
+function hasMemberEvent(members: readonly RoomMembership[], userId: string): boolean {
+	return members.some((member) => member.userId === userId);
+}
+
+function logReview(
+	deps: RoomReviewWorkerDeps,
+	outcome: Extract<Outcome, { kind: 'done' }>,
+	ids: LogIds
+): void {
+	const { review } = outcome;
+	if (review === null) {
+		deps.logger.info({ ...ids, reason: outcome.reason }, 'room review done');
+		return;
+	}
+	switch (review.kind) {
+		case 'followed':
+			deps.logger.info(
+				{ ...ids, outcome: review.kind, ...review.followed },
+				'portal room reviewed'
+			);
+			return;
+		case 'closed':
+		case 'kept':
+			deps.logger.info(
+				{ ...ids, outcome: review.kind, removed: review.removed },
+				'portal room reviewed'
+			);
+			return;
+		case 'unreadable':
+			deps.logger.warn(
+				{
+					...ids,
+					status: review.failure.status ?? 'none',
+					errcode: review.failure.errcode ?? 'none'
+				},
+				'portal room members not read'
+			);
+			return;
+		case 'gone':
+		case 'postponed':
+			deps.logger.info({ ...ids, outcome: review.kind }, 'portal room reviewed');
+			return;
+	}
+}
+
+// Put off after the wait Teams asked for, or an exponential backoff, until the review was queued as
+// long ago as the outbox keeps trying a call, past which it is given up, logged as an error: the
+// room stays as it was, and a change of its chat's members follows it again.
+async function postpone(
+	deps: RoomReviewWorkerDeps,
+	queued: QueuedReview,
+	cause: TemporaryFailure,
+	ids: LogIds
+): Promise<void> {
+	const { reason, call } = cause;
+	const attempts = queued.attempts + 1;
+	if (Date.now() - queued.queuedAt.getTime() >= deps.retryMs) {
+		await deps.database.db.delete(roomReviews).where(eq(roomReviews.id, queued.id));
+		deps.logger.error({ ...ids, reason, attempts }, 'room review given up');
+		return;
+	}
+	const delayMs = computeUnboundedDelayMs(queued.attempts, cause);
+	await deps.database.db
+		.update(roomReviews)
+		.set({ attempts, nextAttemptAt: new Date(Date.now() + delayMs) })
+		.where(eq(roomReviews.id, queued.id));
+	countRetry(deps.metrics, call);
+	deps.logger.warn({ ...ids, reason, attempts, delayMs }, 'room review postponed');
+}

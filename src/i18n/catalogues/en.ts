@@ -340,7 +340,9 @@ export const ENGLISH: Catalogue = {
 					`• ${tenant}: active (${ACCOUNT_KINDS[linkKind]})${receivesEvents ? '' : ', not receiving Teams messages'}`
 			},
 			unlinked: (tenants) =>
-				`${tenants.length > 1 ? 'Links removed' : 'Link removed'}: ${tenants.join(', ')}.`,
+				tenants.length > 1
+					? `Links removed: ${tenants.join(', ')}. You leave the rooms of these tenants.`
+					: `Link removed: ${tenants.join(', ')}. You leave the rooms of this tenant.`,
 			linksEndedByAllowlist: ({ named, removed, several }, formats) => {
 				const removedLabel = formats.plural(removed, {
 					one: 'a tenant removed from the bridge',
@@ -350,6 +352,7 @@ export const ENGLISH: Catalogue = {
 				return [
 					`The bridge’s allowlist no longer allows your ${several ? 'links' : 'link'} with ${list}:`,
 					`${several ? 'they have ended' : 'it has ended'}, and the bridge no longer acts in Teams on your behalf in ${several ? 'these tenants' : 'this tenant'}.`,
+					`You leave the rooms of ${several ? 'these tenants' : 'this tenant'}.`,
 					'If this is a mistake, ask the bridge admin.'
 				].join(' ');
 			},
@@ -454,7 +457,9 @@ export const ENGLISH: Catalogue = {
 			encrypted:
 				'This room is now end-to-end encrypted: the bridge can no longer read its messages, and no longer relays this chat with Microsoft Teams, in either direction.',
 			unbridged:
-				'The bridge between Twake Chat and Microsoft Teams has been removed: this room is no longer bridged to its Teams chat. What is written here no longer reaches Teams, and messages from Teams no longer arrive here. The room and its history stay here; the people from Teams and the bridge bot leave it.'
+				'The bridge between Twake Chat and Microsoft Teams has been removed: this room is no longer bridged to its Teams chat. What is written here no longer reaches Teams, and messages from Teams no longer arrive here. The room and its history stay here; the people from Teams and the bridge bot leave it.',
+			closed:
+				'This room is no longer bridged to its Microsoft Teams chat: no one from Twake Chat takes part in that chat through a link to Teams anymore. What is written here no longer reaches Teams, and messages from Teams no longer arrive here. The people from Teams and the bridge bot leave it, and so do the people whose link ended. To pick this chat up again in Twake Chat, link your Teams account again by sending “link” to the bridge bot: it will open in a new room.'
 		}
 	}
 };

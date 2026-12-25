@@ -350,7 +350,9 @@ export const GERMAN: Catalogue = {
 					`• ${tenant}: aktiv (${ACCOUNT_KINDS[linkKind]})${receivesEvents ? '' : ', ohne Empfang von Teams-Nachrichten'}`
 			},
 			unlinked: (tenants) =>
-				`${tenants.length > 1 ? 'Verknüpfungen entfernt' : 'Verknüpfung entfernt'}: ${tenants.join(', ')}.`,
+				tenants.length > 1
+					? `Verknüpfungen entfernt: ${tenants.join(', ')}. Sie verlassen die Räume dieser Mandanten.`
+					: `Verknüpfung entfernt: ${tenants.join(', ')}. Sie verlassen die Räume dieses Mandanten.`,
 			linksEndedByAllowlist: ({ named, removed, several }, formats) => {
 				const removedLabel = formats.plural(removed, {
 					one: 'einem aus der Bridge entfernten Mandanten',
@@ -360,6 +362,7 @@ export const GERMAN: Catalogue = {
 				return [
 					`Die Zulassungsliste der Bridge erlaubt ${several ? 'Ihre Verknüpfungen' : 'Ihre Verknüpfung'} mit ${list} nicht mehr:`,
 					`${several ? 'Die Verknüpfungen wurden beendet' : 'Die Verknüpfung wurde beendet'}, und die Bridge handelt in Teams ${several ? 'in diesen Mandanten' : 'in diesem Mandanten'} nicht mehr in Ihrem Namen.`,
+					`Sie verlassen die Räume ${several ? 'dieser Mandanten' : 'dieses Mandanten'}.`,
 					'Wenn das ein Fehler ist, wenden Sie sich an den Administrator der Bridge.'
 				].join(' ');
 			},
@@ -468,7 +471,9 @@ export const GERMAN: Catalogue = {
 			encrypted:
 				'Dieser Raum ist jetzt Ende-zu-Ende-verschlüsselt: Die Bridge kann seine Nachrichten nicht mehr lesen und leitet diesen Chat mit Microsoft Teams in keine Richtung mehr weiter.',
 			unbridged:
-				'Die Bridge zwischen Twake Chat und Microsoft Teams wurde gelöscht: Dieser Raum ist nicht mehr mit seinem Teams-Chat verbunden. Was hier geschrieben wird, gelangt nicht mehr zu Teams, und Nachrichten aus Teams kommen hier nicht mehr an. Der Raum und sein Verlauf bleiben hier erhalten; die Personen aus Teams und der Bridge-Bot verlassen ihn.'
+				'Die Bridge zwischen Twake Chat und Microsoft Teams wurde gelöscht: Dieser Raum ist nicht mehr mit seinem Teams-Chat verbunden. Was hier geschrieben wird, gelangt nicht mehr zu Teams, und Nachrichten aus Teams kommen hier nicht mehr an. Der Raum und sein Verlauf bleiben hier erhalten; die Personen aus Teams und der Bridge-Bot verlassen ihn.',
+			closed:
+				'Dieser Raum ist nicht mehr mit seinem Teams-Chat verbunden: Niemand aus Twake Chat nimmt mehr über eine Verknüpfung mit Teams an diesem Chat teil. Was hier geschrieben wird, gelangt nicht mehr zu Teams, und Nachrichten aus Teams kommen hier nicht mehr an. Die Personen aus Teams und der Bridge-Bot verlassen ihn, ebenso die Personen, deren Verknüpfung beendet wurde. Um diesen Chat in Twake Chat wieder aufzunehmen, verknüpfen Sie Ihr Teams-Konto erneut, indem Sie dem Bridge-Bot „link“ senden: Er wird in einem neuen Raum geöffnet.'
 		}
 	}
 };

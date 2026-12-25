@@ -239,6 +239,13 @@
       "when": 1798111216806,
       "tag": "0033_member_changes",
       "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1798138483631,
+      "tag": "0034_room_reviews",
+      "breakpoints": true
     }
   ]
 }

@@ -1,4 +1,4 @@
-import { enqueueHomeserverAction } from '../../homeserver/outbox.js';
+import { enqueueHomeserverAction, enqueueRoomClosing } from '../../homeserver/outbox.js';
 import type { DatabaseHandle, DatabaseTransaction } from '../../infra/db.js';
 import type { Logger } from '../../infra/logger.js';
 import { botDirectChatChecks, botDirectChats } from '../bot/schema.js';
@@ -76,14 +76,7 @@ async function queueCalls(tx: DatabaseTransaction): Promise<RemovalCounts> {
 	// ghosts while it is in the room.
 	const rooms = await tx.select({ roomId: portalRooms.roomId }).from(portalRooms);
 	for (const { roomId } of rooms) {
-		await enqueueHomeserverAction(tx, {
-			kind: 'notice',
-			roomId,
-			notice: { kind: 'portalRoomUnbridged' },
-			audience: { kind: 'room' }
-		});
-		await enqueueHomeserverAction(tx, { kind: 'leaveGhosts', roomId });
-		await enqueueHomeserverAction(tx, { kind: 'leave', roomId });
+		await enqueueRoomClosing(tx, { roomId, notice: { kind: 'portalRoomUnbridged' }, removed: [] });
 	}
 	return { people: latestChatIds.size, rooms: rooms.length };
 }

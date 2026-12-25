@@ -176,6 +176,7 @@ const SAMPLES: Samples = {
 	],
 	bridgeRemoved: [sample({ kind: 'bridgeRemoved' })],
 	portalRoomUnbridged: [sample({ kind: 'portalRoomUnbridged' })],
+	portalRoomClosed: [sample({ kind: 'portalRoomClosed' }, (language) => named(language, 'link'))],
 	noLink: [
 		sample({ kind: 'noLink', tenant: null }),
 		sample({ kind: 'noLink', tenant: CONTOSO }, () => [CONTOSO])

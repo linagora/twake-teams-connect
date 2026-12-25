@@ -386,7 +386,9 @@ describe('files an internal user sends in a portal room', () => {
 				.filter(({ fromId }) => fromId === room.guest.teamsUserId)
 				.map((message) => readFileUrlMessage(message).linkText)
 		).toEqual([keptName, deletedName]);
-		expect(unlinked).toBe(`Liaison supprimée : ${stack().teams.partner.name}.`);
+		expect(unlinked).toBe(
+			`Liaison supprimée : ${stack().teams.partner.name}. Vous quittez les salons de ce tenant.`
+		);
 		expect(servedOnceUnlinked.status).toBe(200);
 		expect((await readBytes(servedOnceUnlinked)).equals(PDF)).toBe(true);
 	});

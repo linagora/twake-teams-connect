@@ -72,6 +72,10 @@ const noticeSchema = z.discriminatedUnion('kind', [
 	// In each portal room of a bridge that is being removed, before the bridge bot and the ghosts
 	// leave it: the room stays with its history, and no longer crosses (#318).
 	z.object({ kind: z.literal('portalRoomUnbridged') }),
+	// In a portal room that closes because no internal user with a link is left in its chat (#17),
+	// before the bridge bot and the ghosts leave it: the room stays with its history, and no longer
+	// crosses.
+	z.object({ kind: z.literal('portalRoomClosed') }),
 	z.object({ kind: z.literal('noLink'), tenant: z.string().nullable() }),
 	z.object({ kind: z.literal('unknownTenant'), tenants: z.array(z.string()) }),
 	z.object({
@@ -228,6 +232,8 @@ export function renderNotice(notice: Notice | ContentNotice, language: Language)
 			return linking.bridgeRemoved;
 		case 'portalRoomUnbridged':
 			return rooms.unbridged;
+		case 'portalRoomClosed':
+			return rooms.closed;
 		case 'noLink':
 			return notice.tenant === null ? linking.noLink.any : linking.noLink.tenant(notice.tenant);
 		case 'unknownTenant':

@@ -240,7 +240,9 @@ describe('a broken link', () => {
 		const unlinked = await askBot(stack(), guest.user, guest.roomId, 'unlink');
 		await sleep(SETTLING_MS);
 
-		expect(unlinked).toBe(`Liaison supprimée : ${stack().teams.partner.name}.`);
+		expect(unlinked).toBe(
+			`Liaison supprimée : ${stack().teams.partner.name}. Vous quittez les salons de ce tenant.`
+		);
 		const linkLines = parseLogLines(stack().bridge.process).filter(
 			(line) => line['linkId'] === linkId
 		);

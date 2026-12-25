@@ -348,13 +348,17 @@ export const VIETNAMESE: Catalogue = {
 				active: (tenant, linkKind, receivesEvents) =>
 					`• ${tenant}: đang hoạt động (${ACCOUNT_KINDS[linkKind]})${receivesEvents ? '' : ', không nhận tin nhắn Teams'}`
 			},
-			unlinked: (tenants) => `Đã xóa liên kết: ${tenants.join(', ')}.`,
+			unlinked: (tenants) =>
+				tenants.length > 1
+					? `Đã xóa liên kết: ${tenants.join(', ')}. Bạn rời khỏi các phòng của các tenant này.`
+					: `Đã xóa liên kết: ${tenants.join(', ')}. Bạn rời khỏi các phòng của tenant này.`,
 			linksEndedByAllowlist: ({ named, removed, several }, formats) => {
 				const removedLabel = `${formats.count(removed)} tenant đã bị gỡ khỏi cầu nối`;
 				const list = formats.list(removed === 0 ? named : [...named, removedLabel]);
 				return [
 					`Danh sách cho phép của cầu nối không còn cho phép ${several ? 'các liên kết' : 'liên kết'} của bạn với ${list}:`,
 					`${several ? 'các liên kết này đã chấm dứt' : 'liên kết này đã chấm dứt'}, và cầu nối không còn hành động trong Teams thay mặt bạn ${several ? 'trong các tenant này' : 'trong tenant này'}.`,
+					`Bạn rời khỏi các phòng của ${several ? 'các tenant này' : 'tenant này'}.`,
 					'Nếu đây là nhầm lẫn, vui lòng liên hệ quản trị viên cầu nối.'
 				].join(' ');
 			},
@@ -461,7 +465,9 @@ export const VIETNAMESE: Catalogue = {
 			encrypted:
 				'Phòng này hiện được mã hóa đầu cuối: cầu nối không còn đọc được tin nhắn của phòng và không còn chuyển tiếp cuộc trò chuyện này với Microsoft Teams theo bất kỳ chiều nào.',
 			unbridged:
-				'Cầu nối giữa Twake Chat và Microsoft Teams đã bị xóa: phòng này không còn được kết nối với cuộc trò chuyện Teams của nó. Những gì được viết tại đây không còn đến Teams, và tin nhắn từ Teams không còn đến đây. Phòng và lịch sử của phòng vẫn ở lại đây; những người từ Teams và bot của cầu nối rời khỏi phòng.'
+				'Cầu nối giữa Twake Chat và Microsoft Teams đã bị xóa: phòng này không còn được kết nối với cuộc trò chuyện Teams của nó. Những gì được viết tại đây không còn đến Teams, và tin nhắn từ Teams không còn đến đây. Phòng và lịch sử của phòng vẫn ở lại đây; những người từ Teams và bot của cầu nối rời khỏi phòng.',
+			closed:
+				'Phòng này không còn được kết nối với cuộc trò chuyện Microsoft Teams của nó: không còn ai từ Twake Chat tham gia cuộc trò chuyện đó thông qua một liên kết với Teams. Những gì được viết tại đây không còn đến Teams, và tin nhắn từ Teams không còn đến đây. Những người từ Teams và bot của cầu nối rời khỏi phòng, cũng như những người có liên kết đã chấm dứt. Để tiếp tục cuộc trò chuyện này trong Twake Chat, vui lòng liên kết lại tài khoản Teams của bạn bằng cách gửi “link” cho bot của cầu nối: cuộc trò chuyện sẽ mở trong một phòng mới.'
 		}
 	}
 };

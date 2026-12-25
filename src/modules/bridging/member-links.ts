@@ -56,6 +56,19 @@ export async function fetchLinksByIds(
 		.where(inArray(links.id, [...new Set(linkIds)]));
 }
 
+// The Matrix users among those given who have a link, in any tenant, broken or not.
+export async function fetchUsersWithLinks(
+	database: DatabaseHandle,
+	userIds: readonly string[]
+): Promise<ReadonlySet<string>> {
+	if (userIds.length === 0) return new Set();
+	const linked = await database.db
+		.selectDistinct({ matrixUserId: links.matrixUserId })
+		.from(links)
+		.where(inArray(links.matrixUserId, [...userIds]));
+	return new Set(linked.map(({ matrixUserId }) => matrixUserId));
+}
+
 // Whether a Teams user is the account of one of the links.
 export function makeIsLinked(linked: readonly LinkRow[]): (user: TeamsUser) => boolean {
 	return (user) => linked.some((link) => isSameTeamsUser(link, user));

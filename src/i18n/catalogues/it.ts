@@ -352,7 +352,9 @@ export const ITALIAN: Catalogue = {
 					`• ${tenant}: attivo (${ACCOUNT_KINDS[linkKind]})${receivesEvents ? '' : ', senza ricezione dei messaggi di Teams'}`
 			},
 			unlinked: (tenants) =>
-				`${tenants.length > 1 ? 'Collegamenti rimossi' : 'Collegamento rimosso'}: ${tenants.join(', ')}.`,
+				tenants.length > 1
+					? `Collegamenti rimossi: ${tenants.join(', ')}. Lei lascia le stanze di questi tenant.`
+					: `Collegamento rimosso: ${tenants.join(', ')}. Lei lascia le stanze di questo tenant.`,
 			linksEndedByAllowlist: ({ named, removed, several }, formats) => {
 				const removedLabel = formats.plural(removed, {
 					one: 'un tenant rimosso dal bridge',
@@ -362,6 +364,7 @@ export const ITALIAN: Catalogue = {
 				return [
 					`L’elenco di elementi consentiti del bridge non permette più ${several ? 'i Suoi collegamenti' : 'il Suo collegamento'} con ${list}:`,
 					`${several ? 'sono terminati' : 'è terminato'}, e il bridge non agisce più in Teams a Suo nome ${several ? 'in questi tenant' : 'in questo tenant'}.`,
+					`Lei lascia le stanze ${several ? 'di questi tenant' : 'di questo tenant'}.`,
 					'Se si tratta di un errore, si rivolga all’amministratore del bridge.'
 				].join(' ');
 			},
@@ -469,7 +472,9 @@ export const ITALIAN: Catalogue = {
 			encrypted:
 				'Questa stanza è ora crittografata end-to-end: il bridge non può più leggere i suoi messaggi e non inoltra più questa chat con Microsoft Teams, in nessuna direzione.',
 			unbridged:
-				'Il bridge tra Twake Chat e Microsoft Teams è stato eliminato: questa stanza non è più collegata alla sua chat di Teams. Ciò che vi si scrive non arriva più in Teams, e i messaggi di Teams non arrivano più qui. La stanza e la sua cronologia restano qui; le persone di Teams e il bot del bridge la lasciano.'
+				'Il bridge tra Twake Chat e Microsoft Teams è stato eliminato: questa stanza non è più collegata alla sua chat di Teams. Ciò che vi si scrive non arriva più in Teams, e i messaggi di Teams non arrivano più qui. La stanza e la sua cronologia restano qui; le persone di Teams e il bot del bridge la lasciano.',
+			closed:
+				'Questa stanza non è più collegata alla sua chat di Microsoft Teams: nessuna persona di Twake Chat partecipa più a quella chat tramite un collegamento con Teams. Ciò che vi si scrive non arriva più in Teams, e i messaggi di Teams non arrivano più qui. Le persone di Teams e il bot del bridge la lasciano, così come le persone il cui collegamento è terminato. Per riprendere questa chat in Twake Chat, colleghi di nuovo il Suo account Teams inviando «link» al bot del bridge: si aprirà in una nuova stanza.'
 		}
 	}
 };

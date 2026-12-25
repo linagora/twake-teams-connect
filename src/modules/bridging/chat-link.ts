@@ -1,7 +1,12 @@
 import { asc, eq } from 'drizzle-orm';
 
 import type { LogIds } from '../../infra/errors.js';
-import { isSameTeamsUser, type ChatMembers, type LinkAccess } from '../../product/port.js';
+import {
+	isSameTeamsUser,
+	type AdapterFailure,
+	type ChatMembers,
+	type LinkAccess
+} from '../../product/port.js';
 import { fetchCachedAccess, type AccessCache, type LinkAccessDeps } from '../link/access.js';
 import { links } from '../link/schema.js';
 import { fetchMembersAndSavePeopleSeen } from '../people-seen/people.js';
@@ -9,7 +14,9 @@ import { countRateLimited, isTemporary, makeFailedCall, type TemporaryFailure } 
 
 // What the search for an internal user's link in a chat found: the link, with its access and the
 // chat's members as its account lists them; or that it may find one later, or not one at all, as
-// every link of the user is broken, or none reaches the chat.
+// every link of the user is broken, or none reaches the chat. A search that found none is
+// inconclusive when a link failed in a way that tells nothing of the chat, as when the bridge's own
+// credentials are rejected.
 export type LinkInChat =
 	| {
 			readonly kind: 'found';
@@ -20,7 +27,7 @@ export type LinkInChat =
 	  }
 	| { readonly kind: 'postponed'; readonly cause: TemporaryFailure; readonly ids: LogIds }
 	| { readonly kind: 'link_broken' }
-	| { readonly kind: 'absent' };
+	| { readonly kind: 'absent'; readonly isInconclusive: boolean };
 
 // A link of the user reaches the chat when Teams lists its account among the chat's members. The
 // links are tried oldest first. One whose refresh or listing failed in a way that may pass later
@@ -28,6 +35,8 @@ export type LinkInChat =
 // the chat, is passed over. A throttled call counts when it happens, whatever comes of the search.
 // A broken link is passed over too, but no retry mends it: when no link reached the chat, the user
 // learns that a relink may.
+// A failure whose outcome Teams left open, or that the bridge's own credentials caused, is passed
+// over as well, but it proves nothing of the chat, which the search says.
 export async function findLinkInChat(
 	deps: LinkAccessDeps,
 	matrixUserId: string,
@@ -42,6 +51,7 @@ export async function findLinkInChat(
 		.orderBy(asc(links.linkedAt));
 	let postponed: { readonly cause: TemporaryFailure; readonly ids: LogIds } | null = null;
 	let hasBrokenLink = false;
+	let isInconclusive = false;
 	for (const link of userLinks) {
 		const linkIds = { ...ids, linkId: link.id };
 		const fresh = await fetchCachedAccess(deps, link.id, accesses, linkIds);
@@ -52,6 +62,7 @@ export async function findLinkInChat(
 				postponed ??= { cause: { reason: `refresh ${call.failure}`, call }, ids: linkIds };
 			}
 			hasBrokenLink ||= call.failure === 'SIGN_IN_REQUIRED';
+			isInconclusive ||= isFailureOfNoEvidence(call.failure);
 			continue;
 		}
 		const listed = await fetchMembersAndSavePeopleSeen(deps, link.id, fresh.access, teamsChatId);
@@ -62,6 +73,7 @@ export async function findLinkInChat(
 				postponed ??= { cause: { reason: `members ${call.failure}`, call }, ids: linkIds };
 			}
 			hasBrokenLink ||= call.failure === 'SIGN_IN_REQUIRED';
+			isInconclusive ||= isFailureOfNoEvidence(call.failure);
 			continue;
 		}
 		if (!listed.value.members.some((member) => isSameTeamsUser(member, fresh.access))) continue;
@@ -74,5 +86,12 @@ export async function findLinkInChat(
 		};
 	}
 	if (postponed !== null) return { kind: 'postponed', ...postponed };
-	return hasBrokenLink ? { kind: 'link_broken' } : { kind: 'absent' };
+	return hasBrokenLink ? { kind: 'link_broken' } : { kind: 'absent', isInconclusive };
+}
+
+// A failure that tells nothing of whether the account is in the chat: the outcome is unknown, the
+// bridge's own credentials were rejected, or a quota stopped the call. A refusal, a chat Teams does
+// not find, and a chat that does not list the account, say that the link does not read the chat.
+function isFailureOfNoEvidence(failure: AdapterFailure): boolean {
+	return failure === 'UNKNOWN' || failure === 'CREDENTIALS_REJECTED' || failure === 'QUOTA_REACHED';
 }

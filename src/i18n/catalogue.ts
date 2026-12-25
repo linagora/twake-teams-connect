@@ -304,6 +304,9 @@ export interface RoomsTexts {
 	// In each portal room of a bridge that is being removed, before the bridge bot and the ghosts
 	// leave it: the room stays with its history, and no longer crosses.
 	readonly unbridged: string;
+	// In a portal room that closes because no internal user with a link is left in its chat, before
+	// the bridge bot and the ghosts leave it: the same, and what to do to have the chat again.
+	readonly closed: string;
 }
 
 // What the bridge bot writes in Twake Chat, in its direct chats and in the portal rooms. The
