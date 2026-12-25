@@ -324,23 +324,15 @@ function Read-StoredCertificate($Definition) {
 	}
 }
 
-# Graph gives a key credential's identifier, the certificate's thumbprint unless given otherwise, as a
-# binary value (keyCredential resource, updated 2026-04-20, read 2026-12-19), which it writes in base64
-# as it writes the certificate's own bytes: the first run against Entra checks it, when the next one
-# changes nothing.
-function ConvertTo-Thumbprint([string]$Identifier) {
-	try {
-		return [Convert]::ToHexString([Convert]::FromBase64String($Identifier))
-	} catch {
-		return ''
-	}
-}
-
+# Graph lists a key credential's identifier as the certificate's thumbprint in hexadecimal, unless
+# whoever added it gave another: so it listed the first run's certificates on 2026-12-25, though its
+# page gives the identifier as a binary value (keyCredential resource, updated 2026-04-20, read
+# 2026-12-19), which Graph writes in base64 elsewhere.
 function Test-CertificateInPlace($ListedCertificates, $Stored, $Definition) {
 	if ($null -eq $Stored -or $Stored.NotAfter -le [DateTimeOffset]::UtcNow.AddDays($RenewalMarginDays)) { return $false }
 	$listed = @($ListedCertificates | Where-Object {
 			(Get-Field $_ 'displayName') -eq $Definition.CertificateName -and
-			(ConvertTo-Thumbprint (Get-Field $_ 'customKeyIdentifier')) -eq $Stored.Thumbprint
+			(Get-Field $_ 'customKeyIdentifier') -eq $Stored.Thumbprint
 		})
 	return $listed.Count -gt 0
 }
