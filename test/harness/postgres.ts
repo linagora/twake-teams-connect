@@ -624,6 +624,18 @@ export async function markConnectionUsed(
 	});
 }
 
+// Brings the last day of a connection URL back to a minute ago, as the days that pass do: the platform
+// judges the expiry from this column alone, and a test cannot wait for the lifetime of a URL that it asks
+// for with the platform's usual one.
+export async function expireConnection(platformUrl: string, connectionId: string): Promise<void> {
+	await withConnection(platformUrl, async (sql) => {
+		await sql`
+			update platform.connections set expires_at = now() - interval '1 minute'
+			where id = ${connectionId}
+		`;
+	});
+}
+
 // Makes Postgres refuse the platform's connection to a bridge's database, as when its role's
 // password changed: the platform sets the password again when it starts the bridge.
 export async function spoilBridgeDatabasePassword(

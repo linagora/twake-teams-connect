@@ -24,6 +24,7 @@ import { LANGUAGES } from './harness/languages.js';
 import { makeStepLine as makeSetupStepLine } from './harness/setup-page.js';
 import {
 	endSetupByHand,
+	expireConnection,
 	leaveSetupAtItsCleanup,
 	leaveSetupRunning,
 	readTenantAccounts,
@@ -468,6 +469,40 @@ describe('an update URL applies the changes waiting in a tenant that a session s
 			['connection.revoke', 'done', null],
 			['connection.use', 'failed', 'revoked']
 		]);
+	}, 120_000);
+
+	it('serves nothing through an update URL that expired: its page says so in an update URL’s words, offers no sign-in, and nothing is written in the tenant', async () => {
+		const { id, url } = await askUpdate(FABRIKAM);
+		const before = await takeSnapshot(FABRIKAM);
+		const tenantBefore = await readTenant(FABRIKAM);
+		const recordsBefore = (await readRecords()).length;
+		await expireConnection(platform.databaseUrl, id);
+
+		const page = await new Browser().visit(url);
+		const started = await new Browser().visit(`${url}/setup`);
+
+		// Each answer is the page of an update URL that expired, and none sends the browser to Microsoft.
+		for (const answer of [page, started]) {
+			expect(answer.status).toBe(410);
+			expect(answer.location).toBeNull();
+			expect(answer.html).toContain(makePageText('fr', fr.updateFailures.expired.title));
+		}
+		for (const language of LANGUAGES) {
+			const localized = await new Browser().visit(url, { 'accept-language': language });
+			expect(localized.status, language).toBe(410);
+			expect(localized.html, language).toContain(
+				makePageText(language, CATALOGUES[language].connection.updateFailures.expired.title)
+			);
+		}
+		// Nothing was written in the tenant, whose applications and invitations are as they were, nor in the
+		// platform's record of it, and the trace tells the refused attempts and no session.
+		expect(await takeSnapshot(FABRIKAM)).toEqual(before);
+		expect(await readTenant(FABRIKAM)).toEqual(tenantBefore);
+		const records = (await readRecords()).slice(recordsBefore);
+		expect(records.length).toBeGreaterThan(0);
+		for (const { action, outcome, reason } of records) {
+			expect([action, outcome, reason]).toEqual(['connection.use', 'failed', 'expired']);
+		}
 	}, 120_000);
 
 	it('refuses a second session while one runs in the tenant, leaves the onboarding app to the one that runs, and serves the second URL again once it ended', async () => {
