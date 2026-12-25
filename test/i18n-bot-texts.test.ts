@@ -212,6 +212,10 @@ const SAMPLES: Samples = {
 	groupChatUnsupported: [sample({ kind: 'groupChatUnsupported', emails: EMAILS }, () => [EMAILS])],
 	groupChatUnknown: [sample({ kind: 'groupChatUnknown', emails: EMAILS }, () => [EMAILS])],
 	groupChatNoLink: [sample({ kind: 'groupChatNoLink' })],
+	groupChatAllLinked: [sample({ kind: 'groupChatAllLinked', emails: EMAILS }, () => [EMAILS])],
+	groupChatOpenedNoRoom: [
+		sample({ kind: 'groupChatOpenedNoRoom', emails: EMAILS }, () => [EMAILS])
+	],
 	chatOpened: [sample({ kind: 'chatOpened', email: EMAIL }, () => [EMAIL])],
 	chatUnsupported: [sample({ kind: 'chatUnsupported', email: EMAIL }, () => [EMAIL])],
 	chatFailed: [sample({ kind: 'chatFailed', email: EMAIL }, () => [EMAIL])],

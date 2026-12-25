@@ -383,6 +383,10 @@ export const VIETNAMESE: Catalogue = {
 				`Teams chưa xác nhận việc tạo cuộc trò chuyện nhóm với ${emails}: vui lòng kiểm tra trong Teams xem cuộc trò chuyện đó có tồn tại không. Cầu nối không tạo lại lần thứ hai để tránh trùng lặp.`,
 			groupNoLink:
 				'Không liên kết nào của bạn tiếp cận được tất cả những người này: cầu nối chỉ tạo cuộc trò chuyện nhóm Teams thông qua một liên kết, với những người mà liên kết đó tiếp cận được. Chưa có cuộc trò chuyện nào được tạo. Vui lòng tạo cuộc trò chuyện từ Teams, khi đó nó sẽ xuất hiện tại đây cùng tin nhắn đầu tiên.',
+			groupAllLinked: (emails) =>
+				`Tất cả những người này đều dùng Twake Chat: ${emails}. Mọi người có thể nhắn cho nhau tại đó, nên cầu nối không tạo cuộc trò chuyện nhóm Teams nào.`,
+			groupOpenedNoRoom: (emails) =>
+				`Teams đã mở cuộc trò chuyện nhóm với ${emails}, nhưng không có phòng nào được kết nối với cuộc trò chuyện đó: tất cả những người này đều dùng Twake Chat, nơi mọi người có thể nhắn cho nhau.`,
 			opened: (email) =>
 				`Cuộc trò chuyện Teams với ${email} đã sẵn sàng: vui lòng nhắn cho người này trong phòng mang tên của họ.`,
 			unsupported: (email) =>

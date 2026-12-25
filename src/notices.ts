@@ -106,6 +106,12 @@ const noticeSchema = z.discriminatedUnion('kind', [
 	// Teams may have opened the chat: the bridge does not open it again.
 	z.object({ kind: z.literal('groupChatUnknown'), emails: z.string() }),
 	z.object({ kind: z.literal('groupChatNoLink') }),
+	// A group chat's request, with its addresses joined by commas, whose people all have a link: they
+	// talk in Twake Chat already, and no portal room mirrors a chat of linked people alone (#429). The
+	// first when the link the chat would go through saw each of them, which creates nothing in Teams;
+	// the second when the bridge learned it only once Teams listed the members of the chat it opened.
+	z.object({ kind: z.literal('groupChatAllLinked'), emails: z.string() }),
+	z.object({ kind: z.literal('groupChatOpenedNoRoom'), emails: z.string() }),
 	// In reply to a message of a portal room that did not reach Teams, or may have.
 	z.object({ kind: z.literal('sendFailed') }),
 	z.object({ kind: z.literal('sendUnsupported') }),
@@ -247,6 +253,10 @@ export function renderNotice(notice: Notice | ContentNotice, language: Language)
 			return chats.groupUnknown(notice.emails);
 		case 'groupChatNoLink':
 			return chats.groupNoLink;
+		case 'groupChatAllLinked':
+			return chats.groupAllLinked(notice.emails);
+		case 'groupChatOpenedNoRoom':
+			return chats.groupOpenedNoRoom(notice.emails);
 		case 'chatOpened':
 			return chats.opened(notice.email);
 		case 'chatUnsupported':

@@ -226,6 +226,11 @@ export interface ChatsTexts {
 	readonly groupUnsupported: (emails: string) => string;
 	readonly groupUnknown: (emails: string) => string;
 	readonly groupNoLink: string;
+	// A group chat's people who all have a link: they are on Twake Chat, where they write to each
+	// other. The first says so before Teams creates a chat; the second, once Teams opened one that
+	// no portal room mirrors.
+	readonly groupAllLinked: (emails: string) => string;
+	readonly groupOpenedNoRoom: (emails: string) => string;
 	readonly opened: (email: string) => string;
 	readonly unsupported: (email: string) => string;
 	readonly failed: (email: string) => string;

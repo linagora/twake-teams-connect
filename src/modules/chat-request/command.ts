@@ -5,7 +5,10 @@ import type { DatabaseTransaction } from '../../infra/db.js';
 import type { Notice } from '../../notices.js';
 import { hasEmailDomain, type Allowlist } from '../link/allowlist.js';
 import { links } from '../link/schema.js';
-import { fetchAddressesSeenByLinks } from '../people-seen/people.js';
+import {
+	fetchAddressesOfLinkedPeopleSeen,
+	fetchAddressesSeenByLinks
+} from '../people-seen/people.js';
 import { chatRequests } from './schema.js';
 
 // A `chat <email> [<email> ...]` the bridge bot received in its direct chat with the user.
@@ -43,6 +46,12 @@ export async function requestChat(
 	const choice = await chooseRequestLink(tx, allowlist, command.userId, userLinks, emails);
 	if (choice.kind === 'unreachable') return { kind: 'chatUnsupported', email: choice.email };
 	if (choice.kind === 'noCommonLink') return { kind: 'groupChatNoLink' };
+	// People who all have a link talk in Twake Chat already, and no room would mirror a Teams chat of
+	// theirs: the bridge creates none (docs/decisions.md, 2026-12-24, "The command checks that a
+	// group's people all have a link when it takes the request"). One address is no group.
+	if (emails.length > 1 && (await areAllPeopleSeenAndLinked(tx, choice.linkId, emails))) {
+		return { kind: 'groupChatAllLinked', emails: emails.join(', ') };
+	}
 	await tx.insert(chatRequests).values({
 		matrixUserId: command.userId,
 		roomId: command.roomId,
@@ -61,6 +70,18 @@ function removeRepeatedAddresses(words: readonly string[]): string[] {
 		typed.add(address);
 		return true;
 	});
+}
+
+// Whether each address names a person the link saw who has a link too, which the bridge knows from
+// its database alone. An address the link never saw, which a guest link reaches by its tenant's
+// domain, is not known to name a person with a link.
+async function areAllPeopleSeenAndLinked(
+	tx: DatabaseTransaction,
+	linkId: string,
+	emails: readonly string[]
+): Promise<boolean> {
+	const linked = await fetchAddressesOfLinkedPeopleSeen(tx, linkId, emails);
+	return emails.every((email) => linked.has(email.toLowerCase()));
 }
 
 type RequestLinkChoice =

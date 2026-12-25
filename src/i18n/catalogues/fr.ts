@@ -387,6 +387,10 @@ export const FRENCH: Catalogue = {
 				`Teams n’a pas confirmé la création de la discussion de groupe avec ${emails} : vérifiez dans Teams si elle existe. La passerelle ne la crée pas une seconde fois, pour ne pas la doubler.`,
 			groupNoLink:
 				'Aucune de vos liaisons n’atteint toutes ces personnes : la passerelle ne crée une discussion Teams de groupe que par une seule liaison, avec des personnes que celle-ci atteint. Aucune discussion n’a été créée. Créez la discussion depuis Teams : elle apparaîtra ici avec son premier message.',
+			groupAllLinked: (emails) =>
+				`Toutes ces personnes sont sur Twake Chat : ${emails}. Elles peuvent s’y écrire mutuellement, la passerelle n’a donc créé aucune discussion Teams de groupe.`,
+			groupOpenedNoRoom: (emails) =>
+				`Teams a ouvert la discussion de groupe avec ${emails}, mais aucun salon n’y est relié : ces personnes sont toutes sur Twake Chat, où elles peuvent s’écrire mutuellement.`,
 			opened: (email) =>
 				`La discussion Teams avec ${email} est prête : écrivez-lui dans le salon qui porte son nom.`,
 			unsupported: (email) =>

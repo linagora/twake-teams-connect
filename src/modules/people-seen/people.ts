@@ -1,4 +1,5 @@
 import { and, eq, inArray, sql, type SQL } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/pg-core';
 
 import type { DatabaseHandle, DatabaseTransaction } from '../../infra/db.js';
 import { reportError } from '../../infra/errors.js';
@@ -67,6 +68,40 @@ export async function fetchAddressesSeenByLinks(
 		seen.set(linkId, (seen.get(linkId) ?? new Set<string>()).add(email));
 	}
 	return seen;
+}
+
+// Of these addresses, those of a person the link saw who has a link too, lowercased: a link of the
+// link's tenant whose Teams account is theirs, as `fetchMemberLinks` finds the links of a chat's
+// members, whichever internal user holds it and whether it is broken. A person whose link is in
+// another tenant has another Teams account there, which is not the one the link saw.
+export async function fetchAddressesOfLinkedPeopleSeen(
+	tx: DatabaseTransaction,
+	linkId: string,
+	emails: readonly string[]
+): Promise<ReadonlySet<string>> {
+	const seeing = alias(links, 'seeing_link');
+	const linkedPerson = alias(links, 'linked_person');
+	const rows = await tx
+		.select({ email: peopleSeen.email })
+		.from(peopleSeen)
+		.innerJoin(seeing, eq(seeing.id, peopleSeen.linkId))
+		.innerJoin(
+			linkedPerson,
+			and(
+				eq(linkedPerson.tenantId, seeing.tenantId),
+				eq(sql`lower(${linkedPerson.teamsUserId})`, peopleSeen.teamsUserId)
+			)
+		)
+		.where(
+			and(
+				eq(peopleSeen.linkId, linkId),
+				inArray(
+					peopleSeen.email,
+					emails.map((email) => email.toLowerCase())
+				)
+			)
+		);
+	return new Set(rows.map(({ email }) => email));
 }
 
 // The person the link saw with that address, named by their Teams user id in the link's tenant.

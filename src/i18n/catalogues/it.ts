@@ -390,6 +390,10 @@ export const ITALIAN: Catalogue = {
 				`Teams non ha confermato la creazione della chat di gruppo con ${emails}: verifichi in Teams se esiste. Il bridge non la crea una seconda volta, per non duplicarla.`,
 			groupNoLink:
 				'Nessuno dei Suoi collegamenti raggiunge tutte queste persone: il bridge crea una chat di gruppo di Teams tramite un solo collegamento, con persone che esso raggiunge. Non è stata creata alcuna chat. Crei la chat da Teams; apparirà qui con il suo primo messaggio.',
+			groupAllLinked: (emails) =>
+				`Tutte queste persone sono su Twake Chat: ${emails}. Lì possono scriversi a vicenda, quindi il bridge non ha creato alcuna chat di gruppo di Teams.`,
+			groupOpenedNoRoom: (emails) =>
+				`Teams ha aperto la chat di gruppo con ${emails}, ma nessuna stanza è collegata a essa: queste persone sono tutte su Twake Chat, dove possono scriversi a vicenda.`,
 			opened: (email) =>
 				`La chat di Teams con ${email} è pronta: scriva a questa persona nella stanza che porta il suo nome.`,
 			unsupported: (email) =>
