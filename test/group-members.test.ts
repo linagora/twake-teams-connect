@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { findMembership } from './harness/closed-rooms.js';
 import { askBot, hideIssuedTokens, linkAccount } from './harness/linking.js';
 import type { RoomMember } from './harness/matrix-user.js';
 import {
@@ -36,10 +37,6 @@ function findGhostMembership(members: readonly RoomMember[], teamsUser: TeamsUse
 		({ displayName }) => displayName === `${teamsUser.displayName} (Teams)`
 	);
 	return ghost?.membership ?? null;
-}
-
-function findMembership(members: readonly RoomMember[], userId: string): string | null {
-	return members.find((member) => member.userId === userId)?.membership ?? null;
 }
 
 // A group chat's portal room, opened by a first message of the Teams user, which the internal user
@@ -130,7 +127,7 @@ describe("a group portal room's members", () => {
 		expect(findMembership(removed, guest.user.matrix.userId)).toBe('join');
 	});
 
-	it('leave alone an internal user who left the room themselves, and one who unlinked', async () => {
+	it('leave alone an internal user who left the room themselves, and take out one who unlinked', async () => {
 		const guest = await linkGuestWithSubscription(stack(), 'mila');
 		const leaver = await linkGuestWithSubscription(stack(), 'nora');
 		const unlinker = await linkGuestWithSubscription(stack(), 'olga');
@@ -150,15 +147,18 @@ describe("a group portal room's members", () => {
 		await askBot(stack(), unlinker.user, unlinker.roomId, 'unlink');
 
 		await stack().simulator.changeMembers(chatId, { added: [lou.id] });
+		// The review of the room that the unlink queued and the follow of the chat's members take the
+		// unlinker out, each in its own time, and the follow does it after the ghost joins.
 		const members = await waitForMembers(
 			guest,
 			roomId,
-			(listed) => findGhostMembership(listed, lou) === 'join',
-			"Lou's ghost joined"
+			(listed) =>
+				findGhostMembership(listed, lou) === 'join' &&
+				findMembership(listed, unlinker.user.matrix.userId) === 'leave',
+			"Lou's ghost joined, and the internal user who unlinked left"
 		);
 
 		expect(findMembership(members, leaver.user.matrix.userId)).toBe('leave');
-		expect(findMembership(members, unlinker.user.matrix.userId)).toBe('join');
 	});
 
 	it('bring in an internal user who links once the portal room holds their Teams account as a ghost, which leaves it, with the next message, joined in their name', async () => {

@@ -43,6 +43,7 @@ import { makeRedirectUri, registerSignInRoutes } from './modules/link/sign-in.js
 import { makeMemberChangeHandler } from './modules/member-changes/handlers.js';
 import { makeMemberChangeWorker } from './modules/member-changes/worker.js';
 import { queueBridgeRemoval } from './modules/removal/bridge-removal.js';
+import { makeRoomReviewWorker } from './modules/room-reviews/worker.js';
 import { deleteEndedSubscriptions, type EndedSubscription } from './modules/subscription/calls.js';
 import { makeSendQueueHandler } from './modules/send-queue/handlers.js';
 import {
@@ -164,6 +165,11 @@ async function start(config: Config, logger: Logger): Promise<void> {
 		...bridgingDeps,
 		onNoticeQueued: () => relay.wake()
 	});
+	const roomReviewWorker = makeRoomReviewWorker({
+		...bridgingDeps,
+		retryMs: config.homeserverOutboxRetryMs,
+		onNoticeQueued: () => relay.wake()
+	});
 	const directChatCheckWorker = makeDirectChatCheckWorker({
 		database,
 		gateway,
@@ -213,6 +219,7 @@ async function start(config: Config, logger: Logger): Promise<void> {
 		sendQueueWorker.wake();
 		chatRequestWorker.wake();
 		memberChangeWorker.wake();
+		roomReviewWorker.wake();
 		directChatCheckWorker.wake();
 	};
 
@@ -226,6 +233,7 @@ async function start(config: Config, logger: Logger): Promise<void> {
 			!sendQueueWorker.isStuck() &&
 			!chatRequestWorker.isStuck() &&
 			!memberChangeWorker.isStuck() &&
+			!roomReviewWorker.isStuck() &&
 			!directChatCheckWorker.isStuck() &&
 			!firstMessageWorker.isStuck() &&
 			!fileUrlPurge.isStuck(),
@@ -335,6 +343,7 @@ async function start(config: Config, logger: Logger): Promise<void> {
 	sendQueueWorker.start();
 	chatRequestWorker.start();
 	memberChangeWorker.start();
+	roomReviewWorker.start();
 	directChatCheckWorker.start();
 	firstMessageWorker.start();
 	fileUrlPurge.start();
@@ -354,6 +363,7 @@ async function start(config: Config, logger: Logger): Promise<void> {
 			{ name: 'send queue', run: () => sendQueueWorker.stop() },
 			{ name: 'chat requests', run: () => chatRequestWorker.stop() },
 			{ name: 'member changes', run: () => memberChangeWorker.stop() },
+			{ name: 'room reviews', run: () => roomReviewWorker.stop() },
 			{ name: 'bridge bot direct chat checks', run: () => directChatCheckWorker.stop() },
 			{ name: 'bridge bot first messages', run: () => firstMessageWorker.stop() },
 			{ name: 'file URL purge', run: () => fileUrlPurge.stop() },

@@ -42,7 +42,10 @@ export type HomeserverAction =
 	  }
 	| { readonly kind: 'declineInvite'; readonly roomId: string; readonly invitee: string }
 	// Every ghost in the room, joined or invited, leaves it (#318).
-	| { readonly kind: 'leaveGhosts'; readonly roomId: string };
+	| { readonly kind: 'leaveGhosts'; readonly roomId: string }
+	// The room's creator takes a person out of the room, invited or joined, as it revokes an invite
+	// and without a notice, for an internal user whose link ended (#17).
+	| { readonly kind: 'removeFromRoom'; readonly roomId: string; readonly person: string };
 
 interface Explanation {
 	readonly notice: Notice;
@@ -69,17 +72,37 @@ export async function enqueueHomeserverAction(
 		notice: said?.notice ?? null,
 		noticeFor: said?.audience.kind === 'person' ? said.audience.matrixUserId : null,
 		inReplyTo: action.kind === 'notice' ? (action.inReplyTo ?? null) : null,
-		invitee:
-			action.kind === 'revokeInvite' || action.kind === 'declineInvite' ? action.invitee : null
+		invitee: findInviteeOf(action)
 	});
 }
 
-// A portal room that closes: the bridge bot says so to the whole room, then its ghosts leave, then
-// its bot, which reads the ghosts while it is in the room (#318). The relay runs a room's calls in
-// the order they were queued, so that the notice comes before anyone leaves, and the bot leaves last.
+// The person a call concerns, which the row keeps in its invitee column.
+function findInviteeOf(action: HomeserverAction): string | null {
+	switch (action.kind) {
+		case 'revokeInvite':
+		case 'declineInvite':
+			return action.invitee;
+		case 'removeFromRoom':
+			return action.person;
+		case 'join':
+		case 'leave':
+		case 'notice':
+		case 'leaveGhosts':
+			return null;
+	}
+}
+
+// A portal room that closes: the bridge bot says so to the whole room, the people who must leave
+// it are taken out, then its ghosts leave, then its bot, which reads the ghosts while it is in the
+// room (#17, #318). The relay runs a room's calls in the order they were queued, so that the notice
+// comes before anyone leaves, and the bot leaves last.
 export async function enqueueRoomClosing(
 	tx: DatabaseTransaction,
-	room: { readonly roomId: string; readonly notice: Notice }
+	room: {
+		readonly roomId: string;
+		readonly notice: Notice;
+		readonly removed: readonly string[];
+	}
 ): Promise<void> {
 	const { roomId } = room;
 	await enqueueHomeserverAction(tx, {
@@ -88,6 +111,9 @@ export async function enqueueRoomClosing(
 		notice: room.notice,
 		audience: { kind: 'room' }
 	});
+	for (const person of room.removed) {
+		await enqueueHomeserverAction(tx, { kind: 'removeFromRoom', roomId, person });
+	}
 	await enqueueHomeserverAction(tx, { kind: 'leaveGhosts', roomId });
 	await enqueueHomeserverAction(tx, { kind: 'leave', roomId });
 }
@@ -226,7 +252,7 @@ async function call(
 		case 'revokeInvite': {
 			if (row.invitee === null) return null;
 			// The bridge bot says the invite is revoked once it is, and never over an invite that stands.
-			const revoked = await gateway.revokeInvite(row.roomId, row.invitee);
+			const revoked = await gateway.takeOutOfRoom(row.roomId, row.invitee);
 			if (!revoked.ok) return revoked;
 			// A revocation queued without an explanation says what the room's own notice does.
 			const notice = parseNotice(row.notice) ?? { kind: 'inviteRevoked' };
@@ -243,6 +269,8 @@ async function call(
 			return row.invitee === null ? null : gateway.leaveRoomAsGhost(row.invitee, row.roomId);
 		case 'leaveGhosts':
 			return leaveGhosts(gateway, row.roomId);
+		case 'removeFromRoom':
+			return row.invitee === null ? null : gateway.takeOutOfRoom(row.roomId, row.invitee);
 	}
 }
 

@@ -3,6 +3,7 @@ import { and, eq, isNull } from 'drizzle-orm';
 import type { AfterCommit } from '../../homeserver/transactions.js';
 import type { DatabaseTransaction } from '../../infra/db.js';
 import type { Notice } from '../../notices.js';
+import { enqueueReviewsOfEndedLinks } from '../room-reviews/queue.js';
 import type { EndedSubscription } from '../subscription/calls.js';
 import { subscriptions } from '../subscription/schema.js';
 import { findTenantByName, type Allowlist } from './allowlist.js';
@@ -25,7 +26,8 @@ export interface LinkCommands {
 	fetchStatus(tx: DatabaseTransaction, userId: string): Promise<Notice>;
 	// Ends the link with the named tenant, or every link when no tenant is named. The sealed
 	// refresh token goes with the link's row; once that commits, the link's subscription is deleted
-	// at Graph with the token, which only memory keeps meanwhile.
+	// at Graph with the token, which only memory keeps meanwhile. The same transaction queues the
+	// review of the portal rooms the user may leave (#17).
 	unlink(
 		tx: DatabaseTransaction,
 		userId: string,
@@ -77,6 +79,7 @@ export function makeLinkCommands(deps: LinkCommandsDeps): LinkCommands {
 					: and(eq(links.matrixUserId, userId), eq(links.tenantId, tenant.id))
 			);
 			if (ended.links.length === 0) return { kind: 'noLink', tenant: tenant?.name ?? null };
+			await enqueueReviewsOfEndedLinks(tx, ended.links);
 			if (ended.subscriptions.length > 0) {
 				afterCommit(() => deps.deleteEndedSubscriptions(ended.subscriptions));
 			}

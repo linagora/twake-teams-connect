@@ -13,6 +13,7 @@ import {
 } from './harness/portal-rooms.js';
 import { useStack, type Stack } from './harness/stack.js';
 import { addPartnerGuest, linkAddedGuest, waitForLinkCatchUp } from './harness/subscriptions.js';
+import { waitForValue } from './harness/wait.js';
 
 const DAY_MS = 24 * 60 * 60_000;
 const CATCH_UP_METRIC = 'teams_connect_catch_ups_total';
@@ -223,7 +224,7 @@ describe('the portal rooms a new link opens', () => {
 		expect(roomMessages.map(({ body }) => body)).toEqual([FRENCH_OPENING_NOTICE, 'Bonjour à tous']);
 	});
 
-	it('opens, at a relink, the portal room of a chat started while the account was unlinked, with its messages, and gives a chat that has one no second one and no history', async () => {
+	it('opens, at a relink, the portal room of a chat started while the account was unlinked, and another for the 1:1 whose room closed at the unlink, each with its messages', async () => {
 		const unlinked = await addPartnerGuest(stack(), 'gaby');
 		const karl = await addTeamsUser(stack(), 'Karl');
 		const lena = await addTeamsUser(stack(), 'Lena');
@@ -242,26 +243,50 @@ describe('the portal rooms a new link opens', () => {
 		await stack().simulator.postMessage(direct.id, karl.id, '<p>Aussi pendant</p>');
 		const { metricsUrl } = stack().bridge;
 		const readsBefore = (await fetchMetric(metricsUrl, CATCH_UP_METRIC, LINKING_READ_LABELS)) ?? 0;
-		const directMembersRead = await countReads(stack(), direct.id, 'listMembers');
 
 		await linkAccount(stack(), guest.user, stack().teams.partner.name);
 		await waitForLinkCatchUp(stack(), guest.teamsUserId);
-		const invite = await waitForInvite(guest);
-		await guest.user.matrix.joinRoom(invite.roomId);
-		const groupMessages = await waitForRoomMessages(guest, invite.roomId, 2);
-		const directMessages = await guest.user.matrix.fetchRoomMessages(directRoom.roomId);
+		// The room that closed at the unlink is the old one, which holds none of the new messages.
+		const roomIds = new Set<string>();
+		const { reopened, started } = await waitForValue(async () => {
+			// A room the bridge has not joined them to yet is read once they join it themselves, after
+			// which it is no invite of theirs.
+			for (const { roomId } of await guest.user.matrix.fetchInvites()) {
+				await guest.user.matrix.joinRoom(roomId);
+				roomIds.add(roomId);
+			}
+			const opened = await Promise.all(
+				[...roomIds].map(async (roomId) => ({
+					roomId,
+					messages: await guest.user.matrix.fetchRoomMessages(roomId)
+				}))
+			);
+			const directOpened = opened.find(({ messages }) =>
+				messages.some(({ body }) => body === 'Avant')
+			);
+			const groupOpened = opened.find(({ messages }) =>
+				messages.some(({ body }) => body === 'Pendant la déconnexion')
+			);
+			return directOpened !== undefined &&
+				directOpened.messages.length >= 3 &&
+				groupOpened !== undefined &&
+				groupOpened.messages.length >= 2
+				? { reopened: directOpened, started: groupOpened }
+				: null;
+		}, 'the two rooms the link opened, with their messages');
 
-		expect(groupMessages.map(({ sender, body }) => [sender, body])).toEqual([
+		expect(reopened.roomId).not.toBe(directRoom.roomId);
+		expect(reopened.messages.map(({ sender, body }) => [sender, body])).toEqual([
+			[stack().botUserId, FRENCH_OPENING_NOTICE],
+			[directRoom.ghostUserId, 'Avant'],
+			[directRoom.ghostUserId, 'Aussi pendant']
+		]);
+		expect(started.messages.map(({ sender, body }) => [sender, body])).toEqual([
 			[stack().botUserId, FRENCH_OPENING_NOTICE],
 			[expect.stringMatching(/^@teams_/u), 'Pendant la déconnexion']
-		]);
-		expect(directMessages.map(({ sender, body }) => [sender, body])).toEqual([
-			[stack().botUserId, FRENCH_OPENING_NOTICE],
-			[directRoom.ghostUserId, 'Avant']
 		]);
 		expect(await fetchMetric(metricsUrl, CATCH_UP_METRIC, LINKING_READ_LABELS)).toBe(
 			readsBefore + 1
 		);
-		expect(await countReads(stack(), direct.id, 'listMembers')).toBe(directMembersRead);
 	});
 });

@@ -350,12 +350,12 @@ export interface HomeserverGateway {
 		roomId: string,
 		linkedUserIds: readonly string[]
 	): Promise<HomeserverCallResult>;
-	// Takes the invitee out of a room the bridge created, as the room's creator, which the room's
+	// Takes the person out of a room the bridge created, as the room's creator, which the room's
 	// state names (#12). The bridge bot reads that state as a member. The creator is the ghost of a
 	// 1:1, where the bot, at the default power level 0, cannot kick, which takes 50 (black-box run,
-	// 2026-12-16), or the bot of a group. An invitee who joined meanwhile goes too; one already out
-	// calls nothing more.
-	revokeInvite(roomId: string, invitee: string): Promise<HomeserverCallResult>;
+	// 2026-12-16), or the bot of a group. It withdraws an invite, and removes a member who joined,
+	// as one who joined meanwhile; a person already out calls nothing more.
+	takeOutOfRoom(roomId: string, person: string): Promise<HomeserverCallResult>;
 	// The room's members, read as the bridge bot, which must be in the room.
 	listRoomMembers(roomId: string): Promise<HomeserverResult<readonly RoomMembership[]>>;
 	// A replacement of the poster's own text message with a new text; its event id. It names the
@@ -773,7 +773,7 @@ export function makeHomeserverGateway(config: Config): HomeserverGateway {
 			const given = makeMemberRights(current.value, linkedUserIds);
 			return given === null ? { ok: true } : call('PUT', path, given);
 		},
-		revokeInvite: async (roomId, invitee) => {
+		takeOutOfRoom: async (roomId, person) => {
 			const state = await fetchRoomState(roomId);
 			if (!state.ok) return state;
 			// Every room's state holds its creation event, whose sender created the room.
@@ -781,11 +781,11 @@ export function makeHomeserverGateway(config: Config): HomeserverGateway {
 			if (creator === undefined) return { ok: false, failure: UNEXPECTED_ANSWER };
 			if (!appservice.isNamespacedUser(creator)) return { ok: false, failure: FOREIGN_ROOM };
 			const membership = state.value.find(
-				({ type, state_key: stateKey }) => type === 'm.room.member' && stateKey === invitee
+				({ type, state_key: stateKey }) => type === 'm.room.member' && stateKey === person
 			)?.content.membership;
 			if (membership !== 'invite' && membership !== 'join') return { ok: true };
 			const ghostUserId = creator === appservice.botUserId ? null : creator;
-			return call('POST', `${room(roomId)}/kick`, { user_id: invitee }, ghostUserId);
+			return call('POST', `${room(roomId)}/kick`, { user_id: person }, ghostUserId);
 		},
 		listRoomMembers: async (roomId) => {
 			const listed = await request({

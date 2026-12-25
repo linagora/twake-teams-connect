@@ -3,6 +3,7 @@ import { inArray } from 'drizzle-orm';
 import { enqueueHomeserverAction } from '../../homeserver/outbox.js';
 import type { DatabaseHandle } from '../../infra/db.js';
 import type { Logger } from '../../infra/logger.js';
+import { enqueueReviewsOfEndedLinks } from '../room-reviews/queue.js';
 import type { EndedSubscription } from '../subscription/calls.js';
 import { findAllowedTenant, type Allowlist } from './allowlist.js';
 import { endLinks, type EndedLink } from './ends.js';
@@ -21,7 +22,8 @@ export interface AllowlistEndsDeps {
 // outbox runs. The allowlist changes only when the bridge starts again, as on the platform, which
 // starts it again at each change (#17, spec #234). The subscriptions go at Graph before the bridge
 // is ready, so that a bridge stopped once ready, as the platform stops one it deletes, cut none
-// of their deletions short.
+// of their deletions short. The portal rooms those users may leave are queued for review in the
+// same transaction, and a worker sees to them once the bridge runs.
 export async function endLinksTheAllowlistNoLongerAllows(deps: AllowlistEndsDeps): Promise<void> {
 	const existing = await deps.database.db
 		.select({ id: links.id, matrixUserId: links.matrixUserId, tenantId: links.tenantId })
@@ -32,6 +34,7 @@ export async function endLinksTheAllowlistNoLongerAllows(deps: AllowlistEndsDeps
 	if (disallowedIds.length === 0) return;
 	const ended = await deps.database.db.transaction(async (tx) => {
 		const endedLinks = await endLinks(tx, inArray(links.id, disallowedIds));
+		await enqueueReviewsOfEndedLinks(tx, endedLinks.links);
 		for (const [roomId, { matrixUserId, tenants }] of groupTenantsByRoom(
 			deps.allowlist,
 			endedLinks.links

@@ -76,7 +76,7 @@ async function queueCalls(tx: DatabaseTransaction): Promise<RemovalCounts> {
 	// ghosts while it is in the room.
 	const rooms = await tx.select({ roomId: portalRooms.roomId }).from(portalRooms);
 	for (const { roomId } of rooms) {
-		await enqueueRoomClosing(tx, { roomId, notice: { kind: 'portalRoomUnbridged' } });
+		await enqueueRoomClosing(tx, { roomId, notice: { kind: 'portalRoomUnbridged' }, removed: [] });
 	}
 	return { people: latestChatIds.size, rooms: rooms.length };
 }
