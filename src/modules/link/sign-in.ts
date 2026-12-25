@@ -17,6 +17,7 @@ import { makeUrlUnder } from '../../infra/url.js';
 import type { LinkKind } from '../../notices.js';
 import { makeCodeChallenge, type TeamsAdapter } from '../../product/port.js';
 import { addCatchUp } from '../catch-up/catch-ups.js';
+import { enqueueReviewsOfStartedLink } from '../room-reviews/queue.js';
 import { addSubscription, restartSubscription } from '../subscription/subscriptions.js';
 import { findAllowedTenant, type Allowlist } from './allowlist.js';
 import { reportBridgeCredentialsRejected } from './bridge-credentials.js';
@@ -287,19 +288,23 @@ async function completeSignIn(
 
 type NewLink = typeof links.$inferInsert;
 
-// A first link, with its subscription, its catch-up and its period, or null when the tenant has a
-// link.
+// A first link, with its subscription, its catch-up and its period, and the review of the portal
+// rooms where its Teams account has a ghost, which the user takes the place of (#17); or null when
+// the tenant has a link. A broken link that takes a new token queues none: its user never left the
+// rooms, and no ghost took their place.
 async function addLink(tx: DatabaseTransaction, values: NewLink): Promise<string | null> {
 	const [link] = await tx.insert(links).values(values).onConflictDoNothing().returning({
 		id: links.id,
 		matrixUserId: links.matrixUserId,
 		tenantId: links.tenantId,
+		teamsUserId: links.teamsUserId,
 		linkedAt: links.linkedAt
 	});
 	if (link === undefined) return null;
 	await addSubscription(tx, link.id);
 	await addCatchUp(tx, link.id);
 	await openLinkPeriod(tx, link);
+	await enqueueReviewsOfStartedLink(tx, link);
 	return link.id;
 }
 

@@ -108,9 +108,14 @@ export interface PortalRoom {
 	readonly chatType: ChatType;
 	// Whether the bridge found the room encrypted, after which it relays the room no more (#12).
 	readonly isEncrypted: boolean;
-	// The Teams user, lowercased, whose ghost created a 1:1's room and is in it for good; null for a
-	// group's room, which the bridge bot created, and for a 1:1's the bridge opened before #40.
+	// The Teams user, lowercased, whose ghost created a 1:1's room; null for a group's room, which the
+	// bridge bot created, and for a 1:1's the bridge opened before #40.
 	readonly teamsUserId: string | null;
+	// Whether the ghost that created a 1:1's room handed it to the bridge bot, to leave it for the
+	// internal user who linked (#17): the bot, which holds the room's power since, reads its events
+	// and removes its members, as it does in a group's room. A ghost that comes back, when that
+	// user's link ends, has the level the room gave it as its creator, which only posting uses.
+	readonly isHandedToBot: boolean;
 }
 
 // The portal room of the Teams chat, or null when the bridge opened none.
@@ -123,13 +128,26 @@ export async function fetchPortalRoom(
 			roomId: portalRooms.roomId,
 			chatType: portalRooms.chatType,
 			encryptedAt: portalRooms.encryptedAt,
-			teamsUserId: portalRooms.teamsUserId
+			teamsUserId: portalRooms.teamsUserId,
+			handedToBotAt: portalRooms.handedToBotAt
 		})
 		.from(portalRooms)
 		.where(eq(portalRooms.teamsChatId, teamsChatId));
 	if (room === undefined) return null;
-	const { roomId, chatType, encryptedAt, teamsUserId } = room;
-	return { roomId, chatType, isEncrypted: encryptedAt !== null, teamsUserId };
+	const { roomId, chatType, encryptedAt, teamsUserId, handedToBotAt } = room;
+	return {
+		roomId,
+		chatType,
+		isEncrypted: encryptedAt !== null,
+		teamsUserId,
+		isHandedToBot: handedToBotAt !== null
+	};
+}
+
+// Whether the bridge bot holds the room's power and reads its events: a group's room, which it
+// created, and a 1:1's that its ghost handed it (#17). The ghost of any other 1:1 does.
+export function isHeldByBot(room: Pick<PortalRoom, 'chatType' | 'isHandedToBot'>): boolean {
+	return room.chatType === 'group' || room.isHandedToBot;
 }
 
 // Whether the chat's history is still to post: the bridge opened no portal room for the chat yet,
@@ -211,7 +229,8 @@ export async function saveOpeningStopped(
 // joins the internal user in their name as a direct chat (#7), before the opening notice, the
 // first message the room opens with. A room the bridge found encrypted stops there (#12). Once a
 // licensed account's room and a guest account's room with the same Teams user are both there, the
-// first points to the second (#40).
+// first points to the second (#40). A room handed to the bridge bot, whose ghost left for the user
+// who linked (#17), gets the ghost of the Teams user who writes, once it has no link, back first.
 export async function ensurePortalRoom(
 	deps: PortalRoomDeps,
 	chatId: string,
@@ -225,10 +244,15 @@ export async function ensurePortalRoom(
 	const ghost = ensured.value;
 	const room = await ensureRoom(deps, chatId, ghost, link, member, opening.historyState);
 	if (!room.ok) return { ok: false, step: 'room', failure: room.failure };
-	if ((await fetchPortalRoom(deps.database, chatId))?.isEncrypted === true) {
+	const stored = await fetchPortalRoom(deps.database, chatId);
+	if (stored?.isEncrypted === true) {
 		return { ok: false, step: 'encrypted', roomId: room.value };
 	}
 	const roomIds = { ...ids, roomId: room.value };
+	if (stored?.isHandedToBot === true) {
+		const back = await ensureGhostBack(deps, ghost, roomIds);
+		if (!back.ok) return { ok: false, step: 'room', failure: back.failure };
+	}
 	await nameGhostInRoom(deps, ghost, roomIds);
 	const botJoined = await deps.botRooms.ensureBotIn(ghost.userId, room.value);
 	if (!botJoined.ok) {
@@ -245,17 +269,25 @@ export async function ensurePortalRoom(
 
 // Each linked internal user the room invites joins it in their name (#7), before anything is
 // posted there: a 1:1's room, whose ghost reads the membership, as a direct chat with the ghost;
-// a group's, whose bridge bot reads it, as a room. A refusal for good is logged, and leaves the user
-// invited; a failure that may pass holds the room back.
+// a group's, whose bridge bot reads it, as a room. A 1:1's room that follows its chat's members
+// (#17) is read by the bridge bot, and joins a user's direct chats with the other member, whom
+// the caller names. A refusal for good is logged, and leaves the user invited; a failure that may
+// pass holds the room back.
 async function ensureUsersJoined(
 	deps: PortalRoomDeps,
 	userIds: readonly string[],
 	ghostUserId: string | null,
-	roomIds: LogIds & { readonly roomId: string }
+	roomIds: LogIds & { readonly roomId: string },
+	findDirectWith: (userId: string) => string | null = () => null
 ): Promise<{ readonly ok: true } | FailedStep> {
 	for (const userId of new Set(userIds)) {
 		const joined = await deps.internalUserRooms.ensureJoined(
-			{ userId, roomId: roomIds.roomId, ghostUserId },
+			{
+				userId,
+				roomId: roomIds.roomId,
+				ghostUserId,
+				directWith: findDirectWith(userId)
+			},
 			roomIds
 		);
 		if (joined.ok) continue;
@@ -471,21 +503,33 @@ export interface FollowedMembers {
 	readonly usersRemoved: number;
 }
 
-// A group's portal room follows the chat's members (#16), as the room's members, read as the bridge
-// bot, show them: the ghost of each Teams user without a link joins, the bot inviting it first; each
+// What the follow of a 1:1's portal room needs of it (#17): the Teams user whose ghost created it,
+// and whether that ghost handed it to the bridge bot.
+export type OneOnOneRoom = Pick<PortalRoom, 'teamsUserId' | 'isHandedToBot'>;
+
+// A portal room follows the chat's members (#16), as the room's members, read as the bridge bot,
+// show them: the ghost of each Teams user without a link joins, the bot inviting it first; each
 // linked internal user is invited, unless they left the room themselves, whom #73 leaves to the
 // chat command, then joined in their name (#7); a ghost the chat no longer holds a Teams user for
 // leaves; and an internal user whose Teams account the chat no longer lists is removed by the bot,
-// as is one without a link, whose link ended (#17); and the linked internal users are
+// as is one without a link, whose link ended (#17); and a group's linked internal users are
 // given the power to invite and remove people, as they are when the room opens. A failure the
 // homeserver may not meet again holds the room back, and the caller's next attempt follows the
 // members again; one for good, the room's members unread included, is logged and leaves the others
 // to follow.
+//
+// A 1:1's room follows its two members the same way, with what its ghost's place asks (#17). The
+// ghost created the room and holds its power alone, so that a ghost that leaves, for the user whose
+// link started, first gives the bridge bot the power, which then invites, removes and redacts
+// there, and the room records that it was handed to the bot: the bot reads it from then on. A user
+// who joins has the room as a direct chat with the other member, the ghost or the other internal
+// user. A group's linked users get the rights #15 gives, a 1:1's none.
 export async function followGroupMembers(
 	deps: PortalRoomDeps,
 	roomId: string,
 	group: Pick<GroupChat, 'unlinked' | 'linkedUserIds'>,
-	ids: LogIds
+	ids: LogIds,
+	oneOnOne: OneOnOneRoom | null = null
 ): Promise<HomeserverResult<FollowedMembers>> {
 	const roomIds = { ...ids, roomId };
 	const listed = await deps.gateway.listRoomMembers(roomId);
@@ -504,6 +548,20 @@ export async function followGroupMembers(
 	let usersInvited = 0;
 	let usersRemoved = 0;
 	const ghostIds = new Set<string>();
+	const leavingCreator =
+		oneOnOne === null ? null : findLeavingCreator(deps, listed.value, group, oneOnOne);
+	if (leavingCreator !== null) {
+		const handed = await handOverPower(deps, leavingCreator, roomIds);
+		if (!handed.ok && handed.failure.kind === 'transient') return handed;
+		if (handed.ok) {
+			// The bot reads and redacts from here, before the ghost has left: a message of Teams that
+			// comes between the two finds the room already read by the bot.
+			await saveHandedToBot(deps.database, roomId);
+		} else {
+			deps.logger.warn(makeFailureIds(handed.failure, roomIds), 'room power not handed over');
+			ghostIds.add(leavingCreator);
+		}
+	}
 	for (const member of group.unlinked) {
 		const ensured = await ensureNamedGhost(deps, member, ids);
 		if (!ensured.ok) {
@@ -538,7 +596,7 @@ export async function followGroupMembers(
 			deps.logger.warn(makeFailureIds(invited.failure, roomIds), 'user not invited');
 		}
 	}
-	await giveMemberRights(deps, roomId, [...linkedUserIds], roomIds);
+	if (oneOnOne === null) await giveMemberRights(deps, roomId, [...linkedUserIds], roomIds);
 	const others = [...memberships].flatMap(([userId, membership]) =>
 		isJoinedOrInvited(membership) &&
 		userId !== deps.gateway.botUserId &&
@@ -553,17 +611,89 @@ export async function followGroupMembers(
 		const isGhost = deps.gateway.isBridgeUser(userId);
 		const removal = isGhost
 			? await deps.ghosts.leave(userId, roomId)
-			: await deps.gateway.kickFromRoom(roomId, userId);
+			: await removeUser(deps, roomId, userId, oneOnOne !== null);
 		if (!removal.ok && removal.failure.kind === 'transient') return removal;
 		if (!removal.ok) {
 			deps.logger.warn(makeFailureIds(removal.failure, roomIds), 'member not removed');
 		} else if (isGhost) ghostsLeft += 1;
 		else usersRemoved += 1;
 	}
-	const usersJoined = await ensureUsersJoined(deps, [...linkedUserIds], null, roomIds);
+	const usersJoined = await ensureUsersJoined(
+		deps,
+		[...linkedUserIds],
+		null,
+		roomIds,
+		oneOnOne === null
+			? undefined
+			: (userId) => [...ghostIds, ...linkedUserIds].find((id) => id !== userId) ?? null
+	);
 	if (!usersJoined.ok) return usersJoined;
-	deps.botRooms.rememberMembers(roomId, [...ghostIds, ...linkedUserIds]);
+	if (oneOnOne === null) deps.botRooms.rememberMembers(roomId, [...ghostIds, ...linkedUserIds]);
 	return { ok: true, value: { ghostsJoined, ghostsLeft, usersInvited, usersRemoved } };
+}
+
+// The ghost that created a 1:1's room, when the chat no longer holds a Teams user without a link for
+// it, as when the user whose account it stood for linked (#17): it leaves the room, which it holds
+// the power of alone, so that it hands the power over first. Null when the ghost is the Teams user
+// the room is with still, or has left already.
+function findLeavingCreator(
+	deps: PortalRoomDeps,
+	members: readonly RoomMembership[],
+	group: Pick<GroupChat, 'unlinked'>,
+	oneOnOne: OneOnOneRoom
+): string | null {
+	if (oneOnOne.isHandedToBot) return null;
+	const isGhostJoined = ({ userId, membership }: RoomMembership): boolean =>
+		membership === 'join' && deps.gateway.isBridgeUser(userId) && userId !== deps.gateway.botUserId;
+	const creator =
+		oneOnOne.teamsUserId === null
+			? members.find(isGhostJoined)?.userId
+			: deps.ghosts.makeGhostUserId(oneOnOne.teamsUserId);
+	if (
+		creator === undefined ||
+		!members.some((member) => member.userId === creator && isGhostJoined(member))
+	) {
+		return null;
+	}
+	const isWanted = group.unlinked.some(
+		({ teamsUserId }) => deps.ghosts.makeGhostUserId(teamsUserId) === creator
+	);
+	return isWanted ? null : creator;
+}
+
+// The bridge bot takes the room's power over from the ghost that made the room, which it is in for
+// the notices it sends there, before the ghost leaves it: the bot may not be in a room opened before
+// it joined portal rooms, and the ghost, which holds the room's power, invites it.
+async function handOverPower(
+	deps: PortalRoomDeps,
+	creatorUserId: string,
+	roomIds: LogIds & { readonly roomId: string }
+): Promise<HomeserverCallResult> {
+	const botJoined = await deps.botRooms.ensureBotIn(creatorUserId, roomIds.roomId);
+	if (!botJoined.ok) return botJoined;
+	return deps.gateway.giveBotPower(creatorUserId, roomIds.roomId);
+}
+
+// An internal user leaves a room as the bridge bot removes them: a group's, which the bot created,
+// or a 1:1's, which its ghost created and the bot holds the power of once the ghost handed it over.
+function removeUser(
+	deps: PortalRoomDeps,
+	roomId: string,
+	userId: string,
+	isOneOnOne: boolean
+): Promise<HomeserverCallResult> {
+	return isOneOnOne
+		? deps.gateway.takeOutOfRoom(roomId, userId)
+		: deps.gateway.kickFromRoom(roomId, userId);
+}
+
+// The 1:1's ghost that created the room handed it to the bridge bot, which holds its power and reads
+// its events from then on.
+async function saveHandedToBot(database: DatabaseHandle, roomId: string): Promise<void> {
+	await database.db
+		.update(portalRooms)
+		.set({ handedToBotAt: new Date() })
+		.where(and(eq(portalRooms.roomId, roomId), isNull(portalRooms.handedToBotAt)));
 }
 
 // An invite that a member sent, not the bridge bot: the bridge carries it to Teams, whose change
@@ -586,6 +716,21 @@ async function fetchPendingMemberChanges(
 	const targetsOf = (kind: 'addition' | 'removal'): Set<string> =>
 		new Set(pending.filter((change) => change.kind === kind).map(({ target }) => target));
 	return { added: targetsOf('addition'), removed: targetsOf('removal') };
+}
+
+// The ghost of a Teams user without a link is in a 1:1's room that its ghost handed to the bridge
+// bot, to leave it for the user who linked (#17), as it is to post there: the bot, which holds the
+// room's power, invites it first and it joins. The room's follow does the same when its review
+// comes first.
+async function ensureGhostBack(
+	deps: PortalRoomDeps,
+	ghost: Ghost,
+	roomIds: LogIds & { readonly roomId: string }
+): Promise<HomeserverCallResult> {
+	const membership = await deps.gateway.fetchMembership(null, roomIds.roomId, ghost.userId);
+	if (!membership.ok) return membership;
+	if (membership.value === 'join') return { ok: true };
+	return inviteAndJoin(deps, roomIds.roomId, ghost, membership.value === 'invite');
 }
 
 // The bot invites a ghost the room holds no invite for, then the ghost joins.

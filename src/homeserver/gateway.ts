@@ -200,6 +200,14 @@ function makeMemberRights(
 	};
 }
 
+// The power levels that give the bridge bot level 100, which a 1:1's ghost does before it leaves the
+// room it created, or null when the bot holds it already. The rest of the room's powers stay as
+// the ghost, the room's creator, set them at its creation.
+function makeBotPower(current: PowerLevelsContent, botUserId: string): PowerLevelsContent | null {
+	if ((current.users?.[botUserId] ?? 0) >= BOT_POWER_LEVEL) return null;
+	return { ...current, users: { ...current.users, [botUserId]: BOT_POWER_LEVEL } };
+}
+
 // A room's avatar event's content: its image, if any.
 const roomAvatarContent = z.object({ url: z.string().nullish() });
 
@@ -337,7 +345,8 @@ export interface HomeserverGateway {
 	joinRoomAsGhost(ghostUserId: string, roomId: string): Promise<HomeserverCallResult>;
 	// The ghost leaves a room it is in, or declines its invite into one.
 	leaveRoomAsGhost(ghostUserId: string, roomId: string): Promise<HomeserverCallResult>;
-	// The bridge bot invites the user to a room it created, or removes them from it.
+	// The bridge bot invites the user to a room it created, or a 1:1's whose ghost gave it the room's
+	// power (giveBotPower), or removes them from it.
 	inviteToRoom(roomId: string, userId: string): Promise<HomeserverCallResult>;
 	kickFromRoom(roomId: string, userId: string): Promise<HomeserverCallResult>;
 	// The bridge bot, which holds the room's power levels as its creator, lets a group's linked
@@ -353,9 +362,21 @@ export interface HomeserverGateway {
 	// Takes the person out of a room the bridge created, as the room's creator, which the room's
 	// state names (#12). The bridge bot reads that state as a member. The creator is the ghost of a
 	// 1:1, where the bot, at the default power level 0, cannot kick, which takes 50 (black-box run,
-	// 2026-12-16), or the bot of a group. It withdraws an invite, and removes a member who joined,
-	// as one who joined meanwhile; a person already out calls nothing more.
+	// 2026-12-16), or the bot of a group. A creator that has left the room, as a 1:1's ghost does for
+	// the user who linked, no longer acts there: "If the sender's current membership state is not
+	// join, reject" (Matrix specification v1.20, authorisation rule 5 of room version 11 and rule 6
+	// of room version 12, whose pages show no update date, read 2026-12-25). The bot acts then,
+	// which holds the room's power by that time (giveBotPower). It withdraws an invite, and removes a
+	// member who joined, as one who joined meanwhile; a person already out calls nothing more.
 	takeOutOfRoom(roomId: string, person: string): Promise<HomeserverCallResult>;
+	// The ghost that created a 1:1's room, before it leaves it for the user who linked (#17), gives the
+	// bridge bot the room's power, level 100, unless the bot holds it already: the bot invites,
+	// removes people, redacts and renames there from then on, and the ghost, which leaves, no longer
+	// acts there. A sender may give a level up to its own, "If the new value is greater than the
+	// sender's current power level, reject" (same pages, rule 9.9.1 of room version 11 and rule
+	// 10.10.1 of room version 12, read 2026-12-25), which the creator meets: it alone may change the
+	// room's power levels (black-box suite, 2026-12-16).
+	giveBotPower(creatorGhostId: string, roomId: string): Promise<HomeserverCallResult>;
 	// The room's members, read as the bridge bot, which must be in the room.
 	listRoomMembers(roomId: string): Promise<HomeserverResult<readonly RoomMembership[]>>;
 	// A replacement of the poster's own text message with a new text; its event id. It names the
@@ -773,6 +794,16 @@ export function makeHomeserverGateway(config: Config): HomeserverGateway {
 			const given = makeMemberRights(current.value, linkedUserIds);
 			return given === null ? { ok: true } : call('PUT', path, given);
 		},
+		giveBotPower: async (creatorGhostId, roomId) => {
+			const path = `${room(roomId)}/state/m.room.power_levels`;
+			const current = await requestParsed(
+				{ method: 'GET', path, body: null, ghostUserId: creatorGhostId },
+				powerLevelsContent
+			);
+			if (!current.ok) return current;
+			const given = makeBotPower(current.value, appservice.botUserId);
+			return given === null ? { ok: true } : call('PUT', path, given, creatorGhostId);
+		},
 		takeOutOfRoom: async (roomId, person) => {
 			const state = await fetchRoomState(roomId);
 			if (!state.ok) return state;
@@ -780,12 +811,21 @@ export function makeHomeserverGateway(config: Config): HomeserverGateway {
 			const creator = state.value.find(({ type }) => type === 'm.room.create')?.sender;
 			if (creator === undefined) return { ok: false, failure: UNEXPECTED_ANSWER };
 			if (!appservice.isNamespacedUser(creator)) return { ok: false, failure: FOREIGN_ROOM };
-			const membership = state.value.find(
-				({ type, state_key: stateKey }) => type === 'm.room.member' && stateKey === person
-			)?.content.membership;
+			const membershipOf = (userId: string): string | null | undefined =>
+				state.value.find(
+					({ type, state_key: stateKey }) => type === 'm.room.member' && stateKey === userId
+				)?.content.membership;
+			const membership = membershipOf(person);
 			if (membership !== 'invite' && membership !== 'join') return { ok: true };
-			const ghostUserId = creator === appservice.botUserId ? null : creator;
-			return call('POST', `${room(roomId)}/kick`, { user_id: person }, ghostUserId);
+			// A creator that left the room acts no more there: the bot does, at the level it was given.
+			const isCreatorGhostJoined =
+				creator !== appservice.botUserId && membershipOf(creator) === 'join';
+			return call(
+				'POST',
+				`${room(roomId)}/kick`,
+				{ user_id: person },
+				isCreatorGhostJoined ? creator : null
+			);
 		},
 		listRoomMembers: async (roomId) => {
 			const listed = await request({

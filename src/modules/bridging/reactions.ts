@@ -68,7 +68,7 @@ export function countReactionsTakenBack({ hidden, sentTakenBack }: ReactionChang
 // The message whose reactions cross: its portal room, and the event it became there.
 export interface ReactedMessage {
 	readonly message: TeamsMessage;
-	readonly room: Pick<PortalRoom, 'roomId' | 'chatType' | 'teamsUserId'>;
+	readonly room: Pick<PortalRoom, 'roomId' | 'chatType' | 'teamsUserId' | 'isHandedToBot'>;
 	readonly eventId: string;
 	readonly ids: LogIds;
 	// The reactions the bridge set in Teams for the message, as its record held them before the

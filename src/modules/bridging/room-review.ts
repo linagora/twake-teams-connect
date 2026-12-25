@@ -15,6 +15,7 @@ import {
 	fetchPortalRoom,
 	followGroupMembers,
 	type FollowedMembers,
+	type PortalRoom,
 	type PortalRoomDeps
 } from './portal-room.js';
 import type { TemporaryFailure } from './retry.js';
@@ -50,16 +51,15 @@ interface RoomPeople {
 // A portal room lives while a link that is not broken reads its chat (#17): the review looks for one
 // among the internal users with a link who have a member event in the room, one who left it by
 // themselves included, and those whose Teams account has a ghost there, and ends in one of three
-// ways. A link reads the chat: a group's room follows the chat's members with the listing that link
-// gave, which brings back the ghost of an account whose link ended, takes out the internal user, and
-// leaves the rest as the room follows them (#16); a 1:1's room stays as it is when its internal
-// user is a linked member of the chat, as one whose other link reads it is, and closes otherwise,
-// since a later message or link opens another for the chat. No link reads the chat, and none is
-// broken: the room closes, with the bridge bot's notice, the ghosts and the bot leaving, and the
-// internal users whose link ended with them; one Teams removed from the chat keeps the closed room
-// and its history. A broken link, which may still read the chat, keeps the room as it is. A search
-// whose answers tell nothing of the chat, as when the bridge's own credentials are rejected, closes
-// nothing: it waits for a later attempt.
+// ways. A link reads the chat: the room follows the chat's members with the listing that link gave,
+// a group's and a 1:1's alike, which brings back the ghost of an account whose link ended and takes
+// out the internal user, or takes out the ghost of an account whose link started and brings in the
+// internal user in its place, and leaves the rest as the room follows them (#16). No link reads the
+// chat, and none is broken: the room closes, with the bridge bot's notice, the ghosts and the bot
+// leaving, and the internal users whose link ended with them; one Teams removed from the chat keeps
+// the closed room and its history. A broken link, which may still read the chat, keeps the room as
+// it is. A search whose answers tell nothing of the chat, as when the bridge's own credentials are
+// rejected, closes nothing: it waits for a later attempt.
 //
 // It runs under the chat's lock, which the caller holds, and reads the room as it is then.
 export async function reviewPortalRoom(
@@ -100,9 +100,7 @@ export async function reviewPortalRoom(
 		const found = await findLinkInChat(deps, matrixUserId, reviewed.teamsChatId, accesses, roomIds);
 		switch (found.kind) {
 			case 'found':
-				return room.chatType === 'group'
-					? followChat(deps, room.roomId, found, accesses)
-					: reviewOneOnOne(deps, reviewed, people, found);
+				return followChat(deps, room, found, accesses);
 			case 'postponed':
 				postponed ??= found.cause;
 				break;
@@ -135,15 +133,22 @@ function computeLeaving(
 }
 
 // A link reads the chat: the room follows its members as that link lists them, and shows the photos
-// of the ghosts that came back.
+// of the ghosts that came back. A 1:1's room follows them as well, which gives the place of a ghost
+// to the internal user who linked, and takes it back when that link ends.
 async function followChat(
 	deps: RoomReviewDeps,
-	roomId: string,
+	room: PortalRoom,
 	found: Extract<LinkInChat, { readonly kind: 'found' }>,
 	accesses: AccessCache
 ): Promise<RoomReview> {
 	const group = await splitGroupMembers(deps.database, found.chat.members);
-	const followed = await followGroupMembers(deps, roomId, group, found.ids);
+	const followed = await followGroupMembers(
+		deps,
+		room.roomId,
+		group,
+		found.ids,
+		room.chatType === 'oneOnOne' ? room : null
+	);
 	if (!followed.ok) {
 		return { kind: 'postponed', cause: { reason: 'members failed', call: null } };
 	}
@@ -153,23 +158,8 @@ async function followChat(
 		accesses,
 		ids: found.ids
 	};
-	await showGhostPhotos(deps, source, roomId, group.unlinked);
+	await showGhostPhotos(deps, source, room.roomId, group.unlinked);
 	return { kind: 'followed', followed: followed.value };
-}
-
-// A link reads a 1:1's chat: its room stays when every internal user it holds is a linked member of
-// the chat, and closes otherwise, as when the user whose link ended is the one the room holds.
-async function reviewOneOnOne(
-	deps: RoomReviewDeps,
-	reviewed: ReviewedRoom,
-	people: RoomPeople,
-	found: Extract<LinkInChat, { readonly kind: 'found' }>
-): Promise<RoomReview> {
-	const { linkedUserIds } = await splitGroupMembers(deps.database, found.chat.members);
-	if (people.users.every((userId) => linkedUserIds.includes(userId))) {
-		return { kind: 'kept', removed: 0 };
-	}
-	return closeRoom(deps, reviewed, computeLeaving(people, reviewed.endedUserId, new Set()));
 }
 
 // The room closes in one transaction that deletes its record, so that a later link or message opens

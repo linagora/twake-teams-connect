@@ -150,7 +150,7 @@ An invite of a ghost or of an internal user with a link into a group's portal ro
 _Avoid_: membership sync, member update
 
 **Room review**:
-The bridge's check of one portal room after a change of links that may reach it, which looks for a link that is not broken and reads the room's Teams chat, then has the room follow the chat's members, or closes it when none reads the chat. French: revue d'un salon.
+The bridge's check of one portal room after a change of links that may reach it, a link that ended or one that started, which looks for a link that is not broken and reads the room's Teams chat, then has the room follow the chat's members, which takes the ghost of an account whose link started out of the room and puts its internal user there, or closes the room when none reads the chat. French: revue d'un salon.
 _Avoid_: room sync, cleanup
 
 **People seen**:

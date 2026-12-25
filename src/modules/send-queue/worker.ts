@@ -48,6 +48,7 @@ import {
 	saveMessageMapping,
 	saveSentReaction
 } from '../bridging/message-map.js';
+import { fetchPortalRoom } from '../bridging/portal-room.js';
 import { findEmoji } from '../bridging/reactions.js';
 import {
 	deleteFileUrl,
@@ -511,6 +512,11 @@ async function prepareSend(
 	// The bridge bot created a group's portal room and reads its events: the chat's other members
 	// may be linked internal users, or Teams users whose ghost is not in the room yet (#14).
 	if (chatType === 'group') return fetchMessageToSend(deps, entry, sender, null, found.ids);
+	// A 1:1's ghost made the room and reads it, unless it handed the room over to leave it for the
+	// user who linked (#17): the bridge bot, which holds the room's power since, is in it and reads.
+	if ((await fetchPortalRoom(deps.database, entry.teamsChatId))?.isHandedToBot === true) {
+		return fetchMessageToSend(deps, entry, sender, null, found.ids);
+	}
 	const other = members.find((member) => !isSameTeamsUser(member, found.access));
 	if (other === undefined) return makeNotSent('failed', 'no other member in the chat', found.ids);
 	const ghostUserId = deps.ghosts.makeGhostUserId(other.teamsUserId);
@@ -534,7 +540,8 @@ async function ensureBotInRoom(
 }
 
 // No message body is stored: the message is read again from the homeserver, as the ghost of a 1:1's
-// other member, or as the bridge bot in a group's portal room, null here, both of whom are in it.
+// other member, or as the bridge bot in a group's portal room, or a 1:1's whose ghost left for the
+// user who linked (#17), null here, both of whom are in it.
 async function fetchMessageToSend(
 	deps: SendQueueWorkerDeps,
 	entry: SendEntry,
