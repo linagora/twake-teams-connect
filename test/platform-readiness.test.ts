@@ -16,16 +16,22 @@ import {
 	makeConsentRedirectUri,
 	makeSignInRedirectUri
 } from '../src/platform/connections/microsoft.js';
-import { Browser } from './harness/browser.js';
 import { getKeyCanary } from './harness/certificates.js';
-import { answerOnboardingApp, followSetupPage, followToPlatform } from './harness/connections.js';
 import { startFakeHomeserver, type FakeHomeserver } from './harness/fake-homeserver.js';
 import { startFakeMicrosoft, type FakeMicrosoft } from './harness/fake-microsoft.js';
 import { startFakeWorkplace, type FakeWorkplace } from './harness/fake-workplace.js';
 import { CHART_VERSION } from './harness/platform-bridge.js';
+import {
+	countReadinessRestarts,
+	countSessionDecisions,
+	runTenantSession,
+	waitForReadinessRestarts,
+	waitForSessionDecisions,
+	type SessionAsk
+} from './harness/platform-sessions.js';
 import { startPlatform, type RunningPlatform } from './harness/platform.js';
 import { createDatabase, migrateFully, PLATFORM_MIGRATIONS } from './harness/postgres.js';
-import { waitForValue, waitUntil } from './harness/wait.js';
+import { waitForValue } from './harness/wait.js';
 
 // Who is ready where (#386): the platform tells each bridge, at each start, which tenants are being
 // prepared for each person, and starts a bridge again once a session made an account ready.
@@ -201,48 +207,9 @@ describe('the bridge as a tenant setup session ends', () => {
 	let platform: RunningPlatform;
 	let bridgeId = '';
 
-	// The starts that the platform made of the bridge because a session made an account ready.
-	const countReadinessRestarts = (): number =>
-		platform
-			.findLogLines('bridge restarted with its new settings')
-			.filter((line) => line['change'] === 'readiness').length;
-	// The sessions whose end decided about the bridge: one restart, or none needed. The decision comes
-	// after the page that says the setup ended, which the helper that runs a session waits for.
-	const countDecisions = (): number =>
-		countReadinessRestarts() +
-		platform.findLogLines('bridge kept as it is after the session: no account made ready').length;
-	const waitForReadinessRestarts = (count: number): Promise<void> =>
-		waitUntil(
-			async () => countReadinessRestarts() === count,
-			`the platform to have started the bridge again ${String(count)} times for readiness`
-		);
-	const waitForDecision = (count: number): Promise<void> =>
-		waitUntil(async () => countDecisions() >= count, 'the platform to decide about the bridge');
 	// A session of a tenant admin: the connection that sets the tenant up, or an update of it.
-	const runSession = async (ask: { readonly role: 'partner' } | { readonly tenantId: string }) => {
-		const asked = await platform.callApi('POST', `/bridges/${bridgeId}/connections`, ask);
-		if (asked.status !== 201) throw new Error(`The ask answered ${String(asked.status)}`);
-		const { url } = asked.body as { url: string };
-		platform.logGuard.addCanary(new URL(url).pathname.split('/').at(-1) ?? '');
-		const owner = new Browser();
-		const started = await owner.visit(`${url}/setup`);
-		if (started.location === null) throw new Error(`No redirect, but ${String(started.status)}`);
-		const callback = await answerOnboardingApp(started.location, ONYX.admin, 'accept', owner);
-		const answered = await followToPlatform(callback, {}, owner);
-		for (const token of await microsoft.control.listIssuedTokens()) {
-			platform.logGuard.addCanary(token);
-		}
-		if (answered.status !== 303) {
-			const said = answered.html
-				.replaceAll(/<[^>]+>/g, ' ')
-				.replaceAll(/\s+/g, ' ')
-				.trim();
-			throw new Error(
-				`The session did not start: ${String(answered.status)} ${said.slice(0, 300)}`
-			);
-		}
-		await followSetupPage(answered, owner);
-	};
+	const runSession = (ask: SessionAsk): Promise<void> =>
+		runTenantSession(platform, microsoft, bridgeId, ONYX.admin, ask);
 	// What the bot wrote to the person, in the order it wrote it.
 	const readMessagesTo = (person: Person): string[] =>
 		homeserver.messages.filter(({ to }) => to === person.matrixUserId).map(({ body }) => body);
@@ -302,12 +269,12 @@ describe('the bridge as a tenant setup session ends', () => {
 
 	it('starts the bridge again for the connection of the tenant alone, and for no session that ends with nobody to tell', async () => {
 		const starts = platform.findBridgeStarts(bridgeId).length;
-		const decisions = countDecisions();
+		const decisions = countSessionDecisions(platform);
 
 		await runSession({ role: 'partner' });
 
-		await waitForDecision(decisions + 1);
-		expect(countReadinessRestarts()).toBe(0);
+		await waitForSessionDecisions(platform, decisions + 1);
+		expect(countReadinessRestarts(platform)).toBe(0);
 		expect(platform.findBridgeStarts(bridgeId)).toHaveLength(starts + 1);
 		expect(homeserver.messages).toEqual([]);
 	});
@@ -325,11 +292,11 @@ describe('the bridge as a tenant setup session ends', () => {
 	});
 
 	it('starts the bridge again once when a session makes accounts ready, however many, and its bot gives the URL to those people alone', async () => {
-		const before = countReadinessRestarts();
+		const before = countReadinessRestarts(platform);
 
 		await runSession({ tenantId: ONYX.id });
 
-		await waitForReadinessRestarts(before + 1);
+		await waitForReadinessRestarts(platform, before + 1);
 		for (const person of [ADA, CAL]) {
 			const ready = await waitForMessage(person, 1);
 			expect(ready).toMatch(/^Votre accès au tenant suivant est prêt/);
@@ -340,19 +307,19 @@ describe('the bridge as a tenant setup session ends', () => {
 		// Bob's address is one of the tenant's own domains: no guest account is made for it, and he waits on.
 		expect(readMessagesTo(BOB)).toHaveLength(1);
 		// Both accounts were made ready by the session: one restart served them, and no second came.
-		expect(countReadinessRestarts()).toBe(before + 1);
+		expect(countReadinessRestarts(platform)).toBe(before + 1);
 	});
 
 	it('starts nothing again for a session that made nobody ready, and its bot writes nothing', async () => {
-		const restarts = countReadinessRestarts();
+		const restarts = countReadinessRestarts(platform);
 		const starts = platform.findBridgeStarts(bridgeId).length;
 		const written = homeserver.messages.length;
-		const decisions = countDecisions();
+		const decisions = countSessionDecisions(platform);
 
 		await runSession({ tenantId: ONYX.id });
 
-		await waitForDecision(decisions + 1);
-		expect(countReadinessRestarts()).toBe(restarts);
+		await waitForSessionDecisions(platform, decisions + 1);
+		expect(countReadinessRestarts(platform)).toBe(restarts);
 		expect(platform.findBridgeStarts(bridgeId)).toHaveLength(starts);
 		expect(homeserver.messages).toHaveLength(written);
 	});
