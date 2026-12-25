@@ -5,6 +5,7 @@ import { escapeHtml } from '../src/infra/html.js';
 import { renderSetupPage } from '../src/platform/connections/pages.js';
 import type { SetupPageView } from '../src/platform/connections/setup-run.js';
 import { LANGUAGES } from './harness/languages.js';
+import { makePageText } from './harness/page-text.js';
 import { makeListLine } from './harness/setup-page.js';
 
 // What the page of a partner tenant's session says of an invitation that Microsoft refused. No Docker:
@@ -55,10 +56,10 @@ describe("the page of a partner tenant's session once its invitations were refus
 			] as const) {
 				const { html } = renderSetupPage(language, makeView({ refusal }));
 
-				expect(html, `${language} ${refusal}`).toContain(escapeHtml(refusals[refusal]));
+				expect(html, `${language} ${refusal}`).toContain(makePageText(language, refusals[refusal]));
 				for (const other of Object.keys(refusals).filter((key) => key !== refusal)) {
 					expect(html, `${language} ${refusal} not ${other}`).not.toContain(
-						escapeHtml(refusals[other as keyof typeof refusals])
+						makePageText(language, refusals[other as keyof typeof refusals])
 					);
 				}
 			}
@@ -85,11 +86,11 @@ describe("the page of a partner tenant's session once its invitations were refus
 		const { html } = renderSetupPage('fr', makeView({ refusal: 'guest invite settings' }));
 		const text = CATALOGUES.fr.connection;
 
-		expect(html).toContain(escapeHtml(text.inviteStep));
-		expect(html).toContain(escapeHtml(text.assignGuestsStep));
-		expect(html).toContain(escapeHtml(text.script('00000000-0000-0000-0000-00000000a001')));
-		expect(html).not.toContain(escapeHtml(text.requireAssignmentStep));
-		expect(html).not.toContain(escapeHtml(text.leftIntro));
+		expect(html).toContain(makePageText('fr', text.inviteStep));
+		expect(html).toContain(makePageText('fr', text.assignGuestsStep));
+		expect(html).toContain(makePageText('fr', text.script('00000000-0000-0000-0000-00000000a001')));
+		expect(html).not.toContain(makePageText('fr', text.requireAssignmentStep));
+		expect(html).not.toContain(makePageText('fr', text.leftIntro));
 	});
 
 	it('says no more of a refusal where the platform stopped, and keeps the invitations to the tenant admin', () => {
@@ -103,9 +104,9 @@ describe("the page of a partner tenant's session once its invitations were refus
 			})
 		);
 
-		expect(html).toContain(escapeHtml(text.setup.progress.interrupted));
-		expect(html).toContain(escapeHtml(text.inviteStep));
-		expect(html).not.toContain(escapeHtml(text.setup.progress.refusals.other));
+		expect(html).toContain(makePageText('fr', text.setup.progress.interrupted));
+		expect(html).toContain(makePageText('fr', text.inviteStep));
+		expect(html).not.toContain(makePageText('fr', text.setup.progress.refusals.other));
 	});
 
 	it('says of no invitation that it was refused where Microsoft refused a lookup of the accounts, which carries no refusal', () => {
@@ -123,12 +124,12 @@ describe("the page of a partner tenant's session once its invitations were refus
 		const text = CATALOGUES.fr.connection;
 
 		for (const refusal of Object.values(text.setup.progress.refusals)) {
-			expect(html).not.toContain(escapeHtml(refusal));
+			expect(html).not.toContain(makePageText('fr', refusal));
 		}
-		expect(html).toContain(escapeHtml(text.setup.incomplete.invitation));
+		expect(html).toContain(makePageText('fr', text.setup.incomplete.invitation));
 		// Nothing required assignment, so the tenant admin does, and is told that every account still signs in.
-		expect(html).toContain(escapeHtml(text.requireAssignmentStep));
-		expect(html).toContain(escapeHtml(text.leftIntro));
+		expect(html).toContain(makePageText('fr', text.requireAssignmentStep));
+		expect(html).toContain(makePageText('fr', text.leftIntro));
 	});
 
 	it('says that the organization removed its bridge, in each language, and leaves nothing to do by hand', () => {
@@ -143,13 +144,15 @@ describe("the page of a partner tenant's session once its invitations were refus
 				})
 			);
 
-			expect(html, language).toContain(escapeHtml(text.setup.progress.bridgeRemoved));
-			expect(html, language).not.toContain(escapeHtml(text.setup.incomplete.invitation));
+			expect(html, language).toContain(makePageText(language, text.setup.progress.bridgeRemoved));
+			expect(html, language).not.toContain(
+				makePageText(language, text.setup.incomplete.invitation)
+			);
 			for (const step of [text.inviteStep, text.assignGuestsStep, text.requireAssignmentStep]) {
-				expect(html, language).not.toContain(escapeHtml(step));
+				expect(html, language).not.toContain(makePageText(language, step));
 			}
 			expect(html, language).not.toContain(
-				escapeHtml(text.script('00000000-0000-0000-0000-00000000a001'))
+				makePageText(language, text.script('00000000-0000-0000-0000-00000000a001'))
 			);
 		}
 	});
@@ -184,7 +187,7 @@ describe("the page of a partner tenant's session once its invitations were refus
 			).html;
 
 			const roles = [progress.roleNames['Guest Inviter'], progress.roleNames['User Administrator']];
-			expect(withRoles, language).toContain(escapeHtml(progress.rolesTitle));
+			expect(withRoles, language).toContain(makePageText(language, progress.rolesTitle));
 			expect(withRoles, language).toContain(
 				makeListLine(
 					language,
@@ -192,10 +195,10 @@ describe("the page of a partner tenant's session once its invitations were refus
 					roles.map((role) => escapeHtml(role)).join(' / ')
 				)
 			);
-			expect(withRoles, language).toContain(escapeHtml(progress.finishWho));
+			expect(withRoles, language).toContain(makePageText(language, progress.finishWho));
 			expect(withRoles, language).toContain(`<a href="${url}"><code>${url}</code></a>`);
-			expect(withoutRoles, language).not.toContain(escapeHtml(progress.rolesTitle));
-			expect(withoutRoles, language).not.toContain(escapeHtml(progress.finishWho));
+			expect(withoutRoles, language).not.toContain(makePageText(language, progress.rolesTitle));
+			expect(withoutRoles, language).not.toContain(makePageText(language, progress.finishWho));
 			expect(withoutRoles, language).toContain(`<a href="${url}"><code>${url}</code></a>`);
 		}
 	});

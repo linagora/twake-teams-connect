@@ -4,6 +4,7 @@ import type { FastifyReply } from 'fastify';
 import { CATALOGUES, UPDATE_FAILURES, type UpdateFailure } from '../../i18n/catalogue.js';
 import { FORMATS } from '../../i18n/formats.js';
 import type { Language } from '../../i18n/languages.js';
+import { normalizePageSpaces } from '../../i18n/typography.js';
 import { escapeHtml } from '../../infra/html.js';
 import { makeLanguageHeaders } from '../../infra/pages.js';
 import { SIGN_IN_SCOPES } from '../../product/port.js';
@@ -453,7 +454,7 @@ function renderDocument(
 	body: readonly string[],
 	refreshSeconds: number | null = null
 ): string {
-	return [
+	const document = [
 		'<!doctype html>',
 		`<html lang="${language}">`,
 		'<head>',
@@ -471,4 +472,5 @@ function renderDocument(
 		'</html>',
 		''
 	].join('\n');
+	return normalizePageSpaces(language, document);
 }

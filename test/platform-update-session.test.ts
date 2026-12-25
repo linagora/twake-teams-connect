@@ -2,7 +2,6 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, afterEach, beforeAll, describe, expect, inject, it } from 'vitest';
 
 import { CATALOGUES } from '../src/i18n/catalogue.js';
-import { escapeHtml } from '../src/infra/html.js';
 import {
 	makeConsentRedirectUri,
 	makeSignInRedirectUri
@@ -18,6 +17,7 @@ import { answerOnboardingApp, followSetupPage, followToPlatform } from './harnes
 import { startFakeHomeserver, type FakeHomeserver } from './harness/fake-homeserver.js';
 import { startFakeMicrosoft, type FakeMicrosoft } from './harness/fake-microsoft.js';
 import { startFakeWorkplace, type FakeWorkplace } from './harness/fake-workplace.js';
+import { makePageText } from './harness/page-text.js';
 import { CHART_VERSION } from './harness/platform-bridge.js';
 import { startPlatform, type RunningPlatform } from './harness/platform.js';
 import { LANGUAGES } from './harness/languages.js';
@@ -307,7 +307,7 @@ describe('an update URL applies the changes waiting in a tenant that a session s
 			fr.update.again,
 			fr.setup.roles
 		]) {
-			expect(page.html).toContain(escapeHtml(text));
+			expect(page.html).toContain(makePageText('fr', text));
 		}
 		expect(page.html).toContain(`<code>${HEDY.address}</code>`);
 		for (const address of [ADA.address, GRACE.address, IRIS.address]) {
@@ -321,7 +321,7 @@ describe('an update URL applies the changes waiting in a tenant that a session s
 		for (const language of LANGUAGES) {
 			const localized = await new Browser().visit(url, { 'accept-language': language });
 			expect(localized.html, language).toContain(
-				escapeHtml(CATALOGUES[language].connection.update.title)
+				makePageText(language, CATALOGUES[language].connection.update.title)
 			);
 			expect(localized.html, language).toContain(`<code>${HEDY.address}</code>`);
 		}
@@ -333,7 +333,9 @@ describe('an update URL applies the changes waiting in a tenant that a session s
 		const accountsBefore = await readTenantAccounts(platform.databaseUrl, bridgeId);
 		const wrong = await goThrough(url, TAILWIND.admin);
 		expect(wrong.answered.status).toBe(403);
-		expect(wrong.answered.html).toContain(escapeHtml(fr.updateFailures['other tenant'].title));
+		expect(wrong.answered.html).toContain(
+			makePageText('fr', fr.updateFailures['other tenant'].title)
+		);
 		for (const secret of [
 			FABRIKAM.id,
 			FABRIKAM.name,
@@ -363,9 +365,9 @@ describe('an update URL applies the changes waiting in a tenant that a session s
 		expect(right.answered.status).toBe(303);
 		const ended = await followSetupPage(right.answered, right.owner);
 		for (const step of ALL_STEPS) expect(ended.html).toContain(makeStepLine(step, 'done'));
-		expect(ended.html).toContain(escapeHtml(fr.update.done));
-		expect(ended.html).toContain(escapeHtml(fr.setup.progress.invited(1)));
-		expect(ended.html).toContain(escapeHtml(fr.setup.progress.assigned(1, 1)));
+		expect(ended.html).toContain(makePageText('fr', fr.update.done));
+		expect(ended.html).toContain(makePageText('fr', fr.setup.progress.invited(1)));
+		expect(ended.html).toContain(makePageText('fr', fr.setup.progress.assigned(1, 1)));
 		// Nothing of what a first session says of the bridge, and nothing left to do by hand.
 		for (const text of [
 			...Object.values(fr.progress),
@@ -375,7 +377,7 @@ describe('an update URL applies the changes waiting in a tenant that a session s
 			fr.assignStep,
 			fr.inviteStep
 		]) {
-			expect(ended.html).not.toContain(escapeHtml(text));
+			expect(ended.html).not.toContain(makePageText('fr', text));
 		}
 
 		// Hedy has a guest account, assigned, beside the accounts that were; the grant stands; nothing of
@@ -422,7 +424,7 @@ describe('an update URL applies the changes waiting in a tenant that a session s
 		expect((await listPending()).some((connection) => connection.id === id)).toBe(false);
 		const again = await new Browser().visit(url);
 		expect(again.status).toBe(410);
-		expect(again.html).toContain(escapeHtml(fr.updateFailures.used.title));
+		expect(again.html).toContain(makePageText('fr', fr.updateFailures.used.title));
 	}, 300_000);
 
 	it('changes nothing for an answer of Microsoft that reaches another browser, nor for a URL that was revoked meanwhile', async () => {
@@ -441,7 +443,9 @@ describe('an update URL applies the changes waiting in a tenant that a session s
 		// The page says so in an update URL's own words: a connection URL's say that no tenant is connected.
 		const elsewhere = await followToPlatform(callback, {}, new Browser());
 		expect(elsewhere.status).toBe(403);
-		expect(elsewhere.html).toContain(escapeHtml(fr.updateFailures['other browser'].message));
+		expect(elsewhere.html).toContain(
+			makePageText('fr', fr.updateFailures['other browser'].message)
+		);
 		expect(
 			(await platform.callApi('DELETE', `/bridges/${bridgeId}/connections/${id}`)).status
 		).toBe(200);
@@ -449,7 +453,7 @@ describe('an update URL applies the changes waiting in a tenant that a session s
 		const answered = await followToPlatform(callback, {}, owner);
 
 		expect(answered.status).toBe(410);
-		expect(answered.html).toContain(escapeHtml(fr.updateFailures.revoked.title));
+		expect(answered.html).toContain(makePageText('fr', fr.updateFailures.revoked.title));
 		expect((await takeSnapshot(FABRIKAM)).invitations).toEqual(before.invitations);
 		expect((await findApp(FABRIKAM))?.assignedAccountIds).toEqual(
 			before.applications.find(({ appId }) => appId === microsoft.clientId)?.assignedAccountIds
@@ -487,7 +491,7 @@ describe('an update URL applies the changes waiting in a tenant that a session s
 		const refused = await goThrough(second.url, FABRIKAM.admin);
 
 		expect(refused.answered.status).toBe(409);
-		expect(refused.answered.html).toContain(escapeHtml(fr.failures['setup running'].title));
+		expect(refused.answered.html).toContain(makePageText('fr', fr.failures['setup running'].title));
 		expect((await listPending()).find((pending) => pending.id === second.id)).toMatchObject({
 			tenantId: FABRIKAM.id,
 			failure: { reason: 'setup running' }
@@ -497,7 +501,9 @@ describe('an update URL applies the changes waiting in a tenant that a session s
 		// So does a connection URL that is refused because its tenant is connected already.
 		const connected = await goThrough(connection.url, FABRIKAM.admin);
 		expect(connected.answered.status).toBe(409);
-		expect(connected.answered.html).toContain(escapeHtml(fr.failures['already connected'].title));
+		expect(connected.answered.html).toContain(
+			makePageText('fr', fr.failures['already connected'].title)
+		);
 		expect(await holdsOnboardingApp(FABRIKAM)).toBe(true);
 		expect(
 			(await readRecords())
@@ -512,7 +518,7 @@ describe('an update URL applies the changes waiting in a tenant that a session s
 		await microsoft.control.releaseSetupCalls();
 		const ended = await followSetupPage(running.answered, running.owner);
 		for (const step of ALL_STEPS) expect(ended.html).toContain(makeStepLine(step, 'done'));
-		expect(ended.html).toContain(escapeHtml(fr.update.done));
+		expect(ended.html).toContain(makePageText('fr', fr.update.done));
 		expect(await holdsOnboardingApp(FABRIKAM)).toBe(false);
 		expect((await readTenant(FABRIKAM))?.setup).toBe('done');
 		const invitations = await microsoft.control.listInvitations(FABRIKAM.id);
@@ -531,7 +537,7 @@ describe('an update URL applies the changes waiting in a tenant that a session s
 		const refused = await goThrough(url, FABRIKAM.admin);
 
 		expect(refused.answered.status).toBe(409);
-		expect(refused.answered.html).toContain(escapeHtml(fr.failures['setup running'].title));
+		expect(refused.answered.html).toContain(makePageText('fr', fr.failures['setup running'].title));
 		expect(await holdsOnboardingApp(FABRIKAM)).toBe(false);
 		expect((await listPending()).some((pending) => pending.id === id)).toBe(true);
 		await endSetupByHand(platform.databaseUrl, bridgeId, FABRIKAM.id);
@@ -590,7 +596,7 @@ describe('an update URL applies the changes waiting in a tenant that a session s
 
 		expect(declined.answered.status).toBe(400);
 		expect(declined.answered.html).toContain(
-			escapeHtml(fr.updateFailures['consent refused'].title)
+			makePageText('fr', fr.updateFailures['consent refused'].title)
 		);
 		expect(await takeSnapshot(TAILWIND)).toEqual(before);
 		expect((await listPending()).find((pending) => pending.id === id)).toMatchObject({
@@ -630,7 +636,7 @@ describe('an update URL applies the changes waiting in a tenant that a session s
 		const page = await new Browser().visit(url);
 
 		expect(page.status).toBe(409);
-		expect(page.html).toContain(escapeHtml(fr.failures['no tenant setup'].title));
+		expect(page.html).toContain(makePageText('fr', fr.failures['no tenant setup'].title));
 		expect(
 			(await readRecords())
 				.slice(recordsBefore)
@@ -643,7 +649,7 @@ describe('an update URL applies the changes waiting in a tenant that a session s
 			const localized = await new Browser().visit(url, { 'accept-language': language });
 			expect(localized.status, language).toBe(409);
 			expect(localized.html, language).toContain(
-				escapeHtml(CATALOGUES[language].connection.failures['no tenant setup'].title)
+				makePageText(language, CATALOGUES[language].connection.failures['no tenant setup'].title)
 			);
 		}
 	}, 120_000);

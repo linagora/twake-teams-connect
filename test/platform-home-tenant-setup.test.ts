@@ -2,7 +2,6 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, afterEach, beforeAll, describe, expect, inject, it } from 'vitest';
 
 import { CATALOGUES } from '../src/i18n/catalogue.js';
-import { escapeHtml } from '../src/infra/html.js';
 import {
 	makeConsentRedirectUri,
 	makeSignInRedirectUri
@@ -20,6 +19,7 @@ import {
 import { startFakeMicrosoft, type FakeMicrosoft } from './harness/fake-microsoft.js';
 import { startFakeWorkplace, type FakeWorkplace } from './harness/fake-workplace.js';
 import { LANGUAGES } from './harness/languages.js';
+import { makePageText } from './harness/page-text.js';
 import { CHART_VERSION } from './harness/platform-bridge.js';
 import { startPlatform, type RunningPlatform } from './harness/platform.js';
 import { setBridgeAllowlist } from './harness/postgres.js';
@@ -302,8 +302,8 @@ describe('the platform sets a home tenant up and assigns the accounts of its all
 			// A home tenant's page lists no right to invite guest accounts, and says nothing of them.
 			const intro = await new Browser().visit(url);
 			expect(intro.html).not.toContain('User.Invite.All');
-			expect(intro.html).toContain(escapeHtml(fr.setup.homeIntro));
-			expect(intro.html).not.toContain(escapeHtml(fr.setup.partnerIntro));
+			expect(intro.html).toContain(makePageText('fr', fr.setup.homeIntro));
+			expect(intro.html).not.toContain(makePageText('fr', fr.setup.partnerIntro));
 
 			const started = await owner.visit(`${url}/setup`);
 			// Its session asks for no right to invite, and none over teams.
@@ -343,7 +343,7 @@ describe('the platform sets a home tenant up and assigns the accounts of its all
 			);
 			expect(running.status).toBe(200);
 			expect(running.html).toContain('<meta http-equiv="refresh" content="3">');
-			expect(running.html).toContain(escapeHtml(fr.setup.progress.title));
+			expect(running.html).toContain(makePageText('fr', fr.setup.progress.title));
 			for (const step of ['application', 'grant'] as const) {
 				expect(running.html).toContain(makeStepLine('fr', step, 'done'));
 			}
@@ -373,17 +373,17 @@ describe('the platform sets a home tenant up and assigns the accounts of its all
 			const partnerAnswered = await followToPlatform(partnerCallback, {}, partnerBrowser);
 			await hideIssuedTokens(partnerStarted, partnerCallback);
 			const partnerPage = await followSetupPage(partnerAnswered, partnerBrowser);
-			expect(partnerPage.html).toContain(escapeHtml(fr.setup.done));
+			expect(partnerPage.html).toContain(makePageText('fr', fr.setup.done));
 			// No entry of the allowlist names the partner, so its session invited and assigned nobody, and
 			// required assignment: the page says that nobody gets in, and keeps the steps that the people
 			// added later take, with the script.
-			expect(partnerPage.html).toContain(escapeHtml(fr.setup.progress.nobody));
+			expect(partnerPage.html).toContain(makePageText('fr', fr.setup.progress.nobody));
 			for (const step of [fr.inviteStep, fr.assignGuestsStep]) {
-				expect(partnerPage.html).toContain(escapeHtml(step));
+				expect(partnerPage.html).toContain(makePageText('fr', step));
 			}
-			expect(partnerPage.html).not.toContain(escapeHtml(fr.requireAssignmentStep));
-			expect(partnerPage.html).not.toContain(escapeHtml(fr.leftIntro));
-			expect(partnerPage.html).toContain(escapeHtml(fr.script(microsoft.clientId)));
+			expect(partnerPage.html).not.toContain(makePageText('fr', fr.requireAssignmentStep));
+			expect(partnerPage.html).not.toContain(makePageText('fr', fr.leftIntro));
+			expect(partnerPage.html).toContain(makePageText('fr', fr.script(microsoft.clientId)));
 			const partnerHeld = await microsoft.control.listApplications(PARTNER.id);
 			const partnerApp = partnerHeld.find(({ appId }) => appId === microsoft.clientId);
 			expect(partnerHeld.map(({ appId }) => appId)).not.toContain(
@@ -406,7 +406,7 @@ describe('the platform sets a home tenant up and assigns the accounts of its all
 				`${platform.publicUrl}/connect/setups/${'B'.repeat(43)}`
 			);
 			expect(elsewhere.status).toBe(404);
-			expect(elsewhere.html).toContain(escapeHtml(fr.setup.progress.elsewhereTitle));
+			expect(elsewhere.html).toContain(makePageText('fr', fr.setup.progress.elsewhereTitle));
 			expect(elsewhere.html).not.toContain(HOME.name);
 			expect(wrongKey.html).toBe(elsewhere.html);
 			expect(unknown.html).toBe(elsewhere.html);
@@ -421,16 +421,16 @@ describe('the platform sets a home tenant up and assigns the accounts of its all
 				expect(page.html).toContain(makeStepLine('fr', step, 'done'));
 			}
 			expect(page.html).toContain(makeStepLine('fr', 'assignment', 'left'));
-			expect(page.html).toContain(escapeHtml(fr.setup.progress.assigned(3, PEOPLE.length)));
+			expect(page.html).toContain(makePageText('fr', fr.setup.progress.assigned(3, PEOPLE.length)));
 			expect(page.html).toContain(makePersonLine('fr', CAROL, 'no account'));
 			expect(page.html).toContain(makePersonLine('fr', DAVE, 'several accounts'));
 			expect(page.html).not.toContain(ALICE);
-			expect(page.html).toContain(escapeHtml(fr.setup.incomplete.assignment));
-			expect(page.html).toContain(escapeHtml(fr.assignStep));
-			expect(page.html).not.toContain(escapeHtml(fr.requireAssignmentStep));
+			expect(page.html).toContain(makePageText('fr', fr.setup.incomplete.assignment));
+			expect(page.html).toContain(makePageText('fr', fr.assignStep));
+			expect(page.html).not.toContain(makePageText('fr', fr.requireAssignmentStep));
 			// Microsoft no longer lets every account in, so the page does not say it does.
-			expect(page.html).not.toContain(escapeHtml(fr.leftIntro));
-			expect(page.html).not.toContain(escapeHtml(fr.setup.progress.nobody));
+			expect(page.html).not.toContain(makePageText('fr', fr.leftIntro));
+			expect(page.html).not.toContain(makePageText('fr', fr.setup.progress.nobody));
 
 			// What the tenant holds: the app with its six permissions for everyone, the accounts of
 			// the allowlist assigned and no other, assignment required, and nothing of the onboarding
@@ -482,8 +482,10 @@ describe('the platform sets a home tenant up and assigns the accounts of its all
 			const page = await homeOwner.visit(homePageUrl, { 'accept-language': language });
 			expect(page.html).toContain(`<html lang="${language}">`);
 			expect(page.html).toContain(makeStepLine(language, 'cleanup', 'done'));
-			expect(page.html).toContain(escapeHtml(text.setup.incomplete.assignment));
-			expect(page.html).toContain(escapeHtml(text.setup.progress.peopleReasons['no account']));
+			expect(page.html).toContain(makePageText(language, text.setup.incomplete.assignment));
+			expect(page.html).toContain(
+				makePageText(language, text.setup.progress.peopleReasons['no account'])
+			);
 		}
 	});
 
@@ -513,12 +515,12 @@ describe('the platform sets a home tenant up and assigns the accounts of its all
 			] as const) {
 				expect(page.html).toContain(makeStepLine('fr', step, 'done'));
 			}
-			expect(page.html).toContain(escapeHtml(fr.setup.done));
-			expect(page.html).toContain(escapeHtml(fr.setup.progress.nobody));
-			expect(page.html).toContain(escapeHtml(fr.assignStep));
-			expect(page.html).not.toContain(escapeHtml(fr.requireAssignmentStep));
-			expect(page.html).not.toContain(escapeHtml(fr.leftIntro));
-			expect(page.html).not.toContain(escapeHtml(fr.setup.progress.assigned(0, 0)));
+			expect(page.html).toContain(makePageText('fr', fr.setup.done));
+			expect(page.html).toContain(makePageText('fr', fr.setup.progress.nobody));
+			expect(page.html).toContain(makePageText('fr', fr.assignStep));
+			expect(page.html).not.toContain(makePageText('fr', fr.requireAssignmentStep));
+			expect(page.html).not.toContain(makePageText('fr', fr.leftIntro));
+			expect(page.html).not.toContain(makePageText('fr', fr.setup.progress.assigned(0, 0)));
 			const app = (await microsoft.control.listApplications(EMPTY_HOME.id)).find(
 				({ appId }) => appId === microsoft.clientId
 			);
@@ -532,7 +534,7 @@ describe('the platform sets a home tenant up and assigns the accounts of its all
 					'accept-language': language
 				});
 				expect(localized.html).toContain(
-					escapeHtml(CATALOGUES[language].connection.setup.progress.nobody)
+					makePageText(language, CATALOGUES[language].connection.setup.progress.nobody)
 				);
 			}
 		},
@@ -565,7 +567,7 @@ describe('the platform sets a home tenant up and assigns the accounts of its all
 				expect(page.html).toContain(makeStepLine('fr', step, 'done'));
 			}
 			expect(page.html).toContain(makeStepLine('fr', 'assignment', 'left'));
-			expect(page.html).toContain(escapeHtml(fr.setup.progress.assigned(3, PEOPLE.length)));
+			expect(page.html).toContain(makePageText('fr', fr.setup.progress.assigned(3, PEOPLE.length)));
 			const after = (await microsoft.control.listApplications(HOME.id)).find(
 				({ appId }) => appId === microsoft.clientId
 			);
@@ -613,7 +615,7 @@ describe('the platform sets a home tenant up and assigns the accounts of its all
 			expect(page.html).not.toContain('http-equiv="refresh"');
 			expect(page.html).toContain(makeStepLine('fr', 'application', 'done'));
 			expect(page.html).toContain(makeStepLine('fr', 'grant', 'left'));
-			expect(page.html).toContain(escapeHtml(fr.setup.progress.interrupted));
+			expect(page.html).toContain(makePageText('fr', fr.setup.progress.interrupted));
 			const partner = (await readTenants()).partners.find(({ id }) => id === SECOND_PARTNER.id);
 			expect(partner?.setup).toBe('incomplete');
 			// The first partner's setup ended before the stop, and stays done.

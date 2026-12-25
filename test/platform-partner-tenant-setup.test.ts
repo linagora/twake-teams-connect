@@ -2,7 +2,6 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, afterEach, beforeAll, describe, expect, inject, it } from 'vitest';
 
 import { CATALOGUES } from '../src/i18n/catalogue.js';
-import { escapeHtml } from '../src/infra/html.js';
 import {
 	makeConsentRedirectUri,
 	makeSignInRedirectUri
@@ -27,6 +26,7 @@ import {
 import { startFakeMicrosoft, type FakeMicrosoft } from './harness/fake-microsoft.js';
 import { startFakeWorkplace, type FakeWorkplace } from './harness/fake-workplace.js';
 import { LANGUAGES } from './harness/languages.js';
+import { makePageText } from './harness/page-text.js';
 import { CHART_VERSION } from './harness/platform-bridge.js';
 import { startPlatform, type RunningPlatform } from './harness/platform.js';
 import { readSetupPeople, readTenantAccounts, setBridgeAllowlist } from './harness/postgres.js';
@@ -468,9 +468,9 @@ describe("the platform sets a partner tenant up, invites the guest accounts of i
 		] as const) {
 			expect(page.html).toContain(makeStepLine('fr', step, 'done'));
 		}
-		expect(page.html).toContain(escapeHtml(fr.setup.done));
-		expect(page.html).toContain(escapeHtml(fr.setup.progress.invited(2)));
-		expect(page.html).toContain(escapeHtml(fr.setup.progress.assigned(4, 4)));
+		expect(page.html).toContain(makePageText('fr', fr.setup.done));
+		expect(page.html).toContain(makePageText('fr', fr.setup.progress.invited(2)));
+		expect(page.html).toContain(makePageText('fr', fr.setup.progress.assigned(4, 4)));
 		// Nothing is left to do by hand, and nobody is left out.
 		for (const text of [
 			fr.inviteStep,
@@ -481,7 +481,7 @@ describe("the platform sets a partner tenant up, invites the guest accounts of i
 			fr.script(microsoft.clientId),
 			fr.setup.progress.nobody
 		]) {
-			expect(page.html).not.toContain(escapeHtml(text));
+			expect(page.html).not.toContain(makePageText('fr', text));
 		}
 		expect(page.html).not.toContain(ADA.address);
 
@@ -540,8 +540,8 @@ describe("the platform sets a partner tenant up, invites the guest accounts of i
 			const localized = await owner.visit(pageUrl, { 'accept-language': language });
 			const text = CATALOGUES[language].connection.setup.progress;
 			expect(localized.html, language).toContain(makeStepLine(language, 'invitation', 'done'));
-			expect(localized.html, language).toContain(escapeHtml(text.invited(2)));
-			expect(localized.html, language).toContain(escapeHtml(text.assigned(4, 4)));
+			expect(localized.html, language).toContain(makePageText(language, text.invited(2)));
+			expect(localized.html, language).toContain(makePageText(language, text.assigned(4, 4)));
 		}
 	});
 
@@ -562,8 +562,8 @@ describe("the platform sets a partner tenant up, invites the guest accounts of i
 		] as const) {
 			expect(page.html).toContain(makeStepLine('fr', step, 'done'));
 		}
-		expect(page.html).toContain(escapeHtml(fr.setup.progress.invited(0)));
-		expect(page.html).toContain(escapeHtml(fr.setup.progress.assigned(4, 4)));
+		expect(page.html).toContain(makePageText('fr', fr.setup.progress.invited(0)));
+		expect(page.html).toContain(makePageText('fr', fr.setup.progress.assigned(4, 4)));
 		expect(await microsoft.control.listInvitations(FABRIKAM.id)).toEqual(invitationsBefore);
 		expect(await findBridgeApp(FABRIKAM.id)).toEqual(appBefore);
 		// The second bridge made none of these accounts: it records them as not made by its session.
@@ -583,20 +583,20 @@ describe("the platform sets a partner tenant up, invites the guest accounts of i
 			expect(page.html).toContain(makeStepLine('fr', step, 'done'));
 		}
 		expect(page.html).toContain(makeStepLine('fr', 'invitation', 'left'));
-		expect(page.html).toContain(escapeHtml(fr.setup.progress.invited(1)));
-		expect(page.html).toContain(escapeHtml(fr.setup.progress.assigned(1, 4)));
+		expect(page.html).toContain(makePageText('fr', fr.setup.progress.invited(1)));
+		expect(page.html).toContain(makePageText('fr', fr.setup.progress.assigned(1, 4)));
 		// An address that Microsoft does not accept for a guest account is left by itself, and stops nobody.
 		expect(page.html).toContain(makePersonLine('fr', TRIXIE.address, 'invalid address'));
 		expect(page.html).toContain(makePersonLine('fr', HEDY.address, 'own domain'));
 		expect(page.html).toContain(makePersonLine('fr', DENNIS.address, 'several accounts'));
 		expect(page.html).not.toContain(IRIS.address);
-		expect(page.html).toContain(escapeHtml(fr.setup.incomplete.invitation));
+		expect(page.html).toContain(makePageText('fr', fr.setup.incomplete.invitation));
 		// The people left are for the tenant admin to assign, and the invitations are not theirs to do.
-		expect(page.html).toContain(escapeHtml(fr.assignStep));
+		expect(page.html).toContain(makePageText('fr', fr.assignStep));
 		for (const text of [fr.inviteStep, fr.requireAssignmentStep, fr.leftIntro]) {
-			expect(page.html).not.toContain(escapeHtml(text));
+			expect(page.html).not.toContain(makePageText('fr', text));
 		}
-		expect(page.html).toContain(escapeHtml(fr.script(microsoft.clientId)));
+		expect(page.html).toContain(makePageText('fr', fr.script(microsoft.clientId)));
 
 		// Only the person whom no account carried, and who is not at the tenant's own domain, was invited.
 		const invitations = await microsoft.control.listInvitations(TAILWIND.id);
@@ -623,15 +623,17 @@ describe("the platform sets a partner tenant up, invites the guest accounts of i
 			expect(page.html).toContain(makeStepLine('fr', step, 'done'));
 		}
 		expect(page.html).toContain(makeStepLine('fr', 'invitation', 'left'));
-		expect(page.html).toContain(escapeHtml(fr.setup.progress.refusals['guest invite settings']));
-		expect(page.html).toContain(escapeHtml(fr.setup.incomplete.invitation));
-		expect(page.html).toContain(escapeHtml(fr.setup.progress.invited(0)));
-		expect(page.html).toContain(escapeHtml(fr.setup.progress.assigned(1, 3)));
+		expect(page.html).toContain(
+			makePageText('fr', fr.setup.progress.refusals['guest invite settings'])
+		);
+		expect(page.html).toContain(makePageText('fr', fr.setup.incomplete.invitation));
+		expect(page.html).toContain(makePageText('fr', fr.setup.progress.invited(0)));
+		expect(page.html).toContain(makePageText('fr', fr.setup.progress.assigned(1, 3)));
 		// The invitations and what follows them are the tenant admin's, with the script.
 		for (const text of [fr.inviteStep, fr.assignGuestsStep, fr.script(microsoft.clientId)]) {
-			expect(page.html).toContain(escapeHtml(text));
+			expect(page.html).toContain(makePageText('fr', text));
 		}
-		expect(page.html).not.toContain(escapeHtml(fr.requireAssignmentStep));
+		expect(page.html).not.toContain(makePageText('fr', fr.requireAssignmentStep));
 		expect(page.html).not.toContain(JOAN.address);
 
 		expect(await microsoft.control.listInvitations(WINGTIP.id)).toEqual([]);
@@ -653,9 +655,11 @@ describe("the platform sets a partner tenant up, invites the guest accounts of i
 		for (const language of LANGUAGES) {
 			const localized = await owner.visit(pageUrl, { 'accept-language': language });
 			const { refusals } = CATALOGUES[language].connection.setup.progress;
-			expect(localized.html, language).toContain(escapeHtml(refusals['guest invite settings']));
+			expect(localized.html, language).toContain(
+				makePageText(language, refusals['guest invite settings'])
+			);
 			expect(localized.html, language).not.toContain(
-				escapeHtml(refusals['cross-tenant access settings'])
+				makePageText(language, refusals['cross-tenant access settings'])
 			);
 		}
 	});
@@ -665,9 +669,9 @@ describe("the platform sets a partner tenant up, invites the guest accounts of i
 
 		expect(page.html).toContain(makeStepLine('fr', 'invitation', 'left'));
 		expect(page.html).toContain(
-			escapeHtml(fr.setup.progress.refusals['cross-tenant access settings'])
+			makePageText('fr', fr.setup.progress.refusals['cross-tenant access settings'])
 		);
-		expect(page.html).toContain(escapeHtml(fr.inviteStep));
+		expect(page.html).toContain(makePageText('fr', fr.inviteStep));
 		expect(await readSetupRecord(LITWARE.id)).toMatchObject({
 			outcome: 'failed',
 			step: 'invitation',
@@ -677,7 +681,7 @@ describe("the platform sets a partner tenant up, invites the guest accounts of i
 			const localized = await owner.visit(pageUrl, { 'accept-language': language });
 			const { refusals } = CATALOGUES[language].connection.setup.progress;
 			expect(localized.html, language).toContain(
-				escapeHtml(refusals['cross-tenant access settings'])
+				makePageText(language, refusals['cross-tenant access settings'])
 			);
 		}
 	});
@@ -690,7 +694,7 @@ describe("the platform sets a partner tenant up, invites the guest accounts of i
 			for (const step of ['invitation', 'assignment', 'requirement', 'cleanup'] as const) {
 				expect(page.html).toContain(makeStepLine('fr', step, 'done'));
 			}
-			expect(page.html).toContain(escapeHtml(fr.setup.done));
+			expect(page.html).toContain(makePageText('fr', fr.setup.done));
 		} finally {
 			directory.setAvailable(true);
 		}
@@ -720,16 +724,16 @@ describe("the platform sets a partner tenant up, invites the guest accounts of i
 		// The page says of no invitation that it was refused, since none was made, and tells the tenant admin
 		// that every account still signs in, with what to do.
 		for (const refusal of Object.values(fr.setup.progress.refusals)) {
-			expect(page.html).not.toContain(escapeHtml(refusal));
+			expect(page.html).not.toContain(makePageText('fr', refusal));
 		}
-		expect(page.html).toContain(escapeHtml(fr.setup.incomplete.invitation));
+		expect(page.html).toContain(makePageText('fr', fr.setup.incomplete.invitation));
 		for (const text of [
 			fr.requireAssignmentStep,
 			fr.inviteStep,
 			fr.assignGuestsStep,
 			fr.leftIntro
 		]) {
-			expect(page.html).toContain(escapeHtml(text));
+			expect(page.html).toContain(makePageText('fr', text));
 		}
 		expect(await readSetupRecord(ALPINE.id)).toMatchObject({
 			outcome: 'failed',
@@ -752,8 +756,8 @@ describe("the platform sets a partner tenant up, invites the guest accounts of i
 		] as const) {
 			expect(page.html).toContain(makeStepLine('fr', step, 'done'));
 		}
-		expect(page.html).toContain(escapeHtml(fr.setup.progress.invited(0)));
-		expect(page.html).toContain(escapeHtml(fr.setup.progress.assigned(1, 1)));
+		expect(page.html).toContain(makePageText('fr', fr.setup.progress.invited(0)));
+		expect(page.html).toContain(makePageText('fr', fr.setup.progress.assigned(1, 1)));
 		const beaId = accountIds.get(BEA.address);
 		const invitations = await microsoft.control.listInvitations(BRIGHT.id);
 		expect(invitations).toHaveLength(1);
@@ -793,9 +797,9 @@ describe("the platform sets a partner tenant up, invites the guest accounts of i
 		// The invitation that was in flight went through, and no other was made after it.
 		const invitations = await microsoft.control.listInvitations(ZENITH.id);
 		expect(invitations.map(({ address }) => address)).toEqual([RUTH.address]);
-		expect(page.html).toContain(escapeHtml(fr.setup.progress.bridgeRemoved));
+		expect(page.html).toContain(makePageText('fr', fr.setup.progress.bridgeRemoved));
 		// The count holds the invitation that went through, though the stop came between two saves.
-		expect(page.html).toContain(escapeHtml(fr.setup.progress.invited(1)));
+		expect(page.html).toContain(makePageText('fr', fr.setup.progress.invited(1)));
 		expect(page.html).toContain(makeStepLine('fr', 'invitation', 'left'));
 		expect(page.html).toContain(makeStepLine('fr', 'cleanup', 'done'));
 		for (const text of [
@@ -804,7 +808,7 @@ describe("the platform sets a partner tenant up, invites the guest accounts of i
 			fr.requireAssignmentStep,
 			fr.setup.incomplete.invitation
 		]) {
-			expect(page.html).not.toContain(escapeHtml(text));
+			expect(page.html).not.toContain(makePageText('fr', text));
 		}
 		expect(page.html).not.toContain(ZOE.address);
 		// The onboarding app is out of the tenant whatever happened, and nothing of the people is kept.

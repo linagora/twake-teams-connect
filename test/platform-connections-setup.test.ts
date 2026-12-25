@@ -3,7 +3,6 @@ import { afterAll, afterEach, beforeAll, describe, expect, inject, it } from 'vi
 
 import { CATALOGUES } from '../src/i18n/catalogue.js';
 import { hashToken, makeRandomToken } from '../src/infra/crypto.js';
-import { escapeHtml } from '../src/infra/html.js';
 import {
 	makeConsentRedirectUri,
 	makeSignInRedirectUri
@@ -35,6 +34,7 @@ import {
 	makePlatformBridge,
 	type PlatformBridge
 } from './harness/platform-bridge.js';
+import { makePageText } from './harness/page-text.js';
 import { startPlatform, type RunningPlatform } from './harness/platform.js';
 import { saveAttemptWithoutBrowserKey } from './harness/postgres.js';
 import {
@@ -269,15 +269,15 @@ describe('the platform sets a tenant up in its tenant admin’s session', () => 
 			// The connection is a partner tenant's, whose session also invites guest accounts.
 			for (const scope of listSessionScopes('partner')) {
 				expect(page.html, `${language} ${scope}`).toContain(
-					`<code>${scope}</code> ${escapeHtml(text.setup.onboardingPermissions[scope])}`
+					`<code>${scope}</code> ${makePageText(language, text.setup.onboardingPermissions[scope])}`
 				);
 			}
 			for (const scope of SIGN_IN_SCOPES) {
 				expect(page.html, `${language} ${scope}`).toContain(
-					`<code>${scope}</code> ${escapeHtml(text.permissions[scope])}`
+					`<code>${scope}</code> ${makePageText(language, text.permissions[scope])}`
 				);
 			}
-			expect(page.html, language).toContain(escapeHtml(text.setup.roles));
+			expect(page.html, language).toContain(makePageText(language, text.setup.roles));
 			expect(page.html, language).toContain('Cloud Application Administrator');
 			// Each role by the name Microsoft's centers show, the first of them within the second's.
 			expect(
@@ -307,19 +307,19 @@ describe('the platform sets a tenant up in its tenant admin’s session', () => 
 			expect(asked).toEqual([...SESSION_SCOPES, GRANT_SCOPE, INVITE_SCOPE]);
 			expect(asked).not.toContain('offline_access');
 			expect(page.status).toBe(200);
-			expect(page.html).toContain(escapeHtml(CATALOGUES.fr.connection.setup.done));
+			expect(page.html).toContain(makePageText('fr', CATALOGUES.fr.connection.setup.done));
 			// No entry of the allowlist names this partner tenant: its session invited and assigned
 			// nobody, and required assignment, so the page says that nobody gets in, and keeps the steps
 			// that the people added later take, with the script that does them.
 			const { requireAssignmentStep, inviteStep, assignGuestsStep, leftIntro, script, setup } =
 				CATALOGUES.fr.connection;
-			expect(page.html).toContain(escapeHtml(setup.progress.nobody));
+			expect(page.html).toContain(makePageText('fr', setup.progress.nobody));
 			for (const step of [inviteStep, assignGuestsStep]) {
-				expect(page.html).toContain(escapeHtml(step));
+				expect(page.html).toContain(makePageText('fr', step));
 			}
-			expect(page.html).not.toContain(escapeHtml(requireAssignmentStep));
-			expect(page.html).not.toContain(escapeHtml(leftIntro));
-			expect(page.html).toContain(escapeHtml(script(microsoft.clientId)));
+			expect(page.html).not.toContain(makePageText('fr', requireAssignmentStep));
+			expect(page.html).not.toContain(makePageText('fr', leftIntro));
+			expect(page.html).toContain(makePageText('fr', script(microsoft.clientId)));
 			const held = await microsoft.control.listApplications(HARBOR.id);
 			const bridgeApp = held.find(({ appId }) => appId === microsoft.clientId);
 			expect(bridgeApp?.assignmentRequired).toBe(true);
@@ -394,7 +394,7 @@ describe('the platform sets a tenant up in its tenant admin’s session', () => 
 			expect(callback.location?.searchParams.get('error')).toBe('access_denied');
 			expect(page.status).toBe(200);
 			const text = CATALOGUES.fr.connection.setup;
-			expect(page.html).toContain(escapeHtml(text.declinedTitle));
+			expect(page.html).toContain(makePageText('fr', text.declinedTitle));
 			const consentUrl = /href="([^"]*adminconsent[^"]*)"/.exec(page.html)?.[1];
 			if (consentUrl === undefined) throw new Error(`No way to the consent in: ${page.html}`);
 			const consentPage = new URL(consentUrl.replaceAll('&amp;', '&'));
@@ -407,7 +407,7 @@ describe('the platform sets a tenant up in its tenant admin’s session', () => 
 			await hideIssuedTokens(consented, signIn);
 
 			expect(connected.status).toBe(200);
-			expect(connected.html).not.toContain(escapeHtml(CATALOGUES.fr.connection.setup.done));
+			expect(connected.html).not.toContain(makePageText('fr', CATALOGUES.fr.connection.setup.done));
 			expect(await microsoft.control.hasConsented(ORCHARD.id)).toBe(true);
 			const held = await microsoft.control.listApplications(ORCHARD.id);
 			expect(held.map(({ appId }) => appId)).not.toContain(microsoft.onboardingApp?.clientId);
@@ -441,7 +441,9 @@ describe('the platform sets a tenant up in its tenant admin’s session', () => 
 			const { page } = await goThroughOnboarding(url, QUARRY.admin);
 
 			expect(page.status).toBe(200);
-			expect(page.html).toContain(escapeHtml(CATALOGUES.fr.connection.setup.incomplete.grant));
+			expect(page.html).toContain(
+				makePageText('fr', CATALOGUES.fr.connection.setup.incomplete.grant)
+			);
 			const held = await microsoft.control.listApplications(QUARRY.id);
 			expect(held.map(({ appId }) => appId)).not.toContain(microsoft.onboardingApp?.clientId);
 			expect(held.find(({ appId }) => appId === microsoft.clientId)?.grants).toEqual([]);
@@ -468,7 +470,7 @@ describe('the platform sets a tenant up in its tenant admin’s session', () => 
 			const { page } = await goThroughOnboarding(url, LATHE.admin);
 
 			expect(page.html).toContain(
-				escapeHtml(CATALOGUES.fr.connection.setup.incomplete.application)
+				makePageText('fr', CATALOGUES.fr.connection.setup.incomplete.application)
 			);
 			const held = (await microsoft.control.listApplications(LATHE.id)).map(({ appId }) => appId);
 			expect(held).not.toContain(microsoft.clientId);
@@ -495,7 +497,9 @@ describe('the platform sets a tenant up in its tenant admin’s session', () => 
 
 			const { page } = await goThroughOnboarding(url, KILN.admin);
 
-			expect(page.html).toContain(escapeHtml(CATALOGUES.fr.connection.setup.incomplete.cleanup));
+			expect(page.html).toContain(
+				makePageText('fr', CATALOGUES.fr.connection.setup.incomplete.cleanup)
+			);
 			const held = await microsoft.control.listApplications(KILN.id);
 			expect(held.map(({ appId }) => appId)).toContain(microsoft.onboardingApp?.clientId);
 			await waitForConnectedUses(5);
@@ -516,7 +520,7 @@ describe('the platform sets a tenant up in its tenant admin’s session', () => 
 			const startedAt = Date.now();
 			const { page } = await goThroughOnboarding(url, FORGE.admin);
 
-			expect(page.html).toContain(escapeHtml(CATALOGUES.fr.connection.setup.done));
+			expect(page.html).toContain(makePageText('fr', CATALOGUES.fr.connection.setup.done));
 			// One wait of two seconds.
 			expect(Date.now() - startedAt).toBeGreaterThanOrEqual(1_900);
 			await waitForConnectedUses(6);
@@ -535,7 +539,9 @@ describe('the platform sets a tenant up in its tenant admin’s session', () => 
 
 			const { page } = await goThroughOnboarding(url, ANVIL.admin);
 
-			expect(page.html).toContain(escapeHtml(CATALOGUES.fr.connection.setup.incomplete.grant));
+			expect(page.html).toContain(
+				makePageText('fr', CATALOGUES.fr.connection.setup.incomplete.grant)
+			);
 			const held = await microsoft.control.listApplications(ANVIL.id);
 			expect(held.map(({ appId }) => appId)).not.toContain(microsoft.onboardingApp?.clientId);
 			await waitForConnectedUses(7);
@@ -653,8 +659,8 @@ describe('the platform sets a tenant up in its tenant admin’s session', () => 
 				const text = CATALOGUES[language].connection.failures['other browser'];
 				expect(refused.status).toBe(403);
 				expect(refused.html).toContain(`<html lang="${language}">`);
-				expect(refused.html).toContain(escapeHtml(text.title));
-				expect(refused.html).toContain(escapeHtml(text.message));
+				expect(refused.html).toContain(makePageText(language, text.title));
+				expect(refused.html).toContain(makePageText(language, text.message));
 			}
 			if (answer === null) throw new Error('No answer was made');
 			platform.logGuard.addCanary(expectLocation(answer).searchParams.get('state') ?? '');
@@ -691,10 +697,10 @@ describe('the platform sets a tenant up in its tenant admin’s session', () => 
 			const replayed = await followToPlatform(answer, {}, owner);
 			expect(answered.status).toBe(400);
 			expect(answered.html).toContain(
-				escapeHtml(CATALOGUES.fr.connection.failures['consent refused'].title)
+				makePageText('fr', CATALOGUES.fr.connection.failures['consent refused'].title)
 			);
 			expect(replayed.html).toContain(
-				escapeHtml(CATALOGUES.fr.connection.failures['step expired'].title)
+				makePageText('fr', CATALOGUES.fr.connection.failures['step expired'].title)
 			);
 			expect(await readListed()).toMatchObject({ reason: 'consent refused' });
 		},
@@ -718,7 +724,7 @@ describe('the platform sets a tenant up in its tenant admin’s session', () => 
 		for (const page of pages) {
 			expect(page.status).toBe(400);
 			expect(page.html).toContain(
-				escapeHtml(CATALOGUES.fr.connection.failures['consent refused'].title)
+				makePageText('fr', CATALOGUES.fr.connection.failures['consent refused'].title)
 			);
 		}
 	});
@@ -749,7 +755,7 @@ describe('the platform sets a tenant up in its tenant admin’s session', () => 
 
 		expect(answer.status).toBe(400);
 		expect(answer.html).toContain(
-			escapeHtml(CATALOGUES.fr.connection.failures['step expired'].title)
+			makePageText('fr', CATALOGUES.fr.connection.failures['step expired'].title)
 		);
 		expect(
 			(await readRecords()).filter(
