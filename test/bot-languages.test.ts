@@ -86,13 +86,13 @@ describe('the bridge bot writing to a person who reads German (#352)', () => {
 			`Keiner Ihrer Mandanten trägt diesen Namen. Ihre Mandanten: ${home.name}, ${partner.name}.`
 		);
 		expect(await askBot(stack(), hanna, roomId, `unlink ${partner.name}`)).toBe(
-			`Verknüpfung entfernt: ${partner.name}.`
+			`Verknüpfung entfernt: ${partner.name}. Sie verlassen die Räume dieses Mandanten.`
 		);
 		expect(await askBot(stack(), hanna, roomId, `unlink ${partner.name}`)).toBe(
 			`Sie haben keine Verknüpfung mit ${partner.name}.`
 		);
 		expect(await askBot(stack(), hanna, roomId, 'unlink')).toBe(
-			`Verknüpfung entfernt: ${home.name}.`
+			`Verknüpfung entfernt: ${home.name}. Sie verlassen die Räume dieses Mandanten.`
 		);
 		expect(await askBot(stack(), hanna, roomId, 'status')).toBe(
 			`Zustand Ihrer Verknüpfungen:\n• ${home.name}: keine\n• ${partner.name}: keine`

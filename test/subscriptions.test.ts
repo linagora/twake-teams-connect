@@ -143,7 +143,7 @@ describe('the subscription of each link', () => {
 		const { user, teamsUserId, roomId } = await linkGuestWithSubscription(stack(), 'erin');
 
 		expect(await askBot(stack(), user, roomId, 'unlink')).toBe(
-			`Liaison supprimée : ${stack().teams.partner.name}.`
+			`Liaison supprimée : ${stack().teams.partner.name}. Vous quittez les salons de ce tenant.`
 		);
 		await waitUntil(
 			async () => (await fetchSubscriptions(stack(), teamsUserId)).length === 0,

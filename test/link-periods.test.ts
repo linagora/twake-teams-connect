@@ -45,7 +45,9 @@ describe("a link's period, which the platform's statements read", () => {
 
 		const unlinked = await askBot(stack(), guest.user, guest.roomId, 'unlink');
 
-		expect(unlinked).toBe(`Liaison supprimée : ${stack().teams.partner.name}.`);
+		expect(unlinked).toBe(
+			`Liaison supprimée : ${stack().teams.partner.name}. Vous quittez les salons de ce tenant.`
+		);
 		const [ended, ...more] = await fetchLinkPeriods(stack().databaseUrl, matrixUserId);
 		expect(more).toEqual([]);
 		expect(ended).toMatchObject({

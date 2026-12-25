@@ -352,7 +352,9 @@ export const SPANISH: Catalogue = {
 					`• ${tenant}: activa (${ACCOUNT_KINDS[linkKind]})${receivesEvents ? '' : ', sin recepción de mensajes de Teams'}`
 			},
 			unlinked: (tenants) =>
-				`${tenants.length > 1 ? 'Vinculaciones eliminadas' : 'Vinculación eliminada'}: ${tenants.join(', ')}.`,
+				tenants.length > 1
+					? `Vinculaciones eliminadas: ${tenants.join(', ')}. Usted sale de las salas de esos inquilinos.`
+					: `Vinculación eliminada: ${tenants.join(', ')}. Usted sale de las salas de ese inquilino.`,
 			linksEndedByAllowlist: ({ named, removed, several }, formats) => {
 				const removedLabel = formats.plural(removed, {
 					one: 'un inquilino retirado del puente',
@@ -362,6 +364,7 @@ export const SPANISH: Catalogue = {
 				return [
 					`La lista de permitidos del puente ya no permite ${several ? 'sus vinculaciones' : 'su vinculación'} con ${list}:`,
 					`${several ? 'han terminado' : 'ha terminado'}, y el puente ya no actúa en Teams en su nombre ${several ? 'en esos inquilinos' : 'en ese inquilino'}.`,
+					`Usted sale de las salas de ${several ? 'esos inquilinos' : 'ese inquilino'}.`,
 					'Si se trata de un error, póngase en contacto con el administrador del puente.'
 				].join(' ');
 			},
@@ -468,7 +471,9 @@ export const SPANISH: Catalogue = {
 			encrypted:
 				'Esta sala está ahora cifrada de extremo a extremo: el puente ya no puede leer sus mensajes y ya no retransmite este chat con Microsoft Teams, en ninguno de los dos sentidos.',
 			unbridged:
-				'El puente entre Twake Chat y Microsoft Teams se ha eliminado: esta sala ya no está conectada a su chat de Teams. Lo que se escriba aquí ya no llega a Teams, y los mensajes de Teams ya no llegan aquí. La sala y su historial permanecen aquí; las personas de Teams y el bot del puente la abandonan.'
+				'El puente entre Twake Chat y Microsoft Teams se ha eliminado: esta sala ya no está conectada a su chat de Teams. Lo que se escriba aquí ya no llega a Teams, y los mensajes de Teams ya no llegan aquí. La sala y su historial permanecen aquí; las personas de Teams y el bot del puente la abandonan.',
+			closed:
+				'Esta sala ya no está conectada a su chat de Microsoft Teams: nadie de Twake Chat participa ya en ese chat mediante una vinculación con Teams. Lo que se escriba aquí ya no llega a Teams, y los mensajes de Teams ya no llegan aquí. Las personas de Teams y el bot del puente la abandonan, igual que las personas cuya vinculación ha terminado. Para retomar este chat en Twake Chat, vincule de nuevo su cuenta de Teams enviando «link» al bot del puente: se abrirá en una sala nueva.'
 		}
 	}
 };

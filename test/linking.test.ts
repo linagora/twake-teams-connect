@@ -86,7 +86,7 @@ describe('linking a Teams account', () => {
 			'Aucun de vos tenants ne porte ce nom. Vos tenants : Contoso, Fabrikam.'
 		);
 		expect(await askBot(stack(), frank, roomId, 'unlink fabrikam')).toBe(
-			'Liaison supprimée : Fabrikam.'
+			'Liaison supprimée : Fabrikam. Vous quittez les salons de ce tenant.'
 		);
 		expect(await askBot(stack(), frank, roomId, 'status')).toBe(
 			'État de vos liaisons :\n• Contoso : active (compte sous licence)\n• Fabrikam : aucune'
@@ -94,7 +94,9 @@ describe('linking a Teams account', () => {
 		expect(await askBot(stack(), frank, roomId, 'unlink Fabrikam')).toBe(
 			'Vous n’avez pas de liaison avec Fabrikam.'
 		);
-		expect(await askBot(stack(), frank, roomId, 'unlink')).toBe('Liaison supprimée : Contoso.');
+		expect(await askBot(stack(), frank, roomId, 'unlink')).toBe(
+			'Liaison supprimée : Contoso. Vous quittez les salons de ce tenant.'
+		);
 		expect(await askBot(stack(), frank, roomId, 'status')).toBe(
 			'État de vos liaisons :\n• Contoso : aucune\n• Fabrikam : aucune'
 		);
