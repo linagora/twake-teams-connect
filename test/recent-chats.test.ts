@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { expectPortalRoomClosedForNoLink } from './harness/closed-rooms.js';
 import { askBot, hideIssuedTokens, linkAccount } from './harness/linking.js';
 import { FRENCH_OPENING_NOTICE } from './harness/matrix-user.js';
 import { fetchMetric } from './harness/metrics.js';
@@ -234,6 +235,11 @@ describe('the portal rooms a new link opens', () => {
 		const directRoom = await joinPortalRoom(guest);
 		await waitForContents(guest, directRoom, 1);
 		await askBot(stack(), guest.user, guest.roomId, 'unlink');
+		// A link made before the room closes would read the chat, and the room would stay.
+		await expectPortalRoomClosedForNoLink(stack(), directRoom.roomId, [
+			guest.user.matrix.userId,
+			directRoom.ghostUserId
+		]);
 		const group = await stack().simulator.createChat(
 			'group',
 			[karl.id, lena.id, unlinked.teamsUserId],
