@@ -3356,3 +3356,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: the agent on 2026-12-25, to be confirmed by the maintainer
 - Why: `timeout-minutes` is "The maximum number of minutes to let a job run before GitHub automatically cancels it. Default: 360" ([Workflow syntax for GitHub Actions](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax), read 2026-12-25). On 2026-12-24 the `scripts` job of #437 hung in its Lint step until that limit, six hours, with the rest of its run green; run again, it took 40 seconds. A job that hangs now ends in minutes, and can be run again.
 - Scope: `.github/workflows/check.yml` and `.github/workflows/image.yml`.
+
+## 2026-12-25, [Tech] The reactions the bridge set are indexed by their message
+
+- Decision: `sent_reactions` has an index on its chat and its message, `sent_reactions_messages`, which migration 0035 makes.
+- Decided by: the agent on 2026-12-25, to be confirmed by the maintainer
+- Why: for each message that Teams notifies, the bridge looks up the reactions it set to it (#428), and the table's only key was the reaction's event: each lookup read the whole table, which grows with the reactions set from Twake Chat.
+- Scope: `src/modules/bridging/schema.ts` and `drizzle/0035_sent_reactions_index.sql`.

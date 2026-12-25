@@ -1,0 +1,1 @@
+CREATE INDEX "sent_reactions_messages" ON "sent_reactions" USING btree ("teams_chat_id","teams_message_id");
