@@ -89,6 +89,18 @@ Where the platform set your tenant up, the organization's administrator may send
 
 If a setup of your tenant is running already, the page says so: nothing changed, and the URL still works. Open it again once the other setup ended. If the page says that there is nothing to update, your tenant is no longer one that the platform sets up: ask the organization's administrator. Where your tenant was set up by hand, the organization sends you no update URL: assign the accounts of the people added later as the steps above say.
 
+## If the session leaves a step: the roles, and the update URL that finishes it
+
+A step that Microsoft refuses for a role that your account lacks is left, and the page of the session says which, with the roles that would have let your account make it. The session makes every other step that does not depend on it, so that what your roles allow is done at once. The tenant is then incomplete, and the organization's administrator sees the steps left in Twake Pro.
+
+| The step left | Add one of these roles to your account |
+| --- | --- |
+| Add the app, require assignment, delete the onboarding app | Cloud Application Administrator or Application Administrator |
+| Grant the app its permissions | Privileged Role Administrator, Cloud Application Administrator or Application Administrator |
+| Assign the accounts | Cloud Application Administrator, Application Administrator or User Administrator |
+
+The page also gives an update URL. To finish, add the role, then open it: it works once, until the date the page shows, and its session makes the steps left and no other. A Global Administrator holds every role, and any administrator of your tenant who holds the missing role and the Cloud Application Administrator or the Application Administrator role may open the URL in your place. If you lost the URL, or it expired, ask the organization's administrator for another, or make the steps left by hand, as the steps above say. Where Microsoft did not answer, the update URL finishes the setup once it does.
+
 ## Case 2: the Twake Chat tab's Teams app
 
 Do this part only if the organization uses the Twake Chat tab for its Teams colleagues. The tab needs the organization's Twake Chat to let Microsoft Teams show it, and a service that sends the activity notifications: LINAGORA does its part, so ask LINAGORA whether your organization is ready for the tab before you start. You do the Microsoft part, once, in four steps. The app you register in the first one is not Twake Teams Connect: it is the Teams app's own app, registered in your tenant for your tenant alone.

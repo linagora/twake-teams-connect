@@ -89,6 +89,18 @@ Là où la plateforme a préparé votre tenant, l’administrateur de l’organi
 
 Si une préparation de votre tenant est déjà en cours, la page le dit : rien n’a changé, et l’URL fonctionne toujours. Rouvrez-la une fois l’autre préparation terminée. Si la page dit qu’il n’y a rien à mettre à jour, votre tenant n’est plus un tenant que la plateforme prépare : demandez à l’administrateur de l’organisation. Là où votre tenant a été préparé à la main, l’organisation ne vous envoie aucune URL de mise à jour : attribuez les comptes des personnes ajoutées plus tard comme le disent les étapes ci-dessus.
 
+## Si la session laisse une étape : les rôles, et l’URL de mise à jour qui la termine
+
+Une étape que Microsoft refuse faute d’un rôle qui manque à votre compte est laissée, et la page de la session dit laquelle, avec les rôles qui auraient permis à votre compte de la faire. La session fait toutes les autres étapes qui n’en dépendent pas, si bien que ce que vos rôles permettent est fait tout de suite. Le tenant est alors incomplet, et l’administrateur de l’organisation voit les étapes laissées dans Twake Pro.
+
+| L’étape laissée | Ajoutez à votre compte l’un de ces rôles |
+| --- | --- |
+| Ajouter l’application, exiger l’attribution, supprimer l’application d’onboarding | Administrateur d’applications cloud (Cloud Application Administrator) ou Administrateur d’application (Application Administrator) |
+| Octroyer à l’application ses permissions | Administrateur de rôle privilégié (Privileged Role Administrator), Administrateur d’applications cloud ou Administrateur d’application |
+| Attribuer les comptes | Administrateur d’applications cloud, Administrateur d’application ou Administrateur d’utilisateurs (User Administrator) |
+
+La page donne aussi une URL de mise à jour. Pour terminer, ajoutez le rôle, puis ouvrez-la : elle ne sert qu’une fois, jusqu’à la date que la page montre, et sa session ne fait que les étapes laissées. Un Administrateur général (Global Administrator) a tous les rôles, et tout administrateur de votre tenant qui a le rôle manquant et le rôle Administrateur d’applications cloud ou Administrateur d’application peut ouvrir l’URL à votre place. Si vous avez perdu l’URL, ou si elle a expiré, demandez-en une autre à l’administrateur de l’organisation, ou faites les étapes laissées à la main, comme le disent les étapes ci-dessus. Là où Microsoft n’a pas répondu, l’URL de mise à jour termine la préparation dès qu’il répond.
+
 ## Cas 2, l’application Teams de l’onglet Twake Chat
 
 Faites cette partie seulement si l’organisation utilise l’onglet Twake Chat pour ses collègues Teams. L’onglet demande que le Twake Chat de l’organisation laisse Microsoft Teams l’afficher, et un service qui envoie les notifications d’activité : LINAGORA fournit les deux, donc demandez-lui si votre organisation est prête pour l’onglet avant de commencer. Vous faites ensuite la partie Microsoft, une seule fois, en quatre étapes. L’application que vous inscrivez à la première n’est pas Twake Teams Connect : c’est l’inscription Microsoft Entra de l’application Teams elle-même, faite dans votre tenant et pour lui seul.
