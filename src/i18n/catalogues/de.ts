@@ -118,6 +118,7 @@ export const GERMAN: Catalogue = {
 				grant: `Die Plattform hat die App ${APP_NAME} zu Ihrem Mandanten hinzugefügt, konnte ihr aber ihre Berechtigungen nicht erteilen: Microsoft hat abgelehnt oder nicht geantwortet. Stimmen Sie der App auf der Seite von Microsoft zu, wie es der Leitfaden beschreibt, und führen Sie dann die Schritte unten aus.`,
 				invitation: `Die Plattform hat nicht für jede betroffene Person ein Gastkonto eingeladen: Microsoft hat einen Aufruf abgelehnt oder nicht geantwortet, oder die Personen, die diese Seite nennt, haben eine E-Mail-Adresse in einer der eigenen Domänen Ihres Mandanten oder eine, die mehrere Konten tragen. Laden Sie die betroffenen Gastkonten selbst ein, wie die folgenden Schritte es beschreiben.`,
 				assignment: `Die Plattform hat die App nicht allen betroffenen Konten zugewiesen: Microsoft hat einen Aufruf abgelehnt oder nicht beantwortet, oder die auf dieser Seite genannten Personen haben unter ihrer Adresse kein Konto oder mehrere. Weisen Sie die betroffenen Konten selbst zu, wie die folgenden Schritte es beschreiben.`,
+				deletion: `Die Plattform hat nicht alle Gastkonten der Personen gelöscht, die gegangen sind: Microsoft hat abgelehnt oder nicht geantwortet. Löschen Sie sie selbst im Microsoft Entra Admin Center unter Benutzer (Users), oder öffnen Sie die Aktualisierungs-URL unten, sobald Ihr Konto die Rolle Benutzer-Administrator oder Privileged Authentication Administrator hat.`,
 				requirement: `Die Plattform hat die Zuweisung für die App nicht verlangt, sodass sich weiterhin jedes Konto Ihres Mandanten bei der App anmelden kann. Verlangen Sie sie selbst, wie die folgenden Schritte es beschreiben, sobald die betroffenen Konten zugewiesen sind.`,
 				cleanup: `Die Plattform konnte ihre Onboarding-App nicht aus Ihrem Mandanten löschen. Löschen Sie die Unternehmensanwendung namens ${APP_NAME} onboarding selbst: im Microsoft Entra Admin Center unter Unternehmensanwendungen (Enterprise applications).`
 			},
@@ -130,6 +131,7 @@ export const GERMAN: Catalogue = {
 					grant: `Der App ${APP_NAME} ihre sechs Berechtigungen für alle Konten Ihres Mandanten erteilen`,
 					invitation: `Für jede Person der Zulassungsliste ein Gastkonto einladen`,
 					assignment: `Die App den Konten der Personen auf der Zulassungsliste zuweisen`,
+					deletion: `Die Gastkonten der Personen löschen, die gegangen sind`,
 					requirement: `Die Zuweisung für die Anmeldung bei der App verlangen`,
 					cleanup: `Die Onboarding-App aus Ihrem Mandanten löschen`
 				},
@@ -146,6 +148,9 @@ export const GERMAN: Catalogue = {
 					`Aufgehobene Zuweisungen für die Personen, die gegangen sind: ${count}.`,
 				kept: (count) =>
 					`Konten von Personen, die gegangen sind und vorerst zugewiesen bleiben: ${count}. Entweder nennt die Zulassungsliste einer anderen Organisation sie noch, oder das Konto derselben Person unter ihrer neuen Adresse ist noch nicht bereit.`,
+				deleted: (count) => `Gelöschte Gastkonten: ${count}.`,
+				guestsKept: (count) =>
+					`Behaltene Gastkonten: ${count}. Entweder nennt die Zulassungsliste einer anderen Organisation sie noch, oder ihre Person ist zurückgekehrt, oder ihre Zuweisung wurde nicht aufgehoben.`,
 				peopleTitle: `Personen, denen die Plattform kein Konto zuweisen konnte`,
 				peopleIntro: `Die Plattform hat unter der E-Mail-Adresse dieser Personen der Zulassungsliste kein Konto oder mehrere gefunden und ihnen keines zugewiesen. Korrigieren Sie die Adresse in der Zulassungsliste oder das Konto und weisen Sie das Konto dann selbst zu, wie die folgenden Schritte es beschreiben.`,
 				peopleReasons: {
@@ -166,6 +171,7 @@ export const GERMAN: Catalogue = {
 					'Application Administrator': 'Anwendungsadministrator (Application Administrator)',
 					'Privileged Role Administrator': 'Privileged Role Administrator',
 					'User Administrator': 'Benutzer-Administrator (User Administrator)',
+					'Privileged Authentication Administrator': 'Privileged Authentication Administrator',
 					'Guest Inviter': 'Gastladener (Guest Inviter)'
 				},
 				rolesTitle: `Rollen, die diese Schritte brauchen`,
@@ -190,6 +196,19 @@ export const GERMAN: Catalogue = {
 				partner: `Seit der Einrichtung Ihres Mandanten hat die Organisation diese Personen zu ihrer Zulassungsliste hinzugefügt. Die Sitzung findet das Gastkonto jeder Person unter der E-Mail-Adresse unten, lädt eines ein, wo Ihr Mandant keines hat, und weist es der App ${APP_NAME} zu, sodass sich die Person bei der App anmelden kann. Wenn Ihr Mandant einschränkt, wer Gäste einladen darf, braucht Ihr Konto außerdem die Rolle Gastladener (Guest Inviter) oder Benutzer-Administrator (User Administrator) von Microsoft Entra:`
 			},
 			leftIntro: `Seit der Einrichtung Ihres Mandanten hat die Organisation diese Personen von ihrer Zulassungsliste entfernt, oder ihr Eintrag nennt Ihren Mandanten nicht mehr, oder ihre Adresse hat sich geändert. Die Sitzung hebt die Zuweisung des Kontos unter jeder E-Mail-Adresse unten zur App ${APP_NAME} auf, damit das Konto die Bridge nicht mehr öffnet. Sie lässt ein Konto zugewiesen, wenn das Konto derselben Person unter ihrer neuen Adresse noch nicht bereit ist:`,
+			deleteTitle: 'Gastkonten der Personen, die gegangen sind',
+			deleteIntro:
+				'Die Einrichtung hat diese Gastkonten in Ihrem Mandanten für Personen angelegt, die die Zulassungsliste der Organisation für ihn unter diesen Adressen nicht mehr nennt:',
+			deleteLabel: 'Diese Gastkonten in dieser Sitzung auch löschen',
+			deleteNote:
+				'Teams zeigt dann in früheren Chats statt ihres Namens „Unknown User“ (unbekannter Benutzer), endgültig. Die Person verliert außerdem jeden anderen Zugriff, den Ihr Mandant diesem Konto gegeben hat, etwa auf Teams (Arbeitsgruppen) und Dateien. Microsoft bewahrt ein gelöschtes Konto 30 Tage auf; in dieser Zeit kann Ihr Mandant es wiederherstellen. Zum Löschen eines Kontos ist die Rolle Benutzer-Administrator (User Administrator) oder Privileged Authentication Administrator von Microsoft Entra nötig. Wenn Sie das Kästchen ankreuzen, fragt die Sitzung Microsoft außerdem nach der Berechtigung User.DeleteRestore.All, die dessen Einwilligungsseite anzeigt.',
+			deleteUnticked:
+				'Bleibt das Kästchen leer, löscht es nichts: Diese Gastkonten bleiben in Ihrem Mandanten, und eine Aktualisierungs-URL bietet sie erneut an.',
+			deleteOthers: 'Die Sitzung löscht keines der anderen oben genannten Konten.',
+			deleteChanged:
+				'Diese Liste hat sich geändert, während die Seite geöffnet war. Lesen Sie sie erneut, bevor Sie das Kästchen ankreuzen.',
+			deleteGone:
+				'Es ist kein Gastkonto mehr zu löschen: Die Liste hat sich geändert, während die Seite geöffnet war.',
 			noChanges:
 				'Es steht keine Änderung aus: Die Sitzung prüft nur, ob Ihr Mandant so ist, wie es die Zulassungsliste der Organisation verlangt, und löscht danach ihre Onboarding-App aus Ihrem Mandanten.',
 			againTitle: 'Warum Microsoft Ihre Einwilligung erneut verlangt',

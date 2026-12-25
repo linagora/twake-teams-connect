@@ -77,3 +77,21 @@ export async function markTenantAccountUnassigned(
 			)
 		);
 }
+
+// The setup deleted the account from the tenant: its record goes with it, so that a person put back later
+// is invited as a new person, and no record says that the account exists.
+export async function deleteTenantAccount(
+	database: DatabaseHandle,
+	target: SetupTarget,
+	accountId: string
+): Promise<void> {
+	await database.db
+		.delete(tenantAccounts)
+		.where(
+			and(
+				eq(tenantAccounts.bridgeId, target.bridgeId),
+				eq(tenantAccounts.tenantId, target.tenantId),
+				eq(tenantAccounts.accountId, accountId)
+			)
+		);
+}

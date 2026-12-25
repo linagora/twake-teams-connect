@@ -120,6 +120,7 @@ export const VIETNAMESE: Catalogue = {
 				grant: `Nền tảng đã thêm ứng dụng ${APP_NAME} vào tenant của bạn nhưng không thể cấp quyền cho ứng dụng: Microsoft đã từ chối hoặc không trả lời. Hãy đồng ý với ứng dụng trên trang của Microsoft, như hướng dẫn nêu, rồi làm các bước dưới đây.`,
 				invitation: `Nền tảng chưa mời tài khoản khách cho mọi người có liên quan: Microsoft đã từ chối một lệnh gọi hoặc không phản hồi, hoặc những người mà trang này nêu có địa chỉ email thuộc một trong các miền riêng của tenant của bạn, hoặc do nhiều tài khoản dùng. Hãy tự mời các tài khoản khách có liên quan, như các bước bên dưới nêu.`,
 				assignment: `Nền tảng chưa gán ứng dụng cho mọi tài khoản có liên quan: Microsoft đã từ chối hoặc không trả lời một lệnh gọi, hoặc những người được nêu trên trang này không có tài khoản nào ở địa chỉ của họ, hoặc có nhiều tài khoản. Hãy tự gán các tài khoản có liên quan, như các bước bên dưới nêu.`,
+				deletion: `Nền tảng chưa xóa hết các tài khoản khách của những người đã rời đi: Microsoft đã từ chối hoặc không phản hồi. Hãy tự xóa chúng trong trung tâm quản trị Microsoft Entra, mục Users, hoặc mở URL cập nhật bên dưới khi tài khoản của bạn có vai trò User Administrator hoặc Privileged Authentication Administrator.`,
 				requirement: `Nền tảng chưa bật yêu cầu gán cho ứng dụng, nên mọi tài khoản trong tenant của bạn vẫn có thể đăng nhập vào ứng dụng. Hãy tự bật yêu cầu này, như các bước bên dưới nêu, sau khi các tài khoản có liên quan đã được gán.`,
 				cleanup: `Nền tảng không thể xóa ứng dụng onboarding của mình khỏi tenant của bạn. Hãy tự xóa ứng dụng doanh nghiệp tên ${APP_NAME} onboarding: trong trung tâm quản trị Microsoft Entra, mục Ứng dụng doanh nghiệp (Enterprise applications).`
 			},
@@ -132,6 +133,7 @@ export const VIETNAMESE: Catalogue = {
 					grant: `Cấp cho ứng dụng ${APP_NAME} sáu quyền của nó cho mọi tài khoản trong tenant của bạn`,
 					invitation: `Mời một tài khoản khách cho từng người trong danh sách cho phép`,
 					assignment: `Gán ứng dụng cho các tài khoản của những người trong danh sách cho phép`,
+					deletion: `Xóa các tài khoản khách của những người đã rời đi`,
 					requirement: `Bật yêu cầu gán để đăng nhập vào ứng dụng`,
 					cleanup: `Xóa ứng dụng onboarding khỏi tenant của bạn`
 				},
@@ -147,6 +149,9 @@ export const VIETNAMESE: Catalogue = {
 				unassigned: (count) => `Số lượt gán đã hủy cho những người đã rời đi: ${count}.`,
 				kept: (count) =>
 					`Tài khoản của những người đã rời đi và tạm thời vẫn được gán: ${count}. Hoặc danh sách cho phép của một tổ chức khác vẫn nêu họ, hoặc tài khoản của cùng người đó ở địa chỉ mới chưa sẵn sàng.`,
+				deleted: (count) => `Số tài khoản khách đã xóa: ${count}.`,
+				guestsKept: (count) =>
+					`Số tài khoản khách được giữ lại: ${count}. Hoặc danh sách cho phép của một tổ chức khác vẫn nêu họ, hoặc người đó đã quay lại, hoặc việc gán của họ chưa được hủy.`,
 				peopleTitle: `Những người mà nền tảng không gán được`,
 				peopleIntro: `Nền tảng không tìm thấy tài khoản nào, hoặc tìm thấy nhiều tài khoản, ở địa chỉ email của những người này trong danh sách cho phép, và không gán gì cho họ. Hãy sửa địa chỉ trong danh sách cho phép hoặc sửa tài khoản, rồi tự gán tài khoản, như các bước bên dưới nêu.`,
 				peopleReasons: {
@@ -167,6 +172,7 @@ export const VIETNAMESE: Catalogue = {
 					'Application Administrator': 'Quản trị viên ứng dụng (Application Administrator)',
 					'Privileged Role Administrator': 'Privileged Role Administrator',
 					'User Administrator': 'User Administrator',
+					'Privileged Authentication Administrator': 'Privileged Authentication Administrator',
 					'Guest Inviter': 'Guest Inviter'
 				},
 				rolesTitle: `Các vai trò mà những bước này cần`,
@@ -191,6 +197,18 @@ export const VIETNAMESE: Catalogue = {
 				partner: `Kể từ khi tenant của bạn được thiết lập, tổ chức đã thêm những người này vào danh sách cho phép của mình. Phiên tìm tài khoản khách của từng người theo địa chỉ email bên dưới, mời một tài khoản ở nơi tenant của bạn chưa có, rồi gán tài khoản đó cho ứng dụng ${APP_NAME}, để người đó đăng nhập được vào ứng dụng. Nếu tenant của bạn hạn chế ai được mời khách, tài khoản của bạn còn cần vai trò Guest Inviter hoặc User Administrator của Microsoft Entra:`
 			},
 			leftIntro: `Kể từ khi tenant của bạn được thiết lập, tổ chức đã gỡ những người này khỏi danh sách cho phép của mình, hoặc mục của họ không còn nêu tenant của bạn, hoặc địa chỉ của họ đã đổi. Phiên hủy việc gán cho ứng dụng ${APP_NAME} đối với tài khoản ở từng địa chỉ email bên dưới, để tài khoản đó không còn mở được cầu nối. Phiên giữ nguyên việc gán nếu tài khoản của cùng người đó ở địa chỉ mới chưa sẵn sàng:`,
+			deleteTitle: 'Tài khoản khách của những người đã rời đi',
+			deleteIntro:
+				'Quá trình thiết lập đã tạo các tài khoản khách này trong tenant của bạn, cho những người mà danh sách cho phép của tổ chức không còn nêu cho tenant ở các địa chỉ này:',
+			deleteLabel: 'Xóa luôn các tài khoản khách này trong phiên này',
+			deleteNote:
+				'Khi đó Teams hiển thị “Unknown User” (người dùng không xác định) thay cho tên của họ trong các cuộc trò chuyện trước đây, vĩnh viễn. Người đó cũng mất mọi quyền truy cập khác mà tenant của bạn đã cấp cho tài khoản này, ví dụ vào các nhóm và tệp. Microsoft giữ một tài khoản đã xóa trong 30 ngày, trong thời gian đó tenant của bạn có thể khôi phục nó. Xóa một tài khoản cần vai trò User Administrator hoặc Privileged Authentication Administrator của Microsoft Entra. Nếu bạn chọn ô này, phiên cũng xin Microsoft quyền User.DeleteRestore.All, mà trang đồng ý của Microsoft hiển thị.',
+			deleteUnticked:
+				'Nếu để trống, ô này không xóa gì: các tài khoản khách này vẫn ở trong tenant của bạn, và một URL cập nhật sẽ đề xuất lại chúng.',
+			deleteOthers: 'Phiên không xóa tài khoản nào trong số các tài khoản khác ở trên.',
+			deleteChanged:
+				'Danh sách này đã thay đổi khi trang đang mở. Hãy đọc lại trước khi chọn ô này.',
+			deleteGone: 'Không còn tài khoản khách nào để xóa: danh sách đã thay đổi khi trang đang mở.',
 			noChanges:
 				'Không có thay đổi nào đang chờ: phiên chỉ kiểm tra tenant của bạn có đúng như danh sách cho phép của tổ chức yêu cầu, rồi xóa ứng dụng onboarding của mình khỏi tenant của bạn.',
 			againTitle: 'Vì sao Microsoft hỏi lại sự đồng ý của bạn',

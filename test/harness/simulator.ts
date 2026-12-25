@@ -268,9 +268,10 @@ export class SimulatorControl {
 	}
 
 	// The next call of a tenant setup is refused with the status, as Microsoft refuses one for a role
-	// or a setting of the tenant, or fails.
-	async scriptSetupFault(call: SetupCall, status: number): Promise<void> {
-		await this.#send('POST', '/_control/setup-faults', { call, status });
+	// or a setting of the tenant, or fails: the call that follows the given number of calls that go
+	// through, none by default.
+	async scriptSetupFault(call: SetupCall, status: number, passes = 0): Promise<void> {
+		await this.#send('POST', '/_control/setup-faults', { call, status, passes });
 	}
 
 	// Accounts of the tenant consent to the app each for themselves alone, which gives the app a grant
@@ -284,9 +285,10 @@ export class SimulatorControl {
 	}
 
 	// The next call of a tenant setup is not answered until `releaseSetupCalls`: the setup stands at
-	// that step.
-	async holdSetupCall(call: SetupCall): Promise<void> {
-		await this.#send('POST', '/_control/setup-holds', { call });
+	// that step. The call that waits is the one after the given number of calls that go through, none by
+	// default.
+	async holdSetupCall(call: SetupCall, passes = 0): Promise<void> {
+		await this.#send('POST', '/_control/setup-holds', { call, passes });
 	}
 
 	async releaseSetupCalls(): Promise<void> {

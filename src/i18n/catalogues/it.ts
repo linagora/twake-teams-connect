@@ -123,6 +123,7 @@ export const ITALIAN: Catalogue = {
 				grant: `La piattaforma ha aggiunto l’applicazione ${APP_NAME} al Suo tenant, ma non ha potuto concederle le sue autorizzazioni: Microsoft ha rifiutato o non ha risposto. Dia il consenso all’applicazione sulla pagina di Microsoft, come dice la guida, poi esegua i passaggi qui sotto.`,
 				invitation: `La piattaforma non ha invitato un account guest per ciascuna persona interessata: Microsoft ha rifiutato una chiamata o non ha risposto, oppure le persone che questa pagina nomina hanno un indirizzo e-mail in uno dei domini propri del Suo tenant, o che più account portano. Inviti Lei stesso gli account guest interessati, come indicano i passaggi qui sotto.`,
 				assignment: `La piattaforma non ha assegnato l’applicazione a tutti gli account interessati: Microsoft ha rifiutato una chiamata o non ha risposto, oppure le persone che questa pagina nomina non hanno alcun account al loro indirizzo, o ne hanno diversi. Assegni Lei stesso gli account interessati, come indicano i passaggi qui sotto.`,
+				deletion: `La piattaforma non ha eliminato tutti gli account guest delle persone uscite: Microsoft ha rifiutato o non ha risposto. Li elimini Lei stesso nell’interfaccia di amministrazione di Microsoft Entra, in Utenti (Users), oppure apra l’URL di aggiornamento qui sotto quando il Suo account ha il ruolo Amministratore utenti o Privileged Authentication Administrator.`,
 				requirement: `La piattaforma non ha richiesto l’assegnazione per l’applicazione, quindi ogni account del Suo tenant può ancora accedervi. La richieda Lei stesso, come indicano i passaggi qui sotto, una volta assegnati gli account interessati.`,
 				cleanup: `La piattaforma non ha potuto eliminare la propria applicazione di onboarding dal Suo tenant. Elimini Lei stesso l’applicazione aziendale chiamata ${APP_NAME} onboarding: nell’interfaccia di amministrazione di Microsoft Entra, in Applicazioni aziendali (Enterprise applications).`
 			},
@@ -135,6 +136,7 @@ export const ITALIAN: Catalogue = {
 					grant: `Concedere all’applicazione ${APP_NAME} le sue sei autorizzazioni per tutti gli account del Suo tenant`,
 					invitation: `Invitare un account guest per ciascuna persona dell’elenco di elementi consentiti`,
 					assignment: `Assegnare l’applicazione agli account delle persone dell’elenco di elementi consentiti`,
+					deletion: `Eliminare gli account guest delle persone uscite`,
 					requirement: `Richiedere l’assegnazione per accedere all’applicazione`,
 					cleanup: `Eliminare dal Suo tenant l’applicazione di onboarding`
 				},
@@ -150,6 +152,9 @@ export const ITALIAN: Catalogue = {
 				unassigned: (count) => `Assegnazioni rimosse per le persone uscite: ${count}.`,
 				kept: (count) =>
 					`Account di persone uscite che restano assegnati per ora: ${count}. O l’elenco di elementi consentiti di un’altra organizzazione li nomina ancora, oppure l’account della stessa persona al suo nuovo indirizzo non è ancora pronto.`,
+				deleted: (count) => `Account guest eliminati: ${count}.`,
+				guestsKept: (count) =>
+					`Account guest conservati: ${count}. O l’elenco di elementi consentiti di un’altra organizzazione li nomina ancora, oppure la loro persona è tornata, oppure la loro assegnazione non è stata rimossa.`,
 				peopleTitle: `Persone a cui la piattaforma non ha potuto assegnare l’applicazione`,
 				peopleIntro: `La piattaforma non ha trovato alcun account, o ne ha trovati diversi, all’indirizzo e-mail di queste persone dell’elenco di elementi consentiti, e non ne ha assegnato nessuno. Corregga l’indirizzo nell’elenco o l’account, poi assegni Lei stesso l’account, come indicano i passaggi qui sotto.`,
 				peopleReasons: {
@@ -170,6 +175,7 @@ export const ITALIAN: Catalogue = {
 					'Application Administrator': 'Amministratore applicazione (Application Administrator)',
 					'Privileged Role Administrator': 'Privileged Role Administrator',
 					'User Administrator': 'Amministratore utenti (User Administrator)',
+					'Privileged Authentication Administrator': 'Privileged Authentication Administrator',
 					'Guest Inviter': 'Mittente dell’invito guest (Guest Inviter)'
 				},
 				rolesTitle: `Ruoli di cui questi passaggi hanno bisogno`,
@@ -194,6 +200,19 @@ export const ITALIAN: Catalogue = {
 				partner: `Dalla preparazione del Suo tenant, l’organizzazione ha aggiunto queste persone al proprio elenco di elementi consentiti. La sessione trova l’account guest di ciascuna all’indirizzo e-mail indicato sotto, ne invita uno dove il Suo tenant non ne ha, e lo assegna all’applicazione ${APP_NAME}, in modo che la persona possa accedervi. Se il Suo tenant limita chi può invitare gli ospiti, il Suo account ha inoltre bisogno del ruolo Mittente dell’invito guest (Guest Inviter) o Amministratore utenti (User Administrator) di Microsoft Entra:`
 			},
 			leftIntro: `Dalla preparazione del Suo tenant, l’organizzazione ha tolto queste persone dal proprio elenco di elementi consentiti, oppure la loro voce non nomina più il Suo tenant, oppure il loro indirizzo è cambiato. La sessione rimuove l’assegnazione all’applicazione ${APP_NAME} dell’account a ciascuno degli indirizzi e-mail indicati sotto, in modo che l’account non apra più il bridge. Lascia assegnato un account dove l’account della stessa persona al suo nuovo indirizzo non è ancora pronto:`,
+			deleteTitle: 'Account guest delle persone uscite',
+			deleteIntro:
+				'La preparazione ha creato questi account guest nel Suo tenant, per persone che l’elenco di elementi consentiti dell’organizzazione non nomina più, per il tenant, a questi indirizzi:',
+			deleteLabel: 'Elimina anche questi account guest durante questa sessione',
+			deleteNote:
+				'Teams mostra allora «Unknown User» (utente sconosciuto) al posto del loro nome nelle chat passate, in modo definitivo. La persona perde anche ogni altro accesso che il Suo tenant aveva dato a questo account, per esempio a team e file. Microsoft conserva un account eliminato per 30 giorni, durante i quali il Suo tenant può ripristinarlo. Eliminare un account richiede il ruolo Amministratore utenti (User Administrator) o Privileged Authentication Administrator di Microsoft Entra. Se seleziona la casella, la sessione chiede inoltre a Microsoft l’autorizzazione User.DeleteRestore.All, che la sua pagina di consenso mostra.',
+			deleteUnticked:
+				'Se lasciata deselezionata, la casella non elimina nulla: questi account guest restano nel Suo tenant e un URL di aggiornamento li propone di nuovo.',
+			deleteOthers: 'La sessione non elimina nessuno degli altri account indicati sopra.',
+			deleteChanged:
+				'Questo elenco è cambiato mentre la pagina era aperta. Lo rilegga prima di selezionare la casella.',
+			deleteGone:
+				'Non resta alcun account guest da eliminare: l’elenco è cambiato mentre la pagina era aperta.',
 			noChanges:
 				'Nessuna modifica è in sospeso: la sessione verifica soltanto che il Suo tenant sia come lo chiede l’elenco di elementi consentiti dell’organizzazione, poi elimina dal Suo tenant la propria applicazione di onboarding.',
 			againTitle: 'Perché Microsoft Le chiede di nuovo il consenso',

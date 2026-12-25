@@ -139,30 +139,56 @@ export function listAccountsLeft(
 	);
 }
 
-// The departures that a session may remove now: the accounts that left and hold the assignment, but not
-// those of a person whom an entry still names at another address, whose account there is not assigned yet.
-// A person whose address changed is cut off from the bridge by the removal of their earlier account while
-// they have no other to open it, and the bridge hands a person with a link a sign-in URL that Microsoft
-// would refuse: the earlier account stays assigned until the one at the new address is.
-export function listDeparturesToRemove(
+// The people whom an entry names for the tenant and whose account at the address of their entry is not
+// recorded assigned yet, by their Matrix account. A person whose address changed is cut off from the bridge
+// by the removal, or the deletion, of their earlier account while they have no other to open it, and the
+// bridge hands a person with a link a sign-in URL that Microsoft would refuse: the earlier account stays
+// until the one at the new address is assigned.
+function findPeopleNotReady(
 	bridge: { readonly tenants: unknown; readonly allowlist: unknown },
 	tenantId: string,
 	accounts: readonly RecordedAccount[]
-): RecordedAccount[] {
+): ReadonlySet<string> {
 	const assigned = new Set(
 		accounts
 			.filter(({ isAssigned }) => isAssigned)
 			.map(({ tenantId: id, matrixUserId, address }) => makeAssignedKey(id, matrixUserId, address))
 	);
-	const notReady = new Set(
+	return new Set(
 		listPeopleOfTenant(bridge, tenantId)
 			.filter(
 				({ matrixUserId, email }) => !assigned.has(makeAssignedKey(tenantId, matrixUserId, email))
 			)
 			.map(({ matrixUserId }) => matrixUserId)
 	);
+}
+
+// The departures that a session may remove now: the accounts that left and hold the assignment, but not
+// those of a person whom an entry still names at another address, whose account there is not assigned yet.
+export function listDeparturesToRemove(
+	bridge: { readonly tenants: unknown; readonly allowlist: unknown },
+	tenantId: string,
+	accounts: readonly RecordedAccount[]
+): RecordedAccount[] {
+	const notReady = findPeopleNotReady(bridge, tenantId, accounts);
 	return listAccountsLeft(bridge, tenantId, accounts).filter(
 		({ isAssigned, matrixUserId }) => isAssigned && !notReady.has(matrixUserId)
+	);
+}
+
+// The guest accounts that a setup made for people who left, which a tenant admin may have a session delete:
+// the accounts that left and that a setup made, whatever their assignment, since one whose assignment a
+// session removed stays in the tenant until then. A guest account that the tenant had before the setup, and
+// an account of a member, are never offered, nor is that of a person whose account at a new address is not
+// assigned yet.
+export function listGuestsToOffer(
+	bridge: { readonly tenants: unknown; readonly allowlist: unknown },
+	tenantId: string,
+	accounts: readonly RecordedAccount[]
+): RecordedAccount[] {
+	const notReady = findPeopleNotReady(bridge, tenantId, accounts);
+	return listAccountsLeft(bridge, tenantId, accounts).filter(
+		({ isCreated, matrixUserId }) => isCreated && !notReady.has(matrixUserId)
 	);
 }
 

@@ -48,22 +48,35 @@ const STYLE = [
 	'h2{font-size:1.2rem;margin-top:2rem}',
 	'code{background:#f0f0f0;padding:0 .25em}',
 	'.continue{display:inline-block;margin:1rem 0;padding:.6em 1.2em;border-radius:4px;background:#0b5cab;color:#fff;text-decoration:none;font-weight:600}',
+	'button.continue{border:0;font:inherit;font-weight:600;cursor:pointer}',
 	'.continue:focus-visible{outline:3px solid #1a1a1a;outline-offset:2px}',
 	'.note{color:#444}'
 ].join('');
 
-const CONTENT_SECURITY_POLICY = [
-	"default-src 'none'",
-	`style-src 'sha256-${createHash('sha256').update(STYLE).digest('base64')}'`,
-	"base-uri 'none'",
-	"form-action 'none'",
-	"frame-ancestors 'none'"
-].join('; ');
+// A page that holds no form lets none send anywhere, and the page that holds the boxes of an update URL lets
+// its form send to the platform alone. The form's answer is a page of the platform too, which carries the
+// redirect to Microsoft: a browser stops a form that a 302 answers with another origin, and stops one that
+// a first origin's redirect sends to a third, as Microsoft does for a federated tenant (docs/decisions.md,
+// 2026-12-25).
+function makeContentSecurityPolicy(hasForm: boolean): string {
+	return [
+		"default-src 'none'",
+		`style-src 'sha256-${createHash('sha256').update(STYLE).digest('base64')}'`,
+		"base-uri 'none'",
+		`form-action ${hasForm ? "'self'" : "'none'"}`,
+		"frame-ancestors 'none'"
+	].join('; ');
+}
+
+const CONTENT_SECURITY_POLICY = makeContentSecurityPolicy(false);
+const CONTENT_SECURITY_POLICY_OF_A_FORM = makeContentSecurityPolicy(true);
 
 export interface RenderedPage {
 	readonly status: number;
 	readonly language: Language;
 	readonly html: string;
+	// Whether the page holds a form, which its content security policy then lets send to the platform.
+	readonly hasForm?: boolean;
 }
 
 // Where the page goes where the platform also sets the tenant up: its button, which sends the browser
@@ -155,10 +168,17 @@ export interface UpdatePageView {
 	// The addresses of the people whose accounts the session sets up, in the allowlist's order: its
 	// changes waiting, which a tenant admin reads before they sign in.
 	readonly addresses: readonly string[];
-	// The addresses of the accounts that left, whose assignments the session removes, in lowercase. The page
-	// says nothing of an account that another organization names too, as it is read before the sign-in by
-	// whoever holds the URL.
+	// The addresses of the accounts that left and only lose their assignment, whose assignments the session
+	// removes, in lowercase. The page says nothing of an account that another organization names too, as it
+	// is read before the sign-in by whoever holds the URL.
 	readonly departures: readonly string[];
+	// The addresses of the guest accounts that the setup made for people who left, which the box of the
+	// deletion covers, and the digest of the list, which a tick sends back, or none where the page has no box.
+	readonly guests: readonly string[];
+	readonly guestsDigest: string | null;
+	// Whether the list of guest accounts changed while the page was open: the platform found another list than
+	// the one that a tick named, and sent the browser back here, with no sign-in.
+	readonly isListChanged: boolean;
 	// The permissions that the session asks for: the ones its changes need.
 	readonly scopes: readonly OnboardingScope[];
 	// Where the button goes: it sends the browser to the onboarding app's page.
@@ -175,6 +195,7 @@ export function renderUpdatePage(language: Language, view: UpdatePageView): Rend
 	const departures = view.departures.map(
 		(address) => `<li><code>${escapeHtml(address)}</code></li>`
 	);
+	const guests = view.guests.map((address) => `<li><code>${escapeHtml(address)}</code></li>`);
 	const permissions = view.scopes.map(
 		(scope) =>
 			`<li><code>${escapeHtml(scope)}</code> ${escapeHtml(text.setup.onboardingPermissions[scope])}</li>`
@@ -206,9 +227,58 @@ export function renderUpdatePage(language: Language, view: UpdatePageView): Rend
 			`<ul>${permissions.join('')}</ul>`,
 			`<h2>${escapeHtml(text.nextTitle)}</h2>`,
 			`<ol>${next.join('')}</ol>`,
-			`<p><a class="continue" href="${escapeHtml(view.continuePath)}">${escapeHtml(text.continueLabel)}</a></p>`,
+			...(view.guestsDigest === null
+				? [
+						// The tick named a list that is empty now: the box is gone, and the person is told why.
+						...(view.isListChanged
+							? [`<p role="alert"><strong>${escapeHtml(update.deleteGone)}</strong></p>`]
+							: []),
+						`<p><a class="continue" href="${escapeHtml(view.continuePath)}">${escapeHtml(text.continueLabel)}</a></p>`
+					]
+				: [
+						// The box and the button go to the platform as a form: a tick sends the digest of the list
+						// above it, which the platform compares with what it finds, and consents to nothing else.
+						`<h2>${escapeHtml(update.deleteTitle)}</h2>`,
+						...(view.isListChanged
+							? [`<p role="alert"><strong>${escapeHtml(update.deleteChanged)}</strong></p>`]
+							: []),
+						`<p>${escapeHtml(update.deleteIntro)}</p>`,
+						`<ul>${guests.join('')}</ul>`,
+						// The accounts listed above that the box does not cover, whatever the reason: the page
+						// does not say it, which would tell who reads it that another organization names one.
+						...(view.departures.some((address) => !view.guests.includes(address))
+							? [`<p>${escapeHtml(update.deleteOthers)}</p>`]
+							: []),
+						`<form method="get" action="${escapeHtml(view.continuePath)}">`,
+						// The platform answers a form with a page that redirects, and a link with a redirect.
+						'<input type="hidden" name="form" value="setup">',
+						`<p><label><input type="checkbox" name="deleteGuests" value="${escapeHtml(view.guestsDigest)}"> ${escapeHtml(update.deleteLabel)}</label></p>`,
+						`<p class="note">${escapeHtml(update.deleteNote)}</p>`,
+						`<p class="note">${escapeHtml(update.deleteUnticked)}</p>`,
+						`<p><button class="continue" type="submit">${escapeHtml(text.continueLabel)}</button></p>`,
+						'</form>'
+					]),
 			`<p class="note">${escapeHtml(update.validity(view.expiresAt, FORMATS[language]))}</p>`
-		])
+		]),
+		hasForm: view.guestsDigest !== null
+	};
+}
+
+// The page that answers a form of the platform's: it sends the browser on to Microsoft at once, and holds
+// the same address as a link for a browser that does not follow a refresh.
+export function renderRedirectPage(language: Language, url: string): RenderedPage {
+	const text = CATALOGUES[language].connection;
+	return {
+		status: 200,
+		language,
+		html: renderDocument(
+			language,
+			text.continueLabel,
+			[
+				`<p><a class="continue" href="${escapeHtml(url)}">${escapeHtml(text.continueLabel)}</a></p>`
+			],
+			{ url }
+		)
 	};
 }
 
@@ -344,6 +414,12 @@ export function renderSetupPage(language: Language, view: SetupPageView): Render
 					? [`<p>${escapeHtml(progress.unassigned(view.unassigned))}</p>`]
 					: []),
 				...(view.kept > 0 && !isRunning ? [`<p>${escapeHtml(progress.kept(view.kept))}</p>`] : []),
+				...(view.deleted > 0 && !isRunning
+					? [`<p>${escapeHtml(progress.deleted(view.deleted))}</p>`]
+					: []),
+				...(view.guestsKept > 0 && !isRunning
+					? [`<p>${escapeHtml(progress.guestsKept(view.guestsKept))}</p>`]
+					: []),
 				...(people.length === 0
 					? []
 					: [
@@ -464,7 +540,8 @@ export async function sendRenderedPage(
 			// The URL of each page may hold a token: nothing keeps it, and nothing sends it on.
 			'cache-control': 'no-store',
 			'referrer-policy': 'no-referrer',
-			'content-security-policy': CONTENT_SECURITY_POLICY,
+			'content-security-policy':
+				page.hasForm === true ? CONTENT_SECURITY_POLICY_OF_A_FORM : CONTENT_SECURITY_POLICY,
 			'x-content-type-options': 'nosniff',
 			'x-frame-options': 'DENY',
 			...makeLanguageHeaders(page.language)
@@ -473,18 +550,27 @@ export async function sendRenderedPage(
 		.send(page.html);
 }
 
+// How a page asks the browser to read again: after some seconds, the page itself, or at once another address.
+type PageRefresh = number | { readonly url: string };
+
 function renderDocument(
 	language: Language,
 	title: string,
 	body: readonly string[],
-	refreshSeconds: number | null = null
+	refresh: PageRefresh | null = null
 ): string {
 	const document = [
 		'<!doctype html>',
 		`<html lang="${language}">`,
 		'<head>',
 		'<meta charset="utf-8">',
-		...(refreshSeconds === null ? [] : [`<meta http-equiv="refresh" content="${refreshSeconds}">`]),
+		...(refresh === null
+			? []
+			: [
+					typeof refresh === 'number'
+						? `<meta http-equiv="refresh" content="${refresh}">`
+						: `<meta http-equiv="refresh" content="0;url=${escapeHtml(refresh.url)}">`
+				]),
 		'<meta name="viewport" content="width=device-width, initial-scale=1">',
 		`<title>${escapeHtml(title)}</title>`,
 		`<style>${STYLE}</style>`,

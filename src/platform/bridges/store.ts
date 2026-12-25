@@ -353,7 +353,9 @@ export async function saveBridgeDeleted(
 		await tx.delete(tenantAccounts).where(eq(tenantAccounts.bridgeId, id));
 		await tx
 			.update(tenantSetups)
-			.set({ progress: sql`jsonb_set(${tenantSetups.progress}, '{people}', '[]'::jsonb)` })
+			.set({
+				progress: sql`jsonb_set(jsonb_set(${tenantSetups.progress}, '{people}', '[]'::jsonb), '{deletedPeople}', '[]'::jsonb)`
+			})
 			.where(and(eq(tenantSetups.bridgeId, id), isNotNull(tenantSetups.progress)));
 		return saved ?? null;
 	});

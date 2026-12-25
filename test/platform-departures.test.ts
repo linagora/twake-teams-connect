@@ -43,6 +43,14 @@ const ONYX = {
 	admin: 'admin@onyx-partners.test'
 };
 
+// A second partner tenant of the first organization's bridge, where a person has an account too.
+const JADE = {
+	id: randomUUID(),
+	name: 'Jade Partners',
+	domain: 'jade-partners.test',
+	admin: 'admin@jade-partners.test'
+};
+
 interface Person {
 	readonly uid: string;
 	readonly address: string;
@@ -563,5 +571,74 @@ describe('the departures of a tenant that a session set up', () => {
 			setup: 'incomplete',
 			stepsLeft: [{ step: 'assignment', roles: [] }]
 		});
+	});
+
+	it('removes the assignment in the tenant that an entry stops naming, in that tenant only, and offers the account’s deletion there and not in the tenant that the entry keeps', async () => {
+		// Ada has an account in a second tenant of the bridge too, which her entry names with the first.
+		platform.logGuard.addCanary(JADE.admin);
+		await microsoft.control.addTenant(JADE.id, JADE.name, [JADE.domain]);
+		await microsoft.control.addUser(JADE.id, JADE.admin, 'Member', [], null, true);
+		await runSession({ role: 'partner' }, bridgeId, JADE.admin);
+		const putEntries = async (adaTenants: readonly string[]): Promise<void> => {
+			const put = await platform.callApi('PUT', `/bridges/${bridgeId}/allowlist`, [
+				{ ...entry(ADA), tenants: adaTenants },
+				entry(CAL),
+				entry(DEE)
+			]);
+			if (put.status !== 200) throw new Error(`The allowlist answered ${String(put.status)}`);
+		};
+		const readTenantOf = async (tenantId: string): Promise<ViewedTenant | undefined> =>
+			(
+				(await platform.callApi('GET', `/bridges/${bridgeId}`)).body as {
+					tenants: { partners: ViewedTenant[] };
+				}
+			).tenants.partners.find(({ id }) => id === tenantId);
+		const readAssignedIn = async (tenantId: string): Promise<ReadonlySet<string>> =>
+			new Set(
+				(await microsoft.control.listApplications(tenantId)).find(
+					({ appId }) => appId === microsoft.clientId
+				)?.assignedAccountIds ?? []
+			);
+		await putEntries([ONYX.name, JADE.name]);
+		await runSession({ tenantId: JADE.id }, bridgeId, JADE.admin);
+		const jadeAccount = (await microsoft.control.listInvitations(JADE.id))
+			.filter(({ address }) => address === ADA.address)
+			.at(-1)?.invitedUserId;
+		const onyxAccount = await findGuest(ADA.address);
+		if (jadeAccount === undefined)
+			throw new Error('No guest account was invited in the second tenant');
+		expect(await readAssignedIn(JADE.id)).toContain(jadeAccount);
+		expect(await readAssignedIn(ONYX.id)).toContain(onyxAccount);
+		expect(await readTenantOf(JADE.id)).toMatchObject({ setup: 'done' });
+		expect(await readTenantOf(ONYX.id)).toMatchObject({ setup: 'done' });
+
+		// Her entry keeps the first tenant and stops naming the second.
+		await putEntries([ONYX.name]);
+
+		expect(await readTenantOf(JADE.id)).toMatchObject({
+			setup: 'waiting',
+			changes: [{ kind: 'person left', matrixUserId: `@ada:${SERVER_NAME}` }]
+		});
+		expect(await readTenantOf(ONYX.id)).toMatchObject({ setup: 'done' });
+		expect(await readTenantOf(ONYX.id)).not.toHaveProperty('changes');
+		// The page of the tenant that keeps her offers nothing for her, neither an assignment to remove nor an account to delete.
+		const asked = await platform.callApi('POST', `/bridges/${bridgeId}/connections`, {
+			tenantId: ONYX.id
+		});
+		const { url } = asked.body as { url: string };
+		platform.logGuard.addCanary(new URL(url).pathname.split('/').at(-1) ?? '');
+		expect((await new Browser().visit(url)).html).not.toContain(`<code>${ADA.address}</code>`);
+
+		const { before } = await runSession({ tenantId: JADE.id }, bridgeId, JADE.admin);
+
+		// The session of the second tenant removes her assignment there, and its page offers her account.
+		expect(before).toContain(`<code>${ADA.address}</code>`);
+		expect(before).toContain(makePageText('fr', fr.update.deleteTitle));
+		expect(await readAssignedIn(JADE.id)).not.toContain(jadeAccount);
+		expect(await readAssignedIn(ONYX.id)).toContain(onyxAccount);
+		expect(await readTenantOf(JADE.id)).toMatchObject({ setup: 'done' });
+		expect(await readTenantOf(JADE.id)).not.toHaveProperty('changes');
+		expect(await readTenantOf(ONYX.id)).toMatchObject({ setup: 'done' });
+		expect(await readTenantOf(ONYX.id)).not.toHaveProperty('changes');
 	});
 });

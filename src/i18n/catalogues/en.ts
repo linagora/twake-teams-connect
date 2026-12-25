@@ -115,6 +115,7 @@ export const ENGLISH: Catalogue = {
 				grant: `The platform added the ${APP_NAME} app to your tenant but could not grant it its permissions: Microsoft refused, or did not answer. Consent to the app on Microsoft’s page, as the guide says, then do the steps below.`,
 				invitation: `The platform did not invite a guest account for every person concerned: Microsoft refused or did not answer a call, or the people this page names have an email address in one of your tenant’s own domains, or that several accounts carry. Invite the guest accounts concerned yourself, as the steps below say.`,
 				assignment: `The platform did not assign the app to every account concerned: Microsoft refused or did not answer a call, or the people this page names have no account at their address, or several. Assign the accounts concerned yourself, as the steps below say.`,
+				deletion: `The platform did not delete all the guest accounts of the people who left: Microsoft refused, or did not answer. Delete them yourself in the Microsoft Entra admin center, under Users, or open the update URL below once your account holds the User Administrator or the Privileged Authentication Administrator role.`,
 				requirement: `The platform did not require assignment on the app, so that every account of your tenant can still sign in to it. Require it yourself, as the steps below say, once the accounts concerned are assigned.`,
 				cleanup: `The platform could not delete its onboarding app from your tenant. Delete the enterprise application named ${APP_NAME} onboarding yourself: in the Microsoft Entra admin center, under Enterprise applications.`
 			},
@@ -127,6 +128,7 @@ export const ENGLISH: Catalogue = {
 					grant: `Grant the ${APP_NAME} app its six permissions for every account of your tenant`,
 					invitation: `Invite a guest account for each person on the allowlist`,
 					assignment: `Assign the app to the accounts of the people on the allowlist`,
+					deletion: `Delete the guest accounts of the people who left`,
 					requirement: `Require assignment to sign in to the app`,
 					cleanup: `Delete the onboarding app from your tenant`
 				},
@@ -142,6 +144,9 @@ export const ENGLISH: Catalogue = {
 				unassigned: (count) => `Assignments removed for the people who left: ${count}.`,
 				kept: (count) =>
 					`Accounts of people who left that stay assigned for now: ${count}. Either another organization’s allowlist still names them, or the account of the same person at their new address is not ready yet.`,
+				deleted: (count) => `Guest accounts deleted: ${count}.`,
+				guestsKept: (count) =>
+					`Guest accounts kept: ${count}. Either another organization’s allowlist still names them, or their person came back, or their assignment was not removed.`,
 				peopleTitle: `People the platform could not assign`,
 				peopleIntro: `The platform found no account, or more than one, at the email address of these people of the allowlist, and assigned none to them. Fix the address in the allowlist or the account, then assign the account yourself, as the steps below say.`,
 				peopleReasons: {
@@ -161,6 +166,7 @@ export const ENGLISH: Catalogue = {
 					'Application Administrator': 'Application Administrator',
 					'Privileged Role Administrator': 'Privileged Role Administrator',
 					'User Administrator': 'User Administrator',
+					'Privileged Authentication Administrator': 'Privileged Authentication Administrator',
 					'Guest Inviter': 'Guest Inviter'
 				},
 				rolesTitle: `Roles these steps need`,
@@ -185,6 +191,19 @@ export const ENGLISH: Catalogue = {
 				partner: `Since your tenant was set up, the organization added these people to its allowlist. The session finds the guest account of each at the email address below, invites one where your tenant has none, and assigns it to the ${APP_NAME} app, so that the person can sign in to it. Where your tenant restricts who may invite guests, your account also needs the Guest Inviter or the User Administrator role of Microsoft Entra:`
 			},
 			leftIntro: `Since your tenant was set up, the organization removed these people from its allowlist, or their entry no longer names your tenant, or their address changed. The session removes the assignment of the account at each email address below to the ${APP_NAME} app, so that the account no longer opens the bridge. It leaves an account assigned where the account of the same person at their new address is not ready yet:`,
+			deleteTitle: 'Guest accounts of the people who left',
+			deleteIntro:
+				'The setup made these guest accounts in your tenant, for people whom the organization’s allowlist no longer names for it at these addresses:',
+			deleteLabel: 'Also delete these guest accounts in this session',
+			deleteNote:
+				'Teams then shows “Unknown User” instead of their name in past chats, for good. The person also loses any other access that your tenant gave this account, such as to teams and files. Microsoft keeps a deleted account for 30 days, during which your tenant can restore it. Deleting an account takes the User Administrator or the Privileged Authentication Administrator role of Microsoft Entra. If you tick the box, the session also asks Microsoft for the User.DeleteRestore.All permission, which its consent page shows.',
+			deleteUnticked:
+				'Left unticked, the box deletes nothing: these guest accounts stay in your tenant, and an update URL offers them again.',
+			deleteOthers: 'The session deletes none of the other accounts above.',
+			deleteChanged:
+				'This list changed while the page was open. Read it again before you tick the box.',
+			deleteGone:
+				'There is no guest account left to delete: the list changed while the page was open.',
 			noChanges:
 				'No change is waiting: the session only checks that your tenant is as the organization’s allowlist asks, then deletes its onboarding app from your tenant.',
 			againTitle: 'Why Microsoft asks for your consent again',

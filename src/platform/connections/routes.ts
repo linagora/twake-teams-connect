@@ -23,12 +23,14 @@ import {
 	renderConnectPage,
 	renderDeclinedPage,
 	renderFailurePage,
+	renderRedirectPage,
 	renderSetupElsewherePage,
 	renderSetupPage,
 	renderUpdatePage,
 	sendRenderedPage
 } from './pages.js';
 import { readSetupPage } from './setup-run.js';
+import { makeGuestsDigest } from './update.js';
 
 // The params of a route are strings, as Fastify reads them from the path.
 type Params = Record<string, string>;
@@ -77,6 +79,10 @@ export function registerConnectionRoutes(app: FastifyInstance, deps: ConnectionD
 						expiresAt: opened.connection.expiresAt,
 						addresses: opened.update.people.map(({ email }) => email),
 						departures: [...new Set(opened.update.departures.map(({ address }) => address))].sort(),
+						guests: [...new Set(opened.update.guests.map(({ address }) => address))].sort(),
+						guestsDigest:
+							opened.update.guests.length === 0 ? null : makeGuestsDigest(opened.update.guests),
+						isListChanged: readQuery(request).has('listChanged'),
 						scopes: opened.update.scopes,
 						continuePath: `/connect/${token}/setup`
 					})
@@ -114,12 +120,32 @@ export function registerConnectionRoutes(app: FastifyInstance, deps: ConnectionD
 	app.get<{ Params: { token: string } }>(
 		'/connect/:token/setup',
 		guarded(async (request, reply) => {
-			const started = await startSetup(deps, request.params.token);
+			const query = readQuery(request);
+			const ticked = query.get('deleteGuests');
+			// A box is ticked by the person on the page, who read what it costs, and by no address that
+			// another sent them: the organization's admin holds the URL, and could read the digest of the page
+			// and send the tenant admin the address with the box ticked already. The page again, with no
+			// sentence, since nothing changed in the list, and no sign-in.
+			if (ticked !== null && !isFromOwnPage(request)) {
+				return sendSeeOther(reply, `/connect/${request.params.token}`);
+			}
+			// The box of the deletion sends the digest of the list the page showed, which a tick alone carries.
+			const started = await startSetup(deps, request.params.token, ticked);
 			if (started.kind === 'failed') {
 				return sendFailurePage(reply, request, started.failure, started.isUpdate);
 			}
+			// The accounts that the tick named are not those that the platform finds now: the page again,
+			// with the list as it stands, and no sign-in.
+			if (started.kind === 'list changed') {
+				return sendSeeOther(reply, `/connect/${request.params.token}?listChanged`);
+			}
 			setLegCookie(reply, started.leg);
-			return sendRedirect(reply, started.url);
+			// A form's answer is a page that redirects: a browser stops a form answered by a redirect to
+			// another origin, and one that goes on through a third (docs/decisions.md, 2026-12-25). A link's
+			// answer is the redirect itself.
+			return query.has('form')
+				? sendRenderedPage(reply, renderRedirectPage(readLanguage(request), started.url))
+				: sendRedirect(reply, started.url);
 		})
 	);
 
@@ -208,6 +234,15 @@ export function registerConnectionRoutes(app: FastifyInstance, deps: ConnectionD
 
 function readQuery(request: FastifyRequest): URLSearchParams {
 	return new URL(request.url, 'http://platform').searchParams;
+}
+
+// Whether the browser says that a request comes from the platform's own page, as the form of the update page
+// does: `same-origin`. A link from another site says `cross-site`, and an address that a person opens from
+// outside the page, typed, pasted or sent to them, says `none`. A browser from before 2023 sends no such
+// header, and is not covered (docs/decisions.md, 2026-12-25).
+function isFromOwnPage(request: FastifyRequest): boolean {
+	const site = request.headers['sec-fetch-site'];
+	return site === undefined || site === 'same-origin';
 }
 
 async function sendFailurePage(

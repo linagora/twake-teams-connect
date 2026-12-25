@@ -19,6 +19,7 @@ import { findSpentReason } from './pending.js';
 import {
 	isOnboardingScope,
 	listSessionScopes,
+	listUpdateScopes,
 	type OnboardingScope,
 	type TenantSetupMicrosoft,
 	type TenantSetupSession
@@ -47,7 +48,7 @@ import {
 	makeTenantOf,
 	type BridgeProgress
 } from './tenants.js';
-import { readUpdate, recordUpdateUse, type UpdatePlan } from './update.js';
+import { makeGuestsDigest, readUpdate, recordUpdateUse, type UpdatePlan } from './update.js';
 
 export interface ConnectionDeps extends BridgeRunnerDeps {
 	readonly microsoft: ConnectionMicrosoft;
@@ -85,6 +86,11 @@ export async function openConnection(deps: ConnectionDeps, token: string): Promi
 // there.
 export type RedirectResult =
 	{ readonly kind: 'redirect'; readonly url: string; readonly leg: LegCookie } | Failed;
+
+// The start of a session, or the page again: the tenant admin ticked the deletion of guest accounts that the
+// page listed, and the accounts that the platform finds now are not those it listed, so that they consent
+// to nothing, and the page shows them the list as it stands.
+export type StartResult = RedirectResult | { readonly kind: 'list changed' };
 
 // Saves a leg that Microsoft will send the browser back from, under a key that only the browser it
 // goes to holds, in the cookie that the answer sets.
@@ -293,7 +299,13 @@ export async function receiveSignIn(
 
 // Sends the tenant admin to the onboarding app's page, where they sign in and accept or decline its
 // consent for their own account alone, with a state of its own for each visit.
-export async function startSetup(deps: ConnectionDeps, token: string): Promise<RedirectResult> {
+export async function startSetup(
+	deps: ConnectionDeps,
+	token: string,
+	// The digest of the guest accounts that the page listed, which the tick of its box sends: the deletion
+	// is asked for only by a tick that names the list as the platform finds it now.
+	ticked: string | null = null
+): Promise<StartResult> {
 	const opened = await openConnection(deps, token);
 	if (opened.kind === 'failed') return opened;
 	if (deps.setup === null) {
@@ -302,15 +314,24 @@ export async function startSetup(deps: ConnectionDeps, token: string): Promise<R
 			? startConsent(deps, token)
 			: fail(deps, 'open', 'no tenant setup', opened);
 	}
+	// What a tick asks to delete is the list that it names, which the platform finds again here: nothing that
+	// a browser sends is believed, only compared.
+	let guestIds: readonly string[] = [];
+	if (ticked !== null) {
+		const offered = opened.update?.guests ?? [];
+		if (offered.length === 0 || makeGuestsDigest(offered) !== ticked)
+			return { kind: 'list changed' };
+		guestIds = offered.map(({ accountId }) => accountId);
+	}
 	const state = makeRandomToken();
 	const codeVerifier = makeRandomToken();
-	const scopes = findSessionScopes(opened);
+	const scopes = findSessionScopes(opened, guestIds.length > 0);
 	const leg = await saveLeg(deps, {
 		state,
 		connectionId: opened.connection.id,
 		step: 'onboarding',
 		sealedCodeVerifier: deps.secretBox.seal(
-			makeLegSecret(codeVerifier, scopes),
+			makeLegSecret(codeVerifier, scopes, guestIds),
 			makeVerifierContext(hashToken(state))
 		)
 	});
@@ -326,32 +347,45 @@ export async function startSetup(deps: ConnectionDeps, token: string): Promise<R
 }
 
 // The permissions that the session of this URL asks for: the tenant's role's for a connection, and what
-// its changes need for an update.
-function findSessionScopes(opened: { update: UpdatePlan | null; connection: ConnectionRow }) {
-	return opened.update === null ? listSessionScopes(opened.connection.role) : opened.update.scopes;
+// its changes need for an update, with the one that the deletion of guest accounts needs where it was ticked.
+function findSessionScopes(
+	opened: { update: UpdatePlan | null; connection: ConnectionRow },
+	deletesGuests = false
+) {
+	return opened.update === null
+		? listSessionScopes(opened.connection.role)
+		: listUpdateScopes({ ...opened.update.needs, deletesGuests });
 }
 
-// What an onboarding leg seals: the PKCE verifier, and the permissions that its sign-in asked for, so that
+// What an onboarding leg seals: the PKCE verifier, the permissions that its sign-in asked for, so that
 // the redemption of its code names them as they were asked, whatever the bridge and its setups say by
-// the time Microsoft answers. A verifier has no `|`, and a leg that an earlier platform sealed, with the
-// verifier alone, names no permissions: the role's are then the ones that it asked for.
+// the time Microsoft answers, and the accounts that the tenant admin ticked the deletion of, which the
+// session deletes among, and never beyond. A verifier has no `|`, and a leg that an earlier platform sealed,
+// with the verifier alone, names no permissions: the role's are then the ones that it asked for.
 const SCOPES_SEPARATOR = '|';
 
-function makeLegSecret(codeVerifier: string, scopes: readonly OnboardingScope[]): string {
-	return `${codeVerifier}${SCOPES_SEPARATOR}${scopes.join(' ')}`;
+function makeLegSecret(
+	codeVerifier: string,
+	scopes: readonly OnboardingScope[],
+	guestIds: readonly string[]
+): string {
+	const sealed = `${codeVerifier}${SCOPES_SEPARATOR}${scopes.join(' ')}`;
+	return guestIds.length === 0 ? sealed : `${sealed}${SCOPES_SEPARATOR}${guestIds.join(' ')}`;
 }
 
 function readLegSecret(secret: string): {
 	readonly codeVerifier: string;
 	readonly scopes: readonly OnboardingScope[] | null;
+	readonly guestIds: readonly string[];
 } {
-	const at = secret.indexOf(SCOPES_SEPARATOR);
-	if (at === -1) return { codeVerifier: secret, scopes: null };
-	const asked = secret
-		.slice(at + 1)
-		.split(' ')
-		.filter(isOnboardingScope);
-	return { codeVerifier: secret.slice(0, at), scopes: asked.length === 0 ? null : asked };
+	const [codeVerifier = '', scopeWords, guestWords] = secret.split(SCOPES_SEPARATOR);
+	if (scopeWords === undefined) return { codeVerifier, scopes: null, guestIds: [] };
+	const asked = scopeWords.split(' ').filter(isOnboardingScope);
+	return {
+		codeVerifier,
+		scopes: asked.length === 0 ? null : asked,
+		guestIds: (guestWords ?? '').split(' ').filter((id) => id !== '')
+	};
 }
 
 // What a session's sign-in comes to: the tenant is connected, and the setup runs in the platform's own
@@ -405,7 +439,7 @@ async function receiveOnboarding(
 		deps.logger.info(ids, 'connection onboarding sign-in not completed');
 		return fail(deps, 'onboarding', 'sign-in refused', opened);
 	}
-	const { codeVerifier, scopes } = readLegSecret(secret);
+	const { codeVerifier, scopes, guestIds } = readLegSecret(secret);
 	const session = await deps.setup.openSession({
 		code,
 		codeVerifier,
@@ -415,10 +449,14 @@ async function receiveOnboarding(
 		deps.logger.warn({ ...ids, adapterFailure: session.failure }, 'connection session not opened');
 		return fail(deps, 'onboarding', describeSessionFailure(deps, session.failure, ids), opened);
 	}
-	return runSession(deps, opened, session.value, ids, {
-		cookie: makeLegCookieName(state),
-		key: browserKey
-	});
+	return runSession(
+		deps,
+		opened,
+		session.value,
+		ids,
+		{ cookie: makeLegCookieName(state), key: browserKey },
+		guestIds
+	);
 }
 
 // Connects the tenant that the session's token reads, then hands the session to the turn that makes the
@@ -442,7 +480,8 @@ async function runSession(
 	opened: Opened,
 	session: TenantSetupSession,
 	ids: Record<string, string>,
-	browser: { readonly cookie: string; readonly key: string }
+	browser: { readonly cookie: string; readonly key: string },
+	guestIds: readonly string[]
 ): Promise<SetupStarted | Failed> {
 	let isHandedOver = false;
 	let claimed: ConnectionRow | null = null;
@@ -470,6 +509,7 @@ async function runSession(
 			tenant: ready.tenant,
 			bridgeProgress: ready.kind === 'connected' ? ready.progress : null,
 			update,
+			guestIds: update === null ? [] : guestIds,
 			// The use of an update URL is recorded once its session holds the tenant, and before its turn
 			// writes anything, so that nothing comes before it in the trace.
 			onHolding:

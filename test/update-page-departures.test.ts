@@ -18,6 +18,9 @@ function makeUpdateView(addresses: readonly string[], departures: readonly strin
 		expiresAt: EXPIRES_AT,
 		addresses,
 		departures,
+		guests: [],
+		guestsDigest: null,
+		isListChanged: false,
 		scopes: ['User.Read'],
 		continuePath: '/connect/token/setup'
 	} as const;
@@ -44,6 +47,8 @@ function makeSetupView(overrides: Partial<SetupPageView>): SetupPageView {
 		assigned: 0,
 		unassigned: 0,
 		kept: 0,
+		deleted: 0,
+		guestsKept: 0,
 		people: [],
 		finishUrl: null,
 		...overrides

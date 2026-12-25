@@ -4,6 +4,7 @@ import {
 	listAccountsLeft,
 	listChangesWaiting,
 	listDeparturesToRemove,
+	listGuestsToOffer,
 	type RecordedAccount
 } from '../src/platform/connections/changes.js';
 
@@ -128,5 +129,37 @@ describe('the departures that a session may remove', () => {
 		expect(
 			listDeparturesToRemove(bridge, TENANT.id, [makeAccount('ada', 'ada@elsewhere.test')])
 		).toHaveLength(1);
+	});
+});
+
+describe('the guest accounts that a tenant admin may have a session delete', () => {
+	it('are the accounts that left and that a setup made, whatever their assignment, and no other', () => {
+		const bridge = makeBridge([{ uid: 'cal', address: 'cal@elsewhere.test' }]);
+		const accounts = [
+			makeAccount('ada', 'ada@elsewhere.test'),
+			// A session removed the assignment: the account stays in the tenant until the box deletes it.
+			makeAccount('bob', 'bob@elsewhere.test', { isAssigned: false }),
+			// The tenant had this one before the setup, or it is a member's: never offered.
+			makeAccount('dee', 'dee@elsewhere.test', { isCreated: false }),
+			makeAccount('cal', 'cal@elsewhere.test'),
+			makeAccount('eva', 'eva@elsewhere.test', { tenantId: OTHER_TENANT.id, accountId: 'other' })
+		];
+
+		expect(listGuestsToOffer(bridge, TENANT.id, accounts).map(({ address }) => address)).toEqual([
+			'ada@elsewhere.test',
+			'bob@elsewhere.test'
+		]);
+	});
+
+	it('leave out the earlier account of a person whose account at their new address is not assigned yet, and offer it once it is', () => {
+		const bridge = makeBridge([{ uid: 'ada', address: 'ada@new.test' }]);
+		const earlier = makeAccount('ada', 'ada@old.test');
+
+		expect(listGuestsToOffer(bridge, TENANT.id, [earlier])).toEqual([]);
+		expect(
+			listGuestsToOffer(bridge, TENANT.id, [earlier, makeAccount('ada', 'ada@new.test')]).map(
+				({ address }) => address
+			)
+		).toEqual(['ada@old.test']);
 	});
 });
