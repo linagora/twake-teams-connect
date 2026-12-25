@@ -82,6 +82,20 @@ const heldInvitations = z.object({
 // An invitation of a guest account that a session made in a tenant.
 export type HeldInvitation = z.infer<typeof heldInvitations>['invitations'][number];
 
+const heldAccounts = z.object({
+	accounts: z.array(
+		z.object({
+			id: z.string(),
+			address: z.string(),
+			type: z.enum(['Member', 'Guest']),
+			isDeleted: z.boolean()
+		})
+	)
+});
+
+// An account of a tenant, and whether a tenant admin, or a session, deleted it.
+export type HeldAccount = z.infer<typeof heldAccounts>['accounts'][number];
+
 // What makes a tenant's settings refuse every invitation: a setting that Microsoft's pages name, or a
 // refusal that its message attributes to none.
 export type InvitationBlock =
@@ -308,6 +322,15 @@ export class SimulatorControl {
 		);
 		if (!response.ok) throw new Error(`Reading the applications failed with ${response.status}`);
 		return heldApplications.parse(await response.json()).applications;
+	}
+
+	// The accounts of the tenant, the deleted ones among them, in the order they were made.
+	async listAccounts(tenantId: string): Promise<readonly HeldAccount[]> {
+		const response = await fetch(
+			`${this.#url}/_control/tenants/${encodeURIComponent(tenantId)}/accounts`
+		);
+		if (!response.ok) throw new Error(`Reading the accounts failed with ${response.status}`);
+		return heldAccounts.parse(await response.json()).accounts;
 	}
 
 	// The invitations of guest accounts that sessions made in the tenant, in order.

@@ -60,6 +60,7 @@ export const SETUP_CALLS = [
 	'invite',
 	'assign',
 	'unassign',
+	'deleteAccount',
 	'requireAssignment'
 ] as const;
 
@@ -125,6 +126,7 @@ export const ENTRA_ROLES = [
 	'Cloud Application Administrator',
 	'Application Administrator',
 	'User Administrator',
+	'Privileged Authentication Administrator',
 	'Guest Inviter'
 ] as const;
 export type EntraRole = (typeof ENTRA_ROLES)[number];
@@ -603,6 +605,11 @@ export class SimulatedMicrosoft {
 		this.#guestVisibleAfterMs = milliseconds;
 	}
 
+	// The accounts of the tenant, the deleted ones among them, for a test to read what became of them.
+	listUsers(tenantId: string): readonly SimulatedUser[] {
+		return this.#users.filter((user) => user.tenantId === tenantId);
+	}
+
 	findUser(tenantId: string, userId: string): SimulatedUser | null {
 		return this.#users.find((user) => user.tenantId === tenantId && user.id === userId) ?? null;
 	}
@@ -898,6 +905,11 @@ export class SimulatedMicrosoft {
 		if (user === null) return false;
 		this.#deletedUserIds.add(user.id);
 		return true;
+	}
+
+	// Whether a tenant admin deleted the account: Microsoft keeps it for 30 days, which no test waits for.
+	isDeleted(userId: string): boolean {
+		return this.#deletedUserIds.has(userId);
 	}
 
 	// The account of the tenant, or of any tenant for `organizations`, that carries the address. A

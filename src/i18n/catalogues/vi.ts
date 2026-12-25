@@ -95,7 +95,9 @@ export const VIETNAMESE: Catalogue = {
 				'AppRoleAssignment.ReadWrite.All': `Gán tài khoản cho ứng dụng ${APP_NAME}.`,
 				'DelegatedPermissionGrant.ReadWrite.All': `Cấp cho ứng dụng ${APP_NAME} các quyền của nó cho mọi tài khoản trong tenant của bạn.`,
 				'User.Invite.All':
-					'Mời vào tenant của bạn các tài khoản khách của những người trong danh sách cho phép, chỉ trong tenant đối tác.'
+					'Mời vào tenant của bạn các tài khoản khách của những người trong danh sách cho phép, chỉ trong tenant đối tác.',
+				'User.DeleteRestore.All':
+					'Xóa các tài khoản khách mà quá trình thiết lập đã tạo cho những người đã rời đi, nếu bạn chọn ô tương ứng, chỉ trong tenant đối tác.'
 			},
 			grantTitle: `Những gì nền tảng cấp cho ứng dụng ${APP_NAME}`,
 			grantIntro:

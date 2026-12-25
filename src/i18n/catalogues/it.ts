@@ -98,7 +98,9 @@ export const ITALIAN: Catalogue = {
 				'AppRoleAssignment.ReadWrite.All': `Assegnare account all’applicazione ${APP_NAME}.`,
 				'DelegatedPermissionGrant.ReadWrite.All': `Concedere all’applicazione ${APP_NAME} le sue autorizzazioni per tutti gli account del Suo tenant.`,
 				'User.Invite.All':
-					'Invitare nel Suo tenant gli account guest delle persone dell’elenco di elementi consentiti, solo in un tenant partner.'
+					'Invitare nel Suo tenant gli account guest delle persone dell’elenco di elementi consentiti, solo in un tenant partner.',
+				'User.DeleteRestore.All':
+					'Eliminare gli account guest che la preparazione ha creato per le persone uscite, se seleziona la casella apposita, solo in un tenant partner.'
 			},
 			grantTitle: `Che cosa concede la piattaforma all’applicazione ${APP_NAME}`,
 			grantIntro:

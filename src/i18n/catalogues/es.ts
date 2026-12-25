@@ -97,7 +97,9 @@ export const SPANISH: Catalogue = {
 				'AppRoleAssignment.ReadWrite.All': `Asignar cuentas a la aplicación ${APP_NAME}.`,
 				'DelegatedPermissionGrant.ReadWrite.All': `Conceder a la aplicación ${APP_NAME} sus permisos para todas las cuentas de su inquilino.`,
 				'User.Invite.All':
-					'Invitar a su inquilino las cuentas de invitado de las personas de la lista de permitidos, solo en un inquilino asociado.'
+					'Invitar a su inquilino las cuentas de invitado de las personas de la lista de permitidos, solo en un inquilino asociado.',
+				'User.DeleteRestore.All':
+					'Eliminar las cuentas de invitado que la preparación creó para las personas que se han ido, si marca la casilla correspondiente, solo en un inquilino asociado.'
 			},
 			grantTitle: `Lo que la plataforma concede a la aplicación ${APP_NAME}`,
 			grantIntro:

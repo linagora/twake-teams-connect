@@ -95,7 +95,9 @@ export const FRENCH: Catalogue = {
 				'AppRoleAssignment.ReadWrite.All': `Attribuer des comptes à l’application ${APP_NAME}.`,
 				'DelegatedPermissionGrant.ReadWrite.All': `Accorder à l’application ${APP_NAME} ses permissions pour tous les comptes de votre tenant.`,
 				'User.Invite.All':
-					'Inviter dans votre tenant les comptes invités des personnes de la liste d’autorisation, dans un tenant partenaire seulement.'
+					'Inviter dans votre tenant les comptes invités des personnes de la liste d’autorisation, dans un tenant partenaire seulement.',
+				'User.DeleteRestore.All':
+					'Supprimer de votre tenant les comptes invités que la préparation a créés pour les personnes parties, là où vous cochez la case prévue, dans un tenant partenaire seulement.'
 			},
 			grantTitle: `Ce que la plateforme accorde à l’application ${APP_NAME}`,
 			grantIntro:

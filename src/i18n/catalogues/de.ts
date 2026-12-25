@@ -93,7 +93,9 @@ export const GERMAN: Catalogue = {
 				'AppRoleAssignment.ReadWrite.All': `Konten der App ${APP_NAME} zuweisen.`,
 				'DelegatedPermissionGrant.ReadWrite.All': `Der App ${APP_NAME} ihre Berechtigungen für alle Konten Ihres Mandanten erteilen.`,
 				'User.Invite.All':
-					'Die Gastkonten der Personen auf der Zulassungsliste in Ihren Mandanten einladen, nur in einem Partnermandanten.'
+					'Die Gastkonten der Personen auf der Zulassungsliste in Ihren Mandanten einladen, nur in einem Partnermandanten.',
+				'User.DeleteRestore.All':
+					'Die Gastkonten löschen, die die Einrichtung für ausgeschiedene Personen angelegt hat, wenn Sie das Kontrollkästchen dafür aktivieren, nur in einem Partnermandanten.'
 			},
 			grantTitle: `Was die Plattform der App ${APP_NAME} erteilt`,
 			grantIntro:

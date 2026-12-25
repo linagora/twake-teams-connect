@@ -90,7 +90,9 @@ export const ENGLISH: Catalogue = {
 				'AppRoleAssignment.ReadWrite.All': `Assign accounts to the ${APP_NAME} app.`,
 				'DelegatedPermissionGrant.ReadWrite.All': `Grant the ${APP_NAME} app its permissions for every account of your tenant.`,
 				'User.Invite.All':
-					'Invite the guest accounts of the people on the allowlist to your tenant, in a partner tenant only.'
+					'Invite the guest accounts of the people on the allowlist to your tenant, in a partner tenant only.',
+				'User.DeleteRestore.All':
+					'Delete the guest accounts that the setup made for the people who left, where you tick the box for it, in a partner tenant only.'
 			},
 			grantTitle: `What the platform grants the ${APP_NAME} app`,
 			grantIntro:

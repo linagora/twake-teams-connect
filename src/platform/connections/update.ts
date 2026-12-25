@@ -90,7 +90,8 @@ export async function readUpdate(
 			scopes: listUpdateScopes({
 				role: connection.role,
 				needsGrant,
-				hasPeopleWaiting: people.length > 0
+				hasPeopleWaiting: people.length > 0,
+				deletesGuests: false
 			})
 		}
 	};
