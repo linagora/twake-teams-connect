@@ -37,6 +37,8 @@ const EDIT_NOT_SENT =
 	'Votre modification n’a pas été transmise à Teams : vos interlocuteurs Teams voient ce message tel que vous l’avez envoyé.';
 const DELETION_NOT_SENT =
 	'Ce message n’a pas été supprimé dans Teams : vos interlocuteurs Teams le voient toujours.';
+const SEND_UNKNOWN =
+	'Teams n’a pas confirmé ce message : vérifiez dans Teams s’il est arrivé. La passerelle ne le renvoie pas, pour ne pas le doubler.';
 
 describe('an edit or a deletion an internal user makes in Twake Chat, where the tenant consented to the bridge making it in Teams', () => {
 	const stack = useStack({
@@ -449,6 +451,35 @@ describe('an edit or a deletion an internal user makes in Twake Chat, where the 
 		]);
 		expect(message.body).toEqual({ contentType: 'text', content: before });
 		expect((await fetchTimes(stack(), chat.id, sent)).deletedDateTime).toBeNull();
+	});
+
+	it('answers the edit and the deletion of a message whose send Teams did not confirm with the notice of #160, which may be in the chat and is left as it is', async () => {
+		const { guest, teamsUser, chat } = await startChat(stack(), 'tia', 'Ula');
+		await stack().simulator.postMessage(chat.id, teamsUser.id, '<p>Bonjour</p>');
+		const room = await joinPortalRoom(guest);
+		await waitForContents(guest, room, 1);
+		const before = stack().logGuard.makeCanary();
+		await stack().simulator.scriptFaults('sendMessage', [{ kind: 'unanswered' }]);
+
+		const asked = await guest.user.matrix.sendText(room.roomId, before);
+		await waitForNotices(stack(), guest, room, 1);
+		await guest.user.matrix.sendMessage(
+			room.roomId,
+			makeEdit(asked, stack().logGuard.makeCanary())
+		);
+		await waitForNotices(stack(), guest, room, 2);
+		await guest.user.matrix.redact(room.roomId, asked);
+		const notices = await waitForNotices(stack(), guest, room, 3);
+		const [message] = await listTeamsMessagesOf(stack(), chat.id, guest);
+
+		expect(notices.map(({ body, inReplyTo }) => [body, inReplyTo])).toEqual([
+			[SEND_UNKNOWN, asked],
+			[EDIT_NOT_SENT, asked],
+			[DELETION_NOT_SENT, asked]
+		]);
+		// The message the lost answer left in the chat is neither edited nor deleted.
+		expect(message?.body).toEqual({ contentType: 'text', content: before });
+		expect((await fetchTimes(stack(), chat.id, message?.id ?? '')).deletedDateTime).toBeNull();
 	});
 
 	it('answers the edit of a file caption with the notice of #160, whose message holds the URL the bridge does not keep', async () => {
