@@ -77,6 +77,7 @@ export const VIETNAMESE: Catalogue = {
 			title: 'Nền tảng còn làm gì trong tenant của bạn',
 			intro: `Sau khi bạn đồng ý, nền tảng cũng thiết lập tenant của bạn, ngay trong phiên của bạn: thêm ứng dụng ${APP_NAME} vào tenant của bạn, cấp cho ứng dụng sáu quyền dưới đây cho mọi tài khoản trong tenant của bạn, rồi xóa ứng dụng onboarding của nền tảng khỏi tenant của bạn và không giữ lại token nào.`,
 			homeIntro: `Trong tenant gốc của tổ chức, nền tảng còn gán ứng dụng cho các tài khoản của những người trong danh sách cho phép của tổ chức, tìm theo địa chỉ email của họ, rồi bật yêu cầu gán, để chỉ những tài khoản này mới đăng nhập được vào ứng dụng.`,
+			partnerIntro: `Trong tenant đối tác, nền tảng còn mời một tài khoản khách cho từng người trong danh sách cho phép của tổ chức mà mục của người đó nêu tenant của bạn, theo địa chỉ email trong mục ấy và dưới tên của người đó trong danh bạ của tổ chức, không kèm email mời của Microsoft. Sau đó nền tảng gán ứng dụng cho các tài khoản này và bật yêu cầu gán, để chỉ những tài khoản này đăng nhập được vào ứng dụng. Nền tảng không tạo nhóm (team) nào và không thêm tài khoản khách vào nhóm nào. Nếu tenant của bạn hạn chế ai được mời khách, tài khoản của bạn còn cần vai trò Guest Inviter hoặc User Administrator của Microsoft Entra, nếu không Microsoft sẽ từ chối các lời mời, và trang hiện ra sau khi thiết lập sẽ nói rõ.`,
 			roles:
 				'Tài khoản của bạn cần vai trò Microsoft Entra là Quản trị viên ứng dụng đám mây (Cloud Application Administrator) hoặc Quản trị viên ứng dụng (Application Administrator). Không cần giấy phép Teams.',
 			onboardingTitle: `Những việc ứng dụng onboarding ${APP_NAME} được phép làm trong tenant của bạn`,
@@ -89,7 +90,9 @@ export const VIETNAMESE: Catalogue = {
 					'Đọc các ứng dụng trong tenant của bạn, để tìm ứng dụng của cầu nối.',
 				'Application.ReadWrite.All': `Thêm ứng dụng ${APP_NAME} vào tenant của bạn và xóa ứng dụng onboarding khỏi đó.`,
 				'AppRoleAssignment.ReadWrite.All': `Gán tài khoản cho ứng dụng ${APP_NAME}.`,
-				'DelegatedPermissionGrant.ReadWrite.All': `Cấp cho ứng dụng ${APP_NAME} các quyền của nó cho mọi tài khoản trong tenant của bạn.`
+				'DelegatedPermissionGrant.ReadWrite.All': `Cấp cho ứng dụng ${APP_NAME} các quyền của nó cho mọi tài khoản trong tenant của bạn.`,
+				'User.Invite.All':
+					'Mời vào tenant của bạn các tài khoản khách của những người trong danh sách cho phép, chỉ trong tenant đối tác.'
 			},
 			grantTitle: `Những gì nền tảng cấp cho ứng dụng ${APP_NAME}`,
 			grantIntro:
@@ -110,6 +113,7 @@ export const VIETNAMESE: Catalogue = {
 			incomplete: {
 				application: `Nền tảng không thể thêm ứng dụng ${APP_NAME} vào tenant của bạn: Microsoft đã từ chối hoặc không trả lời. Hãy đồng ý với ứng dụng trên trang của Microsoft, như hướng dẫn nêu, rồi làm các bước dưới đây.`,
 				grant: `Nền tảng đã thêm ứng dụng ${APP_NAME} vào tenant của bạn nhưng không thể cấp quyền cho ứng dụng: Microsoft đã từ chối hoặc không trả lời. Hãy đồng ý với ứng dụng trên trang của Microsoft, như hướng dẫn nêu, rồi làm các bước dưới đây.`,
+				invitation: `Nền tảng chưa mời tài khoản khách cho mọi người có liên quan: Microsoft đã từ chối một lệnh gọi hoặc không phản hồi, hoặc những người mà trang này nêu có địa chỉ email thuộc một trong các miền riêng của tenant của bạn, hoặc do nhiều tài khoản dùng. Hãy tự mời các tài khoản khách có liên quan, như các bước bên dưới nêu.`,
 				assignment: `Nền tảng chưa gán ứng dụng cho mọi tài khoản có liên quan: Microsoft đã từ chối hoặc không trả lời một lệnh gọi, hoặc những người được nêu trên trang này không có tài khoản nào ở địa chỉ của họ, hoặc có nhiều tài khoản. Hãy tự gán các tài khoản có liên quan, như các bước bên dưới nêu.`,
 				requirement: `Nền tảng chưa bật yêu cầu gán cho ứng dụng, nên mọi tài khoản trong tenant của bạn vẫn có thể đăng nhập vào ứng dụng. Hãy tự bật yêu cầu này, như các bước bên dưới nêu, sau khi các tài khoản có liên quan đã được gán.`,
 				cleanup: `Nền tảng không thể xóa ứng dụng onboarding của mình khỏi tenant của bạn. Hãy tự xóa ứng dụng doanh nghiệp tên ${APP_NAME} onboarding: trong trung tâm quản trị Microsoft Entra, mục Ứng dụng doanh nghiệp (Enterprise applications).`
@@ -121,6 +125,7 @@ export const VIETNAMESE: Catalogue = {
 				steps: {
 					application: `Thêm ứng dụng ${APP_NAME} vào tenant của bạn`,
 					grant: `Cấp cho ứng dụng ${APP_NAME} sáu quyền của nó cho mọi tài khoản trong tenant của bạn`,
+					invitation: `Mời một tài khoản khách cho từng người trong danh sách cho phép`,
 					assignment: `Gán ứng dụng cho các tài khoản của những người trong danh sách cho phép`,
 					requirement: `Bật yêu cầu gán để đăng nhập vào ứng dụng`,
 					cleanup: `Xóa ứng dụng onboarding khỏi tenant của bạn`
@@ -131,15 +136,24 @@ export const VIETNAMESE: Catalogue = {
 					done: `Đã xong`,
 					left: `Còn phải làm`
 				},
-				assigned: (count) => `Số tài khoản đã gán: ${count}.`,
+				invited: (count) => `Số tài khoản khách đã mời: ${count}.`,
+				assigned: (count, named) => `Số tài khoản đã gán: ${count} trên ${named}.`,
 				peopleTitle: `Những người mà nền tảng không gán được`,
 				peopleIntro: `Nền tảng không tìm thấy tài khoản nào, hoặc tìm thấy nhiều tài khoản, ở địa chỉ email của những người này trong danh sách cho phép, và không gán gì cho họ. Hãy sửa địa chỉ trong danh sách cho phép hoặc sửa tài khoản, rồi tự gán tài khoản, như các bước bên dưới nêu.`,
 				peopleReasons: {
 					'no account': `không có tài khoản nào ở địa chỉ này`,
-					'several accounts': `có nhiều tài khoản ở địa chỉ này`
+					'several accounts': `có nhiều tài khoản ở địa chỉ này`,
+					'own domain': `không có tài khoản nào ở địa chỉ này, vốn thuộc một trong các miền riêng của tenant của bạn: nền tảng không tạo tài khoản khách cho địa chỉ này`,
+					'invalid address': `Microsoft không chấp nhận địa chỉ này cho tài khoản khách (ví dụ có dấu cộng): nền tảng không tạo tài khoản khách cho địa chỉ này`
 				},
-				nobody: `Hiện chưa có ai trong danh sách cho phép của tổ chức gắn với tenant của bạn, nên nền tảng không gán cho ai, và ứng dụng, vốn giờ yêu cầu gán, không cho ai vào. Mỗi người được thêm vào danh sách cho phép sau này cần được gán tài khoản vào ứng dụng: hãy tự gán, như các bước bên dưới nêu.`,
+				nobody: `Hiện chưa có ai trong danh sách cho phép của tổ chức gắn với tenant của bạn, nên nền tảng không gán cho ai, và ứng dụng, vốn giờ yêu cầu gán, không cho ai vào. Mỗi người được thêm vào danh sách cho phép sau này cần một tài khoản được gán vào ứng dụng; trong tenant đối tác, tài khoản đó phải được mời làm khách trước: hãy tự làm, như các bước bên dưới nêu.`,
+				refusals: {
+					'guest invite settings': `Microsoft đã từ chối mời các tài khoản khách: Guest invite settings của tenant của bạn, hoặc các vai trò của tài khoản bạn đã đăng nhập, không cho phép. Trong Microsoft Entra admin center, mục Entra ID, External Identities, External collaboration settings, phần “Guest invite settings” quyết định ai được mời khách: phần này phải cho phép tài khoản của bạn, hoặc tài khoản của bạn phải có vai trò Guest Inviter hoặc User Administrator. Một thay đổi có thể mất từ 15 đến 60 phút mới có hiệu lực. Sau đó hãy tự mời các tài khoản khách, như các bước bên dưới nêu.`,
+					'cross-tenant access settings': `Microsoft đã từ chối mời một tài khoản khách vì Cross-tenant access settings của tenant của bạn: các cài đặt này phải cho phép cộng tác B2B với tổ chức của người được mời, và quản trị viên của tổ chức đó cũng phải cho phép. Trong Microsoft Entra admin center, mục Entra ID, External Identities, hãy kiểm tra Cross-tenant access settings. Sau đó hãy tự mời các tài khoản khách, như các bước bên dưới nêu.`,
+					other: `Microsoft đã từ chối mời một tài khoản khách mà không nói lý do. Nguyên nhân thường là một cài đặt của tenant của bạn. Trong Microsoft Entra admin center, mục Entra ID, External Identities, hãy kiểm tra External collaboration settings (“Guest invite settings” quyết định ai được mời khách, còn “Collaboration restrictions” cho phép hoặc chặn lời mời tới các miền) và Cross-tenant access settings. Tài khoản của bạn cũng có thể cần vai trò Guest Inviter hoặc User Administrator. Sau đó hãy tự mời các tài khoản khách, như các bước bên dưới nêu.`
+				},
 				interrupted: `Nền tảng đã dừng trong khi thiết lập tenant của bạn. Các bước ở trên cho thấy những gì nó đã làm trước đó: hãy tự làm các bước còn lại, như các bước bên dưới nêu, và xóa ứng dụng onboarding nếu nó vẫn còn trong tenant của bạn.`,
+				bridgeRemoved: `Tổ chức đã xóa cầu nối của mình trong khi nền tảng đang thiết lập tenant của bạn, nên nền tảng đã dừng lại. Các bước ở trên cho thấy những gì nền tảng đã làm trước đó: chúng vẫn còn trong tenant của bạn cho đến khi bạn gỡ bỏ, như hướng dẫn nêu.`,
 				elsewhereTitle: `Trang không khả dụng`,
 				elsewhereMessage: `Trang này dành cho trình duyệt đã bắt đầu việc thiết lập, và chỉ trong thời gian ngắn. Hãy mở trang trong trình duyệt đó; nếu hết thời gian, hãy hỏi người đã gửi URL kết nối cho bạn.`
 			}

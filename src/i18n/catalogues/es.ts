@@ -78,6 +78,7 @@ export const SPANISH: Catalogue = {
 			title: 'Lo que la plataforma hace además en su inquilino',
 			intro: `Una vez que usted da su consentimiento, la plataforma también prepara su inquilino, en su propia sesión: añade la aplicación ${APP_NAME} a su inquilino, le concede los seis permisos de abajo para todas las cuentas de su inquilino, luego elimina de su inquilino su aplicación de incorporación y no conserva ningún token.`,
 			homeIntro: `En el inquilino de origen de la organización, la plataforma también asigna la aplicación a las cuentas de las personas de la lista de permitidos de la organización, que encuentra por su dirección de correo electrónico, y luego exige la asignación, para que solo esas cuentas puedan iniciar sesión en ella.`,
+			partnerIntro: `En un inquilino asociado, la plataforma también invita una cuenta de invitado para cada persona de la lista de permitidos de la organización cuya entrada nombra su inquilino, con la dirección de correo electrónico de su entrada y con su nombre en el directorio de la organización, sin el correo de invitación de Microsoft. Después asigna la aplicación a esas cuentas y exige la asignación, para que solo ellas puedan iniciar sesión en ella. No crea ningún equipo ni añade ninguna cuenta de invitado a uno. Si su inquilino limita quién puede invitar a invitados, su cuenta necesita además el rol Invitador de invitados (Guest Inviter) o Administrador de usuarios (User Administrator) de Microsoft Entra; de lo contrario, Microsoft rechaza las invitaciones, y la página que sigue a la preparación lo dice.`,
 			roles:
 				'Su cuenta necesita el rol de Administrador de aplicaciones en la nube (Cloud Application Administrator) o de Administrador de aplicaciones (Application Administrator) de Microsoft Entra. No necesita ninguna licencia de Teams.',
 			onboardingTitle: `Lo que la aplicación de incorporación ${APP_NAME} puede hacer en su inquilino`,
@@ -91,7 +92,9 @@ export const SPANISH: Catalogue = {
 					'Leer las aplicaciones de su inquilino, para encontrar la de la pasarela.',
 				'Application.ReadWrite.All': `Añadir la aplicación ${APP_NAME} a su inquilino y eliminar de él la aplicación de incorporación.`,
 				'AppRoleAssignment.ReadWrite.All': `Asignar cuentas a la aplicación ${APP_NAME}.`,
-				'DelegatedPermissionGrant.ReadWrite.All': `Conceder a la aplicación ${APP_NAME} sus permisos para todas las cuentas de su inquilino.`
+				'DelegatedPermissionGrant.ReadWrite.All': `Conceder a la aplicación ${APP_NAME} sus permisos para todas las cuentas de su inquilino.`,
+				'User.Invite.All':
+					'Invitar a su inquilino las cuentas de invitado de las personas de la lista de permitidos, solo en un inquilino asociado.'
 			},
 			grantTitle: `Lo que la plataforma concede a la aplicación ${APP_NAME}`,
 			grantIntro:
@@ -112,6 +115,7 @@ export const SPANISH: Catalogue = {
 			incomplete: {
 				application: `La plataforma no pudo añadir la aplicación ${APP_NAME} a su inquilino: Microsoft la rechazó o no respondió. Dé su consentimiento a la aplicación en la página de Microsoft, como dice la guía, y haga luego los pasos de abajo.`,
 				grant: `La plataforma añadió la aplicación ${APP_NAME} a su inquilino, pero no pudo concederle sus permisos: Microsoft lo rechazó o no respondió. Dé su consentimiento a la aplicación en la página de Microsoft, como dice la guía, y haga luego los pasos de abajo.`,
+				invitation: `La plataforma no invitó una cuenta de invitado para cada persona afectada: Microsoft rechazó una llamada o no respondió, o las personas que nombra esta página tienen una dirección de correo electrónico de uno de los dominios propios de su inquilino, o que llevan varias cuentas. Invite usted mismo las cuentas de invitado afectadas, como dicen los pasos de abajo.`,
 				assignment: `La plataforma no asignó la aplicación a todas las cuentas correspondientes: Microsoft rechazó una llamada o no respondió, o las personas que esta página nombra no tienen ninguna cuenta en su dirección, o tienen varias. Asigne usted mismo las cuentas correspondientes, como dicen los pasos de abajo.`,
 				requirement: `La plataforma no exigió la asignación en la aplicación, de modo que todas las cuentas de su inquilino aún pueden iniciar sesión en ella. Exíjala usted mismo, como dicen los pasos de abajo, una vez asignadas las cuentas correspondientes.`,
 				cleanup: `La plataforma no pudo eliminar su aplicación de incorporación de su inquilino. Elimine usted mismo la aplicación empresarial llamada ${APP_NAME} onboarding: en el centro de administración de Microsoft Entra, en Aplicaciones empresariales (Enterprise applications).`
@@ -123,6 +127,7 @@ export const SPANISH: Catalogue = {
 				steps: {
 					application: `Añadir la aplicación ${APP_NAME} a su inquilino`,
 					grant: `Conceder a la aplicación ${APP_NAME} sus seis permisos para todas las cuentas de su inquilino`,
+					invitation: `Invitar una cuenta de invitado para cada persona de la lista de permitidos`,
 					assignment: `Asignar la aplicación a las cuentas de las personas de la lista de permitidos`,
 					requirement: `Exigir la asignación para iniciar sesión en la aplicación`,
 					cleanup: `Eliminar de su inquilino la aplicación de incorporación`
@@ -133,15 +138,24 @@ export const SPANISH: Catalogue = {
 					done: `Hecho`,
 					left: `Pendiente`
 				},
-				assigned: (count) => `Cuentas asignadas: ${count}.`,
+				invited: (count) => `Cuentas de invitado invitadas: ${count}.`,
+				assigned: (count, named) => `Cuentas asignadas: ${count} de ${named}.`,
 				peopleTitle: `Personas a las que la plataforma no pudo asignar`,
 				peopleIntro: `La plataforma no encontró ninguna cuenta, o encontró varias, en la dirección de correo electrónico de estas personas de la lista de permitidos, y no les asignó ninguna. Corrija la dirección en la lista de permitidos o la cuenta, y asigne después la cuenta usted mismo, como dicen los pasos de abajo.`,
 				peopleReasons: {
 					'no account': `ninguna cuenta en esta dirección`,
-					'several accounts': `varias cuentas en esta dirección`
+					'several accounts': `varias cuentas en esta dirección`,
+					'own domain': `ninguna cuenta en esta dirección, que es de uno de los dominios propios de su inquilino: no se crea ninguna cuenta de invitado para ella`,
+					'invalid address': `Microsoft no acepta esta dirección para una cuenta de invitado (un signo más, por ejemplo): no se crea ninguna cuenta de invitado para ella`
 				},
-				nobody: `Todavía ninguna persona de la lista de permitidos de la organización está vinculada a su inquilino, así que la plataforma no asignó a nadie, y la aplicación, que ahora exige la asignación, no deja entrar a nadie. Cada persona que se añada más tarde a la lista de permitidos necesita que su cuenta se asigne a la aplicación: hágalo como dicen los pasos de abajo.`,
+				nobody: `Todavía ninguna persona de la lista de permitidos de la organización está vinculada a su inquilino, así que la plataforma no asignó a nadie, y la aplicación, que ahora exige la asignación, no deja entrar a nadie. Cada persona que se añada más tarde a la lista de permitidos necesita una cuenta asignada a la aplicación, que un inquilino asociado debe invitar antes como invitada: hágalo como dicen los pasos de abajo.`,
+				refusals: {
+					'guest invite settings': `Microsoft rechazó invitar las cuentas de invitado: la configuración de la invitación de usuarios (Guest invite settings) de su inquilino, o los roles de la cuenta con la que inició sesión, no lo permiten. En el centro de administración de Microsoft Entra, en Entra ID, External Identities, Configuración de colaboración externa (External collaboration settings), «Configuración de la invitación de usuarios» decide quién puede invitar a invitados: debe permitirlo a su cuenta, o su cuenta debe tener el rol Invitador de invitados (Guest Inviter) o Administrador de usuarios (User Administrator). Un cambio puede tardar de 15 a 60 minutos en aplicarse. Después, invite usted mismo las cuentas de invitado, como dicen los pasos de abajo.`,
+					'cross-tenant access settings': `Microsoft rechazó invitar una cuenta de invitado por la configuración de acceso entre inquilinos (Cross-tenant access settings) de su inquilino: debe permitir la colaboración B2B con la organización de la persona invitada, y el administrador de esa organización también debe permitirla. En el centro de administración de Microsoft Entra, en Entra ID, External Identities, revise la configuración de acceso entre inquilinos. Después, invite usted mismo las cuentas de invitado, como dicen los pasos de abajo.`,
+					other: `Microsoft rechazó invitar una cuenta de invitado y no dijo por qué. Suele deberse a un valor de su inquilino. En el centro de administración de Microsoft Entra, en Entra ID, External Identities, revise la configuración de colaboración externa (External collaboration settings: «Configuración de la invitación de usuarios» (Guest invite settings) decide quién puede invitar a invitados, y «Restricciones de colaboración» (Collaboration restrictions) permite o deniega invitaciones a dominios) y la configuración de acceso entre inquilinos (Cross-tenant access settings). Su cuenta también puede necesitar el rol Invitador de invitados (Guest Inviter) o Administrador de usuarios (User Administrator). Después, invite usted mismo las cuentas de invitado, como dicen los pasos de abajo.`
+				},
 				interrupted: `La plataforma se detuvo mientras preparaba su inquilino. Los pasos de arriba muestran lo que hizo antes: haga usted mismo los demás, como dicen los pasos de abajo, y elimine la aplicación de incorporación si aún está en su inquilino.`,
+				bridgeRemoved: `La organización eliminó su puente mientras la plataforma preparaba su inquilino, así que la plataforma se detuvo. Los pasos de arriba muestran lo que hizo antes: eso sigue en su inquilino hasta que usted lo quite, como dice la guía.`,
 				elsewhereTitle: `Página no disponible`,
 				elsewhereMessage: `Esta página es para el navegador que inició la preparación, y solo durante poco tiempo. Ábrala en ese navegador; si ese tiempo ha pasado, pregunte a la persona que le envió la URL de conexión.`
 			}

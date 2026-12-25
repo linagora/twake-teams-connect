@@ -61,6 +61,28 @@ const heldApplications = z.object({
 // and the accounts assigned to it.
 export type HeldApplication = z.infer<typeof heldApplications>['applications'][number];
 
+const heldInvitations = z.object({
+	invitations: z.array(
+		z.object({
+			id: z.string(),
+			invitedUserId: z.string(),
+			address: z.string(),
+			displayName: z.string().nullable(),
+			sendInvitationMessage: z.boolean(),
+			redirectUrl: z.string(),
+			status: z.enum(['PendingAcceptance', 'Completed'])
+		})
+	)
+});
+
+// An invitation of a guest account that a session made in a tenant.
+export type HeldInvitation = z.infer<typeof heldInvitations>['invitations'][number];
+
+// What makes a tenant's settings refuse every invitation: a setting that Microsoft's pages name, or a
+// refusal that its message attributes to none.
+export type InvitationBlock =
+	'guest invite settings' | 'cross-tenant access settings' | 'unrecognized';
+
 const subscription = z.object({
 	id: z.string(),
 	tenantId: z.string(),
@@ -241,6 +263,36 @@ export class SimulatorControl {
 		);
 		if (!response.ok) throw new Error(`Reading the applications failed with ${response.status}`);
 		return heldApplications.parse(await response.json()).applications;
+	}
+
+	// The invitations of guest accounts that sessions made in the tenant, in order.
+	async listInvitations(tenantId: string): Promise<readonly HeldInvitation[]> {
+		const response = await fetch(
+			`${this.#url}/_control/tenants/${encodeURIComponent(tenantId)}/invitations`
+		);
+		if (!response.ok) throw new Error(`Reading the invitations failed with ${response.status}`);
+		return heldInvitations.parse(await response.json()).invitations;
+	}
+
+	// The tenant's settings refuse every invitation as the block says, or no longer do.
+	async blockInvitations(tenantId: string, blockedBy: InvitationBlock | null): Promise<void> {
+		await this.#send('POST', `/_control/tenants/${encodeURIComponent(tenantId)}/invitation-block`, {
+			blockedBy
+		});
+	}
+
+	// An account of the tenant carries one more address, which the lookups by its mail and its user
+	// principal name do not find, as a guest account may carry one in `otherMails`.
+	async addAlias(tenantId: string, userId: string, address: string): Promise<void> {
+		await this.#send('POST', `/_control/tenants/${encodeURIComponent(tenantId)}/aliases`, {
+			userId,
+			address
+		});
+	}
+
+	// How long after its invitation a guest account stays unseen by the assignments of an app.
+	async setGuestVisibleAfter(milliseconds: number): Promise<void> {
+		await this.#send('POST', '/_control/guest-visible-after', { milliseconds });
 	}
 
 	// The first member creates the chat, which notifies the system event of its creation. A group

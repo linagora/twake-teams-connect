@@ -89,6 +89,16 @@ async function start(config: PlatformConfig, logger: Logger): Promise<void> {
 		logger
 	};
 
+	// Made once, whether the console runs or not: one directory has one cache, so that calls that come
+	// together ask it once, and the reads and changes of the platform have one set of patterns.
+	const workplaceDirectory =
+		config.ldapRest === null
+			? null
+			: makeDirectory({
+					ldapRest: makeLdapRest(config.ldapRest),
+					cacheMs: config.ldapRest.cacheMs
+				});
+
 	// What a tenant connection needs besides a bridge's: Microsoft's pages and Graph, reached with
 	// the platform's app registration.
 	const connectionDeps: ConnectionDeps = {
@@ -104,21 +114,13 @@ async function start(config: PlatformConfig, logger: Logger): Promise<void> {
 						redirectUri: makeSignInRedirectUri(config.publicUrl),
 						logger
 					}),
-		setupRuns: new SetupRuns()
+		setupRuns: new SetupRuns(),
+		directory: workplaceDirectory
 	};
 
 	const linkPeriodsCopy = makeLinkPeriodsCopy(deps);
 	const traceErasure = makeTraceErasure({ database, logger });
 
-	// Made once, whether the console runs or not: one directory has one cache, so that calls that come
-	// together ask it once, and the reads and changes of the platform have one set of patterns.
-	const workplaceDirectory =
-		config.ldapRest === null
-			? null
-			: makeDirectory({
-					ldapRest: makeLdapRest(config.ldapRest),
-					cacheMs: config.ldapRest.cacheMs
-				});
 	const platform = makeConsolePlatform({
 		bridges: deps,
 		controlPlane,

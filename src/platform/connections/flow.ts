@@ -7,6 +7,7 @@ import type { BridgeRunnerDeps } from '../bridges/creation.js';
 import { findBridge, type BridgeRow } from '../bridges/store.js';
 import type { ChangeResult } from '../bridges/tenants-and-allowlist.js';
 import { runUntilSaved, type EndLogWords, type UntilSaved } from '../bridges/until-saved.js';
+import type { Directory } from '../directory/directory.js';
 import type { ConnectionFailure, ConnectionStep } from '../schema.js';
 import { changeTenantsOrAllowlistAs } from '../trace/changes.js';
 import { readAuthor } from '../trace/store.js';
@@ -44,6 +45,10 @@ export interface ConnectionDeps extends BridgeRunnerDeps {
 	readonly setup: TenantSetupMicrosoft | null;
 	// The turns of the sessions that run, which a stop of the platform asks to end.
 	readonly setupRuns: SetupRuns;
+	// The organizations' people, whom a session of a partner tenant invites under their names. Null while
+	// the platform's settings name no directory: the guest accounts then have no name of the directory's,
+	// and Microsoft shows their address.
+	readonly directory: Directory | null;
 }
 
 export interface Failed {
@@ -281,7 +286,11 @@ export async function startSetup(deps: ConnectionDeps, token: string): Promise<R
 	});
 	return {
 		kind: 'redirect',
-		url: deps.setup.makeSignInUrl({ state, codeChallenge: makeCodeChallenge(codeVerifier) }),
+		url: deps.setup.makeSignInUrl({
+			state,
+			codeChallenge: makeCodeChallenge(codeVerifier),
+			role: opened.connection.role
+		}),
 		leg
 	};
 }
@@ -335,7 +344,11 @@ async function receiveOnboarding(
 		deps.logger.info(ids, 'connection onboarding sign-in not completed');
 		return fail(deps, 'onboarding', 'sign-in refused', opened);
 	}
-	const session = await deps.setup.openSession({ code, codeVerifier });
+	const session = await deps.setup.openSession({
+		code,
+		codeVerifier,
+		role: opened.connection.role
+	});
 	if (!session.ok) {
 		deps.logger.warn({ ...ids, adapterFailure: session.failure }, 'connection session not opened');
 		return fail(deps, 'onboarding', describeSessionFailure(deps, session.failure, ids), opened);

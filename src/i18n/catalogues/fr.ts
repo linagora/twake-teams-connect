@@ -77,6 +77,7 @@ export const FRENCH: Catalogue = {
 			title: 'Ce que la plateforme fait aussi dans votre tenant',
 			intro: `Une fois que vous avez consenti, la plateforme prépare aussi votre tenant, dans votre propre session : elle ajoute l’application ${APP_NAME} à votre tenant, lui accorde les six permissions ci-dessous pour tous les comptes de votre tenant, puis supprime de votre tenant son application d’onboarding et ne garde aucun jeton.`,
 			homeIntro: `Dans le tenant d’accueil de l’organisation, la plateforme attribue aussi l’application aux comptes des personnes de la liste d’autorisation de l’organisation, trouvés par leur adresse e-mail, puis exige l’attribution, afin que seuls ces comptes puissent s’y connecter.`,
+			partnerIntro: `Dans un tenant partenaire, la plateforme invite aussi un compte invité pour chaque personne de la liste d’autorisation de l’organisation dont l’entrée nomme votre tenant, à l’adresse e-mail de son entrée et sous son nom dans l’annuaire de l’organisation, sans l’e-mail d’invitation de Microsoft. Elle attribue ensuite l’application à ces comptes et exige l’attribution, pour que seuls ces comptes puissent s’y connecter. Elle ne crée aucune équipe et n’y ajoute aucun compte invité. Si votre tenant limite qui peut inviter des invités, votre compte a aussi besoin du rôle Inviteur d’invités (Guest Inviter) ou Administrateur d’utilisateurs (User Administrator) de Microsoft Entra, sans quoi Microsoft refuse les invitations, et la page qui suit la préparation le dit.`,
 			roles:
 				'Votre compte doit avoir le rôle Administrateur d’application cloud (Cloud Application Administrator) ou Administrateur d’application (Application Administrator) de Microsoft Entra. Il n’a besoin d’aucune licence Teams.',
 			onboardingTitle: `Ce que l’application d’onboarding ${APP_NAME} peut faire dans votre tenant`,
@@ -89,7 +90,9 @@ export const FRENCH: Catalogue = {
 					'Lire les applications de votre tenant, pour trouver celle de la passerelle.',
 				'Application.ReadWrite.All': `Ajouter l’application ${APP_NAME} à votre tenant, et en supprimer l’application d’onboarding.`,
 				'AppRoleAssignment.ReadWrite.All': `Attribuer des comptes à l’application ${APP_NAME}.`,
-				'DelegatedPermissionGrant.ReadWrite.All': `Accorder à l’application ${APP_NAME} ses permissions pour tous les comptes de votre tenant.`
+				'DelegatedPermissionGrant.ReadWrite.All': `Accorder à l’application ${APP_NAME} ses permissions pour tous les comptes de votre tenant.`,
+				'User.Invite.All':
+					'Inviter dans votre tenant les comptes invités des personnes de la liste d’autorisation, dans un tenant partenaire seulement.'
 			},
 			grantTitle: `Ce que la plateforme accorde à l’application ${APP_NAME}`,
 			grantIntro:
@@ -110,6 +113,7 @@ export const FRENCH: Catalogue = {
 			incomplete: {
 				application: `La plateforme n’a pas pu ajouter l’application ${APP_NAME} à votre tenant : Microsoft a refusé, ou n’a pas répondu. Consentez à l’application sur la page de Microsoft, comme le dit le guide, puis faites les étapes ci-dessous.`,
 				grant: `La plateforme a ajouté l’application ${APP_NAME} à votre tenant, mais n’a pas pu lui accorder ses permissions : Microsoft a refusé, ou n’a pas répondu. Consentez à l’application sur la page de Microsoft, comme le dit le guide, puis faites les étapes ci-dessous.`,
+				invitation: `La plateforme n’a pas invité un compte invité pour chaque personne concernée : Microsoft a refusé un appel ou n’a pas répondu, ou les personnes que cette page nomme ont une adresse e-mail dans l’un des domaines propres de votre tenant, ou que plusieurs comptes portent. Invitez vous-même les comptes invités concernés, comme le disent les étapes ci-dessous.`,
 				assignment: `La plateforme n’a pas attribué l’application à tous les comptes concernés : Microsoft a refusé un appel ou n’a pas répondu, ou les personnes que cette page nomme n’ont aucun compte à leur adresse, ou en ont plusieurs. Attribuez vous-même les comptes concernés, comme le disent les étapes ci-dessous.`,
 				requirement: `La plateforme n’a pas exigé l’attribution pour l’application : tous les comptes de votre tenant peuvent donc encore s’y connecter. Exigez-la vous-même, comme le disent les étapes ci-dessous, une fois les comptes concernés attribués.`,
 				cleanup: `La plateforme n’a pas pu supprimer son application d’onboarding de votre tenant. Supprimez vous-même l’application d’entreprise nommée ${APP_NAME} onboarding : dans le centre d’administration Microsoft Entra, sous Applications d’entreprise (Enterprise applications).`
@@ -121,6 +125,7 @@ export const FRENCH: Catalogue = {
 				steps: {
 					application: `Ajouter l’application ${APP_NAME} à votre tenant`,
 					grant: `Accorder à l’application ${APP_NAME} ses six permissions pour tous les comptes de votre tenant`,
+					invitation: `Inviter un compte invité pour chaque personne de la liste d’autorisation`,
 					assignment: `Attribuer l’application aux comptes des personnes de la liste d’autorisation`,
 					requirement: `Exiger l’attribution pour se connecter à l’application`,
 					cleanup: `Supprimer l’application d’onboarding de votre tenant`
@@ -131,15 +136,24 @@ export const FRENCH: Catalogue = {
 					done: `Fait`,
 					left: `À faire`
 				},
-				assigned: (count) => `Comptes attribués : ${count}.`,
+				invited: (count) => `Comptes invités par la plateforme : ${count}.`,
+				assigned: (count, named) => `Comptes attribués : ${count} sur ${named}.`,
 				peopleTitle: `Personnes que la plateforme n’a pas pu attribuer`,
 				peopleIntro: `La plateforme n’a trouvé aucun compte, ou plusieurs, à l’adresse e-mail de ces personnes de la liste d’autorisation, et n’en a attribué aucun. Corrigez l’adresse dans la liste d’autorisation ou le compte, puis attribuez vous-même le compte, comme le disent les étapes ci-dessous.`,
 				peopleReasons: {
 					'no account': `aucun compte à cette adresse`,
-					'several accounts': `plusieurs comptes à cette adresse`
+					'several accounts': `plusieurs comptes à cette adresse`,
+					'own domain': `aucun compte à cette adresse, qui est dans l’un des domaines propres de votre tenant : aucun compte invité n’est créé pour elle`,
+					'invalid address': `Microsoft n’accepte pas cette adresse pour un compte invité (un signe plus, par exemple) : aucun compte invité n’est créé pour elle`
 				},
-				nobody: `Aucune personne de la liste d’autorisation de l’organisation n’est encore rattachée à votre tenant : la plateforme n’a donc attribué personne, et l’application, qui exige désormais l’attribution, ne laisse entrer personne. Chaque personne ajoutée plus tard à la liste d’autorisation a besoin que son compte soit attribué à l’application : faites-le comme le disent les étapes ci-dessous.`,
+				nobody: `Aucune personne de la liste d’autorisation de l’organisation n’est encore rattachée à votre tenant : la plateforme n’a donc attribué personne, et l’application, qui exige désormais l’attribution, ne laisse entrer personne. Chaque personne ajoutée plus tard à la liste d’autorisation a besoin d’un compte attribué à l’application, qu’un tenant partenaire doit d’abord inviter comme invité : faites-le comme le disent les étapes ci-dessous.`,
+				refusals: {
+					'guest invite settings': `Microsoft a refusé d’inviter les comptes invités : les paramètres d’invitation d’invités (Guest invite settings) de votre tenant, ou les rôles du compte avec lequel vous êtes connecté, ne le permettent pas. Dans le centre d’administration Microsoft Entra, sous Entra ID, Identités externes (External Identities), Paramètres de collaboration externe (External collaboration settings), « Paramètres d’invitation d’invités » décide qui peut inviter des invités : il doit autoriser votre compte, ou votre compte doit avoir le rôle Inviteur d’invités (Guest Inviter) ou Administrateur d’utilisateurs (User Administrator). Un changement peut mettre de 15 à 60 minutes à s’appliquer. Invitez ensuite vous-même les comptes invités, comme le disent les étapes ci-dessous.`,
+					'cross-tenant access settings': `Microsoft a refusé d’inviter un compte invité à cause des paramètres d’accès inter-abonnés (Cross-tenant access settings) de votre tenant : ils doivent autoriser la collaboration B2B avec l’organisation de la personne invitée, et l’administrateur de cette organisation doit l’autoriser aussi. Dans le centre d’administration Microsoft Entra, sous Entra ID, Identités externes (External Identities), vérifiez les paramètres d’accès inter-abonnés. Invitez ensuite vous-même les comptes invités, comme le disent les étapes ci-dessous.`,
+					other: `Microsoft a refusé d’inviter un compte invité, sans dire pourquoi. Un paramètre de votre tenant en est d’ordinaire la cause. Dans le centre d’administration Microsoft Entra, sous Entra ID, Identités externes (External Identities), vérifiez les paramètres de collaboration externe (External collaboration settings : « Paramètres d’invitation d’invités » (Guest invite settings) décide qui peut inviter des invités, et « Restrictions de collaboration » (Collaboration restrictions) autorise ou refuse les invitations vers des domaines) et les paramètres d’accès inter-abonnés (Cross-tenant access settings). Votre compte peut aussi avoir besoin du rôle Inviteur d’invités (Guest Inviter) ou Administrateur d’utilisateurs (User Administrator). Invitez ensuite vous-même les comptes invités, comme le disent les étapes ci-dessous.`
+				},
 				interrupted: `La plateforme s’est arrêtée pendant la préparation de votre tenant. Les étapes ci-dessus montrent ce qu’elle a fait avant : faites les autres vous-même, comme le disent les étapes ci-dessous, et supprimez l’application d’onboarding si elle est encore dans votre tenant.`,
+				bridgeRemoved: `L’organisation a supprimé sa passerelle pendant que la plateforme préparait votre tenant : la plateforme s’est donc arrêtée. Les étapes ci-dessus montrent ce qu’elle a fait avant : cela reste dans votre tenant tant que vous ne le retirez pas, comme le dit le guide.`,
 				elsewhereTitle: `Page indisponible`,
 				elsewhereMessage: `Cette page est réservée au navigateur qui a lancé la préparation, et pour peu de temps. Ouvrez-la dans ce navigateur ; si ce temps est passé, demandez à la personne qui vous a envoyé l’URL de connexion.`
 			}

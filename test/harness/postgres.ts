@@ -414,6 +414,57 @@ export async function saveTenantSetup(
 	});
 }
 
+// What a tenant's setups kept of the account that each person of the allowlist has in the tenant.
+export interface TenantAccountRow {
+	readonly matrixUserId: string;
+	readonly address: string;
+	readonly accountId: string;
+	readonly createdBySetup: boolean;
+	readonly isAssigned: boolean;
+}
+
+export async function readTenantAccounts(
+	platformUrl: string,
+	bridgeId: string
+): Promise<Readonly<Record<string, readonly TenantAccountRow[]>>> {
+	return withConnection(platformUrl, async (sql) => {
+		const rows = await sql<
+			{
+				tenant_id: string;
+				matrix_user_id: string;
+				address: string;
+				account_id: string;
+				created_by_setup: boolean;
+				is_assigned: boolean;
+			}[]
+		>`select tenant_id, matrix_user_id, address, account_id, created_by_setup, assigned_at is not null as is_assigned from platform.tenant_accounts where bridge_id = ${bridgeId} order by matrix_user_id, address`;
+		const byTenant: Record<string, TenantAccountRow[]> = {};
+		for (const row of rows) {
+			(byTenant[row.tenant_id] ??= []).push({
+				matrixUserId: row.matrix_user_id,
+				address: row.address,
+				accountId: row.account_id,
+				createdBySetup: row.created_by_setup,
+				isAssigned: row.is_assigned
+			});
+		}
+		return byTenant;
+	});
+}
+
+// The people that the setups of a bridge's tenants left, by tenant, as their progress keeps them.
+export async function readSetupPeople(
+	platformUrl: string,
+	bridgeId: string
+): Promise<Readonly<Record<string, unknown>>> {
+	return withConnection(platformUrl, async (sql) => {
+		const rows = await sql<
+			{ tenant_id: string; people: unknown }[]
+		>`select tenant_id, progress -> 'people' as people from platform.tenant_setups where bridge_id = ${bridgeId} and progress is not null`;
+		return Object.fromEntries(rows.map(({ tenant_id: tenantId, people }) => [tenantId, people]));
+	});
+}
+
 // Gives a bridge an allowlist whose entries name a tenant that the bridge does not hold yet, as the
 // entries of a bridge that held it once do: the platform saves no such entry itself.
 export async function setBridgeAllowlist(

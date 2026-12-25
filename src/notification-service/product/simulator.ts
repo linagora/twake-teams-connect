@@ -302,7 +302,13 @@ export function makeTeamsAppSimulatorAdapter({
 // A fault as Graph's answer reads, which names no challenge, nor any wait but a 429's, or as no
 // answer at all.
 function makeFaultFailure(fault: ActivityNotificationFault): CallFailure {
-	const answer = { retryAfterMs: null, code: null, errorCodes: [], challenge: null };
+	const answer = {
+		retryAfterMs: null,
+		code: null,
+		errorCodes: [],
+		challenge: null,
+		blockedBy: null
+	};
 	switch (fault.kind) {
 		case 'forbidden':
 			return { kind: 'answered', status: 403, ...answer };

@@ -1,15 +1,19 @@
 import { allowlistSchema, findDeclaredTenant, type Tenant } from '../../config.js';
 import { hashToken, isSameSecret } from '../../infra/crypto.js';
 import { reportError, type LogIds } from '../../infra/errors.js';
+import type { InvitationSetting } from '../../product/graph/protocol.js';
 import { SIGN_IN_SCOPES, type AdapterFailure } from '../../product/port.js';
-import { findBridge, type BridgeRow } from '../bridges/store.js';
+import { findBridge, findBridgeState, isBridgeGoing, type BridgeRow } from '../bridges/store.js';
 import { normalizeTenants } from '../bridges/tenants.js';
-import type { SetupStep, TraceTarget } from '../schema.js';
+import { fetchEntryPeople } from '../console/allowlist-people.js';
+import type { LeftReason, SetupStep, TraceTarget } from '../schema.js';
 import { recordChange } from '../trace/recording.js';
 import { readAuthor } from '../trace/store.js';
+import { markTenantAccountAssigned, saveTenantAccount } from './accounts.js';
 import type { ConnectionDeps } from './flow.js';
+import { isInvitableAddress } from './guest-address.js';
 import { readCookie, SETUP_PAGE_LIFETIME_MS } from './legs.js';
-import type { EnterpriseApplication, TenantSetupSession } from './setup-microsoft.js';
+import type { Account, EnterpriseApplication, TenantSetupSession } from './setup-microsoft.js';
 import {
 	endTenantSetup,
 	findSetupByPage,
@@ -17,6 +21,7 @@ import {
 	interruptRunningSetups,
 	saveSetupProgress,
 	startTenantSetup,
+	type InvitationRefusal,
 	type LeftPerson,
 	type SetupProgress,
 	type SetupTarget
@@ -29,8 +34,8 @@ import type { BridgeProgress } from './tenants.js';
 // holds in memory alone and drops when they end, whatever ends them: nobody waits on a request for the
 // assignments of an allowlist, nor for Graph to see an app that was just made.
 
-// The steps of a session in each role, in the order it makes them. A partner tenant's list grows with
-// the guest accounts that its session invites.
+// The steps of a session in each role, in the order it makes them. A partner tenant's session invites a
+// guest account for each person before it assigns them, which gives Graph the time to see the accounts.
 const HOME_PLAN: readonly SetupStep[] = [
 	'application',
 	'grant',
@@ -38,7 +43,14 @@ const HOME_PLAN: readonly SetupStep[] = [
 	'requirement',
 	'cleanup'
 ];
-const PARTNER_PLAN: readonly SetupStep[] = ['application', 'grant', 'cleanup'];
+const PARTNER_PLAN: readonly SetupStep[] = [
+	'application',
+	'grant',
+	'invitation',
+	'assignment',
+	'requirement',
+	'cleanup'
+];
 
 // The English words that the trace gives for why a step of the setup stopped, as an application
 // shows them.
@@ -54,18 +66,32 @@ const ADAPTER_REASONS: Readonly<Record<AdapterFailure, string>> = {
 	QUOTA_REACHED: 'quota reached'
 };
 
-// What stops a step besides a refusal of Microsoft's: people of the allowlist with no account to
-// assign, an assignment not required while one is left, and the platform's own stop.
-type LeftWhy = AdapterFailure | 'people left' | 'assignment left' | 'platform stopped';
+// What stops a step besides a refusal of Microsoft's: the setting of the tenant that an invitation's
+// refusal points to, people of the allowlist with no account to assign, an assignment not required
+// while one is left, the platform's own stop, and the removal of the bridge.
+type LeftWhy =
+	| AdapterFailure
+	| InvitationSetting
+	| 'people left'
+	| 'assignment left'
+	| 'platform stopped'
+	| 'bridge removed';
 
+function isAdapterFailure(why: LeftWhy): why is AdapterFailure {
+	return Object.hasOwn(ADAPTER_REASONS, why);
+}
+
+// A setting is its own English words, as the others are.
 function describeWhy(why: LeftWhy): string {
-	return why === 'people left' || why === 'assignment left' || why === 'platform stopped'
-		? why
-		: ADAPTER_REASONS[why];
+	return isAdapterFailure(why) ? ADAPTER_REASONS[why] : why;
 }
 
 // The platform stops: no step starts after it, and the ones left are left.
 class SetupStopped extends Error {}
+
+// The organization removes its bridge while the setup runs: no call goes on after it, which would put
+// guest accounts into a tenant for a bridge that is gone, and the page says so.
+class BridgeRemoved extends Error {}
 
 // The sessions' turns that run, so that a stop of the platform can ask them to end.
 export class SetupRuns {
@@ -123,9 +149,12 @@ export async function startSetupRun(deps: ConnectionDeps, input: SetupRunInput):
 		left: [],
 		running: null,
 		named: 0,
+		invited: 0,
 		assigned: 0,
 		people: [],
-		interrupted: false
+		refusal: null,
+		interrupted: false,
+		removed: false
 	};
 	const target = { bridgeId: bridge.id, tenantId: tenant.id };
 	await startTenantSetup(deps.database, target, {
@@ -140,6 +169,14 @@ export async function startSetupRun(deps: ConnectionDeps, input: SetupRunInput):
 			reportError(deps.logger, error, input.ids, 'connection setup turn failed');
 		})
 	);
+}
+
+// What the session counts as it goes, which its page shows.
+interface Tally {
+	named: number;
+	invited: number;
+	assigned: number;
+	people: LeftPerson[];
 }
 
 // How a step ended: done, or left, and why.
@@ -190,12 +227,22 @@ class ProgressKeeper {
 		await saveSetupProgress(this.deps.database, this.target, this.#progress);
 	}
 
-	async keepAssignments(
-		named: number,
-		assigned: number,
-		people: readonly LeftPerson[]
-	): Promise<void> {
-		this.#progress = { ...this.#progress, named, assigned, people: [...people] };
+	// An invitation that Microsoft refused, which the page says why of: noted before the step ends, which
+	// saves it.
+	noteRefusal(refusal: InvitationRefusal): void {
+		this.#progress = { ...this.#progress, refusal };
+	}
+
+	// The organization removed the bridge: what the page says of the setup's end.
+	markRemoved(): void {
+		this.#progress = { ...this.#progress, removed: true };
+	}
+
+	// What the page counts: the people the tenant is named for, the guest accounts invited, the accounts
+	// assigned, and the people left.
+	async keepTally(tally: Tally): Promise<void> {
+		const { named, invited, assigned } = tally;
+		this.#progress = { ...this.#progress, named, invited, assigned, people: [...tally.people] };
 		await saveSetupProgress(this.deps.database, this.target, this.#progress);
 	}
 
@@ -224,13 +271,17 @@ async function runTurn(
 		try {
 			await makeSteps(deps, input, keeper);
 		} catch (error: unknown) {
-			// The step that the stop or the error broke is left, after those left before it, which stay
-			// the first: the one the trace tells.
+			// The step that the stop, the removal or the error broke is left, after those left before it,
+			// which stay the first: the one the trace tells.
 			isInterrupted = error instanceof SetupStopped;
-			if (!isInterrupted) reportError(deps.logger, error, input.ids, 'connection setup failed');
+			const isRemoved = error instanceof BridgeRemoved;
+			if (!isInterrupted && !isRemoved) {
+				reportError(deps.logger, error, input.ids, 'connection setup failed');
+			}
+			if (isRemoved) keeper.markRemoved();
 			await keeper.leave(
 				findStopStep(keeper.current),
-				isInterrupted ? 'platform stopped' : 'unknown'
+				isInterrupted ? 'platform stopped' : isRemoved ? 'bridge removed' : 'unknown'
 			);
 		}
 		await makeCleanup(deps, input, keeper);
@@ -242,6 +293,7 @@ async function runTurn(
 			{
 				...input.ids,
 				tenantId: input.tenant.id,
+				invited: keeper.current.invited,
 				assigned: keeper.current.assigned,
 				people: keeper.current.people.length,
 				...(first === undefined ? {} : { step: first.step })
@@ -256,8 +308,9 @@ async function runTurn(
 }
 
 // The steps that make the tenant ready for the bridge: the LINAGORA app's enterprise application, the
-// grant of its six permissions and, in the home tenant, the assignments of the people of the allowlist
-// and the requirement of one. The steps that depend on a step left are not made; the others are.
+// grant of its six permissions, in a partner tenant the invitation of a guest account for each person of
+// the allowlist whose entry names the tenant, the assignment of their accounts, and the requirement of
+// an assignment to sign in. The steps that depend on a step left are not made; the others are.
 async function makeSteps(
 	deps: ConnectionDeps,
 	input: SetupRunInput,
@@ -265,8 +318,13 @@ async function makeSteps(
 ): Promise<void> {
 	const { session, tenant } = input;
 	const appId = deps.config.microsoft.client.clientId;
-	const check = (): void => {
+	// Before each call that goes on: the platform has not stopped, and the bridge is not being deleted,
+	// which a turn that goes on inviting guest accounts would meet too late.
+	const check = async (): Promise<void> => {
 		if (deps.setupRuns.isStopping) throw new SetupStopped();
+		if (isBridgeGoing(await findBridgeState(deps.database, input.bridge.id))) {
+			throw new BridgeRemoved();
+		}
 	};
 	// How a step ended, from why it was left, if it was: a step left is logged by its ids.
 	const outcomeOf = (step: SetupStep, why: LeftWhy | null): StepOutcome => {
@@ -278,7 +336,7 @@ async function makeSteps(
 		return { isDone: false, reason: describeWhy(why) };
 	};
 
-	check();
+	await check();
 	await keeper.begin('application');
 	const found = await session.findApplication(appId);
 	let application: EnterpriseApplication | null = null;
@@ -296,31 +354,81 @@ async function makeSteps(
 	// Nothing else can be made without the app's enterprise application.
 	if (application === null) return;
 
-	check();
+	await check();
 	await keeper.begin('grant');
 	const granted = await session.grantToAllAccounts(application, SIGN_IN_SCOPES);
 	await keeper.finish('grant', outcomeOf('grant', granted.ok ? null : granted.failure));
 
-	if (input.connection.role !== 'home') return;
+	// The allowlist as it is now, which may have changed since the tenant connected, read once for the
+	// steps that follow: the invitations and the assignments are about the same people.
+	await check();
+	const people = await readPeople(deps, input);
+	const tally: Tally = { named: people.length, invited: 0, assigned: 0, people: [] };
+	await keeper.keepTally(tally);
+	let accounts: readonly Resolved[] = [];
+	// Whether the accounts of every person were looked for: where they were not, a person whose account
+	// exists, and who has a link, would be locked out of an app that requires assignment.
+	let wereAllLookedUp = true;
 
-	check();
+	if (input.connection.role === 'partner') {
+		await check();
+		await keeper.begin('invitation');
+		const invitation = await inviteGuests(deps, input, people, tally, keeper, check);
+		accounts = invitation.resolved;
+		wereAllLookedUp = invitation.stoppedBy !== 'lookup';
+		if (invitation.refusal !== null) keeper.noteRefusal(invitation.refusal);
+		await keeper.finish(
+			'invitation',
+			outcomeOf(
+				'invitation',
+				invitation.failure === null
+					? tally.people.length > 0
+						? 'people left'
+						: null
+					: (invitation.setting ?? invitation.failure)
+			)
+		);
+	}
+
+	await check();
 	await keeper.begin('assignment');
-	const assignment = await assignAccounts(deps, input, session, application, keeper, check);
+	let assignmentFailure: AdapterFailure | null = null;
+	if (input.connection.role === 'home') {
+		// A home tenant's people have their accounts already, which their addresses lead to.
+		const resolution = await findHomeAccounts(deps, input, people, tally, keeper, check);
+		accounts = resolution.resolved;
+		assignmentFailure = resolution.failure;
+	}
+	if (assignmentFailure === null) {
+		assignmentFailure = await assignAccounts(
+			deps,
+			input,
+			application,
+			accounts,
+			tally,
+			keeper,
+			check
+		);
+	}
 	await keeper.finish(
 		'assignment',
 		outcomeOf(
 			'assignment',
-			assignment.failure ?? (assignment.people.length > 0 ? 'people left' : null)
+			assignmentFailure ??
+				(input.connection.role === 'home' && tally.people.length > 0 ? 'people left' : null)
 		)
 	);
 
-	check();
+	await check();
 	await keeper.begin('requirement');
 	let requirementWhy: LeftWhy | null = null;
 	if (application.assignmentRequired) {
 		// The tenant admin made it, or an earlier session did.
-	} else if (assignment.failure !== null) {
-		// An account that failed to be assigned would be locked out of an app that requires assignment.
+	} else if (assignmentFailure !== null || !wereAllLookedUp) {
+		// An account that failed to be assigned, or that was never looked for, would be locked out of an
+		// app that requires assignment. An invitation that Microsoft refused is another case: every
+		// lookup was made, so that nobody whose account exists is left out, and nobody who has none has
+		// a link.
 		requirementWhy = 'assignment left';
 	} else {
 		const required = await session.requireAssignment(application);
@@ -329,77 +437,275 @@ async function makeSteps(
 	await keeper.finish('requirement', outcomeOf('requirement', requirementWhy));
 }
 
-interface AssignmentOutcome {
-	// Why a call of Microsoft's stopped the step, where one did.
-	readonly failure: AdapterFailure | null;
-	readonly people: readonly LeftPerson[];
+// A person of the allowlist whose entry names the tenant, by their Matrix account and the address that
+// their account carries in it.
+interface Person {
+	readonly matrixUserId: string;
+	readonly email: string;
 }
 
-// The people whose allowlist entry names the tenant, by their Matrix account and the address that
-// their account carries in it.
-function listPeopleOf(
-	bridge: BridgeRow,
-	tenant: Tenant
-): { matrixUserId: string; email: string }[] {
+// A person and the account of the tenant that they are to use, which the session found or made.
+interface Resolved {
+	readonly person: Person;
+	readonly account: Account;
+}
+
+// The people whose allowlist entry names the tenant, in the bridge's allowlist as it is now.
+async function readPeople(deps: ConnectionDeps, input: SetupRunInput): Promise<Person[]> {
+	const bridge = (await findBridge(deps.database, input.bridge.id)) ?? input.bridge;
 	const tenants = normalizeTenants(bridge.tenants);
 	return allowlistSchema
 		.parse(bridge.allowlist)
 		.filter((entry) =>
 			entry.tenants.some(
-				(name) => findDeclaredTenant(tenants, name)?.id.toLowerCase() === tenant.id.toLowerCase()
+				(name) =>
+					findDeclaredTenant(tenants, name)?.id.toLowerCase() === input.tenant.id.toLowerCase()
 			)
 		)
 		.map(({ matrixUserId, email }) => ({ matrixUserId, email }));
 }
 
-// Assigns the account of each person of the allowlist whose entry names the tenant, found by the
-// entry's address, and only the one still to assign: it reads what the app is assigned to first. A
-// person whose address no account, or several, carry is left, and named. A refusal of Microsoft's stops
-// the step, since the next call would meet it too. No address goes to a log.
+function targetOf(input: SetupRunInput): SetupTarget {
+	return { bridgeId: input.bridge.id, tenantId: input.tenant.id };
+}
+
+// Whether the address is of one of the tenant's own domains, which the tenant's members have: a guest
+// account is not made for it. Domains compare in lowercase.
+function isOwnDomain(tenant: Tenant, address: string): boolean {
+	const domain = address.slice(address.lastIndexOf('@') + 1).toLowerCase();
+	return tenant.emailDomains.some((own) => own.toLowerCase() === domain);
+}
+
+// What the tenant holds for a person's address: the account that carries it, which is used as it is, none,
+// or several, which the session does not choose between.
+type Lookup =
+	| { readonly kind: 'failed'; readonly failure: AdapterFailure }
+	| { readonly kind: 'left'; readonly reason: LeftReason }
+	| { readonly kind: 'found'; readonly account: Account }
+	| { readonly kind: 'absent' };
+
+async function lookUp(session: TenantSetupSession, person: Person): Promise<Lookup> {
+	const found = await session.findAccounts(person.email);
+	if (!found.ok) return { kind: 'failed', failure: found.failure };
+	const [account, ...others] = found.value;
+	if (account === undefined) return { kind: 'absent' };
+	return others.length > 0
+		? { kind: 'left', reason: 'several accounts' }
+		: { kind: 'found', account };
+}
+
+// Saves the counts once a loop ended, however it ended, so that a stop between two saves leaves none
+// out. A write that fails here is reported, and does not hide what ended the loop.
+async function keepTallyAnyway(
+	deps: ConnectionDeps,
+	input: SetupRunInput,
+	keeper: ProgressKeeper,
+	tally: Tally
+): Promise<void> {
+	try {
+		await keeper.keepTally(tally);
+	} catch (error: unknown) {
+		reportError(deps.logger, error, input.ids, 'connection setup counts not saved');
+	}
+}
+
+// Records the account that a person uses, as the session found it or made it.
+async function recordAccount(
+	deps: ConnectionDeps,
+	input: SetupRunInput,
+	person: Person,
+	account: Account,
+	isCreated: boolean
+): Promise<void> {
+	await saveTenantAccount(deps.database, targetOf(input), {
+		accountId: account.id,
+		matrixUserId: person.matrixUserId,
+		address: person.email,
+		isCreated
+	});
+}
+
+interface Resolution {
+	// Why a call of Microsoft's stopped the step, where one did.
+	readonly failure: AdapterFailure | null;
+	readonly resolved: readonly Resolved[];
+}
+
+// Finds the account that each person of a home tenant has, by the address of their entry. A person whose
+// address no account, or several, carry is left, and named. No address goes to a log.
+async function findHomeAccounts(
+	deps: ConnectionDeps,
+	input: SetupRunInput,
+	people: readonly Person[],
+	tally: Tally,
+	keeper: ProgressKeeper,
+	check: () => Promise<void>
+): Promise<Resolution> {
+	const resolved: Resolved[] = [];
+	try {
+		for (const person of people) {
+			await check();
+			const lookup = await lookUp(input.session, person);
+			if (lookup.kind === 'failed') return { failure: lookup.failure, resolved };
+			if (lookup.kind === 'found') {
+				await recordAccount(deps, input, person, lookup.account, false);
+				resolved.push({ person, account: lookup.account });
+			} else {
+				const reason = lookup.kind === 'left' ? lookup.reason : 'no account';
+				tally.people.push({ matrixUserId: person.matrixUserId, reason });
+			}
+		}
+		return { failure: null, resolved };
+	} finally {
+		await keepTallyAnyway(deps, input, keeper, tally);
+	}
+}
+
+interface Invitations extends Resolution {
+	// What stopped the step: a lookup, so that not every person was looked up, or an invitation, after
+	// every lookup.
+	readonly stoppedBy: 'lookup' | 'invitation' | null;
+	// The setting of the tenant that Microsoft's refusal of an invitation points to, where it can be told.
+	readonly setting: InvitationSetting | null;
+	// Why an invitation was refused, where one was: the page says it of an invitation and of no lookup.
+	readonly refusal: InvitationRefusal | null;
+}
+
+// Finds or invites the guest account of each person of a partner tenant. An account of the tenant that
+// carries the address is used as it is, and recorded as not made by the session. An address of the
+// tenant's own domains is left, since its person is a member, whose account the tenant admin gives, and
+// so is one that Microsoft does not accept for a guest account. Any other address is invited, under the
+// person's name in the directory where it has one, without Microsoft's invitation message. A refusal of
+// Microsoft's stops the step, since the next invitation would meet it too. An invitation that does not
+// answer with a guest account that it made is not recorded as made by the session. No address and no
+// name goes to a log.
+async function inviteGuests(
+	deps: ConnectionDeps,
+	input: SetupRunInput,
+	people: readonly Person[],
+	tally: Tally,
+	keeper: ProgressKeeper,
+	check: () => Promise<void>
+): Promise<Invitations> {
+	const resolved: Resolved[] = [];
+	const toInvite: Person[] = [];
+	try {
+		for (const person of people) {
+			await check();
+			const lookup = await lookUp(input.session, person);
+			if (lookup.kind === 'failed') {
+				return {
+					failure: lookup.failure,
+					stoppedBy: 'lookup',
+					setting: null,
+					refusal: null,
+					resolved
+				};
+			}
+			if (lookup.kind === 'found') {
+				await recordAccount(deps, input, person, lookup.account, false);
+				resolved.push({ person, account: lookup.account });
+			} else if (lookup.kind === 'left') {
+				tally.people.push({ matrixUserId: person.matrixUserId, reason: lookup.reason });
+			} else if (isOwnDomain(input.tenant, person.email)) {
+				tally.people.push({ matrixUserId: person.matrixUserId, reason: 'own domain' });
+			} else if (!isInvitableAddress(person.email)) {
+				tally.people.push({ matrixUserId: person.matrixUserId, reason: 'invalid address' });
+			} else {
+				toInvite.push(person);
+			}
+		}
+		await keeper.keepTally(tally);
+		await check();
+		const names = await readNames(deps, input, toInvite);
+		for (const person of toInvite) {
+			await check();
+			const made = await input.session.inviteGuest({
+				address: person.email,
+				displayName: names.get(person.matrixUserId) ?? null,
+				tenantId: input.tenant.id
+			});
+			if (!made.ok) {
+				return {
+					failure: made.failure,
+					stoppedBy: 'invitation',
+					setting: made.setting,
+					refusal: made.setting ?? (made.failure === 'REFUSED' ? 'other' : null),
+					resolved
+				};
+			}
+			const { account, isNew } = made.value;
+			await recordAccount(deps, input, person, account, isNew);
+			resolved.push({ person, account });
+			if (isNew) tally.invited += 1;
+			if (isNew && tally.invited % PROGRESS_EVERY === 0) await keeper.keepTally(tally);
+		}
+		return { failure: null, stoppedBy: null, setting: null, refusal: null, resolved };
+	} finally {
+		await keepTallyAnyway(deps, input, keeper, tally);
+	}
+}
+
+// The names that the directory gives the people to invite, by their Matrix account: a person it does not
+// list, or a directory that does not answer, leaves the guest account without a name, which Microsoft then
+// fills with the address.
+async function readNames(
+	deps: ConnectionDeps,
+	input: SetupRunInput,
+	people: readonly Person[]
+): Promise<ReadonlyMap<string, string>> {
+	const names = new Map<string, string>();
+	if (people.length === 0) return names;
+	const read = await fetchEntryPeople(
+		deps.directory,
+		input.bridge.organizationId,
+		people.map(({ matrixUserId }) => matrixUserId),
+		(error) => {
+			reportError(deps.logger, error, input.ids, 'connection setup directory failed');
+		}
+	);
+	for (const { matrixUserId } of people) {
+		const person = read.findPerson(matrixUserId);
+		const name = person.state === 'listed' ? person.displayName.trim() : '';
+		if (name !== '') names.set(matrixUserId, name);
+	}
+	return names;
+}
+
+// Assigns each person's account to the app, and only the ones still to assign: it reads what the app is
+// assigned to first. A refusal of Microsoft's stops the step, since the next call would meet it too.
 async function assignAccounts(
 	deps: ConnectionDeps,
 	input: SetupRunInput,
-	session: TenantSetupSession,
 	application: EnterpriseApplication,
+	accounts: readonly Resolved[],
+	tally: Tally,
 	keeper: ProgressKeeper,
-	check: () => void
-): Promise<AssignmentOutcome> {
-	// The allowlist as it is now, which may have changed since the tenant connected.
-	const bridge = (await findBridge(deps.database, input.bridge.id)) ?? input.bridge;
-	const people = listPeopleOf(bridge, input.tenant);
-	if (people.length === 0) return { failure: null, people: [] };
-	await keeper.keepAssignments(people.length, 0, []);
-	const held = await session.listAssignedPrincipals(application);
-	if (!held.ok) return { failure: held.failure, people: [] };
-	const left: LeftPerson[] = [];
-	let assigned = 0;
-	for (const person of people) {
-		check();
-		const found = await session.findAccounts(person.email);
-		if (!found.ok) return { failure: found.failure, people: left };
-		const [account, ...others] = found.value;
-		if (account === undefined) {
-			left.push({ matrixUserId: person.matrixUserId, reason: 'no account' });
-			continue;
+	check: () => Promise<void>
+): Promise<AdapterFailure | null> {
+	if (accounts.length === 0) return null;
+	const read = await input.session.listAssignedPrincipals(application);
+	if (!read.ok) return read.failure;
+	const held = new Set(read.value);
+	try {
+		for (const { account } of accounts) {
+			await check();
+			if (!held.has(account.id)) {
+				const made = await input.session.assignAccount(application, account);
+				if (!made.ok) return made.failure;
+				held.add(account.id);
+			}
+			await markTenantAccountAssigned(deps.database, targetOf(input), account.id);
+			tally.assigned += 1;
+			if (tally.assigned % PROGRESS_EVERY === 0) await keeper.keepTally(tally);
 		}
-		if (others.length > 0) {
-			left.push({ matrixUserId: person.matrixUserId, reason: 'several accounts' });
-			continue;
-		}
-		if (!held.value.has(account.id)) {
-			const made = await session.assignAccount(application, account);
-			if (!made.ok) return { failure: made.failure, people: left };
-		}
-		assigned += 1;
-		if (assigned % PROGRESS_EVERY === 0) {
-			await keeper.keepAssignments(people.length, assigned, left);
-		}
+		return null;
+	} finally {
+		await keepTallyAnyway(deps, input, keeper, tally);
 	}
-	await keeper.keepAssignments(people.length, assigned, left);
-	return { failure: null, people: left };
 }
 
-// How many assignments pass between two saves of the page's count.
+// How many invitations, or assignments, pass between two saves of the page's counts.
 const PROGRESS_EVERY = 25;
 
 // Deletes the onboarding app's enterprise application from the tenant, which the token survives:
@@ -485,12 +791,19 @@ export interface SetupPageView {
 	readonly state: 'running' | 'interrupted' | 'ended';
 	readonly plan: readonly SetupStep[];
 	readonly done: readonly SetupStep[];
-	readonly left: readonly SetupStep[];
+	// The steps left, with why, in the English words of the trace.
+	readonly left: readonly { readonly step: SetupStep; readonly reason: string }[];
 	readonly running: SetupStep | null;
 	// The first step left, which the page's closing words name.
 	readonly failedStep: SetupStep | null;
-	// How many people of the allowlist name the tenant, and how many of their accounts are assigned.
+	// Why the invitations stopped, where Microsoft refused an invitation, and no other.
+	readonly refusal: InvitationRefusal | null;
+	// Whether the organization removed its bridge before the setup ended.
+	readonly isBridgeRemoved: boolean;
+	// How many people of the allowlist name the tenant, how many guest accounts the session invited,
+	// and how many of the accounts are assigned.
 	readonly named: number;
+	readonly invited: number;
 	readonly assigned: number;
 	// The people left, by the address that their allowlist entry gives: a person no longer on the
 	// allowlist is not left.
@@ -527,10 +840,13 @@ export async function readSetupPage(
 			state: row.endedAt === null ? 'running' : progress.interrupted ? 'interrupted' : 'ended',
 			plan: progress.plan,
 			done: progress.done,
-			left: progress.left.map(({ step }) => step),
+			left: progress.left,
 			running: progress.running,
 			failedStep: row.failedStep,
+			refusal: progress.refusal,
+			isBridgeRemoved: progress.removed,
 			named: progress.named,
+			invited: progress.invited,
 			assigned: progress.assigned,
 			people: progress.people.flatMap(({ matrixUserId, reason }) => {
 				const entry = entries.find((candidate) => candidate.matrixUserId === matrixUserId);

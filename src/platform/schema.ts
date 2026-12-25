@@ -302,12 +302,14 @@ export const connectionAttempts = platform.table('connection_attempts', {
 });
 
 // The steps of a tenant setup that a session makes in the tenant, in the order it makes them: the
-// LINAGORA app's enterprise application, the grant of its permissions, the assignment of the
-// accounts of the people whose allowlist entry names the tenant, the requirement of an assignment to
-// sign in to the app, and the deletion of the onboarding app's own.
+// LINAGORA app's enterprise application, the grant of its permissions, in a partner tenant the
+// invitation of a guest account for each person whose allowlist entry names the tenant, the assignment
+// of their accounts, the requirement of an assignment to sign in to the app, and the deletion of the
+// onboarding app's own.
 export const SETUP_STEPS = [
 	'application',
 	'grant',
+	'invitation',
 	'assignment',
 	'requirement',
 	'cleanup'
@@ -315,8 +317,14 @@ export const SETUP_STEPS = [
 export type SetupStep = (typeof SETUP_STEPS)[number];
 
 // Why the session left a person of the allowlist without an account assigned: the address matches
-// no account of the tenant, or several.
-export const LEFT_REASONS = ['no account', 'several accounts'] as const;
+// no account of the tenant, or several, or, in a partner tenant, it is one of the tenant's own domains,
+// which no guest account is made for, or it is one that Microsoft does not accept for a guest account.
+export const LEFT_REASONS = [
+	'no account',
+	'several accounts',
+	'own domain',
+	'invalid address'
+] as const;
 export type LeftReason = (typeof LEFT_REASONS)[number];
 
 // How the platform's session left a tenant it connected: `incomplete` from the tenant's connection
@@ -357,6 +365,38 @@ export const tenantSetups = platform.table(
 	(table) => [
 		primaryKey({ columns: [table.bridgeId, table.tenantId] }),
 		uniqueIndex('tenant_setups_page_hash').on(table.pageHash)
+	]
+);
+
+// An account that a tenant holds for a person of the allowlist, which a setup found or made: a partner
+// tenant's guest account, or the account that already carried the person's address. It is kept by the
+// account, not by the person, so that a person whose address changed in the allowlist keeps the account
+// that an earlier address led to, which stays in the tenant, assigned and maybe made by the setup, for
+// the changes and the departures that a later session sees. The person and the address that the account
+// was found for, or made for, are columns: what the allowlist asks for, less what is recorded as done,
+// is read from them. Whether the setup made the account is kept, so that only an account that it made is
+// ever offered for deletion, and when the setup last saw it assigned to the LINAGORA app. The rows go
+// with the bridge's data.
+export const tenantAccounts = platform.table(
+	'tenant_accounts',
+	{
+		bridgeId: text('bridge_id')
+			.notNull()
+			.references(() => bridges.id),
+		tenantId: uuid('tenant_id').notNull(),
+		// The account's object id in the tenant.
+		accountId: text('account_id').notNull(),
+		matrixUserId: text('matrix_user_id').notNull(),
+		// The address that the account was found for or made for, in lowercase.
+		address: text('address').notNull(),
+		createdBySetup: boolean('created_by_setup').notNull(),
+		// Null until a setup assigned the account or found it assigned.
+		assignedAt: timestamp('assigned_at', { withTimezone: true }),
+		updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
+	},
+	(table) => [
+		primaryKey({ columns: [table.bridgeId, table.tenantId, table.accountId] }),
+		index('tenant_accounts_person').on(table.bridgeId, table.tenantId, table.matrixUserId)
 	]
 );
 

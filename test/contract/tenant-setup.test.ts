@@ -6,6 +6,7 @@ import { loadConfidentialClient } from '../../src/config.js';
 import { BRIDGE_SERVICE_NAME, makeLogger } from '../../src/infra/logger.js';
 import {
 	GRANT_SCOPE,
+	INVITE_SCOPE,
 	makeTenantSetupMicrosoft,
 	SESSION_SCOPES
 } from '../../src/platform/connections/setup-microsoft.js';
@@ -92,6 +93,9 @@ async function makeSimulatedContext(): Promise<TenantSetupContext> {
 		},
 		listApplications: () => microsoft.control.listApplications(tenant.id),
 		scriptFault: (call, status) => microsoft.control.scriptSetupFault(call, status),
+		listInvitations: () => microsoft.control.listInvitations(tenant.id),
+		blockInvitations: (blockedBy) => microsoft.control.blockInvitations(tenant.id, blockedBy),
+		setGuestVisibleAfter: (milliseconds) => microsoft.control.setGuestVisibleAfter(milliseconds),
 		consentIndividually: (appId, count) =>
 			microsoft.control.consentIndividually(tenant.id, appId, count),
 		close: () => microsoft.close()
@@ -106,13 +110,21 @@ describe("the simulator's refusal of a call that the token's permissions do not 
 		try {
 			const verifier = randomUUID();
 			const url = new URL(
-				context.setup.makeSignInUrl({ state: 'narrow', codeChallenge: makeCodeChallenge(verifier) })
+				context.setup.makeSignInUrl({
+					state: 'narrow',
+					codeChallenge: makeCodeChallenge(verifier),
+					role: 'home'
+				})
 			);
 			url.searchParams.set('scope', 'User.Read');
 			const answer = await context.signIn(url.toString(), 'admin', 'accept');
 			const code = answer.kind === 'redirect' ? answer.url.searchParams.get('code') : null;
 			if (code === null) throw new Error('The sign-in gave no code');
-			const opened = await context.setup.openSession({ code, codeVerifier: verifier });
+			const opened = await context.setup.openSession({
+				code,
+				codeVerifier: verifier,
+				role: 'home'
+			});
 			if (!opened.ok) throw new Error('The code did not redeem');
 
 			const organization = await opened.value.readOrganization();
@@ -140,6 +152,8 @@ describe('the permissions the tenant setup asks for', () => {
 		const names = [...declared.matchAll(/'([A-Za-z.]+)'/g)].map((match) => match[1] ?? '');
 
 		expect(names).toHaveLength(8);
-		for (const asked of [...SESSION_SCOPES, GRANT_SCOPE]) expect(names).toContain(asked);
+		for (const asked of [...SESSION_SCOPES, GRANT_SCOPE, INVITE_SCOPE]) {
+			expect(names).toContain(asked);
+		}
 	});
 });
