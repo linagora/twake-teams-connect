@@ -818,6 +818,32 @@ export async function isInboxPassRunning(url: string): Promise<boolean> {
 	});
 }
 
+// The advisory lock under which the chat request worker, the member change worker and the room
+// review worker take their passes, copied from src/modules/chat-request/worker.ts as the inbox's is.
+// A test that holds the reviews back checks that one still waits once the message it tests came,
+// which fails once this key drifts from the workers'.
+const CHAT_REQUEST_LOCK = 'twake-teams-connect:chat-request-worker';
+
+// Runs the work while the room review worker takes no pass, as a bridge whose worker is busy: the
+// test holds the lock, which the chat request and member change workers share, after the pass that
+// runs now, and its connection, which holds the lock, ends with the work, whatever its outcome.
+export async function withRoomReviewsHeld<T>(url: string, work: () => Promise<T>): Promise<T> {
+	return withConnection(url, async (sql) => {
+		await sql`select pg_advisory_lock(hashtextextended(${CHAT_REQUEST_LOCK}, 0))`;
+		return work();
+	});
+}
+
+// How many reviews of the chat's portal room wait to be made.
+export async function fetchRoomReviewCount(url: string, chatId: string): Promise<number> {
+	return withConnection(url, async (sql) => {
+		const [row] = await sql<{ count: number }[]>`
+			select count(*)::int as count from room_reviews where teams_chat_id = ${chatId}
+		`;
+		return row?.count ?? 0;
+	});
+}
+
 // Moves the last renewal of the Teams account's subscription back by the hours, as a bridge stopped
 // that long would have left it.
 export async function ageSubscriptionRenewal(

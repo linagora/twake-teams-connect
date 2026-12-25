@@ -442,7 +442,66 @@ export async function ensureGroupPortalRoom(
 	return { ok: true, ghost, roomId };
 }
 
-// The bridge bot created the group's room, so it is in it, and reads its state as its creator.
+// A chat whose members all have a link, which its portal room, open, still bridges (#17): the
+// Matrix accounts of its linked internal users, and no Teams user without a link to hold a ghost.
+export interface AllLinkedChat {
+	readonly chatId: string;
+	readonly chatType: ChatType;
+	readonly linkedUserIds: readonly string[];
+}
+
+// A portal room that closed since the message was read, which leaves its chat bridged no more.
+export interface ClosedPortalRoom {
+	readonly ok: false;
+	readonly step: 'closed';
+}
+
+// The open portal room of a chat whose members all have a link, under the chat's lock, which the
+// caller holds, ready for a linked internal user to post in under their own Matrix account (#17): no
+// Teams user without a link writes there or holds a ghost, so that none is made or brought in. The
+// room follows the chat's members when the message brings someone this process did not make the room
+// hold, a 1:1's as a group's (#16): an internal user who linked since may write before the room
+// review that their link queued has run, when they are not in the room yet and the ghost of their
+// Teams account holds it still, which gives the bridge bot the room's power as it leaves. Each
+// linked internal user then joins it in their name (#7), before anything is posted there; its name
+// stays. A room the bridge found encrypted stops there (#12), and one that closed since is none.
+export async function ensureOpenPortalRoom(
+	deps: PortalRoomDeps,
+	chat: AllLinkedChat,
+	opening: PortalRoomOpening,
+	ids: LogIds
+): Promise<
+	| { readonly ok: true; readonly roomId: string }
+	| FailedStep
+	| EncryptedPortalRoom
+	| ClosedPortalRoom
+> {
+	const existing = await fetchPortalRoom(deps.database, chat.chatId);
+	if (existing === null) return { ok: false, step: 'closed' };
+	if (existing.isEncrypted) return { ok: false, step: 'encrypted', roomId: existing.roomId };
+	const { roomId } = existing;
+	const isGroup = chat.chatType === 'group';
+	const group = { unlinked: [], linkedUserIds: chat.linkedUserIds };
+	const roomIds = { ...ids, roomId };
+	if (!deps.botRooms.hasMembers(roomId, computeGroupMemberIds(deps, group))) {
+		const followed = await followGroupMembers(deps, roomId, group, ids, isGroup ? null : existing);
+		if (!followed.ok) return { ok: false, step: 'room', failure: followed.failure };
+	}
+	const usersJoined = await ensureUsersJoined(
+		deps,
+		group.linkedUserIds,
+		null,
+		roomIds,
+		isGroup ? undefined : (userId) => group.linkedUserIds.find((id) => id !== userId) ?? null
+	);
+	if (!usersJoined.ok) return usersJoined;
+	const noticed = await ensureOpeningNotice(deps, chat.chatId, roomIds, opening, BOT_CREATOR);
+	if (!noticed.ok) return noticed;
+	return { ok: true, roomId };
+}
+
+// The bridge bot created a group's room, so it is in it, and joined a 1:1's to take its power when the
+// ghost handed the room over (`handOverPower`): it reads their state as their creator would.
 const BOT_CREATOR: OpeningCreator = { creatorUserId: null, botJoined: { ok: true } };
 
 // The room is recorded as soon as the homeserver created it, as a 1:1's is. Each ghost joins and
@@ -628,7 +687,7 @@ export async function followGroupMembers(
 			: (userId) => [...ghostIds, ...linkedUserIds].find((id) => id !== userId) ?? null
 	);
 	if (!usersJoined.ok) return usersJoined;
-	if (oneOnOne === null) deps.botRooms.rememberMembers(roomId, [...ghostIds, ...linkedUserIds]);
+	deps.botRooms.rememberMembers(roomId, [...ghostIds, ...linkedUserIds]);
 	return { ok: true, value: { ghostsJoined, ghostsLeft, usersInvited, usersRemoved } };
 }
 
