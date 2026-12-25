@@ -90,20 +90,25 @@ export const relayedImages = pgTable(
 // Each reaction an internal user set in a portal room that the bridge set in Teams, by its event:
 // the event it annotates, the Teams message and the reaction's type, which taking the reaction back
 // names again, since a redacted event keeps no key.
-export const sentReactions = pgTable('sent_reactions', {
-	eventId: text('event_id').primaryKey(),
-	relatesTo: text('relates_to').notNull(),
-	teamsChatId: text('teams_chat_id')
-		.notNull()
-		.references(() => portalRooms.teamsChatId, { onDelete: 'cascade' }),
-	teamsMessageId: text('teams_message_id').notNull(),
-	// The link whose account set it, which alone may take it back.
-	linkId: uuid('link_id')
-		.notNull()
-		.references(() => links.id, { onDelete: 'cascade' }),
-	reactionType: text('reaction_type').notNull(),
-	sentAt: timestamp('sent_at', { withTimezone: true }).notNull().defaultNow()
-});
+export const sentReactions = pgTable(
+	'sent_reactions',
+	{
+		eventId: text('event_id').primaryKey(),
+		relatesTo: text('relates_to').notNull(),
+		teamsChatId: text('teams_chat_id')
+			.notNull()
+			.references(() => portalRooms.teamsChatId, { onDelete: 'cascade' }),
+		teamsMessageId: text('teams_message_id').notNull(),
+		// The link whose account set it, which alone may take it back.
+		linkId: uuid('link_id')
+			.notNull()
+			.references(() => links.id, { onDelete: 'cascade' }),
+		reactionType: text('reaction_type').notNull(),
+		sentAt: timestamp('sent_at', { withTimezone: true }).notNull().defaultNow()
+	},
+	// Every notified message looks up the reactions the bridge set to it.
+	(table) => [index('sent_reactions_messages').on(table.teamsChatId, table.teamsMessageId)]
+);
 
 // Each reaction of a Teams user the portal room shows, as that user's ghost's m.reaction: who set
 // it, a digest of its key, and the event it became. A reaction Teams no longer lists is redacted,

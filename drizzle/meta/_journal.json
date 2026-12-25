@@ -246,6 +246,13 @@
       "when": 1798138483631,
       "tag": "0034_room_reviews",
       "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "7",
+      "when": 1798163274438,
+      "tag": "0035_sent_reactions_index",
+      "breakpoints": true
     }
   ]
 }
