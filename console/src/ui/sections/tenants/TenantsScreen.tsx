@@ -9,7 +9,7 @@ import {
 	canChangeTenants,
 	computeBridgeStatus,
 	type ConnectionRole,
-	type TenantChangeProgress
+	type DisconnectedTenant
 } from '@/domain/tenants';
 import { useAnalytics } from '@/ui/analytics-context';
 import { readInputKind } from '@/ui/hooks/input-kind';
@@ -83,16 +83,20 @@ export function TenantsScreen(): ReactElement {
 		}
 		setCorrecting(null);
 	};
-	const handleDisconnectionClosed = (progress: TenantChangeProgress | null): void => {
-		if (disconnecting !== null && progress !== null) {
+	const handleDisconnectionClosed = (disconnected: DisconnectedTenant | null): void => {
+		if (disconnecting !== null && disconnected !== null) {
 			focusFeedback.current = true;
 			setFeedback(
 				t(
 					disconnecting.role === 'home'
 						? 'tenants.disconnect.doneHome'
 						: 'tenants.disconnect.donePartner',
-					{ name: disconnecting.tenant.name, progress: labels.progress(progress) }
-				)
+					{
+						name: disconnecting.tenant.name,
+						progress: labels.progress(disconnected.progress),
+						stays: labels.staying(disconnected.staysInTenant)
+					}
+				).trim()
 			);
 		}
 		setDisconnecting(null);

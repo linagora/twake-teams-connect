@@ -13,6 +13,7 @@ import { startFakeMicrosoft, type FakeMicrosoft } from './harness/fake-microsoft
 import { startFakeSso, type FakePerson, type FakeSso } from './harness/fake-sso.js';
 import { startFakeWorkplace, type FakeWorkplace } from './harness/fake-workplace.js';
 import { startPlatform, type RunningPlatform } from './harness/platform.js';
+import { saveAssignedAccount } from './harness/postgres.js';
 import { waitForValue } from './harness/wait.js';
 
 const WAITING = 'waiting for its home tenant';
@@ -630,6 +631,8 @@ describe("the console's tenants of an organization", () => {
 					tenants: { home: null, partners: [corrected, NORTHWIND_TRADERS] }
 				}
 			});
+			// A correction leaves nothing in the tenant: it tells nothing of what stays.
+			expect(answer.body).not.toHaveProperty('staysInTenant');
 			expect(await readPartners()).toEqual(
 				[corrected, NORTHWIND_TRADERS].map((tenant) => ({ ...tenant, setup: 'byHand' }))
 			);
@@ -740,16 +743,29 @@ describe("the console's tenants of an organization", () => {
 		const disconnect = (session: ConsoleSession, organizationId: string, tenantId: string) =>
 			session.call('DELETE', `/organizations/${organizationId}/tenants/${tenantId}`);
 
-		it("takes a partner tenant out of the bridge's tenants, as the organization admin, and records it under their name", async () => {
+		it("takes a partner tenant out of the bridge's tenants, as the organization admin, tells what stays in it, and records it under their name", async () => {
+			// Three guest accounts that a session made in the tenant: the disconnection leaves them, and says so.
+			for (const uid of ['mia', 'noah', 'olive']) {
+				await saveAssignedAccount(
+					platform.databaseUrl,
+					acmeBridgeId,
+					NORTHWIND_TRADERS.id,
+					{ matrixUserId: `@${uid}:acme.example.com`, address: `${uid}@elsewhere.example.com` },
+					{ isCreated: true }
+				);
+			}
+
 			const answer = await disconnect(olga, 'acme', NORTHWIND_TRADERS.id);
 
 			expect(answer).toMatchObject({
 				status: 200,
 				body: {
 					progress: 'waiting',
-					tenants: { home: null, partners: [{ id: FABRIKAM.id }] }
+					tenants: { home: null, partners: [{ id: FABRIKAM.id }] },
+					staysInTenant: [{ kind: 'app' }, { kind: 'guest accounts', count: 3 }]
 				}
 			});
+			expect(JSON.stringify(answer.body)).not.toContain('elsewhere.example.com');
 			const read = await olga.call('GET', '/organizations/acme/tenants');
 			expect(read.body).toMatchObject({
 				bridge: { state: WAITING },
@@ -813,9 +829,14 @@ describe("the console's tenants of an organization", () => {
 		it('takes the home tenant of a bridge that waits with it saved and failed to start, which then waits for a home tenant again', async () => {
 			const answer = await disconnect(ugo, 'umbrella', UMBRELLA_HOME.id);
 
+			// A home tenant holds no account that a setup made: only the app stays, and a correction tells nothing.
 			expect(answer).toMatchObject({
 				status: 200,
-				body: { progress: 'waiting', tenants: { home: null, partners: [] } }
+				body: {
+					progress: 'waiting',
+					tenants: { home: null, partners: [] },
+					staysInTenant: [{ kind: 'app' }]
+				}
 			});
 			// The bridge's turn goes on after the answer: it takes away what the start left registered, and
 			// the step that failed no longer does.

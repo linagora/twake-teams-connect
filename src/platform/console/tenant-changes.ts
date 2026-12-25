@@ -7,6 +7,7 @@ import { findOrganizationBridge, type BridgeRow } from '../bridges/store.js';
 import type { TenantsOrAllowlist } from '../bridges/tenants-and-allowlist.js';
 import { normalizeTenants } from '../bridges/tenants.js';
 import { runUntilSaved, type EndLogWords } from '../bridges/until-saved.js';
+import { countTenantAccountsMade } from '../connections/accounts.js';
 import type { SpentReason } from '../connections/pending.js';
 import { describeBridgeProgress, type BridgeProgress } from '../connections/tenants.js';
 import { CONNECTION_ROLES, type ConnectionRole } from '../schema.js';
@@ -93,6 +94,12 @@ export type ConsoleRevocation =
 	// The URL can no longer be revoked: its tenant connected through it, it expired or it was revoked.
 	| { readonly kind: 'spent'; readonly reason: SpentReason };
 
+// What a disconnection leaves in the tenant, in words that the application words in its own languages: the
+// LINAGORA app, whose enterprise application and consent stay, and the guest accounts that the setups made,
+// as many as the platform's records tell, which stay with their access to what the tenant gave them.
+export type StayingInTenant =
+	{ readonly kind: 'app' } | { readonly kind: 'guest accounts'; readonly count: number };
+
 // How a change of the tenants came to the person who asked: the tenants are saved, and the bridge
 // goes on with them in its turn, as the state it reads next says; or nothing was saved.
 export type ConsoleTenantChange =
@@ -102,6 +109,8 @@ export type ConsoleTenantChange =
 			// What the bridge does with them: it starts (minutes), it starts again (seconds), or it
 			// waits for its home tenant.
 			readonly progress: BridgeProgress;
+			// What the tenant still holds of the platform, where the change was its disconnection.
+			readonly staysInTenant?: readonly StayingInTenant[];
 	  }
 	// A value the bridge would refuse, by what is wrong with it.
 	| { readonly kind: 'invalid'; readonly issues: readonly TenantIssue[] }
@@ -302,12 +311,33 @@ export function makeTenantChanges({ bridges }: TenantChangesDeps): TenantChanges
 				await recordRefusal(author, organization, named, 'not found');
 				return { kind: 'not found' };
 			}
-			return changeTenants(author, organization, named.bridge, {
+			const { bridge, tenantId: disconnected } = named;
+			const changed = await changeTenants(author, organization, bridge, {
 				kind: 'disconnection',
-				tenantId: named.tenantId
+				tenantId: disconnected
 			});
+			if (changed.kind !== 'saved') return changed;
+			return {
+				...changed,
+				staysInTenant: await describeStaying(bridges.database, bridge.id, disconnected)
+			};
 		}
 	};
+}
+
+// What a disconnection leaves in the tenant: the app always, since the platform never takes it out of a
+// tenant, and the guest accounts that its setups made, where there are some, which the records tell and the
+// disconnection leaves in place.
+async function describeStaying(
+	database: BridgeRunnerDeps['database'],
+	bridgeId: string,
+	tenantId: string
+): Promise<readonly StayingInTenant[]> {
+	const accounts = await countTenantAccountsMade(database, { bridgeId, tenantId });
+	return [
+		{ kind: 'app' },
+		...(accounts === 0 ? [] : [{ kind: 'guest accounts', count: accounts } as const])
+	];
 }
 
 // What the person is told of the tenants once they are saved: the tenants the bridge holds, and

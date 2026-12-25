@@ -9,6 +9,7 @@ import type { Person } from '@/domain/person';
 import type {
 	ConnectionRole,
 	GivenConnection,
+	StayingInTenant,
 	TenantChangeProgress,
 	TenantsOverview,
 	TenantValueName,
@@ -105,7 +106,12 @@ export interface TenantIssue {
 // How the platform ended a change of a tenant it was asked for: saved, with what the bridge does next,
 // or refused, or stopped before it saved anything.
 export type TenantChange =
-	| { readonly kind: 'saved'; readonly progress: TenantChangeProgress }
+	| {
+			readonly kind: 'saved';
+			readonly progress: TenantChangeProgress;
+			// What a disconnection leaves in the tenant: nothing is told of a correction.
+			readonly staysInTenant: readonly StayingInTenant[];
+	  }
 	| { readonly kind: 'invalid'; readonly issues: readonly TenantIssue[] }
 	// The organization has no bridge or the bridge no such tenant, or the bridge is being made or deleted.
 	| { readonly kind: 'refused'; readonly reason: 'not found' | 'not running' }

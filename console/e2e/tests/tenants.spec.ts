@@ -175,7 +175,11 @@ for (const locale of LOCALES) {
 			);
 			await findDisconnectTenantConfirm(page).click();
 			await expect(findTenantsFeedback(page)).toHaveText(
-				words.disconnect.donePartner(partner.name, words.progress.restarting),
+				words.disconnect.donePartner(
+					partner.name,
+					words.progress.restarting,
+					words.disconnect.stays(0)
+				),
 				{ timeout: 60_000 }
 			);
 			await expect(findTenantsFeedback(page)).toBeFocused();
@@ -197,7 +201,7 @@ for (const locale of LOCALES) {
 			await findDisconnectTenantConfirm(page).click();
 
 			await expect(findTenantsFeedback(page)).toHaveText(
-				words.disconnect.doneHome(home.name, words.progress.waiting),
+				words.disconnect.doneHome(home.name, words.progress.waiting, words.disconnect.stays(0)),
 				{ timeout: 60_000 }
 			);
 			await expect(findTenantsFeedback(page)).toBeFocused();
@@ -299,7 +303,11 @@ for (const locale of LOCALES) {
 			await expectNoA11yViolations(page);
 			await findDisconnectTenantConfirm(page).click();
 			await expect(findTenantsFeedback(page)).toHaveText(
-				words.disconnect.donePartner('Fabrikam SA', words.progress.waiting)
+				words.disconnect.donePartner(
+					'Fabrikam SA',
+					words.progress.waiting,
+					words.disconnect.stays(0)
+				)
 			);
 			await expect(findConnectedTenant(page, partner.id)).toHaveCount(0);
 			await expect(findConnectedTenantsNoPartners(page)).toBeVisible();

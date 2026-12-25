@@ -9,6 +9,7 @@ import {
 	type ConnectionFailure,
 	type ConnectionRole,
 	type PendingConnection,
+	type StayingInTenant,
 	type TenantChangeProgress,
 	type TenantValueProblem,
 	type TodoStep
@@ -153,6 +154,8 @@ export interface TenantsLabels {
 	// What is wrong with a value of a correction, by the field it is in.
 	readonly problem: (issue: TenantIssue) => string;
 	readonly progress: (progress: TenantChangeProgress) => string;
+	// What a disconnection leaves in the tenant, and where the guide says how to remove it.
+	readonly staying: (staysInTenant: readonly StayingInTenant[]) => string;
 	readonly todo: (step: TodoStep) => string;
 	readonly step: (step: string) => string;
 }
@@ -187,6 +190,17 @@ export function useTenantsLabels(): TenantsLabels {
 		revocationRefusal: (reason) => t(REVOCATION_REFUSAL_WORDS[reason]),
 		problem: ({ problem }) => t(PROBLEM_WORDS[problem]),
 		progress: (progress) => t(PROGRESS_WORDS[progress]),
+		staying: (staysInTenant) =>
+			staysInTenant.length === 0
+				? ''
+				: [
+						...staysInTenant.map((staying) =>
+							staying.kind === 'app'
+								? t('tenants.disconnect.staysApp')
+								: t('tenants.disconnect.staysGuests', { count: String(staying.count) })
+						),
+						t('tenants.disconnect.staysGuide')
+					].join(' '),
 		todo: (step) => t(TODO_WORDS[step]),
 		step: (step) => stepLabels.name(step)
 	};

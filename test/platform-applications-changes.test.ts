@@ -25,7 +25,9 @@ import {
 	fetchStoredTraceAuthors,
 	markConnectionUsed,
 	refuseConnections,
+	readTenantAccounts,
 	removeTenantSetup,
+	saveAssignedAccount,
 	saveLink,
 	saveTenantSetup,
 	setBridgeState,
@@ -1201,9 +1203,22 @@ describe('what Twake Pro and the Twake dashboard change in the platform', () => 
 			);
 
 			it(
-				'disconnects a partner tenant, whose links end, and starts the bridge again without it',
+				'disconnects a partner tenant, whose links end, and starts the bridge again without it, and tells what stays in it: the app, and the guest accounts that its setups made',
 				async () => {
 					const records = await countRecords();
+					// Two guest accounts that a session made in the tenant for the people of the allowlist.
+					for (const uid of ['mia', 'noah']) {
+						await saveAssignedAccount(
+							platform.databaseUrl,
+							getBridgeId('acme'),
+							STARK.id,
+							{
+								matrixUserId: `@${uid}:${SAMPLE_HOMESERVERS.acme}`,
+								address: `${uid}@elsewhere.example.com`
+							},
+							{ isCreated: true }
+						);
+					}
 
 					const answer = await callTwakePro(ADAM, 'DELETE', tenant('acme', STARK.id));
 
@@ -1220,6 +1235,10 @@ describe('what Twake Pro and the Twake dashboard change in the platform', () => 
 						home: { ...ACME_HOME, setup: 'byHand' },
 						partners: []
 					});
+					// The records of the accounts stay, as the accounts do: the disconnection touches nothing in the tenant.
+					expect(
+						(await readTenantAccounts(platform.databaseUrl, getBridgeId('acme')))[STARK.id]
+					).toHaveLength(2);
 				},
 				START_TIMEOUT_MS
 			);

@@ -11,6 +11,15 @@
       },
       "partners": []
     },
-    "progress": "restarting"
+    "progress": "restarting",
+    "staysInTenant": [
+      {
+        "kind": "app"
+      },
+      {
+        "kind": "guest accounts",
+        "count": 2
+      }
+    ]
   }
 }
