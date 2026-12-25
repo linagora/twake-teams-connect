@@ -16,6 +16,7 @@ import { startFakeWorkplace, type FakeWorkplace } from './harness/fake-workplace
 import { CHART_VERSION } from './harness/platform-bridge.js';
 import { startPlatform, type RunningPlatform } from './harness/platform.js';
 import { readTenantAccounts, setBridgeAllowlist } from './harness/postgres.js';
+import { makeListLine, makeStepLine as makeSetupStepLine } from './harness/setup-page.js';
 
 const ORGANIZATION = 'org-steps-left';
 const SERVER_NAME = `${ORGANIZATION}.example.com`;
@@ -64,7 +65,7 @@ function makeStepLine(
 	step: keyof typeof progress.steps,
 	state: keyof typeof progress.states
 ): string {
-	return `<li>${escapeHtml(progress.steps[step])}: <strong>${escapeHtml(progress.states[state])}</strong></li>`;
+	return makeSetupStepLine('fr', step, state);
 }
 
 // The update URL that the page of an incomplete setup gives.
@@ -251,7 +252,11 @@ describe('a tenant admin whose roles allow part of the setup gets that part done
 		const roles = [progress.roleNames['Guest Inviter'], progress.roleNames['User Administrator']];
 		expect(page.html).toContain(escapeHtml(progress.rolesTitle));
 		expect(page.html).toContain(
-			`<li>${escapeHtml(progress.steps.invitation)}: ${roles.map((role) => escapeHtml(role)).join(' / ')}</li>`
+			makeListLine(
+				'fr',
+				escapeHtml(progress.steps.invitation),
+				roles.map((role) => escapeHtml(role)).join(' / ')
+			)
 		);
 		// It gives an update URL, and says who else can open it.
 		const finishUrl = readFinishUrl(page);

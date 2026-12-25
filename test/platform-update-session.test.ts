@@ -21,6 +21,7 @@ import { startFakeWorkplace, type FakeWorkplace } from './harness/fake-workplace
 import { CHART_VERSION } from './harness/platform-bridge.js';
 import { startPlatform, type RunningPlatform } from './harness/platform.js';
 import { LANGUAGES } from './harness/languages.js';
+import { makeStepLine as makeSetupStepLine } from './harness/setup-page.js';
 import {
 	endSetupByHand,
 	leaveSetupAtItsCleanup,
@@ -104,8 +105,7 @@ function makeStepLine(
 	step: keyof typeof fr.setup.progress.steps,
 	state: keyof typeof fr.setup.progress.states
 ): string {
-	const { steps, states } = fr.setup.progress;
-	return `<li>${escapeHtml(steps[step])}: <strong>${escapeHtml(states[state])}</strong></li>`;
+	return makeSetupStepLine('fr', step, state);
 }
 
 const ALL_STEPS = [

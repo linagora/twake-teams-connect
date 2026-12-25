@@ -245,13 +245,15 @@ export function renderSetupPage(language: Language, view: SetupPageView): Render
 		if (!isRunning) return 'left';
 		return view.running === step ? 'running' : 'waiting';
 	};
+	// A label and its value are joined by the language's own punctuation, which the catalogue knows.
+	const { labelled } = CATALOGUES[language].common;
 	const steps = view.plan.map(
 		(step) =>
-			`<li>${escapeHtml(progress.steps[step])}: <strong>${escapeHtml(progress.states[stateOf(step)])}</strong></li>`
+			`<li>${labelled(escapeHtml(progress.steps[step]), `<strong>${escapeHtml(progress.states[stateOf(step)])}</strong>`)}</li>`
 	);
 	const people = view.people.map(
 		({ address, reason }) =>
-			`<li><code>${escapeHtml(address)}</code>: ${escapeHtml(progress.peopleReasons[reason])}</li>`
+			`<li>${labelled(`<code>${escapeHtml(address)}</code>`, escapeHtml(progress.peopleReasons[reason]))}</li>`
 	);
 	// A session that found no entry of the allowlist naming the tenant assigned nobody, and required
 	// assignment: the app lets nobody in until the people added later have their accounts assigned, which
@@ -338,9 +340,10 @@ export function renderSetupPage(language: Language, view: SetupPageView): Render
 							`<ul>${missing
 								.map(
 									({ step, roles }) =>
-										`<li>${escapeHtml(progress.steps[step])}: ${roles
-											.map((role) => escapeHtml(progress.roleNames[role]))
-											.join(' / ')}</li>`
+										`<li>${labelled(
+											escapeHtml(progress.steps[step]),
+											roles.map((role) => escapeHtml(progress.roleNames[role])).join(' / ')
+										)}</li>`
 								)
 								.join('')}</ul>`
 						]),

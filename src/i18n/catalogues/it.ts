@@ -17,7 +17,10 @@ const ACCOUNT_KINDS: Readonly<Record<LinkKind, string>> = {
 // The steps give the label of the Microsoft Entra admin center in Italian, then in English in
 // brackets, since an admin may run the center in English.
 export const ITALIAN: Catalogue = {
-	common: { backToTwakeChat: 'Tornare a Twake Chat' },
+	common: {
+		backToTwakeChat: 'Tornare a Twake Chat',
+		labelled: (label, value) => `${label}: ${value}`
+	},
 	connection: {
 		connectTitle: 'Connettere il proprio tenant Microsoft 365',
 		connectIntro: (organization, rolePhrase) =>

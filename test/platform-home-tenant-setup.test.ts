@@ -28,6 +28,7 @@ import {
 	startOrganizationSynapse,
 	type OrganizationSynapse
 } from './harness/synapse.js';
+import { makePersonLine, makeStepLine as makeSetupStepLine } from './harness/setup-page.js';
 import { waitForValue } from './harness/wait.js';
 
 const ORGANIZATION = 'org-home-setup';
@@ -100,8 +101,7 @@ function makeStepLine(
 	step: keyof typeof fr.setup.progress.steps,
 	state: keyof typeof fr.setup.progress.states
 ): string {
-	const { steps, states } = CATALOGUES[language].connection.setup.progress;
-	return `<li>${escapeHtml(steps[step])}: <strong>${escapeHtml(states[state])}</strong></li>`;
+	return makeSetupStepLine(language, step, state);
 }
 
 describe('the platform sets a home tenant up and assigns the accounts of its allowlist', () => {
@@ -422,12 +422,8 @@ describe('the platform sets a home tenant up and assigns the accounts of its all
 			}
 			expect(page.html).toContain(makeStepLine('fr', 'assignment', 'left'));
 			expect(page.html).toContain(escapeHtml(fr.setup.progress.assigned(3, PEOPLE.length)));
-			expect(page.html).toContain(
-				`<li><code>${CAROL}</code>: ${escapeHtml(fr.setup.progress.peopleReasons['no account'])}</li>`
-			);
-			expect(page.html).toContain(
-				`<li><code>${DAVE}</code>: ${escapeHtml(fr.setup.progress.peopleReasons['several accounts'])}</li>`
-			);
+			expect(page.html).toContain(makePersonLine('fr', CAROL, 'no account'));
+			expect(page.html).toContain(makePersonLine('fr', DAVE, 'several accounts'));
 			expect(page.html).not.toContain(ALICE);
 			expect(page.html).toContain(escapeHtml(fr.setup.incomplete.assignment));
 			expect(page.html).toContain(escapeHtml(fr.assignStep));

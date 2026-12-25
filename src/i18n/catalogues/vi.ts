@@ -16,7 +16,10 @@ const ACCOUNT_KINDS: Readonly<Record<LinkKind, string>> = {
 // are in English: docs/research/2026-12-21-entra-labels-in-seven-languages.md), so the steps name
 // them in English alone, and keep the word tenant.
 export const VIETNAMESE: Catalogue = {
-	common: { backToTwakeChat: 'Quay lại Twake Chat' },
+	common: {
+		backToTwakeChat: 'Quay lại Twake Chat',
+		labelled: (label, value) => `${label}: ${value}`
+	},
 	connection: {
 		connectTitle: 'Kết nối tenant Microsoft 365 của bạn',
 		connectIntro: (organization, rolePhrase) =>

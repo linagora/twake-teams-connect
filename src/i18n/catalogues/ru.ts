@@ -22,7 +22,10 @@ const ACCOUNT_KINDS_ACCUSATIVE: Readonly<Record<LinkKind, string>> = {
 // in Russian, then in English in brackets, since an admin may run the center in English. Like
 // Microsoft's pages, the text writes е for ё.
 export const RUSSIAN: Catalogue = {
-	common: { backToTwakeChat: 'Вернуться в Twake Chat' },
+	common: {
+		backToTwakeChat: 'Вернуться в Twake Chat',
+		labelled: (label, value) => `${label}: ${value}`
+	},
 	connection: {
 		connectTitle: 'Подключение вашего арендатора Microsoft 365',
 		connectIntro: (organization, rolePhrase) =>

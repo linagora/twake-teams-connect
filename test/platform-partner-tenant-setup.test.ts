@@ -30,6 +30,7 @@ import { LANGUAGES } from './harness/languages.js';
 import { CHART_VERSION } from './harness/platform-bridge.js';
 import { startPlatform, type RunningPlatform } from './harness/platform.js';
 import { readSetupPeople, readTenantAccounts, setBridgeAllowlist } from './harness/postgres.js';
+import { makePersonLine, makeStepLine as makeSetupStepLine } from './harness/setup-page.js';
 import { waitForValue } from './harness/wait.js';
 
 const ORGANIZATION = 'org-partner-setup';
@@ -177,8 +178,7 @@ function makeStepLine(
 	step: keyof typeof fr.setup.progress.steps,
 	state: keyof typeof fr.setup.progress.states
 ): string {
-	const { steps, states } = CATALOGUES[language].connection.setup.progress;
-	return `<li>${escapeHtml(steps[step])}: <strong>${escapeHtml(states[state])}</strong></li>`;
+	return makeSetupStepLine(language, step, state);
 }
 
 // What a session came to: the page it ended on, and where that page is.
@@ -585,17 +585,10 @@ describe("the platform sets a partner tenant up, invites the guest accounts of i
 		expect(page.html).toContain(makeStepLine('fr', 'invitation', 'left'));
 		expect(page.html).toContain(escapeHtml(fr.setup.progress.invited(1)));
 		expect(page.html).toContain(escapeHtml(fr.setup.progress.assigned(1, 4)));
-		const reasons = fr.setup.progress.peopleReasons;
 		// An address that Microsoft does not accept for a guest account is left by itself, and stops nobody.
-		expect(page.html).toContain(
-			`<li><code>${escapeHtml(TRIXIE.address)}</code>: ${escapeHtml(reasons['invalid address'])}</li>`
-		);
-		expect(page.html).toContain(
-			`<li><code>${HEDY.address}</code>: ${escapeHtml(reasons['own domain'])}</li>`
-		);
-		expect(page.html).toContain(
-			`<li><code>${DENNIS.address}</code>: ${escapeHtml(reasons['several accounts'])}</li>`
-		);
+		expect(page.html).toContain(makePersonLine('fr', TRIXIE.address, 'invalid address'));
+		expect(page.html).toContain(makePersonLine('fr', HEDY.address, 'own domain'));
+		expect(page.html).toContain(makePersonLine('fr', DENNIS.address, 'several accounts'));
 		expect(page.html).not.toContain(IRIS.address);
 		expect(page.html).toContain(escapeHtml(fr.setup.incomplete.invitation));
 		// The people left are for the tenant admin to assign, and the invitations are not theirs to do.

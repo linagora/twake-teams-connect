@@ -34,6 +34,9 @@ export interface PageText {
 
 export interface CommonTexts {
 	readonly backToTwakeChat: string;
+	// A label and its value, with the language's own punctuation between them: French puts a space before
+	// the colon, which a page's template cannot know. Both arrive escaped, as the page writes them.
+	readonly labelled: (label: string, value: string) => string;
 }
 
 type SignInScope = (typeof SIGN_IN_SCOPES)[number];

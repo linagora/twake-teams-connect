@@ -13,7 +13,10 @@ const ACCOUNT_KINDS: Readonly<Record<LinkKind, string>> = {
 // The steps of the connection are those of docs/setup-m365.md, in the Microsoft Entra admin
 // center's own words.
 export const ENGLISH: Catalogue = {
-	common: { backToTwakeChat: 'Return to Twake Chat' },
+	common: {
+		backToTwakeChat: 'Return to Twake Chat',
+		labelled: (label, value) => `${label}: ${value}`
+	},
 	connection: {
 		connectTitle: 'Connect your Microsoft 365 tenant',
 		connectIntro: (organization, rolePhrase) =>

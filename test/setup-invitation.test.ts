@@ -5,6 +5,7 @@ import { escapeHtml } from '../src/infra/html.js';
 import { renderSetupPage } from '../src/platform/connections/pages.js';
 import type { SetupPageView } from '../src/platform/connections/setup-run.js';
 import { LANGUAGES } from './harness/languages.js';
+import { makeListLine } from './harness/setup-page.js';
 
 // What the page of a partner tenant's session says of an invitation that Microsoft refused. No Docker:
 // the page is rendered from its view.
@@ -185,7 +186,11 @@ describe("the page of a partner tenant's session once its invitations were refus
 			const roles = [progress.roleNames['Guest Inviter'], progress.roleNames['User Administrator']];
 			expect(withRoles, language).toContain(escapeHtml(progress.rolesTitle));
 			expect(withRoles, language).toContain(
-				`<li>${escapeHtml(progress.steps.invitation)}: ${roles.map((role) => escapeHtml(role)).join(' / ')}</li>`
+				makeListLine(
+					language,
+					escapeHtml(progress.steps.invitation),
+					roles.map((role) => escapeHtml(role)).join(' / ')
+				)
 			);
 			expect(withRoles, language).toContain(escapeHtml(progress.finishWho));
 			expect(withRoles, language).toContain(`<a href="${url}"><code>${url}</code></a>`);

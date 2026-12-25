@@ -16,7 +16,10 @@ const ACCOUNT_KINDS: Readonly<Record<LinkKind, string>> = {
 // admin center in Spanish, then in English in brackets, since an admin may run the center in
 // English.
 export const SPANISH: Catalogue = {
-	common: { backToTwakeChat: 'Volver a Twake Chat' },
+	common: {
+		backToTwakeChat: 'Volver a Twake Chat',
+		labelled: (label, value) => `${label}: ${value}`
+	},
 	connection: {
 		connectTitle: 'Conectar su inquilino de Microsoft 365',
 		connectIntro: (organization, rolePhrase) =>

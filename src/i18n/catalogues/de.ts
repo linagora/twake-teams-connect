@@ -15,7 +15,10 @@ const ACCOUNT_KINDS: Readonly<Record<LinkKind, string>> = {
 // Gastkonto, Einwilligung. The steps give the label of the Microsoft Entra admin center in German,
 // then in English in brackets, since an admin may run the center in English.
 export const GERMAN: Catalogue = {
-	common: { backToTwakeChat: 'Zurück zu Twake Chat' },
+	common: {
+		backToTwakeChat: 'Zurück zu Twake Chat',
+		labelled: (label, value) => `${label}: ${value}`
+	},
 	connection: {
 		connectTitle: 'Ihren Microsoft 365-Mandanten verbinden',
 		connectIntro: (organization, rolePhrase) =>

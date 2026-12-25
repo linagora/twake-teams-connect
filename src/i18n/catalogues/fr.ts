@@ -15,7 +15,10 @@ const ACCOUNT_KINDS: Readonly<Record<LinkKind, string>> = {
 // admin center's own words: the labels of its pages are given in English too, since no run saw
 // them in French.
 export const FRENCH: Catalogue = {
-	common: { backToTwakeChat: 'Retourner dans Twake Chat' },
+	common: {
+		backToTwakeChat: 'Retourner dans Twake Chat',
+		labelled: (label, value) => `${label} : ${value}`
+	},
 	connection: {
 		connectTitle: 'Connecter votre tenant Microsoft 365',
 		connectIntro: (organization, rolePhrase) =>
