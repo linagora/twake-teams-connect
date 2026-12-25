@@ -12,8 +12,12 @@ export interface UserToJoin {
 	readonly userId: string;
 	readonly roomId: string;
 	// The ghost of a 1:1's room, which reads the user's membership there and with whom the room joins
-	// their direct chats; null for a group's room, whose bridge bot reads it.
+	// their direct chats; null for a group's room, whose bridge bot reads it, and for a 1:1's whose
+	// ghost left for the user who linked (#17), which the bot reads.
 	readonly ghostUserId: string | null;
+	// The user whose direct chat the room is, in place of the ghost: the other internal user of a
+	// 1:1's room that holds two, who joins it with no ghost to be with; null for any other room.
+	readonly directWith: string | null;
 }
 
 // The portal rooms where this process made sure of each linked internal user's membership, an
@@ -50,8 +54,9 @@ export class InternalUserRooms {
 			this.#ensured.add(key);
 			return { ok: true };
 		}
-		if (user.ghostUserId !== null) {
-			const recorded = await this.#ensureDirectRoom(user.userId, user.ghostUserId, user.roomId);
+		const partnerUserId = user.directWith ?? user.ghostUserId;
+		if (partnerUserId !== null) {
+			const recorded = await this.#ensureDirectRoom(user.userId, partnerUserId, user.roomId);
 			if (!recorded.ok && recorded.failure.kind === 'transient') return recorded;
 			if (!recorded.ok) {
 				this.#logger.warn(
@@ -73,11 +78,13 @@ export class InternalUserRooms {
 
 	async #ensureDirectRoom(
 		userId: string,
-		ghostUserId: string,
+		partnerUserId: string,
 		roomId: string
 	): Promise<HomeserverCallResult> {
 		const previous = this.#directChanges.get(userId) ?? Promise.resolve({ ok: true as const });
-		const change = previous.then(() => this.#gateway.ensureDirectRoom(userId, ghostUserId, roomId));
+		const change = previous.then(() =>
+			this.#gateway.ensureDirectRoom(userId, partnerUserId, roomId)
+		);
 		this.#directChanges.set(userId, change);
 		try {
 			return await change;

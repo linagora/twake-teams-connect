@@ -7,6 +7,7 @@ const DOWNLOAD_PATH = '/_matrix/client/v1/media/download/';
 const SEND_MESSAGE_PATH = /^\/_matrix\/client\/v3\/rooms\/[^/]+\/send\/m\.room\.message\//u;
 const WHO_AM_I_PATH = '/_matrix/client/v3/account/whoami';
 const JOIN_PATH = /^\/_matrix\/client\/v3\/rooms\/[^/]+\/join$/u;
+const LEAVE_PATH = /^\/_matrix\/client\/v3\/rooms\/[^/]+\/leave$/u;
 const CREATE_ROOM_PATH = '/_matrix/client/v3/createRoom';
 const PROFILE_PATH = /^\/_matrix\/client\/v3\/profile\//u;
 const ROOM_PATH = /^\/_matrix\/client\/v3\/rooms\/([^/]+)\//u;
@@ -52,6 +53,9 @@ export type JoinFault =
 			readonly answer: 'server_error' | 'forbidden';
 	  };
 
+// What the bridge's leaves in a ghost's name meet, as its joins do.
+export type LeaveFault = JoinFault;
+
 // What the bridge's calls in a room meet, whoever makes them: nothing, or the 503 of a homeserver
 // unavailable for now, until the test sets none again.
 export type RoomFault = 'none' | { readonly roomId: string };
@@ -71,6 +75,7 @@ export interface HomeserverProxy {
 	setSendFault(fault: SendFault): void;
 	setWhoAmIFault(fault: WhoAmIFault): void;
 	setJoinFault(fault: JoinFault): void;
+	setLeaveFault(fault: LeaveFault): void;
 	setRoomFault(fault: RoomFault): void;
 	// How long the homeserver takes to answer the bridge's reads of a profile, as one that is slow.
 	setProfileDelay(delayMs: number): void;
@@ -103,6 +108,7 @@ export async function startHomeserverProxy(homeserverUrl: string): Promise<Homes
 	let faultedSends = 0;
 	let whoAmIFault: WhoAmIFault = 'none';
 	let joinFault: JoinFault = 'none';
+	let leaveFault: LeaveFault = 'none';
 	let roomFault: RoomFault = 'none';
 	let faultedRoomCalls = 0;
 	let profileDelayMs = 0;
@@ -203,6 +209,20 @@ export async function startHomeserverProxy(homeserverUrl: string): Promise<Homes
 			);
 			return;
 		}
+		if (
+			leaveFault !== 'none' &&
+			incoming.method === 'POST' &&
+			LEAVE_PATH.test(asked.pathname) &&
+			asked.searchParams.get('user_id') === leaveFault.userId
+		) {
+			const { answer } = leaveFault;
+			leaveFault = leaveFault.times > 1 ? { ...leaveFault, times: leaveFault.times - 1 } : 'none';
+			incoming.resume();
+			incoming.on('end', () =>
+				answer === 'forbidden' ? answerForbidden(outgoing) : answerServerError(outgoing)
+			);
+			return;
+		}
 		if (profileDelayMs > 0 && incoming.method === 'GET' && PROFILE_PATH.test(asked.pathname)) {
 			setTimeout(() => forward(target, incoming, outgoing, null), profileDelayMs);
 			return;
@@ -244,6 +264,9 @@ export async function startHomeserverProxy(homeserverUrl: string): Promise<Homes
 		},
 		setJoinFault: (next) => {
 			joinFault = next;
+		},
+		setLeaveFault: (next) => {
+			leaveFault = next;
 		},
 		setRoomFault: (next) => {
 			roomFault = next;

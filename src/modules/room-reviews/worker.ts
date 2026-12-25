@@ -29,9 +29,10 @@ type Outcome =
 	| { readonly kind: 'done'; readonly reason: string; readonly review: RoomReview | null }
 	| { readonly kind: 'postponed'; readonly cause: TemporaryFailure };
 
-// Reviews the portal rooms that the links which ended may reach (#17), each under its chat's lock,
-// as the inbox worker handles a chat: a room whose members list the internal user whose link ended
-// is followed or closed (reviewPortalRoom), and any other is left alone. A failure of the homeserver or of Teams
+// Reviews the portal rooms that the links which ended or started may reach (#17), each under its
+// chat's lock, as the inbox worker handles a chat: a room whose members list the internal user
+// whose link ended, or hold the ghost of the account a link gave, is followed or closed
+// (reviewPortalRoom), and any other is left alone. A failure of the homeserver or of Teams
 // that may pass later puts the review off, with a backoff, until it was queued as long ago as the
 // homeserver outbox keeps trying, so that a stop of the bridge or of either loses none. Its logs
 // carry ids only, never a Matrix id, which holds a Teams user id. Its pass takes the chat request
@@ -86,8 +87,8 @@ async function handleReview(
 	}
 }
 
-// The room, if it is still one the bridge opened and its members list the internal user whose link
-// ended: the review asks the homeserver, and costs the other rooms of a pass only that read.
+// The room, if it is still one the bridge opened and its members concern the link: the review asks
+// the homeserver, and costs the other rooms of a pass only that read.
 async function carryOut(
 	deps: RoomReviewWorkerDeps,
 	queued: QueuedReview,
@@ -104,13 +105,13 @@ async function carryOut(
 		}
 		return { kind: 'done', reason: 'room members not read', review: null };
 	}
-	if (!hasMemberEvent(listed.value, queued.matrixUserId)) {
-		return { kind: 'done', reason: 'user never in the room', review: null };
-	}
+	const reason = findReasonToLeaveAlone(deps, listed.value, queued);
+	if (reason !== null) return { kind: 'done', reason, review: null };
+	const endedUserId = queued.kind === 'link_ended' ? queued.matrixUserId : null;
 	const review = await withChatLock(deps.database, queued.teamsChatId, () =>
 		reviewPortalRoom(
 			deps,
-			{ roomId: room.roomId, teamsChatId: queued.teamsChatId, endedUserId: queued.matrixUserId },
+			{ roomId: room.roomId, teamsChatId: queued.teamsChatId, endedUserId },
 			accesses,
 			roomIds
 		)
@@ -120,10 +121,31 @@ async function carryOut(
 		: { kind: 'done', reason: 'reviewed', review };
 }
 
-// Whether the room's members list the user, whatever their membership: one who left the room by
-// themselves may have been the last whose link read its chat, which closes it once their link ends.
-function hasMemberEvent(members: readonly RoomMembership[], userId: string): boolean {
-	return members.some((member) => member.userId === userId);
+// Why the room is left alone, or null when the review concerns it. For a link that ended, the room's
+// members list the user, whatever their membership: one who left the room by themselves may have
+// been the last whose link read its chat, which closes it once their link ends. For a link that
+// started, the room holds the ghost of the Teams account the link gave, joined or invited, which
+// the user takes the place of, or the user, still invited.
+function findReasonToLeaveAlone(
+	deps: RoomReviewWorkerDeps,
+	members: readonly RoomMembership[],
+	queued: QueuedReview
+): string | null {
+	if (queued.kind === 'link_ended') {
+		return members.some((member) => member.userId === queued.matrixUserId)
+			? null
+			: 'user never in the room';
+	}
+	if (queued.teamsUserId === null) return 'no Teams account';
+	const ghostUserId = deps.ghosts.makeGhostUserId(queued.teamsUserId);
+	// The ghost may have left already when a failure kept the review from joining the user in their
+	// name, which a group's next message does and a 1:1's, with no message to cross, never would.
+	const isConcerned = members.some(
+		({ userId, membership }) =>
+			(userId === ghostUserId && (membership === 'join' || membership === 'invite')) ||
+			(userId === queued.matrixUserId && membership === 'invite')
+	);
+	return isConcerned ? null : 'ghost not in the room';
 }
 
 function logReview(

@@ -335,9 +335,6 @@ describe('a deletion in Teams of a message an internal user sent from Twake Chat
 			return messages.find(({ body }) => body === text) ?? null;
 		}, "the ghost's message in the portal room");
 		await linkAddedGuest(stack(), hal);
-		// Its next message has the room follow the chat's members: the ghost of the person who linked
-		// leaves.
-		await stack().simulator.postMessage(chat.id, hedy.id, '<p>Bonjour</p>');
 		await waitForLeave(
 			gus.user.matrix,
 			invite.roomId,

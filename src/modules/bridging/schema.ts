@@ -37,7 +37,12 @@ export const portalRooms = pgTable(
 		accountTenantId: uuid('account_tenant_id'),
 		teamsUserId: text('teams_user_id'),
 		// The room of a guest account's 1:1 the bridge bot pointed this room to, once (#40).
-		pointedRoomId: text('pointed_room_id')
+		pointedRoomId: text('pointed_room_id'),
+		// When the ghost that created a 1:1's room gave the bridge bot the room's power, to leave it for
+		// the internal user whose link started (#17): the bot then reads the room's events and holds
+		// its power, which the ghost did. Null while the ghost that created the room holds it, and for
+		// a group's room, which the bot created.
+		handedToBotAt: timestamp('handed_to_bot_at', { withTimezone: true })
 	},
 	(table) => [index('portal_rooms_one_on_one_members').on(table.internalUserId, table.teamsUserId)]
 );

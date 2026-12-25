@@ -14,6 +14,7 @@ import {
 	startChat,
 	startGroup,
 	waitForContents,
+	waitForLeave,
 	waitForTeamsCopy
 } from './harness/portal-rooms.js';
 import { fetchSendState, forgetPortalRoomGhost } from './harness/postgres.js';
@@ -218,7 +219,7 @@ describe('a deletion a linked internal user makes in Teams', () => {
 		expect(handled).toMatchObject({ outcome: 'deleted', eventsRedacted: 1, reactionsHidden: 1 });
 	});
 
-	it('leaves the deletion of a message its ghost posted before they linked to that ghost', async () => {
+	it("has the bridge bot redact the message a person's ghost posted in a 1:1 before they linked, since the ghost left the room when they linked", async () => {
 		const eli = await linkGuestWithSubscription(stack(), 'eli');
 		const fay = await addPartnerGuest(stack(), 'fay');
 		const chat = await stack().simulator.createChat('oneOnOne', [eli.teamsUserId, fay.teamsUserId]);
@@ -230,12 +231,13 @@ describe('a deletion a linked internal user makes in Teams', () => {
 		const room = await joinPortalRoom(eli);
 		const [before] = await waitForContents(eli, room, 1);
 		await linkAddedGuest(stack(), fay);
+		await waitForLeave(eli.user.matrix, room.roomId, room.ghostUserId);
 
 		await stack().simulator.deleteMessage(chat.id, posted.messageId);
 		const redactions = await waitForRedactions(eli, room.roomId, 1);
 
 		expect(redactions).toEqual([
-			expect.objectContaining({ sender: room.ghostUserId, redacts: before?.eventId })
+			expect.objectContaining({ sender: stack().botUserId, redacts: before?.eventId })
 		]);
 		expect(redactions[0]?.content[MARK]).toBeUndefined();
 	});

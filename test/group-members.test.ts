@@ -10,12 +10,7 @@ import {
 	type TeamsUser
 } from './harness/portal-rooms.js';
 import { useStack, type Stack } from './harness/stack.js';
-import {
-	addPartnerGuest,
-	waitForLinkCatchUp,
-	waitForSubscription,
-	type LinkedGuest
-} from './harness/subscriptions.js';
+import { addPartnerGuest, type LinkedGuest } from './harness/subscriptions.js';
 import { waitForValue } from './harness/wait.js';
 
 // The room's members, once the predicate holds of them.
@@ -161,11 +156,11 @@ describe("a group portal room's members", () => {
 		expect(findMembership(members, leaver.user.matrix.userId)).toBe('leave');
 	});
 
-	it('bring in an internal user who links once the portal room holds their Teams account as a ghost, which leaves it, with the next message, joined in their name', async () => {
+	it('bring in an internal user who links once the portal room holds their Teams account as a ghost, which leaves it, joined in their name, with no message to wait for', async () => {
 		const guest = await linkGuestWithSubscription(stack(), 'kai');
 		const late = await addPartnerGuest(stack(), 'lena');
 		const jon = await addTeamsUser(stack(), 'Jon');
-		const { chatId, roomId } = await openGroupRoom(stack(), guest, jon, [
+		const { roomId } = await openGroupRoom(stack(), guest, jon, [
 			jon.id,
 			guest.teamsUserId,
 			late.teamsUserId
@@ -182,9 +177,6 @@ describe("a group portal room's members", () => {
 		const lateGhost = before.find(isLateGhost);
 
 		const lateRoomId = await linkAccount(stack(), late.user, stack().teams.partner.name);
-		await waitForSubscription(stack(), late.teamsUserId);
-		await waitForLinkCatchUp(stack(), late.teamsUserId);
-		await stack().simulator.postMessage(chatId, jon.id, '<p>Bienvenue</p>');
 		const invite = await waitForInvite({ ...late, roomId: lateRoomId });
 		const after = await waitForMembers(
 			guest,
