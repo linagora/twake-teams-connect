@@ -30,6 +30,21 @@ export const FILE_SCOPES = ['Files.Read.All', 'offline_access'] as const;
 // section 10).
 export const PHOTO_SCOPES = ['User.ReadBasic.All', 'offline_access'] as const;
 
+// The delegated permission the bridge asks for apart, as it does for files and photos, to edit and
+// delete in Teams the messages that an internal user edits and deletes in Twake Chat (decisions,
+// 2026-12-24 and 2026-12-25). Update chatMessage and chatMessage: softDelete name it alone for a
+// chat (updated 2026-04-03 and 2025-07-23, read 2026-12-25). The sign-in leaves it out, so that a
+// tenant whose tenant admin does not consent to it still links and sends: a refresh for it then
+// fails alone, and the bridge bot answers the edit or the deletion with the notice of one that did
+// not reach Teams. With it, a guest account edited and deleted its own messages in a 1:1, in a
+// group and in a group with a member of another tenant (run R18, 2026-12-25:
+// docs/research/2026-12-07-beyond-plain-text.md, "Result of R18, 2026-12-25"). The page that names
+// it for the update says "This method doesn't support federation", which the run's group with a
+// member of another tenant did not bear out. Microsoft words the permission widely: "Allows an app
+// to read and write 1 on 1 or group chats threads, on behalf of the signed-in user" (permissions
+// reference, updated 2026-12-24, read 2026-12-25).
+export const EDIT_SCOPES = ['Chat.ReadWrite', 'offline_access'] as const;
+
 // The operations an adapter may lack for a link. Each answers UNSUPPORTED when it does, never a
 // simulated success.
 export const CAPABILITIES = [
@@ -204,10 +219,17 @@ export interface MessageBody {
 	readonly content: string;
 }
 
-// An image pasted in a message, which Teams hosts: the id the bridge reads it by, and the size the
-// message shows it at, when its body gives one.
+// An image pasted in a message, which Teams hosts: the id the bridge reads it by, a key that stands
+// for the image whatever the edits of its message, and the size the message shows it at, when its
+// body gives one. Each edit that sends an image's tag back gives the image another id, which only
+// the adapter can tell from a new image: a message edited by anyone, the bridge included, would
+// otherwise show its image again (run R18, 2026-12-25, and the runs that followed it:
+// docs/research/2026-12-07-beyond-plain-text.md, "Result of R18, 2026-12-25"). The key is the id
+// of the image's first version, which the adapter works out from a form that Microsoft does not
+// promise: an id it does not know the form of is its own key, as before.
 export interface MessageImage {
 	readonly id: string;
+	readonly key: string;
 	readonly width: number | null;
 	readonly height: number | null;
 }
@@ -416,6 +438,12 @@ export interface TeamsAdapter {
 		link: LinkedAccount,
 		refreshToken: string
 	): Promise<AdapterResult<RefreshedAccess>>;
+	// The link's access to edit and delete its account's messages, which a refresh asks for with
+	// EDIT_SCOPES, apart, as for files: UNSUPPORTED where the tenant admin did not consent to it.
+	refreshEditAccess(
+		link: LinkedAccount,
+		refreshToken: string
+	): Promise<AdapterResult<RefreshedAccess>>;
 	listCapabilities(link: LinkedAccount): Promise<AdapterResult<readonly Capability[]>>;
 	// resolveIdentity: the Teams user an address names in the link's tenant.
 	resolveIdentity(link: LinkedAccount, email: string): Promise<AdapterResult<ResolvedIdentity>>;
@@ -496,6 +524,30 @@ export interface TeamsAdapter {
 		chatId: string,
 		messageId: string,
 		reactionType: string
+	): Promise<AdapterResult<null>>;
+	// editMessage: replaces the text of one of the chat's messages that the link's account wrote, with
+	// the access refreshEditAccess gave. An edit replaces the whole message, so that what it does not
+	// send, a quote, an image, a mention, is lost with a 204 all the same (run R18): the adapter reads
+	// the message first, and sends the new text around the quote's attachments, the attachments
+	// themselves and the images' tags as it read them; a mention and the text's formatting go. A
+	// message the account did not write is REFUSED, with isForbidden, and a message deleted in Teams
+	// NOT_FOUND, neither of which makes the edit call, where Graph answers 403 with the same code for
+	// both. An edit may be made again, as it leaves the message with the same text: a lost answer is
+	// TRANSIENT.
+	editMessage(
+		access: LinkAccess,
+		chatId: string,
+		messageId: string,
+		text: string
+	): Promise<AdapterResult<null>>;
+	// deleteMessage: deletes one of the chat's messages that the link's account wrote, which Teams
+	// keeps as a message deleted. A message the account did not write is REFUSED, with isForbidden,
+	// without the call, and one deleted already is done, as Graph answered a second deletion 204
+	// (run R18). NOT_FOUND for a message Teams does not hold.
+	deleteMessage(
+		access: LinkAccess,
+		chatId: string,
+		messageId: string
 	): Promise<AdapterResult<null>>;
 	// receiveEvents: the subscription operations.
 	createSubscription(

@@ -4,11 +4,15 @@ import { escapeHtml } from '../../infra/html.js';
 import {
 	GRAPH_USERS_URL,
 	makeHostedContentUrl,
+	makeMessageEdit,
 	type ChatCreation,
 	type ChatMembership,
 	type CreationRole,
 	type MemberCreation,
 	type MessageCreation,
+	type MessageEdit,
+	type MessageToChange,
+	type RawAttachment,
 	type ReplyCreation
 } from '../graph/protocol.js';
 import {
@@ -51,6 +55,9 @@ export interface PastedImage {
 
 export interface SimulatedHostedContent {
 	readonly id: string;
+	// The id it had before the last edit that sent its tag back, which Graph served still: the one
+	// before that, no more (the run of 2026-12-25 that followed R18, 23:32 Paris time).
+	readonly previousId?: string;
 	readonly contentType: string;
 	readonly bytes: Uint8Array;
 	readonly isReadable: boolean;
@@ -532,6 +539,83 @@ export class SimulatedChats {
 		return changed === null ? { status: 404 } : { status: 204, value: null };
 	}
 
+	// PATCH /chats/{chat-id}/messages/{message-id}, for the account that wrote the message, with an
+	// access token that carries EDIT_SCOPES: the message's body and attachments become what the
+	// request sends, as run R18 (2026-12-25) saw Graph do: a reply kept its quote only when the edit
+	// sent back its tag and its attachments, and a message kept an image only when the edit sent
+	// the image's tag back, which gave the image another hosted content id (renewHostedContents).
+	// The answer is 204 No Content (Update chatMessage, updated 2026-04-03, read 2026-12-25), and 403
+	// Forbidden, whose code is the same, for a message of another member and for a message deleted
+	// (run R18). The simulator notifies the message as updated, and sets when it was edited.
+	async editMessageAs(
+		accessToken: string,
+		chatId: string,
+		messageId: string,
+		edit: MessageEdit
+	): Promise<GraphAnswer<null>> {
+		await this.#microsoft.waitToAnswer();
+		const found = this.#findOwnMessage(accessToken, chatId, messageId);
+		if (!('message' in found)) return found;
+		if (found.message.deletedAt !== null) return { status: 403 };
+		await this.#replaceMessage(chatId, messageId, found.user.id, (message) =>
+			applyEdit(message, edit)
+		);
+		return { status: 204, value: null };
+	}
+
+	// What an application other than the bridge does when it edits a message through Graph: the new
+	// text, around the quote, the attachments and the images' tags as it read them, which gives each
+	// image another id, as the edit the bridge makes does. A test plays it to see the bridge meet what
+	// it did not make itself: the notification of such an edit comes as updated, with the images under
+	// their new ids. Null for a message the simulator does not hold.
+	async patchMessage(
+		chatId: string,
+		messageId: string,
+		text: string
+	): Promise<PostedMessage | null> {
+		const message = this.#findMessage(chatId, messageId);
+		if (message === null) return null;
+		const edit = makeMessageEdit(toMessageToChange(message), text);
+		return this.#replaceMessage(chatId, messageId, null, (current) => applyEdit(current, edit));
+	}
+
+	// POST /users/{user-id}/chats/{chat-id}/messages/{message-id}/softDelete, for the account that
+	// wrote the message, with an access token that carries EDIT_SCOPES: the message keeps its place,
+	// with the time it was deleted, and Graph notifies it as deleted. A second deletion answers 204
+	// too (run R18, 2026-12-25), and the page names no other answer (chatMessage: softDelete, updated
+	// 2025-07-23, read 2026-12-25): the simulator answers 403 for a message of another member, as an
+	// edit of one.
+	async softDeleteAs(
+		accessToken: string,
+		chatId: string,
+		messageId: string
+	): Promise<GraphAnswer<null>> {
+		await this.#microsoft.waitToAnswer();
+		const found = this.#findOwnMessage(accessToken, chatId, messageId);
+		if (!('message' in found)) return found;
+		if (found.message.deletedAt !== null) return { status: 204, value: null };
+		await this.deleteMessage(chatId, messageId);
+		return { status: 204, value: null };
+	}
+
+	// The message of the chat that the account wrote, for an access token that may edit and delete.
+	// An account without that permission, or one that did not write the message, is refused.
+	#findOwnMessage(
+		accessToken: string,
+		chatId: string,
+		messageId: string
+	):
+		| { readonly message: SimulatedMessage; readonly user: SimulatedUser }
+		| { readonly status: 401 | 403 | 404 } {
+		const found = this.#findAccountInChat(accessToken, chatId);
+		if (!('chat' in found)) return found;
+		const message = this.#findMessage(chatId, messageId);
+		if (message === null) return { status: 404 };
+		const isOwn = message.from?.id === found.user.id;
+		if (!this.#microsoft.hasEditAccess(accessToken) || !isOwn) return { status: 403 };
+		return { message, user: found.user };
+	}
+
 	// The member takes the reaction back, and the simulator notifies the message again, as updated.
 	async removeReaction(
 		chatId: string,
@@ -731,7 +815,7 @@ export class SimulatedChats {
 		this.#imageReads.set(chatId, now);
 		if (lastRead !== undefined && now - lastRead < IMAGE_READ_LIMIT_MS) return { status: 429 };
 		const content = this.#findMessage(chatId, messageId)?.hostedContents.find(
-			({ id }) => id === imageId
+			({ id, previousId }) => id === imageId || previousId === imageId
 		);
 		if (content === undefined) return { status: 404 };
 		return content.isReadable ? { status: 200, value: content } : { status: 400 };
@@ -1155,7 +1239,7 @@ function hostSentContents(creation: MessageCreation): Hosting {
 	return (chatId, messageId) => {
 		let { content } = creation.body;
 		const hostedContents = (creation.hostedContents ?? []).map((sent): SimulatedHostedContent => {
-			const id = randomBytes(32).toString('base64url');
+			const id = makeHostedContentId();
 			const src = escapeHtml(makeHostedContentUrl(chatId, messageId, id));
 			const temporaryId = sent['@microsoft.graph.temporaryId'];
 			content = content.replaceAll(`../hostedContents/${temporaryId}/$value`, src);
@@ -1179,7 +1263,7 @@ function hostImages(
 	images: readonly PastedImage[]
 ): Pick<SimulatedMessage, 'body' | 'hostedContents'> {
 	const hostedContents = images.map((image): SimulatedHostedContent => ({
-		id: image.id ?? randomBytes(32).toString('base64url'),
+		id: image.id ?? makeHostedContentId(),
 		contentType: image.contentType,
 		bytes: image.bytes,
 		isReadable: image.isReadable
@@ -1191,6 +1275,90 @@ function hostImages(
 		return `<p><span><img src="${escapeHtml(src)}"${width}${height}></span></p>`;
 	});
 	return { body: { ...body, content: body.content + imagesHtml.join('') }, hostedContents };
+}
+
+// The id of a hosted content as Graph gave nine of them (the run of 2026-12-25 that followed R18,
+// 23:32 Paris time): the base64 of `id=x_0-<region>-<hex>,type=1,url=https://<host>/v1/objects/
+// 0-<region>-<hex>/views/imgo`. Microsoft does not document the form.
+function makeHostedContentId(): string {
+	const object = `0-weu-${randomBytes(16).toString('hex')}`;
+	const id = `id=x_${object},type=1,url=https://as-prod.asyncgw.teams.microsoft.com/v1/objects/${object}/views/imgo`;
+	return Buffer.from(id, 'utf8').toString('base64');
+}
+
+// The id an edit that sends the image's tag back gives it: one more `x_` after `id=`, and nothing
+// else changed, the same stored object with the same bytes. An id of another form, as a test gave
+// one, is replaced by another of its own.
+function makeEditedHostedContentId(id: string): string {
+	const decoded = Buffer.from(id, 'base64').toString('utf8');
+	return decoded.startsWith('id=')
+		? Buffer.from(`id=x_${decoded.slice('id='.length)}`, 'utf8').toString('base64')
+		: makeHostedContentId();
+}
+
+// The body an edit sends, and the images the message still holds, each under another id, as Graph
+// gave each image another one when an edit sent its tag back, with the same bytes: the old id
+// served still, and the one before it no more. An image whose tag the body does not hold any longer
+// is gone. An image of another site, which Teams does not host, stays where it is when its tag
+// comes back, at the same address, and goes with the tag that does not (the run of 2026-12-25,
+// 23:30 Paris time).
+function renewHostedContents(
+	message: SimulatedMessage,
+	body: MessageBody
+): Pick<SimulatedMessage, 'body' | 'hostedContents'> {
+	let { content } = body;
+	const hostedContents: SimulatedHostedContent[] = [];
+	for (const hosted of message.hostedContents) {
+		const path = `/hostedContents/${encodeURIComponent(hosted.id)}/$value`;
+		if (!content.includes(path)) continue;
+		const id = makeEditedHostedContentId(hosted.id);
+		content = content.replaceAll(path, `/hostedContents/${encodeURIComponent(id)}/$value`);
+		hostedContents.push({ ...hosted, id, previousId: hosted.id });
+	}
+	return { body: { ...body, content }, hostedContents };
+}
+
+// A message as an edit or a deletion reads it first, its attachments as Graph would give them whole.
+export function toMessageToChange(message: SimulatedMessage): MessageToChange {
+	return {
+		senderId: message.from?.id ?? null,
+		isDeleted: message.deletedAt !== null,
+		body: message.body,
+		attachments: message.attachments.map(
+			({ id, contentType, content, contentUrl, name }): RawAttachment => ({
+				id,
+				contentType,
+				content,
+				contentUrl,
+				name
+			})
+		)
+	};
+}
+
+// The message once the request of an edit replaced its body and its attachments, its images under
+// their new ids, and Teams marked it edited.
+function applyEdit(message: SimulatedMessage, edit: MessageEdit): SimulatedMessage {
+	return {
+		...message,
+		...renewHostedContents(message, edit.body),
+		attachments: (edit.attachments ?? []).flatMap((raw) => toSimulatedAttachment(raw) ?? []),
+		lastEditedAt: new Date()
+	};
+}
+
+// An attachment an edit sends back, as the simulator keeps it; null for one that names no id or no
+// type.
+function toSimulatedAttachment(raw: RawAttachment): SimulatedAttachment | null {
+	const { id, contentType, content, contentUrl, name } = raw;
+	if (typeof id !== 'string' || typeof contentType !== 'string') return null;
+	return {
+		id,
+		contentType,
+		content: typeof content === 'string' ? content : null,
+		contentUrl: typeof contentUrl === 'string' ? contentUrl : null,
+		name: typeof name === 'string' ? name : null
+	};
 }
 
 // A reply's quote of a message, as Graph lists it with the reply: a messageReference attachment

@@ -461,10 +461,12 @@ function hasNothingToShow(
 	return text === '' && images.length === 0 && files.length === 0 && unshownAttachments === 0;
 }
 
-// The images of the message the bridge has not handled yet, by their keys, with their places.
+// The images of the message the bridge has not handled yet, by their keys, with their places. An
+// image's key is the same through the edits of its message, whoever makes them, though each gives
+// the image another id: an edited message does not show its images again (port.ts, MessageImage).
 function findPendingImages(message: TeamsMessage, handled: ReadonlySet<string>): PendingImage[] {
 	return message.images.flatMap((image, index) => {
-		const key = makeImageKey(image.id);
+		const key = makeImageKey(image.key);
 		return handled.has(key) ? [] : [{ index, image, key }];
 	});
 }

@@ -106,6 +106,7 @@ const memberChange = z.object({
 // A topic, or null to take it away.
 const topicChange = z.object({ topic: z.string().min(1).nullable() });
 const messageEdit = z.object({ html: z.string() });
+const messagePatch = z.object({ text: z.string() });
 const newReaction = z.object({ from: z.string().min(1), reactionType: z.string().min(1) });
 const listingHold = z.object({ held: z.boolean() });
 const health = z.object({ healthy: z.boolean() });
@@ -253,13 +254,15 @@ export function makeSimulatorServer(
 		return { externalUserState: microsoft.findExternalUserState(request.params.userId) };
 	});
 
-	// The tenant admin consents to the bridge reading files, or to it reading profile photos, or
-	// takes the consent back.
+	// The tenant admin consents to the bridge reading files, to it reading profile photos, or to it
+	// editing and deleting its accounts' messages, or takes the consent back.
 	const consents = {
 		'file-consent': (tenantId: string, isGranted: boolean) =>
 			microsoft.setFileConsent(tenantId, isGranted),
 		'photo-consent': (tenantId: string, isGranted: boolean) =>
-			microsoft.setPhotoConsent(tenantId, isGranted)
+			microsoft.setPhotoConsent(tenantId, isGranted),
+		'edit-consent': (tenantId: string, isGranted: boolean) =>
+			microsoft.setEditConsent(tenantId, isGranted)
 	};
 	for (const [path, setConsent] of Object.entries(consents)) {
 		app.put<{ Params: { tenantId: string } }>(
@@ -488,6 +491,19 @@ export function makeSimulatorServer(
 		}
 	);
 
+	// Another application edits the message through Graph, with the tags of its images as it read them.
+	app.post<{ Params: { chatId: string; messageId: string } }>(
+		'/_control/chats/:chatId/messages/:messageId/patches',
+		async (request, reply) => {
+			const parsed = messagePatch.safeParse(request.body);
+			if (!parsed.success) return reply.code(400).send({ error: 'Expected a text' });
+			const { chatId, messageId } = request.params;
+			const patched = await chats.patchMessage(chatId, messageId, parsed.data.text);
+			if (patched === null) return reply.code(404).send({ error: 'Unknown chat or message' });
+			return reply.code(201).send(makePostedView(patched));
+		}
+	);
+
 	app.post<{ Params: { chatId: string; messageId: string } }>(
 		'/_control/chats/:chatId/messages/:messageId/deletion',
 		async (request, reply) => {
@@ -679,7 +695,9 @@ function makeMessageView(message: SimulatedMessage): MessageView {
 			fromId: user.id
 		})),
 		isSystemEvent: message.eventDetail !== null,
-		createdDateTime: message.createdAt.toISOString()
+		createdDateTime: message.createdAt.toISOString(),
+		deletedDateTime: message.deletedAt?.toISOString() ?? null,
+		lastEditedDateTime: message.lastEditedAt?.toISOString() ?? null
 	};
 }
 
@@ -695,6 +713,9 @@ interface MessageView {
 	readonly reactions: readonly { readonly reactionType: string; readonly fromId: string }[];
 	readonly isSystemEvent: boolean;
 	readonly createdDateTime: string;
+	// When its writer deleted it, and when it was last edited, or null.
+	readonly deletedDateTime: string | null;
+	readonly lastEditedDateTime: string | null;
 }
 
 function makeSubscriptionView(subscription: SimulatedSubscription): SubscriptionView {

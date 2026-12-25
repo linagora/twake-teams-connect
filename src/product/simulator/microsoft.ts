@@ -3,6 +3,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 
 import { isValidClientAssertion } from '../client-assertion.js';
 import {
+	EDIT_SCOPES,
 	FILE_SCOPES,
 	makeCodeChallenge,
 	PHOTO_SCOPES,
@@ -23,6 +24,7 @@ export const CALLING_OPERATIONS = [
 	'refreshAccess',
 	'refreshFileAccess',
 	'refreshPhotoAccess',
+	'refreshEditAccess',
 	'createChat',
 	'createGroupChat',
 	'addMember',
@@ -33,6 +35,8 @@ export const CALLING_OPERATIONS = [
 	'sendReply',
 	'setReaction',
 	'unsetReaction',
+	'editMessage',
+	'deleteMessage',
 	'createSubscription',
 	'renewSubscription',
 	'deleteSubscription',
@@ -278,6 +282,8 @@ export interface MicrosoftState {
 	readonly fileAccessTokens: ReadonlySet<string>;
 	readonly photoConsents: ReadonlySet<string>;
 	readonly photoAccessTokens: ReadonlySet<string>;
+	readonly editConsents: ReadonlySet<string>;
+	readonly editAccessTokens: ReadonlySet<string>;
 	readonly photos: ReadonlyMap<string, ImageContent>;
 }
 
@@ -325,6 +331,10 @@ export class SimulatedMicrosoft {
 	readonly #photoConsents = new Set<string>();
 	// The access tokens that read profile photos.
 	readonly #photoAccessTokens = new Set<string>();
+	// The tenants whose tenant admin consented to EDIT_SCOPES, which no sign-in asks for either.
+	readonly #editConsents = new Set<string>();
+	// The access tokens that edit and delete their account's messages.
+	readonly #editAccessTokens = new Set<string>();
 	// The users' profile photos, by user id.
 	readonly #photos = new Map<string, ImageContent>();
 	#healthy = true;
@@ -496,6 +506,15 @@ export class SimulatedMicrosoft {
 		if (!this.#tenants.has(tenantId)) return false;
 		if (isGranted) this.#photoConsents.add(tenantId);
 		else this.#photoConsents.delete(tenantId);
+		return true;
+	}
+
+	// The tenant admin consents to the bridge editing and deleting its accounts' messages, or takes
+	// the consent back.
+	setEditConsent(tenantId: string, isGranted: boolean): boolean {
+		if (!this.#tenants.has(tenantId)) return false;
+		if (isGranted) this.#editConsents.add(tenantId);
+		else this.#editConsents.delete(tenantId);
 		return true;
 	}
 
@@ -890,6 +909,9 @@ export class SimulatedMicrosoft {
 		if (issued.ok && PHOTO_SCOPES.every((scope) => refresh.scopes.includes(scope))) {
 			this.#photoAccessTokens.add(issued.accessToken);
 		}
+		if (issued.ok && EDIT_SCOPES.every((scope) => refresh.scopes.includes(scope))) {
+			this.#editAccessTokens.add(issued.accessToken);
+		}
 		return issued;
 	}
 
@@ -962,6 +984,16 @@ export class SimulatedMicrosoft {
 		return this.#photoAccessTokens.has(accessToken);
 	}
 
+	// Whether the access token came from a refresh that asked for EDIT_SCOPES. Entra put every scope
+	// the tenant had consented to in the token of a refresh that asked for other scopes (run R18,
+	// 2026-12-25: a refresh for User.Read alone gave a token that carried Chat.ReadWrite), so that
+	// the access of a link's chats may edit too where the tenant consented, which the run did not
+	// try with the bridge's app; the simulator lets only the access asked for them edit and delete,
+	// the one the bridge edits and deletes with.
+	hasEditAccess(accessToken: string): boolean {
+		return this.#editAccessTokens.has(accessToken);
+	}
+
 	// Every token issued, for tests to hide them as canaries.
 	listIssuedTokens(): string[] {
 		return [...this.#accessTokens.keys(), ...this.#refreshTokens.keys()];
@@ -981,6 +1013,8 @@ export class SimulatedMicrosoft {
 			fileAccessTokens: this.#fileAccessTokens,
 			photoConsents: this.#photoConsents,
 			photoAccessTokens: this.#photoAccessTokens,
+			editConsents: this.#editConsents,
+			editAccessTokens: this.#editAccessTokens,
 			photos: this.#photos
 		};
 	}
@@ -997,18 +1031,21 @@ export class SimulatedMicrosoft {
 		replaceMembers(this.#fileAccessTokens, state.fileAccessTokens);
 		replaceMembers(this.#photoConsents, state.photoConsents);
 		replaceMembers(this.#photoAccessTokens, state.photoAccessTokens);
+		replaceMembers(this.#editConsents, state.editConsents);
+		replaceMembers(this.#editAccessTokens, state.editAccessTokens);
 		replaceEntries(this.#photos, state.photos);
 	}
 
 	// The scopes that a refresh of the bridge's app may ask for in the tenant: the sign-in's, which each
-	// account consents to as it signs in, FILE_SCOPES and PHOTO_SCOPES once a test consented to them by its
-	// controls, and whatever the app's grant for every account holds in the directory, which a session writes
-	// where a box of its page was ticked.
+	// account consents to as it signs in, FILE_SCOPES, PHOTO_SCOPES and EDIT_SCOPES once a test consented to
+	// them by its controls, and whatever the app's grant for every account holds in the directory, which a
+	// session writes where a box of its page was ticked.
 	#listConsentedScopes(tenantId: string): ReadonlySet<string> {
 		return new Set([
 			...SIGN_IN_SCOPES,
 			...(this.#fileConsents.has(tenantId) ? FILE_SCOPES : []),
 			...(this.#photoConsents.has(tenantId) ? PHOTO_SCOPES : []),
+			...(this.#editConsents.has(tenantId) ? EDIT_SCOPES : []),
 			...this.directory.listAllAccountsGrantScopes(tenantId, this.#app.clientId)
 		]);
 	}

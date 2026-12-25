@@ -53,6 +53,10 @@ const settingsSchema = z.object({
 	// An access token of the writer that carries Chat.ReadWrite, for the cases that change a chat's
 	// topic: they run once it is given.
 	CONTRACT_TOPIC_ACCESS_TOKEN: setting(z.string().min(1).optional()),
+	// An access token of the guest account that carries Chat.ReadWrite, for the cases that edit and
+	// delete its messages (run R18, 2026-12-25): they run once it is given, a person getting one right
+	// before the run, as it expires within the hour.
+	CONTRACT_EDIT_ACCESS_TOKEN: setting(z.string().min(1).optional()),
 	CONTRACT_RECEIVER_URL: setting(z.url({ protocol: /^https$/ })),
 	CONTRACT_RECEIVER_PORT: setting(port.optional()),
 	CONTRACT_CALLBACK_PORT: setting(port.default(8765)),
@@ -132,6 +136,11 @@ describeTeamsAdapterContract('Graph', async () => {
 		withoutMemberChanges: null,
 		withoutFileConsent: null,
 		withoutPhotoConsent: null,
+		withoutEditConsent: null,
+		editAccess:
+			settings.CONTRACT_EDIT_ACCESS_TOKEN === undefined
+				? null
+				: { accessToken: settings.CONTRACT_EDIT_ACCESS_TOKEN },
 		// The writer, to whom the tenant admin gave a photo, a JPEG, for run R12 on 2026-12-14
 		// (docs/research/2026-12-07-beyond-plain-text.md, section 10): a run whose writer has none
 		// fails NOT_FOUND here.

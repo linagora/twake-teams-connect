@@ -31,9 +31,32 @@ export const IMAGE_READ_SPACING_MS = 1_200;
 
 // The address Graph gives an image it hosts in a message, in the message's body: the $value of the
 // message's hosted content (List messages in a chat, updated 2025-07-23, read 2026-12-06: the media
-// note, A.1).
+// note, A.1). The id is percent-encoded, since the base64 it is holds `=`, and may hold `+` and `/`:
+// Graph answered `200` with the same bytes to the encoded id and to the bare one, for five images
+// whose ids ended with two `=` signs (run of 2026-12-25, 23:58 Paris time).
 export function makeHostedContentUrl(chatId: string, messageId: string, imageId: string): string {
-	return `https://graph.microsoft.com/v1.0/chats/${chatId}/messages/${messageId}/hostedContents/${imageId}/$value`;
+	return `https://graph.microsoft.com/v1.0/chats/${chatId}/messages/${messageId}/hostedContents/${encodeURIComponent(imageId)}/$value`;
+}
+
+// The id of a hosted content is, as far as nine of them showed (the run of 2026-12-25 that followed
+// R18, 23:32 Paris time), the base64 of `id=x_0-<region>-<hex>,type=1,url=https://<host>/v1/objects/
+// 0-<region>-<hex>/views/…`. Each edit that sends the image's tag back adds one more `x_` after
+// `id=`, and nothing else: the same stored object, the same bytes, and only the last two ids read.
+// The image's key is its id with a single `x_`, the form of an image no edit changed, so that an
+// image the bridge relayed before an edit, whose id was recorded as it was, keeps its key.
+// Microsoft promises none of it: an id whose decoded text has another form is its own key, which
+// gives the behaviour the bridge had before it knew of the prefix: an edited image reads as a new
+// one. An id with a single prefix is returned as it came, so that nothing depends on how this
+// would write it again.
+const EDITED_ID_PREFIX = /^id=((?:x_)+)/;
+
+export function computeImageKey(id: string): string {
+	const decoded = Buffer.from(id, 'base64').toString('utf8');
+	const prefix = EDITED_ID_PREFIX.exec(decoded)?.[1];
+	if (prefix === undefined || prefix.length === 2) return id;
+	return Buffer.from(`id=x_${decoded.slice('id='.length + prefix.length)}`, 'utf8').toString(
+		'base64'
+	);
 }
 
 const GRAPH_HOST = 'graph.microsoft.com';
@@ -43,7 +66,9 @@ const HOSTED_CONTENT_PATH =
 // The images Teams hosts in a message, in the order its body shows them: each is an img whose src
 // is its hosted content's $value at Graph, beside an empty attachments (the media note, A.1). An img
 // of another source, such as a picture of another site, is not one, nor is a custom emoji, which
-// Teams holds in the same store but writes as a customemoji element.
+// Teams holds in the same store but writes as a customemoji element. An image is listed once by
+// its key, its first tag: two tags of one object, one with the prefix of another edit, would show
+// it twice in the room, where only one record of it is kept.
 export function getHostedImages(body: MessageBody): MessageImage[] {
 	if (body.contentType !== 'html') return [];
 	const images: MessageImage[] = [];
@@ -52,9 +77,12 @@ export function getHostedImages(body: MessageBody): MessageImage[] {
 			onopentag: (name, attributes) => {
 				if (name !== 'img') return;
 				const id = readHostedContentId(attributes['src']);
-				if (id === null || images.some((image) => image.id === id)) return;
+				if (id === null) return;
+				const key = computeImageKey(id);
+				if (images.some((image) => image.key === key)) return;
 				images.push({
 					id,
+					key,
 					width: parseDimension(attributes['width']),
 					height: parseDimension(attributes['height'])
 				});
@@ -266,6 +294,129 @@ export function makeReplyCreation(quotedMessageId: string, text: string): ReplyC
 // Plain text as an HTML paragraph that shows it as written, its line breaks included.
 function makeHtmlParagraph(text: string): string {
 	return `<p>${escapeHtml(text).replaceAll('\n', '<br>')}</p>`;
+}
+
+// An attachment as Graph gave it with a message, whole: an edit sends the attachments back as it
+// read them, for Graph keeps a reply's quote only then (run R18, 2026-12-25:
+// docs/research/2026-12-07-beyond-plain-text.md, "Result of R18, 2026-12-25").
+export type RawAttachment = Readonly<Record<string, unknown>>;
+
+// What an edit sends: "the properties that need to be changed" (Update chatMessage, updated
+// 2026-04-03, read 2026-12-25), which are the body and, for a message that has them, its attachments.
+export interface MessageEdit {
+	readonly body: MessageBody;
+	readonly attachments?: readonly RawAttachment[];
+}
+
+// A message as an edit or a deletion reads it before it changes it: who wrote it, whether its writer
+// deleted it, its body, and its attachments as Graph gave them.
+export interface MessageToChange {
+	readonly senderId: string | null;
+	readonly isDeleted: boolean;
+	readonly body: MessageBody;
+	readonly attachments: readonly RawAttachment[];
+}
+
+// What an edit sends again of the message it replaces: the tags that name the messages a reply
+// quotes, which come first, the images' tags, and the tags that name the other attachments, which
+// come last, as a file's does (run R3).
+interface KeptParts {
+	readonly quotes: string[];
+	readonly images: string[];
+	readonly others: string[];
+}
+
+// An edit replaces the whole message: "specifying the properties that need to be changed" (Update
+// chatMessage, updated 2026-04-03, read 2026-12-25) was no promise that the rest stays. Run R18
+// (2026-12-25) saw each of these go with a 204 all the same: the quote of a reply when the edit sent
+// back the tag alone, or the text alone; an image when the edit sent the text alone; a mention. It
+// saw them stay when the edit sent back the `<attachment>` tag and the attachments as read, and the
+// `<img>` tag as read. The tag of every image goes back, whatever its address: an image of another
+// site, which stays at that site, went with an edit of the text alone and stayed with the tag as
+// read, at the same address (a run of 2026-12-25 after R18, 23:30 Paris time). The new text, as a
+// paragraph, goes between the quotes and the images; a mention and the text's formatting are gone.
+// The body is HTML, whatever the message was: a message the bridge created as text turned to HTML at
+// an edit in HTML, and stayed text at one in text (a run of 2026-12-25 after R18), where the HTML
+// is the one path that holds the quote's tag. Teams writes an emoji as an element of its own, not as
+// an image (Get chatMessage, example 4, updated 2025-07-23, read 2026-12-05, as `text.ts` cites
+// it), so that no `<img>` stands for a character of the text.
+export function makeMessageEdit(
+	{ body, attachments }: Pick<MessageToChange, 'body' | 'attachments'>,
+	text: string
+): MessageEdit {
+	const kept = findKeptParts(body, attachments);
+	const content = [...kept.quotes, makeCaptionHtml(text), ...kept.images, ...kept.others].join('');
+	return {
+		body: { contentType: 'html', content },
+		...(attachments.length === 0 ? {} : { attachments })
+	};
+}
+
+function findKeptParts(body: MessageBody, attachments: readonly RawAttachment[]): KeptParts {
+	const kept: KeptParts = { quotes: [], images: [], others: [] };
+	if (body.contentType !== 'html') return kept;
+	const quotedIds = new Set(
+		attachments.flatMap((attachment) => {
+			const id = attachment['id'];
+			return attachment['contentType'] === 'messageReference' && typeof id === 'string' ? [id] : [];
+		})
+	);
+	const parser = new Parser(
+		{
+			onopentag: (name, attributes) => {
+				if (name === 'attachment') {
+					const id = attributes['id'];
+					if (!isFilled(id)) return;
+					const tag = `<attachment id="${escapeHtml(id)}"></attachment>`;
+					(quotedIds.has(id) ? kept.quotes : kept.others).push(tag);
+				} else if (name === 'img') {
+					kept.images.push(makeImageTag(attributes));
+				}
+			}
+		},
+		{ decodeEntities: true, recognizeSelfClosing: true }
+	);
+	parser.write(body.content);
+	parser.end();
+	return kept;
+}
+
+const ATTRIBUTE_NAME = /^[A-Za-z][A-Za-z0-9:_-]*$/;
+
+// The image's tag as it was read, each attribute again between quotes.
+function makeImageTag(attributes: Readonly<Record<string, string>>): string {
+	const written = Object.entries(attributes)
+		.filter(([name]) => ATTRIBUTE_NAME.test(name))
+		.map(([name, value]) => `${name}="${escapeHtml(value)}"`);
+	return `<img ${written.join(' ')}>`;
+}
+
+// What Graph answers an edit or a deletion of a message that the access's account did not write:
+// 403 Forbidden with the code it gives a message deleted too (run R18). The adapters answer it
+// before the call, so that the bridge never touches a message that the author of its change did not
+// write.
+export const NOT_THE_AUTHOR: FailedResult = { ok: false, failure: 'REFUSED', isForbidden: true };
+
+// What the message read says of an edit asked for: null when it goes on, or the failure that ends it.
+// A message deleted in Teams has nothing to edit, whoever wrote it, and an edit of one the account
+// did not write is refused.
+export function checkEdit(message: MessageToChange, account: LinkedAccount): FailedResult | null {
+	if (message.isDeleted) return { ok: false, failure: 'NOT_FOUND' };
+	return isAuthor(message, account) ? null : NOT_THE_AUTHOR;
+}
+
+// The same for a deletion: 'done' for a message deleted in Teams already, which a second deletion
+// leaves as it is (run R18 answered it 204), whoever wrote it.
+export function checkDeletion(
+	message: MessageToChange,
+	account: LinkedAccount
+): FailedResult | 'done' | null {
+	if (message.isDeleted) return 'done';
+	return isAuthor(message, account) ? null : NOT_THE_AUTHOR;
+}
+
+function isAuthor(message: MessageToChange, account: LinkedAccount): boolean {
+	return message.senderId?.toLowerCase() === account.teamsUserId.toLowerCase();
 }
 
 // The body of a subscription request, as Graph receives it.

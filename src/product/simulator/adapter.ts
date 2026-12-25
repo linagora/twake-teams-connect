@@ -3,6 +3,8 @@ import { callSpaced, makeSpacing } from '../../infra/spacing.js';
 import { makeClientAssertion } from '../client-assertion.js';
 import {
 	IMAGE_READ_SPACING_MS,
+	checkDeletion,
+	checkEdit,
 	computeUnshownAttachmentCount,
 	findMembershipId,
 	getAttachedFiles,
@@ -13,6 +15,7 @@ import {
 	makeGroupChatCreation,
 	makeImageMessageCreation,
 	makeMessageCreation,
+	makeMessageEdit,
 	makePersonMember,
 	makeReplyCreation,
 	makeSubscriptionCreation,
@@ -27,6 +30,7 @@ import {
 	type CallFailure
 } from '../graph/protocol.js';
 import {
+	EDIT_SCOPES,
 	FILE_SCOPES,
 	PHOTO_SCOPES,
 	SIGN_IN_SCOPES,
@@ -50,12 +54,13 @@ import {
 	type TeamsAdapter,
 	type TeamsMessage
 } from '../port.js';
-import type {
-	ChatWithLastMessage,
-	ChatWithMembers,
-	SimulatedChats,
-	SimulatedFile,
-	SimulatedMessage
+import {
+	toMessageToChange,
+	type ChatWithLastMessage,
+	type ChatWithMembers,
+	type SimulatedChats,
+	type SimulatedFile,
+	type SimulatedMessage
 } from './chats.js';
 import type { GraphAnswer, SimulatedGraph, SimulatedSubscription } from './graph.js';
 import type {
@@ -106,15 +111,16 @@ function authenticateClient(
 type FailureReading = (failure: CallFailure) => AdapterResult<never>;
 
 // The operations that call the token endpoint.
-type TokenOperation = 'connect' | 'refreshAccess' | 'refreshFileAccess' | 'refreshPhotoAccess';
+type TokenOperation =
+	'connect' | 'refreshAccess' | 'refreshFileAccess' | 'refreshPhotoAccess' | 'refreshEditAccess';
 
 // What an operation reads each error of the token endpoint as.
 type TokenErrorReading = Readonly<Record<TokenError, AdapterFailure>>;
 
 // What a refused token request means, as protocol.ts reads Graph's token endpoint: the link's
 // refresh token no longer serves, a permission lacks consent, Microsoft rejected the bridge's own
-// credentials, or Microsoft was too busy to answer. A refusal of the files or the photo access
-// alone breaks no link, and a refused sign-in links nothing.
+// credentials, or Microsoft was too busy to answer. A refusal of the files, the photo or the edit
+// access alone breaks no link, and a refused sign-in links nothing.
 const TOKEN_FAILURES: Readonly<Record<TokenOperation, TokenErrorReading>> = {
 	connect: {
 		invalid_grant: 'REFUSED',
@@ -139,6 +145,12 @@ const TOKEN_FAILURES: Readonly<Record<TokenOperation, TokenErrorReading>> = {
 		consent_required: 'UNSUPPORTED',
 		invalid_client: 'CREDENTIALS_REJECTED',
 		temporarily_unavailable: 'TRANSIENT'
+	},
+	refreshEditAccess: {
+		invalid_grant: 'REFUSED',
+		consent_required: 'UNSUPPORTED',
+		invalid_client: 'CREDENTIALS_REJECTED',
+		temporarily_unavailable: 'TRANSIENT'
 	}
 };
 
@@ -148,7 +160,8 @@ const TOKEN_FAULT_READINGS: Readonly<Record<TokenOperation, FailureReading>> = {
 	connect: toTokenFailure,
 	refreshAccess: toRefreshFailure,
 	refreshFileAccess: toApartAccessFailure,
-	refreshPhotoAccess: toApartAccessFailure
+	refreshPhotoAccess: toApartAccessFailure,
+	refreshEditAccess: toApartAccessFailure
 };
 
 // The TeamsAdapter on the simulator: it calls the simulated Microsoft as the Graph adapter calls
@@ -242,6 +255,8 @@ export function makeSimulatorAdapter(options: SimulatorAdapterOptions): TeamsAda
 			refreshLink('refreshFileAccess', FILE_SCOPES, link, refreshToken),
 		refreshPhotoAccess: (link, refreshToken) =>
 			refreshLink('refreshPhotoAccess', PHOTO_SCOPES, link, refreshToken),
+		refreshEditAccess: (link, refreshToken) =>
+			refreshLink('refreshEditAccess', EDIT_SCOPES, link, refreshToken),
 		listCapabilities: async (link) => {
 			const capabilities = findCapabilities(link);
 			return capabilities === null
@@ -370,6 +385,37 @@ export function makeSimulatorAdapter(options: SimulatorAdapterOptions): TeamsAda
 						await chats.unsetReactionAs(access.accessToken, chatId, messageId, reactionType)
 					)
 				)
+			),
+		// As the Graph adapter does: the message is read, and what it holds, with who wrote it, decides
+		// what the edit sends and whether it is made.
+		editMessage: (access, chatId, messageId, text) =>
+			ifCapable(access, 'sendMessage', () =>
+				callMicrosoft('editMessage', toAdapterFailure, async (): Promise<AdapterResult<null>> => {
+					const read = await chats.readMessage(access.accessToken, chatId, messageId);
+					if (!('value' in read)) return toAdapterFailure(makeStatusFailure(read.status));
+					const message = toMessageToChange(read.value);
+					const refusal = checkEdit(message, access);
+					if (refusal !== null) return refusal;
+					return toNothing(
+						await chats.editMessageAs(
+							access.accessToken,
+							chatId,
+							messageId,
+							makeMessageEdit(message, text)
+						)
+					);
+				})
+			),
+		deleteMessage: (access, chatId, messageId) =>
+			ifCapable(access, 'sendMessage', () =>
+				callMicrosoft('deleteMessage', toAdapterFailure, async (): Promise<AdapterResult<null>> => {
+					const read = await chats.readMessage(access.accessToken, chatId, messageId);
+					if (!('value' in read)) return toAdapterFailure(makeStatusFailure(read.status));
+					const checked = checkDeletion(toMessageToChange(read.value), access);
+					if (checked === 'done') return { ok: true, value: null };
+					if (checked !== null) return checked;
+					return toNothing(await chats.softDeleteAs(access.accessToken, chatId, messageId));
+				})
 			),
 		createSubscription: (access, request) =>
 			ifCapable(access, 'receiveEvents', () =>
