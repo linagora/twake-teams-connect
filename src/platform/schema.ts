@@ -239,7 +239,12 @@ export const CONNECTION_FAILURES = [
 	'name taken',
 	'credentials rejected',
 	'microsoft unavailable',
-	'not connected'
+	'not connected',
+	// An update URL's session met a session that is setting the tenant up: the URL stays pending.
+	'setup running',
+	// An update URL's tenant is not one that a session sets up any more: the bridge no longer holds it,
+	// or it was connected again by hand. An expected case, which no fault of the platform causes.
+	'no tenant setup'
 ] as const;
 export type ConnectionFailure = (typeof CONNECTION_FAILURES)[number];
 

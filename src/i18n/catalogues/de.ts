@@ -156,6 +156,26 @@ export const GERMAN: Catalogue = {
 				elsewhereMessage: `Diese Seite ist für den Browser bestimmt, der die Einrichtung gestartet hat, und nur für kurze Zeit. Öffnen Sie sie in diesem Browser; ist die Zeit abgelaufen, fragen Sie die Person, die Ihnen die Verbindungs-URL geschickt hat.`
 			}
 		},
+		update: {
+			title: 'Ihren Microsoft 365-Mandanten aktualisieren',
+			intro: (organization, rolePhrase) =>
+				`Die Organisation ${organization} bittet Sie, die ausstehenden Änderungen in Ihrem Microsoft 365-Mandanten anzuwenden, der mit ihrem Twake Chat verbunden ist, ${rolePhrase}.`,
+			changesTitle: 'Ausstehende Änderungen in Ihrem Mandanten',
+			changesIntro: {
+				home: `Seit der Einrichtung Ihres Mandanten hat die Organisation diese Personen zu ihrer Zulassungsliste hinzugefügt. Die Sitzung findet das Konto jeder Person unter der E-Mail-Adresse unten und weist es der App ${APP_NAME} zu, sodass sich die Person bei der App anmelden kann:`,
+				partner: `Seit der Einrichtung Ihres Mandanten hat die Organisation diese Personen zu ihrer Zulassungsliste hinzugefügt. Die Sitzung findet das Gastkonto jeder Person unter der E-Mail-Adresse unten, lädt eines ein, wo Ihr Mandant keines hat, und weist es der App ${APP_NAME} zu, sodass sich die Person bei der App anmelden kann. Wenn Ihr Mandant einschränkt, wer Gäste einladen darf, braucht Ihr Konto außerdem die Rolle Gastladener (Guest Inviter) oder Benutzer-Administrator (User Administrator) von Microsoft Entra:`
+			},
+			noChanges:
+				'Es steht keine Änderung aus: Die Sitzung prüft nur, ob Ihr Mandant so ist, wie es die Zulassungsliste der Organisation verlangt, und löscht danach ihre Onboarding-App aus Ihrem Mandanten.',
+			againTitle: 'Warum Microsoft Ihre Einwilligung erneut verlangt',
+			again:
+				'Jede Sitzung löscht die Onboarding-App am Ende aus Ihrem Mandanten, sodass nichts davon dort bleibt. Microsoft zeigt deshalb seine Zustimmungsseite erneut, die Sie nur für Ihr eigenes Konto annehmen. Sie verlangt nur die Berechtigungen, die die obigen Änderungen brauchen.',
+			apply:
+				'Die Plattform wendet die obigen Änderungen auf Ihren Mandanten an, löscht die Onboarding-App aus Ihrem Mandanten und behält kein Token.',
+			validity: (expiresAt, formats) =>
+				`Diese Aktualisierungs-URL funktioniert nur einmal und läuft am ${formats.date(expiresAt)} ab.`,
+			done: `Die Plattform hat die ausstehenden Änderungen in Ihrem Mandanten angewendet, danach ihre Onboarding-App aus Ihrem Mandanten gelöscht und kein Token behalten.`
+		},
 		failures: {
 			unknown: {
 				title: 'Unbekannte Verbindungs-URL',
@@ -241,6 +261,68 @@ export const GERMAN: Catalogue = {
 				title: 'Mandant nicht verbunden',
 				message:
 					'Die Bridge konnte Ihren Mandanten nicht aufnehmen: Es ist kein Mandant verbunden. Öffnen Sie die Verbindungs-URL in einigen Minuten erneut oder wenden Sie sich an die Person, die sie Ihnen geschickt hat.'
+			},
+			'setup running': {
+				title: 'Einrichtung läuft',
+				message:
+					'Eine Einrichtung Ihres Mandanten läuft: Nichts hat sich geändert, und diese URL funktioniert weiterhin. Warten Sie, bis sie endet, und öffnen Sie diese URL dann erneut.'
+			},
+			'no tenant setup': {
+				title: 'Nichts zu aktualisieren',
+				message:
+					'Die Plattform richtet den Mandanten, für den diese URL gilt, nicht mehr ein: Er wurde getrennt oder von Hand erneut verbunden. Nichts hat sich geändert. Wenden Sie sich an die Person, die Ihnen diese URL geschickt hat.'
+			}
+		},
+		updateFailures: {
+			used: {
+				title: 'Aktualisierungs-URL bereits verwendet',
+				message:
+					'Diese Aktualisierungs-URL wurde bereits verwendet und kann nur einmal genutzt werden. Wenn in Ihrem Mandanten noch Änderungen ausstehen, bitten Sie die Person, die sie Ihnen geschickt hat, um eine neue.'
+			},
+			expired: {
+				title: 'Aktualisierungs-URL abgelaufen',
+				message:
+					'Diese Aktualisierungs-URL ist abgelaufen. Bitten Sie die Person, die sie Ihnen geschickt hat, um eine neue.'
+			},
+			revoked: {
+				title: 'Aktualisierungs-URL widerrufen',
+				message:
+					'Diese Aktualisierungs-URL wurde widerrufen, daher hat die Plattform nichts in Ihrem Mandanten geändert. Bitten Sie die Person, die sie Ihnen geschickt hat, um eine neue.'
+			},
+			'other browser': {
+				title: 'Anderer Browser',
+				message:
+					'Diese Antwort von Microsoft ist in einem anderen Browser angekommen als in dem, der die Aktualisierung gestartet hat, daher hat die Plattform nichts in Ihrem Mandanten geändert. Öffnen Sie diese URL erneut, in einem einzigen Browser, und gehen Sie alle Seiten von Anfang bis Ende durch.'
+			},
+			'bridge unavailable': {
+				title: 'Aktualisierung vorübergehend nicht verfügbar',
+				message:
+					'Die Bridge der Organisation ist derzeit nicht verfügbar, daher hat die Plattform nichts in Ihrem Mandanten geändert. Öffnen Sie diese URL in einigen Minuten erneut oder wenden Sie sich an die Person, die sie Ihnen geschickt hat.'
+			},
+			'consent refused': {
+				title: 'Einwilligung nicht erteilt',
+				message:
+					'Microsoft hat die Einwilligung nicht erteilt, daher hat die Plattform nichts in Ihrem Mandanten geändert. Öffnen Sie diese URL erneut und beginnen Sie mit einem Administratorkonto Ihres Mandanten von vorn.'
+			},
+			'sign-in refused': {
+				title: 'Anmeldung unterbrochen',
+				message:
+					'Die Anmeldung bei Ihrem Mandanten wurde nicht abgeschlossen, daher hat die Plattform dort nichts geändert. Öffnen Sie diese URL erneut, um von vorn zu beginnen.'
+			},
+			'other tenant': {
+				title: 'Nicht der Mandant dieser URL',
+				message:
+					'Das Konto, das sich angemeldet hat, gehört nicht zu dem Mandanten, für den diese URL gilt, daher hat die Plattform nichts geändert. Öffnen Sie diese URL erneut und melden Sie sich mit einem Administratorkonto des betreffenden Mandanten an.'
+			},
+			'credentials rejected': {
+				title: 'Aktualisierung vorerst nicht möglich',
+				message:
+					'Die Aktualisierung konnte nicht durchgeführt werden: Das Problem liegt auf unserer Seite, und wir wurden benachrichtigt. Die Plattform hat nichts in Ihrem Mandanten geändert. Öffnen Sie diese URL in einigen Stunden erneut.'
+			},
+			'microsoft unavailable': {
+				title: 'Microsoft antwortet nicht',
+				message:
+					'Microsoft hat nicht wie erwartet oder nicht rechtzeitig geantwortet, daher hat die Plattform nichts in Ihrem Mandanten geändert. Öffnen Sie diese URL in einigen Minuten erneut.'
 			}
 		}
 	},

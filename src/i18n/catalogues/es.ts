@@ -160,6 +160,26 @@ export const SPANISH: Catalogue = {
 				elsewhereMessage: `Esta página es para el navegador que inició la preparación, y solo durante poco tiempo. Ábrala en ese navegador; si ese tiempo ha pasado, pregunte a la persona que le envió la URL de conexión.`
 			}
 		},
+		update: {
+			title: 'Actualizar su inquilino de Microsoft 365',
+			intro: (organization, rolePhrase) =>
+				`${organization} le pide que aplique los cambios pendientes en su inquilino de Microsoft 365, que está conectado al Twake Chat de la organización, ${rolePhrase}.`,
+			changesTitle: 'Cambios pendientes en su inquilino',
+			changesIntro: {
+				home: `Desde la preparación de su inquilino, la organización ha añadido a estas personas a su lista de permitidos. La sesión busca la cuenta de cada una con la dirección de correo electrónico indicada y la asigna a la aplicación ${APP_NAME}, para que la persona pueda iniciar sesión en ella:`,
+				partner: `Desde la preparación de su inquilino, la organización ha añadido a estas personas a su lista de permitidos. La sesión busca la cuenta de invitado de cada una con la dirección de correo electrónico indicada, invita una donde su inquilino no tiene ninguna, y la asigna a la aplicación ${APP_NAME}, para que la persona pueda iniciar sesión en ella. Si su inquilino limita quién puede invitar a invitados, su cuenta necesita además el rol Invitador de invitados (Guest Inviter) o Administrador de usuarios (User Administrator) de Microsoft Entra:`
+			},
+			noChanges:
+				'No hay ningún cambio pendiente: la sesión solo comprueba que su inquilino está como lo pide la lista de permitidos de la organización, y después elimina de su inquilino su aplicación de incorporación.',
+			againTitle: 'Por qué Microsoft le vuelve a pedir su consentimiento',
+			again:
+				'Cada sesión elimina de su inquilino la aplicación de incorporación al terminar, para que no quede nada de ella. Por eso Microsoft vuelve a mostrar su página de consentimiento, que usted acepta solo para su propia cuenta. Solo pide los permisos que necesitan los cambios de arriba.',
+			apply:
+				'La plataforma aplica los cambios de arriba a su inquilino, elimina de su inquilino la aplicación de incorporación y no conserva ningún token.',
+			validity: (expiresAt, formats) =>
+				`Esta URL de actualización solo puede utilizarse una vez y caduca el ${formats.date(expiresAt)}.`,
+			done: `La plataforma aplicó los cambios pendientes en su inquilino. Luego eliminó de su inquilino su aplicación de incorporación y no conservó ningún token.`
+		},
 		failures: {
 			unknown: {
 				title: 'URL de conexión desconocida',
@@ -244,6 +264,68 @@ export const SPANISH: Catalogue = {
 				title: 'Inquilino no conectado',
 				message:
 					'El puente no pudo recibir su inquilino: no hay ningún inquilino conectado. Vuelva a abrir la URL de conexión dentro de unos minutos, o pregunte a la persona que se la envió.'
+			},
+			'setup running': {
+				title: 'Preparación en curso',
+				message:
+					'Se está ejecutando una preparación de su inquilino: no ha cambiado nada y esta URL sigue funcionando. Espere a que termine y vuelva a abrir esta URL.'
+			},
+			'no tenant setup': {
+				title: 'Nada que actualizar',
+				message:
+					'La plataforma ya no prepara el inquilino al que corresponde esta URL: se desconectó o se volvió a conectar a mano. No ha cambiado nada. Pregunte a la persona que le envió esta URL.'
+			}
+		},
+		updateFailures: {
+			used: {
+				title: 'URL de actualización ya utilizada',
+				message:
+					'Esta URL de actualización ya se ha utilizado: solo puede utilizarse una vez. Si aún hay cambios pendientes en su inquilino, pida una nueva a la persona que se la envió.'
+			},
+			expired: {
+				title: 'URL de actualización caducada',
+				message:
+					'Esta URL de actualización ha caducado. Pida una nueva a la persona que se la envió.'
+			},
+			revoked: {
+				title: 'URL de actualización revocada',
+				message:
+					'Esta URL de actualización ha sido revocada, así que la plataforma no ha cambiado nada en su inquilino. Pida una nueva a la persona que se la envió.'
+			},
+			'other browser': {
+				title: 'Otro navegador',
+				message:
+					'Esta respuesta de Microsoft ha llegado a un navegador distinto del que inició la actualización, así que la plataforma no ha cambiado nada en su inquilino. Vuelva a abrir esta URL, en un solo navegador, y recorra todas las páginas de principio a fin.'
+			},
+			'bridge unavailable': {
+				title: 'Actualización no disponible por el momento',
+				message:
+					'El puente de la organización no está disponible por el momento, así que la plataforma no ha cambiado nada en su inquilino. Vuelva a abrir esta URL dentro de unos minutos, o pregunte a la persona que se la envió.'
+			},
+			'consent refused': {
+				title: 'Consentimiento no dado',
+				message:
+					'Microsoft no ha dado el consentimiento, así que la plataforma no ha cambiado nada en su inquilino. Vuelva a abrir esta URL para empezar de nuevo, con una cuenta de administrador de su inquilino.'
+			},
+			'sign-in refused': {
+				title: 'Inicio de sesión interrumpido',
+				message:
+					'El inicio de sesión en su inquilino no se completó, así que la plataforma no ha cambiado nada en él. Vuelva a abrir esta URL para empezar de nuevo.'
+			},
+			'other tenant': {
+				title: 'Inquilino distinto del de esta URL',
+				message:
+					'La cuenta que inició sesión no pertenece al inquilino al que corresponde esta URL, así que la plataforma no ha cambiado nada. Vuelva a abrir esta URL e inicie sesión con una cuenta de administrador del inquilino correspondiente.'
+			},
+			'credentials rejected': {
+				title: 'Actualización no posible por el momento',
+				message:
+					'No se pudo realizar la actualización: el problema es nuestro, y se nos ha avisado. La plataforma no ha cambiado nada en su inquilino. Vuelva a abrir esta URL dentro de unas horas.'
+			},
+			'microsoft unavailable': {
+				title: 'Microsoft no responde',
+				message:
+					'Microsoft no ha respondido como se esperaba, o no a tiempo, así que la plataforma no ha cambiado nada en su inquilino. Vuelva a abrir esta URL dentro de unos minutos.'
 			}
 		}
 	},

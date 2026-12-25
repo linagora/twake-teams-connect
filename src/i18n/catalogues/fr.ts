@@ -158,6 +158,26 @@ export const FRENCH: Catalogue = {
 				elsewhereMessage: `Cette page est réservée au navigateur qui a lancé la préparation, et pour peu de temps. Ouvrez-la dans ce navigateur ; si ce temps est passé, demandez à la personne qui vous a envoyé l’URL de connexion.`
 			}
 		},
+		update: {
+			title: 'Mettre à jour votre tenant Microsoft 365',
+			intro: (organization, rolePhrase) =>
+				`${organization} vous demande d’appliquer les changements en attente dans votre tenant Microsoft 365, qui est connecté à son Twake Chat, ${rolePhrase}.`,
+			changesTitle: 'Changements en attente dans votre tenant',
+			changesIntro: {
+				home: `Depuis la préparation de votre tenant, l’organisation a ajouté ces personnes à sa liste d’autorisation. La session trouve le compte de chacune à l’adresse e-mail ci-dessous et l’attribue à l’application ${APP_NAME}, pour que la personne puisse s’y connecter :`,
+				partner: `Depuis la préparation de votre tenant, l’organisation a ajouté ces personnes à sa liste d’autorisation. La session trouve le compte invité de chacune à l’adresse e-mail ci-dessous, en invite un là où votre tenant n’en a pas, et l’attribue à l’application ${APP_NAME}, pour que la personne puisse s’y connecter. Si votre tenant limite qui peut inviter des invités, votre compte a aussi besoin du rôle Inviteur d’invités (Guest Inviter) ou Administrateur d’utilisateurs (User Administrator) de Microsoft Entra :`
+			},
+			noChanges:
+				'Aucun changement n’est en attente : la session vérifie seulement que votre tenant est tel que la liste d’autorisation de l’organisation le demande, puis supprime son application d’onboarding de votre tenant.',
+			againTitle: 'Pourquoi Microsoft vous redemande votre consentement',
+			again:
+				'Chaque session supprime l’application d’onboarding de votre tenant à sa fin, pour qu’il n’en reste rien. Microsoft affiche donc de nouveau sa page de consentement, que vous acceptez pour votre seul compte. Elle ne demande que les permissions dont les changements ci-dessus ont besoin.',
+			apply:
+				'La plateforme applique les changements ci-dessus à votre tenant, supprime l’application d’onboarding de votre tenant et ne garde aucun jeton.',
+			validity: (expiresAt, formats) =>
+				`Cette URL de mise à jour ne sert qu’une fois et expire le ${formats.date(expiresAt)}.`,
+			done: `La plateforme a appliqué les changements en attente dans votre tenant, puis a supprimé son application d’onboarding de votre tenant sans garder de jeton.`
+		},
 		failures: {
 			unknown: {
 				title: 'URL de connexion inconnue',
@@ -243,6 +263,68 @@ export const FRENCH: Catalogue = {
 				title: 'Tenant non connecté',
 				message:
 					'La passerelle n’a pas pu prendre votre tenant : aucun tenant n’est connecté. Rouvrez l’URL de connexion dans quelques minutes, ou demandez à la personne qui vous l’a envoyée.'
+			},
+			'setup running': {
+				title: 'Préparation en cours',
+				message:
+					'Une préparation de votre tenant est en cours : rien n’a changé, et cette URL fonctionne toujours. Attendez qu’elle se termine, puis rouvrez cette URL.'
+			},
+			'no tenant setup': {
+				title: 'Rien à mettre à jour',
+				message:
+					'La plateforme ne prépare plus le tenant pour lequel cette URL est faite : il a été déconnecté, ou connecté de nouveau à la main. Rien n’a changé. Demandez à la personne qui vous a envoyé cette URL.'
+			}
+		},
+		updateFailures: {
+			used: {
+				title: 'URL de mise à jour déjà utilisée',
+				message:
+					'Cette URL de mise à jour a déjà servi : elle ne sert qu’une fois. Si des changements attendent encore dans votre tenant, demandez-en une nouvelle à la personne qui vous l’a envoyée.'
+			},
+			expired: {
+				title: 'URL de mise à jour expirée',
+				message:
+					'Cette URL de mise à jour a expiré. Demandez-en une nouvelle à la personne qui vous l’a envoyée.'
+			},
+			revoked: {
+				title: 'URL de mise à jour révoquée',
+				message:
+					'Cette URL de mise à jour a été révoquée : la plateforme n’a rien changé dans votre tenant. Demandez-en une nouvelle à la personne qui vous l’a envoyée.'
+			},
+			'other browser': {
+				title: 'Autre navigateur',
+				message:
+					'Cette réponse de Microsoft est arrivée dans un autre navigateur que celui qui a commencé la mise à jour : la plateforme n’a rien changé dans votre tenant. Rouvrez cette URL, dans un seul navigateur, et passez par toutes les pages, du début à la fin.'
+			},
+			'bridge unavailable': {
+				title: 'Mise à jour indisponible pour l’instant',
+				message:
+					'La passerelle de l’organisation n’est pas disponible pour l’instant : la plateforme n’a rien changé dans votre tenant. Rouvrez cette URL dans quelques minutes, ou demandez à la personne qui vous l’a envoyée.'
+			},
+			'consent refused': {
+				title: 'Consentement non donné',
+				message:
+					'Microsoft n’a pas donné le consentement : la plateforme n’a rien changé dans votre tenant. Rouvrez cette URL pour recommencer, avec un compte administrateur de votre tenant.'
+			},
+			'sign-in refused': {
+				title: 'Connexion interrompue',
+				message:
+					'La connexion à votre tenant n’a pas abouti : la plateforme n’y a rien changé. Rouvrez cette URL pour recommencer.'
+			},
+			'other tenant': {
+				title: 'Pas le tenant de cette URL',
+				message:
+					'Le compte qui s’est connecté n’appartient pas au tenant pour lequel cette URL est faite : la plateforme n’a rien changé. Rouvrez cette URL et connectez-vous avec un compte administrateur du tenant concerné.'
+			},
+			'credentials rejected': {
+				title: 'Mise à jour impossible pour l’instant',
+				message:
+					'La mise à jour n’a pas pu être faite : le problème est de notre côté, et nous avons été prévenus. La plateforme n’a rien changé dans votre tenant. Rouvrez cette URL dans quelques heures.'
+			},
+			'microsoft unavailable': {
+				title: 'Microsoft ne répond pas',
+				message:
+					'Microsoft n’a pas répondu comme attendu, ou pas à temps : la plateforme n’a rien changé dans votre tenant. Rouvrez cette URL dans quelques minutes.'
 			}
 		}
 	},

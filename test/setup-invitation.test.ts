@@ -23,6 +23,7 @@ function makeView(overrides: Partial<SetupPageView>): SetupPageView {
 		organization: 'org.example.com',
 		role: 'partner',
 		tenantName: 'Fabrikam Partners',
+		kind: 'connect',
 		bridgeProgress: 'waiting',
 		appId: '00000000-0000-0000-0000-00000000a001',
 		state: 'ended',

@@ -224,7 +224,7 @@ Each answer that tells a bridge's tenants tells them as they are once the change
 
 Asks for a connection URL, which a tenant admin opens to consent to the LINAGORA app and sign in. Body `{ "role": "home" | "partner" }`. The URL is in this answer alone, and nothing gives it again. When a tenant admin uses it, its use is recorded in the name of the person who asked for it.
 
-Or asks for an update URL, with the body `{ "tenantId": string }`: the counterpart of a connection URL for a tenant that is connected, which a tenant admin opens to apply the changes waiting in it. It is asked for, listed, revoked and recorded as a connection URL is, with the same rules. It is for a tenant that a session set up. Exactly one of the two keys is given.
+Or asks for an update URL, with the body `{ "tenantId": string }`: the counterpart of a connection URL for a tenant that is connected, which a tenant admin opens to apply the changes waiting in it. It is asked for, listed, revoked and recorded as a connection URL is, with the same rules: it serves once, for a limited time, and only to the browser that started its sign-in. It is for a tenant that a session set up, and its tenant admin signs in to that tenant alone: an account of another tenant is refused, and nothing changes in either tenant. Its use is recorded in the name of the person who asked for it, as `connection.use` and, when its session ends, as `tenant.setup`. Exactly one of the two keys is given.
 
 Answers: 201, [twake-pro-connection-asked.json](applications-api-samples/twake-pro-connection-asked.json) for a connection URL, and [twake-pro-update-asked.json](applications-api-samples/twake-pro-update-asked.json) for an update URL, which has the `tenantId` and the `role` of its tenant.
 
@@ -351,7 +351,7 @@ The answers hold words, never a sentence of the platform's, so that each applica
 | A connection's `role` | `home`, `partner`: an update URL has its tenant's |
 | A tenant's `setup` | `done` (the platform's session set it up), `waiting` (a session set it up, and the allowlist asks for something more, which `changes` tells), `incomplete` (a session stopped at a step), `byHand` (no session set it up) |
 | A change waiting's `kind` | `person added` (with the person's `matrixUserId`) |
-| A connection's `failure.reason` | `unknown`, `used`, `expired`, `revoked`, `step expired`, `other browser`, `bridge unavailable`, `home tenant exists`, `consent refused`, `sign-in refused`, `other tenant`, `unusable organization`, `already connected`, `name taken`, `credentials rejected`, `microsoft unavailable`, `not connected` |
+| A connection's `failure.reason` | `unknown`, `used`, `expired`, `revoked`, `step expired`, `other browser`, `bridge unavailable`, `home tenant exists`, `consent refused`, `sign-in refused`, `other tenant`, `unusable organization`, `already connected`, `name taken`, `credentials rejected`, `microsoft unavailable`, `not connected`, `setup running` (an update URL met a session that is setting its tenant up: it stays pending), `no tenant setup` (an update URL's tenant is not one that a session sets up any more: the bridge no longer holds it, or it was connected again by hand) |
 | The `directory` of an allowlist, of a statement, of a trace and of its people | `available`, `unavailable`, `unknown` (the directory does not know the organization), `unconfigured` (the platform has no credential for it) |
 | A Twake Pro trace author's `kind` | `person`, `linagora` |
 | An entry's `person.state` | `listed`, `not listed`, `unknown` |

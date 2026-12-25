@@ -75,6 +75,15 @@ export function listPeopleWaiting(
 	);
 }
 
+// The same, once the accounts that setups saw assigned are read: what an update session applies.
+export async function findPeopleWaiting(
+	database: DatabaseHandle,
+	bridge: { readonly id: string; readonly tenants: unknown; readonly allowlist: unknown },
+	tenantId: string
+): Promise<PersonOfTenant[]> {
+	return listPeopleWaiting(bridge, tenantId, await listAssignedPeople(database, bridge.id));
+}
+
 export function listChangesWaiting(
 	bridge: { readonly tenants: unknown; readonly allowlist: unknown },
 	tenantId: string,

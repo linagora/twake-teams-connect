@@ -1,4 +1,4 @@
-import { and, eq, isNotNull, isNull, sql, type SQL } from 'drizzle-orm';
+import { and, eq, isNotNull, isNull, lt, or, sql, type SQL } from 'drizzle-orm';
 import { z } from 'zod';
 
 import type { Tenant } from '../../config.js';
@@ -6,6 +6,7 @@ import { hashToken } from '../../infra/crypto.js';
 import type { DatabaseHandle } from '../../infra/db.js';
 import { INVITATION_SETTINGS } from '../../product/graph/protocol.js';
 import { listAssignedPeople, listChangesWaiting, type WaitingChange } from './changes.js';
+import { SETUP_PAGE_LIFETIME_MS } from './legs.js';
 import { makeLiveBridgeCondition } from '../bridges/store.js';
 import { normalizeTenants } from '../bridges/tenants.js';
 import {
@@ -137,6 +138,11 @@ export type LeftPerson = z.infer<typeof leftPersonSchema>;
 export const INVITATION_REFUSALS = [...INVITATION_SETTINGS, 'other'] as const;
 export type InvitationRefusal = (typeof INVITATION_REFUSALS)[number];
 
+// A session that connects the tenant, through a connection URL, or one that applies the changes waiting
+// in a tenant that is connected already, through an update URL.
+export const SETUP_KINDS = ['connect', 'update'] as const;
+export type SetupKind = (typeof SETUP_KINDS)[number];
+
 // What the page that follows a session shows of it, which the session keeps up to date as it runs:
 // what the page says of the tenant, the steps of this session and where each stands, the people it
 // left, and whether the platform stopped before it ended.
@@ -144,7 +150,11 @@ const progressSchema = z.object({
 	organization: z.string(),
 	role: z.enum(CONNECTION_ROLES),
 	tenantName: z.string(),
-	bridgeProgress: z.enum(['starting', 'restarting', 'waiting']),
+	// A session of the platform from before the update URLs connected every tenant it set up.
+	kind: z.enum(SETUP_KINDS).default('connect'),
+	// What the bridge does next with the tenant that joined it, which an update session has none to say:
+	// its tenant is the bridge's already.
+	bridgeProgress: z.enum(['starting', 'restarting', 'waiting']).nullable(),
 	plan: z.array(z.enum(SETUP_STEPS)),
 	done: z.array(z.enum(SETUP_STEPS)),
 	// The steps left, in the order they were left, each with why in the English words of the trace.
@@ -186,9 +196,18 @@ export interface SetupTarget {
 	readonly tenantId: string;
 }
 
+// How long a session may run: the time that its page may be read, which the page stops at. A record
+// with no end past it is one whose turn could not write its end, or whose progress cannot be read, which
+// the platform's next start ends by hand: it holds no tenant, so that no update URL of the tenant waits
+// on it for good.
+export const RUNNING_LIMIT_MS = SETUP_PAGE_LIFETIME_MS;
+
 // Starts the record of a session that the platform follows: `incomplete` from the start, so that a
 // session that the platform does not survive leaves the tenant so, with the page that shows it, which
-// only the browser that holds the key reads. A session of the same tenant that came before is replaced.
+// only the browser that holds the key reads. A session of the same tenant that came before is replaced,
+// unless the session asked that none runs: an update session of a tenant that a session is setting up
+// already takes nothing, and the answer says so, false, in the statement that decides it, so that two
+// sessions that start together do not both run.
 export async function startTenantSetup(
 	database: DatabaseHandle,
 	target: SetupTarget,
@@ -198,8 +217,9 @@ export async function startTenantSetup(
 		readonly browserCookie: string;
 		readonly browserHash: string;
 		readonly progress: SetupProgress;
-	}
-): Promise<void> {
+	},
+	options: { readonly unlessRunning?: boolean } = {}
+): Promise<boolean> {
 	const values = {
 		state: 'incomplete' as const,
 		failedStep: null,
@@ -211,13 +231,82 @@ export async function startTenantSetup(
 		startedAt: new Date(),
 		endedAt: null
 	};
-	await database.db
+	const started = await database.db
 		.insert(tenantSetups)
 		.values({ ...target, ...values })
 		.onConflictDoUpdate({
 			target: [tenantSetups.bridgeId, tenantSetups.tenantId],
-			set: { ...values, updatedAt: new Date() }
-		});
+			set: { ...values, updatedAt: new Date() },
+			// A record that has no start, which a session before the platform followed them left, one that
+			// ended, and one that started longer ago than a session runs, are not running.
+			...(options.unlessRunning === true
+				? {
+						setWhere: or(
+							isNull(tenantSetups.startedAt),
+							isNotNull(tenantSetups.endedAt),
+							lt(tenantSetups.startedAt, new Date(Date.now() - RUNNING_LIMIT_MS))
+						)
+					}
+				: {})
+		})
+		.returning({ bridgeId: tenantSetups.bridgeId });
+	return started.length > 0;
+}
+
+// A session that runs in a tenant, as another session that meets it reads it: whether its cleanup is
+// done already, which deletes the onboarding app that it works through.
+export interface RunningSetup {
+	readonly isCleanupSettled: boolean;
+}
+
+// The session of the bridge that runs in the tenant: none where the tenant has no record, where its
+// record ended or started longer ago than a session runs, or where its progress cannot be read.
+export async function findRunningSetup(
+	database: DatabaseHandle,
+	target: SetupTarget
+): Promise<RunningSetup | null> {
+	const [found] = await database.db
+		.select()
+		.from(tenantSetups)
+		.where(
+			and(eq(tenantSetups.bridgeId, target.bridgeId), eq(tenantSetups.tenantId, target.tenantId))
+		);
+	if (found === undefined || found.startedAt === null || found.endedAt !== null) return null;
+	if (Date.now() - found.startedAt.getTime() > RUNNING_LIMIT_MS) return null;
+	const progress = progressSchema.safeParse(found.progress);
+	if (!progress.success) return null;
+	const { done, left } = progress.data;
+	return {
+		isCleanupSettled: done.includes('cleanup') || left.some(({ step }) => step === 'cleanup')
+	};
+}
+
+// What the setups last recorded of a tenant, as an update session reads it to know what is left to
+// ask for: how the last session ended, and the steps it did, which an old record, from before the
+// platform followed the sessions, does not hold.
+export interface SetupRecord {
+	readonly state: TenantSetupState;
+	readonly failedStep: SetupStep | null;
+	readonly done: readonly SetupStep[] | null;
+}
+
+export async function findSetupRecord(
+	database: DatabaseHandle,
+	target: SetupTarget
+): Promise<SetupRecord | null> {
+	const [found] = await database.db
+		.select()
+		.from(tenantSetups)
+		.where(
+			and(eq(tenantSetups.bridgeId, target.bridgeId), eq(tenantSetups.tenantId, target.tenantId))
+		);
+	if (found === undefined) return null;
+	const progress = progressSchema.safeParse(found.progress);
+	return {
+		state: found.state,
+		failedStep: found.failedStep,
+		done: progress.success ? progress.data.done : null
+	};
 }
 
 // The progress as a statement writes it: where the bridge is being deleted, or is, the people that the

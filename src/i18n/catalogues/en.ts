@@ -153,6 +153,26 @@ export const ENGLISH: Catalogue = {
 				elsewhereMessage: `This page is for the browser that started the setup, and for a short time only. Open it in that browser; if the time has passed, ask the person who sent you the connection URL.`
 			}
 		},
+		update: {
+			title: 'Update your Microsoft 365 tenant',
+			intro: (organization, rolePhrase) =>
+				`${organization} asks you to apply the changes waiting in your Microsoft 365 tenant, which is connected to its Twake Chat, ${rolePhrase}.`,
+			changesTitle: 'Changes waiting in your tenant',
+			changesIntro: {
+				home: `Since your tenant was set up, the organization added these people to its allowlist. The session finds the account of each at the email address below and assigns it to the ${APP_NAME} app, so that the person can sign in to it:`,
+				partner: `Since your tenant was set up, the organization added these people to its allowlist. The session finds the guest account of each at the email address below, invites one where your tenant has none, and assigns it to the ${APP_NAME} app, so that the person can sign in to it. Where your tenant restricts who may invite guests, your account also needs the Guest Inviter or the User Administrator role of Microsoft Entra:`
+			},
+			noChanges:
+				'No change is waiting: the session only checks that your tenant is as the organization’s allowlist asks, then deletes its onboarding app from your tenant.',
+			againTitle: 'Why Microsoft asks for your consent again',
+			again:
+				'Each session deletes the onboarding app from your tenant when it ends, so that nothing of it stays there. Microsoft therefore shows its consent page again, which you accept for your own account alone. It asks only for the permissions that the changes above need.',
+			apply:
+				'The platform applies the changes above to your tenant, deletes the onboarding app from your tenant, and keeps no token.',
+			validity: (expiresAt, formats) =>
+				`This update URL works once and expires on ${formats.date(expiresAt)}.`,
+			done: `The platform applied the changes waiting in your tenant, then deleted its onboarding app from your tenant and kept no token.`
+		},
 		failures: {
 			unknown: {
 				title: 'Unknown connection URL',
@@ -237,6 +257,67 @@ export const ENGLISH: Catalogue = {
 				title: 'Tenant not connected',
 				message:
 					'The bridge could not take your tenant: no tenant is connected. Open the connection URL again in a few minutes, or ask the person who sent it.'
+			},
+			'setup running': {
+				title: 'Setup in progress',
+				message:
+					'A setup of your tenant is running: nothing changed, and this URL still works. Wait until it ends, then open this URL again.'
+			},
+			'no tenant setup': {
+				title: 'Nothing to update',
+				message:
+					'The platform no longer sets up the tenant that this URL is for: it was disconnected, or connected again by hand. Nothing changed. Ask the person who sent you this URL.'
+			}
+		},
+		updateFailures: {
+			used: {
+				title: 'Update URL already used',
+				message:
+					'This update URL was already used: it works once. If changes still wait in your tenant, ask the person who sent it for a new one.'
+			},
+			expired: {
+				title: 'Update URL expired',
+				message: 'This update URL expired. Ask the person who sent it for a new one.'
+			},
+			revoked: {
+				title: 'Update URL revoked',
+				message:
+					'This update URL was revoked, so the platform changed nothing in your tenant. Ask the person who sent it for a new one.'
+			},
+			'other browser': {
+				title: 'Another browser',
+				message:
+					'This answer from Microsoft reached a browser other than the one that started the update, so the platform changed nothing in your tenant. Open this URL again, in one browser, and go through every page from start to end.'
+			},
+			'bridge unavailable': {
+				title: 'Update unavailable for now',
+				message:
+					'The organization’s bridge is not available for now, so the platform changed nothing in your tenant. Open this URL again in a few minutes, or ask the person who sent it.'
+			},
+			'consent refused': {
+				title: 'Consent not given',
+				message:
+					'Microsoft did not give the consent, so the platform changed nothing in your tenant. Open this URL again to start over, with an administrator account of your tenant.'
+			},
+			'sign-in refused': {
+				title: 'Sign-in interrupted',
+				message:
+					'The sign-in to your tenant did not complete, so the platform changed nothing in it. Open this URL again to start over.'
+			},
+			'other tenant': {
+				title: 'Not the tenant of this URL',
+				message:
+					'The account that signed in does not belong to the tenant that this URL is for, so the platform changed nothing. Open this URL again and sign in with an administrator account of the tenant concerned.'
+			},
+			'credentials rejected': {
+				title: 'Update impossible for now',
+				message:
+					'The update could not be made: the problem is on our side, and we were told. The platform changed nothing in your tenant. Open this URL again in a few hours.'
+			},
+			'microsoft unavailable': {
+				title: 'Microsoft does not answer',
+				message:
+					'Microsoft did not answer as expected, or not in time, so the platform changed nothing in your tenant. Open this URL again in a few minutes.'
 			}
 		}
 	},

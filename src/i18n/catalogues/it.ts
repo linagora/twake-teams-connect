@@ -161,6 +161,26 @@ export const ITALIAN: Catalogue = {
 				elsewhereMessage: `Questa pagina è riservata al browser che ha avviato la preparazione, e solo per poco tempo. La apra in quel browser; se quel tempo è trascorso, lo chieda alla persona che Le ha inviato l’URL di connessione.`
 			}
 		},
+		update: {
+			title: 'Aggiornare il Suo tenant Microsoft 365',
+			intro: (organization, rolePhrase) =>
+				`${organization} Le chiede di applicare le modifiche in sospeso nel Suo tenant Microsoft 365, che è connesso al Twake Chat dell’organizzazione, ${rolePhrase}.`,
+			changesTitle: 'Modifiche in sospeso nel Suo tenant',
+			changesIntro: {
+				home: `Dalla preparazione del Suo tenant, l’organizzazione ha aggiunto queste persone al proprio elenco di elementi consentiti. La sessione trova l’account di ciascuna all’indirizzo e-mail indicato sotto e lo assegna all’applicazione ${APP_NAME}, in modo che la persona possa accedervi:`,
+				partner: `Dalla preparazione del Suo tenant, l’organizzazione ha aggiunto queste persone al proprio elenco di elementi consentiti. La sessione trova l’account guest di ciascuna all’indirizzo e-mail indicato sotto, ne invita uno dove il Suo tenant non ne ha, e lo assegna all’applicazione ${APP_NAME}, in modo che la persona possa accedervi. Se il Suo tenant limita chi può invitare gli ospiti, il Suo account ha inoltre bisogno del ruolo Mittente dell’invito guest (Guest Inviter) o Amministratore utenti (User Administrator) di Microsoft Entra:`
+			},
+			noChanges:
+				'Nessuna modifica è in sospeso: la sessione verifica soltanto che il Suo tenant sia come lo chiede l’elenco di elementi consentiti dell’organizzazione, poi elimina dal Suo tenant la propria applicazione di onboarding.',
+			againTitle: 'Perché Microsoft Le chiede di nuovo il consenso',
+			again:
+				'Ogni sessione elimina dal Suo tenant l’applicazione di onboarding alla fine, in modo che non ne resti nulla. Microsoft mostra quindi di nuovo la sua pagina di consenso, che Lei accetta solo per il Suo account. Chiede soltanto le autorizzazioni di cui hanno bisogno le modifiche qui sopra.',
+			apply:
+				'La piattaforma applica le modifiche qui sopra al Suo tenant, elimina dal Suo tenant l’applicazione di onboarding e non conserva alcun token.',
+			validity: (expiresAt, formats) =>
+				`Questo URL di aggiornamento è valido per un solo utilizzo e scade il ${formats.date(expiresAt)}.`,
+			done: `La piattaforma ha applicato le modifiche in sospeso nel Suo tenant. Ha poi eliminato dal Suo tenant la propria applicazione di onboarding e non ha conservato alcun token.`
+		},
 		failures: {
 			unknown: {
 				title: 'URL di connessione sconosciuto',
@@ -246,6 +266,68 @@ export const ITALIAN: Catalogue = {
 				title: 'Tenant non connesso',
 				message:
 					'Il bridge non ha potuto accogliere il Suo tenant: nessun tenant è connesso. Riapra l’URL di connessione tra qualche minuto, oppure si rivolga alla persona che glielo ha inviato.'
+			},
+			'setup running': {
+				title: 'Preparazione in corso',
+				message:
+					'È in corso una preparazione del Suo tenant: nulla è cambiato e questo URL funziona ancora. Attenda che termini, poi riapra questo URL.'
+			},
+			'no tenant setup': {
+				title: 'Niente da aggiornare',
+				message:
+					'La piattaforma non prepara più il tenant a cui è destinato questo URL: è stato disconnesso, oppure connesso di nuovo a mano. Nulla è cambiato. Si rivolga alla persona che Le ha inviato questo URL.'
+			}
+		},
+		updateFailures: {
+			used: {
+				title: 'URL di aggiornamento già utilizzato',
+				message:
+					'Questo URL di aggiornamento è già stato utilizzato: è valido per un solo utilizzo. Se nel Suo tenant ci sono ancora modifiche in attesa, ne chieda uno nuovo alla persona che glielo ha inviato.'
+			},
+			expired: {
+				title: 'URL di aggiornamento scaduto',
+				message:
+					'Questo URL di aggiornamento è scaduto. Ne chieda uno nuovo alla persona che glielo ha inviato.'
+			},
+			revoked: {
+				title: 'URL di aggiornamento revocato',
+				message:
+					'Questo URL di aggiornamento è stato revocato, quindi la piattaforma non ha cambiato nulla nel Suo tenant. Ne chieda uno nuovo alla persona che glielo ha inviato.'
+			},
+			'other browser': {
+				title: 'Un altro browser',
+				message:
+					'Questa risposta di Microsoft è arrivata in un browser diverso da quello che ha avviato l’aggiornamento, quindi la piattaforma non ha cambiato nulla nel Suo tenant. Riapra questo URL, in un solo browser, e percorra tutte le pagine dall’inizio alla fine.'
+			},
+			'bridge unavailable': {
+				title: 'Aggiornamento non disponibile al momento',
+				message:
+					'Il bridge dell’organizzazione non è disponibile al momento, quindi la piattaforma non ha cambiato nulla nel Suo tenant. Riapra questo URL tra qualche minuto, oppure si rivolga alla persona che glielo ha inviato.'
+			},
+			'consent refused': {
+				title: 'Consenso non concesso',
+				message:
+					'Microsoft non ha concesso il consenso, quindi la piattaforma non ha cambiato nulla nel Suo tenant. Riapra questo URL per ricominciare, con un account amministratore del Suo tenant.'
+			},
+			'sign-in refused': {
+				title: 'Accesso interrotto',
+				message:
+					'L’accesso al Suo tenant non è stato completato, quindi la piattaforma non vi ha cambiato nulla. Riapra questo URL per ricominciare.'
+			},
+			'other tenant': {
+				title: 'Non il tenant di questo URL',
+				message:
+					'L’account che ha effettuato l’accesso non appartiene al tenant a cui è destinato questo URL, quindi la piattaforma non ha cambiato nulla. Riapra questo URL ed effettui l’accesso con un account amministratore del tenant interessato.'
+			},
+			'credentials rejected': {
+				title: 'Aggiornamento impossibile al momento',
+				message:
+					'Non è stato possibile effettuare l’aggiornamento: il problema è da parte nostra e siamo stati avvisati. La piattaforma non ha cambiato nulla nel Suo tenant. Riapra questo URL tra qualche ora.'
+			},
+			'microsoft unavailable': {
+				title: 'Microsoft non risponde',
+				message:
+					'Microsoft non ha risposto come previsto o non ha risposto in tempo, quindi la piattaforma non ha cambiato nulla nel Suo tenant. Riapra questo URL tra qualche minuto.'
 			}
 		}
 	},
