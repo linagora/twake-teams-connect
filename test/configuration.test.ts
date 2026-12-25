@@ -93,6 +93,47 @@ describe('the configuration', () => {
 		expect(logGuard.findViolations(bridge)).toEqual([]);
 	});
 
+	it('takes an allowlist entry that names, among its own tenants, those being prepared, and stops the bridge on one that names a tenant undeclared or not its own', async () => {
+		const logGuard = new LogGuard();
+		const undeclared = logGuard.makeCanary();
+		const teams = makeTestTeams(['alice']);
+		const entry = teams.allowlist[0];
+		if (entry === undefined) throw new Error('No allowlist entry');
+		// Each bridge also holds an invalid key, so that it stops on its settings alone, as it would
+		// with no database: what it says of ALLOWLIST is what each entry changes.
+		const startWith = (change: object): ReturnType<typeof startBridgeProcess> =>
+			startBridgeProcess({
+				...makeStandaloneEnv('postgres://bridge@127.0.0.1:9/bridge'),
+				...makeTeamsEnv(teams),
+				PUBLIC_URL: 'http://127.0.0.1:9',
+				ALLOWLIST: JSON.stringify([{ ...toAllowlistSetting(entry), ...change }]),
+				TOKEN_ENCRYPTION_KEY: `${logGuard.makeCanary()}=`
+			});
+		const own = startWith({ preparing: [teams.partner.name] });
+		const none = startWith({ preparing: [] });
+		const notOwn = startWith({ tenants: [teams.home.name], preparing: [teams.partner.name] });
+		const unknown = startWith({ preparing: [undeclared] });
+		const bridges = [own, none, notOwn, unknown];
+
+		const exits = await Promise.all(bridges.map((bridge) => bridge.waitForExit()));
+
+		expect(exits).toEqual([1, 1, 1, 1]);
+		const problems = bridges.map(
+			(bridge) =>
+				bridge.stdout
+					.map((line) => invalidEnvironmentLine.safeParse(JSON.parse(line)))
+					.find((parsed) => parsed.success)
+					?.data.invalidSettings.find((setting) => setting.key === 'ALLOWLIST')?.problem ?? null
+		);
+		expect(problems).toEqual([
+			null,
+			null,
+			'Names a tenant that the entry does not name at 0.preparing',
+			'Names an undeclared tenant at 0.preparing'
+		]);
+		for (const bridge of bridges) expect(logGuard.findViolations(bridge)).toEqual([]);
+	});
+
 	it("stops the bridge with both a client secret and a certificate, neither, or a key that is not the certificate's or not RSA, and names the setting, never the key", async () => {
 		const certificate = makeTestCertificate();
 		const otherKey = makeTestCertificate().privateKeyPem;

@@ -27,7 +27,9 @@ config:
   twakeChatUrl: ''
   microsoftClientId: ''
   # TENANTS and ALLOWLIST, written as YAML: {home: {id, name, emailDomains}, partners: [...]}
-  # and [{matrixUserId, email, tenants}].
+  # and [{matrixUserId, email, tenants}]. An entry may also carry `preparing`, the names of tenants
+  # of its own whose account is not ready for the person, of which the bridge bot gives no sign-in
+  # URL yet: the platform writes it, and a bridge outside it leaves it out.
   tenants: {}
   allowlist: []
   logLevel: info
