@@ -53,7 +53,9 @@ export interface ConnectionSetupProgressTexts {
 	readonly running: string;
 	readonly stepsTitle: string;
 	readonly steps: Readonly<Record<SetupStep, string>>;
-	readonly states: Readonly<Record<'waiting' | 'running' | 'done' | 'left', string>>;
+	// A step of the invitations or of the assignments that no entry of the allowlist gave a person to do
+	// for is done, and did nothing: the page says that nobody was there, and not that it was done.
+	readonly states: Readonly<Record<'waiting' | 'running' | 'done' | 'nobody' | 'left', string>>;
 	// How many guest accounts the session invited, and how many of the accounts it assigned, of the people
 	// of the allowlist whose entry names the tenant.
 	readonly invited: (count: number) => string;

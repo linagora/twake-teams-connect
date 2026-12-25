@@ -147,6 +147,7 @@ export const RUSSIAN: Catalogue = {
 					waiting: `Ожидает`,
 					running: `Выполняется`,
 					done: `Готово`,
+					nobody: `Пока никого`,
 					left: `Осталось сделать`
 				},
 				invited: (count) => `Приглашено гостевых учетных записей: ${count}.`,

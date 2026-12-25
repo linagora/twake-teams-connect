@@ -137,6 +137,7 @@ export const VIETNAMESE: Catalogue = {
 					waiting: `Đang chờ`,
 					running: `Đang thực hiện`,
 					done: `Đã xong`,
+					nobody: `Chưa có ai`,
 					left: `Còn phải làm`
 				},
 				invited: (count) => `Số tài khoản khách đã mời: ${count}.`,

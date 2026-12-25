@@ -135,6 +135,7 @@ export const GERMAN: Catalogue = {
 					waiting: `Wartet`,
 					running: `Läuft`,
 					done: `Erledigt`,
+					nobody: `Noch niemand`,
 					left: `Noch zu tun`
 				},
 				invited: (count) => `Eingeladene Gastkonten: ${count}.`,

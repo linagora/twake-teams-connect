@@ -376,7 +376,18 @@ describe('the platform sets a home tenant up and assigns the accounts of its all
 			expect(partnerPage.html).toContain(makePageText('fr', fr.setup.done));
 			// No entry of the allowlist names the partner, so its session invited and assigned nobody, and
 			// required assignment: the page says that nobody gets in, and keeps the steps that the people
-			// added later take, with the script.
+			// added later take, with the script. It does not say that it invited or assigned: it says that
+			// nobody was there, and the record of the setup keeps both steps done.
+			for (const step of ['invitation', 'assignment'] as const) {
+				expect(partnerPage.html).toContain(makeStepLine('fr', step, 'nobody'));
+				expect(partnerPage.html).not.toContain(makeStepLine('fr', step, 'done'));
+			}
+			for (const step of ['application', 'grant', 'requirement', 'cleanup'] as const) {
+				expect(partnerPage.html).toContain(makeStepLine('fr', step, 'done'));
+			}
+			expect((await readTenants()).partners.find(({ id }) => id === PARTNER.id)?.setup).toBe(
+				'done'
+			);
 			expect(partnerPage.html).toContain(makePageText('fr', fr.setup.progress.nobody));
 			for (const step of [fr.inviteStep, fr.assignGuestsStep]) {
 				expect(partnerPage.html).toContain(makePageText('fr', step));
@@ -506,15 +517,12 @@ describe('the platform sets a home tenant up and assigns the accounts of its all
 			await hideIssuedTokens(started, callback);
 			const page = await followSetupPage(answered, owner);
 
-			for (const step of [
-				'application',
-				'grant',
-				'assignment',
-				'requirement',
-				'cleanup'
-			] as const) {
+			for (const step of ['application', 'grant', 'requirement', 'cleanup'] as const) {
 				expect(page.html).toContain(makeStepLine('fr', step, 'done'));
 			}
+			// Nobody was there to assign: the page says so, where the record of the setup says it done.
+			expect(page.html).toContain(makeStepLine('fr', 'assignment', 'nobody'));
+			expect(page.html).not.toContain(makeStepLine('fr', 'assignment', 'done'));
 			expect(page.html).toContain(makePageText('fr', fr.setup.done));
 			expect(page.html).toContain(makePageText('fr', fr.setup.progress.nobody));
 			expect(page.html).toContain(makePageText('fr', fr.assignStep));
@@ -536,6 +544,8 @@ describe('the platform sets a home tenant up and assigns the accounts of its all
 				expect(localized.html).toContain(
 					makePageText(language, CATALOGUES[language].connection.setup.progress.nobody)
 				);
+				expect(localized.html, language).toContain(makeStepLine(language, 'assignment', 'nobody'));
+				expect(localized.html, language).toContain(makeStepLine(language, 'requirement', 'done'));
 			}
 		},
 		RESTART_TIMEOUT_MS

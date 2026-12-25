@@ -137,6 +137,7 @@ export const FRENCH: Catalogue = {
 					waiting: `En attente`,
 					running: `En cours`,
 					done: `Fait`,
+					nobody: `Personne pour l’instant`,
 					left: `À faire`
 				},
 				invited: (count) => `Comptes invités par la plateforme : ${count}.`,

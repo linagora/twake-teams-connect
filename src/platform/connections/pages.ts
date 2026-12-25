@@ -246,22 +246,29 @@ export function renderSetupPage(language: Language, view: SetupPageView): Render
 		if (!isRunning) return 'left';
 		return view.running === step ? 'running' : 'waiting';
 	};
+	// A session that found no entry of the allowlist naming the tenant assigned nobody, and required
+	// assignment: the app lets nobody in until the people added later have their accounts assigned, which
+	// the tenant admin does, after the invitation of a guest account in a partner tenant. An update session
+	// that finds nobody waiting says nothing of the kind: the people of an earlier session are assigned.
+	const hasNobodyNamed = view.kind === 'connect' && view.named === 0;
+	// The word the page gives a step: a step of the invitations or of the assignments that a session did for
+	// nobody is done, and did nothing, which "done" would hide. It is the page's word only: the record of
+	// the session keeps the step done.
+	const wordOf = (step: SetupStep): keyof typeof progress.states =>
+		(step === 'invitation' || step === 'assignment') && stateOf(step) === 'done' && hasNobodyNamed
+			? 'nobody'
+			: stateOf(step);
 	// A label and its value are joined by the language's own punctuation, which the catalogue knows.
 	const { labelled } = CATALOGUES[language].common;
 	const steps = view.plan.map(
 		(step) =>
-			`<li>${labelled(escapeHtml(progress.steps[step]), `<strong>${escapeHtml(progress.states[stateOf(step)])}</strong>`)}</li>`
+			`<li>${labelled(escapeHtml(progress.steps[step]), `<strong>${escapeHtml(progress.states[wordOf(step)])}</strong>`)}</li>`
 	);
 	const people = view.people.map(
 		({ address, reason }) =>
 			`<li>${labelled(`<code>${escapeHtml(address)}</code>`, escapeHtml(progress.peopleReasons[reason]))}</li>`
 	);
-	// A session that found no entry of the allowlist naming the tenant assigned nobody, and required
-	// assignment: the app lets nobody in until the people added later have their accounts assigned, which
-	// the tenant admin does, after the invitation of a guest account in a partner tenant. An update session
-	// that finds nobody waiting says nothing of the kind: the people of an earlier session are assigned.
-	const isNobodyNamed =
-		view.kind === 'connect' && view.done.includes('assignment') && view.named === 0;
+	const isNobodyNamed = hasNobodyNamed && view.done.includes('assignment');
 	// The invitations that Microsoft stopped, or that the platform's stop cut short: a person left for
 	// their address alone, whom the list names, is not one.
 	const isInviteLeft =

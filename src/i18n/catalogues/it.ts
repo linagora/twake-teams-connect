@@ -140,6 +140,7 @@ export const ITALIAN: Catalogue = {
 					waiting: `In attesa`,
 					running: `In corso`,
 					done: `Fatto`,
+					nobody: `Nessuno per ora`,
 					left: `Da fare`
 				},
 				invited: (count) => `Account guest invitati: ${count}.`,
