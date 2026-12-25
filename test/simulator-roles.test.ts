@@ -16,7 +16,8 @@ import { startFakeMicrosoft, type FakeMicrosoft } from './harness/fake-microsoft
 
 // The simulator plays the Entra roles of a tenant's accounts: which of them may consent to the onboarding
 // app's permissions, and which change an enterprise application, grant its permissions, assign an account
-// to it and invite a guest account. What Microsoft answers to each role is the simulator's assumption,
+// to it, remove an assignment and invite a guest account. What Microsoft answers to each role is the
+// simulator's assumption,
 // from Microsoft's pages of the roles, which a run in a tenant settles.
 const REDIRECT_URI = 'http://127.0.0.1:9/connect/signin/callback';
 const SCOPES = listSessionScopes('partner');
@@ -141,6 +142,34 @@ describe("the simulator's refusal of a consent or a change for want of an Entra 
 		expect(await cloud.removeApplication(application)).toMatchObject({ ok: true });
 		privileged.end();
 		cloud.end();
+	});
+
+	it('refuses the removal of an assignment to an account that holds no role that assigns', async () => {
+		const guest = await microsoft.control.addUser(tenantId, 'departed@contoso.test', 'Guest');
+		const cloud = await sessionOf('cloud');
+		const privileged = await sessionOf('privileged');
+		const added = await cloud.addApplication(microsoft.clientId);
+		const application = added.ok ? added.value : null;
+		expect(application).not.toBeNull();
+		if (application === null) return;
+		expect(await cloud.assignAccount(application, { id: guest })).toMatchObject({ ok: true });
+
+		// A Privileged Role Administrator assigns no account, and removes no assignment: the roles that
+		// assign do.
+		const listed = await cloud.listAssignments(application);
+		const assignment = listed.ok ? listed.value.find(({ accountId }) => accountId === guest) : null;
+		expect(assignment).toBeTruthy();
+		if (assignment === null || assignment === undefined) return;
+		expect(await privileged.removeAssignment(application, assignment)).toMatchObject({
+			ok: false,
+			failure: 'REFUSED'
+		});
+		expect(await cloud.removeAssignment(application, assignment)).toMatchObject({ ok: true });
+		const held = await cloud.listAssignments(application);
+		expect(held.ok ? held.value : null).toEqual([]);
+		expect(await cloud.removeApplication(application)).toMatchObject({ ok: true });
+		cloud.end();
+		privileged.end();
 	});
 
 	it('refuses an invitation to an account without an inviting role where the guest invite settings let only those invite, lets an account that holds one invite, and gives the roles of a token as it was issued', async () => {

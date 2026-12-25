@@ -6,6 +6,8 @@ import {
 	INVITE_SCOPE,
 	listSessionScopes,
 	SESSION_SCOPES,
+	type EnterpriseApplication,
+	type HeldAssignment,
 	type TenantSetupMicrosoft,
 	type TenantSetupSession
 } from '../../src/platform/connections/setup-microsoft.js';
@@ -89,6 +91,27 @@ const GUEST_ADDRESS = 'guest@fabrikam.test';
 function expectOk<T extends object | null>(result: AdapterResult<T>): T {
 	if (!result.ok) throw new Error(`The call failed with ${result.failure}`);
 	return result.value;
+}
+
+// The object ids of the accounts that the application is assigned to.
+async function listAssignedIds(
+	session: TenantSetupSession,
+	application: EnterpriseApplication
+): Promise<Set<string>> {
+	return new Set(
+		expectOk(await session.listAssignments(application)).map(({ accountId }) => accountId)
+	);
+}
+
+// The assignments that the account holds to the application.
+async function findAssignmentsOf(
+	session: TenantSetupSession,
+	application: EnterpriseApplication,
+	account: { readonly id: string }
+): Promise<HeldAssignment[]> {
+	return expectOk(await session.listAssignments(application)).filter(
+		({ accountId }) => accountId === account.id
+	);
 }
 
 function findHeld(held: readonly HeldApplication[], appId: string): HeldApplication | null {
@@ -391,10 +414,10 @@ export function describeTenantSetupContract(
 				}
 				const application = expectOk(await session.addApplication(tenant.bridgeAppId));
 				expectOk(await session.grantToAllAccounts(application, SIGN_IN_SCOPES));
-				const before = expectOk(await session.listAssignedPrincipals(application));
+				const before = await listAssignedIds(session, application);
 
 				expectOk(await session.assignAccount(application, tenant.accounts.member));
-				const assigned = expectOk(await session.listAssignedPrincipals(application));
+				const assigned = await listAssignedIds(session, application);
 				const letIn = [await tenant.signInToBridge('member'), await tenant.signInToBridge('admin')];
 				expectOk(await session.requireAssignment(application));
 				const held = findHeld(await tenant.listApplications(), tenant.bridgeAppId);
@@ -426,6 +449,90 @@ export function describeTenantSetupContract(
 			});
 		});
 
+		it('removes the assignment of an account, which then signs in no more where the app requires assignment, and none of the other accounts', async (testContext) => {
+			await withSession(async (session, tenant) => {
+				if (tenant.signInToBridge === null) {
+					return testContext.skip('The target cannot sign an account in to the app');
+				}
+				const application = expectOk(await session.addApplication(tenant.bridgeAppId));
+				expectOk(await session.grantToAllAccounts(application, SIGN_IN_SCOPES));
+				expectOk(await session.assignAccount(application, tenant.accounts.member));
+				expectOk(await session.assignAccount(application, tenant.accounts.admin));
+				expectOk(await session.requireAssignment(application));
+				const before = await tenant.signInToBridge('member');
+				const [assignment, ...others] = await findAssignmentsOf(
+					session,
+					application,
+					tenant.accounts.member
+				);
+				if (assignment === undefined) throw new Error('The member holds no assignment');
+
+				expectOk(await session.removeAssignment(application, assignment));
+				const held = await listAssignedIds(session, application);
+				const after = [await tenant.signInToBridge('member'), await tenant.signInToBridge('admin')];
+
+				expect(others).toEqual([]);
+				expect(before).toBe('signed in');
+				expect([...held]).toEqual([tenant.accounts.admin.id]);
+				expect(after).toEqual(['not assigned', 'signed in']);
+			});
+		});
+
+		it('takes the removal of an assignment that is gone as done, whether it is removed again or its tenant admin removed it by hand', async () => {
+			await withSession(async (session, tenant) => {
+				const application = expectOk(await session.addApplication(tenant.bridgeAppId));
+				expectOk(await session.assignAccount(application, tenant.accounts.member));
+				const [assignment] = await findAssignmentsOf(session, application, tenant.accounts.member);
+				if (assignment === undefined) throw new Error('The member holds no assignment');
+				expectOk(await session.removeAssignment(application, assignment));
+
+				const again = await session.removeAssignment(application, assignment);
+
+				expect(again).toEqual({ ok: true, value: null });
+				expect([...(await listAssignedIds(session, application))]).toEqual([]);
+			});
+		});
+
+		it('takes a 404 on the deletion of an assignment as done, which an assignment removed between the listing and the call answers', async (testContext) => {
+			await withSession(async (session, tenant) => {
+				if (tenant.scriptFault === null) return testContext.skip('The target cannot script faults');
+				const application = expectOk(await session.addApplication(tenant.bridgeAppId));
+				expectOk(await session.assignAccount(application, tenant.accounts.member));
+				const [assignment] = await findAssignmentsOf(session, application, tenant.accounts.member);
+				if (assignment === undefined) throw new Error('The member holds no assignment');
+				await tenant.scriptFault('unassign', 404);
+
+				const answered = await session.removeAssignment(application, assignment);
+
+				expect(answered).toEqual({ ok: true, value: null });
+			});
+		});
+
+		it('removes an assignment that lies past the first page of them', async (testContext) => {
+			await withSession(async (session, tenant) => {
+				if (tenant.addAccount === null || tenant.assignByHand === null) {
+					return testContext.skip('The target cannot add accounts and assign them by hand');
+				}
+				const application = expectOk(await session.addApplication(tenant.bridgeAppId));
+				const ids: string[] = [];
+				for (let made = 0; made < MORE_THAN_A_PAGE; made += 1) {
+					const id = await tenant.addAccount(`person-${made}@contoso.test`, 'Member');
+					ids.push(id);
+					await tenant.assignByHand(id);
+				}
+				const last = ids.at(-1);
+				if (last === undefined) throw new Error('No account was made');
+				const [assignment] = await findAssignmentsOf(session, application, { id: last });
+				if (assignment === undefined) throw new Error('The listing does not reach the last one');
+
+				expectOk(await session.removeAssignment(application, assignment));
+
+				expect([...(await listAssignedIds(session, application))].sort()).toEqual(
+					ids.slice(0, -1).sort()
+				);
+			});
+		});
+
 		it('reads the assignments of an app past the first page of them', async (testContext) => {
 			await withSession(async (session, tenant) => {
 				if (tenant.addAccount === null || tenant.assignByHand === null) {
@@ -440,7 +547,7 @@ export function describeTenantSetupContract(
 				}
 				expectOk(await session.assignAccount(application, tenant.accounts.member));
 
-				const assigned = expectOk(await session.listAssignedPrincipals(application));
+				const assigned = await listAssignedIds(session, application);
 
 				expect([...assigned].sort()).toEqual([...ids].sort());
 			});

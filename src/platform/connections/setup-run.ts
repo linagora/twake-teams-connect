@@ -796,9 +796,9 @@ async function assignAccounts(
 	check: () => Promise<void>
 ): Promise<AdapterFailure | null> {
 	if (accounts.length === 0) return null;
-	const read = await input.session.listAssignedPrincipals(application);
+	const read = await input.session.listAssignments(application);
 	if (!read.ok) return read.failure;
-	const held = new Set(read.value);
+	const held = new Set(read.value.map(({ accountId }) => accountId));
 	try {
 		for (const { account } of accounts) {
 			await check();

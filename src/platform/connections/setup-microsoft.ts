@@ -101,6 +101,13 @@ export interface Account {
 	readonly id: string;
 }
 
+// An assignment of an account to an application, by its own id, which the removal names, and the object id
+// of the account it gives access to. An account may hold more than one.
+export interface HeldAssignment {
+	readonly id: string;
+	readonly accountId: string;
+}
+
 // A guest account to invite: at this address, under this name where the directory gave one, in the
 // tenant that the session reads.
 export interface GuestInvitation {
@@ -149,10 +156,10 @@ export interface TenantSetupSession {
 	// The accounts of the tenant that carry the address, as their mail or as their user principal
 	// name: none, one, or several.
 	findAccounts(address: string): Promise<AdapterResult<readonly Account[]>>;
-	// The object ids of everything that the application is assigned to, in every page.
-	listAssignedPrincipals(
+	// The assignments of the application, in every page.
+	listAssignments(
 		application: EnterpriseApplication
-	): Promise<AdapterResult<ReadonlySet<string>>>;
+	): Promise<AdapterResult<readonly HeldAssignment[]>>;
 	// Invites a guest account, without Microsoft's invitation message, and gives the account it made:
 	// the person accepts the invitation at their first sign-in to the LINAGORA app, whose sign-in URL
 	// stands in for the invitation's redemption URL (docs/research/2026-12-23-tenant-setup-run.md, Q1).
@@ -160,6 +167,12 @@ export interface TenantSetupSession {
 	// Assigns the account to the application, with the default access. Graph may not see an account
 	// that the session has just invited for a few seconds, and the call waits for it.
 	assignAccount(application: EnterpriseApplication, account: Account): Promise<AdapterResult<null>>;
+	// Removes an assignment that the listing gave. An assignment that is gone already is done: its tenant admin
+	// removed it by hand, or the call is made again after an answer was lost.
+	removeAssignment(
+		application: EnterpriseApplication,
+		assignment: HeldAssignment
+	): Promise<AdapterResult<null>>;
 	// Has Microsoft let only the accounts assigned to the application sign in to it.
 	requireAssignment(application: EnterpriseApplication): Promise<AdapterResult<null>>;
 	// Drops the token: no call goes after it.
@@ -222,7 +235,9 @@ const applicationSchema = z
 	}));
 const applicationsSchema = z.object({ value: z.array(applicationSchema) });
 const accountSchema = z.object({ id: z.string().min(1) });
-const assignmentSchema = z.object({ principalId: z.string().min(1) });
+const assignmentSchema = z
+	.object({ id: z.string().min(1), principalId: z.string().min(1) })
+	.transform(({ id, principalId }): HeldAssignment => ({ id, accountId: principalId }));
 const invitationSchema = z.object({ status: z.string().optional(), invitedUser: accountSchema });
 
 // The access that an assignment gives where the app defines no role of its own: "the default access
@@ -437,20 +452,16 @@ function makeSession(
 			const ids = new Set([...byMail.value, ...byName.value].map(({ id }) => id));
 			return { ok: true, value: [...ids].map((id) => ({ id })) };
 		},
-		listAssignedPrincipals: async (application) => {
-			const assigned = await callEach(
+		listAssignments: (application) =>
+			callEach(
 				{
 					method: 'GET',
 					path: `/servicePrincipals/${application.id}/appRoleAssignedTo`,
-					query: { $select: 'principalId' }
+					query: { $select: 'id,principalId' }
 				},
 				assignmentSchema,
 				made.has(application.id) ? retries.assignment : null
-			);
-			return assigned.ok
-				? { ok: true, value: new Set(assigned.value.map(({ principalId }) => principalId)) }
-				: assigned;
-		},
+			),
 		inviteGuest: async ({ address, displayName, tenantId }) => {
 			if (token === null) return { ok: false, failure: 'SIGN_IN_REQUIRED', setting: null };
 			const answer = await fetchGraph(
@@ -493,6 +504,16 @@ function makeSession(
 				made.has(application.id) || invited.has(account.id) ? retries.assignment : null
 			);
 			return assigned.ok ? { ok: true, value: null } : assigned;
+		},
+		removeAssignment: async (application, assignment) => {
+			const removed = await call(
+				{
+					method: 'DELETE',
+					path: `/servicePrincipals/${application.id}/appRoleAssignedTo/${assignment.id}`
+				},
+				z.unknown()
+			);
+			return removed.ok || removed.failure === 'NOT_FOUND' ? { ok: true, value: null } : removed;
 		},
 		requireAssignment: async (application) => {
 			const required = await call(
