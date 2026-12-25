@@ -7,11 +7,13 @@ import { tenantAccounts } from '../schema.js';
 
 // A change that a tenant set up by a session has waiting, which an update session applies: a person
 // whom the allowlist names for the tenant, or whose address changed since, and whose account the setup
-// has not recorded assigned. The changes waiting are what the allowlist asks for, less what the setup
-// recorded as done. Nothing is ever removed or unassigned here: a person who left, or an earlier address,
-// is the departures' business.
+// has not recorded assigned, `person added`; or an account that a setup assigned, at an address that no
+// entry of the allowlist names for the tenant any more, `person left`, whose assignment the session removes.
+// The changes waiting are what the allowlist asks for, less what the setup recorded as done. A person whose
+// address changed is both: the account at the earlier address leaves, and the one at the new address is
+// added.
 export interface WaitingChange {
-	readonly kind: 'person added';
+	readonly kind: 'person added' | 'person left';
 	readonly matrixUserId: string;
 }
 
@@ -84,13 +86,84 @@ export async function findPeopleWaiting(
 	return listPeopleWaiting(bridge, tenantId, await listAssignedPeople(database, bridge.id));
 }
 
+// An account that a setup recorded for a person in a tenant: which it is, for whom and at which address,
+// whether the setup made it, and whether it holds the assignment to the LINAGORA app now.
+export interface RecordedAccount {
+	readonly tenantId: string;
+	readonly accountId: string;
+	readonly matrixUserId: string;
+	// In lowercase, as the table keeps it.
+	readonly address: string;
+	readonly isCreated: boolean;
+	readonly isAssigned: boolean;
+}
+
+// The accounts that the setups of a bridge recorded, in every tenant of the bridge.
+export async function listRecordedAccounts(
+	database: DatabaseHandle,
+	bridgeId: string
+): Promise<RecordedAccount[]> {
+	const rows = await database.db
+		.select({
+			tenantId: tenantAccounts.tenantId,
+			accountId: tenantAccounts.accountId,
+			matrixUserId: tenantAccounts.matrixUserId,
+			address: tenantAccounts.address,
+			isCreated: tenantAccounts.createdBySetup,
+			assignedAt: tenantAccounts.assignedAt
+		})
+		.from(tenantAccounts)
+		.where(eq(tenantAccounts.bridgeId, bridgeId));
+	return rows.map(({ assignedAt, ...account }) => ({
+		...account,
+		isAssigned: assignedAt !== null
+	}));
+}
+
+// The accounts of the tenant that the allowlist no longer asks for: no entry of the bridge names the address
+// that the account was found or made for. The address decides, not the person: an address may pass from one
+// Matrix account to another, whose entry names the same account, which the next session records for them.
+// The person left the tenant, by an entry that no longer holds them or no longer names it, or their address
+// changed, which leaves the account at the earlier address.
+export function listAccountsLeft(
+	bridge: { readonly tenants: unknown; readonly allowlist: unknown },
+	tenantId: string,
+	accounts: readonly RecordedAccount[]
+): RecordedAccount[] {
+	const named = new Set(
+		listPeopleOfTenant(bridge, tenantId).map(({ email }) => email.toLowerCase())
+	);
+	return accounts.filter(
+		(account) =>
+			account.tenantId.toLowerCase() === tenantId.toLowerCase() && !named.has(account.address)
+	);
+}
+
+// The changes that wait for the tenant's next update session, given the accounts that its setups recorded:
+// the people added, in the allowlist's order, then the people who left, in the order of their Matrix
+// accounts, each once however many accounts of theirs the tenant holds assigned.
 export function listChangesWaiting(
 	bridge: { readonly tenants: unknown; readonly allowlist: unknown },
 	tenantId: string,
-	assigned: ReadonlySet<string>
+	accounts: readonly RecordedAccount[]
 ): WaitingChange[] {
-	return listPeopleWaiting(bridge, tenantId, assigned).map(({ matrixUserId }) => ({
-		kind: 'person added',
+	const assigned = new Set(
+		accounts
+			.filter(({ isAssigned }) => isAssigned)
+			.map(({ tenantId: id, matrixUserId, address }) => makeAssignedKey(id, matrixUserId, address))
+	);
+	const added = listPeopleWaiting(bridge, tenantId, assigned).map(({ matrixUserId }) => ({
+		kind: 'person added' as const,
 		matrixUserId
 	}));
+	const left = [
+		...new Set(
+			listAccountsLeft(bridge, tenantId, accounts)
+				.filter(({ isAssigned }) => isAssigned)
+				.map(({ matrixUserId }) => matrixUserId)
+		)
+	]
+		.sort()
+		.map((matrixUserId) => ({ kind: 'person left' as const, matrixUserId }));
+	return [...added, ...left];
 }

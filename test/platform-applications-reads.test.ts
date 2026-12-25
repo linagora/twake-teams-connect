@@ -343,6 +343,7 @@ describe('what Twake Pro and the Twake dashboard read of the platform', () => {
 		expect(listed.status).toBe(200);
 		// The session assigned the accounts of the people whom the allowlist named for the home tenant then,
 		// and a person was added to it since: `j`, whose account no session has seen, is a change waiting.
+		// Another was removed from it since: `gone`, whose assigned account is a departure waiting.
 		for (const { matrixUserId, email, tenants } of entries) {
 			if (tenants.includes(ACME_HOME.name) && matrixUserId !== '@j:acme.example.com') {
 				await saveAssignedAccount(platform.databaseUrl, acme, ACME_HOME.id, {
@@ -351,6 +352,10 @@ describe('what Twake Pro and the Twake dashboard read of the platform', () => {
 				});
 			}
 		}
+		await saveAssignedAccount(platform.databaseUrl, acme, ACME_HOME.id, {
+			matrixUserId: '@gone:acme.example.com',
+			address: 'gone@acme.example.com'
+		});
 		// An internal user makes a link by signing in at Microsoft, which no test does: two are in the
 		// bridge's database as they would be.
 		const database = `teamsconnect_${acme}`;

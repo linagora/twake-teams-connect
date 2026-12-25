@@ -489,15 +489,37 @@ export async function removeTenantSetup(
 	});
 }
 
-// Records, as a session does, that a person's account in a tenant is assigned to the LINAGORA app.
+// How an account that a session recorded stands: whether the session made it, whether it holds the
+// assignment, and the object id that Microsoft gave it, which a person has one of for each address.
+export interface SavedAccountOptions {
+	readonly isCreated?: boolean;
+	readonly isAssigned?: boolean;
+	readonly accountId?: string;
+}
+
+// Records, as a session does, that a person's account in a tenant is assigned to the LINAGORA app, or
+// is not any more, as the options say.
 export async function saveAssignedAccount(
 	platformUrl: string,
 	bridgeId: string,
 	tenantId: string,
-	person: { readonly matrixUserId: string; readonly address: string }
+	person: { readonly matrixUserId: string; readonly address: string },
+	{ isCreated = false, isAssigned = true, accountId }: SavedAccountOptions = {}
 ): Promise<void> {
 	await withConnection(platformUrl, async (sql) => {
-		await sql`insert into platform.tenant_accounts (bridge_id, tenant_id, account_id, matrix_user_id, address, created_by_setup, assigned_at) values (${bridgeId}, ${tenantId}::uuid, ${`account-${person.matrixUserId}`}, ${person.matrixUserId}, ${person.address.toLowerCase()}, false, now())`;
+		await sql`insert into platform.tenant_accounts (bridge_id, tenant_id, account_id, matrix_user_id, address, created_by_setup, assigned_at) values (${bridgeId}, ${tenantId}::uuid, ${accountId ?? `account-${person.matrixUserId}`}, ${person.matrixUserId}, ${person.address.toLowerCase()}, ${isCreated}, ${isAssigned ? sql`now()` : null})`;
+	});
+}
+
+// Forgets an account that a session recorded, as the deletion of the account does.
+export async function removeSavedAccount(
+	platformUrl: string,
+	bridgeId: string,
+	tenantId: string,
+	accountId: string
+): Promise<void> {
+	await withConnection(platformUrl, async (sql) => {
+		await sql`delete from platform.tenant_accounts where bridge_id = ${bridgeId} and tenant_id = ${tenantId}::uuid and account_id = ${accountId}`;
 	});
 }
 
