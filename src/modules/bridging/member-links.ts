@@ -1,4 +1,4 @@
-import { and, eq, or, sql } from 'drizzle-orm';
+import { and, eq, inArray, or, sql } from 'drizzle-orm';
 
 import type { DatabaseHandle } from '../../infra/db.js';
 import { isSameTeamsUser, type ChatMember, type TeamsUser } from '../../product/port.js';
@@ -42,6 +42,18 @@ export async function fetchLinksByTeamsUserIds(
 		.select()
 		.from(links)
 		.where(or(...teamsUserIds.map((id) => eq(sql`lower(${links.teamsUserId})`, id))));
+}
+
+// The links with these ids; one that ended is not among them.
+export async function fetchLinksByIds(
+	database: DatabaseHandle,
+	linkIds: readonly string[]
+): Promise<LinkRow[]> {
+	if (linkIds.length === 0) return [];
+	return database.db
+		.select()
+		.from(links)
+		.where(inArray(links.id, [...new Set(linkIds)]));
 }
 
 // Whether a Teams user is the account of one of the links.

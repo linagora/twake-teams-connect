@@ -96,6 +96,7 @@ const memberChange = z.object({
 const topicChange = z.object({ topic: z.string().min(1).nullable() });
 const messageEdit = z.object({ html: z.string() });
 const newReaction = z.object({ from: z.string().min(1), reactionType: z.string().min(1) });
+const listingHold = z.object({ held: z.boolean() });
 const health = z.object({ healthy: z.boolean() });
 const clientRejected = z.object({ rejected: z.boolean() });
 const clientCertificate = z.object({ certificate: z.string().min(1) });
@@ -476,6 +477,24 @@ export function makeSimulatorServer(
 			if (changed === null)
 				return reply.code(404).send({ error: 'Unknown chat, message or member' });
 			return makePostedView(changed);
+		}
+	);
+
+	// A read of the message lists its reactions as they were when it was held, until it is released.
+	app.put<{ Params: { chatId: string; messageId: string } }>(
+		'/_control/chats/:chatId/messages/:messageId/reactions-listing',
+		async (request, reply) => {
+			const parsed = listingHold.safeParse(request.body);
+			if (!parsed.success) return reply.code(400).send({ error: 'Expected held' });
+			const { chatId, messageId } = request.params;
+			if (!parsed.data.held) {
+				chats.releaseReactionsListing(chatId, messageId);
+				return reply.code(204).send();
+			}
+			if (!chats.holdReactionsListing(chatId, messageId)) {
+				return reply.code(404).send({ error: 'Unknown chat or message' });
+			}
+			return reply.code(204).send();
 		}
 	);
 

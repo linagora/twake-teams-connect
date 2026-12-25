@@ -70,32 +70,6 @@ describe('a reaction an internal user sets in a 1:1 portal room', () => {
 		expect(stack().logGuard.findViolations(stack().bridge.process)).toEqual([]);
 	});
 
-	it('stays in the room when the internal user takes it back in Teams, where the bridge redacts nothing of what it set', async () => {
-		const { guest, teamsUser, chat } = await startChat(stack(), 'tim', 'Bea');
-		const posted = await stack().simulator.postMessage(chat.id, teamsUser.id, '<p>Bonjour</p>');
-		const room = await joinPortalRoom(guest);
-		const [shown] = await waitForContents(guest, room, 1);
-		const reaction = await guest.user.matrix.sendReaction(room.roomId, shown?.eventId ?? '', '👍');
-		await waitForTeamsMessage(
-			stack(),
-			chat.id,
-			posted.messageId,
-			(message) => message.reactions.length > 0
-		);
-		// The bridge reads the message its own reaction changed, and shows nothing of it.
-		await waitForLogLine(stack(), posted.messageId, 'notification handled', 2);
-
-		await stack().simulator.removeReaction(chat.id, posted.messageId, guest.teamsUserId, '👍');
-		const takenBack = await waitForLogLine(stack(), posted.messageId, 'notification handled', 3);
-
-		expect(takenBack).toMatchObject({ outcome: 'unsupported' });
-		expect(await guest.user.matrix.fetchReactions(room.roomId)).toEqual([
-			{ eventId: reaction, sender: guest.user.matrix.userId, relatesTo: shown?.eventId, key: '👍' }
-		]);
-		expect(await guest.user.matrix.fetchRedactions(room.roomId)).toEqual([]);
-		expect(stack().logGuard.findViolations(stack().bridge.process)).toEqual([]);
-	});
-
 	it('stays in the room while Teams lists it, even once the bridge recorded it as a reaction shown from Teams', async () => {
 		const { guest, teamsUser, chat } = await startChat(stack(), 'val', 'Cal');
 		const posted = await stack().simulator.postMessage(chat.id, teamsUser.id, '<p>Bonjour</p>');

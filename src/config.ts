@@ -338,6 +338,11 @@ const bridgeSchema = z
 		),
 		TEAMS_RETRY_ATTEMPTS: setting(z.coerce.number().int().min(1).max(100).default(8)),
 		TEAMS_RETRY_SECONDS: setting(z.coerce.number().int().min(1).default(600)),
+		// Half a minute by default (#428): no page of Microsoft's says how soon a read of a message lists
+		// a reaction just set, and no run showed a read that did not, so that a reaction the bridge set
+		// from Twake Chat is taken back from the portal room, as the message no longer lists it, only once
+		// it was set that long ago. Shorter serves tests.
+		REACTION_LISTING_SECONDS: setting(z.coerce.number().int().min(1).default(30)),
 		// A day by default (decisions, 2026-12-17): a call of the homeserver outbox that fails for now
 		// is tried again until it was queued that long, so that the outbox outlasts a day's homeserver
 		// outage (#210). Shorter serves tests.
@@ -544,6 +549,8 @@ export interface Config extends RegistrationSettings, Omit<ServiceSettings, 'mic
 	readonly simulator: SimulatorSettings;
 	readonly subscriptions: SubscriptionSettings;
 	readonly retries: RetrySettings;
+	// How long after the bridge set a reaction in Teams a read of the message may still not list it.
+	readonly reactionListingMs: number;
 	// How long after its queuing a call of the homeserver outbox that fails for now is still tried
 	// again.
 	readonly homeserverOutboxRetryMs: number;
@@ -614,6 +621,7 @@ export function loadConfig(env: NodeJS.ProcessEnv): SettingsResult<Config> {
 				maxAttempts: values.TEAMS_RETRY_ATTEMPTS,
 				maxMs: values.TEAMS_RETRY_SECONDS * 1_000
 			},
+			reactionListingMs: values.REACTION_LISTING_SECONDS * 1_000,
 			homeserverOutboxRetryMs: values.HOMESERVER_OUTBOX_RETRY_SECONDS * 1_000,
 			isBeingRemoved: values.BEING_REMOVED,
 			reconciliationMs: values.RECONCILIATION_SECONDS * 1_000,

@@ -220,6 +220,9 @@ export class SimulatedChats {
 	readonly #imageReads = new Map<string, number>();
 	// The files members attached, by their URL.
 	readonly #files = new Map<string, SimulatedFile>();
+	// The reactions a read lists of the messages a test holds, by chat and message: what a test
+	// scripts, left out of the state a stop keeps.
+	readonly #heldListings = new Map<string, readonly SimulatedReaction[]>();
 	#lastMessageId = 0;
 
 	constructor(microsoft: SimulatedMicrosoft, graph: SimulatedGraph) {
@@ -561,7 +564,10 @@ export class SimulatedChats {
 
 	// The writer edits the message's text, which sets when it was edited (chatMessage, read
 	// 2026-12-07); that Graph then serves the new body and notifies the edit as updated is inferred
-	// (docs/research/2026-12-07-beyond-plain-text.md). The images and files stay as they were.
+	// (docs/research/2026-12-07-beyond-plain-text.md). The images and files stay as they were. What
+	// the Teams client writes is HTML (feasibility study, §8.4, run of 2026-11-14), whatever the body
+	// of a message sent through Graph, which is text (MessageBody); that an edit writes HTML too is
+	// inferred, no run edited a message.
 	async editMessage(
 		chatId: string,
 		messageId: string,
@@ -569,7 +575,7 @@ export class SimulatedChats {
 	): Promise<PostedMessage | null> {
 		return this.#replaceMessage(chatId, messageId, null, (message) => ({
 			...message,
-			body: { ...message.body, content: html },
+			body: { contentType: 'html', content: html },
 			lastEditedAt: new Date()
 		}));
 	}
@@ -652,6 +658,22 @@ export class SimulatedChats {
 		return this.#graph.notifyMessage(chat.memberIds, chatId, messageId);
 	}
 
+	// Teams lists the reactions of the message as they are now, but for the held ones, which a read
+	// lists as they were when the hold began, until it is released: a read that comes just after a
+	// reaction was set, which Teams may not list yet. The pages say nothing of how soon a read lists
+	// a change, and no run showed a read that does not (#428). False for a message the chat does not
+	// hold.
+	holdReactionsListing(chatId: string, messageId: string): boolean {
+		const message = this.#findMessage(chatId, messageId);
+		if (message === null) return false;
+		this.#heldListings.set(makeListingKey(chatId, messageId), message.reactions);
+		return true;
+	}
+
+	releaseReactionsListing(chatId: string, messageId: string): void {
+		this.#heldListings.delete(makeListingKey(chatId, messageId));
+	}
+
 	// GET /chats/{chat-id}/messages/{message-id}, for a member of the chat.
 	async readMessage(
 		accessToken: string,
@@ -663,7 +685,10 @@ export class SimulatedChats {
 		const found = this.#findAccountInChat(accessToken, chatId);
 		if (!('chat' in found)) return found;
 		const message = this.#findMessage(chatId, messageId);
-		return message === null ? { status: 404 } : { status: 200, value: makeServedMessage(message) };
+		if (message === null) return { status: 404 };
+		const served = makeServedMessage(message);
+		const held = this.#heldListings.get(makeListingKey(chatId, messageId));
+		return { status: 200, value: held === undefined ? served : { ...served, reactions: held } };
 	}
 
 	// GET /chats/{chat-id}/messages/{message-id}/hostedContents/{id}/$value, for a member of the
@@ -1169,6 +1194,10 @@ function hasCreationRole(
 	const [role] = roles;
 	const isInTenantGuest = user.type === 'Guest' && isSameTenant(user.tenantId, accountTenantId);
 	return roles.length === 1 && role === (isInTenantGuest ? 'guest' : 'owner');
+}
+
+function makeListingKey(chatId: string, messageId: string): string {
+	return `${chatId}|${messageId}`;
 }
 
 // A membership's id is opaque to its readers: the simulator's holds the chat and the user.

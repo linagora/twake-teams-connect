@@ -1,4 +1,4 @@
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 
 import { CATALOGUES } from '../../i18n/catalogue.js';
 import { FORMATS } from '../../i18n/formats.js';
@@ -53,6 +53,21 @@ export async function saveFileUrl(
 
 export async function deleteFileUrl(database: DatabaseHandle, id: string): Promise<void> {
 	await database.db.delete(fileUrls).where(eq(fileUrls.id, id));
+}
+
+// Ends the file URL of the event of the room, which then answers as an unknown one; its id, or null
+// when the event had none. The transactions endpoint ends it when the event's redaction reaches it,
+// but leaves out those the bridge makes in an internal user's name (#428).
+export async function endFileUrlOfEvent(
+	database: DatabaseHandle,
+	roomId: string,
+	eventId: string
+): Promise<string | null> {
+	const [ended] = await database.db
+		.delete(fileUrls)
+		.where(and(eq(fileUrls.eventId, eventId), eq(fileUrls.roomId, roomId)))
+		.returning({ id: fileUrls.id });
+	return ended?.id ?? null;
 }
 
 // The file details: what the Teams message says of a file after its name, its size, when the event

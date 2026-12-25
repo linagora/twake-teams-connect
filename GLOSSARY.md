@@ -114,8 +114,12 @@ A Matrix user owned by the bridge that stands in Twake Chat for one Teams user w
 _Avoid_: puppet, virtual user, bridged user
 
 **Double puppeting**:
-The bridge acting in Twake Chat through a linked internal user's own Matrix account, rather than through a ghost, as when it shows there a message they wrote in Teams, their edit or deletion of it, or a reaction they made. The bridge admin lets it do so for each internal user of the allowlist. French: double puppeting.
+The bridge acting in Twake Chat through a linked internal user's own Matrix account, rather than through a ghost, as when it shows there a message they wrote in Teams, their edit or deletion of it, or a reaction they made, and their edit or deletion in Teams of a message they sent from Twake Chat, or a reaction they set from there and take back in Teams. The bridge admin lets it do so for each internal user of the allowlist. French: double puppeting.
 _Avoid_: impersonation, puppet alone
+
+**Listing time**:
+How long after the bridge set a reaction in Teams for an internal user a read of its message may still not list it: no page of Microsoft's says how soon a read lists a reaction, so the portal room keeps the reaction until that time is over, and the bridge takes it back from the room only if the message does not list it then. 30 seconds unless the bridge admin sets another. French: délai de listage.
+_Avoid_: margin, grace period
 
 **Portal room**:
 The Matrix room that mirrors one Teams chat. French: salon.
