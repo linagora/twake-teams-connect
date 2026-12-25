@@ -208,7 +208,9 @@ BeforeAll {
 					$certificate = [System.Security.Cryptography.X509Certificates.X509Certificate2]::CreateFromPem((Read-AzFile $file))
 					$credential = @{
 						displayName         = Get-Option $Arguments '--display-name'
-						customKeyIdentifier = [Convert]::ToBase64String([Convert]::FromHexString($certificate.Thumbprint))
+						# Graph lists the identifier in hexadecimal, as the run of 2026-12-25 read it, though its
+						# page gives the property as a binary value.
+						customKeyIdentifier = $certificate.Thumbprint
 						endDateTime         = Get-Option $Arguments '--end-date'
 						type                = 'AsymmetricX509Cert'
 						usage               = 'Verify'
@@ -321,7 +323,7 @@ BeforeAll {
 
 	# The thumbprint of a certificate the app lists.
 	function Get-Thumbprint($Listed) {
-		return [Convert]::ToHexString([Convert]::FromBase64String($Listed.customKeyIdentifier))
+		return $Listed.customKeyIdentifier
 	}
 
 	# A certificate of the environment's name, and its key, which end in the days given.
@@ -573,7 +575,7 @@ Describe 'The platform admin''s script for the LINAGORA app' {
 			$secret[$script:DevKeys.PrivateKey] = $ending.PrivateKeyPem
 			(Get-Fake).Apps[0].keyCredentials = @(@{
 					displayName         = 'Twake Teams Connect dev'
-					customKeyIdentifier = [Convert]::ToBase64String([Convert]::FromHexString($ending.Thumbprint))
+					customKeyIdentifier = $ending.Thumbprint
 					endDateTime         = $ending.NotAfter.ToString('o')
 				})
 
