@@ -270,6 +270,7 @@ export interface MicrosoftState {
 	readonly refreshTokens: ReadonlyMap<string, SimulatedUser>;
 	readonly retiredRefreshTokens: ReadonlySet<string>;
 	readonly deletedUserIds: ReadonlySet<string>;
+	readonly pendingInvitationUserIds: ReadonlySet<string>;
 	readonly fileConsents: ReadonlySet<string>;
 	readonly fileAccessTokens: ReadonlySet<string>;
 	readonly photoConsents: ReadonlySet<string>;
@@ -299,6 +300,9 @@ export class SimulatedMicrosoft {
 	// When each guest account was invited, by its id, and for how long Graph's assignments do not see
 	// it yet.
 	readonly #invitedAt = new Map<string, number>();
+	// The guest accounts whose invitation is pending: their person has not signed in yet, which
+	// accepts it.
+	readonly #pendingInvitations = new Set<string>();
 	#guestVisibleAfterMs = GUEST_VISIBLE_AFTER_MS;
 	// The addresses that an account carries besides its `mail` and its user principal name, which the
 	// lookups by those do not find: `otherMails`, `proxyAddresses`, a `mail` changed since.
@@ -538,8 +542,32 @@ export class SimulatedMicrosoft {
 			displayName: guest.displayName ?? guest.address,
 			lacks: []
 		});
-		if (added !== null) this.#invitedAt.set(added.id, Date.now());
+		if (added !== null) {
+			this.#invitedAt.set(added.id, Date.now());
+			this.markInvitationPending(added.id);
+		}
 		return added;
+	}
+
+	// The guest account's invitation is pending, as one a tenant admin made by hand, in the Entra admin
+	// center, leaves it, with none of the lag that Graph's assignments meet after an invitation made
+	// through Graph. False for a member, whom nobody invites, and for an account the simulator does not
+	// play.
+	markInvitationPending(userId: string): boolean {
+		const user = this.findUserById(userId);
+		if (user === null || user.type !== 'Guest') return false;
+		this.#pendingInvitations.add(userId);
+		return true;
+	}
+
+	// What Graph's `externalUserState` says of a guest account: `PendingAcceptance` until its person
+	// signs in at the bridge's app, then `Accepted`, as the runs of 2026-12-22 to 24 saw it
+	// (docs/research/2026-12-23-tenant-setup-run.md, sections 8.1, Q1, and 11.1, Q15); null for a member,
+	// whom nobody invited.
+	findExternalUserState(userId: string): 'PendingAcceptance' | 'Accepted' | null {
+		const user = this.findUserById(userId);
+		if (user === null || user.type !== 'Guest') return null;
+		return this.#pendingInvitations.has(userId) ? 'PendingAcceptance' : 'Accepted';
 	}
 
 	// An account carries one more address, which the lookups by `mail` and user principal name do not see.
@@ -761,6 +789,12 @@ export class SimulatedMicrosoft {
 		if (!isOnboarding && !this.directory.isSignInAllowed(user.tenantId, clientId, user.id)) {
 			return { ok: false, problem: 'not assigned' };
 		}
+		// The sign-in of a guest account whose invitation is pending redeems it, and goes on: the bridge's
+		// own sign-in URL, with the address as the login hint, sent a code to that address, gave the app's
+		// permissions and a refresh token, and accepted the invitation, with no redemption URL opened (run
+		// of 2026-12-22, docs/research/2026-12-23-tenant-setup-run.md, section 8.1, Q1). The simulator
+		// plays no code: the page takes the address, as it does of any account.
+		if (!isOnboarding) this.#pendingInvitations.delete(user.id);
 		const code = randomBytes(32).toString('base64url');
 		this.#codes.set(code, {
 			user,
@@ -916,6 +950,7 @@ export class SimulatedMicrosoft {
 			refreshTokens: this.#refreshTokens,
 			retiredRefreshTokens: this.#retiredRefreshTokens,
 			deletedUserIds: this.#deletedUserIds,
+			pendingInvitationUserIds: this.#pendingInvitations,
 			fileConsents: this.#fileConsents,
 			fileAccessTokens: this.#fileAccessTokens,
 			photoConsents: this.#photoConsents,
@@ -931,6 +966,7 @@ export class SimulatedMicrosoft {
 		replaceEntries(this.#refreshTokens, state.refreshTokens);
 		replaceMembers(this.#retiredRefreshTokens, state.retiredRefreshTokens);
 		replaceMembers(this.#deletedUserIds, state.deletedUserIds);
+		replaceMembers(this.#pendingInvitations, state.pendingInvitationUserIds);
 		replaceMembers(this.#fileConsents, state.fileConsents);
 		replaceMembers(this.#fileAccessTokens, state.fileAccessTokens);
 		replaceMembers(this.#photoConsents, state.photoConsents);

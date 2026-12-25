@@ -34,7 +34,9 @@ const newUser = z.object({
 	isAdmin: z.boolean().default(false),
 	// The Entra roles of the account, where a test names them: an admin that names none is a Cloud
 	// Application Administrator.
-	roles: z.array(z.enum(ENTRA_ROLES)).optional()
+	roles: z.array(z.enum(ENTRA_ROLES)).optional(),
+	// A guest account whose invitation is pending, which its person's sign-in accepts.
+	invitationPending: z.boolean().default(false)
 });
 const newRoles = z.object({ roles: z.array(z.enum(ENTRA_ROLES)) });
 // A chat, or a message, a test dates days back, as one its members wrote in before it links them.
@@ -211,13 +213,17 @@ export function makeSimulatorServer(
 		async (request, reply) => {
 			const parsed = newUser.safeParse(request.body);
 			if (!parsed.success) return reply.code(400).send({ error: 'Expected an email and a type' });
-			const { displayName, roles, ...rest } = parsed.data;
+			const { displayName, roles, invitationPending, ...rest } = parsed.data;
+			if (invitationPending && rest.type !== 'Guest') {
+				return reply.code(400).send({ error: 'Only a guest account has an invitation' });
+			}
 			const user = microsoft.addUser(request.params.tenantId, {
 				...rest,
 				...(roles === undefined ? {} : { roles }),
 				displayName: displayName ?? rest.email.split('@')[0] ?? rest.email
 			});
 			if (user === null) return reply.code(404).send({ error: 'Unknown tenant' });
+			if (invitationPending) microsoft.markInvitationPending(user.id);
 			return reply.code(201).send({ id: user.id });
 		}
 	);
@@ -233,6 +239,15 @@ export function makeSimulatorServer(
 				.send();
 		}
 	);
+
+	// How an account's invitation stands: a guest account's is pending until its person signs in, and
+	// a member's is none.
+	app.get<{ Params: { userId: string } }>('/_control/users/:userId', async (request, reply) => {
+		if (microsoft.findUserById(request.params.userId) === null) {
+			return reply.code(404).send({ error: 'Unknown user' });
+		}
+		return { externalUserState: microsoft.findExternalUserState(request.params.userId) };
+	});
 
 	// The tenant admin consents to the bridge reading files, or to it reading profile photos, or
 	// takes the consent back.
