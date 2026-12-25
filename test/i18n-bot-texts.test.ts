@@ -350,7 +350,10 @@ const SAMPLES: Samples = {
 	deletionNotSent: [sample({ kind: 'deletionNotSent' })],
 	messageNotSent: [sample({ kind: 'messageNotSent' })],
 	editNotShown: [sample({ kind: 'editNotShown' })],
-	openingNotice: [sample({ kind: 'openingNotice' })],
+	openingNotice: [
+		sample({ kind: 'openingNotice', editsCross: false }),
+		sample({ kind: 'openingNotice', editsCross: true })
+	],
 	inviteRevoked: [sample({ kind: 'inviteRevoked' })],
 	inviteRevokedGroup: [sample({ kind: 'inviteRevokedGroup' })],
 	memberAdditionUnsupported: [sample({ kind: 'memberAdditionUnsupported' })],

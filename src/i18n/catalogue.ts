@@ -478,8 +478,11 @@ export interface MessagesTexts {
 // say so: the pointer to a guest account's room, and what follows a Teams message that did not
 // cross whole.
 export interface RoomsTexts {
-	// A portal room's first message, before its history: what does not cross.
+	// A portal room's first message, before its history: what does not cross. The second is for a
+	// room opened where the tenant consented to the bridge editing and deleting in Teams, from which
+	// the edits and deletions made in Twake Chat cross.
 	readonly openingNotice: string;
+	readonly openingNoticeEditsCross: string;
 	// Once the bridge revoked an invite into a portal room that it did not send.
 	readonly inviteRevoked: string;
 	// Once the bridge found a portal room encrypted, after which it relays the room no more.

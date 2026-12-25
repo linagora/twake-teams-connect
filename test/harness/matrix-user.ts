@@ -133,10 +133,18 @@ export interface TimelineContent {
 export const FRENCH_OPENING_NOTICE =
 	'Ce salon est relié à une discussion Microsoft Teams. Ne passent pas d’un côté à l’autre : la mise en forme du texte, les anciens messages de la discussion Teams, les modifications et suppressions faites ici, les sondages, autocollants et localisations, ni les cartes et autres éléments propres à Teams.';
 
-// The opening notice of a bridge of any language: the notices a test waits for are those a message
-// brings, which the opening notice is not (#352).
+// The same where the tenant consented to the bridge editing and deleting in Teams, from which the
+// edits and deletions made in Twake Chat cross (#404).
+export const FRENCH_OPENING_NOTICE_EDITS_CROSS =
+	'Ce salon est relié à une discussion Microsoft Teams. Ne passent pas d’un côté à l’autre : la mise en forme du texte, les anciens messages de la discussion Teams, les sondages, autocollants et localisations, ni les cartes et autres éléments propres à Teams.';
+
+// The opening notice of a bridge of any language, in either of its two texts: the notices a test
+// waits for are those a message brings, which the opening notice is not (#352).
 const OPENING_NOTICES: ReadonlySet<unknown> = new Set(
-	LANGUAGES.map((language) => CATALOGUES[language].bot.rooms.openingNotice)
+	LANGUAGES.flatMap((language) => {
+		const { rooms } = CATALOGUES[language].bot;
+		return [rooms.openingNotice, rooms.openingNoticeEditsCross];
+	})
 );
 
 // An m.notice, with the event it answers, or null.

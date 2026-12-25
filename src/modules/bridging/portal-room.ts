@@ -47,10 +47,16 @@ export const HISTORY_PERIOD_MS = 30 * 24 * 60 * 60_000;
 export type HistoryState = 'imported' | 'pending';
 
 // How the message that may open a portal room opens it: where the room's history stands, and the
-// time its events carry, Teams' for a message of the history, or null for the homeserver's.
+// time its events carry, Teams' for a message of the history, or null for the homeserver's; and how
+// the opening notice learns whether the edits and deletions made in Twake Chat cross, which only the
+// room's opening notice asks, once, and not every message that finds the room open (#404).
 export interface PortalRoomOpening {
 	readonly historyState: HistoryState;
 	readonly sentAt: Date | null;
+	// Whether the tenant of the link that opens the room consented to the bridge editing and deleting
+	// in Teams: false for an answer that tells nothing, so that the notice promises nothing that may
+	// fail.
+	readonly editsCross: () => Promise<boolean>;
 }
 
 // Where a portal room's opening stopped, which its caller logs: at the ghost, the room, the bridge
@@ -355,10 +361,11 @@ async function ensureOpeningNotice(
 		await deps.database.db.transaction((tx) => saveRoomEncrypted(tx, roomId));
 		return { ok: false, step: 'encrypted', roomId };
 	}
+	const editsCross = botJoined.ok ? await opening.editsCross() : false;
 	const sent = botJoined.ok
 		? await deps.gateway.sendNotice(
 				roomId,
-				renderNotice({ kind: 'openingNotice' }, deps.bridgeLanguage),
+				renderNotice({ kind: 'openingNotice', editsCross }, deps.bridgeLanguage),
 				`portal-room.${computeDigest(teamsChatId)}.opening-notice`,
 				null,
 				opening.sentAt === null ? null : new Date(opening.sentAt.getTime() - 1)

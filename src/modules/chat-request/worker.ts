@@ -33,7 +33,12 @@ import {
 	type FailedCall,
 	type TemporaryFailure
 } from '../bridging/retry.js';
-import { fetchCachedAccess, type AccessCache, type LinkAccessDeps } from '../link/access.js';
+import {
+	fetchCachedAccess,
+	isEditAccessGiven,
+	type AccessCache,
+	type LinkAccessDeps
+} from '../link/access.js';
 import { links } from '../link/schema.js';
 import { fetchMembersAndSavePeopleSeen, findPersonSeen } from '../people-seen/people.js';
 import { chatRequests } from './schema.js';
@@ -186,7 +191,11 @@ async function openChat(
 			chatId,
 			otherMember,
 			{ matrixUserId: request.matrixUserId, kind: link.kind, tenantId: link.tenantId },
-			{ historyState: 'imported', sentAt: null },
+			{
+				historyState: 'imported',
+				sentAt: null,
+				editsCross: () => isEditAccessGiven(deps, request.linkId, accesses, ids)
+			},
 			ids
 		);
 		if (!ensured.ok) return ensured;
@@ -258,7 +267,11 @@ async function openGroupChat(
 			deps,
 			{ chatId, topic, ...group },
 			firstUnlinked,
-			{ historyState: 'imported', sentAt: null },
+			{
+				historyState: 'imported',
+				sentAt: null,
+				editsCross: () => isEditAccessGiven(deps, request.linkId, accesses, ids)
+			},
 			ids
 		);
 		if (!ensured.ok) return ensured;

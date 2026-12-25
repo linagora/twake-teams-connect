@@ -135,9 +135,10 @@ export interface ReactionEvent extends RoomEventIds, MatrixReaction {}
 
 export interface RedactionEvent extends RoomEventIds, MatrixRedaction {}
 
-// An edit a Matrix user makes of a message, with the event it replaces. It does not reach Teams,
-// whose edit needs a permission the sign-in lacks (docs/research/2026-12-07-beyond-plain-text.md,
-// B.4): the bridge bot tells the user so (#11).
+// An edit a Matrix user makes of a message, with the event it replaces. It reaches Teams through
+// the send queue where the tenant consented to the permission the sign-in lacks
+// (docs/research/2026-12-07-beyond-plain-text.md, B.4, and "Result of R18, 2026-12-25"); the bridge
+// bot tells the user when it does not (#11, #404).
 export interface MatrixEdit {
 	readonly kind: 'edit';
 	readonly replaces: string;
@@ -245,6 +246,24 @@ function findUncarriedEvent(event: EventContent): MatrixEdit | MatrixOtherMessag
 }
 
 const replacementSchema = z.object({ rel_type: z.literal('m.replace'), event_id: z.string() });
+
+// What an edit carries to Teams: the event it replaces and what that event becomes, its
+// `m.new_content`, which a message's content reads as: a text, an emote, or an image or a file with
+// its caption (Matrix specification v1.19, Event replacements, read 2026-12-13). Null for an event
+// that is no edit, and for an edit a redaction emptied.
+export interface OutgoingEdit {
+	readonly replaces: string;
+	readonly content: OutgoingMessage;
+}
+
+export function findOutgoingEdit(event: EventContent): OutgoingEdit | null {
+	if (event.type !== 'm.room.message') return null;
+	const replaced = replacementSchema.safeParse(event.content['m.relates_to']);
+	const newContent = z.record(z.string(), z.unknown()).safeParse(event.content['m.new_content']);
+	if (!replaced.success || !newContent.success) return null;
+	const content = findOutgoingMessage({ ...event, content: newContent.data });
+	return content === null ? null : { replaces: replaced.data.event_id, content };
+}
 
 const OTHER_MESSAGE_TYPES: ReadonlySet<string> = new Set([
 	'm.sticker',
