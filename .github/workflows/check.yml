@@ -14,9 +14,12 @@ concurrency:
   group: check-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: true
 
+# Each job has a limit of its own, about twice its usual time: GitHub's is six hours, which a job that
+# hangs holds a pull request for.
 jobs:
   check:
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -36,6 +39,7 @@ jobs:
   # image workflow, against the image the platform's console ships in.
   console:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -66,6 +70,7 @@ jobs:
   # read 2026-12-17).
   scripts:
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     defaults:
       run:
         shell: pwsh
