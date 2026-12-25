@@ -147,6 +147,19 @@ export const ENGLISH: Catalogue = {
 					'cross-tenant access settings': `Microsoft refused to invite a guest account because of your tenant’s cross-tenant access settings: they must allow B2B collaboration with the organization of the person invited, and that organization’s admin must allow it too. In the Microsoft Entra admin center, under Entra ID, External Identities, check the cross-tenant access settings. Then invite the guest accounts yourself, as the steps below say.`,
 					other: `Microsoft refused to invite a guest account and did not say why. A setting of your tenant usually causes it. In the Microsoft Entra admin center, under Entra ID, External Identities, check the external collaboration settings (“Guest invite settings” decides who may invite guests, and “Collaboration restrictions” allows or denies invitations to domains) and the cross-tenant access settings. Your account may also need the Guest Inviter or the User Administrator role. Then invite the guest accounts yourself, as the steps below say.`
 				},
+				roleNames: {
+					'Cloud Application Administrator': 'Cloud Application Administrator',
+					'Application Administrator': 'Application Administrator',
+					'Privileged Role Administrator': 'Privileged Role Administrator',
+					'User Administrator': 'User Administrator',
+					'Guest Inviter': 'Guest Inviter'
+				},
+				rolesTitle: `Roles your account lacks`,
+				rolesIntro: `Microsoft refused these steps for want of a role of the account you signed in with. Add one of the roles named for each step to your account:`,
+				finishTitle: `To finish`,
+				finishIntro: (expiresAt, formats) =>
+					`To finish the steps that are left, open this update URL once what stopped them is mended: where a role is named above, once your account holds it. Its session makes the steps left and no other. It works once and expires on ${formats.date(expiresAt)}. Keep it to yourself.`,
+				finishWho: `An administrator of your tenant who holds that role and the Cloud Application Administrator or the Application Administrator role, or a Global Administrator, can open it in your place: the missing role alone does not let its holder consent to the onboarding app.`,
 				interrupted: `The platform stopped while it was setting your tenant up. The steps above show what it did before: do the others yourself, as the steps below say, and delete the onboarding app if it is still in your tenant.`,
 				bridgeRemoved: `The organization removed its bridge while the platform was setting your tenant up, so the platform stopped. The steps above show what it did before: it stays in your tenant until you remove it, as the guide says.`,
 				elsewhereTitle: `Page not available`,

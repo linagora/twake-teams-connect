@@ -1,5 +1,5 @@
 import { allowlistSchema, type Tenant } from '../../config.js';
-import { hashToken, isSameSecret } from '../../infra/crypto.js';
+import { hashToken, isSameSecret, makeRandomToken, type Sealed } from '../../infra/crypto.js';
 import { reportError, type LogIds } from '../../infra/errors.js';
 import type { InvitationSetting } from '../../product/graph/protocol.js';
 import { SIGN_IN_SCOPES, type AdapterFailure, type AdapterResult } from '../../product/port.js';
@@ -9,6 +9,7 @@ import type { LeftReason, SetupStep, TraceTarget } from '../schema.js';
 import { recordChange } from '../trace/recording.js';
 import { readAuthor } from '../trace/store.js';
 import { markTenantAccountAssigned, saveTenantAccount } from './accounts.js';
+import { makeConnectionUrl } from './ask.js';
 import { findPeopleWaiting, listPeopleOfTenant, type PersonOfTenant } from './changes.js';
 import type { ConnectionDeps } from './flow.js';
 import { isInvitableAddress } from './guest-address.js';
@@ -25,10 +26,18 @@ import {
 	type InvitationRefusal,
 	type LeftPerson,
 	type SetupKind,
+	type SetupPageRow,
 	type SetupProgress,
 	type SetupTarget
 } from './setups.js';
-import { findConnection, type ConnectionRow } from './store.js';
+import {
+	findConnection,
+	findConnectionByToken,
+	saveConnection,
+	type ConnectionRow
+} from './store.js';
+import { findSpentReason } from './pending.js';
+import { findMissingRoles, type EntraRole } from './roles.js';
 import type { BridgeProgress } from './tenants.js';
 import type { UpdatePlan } from './update.js';
 
@@ -166,7 +175,8 @@ export async function startSetupRun(deps: ConnectionDeps, input: SetupRunInput):
 		people: [],
 		refusal: null,
 		interrupted: false,
-		removed: false
+		removed: false,
+		finishUrl: null
 	};
 	const target = { bridgeId: bridge.id, tenantId: tenant.id };
 	const isStarted = await startTenantSetup(
@@ -264,6 +274,14 @@ class ProgressKeeper {
 		this.#progress = { ...this.#progress, removed: true };
 	}
 
+	// The update URL that the page of an incomplete setup gives: noted before the setup ends, which saves it.
+	giveFinishUrl(sealed: Sealed, expiresAt: Date): void {
+		this.#progress = {
+			...this.#progress,
+			finishUrl: { ...sealed, expiresAt: expiresAt.toISOString() }
+		};
+	}
+
 	// What the page counts: the people the tenant is named for, the guest accounts invited, the accounts
 	// assigned, and the people left.
 	async keepTally(tally: Tally): Promise<void> {
@@ -319,6 +337,52 @@ async function runTurn(
 	}
 }
 
+// What the update URL that a page gives seals its token under, so that it opens for that tenant alone.
+function makeFinishUrlContext(target: SetupTarget): string {
+	return `connection-finish-url:${target.bridgeId}:${target.tenantId.toLowerCase()}`;
+}
+
+// Gives the page of an incomplete setup an update URL for its tenant, in the name of whoever asked for the
+// URL that the session went through: its use is recorded under them, and the organization admin finds it
+// in the list of the URLs not used yet. The token is kept sealed, for as long as the page that shows it
+// may be read, and the URL's own row keeps its hash. A URL that cannot be made leaves the page without it,
+// and is reported: the setup's end is recorded all the same.
+async function giveFinishUrl(
+	deps: ConnectionDeps,
+	input: SetupRunInput,
+	keeper: ProgressKeeper
+): Promise<void> {
+	try {
+		const token = makeRandomToken();
+		const expiresAt = new Date(Date.now() + deps.config.connectionUrlLifetimeMs);
+		const author = readAuthor(input.connection);
+		const given = await saveConnection(deps.database, {
+			bridgeId: input.bridge.id,
+			role: input.connection.role,
+			token,
+			expiresAt,
+			forTenantId: input.tenant.id,
+			author
+		});
+		await recordChange(deps, author, {
+			action: 'connection.ask',
+			organizationId: input.bridge.organizationId,
+			targets: [
+				{ kind: 'bridge', id: input.bridge.id, change: null },
+				{ kind: 'tenant', id: input.tenant.id, change: null },
+				{ kind: 'connection', id: given.id, change: 'added' }
+			],
+			outcome: 'done'
+		});
+		keeper.giveFinishUrl(
+			deps.secretBox.seal(token, makeFinishUrlContext(targetOf(input))),
+			expiresAt
+		);
+	} catch (error: unknown) {
+		reportError(deps.logger, error, input.ids, 'connection setup update url not made');
+	}
+}
+
 // The end of every session, of a connection URL's and of an update URL's, whatever its steps came to:
 // the trace first, since a page that says the setup ended is read after a record that tells it, then
 // the record of the tenant's setup, with the accounts of its people as the steps left them. It is the
@@ -331,6 +395,9 @@ async function endRun(
 	isInterrupted: boolean
 ): Promise<void> {
 	const [first] = keeper.current.left;
+	// A setup that ended incomplete gives its page an update URL, which finishes it, unless the bridge is
+	// gone: there is nothing to finish for it.
+	if (first !== undefined && !keeper.current.removed) await giveFinishUrl(deps, input, keeper);
 	await recordSetup(deps, input.connection, input.bridge, input.tenant.id, first ?? null);
 	await keeper.end(isInterrupted);
 	deps.logger.info(
@@ -859,8 +926,13 @@ export interface SetupPageView {
 	readonly state: 'running' | 'interrupted' | 'ended';
 	readonly plan: readonly SetupStep[];
 	readonly done: readonly SetupStep[];
-	// The steps left, with why, in the English words of the trace.
-	readonly left: readonly { readonly step: SetupStep; readonly reason: string }[];
+	// The steps left, with why, in the English words of the trace, and the Entra roles that would have let
+	// the account make each, none where no role mends it.
+	readonly left: readonly {
+		readonly step: SetupStep;
+		readonly reason: string;
+		readonly roles: readonly EntraRole[];
+	}[];
 	readonly running: SetupStep | null;
 	// The first step left, which the page's closing words name.
 	readonly failedStep: SetupStep | null;
@@ -876,6 +948,26 @@ export interface SetupPageView {
 	// The people left, by the address that their allowlist entry gives: a person no longer on the
 	// allowlist is not left.
 	readonly people: readonly { readonly address: string; readonly reason: LeftPerson['reason'] }[];
+	// The update URL that finishes an incomplete setup, while it can still be used, and the day it expires.
+	readonly finishUrl: { readonly url: string; readonly expiresAt: Date } | null;
+}
+
+// The update URL that the page of an incomplete setup gives, where its token opens and its URL can still
+// be used: a URL that was used, revoked or has expired is no way to finish the setup any more.
+async function readFinishUrl(
+	deps: ConnectionDeps,
+	row: SetupPageRow
+): Promise<SetupPageView['finishUrl']> {
+	const { finishUrl } = row.progress;
+	if (finishUrl === null) return null;
+	const token = deps.secretBox.open(
+		{ ciphertext: finishUrl.ciphertext, keyId: finishUrl.keyId },
+		makeFinishUrlContext(row)
+	);
+	if (token === null) return null;
+	const connection = await findConnectionByToken(deps.database, token);
+	if (connection === null || findSpentReason(connection) !== null) return null;
+	return { url: makeConnectionUrl(deps.config.publicUrl, token), expiresAt: connection.expiresAt };
 }
 
 export type SetupPageRead =
@@ -909,7 +1001,11 @@ export async function readSetupPage(
 			state: row.endedAt === null ? 'running' : progress.interrupted ? 'interrupted' : 'ended',
 			plan: progress.plan,
 			done: progress.done,
-			left: progress.left,
+			left: progress.left.map(({ step, reason }) => ({
+				step,
+				reason,
+				roles: findMissingRoles(step, reason)
+			})),
 			running: progress.running,
 			failedStep: row.failedStep,
 			refusal: progress.refusal,
@@ -920,7 +1016,8 @@ export async function readSetupPage(
 			people: progress.people.flatMap(({ matrixUserId, reason }) => {
 				const entry = entries.find((candidate) => candidate.matrixUserId === matrixUserId);
 				return entry === undefined ? [] : [{ address: entry.email, reason }];
-			})
+			}),
+			finishUrl: await readFinishUrl(deps, row)
 		}
 	};
 }

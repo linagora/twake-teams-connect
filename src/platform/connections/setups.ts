@@ -7,6 +7,7 @@ import type { DatabaseHandle } from '../../infra/db.js';
 import { INVITATION_SETTINGS } from '../../product/graph/protocol.js';
 import { listAssignedPeople, listChangesWaiting, type WaitingChange } from './changes.js';
 import { SETUP_PAGE_LIFETIME_MS } from './legs.js';
+import { findMissingRoles, type EntraRole } from './roles.js';
 import { makeLiveBridgeCondition } from '../bridges/store.js';
 import { normalizeTenants } from '../bridges/tenants.js';
 import {
@@ -58,17 +59,46 @@ export async function deleteTenantSetup(
 		);
 }
 
+// A step that the last session left, with the Entra roles that would have let the account make it: none
+// where no role mends it.
+export interface StepLeft {
+	readonly step: SetupStep;
+	readonly roles: readonly EntraRole[];
+}
+
+// A tenant's setup as it is read, with the steps that its last session left.
+export interface ReadTenantSetup extends TenantSetup {
+	readonly left: readonly StepLeft[];
+}
+
+// The steps that a session left, from its progress, with the roles that each reason says: a record that
+// kept no progress, from before the platform followed the sessions, has the step that failed alone, with
+// no reason to say what mends it.
+function readStepsLeft(progress: unknown, failedStep: SetupStep | null): readonly StepLeft[] {
+	const parsed = progressSchema.safeParse(progress);
+	if (parsed.success) {
+		return parsed.data.left.map(({ step, reason }) => ({
+			step,
+			roles: findMissingRoles(step, reason)
+		}));
+	}
+	return failedStep === null ? [] : [{ step: failedStep, roles: [] }];
+}
+
 // The setups of a bridge's tenants, by the tenant's id in lowercase.
 export async function readTenantSetups(
 	database: DatabaseHandle,
 	bridgeId: string
-): Promise<ReadonlyMap<string, TenantSetup>> {
+): Promise<ReadonlyMap<string, ReadTenantSetup>> {
 	const rows = await database.db
 		.select()
 		.from(tenantSetups)
 		.where(eq(tenantSetups.bridgeId, bridgeId));
 	return new Map(
-		rows.map(({ tenantId, state, failedStep }) => [tenantId.toLowerCase(), { state, failedStep }])
+		rows.map(({ tenantId, state, failedStep, progress }) => [
+			tenantId.toLowerCase(),
+			{ state, failedStep, left: readStepsLeft(progress, failedStep) }
+		])
 	);
 }
 
@@ -80,6 +110,9 @@ export interface SetUpTenant extends Tenant {
 	readonly setup: TenantSetupWord;
 	// The changes that wait for an update session, for a tenant whose setup is `waiting`.
 	readonly changes?: readonly WaitingChange[];
+	// The steps that the last session left, each with the Entra roles that would have let the account make
+	// it, for a tenant whose setup is `incomplete`.
+	readonly stepsLeft?: readonly StepLeft[];
 }
 
 export interface SetUpTenants {
@@ -100,8 +133,9 @@ export async function describeSetUpTenants(
 	const setUp = (tenant: Tenant): SetUpTenant => {
 		const setup = setups.get(tenant.id.toLowerCase());
 		const changes = setup?.state === 'done' ? listChangesWaiting(bridge, tenant.id, assigned) : [];
-		return changes.length > 0
-			? { ...tenant, setup: 'waiting', changes }
+		if (changes.length > 0) return { ...tenant, setup: 'waiting', changes };
+		return setup?.state === 'incomplete'
+			? { ...tenant, setup: 'incomplete', stepsLeft: setup.left }
 			: { ...tenant, setup: describeSetup(setup) };
 	};
 	const { home, partners } = normalizeTenants(bridge.tenants);
@@ -171,7 +205,14 @@ const progressSchema = z.object({
 	refusal: z.enum(INVITATION_REFUSALS).nullable().default(null),
 	interrupted: z.boolean(),
 	// Where the organization removed its bridge before the setup ended, so that the setup stopped.
-	removed: z.boolean().default(false)
+	removed: z.boolean().default(false),
+	// The update URL that the page of an incomplete setup gives, by its token sealed, since the page shows
+	// it again whenever it is read, and the day it expires. None while the setup runs and where it ended
+	// done.
+	finishUrl: z
+		.object({ ciphertext: z.string(), keyId: z.string(), expiresAt: z.string() })
+		.nullable()
+		.default(null)
 });
 export type SetupProgress = z.infer<typeof progressSchema>;
 

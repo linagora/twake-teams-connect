@@ -155,6 +155,20 @@ export const ITALIAN: Catalogue = {
 					'cross-tenant access settings': `Microsoft ha rifiutato di invitare un account guest a causa delle impostazioni di accesso tra tenant (Cross-tenant access settings) del Suo tenant: devono consentire la collaborazione B2B con l’organizzazione della persona invitata, e anche l’amministratore di quell’organizzazione deve consentirla. Nell’interfaccia di amministrazione di Microsoft Entra, in Entra ID, Identità esterne (External Identities), controlli le impostazioni di accesso tra tenant. Poi inviti Lei stesso gli account guest, come indicano i passaggi qui sotto.`,
 					other: `Microsoft ha rifiutato di invitare un account guest senza dire perché. Di solito la causa è un’impostazione del Suo tenant. Nell’interfaccia di amministrazione di Microsoft Entra, in Entra ID, Identità esterne (External Identities), controlli le impostazioni di collaborazione esterna (External collaboration settings: «Impostazioni invito guest» (Guest invite settings) stabilisce chi può invitare ospiti e «Restrizioni di collaborazione» (Collaboration restrictions) consente o nega gli inviti ai domini) e le impostazioni di accesso tra tenant (Cross-tenant access settings). Il Suo account può anche aver bisogno del ruolo Mittente dell’invito guest (Guest Inviter) o Amministratore utenti (User Administrator). Poi inviti Lei stesso gli account guest, come indicano i passaggi qui sotto.`
 				},
+				roleNames: {
+					'Cloud Application Administrator':
+						'Amministratore applicazione cloud (Cloud Application Administrator)',
+					'Application Administrator': 'Amministratore applicazione (Application Administrator)',
+					'Privileged Role Administrator': 'Privileged Role Administrator',
+					'User Administrator': 'Amministratore utenti (User Administrator)',
+					'Guest Inviter': 'Mittente dell’invito guest (Guest Inviter)'
+				},
+				rolesTitle: `Ruoli che mancano al Suo account`,
+				rolesIntro: `Microsoft ha rifiutato questi passaggi per mancanza di un ruolo dell’account con cui ha effettuato l’accesso. Aggiunga al Suo account uno dei ruoli indicati per ciascun passaggio:`,
+				finishTitle: `Per terminare`,
+				finishIntro: (expiresAt, formats) =>
+					`Per terminare i passaggi rimasti, apra questo URL di aggiornamento una volta risolto ciò che li ha fermati: dove sopra è indicato un ruolo, una volta che il Suo account lo ha. La sua sessione esegue solo i passaggi rimasti. È valido per un solo utilizzo e scade il ${formats.date(expiresAt)}. Lo tenga per sé.`,
+				finishWho: `Un amministratore del Suo tenant che ha quel ruolo e il ruolo Amministratore applicazione cloud (Cloud Application Administrator) o Amministratore applicazione (Application Administrator), o un Global Administrator, può aprirlo al Suo posto: il ruolo mancante da solo non basta perché il suo titolare dia il consenso all’applicazione di onboarding.`,
 				interrupted: `La piattaforma si è fermata mentre preparava il Suo tenant. I passaggi qui sopra mostrano che cosa ha fatto prima: faccia Lei stesso gli altri, come indicano i passaggi qui sotto, ed elimini l’applicazione di onboarding se è ancora nel Suo tenant.`,
 				bridgeRemoved: `L’organizzazione ha rimosso il proprio bridge mentre la piattaforma preparava il Suo tenant, quindi la piattaforma si è fermata. I passaggi qui sopra mostrano che cosa ha fatto prima: resta nel Suo tenant finché Lei non lo rimuove, come dice la guida.`,
 				elsewhereTitle: `Pagina non disponibile`,

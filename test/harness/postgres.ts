@@ -402,15 +402,43 @@ export async function setBridgeState(
 	});
 }
 
-// Records how a session of the platform left a tenant of a bridge, as the session does.
+// Records how a session of the platform left a tenant of a bridge, as the session does, with the steps it
+// left and why where a test says them: the progress that the page of the session keeps is then written
+// too, with no step done, since a test of the answers needs no more.
 export async function saveTenantSetup(
 	platformUrl: string,
 	bridgeId: string,
 	tenantId: string,
-	setup: { readonly state: 'done' | 'incomplete'; readonly failedStep: string | null }
+	setup: {
+		readonly state: 'done' | 'incomplete';
+		readonly failedStep: string | null;
+		readonly left?: readonly { readonly step: string; readonly reason: string }[];
+	}
 ): Promise<void> {
+	const progress =
+		setup.left === undefined
+			? null
+			: JSON.stringify({
+					organization: 'organization.example.com',
+					role: 'partner',
+					tenantName: 'A tenant',
+					kind: 'connect',
+					bridgeProgress: 'restarting',
+					plan: ['application', 'grant', 'invitation', 'assignment', 'requirement', 'cleanup'],
+					done: [],
+					left: setup.left,
+					running: null,
+					named: 0,
+					invited: 0,
+					assigned: 0,
+					people: [],
+					refusal: null,
+					interrupted: false,
+					removed: false,
+					finishUrl: null
+				});
 	await withConnection(platformUrl, async (sql) => {
-		await sql`insert into platform.tenant_setups (bridge_id, tenant_id, state, failed_step) values (${bridgeId}, ${tenantId}, ${setup.state}, ${setup.failedStep})`;
+		await sql`insert into platform.tenant_setups (bridge_id, tenant_id, state, failed_step, progress) values (${bridgeId}, ${tenantId}, ${setup.state}, ${setup.failedStep}, ${progress}::jsonb)`;
 	});
 }
 

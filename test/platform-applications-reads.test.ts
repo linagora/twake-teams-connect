@@ -320,9 +320,12 @@ describe('what Twake Pro and the Twake dashboard read of the platform', () => {
 			state: 'done',
 			failedStep: null
 		});
+		// Microsoft refused the invitations because of the tenant's guest invite settings, which a role of the
+		// admin's account would have got round: the step left, with the roles that would let an account make it.
 		await saveTenantSetup(platform.databaseUrl, acme, STARK.id, {
 			state: 'incomplete',
-			failedStep: 'grant'
+			failedStep: 'invitation',
+			left: [{ step: 'invitation', reason: 'guest invite settings' }]
 		});
 		const entry = (localpart: string, email: string, tenants: readonly string[]) => ({
 			matrixUserId: `@${localpart}:acme.example.com`,
