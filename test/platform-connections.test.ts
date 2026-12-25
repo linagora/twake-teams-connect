@@ -105,7 +105,7 @@ const EXPIRY_DATES: Readonly<Record<Language, RegExp>> = {
 	de: /\d{1,2}\. \p{L}+ \d{4} um \d{2}:\d{2} UTC/u,
 	en: /\p{L}+ \d{1,2}, \d{4} at \d{1,2}:\d{2}\s[AP]M UTC/u,
 	es: /\d{1,2} de \p{L}+ de \d{4} a las \d{1,2}:\d{2} UTC/u,
-	fr: /\d{1,2} \p{L}+ \d{4} à \d{2}:\d{2} UTC/u,
+	fr: /(?:1er|\d{1,2}) \p{L}+ \d{4} à \d{2}:\d{2} UTC/u,
 	it: /\d{1,2} \p{L}+ \d{4} alle ore \d{2}:\d{2} UTC/u,
 	ru: /\d{1,2} \p{L}+ \d{4} г\. в \d{2}:\d{2} UTC/u,
 	vi: /lúc \d{2}:\d{2} \d{1,2} tháng \d{1,2}, \d{4} UTC/u

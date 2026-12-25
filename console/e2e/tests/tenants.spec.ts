@@ -4,7 +4,10 @@ import { expect, expectNoA11yViolations, test } from '../helpers/fixtures';
 import { seedMicrosoftTenant } from '../helpers/microsoft';
 import { getAdmin, seedOrganization } from '../helpers/seed';
 import { LOCALES, TEXTS } from '../helpers/texts';
-import { answerOptionalConsentsOfTenants } from '../helpers/tenants-answers';
+import {
+	answerExpiryOfConnections,
+	answerOptionalConsentsOfTenants
+} from '../helpers/tenants-answers';
 import { findNavigationLink, findOrganizationTitle } from '../pages/console';
 import { findConnectedHeading, followConnectionUrl } from '../pages/microsoft';
 import { signInAs } from '../pages/sso';
@@ -33,6 +36,7 @@ import {
 	findGivenConnectionUrl,
 	findHomeConnectedNote,
 	findPendingConnectionsEmpty,
+	findPendingExpiry,
 	findPendingFailure,
 	findPendingRevocation,
 	findPendingRevoke,
@@ -243,6 +247,11 @@ for (const locale of LOCALES) {
 			await expect(findPendingRows(page)).toHaveCount(1);
 			await expect(findPendingRows(page).first()).toContainText(words.connected.partner);
 			await expect(findPendingRows(page).first()).toContainText(words.pending.noAttempt);
+			// An expiry on the first of a month reads as the language writes that day.
+			await answerExpiryOfConnections(page, '2027-02-01T09:00:00.000Z');
+			await findTenantsRefresh(page).click();
+			await expect(findPendingExpiry(page, asked.id)).toHaveText(words.pending.firstOfFebruary);
+			await page.unrouteAll({ behavior: 'wait' });
 
 			const tenantAdmin = await followConnectionUrl(browser, asked.url, partner, { language });
 			await expect(findConnectedHeading(tenantAdmin, language)).toBeVisible();

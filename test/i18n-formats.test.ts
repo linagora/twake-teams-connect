@@ -130,4 +130,23 @@ describe('the formats of a language', () => {
 		expect(read(FORMATS.fr.date(lateEvening))).toBe('28 décembre 2026 à 23:30 UTC');
 		expect(read(FORMATS.en.date(lateEvening))).toBe('December 28, 2026 at 11:30 PM UTC');
 	});
+
+	it('writes the first of a month in a date as in a day, with the 1er of French alone, and the other languages as Intl does, their spaces included', () => {
+		const firstOfMonth = new Date(Date.UTC(2027, 0, 1, 23, 13));
+		expect(read(FORMATS.fr.date(firstOfMonth))).toBe('1er janvier 2027 à 23:13 UTC');
+		for (const language of LANGUAGES.filter((other) => other !== 'fr')) {
+			const dates = new Intl.DateTimeFormat(language, {
+				dateStyle: 'long',
+				timeStyle: 'short',
+				timeZone: 'UTC'
+			});
+			expect(FORMATS[language].date(firstOfMonth), language).toBe(
+				`${dates.format(firstOfMonth)} UTC`
+			);
+		}
+		// The 21st holds a 1 and is not the first.
+		expect(read(FORMATS.fr.date(new Date(Date.UTC(2027, 0, 21, 1, 1))))).toBe(
+			'21 janvier 2027 à 01:01 UTC'
+		);
+	});
 });

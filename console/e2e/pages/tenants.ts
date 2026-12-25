@@ -112,6 +112,10 @@ export function findPendingRows(page: Page): Locator {
 	return page.getByTestId('pending-connections-table').locator('tbody tr');
 }
 
+export function findPendingExpiry(page: Page, connectionId: string): Locator {
+	return page.getByTestId(`pending-${connectionId}-expires`);
+}
+
 export function findPendingFailure(page: Page, connectionId: string): Locator {
 	return page.getByTestId(`pending-${connectionId}-failure`);
 }

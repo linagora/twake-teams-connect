@@ -96,6 +96,8 @@ export interface TenantsTexts {
 	readonly pending: {
 		readonly empty: string;
 		readonly noAttempt: string;
+		// The first of February 2027, as the language writes the first of a month.
+		readonly firstOfFebruary: RegExp;
 		readonly revoke: string;
 		readonly revoked: string;
 		readonly consentRefused: string;
@@ -326,6 +328,7 @@ export const TEXTS: Readonly<Record<Locale, Texts>> = {
 			pending: {
 				empty: 'No connection URL is waiting for a tenant admin.',
 				noAttempt: 'Not opened yet',
+				firstOfFebruary: /^Feb 1, 2027\D/,
 				revoke: 'Revoke',
 				revoked: 'The connection URL was revoked: it works no more.',
 				consentRefused:
@@ -512,6 +515,7 @@ export const TEXTS: Readonly<Record<Locale, Texts>> = {
 			pending: {
 				empty: 'Aucune URL de connexion n’attend un administrateur du tenant.',
 				noAttempt: 'Pas encore ouverte',
+				firstOfFebruary: /^1er févr\. 2027\D/,
 				revoke: 'Révoquer',
 				revoked: 'L’URL de connexion est révoquée : elle ne sert plus.',
 				consentRefused:

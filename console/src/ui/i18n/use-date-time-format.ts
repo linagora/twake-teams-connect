@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 
 import { useMessages } from '@/ui/i18n/use-messages';
+import { writeDate } from '@/ui/i18n/write-date';
 
 export interface DateTimeFormatOptions {
 	// The zone the time is written in: the browser's, unless a section's two readers are in zones
@@ -24,5 +25,5 @@ export function useDateTimeFormat({ timeZone, dateStyle = 'medium' }: DateTimeFo
 			}),
 		[lang, timeZone, dateStyle]
 	);
-	return (iso) => format.format(new Date(iso));
+	return (iso) => writeDate(format, lang, iso);
 }
