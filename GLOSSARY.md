@@ -126,7 +126,7 @@ The Matrix room that mirrors one Teams chat. French: salon.
 _Avoid_: bridged room, mirror room
 
 **Closed portal room**:
-A portal room that no longer mirrors its Teams chat, because no internal user with a link is left in that chat: nothing crosses in it, the bridge bot, the ghosts and the internal users whose link ended leave it, and it stays with its history for the people still in it. A later link or message opens another portal room for the chat. French: salon fermé.
+A portal room that no longer mirrors its Teams chat, because no internal user with a link is left in that chat, their links having ended or Teams having removed them from it: nothing crosses in it, the bridge bot, the ghosts and the internal users whose link ended leave it, and it stays with its history for the people still in it, those Teams removed among them. A later link or message opens another portal room for the chat. French: salon fermé.
 _Avoid_: archived room, dead room
 
 **History**:
@@ -150,7 +150,7 @@ An invite of a ghost or of an internal user with a link into a group's portal ro
 _Avoid_: membership sync, member update
 
 **Room review**:
-The bridge's check of one portal room after a change of links that may reach it, a link that ended or one that started, which looks for a link that is not broken and reads the room's Teams chat, then has the room follow the chat's members, which takes the ghost of an account whose link started out of the room and puts its internal user there, or closes the room when none reads the chat. French: revue d'un salon.
+The bridge's check of one portal room after a change of links that may reach it, a link that ended or one that started, or a read that Teams refused to a link, which looks for a link that is not broken and reads the room's Teams chat, then has the room follow the chat's members, which takes the ghost of an account whose link started out of the room and puts its internal user there, or closes the room when none reads the chat. French: revue d'un salon.
 _Avoid_: room sync, cleanup
 
 **People seen**:
