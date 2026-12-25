@@ -414,6 +414,29 @@ export async function saveTenantSetup(
 	});
 }
 
+// Forgets how a session left a tenant, which is then set up by hand again.
+export async function removeTenantSetup(
+	platformUrl: string,
+	bridgeId: string,
+	tenantId: string
+): Promise<void> {
+	await withConnection(platformUrl, async (sql) => {
+		await sql`delete from platform.tenant_setups where bridge_id = ${bridgeId} and tenant_id = ${tenantId}::uuid`;
+	});
+}
+
+// Records, as a session does, that a person's account in a tenant is assigned to the LINAGORA app.
+export async function saveAssignedAccount(
+	platformUrl: string,
+	bridgeId: string,
+	tenantId: string,
+	person: { readonly matrixUserId: string; readonly address: string }
+): Promise<void> {
+	await withConnection(platformUrl, async (sql) => {
+		await sql`insert into platform.tenant_accounts (bridge_id, tenant_id, account_id, matrix_user_id, address, created_by_setup, assigned_at) values (${bridgeId}, ${tenantId}::uuid, ${`account-${person.matrixUserId}`}, ${person.matrixUserId}, ${person.address.toLowerCase()}, false, now())`;
+	});
+}
+
 // What a tenant's setups kept of the account that each person of the allowlist has in the tenant.
 export interface TenantAccountRow {
 	readonly matrixUserId: string;

@@ -147,8 +147,8 @@ export const bridges = platform.table(
 );
 
 // How a change ended, in the admin API's own words: `done`, one of the refusals it answers with
-// (`invalid`, `not found`, `not running`, `exists`, `home tenant exists`, or, for a connection URL
-// that cannot be revoked, `used`, `expired` or `revoked`), or `failed` at a step.
+// (`invalid`, `not found`, `not running`, `exists`, `home tenant exists`, `by hand`, or, for a
+// connection URL that cannot be revoked, `used`, `expired` or `revoked`), or `failed` at a step.
 export const TRACE_OUTCOMES = [
 	'done',
 	'invalid',
@@ -156,6 +156,7 @@ export const TRACE_OUTCOMES = [
 	'not running',
 	'exists',
 	'home tenant exists',
+	'by hand',
 	'used',
 	'expired',
 	'revoked',
@@ -245,7 +246,9 @@ export type ConnectionFailure = (typeof CONNECTION_FAILURES)[number];
 // The connection URLs a platform admin asked for, to give a tenant admin. The URL's token is not
 // kept, a hash of it is: whoever reads the database cannot rebuild a URL. A connection stays pending
 // until its tenant is connected, which sets its tenant and its time, until it expires, or until it
-// is revoked, which keeps its row, so that its page can say so.
+// is revoked, which keeps its row, so that its page can say so. An update URL is a connection for a
+// tenant that is connected already, which `for_tenant_id` names: its session applies the changes
+// waiting in that tenant, and no other.
 export const connections = platform.table(
 	'connections',
 	{
@@ -259,6 +262,9 @@ export const connections = platform.table(
 		expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
 		usedAt: timestamp('used_at', { withTimezone: true }),
 		tenantId: uuid('tenant_id'),
+		// The tenant that an update URL is for, null for a connection URL, whose tenant is the one that
+		// connects through it.
+		forTenantId: uuid('for_tenant_id'),
 		revokedAt: timestamp('revoked_at', { withTimezone: true }),
 		// Who asked for the URL, as the trace names an author: its use is recorded under them, since
 		// the tenant admin who uses it has no account to be named by.

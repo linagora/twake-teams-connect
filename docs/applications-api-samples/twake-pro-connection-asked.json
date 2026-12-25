@@ -4,6 +4,7 @@
     "connection": {
       "id": "0b5c7e92-3d14-4a68-b9f1-6e8a2c4d7f03",
       "role": "partner",
+      "tenantId": null,
       "url": "https://teams-connect.example.com/connect/hV3kQ9tZ1sYb7RwXc5Nd2LmEa8Pf4JgU6oTiKqWyBzA",
       "expiresAt": "2026-12-21T09:30:00.000Z"
     }

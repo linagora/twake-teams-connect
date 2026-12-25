@@ -11,6 +11,8 @@ import type { ConnectionFailure, ConnectionRole } from '../schema.js';
 export interface PendingConnection {
 	readonly id: string;
 	readonly role: ConnectionRole;
+	// The tenant that an update URL is for, null for a connection URL.
+	readonly tenantId: string | null;
 	readonly createdAt: string;
 	readonly expiresAt: string;
 	// Why the last attempt through the URL failed, by the words the pages of a connection use, and
@@ -38,6 +40,7 @@ export function toPendingConnection(connection: ConnectionRow): PendingConnectio
 	return {
 		id: connection.id,
 		role: connection.role,
+		tenantId: connection.forTenantId,
 		createdAt: connection.createdAt.toISOString(),
 		expiresAt: connection.expiresAt.toISOString(),
 		failure:

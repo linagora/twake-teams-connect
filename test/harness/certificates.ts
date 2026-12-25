@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -54,4 +55,23 @@ export function getKeyCanary(privateKeyPem: string): string {
 	const line = body[Math.floor(body.length / 2)];
 	if (line === undefined || line.length < 32) throw new Error('The private key has no body');
 	return line;
+}
+
+// The three settings that name an onboarding app to a platform, and a line of its private key, which
+// the test hides as a canary: for a suite whose platform must know the app and runs no session of it.
+export interface OnboardingSettings {
+	readonly settings: Readonly<Record<string, string>>;
+	readonly keyCanary: string;
+}
+
+export function makeOnboardingSettings(): OnboardingSettings {
+	const { certificatePem, privateKeyPem } = makeTestCertificate();
+	return {
+		settings: {
+			ONBOARDING_MICROSOFT_CLIENT_ID: randomUUID(),
+			ONBOARDING_MICROSOFT_CLIENT_CERTIFICATE: certificatePem,
+			ONBOARDING_MICROSOFT_CLIENT_PRIVATE_KEY: privateKeyPem
+		},
+		keyCanary: getKeyCanary(privateKeyPem)
+	};
 }

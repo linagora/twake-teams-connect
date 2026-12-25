@@ -12,7 +12,13 @@
         "emailDomains": [
           "acme.example.com"
         ],
-        "setup": "done"
+        "setup": "waiting",
+        "changes": [
+          {
+            "kind": "person added",
+            "matrixUserId": "@j:acme.example.com"
+          }
+        ]
       },
       "partners": [
         {
@@ -29,6 +35,7 @@
       {
         "id": "0b5c7e92-3d14-4a68-b9f1-6e8a2c4d7f03",
         "role": "partner",
+        "tenantId": null,
         "createdAt": "2026-12-14T09:30:00.000Z",
         "expiresAt": "2026-12-21T09:30:00.000Z",
         "failure": null
@@ -36,12 +43,21 @@
       {
         "id": "7c1d9e45-8a2b-4f36-a0d7-3b5e1f9c6a82",
         "role": "partner",
+        "tenantId": null,
         "createdAt": "2026-12-14T09:30:00.000Z",
         "expiresAt": "2026-12-21T09:30:00.000Z",
         "failure": {
           "reason": "consent refused",
           "at": "2026-12-15T10:12:00.000Z"
         }
+      },
+      {
+        "id": "9e4b6a18-5c3d-4f72-b0a9-2d8e1c7f5b36",
+        "role": "home",
+        "tenantId": "6f2a1c64-0b5e-4a7d-9d41-1f3c8e5a7b20",
+        "createdAt": "2026-12-14T09:30:00.000Z",
+        "expiresAt": "2026-12-21T09:30:00.000Z",
+        "failure": null
       }
     ],
     "appId": "7b1e3f9a-5c2d-4e86-a0b4-3d9f6c8e1a57"

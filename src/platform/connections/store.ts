@@ -24,6 +24,8 @@ export async function saveConnection(
 		readonly role: ConnectionRole;
 		readonly token: string;
 		readonly expiresAt: Date;
+		// The connected tenant that an update URL is for, none for a connection URL.
+		readonly forTenantId?: string;
 		// Who asked for the URL, whose use is recorded under them.
 		readonly author: TraceAuthor;
 	}

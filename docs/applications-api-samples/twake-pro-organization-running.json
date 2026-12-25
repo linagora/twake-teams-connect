@@ -14,7 +14,13 @@
         "emailDomains": [
           "acme.example.com"
         ],
-        "setup": "done"
+        "setup": "waiting",
+        "changes": [
+          {
+            "kind": "person added",
+            "matrixUserId": "@j:acme.example.com"
+          }
+        ]
       },
       "partners": [
         {

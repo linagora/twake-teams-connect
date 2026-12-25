@@ -9,6 +9,7 @@ import {
 } from './harness/applications.js';
 import { makeToken } from './harness/bridge-process.js';
 import { visit } from './harness/browser.js';
+import { makeOnboardingSettings } from './harness/certificates.js';
 import { startFakeHomeserver, type FakeHomeserver } from './harness/fake-homeserver.js';
 import {
 	startFakeLdapRest,
@@ -24,7 +25,9 @@ import {
 	fetchStoredTraceAuthors,
 	markConnectionUsed,
 	refuseConnections,
+	removeTenantSetup,
 	saveLink,
+	saveTenantSetup,
 	setBridgeState,
 	spoilBridgeDatabasePassword,
 	type StoredAuthor,
@@ -418,8 +421,12 @@ describe('what Twake Pro and the Twake dashboard change in the platform', () => 
 				])
 			)
 		);
+		// The platform knows an onboarding app, as it must for an update URL to be asked for: no test here
+		// runs a session of it.
+		const onboarding = makeOnboardingSettings();
 		platform = await startPlatform(inject('postgresAdminUrl'), workplace, {
 			settings: {
+				...onboarding.settings,
 				PLATFORM_DASHBOARD_TOKEN: DASHBOARD_TOKEN,
 				PLATFORM_TWAKE_PRO_TOKEN: TWAKE_PRO_TOKEN,
 				LDAP_REST_URL: directory.url,
@@ -433,6 +440,7 @@ describe('what Twake Pro and the Twake dashboard change in the platform', () => 
 		for (const secret of [
 			DASHBOARD_TOKEN,
 			TWAKE_PRO_TOKEN,
+			onboarding.keyCanary,
 			directory.secret,
 			...directory.secrets,
 			// The platform keeps the people it acts for in its trace, and tells none in its logs.
@@ -960,6 +968,78 @@ describe('what Twake Pro and the Twake dashboard change in the platform', () => 
 				);
 				await expectSample('refusal-not-found', await revoke(randomUUID()));
 				await expectSample('refusal-not-found', await revoke('not-an-id'));
+			});
+
+			it('asks for an update URL for a tenant that a session set up, lists it with the connection URLs, records it with its tenant, and revokes it in the name of its person', async () => {
+				const acme = getBridgeId('acme');
+				await saveTenantSetup(platform.databaseUrl, acme, STARK.id, {
+					state: 'done',
+					failedStep: null
+				});
+				const before = await countRecords();
+
+				const asked = await callTwakePro(OLGA, 'POST', '/organizations/acme/connections', {
+					tenantId: STARK.id
+				});
+				const { connection } = asked.body as Asked;
+				addUrlCanary(connection.url);
+				const listed = (
+					(await platform.callApi('GET', `/bridges/${acme}/connections`)).body as {
+						connections: { id: string; role: string; tenantId: string | null }[];
+					}
+				).connections.find(({ id }) => id === connection.id);
+				const revoked = await callTwakePro(
+					ADAM,
+					'DELETE',
+					`/organizations/acme/connections/${connection.id}`
+				);
+
+				const masks = makeMasks(SAMPLE_HOMESERVERS.acme, [
+					[connection.id, SAMPLE_CONNECTION_ID],
+					[connection.url, SAMPLE_CONNECTION_URL]
+				]);
+				await expectSample('twake-pro-update-asked', asked, masks);
+				await expectSample('twake-pro-update-revoked', revoked, masks);
+				expect(listed).toMatchObject({ role: 'partner', tenantId: STARK.id });
+				expect(await readRecordsSince(before)).toEqual([
+					{ action: 'connection.ask', outcome: 'done', ...asTwakePro(OLGA) },
+					{ action: 'connection.revoke', outcome: 'done', ...asTwakePro(ADAM) }
+				]);
+				// Each record names the tenant that the URL is for, which a connection URL's does not.
+				const records = (
+					(await platform.callApi('GET', '/trace?organization=acme&limit=2')).body as {
+						records: { action: string; targets: { kind: string; id: string }[] }[];
+					}
+				).records;
+				for (const { targets } of records) {
+					expect(targets).toContainEqual(expect.objectContaining({ kind: 'tenant', id: STARK.id }));
+				}
+				// The tenant is set up by hand again for the changes that follow.
+				await removeTenantSetup(platform.databaseUrl, acme, STARK.id);
+			});
+
+			it('refuses an update URL for a tenant that no session set up, and for one that the bridge does not hold, and records each refusal', async () => {
+				const before = await countRecords();
+				const ask = (tenantId: string): Promise<ApplicationAnswer> =>
+					callTwakePro(OLGA, 'POST', '/organizations/acme/connections', { tenantId });
+
+				// Acme's home tenant was set up by hand: no session recorded what was done in it.
+				await expectSample('refusal-tenant-by-hand', await ask(ACME_HOME.id));
+				await expectSample('refusal-tenant-not-found', await ask(randomUUID()));
+				await expectSample(
+					'refusal-invalid',
+					await callTwakePro(OLGA, 'POST', '/organizations/acme/connections', {
+						role: 'partner',
+						tenantId: STARK.id
+					})
+				);
+
+				expect(await readRecordsSince(before)).toEqual([
+					{ action: 'connection.ask', outcome: 'by hand', ...asTwakePro(OLGA) },
+					{ action: 'connection.ask', outcome: 'not found', ...asTwakePro(OLGA) },
+					{ action: 'connection.ask', outcome: 'invalid', ...asTwakePro(OLGA) }
+				]);
+				expect(await listPendingConnections('acme')).toEqual([pendingConnection]);
 			});
 		});
 

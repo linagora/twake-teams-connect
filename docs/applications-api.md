@@ -145,9 +145,13 @@ Answers, by case:
 
 The bridge's state and the step of its creation that failed last, the tenants it holds, each with how it was set up (`setup`), and the connection URLs not used yet, each by its id and never by its URL, which only the answer that makes it holds. A connection that failed says why, in the words below. `appId` is the LINAGORA app's id, which a partner tenant's script takes as its `-AppId`.
 
+A tenant that a session set up is `waiting`, and not `done`, once the allowlist asks for something that its session did not do: `changes` lists each change waiting, which an update URL applies. The only change today is `person added`: the `matrixUserId` of a person whose account in the tenant no session assigned to the LINAGORA app, because the allowlist added them or changed their address, the new address being a new account to set up. An update session removes nothing: the account of an earlier address stays as it was. A tenant that no session set up is `byHand`, and has no change waiting whoever the allowlist names, since no record says what was done in it and an update session could not finish it: no update URL can be asked for it (409 `by hand`). A tenant that a connection URL connects is set up by a session.
+
+A connection URL has a `tenantId` that is null, and an update URL has the id of the tenant it is for, with that tenant's `role`.
+
 Answers, by case:
 
-- [twake-pro-tenants-running.json](applications-api-samples/twake-pro-tenants-running.json), with two partner connections, one of which failed, a home tenant that the platform's session set up and a partner tenant that it left incomplete.
+- [twake-pro-tenants-running.json](applications-api-samples/twake-pro-tenants-running.json), with three connection URLs not used yet, two for a partner tenant, one of which failed, and an update URL for the home tenant; a home tenant that the platform's session set up and that waits for a person added since, and a partner tenant that a session left incomplete.
 - [twake-pro-tenants-waiting.json](applications-api-samples/twake-pro-tenants-waiting.json), with the connection of the home tenant.
 - [twake-pro-tenants-failed.json](applications-api-samples/twake-pro-tenants-failed.json)
 - [twake-pro-tenants-deleting.json](applications-api-samples/twake-pro-tenants-deleting.json)
@@ -184,7 +188,7 @@ The organization's trace: the changes made to its bridge, newest first, a page a
 
 - An author is a `person`, with their `address` in lowercase and the `name` the directory gives them, when they made the change as an organization admin, through Twake Pro or the console. Every other author is `linagora` and nothing more: a platform admin, the command line, and a change that the platform recorded before it kept the application and the role, by a person or by the command line, whose record does not say how its author acted: such a person is LINAGORA here even when they administer the organization today. A person who is a platform admin and also administers the organization is a person for what they did as its admin, and LINAGORA for the rest.
 - A failure is told by its `outcome` alone: its step and its reason are not told. A record holds no organization and no application.
-- A target is a tenant, a Matrix account or a connection URL, by its id, with what the change did to it and the `name` the platform knows for it: a tenant's while the organization's bridge holds it, a person's while the directory lists them, and null for any other, and for a connection URL, which a screen shows by its id. The bridge is not a target, since an organization has one.
+- A target is a tenant, a Matrix account or a connection URL, by its id, with what the change did to it and the `name` the platform knows for it: a tenant's while the organization's bridge holds it, a person's while the directory lists them, and null for any other, and for a connection URL, which a screen shows by its id. The records of an update URL, asked for, revoked or used, name the tenant it is for as well, with no change, which tells them from a connection URL's. The bridge is not a target, since an organization has one.
 - `directory` says how the directory answered the lookups of the names, in the allowlist's words. When it did not answer, no name is told, not even one that an earlier lookup gave, and the rest of the answer is the same.
 
 | Parameter | Meaning |
@@ -220,15 +224,17 @@ Each answer that tells a bridge's tenants tells them as they are once the change
 
 Asks for a connection URL, which a tenant admin opens to consent to the LINAGORA app and sign in. Body `{ "role": "home" | "partner" }`. The URL is in this answer alone, and nothing gives it again. When a tenant admin uses it, its use is recorded in the name of the person who asked for it.
 
-Answer: 201, [twake-pro-connection-asked.json](applications-api-samples/twake-pro-connection-asked.json).
+Or asks for an update URL, with the body `{ "tenantId": string }`: the counterpart of a connection URL for a tenant that is connected, which a tenant admin opens to apply the changes waiting in it. It is asked for, listed, revoked and recorded as a connection URL is, with the same rules. It is for a tenant that a session set up. Exactly one of the two keys is given.
 
-Refusals: [400 `invalid`](applications-api-samples/refusal-invalid.json); [404](applications-api-samples/refusal-not-found.json) when the organization has no bridge; [409 `not running`](applications-api-samples/refusal-not-running.json) when the bridge neither runs nor waits for its home tenant; [409 `home tenant exists`](applications-api-samples/refusal-home-tenant-exists.json) for a home tenant's URL when the bridge has one.
+Answers: 201, [twake-pro-connection-asked.json](applications-api-samples/twake-pro-connection-asked.json) for a connection URL, and [twake-pro-update-asked.json](applications-api-samples/twake-pro-update-asked.json) for an update URL, which has the `tenantId` and the `role` of its tenant.
+
+Refusals: [400 `invalid`](applications-api-samples/refusal-invalid.json), also for a body that gives both keys or none; [404](applications-api-samples/refusal-not-found.json) when the organization has no bridge; [404 `tenant not found`](applications-api-samples/refusal-tenant-not-found.json) for an update URL of a tenant that the bridge does not hold; [409 `not running`](applications-api-samples/refusal-not-running.json) when the bridge neither runs nor waits for its home tenant; [409 `home tenant exists`](applications-api-samples/refusal-home-tenant-exists.json) for a home tenant's URL when the bridge has one; [409 `by hand`](applications-api-samples/refusal-tenant-by-hand.json) for an update URL of a tenant whose changes are made by hand: one that no session set up, and any tenant of a platform that names no onboarding app, which runs no session.
 
 #### `DELETE /twake-pro/organizations/{organizationId}/connections/{connectionId}`
 
-Revokes a connection URL that nobody used yet. `connectionId` is the id the answer that made it, and the tenants' read, give.
+Revokes a connection URL or an update URL that nobody used yet. `connectionId` is the id the answer that made it, and the tenants' read, give.
 
-Answer: 200, [twake-pro-connection-revoked.json](applications-api-samples/twake-pro-connection-revoked.json).
+Answers: 200, [twake-pro-connection-revoked.json](applications-api-samples/twake-pro-connection-revoked.json), and [twake-pro-update-revoked.json](applications-api-samples/twake-pro-update-revoked.json) for an update URL.
 
 Refusals: [404](applications-api-samples/refusal-not-found.json) for an id that is no connection of the organization's bridge; 409 with the reason it cannot be revoked, `used`, `expired` or `revoked` ([refusal-connection-spent.json](applications-api-samples/refusal-connection-spent.json)).
 
@@ -342,8 +348,9 @@ The answers hold words, never a sentence of the platform's, so that each applica
 | `failedReason` of a bridge | Why that step failed, in the platform's own English sentence, which names the call and the status that failed, such as `The control plane answered 503 to the unregistration of the bridge`, or the kind of the failure; for a change the control plane refuses, the control plane's own English sentence after `The control plane refused the change:`, such as `The control plane refused the change: <organization> is suspended, unsuspend it before changing its Teams bridge`; null when `failedStep` is. It is no word: show it as it comes, for a platform admin to read, as the `reason` of a refusal is |
 | `deployment.status` and `deployment.step` | The control plane's own, such as `succeeded` or `failed`; null when it says none |
 | `controlPlane` | `available`, `unavailable` |
-| A connection's `role` | `home`, `partner` |
-| A tenant's `setup` | `done` (the platform's session set it up), `incomplete` (a session stopped at a step), `byHand` (no session set it up) |
+| A connection's `role` | `home`, `partner`: an update URL has its tenant's |
+| A tenant's `setup` | `done` (the platform's session set it up), `waiting` (a session set it up, and the allowlist asks for something more, which `changes` tells), `incomplete` (a session stopped at a step), `byHand` (no session set it up) |
+| A change waiting's `kind` | `person added` (with the person's `matrixUserId`) |
 | A connection's `failure.reason` | `unknown`, `used`, `expired`, `revoked`, `step expired`, `other browser`, `bridge unavailable`, `home tenant exists`, `consent refused`, `sign-in refused`, `other tenant`, `unusable organization`, `already connected`, `name taken`, `credentials rejected`, `microsoft unavailable`, `not connected` |
 | The `directory` of an allowlist, of a statement, of a trace and of its people | `available`, `unavailable`, `unknown` (the directory does not know the organization), `unconfigured` (the platform has no credential for it) |
 | A Twake Pro trace author's `kind` | `person`, `linagora` |
@@ -351,7 +358,7 @@ The answers hold words, never a sentence of the platform's, so that each applica
 | A person's `status` | `active`, `disabled` |
 | A link's `state` | `made`, `broken` (with `brokenAt`), `not made` |
 | A trace record's `action` | `bridge.create`, `bridge.delete`, `tenants.set`, `allowlist.set`, `language.set`, `connection.ask`, `connection.revoke`, `connection.use`, `tenant.setup` |
-| A trace record's `outcome` | `done`; a refusal of the change, `invalid`, `not found`, `not running`, `exists`, `home tenant exists` and, for a connection URL, `used`, `expired`, `revoked`; or `failed`, at a `step` |
+| A trace record's `outcome` | `done`; a refusal of the change, `invalid`, `not found`, `not running`, `exists`, `home tenant exists`, `by hand` (an update URL for a tenant that no session set up) and, for a connection URL, `used`, `expired`, `revoked`; or `failed`, at a `step` |
 | A `tenant.setup` record's `step` | `application`, `grant`, `invitation`, `assignment`, `requirement`, `cleanup`, the first step of a tenant admin's session that was left; the reason is `refused`, `not found`, `rate limited`, `microsoft unavailable`, `unknown`, `sign-in required`, `credentials rejected`, `unsupported` or `quota reached` where Microsoft stopped the step, `guest invite settings` or `cross-tenant access settings` for an invitation that Microsoft refused with an answer that points to that setting of the tenant, `people left` for an invitation or an assignment that left people of the allowlist with no account to use, `assignment left` for a requirement not made while an assignment was left or, in a partner tenant, while a lookup of the accounts failed, `platform stopped`, or `bridge removed` for a setup that stopped at its next call because the organization's bridge was being deleted |
 | A trace author's `application` | `command-line`, `console`, `twake-pro`, `dashboard`; null for a record written before the platform kept it |
 | A trace author's `role` | `platform-admin`, `organization-admin`; null for the command line and for a record written before the platform kept it |

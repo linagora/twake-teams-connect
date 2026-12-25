@@ -1,15 +1,15 @@
-import { allowlistSchema, findDeclaredTenant, type Tenant } from '../../config.js';
+import { allowlistSchema, type Tenant } from '../../config.js';
 import { hashToken, isSameSecret } from '../../infra/crypto.js';
 import { reportError, type LogIds } from '../../infra/errors.js';
 import type { InvitationSetting } from '../../product/graph/protocol.js';
 import { SIGN_IN_SCOPES, type AdapterFailure } from '../../product/port.js';
 import { findBridge, findBridgeState, isBridgeGoing, type BridgeRow } from '../bridges/store.js';
-import { normalizeTenants } from '../bridges/tenants.js';
 import { fetchEntryPeople } from '../console/allowlist-people.js';
 import type { LeftReason, SetupStep, TraceTarget } from '../schema.js';
 import { recordChange } from '../trace/recording.js';
 import { readAuthor } from '../trace/store.js';
 import { markTenantAccountAssigned, saveTenantAccount } from './accounts.js';
+import { listPeopleOfTenant, type PersonOfTenant } from './changes.js';
 import type { ConnectionDeps } from './flow.js';
 import { isInvitableAddress } from './guest-address.js';
 import { readCookie, SETUP_PAGE_LIFETIME_MS } from './legs.js';
@@ -437,12 +437,7 @@ async function makeSteps(
 	await keeper.finish('requirement', outcomeOf('requirement', requirementWhy));
 }
 
-// A person of the allowlist whose entry names the tenant, by their Matrix account and the address that
-// their account carries in it.
-interface Person {
-	readonly matrixUserId: string;
-	readonly email: string;
-}
+type Person = PersonOfTenant;
 
 // A person and the account of the tenant that they are to use, which the session found or made.
 interface Resolved {
@@ -453,16 +448,7 @@ interface Resolved {
 // The people whose allowlist entry names the tenant, in the bridge's allowlist as it is now.
 async function readPeople(deps: ConnectionDeps, input: SetupRunInput): Promise<Person[]> {
 	const bridge = (await findBridge(deps.database, input.bridge.id)) ?? input.bridge;
-	const tenants = normalizeTenants(bridge.tenants);
-	return allowlistSchema
-		.parse(bridge.allowlist)
-		.filter((entry) =>
-			entry.tenants.some(
-				(name) =>
-					findDeclaredTenant(tenants, name)?.id.toLowerCase() === input.tenant.id.toLowerCase()
-			)
-		)
-		.map(({ matrixUserId, email }) => ({ matrixUserId, email }));
+	return listPeopleOfTenant(bridge, input.tenant.id);
 }
 
 function targetOf(input: SetupRunInput): SetupTarget {

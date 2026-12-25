@@ -5,6 +5,7 @@ import type { Tenant } from '../../config.js';
 import { hashToken } from '../../infra/crypto.js';
 import type { DatabaseHandle } from '../../infra/db.js';
 import { INVITATION_SETTINGS } from '../../product/graph/protocol.js';
+import { listAssignedPeople, listChangesWaiting, type WaitingChange } from './changes.js';
 import { makeLiveBridgeCondition } from '../bridges/store.js';
 import { normalizeTenants } from '../bridges/tenants.js';
 import {
@@ -16,9 +17,12 @@ import {
 	type TenantSetupState
 } from '../schema.js';
 
-// How a tenant was set up, in the words the APIs give: by a session of the platform, `done` or
-// `incomplete`, or by hand, which is every tenant that no session set up.
-export type TenantSetupWord = TenantSetupState | 'byHand';
+// How a tenant was set up, in the words the APIs give: by a session of the platform, `done`, `waiting`
+// where a session left it done and changes wait for an update session, or `incomplete`, or by hand,
+// which is every tenant that no session set up, and which shows no changes waiting: it has no record
+// of what was done in it, so that every person of the allowlist would read as waiting, which an update
+// session does not ask to be.
+export type TenantSetupWord = TenantSetupState | 'waiting' | 'byHand';
 
 export interface TenantSetup {
 	readonly state: TenantSetupState;
@@ -73,6 +77,8 @@ export function describeSetup(setup: TenantSetup | undefined): TenantSetupWord {
 
 export interface SetUpTenant extends Tenant {
 	readonly setup: TenantSetupWord;
+	// The changes that wait for an update session, for a tenant whose setup is `waiting`.
+	readonly changes?: readonly WaitingChange[];
 }
 
 export interface SetUpTenants {
@@ -82,13 +88,21 @@ export interface SetUpTenants {
 
 export async function describeSetUpTenants(
 	database: DatabaseHandle,
-	bridge: { readonly id: string; readonly tenants: unknown }
+	bridge: { readonly id: string; readonly tenants: unknown; readonly allowlist: unknown }
 ): Promise<SetUpTenants> {
 	const setups = await readTenantSetups(database, bridge.id);
-	const setUp = (tenant: Tenant): SetUpTenant => ({
-		...tenant,
-		setup: describeSetup(setups.get(tenant.id.toLowerCase()))
-	});
+	// What the setups recorded assigned is read only where a tenant's session ended done, which is where
+	// changes can wait.
+	const assigned = [...setups.values()].some(({ state }) => state === 'done')
+		? await listAssignedPeople(database, bridge.id)
+		: new Set<string>();
+	const setUp = (tenant: Tenant): SetUpTenant => {
+		const setup = setups.get(tenant.id.toLowerCase());
+		const changes = setup?.state === 'done' ? listChangesWaiting(bridge, tenant.id, assigned) : [];
+		return changes.length > 0
+			? { ...tenant, setup: 'waiting', changes }
+			: { ...tenant, setup: describeSetup(setup) };
+	};
 	const { home, partners } = normalizeTenants(bridge.tenants);
 	return {
 		...(home === undefined || home === null ? {} : { home: setUp(home) }),
@@ -100,7 +114,7 @@ export async function describeSetUpTenants(
 // tells a row as it is: a key that the row does not hold stays out, a deleted bridge's among them.
 export async function describeHeldTenants(
 	database: DatabaseHandle,
-	bridge: { readonly id: string; readonly tenants: unknown }
+	bridge: { readonly id: string; readonly tenants: unknown; readonly allowlist: unknown }
 ): Promise<Readonly<Record<string, unknown>>> {
 	const held: Record<string, unknown> =
 		typeof bridge.tenants === 'object' && bridge.tenants !== null ? { ...bridge.tenants } : {};

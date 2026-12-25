@@ -1,0 +1,1 @@
+ALTER TABLE "platform"."connections" ADD COLUMN "for_tenant_id" uuid;
