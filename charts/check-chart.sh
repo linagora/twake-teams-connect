@@ -30,8 +30,29 @@ platform_private=(--set platform.ingress.enabled=false
 platform_console=(--set platform.config.ssoIssuer=https://sso.example.org
 	--set 'platform.config.platformAdmins={ada@example.org,bob@example.org}')
 
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+
 render() {
 	helm template bridge "$chart" --namespace chat "$@"
+}
+
+# Validates the manifests it reads against the Kubernetes schemas. kubeconform downloads these, and a
+# download fails now and then on a CI runner: a call that fails is made again with the schemas it
+# got, which the next calls find too.
+schemas=$work/schemas
+mkdir "$schemas"
+validate() {
+	local manifests delay
+	manifests=$(cat)
+	for delay in 0 2 5; do
+		sleep "$delay"
+		if kubeconform -strict -summary -kubernetes-version 1.31.0 -cache "$schemas" \
+			<<<"$manifests"; then
+			return
+		fi
+	done
+	return 1
 }
 
 # The notification service's Deployment alone, next to the bridge.
@@ -99,19 +120,18 @@ helm lint "$chart" "${secret[@]}"
 render "${public[@]}" --set ingress.tlsSecretName=bridge-tls "${own_secret[@]}" \
 	"${notification_own_secret[@]}" "${notification_public[@]}" \
 	--set notificationService.ingress.tlsSecretName=notifications-tls |
-	kubeconform -strict -summary -kubernetes-version 1.31.0
+	validate
 # The notification service alone, as a sponsor without the bridge runs it.
 helm lint "$chart" --set bridge.enabled=false "${notification_secret[@]}"
 render --set bridge.enabled=false "${notification_own_secret[@]}" "${notification_public[@]}" |
-	kubeconform -strict -summary -kubernetes-version 1.31.0
+	validate
 # The platform alone, as LINAGORA runs it for the sponsors.
 helm lint "$chart" "${platform[@]}" "${platform_secret[@]}"
 render "${platform[@]}" "${platform_own_secret[@]}" --set platform.ingress.tlsSecretName=platform-tls |
-	kubeconform -strict -summary -kubernetes-version 1.31.0
+	validate
 
 # A published chart runs the image of its own commit: CI sets its appVersion to the image's tag.
-package=$(mktemp -d)
-trap 'rm -rf "$package"' EXIT
+package=$work/package
 helm package "$chart" --version 0.1.0-sha-0123456 --app-version sha-0123456 \
 	--destination "$package" >/dev/null
 expect 'published image' \
