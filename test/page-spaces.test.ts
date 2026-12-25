@@ -52,6 +52,8 @@ function makeSetupView(overrides: Partial<SetupPageView>): SetupPageView {
 		named: 0,
 		invited: 0,
 		assigned: 0,
+		unassigned: 0,
+		kept: 0,
 		people: [],
 		finishUrl: null,
 		...overrides
@@ -82,6 +84,7 @@ function renderEveryPage(language: Language): readonly RenderedPage[] {
 				role,
 				expiresAt: EXPIRES_AT,
 				addresses: ['alice@example.com'],
+				departures: ['bob@example.com'],
 				scopes: ['User.Read', 'User.Invite.All'],
 				continuePath: '/connect/token/continue'
 			}),
@@ -106,6 +109,7 @@ function renderEveryPage(language: Language): readonly RenderedPage[] {
 					finishUrl: { url: 'https://platform.example/connect/token', expiresAt: EXPIRES_AT }
 				})
 			),
+			renderSetupPage(language, makeSetupView({ role, named: 2, unassigned: 2, kept: 1 })),
 			renderSetupPage(language, makeSetupView({ role, state: 'running', done: ['application'] }))
 		]),
 		renderSetupElsewherePage(language),

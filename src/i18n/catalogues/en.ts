@@ -137,6 +137,9 @@ export const ENGLISH: Catalogue = {
 				},
 				invited: (count) => `Guest accounts invited: ${count}.`,
 				assigned: (count, named) => `Accounts assigned: ${count} of ${named}.`,
+				unassigned: (count) => `Assignments removed for the people who left: ${count}.`,
+				kept: (count) =>
+					`Accounts of people who left that stay assigned for now: ${count}. Either another organization’s allowlist still names them, or the account of the same person at their new address is not ready yet.`,
 				peopleTitle: `People the platform could not assign`,
 				peopleIntro: `The platform found no account, or more than one, at the email address of these people of the allowlist, and assigned none to them. Fix the address in the allowlist or the account, then assign the account yourself, as the steps below say.`,
 				peopleReasons: {
@@ -179,6 +182,7 @@ export const ENGLISH: Catalogue = {
 				home: `Since your tenant was set up, the organization added these people to its allowlist. The session finds the account of each at the email address below and assigns it to the ${APP_NAME} app, so that the person can sign in to it:`,
 				partner: `Since your tenant was set up, the organization added these people to its allowlist. The session finds the guest account of each at the email address below, invites one where your tenant has none, and assigns it to the ${APP_NAME} app, so that the person can sign in to it. Where your tenant restricts who may invite guests, your account also needs the Guest Inviter or the User Administrator role of Microsoft Entra:`
 			},
+			leftIntro: `Since your tenant was set up, the organization removed these people from its allowlist, or their entry no longer names your tenant, or their address changed. The session removes the assignment of the account at each email address below to the ${APP_NAME} app, so that the account no longer opens the bridge. It leaves an account assigned where the account of the same person at their new address is not ready yet:`,
 			noChanges:
 				'No change is waiting: the session only checks that your tenant is as the organization’s allowlist asks, then deletes its onboarding app from your tenant.',
 			againTitle: 'Why Microsoft asks for your consent again',

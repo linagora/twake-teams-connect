@@ -76,6 +76,7 @@ export function registerConnectionRoutes(app: FastifyInstance, deps: ConnectionD
 						role: opened.connection.role,
 						expiresAt: opened.connection.expiresAt,
 						addresses: opened.update.people.map(({ email }) => email),
+						departures: [...new Set(opened.update.departures.map(({ address }) => address))].sort(),
 						scopes: opened.update.scopes,
 						continuePath: `/connect/${token}/setup`
 					})

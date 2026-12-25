@@ -59,6 +59,7 @@ export const SETUP_CALLS = [
 	'listAssignments',
 	'invite',
 	'assign',
+	'unassign',
 	'requireAssignment'
 ] as const;
 

@@ -140,6 +140,10 @@ export const GERMAN: Catalogue = {
 				},
 				invited: (count) => `Eingeladene Gastkonten: ${count}.`,
 				assigned: (count, named) => `Zugewiesene Konten: ${count} von ${named}.`,
+				unassigned: (count) =>
+					`Aufgehobene Zuweisungen für die Personen, die gegangen sind: ${count}.`,
+				kept: (count) =>
+					`Konten von Personen, die gegangen sind und vorerst zugewiesen bleiben: ${count}. Entweder nennt die Zulassungsliste einer anderen Organisation sie noch, oder das Konto derselben Person unter ihrer neuen Adresse ist noch nicht bereit.`,
 				peopleTitle: `Personen, denen die Plattform kein Konto zuweisen konnte`,
 				peopleIntro: `Die Plattform hat unter der E-Mail-Adresse dieser Personen der Zulassungsliste kein Konto oder mehrere gefunden und ihnen keines zugewiesen. Korrigieren Sie die Adresse in der Zulassungsliste oder das Konto und weisen Sie das Konto dann selbst zu, wie die folgenden Schritte es beschreiben.`,
 				peopleReasons: {
@@ -183,6 +187,7 @@ export const GERMAN: Catalogue = {
 				home: `Seit der Einrichtung Ihres Mandanten hat die Organisation diese Personen zu ihrer Zulassungsliste hinzugefügt. Die Sitzung findet das Konto jeder Person unter der E-Mail-Adresse unten und weist es der App ${APP_NAME} zu, sodass sich die Person bei der App anmelden kann:`,
 				partner: `Seit der Einrichtung Ihres Mandanten hat die Organisation diese Personen zu ihrer Zulassungsliste hinzugefügt. Die Sitzung findet das Gastkonto jeder Person unter der E-Mail-Adresse unten, lädt eines ein, wo Ihr Mandant keines hat, und weist es der App ${APP_NAME} zu, sodass sich die Person bei der App anmelden kann. Wenn Ihr Mandant einschränkt, wer Gäste einladen darf, braucht Ihr Konto außerdem die Rolle Gastladener (Guest Inviter) oder Benutzer-Administrator (User Administrator) von Microsoft Entra:`
 			},
+			leftIntro: `Seit der Einrichtung Ihres Mandanten hat die Organisation diese Personen von ihrer Zulassungsliste entfernt, oder ihr Eintrag nennt Ihren Mandanten nicht mehr, oder ihre Adresse hat sich geändert. Die Sitzung hebt die Zuweisung des Kontos unter jeder E-Mail-Adresse unten zur App ${APP_NAME} auf, damit das Konto die Bridge nicht mehr öffnet. Sie lässt ein Konto zugewiesen, wenn das Konto derselben Person unter ihrer neuen Adresse noch nicht bereit ist:`,
 			noChanges:
 				'Es steht keine Änderung aus: Die Sitzung prüft nur, ob Ihr Mandant so ist, wie es die Zulassungsliste der Organisation verlangt, und löscht danach ihre Onboarding-App aus Ihrem Mandanten.',
 			againTitle: 'Warum Microsoft Ihre Einwilligung erneut verlangt',

@@ -41,6 +41,8 @@ function makeProgress(people: SetupProgress['people']): SetupProgress {
 		named: people.length,
 		invited: 0,
 		assigned: 0,
+		unassigned: 0,
+		kept: 0,
 		people,
 		refusal: null,
 		interrupted: false,

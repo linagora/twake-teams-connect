@@ -142,6 +142,9 @@ export const VIETNAMESE: Catalogue = {
 				},
 				invited: (count) => `Số tài khoản khách đã mời: ${count}.`,
 				assigned: (count, named) => `Số tài khoản đã gán: ${count} trên ${named}.`,
+				unassigned: (count) => `Số lượt gán đã hủy cho những người đã rời đi: ${count}.`,
+				kept: (count) =>
+					`Tài khoản của những người đã rời đi và tạm thời vẫn được gán: ${count}. Hoặc danh sách cho phép của một tổ chức khác vẫn nêu họ, hoặc tài khoản của cùng người đó ở địa chỉ mới chưa sẵn sàng.`,
 				peopleTitle: `Những người mà nền tảng không gán được`,
 				peopleIntro: `Nền tảng không tìm thấy tài khoản nào, hoặc tìm thấy nhiều tài khoản, ở địa chỉ email của những người này trong danh sách cho phép, và không gán gì cho họ. Hãy sửa địa chỉ trong danh sách cho phép hoặc sửa tài khoản, rồi tự gán tài khoản, như các bước bên dưới nêu.`,
 				peopleReasons: {
@@ -185,6 +188,7 @@ export const VIETNAMESE: Catalogue = {
 				home: `Kể từ khi tenant của bạn được thiết lập, tổ chức đã thêm những người này vào danh sách cho phép của mình. Phiên tìm tài khoản của từng người theo địa chỉ email bên dưới rồi gán tài khoản đó cho ứng dụng ${APP_NAME}, để người đó đăng nhập được vào ứng dụng:`,
 				partner: `Kể từ khi tenant của bạn được thiết lập, tổ chức đã thêm những người này vào danh sách cho phép của mình. Phiên tìm tài khoản khách của từng người theo địa chỉ email bên dưới, mời một tài khoản ở nơi tenant của bạn chưa có, rồi gán tài khoản đó cho ứng dụng ${APP_NAME}, để người đó đăng nhập được vào ứng dụng. Nếu tenant của bạn hạn chế ai được mời khách, tài khoản của bạn còn cần vai trò Guest Inviter hoặc User Administrator của Microsoft Entra:`
 			},
+			leftIntro: `Kể từ khi tenant của bạn được thiết lập, tổ chức đã gỡ những người này khỏi danh sách cho phép của mình, hoặc mục của họ không còn nêu tenant của bạn, hoặc địa chỉ của họ đã đổi. Phiên hủy việc gán cho ứng dụng ${APP_NAME} đối với tài khoản ở từng địa chỉ email bên dưới, để tài khoản đó không còn mở được cầu nối. Phiên giữ nguyên việc gán nếu tài khoản của cùng người đó ở địa chỉ mới chưa sẵn sàng:`,
 			noChanges:
 				'Không có thay đổi nào đang chờ: phiên chỉ kiểm tra tenant của bạn có đúng như danh sách cho phép của tổ chức yêu cầu, rồi xóa ứng dụng onboarding của mình khỏi tenant của bạn.',
 			againTitle: 'Vì sao Microsoft hỏi lại sự đồng ý của bạn',

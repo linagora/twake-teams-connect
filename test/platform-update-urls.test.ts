@@ -8,6 +8,8 @@ import { CHART_VERSION } from './harness/platform-bridge.js';
 import { startPlatform, type RunningPlatform } from './harness/platform.js';
 import {
 	readTenantAccounts,
+	removeSavedAccount,
+	removeTenantSetup,
 	saveAssignedAccount,
 	saveTenantSetup,
 	setBridgeAllowlist
@@ -148,7 +150,7 @@ describe('the update URLs and the changes waiting of a tenant that a session set
 		expect(await byHand).not.toHaveProperty('changes');
 	});
 
-	it('puts the tenant in changes waiting where a person is added or an address changes, and removes nothing', async () => {
+	it('puts the tenant in changes waiting where a person is added or an address changes, the earlier address a departure, and removes nothing', async () => {
 		const grace = makeEntry('grace', 'grace.new@elsewhere.test', [SET_UP.name]);
 		const dana = makeEntry('dana', 'dana@elsewhere.test', [SET_UP.name]);
 
@@ -156,10 +158,12 @@ describe('the update URLs and the changes waiting of a tenant that a session set
 
 		const waiting = await readTenant(SET_UP.id);
 		expect(waiting).toMatchObject({ setup: 'waiting' });
-		// The person added, and the one whose address changed, whose earlier account stays recorded.
+		// The person added, and the one whose address changed, whose earlier account stays recorded, assigned,
+		// and is a departure: the account at the earlier address leaves where the one at the new is added.
 		expect(waiting?.changes).toEqual([
 			{ kind: 'person added', matrixUserId: grace.matrixUserId },
-			{ kind: 'person added', matrixUserId: dana.matrixUserId }
+			{ kind: 'person added', matrixUserId: dana.matrixUserId },
+			{ kind: 'person left', matrixUserId: grace.matrixUserId }
 		]);
 		const kept = (await readTenantAccounts(platform.databaseUrl, bridgeId))[SET_UP.id] ?? [];
 		expect(kept.map(({ address }) => address).sort()).toEqual([ADA.email, GRACE.email].sort());
@@ -167,6 +171,109 @@ describe('the update URLs and the changes waiting of a tenant that a session set
 
 		await setBridgeAllowlist(platform.databaseUrl, bridgeId, [ADA, GRACE, IRIS, HEDY]);
 		expect((await readTenant(SET_UP.id))?.setup).toBe('done');
+	});
+
+	it('puts the tenant in changes waiting where a person is no longer named, a person put back before a session removed anything not being one, and removes nothing', async () => {
+		await setBridgeAllowlist(platform.databaseUrl, bridgeId, [ADA, IRIS, HEDY]);
+
+		const waiting = await readTenant(SET_UP.id);
+
+		expect(waiting).toMatchObject({ setup: 'waiting' });
+		expect(waiting?.changes).toEqual([{ kind: 'person left', matrixUserId: GRACE.matrixUserId }]);
+		// The answer removes nothing: the account stays recorded, assigned, for the session to remove.
+		const kept = (await readTenantAccounts(platform.databaseUrl, bridgeId))[SET_UP.id] ?? [];
+		expect(kept.map(({ address, isAssigned }) => [address, isAssigned]).sort()).toEqual(
+			[
+				[ADA.email, true],
+				[GRACE.email, true]
+			].sort()
+		);
+
+		await setBridgeAllowlist(platform.databaseUrl, bridgeId, [ADA, GRACE, IRIS, HEDY]);
+		const back = await readTenant(SET_UP.id);
+		expect(back?.setup).toBe('done');
+		expect(back).not.toHaveProperty('changes');
+	});
+
+	it('counts the unticking of a tenant in a person’s entry as that person leaving that tenant, and no other', async () => {
+		// A person whom two set up tenants name, whose account each session assigned.
+		await saveTenantSetup(platform.databaseUrl, bridgeId, HOME.id, {
+			state: 'done',
+			failedStep: null
+		});
+		await saveAssignedAccount(platform.databaseUrl, bridgeId, HOME.id, {
+			matrixUserId: ADA.matrixUserId,
+			address: ADA.email
+		});
+		const inBoth = makeEntry('ada', ADA.email, [SET_UP.name, HOME.name]);
+		try {
+			await setBridgeAllowlist(platform.databaseUrl, bridgeId, [inBoth, GRACE, IRIS, HEDY]);
+			expect((await readTenant(SET_UP.id))?.setup).toBe('done');
+			expect((await readTenant(HOME.id))?.setup).toBe('done');
+
+			const unticked = makeEntry('ada', ADA.email, [HOME.name]);
+			await setBridgeAllowlist(platform.databaseUrl, bridgeId, [unticked, GRACE, IRIS, HEDY]);
+
+			expect((await readTenant(SET_UP.id))?.changes).toEqual([
+				{ kind: 'person left', matrixUserId: ADA.matrixUserId }
+			]);
+			expect(await readTenant(HOME.id)).toMatchObject({ setup: 'done' });
+			expect(await readTenant(HOME.id)).not.toHaveProperty('changes');
+		} finally {
+			await setBridgeAllowlist(platform.databaseUrl, bridgeId, [ADA, GRACE, IRIS, HEDY]);
+			await removeTenantSetup(platform.databaseUrl, bridgeId, HOME.id);
+			await removeSavedAccount(
+				platform.databaseUrl,
+				bridgeId,
+				HOME.id,
+				`account-${ADA.matrixUserId}`
+			);
+		}
+	});
+
+	it('keeps a tenant done where the account of a person who left is no longer assigned, the guest account that the session made staying in the tenant', async () => {
+		await saveAssignedAccount(
+			platform.databaseUrl,
+			bridgeId,
+			SET_UP.id,
+			{ matrixUserId: `@gone:${SERVER_NAME}`, address: 'gone@fabrikam.test' },
+			{ isCreated: true, isAssigned: false, accountId: 'guest-of-gone' }
+		);
+		try {
+			const view = await readTenant(SET_UP.id);
+
+			expect(view).toMatchObject({ setup: 'done' });
+			expect(view).not.toHaveProperty('changes');
+		} finally {
+			await removeSavedAccount(platform.databaseUrl, bridgeId, SET_UP.id, 'guest-of-gone');
+		}
+	});
+
+	it('judges a departure by the address, in lowercase, and not by the person: an address that passes to another Matrix account is no departure, and its new account is the one added', async () => {
+		const address = 'zoe@fabrikam.test';
+		await saveAssignedAccount(
+			platform.databaseUrl,
+			bridgeId,
+			SET_UP.id,
+			{ matrixUserId: `@zoe:${SERVER_NAME}`, address },
+			{ accountId: 'account-of-zoe' }
+		);
+		try {
+			// The address is named in capitals, by the entry of its person.
+			const zoe = makeEntry('zoe', 'Zoe@Fabrikam.TEST', [SET_UP.name]);
+			await setBridgeAllowlist(platform.databaseUrl, bridgeId, [ADA, GRACE, zoe, IRIS, HEDY]);
+			expect((await readTenant(SET_UP.id))?.setup).toBe('done');
+
+			const heir = makeEntry('heir', address, [SET_UP.name]);
+			await setBridgeAllowlist(platform.databaseUrl, bridgeId, [ADA, GRACE, heir, IRIS, HEDY]);
+
+			expect((await readTenant(SET_UP.id))?.changes).toEqual([
+				{ kind: 'person added', matrixUserId: heir.matrixUserId }
+			]);
+		} finally {
+			await setBridgeAllowlist(platform.databaseUrl, bridgeId, [ADA, GRACE, IRIS, HEDY]);
+			await removeSavedAccount(platform.databaseUrl, bridgeId, SET_UP.id, 'account-of-zoe');
+		}
 	});
 
 	it('asks for an update URL through the admin API and the command line, lists it with its tenant, revokes it, and records each step with the tenant', async () => {

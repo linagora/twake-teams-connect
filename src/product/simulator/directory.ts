@@ -171,6 +171,23 @@ export class SimulatedDirectory {
 		return added;
 	}
 
+	// An assignment is removed by its id, once: one that the app does not hold is not found.
+	removeAssignment(tenantId: string, applicationId: string, assignmentId: string): boolean {
+		const held = this.#assignments.get(tenantId) ?? [];
+		if (
+			!held.some(
+				(assignment) => assignment.id === assignmentId && assignment.resourceId === applicationId
+			)
+		) {
+			return false;
+		}
+		this.#assignments.set(
+			tenantId,
+			held.filter((assignment) => assignment.id !== assignmentId)
+		);
+		return true;
+	}
+
 	// Whether the app lets this account sign in: any account where the app requires no assignment,
 	// else the accounts assigned to it. An app the tenant does not hold asks nothing.
 	isSignInAllowed(tenantId: string, appId: string, principalId: string): boolean {

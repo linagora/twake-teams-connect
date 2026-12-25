@@ -145,6 +145,9 @@ export const ITALIAN: Catalogue = {
 				},
 				invited: (count) => `Account guest invitati: ${count}.`,
 				assigned: (count, named) => `Account assegnati: ${count} su ${named}.`,
+				unassigned: (count) => `Assegnazioni rimosse per le persone uscite: ${count}.`,
+				kept: (count) =>
+					`Account di persone uscite che restano assegnati per ora: ${count}. O l’elenco di elementi consentiti di un’altra organizzazione li nomina ancora, oppure l’account della stessa persona al suo nuovo indirizzo non è ancora pronto.`,
 				peopleTitle: `Persone a cui la piattaforma non ha potuto assegnare l’applicazione`,
 				peopleIntro: `La piattaforma non ha trovato alcun account, o ne ha trovati diversi, all’indirizzo e-mail di queste persone dell’elenco di elementi consentiti, e non ne ha assegnato nessuno. Corregga l’indirizzo nell’elenco o l’account, poi assegni Lei stesso l’account, come indicano i passaggi qui sotto.`,
 				peopleReasons: {
@@ -188,6 +191,7 @@ export const ITALIAN: Catalogue = {
 				home: `Dalla preparazione del Suo tenant, l’organizzazione ha aggiunto queste persone al proprio elenco di elementi consentiti. La sessione trova l’account di ciascuna all’indirizzo e-mail indicato sotto e lo assegna all’applicazione ${APP_NAME}, in modo che la persona possa accedervi:`,
 				partner: `Dalla preparazione del Suo tenant, l’organizzazione ha aggiunto queste persone al proprio elenco di elementi consentiti. La sessione trova l’account guest di ciascuna all’indirizzo e-mail indicato sotto, ne invita uno dove il Suo tenant non ne ha, e lo assegna all’applicazione ${APP_NAME}, in modo che la persona possa accedervi. Se il Suo tenant limita chi può invitare gli ospiti, il Suo account ha inoltre bisogno del ruolo Mittente dell’invito guest (Guest Inviter) o Amministratore utenti (User Administrator) di Microsoft Entra:`
 			},
+			leftIntro: `Dalla preparazione del Suo tenant, l’organizzazione ha tolto queste persone dal proprio elenco di elementi consentiti, oppure la loro voce non nomina più il Suo tenant, oppure il loro indirizzo è cambiato. La sessione rimuove l’assegnazione all’applicazione ${APP_NAME} dell’account a ciascuno degli indirizzi e-mail indicati sotto, in modo che l’account non apra più il bridge. Lascia assegnato un account dove l’account della stessa persona al suo nuovo indirizzo non è ancora pronto:`,
 			noChanges:
 				'Nessuna modifica è in sospeso: la sessione verifica soltanto che il Suo tenant sia come lo chiede l’elenco di elementi consentiti dell’organizzazione, poi elimina dal Suo tenant la propria applicazione di onboarding.',
 			againTitle: 'Perché Microsoft Le chiede di nuovo il consenso',

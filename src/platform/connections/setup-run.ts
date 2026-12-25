@@ -8,9 +8,20 @@ import { fetchEntryPeople } from '../console/allowlist-people.js';
 import type { LeftReason, SetupStep, TraceTarget } from '../schema.js';
 import { recordChange } from '../trace/recording.js';
 import { readAuthor } from '../trace/store.js';
-import { markTenantAccountAssigned, saveTenantAccount } from './accounts.js';
+import {
+	markTenantAccountAssigned,
+	markTenantAccountUnassigned,
+	saveTenantAccount
+} from './accounts.js';
 import { makeConnectionUrl } from './ask.js';
-import { findPeopleWaiting, listPeopleOfTenant, type PersonOfTenant } from './changes.js';
+import {
+	findPeopleWaiting,
+	listAccountsLeft,
+	listDeparturesToRemove,
+	listPeopleOfTenant,
+	listRecordedAccounts,
+	type PersonOfTenant
+} from './changes.js';
 import type { ConnectionDeps } from './flow.js';
 import { isInvitableAddress } from './guest-address.js';
 import { readCookie, SETUP_PAGE_LIFETIME_MS } from './legs.js';
@@ -39,6 +50,7 @@ import {
 } from './store.js';
 import { findSpentReason } from './pending.js';
 import { findRolesToMend, type EntraRole } from './roles.js';
+import { isAccountNamedElsewhere } from './shared-accounts.js';
 import type { BridgeProgress } from './tenants.js';
 import type { UpdatePlan } from './update.js';
 
@@ -173,6 +185,8 @@ export async function startSetupRun(deps: ConnectionDeps, input: SetupRunInput):
 		named: 0,
 		invited: 0,
 		assigned: 0,
+		unassigned: 0,
+		kept: 0,
 		people: [],
 		refusal: null,
 		interrupted: false,
@@ -213,6 +227,10 @@ interface Tally {
 	named: number;
 	invited: number;
 	assigned: number;
+	// The assignments removed for the people who left, and the accounts of people who left that stay assigned
+	// for now.
+	unassigned: number;
+	kept: number;
 	people: LeftPerson[];
 }
 
@@ -284,10 +302,18 @@ class ProgressKeeper {
 	}
 
 	// What the page counts: the people the tenant is named for, the guest accounts invited, the accounts
-	// assigned, and the people left.
+	// assigned, the assignments removed and the accounts kept, and the people left.
 	async keepTally(tally: Tally): Promise<void> {
-		const { named, invited, assigned } = tally;
-		this.#progress = { ...this.#progress, named, invited, assigned, people: [...tally.people] };
+		const { named, invited, assigned, unassigned, kept } = tally;
+		this.#progress = {
+			...this.#progress,
+			named,
+			invited,
+			assigned,
+			unassigned,
+			kept,
+			people: [...tally.people]
+		};
 		await saveSetupProgress(this.deps.database, this.target, this.#progress);
 	}
 
@@ -408,6 +434,8 @@ async function endRun(
 			tenantId: input.tenant.id,
 			invited: keeper.current.invited,
 			assigned: keeper.current.assigned,
+			unassigned: keeper.current.unassigned,
+			kept: keeper.current.kept,
 			people: keeper.current.people.length,
 			...(first === undefined ? {} : { step: first.step })
 		},
@@ -486,7 +514,14 @@ async function makeSteps(
 	// steps that follow: the invitations and the assignments are about the same people.
 	await check();
 	const people = await readPeople(deps, input);
-	const tally: Tally = { named: people.length, invited: 0, assigned: 0, people: [] };
+	const tally: Tally = {
+		named: people.length,
+		invited: 0,
+		assigned: 0,
+		unassigned: 0,
+		kept: 0,
+		people: []
+	};
 	await keeper.keepTally(tally);
 	let accounts: readonly Resolved[] = [];
 	// Whether the accounts of every person were looked for: where they were not, a person whose account
@@ -533,11 +568,20 @@ async function makeSteps(
 			check
 		);
 	}
+	// The people who left lose their assignments unless a call of Microsoft's failed, which the next call
+	// would meet too. A person of a home tenant who has no account to assign leaves the step, and holds
+	// nobody else back: the departures are not theirs. The person whose own new address is not ready stays
+	// protected by the list of the departures that a session may remove.
+	const removalFailure =
+		assignmentFailure === null
+			? await removeDepartures(deps, input, application, tally, keeper, check)
+			: null;
 	await keeper.finish(
 		'assignment',
 		outcomeOf(
 			'assignment',
 			assignmentFailure ??
+				removalFailure ??
 				(input.connection.role === 'home' && tally.people.length > 0 ? 'people left' : null)
 		)
 	);
@@ -796,9 +840,9 @@ async function assignAccounts(
 	check: () => Promise<void>
 ): Promise<AdapterFailure | null> {
 	if (accounts.length === 0) return null;
-	const read = await input.session.listAssignedPrincipals(application);
+	const read = await input.session.listAssignments(application);
 	if (!read.ok) return read.failure;
-	const held = new Set(read.value);
+	const held = new Set(read.value.map(({ accountId }) => accountId));
 	try {
 		for (const { account } of accounts) {
 			await check();
@@ -810,6 +854,69 @@ async function assignAccounts(
 			await markTenantAccountAssigned(deps.database, targetOf(input), account.id);
 			tally.assigned += 1;
 			if (tally.assigned % PROGRESS_EVERY === 0) await keeper.keepTally(tally);
+		}
+		return null;
+	} finally {
+		await keepTallyAnyway(deps, input, keeper, tally);
+	}
+}
+
+// Removes the assignments of the people who left, once the people waiting are assigned. The assignments of
+// the app are listed once for the step, and nothing else is read from a list made at its start: before each
+// removal the allowlist and the accounts that the setups recorded are read again, and an account that is no
+// departure by then is skipped, uncounted. A person put back while a long session runs would otherwise be
+// told ready by their bridge, then lose the assignment with nothing to start the bridge again, and the
+// assignment that a person's account was just found to hold, at an address that an entry was corrected to,
+// would go. An account stays assigned, and is counted as kept, where its person's account at a new address
+// is not assigned yet, or where another bridge of the platform still names it in the tenant, which is
+// computed at each removal and recorded nowhere: the next session computes it again. An account that holds
+// no assignment is done. A refusal of Microsoft's stops the step, since the next call would meet it too.
+async function removeDepartures(
+	deps: ConnectionDeps,
+	input: SetupRunInput,
+	application: EnterpriseApplication,
+	tally: Tally,
+	keeper: ProgressKeeper,
+	check: () => Promise<void>
+): Promise<AdapterFailure | null> {
+	const read = async () => {
+		const bridge = (await findBridge(deps.database, input.bridge.id)) ?? input.bridge;
+		const accounts = await listRecordedAccounts(deps.database, input.bridge.id);
+		return {
+			// The accounts that left and hold the assignment, and those of them that a session may remove now.
+			left: listAccountsLeft(bridge, input.tenant.id, accounts).filter(
+				({ isAssigned }) => isAssigned
+			),
+			departures: listDeparturesToRemove(bridge, input.tenant.id, accounts)
+		};
+	};
+	const first = await read();
+	// An account that holds back for its person's new address is kept before any call is made, and the
+	// counts are saved whichever way the step ends, an early end included.
+	tally.kept += first.left.length - first.departures.length;
+	try {
+		if (first.departures.length === 0) return null;
+		const listed = await input.session.listAssignments(application);
+		if (!listed.ok) return listed.failure;
+		for (const candidate of first.departures) {
+			await check();
+			const { departures } = await read();
+			if (!departures.some(({ accountId }) => accountId === candidate.accountId)) continue;
+			if (
+				await isAccountNamedElsewhere(deps.database, input.bridge.id, input.tenant.id, candidate)
+			) {
+				tally.kept += 1;
+				continue;
+			}
+			for (const assignment of listed.value.filter(
+				({ accountId }) => accountId === candidate.accountId
+			)) {
+				const removed = await input.session.removeAssignment(application, assignment);
+				if (!removed.ok) return removed.failure;
+			}
+			await markTenantAccountUnassigned(deps.database, targetOf(input), candidate.accountId);
+			tally.unassigned += 1;
+			if (tally.unassigned % PROGRESS_EVERY === 0) await keeper.keepTally(tally);
 		}
 		return null;
 	} finally {
@@ -947,10 +1054,13 @@ export interface SetupPageView {
 	// Whether the organization removed its bridge before the setup ended.
 	readonly isBridgeRemoved: boolean;
 	// How many people of the allowlist name the tenant, how many guest accounts the session invited,
-	// and how many of the accounts are assigned.
+	// how many of the accounts are assigned, how many assignments it removed for the people who left, and
+	// how many accounts of people who left stay assigned for now.
 	readonly named: number;
 	readonly invited: number;
 	readonly assigned: number;
+	readonly unassigned: number;
+	readonly kept: number;
 	// The people left, by the address that their allowlist entry gives: a person no longer on the
 	// allowlist is not left.
 	readonly people: readonly { readonly address: string; readonly reason: LeftPerson['reason'] }[];
@@ -1019,6 +1129,8 @@ export async function readSetupPage(
 			named: progress.named,
 			invited: progress.invited,
 			assigned: progress.assigned,
+			unassigned: progress.unassigned,
+			kept: progress.kept,
 			people: progress.people.flatMap(({ matrixUserId, reason }) => {
 				const entry = entries.find((candidate) => candidate.matrixUserId === matrixUserId);
 				return entry === undefined ? [] : [{ address: entry.email, reason }];

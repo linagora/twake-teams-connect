@@ -12,7 +12,8 @@ import type { EntraRole, SetupCall, SimulatedMicrosoft, SimulatedUser } from './
 // servicePrincipal (updated 2026-03-14), Delete servicePrincipal (2026-03-14), List a service
 // principal's oauth2PermissionGrants (2025-07-23), Create oAuth2PermissionGrant and Update
 // oAuth2PermissionGrant (2025-07-23), all read on 2026-12-24, and Create invitation (2025-07-30), read
-// on 2026-12-25. The lookup of an enterprise application
+// on 2026-12-25, and Delete appRoleAssignedTo (updated 2025-09-04), read on 2026-12-25. The lookup of an
+// enterprise application
 // by its client id is the call that the run of 2026-12-22 to 24 made (test/runs/tenant-setup/accounts.ts).
 
 // Graph's wording of a refusal of a token that lacks the permission.
@@ -446,6 +447,33 @@ export function registerTenantSetupRoutes(
 				.code(201)
 				.header('request-id', randomUUID())
 				.send({ ...added, principalType: 'User', appRoleId: DEFAULT_ACCESS_ROLE });
+		}
+	);
+
+	// An assignment is removed by its id, with `204 No Content` (Delete appRoleAssignedTo, updated
+	// 2025-09-04, read 2026-12-25): the roles that assign an account remove its assignment too, and an
+	// assignment that the app does not hold is not found.
+	app.delete<{ Params: { id: string; assignmentId: string } }>(
+		'/v1.0/servicePrincipals/:id/appRoleAssignedTo/:assignmentId',
+		async (request, reply) => {
+			const authorized = await authorize(
+				request,
+				reply,
+				WRITE_ASSIGNMENTS,
+				'unassign',
+				ASSIGN_ROLES
+			);
+			if (isReply(authorized)) return authorized;
+			const { id, assignmentId } = request.params;
+			if (!directory.removeAssignment(authorized.user.tenantId, id, assignmentId)) {
+				return sendGraphError(
+					reply,
+					404,
+					'Request_ResourceNotFound',
+					'The resource does not exist.'
+				);
+			}
+			return reply.code(204).header('request-id', randomUUID()).send();
 		}
 	);
 

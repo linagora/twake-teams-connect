@@ -5,7 +5,7 @@ import type { Tenant } from '../../config.js';
 import { hashToken } from '../../infra/crypto.js';
 import type { DatabaseHandle } from '../../infra/db.js';
 import { INVITATION_SETTINGS } from '../../product/graph/protocol.js';
-import { listAssignedPeople, listChangesWaiting, type WaitingChange } from './changes.js';
+import { listChangesWaiting, listRecordedAccounts, type WaitingChange } from './changes.js';
 import { SETUP_PAGE_LIFETIME_MS } from './legs.js';
 import { findRolesToMend, type EntraRole } from './roles.js';
 import { makeLiveBridgeCondition } from '../bridges/store.js';
@@ -125,14 +125,14 @@ export async function describeSetUpTenants(
 	bridge: { readonly id: string; readonly tenants: unknown; readonly allowlist: unknown }
 ): Promise<SetUpTenants> {
 	const setups = await readTenantSetups(database, bridge.id);
-	// What the setups recorded assigned is read only where a tenant's session ended done, which is where
-	// changes can wait.
-	const assigned = [...setups.values()].some(({ state }) => state === 'done')
-		? await listAssignedPeople(database, bridge.id)
-		: new Set<string>();
+	// What the setups recorded is read only where a tenant's session ended done, which is where changes can
+	// wait.
+	const accounts = [...setups.values()].some(({ state }) => state === 'done')
+		? await listRecordedAccounts(database, bridge.id)
+		: [];
 	const setUp = (tenant: Tenant): SetUpTenant => {
 		const setup = setups.get(tenant.id.toLowerCase());
-		const changes = setup?.state === 'done' ? listChangesWaiting(bridge, tenant.id, assigned) : [];
+		const changes = setup?.state === 'done' ? listChangesWaiting(bridge, tenant.id, accounts) : [];
 		if (changes.length > 0) return { ...tenant, setup: 'waiting', changes };
 		return setup?.state === 'incomplete'
 			? { ...tenant, setup: 'incomplete', stepsLeft: setup.left }
@@ -200,6 +200,12 @@ const progressSchema = z.object({
 	// A session of the platform from before the invitations kept none.
 	invited: z.number().int().nonnegative().default(0),
 	assigned: z.number().int().nonnegative(),
+	// How many assignments the session removed, for the people who left, and how many accounts of people
+	// who left it kept assigned for now: where another organization's allowlist still names the account,
+	// or where the person's account at their new address is not assigned yet. A session of the platform
+	// from before the departures kept none.
+	unassigned: z.number().int().nonnegative().default(0),
+	kept: z.number().int().nonnegative().default(0),
 	people: z.array(leftPersonSchema),
 	// Where the invitations stopped at a refusal of an invitation: why, for the page.
 	refusal: z.enum(INVITATION_REFUSALS).nullable().default(null),

@@ -4,7 +4,13 @@ import type { BridgeRow } from '../bridges/store.js';
 import { normalizeTenants } from '../bridges/tenants.js';
 import { recordChange, type TraceDeps } from '../trace/recording.js';
 import { readAuthor } from '../trace/store.js';
-import { findPeopleWaiting, type PersonOfTenant } from './changes.js';
+import {
+	findPeopleWaiting,
+	listAccountsLeft,
+	listRecordedAccounts,
+	type PersonOfTenant,
+	type RecordedAccount
+} from './changes.js';
 import { listUpdateScopes, type OnboardingScope } from './setup-microsoft.js';
 import { findSetupRecord } from './setups.js';
 import type { ConnectionRow } from './store.js';
@@ -16,6 +22,10 @@ export interface UpdatePlan {
 	readonly tenant: Tenant;
 	// The people whom the allowlist names for the tenant and whose account no setup recorded assigned.
 	readonly people: readonly PersonOfTenant[];
+	// The accounts that left and still hold the assignment: no entry of the allowlist names their address
+	// for the tenant any more. The session removes their assignments, as it finds them after the people
+	// waiting are assigned, which is not this list's, read before.
+	readonly departures: readonly RecordedAccount[];
 	// Whether the tenant still lacks the grant of the LINAGORA app's permissions: a session that left that
 	// step, or that no record tells the steps of, did not make it. The tenant admin's session then asks for
 	// the permission to grant, which a tenant whose grant stands is not asked for.
@@ -64,12 +74,18 @@ export async function readUpdate(
 	const record = await findSetupRecord(database, { bridgeId: bridge.id, tenantId });
 	if (record === null) return { kind: 'not connected' };
 	const people = await findPeopleWaiting(database, bridge, tenantId);
+	const departures = listAccountsLeft(
+		bridge,
+		tenantId,
+		await listRecordedAccounts(database, bridge.id)
+	).filter(({ isAssigned }) => isAssigned);
 	const needsGrant = record.state !== 'done' && record.done?.includes('grant') !== true;
 	return {
 		kind: 'plan',
 		plan: {
 			tenant,
 			people,
+			departures,
 			needsGrant,
 			scopes: listUpdateScopes({
 				role: connection.role,

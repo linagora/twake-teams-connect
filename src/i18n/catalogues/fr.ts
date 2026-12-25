@@ -142,6 +142,9 @@ export const FRENCH: Catalogue = {
 				},
 				invited: (count) => `Comptes invités par la plateforme : ${count}.`,
 				assigned: (count, named) => `Comptes attribués : ${count} sur ${named}.`,
+				unassigned: (count) => `Attributions retirées pour les personnes parties : ${count}.`,
+				kept: (count) =>
+					`Comptes de personnes parties qui restent attribués pour l’instant : ${count}. Soit la liste d’autorisation d’une autre organisation les nomme encore, soit le compte de la même personne à sa nouvelle adresse n’est pas encore prêt.`,
 				peopleTitle: `Personnes que la plateforme n’a pas pu attribuer`,
 				peopleIntro: `La plateforme n’a trouvé aucun compte, ou plusieurs, à l’adresse e-mail de ces personnes de la liste d’autorisation, et n’en a attribué aucun. Corrigez l’adresse dans la liste d’autorisation ou le compte, puis attribuez vous-même le compte, comme le disent les étapes ci-dessous.`,
 				peopleReasons: {
@@ -186,6 +189,7 @@ export const FRENCH: Catalogue = {
 				home: `Depuis la préparation de votre tenant, l’organisation a ajouté ces personnes à sa liste d’autorisation. La session trouve le compte de chacune à l’adresse e-mail ci-dessous et l’attribue à l’application ${APP_NAME}, pour que la personne puisse s’y connecter :`,
 				partner: `Depuis la préparation de votre tenant, l’organisation a ajouté ces personnes à sa liste d’autorisation. La session trouve le compte invité de chacune à l’adresse e-mail ci-dessous, en invite un là où votre tenant n’en a pas, et l’attribue à l’application ${APP_NAME}, pour que la personne puisse s’y connecter. Si votre tenant limite qui peut inviter des invités, votre compte a aussi besoin du rôle Inviteur d’invités (Guest Inviter) ou Administrateur d’utilisateurs (User Administrator) de Microsoft Entra :`
 			},
+			leftIntro: `Depuis la préparation de votre tenant, l’organisation a retiré ces personnes de sa liste d’autorisation, ou leur entrée ne nomme plus votre tenant, ou leur adresse a changé. La session retire au compte de chacune des adresses e-mail ci-dessous son attribution à l’application ${APP_NAME}, pour que ce compte n’ouvre plus la passerelle. Elle laisse un compte attribué là où le compte de la même personne à sa nouvelle adresse n’est pas encore prêt :`,
 			noChanges:
 				'Aucun changement n’est en attente : la session vérifie seulement que votre tenant est tel que la liste d’autorisation de l’organisation le demande, puis supprime son application d’onboarding de votre tenant.',
 			againTitle: 'Pourquoi Microsoft vous redemande votre consentement',

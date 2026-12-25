@@ -19,6 +19,10 @@
           {
             "kind": "person added",
             "matrixUserId": "@j:acme.example.com"
+          },
+          {
+            "kind": "person left",
+            "matrixUserId": "@gone:acme.example.com"
           }
         ]
       },
