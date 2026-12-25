@@ -1,4 +1,4 @@
-import { and, eq, sql } from 'drizzle-orm';
+import { and, count, eq, sql } from 'drizzle-orm';
 
 import type { DatabaseHandle } from '../../infra/db.js';
 import { makeLiveBridgeCondition } from '../bridges/store.js';
@@ -69,6 +69,43 @@ export async function markTenantAccountUnassigned(
 	await database.db
 		.update(tenantAccounts)
 		.set({ assignedAt: null, updatedAt: new Date() })
+		.where(
+			and(
+				eq(tenantAccounts.bridgeId, target.bridgeId),
+				eq(tenantAccounts.tenantId, target.tenantId),
+				eq(tenantAccounts.accountId, accountId)
+			)
+		);
+}
+
+// How many accounts the setups of the bridge made in the tenant, which the records tell: an account that a
+// tenant admin deleted by hand is none that they know of. A disconnection of the tenant leaves them in place.
+export async function countTenantAccountsMade(
+	database: DatabaseHandle,
+	target: SetupTarget
+): Promise<number> {
+	const [made] = await database.db
+		.select({ made: count() })
+		.from(tenantAccounts)
+		.where(
+			and(
+				eq(tenantAccounts.bridgeId, target.bridgeId),
+				eq(tenantAccounts.tenantId, target.tenantId),
+				eq(tenantAccounts.createdBySetup, true)
+			)
+		);
+	return made?.made ?? 0;
+}
+
+// The setup deleted the account from the tenant: its record goes with it, so that a person put back later
+// is invited as a new person, and no record says that the account exists.
+export async function deleteTenantAccount(
+	database: DatabaseHandle,
+	target: SetupTarget,
+	accountId: string
+): Promise<void> {
+	await database.db
+		.delete(tenantAccounts)
 		.where(
 			and(
 				eq(tenantAccounts.bridgeId, target.bridgeId),

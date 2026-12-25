@@ -4,7 +4,7 @@ import { Alert, Button, CircularProgress, StandardDialog, Typography } from '@li
 
 import type { InputKind } from '@/application/analytics/events';
 import type { Tenant } from '@/domain/organization';
-import type { ConnectionRole, TenantChangeProgress } from '@/domain/tenants';
+import type { ConnectionRole, DisconnectedTenant } from '@/domain/tenants';
 import { useAnalytics } from '@/ui/analytics-context';
 import { readDismissalKind, readInputKind } from '@/ui/hooks/input-kind';
 import { useMessages } from '@/ui/i18n/use-messages';
@@ -17,9 +17,9 @@ export interface DisconnectTenantDialogProps {
 	// What the tenant is in the bridge, which the warning depends on: a partner tenant's links end,
 	// and every link ends with the home tenant, whose bridge then waits.
 	readonly tenantRole: ConnectionRole;
-	// Called as the person leaves the dialog: with what the bridge does next once the platform saved
-	// the change, or with null when they leave without one.
-	readonly onClose: (progress: TenantChangeProgress | null) => void;
+	// Called as the person leaves the dialog: with what the bridge does next, and what stays in the tenant,
+	// once the platform saved the change, or with null when they leave without one.
+	readonly onClose: (disconnected: DisconnectedTenant | null) => void;
 }
 
 // What the platform answered to a disconnection that it did not save, in codes.
@@ -64,7 +64,9 @@ export function DisconnectTenantDialog({
 			{ organizationId, tenantId: tenant.id, role: tenantRole, input: readInputKind(event) },
 			{
 				onSuccess: (change) => {
-					if (change.kind === 'saved') onClose(change.progress);
+					if (change.kind === 'saved') {
+						onClose({ progress: change.progress, staysInTenant: change.staysInTenant });
+					}
 				}
 			}
 		);

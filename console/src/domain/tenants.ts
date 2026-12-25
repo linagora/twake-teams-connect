@@ -159,6 +159,17 @@ export function listTodoSteps(role: ConnectionRole): readonly TodoStep[] {
 // its home tenant.
 export type TenantChangeProgress = 'starting' | 'restarting' | 'waiting';
 
+// What a disconnection leaves in the tenant, in the platform's own words, which the console words in its
+// own languages: the LINAGORA app, and the guest accounts that the platform made there, counted.
+export type StayingInTenant =
+	{ readonly kind: 'app' } | { readonly kind: 'guest accounts'; readonly count: number };
+
+// What the console holds of a disconnection once the platform saved it.
+export interface DisconnectedTenant {
+	readonly progress: TenantChangeProgress;
+	readonly staysInTenant: readonly StayingInTenant[];
+}
+
 // What is wrong with a value that a person typed for a tenant, as the platform checks it.
 export interface TenantValues {
 	readonly name: string;

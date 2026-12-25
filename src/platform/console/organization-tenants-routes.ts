@@ -80,7 +80,11 @@ export function registerOrganizationTenantsChangeRoutes(
 	const sendTenantChange = (reply: FastifyReply, change: ConsoleTenantChange): FastifyReply => {
 		switch (change.kind) {
 			case 'saved':
-				return reply.send({ tenants: change.tenants, progress: change.progress });
+				return reply.send({
+					tenants: change.tenants,
+					progress: change.progress,
+					...(change.staysInTenant === undefined ? {} : { staysInTenant: change.staysInTenant })
+				});
 			case 'invalid':
 				return reply.code(400).send({ error: 'invalid', issues: change.issues });
 			case 'not found':

@@ -60,6 +60,7 @@ export const SETUP_CALLS = [
 	'invite',
 	'assign',
 	'unassign',
+	'deleteAccount',
 	'requireAssignment'
 ] as const;
 
@@ -125,6 +126,7 @@ export const ENTRA_ROLES = [
 	'Cloud Application Administrator',
 	'Application Administrator',
 	'User Administrator',
+	'Privileged Authentication Administrator',
 	'Guest Inviter'
 ] as const;
 export type EntraRole = (typeof ENTRA_ROLES)[number];
@@ -297,7 +299,8 @@ export class SimulatedMicrosoft {
 	readonly #retiredRefreshTokens = new Set<string>();
 	readonly #deletedUserIds = new Set<string>();
 	readonly #faults = new Map<CallingOperation, ScriptedFault[]>();
-	readonly #setupFaults = new Map<SetupCall, number[]>();
+	// The statuses that refuse the next calls of each kind, in order: none for a call that goes through.
+	readonly #setupFaults = new Map<SetupCall, (number | null)[]>();
 	// When each guest account was invited, by its id, and for how long Graph's assignments do not see
 	// it yet.
 	readonly #invitedAt = new Map<string, number>();
@@ -308,7 +311,10 @@ export class SimulatedMicrosoft {
 	// The addresses that an account carries besides its `mail` and its user principal name, which the
 	// lookups by those do not find: `otherMails`, `proxyAddresses`, a `mail` changed since.
 	readonly #aliases = new Map<string, string[]>();
-	readonly #heldSetupCalls = new Map<SetupCall, PromiseWithResolvers<void>>();
+	readonly #heldSetupCalls = new Map<
+		SetupCall,
+		{ readonly hold: PromiseWithResolvers<void>; passes: number }
+	>();
 	// The holds that a call is waiting at.
 	readonly #waitingSetupCalls = new Set<PromiseWithResolvers<void>>();
 	// The tenants whose tenant admin consented to FILE_SCOPES, which no sign-in asks for.
@@ -430,33 +436,42 @@ export class SimulatedMicrosoft {
 
 	// The next call of a tenant setup waits, unanswered, until `releaseSetupCalls`, as a call that
 	// Microsoft takes long over does: a test sees the setup stand at that step, and may stop the
-	// platform there. The calls after it are answered.
-	holdSetupCall(call: SetupCall): void {
+	// platform there. The calls after it are answered. The call that waits is the one after the given
+	// number of calls that go through, none by default, which a stop between two deletions needs.
+	holdSetupCall(call: SetupCall, passes = 0): void {
 		if (!this.#heldSetupCalls.has(call)) {
-			this.#heldSetupCalls.set(call, Promise.withResolvers<void>());
+			this.#heldSetupCalls.set(call, { hold: Promise.withResolvers<void>(), passes });
 		}
 	}
 
 	async waitIfSetupCallHeld(call: SetupCall): Promise<void> {
 		const held = this.#heldSetupCalls.get(call);
 		if (held === undefined) return;
+		if (held.passes > 0) {
+			held.passes -= 1;
+			return;
+		}
 		this.#heldSetupCalls.delete(call);
-		this.#waitingSetupCalls.add(held);
-		await held.promise;
+		this.#waitingSetupCalls.add(held.hold);
+		await held.hold.promise;
 	}
 
 	releaseSetupCalls(): void {
-		for (const held of [...this.#heldSetupCalls.values(), ...this.#waitingSetupCalls]) {
-			held.resolve();
-		}
+		for (const { hold } of this.#heldSetupCalls.values()) hold.resolve();
+		for (const hold of this.#waitingSetupCalls) hold.resolve();
 		this.#heldSetupCalls.clear();
 		this.#waitingSetupCalls.clear();
 	}
 
 	// The next call of the tenant setup's kind is refused with this status, after those scripted
-	// before it.
-	scriptSetupFault(call: SetupCall, status: number): void {
-		this.#setupFaults.set(call, [...(this.#setupFaults.get(call) ?? []), status]);
+	// before it, and after the number of calls that go through first, which a refusal that comes halfway
+	// needs.
+	scriptSetupFault(call: SetupCall, status: number, passes = 0): void {
+		this.#setupFaults.set(call, [
+			...(this.#setupFaults.get(call) ?? []),
+			...Array.from({ length: passes }, () => null),
+			status
+		]);
 	}
 
 	// The status that refuses this call of the tenant setup, if one is left.
@@ -601,6 +616,11 @@ export class SimulatedMicrosoft {
 	// longer than the wait of a session, or none.
 	setGuestVisibleAfter(milliseconds: number): void {
 		this.#guestVisibleAfterMs = milliseconds;
+	}
+
+	// The accounts of the tenant, the deleted ones among them, for a test to read what became of them.
+	listUsers(tenantId: string): readonly SimulatedUser[] {
+		return this.#users.filter((user) => user.tenantId === tenantId);
 	}
 
 	findUser(tenantId: string, userId: string): SimulatedUser | null {
@@ -898,6 +918,11 @@ export class SimulatedMicrosoft {
 		if (user === null) return false;
 		this.#deletedUserIds.add(user.id);
 		return true;
+	}
+
+	// Whether a tenant admin deleted the account: Microsoft keeps it for 30 days, which no test waits for.
+	isDeleted(userId: string): boolean {
+		return this.#deletedUserIds.has(userId);
 	}
 
 	// The account of the tenant, or of any tenant for `organizations`, that carries the address. A

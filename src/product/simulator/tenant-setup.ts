@@ -12,8 +12,8 @@ import type { EntraRole, SetupCall, SimulatedMicrosoft, SimulatedUser } from './
 // servicePrincipal (updated 2026-03-14), Delete servicePrincipal (2026-03-14), List a service
 // principal's oauth2PermissionGrants (2025-07-23), Create oAuth2PermissionGrant and Update
 // oAuth2PermissionGrant (2025-07-23), all read on 2026-12-24, and Create invitation (2025-07-30), read
-// on 2026-12-25, and Delete appRoleAssignedTo (updated 2025-09-04), read on 2026-12-25. The lookup of an
-// enterprise application
+// on 2026-12-25, and Delete appRoleAssignedTo (updated 2025-09-04) and Delete a user (updated 2025-07-23),
+// both read on 2026-12-25. The lookup of an enterprise application
 // by its client id is the call that the run of 2026-12-22 to 24 made (test/runs/tenant-setup/accounts.ts).
 
 // Graph's wording of a refusal of a token that lacks the permission.
@@ -43,6 +43,10 @@ const WRITE_ASSIGNMENTS = ['AppRoleAssignment.ReadWrite.All'];
 // An invitation is made with "User.Invite.All" at the least, or with the permissions above it (Create
 // invitation, updated 2025-07-30, read 2026-12-25).
 const INVITE = ['User.Invite.All', 'User.ReadWrite.All', 'Directory.ReadWrite.All'];
+// An account is deleted with "User.ReadWrite.All", the one permission that Microsoft's page names (Delete a
+// user, updated 2025-07-23, read 2026-12-25), or with "User.DeleteRestore.All", which the run of 2026-12-23
+// showed enough for a guest account (docs/test-report.md).
+const DELETE_ACCOUNTS = ['User.DeleteRestore.All', 'User.ReadWrite.All', 'Directory.ReadWrite.All'];
 
 // The roles that Microsoft's pages ask for each kind of change, which the account behind the token holds or
 // does not: a token's permissions say what the app may do, and the account's roles what the account may
@@ -67,6 +71,14 @@ const ASSIGN_ROLES: readonly EntraRole[] = [
 	'Cloud Application Administrator',
 	'Application Administrator',
 	'User Administrator'
+];
+// The roles of which the account holds one to delete a user: "User Administrator" and "Privileged
+// Authentication Administrator" (Delete a user, updated 2025-07-23, read 2026-12-25), and the Global
+// Administrator holds every role.
+const DELETE_ACCOUNT_ROLES: readonly EntraRole[] = [
+	'Global Administrator',
+	'User Administrator',
+	'Privileged Authentication Administrator'
 ];
 // Where a tenant's guest invite settings let only the users of specific admin roles invite guests.
 const INVITING_ROLES: readonly EntraRole[] = [
@@ -477,6 +489,26 @@ export function registerTenantSetupRoutes(
 		}
 	);
 
+	// An account is deleted with `204 No Content` (Delete a user, updated 2025-07-23, read 2026-12-25), and
+	// kept 30 days by Microsoft, which the simulator plays as an account that no lookup finds and that signs
+	// in no more. An account of another tenant, or one deleted already, is not found.
+	app.delete<{ Params: { id: string } }>('/v1.0/users/:id', async (request, reply) => {
+		const authorized = await authorize(
+			request,
+			reply,
+			DELETE_ACCOUNTS,
+			'deleteAccount',
+			DELETE_ACCOUNT_ROLES
+		);
+		if (isReply(authorized)) return authorized;
+		const user = microsoft.findUser(authorized.user.tenantId, request.params.id);
+		if (user === null || microsoft.isDeleted(user.id)) {
+			return sendGraphError(reply, 404, 'Request_ResourceNotFound', 'The resource does not exist.');
+		}
+		microsoft.deleteAccount(user.id);
+		return reply.code(204).header('request-id', randomUUID()).send();
+	});
+
 	// An invitation makes a guest account that is pending until its person signs in, at 201 Created
 	// (Create invitation, updated 2025-07-30, read 2026-12-25), and sends the person Microsoft's email
 	// only when `sendInvitationMessage` is true, which it is not by default.
@@ -613,6 +645,20 @@ export function registerTenantSetupRoutes(
 				}))
 			};
 		}
+	);
+
+	// The accounts of a tenant, with whether a tenant admin deleted each, for a test to check what a session
+	// deleted.
+	app.get<{ Params: { tenantId: string } }>(
+		'/_control/tenants/:tenantId/accounts',
+		async (request) => ({
+			accounts: microsoft.listUsers(request.params.tenantId).map((user) => ({
+				id: user.id,
+				address: user.email,
+				type: user.type,
+				isDeleted: microsoft.isDeleted(user.id)
+			}))
+		})
 	);
 
 	// The invitations that the sessions made in a tenant, for a test to check what they asked of Microsoft.

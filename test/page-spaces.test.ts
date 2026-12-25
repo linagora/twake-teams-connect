@@ -10,6 +10,7 @@ import {
 	renderConnectPage,
 	renderDeclinedPage,
 	renderFailurePage,
+	renderRedirectPage,
 	renderSetupElsewherePage,
 	renderSetupPage,
 	renderUpdatePage,
@@ -54,6 +55,8 @@ function makeSetupView(overrides: Partial<SetupPageView>): SetupPageView {
 		assigned: 0,
 		unassigned: 0,
 		kept: 0,
+		deleted: 0,
+		guestsKept: 0,
 		people: [],
 		finishUrl: null,
 		...overrides
@@ -85,9 +88,27 @@ function renderEveryPage(language: Language): readonly RenderedPage[] {
 				expiresAt: EXPIRES_AT,
 				addresses: ['alice@example.com'],
 				departures: ['bob@example.com'],
+				guests: [],
+				guestsDigest: null,
+				isListChanged: false,
 				scopes: ['User.Read', 'User.Invite.All'],
 				continuePath: '/connect/token/continue'
 			}),
+			...[false, true].map((isListChanged) =>
+				renderUpdatePage(language, {
+					organization: 'org.example.com',
+					role,
+					expiresAt: EXPIRES_AT,
+					addresses: [],
+					departures: ['bob@example.com', 'carol@example.com'],
+					guests: ['bob@example.com'],
+					guestsDigest: 'digest',
+					isListChanged,
+					scopes: ['User.Read'],
+					continuePath: '/connect/token/setup'
+				})
+			),
+			renderRedirectPage(language, 'https://login.example/authorize?state=a&scope=b'),
 			renderConnectedPage(language, {
 				organization: 'org.example.com',
 				role,
@@ -110,6 +131,7 @@ function renderEveryPage(language: Language): readonly RenderedPage[] {
 				})
 			),
 			renderSetupPage(language, makeSetupView({ role, named: 2, unassigned: 2, kept: 1 })),
+			renderSetupPage(language, makeSetupView({ role, deleted: 2, guestsKept: 1 })),
 			renderSetupPage(language, makeSetupView({ role, state: 'running', done: ['application'] }))
 		]),
 		renderSetupElsewherePage(language),

@@ -97,7 +97,9 @@ export const SPANISH: Catalogue = {
 				'AppRoleAssignment.ReadWrite.All': `Asignar cuentas a la aplicación ${APP_NAME}.`,
 				'DelegatedPermissionGrant.ReadWrite.All': `Conceder a la aplicación ${APP_NAME} sus permisos para todas las cuentas de su inquilino.`,
 				'User.Invite.All':
-					'Invitar a su inquilino las cuentas de invitado de las personas de la lista de permitidos, solo en un inquilino asociado.'
+					'Invitar a su inquilino las cuentas de invitado de las personas de la lista de permitidos, solo en un inquilino asociado.',
+				'User.DeleteRestore.All':
+					'Eliminar las cuentas de invitado que la preparación creó para las personas que se han ido, si marca la casilla correspondiente, solo en un inquilino asociado.'
 			},
 			grantTitle: `Lo que la plataforma concede a la aplicación ${APP_NAME}`,
 			grantIntro:
@@ -120,6 +122,7 @@ export const SPANISH: Catalogue = {
 				grant: `La plataforma añadió la aplicación ${APP_NAME} a su inquilino, pero no pudo concederle sus permisos: Microsoft lo rechazó o no respondió. Dé su consentimiento a la aplicación en la página de Microsoft, como dice la guía, y haga luego los pasos de abajo.`,
 				invitation: `La plataforma no invitó una cuenta de invitado para cada persona afectada: Microsoft rechazó una llamada o no respondió, o las personas que nombra esta página tienen una dirección de correo electrónico de uno de los dominios propios de su inquilino, o que llevan varias cuentas. Invite usted mismo las cuentas de invitado afectadas, como dicen los pasos de abajo.`,
 				assignment: `La plataforma no asignó la aplicación a todas las cuentas correspondientes: Microsoft rechazó una llamada o no respondió, o las personas que esta página nombra no tienen ninguna cuenta en su dirección, o tienen varias. Asigne usted mismo las cuentas correspondientes, como dicen los pasos de abajo.`,
+				deletion: `La plataforma no eliminó todas las cuentas de invitado de las personas que se han ido: Microsoft rechazó una llamada o no respondió. Elimínelas usted mismo en el centro de administración de Microsoft Entra, en Usuarios (Users), o abra la URL de actualización que figura más abajo cuando su cuenta tenga el rol Administrador de usuarios o Privileged Authentication Administrator.`,
 				requirement: `La plataforma no exigió la asignación en la aplicación, de modo que todas las cuentas de su inquilino aún pueden iniciar sesión en ella. Exíjala usted mismo, como dicen los pasos de abajo, una vez asignadas las cuentas correspondientes.`,
 				cleanup: `La plataforma no pudo eliminar su aplicación de incorporación de su inquilino. Elimine usted mismo la aplicación empresarial llamada ${APP_NAME} onboarding: en el centro de administración de Microsoft Entra, en Aplicaciones empresariales (Enterprise applications).`
 			},
@@ -132,6 +135,7 @@ export const SPANISH: Catalogue = {
 					grant: `Conceder a la aplicación ${APP_NAME} sus seis permisos para todas las cuentas de su inquilino`,
 					invitation: `Invitar una cuenta de invitado para cada persona de la lista de permitidos`,
 					assignment: `Asignar la aplicación a las cuentas de las personas de la lista de permitidos`,
+					deletion: `Eliminar las cuentas de invitado de las personas que se han ido`,
 					requirement: `Exigir la asignación para iniciar sesión en la aplicación`,
 					cleanup: `Eliminar de su inquilino la aplicación de incorporación`
 				},
@@ -147,6 +151,9 @@ export const SPANISH: Catalogue = {
 				unassigned: (count) => `Asignaciones quitadas a las personas que se han ido: ${count}.`,
 				kept: (count) =>
 					`Cuentas de personas que se han ido y que siguen asignadas por ahora: ${count}. O bien la lista de permitidos de otra organización aún las nombra, o bien la cuenta de la misma persona con su nueva dirección aún no está lista.`,
+				deleted: (count) => `Cuentas de invitado eliminadas: ${count}.`,
+				guestsKept: (count) =>
+					`Cuentas de invitado conservadas: ${count}. O bien la lista de permitidos de otra organización aún las nombra, o bien su persona ha vuelto, o bien su asignación no se quitó.`,
 				peopleTitle: `Personas a las que la plataforma no pudo asignar`,
 				peopleIntro: `La plataforma no encontró ninguna cuenta, o encontró varias, en la dirección de correo electrónico de estas personas de la lista de permitidos, y no les asignó ninguna. Corrija la dirección en la lista de permitidos o la cuenta, y asigne después la cuenta usted mismo, como dicen los pasos de abajo.`,
 				peopleReasons: {
@@ -167,6 +174,7 @@ export const SPANISH: Catalogue = {
 					'Application Administrator': 'Administrador de aplicaciones (Application Administrator)',
 					'Privileged Role Administrator': 'Privileged Role Administrator',
 					'User Administrator': 'Administrador de usuarios (User Administrator)',
+					'Privileged Authentication Administrator': 'Privileged Authentication Administrator',
 					'Guest Inviter': 'Invitador de invitados (Guest Inviter)'
 				},
 				rolesTitle: `Roles que necesitan estos pasos`,
@@ -191,6 +199,19 @@ export const SPANISH: Catalogue = {
 				partner: `Desde la preparación de su inquilino, la organización ha añadido a estas personas a su lista de permitidos. La sesión busca la cuenta de invitado de cada una con la dirección de correo electrónico indicada, invita una donde su inquilino no tiene ninguna, y la asigna a la aplicación ${APP_NAME}, para que la persona pueda iniciar sesión en ella. Si su inquilino limita quién puede invitar a invitados, su cuenta necesita además el rol Invitador de invitados (Guest Inviter) o Administrador de usuarios (User Administrator) de Microsoft Entra:`
 			},
 			leftIntro: `Desde la preparación de su inquilino, la organización ha quitado a estas personas de su lista de permitidos, o su entrada ya no nombra su inquilino, o su dirección ha cambiado. La sesión quita la asignación a la aplicación ${APP_NAME} de la cuenta de cada dirección de correo electrónico indicada, para que esa cuenta ya no abra el puente. Deja una cuenta asignada donde la cuenta de la misma persona con su nueva dirección aún no está lista:`,
+			deleteTitle: 'Cuentas de invitado de las personas que se han ido',
+			deleteIntro:
+				'La preparación creó estas cuentas de invitado en su inquilino para personas que la lista de permitidos de la organización ya no nombra para él en estas direcciones:',
+			deleteLabel: 'Eliminar también estas cuentas de invitado en esta sesión',
+			deleteNote:
+				'Teams muestra entonces «Unknown User» (usuario desconocido) en lugar de su nombre en los chats anteriores, de forma definitiva. La persona también pierde cualquier otro acceso que su inquilino diera a esta cuenta, por ejemplo a equipos y a archivos. Microsoft conserva una cuenta eliminada durante 30 días, y en ese plazo su inquilino puede restaurarla. Eliminar una cuenta requiere el rol Administrador de usuarios (User Administrator) o Privileged Authentication Administrator de Microsoft Entra. Si marca la casilla, la sesión también pide a Microsoft el permiso User.DeleteRestore.All, que muestra su página de consentimiento.',
+			deleteUnticked:
+				'Si la deja sin marcar, la casilla no elimina nada: estas cuentas de invitado siguen en su inquilino, y una URL de actualización vuelve a ofrecerlas.',
+			deleteOthers: 'La sesión no elimina ninguna de las demás cuentas indicadas arriba.',
+			deleteChanged:
+				'Esta lista cambió mientras la página estaba abierta. Vuelva a leerla antes de marcar la casilla.',
+			deleteGone:
+				'Ya no queda ninguna cuenta de invitado que eliminar: la lista cambió mientras la página estaba abierta.',
 			noChanges:
 				'No hay ningún cambio pendiente: la sesión solo comprueba que su inquilino está como lo pide la lista de permitidos de la organización, y después elimina de su inquilino su aplicación de incorporación.',
 			againTitle: 'Por qué Microsoft le vuelve a pedir su consentimiento',

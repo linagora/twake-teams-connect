@@ -117,9 +117,13 @@ const notification = z.object({ clientState: z.string().nullable().default(null)
 const lifecycle = z.object({ event: z.enum(LIFECYCLE_EVENTS) });
 const setupFault = z.object({
 	call: z.enum(SETUP_CALLS),
-	status: z.number().int().min(400).max(599)
+	status: z.number().int().min(400).max(599),
+	passes: z.number().int().min(0).default(0)
 });
-const setupHold = z.object({ call: z.enum(SETUP_CALLS) });
+const setupHold = z.object({
+	call: z.enum(SETUP_CALLS),
+	passes: z.number().int().min(0).default(0)
+});
 const scriptedFaults = z.object({
 	operation: z.enum(CALLING_OPERATIONS),
 	faults: z
@@ -347,7 +351,7 @@ export function makeSimulatorServer(
 	app.post('/_control/setup-faults', async (request, reply) => {
 		const parsed = setupFault.safeParse(request.body);
 		if (!parsed.success) return reply.code(400).send({ error: 'Expected a call and a status' });
-		microsoft.scriptSetupFault(parsed.data.call, parsed.data.status);
+		microsoft.scriptSetupFault(parsed.data.call, parsed.data.status, parsed.data.passes);
 		return reply.code(204).send();
 	});
 
@@ -355,7 +359,7 @@ export function makeSimulatorServer(
 	app.post('/_control/setup-holds', async (request, reply) => {
 		const parsed = setupHold.safeParse(request.body);
 		if (!parsed.success) return reply.code(400).send({ error: 'Expected a call' });
-		microsoft.holdSetupCall(parsed.data.call);
+		microsoft.holdSetupCall(parsed.data.call, parsed.data.passes);
 		return reply.code(204).send();
 	});
 	app.post('/_control/setup-holds/release', async (_request, reply) => {

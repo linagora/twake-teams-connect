@@ -50,11 +50,18 @@ export const GRANT_SCOPE = 'DelegatedPermissionGrant.ReadWrite.All' as const;
 // "User.Invite.All" is the least privileged delegated permission for Create invitation (updated
 // 2025-07-30, read 2026-12-25).
 export const INVITE_SCOPE = 'User.Invite.All' as const;
+// "User.DeleteRestore.All" deletes a guest account, though Microsoft's page for Delete a user names
+// "User.ReadWrite.All" alone (updated 2025-07-23, read 2026-12-25): the run of 2026-12-23 deleted one with it
+// alone (docs/test-report.md). A session asks for it only where its tenant admin ticked the deletion of the
+// guest accounts of the people who left.
+export const DELETE_SCOPE = 'User.DeleteRestore.All' as const;
 export type OnboardingScope =
-	(typeof SESSION_SCOPES)[number] | typeof GRANT_SCOPE | typeof INVITE_SCOPE;
+	(typeof SESSION_SCOPES)[number] | typeof GRANT_SCOPE | typeof INVITE_SCOPE | typeof DELETE_SCOPE;
 
 export function isOnboardingScope(word: string): word is OnboardingScope {
-	return ([...SESSION_SCOPES, GRANT_SCOPE, INVITE_SCOPE] as readonly string[]).includes(word);
+	return (
+		[...SESSION_SCOPES, GRANT_SCOPE, INVITE_SCOPE, DELETE_SCOPE] as readonly string[]
+	).includes(word);
 }
 
 // The permissions that a session asks for in a tenant of this role, in the order the page lists them.
@@ -65,12 +72,14 @@ export function listSessionScopes(role: ConnectionRole): readonly OnboardingScop
 }
 
 // What an update session's changes need: the grant of the LINAGORA app's permissions where the tenant's
-// earlier session did not make it, and an invitation where a partner tenant has a person waiting, whose
-// account the session finds only once it is signed in.
+// earlier session did not make it, an invitation where a partner tenant has a person waiting, whose
+// account the session finds only once it is signed in, and the deletion of the guest accounts of the
+// people who left where the tenant admin ticked it.
 export interface UpdateNeeds {
 	readonly role: ConnectionRole;
 	readonly needsGrant: boolean;
 	readonly hasPeopleWaiting: boolean;
+	readonly deletesGuests: boolean;
 }
 
 // The permissions that an update session asks for, in the order the page lists them: the ones every
@@ -78,12 +87,14 @@ export interface UpdateNeeds {
 export function listUpdateScopes({
 	role,
 	needsGrant,
-	hasPeopleWaiting
+	hasPeopleWaiting,
+	deletesGuests
 }: UpdateNeeds): readonly OnboardingScope[] {
 	return [
 		...SESSION_SCOPES,
 		...(needsGrant ? [GRANT_SCOPE] : []),
-		...(role === 'partner' && hasPeopleWaiting ? [INVITE_SCOPE] : [])
+		...(role === 'partner' && hasPeopleWaiting ? [INVITE_SCOPE] : []),
+		...(role === 'partner' && deletesGuests ? [DELETE_SCOPE] : [])
 	];
 }
 
@@ -173,6 +184,11 @@ export interface TenantSetupSession {
 		application: EnterpriseApplication,
 		assignment: HeldAssignment
 	): Promise<AdapterResult<null>>;
+	// Deletes the account from the tenant. Microsoft keeps a deleted account for 30 days, where its tenant
+	// admin may restore it, and Teams shows its name as "Unknown User" in its past chats for good. An account
+	// that is gone is done: its tenant admin deleted it by hand, or the call is made again after an answer
+	// was lost.
+	deleteAccount(account: Account): Promise<AdapterResult<null>>;
 	// Has Microsoft let only the accounts assigned to the application sign in to it.
 	requireAssignment(application: EnterpriseApplication): Promise<AdapterResult<null>>;
 	// Drops the token: no call goes after it.
@@ -514,6 +530,10 @@ function makeSession(
 				z.unknown()
 			);
 			return removed.ok || removed.failure === 'NOT_FOUND' ? { ok: true, value: null } : removed;
+		},
+		deleteAccount: async (account) => {
+			const deleted = await call({ method: 'DELETE', path: `/users/${account.id}` }, z.unknown());
+			return deleted.ok || deleted.failure === 'NOT_FOUND' ? { ok: true, value: null } : deleted;
 		},
 		requireAssignment: async (application) => {
 			const required = await call(

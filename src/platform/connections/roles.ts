@@ -8,6 +8,7 @@ export const ENTRA_ROLES = [
 	'Application Administrator',
 	'Privileged Role Administrator',
 	'User Administrator',
+	'Privileged Authentication Administrator',
 	'Guest Inviter'
 ] as const;
 export type EntraRole = (typeof ENTRA_ROLES)[number];
@@ -21,7 +22,9 @@ export type EntraRole = (typeof ENTRA_ROLES)[number];
 // role, and the page says so. Sources: Grant tenant-wide admin consent to an application, Configure
 // enterprise application properties, Manage users and groups assignment to an application, Add and manage
 // B2B collaboration users in the Microsoft Entra admin center, and Configure external collaboration
-// settings for B2B, each read on 2026-12-24 or 2026-12-25 (docs/admin-guide, the tables of roles).
+// settings for B2B, each read on 2026-12-24 or 2026-12-25 (docs/admin-guide, the tables of roles); and
+// deleting a guest account takes a User Administrator or a Privileged Authentication Administrator (Delete a
+// user, updated 2025-07-23, read 2026-12-25).
 const STEP_ROLES: Readonly<Record<SetupStep, readonly EntraRole[]>> = {
 	application: ['Cloud Application Administrator', 'Application Administrator'],
 	grant: [
@@ -35,6 +38,7 @@ const STEP_ROLES: Readonly<Record<SetupStep, readonly EntraRole[]>> = {
 		'Application Administrator',
 		'User Administrator'
 	],
+	deletion: ['User Administrator', 'Privileged Authentication Administrator'],
 	requirement: ['Cloud Application Administrator', 'Application Administrator'],
 	cleanup: ['Cloud Application Administrator', 'Application Administrator']
 };

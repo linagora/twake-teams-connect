@@ -2,12 +2,14 @@ import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 
 import {
+	DELETE_SCOPE,
 	GRANT_SCOPE,
 	INVITE_SCOPE,
 	listSessionScopes,
 	SESSION_SCOPES,
 	type EnterpriseApplication,
 	type HeldAssignment,
+	type OnboardingScope,
 	type TenantSetupMicrosoft,
 	type TenantSetupSession
 } from '../../src/platform/connections/setup-microsoft.js';
@@ -35,7 +37,7 @@ export interface TenantSetupContext {
 	// page.
 	readonly signIn: (
 		url: string,
-		account: 'admin' | 'member',
+		account: 'admin' | 'deleter' | 'member',
 		answer: 'accept' | 'decline'
 	) => Promise<SignInAnswer>;
 	// The tenant's name and verified domains, as its organization lists them.
@@ -46,10 +48,11 @@ export interface TenantSetupContext {
 	};
 	// The enterprise applications the tenant holds, each with its grants and the accounts assigned.
 	readonly listApplications: () => Promise<readonly HeldApplication[]>;
-	// The tenant's two accounts: the one that administers it, and a member, each by its object id and
-	// by the address that Graph finds it under.
+	// The tenant's accounts: the one that administers it, one that administers it and holds the role that
+	// deletes an account, and a member, each by its object id and by the address that Graph finds it under.
 	readonly accounts: {
 		readonly admin: { readonly id: string; readonly address: string };
+		readonly deleter: { readonly id: string; readonly address: string };
 		readonly member: { readonly id: string; readonly address: string };
 	};
 	// Makes another account of the tenant, and gives its object id, or null where the target cannot.
@@ -126,25 +129,26 @@ export function describeTenantSetupContract(
 		// Each case starts from a tenant with nothing of the apps in it: a new context makes one.
 		async function withSession(
 			run: (session: TenantSetupSession, context: TenantSetupContext) => Promise<void>,
-			role: ConnectionRole = 'home'
+			role: ConnectionRole = 'home',
+			// The permissions that a session asks for beyond its role's, as an update session does.
+			more: readonly OnboardingScope[] = [],
+			// The account that signs in: the one that holds the role that deletes an account where a case does.
+			as: 'admin' | 'deleter' = 'admin'
 		): Promise<void> {
 			const context = await makeContext();
 			try {
 				const verifier = randomUUID() + randomUUID();
+				const scopes = [...listSessionScopes(role), ...more];
 				const url = context.setup.makeSignInUrl({
 					state: randomUUID(),
 					codeChallenge: makeCodeChallenge(verifier),
-					scopes: listSessionScopes(role)
+					scopes
 				});
-				const answer = await context.signIn(url, 'admin', 'accept');
+				const answer = await context.signIn(url, as, 'accept');
 				const code = answer.kind === 'redirect' ? answer.url.searchParams.get('code') : null;
 				if (code === null) throw new Error('The sign-in gave no code');
 				const session = expectOk(
-					await context.setup.openSession({
-						code,
-						codeVerifier: verifier,
-						scopes: listSessionScopes(role)
-					})
+					await context.setup.openSession({ code, codeVerifier: verifier, scopes })
 				);
 				try {
 					await run(session, context);
@@ -776,6 +780,74 @@ export function describeTenantSetupContract(
 				expect(refused).toMatchObject({ ok: false, failure: 'REFUSED' });
 				expect(member.ok).toBe(true);
 			}, 'partner');
+		});
+
+		it('deletes a guest account that it invited, which the address then finds no more, and keeps the other accounts', async () => {
+			await withSession(
+				async (session, tenant) => {
+					const invited = expectOk(
+						await session.inviteGuest({
+							address: GUEST_ADDRESS,
+							displayName: 'Ada Lovelace',
+							tenantId: tenant.organization.id
+						})
+					);
+
+					expectOk(await session.deleteAccount(invited.account));
+
+					expect(expectOk(await session.findAccounts(GUEST_ADDRESS))).toEqual([]);
+					expect(expectOk(await session.findAccounts(tenant.accounts.member.address))).toEqual([
+						{ id: tenant.accounts.member.id }
+					]);
+				},
+				'partner',
+				[DELETE_SCOPE],
+				'deleter'
+			);
+		});
+
+		it('refuses the deletion of an account to a session that did not ask for the right to, and deletes nothing', async () => {
+			await withSession(
+				async (session, tenant) => {
+					const invited = expectOk(
+						await session.inviteGuest({
+							address: GUEST_ADDRESS,
+							displayName: null,
+							tenantId: tenant.organization.id
+						})
+					);
+
+					const refused = await session.deleteAccount(invited.account);
+
+					expect(refused).toMatchObject({ ok: false, failure: 'REFUSED' });
+					expect(expectOk(await session.findAccounts(GUEST_ADDRESS))).toEqual([invited.account]);
+				},
+				'partner',
+				[],
+				'deleter'
+			);
+		});
+
+		it('takes the deletion of an account that is gone as done, as a tenant admin who deleted it by hand leaves it', async () => {
+			await withSession(
+				async (session, tenant) => {
+					const invited = expectOk(
+						await session.inviteGuest({
+							address: GUEST_ADDRESS,
+							displayName: null,
+							tenantId: tenant.organization.id
+						})
+					);
+					expectOk(await session.deleteAccount(invited.account));
+
+					const again = await session.deleteAccount(invited.account);
+
+					expect(again).toEqual({ ok: true, value: null });
+				},
+				'partner',
+				[DELETE_SCOPE],
+				'deleter'
+			);
 		});
 
 		it('refuses every call once the session ended', async () => {

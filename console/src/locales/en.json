@@ -547,8 +547,11 @@
 				"notRunning": "The bridge is being created or deleted: its tenants cannot change now."
 			},
 			"failed": "The tenant was not disconnected: the platform stopped at: %{step}. Nothing changed.",
-			"donePartner": "%{name} was disconnected. The links made in it end, and the bridge bot tells the people concerned. %{progress}",
-			"doneHome": "%{name} was disconnected. Every link ends, and the bridge bot tells the people concerned. %{progress}"
+			"donePartner": "%{name} was disconnected. The links made in it end, and the bridge bot tells the people concerned. %{progress} %{stays}",
+			"doneHome": "%{name} was disconnected. Every link ends, and the bridge bot tells the people concerned. %{progress} %{stays}",
+			"staysApp": "The LINAGORA app stays in the tenant, with the consent that its tenant admin gave.",
+			"staysGuests": "The guest accounts that the platform made there for the allowlist’s people stay too, with the access that the tenant gave them: %{count}.",
+			"staysGuide": "The admin guide says how its tenant admin removes what stays."
 		},
 		"progress": {
 			"starting": "The bridge starts with the tenants, which takes a few minutes.",

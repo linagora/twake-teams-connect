@@ -206,6 +206,14 @@ const progressSchema = z.object({
 	// from before the departures kept none.
 	unassigned: z.number().int().nonnegative().default(0),
 	kept: z.number().int().nonnegative().default(0),
+	// How many guest accounts the session deleted, which its tenant admin ticked the deletion of, and how many
+	// of those it listed stay.
+	deleted: z.number().int().nonnegative().default(0),
+	guestsKept: z.number().int().nonnegative().default(0),
+	// The Matrix account of the person of each account that the session deleted, for the trace, which a
+	// session that a stop of the platform interrupted writes from here. Erased with the people that the page
+	// names, where the organization's bridge is deleted.
+	deletedPeople: z.array(z.string()).default([]),
 	people: z.array(leftPersonSchema),
 	// Where the invitations stopped at a refusal of an invitation: why, for the page.
 	refusal: z.enum(INVITATION_REFUSALS).nullable().default(null),
@@ -357,11 +365,11 @@ export async function findSetupRecord(
 }
 
 // The progress as a statement writes it: where the bridge is being deleted, or is, the people that the
-// page names are not kept in it, so that a write that comes after the deletion, which erased them, puts
-// none back. The statement decides, not a read before it.
+// page names, and those whose accounts the session deleted, are not kept in it, so that a write that comes
+// after the deletion, which erased them, puts none back. The statement decides, not a read before it.
 function makeProgressValue(bridgeId: string, progress: SetupProgress): SQL {
 	const json = JSON.stringify(progress);
-	return sql`case when ${makeLiveBridgeCondition(bridgeId)} then ${json}::jsonb else jsonb_set(${json}::jsonb, '{people}', '[]'::jsonb) end`;
+	return sql`case when ${makeLiveBridgeCondition(bridgeId)} then ${json}::jsonb else jsonb_set(jsonb_set(${json}::jsonb, '{people}', '[]'::jsonb), '{deletedPeople}', '[]'::jsonb) end`;
 }
 
 export async function saveSetupProgress(

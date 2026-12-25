@@ -574,6 +574,22 @@ export async function readSetupPeople(
 	});
 }
 
+// The Matrix accounts of the people whose guest accounts the last session of each of a bridge's tenants
+// deleted, as its progress keeps them for the trace.
+export async function readSetupDeletedPeople(
+	platformUrl: string,
+	bridgeId: string
+): Promise<Readonly<Record<string, unknown>>> {
+	return withConnection(platformUrl, async (sql) => {
+		const rows = await sql<
+			{ tenant_id: string; deleted_people: unknown }[]
+		>`select tenant_id, progress -> 'deletedPeople' as deleted_people from platform.tenant_setups where bridge_id = ${bridgeId} and progress is not null`;
+		return Object.fromEntries(
+			rows.map(({ tenant_id: tenantId, deleted_people: people }) => [tenantId, people])
+		);
+	});
+}
+
 // Gives a bridge an allowlist whose entries name a tenant that the bridge does not hold yet, as the
 // entries of a bridge that held it once do: the platform saves no such entry itself.
 export async function setBridgeAllowlist(

@@ -115,8 +115,10 @@ export interface TenantsTexts {
 		readonly warningHome: string;
 		readonly confirm: string;
 		readonly cancel: string;
-		readonly donePartner: (name: string, progress: string) => string;
-		readonly doneHome: (name: string, progress: string) => string;
+		readonly donePartner: (name: string, progress: string, stays: string) => string;
+		readonly doneHome: (name: string, progress: string, stays: string) => string;
+		// What stays in the tenant, for as many guest accounts that the platform made there as it counts.
+		readonly stays: (guestAccounts: number) => string;
 	};
 	readonly progress: {
 		readonly starting: string;
@@ -342,10 +344,20 @@ export const TEXTS: Readonly<Record<Locale, Texts>> = {
 				warningHome: 'Every link of the organization ends, whatever the tenant it is made in',
 				confirm: 'Disconnect',
 				cancel: 'Cancel',
-				donePartner: (name, progress) =>
-					`${name} was disconnected. The links made in it end, and the bridge bot tells the people concerned. ${progress}`,
-				doneHome: (name, progress) =>
-					`${name} was disconnected. Every link ends, and the bridge bot tells the people concerned. ${progress}`
+				donePartner: (name, progress, stays) =>
+					`${name} was disconnected. The links made in it end, and the bridge bot tells the people concerned. ${progress} ${stays}`,
+				doneHome: (name, progress, stays) =>
+					`${name} was disconnected. Every link ends, and the bridge bot tells the people concerned. ${progress} ${stays}`,
+				stays: (guestAccounts) =>
+					[
+						'The LINAGORA app stays in the tenant, with the consent that its tenant admin gave.',
+						...(guestAccounts === 0
+							? []
+							: [
+									`The guest accounts that the platform made there for the allowlist’s people stay too, with the access that the tenant gave them: ${guestAccounts}.`
+								]),
+						'The admin guide says how its tenant admin removes what stays.'
+					].join(' ')
 			},
 			progress: {
 				starting: 'The bridge starts with the tenants, which takes a few minutes.',
@@ -517,10 +529,20 @@ export const TEXTS: Readonly<Record<Locale, Texts>> = {
 					'Toutes les liaisons de l’organisation prennent fin, quel que soit le tenant où elles sont faites',
 				confirm: 'Déconnecter',
 				cancel: 'Annuler',
-				donePartner: (name, progress) =>
-					`${name} est déconnecté. Les liaisons faites dans ce tenant prennent fin, et le bot de la passerelle prévient les personnes concernées. ${progress}`,
-				doneHome: (name, progress) =>
-					`${name} est déconnecté. Toutes les liaisons prennent fin, et le bot de la passerelle prévient les personnes concernées. ${progress}`
+				donePartner: (name, progress, stays) =>
+					`${name} est déconnecté. Les liaisons faites dans ce tenant prennent fin, et le bot de la passerelle prévient les personnes concernées. ${progress} ${stays}`,
+				doneHome: (name, progress, stays) =>
+					`${name} est déconnecté. Toutes les liaisons prennent fin, et le bot de la passerelle prévient les personnes concernées. ${progress} ${stays}`,
+				stays: (guestAccounts) =>
+					[
+						'L’application LINAGORA reste dans le tenant, avec le consentement que son administrateur de tenant a donné.',
+						...(guestAccounts === 0
+							? []
+							: [
+									`Les comptes invités que la plateforme y a créés pour les personnes de la liste d’autorisation restent aussi, avec les accès que le tenant leur a donnés : ${guestAccounts}.`
+								]),
+						'Le guide d’administration explique comment son administrateur de tenant retire ce qui reste.'
+					].join(' ')
 			},
 			progress: {
 				starting: 'La passerelle démarre avec les tenants, ce qui prend quelques minutes.',

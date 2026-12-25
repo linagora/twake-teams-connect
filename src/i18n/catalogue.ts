@@ -66,6 +66,11 @@ export interface ConnectionSetupProgressTexts {
 	// it, to the tenant admin, and names no organization.
 	readonly unassigned: (count: number) => string;
 	readonly kept: (count: number) => string;
+	// How many guest accounts the session deleted, which the tenant admin ticked, and how many of those it
+	// listed stay: where another organization's allowlist still names one, where its person came back, or
+	// where its assignment was not removed.
+	readonly deleted: (count: number) => string;
+	readonly guestsKept: (count: number) => string;
 	readonly peopleTitle: string;
 	readonly peopleIntro: string;
 	readonly peopleReasons: Readonly<Record<LeftReason, string>>;
@@ -138,6 +143,22 @@ export interface ConnectionUpdateTexts {
 	// What the session does for the accounts listed after it: it removes their assignments, as the people
 	// left the tenant, and keeps an account assigned where its person's new account is not ready yet.
 	readonly leftIntro: string;
+	// The box that has the session delete the guest accounts that the setup made for the people who left, in
+	// a partner tenant that holds some: its title, what the accounts listed after it are, the label of the box,
+	// what it changes (Teams' "Unknown User", the 30 days Microsoft keeps a deleted account, the roles that
+	// the deletion takes and the permission that the sign-in then asks), what an unticked box leaves, what
+	// the session leaves of the other accounts that the page lists above the box, and the sentence that a
+	// list changed while the page was open adds above the list.
+	readonly deleteTitle: string;
+	readonly deleteIntro: string;
+	readonly deleteLabel: string;
+	readonly deleteNote: string;
+	readonly deleteUnticked: string;
+	readonly deleteOthers: string;
+	readonly deleteChanged: string;
+	// The same, where the list is empty now and the box is gone: the page shows no box, so that its sentence
+	// stands above the button, and says why the person finds no box any more.
+	readonly deleteGone: string;
 	// No person waits: the session only checks the tenant.
 	readonly noChanges: string;
 	readonly againTitle: string;

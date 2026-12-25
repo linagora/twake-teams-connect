@@ -315,13 +315,15 @@ export const connectionAttempts = platform.table('connection_attempts', {
 // The steps of a tenant setup that a session makes in the tenant, in the order it makes them: the
 // LINAGORA app's enterprise application, the grant of its permissions, in a partner tenant the
 // invitation of a guest account for each person whose allowlist entry names the tenant, the assignment
-// of their accounts, the requirement of an assignment to sign in to the app, and the deletion of the
-// onboarding app's own.
+// of their accounts, and with it the removal of the assignment of the people who left, the deletion of the
+// guest accounts of those people where an update session's tenant admin ticked it, the requirement of an
+// assignment to sign in to the app, and the deletion of the onboarding app's own.
 export const SETUP_STEPS = [
 	'application',
 	'grant',
 	'invitation',
 	'assignment',
+	'deletion',
 	'requirement',
 	'cleanup'
 ] as const;

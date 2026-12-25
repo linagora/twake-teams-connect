@@ -95,7 +95,9 @@ export const FRENCH: Catalogue = {
 				'AppRoleAssignment.ReadWrite.All': `Attribuer des comptes à l’application ${APP_NAME}.`,
 				'DelegatedPermissionGrant.ReadWrite.All': `Accorder à l’application ${APP_NAME} ses permissions pour tous les comptes de votre tenant.`,
 				'User.Invite.All':
-					'Inviter dans votre tenant les comptes invités des personnes de la liste d’autorisation, dans un tenant partenaire seulement.'
+					'Inviter dans votre tenant les comptes invités des personnes de la liste d’autorisation, dans un tenant partenaire seulement.',
+				'User.DeleteRestore.All':
+					'Supprimer de votre tenant les comptes invités que la préparation a créés pour les personnes parties, là où vous cochez la case prévue, dans un tenant partenaire seulement.'
 			},
 			grantTitle: `Ce que la plateforme accorde à l’application ${APP_NAME}`,
 			grantIntro:
@@ -118,6 +120,7 @@ export const FRENCH: Catalogue = {
 				grant: `La plateforme a ajouté l’application ${APP_NAME} à votre tenant, mais n’a pas pu lui accorder ses permissions : Microsoft a refusé, ou n’a pas répondu. Consentez à l’application sur la page de Microsoft, comme le dit le guide, puis faites les étapes ci-dessous.`,
 				invitation: `La plateforme n’a pas invité un compte invité pour chaque personne concernée : Microsoft a refusé un appel ou n’a pas répondu, ou les personnes que cette page nomme ont une adresse e-mail dans l’un des domaines propres de votre tenant, ou que plusieurs comptes portent. Invitez vous-même les comptes invités concernés, comme le disent les étapes ci-dessous.`,
 				assignment: `La plateforme n’a pas attribué l’application à tous les comptes concernés : Microsoft a refusé un appel ou n’a pas répondu, ou les personnes que cette page nomme n’ont aucun compte à leur adresse, ou en ont plusieurs. Attribuez vous-même les comptes concernés, comme le disent les étapes ci-dessous.`,
+				deletion: `La plateforme n’a pas supprimé tous les comptes invités des personnes parties : Microsoft a refusé, ou n’a pas répondu. Supprimez-les vous-même dans le centre d’administration Microsoft Entra, sous Utilisateurs (Users), ou ouvrez l’URL de mise à jour ci-dessous une fois que votre compte a le rôle Administrateur d’utilisateurs ou Administrateur d’authentification privilégiée.`,
 				requirement: `La plateforme n’a pas exigé l’attribution pour l’application : tous les comptes de votre tenant peuvent donc encore s’y connecter. Exigez-la vous-même, comme le disent les étapes ci-dessous, une fois les comptes concernés attribués.`,
 				cleanup: `La plateforme n’a pas pu supprimer son application d’onboarding de votre tenant. Supprimez vous-même l’application d’entreprise nommée ${APP_NAME} onboarding : dans le centre d’administration Microsoft Entra, sous Applications d’entreprise (Enterprise applications).`
 			},
@@ -130,6 +133,7 @@ export const FRENCH: Catalogue = {
 					grant: `Accorder à l’application ${APP_NAME} ses six permissions pour tous les comptes de votre tenant`,
 					invitation: `Inviter un compte invité pour chaque personne de la liste d’autorisation`,
 					assignment: `Attribuer l’application aux comptes des personnes de la liste d’autorisation`,
+					deletion: `Supprimer les comptes invités des personnes parties`,
 					requirement: `Exiger l’attribution pour se connecter à l’application`,
 					cleanup: `Supprimer l’application d’onboarding de votre tenant`
 				},
@@ -145,6 +149,9 @@ export const FRENCH: Catalogue = {
 				unassigned: (count) => `Attributions retirées pour les personnes parties : ${count}.`,
 				kept: (count) =>
 					`Comptes de personnes parties qui restent attribués pour l’instant : ${count}. Soit la liste d’autorisation d’une autre organisation les nomme encore, soit le compte de la même personne à sa nouvelle adresse n’est pas encore prêt.`,
+				deleted: (count) => `Comptes invités supprimés : ${count}.`,
+				guestsKept: (count) =>
+					`Comptes invités conservés : ${count}. Soit la liste d’autorisation d’une autre organisation les nomme encore, soit leur personne est revenue, soit leur attribution n’a pas été retirée.`,
 				peopleTitle: `Personnes que la plateforme n’a pas pu attribuer`,
 				peopleIntro: `La plateforme n’a trouvé aucun compte, ou plusieurs, à l’adresse e-mail de ces personnes de la liste d’autorisation, et n’en a attribué aucun. Corrigez l’adresse dans la liste d’autorisation ou le compte, puis attribuez vous-même le compte, comme le disent les étapes ci-dessous.`,
 				peopleReasons: {
@@ -166,6 +173,8 @@ export const FRENCH: Catalogue = {
 					'Privileged Role Administrator':
 						'Administrateur de rôle privilégié (Privileged Role Administrator)',
 					'User Administrator': 'Administrateur d’utilisateurs (User Administrator)',
+					'Privileged Authentication Administrator':
+						'Administrateur d’authentification privilégiée (Privileged Authentication Administrator)',
 					'Guest Inviter': 'Inviteur d’invités (Guest Inviter)'
 				},
 				rolesTitle: `Rôles dont ces étapes ont besoin`,
@@ -190,6 +199,19 @@ export const FRENCH: Catalogue = {
 				partner: `Depuis la préparation de votre tenant, l’organisation a ajouté ces personnes à sa liste d’autorisation. La session trouve le compte invité de chacune à l’adresse e-mail ci-dessous, en invite un là où votre tenant n’en a pas, et l’attribue à l’application ${APP_NAME}, pour que la personne puisse s’y connecter. Si votre tenant limite qui peut inviter des invités, votre compte a aussi besoin du rôle Inviteur d’invités (Guest Inviter) ou Administrateur d’utilisateurs (User Administrator) de Microsoft Entra :`
 			},
 			leftIntro: `Depuis la préparation de votre tenant, l’organisation a retiré ces personnes de sa liste d’autorisation, ou leur entrée ne nomme plus votre tenant, ou leur adresse a changé. La session retire au compte de chacune des adresses e-mail ci-dessous son attribution à l’application ${APP_NAME}, pour que ce compte n’ouvre plus la passerelle. Elle laisse un compte attribué là où le compte de la même personne à sa nouvelle adresse n’est pas encore prêt :`,
+			deleteTitle: 'Comptes invités des personnes parties',
+			deleteIntro:
+				'La préparation a créé ces comptes invités dans votre tenant, pour des personnes que la liste d’autorisation de l’organisation n’y nomme plus à ces adresses :',
+			deleteLabel: 'Supprimer aussi ces comptes invités pendant cette session',
+			deleteNote:
+				'Teams affiche alors « Unknown User » (utilisateur inconnu) à la place de leur nom dans les conversations passées, définitivement. La personne perd aussi tout autre accès que votre tenant a donné à ce compte, par exemple à des équipes et à des fichiers. Microsoft garde un compte supprimé 30 jours, pendant lesquels votre tenant peut le restaurer. Supprimer un compte demande le rôle Administrateur d’utilisateurs (User Administrator) ou Administrateur d’authentification privilégiée (Privileged Authentication Administrator) de Microsoft Entra. Si vous cochez la case, la session demande aussi à Microsoft la permission User.DeleteRestore.All, que sa page de consentement montre.',
+			deleteUnticked:
+				'Laissée décochée, la case ne supprime rien : ces comptes invités restent dans votre tenant, et une URL de mise à jour les propose de nouveau.',
+			deleteOthers: 'La session ne supprime aucun des autres comptes ci-dessus.',
+			deleteChanged:
+				'Cette liste a changé pendant que la page était ouverte. Relisez-la avant de cocher la case.',
+			deleteGone:
+				'Il n’y a plus de compte invité à supprimer : la liste a changé pendant que la page était ouverte.',
 			noChanges:
 				'Aucun changement n’est en attente : la session vérifie seulement que votre tenant est tel que la liste d’autorisation de l’organisation le demande, puis supprime son application d’onboarding de votre tenant.',
 			againTitle: 'Pourquoi Microsoft vous redemande votre consentement',

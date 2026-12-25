@@ -33,11 +33,24 @@ async function makeSimulatedContext(): Promise<TenantSetupContext> {
 	};
 	await microsoft.control.addTenant(tenant.id, tenant.name, tenant.verifiedDomains);
 	await microsoft.control.registerRedirectUri(REDIRECT_URI);
-	const addresses = { admin: 'admin@contoso.test', member: 'member@contoso.test' } as const;
+	const addresses = {
+		admin: 'admin@contoso.test',
+		deleter: 'deleter@contoso.test',
+		member: 'member@contoso.test'
+	} as const;
 	const accounts = {
 		admin: {
 			id: await microsoft.control.addUser(tenant.id, addresses.admin, 'Member', [], null, true),
 			address: addresses.admin
+		},
+		// An admin who also holds the role that deletes an account, which the admin above does not: the roles
+		// that each call asks for are the simulator's own tests'.
+		deleter: {
+			id: await microsoft.control.addUser(tenant.id, addresses.deleter, 'Member', [], null, false, [
+				'Cloud Application Administrator',
+				'User Administrator'
+			]),
+			address: addresses.deleter
 		},
 		member: {
 			id: await microsoft.control.addUser(tenant.id, addresses.member, 'Member'),

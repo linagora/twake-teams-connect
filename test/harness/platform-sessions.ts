@@ -1,4 +1,4 @@
-import { Browser } from './browser.js';
+import { Browser, makeBoxesSubmissionUrl, readBoxesForm, type Page } from './browser.js';
 import { answerOnboardingApp, followSetupPage, followToPlatform } from './connections.js';
 import type { FakeMicrosoft } from './fake-microsoft.js';
 import type { RunningPlatform } from './platform.js';
@@ -8,23 +8,48 @@ import { waitUntil } from './wait.js';
 // URL of a tenant that a session set up.
 export type SessionAsk = { readonly role: 'partner' } | { readonly tenantId: string };
 
-// A session of a tenant admin on the platform, as the admin goes through it: the URL they ask for, the
-// onboarding app's page where they sign in and accept, and the page that follows the setup until it
-// ends. Every token that Microsoft issued, and the URL's own, join the canaries.
-export async function runTenantSession(
+// How the tenant admin starts the session from the page of its URL: through the link, which an update URL
+// whose page has no box shows, or through the form of its boxes, with the boxes named ticked, as a browser
+// sends it.
+export interface SessionStart {
+	readonly ticked?: readonly string[];
+}
+
+// What a session of a tenant admin holds up to the redirect that follows its sign-in: the page of its URL,
+// what answered the start (the platform's redirect, or the page that holds it where a form started the
+// session), the browser that holds the leg's cookie, and the platform's answer to Microsoft's callback.
+export interface BegunSession {
+	readonly before: Page;
+	readonly started: Page;
+	readonly owner: Browser;
+	readonly answered: Page;
+}
+
+// The start of a session of a tenant admin, as far as the redirect to the page that follows it. Every
+// token that Microsoft issued, and the URL's own, join the canaries.
+export async function beginTenantSession(
 	platform: RunningPlatform,
 	microsoft: FakeMicrosoft,
 	bridgeId: string,
 	admin: string,
-	ask: SessionAsk
-): Promise<void> {
+	ask: SessionAsk,
+	start: SessionStart = {}
+): Promise<BegunSession> {
 	const asked = await platform.callApi('POST', `/bridges/${bridgeId}/connections`, ask);
 	if (asked.status !== 201) throw new Error(`The ask answered ${String(asked.status)}`);
 	const { url } = asked.body as { url: string };
 	platform.logGuard.addCanary(new URL(url).pathname.split('/').at(-1) ?? '');
 	const owner = new Browser();
-	const started = await owner.visit(`${url}/setup`);
-	if (started.location === null) throw new Error(`No redirect, but ${String(started.status)}`);
+	const before = await owner.visit(url);
+	const started =
+		start.ticked === undefined
+			? await owner.visit(`${url}/setup`)
+			: await owner.submit(
+					makeBoxesSubmissionUrl(readBoxesForm(before.html, new URL(url)), start.ticked)
+				);
+	if (started.location === null) {
+		throw new Error(`No redirect, but ${String(started.status)}: ${started.html.slice(0, 300)}`);
+	}
 	const callback = await answerOnboardingApp(started.location, admin, 'accept', owner);
 	const answered = await followToPlatform(callback, {}, owner);
 	for (const token of await microsoft.control.listIssuedTokens()) {
@@ -37,7 +62,41 @@ export async function runTenantSession(
 			.trim();
 		throw new Error(`The session did not start: ${String(answered.status)} ${said.slice(0, 300)}`);
 	}
-	await followSetupPage(answered, owner);
+	return { before, started, owner, answered };
+}
+
+// A session of a tenant admin on the platform, as the admin goes through it: the URL they ask for, the
+// onboarding app's page where they sign in and accept, and the page that follows the setup until it
+// ends, which it gives with the page of the URL.
+export async function walkTenantSession(
+	platform: RunningPlatform,
+	microsoft: FakeMicrosoft,
+	bridgeId: string,
+	admin: string,
+	ask: SessionAsk,
+	start: SessionStart = {}
+): Promise<{ readonly before: Page; readonly page: Page }> {
+	const { before, owner, answered } = await beginTenantSession(
+		platform,
+		microsoft,
+		bridgeId,
+		admin,
+		ask,
+		start
+	);
+	return { before, page: await followSetupPage(answered, owner) };
+}
+
+// The same session, for a test that reads neither page.
+export async function runTenantSession(
+	platform: RunningPlatform,
+	microsoft: FakeMicrosoft,
+	bridgeId: string,
+	admin: string,
+	ask: SessionAsk,
+	start: SessionStart = {}
+): Promise<void> {
+	await walkTenantSession(platform, microsoft, bridgeId, admin, ask, start);
 }
 
 // The starts that the platform made of a bridge because a session made an account ready (#386).

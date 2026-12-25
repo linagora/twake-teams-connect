@@ -5,11 +5,12 @@ import type { InvitationSetting } from '../../product/graph/protocol.js';
 import { SIGN_IN_SCOPES, type AdapterFailure, type AdapterResult } from '../../product/port.js';
 import { findBridge, findBridgeState, isBridgeGoing, type BridgeRow } from '../bridges/store.js';
 import { fetchEntryPeople } from '../console/allowlist-people.js';
-import type { LeftReason, SetupStep, TraceTarget } from '../schema.js';
+import type { ConnectionRole, LeftReason, SetupStep, TraceTarget } from '../schema.js';
 import { recordChange } from '../trace/recording.js';
 import { readAuthor } from '../trace/store.js';
 import {
 	markTenantAccountAssigned,
+	deleteTenantAccount,
 	markTenantAccountUnassigned,
 	saveTenantAccount
 } from './accounts.js';
@@ -18,6 +19,7 @@ import {
 	findPeopleWaiting,
 	listAccountsLeft,
 	listDeparturesToRemove,
+	listGuestsToOffer,
 	listPeopleOfTenant,
 	listRecordedAccounts,
 	type PersonOfTenant
@@ -76,6 +78,15 @@ const PARTNER_PLAN: readonly SetupStep[] = [
 	'requirement',
 	'cleanup'
 ];
+
+// The plan of a session in a tenant of this role, with the deletion of guest accounts after the assignments
+// where the tenant admin ticked it.
+function makePlan(role: ConnectionRole, hasDeletion: boolean): SetupStep[] {
+	const plan = role === 'home' ? HOME_PLAN : PARTNER_PLAN;
+	if (!hasDeletion) return [...plan];
+	const at = plan.indexOf('assignment') + 1;
+	return [...plan.slice(0, at), 'deletion', ...plan.slice(at)];
+}
 
 // The English words that the trace gives for why a step of the setup stopped, as an application
 // shows them.
@@ -156,6 +167,9 @@ export interface SetupRunInput {
 	readonly bridgeProgress: BridgeProgress | null;
 	// What an update session applies, null for the session of a connection URL, which sets its tenant up.
 	readonly update: UpdatePlan | null;
+	// The guest accounts that the tenant admin ticked the deletion of, by their object ids, which an update
+	// session deletes among and never beyond: none where the box was not ticked, and for a connection URL's.
+	readonly guestIds: readonly string[];
 	// Runs once the session holds its tenant, and before its turn starts, so that what it writes comes
 	// before anything the turn writes. A failure of it is reported, and the turn starts all the same.
 	readonly onHolding: (() => Promise<void>) | null;
@@ -178,7 +192,7 @@ export async function startSetupRun(deps: ConnectionDeps, input: SetupRunInput):
 		tenantName: tenant.name,
 		kind: input.update === null ? 'connect' : 'update',
 		bridgeProgress: input.bridgeProgress,
-		plan: [...(connection.role === 'home' ? HOME_PLAN : PARTNER_PLAN)],
+		plan: makePlan(connection.role, input.guestIds.length > 0),
 		done: [],
 		left: [],
 		running: null,
@@ -187,6 +201,9 @@ export async function startSetupRun(deps: ConnectionDeps, input: SetupRunInput):
 		assigned: 0,
 		unassigned: 0,
 		kept: 0,
+		deleted: 0,
+		guestsKept: 0,
+		deletedPeople: [],
 		people: [],
 		refusal: null,
 		interrupted: false,
@@ -231,6 +248,10 @@ interface Tally {
 	// for now.
 	unassigned: number;
 	kept: number;
+	// The guest accounts deleted, with the Matrix account of each one's person, and those listed that stay.
+	deleted: number;
+	guestsKept: number;
+	deletedPeople: string[];
 	people: LeftPerson[];
 }
 
@@ -304,7 +325,7 @@ class ProgressKeeper {
 	// What the page counts: the people the tenant is named for, the guest accounts invited, the accounts
 	// assigned, the assignments removed and the accounts kept, and the people left.
 	async keepTally(tally: Tally): Promise<void> {
-		const { named, invited, assigned, unassigned, kept } = tally;
+		const { named, invited, assigned, unassigned, kept, deleted, guestsKept } = tally;
 		this.#progress = {
 			...this.#progress,
 			named,
@@ -312,6 +333,9 @@ class ProgressKeeper {
 			assigned,
 			unassigned,
 			kept,
+			deleted,
+			guestsKept,
+			deletedPeople: [...tally.deletedPeople],
 			people: [...tally.people]
 		};
 		await saveSetupProgress(this.deps.database, this.target, this.#progress);
@@ -426,7 +450,14 @@ async function endRun(
 	// A setup that ended incomplete gives its page an update URL, which finishes it, unless the bridge is
 	// gone: there is nothing to finish for it.
 	if (first !== undefined && !keeper.current.removed) await giveFinishUrl(deps, input, keeper);
-	await recordSetup(deps, input.connection, input.bridge, input.tenant.id, first ?? null);
+	await recordSetup(
+		deps,
+		input.connection,
+		input.bridge,
+		input.tenant.id,
+		first ?? null,
+		keeper.current.deletedPeople
+	);
 	await keeper.end(isInterrupted);
 	deps.logger.info(
 		{
@@ -520,6 +551,9 @@ async function makeSteps(
 		assigned: 0,
 		unassigned: 0,
 		kept: 0,
+		deleted: 0,
+		guestsKept: 0,
+		deletedPeople: [],
 		people: []
 	};
 	await keeper.keepTally(tally);
@@ -585,6 +619,18 @@ async function makeSteps(
 				(input.connection.role === 'home' && tally.people.length > 0 ? 'people left' : null)
 		)
 	);
+
+	if (input.guestIds.length > 0) {
+		await check();
+		await keeper.begin('deletion');
+		// A guest account is deleted once its assignment is removed: where a call of Microsoft's failed in
+		// the step before, the deletion is left with it, and the update URL finishes both.
+		const deletionWhy: LeftWhy | null =
+			assignmentFailure === null
+				? await deleteGuests(deps, input, tally, keeper, check)
+				: 'assignment left';
+		await keeper.finish('deletion', outcomeOf('deletion', deletionWhy));
+	}
 
 	await check();
 	await keeper.begin('requirement');
@@ -924,6 +970,54 @@ async function removeDepartures(
 	}
 }
 
+// Deletes the guest accounts that the tenant admin ticked the deletion of, among the ones that the page
+// listed when they ticked, and never beyond: an account that left after the page was shown only loses its
+// assignment, and the next page offers its deletion. Just before each deletion the allowlist and the accounts
+// that the setups recorded are read again, and an account is kept where it is no longer one that the box
+// covers, whether an entry names its address again, its person's account at a new address is not assigned
+// yet, no setup made it, or another bridge of the platform names it, or where its assignment was not
+// removed, by this session or an earlier one. A deletion takes the account's record with it, so that a
+// person put back later is invited as a new person. An account that is gone is done. A refusal of
+// Microsoft's stops the step, since the next call would meet it too.
+async function deleteGuests(
+	deps: ConnectionDeps,
+	input: SetupRunInput,
+	tally: Tally,
+	keeper: ProgressKeeper,
+	check: () => Promise<void>
+): Promise<AdapterFailure | null> {
+	try {
+		for (const accountId of input.guestIds) {
+			await check();
+			const bridge = (await findBridge(deps.database, input.bridge.id)) ?? input.bridge;
+			const accounts = await listRecordedAccounts(deps.database, input.bridge.id);
+			const guest = listGuestsToOffer(bridge, input.tenant.id, accounts).find(
+				(candidate) => candidate.accountId === accountId
+			);
+			if (
+				guest === undefined ||
+				guest.isAssigned ||
+				(await isAccountNamedElsewhere(deps.database, input.bridge.id, input.tenant.id, guest))
+			) {
+				tally.guestsKept += 1;
+				continue;
+			}
+			const deleted = await input.session.deleteAccount({ id: guest.accountId });
+			if (!deleted.ok) return deleted.failure;
+			await deleteTenantAccount(deps.database, targetOf(input), guest.accountId);
+			tally.deleted += 1;
+			tally.deletedPeople.push(guest.matrixUserId);
+			// Saved at each deletion, which no one undoes: a session that a stop of the platform cuts short
+			// writes its trace from what the progress holds, and a deletion that it lacks is one that the
+			// trace never says was made.
+			await keeper.keepTally(tally);
+		}
+		return null;
+	} finally {
+		await keepTallyAnyway(deps, input, keeper, tally);
+	}
+}
+
 // How many invitations, or assignments, pass between two saves of the page's counts.
 const PROGRESS_EVERY = 25;
 
@@ -988,18 +1082,22 @@ async function makeCleanup(
 }
 
 // The trace names the connection, the bridge and the tenant, as `connection.use` does, since the
-// tenant admin has no account to be named by.
+// tenant admin has no account to be named by. Each guest account that the session deleted is one more
+// target, `matrix-user` removed, which names the person it was made for, as `allowlist.set` names each
+// entry: no address and no Microsoft id, and the count of the deletions is the count of those targets.
 async function recordSetup(
 	deps: ConnectionDeps,
 	connection: ConnectionRow,
 	bridge: Pick<BridgeRow, 'id' | 'organizationId'>,
 	tenantId: string,
-	left: { readonly step: SetupStep; readonly reason: string } | null
+	left: { readonly step: SetupStep; readonly reason: string } | null,
+	deletedPeople: readonly string[]
 ): Promise<void> {
 	const targets: TraceTarget[] = [
 		{ kind: 'bridge', id: bridge.id, change: null },
 		{ kind: 'tenant', id: tenantId, change: null },
-		{ kind: 'connection', id: connection.id, change: null }
+		{ kind: 'connection', id: connection.id, change: null },
+		...deletedPeople.map((id) => ({ kind: 'matrix-user' as const, id, change: 'removed' as const }))
 	];
 	await recordChange(deps, readAuthor(connection), {
 		action: 'tenant.setup',
@@ -1022,7 +1120,14 @@ export async function endInterruptedSetups(deps: ConnectionDeps): Promise<void> 
 			'connection setup interrupted by a stop of the platform'
 		);
 		if (connection === null || bridge === null) continue;
-		await recordSetup(deps, connection, bridge, run.tenantId, run.progress.left[0] ?? null);
+		await recordSetup(
+			deps,
+			connection,
+			bridge,
+			run.tenantId,
+			run.progress.left[0] ?? null,
+			run.progress.deletedPeople
+		);
 	}
 }
 
@@ -1061,6 +1166,9 @@ export interface SetupPageView {
 	readonly assigned: number;
 	readonly unassigned: number;
 	readonly kept: number;
+	// How many guest accounts the session deleted, and how many that its tenant admin ticked stay.
+	readonly deleted: number;
+	readonly guestsKept: number;
 	// The people left, by the address that their allowlist entry gives: a person no longer on the
 	// allowlist is not left.
 	readonly people: readonly { readonly address: string; readonly reason: LeftPerson['reason'] }[];
@@ -1131,6 +1239,8 @@ export async function readSetupPage(
 			assigned: progress.assigned,
 			unassigned: progress.unassigned,
 			kept: progress.kept,
+			deleted: progress.deleted,
+			guestsKept: progress.guestsKept,
 			people: progress.people.flatMap(({ matrixUserId, reason }) => {
 				const entry = entries.find((candidate) => candidate.matrixUserId === matrixUserId);
 				return entry === undefined ? [] : [{ address: entry.email, reason }];

@@ -12,6 +12,7 @@ import {
 	type ConnectionRole,
 	type GivenConnection,
 	type PendingConnection,
+	type StayingInTenant,
 	type TenantChangeProgress,
 	type TenantsOverview
 } from '@/domain/tenants';
@@ -164,6 +165,26 @@ function readProgress(value: unknown): TenantChangeProgress | null {
 	return value === 'starting' || value === 'restarting' || value === 'waiting' ? value : null;
 }
 
+// What a disconnection leaves in the tenant: nothing is told of a correction. A word that a later platform
+// adds is one this build cannot word, and is left out.
+function readStaying(value: unknown): readonly StayingInTenant[] | null {
+	if (value === undefined) return [];
+	if (!Array.isArray(value)) return null;
+	const staying: StayingInTenant[] = [];
+	for (const item of value) {
+		const entry = asRecord(item);
+		if (entry === null) return null;
+		if (entry['kind'] === 'app') {
+			staying.push({ kind: 'app' });
+		} else if (entry['kind'] === 'guest accounts') {
+			const { count } = entry;
+			if (typeof count !== 'number' || !Number.isInteger(count) || count < 1) return null;
+			staying.push({ kind: 'guest accounts', count });
+		}
+	}
+	return staying;
+}
+
 function readIssue(value: unknown): TenantIssue | null {
 	const issue = asRecord(value);
 	const field = findTenantValueName(issue?.['field']);
@@ -178,7 +199,10 @@ export function readTenantChange(status: number, body: unknown): TenantChange | 
 	if (answer === null) return null;
 	if (status === 200) {
 		const progress = readProgress(answer['progress']);
-		return progress === null ? null : { kind: 'saved', progress };
+		const staysInTenant = readStaying(answer['staysInTenant']);
+		return progress === null || staysInTenant === null
+			? null
+			: { kind: 'saved', progress, staysInTenant };
 	}
 	const { error } = answer;
 	if (status === 400 && error === 'invalid') {

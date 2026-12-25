@@ -4,8 +4,10 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { loadConfidentialClient } from '../src/config.js';
 import { BRIDGE_SERVICE_NAME, makeLogger } from '../src/infra/logger.js';
 import {
+	DELETE_SCOPE,
 	listSessionScopes,
 	makeTenantSetupMicrosoft,
+	type OnboardingScope,
 	type TenantSetupMicrosoft,
 	type TenantSetupSession
 } from '../src/platform/connections/setup-microsoft.js';
@@ -16,8 +18,7 @@ import { startFakeMicrosoft, type FakeMicrosoft } from './harness/fake-microsoft
 
 // The simulator plays the Entra roles of a tenant's accounts: which of them may consent to the onboarding
 // app's permissions, and which change an enterprise application, grant its permissions, assign an account
-// to it, remove an assignment and invite a guest account. What Microsoft answers to each role is the
-// simulator's assumption,
+// to it, remove an assignment, invite a guest account and delete an account. What Microsoft answers to each role is the simulator's assumption,
 // from Microsoft's pages of the roles, which a run in a tenant settles.
 const REDIRECT_URI = 'http://127.0.0.1:9/connect/signin/callback';
 const SCOPES = listSessionScopes('partner');
@@ -36,12 +37,15 @@ describe("the simulator's refusal of a consent or a change for want of an Entra 
 	};
 	// The account signs in to the onboarding app, which gives a code to an account that may consent, and
 	// then opens a session with it.
-	const openSession = async (name: string): Promise<TenantSetupSession | 'refused'> => {
+	const openSession = async (
+		name: string,
+		scopes: readonly OnboardingScope[] = SCOPES
+	): Promise<TenantSetupSession | 'refused'> => {
 		const verifier = randomUUID() + randomUUID();
 		const url = setup.makeSignInUrl({
 			state: randomUUID(),
 			codeChallenge: makeCodeChallenge(verifier),
-			scopes: SCOPES
+			scopes
 		});
 		const page = await answerOnboardingApp(url, addresses.get(name) ?? '');
 		const code = page.location?.searchParams.get('code') ?? null;
@@ -49,12 +53,15 @@ describe("the simulator's refusal of a consent or a change for want of an Entra 
 			expect(page.html).toContain('needs admin approval');
 			return 'refused';
 		}
-		const opened = await setup.openSession({ code, codeVerifier: verifier, scopes: SCOPES });
+		const opened = await setup.openSession({ code, codeVerifier: verifier, scopes });
 		if (!opened.ok) throw new Error('The code did not redeem');
 		return opened.value;
 	};
-	const sessionOf = async (name: string): Promise<TenantSetupSession> => {
-		const session = await openSession(name);
+	const sessionOf = async (
+		name: string,
+		scopes: readonly OnboardingScope[] = SCOPES
+	): Promise<TenantSetupSession> => {
+		const session = await openSession(name, scopes);
 		if (session === 'refused') throw new Error(`${name} could not consent`);
 		return session;
 	};
@@ -87,6 +94,8 @@ describe("the simulator's refusal of a consent or a change for want of an Entra 
 			['application', ['Application Administrator']],
 			['privileged', ['Privileged Role Administrator']],
 			['users', ['User Administrator']],
+			['cloudusers', ['Cloud Application Administrator', 'User Administrator']],
+			['cloudauth', ['Cloud Application Administrator', 'Privileged Authentication Administrator']],
 			['inviter', ['Guest Inviter']],
 			['member', []]
 		] as const) {
@@ -144,7 +153,7 @@ describe("the simulator's refusal of a consent or a change for want of an Entra 
 		cloud.end();
 	});
 
-	it('refuses the removal of an assignment to an account that holds no role that assigns', async () => {
+	it('refuses the removal of an assignment to an account that holds no role that assigns, and the deletion of an account to one that is no User Administrator, or whose token lacks the permission', async () => {
 		const guest = await microsoft.control.addUser(tenantId, 'departed@contoso.test', 'Guest');
 		const cloud = await sessionOf('cloud');
 		const privileged = await sessionOf('privileged');
@@ -167,9 +176,45 @@ describe("the simulator's refusal of a consent or a change for want of an Entra 
 		expect(await cloud.removeAssignment(application, assignment)).toMatchObject({ ok: true });
 		const held = await cloud.listAssignments(application);
 		expect(held.ok ? held.value : null).toEqual([]);
+
+		// A role that changes applications deletes no account: the deletion takes a User Administrator, and the
+		// permission, which a token that did not ask for it lacks, whoever its account is.
+		const asked = [...SCOPES, DELETE_SCOPE];
+		const cloudDeleting = await sessionOf('cloud', asked);
+		const usersDeleting = await sessionOf('cloudusers', asked);
+		const authDeleting = await sessionOf('cloudauth', asked);
+		const usersWithout = await sessionOf('cloudusers');
+		const globalWithout = await sessionOf('global');
+		expect(await cloudDeleting.deleteAccount({ id: guest })).toMatchObject({
+			ok: false,
+			failure: 'REFUSED'
+		});
+		expect(await usersWithout.deleteAccount({ id: guest })).toMatchObject({
+			ok: false,
+			failure: 'REFUSED'
+		});
+		expect(await globalWithout.deleteAccount({ id: guest })).toMatchObject({
+			ok: false,
+			failure: 'REFUSED'
+		});
+		// Either role that Microsoft names for deleting a user does.
+		const another = await microsoft.control.addUser(tenantId, 'departed.too@contoso.test', 'Guest');
+		expect(await authDeleting.deleteAccount({ id: another })).toMatchObject({ ok: true });
+		expect(await usersDeleting.deleteAccount({ id: guest })).toMatchObject({ ok: true });
+		// An account that is gone is done, as the removal of an assignment that is gone is.
+		expect(await usersDeleting.deleteAccount({ id: guest })).toMatchObject({ ok: true });
 		expect(await cloud.removeApplication(application)).toMatchObject({ ok: true });
-		cloud.end();
-		privileged.end();
+		for (const session of [
+			cloud,
+			privileged,
+			cloudDeleting,
+			usersDeleting,
+			authDeleting,
+			usersWithout,
+			globalWithout
+		]) {
+			session.end();
+		}
 	});
 
 	it('refuses an invitation to an account without an inviting role where the guest invite settings let only those invite, lets an account that holds one invite, and gives the roles of a token as it was issued', async () => {

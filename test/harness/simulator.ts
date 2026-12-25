@@ -82,6 +82,20 @@ const heldInvitations = z.object({
 // An invitation of a guest account that a session made in a tenant.
 export type HeldInvitation = z.infer<typeof heldInvitations>['invitations'][number];
 
+const heldAccounts = z.object({
+	accounts: z.array(
+		z.object({
+			id: z.string(),
+			address: z.string(),
+			type: z.enum(['Member', 'Guest']),
+			isDeleted: z.boolean()
+		})
+	)
+});
+
+// An account of a tenant, and whether a tenant admin, or a session, deleted it.
+export type HeldAccount = z.infer<typeof heldAccounts>['accounts'][number];
+
 // What makes a tenant's settings refuse every invitation: a setting that Microsoft's pages name, or a
 // refusal that its message attributes to none.
 export type InvitationBlock =
@@ -254,9 +268,10 @@ export class SimulatorControl {
 	}
 
 	// The next call of a tenant setup is refused with the status, as Microsoft refuses one for a role
-	// or a setting of the tenant, or fails.
-	async scriptSetupFault(call: SetupCall, status: number): Promise<void> {
-		await this.#send('POST', '/_control/setup-faults', { call, status });
+	// or a setting of the tenant, or fails: the call that follows the given number of calls that go
+	// through, none by default.
+	async scriptSetupFault(call: SetupCall, status: number, passes = 0): Promise<void> {
+		await this.#send('POST', '/_control/setup-faults', { call, status, passes });
 	}
 
 	// Accounts of the tenant consent to the app each for themselves alone, which gives the app a grant
@@ -270,9 +285,10 @@ export class SimulatorControl {
 	}
 
 	// The next call of a tenant setup is not answered until `releaseSetupCalls`: the setup stands at
-	// that step.
-	async holdSetupCall(call: SetupCall): Promise<void> {
-		await this.#send('POST', '/_control/setup-holds', { call });
+	// that step. The call that waits is the one after the given number of calls that go through, none by
+	// default.
+	async holdSetupCall(call: SetupCall, passes = 0): Promise<void> {
+		await this.#send('POST', '/_control/setup-holds', { call, passes });
 	}
 
 	async releaseSetupCalls(): Promise<void> {
@@ -308,6 +324,15 @@ export class SimulatorControl {
 		);
 		if (!response.ok) throw new Error(`Reading the applications failed with ${response.status}`);
 		return heldApplications.parse(await response.json()).applications;
+	}
+
+	// The accounts of the tenant, the deleted ones among them, in the order they were made.
+	async listAccounts(tenantId: string): Promise<readonly HeldAccount[]> {
+		const response = await fetch(
+			`${this.#url}/_control/tenants/${encodeURIComponent(tenantId)}/accounts`
+		);
+		if (!response.ok) throw new Error(`Reading the accounts failed with ${response.status}`);
+		return heldAccounts.parse(await response.json()).accounts;
 	}
 
 	// The invitations of guest accounts that sessions made in the tenant, in order.

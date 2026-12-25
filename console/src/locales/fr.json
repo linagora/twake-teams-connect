@@ -547,8 +547,11 @@
 				"notRunning": "La passerelle est en cours de création ou de suppression : ses tenants ne peuvent pas changer maintenant."
 			},
 			"failed": "Le tenant n’a pas été déconnecté : la plateforme s’est arrêtée à l’étape : %{step}. Rien n’a changé.",
-			"donePartner": "%{name} est déconnecté. Les liaisons faites dans ce tenant prennent fin, et le bot de la passerelle prévient les personnes concernées. %{progress}",
-			"doneHome": "%{name} est déconnecté. Toutes les liaisons prennent fin, et le bot de la passerelle prévient les personnes concernées. %{progress}"
+			"donePartner": "%{name} est déconnecté. Les liaisons faites dans ce tenant prennent fin, et le bot de la passerelle prévient les personnes concernées. %{progress} %{stays}",
+			"doneHome": "%{name} est déconnecté. Toutes les liaisons prennent fin, et le bot de la passerelle prévient les personnes concernées. %{progress} %{stays}",
+			"staysApp": "L’application LINAGORA reste dans le tenant, avec le consentement que son administrateur de tenant a donné.",
+			"staysGuests": "Les comptes invités que la plateforme y a créés pour les personnes de la liste d’autorisation restent aussi, avec les accès que le tenant leur a donnés : %{count}.",
+			"staysGuide": "Le guide d’administration explique comment son administrateur de tenant retire ce qui reste."
 		},
 		"progress": {
 			"starting": "La passerelle démarre avec les tenants, ce qui prend quelques minutes.",
