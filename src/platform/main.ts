@@ -168,12 +168,15 @@ async function start(config: PlatformConfig, logger: Logger): Promise<void> {
 				})
 	);
 	registerConnectionRoutes(publicServer, connectionDeps);
+	// Read before the platform is ready: from there to its shutdown nothing waits, since a SIGTERM in
+	// between would end it without one.
+	const runningBridges = await listBridgesIn(database, 'running');
 	await publicServer.listen({ host: config.httpHost, port: config.publicPort });
 	publicListening = true;
 
 	// The bridges it runs start again with the platform, each on its own, with the settings saved
 	// last: a change saved since the list was read started its bridge already.
-	for (const { id } of await listBridgesIn(database, 'running')) {
+	for (const { id } of runningBridges) {
 		deps.locks
 			.run(id, async () => {
 				if (processes.find(id)?.isRunning() === true) return;
