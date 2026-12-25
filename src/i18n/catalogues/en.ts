@@ -182,7 +182,7 @@ export const ENGLISH: Catalogue = {
 			used: {
 				title: 'Connection URL already used',
 				message:
-					'This connection URL was already used: it works once. Ask the person who sent it for a new one.'
+					'This connection URL was already used: it works once. If you used it yourself, your tenant is connected; otherwise, ask the person who sent it for a new one.'
 			},
 			expired: {
 				title: 'Connection URL expired',
@@ -196,7 +196,7 @@ export const ENGLISH: Catalogue = {
 			'step expired': {
 				title: 'Step expired',
 				message:
-					'This step of the connection expired or was already used: no tenant is connected. Open the connection URL again to start over.'
+					'This step of the connection expired or was already used. Open the connection URL again: it says whether your tenant is connected, or lets you start over.'
 			},
 			'other browser': {
 				title: 'Another browser',
@@ -251,7 +251,7 @@ export const ENGLISH: Catalogue = {
 			'microsoft unavailable': {
 				title: 'Microsoft does not answer',
 				message:
-					'Microsoft did not answer in time: no tenant is connected. Open the connection URL again in a few minutes.'
+					'Microsoft did not answer as expected, or not in time: no tenant is connected. Open the connection URL again in a few minutes.'
 			},
 			'not connected': {
 				title: 'Tenant not connected',
