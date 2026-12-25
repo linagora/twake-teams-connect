@@ -74,11 +74,19 @@ function sendGraphError(
 		});
 }
 
-// A call that a test had Microsoft refuse, once: a 403, or a failure of Microsoft's.
+// A call that a test had Microsoft refuse, once: a 403, a 400 or a 404 as Graph answers a call about
+// an object that it does not see yet, or a failure of Microsoft's.
 function sendScriptedFault(reply: FastifyReply, status: number): FastifyReply {
-	return status === 403
-		? sendGraphError(reply, 403, FORBIDDEN.code, FORBIDDEN.message)
-		: sendGraphError(reply, status, 'serviceNotAvailable', 'The service is not available.');
+	switch (status) {
+		case 403:
+			return sendGraphError(reply, 403, FORBIDDEN.code, FORBIDDEN.message);
+		case 400:
+			return sendGraphError(reply, 400, 'Request_BadRequest', 'Invalid object identifier.');
+		case 404:
+			return sendGraphError(reply, 404, 'Request_ResourceNotFound', 'The resource does not exist.');
+		default:
+			return sendGraphError(reply, status, 'serviceNotAvailable', 'The service is not available.');
+	}
 }
 
 export function registerTenantSetupRoutes(

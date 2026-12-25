@@ -18,7 +18,8 @@
           "name": "Acme Industries",
           "emailDomains": [
             "acme.example.com"
-          ]
+          ],
+          "setup": "byHand"
         },
         "partners": [
           {
@@ -26,7 +27,8 @@
             "name": "Stark Partners",
             "emailDomains": [
               "stark.example.com"
-            ]
+            ],
+            "setup": "byHand"
           }
         ]
       }

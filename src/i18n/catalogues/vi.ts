@@ -73,6 +73,45 @@ export const VIETNAMESE: Catalogue = {
 			'Gán các tài khoản khách vào ứng dụng: trong Users and groups, chọn Add user/group, chọn từng tài khoản khách, rồi chọn Assign.',
 		script: (appId) =>
 			`Với tenant đối tác, tập lệnh ${SCRIPT_NAME} thực hiện tất cả những việc này chỉ bằng một lệnh, kể cả các tài khoản khách; người đã gửi cho bạn URL kết nối này có thể cung cấp tập lệnh đó. Tham số -AppId của tập lệnh là ${appId}.`,
+		setup: {
+			title: 'Nền tảng còn làm gì trong tenant của bạn',
+			intro: `Sau khi bạn đồng ý, nền tảng cũng thiết lập tenant của bạn, ngay trong phiên của bạn: thêm ứng dụng ${APP_NAME} vào tenant của bạn, cấp cho ứng dụng sáu quyền dưới đây cho mọi tài khoản trong tenant của bạn, rồi xóa ứng dụng onboarding của nền tảng khỏi tenant của bạn và không giữ lại token nào.`,
+			roles:
+				'Tài khoản của bạn cần vai trò Microsoft Entra là Quản trị viên ứng dụng đám mây (Cloud Application Administrator) hoặc Quản trị viên ứng dụng (Application Administrator). Không cần giấy phép Teams.',
+			onboardingTitle: `Những việc ứng dụng onboarding ${APP_NAME} được phép làm trong tenant của bạn`,
+			onboardingIntro:
+				'Microsoft hiển thị các quyền này trên trang đồng ý của mình, và bạn chỉ chấp nhận chúng cho riêng tài khoản của bạn. Tất cả đều là quyền được ủy quyền: ứng dụng chỉ hành động nhân danh bạn, với các quyền mà vai trò của bạn cho phép.',
+			onboardingPermissions: {
+				'User.Read': 'Đọc hồ sơ của bạn, cùng tên và các miền của tổ chức bạn.',
+				'User.ReadBasic.All': 'Tìm một tài khoản trong tenant của bạn theo địa chỉ email.',
+				'Application.Read.All':
+					'Đọc các ứng dụng trong tenant của bạn, để tìm ứng dụng của cầu nối.',
+				'Application.ReadWrite.All': `Thêm ứng dụng ${APP_NAME} vào tenant của bạn và xóa ứng dụng onboarding khỏi đó.`,
+				'AppRoleAssignment.ReadWrite.All': `Gán tài khoản cho ứng dụng ${APP_NAME}.`,
+				'DelegatedPermissionGrant.ReadWrite.All': `Cấp cho ứng dụng ${APP_NAME} các quyền của nó cho mọi tài khoản trong tenant của bạn.`
+			},
+			grantTitle: `Những gì nền tảng cấp cho ứng dụng ${APP_NAME}`,
+			grantIntro:
+				'Microsoft không hiển thị khoản cấp quyền này, do chính nền tảng thực hiện sau khi bạn đồng ý với ứng dụng onboarding. Ứng dụng nhận sáu quyền này cho mọi tài khoản trong tenant của bạn:',
+			next: [
+				'Bạn đăng nhập trên trang của Microsoft, với tư cách quản trị viên tenant của bạn, và chấp nhận các quyền của ứng dụng onboarding chỉ cho tài khoản của bạn. Nếu Microsoft hiển thị ô dành cho toàn bộ tổ chức, hãy để trống: phiên hoạt động trong cả hai trường hợp.',
+				'Nền tảng đọc tên và các miền của tenant của bạn, thêm ứng dụng vào đó, cấp quyền cho ứng dụng và xóa ứng dụng onboarding khỏi tenant của bạn. Nền tảng không giữ lại token nào.',
+				'Sau đó trang này cho biết những gì đã làm và những gì còn lại cần làm trong tenant của bạn.'
+			],
+			byHand:
+				'Nếu bạn từ chối ứng dụng onboarding, bạn vẫn có thể kết nối tenant của mình: bạn tự đồng ý với ứng dụng trên trang của Microsoft, như trước đây, và tự thiết lập tenant bằng tay.',
+			byHandLabel: 'Kết nối không cần thiết lập',
+			declinedTitle: 'Đã từ chối ứng dụng onboarding',
+			declinedMessage:
+				'Bạn đã từ chối ứng dụng onboarding, nên nền tảng không thiết lập gì trong tenant của bạn. Bạn vẫn có thể kết nối tenant của mình: hãy đồng ý với ứng dụng trên trang của Microsoft, rồi tự thiết lập tenant bằng tay.',
+			declinedLabel: `Đồng ý với ứng dụng ${APP_NAME}`,
+			done: `Nền tảng đã thêm ứng dụng ${APP_NAME} vào tenant của bạn và cấp cho ứng dụng sáu quyền của nó cho mọi tài khoản trong tenant của bạn. Sau đó nền tảng đã xóa ứng dụng onboarding của mình khỏi tenant của bạn và không giữ lại token nào.`,
+			incomplete: {
+				application: `Nền tảng không thể thêm ứng dụng ${APP_NAME} vào tenant của bạn: Microsoft đã từ chối hoặc không trả lời. Hãy đồng ý với ứng dụng trên trang của Microsoft, như hướng dẫn nêu, rồi làm các bước dưới đây.`,
+				grant: `Nền tảng đã thêm ứng dụng ${APP_NAME} vào tenant của bạn nhưng không thể cấp quyền cho ứng dụng: Microsoft đã từ chối hoặc không trả lời. Hãy đồng ý với ứng dụng trên trang của Microsoft, như hướng dẫn nêu, rồi làm các bước dưới đây.`,
+				cleanup: `Nền tảng không thể xóa ứng dụng onboarding của mình khỏi tenant của bạn. Hãy tự xóa ứng dụng doanh nghiệp tên ${APP_NAME} onboarding: trong trung tâm quản trị Microsoft Entra, mục Ứng dụng doanh nghiệp (Enterprise applications).`
+			}
+		},
 		failures: {
 			unknown: {
 				title: 'URL kết nối không xác định',

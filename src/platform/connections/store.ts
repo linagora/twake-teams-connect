@@ -1,4 +1,4 @@
-import { and, asc, eq, gt, isNull, lt, type SQL } from 'drizzle-orm';
+import { and, asc, eq, gt, inArray, isNull, lt, type SQL } from 'drizzle-orm';
 
 import { hashToken, type Sealed } from '../../infra/crypto.js';
 import type { DatabaseHandle } from '../../infra/db.js';
@@ -136,16 +136,20 @@ export async function saveAttempt(
 }
 
 // Takes a leg back: it is deleted as it is read, so that a state serves once, and a leg past its
-// time is not given.
+// time is not given. The callback of the sign-in takes the leg of either of its two ways.
 export async function takeAttempt(
 	database: DatabaseHandle,
 	state: string,
-	step: ConnectionStep
+	step: ConnectionStep | readonly ConnectionStep[]
 ): Promise<AttemptRow | null> {
+	const steps = typeof step === 'string' ? [step] : [...step];
 	const [taken] = await database.db
 		.delete(connectionAttempts)
 		.where(
-			and(eq(connectionAttempts.stateHash, hashToken(state)), eq(connectionAttempts.step, step))
+			and(
+				eq(connectionAttempts.stateHash, hashToken(state)),
+				inArray(connectionAttempts.step, steps)
+			)
 		)
 		.returning();
 	return taken === undefined || taken.expiresAt.getTime() < Date.now() ? null : taken;

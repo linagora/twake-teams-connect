@@ -31,7 +31,7 @@ Every read answers for any organization, and needs no `x-actor`. The creation an
 
 The organizations that the chat control plane deploys, each with its bridge if it has one, and the bridges whose organization the control plane no longer deploys, which have no domain and no deployment. Ordered by domain, then by id. A deleted bridge is not listed. It has no parameters.
 
-Answer: [dashboard-organizations.json](applications-api-samples/dashboard-organizations.json), which holds a bridge that runs with its home and a partner tenant (`acme`), one that waits for its home tenant (`globex`), one being deleted (`hooli`), one that failed at a step of its creation (`initech`), a bridge whose organization is no longer deployed (`soylent`) and an organization without a bridge (`umbrella`).
+Answer: [dashboard-organizations.json](applications-api-samples/dashboard-organizations.json), which holds a bridge that runs with its home tenant, that the platform's session set up, and a partner tenant, that a session left incomplete (`acme`), one that waits for its home tenant (`globex`), one being deleted (`hooli`), one that failed at a step of its creation (`initech`), a bridge whose organization is no longer deployed (`soylent`) and an organization without a bridge (`umbrella`).
 
 Refusals: 502 `control plane unavailable` when the control plane does not answer, as the console's list says it, with no organization listed. [401](applications-api-samples/refusal-unauthorized.json), [502](applications-api-samples/refusal-control-plane-unavailable.json).
 
@@ -131,7 +131,7 @@ Refusals of every route: [401](applications-api-samples/refusal-unauthorized.jso
 
 ### `GET /twake-pro/organizations/{organizationId}`
 
-The organization as the directory names it, with its bridge's state and its tenants. The list of the organization's admins is not here.
+The organization as the directory names it, with its bridge's state and its tenants, each with how it was set up (`setup`). The list of the organization's admins is not here.
 
 Answers, by case:
 
@@ -143,11 +143,11 @@ Answers, by case:
 
 ### `GET /twake-pro/organizations/{organizationId}/tenants`
 
-The bridge's state and the step of its creation that failed last, the tenants it holds, and the connection URLs not used yet, each by its id and never by its URL, which only the answer that makes it holds. A connection that failed says why, in the words below. `appId` is the LINAGORA app's id, which a partner tenant's script takes as its `-AppId`.
+The bridge's state and the step of its creation that failed last, the tenants it holds, each with how it was set up (`setup`), and the connection URLs not used yet, each by its id and never by its URL, which only the answer that makes it holds. A connection that failed says why, in the words below. `appId` is the LINAGORA app's id, which a partner tenant's script takes as its `-AppId`.
 
 Answers, by case:
 
-- [twake-pro-tenants-running.json](applications-api-samples/twake-pro-tenants-running.json), with two partner connections, one of which failed.
+- [twake-pro-tenants-running.json](applications-api-samples/twake-pro-tenants-running.json), with two partner connections, one of which failed, a home tenant that the platform's session set up and a partner tenant that it left incomplete.
 - [twake-pro-tenants-waiting.json](applications-api-samples/twake-pro-tenants-waiting.json), with the connection of the home tenant.
 - [twake-pro-tenants-failed.json](applications-api-samples/twake-pro-tenants-failed.json)
 - [twake-pro-tenants-deleting.json](applications-api-samples/twake-pro-tenants-deleting.json)
@@ -155,7 +155,7 @@ Answers, by case:
 
 ### `GET /twake-pro/organizations/{organizationId}/allowlist`
 
-The allowlist of the organization's bridge, in the bridge's order: each entry with the person the directory gives for it and the state of their link in each tenant the entry names. `directory` says how the directory answered the lookups. When it did not, no entry names a person: `person` is `unknown` for each, and the rest of the answer is the same.
+The allowlist of the organization's bridge and its tenants, each with how it was set up, in the bridge's order: each entry with the person the directory gives for it and the state of their link in each tenant the entry names. `directory` says how the directory answered the lookups. When it did not, no entry names a person: `person` is `unknown` for each, and the rest of the answer is the same.
 
 Answers, by case:
 
@@ -343,14 +343,16 @@ The answers hold words, never a sentence of the platform's, so that each applica
 | `deployment.status` and `deployment.step` | The control plane's own, such as `succeeded` or `failed`; null when it says none |
 | `controlPlane` | `available`, `unavailable` |
 | A connection's `role` | `home`, `partner` |
+| A tenant's `setup` | `done` (the platform's session set it up), `incomplete` (a session stopped at a step), `byHand` (no session set it up) |
 | A connection's `failure.reason` | `unknown`, `used`, `expired`, `revoked`, `step expired`, `bridge unavailable`, `home tenant exists`, `consent refused`, `sign-in refused`, `other tenant`, `unusable organization`, `already connected`, `name taken`, `credentials rejected`, `microsoft unavailable`, `not connected` |
 | The `directory` of an allowlist, of a statement, of a trace and of its people | `available`, `unavailable`, `unknown` (the directory does not know the organization), `unconfigured` (the platform has no credential for it) |
 | A Twake Pro trace author's `kind` | `person`, `linagora` |
 | An entry's `person.state` | `listed`, `not listed`, `unknown` |
 | A person's `status` | `active`, `disabled` |
 | A link's `state` | `made`, `broken` (with `brokenAt`), `not made` |
-| A trace record's `action` | `bridge.create`, `bridge.delete`, `tenants.set`, `allowlist.set`, `language.set`, `connection.ask`, `connection.revoke`, `connection.use` |
+| A trace record's `action` | `bridge.create`, `bridge.delete`, `tenants.set`, `allowlist.set`, `language.set`, `connection.ask`, `connection.revoke`, `connection.use`, `tenant.setup` |
 | A trace record's `outcome` | `done`; a refusal of the change, `invalid`, `not found`, `not running`, `exists`, `home tenant exists` and, for a connection URL, `used`, `expired`, `revoked`; or `failed`, at a `step` |
+| A `tenant.setup` record's `step` | `application`, `grant`, `cleanup`, the step of a tenant admin's session that stopped it; the reason is `refused`, `not found`, `rate limited`, `microsoft unavailable`, `unknown`, `sign-in required`, `credentials rejected`, `unsupported` or `quota reached` |
 | A trace author's `application` | `command-line`, `console`, `twake-pro`, `dashboard`; null for a record written before the platform kept it |
 | A trace author's `role` | `platform-admin`, `organization-admin`; null for the command line and for a record written before the platform kept it |
 | A trace target's `kind` | `bridge`, `tenant`, `matrix-user`, `connection` |

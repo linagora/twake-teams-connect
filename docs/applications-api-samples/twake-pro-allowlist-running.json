@@ -10,7 +10,8 @@
         "name": "Acme Industries",
         "emailDomains": [
           "acme.example.com"
-        ]
+        ],
+        "setup": "done"
       },
       "partners": [
         {
@@ -18,7 +19,8 @@
           "name": "Stark Partners",
           "emailDomains": [
             "stark.example.com"
-          ]
+          ],
+          "setup": "incomplete"
         }
       ]
     },

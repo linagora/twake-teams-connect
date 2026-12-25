@@ -1,9 +1,8 @@
-import type { Tenant } from '../../config.js';
 import type { BridgeRunnerDeps } from '../bridges/creation.js';
 import { computeBridgeState, type BridgeViewState } from '../bridges/states.js';
 import { findOrganizationBridge } from '../bridges/store.js';
-import { normalizeTenants } from '../bridges/tenants.js';
 import { fetchPendingConnections } from '../connections/pending.js';
+import { describeSetUpTenants, type SetUpTenant } from '../connections/setups.js';
 import type { ConnectionRow } from '../connections/store.js';
 import type { ConnectionFailure, ConnectionRole } from '../schema.js';
 
@@ -28,8 +27,8 @@ export interface OrganizationTenantsRead {
 		// The step of the bridge's creation, or of a change of its tenants, that failed last.
 		readonly failedStep: string | null;
 	} | null;
-	readonly home: Tenant | null;
-	readonly partners: readonly Tenant[];
+	readonly home: SetUpTenant | null;
+	readonly partners: readonly SetUpTenant[];
 	readonly connections: readonly PendingConnection[];
 	// The LINAGORA app's id, which a partner tenant's script takes as its `-AppId`.
 	readonly appId: string;
@@ -56,7 +55,7 @@ export async function readOrganizationTenants(
 	const row = await findOrganizationBridge(deps.database, organizationId);
 	if (row === null) return { bridge: null, home: null, partners: [], connections: [], appId };
 	const pending = await fetchPendingConnections(deps, row.id);
-	const { home, partners } = normalizeTenants(row.tenants);
+	const { home, partners } = await describeSetUpTenants(deps.database, row);
 	return {
 		bridge: {
 			state: computeBridgeState(row.state, deps.processes.getStatus(row.id)),

@@ -17,6 +17,7 @@ import {
 import { bridgeLanguage, organizationId, serverName } from './config.js';
 import { fetchPendingConnections } from './connections/pending.js';
 import type { ConnectionRow, RevokedConnectionRow } from './connections/store.js';
+import { describeHeldTenants } from './connections/setups.js';
 import { CONNECTION_ROLES, type ConnectionFailure, type ConnectionRole } from './schema.js';
 import {
 	computeBridgeStatement,
@@ -101,7 +102,7 @@ export function registerAdminApi(app: FastifyInstance, deps: BridgeRunnerDeps): 
 		summarizeBridge(deps.processes, bridge);
 	const toBridgeView = async (bridge: BridgeRow): Promise<BridgeView> => ({
 		...(await toBridgeSummary(bridge)),
-		tenants: bridge.tenants,
+		tenants: await describeHeldTenants(deps.database, bridge),
 		allowlist: bridge.allowlist
 	});
 	// A step that failed, and why, as the platform's own errors tell it.

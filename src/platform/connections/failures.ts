@@ -6,8 +6,9 @@ import { readAuthor } from '../trace/store.js';
 import { saveConnectionFailure, type ConnectionRow } from './store.js';
 
 // Where a tenant admin's way through a connection URL stopped: the URL's page and its button to
-// Microsoft, Microsoft's answer to the consent, or its answer to the sign-in.
-export type UseStep = 'open' | 'consent' | 'sign-in';
+// Microsoft, Microsoft's answer to the consent, or its answer to the sign-in, or to the onboarding
+// app's page.
+export type UseStep = 'open' | 'consent' | 'sign-in' | 'onboarding';
 
 // The connection a tenant admin goes through, and its bridge.
 export interface OpenedConnection {

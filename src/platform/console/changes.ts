@@ -128,7 +128,9 @@ export function makeConsoleChanges(deps: ConsoleChangesDeps): ConsoleChanges {
 	const describeBridge = async (bridge: BridgeRow): Promise<ConsoleBridge> =>
 		toConsoleBridge(await summarizeBridge(bridges.processes, bridge));
 	const describeBridgeWithTenants = async (bridge: BridgeRow): Promise<ConsoleBridgeWithTenants> =>
-		toConsoleBridgeWithTenants(await summarizeBridgeWithTenants(bridges.processes, bridge));
+		toConsoleBridgeWithTenants(
+			await summarizeBridgeWithTenants(bridges.database, bridges.processes, bridge)
+		);
 	// Whether the control plane deploys the organization, or null when it does not say.
 	const isDeployed = async (organization: string): Promise<boolean | null> => {
 		const deployments = await readDeployments(controlPlane, bridges.logger);

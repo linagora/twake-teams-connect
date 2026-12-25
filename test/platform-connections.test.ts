@@ -404,13 +404,15 @@ describe('a tenant admin connects a tenant through a connection URL', () => {
 			expect(connected.html).not.toMatch(/équipe/i);
 			expect(connected.html).toContain(`-AppId est ${microsoft.clientId}`);
 			// The tenant's name is its display name, and its domains are its verified domains.
+			// Each is set up by hand: this platform knows no onboarding app.
 			expect(await readTenants()).toEqual({
-				home: toTenantSetting(teams.home),
+				home: { ...toTenantSetting(teams.home), setup: 'byHand' },
 				partners: [
 					{
 						id: NORTHWIND.id,
 						name: NORTHWIND.name,
-						emailDomains: ['northwind.onmicrosoft.com', 'northwind.test']
+						emailDomains: ['northwind.onmicrosoft.com', 'northwind.test'],
+						setup: 'byHand'
 					}
 				]
 			});

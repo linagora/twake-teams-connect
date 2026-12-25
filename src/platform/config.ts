@@ -339,6 +339,10 @@ export interface PlatformConfig {
 	readonly databaseAdminUrl: string;
 	readonly controlPlane: ControlPlane;
 	readonly microsoft: PlatformMicrosoft;
+	// LINAGORA's onboarding app, which the platform signs a tenant admin in with to set their tenant
+	// up: null while none of its settings is set, and the platform then connects tenants as it did
+	// before the tenant setup, by the consent to the LINAGORA app alone.
+	readonly onboarding: ConfidentialClient | null;
 	// The patterns that the addresses proposed for an organization's bridge are made from.
 	readonly organizationPatterns: OrganizationPatterns;
 	// Twake Workplace's directory, which tells who administers each organization: null until
@@ -356,12 +360,14 @@ export function loadPlatformConfig(env: NodeJS.ProcessEnv): SettingsResult<Platf
 	// connections: its problems name the variables the platform has.
 	const bridgeSettings = passBridgeSettings(env);
 	const client = loadConfidentialClient(bridgeSettings);
-	if (!parsed.success || !client.ok) {
+	const onboarding = loadOnboardingClient(env);
+	if (!parsed.success || !client.ok || (onboarding !== null && !onboarding.ok)) {
 		return {
 			ok: false,
 			invalid: [
 				...(parsed.success ? [] : listInvalidSettings(env, parsed.error)),
-				...(client.ok ? [] : client.invalid.map(prefixInvalidSetting))
+				...(client.ok ? [] : client.invalid.map(prefixInvalidSetting(BRIDGE_PREFIX))),
+				...(onboarding === null || onboarding.ok ? [] : onboarding.invalid)
 			]
 		};
 	}
@@ -400,6 +406,7 @@ export function loadPlatformConfig(env: NodeJS.ProcessEnv): SettingsResult<Platf
 				authorityUrl: values.MICROSOFT_AUTHORITY_URL.replace(/\/+$/, ''),
 				graphUrl: values.MICROSOFT_GRAPH_URL.replace(/\/+$/, '')
 			},
+			onboarding: onboarding?.ok === true ? onboarding.value : null,
 			organizationPatterns: {
 				homeserverUrl: values.ORGANIZATIONS_HOMESERVER_URL_PATTERN ?? null,
 				twakeChatUrl: values.ORGANIZATIONS_TWAKE_CHAT_URL_PATTERN ?? null
@@ -429,9 +436,37 @@ export function loadPlatformConfig(env: NodeJS.ProcessEnv): SettingsResult<Platf
 	};
 }
 
-// A problem of a bridge's setting, which the platform reads, under the platform's variable.
-function prefixInvalidSetting({ key, problem }: InvalidSetting): InvalidSetting {
-	return { key: `${BRIDGE_PREFIX}${key}`, problem };
+const ONBOARDING_PREFIX = 'ONBOARDING_';
+
+// The onboarding app's registration, from the three settings that name it, a client id and the
+// certificate that is its credential with its private key: null while none of them is set, and
+// whatever is wrong when only some are, since a platform that half knows the app must not connect
+// tenants without it.
+function loadOnboardingClient(env: NodeJS.ProcessEnv): SettingsResult<ConfidentialClient> | null {
+	const settings = {
+		MICROSOFT_CLIENT_ID: env[`${ONBOARDING_PREFIX}MICROSOFT_CLIENT_ID`],
+		MICROSOFT_CLIENT_CERTIFICATE: env[`${ONBOARDING_PREFIX}MICROSOFT_CLIENT_CERTIFICATE`],
+		MICROSOFT_CLIENT_PRIVATE_KEY: env[`${ONBOARDING_PREFIX}MICROSOFT_CLIENT_PRIVATE_KEY`]
+	};
+	const isSet = ([, value]: readonly [string, string | undefined]): boolean =>
+		value !== undefined && value !== '';
+	const entries = Object.entries(settings);
+	if (!entries.some(isSet)) return null;
+	const prefix = prefixInvalidSetting(ONBOARDING_PREFIX);
+	const missing = entries
+		.filter((entry) => !isSet(entry))
+		.map(([key]) =>
+			prefix({ key, problem: 'Required with the other settings of the onboarding app' })
+		);
+	if (missing.length > 0) return { ok: false, invalid: missing };
+	const loaded = loadConfidentialClient(settings);
+	return loaded.ok ? loaded : { ok: false, invalid: loaded.invalid.map(prefix) };
+}
+
+// A problem of a setting that the platform reads for another app, such as a bridge, under the
+// platform's variable.
+function prefixInvalidSetting(prefix: string): (setting: InvalidSetting) => InvalidSetting {
+	return ({ key, problem }) => ({ key: `${prefix}${key}`, problem });
 }
 
 // The platform's BRIDGE_ variables without their prefix, BRIDGE_TEAMS_ADAPTER as TEAMS_ADAPTER.

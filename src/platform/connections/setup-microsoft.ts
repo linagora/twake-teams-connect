@@ -13,6 +13,7 @@ import {
 import { toAdapterFailure, toTokenFailure } from '../../product/graph/protocol.js';
 import type { AdapterResult } from '../../product/port.js';
 import { accessTokenSchema, organizationSchema } from './microsoft.js';
+import { NEW_OBJECT_RETRY, retryWhileNotSeen, type RetryPlan } from './retry.js';
 import type { TenantOrganization } from './tenants.js';
 
 // What a tenant setup asks of Microsoft in its tenant admin's session (ADR 0013): the sign-in of the
@@ -27,9 +28,10 @@ const GRAPH_APP_ID = '00000003-0000-0000-c000-000000000000';
 // The delegated permissions that every session asks for, and the one that a tenant's first session
 // adds, to grant the LINAGORA app its permissions (docs/decisions.md, 2026-12-24). A connection URL's
 // session is a tenant's first, so it asks for both. The onboarding app's registration declares these
-// and the two that a session asks for apart, `User.Invite.All` and `User.DeleteRestore.All`. No `offline_access`: Microsoft then gives no refresh token, "Only provided
-// if offline_access scope was requested" (Microsoft identity platform and OAuth 2.0 authorization
-// code flow, updated 2026-12-05, read 2026-12-24).
+// and the two that a session asks for apart, `User.Invite.All` and `User.DeleteRestore.All`. No
+// `offline_access`: Microsoft then gives no refresh token, "Only provided if offline_access scope was
+// requested" (Microsoft identity platform and OAuth 2.0 authorization code flow, updated 2026-12-05,
+// read 2026-12-24).
 export const SESSION_SCOPES = [
 	'User.Read',
 	'User.ReadBasic.All',
@@ -37,7 +39,8 @@ export const SESSION_SCOPES = [
 	'Application.ReadWrite.All',
 	'AppRoleAssignment.ReadWrite.All'
 ] as const;
-export const GRANT_SCOPE = 'DelegatedPermissionGrant.ReadWrite.All';
+export const GRANT_SCOPE = 'DelegatedPermissionGrant.ReadWrite.All' as const;
+export type OnboardingScope = (typeof SESSION_SCOPES)[number] | typeof GRANT_SCOPE;
 
 // An app in the tenant, its enterprise application: Graph's service principal, by its object id and
 // the app's client id.
@@ -90,6 +93,9 @@ export interface TenantSetupDeps {
 	// The callback of the sign-in, a redirect URI of the onboarding app.
 	readonly redirectUri: string;
 	readonly logger: Logger;
+	// How a call about an enterprise application that the session has just made waits for Graph to
+	// see it: every two seconds for twenty, unless a test makes it faster.
+	readonly retry?: RetryPlan;
 }
 
 // The sign-in is at `organizations`, which "can be used to control who can sign into the
@@ -145,20 +151,34 @@ export function makeTenantSetupMicrosoft(setup: TenantSetupDeps): TenantSetupMic
 				accessTokenSchema
 			);
 			if (!tokens.ok) return toTokenFailure(tokens.failure);
-			return { ok: true, value: makeSession(deps, tokens.value.accessToken) };
+			return {
+				ok: true,
+				value: makeSession(deps, tokens.value.accessToken, setup.retry ?? NEW_OBJECT_RETRY)
+			};
 		}
 	};
 }
 
-function makeSession(deps: MicrosoftDeps, accessToken: string): TenantSetupSession {
+function makeSession(
+	deps: MicrosoftDeps,
+	accessToken: string,
+	retry: RetryPlan
+): TenantSetupSession {
 	// Held in this closure alone, and dropped by `end`.
 	let token: string | null = accessToken;
+	// The enterprise applications that this session made, which Graph may not see yet.
+	const made = new Set<string>();
+	// A patient call waits for Graph to see the object it is about.
 	const call = async <S extends z.ZodType>(
 		request: GraphRequest,
-		schema: S
+		schema: S,
+		isPatient = false
 	): Promise<AdapterResult<z.output<S>>> => {
 		if (token === null) return { ok: false, failure: 'SIGN_IN_REQUIRED' };
-		const answer = await fetchGraph(deps, 'tenantSetup', token, request, schema);
+		const current = token;
+		const attempt = (): ReturnType<typeof fetchGraph<S>> =>
+			fetchGraph(deps, 'tenantSetup', current, request, schema);
+		const answer = isPatient ? await retryWhileNotSeen(retry, attempt) : await attempt();
 		return answer.ok ? { ok: true, value: answer.value } : toAdapterFailure(answer.failure);
 	};
 	// Every item of a collection that Graph gives in pages, the grants of an application among them:
@@ -166,10 +186,14 @@ function makeSession(deps: MicrosoftDeps, accessToken: string): TenantSetupSessi
 	// themselves.
 	const callEach = async <S extends z.ZodType>(
 		request: GraphRequest,
-		schema: S
+		schema: S,
+		isPatient = false
 	): Promise<AdapterResult<readonly z.output<S>[]>> => {
 		if (token === null) return { ok: false, failure: 'SIGN_IN_REQUIRED' };
-		const answer = await fetchGraphItems(deps, 'tenantSetup', token, request, schema);
+		const current = token;
+		const attempt = (): ReturnType<typeof fetchGraphItems<S>> =>
+			fetchGraphItems(deps, 'tenantSetup', current, request, schema);
+		const answer = isPatient ? await retryWhileNotSeen(retry, attempt) : await attempt();
 		return answer.ok ? { ok: true, value: answer.value } : toAdapterFailure(answer.failure);
 	};
 	const findApplication = async (
@@ -196,15 +220,23 @@ function makeSession(deps: MicrosoftDeps, accessToken: string): TenantSetupSessi
 				organizationSchema
 			),
 		findApplication,
-		addApplication: (appId) =>
-			call({ method: 'POST', path: '/servicePrincipals', body: { appId } }, applicationSchema),
+		addApplication: async (appId) => {
+			const added = await call(
+				{ method: 'POST', path: '/servicePrincipals', body: { appId } },
+				applicationSchema
+			);
+			if (added.ok) made.add(added.value.id);
+			return added;
+		},
 		grantToAllAccounts: async (application, wanted) => {
 			const graph = await findApplication(GRAPH_APP_ID);
 			if (!graph.ok) return graph;
 			if (graph.value === null) return { ok: false, failure: 'NOT_FOUND' };
+			const isPatient = made.has(application.id);
 			const grants = await callEach(
 				{ method: 'GET', path: `/servicePrincipals/${application.id}/oauth2PermissionGrants` },
-				grantSchema
+				grantSchema,
+				isPatient
 			);
 			if (!grants.ok) return grants;
 			const held = grants.value.find(
@@ -222,7 +254,8 @@ function makeSession(deps: MicrosoftDeps, accessToken: string): TenantSetupSessi
 							scope: wanted.join(' ')
 						}
 					},
-					z.unknown()
+					z.unknown(),
+					isPatient
 				);
 				return made.ok ? { ok: true, value: null } : made;
 			}
@@ -235,7 +268,8 @@ function makeSession(deps: MicrosoftDeps, accessToken: string): TenantSetupSessi
 					path: `/oauth2PermissionGrants/${held.id}`,
 					body: { scope: [...heldScopes, ...missing].join(' ') }
 				},
-				z.unknown()
+				z.unknown(),
+				isPatient
 			);
 			return widened.ok ? { ok: true, value: null } : widened;
 		},

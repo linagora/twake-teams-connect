@@ -24,7 +24,8 @@ import {
 import { findBridge, listBridges, listBridgesIn } from './bridges/store.js';
 import { loadPlatformConfig, type PlatformConfig } from './config.js';
 import type { ConnectionDeps } from './connections/flow.js';
-import { makeConnectionMicrosoft } from './connections/microsoft.js';
+import { makeConnectionMicrosoft, makeSignInRedirectUri } from './connections/microsoft.js';
+import { makeTenantSetupMicrosoft } from './connections/setup-microsoft.js';
 import { registerConnectionRoutes } from './connections/routes.js';
 import { makeConsoleRoutes } from './console/index.js';
 import { makeConsolePlatform } from './console/platform.js';
@@ -89,7 +90,17 @@ async function start(config: PlatformConfig, logger: Logger): Promise<void> {
 	// the platform's app registration.
 	const connectionDeps: ConnectionDeps = {
 		...deps,
-		microsoft: makeConnectionMicrosoft(config, logger)
+		microsoft: makeConnectionMicrosoft(config, logger),
+		setup:
+			config.onboarding === null
+				? null
+				: makeTenantSetupMicrosoft({
+						client: config.onboarding,
+						authorityUrl: config.microsoft.authorityUrl,
+						graphUrl: config.microsoft.graphUrl,
+						redirectUri: makeSignInRedirectUri(config.publicUrl),
+						logger
+					})
 	};
 
 	const linkPeriodsCopy = makeLinkPeriodsCopy(deps);

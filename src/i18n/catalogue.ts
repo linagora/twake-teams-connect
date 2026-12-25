@@ -1,6 +1,7 @@
 import type { LinkBreakReason, LinkKind } from '../notices.js';
+import type { OnboardingScope } from '../platform/connections/setup-microsoft.js';
 import type { BridgeProgress } from '../platform/connections/tenants.js';
-import type { ConnectionFailure, ConnectionRole } from '../platform/schema.js';
+import type { ConnectionFailure, ConnectionRole, SetupStep } from '../platform/schema.js';
 import type { SIGN_IN_SCOPES } from '../product/port.js';
 import { GERMAN } from './catalogues/de.js';
 import { ENGLISH } from './catalogues/en.js';
@@ -29,6 +30,31 @@ export interface CommonTexts {
 }
 
 type SignInScope = (typeof SIGN_IN_SCOPES)[number];
+
+// What the connection pages say of the tenant setup, which the platform makes in the tenant admin's
+// session where its settings name the onboarding app: the permissions of both apps, what the session
+// does, the way by hand for a tenant admin who declines, and what was done.
+export interface ConnectionSetupTexts {
+	readonly title: string;
+	readonly intro: string;
+	// The Entra roles whose holder may open the session, and that it needs no Teams licence.
+	readonly roles: string;
+	readonly onboardingTitle: string;
+	readonly onboardingIntro: string;
+	readonly onboardingPermissions: Readonly<Record<OnboardingScope, string>>;
+	readonly grantTitle: string;
+	readonly grantIntro: string;
+	// A tuple, so that a language with a step more or fewer does not compile.
+	readonly next: readonly [string, string, string];
+	readonly byHand: string;
+	readonly byHandLabel: string;
+	readonly declinedTitle: string;
+	readonly declinedMessage: string;
+	readonly declinedLabel: string;
+	readonly done: string;
+	// What the tenant admin does where the session stopped at a step.
+	readonly incomplete: Readonly<Record<SetupStep, string>>;
+}
 
 // The pages a tenant admin meets when a connection URL opens, and after. The steps are those of
 // docs/setup-m365.md, in the words of the Microsoft Entra admin center's own pages in the language
@@ -59,6 +85,7 @@ export interface ConnectionTexts {
 	readonly inviteStep: string;
 	readonly assignGuestsStep: string;
 	readonly script: (appId: string) => string;
+	readonly setup: ConnectionSetupTexts;
 	readonly failures: Readonly<Record<ConnectionFailure, PageText>>;
 }
 

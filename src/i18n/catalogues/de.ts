@@ -72,6 +72,44 @@ export const GERMAN: Catalogue = {
 			'Die Gastkonten der Anwendung zuweisen: Wählen Sie unter Benutzer und Gruppen (Users and groups) die Option Benutzer/Gruppe hinzufügen (Add user/group), wählen Sie jedes Gastkonto aus und dann Zuweisen (Assign).',
 		script: (appId) =>
 			`Für einen Partnermandanten erledigt ein Skript all das mit einem Befehl, einschließlich der Gastkonten: ${SCRIPT_NAME}, das Ihnen die Person geben kann, die Ihnen diese Verbindungs-URL geschickt hat. Sein Parameter -AppId lautet ${appId}.`,
+		setup: {
+			title: 'Was die Plattform in Ihrem Mandanten außerdem tut',
+			intro: `Sobald Sie zustimmen, richtet die Plattform Ihren Mandanten auch in Ihrer eigenen Sitzung ein: Sie fügt die App ${APP_NAME} zu Ihrem Mandanten hinzu, erteilt ihr die sechs unten genannten Berechtigungen für alle Konten Ihres Mandanten, löscht dann ihre Onboarding-App aus Ihrem Mandanten und behält kein Token.`,
+			roles:
+				'Ihr Konto braucht die Microsoft-Entra-Rolle Cloud-Anwendungsadministrator (Cloud Application Administrator) oder Anwendungsadministrator (Application Administrator). Eine Teams-Lizenz braucht es nicht.',
+			onboardingTitle: `Was die Onboarding-App ${APP_NAME} in Ihrem Mandanten darf`,
+			onboardingIntro:
+				'Microsoft zeigt Ihnen diese Berechtigungen auf seiner Zustimmungsseite, die Sie nur für Ihr eigenes Konto annehmen. Alle sind delegiert: Die App handelt nur in Ihrem Namen, mit den Rechten, die Ihre Rollen Ihnen geben.',
+			onboardingPermissions: {
+				'User.Read': 'Ihr Profil sowie den Namen und die Domänen Ihrer Organisation lesen.',
+				'User.ReadBasic.All': 'Ein Konto Ihres Mandanten anhand seiner E-Mail-Adresse finden.',
+				'Application.Read.All': 'Die Apps Ihres Mandanten lesen, um die App der Bridge zu finden.',
+				'Application.ReadWrite.All': `Die App ${APP_NAME} zu Ihrem Mandanten hinzufügen und die Onboarding-App daraus löschen.`,
+				'AppRoleAssignment.ReadWrite.All': `Konten der App ${APP_NAME} zuweisen.`,
+				'DelegatedPermissionGrant.ReadWrite.All': `Der App ${APP_NAME} ihre Berechtigungen für alle Konten Ihres Mandanten erteilen.`
+			},
+			grantTitle: `Was die Plattform der App ${APP_NAME} erteilt`,
+			grantIntro:
+				'Microsoft zeigt Ihnen diese Erteilung nicht, die die Plattform selbst vornimmt, sobald Sie der Onboarding-App zugestimmt haben. Die App erhält diese sechs Berechtigungen für alle Konten Ihres Mandanten:',
+			next: [
+				'Sie melden sich auf der Seite von Microsoft als Administrator Ihres Mandanten an und nehmen die Berechtigungen der Onboarding-App nur für Ihr eigenes Konto an. Lassen Sie das Kästchen für Ihre gesamte Organisation leer, falls Microsoft es zeigt: Die Sitzung funktioniert in beiden Fällen.',
+				'Die Plattform liest den Namen und die Domänen Ihres Mandanten, fügt die App hinzu, erteilt ihr ihre Berechtigungen und löscht die Onboarding-App aus Ihrem Mandanten. Sie behält kein Token.',
+				'Diese Seite sagt dann, was getan wurde und was in Ihrem Mandanten noch zu tun bleibt.'
+			],
+			byHand:
+				'Wenn Sie die Onboarding-App ablehnen, können Sie Ihren Mandanten trotzdem verbinden: Sie stimmen der App selbst auf der Seite von Microsoft zu, wie zuvor, und richten Ihren Mandanten von Hand ein.',
+			byHandLabel: 'Ohne die Einrichtung verbinden',
+			declinedTitle: 'Onboarding-App abgelehnt',
+			declinedMessage:
+				'Sie haben die Onboarding-App abgelehnt, daher richtet die Plattform nichts in Ihrem Mandanten ein. Sie können Ihren Mandanten trotzdem verbinden: Stimmen Sie der App auf der Seite von Microsoft zu und richten Sie Ihren Mandanten dann von Hand ein.',
+			declinedLabel: `Der App ${APP_NAME} zustimmen`,
+			done: `Die Plattform hat die App ${APP_NAME} zu Ihrem Mandanten hinzugefügt und ihr ihre sechs Berechtigungen für alle Konten Ihres Mandanten erteilt. Danach hat sie ihre Onboarding-App aus Ihrem Mandanten gelöscht und kein Token behalten.`,
+			incomplete: {
+				application: `Die Plattform konnte die App ${APP_NAME} nicht zu Ihrem Mandanten hinzufügen: Microsoft hat abgelehnt oder nicht geantwortet. Stimmen Sie der App auf der Seite von Microsoft zu, wie es der Leitfaden beschreibt, und führen Sie dann die Schritte unten aus.`,
+				grant: `Die Plattform hat die App ${APP_NAME} zu Ihrem Mandanten hinzugefügt, konnte ihr aber ihre Berechtigungen nicht erteilen: Microsoft hat abgelehnt oder nicht geantwortet. Stimmen Sie der App auf der Seite von Microsoft zu, wie es der Leitfaden beschreibt, und führen Sie dann die Schritte unten aus.`,
+				cleanup: `Die Plattform konnte ihre Onboarding-App nicht aus Ihrem Mandanten löschen. Löschen Sie die Unternehmensanwendung namens ${APP_NAME} onboarding selbst: im Microsoft Entra Admin Center unter Unternehmensanwendungen (Enterprise applications).`
+			}
+		},
 		failures: {
 			unknown: {
 				title: 'Unbekannte Verbindungs-URL',

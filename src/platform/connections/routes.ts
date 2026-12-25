@@ -8,11 +8,13 @@ import {
 	receiveConsent,
 	receiveSignIn,
 	startConsent,
+	startSetup,
 	type ConnectionDeps
 } from './flow.js';
 import {
 	renderConnectedPage,
 	renderConnectPage,
+	renderDeclinedPage,
 	renderFailurePage,
 	sendRenderedPage
 } from './pages.js';
@@ -26,8 +28,9 @@ type Handler<P extends Params> = (
 ) => Promise<FastifyReply>;
 
 // What a tenant admin reaches on the public listener, with no Twake account: the page a connection
-// URL opens, which sends them to Microsoft's admin consent, and the two callbacks Microsoft sends
-// them back to, which end on the page that says what is left to do in their tenant.
+// URL opens, which sends them to the onboarding app's consent page, or to Microsoft's admin consent
+// for the LINAGORA app, and the callbacks Microsoft sends them back to, which end on the page that
+// says what is left to do in their tenant.
 export function registerConnectionRoutes(app: FastifyInstance, deps: ConnectionDeps): void {
 	// A failure is reported, and its page says so rather than Fastify's, which would show the
 	// error's message.
@@ -48,15 +51,29 @@ export function registerConnectionRoutes(app: FastifyInstance, deps: ConnectionD
 			const { token } = request.params;
 			const opened = await openConnection(deps, token);
 			if (opened.kind === 'failed') return sendFailurePage(reply, request, opened.failure);
+			const consentPath = `/connect/${token}/consent`;
 			return sendRenderedPage(
 				reply,
 				renderConnectPage(readLanguage(request), {
 					organization: opened.bridge.serverName,
 					role: opened.connection.role,
 					expiresAt: opened.connection.expiresAt,
-					continuePath: `/connect/${token}/consent`
+					setup:
+						deps.setup === null
+							? null
+							: { continuePath: `/connect/${token}/setup`, byHandPath: consentPath },
+					continuePath: consentPath
 				})
 			);
+		})
+	);
+
+	app.get<{ Params: { token: string } }>(
+		'/connect/:token/setup',
+		guarded(async (request, reply) => {
+			const started = await startSetup(deps, request.params.token);
+			if (started.kind === 'failed') return sendFailurePage(reply, request, started.failure);
+			return sendRedirect(reply, started.url);
 		})
 	);
 
@@ -83,6 +100,12 @@ export function registerConnectionRoutes(app: FastifyInstance, deps: ConnectionD
 		guarded(async (request, reply) => {
 			const connected = await receiveSignIn(deps, readQuery(request));
 			if (connected.kind === 'failed') return sendFailurePage(reply, request, connected.failure);
+			if (connected.kind === 'declined') {
+				return sendRenderedPage(
+					reply,
+					renderDeclinedPage(readLanguage(request), connected.consentUrl)
+				);
+			}
 			return sendRenderedPage(
 				reply,
 				renderConnectedPage(readLanguage(request), {
@@ -90,7 +113,8 @@ export function registerConnectionRoutes(app: FastifyInstance, deps: ConnectionD
 					role: connected.connection.role,
 					tenantName: connected.tenant.name,
 					progress: connected.progress,
-					appId: deps.config.microsoft.client.clientId
+					appId: deps.config.microsoft.client.clientId,
+					setup: connected.setup
 				})
 			);
 		})
