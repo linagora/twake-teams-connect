@@ -15,7 +15,12 @@ import {
 } from './chats.js';
 import type { SimulatedGraph, SimulatedSubscription } from './graph.js';
 import { makeInputHtml, readQuery, sendHtml } from './html.js';
-import { CALLING_OPERATIONS, SETUP_CALLS, type SimulatedMicrosoft } from './microsoft.js';
+import {
+	CALLING_OPERATIONS,
+	ENTRA_ROLES,
+	SETUP_CALLS,
+	type SimulatedMicrosoft
+} from './microsoft.js';
 import { registerTenantConnectionRoutes } from './tenant-connection.js';
 
 // The most cards a test message attaches, which tests need few of.
@@ -26,8 +31,12 @@ const newUser = z.object({
 	type: z.enum(['Member', 'Guest']),
 	displayName: z.string().min(1).max(256).optional(),
 	lacks: z.array(z.enum(CAPABILITIES)).default([]),
-	isAdmin: z.boolean().default(false)
+	isAdmin: z.boolean().default(false),
+	// The Entra roles of the account, where a test names them: an admin that names none is a Cloud
+	// Application Administrator.
+	roles: z.array(z.enum(ENTRA_ROLES)).optional()
 });
+const newRoles = z.object({ roles: z.array(z.enum(ENTRA_ROLES)) });
 // A chat, or a message, a test dates days back, as one its members wrote in before it links them.
 const sentAt = z.iso.datetime().transform((value) => new Date(value));
 const newChat = z.object({
@@ -202,13 +211,26 @@ export function makeSimulatorServer(
 		async (request, reply) => {
 			const parsed = newUser.safeParse(request.body);
 			if (!parsed.success) return reply.code(400).send({ error: 'Expected an email and a type' });
-			const { displayName, ...rest } = parsed.data;
+			const { displayName, roles, ...rest } = parsed.data;
 			const user = microsoft.addUser(request.params.tenantId, {
 				...rest,
+				...(roles === undefined ? {} : { roles }),
 				displayName: displayName ?? rest.email.split('@')[0] ?? rest.email
 			});
 			if (user === null) return reply.code(404).send({ error: 'Unknown tenant' });
 			return reply.code(201).send({ id: user.id });
+		}
+	);
+
+	// A tenant admin gives an account other roles, or takes them away.
+	app.post<{ Params: { userId: string } }>(
+		'/_control/users/:userId/roles',
+		async (request, reply) => {
+			const parsed = newRoles.safeParse(request.body);
+			if (!parsed.success) return reply.code(400).send({ error: 'Expected the roles' });
+			return reply
+				.code(microsoft.setRoles(request.params.userId, parsed.data.roles) ? 204 : 404)
+				.send();
 		}
 	);
 

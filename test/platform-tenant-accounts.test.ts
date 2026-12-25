@@ -44,7 +44,8 @@ function makeProgress(people: SetupProgress['people']): SetupProgress {
 		people,
 		refusal: null,
 		interrupted: false,
-		removed: false
+		removed: false,
+		finishUrl: null
 	};
 }
 

@@ -40,7 +40,16 @@
             "emailDomains": [
               "stark.example.com"
             ],
-            "setup": "incomplete"
+            "setup": "incomplete",
+            "stepsLeft": [
+              {
+                "step": "invitation",
+                "roles": [
+                  "Guest Inviter",
+                  "User Administrator"
+                ]
+              }
+            ]
           }
         ]
       }

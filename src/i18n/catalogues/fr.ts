@@ -152,6 +152,21 @@ export const FRENCH: Catalogue = {
 					'cross-tenant access settings': `Microsoft a refusé d’inviter un compte invité à cause des paramètres d’accès inter-abonnés (Cross-tenant access settings) de votre tenant : ils doivent autoriser la collaboration B2B avec l’organisation de la personne invitée, et l’administrateur de cette organisation doit l’autoriser aussi. Dans le centre d’administration Microsoft Entra, sous Entra ID, Identités externes (External Identities), vérifiez les paramètres d’accès inter-abonnés. Invitez ensuite vous-même les comptes invités, comme le disent les étapes ci-dessous.`,
 					other: `Microsoft a refusé d’inviter un compte invité, sans dire pourquoi. Un paramètre de votre tenant en est d’ordinaire la cause. Dans le centre d’administration Microsoft Entra, sous Entra ID, Identités externes (External Identities), vérifiez les paramètres de collaboration externe (External collaboration settings : « Paramètres d’invitation d’invités » (Guest invite settings) décide qui peut inviter des invités, et « Restrictions de collaboration » (Collaboration restrictions) autorise ou refuse les invitations vers des domaines) et les paramètres d’accès inter-abonnés (Cross-tenant access settings). Votre compte peut aussi avoir besoin du rôle Inviteur d’invités (Guest Inviter) ou Administrateur d’utilisateurs (User Administrator). Invitez ensuite vous-même les comptes invités, comme le disent les étapes ci-dessous.`
 				},
+				roleNames: {
+					'Cloud Application Administrator':
+						'Administrateur d’applications cloud (Cloud Application Administrator)',
+					'Application Administrator': 'Administrateur d’application (Application Administrator)',
+					'Privileged Role Administrator':
+						'Administrateur de rôle privilégié (Privileged Role Administrator)',
+					'User Administrator': 'Administrateur d’utilisateurs (User Administrator)',
+					'Guest Inviter': 'Inviteur d’invités (Guest Inviter)'
+				},
+				rolesTitle: `Rôles qui manquent à votre compte`,
+				rolesIntro: `Microsoft a refusé ces étapes faute d’un rôle du compte avec lequel vous vous êtes connecté. Ajoutez à votre compte l’un des rôles nommés pour chaque étape :`,
+				finishTitle: `Pour terminer`,
+				finishIntro: (expiresAt, formats) =>
+					`Pour terminer les étapes qui restent, ouvrez cette URL de mise à jour une fois réglé ce qui les a arrêtées : là où un rôle est nommé ci-dessus, une fois que votre compte l’a. Sa session ne fait que les étapes restantes. Elle ne sert qu’une fois et expire le ${formats.date(expiresAt)}. Gardez-la pour vous.`,
+				finishWho: `Un administrateur de votre tenant qui a ce rôle et le rôle Administrateur d’applications cloud (Cloud Application Administrator) ou Administrateur d’application (Application Administrator), ou un Administrateur général (Global Administrator), peut l’ouvrir à votre place : le rôle manquant seul ne permet pas à son titulaire de consentir à l’application d’onboarding.`,
 				interrupted: `La plateforme s’est arrêtée pendant la préparation de votre tenant. Les étapes ci-dessus montrent ce qu’elle a fait avant : faites les autres vous-même, comme le disent les étapes ci-dessous, et supprimez l’application d’onboarding si elle est encore dans votre tenant.`,
 				bridgeRemoved: `L’organisation a supprimé sa passerelle pendant que la plateforme préparait votre tenant : la plateforme s’est donc arrêtée. Les étapes ci-dessus montrent ce qu’elle a fait avant : cela reste dans votre tenant tant que vous ne le retirez pas, comme le dit le guide.`,
 				elsewhereTitle: `Page indisponible`,

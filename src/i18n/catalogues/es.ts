@@ -154,6 +154,20 @@ export const SPANISH: Catalogue = {
 					'cross-tenant access settings': `Microsoft rechazó invitar una cuenta de invitado por la configuración de acceso entre inquilinos (Cross-tenant access settings) de su inquilino: debe permitir la colaboración B2B con la organización de la persona invitada, y el administrador de esa organización también debe permitirla. En el centro de administración de Microsoft Entra, en Entra ID, External Identities, revise la configuración de acceso entre inquilinos. Después, invite usted mismo las cuentas de invitado, como dicen los pasos de abajo.`,
 					other: `Microsoft rechazó invitar una cuenta de invitado y no dijo por qué. Suele deberse a un valor de su inquilino. En el centro de administración de Microsoft Entra, en Entra ID, External Identities, revise la configuración de colaboración externa (External collaboration settings: «Configuración de la invitación de usuarios» (Guest invite settings) decide quién puede invitar a invitados, y «Restricciones de colaboración» (Collaboration restrictions) permite o deniega invitaciones a dominios) y la configuración de acceso entre inquilinos (Cross-tenant access settings). Su cuenta también puede necesitar el rol Invitador de invitados (Guest Inviter) o Administrador de usuarios (User Administrator). Después, invite usted mismo las cuentas de invitado, como dicen los pasos de abajo.`
 				},
+				roleNames: {
+					'Cloud Application Administrator':
+						'Administrador de aplicaciones en la nube (Cloud Application Administrator)',
+					'Application Administrator': 'Administrador de aplicaciones (Application Administrator)',
+					'Privileged Role Administrator': 'Privileged Role Administrator',
+					'User Administrator': 'Administrador de usuarios (User Administrator)',
+					'Guest Inviter': 'Invitador de invitados (Guest Inviter)'
+				},
+				rolesTitle: `Roles que faltan a su cuenta`,
+				rolesIntro: `Microsoft rechazó estos pasos por falta de un rol de la cuenta con la que inició sesión. Añada a su cuenta uno de los roles indicados para cada paso:`,
+				finishTitle: `Para terminar`,
+				finishIntro: (expiresAt, formats) =>
+					`Para terminar los pasos que quedan, abra esta URL de actualización una vez resuelto lo que los detuvo: donde arriba se indica un rol, una vez que su cuenta lo tenga. Su sesión solo hace los pasos que quedan. Solo puede utilizarse una vez y caduca el ${formats.date(expiresAt)}. Guárdela para usted.`,
+				finishWho: `Un administrador de su inquilino que tenga ese rol y el rol Administrador de aplicaciones en la nube (Cloud Application Administrator) o Administrador de aplicaciones (Application Administrator), o un Global Administrator, puede abrirla en su lugar: el rol que falta no basta por sí solo para que su titular dé su consentimiento a la aplicación de incorporación.`,
 				interrupted: `La plataforma se detuvo mientras preparaba su inquilino. Los pasos de arriba muestran lo que hizo antes: haga usted mismo los demás, como dicen los pasos de abajo, y elimine la aplicación de incorporación si aún está en su inquilino.`,
 				bridgeRemoved: `La organización eliminó su puente mientras la plataforma preparaba su inquilino, así que la plataforma se detuvo. Los pasos de arriba muestran lo que hizo antes: eso sigue en su inquilino hasta que usted lo quite, como dice la guía.`,
 				elsewhereTitle: `Página no disponible`,

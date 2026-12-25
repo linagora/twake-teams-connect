@@ -154,6 +154,21 @@ Là où la plateforme a préparé votre tenant, l’administrateur de l’organi
 
 Si une préparation de votre tenant est déjà en cours, la page le dit : rien n’a changé, et l’URL fonctionne toujours. Rouvrez-la une fois l’autre préparation terminée. Si la page dit qu’il n’y a rien à mettre à jour, votre tenant n’est plus un tenant que la plateforme prépare : demandez à l’administrateur de l’organisation. Là où votre tenant a été préparé à la main, ou avec le script, l’organisation ne vous envoie aucune URL de mise à jour : invitez et attribuez les personnes ajoutées plus tard comme le dit l’étape 2.
 
+## Si la session laisse une étape : les rôles, et l’URL de mise à jour qui la termine
+
+Une étape que Microsoft refuse faute d’un rôle qui manque à votre compte est laissée, et la page de la session dit laquelle, avec les rôles qui auraient permis à votre compte de la faire. La session fait toutes les autres étapes qui n’en dépendent pas, si bien que ce que vos rôles permettent est fait tout de suite. Le tenant est alors incomplet, et l’administrateur de l’organisation voit les étapes laissées dans Twake Pro.
+
+| L’étape laissée | Ajoutez à votre compte l’un de ces rôles |
+| --- | --- |
+| Ajouter l’application, exiger l’attribution, supprimer l’application d’onboarding | Administrateur d’applications cloud (Cloud Application Administrator) ou Administrateur d’application (Application Administrator) |
+| Octroyer à l’application ses permissions | Administrateur de rôle privilégié (Privileged Role Administrator), Administrateur d’applications cloud ou Administrateur d’application |
+| Attribuer les comptes | Administrateur d’applications cloud, Administrateur d’application ou Administrateur d’utilisateurs (User Administrator) |
+| Inviter les comptes invités | Inviteur d’invités (Guest Inviter) ou Administrateur d’utilisateurs, là où votre tenant ne laisse inviter des invités qu’aux utilisateurs de certains rôles d’administrateur |
+
+La page donne aussi une URL de mise à jour. Pour terminer, ajoutez le rôle, puis ouvrez-la : elle ne sert qu’une fois, jusqu’à la date que la page montre, et sa session ne fait que les étapes laissées. Elle demande un compte qui peut consentir à l’application d’onboarding, comme le dit l’étape 1, et les rôles Inviteur d’invités et Administrateur d’utilisateurs seuls ne le peuvent pas : connectez-vous avec un compte qui a l’un d’eux et le rôle Administrateur d’applications cloud ou Administrateur d’application. Un Administrateur général (Global Administrator) a tous les rôles, et tout administrateur de votre tenant qui a le rôle manquant et l’un de ces deux rôles peut ouvrir l’URL à votre place. Si vous avez perdu l’URL, ou si elle a expiré, demandez-en une autre à l’administrateur de l’organisation, ou faites les étapes laissées à la main, comme le dit l’étape 2.
+
+Toutes les étapes ne sont pas laissées pour un rôle. Là où Microsoft n’a pas répondu, l’URL de mise à jour termine la préparation dès qu’il répond. Là où les paramètres d’accès inter-abonnés (cross-tenant access settings) de votre tenant refusent les invitations, ou où l’adresse d’une personne est de celles qu’aucun compte invité ne peut prendre, la page le dit et ne nomme aucun rôle : corrigez le paramètre ou l’adresse, puis ouvrez l’URL.
+
 ## Ce que chaque personne invitée reçoit et fait
 
 La session invite ses comptes invités sans l’e-mail de Microsoft : leurs personnes n’en reçoivent aucun et commencent à l’étape 5. Un compte invité que vous invitez avec le script ou à la main reçoit l’e-mail de Microsoft : prévenez sa personne qu’elle va recevoir une invitation, puisque l’e-mail commence par un avertissement d’hameçonnage, et que Microsoft conseille de faire savoir à l’avance aux partenaires qu’ils recevront une invitation ([Paramètres de mise en page et de langue de l’e-mail d’invitation B2B](https://learn.microsoft.com/fr-fr/entra/external-id/invitation-email-elements)).

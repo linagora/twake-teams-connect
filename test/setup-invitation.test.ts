@@ -29,7 +29,7 @@ function makeView(overrides: Partial<SetupPageView>): SetupPageView {
 		state: 'ended',
 		plan: PLAN,
 		done: ['application', 'grant', 'assignment', 'requirement', 'cleanup'],
-		left: [{ step: 'invitation', reason: 'refused' }],
+		left: [{ step: 'invitation', reason: 'refused', roles: [] }],
 		running: null,
 		failedStep: 'invitation',
 		refusal: 'other',
@@ -38,6 +38,7 @@ function makeView(overrides: Partial<SetupPageView>): SetupPageView {
 		invited: 0,
 		assigned: 0,
 		people: [],
+		finishUrl: null,
 		...overrides
 	};
 }
@@ -96,7 +97,7 @@ describe("the page of a partner tenant's session once its invitations were refus
 			'fr',
 			makeView({
 				state: 'interrupted',
-				left: [{ step: 'invitation', reason: 'platform stopped' }],
+				left: [{ step: 'invitation', reason: 'platform stopped', roles: [] }],
 				refusal: null
 			})
 		);
@@ -112,8 +113,8 @@ describe("the page of a partner tenant's session once its invitations were refus
 			makeView({
 				done: ['application', 'grant', 'assignment'],
 				left: [
-					{ step: 'invitation', reason: 'refused' },
-					{ step: 'requirement', reason: 'assignment left' }
+					{ step: 'invitation', reason: 'refused', roles: [] },
+					{ step: 'requirement', reason: 'assignment left', roles: [] }
 				],
 				refusal: null
 			})
@@ -135,7 +136,7 @@ describe("the page of a partner tenant's session once its invitations were refus
 			const { html } = renderSetupPage(
 				language,
 				makeView({
-					left: [{ step: 'invitation', reason: 'bridge removed' }],
+					left: [{ step: 'invitation', reason: 'bridge removed', roles: [] }],
 					refusal: null,
 					isBridgeRemoved: true
 				})
@@ -150,5 +151,66 @@ describe("the page of a partner tenant's session once its invitations were refus
 				escapeHtml(text.script('00000000-0000-0000-0000-00000000a001'))
 			);
 		}
+	});
+
+	it('names the roles that would let the account invite and gives the update URL that finishes, in each language, and gives the URL alone where no role mends the step', () => {
+		const url = `http://127.0.0.1:8081/connect/${'a'.repeat(43)}`;
+		const expiresAt = new Date('2027-01-01T10:00:00.000Z');
+		for (const language of LANGUAGES) {
+			const text = CATALOGUES[language].connection;
+			const { progress } = text.setup;
+			const withRoles = renderSetupPage(
+				language,
+				makeView({
+					left: [
+						{
+							step: 'invitation',
+							reason: 'guest invite settings',
+							roles: ['Guest Inviter', 'User Administrator']
+						}
+					],
+					refusal: 'guest invite settings',
+					finishUrl: { url, expiresAt }
+				})
+			).html;
+			const withoutRoles = renderSetupPage(
+				language,
+				makeView({
+					left: [{ step: 'invitation', reason: 'cross-tenant access settings', roles: [] }],
+					refusal: 'cross-tenant access settings',
+					finishUrl: { url, expiresAt }
+				})
+			).html;
+
+			const roles = [progress.roleNames['Guest Inviter'], progress.roleNames['User Administrator']];
+			expect(withRoles, language).toContain(escapeHtml(progress.rolesTitle));
+			expect(withRoles, language).toContain(
+				`<li>${escapeHtml(progress.steps.invitation)}: ${roles.map((role) => escapeHtml(role)).join(' / ')}</li>`
+			);
+			expect(withRoles, language).toContain(escapeHtml(progress.finishWho));
+			expect(withRoles, language).toContain(`<a href="${url}"><code>${url}</code></a>`);
+			expect(withoutRoles, language).not.toContain(escapeHtml(progress.rolesTitle));
+			expect(withoutRoles, language).not.toContain(escapeHtml(progress.finishWho));
+			expect(withoutRoles, language).toContain(`<a href="${url}"><code>${url}</code></a>`);
+		}
+	});
+
+	it('gives no update URL while the setup runs, nor once the bridge was removed', () => {
+		const url = `http://127.0.0.1:8081/connect/${'b'.repeat(43)}`;
+		const finishUrl = { url, expiresAt: new Date('2027-01-01T10:00:00.000Z') };
+
+		const running = renderSetupPage('fr', makeView({ state: 'running', finishUrl })).html;
+		const removed = renderSetupPage(
+			'fr',
+			makeView({
+				left: [{ step: 'invitation', reason: 'bridge removed', roles: [] }],
+				refusal: null,
+				isBridgeRemoved: true,
+				finishUrl
+			})
+		).html;
+
+		expect(running).not.toContain(url);
+		expect(removed).not.toContain(url);
 	});
 });

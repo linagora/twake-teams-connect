@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import type {
 	CallingOperation,
+	EntraRole,
 	ScriptedFault,
 	SetupCall
 } from '../../src/product/simulator/microsoft.js';
@@ -179,14 +180,27 @@ export class SimulatorControl {
 		type: TeamsUserType,
 		lacks: readonly string[] = [],
 		displayName: string | null = null,
-		isAdmin = false
+		isAdmin = false,
+		roles: readonly EntraRole[] | null = null
 	): Promise<string> {
 		const response = await this.#send(
 			'POST',
 			`/_control/tenants/${encodeURIComponent(tenantId)}/users`,
-			{ email, type, lacks, isAdmin, ...(displayName === null ? {} : { displayName }) }
+			{
+				email,
+				type,
+				lacks,
+				isAdmin,
+				...(displayName === null ? {} : { displayName }),
+				...(roles === null ? {} : { roles })
+			}
 		);
 		return addedUser.parse(await response.json()).id;
+	}
+
+	// A tenant admin gives an account other Entra roles, or takes them away: its next sign-in has them.
+	async setRoles(userId: string, roles: readonly EntraRole[]): Promise<void> {
+		await this.#send('POST', `/_control/users/${encodeURIComponent(userId)}/roles`, { roles });
 	}
 
 	// Microsoft plays one more tenant, with the verified domains its organization lists.

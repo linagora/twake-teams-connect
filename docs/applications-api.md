@@ -147,6 +147,8 @@ The bridge's state and the step of its creation that failed last, the tenants it
 
 A tenant that a session set up is `waiting`, and not `done`, once the allowlist asks for something that its session did not do: `changes` lists each change waiting, which an update URL applies. The only change today is `person added`: the `matrixUserId` of a person whose account in the tenant no session assigned to the LINAGORA app, because the allowlist added them or changed their address, the new address being a new account to set up. An update session removes nothing: the account of an earlier address stays as it was. A tenant that no session set up is `byHand`, and has no change waiting whoever the allowlist names, since no record says what was done in it and an update session could not finish it: no update URL can be asked for it (409 `by hand`). A tenant that a connection URL connects is set up by a session.
 
+A tenant whose last session left steps is `incomplete`, with `stepsLeft`: each step that it left (`application`, `grant`, `invitation`, `assignment`, `requirement` or `cleanup`) with its `roles`, the Entra roles that Microsoft documents for it, any one of which would have let the tenant admin's account make it. `roles` is empty for a step that no role mends: one that Microsoft did not answer, one that the tenant's cross-tenant access settings refuse, a person's address that no guest account can take. A tenant admin whose session left a step has an update URL on their page, which the list of the connection URLs not used yet tells with its tenant.
+
 A connection URL has a `tenantId` that is null, and an update URL has the id of the tenant it is for, with that tenant's `role`.
 
 Answers, by case:
@@ -349,8 +351,9 @@ The answers hold words, never a sentence of the platform's, so that each applica
 | `deployment.status` and `deployment.step` | The control plane's own, such as `succeeded` or `failed`; null when it says none |
 | `controlPlane` | `available`, `unavailable` |
 | A connection's `role` | `home`, `partner`: an update URL has its tenant's |
-| A tenant's `setup` | `done` (the platform's session set it up), `waiting` (a session set it up, and the allowlist asks for something more, which `changes` tells), `incomplete` (a session stopped at a step), `byHand` (no session set it up) |
+| A tenant's `setup` | `done` (the platform's session set it up), `waiting` (a session set it up, and the allowlist asks for something more, which `changes` tells), `incomplete` (a session left steps, which `stepsLeft` tells), `byHand` (no session set it up) |
 | A change waiting's `kind` | `person added` (with the person's `matrixUserId`) |
+| A step left's `step` and `roles` | `application`, `grant`, `invitation`, `assignment`, `requirement`, `cleanup`; and, in Microsoft's English names of the Entra roles, `Cloud Application Administrator`, `Application Administrator`, `Privileged Role Administrator`, `User Administrator`, `Guest Inviter` |
 | A connection's `failure.reason` | `unknown`, `used`, `expired`, `revoked`, `step expired`, `other browser`, `bridge unavailable`, `home tenant exists`, `consent refused`, `sign-in refused`, `other tenant`, `unusable organization`, `already connected`, `name taken`, `credentials rejected`, `microsoft unavailable`, `not connected`, `setup running` (an update URL met a session that is setting its tenant up: it stays pending), `no tenant setup` (an update URL's tenant is not one that a session sets up any more: the bridge no longer holds it, or it was connected again by hand) |
 | The `directory` of an allowlist, of a statement, of a trace and of its people | `available`, `unavailable`, `unknown` (the directory does not know the organization), `unconfigured` (the platform has no credential for it) |
 | A Twake Pro trace author's `kind` | `person`, `linagora` |

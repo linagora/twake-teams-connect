@@ -1,5 +1,6 @@
 import type { LinkBreakReason, LinkKind } from '../notices.js';
 import type { OnboardingScope } from '../platform/connections/setup-microsoft.js';
+import type { EntraRole } from '../platform/connections/roles.js';
 import type { InvitationRefusal } from '../platform/connections/setups.js';
 import type { BridgeProgress } from '../platform/connections/tenants.js';
 import type {
@@ -64,6 +65,17 @@ export interface ConnectionSetupProgressTexts {
 	// Why Microsoft refused to invite the guest accounts, naming the setting of the tenant that its answer
 	// points to where it does, and the settings that usually refuse an invitation where it does not.
 	readonly refusals: Readonly<Record<InvitationRefusal, string>>;
+	// The Entra roles that a step left may ask of the account, by their names in the language, with the
+	// English name beside, since an admin may run the Microsoft Entra admin center in English.
+	readonly roleNames: Readonly<Record<EntraRole, string>>;
+	// Which role each step left asks, where Microsoft refused it for the roles of the account.
+	readonly rolesTitle: string;
+	readonly rolesIntro: string;
+	// The update URL that finishes an incomplete setup, once the account holds the role: when it expires,
+	// and who else may open it, since the missing role alone cannot consent to the onboarding app.
+	readonly finishTitle: string;
+	readonly finishIntro: (expiresAt: Date, formats: Formats) => string;
+	readonly finishWho: string;
 	// The platform stopped before the setup ended.
 	readonly interrupted: string;
 	// The organization removed its bridge before the setup ended, so that the platform stopped.

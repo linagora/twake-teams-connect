@@ -114,6 +114,31 @@ export interface SimulatedTenant {
 	readonly verifiedDomains?: readonly string[];
 }
 
+// The Entra roles that an account of a tenant may hold, by the names of Microsoft's page of built-in
+// roles. The simulator knows the ones that a tenant setup meets: those that may consent to delegated
+// permissions and change the apps of a tenant, those that invite guests, and the Global Administrator,
+// who holds every right of them.
+export const ENTRA_ROLES = [
+	'Global Administrator',
+	'Privileged Role Administrator',
+	'Cloud Application Administrator',
+	'Application Administrator',
+	'User Administrator',
+	'Guest Inviter'
+] as const;
+export type EntraRole = (typeof ENTRA_ROLES)[number];
+
+// The roles that may consent to permissions that are admin-restricted and all delegated, as the
+// onboarding app's are: "Privileged Role Administrator, or, for permissions that are all delegated,
+// Cloud Application Administrator or Application Administrator" (Grant tenant-wide admin consent to an
+// application, read 2026-12-24). The Guest Inviter and the User Administrator alone cannot.
+const CONSENT_ROLES: readonly EntraRole[] = [
+	'Global Administrator',
+	'Privileged Role Administrator',
+	'Cloud Application Administrator',
+	'Application Administrator'
+];
+
 export interface SimulatedUser {
 	readonly id: string;
 	readonly tenantId: string;
@@ -122,16 +147,22 @@ export interface SimulatedUser {
 	readonly displayName: string;
 	// The operations the account's links lack.
 	readonly lacks: readonly Capability[];
-	// Whether the account administers its tenant, as an admin consent asks.
+	// The Entra roles the account holds: the rights that a tenant setup's calls ask of it.
+	readonly roles: readonly EntraRole[];
+	// Whether a role of the account may consent to delegated permissions that are admin-restricted, as an
+	// admin consent asks.
 	readonly isAdmin: boolean;
 }
 
+// An account's roles, or, for a test that only says it administers its tenant, those of the Cloud
+// Application Administrator who opens a session.
 export interface NewUser {
 	readonly email: string;
 	readonly type: TeamsUserType;
 	readonly displayName: string;
 	readonly lacks: readonly Capability[];
 	readonly isAdmin?: boolean;
+	readonly roles?: readonly EntraRole[];
 }
 
 export type CodeRedemption = ClientAuthentication & {
@@ -468,9 +499,31 @@ export class SimulatedMicrosoft {
 
 	addUser(tenantId: string, user: NewUser): SimulatedUser | null {
 		if (!this.#tenants.has(tenantId)) return null;
-		const added = { id: randomUUID(), tenantId, ...user, isAdmin: user.isAdmin ?? false };
+		const { isAdmin, roles: given, ...rest } = user;
+		const roles = given ?? (isAdmin === true ? ['Cloud Application Administrator' as const] : []);
+		const added = {
+			id: randomUUID(),
+			tenantId,
+			...rest,
+			roles,
+			isAdmin: roles.some((role) => CONSENT_ROLES.includes(role))
+		};
 		this.#users.push(added);
 		return added;
+	}
+
+	// A tenant admin gives an account other roles, or takes them away. A token that the account already
+	// holds keeps the roles it was issued with, as Microsoft's tokens do: the next sign-in has the new ones.
+	setRoles(userId: string, roles: readonly EntraRole[]): boolean {
+		const index = this.#users.findIndex(({ id }) => id === userId);
+		const user = this.#users[index];
+		if (user === undefined) return false;
+		this.#users[index] = {
+			...user,
+			roles,
+			isAdmin: roles.some((role) => CONSENT_ROLES.includes(role))
+		};
+		return true;
 	}
 
 	// Invites a guest account into the tenant, which carries the address, and is pending until the
