@@ -8,13 +8,14 @@ import {
 	makeConsentRedirectUri,
 	makeSignInRedirectUri
 } from '../src/platform/connections/microsoft.js';
-import { visit, type Page } from './harness/browser.js';
+import { type Page } from './harness/browser.js';
 import {
 	answerConsent,
 	connectAs,
 	followToPlatform,
 	signInAs,
-	startConsent
+	startConsent,
+	visitAsTenantAdmin as visit
 } from './harness/connections.js';
 import { startFakeMicrosoft, type FakeMicrosoft } from './harness/fake-microsoft.js';
 import { startFakeWorkplace, type FakeWorkplace } from './harness/fake-workplace.js';

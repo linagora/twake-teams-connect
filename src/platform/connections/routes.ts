@@ -11,6 +11,7 @@ import {
 	startSetup,
 	type ConnectionDeps
 } from './flow.js';
+import { makeLegCookieClearing, makeLegCookieHeader, readLegKey, type LegCookie } from './legs.js';
 import {
 	renderConnectedPage,
 	renderConnectPage,
@@ -68,11 +69,24 @@ export function registerConnectionRoutes(app: FastifyInstance, deps: ConnectionD
 		})
 	);
 
+	// The cookie that ties a leg to the browser it goes to is set on the answer that sends the browser
+	// there, and taken off the answer that takes the leg back, whatever that answer is.
+	const setLegCookie = (reply: FastifyReply, leg: LegCookie): void => {
+		reply.header('set-cookie', makeLegCookieHeader(leg, deps.config.publicUrl));
+	};
+	const clearLegCookie = (reply: FastifyReply, query: URLSearchParams): void => {
+		reply.header(
+			'set-cookie',
+			makeLegCookieClearing(query.get('state') ?? '', deps.config.publicUrl)
+		);
+	};
+
 	app.get<{ Params: { token: string } }>(
 		'/connect/:token/setup',
 		guarded(async (request, reply) => {
 			const started = await startSetup(deps, request.params.token);
 			if (started.kind === 'failed') return sendFailurePage(reply, request, started.failure);
+			setLegCookie(reply, started.leg);
 			return sendRedirect(reply, started.url);
 		})
 	);
@@ -82,6 +96,7 @@ export function registerConnectionRoutes(app: FastifyInstance, deps: ConnectionD
 		guarded(async (request, reply) => {
 			const started = await startConsent(deps, request.params.token);
 			if (started.kind === 'failed') return sendFailurePage(reply, request, started.failure);
+			setLegCookie(reply, started.leg);
 			return sendRedirect(reply, started.url);
 		})
 	);
@@ -89,8 +104,15 @@ export function registerConnectionRoutes(app: FastifyInstance, deps: ConnectionD
 	app.get(
 		'/connect/consent/callback',
 		guarded(async (request, reply) => {
-			const answered = await receiveConsent(deps, readQuery(request));
+			const query = readQuery(request);
+			const answered = await receiveConsent(
+				deps,
+				query,
+				readLegKey(request.headers.cookie, query.get('state') ?? '')
+			);
+			clearLegCookie(reply, query);
 			if (answered.kind === 'failed') return sendFailurePage(reply, request, answered.failure);
+			setLegCookie(reply, answered.leg);
 			return sendRedirect(reply, answered.url);
 		})
 	);
@@ -98,9 +120,16 @@ export function registerConnectionRoutes(app: FastifyInstance, deps: ConnectionD
 	app.get(
 		'/connect/signin/callback',
 		guarded(async (request, reply) => {
-			const connected = await receiveSignIn(deps, readQuery(request));
+			const query = readQuery(request);
+			const connected = await receiveSignIn(
+				deps,
+				query,
+				readLegKey(request.headers.cookie, query.get('state') ?? '')
+			);
+			clearLegCookie(reply, query);
 			if (connected.kind === 'failed') return sendFailurePage(reply, request, connected.failure);
 			if (connected.kind === 'declined') {
+				setLegCookie(reply, connected.leg);
 				return sendRenderedPage(
 					reply,
 					renderDeclinedPage(readLanguage(request), connected.consentUrl)

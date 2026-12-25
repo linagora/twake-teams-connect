@@ -138,6 +138,11 @@ export const VIETNAMESE: Catalogue = {
 				message:
 					'Bước này của quá trình kết nối đã hết hạn hoặc đã được sử dụng. Vui lòng mở lại URL kết nối: trang sẽ cho biết tenant của bạn đã được kết nối chưa, hoặc cho phép bạn bắt đầu lại.'
 			},
+			'other browser': {
+				title: 'Trình duyệt khác',
+				message:
+					'Phản hồi này của Microsoft đã đến một trình duyệt khác với trình duyệt đã bắt đầu kết nối: chưa có tenant nào được kết nối. Vui lòng mở lại URL kết nối, trong một trình duyệt duy nhất, và đi qua tất cả các trang từ đầu đến cuối.'
+			},
 			'bridge unavailable': {
 				title: 'Kết nối hiện không khả dụng',
 				message:

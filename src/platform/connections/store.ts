@@ -109,11 +109,13 @@ export async function saveConnectionRevoked(
 }
 
 // Saves a leg of a connection that Microsoft will send the browser back from, once, under the hash
-// of its state. The legs left unanswered past their time go.
+// of its state, and only to the browser that holds the key. The legs left unanswered past their
+// time go.
 export async function saveAttempt(
 	database: DatabaseHandle,
 	values: {
 		readonly state: string;
+		readonly browserKey: string;
 		readonly connectionId: string;
 		readonly step: ConnectionStep;
 		readonly tenantId?: string;
@@ -125,6 +127,7 @@ export async function saveAttempt(
 		await tx.delete(connectionAttempts).where(lt(connectionAttempts.expiresAt, new Date()));
 		await tx.insert(connectionAttempts).values({
 			stateHash: hashToken(values.state),
+			browserHash: hashToken(values.browserKey),
 			connectionId: values.connectionId,
 			step: values.step,
 			tenantId: values.tenantId ?? null,
@@ -135,24 +138,54 @@ export async function saveAttempt(
 	});
 }
 
-// Takes a leg back: it is deleted as it is read, so that a state serves once, and a leg past its
-// time is not given. The callback of the sign-in takes the leg of either of its two ways.
+// What a state's answer finds: the leg, taken, or a leg that its browser did not answer, which
+// stays for that browser, or no leg that can still be taken.
+export type TakenAttempt =
+	| { readonly kind: 'taken'; readonly attempt: AttemptRow }
+	| {
+			readonly kind: 'other browser';
+			readonly connectionId: string;
+			readonly step: ConnectionStep;
+			readonly tenantId: string | null;
+	  }
+	| { readonly kind: 'none' };
+
+// Takes a leg back for the browser that gives its key: the leg is deleted as it is read, so that a
+// state serves once, and a leg past its time is not given. The callback of the sign-in takes the
+// leg of either of its two ways. A leg whose browser gives another key, or none, stays as it is,
+// and so does one saved with no key by a platform from before the cookie, which is refused.
 export async function takeAttempt(
 	database: DatabaseHandle,
 	state: string,
-	step: ConnectionStep | readonly ConnectionStep[]
-): Promise<AttemptRow | null> {
+	step: ConnectionStep | readonly ConnectionStep[],
+	browserKey: string | null
+): Promise<TakenAttempt> {
 	const steps = typeof step === 'string' ? [step] : [...step];
-	const [taken] = await database.db
-		.delete(connectionAttempts)
-		.where(
-			and(
-				eq(connectionAttempts.stateHash, hashToken(state)),
-				inArray(connectionAttempts.step, steps)
-			)
-		)
-		.returning();
-	return taken === undefined || taken.expiresAt.getTime() < Date.now() ? null : taken;
+	const isLeg = and(
+		eq(connectionAttempts.stateHash, hashToken(state)),
+		inArray(connectionAttempts.step, steps)
+	);
+	if (browserKey !== null) {
+		const [taken] = await database.db
+			.delete(connectionAttempts)
+			.where(and(isLeg, eq(connectionAttempts.browserHash, hashToken(browserKey))))
+			.returning();
+		if (taken !== undefined) {
+			return taken.expiresAt.getTime() < Date.now()
+				? { kind: 'none' }
+				: { kind: 'taken', attempt: taken };
+		}
+	}
+	const [held] = await database.db.select().from(connectionAttempts).where(isLeg);
+	if (held === undefined || held.browserHash === null || held.expiresAt.getTime() < Date.now()) {
+		return { kind: 'none' };
+	}
+	return {
+		kind: 'other browser',
+		connectionId: held.connectionId,
+		step: held.step,
+		tenantId: held.tenantId
+	};
 }
 
 // The connection is used by the tenant it connects, unless another request used it first, or it

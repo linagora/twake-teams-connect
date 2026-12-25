@@ -136,6 +136,11 @@ export const GERMAN: Catalogue = {
 				message:
 					'Dieser Schritt der Verbindung ist abgelaufen oder wurde bereits verwendet. Öffnen Sie die Verbindungs-URL erneut: Dort sehen Sie, ob Ihr Mandant verbunden ist, oder Sie können von vorn beginnen.'
 			},
+			'other browser': {
+				title: 'Anderer Browser',
+				message:
+					'Diese Antwort von Microsoft ist in einem anderen Browser angekommen als in dem, der die Verbindung gestartet hat: Es ist kein Mandant verbunden. Öffnen Sie die Verbindungs-URL erneut, in einem einzigen Browser, und gehen Sie alle Seiten von Anfang bis Ende durch.'
+			},
 			'bridge unavailable': {
 				title: 'Verbindung vorübergehend nicht verfügbar',
 				message:

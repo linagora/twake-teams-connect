@@ -60,6 +60,8 @@ If you decline the onboarding app, on Microsoft's page or with Connect without t
 
 If your tenant already uses the app for another organization and requires assignment, the second sign-in must be that of a Global Administrator or of an account assigned to the app: Microsoft lets a Global Administrator sign in to an app whatever its assignment setting. See [Properties of an enterprise application](https://learn.microsoft.com/en-us/entra/identity/enterprise-apps/application-properties).
 
+Open the connection URL and go through every page in one browser, from start to end: the platform ties each step to the browser that started it, so that an answer of Microsoft that reaches another browser is refused, with a page that says to open the URL again, in one browser. The URL stays valid.
+
 If something goes wrong, the page says why, usually that you open the URL again. If it says that the URL was used, expired or revoked, ask the organization's administrator for a new one. The organization's administrator sees the reason of your last attempt in Twake Pro.
 
 Consent alone lets every account of your tenant use the app: "By default, granting tenant-wide admin consent to an application allows all users to access the application unless otherwise restricted" ([Grant tenant-wide admin consent to an application](https://learn.microsoft.com/en-us/entra/identity/enterprise-apps/grant-admin-consent)). Do the next step now.

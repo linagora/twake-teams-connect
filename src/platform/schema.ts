@@ -227,6 +227,7 @@ export const CONNECTION_FAILURES = [
 	'expired',
 	'revoked',
 	'step expired',
+	'other browser',
 	'bridge unavailable',
 	'home tenant exists',
 	'consent refused',
@@ -283,7 +284,8 @@ export const CONNECTION_STEPS = ['consent', 'sign-in', 'onboarding'] as const;
 export type ConnectionStep = (typeof CONNECTION_STEPS)[number];
 
 // A leg of a connection that Microsoft sends the browser back from, found by its state's hash, which
-// serves once. The sign-in's leg holds the tenant that consented and the PKCE verifier, sealed.
+// serves once, and only to the browser that started it. The sign-in's leg holds the tenant that
+// consented and the PKCE verifier, sealed.
 export const connectionAttempts = platform.table('connection_attempts', {
 	stateHash: text('state_hash').primaryKey(),
 	connectionId: uuid('connection_id')
@@ -293,6 +295,9 @@ export const connectionAttempts = platform.table('connection_attempts', {
 	tenantId: uuid('tenant_id'),
 	codeVerifier: text('code_verifier'),
 	keyId: text('key_id'),
+	// The hash of the value that the leg's cookie holds in the browser that started it. Null for a leg
+	// that a platform from before the cookie saved, which is refused: it expires within its lifetime.
+	browserHash: text('browser_hash'),
 	expiresAt: timestamp('expires_at', { withTimezone: true }).notNull()
 });
 

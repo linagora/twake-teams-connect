@@ -82,6 +82,7 @@ const FAILURE_WORDS: Readonly<Record<ConnectionFailure, MessageKey>> = {
 	expired: 'tenants.pending.failure.expired',
 	revoked: 'tenants.pending.failure.revoked',
 	'step expired': 'tenants.pending.failure.stepExpired',
+	'other browser': 'tenants.pending.failure.otherBrowser',
 	'bridge unavailable': 'tenants.pending.failure.bridgeUnavailable',
 	'home tenant exists': 'tenants.pending.failure.homeTenantExists',
 	'consent refused': 'tenants.pending.failure.consentRefused',

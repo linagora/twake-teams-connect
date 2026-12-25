@@ -141,6 +141,11 @@ export const ITALIAN: Catalogue = {
 				message:
 					'Questo passaggio della connessione è scaduto o è già stato utilizzato. Riapra l’URL di connessione: indica se il Suo tenant è connesso, oppure Le permette di ricominciare.'
 			},
+			'other browser': {
+				title: 'Un altro browser',
+				message:
+					'Questa risposta di Microsoft è arrivata in un browser diverso da quello che ha avviato la connessione: nessun tenant è connesso. Riapra l’URL di connessione, in un solo browser, e percorra tutte le pagine dall’inizio alla fine.'
+			},
 			'bridge unavailable': {
 				title: 'Connessione non disponibile al momento',
 				message:

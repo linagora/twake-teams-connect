@@ -344,7 +344,7 @@ The answers hold words, never a sentence of the platform's, so that each applica
 | `controlPlane` | `available`, `unavailable` |
 | A connection's `role` | `home`, `partner` |
 | A tenant's `setup` | `done` (the platform's session set it up), `incomplete` (a session stopped at a step), `byHand` (no session set it up) |
-| A connection's `failure.reason` | `unknown`, `used`, `expired`, `revoked`, `step expired`, `bridge unavailable`, `home tenant exists`, `consent refused`, `sign-in refused`, `other tenant`, `unusable organization`, `already connected`, `name taken`, `credentials rejected`, `microsoft unavailable`, `not connected` |
+| A connection's `failure.reason` | `unknown`, `used`, `expired`, `revoked`, `step expired`, `other browser`, `bridge unavailable`, `home tenant exists`, `consent refused`, `sign-in refused`, `other tenant`, `unusable organization`, `already connected`, `name taken`, `credentials rejected`, `microsoft unavailable`, `not connected` |
 | The `directory` of an allowlist, of a statement, of a trace and of its people | `available`, `unavailable`, `unknown` (the directory does not know the organization), `unconfigured` (the platform has no credential for it) |
 | A Twake Pro trace author's `kind` | `person`, `linagora` |
 | An entry's `person.state` | `listed`, `not listed`, `unknown` |

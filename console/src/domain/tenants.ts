@@ -16,6 +16,7 @@ export const CONNECTION_FAILURES = [
 	'expired',
 	'revoked',
 	'step expired',
+	'other browser',
 	'bridge unavailable',
 	'home tenant exists',
 	'consent refused',

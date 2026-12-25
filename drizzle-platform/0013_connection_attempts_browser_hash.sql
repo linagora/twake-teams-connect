@@ -1,0 +1,1 @@
+ALTER TABLE "platform"."connection_attempts" ADD COLUMN "browser_hash" text;
