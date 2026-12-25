@@ -13,7 +13,7 @@ import {
 import { toAdapterFailure, toTokenFailure } from '../../product/graph/protocol.js';
 import type { AdapterResult } from '../../product/port.js';
 import { accessTokenSchema, organizationSchema } from './microsoft.js';
-import { NEW_OBJECT_RETRY, retryWhileNotSeen, type RetryPlan } from './retry.js';
+import { ASSIGNMENT_RETRY, NEW_OBJECT_RETRY, retryWhileNotSeen, type RetryPlan } from './retry.js';
 import type { TenantOrganization } from './tenants.js';
 
 // What a tenant setup asks of Microsoft in its tenant admin's session (ADR 0013): the sign-in of the
@@ -47,6 +47,13 @@ export type OnboardingScope = (typeof SESSION_SCOPES)[number] | typeof GRANT_SCO
 export interface EnterpriseApplication {
 	readonly id: string;
 	readonly appId: string;
+	// Whether Microsoft lets only the accounts assigned to the app sign in to it.
+	readonly assignmentRequired: boolean;
+}
+
+// An account of the tenant, by its object id.
+export interface Account {
+	readonly id: string;
 }
 
 // A tenant admin's session, once they signed in to the onboarding app. Each call acts as them, with
@@ -64,6 +71,17 @@ export interface TenantSetupSession {
 		scopes: readonly string[]
 	): Promise<AdapterResult<null>>;
 	removeApplication(application: EnterpriseApplication): Promise<AdapterResult<null>>;
+	// The accounts of the tenant that carry the address, as their mail or as their user principal
+	// name: none, one, or several.
+	findAccounts(address: string): Promise<AdapterResult<readonly Account[]>>;
+	// The object ids of everything that the application is assigned to, in every page.
+	listAssignedPrincipals(
+		application: EnterpriseApplication
+	): Promise<AdapterResult<ReadonlySet<string>>>;
+	// Assigns the account to the application, with the default access.
+	assignAccount(application: EnterpriseApplication, account: Account): Promise<AdapterResult<null>>;
+	// Has Microsoft let only the accounts assigned to the application sign in to it.
+	requireAssignment(application: EnterpriseApplication): Promise<AdapterResult<null>>;
 	// Drops the token: no call goes after it.
 	end(): void;
 }
@@ -93,9 +111,11 @@ export interface TenantSetupDeps {
 	// The callback of the sign-in, a redirect URI of the onboarding app.
 	readonly redirectUri: string;
 	readonly logger: Logger;
-	// How a call about an enterprise application that the session has just made waits for Graph to
+	// How a grant about an enterprise application that the session has just made waits for Graph to
 	// see it: every two seconds for twenty, unless a test makes it faster.
 	readonly retry?: RetryPlan;
+	// The same for the assignments, which nobody waits on: every two seconds for a minute.
+	readonly assignmentRetry?: RetryPlan;
 }
 
 // The sign-in is at `organizations`, which "can be used to control who can sign into the
@@ -104,8 +124,25 @@ export interface TenantSetupDeps {
 // read 2026-12-24).
 const ANY_ORGANIZATION = 'organizations';
 
-const applicationSchema = z.object({ id: z.string().min(1), appId: z.string().min(1) });
+const applicationSchema = z
+	.object({
+		id: z.string().min(1),
+		appId: z.string().min(1),
+		appRoleAssignmentRequired: z.boolean().optional()
+	})
+	.transform(({ id, appId, appRoleAssignmentRequired }): EnterpriseApplication => ({
+		id,
+		appId,
+		assignmentRequired: appRoleAssignmentRequired ?? false
+	}));
 const applicationsSchema = z.object({ value: z.array(applicationSchema) });
+const accountSchema = z.object({ id: z.string().min(1) });
+const assignmentSchema = z.object({ principalId: z.string().min(1) });
+
+// The access that an assignment gives where the app defines no role of its own: "the default access
+// role" (Grant an appRoleAssignment for a service principal, updated 2025-07-23, read 2026-12-24),
+// as the runs of 2026-12-22 to 24 assigned accounts with it.
+const DEFAULT_ACCESS_ROLE = '00000000-0000-0000-0000-000000000000';
 const grantSchema = z.object({
 	id: z.string().min(1),
 	consentType: z.string(),
@@ -153,32 +190,41 @@ export function makeTenantSetupMicrosoft(setup: TenantSetupDeps): TenantSetupMic
 			if (!tokens.ok) return toTokenFailure(tokens.failure);
 			return {
 				ok: true,
-				value: makeSession(deps, tokens.value.accessToken, setup.retry ?? NEW_OBJECT_RETRY)
+				value: makeSession(deps, tokens.value.accessToken, {
+					grant: setup.retry ?? NEW_OBJECT_RETRY,
+					assignment: setup.assignmentRetry ?? ASSIGNMENT_RETRY
+				})
 			};
 		}
 	};
 }
 
+// How long a session waits for Graph to see what it has just made, for each kind of call.
+interface RetryPlans {
+	readonly grant: RetryPlan;
+	readonly assignment: RetryPlan;
+}
+
 function makeSession(
 	deps: MicrosoftDeps,
 	accessToken: string,
-	retry: RetryPlan
+	retries: RetryPlans
 ): TenantSetupSession {
 	// Held in this closure alone, and dropped by `end`.
 	let token: string | null = accessToken;
 	// The enterprise applications that this session made, which Graph may not see yet.
 	const made = new Set<string>();
-	// A patient call waits for Graph to see the object it is about.
+	// A call with a plan waits for Graph to see the object it is about.
 	const call = async <S extends z.ZodType>(
 		request: GraphRequest,
 		schema: S,
-		isPatient = false
+		plan: RetryPlan | null = null
 	): Promise<AdapterResult<z.output<S>>> => {
 		if (token === null) return { ok: false, failure: 'SIGN_IN_REQUIRED' };
 		const current = token;
 		const attempt = (): ReturnType<typeof fetchGraph<S>> =>
 			fetchGraph(deps, 'tenantSetup', current, request, schema);
-		const answer = isPatient ? await retryWhileNotSeen(retry, attempt) : await attempt();
+		const answer = plan === null ? await attempt() : await retryWhileNotSeen(plan, attempt);
 		return answer.ok ? { ok: true, value: answer.value } : toAdapterFailure(answer.failure);
 	};
 	// Every item of a collection that Graph gives in pages, the grants of an application among them:
@@ -187,13 +233,13 @@ function makeSession(
 	const callEach = async <S extends z.ZodType>(
 		request: GraphRequest,
 		schema: S,
-		isPatient = false
+		plan: RetryPlan | null = null
 	): Promise<AdapterResult<readonly z.output<S>[]>> => {
 		if (token === null) return { ok: false, failure: 'SIGN_IN_REQUIRED' };
 		const current = token;
 		const attempt = (): ReturnType<typeof fetchGraphItems<S>> =>
 			fetchGraphItems(deps, 'tenantSetup', current, request, schema);
-		const answer = isPatient ? await retryWhileNotSeen(retry, attempt) : await attempt();
+		const answer = plan === null ? await attempt() : await retryWhileNotSeen(plan, attempt);
 		return answer.ok ? { ok: true, value: answer.value } : toAdapterFailure(answer.failure);
 	};
 	const findApplication = async (
@@ -203,7 +249,10 @@ function makeSession(
 			{
 				method: 'GET',
 				path: '/servicePrincipals',
-				query: { $filter: `appId eq '${appId}'`, $select: 'id,appId' }
+				query: {
+					$filter: `appId eq '${appId}'`,
+					$select: 'id,appId,appRoleAssignmentRequired'
+				}
 			},
 			applicationsSchema
 		);
@@ -232,18 +281,18 @@ function makeSession(
 			const graph = await findApplication(GRAPH_APP_ID);
 			if (!graph.ok) return graph;
 			if (graph.value === null) return { ok: false, failure: 'NOT_FOUND' };
-			const isPatient = made.has(application.id);
+			const plan = made.has(application.id) ? retries.grant : null;
 			const grants = await callEach(
 				{ method: 'GET', path: `/servicePrincipals/${application.id}/oauth2PermissionGrants` },
 				grantSchema,
-				isPatient
+				plan
 			);
 			if (!grants.ok) return grants;
 			const held = grants.value.find(
 				(grant) => grant.consentType === 'AllPrincipals' && grant.resourceId === graph.value?.id
 			);
 			if (held === undefined) {
-				const made = await call(
+				const granted = await call(
 					{
 						method: 'POST',
 						path: '/oauth2PermissionGrants',
@@ -255,9 +304,9 @@ function makeSession(
 						}
 					},
 					z.unknown(),
-					isPatient
+					plan
 				);
-				return made.ok ? { ok: true, value: null } : made;
+				return granted.ok ? { ok: true, value: null } : granted;
 			}
 			const heldScopes = (held.scope ?? '').split(' ').filter((scope) => scope !== '');
 			const missing = wanted.filter((scope) => !heldScopes.includes(scope));
@@ -269,7 +318,7 @@ function makeSession(
 					body: { scope: [...heldScopes, ...missing].join(' ') }
 				},
 				z.unknown(),
-				isPatient
+				plan
 			);
 			return widened.ok ? { ok: true, value: null } : widened;
 		},
@@ -279,6 +328,62 @@ function makeSession(
 				z.unknown()
 			);
 			return removed.ok ? { ok: true, value: null } : removed;
+		},
+		findAccounts: async (address) => {
+			const quoted = address.replaceAll("'", "''");
+			const query = (property: string): GraphRequest => ({
+				method: 'GET',
+				path: '/users',
+				query: { $filter: `${property} eq '${quoted}'`, $select: 'id' }
+			});
+			const byMail = await callEach(query('mail'), accountSchema);
+			if (!byMail.ok) return byMail;
+			const byName = await callEach(query('userPrincipalName'), accountSchema);
+			if (!byName.ok) return byName;
+			const ids = new Set([...byMail.value, ...byName.value].map(({ id }) => id));
+			return { ok: true, value: [...ids].map((id) => ({ id })) };
+		},
+		listAssignedPrincipals: async (application) => {
+			const assigned = await callEach(
+				{
+					method: 'GET',
+					path: `/servicePrincipals/${application.id}/appRoleAssignedTo`,
+					query: { $select: 'principalId' }
+				},
+				assignmentSchema,
+				made.has(application.id) ? retries.assignment : null
+			);
+			return assigned.ok
+				? { ok: true, value: new Set(assigned.value.map(({ principalId }) => principalId)) }
+				: assigned;
+		},
+		assignAccount: async (application, account) => {
+			const assigned = await call(
+				{
+					method: 'POST',
+					path: `/servicePrincipals/${application.id}/appRoleAssignedTo`,
+					body: {
+						principalId: account.id,
+						resourceId: application.id,
+						appRoleId: DEFAULT_ACCESS_ROLE
+					}
+				},
+				z.unknown(),
+				made.has(application.id) ? retries.assignment : null
+			);
+			return assigned.ok ? { ok: true, value: null } : assigned;
+		},
+		requireAssignment: async (application) => {
+			const required = await call(
+				{
+					method: 'PATCH',
+					path: `/servicePrincipals/${application.id}`,
+					body: { appRoleAssignmentRequired: true }
+				},
+				z.unknown(),
+				made.has(application.id) ? retries.assignment : null
+			);
+			return required.ok ? { ok: true, value: null } : required;
 		},
 		end: () => {
 			token = null;

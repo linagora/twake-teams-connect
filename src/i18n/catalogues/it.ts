@@ -79,6 +79,7 @@ export const ITALIAN: Catalogue = {
 		setup: {
 			title: 'Che cosa fa inoltre la piattaforma nel Suo tenant',
 			intro: `Dopo il Suo consenso, la piattaforma prepara anche il Suo tenant, nella Sua sessione: aggiunge l’applicazione ${APP_NAME} al Suo tenant, le concede le sei autorizzazioni qui sotto per tutti gli account del Suo tenant, poi elimina dal Suo tenant la propria applicazione di onboarding e non conserva alcun token.`,
+			homeIntro: `Nel tenant di origine dell’organizzazione, la piattaforma assegna inoltre l’applicazione agli account delle persone dell’elenco di elementi consentiti dell’organizzazione, che trova dal loro indirizzo e-mail, poi richiede l’assegnazione, in modo che solo questi account possano accedervi.`,
 			roles:
 				'Il Suo account deve avere il ruolo Amministratore applicazione cloud (Cloud Application Administrator) o Amministratore applicazione (Application Administrator) di Microsoft Entra. Non serve alcuna licenza Teams.',
 			onboardingTitle: `Che cosa può fare l’applicazione di onboarding ${APP_NAME} nel Suo tenant`,
@@ -112,7 +113,38 @@ export const ITALIAN: Catalogue = {
 			incomplete: {
 				application: `La piattaforma non ha potuto aggiungere l’applicazione ${APP_NAME} al Suo tenant: Microsoft ha rifiutato o non ha risposto. Dia il consenso all’applicazione sulla pagina di Microsoft, come dice la guida, poi esegua i passaggi qui sotto.`,
 				grant: `La piattaforma ha aggiunto l’applicazione ${APP_NAME} al Suo tenant, ma non ha potuto concederle le sue autorizzazioni: Microsoft ha rifiutato o non ha risposto. Dia il consenso all’applicazione sulla pagina di Microsoft, come dice la guida, poi esegua i passaggi qui sotto.`,
+				assignment: `La piattaforma non ha assegnato l’applicazione a tutti gli account interessati: Microsoft ha rifiutato una chiamata o non ha risposto, oppure le persone che questa pagina nomina non hanno alcun account al loro indirizzo, o ne hanno diversi. Assegni Lei stesso gli account interessati, come indicano i passaggi qui sotto.`,
+				requirement: `La piattaforma non ha richiesto l’assegnazione per l’applicazione, quindi ogni account del Suo tenant può ancora accedervi. La richieda Lei stesso, come indicano i passaggi qui sotto, una volta assegnati gli account interessati.`,
 				cleanup: `La piattaforma non ha potuto eliminare la propria applicazione di onboarding dal Suo tenant. Elimini Lei stesso l’applicazione aziendale chiamata ${APP_NAME} onboarding: nell’interfaccia di amministrazione di Microsoft Entra, in Applicazioni aziendali (Enterprise applications).`
+			},
+			progress: {
+				title: `Preparazione del Suo tenant`,
+				running: `La piattaforma sta preparando il Suo tenant, nella Sua sessione. Questa pagina si aggiorna da sola ogni pochi secondi durante la preparazione: la aggiorni Lei stesso se non lo fa.`,
+				stepsTitle: `I passaggi della preparazione`,
+				steps: {
+					application: `Aggiungere l’applicazione ${APP_NAME} al Suo tenant`,
+					grant: `Concedere all’applicazione ${APP_NAME} le sue sei autorizzazioni per tutti gli account del Suo tenant`,
+					assignment: `Assegnare l’applicazione agli account delle persone dell’elenco di elementi consentiti`,
+					requirement: `Richiedere l’assegnazione per accedere all’applicazione`,
+					cleanup: `Eliminare dal Suo tenant l’applicazione di onboarding`
+				},
+				states: {
+					waiting: `In attesa`,
+					running: `In corso`,
+					done: `Fatto`,
+					left: `Da fare`
+				},
+				assigned: (count) => `Account assegnati: ${count}.`,
+				peopleTitle: `Persone a cui la piattaforma non ha potuto assegnare l’applicazione`,
+				peopleIntro: `La piattaforma non ha trovato alcun account, o ne ha trovati diversi, all’indirizzo e-mail di queste persone dell’elenco di elementi consentiti, e non ne ha assegnato nessuno. Corregga l’indirizzo nell’elenco o l’account, poi assegni Lei stesso l’account, come indicano i passaggi qui sotto.`,
+				peopleReasons: {
+					'no account': `nessun account a questo indirizzo`,
+					'several accounts': `diversi account a questo indirizzo`
+				},
+				nobody: `Nessuna persona dell’elenco di elementi consentiti dell’organizzazione è ancora collegata al Suo tenant, quindi la piattaforma non ha assegnato nessuno, e l’applicazione, che ora richiede l’assegnazione, non lascia entrare nessuno. Ogni persona aggiunta in seguito all’elenco ha bisogno che il suo account sia assegnato all’applicazione: lo faccia come indicano i passaggi qui sotto.`,
+				interrupted: `La piattaforma si è fermata mentre preparava il Suo tenant. I passaggi qui sopra mostrano che cosa ha fatto prima: faccia Lei stesso gli altri, come indicano i passaggi qui sotto, ed elimini l’applicazione di onboarding se è ancora nel Suo tenant.`,
+				elsewhereTitle: `Pagina non disponibile`,
+				elsewhereMessage: `Questa pagina è riservata al browser che ha avviato la preparazione, e solo per poco tempo. La apra in quel browser; se quel tempo è trascorso, lo chieda alla persona che Le ha inviato l’URL di connessione.`
 			}
 		},
 		failures: {

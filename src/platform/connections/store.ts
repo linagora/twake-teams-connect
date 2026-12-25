@@ -141,7 +141,7 @@ export async function saveAttempt(
 // What a state's answer finds: the leg, taken, or a leg that its browser did not answer, which
 // stays for that browser, or no leg that can still be taken.
 export type TakenAttempt =
-	| { readonly kind: 'taken'; readonly attempt: AttemptRow }
+	| { readonly kind: 'taken'; readonly attempt: AttemptRow; readonly browserKey: string }
 	| {
 			readonly kind: 'other browser';
 			readonly connectionId: string;
@@ -173,7 +173,7 @@ export async function takeAttempt(
 		if (taken !== undefined) {
 			return taken.expiresAt.getTime() < Date.now()
 				? { kind: 'none' }
-				: { kind: 'taken', attempt: taken };
+				: { kind: 'taken', attempt: taken, browserKey };
 		}
 	}
 	const [held] = await database.db.select().from(connectionAttempts).where(isLeg);

@@ -77,6 +77,7 @@ export const SPANISH: Catalogue = {
 		setup: {
 			title: 'Lo que la plataforma hace además en su inquilino',
 			intro: `Una vez que usted da su consentimiento, la plataforma también prepara su inquilino, en su propia sesión: añade la aplicación ${APP_NAME} a su inquilino, le concede los seis permisos de abajo para todas las cuentas de su inquilino, luego elimina de su inquilino su aplicación de incorporación y no conserva ningún token.`,
+			homeIntro: `En el inquilino de origen de la organización, la plataforma también asigna la aplicación a las cuentas de las personas de la lista de permitidos de la organización, que encuentra por su dirección de correo electrónico, y luego exige la asignación, para que solo esas cuentas puedan iniciar sesión en ella.`,
 			roles:
 				'Su cuenta necesita el rol de Administrador de aplicaciones en la nube (Cloud Application Administrator) o de Administrador de aplicaciones (Application Administrator) de Microsoft Entra. No necesita ninguna licencia de Teams.',
 			onboardingTitle: `Lo que la aplicación de incorporación ${APP_NAME} puede hacer en su inquilino`,
@@ -111,7 +112,38 @@ export const SPANISH: Catalogue = {
 			incomplete: {
 				application: `La plataforma no pudo añadir la aplicación ${APP_NAME} a su inquilino: Microsoft la rechazó o no respondió. Dé su consentimiento a la aplicación en la página de Microsoft, como dice la guía, y haga luego los pasos de abajo.`,
 				grant: `La plataforma añadió la aplicación ${APP_NAME} a su inquilino, pero no pudo concederle sus permisos: Microsoft lo rechazó o no respondió. Dé su consentimiento a la aplicación en la página de Microsoft, como dice la guía, y haga luego los pasos de abajo.`,
+				assignment: `La plataforma no asignó la aplicación a todas las cuentas correspondientes: Microsoft rechazó una llamada o no respondió, o las personas que esta página nombra no tienen ninguna cuenta en su dirección, o tienen varias. Asigne usted mismo las cuentas correspondientes, como dicen los pasos de abajo.`,
+				requirement: `La plataforma no exigió la asignación en la aplicación, de modo que todas las cuentas de su inquilino aún pueden iniciar sesión en ella. Exíjala usted mismo, como dicen los pasos de abajo, una vez asignadas las cuentas correspondientes.`,
 				cleanup: `La plataforma no pudo eliminar su aplicación de incorporación de su inquilino. Elimine usted mismo la aplicación empresarial llamada ${APP_NAME} onboarding: en el centro de administración de Microsoft Entra, en Aplicaciones empresariales (Enterprise applications).`
+			},
+			progress: {
+				title: `Preparación de su inquilino`,
+				running: `La plataforma está preparando su inquilino, en su sesión. Esta página se actualiza sola cada pocos segundos mientras dura la preparación: actualícela usted mismo si no lo hace.`,
+				stepsTitle: `Los pasos de la preparación`,
+				steps: {
+					application: `Añadir la aplicación ${APP_NAME} a su inquilino`,
+					grant: `Conceder a la aplicación ${APP_NAME} sus seis permisos para todas las cuentas de su inquilino`,
+					assignment: `Asignar la aplicación a las cuentas de las personas de la lista de permitidos`,
+					requirement: `Exigir la asignación para iniciar sesión en la aplicación`,
+					cleanup: `Eliminar de su inquilino la aplicación de incorporación`
+				},
+				states: {
+					waiting: `En espera`,
+					running: `En curso`,
+					done: `Hecho`,
+					left: `Pendiente`
+				},
+				assigned: (count) => `Cuentas asignadas: ${count}.`,
+				peopleTitle: `Personas a las que la plataforma no pudo asignar`,
+				peopleIntro: `La plataforma no encontró ninguna cuenta, o encontró varias, en la dirección de correo electrónico de estas personas de la lista de permitidos, y no les asignó ninguna. Corrija la dirección en la lista de permitidos o la cuenta, y asigne después la cuenta usted mismo, como dicen los pasos de abajo.`,
+				peopleReasons: {
+					'no account': `ninguna cuenta en esta dirección`,
+					'several accounts': `varias cuentas en esta dirección`
+				},
+				nobody: `Todavía ninguna persona de la lista de permitidos de la organización está vinculada a su inquilino, así que la plataforma no asignó a nadie, y la aplicación, que ahora exige la asignación, no deja entrar a nadie. Cada persona que se añada más tarde a la lista de permitidos necesita que su cuenta se asigne a la aplicación: hágalo como dicen los pasos de abajo.`,
+				interrupted: `La plataforma se detuvo mientras preparaba su inquilino. Los pasos de arriba muestran lo que hizo antes: haga usted mismo los demás, como dicen los pasos de abajo, y elimine la aplicación de incorporación si aún está en su inquilino.`,
+				elsewhereTitle: `Página no disponible`,
+				elsewhereMessage: `Esta página es para el navegador que inició la preparación, y solo durante poco tiempo. Ábrala en ese navegador; si ese tiempo ha pasado, pregunte a la persona que le envió la URL de conexión.`
 			}
 		},
 		failures: {

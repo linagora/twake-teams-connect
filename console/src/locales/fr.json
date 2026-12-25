@@ -231,7 +231,8 @@
 			"allowlistSet": "Modification de la liste d’autorisation",
 			"connectionAsk": "Demande d’une URL de connexion",
 			"connectionRevoke": "Révocation d’une URL de connexion",
-			"connectionUse": "Utilisation d’une URL de connexion"
+			"connectionUse": "Utilisation d’une URL de connexion",
+			"tenantSetup": "Préparation d’un tenant"
 		},
 		"target": {
 			"bridge": "Passerelle",

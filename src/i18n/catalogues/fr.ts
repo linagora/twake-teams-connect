@@ -76,6 +76,7 @@ export const FRENCH: Catalogue = {
 		setup: {
 			title: 'Ce que la plateforme fait aussi dans votre tenant',
 			intro: `Une fois que vous avez consenti, la plateforme prépare aussi votre tenant, dans votre propre session : elle ajoute l’application ${APP_NAME} à votre tenant, lui accorde les six permissions ci-dessous pour tous les comptes de votre tenant, puis supprime de votre tenant son application d’onboarding et ne garde aucun jeton.`,
+			homeIntro: `Dans le tenant d’accueil de l’organisation, la plateforme attribue aussi l’application aux comptes des personnes de la liste d’autorisation de l’organisation, trouvés par leur adresse e-mail, puis exige l’attribution, afin que seuls ces comptes puissent s’y connecter.`,
 			roles:
 				'Votre compte doit avoir le rôle Administrateur d’application cloud (Cloud Application Administrator) ou Administrateur d’application (Application Administrator) de Microsoft Entra. Il n’a besoin d’aucune licence Teams.',
 			onboardingTitle: `Ce que l’application d’onboarding ${APP_NAME} peut faire dans votre tenant`,
@@ -109,7 +110,38 @@ export const FRENCH: Catalogue = {
 			incomplete: {
 				application: `La plateforme n’a pas pu ajouter l’application ${APP_NAME} à votre tenant : Microsoft a refusé, ou n’a pas répondu. Consentez à l’application sur la page de Microsoft, comme le dit le guide, puis faites les étapes ci-dessous.`,
 				grant: `La plateforme a ajouté l’application ${APP_NAME} à votre tenant, mais n’a pas pu lui accorder ses permissions : Microsoft a refusé, ou n’a pas répondu. Consentez à l’application sur la page de Microsoft, comme le dit le guide, puis faites les étapes ci-dessous.`,
+				assignment: `La plateforme n’a pas attribué l’application à tous les comptes concernés : Microsoft a refusé un appel ou n’a pas répondu, ou les personnes que cette page nomme n’ont aucun compte à leur adresse, ou en ont plusieurs. Attribuez vous-même les comptes concernés, comme le disent les étapes ci-dessous.`,
+				requirement: `La plateforme n’a pas exigé l’attribution pour l’application : tous les comptes de votre tenant peuvent donc encore s’y connecter. Exigez-la vous-même, comme le disent les étapes ci-dessous, une fois les comptes concernés attribués.`,
 				cleanup: `La plateforme n’a pas pu supprimer son application d’onboarding de votre tenant. Supprimez vous-même l’application d’entreprise nommée ${APP_NAME} onboarding : dans le centre d’administration Microsoft Entra, sous Applications d’entreprise (Enterprise applications).`
+			},
+			progress: {
+				title: `Préparation de votre tenant`,
+				running: `La plateforme prépare votre tenant, dans votre session. Cette page se rafraîchit d’elle-même toutes les quelques secondes pendant la préparation : rafraîchissez-la vous-même si elle ne le fait pas.`,
+				stepsTitle: `Les étapes de la préparation`,
+				steps: {
+					application: `Ajouter l’application ${APP_NAME} à votre tenant`,
+					grant: `Accorder à l’application ${APP_NAME} ses six permissions pour tous les comptes de votre tenant`,
+					assignment: `Attribuer l’application aux comptes des personnes de la liste d’autorisation`,
+					requirement: `Exiger l’attribution pour se connecter à l’application`,
+					cleanup: `Supprimer l’application d’onboarding de votre tenant`
+				},
+				states: {
+					waiting: `En attente`,
+					running: `En cours`,
+					done: `Fait`,
+					left: `À faire`
+				},
+				assigned: (count) => `Comptes attribués : ${count}.`,
+				peopleTitle: `Personnes que la plateforme n’a pas pu attribuer`,
+				peopleIntro: `La plateforme n’a trouvé aucun compte, ou plusieurs, à l’adresse e-mail de ces personnes de la liste d’autorisation, et n’en a attribué aucun. Corrigez l’adresse dans la liste d’autorisation ou le compte, puis attribuez vous-même le compte, comme le disent les étapes ci-dessous.`,
+				peopleReasons: {
+					'no account': `aucun compte à cette adresse`,
+					'several accounts': `plusieurs comptes à cette adresse`
+				},
+				nobody: `Aucune personne de la liste d’autorisation de l’organisation n’est encore rattachée à votre tenant : la plateforme n’a donc attribué personne, et l’application, qui exige désormais l’attribution, ne laisse entrer personne. Chaque personne ajoutée plus tard à la liste d’autorisation a besoin que son compte soit attribué à l’application : faites-le comme le disent les étapes ci-dessous.`,
+				interrupted: `La plateforme s’est arrêtée pendant la préparation de votre tenant. Les étapes ci-dessus montrent ce qu’elle a fait avant : faites les autres vous-même, comme le disent les étapes ci-dessous, et supprimez l’application d’onboarding si elle est encore dans votre tenant.`,
+				elsewhereTitle: `Page indisponible`,
+				elsewhereMessage: `Cette page est réservée au navigateur qui a lancé la préparation, et pour peu de temps. Ouvrez-la dans ce navigateur ; si ce temps est passé, demandez à la personne qui vous a envoyé l’URL de connexion.`
 			}
 		},
 		failures: {

@@ -1,4 +1,5 @@
 import { Browser, makeSubmissionUrl, readForm, type Page } from './browser.js';
+import { waitForValue } from './wait.js';
 
 // A tenant admin's browser, which follows a connection URL by hand through the platform and
 // Microsoft's pages, so that each step's answer can be checked.
@@ -14,6 +15,29 @@ export function visitAsTenantAdmin(
 	headers: Readonly<Record<string, string>> = {}
 ): Promise<Page> {
 	return tenantAdminBrowser.visit(url, headers);
+}
+
+// How long a setup of the platform may take, from the page that follows a session to the page that
+// says it ended.
+const SETUP_TIMEOUT_MS = 180_000;
+
+// The page that follows a session: the platform answers the sign-in with a redirect to it, and the
+// page refreshes itself while the setup runs. This reads it as a browser does, again and again, until
+// it says that the setup ended. An answer that is no redirect, as the way by hand's, is the page.
+export async function followSetupPage(
+	answer: Page,
+	browser: Browser = tenantAdminBrowser
+): Promise<Page> {
+	const address = answer.location;
+	if (answer.status !== 303 || address === null) return answer;
+	return waitForValue(
+		async () => {
+			const page = await browser.visit(address);
+			return page.html.includes('http-equiv="refresh"') ? null : page;
+		},
+		'the setup to end',
+		{ timeoutMs: SETUP_TIMEOUT_MS }
+	);
 }
 
 // The page Microsoft's admin consent shows, once the button of the connection URL's page sent the

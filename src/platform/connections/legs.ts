@@ -16,6 +16,10 @@ import { hashToken, makeRandomToken } from '../../infra/crypto.js';
 // the leg's lifetime, and its cookie's.
 export const LEG_LIFETIME_MS = 30 * 60 * 1000;
 
+// How long the page that follows a session may be read, by the browser that started the session: its
+// cookie, which is the leg's, lasts as long.
+export const SETUP_PAGE_LIFETIME_MS = 60 * 60 * 1000;
+
 // What the browser keeps for a leg.
 export interface LegCookie {
 	readonly name: string;
@@ -52,9 +56,14 @@ function serializeCookie(
 	].join('; ');
 }
 
-// The Set-Cookie header that ties a new leg to the browser that receives it.
-export function makeLegCookieHeader(leg: LegCookie, publicUrl: string): string {
-	return serializeCookie(leg.name, leg.value, LEG_LIFETIME_MS / 1000, publicUrl);
+// The Set-Cookie header that ties a new leg to the browser that receives it, or, with a lifetime, that
+// keeps a leg's cookie longer, for the page that follows the leg.
+export function makeLegCookieHeader(
+	leg: LegCookie,
+	publicUrl: string,
+	lifetimeMs: number = LEG_LIFETIME_MS
+): string {
+	return serializeCookie(leg.name, leg.value, lifetimeMs / 1000, publicUrl);
 }
 
 // The Set-Cookie header that takes a leg's cookie off the browser once the leg is answered.
@@ -64,8 +73,12 @@ export function makeLegCookieClearing(state: string, publicUrl: string): string 
 
 // The value a browser gives back for the leg that a state names, or null where it gives none.
 export function readLegKey(cookieHeader: string | undefined, state: string): string | null {
+	return readCookie(cookieHeader, makeLegCookieName(state));
+}
+
+// The value of a cookie in a request's Cookie header, or null where there is none or it is empty.
+export function readCookie(cookieHeader: string | undefined, name: string): string | null {
 	if (cookieHeader === undefined) return null;
-	const name = makeLegCookieName(state);
 	for (const pair of cookieHeader.split(';')) {
 		const separator = pair.indexOf('=');
 		if (separator === -1 || pair.slice(0, separator).trim() !== name) continue;

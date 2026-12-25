@@ -301,10 +301,23 @@ export const connectionAttempts = platform.table('connection_attempts', {
 	expiresAt: timestamp('expires_at', { withTimezone: true }).notNull()
 });
 
-// The steps of a tenant setup that a session makes in the tenant: the LINAGORA app's enterprise
-// application, the grant of its permissions, and the deletion of the onboarding app's own.
-export const SETUP_STEPS = ['application', 'grant', 'cleanup'] as const;
+// The steps of a tenant setup that a session makes in the tenant, in the order it makes them: the
+// LINAGORA app's enterprise application, the grant of its permissions, the assignment of the
+// accounts of the people whose allowlist entry names the tenant, the requirement of an assignment to
+// sign in to the app, and the deletion of the onboarding app's own.
+export const SETUP_STEPS = [
+	'application',
+	'grant',
+	'assignment',
+	'requirement',
+	'cleanup'
+] as const;
 export type SetupStep = (typeof SETUP_STEPS)[number];
+
+// Why the session left a person of the allowlist without an account assigned: the address matches
+// no account of the tenant, or several.
+export const LEFT_REASONS = ['no account', 'several accounts'] as const;
+export type LeftReason = (typeof LEFT_REASONS)[number];
 
 // How the platform's session left a tenant it connected: `incomplete` from the tenant's connection
 // until the last step passed, so that a session the platform did not survive leaves it so. A tenant
@@ -320,11 +333,31 @@ export const tenantSetups = platform.table(
 			.references(() => bridges.id),
 		tenantId: uuid('tenant_id').notNull(),
 		state: text('state', { enum: TENANT_SETUP_STATES }).notNull(),
-		// Null for an `incomplete` setup that no step failed: a session the platform did not survive.
+		// The first step left, which an `incomplete` setup that no step left has none of: a session
+		// that the platform did not survive.
 		failedStep: text('failed_step', { enum: SETUP_STEPS }),
-		updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
+		updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+		// What a session that the platform follows keeps for the page that shows it, which only the
+		// browser that started the session reads: the hash of the page's address, the name of the cookie
+		// of the leg that came back, and the hash of the key that cookie holds. None for a setup that
+		// the platform did not follow.
+		connectionId: uuid('connection_id').references(() => connections.id, {
+			onDelete: 'set null'
+		}),
+		pageHash: text('page_hash'),
+		browserCookie: text('browser_cookie'),
+		browserHash: text('browser_hash'),
+		// The steps of the session as they run, and the people it left, for the page.
+		progress: jsonb('progress'),
+		startedAt: timestamp('started_at', { withTimezone: true }),
+		// Null while the session runs: a session that the platform did not survive is ended by the
+		// platform's next start, still `incomplete`.
+		endedAt: timestamp('ended_at', { withTimezone: true })
 	},
-	(table) => [primaryKey({ columns: [table.bridgeId, table.tenantId] })]
+	(table) => [
+		primaryKey({ columns: [table.bridgeId, table.tenantId] }),
+		uniqueIndex('tenant_setups_page_hash').on(table.pageHash)
+	]
 );
 
 // What the console refuses though Twake's SSO still vouches for it: a session that ended, by its id

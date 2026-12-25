@@ -76,6 +76,7 @@ export const VIETNAMESE: Catalogue = {
 		setup: {
 			title: 'Nền tảng còn làm gì trong tenant của bạn',
 			intro: `Sau khi bạn đồng ý, nền tảng cũng thiết lập tenant của bạn, ngay trong phiên của bạn: thêm ứng dụng ${APP_NAME} vào tenant của bạn, cấp cho ứng dụng sáu quyền dưới đây cho mọi tài khoản trong tenant của bạn, rồi xóa ứng dụng onboarding của nền tảng khỏi tenant của bạn và không giữ lại token nào.`,
+			homeIntro: `Trong tenant gốc của tổ chức, nền tảng còn gán ứng dụng cho các tài khoản của những người trong danh sách cho phép của tổ chức, tìm theo địa chỉ email của họ, rồi bật yêu cầu gán, để chỉ những tài khoản này mới đăng nhập được vào ứng dụng.`,
 			roles:
 				'Tài khoản của bạn cần vai trò Microsoft Entra là Quản trị viên ứng dụng đám mây (Cloud Application Administrator) hoặc Quản trị viên ứng dụng (Application Administrator). Không cần giấy phép Teams.',
 			onboardingTitle: `Những việc ứng dụng onboarding ${APP_NAME} được phép làm trong tenant của bạn`,
@@ -109,7 +110,38 @@ export const VIETNAMESE: Catalogue = {
 			incomplete: {
 				application: `Nền tảng không thể thêm ứng dụng ${APP_NAME} vào tenant của bạn: Microsoft đã từ chối hoặc không trả lời. Hãy đồng ý với ứng dụng trên trang của Microsoft, như hướng dẫn nêu, rồi làm các bước dưới đây.`,
 				grant: `Nền tảng đã thêm ứng dụng ${APP_NAME} vào tenant của bạn nhưng không thể cấp quyền cho ứng dụng: Microsoft đã từ chối hoặc không trả lời. Hãy đồng ý với ứng dụng trên trang của Microsoft, như hướng dẫn nêu, rồi làm các bước dưới đây.`,
+				assignment: `Nền tảng chưa gán ứng dụng cho mọi tài khoản có liên quan: Microsoft đã từ chối hoặc không trả lời một lệnh gọi, hoặc những người được nêu trên trang này không có tài khoản nào ở địa chỉ của họ, hoặc có nhiều tài khoản. Hãy tự gán các tài khoản có liên quan, như các bước bên dưới nêu.`,
+				requirement: `Nền tảng chưa bật yêu cầu gán cho ứng dụng, nên mọi tài khoản trong tenant của bạn vẫn có thể đăng nhập vào ứng dụng. Hãy tự bật yêu cầu này, như các bước bên dưới nêu, sau khi các tài khoản có liên quan đã được gán.`,
 				cleanup: `Nền tảng không thể xóa ứng dụng onboarding của mình khỏi tenant của bạn. Hãy tự xóa ứng dụng doanh nghiệp tên ${APP_NAME} onboarding: trong trung tâm quản trị Microsoft Entra, mục Ứng dụng doanh nghiệp (Enterprise applications).`
+			},
+			progress: {
+				title: `Đang thiết lập tenant của bạn`,
+				running: `Nền tảng đang thiết lập tenant của bạn, ngay trong phiên của bạn. Trang này tự làm mới sau vài giây trong khi việc thiết lập diễn ra: hãy tự làm mới nếu trang không tự làm mới.`,
+				stepsTitle: `Các bước của việc thiết lập`,
+				steps: {
+					application: `Thêm ứng dụng ${APP_NAME} vào tenant của bạn`,
+					grant: `Cấp cho ứng dụng ${APP_NAME} sáu quyền của nó cho mọi tài khoản trong tenant của bạn`,
+					assignment: `Gán ứng dụng cho các tài khoản của những người trong danh sách cho phép`,
+					requirement: `Bật yêu cầu gán để đăng nhập vào ứng dụng`,
+					cleanup: `Xóa ứng dụng onboarding khỏi tenant của bạn`
+				},
+				states: {
+					waiting: `Đang chờ`,
+					running: `Đang thực hiện`,
+					done: `Đã xong`,
+					left: `Còn phải làm`
+				},
+				assigned: (count) => `Số tài khoản đã gán: ${count}.`,
+				peopleTitle: `Những người mà nền tảng không gán được`,
+				peopleIntro: `Nền tảng không tìm thấy tài khoản nào, hoặc tìm thấy nhiều tài khoản, ở địa chỉ email của những người này trong danh sách cho phép, và không gán gì cho họ. Hãy sửa địa chỉ trong danh sách cho phép hoặc sửa tài khoản, rồi tự gán tài khoản, như các bước bên dưới nêu.`,
+				peopleReasons: {
+					'no account': `không có tài khoản nào ở địa chỉ này`,
+					'several accounts': `có nhiều tài khoản ở địa chỉ này`
+				},
+				nobody: `Hiện chưa có ai trong danh sách cho phép của tổ chức gắn với tenant của bạn, nên nền tảng không gán cho ai, và ứng dụng, vốn giờ yêu cầu gán, không cho ai vào. Mỗi người được thêm vào danh sách cho phép sau này cần được gán tài khoản vào ứng dụng: hãy tự gán, như các bước bên dưới nêu.`,
+				interrupted: `Nền tảng đã dừng trong khi thiết lập tenant của bạn. Các bước ở trên cho thấy những gì nó đã làm trước đó: hãy tự làm các bước còn lại, như các bước bên dưới nêu, và xóa ứng dụng onboarding nếu nó vẫn còn trong tenant của bạn.`,
+				elsewhereTitle: `Trang không khả dụng`,
+				elsewhereMessage: `Trang này dành cho trình duyệt đã bắt đầu việc thiết lập, và chỉ trong thời gian ngắn. Hãy mở trang trong trình duyệt đó; nếu hết thời gian, hãy hỏi người đã gửi URL kết nối cho bạn.`
 			}
 		},
 		failures: {

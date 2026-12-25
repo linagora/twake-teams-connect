@@ -12,6 +12,19 @@ export interface SimulatedEnterpriseApplication {
 	// The app's client id.
 	readonly appId: string;
 	readonly displayName: string;
+	// Whether only the accounts assigned to it may sign in to it: "Specifies whether an
+	// appRoleAssignment to a user or group is required before Microsoft Entra ID will issue a user or
+	// access token to the application" (Update serviceprincipal, updated 2026-05-19, read 2026-12-24).
+	readonly assignmentRequired: boolean;
+}
+
+// An account assigned to an app with its default access, as Graph's appRoleAssignment tells it.
+export interface SimulatedAssignment {
+	readonly id: string;
+	// The assigned account's object id.
+	readonly principalId: string;
+	// The app's enterprise application, by its object id.
+	readonly resourceId: string;
 }
 
 // A delegated permission grant: the scopes of a resource that a client application may use, for every
@@ -30,6 +43,7 @@ export interface SimulatedGrant {
 
 export type GrantRefusal = 'unknown client' | 'unknown resource' | 'exists';
 export type ApplicationRefusal = 'unknown app' | 'exists';
+export type AssignmentRefusal = 'unknown application' | 'exists';
 
 // What each tenant holds of the apps that act in it, as Graph tells it to a tenant admin: the
 // enterprise applications and the delegated permission grants. An app of a registration the
@@ -42,6 +56,7 @@ export class SimulatedDirectory {
 	readonly #registrations = new Map<string, string>();
 	readonly #applications = new Map<string, SimulatedEnterpriseApplication[]>();
 	readonly #grants = new Map<string, SimulatedGrant[]>();
+	readonly #assignments = new Map<string, SimulatedAssignment[]>();
 
 	registerApp(appId: string, displayName: string): void {
 		this.#registrations.set(appId, displayName);
@@ -72,9 +87,56 @@ export class SimulatedDirectory {
 		const displayName = this.#registrations.get(appId);
 		if (displayName === undefined) return 'unknown app';
 		if (this.findApplicationByAppId(tenantId, appId) !== null) return 'exists';
-		const added = { id: randomUUID(), appId, displayName };
+		const added = { id: randomUUID(), appId, displayName, assignmentRequired: false };
 		this.#applications.set(tenantId, [...this.listApplications(tenantId), added]);
 		return added;
+	}
+
+	// An admin has the app let only the accounts assigned to it sign in, or not: false for an
+	// enterprise application the tenant does not hold.
+	setAssignmentRequired(tenantId: string, id: string, isRequired: boolean): boolean {
+		const held = this.listApplications(tenantId);
+		if (!held.some((candidate) => candidate.id === id)) return false;
+		this.#applications.set(
+			tenantId,
+			held.map((candidate) =>
+				candidate.id === id ? { ...candidate, assignmentRequired: isRequired } : candidate
+			)
+		);
+		return true;
+	}
+
+	listAssignments(tenantId: string, applicationId: string): readonly SimulatedAssignment[] {
+		return (this.#assignments.get(tenantId) ?? []).filter(
+			(assignment) => assignment.resourceId === applicationId
+		);
+	}
+
+	// An account is assigned to an app once: Graph refuses a second assignment of the same account,
+	// with a 400, which is why an assignment that exists is read before one is made.
+	addAssignment(
+		tenantId: string,
+		applicationId: string,
+		principalId: string
+	): SimulatedAssignment | AssignmentRefusal {
+		if (this.findApplication(tenantId, applicationId) === null) return 'unknown application';
+		const exists = this.listAssignments(tenantId, applicationId).some(
+			(assignment) => assignment.principalId === principalId
+		);
+		if (exists) return 'exists';
+		const added = { id: randomUUID(), principalId, resourceId: applicationId };
+		this.#assignments.set(tenantId, [...(this.#assignments.get(tenantId) ?? []), added]);
+		return added;
+	}
+
+	// Whether the app lets this account sign in: any account where the app requires no assignment,
+	// else the accounts assigned to it. An app the tenant does not hold asks nothing.
+	isSignInAllowed(tenantId: string, appId: string, principalId: string): boolean {
+		const application = this.findApplicationByAppId(tenantId, appId);
+		if (application === null || !application.assignmentRequired) return true;
+		return this.listAssignments(tenantId, application.id).some(
+			(assignment) => assignment.principalId === principalId
+		);
 	}
 
 	removeApplication(tenantId: string, id: string): boolean {
@@ -87,6 +149,10 @@ export class SimulatedDirectory {
 		this.#grants.set(
 			tenantId,
 			(this.#grants.get(tenantId) ?? []).filter((grant) => grant.clientId !== id)
+		);
+		this.#assignments.set(
+			tenantId,
+			(this.#assignments.get(tenantId) ?? []).filter((assignment) => assignment.resourceId !== id)
 		);
 		return true;
 	}
@@ -176,7 +242,12 @@ export class SimulatedDirectory {
 		if (held.some((candidate) => candidate.appId === GRAPH_APP_ID)) return;
 		this.#applications.set(tenantId, [
 			...held,
-			{ id: randomUUID(), appId: GRAPH_APP_ID, displayName: 'Microsoft Graph' }
+			{
+				id: randomUUID(),
+				appId: GRAPH_APP_ID,
+				displayName: 'Microsoft Graph',
+				assignmentRequired: false
+			}
 		]);
 	}
 }

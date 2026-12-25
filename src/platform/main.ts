@@ -24,6 +24,7 @@ import {
 import { findBridge, listBridges, listBridgesIn } from './bridges/store.js';
 import { loadPlatformConfig, type PlatformConfig } from './config.js';
 import type { ConnectionDeps } from './connections/flow.js';
+import { endInterruptedSetups, SetupRuns } from './connections/setup-run.js';
 import { makeConnectionMicrosoft, makeSignInRedirectUri } from './connections/microsoft.js';
 import { makeTenantSetupMicrosoft } from './connections/setup-microsoft.js';
 import { registerConnectionRoutes } from './connections/routes.js';
@@ -39,6 +40,8 @@ import { makeTraceErasure } from './trace/erasure.js';
 
 const READINESS_TIMEOUT_MS = 3_000;
 const SENTRY_FLUSH_TIMEOUT_MS = 2_000;
+// How long a stop of the platform waits for the setups that run to end, within its own deadline.
+const SETUPS_STOP_WAIT_MS = 10_000;
 
 // The platform's migrations, apart from the bridge's and the notification service's.
 const MIGRATION_HISTORY: MigrationHistory = {
@@ -100,7 +103,8 @@ async function start(config: PlatformConfig, logger: Logger): Promise<void> {
 						graphUrl: config.microsoft.graphUrl,
 						redirectUri: makeSignInRedirectUri(config.publicUrl),
 						logger
-					})
+					}),
+		setupRuns: new SetupRuns()
 	};
 
 	const linkPeriodsCopy = makeLinkPeriodsCopy(deps);
@@ -120,6 +124,10 @@ async function start(config: PlatformConfig, logger: Logger): Promise<void> {
 		controlPlane,
 		patterns: config.organizationPatterns
 	});
+
+	// The setups that the last stop interrupted end `incomplete`, with the steps they did, before a tenant
+	// admin reads their page again.
+	await endInterruptedSetups(connectionDeps);
 
 	// Read before a call can ask for work of its own, which this must not take for work that a stop
 	// interrupted.
@@ -201,6 +209,9 @@ async function start(config: PlatformConfig, logger: Logger): Promise<void> {
 			shuttingDown = true;
 		},
 		steps: [
+			// The setups end before the database does: each deletes the onboarding app it holds the token
+			// for, and records where it stopped.
+			{ name: 'setups', run: () => connectionDeps.setupRuns.stopAll(SETUPS_STOP_WAIT_MS) },
 			{
 				name: 'workers',
 				run: async () => {

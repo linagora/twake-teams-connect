@@ -43,6 +43,8 @@ const heldApplications = z.object({
 			id: z.string(),
 			appId: z.string(),
 			displayName: z.string(),
+			assignmentRequired: z.boolean(),
+			assignedAccountIds: z.array(z.string()),
 			grants: z.array(
 				z.object({
 					consentType: z.enum(['AllPrincipals', 'Principal']),
@@ -55,7 +57,8 @@ const heldApplications = z.object({
 	)
 });
 
-// An enterprise application a tenant holds, with the delegated permission grants it is the client of.
+// An enterprise application a tenant holds, with the delegated permission grants it is the client of
+// and the accounts assigned to it.
 export type HeldApplication = z.infer<typeof heldApplications>['applications'][number];
 
 const subscription = z.object({
@@ -196,6 +199,37 @@ export class SimulatorControl {
 			'POST',
 			`/_control/tenants/${encodeURIComponent(tenantId)}/individual-grants`,
 			{ appId, count }
+		);
+	}
+
+	// The next call of a tenant setup is not answered until `releaseSetupCalls`: the setup stands at
+	// that step.
+	async holdSetupCall(call: SetupCall): Promise<void> {
+		await this.#send('POST', '/_control/setup-holds', { call });
+	}
+
+	async releaseSetupCalls(): Promise<void> {
+		await this.#send('POST', '/_control/setup-holds/release', {});
+	}
+
+	// A tenant admin who assigned an account to an app by hand, in the Entra admin center.
+	async assignByHand(tenantId: string, appId: string, userId: string): Promise<void> {
+		await this.#send('POST', `/_control/tenants/${encodeURIComponent(tenantId)}/assignments`, {
+			appId,
+			userId
+		});
+	}
+
+	// A tenant admin who has an app require assignment, or not, by hand.
+	async requireAssignmentByHand(
+		tenantId: string,
+		appId: string,
+		isRequired: boolean
+	): Promise<void> {
+		await this.#send(
+			'POST',
+			`/_control/tenants/${encodeURIComponent(tenantId)}/assignment-required`,
+			{ appId, isRequired }
 		);
 	}
 

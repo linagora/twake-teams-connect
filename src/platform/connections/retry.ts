@@ -36,3 +36,12 @@ export async function retryWhileNotSeen<Result extends CallResult<unknown>>(
 		await sleep(plan.intervalMs);
 	}
 }
+
+// How long the assignments of a session wait for Graph to see the enterprise application that the
+// session has just made. Nobody waits on the request any more, since the setup runs in the platform's
+// own turn, so the limit covers the longest refusal that a run saw for an assignment, 22 s for an
+// account just invited (docs/test-report.md, run of 2026-12-17, as the run's note tells), with room
+// to spare: a minute. "This request might have replication delays for app role assignments that were
+// recently granted or removed" (List appRoleAssignments granted for a service principal, updated
+// 2026-05-14, read 2026-12-24).
+export const ASSIGNMENT_RETRY: RetryPlan = { intervalMs: 2_000, limitMs: 60_000 };

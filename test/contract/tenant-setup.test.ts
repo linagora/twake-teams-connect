@@ -9,7 +9,8 @@ import {
 	makeTenantSetupMicrosoft,
 	SESSION_SCOPES
 } from '../../src/platform/connections/setup-microsoft.js';
-import { makeCodeChallenge } from '../../src/product/port.js';
+import { makeCodeChallenge, SIGN_IN_SCOPES } from '../../src/product/port.js';
+import { makeSubmissionUrl, readForm, visit } from '../harness/browser.js';
 import { answerOnboardingApp } from '../harness/connections.js';
 import { startFakeMicrosoft } from '../harness/fake-microsoft.js';
 import { describeTenantSetupContract, type TenantSetupContext } from './tenant-setup.js';
@@ -30,9 +31,17 @@ async function makeSimulatedContext(): Promise<TenantSetupContext> {
 	};
 	await microsoft.control.addTenant(tenant.id, tenant.name, tenant.verifiedDomains);
 	await microsoft.control.registerRedirectUri(REDIRECT_URI);
-	const accounts = { admin: 'admin@contoso.test', member: 'member@contoso.test' } as const;
-	await microsoft.control.addUser(tenant.id, accounts.admin, 'Member', [], null, true);
-	await microsoft.control.addUser(tenant.id, accounts.member, 'Member');
+	const addresses = { admin: 'admin@contoso.test', member: 'member@contoso.test' } as const;
+	const accounts = {
+		admin: {
+			id: await microsoft.control.addUser(tenant.id, addresses.admin, 'Member', [], null, true),
+			address: addresses.admin
+		},
+		member: {
+			id: await microsoft.control.addUser(tenant.id, addresses.member, 'Member'),
+			address: addresses.member
+		}
+	} as const;
 	const client = loadConfidentialClient({
 		MICROSOFT_CLIENT_ID: onboarding.clientId,
 		MICROSOFT_CLIENT_CERTIFICATE: onboarding.certificatePem,
@@ -47,12 +56,13 @@ async function makeSimulatedContext(): Promise<TenantSetupContext> {
 			redirectUri: REDIRECT_URI,
 			logger: makeLogger(BRIDGE_SERVICE_NAME, 'silent'),
 			// Graph is quick to answer here, so the wait for it to see a new app is short.
-			retry: { intervalMs: 5, limitMs: 100 }
+			retry: { intervalMs: 5, limitMs: 100 },
+			assignmentRetry: { intervalMs: 5, limitMs: 100 }
 		}),
 		bridgeAppId: microsoft.clientId,
 		onboardingAppId: onboarding.clientId,
 		signIn: async (url, account, answer) => {
-			const page = await answerOnboardingApp(url, accounts[account], answer);
+			const page = await answerOnboardingApp(url, accounts[account].address, answer);
 			if (page.location !== null) return { kind: 'redirect', url: page.location };
 			return {
 				kind: 'refused',
@@ -60,6 +70,26 @@ async function makeSimulatedContext(): Promise<TenantSetupContext> {
 			};
 		},
 		organization: tenant,
+		accounts,
+		addAccount: (address, type) => microsoft.control.addUser(tenant.id, address, type),
+		assignByHand: (accountId) =>
+			microsoft.control.assignByHand(tenant.id, microsoft.clientId, accountId),
+		signInToBridge: async (account) => {
+			const url = new URL(`/${tenant.id}/oauth2/v2.0/authorize`, microsoft.authorityUrl);
+			url.search = new URLSearchParams({
+				client_id: microsoft.clientId,
+				response_type: 'code',
+				redirect_uri: `${microsoft.authorityUrl}/signin/callback`,
+				scope: SIGN_IN_SCOPES.join(' '),
+				state: 'link',
+				code_challenge: 'challenge',
+				code_challenge_method: 'S256'
+			}).toString();
+			const form = readForm((await visit(url)).html, url);
+			const answered = await visit(makeSubmissionUrl(form, { login: accounts[account].address }));
+			if (answered.location?.searchParams.has('code') === true) return 'signed in';
+			return answered.html.includes('not assigned') ? 'not assigned' : 'other';
+		},
 		listApplications: () => microsoft.control.listApplications(tenant.id),
 		scriptFault: (call, status) => microsoft.control.scriptSetupFault(call, status),
 		consentIndividually: (appId, count) =>

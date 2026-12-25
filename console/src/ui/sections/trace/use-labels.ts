@@ -22,7 +22,8 @@ const ACTION_KEYS: Readonly<Record<TraceAction, MessageKey>> = {
 	'allowlist.set': 'trace.action.allowlistSet',
 	'connection.ask': 'trace.action.connectionAsk',
 	'connection.revoke': 'trace.action.connectionRevoke',
-	'connection.use': 'trace.action.connectionUse'
+	'connection.use': 'trace.action.connectionUse',
+	'tenant.setup': 'trace.action.tenantSetup'
 };
 
 // How an outcome is worded and what its chip's tone says, which only backs the words up: a refusal

@@ -39,8 +39,24 @@ export interface TenantSetupContext {
 		readonly name: string;
 		readonly verifiedDomains: readonly string[];
 	};
-	// The enterprise applications the tenant holds, each with its grants.
+	// The enterprise applications the tenant holds, each with its grants and the accounts assigned.
 	readonly listApplications: () => Promise<readonly HeldApplication[]>;
+	// The tenant's two accounts: the one that administers it, and a member, each by its object id and
+	// by the address that Graph finds it under.
+	readonly accounts: {
+		readonly admin: { readonly id: string; readonly address: string };
+		readonly member: { readonly id: string; readonly address: string };
+	};
+	// Makes another account of the tenant, and gives its object id, or null where the target cannot.
+	readonly addAccount: ((address: string, type: 'Member' | 'Guest') => Promise<string>) | null;
+	// A tenant admin who assigns an account to the LINAGORA app by hand, or null where the target
+	// cannot.
+	readonly assignByHand: ((accountId: string) => Promise<void>) | null;
+	// Signs the account in to the LINAGORA app, as an internal user does to link: Microsoft lets it
+	// in, or refuses it because it is not assigned to an app that requires assignment. Null where the
+	// target cannot.
+	readonly signInToBridge:
+		((account: 'admin' | 'member') => Promise<'signed in' | 'not assigned' | 'other'>) | null;
 	// Has Microsoft refuse the next call of the setup, or null where the target cannot.
 	readonly scriptFault: ((call: SetupCall, status: number) => Promise<void>) | null;
 	// Has accounts of the tenant consent to the app each for themselves alone, which gives the app a
@@ -289,6 +305,118 @@ export function describeTenantSetupContract(
 				await tenant.scriptFault('grant', 400);
 
 				const refused = await session.grantToAllAccounts(held, SIGN_IN_SCOPES);
+
+				expect(refused).toMatchObject({ ok: false, failure: 'REFUSED' });
+			});
+		});
+
+		it('finds the accounts of the tenant that carry an address, none, one or several, and finds none of another tenant', async (testContext) => {
+			await withSession(async (session, tenant) => {
+				if (tenant.addAccount === null) return testContext.skip('The target cannot add an account');
+				const sameAddress = 'twin@contoso.test';
+				const member = await tenant.addAccount(sameAddress, 'Member');
+				const guest = await tenant.addAccount(sameAddress, 'Guest');
+
+				const found = expectOk(await session.findAccounts(tenant.accounts.member.address));
+				const several = expectOk(await session.findAccounts(sameAddress));
+				const none = expectOk(await session.findAccounts('nobody@contoso.test'));
+				const quoted = expectOk(await session.findAccounts("o'brien@contoso.test"));
+
+				expect(found).toEqual([{ id: tenant.accounts.member.id }]);
+				expect(several.map(({ id }) => id).sort()).toEqual([member, guest].sort());
+				expect(none).toEqual([]);
+				expect(quoted).toEqual([]);
+			});
+		});
+
+		it('assigns an account to the LINAGORA app, which lets every account in until the app requires assignment, then only the accounts assigned', async (testContext) => {
+			await withSession(async (session, tenant) => {
+				if (tenant.signInToBridge === null) {
+					return testContext.skip('The target cannot sign an account in to the app');
+				}
+				const application = expectOk(await session.addApplication(tenant.bridgeAppId));
+				expectOk(await session.grantToAllAccounts(application, SIGN_IN_SCOPES));
+				const before = expectOk(await session.listAssignedPrincipals(application));
+
+				expectOk(await session.assignAccount(application, tenant.accounts.member));
+				const assigned = expectOk(await session.listAssignedPrincipals(application));
+				const letIn = [await tenant.signInToBridge('member'), await tenant.signInToBridge('admin')];
+				expectOk(await session.requireAssignment(application));
+				const held = findHeld(await tenant.listApplications(), tenant.bridgeAppId);
+				const afterRequirement = [
+					await tenant.signInToBridge('member'),
+					await tenant.signInToBridge('admin')
+				];
+
+				expect(application.assignmentRequired).toBe(false);
+				expect([...before]).toEqual([]);
+				expect([...assigned]).toEqual([tenant.accounts.member.id]);
+				expect(letIn).toEqual(['signed in', 'signed in']);
+				expect(held?.assignmentRequired).toBe(true);
+				expect(held?.assignedAccountIds).toEqual([tenant.accounts.member.id]);
+				expect(afterRequirement).toEqual(['signed in', 'not assigned']);
+				const read = expectOk(await session.findApplication(tenant.bridgeAppId));
+				expect(read?.assignmentRequired).toBe(true);
+			});
+		});
+
+		it('refuses the assignment of an account that the app already holds, which is why the assignments are read first', async () => {
+			await withSession(async (session, tenant) => {
+				const application = expectOk(await session.addApplication(tenant.bridgeAppId));
+				expectOk(await session.assignAccount(application, tenant.accounts.member));
+
+				const second = await session.assignAccount(application, tenant.accounts.member);
+
+				expect(second).toMatchObject({ ok: false, failure: 'REFUSED' });
+			});
+		});
+
+		it('reads the assignments of an app past the first page of them', async (testContext) => {
+			await withSession(async (session, tenant) => {
+				if (tenant.addAccount === null || tenant.assignByHand === null) {
+					return testContext.skip('The target cannot add accounts and assign them by hand');
+				}
+				const application = expectOk(await session.addApplication(tenant.bridgeAppId));
+				const ids = [tenant.accounts.member.id];
+				for (let made = 0; made < MORE_THAN_A_PAGE; made += 1) {
+					const id = await tenant.addAccount(`person-${made}@contoso.test`, 'Member');
+					ids.push(id);
+					await tenant.assignByHand(id);
+				}
+				expectOk(await session.assignAccount(application, tenant.accounts.member));
+
+				const assigned = expectOk(await session.listAssignedPrincipals(application));
+
+				expect([...assigned].sort()).toEqual([...ids].sort());
+			});
+		});
+
+		it('waits for Graph to see an app that it has just added, for its assignments and its requirement', async (testContext) => {
+			await withSession(async (session, tenant) => {
+				if (tenant.scriptFault === null) return testContext.skip('The target cannot script faults');
+				const application = expectOk(await session.addApplication(tenant.bridgeAppId));
+				await tenant.scriptFault('assign', 400);
+				await tenant.scriptFault('requireAssignment', 404);
+
+				const assigned = await session.assignAccount(application, tenant.accounts.member);
+				const required = await session.requireAssignment(application);
+
+				expect(assigned.ok).toBe(true);
+				expect(required.ok).toBe(true);
+			});
+		});
+
+		it('does not wait for an app that it did not add, whose assignment Graph refuses once', async (testContext) => {
+			await withSession(async (session, tenant) => {
+				if (tenant.scriptFault === null || tenant.consentIndividually === null) {
+					return testContext.skip('The target cannot script faults or have accounts consent');
+				}
+				await tenant.consentIndividually(tenant.bridgeAppId, 1);
+				const held = expectOk(await session.findApplication(tenant.bridgeAppId));
+				if (held === null) throw new Error('The tenant holds no LINAGORA app');
+				await tenant.scriptFault('assign', 400);
+
+				const refused = await session.assignAccount(held, tenant.accounts.member);
 
 				expect(refused).toMatchObject({ ok: false, failure: 'REFUSED' });
 			});

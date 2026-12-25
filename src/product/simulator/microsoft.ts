@@ -54,7 +54,11 @@ export const SETUP_CALLS = [
 	'findApplication',
 	'addApplication',
 	'grant',
-	'removeApplication'
+	'removeApplication',
+	'findAccount',
+	'listAssignments',
+	'assign',
+	'requireAssignment'
 ] as const;
 
 export type SetupCall = (typeof SETUP_CALLS)[number];
@@ -255,6 +259,9 @@ export class SimulatedMicrosoft {
 	readonly #deletedUserIds = new Set<string>();
 	readonly #faults = new Map<CallingOperation, ScriptedFault[]>();
 	readonly #setupFaults = new Map<SetupCall, number[]>();
+	readonly #heldSetupCalls = new Map<SetupCall, PromiseWithResolvers<void>>();
+	// The holds that a call is waiting at.
+	readonly #waitingSetupCalls = new Set<PromiseWithResolvers<void>>();
 	// The tenants whose tenant admin consented to FILE_SCOPES, which no sign-in asks for.
 	readonly #fileConsents = new Set<string>();
 	// The access tokens that read files.
@@ -372,6 +379,31 @@ export class SimulatedMicrosoft {
 		this.#setupFaults.clear();
 	}
 
+	// The next call of a tenant setup waits, unanswered, until `releaseSetupCalls`, as a call that
+	// Microsoft takes long over does: a test sees the setup stand at that step, and may stop the
+	// platform there. The calls after it are answered.
+	holdSetupCall(call: SetupCall): void {
+		if (!this.#heldSetupCalls.has(call)) {
+			this.#heldSetupCalls.set(call, Promise.withResolvers<void>());
+		}
+	}
+
+	async waitIfSetupCallHeld(call: SetupCall): Promise<void> {
+		const held = this.#heldSetupCalls.get(call);
+		if (held === undefined) return;
+		this.#heldSetupCalls.delete(call);
+		this.#waitingSetupCalls.add(held);
+		await held.promise;
+	}
+
+	releaseSetupCalls(): void {
+		for (const held of [...this.#heldSetupCalls.values(), ...this.#waitingSetupCalls]) {
+			held.resolve();
+		}
+		this.#heldSetupCalls.clear();
+		this.#waitingSetupCalls.clear();
+	}
+
 	// The next call of the tenant setup's kind is refused with this status, after those scripted
 	// before it.
 	scriptSetupFault(call: SetupCall, status: number): void {
@@ -435,6 +467,23 @@ export class SimulatedMicrosoft {
 	// A user's id is unique across tenants, as an Entra object id is.
 	findUserById(userId: string): SimulatedUser | null {
 		return this.#users.find((user) => user.id === userId) ?? null;
+	}
+
+	// The accounts of the tenant that carry the address, a guest's among them, since Graph's `mail`
+	// holds a guest's address too, and a member's user principal name alone is their address: a
+	// guest's holds #EXT#. A deleted account is no more among them.
+	findAccountsByAddress(
+		tenantId: string,
+		address: string,
+		property: 'mail' | 'userPrincipalName'
+	): readonly SimulatedUser[] {
+		return this.#users.filter(
+			(user) =>
+				user.tenantId === tenantId &&
+				(property === 'mail' || user.type === 'Member') &&
+				user.email.toLowerCase() === address.toLowerCase() &&
+				!this.#deletedUserIds.has(user.id)
+		);
 	}
 
 	// A member's user principal name is their address here; a B2B guest's holds #EXT# (User
@@ -590,6 +639,13 @@ export class SimulatedMicrosoft {
 		// 2026-12-24).
 		if (isOnboarding && !this.#consentToOnboardingApp(user, scopes)) {
 			return { ok: false, problem: 'needs admin approval' };
+		}
+		// An app that requires assignment lets only the accounts assigned to it sign in: "Specifies
+		// whether an appRoleAssignment to a user or group is required before Microsoft Entra ID will
+		// issue a user or access token to the application" (Update serviceprincipal, updated
+		// 2026-05-19, read 2026-12-24).
+		if (!isOnboarding && !this.directory.isSignInAllowed(user.tenantId, clientId, user.id)) {
+			return { ok: false, problem: 'not assigned' };
 		}
 		const code = randomBytes(32).toString('base64url');
 		this.#codes.set(code, {
