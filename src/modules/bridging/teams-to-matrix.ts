@@ -385,12 +385,24 @@ export async function bridgeNotifiedMessage(
 	// What the bridge shows nothing of, as a card, a notice tells at the message's first relay.
 	const unshownAttachments = isRelayed ? 0 : message.unshownAttachments;
 	if (hasNothingToShow(text, images, files, unshownAttachments)) {
-		if (edit?.kind === 'handled' && edit.outcome === 'edited') {
-			return withReactions(deps, message, edit, true, sentReactions);
+		if (!isRelayed) return makeHandled('unsupported', ids);
+		// The reactions of a message the room shows cross with no message to post, so that the room
+		// follows its members before them as it does before a message: a user who linked since may react
+		// before the room review of their link has run, when their account is not in the room yet (#17).
+		if (message.reactions.length > 0) {
+			const photoSource = {
+				linkId: notified.linkId,
+				tenantId: fresh.access.tenantId,
+				accesses,
+				ids
+			};
+			const opening = { historyState: 'imported', sentAt: null } as const;
+			const room = await ensureRoomToPostIn(deps, message.chatId, decision, opening, photoSource);
+			if (!room.ok) return handleUnopenedRoom(room, ids);
 		}
-		return isRelayed
-			? relayMappedReactions(deps, message, sentReactions, ids)
-			: makeHandled('unsupported', ids);
+		return edit?.kind === 'handled' && edit.outcome === 'edited'
+			? withReactions(deps, message, edit, true, sentReactions)
+			: relayMappedReactions(deps, message, sentReactions, ids);
 	}
 	// A message that opens a portal room comes after the chat's recent messages (#98).
 	if (!isRelayed) {

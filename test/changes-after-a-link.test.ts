@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { actAsBridgeBot, findMembership } from './harness/closed-rooms.js';
 import { hideIssuedTokens } from './harness/linking.js';
 import { waitForLogLine } from './harness/log-lines.js';
 import { fetchNotificationCount } from './harness/metrics.js';
@@ -8,18 +9,20 @@ import {
 	linkGuestWithSubscription,
 	waitForContents,
 	waitForInboxPassToEnd,
+	waitForInvite,
 	waitForLeave
 } from './harness/portal-rooms.js';
-import { withRoomReviewsHeld } from './harness/postgres.js';
+import { fetchRoomReviewCount, withRoomReviewsHeld } from './harness/postgres.js';
 import { useStack, type Stack } from './harness/stack.js';
 import { addPartnerGuest, linkAddedGuest } from './harness/subscriptions.js';
+import { waitForValue } from './harness/wait.js';
 
 const EDIT_NOT_SHOWN =
 	'Ce message a été modifié dans Teams, mais la modification ne peut pas être affichée ici : ouvrez Teams pour la voir.';
 
 describe('a change that an internal user who linked makes in Teams', () => {
 	const stack = useStack({
-		internalUsers: ['kim', 'lou', 'moe', 'nat']
+		internalUsers: ['kim', 'lou', 'moe', 'nat', 'mia', 'ned', 'ora', 'pia', 'qui']
 	});
 	// The tokens the bridge's refreshes got join the canaries before the logs of a test are checked.
 	afterEach(async () => {
@@ -73,6 +76,84 @@ describe('a change that an internal user who linked makes in Teams', () => {
 			'm.new_content': { msgtype: 'm.text', body: second },
 			'm.relates_to': { rel_type: 'm.replace', event_id: before?.eventId }
 		});
+	});
+
+	it("is the reaction that shows in a 1:1's room under their own account when it comes before the room review of their link, the room following its members first", async () => {
+		const { keeper, late, chat, posted, room, before } = await openRoomWithTeamsUser(
+			stack(),
+			'mia',
+			'ned'
+		);
+		const { databaseUrl } = stack();
+
+		const during = await withRoomReviewsHeld(databaseUrl, async () => {
+			const linked = await linkAddedGuest(stack(), late);
+			await stack().simulator.addReaction(chat.id, posted.messageId, late.teamsUserId, '👍');
+			const reactions = await waitForValue(async () => {
+				const found = await keeper.user.matrix.fetchReactions(room.roomId);
+				return found.length >= 1 ? found : null;
+			}, 'the reaction in the portal room, under the account of the user who linked');
+			return {
+				linked,
+				reactions,
+				members: await actAsBridgeBot(stack()).fetchMembers(room.roomId),
+				waiting: await fetchRoomReviewCount(databaseUrl, chat.id)
+			};
+		});
+
+		// The review waited all along: the reaction made the room hold its members.
+		expect(during.waiting).toBe(1);
+		expect(during.reactions).toEqual([
+			{
+				eventId: expect.any(String),
+				sender: during.linked.user.matrix.userId,
+				relatesTo: before?.eventId,
+				key: '👍'
+			}
+		]);
+		expect(findMembership(during.members, room.ghostUserId)).toBe('leave');
+		expect(findMembership(during.members, during.linked.user.matrix.userId)).toBe('join');
+	});
+
+	it("is the reaction that shows in a group's room under their own account when it comes before the room review of their link, the last of the chat's members to link", async () => {
+		const keeper = await linkGuestWithSubscription(stack(), 'ora');
+		const other = await linkGuestWithSubscription(stack(), 'qui');
+		const late = await addPartnerGuest(stack(), 'pia');
+		const chat = await stack().simulator.createChat(
+			'group',
+			[keeper.teamsUserId, other.teamsUserId, late.teamsUserId],
+			'Projet'
+		);
+		const text = stack().logGuard.makeCanary();
+		const posted = await stack().simulator.postMessage(chat.id, late.teamsUserId, `<p>${text}</p>`);
+		const { roomId } = await waitForInvite(keeper);
+		await keeper.user.matrix.joinRoom(roomId);
+		await other.user.matrix.joinRoom((await waitForInvite(other)).roomId);
+		const greeting = await waitForValue(async () => {
+			const messages = await keeper.user.matrix.fetchRoomMessages(roomId);
+			return messages.find(({ body }) => body === text) ?? null;
+		}, 'the message of the Teams user who links later, in the portal room');
+		const { databaseUrl } = stack();
+
+		const during = await withRoomReviewsHeld(databaseUrl, async () => {
+			const linked = await linkAddedGuest(stack(), late);
+			await stack().simulator.addReaction(chat.id, posted.messageId, late.teamsUserId, '👍');
+			const reactions = await waitForValue(async () => {
+				const found = await keeper.user.matrix.fetchReactions(roomId);
+				return found.length >= 1 ? found : null;
+			}, 'the reaction in the portal room, under the account of the user who linked');
+			return { linked, reactions, waiting: await fetchRoomReviewCount(databaseUrl, chat.id) };
+		});
+
+		expect(during.waiting).toBe(1);
+		expect(during.reactions).toEqual([
+			{
+				eventId: expect.any(String),
+				sender: during.linked.user.matrix.userId,
+				relatesTo: greeting.eventId,
+				key: '👍'
+			}
+		]);
 	});
 });
 
