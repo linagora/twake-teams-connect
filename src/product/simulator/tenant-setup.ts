@@ -3,6 +3,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 
 import { readQuery } from './html.js';
+import type { SimulatedEnterpriseApplication } from './directory.js';
 import type { SetupCall, SimulatedMicrosoft, SimulatedUser } from './microsoft.js';
 
 // What a tenant setup asks of Graph in its tenant admin's session: the tenant's enterprise
@@ -30,10 +31,21 @@ const WRITE_APPLICATIONS = ['Application.ReadWrite.All'];
 // (docs/research/2026-12-23-tenant-setup-run.md, section 8.2).
 const READ_GRANTS = [...READ_APPLICATIONS, 'DelegatedPermissionGrant.ReadWrite.All'];
 const WRITE_GRANTS = ['DelegatedPermissionGrant.ReadWrite.All'];
+// The accounts are read with "User.ReadBasic.All" at the least (List users, updated 2026-05-14, read
+// 2026-12-24); the assignments of an app are read with Application.Read.All and granted with
+// AppRoleAssignment.ReadWrite.All, with Application.Read.All beside it (List appRoleAssignedTo,
+// updated 2026-05-14, and Grant an appRoleAssignment for a service principal, updated 2025-07-23,
+// both read 2026-12-24).
+const READ_ACCOUNTS = ['User.ReadBasic.All', 'User.Read.All', 'Directory.Read.All'];
+const WRITE_ASSIGNMENTS = ['AppRoleAssignment.ReadWrite.All'];
 
 // Graph gives a collection in pages, each linking the next with `@odata.nextLink`. The simulator's
 // page of grants is short, so that a test meets more than one.
 const GRANTS_PAGE_SIZE = 10;
+const ASSIGNMENTS_PAGE_SIZE = 10;
+
+// The access that an assignment gives where the app defines no role of its own.
+const DEFAULT_ACCESS_ROLE = '00000000-0000-0000-0000-000000000000';
 
 const newApplication = z.object({ appId: z.guid().transform((id) => id.toLowerCase()) });
 const newGrant = z.object({
@@ -44,6 +56,23 @@ const newGrant = z.object({
 	scope: z.string().min(1)
 });
 const grantChange = z.object({ scope: z.string().min(1) });
+const newAssignment = z.object({
+	principalId: z.guid(),
+	resourceId: z.guid(),
+	appRoleId: z.guid()
+});
+const requirementChange = z.object({ appRoleAssignmentRequired: z.boolean() });
+const handAssignment = z.object({
+	appId: z.guid().transform((id) => id.toLowerCase()),
+	userId: z.guid()
+});
+const handRequirement = z.object({
+	appId: z.guid().transform((id) => id.toLowerCase()),
+	isRequired: z.boolean()
+});
+// The filters that a lookup of an account by its address makes: `mail eq '…'` or `userPrincipalName
+// eq '…'`, the address quoted with its quotes doubled.
+const ACCOUNT_FILTER = /^(mail|userPrincipalName) eq '((?:[^']|'')*)'$/;
 const individualGrants = z.object({
 	appId: z.guid().transform((id) => id.toLowerCase()),
 	count: z.number().int().min(1).max(100)
@@ -53,6 +82,12 @@ const APP_ID_FILTER = /^appId eq '([0-9a-fA-F-]{36})'$/;
 interface Session {
 	readonly user: SimulatedUser;
 	readonly scopes: readonly string[];
+}
+
+// An enterprise application as Graph tells it: its assignment requirement is `appRoleAssignmentRequired`.
+function toServicePrincipal(application: SimulatedEnterpriseApplication): object {
+	const { assignmentRequired, ...rest } = application;
+	return { ...rest, appRoleAssignmentRequired: assignmentRequired };
 }
 
 function sendGraphError(
@@ -99,12 +134,12 @@ export function registerTenantSetupRoutes(
 	// token it never issued with 401, and a call that the token's permissions do not allow with 403,
 	// as a test may have it refuse a call that they allow. Only an account that administers its tenant
 	// gets a token of the onboarding app, so that no call checks the account's role again.
-	const authorize = (
+	const authorize = async (
 		request: FastifyRequest,
 		reply: FastifyReply,
 		allowedBy: readonly string[],
 		call: SetupCall
-	): Session | FastifyReply => {
+	): Promise<Session | FastifyReply> => {
 		const token = /^Bearer (.+)$/.exec(request.headers.authorization ?? '')?.[1];
 		const access = token === undefined ? null : microsoft.findOnboardingAccess(token);
 		if (access === null) {
@@ -118,6 +153,7 @@ export function registerTenantSetupRoutes(
 		if (!access.scopes.some((scope) => allowedBy.includes(scope))) {
 			return sendGraphError(reply, 403, FORBIDDEN.code, FORBIDDEN.message);
 		}
+		await microsoft.waitIfSetupCallHeld(call);
 		const fault = microsoft.takeSetupFault(call);
 		return fault === null ? access : sendScriptedFault(reply, fault);
 	};
@@ -125,7 +161,7 @@ export function registerTenantSetupRoutes(
 		!('user' in authorized && 'scopes' in authorized);
 
 	app.get('/v1.0/servicePrincipals', async (request, reply) => {
-		const authorized = authorize(request, reply, READ_APPLICATIONS, 'findApplication');
+		const authorized = await authorize(request, reply, READ_APPLICATIONS, 'findApplication');
 		if (isReply(authorized)) return authorized;
 		const filter = readQuery(request.url).get('$filter');
 		const appId = filter === null ? null : (APP_ID_FILTER.exec(filter)?.[1]?.toLowerCase() ?? null);
@@ -135,12 +171,14 @@ export function registerTenantSetupRoutes(
 		const held = directory.listApplications(authorized.user.tenantId);
 		return {
 			'@odata.context': 'https://graph.microsoft.com/v1.0/$metadata#servicePrincipals',
-			value: held.filter((application) => appId === null || application.appId === appId)
+			value: held
+				.filter((application) => appId === null || application.appId === appId)
+				.map(toServicePrincipal)
 		};
 	});
 
 	app.post('/v1.0/servicePrincipals', async (request, reply) => {
-		const authorized = authorize(request, reply, WRITE_APPLICATIONS, 'addApplication');
+		const authorized = await authorize(request, reply, WRITE_APPLICATIONS, 'addApplication');
 		if (isReply(authorized)) return authorized;
 		const parsed = newApplication.safeParse(request.body);
 		if (!parsed.success) {
@@ -163,13 +201,34 @@ export function registerTenantSetupRoutes(
 				'A conflicting object with one or more of the specified property values is present in the directory.'
 			);
 		}
-		return reply.code(201).header('request-id', randomUUID()).send(added);
+		return reply.code(201).header('request-id', randomUUID()).send(toServicePrincipal(added));
+	});
+
+	// An admin has the app let only the accounts assigned to it sign in: "204 No Content" (Update
+	// serviceprincipal, updated 2026-05-19, read 2026-12-24).
+	app.patch<{ Params: { id: string } }>('/v1.0/servicePrincipals/:id', async (request, reply) => {
+		const authorized = await authorize(request, reply, WRITE_APPLICATIONS, 'requireAssignment');
+		if (isReply(authorized)) return authorized;
+		const parsed = requirementChange.safeParse(request.body);
+		if (!parsed.success) {
+			return sendGraphError(reply, 400, 'Request_BadRequest', 'Invalid property.');
+		}
+		if (
+			!directory.setAssignmentRequired(
+				authorized.user.tenantId,
+				request.params.id,
+				parsed.data.appRoleAssignmentRequired
+			)
+		) {
+			return sendGraphError(reply, 404, 'Request_ResourceNotFound', 'The resource does not exist.');
+		}
+		return reply.code(204).send();
 	});
 
 	// Deleting an enterprise application takes its grants with it, and a session's token goes on
 	// working after the deletion of its own app's (runs of 2026-12-22 to 24).
 	app.delete<{ Params: { id: string } }>('/v1.0/servicePrincipals/:id', async (request, reply) => {
-		const authorized = authorize(request, reply, WRITE_APPLICATIONS, 'removeApplication');
+		const authorized = await authorize(request, reply, WRITE_APPLICATIONS, 'removeApplication');
 		if (isReply(authorized)) return authorized;
 		if (!directory.removeApplication(authorized.user.tenantId, request.params.id)) {
 			return sendGraphError(reply, 404, 'Request_ResourceNotFound', 'The resource does not exist.');
@@ -180,7 +239,7 @@ export function registerTenantSetupRoutes(
 	app.get<{ Params: { id: string } }>(
 		'/v1.0/servicePrincipals/:id/oauth2PermissionGrants',
 		async (request, reply) => {
-			const authorized = authorize(request, reply, READ_GRANTS, 'grant');
+			const authorized = await authorize(request, reply, READ_GRANTS, 'grant');
 			if (isReply(authorized)) return authorized;
 			const { tenantId } = authorized.user;
 			if (directory.findApplication(tenantId, request.params.id) === null) {
@@ -205,8 +264,98 @@ export function registerTenantSetupRoutes(
 		}
 	);
 
+	// The accounts of the tenant that carry an address, as their mail or as their user principal name,
+	// each by its object id: none, one, or several.
+	app.get('/v1.0/users', async (request, reply) => {
+		const authorized = await authorize(request, reply, READ_ACCOUNTS, 'findAccount');
+		if (isReply(authorized)) return authorized;
+		const match = ACCOUNT_FILTER.exec(readQuery(request.url).get('$filter') ?? '');
+		const [, property, quoted] = match ?? [];
+		if (property !== 'mail' && property !== 'userPrincipalName') {
+			return sendGraphError(reply, 400, 'Request_UnsupportedQuery', 'The filter is not supported.');
+		}
+		const accounts = microsoft.findAccountsByAddress(
+			authorized.user.tenantId,
+			(quoted ?? '').replaceAll("''", "'"),
+			property
+		);
+		return { value: accounts.map(({ id }) => ({ id })) };
+	});
+
+	// The accounts assigned to an app, in pages like the grants.
+	app.get<{ Params: { id: string } }>(
+		'/v1.0/servicePrincipals/:id/appRoleAssignedTo',
+		async (request, reply) => {
+			const authorized = await authorize(request, reply, READ_APPLICATIONS, 'listAssignments');
+			if (isReply(authorized)) return authorized;
+			const { tenantId } = authorized.user;
+			if (directory.findApplication(tenantId, request.params.id) === null) {
+				return sendGraphError(
+					reply,
+					404,
+					'Request_ResourceNotFound',
+					'The resource does not exist.'
+				);
+			}
+			const assignments = directory.listAssignments(tenantId, request.params.id);
+			const skipped = Number(readQuery(request.url).get('$skiptoken') ?? '0');
+			const offset = Number.isInteger(skipped) && skipped >= 0 ? skipped : 0;
+			const next = offset + ASSIGNMENTS_PAGE_SIZE;
+			const path = request.url.split('?')[0] ?? '';
+			return {
+				value: assignments.slice(offset, next).map((assignment) => ({
+					...assignment,
+					principalType: 'User',
+					appRoleId: DEFAULT_ACCESS_ROLE
+				})),
+				...(next < assignments.length
+					? { '@odata.nextLink': `http://${request.headers.host}${path}?$skiptoken=${next}` }
+					: {})
+			};
+		}
+	);
+
+	// An account is assigned to an app once, with `201 Created`; a second assignment of the account is
+	// refused with a 400.
+	app.post<{ Params: { id: string } }>(
+		'/v1.0/servicePrincipals/:id/appRoleAssignedTo',
+		async (request, reply) => {
+			const authorized = await authorize(request, reply, WRITE_ASSIGNMENTS, 'assign');
+			if (isReply(authorized)) return authorized;
+			const { tenantId } = authorized.user;
+			const parsed = newAssignment.safeParse(request.body);
+			if (!parsed.success || parsed.data.resourceId !== request.params.id) {
+				return sendGraphError(reply, 400, 'Request_BadRequest', 'Invalid assignment.');
+			}
+			if (microsoft.findUser(tenantId, parsed.data.principalId) === null) {
+				return sendGraphError(reply, 400, 'Request_BadRequest', 'Unable to find the principal.');
+			}
+			const added = directory.addAssignment(tenantId, request.params.id, parsed.data.principalId);
+			if (added === 'unknown application') {
+				return sendGraphError(
+					reply,
+					404,
+					'Request_ResourceNotFound',
+					'The resource does not exist.'
+				);
+			}
+			if (added === 'exists') {
+				return sendGraphError(
+					reply,
+					400,
+					'Request_BadRequest',
+					'Permission being assigned already exists on the object.'
+				);
+			}
+			return reply
+				.code(201)
+				.header('request-id', randomUUID())
+				.send({ ...added, principalType: 'User', appRoleId: DEFAULT_ACCESS_ROLE });
+		}
+	);
+
 	app.post('/v1.0/oauth2PermissionGrants', async (request, reply) => {
-		const authorized = authorize(request, reply, WRITE_GRANTS, 'grant');
+		const authorized = await authorize(request, reply, WRITE_GRANTS, 'grant');
 		if (isReply(authorized)) return authorized;
 		const parsed = newGrant.safeParse(request.body);
 		if (!parsed.success) {
@@ -236,7 +385,7 @@ export function registerTenantSetupRoutes(
 	app.patch<{ Params: { id: string } }>(
 		'/v1.0/oauth2PermissionGrants/:id',
 		async (request, reply) => {
-			const authorized = authorize(request, reply, WRITE_GRANTS, 'grant');
+			const authorized = await authorize(request, reply, WRITE_GRANTS, 'grant');
 			if (isReply(authorized)) return authorized;
 			const parsed = grantChange.safeParse(request.body);
 			if (!parsed.success) {
@@ -267,6 +416,9 @@ export function registerTenantSetupRoutes(
 			return {
 				applications: directory.listApplications(tenantId).map((application) => ({
 					...application,
+					assignedAccountIds: directory
+						.listAssignments(tenantId, application.id)
+						.map(({ principalId }) => principalId),
 					grants: directory.listGrantsOf(tenantId, application.id).map((grant) => ({
 						consentType: grant.consentType,
 						principalId: grant.principalId,
@@ -275,6 +427,32 @@ export function registerTenantSetupRoutes(
 					}))
 				}))
 			};
+		}
+	);
+
+	// A tenant admin who assigned an account to an app, or required assignment on it, by hand.
+	app.post<{ Params: { tenantId: string } }>(
+		'/_control/tenants/:tenantId/assignments',
+		async (request, reply) => {
+			const parsed = handAssignment.safeParse(request.body);
+			if (!parsed.success) return reply.code(400).send({ error: 'Expected an app id and a user' });
+			const { tenantId } = request.params;
+			const application = directory.findApplicationByAppId(tenantId, parsed.data.appId);
+			if (application === null) return reply.code(404).send({ error: 'Unknown app' });
+			const added = directory.addAssignment(tenantId, application.id, parsed.data.userId);
+			return reply.code(typeof added === 'string' ? 409 : 204).send();
+		}
+	);
+	app.post<{ Params: { tenantId: string } }>(
+		'/_control/tenants/:tenantId/assignment-required',
+		async (request, reply) => {
+			const parsed = handRequirement.safeParse(request.body);
+			if (!parsed.success) return reply.code(400).send({ error: 'Expected an app id and a flag' });
+			const { tenantId } = request.params;
+			const application = directory.findApplicationByAppId(tenantId, parsed.data.appId);
+			if (application === null) return reply.code(404).send({ error: 'Unknown app' });
+			directory.setAssignmentRequired(tenantId, application.id, parsed.data.isRequired);
+			return reply.code(204).send();
 		}
 	);
 

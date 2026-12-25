@@ -108,6 +108,7 @@ const setupFault = z.object({
 	call: z.enum(SETUP_CALLS),
 	status: z.number().int().min(400).max(599)
 });
+const setupHold = z.object({ call: z.enum(SETUP_CALLS) });
 const scriptedFaults = z.object({
 	operation: z.enum(CALLING_OPERATIONS),
 	faults: z
@@ -310,6 +311,18 @@ export function makeSimulatorServer(
 		const parsed = setupFault.safeParse(request.body);
 		if (!parsed.success) return reply.code(400).send({ error: 'Expected a call and a status' });
 		microsoft.scriptSetupFault(parsed.data.call, parsed.data.status);
+		return reply.code(204).send();
+	});
+
+	// The next call of a tenant setup waits, unanswered, until it is released.
+	app.post('/_control/setup-holds', async (request, reply) => {
+		const parsed = setupHold.safeParse(request.body);
+		if (!parsed.success) return reply.code(400).send({ error: 'Expected a call' });
+		microsoft.holdSetupCall(parsed.data.call);
+		return reply.code(204).send();
+	});
+	app.post('/_control/setup-holds/release', async (_request, reply) => {
+		microsoft.releaseSetupCalls();
 		return reply.code(204).send();
 	});
 
