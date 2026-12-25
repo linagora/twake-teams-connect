@@ -110,6 +110,8 @@ The texts of each language use these words for the recurring terms. The French a
 | Teams chat | discussion Teams | Teams chat | Teams-Chat | chat de Teams |
 | command (the bridge bot's) | commande | command | Befehl | comando |
 | end-to-end encryption | chiffrement de bout en bout | end-to-end encryption | Ende-zu-Ende-Verschlüsselung | cifrado de extremo a extremo |
+| access being prepared (a tenant's, for a person) | accès en cours de préparation | access being prepared | Zugriff wird vorbereitet | acceso que se está preparando |
+| access ready | accès prêt | access ready | Zugriff steht bereit | acceso listo |
 
 | Term | `it` | `ru` | `vi` |
 | ---- | ---- | ---- | ---- |
@@ -138,6 +140,8 @@ The texts of each language use these words for the recurring terms. The French a
 | Teams chat | chat di Teams | чат Teams | cuộc trò chuyện Teams |
 | command | comando | команда | lệnh |
 | end-to-end encryption | crittografia end-to-end | сквозное шифрование | mã hóa đầu cuối |
+| access being prepared | accesso in preparazione | доступ подготавливается | quyền truy cập đang được chuẩn bị |
+| access ready | accesso pronto | доступ готов | quyền truy cập sẵn sàng |
 
 Product names stay as they are in every language: Twake Chat, Microsoft Teams, Microsoft 365, Microsoft Entra, LINAGORA, and the names of the app and of the script, which `src/i18n/names.ts` holds.
 

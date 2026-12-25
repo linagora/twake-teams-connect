@@ -39,32 +39,58 @@ const signInUrlList = z.array(z.object({ tenant: z.string(), url: z.string() }))
 
 export type SignInUrls = z.infer<typeof signInUrlList>;
 
+// The names of the tenants whose access is being prepared for the person a notice speaks to: the
+// account there is not ready, so that the notice gives no sign-in URL of them (#386). A notice that
+// the homeserver outbox kept from before it came names none.
+const preparingTenantList = z.array(z.string()).default([]);
+
 const noticeSchema = z.discriminatedUnion('kind', [
 	z.object({ kind: z.literal('help') }),
 	// In the unencrypted direct chat the bridge bot opened for a user whose own was encrypted (#271).
 	z.object({ kind: z.literal('unencryptedDirectChat') }),
 	z.object({ kind: z.literal('unknownCommand') }),
 	z.object({ kind: z.literal('notOnAllowlist') }),
-	z.object({ kind: z.literal('signInUrls'), urls: signInUrlList }),
+	// The answer to link: the sign-in URL of each tenant without an active link, and the tenants
+	// without a link whose access is being prepared, which get no URL.
+	z.object({
+		kind: z.literal('signInUrls'),
+		urls: signInUrlList,
+		preparing: preparingTenantList
+	}),
 	// The first message to an internal user the allowlist names, in their direct chat with the bridge
 	// bot: that they may link, what a link lets the bridge do in their name, and the sign-in offer of
-	// each tenant of their entry without a link (#37).
-	z.object({ kind: z.literal('firstSignInUrls'), urls: signInUrlList }),
+	// each tenant of their entry without a link whose access is ready, then, once, that the access to
+	// the others is being prepared and that the bot writes again (#37, #386).
+	z.object({
+		kind: z.literal('firstSignInUrls'),
+		urls: signInUrlList,
+		preparing: preparingTenantList
+	}),
 	// In the latest direct chat of a user the bridge bot offered sign-in URLs before, once the
 	// allowlist names for them a tenant it did not offer: one added to their entry, newly declared,
 	// or named again after the allowlist dropped it. The sign-in offer of each such tenant without a
 	// link, and of no other (#37).
 	z.object({ kind: z.literal('addedSignInUrls'), urls: signInUrlList }),
+	// In the latest direct chat of a user the bridge bot told that their access to a tenant is being
+	// prepared, once the account there is ready: the sign-in offer of each such tenant, and of no other
+	// (#386).
+	z.object({ kind: z.literal('readySignInUrls'), urls: signInUrlList }),
+	// In the latest direct chat of a user the bridge bot wrote to before, once the allowlist names for
+	// them a tenant whose access is being prepared, which it did not tell them of: that, and that it
+	// writes again with the sign-in URL once the account there is ready (#386).
+	z.object({ kind: z.literal('tenantsBeingPrepared'), tenants: z.array(z.string()).min(1) }),
 	z.object({ kind: z.literal('allLinked') }),
 	z.object({
 		kind: z.literal('linkStatus'),
 		// receivesEvents is false for a link whose account cannot receive Teams messages. broken is
-		// missing from the notices the homeserver outbox kept from before it came.
+		// missing from the notices the homeserver outbox kept from before it came, as is
+		// beingPrepared, which is true for a tenant with no link whose access is being prepared.
 		tenants: z.array(
 			z.object({
 				tenant: z.string(),
 				linkKind: z.enum(LINK_KINDS).nullable(),
 				broken: z.boolean().default(false),
+				beingPrepared: z.boolean().default(false),
 				receivesEvents: z.boolean()
 			})
 		)
@@ -87,7 +113,13 @@ const noticeSchema = z.discriminatedUnion('kind', [
 		kind: z.literal('portalRoomClosed'),
 		cause: z.enum(PORTAL_ROOM_CLOSING_CAUSES).default('no_link')
 	}),
-	z.object({ kind: z.literal('noLink'), tenant: z.string().nullable() }),
+	// No link at all, or none with the tenant. The tenants whose access is being prepared are named
+	// to a person with no link at all who asked for a chat, to tell them why they have none yet (#386).
+	z.object({
+		kind: z.literal('noLink'),
+		tenant: z.string().nullable(),
+		preparing: preparingTenantList
+	}),
 	z.object({ kind: z.literal('unknownTenant'), tenants: z.array(z.string()) }),
 	z.object({
 		kind: z.literal('linked'),
@@ -113,6 +145,9 @@ const noticeSchema = z.discriminatedUnion('kind', [
 	z.object({ kind: z.literal('chatUnsupported'), email: z.string() }),
 	z.object({ kind: z.literal('chatFailed'), email: z.string() }),
 	z.object({ kind: z.literal('chatLinkBroken'), email: z.string(), tenant: z.string() }),
+	// The address is the one of a tenant of the person's entry whose access is being prepared, where
+	// they have no link yet (#386).
+	z.object({ kind: z.literal('chatBeingPrepared'), email: z.string(), tenant: z.string() }),
 	// The chat's portal room got encrypted, which the bridge relays no more (#12).
 	z.object({ kind: z.literal('chatEncrypted'), email: z.string() }),
 	// A group chat's request, with its addresses joined by commas.
@@ -205,14 +240,30 @@ export function renderNotice(notice: Notice | ContentNotice, language: Language)
 		case 'notOnAllowlist':
 			return linking.notOnAllowlist;
 		case 'signInUrls':
-			return [linking.signInOffer.several, ...renderSignInUrls(linking, notice.urls)].join('\n');
+			return [
+				...(notice.urls.length === 0
+					? []
+					: [linking.signInOffer.several, ...renderSignInUrls(linking, notice.urls)]),
+				...renderPreparingTenants(linking, notice.preparing, language)
+			].join('\n');
 		case 'firstSignInUrls': {
 			const several = notice.urls.length > 1;
+			const preparing = notice.preparing.length > 0;
+			// A first message that offers no URL says that the access is being prepared, and ends with the
+			// pointer to the commands that a URL's validity ends with.
+			if (notice.urls.length === 0) {
+				return [
+					linking.firstSignInUrls.introduction,
+					linking.beingPrepared.announced(notice.preparing, FORMATS[language]),
+					linking.firstSignInUrls.help
+				].join('\n');
+			}
 			return [
 				linking.firstSignInUrls.introduction,
 				several ? linking.signInOffer.several : linking.signInOffer.one,
 				...renderSignInUrls(linking, notice.urls),
-				several ? linking.firstSignInUrls.validity.several : linking.firstSignInUrls.validity.one
+				several ? linking.firstSignInUrls.validity.several : linking.firstSignInUrls.validity.one,
+				...(preparing ? [linking.beingPrepared.announced(notice.preparing, FORMATS[language])] : [])
 			].join('\n');
 		}
 		case 'addedSignInUrls':
@@ -220,13 +271,24 @@ export function renderNotice(notice: Notice | ContentNotice, language: Language)
 				notice.urls.length > 1 ? linking.addedSignInUrls.several : linking.addedSignInUrls.one,
 				...renderSignInUrls(linking, notice.urls)
 			].join('\n');
+		case 'readySignInUrls':
+			return [
+				notice.urls.length > 1 ? linking.readySignInUrls.several : linking.readySignInUrls.one,
+				...renderSignInUrls(linking, notice.urls)
+			].join('\n');
+		case 'tenantsBeingPrepared':
+			return linking.beingPrepared.announced(notice.tenants, FORMATS[language]);
 		case 'allLinked':
 			return linking.allLinked;
 		case 'linkStatus':
 			return [
 				linking.linkStatus.title,
-				...notice.tenants.map(({ tenant, linkKind, broken, receivesEvents }) => {
-					if (linkKind === null) return linking.linkStatus.none(tenant);
+				...notice.tenants.map(({ tenant, linkKind, broken, beingPrepared, receivesEvents }) => {
+					if (linkKind === null) {
+						return beingPrepared
+							? linking.linkStatus.preparing(tenant)
+							: linking.linkStatus.none(tenant);
+					}
 					return broken
 						? linking.linkStatus.broken(tenant, linkKind)
 						: linking.linkStatus.active(tenant, linkKind, receivesEvents);
@@ -246,7 +308,11 @@ export function renderNotice(notice: Notice | ContentNotice, language: Language)
 		case 'portalRoomClosed':
 			return notice.cause === 'removed' ? rooms.closedAfterRemoval : rooms.closed;
 		case 'noLink':
-			return notice.tenant === null ? linking.noLink.any : linking.noLink.tenant(notice.tenant);
+			return notice.tenant === null
+				? [linking.noLink.any, ...renderPreparingTenants(linking, notice.preparing, language)].join(
+						' '
+					)
+				: linking.noLink.tenant(notice.tenant);
 		case 'unknownTenant':
 			return linking.unknownTenant(notice.tenants);
 		case 'linked':
@@ -286,6 +352,8 @@ export function renderNotice(notice: Notice | ContentNotice, language: Language)
 			return chats.guestAccountRoom(notice.tenant, notice.url);
 		case 'chatLinkBroken':
 			return chats.linkBroken(notice.email, notice.tenant);
+		case 'chatBeingPrepared':
+			return chats.beingPrepared(notice.email, notice.tenant);
 		case 'sendFailed':
 			return messages.failed;
 		case 'sendUnsupported':
@@ -341,6 +409,16 @@ export function renderNotice(notice: Notice | ContentNotice, language: Language)
 // tells what Microsoft asks at them.
 function renderSignInUrls(texts: LinkingTexts, urls: SignInUrls): string[] {
 	return [...urls.map(({ tenant, url }) => texts.signInLine(tenant, url)), texts.microsoftAsks];
+}
+
+// What a notice that answers a command says of the tenants it gives no sign-in URL of, because the
+// access there is being prepared: one line, or none when there are none.
+function renderPreparingTenants(
+	texts: LinkingTexts,
+	tenants: readonly string[],
+	language: Language
+): string[] {
+	return tenants.length === 0 ? [] : [texts.beingPrepared.unavailable(tenants, FORMATS[language])];
 }
 
 // The links the allowlist no longer allows, by their tenants, in the order of their names in the

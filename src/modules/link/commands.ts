@@ -1,4 +1,4 @@
-import { and, eq, isNull } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 
 import type { AfterCommit } from '../../homeserver/transactions.js';
 import type { DatabaseTransaction } from '../../infra/db.js';
@@ -6,7 +6,12 @@ import type { Notice } from '../../notices.js';
 import { enqueueReviewsOfEndedLinks } from '../room-reviews/queue.js';
 import type { EndedSubscription } from '../subscription/calls.js';
 import { subscriptions } from '../subscription/schema.js';
-import { findTenantByName, type Allowlist } from './allowlist.js';
+import {
+	findTenantByName,
+	isBeingPrepared,
+	listPreparingTenants,
+	type Allowlist
+} from './allowlist.js';
 import { endLinks } from './ends.js';
 import { links } from './schema.js';
 import { saveSignInUrl } from './sign-in-urls.js';
@@ -21,7 +26,8 @@ export interface LinkCommandsDeps {
 // The bridge bot's commands about links. Each runs in the transaction that applies the message,
 // and returns the notice that answers it.
 export interface LinkCommands {
-	// Stores a sign-in URL for each tenant of the user's entry without a link, or whose link broke.
+	// Stores a sign-in URL for each tenant of the user's entry without a link, or whose link broke, but
+	// for those whose access is being prepared, which it says are.
 	issueSignInUrls(tx: DatabaseTransaction, userId: string, roomId: string): Promise<Notice>;
 	fetchStatus(tx: DatabaseTransaction, userId: string): Promise<Notice>;
 	// Ends the link with the named tenant, or every link when no tenant is named. The sealed
@@ -52,6 +58,7 @@ export function makeLinkCommands(deps: LinkCommandsDeps): LinkCommands {
 				.leftJoin(subscriptions, eq(subscriptions.linkId, links.id))
 				.where(eq(links.matrixUserId, userId));
 			const found = new Map(rows.map((row) => [row.tenantId, row]));
+			const linkedTenantIds = new Set(found.keys());
 			return {
 				kind: 'linkStatus',
 				tenants: user.tenants.map((tenant) => {
@@ -60,6 +67,7 @@ export function makeLinkCommands(deps: LinkCommandsDeps): LinkCommands {
 						tenant: tenant.name,
 						linkKind: link?.kind ?? null,
 						broken: (link?.brokenAt ?? null) !== null,
+						beingPrepared: isBeingPrepared(user, tenant.id, linkedTenantIds),
 						receivesEvents: link?.subscriptionState !== 'unsupported'
 					};
 				})
@@ -78,7 +86,9 @@ export function makeLinkCommands(deps: LinkCommandsDeps): LinkCommands {
 					? eq(links.matrixUserId, userId)
 					: and(eq(links.matrixUserId, userId), eq(links.tenantId, tenant.id))
 			);
-			if (ended.links.length === 0) return { kind: 'noLink', tenant: tenant?.name ?? null };
+			if (ended.links.length === 0) {
+				return { kind: 'noLink', tenant: tenant?.name ?? null, preparing: [] };
+			}
 			await enqueueReviewsOfEndedLinks(tx, ended.links);
 			if (ended.subscriptions.length > 0) {
 				afterCommit(() => deps.deleteEndedSubscriptions(ended.subscriptions));
@@ -93,27 +103,36 @@ export function makeLinkCommands(deps: LinkCommandsDeps): LinkCommands {
 		issueSignInUrls: async (tx, userId, roomId) => {
 			const user = deps.allowlist.findUser(userId);
 			if (user === null) return { kind: 'notOnAllowlist' };
-			const linked = await fetchActiveLinkTenantIds(tx, userId);
-			const tenantsToLink = user.tenants.filter((tenant) => !linked.has(tenant.id));
-			if (tenantsToLink.length === 0) return { kind: 'allLinked' };
+			const { active, all } = await fetchLinkedTenantIds(tx, userId);
+			// No URL for a tenant whose access is being prepared, which Microsoft would refuse: the answer
+			// says so instead. A tenant with a link, broken or not, is never among them.
+			const preparing = listPreparingTenants(user, all);
+			const tenantsToLink = user.tenants.filter(
+				(tenant) => !active.has(tenant.id) && !preparing.includes(tenant)
+			);
+			if (tenantsToLink.length === 0 && preparing.length === 0) return { kind: 'allLinked' };
 			const urls = [];
 			for (const tenant of tenantsToLink) {
 				const owner = { matrixUserId: userId, tenantId: tenant.id, roomId };
 				urls.push({ tenant: tenant.name, url: await saveSignInUrl(tx, deps.publicUrl, owner) });
 			}
-			return { kind: 'signInUrls', urls };
+			return { kind: 'signInUrls', urls, preparing: preparing.map(({ name }) => name) };
 		}
 	};
 }
 
-// A broken link counts as none: its user signs in again through a new sign-in URL.
-async function fetchActiveLinkTenantIds(
+// The tenants where the user has a link, broken or not, and those where it is not broken: a broken
+// link counts as none for a sign-in URL, since its user signs in again through a new one.
+async function fetchLinkedTenantIds(
 	tx: DatabaseTransaction,
 	userId: string
-): Promise<Set<string>> {
+): Promise<{ readonly active: ReadonlySet<string>; readonly all: ReadonlySet<string> }> {
 	const rows = await tx
-		.select({ tenantId: links.tenantId })
+		.select({ tenantId: links.tenantId, brokenAt: links.brokenAt })
 		.from(links)
-		.where(and(eq(links.matrixUserId, userId), isNull(links.brokenAt)));
-	return new Set(rows.map((row) => row.tenantId));
+		.where(eq(links.matrixUserId, userId));
+	return {
+		active: new Set(rows.filter(({ brokenAt }) => brokenAt === null).map((row) => row.tenantId)),
+		all: new Set(rows.map((row) => row.tenantId))
+	};
 }

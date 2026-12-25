@@ -476,18 +476,35 @@ export const SPANISH: Catalogue = {
 					one: 'Esta dirección de inicio de sesión sigue siendo válida mientras la cuenta no esté vinculada. Envíe «help» para ver los comandos.',
 					several:
 						'Estas direcciones de inicio de sesión siguen siendo válidas mientras la cuenta del inquilino no esté vinculada. Envíe «help» para ver los comandos.'
-				}
+				},
+				help: 'Envíe «help» para ver los comandos.'
 			},
 			addedSignInUrls: {
 				one: 'Su acceso al puente de Teams ha cambiado. Para vincular su cuenta de Teams en el siguiente inquilino, abra su dirección de inicio de sesión e inicie sesión:',
 				several:
 					'Su acceso al puente de Teams ha cambiado. Para vincular sus cuentas de Teams en los siguientes inquilinos, abra la dirección de inicio de sesión de cada uno e inicie sesión:'
 			},
+			readySignInUrls: {
+				one: 'Su acceso al siguiente inquilino está listo. Para vincular su cuenta de Teams, abra su dirección de inicio de sesión e inicie sesión:',
+				several:
+					'Su acceso a los siguientes inquilinos está listo. Para vincular sus cuentas de Teams, abra la dirección de inicio de sesión de cada uno e inicie sesión:'
+			},
+			beingPrepared: {
+				announced: (tenants, formats) =>
+					tenants.length > 1
+						? `Su acceso a los inquilinos ${formats.list(tenants)} se está preparando: le escribiré de nuevo, con sus direcciones de inicio de sesión, en cuanto cada uno esté listo.`
+						: `Su acceso al inquilino ${formats.list(tenants)} se está preparando: le escribiré de nuevo, con su dirección de inicio de sesión, en cuanto esté listo.`,
+				unavailable: (tenants, formats) =>
+					tenants.length > 1
+						? `Su acceso a los inquilinos ${formats.list(tenants)} se está preparando: sus direcciones de inicio de sesión aún no están disponibles.`
+						: `Su acceso al inquilino ${formats.list(tenants)} se está preparando: su dirección de inicio de sesión aún no está disponible.`
+			},
 			allLinked:
 				'Cada uno de sus inquilinos ya tiene una vinculación activa: envíe «status» para verlas.',
 			linkStatus: {
 				title: 'Estado de sus vinculaciones:',
 				none: (tenant) => `• ${tenant}: ninguna`,
+				preparing: (tenant) => `• ${tenant}: ninguna por ahora, su acceso se está preparando`,
 				broken: (tenant, linkKind) =>
 					`• ${tenant}: rota (${ACCOUNT_KINDS[linkKind]}), envíe «link» para restablecerla`,
 				active: (tenant, linkKind, receivesEvents) =>
@@ -552,6 +569,8 @@ export const SPANISH: Catalogue = {
 				`El puente no ha podido abrir el chat de Teams con ${email}: inténtelo de nuevo más tarde.`,
 			linkBroken: (email, tenant) =>
 				`El puente no ha podido abrir el chat de Teams con ${email}: su vinculación con ${tenant} está rota. Para restablecerla, abra la dirección de inicio de sesión enviada más arriba, o envíe «link» para recibir una; después, solicite de nuevo este chat.`,
+			beingPrepared: (email, tenant) =>
+				`El puente aún no puede abrir un chat de Teams con ${email}: su acceso al inquilino ${tenant}, al que pertenece esta dirección, se está preparando.`,
 			encrypted: (email) =>
 				`La sala de su chat de Teams con ${email} está cifrada de extremo a extremo: el puente ya no la retransmite.`,
 			guestAccountRoom: (tenant, url) =>

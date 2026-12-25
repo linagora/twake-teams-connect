@@ -4,7 +4,9 @@ import {
 	FIRST_MESSAGE_STARTS,
 	LANGUAGES,
 	LINK_CONFIRMATION_STARTS,
+	READY_SIGN_IN_URLS_STARTS,
 	TENANT_ADDED_STARTS,
+	TENANTS_BEING_PREPARED_STARTS,
 	type Language
 } from './languages.js';
 import type { Invite, TimelineMessage } from './matrix-user.js';
@@ -86,12 +88,16 @@ export async function hideIssuedTokens(stack: LinkingBridge): Promise<void> {
 }
 
 // What the bridge bot writes on its own to offer sign-in URLs, in a chat the user has with it, when
-// the bridge starts and the user has a tenant to link (#37): its first message, and its message of
-// the tenants added, in the language of the person it writes to, which the helper does not know. No
-// command asks for it, and none gets it as its answer.
+// the bridge starts and the user has a tenant to link (#37): its first message, its message of the
+// tenants added, and, once the access to a tenant is being prepared (#386), its message that the
+// account there is ready and the one that the access is being prepared, in the language of the
+// person it writes to, which the helper does not know. No command asks for it, and none gets it as
+// its answer.
 const SIGN_IN_OFFERS = LANGUAGES.flatMap((language) => [
 	FIRST_MESSAGE_STARTS[language],
-	TENANT_ADDED_STARTS[language]
+	TENANT_ADDED_STARTS[language],
+	READY_SIGN_IN_URLS_STARTS[language],
+	TENANTS_BEING_PREPARED_STARTS[language]
 ]);
 
 // The bridge bot's messages in the room, but for the offers it writes on its own.

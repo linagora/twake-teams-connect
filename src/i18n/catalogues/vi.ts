@@ -473,18 +473,35 @@ export const VIETNAMESE: Catalogue = {
 					one: 'Địa chỉ đăng nhập này còn hiệu lực cho đến khi tài khoản được liên kết. Vui lòng gửi “help” để xem các lệnh.',
 					several:
 						'Các địa chỉ đăng nhập này còn hiệu lực cho đến khi tài khoản của tenant được liên kết. Vui lòng gửi “help” để xem các lệnh.'
-				}
+				},
+				help: 'Vui lòng gửi “help” để xem các lệnh.'
 			},
 			addedSignInUrls: {
 				one: 'Quyền truy cập của bạn vào cầu nối Teams đã thay đổi. Để liên kết tài khoản Teams của bạn thuộc tenant sau, vui lòng mở địa chỉ đăng nhập của tenant đó và đăng nhập:',
 				several:
 					'Quyền truy cập của bạn vào cầu nối Teams đã thay đổi. Để liên kết các tài khoản Teams của bạn thuộc các tenant sau, vui lòng mở địa chỉ đăng nhập của từng tenant và đăng nhập:'
 			},
+			readySignInUrls: {
+				one: 'Quyền truy cập của bạn vào tenant sau đã sẵn sàng. Để liên kết tài khoản Teams của bạn, vui lòng mở địa chỉ đăng nhập của tenant đó và đăng nhập:',
+				several:
+					'Quyền truy cập của bạn vào các tenant sau đã sẵn sàng. Để liên kết các tài khoản Teams của bạn, vui lòng mở địa chỉ đăng nhập của từng tenant và đăng nhập:'
+			},
+			beingPrepared: {
+				announced: (tenants, formats) =>
+					tenants.length > 1
+						? `Quyền truy cập của bạn vào các tenant ${formats.list(tenants)} đang được chuẩn bị: ngay khi quyền truy cập vào một tenant sẵn sàng, tôi sẽ nhắn lại cho bạn kèm địa chỉ đăng nhập của tenant đó.`
+						: `Quyền truy cập của bạn vào tenant ${formats.list(tenants)} đang được chuẩn bị: ngay khi sẵn sàng, tôi sẽ nhắn lại cho bạn kèm địa chỉ đăng nhập.`,
+				unavailable: (tenants, formats) =>
+					tenants.length > 1
+						? `Quyền truy cập của bạn vào các tenant ${formats.list(tenants)} đang được chuẩn bị: địa chỉ đăng nhập của các tenant này chưa có.`
+						: `Quyền truy cập của bạn vào tenant ${formats.list(tenants)} đang được chuẩn bị: địa chỉ đăng nhập của tenant này chưa có.`
+			},
 			allLinked:
 				'Mỗi tenant của bạn đã có một liên kết đang hoạt động: vui lòng gửi “status” để xem các liên kết đó.',
 			linkStatus: {
 				title: 'Trạng thái các liên kết của bạn:',
 				none: (tenant) => `• ${tenant}: chưa có`,
+				preparing: (tenant) => `• ${tenant}: chưa có, quyền truy cập của bạn đang được chuẩn bị`,
 				broken: (tenant, linkKind) =>
 					`• ${tenant}: bị gián đoạn (${ACCOUNT_KINDS[linkKind]}), vui lòng gửi “link” để khôi phục`,
 				active: (tenant, linkKind, receivesEvents) =>
@@ -546,6 +563,8 @@ export const VIETNAMESE: Catalogue = {
 				`Cầu nối không thể mở cuộc trò chuyện Teams với ${email}: vui lòng thử lại sau.`,
 			linkBroken: (email, tenant) =>
 				`Cầu nối không thể mở cuộc trò chuyện Teams với ${email}: liên kết của bạn với tenant ${tenant} bị gián đoạn. Để khôi phục, vui lòng mở địa chỉ đăng nhập đã gửi ở trên, hoặc gửi “link” để nhận một địa chỉ; sau đó vui lòng yêu cầu lại cuộc trò chuyện này.`,
+			beingPrepared: (email, tenant) =>
+				`Cầu nối chưa thể mở cuộc trò chuyện Teams với ${email}: quyền truy cập của bạn vào tenant ${tenant}, nơi có địa chỉ này, đang được chuẩn bị.`,
 			encrypted: (email) =>
 				`Phòng của cuộc trò chuyện Teams của bạn với ${email} được mã hóa đầu cuối: cầu nối không còn chuyển tiếp phòng này nữa.`,
 			guestAccountRoom: (tenant, url) =>
