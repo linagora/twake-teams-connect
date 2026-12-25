@@ -125,6 +125,10 @@ _Avoid_: margin, grace period
 The Matrix room that mirrors one Teams chat. French: salon.
 _Avoid_: bridged room, mirror room
 
+**Closed portal room**:
+A portal room that no longer mirrors its Teams chat, because no internal user with a link is left in that chat: nothing crosses in it, the bridge bot, the ghosts and the internal users whose link ended leave it, and it stays with its history for the people still in it. A later link or message opens another portal room for the chat. French: salon fermé.
+_Avoid_: archived room, dead room
+
 **History**:
 The Teams chat's recent messages a portal room opens with: those before the message that opened it, or, for a room a new link opens, those before the link. French: historique.
 _Avoid_: backfill, archive
@@ -144,6 +148,10 @@ _Avoid_: chat invite, chat order
 **Member change**:
 An invite of a ghost or of an internal user with a link into a group's portal room, or the removal of a member from it, that an internal user makes and the bridge carries to the Teams chat through that user's link. French: changement de membres.
 _Avoid_: membership sync, member update
+
+**Room review**:
+The bridge's check of one portal room after a change of links that may reach it, which looks for a link that is not broken and reads the room's Teams chat, then has the room follow the chat's members, or closes it when none reads the chat. French: revue d'un salon.
+_Avoid_: room sync, cleanup
 
 **People seen**:
 The Teams users of a link's tenant whom the link saw among the members of its chats, each with the address Teams lists for them, by which a chat request finds them. French: personnes vues.
