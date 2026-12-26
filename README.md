@@ -2,7 +2,12 @@
 
 A bridge between Twake Chat (Matrix) and Microsoft Teams chats, so that people who moved to Twake Chat keep chatting with the people who stay on Teams, partners in other Microsoft 365 tenants included. It is a proof of concept: [docs/prd.md](docs/prd.md) is its brief and [docs/feasibility.md](docs/feasibility.md) its feasibility study. The words it uses are in [GLOSSARY.md](GLOSSARY.md).
 
-So far, the bridge bot answers its commands in a direct chat, an internal user links a Teams account, a Teams user's message to them opens a 1:1 portal room, and what the internal user writes there reaches the Teams chat. `TEAMS_ADAPTER` chooses what plays Teams: the simulator, or Microsoft Graph, which the contract suite ran against a test tenant for linking, receiving and sending.
+It covers two cases:
+
+- **An internal user, on Twake Chat, writes to people who stay on Teams.** Each Teams chat, 1:1 or group, shows in Twake Chat as a portal room, and the bridge writes in Teams under the internal user's name, through the licensed account they have in their organization's tenant or a guest account in a partner's. They link each account once, by signing in to Microsoft. Text, replies, reactions and images cross both ways, and an edit or a deletion made in Teams reaches Twake Chat. A file sent from Twake Chat reaches Teams as a URL that expires. A file attached in Teams, and an edit or a deletion made in Twake Chat, cross where the tenant admin gave the optional permission that each needs.
+- **A Teams colleague opens Twake Chat in a tab of Teams**, with a Twake Chat account of their own, and gets its notifications in Teams' activity feed. The tab waits for changes to the Twake Chat web client.
+
+The repository holds three programs. The bridge serves one organization; `TEAMS_ADAPTER` chooses what plays Teams for it, a simulator or Microsoft Graph. The platform runs the bridge of each Twake Workplace organization, makes the connection URLs that tenant admins open, and sets up each tenant in its tenant admin's own session. The notification service sends the tab's notifications.
 
 ## Run the stack
 
