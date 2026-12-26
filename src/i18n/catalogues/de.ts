@@ -700,7 +700,7 @@ export const GERMAN: Catalogue = {
 			editNotShown:
 				'Diese Nachricht wurde in Teams bearbeitet, aber die Änderung kann hier nicht angezeigt werden: Öffnen Sie Teams, um sie zu sehen.',
 			inviteRevokedGroup:
-				'Einladung zurückgezogen: In diesen Raum können nur Personen aus Microsoft Teams oder, wie Sie, mit Teams verknüpfte Personen eingeladen werden, da alle seine Mitglieder an dem Teams-Chat teilnehmen, mit dem er verbunden ist.',
+				'Einladung zurückgezogen: In diesen Raum können nur Personen aus Microsoft Teams oder, wie Sie, mit Teams verknüpfte Personen eingeladen werden, da alle seine Mitglieder an dem Teams-Chat teilnehmen, mit dem er verbunden ist. Um eine Person aus Teams über ihre E-Mail-Adresse hinzuzufügen, senden Sie „add <E-Mail>“ in Ihrem Direktchat mit dem Bridge-Bot.',
 			memberAdditionUnsupported:
 				'Einladung zurückgezogen: Teams hat diese Person dem Chat nicht hinzugefügt oder erlaubt es Ihrem Konto nicht. Fügen Sie sie in Teams hinzu.',
 			memberAdditionFailed:

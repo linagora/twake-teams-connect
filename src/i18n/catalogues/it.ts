@@ -699,7 +699,7 @@ export const ITALIAN: Catalogue = {
 			editNotShown:
 				'Questo messaggio è stato modificato in Teams, ma la modifica non può essere mostrata qui: apra Teams per vederla.',
 			inviteRevokedGroup:
-				'Invito revocato: in questa stanza si possono invitare solo persone di Microsoft Teams o persone collegate a Teams, come Lei, perché tutti i suoi membri partecipano alla chat di Teams a cui è collegata.',
+				'Invito revocato: in questa stanza si possono invitare solo persone di Microsoft Teams o persone collegate a Teams, come Lei, perché tutti i suoi membri partecipano alla chat di Teams a cui è collegata. Per aggiungere una persona di Teams tramite il suo indirizzo e-mail, invii «add <e-mail>» nella Sua chat diretta con il bot del bridge.',
 			memberAdditionUnsupported:
 				'Invito revocato: Teams non ha aggiunto questa persona alla chat, oppure non lo consente al Suo account. La aggiunga da Teams.',
 			memberAdditionFailed:

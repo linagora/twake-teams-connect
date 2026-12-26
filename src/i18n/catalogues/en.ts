@@ -681,7 +681,7 @@ export const ENGLISH: Catalogue = {
 			editNotShown:
 				'This message was edited in Teams, but the edit cannot be shown here: open Teams to see it.',
 			inviteRevokedGroup:
-				'Invitation withdrawn: only people from Microsoft Teams, or people linked to Teams like you, can be invited to this room, since all its members take part in the Teams chat it is bridged to.',
+				'Invitation withdrawn: only people from Microsoft Teams, or people linked to Teams like you, can be invited to this room, since all its members take part in the Teams chat it is bridged to. To add a person from Teams by their email address, send “add <email>” in your direct chat with the bridge bot.',
 			memberAdditionUnsupported:
 				'Invitation withdrawn: Teams did not add this person to the chat, or does not allow your account to. Add them from Teams.',
 			memberAdditionFailed:

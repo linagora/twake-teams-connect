@@ -469,7 +469,9 @@ const SAMPLES: Samples = {
 		sample({ kind: 'openingNotice', editsCross: true })
 	],
 	inviteRevoked: [sample({ kind: 'inviteRevoked' })],
-	inviteRevokedGroup: [sample({ kind: 'inviteRevokedGroup' })],
+	inviteRevokedGroup: [
+		sample({ kind: 'inviteRevokedGroup' }, (language) => [addCommand(language)])
+	],
 	memberAdditionUnsupported: [sample({ kind: 'memberAdditionUnsupported' })],
 	memberAdditionFailed: [sample({ kind: 'memberAdditionFailed' })],
 	memberRemovalUnsupported: [sample({ kind: 'memberRemovalUnsupported' })],
