@@ -179,12 +179,13 @@ function sendGraphError(
 
 // How a tenant's settings refuse an invitation. Microsoft's pages quote the message of a refusal by the
 // cross-tenant access settings, and say that the guest invite settings refuse an account that may not
-// invite with Graph's usual words for a missing permission; the statuses are inferences, which a run in
-// a tenant that restricts them settles (docs/decisions.md, 2026-12-25).
+// invite with Graph's usual words for a missing permission. Graph refused such an account with a 403 whose
+// code is `Forbidden` (docs/test-report.md, 2026-12-26), and the run kept no message of it. The two other
+// answers are inferences (docs/decisions.md, 2026-12-25).
 function sendInvitationRefusal(reply: FastifyReply, block: InvitationBlock): FastifyReply {
 	switch (block) {
 		case 'guest invite settings':
-			return sendGraphError(reply, 403, FORBIDDEN.code, FORBIDDEN.message);
+			return sendGraphError(reply, 403, 'Forbidden', FORBIDDEN.message);
 		case 'cross-tenant access settings':
 			return sendGraphError(
 				reply,

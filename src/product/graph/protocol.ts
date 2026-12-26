@@ -637,8 +637,8 @@ export type FailedResult = Extract<AdapterResult<never>, { readonly ok: false }>
 // the refusal points to where it can be told. An invitation is refused with 403 where the account
 // may not invite: "the signed-in user must be assigned a supported Microsoft Entra role" or the
 // tenant admin must not have restricted "the default user permissions" (Create invitation, updated
-// 2025-07-30, read 2026-12-25), which is the guest invite settings; that the status is the one
-// Microsoft answers is an inference, which a run in a tenant that restricts them settles.
+// 2025-07-30, read 2026-12-25), which is the guest invite settings: Graph answered so, `403 Forbidden`,
+// in a tenant that restricts them (docs/test-report.md, 2026-12-26).
 export interface InvitationFailure {
 	readonly failure: FailedResult['failure'];
 	readonly retryAfterMs?: number;
