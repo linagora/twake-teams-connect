@@ -142,6 +142,16 @@ The chart runs the notification service, which sends Teams colleagues the Twake 
 
 To check it: `kubectl -n <namespace> port-forward deploy/<release>-notification-service 8080`, then `curl -s localhost:8080/health/ready` answers `{"ready":true,"failing":[]}`. Until then, `failing` names what does not answer: `database`, or `teams`, when Microsoft refuses the Microsoft Entra app's credentials or is out of reach.
 
+### The Teams app's package first
+
+The service sends the activity types that the package of its own version declares, `newMessage` and `newInvitation`, and Graph refuses a type that the package installed for a Teams colleague does not declare. An upgrade from a version whose package declared none, before #508, therefore goes in this order:
+
+1. **The new package**, written by the new image with a higher `TEAMS_APP_VERSION` and the other settings unchanged, which the tenant admin of the home tenant uploads on the app's page ([setup-m365.md](setup-m365.md#its-upload-and-installation), step 4). The service in place keeps sending: its type, `systemDefault`, "remains available, regardless of the activity types listed in your app's manifest" ([teams-send-activityfeednotifications](https://learn.microsoft.com/en-us/graph/teams-send-activityfeednotifications), updated 2026-11-26, read 2026-12-26).
+2. **The time for Teams to update the app** of each Teams colleague, on its own. Microsoft does not say how long that takes, and no run has measured it: a new app shows "after a few hours" (setup-m365.md, step 1), so that a day is prudent. In a Teams that is not in French, the tab's name changes from « Discussions » to "Chats", which shows the new version.
+3. **The service**, by the release's image. A rollback to the version before goes without a change of package, since `systemDefault` needs no declaration.
+
+A service that goes ahead of the package gives no activity notification to a Teams colleague who still has the older one: Graph refuses each, with a `400` by inference ([microsoft-events.md](microsoft-events.md#calls-of-the-notification-service)), the logs show `microsoft refused a call` with its status, then `activity notification failed` with the event's id, and `teams_connect_activity_notifications_total{outcome="failed"}` rises. Those activity notifications are lost, since the service sends none of them again.
+
 ## The platform
 
 The chart runs the platform, which runs the bridge of each Twake Workplace B2B organization as a process of its own ([ADR 0009](adr/0009-run-each-sponsors-bridge-as-a-process-of-the-platform.md), [architecture.md](architecture.md#the-platform)), when `platform.enabled` is true and both `bridge.enabled` and `notificationService.enabled` are false: the platform runs the bridges itself, and the chart then renders nothing of the bridge's or the notification service's. It runs one platform at a time, replaced rather than doubled at an upgrade, from the same image, by its own command, as non-root, on a read-only root filesystem, and its bridges always with the Graph adapter. The image needs its pull secret as for the bridge (step 1 above); the platform creates each bridge's database, registrations and tokens itself, which the bridge's other steps do by hand.

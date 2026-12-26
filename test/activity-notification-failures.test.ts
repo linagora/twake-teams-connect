@@ -329,6 +329,57 @@ describe('activity notification failures', () => {
 		expect(await service.simulator.listActivityNotifications()).toHaveLength(1);
 	});
 
+	// Graph answers 400, "Specified activity with type 'message' could not be found in the app
+	// manifest" (Microsoft Q&A, question 543969, 2021-09-08, read 2026-12-26), as where the home tenant
+	// still has the package of before the declared types: no later attempt gets another answer. That it
+	// refuses a parameter alike is an inference.
+	it.each([
+		{ undeclared: 'a type', installed: [] },
+		{
+			undeclared: 'a parameter',
+			installed: [{ type: 'newMessage', templateText: '{writer} wrote to you in Twake Chat' }]
+		}
+	])(
+		'counts as failed, logs with ids alone and sends no more an activity notification with $undeclared that the installed Teams app does not declare, and sends the next one once it does',
+		async ({ installed }) => {
+			const service = await startService();
+			const { logGuard } = services();
+			const { session, teamsUserId } = await registerColleague(homeserver(), logGuard);
+			const pushkey = await pairSession(service, session, teamsUserId, logGuard);
+			await service.simulator.setInstalledActivityTypes(installed);
+			const refused = makeNewMessage(logGuard);
+
+			await postPush(service, makeMessagePush(pushkey, refused));
+
+			await waitUntil(
+				async () => (await fetchActivityNotificationCount(service.metricsUrl, 'failed')) === 1,
+				'the activity notification to be counted as failed'
+			);
+			await sleep(SETTLING_MS);
+			const attempts = await service.simulator.listAttempts();
+			expect(attempts.map(({ fault }) => fault)).toEqual(['undeclared']);
+			expect(await service.simulator.listActivityNotifications()).toEqual([]);
+			expect(listLogLines(service, 'activity notification failed')).toEqual([
+				expect.objectContaining({
+					eventId: refused.eventId,
+					roomId: refused.roomId,
+					pairingId: expect.stringMatching(PAIRING_ID),
+					failure: 'REFUSED'
+				})
+			]);
+
+			await service.simulator.setInstalledActivityTypes([
+				{ type: 'newMessage', templateText: '{sender} wrote to you in Twake Chat' }
+			]);
+			await postPush(service, makeMessagePush(pushkey, makeNewMessage(logGuard)));
+
+			await waitUntil(
+				async () => (await fetchActivityNotificationCount(service.metricsUrl, 'sent')) === 1,
+				'the next activity notification to be sent'
+			);
+		}
+	);
+
 	// Graph answers 404 for a Teams user it no longer knows: the service ends each of their pairings,
 	// rejects their pushkeys from then on, and the homeserver drops the pushers it rejects (spec
 	// #188, Synapse v1.160.0). Another Teams colleague's pairing serves on.

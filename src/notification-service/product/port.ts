@@ -1,4 +1,5 @@
 import type { AdapterResult, TeamsUser } from '../../product/port.js';
+import type { ActivityType } from './activity-types.js';
 
 // The check a Teams single sign-on token failed: its signature by Microsoft's keys, its form, its
 // issuer (a v2.0 token of a home tenant that the tenant registry holds), its audience (the Teams
@@ -16,12 +17,12 @@ export type TeamsTokenVerdict =
 	| { readonly ok: false; readonly failure: 'TRANSIENT' };
 
 // An activity notification as Graph's sendActivityNotification takes it (spec #188): a text topic
-// whose link opens the Twake Chat tab, the systemDefault type, whose template's one parameter is
-// the text the activity feed shows, the preview, and its chain, whose next notification overrides
-// it.
+// whose link opens the Twake Chat tab; a type that the Teams app declares, whose text Teams shows in
+// the language of the Teams colleague with the values of its parameters (spec #495); the preview;
+// and its chain, whose next notification overrides it.
 export interface ActivityNotificationRequest {
 	readonly topic: { readonly source: 'text'; readonly value: string; readonly webUrl: string };
-	readonly activityType: 'systemDefault';
+	readonly activityType: ActivityType;
 	readonly previewText: { readonly content: string };
 	readonly templateParameters: readonly { readonly name: string; readonly value: string }[];
 	readonly chainId: number;

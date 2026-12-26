@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 
 import type { TeamsAppTab } from '../../config.js';
+import type { ActivityType } from '../../product/activity-types.js';
 import type { ActivityNotificationRequest } from '../../product/port.js';
 import type { ActivityNotificationKind } from './schema.js';
 
@@ -18,38 +19,25 @@ export interface NotifiedActivity {
 	readonly senderName: string;
 }
 
-interface ActivityTexts {
-	readonly preview: string;
-	readonly text: string;
-}
-
-// What the Teams colleague reads, in French, which is not the bridge bot's catalogue (#352): spec
-// #188's texts, and the invitation's preview (docs/decisions.md, 2026-12-17).
-const TEXTS_BY_KIND: Readonly<
-	Record<ActivityNotificationKind, (senderName: string) => ActivityTexts>
-> = {
-	message: (senderName) => ({
-		preview: `Nouveau message de ${senderName}`,
-		text: `${senderName} vous a écrit dans Twake Chat`
-	}),
-	invitation: (senderName) => ({
-		preview: `Nouvelle invitation de ${senderName}`,
-		text: `${senderName} vous invite dans Twake Chat`
-	})
+const TYPE_BY_KIND: Readonly<Record<ActivityNotificationKind, ActivityType>> = {
+	message: 'newMessage',
+	invitation: 'newInvitation'
 };
 
 // The tab prototype's request, trimmed (spec #188): it names who wrote or invited, never what was
-// written, and its link opens the Twake Chat tab on the chat.
+// written, and its link opens the Twake Chat tab on the chat. It holds no sentence, since the
+// service does not know the language of the Teams colleague: Teams shows them the type's text, from
+// the package, in their language. The preview, which no page says Teams translates, is the name
+// alone (spec #495).
 export function makeActivityNotificationRequest(
 	tab: TeamsAppTab,
 	{ teamsUserId, eventId, kind, roomId, senderName }: NotifiedActivity
 ): ActivityNotificationRequest {
-	const { preview, text } = TEXTS_BY_KIND[kind](senderName);
 	return {
 		topic: { source: 'text', value: 'Twake Chat', webUrl: makeTabLink(tab, roomId) },
-		activityType: 'systemDefault',
-		previewText: { content: preview },
-		templateParameters: [{ name: 'systemDefaultText', value: text }],
+		activityType: TYPE_BY_KIND[kind],
+		previewText: { content: senderName },
+		templateParameters: [{ name: 'sender', value: senderName }],
 		chainId: makeChainId(teamsUserId, eventId)
 	};
 }

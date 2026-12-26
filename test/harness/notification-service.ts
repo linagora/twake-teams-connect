@@ -4,6 +4,7 @@ import { z } from 'zod';
 
 import type {
 	ActivityNotificationFault,
+	InstalledActivityType,
 	TeamsTokenRequest
 } from '../../src/notification-service/product/simulator.js';
 import { LogGuard, parseLogLines, type CapturedOutput, type LogLine } from './log-guard.js';
@@ -42,7 +43,7 @@ const issuedTokens = z.object({
 });
 const issuedTeamsToken = z.object({ token: z.string() });
 // The request is read whole, so that a test compares it with the one spec #188 gives, and its link,
-// texts and chain typed, so that a test reads what the Teams colleague sees.
+// type, texts and chain typed, so that a test reads what the Teams colleague sees.
 const receivedActivityNotifications = z.object({
 	activityNotifications: z.array(
 		z.object({
@@ -50,6 +51,7 @@ const receivedActivityNotifications = z.object({
 			teamsUserId: z.string(),
 			request: z.looseObject({
 				topic: z.looseObject({ webUrl: z.string() }),
+				activityType: z.string(),
 				previewText: z.looseObject({ content: z.string() }),
 				templateParameters: z.array(z.looseObject({ name: z.string(), value: z.string() })),
 				chainId: z.number().int().nonnegative()
@@ -306,6 +308,12 @@ export class TeamsAppSimulatorControl {
 	// The faults that befall the next activity notifications, one each, in their order.
 	async scriptFaults(faults: readonly ActivityNotificationFault[]): Promise<void> {
 		await this.#send('POST', '/_control/faults', { faults });
+	}
+
+	// The activity types that the package installed for the Teams colleagues declares, in place of
+	// those of the package that this version writes.
+	async setInstalledActivityTypes(activityTypes: readonly InstalledActivityType[]): Promise<void> {
+		await this.#send('PUT', '/_control/installed-activity-types', { activityTypes });
 	}
 
 	// How long the app-only tokens the token endpoint issues from now on last.

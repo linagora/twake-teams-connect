@@ -62,12 +62,14 @@ function readTabLink(webUrl: string): TabLink {
 	};
 }
 
-// What a Teams colleague sees of an activity notification: its preview and text, and the chat its
-// link opens; and whom it went to.
+// What a Teams colleague sees of an activity notification: its preview, the text that the Teams app
+// declares for its type, whose parameters it fills, and the chat its link opens; and whom it went
+// to.
 interface SeenActivityNotification {
 	readonly teamsUserId: string;
+	readonly activityType: string;
 	readonly preview: string;
-	readonly text: string | null;
+	readonly parameters: ReceivedActivityNotification['request']['templateParameters'];
 	readonly context: unknown;
 }
 
@@ -77,8 +79,9 @@ function readActivityNotification({
 }: ReceivedActivityNotification): SeenActivityNotification {
 	return {
 		teamsUserId,
+		activityType: request.activityType,
 		preview: request.previewText.content,
-		text: request.templateParameters[0]?.value ?? null,
+		parameters: request.templateParameters,
 		context: readTabLink(request.topic.webUrl).context
 	};
 }
@@ -90,7 +93,8 @@ interface ActivityNotificationParts {
 	readonly roomId: string;
 }
 
-// What a new message's activity notification shows, in spec #188's words.
+// What a new message's activity notification shows: Teams writes its sentence, in the language of the
+// Teams colleague, and the service gives the name alone (spec #495).
 function makeSeenNewMessage({
 	teamsUserId,
 	senderName,
@@ -98,25 +102,16 @@ function makeSeenNewMessage({
 }: ActivityNotificationParts): SeenActivityNotification {
 	return {
 		teamsUserId,
-		preview: `Nouveau message de ${senderName}`,
-		text: `${senderName} vous a écrit dans Twake Chat`,
+		activityType: 'newMessage',
+		preview: senderName,
+		parameters: [{ name: 'sender', value: senderName }],
 		context: { subEntityId: roomId }
 	};
 }
 
-// What an invitation's activity notification shows: spec #188's text, and the preview the
-// maintainer chose (docs/decisions.md, 2026-12-17).
-function makeSeenInvitation({
-	teamsUserId,
-	senderName,
-	roomId
-}: ActivityNotificationParts): SeenActivityNotification {
-	return {
-		teamsUserId,
-		preview: `Nouvelle invitation de ${senderName}`,
-		text: `${senderName} vous invite dans Twake Chat`,
-		context: { subEntityId: roomId }
-	};
+// What an invitation's shows, with the sentence of its own type.
+function makeSeenInvitation(parts: ActivityNotificationParts): SeenActivityNotification {
+	return { ...makeSeenNewMessage(parts), activityType: 'newInvitation' };
 }
 
 // A group of a 1:1's two users and another internal user, who may write in it too, and the name
@@ -199,11 +194,9 @@ describe('activity notifications', () => {
 				teamsUserId: chat.teamsUserId,
 				request: {
 					topic: { source: 'text', value: 'Twake Chat', webUrl: expect.any(String) },
-					activityType: 'systemDefault',
-					previewText: { content: `Nouveau message de ${chat.writerName}` },
-					templateParameters: [
-						{ name: 'systemDefaultText', value: `${chat.writerName} vous a écrit dans Twake Chat` }
-					],
+					activityType: 'newMessage',
+					previewText: { content: chat.writerName },
+					templateParameters: [{ name: 'sender', value: chat.writerName }],
 					chainId: expect.any(Number)
 				}
 			}
@@ -302,7 +295,7 @@ describe('activity notifications', () => {
 
 	// Synapse pushes an invitation to its invitee, with its membership and whether the user it goes
 	// to is its target (Synapse v1.160.0, read 2026-12-17).
-	it('gives a paired Teams colleague one activity notification for each invitation of theirs, to a 1:1 or a group, which reads that the internal user invites them, with a link to the tab on the chat', async () => {
+	it('gives a paired Teams colleague one activity notification for each invitation of theirs, to a 1:1 or a group, of the type declared for an invitation, naming the internal user, with a link to the tab on the chat', async () => {
 		const service = await startService();
 		const { logGuard } = services();
 		const { session: colleague, teamsUserId } = await registerColleague(homeserver(), logGuard);
