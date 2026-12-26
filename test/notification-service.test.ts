@@ -11,6 +11,7 @@ import {
 	SERVICE_START_WAIT,
 	startNotificationServiceProcess,
 	useNotificationServices,
+	type InvalidSetting,
 	type RunningNotificationService
 } from './harness/notification-service.js';
 import {
@@ -19,7 +20,7 @@ import {
 	readMigrationHistory,
 	startPostgres
 } from './harness/postgres.js';
-import { findFreePort } from './harness/service-process.js';
+import { findFreePort, type ServiceEnv } from './harness/service-process.js';
 import { fetchStatus, isLive, isReady } from './harness/stack.js';
 import { waitForValue, waitUntil } from './harness/wait.js';
 
@@ -29,6 +30,14 @@ const SETTLING_MS = 3_000;
 const TOKEN_LIFETIME_SECONDS = 4;
 // The name its log lines and error reports carry, its own (ADR 068).
 const SERVICE_NAME = 'twake-teams-connect-notification-service';
+// The settings that name the service's only home tenant, or else the tenant that registers the
+// Teams app's Entra app, whose service reads its home tenants in its database (ADR 0014).
+const TENANT_SETTINGS = [
+	'HOME_TENANT_ID',
+	'HOMESERVER_NAME',
+	'HOMESERVER_URL',
+	'MICROSOFT_APP_TENANT_ID'
+];
 
 async function fetchReadiness(httpUrl: string): Promise<unknown> {
 	return (await fetch(`${httpUrl}/health/ready`)).json();
@@ -58,21 +67,56 @@ describe('the notification service', () => {
 				'TEAMS_ADAPTER',
 				'TEAMS_APP_CATALOG_ID',
 				'TWAKE_CHAT_URL'
-			].map((key) => ({ key, problem: 'Missing' }))
+			].map((key) => ({
+				key,
+				problem:
+					key === 'HOME_TENANT_ID' ? 'Neither this nor MICROSOFT_APP_TENANT_ID: set one' : 'Missing'
+			}))
 		);
 		expect(new LogGuard().findViolations(service)).toEqual([]);
 	});
 
+	it('refuses to start on a home tenant without its homeserver, or beside the tenant that registers the app, and names them', async () => {
+		const halves: readonly { env: ServiceEnv; invalid: readonly InvalidSetting[] }[] = [
+			{
+				env: { HOME_TENANT_ID: randomUUID() },
+				invalid: [
+					{ key: 'HOMESERVER_NAME', problem: 'Missing' },
+					{ key: 'HOMESERVER_URL', problem: 'Missing' }
+				]
+			},
+			{
+				env: {
+					HOME_TENANT_ID: randomUUID(),
+					HOMESERVER_URL: 'https://matrix.sponsor.example',
+					MICROSOFT_APP_TENANT_ID: randomUUID()
+				},
+				invalid: [
+					{ key: 'HOME_TENANT_ID', problem: 'Both this and MICROSOFT_APP_TENANT_ID: set one' },
+					{ key: 'HOMESERVER_URL', problem: 'Both this and MICROSOFT_APP_TENANT_ID: set one' }
+				]
+			}
+		];
+
+		for (const { env, invalid } of halves) {
+			const service = startNotificationServiceProcess(env);
+			expect(await service.waitForExit()).toBe(1);
+			const named = findInvalidSettings(service) ?? [];
+			expect(named.filter(({ key }) => TENANT_SETTINGS.includes(key))).toEqual(invalid);
+		}
+	});
+
 	// Synapse calls an HTTP pusher's push gateway only at /_matrix/push/v1/notify (spec #188).
-	it('refuses to start on a push gateway URL whose path the homeserver would not call', async () => {
-		const service = startNotificationServiceProcess({
-			PUSH_GATEWAY_URL: 'http://notification-service:8180/notify'
-		});
+	it.each([
+		['whose path the homeserver would not call', 'http://notification-service:8180/notify'],
+		['that is none', 'notification-service']
+	])('refuses to start on a push gateway URL %s, and names it', async (_what, url) => {
+		const service = startNotificationServiceProcess({ PUSH_GATEWAY_URL: url });
 
 		expect(await service.waitForExit()).toBe(1);
 		expect(findInvalidSettings(service)).toContainEqual({
 			key: 'PUSH_GATEWAY_URL',
-			problem: 'Path is not /_matrix/push/v1/notify'
+			problem: url.startsWith('http') ? 'Path is not /_matrix/push/v1/notify' : 'Not an http(s) URL'
 		});
 	});
 

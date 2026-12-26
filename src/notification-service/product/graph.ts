@@ -3,10 +3,9 @@ import { z } from 'zod';
 import type { MicrosoftClient } from '../../config.js';
 import type { Logger } from '../../infra/logger.js';
 import { AUTHORITY_URL, fetchGraph, fetchTokenAnswer } from '../../product/graph/client.js';
-import { toTokenFailure } from '../../product/graph/protocol.js';
 import { checkAppToken, makeAppTokenSource, type AppToken } from './app-token.js';
 import type { TeamsAppAdapter } from './port.js';
-import { toActivityNotificationFailure } from './protocol.js';
+import { toActivityNotificationFailure, toAppTokenFailure } from './protocol.js';
 import { makeSigningKeys } from './signing-keys.js';
 import { verifyTeamsToken } from './teams-token.js';
 
@@ -27,44 +26,33 @@ const appTokenSchema = z
 
 export interface TeamsAppGraphDeps {
 	readonly client: MicrosoftClient;
-	readonly homeTenantId: string;
+	// The tenant that registers the Teams app's Microsoft Entra app.
+	readonly appTenantId: string;
 	readonly logger: Logger;
 }
 
 export function makeTeamsAppGraphAdapter(deps: TeamsAppGraphDeps): TeamsAppAdapter {
-	const fetchAppToken = makeAppTokenSource(async () => {
+	const fetchAppToken = makeAppTokenSource(async (tenantId) => {
 		const answer = await fetchTokenAnswer(
 			deps,
 			'fetchAppToken',
-			deps.homeTenantId,
+			tenantId,
 			[GRAPH_DEFAULT_SCOPE],
 			{ grant_type: 'client_credentials' },
 			appTokenSchema
 		);
-		return answer.ok ? answer : toTokenFailure(answer.failure);
+		return answer.ok ? answer : toAppTokenFailure(answer.failure);
 	});
-	// The home tenant's jwks_uri, as its OpenID configuration gave it on 2026-12-16.
-	const keys = makeSigningKeys(
-		new URL(`${AUTHORITY_URL}/${deps.homeTenantId}/discovery/v2.0/keys`),
-		deps.logger
-	);
+	const keys = makeSigningKeys(AUTHORITY_URL, deps.logger);
 	return {
-		checkHealth: () => checkAppToken(fetchAppToken),
-		verifyTeamsToken: (token) =>
-			verifyTeamsToken(token, keys, {
-				homeTenantId: deps.homeTenantId,
-				clientId: deps.client.clientId
-			}),
+		checkHealth: () => checkAppToken(fetchAppToken, deps.appTenantId),
+		verifyTeamsToken: (token) => verifyTeamsToken(token, keys, deps.client.clientId),
 		// Graph answered 204, without a body, to each activity notification of the tab prototype's run
 		// of 2026-12-15 (docs/research/2026-12-15-teams-tab-prototype-run.md).
-		sendActivityNotification: async (teamsUserId, request) => {
-			const token = await fetchAppToken();
-			// A token the service could not get says nothing of the Teams user: only a 404 to the
-			// activity notification reads as one Microsoft no longer knows, NOT_FOUND.
-			if (!token.ok) {
-				return token.failure === 'NOT_FOUND' ? { ok: false, failure: 'REFUSED' } : token;
-			}
-			const path = `/users/${encodeURIComponent(teamsUserId)}/teamwork/sendActivityNotification`;
+		sendActivityNotification: async (recipient, request) => {
+			const token = await fetchAppToken(recipient.tenantId);
+			if (!token.ok) return token;
+			const path = `/users/${encodeURIComponent(recipient.teamsUserId)}/teamwork/sendActivityNotification`;
 			const sent = await fetchGraph(
 				deps,
 				'sendActivityNotification',

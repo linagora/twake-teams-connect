@@ -29,12 +29,6 @@ export const organizationId = z
 	.regex(/^[a-z0-9]([-a-z0-9]*[a-z0-9])?$/, 'Not a Kubernetes name')
 	.max(40);
 
-// The name of an organization's homeserver, as its users' Matrix ids carry it.
-export const serverName = z
-	.string()
-	.regex(/^[a-z0-9-]+(\.[a-z0-9-]+)*(:\d+)?$/i, 'Not a server name')
-	.max(255);
-
 // The language of a bridge, one of the seven. Its message is the platform's own, as the other
 // values' are, so that no sample of the docs holds the wording of the validation library.
 export const bridgeLanguage = z.enum(LANGUAGES, { error: `Not one of ${LANGUAGES.join(', ')}` });

@@ -45,6 +45,7 @@ const SPOILED_TEAMS_TOKENS: readonly SpoiledTeamsToken[] = [
 	{ check: 'audience', spoiling: { audience: randomUUID() } },
 	{ check: 'lifetime', spoiling: { expiresInSeconds: -120 } },
 	{ check: 'signature', spoiling: { signedBy: 'stranger' } },
+	{ check: 'signature', spoiling: { signedBy: 'microsoft_for_another_tenant' } },
 	{ check: 'issuer', spoiling: { version: '1.0' } },
 	{ check: 'scope', spoiling: { scope: 'User.Read' } }
 ];

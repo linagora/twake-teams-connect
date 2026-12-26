@@ -3,7 +3,9 @@ import { z } from 'zod';
 import {
 	checkServicePorts,
 	httpUrl,
+	listFailedParses,
 	listInvalidSettings,
+	postgresUrl,
 	serviceShape,
 	setting,
 	tenantId,
@@ -21,13 +23,12 @@ export const PUSH_GATEWAY_PATH = '/_matrix/push/v1/notify';
 // 2026-12-17).
 const tabEntityId = setting(z.string().min(1).max(64).default('twake-chat'));
 
-// The notification service reads none of the bridge's own settings: a sponsor runs it alone. It
+// The notification service reads none of the bridge's own settings, since it runs without one. It
 // shares their names with the bridge's where they mean the same.
 const notificationServiceSchema = z
 	.object({
 		...serviceShape,
-		...twakeChatShape,
-		HOME_TENANT_ID: setting(tenantId),
+		TWAKE_CHAT_URL: twakeChatShape.TWAKE_CHAT_URL,
 		TEAMS_APP_CATALOG_ID: setting(z.guid('Not an app id')),
 		TEAMS_TAB_ENTITY_ID: tabEntityId,
 		PUSH_GATEWAY_URL: setting(
@@ -55,11 +56,56 @@ const notificationServiceSchema = z
 	})
 	.superRefine(checkServicePorts);
 
-// The sponsor's homeserver, which vouches for the OpenID tokens of its users.
+// The home tenant of a service that serves one alone, and its homeserver.
+const homeTenantShape = {
+	HOME_TENANT_ID: setting(tenantId.optional()),
+	HOMESERVER_URL: setting(httpUrl.optional()),
+	HOMESERVER_NAME: setting(z.string().optional())
+};
+const HOMESERVER_KEYS = ['HOMESERVER_URL', 'HOMESERVER_NAME'] as const;
+
+// The settings name the service's only home tenant with its homeserver, or else the tenant that
+// registers the Teams app's Microsoft Entra app, and the tenant registry is then the database's (ADR
+// 0014). Read apart from the other settings, so that this choice shows among their problems.
+const tenantRegistrySchema = z
+	.object({ ...homeTenantShape, MICROSOFT_APP_TENANT_ID: setting(tenantId.optional()) })
+	.superRefine(checkTenantRegistry);
+
+type TenantRegistryValues = Partial<
+	Record<keyof typeof homeTenantShape | 'MICROSOFT_APP_TENANT_ID', string | undefined>
+>;
+
+function checkTenantRegistry(env: TenantRegistryValues, context: z.RefinementCtx): void {
+	const fail = (key: string, message: string): void => {
+		context.addIssue({ code: 'custom', path: [key], message });
+	};
+	if (env.MICROSOFT_APP_TENANT_ID !== undefined) {
+		(['HOME_TENANT_ID', ...HOMESERVER_KEYS] as const)
+			.filter((key) => env[key] !== undefined)
+			.forEach((key) => {
+				fail(key, 'Both this and MICROSOFT_APP_TENANT_ID: set one');
+			});
+		return;
+	}
+	if (env.HOME_TENANT_ID === undefined) {
+		fail('HOME_TENANT_ID', 'Neither this nor MICROSOFT_APP_TENANT_ID: set one');
+	}
+	HOMESERVER_KEYS.filter((key) => env[key] === undefined).forEach((key) => {
+		fail(key, 'Missing');
+	});
+}
+
+// An organization's homeserver, which vouches for the OpenID tokens of its users.
 export interface Homeserver {
 	readonly url: string;
 	// The server name in its users' ids.
 	readonly name: string;
+}
+
+// A home tenant that the service serves, with its organization's homeserver.
+export interface HomeTenant {
+	readonly id: string;
+	readonly homeserver: Homeserver;
 }
 
 // What a deep link to the Twake Chat tab names: the app id the Teams admin center gives the Teams
@@ -69,15 +115,18 @@ export interface TeamsAppTab {
 	readonly entityId: string;
 }
 
-// Its `microsoft` client is the Teams app's Microsoft Entra app, a confidential client of the home
+// Its `microsoft` client is the Teams app's Microsoft Entra app, a confidential client of each home
 // tenant.
 export interface NotificationServiceConfig extends ServiceSettings {
-	readonly homeTenantId: string;
+	// The tenant that registers the Teams app's Microsoft Entra app.
+	readonly appTenantId: string;
+	// The home tenant that the settings name, the service's only one; null when its tenant registry is
+	// the database's.
+	readonly homeTenant: HomeTenant | null;
 	readonly tab: TeamsAppTab;
-	readonly homeserver: Homeserver;
 	// The Twake Chat web client's origin, the only one the pairing route answers.
 	readonly twakeChatOrigin: string;
-	// Where the homeserver calls the service's push gateway, which each pusher names.
+	// Where a homeserver calls the service's push gateway, which each pusher names.
 	readonly pushGatewayUrl: string;
 	// How long after its push an activity notification that has an outcome is kept.
 	readonly activityNotificationRetentionMs: number;
@@ -91,15 +140,17 @@ export function loadNotificationServiceConfig(
 	env: NodeJS.ProcessEnv
 ): SettingsResult<NotificationServiceConfig> {
 	const parsed = notificationServiceSchema.safeParse(env);
-	if (!parsed.success) return { ok: false, invalid: listInvalidSettings(env, parsed.error) };
+	const registry = tenantRegistrySchema.safeParse(env);
+	if (!parsed.success || !registry.success) {
+		return { ok: false, invalid: listFailedParses(env, [parsed, registry]) };
+	}
 	const values = parsed.data;
 	return {
 		ok: true,
 		value: {
 			...toServiceSettings(values),
-			homeTenantId: values.HOME_TENANT_ID,
+			...toTenants(registry.data),
 			tab: { catalogAppId: values.TEAMS_APP_CATALOG_ID, entityId: values.TEAMS_TAB_ENTITY_ID },
-			homeserver: { url: values.HOMESERVER_URL, name: values.HOMESERVER_NAME },
 			twakeChatOrigin: new URL(values.TWAKE_CHAT_URL).origin,
 			pushGatewayUrl: values.PUSH_GATEWAY_URL,
 			activityNotificationRetentionMs: values.ACTIVITY_NOTIFICATION_RETENTION_SECONDS * 1_000,
@@ -107,6 +158,38 @@ export function loadNotificationServiceConfig(
 			simulatorPort: values.SIMULATOR_PORT
 		}
 	};
+}
+
+// The one home tenant that the settings name registers its own app.
+function toTenants(
+	values: TenantRegistryValues
+): Pick<NotificationServiceConfig, 'appTenantId' | 'homeTenant'> {
+	const { HOME_TENANT_ID: id, HOMESERVER_URL: url, HOMESERVER_NAME: name } = values;
+	if (id !== undefined && url !== undefined && name !== undefined) {
+		return { appTenantId: id, homeTenant: { id, homeserver: { url, name } } };
+	}
+	if (values.MICROSOFT_APP_TENANT_ID === undefined) {
+		throw new Error('The settings name neither a home tenant nor the tenant of the app');
+	}
+	return { appTenantId: values.MICROSOFT_APP_TENANT_ID, homeTenant: null };
+}
+
+// What the commands on the tenant registry need of the service's settings: its database, and no
+// home tenant named, since the service then reads no registry from the database.
+const tenantCommandsSchema = z.object({
+	DATABASE_URL: setting(postgresUrl),
+	HOME_TENANT_ID: setting(
+		z.undefined({ error: 'Names the only home tenant: the database has no tenant registry' })
+	)
+});
+
+export function loadTenantCommandSettings(
+	env: NodeJS.ProcessEnv
+): SettingsResult<{ readonly databaseUrl: string }> {
+	const parsed = tenantCommandsSchema.safeParse(env);
+	return parsed.success
+		? { ok: true, value: { databaseUrl: parsed.data.DATABASE_URL } }
+		: { ok: false, invalid: listInvalidSettings(env, parsed.error) };
 }
 
 // Teams accesses a tab's pages over HTTPS (Microsoft's page apps-package, updated 2026-06-30, read

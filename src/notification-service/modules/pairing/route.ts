@@ -6,9 +6,9 @@ import { hashToken, makeRandomToken } from '../../../infra/crypto.js';
 import type { DatabaseHandle } from '../../../infra/db.js';
 import { reportError } from '../../../infra/errors.js';
 import type { Logger } from '../../../infra/logger.js';
-import type { Homeserver } from '../../config.js';
 import { fetchOpenIdTokenOwner } from '../../homeserver/openid.js';
 import type { TeamsAppAdapter, TeamsTokenCheck } from '../../product/port.js';
+import type { TenantRegistry } from '../tenant-registry/registry.js';
 import { pairings } from './schema.js';
 
 // The app id of the notification service's pushers (spec #188).
@@ -27,10 +27,20 @@ const pairingRequest = z.object({
 type PairingOutcome =
 	'made' | 'teams_token_refused' | 'openid_token_refused' | 'bad_request' | 'failed';
 
-// What came of a request to pair, with what its log line names.
+// What came of a request to pair, with what its log line names. A Teams token refused for its tenant
+// alone names it: that tenant is Microsoft's word, and the bridge admin may have to add it.
 type PairingResult =
-	| { readonly outcome: 'made'; readonly pairingId: string; readonly pushkey: string }
-	| { readonly outcome: 'teams_token_refused'; readonly check: TeamsTokenCheck }
+	| {
+			readonly outcome: 'made';
+			readonly pairingId: string;
+			readonly tenantId: string;
+			readonly pushkey: string;
+	  }
+	| {
+			readonly outcome: 'teams_token_refused';
+			readonly check: TeamsTokenCheck;
+			readonly tenantId: string | null;
+	  }
 	| { readonly outcome: 'openid_token_refused' }
 	| { readonly outcome: 'bad_request' }
 	| {
@@ -52,7 +62,7 @@ const STATUSES: Readonly<Record<PairingOutcome, number>> = {
 export interface PairingRouteDeps {
 	readonly database: DatabaseHandle;
 	readonly adapter: TeamsAppAdapter;
-	readonly homeserver: Homeserver;
+	readonly registry: TenantRegistry;
 	// The Twake Chat web client's origin, the only one the route answers.
 	readonly twakeChatOrigin: string;
 	readonly pushGatewayUrl: string;
@@ -61,8 +71,8 @@ export interface PairingRouteDeps {
 }
 
 // The pairing route, the service's only public one: the tab brings a Teams single sign-on token
-// and an OpenID token of the homeserver, and gets the pusher to set on its session, whose pushkey
-// is the pairing's only proof in a push (spec #188, "Pairing").
+// and an OpenID token of its session's homeserver, and gets the pusher to set on its session, whose
+// pushkey is the pairing's only proof in a push (spec #188, "Pairing").
 export function registerPairingRoute(app: FastifyInstance, deps: PairingRouteDeps): void {
 	// A scope of its own keeps its origin check and its error handler off the probes. Fastify loads
 	// it when the server starts listening.
@@ -106,49 +116,58 @@ export function registerPairingRoute(app: FastifyInstance, deps: PairingRouteDep
 	});
 }
 
-// The Teams token is checked first: it costs no call to the homeserver.
+// The Teams token is checked first: it costs no call to a homeserver, and its tenant tells which one
+// vouches for the OpenID token. The pairing is stored only while the registry holds the tenant.
 async function pair(body: unknown, deps: PairingRouteDeps): Promise<PairingResult> {
 	const parsed = pairingRequest.safeParse(body);
 	if (!parsed.success) return { outcome: 'bad_request' };
 	const teamsVerdict = await deps.adapter.verifyTeamsToken(parsed.data.teams_token);
 	if (!teamsVerdict.ok) {
 		return teamsVerdict.failure === 'REFUSED'
-			? { outcome: 'teams_token_refused', check: teamsVerdict.check }
+			? { outcome: 'teams_token_refused', check: teamsVerdict.check, tenantId: null }
 			: { outcome: 'failed', reason: 'microsoft', status: null };
 	}
-	const openIdVerdict = await fetchOpenIdTokenOwner(deps.homeserver, parsed.data.openid_token);
+	const { tenantId, teamsUserId } = teamsVerdict.teamsUser;
+	const tenant = await deps.registry.findTenant(tenantId);
+	if (tenant === null) return { outcome: 'teams_token_refused', check: 'issuer', tenantId };
+	const openIdVerdict = await fetchOpenIdTokenOwner(tenant.homeserver, parsed.data.openid_token);
 	if (!openIdVerdict.ok) {
 		return openIdVerdict.failure === 'REFUSED'
 			? { outcome: 'openid_token_refused' }
 			: { outcome: 'failed', reason: 'homeserver', status: openIdVerdict.status };
 	}
+	const { matrixUserId } = openIdVerdict;
 	const pushkey = makeRandomToken();
-	const [made] = await deps.database.db
-		.insert(pairings)
-		.values({
-			matrixUserId: openIdVerdict.matrixUserId,
-			teamsUserId: teamsVerdict.teamsUserId,
-			pushkeyHash: hashToken(pushkey)
-		})
-		.returning({ id: pairings.id });
-	if (made === undefined) throw new Error('The pairing was not stored');
-	return { outcome: 'made', pairingId: made.id, pushkey };
+	return deps.database.db.transaction(async (tx): Promise<PairingResult> => {
+		if (!(await deps.registry.holdTenant(tx, tenantId))) {
+			return { outcome: 'teams_token_refused', check: 'issuer', tenantId };
+		}
+		const [made] = await tx
+			.insert(pairings)
+			.values({ matrixUserId, tenantId, teamsUserId, pushkeyHash: hashToken(pushkey) })
+			.returning({ id: pairings.id });
+		if (made === undefined) throw new Error('The pairing was not stored');
+		return { outcome: 'made', pairingId: made.id, tenantId, pushkey };
+	});
 }
 
-// A log line names the request and the pairing by their ids, never the pairing's Matrix user,
-// Teams user, tokens or pushkey.
+// A log line names the request, the pairing and the home tenant by their ids, never the pairing's
+// Matrix user, Teams user, tokens or pushkey.
 function countAndLog(deps: PairingRouteDeps, requestId: string, result: PairingResult): void {
 	deps.pairingOutcomes.inc({ outcome: result.outcome });
 	switch (result.outcome) {
 		case 'made':
-			deps.logger.info({ requestId, pairingId: result.pairingId }, 'pairing made');
-			return;
-		case 'teams_token_refused':
 			deps.logger.info(
-				{ requestId, reason: 'teams_token', check: result.check },
-				'pairing refused'
+				{ requestId, pairingId: result.pairingId, tenantId: result.tenantId },
+				'pairing made'
 			);
 			return;
+		case 'teams_token_refused': {
+			const { check, tenantId } = result;
+			const tenant = tenantId === null ? {} : { tenantId };
+			deps.logger.info({ requestId, reason: 'teams_token', check, ...tenant }, 'pairing refused');
+			return;
+		}
 		case 'openid_token_refused':
 			deps.logger.info({ requestId, reason: 'openid_token' }, 'pairing refused');
 			return;

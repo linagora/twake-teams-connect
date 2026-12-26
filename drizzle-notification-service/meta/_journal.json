@@ -43,6 +43,13 @@
       "when": 1797550207334,
       "tag": "0005_activity_notification_retries",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1798324091172,
+      "tag": "0006_tenant_registry",
+      "breakpoints": true
     }
   ]
 }

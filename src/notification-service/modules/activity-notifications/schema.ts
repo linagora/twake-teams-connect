@@ -17,16 +17,18 @@ export type ActivityNotificationOutcome = (typeof ACTIVITY_NOTIFICATION_OUTCOMES
 export const ACTIVITY_NOTIFICATION_KINDS = ['message', 'invitation'] as const;
 export type ActivityNotificationKind = (typeof ACTIVITY_NOTIFICATION_KINDS)[number];
 
-// Each activity notification to send, keyed by the Teams user and the event, stored in the commit
-// that acknowledges the event's push (spec #188). It holds what it tells of, and the room and the
-// display name of who wrote or invited, from the push, until it has an outcome, and drops these two
-// then; never anything of the push's content. One without an outcome is due, from its next attempt
-// on once Microsoft failed one; one with an outcome is purged once its retention after the push is
-// over.
+// Each activity notification to send, keyed by the Teams user, a home tenant and an object id, and
+// by the event, stored in the commit that acknowledges the event's push (spec #188). One stored
+// before the service had a tenant registry names no home tenant, as its pairing. It holds what it
+// tells of, and the room and the display name of who wrote or invited, from the push, until it has
+// an outcome, and drops these two then; never anything of the push's content. One without an outcome
+// is due, from its next attempt on once Microsoft failed one; one with an outcome is purged once its
+// retention after the push is over.
 export const activityNotifications = notificationService.table(
 	'activity_notifications',
 	{
 		id: uuid('id').primaryKey().defaultRandom(),
+		tenantId: uuid('tenant_id'),
 		teamsUserId: uuid('teams_user_id').notNull(),
 		eventId: text('event_id').notNull(),
 		// The pairing whose pusher the push came through, which the logs name.
@@ -41,7 +43,11 @@ export const activityNotifications = notificationService.table(
 		outcome: text('outcome', { enum: ACTIVITY_NOTIFICATION_OUTCOMES })
 	},
 	(table) => [
-		unique('activity_notifications_teams_user_event').on(table.teamsUserId, table.eventId),
+		unique('activity_notifications_tenant_user_event').on(
+			table.tenantId,
+			table.teamsUserId,
+			table.eventId
+		),
 		index('activity_notifications_due')
 			.on(table.pushedAt)
 			.where(sql`outcome is null`),

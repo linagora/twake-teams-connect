@@ -175,10 +175,12 @@ describe('activity notifications', () => {
 	};
 
 	it("gives a paired Teams colleague one activity notification for an internal user's text in their 1:1, naming the writer without the text, with a link to the tab on the chat; it counts the push and the send, logs ids alone, and keeps neither the text nor the name", async () => {
+		const homeTenantId = randomUUID();
 		const catalogAppId = randomUUID();
 		const tabEntityId = `tab-${randomUUID()}`;
 		const databaseUrl = await createDatabase(inject('postgresAdminUrl'));
 		const service = await startService({
+			HOME_TENANT_ID: homeTenantId,
 			TEAMS_APP_CATALOG_ID: catalogAppId,
 			TEAMS_TAB_ENTITY_ID: tabEntityId,
 			DATABASE_URL: databaseUrl
@@ -193,6 +195,7 @@ describe('activity notifications', () => {
 		const received = await waitForActivityNotifications(service, 1);
 		expect(received).toEqual([
 			{
+				tenantId: homeTenantId,
 				teamsUserId: chat.teamsUserId,
 				request: {
 					topic: { source: 'text', value: 'Twake Chat', webUrl: expect.any(String) },

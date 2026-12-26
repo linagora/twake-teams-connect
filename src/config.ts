@@ -18,7 +18,8 @@ export function setting<T extends z.ZodType>(schema: T): z.ZodPreprocess<T> {
 	return z.preprocess((value) => (value === '' ? undefined : value), schema);
 }
 
-export const httpUrl = z.url({ protocol: /^https?$/, error: 'Not an http(s) URL' });
+// It aborts, so that a check added to it reads a URL that parses.
+export const httpUrl = z.url({ protocol: /^https?$/, error: 'Not an http(s) URL', abort: true });
 
 // An address that a credential may be shown to: HTTPS, or plain HTTP on the machine itself, for the
 // stacks that run a fake of the server.
@@ -89,6 +90,12 @@ export function jsonSetting<T extends z.ZodType>(
 export const tenantId = z.guid('Not a tenant id').transform((id) => id.toLowerCase());
 
 export const emailDomain = z.string().regex(/^[a-z0-9-]+(\.[a-z0-9-]+)+$/i, 'Not a domain');
+
+// The name of an organization's homeserver, as its users' Matrix ids carry it.
+export const serverName = z
+	.string()
+	.regex(/^[a-z0-9-]+(\.[a-z0-9-]+)*(:\d+)?$/i, 'Not a server name')
+	.max(255);
 
 export const tenantSchema = z.object({
 	id: tenantId,
@@ -782,8 +789,8 @@ function toSentrySettings(values: SentryValues): SentrySettings | null {
 	};
 }
 
-// The settings and the directory are parsed apart, and the problems of both are listed together.
-function listFailedParses(
+// Settings may be parsed apart, as the directory is, and the problems of all are listed together.
+export function listFailedParses(
 	env: NodeJS.ProcessEnv,
 	parses: readonly z.ZodSafeParseResult<unknown>[]
 ): InvalidSetting[] {

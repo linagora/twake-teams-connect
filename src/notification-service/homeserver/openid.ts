@@ -16,7 +16,7 @@ export type OpenIdVerdict =
 	| { readonly ok: false; readonly failure: 'REFUSED' }
 	| { readonly ok: false; readonly failure: 'TRANSIENT'; readonly status: number | null };
 
-// Asks the sponsor's homeserver, and no other, whose an OpenID token is. The userinfo endpoint
+// Asks the organization's homeserver, and no other, whose an OpenID token is. The userinfo endpoint
 // answers the token's owner as sub, or 401 for a token it does not know or that expired, and the
 // caller "MUST validate that the returned user ID is on the server they called" (Matrix
 // Server-Server API v1.19, read 2026-12-16).
