@@ -1,7 +1,7 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 
 import { reportError } from '../../infra/errors.js';
-import { readLanguage } from '../../infra/pages.js';
+import { readLanguage, sendRenderedPage } from '../../infra/pages.js';
 import type { ConnectionFailure } from '../schema.js';
 import {
 	openConnection,
@@ -27,8 +27,7 @@ import {
 	renderRedirectPage,
 	renderSetupElsewherePage,
 	renderSetupPage,
-	renderUpdatePage,
-	sendRenderedPage
+	renderUpdatePage
 } from './pages.js';
 import { OPTIONAL_CONSENTS } from './optional-consents.js';
 import { readSetupPage } from './setup-run.js';

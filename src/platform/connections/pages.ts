@@ -1,12 +1,8 @@
-import { createHash } from 'node:crypto';
-import type { FastifyReply } from 'fastify';
-
 import { CATALOGUES, UPDATE_FAILURES, type UpdateFailure } from '../../i18n/catalogue.js';
 import { FORMATS } from '../../i18n/formats.js';
 import type { Language } from '../../i18n/languages.js';
-import { normalizePageSpaces } from '../../i18n/typography.js';
 import { escapeHtml } from '../../infra/html.js';
-import { makeLanguageHeaders } from '../../infra/pages.js';
+import { renderDocument, type RenderedPage } from '../../infra/pages.js';
 import { SIGN_IN_SCOPES } from '../../product/port.js';
 import type { ConnectionFailure, ConnectionRole, SetupStep } from '../schema.js';
 import {
@@ -43,46 +39,6 @@ const FAILURE_STATUS: Readonly<Record<ConnectionFailure, number>> = {
 	'setup running': 409,
 	'no tenant setup': 409
 };
-
-// One stylesheet for every page, whose hash the content security policy names: no page runs a
-// script, loads a file or lets another page frame it.
-const STYLE = [
-	'body{margin:0;font-family:system-ui,sans-serif;line-height:1.5;color:#1a1a1a;background:#fff}',
-	'main{max-width:44rem;margin:0 auto;padding:2rem 1rem}',
-	'h1{font-size:1.6rem}',
-	'h2{font-size:1.2rem;margin-top:2rem}',
-	'code{background:#f0f0f0;padding:0 .25em}',
-	'.continue{display:inline-block;margin:1rem 0;padding:.6em 1.2em;border-radius:4px;background:#0b5cab;color:#fff;text-decoration:none;font-weight:600}',
-	'button.continue{border:0;font:inherit;font-weight:600;cursor:pointer}',
-	'.continue:focus-visible{outline:3px solid #1a1a1a;outline-offset:2px}',
-	'.note{color:#444}'
-].join('');
-
-// A page that holds no form lets none send anywhere, and the page that holds the boxes of an update URL lets
-// its form send to the platform alone. The form's answer is a page of the platform too, which carries the
-// redirect to Microsoft: a browser stops a form that a 302 answers with another origin, and stops one that
-// a first origin's redirect sends to a third, as Microsoft does for a federated tenant (docs/decisions.md,
-// 2026-12-25).
-function makeContentSecurityPolicy(hasForm: boolean): string {
-	return [
-		"default-src 'none'",
-		`style-src 'sha256-${createHash('sha256').update(STYLE).digest('base64')}'`,
-		"base-uri 'none'",
-		`form-action ${hasForm ? "'self'" : "'none'"}`,
-		"frame-ancestors 'none'"
-	].join('; ');
-}
-
-const CONTENT_SECURITY_POLICY = makeContentSecurityPolicy(false);
-const CONTENT_SECURITY_POLICY_OF_A_FORM = makeContentSecurityPolicy(true);
-
-export interface RenderedPage {
-	readonly status: number;
-	readonly language: Language;
-	readonly html: string;
-	// Whether the page holds a form, which its content security policy then lets send to the platform.
-	readonly hasForm?: boolean;
-}
 
 // Where the page goes where the platform also sets the tenant up: its button, which sends the browser
 // to the onboarding app's page, and its link to the way by hand, which is the LINAGORA app's consent.
@@ -625,60 +581,4 @@ export function renderFailurePage(
 			`<p>${escapeHtml(message)}</p>`
 		])
 	};
-}
-
-export async function sendRenderedPage(
-	reply: FastifyReply,
-	page: RenderedPage
-): Promise<FastifyReply> {
-	return reply
-		.code(page.status)
-		.headers({
-			// The URL of each page may hold a token: nothing keeps it, and nothing sends it on.
-			'cache-control': 'no-store',
-			'referrer-policy': 'no-referrer',
-			'content-security-policy':
-				page.hasForm === true ? CONTENT_SECURITY_POLICY_OF_A_FORM : CONTENT_SECURITY_POLICY,
-			'x-content-type-options': 'nosniff',
-			'x-frame-options': 'DENY',
-			...makeLanguageHeaders(page.language)
-		})
-		.type('text/html; charset=utf-8')
-		.send(page.html);
-}
-
-// How a page asks the browser to read again: after some seconds, the page itself, or at once another address.
-type PageRefresh = number | { readonly url: string };
-
-function renderDocument(
-	language: Language,
-	title: string,
-	body: readonly string[],
-	refresh: PageRefresh | null = null
-): string {
-	const document = [
-		'<!doctype html>',
-		`<html lang="${language}">`,
-		'<head>',
-		'<meta charset="utf-8">',
-		...(refresh === null
-			? []
-			: [
-					typeof refresh === 'number'
-						? `<meta http-equiv="refresh" content="${refresh}">`
-						: `<meta http-equiv="refresh" content="0;url=${escapeHtml(refresh.url)}">`
-				]),
-		'<meta name="viewport" content="width=device-width, initial-scale=1">',
-		`<title>${escapeHtml(title)}</title>`,
-		`<style>${STYLE}</style>`,
-		'</head>',
-		'<body>',
-		'<main>',
-		...body,
-		'</main>',
-		'</body>',
-		'</html>',
-		''
-	].join('\n');
-	return normalizePageSpaces(language, document);
 }

@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { CATALOGUES } from '../src/i18n/catalogue.js';
 import { normalizePageSpaces } from '../src/i18n/typography.js';
 import { escapeHtml } from '../src/infra/html.js';
-import { makePage, sendPage } from '../src/infra/pages.js';
+import { makePage, sendPage, type RenderedPage } from '../src/infra/pages.js';
 import {
 	renderConnectedPage,
 	renderConnectPage,
@@ -13,8 +13,7 @@ import {
 	renderRedirectPage,
 	renderSetupElsewherePage,
 	renderSetupPage,
-	renderUpdatePage,
-	type RenderedPage
+	renderUpdatePage
 } from '../src/platform/connections/pages.js';
 import type { SetupPageView } from '../src/platform/connections/setup-run.js';
 import { CONNECTION_FAILURES } from '../src/platform/schema.js';
