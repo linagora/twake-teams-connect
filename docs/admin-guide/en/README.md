@@ -30,7 +30,7 @@ What crosses and what does not:
 
 | Who | What they do |
 | --- | --- |
-| LINAGORA | Turns on the Microsoft Teams section of Twake Pro for your organization, creates and removes its bridge, and runs it. For case 2, runs the service that sends the activity notifications. |
+| LINAGORA | Turns on the Microsoft Teams Bridge section of Twake Pro for your organization, creates and removes its bridge, and runs it. For case 2, runs the service that sends the activity notifications. |
 | You, the organization admin | Ask for the bridge, ask for a connection URL for each tenant and send it, keep the allowlist, follow the bridge in Twake Pro, and tell your people what to expect. |
 | The administrator of your home tenant | Connects the tenant with the connection URL, then assigns the app to the accounts concerned with the update URL, and for case 2 sets up and installs the Teams app. See [the home tenant](home-tenant.md). |
 | The administrator of each partner tenant | Connects the tenant with the connection URL, then creates the guest accounts of your people and assigns the app to them with the update URL. See [a partner tenant](partner-tenant.md). |
@@ -41,9 +41,9 @@ What crosses and what does not:
 
 Where the platform sets the tenants up, the administrator of each tenant steps in twice: a first time to connect the tenant (steps 2 and 4), and a second time, once the people are on the allowlist, to set their accounts up (step 6).
 
-### 1. Ask LINAGORA to turn on Microsoft Teams
+### 1. Ask LINAGORA to turn on the Microsoft Teams Bridge section
 
-Sign in to Twake Pro and open Microsoft Teams in the left menu, under Workplace configuration. If you do not see it, or if the page says "Microsoft Teams is not activated for your organization", select Contact us and say that you want it, whether you want case 1, case 2 or both, and, if you want the language of the bridge to be another than French, which one. LINAGORA turns the section on and creates the bridge of your organization. The page then shows the bridge's state, Waiting for its home tenant. [What an internal user sees](#what-an-internal-user-sees) tells what the bridge's language changes.
+Sign in to Twake Pro and open Microsoft Teams Bridge in the left menu, under Workplace configuration. If you do not see it, or if the page says "Microsoft Teams Bridge is not activated for your organization", select Contact us and say that you want it, whether you want case 1, case 2 or both, and, if you want the language of the bridge to be another than French, which one. LINAGORA turns the section on and creates the bridge of your organization. The page then shows the bridge's state, Waiting for its home tenant. [What an internal user sees](#what-an-internal-user-sees) tells what the bridge's language changes.
 
 If Twake Pro says that your account cannot manage the Microsoft Teams bridge, ask an owner of your organization to give you access.
 
@@ -83,7 +83,7 @@ The administrator accepts the onboarding app's consent page, or consents to the 
 
 ### 5. Put the people on the allowlist
 
-The allowlist holds the people who may link their Microsoft Teams accounts. In Twake Pro, open Microsoft Teams, then Allowlist, then Add a person:
+The allowlist holds the people who may link their Microsoft Teams accounts. In Twake Pro, open Microsoft Teams Bridge, then Allowlist, then Add a person:
 
 1. Search your organization's directory by name or address. Type at least two characters: the search starts as you type, or when you select Search, and Show more people lists the next ones.
 2. Pick the person. Check the Email address that Twake Pro proposes: it must be the address that their Microsoft Teams accounts carry (step 3), which for a guest account is the one that the invitation went to.
@@ -138,7 +138,7 @@ The surest first test: ask a Microsoft Teams user of a tenant where an internal 
 
 ## In Twake Pro, day to day
 
-Everything is under Microsoft Teams in the left menu. The page links to three more: Allowlist, Trace and Statements. While the bridge is being deleted, it lists no tenant and no person, and links to Trace and Statements only.
+Everything is under Microsoft Teams Bridge in the left menu. The page links to three more: Allowlist, Trace and Statements. While the bridge is being deleted, it lists no tenant and no person, and links to Trace and Statements only.
 
 ### The bridge's state
 
