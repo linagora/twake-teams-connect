@@ -15,53 +15,14 @@ import {
 	renderSetupPage,
 	renderUpdatePage
 } from '../src/platform/connections/pages.js';
-import type { SetupPageView } from '../src/platform/connections/setup-run.js';
 import { CONNECTION_FAILURES } from '../src/platform/schema.js';
 import { LANGUAGES, type Language } from './harness/languages.js';
+import { makeSetupView } from './harness/setup-page.js';
 
 // How a page sets the spaces of its language. No Docker: the pages are rendered from their views.
 
 const NO_BREAK_SPACE = '\u00A0';
 const EXPIRES_AT = new Date('2026-12-30T10:00:00Z');
-
-const PLAN = [
-	'application',
-	'grant',
-	'invitation',
-	'assignment',
-	'requirement',
-	'cleanup'
-] as const;
-
-function makeSetupView(overrides: Partial<SetupPageView>): SetupPageView {
-	return {
-		organization: 'org.example.com',
-		role: 'partner',
-		tenantName: 'Fabrikam Partners',
-		kind: 'connect',
-		bridgeProgress: 'waiting',
-		appId: '00000000-0000-0000-0000-00000000a001',
-		state: 'ended',
-		plan: PLAN,
-		done: PLAN,
-		left: [],
-		running: null,
-		failedStep: null,
-		refusal: null,
-		isBridgeRemoved: false,
-		named: 0,
-		invited: 0,
-		assigned: 0,
-		unassigned: 0,
-		kept: 0,
-		deleted: 0,
-		guestsKept: 0,
-		optionalConsents: [],
-		people: [],
-		finishUrl: null,
-		...overrides
-	};
-}
 
 // Every page the platform renders for a tenant admin, whatever the language.
 function renderEveryPage(language: Language): readonly RenderedPage[] {

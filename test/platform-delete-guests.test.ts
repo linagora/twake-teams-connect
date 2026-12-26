@@ -640,6 +640,16 @@ describe('the deletion of the guest accounts of the people who left', () => {
 			reason: 'refused'
 		});
 		expect(await readTenant()).toMatchObject({ setup: 'incomplete' });
+		const { leftAgain, steps } = fr.setup.progress;
+		const sentence = makePageText('fr', leftAgain([steps.deletion]));
+		expect(refused.page.html).not.toContain(sentence);
+
+		// The same account opens the next update URL: Microsoft refuses again, and the page says so.
+		const again = await session({ tenantId: QUARTZ.id }, TICKED, bridgeId, QUARTZ.appAdmin);
+
+		expect(await isDeleted(cal)).toBe(false);
+		expect(again.page.html).toContain(sentence);
+		expect(again.page.html).toContain(makePageText('fr', fr.setup.progress.leftAgainRole));
 
 		const finished = await session({ tenantId: QUARTZ.id }, TICKED);
 

@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
 
+import { listStepsLeftAgain } from '../src/platform/connections/setup-run.js';
 import { findStopStep } from '../src/platform/connections/setups.js';
 import type { SetupStep } from '../src/platform/schema.js';
 
-// The step that a stop of the platform, or an error that nobody expected, broke in a setup: the page,
-// the record and the trace name it.
+// What a setup's progress says of its steps: the one that a stop of the platform, or an error that nobody
+// expected, broke, which the page, the record and the trace name, and those that a session left as the
+// session before it had, which its page names.
 
 const HOME_PLAN: readonly SetupStep[] = [
 	'application',
@@ -58,5 +60,39 @@ describe('the step that a stop interrupted', () => {
 				running: null
 			})
 		).toBe('cleanup');
+	});
+});
+
+describe('the steps that a session left as the session before it had', () => {
+	const REFUSED = { step: 'deletion', reason: 'refused' } as const;
+
+	it('are those that both left for the same reason, in the order they were left', () => {
+		expect(
+			listStepsLeftAgain({
+				left: [
+					{ step: 'invitation', reason: 'guest invite settings' },
+					REFUSED,
+					{ step: 'cleanup', reason: 'refused' }
+				],
+				leftBefore: [REFUSED, { step: 'invitation', reason: 'guest invite settings' }]
+			})
+		).toEqual(['invitation', 'deletion']);
+	});
+
+	it('are none where the session before left nothing, left it for another reason, or left another step', () => {
+		for (const leftBefore of [
+			[],
+			[{ step: 'deletion', reason: 'microsoft unavailable' }],
+			[{ step: 'requirement', reason: 'refused' }]
+		] as const) {
+			expect(listStepsLeftAgain({ left: [REFUSED], leftBefore: [...leftBefore] })).toEqual([]);
+		}
+	});
+
+	it('are none for a reason that does not say that the same thing stopped the step', () => {
+		for (const reason of ['people left', 'assignment left', 'unknown', 'platform stopped']) {
+			const left = [{ step: 'assignment' as const, reason }];
+			expect(listStepsLeftAgain({ left, leftBefore: left }), reason).toEqual([]);
+		}
 	});
 });

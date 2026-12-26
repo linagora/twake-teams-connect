@@ -18,6 +18,7 @@ import type { SetupPageView } from '../src/platform/connections/setup-run.js';
 import { makeGuestsDigest } from '../src/platform/connections/update.js';
 import { LANGUAGES } from './harness/languages.js';
 import { makePageText } from './harness/page-text.js';
+import { makeSetupView } from './harness/setup-page.js';
 
 // What the pages say of the guest accounts that a tenant admin may have the session delete: the box of the
 // update page, the page that redirects once the box is sent, and the counts of the page that follows the
@@ -43,34 +44,24 @@ function makeUpdateView(overrides: Partial<Parameters<typeof renderUpdatePage>[1
 	} satisfies Parameters<typeof renderUpdatePage>[1];
 }
 
-function makeSetupView(overrides: Partial<SetupPageView>): SetupPageView {
-	return {
-		organization: 'org.example.com',
-		role: 'partner',
-		tenantName: 'Fabrikam Partners',
+// The steps of the session of an update URL that a tenant admin ticked the deletion of.
+const DELETION_PLAN = [
+	'application',
+	'grant',
+	'assignment',
+	'deletion',
+	'requirement',
+	'cleanup'
+] as const;
+
+function makeSessionView(overrides: Partial<SetupPageView> = {}): SetupPageView {
+	return makeSetupView({
 		kind: 'update',
 		bridgeProgress: null,
-		appId: '00000000-0000-0000-0000-00000000a001',
-		state: 'ended',
-		plan: ['application', 'grant', 'assignment', 'deletion', 'requirement', 'cleanup'],
-		done: ['application', 'grant', 'assignment', 'deletion', 'requirement', 'cleanup'],
-		left: [],
-		running: null,
-		failedStep: null,
-		refusal: null,
-		isBridgeRemoved: false,
-		named: 0,
-		invited: 0,
-		assigned: 0,
-		unassigned: 0,
-		kept: 0,
-		deleted: 0,
-		guestsKept: 0,
-		optionalConsents: [],
-		people: [],
-		finishUrl: null,
+		plan: DELETION_PLAN,
+		done: DELETION_PLAN,
 		...overrides
-	};
+	});
 }
 
 describe("the update page's box of the guest accounts of the people who left", () => {
@@ -283,11 +274,11 @@ describe('the page that follows a session that deleted guest accounts', () => {
 	it('counts the accounts deleted and the accounts kept, in each language, where it did either, and says nothing of either where it did neither', () => {
 		for (const language of LANGUAGES) {
 			const { progress } = CATALOGUES[language].connection.setup;
-			const both = renderSetupPage(language, makeSetupView({ deleted: 3, guestsKept: 2 })).html;
-			const neither = renderSetupPage(language, makeSetupView({})).html;
+			const both = renderSetupPage(language, makeSessionView({ deleted: 3, guestsKept: 2 })).html;
+			const neither = renderSetupPage(language, makeSessionView({})).html;
 			const running = renderSetupPage(
 				language,
-				makeSetupView({ state: 'running', deleted: 3, guestsKept: 2 })
+				makeSessionView({ state: 'running', deleted: 3, guestsKept: 2 })
 			).html;
 
 			expect(both, language).toContain(makePageText(language, progress.deleted(3)));
@@ -305,7 +296,7 @@ describe('the page that follows a session that deleted guest accounts', () => {
 			const { incomplete } = CATALOGUES[language].connection.setup;
 			const page = renderSetupPage(
 				language,
-				makeSetupView({
+				makeSessionView({
 					done: ['application', 'grant', 'assignment', 'requirement', 'cleanup'],
 					left: [
 						{
@@ -593,13 +584,13 @@ describe('the page that follows a session, and the permissions that the app hold
 			const list = OPTIONAL_CONSENTS.map((word) => optional.consents[word].name).join(', ');
 			const held = renderSetupPage(
 				language,
-				makeSetupView({ optionalConsents: OPTIONAL_CONSENTS })
+				makeSessionView({ optionalConsents: OPTIONAL_CONSENTS })
 			).html;
 			const running = renderSetupPage(
 				language,
-				makeSetupView({ state: 'running', optionalConsents: ['files'] })
+				makeSessionView({ state: 'running', optionalConsents: ['files'] })
 			).html;
-			const none = renderSetupPage(language, makeSetupView({})).html;
+			const none = renderSetupPage(language, makeSessionView({})).html;
 
 			expect(held, language).toContain(makePageText(language, progress.optionalHeld(list)));
 			expect(running, language).not.toContain(

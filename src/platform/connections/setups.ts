@@ -191,6 +191,9 @@ export type InvitationRefusal = (typeof INVITATION_REFUSALS)[number];
 export const SETUP_KINDS = ['connect', 'update'] as const;
 export type SetupKind = (typeof SETUP_KINDS)[number];
 
+// A step that a session left, with why in the English words of the trace.
+const stepLeftSchema = z.object({ step: z.enum(SETUP_STEPS), reason: z.string() });
+
 // What the page that follows a session shows of it, which the session keeps up to date as it runs:
 // what the page says of the tenant, the steps of this session and where each stands, the people it
 // left, and whether the platform stopped before it ended.
@@ -205,8 +208,12 @@ const progressSchema = z.object({
 	bridgeProgress: z.enum(['starting', 'restarting', 'waiting']).nullable(),
 	plan: z.array(z.enum(SETUP_STEPS)),
 	done: z.array(z.enum(SETUP_STEPS)),
-	// The steps left, in the order they were left, each with why in the English words of the trace.
-	left: z.array(z.object({ step: z.enum(SETUP_STEPS), reason: z.string() })),
+	// The steps left, in the order they were left.
+	left: z.array(stepLeftSchema),
+	// The steps that the session before an update session left, as that session's plan read them: the page
+	// says where it left one again for the same reason, which its list of steps alone would not show. A
+	// session of the platform from before that sentence kept none.
+	leftBefore: z.array(stepLeftSchema).default([]),
 	running: z.enum(SETUP_STEPS).nullable(),
 	// How many people of the allowlist have an entry that names the tenant, how many guest accounts
 	// the session invited, and how many of their accounts are assigned.
@@ -357,6 +364,8 @@ export interface SetupRecord {
 	readonly state: TenantSetupState;
 	readonly failedStep: SetupStep | null;
 	readonly done: readonly SetupStep[] | null;
+	// The steps it left, none where the record does not hold them.
+	readonly left: SetupProgress['left'];
 	// The optional permissions that the grant held when the last session that read it did.
 	readonly optionalConsents: readonly OptionalConsent[];
 }
@@ -377,6 +386,7 @@ export async function findSetupRecord(
 		state: found.state,
 		failedStep: found.failedStep,
 		done: progress.success ? progress.data.done : null,
+		left: progress.success ? progress.data.left : [],
 		optionalConsents: readConsentWords(found.optionalConsents)
 	};
 }

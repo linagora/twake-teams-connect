@@ -139,7 +139,7 @@ export const GERMAN: Catalogue = {
 			declinedMessage:
 				'Sie haben die Onboarding-App abgelehnt, daher richtet die Plattform nichts in Ihrem Mandanten ein. Sie können Ihren Mandanten trotzdem verbinden: Stimmen Sie der App auf der Seite von Microsoft zu und richten Sie Ihren Mandanten dann von Hand ein.',
 			declinedLabel: `Der App ${APP_NAME} zustimmen`,
-			done: `Die Plattform hat die App ${APP_NAME} zu Ihrem Mandanten hinzugefügt und ihr ihre sechs Berechtigungen für alle Konten Ihres Mandanten erteilt. Danach hat sie ihre Onboarding-App aus Ihrem Mandanten gelöscht und kein Token behalten.`,
+			done: `Die App ${APP_NAME} ist in Ihrem Mandanten und besitzt dort ihre sechs Berechtigungen für alle Konten Ihres Mandanten. Die Plattform hat ihre Onboarding-App aus Ihrem Mandanten gelöscht und kein Token behalten.`,
 			incomplete: {
 				application: `Die Plattform konnte die App ${APP_NAME} nicht zu Ihrem Mandanten hinzufügen: Microsoft hat abgelehnt oder nicht geantwortet. Stimmen Sie der App auf der Seite von Microsoft zu, wie es der Leitfaden beschreibt, und führen Sie dann die Schritte unten aus.`,
 				grant: `Die Plattform hat die App ${APP_NAME} zu Ihrem Mandanten hinzugefügt, konnte ihr aber ihre Berechtigungen nicht erteilen: Microsoft hat abgelehnt oder nicht geantwortet. Stimmen Sie der App auf der Seite von Microsoft zu, wie es der Leitfaden beschreibt, und führen Sie dann die Schritte unten aus.`,
@@ -151,6 +151,11 @@ export const GERMAN: Catalogue = {
 			},
 			progress: {
 				title: `Ihr Mandant wird eingerichtet`,
+				unfinishedTitle: `Einrichtung noch abzuschließen`,
+				stoppedTitle: `Einrichtung angehalten`,
+				leftAgain: (steps) =>
+					`Wie die vorherige Sitzung und aus demselben Grund konnte diese Sitzung ${steps.length > 1 ? 'diese Schritte' : 'diesen Schritt'} nicht abschließen: ${steps.map((step) => `„${step}“`).join(', ')}.`,
+				leftAgainRole: `Prüfen Sie, ob das Konto, mit dem Sie sich angemeldet haben, jetzt eine der Rollen hat, die unten für jeden Schritt genannt sind.`,
 				running: `Die Plattform richtet Ihren Mandanten in Ihrer Sitzung ein. Diese Seite aktualisiert sich während der Einrichtung alle paar Sekunden selbst: Aktualisieren Sie sie selbst, falls sie es nicht tut.`,
 				stepsTitle: `Die Schritte der Einrichtung`,
 				steps: {
@@ -180,6 +185,8 @@ export const GERMAN: Catalogue = {
 					`Behaltene Gastkonten: ${count}. Entweder nennt die Zulassungsliste einer anderen Organisation sie noch, oder ihre Person ist zurückgekehrt, oder ihre Zuweisung wurde nicht aufgehoben.`,
 				optionalHeld: (list) =>
 					`Optionale Berechtigungen, die die App in Ihrem Mandanten besitzt: ${list}.`,
+				optionalMissing: (list) =>
+					`Optionale Berechtigungen, die die App nicht besitzt, nach der letzten Aufzeichnung der Plattform: ${list}. Die Bridge funktioniert auch ohne sie; Sie können sie später erteilen, mit einer Aktualisierungs-URL, die die Organisation Ihnen schickt.`,
 				peopleTitle: `Personen, denen die Plattform kein Konto zuweisen konnte`,
 				peopleIntro: `Die Plattform hat unter der E-Mail-Adresse dieser Personen der Zulassungsliste kein Konto oder mehrere gefunden und ihnen keines zugewiesen. Korrigieren Sie die Adresse in der Zulassungsliste oder das Konto und weisen Sie das Konto dann selbst zu, wie die folgenden Schritte es beschreiben.`,
 				peopleReasons: {
@@ -188,7 +195,7 @@ export const GERMAN: Catalogue = {
 					'own domain': `kein Konto unter dieser Adresse, die zu einer der eigenen Domänen Ihres Mandanten gehört: dafür wird kein Gastkonto angelegt`,
 					'invalid address': `Microsoft akzeptiert diese Adresse nicht für ein Gastkonto (zum Beispiel ein Pluszeichen): dafür wird kein Gastkonto angelegt`
 				},
-				nobody: `Noch keine Person der Zulassungsliste der Organisation ist Ihrem Mandanten zugeordnet, daher hat die Plattform niemanden zugewiesen, und die App, die jetzt die Zuweisung verlangt, lässt niemanden herein. Für jede Person, die später zur Zulassungsliste hinzukommt, muss der App ein Konto zugewiesen werden, das ein Partnermandant zuvor als Gast einladen muss: Gehen Sie vor, wie die folgenden Schritte es beschreiben.`,
+				nobody: `Noch keine Person der Zulassungsliste der Organisation ist Ihrem Mandanten zugeordnet, daher hat die Plattform niemanden zugewiesen. Die App verlangt jetzt die Zuweisung: Nur ein Konto, das ihr bereits zugewiesen ist, oder ein Global Administrator kann sich anmelden. Für jede Person, die später zur Zulassungsliste hinzukommt, muss der App ein Konto zugewiesen werden, das ein Partnermandant zuvor als Gast einladen muss: Gehen Sie vor, wie die folgenden Schritte es beschreiben.`,
 				refusals: {
 					'guest invite settings': `Microsoft hat das Einladen der Gastkonten abgelehnt: Die Einstellungen für Gastseinladungen (Guest invite settings) Ihres Mandanten oder die Rollen des Kontos, mit dem Sie angemeldet sind, erlauben es nicht. Im Microsoft Entra Admin Center entscheidet unter Entra ID, Externe Identitäten (External Identities), Einstellungen für externe Zusammenarbeit (External collaboration settings) die Einstellung „Einstellungen für Gastseinladungen“, wer Gäste einladen darf: Sie muss Ihr Konto erlauben, oder Ihr Konto muss die Rolle Gastladener (Guest Inviter) oder Benutzer-Administrator (User Administrator) haben. Eine Änderung kann 15 bis 60 Minuten brauchen, bis sie gilt. Laden Sie die Gastkonten danach selbst ein, wie die folgenden Schritte es beschreiben.`,
 					'cross-tenant access settings': `Microsoft hat das Einladen eines Gastkontos wegen der mandantenübergreifenden Zugriffseinstellungen (Cross-tenant access settings) Ihres Mandanten abgelehnt: Sie müssen die B2B-Zusammenarbeit mit der Organisation der eingeladenen Person erlauben, und auch der Administrator dieser Organisation muss sie erlauben. Prüfen Sie im Microsoft Entra Admin Center unter Entra ID, Externe Identitäten (External Identities), die mandantenübergreifenden Zugriffseinstellungen. Laden Sie die Gastkonten danach selbst ein, wie die folgenden Schritte es beschreiben.`,

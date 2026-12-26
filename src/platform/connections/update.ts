@@ -15,7 +15,7 @@ import {
 } from './changes.js';
 import { OPTIONAL_CONSENTS, type OptionalConsent } from './optional-consents.js';
 import { listUpdateScopes, type OnboardingScope, type UpdateNeeds } from './setup-microsoft.js';
-import { findSetupRecord } from './setups.js';
+import { findSetupRecord, type SetupProgress } from './setups.js';
 import type { ConnectionRow } from './store.js';
 
 // What the session of an update URL does, as the bridge and the setups are now: the tenant it is for, the
@@ -40,6 +40,8 @@ export interface UpdatePlan {
 	// grant.
 	readonly consentsGiven: readonly OptionalConsent[];
 	readonly consentsOffered: readonly OptionalConsent[];
+	// The steps that the last session left, which the page of this plan's session compares with its own.
+	readonly leftBefore: SetupProgress['left'];
 	// Whether the tenant still lacks the grant of the LINAGORA app's permissions: a session that left that
 	// step, or that no record tells the steps of, did not make it. The tenant admin's session then asks for
 	// the permission to grant, which a tenant whose grant stands is not asked for.
@@ -107,6 +109,7 @@ export async function readUpdate(
 			needs,
 			consentsGiven: record.optionalConsents,
 			consentsOffered: OPTIONAL_CONSENTS.filter((word) => !record.optionalConsents.includes(word)),
+			leftBefore: record.left,
 			scopes: listUpdateScopes({ ...needs, deletesGuests: false, givesConsents: false })
 		}
 	};

@@ -140,7 +140,7 @@ export const VIETNAMESE: Catalogue = {
 			declinedMessage:
 				'Bạn đã từ chối ứng dụng onboarding, nên nền tảng không thiết lập gì trong tenant của bạn. Bạn vẫn có thể kết nối tenant của mình: hãy đồng ý với ứng dụng trên trang của Microsoft, rồi tự thiết lập tenant bằng tay.',
 			declinedLabel: `Đồng ý với ứng dụng ${APP_NAME}`,
-			done: `Nền tảng đã thêm ứng dụng ${APP_NAME} vào tenant của bạn và cấp cho ứng dụng sáu quyền của nó cho mọi tài khoản trong tenant của bạn. Sau đó nền tảng đã xóa ứng dụng onboarding của mình khỏi tenant của bạn và không giữ lại token nào.`,
+			done: `Ứng dụng ${APP_NAME} đã có trong tenant của bạn và đang có sáu quyền của nó cho mọi tài khoản trong tenant của bạn. Nền tảng đã xóa ứng dụng onboarding của mình khỏi tenant của bạn và không giữ lại token nào.`,
 			incomplete: {
 				application: `Nền tảng không thể thêm ứng dụng ${APP_NAME} vào tenant của bạn: Microsoft đã từ chối hoặc không trả lời. Hãy đồng ý với ứng dụng trên trang của Microsoft, như hướng dẫn nêu, rồi làm các bước dưới đây.`,
 				grant: `Nền tảng đã thêm ứng dụng ${APP_NAME} vào tenant của bạn nhưng không thể cấp quyền cho ứng dụng: Microsoft đã từ chối hoặc không trả lời. Hãy đồng ý với ứng dụng trên trang của Microsoft, như hướng dẫn nêu, rồi làm các bước dưới đây.`,
@@ -152,6 +152,11 @@ export const VIETNAMESE: Catalogue = {
 			},
 			progress: {
 				title: `Đang thiết lập tenant của bạn`,
+				unfinishedTitle: `Thiết lập chưa hoàn tất`,
+				stoppedTitle: `Thiết lập đã dừng`,
+				leftAgain: (steps) =>
+					`Giống như phiên trước, và vì cùng một lý do, phiên này không thể hoàn tất ${steps.length > 1 ? 'các bước này' : 'bước này'}: ${steps.map((step) => `“${step}”`).join(', ')}.`,
+				leftAgainRole: `Hãy kiểm tra rằng tài khoản bạn dùng để đăng nhập hiện có một trong các vai trò được nêu bên dưới cho từng bước.`,
 				running: `Nền tảng đang thiết lập tenant của bạn, ngay trong phiên của bạn. Trang này tự làm mới sau vài giây trong khi việc thiết lập diễn ra: hãy tự làm mới nếu trang không tự làm mới.`,
 				stepsTitle: `Các bước của việc thiết lập`,
 				steps: {
@@ -179,6 +184,8 @@ export const VIETNAMESE: Catalogue = {
 				guestsKept: (count) =>
 					`Số tài khoản khách được giữ lại: ${count}. Hoặc danh sách cho phép của một tổ chức khác vẫn nêu họ, hoặc người đó đã quay lại, hoặc việc gán của họ chưa được hủy.`,
 				optionalHeld: (list) => `Quyền tùy chọn mà ứng dụng đang có trong tenant của bạn: ${list}.`,
+				optionalMissing: (list) =>
+					`Quyền tùy chọn mà ứng dụng chưa có, theo bản ghi gần nhất của nền tảng: ${list}. Cầu nối vẫn hoạt động khi không có chúng; bạn có thể cấp sau, bằng một URL cập nhật mà tổ chức sẽ gửi cho bạn.`,
 				peopleTitle: `Những người mà nền tảng không gán được`,
 				peopleIntro: `Nền tảng không tìm thấy tài khoản nào, hoặc tìm thấy nhiều tài khoản, ở địa chỉ email của những người này trong danh sách cho phép, và không gán gì cho họ. Hãy sửa địa chỉ trong danh sách cho phép hoặc sửa tài khoản, rồi tự gán tài khoản, như các bước bên dưới nêu.`,
 				peopleReasons: {
@@ -187,7 +194,7 @@ export const VIETNAMESE: Catalogue = {
 					'own domain': `không có tài khoản nào ở địa chỉ này, vốn thuộc một trong các miền riêng của tenant của bạn: nền tảng không tạo tài khoản khách cho địa chỉ này`,
 					'invalid address': `Microsoft không chấp nhận địa chỉ này cho tài khoản khách (ví dụ có dấu cộng): nền tảng không tạo tài khoản khách cho địa chỉ này`
 				},
-				nobody: `Hiện chưa có ai trong danh sách cho phép của tổ chức gắn với tenant của bạn, nên nền tảng không gán cho ai, và ứng dụng, vốn giờ yêu cầu gán, không cho ai vào. Mỗi người được thêm vào danh sách cho phép sau này cần một tài khoản được gán vào ứng dụng; trong tenant đối tác, tài khoản đó phải được mời làm khách trước: hãy tự làm, như các bước bên dưới nêu.`,
+				nobody: `Hiện chưa có ai trong danh sách cho phép của tổ chức gắn với tenant của bạn, nên nền tảng không gán cho ai. Ứng dụng giờ yêu cầu gán: chỉ tài khoản đã được gán vào ứng dụng, hoặc một Global Administrator, mới đăng nhập được. Mỗi người được thêm vào danh sách cho phép sau này cần một tài khoản được gán vào ứng dụng; trong tenant đối tác, tài khoản đó phải được mời làm khách trước: hãy tự làm, như các bước bên dưới nêu.`,
 				refusals: {
 					'guest invite settings': `Microsoft đã từ chối mời các tài khoản khách: Guest invite settings của tenant của bạn, hoặc các vai trò của tài khoản bạn đã đăng nhập, không cho phép. Trong Microsoft Entra admin center, mục Entra ID, External Identities, External collaboration settings, phần “Guest invite settings” quyết định ai được mời khách: phần này phải cho phép tài khoản của bạn, hoặc tài khoản của bạn phải có vai trò Guest Inviter hoặc User Administrator. Một thay đổi có thể mất từ 15 đến 60 phút mới có hiệu lực. Sau đó hãy tự mời các tài khoản khách, như các bước bên dưới nêu.`,
 					'cross-tenant access settings': `Microsoft đã từ chối mời một tài khoản khách vì Cross-tenant access settings của tenant của bạn: các cài đặt này phải cho phép cộng tác B2B với tổ chức của người được mời, và quản trị viên của tổ chức đó cũng phải cho phép. Trong Microsoft Entra admin center, mục Entra ID, External Identities, hãy kiểm tra Cross-tenant access settings. Sau đó hãy tự mời các tài khoản khách, như các bước bên dưới nêu.`,

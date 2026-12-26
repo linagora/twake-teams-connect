@@ -134,10 +134,11 @@ function renderSetupConnectPage(
 	};
 }
 
-// The sentence that a page says above a box where a tick came back with the page because its list changed,
-// with the one that follows it where the page still holds a box of the optional permissions.
-function renderAlert(sentence: string, ticksCleared: string | null): string {
-	const said = ticksCleared === null ? sentence : `${sentence} ${ticksCleared}`;
+// A sentence that a page says above what it is about, with the one that follows it where there is one: above a
+// box whose tick came back with the page because its list changed, and above the steps of a session that left
+// again what the one before it had left.
+function renderAlert(sentence: string, next: string | null): string {
+	const said = next === null ? sentence : `${sentence} ${next}`;
 	return `<p role="alert"><strong>${escapeHtml(said)}</strong></p>`;
 }
 
@@ -374,9 +375,10 @@ export function renderSetupPage(language: Language, view: SetupPageView): Render
 		return view.running === step ? 'running' : 'waiting';
 	};
 	// A session that found no entry of the allowlist naming the tenant assigned nobody, and required
-	// assignment: the app lets nobody in until the people added later have their accounts assigned, which
-	// the tenant admin does, after the invitation of a guest account in a partner tenant. An update session
-	// that finds nobody waiting says nothing of the kind: the people of an earlier session are assigned.
+	// assignment: besides the tenant's Global Administrators, only the accounts that the app had assigned
+	// before sign in, until the people added later have theirs assigned, which the tenant admin does, after
+	// the invitation of a guest account in a partner tenant. An update session that finds nobody waiting says
+	// nothing of the kind: the people of an earlier session are assigned.
 	const hasNobodyNamed = view.kind === 'connect' && view.named === 0;
 	// The word the page gives a step: a step of the invitations or of the assignments that a session did for
 	// nobody is done, and did nothing, which "done" would hide. It is the page's word only: the record of
@@ -421,26 +423,62 @@ export function renderSetupPage(language: Language, view: SetupPageView): Render
 	// The steps that Microsoft refused, as it does when the account lacks a role, with the roles that the step
 	// needs: the page cannot tell that cause from a setting of the tenant that refuses an account with the role.
 	const withRoles = view.left.filter(({ roles }) => roles.length > 0);
-	const closing =
-		view.state === 'interrupted'
+	// A session that left a step, or that a stop of the platform cut short, leaves the setup to finish, though
+	// the tenant is the bridge's all the same: the page's title says so, and its first sentence the rest. A
+	// bridge that the organization removed has no tenant any more, and starts no more: the page says neither.
+	const isStopped = !isRunning && view.isBridgeRemoved;
+	const isUnfinished =
+		!isRunning && !isStopped && (view.state === 'interrupted' || view.failedStep !== null);
+	const title = isRunning
+		? progress.title
+		: isStopped
+			? progress.stoppedTitle
+			: isUnfinished
+				? progress.unfinishedTitle
+				: text.connectedTitle;
+	// The optional permissions that no session found in the grant, which a box left unticked did not give:
+	// said where the grant is made, since it is what a later session adds them to.
+	const consentsMissing =
+		!isRunning && !view.isBridgeRemoved && stateOf('grant') === 'done'
+			? OPTIONAL_CONSENTS.filter((word) => !view.optionalConsents.includes(word))
+			: [];
+	const listConsents = (words: readonly OptionalConsent[]): string =>
+		words.map((word) => text.optional.consents[word].name).join(', ');
+	// A bridge removed comes first, whatever ended the session: the page lists nothing to do by hand then,
+	// where the words of a stop of the platform send to what it lists.
+	const closing = view.isBridgeRemoved
+		? progress.bridgeRemoved
+		: view.state === 'interrupted'
 			? progress.interrupted
-			: view.isBridgeRemoved
-				? progress.bridgeRemoved
-				: view.failedStep !== null
-					? text.setup.incomplete[view.failedStep]
-					: view.kind === 'update'
-						? text.update.done
-						: text.setup.done;
+			: view.failedStep !== null
+				? text.setup.incomplete[view.failedStep]
+				: view.kind === 'update'
+					? text.update.done
+					: text.setup.done;
 	return {
 		status: 200,
 		language,
 		html: renderDocument(
 			language,
-			isRunning ? progress.title : text.connectedTitle,
+			title,
 			[
-				`<h1>${escapeHtml(isRunning ? progress.title : text.connectedTitle)}</h1>`,
-				`<p>${escapeHtml(text.connectedIntro(view.tenantName, view.organization, text.rolePhrase[view.role]))}</p>`,
-				...(view.bridgeProgress === null
+				`<h1>${escapeHtml(title)}</h1>`,
+				...(isStopped
+					? []
+					: [
+							`<p>${escapeHtml(text.connectedIntro(view.tenantName, view.organization, text.rolePhrase[view.role]))}</p>`
+						]),
+				...(isUnfinished && view.leftAgain.length > 0
+					? [
+							renderAlert(
+								progress.leftAgain(view.leftAgain.map((step) => progress.steps[step])),
+								withRoles.some(({ step }) => view.leftAgain.includes(step))
+									? progress.leftAgainRole
+									: null
+							)
+						]
+					: []),
+				...(isStopped || view.bridgeProgress === null
 					? []
 					: [`<p>${escapeHtml(text.progress[view.bridgeProgress])}</p>`]),
 				...(isRunning ? [`<p class="note">${escapeHtml(progress.running)}</p>`] : []),
@@ -465,13 +503,10 @@ export function renderSetupPage(language: Language, view: SetupPageView): Render
 					? [`<p>${escapeHtml(progress.guestsKept(view.guestsKept))}</p>`]
 					: []),
 				...(view.optionalConsents.length > 0 && !isRunning
-					? [
-							`<p>${escapeHtml(
-								progress.optionalHeld(
-									view.optionalConsents.map((word) => text.optional.consents[word].name).join(', ')
-								)
-							)}</p>`
-						]
+					? [`<p>${escapeHtml(progress.optionalHeld(listConsents(view.optionalConsents)))}</p>`]
+					: []),
+				...(consentsMissing.length > 0
+					? [`<p>${escapeHtml(progress.optionalMissing(listConsents(consentsMissing)))}</p>`]
 					: []),
 				...(people.length === 0
 					? []
@@ -484,7 +519,12 @@ export function renderSetupPage(language: Language, view: SetupPageView): Render
 					? []
 					: [`<p>${escapeHtml(progress.refusals[view.refusal])}</p>`]),
 				...(isRunning ? [] : [`<p>${escapeHtml(closing)}</p>`]),
-				...(isNobodyNamed && !isRunning && !view.isBridgeRemoved
+				// It says that the app now requires assignment: false where that step is left, whose own closing
+				// words say it.
+				...(isNobodyNamed &&
+				!isRunning &&
+				!view.isBridgeRemoved &&
+				stateOf('requirement') === 'done'
 					? [`<p>${escapeHtml(progress.nobody)}</p>`]
 					: []),
 				...(isRunning || view.isBridgeRemoved || withRoles.length === 0

@@ -49,8 +49,16 @@ type SignInScope = (typeof SIGN_IN_SCOPES)[number];
 // by one, the people it left and why, and what to do where the platform stopped.
 export interface ConnectionSetupProgressTexts {
 	// The page's title while the setup runs: once it ended, the page's title says the tenant is
-	// connected.
+	// connected, or, where a step was left, that the setup is to finish, or that it stopped, where the
+	// organization removed its bridge.
 	readonly title: string;
+	readonly unfinishedTitle: string;
+	readonly stoppedTitle: string;
+	// The steps, by their names, that a session left as the session before it had, for the same reason:
+	// without this sentence its page would read as the page of the session before, as if nothing had run. The
+	// second one follows it where the page names the roles that one of these steps needs.
+	readonly leftAgain: (steps: readonly string[]) => string;
+	readonly leftAgainRole: string;
 	readonly running: string;
 	readonly stepsTitle: string;
 	readonly steps: Readonly<Record<SetupStep, string>>;
@@ -75,12 +83,15 @@ export interface ConnectionSetupProgressTexts {
 	// The optional permissions that the app holds in the tenant by the platform's record, once the session
 	// is over, as a list of their short names.
 	readonly optionalHeld: (list: string) => string;
+	// The others, by the same record: what a box left unticked did not give, and how to give it later.
+	readonly optionalMissing: (list: string) => string;
 	readonly peopleTitle: string;
 	readonly peopleIntro: string;
 	readonly peopleReasons: Readonly<Record<LeftReason, string>>;
 	// The session found no entry of the allowlist that names the tenant: it assigned nobody, and the app,
-	// which requires assignment, lets nobody in until each person added later has their account assigned,
-	// after the invitation of a guest account in a partner tenant.
+	// which requires assignment, lets in only the tenant's Global Administrators and the accounts assigned to
+	// it already, by the tenant admin's own hand for example, until each person added later has their account
+	// assigned, after the invitation of a guest account in a partner tenant.
 	readonly nobody: string;
 	// Why Microsoft refused to invite the guest accounts, naming the setting of the tenant that its answer
 	// points to where it does, and the settings that usually refuse an invitation where it does not.

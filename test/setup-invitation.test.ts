@@ -7,7 +7,7 @@ import { renderSetupPage } from '../src/platform/connections/pages.js';
 import type { SetupPageView } from '../src/platform/connections/setup-run.js';
 import { LANGUAGES } from './harness/languages.js';
 import { makePageText } from './harness/page-text.js';
-import { makeListLine, makeStepLine } from './harness/setup-page.js';
+import { makeListLine, makeSetupView, makeStepLine } from './harness/setup-page.js';
 
 // What the page of a partner tenant's session says of an invitation that Microsoft refused. No Docker:
 // the page is rendered from its view.
@@ -22,33 +22,14 @@ const PLAN = [
 ] as const;
 
 function makeView(overrides: Partial<SetupPageView>): SetupPageView {
-	return {
-		organization: 'org.example.com',
-		role: 'partner',
-		tenantName: 'Fabrikam Partners',
-		kind: 'connect',
-		bridgeProgress: 'waiting',
-		appId: '00000000-0000-0000-0000-00000000a001',
-		state: 'ended',
-		plan: PLAN,
+	return makeSetupView({
 		done: ['application', 'grant', 'assignment', 'requirement', 'cleanup'],
 		left: [{ step: 'invitation', reason: 'refused', roles: [] }],
-		running: null,
 		failedStep: 'invitation',
 		refusal: 'other',
-		isBridgeRemoved: false,
 		named: 2,
-		invited: 0,
-		assigned: 0,
-		unassigned: 0,
-		kept: 0,
-		deleted: 0,
-		guestsKept: 0,
-		optionalConsents: [],
-		people: [],
-		finishUrl: null,
 		...overrides
-	};
+	});
 }
 
 describe("the page of a partner tenant's session once its invitations were refused", () => {

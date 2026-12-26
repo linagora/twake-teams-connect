@@ -501,7 +501,7 @@ describe('the platform sets a home tenant up and assigns the accounts of its all
 	});
 
 	it(
-		'assigns nobody where the allowlist names no tenant yet, as at an organization’s first connection, requires assignment all the same, and says that the app lets nobody in',
+		'assigns nobody where the allowlist names no tenant yet, as at an organization’s first connection, requires assignment all the same, and says who can sign in to the app until then',
 		async () => {
 			const url = await askUrl('home', thirdBridgeId);
 			const owner = new Browser();
