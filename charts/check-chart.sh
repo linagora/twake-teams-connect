@@ -38,19 +38,23 @@ render() {
 }
 
 # Validates the manifests it reads against the Kubernetes schemas. kubeconform downloads these, and a
-# download fails now and then on a CI runner: a call that fails is made again with the schemas it
-# got, which the next calls find too.
+# download fails now and then on a CI runner, at times for several seconds in a row: a call that
+# lacks a schema is made again after a longer and longer wait, with the schemas it got, which the
+# next calls find too.
 schemas=$work/schemas
 mkdir "$schemas"
 validate() {
-	local manifests delay
+	local manifests delay answer
 	manifests=$(cat)
-	for delay in 0 2 5; do
+	for delay in 0 2 5 15 30 60; do
 		sleep "$delay"
-		if kubeconform -strict -summary -kubernetes-version 1.31.0 -cache "$schemas" \
-			<<<"$manifests"; then
+		if answer=$(kubeconform -strict -summary -kubernetes-version 1.31.0 -cache "$schemas" \
+			<<<"$manifests" 2>&1); then
+			echo "$answer"
 			return
 		fi
+		echo "$answer"
+		grep -q 'failed downloading schema' <<<"$answer" || return 1
 	done
 	return 1
 }
