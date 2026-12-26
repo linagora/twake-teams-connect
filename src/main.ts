@@ -13,6 +13,7 @@ import { makeHttpServer, makeReadinessCheck } from './infra/http.js';
 import { installShutdown, type ShutdownStep } from './infra/lifecycle.js';
 import { BRIDGE_SERVICE_NAME, makeLogger, type Logger } from './infra/logger.js';
 import { makeMetrics, makeMetricsServer, registerReadGauge } from './infra/metrics.js';
+import { makeAddRequestWorker } from './modules/add-requests/worker.js';
 import { makeBotEventHandler, makeRemovedBotEventHandler } from './modules/bot/handlers.js';
 import { BridgeBotRooms } from './modules/bridging/bot-rooms.js';
 import { ChatLinkMemory } from './modules/bridging/chat-link-memory.js';
@@ -168,7 +169,16 @@ async function start(config: Config, logger: Logger): Promise<void> {
 	});
 	const memberChangeWorker = makeMemberChangeWorker({
 		...bridgingDeps,
+		allowlist,
 		onNoticeQueued: () => relay.wake()
+	});
+	const addRequestWorker = makeAddRequestWorker({
+		database,
+		gateway,
+		logger,
+		stuckAfterMs,
+		onNoticeQueued: () => relay.wake(),
+		onChangeQueued: () => memberChangeWorker.wake()
 	});
 	const roomReviewWorker = makeRoomReviewWorker({
 		...bridgingDeps,
@@ -223,6 +233,7 @@ async function start(config: Config, logger: Logger): Promise<void> {
 		subscriptionManager.wake();
 		sendQueueWorker.wake();
 		chatRequestWorker.wake();
+		addRequestWorker.wake();
 		memberChangeWorker.wake();
 		roomReviewWorker.wake();
 		directChatCheckWorker.wake();
@@ -237,6 +248,7 @@ async function start(config: Config, logger: Logger): Promise<void> {
 			!catchUpWorker.isStuck() &&
 			!sendQueueWorker.isStuck() &&
 			!chatRequestWorker.isStuck() &&
+			!addRequestWorker.isStuck() &&
 			!memberChangeWorker.isStuck() &&
 			!roomReviewWorker.isStuck() &&
 			!directChatCheckWorker.isStuck() &&
@@ -347,6 +359,7 @@ async function start(config: Config, logger: Logger): Promise<void> {
 	catchUpWorker.start();
 	sendQueueWorker.start();
 	chatRequestWorker.start();
+	addRequestWorker.start();
 	memberChangeWorker.start();
 	roomReviewWorker.start();
 	directChatCheckWorker.start();
@@ -367,6 +380,7 @@ async function start(config: Config, logger: Logger): Promise<void> {
 			{ name: 'inbox worker', run: () => inboxWorker.stop() },
 			{ name: 'send queue', run: () => sendQueueWorker.stop() },
 			{ name: 'chat requests', run: () => chatRequestWorker.stop() },
+			{ name: 'add requests', run: () => addRequestWorker.stop() },
 			{ name: 'member changes', run: () => memberChangeWorker.stop() },
 			{ name: 'room reviews', run: () => roomReviewWorker.stop() },
 			{ name: 'bridge bot direct chat checks', run: () => directChatCheckWorker.stop() },

@@ -20,6 +20,7 @@ const HELP_IN_GERMAN = [
 	'• unlink [<Mandant>]: entfernt Ihre Verknüpfung mit diesem Mandanten oder alle Ihre Verknüpfungen',
 	'• status: zeigt den Zustand Ihrer Verknüpfungen, Mandant für Mandant',
 	'• chat <E-Mail> [<E-Mail> ...]: öffnet einen Microsoft-Teams-Chat mit diesen Personen',
+	'• add <E-Mail>: fügt diese Person einer Ihrer mit Microsoft Teams verbundenen Gruppen hinzu',
 	'• help: zeigt diese Hilfe an'
 ].join('\n');
 const TOPIC_IN_GERMAN =

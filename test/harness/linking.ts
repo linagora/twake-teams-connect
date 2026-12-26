@@ -101,7 +101,7 @@ const SIGN_IN_OFFERS = LANGUAGES.flatMap((language) => [
 ]);
 
 // The bridge bot's messages in the room, but for the offers it writes on its own.
-async function fetchBotAnswers(
+export async function fetchBotAnswers(
 	stack: LinkingBridge,
 	user: Pick<InternalUser, 'matrix'>,
 	roomId: string

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { HELP_CHAT_LINES } from './harness/languages.js';
+import { HELP_ADD_LINES, HELP_CHAT_LINES } from './harness/languages.js';
 import { useStack } from './harness/stack.js';
 import { waitUntil } from './harness/wait.js';
 
@@ -24,7 +24,14 @@ describe('the bridge bot in a direct chat', () => {
 		const answer = await stack().waitForAnswer(alice, roomId);
 		expect(answer.msgtype).toBe('m.notice');
 		expect(answer.body).toMatch(/^Commandes/);
-		for (const command of ['link', 'unlink [<tenant>]', 'status', HELP_CHAT_LINES.fr, 'help']) {
+		for (const command of [
+			'link',
+			'unlink [<tenant>]',
+			'status',
+			HELP_CHAT_LINES.fr,
+			HELP_ADD_LINES.fr,
+			'help'
+		]) {
 			expect(answer.body).toContain(command);
 		}
 	});

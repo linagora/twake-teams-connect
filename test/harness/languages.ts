@@ -66,6 +66,18 @@ export const HELP_CHAT_LINES: Readonly<Record<Language, string>> = {
 	vi: '• chat <email> [<email> ...]: mở một cuộc trò chuyện Microsoft Teams với những người này'
 };
 
+// The line of the bridge bot's help for the add command, in each language: one address, and one of
+// the person's groups bridged to Microsoft Teams (#436).
+export const HELP_ADD_LINES: Readonly<Record<Language, string>> = {
+	de: '• add <E-Mail>: fügt diese Person einer Ihrer mit Microsoft Teams verbundenen Gruppen hinzu',
+	en: '• add <email>: adds this person to one of your groups bridged to Microsoft Teams',
+	es: '• add <correo>: añade a esta persona a uno de sus grupos conectados a Microsoft Teams',
+	fr: '• add <email> : ajoute cette personne à l’un de vos groupes reliés à Microsoft Teams',
+	it: '• add <e-mail>: aggiunge questa persona a uno dei Suoi gruppi collegati a Microsoft Teams',
+	ru: '• add <почта>: добавляет этого человека в одну из ваших групп, связанных с Microsoft Teams',
+	vi: '• add <email>: thêm người này vào một trong các nhóm của bạn được kết nối với Microsoft Teams'
+};
+
 // The line that follows the sign-in URLs in each message of the bridge bot that gives some, in each
 // language: what Microsoft asks at a sign-in URL, the account of the person's organization if they
 // have one, otherwise a code sent to their address, which must receive mail, then the page where a

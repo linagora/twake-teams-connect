@@ -27,10 +27,12 @@ import {
 	makeFailedCall,
 	type TemporaryFailure
 } from '../bridging/retry.js';
+import { doesLinkReach } from '../chat-request/command.js';
 import { CHAT_REQUEST_LOCK } from '../chat-request/worker.js';
 import type { AccessCache } from '../link/access.js';
+import type { Allowlist } from '../link/allowlist.js';
 import { links } from '../link/schema.js';
-import { findPersonSeenById } from '../people-seen/people.js';
+import { findPersonSeenById, resolveAddress } from '../people-seen/people.js';
 import { memberChanges, type MemberChangeKind } from './schema.js';
 
 const BATCH_SIZE = 20;
@@ -45,6 +47,8 @@ const ADDITION_SPACING_MS = 18_100;
 export interface MemberChangeWorkerDeps extends ChatLinkDeps, PortalRoomDeps {
 	readonly stuckAfterMs: number;
 	readonly retries: RetrySettings;
+	// The tenants' email domains, which tell whether a guest link reaches the address of an addition.
+	readonly allowlist: Allowlist;
 	readonly onNoticeQueued: () => void;
 }
 
@@ -61,19 +65,30 @@ type FoundLink = Extract<LinkInChat, { readonly kind: 'found' }>;
 
 // The Teams side of a Matrix user the room holds: the Teams user id the ghost stands for, or the
 // links of an internal user, the oldest first.
-type Target =
+type MatrixTarget =
 	| { readonly kind: 'ghost'; readonly teamsUserId: string }
 	| { readonly kind: 'internalUser'; readonly links: readonly [LinkRow, ...LinkRow[]] };
 
+// What a change concerns: a Matrix user the room holds, or the person an `add` names by address
+// (#436), whom no Matrix user stands for until the room follows the chat's members.
+type Target = MatrixTarget | { readonly kind: 'address'; readonly email: string };
+
 // Why a change was undone: Teams refused it, which the user reads as unsupported, or the bridge
-// could not tell, or failed.
-type UndoKind = 'unsupported' | 'failed';
+// could not tell, or failed. An addition by address ends so too when no link of the internal user
+// reaches the address, or the link that reaches the chat is broken, which are told apart there.
+type UndoKind = 'unsupported' | 'failed' | 'unreachable' | 'link_broken';
 
 // How a change ended. done: Teams holds it. undone: the room goes back to the chat's members, with
 // the notice that says why. postponed: it may pass later. The link the change went through is known
-// once the chat listed its members.
+// once the chat listed its members. answer: for an addition by address, whether its call made the
+// person a member of the chat, or the chat listed them already.
 type Outcome =
-	| { readonly kind: 'done'; readonly reason: string; readonly ids: LogIds }
+	| {
+			readonly kind: 'done';
+			readonly reason: string;
+			readonly ids: LogIds;
+			readonly answer?: 'added' | 'already';
+	  }
 	| {
 			readonly kind: 'undone';
 			readonly why: UndoKind;
@@ -97,7 +112,12 @@ const UNDO_NOTICES = {
 		unsupported: { kind: 'memberRemovalUnsupported' },
 		failed: { kind: 'memberRemovalFailed' }
 	}
-} as const satisfies Record<MemberChangeKind, Record<UndoKind, Notice>>;
+} as const satisfies Record<MemberChangeKind, Record<'unsupported' | 'failed', Notice>>;
+
+// What an invite or a removal that ended undone says: only a refusal is told apart from a failure.
+function toRoomUndo(why: UndoKind): 'unsupported' | 'failed' {
+	return why === 'unsupported' ? 'unsupported' : 'failed';
+}
 
 // Carries to the Teams chat what the members of a group's portal room did to its members, each
 // chat's changes in the order they came, through a link of the internal user who made them whose
@@ -217,7 +237,9 @@ async function carryOut(
 		case 'postponed':
 			return { kind: 'postponed', cause: found.cause, ids: found.ids, found: null };
 		case 'link_broken':
-			return makeUndone('failed', 'link broken', ids, null);
+			// An addition by address says it apart, which tells how to mend the link; an invite or a
+			// removal tells a failure, as it always did.
+			return makeUndone(change.email === null ? 'failed' : 'link_broken', 'link broken', ids, null);
 		case 'absent':
 			return makeUndone('failed', 'no link of the user in the chat', ids, null);
 		case 'found':
@@ -226,8 +248,11 @@ async function carryOut(
 	if (found.chat.chatType !== 'group') {
 		return makeUndone('unsupported', 'not a group chat', found.ids, found);
 	}
-	const target = await findTarget(deps, change.target);
+	const target = await findTarget(deps, change);
 	if (target === null) return makeUndone('unsupported', 'not a Teams user', found.ids, found);
+	if (target.kind === 'address') {
+		return addByAddress(deps, change, found, target.email, pass.additions);
+	}
 	return change.kind === 'addition'
 		? addMember(deps, change, found, target, pass.additions)
 		: removeMember(deps, change, found, target);
@@ -235,8 +260,11 @@ async function carryOut(
 
 async function findTarget(
 	deps: MemberChangeWorkerDeps,
-	matrixUserId: string
+	change: MemberChange
 ): Promise<Target | null> {
+	if (change.email !== null) return { kind: 'address', email: change.email };
+	const matrixUserId = change.target;
+	if (matrixUserId === null) return null;
 	if (deps.gateway.isBridgeUser(matrixUserId)) {
 		const teamsUserId = deps.ghosts.findTeamsUserId(matrixUserId);
 		return teamsUserId === null ? null : { kind: 'ghost', teamsUserId };
@@ -249,7 +277,7 @@ async function findTarget(
 	return oldest === undefined ? null : { kind: 'internalUser', links: [oldest, ...others] };
 }
 
-function findMember(members: readonly ChatMember[], target: Target): ChatMember | null {
+function findMember(members: readonly ChatMember[], target: MatrixTarget): ChatMember | null {
 	return (
 		members.find((member) =>
 			target.kind === 'ghost'
@@ -266,7 +294,7 @@ async function addMember(
 	deps: MemberChangeWorkerDeps,
 	change: MemberChange,
 	found: FoundLink,
-	target: Target,
+	target: MatrixTarget,
 	additions: Spacing
 ): Promise<Outcome> {
 	if (findMember(found.chat.members, target) !== null) {
@@ -282,6 +310,67 @@ async function addMember(
 	}
 }
 
+// Adds the person an `add` names by address (#436), through the link that reaches the chat, whose
+// account the chat's members were just read with. The address is resolved as the chat command
+// resolves one: a person that link saw, by their Teams user id, else the address in the link's
+// tenant, which a guest link reaches by the domains of its tenant. A link that reaches the chat but
+// not the address ends the change as unreachable, though another link of the user may reach it: a
+// person reaches a Teams chat only through a link, and the chat decides which. A person the chat
+// lists with that address, or whom the link saw and the chat lists, is in already, and no call adds
+// them again; once the bridge called Teams, a chat that lists them is their addition's own, as one
+// whose answer was lost took effect. The call counts toward the chat's pace as an invite's does.
+async function addByAddress(
+	deps: MemberChangeWorkerDeps,
+	change: MemberChange,
+	found: FoundLink,
+	email: string,
+	additions: Spacing
+): Promise<Outcome> {
+	const { ids } = found;
+	const done = (answer: 'added' | 'already'): Outcome => ({
+		kind: 'done',
+		reason: answer === 'added' ? 'added' : 'already in the chat',
+		ids,
+		answer
+	});
+	const alreadyAnswer = change.calledAt === null ? 'already' : 'added';
+	const address = email.toLowerCase();
+	if (found.chat.members.some((member) => member.email?.toLowerCase() === address)) {
+		return done(alreadyAnswer);
+	}
+	const resolved = await resolveAddress(deps, found.linkId, found.access, email);
+	if (!resolved.ok) return failCall(deps, 'resolveIdentity', resolved, found);
+	const person = resolved.value;
+	if (
+		person.isVerified &&
+		found.chat.members.some((member) =>
+			isSameTeamsUser(member, { tenantId: person.tenantId, teamsUserId: person.userReference })
+		)
+	) {
+		return done(alreadyAnswer);
+	}
+	const [link] = await deps.database.db
+		.select({ kind: links.kind, tenantId: links.tenantId })
+		.from(links)
+		.where(eq(links.id, found.linkId));
+	// The link ended since the chat's members were read: its internal user relinks, or asks again.
+	if (link === undefined) return makeUndone('failed', 'link ended', ids, found);
+	if (!doesLinkReach(link, deps.allowlist, person.isVerified, email)) {
+		return makeUndone('unreachable', 'address not reached by the link', ids, found);
+	}
+	await deps.database.db
+		.update(memberChanges)
+		.set({ calledAt: sql`coalesce(${memberChanges.calledAt}, now())` })
+		.where(eq(memberChanges.eventId, change.eventId));
+	try {
+		const added = await deps.adapter.addMember(found.access, change.teamsChatId, person);
+		if (!added.ok) return failCall(deps, 'addMember', added, found);
+		return done('added');
+	} finally {
+		additions.record(change.teamsChatId, performance.now());
+	}
+}
+
 // A ghost's person is the one the link saw, named by their Teams user id and type in the link's
 // tenant. The bridge keeps the tenant and the type of the people its link saw with an address in
 // its own tenant only, so any other is taken for a member of the link's tenant, whom Teams is
@@ -290,7 +379,7 @@ async function addMember(
 async function fetchIdentity(
 	deps: MemberChangeWorkerDeps,
 	found: FoundLink,
-	target: Target
+	target: MatrixTarget
 ): Promise<ResolvedIdentity> {
 	if (target.kind === 'ghost') {
 		const seen = await findPersonSeenById(deps.database, found.linkId, target.teamsUserId);
@@ -318,7 +407,7 @@ async function removeMember(
 	deps: MemberChangeWorkerDeps,
 	change: MemberChange,
 	found: FoundLink,
-	target: Target
+	target: MatrixTarget
 ): Promise<Outcome> {
 	const member = findMember(found.chat.members, target);
 	if (member === null) return { kind: 'done', reason: 'not in the chat', ids: found.ids };
@@ -332,7 +421,7 @@ async function removeMember(
 // link. A removal Teams does not find the member of is done.
 function failCall(
 	deps: MemberChangeWorkerDeps,
-	operation: 'addMember' | 'removeMember',
+	operation: 'addMember' | 'removeMember' | 'resolveIdentity',
 	failed: { readonly failure: AdapterFailure; readonly retryAfterMs?: number },
 	found: FoundLink
 ): Outcome {
@@ -359,29 +448,107 @@ function failCall(
 	}
 }
 
+// An addition by address ends with its answer, in the direct chat where it was typed, queued in the
+// transaction that deletes it, so that a stop between the two loses nothing and answers nothing
+// twice. The notice names the group by its room's id: the outbox reads the room's name when it sends
+// it, and no name waits in the database.
+async function answerAddition(
+	deps: MemberChangeWorkerDeps,
+	change: MemberChange,
+	answerRoomId: string,
+	notice: Notice
+): Promise<boolean> {
+	const answered = await deps.database.db.transaction(async (tx) => {
+		const deleted = await tx
+			.delete(memberChanges)
+			.where(eq(memberChanges.eventId, change.eventId))
+			.returning({ eventId: memberChanges.eventId });
+		if (deleted.length === 0) return false;
+		await enqueueHomeserverAction(tx, {
+			kind: 'notice',
+			roomId: answerRoomId,
+			notice,
+			audience: { kind: 'person', matrixUserId: change.matrixUserId }
+		});
+		return true;
+	});
+	if (answered) deps.onNoticeQueued();
+	return answered;
+}
+
 async function finishDone(
 	deps: MemberChangeWorkerDeps,
 	change: MemberChange,
 	outcome: Extract<Outcome, { kind: 'done' }>
 ): Promise<void> {
-	await deps.database.db.delete(memberChanges).where(eq(memberChanges.eventId, change.eventId));
+	if (change.email !== null && change.answerRoomId !== null) {
+		const group = { email: change.email, roomId: change.roomId };
+		await answerAddition(
+			deps,
+			change,
+			change.answerRoomId,
+			outcome.answer === 'already'
+				? { kind: 'addAlready', ...group }
+				: { kind: 'addAdded', ...group }
+		);
+	} else {
+		await deps.database.db.delete(memberChanges).where(eq(memberChanges.eventId, change.eventId));
+	}
 	deps.logger.info(
 		{ ...outcome.ids, kind: change.kind, outcome: 'done', reason: outcome.reason },
 		'member change carried out'
 	);
 }
 
+// What an addition by address that was undone tells its internal user.
+function makeAdditionUndoNotice(email: string, why: UndoKind): Notice {
+	switch (why) {
+		case 'unsupported':
+			return { kind: 'addUnsupported', email };
+		case 'unreachable':
+			return { kind: 'addUnreachable', email };
+		case 'link_broken':
+			return { kind: 'addLinkBroken', email };
+		case 'failed':
+			return { kind: 'addFailed', email };
+	}
+}
+
 // The change ends with its notice, to the internal user who made it, in the transaction that
 // deletes it: an invite is revoked, and a member removed gets the notice alone, once the change is
 // gone, so that the room, which follows the chat's members no further than the changes still
-// waiting, brings the member back.
+// waiting, brings the member back. An addition by address has no invite to revoke, and the room
+// changed nothing: its notice goes to the direct chat where it was typed.
 async function finishUndone(
 	deps: MemberChangeWorkerDeps,
 	change: MemberChange,
 	outcome: Extract<Outcome, { kind: 'undone' }>,
 	pass: Pass
 ): Promise<void> {
-	const notice: Notice = UNDO_NOTICES[change.kind][outcome.why];
+	const logUndone = (): void => {
+		deps.logger[outcome.why === 'failed' ? 'error' : 'warn'](
+			{ ...outcome.ids, kind: change.kind, outcome: outcome.why, reason: outcome.reason },
+			'member change undone'
+		);
+	};
+	if (change.email !== null && change.answerRoomId !== null) {
+		await answerAddition(
+			deps,
+			change,
+			change.answerRoomId,
+			makeAdditionUndoNotice(change.email, outcome.why)
+		);
+		logUndone();
+		return;
+	}
+	const { target } = change;
+	// A change names an address or a Matrix user (member_changes_one_target): this one names none.
+	if (target === null) {
+		await deps.database.db.delete(memberChanges).where(eq(memberChanges.eventId, change.eventId));
+		logUndone();
+		return;
+	}
+	const notice: Notice = UNDO_NOTICES[change.kind][toRoomUndo(outcome.why)];
 	const audience = { kind: 'person', matrixUserId: change.matrixUserId } as const;
 	const undone = await deps.database.db.transaction(async (tx) => {
 		const deleted = await tx
@@ -395,7 +562,7 @@ async function finishUndone(
 				? {
 						kind: 'revokeInvite',
 						roomId: change.roomId,
-						invitee: change.target,
+						invitee: target,
 						explanation: { notice, audience }
 					}
 				: { kind: 'notice', roomId: change.roomId, notice, audience }
@@ -403,10 +570,7 @@ async function finishUndone(
 		return true;
 	});
 	if (undone) deps.onNoticeQueued();
-	deps.logger[outcome.why === 'failed' ? 'error' : 'warn'](
-		{ ...outcome.ids, kind: change.kind, outcome: outcome.why, reason: outcome.reason },
-		'member change undone'
-	);
+	logUndone();
 	if (!undone || change.kind !== 'removal') return;
 	const found = outcome.found ?? (await findChatThroughOthers(deps, change, pass));
 	if (found === null) {

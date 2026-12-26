@@ -11,8 +11,15 @@ import {
 	makeWorker,
 	type Worker
 } from '../infra/worker.js';
-import { parseNotice, renderNotice, type Notice, type NoticeAudience } from '../notices.js';
-import type { HomeserverCallResult, HomeserverGateway } from './gateway.js';
+import {
+	findNoticeRooms,
+	parseNotice,
+	renderNotice,
+	type Notice,
+	type NoticeAudience,
+	type RoomNames
+} from '../notices.js';
+import type { HomeserverCallResult, HomeserverGateway, HomeserverResult } from './gateway.js';
 import { homeserverOutbox } from './schema.js';
 
 const RELAY_LOCK = 'twake-teams-connect:homeserver-outbox';
@@ -240,10 +247,12 @@ async function call(
 		case 'notice': {
 			const notice = parseNotice(row.notice);
 			if (notice === null) return null;
+			const names = await fetchRoomNames(gateway, findNoticeRooms(notice));
+			if (!names.ok) return names;
 			const language = await fetchNoticeLanguage(readAudience(row));
 			return gateway.sendNotice(
 				row.roomId,
-				renderNotice(notice, language),
+				renderNotice(notice, language, names.value),
 				row.matrixTransactionId,
 				row.inReplyTo,
 				null
@@ -272,6 +281,33 @@ async function call(
 		case 'removeFromRoom':
 			return row.invitee === null ? null : gateway.takeOutOfRoom(row.roomId, row.invitee);
 	}
+}
+
+// How many rooms' names are read at once: a notice that lists the groups of a person who is in
+// hundreds takes a few round trips and not hundreds (#436).
+const ROOM_NAMES_AT_ONCE = 10;
+
+// The names of the rooms a notice names by their ids, read as the bridge bot just before the notice
+// is rendered, and never kept: they hold Teams users' display names. A room whose name cannot be read
+// for good, as one the bot left, goes without a name and the text says so; a failure that may pass
+// fails the call, which the relay makes again.
+async function fetchRoomNames(
+	gateway: Pick<HomeserverGateway, 'fetchRoomName'>,
+	roomIds: readonly string[]
+): Promise<HomeserverResult<RoomNames>> {
+	const names = new Map<string, string | null>();
+	for (let start = 0; start < roomIds.length; start += ROOM_NAMES_AT_ONCE) {
+		const batch = roomIds.slice(start, start + ROOM_NAMES_AT_ONCE);
+		const reads = await Promise.all(
+			batch.map(async (roomId) => ({ roomId, read: await gateway.fetchRoomName(roomId) }))
+		);
+		for (const { roomId, read } of reads) {
+			if (read.ok) names.set(roomId, read.value);
+			else if (read.failure.kind === 'transient') return read;
+			else names.set(roomId, null);
+		}
+	}
+	return { ok: true, value: names };
 }
 
 // A notice queued before its audience was kept has none, and speaks to the room.

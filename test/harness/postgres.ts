@@ -878,8 +878,9 @@ export async function isInboxPassRunning(url: string): Promise<boolean> {
 const CHAT_REQUEST_LOCK = 'twake-teams-connect:chat-request-worker';
 
 // Runs the work while the room review worker takes no pass, as a bridge whose worker is busy: the
-// test holds the lock, which the chat request and member change workers share, after the pass that
-// runs now, and its connection, which holds the lock, ends with the work, whatever its outcome.
+// test holds the lock, which the chat request, add request and member change workers share, after
+// the pass that runs now, and its connection, which holds the lock, ends with the work, whatever its
+// outcome.
 export async function withRoomReviewsHeld<T>(url: string, work: () => Promise<T>): Promise<T> {
 	return withConnection(url, async (sql) => {
 		await sql`select pg_advisory_lock(hashtextextended(${CHAT_REQUEST_LOCK}, 0))`;
@@ -1017,6 +1018,45 @@ export async function savePortalRoom(
 	});
 }
 
+// An invite waiting in a group's member changes as a build before the add command saved it, with
+// the columns it knows of, which waits a day so that the worker the next build runs leaves it alone:
+// the migrations' tests start from it. Its chat's room must be recorded first.
+export interface OlderMemberChange {
+	readonly eventId: string;
+	readonly teamsChatId: string;
+	readonly roomId: string;
+	readonly matrixUserId: string;
+	readonly target: string;
+}
+
+export async function saveOlderMemberChange(url: string, change: OlderMemberChange): Promise<void> {
+	await withConnection(url, async (sql) => {
+		await sql`
+			insert into member_changes
+				(event_id, kind, room_id, teams_chat_id, matrix_user_id, target, next_attempt_at)
+			values (${change.eventId}, 'addition', ${change.roomId}, ${change.teamsChatId},
+				${change.matrixUserId}, ${change.target}, now() + interval '1 day')
+		`;
+	});
+}
+
+// What the member changes hold of each change: who it names, a Matrix user or an address.
+export interface StoredMemberChange {
+	readonly eventId: string;
+	readonly target: string | null;
+	readonly email: string | null;
+	readonly answerRoomId: string | null;
+}
+
+export async function fetchMemberChanges(url: string): Promise<StoredMemberChange[]> {
+	return withConnection(url, async (sql) => [
+		...(await sql<StoredMemberChange[]>`
+			select event_id as "eventId", target, email, answer_room_id as "answerRoomId"
+			from member_changes order by position
+		`)
+	]);
+}
+
 // The events of the reactions the bridge set in Teams for internal users and still records, which
 // taking one back, in Teams or in Twake Chat, makes it forget.
 export async function fetchSentReactionEvents(url: string): Promise<string[]> {
@@ -1069,6 +1109,55 @@ export async function isOpeningNoticeDue(url: string, teamsChatId: string): Prom
 		`;
 		if (room === undefined) throw new Error('No portal room for the chat');
 		return room.due;
+	});
+}
+
+// Takes the time forward for the question the bridge bot asked in the direct chat, as the clock
+// does: no interface of the bridge brings fifteen minutes by.
+export async function ageAddQuestion(url: string, roomId: string, minutes: number): Promise<void> {
+	await withConnection(url, async (sql) => {
+		await sql`
+			update add_questions set asked_at = asked_at - make_interval(mins => ${minutes})
+			where room_id = ${roomId}
+		`;
+	});
+}
+
+// Whether a question waits in the direct chat in the bridge's database: one at most.
+export async function countAddQuestions(url: string, roomId: string): Promise<number> {
+	return withConnection(url, async (sql) => {
+		const [row] = await sql<{ count: number }[]>`
+			select count(*)::int as count from add_questions where room_id = ${roomId}
+		`;
+		return row?.count ?? 0;
+	});
+}
+
+// The tables of the add command, and of the notices that answer it, whose rows hold the address
+// while a request, a question, a change or a notice waits: those that hold it now, by name.
+export async function findAddressHolders(url: string, address: string): Promise<string[]> {
+	return withConnection(url, async (sql) => {
+		const pattern = `%${address.toLowerCase()}%`;
+		const holders: string[] = [];
+		for (const table of ['add_requests', 'add_questions', 'member_changes', 'homeserver_outbox']) {
+			const [row] = await sql<{ found: boolean }[]>`
+				select exists (select 1 from ${sql(table)} as held where lower(held::text) like ${pattern})
+					as found
+			`;
+			if (row?.found === true) holders.push(table);
+		}
+		return holders;
+	});
+}
+
+// When the bridge opened the portal room: its group is named in the question's list by the day.
+export async function fetchPortalRoomOpenedAt(url: string, roomId: string): Promise<Date> {
+	return withConnection(url, async (sql) => {
+		const [room] = await sql<{ createdAt: Date }[]>`
+			select created_at as "createdAt" from portal_rooms where room_id = ${roomId}
+		`;
+		if (room === undefined) throw new Error('No portal room with this id');
+		return room.createdAt;
 	});
 }
 

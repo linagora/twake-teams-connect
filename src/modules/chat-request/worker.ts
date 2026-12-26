@@ -8,7 +8,6 @@ import type { Notice } from '../../notices.js';
 import {
 	isSameTeamsUser,
 	type AdapterFailure,
-	type AdapterResult,
 	type LinkAccess,
 	type ResolvedIdentity,
 	type TeamsAdapter,
@@ -40,7 +39,7 @@ import {
 	type LinkAccessDeps
 } from '../link/access.js';
 import { links } from '../link/schema.js';
-import { fetchMembersAndSavePeopleSeen, findPersonSeen } from '../people-seen/people.js';
+import { fetchMembersAndSavePeopleSeen, resolveAddress } from '../people-seen/people.js';
 import { chatRequests } from './schema.js';
 
 export const CHAT_REQUEST_LOCK = 'twake-teams-connect:chat-request-worker';
@@ -335,17 +334,6 @@ async function createGroupChat(
 		);
 	}
 	return { kind: 'created', chatId };
-}
-
-// A person the link saw is named by their Teams user id, anyone else by the address.
-async function resolveAddress(
-	deps: ChatRequestWorkerDeps,
-	linkId: string,
-	access: LinkAccess,
-	email: string
-): Promise<AdapterResult<ResolvedIdentity>> {
-	const seen = await findPersonSeen(deps.database, linkId, email);
-	return seen === null ? deps.adapter.resolveIdentity(access, email) : { ok: true, value: seen };
 }
 
 type AdapterStep = 'refresh' | 'resolve' | 'create' | 'members';

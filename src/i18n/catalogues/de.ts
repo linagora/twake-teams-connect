@@ -511,6 +511,7 @@ export const GERMAN: Catalogue = {
 			'• unlink [<Mandant>]: entfernt Ihre Verknüpfung mit diesem Mandanten oder alle Ihre Verknüpfungen',
 			'• status: zeigt den Zustand Ihrer Verknüpfungen, Mandant für Mandant',
 			'• chat <E-Mail> [<E-Mail> ...]: öffnet einen Microsoft-Teams-Chat mit diesen Personen',
+			'• add <E-Mail>: fügt diese Person einer Ihrer mit Microsoft Teams verbundenen Gruppen hinzu',
 			'• help: zeigt diese Hilfe an'
 		],
 		unknownCommand: 'Unbekannter Befehl. Senden Sie „help“, um die Befehle zu sehen.',
@@ -638,6 +639,31 @@ export const GERMAN: Catalogue = {
 				].join('\n'),
 			ghostInviteDeclined:
 				'Eine Person aus Microsoft Teams kann nicht eingeladen werden: Um ihr zu schreiben, senden Sie hier „chat <E-Mail>“.'
+		},
+		adds: {
+			usage: 'Geben Sie die E-Mail-Adresse einer Person an: „add <E-Mail>“.',
+			noGroup:
+				'Sie sind in keiner Gruppe, die mit einem Microsoft-Teams-Chat verbunden ist, daher gibt es keine Gruppe, der diese Person hinzugefügt werden kann. Um eine zu starten, senden Sie „chat <E-Mail> <E-Mail> ...“ mit mehreren Adressen.',
+			whichGroup: (email, minutes, formats) =>
+				`Zu welcher Gruppe soll ${email} hinzugefügt werden? Antworten Sie innerhalb von ${formats.count(minutes)} ${formats.plural(minutes, { one: 'Minute', other: 'Minuten' })} mit ihrer Nummer:`,
+			unnamedGroup: 'eine Gruppe ohne Namen',
+			openedOn: (day) => `geöffnet am ${day}`,
+			wrongNumber: (count, formats) =>
+				`Keine Gruppe hat diese Nummer: Antworten Sie mit einer Nummer von 1 bis ${formats.count(count)} oder senden Sie einen anderen Befehl.`,
+			groupGone:
+				'Diese Gruppe ist nicht mehr mit einem Microsoft-Teams-Chat verbunden. Antworten Sie mit der Nummer einer anderen Gruppe oder senden Sie „add <E-Mail>“ erneut.',
+			added: (email, group) =>
+				`${email} ist jetzt in der Gruppe${group === null ? '' : ` „${group}“`}: Die Person sieht die ab jetzt gesendeten Nachrichten, nicht die früheren.`,
+			already: (email, group) =>
+				`${email} ist bereits in der Gruppe${group === null ? '' : ` „${group}“`}: Es gibt nichts hinzuzufügen.`,
+			unreachable: (email) =>
+				`Die Bridge kann ${email} nicht hinzufügen: Das Teams-Konto, das die Person hinzufügen würde, findet niemanden unter dieser Adresse. Fügen Sie die Person in Teams hinzu.`,
+			unsupported: (email) =>
+				`Teams hat ${email} der Gruppe nicht hinzugefügt oder erlaubt es Ihrem Konto nicht. Fügen Sie die Person in Teams hinzu.`,
+			failed: (email) =>
+				`Die Bridge konnte ${email} der Gruppe nicht hinzufügen: Versuchen Sie es später erneut.`,
+			linkBroken: (email) =>
+				`Die Bridge konnte ${email} der Gruppe nicht hinzufügen: Ihre Verknüpfung ist unterbrochen. Um sie wiederherzustellen, öffnen Sie die weiter oben geschickte Anmelde-URL oder senden Sie „link“, um eine zu erhalten; fordern Sie diese Hinzufügung danach erneut an.`
 		},
 		messages: {
 			failed: 'Diese Nachricht konnte nicht an Teams gesendet werden.',

@@ -779,8 +779,14 @@ async function fetchPendingMemberChanges(
 		.select({ kind: memberChanges.kind, target: memberChanges.target })
 		.from(memberChanges)
 		.where(eq(memberChanges.roomId, roomId));
+	// An addition by address names no Matrix user: the room holds nobody for it, and changes nothing
+	// before Teams took it.
 	const targetsOf = (kind: 'addition' | 'removal'): Set<string> =>
-		new Set(pending.filter((change) => change.kind === kind).map(({ target }) => target));
+		new Set(
+			pending.flatMap((change) =>
+				change.kind === kind && change.target !== null ? [change.target] : []
+			)
+		);
 	return { added: targetsOf('addition'), removed: targetsOf('removal') };
 }
 
