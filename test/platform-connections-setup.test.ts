@@ -399,8 +399,9 @@ describe('the platform sets a tenant up in its tenant admin’s session', () => 
 
 			expect(callback.location?.searchParams.get('error')).toBe('access_denied');
 			expect(page.status).toBe(200);
-			const text = CATALOGUES.fr.connection.setup;
-			expect(page.html).toContain(makePageText('fr', text.declinedTitle));
+			const { failures, setup } = CATALOGUES.fr.connection;
+			expect(page.html).toContain(makePageText('fr', failures['consent refused'].title));
+			expect(page.html).toContain(makePageText('fr', `${setup.missingRole} ${setup.roles}`));
 			const consentUrl = /href="([^"]*adminconsent[^"]*)"/.exec(page.html)?.[1];
 			if (consentUrl === undefined) throw new Error(`No way to the consent in: ${page.html}`);
 			const consentPage = new URL(consentUrl.replaceAll('&amp;', '&'));

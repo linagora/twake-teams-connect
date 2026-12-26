@@ -584,17 +584,29 @@ export function renderSetupElsewherePage(language: Language): RenderedPage {
 	};
 }
 
-// A tenant admin who declined the onboarding app goes on with the consent to the LINAGORA app, at
-// the address that carries the leg already saved for Microsoft's answer.
+// The role that an account may lack where the onboarding app did not get the consent. Microsoft's answer
+// does not tell a tenant admin who declines from one whose account may not consent, so that the page says
+// when the role is the cause.
+function renderMissingRole(language: Language): string {
+	const { missingRole, roles } = CATALOGUES[language].connection.setup;
+	return `<p>${escapeHtml(`${missingRole} ${roles}`)}</p>`;
+}
+
+// Where the onboarding app did not get the consent, a tenant admin opens the connection URL again, or goes
+// on by hand with the consent to the LINAGORA app, at the address that carries the leg already saved for
+// Microsoft's answer.
 export function renderDeclinedPage(language: Language, consentUrl: string): RenderedPage {
-	const text = CATALOGUES[language].connection.setup;
+	const { failures, setup } = CATALOGUES[language].connection;
+	const { title } = failures['consent refused'];
 	return {
 		status: 200,
 		language,
-		html: renderDocument(language, text.declinedTitle, [
-			`<h1>${escapeHtml(text.declinedTitle)}</h1>`,
-			`<p>${escapeHtml(text.declinedMessage)}</p>`,
-			`<p><a class="continue" href="${escapeHtml(consentUrl)}">${escapeHtml(text.declinedLabel)}</a></p>`
+		html: renderDocument(language, title, [
+			`<h1>${escapeHtml(title)}</h1>`,
+			`<p>${escapeHtml(setup.declinedMessage)}</p>`,
+			renderMissingRole(language),
+			`<p>${escapeHtml(setup.declinedByHand)}</p>`,
+			`<p><a class="continue" href="${escapeHtml(consentUrl)}">${escapeHtml(setup.declinedLabel)}</a></p>`
 		])
 	};
 }
@@ -613,12 +625,16 @@ export function renderFailurePage(
 	const text = CATALOGUES[language].connection;
 	const { title, message } =
 		isUpdate && isUpdateFailure(failure) ? text.updateFailures[failure] : text.failures[failure];
+	// The one consent that an update URL asks for is the onboarding app's; a connection URL that fails there
+	// failed at the consent by hand, which takes other roles too.
+	const lacksRole = isUpdate && failure === 'consent refused';
 	return {
 		status: FAILURE_STATUS[failure],
 		language,
 		html: renderDocument(language, title, [
 			`<h1>${escapeHtml(title)}</h1>`,
-			`<p>${escapeHtml(message)}</p>`
+			`<p>${escapeHtml(message)}</p>`,
+			...(lacksRole ? [renderMissingRole(language)] : [])
 		])
 	};
 }
