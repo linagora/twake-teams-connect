@@ -5,6 +5,7 @@ import { renderSetupPage, renderUpdatePage } from '../src/platform/connections/p
 import type { SetupPageView } from '../src/platform/connections/setup-run.js';
 import { LANGUAGES } from './harness/languages.js';
 import { makePageText } from './harness/page-text.js';
+import { makeSetupView } from './harness/setup-page.js';
 
 // What the pages say of the people who left, in each language. No Docker: the pages are rendered from
 // their views.
@@ -28,34 +29,8 @@ function makeUpdateView(addresses: readonly string[], departures: readonly strin
 	} as const;
 }
 
-function makeSetupView(overrides: Partial<SetupPageView>): SetupPageView {
-	return {
-		organization: 'org.example.com',
-		role: 'partner',
-		tenantName: 'Fabrikam Partners',
-		kind: 'update',
-		bridgeProgress: null,
-		appId: '00000000-0000-0000-0000-00000000a001',
-		state: 'ended',
-		plan: ['application', 'grant', 'invitation', 'assignment', 'requirement', 'cleanup'],
-		done: ['application', 'grant', 'invitation', 'assignment', 'requirement', 'cleanup'],
-		left: [],
-		running: null,
-		failedStep: null,
-		refusal: null,
-		isBridgeRemoved: false,
-		named: 0,
-		invited: 0,
-		assigned: 0,
-		unassigned: 0,
-		kept: 0,
-		deleted: 0,
-		guestsKept: 0,
-		optionalConsents: [],
-		people: [],
-		finishUrl: null,
-		...overrides
-	};
+function makeSessionView(overrides: Partial<SetupPageView> = {}): SetupPageView {
+	return makeSetupView({ kind: 'update', bridgeProgress: null, ...overrides });
 }
 
 describe("the update page's list of the changes waiting", () => {
@@ -87,11 +62,11 @@ describe('the page that follows a session that removed assignments', () => {
 	it('counts the assignments removed and the accounts kept, in each language, where it did either, and says nothing of either where it did neither', () => {
 		for (const language of LANGUAGES) {
 			const { progress } = CATALOGUES[language].connection.setup;
-			const both = renderSetupPage(language, makeSetupView({ unassigned: 3, kept: 2 })).html;
-			const neither = renderSetupPage(language, makeSetupView({})).html;
+			const both = renderSetupPage(language, makeSessionView({ unassigned: 3, kept: 2 })).html;
+			const neither = renderSetupPage(language, makeSessionView({})).html;
 			const running = renderSetupPage(
 				language,
-				makeSetupView({ state: 'running', unassigned: 3, kept: 2 })
+				makeSessionView({ state: 'running', unassigned: 3, kept: 2 })
 			).html;
 
 			expect(both, language).toContain(makePageText(language, progress.unassigned(3)));
