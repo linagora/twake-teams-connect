@@ -71,7 +71,7 @@ export const ENGLISH: Catalogue = {
 		assignGuestsStep:
 			'Assign the guest accounts to the app: under Users and groups, Add user/group, pick each guest account, then Assign.',
 		script: (appId) =>
-			`For a partner tenant, one script does all of this in one command, the guest accounts included: ${SCRIPT_NAME}, which the person who sent you this connection URL can give you. Its -AppId is ${appId}.`,
+			`For a partner tenant, one script does all of this in one command, the guest accounts included: ${SCRIPT_NAME}, which the organization can give you. Its AppId parameter is ${appId}.`,
 		optional: {
 			title: 'Optional permissions',
 			intro: `The bridge works without them. A permission that you tick is added to those that the ${APP_NAME} app holds for every account of your tenant, and none is removed.`,
@@ -154,7 +154,7 @@ export const ENGLISH: Catalogue = {
 				stoppedTitle: `Setup stopped`,
 				leftAgain: (steps) =>
 					`Like the session before it, and for the same reason, this session could not finish ${steps.length > 1 ? 'these steps' : 'this step'}: ${steps.map((step) => `“${step}”`).join(', ')}.`,
-				leftAgainRole: `Check that the account you signed in with now holds one of the roles named below for each step.`,
+				leftAgainRole: `Each new session stops there too, until the account you signed in with holds one of the roles named below.`,
 				running: `The platform is setting your tenant up, in your session. This page refreshes itself every few seconds while the setup runs: refresh it yourself if it does not.`,
 				stepsTitle: `The steps of the setup`,
 				steps: {
@@ -194,9 +194,9 @@ export const ENGLISH: Catalogue = {
 				},
 				nobody: `No person of the organization’s allowlist is attached to your tenant yet, so the platform assigned nobody. The app now requires assignment: only an account already assigned to it, or a Global Administrator, can sign in. Each person added to the allowlist later needs an account assigned to the app, which a partner tenant must first invite as a guest: do it as the steps below say.`,
 				refusals: {
-					'guest invite settings': `Microsoft refused to invite the guest accounts: your tenant’s guest invite settings, or the roles of the account you signed in with, do not allow it. In the Microsoft Entra admin center, under Entra ID, External Identities, External collaboration settings, “Guest invite settings” decides who may invite guests: it must allow your account, or your account must hold the Guest Inviter or the User Administrator role. A change can take 15 to 60 minutes to apply. Then invite the guest accounts yourself, as the steps below say.`,
-					'cross-tenant access settings': `Microsoft refused to invite a guest account because of your tenant’s cross-tenant access settings: they must allow B2B collaboration with the organization of the person invited, and that organization’s admin must allow it too. In the Microsoft Entra admin center, under Entra ID, External Identities, check the cross-tenant access settings. Then invite the guest accounts yourself, as the steps below say.`,
-					other: `Microsoft refused to invite a guest account and did not say why. A setting of your tenant usually causes it. In the Microsoft Entra admin center, under Entra ID, External Identities, check the external collaboration settings (“Guest invite settings” decides who may invite guests, and “Collaboration restrictions” allows or denies invitations to domains) and the cross-tenant access settings. Your account may also need the Guest Inviter or the User Administrator role. Then invite the guest accounts yourself, as the steps below say.`
+					'guest invite settings': `Microsoft refused to invite the guest accounts: your tenant’s guest invite settings, or the roles of the account you signed in with, do not allow it. In the Microsoft Entra admin center, under Entra ID, External Identities, External collaboration settings, “Guest invite settings” decides who may invite guests: it must allow your account, or your account must hold the Guest Inviter or the User Administrator role. A change of this setting can take 15 to 60 minutes to apply.`,
+					'cross-tenant access settings': `Microsoft refused to invite a guest account because of your tenant’s cross-tenant access settings: they must allow B2B collaboration with the organization of the person invited, and that organization’s admin must allow it too. In the Microsoft Entra admin center, under Entra ID, External Identities, check the cross-tenant access settings.`,
+					other: `Microsoft refused to invite a guest account and did not say why. A setting of your tenant usually causes it. In the Microsoft Entra admin center, under Entra ID, External Identities, check the external collaboration settings (“Guest invite settings” decides who may invite guests, and “Collaboration restrictions” allows or denies invitations to domains) and the cross-tenant access settings. Your account may also need the Guest Inviter or the User Administrator role.`
 				},
 				roleNames: {
 					'Cloud Application Administrator': 'Cloud Application Administrator',
@@ -207,11 +207,16 @@ export const ENGLISH: Catalogue = {
 					'Guest Inviter': 'Guest Inviter'
 				},
 				rolesTitle: `Roles these steps need`,
-				rolesIntro: `Microsoft refused these steps, as it does when the account you signed in with lacks a role. Add one of the roles named for each step to your account:`,
+				rolesIntro: `Microsoft refused these steps, as it does when the account you signed in with lacks a role.`,
+				rolesWhere: `In the Microsoft Entra admin center, under Users, open that account, then Assigned roles. A Privileged Role Administrator or a Global Administrator can add there one of the roles named for each step:`,
 				finishTitle: `To finish`,
-				finishIntro: (expiresAt, formats) =>
-					`To finish the steps that are left, open this update URL once what stopped them is mended: where a role is named above, once your account holds it. Its session makes the steps left and no other. It works once and expires on ${formats.date(expiresAt)}. Keep it to yourself.`,
+				finishWait: `Wait a few minutes, until Microsoft applies the role.`,
+				finishOpen: `Open this update URL, and sign in with the same account:`,
+				finishOnceMended: `Once what stopped the steps is mended, open this update URL:`,
+				finishTerms: (expiresAt, formats) =>
+					`This URL works once and expires on ${formats.date(expiresAt)}, and its session makes only the steps left. Keep it to yourself.`,
 				finishWho: `An administrator of your tenant who holds that role and the Cloud Application Administrator or the Application Administrator role, or a Global Administrator, can open it in your place: that role alone does not let its holder consent to the onboarding app.`,
+				finishByHandTitle: `Or finish by hand`,
 				interrupted: `The platform stopped while it was setting your tenant up. The steps above show what it did before: do the others yourself, as the steps below say, and delete the onboarding app if it is still in your tenant.`,
 				bridgeRemoved: `The organization removed its bridge while the platform was setting your tenant up, so the platform stopped. The steps above show what it did before: it stays in your tenant until you remove it, as the guide says.`,
 				elsewhereTitle: `Page not available`,

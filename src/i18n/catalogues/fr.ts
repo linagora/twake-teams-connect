@@ -75,7 +75,7 @@ export const FRENCH: Catalogue = {
 		assignGuestsStep:
 			'Attribuer les comptes invités à l’application : sous Utilisateurs et groupes (Users and groups), Ajouter un utilisateur/groupe (Add user/group), choisissez chaque compte invité, puis Attribuer (Assign).',
 		script: (appId) =>
-			`Pour un tenant partenaire, un script fait tout cela en une commande, comptes invités compris : ${SCRIPT_NAME}, que la personne qui vous a envoyé cette URL de connexion peut vous donner. Son paramètre -AppId est ${appId}.`,
+			`Pour un tenant partenaire, un script fait tout cela en une commande, comptes invités compris : ${SCRIPT_NAME}, que l’organisation peut vous donner. Son paramètre AppId est ${appId}.`,
 		optional: {
 			title: 'Permissions facultatives',
 			intro: `La passerelle fonctionne sans elles. Une permission que vous cochez s’ajoute à celles que l’application ${APP_NAME} détient pour tous les comptes de votre tenant, et aucune n’est retirée.`,
@@ -159,7 +159,7 @@ export const FRENCH: Catalogue = {
 				stoppedTitle: `Préparation arrêtée`,
 				leftAgain: (steps) =>
 					`Comme la précédente, et pour la même raison, cette session n’a pas pu terminer ${steps.length > 1 ? 'ces étapes' : 'cette étape'} : ${steps.map((step) => `« ${step} »`).join(', ')}.`,
-				leftAgainRole: `Vérifiez que le compte avec lequel vous vous êtes connecté a maintenant l’un des rôles nommés ci-dessous pour chaque étape.`,
+				leftAgainRole: `Chaque nouvelle session s’arrêtera là aussi, tant que le compte avec lequel vous vous êtes connecté n’aura pas l’un des rôles nommés ci-dessous.`,
 				running: `La plateforme prépare votre tenant, dans votre session. Cette page se rafraîchit d’elle-même toutes les quelques secondes pendant la préparation : rafraîchissez-la vous-même si elle ne le fait pas.`,
 				stepsTitle: `Les étapes de la préparation`,
 				steps: {
@@ -200,9 +200,9 @@ export const FRENCH: Catalogue = {
 				},
 				nobody: `Aucune personne de la liste d’autorisation de l’organisation n’est encore rattachée à votre tenant : la plateforme n’a donc attribué personne. L’application exige désormais l’attribution : seul un compte qui lui est déjà attribué, ou un Administrateur général (Global Administrator), peut s’y connecter. Chaque personne ajoutée plus tard à la liste d’autorisation a besoin d’un compte attribué à l’application, qu’un tenant partenaire doit d’abord inviter comme invité : faites-le comme le disent les étapes ci-dessous.`,
 				refusals: {
-					'guest invite settings': `Microsoft a refusé d’inviter les comptes invités : les paramètres d’invitation d’invités (Guest invite settings) de votre tenant, ou les rôles du compte avec lequel vous êtes connecté, ne le permettent pas. Dans le centre d’administration Microsoft Entra, sous Entra ID, Identités externes (External Identities), Paramètres de collaboration externe (External collaboration settings), « Paramètres d’invitation d’invités » décide qui peut inviter des invités : il doit autoriser votre compte, ou votre compte doit avoir le rôle Inviteur d’invités (Guest Inviter) ou Administrateur d’utilisateurs (User Administrator). Un changement peut mettre de 15 à 60 minutes à s’appliquer. Invitez ensuite vous-même les comptes invités, comme le disent les étapes ci-dessous.`,
-					'cross-tenant access settings': `Microsoft a refusé d’inviter un compte invité à cause des paramètres d’accès inter-abonnés (Cross-tenant access settings) de votre tenant : ils doivent autoriser la collaboration B2B avec l’organisation de la personne invitée, et l’administrateur de cette organisation doit l’autoriser aussi. Dans le centre d’administration Microsoft Entra, sous Entra ID, Identités externes (External Identities), vérifiez les paramètres d’accès inter-abonnés. Invitez ensuite vous-même les comptes invités, comme le disent les étapes ci-dessous.`,
-					other: `Microsoft a refusé d’inviter un compte invité, sans dire pourquoi. Un paramètre de votre tenant en est d’ordinaire la cause. Dans le centre d’administration Microsoft Entra, sous Entra ID, Identités externes (External Identities), vérifiez les paramètres de collaboration externe (External collaboration settings : « Paramètres d’invitation d’invités » (Guest invite settings) décide qui peut inviter des invités, et « Restrictions de collaboration » (Collaboration restrictions) autorise ou refuse les invitations vers des domaines) et les paramètres d’accès inter-abonnés (Cross-tenant access settings). Votre compte peut aussi avoir besoin du rôle Inviteur d’invités (Guest Inviter) ou Administrateur d’utilisateurs (User Administrator). Invitez ensuite vous-même les comptes invités, comme le disent les étapes ci-dessous.`
+					'guest invite settings': `Microsoft a refusé d’inviter les comptes invités : les paramètres d’invitation d’invités (Guest invite settings) de votre tenant, ou les rôles du compte avec lequel vous êtes connecté, ne le permettent pas. Dans le centre d’administration Microsoft Entra, sous Entra ID, Identités externes (External Identities), Paramètres de collaboration externe (External collaboration settings), « Paramètres d’invitation d’invités » décide qui peut inviter des invités : il doit autoriser votre compte, ou votre compte doit avoir le rôle Inviteur d’invités (Guest Inviter) ou Administrateur d’utilisateurs (User Administrator). Un changement de ces paramètres peut mettre de 15 à 60 minutes à s’appliquer.`,
+					'cross-tenant access settings': `Microsoft a refusé d’inviter un compte invité à cause des paramètres d’accès inter-abonnés (Cross-tenant access settings) de votre tenant : ils doivent autoriser la collaboration B2B avec l’organisation de la personne invitée, et l’administrateur de cette organisation doit l’autoriser aussi. Dans le centre d’administration Microsoft Entra, sous Entra ID, Identités externes (External Identities), vérifiez les paramètres d’accès inter-abonnés.`,
+					other: `Microsoft a refusé d’inviter un compte invité, sans dire pourquoi. Un paramètre de votre tenant en est d’ordinaire la cause. Dans le centre d’administration Microsoft Entra, sous Entra ID, Identités externes (External Identities), vérifiez les paramètres de collaboration externe (External collaboration settings : « Paramètres d’invitation d’invités » (Guest invite settings) décide qui peut inviter des invités, et « Restrictions de collaboration » (Collaboration restrictions) autorise ou refuse les invitations vers des domaines) et les paramètres d’accès inter-abonnés (Cross-tenant access settings). Votre compte peut aussi avoir besoin du rôle Inviteur d’invités (Guest Inviter) ou Administrateur d’utilisateurs (User Administrator).`
 				},
 				roleNames: {
 					'Cloud Application Administrator':
@@ -216,11 +216,16 @@ export const FRENCH: Catalogue = {
 					'Guest Inviter': 'Inviteur d’invités (Guest Inviter)'
 				},
 				rolesTitle: `Rôles dont ces étapes ont besoin`,
-				rolesIntro: `Microsoft a refusé ces étapes, comme il le fait quand un rôle manque au compte avec lequel vous vous êtes connecté. Ajoutez à votre compte l’un des rôles nommés pour chaque étape :`,
+				rolesIntro: `Microsoft a refusé ces étapes, comme il le fait quand un rôle manque au compte avec lequel vous vous êtes connecté.`,
+				rolesWhere: `Dans le centre d’administration Microsoft Entra, sous Utilisateurs (Users), ouvrez ce compte, puis Rôles attribués (Assigned roles). Un Administrateur de rôle privilégié (Privileged Role Administrator) ou un Administrateur général (Global Administrator) peut y ajouter l’un des rôles nommés pour chaque étape :`,
 				finishTitle: `Pour terminer`,
-				finishIntro: (expiresAt, formats) =>
-					`Pour terminer les étapes qui restent, ouvrez cette URL de mise à jour une fois réglé ce qui les a arrêtées : là où un rôle est nommé ci-dessus, une fois que votre compte l’a. Sa session ne fait que les étapes restantes. Elle ne sert qu’une fois et expire le ${formats.date(expiresAt)}. Gardez-la pour vous.`,
+				finishWait: `Attendez quelques minutes, le temps que Microsoft applique le rôle.`,
+				finishOpen: `Ouvrez cette URL de mise à jour et connectez-vous avec le même compte :`,
+				finishOnceMended: `Une fois réglé ce qui a arrêté les étapes, ouvrez cette URL de mise à jour :`,
+				finishTerms: (expiresAt, formats) =>
+					`Cette URL ne sert qu’une fois et expire le ${formats.date(expiresAt)}, et sa session ne fait que les étapes restantes. Gardez-la pour vous.`,
 				finishWho: `Un administrateur de votre tenant qui a ce rôle et le rôle Administrateur d’applications cloud (Cloud Application Administrator) ou Administrateur d’application (Application Administrator), ou un Administrateur général (Global Administrator), peut l’ouvrir à votre place : ce rôle seul ne permet pas à son titulaire de consentir à l’application d’onboarding.`,
+				finishByHandTitle: `Ou terminer à la main`,
 				interrupted: `La plateforme s’est arrêtée pendant la préparation de votre tenant. Les étapes ci-dessus montrent ce qu’elle a fait avant : faites les autres vous-même, comme le disent les étapes ci-dessous, et supprimez l’application d’onboarding si elle est encore dans votre tenant.`,
 				bridgeRemoved: `L’organisation a supprimé sa passerelle pendant que la plateforme préparait votre tenant : la plateforme s’est donc arrêtée. Les étapes ci-dessus montrent ce qu’elle a fait avant : cela reste dans votre tenant tant que vous ne le retirez pas, comme le dit le guide.`,
 				elsewhereTitle: `Page indisponible`,

@@ -101,13 +101,23 @@ export interface ConnectionSetupProgressTexts {
 	readonly roleNames: Readonly<Record<EntraRole, string>>;
 	// The roles that each step left needs, where Microsoft refused it as it does when the account lacks one:
 	// the page does not say that the account lacks it, which it cannot tell from a setting of the tenant.
+	// Then where the Entra admin center takes one, and who can add it. The title is for a page that has no
+	// update URL to finish with any more.
 	readonly rolesTitle: string;
 	readonly rolesIntro: string;
-	// The update URL that finishes an incomplete setup, once what stopped it is mended: when it expires,
+	readonly rolesWhere: string;
+	// The update URL that finishes an incomplete setup. Where a role would mend a step, the page says in
+	// order to add it, to wait, and to open the URL with the same account: a session opened sooner stops at
+	// the same step. Elsewhere it says to open the URL once the cause is mended. Then what the URL is worth,
 	// and who else may open it, since one of those roles alone cannot consent to the onboarding app.
 	readonly finishTitle: string;
-	readonly finishIntro: (expiresAt: Date, formats: Formats) => string;
+	readonly finishWait: string;
+	readonly finishOpen: string;
+	readonly finishOnceMended: string;
+	readonly finishTerms: (expiresAt: Date, formats: Formats) => string;
 	readonly finishWho: string;
+	// The title of the steps by hand on a page that gives the update URL: another way, and not what is left.
+	readonly finishByHandTitle: string;
 	// The platform stopped before the setup ended.
 	readonly interrupted: string;
 	// The organization removed its bridge before the setup ended, so that the platform stopped.

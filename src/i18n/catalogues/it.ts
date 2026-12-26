@@ -78,7 +78,7 @@ export const ITALIAN: Catalogue = {
 		assignGuestsStep:
 			'Assegnare gli account guest all’applicazione: in Utenti e gruppi (Users and groups), selezionare Aggiungi utente/gruppo (Add user/group), scegliere ogni account guest, quindi selezionare Assegna (Assign).',
 		script: (appId) =>
-			`Per un tenant partner, uno script fa tutto questo con un solo comando, account guest inclusi: ${SCRIPT_NAME}, che la persona che Le ha inviato questo URL di connessione può fornirLe. Il suo parametro -AppId è ${appId}.`,
+			`Per un tenant partner, uno script fa tutto questo con un solo comando, account guest inclusi: ${SCRIPT_NAME}, che l’organizzazione può fornirLe. Il suo parametro AppId è ${appId}.`,
 		optional: {
 			title: 'Autorizzazioni facoltative',
 			intro: `Il bridge funziona anche senza di esse. Un’autorizzazione che Lei seleziona si aggiunge a quelle che l’applicazione ${APP_NAME} detiene per tutti gli account del Suo tenant, e nessuna viene rimossa.`,
@@ -161,7 +161,7 @@ export const ITALIAN: Catalogue = {
 				stoppedTitle: `Preparazione interrotta`,
 				leftAgain: (steps) =>
 					`Come la sessione precedente, e per lo stesso motivo, questa sessione non ha potuto terminare ${steps.length > 1 ? 'questi passaggi' : 'questo passaggio'}: ${steps.map((step) => `«${step}»`).join(', ')}.`,
-				leftAgainRole: `Verifichi che l’account con cui ha effettuato l’accesso abbia ora uno dei ruoli indicati qui sotto per ciascun passaggio.`,
+				leftAgainRole: `Anche ogni nuova sessione si fermerà lì, finché l’account con cui ha effettuato l’accesso non avrà uno dei ruoli indicati qui sotto.`,
 				running: `La piattaforma sta preparando il Suo tenant, nella Sua sessione. Questa pagina si aggiorna da sola ogni pochi secondi durante la preparazione: la aggiorni Lei stesso se non lo fa.`,
 				stepsTitle: `I passaggi della preparazione`,
 				steps: {
@@ -202,9 +202,9 @@ export const ITALIAN: Catalogue = {
 				},
 				nobody: `Nessuna persona dell’elenco di elementi consentiti dell’organizzazione è ancora collegata al Suo tenant, quindi la piattaforma non ha assegnato nessuno. L’applicazione ora richiede l’assegnazione: può accedere solo un account che le è già assegnato, o un Global Administrator. Ogni persona aggiunta in seguito all’elenco ha bisogno di un account assegnato all’applicazione, che un tenant partner deve prima invitare come guest: lo faccia come indicano i passaggi qui sotto.`,
 				refusals: {
-					'guest invite settings': `Microsoft ha rifiutato di invitare gli account guest: le impostazioni invito guest (Guest invite settings) del Suo tenant, o i ruoli dell’account con cui ha effettuato l’accesso, non lo consentono. Nell’interfaccia di amministrazione di Microsoft Entra, in Entra ID, Identità esterne (External Identities), Impostazioni di collaborazione esterna (External collaboration settings), «Impostazioni invito guest» stabilisce chi può invitare ospiti: deve consentirlo al Suo account, oppure il Suo account deve avere il ruolo Mittente dell’invito guest (Guest Inviter) o Amministratore utenti (User Administrator). Una modifica può richiedere da 15 a 60 minuti per essere applicata. Poi inviti Lei stesso gli account guest, come indicano i passaggi qui sotto.`,
-					'cross-tenant access settings': `Microsoft ha rifiutato di invitare un account guest a causa delle impostazioni di accesso tra tenant (Cross-tenant access settings) del Suo tenant: devono consentire la collaborazione B2B con l’organizzazione della persona invitata, e anche l’amministratore di quell’organizzazione deve consentirla. Nell’interfaccia di amministrazione di Microsoft Entra, in Entra ID, Identità esterne (External Identities), controlli le impostazioni di accesso tra tenant. Poi inviti Lei stesso gli account guest, come indicano i passaggi qui sotto.`,
-					other: `Microsoft ha rifiutato di invitare un account guest senza dire perché. Di solito la causa è un’impostazione del Suo tenant. Nell’interfaccia di amministrazione di Microsoft Entra, in Entra ID, Identità esterne (External Identities), controlli le impostazioni di collaborazione esterna (External collaboration settings: «Impostazioni invito guest» (Guest invite settings) stabilisce chi può invitare ospiti e «Restrizioni di collaborazione» (Collaboration restrictions) consente o nega gli inviti ai domini) e le impostazioni di accesso tra tenant (Cross-tenant access settings). Il Suo account può anche aver bisogno del ruolo Mittente dell’invito guest (Guest Inviter) o Amministratore utenti (User Administrator). Poi inviti Lei stesso gli account guest, come indicano i passaggi qui sotto.`
+					'guest invite settings': `Microsoft ha rifiutato di invitare gli account guest: le impostazioni invito guest (Guest invite settings) del Suo tenant, o i ruoli dell’account con cui ha effettuato l’accesso, non lo consentono. Nell’interfaccia di amministrazione di Microsoft Entra, in Entra ID, Identità esterne (External Identities), Impostazioni di collaborazione esterna (External collaboration settings), «Impostazioni invito guest» stabilisce chi può invitare ospiti: deve consentirlo al Suo account, oppure il Suo account deve avere il ruolo Mittente dell’invito guest (Guest Inviter) o Amministratore utenti (User Administrator). Una modifica di queste impostazioni può richiedere da 15 a 60 minuti per essere applicata.`,
+					'cross-tenant access settings': `Microsoft ha rifiutato di invitare un account guest a causa delle impostazioni di accesso tra tenant (Cross-tenant access settings) del Suo tenant: devono consentire la collaborazione B2B con l’organizzazione della persona invitata, e anche l’amministratore di quell’organizzazione deve consentirla. Nell’interfaccia di amministrazione di Microsoft Entra, in Entra ID, Identità esterne (External Identities), controlli le impostazioni di accesso tra tenant.`,
+					other: `Microsoft ha rifiutato di invitare un account guest senza dire perché. Di solito la causa è un’impostazione del Suo tenant. Nell’interfaccia di amministrazione di Microsoft Entra, in Entra ID, Identità esterne (External Identities), controlli le impostazioni di collaborazione esterna (External collaboration settings: «Impostazioni invito guest» (Guest invite settings) stabilisce chi può invitare ospiti e «Restrizioni di collaborazione» (Collaboration restrictions) consente o nega gli inviti ai domini) e le impostazioni di accesso tra tenant (Cross-tenant access settings). Il Suo account può anche aver bisogno del ruolo Mittente dell’invito guest (Guest Inviter) o Amministratore utenti (User Administrator).`
 				},
 				roleNames: {
 					'Cloud Application Administrator':
@@ -216,11 +216,16 @@ export const ITALIAN: Catalogue = {
 					'Guest Inviter': 'Mittente dell’invito guest (Guest Inviter)'
 				},
 				rolesTitle: `Ruoli di cui questi passaggi hanno bisogno`,
-				rolesIntro: `Microsoft ha rifiutato questi passaggi, come fa quando all’account con cui ha effettuato l’accesso manca un ruolo. Aggiunga al Suo account uno dei ruoli indicati per ciascun passaggio:`,
+				rolesIntro: `Microsoft ha rifiutato questi passaggi, come fa quando all’account con cui ha effettuato l’accesso manca un ruolo.`,
+				rolesWhere: `Nell’interfaccia di amministrazione di Microsoft Entra, in Utenti (Users), apra quell’account, poi Ruoli assegnati (Assigned roles). Un Privileged Role Administrator o un Global Administrator può aggiungervi uno dei ruoli indicati per ciascun passaggio:`,
 				finishTitle: `Per terminare`,
-				finishIntro: (expiresAt, formats) =>
-					`Per terminare i passaggi rimasti, apra questo URL di aggiornamento una volta risolto ciò che li ha fermati: dove sopra è indicato un ruolo, una volta che il Suo account lo ha. La sua sessione esegue solo i passaggi rimasti. È valido per un solo utilizzo e scade il ${formats.date(expiresAt)}. Lo tenga per sé.`,
+				finishWait: `Attenda qualche minuto, finché Microsoft non applica il ruolo.`,
+				finishOpen: `Apra questo URL di aggiornamento ed effettui l’accesso con lo stesso account:`,
+				finishOnceMended: `Una volta risolto ciò che ha fermato i passaggi, apra questo URL di aggiornamento:`,
+				finishTerms: (expiresAt, formats) =>
+					`Questo URL è valido per un solo utilizzo e scade il ${formats.date(expiresAt)}, e la sua sessione esegue solo i passaggi rimasti. Lo tenga per sé.`,
 				finishWho: `Un amministratore del Suo tenant che ha quel ruolo e il ruolo Amministratore applicazione cloud (Cloud Application Administrator) o Amministratore applicazione (Application Administrator), o un Global Administrator, può aprirlo al Suo posto: quel ruolo da solo non basta perché il suo titolare dia il consenso all’applicazione di onboarding.`,
+				finishByHandTitle: `Oppure terminare a mano`,
 				interrupted: `La piattaforma si è fermata mentre preparava il Suo tenant. I passaggi qui sopra mostrano che cosa ha fatto prima: faccia Lei stesso gli altri, come indicano i passaggi qui sotto, ed elimini l’applicazione di onboarding se è ancora nel Suo tenant.`,
 				bridgeRemoved: `L’organizzazione ha rimosso il proprio bridge mentre la piattaforma preparava il Suo tenant, quindi la piattaforma si è fermata. I passaggi qui sopra mostrano che cosa ha fatto prima: resta nel Suo tenant finché Lei non lo rimuove, come dice la guida.`,
 				elsewhereTitle: `Pagina non disponibile`,

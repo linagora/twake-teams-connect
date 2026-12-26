@@ -44,6 +44,10 @@ describe("the page of a partner tenant's session once its invitations were refus
 				const { html } = renderSetupPage(language, makeView({ refusal }));
 
 				expect(html, `${language} ${refusal}`).toContain(makePageText(language, refusals[refusal]));
+				// The refusal names the cause: the words of the step left would say it again, less well.
+				expect(html, `${language} ${refusal}`).not.toContain(
+					makePageText(language, CATALOGUES[language].connection.setup.incomplete.invitation)
+				);
 				for (const other of Object.keys(refusals).filter((key) => key !== refusal)) {
 					expect(html, `${language} ${refusal} not ${other}`).not.toContain(
 						makePageText(language, refusals[other as keyof typeof refusals])
@@ -78,6 +82,19 @@ describe("the page of a partner tenant's session once its invitations were refus
 		expect(html).toContain(makePageText('fr', text.script('00000000-0000-0000-0000-00000000a001')));
 		expect(html).not.toContain(makePageText('fr', text.requireAssignmentStep));
 		expect(html).not.toContain(makePageText('fr', text.leftIntro));
+	});
+
+	it('keeps the words of the invitations left beside a refusal where people were left too, whom the refusal does not speak of', () => {
+		for (const language of LANGUAGES) {
+			const { incomplete, progress } = CATALOGUES[language].connection.setup;
+			const { html } = renderSetupPage(
+				language,
+				makeView({ people: [{ address: 'trixie@example.org', reason: 'invalid address' }] })
+			);
+
+			expect(html, language).toContain(makePageText(language, progress.refusals.other));
+			expect(html, language).toContain(makePageText(language, incomplete.invitation));
+		}
 	});
 
 	it('says no more of a refusal where the platform stopped, and keeps the invitations to the tenant admin', () => {
@@ -144,7 +161,7 @@ describe("the page of a partner tenant's session once its invitations were refus
 		}
 	});
 
-	it('names the roles that would let the account invite and gives the update URL that finishes, in each language, and gives the URL alone where no role mends the step', () => {
+	it('says in order how to finish where a role would mend the step, to add it, to wait, then to open the update URL with the same account, in each language, and gives the URL alone where no role mends it', () => {
 		const url = `http://127.0.0.1:8081/connect/${'a'.repeat(43)}`;
 		const expiresAt = new Date('2027-01-01T10:00:00.000Z');
 		for (const language of LANGUAGES) {
@@ -174,19 +191,78 @@ describe("the page of a partner tenant's session once its invitations were refus
 			).html;
 
 			const roles = [progress.roleNames['Guest Inviter'], progress.roleNames['User Administrator']];
-			expect(withRoles, language).toContain(makePageText(language, progress.rolesTitle));
-			expect(withRoles, language).toContain(
+			const link = `<a href="${url}"><code>${url}</code></a>`;
+			const terms = makePageText(language, progress.finishTerms(expiresAt, FORMATS[language]));
+			const inOrder = [
+				makePageText(language, progress.finishTitle),
+				makePageText(language, progress.rolesIntro),
+				makePageText(language, progress.rolesWhere),
 				makeListLine(
 					language,
 					escapeHtml(progress.steps.invitation),
 					roles.map((role) => escapeHtml(role)).join(' / ')
-				)
+				),
+				makePageText(language, progress.finishWait),
+				makePageText(language, progress.finishOpen),
+				link,
+				terms,
+				makePageText(language, progress.finishWho),
+				// The steps by hand come after, as the other way to finish.
+				makePageText(language, progress.finishByHandTitle)
+			].map((part) => withRoles.indexOf(part));
+			expect(inOrder, language).not.toContain(-1);
+			expect(inOrder, language).toEqual([...inOrder].sort((one, other) => one - other));
+			// The roles are said once, where the tenant admin is told what to do with them.
+			expect(withRoles, language).not.toContain(makePageText(language, progress.rolesTitle));
+			expect(withRoles, language).not.toContain(makePageText(language, progress.finishOnceMended));
+
+			expect(withoutRoles, language).toContain(makePageText(language, progress.finishOnceMended));
+			expect(withoutRoles, language).toContain(link);
+			expect(withoutRoles, language).toContain(terms);
+			expect(withoutRoles, language).toContain(makePageText(language, progress.finishByHandTitle));
+			for (const text of [
+				progress.rolesTitle,
+				progress.rolesIntro,
+				progress.rolesWhere,
+				progress.finishWait,
+				progress.finishOpen,
+				progress.finishWho
+			]) {
+				expect(withoutRoles, language).not.toContain(makePageText(language, text));
+			}
+		}
+	});
+
+	it('names the roles under their own title, and what is left by hand under its own, where the page has no update URL any more', () => {
+		for (const language of LANGUAGES) {
+			const text = CATALOGUES[language].connection;
+			const { progress } = text.setup;
+			const { html } = renderSetupPage(
+				language,
+				makeView({
+					left: [{ step: 'invitation', reason: 'guest invite settings', roles: ['Guest Inviter'] }],
+					refusal: 'guest invite settings',
+					finishUrl: null
+				})
 			);
-			expect(withRoles, language).toContain(makePageText(language, progress.finishWho));
-			expect(withRoles, language).toContain(`<a href="${url}"><code>${url}</code></a>`);
-			expect(withoutRoles, language).not.toContain(makePageText(language, progress.rolesTitle));
-			expect(withoutRoles, language).not.toContain(makePageText(language, progress.finishWho));
-			expect(withoutRoles, language).toContain(`<a href="${url}"><code>${url}</code></a>`);
+
+			for (const said of [
+				progress.rolesTitle,
+				progress.rolesIntro,
+				progress.rolesWhere,
+				text.leftTitle
+			]) {
+				expect(html, language).toContain(makePageText(language, said));
+			}
+			for (const unsaid of [
+				progress.finishTitle,
+				progress.finishWait,
+				progress.finishOpen,
+				progress.finishWho,
+				progress.finishByHandTitle
+			]) {
+				expect(html, language).not.toContain(makePageText(language, unsaid));
+			}
 		}
 	});
 
@@ -195,13 +271,17 @@ describe("the page of a partner tenant's session once its invitations were refus
 
 		expect(progress.rolesTitle).toBe('Roles these steps need');
 		expect(progress.rolesIntro).toBe(
-			'Microsoft refused these steps, as it does when the account you signed in with lacks a role. Add one of the roles named for each step to your account:'
+			'Microsoft refused these steps, as it does when the account you signed in with lacks a role.'
 		);
 		// The one place that says lacks is the conditional: no other sentence names the cause.
 		for (const text of [
 			progress.rolesTitle,
+			progress.rolesWhere,
 			progress.finishTitle,
-			progress.finishIntro(new Date('2027-01-01T10:00:00.000Z'), FORMATS.en),
+			progress.finishWait,
+			progress.finishOpen,
+			progress.finishOnceMended,
+			progress.finishTerms(new Date('2027-01-01T10:00:00.000Z'), FORMATS.en),
 			progress.finishWho
 		]) {
 			expect(text).not.toMatch(/lack|missing|for want of/iu);
@@ -283,6 +363,29 @@ describe('the word that the page gives a step of the invitations or of the assig
 				expect(html, `${language} ${step}`).toContain(makeStepLine(language, step, 'done'));
 				expect(html, `${language} ${step}`).not.toContain(makeStepLine(language, step, 'nobody'));
 			}
+		}
+	});
+
+	it('says the assignment left while a person named has no account to assign, whether Microsoft refused their invitation or their address stops it, and done where every account is assigned', () => {
+		for (const language of LANGUAGES) {
+			const refused = renderSetupPage(language, makeView({ named: 2, assigned: 1 })).html;
+			const people = renderSetupPage(
+				language,
+				makeView({
+					named: 2,
+					assigned: 1,
+					left: [{ step: 'invitation', reason: 'people left', roles: [] }],
+					refusal: null,
+					people: [{ address: 'trixie@example.org', reason: 'invalid address' }]
+				})
+			).html;
+			const whole = renderSetupPage(language, makeView({ named: 2, assigned: 2 })).html;
+
+			for (const html of [refused, people]) {
+				expect(html, language).toContain(makeStepLine(language, 'assignment', 'left'));
+				expect(html, language).not.toContain(makeStepLine(language, 'assignment', 'done'));
+			}
+			expect(whole, language).toContain(makeStepLine(language, 'assignment', 'done'));
 		}
 	});
 
