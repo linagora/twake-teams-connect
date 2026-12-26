@@ -248,6 +248,14 @@ type StateEvent = z.infer<typeof roomState>[number];
 // Who the homeserver took the caller for.
 const whoAmI = z.object({ user_id: z.string() });
 
+// The rooms a user is in: "The ID of each room in which the user has `joined` membership" (Get
+// joined rooms, matrix-org/matrix-spec main, data/api/client-server/list_joined_rooms.yaml, read
+// 2026-12-26). An application service reads it for any user of its namespaces, as it makes any
+// call of the Client-Server API but those of account management: "The user specified in the query
+// string must be covered by one of the application service's `user` namespaces" (Application
+// Service API, Identity assertion, v1.20, read 2026-12-26).
+const joinedRoomsPage = z.object({ joined_rooms: z.array(z.string()) });
+
 // A session the homeserver opened: its access token.
 const sessionOpened = z
 	.object({ access_token: z.string().min(1) })
@@ -475,6 +483,14 @@ export interface HomeserverGateway {
 	// name, with the double-puppeting registration's token. A refusal fails for good, a 401 too: the
 	// homeserver then loaded no registration with the token, which only the bridge admin mends.
 	fetchDoublePuppetUserId(matrixUserId: string): Promise<HomeserverResult<string>>;
+	// The rooms the internal user has joined, read in their name with the double-puppeting
+	// registration's token, in one call whatever their number (#436); a failure is classified as the
+	// user's id is.
+	fetchJoinedRooms(matrixUserId: string): Promise<HomeserverResult<readonly string[]>>;
+	// A room's name, as the bridge bot reads it, which must be in the room; null for a room that has
+	// none, or an empty one. The name of a room holds Teams users' display names: the caller keeps
+	// it in memory only.
+	fetchRoomName(roomId: string): Promise<HomeserverResult<string | null>>;
 	// Whether the room is encrypted, as the ghost given, or the bridge bot for null, reads its state:
 	// it holds an encryption event then (#12).
 	isRoomEncrypted(ghostUserId: string | null, roomId: string): Promise<HomeserverResult<boolean>>;
@@ -1012,6 +1028,34 @@ export function makeHomeserverGateway(config: Config): HomeserverGateway {
 			return parsed.success
 				? { ok: true, value: parsed.data.user_id }
 				: { ok: false, failure: UNEXPECTED_ANSWER };
+		},
+		fetchJoinedRooms: async (matrixUserId) => {
+			const answered = await callAsUser(
+				'GET',
+				'/_matrix/client/v3/joined_rooms',
+				matrixUserId,
+				null
+			);
+			if (!answered.ok) return answered;
+			const parsed = joinedRoomsPage.safeParse(answered.answer);
+			return parsed.success
+				? { ok: true, value: parsed.data.joined_rooms }
+				: { ok: false, failure: UNEXPECTED_ANSWER };
+		},
+		// A room without a name event answers its read M_NOT_FOUND, as for the room's rename.
+		fetchRoomName: async (roomId) => {
+			const read = await requestParsed(
+				{ method: 'GET', path: `${room(roomId)}/state/m.room.name`, body: null, ghostUserId: null },
+				roomNameContent
+			);
+			if (read.ok) {
+				const { name } = read.value;
+				return {
+					ok: true,
+					value: name === undefined || name === null || name === '' ? null : name
+				};
+			}
+			return read.failure.errcode === 'M_NOT_FOUND' ? { ok: true, value: null } : read;
 		},
 		isRoomEncrypted: async (ghostUserId, roomId) => {
 			const path = `${room(roomId)}/state/m.room.encryption/`;

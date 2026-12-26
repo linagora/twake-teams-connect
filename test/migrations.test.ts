@@ -7,10 +7,12 @@ import {
 	createDatabase,
 	fetchChatRequests,
 	fetchLinkPeriods,
+	fetchMemberChanges,
 	isOpeningNoticeDue,
 	migrateUpTo,
 	saveOlderChatRequest,
 	saveOlderLink,
+	saveOlderMemberChange,
 	savePortalRoom
 } from './harness/postgres.js';
 import { findFreePort } from './harness/service-process.js';
@@ -111,6 +113,28 @@ describe('the migrations', () => {
 
 		expect(await fetchChatRequests(url, entry.matrixUserId)).toEqual([
 			{ emails: ['erin@partner.example'], teamsChatId: null }
+		]);
+	});
+
+	it('keep the invite that a build before the add command left waiting in a chat’s member changes, which names a Matrix user and no address', async () => {
+		const url = await createDatabase(inject('postgresAdminUrl'));
+		await migrateUpTo(url, '0037_preparation_notices');
+		await savePortalRoom(url, 'chat-waiting', '!waiting:localhost');
+		const change = {
+			eventId: '$invite:localhost',
+			teamsChatId: 'chat-waiting',
+			roomId: '!waiting:localhost',
+			matrixUserId: '@alice:localhost',
+			target: '@teams_paul:localhost'
+		};
+		await saveOlderMemberChange(url, change);
+
+		const bridge = await startBridge(makeStandaloneEnv(url), await findFreePort());
+		await waitUntil(() => isLive(bridge.httpUrl), 'the bridge to be live');
+		await bridge.process.stop();
+
+		expect(await fetchMemberChanges(url)).toEqual([
+			{ eventId: change.eventId, target: change.target, email: null, answerRoomId: null }
 		]);
 	});
 });

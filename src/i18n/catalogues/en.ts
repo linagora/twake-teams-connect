@@ -499,6 +499,7 @@ export const ENGLISH: Catalogue = {
 			'• unlink [<tenant>]: removes your link with that tenant, or all your links',
 			'• status: shows the state of your links, tenant by tenant',
 			'• chat <email> [<email> ...]: opens a Microsoft Teams chat with these people',
+			'• add <email>: adds this person to one of your groups bridged to Microsoft Teams',
 			'• help: shows this help'
 		],
 		unknownCommand: 'Unknown command. Send “help” to see the commands.',
@@ -622,6 +623,30 @@ export const ENGLISH: Catalogue = {
 				].join('\n'),
 			ghostInviteDeclined:
 				'A person from Microsoft Teams cannot be invited: to write to them, send “chat <email>” here.'
+		},
+		adds: {
+			usage: 'Give the email address of one person: “add <email>”.',
+			noGroup:
+				'You are in no group bridged to a Microsoft Teams chat, so there is no group to add this person to. To start one, send “chat <email> <email> ...” with several addresses.',
+			whichGroup: (email, minutes, formats) =>
+				`Which group should ${email} be added to? Answer with its number within ${formats.count(minutes)} ${formats.plural(minutes, { one: 'minute', other: 'minutes' })}:`,
+			unnamedGroup: 'a group without a name',
+			openedOn: (day) => `opened on ${day}`,
+			wrongNumber: (count, formats) =>
+				`No group has this number: answer with a number from 1 to ${formats.count(count)}, or send another command.`,
+			groupGone:
+				'This group is no longer bridged to a Microsoft Teams chat. Answer with the number of another group, or send “add <email>” again.',
+			added: (email, group) =>
+				`${email} is now in the group${group === null ? '' : ` “${group}”`}: they see the messages sent from now on, not the earlier ones.`,
+			already: (email, group) =>
+				`${email} is already in the group${group === null ? '' : ` “${group}”`}: there is nothing to add.`,
+			unreachable: (email) =>
+				`The bridge cannot add ${email}: the Teams account that would add them finds no one at this address. Add them from Teams.`,
+			unsupported: (email) =>
+				`Teams did not add ${email} to the group, or does not allow your account to. Add them from Teams.`,
+			failed: (email) => `The bridge could not add ${email} to the group: try again later.`,
+			linkBroken: (email) =>
+				`The bridge could not add ${email} to the group: your link is broken. To restore it, open the sign-in URL sent above, or send “link” to receive one; then ask for this addition again.`
 		},
 		messages: {
 			failed: 'This message could not be sent to Teams.',

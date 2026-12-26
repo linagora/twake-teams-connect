@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { COMMAND_NAMES } from '../src/notices.js';
 import {
 	FIRST_MESSAGE_STARTS,
+	HELP_ADD_LINES,
 	HELP_CHAT_LINES,
 	LANGUAGES,
 	LINK_CONFIRMATION_STARTS,
@@ -290,7 +291,7 @@ describe('the bridge bot writing to people who each read one of the seven langua
 		await hideIssuedTokens(stack());
 	});
 
-	it('answers the help command and an unknown command in the language each person reads, names its commands as they are typed, in their order, and offers chat with one address', async () => {
+	it('answers the help command and an unknown command in the language each person reads, names its commands as they are typed, in their order, and offers chat with one address or several, and add with one', async () => {
 		const helps: string[] = [];
 		const answersToUnknown: Record<string, string> = {};
 		for (const language of LANGUAGES) {
@@ -314,6 +315,11 @@ describe('the bridge bot writing to people who each read one of the seven langua
 		// with these people (#18, #375).
 		expect(helps.map((help) => help.split('\n').find((line) => line.startsWith('• chat')))).toEqual(
 			LANGUAGES.map((language) => HELP_CHAT_LINES[language])
+		);
+		// It offers add with one address, and says it adds this person to one of the person's groups
+		// bridged to Microsoft Teams (#436).
+		expect(helps.map((help) => help.split('\n').find((line) => line.startsWith('• add')))).toEqual(
+			LANGUAGES.map((language) => HELP_ADD_LINES[language])
 		);
 	});
 });

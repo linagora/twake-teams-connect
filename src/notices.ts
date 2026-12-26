@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
-import { CATALOGUES, type EndedLinks, type LinkingTexts } from './i18n/catalogue.js';
-import { FORMATS } from './i18n/formats.js';
+import { CATALOGUES, type AddTexts, type EndedLinks, type LinkingTexts } from './i18n/catalogue.js';
+import { FORMATS, type Formats } from './i18n/formats.js';
 import type { Language } from './i18n/languages.js';
 import type { AdapterFailure } from './product/port.js';
 
@@ -9,9 +9,13 @@ import type { AdapterFailure } from './product/port.js';
 // given, which the caller picks by the notice's audience, a person's own or the bridge's for a whole
 // room (docs/languages.md). Command names stay short English words.
 
-export const COMMAND_NAMES = ['link', 'unlink', 'status', 'chat', 'help'] as const;
+export const COMMAND_NAMES = ['link', 'unlink', 'status', 'chat', 'add', 'help'] as const;
 
 export type CommandName = (typeof COMMAND_NAMES)[number];
+
+// How long the question of the add command waits for its number, which its text tells, in minutes
+// (docs/decisions.md, 2026-12-26, #436).
+export const ADD_QUESTION_MINUTES = 15;
 
 // A link acts through a guest account in a partner tenant, or through a licensed account.
 export const LINK_KINDS = ['guest', 'licensed'] as const;
@@ -162,6 +166,32 @@ const noticeSchema = z.discriminatedUnion('kind', [
 	// the second when the bridge learned it only once Teams listed the members of the chat it opened.
 	z.object({ kind: z.literal('groupChatAllLinked'), emails: z.string() }),
 	z.object({ kind: z.literal('groupChatOpenedNoRoom'), emails: z.string() }),
+	// The add command (#436). The address is the one the user gave, which waits in the database with
+	// the notice until it is sent, as a chat's does. A group is named by the id of its portal room: a
+	// room's name holds the display names of Teams users, which never wait in the database, so that the
+	// homeserver outbox reads the name when it sends the notice (findNoticeRooms).
+	z.object({ kind: z.literal('addUsage') }),
+	z.object({ kind: z.literal('addNoGroup') }),
+	// The question, with the groups in the order the bridge kept them for the number that answers it,
+	// each with the day its room opened, which tells apart groups that share a name.
+	z.object({
+		kind: z.literal('addWhichGroup'),
+		email: z.string(),
+		groups: z.array(z.object({ roomId: z.string(), openedAt: z.coerce.date() })).min(2)
+	}),
+	// A number that no group of the question bears, which has as many groups as the count says; and
+	// one that names a group whose room is no longer one the bridge relays.
+	z.object({ kind: z.literal('addWrongNumber'), count: z.number().int().min(2) }),
+	z.object({ kind: z.literal('addGroupGone') }),
+	// The ending of an addition: the person is in the group now, or was there already; Teams does not
+	// find the address or refuses the addition, or no link of the person reaches the address; the
+	// addition failed, or its link is broken.
+	z.object({ kind: z.literal('addAdded'), email: z.string(), roomId: z.string() }),
+	z.object({ kind: z.literal('addAlready'), email: z.string(), roomId: z.string() }),
+	z.object({ kind: z.literal('addUnreachable'), email: z.string() }),
+	z.object({ kind: z.literal('addUnsupported'), email: z.string() }),
+	z.object({ kind: z.literal('addFailed'), email: z.string() }),
+	z.object({ kind: z.literal('addLinkBroken'), email: z.string() }),
 	// In reply to a message of a portal room that did not reach Teams, or may have.
 	z.object({ kind: z.literal('sendFailed') }),
 	z.object({ kind: z.literal('sendUnsupported') }),
@@ -230,9 +260,34 @@ export interface ContentNotice {
 	readonly names: readonly string[];
 }
 
-export function renderNotice(notice: Notice | ContentNotice, language: Language): string {
+// The names of portal rooms as the homeserver gives them when a notice is sent, by room id: null for
+// a room that has none, or whose name the bridge could not read.
+export type RoomNames = ReadonlyMap<string, string | null>;
+
+const NO_ROOM_NAMES: RoomNames = new Map();
+
+// The portal rooms a notice names by their ids, whose names its text holds: the outbox reads them
+// from the homeserver just before it renders the notice, since no display name waits in the
+// database.
+export function findNoticeRooms(notice: Notice): readonly string[] {
+	switch (notice.kind) {
+		case 'addWhichGroup':
+			return notice.groups.map(({ roomId }) => roomId);
+		case 'addAdded':
+		case 'addAlready':
+			return [notice.roomId];
+		default:
+			return [];
+	}
+}
+
+export function renderNotice(
+	notice: Notice | ContentNotice,
+	language: Language,
+	roomNames: RoomNames = NO_ROOM_NAMES
+): string {
 	const { bot } = CATALOGUES[language];
-	const { linking, chats, messages, rooms } = bot;
+	const { linking, chats, messages, rooms, adds } = bot;
 	switch (notice.kind) {
 		case 'help':
 			return bot.help.join('\n');
@@ -343,6 +398,28 @@ export function renderNotice(notice: Notice | ContentNotice, language: Language)
 			return chats.groupAllLinked(notice.emails);
 		case 'groupChatOpenedNoRoom':
 			return chats.groupOpenedNoRoom(notice.emails);
+		case 'addUsage':
+			return adds.usage;
+		case 'addNoGroup':
+			return adds.noGroup;
+		case 'addWhichGroup':
+			return renderGroupQuestion(adds, notice, roomNames, FORMATS[language]);
+		case 'addWrongNumber':
+			return adds.wrongNumber(notice.count, FORMATS[language]);
+		case 'addGroupGone':
+			return adds.groupGone;
+		case 'addAdded':
+			return adds.added(notice.email, findRoomName(roomNames, notice.roomId));
+		case 'addAlready':
+			return adds.already(notice.email, findRoomName(roomNames, notice.roomId));
+		case 'addUnreachable':
+			return adds.unreachable(notice.email);
+		case 'addUnsupported':
+			return adds.unsupported(notice.email);
+		case 'addFailed':
+			return adds.failed(notice.email);
+		case 'addLinkBroken':
+			return adds.linkBroken(notice.email);
 		case 'chatOpened':
 			return chats.opened(notice.email);
 		case 'chatUnsupported':
@@ -406,6 +483,39 @@ export function renderNotice(notice: Notice | ContentNotice, language: Language)
 		case 'ghostInviteDeclined':
 			return chats.ghostInviteDeclined;
 	}
+}
+
+// A room's name, or null for a room that has none, or whose name was not read. Any run of spaces and
+// line breaks is one space, so that a name stays on its line: one that holds a line break would
+// otherwise read as a line of the question that follows, such as "2. Another group".
+function findRoomName(roomNames: RoomNames, roomId: string): string | null {
+	const name = roomNames.get(roomId)?.replace(/\s+/gu, ' ').trim();
+	return name === undefined || name === '' ? null : name;
+}
+
+// The question of the add command: its first line, then each group on a line of its own, numbered
+// from 1 in the order the notice gives. Two groups may share a name, or the names of the same people:
+// the number is what tells them apart, and, on the lines of a shared name, the day the room opened.
+function renderGroupQuestion(
+	texts: AddTexts,
+	notice: Extract<Notice, { readonly kind: 'addWhichGroup' }>,
+	roomNames: RoomNames,
+	formats: Formats
+): string {
+	const names = notice.groups.map(
+		({ roomId }) => findRoomName(roomNames, roomId) ?? texts.unnamedGroup
+	);
+	const counts = new Map<string, number>();
+	for (const name of names) {
+		counts.set(name.toLowerCase(), (counts.get(name.toLowerCase()) ?? 0) + 1);
+	}
+	const lines = notice.groups.map(({ openedAt }, index) => {
+		const name = names[index] ?? texts.unnamedGroup;
+		const isShared = (counts.get(name.toLowerCase()) ?? 0) > 1;
+		const opened = isShared ? ` (${texts.openedOn(formats.day(openedAt))})` : '';
+		return `${String(index + 1)}. ${name}${opened}`;
+	});
+	return [texts.whichGroup(notice.email, ADD_QUESTION_MINUTES, formats), ...lines].join('\n');
 }
 
 // A tenant's sign-in URL on a line of its own, for each tenant a notice names, then the line that

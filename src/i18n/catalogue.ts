@@ -430,6 +430,36 @@ export interface ChatsTexts {
 	readonly ghostInviteDeclined: string;
 }
 
+// What the bridge bot answers to the add command, and asks when the internal user is in several
+// groups, which is what Twake Chat calls the portal room of a Teams group chat (#436). An address is
+// the one the person gave, and a group is named by its room's name, which the outbox reads when it
+// sends the notice, never kept in the database.
+export interface AddTexts {
+	readonly usage: string;
+	readonly noGroup: string;
+	// The question's first line, with the address and the minutes the question waits for its number,
+	// as digits; each group follows on a line of its own, numbered, which the code writes.
+	readonly whichGroup: (email: string, minutes: number, formats: Formats) => string;
+	// The line of a group whose room has no name, or whose name the bridge could not read.
+	readonly unnamedGroup: string;
+	// What follows the name of a group that shares it with another of the question, to tell them
+	// apart: the day its room opened.
+	readonly openedOn: (day: string) => string;
+	// A number that no group of the question bears, which holds as many groups as the count says.
+	readonly wrongNumber: (count: number, formats: Formats) => string;
+	// The number names a group whose room is no longer one the bridge relays.
+	readonly groupGone: string;
+	// The group is named, or null when its room has no name.
+	readonly added: (email: string, group: string | null) => string;
+	readonly already: (email: string, group: string | null) => string;
+	// No link of the person reaches the address. UNSUPPORTED from Teams, which finds no one at the
+	// address or does not let the account add them, is told apart from a failure, which may pass.
+	readonly unreachable: (email: string) => string;
+	readonly unsupported: (email: string) => string;
+	readonly failed: (email: string) => string;
+	readonly linkBroken: (email: string) => string;
+}
+
 // What the bridge bot says of a message of a portal room that did not cross, in reply to it, or
 // after what crossed of a Teams message. A Teams user's message is never quoted: the notices name
 // a file and count images, and nothing else of what a message holds.
@@ -512,6 +542,7 @@ export interface BotTexts {
 		unlink: string,
 		status: string,
 		chat: string,
+		add: string,
 		help: string
 	];
 	readonly unknownCommand: string;
@@ -519,6 +550,7 @@ export interface BotTexts {
 	readonly unencryptedDirectChat: string;
 	readonly linking: LinkingTexts;
 	readonly chats: ChatsTexts;
+	readonly adds: AddTexts;
 	readonly messages: MessagesTexts;
 	readonly rooms: RoomsTexts;
 }

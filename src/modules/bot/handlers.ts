@@ -5,6 +5,12 @@ import type { EncryptionEvent, InviteEvent, TextEvent } from '../../homeserver/e
 import type { AfterCommit, EventHandler } from '../../homeserver/transactions.js';
 import type { DatabaseTransaction } from '../../infra/db.js';
 import type { Notice } from '../../notices.js';
+import {
+	answerQuestion,
+	endQuestion,
+	parseQuestionNumber,
+	requestAddition
+} from '../add-requests/command.js';
 import { requestChat } from '../chat-request/command.js';
 import type { Allowlist } from '../link/allowlist.js';
 import type { LinkCommands } from '../link/commands.js';
@@ -124,7 +130,10 @@ async function applyCommand(
 	afterCommit: AfterCommit
 ): Promise<Notice | null> {
 	const command = parseCommand(message.text);
-	if (command === null) return { kind: 'unknownCommand' };
+	if (command === null) return answerNumber(tx, message);
+	// Any command of the direct chat ends the question it holds, the next add included, whose own
+	// question comes once its request is handled (#436).
+	await endQuestion(tx, message.roomId);
 	switch (command.name) {
 		case 'help':
 			return { kind: 'help' };
@@ -145,5 +154,26 @@ async function applyCommand(
 				roomId: message.roomId,
 				argument: command.argument
 			});
+		case 'add':
+			return requestAddition(tx, context.allowlist, {
+				userId: message.sender,
+				roomId: message.roomId,
+				eventId: message.eventId,
+				argument: command.argument
+			});
 	}
+}
+
+// A text that is no command: a number answers the last question asked in the direct chat, if one
+// waits; any other text, and a number with no question to answer, is an unknown command.
+async function answerNumber(tx: DatabaseTransaction, message: TextEvent): Promise<Notice | null> {
+	const number = parseQuestionNumber(message.text);
+	if (number === null) return { kind: 'unknownCommand' };
+	const answered = await answerQuestion(tx, {
+		userId: message.sender,
+		roomId: message.roomId,
+		eventId: message.eventId,
+		number
+	});
+	return answered.kind === 'unasked' ? { kind: 'unknownCommand' } : answered.notice;
 }

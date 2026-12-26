@@ -267,6 +267,13 @@
       "when": 1798183606448,
       "tag": "0037_preparation_notices",
       "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "7",
+      "when": 1798248235886,
+      "tag": "0038_add_by_address",
+      "breakpoints": true
     }
   ]
 }

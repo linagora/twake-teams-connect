@@ -512,6 +512,7 @@ export const FRENCH: Catalogue = {
 			'• unlink [<tenant>] : supprime votre liaison avec ce tenant, ou toutes vos liaisons',
 			'• status : donne l’état de vos liaisons, tenant par tenant',
 			'• chat <email> [<email> ...] : ouvre une discussion Microsoft Teams avec ces personnes',
+			'• add <email> : ajoute cette personne à l’un de vos groupes reliés à Microsoft Teams',
 			'• help : affiche cette aide'
 		],
 		unknownCommand: 'Commande inconnue. Envoyez help pour voir les commandes.',
@@ -639,6 +640,31 @@ export const FRENCH: Catalogue = {
 				].join('\n'),
 			ghostInviteDeclined:
 				'Une personne de Microsoft Teams ne peut pas être invitée : pour lui écrire, envoyez ici chat <email>.'
+		},
+		adds: {
+			usage: 'Indiquez l’adresse de la personne : add <email>.',
+			noGroup:
+				'Vous ne faites partie d’aucun groupe relié à une discussion Microsoft Teams : il n’y a aucun groupe où ajouter cette personne. Pour en lancer un, envoyez chat <email> <email> ... avec plusieurs adresses.',
+			whichGroup: (email, minutes, formats) =>
+				`À quel groupe faut-il ajouter ${email} ? Répondez par son numéro dans les ${formats.count(minutes)} ${formats.plural(minutes, { one: 'minute', other: 'minutes' })} qui suivent :`,
+			unnamedGroup: 'un groupe sans nom',
+			openedOn: (day) => `ouvert le ${day}`,
+			wrongNumber: (count, formats) =>
+				`Aucun groupe ne porte ce numéro : répondez par un numéro de 1 à ${formats.count(count)}, ou envoyez une autre commande.`,
+			groupGone:
+				'Ce groupe n’est plus relié à une discussion Microsoft Teams. Répondez par le numéro d’un autre groupe, ou envoyez de nouveau add <email>.',
+			added: (email, group) =>
+				`${email} fait maintenant partie du groupe${group === null ? '' : ` « ${group} »`} : la personne voit les messages envoyés à partir de maintenant, pas les précédents.`,
+			already: (email, group) =>
+				`${email} fait déjà partie du groupe${group === null ? '' : ` « ${group} »`} : il n’y a rien à ajouter.`,
+			unreachable: (email) =>
+				`La passerelle ne peut pas ajouter ${email} : le compte Teams qui l’ajouterait ne trouve personne à cette adresse. Ajoutez cette personne depuis Teams.`,
+			unsupported: (email) =>
+				`Teams n’a pas ajouté ${email} au groupe, ou ne le permet pas à votre compte. Ajoutez cette personne depuis Teams.`,
+			failed: (email) =>
+				`La passerelle n’a pas pu ajouter ${email} au groupe : réessayez plus tard.`,
+			linkBroken: (email) =>
+				`La passerelle n’a pas pu ajouter ${email} au groupe : votre liaison est rompue. Pour la rétablir, ouvrez l’adresse de connexion envoyée plus haut, ou envoyez link pour en recevoir une ; demandez ensuite cet ajout à nouveau.`
 		},
 		messages: {
 			failed: 'Ce message n’a pas pu être envoyé dans Teams.',

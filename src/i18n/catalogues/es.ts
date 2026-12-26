@@ -511,6 +511,7 @@ export const SPANISH: Catalogue = {
 			'• unlink [<inquilino>]: elimina su vinculación con ese inquilino, o todas sus vinculaciones',
 			'• status: muestra el estado de sus vinculaciones, inquilino por inquilino',
 			'• chat <correo> [<correo> ...]: abre un chat de Microsoft Teams con estas personas',
+			'• add <correo>: añade a esta persona a uno de sus grupos conectados a Microsoft Teams',
 			'• help: muestra esta ayuda'
 		],
 		unknownCommand: 'Comando desconocido. Envíe «help» para ver los comandos.',
@@ -638,6 +639,31 @@ export const SPANISH: Catalogue = {
 				].join('\n'),
 			ghostInviteDeclined:
 				'No se puede invitar a una persona de Microsoft Teams: para escribirle, envíe aquí «chat <correo>».'
+		},
+		adds: {
+			usage: 'Indique la dirección de correo electrónico de una persona: «add <correo>».',
+			noGroup:
+				'No está en ningún grupo conectado a un chat de Microsoft Teams, así que no hay ningún grupo al que añadir a esta persona. Para crear uno, envíe «chat <correo> <correo> ...» con varias direcciones.',
+			whichGroup: (email, minutes, formats) =>
+				`¿A qué grupo hay que añadir a ${email}? Responda con su número en un plazo de ${formats.count(minutes)} ${formats.plural(minutes, { one: 'minuto', other: 'minutos' })}:`,
+			unnamedGroup: 'un grupo sin nombre',
+			openedOn: (day) => `abierto el ${day}`,
+			wrongNumber: (count, formats) =>
+				`Ningún grupo tiene este número: responda con un número del 1 al ${formats.count(count)}, o envíe otro comando.`,
+			groupGone:
+				'Este grupo ya no está conectado a un chat de Microsoft Teams. Responda con el número de otro grupo, o envíe «add <correo>» de nuevo.',
+			added: (email, group) =>
+				`${email} forma ahora parte del grupo${group === null ? '' : ` «${group}»`}: la persona ve los mensajes enviados a partir de ahora, no los anteriores.`,
+			already: (email, group) =>
+				`${email} ya forma parte del grupo${group === null ? '' : ` «${group}»`}: no hay nada que añadir.`,
+			unreachable: (email) =>
+				`El puente no puede añadir a ${email}: la cuenta de Teams que lo añadiría no encuentra a nadie con esta dirección. Añada a esa persona desde Teams.`,
+			unsupported: (email) =>
+				`Teams no ha añadido a ${email} al grupo, o no lo permite a su cuenta. Añada a esa persona desde Teams.`,
+			failed: (email) =>
+				`El puente no ha podido añadir a ${email} al grupo: inténtelo de nuevo más tarde.`,
+			linkBroken: (email) =>
+				`El puente no ha podido añadir a ${email} al grupo: su vinculación está rota. Para restablecerla, abra la dirección de inicio de sesión enviada más arriba, o envíe «link» para recibir una; después, solicite de nuevo esta incorporación.`
 		},
 		messages: {
 			failed: 'Este mensaje no se ha podido enviar a Teams.',

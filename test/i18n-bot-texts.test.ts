@@ -2,7 +2,14 @@ import { describe, expect, it } from 'vitest';
 
 import { CATALOGUES } from '../src/i18n/catalogue.js';
 import { FORMATS } from '../src/i18n/formats.js';
-import { COMMAND_NAMES, renderNotice, type ContentNotice, type Notice } from '../src/notices.js';
+import {
+	ADD_QUESTION_MINUTES,
+	COMMAND_NAMES,
+	renderNotice,
+	type ContentNotice,
+	type Notice,
+	type RoomNames
+} from '../src/notices.js';
 import { LANGUAGES, MICROSOFT_ASKS, type Language } from './harness/languages.js';
 
 // A test at the module, which the decision of 2026-12-22, "The tests of the texts and the formats of
@@ -15,18 +22,24 @@ type AnyNotice = Notice | ContentNotice;
 type Kind = AnyNotice['kind'];
 
 // A notice and what its text must show of it in a language: the tenants, addresses, names and counts
-// it carries, and the commands it names, as they are typed.
+// it carries, and the commands it names, as they are typed. A notice that names rooms by their ids
+// is rendered with the names of the rooms the sample gives, as the outbox reads them.
 interface Sample<N extends AnyNotice> {
 	readonly notice: N;
 	readonly shows: (language: Language) => readonly string[];
+	readonly rooms: RoomNames;
 }
 
 // A sample or more for each kind of notice, so that a kind added to the bridge fails the type check
 // until its samples are written.
 type Samples = { readonly [K in Kind]: readonly Sample<Extract<AnyNotice, { kind: K }>>[] };
 
-function sample<N extends AnyNotice>(notice: N, shows: Sample<N>['shows'] = () => []): Sample<N> {
-	return { notice, shows };
+function sample<N extends AnyNotice>(
+	notice: N,
+	shows: Sample<N>['shows'] = () => [],
+	rooms: RoomNames = new Map()
+): Sample<N> {
+	return { notice, shows, rooms };
 }
 
 // Intl separates a number from its unit, and the groups of its digits, with a space of one width
@@ -67,6 +80,13 @@ const named = (language: Language, ...commands: readonly string[]): string[] =>
 	commands.map((command) => quoteCommand(language, command));
 const chatCommand = (language: Language): string =>
 	quoteCommand(language, `chat ${EMAIL_PLACEHOLDERS[language]}`);
+const addCommand = (language: Language): string =>
+	quoteCommand(language, `add ${EMAIL_PLACEHOLDERS[language]}`);
+// The chat command as the answer to an add in no group names it, with several addresses.
+function chatSeveralCommand(language: Language): string {
+	const placeholder = EMAIL_PLACEHOLDERS[language];
+	return quoteCommand(language, `chat ${placeholder} ${placeholder} ...`);
+}
 // The chat command as its usage line writes it, with the addresses that may follow the first.
 function chatUsageCommand(language: Language): string {
 	const placeholder = EMAIL_PLACEHOLDERS[language];
@@ -82,6 +102,14 @@ const SIGN_IN_PATH = '/signin/';
 const FIRST_URL = `https://bridge.example${SIGN_IN_PATH}aaaa1111`;
 const SECOND_URL = `https://bridge.example${SIGN_IN_PATH}bbbb2222`;
 const ROOM_URL = 'https://chat.example/#/room/!abcdef:example.org';
+// The portal rooms of the groups a question lists, and the days they opened, at noon in UTC, which
+// is the same day in Paris time.
+const ROOM_ONE = '!one:example.org';
+const ROOM_TWO = '!two:example.org';
+const ROOM_THREE = '!three:example.org';
+const FIRST_DAY = new Date(Date.UTC(2026, 11, 12, 12));
+const SECOND_DAY = new Date(Date.UTC(2026, 11, 14, 12));
+const THIRD_DAY = new Date(Date.UTC(2026, 11, 19, 12));
 const EMAIL = 'ada@example.org';
 // The addresses of a group chat's request, as its notices write them.
 const EMAILS = `${EMAIL}, grace@example.org`;
@@ -318,6 +346,92 @@ const SAMPLES: Samples = {
 	groupChatOpenedNoRoom: [
 		sample({ kind: 'groupChatOpenedNoRoom', emails: EMAILS }, () => [EMAILS])
 	],
+	addUsage: [sample({ kind: 'addUsage' }, (language) => [addCommand(language)])],
+	addNoGroup: [sample({ kind: 'addNoGroup' }, (language) => [chatSeveralCommand(language)])],
+	addWhichGroup: [
+		// Groups with names of their own: each on a line, numbered, and the minutes the question waits.
+		sample(
+			{
+				kind: 'addWhichGroup',
+				email: EMAIL,
+				groups: [
+					{ roomId: ROOM_ONE, openedAt: FIRST_DAY },
+					{ roomId: ROOM_TWO, openedAt: SECOND_DAY }
+				]
+			},
+			(language) => [EMAIL, FORMATS[language].count(ADD_QUESTION_MINUTES), '1. Alpha', '2. Beta'],
+			new Map([
+				[ROOM_ONE, 'Alpha'],
+				[ROOM_TWO, 'Beta']
+			])
+		),
+		// Two groups that share a name: the day their room opened tells them apart.
+		sample(
+			{
+				kind: 'addWhichGroup',
+				email: EMAIL,
+				groups: [
+					{ roomId: ROOM_ONE, openedAt: FIRST_DAY },
+					{ roomId: ROOM_TWO, openedAt: SECOND_DAY },
+					{ roomId: ROOM_THREE, openedAt: THIRD_DAY }
+				]
+			},
+			(language) => [
+				'1. Projet',
+				FORMATS[language].day(FIRST_DAY),
+				'2. Autre',
+				'3. projet',
+				FORMATS[language].day(THIRD_DAY)
+			],
+			new Map([
+				[ROOM_ONE, 'Projet'],
+				[ROOM_TWO, 'Autre'],
+				[ROOM_THREE, 'projet']
+			])
+		),
+		// Rooms with no name, or whose name was not read: each is a group without a name.
+		sample(
+			{
+				kind: 'addWhichGroup',
+				email: EMAIL,
+				groups: [
+					{ roomId: ROOM_ONE, openedAt: FIRST_DAY },
+					{ roomId: ROOM_TWO, openedAt: SECOND_DAY }
+				]
+			},
+			(language) => [EMAIL, '1.', '2.', FORMATS[language].day(FIRST_DAY)],
+			new Map([[ROOM_ONE, null]])
+		)
+	],
+	addWrongNumber: [3, 1_234].map((count) =>
+		sample({ kind: 'addWrongNumber', count }, (language) => [FORMATS[language].count(count)])
+	),
+	addGroupGone: [sample({ kind: 'addGroupGone' }, (language) => [addCommand(language)])],
+	addAdded: [
+		sample(
+			{ kind: 'addAdded', email: EMAIL, roomId: ROOM_ONE },
+			() => [EMAIL, 'Alpha'],
+			new Map([[ROOM_ONE, 'Alpha']])
+		),
+		sample({ kind: 'addAdded', email: EMAIL, roomId: ROOM_ONE }, () => [EMAIL])
+	],
+	addAlready: [
+		sample(
+			{ kind: 'addAlready', email: EMAIL, roomId: ROOM_ONE },
+			() => [EMAIL, 'Alpha'],
+			new Map([[ROOM_ONE, 'Alpha']])
+		),
+		sample({ kind: 'addAlready', email: EMAIL, roomId: ROOM_ONE }, () => [EMAIL])
+	],
+	addUnreachable: [sample({ kind: 'addUnreachable', email: EMAIL }, () => [EMAIL])],
+	addUnsupported: [sample({ kind: 'addUnsupported', email: EMAIL }, () => [EMAIL])],
+	addFailed: [sample({ kind: 'addFailed', email: EMAIL }, () => [EMAIL])],
+	addLinkBroken: [
+		sample({ kind: 'addLinkBroken', email: EMAIL }, (language) => [
+			EMAIL,
+			...named(language, 'link')
+		])
+	],
 	chatOpened: [sample({ kind: 'chatOpened', email: EMAIL }, () => [EMAIL])],
 	chatUnsupported: [sample({ kind: 'chatUnsupported', email: EMAIL }, () => [EMAIL])],
 	chatFailed: [sample({ kind: 'chatFailed', email: EMAIL }, () => [EMAIL])],
@@ -383,9 +497,9 @@ describe('every notice of the bridge bot, written in each of the seven languages
 	it.each(LANGUAGES)(
 		'shows the values of each notice and names its commands as they are typed, in %s',
 		(language) => {
-			for (const { notice, shows } of SAMPLED_NOTICES) {
+			for (const { notice, shows, rooms } of SAMPLED_NOTICES) {
 				const where = `${notice.kind} ${JSON.stringify(notice)}`;
-				const written = renderNotice(notice, language);
+				const written = renderNotice(notice, language, rooms);
 				const text = read(written);
 
 				expect(text, where).not.toBe('');
@@ -428,12 +542,37 @@ describe('every notice of the bridge bot, written in each of the seven languages
 	});
 
 	it('writes each notice differently in each language, so that no catalogue is a copy of another', () => {
-		for (const { notice } of SAMPLED_NOTICES) {
-			const texts = LANGUAGES.map((language) => renderNotice(notice, language));
+		for (const { notice, rooms } of SAMPLED_NOTICES) {
+			const texts = LANGUAGES.map((language) => renderNotice(notice, language, rooms));
 
 			expect(new Set(texts).size, `${notice.kind} ${JSON.stringify(notice)}`).toBe(
 				LANGUAGES.length
 			);
+		}
+	});
+
+	it('keeps the name of a group on its line, whatever the spaces and line breaks the name holds, so that it never reads as the next line of the question', () => {
+		const question: Notice = {
+			kind: 'addWhichGroup',
+			email: EMAIL,
+			groups: [
+				{ roomId: ROOM_ONE, openedAt: FIRST_DAY },
+				{ roomId: ROOM_TWO, openedAt: SECOND_DAY }
+			]
+		};
+		const rooms: RoomNames = new Map([
+			[ROOM_ONE, 'Projet\n2. Autre'],
+			[ROOM_TWO, '  Beta\r\n\t ']
+		]);
+
+		for (const language of LANGUAGES) {
+			const [, ...lines] = renderNotice(question, language, rooms).split('\n');
+
+			expect(lines, language).toEqual(['1. Projet 2. Autre', '2. Beta']);
+			expect(
+				renderNotice({ kind: 'addAdded', email: EMAIL, roomId: ROOM_ONE }, language, rooms),
+				language
+			).not.toContain('\n');
 		}
 	});
 

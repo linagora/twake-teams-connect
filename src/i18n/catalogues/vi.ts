@@ -506,6 +506,7 @@ export const VIETNAMESE: Catalogue = {
 			'• unlink [<tenant>]: xóa liên kết của bạn với tenant đó, hoặc tất cả liên kết của bạn',
 			'• status: cho biết trạng thái các liên kết của bạn, theo từng tenant',
 			'• chat <email> [<email> ...]: mở một cuộc trò chuyện Microsoft Teams với những người này',
+			'• add <email>: thêm người này vào một trong các nhóm của bạn được kết nối với Microsoft Teams',
 			'• help: hiển thị trợ giúp này'
 		],
 		unknownCommand: 'Lệnh không xác định. Vui lòng gửi “help” để xem các lệnh.',
@@ -630,6 +631,30 @@ export const VIETNAMESE: Catalogue = {
 				].join('\n'),
 			ghostInviteDeclined:
 				'Không thể mời một người dùng Microsoft Teams: để nhắn cho họ, vui lòng gửi “chat <email>” tại đây.'
+		},
+		adds: {
+			usage: 'Vui lòng nhập địa chỉ email của một người: “add <email>”.',
+			noGroup:
+				'Bạn không ở trong nhóm nào được kết nối với một cuộc trò chuyện Microsoft Teams, nên không có nhóm nào để thêm người này vào. Để tạo một nhóm, vui lòng gửi “chat <email> <email> ...” kèm nhiều địa chỉ.',
+			whichGroup: (email, minutes, formats) =>
+				`Nên thêm ${email} vào nhóm nào? Vui lòng trả lời bằng số thứ tự của nhóm trong vòng ${formats.count(minutes)} ${formats.plural(minutes, { other: 'phút' })}:`,
+			unnamedGroup: 'một nhóm không có tên',
+			openedOn: (day) => `mở ngày ${day}`,
+			wrongNumber: (count, formats) =>
+				`Không có nhóm nào mang số này: vui lòng trả lời bằng một số từ 1 đến ${formats.count(count)}, hoặc gửi một lệnh khác.`,
+			groupGone:
+				'Nhóm này không còn được kết nối với cuộc trò chuyện Microsoft Teams nữa. Vui lòng trả lời bằng số của một nhóm khác, hoặc gửi lại “add <email>”.',
+			added: (email, group) =>
+				`${email} hiện đã ở trong nhóm${group === null ? '' : ` “${group}”`}: người này thấy các tin nhắn được gửi từ bây giờ, không thấy các tin nhắn trước đó.`,
+			already: (email, group) =>
+				`${email} đã ở trong nhóm${group === null ? '' : ` “${group}”`} rồi: không cần thêm nữa.`,
+			unreachable: (email) =>
+				`Cầu nối không thể thêm ${email}: tài khoản Teams sẽ thêm người này không tìm thấy ai với địa chỉ này. Vui lòng thêm người này trực tiếp trong Teams.`,
+			unsupported: (email) =>
+				`Teams không thêm ${email} vào nhóm, hoặc không cho phép tài khoản của bạn làm việc đó. Vui lòng thêm người này trực tiếp trong Teams.`,
+			failed: (email) => `Cầu nối không thể thêm ${email} vào nhóm: vui lòng thử lại sau.`,
+			linkBroken: (email) =>
+				`Cầu nối không thể thêm ${email} vào nhóm: liên kết của bạn bị gián đoạn. Để khôi phục, vui lòng mở địa chỉ đăng nhập đã gửi ở trên, hoặc gửi “link” để nhận một địa chỉ; sau đó vui lòng yêu cầu lại việc thêm này.`
 		},
 		messages: {
 			failed: 'Không thể gửi tin nhắn này đến Teams.',
