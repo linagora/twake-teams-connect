@@ -3925,3 +3925,11 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Why: an Entra app has one tab domain, so that the Store's tab cannot open each organization's own address, and the pages that could stand in between, a redirect, a frame or a proxy, each lose the token, the storage or the separation of the organizations. The token already names the tenant, which spares the person a question.
 - Limits: a tenant has one homeserver. The client of that address has to take its homeserver at run time, a change of the Twake Chat client that is not written yet. The platform does not write the registry yet.
 - Scope: the notification service, its deployment and the Twake Chat client's change request (#188).
+
+## 2026-12-26, [Tech] LINAGORA's Entra apps are registered with a work account, and their publisher is verified before a sponsor consents
+
+- Decision: the person who runs `scripts/setup-linagora-app.ps1` signs in with a work account of LINAGORA's tenant, never with a personal Microsoft account that administers it. The publisher of the apps is verified before the first tenant of a sponsor consents to them.
+- Decided by: the agent on 2026-12-26, to be confirmed by the maintainer
+- Why: "Apps that are registered by using a Microsoft account can't be publisher verified." ([Publisher verification](https://learn.microsoft.com/en-us/entra/identity-platform/publisher-verification-overview), updated 2026-12-05, read 2026-12-26). An app that Microsoft refuses for this has to be registered again, with another client id, and each tenant that consented to the first consents again.
+- Limits: Microsoft does not say how it tells the account that registered an app, so that only the verification shows whether an app registered earlier passes. The script does not check the account yet.
+- Scope: `docs/setup-m365.md` ("The platform's app registration"), for the two apps of ADR 0010 and ADR 0013, and for the tab's.
