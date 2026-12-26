@@ -138,9 +138,11 @@ export const SPANISH: Catalogue = {
 			byHand:
 				'Si rechaza la aplicación de incorporación, aun así puede conectar su inquilino: usted mismo da su consentimiento a la aplicación en la página de Microsoft, como antes, y prepara su inquilino a mano.',
 			byHandLabel: 'Conectar sin la preparación',
-			declinedTitle: 'Aplicación de incorporación rechazada',
 			declinedMessage:
-				'Usted rechazó la aplicación de incorporación, así que la plataforma no prepara nada en su inquilino. Aun así puede conectar su inquilino: dé su consentimiento a la aplicación en la página de Microsoft y luego prepare su inquilino a mano.',
+				'Microsoft no ha dado el consentimiento a la aplicación de incorporación, así que la plataforma no ha preparado nada en su inquilino. Vuelva a abrir la URL de conexión para empezar de nuevo: sigue funcionando.',
+			missingRole:
+				'Si la página de Microsoft pedía la aprobación de un administrador, la cuenta con la que inició sesión no tiene el rol que necesita la sesión.',
+			declinedByHand: `También puede conectar su inquilino sin la aplicación de incorporación: dé su consentimiento a la aplicación ${APP_NAME} en la página de Microsoft y luego prepare su inquilino a mano.`,
 			declinedLabel: `Dar el consentimiento a la aplicación ${APP_NAME}`,
 			done: `La aplicación ${APP_NAME} está en su inquilino y tiene en él sus seis permisos para todas las cuentas de su inquilino. La plataforma eliminó de su inquilino su aplicación de incorporación y no conservó ningún token.`,
 			incomplete: {
@@ -347,7 +349,7 @@ export const SPANISH: Catalogue = {
 			'setup running': {
 				title: 'Preparación en curso',
 				message:
-					'Se está ejecutando una preparación de su inquilino: no ha cambiado nada y esta URL sigue funcionando. Espere a que termine y vuelva a abrir esta URL.'
+					'Se está ejecutando una preparación de su inquilino: no ha cambiado nada y la URL de actualización sigue funcionando. Espere a que termine la preparación y vuelva a abrir la URL.'
 			},
 			'no tenant setup': {
 				title: 'Nada que actualizar',
@@ -374,37 +376,37 @@ export const SPANISH: Catalogue = {
 			'other browser': {
 				title: 'Otro navegador',
 				message:
-					'Esta respuesta de Microsoft ha llegado a un navegador distinto del que inició la actualización, así que la plataforma no ha cambiado nada en su inquilino. Vuelva a abrir esta URL, en un solo navegador, y recorra todas las páginas de principio a fin.'
+					'Esta respuesta de Microsoft ha llegado a un navegador distinto del que inició la actualización, así que la plataforma no ha cambiado nada en su inquilino. Vuelva a abrir la URL de actualización, en un solo navegador, y recorra todas las páginas de principio a fin.'
 			},
 			'bridge unavailable': {
 				title: 'Actualización no disponible por el momento',
 				message:
-					'El puente de la organización no está disponible por el momento, así que la plataforma no ha cambiado nada en su inquilino. Vuelva a abrir esta URL dentro de unos minutos, o pregunte a la persona que se la envió.'
+					'El puente de la organización no está disponible por el momento, así que la plataforma no ha cambiado nada en su inquilino. Vuelva a abrir la URL de actualización dentro de unos minutos, o pregunte a la persona que se la envió.'
 			},
 			'consent refused': {
 				title: 'Consentimiento no dado',
 				message:
-					'Microsoft no ha dado el consentimiento, así que la plataforma no ha cambiado nada en su inquilino. Vuelva a abrir esta URL para empezar de nuevo, con una cuenta de administrador de su inquilino.'
+					'Microsoft no ha dado el consentimiento, así que la plataforma no ha cambiado nada en su inquilino. Vuelva a abrir la URL de actualización para empezar de nuevo, con una cuenta de administrador de su inquilino.'
 			},
 			'sign-in refused': {
 				title: 'Inicio de sesión interrumpido',
 				message:
-					'El inicio de sesión en su inquilino no se completó, así que la plataforma no ha cambiado nada en él. Vuelva a abrir esta URL para empezar de nuevo.'
+					'El inicio de sesión en su inquilino no se completó, así que la plataforma no ha cambiado nada en él. Vuelva a abrir la URL de actualización para empezar de nuevo.'
 			},
 			'other tenant': {
 				title: 'Inquilino distinto del de esta URL',
 				message:
-					'La cuenta que inició sesión no pertenece al inquilino al que corresponde esta URL, así que la plataforma no ha cambiado nada. Vuelva a abrir esta URL e inicie sesión con una cuenta de administrador del inquilino correspondiente.'
+					'La cuenta que inició sesión no pertenece al inquilino al que corresponde esta URL, así que la plataforma no ha cambiado nada. Vuelva a abrir la URL de actualización e inicie sesión con una cuenta de administrador del inquilino correspondiente.'
 			},
 			'credentials rejected': {
 				title: 'Actualización no posible por el momento',
 				message:
-					'No se pudo realizar la actualización: el problema es nuestro, y se nos ha avisado. La plataforma no ha cambiado nada en su inquilino. Vuelva a abrir esta URL dentro de unas horas.'
+					'No se pudo realizar la actualización: el problema es nuestro, y se nos ha avisado. La plataforma no ha cambiado nada en su inquilino. Vuelva a abrir la URL de actualización dentro de unas horas.'
 			},
 			'microsoft unavailable': {
 				title: 'Microsoft no responde',
 				message:
-					'Microsoft no ha respondido como se esperaba, o no a tiempo, así que la plataforma no ha cambiado nada en su inquilino. Vuelva a abrir esta URL dentro de unos minutos.'
+					'Microsoft no ha respondido como se esperaba, o no a tiempo, así que la plataforma no ha cambiado nada en su inquilino. Vuelva a abrir la URL de actualización dentro de unos minutos.'
 			}
 		}
 	},

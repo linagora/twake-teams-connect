@@ -137,8 +137,12 @@ export interface ConnectionSetupTexts {
 	readonly next: readonly [string, string, string];
 	readonly byHand: string;
 	readonly byHandLabel: string;
-	readonly declinedTitle: string;
+	// The onboarding app did not get the consent. The tenant admin declined it, or Microsoft's page asked
+	// for an admin's approval, as it does of an account without the role, and the way back from that page is
+	// a refusal too: `missingRole` goes before `roles`, on the page of an update URL as well.
 	readonly declinedMessage: string;
+	readonly missingRole: string;
+	readonly declinedByHand: string;
 	readonly declinedLabel: string;
 	readonly done: string;
 	// What the tenant admin does where the session stopped at a step.

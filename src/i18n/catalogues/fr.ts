@@ -137,9 +137,11 @@ export const FRENCH: Catalogue = {
 			byHand:
 				'Si vous refusez l’application d’onboarding, vous pouvez quand même connecter votre tenant : vous consentez vous-même à l’application sur la page de Microsoft, comme avant, et vous préparez votre tenant à la main.',
 			byHandLabel: 'Connecter sans la préparation',
-			declinedTitle: 'Application d’onboarding refusée',
 			declinedMessage:
-				'Vous avez refusé l’application d’onboarding : la plateforme ne prépare rien dans votre tenant. Vous pouvez quand même connecter votre tenant : consentez à l’application sur la page de Microsoft, puis préparez votre tenant à la main.',
+				'Microsoft n’a pas donné le consentement à l’application d’onboarding : la plateforme n’a rien préparé dans votre tenant. Rouvrez l’URL de connexion pour recommencer : elle fonctionne toujours.',
+			missingRole:
+				'Si la page de Microsoft demandait l’approbation d’un administrateur, le compte avec lequel vous vous êtes connecté n’a pas le rôle dont la session a besoin.',
+			declinedByHand: `Vous pouvez aussi connecter votre tenant sans l’application d’onboarding : consentez à l’application ${APP_NAME} sur la page de Microsoft, puis préparez votre tenant à la main.`,
 			declinedLabel: `Consentir à l’application ${APP_NAME}`,
 			done: `L’application ${APP_NAME} est dans votre tenant et y détient ses six permissions pour tous les comptes de votre tenant. La plateforme a supprimé son application d’onboarding de votre tenant et n’a gardé aucun jeton.`,
 			incomplete: {
@@ -349,7 +351,7 @@ export const FRENCH: Catalogue = {
 			'setup running': {
 				title: 'Préparation en cours',
 				message:
-					'Une préparation de votre tenant est en cours : rien n’a changé, et cette URL fonctionne toujours. Attendez qu’elle se termine, puis rouvrez cette URL.'
+					'Une préparation de votre tenant est en cours : rien n’a changé, et l’URL de mise à jour fonctionne toujours. Attendez la fin de cette préparation, puis rouvrez l’URL.'
 			},
 			'no tenant setup': {
 				title: 'Rien à mettre à jour',
@@ -376,37 +378,37 @@ export const FRENCH: Catalogue = {
 			'other browser': {
 				title: 'Autre navigateur',
 				message:
-					'Cette réponse de Microsoft est arrivée dans un autre navigateur que celui qui a commencé la mise à jour : la plateforme n’a rien changé dans votre tenant. Rouvrez cette URL, dans un seul navigateur, et passez par toutes les pages, du début à la fin.'
+					'Cette réponse de Microsoft est arrivée dans un autre navigateur que celui qui a commencé la mise à jour : la plateforme n’a rien changé dans votre tenant. Rouvrez l’URL de mise à jour, dans un seul navigateur, et passez par toutes les pages, du début à la fin.'
 			},
 			'bridge unavailable': {
 				title: 'Mise à jour indisponible pour l’instant',
 				message:
-					'La passerelle de l’organisation n’est pas disponible pour l’instant : la plateforme n’a rien changé dans votre tenant. Rouvrez cette URL dans quelques minutes, ou demandez à la personne qui vous l’a envoyée.'
+					'La passerelle de l’organisation n’est pas disponible pour l’instant : la plateforme n’a rien changé dans votre tenant. Rouvrez l’URL de mise à jour dans quelques minutes, ou demandez à la personne qui vous l’a envoyée.'
 			},
 			'consent refused': {
 				title: 'Consentement non donné',
 				message:
-					'Microsoft n’a pas donné le consentement : la plateforme n’a rien changé dans votre tenant. Rouvrez cette URL pour recommencer, avec un compte administrateur de votre tenant.'
+					'Microsoft n’a pas donné le consentement : la plateforme n’a rien changé dans votre tenant. Rouvrez l’URL de mise à jour pour recommencer, avec un compte administrateur de votre tenant.'
 			},
 			'sign-in refused': {
 				title: 'Connexion interrompue',
 				message:
-					'La connexion à votre tenant n’a pas abouti : la plateforme n’y a rien changé. Rouvrez cette URL pour recommencer.'
+					'La connexion à votre tenant n’a pas abouti : la plateforme n’y a rien changé. Rouvrez l’URL de mise à jour pour recommencer.'
 			},
 			'other tenant': {
 				title: 'Pas le tenant de cette URL',
 				message:
-					'Le compte qui s’est connecté n’appartient pas au tenant pour lequel cette URL est faite : la plateforme n’a rien changé. Rouvrez cette URL et connectez-vous avec un compte administrateur du tenant concerné.'
+					'Le compte qui s’est connecté n’appartient pas au tenant pour lequel cette URL est faite : la plateforme n’a rien changé. Rouvrez l’URL de mise à jour et connectez-vous avec un compte administrateur du tenant concerné.'
 			},
 			'credentials rejected': {
 				title: 'Mise à jour impossible pour l’instant',
 				message:
-					'La mise à jour n’a pas pu être faite : le problème est de notre côté, et nous avons été prévenus. La plateforme n’a rien changé dans votre tenant. Rouvrez cette URL dans quelques heures.'
+					'La mise à jour n’a pas pu être faite : le problème est de notre côté, et nous avons été prévenus. La plateforme n’a rien changé dans votre tenant. Rouvrez l’URL de mise à jour dans quelques heures.'
 			},
 			'microsoft unavailable': {
 				title: 'Microsoft ne répond pas',
 				message:
-					'Microsoft n’a pas répondu comme attendu, ou pas à temps : la plateforme n’a rien changé dans votre tenant. Rouvrez cette URL dans quelques minutes.'
+					'Microsoft n’a pas répondu comme attendu, ou pas à temps : la plateforme n’a rien changé dans votre tenant. Rouvrez l’URL de mise à jour dans quelques minutes.'
 			}
 		}
 	},

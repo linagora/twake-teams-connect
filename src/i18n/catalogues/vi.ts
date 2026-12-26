@@ -136,9 +136,11 @@ export const VIETNAMESE: Catalogue = {
 			byHand:
 				'Nếu bạn từ chối ứng dụng onboarding, bạn vẫn có thể kết nối tenant của mình: bạn tự đồng ý với ứng dụng trên trang của Microsoft, như trước đây, và tự thiết lập tenant bằng tay.',
 			byHandLabel: 'Kết nối không cần thiết lập',
-			declinedTitle: 'Đã từ chối ứng dụng onboarding',
 			declinedMessage:
-				'Bạn đã từ chối ứng dụng onboarding, nên nền tảng không thiết lập gì trong tenant của bạn. Bạn vẫn có thể kết nối tenant của mình: hãy đồng ý với ứng dụng trên trang của Microsoft, rồi tự thiết lập tenant bằng tay.',
+				'Microsoft chưa cấp sự đồng ý cho ứng dụng onboarding, nên nền tảng không thiết lập gì trong tenant của bạn. Vui lòng mở lại URL kết nối để bắt đầu lại: URL này vẫn dùng được.',
+			missingRole:
+				'Nếu trang của Microsoft yêu cầu quản trị viên phê duyệt, thì tài khoản bạn dùng để đăng nhập không có vai trò mà phiên cần.',
+			declinedByHand: `Bạn cũng có thể kết nối tenant của mình mà không cần ứng dụng onboarding: hãy đồng ý với ứng dụng ${APP_NAME} trên trang của Microsoft, rồi tự thiết lập tenant bằng tay.`,
 			declinedLabel: `Đồng ý với ứng dụng ${APP_NAME}`,
 			done: `Ứng dụng ${APP_NAME} đã có trong tenant của bạn và đang có sáu quyền của nó cho mọi tài khoản trong tenant của bạn. Nền tảng đã xóa ứng dụng onboarding của mình khỏi tenant của bạn và không giữ lại token nào.`,
 			incomplete: {
@@ -344,7 +346,7 @@ export const VIETNAMESE: Catalogue = {
 			'setup running': {
 				title: 'Đang thiết lập',
 				message:
-					'Một lần thiết lập tenant của bạn đang chạy: chưa có gì thay đổi và URL này vẫn dùng được. Hãy đợi đến khi nó kết thúc rồi mở lại URL này.'
+					'Một lần thiết lập tenant của bạn đang chạy: chưa có gì thay đổi và URL cập nhật vẫn dùng được. Hãy đợi đến khi lần thiết lập đó kết thúc rồi mở lại URL cập nhật.'
 			},
 			'no tenant setup': {
 				title: 'Không có gì để cập nhật',
@@ -371,37 +373,37 @@ export const VIETNAMESE: Catalogue = {
 			'other browser': {
 				title: 'Trình duyệt khác',
 				message:
-					'Phản hồi này của Microsoft đã đến một trình duyệt khác với trình duyệt đã bắt đầu cập nhật, nên nền tảng không thay đổi gì trong tenant của bạn. Vui lòng mở lại URL này, trong một trình duyệt duy nhất, và đi qua tất cả các trang từ đầu đến cuối.'
+					'Phản hồi này của Microsoft đã đến một trình duyệt khác với trình duyệt đã bắt đầu cập nhật, nên nền tảng không thay đổi gì trong tenant của bạn. Vui lòng mở lại URL cập nhật, trong một trình duyệt duy nhất, và đi qua tất cả các trang từ đầu đến cuối.'
 			},
 			'bridge unavailable': {
 				title: 'Cập nhật hiện không khả dụng',
 				message:
-					'Cầu nối của tổ chức hiện không khả dụng, nên nền tảng không thay đổi gì trong tenant của bạn. Vui lòng mở lại URL này sau vài phút, hoặc liên hệ với người đã gửi URL này cho bạn.'
+					'Cầu nối của tổ chức hiện không khả dụng, nên nền tảng không thay đổi gì trong tenant của bạn. Vui lòng mở lại URL cập nhật sau vài phút, hoặc liên hệ với người đã gửi URL này cho bạn.'
 			},
 			'consent refused': {
 				title: 'Chưa có sự đồng ý',
 				message:
-					'Microsoft chưa cấp sự đồng ý, nên nền tảng không thay đổi gì trong tenant của bạn. Vui lòng mở lại URL này để bắt đầu lại, bằng tài khoản quản trị viên tenant của bạn.'
+					'Microsoft chưa cấp sự đồng ý, nên nền tảng không thay đổi gì trong tenant của bạn. Vui lòng mở lại URL cập nhật để bắt đầu lại, bằng tài khoản quản trị viên tenant của bạn.'
 			},
 			'sign-in refused': {
 				title: 'Đăng nhập bị gián đoạn',
 				message:
-					'Việc đăng nhập vào tenant của bạn chưa hoàn tất, nên nền tảng không thay đổi gì trong đó. Vui lòng mở lại URL này để bắt đầu lại.'
+					'Việc đăng nhập vào tenant của bạn chưa hoàn tất, nên nền tảng không thay đổi gì trong đó. Vui lòng mở lại URL cập nhật để bắt đầu lại.'
 			},
 			'other tenant': {
 				title: 'Không phải tenant của URL này',
 				message:
-					'Tài khoản đã đăng nhập không thuộc tenant mà URL này dành cho, nên nền tảng không thay đổi gì. Vui lòng mở lại URL này và đăng nhập bằng tài khoản quản trị viên của tenant liên quan.'
+					'Tài khoản đã đăng nhập không thuộc tenant mà URL này dành cho, nên nền tảng không thay đổi gì. Vui lòng mở lại URL cập nhật và đăng nhập bằng tài khoản quản trị viên của tenant liên quan.'
 			},
 			'credentials rejected': {
 				title: 'Tạm thời không thể cập nhật',
 				message:
-					'Không thể thực hiện cập nhật: sự cố nằm ở phía chúng tôi và chúng tôi đã được thông báo. Nền tảng không thay đổi gì trong tenant của bạn. Vui lòng mở lại URL này sau vài giờ.'
+					'Không thể thực hiện cập nhật: sự cố nằm ở phía chúng tôi và chúng tôi đã được thông báo. Nền tảng không thay đổi gì trong tenant của bạn. Vui lòng mở lại URL cập nhật sau vài giờ.'
 			},
 			'microsoft unavailable': {
 				title: 'Microsoft không phản hồi',
 				message:
-					'Microsoft không phản hồi như mong đợi hoặc không kịp thời, nên nền tảng không thay đổi gì trong tenant của bạn. Vui lòng mở lại URL này sau vài phút.'
+					'Microsoft không phản hồi như mong đợi hoặc không kịp thời, nên nền tảng không thay đổi gì trong tenant của bạn. Vui lòng mở lại URL cập nhật sau vài phút.'
 			}
 		}
 	},

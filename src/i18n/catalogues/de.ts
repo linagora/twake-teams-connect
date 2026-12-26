@@ -135,9 +135,11 @@ export const GERMAN: Catalogue = {
 			byHand:
 				'Wenn Sie die Onboarding-App ablehnen, können Sie Ihren Mandanten trotzdem verbinden: Sie stimmen der App selbst auf der Seite von Microsoft zu, wie zuvor, und richten Ihren Mandanten von Hand ein.',
 			byHandLabel: 'Ohne die Einrichtung verbinden',
-			declinedTitle: 'Onboarding-App abgelehnt',
 			declinedMessage:
-				'Sie haben die Onboarding-App abgelehnt, daher richtet die Plattform nichts in Ihrem Mandanten ein. Sie können Ihren Mandanten trotzdem verbinden: Stimmen Sie der App auf der Seite von Microsoft zu und richten Sie Ihren Mandanten dann von Hand ein.',
+				'Microsoft hat die Einwilligung für die Onboarding-App nicht erteilt, daher hat die Plattform nichts in Ihrem Mandanten eingerichtet. Öffnen Sie die Verbindungs-URL erneut, um von vorn zu beginnen: Sie funktioniert weiterhin.',
+			missingRole:
+				'Wenn die Seite von Microsoft die Genehmigung eines Administrators verlangt hat, hat das Konto, mit dem Sie sich angemeldet haben, nicht die Rolle, die die Sitzung braucht.',
+			declinedByHand: `Sie können Ihren Mandanten auch ohne die Onboarding-App verbinden: Stimmen Sie der App ${APP_NAME} auf der Seite von Microsoft zu und richten Sie Ihren Mandanten dann von Hand ein.`,
 			declinedLabel: `Der App ${APP_NAME} zustimmen`,
 			done: `Die App ${APP_NAME} ist in Ihrem Mandanten und besitzt dort ihre sechs Berechtigungen für alle Konten Ihres Mandanten. Die Plattform hat ihre Onboarding-App aus Ihrem Mandanten gelöscht und kein Token behalten.`,
 			incomplete: {
@@ -346,7 +348,7 @@ export const GERMAN: Catalogue = {
 			'setup running': {
 				title: 'Einrichtung läuft',
 				message:
-					'Eine Einrichtung Ihres Mandanten läuft: Nichts hat sich geändert, und diese URL funktioniert weiterhin. Warten Sie, bis sie endet, und öffnen Sie diese URL dann erneut.'
+					'Eine Einrichtung Ihres Mandanten läuft: Nichts hat sich geändert, und die Aktualisierungs-URL funktioniert weiterhin. Warten Sie, bis die Einrichtung endet, und öffnen Sie die URL dann erneut.'
 			},
 			'no tenant setup': {
 				title: 'Nichts zu aktualisieren',
@@ -373,37 +375,37 @@ export const GERMAN: Catalogue = {
 			'other browser': {
 				title: 'Anderer Browser',
 				message:
-					'Diese Antwort von Microsoft ist in einem anderen Browser angekommen als in dem, der die Aktualisierung gestartet hat, daher hat die Plattform nichts in Ihrem Mandanten geändert. Öffnen Sie diese URL erneut, in einem einzigen Browser, und gehen Sie alle Seiten von Anfang bis Ende durch.'
+					'Diese Antwort von Microsoft ist in einem anderen Browser angekommen als in dem, der die Aktualisierung gestartet hat, daher hat die Plattform nichts in Ihrem Mandanten geändert. Öffnen Sie die Aktualisierungs-URL erneut, in einem einzigen Browser, und gehen Sie alle Seiten von Anfang bis Ende durch.'
 			},
 			'bridge unavailable': {
 				title: 'Aktualisierung vorübergehend nicht verfügbar',
 				message:
-					'Die Bridge der Organisation ist derzeit nicht verfügbar, daher hat die Plattform nichts in Ihrem Mandanten geändert. Öffnen Sie diese URL in einigen Minuten erneut oder wenden Sie sich an die Person, die sie Ihnen geschickt hat.'
+					'Die Bridge der Organisation ist derzeit nicht verfügbar, daher hat die Plattform nichts in Ihrem Mandanten geändert. Öffnen Sie die Aktualisierungs-URL in einigen Minuten erneut oder wenden Sie sich an die Person, die sie Ihnen geschickt hat.'
 			},
 			'consent refused': {
 				title: 'Einwilligung nicht erteilt',
 				message:
-					'Microsoft hat die Einwilligung nicht erteilt, daher hat die Plattform nichts in Ihrem Mandanten geändert. Öffnen Sie diese URL erneut und beginnen Sie mit einem Administratorkonto Ihres Mandanten von vorn.'
+					'Microsoft hat die Einwilligung nicht erteilt, daher hat die Plattform nichts in Ihrem Mandanten geändert. Öffnen Sie die Aktualisierungs-URL erneut und beginnen Sie mit einem Administratorkonto Ihres Mandanten von vorn.'
 			},
 			'sign-in refused': {
 				title: 'Anmeldung unterbrochen',
 				message:
-					'Die Anmeldung bei Ihrem Mandanten wurde nicht abgeschlossen, daher hat die Plattform dort nichts geändert. Öffnen Sie diese URL erneut, um von vorn zu beginnen.'
+					'Die Anmeldung bei Ihrem Mandanten wurde nicht abgeschlossen, daher hat die Plattform dort nichts geändert. Öffnen Sie die Aktualisierungs-URL erneut, um von vorn zu beginnen.'
 			},
 			'other tenant': {
 				title: 'Nicht der Mandant dieser URL',
 				message:
-					'Das Konto, das sich angemeldet hat, gehört nicht zu dem Mandanten, für den diese URL gilt, daher hat die Plattform nichts geändert. Öffnen Sie diese URL erneut und melden Sie sich mit einem Administratorkonto des betreffenden Mandanten an.'
+					'Das Konto, das sich angemeldet hat, gehört nicht zu dem Mandanten, für den diese URL gilt, daher hat die Plattform nichts geändert. Öffnen Sie die Aktualisierungs-URL erneut und melden Sie sich mit einem Administratorkonto des betreffenden Mandanten an.'
 			},
 			'credentials rejected': {
 				title: 'Aktualisierung vorerst nicht möglich',
 				message:
-					'Die Aktualisierung konnte nicht durchgeführt werden: Das Problem liegt auf unserer Seite, und wir wurden benachrichtigt. Die Plattform hat nichts in Ihrem Mandanten geändert. Öffnen Sie diese URL in einigen Stunden erneut.'
+					'Die Aktualisierung konnte nicht durchgeführt werden: Das Problem liegt auf unserer Seite, und wir wurden benachrichtigt. Die Plattform hat nichts in Ihrem Mandanten geändert. Öffnen Sie die Aktualisierungs-URL in einigen Stunden erneut.'
 			},
 			'microsoft unavailable': {
 				title: 'Microsoft antwortet nicht',
 				message:
-					'Microsoft hat nicht wie erwartet oder nicht rechtzeitig geantwortet, daher hat die Plattform nichts in Ihrem Mandanten geändert. Öffnen Sie diese URL in einigen Minuten erneut.'
+					'Microsoft hat nicht wie erwartet oder nicht rechtzeitig geantwortet, daher hat die Plattform nichts in Ihrem Mandanten geändert. Öffnen Sie die Aktualisierungs-URL in einigen Minuten erneut.'
 			}
 		}
 	},

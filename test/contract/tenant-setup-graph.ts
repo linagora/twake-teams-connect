@@ -139,7 +139,8 @@ const PAGE_TEXTS = {
 		'Cancel. Microsoft then takes you back by itself.',
 	member:
 		'This account holds no role: Microsoft should not let it give the permissions of Twake Teams ' +
-		'Connect onboarding, and should say that an admin must approve.',
+		'Connect onboarding, and should say that an admin must approve. Leave the link back of that ' +
+		'page alone.',
 	bridge:
 		'This signs the account in to the test app. Microsoft takes you back by itself, unless it ' +
 		'refuses the account.'

@@ -139,9 +139,11 @@ export const ITALIAN: Catalogue = {
 			byHand:
 				'Se rifiuta l’applicazione di onboarding, può comunque connettere il Suo tenant: dà Lei stesso il consenso all’applicazione sulla pagina di Microsoft, come prima, e prepara a mano il Suo tenant.',
 			byHandLabel: 'Connettere senza la preparazione',
-			declinedTitle: 'Applicazione di onboarding rifiutata',
 			declinedMessage:
-				'Ha rifiutato l’applicazione di onboarding, quindi la piattaforma non prepara nulla nel Suo tenant. Può comunque connettere il Suo tenant: dia il consenso all’applicazione sulla pagina di Microsoft, poi prepari a mano il Suo tenant.',
+				'Microsoft non ha concesso il consenso all’applicazione di onboarding, quindi la piattaforma non ha preparato nulla nel Suo tenant. Riapra l’URL di connessione per ricominciare: funziona ancora.',
+			missingRole:
+				'Se la pagina di Microsoft chiedeva l’approvazione di un amministratore, l’account con cui ha effettuato l’accesso non ha il ruolo di cui la sessione ha bisogno.',
+			declinedByHand: `Può anche connettere il Suo tenant senza l’applicazione di onboarding: dia il consenso all’applicazione ${APP_NAME} sulla pagina di Microsoft, poi prepari a mano il Suo tenant.`,
 			declinedLabel: `Dare il consenso all’applicazione ${APP_NAME}`,
 			done: `L’applicazione ${APP_NAME} è nel Suo tenant e vi detiene le sue sei autorizzazioni per tutti gli account del Suo tenant. La piattaforma ha eliminato dal Suo tenant la propria applicazione di onboarding e non ha conservato alcun token.`,
 			incomplete: {
@@ -349,7 +351,7 @@ export const ITALIAN: Catalogue = {
 			'setup running': {
 				title: 'Preparazione in corso',
 				message:
-					'È in corso una preparazione del Suo tenant: nulla è cambiato e questo URL funziona ancora. Attenda che termini, poi riapra questo URL.'
+					'È in corso una preparazione del Suo tenant: nulla è cambiato e l’URL di aggiornamento funziona ancora. Attenda che la preparazione termini, poi riapra l’URL.'
 			},
 			'no tenant setup': {
 				title: 'Niente da aggiornare',
@@ -376,37 +378,37 @@ export const ITALIAN: Catalogue = {
 			'other browser': {
 				title: 'Un altro browser',
 				message:
-					'Questa risposta di Microsoft è arrivata in un browser diverso da quello che ha avviato l’aggiornamento, quindi la piattaforma non ha cambiato nulla nel Suo tenant. Riapra questo URL, in un solo browser, e percorra tutte le pagine dall’inizio alla fine.'
+					'Questa risposta di Microsoft è arrivata in un browser diverso da quello che ha avviato l’aggiornamento, quindi la piattaforma non ha cambiato nulla nel Suo tenant. Riapra l’URL di aggiornamento, in un solo browser, e percorra tutte le pagine dall’inizio alla fine.'
 			},
 			'bridge unavailable': {
 				title: 'Aggiornamento non disponibile al momento',
 				message:
-					'Il bridge dell’organizzazione non è disponibile al momento, quindi la piattaforma non ha cambiato nulla nel Suo tenant. Riapra questo URL tra qualche minuto, oppure si rivolga alla persona che glielo ha inviato.'
+					'Il bridge dell’organizzazione non è disponibile al momento, quindi la piattaforma non ha cambiato nulla nel Suo tenant. Riapra l’URL di aggiornamento tra qualche minuto, oppure si rivolga alla persona che glielo ha inviato.'
 			},
 			'consent refused': {
 				title: 'Consenso non concesso',
 				message:
-					'Microsoft non ha concesso il consenso, quindi la piattaforma non ha cambiato nulla nel Suo tenant. Riapra questo URL per ricominciare, con un account amministratore del Suo tenant.'
+					'Microsoft non ha concesso il consenso, quindi la piattaforma non ha cambiato nulla nel Suo tenant. Riapra l’URL di aggiornamento per ricominciare, con un account amministratore del Suo tenant.'
 			},
 			'sign-in refused': {
 				title: 'Accesso interrotto',
 				message:
-					'L’accesso al Suo tenant non è stato completato, quindi la piattaforma non vi ha cambiato nulla. Riapra questo URL per ricominciare.'
+					'L’accesso al Suo tenant non è stato completato, quindi la piattaforma non vi ha cambiato nulla. Riapra l’URL di aggiornamento per ricominciare.'
 			},
 			'other tenant': {
 				title: 'Non il tenant di questo URL',
 				message:
-					'L’account che ha effettuato l’accesso non appartiene al tenant a cui è destinato questo URL, quindi la piattaforma non ha cambiato nulla. Riapra questo URL ed effettui l’accesso con un account amministratore del tenant interessato.'
+					'L’account che ha effettuato l’accesso non appartiene al tenant a cui è destinato questo URL, quindi la piattaforma non ha cambiato nulla. Riapra l’URL di aggiornamento ed effettui l’accesso con un account amministratore del tenant interessato.'
 			},
 			'credentials rejected': {
 				title: 'Aggiornamento impossibile al momento',
 				message:
-					'Non è stato possibile effettuare l’aggiornamento: il problema è da parte nostra e siamo stati avvisati. La piattaforma non ha cambiato nulla nel Suo tenant. Riapra questo URL tra qualche ora.'
+					'Non è stato possibile effettuare l’aggiornamento: il problema è da parte nostra e siamo stati avvisati. La piattaforma non ha cambiato nulla nel Suo tenant. Riapra l’URL di aggiornamento tra qualche ora.'
 			},
 			'microsoft unavailable': {
 				title: 'Microsoft non risponde',
 				message:
-					'Microsoft non ha risposto come previsto o non ha risposto in tempo, quindi la piattaforma non ha cambiato nulla nel Suo tenant. Riapra questo URL tra qualche minuto.'
+					'Microsoft non ha risposto come previsto o non ha risposto in tempo, quindi la piattaforma non ha cambiato nulla nel Suo tenant. Riapra l’URL di aggiornamento tra qualche minuto.'
 			}
 		}
 	},

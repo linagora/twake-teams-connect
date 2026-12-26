@@ -132,9 +132,11 @@ export const ENGLISH: Catalogue = {
 			byHand:
 				'If you decline the onboarding app, you can still connect your tenant: you consent to the app yourself on Microsoft’s page, as before, and set your tenant up by hand.',
 			byHandLabel: 'Connect without the setup',
-			declinedTitle: 'Onboarding app declined',
 			declinedMessage:
-				'You declined the onboarding app, so the platform sets nothing up in your tenant. You can still connect your tenant: consent to the app on Microsoft’s page, then set your tenant up by hand.',
+				'Microsoft did not give the consent to the onboarding app, so the platform set nothing up in your tenant. Open the connection URL again to start over: it still works.',
+			missingRole:
+				'If Microsoft’s page asked for an admin’s approval, the account you signed in with does not hold the role that the session needs.',
+			declinedByHand: `You can also connect your tenant without the onboarding app: consent to the ${APP_NAME} app on Microsoft’s page, then set your tenant up by hand.`,
 			declinedLabel: `Consent to the ${APP_NAME} app`,
 			done: `The ${APP_NAME} app is in your tenant and holds its six permissions for every account of your tenant. The platform deleted its onboarding app from your tenant and kept no token.`,
 			incomplete: {
@@ -339,7 +341,7 @@ export const ENGLISH: Catalogue = {
 			'setup running': {
 				title: 'Setup in progress',
 				message:
-					'A setup of your tenant is running: nothing changed, and this URL still works. Wait until it ends, then open this URL again.'
+					'A setup of your tenant is running: nothing changed, and the update URL still works. Wait until the setup ends, then open the URL again.'
 			},
 			'no tenant setup': {
 				title: 'Nothing to update',
@@ -365,37 +367,37 @@ export const ENGLISH: Catalogue = {
 			'other browser': {
 				title: 'Another browser',
 				message:
-					'This answer from Microsoft reached a browser other than the one that started the update, so the platform changed nothing in your tenant. Open this URL again, in one browser, and go through every page from start to end.'
+					'This answer from Microsoft reached a browser other than the one that started the update, so the platform changed nothing in your tenant. Open the update URL again, in one browser, and go through every page from start to end.'
 			},
 			'bridge unavailable': {
 				title: 'Update unavailable for now',
 				message:
-					'The organization’s bridge is not available for now, so the platform changed nothing in your tenant. Open this URL again in a few minutes, or ask the person who sent it.'
+					'The organization’s bridge is not available for now, so the platform changed nothing in your tenant. Open the update URL again in a few minutes, or ask the person who sent it.'
 			},
 			'consent refused': {
 				title: 'Consent not given',
 				message:
-					'Microsoft did not give the consent, so the platform changed nothing in your tenant. Open this URL again to start over, with an administrator account of your tenant.'
+					'Microsoft did not give the consent, so the platform changed nothing in your tenant. Open the update URL again to start over, with an administrator account of your tenant.'
 			},
 			'sign-in refused': {
 				title: 'Sign-in interrupted',
 				message:
-					'The sign-in to your tenant did not complete, so the platform changed nothing in it. Open this URL again to start over.'
+					'The sign-in to your tenant did not complete, so the platform changed nothing in it. Open the update URL again to start over.'
 			},
 			'other tenant': {
 				title: 'Not the tenant of this URL',
 				message:
-					'The account that signed in does not belong to the tenant that this URL is for, so the platform changed nothing. Open this URL again and sign in with an administrator account of the tenant concerned.'
+					'The account that signed in does not belong to the tenant that this URL is for, so the platform changed nothing. Open the update URL again and sign in with an administrator account of the tenant concerned.'
 			},
 			'credentials rejected': {
 				title: 'Update impossible for now',
 				message:
-					'The update could not be made: the problem is on our side, and we were told. The platform changed nothing in your tenant. Open this URL again in a few hours.'
+					'The update could not be made: the problem is on our side, and we were told. The platform changed nothing in your tenant. Open the update URL again in a few hours.'
 			},
 			'microsoft unavailable': {
 				title: 'Microsoft does not answer',
 				message:
-					'Microsoft did not answer as expected, or not in time, so the platform changed nothing in your tenant. Open this URL again in a few minutes.'
+					'Microsoft did not answer as expected, or not in time, so the platform changed nothing in your tenant. Open the update URL again in a few minutes.'
 			}
 		}
 	},

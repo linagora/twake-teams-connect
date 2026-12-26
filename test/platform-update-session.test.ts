@@ -636,6 +636,9 @@ describe('an update URL applies the changes waiting in a tenant that a session s
 		expect(declined.answered.html).toContain(
 			makePageText('fr', fr.updateFailures['consent refused'].title)
 		);
+		expect(declined.answered.html).toContain(
+			makePageText('fr', `${fr.setup.missingRole} ${fr.setup.roles}`)
+		);
 		expect(await takeSnapshot(TAILWIND)).toEqual(before);
 		expect((await listPending()).find((pending) => pending.id === id)).toMatchObject({
 			tenantId: TAILWIND.id,
