@@ -698,7 +698,7 @@ export const SPANISH: Catalogue = {
 			editNotShown:
 				'Este mensaje se ha modificado en Teams, pero la modificación no se puede mostrar aquí: abra Teams para verla.',
 			inviteRevokedGroup:
-				'Invitación retirada: a esta sala solo se puede invitar a personas de Microsoft Teams o a personas vinculadas a Teams, como usted, ya que todos sus miembros participan en el chat de Teams al que está conectada.',
+				'Invitación retirada: a esta sala solo se puede invitar a personas de Microsoft Teams o a personas vinculadas a Teams, como usted, ya que todos sus miembros participan en el chat de Teams al que está conectada. Para añadir a una persona de Teams por su dirección de correo electrónico, envíe «add <correo>» en su chat directo con el bot del puente.',
 			memberAdditionUnsupported:
 				'Invitación retirada: Teams no ha añadido a esta persona al chat, o no lo permite a su cuenta. Añádala desde Teams.',
 			memberAdditionFailed:

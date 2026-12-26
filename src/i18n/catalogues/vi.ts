@@ -689,7 +689,7 @@ export const VIETNAMESE: Catalogue = {
 			editNotShown:
 				'Tin nhắn này đã được chỉnh sửa trong Teams, nhưng bản chỉnh sửa không thể hiển thị tại đây: vui lòng mở Teams để xem.',
 			inviteRevokedGroup:
-				'Lời mời đã bị thu hồi: chỉ có thể mời vào phòng này những người dùng Microsoft Teams hoặc những người đã được liên kết với Teams như bạn, vì mọi thành viên trong phòng đều tham gia cuộc trò chuyện Teams được kết nối với phòng.',
+				'Lời mời đã bị thu hồi: chỉ có thể mời vào phòng này những người dùng Microsoft Teams hoặc những người đã được liên kết với Teams như bạn, vì mọi thành viên trong phòng đều tham gia cuộc trò chuyện Teams được kết nối với phòng. Để thêm một người dùng Teams theo địa chỉ email, vui lòng gửi “add <email>” trong cuộc trò chuyện trực tiếp của bạn với bot của cầu nối.',
 			memberAdditionUnsupported:
 				'Lời mời đã bị thu hồi: Teams không thêm người này vào cuộc trò chuyện, hoặc không cho phép tài khoản của bạn làm việc đó. Vui lòng thêm họ trực tiếp trong Teams.',
 			memberAdditionFailed:

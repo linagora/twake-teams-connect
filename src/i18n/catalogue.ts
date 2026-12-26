@@ -496,6 +496,8 @@ export interface MessagesTexts {
 	// To the person who invited into a group's portal room someone the room cannot take, which the
 	// bridge revoked, and to the one whose invite or removal Teams did not carry out: the invite is
 	// revoked, or the member comes back. Unsupported when Teams refused the change, failed otherwise.
+	// The first names the add command and the direct chat to type it in, since the person reads it in
+	// the group's room, whose messages go to Teams.
 	readonly inviteRevokedGroup: string;
 	readonly memberAdditionUnsupported: string;
 	readonly memberAdditionFailed: string;

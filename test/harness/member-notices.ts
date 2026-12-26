@@ -2,7 +2,7 @@
 // removals of a group's portal room.
 
 export const INVITE_REVOKED_GROUP =
-	'Invitation retirée : on ne peut inviter dans ce salon que des personnes de Microsoft Teams, ou des personnes reliées à Teams comme vous, puisque tous les membres de ce salon participent à la discussion Teams à laquelle il est relié.';
+	'Invitation retirée : on ne peut inviter dans ce salon que des personnes de Microsoft Teams, ou des personnes reliées à Teams comme vous, puisque tous les membres de ce salon participent à la discussion Teams à laquelle il est relié. Pour ajouter une personne de Teams par son adresse e-mail, envoyez add <email> dans votre discussion directe avec le bot de la passerelle.';
 
 export const MEMBER_ADDITION_UNSUPPORTED =
 	'Invitation retirée : Teams n’a pas ajouté cette personne à la discussion, ou ne le permet pas à votre compte. Ajoutez-la depuis Teams.';
