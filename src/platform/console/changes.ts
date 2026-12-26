@@ -1,13 +1,13 @@
 import type { FastifyRequest } from 'fastify';
 import { z } from 'zod';
 
-import { httpUrl } from '../../config.js';
+import { httpUrl, serverName } from '../../config.js';
 import type { BridgeRunnerDeps, CreationRequest, CreationResult } from '../bridges/creation.js';
 import { findOrganizationBridge, type BridgeRow } from '../bridges/store.js';
 import { summarizeBridge } from '../bridges/summary.js';
 import { toChangeIssue, type ChangeIssue } from '../bridges/tenants-and-allowlist.js';
 import { runUntilSaved, type EndLogWords } from '../bridges/until-saved.js';
-import { bridgeLanguage, organizationId, serverName } from '../config.js';
+import { bridgeLanguage, organizationId } from '../config.js';
 import type { ControlPlaneApi } from '../organizations/control-plane.js';
 import { checkHomeserver } from '../organizations/homeserver.js';
 import { createBridgeAs, recordInvalidCreation, startDeletionAs } from '../trace/changes.js';

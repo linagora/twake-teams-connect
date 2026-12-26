@@ -1,6 +1,6 @@
 import { performance } from 'node:perf_hooks';
 
-import { and, eq, gt, isNull, lte, or, sql, type SQL } from 'drizzle-orm';
+import { and, eq, gt, isNotNull, isNull, lte, or, sql, type SQL } from 'drizzle-orm';
 import type { Counter } from 'prom-client';
 
 import type { DatabaseHandle } from '../../../infra/db.js';
@@ -18,6 +18,7 @@ import type { AdapterFailure, AdapterResult } from '../../../product/port.js';
 import type { TeamsAppTab } from '../../config.js';
 import type { TeamsAppAdapter, TeamsAppOperation } from '../../product/port.js';
 import { pairings } from '../pairing/schema.js';
+import type { TenantRegistry } from '../tenant-registry/registry.js';
 import { makeActivityNotificationPace, type ActivityNotificationPace } from './pace.js';
 import { makeActivityNotificationRequest } from './request.js';
 import {
@@ -37,6 +38,7 @@ const SEND_OPERATION = 'sendActivityNotification' satisfies TeamsAppOperation;
 export interface ActivityNotificationWorkerDeps {
 	readonly database: DatabaseHandle;
 	readonly adapter: TeamsAppAdapter;
+	readonly registry: TenantRegistry;
 	readonly tab: TeamsAppTab;
 	readonly outcomes: Counter<'outcome'>;
 	readonly retries: Counter<'operation'>;
@@ -49,6 +51,7 @@ export interface ActivityNotificationWorkerDeps {
 
 interface DueActivityNotification {
 	readonly id: string;
+	readonly tenantId: string;
 	readonly teamsUserId: string;
 	readonly eventId: string;
 	readonly pairingId: string;
@@ -121,15 +124,18 @@ async function dropLateActivityNotifications(deps: ActivityNotificationWorkerDep
 }
 
 // The database tells how long each has left before its bound, which the process then counts down
-// by its own clock, read before the database reads its, so that the count never ends late.
+// by its own clock, read before the database reads its, so that the count never ends late. One whose
+// home tenant nothing names has no app token to go with: it waits for its bound, which drops it.
 async function fetchDueActivityNotifications(
 	deps: ActivityNotificationWorkerDeps
 ): Promise<DueActivityNotification[]> {
 	const bound = makeLatePushBound(deps);
+	const tenantId = deps.registry.computeTenantId(activityNotifications.tenantId);
 	const readAt = performance.now();
 	const rows = await deps.database.db
 		.select({
 			id: activityNotifications.id,
+			tenantId,
 			teamsUserId: activityNotifications.teamsUserId,
 			eventId: activityNotifications.eventId,
 			pairingId: activityNotifications.pairingId,
@@ -146,6 +152,7 @@ async function fetchDueActivityNotifications(
 		.where(
 			and(
 				isNull(activityNotifications.outcome),
+				isNotNull(tenantId),
 				gt(activityNotifications.pushedAt, bound),
 				or(
 					isNull(activityNotifications.nextAttemptAt),
@@ -155,7 +162,9 @@ async function fetchDueActivityNotifications(
 		)
 		.orderBy(activityNotifications.pushedAt)
 		.limit(BATCH_SIZE);
-	return rows.map(({ msLeft, ...due }) => ({ ...due, lateAt: readAt + msLeft }));
+	return rows.flatMap(({ msLeft, tenantId: heldTenantId, ...due }) =>
+		heldTenantId === null ? [] : [{ ...due, tenantId: heldTenantId, lateAt: readAt + msLeft }]
+	);
 }
 
 // What comes of an activity notification once Microsoft answered: its outcome, with the failure
@@ -178,7 +187,7 @@ async function sendActivityNotification(
 	pace: ActivityNotificationPace,
 	due: DueActivityNotification
 ): Promise<void> {
-	const { teamsUserId, eventId, pairingId, kind, roomId, senderName } = due;
+	const { tenantId, teamsUserId, eventId, pairingId, kind, roomId, senderName } = due;
 	// The table's check keeps both until the outcome.
 	if (roomId === null || senderName === null) {
 		throw new Error('A due activity notification has no room or no sender');
@@ -197,7 +206,7 @@ async function sendActivityNotification(
 				senderName
 			});
 			const sent = await pace.send(() =>
-				deps.adapter.sendActivityNotification(teamsUserId, request)
+				deps.adapter.sendActivityNotification({ tenantId, teamsUserId }, request)
 			);
 			if (!sent.ok && sent.failure === 'RATE_LIMITED') {
 				deps.rateLimited.inc({ operation: SEND_OPERATION });
@@ -212,17 +221,18 @@ async function sendActivityNotification(
 			return isKept && settlement.outcome === 'app_not_installed';
 		}
 	);
-	// Outside the event's log context, so that the line names the pairing alone: by it the bridge
-	// admin finds whom the tenant admin should install the Teams app for (spec #188).
-	if (isAppNotInstalled) deps.logger.warn({ pairingId }, 'teams app not installed');
+	// Outside the event's log context, so that the line names the pairing and its home tenant alone:
+	// by them the bridge admin finds whom the tenant admin should install the Teams app for (spec
+	// #188).
+	if (isAppNotInstalled) deps.logger.warn({ pairingId, tenantId }, 'teams app not installed');
 }
 
-// Microsoft lacks the operation for a Teams colleague for whom the Teams app is not installed,
-// which is counted apart, since only the tenant admin mends it (spec #188). Microsoft throttling
-// the app, a failure of Microsoft's, or an answer that did not come, may pass later, as for the
-// bridge: the next attempt comes after Microsoft's wait, or the pace's hold, or a backoff, until
-// the activity notification is dropped (spec #188). Sent again, it takes the place of one
-// Microsoft took before its answer was lost (#195).
+// Microsoft lacks the operation for a Teams colleague for whom the Teams app is not installed, or
+// whose home tenant the app has no presence in, which is counted apart, since only the tenant admin
+// mends it (spec #188). Microsoft throttling the app, a failure of Microsoft's, or an answer that
+// did not come, may pass later, as for the bridge: the next attempt comes after Microsoft's wait, or
+// the pace's hold, or a backoff, until the activity notification is dropped (spec #188). Sent again,
+// it takes the place of one Microsoft took before its answer was lost (#195).
 function computeSettlement(sent: AdapterResult<null>, attemptsBefore: number): Settlement {
 	if (sent.ok) return { kind: 'ended', outcome: 'sent', failure: null };
 	if (isTemporary(sent.failure)) {
@@ -255,7 +265,12 @@ async function saveOutcome(
 		if (settlement.failure !== 'NOT_FOUND') return [];
 		return tx
 			.delete(pairings)
-			.where(eq(pairings.teamsUserId, due.teamsUserId))
+			.where(
+				and(
+					eq(deps.registry.computeTenantId(pairings.tenantId), due.tenantId),
+					eq(pairings.teamsUserId, due.teamsUserId)
+				)
+			)
 			.returning({ id: pairings.id });
 	});
 	if (endedPairings === null) return false;
@@ -265,7 +280,7 @@ async function saveOutcome(
 		deps.logger.warn({ ...ids, failure: settlement.failure }, 'activity notification failed');
 	}
 	endedPairings.forEach(({ id }) => {
-		deps.logger.warn({ pairingId: id }, 'pairing ended');
+		deps.logger.warn({ pairingId: id, tenantId: due.tenantId }, 'pairing ended');
 	});
 	return true;
 }

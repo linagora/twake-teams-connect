@@ -14,10 +14,10 @@ import { makeActivityNotificationPurge } from './modules/activity-notifications/
 import { registerPushGateway } from './modules/activity-notifications/push-gateway.js';
 import { makeActivityNotificationWorker } from './modules/activity-notifications/worker.js';
 import { registerPairingRoute } from './modules/pairing/route.js';
+import { makeTenantRegistry } from './modules/tenant-registry/registry.js';
 import { makeTeamsAppGraphAdapter } from './product/graph.js';
 import type { TeamsAppAdapter } from './product/port.js';
 import {
-	makeSimulatorSigningKeysUrl,
 	makeTeamsAppSimulatorAdapter,
 	makeTeamsAppSimulatorServer,
 	SimulatedMicrosoftForTeamsApp
@@ -38,9 +38,11 @@ async function start(config: NotificationServiceConfig, logger: Logger): Promise
 	await migrateUnderLock(database, MIGRATION_HISTORY);
 	const metrics = makeNotificationServiceMetrics();
 	const product = makeProductSide(config, logger);
+	const registry = makeTenantRegistry(database, config.homeTenant);
 	const activityNotificationWorker = makeActivityNotificationWorker({
 		database,
 		adapter: product.adapter,
+		registry,
 		tab: config.tab,
 		outcomes: metrics.activityNotificationOutcomes,
 		retries: metrics.teamsRetries,
@@ -71,7 +73,7 @@ async function start(config: NotificationServiceConfig, logger: Logger): Promise
 	registerPairingRoute(app, {
 		database,
 		adapter: product.adapter,
-		homeserver: config.homeserver,
+		registry,
 		twakeChatOrigin: config.twakeChatOrigin,
 		pushGatewayUrl: config.pushGatewayUrl,
 		pairingOutcomes: metrics.pairingOutcomes,
@@ -79,6 +81,7 @@ async function start(config: NotificationServiceConfig, logger: Logger): Promise
 	});
 	registerPushGateway(app, {
 		database,
+		registry,
 		pushOutcomes: metrics.pushOutcomes,
 		logger,
 		onStored: () => activityNotificationWorker.wake()
@@ -132,7 +135,7 @@ function makeProductSide(config: NotificationServiceConfig, logger: Logger): Pro
 			return {
 				adapter: makeTeamsAppGraphAdapter({
 					client: config.microsoft,
-					homeTenantId: config.homeTenantId,
+					appTenantId: config.appTenantId,
 					logger
 				}),
 				start: () => Promise.resolve(),
@@ -146,17 +149,14 @@ function makeProductSide(config: NotificationServiceConfig, logger: Logger): Pro
 // The simulator lives in the service's process; only its control surface has a port of its own,
 // where the adapter reads the simulator's key set.
 function makeSimulator(config: NotificationServiceConfig, logger: Logger): ProductSide {
-	const microsoft = new SimulatedMicrosoftForTeamsApp(config.microsoft, config.homeTenantId);
+	const microsoft = new SimulatedMicrosoftForTeamsApp(config.microsoft, config.appTenantId);
 	const server = makeTeamsAppSimulatorServer(microsoft);
 	return {
 		adapter: makeTeamsAppSimulatorAdapter({
 			microsoft,
 			client: config.microsoft,
-			homeTenantId: config.homeTenantId,
-			signingKeysUrl: makeSimulatorSigningKeysUrl(
-				makeLocalUrl(config.httpHost, config.simulatorPort),
-				config.homeTenantId
-			),
+			appTenantId: config.appTenantId,
+			controlSurfaceUrl: makeLocalUrl(config.httpHost, config.simulatorPort),
 			logger
 		}),
 		start: async () => {

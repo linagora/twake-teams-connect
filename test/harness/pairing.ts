@@ -83,14 +83,16 @@ export async function requestTokens(
 }
 
 // Pairs a session of the Teams user as the tab does, then sets the pusher the answer gives, and
-// gives its pushkey, which joins the canaries.
+// gives its pushkey, which joins the canaries. The Teams user is of the tenant that registers the
+// Teams app, unless the test names their home tenant.
 export async function pairSession(
 	service: RunningNotificationService,
 	session: TestMatrixUser,
 	teamsUserId: string,
-	logGuard: LogGuard
+	logGuard: LogGuard,
+	home: Pick<TeamsTokenOptions, 'tenantId'> = {}
 ): Promise<string> {
-	const tokens = await requestTokens(service, session, { teamsUserId }, logGuard);
+	const tokens = await requestTokens(service, session, { teamsUserId, ...home }, logGuard);
 	const answer = await requestPairing(service, tokens);
 	if (answer.status !== 201) throw new Error(`The pairing answered ${answer.status}`);
 	const pusher = pairedPusher.parse(answer.body);

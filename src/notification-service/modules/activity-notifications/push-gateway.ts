@@ -10,6 +10,7 @@ import type { Logger } from '../../../infra/logger.js';
 import { makeMatrixCorrelationId } from '../../../modules/bridging/correlation.js';
 import { PUSH_GATEWAY_PATH } from '../../config.js';
 import { pairings } from '../pairing/schema.js';
+import type { TenantRegistry } from '../tenant-registry/registry.js';
 import { activityNotifications, type ActivityNotificationKind } from './schema.js';
 
 // What the service reads of a push, in the form Synapse sends by default (Synapse v1.160.0's HTTP
@@ -62,13 +63,14 @@ const LOG_MESSAGES: Readonly<Record<PushResult['outcome'], string>> = {
 
 export interface PushGatewayDeps {
 	readonly database: DatabaseHandle;
+	readonly registry: TenantRegistry;
 	readonly pushOutcomes: Counter<'outcome'>;
 	readonly logger: Logger;
 	// Called once an activity notification is stored, so that it goes at once.
 	readonly onStored: () => void;
 }
 
-// The push gateway, which the homeserver calls for each event that notifies a paired session (spec
+// The push gateway, which a homeserver calls for each event that notifies a paired session (spec
 // #188). A push names no Matrix user: its pushkey maps to a pairing, and the pairing to the Teams
 // user. Every answer but a push's is its status alone.
 export function registerPushGateway(app: FastifyInstance, deps: PushGatewayDeps): void {
@@ -144,7 +146,8 @@ function isBadge(notification: PushNotification): boolean {
 	return notification.event_id === undefined;
 }
 
-// Stores, in one commit, an activity notification for the Teams user of each pushkey's pairing.
+// Stores, in one commit, an activity notification for the Teams user of each pushkey's pairing. A
+// pairing of a home tenant that the registry does not hold is none: its pushkey is rejected.
 async function savePush(
 	deps: PushGatewayDeps,
 	notification: PushNotification
@@ -154,10 +157,19 @@ async function savePush(
 		const results: PushResult[] = [];
 		for (const { pushkey } of notification.devices) {
 			const [pairing] = await tx
-				.select({ id: pairings.id, teamsUserId: pairings.teamsUserId })
+				.select({
+					id: pairings.id,
+					tenantId: deps.registry.computeTenantId(pairings.tenantId),
+					teamsUserId: pairings.teamsUserId
+				})
 				.from(pairings)
 				.where(eq(pairings.pushkeyHash, hashToken(pushkey)));
-			if (pairing === undefined) {
+			const tenantId = pairing?.tenantId ?? null;
+			if (
+				pairing === undefined ||
+				tenantId === null ||
+				!(await deps.registry.holdTenant(tx, tenantId))
+			) {
 				results.push({ outcome: 'rejected_pushkey', pushkey });
 				continue;
 			}
@@ -170,7 +182,12 @@ async function savePush(
 			}
 			const stored = await tx
 				.insert(activityNotifications)
-				.values({ teamsUserId: pairing.teamsUserId, pairingId: pairing.id, ...activity })
+				.values({
+					tenantId,
+					teamsUserId: pairing.teamsUserId,
+					pairingId: pairing.id,
+					...activity
+				})
 				.onConflictDoNothing()
 				.returning({ id: activityNotifications.id });
 			results.push({

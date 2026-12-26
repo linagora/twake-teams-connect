@@ -1,7 +1,7 @@
 import type { FastifyError, FastifyInstance, FastifyReply } from 'fastify';
 import { z } from 'zod';
 
-import { httpUrl, tenantId, tenantsSchema } from '../config.js';
+import { httpUrl, serverName, tenantId, tenantsSchema } from '../config.js';
 import { isSameSecret } from '../infra/crypto.js';
 import { reportError } from '../infra/errors.js';
 import { fetchAllowlistLinks } from './bridges/allowlist-links.js';
@@ -14,7 +14,7 @@ import {
 	type ChangeResult,
 	type TenantsOrAllowlist
 } from './bridges/tenants-and-allowlist.js';
-import { bridgeLanguage, organizationId, serverName } from './config.js';
+import { bridgeLanguage, organizationId } from './config.js';
 import { fetchPendingConnections } from './connections/pending.js';
 import type { ConnectionRow, RevokedConnectionRow } from './connections/store.js';
 import { describeHeldTenants } from './connections/setups.js';

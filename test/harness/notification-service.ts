@@ -46,6 +46,7 @@ const issuedTeamsToken = z.object({ token: z.string() });
 const receivedActivityNotifications = z.object({
 	activityNotifications: z.array(
 		z.object({
+			tenantId: z.string(),
 			teamsUserId: z.string(),
 			request: z.looseObject({
 				topic: z.looseObject({ webUrl: z.string() }),
@@ -58,7 +59,12 @@ const receivedActivityNotifications = z.object({
 });
 const activityNotificationAttempts = z.object({
 	attempts: z.array(
-		z.object({ teamsUserId: z.string(), fault: z.string().nullable(), at: z.number() })
+		z.object({
+			tenantId: z.string(),
+			teamsUserId: z.string(),
+			fault: z.string().nullable(),
+			at: z.number()
+		})
 	)
 });
 
@@ -284,6 +290,11 @@ export class TeamsAppSimulatorControl {
 	// Whether the token endpoint rejects the Teams app's credentials, as when its secret expired.
 	async setClientRejected(rejected: boolean): Promise<void> {
 		await this.#send('PUT', '/_control/client-rejected', { rejected });
+	}
+
+	// The tenants where the Teams app has no presence, so that Microsoft gives it no token there.
+	async setTenantsWithoutApp(tenantIds: readonly string[]): Promise<void> {
+		await this.#send('PUT', '/_control/tenants-without-app', { tenantIds });
 	}
 
 	// How long Microsoft takes to answer each activity notification from now on, once it took it.

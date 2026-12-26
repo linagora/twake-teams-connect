@@ -25,6 +25,7 @@
 		"dev:platform": "node --env-file-if-exists=.env.platform --import tsx --import ./src/platform/instrument.ts src/platform/main.ts",
 		"platform": "node --import tsx src/platform/cli.ts",
 		"registration": "node --env-file-if-exists=.env --import tsx src/homeserver/registration-cli.ts",
+		"tenants:notification-service": "node --env-file-if-exists=.env.notification-service --import tsx src/notification-service/tenants-cli.ts",
 		"teams-app-package": "node --env-file-if-exists=.env.notification-service --import tsx src/notification-service/teams-app-package-cli.ts",
 		"typecheck": "tsc --noEmit",
 		"lint": "eslint .",

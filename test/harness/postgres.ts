@@ -29,6 +29,11 @@ export const PLATFORM_MIGRATIONS: Migrations = {
 	folder: join(ROOT, 'drizzle-platform'),
 	table: '__drizzle_migrations_platform'
 };
+// The notification service's, in the table its start reads.
+export const NOTIFICATION_SERVICE_MIGRATIONS: Migrations = {
+	folder: join(ROOT, 'drizzle-notification-service'),
+	table: '__drizzle_migrations_notification_service'
+};
 // The journal of the migrations, which lists them in order by their tags, with the time drizzle-kit
 // wrote each, which drizzle records as created_at once it applied it.
 const migrationJournal = z.looseObject({
@@ -307,6 +312,67 @@ export async function saveOlderLink(url: string, link: OlderLink): Promise<strin
 		`;
 		if (saved === undefined) throw new Error('The link was not saved');
 		return saved.id;
+	});
+}
+
+// A pairing as a build of the notification service before its tenant registry stored it, and the
+// activity notification of a new message that waits for its Teams user: neither names a home tenant.
+export interface OlderPairing {
+	readonly pushkey: string;
+	readonly matrixUserId: string;
+	readonly teamsUserId: string;
+	readonly eventId: string;
+	readonly roomId: string;
+	readonly senderName: string;
+}
+
+export async function saveOlderPairing(url: string, pairing: OlderPairing): Promise<void> {
+	const pushkeyHash = createHash('sha256').update(pairing.pushkey, 'utf8').digest('base64url');
+	await withConnection(url, async (sql) => {
+		await sql`
+			with saved as (
+				insert into notification_service.pairings (matrix_user_id, teams_user_id, pushkey_hash)
+				values (${pairing.matrixUserId}, ${pairing.teamsUserId}, ${pushkeyHash})
+				returning id, teams_user_id
+			)
+			insert into notification_service.activity_notifications (teams_user_id, event_id,
+				pairing_id, kind, room_id, sender_name)
+			select teams_user_id, ${pairing.eventId}, id, 'message', ${pairing.roomId},
+				${pairing.senderName}
+			from saved
+		`;
+	});
+}
+
+// Takes a home tenant out of the notification service's registry, as its command does, while the
+// work goes: the removal ends once a query of the work waits for it.
+export async function removeTenantDuring<T>(
+	url: string,
+	tenantId: string,
+	work: () => Promise<T>
+): Promise<T> {
+	return withConnection(url, async (sql) => {
+		const { done } = await sql.begin(async (tx) => {
+			await tx`delete from notification_service.tenants where id = ${tenantId}`;
+			// In an object, lest the transaction wait for the work, which waits for its end.
+			const started = { done: work() };
+			await waitUntil(() => isQueryWaiting(url), 'the work to wait for the removal');
+			return started;
+		});
+		return done;
+	});
+}
+
+// Whether a query of another connection to the database waits for a lock.
+async function isQueryWaiting(url: string): Promise<boolean> {
+	return withConnection(url, async (sql) => {
+		const [row] = await sql<{ waiting: boolean }[]>`
+			select exists (
+				select 1 from pg_stat_activity
+				where datname = current_database() and wait_event_type = 'Lock'
+			) as waiting
+		`;
+		return row?.waiting === true;
 	});
 }
 

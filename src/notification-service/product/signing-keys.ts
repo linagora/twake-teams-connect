@@ -1,4 +1,4 @@
-import { createRemoteJWKSet, customFetch, type JWTVerifyGetKey } from 'jose';
+import { createRemoteJWKSet, customFetch, type RemoteJWKSet } from 'jose';
 
 import { summarizeError } from '../../infra/errors.js';
 import type { Logger } from '../../infra/logger.js';
@@ -13,10 +13,16 @@ const SIGNING_KEYS_TIMEOUT_MS = 5_000;
 
 const OPERATION: TeamsAppOperation = 'fetchSigningKeys';
 
-// The keys that prove a tenant's tokens, read at its jwks_uri, Microsoft's or the simulator's. A
-// read that fails is logged under its operation, as the Graph client logs Microsoft's calls; the
-// token's check then fails as a request Microsoft did not answer.
-export function makeSigningKeys(url: URL, logger: Logger): JWTVerifyGetKey {
+// The jwks_uri of the tokens of every organization's tenant, on Microsoft's authority: it gave the
+// same keys as the one of a tenant, each with the template of its issuer in place of that tenant's
+// (read 2026-12-26).
+export const SIGNING_KEYS_PATH = '/organizations/discovery/v2.0/keys';
+
+// The keys that prove Microsoft's tokens, read at its jwks_uri or at the simulator's. A read that
+// fails is logged under its operation, as the Graph client logs Microsoft's calls; the token's check
+// then fails as a request Microsoft did not answer.
+export function makeSigningKeys(authorityUrl: string, logger: Logger): RemoteJWKSet {
+	const url = new URL(SIGNING_KEYS_PATH, authorityUrl);
 	return createRemoteJWKSet(url, {
 		cacheMaxAge: SIGNING_KEYS_MAX_AGE_MS,
 		timeoutDuration: SIGNING_KEYS_TIMEOUT_MS,
