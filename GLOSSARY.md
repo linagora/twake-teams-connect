@@ -199,6 +199,10 @@ _Avoid_: notifier, push service
 The association, proved on both sides, between a Teams colleague's Twake Chat account and their Teams account, through which their activity notifications reach them. A Teams colleague pairs when they first sign in to the Twake Chat tab, without typing anything. Unlike a link, it lets nothing act on Teams in their name. French: appairage.
 _Avoid_: link, binding, mapping
 
+**Tenant registry**:
+The home tenants that a notification service serves, each with its organization's homeserver. It says where the Twake Chat tab signs a Teams colleague in: one whose tenant it does not hold neither signs in nor pairs. It holds one home tenant when the Teams app is that tenant's own, and as many as were added to it when the Teams app is the Teams Store's. French: registre des tenants.
+_Avoid_: connected tenants, tenant directory
+
 ## Platform
 
 **Platform**:
