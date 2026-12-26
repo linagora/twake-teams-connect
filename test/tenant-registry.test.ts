@@ -19,16 +19,14 @@ import {
 	TWAKE_CHAT_ORIGIN,
 	useHomeserver,
 	useNotificationServices,
-	type RunningNotificationService,
-	type TestHomeserver
+	type RunningNotificationService
 } from './harness/notification-service.js';
 import {
 	PAIRING_ID,
 	pairSession,
 	registerColleague,
 	requestPairing,
-	requestTokens,
-	type Colleague
+	requestTokens
 } from './harness/pairing.js';
 import {
 	createDatabase,
@@ -39,15 +37,18 @@ import {
 	saveOlderPairing
 } from './harness/postgres.js';
 import { postPush, type PushAnswer } from './harness/push-gateway.js';
-import type { ServiceEnv } from './harness/service-process.js';
 import { isLive, isReady } from './harness/stack.js';
 import { SERVER_NAME } from './harness/synapse.js';
 import {
 	findRefusedSettings,
 	makeOptions,
 	makeRegistrySettings,
+	makeTenantOf,
+	pairInNewTenant,
+	startRegistryService,
 	TenantRegistryCommands,
-	type WrittenTenant
+	type PairedColleague,
+	type RegistryService
 } from './harness/tenant-registry.js';
 import { waitUntil } from './harness/wait.js';
 
@@ -60,26 +61,6 @@ const ACCEPTED: PushAnswer = { status: 200, body: { rejected: [] } };
 
 function makeRejection(pushkey: string): PushAnswer {
 	return { status: 200, body: { rejected: [pushkey] } };
-}
-
-// A notification service that goes by the tenant registry of its database, and the bridge admin's
-// commands on it.
-interface RegistryService {
-	readonly service: RunningNotificationService;
-	readonly registry: TenantRegistryCommands;
-	readonly settings: ServiceEnv;
-	readonly databaseUrl: string;
-}
-
-// A home tenant whose organization runs the homeserver.
-function makeTenantOf({ url }: TestHomeserver): WrittenTenant {
-	return { tenantId: randomUUID(), serverName: SERVER_NAME, homeserverUrl: url };
-}
-
-// A Teams colleague of a home tenant who paired a session, whose pushkey the answer gave.
-interface PairedColleague extends Colleague {
-	readonly tenantId: string;
-	readonly pushkey: string;
 }
 
 // The tenant registry of a notification service that serves several home tenants (#507): Matrix
@@ -95,23 +76,10 @@ describe('the tenant registry', () => {
 	const getLogGuard = (): LogGuard => services().logGuard;
 	const makeMessage = (): NewMessage => makeNewMessage(getLogGuard());
 
-	const startRegistryService = async (): Promise<RegistryService> => {
-		const databaseUrl = await createDatabase(inject('postgresAdminUrl'));
-		const settings = makeRegistrySettings(databaseUrl);
-		const service = await startReadyService(services(), homeserver(), settings);
-		return { service, registry: new TenantRegistryCommands(settings), settings, databaseUrl };
-	};
-
-	// Adds a home tenant of its own for a new Teams colleague of the homeserver, who pairs there.
-	const pairInNewTenant = async ({
-		service,
-		registry
-	}: RegistryService): Promise<PairedColleague> => {
-		const { tenantId } = await registry.add(makeTenantOf(homeserver()));
-		const { session, teamsUserId } = await registerColleague(homeserver(), getLogGuard());
-		const pushkey = await pairSession(service, session, teamsUserId, getLogGuard(), { tenantId });
-		return { session, teamsUserId, tenantId, pushkey };
-	};
+	const startService = (): Promise<RegistryService> =>
+		startRegistryService(services(), homeserver());
+	const pairColleague = (running: RegistryService): Promise<PairedColleague> =>
+		pairInNewTenant(running, homeserver(), getLogGuard());
 
 	const waitForSent = async (
 		{ metricsUrl }: RunningNotificationService,
@@ -124,7 +92,7 @@ describe('the tenant registry', () => {
 	};
 
 	it('goes at once by the home tenants the bridge admin adds to it, lists and removes, while the service runs', async () => {
-		const { service, registry } = await startRegistryService();
+		const { service, registry } = await startService();
 		const { session, teamsUserId } = await registerColleague(homeserver(), getLogGuard());
 		const tenant = makeTenantOf(homeserver());
 		const { tenantId } = tenant;
@@ -164,7 +132,7 @@ describe('the tenant registry', () => {
 	});
 
 	it('refuses, naming why and changing nothing, to add a home tenant it holds, to remove one it does not hold, and a command line it does not take', async () => {
-		const { registry } = await startRegistryService();
+		const { registry } = await startService();
 		const { tenantId } = await registry.add(makeTenantOf(homeserver()));
 		const listed = await registry.list();
 		const unknownId = randomUUID();
@@ -216,7 +184,7 @@ describe('the tenant registry', () => {
 	});
 
 	it("checks an OpenID token at the homeserver of the Teams token's home tenant alone: one that another tenant's homeserver vouches for pairs nobody", async () => {
-		const { service, registry } = await startRegistryService();
+		const { service, registry } = await startService();
 		const { tenantId } = await registry.add(makeTenantOf(homeserver()));
 		const { tenantId: otherTenantId } = await registry.add(makeTenantOf(otherHomeserver()));
 		const { session, teamsUserId } = await registerColleague(homeserver(), getLogGuard());
@@ -241,7 +209,7 @@ describe('the tenant registry', () => {
 	// Microsoft's key set holds keys of one tenant alone beside those of every tenant, each with its
 	// issuer.
 	it('takes a key that Microsoft publishes for one tenant alone for the tokens of that tenant', async () => {
-		const { service, registry } = await startRegistryService();
+		const { service, registry } = await startService();
 		const tenant = { ...makeTenantOf(homeserver()), tenantId: TENANT_WITH_ITS_OWN_KEY };
 		await registry.add(tenant);
 		const { session, teamsUserId } = await registerColleague(homeserver(), getLogGuard());
@@ -272,10 +240,10 @@ describe('the tenant registry', () => {
 	});
 
 	it("sends each activity notification with the app's token for its home tenant, and where the app has no presence they end as the app not installed, while the others go", async () => {
-		const running = await startRegistryService();
+		const running = await startService();
 		const { service, settings } = running;
-		const without = await pairInNewTenant(running);
-		const served = await pairInNewTenant(running);
+		const without = await pairColleague(running);
+		const served = await pairColleague(running);
 		await service.simulator.setTenantsWithoutApp([without.tenantId]);
 
 		await postPush(service, makeMessagePush(without.pushkey, makeMessage()));
@@ -302,7 +270,7 @@ describe('the tenant registry', () => {
 	});
 
 	it('takes one object id in two home tenants for two people: each gets their own activity notification of an event, and Microsoft no longer knowing one ends their pairing alone', async () => {
-		const { service, registry } = await startRegistryService();
+		const { service, registry } = await startService();
 		const { session, teamsUserId } = await registerColleague(homeserver(), getLogGuard());
 		const other = await registerColleague(homeserver(), getLogGuard());
 		const { tenantId } = await registry.add(makeTenantOf(homeserver()));
@@ -337,10 +305,10 @@ describe('the tenant registry', () => {
 	});
 
 	it('erases with a home tenant its pairings, whose pushkeys the push gateway then rejects, and its waiting activity notifications, and leaves the others', async () => {
-		const running = await startRegistryService();
+		const running = await startService();
 		const { service, registry, databaseUrl } = running;
-		const removed = await pairInNewTenant(running);
-		const kept = await pairInNewTenant(running);
+		const removed = await pairColleague(running);
+		const kept = await pairColleague(running);
 		// Microsoft not answering keeps them waiting.
 		await service.simulator.setHealthy(false);
 		await postPush(service, makeMessagePush(removed.pushkey, makeMessage()));
@@ -369,9 +337,9 @@ describe('the tenant registry', () => {
 	});
 
 	it('stores nothing for a home tenant whose removal ends while a request waits for it: the push gateway rejects the pushkey, and the pairing is refused', async () => {
-		const running = await startRegistryService();
+		const running = await startService();
 		const { service, registry, databaseUrl } = running;
-		const { session, teamsUserId, tenantId, pushkey } = await pairInNewTenant(running);
+		const { session, teamsUserId, tenantId, pushkey } = await pairColleague(running);
 
 		const pushed = await removeTenantDuring(databaseUrl, tenantId, () =>
 			postPush(service, makeMessagePush(pushkey, makeMessage()))

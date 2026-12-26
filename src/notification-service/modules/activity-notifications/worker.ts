@@ -1,14 +1,15 @@
 import { performance } from 'node:perf_hooks';
 
-import { and, eq, gt, isNotNull, isNull, lte, or, sql, type SQL } from 'drizzle-orm';
+import { and, eq, gt, isNull, lte, min, notInArray, or, sql, type SQL } from 'drizzle-orm';
 import type { Counter } from 'prom-client';
 
 import type { DatabaseHandle } from '../../../infra/db.js';
+import { reportError } from '../../../infra/errors.js';
+import { runLanes } from '../../../infra/lanes.js';
 import { withLogContext, type Logger } from '../../../infra/logger.js';
 import {
 	computeBackoffMs,
 	handleDueEntries,
-	makePassDeadline,
 	makeWorker,
 	type Worker
 } from '../../../infra/worker.js';
@@ -28,8 +29,10 @@ import {
 } from './schema.js';
 
 const ACTIVITY_NOTIFICATION_LOCK = 'twake-teams-connect:activity-notification-worker';
+// How many a home tenant's lane reads at once.
 const BATCH_SIZE = 20;
 const POLL_INTERVAL_MS = 1_000;
+const FAILURE_MESSAGE = 'activity notification pass failed';
 // The longest backoff between two attempts, when Microsoft named no wait, as the bridge's.
 const MAX_BACKOFF_MS = 60_000;
 // The operation of the port the metrics name these calls after.
@@ -70,29 +73,58 @@ interface ActivityNotificationIds {
 	readonly pairingId: string;
 }
 
-// Sends each due activity notification, oldest push first, then keeps its outcome and drops its
-// room and the display name of who wrote or invited. Each pass first drops those still unsent past
-// their bound after the push, then sends nothing while Microsoft asked the app to wait.
+// Sends each due activity notification, then keeps its outcome and drops its room and the display
+// name of who wrote or invited. The home tenants are served side by side, each one's oldest push
+// first, and one that Microsoft asked to wait is left alone meanwhile. Those still unsent past their
+// bound after the push are dropped first: by the home tenant's lane between two calls, or by the pass
+// for a home tenant that has none, so that none is dropped while Microsoft may be taking it.
 export function makeActivityNotificationWorker(deps: ActivityNotificationWorkerDeps): Worker {
+	const { database, logger, stuckAfterMs } = deps;
 	const pace = makeActivityNotificationPace();
 	return makeWorker({
-		database: deps.database,
-		logger: deps.logger,
+		database,
+		logger,
 		lock: ACTIVITY_NOTIFICATION_LOCK,
 		pollIntervalMs: POLL_INTERVAL_MS,
-		stuckAfterMs: deps.stuckAfterMs,
-		failureMessage: 'activity notification pass failed',
-		runPass: async (isStopping) => {
-			await dropLateActivityNotifications(deps);
-			if (pace.isHeld()) return;
-			const isPassOver = makePassDeadline(deps.stuckAfterMs, isStopping);
-			await handleDueEntries(
-				() => fetchDueActivityNotifications(deps),
-				(due) => sendActivityNotification(deps, pace, due),
-				() => isPassOver() || pace.isHeld()
-			);
-		}
+		stuckAfterMs,
+		failureMessage: FAILURE_MESSAGE,
+		runPass: (isStopping, countFrom) =>
+			runLanes({
+				fetchDueKeys: async (tenantIdsInLane) => {
+					await dropLateActivityNotifications(deps, isOfNoTenantAmong(deps, tenantIdsInLane));
+					const tenantIds = await fetchDueTenants(deps);
+					return tenantIds.filter((tenantId) => !pace.isHeld(tenantId));
+				},
+				runLane: (tenantId, isLaneOver) =>
+					handleDueEntries(
+						async () => {
+							await dropLateActivityNotifications(deps, isOfTenant(deps, tenantId));
+							return fetchDueActivityNotifications(deps, tenantId);
+						},
+						(due) => sendActivityNotification(deps, pace, due),
+						() => isLaneOver() || pace.isHeld(tenantId)
+					),
+				reportFailure: (tenantId, error) => {
+					reportError(logger, error, { tenantId }, FAILURE_MESSAGE);
+				},
+				stuckAfterMs,
+				isStopping,
+				countFrom
+			})
 	});
+}
+
+function isOfTenant(deps: ActivityNotificationWorkerDeps, tenantId: string): SQL {
+	return eq(deps.registry.computeTenantId(activityNotifications.tenantId), tenantId);
+}
+
+// One whose home tenant nothing names is of none of them.
+function isOfNoTenantAmong(
+	deps: ActivityNotificationWorkerDeps,
+	tenantIds: readonly string[]
+): SQL | undefined {
+	const tenantId = deps.registry.computeTenantId(activityNotifications.tenantId);
+	return or(isNull(tenantId), notInArray(tenantId, [...tenantIds]));
 }
 
 // The time of a push past which its activity notification would come too late, by the database's
@@ -103,12 +135,16 @@ function makeLatePushBound(deps: ActivityNotificationWorkerDeps): SQL {
 
 // A late activity notification misleads (spec #188): one still unsent past its bound after the
 // push is dropped, and counted.
-async function dropLateActivityNotifications(deps: ActivityNotificationWorkerDeps): Promise<void> {
+async function dropLateActivityNotifications(
+	deps: ActivityNotificationWorkerDeps,
+	isInScope: SQL | undefined
+): Promise<void> {
 	const dropped = await deps.database.db
 		.update(activityNotifications)
 		.set({ outcome: 'dropped', roomId: null, senderName: null })
 		.where(
 			and(
+				isInScope,
 				isNull(activityNotifications.outcome),
 				lte(activityNotifications.pushedAt, makeLatePushBound(deps))
 			)
@@ -123,19 +159,49 @@ async function dropLateActivityNotifications(deps: ActivityNotificationWorkerDep
 	});
 }
 
+// What is due now: without an outcome, within its bound after the push, and past the time of its
+// next attempt, if one failed.
+function makeDueCondition(deps: ActivityNotificationWorkerDeps): SQL | undefined {
+	return and(
+		isNull(activityNotifications.outcome),
+		gt(activityNotifications.pushedAt, makeLatePushBound(deps)),
+		or(
+			isNull(activityNotifications.nextAttemptAt),
+			lte(activityNotifications.nextAttemptAt, new Date())
+		)
+	);
+}
+
+// The home tenants that have activity notifications due, the one with the oldest push first. One
+// whose home tenant nothing names has no app token to go with: it waits for its bound, which drops
+// it.
+async function fetchDueTenants(deps: ActivityNotificationWorkerDeps): Promise<string[]> {
+	const due = deps.database.db
+		.select({
+			tenantId: deps.registry.computeTenantId(activityNotifications.tenantId).as('home_tenant_id'),
+			pushedAt: activityNotifications.pushedAt
+		})
+		.from(activityNotifications)
+		.where(makeDueCondition(deps))
+		.as('due');
+	const rows = await deps.database.db
+		.select({ tenantId: due.tenantId })
+		.from(due)
+		.groupBy(due.tenantId)
+		.orderBy(min(due.pushedAt));
+	return rows.flatMap(({ tenantId }) => (tenantId === null ? [] : [tenantId]));
+}
+
 // The database tells how long each has left before its bound, which the process then counts down
-// by its own clock, read before the database reads its, so that the count never ends late. One whose
-// home tenant nothing names has no app token to go with: it waits for its bound, which drops it.
+// by its own clock, read before the database reads its, so that the count never ends late.
 async function fetchDueActivityNotifications(
-	deps: ActivityNotificationWorkerDeps
+	deps: ActivityNotificationWorkerDeps,
+	tenantId: string
 ): Promise<DueActivityNotification[]> {
-	const bound = makeLatePushBound(deps);
-	const tenantId = deps.registry.computeTenantId(activityNotifications.tenantId);
 	const readAt = performance.now();
 	const rows = await deps.database.db
 		.select({
 			id: activityNotifications.id,
-			tenantId,
 			teamsUserId: activityNotifications.teamsUserId,
 			eventId: activityNotifications.eventId,
 			pairingId: activityNotifications.pairingId,
@@ -144,27 +210,15 @@ async function fetchDueActivityNotifications(
 			senderName: activityNotifications.senderName,
 			attempts: activityNotifications.attempts,
 			msLeft:
-				sql<number>`extract(epoch from ${activityNotifications.pushedAt} - (${bound})) * 1000`.mapWith(
+				sql<number>`extract(epoch from ${activityNotifications.pushedAt} - (${makeLatePushBound(deps)})) * 1000`.mapWith(
 					Number
 				)
 		})
 		.from(activityNotifications)
-		.where(
-			and(
-				isNull(activityNotifications.outcome),
-				isNotNull(tenantId),
-				gt(activityNotifications.pushedAt, bound),
-				or(
-					isNull(activityNotifications.nextAttemptAt),
-					lte(activityNotifications.nextAttemptAt, new Date())
-				)
-			)
-		)
+		.where(and(isOfTenant(deps, tenantId), makeDueCondition(deps)))
 		.orderBy(activityNotifications.pushedAt)
 		.limit(BATCH_SIZE);
-	return rows.flatMap(({ msLeft, tenantId: heldTenantId, ...due }) =>
-		heldTenantId === null ? [] : [{ ...due, tenantId: heldTenantId, lateAt: readAt + msLeft }]
-	);
+	return rows.map(({ msLeft, ...due }) => ({ ...due, tenantId, lateAt: readAt + msLeft }));
 }
 
 // What comes of an activity notification once Microsoft answered: its outcome, with the failure
@@ -192,8 +246,8 @@ async function sendActivityNotification(
 	if (roomId === null || senderName === null) {
 		throw new Error('A due activity notification has no room or no sender');
 	}
-	// Its bound passed while the pass waited on Microsoft for the ones before it: the next pass
-	// drops it rather than send it late (spec #188).
+	// Its bound passed while the lane waited on Microsoft for the ones before it: the lane drops it
+	// before it reads those due again, rather than send it late (spec #188).
 	if (performance.now() >= due.lateAt) return;
 	const isAppNotInstalled = await withLogContext(
 		{ correlationId: makeMatrixCorrelationId(eventId) },
@@ -205,7 +259,7 @@ async function sendActivityNotification(
 				roomId,
 				senderName
 			});
-			const sent = await pace.send(() =>
+			const sent = await pace.send(tenantId, () =>
 				deps.adapter.sendActivityNotification({ tenantId, teamsUserId }, request)
 			);
 			if (!sent.ok && sent.failure === 'RATE_LIMITED') {

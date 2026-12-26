@@ -297,9 +297,10 @@ export class TeamsAppSimulatorControl {
 		await this.#send('PUT', '/_control/tenants-without-app', { tenantIds });
 	}
 
-	// How long Microsoft takes to answer each activity notification from now on, once it took it.
-	async setDelay(ms: number): Promise<void> {
-		await this.#send('PUT', '/_control/delay', { ms });
+	// How long Microsoft takes to answer each activity notification from now on, once it took it: for
+	// the home tenant alone, when a test names one.
+	async setDelay(ms: number, tenantId: string | null = null): Promise<void> {
+		await this.#send('PUT', '/_control/delay', { ms, tenantId });
 	}
 
 	// The faults that befall the next activity notifications, one each, in their order.
