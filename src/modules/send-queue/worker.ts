@@ -37,7 +37,7 @@ import {
 	type TeamsAdapter
 } from '../../product/port.js';
 import type { BridgeBotRooms } from '../bridging/bot-rooms.js';
-import { findLinkInChat } from '../bridging/chat-link.js';
+import { findLinkInChat, type ChatLinkDeps } from '../bridging/chat-link.js';
 import { withChatLock } from '../bridging/chat-lock.js';
 import { makeMatrixCorrelationId } from '../bridging/correlation.js';
 import type { GhostDirectory } from '../bridging/ghosts.js';
@@ -64,7 +64,7 @@ import {
 	type TemporaryFailure
 } from '../bridging/retry.js';
 import type { MessageDirection } from '../bridging/schema.js';
-import type { AccessCache, LinkAccessDeps } from '../link/access.js';
+import type { AccessCache } from '../link/access.js';
 import { finishChange, prepareChange, type ChangeEntry, type SentChange } from './changes.js';
 import { makeSendPacer, type PacedSend, type SendPacer } from './pacing.js';
 import { sendQueue, type SendKind, type SendState } from './schema.js';
@@ -77,7 +77,7 @@ const POLL_INTERVAL_MS = 1_000;
 const LONGEST_PACE_SLEEP_MS = 100;
 const TO_TEAMS: MessageDirection = 'matrix_to_teams';
 
-export interface SendQueueWorkerDeps extends LinkAccessDeps {
+export interface SendQueueWorkerDeps extends ChatLinkDeps {
 	readonly gateway: HomeserverGateway;
 	readonly ghosts: GhostDirectory;
 	readonly botRooms: BridgeBotRooms;

@@ -15,7 +15,7 @@ import {
 	type ChatMember,
 	type ResolvedIdentity
 } from '../../product/port.js';
-import { findLinkInChat, type LinkInChat } from '../bridging/chat-link.js';
+import { findLinkInChat, type ChatLinkDeps, type LinkInChat } from '../bridging/chat-link.js';
 import { withChatLock } from '../bridging/chat-lock.js';
 import { showGhostPhotos } from '../bridging/ghost-photos.js';
 import { splitGroupMembers, type LinkRow } from '../bridging/member-links.js';
@@ -28,7 +28,7 @@ import {
 	type TemporaryFailure
 } from '../bridging/retry.js';
 import { CHAT_REQUEST_LOCK } from '../chat-request/worker.js';
-import type { AccessCache, LinkAccessDeps } from '../link/access.js';
+import type { AccessCache } from '../link/access.js';
 import { links } from '../link/schema.js';
 import { findPersonSeenById } from '../people-seen/people.js';
 import { memberChanges, type MemberChangeKind } from './schema.js';
@@ -42,7 +42,7 @@ const POLL_INTERVAL_MS = 1_000;
 // tells the worker of, as for any call.
 const ADDITION_SPACING_MS = 18_100;
 
-export interface MemberChangeWorkerDeps extends LinkAccessDeps, PortalRoomDeps {
+export interface MemberChangeWorkerDeps extends ChatLinkDeps, PortalRoomDeps {
 	readonly stuckAfterMs: number;
 	readonly retries: RetrySettings;
 	readonly onNoticeQueued: () => void;
