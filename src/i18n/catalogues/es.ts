@@ -95,6 +95,11 @@ export const SPANISH: Catalogue = {
 					label: 'Fotos de perfil',
 					name: 'fotos',
 					text: 'Permite al puente mostrar la foto de perfil de cada persona de Teams como avatar en Twake Chat. Sin él, el avatar es una letra. Una foto puede tardar un día en aparecer. El permiso en sí da acceso al perfil básico de todas las cuentas de su inquilino (nombre, dirección de correo electrónico y foto); el puente solo lee las fotos.'
+				},
+				edits: {
+					label: 'Modificaciones y eliminaciones hechas en Twake Chat',
+					name: 'modificaciones y eliminaciones',
+					text: 'Permite al puente modificar o eliminar en Teams un mensaje que su autor modifica o elimina en Twake Chat. Sin él, el mensaje se queda como está en Teams, y el bot se lo dice a su autor. El permiso cubre la lectura y la escritura en todos los chats que la cuenta vinculada puede abrir; el puente solo modifica y elimina los mensajes de la persona que hace el cambio.'
 				}
 			}
 		},

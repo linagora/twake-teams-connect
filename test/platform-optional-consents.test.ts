@@ -7,7 +7,7 @@ import {
 	makeSignInRedirectUri
 } from '../src/platform/connections/microsoft.js';
 import { GRANT_SCOPE } from '../src/platform/connections/setup-microsoft.js';
-import { FILE_SCOPES, PHOTO_SCOPES, SIGN_IN_SCOPES } from '../src/product/port.js';
+import { EDIT_SCOPES, FILE_SCOPES, PHOTO_SCOPES, SIGN_IN_SCOPES } from '../src/product/port.js';
 import { Browser, makeBoxesSubmissionUrl, readBoxesForm, type Page } from './harness/browser.js';
 import { getKeyCanary } from './harness/certificates.js';
 import { answerOnboardingApp, followSetupPage, followToPlatform } from './harness/connections.js';
@@ -31,9 +31,14 @@ import { startPlatform, type RunningPlatform } from './harness/platform.js';
 import { makeStepLine } from './harness/setup-page.js';
 
 // The optional permissions of the LINAGORA app's grant, which a tenant admin gives by ticking boxes on the
-// page of a connection URL or of an update URL (#389): what the grant holds after each session, what the
-// platform records of it, what the pages offer, and what the bridge's refreshes then get. The bridge of a
-// platform runs its own simulator, so that the bridge's side is played here by the refresh that it makes.
+// page of a connection URL or of an update URL (#389, and the edits and deletions of #404): what the grant
+// holds after each session, what the platform records of it, what the pages offer, and what the bridge's
+// refreshes then get. The bridge of a platform runs its own simulator, so that the bridge's side is played
+// here by the refresh that it makes, and by the edit and the deletion that the access it gets allows. The
+// other half of the proof is the bridge's: what it does with the consent once given, taken back or never
+// given, in one process and with no restart, which `test/changes-to-teams.test.ts` holds ("crosses the next
+// change once the tenant consents, with no restart, and gets the notice of #160 again once it takes the
+// consent back"), with the simulator's own consent in place of the session's grant.
 
 const ORGANIZATION = 'org-consents';
 const SERVER_NAME = `${ORGANIZATION}.example.com`;
@@ -69,6 +74,7 @@ const EVA = makePerson('eva');
 const fr = CATALOGUES.fr.connection;
 const FILES = 'Files.Read.All';
 const PHOTOS = 'User.ReadBasic.All';
+const EDITS = 'Chat.ReadWrite';
 
 describe('the optional permissions that a tenant admin gives by ticking boxes', () => {
 	let homeserver: FakeHomeserver;
@@ -78,6 +84,7 @@ describe('the optional permissions that a tenant admin gives by ticking boxes', 
 	let bridgeId = '';
 	let otherBridgeId = '';
 	let link: BridgeLink;
+	let miaId = '';
 	let leoId = '';
 
 	const session = (
@@ -188,7 +195,7 @@ describe('the optional permissions that a tenant admin gives by ticking boxes', 
 			'User Administrator'
 		]);
 		// Two members of the tenant: one whose account links to the bridge, and one with a profile photo.
-		const mia = await microsoft.control.addUser(PEARL.id, MIA, 'Member');
+		miaId = await microsoft.control.addUser(PEARL.id, MIA, 'Member');
 		leoId = await microsoft.control.addUser(PEARL.id, LEO, 'Member');
 		await microsoft.control.setPhoto(leoId, PNG, 'image/png');
 		for (const [organization, serverName] of [
@@ -218,7 +225,7 @@ describe('the optional permissions that a tenant admin gives by ticking boxes', 
 		// The first session of the tenant, through the form of the connection URL's page with no box ticked.
 		await session({ role: 'partner' }, { ticked: [] });
 		// A person of the tenant links to the bridge: Microsoft lets the accounts assigned to the app in.
-		await microsoft.control.assignByHand(PEARL.id, microsoft.clientId, mia);
+		await microsoft.control.assignByHand(PEARL.id, microsoft.clientId, miaId);
 		link = await microsoft.linkAsBridge(PEARL.id, MIA);
 	}, 600_000);
 
@@ -246,11 +253,15 @@ describe('the optional permissions that a tenant admin gives by ticking boxes', 
 			ok: false,
 			error: 'consent_required'
 		});
+		expect(await microsoft.refreshAsBridge(link, EDIT_SCOPES)).toEqual({
+			ok: false,
+			error: 'consent_required'
+		});
 		// The link's refresh token still serves.
 		expect((await microsoft.refreshAsBridge(link, SIGN_IN_SCOPES)).ok).toBe(true);
 	});
 
-	it('offers the two boxes on the page of a connection URL, unticked and in the page’s form, beside the way by hand, and answers the plain link with its redirect', async () => {
+	it('offers every box on the page of a connection URL, unticked and in the page’s form, beside the way by hand, and answers the plain link with its redirect', async () => {
 		const asked = await platform.callApi('POST', `/bridges/${otherBridgeId}/connections`, {
 			role: 'partner'
 		});
@@ -267,13 +278,18 @@ describe('the optional permissions that a tenant admin gives by ticking boxes', 
 		expect(shown.html).toContain(makePageText('fr', fr.optional.unticked));
 		for (const [name, scope] of [
 			['files', FILES],
-			['photos', PHOTOS]
+			['photos', PHOTOS],
+			['edits', EDITS]
 		] as const) {
 			expect(hasBox(shown.html, name)).toBe(true);
 			expect(shown.html).toContain(`<code>${scope}</code>`);
 			expect(shown.html).toContain(makePageText('fr', fr.optional.consents[name].label));
 			expect(shown.html).toContain(makePageText('fr', fr.optional.consents[name].text));
 		}
+		// The boxes follow the order of the list, the edits last.
+		const at = (name: string): number => shown.html.indexOf(`name="${name}"`);
+		expect(at('files')).toBeLessThan(at('photos'));
+		expect(at('photos')).toBeLessThan(at('edits'));
 		expect(shown.html).toContain(`<form method="get" action="${path}/setup">`);
 		expect(shown.html).toContain('<input type="hidden" name="form" value="setup">');
 		expect(shown.html).toContain(`<a href="${path}/consent">`);
@@ -317,6 +333,10 @@ describe('the optional permissions that a tenant admin gives by ticking boxes', 
 			ok: false,
 			error: 'consent_required'
 		});
+		expect(await microsoft.refreshAsBridge(link, EDIT_SCOPES)).toEqual({
+			ok: false,
+			error: 'consent_required'
+		});
 	});
 
 	it('offers only the boxes not recorded as given, names the others, and takes no scope name from the request, nor a word that is already given', async () => {
@@ -324,6 +344,7 @@ describe('the optional permissions that a tenant admin gives by ticking boxes', 
 		const owner = new Browser();
 		const shown = await owner.visit(url);
 		expect(hasBox(shown.html, 'photos')).toBe(true);
+		expect(hasBox(shown.html, 'edits')).toBe(true);
 		expect(hasBox(shown.html, 'files')).toBe(false);
 		expect(shown.html).toContain(makePageText('fr', fr.optional.given('fichiers')));
 
@@ -359,14 +380,102 @@ describe('the optional permissions that a tenant admin gives by ticking boxes', 
 		expect(photos.ok).toBe(true);
 		if (photos.ok) expect(await microsoft.readPhotoAsBridge(photos.accessToken, leoId)).toBe(200);
 		expect((await microsoft.refreshAsBridge(link, FILE_SCOPES)).ok).toBe(true);
+		// The photos' and the files' boxes gave nothing to edit with.
+		expect(await microsoft.refreshAsBridge(link, EDIT_SCOPES)).toEqual({
+			ok: false,
+			error: 'consent_required'
+		});
 	});
 
-	it('shows no box once both are recorded, only the plain link and the line that names them, and a session through the link adds nothing', async () => {
+	it('gives the permission to edit and delete of its box alone, keeps the others, records it, and has the bridge’s next refresh for it get an access that edits and deletes its account’s messages, where the one before the session got none, with no restart', async () => {
+		const chat = await microsoft.control.createChat('oneOnOne', [miaId, leoId]);
+		const written = await microsoft.control.postMessage(chat.id, miaId, '<p>Avant</p>');
+		// Before the session the bridge's refresh for the edits fails and the link's refresh token serves:
+		// the access of the sign-in's permissions edits and deletes nothing, so that the bridge answers the
+		// change with the notice of #160.
+		expect(await microsoft.refreshAsBridge(link, EDIT_SCOPES)).toEqual({
+			ok: false,
+			error: 'consent_required'
+		});
+		const signedIn = await microsoft.refreshAsBridge(link, SIGN_IN_SCOPES);
+		if (!signedIn.ok) throw new Error('The link did not refresh');
+		expect(microsoft.canEditAsBridge(signedIn.accessToken)).toBe(false);
+		expect(
+			await microsoft.editAsBridge(signedIn.accessToken, chat.id, written.messageId, 'Refusé')
+		).toBe(403);
+		expect(await microsoft.deleteAsBridge(signedIn.accessToken, chat.id, written.messageId)).toBe(
+			403
+		);
+		const url = await askUpdateUrl();
+		const owner = new Browser();
+		const shown = await owner.visit(url);
+		expect(hasBox(shown.html, 'edits')).toBe(true);
+		expect(hasBox(shown.html, 'files')).toBe(false);
+		expect(hasBox(shown.html, 'photos')).toBe(false);
+		expect(shown.html).toContain(`<code>${EDITS}</code>`);
+		expect(shown.html).toContain(makePageText('fr', fr.optional.consents.edits.text));
+
+		// Words that are given already ask nothing, though a browser sends them: with the edits unticked,
+		// the sign-in does not ask for the permission to grant.
+		const form = readBoxesForm(shown.html, new URL(url));
+		const alone = makeBoxesSubmissionUrl(form, []);
+		alone.searchParams.set('files', '1');
+		alone.searchParams.set('photos', '1');
+		const aloneStarted = await owner.submit(alone);
+		expect(aloneStarted.location?.searchParams.get('scope')).not.toContain(GRANT_SCOPE);
+		const ticked = makeBoxesSubmissionUrl(form, ['edits']);
+		ticked.searchParams.set('files', '1');
+		ticked.searchParams.set('photos', '1');
+		const started = await owner.submit(ticked);
+		expect(started.location?.searchParams.get('scope')).toContain(GRANT_SCOPE);
+		const callback = await answerOnboardingApp(
+			started.location ?? '',
+			PEARL.admin,
+			'accept',
+			owner
+		);
+		const page = await followSetupPage(await followToPlatform(callback, {}, owner), owner);
+
+		// The grant gains the permission and loses nothing, and the record holds the word.
+		expect([...(await readGrant())].sort()).toEqual(
+			[...SIGN_IN_SCOPES, FILES, PHOTOS, EDITS].sort()
+		);
+		expect(await readRecord()).toEqual(['files', 'photos', 'edits']);
+		expect(page.html).toContain(
+			makePageText(
+				'fr',
+				fr.setup.progress.optionalHeld('fichiers, photos, modifications et suppressions')
+			)
+		);
+		// The same link, the same bridge, nothing restarted: its next refresh for the edits gets the
+		// access, and the next edit and the next deletion of the account's message reach the chat.
+		const after = await microsoft.refreshAsBridge(link, EDIT_SCOPES);
+		if (!after.ok) throw new Error('The refresh for the edits failed after the session');
+		expect(microsoft.canEditAsBridge(after.accessToken)).toBe(true);
+		expect(
+			await microsoft.editAsBridge(after.accessToken, chat.id, written.messageId, 'Après')
+		).toBe(204);
+		const edited = (await microsoft.control.listMessages(chat.id)).find(
+			({ id }) => id === written.messageId
+		);
+		expect(edited?.body.content).toBe('<p>Après</p>');
+		expect(await microsoft.deleteAsBridge(after.accessToken, chat.id, written.messageId)).toBe(204);
+		expect(
+			(await microsoft.control.listMessageTimes(chat.id)).get(written.messageId)?.deletedDateTime
+		).not.toBeNull();
+		// The other two permissions serve as before.
+		expect((await microsoft.refreshAsBridge(link, FILE_SCOPES)).ok).toBe(true);
+		expect((await microsoft.refreshAsBridge(link, PHOTO_SCOPES)).ok).toBe(true);
+	});
+
+	it('shows no box once every permission is recorded, only the plain link and the line that names them, and a session through the link adds nothing', async () => {
 		const url = await askUpdateUrl();
 		const shown = await new Browser().visit(url);
 
 		expect(shown.html).not.toContain('<form');
-		expect(shown.html).toContain(makePageText('fr', fr.optional.given('fichiers, photos')));
+		expect(shown.html).toContain(
+			makePageText('fr', fr.optional.given('fichiers, photos, modifications et suppressions'))
+		);
 		expect(shown.html).not.toContain(makePageText('fr', fr.optional.intro));
 		expect(shown.headers.get('content-security-policy')).toContain("form-action 'none'");
 		const grant = [...(await readGrant())].sort();
@@ -374,7 +483,30 @@ describe('the optional permissions that a tenant admin gives by ticking boxes', 
 		await session({ url });
 
 		expect([...(await readGrant())].sort()).toEqual(grant);
+		expect(await readRecord()).toEqual(['files', 'photos', 'edits']);
+	});
+
+	it('offers the box of the edits again once a session read the grant after the permission was taken back in Entra, where the bridge’s refresh for it fails meanwhile and the link keeps serving', async () => {
+		await microsoft.control.revokeFromAllByHand(PEARL.id, microsoft.clientId, [EDITS]);
+
+		// The bridge's next edit asks for the access and gets none, which the notice of #160 answers, and the
+		// link's own refresh token serves throughout.
+		expect(await microsoft.refreshAsBridge(link, EDIT_SCOPES)).toEqual({
+			ok: false,
+			error: 'consent_required'
+		});
+		expect((await microsoft.refreshAsBridge(link, SIGN_IN_SCOPES)).ok).toBe(true);
+		// The record is the last session's: no page offers the box before a session read the grant.
+		expect(await readRecord()).toEqual(['files', 'photos', 'edits']);
+		expect(hasBox((await new Browser().visit(await askUpdateUrl())).html, 'edits')).toBe(false);
+
+		await session();
+
 		expect(await readRecord()).toEqual(['files', 'photos']);
+		const offered = await new Browser().visit(await askUpdateUrl());
+		expect(hasBox(offered.html, 'edits')).toBe(true);
+		expect(hasBox(offered.html, 'files')).toBe(false);
+		expect(hasBox(offered.html, 'photos')).toBe(false);
 	});
 
 	it('follows a tick of an optional permission only from the page’s own form, as it does the tick of every box, and starts nothing otherwise', async () => {
@@ -488,7 +620,7 @@ describe('the optional permissions that a tenant admin gives by ticking boxes', 
 		expect((await readTenant())?.setup).toBe('done');
 	});
 
-	it('gives the three boxes together in one session, in the order of the page, deletes the guest accounts that were listed, and records what the grant holds', async () => {
+	it('gives the box of the deletion and two of the permissions together in one session, in the order of the page, deletes the guest accounts that were listed, and records what the grant holds', async () => {
 		// Two people of the allowlist get a guest account, and one of them leaves; the grant lost both permissions.
 		await putAllowlist([ADA, CAL]);
 		await session();
@@ -574,8 +706,11 @@ describe('the optional permissions that a tenant admin gives by ticking boxes', 
 
 		expect(await readRecord(otherBridgeId)).toEqual(['files', 'photos']);
 		expect(await readRecord()).toEqual(['files', 'photos']);
+		// Its page names what the grant holds, and offers the one permission that nobody gave.
 		const offered = await new Browser().visit(await askUpdateUrl(otherBridgeId));
-		expect(offered.html).not.toContain('<form');
+		expect(hasBox(offered.html, 'files')).toBe(false);
+		expect(hasBox(offered.html, 'photos')).toBe(false);
+		expect(hasBox(offered.html, 'edits')).toBe(true);
 
 		// A record is each organization's own, and holds what its last session read: where the first organization
 		// reads the grant after the photos went, the other one's says what it read before.
@@ -585,5 +720,38 @@ describe('the optional permissions that a tenant admin gives by ticking boxes', 
 		expect(await readRecord(otherBridgeId)).toEqual(['files', 'photos']);
 		await session({ tenantId: PEARL.id }, {}, otherBridgeId);
 		expect(await readRecord(otherBridgeId)).toEqual(['files']);
+	});
+
+	it('gives the three permissions of the boxes ticked at once, whatever the order of the query, from a grant that holds none of them, and records the words in the order of the list', async () => {
+		// The files are taken back by hand, and a session reads a grant that holds the six alone.
+		await microsoft.control.revokeFromAllByHand(PEARL.id, microsoft.clientId, [FILES]);
+		await session();
+		expect(await readRecord()).toEqual([]);
+		expect([...(await readGrant())].sort()).toEqual([...SIGN_IN_SCOPES].sort());
+
+		const { started, answered, owner } = await beginTenantSession(
+			platform,
+			microsoft,
+			bridgeId,
+			PEARL.admin,
+			{ tenantId: PEARL.id },
+			{ ticked: ['edits', 'photos', 'files'] }
+		);
+		const page = await followSetupPage(answered, owner);
+
+		expect(started.location?.searchParams.get('scope')).toContain(GRANT_SCOPE);
+		expect([...(await readGrant())].sort()).toEqual(
+			[...SIGN_IN_SCOPES, FILES, PHOTOS, EDITS].sort()
+		);
+		expect(await readRecord()).toEqual(['files', 'photos', 'edits']);
+		expect(page.html).toContain(
+			makePageText(
+				'fr',
+				fr.setup.progress.optionalHeld('fichiers, photos, modifications et suppressions')
+			)
+		);
+		for (const scopes of [FILE_SCOPES, PHOTO_SCOPES, EDIT_SCOPES]) {
+			expect((await microsoft.refreshAsBridge(link, scopes)).ok).toBe(true);
+		}
 	});
 });

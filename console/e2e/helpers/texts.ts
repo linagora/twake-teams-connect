@@ -71,10 +71,14 @@ export interface TenantsTexts {
 		readonly correct: string;
 		readonly disconnect: string;
 		// The optional permissions that a tenant's last session found given, by their names in the language
-		// (the two the platform knows), and the sentence for none.
+		// (the three the platform knows), and the sentence for none.
 		readonly optionalConsents: (names: string) => string;
 		readonly optionalConsentsNone: string;
-		readonly optionalConsentNames: { readonly files: string; readonly photos: string };
+		readonly optionalConsentNames: {
+			readonly files: string;
+			readonly photos: string;
+			readonly edits: string;
+		};
 	};
 	readonly todo: {
 		readonly summary: string;
@@ -303,7 +307,7 @@ export const TEXTS: Readonly<Record<Locale, Texts>> = {
 				disconnect: 'Disconnect',
 				optionalConsents: (names) => `Optional permissions given: ${names}.`,
 				optionalConsentsNone: 'Optional permissions given: none.',
-				optionalConsentNames: { files: 'files', photos: 'photos' }
+				optionalConsentNames: { files: 'files', photos: 'photos', edits: 'edits and deletions' }
 			},
 			todo: {
 				summary: 'What is left to do in this tenant',
@@ -488,7 +492,11 @@ export const TEXTS: Readonly<Record<Locale, Texts>> = {
 				disconnect: 'Déconnecter',
 				optionalConsents: (names) => `Permissions facultatives données : ${names}.`,
 				optionalConsentsNone: 'Permissions facultatives données : aucune.',
-				optionalConsentNames: { files: 'fichiers', photos: 'photos' }
+				optionalConsentNames: {
+					files: 'fichiers',
+					photos: 'photos',
+					edits: 'modifications et suppressions'
+				}
 			},
 			todo: {
 				summary: 'Ce qu’il reste à faire dans ce tenant',

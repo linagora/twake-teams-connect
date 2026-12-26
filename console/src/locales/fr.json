@@ -434,7 +434,8 @@
 			"optionalConsentsNone": "Permissions facultatives données : aucune.",
 			"optionalConsent": {
 				"files": "fichiers",
-				"photos": "photos"
+				"photos": "photos",
+				"edits": "modifications et suppressions"
 			}
 		},
 		"todo": {

@@ -24,7 +24,8 @@
         ],
         "optionalConsents": [
           "files",
-          "photos"
+          "photos",
+          "edits"
         ]
       },
       "partners": [

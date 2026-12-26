@@ -15,6 +15,7 @@ BeforeAll {
 	$script:BridgeScopes = @(Read-ScopeList 'SIGN_IN_SCOPES')
 	$script:FileScope = @(Read-ScopeList 'FILE_SCOPES' | Where-Object { $_ -ne 'offline_access' })
 	$script:PhotoScope = @(Read-ScopeList 'PHOTO_SCOPES' | Where-Object { $_ -ne 'offline_access' })
+	$script:EditScope = @(Read-ScopeList 'EDIT_SCOPES' | Where-Object { $_ -ne 'offline_access' })
 
 	$script:AppId = '0c3e8f21-7b4d-4c55-8e0f-6a2d9b1c4e77'
 	$script:InternalUsers = @(
@@ -385,10 +386,19 @@ Describe 'The partner tenant admin''s script' {
 			(($run.Lines + $run.Output) -join "`n") | Should -Not -Match 'redemption-secret'
 		}
 
-		It 'consents to the files and photos permissions too, with -Files and -Photos' {
-			$null = Invoke-Setup @{ Files = $true; Photos = $true }
+		It 'consents to the files, photos and edits permissions too, with -Files, -Photos and -Edits' {
+			$null = Invoke-Setup @{ Files = $true; Photos = $true; Edits = $true }
 
-			-split (Get-FakeTenant).Grants[0].scope | Should -Be ($script:BridgeScopes + $script:FileScope + $script:PhotoScope)
+			-split (Get-FakeTenant).Grants[0].scope |
+				Should -Be ($script:BridgeScopes + $script:FileScope + $script:PhotoScope + $script:EditScope)
+		}
+
+		It 'consents to the edits permission alone with -Edits, which the two other options do not add, and to none of them by default' {
+			$null = Invoke-Setup @{ Edits = $true }
+
+			$script:EditScope | Should -Be @('Chat.ReadWrite')
+			-split (Get-FakeTenant).Grants[0].scope | Should -Be ($script:BridgeScopes + $script:EditScope)
+			$script:BridgeScopes | Should -Not -Contain 'Chat.ReadWrite'
 		}
 	}
 

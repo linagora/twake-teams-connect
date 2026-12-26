@@ -90,6 +90,11 @@ export const ENGLISH: Catalogue = {
 					label: 'Profile photos',
 					name: 'photos',
 					text: 'Lets the bridge show the profile photo of each Teams person as their avatar in Twake Chat. Without it, each of them shows as a letter. A photo can take a day to appear. The permission itself reads the basic profile of every account of your tenant, its name, email address and photo; the bridge reads photos only.'
+				},
+				edits: {
+					label: 'Edits and deletions made in Twake Chat',
+					name: 'edits and deletions',
+					text: 'Lets the bridge edit or delete in Teams a message that its author edits or deletes in Twake Chat. Without it, the message stays as it is in Teams, and the bot tells its author. The permission covers reading and writing in every chat that the linked account can open; the bridge edits and deletes only the messages of the person who makes the change.'
 				}
 			}
 		},

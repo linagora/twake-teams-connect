@@ -174,7 +174,7 @@ export function trimBridgeValues(values: BridgeValues): BridgeValues {
 // The optional permissions that a tenant admin gives the LINAGORA app by ticking a box on the page of a
 // connection URL or of an update URL, in the platform's own words: the console words each in its own
 // languages.
-export const OPTIONAL_CONSENTS = ['files', 'photos'] as const;
+export const OPTIONAL_CONSENTS = ['files', 'photos', 'edits'] as const;
 export type OptionalConsent = (typeof OPTIONAL_CONSENTS)[number];
 
 // The permission a word names, or null for one that a later platform adds, which this build cannot word.

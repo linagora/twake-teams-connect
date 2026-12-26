@@ -127,7 +127,8 @@ const PROGRESS_WORDS: Readonly<Record<TenantChangeProgress, MessageKey>> = {
 
 const OPTIONAL_CONSENT_WORDS: Readonly<Record<OptionalConsent, MessageKey>> = {
 	files: 'tenants.connected.optionalConsent.files',
-	photos: 'tenants.connected.optionalConsent.photos'
+	photos: 'tenants.connected.optionalConsent.photos',
+	edits: 'tenants.connected.optionalConsent.edits'
 };
 
 const TODO_WORDS: Readonly<Record<TodoStep, MessageKey>> = {

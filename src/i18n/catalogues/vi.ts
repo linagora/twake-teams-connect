@@ -94,6 +94,11 @@ export const VIETNAMESE: Catalogue = {
 					label: 'Ảnh hồ sơ',
 					name: 'ảnh',
 					text: 'Cho phép cầu nối hiển thị ảnh hồ sơ của từng người trong Teams làm ảnh đại diện trong Twake Chat. Nếu không có, ảnh đại diện chỉ là một chữ cái. Một ảnh có thể mất một ngày mới xuất hiện. Bản thân quyền này cho truy cập hồ sơ cơ bản của mọi tài khoản trong tenant của bạn (tên, địa chỉ email và ảnh); cầu nối chỉ đọc ảnh.'
+				},
+				edits: {
+					label: 'Chỉnh sửa và xóa được thực hiện trong Twake Chat',
+					name: 'chỉnh sửa và xóa',
+					text: 'Cho phép cầu nối chỉnh sửa hoặc xóa trong Teams một tin nhắn mà tác giả của nó chỉnh sửa hoặc xóa trong Twake Chat. Nếu không có, tin nhắn vẫn giữ nguyên trong Teams, và bot sẽ báo cho tác giả của nó. Quyền này bao gồm việc đọc và ghi trong mọi cuộc trò chuyện mà tài khoản đã liên kết có thể mở; cầu nối chỉ chỉnh sửa và xóa những tin nhắn của người thực hiện thay đổi.'
 				}
 			}
 		},
