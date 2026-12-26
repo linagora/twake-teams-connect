@@ -81,6 +81,21 @@ export async function requestChat(
 	return null;
 }
 
+// Whether a link reaches an address: a person it saw has it, which `isSeen` says, or the link is a
+// guest link in the partner tenant whose email domains hold the address's domain (docs/decisions.md,
+// "Chat finds the people each link saw, in its own tenant"). The add command asks it too, of the
+// link that reaches the group's chat.
+export function doesLinkReach(
+	link: Pick<typeof links.$inferSelect, 'tenantId' | 'kind'>,
+	allowlist: Allowlist,
+	isSeen: boolean,
+	email: string
+): boolean {
+	if (isSeen) return true;
+	const tenant = allowlist.findTenant(link.tenantId);
+	return link.kind === 'guest' && tenant !== null && hasEmailDomain(tenant, email);
+}
+
 // An address typed twice, in any case, names one person: the first spelling stays.
 function removeRepeatedAddresses(words: readonly string[]): string[] {
 	const typed = new Set<string>();
@@ -123,11 +138,13 @@ async function chooseRequestLink(
 	emails: readonly string[]
 ): Promise<RequestLinkChoice> {
 	const seenByLink = await fetchAddressesSeenByLinks(tx, matrixUserId, emails);
-	const reaches = (link: UserLink, email: string): boolean => {
-		if (seenByLink.get(link.id)?.has(email.toLowerCase()) === true) return true;
-		const tenant = allowlist.findTenant(link.tenantId);
-		return link.kind === 'guest' && tenant !== null && hasEmailDomain(tenant, email);
-	};
+	const reaches = (link: UserLink, email: string): boolean =>
+		doesLinkReach(
+			link,
+			allowlist,
+			seenByLink.get(link.id)?.has(email.toLowerCase()) === true,
+			email
+		);
 	const [firstUnreachable, ...otherUnreachable] = emails.filter(
 		(email) => !userLinks.some((link) => reaches(link, email))
 	);

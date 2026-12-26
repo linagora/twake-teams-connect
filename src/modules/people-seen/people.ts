@@ -113,6 +113,21 @@ export async function findPersonSeen(
 	return findSeen(database, linkId, eq(peopleSeen.email, email.toLowerCase()));
 }
 
+// The person an address names through a link: the one the link saw with it, named by their Teams user
+// id, or else the address in the link's tenant, which Teams finds or does not when it is used
+// (docs/decisions.md, "Chat finds the people each link saw, in its own tenant", and "An address
+// names a partner by user principal name, unchecked"). The chat command and the add command name a
+// person so.
+export async function resolveAddress(
+	deps: Pick<PeopleSeenDeps, 'database' | 'adapter'>,
+	linkId: string,
+	access: LinkAccess,
+	email: string
+): Promise<AdapterResult<ResolvedIdentity>> {
+	const seen = await findPersonSeen(deps.database, linkId, email);
+	return seen === null ? deps.adapter.resolveIdentity(access, email) : { ok: true, value: seen };
+}
+
 // The person the link saw with that Teams user id, who is the one of a ghost for a Matrix user.
 export async function findPersonSeenById(
 	database: DatabaseHandle,
