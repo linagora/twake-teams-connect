@@ -104,6 +104,9 @@ export interface SimulatedOnboardingApp {
 	readonly clientId: string;
 	readonly certificate: X509Certificate;
 	readonly displayName: string;
+	// Whether a token carries every permission that its account consented to for the app, asked or not,
+	// as Entra's do (run of 2026-12-23, docs/research/2026-12-23-tenant-setup-run.md, section 8.2).
+	readonly carriesEarlierConsents?: boolean;
 }
 
 // How a request to the token endpoint proves the app: its secret, or an assertion its
@@ -841,7 +844,7 @@ export class SimulatedMicrosoft {
 			clientId,
 			redirectUri,
 			codeChallenge: request.get('code_challenge') ?? '',
-			scopes,
+			scopes: isOnboarding ? this.#listOnboardingTokenScopes(user, scopes) : scopes,
 			expiresAt: Date.now() + CODE_LIFETIME_MS
 		});
 		redirect.search = new URLSearchParams({ code, state }).toString();
@@ -1104,6 +1107,22 @@ export class SimulatedMicrosoft {
 		const onboarding = this.#onboarding;
 		if (onboarding === null || !user.isAdmin) return false;
 		return this.directory.consentForAccount(user.tenantId, onboarding.clientId, user.id, scopes);
+	}
+
+	// What a token of the onboarding app carries: what the sign-in asked, and, where the app plays
+	// Entra's accumulation, what the account consented to before, which the grant that the consent
+	// above just updated holds.
+	#listOnboardingTokenScopes(user: SimulatedUser, asked: readonly string[]): readonly string[] {
+		const onboarding = this.#onboarding;
+		if (onboarding?.carriesEarlierConsents !== true) return asked;
+		const application = this.directory.findApplicationByAppId(user.tenantId, onboarding.clientId);
+		const held =
+			application === null
+				? undefined
+				: this.directory
+						.listGrantsOf(user.tenantId, application.id)
+						.find((grant) => grant.consentType === 'Principal' && grant.principalId === user.id);
+		return held === undefined ? asked : held.scope.split(' ');
 	}
 
 	#issueTokens(user: SimulatedUser, scopes: readonly string[]): RedemptionOutcome {
