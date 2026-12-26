@@ -48,6 +48,7 @@ const heldApplications = z.object({
 			appId: z.string(),
 			displayName: z.string(),
 			assignmentRequired: z.boolean(),
+			tags: z.array(z.string()),
 			assignedAccountIds: z.array(z.string()),
 			grants: z.array(
 				z.object({

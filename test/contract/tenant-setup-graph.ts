@@ -510,6 +510,7 @@ export function makeGraphTenantSetup(
 				appId: found.appId.toLowerCase(),
 				displayName: found.displayName,
 				assignmentRequired: found.assignmentRequired,
+				tags: [...found.tags],
 				assignedAccountIds: [...(await reader.listAssignedIds(found.id))],
 				grants: grants.map((grant) => ({
 					consentType: toConsentType(grant.consentType),

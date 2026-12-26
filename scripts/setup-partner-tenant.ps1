@@ -240,8 +240,12 @@ function Read-InternalUserList([string]$Path) {
 function Invoke-Change([Change]$Change, [TenantState]$Tenant) {
 	switch ($Change.Kind) {
 		([ChangeKind]::CreateApplication) {
+			# "If you intend for this service principal to show up in the All Applications list in the admin
+			# portal, you need to set this value" (New-AzureADServicePrincipal, updated 2025-07-11, read
+			# 2026-12-26).
 			$Tenant.Application = Invoke-Graph 'POST' '/v1.0/servicePrincipals' @{
 				appId = "$AppId"; appRoleAssignmentRequired = $true
+				tags = @('WindowsAzureActiveDirectoryIntegratedApp')
 			}
 		}
 		([ChangeKind]::RequireAssignment) {

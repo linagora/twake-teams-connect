@@ -394,6 +394,16 @@ export function describeTenantSetupContract(
 			});
 		});
 
+		it('adds the LINAGORA app with the tag by which the Entra admin center lists it', async () => {
+			await withSession(async (session, tenant) => {
+				await session.addApplication(tenant.bridgeAppId);
+
+				const held = findHeld(await tenant.listApplications(), tenant.bridgeAppId);
+
+				expect(held?.tags).toContain('WindowsAzureActiveDirectoryIntegratedApp');
+			});
+		});
+
 		it("refuses to add the app twice, and an app that no registration names, as Graph's service principals", async () => {
 			await withSession(async (session, tenant) => {
 				await session.addApplication(tenant.bridgeAppId);

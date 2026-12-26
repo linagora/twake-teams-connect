@@ -18,6 +18,9 @@ export interface SimulatedEnterpriseApplication {
 	// appRoleAssignment to a user or group is required before Microsoft Entra ID will issue a user or
 	// access token to the application" (Update serviceprincipal, updated 2026-05-19, read 2026-12-24).
 	readonly assignmentRequired: boolean;
+	// "Custom strings that can be used to categorize and identify the service principal" (servicePrincipal
+	// resource type, updated 2026-11-17, read 2026-12-26), one of which has the Entra admin center list it.
+	readonly tags: readonly string[];
 }
 
 // An account assigned to an app with its default access, as Graph's appRoleAssignment tells it.
@@ -103,15 +106,17 @@ export class SimulatedDirectory {
 	// Adds the app to the tenant: "For multitenant apps", an Application Administrator or a Cloud
 	// Application Administrator creates its service principal (Create servicePrincipal, updated
 	// 2026-03-14, read 2026-12-24). An app the simulator does not know has none to add, and the tenant
-	// holds one of an app once: Graph answers a second with a conflict.
+	// holds one of an app once: Graph answers a second with a conflict. The tags are those of the call: no
+	// page of Microsoft's says which ones an app has that a consent added.
 	addApplication(
 		tenantId: string,
-		appId: string
+		appId: string,
+		tags: readonly string[] = []
 	): SimulatedEnterpriseApplication | ApplicationRefusal {
 		const displayName = this.#registrations.get(appId);
 		if (displayName === undefined) return 'unknown app';
 		if (this.findApplicationByAppId(tenantId, appId) !== null) return 'exists';
-		const added = { id: randomUUID(), appId, displayName, assignmentRequired: false };
+		const added = { id: randomUUID(), appId, displayName, assignmentRequired: false, tags };
 		this.#applications.set(tenantId, [...this.listApplications(tenantId), added]);
 		return added;
 	}
@@ -354,7 +359,8 @@ export class SimulatedDirectory {
 				id: randomUUID(),
 				appId: GRAPH_APP_ID,
 				displayName: 'Microsoft Graph',
-				assignmentRequired: false
+				assignmentRequired: false,
+				tags: []
 			}
 		]);
 	}
