@@ -153,8 +153,16 @@ _Avoid_: sync, backfill, polling
 An internal user's `chat <email> [<email> ...]` that the bridge bot took and has yet to answer, once the bridge opened the 1:1 Teams chat with the person the address names, or the Teams group chat with the people the addresses name, or found it could not. A link reaches an address when a person it saw has it, or when it is a guest link in the partner tenant the address's domain belongs to, and a group chat goes through the one link that reaches every address. French: demande de discussion.
 _Avoid_: chat invite, chat order
 
+**Group**:
+A Teams group chat as an internal user sees it in Twake Chat: its portal room, which they have joined and which the bridge relays, so not one it found encrypted. The add command lists the groups an internal user is in. French: groupe.
+_Avoid_: group room, group conversation
+
+**Add request**:
+An internal user's `add <email>` that the bridge bot took and has yet to end, once the bridge added the person the address names to a group the internal user is in, or found it could not. It lists the internal user's groups first, and asks which one when there are several, which a number answers within fifteen minutes. The person is added through the one link that reaches the group's chat. French: demande d'ajout.
+_Avoid_: invite, add order
+
 **Member change**:
-An invite of a ghost or of an internal user with a link into a group's portal room, or the removal of a member from it, that an internal user makes and the bridge carries to the Teams chat through that user's link. French: changement de membres.
+An invite of a ghost or of an internal user with a link into a group's portal room, or the removal of a member from it, that an internal user makes and the bridge carries to the Teams chat through that user's link; or the addition of the person an add request names by address, which no invite carries. French: changement de membres.
 _Avoid_: membership sync, member update
 
 **Room review**:

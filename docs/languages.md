@@ -108,6 +108,7 @@ The texts of each language use these words for the recurring terms. The French a
 | domain | domaine | domain | Domäne | dominio |
 | portal room | salon | room | Raum | sala |
 | Teams chat | discussion Teams | Teams chat | Teams-Chat | chat de Teams |
+| group (a group chat of Teams, as an internal user sees it in Twake Chat) | groupe | group | Gruppe | grupo |
 | command (the bridge bot's) | commande | command | Befehl | comando |
 | end-to-end encryption | chiffrement de bout en bout | end-to-end encryption | Ende-zu-Ende-Verschlüsselung | cifrado de extremo a extremo |
 | access being prepared (a tenant's, for a person) | accès en cours de préparation | access being prepared | Zugriff wird vorbereitet | acceso que se está preparando |
@@ -138,6 +139,7 @@ The texts of each language use these words for the recurring terms. The French a
 | domain | dominio | домен | tên miền |
 | portal room | stanza | комната | phòng |
 | Teams chat | chat di Teams | чат Teams | cuộc trò chuyện Teams |
+| group | gruppo | группа | nhóm |
 | command | comando | команда | lệnh |
 | end-to-end encryption | crittografia end-to-end | сквозное шифрование | mã hóa đầu cuối |
 | access being prepared | accesso in preparazione | доступ подготавливается | quyền truy cập đang được chuẩn bị |
