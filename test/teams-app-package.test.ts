@@ -37,6 +37,16 @@ const SETTINGS: ServiceEnv = {
 	TEAMS_APP_PRIVACY_URL: 'https://example.test/privacy',
 	TEAMS_APP_TERMS_URL: 'https://example.test/terms'
 };
+const STORE_SETTINGS: ServiceEnv = {
+	...SETTINGS,
+	TEAMS_APP_PACKAGE: 'teams-store',
+	TEAMS_APP_SUPPORT_URL: 'https://example.test/support',
+	TEAMS_APP_ADMIN_GUIDE_URL: 'https://example.test/administrators'
+};
+const PACKAGES = [
+	['a home tenant’s own Teams app', SETTINGS],
+	['the Teams Store’s Teams app', STORE_SETTINGS]
+] as const;
 
 // The package's other files, which its manifest names.
 const filesOfManifest = z.object({
@@ -45,6 +55,15 @@ const filesOfManifest = z.object({
 		additionalLanguages: z.array(z.object({ languageTag: z.string(), file: z.string() }))
 	})
 });
+// The keys that Microsoft's schema of a language file takes, as they are or by a pattern.
+const languageFileSchema = z.object({
+	properties: z.record(z.string(), z.unknown()),
+	patternProperties: z.record(z.string(), z.unknown())
+});
+const description = z.object({ short: z.string(), full: z.string() });
+const frenchDescription = z
+	.object({ 'description.short': z.string(), 'description.full': z.string() })
+	.transform((texts) => ({ short: texts['description.short'], full: texts['description.full'] }));
 
 interface TeamsAppPackage {
 	readonly names: readonly string[];
@@ -61,16 +80,30 @@ interface PngHeader {
 }
 
 describe('the Teams app package', () => {
-	it('holds, at its root, a manifest and a French language file that Microsoft’s schemas of manifest 1.17 accept, and its two icons', async () => {
-		const { names, manifest, languageFiles, icons } = await writeAndOpenPackage(SETTINGS);
+	it.each(PACKAGES)(
+		'holds, for %s, at its root, a manifest and a French language file that Microsoft’s schemas of manifest 1.17 accept, and its two icons',
+		async (_teamsApp, settings) => {
+			const { names, manifest, languageFiles, icons } = await writeAndOpenPackage(settings);
 
-		expect([...names].sort()).toEqual(['color.png', 'fr.json', 'manifest.json', 'outline.png']);
-		expect(await listSchemaErrors(MANIFEST_SCHEMA, manifest)).toEqual([]);
-		expect(Object.keys(languageFiles)).toEqual(['fr']);
-		expect(await listSchemaErrors(LANGUAGE_FILE_SCHEMA, languageFiles['fr'])).toEqual([]);
-		expect(readPngHeader(icons.color)).toMatchObject({ width: 192, height: 192 });
-		expect(readPngHeader(icons.outline)).toEqual({ width: 32, height: 32, alpha: true });
-	});
+			expect([...names].sort()).toEqual(['color.png', 'fr.json', 'manifest.json', 'outline.png']);
+			expect(await listSchemaErrors(MANIFEST_SCHEMA, manifest)).toEqual([]);
+			expect(Object.keys(languageFiles)).toEqual(['fr']);
+			expect(await listSchemaErrors(LANGUAGE_FILE_SCHEMA, languageFiles['fr'])).toEqual([]);
+			expect(readPngHeader(icons.color)).toMatchObject({ width: 192, height: 192 });
+			expect(readPngHeader(icons.outline)).toEqual({ width: 32, height: 32, alpha: true });
+		}
+	);
+
+	it.each(PACKAGES)(
+		'gives, for %s, each text of its manifest that a language file takes in French too, and no other',
+		async (_teamsApp, settings) => {
+			const { manifest, languageFiles } = await writeAndOpenPackage(settings);
+
+			expect(listTextPlaces(languageFiles['fr']).sort()).toEqual(
+				['$schema', ...(await listTranslatablePlaces(manifest))].sort()
+			);
+		}
+	);
 
 	// Teams shows a person the texts of their language's file, and the manifest's, in its default
 	// language, where the package has none (App localization, updated 2026-07-23, read 2026-12-26).
@@ -176,6 +209,71 @@ describe('the Teams app package', () => {
 		});
 	});
 
+	it('is, for the Teams Store, the app of a home tenant with descriptions of its own, blocked until an administrator allows it, with the administrators’ page and the page that reaches LINAGORA', async () => {
+		const [own, store] = await Promise.all([
+			writeAndOpenPackage(SETTINGS),
+			writeAndOpenPackage(STORE_SETTINGS)
+		]);
+
+		const manifest = z.looseObject({ developer: z.looseObject({}) }).parse(own.manifest);
+		expect(store.manifest).toEqual({
+			...manifest,
+			developer: { ...manifest.developer, websiteUrl: 'https://example.test/support' },
+			description: {
+				short: expect.any(String) as string,
+				full: expect.any(String) as string
+			},
+			defaultBlockUntilAdminAction: true,
+			publisherDocsUrl: 'https://example.test/administrators'
+		});
+	});
+
+	// The rules quoted are those of Microsoft's Teams Store validation guidelines (updated 2026-10-23,
+	// read 2026-12-26).
+	it('describes the Teams Store’s app by the Store’s rules, with the same content in each language', async () => {
+		const { manifest, languageFiles } = await writeAndOpenPackage(STORE_SETTINGS);
+
+		const descriptions = {
+			en: z.object({ description }).parse(manifest).description,
+			fr: frenchDescription.parse(languageFiles['fr'])
+		};
+		for (const [language, { short, full }] of Object.entries(descriptions)) {
+			// "Keep the short description to one sentence."
+			expect(short).toMatch(/^[^.!?]+\.$/u);
+			// "don't repeat your app name"
+			expect(short).not.toContain('Twake Chat');
+			// "write the first reference in the app listing as Microsoft Teams"
+			expect([short, full].map((text) => /(Microsoft )?Teams/u.exec(text)?.[0])).toEqual([
+				'Microsoft Teams',
+				'Microsoft Teams'
+			]);
+			// A long description must not "Exceed 500 words."
+			expect(full.split(/\s+/u).length).toBeLessThanOrEqual(500);
+			// "Way forward guidance is mandatory for both admin and existing users."
+			expect(full).toContain('](https://example.test/administrators)');
+			expect(full).toContain('](https://example.test/support)');
+			// "Supported languages must be displayed in the AppSource app description."
+			const languageNames = new Intl.DisplayNames([language], { type: 'language' });
+			for (const declared of Object.keys(descriptions)) {
+				expect(full).toContain(languageNames.of(declared));
+			}
+		}
+		// "App metadata content must be the same in en-us and other localization languages."
+		expect(makeOutline(descriptions.fr.full)).toEqual(makeOutline(descriptions.en.full));
+	});
+
+	// "Logos are uploaded as a .png file between 216- and 350-pixels square." (Microsoft Marketplace
+	// general listing and offer policies, updated 2026-11-11, read 2026-12-26).
+	it('has beside it the icon of the Teams Store’s listing, at a size that Microsoft takes', async () => {
+		const { width, height } = readPngHeader(
+			await readFile(new URL('../teams-app/listing.png', import.meta.url))
+		);
+
+		expect(height).toBe(width);
+		expect(width).toBeGreaterThanOrEqual(216);
+		expect(width).toBeLessThanOrEqual(350);
+	});
+
 	it('writes the same bytes from the same settings, in any time zone', async () => {
 		// A day apart at any time: a zip that took the current time would date its files differently.
 		const [first, second] = await Promise.all([
@@ -208,6 +306,36 @@ describe('the Teams app package', () => {
 		]);
 	});
 
+	it('names the pages that the Teams Store’s package misses with every other setting that Teams would refuse, and writes no package', async () => {
+		const result = await runBinaryCommand(COMMAND, {
+			...STORE_SETTINGS,
+			TEAMS_APP_VERSION: 'v2',
+			TEAMS_APP_SUPPORT_URL: 'http://example.test/support',
+			TEAMS_APP_ADMIN_GUIDE_URL: ''
+		});
+
+		expect(result.exitCode).toBe(1);
+		expect(result.stdout.length).toBe(0);
+		expect(findInvalidSettingsInLog(result.stderr)).toEqual([
+			{ key: 'TEAMS_APP_ADMIN_GUIDE_URL', problem: 'Missing' },
+			{ key: 'TEAMS_APP_SUPPORT_URL', problem: 'Not an https URL' },
+			{ key: 'TEAMS_APP_VERSION', problem: 'Not a version such as 1.0.0' }
+		]);
+	});
+
+	it('names the package’s kind when it knows no such one, and writes no package', async () => {
+		const result = await runBinaryCommand(COMMAND, {
+			...STORE_SETTINGS,
+			TEAMS_APP_PACKAGE: 'store'
+		});
+
+		expect(result.exitCode).toBe(1);
+		expect(result.stdout.length).toBe(0);
+		expect(findInvalidSettingsInLog(result.stderr)?.map((setting) => setting.key)).toEqual([
+			'TEAMS_APP_PACKAGE'
+		]);
+	});
+
 	it('names the Twake Chat web client’s URL when it is not one, and writes no package', async () => {
 		const result = await runBinaryCommand(COMMAND, {
 			...SETTINGS,
@@ -223,7 +351,8 @@ describe('the Teams app package', () => {
 
 	it.each([
 		['on another origin than the Twake Chat web client’s', 'https://other.example.test/?teams'],
-		['with a port', 'https://chat.example.test:8443/?teams']
+		['with a port', 'https://chat.example.test:8443/?teams'],
+		['whose address is no URL', 'chat.example.test/?teams']
 	])('refuses a tab %s, and writes no package', async (_case, contentUrl) => {
 		const result = await runBinaryCommand(COMMAND, {
 			...SETTINGS,
@@ -282,6 +411,39 @@ async function readJsonEntry(file: string, name: string): Promise<unknown> {
 
 function digest(bytes: Buffer): string {
 	return createHash('sha256').update(bytes).digest('hex');
+}
+
+// Where each text of a JSON document stands, as a language file names it: `staticTabs[0].name`.
+function listTextPlaces(value: unknown, place = ''): string[] {
+	if (typeof value === 'string') return [place];
+	if (Array.isArray(value)) {
+		return value.flatMap((item, index) => listTextPlaces(item, `${place}[${index}]`));
+	}
+	if (typeof value !== 'object' || value === null) return [];
+	return Object.entries(value).flatMap(([key, item]) =>
+		listTextPlaces(item, place === '' ? key : `${place}.${key}`)
+	);
+}
+
+// The texts of the manifest that a language file may hold, by Microsoft's schema of one.
+async function listTranslatablePlaces(manifest: unknown): Promise<readonly string[]> {
+	const { properties, patternProperties } = languageFileSchema.parse(
+		JSON.parse(await readFile(LANGUAGE_FILE_SCHEMA, 'utf8'))
+	);
+	const patterns = Object.keys(patternProperties).map((pattern) => new RegExp(pattern));
+	return listTextPlaces(manifest).filter(
+		(place) =>
+			place !== '$schema' &&
+			(place in properties || patterns.some((pattern) => pattern.test(place)))
+	);
+}
+
+// What each line of a Markdown text is, and the links it holds, without its words.
+function makeOutline(markdown: string): readonly string[] {
+	return markdown.split('\n').map((line) => {
+		const kind = /^(?:- |\d+\. |\*\*|$)/u.exec(line)?.[0] ?? 'text';
+		return [kind, ...(line.match(/\]\([^)]+\)/gu) ?? [])].join(' ');
+	});
 }
 
 // The errors of one of Microsoft's schemas for this document, none when it accepts it.

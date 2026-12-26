@@ -205,14 +205,22 @@ export function loadTenantCommandSettings(
 }
 
 // Teams accesses a tab's pages over HTTPS (Microsoft's page apps-package, updated 2026-06-30, read
-// 2026-12-17); the publisher's pages that the manifest links to take HTTPS too.
-const httpsUrl = z.url({ protocol: /^https$/, error: 'Not an https URL' });
+// 2026-12-17); the publisher's pages that the manifest links to take HTTPS too. It aborts, as httpUrl
+// does.
+const httpsUrl = z.url({ protocol: /^https$/, error: 'Not an https URL', abort: true });
+
+// Whose Teams app the package holds: a home tenant's own, which its tenant admin uploads to the org
+// catalog, or the Teams Store's, which LINAGORA submits to Microsoft for every tenant (#499).
+const TEAMS_APP_PACKAGES = ['home-tenant', 'teams-store'] as const;
 
 // The Teams app package is written from these, apart from the notification service's other settings
 // (#198). It takes their names for the Microsoft Entra app, the Twake Chat web client and the tab's
 // entity id.
 const teamsAppPackageSchema = z
 	.object({
+		TEAMS_APP_PACKAGE: setting(
+			z.enum(TEAMS_APP_PACKAGES, 'Neither home-tenant nor teams-store').default('home-tenant')
+		),
 		MICROSOFT_CLIENT_ID: serviceShape.MICROSOFT_CLIENT_ID,
 		TWAKE_CHAT_URL: twakeChatShape.TWAKE_CHAT_URL,
 		TEAMS_TAB_ENTITY_ID: tabEntityId,
@@ -249,6 +257,19 @@ const teamsAppPackageSchema = z
 		{ when: (payload) => payload.issues.length === 0 }
 	);
 
+// The Teams Store's package takes these besides. A home tenant's own reads neither.
+const teamsStorePagesSchema = z.object({
+	TEAMS_APP_SUPPORT_URL: setting(httpsUrl),
+	TEAMS_APP_ADMIN_GUIDE_URL: setting(httpsUrl)
+});
+
+export interface TeamsStorePages {
+	// Where anyone reaches LINAGORA, without a sign-in.
+	readonly supportUrl: string;
+	// The steps that a tenant admin takes before they allow the Teams app.
+	readonly adminGuideUrl: string;
+}
+
 export interface TeamsAppPackageSettings {
 	// The Teams app's Microsoft Entra app, whose client id is the Teams app's id too.
 	readonly clientId: string;
@@ -259,14 +280,24 @@ export interface TeamsAppPackageSettings {
 	// The privacy statement and terms of use of the organization that runs the notification service.
 	readonly privacyUrl: string;
 	readonly termsOfUseUrl: string;
+	// Null in a home tenant's own package.
+	readonly storePages: TeamsStorePages | null;
 }
 
 export function loadTeamsAppPackageSettings(
 	env: NodeJS.ProcessEnv
 ): SettingsResult<TeamsAppPackageSettings> {
 	const parsed = teamsAppPackageSchema.safeParse(env);
-	if (!parsed.success) return { ok: false, invalid: listInvalidSettings(env, parsed.error) };
+	const parsedPages =
+		env['TEAMS_APP_PACKAGE'] === 'teams-store' ? teamsStorePagesSchema.safeParse(env) : null;
+	if (!parsed.success || parsedPages?.success === false) {
+		return {
+			ok: false,
+			invalid: listFailedParses(env, parsedPages === null ? [parsed] : [parsed, parsedPages])
+		};
+	}
 	const values = parsed.data;
+	const pages = parsedPages?.data ?? null;
 	return {
 		ok: true,
 		value: {
@@ -278,7 +309,14 @@ export function loadTeamsAppPackageSettings(
 			},
 			version: values.TEAMS_APP_VERSION,
 			privacyUrl: values.TEAMS_APP_PRIVACY_URL,
-			termsOfUseUrl: values.TEAMS_APP_TERMS_URL
+			termsOfUseUrl: values.TEAMS_APP_TERMS_URL,
+			storePages:
+				pages === null
+					? null
+					: {
+							supportUrl: pages.TEAMS_APP_SUPPORT_URL,
+							adminGuideUrl: pages.TEAMS_APP_ADMIN_GUIDE_URL
+						}
 		}
 	};
 }
