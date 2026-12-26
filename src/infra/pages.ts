@@ -6,9 +6,12 @@ import { pickLanguage, type Language } from '../i18n/languages.js';
 import { normalizePageSpaces } from '../i18n/typography.js';
 import { escapeHtml } from './html.js';
 
-// A page a browser sees, in the one language its Accept-Language header prefers among the seven.
-// None caches, and none sends its address on as a referrer: a sign-in URL's token and a file URL's
-// secret are in theirs.
+// The pages that the bridge and the platform render for a browser, the console's apart: one document, one
+// stylesheet and one set of headers for all of them, so that the person who links their Teams account and
+// the tenant admin who connects a tenant read pages that look alike.
+
+// A page that says one thing, in the one language the browser's Accept-Language header prefers among the
+// seven, and that leads back to Twake Chat where it has the address.
 export interface Page {
 	readonly status: number;
 	readonly language: Language;
@@ -39,32 +42,22 @@ function makeLanguageHeaders(language: Language): Record<string, string> {
 }
 
 export async function sendPage(reply: FastifyReply, page: Page): Promise<FastifyReply> {
-	const back =
-		page.backTo === null
-			? ''
-			: `<p><a href="${escapeHtml(page.backTo)}">${escapeHtml(CATALOGUES[page.language].common.backToTwakeChat)}</a></p>\n`;
-	return reply
-		.code(page.status)
-		.headers({
-			'cache-control': 'no-store',
-			'referrer-policy': 'no-referrer',
-			...makeLanguageHeaders(page.language)
-		})
-		.type('text/html; charset=utf-8')
-		.send(
-			normalizePageSpaces(
-				page.language,
-				[
-					'<!doctype html>',
-					`<html lang="${page.language}">`,
-					'<meta charset="utf-8">',
-					`<title>${escapeHtml(page.title)}</title>`,
-					`<h1>${escapeHtml(page.title)}</h1>`,
-					`<p>${escapeHtml(page.message)}</p>`,
-					`${back}</html>`
-				].join('\n')
-			)
-		);
+	const { status, language, title, message, backTo } = page;
+	const { backToTwakeChat } = CATALOGUES[language].common;
+	const body = [
+		`<h1>${escapeHtml(title)}</h1>`,
+		`<p>${escapeHtml(message)}</p>`,
+		...(backTo === null
+			? []
+			: [
+					`<p><a class="continue" href="${escapeHtml(backTo)}">${escapeHtml(backToTwakeChat)}</a></p>`
+				])
+	];
+	return sendRenderedPage(reply, {
+		status,
+		language,
+		html: renderDocument(language, title, body)
+	});
 }
 
 // One stylesheet for every page, whose hash the content security policy names: no page runs a
@@ -114,7 +107,8 @@ export async function sendRenderedPage(
 	return reply
 		.code(page.status)
 		.headers({
-			// The URL of each page may hold a token: nothing keeps it, and nothing sends it on.
+			// The URL of a page may hold a token, or the secret of a file URL: nothing keeps it, and nothing
+			// sends it on.
 			'cache-control': 'no-store',
 			'referrer-policy': 'no-referrer',
 			'content-security-policy':

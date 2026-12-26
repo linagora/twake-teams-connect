@@ -45,7 +45,8 @@ const SHOWN_TYPES = new Set([
 // What every answer under /files holds, a file or a page: the browser guesses no other type and
 // runs nothing the answer holds, while a PDF and an image still show (Chrome, 2026-12-12:
 // docs/research/2026-12-12-file-url-headers.md); no cache keeps it, and no referrer carries the
-// URL's secret on.
+// URL's secret on. A page goes with the policy of every page instead of this one (sendPage), since it
+// holds its own stylesheet and shows no file.
 const SAFETY_HEADERS = {
 	'x-content-type-options': 'nosniff',
 	'content-security-policy':
