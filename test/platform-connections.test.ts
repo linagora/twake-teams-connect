@@ -578,25 +578,26 @@ describe('a tenant admin connects a tenant through a connection URL', () => {
 			expect(opened.status).toBe(200);
 			expect(used.status).toBe(410);
 			expect(await readPartnerNames()).toEqual([NORTHWIND.name, ALPINE.name, SUMMIT.name]);
-			// The trace has both uses: the one that connected the tenant, then the one the bridge refused,
-			// which touched nothing of its tenants, and the visit of the URL that was used, which failed.
-			const uses = await readUses();
-			const [connectedUse, refusedUse] = uses
-				.filter(({ outcome }) => outcome !== 'failed')
-				.slice(-2);
-			expect(uses.at(-1)).toMatchObject({ outcome: 'failed', step: 'open', reason: 'used' });
-			expect(connectedUse).toMatchObject({ outcome: 'done' });
-			expect(connectedUse?.targets).toContainEqual({
-				kind: 'tenant',
-				id: SUMMIT.id,
-				change: 'added'
-			});
-			expect(refusedUse).toMatchObject({
-				outcome: 'invalid',
+			// The trace has the use that connected the tenant, the one the bridge refused, which touched
+			// nothing of its tenants, and the visit of the URL that was used, which failed. The first two
+			// ended one right after the other, and each is recorded once it ended, out of the bridge's
+			// turn: either can come first in the trace, so that they are told apart by what they did.
+			const isConnectedUse = ({ targets }: TracedUse): boolean =>
+				targets.some(({ id, change }) => id === SUMMIT.id && change === 'added');
+			const uses = await waitForValue(async () => {
+				const read = await readUses();
+				return read.some(isConnectedUse) ? read : null;
+			}, 'the record of the use that connected the tenant');
+			expect(uses.find(isConnectedUse)).toMatchObject({ outcome: 'done' });
+			expect(uses.filter(({ outcome }) => outcome === 'invalid').at(-1)).toMatchObject({
 				targets: [
 					{ kind: 'bridge', id: bridge.id, change: null },
 					{ kind: 'connection', id: expect.any(String) as string, change: null }
 				]
+			});
+			expect(uses.filter(({ outcome }) => outcome === 'failed').at(-1)).toMatchObject({
+				step: 'open',
+				reason: 'used'
 			});
 		},
 		RESTART_TIMEOUT_MS
