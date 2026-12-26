@@ -158,6 +158,7 @@ export interface TenantSetupSession {
 	readOrganization(): Promise<AdapterResult<TenantOrganization>>;
 	// The enterprise application of an app in the tenant, or null where the tenant holds none.
 	findApplication(appId: string): Promise<AdapterResult<EnterpriseApplication | null>>;
+	// Adds the app to the tenant, as an enterprise application that the Entra admin center lists.
 	addApplication(appId: string): Promise<AdapterResult<EnterpriseApplication>>;
 	// Gives the application these permissions of Microsoft Graph for every account of the tenant: it
 	// makes the grant, or adds to the one it finds the permissions that one lacks, and removes none. It
@@ -272,6 +273,12 @@ const invitationSchema = z.object({ status: z.string().optional(), invitedUser: 
 // role" (Grant an appRoleAssignment for a service principal, updated 2025-07-23, read 2026-12-24),
 // as the runs of 2026-12-22 to 24 assigned accounts with it.
 const DEFAULT_ACCESS_ROLE = '00000000-0000-0000-0000-000000000000';
+// The tag that has the Entra admin center list an enterprise application: "if you intend for this
+// service principal to show up in the All Applications list in the admin portal, you need to set this
+// value" (New-AzureADServicePrincipal, updated 2025-07-11, read 2026-12-26). As it opens, the list left
+// out an app that the Azure CLI had added to the test tenant with its client id alone (2026-12-12 and
+// 2026-12-26).
+const LISTED_IN_ADMIN_CENTER = 'WindowsAzureActiveDirectoryIntegratedApp';
 // Where Microsoft sends a guest after it redeemed an invitation: Graph asks for an address, and the
 // invitation's redemption URL is never given out, since the bridge's own sign-in accepts the invitation.
 // The runs of 2026-12-22 to 24 sent it to the tenant's page of My Apps.
@@ -413,7 +420,11 @@ function makeSession(
 		findApplication,
 		addApplication: async (appId) => {
 			const added = await call(
-				{ method: 'POST', path: '/servicePrincipals', body: { appId } },
+				{
+					method: 'POST',
+					path: '/servicePrincipals',
+					body: { appId, tags: [LISTED_IN_ADMIN_CENTER] }
+				},
 				applicationSchema
 			);
 			if (added.ok) made.add(added.value.id);

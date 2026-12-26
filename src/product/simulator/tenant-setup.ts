@@ -95,7 +95,10 @@ const ASSIGNMENTS_PAGE_SIZE = 10;
 // The access that an assignment gives where the app defines no role of its own.
 const DEFAULT_ACCESS_ROLE = '00000000-0000-0000-0000-000000000000';
 
-const newApplication = z.object({ appId: z.guid().transform((id) => id.toLowerCase()) });
+const newApplication = z.object({
+	appId: z.guid().transform((id) => id.toLowerCase()),
+	tags: z.array(z.string()).optional()
+});
 const newGrant = z.object({
 	clientId: z.guid(),
 	consentType: z.enum(['AllPrincipals', 'Principal']),
@@ -280,7 +283,11 @@ export function registerTenantSetupRoutes(
 		if (!parsed.success) {
 			return sendGraphError(reply, 400, 'Request_BadRequest', 'Invalid value for the appId.');
 		}
-		const added = directory.addApplication(authorized.user.tenantId, parsed.data.appId);
+		const added = directory.addApplication(
+			authorized.user.tenantId,
+			parsed.data.appId,
+			parsed.data.tags
+		);
 		if (added === 'unknown app') {
 			return sendGraphError(
 				reply,

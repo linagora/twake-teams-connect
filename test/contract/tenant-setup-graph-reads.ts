@@ -10,6 +10,7 @@ export interface TenantApplication {
 	readonly appId: string;
 	readonly displayName: string;
 	readonly assignmentRequired: boolean;
+	readonly tags: readonly string[];
 }
 
 export interface TenantGrant {
@@ -51,7 +52,8 @@ const applicationsSchema = z.object({
 			id: z.string().min(1),
 			appId: z.string().min(1),
 			displayName: z.string().nullish(),
-			appRoleAssignmentRequired: z.boolean().optional()
+			appRoleAssignmentRequired: z.boolean().optional(),
+			tags: z.array(z.string()).default([])
 		})
 	)
 });
@@ -154,7 +156,7 @@ export function makeTenantReader({ graphUrl, getToken, sleep }: TenantReaderDeps
 			const answer = applicationsSchema.parse(
 				await call(
 					'GET',
-					`/servicePrincipals?$filter=${encodeURIComponent(`appId eq '${appId}'`)}&$select=id,appId,displayName,appRoleAssignmentRequired`
+					`/servicePrincipals?$filter=${encodeURIComponent(`appId eq '${appId}'`)}&$select=id,appId,displayName,appRoleAssignmentRequired,tags`
 				)
 			);
 			const found = answer.value[0];
@@ -164,7 +166,8 @@ export function makeTenantReader({ graphUrl, getToken, sleep }: TenantReaderDeps
 						id: found.id,
 						appId: found.appId,
 						displayName: found.displayName ?? '',
-						assignmentRequired: found.appRoleAssignmentRequired ?? false
+						assignmentRequired: found.appRoleAssignmentRequired ?? false,
+						tags: found.tags
 					};
 		},
 		listGrants: async (applicationId) =>

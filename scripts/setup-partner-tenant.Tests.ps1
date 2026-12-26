@@ -170,6 +170,7 @@ BeforeAll {
 				'^POST /v1\.0/servicePrincipals$' {
 					$application = @{
 						id = 'bridge-sp'; appId = $content.appId; appRoleAssignmentRequired = [bool]$content.appRoleAssignmentRequired
+						tags = $content.tags
 					}
 					$tenant.ServicePrincipals.Add($application)
 					return $application
@@ -297,6 +298,7 @@ Describe 'The partner tenant admin''s script' {
 			)
 			$application = $tenant.ServicePrincipals | Where-Object { $_.appId -eq $script:AppId }
 			$application.appRoleAssignmentRequired | Should -BeTrue
+			$application.tags | Should -Be @('WindowsAzureActiveDirectoryIntegratedApp')
 			$tenant.Grants.Count | Should -Be 1
 			$tenant.Grants[0].clientId | Should -Be $application.id
 			$tenant.Grants[0].consentType | Should -Be 'AllPrincipals'
