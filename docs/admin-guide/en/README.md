@@ -60,7 +60,7 @@ About the connection URL:
 
 Once the tenant is connected, it appears in Twake Pro under Microsoft tenants, with the name and the email domains that Microsoft gave, and the bridge goes to Starting, then to Running after a few minutes. If a connection does not finish, the list Connection URLs not used yet shows the reason of the last attempt under the URL, and what the administrator does about it, which is usually to open the URL again.
 
-The page that ends the administrator's session shows No one for now at the step that assigns the accounts, since the allowlist is still empty, and tells how to assign them by hand. The update URL of step 6 does it in their place: tell them to wait for it.
+The page that ends the administrator's session shows No one for now at the step that assigns the accounts, since the allowlist is still empty. Under What comes next, it tells them to wait for the update URL of step 6: they have nothing to do before it.
 
 ### 3. Decide who needs an account where
 

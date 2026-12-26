@@ -479,7 +479,7 @@ describe("the platform sets a partner tenant up, invites the guest accounts of i
 			fr.requireAssignmentStep,
 			fr.leftIntro,
 			fr.script(microsoft.clientId),
-			fr.setup.progress.nobody
+			fr.setup.progress.nobody.partner
 		]) {
 			expect(page.html).not.toContain(makePageText('fr', text));
 		}

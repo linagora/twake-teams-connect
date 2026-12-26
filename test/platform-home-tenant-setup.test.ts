@@ -388,7 +388,7 @@ describe('the platform sets a home tenant up and assigns the accounts of its all
 			expect((await readTenants()).partners.find(({ id }) => id === PARTNER.id)?.setup).toBe(
 				'done'
 			);
-			expect(partnerPage.html).toContain(makePageText('fr', fr.setup.progress.nobody));
+			expect(partnerPage.html).toContain(makePageText('fr', fr.setup.progress.nobody.partner));
 			for (const step of [fr.inviteStep, fr.assignGuestsStep]) {
 				expect(partnerPage.html).toContain(makePageText('fr', step));
 			}
@@ -441,7 +441,7 @@ describe('the platform sets a home tenant up and assigns the accounts of its all
 			expect(page.html).not.toContain(makePageText('fr', fr.requireAssignmentStep));
 			// Microsoft no longer lets every account in, so the page does not say it does.
 			expect(page.html).not.toContain(makePageText('fr', fr.leftIntro));
-			expect(page.html).not.toContain(makePageText('fr', fr.setup.progress.nobody));
+			expect(page.html).not.toContain(makePageText('fr', fr.setup.progress.nobody.home));
 
 			// What the tenant holds: the app with its six permissions for everyone, the accounts of
 			// the allowlist assigned and no other, assignment required, and nothing of the onboarding
@@ -524,7 +524,7 @@ describe('the platform sets a home tenant up and assigns the accounts of its all
 			expect(page.html).toContain(makeStepLine('fr', 'assignment', 'nobody'));
 			expect(page.html).not.toContain(makeStepLine('fr', 'assignment', 'done'));
 			expect(page.html).toContain(makePageText('fr', fr.setup.done));
-			expect(page.html).toContain(makePageText('fr', fr.setup.progress.nobody));
+			expect(page.html).toContain(makePageText('fr', fr.setup.progress.nobody.home));
 			expect(page.html).toContain(makePageText('fr', fr.assignStep));
 			expect(page.html).not.toContain(makePageText('fr', fr.requireAssignmentStep));
 			expect(page.html).not.toContain(makePageText('fr', fr.leftIntro));
@@ -542,7 +542,7 @@ describe('the platform sets a home tenant up and assigns the accounts of its all
 					'accept-language': language
 				});
 				expect(localized.html).toContain(
-					makePageText(language, CATALOGUES[language].connection.setup.progress.nobody)
+					makePageText(language, CATALOGUES[language].connection.setup.progress.nobody.home)
 				);
 				expect(localized.html, language).toContain(makeStepLine(language, 'assignment', 'nobody'));
 				expect(localized.html, language).toContain(makeStepLine(language, 'requirement', 'done'));

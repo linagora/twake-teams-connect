@@ -192,7 +192,14 @@ export const ENGLISH: Catalogue = {
 					'own domain': `no account at this address, which is in one of your tenant’s own domains: no guest account is made for it`,
 					'invalid address': `Microsoft does not accept this address for a guest account (a plus sign, for example): no guest account is made for it`
 				},
-				nobody: `No person of the organization’s allowlist is attached to your tenant yet, so the platform assigned nobody. The app now requires assignment: only an account already assigned to it, or a Global Administrator, can sign in. Each person added to the allowlist later needs an account assigned to the app, which a partner tenant must first invite as a guest: do it as the steps below say.`,
+				nextTitle: `What comes next`,
+				nobody: {
+					home: `No one on the organization’s allowlist is attached to your tenant yet: you have nothing to do for now. Once the organization has added people, it sends you an update URL. Open it and sign in with the same account: its session assigns their accounts to the app.`,
+					partner: `No one on the organization’s allowlist is attached to your tenant yet: you have nothing to do for now. Once the organization has added people, it sends you an update URL. Open it and sign in with the same account: its session invites a guest account for each of them and assigns it to the app.`
+				},
+				nobodyUntilThen: `Until then, only an account already assigned to the app, or a Global Administrator, can sign in to it.`,
+				nextByHandTitle: `Or add them by hand`,
+				nextByHandIntro: `Without an update URL, do these steps for each person the organization adds:`,
 				refusals: {
 					'guest invite settings': `Microsoft refused to invite the guest accounts: your tenant’s guest invite settings, or the roles of the account you signed in with, do not allow it. In the Microsoft Entra admin center, under Entra ID, External Identities, External collaboration settings, “Guest invite settings” decides who may invite guests: it must allow your account, or your account must hold the Guest Inviter or the User Administrator role. A change of this setting can take 15 to 60 minutes to apply.`,
 					'cross-tenant access settings': `Microsoft refused to invite a guest account because of your tenant’s cross-tenant access settings: they must allow B2B collaboration with the organization of the person invited, and that organization’s admin must allow it too. In the Microsoft Entra admin center, under Entra ID, External Identities, check the cross-tenant access settings.`,

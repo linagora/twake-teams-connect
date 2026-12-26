@@ -169,12 +169,12 @@ describe('the spaces of a page by the language of its reader', () => {
 	});
 
 	it('gives the French page of a tenant that no entry names a no-break space where its text has a space before a colon', () => {
-		const { nobody } = CATALOGUES.fr.connection.setup.progress;
+		const text = CATALOGUES.fr.connection.setup.progress.nobody.home;
 		const page = renderSetupPage('fr', makeSetupView({ role: 'home' }));
 
-		expect(nobody).toContain(' : ');
-		expect(page.html).toContain(escapeHtml(nobody.replaceAll(' : ', `${NO_BREAK_SPACE}: `)));
-		expect(page.html).not.toContain(escapeHtml(nobody));
+		expect(text).toContain(' : ');
+		expect(page.html).toContain(escapeHtml(text.replaceAll(' : ', `${NO_BREAK_SPACE}: `)));
+		expect(page.html).not.toContain(escapeHtml(text));
 	});
 
 	it('sets no no-break space in a page of the other six languages', () => {

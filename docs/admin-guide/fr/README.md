@@ -60,7 +60,7 @@ La passerelle démarre dès que le tenant d’accueil est connecté. Dans Twake 
 
 Une fois le tenant connecté, il apparaît dans Twake Pro sous Tenants Microsoft, avec le nom et les domaines de messagerie que Microsoft a donnés, et la passerelle passe à Démarrage, puis à En marche après quelques minutes. Si une connexion n’aboutit pas, la liste URL de connexion pas encore utilisées montre, sous l’URL, la raison de la dernière tentative et ce que l’administrateur doit faire, le plus souvent rouvrir l’URL.
 
-La page qui termine la session de l’administrateur affiche Personne pour l’instant à l’étape qui attribue les comptes, puisque la liste d’autorisation est encore vide, et dit comment les attribuer à la main. L’URL de mise à jour de l’étape 6 le fait à sa place : dites-lui de l’attendre.
+La page qui termine la session de l’administrateur affiche Personne pour l’instant à l’étape qui attribue les comptes, puisque la liste d’autorisation est encore vide. Sous La suite, elle lui dit d’attendre l’URL de mise à jour de l’étape 6 : il n’y a rien à faire avant.
 
 ### 3. Décider qui a besoin d’un compte où
 

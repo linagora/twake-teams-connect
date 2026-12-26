@@ -196,7 +196,14 @@ export const VIETNAMESE: Catalogue = {
 					'own domain': `không có tài khoản nào ở địa chỉ này, vốn thuộc một trong các miền riêng của tenant của bạn: nền tảng không tạo tài khoản khách cho địa chỉ này`,
 					'invalid address': `Microsoft không chấp nhận địa chỉ này cho tài khoản khách (ví dụ có dấu cộng): nền tảng không tạo tài khoản khách cho địa chỉ này`
 				},
-				nobody: `Hiện chưa có ai trong danh sách cho phép của tổ chức gắn với tenant của bạn, nên nền tảng không gán cho ai. Ứng dụng giờ yêu cầu gán: chỉ tài khoản đã được gán vào ứng dụng, hoặc một Global Administrator, mới đăng nhập được. Mỗi người được thêm vào danh sách cho phép sau này cần một tài khoản được gán vào ứng dụng; trong tenant đối tác, tài khoản đó phải được mời làm khách trước: hãy tự làm, như các bước bên dưới nêu.`,
+				nextTitle: `Bước tiếp theo`,
+				nobody: {
+					home: `Hiện chưa có ai trong danh sách cho phép của tổ chức gắn với tenant của bạn: lúc này bạn không cần làm gì. Khi đã thêm người, tổ chức sẽ gửi cho bạn một URL cập nhật. Hãy mở URL đó và đăng nhập bằng cùng tài khoản này: phiên sẽ gán tài khoản của những người đó vào ứng dụng.`,
+					partner: `Hiện chưa có ai trong danh sách cho phép của tổ chức gắn với tenant của bạn: lúc này bạn không cần làm gì. Khi đã thêm người, tổ chức sẽ gửi cho bạn một URL cập nhật. Hãy mở URL đó và đăng nhập bằng cùng tài khoản này: phiên sẽ mời một tài khoản khách cho từng người đó rồi gán tài khoản ấy vào ứng dụng.`
+				},
+				nobodyUntilThen: `Cho đến lúc đó, chỉ tài khoản đã được gán vào ứng dụng, hoặc một Global Administrator, mới đăng nhập được vào ứng dụng.`,
+				nextByHandTitle: `Hoặc tự thêm bằng tay`,
+				nextByHandIntro: `Nếu không có URL cập nhật, hãy làm các bước này cho từng người mà tổ chức thêm vào:`,
 				refusals: {
 					'guest invite settings': `Microsoft đã từ chối mời các tài khoản khách: Guest invite settings của tenant của bạn, hoặc các vai trò của tài khoản bạn đã đăng nhập, không cho phép. Trong Microsoft Entra admin center, mục Entra ID, External Identities, External collaboration settings, phần “Guest invite settings” quyết định ai được mời khách: phần này phải cho phép tài khoản của bạn, hoặc tài khoản của bạn phải có vai trò Guest Inviter hoặc User Administrator. Một thay đổi của thiết lập này có thể mất từ 15 đến 60 phút mới có hiệu lực.`,
 					'cross-tenant access settings': `Microsoft đã từ chối mời một tài khoản khách vì Cross-tenant access settings của tenant của bạn: các cài đặt này phải cho phép cộng tác B2B với tổ chức của người được mời, và quản trị viên của tổ chức đó cũng phải cho phép. Trong Microsoft Entra admin center, mục Entra ID, External Identities, hãy kiểm tra Cross-tenant access settings.`,

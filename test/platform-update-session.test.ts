@@ -376,7 +376,7 @@ describe('an update URL applies the changes waiting in a tenant that a session s
 		for (const text of [
 			...Object.values(fr.progress),
 			fr.setup.done,
-			fr.setup.progress.nobody,
+			fr.setup.progress.nobody.partner,
 			fr.leftIntro,
 			fr.assignStep,
 			fr.inviteStep
