@@ -143,7 +143,7 @@ export const ITALIAN: Catalogue = {
 			declinedMessage:
 				'Ha rifiutato l’applicazione di onboarding, quindi la piattaforma non prepara nulla nel Suo tenant. Può comunque connettere il Suo tenant: dia il consenso all’applicazione sulla pagina di Microsoft, poi prepari a mano il Suo tenant.',
 			declinedLabel: `Dare il consenso all’applicazione ${APP_NAME}`,
-			done: `La piattaforma ha aggiunto l’applicazione ${APP_NAME} al Suo tenant e le ha concesso le sue sei autorizzazioni per tutti gli account del Suo tenant. Ha poi eliminato dal Suo tenant la propria applicazione di onboarding e non ha conservato alcun token.`,
+			done: `L’applicazione ${APP_NAME} è nel Suo tenant e vi detiene le sue sei autorizzazioni per tutti gli account del Suo tenant. La piattaforma ha eliminato dal Suo tenant la propria applicazione di onboarding e non ha conservato alcun token.`,
 			incomplete: {
 				application: `La piattaforma non ha potuto aggiungere l’applicazione ${APP_NAME} al Suo tenant: Microsoft ha rifiutato o non ha risposto. Dia il consenso all’applicazione sulla pagina di Microsoft, come dice la guida, poi esegua i passaggi qui sotto.`,
 				grant: `La piattaforma ha aggiunto l’applicazione ${APP_NAME} al Suo tenant, ma non ha potuto concederle le sue autorizzazioni: Microsoft ha rifiutato o non ha risposto. Dia il consenso all’applicazione sulla pagina di Microsoft, come dice la guida, poi esegua i passaggi qui sotto.`,
@@ -155,6 +155,11 @@ export const ITALIAN: Catalogue = {
 			},
 			progress: {
 				title: `Preparazione del Suo tenant`,
+				unfinishedTitle: `Preparazione da terminare`,
+				stoppedTitle: `Preparazione interrotta`,
+				leftAgain: (steps) =>
+					`Come la sessione precedente, e per lo stesso motivo, questa sessione non ha potuto terminare ${steps.length > 1 ? 'questi passaggi' : 'questo passaggio'}: ${steps.map((step) => `«${step}»`).join(', ')}.`,
+				leftAgainRole: `Verifichi che l’account con cui ha effettuato l’accesso abbia ora uno dei ruoli indicati qui sotto per ciascun passaggio.`,
 				running: `La piattaforma sta preparando il Suo tenant, nella Sua sessione. Questa pagina si aggiorna da sola ogni pochi secondi durante la preparazione: la aggiorni Lei stesso se non lo fa.`,
 				stepsTitle: `I passaggi della preparazione`,
 				steps: {
@@ -183,6 +188,8 @@ export const ITALIAN: Catalogue = {
 					`Account guest conservati: ${count}. O l’elenco di elementi consentiti di un’altra organizzazione li nomina ancora, oppure la loro persona è tornata, oppure la loro assegnazione non è stata rimossa.`,
 				optionalHeld: (list) =>
 					`Autorizzazioni facoltative che l’applicazione detiene nel Suo tenant: ${list}.`,
+				optionalMissing: (list) =>
+					`Autorizzazioni facoltative che l’applicazione non detiene, secondo l’ultima registrazione della piattaforma: ${list}. Il bridge funziona anche senza di esse; potrà darle più tardi, con un URL di aggiornamento che l’organizzazione Le invierà.`,
 				peopleTitle: `Persone a cui la piattaforma non ha potuto assegnare l’applicazione`,
 				peopleIntro: `La piattaforma non ha trovato alcun account, o ne ha trovati diversi, all’indirizzo e-mail di queste persone dell’elenco di elementi consentiti, e non ne ha assegnato nessuno. Corregga l’indirizzo nell’elenco o l’account, poi assegni Lei stesso l’account, come indicano i passaggi qui sotto.`,
 				peopleReasons: {
@@ -191,7 +198,7 @@ export const ITALIAN: Catalogue = {
 					'own domain': `nessun account a questo indirizzo, che appartiene a uno dei domini propri del Suo tenant: per esso non viene creato alcun account guest`,
 					'invalid address': `Microsoft non accetta questo indirizzo per un account guest (per esempio un segno più): per esso non viene creato alcun account guest`
 				},
-				nobody: `Nessuna persona dell’elenco di elementi consentiti dell’organizzazione è ancora collegata al Suo tenant, quindi la piattaforma non ha assegnato nessuno, e l’applicazione, che ora richiede l’assegnazione, non lascia entrare nessuno. Ogni persona aggiunta in seguito all’elenco ha bisogno di un account assegnato all’applicazione, che un tenant partner deve prima invitare come guest: lo faccia come indicano i passaggi qui sotto.`,
+				nobody: `Nessuna persona dell’elenco di elementi consentiti dell’organizzazione è ancora collegata al Suo tenant, quindi la piattaforma non ha assegnato nessuno. L’applicazione ora richiede l’assegnazione: può accedere solo un account che le è già assegnato, o un Global Administrator. Ogni persona aggiunta in seguito all’elenco ha bisogno di un account assegnato all’applicazione, che un tenant partner deve prima invitare come guest: lo faccia come indicano i passaggi qui sotto.`,
 				refusals: {
 					'guest invite settings': `Microsoft ha rifiutato di invitare gli account guest: le impostazioni invito guest (Guest invite settings) del Suo tenant, o i ruoli dell’account con cui ha effettuato l’accesso, non lo consentono. Nell’interfaccia di amministrazione di Microsoft Entra, in Entra ID, Identità esterne (External Identities), Impostazioni di collaborazione esterna (External collaboration settings), «Impostazioni invito guest» stabilisce chi può invitare ospiti: deve consentirlo al Suo account, oppure il Suo account deve avere il ruolo Mittente dell’invito guest (Guest Inviter) o Amministratore utenti (User Administrator). Una modifica può richiedere da 15 a 60 minuti per essere applicata. Poi inviti Lei stesso gli account guest, come indicano i passaggi qui sotto.`,
 					'cross-tenant access settings': `Microsoft ha rifiutato di invitare un account guest a causa delle impostazioni di accesso tra tenant (Cross-tenant access settings) del Suo tenant: devono consentire la collaborazione B2B con l’organizzazione della persona invitata, e anche l’amministratore di quell’organizzazione deve consentirla. Nell’interfaccia di amministrazione di Microsoft Entra, in Entra ID, Identità esterne (External Identities), controlli le impostazioni di accesso tra tenant. Poi inviti Lei stesso gli account guest, come indicano i passaggi qui sotto.`,

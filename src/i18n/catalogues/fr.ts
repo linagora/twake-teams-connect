@@ -141,7 +141,7 @@ export const FRENCH: Catalogue = {
 			declinedMessage:
 				'Vous avez refusé l’application d’onboarding : la plateforme ne prépare rien dans votre tenant. Vous pouvez quand même connecter votre tenant : consentez à l’application sur la page de Microsoft, puis préparez votre tenant à la main.',
 			declinedLabel: `Consentir à l’application ${APP_NAME}`,
-			done: `La plateforme a ajouté l’application ${APP_NAME} à votre tenant et lui a accordé ses six permissions pour tous les comptes de votre tenant. Elle a ensuite supprimé son application d’onboarding de votre tenant et n’a gardé aucun jeton.`,
+			done: `L’application ${APP_NAME} est dans votre tenant et y détient ses six permissions pour tous les comptes de votre tenant. La plateforme a supprimé son application d’onboarding de votre tenant et n’a gardé aucun jeton.`,
 			incomplete: {
 				application: `La plateforme n’a pas pu ajouter l’application ${APP_NAME} à votre tenant : Microsoft a refusé, ou n’a pas répondu. Consentez à l’application sur la page de Microsoft, comme le dit le guide, puis faites les étapes ci-dessous.`,
 				grant: `La plateforme a ajouté l’application ${APP_NAME} à votre tenant, mais n’a pas pu lui accorder ses permissions : Microsoft a refusé, ou n’a pas répondu. Consentez à l’application sur la page de Microsoft, comme le dit le guide, puis faites les étapes ci-dessous.`,
@@ -153,6 +153,11 @@ export const FRENCH: Catalogue = {
 			},
 			progress: {
 				title: `Préparation de votre tenant`,
+				unfinishedTitle: `Préparation à terminer`,
+				stoppedTitle: `Préparation arrêtée`,
+				leftAgain: (steps) =>
+					`Comme la précédente, et pour la même raison, cette session n’a pas pu terminer ${steps.length > 1 ? 'ces étapes' : 'cette étape'} : ${steps.map((step) => `« ${step} »`).join(', ')}.`,
+				leftAgainRole: `Vérifiez que le compte avec lequel vous vous êtes connecté a maintenant l’un des rôles nommés ci-dessous pour chaque étape.`,
 				running: `La plateforme prépare votre tenant, dans votre session. Cette page se rafraîchit d’elle-même toutes les quelques secondes pendant la préparation : rafraîchissez-la vous-même si elle ne le fait pas.`,
 				stepsTitle: `Les étapes de la préparation`,
 				steps: {
@@ -181,6 +186,8 @@ export const FRENCH: Catalogue = {
 					`Comptes invités conservés : ${count}. Soit la liste d’autorisation d’une autre organisation les nomme encore, soit leur personne est revenue, soit leur attribution n’a pas été retirée.`,
 				optionalHeld: (list) =>
 					`Permissions facultatives que l’application détient dans votre tenant : ${list}.`,
+				optionalMissing: (list) =>
+					`Permissions facultatives que l’application ne détient pas, d’après le dernier enregistrement de la plateforme : ${list}. La passerelle fonctionne sans elles ; vous pourrez les donner plus tard, avec une URL de mise à jour que l’organisation vous enverra.`,
 				peopleTitle: `Personnes que la plateforme n’a pas pu attribuer`,
 				peopleIntro: `La plateforme n’a trouvé aucun compte, ou plusieurs, à l’adresse e-mail de ces personnes de la liste d’autorisation, et n’en a attribué aucun. Corrigez l’adresse dans la liste d’autorisation ou le compte, puis attribuez vous-même le compte, comme le disent les étapes ci-dessous.`,
 				peopleReasons: {
@@ -189,7 +196,7 @@ export const FRENCH: Catalogue = {
 					'own domain': `aucun compte à cette adresse, qui est dans l’un des domaines propres de votre tenant : aucun compte invité n’est créé pour elle`,
 					'invalid address': `Microsoft n’accepte pas cette adresse pour un compte invité (un signe plus, par exemple) : aucun compte invité n’est créé pour elle`
 				},
-				nobody: `Aucune personne de la liste d’autorisation de l’organisation n’est encore rattachée à votre tenant : la plateforme n’a donc attribué personne, et l’application, qui exige désormais l’attribution, ne laisse entrer personne. Chaque personne ajoutée plus tard à la liste d’autorisation a besoin d’un compte attribué à l’application, qu’un tenant partenaire doit d’abord inviter comme invité : faites-le comme le disent les étapes ci-dessous.`,
+				nobody: `Aucune personne de la liste d’autorisation de l’organisation n’est encore rattachée à votre tenant : la plateforme n’a donc attribué personne. L’application exige désormais l’attribution : seul un compte qui lui est déjà attribué, ou un Administrateur général (Global Administrator), peut s’y connecter. Chaque personne ajoutée plus tard à la liste d’autorisation a besoin d’un compte attribué à l’application, qu’un tenant partenaire doit d’abord inviter comme invité : faites-le comme le disent les étapes ci-dessous.`,
 				refusals: {
 					'guest invite settings': `Microsoft a refusé d’inviter les comptes invités : les paramètres d’invitation d’invités (Guest invite settings) de votre tenant, ou les rôles du compte avec lequel vous êtes connecté, ne le permettent pas. Dans le centre d’administration Microsoft Entra, sous Entra ID, Identités externes (External Identities), Paramètres de collaboration externe (External collaboration settings), « Paramètres d’invitation d’invités » décide qui peut inviter des invités : il doit autoriser votre compte, ou votre compte doit avoir le rôle Inviteur d’invités (Guest Inviter) ou Administrateur d’utilisateurs (User Administrator). Un changement peut mettre de 15 à 60 minutes à s’appliquer. Invitez ensuite vous-même les comptes invités, comme le disent les étapes ci-dessous.`,
 					'cross-tenant access settings': `Microsoft a refusé d’inviter un compte invité à cause des paramètres d’accès inter-abonnés (Cross-tenant access settings) de votre tenant : ils doivent autoriser la collaboration B2B avec l’organisation de la personne invitée, et l’administrateur de cette organisation doit l’autoriser aussi. Dans le centre d’administration Microsoft Entra, sous Entra ID, Identités externes (External Identities), vérifiez les paramètres d’accès inter-abonnés. Invitez ensuite vous-même les comptes invités, comme le disent les étapes ci-dessous.`,

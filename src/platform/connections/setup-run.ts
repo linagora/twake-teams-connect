@@ -210,6 +210,7 @@ export async function startSetupRun(deps: ConnectionDeps, input: SetupRunInput):
 		plan: makePlan(connection.role, input.guestIds.length > 0),
 		done: [],
 		left: [],
+		leftBefore: input.update?.leftBefore ?? [],
 		running: null,
 		named: 0,
 		invited: 0,
@@ -1191,6 +1192,8 @@ export interface SetupPageView {
 		readonly reason: string;
 		readonly roles: readonly EntraRole[];
 	}[];
+	// The steps that the session left as the session before it had, for the same reason.
+	readonly leftAgain: readonly SetupStep[];
 	readonly running: SetupStep | null;
 	// The first step left, which the page's closing words name.
 	readonly failedStep: SetupStep | null;
@@ -1237,6 +1240,27 @@ async function readFinishUrl(
 	return { url: makeConnectionUrl(deps.config.publicUrl, token), expiresAt: connection.expiresAt };
 }
 
+// The reasons whose words do not say that the same thing stopped a step twice: the people left may be others,
+// whom the page lists, two answers of Microsoft's that the platform does not know may differ, and a stop of
+// the platform tells nothing of the tenant.
+const REASONS_THAT_PROVE_NOTHING: readonly string[] = (
+	['people left', 'assignment left', 'UNKNOWN', 'platform stopped'] satisfies readonly LeftWhy[]
+).map(describeWhy);
+
+// The steps that the session left as the session before it had, for the same reason.
+export function listStepsLeftAgain({
+	left,
+	leftBefore
+}: Pick<SetupProgress, 'left' | 'leftBefore'>): readonly SetupStep[] {
+	return left
+		.filter(
+			({ step, reason }) =>
+				!REASONS_THAT_PROVE_NOTHING.includes(reason) &&
+				leftBefore.some((before) => before.step === step && before.reason === reason)
+		)
+		.map(({ step }) => step);
+}
+
 export type SetupPageRead =
 	| { readonly kind: 'page'; readonly view: SetupPageView }
 	// The page is not for this browser, or is no more, or never was: the same answer for each, so that
@@ -1273,6 +1297,7 @@ export async function readSetupPage(
 				reason,
 				roles: findRolesToMend(step, reason)
 			})),
+			leftAgain: listStepsLeftAgain(progress),
 			running: progress.running,
 			failedStep: row.failedStep,
 			refusal: progress.refusal,

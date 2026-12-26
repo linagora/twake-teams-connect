@@ -136,7 +136,7 @@ export const ENGLISH: Catalogue = {
 			declinedMessage:
 				'You declined the onboarding app, so the platform sets nothing up in your tenant. You can still connect your tenant: consent to the app on Microsoft’s page, then set your tenant up by hand.',
 			declinedLabel: `Consent to the ${APP_NAME} app`,
-			done: `The platform added the ${APP_NAME} app to your tenant and granted it its six permissions for every account of your tenant. It then deleted its onboarding app from your tenant and kept no token.`,
+			done: `The ${APP_NAME} app is in your tenant and holds its six permissions for every account of your tenant. The platform deleted its onboarding app from your tenant and kept no token.`,
 			incomplete: {
 				application: `The platform could not add the ${APP_NAME} app to your tenant: Microsoft refused, or did not answer. Consent to the app on Microsoft’s page, as the guide says, then do the steps below.`,
 				grant: `The platform added the ${APP_NAME} app to your tenant but could not grant it its permissions: Microsoft refused, or did not answer. Consent to the app on Microsoft’s page, as the guide says, then do the steps below.`,
@@ -148,6 +148,11 @@ export const ENGLISH: Catalogue = {
 			},
 			progress: {
 				title: `Setting up your tenant`,
+				unfinishedTitle: `Setup to finish`,
+				stoppedTitle: `Setup stopped`,
+				leftAgain: (steps) =>
+					`Like the session before it, and for the same reason, this session could not finish ${steps.length > 1 ? 'these steps' : 'this step'}: ${steps.map((step) => `“${step}”`).join(', ')}.`,
+				leftAgainRole: `Check that the account you signed in with now holds one of the roles named below for each step.`,
 				running: `The platform is setting your tenant up, in your session. This page refreshes itself every few seconds while the setup runs: refresh it yourself if it does not.`,
 				stepsTitle: `The steps of the setup`,
 				steps: {
@@ -175,6 +180,8 @@ export const ENGLISH: Catalogue = {
 				guestsKept: (count) =>
 					`Guest accounts kept: ${count}. Either another organization’s allowlist still names them, or their person came back, or their assignment was not removed.`,
 				optionalHeld: (list) => `Optional permissions that the app holds in your tenant: ${list}.`,
+				optionalMissing: (list) =>
+					`Optional permissions that the app does not hold, as the platform last recorded: ${list}. The bridge works without them; you can give them later, with an update URL that the organization sends you.`,
 				peopleTitle: `People the platform could not assign`,
 				peopleIntro: `The platform found no account, or more than one, at the email address of these people of the allowlist, and assigned none to them. Fix the address in the allowlist or the account, then assign the account yourself, as the steps below say.`,
 				peopleReasons: {
@@ -183,7 +190,7 @@ export const ENGLISH: Catalogue = {
 					'own domain': `no account at this address, which is in one of your tenant’s own domains: no guest account is made for it`,
 					'invalid address': `Microsoft does not accept this address for a guest account (a plus sign, for example): no guest account is made for it`
 				},
-				nobody: `No person of the organization’s allowlist is attached to your tenant yet, so the platform assigned nobody, and the app, which now requires assignment, lets nobody in. Each person added to the allowlist later needs an account assigned to the app, which a partner tenant must first invite as a guest: do it as the steps below say.`,
+				nobody: `No person of the organization’s allowlist is attached to your tenant yet, so the platform assigned nobody. The app now requires assignment: only an account already assigned to it, or a Global Administrator, can sign in. Each person added to the allowlist later needs an account assigned to the app, which a partner tenant must first invite as a guest: do it as the steps below say.`,
 				refusals: {
 					'guest invite settings': `Microsoft refused to invite the guest accounts: your tenant’s guest invite settings, or the roles of the account you signed in with, do not allow it. In the Microsoft Entra admin center, under Entra ID, External Identities, External collaboration settings, “Guest invite settings” decides who may invite guests: it must allow your account, or your account must hold the Guest Inviter or the User Administrator role. A change can take 15 to 60 minutes to apply. Then invite the guest accounts yourself, as the steps below say.`,
 					'cross-tenant access settings': `Microsoft refused to invite a guest account because of your tenant’s cross-tenant access settings: they must allow B2B collaboration with the organization of the person invited, and that organization’s admin must allow it too. In the Microsoft Entra admin center, under Entra ID, External Identities, check the cross-tenant access settings. Then invite the guest accounts yourself, as the steps below say.`,

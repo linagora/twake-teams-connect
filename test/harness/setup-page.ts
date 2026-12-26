@@ -66,6 +66,7 @@ export function makeSetupView(overrides: Partial<SetupPageView> = {}): SetupPage
 		plan: PLAN,
 		done: PLAN,
 		left: [],
+		leftAgain: [],
 		running: null,
 		failedStep: null,
 		refusal: null,

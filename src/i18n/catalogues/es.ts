@@ -142,7 +142,7 @@ export const SPANISH: Catalogue = {
 			declinedMessage:
 				'Usted rechazó la aplicación de incorporación, así que la plataforma no prepara nada en su inquilino. Aun así puede conectar su inquilino: dé su consentimiento a la aplicación en la página de Microsoft y luego prepare su inquilino a mano.',
 			declinedLabel: `Dar el consentimiento a la aplicación ${APP_NAME}`,
-			done: `La plataforma añadió la aplicación ${APP_NAME} a su inquilino y le concedió sus seis permisos para todas las cuentas de su inquilino. Luego eliminó de su inquilino su aplicación de incorporación y no conservó ningún token.`,
+			done: `La aplicación ${APP_NAME} está en su inquilino y tiene en él sus seis permisos para todas las cuentas de su inquilino. La plataforma eliminó de su inquilino su aplicación de incorporación y no conservó ningún token.`,
 			incomplete: {
 				application: `La plataforma no pudo añadir la aplicación ${APP_NAME} a su inquilino: Microsoft la rechazó o no respondió. Dé su consentimiento a la aplicación en la página de Microsoft, como dice la guía, y haga luego los pasos de abajo.`,
 				grant: `La plataforma añadió la aplicación ${APP_NAME} a su inquilino, pero no pudo concederle sus permisos: Microsoft lo rechazó o no respondió. Dé su consentimiento a la aplicación en la página de Microsoft, como dice la guía, y haga luego los pasos de abajo.`,
@@ -154,6 +154,11 @@ export const SPANISH: Catalogue = {
 			},
 			progress: {
 				title: `Preparación de su inquilino`,
+				unfinishedTitle: `Preparación por terminar`,
+				stoppedTitle: `Preparación detenida`,
+				leftAgain: (steps) =>
+					`Como la sesión anterior, y por el mismo motivo, esta sesión no pudo terminar ${steps.length > 1 ? 'estos pasos' : 'este paso'}: ${steps.map((step) => `«${step}»`).join(', ')}.`,
+				leftAgainRole: `Compruebe que la cuenta con la que inició sesión tiene ahora uno de los roles indicados abajo para cada paso.`,
 				running: `La plataforma está preparando su inquilino, en su sesión. Esta página se actualiza sola cada pocos segundos mientras dura la preparación: actualícela usted mismo si no lo hace.`,
 				stepsTitle: `Los pasos de la preparación`,
 				steps: {
@@ -182,6 +187,8 @@ export const SPANISH: Catalogue = {
 					`Cuentas de invitado conservadas: ${count}. O bien la lista de permitidos de otra organización aún las nombra, o bien su persona ha vuelto, o bien su asignación no se quitó.`,
 				optionalHeld: (list) =>
 					`Permisos opcionales que la aplicación tiene en su inquilino: ${list}.`,
+				optionalMissing: (list) =>
+					`Permisos opcionales que la aplicación no tiene, según el último registro de la plataforma: ${list}. El puente funciona sin ellos; podrá darlos más tarde, con una URL de actualización que la organización le enviará.`,
 				peopleTitle: `Personas a las que la plataforma no pudo asignar`,
 				peopleIntro: `La plataforma no encontró ninguna cuenta, o encontró varias, en la dirección de correo electrónico de estas personas de la lista de permitidos, y no les asignó ninguna. Corrija la dirección en la lista de permitidos o la cuenta, y asigne después la cuenta usted mismo, como dicen los pasos de abajo.`,
 				peopleReasons: {
@@ -190,7 +197,7 @@ export const SPANISH: Catalogue = {
 					'own domain': `ninguna cuenta en esta dirección, que es de uno de los dominios propios de su inquilino: no se crea ninguna cuenta de invitado para ella`,
 					'invalid address': `Microsoft no acepta esta dirección para una cuenta de invitado (un signo más, por ejemplo): no se crea ninguna cuenta de invitado para ella`
 				},
-				nobody: `Todavía ninguna persona de la lista de permitidos de la organización está vinculada a su inquilino, así que la plataforma no asignó a nadie, y la aplicación, que ahora exige la asignación, no deja entrar a nadie. Cada persona que se añada más tarde a la lista de permitidos necesita una cuenta asignada a la aplicación, que un inquilino asociado debe invitar antes como invitada: hágalo como dicen los pasos de abajo.`,
+				nobody: `Todavía ninguna persona de la lista de permitidos de la organización está vinculada a su inquilino, así que la plataforma no asignó a nadie. La aplicación exige ahora la asignación: solo puede iniciar sesión una cuenta que ya tenga asignada, o un Global Administrator. Cada persona que se añada más tarde a la lista de permitidos necesita una cuenta asignada a la aplicación, que un inquilino asociado debe invitar antes como invitada: hágalo como dicen los pasos de abajo.`,
 				refusals: {
 					'guest invite settings': `Microsoft rechazó invitar las cuentas de invitado: la configuración de la invitación de usuarios (Guest invite settings) de su inquilino, o los roles de la cuenta con la que inició sesión, no lo permiten. En el centro de administración de Microsoft Entra, en Entra ID, External Identities, Configuración de colaboración externa (External collaboration settings), «Configuración de la invitación de usuarios» decide quién puede invitar a invitados: debe permitirlo a su cuenta, o su cuenta debe tener el rol Invitador de invitados (Guest Inviter) o Administrador de usuarios (User Administrator). Un cambio puede tardar de 15 a 60 minutos en aplicarse. Después, invite usted mismo las cuentas de invitado, como dicen los pasos de abajo.`,
 					'cross-tenant access settings': `Microsoft rechazó invitar una cuenta de invitado por la configuración de acceso entre inquilinos (Cross-tenant access settings) de su inquilino: debe permitir la colaboración B2B con la organización de la persona invitada, y el administrador de esa organización también debe permitirla. En el centro de administración de Microsoft Entra, en Entra ID, External Identities, revise la configuración de acceso entre inquilinos. Después, invite usted mismo las cuentas de invitado, como dicen los pasos de abajo.`,

@@ -37,6 +37,7 @@ function makeProgress(people: SetupProgress['people']): SetupProgress {
 		plan: ['application', 'grant', 'invitation', 'assignment', 'requirement', 'cleanup'],
 		done: ['application', 'grant'],
 		left: [],
+		leftBefore: [],
 		running: 'invitation',
 		named: people.length,
 		invited: 0,
