@@ -2,12 +2,12 @@ import Fastify from 'fastify';
 import { describe, expect, it } from 'vitest';
 
 import { CATALOGUES } from '../src/i18n/catalogue.js';
+import { sendRenderedPage } from '../src/infra/pages.js';
 import {
 	renderConnectPage,
 	renderRedirectPage,
 	renderSetupPage,
-	renderUpdatePage,
-	sendRenderedPage
+	renderUpdatePage
 } from '../src/platform/connections/pages.js';
 import {
 	OPTIONAL_CONSENT_SCOPES,

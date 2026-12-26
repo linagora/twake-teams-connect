@@ -27,5 +27,5 @@ The PDF viewer drew the page between three and ten seconds after the navigation 
 
 ## What follows, and what was not checked
 
-- The file URLs send set a's headers on every answer, a file or a page (#124).
+- The file URLs send set a's headers on every answer, a file or a page (#124). Since 2026-12-26, a page goes with the policy of the bridge's other pages in the place of set a's (#479).
 - Not checked: Firefox, Safari and Edge, the PDF viewer of each under `sandbox` included, and a download under `Content-Disposition: attachment`. The dev trial of #82 opens a PDF from Teams in the maintainer's browsers.

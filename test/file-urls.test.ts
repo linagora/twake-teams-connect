@@ -13,6 +13,7 @@ import {
 import { askBot, hideIssuedTokens } from './harness/linking.js';
 import { saveStoredFileUrl, type UploadedFile } from './harness/file-urls.js';
 import { fetchMetric } from './harness/metrics.js';
+import { makePagePolicy } from './harness/page-look.js';
 import { countFileUrls, dumpDatabase, fetchSendState } from './harness/postgres.js';
 import {
 	addTeamsUser,
@@ -161,11 +162,7 @@ describe('files an internal user sends in a portal room', () => {
 		);
 
 		expect(answer.status).toBe(404);
-		expect(readSafetyHeaders(answer)).toEqual({
-			type: 'text/html; charset=utf-8',
-			disposition: null,
-			...SAFETY_HEADERS
-		});
+		expect(readSafetyHeaders(answer)).toEqual(makePageSafetyHeaders(page));
 		expect(page).toContain('Aucun fichier n’est disponible à cette adresse');
 		expect(page).not.toContain('No file is available at this address');
 		for (const other of otherAnswers) {
@@ -441,11 +438,7 @@ describe('files an internal user sends in a portal room', () => {
 		);
 		expect(pageForGerman).not.toContain('Ce fichier est momentanément indisponible');
 		expect(await silent.text()).toBe(page);
-		expect(readSafetyHeaders(failing)).toEqual({
-			type: 'text/html; charset=utf-8',
-			disposition: null,
-			...SAFETY_HEADERS
-		});
+		expect(readSafetyHeaders(failing)).toEqual(makePageSafetyHeaders(page));
 		expect(failing.headers.get('content-language')).toBe('fr');
 		expect(failingForGerman.headers.get('content-language')).toBe('de');
 		expect((await readBytes(answering)).equals(PDF)).toBe(true);
@@ -597,14 +590,11 @@ describe('file URLs the bridge admin turned off', () => {
 
 		const opened = await fetch(makeFileUrl(stack(), secret));
 		const unknown = await fetch(makeUnknownUrl(stack()));
+		const page = await opened.text();
 
 		expect(opened.status).toBe(404);
-		expect(await opened.text()).toBe(await unknown.text());
-		expect(readSafetyHeaders(opened)).toEqual({
-			type: 'text/html; charset=utf-8',
-			disposition: null,
-			...SAFETY_HEADERS
-		});
+		expect(page).toBe(await unknown.text());
+		expect(readSafetyHeaders(opened)).toEqual(makePageSafetyHeaders(page));
 	});
 });
 
@@ -855,9 +845,9 @@ function makeFileUrl(stack: Stack, secret: string): URL {
 	return new URL(`/files/${secret}`, stack.bridge.httpUrl);
 }
 
-// What every answer of a file URL holds, whatever it serves: the browser guesses no other type,
-// runs nothing the answer holds, keeps no copy, and sends no referrer, since the secret is in the
-// address. A PDF and an image show under this policy in Chrome (check of 2026-12-12).
+// What a file goes with, whatever its type: the browser guesses no other type, runs nothing the file
+// holds, keeps no copy, and sends no referrer, since the secret is in the address. A PDF and an image
+// show under this policy in Chrome (check of 2026-12-12).
 const SAFETY_HEADERS = {
 	noSniff: 'nosniff',
 	policy:
@@ -865,6 +855,17 @@ const SAFETY_HEADERS = {
 	cache: 'no-store',
 	referrer: 'no-referrer'
 };
+
+// What a page goes with at the address of a file: the same, but for the policy, which is that of every
+// page of the bridge.
+function makePageSafetyHeaders(html: string): Record<string, string | null> {
+	return {
+		type: 'text/html; charset=utf-8',
+		disposition: null,
+		...SAFETY_HEADERS,
+		policy: makePagePolicy(html)
+	};
+}
 
 // The type of an answer, the disposition its file goes with, and its safety headers.
 function readSafetyHeaders(answer: Response): Record<string, string | null> {

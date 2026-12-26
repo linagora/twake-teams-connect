@@ -17,6 +17,7 @@ import {
 	startSignIn,
 	waitForBotMessage
 } from './harness/linking.js';
+import { makePagePolicy, readStylesheet, VIEWPORT_ELEMENT } from './harness/page-look.js';
 import {
 	CHART_VERSION,
 	linkGuest,
@@ -204,6 +205,22 @@ describe("the platform's public listener", () => {
 			for (const page of [unknown, stopped, forwarded]) {
 				expectPageInLanguage(page, language, acceptLanguage);
 			}
+		}
+	});
+
+	it('shows its own pages and those of a bridge that it forwards with one stylesheet, at the width of the screen, under a policy that lets a browser use nothing else', async () => {
+		const bridgeUrl = `${platform.publicUrl}/bridges/${north.bridge.id}`;
+		const own = await visit(`${platform.publicUrl}/signin/callback?state=anything&code=anything`);
+		const stopped = await visit(
+			`${platform.publicUrl}/signin/callback?state=0123456789ab.anything&code=anything`
+		);
+		const signIn = await visit(`${bridgeUrl}/signin/no-such-token`);
+		const file = await visit(`${bridgeUrl}/files/no-such-secret`);
+
+		for (const { html, headers } of [own, stopped, signIn, file]) {
+			expect(html).toContain(VIEWPORT_ELEMENT);
+			expect(readStylesheet(html)).toBe(readStylesheet(own.html));
+			expect(headers.get('content-security-policy')).toBe(makePagePolicy(html));
 		}
 	});
 

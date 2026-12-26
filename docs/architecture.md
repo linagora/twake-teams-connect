@@ -344,6 +344,8 @@ The pages that a person reads in a browser come in the seven languages of Twake'
 
 Each page names its language for the browser and for a screen reader, in its document and in `Content-Language`, and sends `Vary: Accept-Language`, so that no cache gives a page to a reader of another language.
 
+The bridge's pages and the platform's, the console's apart, share one document, one stylesheet and one set of headers, in `src/infra/pages.ts` (#479, docs/decisions.md, 2026-12-26): each shows at the width of the screen, a phone's included, and its content security policy names the stylesheet by its hash and lets no script run, no file load, no form send and no page frame it, but for a page that holds boxes, whose form sends to the platform alone. The platform forwards a bridge's page with the bridge's headers. Under `/files`, a page goes with this policy and a file with its own.
+
 ## Settings
 
 `.env.example` describes every setting of the bridge, `.env.notification-service.example` every setting of the notification service, and `.env.platform.example` every setting of the platform, each with its default, rather than a page under `docs/` as ADR 068 asks: a setting is described in one place, next to the file a deployment copies.
