@@ -154,6 +154,13 @@ async function takeLeg(
 	return fail(deps, taken.step, 'other browser', opened, taken.tenantId);
 }
 
+// The name of Microsoft's error, for the log. Its description, which may quote an account, stays out, and so
+// does a name that is no word of the protocol, since anyone can write the address of an answer.
+function readErrorName(query: URLSearchParams): string | null {
+	const name = query.get('error');
+	return name !== null && /^[a-z_]{1,64}$/u.test(name) ? name : null;
+}
+
 // Takes Microsoft's answer to the admin consent, once. The tenant it names is not relied on to
 // authorize anything: "Never use the tenant ID value of the `tenant` parameter to authenticate or
 // authorize users" (Microsoft identity platform admin consent protocols, updated 2026-12-05, read
@@ -178,7 +185,10 @@ export async function receiveConsent(
 	const consented = query.get('admin_consent')?.toLowerCase() === 'true' && !query.has('error');
 	const tenant = tenantIdSchema.safeParse(query.get('tenant'));
 	if (!consented || !tenant.success) {
-		deps.logger.info({ ...ids, consented }, 'connection consent not given');
+		deps.logger.info(
+			{ ...ids, consented, microsoftError: readErrorName(query) },
+			'connection consent not given'
+		);
 		return fail(deps, 'consent', 'consent refused', opened);
 	}
 	const state = makeRandomToken();
@@ -248,7 +258,10 @@ export async function receiveSignIn(
 	const ids = describeConnection(opened.connection);
 	const code = query.get('code');
 	if (code === null || query.has('error') || consentedId === null) {
-		deps.logger.info(ids, 'connection sign-in not completed');
+		deps.logger.info(
+			{ ...ids, microsoftError: readErrorName(query) },
+			'connection sign-in not completed'
+		);
 		return fail(deps, 'sign-in', 'sign-in refused', opened, consentedId);
 	}
 	const codeVerifier =
@@ -427,6 +440,13 @@ export interface SetupStarted {
 	readonly leg: LegCookie;
 }
 
+// The errors that Microsoft's page sends back where the onboarding app did not get the consent, as the run
+// of 2026-12-26 saw them: `consent_required` from the Cancel button of the permissions, and `access_denied`,
+// the error that Microsoft documents for a decline (Microsoft identity platform and OAuth 2.0 authorization
+// code flow, updated 2026-12-05, read 2026-12-24), from the link back of the page that asks for an admin's
+// approval.
+const CONSENT_REFUSED_ERRORS: ReadonlySet<string> = new Set(['consent_required', 'access_denied']);
+
 // Takes Microsoft's answer to the onboarding app's page, once. A tenant admin who declined goes on
 // with the consent to the LINAGORA app. One who accepted has the platform set their tenant up with
 // the token that Microsoft gave: it stays in memory, for this session alone.
@@ -444,8 +464,11 @@ async function receiveOnboarding(
 	);
 	if (opened.kind === 'failed') return opened;
 	const ids = describeConnection(opened.connection);
-	if (query.get('error') === 'access_denied') {
-		deps.logger.info(ids, 'connection onboarding app declined');
+	if (CONSENT_REFUSED_ERRORS.has(query.get('error') ?? '')) {
+		deps.logger.info(
+			{ ...ids, microsoftError: readErrorName(query) },
+			'connection onboarding app declined'
+		);
 		// An update URL has no way by hand: a tenant admin who declines changes nothing.
 		if (opened.update !== null) return fail(deps, 'onboarding', 'consent refused', opened);
 		await recordFailedUse(deps, 'onboarding', 'consent refused', opened, null);
@@ -466,7 +489,10 @@ async function receiveOnboarding(
 					makeVerifierContext(hashToken(state))
 				);
 	if (deps.setup === null || code === null || query.has('error') || secret === null) {
-		deps.logger.info(ids, 'connection onboarding sign-in not completed');
+		deps.logger.info(
+			{ ...ids, microsoftError: readErrorName(query) },
+			'connection onboarding sign-in not completed'
+		);
 		return fail(deps, 'onboarding', 'sign-in refused', opened);
 	}
 	const { codeVerifier, scopes, guestIds, consents } = readLegSecret(secret);

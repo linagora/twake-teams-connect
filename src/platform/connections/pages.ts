@@ -584,8 +584,8 @@ export function renderSetupElsewherePage(language: Language): RenderedPage {
 	};
 }
 
-// The role that an account may lack where the onboarding app did not get the consent. Microsoft's answer
-// does not tell a tenant admin who declines from one whose account may not consent, so that the page says
+// The role that an account may lack where the onboarding app did not get the consent. Microsoft documents no
+// error that tells an account that may not consent from a tenant admin who declines, so that the page says
 // when the role is the cause.
 function renderMissingRole(language: Language): string {
 	const { missingRole, roles } = CATALOGUES[language].connection.setup;

@@ -235,14 +235,15 @@ const APP_DISPLAY_NAME = 'Twake Teams Connect';
 // after it.
 const GUEST_VISIBLE_AFTER_MS = 1_000;
 
-// The error a tenant admin's refusal of the onboarding app's consent page ends with, at the app's
-// redirect URI: "access_denied: Resource owner denied consent" (Microsoft identity platform and
-// OAuth 2.0 authorization code flow, updated 2026-12-05, read 2026-12-24). The description is the
-// simulator's, with the number of the refusal of an admin consent above.
-const CONSENT_DENIED = {
-	error: 'access_denied',
+// The errors with which the onboarding app's page sends the browser back to the app's redirect URI without
+// the consent, as the run of 2026-12-26 saw them. The Cancel button of the permissions that it lists
+// answers the first. An account that may not consent sees no permission but "Need admin approval", whose
+// link "Return to the application without granting consent" answers the second.
+const CONSENT_DECLINED = {
+	error: 'consent_required',
 	error_description: 'AADSTS65004: User declined to consent to access the app.'
 } as const;
+const APPROVAL_NOT_GIVEN = { error: 'access_denied', error_subcode: 'cancel' } as const;
 
 // The scopes that need no resource: OpenID Connect's and the refresh token's.
 const OPEN_ID_SCOPES: ReadonlySet<string> = new Set([
@@ -796,8 +797,8 @@ export class SimulatedMicrosoft {
 	}
 
 	// The sign-in page's answer. The onboarding app's page is also its consent page, which the account
-	// accepts, for itself alone, or declines: the browser then goes back to the app with
-	// `access_denied`, as Microsoft's page does for a tenant admin who cancels it.
+	// accepts, for itself alone, or declines: the browser then goes back to the app with an error, which
+	// tells an account that may consent from one that may not.
 	signIn(
 		tenantId: string,
 		request: URLSearchParams,
@@ -812,12 +813,13 @@ export class SimulatedMicrosoft {
 		const scopes = (request.get('scope') ?? '').split(' ').filter((scope) => scope !== '');
 		const redirect = new URL(redirectUri);
 		const isOnboarding = this.isOnboardingApp(clientId);
-		if (isOnboarding && decision === 'decline') {
-			redirect.search = new URLSearchParams({ ...CONSENT_DENIED, state }).toString();
-			return { ok: true, redirectTo: redirect.toString() };
-		}
 		const user = this.#findAccountByEmail(tenantId, email);
 		if (user === undefined) return { ok: false, problem: 'unknown account' };
+		if (isOnboarding && decision === 'decline') {
+			const answer = user.isAdmin ? CONSENT_DECLINED : APPROVAL_NOT_GIVEN;
+			redirect.search = new URLSearchParams({ ...answer, state }).toString();
+			return { ok: true, redirectTo: redirect.toString() };
+		}
 		// "Some permissions are admin-restricted": an account that may not consent to them gets an
 		// error message that says they're not authorized to consent to the app's permissions
 		// (Microsoft identity platform and OAuth 2.0 authorization code flow, updated 2026-12-05, read

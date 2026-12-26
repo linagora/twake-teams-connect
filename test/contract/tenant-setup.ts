@@ -278,7 +278,7 @@ export function describeTenantSetupContract(
 			}
 		});
 
-		it('sends the browser back with access_denied and no code when the tenant admin declines the consent page', async (testContext) => {
+		it('sends the browser back with consent_required and no code when the tenant admin declines the consent page', async (testContext) => {
 			skipPageCase(testContext);
 			const context = await makeContext();
 			try {
@@ -291,7 +291,7 @@ export function describeTenantSetupContract(
 				const answer = await context.signIn(url, 'admin', 'decline');
 
 				if (answer.kind !== 'redirect') throw new Error('The page refused the account');
-				expect(answer.url.searchParams.get('error')).toBe('access_denied');
+				expect(answer.url.searchParams.get('error')).toBe('consent_required');
 				expect(answer.url.searchParams.get('state')).toBe('declined-state');
 				expect(answer.url.searchParams.has('code')).toBe(false);
 			} finally {

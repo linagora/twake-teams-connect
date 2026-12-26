@@ -391,17 +391,30 @@ describe('the platform sets a tenant up in its tenant admin’s session', () => 
 	);
 
 	it(
-		'goes on with the consent to the LINAGORA app when the tenant admin declines the onboarding app, and records the tenant as set up by hand',
+		'says that the onboarding app did not get the consent, to an account that may not give it and to a tenant admin who declines, then goes on with the consent to the LINAGORA app, and records the tenant as set up by hand',
 		async () => {
 			const url = await askUrl();
 
-			const { callback, page } = await goThroughOnboarding(url, ORCHARD.admin, 'decline');
+			// The two ways back from Microsoft without the consent, each with its own error. The URL still
+			// works after the first.
+			const unapproved = await goThroughOnboarding(url, ORCHARD.member, 'decline');
+			const declined = await goThroughOnboarding(url, ORCHARD.admin, 'decline');
 
-			expect(callback.location?.searchParams.get('error')).toBe('access_denied');
-			expect(page.status).toBe(200);
+			expect(
+				[unapproved, declined].map(({ callback }) => callback.location?.searchParams.get('error'))
+			).toEqual(['access_denied', 'consent_required']);
 			const { failures, setup } = CATALOGUES.fr.connection;
-			expect(page.html).toContain(makePageText('fr', failures['consent refused'].title));
-			expect(page.html).toContain(makePageText('fr', `${setup.missingRole} ${setup.roles}`));
+			for (const { page } of [unapproved, declined]) {
+				expect(page.status).toBe(200);
+				expect(page.html).toContain(makePageText('fr', failures['consent refused'].title));
+				expect(page.html).toContain(makePageText('fr', `${setup.missingRole} ${setup.roles}`));
+			}
+			expect(
+				platform
+					.findLogLines('connection onboarding app declined')
+					.map((line) => line['microsoftError'])
+			).toEqual(['access_denied', 'consent_required']);
+			const { page } = declined;
 			const consentUrl = /href="([^"]*adminconsent[^"]*)"/.exec(page.html)?.[1];
 			if (consentUrl === undefined) throw new Error(`No way to the consent in: ${page.html}`);
 			const consentPage = new URL(consentUrl.replaceAll('&amp;', '&'));
