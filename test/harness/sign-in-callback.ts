@@ -13,6 +13,10 @@ export interface Expectation {
 	// The redirect URI's path: the page of the app that registered it.
 	readonly path: string;
 	readonly timeoutMs: number;
+	// Where the browser goes once it has come back with a code, instead of the page that thanks the
+	// person: the address of Microsoft's next page, for a person who signs in once for two requests of
+	// the run. The next request is the caller's to wait for.
+	readonly then?: string;
 }
 
 export interface CallbackServer {
@@ -28,6 +32,7 @@ export interface CallbackServer {
 
 interface Pending {
 	readonly path: string;
+	readonly then: string | null;
 	readonly settle: (result: BrowserReturn) => void;
 }
 
@@ -54,19 +59,21 @@ export async function startCallbackServer(port: number): Promise<CallbackServer>
 			return;
 		}
 		pending.delete(state);
-		response
-			.writeHead(200, {
-				'content-type': 'text/plain; charset=utf-8',
-				'cache-control': 'no-store',
-				'referrer-policy': 'no-referrer'
-			})
-			.end('Your answer was received. You can close this page.');
+		const headers = { 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' };
+		// A person who declined or was refused has no next page to go on to.
+		if (entry.then === null || !url.searchParams.has('code')) {
+			response
+				.writeHead(200, { 'content-type': 'text/plain; charset=utf-8', ...headers })
+				.end('Your answer was received. You can close this page.');
+		} else {
+			response.writeHead(302, { location: entry.then, ...headers }).end();
+		}
 		entry.settle({ kind: 'returned', params: url.searchParams });
 	});
 	await listen(server, port);
 	return {
 		port,
-		waitForReturn: ({ state, path, timeoutMs }) =>
+		waitForReturn: ({ state, path, timeoutMs, then }) =>
 			new Promise<BrowserReturn>((resolve) => {
 				if (!waiting) {
 					resolve({ kind: 'aborted' });
@@ -78,6 +85,7 @@ export async function startCallbackServer(port: number): Promise<CallbackServer>
 				}, timeoutMs);
 				pending.set(state, {
 					path,
+					then: then ?? null,
 					settle: (result) => {
 						clearTimeout(timer);
 						resolve(result);

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, type TestContext } from 'vitest';
 
 import {
 	DELETE_SCOPE,
@@ -46,6 +46,9 @@ export interface TenantSetupContext {
 		readonly name: string;
 		readonly verifiedDomains: readonly string[];
 	};
+	// The address that the cases invite as a guest account: no account of the tenant carries it, and
+	// it is outside the tenant's verified domains.
+	readonly guestAddress: string;
 	// The enterprise applications the tenant holds, each with its grants and the accounts assigned.
 	readonly listApplications: () => Promise<readonly HeldApplication[]>;
 	// The tenant's accounts: the one that administers it, one that administers it and holds the role that
@@ -88,8 +91,8 @@ const MORE_THAN_A_PAGE = 25;
 // Answers of 400 that outlast the wait of a session that has just added an app.
 const LASTING_REFUSAL = 60;
 
-// The invitation of a guest account that a test makes: an address no account of the tenant carries.
-const GUEST_ADDRESS = 'guest@fabrikam.test';
+// The simulator's guest address, which its context gives the cases: no account of its tenant carries it.
+export const SIMULATED_GUEST_ADDRESS = 'guest@fabrikam.test';
 
 function expectOk<T extends object | null>(result: AdapterResult<T>): T {
 	if (!result.ok) throw new Error(`The call failed with ${result.failure}`);
@@ -121,15 +124,73 @@ function findHeld(held: readonly HeldApplication[], appId: string): HeldApplicat
 	return held.find((application) => application.appId === appId) ?? null;
 }
 
+// What a run of the suite says of itself beyond what its context holds.
+export interface TenantSetupSuiteOptions {
+	// The role of the tenant that the run is of: a case about the other role leaves out, and a case about
+	// none asks for the permissions of this role's session. A run that plays every case, as the
+	// simulator's does, names none.
+	readonly role?: ConnectionRole;
+	// Why the run leaves out the cases that watch a page of Microsoft's, where another run holds them.
+	readonly pageCasesLeftOutBecause?: string;
+}
+
+// A session that opens at its first call, so that a case that leaves out before it makes one asks no
+// one to sign in.
+function makeLazySession(open: () => Promise<TenantSetupSession>): TenantSetupSession {
+	let opened: Promise<TenantSetupSession> | null = null;
+	const get = (): Promise<TenantSetupSession> => (opened ??= open());
+	return {
+		readOrganization: async () => (await get()).readOrganization(),
+		findApplication: async (appId) => (await get()).findApplication(appId),
+		addApplication: async (appId) => (await get()).addApplication(appId),
+		grantToAllAccounts: async (application, scopes) =>
+			(await get()).grantToAllAccounts(application, scopes),
+		readGrantedScopes: async (application) => (await get()).readGrantedScopes(application),
+		removeApplication: async (application) => (await get()).removeApplication(application),
+		findAccounts: async (address) => (await get()).findAccounts(address),
+		listAssignments: async (application) => (await get()).listAssignments(application),
+		inviteGuest: async (invitation) => (await get()).inviteGuest(invitation),
+		assignAccount: async (application, account) =>
+			(await get()).assignAccount(application, account),
+		removeAssignment: async (application, assignment) =>
+			(await get()).removeAssignment(application, assignment),
+		deleteAccount: async (account) => (await get()).deleteAccount(account),
+		requireAssignment: async (application) => (await get()).requireAssignment(application),
+		// A session that no call opened has no token to drop.
+		end: () => {
+			opened?.then(
+				(session) => session.end(),
+				() => undefined
+			);
+		}
+	};
+}
+
 export function describeTenantSetupContract(
 	name: string,
-	makeContext: () => Promise<TenantSetupContext>
+	makeContext: () => Promise<TenantSetupContext>,
+	options: TenantSetupSuiteOptions = {}
 ): void {
+	const runRole = options.role ?? null;
 	describe(`the tenant setup's calls, against ${name}`, () => {
+		// A case about one role leaves out of a run of the other.
+		function skipOutsideRole(testContext: TestContext, role: ConnectionRole): void {
+			testContext.skip(
+				runRole !== null && runRole !== role,
+				`This run is of a ${runRole} tenant, and the case is about a ${role} tenant's session`
+			);
+		}
+
+		function skipPageCase(testContext: TestContext): void {
+			const reason = options.pageCasesLeftOutBecause;
+			testContext.skip(reason !== undefined, reason);
+		}
+
 		// Each case starts from a tenant with nothing of the apps in it: a new context makes one.
 		async function withSession(
 			run: (session: TenantSetupSession, context: TenantSetupContext) => Promise<void>,
-			role: ConnectionRole = 'home',
+			// The role of the session's tenant: the run's, where the case is about none.
+			role: ConnectionRole = runRole ?? 'home',
 			// The permissions that a session asks for beyond its role's, as an update session does.
 			more: readonly OnboardingScope[] = [],
 			// The account that signs in: the one that holds the role that deletes an account where a case does.
@@ -137,19 +198,21 @@ export function describeTenantSetupContract(
 		): Promise<void> {
 			const context = await makeContext();
 			try {
-				const verifier = randomUUID() + randomUUID();
 				const scopes = [...listSessionScopes(role), ...more];
-				const url = context.setup.makeSignInUrl({
-					state: randomUUID(),
-					codeChallenge: makeCodeChallenge(verifier),
-					scopes
+				const session = makeLazySession(async () => {
+					const verifier = randomUUID() + randomUUID();
+					const url = context.setup.makeSignInUrl({
+						state: randomUUID(),
+						codeChallenge: makeCodeChallenge(verifier),
+						scopes
+					});
+					const answer = await context.signIn(url, as, 'accept');
+					const code = answer.kind === 'redirect' ? answer.url.searchParams.get('code') : null;
+					if (code === null) throw new Error('The sign-in gave no code');
+					return expectOk(
+						await context.setup.openSession({ code, codeVerifier: verifier, scopes })
+					);
 				});
-				const answer = await context.signIn(url, as, 'accept');
-				const code = answer.kind === 'redirect' ? answer.url.searchParams.get('code') : null;
-				if (code === null) throw new Error('The sign-in gave no code');
-				const session = expectOk(
-					await context.setup.openSession({ code, codeVerifier: verifier, scopes })
-				);
 				try {
 					await run(session, context);
 				} finally {
@@ -215,7 +278,8 @@ export function describeTenantSetupContract(
 			}
 		});
 
-		it('sends the browser back with access_denied and no code when the tenant admin declines the consent page', async () => {
+		it('sends the browser back with access_denied and no code when the tenant admin declines the consent page', async (testContext) => {
+			skipPageCase(testContext);
 			const context = await makeContext();
 			try {
 				const url = context.setup.makeSignInUrl({
@@ -235,7 +299,8 @@ export function describeTenantSetupContract(
 			}
 		});
 
-		it("gives no code to an account that may not consent to the onboarding app's permissions, and says it needs an admin's approval", async () => {
+		it("gives no code to an account that may not consent to the onboarding app's permissions, and says it needs an admin's approval", async (testContext) => {
+			skipPageCase(testContext);
 			const context = await makeContext();
 			try {
 				const url = context.setup.makeSignInUrl({
@@ -250,6 +315,70 @@ export function describeTenantSetupContract(
 			} finally {
 				await context.close();
 			}
+		});
+
+		// The two cases that sign an account in to the LINAGORA app come with the others that watch a
+		// page of Microsoft's, so that a person who signs in by hand does all of it in the first minutes.
+		it('assigns an account to the LINAGORA app, which lets every account in until the app requires assignment, then only the accounts assigned', async (testContext) => {
+			skipPageCase(testContext);
+			await withSession(async (session, tenant) => {
+				if (tenant.signInToBridge === null) {
+					return testContext.skip('The target cannot sign an account in to the app');
+				}
+				const application = expectOk(await session.addApplication(tenant.bridgeAppId));
+				expectOk(await session.grantToAllAccounts(application, SIGN_IN_SCOPES));
+				const before = await listAssignedIds(session, application);
+
+				expectOk(await session.assignAccount(application, tenant.accounts.member));
+				const assigned = await listAssignedIds(session, application);
+				const letIn = [await tenant.signInToBridge('member'), await tenant.signInToBridge('admin')];
+				expectOk(await session.requireAssignment(application));
+				const held = findHeld(await tenant.listApplications(), tenant.bridgeAppId);
+				const afterRequirement = [
+					await tenant.signInToBridge('member'),
+					await tenant.signInToBridge('admin')
+				];
+
+				expect(application.assignmentRequired).toBe(false);
+				expect([...before]).toEqual([]);
+				expect([...assigned]).toEqual([tenant.accounts.member.id]);
+				expect(letIn).toEqual(['signed in', 'signed in']);
+				expect(held?.assignmentRequired).toBe(true);
+				expect(held?.assignedAccountIds).toEqual([tenant.accounts.member.id]);
+				expect(afterRequirement).toEqual(['signed in', 'not assigned']);
+				const read = expectOk(await session.findApplication(tenant.bridgeAppId));
+				expect(read?.assignmentRequired).toBe(true);
+			});
+		});
+
+		it('removes the assignment of an account, which then signs in no more where the app requires assignment, and none of the other accounts', async (testContext) => {
+			skipPageCase(testContext);
+			await withSession(async (session, tenant) => {
+				if (tenant.signInToBridge === null) {
+					return testContext.skip('The target cannot sign an account in to the app');
+				}
+				const application = expectOk(await session.addApplication(tenant.bridgeAppId));
+				expectOk(await session.grantToAllAccounts(application, SIGN_IN_SCOPES));
+				expectOk(await session.assignAccount(application, tenant.accounts.member));
+				expectOk(await session.assignAccount(application, tenant.accounts.admin));
+				expectOk(await session.requireAssignment(application));
+				const before = await tenant.signInToBridge('member');
+				const [assignment, ...others] = await findAssignmentsOf(
+					session,
+					application,
+					tenant.accounts.member
+				);
+				if (assignment === undefined) throw new Error('The member holds no assignment');
+
+				expectOk(await session.removeAssignment(application, assignment));
+				const held = await listAssignedIds(session, application);
+				const after = [await tenant.signInToBridge('member'), await tenant.signInToBridge('admin')];
+
+				expect(others).toEqual([]);
+				expect(before).toBe('signed in');
+				expect([...held]).toEqual([tenant.accounts.admin.id]);
+				expect(after).toEqual(['not assigned', 'signed in']);
+			});
 		});
 
 		it('adds the LINAGORA app to a tenant that holds none, and finds it after', async () => {
@@ -475,37 +604,6 @@ export function describeTenantSetupContract(
 			});
 		});
 
-		it('assigns an account to the LINAGORA app, which lets every account in until the app requires assignment, then only the accounts assigned', async (testContext) => {
-			await withSession(async (session, tenant) => {
-				if (tenant.signInToBridge === null) {
-					return testContext.skip('The target cannot sign an account in to the app');
-				}
-				const application = expectOk(await session.addApplication(tenant.bridgeAppId));
-				expectOk(await session.grantToAllAccounts(application, SIGN_IN_SCOPES));
-				const before = await listAssignedIds(session, application);
-
-				expectOk(await session.assignAccount(application, tenant.accounts.member));
-				const assigned = await listAssignedIds(session, application);
-				const letIn = [await tenant.signInToBridge('member'), await tenant.signInToBridge('admin')];
-				expectOk(await session.requireAssignment(application));
-				const held = findHeld(await tenant.listApplications(), tenant.bridgeAppId);
-				const afterRequirement = [
-					await tenant.signInToBridge('member'),
-					await tenant.signInToBridge('admin')
-				];
-
-				expect(application.assignmentRequired).toBe(false);
-				expect([...before]).toEqual([]);
-				expect([...assigned]).toEqual([tenant.accounts.member.id]);
-				expect(letIn).toEqual(['signed in', 'signed in']);
-				expect(held?.assignmentRequired).toBe(true);
-				expect(held?.assignedAccountIds).toEqual([tenant.accounts.member.id]);
-				expect(afterRequirement).toEqual(['signed in', 'not assigned']);
-				const read = expectOk(await session.findApplication(tenant.bridgeAppId));
-				expect(read?.assignmentRequired).toBe(true);
-			});
-		});
-
 		it('refuses the assignment of an account that the app already holds, which is why the assignments are read first', async () => {
 			await withSession(async (session, tenant) => {
 				const application = expectOk(await session.addApplication(tenant.bridgeAppId));
@@ -514,35 +612,6 @@ export function describeTenantSetupContract(
 				const second = await session.assignAccount(application, tenant.accounts.member);
 
 				expect(second).toMatchObject({ ok: false, failure: 'REFUSED' });
-			});
-		});
-
-		it('removes the assignment of an account, which then signs in no more where the app requires assignment, and none of the other accounts', async (testContext) => {
-			await withSession(async (session, tenant) => {
-				if (tenant.signInToBridge === null) {
-					return testContext.skip('The target cannot sign an account in to the app');
-				}
-				const application = expectOk(await session.addApplication(tenant.bridgeAppId));
-				expectOk(await session.grantToAllAccounts(application, SIGN_IN_SCOPES));
-				expectOk(await session.assignAccount(application, tenant.accounts.member));
-				expectOk(await session.assignAccount(application, tenant.accounts.admin));
-				expectOk(await session.requireAssignment(application));
-				const before = await tenant.signInToBridge('member');
-				const [assignment, ...others] = await findAssignmentsOf(
-					session,
-					application,
-					tenant.accounts.member
-				);
-				if (assignment === undefined) throw new Error('The member holds no assignment');
-
-				expectOk(await session.removeAssignment(application, assignment));
-				const held = await listAssignedIds(session, application);
-				const after = [await tenant.signInToBridge('member'), await tenant.signInToBridge('admin')];
-
-				expect(others).toEqual([]);
-				expect(before).toBe('signed in');
-				expect([...held]).toEqual([tenant.accounts.admin.id]);
-				expect(after).toEqual(['not assigned', 'signed in']);
 			});
 		});
 
@@ -689,6 +758,7 @@ export function describeTenantSetupContract(
 		});
 
 		it('invites a guest account at the address, under the name given and without Microsoft’s message, which the address then finds', async (testContext) => {
+			skipOutsideRole(testContext, 'partner');
 			await withSession(async (session, tenant) => {
 				if (tenant.listInvitations === null) {
 					return testContext.skip('The target cannot list the invitations');
@@ -696,20 +766,20 @@ export function describeTenantSetupContract(
 
 				const invited = expectOk(
 					await session.inviteGuest({
-						address: GUEST_ADDRESS,
+						address: tenant.guestAddress,
 						displayName: 'Ada Lovelace',
 						tenantId: tenant.organization.id
 					})
 				);
 
-				const found = expectOk(await session.findAccounts(GUEST_ADDRESS));
+				const found = expectOk(await session.findAccounts(tenant.guestAddress));
 				// The invitation made the account, which is pending until its person signs in.
 				expect(invited.isNew).toBe(true);
 				expect(found).toEqual([invited.account]);
 				const made = await tenant.listInvitations();
 				expect(made).toHaveLength(1);
 				expect(made[0]).toMatchObject({
-					address: GUEST_ADDRESS,
+					address: tenant.guestAddress,
 					displayName: 'Ada Lovelace',
 					invitedUserId: invited.account.id,
 					sendInvitationMessage: false
@@ -718,24 +788,28 @@ export function describeTenantSetupContract(
 			}, 'partner');
 		});
 
-		it('invites a guest account under no name where the directory gave none, which Microsoft fills with the address', async () => {
+		it('invites a guest account under no name where the directory gave none, which Microsoft fills with the address', async (testContext) => {
+			skipOutsideRole(testContext, 'partner');
 			await withSession(async (session, tenant) => {
 				const invited = expectOk(
 					await session.inviteGuest({
-						address: GUEST_ADDRESS,
+						address: tenant.guestAddress,
 						displayName: null,
 						tenantId: tenant.organization.id
 					})
 				);
 
-				expect(expectOk(await session.findAccounts(GUEST_ADDRESS))).toEqual([invited.account]);
+				expect(expectOk(await session.findAccounts(tenant.guestAddress))).toEqual([
+					invited.account
+				]);
 			}, 'partner');
 		});
 
-		it('refuses the invitation of a home tenant’s session, whose token lacks the right to invite, as a refusal for a role or a setting', async () => {
+		it('refuses the invitation of a home tenant’s session, whose token lacks the right to invite, as a refusal for a role or a setting', async (testContext) => {
+			skipOutsideRole(testContext, 'home');
 			await withSession(async (session, tenant) => {
 				const refused = await session.inviteGuest({
-					address: GUEST_ADDRESS,
+					address: tenant.guestAddress,
 					displayName: null,
 					tenantId: tenant.organization.id
 				});
@@ -745,17 +819,18 @@ export function describeTenantSetupContract(
 					failure: 'REFUSED',
 					setting: 'guest invite settings'
 				});
-			});
+			}, 'home');
 		});
 
 		it('names the setting of the tenant that refuses an invitation, where the refusal says it, and none where it does not', async (testContext) => {
+			skipOutsideRole(testContext, 'partner');
 			await withSession(async (session, tenant) => {
 				if (tenant.blockInvitations === null) {
 					return testContext.skip('The target cannot have its settings refuse invitations');
 				}
 				const invite = (): ReturnType<TenantSetupSession['inviteGuest']> =>
 					session.inviteGuest({
-						address: GUEST_ADDRESS,
+						address: tenant.guestAddress,
 						displayName: null,
 						tenantId: tenant.organization.id
 					});
@@ -785,12 +860,13 @@ export function describeTenantSetupContract(
 		});
 
 		it('reports an invitation that Microsoft failed as TRANSIENT, with no setting', async (testContext) => {
+			skipOutsideRole(testContext, 'partner');
 			await withSession(async (session, tenant) => {
 				if (tenant.scriptFault === null) return testContext.skip('The target cannot script faults');
 				await tenant.scriptFault('invite', 503);
 
 				const failed = await session.inviteGuest({
-					address: GUEST_ADDRESS,
+					address: tenant.guestAddress,
 					displayName: null,
 					tenantId: tenant.organization.id
 				});
@@ -800,6 +876,7 @@ export function describeTenantSetupContract(
 		});
 
 		it('waits for Graph to see a guest account that it has just invited, and assigns it once it does', async (testContext) => {
+			skipOutsideRole(testContext, 'partner');
 			await withSession(async (session, tenant) => {
 				if (tenant.setGuestVisibleAfter === null) {
 					return testContext.skip('The target cannot set how long Graph takes to see a guest');
@@ -808,7 +885,7 @@ export function describeTenantSetupContract(
 				await tenant.setGuestVisibleAfter(50);
 				const guest = expectOk(
 					await session.inviteGuest({
-						address: GUEST_ADDRESS,
+						address: tenant.guestAddress,
 						displayName: null,
 						tenantId: tenant.organization.id
 					})
@@ -824,6 +901,7 @@ export function describeTenantSetupContract(
 		});
 
 		it('gives up on a guest account that Graph goes on not seeing, and waits for none that it did not invite', async (testContext) => {
+			skipOutsideRole(testContext, 'partner');
 			await withSession(async (session, tenant) => {
 				if (tenant.setGuestVisibleAfter === null || tenant.addAccount === null) {
 					return testContext.skip('The target cannot set how long Graph takes to see a guest');
@@ -832,7 +910,7 @@ export function describeTenantSetupContract(
 				await tenant.setGuestVisibleAfter(60_000);
 				const guest = expectOk(
 					await session.inviteGuest({
-						address: GUEST_ADDRESS,
+						address: tenant.guestAddress,
 						displayName: null,
 						tenantId: tenant.organization.id
 					})
@@ -846,12 +924,13 @@ export function describeTenantSetupContract(
 			}, 'partner');
 		});
 
-		it('deletes a guest account that it invited, which the address then finds no more, and keeps the other accounts', async () => {
+		it('deletes a guest account that it invited, which the address then finds no more, and keeps the other accounts', async (testContext) => {
+			skipOutsideRole(testContext, 'partner');
 			await withSession(
 				async (session, tenant) => {
 					const invited = expectOk(
 						await session.inviteGuest({
-							address: GUEST_ADDRESS,
+							address: tenant.guestAddress,
 							displayName: 'Ada Lovelace',
 							tenantId: tenant.organization.id
 						})
@@ -859,7 +938,7 @@ export function describeTenantSetupContract(
 
 					expectOk(await session.deleteAccount(invited.account));
 
-					expect(expectOk(await session.findAccounts(GUEST_ADDRESS))).toEqual([]);
+					expect(expectOk(await session.findAccounts(tenant.guestAddress))).toEqual([]);
 					expect(expectOk(await session.findAccounts(tenant.accounts.member.address))).toEqual([
 						{ id: tenant.accounts.member.id }
 					]);
@@ -870,12 +949,13 @@ export function describeTenantSetupContract(
 			);
 		});
 
-		it('refuses the deletion of an account to a session that did not ask for the right to, and deletes nothing', async () => {
+		it('refuses the deletion of an account to a session that did not ask for the right to, and deletes nothing', async (testContext) => {
+			skipOutsideRole(testContext, 'partner');
 			await withSession(
 				async (session, tenant) => {
 					const invited = expectOk(
 						await session.inviteGuest({
-							address: GUEST_ADDRESS,
+							address: tenant.guestAddress,
 							displayName: null,
 							tenantId: tenant.organization.id
 						})
@@ -884,7 +964,9 @@ export function describeTenantSetupContract(
 					const refused = await session.deleteAccount(invited.account);
 
 					expect(refused).toMatchObject({ ok: false, failure: 'REFUSED' });
-					expect(expectOk(await session.findAccounts(GUEST_ADDRESS))).toEqual([invited.account]);
+					expect(expectOk(await session.findAccounts(tenant.guestAddress))).toEqual([
+						invited.account
+					]);
 				},
 				'partner',
 				[],
@@ -892,12 +974,13 @@ export function describeTenantSetupContract(
 			);
 		});
 
-		it('takes the deletion of an account that is gone as done, as a tenant admin who deleted it by hand leaves it', async () => {
+		it('takes the deletion of an account that is gone as done, as a tenant admin who deleted it by hand leaves it', async (testContext) => {
+			skipOutsideRole(testContext, 'partner');
 			await withSession(
 				async (session, tenant) => {
 					const invited = expectOk(
 						await session.inviteGuest({
-							address: GUEST_ADDRESS,
+							address: tenant.guestAddress,
 							displayName: null,
 							tenantId: tenant.organization.id
 						})
@@ -916,6 +999,8 @@ export function describeTenantSetupContract(
 
 		it('refuses every call once the session ended', async () => {
 			await withSession(async (session, tenant) => {
+				// A session opens at its first call: the one that ends is open.
+				expectOk(await session.readOrganization());
 				session.end();
 
 				const refused = await session.findApplication(tenant.bridgeAppId);

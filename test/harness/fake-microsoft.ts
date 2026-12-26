@@ -83,6 +83,10 @@ export interface FakeMicrosoftOptions {
 	// in with. Off by default: a platform whose settings name no onboarding app connects tenants as it
 	// did before.
 	readonly onboardingApp?: boolean;
+	// Whether the onboarding app's tokens carry every permission that their account consented to for
+	// the app before, as Entra's do. Off by default, as the platform's sessions never meet it: each
+	// deletes the app's enterprise application at its end.
+	readonly onboardingCarriesConsents?: boolean;
 }
 
 export async function startFakeMicrosoft(
@@ -109,7 +113,8 @@ export async function startFakeMicrosoft(
 		microsoft.registerOnboardingApp({
 			clientId: onboardingApp.clientId,
 			certificate: new X509Certificate(certificate.certificatePem),
-			displayName: ONBOARDING_APP_NAME
+			displayName: ONBOARDING_APP_NAME,
+			carriesEarlierConsents: options.onboardingCarriesConsents === true
 		});
 	}
 	const graph = new SimulatedGraph(microsoft);

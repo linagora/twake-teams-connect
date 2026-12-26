@@ -1,6 +1,6 @@
 # Microsoft 365 setup
 
-What the sponsor and each tenant admin set up so that internal users can link their Teams accounts (T09), what LINAGORA sets up for the platform's bridges, what the home tenant's tenant admin sets up for the Twake Chat tab, and how to run the TeamsAdapter's contract suite against Graph. Microsoft's pages below were read on 2026-12-05; a date in brackets is the page's own.
+What the sponsor and each tenant admin set up so that internal users can link their Teams accounts (T09), what LINAGORA sets up for the platform's bridges, what the home tenant's tenant admin sets up for the Twake Chat tab, and how to run the TeamsAdapter's and the tenant setup's contract suites against Graph. Microsoft's pages below were read on 2026-12-05; a date in brackets is the page's own.
 
 ## The bridge's app registration
 
@@ -296,3 +296,83 @@ CONTRACT_BROWSER_COMMAND=
 8. Record what the edit and deletion cases show (#404): the guest account edits and deletes its own messages in a 1:1 and in a group chat, and the cases read what Graph keeps of each: the quote of a reply, an image and its id, to which each `PATCH` that sends the image's tag back adds an `x_`. They need an access token of the guest account for Microsoft Graph that carries `Chat.ReadWrite`, from a person who consented to it, such as in Graph Explorer, into `CONTRACT_EDIT_ACCESS_TOKEN`, right before the run: [Update chatMessage](https://learn.microsoft.com/en-us/graph/api/chatmessage-update), updated 2026-04-03, and [chatMessage: softDelete](https://learn.microsoft.com/en-us/graph/api/chatmessage-softdelete), updated 2025-07-23, both read 2026-12-25. Without it, the cases skip. They check what the runs of 2026-12-25 saw (R18); what no run has seen, a message with a file attachment or a card, an attachment's id after an edit, an edit made in Teams itself, and the deletion of another member's message, is for a run to add.
 
 Each run writes a message in the writer's 1:1 chat with each of the two other accounts, Graph's existing one if there is one, and creates subscriptions that it deletes, or that expire within two hours. It also opens a group chat in each group chat case and leaves it, with the members it added, in the accounts' chats: the run deletes none.
+
+## Run the tenant setup's contract suite against Graph
+
+The tenant setup's contract suite, which CI runs against the simulator (`test/contract/tenant-setup.ts`, 40 cases, [#391](https://github.com/linagora/twake-teams-connect/issues/391)), runs against Graph by hand, once in a home tenant and once in a partner tenant. It calls the platform's own code for a tenant admin's session ([`setup-microsoft.ts`](../src/platform/connections/setup-microsoft.ts), [ADR 0013](adr/0013-the-platform-sets-up-a-tenant-in-its-tenant-admins-session.md)), reads what the tenant holds with a token of its own, apart from that code, and removes the test app from the tenant before each case. A person signs in eight times at most, all in the first minutes, and reads which cases pass.
+
+**Before anything, the accounts and the terminal.**
+
+- The tenant admin, `CONTRACT_SETUP_ADMIN`, is a Cloud Application Administrator with no Teams licence, and never a Global Administrator: "Users with a Global Administrator role can sign in to applications, regardless of the assignment required settings" ([Properties of an enterprise application](https://learn.microsoft.com/en-us/entra/identity/enterprise-apps/application-properties) [2026-12-07]), so that the two cases that sign it in to the test app once the app requires assignment would find it let in. In the partner tenant it is a User Administrator too, which the cases that delete a guest account need.
+- The member, `CONTRACT_SETUP_MEMBER`, holds no role at all.
+- Microsoft may ask an account to register a method for multifactor authentication at its first sign-in, as it asked the trial's accounts on 2026-12-24 ([the run's note](research/2026-12-23-tenant-setup-run.md), section 11.2): sign each account in once beforehand, in the browser profile below.
+- A terminal of your own. Where a page of Microsoft's does not take the browser back, the run cannot read it, and asks you what it said: start it from a terminal that you opened, never from a command typed in an agent's session. It stops before its first page where it finds none, but for a run that leaves the page cases out, which asks nothing of the keyboard.
+- A browser profile of its own, which the run opens each page in and where the accounts stay signed in until the run ends. No run has shown that a page that follows a sign-in of the same account then takes the browser back by itself. Delete the profile's folder after the run.
+
+1. **The `contract` environment, once.** It registers the onboarding app's redirect URI, `http://localhost/connect/signin/callback`, where the run catches each sign-in of the onboarding app, and gives the environment a certificate of its own ([The onboarding app](#the-onboarding-app)). Run it with `-WhatIf`, read its list of changes, then without; a second run changes nothing already done:
+
+   ```powershell
+   ./scripts/setup-linagora-app.ps1 -TenantId <LINAGORA's tenant id> -Environment contract `
+     -PublicUrl http://localhost -OpenBaoAddress <OpenBao's address> `
+     -OpenBaoNamespace <the environment's namespace> -OpenBaoPath <its secret> -OpenBaoKeyPrefix <the prefix>
+   ```
+
+   `ONBOARDING_MICROSOFT_CLIENT_ID` is the client id on the line of its output that starts "The onboarding app's client id". The certificate and its private key come from the environment's secret in OpenBao, in the shell that starts the run, signed in with `bao login -method=oidc`, with the values given to the script: `export ONBOARDING_MICROSOFT_CLIENT_CERTIFICATE="$(bao kv get -address=<address> -namespace=<namespace> -mount=<mount> -field=<prefix>ONBOARDING_MICROSOFT_CLIENT_CERTIFICATE <path>)"`, and the same for `ONBOARDING_MICROSOFT_CLIENT_PRIVATE_KEY` from `<prefix>ONBOARDING_MICROSOFT_CLIENT_PRIVATE_KEY`. They stay in that shell's environment, never in `.env.graph`, and the run gives none of them to the browser.
+2. **The test app, once**, in LINAGORA's tenant. The cases add this app to the tenant and delete it, so that it is never the app of a bridge that runs, whose enterprise application holds real test accounts' links, nor the one that the adapter's suite signs in with: the run refuses the app ids of `MICROSOFT_CLIENT_ID`, `BRIDGE_MICROSOFT_CLIENT_ID` and `ONBOARDING_MICROSOFT_CLIENT_ID`, and stops after its first page, with nothing deleted, where the tenant holds the app of its id under another name than the one below. It is multi-tenant, so that a partner tenant can hold it, with the web redirect URI that the sign-in of its two cases comes back to, and it has no secret and no permission. Sign in to Azure's command line as in step 1 of [The platform's app registration](#the-platforms-app-registration), then:
+
+   ```sh
+   az ad app create --display-name "Twake Teams Connect contract test app" \
+     --sign-in-audience AzureADMultipleOrgs \
+     --web-redirect-uris http://localhost/signin/callback \
+     --query appId --output tsv
+   ```
+
+   It prints the application (client) ID, alone on a line: that line is `CONTRACT_SETUP_APP_ID`. A second run patches the app of that name instead of making another (`az ad app create`, as [the onboarding app](#the-onboarding-app) says). The Lot 0 trial app, "Essai invité", cannot serve: it is single-tenant, so that the trial cannot hold it, and the cases would delete its enterprise application in the test tenant, where the runs of the guest account rely on it.
+3. **The settings, for each tenant.** `.env.graph` is the adapter's file too: keep one copy for each tenant, and copy the tenant's to `.env.graph` before its run. Its settings for this suite, an empty one being unset:
+
+   ```sh
+   # home in the first tenant, partner in the second.
+   CONTRACT_SETUP_ROLE=
+   # The client id that step 2 printed.
+   CONTRACT_SETUP_APP_ID=
+   # The tenant admin and the member of the tenant, by the address each signs in with.
+   CONTRACT_SETUP_ADMIN=
+   CONTRACT_SETUP_MEMBER=
+   # A domain that is none of the tenant's verified domains. The cases invite guest accounts at
+   # addresses of this domain, which send no mail and which the run deletes at its end.
+   CONTRACT_SETUP_GUEST_DOMAIN=
+   # yes (the default) runs every case. no leaves out the cases that watch a page of Microsoft's,
+   # the third to eighth sign-ins below: what they show does not depend on the tenant's role, so that the
+   # run of the first tenant holds them.
+   CONTRACT_SETUP_PAGE_CASES=
+   # The onboarding app of step 1. Its certificate and private key come from the shell.
+   ONBOARDING_MICROSOFT_CLIENT_ID=
+   # As for the adapter's suite: the local port of the sign-in callback (default 8765) and the command
+   # that opens a page, its address added last, such as ["open", "-na", "Google Chrome", "--args",
+   # "--user-data-dir=/private/tmp/ttc-contract-browser"] for the browser profile above. Without a command,
+   # the run prints each page's address, and you open it in the profile's window.
+   CONTRACT_CALLBACK_PORT=
+   CONTRACT_BROWSER_COMMAND=
+   ```
+4. **Run it**, with the two `ONBOARDING_MICROSOFT_CLIENT_` settings exported in the terminal: `npm run test:graph:setup`. Run the first tenant whole, with eight pages, then the second with `CONTRACT_SETUP_PAGE_CASES=no`, which opens the two pages of the sessions alone. The first tenant, with the role `home`, runs 17 cases and leaves 23 out, and the second, `partner`, runs 20 and leaves 20 out (counted in the run of the Graph target against the simulator): a case of the other role, and a case that needs what Graph cannot do, scripted faults, the delay of a guest account, the list of invitations, the accounts' own consents, accounts made on demand and the tenant's settings that refuse invitations, skip with their reason.
+
+**The sign-ins, in their order.** A token of Microsoft's lasts 60 to 90 minutes ([Access tokens in the Microsoft identity platform](https://learn.microsoft.com/en-us/entra/identity-platform/access-tokens), updated 2026-12-17, read 2026-12-22), and the run opens a page again for a session that is 45 minutes old. The run prints each page's address or opens it, with the account to sign in as. The permissions are those of the platform's session for the role of the tenant: `User.Read`, `User.ReadBasic.All`, `Application.Read.All`, `Application.ReadWrite.All`, `AppRoleAssignment.ReadWrite.All` and `DelegatedPermissionGrant.ReadWrite.All`, and `User.Invite.All` in a partner tenant too.
+
+| # | Account | Page | What you do |
+| --- | --- | --- | --- |
+| 1 | admin | The onboarding app's sign-in, for the run's own token, which reads the tenant. Microsoft shows "Permissions requested", with the app unverified and, to a Cloud Application Administrator, no box for the organization (the runs of 2026-12-22 to 24, [the note](research/2026-12-23-tenant-setup-run.md), sections 8.1 and 10.4) | Sign in, accept for your own account alone |
+| 2 | admin | The same permissions, for the sessions that the cases open: the page returns by itself. In a partner tenant a second page follows, with `User.DeleteRestore.All` too, for the cases that delete a guest account | Accept the second page, in a partner tenant |
+| 3 | admin | The same page again, which the run asks for with `prompt=consent`, for the case where the tenant admin declines it. Microsoft should send the browser back with `access_denied` | Select Cancel |
+| 4 | member | The same page: Microsoft should say that an admin must approve, and take the browser nowhere | Sign in, then type `a` and Enter, or `o` for any other page |
+| 5 | member | The test app, which requires no assignment: Microsoft lets the account in and takes the browser back | Nothing, or sign in |
+| 6 | member | The test app, which requires assignment and holds the member's: the same | Nothing |
+| 7 | admin | The test app, which requires assignment and does not hold the admin's: a page of refusal, which no run has seen | Type `n` and Enter where it says that the account is not assigned, `o` for any other page |
+| 8 | member | The same, once the member's assignment is removed | The same |
+
+Pages 5 to 8 are what two cases sign in to the test app for, seven calls in all: the run asks Microsoft once for each situation of the app and the account, which it reads with its own token (the app requires no assignment, or requires it and holds the account's, or requires it and does not), and a call that meets a situation again has the answer already seen, so that the member's second sign-in in a case that follows is not a page. What no run has seen yet is the page of a member who may not consent, what Cancel sends the browser back with, and what an unassigned account sees, which [#381](https://github.com/linagora/twake-teams-connect/issues/381) left open: the first run at Microsoft tells whether they are as written here.
+
+**What the run does that you do not see.** A token carries every permission that its account consented to before, asked or not ([the run's note](research/2026-12-23-tenant-setup-run.md), section 8.2): the run reads the permissions of its own token, and where an earlier run's consent would widen the tokens of this one, it deletes the onboarding app's enterprise application from the tenant, which Microsoft asks the permissions of again at the next page. That app is the one that the platform of every environment signs tenant admins in with ([The onboarding app](#the-onboarding-app)), and each session deletes it from the tenant at its end: do not run the suite in a tenant while a tenant admin has a session of a platform open there. After each write that a read follows, it waits three seconds, since the directory takes a moment to show it. It tells each case a guest address of its own, at the domain of the settings.
+
+**What stays in the tenant at the end.** The run deletes the guest accounts that it invited, which Microsoft keeps 30 days among the tenant's deleted users (`deleteAccount` in `src/platform/connections/setup-microsoft.ts`). The cases that delete the onboarding app and the test app leave neither of them, nor the consents of the sessions, which an enterprise application holds. A run that stopped before those cases leaves them: at its end the run prints what the tenant holds of the two apps and of the guest accounts, by id, or "Nothing of the run stays in the tenant", and the maintainer removes what it prints. A run that was killed prints nothing: the next one removes the test app before its first case, and the onboarding app where its token shows a consent that is too wide. The apps' registrations stay in LINAGORA's tenant, and the browser profile on the machine.
+
+**How long it lasts.** About ten minutes for a whole run, a first estimate that no run at Microsoft has measured: a minute and a half of fixed waits (93 s in the run of a home tenant and 102 s in a partner tenant's, counted in the run of the target against the simulator), a minute for the case that asks Graph again for an assignment that it refused (the code under test tries for 60 s), the 208 calls of Graph that a home tenant's run makes and the 243 of a partner tenant's (counted the same way) at the time Graph takes to answer each, and your pages. The pages come in the first five minutes, and the run goes on alone. The second tenant, with the page cases left out, takes about seven.

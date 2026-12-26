@@ -9,21 +9,29 @@ import {
 	INVITE_SCOPE,
 	listSessionScopes,
 	makeTenantSetupMicrosoft,
-	SESSION_SCOPES
+	SESSION_SCOPES,
+	type OnboardingScope,
+	type TenantSetupSession
 } from '../../src/platform/connections/setup-microsoft.js';
 import { makeCodeChallenge, SIGN_IN_SCOPES } from '../../src/product/port.js';
 import { makeSubmissionUrl, readForm, visit } from '../harness/browser.js';
 import { answerOnboardingApp } from '../harness/connections.js';
-import { startFakeMicrosoft } from '../harness/fake-microsoft.js';
-import { describeTenantSetupContract, type TenantSetupContext } from './tenant-setup.js';
+import { startFakeMicrosoft, type FakeMicrosoftOptions } from '../harness/fake-microsoft.js';
+import {
+	describeTenantSetupContract,
+	SIMULATED_GUEST_ADDRESS,
+	type TenantSetupContext
+} from './tenant-setup.js';
 
 // The simulator plays Microsoft over HTTP, as the platform's tests do: a tenant with an admin, and a
 // member who does not administer it. The redirect URI is an address nothing listens at: the suite
 // reads the browser's last redirect and never follows it.
 const REDIRECT_URI = 'http://127.0.0.1:9/connect/signin/callback';
 
-async function makeSimulatedContext(): Promise<TenantSetupContext> {
-	const microsoft = await startFakeMicrosoft({ onboardingApp: true });
+async function makeSimulatedContext(
+	options: FakeMicrosoftOptions = {}
+): Promise<TenantSetupContext> {
+	const microsoft = await startFakeMicrosoft({ ...options, onboardingApp: true });
 	const onboarding = microsoft.onboardingApp;
 	if (onboarding === null) throw new Error('The fake Microsoft plays no onboarding app');
 	const tenant = {
@@ -85,6 +93,7 @@ async function makeSimulatedContext(): Promise<TenantSetupContext> {
 			};
 		},
 		organization: tenant,
+		guestAddress: SIMULATED_GUEST_ADDRESS,
 		accounts,
 		addAccount: (address, type) => microsoft.control.addUser(tenant.id, address, type),
 		assignByHand: (accountId) =>
@@ -149,6 +158,78 @@ describe("the simulator's refusal of a call that the token's permissions do not 
 			expect(found).toMatchObject({ ok: false, failure: 'REFUSED' });
 			expect(added).toMatchObject({ ok: false, failure: 'REFUSED' });
 			opened.value.end();
+		} finally {
+			await context.close();
+		}
+	});
+});
+
+// A token of Entra's carries every permission that its account consented to for the app, asked or
+// not (run of 2026-12-23, docs/research/2026-12-23-tenant-setup-run.md, section 8.2). The simulator
+// plays it where it is asked to, which a contract run against Graph needs to try what it does of it.
+describe("the simulator's onboarding tokens", () => {
+	async function openSessionAs(
+		context: TenantSetupContext,
+		scopes: readonly OnboardingScope[]
+	): Promise<TenantSetupSession> {
+		const verifier = randomUUID();
+		const url = context.setup.makeSignInUrl({
+			state: randomUUID(),
+			codeChallenge: makeCodeChallenge(verifier),
+			scopes
+		});
+		const answer = await context.signIn(url, 'admin', 'accept');
+		const code = answer.kind === 'redirect' ? answer.url.searchParams.get('code') : null;
+		if (code === null) throw new Error('The sign-in gave no code');
+		const opened = await context.setup.openSession({ code, codeVerifier: verifier, scopes });
+		if (!opened.ok) throw new Error(`The code did not redeem: ${opened.failure}`);
+		return opened.value;
+	}
+
+	const invite = (
+		session: TenantSetupSession,
+		context: TenantSetupContext
+	): ReturnType<TenantSetupSession['inviteGuest']> =>
+		session.inviteGuest({
+			address: context.guestAddress,
+			displayName: null,
+			tenantId: context.organization.id
+		});
+
+	it('carry the permissions of an earlier sign-in of the account, until the onboarding app leaves the tenant, where it is asked to', async () => {
+		const context = await makeSimulatedContext({ onboardingCarriesConsents: true });
+		try {
+			const wide = await openSessionAs(context, listSessionScopes('partner'));
+			const narrow = await openSessionAs(context, listSessionScopes('home'));
+			const onboarding = await narrow.findApplication(context.onboardingAppId);
+			if (!onboarding.ok || onboarding.value === null) throw new Error('No onboarding app held');
+			expect((await narrow.removeApplication(onboarding.value)).ok).toBe(true);
+			const afterReset = await openSessionAs(context, listSessionScopes('home'));
+
+			const earlier = await invite(narrow, context);
+			const reset = await invite(afterReset, context);
+
+			expect(earlier.ok).toBe(true);
+			expect(reset).toMatchObject({ ok: false, failure: 'REFUSED' });
+			wide.end();
+			narrow.end();
+			afterReset.end();
+		} finally {
+			await context.close();
+		}
+	});
+
+	it('carry only what the sign-in asked, as the platform has always met them', async () => {
+		const context = await makeSimulatedContext();
+		try {
+			const wide = await openSessionAs(context, listSessionScopes('partner'));
+			const narrow = await openSessionAs(context, listSessionScopes('home'));
+
+			const refused = await invite(narrow, context);
+
+			expect(refused).toMatchObject({ ok: false, failure: 'REFUSED' });
+			wide.end();
+			narrow.end();
 		} finally {
 			await context.close();
 		}
