@@ -38,6 +38,26 @@ function withOptionalConsents(answer: JsonObject, consents: readonly string[]): 
 	};
 }
 
+// Has every pending connection URL that the page reads from now on expire at the time given, which the
+// stack cannot choose: it gives each URL a week.
+export async function answerExpiryOfConnections(page: Page, expiresAt: string): Promise<void> {
+	await page.route(TENANTS_READ, async (route) => {
+		const response = await route.fetch();
+		const answer = toObject(await response.json());
+		const connections = Array.isArray(answer['connections']) ? answer['connections'] : [];
+		await route.fulfill({
+			response,
+			json: {
+				...answer,
+				connections: connections.map((connection: unknown) => ({
+					...toObject(connection),
+					expiresAt
+				}))
+			}
+		});
+	});
+}
+
 // Gives the page the platform's read of the tenants as it answers it, with the optional permissions
 // that the journey last told on each tenant, or none told while it tells nothing. The journey tells
 // them with the function it gets back, and the page's refresh reads the tenants again with what it

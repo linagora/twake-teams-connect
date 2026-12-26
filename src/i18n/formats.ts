@@ -18,7 +18,8 @@ export interface PluralForms {
 // itself: it takes the formats as its last parameter, so that a date, a size, a list and a count
 // read the same on every page of a language.
 export interface Formats {
-	// A day and an hour in UTC, since the reader may be anywhere: 28 décembre 2026 à 19:24 UTC.
+	// A day and an hour in UTC, since the reader may be anywhere: 28 décembre 2026 à 19:24 UTC, and
+	// 1er janvier 2027 à 19:24 UTC.
 	readonly date: (date: Date) => string;
 	// A day with no year, in Paris time, that of the platform's team, since a text that gives one
 	// cannot know where its reader is: 19 décembre, and 1er janvier.
@@ -54,15 +55,19 @@ function makeFormats(language: Language): Formats {
 	const lists = new Intl.ListFormat(language, { type: 'conjunction' });
 	const counts = new Intl.NumberFormat(language);
 	const rules = new Intl.PluralRules(language);
+	const firstOfMonth = FIRST_OF_MONTH[language];
+	// The parts are not what `format` gives in every language: English and Russian get a narrow no-break
+	// space there where `format` writes a plain one. A language with nothing to correct keeps `format`.
+	const write = (format: Intl.DateTimeFormat, date: Date): string =>
+		firstOfMonth === undefined
+			? format.format(date)
+			: format
+					.formatToParts(date)
+					.map(({ type, value }) => (type === 'day' && value === '1' ? firstOfMonth : value))
+					.join('');
 	return {
-		date: (date) => `${dates.format(date)} UTC`,
-		day: (date) =>
-			days
-				.formatToParts(date)
-				.map(({ type, value }) =>
-					type === 'day' && value === '1' ? (FIRST_OF_MONTH[language] ?? value) : value
-				)
-				.join(''),
+		date: (date) => `${write(dates, date)} UTC`,
+		day: (date) => write(days, date),
 		size: (bytes) => {
 			let value = bytes;
 			let unitIndex = 0;

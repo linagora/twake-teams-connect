@@ -38,7 +38,7 @@ A text never calls `Intl` itself. `FORMATS` in `src/i18n/formats.ts` holds the o
 
 | `Formats` | What it writes | `fr` | `en` | `de` |
 | --------- | -------------- | ---- | ---- | ---- |
-| `date` | a day and an hour, in UTC | 28 décembre 2026 à 19:24 UTC | December 28, 2026 at 7:24 PM UTC | 28. Dezember 2026 um 19:24 UTC |
+| `date` | a day and an hour, in UTC | 28 décembre 2026 à 19:24 UTC, 1er janvier 2027 à 19:24 UTC | December 28, 2026 at 7:24 PM UTC | 28. Dezember 2026 um 19:24 UTC |
 | `day` | a day with no year, in Paris time | 19 décembre, 1er janvier | December 19 | 19. Dezember |
 | `size` | a size in the largest unit it reaches once rounded | 12,3 ko, 1 Mo | 12.3 kB, 1 MB | 12,3 kB, 1 MB |
 | `list` | items joined with the language's "and" | A, B et C | A, B, and C | A, B und C |
@@ -54,7 +54,7 @@ A text never calls `Intl` itself. `FORMATS` in `src/i18n/formats.ts` holds the o
 | `count` | 1.234.567 | 1.234.567 | 1 234 567 | 1.234.567 |
 | `plural` | one, many, other | one, many, other | one, few, many, other | other |
 
-The outputs are those of Node 24's `Intl` (ICU 78, CLDR 48), read on 2026-12-21. Spanish and Italian group the digits of a number from five digits (1234 and 12.345), and the plural categories are those of CLDR, `many` included for French, Spanish and Italian, which it gives to the millions. A text that needs a plural gives the forms its language has, `formats.plural(count, { one: …, other: … })`, and a form the language lacks falls back to `other`. A text whose articles and pronouns change with the number, as the offer of one sign-in URL and of several, is two whole texts, which the code or the text chooses between by counting (`OneOrSeveral` in `src/i18n/catalogue.ts`, or a test of the count in the text), and a language that has one form for both says it twice. The pages use `date`, the bridge bot's notices use `list`, `count` and `plural`, and the file details of a Teams message use `size` and `day`. Only French writes the first of a month otherwise than as a number, `1er`: the other languages' own `day` is Intl's.
+The outputs are those of Node 24's `Intl` (ICU 78, CLDR 48), read on 2026-12-21. Spanish and Italian group the digits of a number from five digits (1234 and 12.345), and the plural categories are those of CLDR, `many` included for French, Spanish and Italian, which it gives to the millions. A text that needs a plural gives the forms its language has, `formats.plural(count, { one: …, other: … })`, and a form the language lacks falls back to `other`. A text whose articles and pronouns change with the number, as the offer of one sign-in URL and of several, is two whole texts, which the code or the text chooses between by counting (`OneOrSeveral` in `src/i18n/catalogue.ts`, or a test of the count in the text), and a language that has one form for both says it twice. The pages use `date`, the bridge bot's notices use `list`, `count` and `plural`, and the file details of a Teams message use `size` and `day`. Only French writes the first of a month otherwise than as a number, `1er`: the other languages' own `date` and `day` are Intl's.
 
 ## The catalogue
 
