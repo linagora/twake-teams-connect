@@ -3901,3 +3901,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Why: in the run of #391, on 2026-12-26 at 14:00 Paris time, Microsoft refused the invitation of an account whose tenant lets only some roles invite. The maintainer opened the page's update URL at once, came back to the same page, and asked whether it took another window and another account. The page gave two ways to finish at the same time, to invite by hand and to open the URL, never said to sign in with the same account nor to wait, and said the assignments done above a count of no account assigned. With the role added, an update URL opened in the same window with the same account finished the setup at 14:05. The three times that a session of the run followed the adding of a role at once, Microsoft applied the role within five minutes.
 - Limits: the page cannot tell an account that lacks the role from a setting of the tenant that refuses an account that holds it, so that its first words stay a condition. The few minutes are the run's, and not a figure of Microsoft's. The German, Spanish, Italian, Russian and Vietnamese sentences were written by an agent, with no native speaker to reread them (decision of 2026-12-21).
 - Scope: `renderSetupPage` in `src/platform/connections/pages.ts`, the seven catalogues and the guide's two pages for a tenant admin (#391).
+
+## 2026-12-26, [Product] The bridge's section in Twake Pro and in the Twake dashboard is named after the bridge
+
+- Decision: Twake Pro's section and the Twake dashboard's page are named "Microsoft Teams Bridge" in English and "Bridge Microsoft Teams" in French, and the guide names the section so. The French texts that speak of the bridge itself keep "passerelle".
+- Decided by: the maintainer on 2026-12-26
+- Why: the name says that the section is about the bridge, and not about Microsoft Teams itself.
+- Scope: the organization admin's guide in both languages. The screens belong to the Twake team's applications.

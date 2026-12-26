@@ -30,7 +30,7 @@ Ce qui passe et ce qui ne passe pas :
 
 | Qui | Ce qu’il fait |
 | --- | --- |
-| LINAGORA | Active la section Microsoft Teams de Twake Pro pour votre organisation, crée et retire sa passerelle, et la fait fonctionner. Pour le cas 2, fait fonctionner le service qui envoie les notifications d’activité. |
+| LINAGORA | Active la section Bridge Microsoft Teams de Twake Pro pour votre organisation, crée et retire sa passerelle, et la fait fonctionner. Pour le cas 2, fait fonctionner le service qui envoie les notifications d’activité. |
 | L’administrateur de l’organisation, c’est-à-dire vous | Demande la passerelle, demande une URL de connexion pour chaque tenant et l’envoie, tient la liste d’autorisation, suit la passerelle dans Twake Pro et dit à ses collaborateurs à quoi s’attendre. |
 | L’administrateur de votre tenant d’accueil | Connecte le tenant avec l’URL de connexion, puis attribue l’application aux comptes concernés avec l’URL de mise à jour et, pour le cas 2, met en place et installe l’application Teams. Voir [Connecter votre tenant d’accueil](home-tenant.md). |
 | L’administrateur de chaque tenant partenaire | Connecte le tenant avec l’URL de connexion, puis crée les comptes invités de vos collaborateurs et leur attribue l’application avec l’URL de mise à jour. Voir [Connecter un tenant partenaire](partner-tenant.md). |
@@ -41,9 +41,9 @@ Ce qui passe et ce qui ne passe pas :
 
 Là où la plateforme prépare les tenants, l’administrateur de chaque tenant intervient deux fois : une première fois pour connecter le tenant (étapes 2 et 4), et une seconde fois, quand les personnes sont sur la liste d’autorisation, pour préparer leurs comptes (étape 6).
 
-### 1. Demander à LINAGORA d’activer Microsoft Teams
+### 1. Demander à LINAGORA d’activer la section Bridge Microsoft Teams
 
-Connectez-vous à Twake Pro et ouvrez Microsoft Teams dans le menu de gauche, sous Configuration du Workplace. Si vous ne le voyez pas, ou si la page indique « Microsoft Teams n’est pas activé pour votre organisation », sélectionnez Contactez-nous et dites que vous le voulez, en précisant si c’est pour le cas 1, le cas 2 ou les deux et, si vous voulez que la langue de la passerelle soit une autre que le français, laquelle. LINAGORA active la section et crée la passerelle de votre organisation. La page affiche alors l’état de la passerelle, En attente de son tenant d’accueil. [Ce que voit un collaborateur](#ce-que-voit-un-collaborateur) dit ce que change la langue de la passerelle.
+Connectez-vous à Twake Pro et ouvrez Bridge Microsoft Teams dans le menu de gauche, sous Configuration du Workplace. Si vous ne le voyez pas, ou si la page indique « Le Bridge Microsoft Teams n’est pas activé pour votre organisation », sélectionnez Contactez-nous et dites que vous le voulez, en précisant si c’est pour le cas 1, le cas 2 ou les deux et, si vous voulez que la langue de la passerelle soit une autre que le français, laquelle. LINAGORA active la section et crée la passerelle de votre organisation. La page affiche alors l’état de la passerelle, En attente de son tenant d’accueil. [Ce que voit un collaborateur](#ce-que-voit-un-collaborateur) dit ce que change la langue de la passerelle.
 
 Si Twake Pro indique que votre compte ne peut pas gérer la passerelle Microsoft Teams, demandez à un propriétaire de votre organisation de vous y donner accès.
 
@@ -83,7 +83,7 @@ L’administrateur accepte la page de consentement de l’application d’onboar
 
 ### 5. Mettre les personnes sur la liste d’autorisation
 
-La liste d’autorisation contient les personnes qui peuvent lier leurs comptes Microsoft Teams. Dans Twake Pro, ouvrez Microsoft Teams, puis Liste d’autorisation, puis Ajouter une personne :
+La liste d’autorisation contient les personnes qui peuvent lier leurs comptes Microsoft Teams. Dans Twake Pro, ouvrez Bridge Microsoft Teams, puis Liste d’autorisation, puis Ajouter une personne :
 
 1. Cherchez dans l’annuaire de votre organisation, par nom ou par adresse. Saisissez au moins deux caractères : la recherche démarre pendant la saisie, ou quand vous sélectionnez Rechercher, et Afficher plus de personnes liste les suivantes.
 2. Choisissez la personne. Vérifiez l’Adresse e-mail que Twake Pro propose : ce doit être l’adresse que portent ses comptes Microsoft Teams (étape 3), qui, pour un compte invité, est celle à laquelle l’invitation est allée.
@@ -138,7 +138,7 @@ Le test le plus sûr : demandez à un utilisateur de Microsoft Teams d’un ten
 
 ## Dans Twake Pro, au quotidien
 
-Tout se trouve sous Microsoft Teams dans le menu de gauche. La page renvoie vers trois autres : Liste d’autorisation, Trace et Relevés. Pendant que la passerelle est supprimée, elle ne liste aucun tenant ni aucune personne, et ne renvoie que vers Trace et Relevés.
+Tout se trouve sous Bridge Microsoft Teams dans le menu de gauche. La page renvoie vers trois autres : Liste d’autorisation, Trace et Relevés. Pendant que la passerelle est supprimée, elle ne liste aucun tenant ni aucune personne, et ne renvoie que vers Trace et Relevés.
 
 ### L’état de la passerelle
 
