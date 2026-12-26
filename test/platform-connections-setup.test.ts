@@ -313,11 +313,12 @@ describe('the platform sets a tenant up in its tenant admin’s session', () => 
 			expect(page.status).toBe(200);
 			expect(page.html).toContain(makePageText('fr', CATALOGUES.fr.connection.setup.done));
 			// No entry of the allowlist names this partner tenant: its session invited and assigned
-			// nobody, and required assignment, so the page says that nobody gets in, and keeps the steps
-			// that the people added later take, with the script that does them.
+			// nobody, and required assignment, so the page says what comes next, the update URL that the
+			// organization sends, then the steps by hand that the people added later take without one, with
+			// the script that does them.
 			const { requireAssignmentStep, inviteStep, assignGuestsStep, leftIntro, script, setup } =
 				CATALOGUES.fr.connection;
-			expect(page.html).toContain(makePageText('fr', setup.progress.nobody));
+			expect(page.html).toContain(makePageText('fr', setup.progress.nobody.partner));
 			for (const step of [inviteStep, assignGuestsStep]) {
 				expect(page.html).toContain(makePageText('fr', step));
 			}

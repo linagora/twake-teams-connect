@@ -199,7 +199,14 @@ export const SPANISH: Catalogue = {
 					'own domain': `ninguna cuenta en esta dirección, que es de uno de los dominios propios de su inquilino: no se crea ninguna cuenta de invitado para ella`,
 					'invalid address': `Microsoft no acepta esta dirección para una cuenta de invitado (un signo más, por ejemplo): no se crea ninguna cuenta de invitado para ella`
 				},
-				nobody: `Todavía ninguna persona de la lista de permitidos de la organización está vinculada a su inquilino, así que la plataforma no asignó a nadie. La aplicación exige ahora la asignación: solo puede iniciar sesión una cuenta que ya tenga asignada, o un Global Administrator. Cada persona que se añada más tarde a la lista de permitidos necesita una cuenta asignada a la aplicación, que un inquilino asociado debe invitar antes como invitada: hágalo como dicen los pasos de abajo.`,
+				nextTitle: `Qué viene después`,
+				nobody: {
+					home: `Todavía ninguna persona de la lista de permitidos de la organización está vinculada a su inquilino: por ahora no tiene nada que hacer. Cuando la organización haya añadido personas, le enviará una URL de actualización. Ábrala e inicie sesión con la misma cuenta: la sesión asignará las cuentas de esas personas a la aplicación.`,
+					partner: `Todavía ninguna persona de la lista de permitidos de la organización está vinculada a su inquilino: por ahora no tiene nada que hacer. Cuando la organización haya añadido personas, le enviará una URL de actualización. Ábrala e inicie sesión con la misma cuenta: la sesión invitará una cuenta de invitado para cada una de esas personas y la asignará a la aplicación.`
+				},
+				nobodyUntilThen: `Hasta entonces, solo puede iniciar sesión en la aplicación una cuenta que ya tenga asignada, o un Global Administrator.`,
+				nextByHandTitle: `O añadirlas a mano`,
+				nextByHandIntro: `Sin una URL de actualización, siga estos pasos para cada persona que la organización añada:`,
 				refusals: {
 					'guest invite settings': `Microsoft rechazó invitar las cuentas de invitado: la configuración de la invitación de usuarios (Guest invite settings) de su inquilino, o los roles de la cuenta con la que inició sesión, no lo permiten. En el centro de administración de Microsoft Entra, en Entra ID, External Identities, Configuración de colaboración externa (External collaboration settings), «Configuración de la invitación de usuarios» decide quién puede invitar a invitados: debe permitirlo a su cuenta, o su cuenta debe tener el rol Invitador de invitados (Guest Inviter) o Administrador de usuarios (User Administrator). Un cambio de esta configuración puede tardar de 15 a 60 minutos en aplicarse.`,
 					'cross-tenant access settings': `Microsoft rechazó invitar una cuenta de invitado por la configuración de acceso entre inquilinos (Cross-tenant access settings) de su inquilino: debe permitir la colaboración B2B con la organización de la persona invitada, y el administrador de esa organización también debe permitirla. En el centro de administración de Microsoft Entra, en Entra ID, External Identities, revise la configuración de acceso entre inquilinos.`,

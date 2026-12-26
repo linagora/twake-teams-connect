@@ -376,9 +376,9 @@ export function renderSetupPage(language: Language, view: SetupPageView): Render
 	};
 	// A session that found no entry of the allowlist naming the tenant assigned nobody, and required
 	// assignment: besides the tenant's Global Administrators, only the accounts that the app had assigned
-	// before sign in, until the people added later have theirs assigned, which the tenant admin does, after
-	// the invitation of a guest account in a partner tenant. An update session that finds nobody waiting says
-	// nothing of the kind: the people of an earlier session are assigned.
+	// before sign in, until the people added later have theirs assigned, which the session of an update URL
+	// does. An update session that finds nobody waiting says nothing of the kind: the people of an earlier
+	// session are assigned.
 	const hasNobodyNamed = view.kind === 'connect' && view.named === 0;
 	// The word the page gives a step: a step of the invitations or of the assignments that a session did for
 	// nobody is done, and did nothing, which "done" would hide. The assignments made for every account that a
@@ -409,20 +409,38 @@ export function renderSetupPage(language: Language, view: SetupPageView): Render
 		view.left.find(({ step }) => step === 'invitation')?.reason !== 'people left';
 	// What the tenant admin does by hand: what the session did not do, with the people it left. Where
 	// guest accounts are still to invite, they are the ones to assign.
-	const needsInvite = isInviteLeft || (isNobodyNamed && view.role === 'partner');
 	// Nothing is left to do by hand for a bridge that the organization removed: what the session did stays.
 	const byHand = view.isBridgeRemoved
 		? []
 		: [
 				...(stateOf('requirement') === 'done' ? [] : [text.requireAssignmentStep]),
-				...(needsInvite ? [text.inviteStep] : []),
-				...(stateOf('assignment') !== 'done' ||
-				isNobodyNamed ||
-				view.people.length > 0 ||
-				needsInvite
-					? [needsInvite ? text.assignGuestsStep : text.assignStep]
+				...(isInviteLeft ? [text.inviteStep] : []),
+				...(stateOf('assignment') !== 'done' || view.people.length > 0 || isInviteLeft
+					? [isInviteLeft ? text.assignGuestsStep : text.assignStep]
 					: [])
 			];
+	const listByHand = (steps: readonly string[]): string =>
+		`<ol>${steps.map((step) => `<li>${escapeHtml(step)}</li>`).join('')}</ol>`;
+	const script = view.role === 'partner' ? [`<p>${escapeHtml(text.script(view.appId))}</p>`] : [];
+	// What comes after a session that found nobody: nothing to do before the update URL that the organization
+	// sends once its allowlist names people for the tenant. The steps by hand do the same without one.
+	const next =
+		isRunning || view.isBridgeRemoved || !isNobodyNamed
+			? []
+			: [
+					`<h2>${escapeHtml(progress.nextTitle)}</h2>`,
+					`<p>${escapeHtml(progress.nobody[view.role])}</p>`,
+					// False where that step is left, whose own closing words say that every account signs in.
+					...(stateOf('requirement') === 'done'
+						? [`<p>${escapeHtml(progress.nobodyUntilThen)}</p>`]
+						: []),
+					`<h2>${escapeHtml(progress.nextByHandTitle)}</h2>`,
+					`<p>${escapeHtml(progress.nextByHandIntro)}</p>`,
+					listByHand(
+						view.role === 'partner' ? [text.inviteStep, text.assignGuestsStep] : [text.assignStep]
+					),
+					...script
+				];
 	// The steps that Microsoft refused, as it does when the account lacks a role, with the roles that the step
 	// needs: the page cannot tell that cause from a setting of the tenant that refuses an account with the role.
 	const withRoles = view.left.filter(({ roles }) => roles.length > 0);
@@ -561,14 +579,6 @@ export function renderSetupPage(language: Language, view: SetupPageView): Render
 					? []
 					: [`<p>${escapeHtml(progress.refusals[view.refusal])}</p>`]),
 				...(isRunning || closing === null ? [] : [`<p>${escapeHtml(closing)}</p>`]),
-				// It says that the app now requires assignment: false where that step is left, whose own closing
-				// words say it.
-				...(isNobodyNamed &&
-				!isRunning &&
-				!view.isBridgeRemoved &&
-				stateOf('requirement') === 'done'
-					? [`<p>${escapeHtml(progress.nobody)}</p>`]
-					: []),
 				// A page whose update URL was used, or has expired, still names the roles.
 				...(isRunning || view.isBridgeRemoved || roles === null || finishUrl !== null
 					? []
@@ -589,10 +599,12 @@ export function renderSetupPage(language: Language, view: SetupPageView): Render
 							...(stateOf('requirement') === 'done'
 								? []
 								: [`<p>${escapeHtml(text.leftIntro)}</p>`]),
-							`<ol>${byHand.map((step) => `<li>${escapeHtml(step)}</li>`).join('')}</ol>`,
-							...(view.role === 'partner' ? [`<p>${escapeHtml(text.script(view.appId))}</p>`] : [])
+							listByHand(byHand),
+							// The script does the steps of both lists: it is named once, under the last one.
+							...(next.length === 0 ? script : [])
 						]
-					: [])
+					: []),
+				...next
 			],
 			isRunning ? REFRESH_SECONDS : null
 		)

@@ -88,11 +88,17 @@ export interface ConnectionSetupProgressTexts {
 	readonly peopleTitle: string;
 	readonly peopleIntro: string;
 	readonly peopleReasons: Readonly<Record<LeftReason, string>>;
-	// The session found no entry of the allowlist that names the tenant: it assigned nobody, and the app,
-	// which requires assignment, lets in only the tenant's Global Administrators and the accounts assigned to
-	// it already, by the tenant admin's own hand for example, until each person added later has their account
-	// assigned, after the invitation of a guest account in a partner tenant.
-	readonly nobody: string;
+	// What comes after a session that found no entry of the allowlist naming the tenant: nothing to do for
+	// now, then the update URL that the organization sends once it has added people, whose session assigns
+	// their accounts, after the invitation of a guest account in a partner tenant. Until then the app, which
+	// requires assignment, lets in only the tenant's Global Administrators and the accounts assigned to it
+	// already, by the tenant admin's own hand for example. The steps by hand, which each person added takes
+	// where there is no update URL, come under a title of their own.
+	readonly nextTitle: string;
+	readonly nobody: Readonly<Record<ConnectionRole, string>>;
+	readonly nobodyUntilThen: string;
+	readonly nextByHandTitle: string;
+	readonly nextByHandIntro: string;
 	// Why Microsoft refused to invite the guest accounts, naming the setting of the tenant that its answer
 	// points to where it does, and the settings that usually refuse an invitation where it does not.
 	readonly refusals: Readonly<Record<InvitationRefusal, string>>;
