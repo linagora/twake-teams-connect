@@ -45,6 +45,7 @@
 
 - RUN, the phone's usage statistics: Teams notified on its channel for apps at 09:32:43, 09:37:42, 09:49:11 and 10:11:11, after the service's sends at 09:32:41, 09:33:20, 09:49:10 and 10:11:10. The second came 4 minutes 22 seconds after its send. INFERENCE: the phone held it, asleep, as Android may delay a notification.
 - Before the run, at 09:27 and 09:29, the phone notified on Teams' channels for chats and for reactions: the maintainer's first messages went to Marc Petit's Teams chat through the bridge, case 1's path, of which the notification service saw nothing.
+- RUN, 09:58, the maintainer's answer of 2026-12-26 to the agent's question on that message: they wrote it on the phone, as Marc Petit, in the Twake Chat tab that Teams for Android showed, with the agent's changes to the client. The tab thus shows a chat there and sends a message. Not recorded: how the tab signed in on the phone.
 
 ## 5. One notification for two sessions
 
@@ -52,7 +53,7 @@
 
 ## 6. For case 2
 
-- T14 and T15 pass on the dev platform, in Teams on the web, Teams for Mac and Teams for Android ([test report](../test-report.md)), with the agent's changes to the Twake Chat client: the Twake Chat team's changes must behave as these.
+- T14 and T15 pass on the dev platform, in Teams on the web, Teams for Mac and Teams for Android ([test report](../test-report.md)), where the tab's use is the one message of section 4, with the agent's changes to the Twake Chat client: the Twake Chat team's changes must behave as these.
 - The client's changes gain one: in the tab, the client never leaves the page for the Twake SSO either ([Twake Chat client's changes](../twake-chat-client-changes.md), change 3).
 - A tenant admin sets the token version under `api` in the Microsoft Graph manifest ([setup](../setup-m365.md)); Teams then keeps giving a v1.0 token it holds until that token expires.
 - A new host under a wildcard DNS record answers only once the resolvers that hold the wildcard's answer drop it, up to its lifetime.
