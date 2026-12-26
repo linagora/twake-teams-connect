@@ -381,12 +381,15 @@ export function renderSetupPage(language: Language, view: SetupPageView): Render
 	// nothing of the kind: the people of an earlier session are assigned.
 	const hasNobodyNamed = view.kind === 'connect' && view.named === 0;
 	// The word the page gives a step: a step of the invitations or of the assignments that a session did for
-	// nobody is done, and did nothing, which "done" would hide. It is the page's word only: the record of
-	// the session keeps the step done.
-	const wordOf = (step: SetupStep): keyof typeof progress.states =>
-		(step === 'invitation' || step === 'assignment') && stateOf(step) === 'done' && hasNobodyNamed
-			? 'nobody'
-			: stateOf(step);
+	// nobody is done, and did nothing, which "done" would hide. The assignments made for every account that a
+	// partner tenant's session found are left for the people who have none yet, whom the count below the steps
+	// shows. It is the page's word only: the record of the session keeps the step done.
+	const wordOf = (step: SetupStep): keyof typeof progress.states => {
+		const state = stateOf(step);
+		if (state !== 'done') return state;
+		if ((step === 'invitation' || step === 'assignment') && hasNobodyNamed) return 'nobody';
+		return step === 'assignment' && view.assigned < view.named ? 'left' : state;
+	};
 	// A label and its value are joined by the language's own punctuation, which the catalogue knows.
 	const { labelled } = CATALOGUES[language].common;
 	const steps = view.plan.map(
@@ -444,6 +447,10 @@ export function renderSetupPage(language: Language, view: SetupPageView): Render
 			: [];
 	const listConsents = (words: readonly OptionalConsent[]): string =>
 		words.map((word) => text.optional.consents[word].name).join(', ');
+	// Microsoft's refusal of an invitation names the cause, which the words of the step left would only blur,
+	// unless there are people left too, whom those words speak of.
+	const isRefusalEnough =
+		view.refusal !== null && view.failedStep === 'invitation' && view.people.length === 0;
 	// A bridge removed comes first, whatever ended the session: the page lists nothing to do by hand then,
 	// where the words of a stop of the platform send to what it lists.
 	const closing = view.isBridgeRemoved
@@ -451,10 +458,45 @@ export function renderSetupPage(language: Language, view: SetupPageView): Render
 		: view.state === 'interrupted'
 			? progress.interrupted
 			: view.failedStep !== null
-				? text.setup.incomplete[view.failedStep]
+				? isRefusalEnough
+					? null
+					: text.setup.incomplete[view.failedStep]
 				: view.kind === 'update'
 					? text.update.done
 					: text.setup.done;
+	// The steps that a role may mend, with the roles of each.
+	const roles =
+		withRoles.length === 0
+			? null
+			: `<ul>${withRoles
+					.map(
+						({ step, roles: names }) =>
+							`<li>${labelled(
+								escapeHtml(progress.steps[step]),
+								names.map((role) => escapeHtml(progress.roleNames[role])).join(' / ')
+							)}</li>`
+					)
+					.join('')}</ul>`;
+	// The way to finish with the update URL, in the order that a role asks for: a tenant admin who opens the
+	// URL before their account holds the role comes back to this same page.
+	const makeFinish = ({
+		url,
+		expiresAt
+	}: NonNullable<SetupPageView['finishUrl']>): readonly string[] => {
+		const link = `<p><a href="${escapeHtml(url)}"><code>${escapeHtml(url)}</code></a></p>`;
+		const terms = `<p>${escapeHtml(progress.finishTerms(expiresAt, FORMATS[language]))}</p>`;
+		return roles === null
+			? [`<p>${escapeHtml(progress.finishOnceMended)}</p>`, link, terms]
+			: [
+					`<p>${escapeHtml(progress.rolesIntro)}</p>`,
+					`<ol><li>${escapeHtml(progress.rolesWhere)}${roles}</li>`,
+					`<li>${escapeHtml(progress.finishWait)}</li>`,
+					`<li>${escapeHtml(progress.finishOpen)}${link}</li></ol>`,
+					terms,
+					`<p class="note">${escapeHtml(progress.finishWho)}</p>`
+				];
+	};
+	const finishUrl = isRunning || view.isBridgeRemoved ? null : view.finishUrl;
 	return {
 		status: 200,
 		language,
@@ -518,7 +560,7 @@ export function renderSetupPage(language: Language, view: SetupPageView): Render
 				...(view.refusal === null || isRunning
 					? []
 					: [`<p>${escapeHtml(progress.refusals[view.refusal])}</p>`]),
-				...(isRunning ? [] : [`<p>${escapeHtml(closing)}</p>`]),
+				...(isRunning || closing === null ? [] : [`<p>${escapeHtml(closing)}</p>`]),
 				// It says that the app now requires assignment: false where that step is left, whose own closing
 				// words say it.
 				...(isNobodyNamed &&
@@ -527,34 +569,21 @@ export function renderSetupPage(language: Language, view: SetupPageView): Render
 				stateOf('requirement') === 'done'
 					? [`<p>${escapeHtml(progress.nobody)}</p>`]
 					: []),
-				...(isRunning || view.isBridgeRemoved || withRoles.length === 0
+				// A page whose update URL was used, or has expired, still names the roles.
+				...(isRunning || view.isBridgeRemoved || roles === null || finishUrl !== null
 					? []
 					: [
 							`<h2>${escapeHtml(progress.rolesTitle)}</h2>`,
 							`<p>${escapeHtml(progress.rolesIntro)}</p>`,
-							`<ul>${withRoles
-								.map(
-									({ step, roles }) =>
-										`<li>${labelled(
-											escapeHtml(progress.steps[step]),
-											roles.map((role) => escapeHtml(progress.roleNames[role])).join(' / ')
-										)}</li>`
-								)
-								.join('')}</ul>`
+							`<p>${escapeHtml(progress.rolesWhere)}</p>`,
+							roles
 						]),
-				...(isRunning || view.isBridgeRemoved || view.finishUrl === null
+				...(finishUrl === null
 					? []
-					: [
-							`<h2>${escapeHtml(progress.finishTitle)}</h2>`,
-							`<p>${escapeHtml(progress.finishIntro(view.finishUrl.expiresAt, FORMATS[language]))}</p>`,
-							`<p><a href="${escapeHtml(view.finishUrl.url)}"><code>${escapeHtml(view.finishUrl.url)}</code></a></p>`,
-							...(withRoles.length === 0
-								? []
-								: [`<p class="note">${escapeHtml(progress.finishWho)}</p>`])
-						]),
+					: [`<h2>${escapeHtml(progress.finishTitle)}</h2>`, ...makeFinish(finishUrl)]),
 				...(!isRunning && byHand.length > 0
 					? [
-							`<h2>${escapeHtml(text.leftTitle)}</h2>`,
+							`<h2>${escapeHtml(finishUrl === null ? text.leftTitle : progress.finishByHandTitle)}</h2>`,
 							// "Until you require assignment, Microsoft lets every account of your tenant sign in":
 							// false where the requirement is made.
 							...(stateOf('requirement') === 'done'

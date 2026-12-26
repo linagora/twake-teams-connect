@@ -114,7 +114,13 @@ A step that Microsoft refuses is left, and the page of the session names the rol
 | Grant the app its permissions | Privileged Role Administrator, Cloud Application Administrator or Application Administrator |
 | Assign the accounts | Cloud Application Administrator, Application Administrator or User Administrator |
 
-The page also gives an update URL. To finish, make sure that your account holds one of the roles, then open it: it works once, until the date the page shows, and its session makes the steps left and no other. A Global Administrator holds every role, and any administrator of your tenant who holds one of the roles and the Cloud Application Administrator or the Application Administrator role may open the URL in your place. If you lost the URL, or it expired, ask the organization's administrator for another, or make the steps left by hand, as the steps above say. Where Microsoft did not answer, the update URL finishes the setup once it does.
+The page also gives an update URL. To finish, do these three things in order: a session opened before Microsoft applies the role stops at the same step.
+
+1. Add one of the roles to the account that you signed in with. A Privileged Role Administrator or a Global Administrator can: in the Microsoft Entra admin center, under Users, open the account, then Assigned roles ([Manage Microsoft Entra user roles](https://learn.microsoft.com/en-us/entra/fundamentals/how-to-assign-roles-to-users), updated 2026-06-20, read 2026-12-26).
+2. Wait a few minutes.
+3. Open the update URL, and sign in with the same account. It works once, until the date the page shows, and its session makes the steps left and no other.
+
+A Global Administrator holds every role, and any administrator of your tenant who holds one of the roles and the Cloud Application Administrator or the Application Administrator role may open the URL in your place. If you lost the URL, or it expired, ask the organization's administrator for another, or make the steps left by hand, as the steps above say. Where Microsoft did not answer, the update URL finishes the setup once it does.
 
 ## Case 2: the Twake Chat tab's Teams app
 

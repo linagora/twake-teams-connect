@@ -114,7 +114,13 @@ Une étape que Microsoft refuse est laissée, et la page de la session nomme les
 | Octroyer à l’application ses permissions | Administrateur de rôle privilégié (Privileged Role Administrator), Administrateur d’applications cloud ou Administrateur d’application |
 | Attribuer les comptes | Administrateur d’applications cloud, Administrateur d’application ou Administrateur d’utilisateurs (User Administrator) |
 
-La page donne aussi une URL de mise à jour. Pour terminer, vérifiez que votre compte a l’un des rôles, puis ouvrez-la : elle ne sert qu’une fois, jusqu’à la date que la page montre, et sa session ne fait que les étapes laissées. Un Administrateur général (Global Administrator) a tous les rôles, et tout administrateur de votre tenant qui a l’un des rôles et le rôle Administrateur d’applications cloud ou Administrateur d’application peut ouvrir l’URL à votre place. Si vous avez perdu l’URL, ou si elle a expiré, demandez-en une autre à l’administrateur de l’organisation, ou faites les étapes laissées à la main, comme le disent les étapes ci-dessus. Là où Microsoft n’a pas répondu, l’URL de mise à jour termine la préparation dès qu’il répond.
+La page donne aussi une URL de mise à jour. Pour terminer, faites ces trois choses dans l’ordre : une session ouverte avant que Microsoft applique le rôle s’arrête à la même étape.
+
+1. Ajoutez l’un des rôles au compte avec lequel vous vous êtes connecté. Un Administrateur de rôle privilégié (Privileged Role Administrator) ou un Administrateur général (Global Administrator) le peut : dans le Centre d’administration Microsoft Entra, sous Utilisateurs (Users), ouvrez le compte, puis Rôles attribués (Assigned roles) ([Gérer les rôles d’utilisateur Microsoft Entra](https://learn.microsoft.com/fr-fr/entra/fundamentals/how-to-assign-roles-to-users), mise à jour le 8 décembre 2026, lue le 26 décembre 2026).
+2. Attendez quelques minutes.
+3. Ouvrez l’URL de mise à jour et connectez-vous avec le même compte. Elle ne sert qu’une fois, jusqu’à la date que la page montre, et sa session ne fait que les étapes laissées.
+
+Un Administrateur général (Global Administrator) a tous les rôles, et tout administrateur de votre tenant qui a l’un des rôles et le rôle Administrateur d’applications cloud ou Administrateur d’application peut ouvrir l’URL à votre place. Si vous avez perdu l’URL, ou si elle a expiré, demandez-en une autre à l’administrateur de l’organisation, ou faites les étapes laissées à la main, comme le disent les étapes ci-dessus. Là où Microsoft n’a pas répondu, l’URL de mise à jour termine la préparation dès qu’il répond.
 
 ## Cas 2, l’application Teams de l’onglet Twake Chat
 

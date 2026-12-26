@@ -192,7 +192,13 @@ A step that Microsoft refuses is left, and the page of the session names the rol
 | Delete the guest accounts of the people who left, where you ticked the box | User Administrator or Privileged Authentication Administrator ([Delete a user](https://learn.microsoft.com/en-us/graph/api/user-delete), updated 2025-07-23, read 2026-12-25) |
 | Invite the guest accounts | Guest Inviter or User Administrator, where your tenant lets only users of specific admin roles invite guests |
 
-The page also gives an update URL. To finish, make sure that your account holds one of the roles, then open it: it works once, until the date the page shows, and its session makes the steps left and no other. It needs an account that can consent to the onboarding app, as step 1 says, and the Guest Inviter and the User Administrator roles alone cannot: sign in with an account that holds one of them and the Cloud Application Administrator or the Application Administrator role. A Global Administrator holds every role, and any administrator of your tenant who holds one of the roles of the step and one of those two roles may open the URL in your place. If you lost the URL, or it expired, ask the organization's administrator for another, or make the steps left by hand, as step 2 says.
+The page also gives an update URL. To finish, do these three things in order: a session opened before Microsoft applies the role stops at the same step.
+
+1. Add one of the roles to the account that you signed in with. A Privileged Role Administrator or a Global Administrator can: in the Microsoft Entra admin center, under Users, open the account, then Assigned roles ([Manage Microsoft Entra user roles](https://learn.microsoft.com/en-us/entra/fundamentals/how-to-assign-roles-to-users), updated 2026-06-20, read 2026-12-26).
+2. Wait a few minutes.
+3. Open the update URL, and sign in with the same account. It works once, until the date the page shows, and its session makes the steps left and no other.
+
+The update URL needs an account that can consent to the onboarding app, as step 1 says, and the Guest Inviter and the User Administrator roles alone cannot: sign in with an account that holds one of them and the Cloud Application Administrator or the Application Administrator role. A Global Administrator holds every role, and any administrator of your tenant who holds one of the roles of the step and one of those two roles may open the URL in your place. If you lost the URL, or it expired, ask the organization's administrator for another, or make the steps left by hand, as step 2 says.
 
 A step may name no role. Where Microsoft did not answer, the update URL finishes the setup once it does. Where your tenant's cross-tenant access settings refuse the invitations, or a person's address is one that no guest account can take, the page says so and names no role: fix the setting or the address, then open the URL.
 

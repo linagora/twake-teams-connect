@@ -74,7 +74,7 @@ export const GERMAN: Catalogue = {
 		assignGuestsStep:
 			'Die Gastkonten der Anwendung zuweisen: Wählen Sie unter Benutzer und Gruppen (Users and groups) die Option Benutzer/Gruppe hinzufügen (Add user/group), wählen Sie jedes Gastkonto aus und dann Zuweisen (Assign).',
 		script: (appId) =>
-			`Für einen Partnermandanten erledigt ein Skript all das mit einem Befehl, einschließlich der Gastkonten: ${SCRIPT_NAME}, das Ihnen die Person geben kann, die Ihnen diese Verbindungs-URL geschickt hat. Sein Parameter -AppId lautet ${appId}.`,
+			`Für einen Partnermandanten erledigt ein Skript all das mit einem Befehl, einschließlich der Gastkonten: ${SCRIPT_NAME}, das Ihnen die Organisation geben kann. Sein Parameter AppId lautet ${appId}.`,
 		optional: {
 			title: 'Optionale Berechtigungen',
 			intro: `Die Bridge funktioniert auch ohne sie. Eine Berechtigung, die Sie ankreuzen, wird zu denen hinzugefügt, die die App ${APP_NAME} für alle Konten Ihres Mandanten besitzt, und keine wird entfernt.`,
@@ -157,7 +157,7 @@ export const GERMAN: Catalogue = {
 				stoppedTitle: `Einrichtung angehalten`,
 				leftAgain: (steps) =>
 					`Wie die vorherige Sitzung und aus demselben Grund konnte diese Sitzung ${steps.length > 1 ? 'diese Schritte' : 'diesen Schritt'} nicht abschließen: ${steps.map((step) => `„${step}“`).join(', ')}.`,
-				leftAgainRole: `Prüfen Sie, ob das Konto, mit dem Sie sich angemeldet haben, jetzt eine der Rollen hat, die unten für jeden Schritt genannt sind.`,
+				leftAgainRole: `Jede neue Sitzung endet ebenfalls dort, solange das Konto, mit dem Sie sich angemeldet haben, keine der unten genannten Rollen hat.`,
 				running: `Die Plattform richtet Ihren Mandanten in Ihrer Sitzung ein. Diese Seite aktualisiert sich während der Einrichtung alle paar Sekunden selbst: Aktualisieren Sie sie selbst, falls sie es nicht tut.`,
 				stepsTitle: `Die Schritte der Einrichtung`,
 				steps: {
@@ -199,9 +199,9 @@ export const GERMAN: Catalogue = {
 				},
 				nobody: `Noch keine Person der Zulassungsliste der Organisation ist Ihrem Mandanten zugeordnet, daher hat die Plattform niemanden zugewiesen. Die App verlangt jetzt die Zuweisung: Nur ein Konto, das ihr bereits zugewiesen ist, oder ein Global Administrator kann sich anmelden. Für jede Person, die später zur Zulassungsliste hinzukommt, muss der App ein Konto zugewiesen werden, das ein Partnermandant zuvor als Gast einladen muss: Gehen Sie vor, wie die folgenden Schritte es beschreiben.`,
 				refusals: {
-					'guest invite settings': `Microsoft hat das Einladen der Gastkonten abgelehnt: Die Einstellungen für Gastseinladungen (Guest invite settings) Ihres Mandanten oder die Rollen des Kontos, mit dem Sie angemeldet sind, erlauben es nicht. Im Microsoft Entra Admin Center entscheidet unter Entra ID, Externe Identitäten (External Identities), Einstellungen für externe Zusammenarbeit (External collaboration settings) die Einstellung „Einstellungen für Gastseinladungen“, wer Gäste einladen darf: Sie muss Ihr Konto erlauben, oder Ihr Konto muss die Rolle Gastladener (Guest Inviter) oder Benutzer-Administrator (User Administrator) haben. Eine Änderung kann 15 bis 60 Minuten brauchen, bis sie gilt. Laden Sie die Gastkonten danach selbst ein, wie die folgenden Schritte es beschreiben.`,
-					'cross-tenant access settings': `Microsoft hat das Einladen eines Gastkontos wegen der mandantenübergreifenden Zugriffseinstellungen (Cross-tenant access settings) Ihres Mandanten abgelehnt: Sie müssen die B2B-Zusammenarbeit mit der Organisation der eingeladenen Person erlauben, und auch der Administrator dieser Organisation muss sie erlauben. Prüfen Sie im Microsoft Entra Admin Center unter Entra ID, Externe Identitäten (External Identities), die mandantenübergreifenden Zugriffseinstellungen. Laden Sie die Gastkonten danach selbst ein, wie die folgenden Schritte es beschreiben.`,
-					other: `Microsoft hat das Einladen eines Gastkontos abgelehnt, ohne den Grund zu nennen. Meist liegt es an einer Einstellung Ihres Mandanten. Prüfen Sie im Microsoft Entra Admin Center unter Entra ID, Externe Identitäten (External Identities), die Einstellungen für externe Zusammenarbeit (External collaboration settings: „Einstellungen für Gastseinladungen“ (Guest invite settings) entscheidet, wer Gäste einladen darf, und „Einschränkungen für die Zusammenarbeit“ (Collaboration restrictions) erlaubt oder verweigert Einladungen an Domänen) und die mandantenübergreifenden Zugriffseinstellungen (Cross-tenant access settings). Ihr Konto braucht möglicherweise auch die Rolle Gastladener (Guest Inviter) oder Benutzer-Administrator (User Administrator). Laden Sie die Gastkonten danach selbst ein, wie die folgenden Schritte es beschreiben.`
+					'guest invite settings': `Microsoft hat das Einladen der Gastkonten abgelehnt: Die Einstellungen für Gastseinladungen (Guest invite settings) Ihres Mandanten oder die Rollen des Kontos, mit dem Sie angemeldet sind, erlauben es nicht. Im Microsoft Entra Admin Center entscheidet unter Entra ID, Externe Identitäten (External Identities), Einstellungen für externe Zusammenarbeit (External collaboration settings) die Einstellung „Einstellungen für Gastseinladungen“, wer Gäste einladen darf: Sie muss Ihr Konto erlauben, oder Ihr Konto muss die Rolle Gastladener (Guest Inviter) oder Benutzer-Administrator (User Administrator) haben. Eine Änderung dieser Einstellung kann 15 bis 60 Minuten brauchen, bis sie gilt.`,
+					'cross-tenant access settings': `Microsoft hat das Einladen eines Gastkontos wegen der mandantenübergreifenden Zugriffseinstellungen (Cross-tenant access settings) Ihres Mandanten abgelehnt: Sie müssen die B2B-Zusammenarbeit mit der Organisation der eingeladenen Person erlauben, und auch der Administrator dieser Organisation muss sie erlauben. Prüfen Sie im Microsoft Entra Admin Center unter Entra ID, Externe Identitäten (External Identities), die mandantenübergreifenden Zugriffseinstellungen.`,
+					other: `Microsoft hat das Einladen eines Gastkontos abgelehnt, ohne den Grund zu nennen. Meist liegt es an einer Einstellung Ihres Mandanten. Prüfen Sie im Microsoft Entra Admin Center unter Entra ID, Externe Identitäten (External Identities), die Einstellungen für externe Zusammenarbeit (External collaboration settings: „Einstellungen für Gastseinladungen“ (Guest invite settings) entscheidet, wer Gäste einladen darf, und „Einschränkungen für die Zusammenarbeit“ (Collaboration restrictions) erlaubt oder verweigert Einladungen an Domänen) und die mandantenübergreifenden Zugriffseinstellungen (Cross-tenant access settings). Ihr Konto braucht möglicherweise auch die Rolle Gastladener (Guest Inviter) oder Benutzer-Administrator (User Administrator).`
 				},
 				roleNames: {
 					'Cloud Application Administrator':
@@ -213,11 +213,16 @@ export const GERMAN: Catalogue = {
 					'Guest Inviter': 'Gastladener (Guest Inviter)'
 				},
 				rolesTitle: `Rollen, die diese Schritte brauchen`,
-				rolesIntro: `Microsoft hat diese Schritte abgelehnt, wie es das tut, wenn dem Konto, mit dem Sie sich angemeldet haben, eine Rolle fehlt. Fügen Sie Ihrem Konto eine der Rollen hinzu, die für jeden Schritt genannt sind:`,
+				rolesIntro: `Microsoft hat diese Schritte abgelehnt, wie es das tut, wenn dem Konto, mit dem Sie sich angemeldet haben, eine Rolle fehlt.`,
+				rolesWhere: `Öffnen Sie im Microsoft Entra Admin Center unter Benutzer (Users) dieses Konto, dann Zugewiesene Rollen (Assigned roles). Ein Privileged Role Administrator oder ein Global Administrator kann dort eine der Rollen hinzufügen, die für jeden Schritt genannt sind:`,
 				finishTitle: `So schließen Sie ab`,
-				finishIntro: (expiresAt, formats) =>
-					`Öffnen Sie diese Aktualisierungs-URL, um die verbliebenen Schritte abzuschließen, sobald behoben ist, was sie gestoppt hat: wo oben eine Rolle genannt ist, sobald Ihr Konto sie hat. Ihre Sitzung macht nur die verbliebenen Schritte. Sie funktioniert nur einmal und läuft am ${formats.date(expiresAt)} ab. Behalten Sie sie für sich.`,
+				finishWait: `Warten Sie einige Minuten, bis Microsoft die Rolle anwendet.`,
+				finishOpen: `Öffnen Sie diese Aktualisierungs-URL und melden Sie sich mit demselben Konto an:`,
+				finishOnceMended: `Öffnen Sie diese Aktualisierungs-URL, sobald behoben ist, was die Schritte gestoppt hat:`,
+				finishTerms: (expiresAt, formats) =>
+					`Diese URL funktioniert nur einmal und läuft am ${formats.date(expiresAt)} ab, und ihre Sitzung macht nur die verbliebenen Schritte. Behalten Sie sie für sich.`,
 				finishWho: `Ein Administrator Ihres Mandanten, der diese Rolle und die Rolle Cloud-Anwendungsadministrator (Cloud Application Administrator) oder Anwendungsadministrator (Application Administrator) hat, oder ein Global Administrator, kann sie an Ihrer Stelle öffnen: Diese Rolle allein erlaubt ihrem Inhaber nicht, der Onboarding-App zuzustimmen.`,
+				finishByHandTitle: `Oder von Hand abschließen`,
 				interrupted: `Die Plattform wurde angehalten, während sie Ihren Mandanten einrichtete. Die Schritte oben zeigen, was sie davor getan hat: Führen Sie die anderen selbst aus, wie die folgenden Schritte es beschreiben, und löschen Sie die Onboarding-App, falls sie noch in Ihrem Mandanten ist.`,
 				bridgeRemoved: `Die Organisation hat ihre Bridge entfernt, während die Plattform Ihren Mandanten einrichtete, daher hat die Plattform angehalten. Die Schritte oben zeigen, was sie zuvor getan hat: Es bleibt in Ihrem Mandanten, bis Sie es entfernen, wie der Leitfaden es beschreibt.`,
 				elsewhereTitle: `Seite nicht verfügbar`,

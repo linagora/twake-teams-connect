@@ -414,7 +414,7 @@ describe('a tenant admin connects a tenant through a connection URL', () => {
 			expect(connected.html).toContain('Inviter les comptes invités');
 			expect(connected.html).toContain('Attribuer les comptes invités à l’application');
 			expect(connected.html).not.toMatch(/équipe/i);
-			expect(connected.html).toContain(`-AppId est ${microsoft.clientId}`);
+			expect(connected.html).toContain(`AppId est ${microsoft.clientId}`);
 			// The tenant's name is its display name, and its domains are its verified domains.
 			// Each is set up by hand: this platform knows no onboarding app.
 			expect(await readTenants()).toEqual({

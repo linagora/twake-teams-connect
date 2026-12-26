@@ -75,7 +75,7 @@ export const VIETNAMESE: Catalogue = {
 		assignGuestsStep:
 			'Gán các tài khoản khách vào ứng dụng: trong Users and groups, chọn Add user/group, chọn từng tài khoản khách, rồi chọn Assign.',
 		script: (appId) =>
-			`Với tenant đối tác, tập lệnh ${SCRIPT_NAME} thực hiện tất cả những việc này chỉ bằng một lệnh, kể cả các tài khoản khách; người đã gửi cho bạn URL kết nối này có thể cung cấp tập lệnh đó. Tham số -AppId của tập lệnh là ${appId}.`,
+			`Với tenant đối tác, tập lệnh ${SCRIPT_NAME} thực hiện tất cả những việc này chỉ bằng một lệnh, kể cả các tài khoản khách; tổ chức có thể cung cấp tập lệnh đó cho bạn. Tham số AppId của tập lệnh là ${appId}.`,
 		optional: {
 			title: 'Quyền tùy chọn',
 			intro: `Cầu nối vẫn hoạt động khi không có chúng. Quyền mà bạn chọn sẽ được thêm vào các quyền mà ứng dụng ${APP_NAME} đang có cho mọi tài khoản trong tenant của bạn, và không quyền nào bị gỡ.`,
@@ -158,7 +158,7 @@ export const VIETNAMESE: Catalogue = {
 				stoppedTitle: `Thiết lập đã dừng`,
 				leftAgain: (steps) =>
 					`Giống như phiên trước, và vì cùng một lý do, phiên này không thể hoàn tất ${steps.length > 1 ? 'các bước này' : 'bước này'}: ${steps.map((step) => `“${step}”`).join(', ')}.`,
-				leftAgainRole: `Hãy kiểm tra rằng tài khoản bạn dùng để đăng nhập hiện có một trong các vai trò được nêu bên dưới cho từng bước.`,
+				leftAgainRole: `Mỗi phiên mới cũng sẽ dừng ở đó, cho đến khi tài khoản bạn dùng để đăng nhập có một trong các vai trò được nêu bên dưới.`,
 				running: `Nền tảng đang thiết lập tenant của bạn, ngay trong phiên của bạn. Trang này tự làm mới sau vài giây trong khi việc thiết lập diễn ra: hãy tự làm mới nếu trang không tự làm mới.`,
 				stepsTitle: `Các bước của việc thiết lập`,
 				steps: {
@@ -198,9 +198,9 @@ export const VIETNAMESE: Catalogue = {
 				},
 				nobody: `Hiện chưa có ai trong danh sách cho phép của tổ chức gắn với tenant của bạn, nên nền tảng không gán cho ai. Ứng dụng giờ yêu cầu gán: chỉ tài khoản đã được gán vào ứng dụng, hoặc một Global Administrator, mới đăng nhập được. Mỗi người được thêm vào danh sách cho phép sau này cần một tài khoản được gán vào ứng dụng; trong tenant đối tác, tài khoản đó phải được mời làm khách trước: hãy tự làm, như các bước bên dưới nêu.`,
 				refusals: {
-					'guest invite settings': `Microsoft đã từ chối mời các tài khoản khách: Guest invite settings của tenant của bạn, hoặc các vai trò của tài khoản bạn đã đăng nhập, không cho phép. Trong Microsoft Entra admin center, mục Entra ID, External Identities, External collaboration settings, phần “Guest invite settings” quyết định ai được mời khách: phần này phải cho phép tài khoản của bạn, hoặc tài khoản của bạn phải có vai trò Guest Inviter hoặc User Administrator. Một thay đổi có thể mất từ 15 đến 60 phút mới có hiệu lực. Sau đó hãy tự mời các tài khoản khách, như các bước bên dưới nêu.`,
-					'cross-tenant access settings': `Microsoft đã từ chối mời một tài khoản khách vì Cross-tenant access settings của tenant của bạn: các cài đặt này phải cho phép cộng tác B2B với tổ chức của người được mời, và quản trị viên của tổ chức đó cũng phải cho phép. Trong Microsoft Entra admin center, mục Entra ID, External Identities, hãy kiểm tra Cross-tenant access settings. Sau đó hãy tự mời các tài khoản khách, như các bước bên dưới nêu.`,
-					other: `Microsoft đã từ chối mời một tài khoản khách mà không nói lý do. Nguyên nhân thường là một cài đặt của tenant của bạn. Trong Microsoft Entra admin center, mục Entra ID, External Identities, hãy kiểm tra External collaboration settings (“Guest invite settings” quyết định ai được mời khách, còn “Collaboration restrictions” cho phép hoặc chặn lời mời tới các miền) và Cross-tenant access settings. Tài khoản của bạn cũng có thể cần vai trò Guest Inviter hoặc User Administrator. Sau đó hãy tự mời các tài khoản khách, như các bước bên dưới nêu.`
+					'guest invite settings': `Microsoft đã từ chối mời các tài khoản khách: Guest invite settings của tenant của bạn, hoặc các vai trò của tài khoản bạn đã đăng nhập, không cho phép. Trong Microsoft Entra admin center, mục Entra ID, External Identities, External collaboration settings, phần “Guest invite settings” quyết định ai được mời khách: phần này phải cho phép tài khoản của bạn, hoặc tài khoản của bạn phải có vai trò Guest Inviter hoặc User Administrator. Một thay đổi của thiết lập này có thể mất từ 15 đến 60 phút mới có hiệu lực.`,
+					'cross-tenant access settings': `Microsoft đã từ chối mời một tài khoản khách vì Cross-tenant access settings của tenant của bạn: các cài đặt này phải cho phép cộng tác B2B với tổ chức của người được mời, và quản trị viên của tổ chức đó cũng phải cho phép. Trong Microsoft Entra admin center, mục Entra ID, External Identities, hãy kiểm tra Cross-tenant access settings.`,
+					other: `Microsoft đã từ chối mời một tài khoản khách mà không nói lý do. Nguyên nhân thường là một cài đặt của tenant của bạn. Trong Microsoft Entra admin center, mục Entra ID, External Identities, hãy kiểm tra External collaboration settings (“Guest invite settings” quyết định ai được mời khách, còn “Collaboration restrictions” cho phép hoặc chặn lời mời tới các miền) và Cross-tenant access settings. Tài khoản của bạn cũng có thể cần vai trò Guest Inviter hoặc User Administrator.`
 				},
 				roleNames: {
 					'Cloud Application Administrator':
@@ -212,11 +212,16 @@ export const VIETNAMESE: Catalogue = {
 					'Guest Inviter': 'Guest Inviter'
 				},
 				rolesTitle: `Các vai trò mà những bước này cần`,
-				rolesIntro: `Microsoft từ chối các bước này, như khi tài khoản bạn dùng để đăng nhập thiếu một vai trò. Hãy thêm vào tài khoản của bạn một trong các vai trò được nêu cho từng bước:`,
+				rolesIntro: `Microsoft từ chối các bước này, như khi tài khoản bạn dùng để đăng nhập thiếu một vai trò.`,
+				rolesWhere: `Trong Microsoft Entra admin center, mục Users, hãy mở tài khoản đó, rồi Assigned roles. Một Privileged Role Administrator hoặc Global Administrator có thể thêm vào đó một trong các vai trò được nêu cho từng bước:`,
 				finishTitle: `Để hoàn tất`,
-				finishIntro: (expiresAt, formats) =>
-					`Để hoàn tất các bước còn lại, hãy mở URL cập nhật này sau khi đã khắc phục điều đã chặn chúng: nơi phía trên nêu một vai trò, hãy đợi đến khi tài khoản của bạn có vai trò đó. Phiên của URL này chỉ thực hiện các bước còn lại. URL chỉ dùng được một lần và hết hạn vào ${formats.date(expiresAt)}. Hãy giữ kín URL này.`,
+				finishWait: `Hãy đợi vài phút để Microsoft áp dụng vai trò.`,
+				finishOpen: `Mở URL cập nhật này và đăng nhập bằng cùng tài khoản đó:`,
+				finishOnceMended: `Sau khi đã khắc phục điều đã chặn các bước, hãy mở URL cập nhật này:`,
+				finishTerms: (expiresAt, formats) =>
+					`URL này chỉ dùng được một lần và hết hạn vào ${formats.date(expiresAt)}, và phiên của URL chỉ thực hiện các bước còn lại. Hãy giữ kín URL này.`,
 				finishWho: `Một quản trị viên của tenant của bạn có vai trò đó cùng với vai trò Quản trị viên ứng dụng đám mây (Cloud Application Administrator) hoặc Quản trị viên ứng dụng (Application Administrator), hoặc một Global Administrator, có thể mở URL này thay bạn: riêng vai trò đó không đủ để người giữ vai trò đó đồng ý cho ứng dụng onboarding.`,
+				finishByHandTitle: `Hoặc tự hoàn tất bằng tay`,
 				interrupted: `Nền tảng đã dừng trong khi thiết lập tenant của bạn. Các bước ở trên cho thấy những gì nó đã làm trước đó: hãy tự làm các bước còn lại, như các bước bên dưới nêu, và xóa ứng dụng onboarding nếu nó vẫn còn trong tenant của bạn.`,
 				bridgeRemoved: `Tổ chức đã xóa cầu nối của mình trong khi nền tảng đang thiết lập tenant của bạn, nên nền tảng đã dừng lại. Các bước ở trên cho thấy những gì nền tảng đã làm trước đó: chúng vẫn còn trong tenant của bạn cho đến khi bạn gỡ bỏ, như hướng dẫn nêu.`,
 				elsewhereTitle: `Trang không khả dụng`,

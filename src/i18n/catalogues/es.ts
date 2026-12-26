@@ -76,7 +76,7 @@ export const SPANISH: Catalogue = {
 		assignGuestsStep:
 			'Asignar las cuentas de invitado a la aplicación: en Usuarios y grupos (Users and groups), seleccione Agregar usuario o grupo (Add user/group), elija cada cuenta de invitado y seleccione Asignar (Assign).',
 		script: (appId) =>
-			`Para un inquilino asociado, un script hace todo esto con un solo comando, cuentas de invitado incluidas: ${SCRIPT_NAME}, que puede darle la persona que le envió esta URL de conexión. Su parámetro -AppId es ${appId}.`,
+			`Para un inquilino asociado, un script hace todo esto con un solo comando, cuentas de invitado incluidas: ${SCRIPT_NAME}, que puede darle la organización. Su parámetro AppId es ${appId}.`,
 		optional: {
 			title: 'Permisos opcionales',
 			intro: `El puente funciona sin ellos. Un permiso que usted marca se suma a los que la aplicación ${APP_NAME} tiene para todas las cuentas de su inquilino, y no se quita ninguno.`,
@@ -160,7 +160,7 @@ export const SPANISH: Catalogue = {
 				stoppedTitle: `Preparación detenida`,
 				leftAgain: (steps) =>
 					`Como la sesión anterior, y por el mismo motivo, esta sesión no pudo terminar ${steps.length > 1 ? 'estos pasos' : 'este paso'}: ${steps.map((step) => `«${step}»`).join(', ')}.`,
-				leftAgainRole: `Compruebe que la cuenta con la que inició sesión tiene ahora uno de los roles indicados abajo para cada paso.`,
+				leftAgainRole: `Cada nueva sesión se detendrá también ahí mientras la cuenta con la que inició sesión no tenga uno de los roles indicados abajo.`,
 				running: `La plataforma está preparando su inquilino, en su sesión. Esta página se actualiza sola cada pocos segundos mientras dura la preparación: actualícela usted mismo si no lo hace.`,
 				stepsTitle: `Los pasos de la preparación`,
 				steps: {
@@ -201,9 +201,9 @@ export const SPANISH: Catalogue = {
 				},
 				nobody: `Todavía ninguna persona de la lista de permitidos de la organización está vinculada a su inquilino, así que la plataforma no asignó a nadie. La aplicación exige ahora la asignación: solo puede iniciar sesión una cuenta que ya tenga asignada, o un Global Administrator. Cada persona que se añada más tarde a la lista de permitidos necesita una cuenta asignada a la aplicación, que un inquilino asociado debe invitar antes como invitada: hágalo como dicen los pasos de abajo.`,
 				refusals: {
-					'guest invite settings': `Microsoft rechazó invitar las cuentas de invitado: la configuración de la invitación de usuarios (Guest invite settings) de su inquilino, o los roles de la cuenta con la que inició sesión, no lo permiten. En el centro de administración de Microsoft Entra, en Entra ID, External Identities, Configuración de colaboración externa (External collaboration settings), «Configuración de la invitación de usuarios» decide quién puede invitar a invitados: debe permitirlo a su cuenta, o su cuenta debe tener el rol Invitador de invitados (Guest Inviter) o Administrador de usuarios (User Administrator). Un cambio puede tardar de 15 a 60 minutos en aplicarse. Después, invite usted mismo las cuentas de invitado, como dicen los pasos de abajo.`,
-					'cross-tenant access settings': `Microsoft rechazó invitar una cuenta de invitado por la configuración de acceso entre inquilinos (Cross-tenant access settings) de su inquilino: debe permitir la colaboración B2B con la organización de la persona invitada, y el administrador de esa organización también debe permitirla. En el centro de administración de Microsoft Entra, en Entra ID, External Identities, revise la configuración de acceso entre inquilinos. Después, invite usted mismo las cuentas de invitado, como dicen los pasos de abajo.`,
-					other: `Microsoft rechazó invitar una cuenta de invitado y no dijo por qué. Suele deberse a un valor de su inquilino. En el centro de administración de Microsoft Entra, en Entra ID, External Identities, revise la configuración de colaboración externa (External collaboration settings: «Configuración de la invitación de usuarios» (Guest invite settings) decide quién puede invitar a invitados, y «Restricciones de colaboración» (Collaboration restrictions) permite o deniega invitaciones a dominios) y la configuración de acceso entre inquilinos (Cross-tenant access settings). Su cuenta también puede necesitar el rol Invitador de invitados (Guest Inviter) o Administrador de usuarios (User Administrator). Después, invite usted mismo las cuentas de invitado, como dicen los pasos de abajo.`
+					'guest invite settings': `Microsoft rechazó invitar las cuentas de invitado: la configuración de la invitación de usuarios (Guest invite settings) de su inquilino, o los roles de la cuenta con la que inició sesión, no lo permiten. En el centro de administración de Microsoft Entra, en Entra ID, External Identities, Configuración de colaboración externa (External collaboration settings), «Configuración de la invitación de usuarios» decide quién puede invitar a invitados: debe permitirlo a su cuenta, o su cuenta debe tener el rol Invitador de invitados (Guest Inviter) o Administrador de usuarios (User Administrator). Un cambio de esta configuración puede tardar de 15 a 60 minutos en aplicarse.`,
+					'cross-tenant access settings': `Microsoft rechazó invitar una cuenta de invitado por la configuración de acceso entre inquilinos (Cross-tenant access settings) de su inquilino: debe permitir la colaboración B2B con la organización de la persona invitada, y el administrador de esa organización también debe permitirla. En el centro de administración de Microsoft Entra, en Entra ID, External Identities, revise la configuración de acceso entre inquilinos.`,
+					other: `Microsoft rechazó invitar una cuenta de invitado y no dijo por qué. Suele deberse a un valor de su inquilino. En el centro de administración de Microsoft Entra, en Entra ID, External Identities, revise la configuración de colaboración externa (External collaboration settings: «Configuración de la invitación de usuarios» (Guest invite settings) decide quién puede invitar a invitados, y «Restricciones de colaboración» (Collaboration restrictions) permite o deniega invitaciones a dominios) y la configuración de acceso entre inquilinos (Cross-tenant access settings). Su cuenta también puede necesitar el rol Invitador de invitados (Guest Inviter) o Administrador de usuarios (User Administrator).`
 				},
 				roleNames: {
 					'Cloud Application Administrator':
@@ -215,11 +215,16 @@ export const SPANISH: Catalogue = {
 					'Guest Inviter': 'Invitador de invitados (Guest Inviter)'
 				},
 				rolesTitle: `Roles que necesitan estos pasos`,
-				rolesIntro: `Microsoft rechazó estos pasos, como lo hace cuando falta un rol a la cuenta con la que inició sesión. Añada a su cuenta uno de los roles indicados para cada paso:`,
+				rolesIntro: `Microsoft rechazó estos pasos, como lo hace cuando falta un rol a la cuenta con la que inició sesión.`,
+				rolesWhere: `En el centro de administración de Microsoft Entra, en Usuarios (Users), abra esa cuenta y luego Roles asignados (Assigned roles). Un Privileged Role Administrator o un Global Administrator puede añadir ahí uno de los roles indicados para cada paso:`,
 				finishTitle: `Para terminar`,
-				finishIntro: (expiresAt, formats) =>
-					`Para terminar los pasos que quedan, abra esta URL de actualización una vez resuelto lo que los detuvo: donde arriba se indica un rol, una vez que su cuenta lo tenga. Su sesión solo hace los pasos que quedan. Solo puede utilizarse una vez y caduca el ${formats.date(expiresAt)}. Guárdela para usted.`,
+				finishWait: `Espere unos minutos, hasta que Microsoft aplique el rol.`,
+				finishOpen: `Abra esta URL de actualización e inicie sesión con la misma cuenta:`,
+				finishOnceMended: `Una vez resuelto lo que detuvo los pasos, abra esta URL de actualización:`,
+				finishTerms: (expiresAt, formats) =>
+					`Esta URL solo puede utilizarse una vez y caduca el ${formats.date(expiresAt)}, y su sesión solo hace los pasos que quedan. Guárdela para usted.`,
 				finishWho: `Un administrador de su inquilino que tenga ese rol y el rol Administrador de aplicaciones en la nube (Cloud Application Administrator) o Administrador de aplicaciones (Application Administrator), o un Global Administrator, puede abrirla en su lugar: ese rol no basta por sí solo para que su titular dé su consentimiento a la aplicación de incorporación.`,
+				finishByHandTitle: `O terminar a mano`,
 				interrupted: `La plataforma se detuvo mientras preparaba su inquilino. Los pasos de arriba muestran lo que hizo antes: haga usted mismo los demás, como dicen los pasos de abajo, y elimine la aplicación de incorporación si aún está en su inquilino.`,
 				bridgeRemoved: `La organización eliminó su puente mientras la plataforma preparaba su inquilino, así que la plataforma se detuvo. Los pasos de arriba muestran lo que hizo antes: eso sigue en su inquilino hasta que usted lo quite, como dice la guía.`,
 				elsewhereTitle: `Página no disponible`,

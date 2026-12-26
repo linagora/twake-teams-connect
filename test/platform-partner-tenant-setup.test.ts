@@ -579,10 +579,12 @@ describe("the platform sets a partner tenant up, invites the guest accounts of i
 	it('leaves a partner tenant incomplete at the invitation when it left people for their address, which it names, and goes on with the others', async () => {
 		const { page } = await runSession(TAILWIND);
 
-		for (const step of ['application', 'grant', 'assignment', 'requirement', 'cleanup'] as const) {
+		for (const step of ['application', 'grant', 'requirement', 'cleanup'] as const) {
 			expect(page.html).toContain(makeStepLine('fr', step, 'done'));
 		}
-		expect(page.html).toContain(makeStepLine('fr', 'invitation', 'left'));
+		for (const step of ['invitation', 'assignment'] as const) {
+			expect(page.html).toContain(makeStepLine('fr', step, 'left'));
+		}
 		expect(page.html).toContain(makePageText('fr', fr.setup.progress.invited(1)));
 		expect(page.html).toContain(makePageText('fr', fr.setup.progress.assigned(1, 4)));
 		// An address that Microsoft does not accept for a guest account is left by itself, and stops nobody.
@@ -619,14 +621,18 @@ describe("the platform sets a partner tenant up, invites the guest accounts of i
 	it('names the guest invite settings of a tenant that refuses the invitations, assigns the account that it found, and leaves the invitations to the tenant admin', async () => {
 		const { page, owner, pageUrl } = await runSession(WINGTIP);
 
-		for (const step of ['application', 'grant', 'assignment', 'requirement', 'cleanup'] as const) {
+		for (const step of ['application', 'grant', 'requirement', 'cleanup'] as const) {
 			expect(page.html).toContain(makeStepLine('fr', step, 'done'));
 		}
-		expect(page.html).toContain(makeStepLine('fr', 'invitation', 'left'));
+		// The accounts to invite are the ones to assign too, which the count of the accounts assigned says.
+		for (const step of ['invitation', 'assignment'] as const) {
+			expect(page.html).toContain(makeStepLine('fr', step, 'left'));
+		}
+		// The refusal names the cause, and stands alone for the invitations left.
 		expect(page.html).toContain(
 			makePageText('fr', fr.setup.progress.refusals['guest invite settings'])
 		);
-		expect(page.html).toContain(makePageText('fr', fr.setup.incomplete.invitation));
+		expect(page.html).not.toContain(makePageText('fr', fr.setup.incomplete.invitation));
 		expect(page.html).toContain(makePageText('fr', fr.setup.progress.invited(0)));
 		expect(page.html).toContain(makePageText('fr', fr.setup.progress.assigned(1, 3)));
 		// The invitations and what follows them are the tenant admin's, with the script.
@@ -713,11 +719,12 @@ describe("the platform sets a partner tenant up, invites the guest accounts of i
 		const { page } = await runSession(ALPINE);
 
 		// No account was looked for, so that nobody who has one is left out of the app by its requirement.
-		for (const step of ['application', 'grant', 'assignment', 'cleanup'] as const) {
+		for (const step of ['application', 'grant', 'cleanup'] as const) {
 			expect(page.html).toContain(makeStepLine('fr', step, 'done'));
 		}
-		expect(page.html).toContain(makeStepLine('fr', 'invitation', 'left'));
-		expect(page.html).toContain(makeStepLine('fr', 'requirement', 'left'));
+		for (const step of ['invitation', 'assignment', 'requirement'] as const) {
+			expect(page.html).toContain(makeStepLine('fr', step, 'left'));
+		}
 		const app = await findBridgeApp(ALPINE.id);
 		expect(app?.assignmentRequired).toBe(false);
 		expect(await microsoft.control.listInvitations(ALPINE.id)).toEqual([]);

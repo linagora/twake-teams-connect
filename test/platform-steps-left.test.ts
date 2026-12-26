@@ -245,13 +245,16 @@ describe('a tenant admin whose roles allow part of the setup gets that part done
 
 		const page = await connect(FABRIKAM, [ADA, GRACE]);
 
-		for (const step of ['application', 'grant', 'assignment', 'requirement', 'cleanup'] as const) {
+		for (const step of ['application', 'grant', 'requirement', 'cleanup'] as const) {
 			expect(page.html).toContain(makeStepLine(step, 'done'));
 		}
-		expect(page.html).toContain(makeStepLine('invitation', 'left'));
+		for (const step of ['invitation', 'assignment'] as const) {
+			expect(page.html).toContain(makeStepLine(step, 'left'));
+		}
 		// The page names the roles that would let the account invite, beside the step.
 		const roles = [progress.roleNames['Guest Inviter'], progress.roleNames['User Administrator']];
-		expect(page.html).toContain(makePageText('fr', progress.rolesTitle));
+		expect(page.html).toContain(makePageText('fr', progress.finishTitle));
+		expect(page.html).toContain(makePageText('fr', progress.rolesIntro));
 		expect(page.html).toContain(
 			makeListLine(
 				'fr',
@@ -259,11 +262,12 @@ describe('a tenant admin whose roles allow part of the setup gets that part done
 				roles.map((role) => escapeHtml(role)).join(' / ')
 			)
 		);
-		// It gives an update URL, and says who else can open it.
+		// It gives an update URL, to open with the same account once the role acts, and says who else can.
 		const finishUrl = readFinishUrl(page);
 		expect(finishUrl).not.toBeNull();
-		expect(page.html).toContain(makePageText('fr', progress.finishTitle));
-		expect(page.html).toContain(makePageText('fr', progress.finishWho));
+		for (const text of [progress.finishWait, progress.finishOpen, progress.finishWho]) {
+			expect(page.html).toContain(makePageText('fr', text));
+		}
 		finishUrls.set(FABRIKAM.name, finishUrl ?? '');
 		platform.logGuard.addCanary(new URL(finishUrl ?? '').pathname.split('/').at(-1) ?? '');
 
@@ -355,9 +359,11 @@ describe('a tenant admin whose roles allow part of the setup gets that part done
 		const page = await connect(LITWARE, [IRIS]);
 
 		expect(page.html).toContain(makeStepLine('invitation', 'left'));
-		expect(page.html).not.toContain(makePageText('fr', progress.rolesTitle));
-		expect(page.html).not.toContain(makePageText('fr', progress.finishWho));
+		for (const text of [progress.rolesIntro, progress.finishOpen, progress.finishWho]) {
+			expect(page.html).not.toContain(makePageText('fr', text));
+		}
 		expect(page.html).toContain(makePageText('fr', progress.finishTitle));
+		expect(page.html).toContain(makePageText('fr', progress.finishOnceMended));
 		expect(readFinishUrl(page)).not.toBeNull();
 		expect(await readTenant(LITWARE)).toMatchObject({
 			setup: 'incomplete',
