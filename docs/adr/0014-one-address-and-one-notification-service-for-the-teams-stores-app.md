@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 ---
 
 # One address and one notification service for the Teams Store's app
