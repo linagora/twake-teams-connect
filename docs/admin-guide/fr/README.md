@@ -31,15 +31,15 @@ Ce qui passe et ce qui ne passe pas :
 | Qui | Ce qu’il fait |
 | --- | --- |
 | LINAGORA | Active la section Microsoft Teams de Twake Pro pour votre organisation, crée et retire sa passerelle, et la fait fonctionner. Pour le cas 2, fait fonctionner le service qui envoie les notifications d’activité. |
-| L’administrateur de l’organisation, c’est-à-dire vous | Demande la passerelle, demande une URL de connexion pour chaque tenant et l’envoie, tient la liste d’autorisation, suit la passerelle dans Twake Pro et dit à ses collaborateurs à quoi s’attendre. |
-| L’administrateur de votre tenant d’accueil | Connecte le tenant avec l’URL de connexion, puis attribue l’application aux comptes concernés avec l’URL de mise à jour et, pour le cas 2, met en place et installe l’application Teams. Voir [Connecter votre tenant d’accueil](home-tenant.md). |
-| L’administrateur de chaque tenant partenaire | Connecte le tenant avec l’URL de connexion, puis crée les comptes invités de vos collaborateurs et leur attribue l’application avec l’URL de mise à jour. Voir [Connecter un tenant partenaire](partner-tenant.md). |
+| L’administrateur de l’organisation, c’est-à-dire vous | Demande la passerelle, choisit les personnes qui ont un compte dans chaque tenant, demande une URL de connexion pour chaque tenant et l’envoie, tient la liste d’autorisation, suit la passerelle dans Twake Pro et dit à ses collaborateurs à quoi s’attendre. |
+| L’administrateur de votre tenant d’accueil | Connecte le tenant avec l’URL de connexion, dont la session attribue aussi l’application aux comptes des personnes que vous avez choisies, applique les changements suivants avec une URL de mise à jour et, pour le cas 2, met en place et installe l’application Teams. Voir [Connecter votre tenant d’accueil](home-tenant.md). |
+| L’administrateur de chaque tenant partenaire | Connecte le tenant avec l’URL de connexion, dont la session crée aussi les comptes invités des personnes que vous avez choisies et leur attribue l’application, et applique les changements suivants avec une URL de mise à jour. Voir [Connecter un tenant partenaire](partner-tenant.md). |
 | Les collaborateurs | Ouvrent l’adresse de connexion que le bot de la passerelle leur envoie, une fois pour chaque tenant, et se connectent à Microsoft : avec le compte Microsoft de leur organisation s’ils en ont un, et sinon avec un code envoyé à leur adresse e-mail. |
 | Les collègues Teams, pour le cas 2 | Ouvrent Twake Chat dans Microsoft Teams et se connectent à Twake Chat. |
 
 ## Le processus, dans l’ordre
 
-Là où la plateforme prépare les tenants, l’administrateur de chaque tenant intervient deux fois : une première fois pour connecter le tenant (étapes 2 et 4), et une seconde fois, quand les personnes sont sur la liste d’autorisation, pour préparer leurs comptes (étape 6).
+Là où la plateforme prépare les tenants, l’administrateur de chaque tenant intervient une fois : vous choisissez les personnes en demandant l’URL de connexion, et sa seule session connecte le tenant et prépare leurs comptes (étapes 3 et 4). Il intervient de nouveau, avec une URL de mise à jour, pour les personnes qui arrivent ou partent ensuite, et pour les premières là où l’URL de connexion ne nommait personne (étape 6).
 
 ### 1. Demander à LINAGORA d’activer Microsoft Teams
 
@@ -47,30 +47,37 @@ Connectez-vous à Twake Pro et ouvrez Microsoft Teams dans le menu de gauche, so
 
 Si Twake Pro indique que votre compte ne peut pas gérer la passerelle Microsoft Teams, demandez à un propriétaire de votre organisation de vous y donner accès.
 
-### 2. Connecter votre tenant d’accueil
+### 2. Décider qui a besoin d’un compte où
 
-La passerelle démarre dès que le tenant d’accueil est connecté. Dans Twake Pro, sous Connecter un tenant, sélectionnez Obtenir une URL pour le tenant d’accueil. Une fenêtre affiche l’URL de connexion, avec un bouton Copier. Envoyez-la, par e-mail ou par messagerie, à l’administrateur de votre tenant Microsoft 365, avec la page [Connecter votre tenant d’accueil](home-tenant.md).
+Pour chaque collaborateur, listez les tenants où il aura un compte Microsoft Teams : votre tenant d’accueil, où c’est son compte sous licence, et chaque tenant partenaire, où c’est un compte invité. Pour chaque personne, notez son nom et une adresse e-mail. Ce doit être l’adresse que portent ses comptes Microsoft Teams : pour un compte invité, l’adresse à laquelle l’invitation est envoyée, qui est son adresse Twake sauf si vous en utilisez une autre. Elle doit pouvoir recevoir du courrier, puisque Microsoft peut y envoyer un code à la personne à la connexion. Sur la liste d’autorisation, une adresse appartient à une seule personne.
+
+Cette liste vous sert pour les étapes suivantes : vous choisissez les personnes d’un tenant en demandant son URL de connexion, la liste d’autorisation contient ces adresses, et c’est à elles que les comptes invités sont invités.
+
+### 3. Connecter votre tenant d’accueil
+
+La passerelle démarre dès que le tenant d’accueil est connecté. Dans Twake Pro, sous Connecter un tenant, sélectionnez Obtenir une URL pour le tenant d’accueil, et choisissez les personnes qui y ont un compte (étape 2). Une fenêtre affiche l’URL de connexion, avec un bouton Copier. Envoyez-la, par e-mail ou par messagerie, à l’administrateur de votre tenant Microsoft 365, avec la page [Connecter votre tenant d’accueil](home-tenant.md).
 
 À propos de l’URL de connexion :
 
 - Twake Pro ne la montre qu’une fois et n’en garde aucune copie. Si vous la perdez, révoquez-la dans la liste URL de connexion pas encore utilisées et demandez-en une autre.
 - Elle ne sert qu’une fois, et elle est valable jusqu’à la date que la fenêtre affiche : sept jours après votre demande, sauf si LINAGORA a fixé un autre délai.
-- Envoyez-la à la bonne personne et à personne d’autre : quiconque l’ouvre peut connecter un tenant à votre passerelle.
-- La page qu’elle ouvre nomme votre organisation, le rôle du tenant, les permissions que l’application demande et la suite, dans la langue du navigateur. L’administrateur se connecte ensuite à l’application d’onboarding de LINAGORA et accepte sa page de consentement, pour son seul compte, là où la plateforme prépare les tenants, ou consent sur la page de Microsoft à l’application de la passerelle. Aucun compte Twake n’est nécessaire.
+- Envoyez-la à la bonne personne et à personne d’autre : quiconque l’ouvre peut connecter un tenant à votre passerelle, et lit les adresses e-mail des personnes qu’elle nomme.
+- La page qu’elle ouvre nomme votre organisation, le rôle du tenant, les adresses e-mail des personnes que vous avez choisies, les permissions que l’application demande et la suite, dans la langue du navigateur. L’administrateur se connecte ensuite à l’application d’onboarding de LINAGORA et accepte sa page de consentement, pour son seul compte, là où la plateforme prépare les tenants, ou consent sur la page de Microsoft à l’application de la passerelle. Aucun compte Twake n’est nécessaire.
+
+À propos des personnes qu’une URL de connexion nomme :
+
+- Vous les choisissez comme vous ajoutez des personnes à la liste d’autorisation ([étape 5](#5-mettre-les-personnes-sur-la-liste-dautorisation)), cent au plus pour une URL. Une personne déjà sur la liste d’autorisation garde l’adresse de son entrée.
+- Elles rejoignent la liste d’autorisation pour ce tenant quand il se connecte, et pas avant : personne n’a d’accès tant que l’URL attend. Une personne que vous retirez entre-temps de la liste d’autorisation est aussi retirée de l’URL, et sa session ne lui donne aucun accès.
+- Pour changer les personnes d’une URL que personne n’a encore utilisée, révoquez-la et demandez-en une autre. Les personnes que vous ajoutez ou retirez une fois le tenant connecté relèvent d’une URL de mise à jour (étape 6).
+- Là où Twake Pro ne propose pas encore ce choix, demandez à LINAGORA, qui demande une telle URL sur la plateforme. Une URL qui ne nomme personne connecte quand même son tenant : mettez alors les personnes sur la liste d’autorisation (étape 5), et faites préparer leurs comptes avec une URL de mise à jour (étape 6).
 
 Une fois le tenant connecté, il apparaît dans Twake Pro sous Tenants Microsoft, avec le nom et les domaines de messagerie que Microsoft a donnés, et la passerelle passe à Démarrage, puis à En marche après quelques minutes. Si une connexion n’aboutit pas, la liste URL de connexion pas encore utilisées montre, sous l’URL, la raison de la dernière tentative et ce que l’administrateur doit faire, le plus souvent rouvrir l’URL.
 
-La page qui termine la session de l’administrateur affiche Personne pour l’instant à l’étape qui attribue les comptes, puisque la liste d’autorisation est encore vide. Sous La suite, elle lui dit d’attendre l’URL de mise à jour de l’étape 6 : il n’y a rien à faire avant.
-
-### 3. Décider qui a besoin d’un compte où
-
-Pour chaque collaborateur, listez les tenants où il aura un compte Microsoft Teams : votre tenant d’accueil, où c’est son compte sous licence, et chaque tenant partenaire, où c’est un compte invité. Pour chaque personne, notez son nom et une adresse e-mail. Ce doit être l’adresse que portent ses comptes Microsoft Teams : pour un compte invité, l’adresse à laquelle l’invitation est envoyée, qui est son adresse Twake sauf si vous en utilisez une autre. Elle doit pouvoir recevoir du courrier, puisque Microsoft peut y envoyer un code à la personne à la connexion. Sur la liste d’autorisation, une adresse appartient à une seule personne.
-
-Cette liste vous sert pour les étapes suivantes : la liste d’autorisation contient ces adresses, et c’est à elles que les comptes invités sont invités.
+La page qui termine la session de l’administrateur compte les comptes qu’elle a attribués parmi les personnes que vous avez choisies, et nomme celles dont elle n’a pas pu attribuer le compte. Là où l’URL ne nommait personne, elle affiche Personne pour l’instant à l’étape qui attribue les comptes et dit à l’administrateur, sous La suite, d’attendre l’URL de mise à jour de l’étape 6 : il n’y a rien à faire avant.
 
 ### 4. Connecter chaque tenant partenaire
 
-L’administrateur du tenant d’un partenaire décide d’inviter vos collaborateurs comme invités et de consentir : demandez-le-lui d’abord. Pour chaque tenant partenaire, dans Twake Pro, sous Connecter un tenant, sélectionnez Obtenir une URL pour un tenant partenaire, et envoyez à l’administrateur du tenant du partenaire :
+L’administrateur du tenant d’un partenaire décide d’inviter vos collaborateurs comme invités et de consentir : demandez-le-lui d’abord. Pour chaque tenant partenaire, dans Twake Pro, sous Connecter un tenant, sélectionnez Obtenir une URL pour un tenant partenaire, choisissez les personnes qui y ont un compte invité, comme pour le tenant d’accueil, et envoyez à l’administrateur du tenant du partenaire :
 
 - l’URL de connexion, avec les mêmes règles que ci-dessus ;
 - la page [Connecter un tenant partenaire](partner-tenant.md) ;
@@ -79,14 +86,14 @@ L’administrateur du tenant d’un partenaire décide d’inviter vos collabora
 
 La page du partenaire dit aussi à l’administrateur du tenant du partenaire ce qu’il doit transmettre aux personnes de son tenant qui discutent avec vos collaborateurs : chercher un compte invité par son adresse e-mail, et choisir l’entrée marquée Invité.
 
-L’administrateur accepte la page de consentement de l’application d’onboarding, ou consent à l’application de la passerelle, ce qui connecte le tenant. Cette première session n’invite personne : la liste d’autorisation ne peut nommer un tenant qu’une fois qu’il est connecté, et les comptes invités viennent donc à l’étape 6. Le tenant apparaît dans Twake Pro comme tenant partenaire. Son nom est ce que vos collaborateurs lisent dans le message du bot de la passerelle et ce que la liste d’autorisation appelle le tenant : corrigez-le dans Twake Pro, avec Corriger, s’il n’est pas clair. Ses domaines de messagerie comptent aussi : quand un collaborateur demande au bot de la passerelle d’ouvrir une discussion avec une adresse, la passerelle cherche la personne parmi celles qu’elle a déjà vues, puis dans les tenants partenaires dont les domaines de messagerie comprennent le domaine de cette adresse. Corrigez-les si les personnes d’un partenaire utilisent un autre domaine que ceux que Microsoft a donnés.
+L’administrateur accepte la page de consentement de l’application d’onboarding : la session connecte le tenant, invite un compte invité pour chaque personne que vous avez choisie et qui n’y a pas de compte, et attribue l’application au compte de chacune. Ou bien il consent à l’application de la passerelle, ce qui connecte seulement le tenant, et fait le reste à la main ou avec le script. Le tenant apparaît dans Twake Pro comme tenant partenaire. Son nom est ce que vos collaborateurs lisent dans le message du bot de la passerelle et ce que la liste d’autorisation appelle le tenant : corrigez-le dans Twake Pro, avec Corriger, s’il n’est pas clair. Ses domaines de messagerie comptent aussi : quand un collaborateur demande au bot de la passerelle d’ouvrir une discussion avec une adresse, la passerelle cherche la personne parmi celles qu’elle a déjà vues, puis dans les tenants partenaires dont les domaines de messagerie comprennent le domaine de cette adresse. Corrigez-les si les personnes d’un partenaire utilisent un autre domaine que ceux que Microsoft a donnés.
 
 ### 5. Mettre les personnes sur la liste d’autorisation
 
-La liste d’autorisation contient les personnes qui peuvent lier leurs comptes Microsoft Teams. Dans Twake Pro, ouvrez Microsoft Teams, puis Liste d’autorisation, puis Ajouter une personne :
+La liste d’autorisation contient les personnes qui peuvent lier leurs comptes Microsoft Teams. Les personnes que vous avez choisies avec une URL de connexion y sont dès que leur tenant est connecté : vérifiez leurs entrées, et ajoutez ici les personnes qu’aucune URL n’a nommées. Dans Twake Pro, ouvrez Microsoft Teams, puis Liste d’autorisation, puis Ajouter une personne :
 
 1. Cherchez dans l’annuaire de votre organisation, par nom ou par adresse. Saisissez au moins deux caractères : la recherche démarre pendant la saisie, ou quand vous sélectionnez Rechercher, et Afficher plus de personnes liste les suivantes.
-2. Choisissez la personne. Vérifiez l’Adresse e-mail que Twake Pro propose : ce doit être l’adresse que portent ses comptes Microsoft Teams (étape 3), qui, pour un compte invité, est celle à laquelle l’invitation est allée.
+2. Choisissez la personne. Vérifiez l’Adresse e-mail que Twake Pro propose : ce doit être l’adresse que portent ses comptes Microsoft Teams (étape 2), qui, pour un compte invité, est celle à laquelle l’invitation est allée.
 3. Sous Tenants où cette personne a un compte Microsoft Teams, cochez les tenants, et décochez ceux où elle n’en a pas.
 4. Sélectionnez Ajouter.
 
@@ -96,7 +103,7 @@ Une personne qui a quitté votre organisation porte la pastille Plus dans l’an
 
 ### 6. Préparer les comptes avec l’URL de mise à jour
 
-Dans un tenant que la plateforme a préparé, les personnes que vous venez de mettre sur la liste d’autorisation n’ont pas encore de compte prêt : l’application exige l’attribution, Microsoft refuserait donc leur connexion, et le bot de la passerelle leur dit que leur accès est en cours de préparation. Pour chaque tenant que la liste d’autorisation nomme, demandez une URL de mise à jour et envoyez-la à l’administrateur du tenant avec la même page qu’avant, [Connecter votre tenant d’accueil](home-tenant.md) ou [Connecter un tenant partenaire](partner-tenant.md), qui disent ce que fait sa session : dans votre tenant d’accueil, elle attribue l’application aux comptes des personnes ; dans un tenant partenaire, elle invite d’abord les comptes invités qui manquent. Le bot de la passerelle envoie alors à chaque personne son adresse de connexion.
+Les personnes qu’une URL de connexion a nommées n’ont besoin de rien de plus : sa session a préparé leurs comptes. Cette étape est pour les personnes que vous avez mises vous-même sur la liste d’autorisation. Dans un tenant que la plateforme a préparé, elles n’ont pas encore de compte prêt : l’application exige l’attribution, Microsoft refuserait donc leur connexion, et le bot de la passerelle leur dit que leur accès est en cours de préparation. Pour chaque tenant que leurs entrées nomment, demandez une URL de mise à jour et envoyez-la à l’administrateur du tenant avec la même page qu’avant, [Connecter votre tenant d’accueil](home-tenant.md) ou [Connecter un tenant partenaire](partner-tenant.md), qui disent ce que fait sa session : dans votre tenant d’accueil, elle attribue l’application aux comptes des personnes ; dans un tenant partenaire, elle invite d’abord les comptes invités qui manquent. Le bot de la passerelle envoie alors à chaque personne son adresse de connexion.
 
 L’URL fonctionne comme une URL de connexion : une seule fois, jusqu’à la date qu’elle montre, et vous pouvez la révoquer. Là où Twake Pro ne la propose pas encore, demandez à LINAGORA, qui la demande sur la plateforme.
 
@@ -130,9 +137,9 @@ Le test le plus sûr : demandez à un utilisateur de Microsoft Teams d’un ten
 
 | Quand | Vous envoyez | À qui |
 | --- | --- | --- |
-| Étape 2 | L’URL de connexion du tenant d’accueil, et la page [Connecter votre tenant d’accueil](home-tenant.md) | L’administrateur de votre tenant d’accueil, et, pour le cas 2, la liste des collègues Teams |
+| Étape 3 | L’URL de connexion du tenant d’accueil, et la page [Connecter votre tenant d’accueil](home-tenant.md) | L’administrateur de votre tenant d’accueil, et, pour le cas 2, la liste des collègues Teams |
 | Étape 4 | L’URL de connexion du tenant partenaire, la page [Connecter un tenant partenaire](partner-tenant.md), la liste de vos collaborateurs avec leurs adresses, et le script s’il l’utilise | L’administrateur de ce tenant partenaire |
-| Étape 6, puis à chaque changement de la liste d’autorisation pour un tenant que la plateforme a préparé | Une URL de mise à jour pour ce tenant, et la page de ce tenant | L’administrateur de ce tenant |
+| Étape 6, à chaque changement de la liste d’autorisation pour un tenant que la plateforme a préparé | Une URL de mise à jour pour ce tenant, et la page de ce tenant | L’administrateur de ce tenant |
 | Étape 7 | Le message ci-dessus | Les collaborateurs |
 | Étape 8 | Un mot disant que Twake Chat figure parmi leurs applications Microsoft Teams | Les collègues Teams |
 
@@ -146,7 +153,7 @@ Tout se trouve sous Microsoft Teams dans le menu de gauche. La page renvoie vers
 | --- | --- | --- |
 | En création | LINAGORA crée la passerelle | Rien |
 | Création interrompue | La création s’est arrêtée à une étape que la page nomme | Contactez-nous |
-| En attente de son tenant d’accueil | La passerelle démarre dès que le tenant d’accueil est connecté | Obtenir une URL de connexion pour le tenant d’accueil (étape 2) |
+| En attente de son tenant d’accueil | La passerelle démarre dès que le tenant d’accueil est connecté | Obtenir une URL de connexion pour le tenant d’accueil (étape 3) |
 | Démarrage | Le tenant d’accueil est connecté et la passerelle démarre, ce qui prend quelques minutes | Rien |
 | Démarrage en échec | La passerelle n’a pas démarré, à une étape que la page nomme | Contactez-nous |
 | En marche | Les personnes de la liste d’autorisation peuvent lier leurs comptes Microsoft Teams | Rien |
@@ -184,7 +191,7 @@ Relevés liste les collaborateurs facturés à votre organisation, mois par mois
 
 **Quand l’accès à un tenant est en cours de préparation.** Dans un tenant que la plateforme prépare dans la session de son administrateur, Microsoft refuse la connexion d’une personne tant que la préparation n’a pas attribué son compte à l’application et, pour un compte invité, ne l’a pas invité. Jusque-là, le bot de la passerelle ne donne aucune adresse de connexion pour ce tenant. Il dit une fois à la personne, dans le premier message ou dans un message à part, que son accès au tenant est en cours de préparation et qu’il lui écrira de nouveau.
 
-Quand la session a rendu le compte prêt, le bot écrit un message à part qui dit que l’accès est prêt et donne l’adresse de connexion du tenant, avec ce que Microsoft demande. C’est la session de l’URL de mise à jour du tenant ([étape 6](#6-préparer-les-comptes-avec-lurl-de-mise-à-jour)).
+Quand la session a rendu le compte prêt, le bot écrit un message à part qui dit que l’accès est prêt et donne l’adresse de connexion du tenant, avec ce que Microsoft demande. C’est la session de l’URL de connexion, pour les personnes qu’elle nommait, et celle d’une URL de mise à jour pour les autres ([étape 6](#6-préparer-les-comptes-avec-lurl-de-mise-à-jour)).
 
 Les réponses du bot à link, status et chat disent aussi que l’accès est en cours de préparation. Un tenant que son administrateur a préparé à la main n’est pas concerné : le bot donne son adresse tout de suite.
 
@@ -235,7 +242,7 @@ LINAGORA inscrit, dans son propre tenant Microsoft, une seconde application à c
 
 La session d’une URL de mise à jour se connecte de nouveau à l’application d’onboarding, pour les changements en attente d’un tenant préparé : la page de consentement s’affiche de nouveau, puisque chaque session supprime l’application à sa fin, et la session demande les permissions dont ses changements ont besoin, comme le dit la liste ci-dessous. Elle refuse le compte d’un autre tenant que celui de l’URL avant d’écrire quoi que ce soit.
 
-La page d’une URL de connexion dit si la plateforme prépare aussi le tenant, ce qu’elle fait là où les paramètres de LINAGORA nomment l’application d’onboarding. La page de consentement de Microsoft nomme alors l’application d’onboarding et ses permissions, et un administrateur de tenant qui la refuse connecte le tenant comme avant, avec le consentement propre de Microsoft à l’application de la passerelle et la préparation faite à la main. Si une étape de la session échoue, le tenant reste connecté, l’API d’administration de la plateforme et sa réponse pour Twake Pro disent que sa préparation est incomplète, et la page que lit l’administrateur du tenant dit ce qu’il fait. Si cette page ne vient jamais, parce que la plateforme s’est arrêtée pendant la session, l’application d’entreprise de l’application d’onboarding peut rester dans votre tenant : supprimez-la dans Applications d’entreprise (Enterprise apps) du centre d’administration Microsoft Entra, puis faites la préparation à la main.
+La page d’une URL de connexion dit si la plateforme prépare aussi le tenant, ce qu’elle fait là où les paramètres de LINAGORA nomment l’application d’onboarding. La page de consentement de Microsoft nomme alors l’application d’onboarding et ses permissions, et un administrateur de tenant qui la refuse connecte le tenant comme avant, avec le consentement propre de Microsoft à l’application de la passerelle et la préparation faite à la main. Si une étape de la session échoue, le tenant reste connecté, l’API d’administration de la plateforme et sa réponse pour Twake Pro disent que sa préparation est incomplète, et la page que lit l’administrateur du tenant dit ce qu’il fait. Si cette page ne vient jamais, parce que la plateforme s’est arrêtée pendant la session, l’application d’entreprise de l’application d’onboarding peut rester dans votre tenant : là où Twake Pro montre le tenant, une URL de mise à jour termine la préparation et supprime cette application ; là où il ne le montre pas, une URL de connexion recommence. Vous pouvez aussi supprimer l’application dans Applications d’entreprise (Enterprise apps) du centre d’administration Microsoft Entra, puis faire la préparation à la main.
 
 Ce que l’application d’onboarding peut faire est ce que son inscription liste, et rien de plus :
 
