@@ -1,6 +1,6 @@
 # The Twake Chat web client's changes for the Twake Chat tab
 
-A request to the Twake Chat team, for the maintainer to send ([#199](https://github.com/linagora/twake-teams-connect/issues/199)). It lists the seven changes the Twake Chat web client needs so that Teams colleagues use Twake Chat in a tab of Teams, and the contract between that tab and this repository's notification service.
+A request to the Twake Chat team, for the maintainer to send ([#199](https://github.com/linagora/twake-teams-connect/issues/199)). It lists the seven changes the Twake Chat web client needs so that Teams colleagues use Twake Chat in a tab of Teams, and the contract between that tab and this repository's notification service. Section 6 adds the four changes that the Teams Store's app needs ([#502](https://github.com/linagora/twake-teams-connect/issues/502)).
 
 ## 0. The Twake Chat tab
 
@@ -14,6 +14,8 @@ A request to the Twake Chat team, for the maintainer to send ([#199](https://git
 - A throwaway prototype showed the path, on a local copy of twake-space-chat at `a6df548` that was never pushed. In that copy, commit `3d1d359` holds the prototype's changes, over a commit that holds `a6df548` as it was. The paths and lines below are that copy's, and the maintainer holds it.
 - RUN marks what the prototype's runs showed: in Teams on the web, in Chrome, on 2026-12-15 ([run note](research/2026-12-15-teams-tab-prototype-run.md)), and in Teams for Mac on 2026-12-16 ([run note](research/2026-12-16-teams-for-mac-run.md)); and what the dev platform's Teams app showed in Teams for Android on 2026-12-18 ([run note](research/2026-12-18-teams-mobile-and-mac-run.md)); and what the run of #200 showed on the dev platform on 2026-12-19, with the agent's changes on that copy, commits `a72dc14` to `d477a1f` over the prototype's ([run note](research/2026-12-19-teams-tab-dev-run.md)). INFERENCE marks what they suggest without showing it.
 - Microsoft's pages cited by their slugs, each with the page's date, were read on 2026-12-15 and are quoted in the [facts of 2026-12-15](research/2026-12-15-teams-tab-facts.md). The pages read on other days carry their own dates.
+
+- Since 2026-12-27, draft pull requests of the maintainer's on twake-space-chat hold the changes, over its main at `058d7be7`: [#1832](https://github.com/linagora/twake-space-chat/pull/1832) those of section 2, and two more those of section 6. Its first run in Teams on the web has a [run note](research/2026-12-27-teams-tab-client-run.md).
 
 ## 2. The changes
 
@@ -115,8 +117,8 @@ Content-Type: application/json
 
 What the service accepts (decision of 2026-12-16, "The pairing route accepts v2.0 Teams tokens that carry the tab's scope"):
 
-- a Teams token only as v2.0, from `https://login.microsoftonline.com/{home tenant}/v2.0`, for the Teams app's Microsoft Entra app, with `access_as_user` among its scopes. With `getAuthToken()`, Teams asks Microsoft Entra ID for a token of the Teams user (tab-sso-overview, 2026-07-22). Teams' single sign-on sets the Entra app's tokens to v2.0 (tab-sso-register-aad, 2026-11-03), and an API checks a token's audience, tenant, user and scope (claims-validation, 2026-12-05), both pages read on 2026-12-16. The Teams app's manifest names the Entra app in `webApplicationInfo`, and the Entra app exposes the scope with Teams' clients pre-authorized (#198). No token from Microsoft has met the pairing route yet: the run of #200 tries one (decision of 2026-12-16, "The Graph adapter's check of Teams tokens is tried in #200's run");
-- an OpenID token only when the organization's homeserver, the one the service is set up with, vouches for it, for one of its own users.
+- a Teams token only as v2.0, from `https://login.microsoftonline.com/{home tenant}/v2.0`, where the home tenant is the one of the service's settings, or one of its tenant registry's for the Teams Store's app (section 6), for the Teams app's Microsoft Entra app, with `access_as_user` among its scopes. With `getAuthToken()`, Teams asks Microsoft Entra ID for a token of the Teams user (tab-sso-overview, 2026-07-22). Teams' single sign-on sets the Entra app's tokens to v2.0 (tab-sso-register-aad, 2026-11-03), and an API checks a token's audience, tenant, user and scope (claims-validation, 2026-12-05), both pages read on 2026-12-16. The Teams app's manifest names the Entra app in `webApplicationInfo`, and the Entra app exposes the scope with Teams' clients pre-authorized (#198). RUN, on 2026-12-19: the route took Teams' v2.0 tokens, and refused the v1.0 ones that Teams sent until the Entra app asked for v2.0 ([run note](research/2026-12-19-teams-tab-dev-run.md), section 2);
+- an OpenID token only when the organization's homeserver, the one that the service's settings or its tenant registry give for the Teams token's tenant, vouches for it, for one of its own users.
 
 Why: a pairing proves both accounts, so that nobody can send their Twake Chat activity to another's Teams feed, and the Teams colleague types nothing (decision of 2026-12-16, "A pairing rests on Teams' single sign-on and the homeserver's OpenID"). Signing out deletes the session's device, and its pushers with it (Synapse v1.160.0, spec #188), which the service does not see: the call above erases what it holds of the session, the Teams colleague's Matrix user id and Teams user id.
 
@@ -148,3 +150,104 @@ Spec #188 would have the homeserver set `push.include_content` off where Twake C
 ## 5. What the run in the test tenant waits for
 
 This project's test scenarios T14, a Teams colleague who signs in and chats from the tab, and T15, one activity notification per new message, pass only after a run of the Teams app in the test tenant, with these changes deployed where it runs ([#200](https://github.com/linagora/twake-teams-connect/issues/200)). They passed on 2026-12-19 on the dev platform with the agent's changes, deployed for the run's organization alone ([decisions](decisions.md), 2026-12-19, "The run of #200 uses the agent's changes to the Twake Chat client"). The maintainer needs to know when the Twake Chat team's changes are deployed, with the marker and the client's setting for the notification service's host.
+
+## 6. What the Teams Store's app adds
+
+The Teams Store's app opens one Twake Chat client at one address of LINAGORA's for every organization ([ADR 0014](adr/0014-one-address-and-one-notification-service-for-the-teams-stores-app.md), spec [#495](https://github.com/linagora/twake-teams-connect/issues/495)). It keeps the seven changes above and adds the four below. An app per home tenant needs none of them.
+
+How to read this section:
+
+- Three draft pull requests of the maintainer's hold the changes, for the Twake Chat team to review, change or replace once the maintainer asks for it: [#1832](https://github.com/linagora/twake-space-chat/pull/1832) for changes 1 to 7, then [#1833](https://github.com/linagora/twake-space-chat/pull/1833) for changes 8 to 10, then [#1834](https://github.com/linagora/twake-space-chat/pull/1834) for change 11, each on top of the one before. "Draft" names the one that does it.
+- "Today" is the client at `058d7be7`, main of twake-space-chat on 2026-12-26, read in its code; the paths and lines are that commit's.
+- The rules are those of Microsoft's [Teams Store validation guidelines](https://learn.microsoft.com/en-us/microsoftteams/platform/concepts/deploy-and-publish/appsource/prepare/teams-store-validation-guidelines), updated 2026-10-23, read 2026-12-26. A rule marked "Must fix" blocks a submission: "Your app submission passes Teams Store validation only after you've fixed the issues." One marked "Good-to-fix" does not.
+
+### Change 8: Take the homeserver from the notification service
+
+- Ask: when the deployment names no homeserver, the tab asks the notification service for it before anything else, and signs in there.
+- Why: the address is the same for every organization, and each organization has its own homeserver. The Teams token names the tenant, so that nobody has to type or choose a server.
+- The route, from the client's origin, which alone may read the answer:
+
+  ```http
+  POST https://<notification service host>/homeserver
+  Content-Type: application/json
+
+  {"teams_token": "<the Teams single sign-on token>"}
+  ```
+
+  - `200`: `{"base_url": "<the homeserver's public URL>", "server_name": "<its server name>", "sign_in_code": "<random>"}`.
+  - `404` with `{"error": "tenant_not_served"}`: the token is good, and the tenant registry does not hold its tenant (change 10). A `404` without this body says nothing of the tenant.
+  - `400`, `401`, `403` and `503`, with an empty body, mean what they mean for `POST /pairings` (change 5).
+- The sign-in window: the page that the window opens gets the `sign_in_code` in its URL, never an address, since anyone can open that page with an address of their choice. It gives the code back to the same route, `{"sign_in_code": "<the code>"}`, and gets `{"base_url", "server_name"}`, or `401` for a code unknown or older than ten minutes. A code serves more than once within its ten minutes, for a person who closes the window and opens it again.
+- The sign-in options: the window goes to `GET /_matrix/client/v3/login/sso/redirect` without an identity provider's id, as an id belongs to one homeserver. Synapse then goes straight to its provider when it has one, and shows its own page of choice when it has several (Synapse v1.160.0, `synapse/handlers/sso.py`, read 2026-12-27).
+- What each organization's homeserver needs: the callback page of that one address in its `sso.client_whitelist` (change 3).
+- Today: the client reads one homeserver at its start, from `HOMESERVER_URL`, then `config.json`, then a default (`src/app/config.ts`, lines 134 to 138), and an added account alone may use another (D373).
+- The content security policy: the container names the homeserver among the origins of images and media (`docker/40-twake-env.sh`, lines 84, 91 and 103), and cannot know it here. `connect-src` already allows any `https:` origin (line 48, D385).
+- Draft: [#1833](https://github.com/linagora/twake-space-chat/pull/1833). It keeps the last answer, for a start while the service does not answer, and allows the images and media of every `https:` origin in this deployment alone.
+
+### Change 9: Keep one session for each Teams account
+
+- Ask: in the tab, keep the sessions under the Teams account that opened it, the pair of the Teams token's `tid` and `oid`, and show no session of another.
+- Why: with one address, Teams opens every organization's tab on the same origin, so in the same storage of the browser. Without this, a person who uses two organizations' Teams, or two people who share a browser, would find in one tab the chats of the other. The two claims only name a drawer of the storage: they prove nothing there, and the homeserver alone decides what a session reads.
+- Today: the client keeps one list of accounts for its origin (`src/adapters/matrix/persistentSession.ts`).
+- RUN, on a local stack on 2026-12-27: Chrome also keeps the tab's storage apart for each site that shows it, so that a person signs in once at `teams.microsoft.com` and once more at `teams.cloud.microsoft` ([run note](research/2026-12-27-teams-tab-client-run.md)).
+- Draft: [#1833](https://github.com/linagora/twake-space-chat/pull/1833).
+
+### Change 10: Say when the organization is not connected, and when the lookup fails
+
+- Ask: three screens.
+  - The tenant is not in the registry: the screen says that the organization is not connected to Twake Chat yet and that its Microsoft 365 administrator can ask LINAGORA to connect it, with a link to LINAGORA's contact page. LINAGORA alone adds a tenant to the registry ([ADR 0014](adr/0014-one-address-and-one-notification-service-for-the-teams-stores-app.md)). It offers no other homeserver and no personal account (decision of 2026-12-27, "Someone whose organization is not connected gets a contact screen, and the Twake Chat client's changes for the Store are proposed as drafts").
+  - Teams gives no token, because the person or their administrator refused the consent or has not given it yet: the screen says that Twake Chat needs it, and offers to try again.
+  - The service does not answer: the tab opens on the homeserver of its last start, or says that it could not start, and offers to try again.
+- Why: "Apps that depend on external accounts or services must provide a way forward for new users to sign up or contact the app publisher to learn more about the services and get access to the services." (Must fix). The rule wants it in the app's manifest, in the listing's long description and in the first screen of the app.
+- Today: the sign-in screen offers one button, and neither a sign-up nor a contact link (`src/ui/LoginScreen.tsx`). The client already reads a `support_url` in its `config.json`.
+- Draft: [#1833](https://github.com/linagora/twake-space-chat/pull/1833) for the three screens; [#1834](https://github.com/linagora/twake-space-chat/pull/1834) for the same link under the sign-in button.
+
+### Change 11: Meet the Store's rules on a tab
+
+Each point gives the rule, what the client does today, and the smallest change that meets the rule in the tab. Points 1 to 7 block a submission; points 8 to 10 do not.
+
+1. A sign that the page loads.
+   - "Tabs must respond within two seconds or display a loading message or warning." (Must fix), and "Your app must show a graceful failure message on unsupported browsers and operating systems." (Must fix).
+   - Today: `public/index.html` is blank until the client's code runs, and the splash that follows says "Connecting to…" to screen readers alone (`src/ds/SplashLoader/SplashLoader.tsx`, lines 67 to 69). RUN, on a local stack on 2026-12-27: at a first opening on a network of 4 Mbit/s, the first text comes after 2.2 to 2.4 seconds.
+   - Change: in the tab, a text in the page itself, before the code, and the same place says when the code cannot start.
+2. The four sections.
+   - "Bottom rail used for navigation in tabs mustn't conflict with Teams native mobile app navigation." (Must fix), and a left navigation "mustn't include only icons or icons with stacked text" (Must fix); the rule names "hamburger menus" among the ways out.
+   - Today: Contacts, Activity, Chat and Settings are four icons with their name below, at the foot of the list (`src/ds/BottomNav/BottomNav.tsx`). On a phone, that bar stands above Teams' own.
+   - Change: in the tab, a menu with words instead of the bar.
+3. What opens outside Teams.
+   - "Button UI text that launches external functionality must include content to indicate the user is taken out of the Teams instance." (Must fix), "Add Pop-out icon to let the users know that they're being navigated outside Teams." (Must fix), and "your app must take explicit user permission to launch the functionality" (Must fix).
+   - Today: links in messages, link previews, a meeting's "Join", the cards of files and tasks, "Help and support" and the Twake settings open a browser tab without a pop-out icon, and several without the name of what opens. Scheduling a meeting, creating a task and writing a mail open a browser tab without notice when their own form cannot open in the tab (`src/ui/useScheduleMeeting.tsx`, lines 60 to 62 and 80 to 96). A phone number in a message has no `target`, where Microsoft asks to launch `tel:` "in a new window" (`src/ds/RichText/RichText.tsx`, lines 81 to 111).
+   - Change: the pop-out icon and the destination's name on each, and the notice that the client already shows when the browser refuses a tab, in place of each tab that opens by itself.
+4. Words that Teams keeps for itself.
+   - "App feature names in buttons and other UI text mustn't use terminology reserved for Teams and other Microsoft products. For example, Start meeting, Make call, or Start chat" (Must fix); the rule suggests adding the app's name.
+   - Today: "Start a call", "Start call" and "start a chat" (`src/locales/en.json`, lines 1167, 1523, 1539 and 1769).
+   - Change: "Start a Twake Chat call" and the like, in the tab.
+5. A file that downloads.
+   - "Apps must always notify the user before downloading any file or executable on the user's environment." (Must fix); a button that makes the download clear is enough.
+   - Today: a click on a file in a message downloads it at once, and only a hover says so (`src/ds/FileChip/FileChip.tsx`).
+   - Change: in the tab, a download icon on the file.
+6. The way to an account: change 10's link, on the sign-in screen too.
+7. Undo.
+   - "Users must be able to undo their last action in the tab." (Must fix).
+   - Today: only the deletion of a chat can be undone (`src/ui/DeletedChatNotice.tsx`). Deleting a message, leaving a conversation and deleting a folder ask for a confirmation and are then final.
+   - Change: the same notice for these three. The homeserver gives back neither a deleted message nor, without a new invitation, a conversation that the person left, so that the tab waits a few seconds before it sends them.
+8. The header.
+   - "Tabs mustn't have a duplicate header. Remove duplicate logos from the I-frame since the tab framework already displays the app icon and name." (Good-to-fix).
+   - Today: a bar of 56 pixels holds Twake Chat's logo and name (`src/ds/AppBar/AppBar.tsx`).
+   - Change: no such bar in the tab.
+9. Teams' theme.
+   - "Tabs must be responsive to Teams themes. When a user changes the theme, the app's theme must reflect the selection." (Good-to-fix).
+   - Today: the client has a light, a dark and a high-contrast theme, and does not read Teams' (`src/ui/useThemeMode.ts`).
+   - Change: read `app.theme` in Teams' context, and follow its changes.
+10. Teams' fonts and components.
+    - "Tabs must use Teams styled components such as, Teams fonts, type ramps, color palettes, grid system, motion, tone of voice, whenever possible." (Good-to-fix).
+    - Today: the client has Twake's own fonts and components. No change is asked.
+
+Draft: [#1834](https://github.com/linagora/twake-space-chat/pull/1834) for points 1 to 8. Nobody has written point 9.
+
+The client already meets these rules, and they need care when a screen changes: no large logo on the sign-in screen, a sign-out that leaves the person signed in to Teams, a way back from each screen, no horizontal scroll of the whole page, neither a price nor the word "free" on a phone (all Must fix). Whether Microsoft's testers take a video meeting or a Twake Drive file for a core scenario, which "must occur within Teams capabilities", is for the submission to tell.
+
+### What a deployment outside Teams keeps
+
+- Without `TEAMS_TAB_ENABLED`, no page may be framed by Teams, and nothing of changes 1 to 10 runs. A deployment that names its homeserver never asks the notification service for one.
+- Change 11 shows in the tab alone, so that Twake Chat outside Teams keeps its loading screen without a visible text, a decision of the Twake Chat team (D278), and its files without a download icon.
