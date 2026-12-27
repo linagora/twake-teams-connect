@@ -33,6 +33,7 @@ function renderEveryPage(language: Language): readonly RenderedPage[] {
 				organization: 'org.example.com',
 				role,
 				expiresAt: EXPIRES_AT,
+				addresses: ['alice@example.com'],
 				continuePath: '/connect/token/continue',
 				setup: null
 			}),
@@ -40,6 +41,7 @@ function renderEveryPage(language: Language): readonly RenderedPage[] {
 				organization: 'org.example.com',
 				role,
 				expiresAt: EXPIRES_AT,
+				addresses: ['alice@example.com'],
 				continuePath: '/connect/token/continue',
 				setup: { continuePath: '/connect/token/setup', byHandPath: '/connect/token/continue' }
 			}),
@@ -94,6 +96,7 @@ function renderEveryPage(language: Language): readonly RenderedPage[] {
 				role,
 				tenantName: 'Fabrikam Partners',
 				progress: 'waiting',
+				addresses: ['alice@example.com'],
 				appId: '00000000-0000-0000-0000-00000000a001'
 			}),
 			renderSetupPage(language, makeSetupView({ role })),

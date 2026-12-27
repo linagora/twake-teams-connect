@@ -142,6 +142,9 @@ export interface ConnectionSetupTexts {
 	// What it also does in a partner tenant: the guest accounts, their assignments, and the Entra roles
 	// that an invitation takes where the tenant restricts them.
 	readonly partnerIntro: string;
+	// What it does for the people whom the organization chose with the URL, listed after it, in a tenant of
+	// each role.
+	readonly peopleIntro: Readonly<Record<ConnectionRole, string>>;
 	// The Entra roles whose holder may open the session, and that it needs no Teams licence.
 	readonly roles: string;
 	readonly onboardingTitle: string;
@@ -263,6 +266,9 @@ export interface ConnectionTexts {
 	readonly nextTitle: string;
 	// A tuple, so that a language with a step more or fewer does not compile.
 	readonly next: readonly [string, string, string];
+	// Where the tenant is set up by hand, before the connection and after it: whose accounts the steps left
+	// are for, the people listed after it, whom the organization chose with the URL.
+	readonly peopleByHand: string;
 	readonly continueLabel: string;
 	readonly validity: (expiresAt: Date, formats: Formats) => string;
 	readonly connectedTitle: string;

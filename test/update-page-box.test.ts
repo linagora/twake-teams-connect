@@ -533,6 +533,7 @@ describe("the connection URL's page and the optional permissions", () => {
 	const view = {
 		organization: 'org.example.com',
 		expiresAt: EXPIRES_AT,
+		addresses: [],
 		continuePath: '/connect/token/consent'
 	} as const;
 

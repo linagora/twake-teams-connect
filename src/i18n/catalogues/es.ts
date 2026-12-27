@@ -52,6 +52,8 @@ export const SPANISH: Catalogue = {
 			'Usted inicia sesión una vez más, con la misma cuenta, para que leamos el nombre y los dominios de su inquilino: ese inicio de sesión solo pide leer su perfil, y no se guarda ningún token.',
 			'A continuación, esta página le indica lo que queda por hacer en su inquilino.'
 		],
+		peopleByHand:
+			'Lo que queda por hacer en su inquilino se refiere a las cuentas de las personas que la organización ha elegido para él, con estas direcciones de correo electrónico:',
 		continueLabel: 'Continuar con Microsoft',
 		validity: (expiresAt, formats) =>
 			`Esta URL de conexión solo puede utilizarse una vez y caduca el ${formats.date(expiresAt)}.`,
@@ -108,6 +110,10 @@ export const SPANISH: Catalogue = {
 			intro: `Una vez que usted da su consentimiento, la plataforma también prepara su inquilino, en su propia sesión: añade la aplicación ${APP_NAME} a su inquilino, le concede los seis permisos de abajo para todas las cuentas de su inquilino, luego elimina de su inquilino su aplicación de incorporación y no conserva ningún token.`,
 			homeIntro: `En el inquilino de origen de la organización, la plataforma también asigna la aplicación a las cuentas de las personas de la lista de permitidos de la organización, que encuentra por su dirección de correo electrónico, y luego exige la asignación, para que solo esas cuentas puedan iniciar sesión en ella.`,
 			partnerIntro: `En un inquilino asociado, la plataforma también invita una cuenta de invitado para cada persona de la lista de permitidos de la organización cuya entrada nombra su inquilino, con la dirección de correo electrónico de su entrada y con su nombre en el directorio de la organización, sin el correo de invitación de Microsoft. Después asigna la aplicación a esas cuentas y exige la asignación, para que solo ellas puedan iniciar sesión en ella. No crea ningún equipo ni añade ninguna cuenta de invitado a uno. Si su inquilino limita quién puede invitar a invitados, su cuenta necesita además el rol Invitador de invitados (Guest Inviter) o Administrador de usuarios (User Administrator) de Microsoft Entra; de lo contrario, Microsoft rechaza las invitaciones, y la página que sigue a la preparación lo dice.`,
+			peopleIntro: {
+				home: `La organización ha elegido a estas personas para su inquilino. La sesión busca la cuenta de cada una con la dirección de correo electrónico indicada y la asigna a la aplicación ${APP_NAME}, para que la persona pueda iniciar sesión en ella:`,
+				partner: `La organización ha elegido a estas personas para su inquilino. La sesión busca la cuenta de invitado de cada una con la dirección de correo electrónico indicada, invita una donde su inquilino no tiene ninguna, y la asigna a la aplicación ${APP_NAME}, para que la persona pueda iniciar sesión en ella:`
+			},
 			roles:
 				'Su cuenta necesita el rol de Administrador de aplicaciones en la nube (Cloud Application Administrator) o de Administrador de aplicaciones (Application Administrator) de Microsoft Entra. No necesita ninguna licencia de Teams.',
 			onboardingTitle: `Lo que la aplicación de incorporación ${APP_NAME} puede hacer en su inquilino`,

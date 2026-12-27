@@ -52,6 +52,8 @@ export const VIETNAMESE: Catalogue = {
 			'Bạn đăng nhập thêm một lần nữa, bằng cùng một tài khoản, để chúng tôi đọc tên và các tên miền của tenant: lần đăng nhập đó chỉ yêu cầu đọc hồ sơ của bạn, và không có mã thông báo nào của lần đăng nhập đó được lưu giữ.',
 			'Sau đó, trang này liệt kê những việc còn lại cần làm trong tenant của bạn.'
 		],
+		peopleByHand:
+			'Những việc còn lại cần làm trong tenant của bạn liên quan đến tài khoản của những người mà tổ chức đã chọn cho tenant này, ở các địa chỉ email sau:',
 		continueLabel: 'Tiếp tục đến Microsoft',
 		validity: (expiresAt, formats) =>
 			`URL kết nối này chỉ dùng được một lần và hết hạn vào ${formats.date(expiresAt)}.`,
@@ -107,6 +109,10 @@ export const VIETNAMESE: Catalogue = {
 			intro: `Sau khi bạn đồng ý, nền tảng cũng thiết lập tenant của bạn, ngay trong phiên của bạn: thêm ứng dụng ${APP_NAME} vào tenant của bạn, cấp cho ứng dụng sáu quyền dưới đây cho mọi tài khoản trong tenant của bạn, rồi xóa ứng dụng onboarding của nền tảng khỏi tenant của bạn và không giữ lại token nào.`,
 			homeIntro: `Trong tenant gốc của tổ chức, nền tảng còn gán ứng dụng cho các tài khoản của những người trong danh sách cho phép của tổ chức, tìm theo địa chỉ email của họ, rồi bật yêu cầu gán, để chỉ những tài khoản này mới đăng nhập được vào ứng dụng.`,
 			partnerIntro: `Trong tenant đối tác, nền tảng còn mời một tài khoản khách cho từng người trong danh sách cho phép của tổ chức mà mục của người đó nêu tenant của bạn, theo địa chỉ email trong mục ấy và dưới tên của người đó trong danh bạ của tổ chức, không kèm email mời của Microsoft. Sau đó nền tảng gán ứng dụng cho các tài khoản này và bật yêu cầu gán, để chỉ những tài khoản này đăng nhập được vào ứng dụng. Nền tảng không tạo nhóm (team) nào và không thêm tài khoản khách vào nhóm nào. Nếu tenant của bạn hạn chế ai được mời khách, tài khoản của bạn còn cần vai trò Guest Inviter hoặc User Administrator của Microsoft Entra, nếu không Microsoft sẽ từ chối các lời mời, và trang hiện ra sau khi thiết lập sẽ nói rõ.`,
+			peopleIntro: {
+				home: `Tổ chức đã chọn những người này cho tenant của bạn. Phiên tìm tài khoản của từng người theo địa chỉ email bên dưới rồi gán tài khoản đó cho ứng dụng ${APP_NAME}, để người đó đăng nhập được vào ứng dụng:`,
+				partner: `Tổ chức đã chọn những người này cho tenant của bạn. Phiên tìm tài khoản khách của từng người theo địa chỉ email bên dưới, mời một tài khoản ở nơi tenant của bạn chưa có, rồi gán tài khoản đó cho ứng dụng ${APP_NAME}, để người đó đăng nhập được vào ứng dụng:`
+			},
 			roles:
 				'Tài khoản của bạn cần vai trò Microsoft Entra là Quản trị viên ứng dụng đám mây (Cloud Application Administrator) hoặc Quản trị viên ứng dụng (Application Administrator). Không cần giấy phép Teams.',
 			onboardingTitle: `Những việc ứng dụng onboarding ${APP_NAME} được phép làm trong tenant của bạn`,

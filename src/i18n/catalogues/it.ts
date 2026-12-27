@@ -53,6 +53,8 @@ export const ITALIAN: Catalogue = {
 			'Lei accede ancora una volta, con lo stesso account, affinché leggiamo il nome e i domini del Suo tenant: questo accesso richiede soltanto la lettura del Suo profilo e non ne viene conservato alcun token.',
 			'Questa pagina Le indica poi che cosa resta da fare nel Suo tenant.'
 		],
+		peopleByHand:
+			'Ciò che resta da fare nel Suo tenant riguarda gli account delle persone che l’organizzazione ha scelto per questo tenant, a questi indirizzi e-mail:',
 		continueLabel: 'Continuare su Microsoft',
 		validity: (expiresAt, formats) =>
 			`Questo URL di connessione è valido per un solo utilizzo e scade il ${formats.date(expiresAt)}.`,
@@ -110,6 +112,10 @@ export const ITALIAN: Catalogue = {
 			intro: `Dopo il Suo consenso, la piattaforma prepara anche il Suo tenant, nella Sua sessione: aggiunge l’applicazione ${APP_NAME} al Suo tenant, le concede le sei autorizzazioni qui sotto per tutti gli account del Suo tenant, poi elimina dal Suo tenant la propria applicazione di onboarding e non conserva alcun token.`,
 			homeIntro: `Nel tenant di origine dell’organizzazione, la piattaforma assegna inoltre l’applicazione agli account delle persone dell’elenco di elementi consentiti dell’organizzazione, che trova dal loro indirizzo e-mail, poi richiede l’assegnazione, in modo che solo questi account possano accedervi.`,
 			partnerIntro: `In un tenant partner, la piattaforma invita inoltre un account guest per ciascuna persona dell’elenco di elementi consentiti dell’organizzazione la cui voce nomina il Suo tenant, all’indirizzo e-mail della sua voce e con il suo nome nella directory dell’organizzazione, senza l’e-mail di invito di Microsoft. Poi assegna l’applicazione a questi account e richiede l’assegnazione, in modo che solo questi account possano accedervi. Non crea alcun team e non aggiunge alcun account guest a un team. Se il Suo tenant limita chi può invitare gli ospiti, il Suo account ha inoltre bisogno del ruolo Mittente dell’invito guest (Guest Inviter) o Amministratore utenti (User Administrator) di Microsoft Entra, altrimenti Microsoft rifiuta gli inviti, e la pagina che segue la preparazione lo dice.`,
+			peopleIntro: {
+				home: `L’organizzazione ha scelto queste persone per il Suo tenant. La sessione trova l’account di ciascuna all’indirizzo e-mail indicato sotto e lo assegna all’applicazione ${APP_NAME}, in modo che la persona possa accedervi:`,
+				partner: `L’organizzazione ha scelto queste persone per il Suo tenant. La sessione trova l’account guest di ciascuna all’indirizzo e-mail indicato sotto, ne invita uno dove il Suo tenant non ne ha, e lo assegna all’applicazione ${APP_NAME}, in modo che la persona possa accedervi:`
+			},
 			roles:
 				'Il Suo account deve avere il ruolo Amministratore applicazione cloud (Cloud Application Administrator) o Amministratore applicazione (Application Administrator) di Microsoft Entra. Non serve alcuna licenza Teams.',
 			onboardingTitle: `Che cosa può fare l’applicazione di onboarding ${APP_NAME} nel Suo tenant`,
