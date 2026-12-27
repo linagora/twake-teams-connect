@@ -5,10 +5,10 @@ import { z } from 'zod';
 import {
 	FORBIDDEN,
 	makeStatusAlone,
-	postToClientRoute,
+	callClientRoute,
 	requestPreflight,
 	type ClientAnswer,
-	type ClientPost
+	type ClientRequest
 } from './harness/client-routes.js';
 import type { LogGuard } from './harness/log-guard.js';
 import { fetchHomeserverLookupCount } from './harness/metrics.js';
@@ -51,7 +51,7 @@ const namedToTab = z.strictObject({
 
 // The bodies that are no request for a homeserver: of other fields, not JSON, longer than any
 // token, or of another type.
-const UNREADABLE_POSTS: readonly ClientPost[] = [
+const UNREADABLE_POSTS: readonly ClientRequest[] = [
 	{ body: '{"teams_token":42}' },
 	{ body: '{"base_url":"https://matrix.elsewhere.example"}' },
 	{ body: 'not json' },
@@ -87,7 +87,7 @@ describe('the homeserver lookup', () => {
 		tenantId: string
 	): Promise<ClientAnswer> => {
 		const teamsToken = await issueToken(service, { tenantId });
-		return postToClientRoute(service, PATH, { body: JSON.stringify({ teams_token: teamsToken }) });
+		return callClientRoute(service, PATH, { body: JSON.stringify({ teams_token: teamsToken }) });
 	};
 
 	// What the window does with the code that the tab handed it.
@@ -95,7 +95,7 @@ describe('the homeserver lookup', () => {
 		{ service }: Pick<RegistryService, 'service'>,
 		code: string
 	): Promise<ClientAnswer> =>
-		postToClientRoute(service, PATH, { body: JSON.stringify({ sign_in_code: code }) });
+		callClientRoute(service, PATH, { body: JSON.stringify({ sign_in_code: code }) });
 
 	const fetchCode = async (
 		running: Pick<RegistryService, 'service'>,
@@ -124,7 +124,7 @@ describe('the homeserver lookup', () => {
 			await registry.add(added);
 			const teamsToken = await issueToken(service, { tenantId: added.tenantId });
 
-			const answer = await postToClientRoute(service, PATH, {
+			const answer = await callClientRoute(service, PATH, {
 				body: JSON.stringify({ teams_token: teamsToken })
 			});
 
@@ -215,10 +215,10 @@ describe('the homeserver lookup', () => {
 
 		for (const teamsToken of spoiled) {
 			const body = JSON.stringify({ teams_token: teamsToken });
-			expect(await postToClientRoute(service, PATH, { body })).toEqual(REFUSAL);
+			expect(await callClientRoute(service, PATH, { body })).toEqual(REFUSAL);
 		}
 		for (const post of UNREADABLE_POSTS) {
-			expect(await postToClientRoute(service, PATH, post)).toEqual(makeStatusAlone(400));
+			expect(await callClientRoute(service, PATH, post)).toEqual(makeStatusAlone(400));
 		}
 
 		const lines = listLogLines(service, 'homeserver lookup refused');
@@ -251,7 +251,7 @@ describe('the homeserver lookup', () => {
 		});
 		expect((await requestPreflight(service, PATH, otherOrigin)).status).toBe(403);
 		for (const origin of [otherOrigin, null]) {
-			expect(await postToClientRoute(service, PATH, { body, origin })).toEqual(FORBIDDEN);
+			expect(await callClientRoute(service, PATH, { body, origin })).toEqual(FORBIDDEN);
 		}
 		expect(await fetchHomeserverLookupCount(service.metricsUrl, 'bad_request')).toBe(2);
 	});

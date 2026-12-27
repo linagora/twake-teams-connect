@@ -98,15 +98,27 @@ The answers of `POST /pairings`, as [docs/architecture.md](architecture.md) reco
   - `403`: an origin other than the Twake Chat web client's, or none;
   - `400`: a body that is not a request to pair; the route reads 16 KiB at most;
   - `503`: Microsoft's keys, the homeserver or the database did not answer.
-- The route answers the client's origin alone, with `Access-Control-Allow-Origin`; its preflight allows `POST` and the `Content-Type` header, for ten minutes.
+- The route answers the client's origin alone, with `Access-Control-Allow-Origin`; its preflight allows `POST`, `DELETE` and the `Content-Type` header, for ten minutes.
 - When pairing fails, the chat goes on, and the tab pairs at its next start. The service's logs and metrics tell the bridge admin which token failed, and why.
+
+When the Teams colleague signs out, the tab ends its session's pairing, from the client's origin, with the pushkey it keeps with the session (added on 2026-12-27; decision of that day, "A pairing ends when its Teams colleague signs out, or after a year without a push"):
+
+```http
+DELETE https://<notification service host>/pairings
+Content-Type: application/json
+
+{"pushkey": "<the pairing's pushkey>"}
+```
+
+- The answer is `204`, with an empty body, whether the pushkey had a pairing or not; `400`, `403` and `503` mean what they mean above.
+- The tab signs out without waiting for the answer, and a failure tells the Teams colleague nothing: a pairing left behind gets no push, since the homeserver drops the pushers of a session that signs out, and the service erases it after a year without one.
 
 What the service accepts (decision of 2026-12-16, "The pairing route accepts v2.0 Teams tokens that carry the tab's scope"):
 
 - a Teams token only as v2.0, from `https://login.microsoftonline.com/{home tenant}/v2.0`, for the Teams app's Microsoft Entra app, with `access_as_user` among its scopes. With `getAuthToken()`, Teams asks Microsoft Entra ID for a token of the Teams user (tab-sso-overview, 2026-07-22). Teams' single sign-on sets the Entra app's tokens to v2.0 (tab-sso-register-aad, 2026-11-03), and an API checks a token's audience, tenant, user and scope (claims-validation, 2026-12-05), both pages read on 2026-12-16. The Teams app's manifest names the Entra app in `webApplicationInfo`, and the Entra app exposes the scope with Teams' clients pre-authorized (#198). No token from Microsoft has met the pairing route yet: the run of #200 tries one (decision of 2026-12-16, "The Graph adapter's check of Teams tokens is tried in #200's run");
 - an OpenID token only when the organization's homeserver, the one the service is set up with, vouches for it, for one of its own users.
 
-Why: a pairing proves both accounts, so that nobody can send their Twake Chat activity to another's Teams feed, and the Teams colleague types nothing (decision of 2026-12-16, "A pairing rests on Teams' single sign-on and the homeserver's OpenID"). Signing out deletes the session's device, and its pushers with it (Synapse v1.160.0, spec #188), so a sign-out needs nothing more.
+Why: a pairing proves both accounts, so that nobody can send their Twake Chat activity to another's Teams feed, and the Teams colleague types nothing (decision of 2026-12-16, "A pairing rests on Teams' single sign-on and the homeserver's OpenID"). Signing out deletes the session's device, and its pushers with it (Synapse v1.160.0, spec #188), which the service does not see: the call above erases what it holds of the session, the Teams colleague's Matrix user id and Teams user id.
 
 Prototype: none, as its activity notifications came from an application service. This repository's black-box suite pairs as the tab will: `test/harness/pairing.ts` (`pairSession`) and `test/harness/matrix-user.ts` (`requestOpenIdToken` and `setHttpPusher`).
 

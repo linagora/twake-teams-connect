@@ -64,6 +64,13 @@
       "when": 1798330821954,
       "tag": "0008_sign_in_codes",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1798332268217,
+      "tag": "0009_pairing_end",
+      "breakpoints": true
     }
   ]
 }

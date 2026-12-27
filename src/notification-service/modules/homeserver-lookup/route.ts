@@ -5,16 +5,11 @@ import { z } from 'zod';
 import type { DatabaseHandle } from '../../../infra/db.js';
 import { reportError } from '../../../infra/errors.js';
 import type { Logger } from '../../../infra/logger.js';
-import { registerClientRoutes, type ClientRoutesOptions } from '../../client-routes.js';
+import { registerClientRoutes, type ClientRoute } from '../../client-routes.js';
 import type { Homeserver } from '../../config.js';
 import type { TeamsAppAdapter, TeamsTokenCheck } from '../../product/port.js';
 import type { TenantRegistry } from '../tenant-registry/registry.js';
 import { findTenantOfCode, makeSignInCode } from './codes.js';
-
-const PATH = '/homeserver';
-
-// A Microsoft token holds a few kilobytes at most, a sign-in code a few dozen characters.
-const BODY_LIMIT_BYTES = 16 * 1_024;
 
 const lookupRequest = z.union([
 	z.object({ teams_token: z.string().min(1) }),
@@ -68,10 +63,13 @@ export function registerHomeserverLookupRoute(
 	app: FastifyInstance,
 	deps: HomeserverLookupRouteDeps
 ): void {
-	const options: ClientRoutesOptions = {
-		path: PATH,
-		methods: ['POST'],
-		twakeChatOrigin: deps.twakeChatOrigin,
+	const lookup: ClientRoute = {
+		method: 'POST',
+		handle: async (request, reply) => {
+			const result = await lookUp(request.body, deps);
+			countAndLog(deps, request.id, result);
+			return reply.code(STATUSES[result.outcome]).send(makeAnswer(result));
+		},
 		onRefused: (requestId) => {
 			countAndLog(deps, requestId, { outcome: 'bad_request' });
 		},
@@ -80,12 +78,10 @@ export function registerHomeserverLookupRoute(
 			deps.lookupOutcomes.inc({ outcome: 'failed' });
 		}
 	};
-	registerClientRoutes(app, options, (scope) => {
-		scope.post(PATH, { bodyLimit: BODY_LIMIT_BYTES }, async (request, reply) => {
-			const result = await lookUp(request.body, deps);
-			countAndLog(deps, request.id, result);
-			return reply.code(STATUSES[result.outcome]).send(makeAnswer(result));
-		});
+	registerClientRoutes(app, {
+		path: '/homeserver',
+		twakeChatOrigin: deps.twakeChatOrigin,
+		routes: [lookup]
 	});
 }
 

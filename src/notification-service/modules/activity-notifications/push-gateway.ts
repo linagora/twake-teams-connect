@@ -9,6 +9,7 @@ import { reportError, type LogIds } from '../../../infra/errors.js';
 import type { Logger } from '../../../infra/logger.js';
 import { makeMatrixCorrelationId } from '../../../modules/bridging/correlation.js';
 import { PUSH_GATEWAY_PATH } from '../../config.js';
+import { stampPush } from '../pairing/end.js';
 import { pairings } from '../pairing/schema.js';
 import type { TenantRegistry } from '../tenant-registry/registry.js';
 import { activityNotifications, type ActivityNotificationKind } from './schema.js';
@@ -147,7 +148,8 @@ function isBadge(notification: PushNotification): boolean {
 }
 
 // Stores, in one commit, an activity notification for the Teams user of each pushkey's pairing. A
-// pairing of a home tenant that the registry does not hold is none: its pushkey is rejected.
+// pairing of a home tenant that the registry does not hold is none: its pushkey is rejected. Any push
+// shows that the pairing's session is in use, one that stores nothing included.
 async function savePush(
 	deps: PushGatewayDeps,
 	notification: PushNotification
@@ -168,7 +170,8 @@ async function savePush(
 			if (
 				pairing === undefined ||
 				tenantId === null ||
-				!(await deps.registry.holdTenant(tx, tenantId))
+				!(await deps.registry.holdTenant(tx, tenantId)) ||
+				!(await stampPush(tx, pairing.id))
 			) {
 				results.push({ outcome: 'rejected_pushkey', pushkey });
 				continue;

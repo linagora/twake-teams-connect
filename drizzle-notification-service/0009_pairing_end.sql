@@ -1,0 +1,1 @@
+ALTER TABLE "notification_service"."pairings" ADD COLUMN "last_pushed_at" timestamp with time zone DEFAULT now() NOT NULL;

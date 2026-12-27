@@ -13,7 +13,7 @@ import { makeNotificationServiceMetrics } from './metrics.js';
 import { registerPushGateway } from './modules/activity-notifications/push-gateway.js';
 import { makeActivityNotificationWorker } from './modules/activity-notifications/worker.js';
 import { registerHomeserverLookupRoute } from './modules/homeserver-lookup/route.js';
-import { registerPairingRoute } from './modules/pairing/route.js';
+import { registerPairingRoutes } from './modules/pairing/route.js';
 import { makeTenantRegistry } from './modules/tenant-registry/registry.js';
 import { makeTeamsAppGraphAdapter } from './product/graph.js';
 import type { TeamsAppAdapter } from './product/port.js';
@@ -46,6 +46,7 @@ async function start(config: NotificationServiceConfig, logger: Logger): Promise
 		registry,
 		tab: config.tab,
 		outcomes: metrics.activityNotificationOutcomes,
+		pairingEnds: metrics.pairingEnds,
 		retries: metrics.teamsRetries,
 		rateLimited: metrics.teamsRateLimited,
 		logger,
@@ -54,8 +55,11 @@ async function start(config: NotificationServiceConfig, logger: Logger): Promise
 	});
 	const purge = makePurge({
 		database,
+		registry,
+		pairingEnds: metrics.pairingEnds,
 		logger,
 		activityNotificationRetentionMs: config.activityNotificationRetentionMs,
+		pairingMaxIdleMs: config.pairingMaxIdleMs,
 		stuckAfterMs: config.workerStuckMs
 	});
 
@@ -71,13 +75,14 @@ async function start(config: NotificationServiceConfig, logger: Logger): Promise
 			READINESS_TIMEOUT_MS
 		)
 	});
-	registerPairingRoute(app, {
+	registerPairingRoutes(app, {
 		database,
 		adapter: product.adapter,
 		registry,
 		twakeChatOrigin: config.twakeChatOrigin,
 		pushGatewayUrl: config.pushGatewayUrl,
 		pairingOutcomes: metrics.pairingOutcomes,
+		pairingEnds: metrics.pairingEnds,
 		logger
 	});
 	// The tab of a deployment that serves one organization knows its homeserver from its own settings.

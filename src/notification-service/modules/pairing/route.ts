@@ -1,3 +1,4 @@
+import { eq } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import type { Counter } from 'prom-client';
 import { z } from 'zod';
@@ -6,24 +7,21 @@ import { hashToken, makeRandomToken } from '../../../infra/crypto.js';
 import type { DatabaseHandle } from '../../../infra/db.js';
 import { reportError } from '../../../infra/errors.js';
 import type { Logger } from '../../../infra/logger.js';
-import { registerClientRoutes, type ClientRoutesOptions } from '../../client-routes.js';
+import { registerClientRoutes, type ClientRoute } from '../../client-routes.js';
 import { fetchOpenIdTokenOwner } from '../../homeserver/openid.js';
 import type { TeamsAppAdapter, TeamsTokenCheck } from '../../product/port.js';
 import type { TenantRegistry } from '../tenant-registry/registry.js';
+import { endPairings } from './end.js';
 import { pairings } from './schema.js';
-
-const PATH = '/pairings';
 
 // The app id of the notification service's pushers (spec #188).
 const PUSHER_APP_ID = 'com.linagora.twake_teams_connect.activity';
-
-// A Microsoft token holds a few kilobytes at most, an OpenID token a few dozen characters.
-const BODY_LIMIT_BYTES = 16 * 1_024;
 
 const pairingRequest = z.object({
 	teams_token: z.string().min(1),
 	openid_token: z.string().min(1)
 });
+const pairingEndRequest = z.object({ pushkey: z.string().min(1) });
 
 type PairingOutcome =
 	'made' | 'teams_token_refused' | 'openid_token_refused' | 'bad_request' | 'failed';
@@ -60,35 +58,34 @@ const STATUSES: Readonly<Record<PairingOutcome, number>> = {
 	failed: 503
 };
 
-export interface PairingRouteDeps {
+export interface PairingRoutesDeps {
 	readonly database: DatabaseHandle;
 	readonly adapter: TeamsAppAdapter;
 	readonly registry: TenantRegistry;
-	// The Twake Chat web client's origin, the only one the route answers.
+	// The Twake Chat web client's origin, the only one the routes answer.
 	readonly twakeChatOrigin: string;
 	readonly pushGatewayUrl: string;
 	readonly pairingOutcomes: Counter<'outcome'>;
+	readonly pairingEnds: Counter<'cause'>;
 	readonly logger: Logger;
 }
 
-// The pairing route: the tab brings a Teams single sign-on token and an OpenID token of its
-// session's homeserver, and gets the pusher to set on its session, whose pushkey is the pairing's
-// only proof in a push (spec #188, "Pairing").
-export function registerPairingRoute(app: FastifyInstance, deps: PairingRouteDeps): void {
-	const options: ClientRoutesOptions = {
-		path: PATH,
-		methods: ['POST'],
+// What the tab asks for its session: to pair, and to end the pairing.
+export function registerPairingRoutes(app: FastifyInstance, deps: PairingRoutesDeps): void {
+	registerClientRoutes(app, {
+		path: '/pairings',
 		twakeChatOrigin: deps.twakeChatOrigin,
-		onRefused: (requestId) => {
-			countAndLog(deps, requestId, { outcome: 'bad_request' });
-		},
-		onFailed: (requestId, error) => {
-			reportError(deps.logger, error, { requestId }, 'pairing failed');
-			deps.pairingOutcomes.inc({ outcome: 'failed' });
-		}
-	};
-	registerClientRoutes(app, options, (scope) => {
-		scope.post(PATH, { bodyLimit: BODY_LIMIT_BYTES }, async (request, reply) => {
+		routes: [makePairingRoute(deps), makePairingEndRoute(deps)]
+	});
+}
+
+// The tab brings a Teams single sign-on token and an OpenID token of its session's homeserver, and
+// gets the pusher to set on its session, whose pushkey is the pairing's only proof in a push (spec
+// #188, "Pairing").
+function makePairingRoute(deps: PairingRoutesDeps): ClientRoute {
+	return {
+		method: 'POST',
+		handle: async (request, reply) => {
 			const result = await pair(request.body, deps);
 			countAndLog(deps, request.id, result);
 			if (result.outcome !== 'made') return reply.code(STATUSES[result.outcome]).send();
@@ -97,13 +94,47 @@ export function registerPairingRoute(app: FastifyInstance, deps: PairingRouteDep
 				pushkey: result.pushkey,
 				data: { url: deps.pushGatewayUrl }
 			});
-		});
-	});
+		},
+		onRefused: (requestId) => {
+			countAndLog(deps, requestId, { outcome: 'bad_request' });
+		},
+		onFailed: (requestId, error) => {
+			reportError(deps.logger, error, { requestId }, 'pairing failed');
+			deps.pairingOutcomes.inc({ outcome: 'failed' });
+		}
+	};
+}
+
+// The tab brings the pushkey of its session's pairing as the Teams colleague signs out, which is
+// proof enough (spec #495, "The end of a pairing"). The answer never tells whether the pushkey had a
+// pairing, which may have ended before.
+function makePairingEndRoute(deps: PairingRoutesDeps): ClientRoute {
+	const logRefusal = (requestId: string): void => {
+		deps.logger.info({ requestId }, 'pairing end refused');
+	};
+	return {
+		method: 'DELETE',
+		handle: async (request, reply) => {
+			const parsed = pairingEndRequest.safeParse(request.body);
+			if (!parsed.success) {
+				logRefusal(request.id);
+				return reply.code(400).send();
+			}
+			const isOfPushkey = eq(pairings.pushkeyHash, hashToken(parsed.data.pushkey));
+			const ended = await endPairings(deps, isOfPushkey, 'signed_out');
+			if (ended === 0) deps.logger.info({ requestId: request.id }, 'no pairing to end');
+			return reply.code(204).send();
+		},
+		onRefused: logRefusal,
+		onFailed: (requestId, error) => {
+			reportError(deps.logger, error, { requestId }, 'pairing end failed');
+		}
+	};
 }
 
 // The Teams token is checked first: it costs no call to a homeserver, and its tenant tells which one
 // vouches for the OpenID token. The pairing is stored only while the registry holds the tenant.
-async function pair(body: unknown, deps: PairingRouteDeps): Promise<PairingResult> {
+async function pair(body: unknown, deps: PairingRoutesDeps): Promise<PairingResult> {
 	const parsed = pairingRequest.safeParse(body);
 	if (!parsed.success) return { outcome: 'bad_request' };
 	const teamsVerdict = await deps.adapter.verifyTeamsToken(parsed.data.teams_token);
@@ -138,7 +169,7 @@ async function pair(body: unknown, deps: PairingRouteDeps): Promise<PairingResul
 
 // A log line names the request, the pairing and the home tenant by their ids, never the pairing's
 // Matrix user, Teams user, tokens or pushkey.
-function countAndLog(deps: PairingRouteDeps, requestId: string, result: PairingResult): void {
+function countAndLog(deps: PairingRoutesDeps, requestId: string, result: PairingResult): void {
 	deps.pairingOutcomes.inc({ outcome: result.outcome });
 	switch (result.outcome) {
 		case 'made':

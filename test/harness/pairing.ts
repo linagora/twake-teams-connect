@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 
-import { postToClientRoute, type ClientAnswer } from './client-routes.js';
+import { callClientRoute, type ClientAnswer } from './client-routes.js';
 import type { LogGuard } from './log-guard.js';
 import type { TestMatrixUser } from './matrix-user.js';
 import {
@@ -92,5 +92,16 @@ export async function requestPairing(
 		teams_token: request.teamsToken,
 		openid_token: request.openIdToken
 	});
-	return postToClientRoute(service, PAIRING_PATH, { body, origin });
+	return callClientRoute(service, PAIRING_PATH, { body, origin });
+}
+
+// Asks the service to end the pairing of the pushkey, as the tab does when its Teams colleague signs
+// out.
+export async function endPairing(
+	service: RunningNotificationService,
+	pushkey: string,
+	origin: string | null = TWAKE_CHAT_ORIGIN
+): Promise<ClientAnswer> {
+	const body = JSON.stringify({ pushkey });
+	return callClientRoute(service, PAIRING_PATH, { method: 'DELETE', body, origin });
 }
