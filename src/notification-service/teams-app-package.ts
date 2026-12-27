@@ -6,6 +6,7 @@ import {
 	type ActivityType,
 	type TeamsAppLanguage
 } from './product/activity-types.js';
+import { makeTeamsStoreDescription, type TeamsAppDescription } from './teams-store-description.js';
 
 // The version of the manifest that the tab prototype's runs of 2026-12-15 and 2026-12-16 uploaded,
 // installed and opened.
@@ -31,7 +32,8 @@ const FRENCH_FILE = 'fr.json';
 const APP_NAME = { short: 'Twake Chat', full: 'Twake Chat' } as const;
 
 interface TeamsAppTexts {
-	readonly description: { readonly short: string; readonly full: string };
+	// A home tenant's own, whose people know their organization's Twake Chat.
+	readonly description: TeamsAppDescription;
 	readonly tabName: string;
 }
 
@@ -76,7 +78,7 @@ interface TeamsAppManifest {
 		}[];
 	};
 	readonly name: typeof APP_NAME;
-	readonly description: TeamsAppTexts['description'];
+	readonly description: TeamsAppDescription;
 	readonly icons: typeof ICON_FILES;
 	readonly accentColor: string;
 	readonly staticTabs: readonly {
@@ -99,6 +101,8 @@ interface TeamsAppManifest {
 			readonly resourceSpecific: readonly { readonly name: string; readonly type: 'Application' }[];
 		};
 	};
+	readonly defaultBlockUntilAdminAction?: true;
+	readonly publisherDocsUrl?: string;
 }
 
 // The Microsoft Entra app's Application ID URI that Teams' single sign-on asks for: the domain the
@@ -108,7 +112,17 @@ export function makeApplicationIdUri(settings: TeamsAppPackageSettings): string 
 	return `api://${settings.tab.domain}/${settings.clientId}`;
 }
 
+function makeDescription(
+	language: TeamsAppLanguage,
+	{ storePages }: TeamsAppPackageSettings
+): TeamsAppDescription {
+	return storePages === null
+		? TEXTS[language].description
+		: makeTeamsStoreDescription(language, storePages);
+}
+
 function makeTeamsAppManifest(settings: TeamsAppPackageSettings): TeamsAppManifest {
+	const { storePages } = settings;
 	return {
 		$schema: MANIFEST_SCHEMA,
 		manifestVersion: MANIFEST_VERSION,
@@ -116,7 +130,7 @@ function makeTeamsAppManifest(settings: TeamsAppPackageSettings): TeamsAppManife
 		id: settings.clientId,
 		developer: {
 			name: 'LINAGORA',
-			websiteUrl: 'https://github.com/linagora/twake-teams-connect',
+			websiteUrl: storePages?.supportUrl ?? 'https://github.com/linagora/twake-teams-connect',
 			privacyUrl: settings.privacyUrl,
 			termsOfUseUrl: settings.termsOfUseUrl
 		},
@@ -125,7 +139,7 @@ function makeTeamsAppManifest(settings: TeamsAppPackageSettings): TeamsAppManife
 			additionalLanguages: [{ languageTag: 'fr', file: FRENCH_FILE }]
 		},
 		name: APP_NAME,
-		description: TEXTS.en.description,
+		description: makeDescription('en', settings),
 		icons: ICON_FILES,
 		accentColor: ACCENT_COLOR,
 		staticTabs: [
@@ -141,14 +155,21 @@ function makeTeamsAppManifest(settings: TeamsAppPackageSettings): TeamsAppManife
 		webApplicationInfo: { id: settings.clientId, resource: makeApplicationIdUri(settings) },
 		authorization: {
 			permissions: { resourceSpecific: [{ name: ACTIVITY_PERMISSION, type: 'Application' }] }
-		}
+		},
+		// The tab serves a tenant only once the tenant registry holds it: until an administrator allows
+		// the Store's app there, the Teams admin center shows it "Blocked by publisher". Microsoft
+		// blocks no app of an org catalog this way (Configure default options for your app, updated
+		// 2026-08-14, read 2026-12-26).
+		...(storePages === null
+			? {}
+			: { defaultBlockUntilAdminAction: true, publisherDocsUrl: storePages.adminGuideUrl })
 	};
 }
 
 // Each text of the manifest in French, named by its place there, as a language file holds it (App
 // localization, updated 2026-07-23, read 2026-12-26).
-function makeFrenchFile(): Readonly<Record<string, string>> {
-	const { description, tabName } = TEXTS.fr;
+function makeFrenchFile(settings: TeamsAppPackageSettings): Readonly<Record<string, string>> {
+	const description = makeDescription('fr', settings);
 	const activityTypes = ACTIVITY_TYPES.flatMap(
 		({ texts }, index) =>
 			[
@@ -162,7 +183,7 @@ function makeFrenchFile(): Readonly<Record<string, string>> {
 		'name.full': APP_NAME.full,
 		'description.short': description.short,
 		'description.full': description.full,
-		'staticTabs[0].name': tabName,
+		'staticTabs[0].name': TEXTS.fr.tabName,
 		...Object.fromEntries(activityTypes)
 	};
 }
@@ -171,8 +192,8 @@ function makeJsonFile(content: object): Uint8Array {
 	return strToU8(`${JSON.stringify(content, null, 2)}\n`);
 }
 
-// The zip a tenant admin uploads to the org catalog: the manifest, its French texts and the two
-// icons, at its root.
+// The zip a tenant admin uploads to the org catalog, or LINAGORA submits to the Teams Store: the
+// manifest, its French texts and the two icons, at its root.
 export function makeTeamsAppPackage(
 	settings: TeamsAppPackageSettings,
 	icons: TeamsAppIcons
@@ -180,7 +201,7 @@ export function makeTeamsAppPackage(
 	return zipSync(
 		{
 			'manifest.json': makeJsonFile(makeTeamsAppManifest(settings)),
-			[FRENCH_FILE]: makeJsonFile(makeFrenchFile()),
+			[FRENCH_FILE]: makeJsonFile(makeFrenchFile(settings)),
 			[ICON_FILES.color]: icons.color,
 			[ICON_FILES.outline]: icons.outline
 		},

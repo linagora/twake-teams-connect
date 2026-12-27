@@ -29,7 +29,7 @@ COPY drizzle ./drizzle
 COPY drizzle-notification-service ./drizzle-notification-service
 COPY drizzle-platform ./drizzle-platform
 # The Teams app package's icons, which its command writes with the manifest
-COPY teams-app/*.png ./teams-app/
+COPY teams-app/color.png teams-app/outline.png ./teams-app/
 # The built console, where the platform looks for it (CONSOLE_DIR defaults to ./console)
 COPY --from=console /console/dist ./console
 USER 10000:10000

@@ -217,7 +217,7 @@ docker run --rm --env-file teams-app.env ghcr.io/linagora/twake-teams-connect:sh
   node dist/notification-service/teams-app-package-cli.js > twake-chat-teams-app.zip
 ```
 
-From the repository's sources, `npm run --silent teams-app-package > twake-chat-teams-app.zip` reads them in `.env.notification-service`. [.env.notification-service.example](../.env.notification-service.example) describes them, under "The Teams app package": `MICROSOFT_CLIENT_ID`, `TWAKE_CHAT_URL`, `TEAMS_TAB_ENTITY_ID`, `TEAMS_TAB_CONTENT_URL`, `TEAMS_APP_VERSION`, `TEAMS_APP_PRIVACY_URL` and `TEAMS_APP_TERMS_URL`. The tab's content URL carries the marker that the Twake Chat team chooses ([twake-chat-client-changes.md](twake-chat-client-changes.md), change 2). The command stops on a missing or invalid setting, and lists them all; its log line, on its standard error, gives the package's version and the Application ID URI that the Entra app exposes.
+From the repository's sources, `npm run --silent teams-app-package > twake-chat-teams-app.zip` reads them in `.env.notification-service`. [.env.notification-service.example](../.env.notification-service.example) describes them, under "The Teams app package": `MICROSOFT_CLIENT_ID`, `TWAKE_CHAT_URL`, `TEAMS_TAB_ENTITY_ID`, `TEAMS_TAB_CONTENT_URL`, `TEAMS_APP_VERSION`, `TEAMS_APP_PRIVACY_URL` and `TEAMS_APP_TERMS_URL`. The tab's content URL carries the marker that the Twake Chat team chooses ([twake-chat-client-changes.md](twake-chat-client-changes.md), change 2). The command stops on a missing or invalid setting, and lists them all; its log line, on its standard error, gives whose app the package holds, its version and the Application ID URI that the Entra app exposes.
 
 The package holds, at its root, the manifest, at version 1.17, which the tab prototype's runs uploaded and installed, `fr.json`, the file of its French texts, and the two icons of the Twake Chat logo. The manifest declares:
 
@@ -244,6 +244,21 @@ In the Microsoft Teams admin center, as a Teams Administrator: "To use Teams adm
 4. **Update it** with a package of a higher `TEAMS_APP_VERSION`: "To update, select Upload file from the app details page." (teams-custom-app-policies-and-settings), and "the existing policies that applied to the previous version of the app continue to be in effect for the updated version" (same page). The manifest's id, the Entra app's client id, stays the same from one package to the next.
    - The new version reaches a person without a gesture of theirs: "If you pin or install an app, then it automatically updates when a new version is available.", unless it changes what asks for consent, such as `webApplicationInfo` or `authorization`, which are the same from one package to the next ([apps-update-experience](https://learn.microsoft.com/en-us/microsoftteams/apps-update-experience) [2026-06-01], read 2026-12-26). Microsoft does not say how long it takes, and no run has measured it; meanwhile, "the user continues to use the older version of an app" (same page).
    - A package that declares new activity types is updated before the notification service that sends them ([deploy.md](deploy.md#the-teams-apps-package-first)).
+
+### The package of the Teams Store's app
+
+The same command writes the package of the app that LINAGORA publishes in the Teams Store, one app for every tenant ([ADR 0014](adr/0014-one-address-and-one-notification-service-for-the-teams-stores-app.md), spec [#495](https://github.com/linagora/twake-teams-connect/issues/495), [#499](https://github.com/linagora/twake-teams-connect/issues/499)). `TEAMS_APP_PACKAGE`, which is `home-tenant` by default, is then `teams-store`; `MICROSOFT_CLIENT_ID` is the client id of that app's own Entra app; `TWAKE_CHAT_URL` and `TEAMS_TAB_CONTENT_URL` name the one address of its tab. It takes two more settings, two pages that open without a sign-in: `TEAMS_APP_SUPPORT_URL`, where anyone reaches LINAGORA, and `TEAMS_APP_ADMIN_GUIDE_URL`, which gives a tenant admin the steps to take before they allow the app. Microsoft's pages in this part were read on 2026-12-26.
+
+Its manifest is a home tenant's, but for:
+
+- its descriptions, in English and in French, for people who may not know Twake Chat: whom the app is for, what it does, the accounts it needs, what an administrator does first, its languages and both pages. The listing in Partner Center takes the same texts: "The descriptions in your app configuration and Partner Center must be the same." ([teams-store-validation-guidelines](https://learn.microsoft.com/en-us/microsoftteams/platform/concepts/deploy-and-publish/appsource/prepare/teams-store-validation-guidelines) [2026-10-23]);
+- `defaultBlockUntilAdminAction`: the Teams admin center shows the app as "Blocked by publisher" until an administrator selects Allow. No trial from an org catalog shows it: "If you upload a custom app built for your organization with this property, the app isn't blocked." ([add-default-install-scope](https://learn.microsoft.com/en-us/microsoftteams/platform/concepts/deploy-and-publish/add-default-install-scope) [2026-08-14]);
+- `publisherDocsUrl`, the page for the tenant admin;
+- `developer.websiteUrl`, the page that reaches LINAGORA, where a home tenant's names this repository.
+
+The icon of the listing is `teams-app/listing.png`, the package's color icon at 300 by 300 pixels, drawn from the same file: Microsoft takes one "between 216- and 350-pixels square" ([certification-policies](https://learn.microsoft.com/en-us/legal/marketplace/certification-policies) [2026-11-11]), which "must match the color icon provided in your app package" (teams-store-validation-guidelines).
+
+Each later package of the app keeps `MICROSOFT_CLIENT_ID` and raises `TEAMS_APP_VERSION`: "only increase the app version number. App ID of the updated app must match the App ID of the published app." (same page).
 
 ## Run the contract suite against Graph
 

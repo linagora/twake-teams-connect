@@ -2,7 +2,8 @@
 	<!-- The Twake Chat logo of linagora/twake-on-matrix, assets/logo.svg at 167d8e19b55e: its
 	gradient on a full square, which Teams asks of a color icon, and its bubble within the 120 by
 	120 pixels of the icon's safe area. color.png is this file rendered by
-	rsvg-convert -w 192 -h 192. -->
+	rsvg-convert -w 192 -h 192, and listing.png, the icon of the Teams Store's listing, by
+	rsvg-convert -w 300 -h 300. -->
 	<defs>
 		<linearGradient id="background" x1="26" y1="176" x2="180" y2="0" gradientUnits="userSpaceOnUse">
 			<stop stop-color="#8135FE" />
