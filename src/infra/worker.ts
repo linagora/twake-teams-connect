@@ -13,8 +13,13 @@ export interface WorkerOptions {
 	// A pass that runs longer is stuck, and live turns false.
 	readonly stuckAfterMs: number;
 	readonly failureMessage: string;
-	// A pass ends early once isStopping turns true.
-	readonly runPass: (isStopping: () => boolean) => Promise<void>;
+	// A pass ends early once isStopping turns true. One whose parts go side by side, and follow one
+	// another for as long as there is something due, tells when its oldest part started: whether it is
+	// stuck counts from then.
+	readonly runPass: (
+		isStopping: () => boolean,
+		countFrom: (startedAt: number) => void
+	) => Promise<void>;
 }
 
 // Neither start nor wake can fail: a pass that fails is reported, and the loop goes on.
@@ -77,7 +82,12 @@ export function makeWorker(options: WorkerOptions): Worker {
 		passStartedAt = Date.now();
 		try {
 			await withAdvisoryLockIfFree(options.database.sql, options.lock, () =>
-				options.runPass(() => stopping)
+				options.runPass(
+					() => stopping,
+					(startedAt) => {
+						passStartedAt = startedAt;
+					}
+				)
 			);
 		} catch (error: unknown) {
 			reportError(options.logger, error, {}, options.failureMessage);

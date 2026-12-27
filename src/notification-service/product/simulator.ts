@@ -43,7 +43,10 @@ const health = z.object({ healthy: z.boolean() });
 const clientRejected = z.object({ rejected: z.boolean() });
 const tenantsWithoutApp = z.object({ tenantIds: z.array(z.guid()) });
 const tokenLifetime = z.object({ seconds: z.number().int().positive() });
-const delay = z.object({ ms: z.number().int().nonnegative() });
+const delay = z.object({
+	ms: z.number().int().nonnegative(),
+	tenantId: z.guid().nullable().default(null)
+});
 const scriptedFaults = z.object({
 	faults: z
 		.array(
@@ -145,6 +148,7 @@ export class SimulatedMicrosoftForTeamsApp {
 	#tenantsWithoutApp: ReadonlySet<string> = new Set();
 	#tokenLifetimeSeconds = DEFAULT_TOKEN_LIFETIME_SECONDS;
 	#delayMs = 0;
+	readonly #delaysOfTenants = new Map<string, number>();
 
 	// The tenant that registers the app is the one of the tokens it issues, unless a test names
 	// another.
@@ -188,8 +192,14 @@ export class SimulatedMicrosoftForTeamsApp {
 		return this.#activityNotifications;
 	}
 
-	setDelay(delayMs: number): void {
-		this.#delayMs = delayMs;
+	// How long Microsoft takes to answer an activity notification, once it took it: for one home
+	// tenant, or for every other one.
+	setDelay(delayMs: number, tenantId: string | null): void {
+		if (tenantId === null) {
+			this.#delayMs = delayMs;
+		} else {
+			this.#delaysOfTenants.set(tenantId, delayMs);
+		}
 	}
 
 	// The faults that befall the next activity notifications, one each, in their order.
@@ -235,7 +245,8 @@ export class SimulatedMicrosoftForTeamsApp {
 		if (fault === null || fault.kind === 'unanswered') {
 			this.#activityNotifications.push({ ...recipient, request });
 		}
-		if (this.#delayMs > 0) await sleep(this.#delayMs);
+		const delayMs = this.#delaysOfTenants.get(recipient.tenantId) ?? this.#delayMs;
+		if (delayMs > 0) await sleep(delayMs);
 		return fault;
 	}
 
@@ -399,7 +410,7 @@ export function makeTeamsAppSimulatorServer(
 	app.put('/_control/delay', async (request, reply) => {
 		const parsed = delay.safeParse(request.body);
 		if (!parsed.success) return reply.code(400).send({ error: 'Expected ms' });
-		microsoft.setDelay(parsed.data.ms);
+		microsoft.setDelay(parsed.data.ms, parsed.data.tenantId);
 		return reply.code(204).send();
 	});
 	app.post('/_control/faults', async (request, reply) => {

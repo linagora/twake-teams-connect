@@ -1,8 +1,19 @@
 import { randomUUID } from 'node:crypto';
+import { inject } from 'vitest';
 import { z } from 'zod';
 
-import { findInvalidSettingsInLog } from './notification-service.js';
+import type { LogGuard } from './log-guard.js';
+import {
+	findInvalidSettingsInLog,
+	startReadyService,
+	type NotificationServices,
+	type RunningNotificationService,
+	type TestHomeserver
+} from './notification-service.js';
+import { pairSession, registerColleague, type Colleague } from './pairing.js';
+import { createDatabase } from './postgres.js';
 import { runCommandToItsEnd, type EndedCommand, type ServiceEnv } from './service-process.js';
+import { SERVER_NAME } from './synapse.js';
 
 const COMMAND = 'src/notification-service/tenants-cli.ts';
 
@@ -22,6 +33,50 @@ const removedTenant = z.strictObject({
 export type WrittenTenant = z.infer<typeof writtenTenant>;
 export type ListedTenant = z.infer<typeof listedTenant>;
 export type RemovedTenant = z.infer<typeof removedTenant>;
+
+// A notification service that goes by the tenant registry of its database, and the bridge admin's
+// commands on it.
+export interface RegistryService {
+	readonly service: RunningNotificationService;
+	readonly registry: TenantRegistryCommands;
+	readonly settings: ServiceEnv;
+	readonly databaseUrl: string;
+}
+
+// A Teams colleague of a home tenant who paired a session, whose pushkey the answer gave.
+export interface PairedColleague extends Colleague {
+	readonly tenantId: string;
+	readonly pushkey: string;
+}
+
+// Such a service on a database of its own, once it is ready, with an empty registry.
+export async function startRegistryService(
+	services: NotificationServices,
+	homeserver: TestHomeserver,
+	overrides: ServiceEnv = {}
+): Promise<RegistryService> {
+	const databaseUrl = await createDatabase(inject('postgresAdminUrl'));
+	const settings = { ...makeRegistrySettings(databaseUrl), ...overrides };
+	const service = await startReadyService(services, homeserver, settings);
+	return { service, registry: new TenantRegistryCommands(settings), settings, databaseUrl };
+}
+
+// A home tenant whose organization runs the homeserver.
+export function makeTenantOf({ url }: TestHomeserver): WrittenTenant {
+	return { tenantId: randomUUID(), serverName: SERVER_NAME, homeserverUrl: url };
+}
+
+// Adds a home tenant of its own for a new Teams colleague of the homeserver, who pairs there.
+export async function pairInNewTenant(
+	{ service, registry }: RegistryService,
+	homeserver: TestHomeserver,
+	logGuard: LogGuard
+): Promise<PairedColleague> {
+	const { tenantId } = await registry.add(makeTenantOf(homeserver));
+	const { session, teamsUserId } = await registerColleague(homeserver, logGuard);
+	const pushkey = await pairSession(service, session, teamsUserId, logGuard, { tenantId });
+	return { session, teamsUserId, tenantId, pushkey };
+}
 
 // The settings of a deployment that serves several home tenants: none names a home tenant nor its
 // homeserver, which are in the database's tenant registry, and one names the tenant that registers
