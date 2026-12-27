@@ -10,6 +10,7 @@ import { makeServer } from '../../infra/http.js';
 import type { Logger } from '../../infra/logger.js';
 import type { CallFailure } from '../../product/graph/protocol.js';
 import { isSameTeamsUser, type TeamsUser } from '../../product/port.js';
+import { ACTIVITY_TYPES } from './activity-types.js';
 import { checkAppToken, makeAppTokenSource } from './app-token.js';
 import type { ActivityNotificationRequest, TeamsAppAdapter } from './port.js';
 import { toActivityNotificationFailure, toAppTokenFailure } from './protocol.js';
@@ -58,11 +59,15 @@ const scriptedFaults = z.object({
 					retryAfterSeconds: z.number().int().min(0).nullable().default(null)
 				}),
 				z.object({ kind: z.literal('unavailable') }),
-				z.object({ kind: z.literal('unanswered') })
+				z.object({ kind: z.literal('unanswered') }),
+				z.object({ kind: z.literal('undeclared') })
 			])
 		)
 		.min(1)
 		.max(100)
+});
+const installedActivityTypes = z.object({
+	activityTypes: z.array(z.object({ type: z.string(), templateText: z.string() }))
 });
 const teamsTokenRequest = z.object({
 	teamsUserId: z.guid(),
@@ -114,9 +119,14 @@ export interface ReceivedActivityNotification extends TeamsUser {
 // What may befall an activity notification on its way to Microsoft, as Graph answers it: a 403, for
 // a Teams user for whom the Teams app is not installed or whom Microsoft does not know; a 404,
 // which the service reads as one Microsoft no longer knows; a 429, with the seconds of its
-// Retry-After or without one; a 503, when Microsoft is unavailable; or an answer that does not come
-// once Microsoft took it.
+// Retry-After or without one; a 503, when Microsoft is unavailable; an answer that does not come
+// once Microsoft took it; or a 400, which the simulator gives of itself, for a type or a parameter
+// that the installed Teams app does not declare.
 export type ActivityNotificationFault = z.infer<typeof scriptedFaults>['faults'][number];
+
+// An activity type that the installed Teams app declares, with its text, which names its parameters
+// in braces.
+export type InstalledActivityType = z.infer<typeof installedActivityTypes>['activityTypes'][number];
 
 // Each time the service sent Microsoft an activity notification: to whom, the fault that befell
 // it, if any, and when, in milliseconds since the epoch, by the clock the service's spacing reads.
@@ -139,6 +149,9 @@ export class SimulatedMicrosoftForTeamsApp {
 	readonly #activityNotifications: ReceivedActivityNotification[] = [];
 	readonly #faults: ActivityNotificationFault[] = [];
 	readonly #attempts: ActivityNotificationAttempt[] = [];
+	#installedActivityTypes: readonly InstalledActivityType[] = ACTIVITY_TYPES.map(
+		({ type, texts }) => ({ type, templateText: texts.en.templateText })
+	);
 	readonly #signingKey = makeSigningKey(TENANT_PLACEHOLDER);
 	readonly #otherTenantKey = makeSigningKey(TENANT_WITH_ITS_OWN_KEY);
 	// A key Microsoft never published, for tokens that only look signed.
@@ -211,6 +224,11 @@ export class SimulatedMicrosoftForTeamsApp {
 		return this.#attempts;
 	}
 
+	// What the installed Teams app declares, in place of what this version's package does.
+	setInstalledActivityTypes(activityTypes: readonly InstalledActivityType[]): void {
+		this.#installedActivityTypes = activityTypes;
+	}
+
 	// The Teams colleagues' activity feeds, as the simulator plays an override: a notification of a
 	// chain the Teams colleague holds already overrides that one (userTeamwork:
 	// sendActivityNotification, updated 2025-11-08, read 2026-12-17), and takes its place, as it did
@@ -232,14 +250,14 @@ export class SimulatedMicrosoftForTeamsApp {
 		return feed;
 	}
 
-	// Microsoft refuses the activity notification with the next fault a test scripted, or else takes
-	// it at once, as it does before an answer that does not come; either way, it answers once the
-	// delay a test set is over.
+	// Microsoft refuses the activity notification with the next fault a test scripted, or for what
+	// the installed Teams app does not declare, or else takes it at once, as it does before an answer
+	// that does not come; either way, it answers once the delay a test set is over.
 	async receiveActivityNotification(
 		recipient: TeamsUser,
 		request: ActivityNotificationRequest
 	): Promise<ActivityNotificationFault | null> {
-		const fault = this.#faults.shift() ?? null;
+		const fault = this.#faults.shift() ?? findUndeclared(request, this.#installedActivityTypes);
 		const at = performance.timeOrigin + performance.now();
 		this.#attempts.push({ ...recipient, fault: fault?.kind ?? null, at });
 		if (fault === null || fault.kind === 'unanswered') {
@@ -301,6 +319,20 @@ export class SimulatedMicrosoftForTeamsApp {
 			.setProtectedHeader({ alg: 'RS256', typ: 'JWT', kid: namedKey.kid })
 			.sign(key.privateKey);
 	}
+}
+
+// "The activity type must be declared in the Teams app manifest", and the parameters are "defined in
+// the activity feed entry corresponding to activityType" there (userTeamwork:
+// sendActivityNotification, updated 2025-11-08, read 2026-12-26).
+function findUndeclared(
+	{ activityType, templateParameters }: ActivityNotificationRequest,
+	installed: readonly InstalledActivityType[]
+): ActivityNotificationFault | null {
+	const declared = installed.find(({ type }) => type === activityType);
+	const isDeclared =
+		declared !== undefined &&
+		templateParameters.every(({ name }) => declared.templateText.includes(`{${name}}`));
+	return isDeclared ? null : { kind: 'undeclared' };
 }
 
 // Microsoft's published keys carry no alg, as the test tenant's key set showed on 2026-12-16.
@@ -381,6 +413,11 @@ function makeFaultFailure(fault: ActivityNotificationFault): CallFailure {
 			return { kind: 'answered', status: 503, ...PLAIN_ANSWER };
 		case 'unanswered':
 			return { kind: 'unanswered' };
+		// Graph names BadRequest for a type that the manifest lacks (Microsoft Q&A, question 543969,
+		// 2021-09-08, read 2026-12-26). That its status is 400, and that a parameter gets the same
+		// answer, are inferences.
+		case 'undeclared':
+			return { kind: 'answered', status: 400, ...PLAIN_ANSWER, code: 'BadRequest' };
 	}
 }
 
@@ -417,6 +454,12 @@ export function makeTeamsAppSimulatorServer(
 		const parsed = scriptedFaults.safeParse(request.body);
 		if (!parsed.success) return reply.code(400).send({ error: 'Expected faults' });
 		microsoft.scriptFaults(parsed.data.faults);
+		return reply.code(204).send();
+	});
+	app.put('/_control/installed-activity-types', async (request, reply) => {
+		const parsed = installedActivityTypes.safeParse(request.body);
+		if (!parsed.success) return reply.code(400).send({ error: 'Expected activityTypes' });
+		microsoft.setInstalledActivityTypes(parsed.data.activityTypes);
 		return reply.code(204).send();
 	});
 	app.put('/_control/token-lifetime', async (request, reply) => {

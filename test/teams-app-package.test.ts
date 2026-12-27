@@ -13,10 +13,15 @@ import { findInvalidSettingsInLog } from './harness/notification-service.js';
 import { runBinaryCommand, type ServiceEnv } from './harness/service-process.js';
 
 const COMMAND = 'src/notification-service/teams-app-package-cli.ts';
-// Microsoft's JSON schema of manifest 1.17, as
-// https://developer.microsoft.com/json-schemas/teams/v1.17/MicrosoftTeams.schema.json served it on
-// 2026-12-17.
-const SCHEMA = new URL('./teams-app/MicrosoftTeams.schema.v1.17.json', import.meta.url);
+// Microsoft's JSON schemas of manifest 1.17 and of its language files, as
+// https://developer.microsoft.com/json-schemas/teams/v1.17/MicrosoftTeams.schema.json served the
+// first on 2026-12-17 and MicrosoftTeams.Localization.schema.json, beside it, the second on
+// 2026-12-26.
+const MANIFEST_SCHEMA = new URL('./teams-app/MicrosoftTeams.schema.v1.17.json', import.meta.url);
+const LANGUAGE_FILE_SCHEMA = new URL(
+	'./teams-app/MicrosoftTeams.Localization.schema.v1.17.json',
+	import.meta.url
+);
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 // The PNG colour types whose pixels carry an alpha channel: grey and alpha, and RGBA.
 const PNG_ALPHA_COLOUR_TYPES = [4, 6];
@@ -33,11 +38,19 @@ const SETTINGS: ServiceEnv = {
 	TEAMS_APP_TERMS_URL: 'https://example.test/terms'
 };
 
-const iconsOfManifest = z.object({ icons: z.object({ color: z.string(), outline: z.string() }) });
+// The package's other files, which its manifest names.
+const filesOfManifest = z.object({
+	icons: z.object({ color: z.string(), outline: z.string() }),
+	localizationInfo: z.object({
+		additionalLanguages: z.array(z.object({ languageTag: z.string(), file: z.string() }))
+	})
+});
 
 interface TeamsAppPackage {
 	readonly names: readonly string[];
 	readonly manifest: unknown;
+	// The language files, by the language each is for.
+	readonly languageFiles: Readonly<Record<string, unknown>>;
 	readonly icons: { readonly color: Buffer; readonly outline: Buffer };
 }
 
@@ -48,20 +61,61 @@ interface PngHeader {
 }
 
 describe('the Teams app package', () => {
-	it('holds, at its root, a manifest that Microsoft’s schema of manifest 1.17 accepts, and its two icons', async () => {
-		const teamsAppPackage = await writeAndOpenPackage(SETTINGS);
+	it('holds, at its root, a manifest and a French language file that Microsoft’s schemas of manifest 1.17 accept, and its two icons', async () => {
+		const { names, manifest, languageFiles, icons } = await writeAndOpenPackage(SETTINGS);
 
-		expect([...teamsAppPackage.names].sort()).toEqual([
-			'color.png',
-			'manifest.json',
-			'outline.png'
-		]);
-		expect(await validateManifest(teamsAppPackage.manifest)).toEqual([]);
-		expect(readPngHeader(teamsAppPackage.icons.color)).toMatchObject({ width: 192, height: 192 });
-		expect(readPngHeader(teamsAppPackage.icons.outline)).toEqual({
-			width: 32,
-			height: 32,
-			alpha: true
+		expect([...names].sort()).toEqual(['color.png', 'fr.json', 'manifest.json', 'outline.png']);
+		expect(await listSchemaErrors(MANIFEST_SCHEMA, manifest)).toEqual([]);
+		expect(Object.keys(languageFiles)).toEqual(['fr']);
+		expect(await listSchemaErrors(LANGUAGE_FILE_SCHEMA, languageFiles['fr'])).toEqual([]);
+		expect(readPngHeader(icons.color)).toMatchObject({ width: 192, height: 192 });
+		expect(readPngHeader(icons.outline)).toEqual({ width: 32, height: 32, alpha: true });
+	});
+
+	// Teams shows a person the texts of their language's file, and the manifest's, in its default
+	// language, where the package has none (App localization, updated 2026-07-23, read 2026-12-26).
+	it('declares a type for each activity notification that the service sends, a new message and a new invitation, with a text that takes the sender’s name, and gives every text in English in the manifest and in French in the language file', async () => {
+		const { manifest, languageFiles } = await writeAndOpenPackage(SETTINGS);
+
+		expect(manifest).toMatchObject({
+			localizationInfo: {
+				defaultLanguageTag: 'en',
+				additionalLanguages: [{ languageTag: 'fr', file: 'fr.json' }]
+			},
+			name: { short: 'Twake Chat', full: 'Twake Chat' },
+			description: {
+				short: 'Your Twake Chat conversations, in Teams',
+				full: 'Twake Chat in a tab of Teams: your Twake Chat conversations, and a notification in the activity feed of Teams when someone writes to you or invites you.'
+			},
+			staticTabs: [{ name: 'Chats' }],
+			activities: {
+				activityTypes: [
+					{
+						type: 'newMessage',
+						description: 'New messages in Twake Chat',
+						templateText: '{sender} wrote to you in Twake Chat'
+					},
+					{
+						type: 'newInvitation',
+						description: 'New invitations in Twake Chat',
+						templateText: '{sender} invites you in Twake Chat'
+					}
+				]
+			}
+		});
+		expect(languageFiles['fr']).toEqual({
+			$schema:
+				'https://developer.microsoft.com/json-schemas/teams/v1.17/MicrosoftTeams.Localization.schema.json',
+			'name.short': 'Twake Chat',
+			'name.full': 'Twake Chat',
+			'description.short': 'Vos discussions Twake Chat, dans Teams',
+			'description.full':
+				'Twake Chat dans un onglet de Teams : vos discussions Twake Chat, et une notification dans l’activité de Teams quand on vous écrit ou vous invite.',
+			'staticTabs[0].name': 'Discussions',
+			'activities.activityTypes[0].description': 'Nouveaux messages dans Twake Chat',
+			'activities.activityTypes[0].templateText': '{sender} vous a écrit dans Twake Chat',
+			'activities.activityTypes[1].description': 'Nouvelles invitations dans Twake Chat',
+			'activities.activityTypes[1].templateText': '{sender} vous invite dans Twake Chat'
 		});
 	});
 
@@ -75,11 +129,13 @@ describe('the Teams app package', () => {
 		expect(Object.keys(z.record(z.string(), z.unknown()).parse(manifest)).sort()).toEqual([
 			'$schema',
 			'accentColor',
+			'activities',
 			'authorization',
 			'description',
 			'developer',
 			'icons',
 			'id',
+			'localizationInfo',
 			'manifestVersion',
 			'name',
 			'staticTabs',
@@ -193,11 +249,18 @@ async function writeAndOpenPackage(settings: ServiceEnv): Promise<TeamsAppPackag
 		const { stdout: integrity } = await execFileAsync('unzip', ['-tq', file]);
 		expect(integrity).toMatch(/^No errors detected/u);
 		const { stdout: list } = await execFileAsync('unzip', ['-Z1', file]);
-		const manifest: unknown = JSON.parse(await readEntry(file, 'manifest.json').then(String));
-		const icons = iconsOfManifest.parse(manifest).icons;
+		const manifest = await readJsonEntry(file, 'manifest.json');
+		const { icons, localizationInfo } = filesOfManifest.parse(manifest);
+		const languageFiles = await Promise.all(
+			localizationInfo.additionalLanguages.map(
+				async (language) =>
+					[language.languageTag, await readJsonEntry(file, language.file)] as const
+			)
+		);
 		return {
 			names: list.trim().split('\n'),
 			manifest,
+			languageFiles: Object.fromEntries(languageFiles),
 			icons: {
 				color: await readEntry(file, icons.color),
 				outline: await readEntry(file, icons.outline)
@@ -213,18 +276,27 @@ async function readEntry(file: string, name: string): Promise<Buffer> {
 	return stdout;
 }
 
+async function readJsonEntry(file: string, name: string): Promise<unknown> {
+	return JSON.parse(String(await readEntry(file, name)));
+}
+
 function digest(bytes: Buffer): string {
 	return createHash('sha256').update(bytes).digest('hex');
 }
 
-// The schema's errors for this manifest, none when it accepts it.
-async function validateManifest(manifest: unknown): Promise<readonly unknown[]> {
-	// Microsoft's schema leaves out the `type` of a few objects, which Ajv's strict mode would log.
-	const ajv = new AjvDraft04.default({ allErrors: true, strictTypes: false });
-	// The schema checks one string as a URI: the manifest's own `$schema`.
+// The errors of one of Microsoft's schemas for this document, none when it accepts it.
+async function listSchemaErrors(schema: URL, document: unknown): Promise<readonly unknown[]> {
+	// Microsoft's schemas leave out the `type` of a few objects, which Ajv's strict mode would log,
+	// and name the keys of a language file by patterns with a bracket that a Unicode one escapes.
+	const ajv = new AjvDraft04.default({
+		allErrors: true,
+		strictTypes: false,
+		unicodeRegExp: false
+	});
+	// Each schema checks one string as a URI: the document's own `$schema`.
 	ajv.addFormat('uri', (value: string) => URL.canParse(value));
-	const validate = ajv.compile(JSON.parse(await readFile(SCHEMA, 'utf8')));
-	return validate(manifest) ? [] : (validate.errors ?? []);
+	const validate = ajv.compile(JSON.parse(await readFile(schema, 'utf8')));
+	return validate(document) ? [] : (validate.errors ?? []);
 }
 
 function readPngHeader(png: Buffer): PngHeader {

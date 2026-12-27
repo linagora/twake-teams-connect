@@ -8,5 +8,6 @@ docs
 *.md
 # Go templates that render YAML, which Prettier cannot parse
 charts/*/templates
-# Microsoft's schema, kept as Microsoft serves it
+# Microsoft's schemas, kept as Microsoft serves them
 test/teams-app/MicrosoftTeams.schema.v1.17.json
+test/teams-app/MicrosoftTeams.Localization.schema.v1.17.json

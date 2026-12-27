@@ -142,7 +142,7 @@ In the Microsoft Entra admin center, as an Application Developer at least ([Regi
 
 ### 2. Get the Teams app's package
 
-The package is one zip file that holds the Teams app: an app named Twake Chat, with a personal tab named Discussions that shows your organization's Twake Chat, published by LINAGORA, with its texts in French. At installation it asks for one permission, to send activity notifications to the people it is installed for. A command of the integration writes it from a few settings: the client ID you noted, and the others, LINAGORA's. Ask LINAGORA for the package, or for the settings if you write it yourself, as [the integration's Microsoft 365 setup page](https://github.com/linagora/twake-teams-connect/blob/main/docs/setup-m365.md#its-package) describes.
+The package is one zip file that holds the Teams app: an app named Twake Chat, with a personal tab named Chats that shows your organization's Twake Chat, published by LINAGORA, with its texts in English and in French: each person reads those of the language of their Teams, or the English ones when it is another. At installation it asks for one permission, to send activity notifications to the people it is installed for. A command of the integration writes it from a few settings: the client ID you noted, and the others, LINAGORA's. Ask LINAGORA for the package, or for the settings if you write it yourself, as [the integration's Microsoft 365 setup page](https://github.com/linagora/twake-teams-connect/blob/main/docs/setup-m365.md#its-package) describes.
 
 ### 3. Upload it to your organization's catalog
 
