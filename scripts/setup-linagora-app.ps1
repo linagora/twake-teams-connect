@@ -2,8 +2,9 @@
 
 <#
 .SYNOPSIS
-Creates the LINAGORA app every bridge of the platform acts through and LINAGORA's onboarding app, or
-finds them, and gives an environment a certificate of its own for each.
+Creates the LINAGORA app every bridge of the platform acts through, LINAGORA's onboarding app and, with
+-TabUrl, the Entra app of the Teams Store's app, or finds them, and gives an environment a credential
+of its own for each.
 
 .DESCRIPTION
 Creates in LINAGORA's tenant the multi-tenant Microsoft Entra app the platform's bridges act through
@@ -20,19 +21,28 @@ certificate of the environment's own, whose private key goes to the same secret 
 ONBOARDING_MICROSOFT_CLIENT_CERTIFICATE and ONBOARDING_MICROSOFT_CLIENT_PRIVATE_KEY, which no bridge
 receives. The script leaves the LINAGORA app's registration as it is when it makes the onboarding app.
 
-Sign in first, in a terminal of your own, to Azure's command line with an account that is an
+With -TabUrl, it registers the Entra app of the Twake Chat tab in the Teams Store too (ADR 0014), a
+third multi-tenant app, which signs people in to the tab and sends their activity notifications: the
+Application ID URI of the tab's address, the one scope of Teams' sign-in, access_as_user, which Teams'
+two clients hold in advance, v2.0 tokens, no permission and no redirect URI. It creates its service
+principal, so that the notification service gets a token in LINAGORA's tenant, and a client secret,
+valid eleven months, which goes to the same secret under NOTIFICATION_SERVICE_MICROSOFT_CLIENT_SECRET,
+and is taken back from Entra if OpenBao refuses it. A run without -TabUrl leaves that app alone.
+
+Sign in first, in a terminal of your own, to Azure's command line with a work account that is an
 Application Administrator or a Cloud Application Administrator in LINAGORA's tenant,
 az login --tenant <tenant id> --allow-no-subscriptions, and to OpenBao's, bao login -method=oidc, in
-the environment's namespace. Run it with -WhatIf first: the dry run reads only, and lists every
-change. A run changes nothing that is already done. The script prints each app's client id, and no
-secret.
+the environment's namespace. The script stops before any change when the account is a personal
+Microsoft account, since Microsoft verifies the publisher of no app that one registers. Run it with
+-WhatIf first: the dry run reads only, and lists every change. A run changes nothing that is already
+done. The script prints each app's client id, and no secret.
 
 .PARAMETER TenantId
 LINAGORA's tenant, which Azure's command line is signed in to.
 
 .PARAMETER Environment
 The environment, such as dev, staging, production, or contract for the contract suite's runs, which
-names its certificates.
+names its certificates and its client secret.
 
 .PARAMETER PublicUrl
 The environment's public address, the platform's PLATFORM_PUBLIC_URL in HTTPS, or http://localhost
@@ -47,9 +57,9 @@ The environment's OpenBao namespace.
 The secret, in OpenBao's KV store, that the environment reads its secrets from.
 
 .PARAMETER OpenBaoKeyPrefix
-What precedes BRIDGE_MICROSOFT_CLIENT_CERTIFICATE and BRIDGE_MICROSOFT_CLIENT_PRIVATE_KEY, and
-ONBOARDING_MICROSOFT_CLIENT_CERTIFICATE and ONBOARDING_MICROSOFT_CLIENT_PRIVATE_KEY, in that secret's
-keys.
+What precedes BRIDGE_MICROSOFT_CLIENT_CERTIFICATE and BRIDGE_MICROSOFT_CLIENT_PRIVATE_KEY,
+ONBOARDING_MICROSOFT_CLIENT_CERTIFICATE and ONBOARDING_MICROSOFT_CLIENT_PRIVATE_KEY, and
+NOTIFICATION_SERVICE_MICROSOFT_CLIENT_SECRET, in that secret's keys.
 
 .PARAMETER OpenBaoAddress
 OpenBao's address, BAO_ADDR's by default.
@@ -64,8 +74,19 @@ The LINAGORA app's client id, to find it by its id when the tenant has more than
 The onboarding app's client id, to find it by its id when the tenant has more than one app of its
 name. It is never the LINAGORA app's.
 
+.PARAMETER TabUrl
+The address of the Twake Chat tab in the Teams Store's app, which the notification service and the
+command of the app's package take as TEAMS_TAB_CONTENT_URL. Entra lets an app serve one tab address.
+
+.PARAMETER TabAppId
+The tab's app's client id, to find it by its id when the tenant has more than one app of its name, or
+when it has another name.
+
 .EXAMPLE
 ./setup-linagora-app.ps1 -TenantId <tenant id> -Environment dev -PublicUrl https://teams-connect-platform.example.org -OpenBaoNamespace <namespace> -OpenBaoPath <path> -OpenBaoKeyPrefix <prefix> -WhatIf
+
+.EXAMPLE
+./setup-linagora-app.ps1 -TenantId <tenant id> -Environment production -PublicUrl https://teams-connect-platform.example.org -TabUrl https://chat.example.org/teams -OpenBaoNamespace <namespace> -OpenBaoPath <path> -OpenBaoKeyPrefix <prefix> -WhatIf
 #>
 [CmdletBinding(SupportsShouldProcess)]
 param(
@@ -78,7 +99,9 @@ param(
 	[string] $OpenBaoAddress = $env:BAO_ADDR,
 	[string] $OpenBaoMount = 'secret',
 	[guid] $AppId,
-	[guid] $OnboardingAppId
+	[guid] $OnboardingAppId,
+	[uri] $TabUrl,
+	[guid] $TabAppId
 )
 
 Set-StrictMode -Version Latest
@@ -109,8 +132,18 @@ $OnboardingScopes = @(
 	'AppRoleAssignment.ReadWrite.All', 'DelegatedPermissionGrant.ReadWrite.All', 'User.Invite.All',
 	'User.DeleteRestore.All'
 )
+$TabDisplayName = 'Twake Chat tab'
+# The scope that the notification service asks of a Teams token (TEAMS_TOKEN_SCOPE in
+# src/notification-service/product/teams-token.ts).
+$TabScope = 'access_as_user'
+# Teams for desktop and mobile, then Teams on the web (Configure your tab app in Microsoft Entra ID,
+# updated 2026-11-03, read 2026-12-27).
+$TeamsClientIds = @('1fec8e78-bce4-4aaf-ab1b-5451cc387264', '5e3ce6c0-2b1f-4285-8d4b-75ee78787346')
+# "Microsoft recommends that you set an expiration value of less than 12 months." (Add and manage
+# application credentials in Microsoft Entra ID, updated 2026-12-05, read 2026-12-27)
+$ClientSecretMonths = 11
 $MultiTenant = 'AzureADMultipleOrgs'
-# A certificate within this many days of its end gets a successor, which the environment's next
+# A credential within this many days of its end gets a successor, which the environment's next
 # deployment takes before the old one stops working.
 $RenewalMarginDays = 30
 # Entra may not find yet an app it has just made, as Graph did not find accounts it had just made for
@@ -140,8 +173,15 @@ $WantedOnboardingRedirectUris = @("$($PublicUrl.Scheme)://$authority$SessionRedi
 if ([string]::IsNullOrWhiteSpace($OpenBaoAddress)) {
 	throw "Give OpenBao's address with -OpenBaoAddress, or in BAO_ADDR."
 }
+if ($null -eq $TabUrl -and $null -ne $TabAppId) {
+	throw "Give the tab's address with -TabUrl, beside its app's id."
+}
+# As the notification service asks of TEAMS_TAB_CONTENT_URL (src/notification-service/config.ts).
+if ($null -ne $TabUrl -and ($TabUrl.Scheme -ne 'https' -or -not $TabUrl.IsDefaultPort)) {
+	throw "TabUrl is the tab's address, in HTTPS and without a port, such as https://chat.example.org/teams."
+}
 
-# What tells the two apps apart. The functions below take the definition of the app they work on.
+# What tells the apps apart. The functions below take the definition of the app they work on.
 # GivenAppId is the client id given on the command line, if any. ShortName, PermissionsDescription and
 # RedirectUriNoun are what the lines of the change list call the app, its permissions and its redirect
 # URIs. The OpenBao keys are the names of the secret's keys that hold the certificate and its private
@@ -180,6 +220,25 @@ $OnboardingDefinition = [pscustomobject]@{
 	OpenBaoCertificateKey  = "${OpenBaoKeyPrefix}ONBOARDING_MICROSOFT_CLIENT_CERTIFICATE"
 	OpenBaoPrivateKeyKey   = "${OpenBaoKeyPrefix}ONBOARDING_MICROSOFT_CLIENT_PRIVATE_KEY"
 }
+# The app of the Twake Chat tab in the Teams Store, for a run that gives the tab's address. It asks for
+# no permission and takes no redirect URI: "You don't need to enter Redirect URI for enabling SSO for a
+# tab app." (Configure your tab app in Microsoft Entra ID, updated 2026-11-03, read 2026-12-27)
+$TabDefinition = if ($null -ne $TabUrl) {
+	[pscustomobject]@{
+		DisplayName      = $TabDisplayName
+		GivenAppId       = $TabAppId
+		AmbiguousHint    = "give the tab's with -TabAppId"
+		ShortName        = "tab's app"
+		RedirectUris     = @()
+		KeepsOtherAccess = $false
+		# In lowercase, as Microsoft asks and as the package's command writes it.
+		Domain           = $TabUrl.IdnHost
+		ClientIdLine     = "The client id of the tab's app: {0}, for MICROSOFT_CLIENT_ID of the notification service and of the Teams app's package."
+		SecretName       = "$TabDisplayName $Environment"
+		# Not BRIDGE_ either: no bridge acts through this app.
+		OpenBaoSecretKey = "${OpenBaoKeyPrefix}NOTIFICATION_SERVICE_MICROSOFT_CLIENT_SECRET"
+	}
+}
 
 enum ChangeKind {
 	CreateApplication
@@ -187,6 +246,9 @@ enum ChangeKind {
 	AddRedirectUri
 	DeclarePermissions
 	AddCertificate
+	ExposeSignIn
+	CreateServicePrincipal
+	AddClientSecret
 }
 
 # A change to one app: its plan holds the app as it is, which each change updates for the next.
@@ -230,6 +292,20 @@ function Invoke-Az([string[]]$Arguments) {
 	return $text | ConvertFrom-Json -Depth 20
 }
 
+# A request to Microsoft Graph with the signed-in account's token, for what Azure's command line has no
+# command of its own. Its body goes through a file, since a shell may change the quotes of an argument.
+function Invoke-Graph([string]$Method, [string]$Path, $Body) {
+	$request = @('rest', '--method', $Method, '--url', "https://graph.microsoft.com/v1.0/$Path")
+	if ($null -eq $Body) { return Invoke-Az $request }
+	$file = Join-Path ([System.IO.Path]::GetTempPath()) "linagora-app-request-$([guid]::NewGuid()).json"
+	try {
+		Set-Content -Path $file -Value (ConvertTo-Json -InputObject $Body -Depth 10)
+		return Invoke-Az ($request + @('--body', "@$file"))
+	} finally {
+		Remove-Item -Force -ErrorAction SilentlyContinue $file
+	}
+}
+
 # OpenBao's command line, in the environment's namespace, prints its own error, unless the failure is
 # expected, as for a key the secret does not hold yet.
 function Invoke-Bao([string[]]$Command, [string[]]$Arguments, [string]$InputText = '', [switch]$Quiet) {
@@ -243,6 +319,20 @@ function Invoke-Bao([string[]]$Command, [string[]]$Arguments, [string]$InputText
 	}
 	if ($LASTEXITCODE -ne 0) { return $null }
 	return $answer -join "`n"
+}
+
+# "Apps that are registered by using a Microsoft account can't be publisher verified." (Publisher
+# verification, updated 2026-12-05, read 2026-12-27) Graph names such an account by the issuer of one of
+# its identities, MicrosoftAccount, beside the identity that it has in the tenant (issue 1534 of
+# microsoftgraph/msgraph-sdk-powershell, read 2026-12-27).
+function Assert-WorkAccount {
+	$issuers = @((Get-List (Invoke-Graph 'GET' 'me?$select=identities') 'identities') | ForEach-Object { Get-Field $_ 'issuer' })
+	if ($issuers.Count -eq 0) {
+		throw 'Microsoft Graph lists no identity of the signed-in account, which may be a personal Microsoft account: sign in with a work account.'
+	}
+	if ($issuers -contains 'MicrosoftAccount') {
+		throw "Azure's command line is signed in with a personal Microsoft account, and Microsoft verifies the publisher of no app that one registers: sign in with a work account of LINAGORA's tenant, az login --tenant $TenantId --allow-no-subscriptions."
+	}
 }
 
 # Reading the secret is not enough: a key OpenBao lets this shell write but not read would look
@@ -268,6 +358,19 @@ function Find-App($Definition) {
 		throw "The tenant has $($found.Count) apps named $($Definition.DisplayName): $($Definition.AmbiguousHint)."
 	}
 	return $found | Select-Object -First 1
+}
+
+# One app cannot be both: the tab's plan would take the permissions off the bridges' app or the
+# onboarding app. Nor can one app serve two tabs: "Multiple domains per app aren't supported." (Enable
+# SSO for tab app, updated 2026-07-22, read 2026-12-27)
+function Assert-TabApp($App, $Definition, $OtherApps) {
+	if (@($OtherApps | ForEach-Object { Get-Field $_ 'appId' }) -contains $App.appId) {
+		throw "The app $($App.appId) is the LINAGORA app or the onboarding app: give the tab's own id with -TabAppId, or none, to make it."
+	}
+	$elsewhere = @((Get-List $App 'identifierUris') | Where-Object { $_ -match '^api://([^/]+\.[^/]+)/' -and $Matches[1] -ne $Definition.Domain })
+	if ($elsewhere.Count -gt 0) {
+		throw "The app $($App.appId) has the Application ID URI $($elsewhere -join ', '), and an Entra app serves one tab address: make an app of another name by hand for $($Definition.Domain), and give its id with -TabAppId."
+	}
 }
 
 # The entries of the app's requiredResourceAccess for the resources other than Microsoft Graph.
@@ -400,15 +503,103 @@ function Add-EnvironmentCertificate([string]$ClientId, $Definition) {
 	return [pscustomobject]@{ Thumbprint = $built.Thumbprint; NotAfter = $built.NotAfter }
 }
 
+# What Teams' single sign-on asks of the tab's app: the words for what the app lacks, and the body of
+# the request that gives it. The app keeps its other Application ID URIs and scopes, and no other client
+# authorized in advance: "Preauthorize only trusted client applications, as app users won't have the
+# opportunity to decline consent." (Configure your tab app in Microsoft Entra ID, updated 2026-11-03,
+# read 2026-12-27)
+function Get-TabSignIn($App, $Definition) {
+	$uri = "api://$($Definition.Domain)/$((Get-Field $App 'appId') ?? '<its client id>')"
+	$uris = Get-List $App 'identifierUris'
+	$api = Get-Field $App 'api'
+	$scopes = Get-List $api 'oauth2PermissionScopes'
+	$scope = $scopes | Where-Object { (Get-Field $_ 'value') -ceq $TabScope } | Select-Object -First 1
+	$scopeId = (Get-Field $scope 'id') ?? [guid]::NewGuid().ToString()
+	$clients = Get-List $api 'preAuthorizedApplications'
+	$authorized = @($clients | Where-Object { (Get-List $_ 'delegatedPermissionIds') -contains $scopeId } | ForEach-Object { Get-Field $_ 'appId' })
+	$others = @($clients | ForEach-Object { Get-Field $_ 'appId' } | Where-Object { $TeamsClientIds -notcontains $_ })
+
+	$lacking = @(
+		if ($uris -notcontains $uri) { "the Application ID URI $uri" }
+		if (-not (Get-Field $scope 'isEnabled')) { "the scope $TabScope" }
+		if ((Get-Field $api 'requestedAccessTokenVersion') -ne 2) { 'v2.0 tokens' }
+		if ($others.Count -gt 0 -or @($TeamsClientIds | Where-Object { $authorized -notcontains $_ }).Count -gt 0) {
+			"Teams' two clients authorized in advance, $($TeamsClientIds -join ' and ')$(if ($others.Count -gt 0) { ", in place of: $($others -join ', ')" })"
+		}
+	)
+	# For tenant admins alone to consent to, Microsoft's default: Teams' clients need no consent, and nobody
+	# else then lets another client ask for a person's tokens, which the notification service would accept.
+	$enabled = if ($null -ne $scope) {
+		$scope | Select-Object -Property * -ExcludeProperty 'isEnabled' | Add-Member -NotePropertyName 'isEnabled' -NotePropertyValue $true -PassThru
+	} else {
+		[ordered]@{
+			id                      = $scopeId
+			value                   = $TabScope
+			type                    = 'Admin'
+			isEnabled               = $true
+			adminConsentDisplayName = 'Sign in to the Twake Chat tab'
+			adminConsentDescription = 'Lets Microsoft Teams sign a person in to the Twake Chat tab with their Teams account.'
+		}
+	}
+	return [pscustomobject]@{
+		Lacking = $lacking
+		Body    = [ordered]@{
+			identifierUris = @($uris) + @(if ($uris -notcontains $uri) { $uri })
+			api            = [ordered]@{
+				requestedAccessTokenVersion = 2
+				oauth2PermissionScopes      = @($scopes | Where-Object { (Get-Field $_ 'value') -cne $TabScope }) + @($enabled)
+				preAuthorizedApplications   = @($TeamsClientIds | ForEach-Object { [ordered]@{ appId = $_; delegatedPermissionIds = @($scopeId) } })
+			}
+		}
+	}
+}
+
+# Graph gives a client secret once, when it makes it, then its first three characters alone, hint
+# (passwordCredential resource type, updated 2025-09-04, read 2026-12-27).
+function Test-ClientSecretInPlace($App, $Definition) {
+	$stored = Invoke-Bao @('kv', 'get') @("-mount=$OpenBaoMount", "-field=$($Definition.OpenBaoSecretKey)", $OpenBaoPath) -Quiet
+	if ([string]::IsNullOrWhiteSpace($stored)) { return $false }
+	$margin = [DateTimeOffset]::UtcNow.AddDays($RenewalMarginDays)
+	$listed = @((Get-List $App 'passwordCredentials') | Where-Object {
+			$hint = Get-Field $_ 'hint'
+			(Get-Field $_ 'displayName') -eq $Definition.SecretName -and
+			-not [string]::IsNullOrEmpty($hint) -and $stored.StartsWith($hint, [System.StringComparison]::Ordinal) -and
+			[DateTimeOffset](Get-Field $_ 'endDateTime') -gt $margin
+		})
+	return $listed.Count -gt 0
+}
+
+# Has Entra make a client secret, then writes it to OpenBao. It reaches OpenBao's command line as JSON on
+# its standard input: PowerShell ends what it pipes with an end of line, which OpenBao would keep in the
+# value of a key given alone, KEY=-, as it does in a private key's, where it changes nothing.
+function Add-ClientSecret($App, $Definition) {
+	$notAfter = [DateTimeOffset]::UtcNow.AddMonths($ClientSecretMonths)
+	$asked = @{ passwordCredential = [ordered]@{ displayName = $Definition.SecretName; endDateTime = $notAfter.ToString('yyyy-MM-ddTHH:mm:ssZ', $Invariant) } }
+	$made = Invoke-WithRetry { Invoke-Graph 'POST' "applications/$($App.id)/addPassword" $asked }
+	$written = Invoke-Bao @('kv', 'patch') @("-mount=$OpenBaoMount", $OpenBaoPath, '-') (ConvertTo-Json -Compress -InputObject @{ $Definition.OpenBaoSecretKey = $made.secretText })
+	if ($null -eq $written) {
+		# Nobody holds that secret: Entra gives it no second time.
+		$left = try {
+			Invoke-Graph 'POST' "applications/$($App.id)/removePassword" @{ keyId = $made.keyId } | Out-Null
+			'Entra no longer has it.'
+		} catch {
+			"Entra still has it, with the id $($made.keyId): remove it there by hand."
+		}
+		throw "OpenBao refused to write it to $OpenBaoSecret, as it says above. $left"
+	}
+	return $notAfter
+}
+
 # Makes a change to its app, and keeps the app as it is then in the plan, for the changes after it.
 function Invoke-Change([Change]$Change) {
 	$plan = $Change.Plan
 	$definition = $plan.Definition
 	switch ($Change.Kind) {
 		CreateApplication {
+			$redirects = @(if ($definition.RedirectUris.Count -gt 0) { @('--web-redirect-uris') + $definition.RedirectUris })
 			$plan.App = Invoke-Az (@(
-					'ad', 'app', 'create', '--display-name', $definition.DisplayName, '--sign-in-audience', $MultiTenant,
-					'--web-redirect-uris') + $definition.RedirectUris + @('--required-resource-accesses', "@$($plan.AccessFile)"))
+					'ad', 'app', 'create', '--display-name', $definition.DisplayName, '--sign-in-audience', $MultiTenant
+				) + $redirects + @('--required-resource-accesses', "@$($plan.AccessFile)"))
 		}
 		MakeMultiTenant {
 			Invoke-Az @('ad', 'app', 'update', '--id', $plan.App.appId, '--sign-in-audience', $MultiTenant) | Out-Null
@@ -423,6 +614,17 @@ function Invoke-Change([Change]$Change) {
 		AddCertificate {
 			$added = Add-EnvironmentCertificate $plan.App.appId $definition
 			Write-Line "Certificate $($definition.CertificateName): thumbprint $($added.Thumbprint), valid until $($added.NotAfter.ToString('yyyy-MM-dd', $Invariant))."
+		}
+		ExposeSignIn {
+			$body = (Get-TabSignIn $plan.App $definition).Body
+			Invoke-WithRetry { Invoke-Graph 'PATCH' "applications/$($plan.App.id)" $body | Out-Null }
+		}
+		CreateServicePrincipal {
+			Invoke-WithRetry { Invoke-Az @('ad', 'sp', 'create', '--id', $plan.App.appId) | Out-Null }
+		}
+		AddClientSecret {
+			$notAfter = Add-ClientSecret $plan.App $definition
+			Write-Line "Client secret $($definition.SecretName): valid until $($notAfter.ToString('yyyy-MM-dd', $Invariant))."
 		}
 	}
 }
@@ -470,10 +672,53 @@ function Get-AppPlan($Definition, $App, $GraphScopes) {
 	return $plan
 }
 
+# The same for the tab's app, which has Teams' sign-in to expose, a service principal and a client secret
+# where the two others have permissions, redirect URIs and a certificate.
+function Get-TabAppPlan($Definition, $App, $GraphScopes) {
+	$plan = [pscustomobject]@{
+		Definition     = $Definition
+		App            = $App
+		RequiredAccess = @()
+		AccessFile     = $null
+		Changes        = [System.Collections.Generic.List[Change]]::new()
+	}
+	if ($null -eq $App) {
+		$plan.Changes.Add([Change]::new('CreateApplication',
+				"Create the $($Definition.ShortName), $($Definition.DisplayName), multi-tenant, with no permission and no redirect URI", $plan))
+	} else {
+		if ((Get-Field $App 'signInAudience') -ne $MultiTenant) {
+			$plan.Changes.Add([Change]::new('MakeMultiTenant', "Make the $($Definition.ShortName) multi-tenant", $plan))
+		}
+		$declared = @(Get-DeclaredScopeList $App $GraphScopes $Definition)
+		if ($declared.Count -gt 0) {
+			$plan.Changes.Add([Change]::new('DeclarePermissions',
+					"Declare no permission for the $($Definition.ShortName), in place of: $($declared -join ', ')", $plan))
+		}
+	}
+	$lacking = @((Get-TabSignIn $App $Definition).Lacking)
+	if ($lacking.Count -gt 0) {
+		$first = @($lacking | Select-Object -SkipLast 1) -join ', '
+		$plan.Changes.Add([Change]::new('ExposeSignIn',
+				"Give the $($Definition.ShortName) $(if ($first -ne '') { "$first and " })$($lacking[-1])", $plan))
+	}
+	# The notification service asks for a token in LINAGORA's tenant to tell that it is ready (ADR 0014).
+	# az ad sp show would print an error for an app that has none.
+	$principals = @(if ($null -ne $App) { Invoke-Az @('ad', 'sp', 'list', '--filter', "appId eq '$($App.appId)'") })
+	if ($principals.Count -eq 0) {
+		$plan.Changes.Add([Change]::new('CreateServicePrincipal', "Create the service principal of the $($Definition.ShortName) in the tenant", $plan))
+	}
+	if (-not (Test-ClientSecretInPlace $App $Definition)) {
+		$plan.Changes.Add([Change]::new('AddClientSecret',
+				"Add the client secret $($Definition.SecretName), valid eleven months, which goes to OpenBao, $OpenBaoSecret", $plan))
+	}
+	return $plan
+}
+
 $account = Invoke-Az @('account', 'show')
 if ((Get-Field $account 'tenantId') -ne $TenantId.ToString()) {
 	throw "Azure's command line is signed in to the tenant $(Get-Field $account 'tenantId'): sign in to LINAGORA's, az login --tenant $TenantId --allow-no-subscriptions."
 }
+Assert-WorkAccount
 Assert-OpenBaoAccess
 
 $linagoraApp = Find-App $LinagoraDefinition
@@ -483,8 +728,14 @@ $onboardingApp = Find-App $OnboardingDefinition
 if ($null -ne $linagoraApp -and $null -ne $onboardingApp -and $linagoraApp.appId -eq $onboardingApp.appId) {
 	throw "The LINAGORA app and the onboarding app are one app, $($linagoraApp.appId): give the onboarding app's own id with -OnboardingAppId, or none, to make it."
 }
+$tabApp = if ($null -ne $TabDefinition) { Find-App $TabDefinition }
+if ($null -ne $tabApp) { Assert-TabApp $tabApp $TabDefinition @($linagoraApp, $onboardingApp) }
 $graphScopes = Get-List (Invoke-Az @('ad', 'sp', 'show', '--id', $GraphAppId)) 'oauth2PermissionScopes'
-$plans = @((Get-AppPlan $LinagoraDefinition $linagoraApp $graphScopes), (Get-AppPlan $OnboardingDefinition $onboardingApp $graphScopes))
+$plans = @(
+	Get-AppPlan $LinagoraDefinition $linagoraApp $graphScopes
+	Get-AppPlan $OnboardingDefinition $onboardingApp $graphScopes
+	if ($null -ne $TabDefinition) { Get-TabAppPlan $TabDefinition $tabApp $graphScopes }
+)
 $changes = @($plans | ForEach-Object { $_.Changes })
 
 if ($changes.Count -eq 0) {
@@ -492,7 +743,8 @@ if ($changes.Count -eq 0) {
 } else {
 	Write-Line "Changes in the tenant ${TenantId}:"
 	$changes | ForEach-Object { Write-Line $_.Line }
-	if ($PSCmdlet.ShouldProcess("$DisplayName and $OnboardingDisplayName in $TenantId", "Make the $($changes.Count) changes listed")) {
+	$names = @($plans | ForEach-Object { $_.Definition.DisplayName }) -join ', '
+	if ($PSCmdlet.ShouldProcess("$names in $TenantId", "Make the $($changes.Count) changes listed")) {
 		$accessFiles = [System.Collections.Generic.List[string]]::new()
 		try {
 			foreach ($plan in ($plans | Where-Object { $_.Changes.Count -gt 0 })) {
