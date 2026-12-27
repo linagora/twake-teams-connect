@@ -4,24 +4,23 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { describe, expect, it } from 'vitest';
 
 import { makeActivityNotificationPace } from '../src/notification-service/modules/activity-notifications/pace.js';
-import { makeMessagePush, makeNewMessage } from './harness/activity-notifications.js';
+import { makeNewMessage } from './harness/activity-notifications.js';
 import type { LogGuard } from './harness/log-guard.js';
 import { fetchActivityNotificationCount, fetchTeamsRateLimitedCount } from './harness/metrics.js';
-import {
-	useHomeserver,
-	useNotificationServices,
-	type ActivityNotificationAttempt
-} from './harness/notification-service.js';
-import { postPush } from './harness/push-gateway.js';
+import { useHomeserver, useNotificationServices } from './harness/notification-service.js';
 import type { ServiceEnv } from './harness/service-process.js';
 import { isLive } from './harness/stack.js';
 import {
+	listAttemptsFor,
+	measureWait,
 	pairInNewTenant,
+	pairInTenant,
+	pushMessage,
 	startRegistryService,
 	type PairedColleague,
 	type RegistryService
 } from './harness/tenant-registry.js';
-import { waitForValue, waitUntil } from './harness/wait.js';
+import { waitUntil } from './harness/wait.js';
 
 // The operation of the port the metrics name activity notifications after.
 const SEND_OPERATION = 'sendActivityNotification';
@@ -44,8 +43,10 @@ const PACED_TENANTS = 4;
 const PACED_COUNT = 5;
 // A hold long enough for another home tenant's activity notification to leave within it.
 const RETRY_AFTER_SECONDS = 6;
-// A queue its own pace takes six seconds to empty.
-const LONG_QUEUE = 24;
+// A queue that a home tenant's pace takes six seconds to empty: of several Teams colleagues, since
+// each gets ten a minute at most (#498).
+const QUEUED_COLLEAGUES = 3;
+const QUEUED_FOR_EACH = 8;
 // Answers so slow that one outlasts the half of the stuck time a pass gets, and a service that stays
 // live although some are always in progress.
 const STUCK_SECONDS = 10;
@@ -102,35 +103,10 @@ describe('the pace of activity notifications across home tenants', () => {
 	const pairColleague = (running: RegistryService): Promise<PairedColleague> =>
 		pairInNewTenant(running, homeserver(), getLogGuard());
 
-	const pushMessage = async (
-		{ service }: RegistryService,
-		{ pushkey }: PairedColleague
-	): Promise<void> => {
-		const answer = await postPush(service, makeMessagePush(pushkey, makeNewMessage(getLogGuard())));
-		expect(answer.status).toBe(200);
-	};
-
-	const listAttemptsOf = async (
-		{ service }: RegistryService,
-		{ tenantId }: PairedColleague
-	): Promise<ActivityNotificationAttempt[]> =>
-		(await service.simulator.listAttempts()).filter((attempt) => attempt.tenantId === tenantId);
-
-	// How long after a new push of theirs the Teams colleague's activity notification leaves.
-	const measureWait = async (
-		running: RegistryService,
-		colleague: PairedColleague
-	): Promise<number> => {
-		const before = (await listAttemptsOf(running, colleague)).length;
-		const pushedAt = Date.now();
-		await pushMessage(running, colleague);
-		const attempt = await waitForValue(
-			async () => (await listAttemptsOf(running, colleague))[before] ?? null,
-			'the activity notification to leave',
-			{ intervalMs: 50 }
-		);
-		return attempt.at - pushedAt;
-	};
+	const pushNewMessage = (running: RegistryService, colleague: PairedColleague): Promise<void> =>
+		pushMessage(running, colleague, makeNewMessage(getLogGuard()));
+	const measureNewWait = (running: RegistryService, colleague: PairedColleague): Promise<number> =>
+		measureWait(running, colleague, makeNewMessage(getLogGuard()));
 
 	const waitForSent = async ({ service }: RegistryService, count: number): Promise<void> => {
 		await waitUntil(
@@ -147,12 +123,12 @@ describe('the pace of activity notifications across home tenants', () => {
 		}
 
 		for (let index = 0; index < PACED_COUNT; index += 1) {
-			await Promise.all(colleagues.map((colleague) => pushMessage(running, colleague)));
+			await Promise.all(colleagues.map((colleague) => pushNewMessage(running, colleague)));
 		}
 		await waitForSent(running, PACED_TENANTS * PACED_COUNT);
 
 		for (const colleague of colleagues) {
-			const attempts = await listAttemptsOf(running, colleague);
+			const attempts = await listAttemptsFor(running, colleague);
 			const gaps = computeGaps(attempts.map(({ at }) => at));
 			expect(gaps).toHaveLength(PACED_COUNT - 1);
 			expect(gaps.filter((gap) => gap < TENANT_SPACING_MS - CLOCK_SLACK_MS)).toEqual([]);
@@ -172,17 +148,17 @@ describe('the pace of activity notifications across home tenants', () => {
 			{ kind: 'rate_limited', retryAfterSeconds: RETRY_AFTER_SECONDS }
 		]);
 
-		await pushMessage(running, throttled);
-		await pushMessage(running, throttled);
+		await pushNewMessage(running, throttled);
+		await pushNewMessage(running, throttled);
 		await waitUntil(
 			async () => (await fetchTeamsRateLimitedCount(service.metricsUrl, SEND_OPERATION)) === 1,
 			'Microsoft to throttle the app in the first home tenant'
 		);
-		expect(await measureWait(running, other)).toBeLessThan(PROMPT_MS);
-		expect(await listAttemptsOf(running, throttled)).toHaveLength(1);
+		expect(await measureNewWait(running, other)).toBeLessThan(PROMPT_MS);
+		expect(await listAttemptsFor(running, throttled)).toHaveLength(1);
 
 		await waitForSent(running, 3);
-		const [refused, ...sent] = await listAttemptsOf(running, throttled);
+		const [refused, ...sent] = await listAttemptsFor(running, throttled);
 		expect(refused?.fault).toBe('rate_limited');
 		expect(sent.map(({ fault }) => fault)).toEqual([null, null]);
 		const heldUntil = (refused?.at ?? 0) + RETRY_AFTER_SECONDS * 1_000 - CLOCK_SLACK_MS;
@@ -191,13 +167,22 @@ describe('the pace of activity notifications across home tenants', () => {
 
 	it("sends a home tenant's activity notification at once while another's long queue goes at its own pace", async () => {
 		const running = await startService();
-		const busy = await pairColleague(running);
+		const busy = [await pairColleague(running)];
+		const { tenantId } = busy[0] ?? {};
+		if (tenantId === undefined) throw new Error('No Teams colleague paired');
+		while (busy.length < QUEUED_COLLEAGUES) {
+			busy.push(await pairInTenant(running, homeserver(), getLogGuard(), tenantId));
+		}
 		const other = await pairColleague(running);
 
-		for (let index = 0; index < LONG_QUEUE; index += 1) await pushMessage(running, busy);
+		for (let index = 0; index < QUEUED_FOR_EACH; index += 1) {
+			for (const colleague of busy) await pushNewMessage(running, colleague);
+		}
 
-		expect(await measureWait(running, other)).toBeLessThan(PROMPT_MS);
-		expect((await listAttemptsOf(running, busy)).length).toBeLessThan(LONG_QUEUE);
+		expect(await measureNewWait(running, other)).toBeLessThan(PROMPT_MS);
+		const attempts = await running.service.simulator.listAttempts();
+		const attemptsOfBusy = attempts.filter((attempt) => attempt.tenantId === tenantId);
+		expect(attemptsOfBusy.length).toBeLessThan(QUEUED_COLLEAGUES * QUEUED_FOR_EACH);
 	});
 
 	// A pass ends the lane of a home tenant halfway to the stuck time, and it would last until its
@@ -210,19 +195,19 @@ describe('the pace of activity notifications across home tenants', () => {
 			const slow = await pairColleague(running);
 			const other = await pairColleague(running);
 			await service.simulator.setDelay(SLOW_ANSWER_MS, slow.tenantId);
-			for (let index = 0; index < SLOW_QUEUE; index += 1) await pushMessage(running, slow);
+			for (let index = 0; index < SLOW_QUEUE; index += 1) await pushNewMessage(running, slow);
 
 			const waits: number[] = [];
 			const states: boolean[] = [];
 			for (let index = 0; index < PROBES; index += 1) {
 				await sleep(PROBE_INTERVAL_MS);
-				waits.push(await measureWait(running, other));
+				waits.push(await measureNewWait(running, other));
 				states.push(await isLive(service.httpUrl));
 			}
 
 			expect(waits.filter((wait) => wait >= PROMPT_MS)).toEqual([]);
 			expect(states).toEqual(states.map(() => true));
-			expect((await listAttemptsOf(running, slow)).length).toBeGreaterThan(1);
+			expect((await listAttemptsFor(running, slow)).length).toBeGreaterThan(1);
 			// The service stops once nothing is in progress.
 			await service.simulator.setDelay(0, slow.tenantId);
 			await waitForSent(running, SLOW_QUEUE + PROBES);
@@ -237,12 +222,12 @@ describe('the pace of activity notifications across home tenants', () => {
 		const other = await pairColleague(running);
 		await service.simulator.setDelay(STUCK_ANSWER_MS, slow.tenantId);
 
-		await pushMessage(running, slow);
+		await pushNewMessage(running, slow);
 		await waitUntil(async () => !(await isLive(service.httpUrl)), 'the service not to be live', {
 			timeoutMs: STUCK_ANSWER_MS,
 			intervalMs: 50
 		});
-		expect(await measureWait(running, other)).toBeLessThan(PROMPT_MS);
+		expect(await measureNewWait(running, other)).toBeLessThan(PROMPT_MS);
 		await waitUntil(() => isLive(service.httpUrl), 'the service to be live again');
 	});
 });
