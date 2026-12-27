@@ -195,6 +195,7 @@ always Graph, as the bridge's */}}
   "PUSH_GATEWAY_URL" ($config.pushGatewayUrl | default $pushGatewayUrl)
   "ACTIVITY_NOTIFICATION_RETENTION_SECONDS" $config.activityNotificationRetentionSeconds
   "ACTIVITY_NOTIFICATION_MAX_AGE_SECONDS" $config.activityNotificationMaxAgeSeconds
+  "PAIRING_MAX_IDLE_SECONDS" $config.pairingMaxIdleSeconds
   "TEAMS_APP_CATALOG_ID" $config.teamsAppCatalogId
   "TEAMS_TAB_ENTITY_ID" $config.teamsTabEntityId
   "TEAMS_ADAPTER" "graph"

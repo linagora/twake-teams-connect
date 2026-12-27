@@ -10,6 +10,7 @@ import {
 } from './harness/activity-notifications.js';
 import {
 	fetchActivityNotificationCount,
+	fetchEndedPairingCount,
 	fetchPushCount,
 	fetchTeamsRateLimitedCount,
 	fetchTeamsRetryCount
@@ -367,6 +368,7 @@ describe('activity notification failures', () => {
 		expect(madeIds).toHaveLength(3);
 		expect(new Set(endedIds)).toEqual(new Set(madeIds.slice(0, 2)));
 		expect(endedIds).toHaveLength(2);
+		expect(await fetchEndedPairingCount(service.metricsUrl, 'teams_user_unknown')).toBe(2);
 		expect(await service.simulator.listActivityNotifications()).toEqual([]);
 
 		await service.simulator.setDelay(0);

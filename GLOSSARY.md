@@ -196,7 +196,7 @@ The service that sends Teams colleagues their activity notifications, in the Tea
 _Avoid_: notifier, push service
 
 **Pairing**:
-The association, proved on both sides, between a Teams colleague's Twake Chat account and their Teams account, through which their activity notifications reach them. A Teams colleague pairs when they first sign in to the Twake Chat tab, without typing anything. Unlike a link, it lets nothing act on Teams in their name. French: appairage.
+The association, proved on both sides, between a Teams colleague's Twake Chat account and their Teams account, through which their activity notifications reach them. A Teams colleague pairs when they first sign in to the Twake Chat tab, without typing anything, and the pairing ends when they sign out, or once no push has come for it in a year. Unlike a link, it lets nothing act on Teams in their name. French: appairage.
 _Avoid_: link, binding, mapping
 
 **Tenant registry**:

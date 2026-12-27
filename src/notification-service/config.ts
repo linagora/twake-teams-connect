@@ -52,6 +52,15 @@ const notificationServiceSchema = z
 				.int()
 				.min(1)
 				.default(10 * 60)
+		),
+		// A year by default (spec #495, "The end of a pairing"): a session in use gets a push sooner, if
+		// only of a count of unread rooms.
+		PAIRING_MAX_IDLE_SECONDS: setting(
+			z.coerce
+				.number()
+				.int()
+				.min(1)
+				.default(365 * 24 * 60 * 60)
 		)
 	})
 	.superRefine(checkServicePorts);
@@ -124,7 +133,7 @@ export interface NotificationServiceConfig extends ServiceSettings {
 	// the database's.
 	readonly homeTenant: HomeTenant | null;
 	readonly tab: TeamsAppTab;
-	// The Twake Chat web client's origin, the only one the pairing route answers.
+	// The Twake Chat web client's origin, the only one that the routes of its pages answer.
 	readonly twakeChatOrigin: string;
 	// Where a homeserver calls the service's push gateway, which each pusher names.
 	readonly pushGatewayUrl: string;
@@ -132,6 +141,8 @@ export interface NotificationServiceConfig extends ServiceSettings {
 	readonly activityNotificationRetentionMs: number;
 	// How long after its push an activity notification may still go: past that, it is dropped.
 	readonly activityNotificationMaxAgeMs: number;
+	// How long a pairing stays without a push.
+	readonly pairingMaxIdleMs: number;
 	// The port of the simulator's control surface, when the simulator plays Microsoft.
 	readonly simulatorPort: number;
 }
@@ -155,6 +166,7 @@ export function loadNotificationServiceConfig(
 			pushGatewayUrl: values.PUSH_GATEWAY_URL,
 			activityNotificationRetentionMs: values.ACTIVITY_NOTIFICATION_RETENTION_SECONDS * 1_000,
 			activityNotificationMaxAgeMs: values.ACTIVITY_NOTIFICATION_MAX_AGE_SECONDS * 1_000,
+			pairingMaxIdleMs: values.PAIRING_MAX_IDLE_SECONDS * 1_000,
 			simulatorPort: values.SIMULATOR_PORT
 		}
 	};

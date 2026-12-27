@@ -10,6 +10,14 @@ export interface PushAnswer {
 	readonly body: unknown;
 }
 
+// The answer to a push whose pushkey has a pairing, and to one whose pushkey has none, on which the
+// homeserver drops the pusher.
+export const ACCEPTED: PushAnswer = { status: 200, body: { rejected: [] } };
+
+export function makeRejection(pushkey: string): PushAnswer {
+	return { status: 200, body: { rejected: [pushkey] } };
+}
+
 // A push as the homeserver makes one for the pusher of the pushkey: the notification, and the one
 // device Synapse v1.160.0 adds to it for that pusher (its HTTP pusher, read 2026-12-17).
 export function makePush(pushkey: string, notification: object): object {

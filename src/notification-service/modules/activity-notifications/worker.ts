@@ -29,6 +29,7 @@ import { isTemporary } from '../../../modules/bridging/retry.js';
 import type { AdapterFailure, AdapterResult } from '../../../product/port.js';
 import type { TeamsAppTab } from '../../config.js';
 import type { TeamsAppAdapter, TeamsAppOperation } from '../../product/port.js';
+import { countAndLogEnds, deletePairings } from '../pairing/end.js';
 import { pairings } from '../pairing/schema.js';
 import type { TenantRegistry } from '../tenant-registry/registry.js';
 import { makeActivityNotificationPace, type ActivityNotificationPace } from './pace.js';
@@ -57,6 +58,7 @@ export interface ActivityNotificationWorkerDeps {
 	readonly registry: TenantRegistry;
 	readonly tab: TeamsAppTab;
 	readonly outcomes: Counter<'outcome'>;
+	readonly pairingEnds: Counter<'cause'>;
 	readonly retries: Counter<'operation'>;
 	readonly rateLimited: Counter<'operation'>;
 	readonly logger: Logger;
@@ -394,14 +396,30 @@ function computeSettlement(sent: AdapterResult<null>, attemptsBefore: number): S
 }
 
 // Whether it kept the outcome: an activity notification that has one already, which another pass
-// gave it, keeps the first, counted once.
+// gave it, keeps the first, counted once, and one that went meanwhile with its pairing or its home
+// tenant needs none.
 async function saveOutcome(
 	deps: ActivityNotificationWorkerDeps,
 	due: DueActivityNotification,
 	settlement: Ended,
 	ids: ActivityNotificationIds
 ): Promise<boolean> {
-	const endedPairings = await deps.database.db.transaction(async (tx) => {
+	const { isKept, endedPairings } = await deps.database.db.transaction(async (tx) => {
+		// A 404 reads as a Teams colleague Microsoft no longer knows, who gets nothing more: the
+		// homeserver drops the pushers of their pairings once the push gateway rejects their
+		// pushkeys (spec #188). Graph answered 403 to an object id no tenant holds, which keeps the
+		// pairing (docs/decisions.md, 2026-12-18).
+		const ended =
+			settlement.failure === 'NOT_FOUND'
+				? await deletePairings(
+						tx,
+						deps.registry,
+						and(
+							eq(deps.registry.computeTenantId(pairings.tenantId), due.tenantId),
+							eq(pairings.teamsUserId, due.teamsUserId)
+						)
+					)
+				: [];
 		const kept = await tx
 			.update(activityNotifications)
 			.set({
@@ -412,31 +430,15 @@ async function saveOutcome(
 			})
 			.where(and(eq(activityNotifications.id, due.id), isNull(activityNotifications.outcome)))
 			.returning({ id: activityNotifications.id });
-		if (kept.length === 0) return null;
-		// A 404 reads as a Teams colleague Microsoft no longer knows, who gets nothing more: the
-		// homeserver drops the pushers of their pairings once the push gateway rejects their
-		// pushkeys (spec #188). Graph answered 403 to an object id no tenant holds, which keeps the
-		// pairing (docs/decisions.md, 2026-12-18).
-		if (settlement.failure !== 'NOT_FOUND') return [];
-		return tx
-			.delete(pairings)
-			.where(
-				and(
-					eq(deps.registry.computeTenantId(pairings.tenantId), due.tenantId),
-					eq(pairings.teamsUserId, due.teamsUserId)
-				)
-			)
-			.returning({ id: pairings.id });
+		return { isKept: kept.length > 0, endedPairings: ended };
 	});
-	if (endedPairings === null) return false;
+	countAndLogEnds(deps, endedPairings, 'teams_user_unknown');
+	if (!isKept) return false;
 	deps.outcomes.inc({ outcome: settlement.outcome });
 	if (settlement.outcome === 'sent') deps.logger.info(ids, 'activity notification sent');
 	if (settlement.outcome === 'failed') {
 		deps.logger.warn({ ...ids, failure: settlement.failure }, 'activity notification failed');
 	}
-	endedPairings.forEach(({ id }) => {
-		deps.logger.warn({ pairingId: id, tenantId: due.tenantId }, 'pairing ended');
-	});
 	return true;
 }
 

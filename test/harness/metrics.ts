@@ -39,6 +39,11 @@ export async function fetchHomeserverLookupCount(
 	return (await fetchMetric(metricsUrl, name, { outcome })) ?? 0;
 }
 
+// How many pairings the notification service counted as ended for this cause.
+export async function fetchEndedPairingCount(metricsUrl: string, cause: string): Promise<number> {
+	return (await fetchMetric(metricsUrl, 'teams_connect_pairings_ended_total', { cause })) ?? 0;
+}
+
 // How many pairings the notification service counted with this outcome.
 export async function fetchPairingCount(metricsUrl: string, outcome: string): Promise<number> {
 	return (await fetchMetric(metricsUrl, 'teams_connect_pairings_total', { outcome })) ?? 0;

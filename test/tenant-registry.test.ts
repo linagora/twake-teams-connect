@@ -36,7 +36,7 @@ import {
 	removeTenantDuring,
 	saveOlderPairing
 } from './harness/postgres.js';
-import { postPush, type PushAnswer } from './harness/push-gateway.js';
+import { ACCEPTED, makeRejection, postPush } from './harness/push-gateway.js';
 import { isLive, isReady } from './harness/stack.js';
 import { SERVER_NAME } from './harness/synapse.js';
 import {
@@ -57,11 +57,6 @@ import { waitUntil } from './harness/wait.js';
 const TENANT_WITH_ITS_OWN_KEY = '9188040d-6c67-4c5b-b112-36a304b66dad';
 // What the tab reads of a refusal to pair: a status and nothing more.
 const REFUSAL = makeStatusAlone(401);
-const ACCEPTED: PushAnswer = { status: 200, body: { rejected: [] } };
-
-function makeRejection(pushkey: string): PushAnswer {
-	return { status: 200, body: { rejected: [pushkey] } };
-}
 
 // The tenant registry of a notification service that serves several home tenants (#507): Matrix
 // clients play the Teams colleagues' tabs, each on their organization's homeserver, and the simulator

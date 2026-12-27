@@ -282,9 +282,13 @@ expect 'activity notification max age default' \
 expect 'activity notification max age set' \
 	"$(notification_env_value ACTIVITY_NOTIFICATION_MAX_AGE_SECONDS \
 		--set notificationService.config.activityNotificationMaxAgeSeconds=300)" '"300"'
+expect 'pairing max idle default' "$(notification_env_value PAIRING_MAX_IDLE_SECONDS)" ''
+expect 'pairing max idle set' \
+	"$(notification_env_value PAIRING_MAX_IDLE_SECONDS \
+		--set notificationService.config.pairingMaxIdleSeconds=86400)" '"86400"'
 
-# The notification service's public address takes the tab's requests to pair and nothing else: the
-# push gateway, the probes and the metrics stay inside the cluster.
+# The notification service's public address takes the tab's requests to pair, or to end a pairing,
+# and nothing else: the push gateway, the probes and the metrics stay inside the cluster.
 expect 'notification service private' \
 	"$(render "${secret[@]}" "${notification_secret[@]}" | grep -c '^kind: Ingress$' || true)" '0'
 notification_ingress_manifest=$(render "${secret[@]}" "${notification_secret[@]}" "${notification_public[@]}" \

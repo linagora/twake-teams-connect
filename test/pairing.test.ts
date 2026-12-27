@@ -4,9 +4,9 @@ import { describe, expect, inject, it } from 'vitest';
 import {
 	FORBIDDEN,
 	makeStatusAlone,
-	postToClientRoute,
+	callClientRoute,
 	requestPreflight,
-	type ClientPost
+	type ClientRequest
 } from './harness/client-routes.js';
 import type { LogGuard } from './harness/log-guard.js';
 import { fetchPairingCount } from './harness/metrics.js';
@@ -57,7 +57,7 @@ const SPOILED_TEAMS_TOKENS: readonly SpoiledTeamsToken[] = [
 
 // The bodies that are no request to pair: of other fields, not JSON, longer than any pair of
 // tokens, or of another type.
-const UNREADABLE_POSTS: readonly ClientPost[] = [
+const UNREADABLE_POSTS: readonly ClientRequest[] = [
 	{ body: '{"teams_token":42}' },
 	{ body: 'not json' },
 	{ body: JSON.stringify({ teams_token: 'a'.repeat(17 * 1_024), openid_token: 'b' }) },
@@ -198,7 +198,7 @@ describe('pairing', () => {
 		expect(await requestPreflight(service, PAIRING_PATH, TWAKE_CHAT_ORIGIN)).toEqual({
 			status: 204,
 			allowedOrigin: TWAKE_CHAT_ORIGIN,
-			allowedMethods: 'POST',
+			allowedMethods: 'POST, DELETE',
 			allowedHeaders: 'content-type'
 		});
 		expect(await requestPreflight(service, PAIRING_PATH, otherOrigin)).toEqual({
@@ -219,7 +219,7 @@ describe('pairing', () => {
 		const service = await startService();
 
 		for (const post of UNREADABLE_POSTS) {
-			expect(await postToClientRoute(service, PAIRING_PATH, post)).toEqual(BAD_REQUEST);
+			expect(await callClientRoute(service, PAIRING_PATH, post)).toEqual(BAD_REQUEST);
 		}
 		expect(await fetchPairingCount(service.metricsUrl, 'bad_request')).toBe(
 			UNREADABLE_POSTS.length

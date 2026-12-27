@@ -6,6 +6,7 @@ export interface NotificationServiceMetrics {
 	readonly registry: Registry;
 	readonly lookupOutcomes: Counter<'outcome'>;
 	readonly pairingOutcomes: Counter<'outcome'>;
+	readonly pairingEnds: Counter<'cause'>;
 	readonly pushOutcomes: Counter<'outcome'>;
 	readonly activityNotificationOutcomes: Counter<'outcome'>;
 	readonly teamsRateLimited: Counter<'operation'>;
@@ -26,6 +27,12 @@ export function makeNotificationServiceMetrics(): NotificationServiceMetrics {
 			name: 'teams_connect_pairings_total',
 			help: "Requests to pair, by outcome: made; teams_token_refused or openid_token_refused, a token the service refused; bad_request, from another origin or not a request to pair; or failed, when Microsoft's keys, the homeserver or the database did not answer",
 			labelNames: ['outcome'],
+			registers: [registry]
+		}),
+		pairingEnds: new Counter({
+			name: 'teams_connect_pairings_ended_total',
+			help: 'Pairings ended while the service runs, by cause: signed_out, when the Teams colleague signed out of the Twake Chat tab; unused, when no push came for it since its bound; or teams_user_unknown, when Microsoft no longer knows its Teams user',
+			labelNames: ['cause'],
 			registers: [registry]
 		}),
 		pushOutcomes: new Counter({

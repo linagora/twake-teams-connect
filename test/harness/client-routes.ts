@@ -1,8 +1,10 @@
 import { TWAKE_CHAT_ORIGIN, type RunningNotificationService } from './notification-service.js';
 
-// A post to a route that the Twake Chat web client's pages call: its body, as JSON unless the post
-// names another type, from the client's origin unless it names another, or none.
-export interface ClientPost {
+// A call to a route of the Twake Chat web client's pages: a post unless it names another method, its
+// body, as JSON unless it names another type, from the client's origin unless it names another, or
+// none.
+export interface ClientRequest {
+	readonly method?: 'POST' | 'DELETE';
 	readonly body: string;
 	readonly contentType?: string;
 	readonly origin?: string | null;
@@ -32,13 +34,18 @@ export function makeStatusAlone(status: number): ClientAnswer {
 // What any other origin gets, which no browser lets it read.
 export const FORBIDDEN: ClientAnswer = { ...makeStatusAlone(403), allowedOrigin: null };
 
-export async function postToClientRoute(
+export async function callClientRoute(
 	service: RunningNotificationService,
 	path: string,
-	{ body, contentType = 'application/json', origin = TWAKE_CHAT_ORIGIN }: ClientPost
+	{
+		method = 'POST',
+		body,
+		contentType = 'application/json',
+		origin = TWAKE_CHAT_ORIGIN
+	}: ClientRequest
 ): Promise<ClientAnswer> {
 	const response = await fetch(`${service.httpUrl}${path}`, {
-		method: 'POST',
+		method,
 		headers: { 'content-type': contentType, ...(origin === null ? {} : { origin }) },
 		body
 	});
@@ -51,8 +58,8 @@ export async function postToClientRoute(
 	};
 }
 
-// What a browser asks before a page's script posts to the route from the origin, and what the
-// answer allows.
+// What a browser asks before a page's script calls the route from the origin, and what the answer
+// allows.
 export async function requestPreflight(
 	service: RunningNotificationService,
 	path: string,

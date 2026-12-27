@@ -6,7 +6,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import { migrate } from 'drizzle-orm/postgres-js/migrator';
-import postgres, { type Sql } from 'postgres';
+import postgres, { type Sql, type TransactionSql } from 'postgres';
 import { z } from 'zod';
 
 import type { LinkKind } from '../../src/notices.js';
@@ -364,6 +364,18 @@ export async function countSignInCodes(url: string): Promise<number> {
 	});
 }
 
+// Makes the notification service's pairings older by the days: when each was made, and when a push
+// last came for it.
+export async function agePairings(url: string, days: number): Promise<void> {
+	await withConnection(url, async (sql) => {
+		await sql`
+			update notification_service.pairings
+			set paired_at = paired_at - make_interval(days => ${days}),
+				last_pushed_at = last_pushed_at - make_interval(days => ${days})
+		`;
+	});
+}
+
 // Takes a home tenant out of the notification service's registry, as its command does, while the
 // work goes: the removal ends once a query of the work waits for it.
 export async function removeTenantDuring<T>(
@@ -371,28 +383,85 @@ export async function removeTenantDuring<T>(
 	tenantId: string,
 	work: () => Promise<T>
 ): Promise<T> {
+	return changeDuring(
+		url,
+		(tx) => tx`delete from notification_service.tenants where id = ${tenantId}`,
+		work
+	);
+}
+
+// Erases the pairings of a Teams user, as the notification service does when they end, while the
+// work goes: the end commits once a query of the work waits for it.
+export async function endPairingsDuring<T>(
+	url: string,
+	teamsUserId: string,
+	work: () => Promise<T>
+): Promise<T> {
+	return changeDuring(
+		url,
+		(tx) => tx`delete from notification_service.pairings where teams_user_id = ${teamsUserId}`,
+		work
+	);
+}
+
+async function changeDuring<T>(
+	url: string,
+	change: (tx: TransactionSql) => Promise<unknown>,
+	work: () => Promise<T>
+): Promise<T> {
 	return withConnection(url, async (sql) => {
 		const { done } = await sql.begin(async (tx) => {
-			await tx`delete from notification_service.tenants where id = ${tenantId}`;
+			await change(tx);
 			// In an object, lest the transaction wait for the work, which waits for its end.
 			const started = { done: work() };
-			await waitUntil(() => isQueryWaiting(url), 'the work to wait for the removal');
+			await waitForWaitingQueries(url, 1);
 			return started;
 		});
 		return done;
 	});
 }
 
-// Whether a query of another connection to the database waits for a lock.
-async function isQueryWaiting(url: string): Promise<boolean> {
+export interface PushedEvent {
+	readonly tenantId: string;
+	readonly teamsUserId: string;
+	readonly eventId: string;
+}
+
+// Keeps a push of the event from ending while the works go, each started once a query of the one
+// before it waits: another transaction stores the event's activity notification first, and gives up
+// once a query of the last one waits too.
+export async function holdPushDuring<T>(
+	url: string,
+	{ tenantId, teamsUserId, eventId }: PushedEvent,
+	works: readonly (() => Promise<T>)[]
+): Promise<T[]> {
 	return withConnection(url, async (sql) => {
-		const [row] = await sql<{ waiting: boolean }[]>`
-			select exists (
-				select 1 from pg_stat_activity
-				where datname = current_database() and wait_event_type = 'Lock'
-			) as waiting
+		await sql`begin`;
+		await sql`
+			insert into notification_service.activity_notifications (tenant_id, teams_user_id, event_id,
+				pairing_id, kind, room_id, sender_name)
+			values (${tenantId}, ${teamsUserId}, ${eventId}, gen_random_uuid(), 'message', 'held', 'held')
 		`;
-		return row?.waiting === true;
+		const started: Promise<T>[] = [];
+		for (const work of works) {
+			started.push(work());
+			await waitForWaitingQueries(url, started.length);
+		}
+		await sql`rollback`;
+		return Promise.all(started);
+	});
+}
+
+// Waits until that many queries of other connections to the database wait for a lock.
+async function waitForWaitingQueries(url: string, expected: number): Promise<void> {
+	await withConnection(url, async (sql) => {
+		await waitUntil(async () => {
+			const [row] = await sql<{ waiting: number }[]>`
+				select count(*)::int as waiting from pg_stat_activity
+				where datname = current_database() and wait_event_type = 'Lock'
+			`;
+			return (row?.waiting ?? 0) >= expected;
+		}, `${expected} of the work's queries to wait for a lock`);
 	});
 }
 
