@@ -3,6 +3,7 @@ import { expect } from 'vitest';
 
 import type { ApplicationCallOptions } from './applications.js';
 import type { RunningPlatform } from './platform.js';
+import { callService } from './service-process.js';
 
 // What a call to the platform's internal listener answers with a file: its bytes, which a text read
 // of the answer would strip the byte order mark from.
@@ -20,7 +21,7 @@ export async function callApplicationFile(
 	const headers: Record<string, string> = {};
 	if (options.token !== undefined) headers['authorization'] = `Bearer ${options.token}`;
 	if (options.actor !== undefined) headers['x-actor'] = options.actor;
-	const answer = await fetch(`${platform.internalUrl}${path}`, {
+	const answer = await callService(`${platform.internalUrl}${path}`, {
 		method: options.method ?? 'GET',
 		headers
 	});

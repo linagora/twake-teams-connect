@@ -1,5 +1,6 @@
 import type { FakePerson, FakeSso, SignInOptions } from './fake-sso.js';
 import type { RunningPlatform } from './platform.js';
+import { callService } from './service-process.js';
 
 // What the console's API answered: its status and its JSON body, null when it had none.
 export interface ConsoleAnswer {
@@ -33,7 +34,7 @@ export function makeConsoleClient(
 		path: string,
 		body?: unknown
 	): Promise<ConsoleAnswer> => {
-		const answer = await fetch(`${platform.publicUrl}/console/api${path}`, {
+		const answer = await callService(`${platform.publicUrl}/console/api${path}`, {
 			method,
 			headers: {
 				...(accessToken === null ? {} : { authorization: `Bearer ${accessToken}` }),
