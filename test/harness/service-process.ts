@@ -4,6 +4,7 @@ import { createServer } from 'node:net';
 import { posix } from 'node:path';
 import { createInterface } from 'node:readline';
 import type { Readable } from 'node:stream';
+import { setImmediate } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
@@ -159,6 +160,15 @@ function spawnFromSources(
 
 export function startFromSources(args: readonly string[], env: ServiceEnv): ServiceProcess {
 	return watchProcess(spawnFromSources(args, env));
+}
+
+// Calls a service that the harness started, and answers once the lines that it logged before its
+// answer are among those of its process. They come by its output and the answer by a connection, and
+// Linux often tells of a new connection first: the event loop has read both by its next turn.
+export async function callService(url: string, init?: RequestInit): Promise<Response> {
+	const response = await fetch(url, init);
+	await setImmediate();
+	return response;
 }
 
 // A process the harness started, watched as the harness watches a service: its lines, how it ended,

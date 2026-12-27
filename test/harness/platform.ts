@@ -13,6 +13,7 @@ import { PLATFORM_IMAGE_COMMAND, startImageProcess } from './image-process.js';
 import { LogGuard, parseLogLines, type LogLine } from './log-guard.js';
 import { createDatabase, dumpDatabase } from './postgres.js';
 import {
+	callService,
 	findFreePort,
 	END_WITH_TESTS,
 	HARNESS_PORTS_END,
@@ -276,7 +277,7 @@ export async function startPlatform(
 		databaseUrl,
 		logGuard,
 		callApi: async (method, path, body, headers = { authorization: `Bearer ${adminToken}` }) => {
-			const answer = await fetch(`${internalUrl}/api${path}`, {
+			const answer = await callService(`${internalUrl}/api${path}`, {
 				method,
 				headers: {
 					...headers,

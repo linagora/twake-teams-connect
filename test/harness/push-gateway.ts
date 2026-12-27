@@ -1,5 +1,6 @@
 import type { RunningNotificationService } from './notification-service.js';
 import { PUSHER_APP_ID } from './pairing.js';
+import { callService } from './service-process.js';
 
 // The push gateway's path, where the homeserver calls it (spec #188).
 const PUSH_GATEWAY_PATH = '/_matrix/push/v1/notify';
@@ -31,7 +32,7 @@ export async function postPush(
 	push: object | string,
 	contentType = 'application/json'
 ): Promise<PushAnswer> {
-	const response = await fetch(`${service.httpUrl}${PUSH_GATEWAY_PATH}`, {
+	const response = await callService(`${service.httpUrl}${PUSH_GATEWAY_PATH}`, {
 		method: 'POST',
 		headers: { 'content-type': contentType },
 		body: typeof push === 'string' ? push : JSON.stringify(push)

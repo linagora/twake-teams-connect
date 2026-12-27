@@ -1,4 +1,5 @@
 import type { RunningPlatform } from './platform.js';
+import { callService } from './service-process.js';
 
 export interface ApplicationAnswer {
 	readonly status: number;
@@ -43,7 +44,7 @@ export async function callApplication(
 	if (options.token !== undefined) headers['authorization'] = `Bearer ${options.token}`;
 	if (options.actor !== undefined) headers['x-actor'] = options.actor;
 	if (options.body !== undefined) headers['content-type'] = 'application/json';
-	const answer = await fetch(`${platform.internalUrl}${path}`, {
+	const answer = await callService(`${platform.internalUrl}${path}`, {
 		method: options.method ?? 'GET',
 		headers,
 		...(options.body === undefined ? {} : { body: JSON.stringify(options.body) })

@@ -23,6 +23,7 @@ import { LogGuard } from './log-guard.js';
 import { TestMatrixUser, type TimelineMessage } from './matrix-user.js';
 import { createDatabase } from './postgres.js';
 import {
+	callService,
 	findFreePort,
 	findLastOutput,
 	type ServiceEnv,
@@ -328,7 +329,7 @@ export async function putTransaction(
 	token: string | null
 ): Promise<number> {
 	const path = `/_matrix/app/v1/transactions/${encodeURIComponent(transactionId)}`;
-	const response = await fetch(`${httpUrl}${path}`, {
+	const response = await callService(`${httpUrl}${path}`, {
 		method: 'PUT',
 		headers: {
 			'content-type': 'application/json',

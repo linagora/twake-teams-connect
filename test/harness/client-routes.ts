@@ -1,4 +1,5 @@
 import { TWAKE_CHAT_ORIGIN, type RunningNotificationService } from './notification-service.js';
+import { callService } from './service-process.js';
 
 // A call to a route of the Twake Chat web client's pages: a post unless it names another method, its
 // body, as JSON unless it names another type, from the client's origin unless it names another, or
@@ -44,7 +45,7 @@ export async function callClientRoute(
 		origin = TWAKE_CHAT_ORIGIN
 	}: ClientRequest
 ): Promise<ClientAnswer> {
-	const response = await fetch(`${service.httpUrl}${path}`, {
+	const response = await callService(`${service.httpUrl}${path}`, {
 		method,
 		headers: { 'content-type': contentType, ...(origin === null ? {} : { origin }) },
 		body
@@ -65,7 +66,7 @@ export async function requestPreflight(
 	path: string,
 	origin: string
 ): Promise<PreflightAnswer> {
-	const response = await fetch(`${service.httpUrl}${path}`, {
+	const response = await callService(`${service.httpUrl}${path}`, {
 		method: 'OPTIONS',
 		headers: {
 			origin,
