@@ -1,0 +1,2 @@
+ALTER TABLE "notification_service"."activity_notifications" ADD COLUMN "sent_at" timestamp with time zone;--> statement-breakpoint
+CREATE INDEX "activity_notifications_sent" ON "notification_service"."activity_notifications" USING btree ("teams_user_id","sent_at") WHERE sent_at is not null;

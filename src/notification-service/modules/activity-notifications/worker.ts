@@ -1,6 +1,17 @@
-import { performance } from 'node:perf_hooks';
-
-import { and, eq, gt, isNull, lte, min, notInArray, or, sql, type SQL } from 'drizzle-orm';
+import {
+	and,
+	desc,
+	eq,
+	gt,
+	isNull,
+	lte,
+	min,
+	ne,
+	notInArray,
+	or,
+	sql,
+	type SQL
+} from 'drizzle-orm';
 import type { Counter } from 'prom-client';
 
 import type { DatabaseHandle } from '../../../infra/db.js';
@@ -29,14 +40,16 @@ import {
 } from './schema.js';
 
 const ACTIVITY_NOTIFICATION_LOCK = 'twake-teams-connect:activity-notification-worker';
-// How many a home tenant's lane reads at once.
-const BATCH_SIZE = 20;
 const POLL_INTERVAL_MS = 1_000;
 const FAILURE_MESSAGE = 'activity notification pass failed';
 // The longest backoff between two attempts, when Microsoft named no wait, as the bridge's.
 const MAX_BACKOFF_MS = 60_000;
 // The operation of the port the metrics name these calls after.
 const SEND_OPERATION = 'sendActivityNotification' satisfies TeamsAppOperation;
+// How many a Teams colleague gets in any sixty seconds: "Apps mustn't send more than 10 notifications
+// per minute to a user" (Microsoft Teams Store validation guidelines, updated 2026-10-23, read
+// 2026-12-26).
+const MAX_SENT_IN_A_MINUTE = 10;
 
 export interface ActivityNotificationWorkerDeps {
 	readonly database: DatabaseHandle;
@@ -62,8 +75,6 @@ interface DueActivityNotification {
 	readonly roomId: string | null;
 	readonly senderName: string | null;
 	readonly attempts: number;
-	// When its bound after the push passes, by the process's monotonic clock.
-	readonly lateAt: number;
 }
 
 // The ids a line about an activity notification names.
@@ -75,9 +86,10 @@ interface ActivityNotificationIds {
 
 // Sends each due activity notification, then keeps its outcome and drops its room and the display
 // name of who wrote or invited. The home tenants are served side by side, each one's oldest push
-// first, and one that Microsoft asked to wait is left alone meanwhile. Those still unsent past their
-// bound after the push are dropped first: by the home tenant's lane between two calls, or by the pass
-// for a home tenant that has none, so that none is dropped while Microsoft may be taking it.
+// first, and one that Microsoft asked to wait is left alone meanwhile. A Teams colleague who got as
+// many as they may in a minute waits for their turn, and nobody else does. Those still unsent past
+// their bound after the push are dropped first: by the home tenant's lane between two calls, or by the
+// pass for a home tenant that has none, so that none is dropped while Microsoft may be taking it.
 export function makeActivityNotificationWorker(deps: ActivityNotificationWorkerDeps): Worker {
 	const { database, logger, stuckAfterMs } = deps;
 	const pace = makeActivityNotificationPace();
@@ -99,9 +111,9 @@ export function makeActivityNotificationWorker(deps: ActivityNotificationWorkerD
 					handleDueEntries(
 						async () => {
 							await dropLateActivityNotifications(deps, isOfTenant(deps, tenantId));
-							return fetchDueActivityNotifications(deps, tenantId);
+							return fetchNextDueActivityNotification(deps, tenantId);
 						},
-						(due) => sendActivityNotification(deps, pace, due),
+						(due) => handleDueActivityNotification(deps, pace, due),
 						() => isLaneOver() || pace.isHeld(tenantId)
 					),
 				reportFailure: (tenantId, error) => {
@@ -160,7 +172,7 @@ async function dropLateActivityNotifications(
 }
 
 // What is due now: without an outcome, within its bound after the push, and past the time of its
-// next attempt, if one failed.
+// next attempt, if one failed or if it waited for its turn.
 function makeDueCondition(deps: ActivityNotificationWorkerDeps): SQL | undefined {
 	return and(
 		isNull(activityNotifications.outcome),
@@ -192,14 +204,14 @@ async function fetchDueTenants(deps: ActivityNotificationWorkerDeps): Promise<st
 	return rows.flatMap(({ tenantId }) => (tenantId === null ? [] : [tenantId]));
 }
 
-// The database tells how long each has left before its bound, which the process then counts down
-// by its own clock, read before the database reads its, so that the count never ends late.
-async function fetchDueActivityNotifications(
+// The oldest push that is due in the home tenant, if any. It is read anew before each call, since
+// Microsoft's answer to the last one may have taken it past its bound, or its Teams colleague to the
+// most they get in a minute.
+async function fetchNextDueActivityNotification(
 	deps: ActivityNotificationWorkerDeps,
 	tenantId: string
 ): Promise<DueActivityNotification[]> {
-	const readAt = performance.now();
-	const rows = await deps.database.db
+	const next = await deps.database.db
 		.select({
 			id: activityNotifications.id,
 			teamsUserId: activityNotifications.teamsUserId,
@@ -208,17 +220,104 @@ async function fetchDueActivityNotifications(
 			kind: activityNotifications.kind,
 			roomId: activityNotifications.roomId,
 			senderName: activityNotifications.senderName,
-			attempts: activityNotifications.attempts,
-			msLeft:
-				sql<number>`extract(epoch from ${activityNotifications.pushedAt} - (${makeLatePushBound(deps)})) * 1000`.mapWith(
-					Number
-				)
+			attempts: activityNotifications.attempts
 		})
 		.from(activityNotifications)
 		.where(and(isOfTenant(deps, tenantId), makeDueCondition(deps)))
 		.orderBy(activityNotifications.pushedAt)
-		.limit(BATCH_SIZE);
-	return rows.map(({ msLeft, ...due }) => ({ ...due, tenantId, lateAt: readAt + msLeft }));
+		.limit(1);
+	return next.map((due) => ({ ...due, tenantId }));
+}
+
+async function handleDueActivityNotification(
+	deps: ActivityNotificationWorkerDeps,
+	pace: ActivityNotificationPace,
+	due: DueActivityNotification
+): Promise<void> {
+	const waitMs = await fetchWaitForTurnMs(deps, due);
+	if (waitMs > 0) {
+		await waitForTurn(deps, due, waitMs);
+	} else {
+		await sendActivityNotification(deps, pace, due);
+	}
+}
+
+function isOfColleague(
+	deps: ActivityNotificationWorkerDeps,
+	{ tenantId, teamsUserId }: DueActivityNotification
+): SQL | undefined {
+	return and(isOfTenant(deps, tenantId), eq(activityNotifications.teamsUserId, teamsUserId));
+}
+
+// By the database's clock, which stamps each sending: a service that starts again counts what it
+// sent before.
+const A_MINUTE_AGO = sql`now() - interval '1 minute'`;
+
+// How long until the Teams colleague may get this one: until the tenth last of the others they got
+// is a minute old. One that Microsoft may have taken without an answer has its turn already, and goes
+// again with it.
+async function fetchWaitForTurnMs(
+	deps: ActivityNotificationWorkerDeps,
+	due: DueActivityNotification
+): Promise<number> {
+	const [tenthLast] = await deps.database.db
+		.select({
+			waitMs:
+				sql<number>`extract(epoch from ${activityNotifications.sentAt} - (${A_MINUTE_AGO})) * 1000`.mapWith(
+					Number
+				)
+		})
+		.from(activityNotifications)
+		.where(
+			and(
+				isOfColleague(deps, due),
+				ne(activityNotifications.id, due.id),
+				gt(activityNotifications.sentAt, A_MINUTE_AGO)
+			)
+		)
+		.orderBy(desc(activityNotifications.sentAt))
+		.offset(MAX_SENT_IN_A_MINUTE - 1)
+		.limit(1);
+	return tenthLast?.waitMs ?? 0;
+}
+
+// Among those that wait for their turn for one chat, only the latest will go, so that a busy chat
+// takes no turn from another: the others end. The one that is left tries again once the turn comes.
+async function waitForTurn(
+	deps: ActivityNotificationWorkerDeps,
+	due: DueActivityNotification,
+	waitMs: number
+): Promise<void> {
+	const { roomId } = due;
+	if (roomId === null) throw new Error('A due activity notification has no room');
+	const waitsForTheChat = and(
+		isOfColleague(deps, due),
+		eq(activityNotifications.roomId, roomId),
+		isNull(activityNotifications.outcome),
+		or(isNull(activityNotifications.sentAt), lte(activityNotifications.sentAt, A_MINUTE_AGO))
+	);
+	const latest = deps.database.db
+		.select({ id: activityNotifications.id })
+		.from(activityNotifications)
+		.where(waitsForTheChat)
+		.orderBy(desc(activityNotifications.pushedAt), desc(activityNotifications.id))
+		.limit(1);
+	const superseded = await deps.database.db
+		.update(activityNotifications)
+		.set({ outcome: 'superseded', roomId: null, senderName: null })
+		.where(and(waitsForTheChat, ne(activityNotifications.id, latest)))
+		.returning({
+			eventId: activityNotifications.eventId,
+			pairingId: activityNotifications.pairingId
+		});
+	superseded.forEach((ids) => {
+		deps.outcomes.inc({ outcome: 'superseded' });
+		deps.logger.info({ ...ids, roomId }, 'activity notification superseded');
+	});
+	await deps.database.db
+		.update(activityNotifications)
+		.set({ nextAttemptAt: new Date(Date.now() + waitMs) })
+		.where(and(eq(activityNotifications.id, due.id), isNull(activityNotifications.outcome)));
 }
 
 // What comes of an activity notification once Microsoft answered: its outcome, with the failure
@@ -246,9 +345,6 @@ async function sendActivityNotification(
 	if (roomId === null || senderName === null) {
 		throw new Error('A due activity notification has no room or no sender');
 	}
-	// Its bound passed while the lane waited on Microsoft for the ones before it: the lane drops it
-	// before it reads those due again, rather than send it late (spec #188).
-	if (performance.now() >= due.lateAt) return;
 	const isAppNotInstalled = await withLogContext(
 		{ correlationId: makeMatrixCorrelationId(eventId) },
 		async () => {
@@ -308,7 +404,12 @@ async function saveOutcome(
 	const endedPairings = await deps.database.db.transaction(async (tx) => {
 		const kept = await tx
 			.update(activityNotifications)
-			.set({ outcome: settlement.outcome, roomId: null, senderName: null })
+			.set({
+				outcome: settlement.outcome,
+				roomId: null,
+				senderName: null,
+				...(settlement.outcome === 'sent' ? { sentAt: sql`now()` } : {})
+			})
 			.where(and(eq(activityNotifications.id, due.id), isNull(activityNotifications.outcome)))
 			.returning({ id: activityNotifications.id });
 		if (kept.length === 0) return null;
@@ -339,8 +440,9 @@ async function saveOutcome(
 	return true;
 }
 
-// The next attempt's time is the service's, which the due ones are read by. One that has an
-// outcome already keeps it.
+// The next attempt's time is the service's, which the due ones are read by. Microsoft took nothing
+// of what it throttled; of any other that may go again, it may have. One that has an outcome already
+// keeps it.
 async function saveNextAttempt(
 	deps: ActivityNotificationWorkerDeps,
 	due: DueActivityNotification,
@@ -351,7 +453,11 @@ async function saveNextAttempt(
 	const { failure, delayMs } = settlement;
 	const kept = await deps.database.db
 		.update(activityNotifications)
-		.set({ attempts, nextAttemptAt: new Date(Date.now() + delayMs) })
+		.set({
+			attempts,
+			nextAttemptAt: new Date(Date.now() + delayMs),
+			...(failure === 'RATE_LIMITED' ? {} : { sentAt: sql`now()` })
+		})
 		.where(and(eq(activityNotifications.id, due.id), isNull(activityNotifications.outcome)))
 		.returning({ id: activityNotifications.id });
 	if (kept.length === 0) return;

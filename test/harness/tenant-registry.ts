@@ -2,18 +2,22 @@ import { randomUUID } from 'node:crypto';
 import { inject } from 'vitest';
 import { z } from 'zod';
 
+import { makeMessagePush, type NewMessage } from './activity-notifications.js';
 import type { LogGuard } from './log-guard.js';
 import {
 	findInvalidSettingsInLog,
 	startReadyService,
+	type ActivityNotificationAttempt,
 	type NotificationServices,
 	type RunningNotificationService,
 	type TestHomeserver
 } from './notification-service.js';
 import { pairSession, registerColleague, type Colleague } from './pairing.js';
 import { createDatabase } from './postgres.js';
+import { postPush } from './push-gateway.js';
 import { runCommandToItsEnd, type EndedCommand, type ServiceEnv } from './service-process.js';
 import { SERVER_NAME } from './synapse.js';
+import { waitForValue } from './wait.js';
 
 const COMMAND = 'src/notification-service/tenants-cli.ts';
 
@@ -68,14 +72,63 @@ export function makeTenantOf({ url }: TestHomeserver): WrittenTenant {
 
 // Adds a home tenant of its own for a new Teams colleague of the homeserver, who pairs there.
 export async function pairInNewTenant(
-	{ service, registry }: RegistryService,
+	running: RegistryService,
 	homeserver: TestHomeserver,
 	logGuard: LogGuard
 ): Promise<PairedColleague> {
-	const { tenantId } = await registry.add(makeTenantOf(homeserver));
+	const { tenantId } = await running.registry.add(makeTenantOf(homeserver));
+	return pairInTenant(running, homeserver, logGuard, tenantId);
+}
+
+// A new Teams colleague of the homeserver, who pairs in a home tenant that the registry holds.
+export async function pairInTenant(
+	{ service }: RegistryService,
+	homeserver: TestHomeserver,
+	logGuard: LogGuard,
+	tenantId: string
+): Promise<PairedColleague> {
 	const { session, teamsUserId } = await registerColleague(homeserver, logGuard);
 	const pushkey = await pairSession(service, session, teamsUserId, logGuard, { tenantId });
 	return { session, teamsUserId, tenantId, pushkey };
+}
+
+// The homeserver's push of the message to the Teams colleague's paired session.
+export async function pushMessage(
+	{ service }: Pick<RegistryService, 'service'>,
+	{ pushkey }: PairedColleague,
+	message: NewMessage
+): Promise<void> {
+	const { status } = await postPush(service, makeMessagePush(pushkey, message));
+	if (status !== 200) throw new Error(`The push gateway answered ${status}`);
+}
+
+// The calls Microsoft got for the Teams colleague, in their order.
+export async function listAttemptsFor(
+	{ service }: Pick<RegistryService, 'service'>,
+	{ tenantId, teamsUserId }: PairedColleague
+): Promise<ActivityNotificationAttempt[]> {
+	const attempts = await service.simulator.listAttempts();
+	return attempts.filter(
+		(attempt) => attempt.tenantId === tenantId && attempt.teamsUserId === teamsUserId
+	);
+}
+
+// How long after its push the message's activity notification leaves for the Teams colleague, who
+// has none that waits.
+export async function measureWait(
+	running: Pick<RegistryService, 'service'>,
+	colleague: PairedColleague,
+	message: NewMessage
+): Promise<number> {
+	const before = (await listAttemptsFor(running, colleague)).length;
+	const pushedAt = Date.now();
+	await pushMessage(running, colleague, message);
+	const attempt = await waitForValue(
+		async () => (await listAttemptsFor(running, colleague))[before] ?? null,
+		'the activity notification to leave',
+		{ intervalMs: 50 }
+	);
+	return attempt.at - pushedAt;
 }
 
 // The settings of a deployment that serves several home tenants: none names a home tenant nor its
