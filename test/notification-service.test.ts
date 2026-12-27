@@ -144,7 +144,7 @@ describe('the notification service', () => {
 			lines.filter((line) => line['msg'] === 'shutdown step started').map((line) => line['step'])
 		).toEqual([
 			'activity notifications',
-			'activity notification purge',
+			'purge',
 			'http',
 			'simulator',
 			'metrics',

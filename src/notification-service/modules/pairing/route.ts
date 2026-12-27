@@ -1,4 +1,4 @@
-import type { FastifyError, FastifyInstance } from 'fastify';
+import type { FastifyInstance } from 'fastify';
 import type { Counter } from 'prom-client';
 import { z } from 'zod';
 
@@ -6,18 +6,19 @@ import { hashToken, makeRandomToken } from '../../../infra/crypto.js';
 import type { DatabaseHandle } from '../../../infra/db.js';
 import { reportError } from '../../../infra/errors.js';
 import type { Logger } from '../../../infra/logger.js';
+import { registerClientRoutes, type ClientRoutesOptions } from '../../client-routes.js';
 import { fetchOpenIdTokenOwner } from '../../homeserver/openid.js';
 import type { TeamsAppAdapter, TeamsTokenCheck } from '../../product/port.js';
 import type { TenantRegistry } from '../tenant-registry/registry.js';
 import { pairings } from './schema.js';
+
+const PATH = '/pairings';
 
 // The app id of the notification service's pushers (spec #188).
 const PUSHER_APP_ID = 'com.linagora.twake_teams_connect.activity';
 
 // A Microsoft token holds a few kilobytes at most, an OpenID token a few dozen characters.
 const BODY_LIMIT_BYTES = 16 * 1_024;
-// How long a browser may keep the answer to its preflight.
-const PREFLIGHT_MAX_AGE_SECONDS = 600;
 
 const pairingRequest = z.object({
 	teams_token: z.string().min(1),
@@ -70,40 +71,24 @@ export interface PairingRouteDeps {
 	readonly logger: Logger;
 }
 
-// The pairing route, the service's only public one: the tab brings a Teams single sign-on token
-// and an OpenID token of its session's homeserver, and gets the pusher to set on its session, whose
-// pushkey is the pairing's only proof in a push (spec #188, "Pairing").
+// The pairing route: the tab brings a Teams single sign-on token and an OpenID token of its
+// session's homeserver, and gets the pusher to set on its session, whose pushkey is the pairing's
+// only proof in a push (spec #188, "Pairing").
 export function registerPairingRoute(app: FastifyInstance, deps: PairingRouteDeps): void {
-	// A scope of its own keeps its origin check and its error handler off the probes. Fastify loads
-	// it when the server starts listening.
-	void app.register(async (scope) => {
-		scope.addHook('onRequest', async (request, reply) => {
-			if (request.headers.origin !== deps.twakeChatOrigin) {
-				if (request.method === 'POST') countAndLog(deps, request.id, { outcome: 'bad_request' });
-				return reply.code(403).send();
-			}
-			reply.header('access-control-allow-origin', deps.twakeChatOrigin).header('vary', 'origin');
-			return undefined;
-		});
-		// A body Fastify cannot read, too long, not JSON or of another type, is no request to pair.
-		scope.setErrorHandler(async (error: FastifyError, request, reply) => {
-			if ((error.statusCode ?? 500) >= 500) {
-				reportError(deps.logger, error, { requestId: request.id }, 'pairing failed');
-				deps.pairingOutcomes.inc({ outcome: 'failed' });
-				return reply.code(STATUSES.failed).send();
-			}
-			countAndLog(deps, request.id, { outcome: 'bad_request' });
-			return reply.code(STATUSES.bad_request).send();
-		});
-		scope.options('/pairings', async (_request, reply) =>
-			reply
-				.code(204)
-				.header('access-control-allow-methods', 'POST')
-				.header('access-control-allow-headers', 'content-type')
-				.header('access-control-max-age', String(PREFLIGHT_MAX_AGE_SECONDS))
-				.send()
-		);
-		scope.post('/pairings', { bodyLimit: BODY_LIMIT_BYTES }, async (request, reply) => {
+	const options: ClientRoutesOptions = {
+		path: PATH,
+		methods: ['POST'],
+		twakeChatOrigin: deps.twakeChatOrigin,
+		onRefused: (requestId) => {
+			countAndLog(deps, requestId, { outcome: 'bad_request' });
+		},
+		onFailed: (requestId, error) => {
+			reportError(deps.logger, error, { requestId }, 'pairing failed');
+			deps.pairingOutcomes.inc({ outcome: 'failed' });
+		}
+	};
+	registerClientRoutes(app, options, (scope) => {
+		scope.post(PATH, { bodyLimit: BODY_LIMIT_BYTES }, async (request, reply) => {
 			const result = await pair(request.body, deps);
 			countAndLog(deps, request.id, result);
 			if (result.outcome !== 'made') return reply.code(STATUSES[result.outcome]).send();

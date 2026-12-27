@@ -6,6 +6,7 @@ import {
 	makeNewMessage,
 	type NewMessage
 } from './harness/activity-notifications.js';
+import { makeStatusAlone } from './harness/client-routes.js';
 import type { LogGuard } from './harness/log-guard.js';
 import {
 	fetchActivityNotificationCount,
@@ -16,7 +17,6 @@ import {
 	listLogLines,
 	SERVICE_START_WAIT,
 	startReadyService,
-	TWAKE_CHAT_ORIGIN,
 	useHomeserver,
 	useNotificationServices,
 	type RunningNotificationService
@@ -56,7 +56,7 @@ import { waitUntil } from './harness/wait.js';
 // publishes some of its personal accounts' tenant, whose id this is.
 const TENANT_WITH_ITS_OWN_KEY = '9188040d-6c67-4c5b-b112-36a304b66dad';
 // What the tab reads of a refusal to pair: a status and nothing more.
-const REFUSAL = { status: 401, body: null, allowedOrigin: TWAKE_CHAT_ORIGIN };
+const REFUSAL = makeStatusAlone(401);
 const ACCEPTED: PushAnswer = { status: 200, body: { rejected: [] } };
 
 function makeRejection(pushkey: string): PushAnswer {

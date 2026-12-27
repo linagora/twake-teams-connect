@@ -30,6 +30,15 @@ export async function fetchLinkCount(
 	return (await fetchMetric(metricsUrl, 'teams_connect_links', { state, kind })) ?? 0;
 }
 
+// How many requests for a homeserver the notification service counted with this outcome.
+export async function fetchHomeserverLookupCount(
+	metricsUrl: string,
+	outcome: string
+): Promise<number> {
+	const name = 'teams_connect_homeserver_lookups_total';
+	return (await fetchMetric(metricsUrl, name, { outcome })) ?? 0;
+}
+
 // How many pairings the notification service counted with this outcome.
 export async function fetchPairingCount(metricsUrl: string, outcome: string): Promise<number> {
 	return (await fetchMetric(metricsUrl, 'teams_connect_pairings_total', { outcome })) ?? 0;

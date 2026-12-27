@@ -4,6 +4,7 @@ import { makeRegistry } from '../infra/metrics.js';
 
 export interface NotificationServiceMetrics {
 	readonly registry: Registry;
+	readonly lookupOutcomes: Counter<'outcome'>;
 	readonly pairingOutcomes: Counter<'outcome'>;
 	readonly pushOutcomes: Counter<'outcome'>;
 	readonly activityNotificationOutcomes: Counter<'outcome'>;
@@ -15,6 +16,12 @@ export function makeNotificationServiceMetrics(): NotificationServiceMetrics {
 	const registry = makeRegistry();
 	return {
 		registry,
+		lookupOutcomes: new Counter({
+			name: 'teams_connect_homeserver_lookups_total',
+			help: "Requests for the homeserver of a Teams colleague, by outcome: named, to the Twake Chat tab, with a sign-in code; named_by_code, to the window in which they sign in; tenant_not_served, for a home tenant that the tenant registry does not hold; teams_token_refused or code_refused, a token or a sign-in code the service refused; bad_request, from another origin or not a request for a homeserver; or failed, when Microsoft's keys or the database did not answer",
+			labelNames: ['outcome'],
+			registers: [registry]
+		}),
 		pairingOutcomes: new Counter({
 			name: 'teams_connect_pairings_total',
 			help: "Requests to pair, by outcome: made; teams_token_refused or openid_token_refused, a token the service refused; bad_request, from another origin or not a request to pair; or failed, when Microsoft's keys, the homeserver or the database did not answer",

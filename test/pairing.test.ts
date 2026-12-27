@@ -1,6 +1,14 @@
 import { randomUUID } from 'node:crypto';
 import { describe, expect, inject, it } from 'vitest';
 
+import {
+	FORBIDDEN,
+	makeStatusAlone,
+	postToClientRoute,
+	requestPreflight,
+	type ClientPost
+} from './harness/client-routes.js';
+import type { LogGuard } from './harness/log-guard.js';
 import { fetchPairingCount } from './harness/metrics.js';
 import {
 	listLogLines,
@@ -13,24 +21,21 @@ import {
 } from './harness/notification-service.js';
 import {
 	PAIRING_ID,
+	PAIRING_PATH,
 	pairedPusher,
 	pairSession,
-	postToPairingRoute,
 	PUSHER_APP_ID,
 	registerColleague,
 	requestPairing,
-	requestPairingPreflight,
-	requestTokens,
-	type PairingPost
+	requestTokens
 } from './harness/pairing.js';
-import type { LogGuard } from './harness/log-guard.js';
 import { createDatabase, dumpDatabase } from './harness/postgres.js';
 import { findFreePort, type ServiceEnv } from './harness/service-process.js';
 
 // What the tab reads of an answer other than a pairing's: a status and nothing more.
-const REFUSAL = { status: 401, body: null, allowedOrigin: TWAKE_CHAT_ORIGIN };
-const BAD_REQUEST = { status: 400, body: null, allowedOrigin: TWAKE_CHAT_ORIGIN };
-const FAILURE = { status: 503, body: null, allowedOrigin: TWAKE_CHAT_ORIGIN };
+const REFUSAL = makeStatusAlone(401);
+const BAD_REQUEST = makeStatusAlone(400);
+const FAILURE = makeStatusAlone(503);
 
 interface SpoiledTeamsToken {
 	// The check the token fails, which its log line names.
@@ -52,7 +57,7 @@ const SPOILED_TEAMS_TOKENS: readonly SpoiledTeamsToken[] = [
 
 // The bodies that are no request to pair: of other fields, not JSON, longer than any pair of
 // tokens, or of another type.
-const UNREADABLE_POSTS: readonly PairingPost[] = [
+const UNREADABLE_POSTS: readonly ClientPost[] = [
 	{ body: '{"teams_token":42}' },
 	{ body: 'not json' },
 	{ body: JSON.stringify({ teams_token: 'a'.repeat(17 * 1_024), openid_token: 'b' }) },
@@ -190,13 +195,13 @@ describe('pairing', () => {
 		const { session, teamsUserId } = await registerColleague(homeserver(), getLogGuard());
 		const otherOrigin = 'https://elsewhere.example';
 
-		expect(await requestPairingPreflight(service, TWAKE_CHAT_ORIGIN)).toEqual({
+		expect(await requestPreflight(service, PAIRING_PATH, TWAKE_CHAT_ORIGIN)).toEqual({
 			status: 204,
 			allowedOrigin: TWAKE_CHAT_ORIGIN,
 			allowedMethods: 'POST',
 			allowedHeaders: 'content-type'
 		});
-		expect(await requestPairingPreflight(service, otherOrigin)).toEqual({
+		expect(await requestPreflight(service, PAIRING_PATH, otherOrigin)).toEqual({
 			status: 403,
 			allowedOrigin: null,
 			allowedMethods: null,
@@ -204,11 +209,7 @@ describe('pairing', () => {
 		});
 		for (const origin of [otherOrigin, null]) {
 			const tokens = await requestTokens(service, session, { teamsUserId }, getLogGuard());
-			expect(await requestPairing(service, tokens, origin)).toEqual({
-				status: 403,
-				body: null,
-				allowedOrigin: null
-			});
+			expect(await requestPairing(service, tokens, origin)).toEqual(FORBIDDEN);
 		}
 		expect(await fetchPairingCount(service.metricsUrl, 'bad_request')).toBe(2);
 		expect(await fetchPairingCount(service.metricsUrl, 'made')).toBe(0);
@@ -218,7 +219,7 @@ describe('pairing', () => {
 		const service = await startService();
 
 		for (const post of UNREADABLE_POSTS) {
-			expect(await postToPairingRoute(service, post)).toEqual(BAD_REQUEST);
+			expect(await postToClientRoute(service, PAIRING_PATH, post)).toEqual(BAD_REQUEST);
 		}
 		expect(await fetchPairingCount(service.metricsUrl, 'bad_request')).toBe(
 			UNREADABLE_POSTS.length
