@@ -75,6 +75,21 @@ BeforeAll {
 		PrivateKey  = 'TWAKE_TEAMS_CONNECT_PLATFORM_ONBOARDING_MICROSOFT_CLIENT_PRIVATE_KEY'
 	}
 
+	# The Teams Store's app: the address of its tab, whose domain Entra wants in lowercase, and the scope
+	# that the notification service asks of a Teams token.
+	$script:TabName = 'Twake Chat tab'
+	$script:Tab = @{ TabUrl = 'https://Chat.Example.org/teams?client=teams' }
+	$tokenSource = Get-Content -Raw (Join-Path $PSScriptRoot '../src/notification-service/product/teams-token.ts')
+	$script:TabScope = [regex]::Match($tokenSource, "export const TEAMS_TOKEN_SCOPE = '([^']+)'").Groups[1].Value
+	# Teams for desktop and mobile, and Teams on the web (docs/setup-m365.md, "Its Microsoft Entra app").
+	$script:TeamsClients = @('1fec8e78-bce4-4aaf-ab1b-5451cc387264', '5e3ce6c0-2b1f-4285-8d4b-75ee78787346')
+	# Not the bridges' either: the platform hands them every BRIDGE_ setting.
+	$script:TabSecretKey = 'TWAKE_TEAMS_CONNECT_PLATFORM_NOTIFICATION_SERVICE_MICROSOFT_CLIENT_SECRET'
+	$script:TabEvents = @(
+		'az ad app create Twake Chat tab', 'az rest PATCH Twake Chat tab', 'az ad sp create Twake Chat tab'
+		'az rest addPassword Twake Chat tab', 'bao kv patch'
+	)
+
 	# LINAGORA's tenant and OpenBao in memory. A module keeps their state in its own scope, which the
 	# functions standing for the command lines reach from inside the script under test.
 	New-Module -Name FakeLinagora -ScriptBlock {
@@ -83,7 +98,13 @@ BeforeAll {
 		function Initialize-Fake([string]$TenantId) {
 			$script:State = @{
 				SignedInTenant           = $TenantId
+				# The identities that Graph lists for the signed-in account: a work account's, by default.
+				SignedInIdentities       = @(@{ signInType = 'userPrincipalName'; issuer = 'linagora.example.org'; issuerAssignedId = 'admin@linagora.example.org' })
 				Apps                     = [System.Collections.Generic.List[hashtable]]::new()
+				# The apps, by client id, whose service principal the tenant holds.
+				ServicePrincipals        = [System.Collections.Generic.List[string]]::new()
+				# The client secrets that Entra made, which it gives once.
+				ClientSecrets            = [System.Collections.Generic.List[string]]::new()
 				# Microsoft Graph's delegated permissions, each with an id of its own.
 				GraphScopes              = @(
 					'User.Read', 'offline_access', 'Chat.Read', 'ChatMessage.Send', 'Chat.Create', 'ChatMember.ReadWrite',
@@ -96,6 +117,8 @@ BeforeAll {
 				) | ForEach-Object { @{ value = $_; id = [guid]::NewGuid().ToString() } }
 				# Entra answers that it does not find the app, to this many credential resets.
 				RefusedCredentialResets  = 0
+				# And to this many of each other command, by its name in the events.
+				Refusals                 = @{}
 				# OpenBao's secrets, by "<namespace>/<mount>/<path>", then by key.
 				Bao                      = @{}
 				BaoCapabilities          = 'create, read, update, patch, delete, list'
@@ -147,11 +170,71 @@ BeforeAll {
 			return $script:State.Apps | Where-Object { $_.appId -eq $Id -or $_.id -eq $Id } | Select-Object -First 1
 		}
 
+		# Whether Entra refuses the command this time, as it does while it does not find the app.
+		function Test-Refused([string]$Command) {
+			if ([int]$script:State.Refusals[$Command] -le 0) { return $false }
+			$script:State.Refusals[$Command]--
+			return $true
+		}
+
+		# What Graph does with a request on an app, which Azure's command line sends as it is: it answers
+		# nothing to a change (204), and gives a client secret in the answer to addPassword alone, where the
+		# app lists its first three characters.
+		function Invoke-FakeGraphWrite([object[]]$Arguments) {
+			$target = (Get-Option $Arguments '--url') -replace '^https://graph\.microsoft\.com/v1\.0/applications/', '' -split '/'
+			$name = if ($target.Count -gt 1) { $target[1] } else { Get-Option $Arguments '--method' }
+			$body = Read-AzFile (Get-Option $Arguments '--body') | ConvertFrom-Json -AsHashtable
+			if (Test-Refused "az rest $name") { return Send-Answer 1 }
+			$app = Find-FakeApp $target[0]
+			$answer = $null
+			switch ($name) {
+				'PATCH' {
+					foreach ($property in $body.Keys) { $app[$property] = $body[$property] }
+				}
+				'addPassword' {
+					$secret = "$([guid]::NewGuid().ToString('N').Substring(0, 3))8Q~$([guid]::NewGuid().ToString('N'))"
+					$script:State.ClientSecrets.Add($secret)
+					$credential = @{
+						keyId       = [guid]::NewGuid().ToString()
+						displayName = $body.passwordCredential.displayName
+						endDateTime = $body.passwordCredential.endDateTime
+						hint        = $secret.Substring(0, 3)
+						secretText  = $null
+					}
+					$app.passwordCredentials = @($app.passwordCredentials | Where-Object { $null -ne $_ }) + @($credential)
+					$answer = $credential.Clone()
+					$answer.secretText = $secret
+				}
+				'removePassword' {
+					$app.passwordCredentials = @($app.passwordCredentials | Where-Object { $_.keyId -ne $body.keyId })
+				}
+				default { throw "The fake Graph has no answer for: $name" }
+			}
+			$script:State.Events.Add("az rest $name $($app.displayName)")
+			return Send-Answer 0 $answer
+		}
+
 		function Invoke-FakeAz([object[]]$Arguments) {
 			$script:State.AzInputs.Add($Arguments -join ' ')
 			$command = ($Arguments | Where-Object { -not "$_".StartsWith('--') } | Select-Object -First 4) -join ' '
 			switch -Wildcard ($command) {
 				'account show*' { return Send-Answer 0 @{ tenantId = $script:State.SignedInTenant } }
+				'rest GET https://graph.microsoft.com/v1.0/me?$select=identities*' {
+					return Send-Answer 0 @{ identities = @($script:State.SignedInIdentities) }
+				}
+				'rest PATCH https://graph.microsoft.com/v1.0/applications/*' { return Invoke-FakeGraphWrite $Arguments }
+				'rest POST https://graph.microsoft.com/v1.0/applications/*' { return Invoke-FakeGraphWrite $Arguments }
+				'ad sp list*' {
+					$id = [regex]::Match((Get-Option $Arguments '--filter'), "^appId eq '([^']+)'$").Groups[1].Value
+					return Send-Answer 0 @($script:State.ServicePrincipals | Where-Object { $_ -eq $id } | ForEach-Object { @{ appId = $_ } })
+				}
+				'ad sp create*' {
+					if (Test-Refused 'az ad sp create') { return Send-Answer 1 }
+					$app = Find-FakeApp (Get-Option $Arguments '--id')
+					$script:State.ServicePrincipals.Add($app.appId)
+					$script:State.Events.Add("az ad sp create $($app.displayName)")
+					return Send-Answer 0 @{ appId = $app.appId }
+				}
 				'ad app list*' {
 					# Azure's command line filters on startswith(displayName, ...): the apps whose name
 					# begins with the one given (azure-cli, role/custom.py, read 2026-12-22).
@@ -177,7 +260,7 @@ BeforeAll {
 						id                     = [guid]::NewGuid().ToString()
 						displayName            = Get-Option $Arguments '--display-name'
 						signInAudience         = Get-Option $Arguments '--sign-in-audience'
-						web                    = @{ redirectUris = @($uris) }
+						web                    = @{ redirectUris = @($uris | Where-Object { $null -ne $_ }) }
 						requiredResourceAccess = @(Read-AzFile (Get-Option $Arguments '--required-resource-accesses') |
 								ConvertFrom-Json -AsHashtable)
 						keyCredentials         = @()
@@ -252,9 +335,17 @@ BeforeAll {
 						return
 					}
 					if (-not $script:State.Bao.ContainsKey($secret)) { $script:State.Bao[$secret] = @{} }
-					foreach ($pair in $rest[3..($rest.Count - 1)]) {
-						$key, $value = $pair -split '=', 2
-						$script:State.Bao[$secret][$key] = if ($value -eq '-') { $Stdin } else { $value }
+					# OpenBao reads the keys and their values as JSON for an argument that is - alone, and keeps
+					# the standard input as it is, its last end of line included, for KEY=- (openbao 2.7.3, tried
+					# on 2026-12-27).
+					if ($Arguments[-1] -eq '-') {
+						$given = $Stdin | ConvertFrom-Json -AsHashtable
+						foreach ($key in $given.Keys) { $script:State.Bao[$secret][$key] = $given[$key] }
+					} else {
+						foreach ($pair in $rest[3..($rest.Count - 1)]) {
+							$key, $value = $pair -split '=', 2
+							$script:State.Bao[$secret][$key] = if ($value -eq '-') { $Stdin } else { $value }
+						}
 					}
 					$script:State.Events.Add('bao kv patch')
 					$global:LASTEXITCODE = 0
@@ -310,15 +401,29 @@ BeforeAll {
 	# arguments, in what Azure's command line reads, in a file the script writes or in a line it shows.
 	# Any part of the key's body would show where the key went.
 	function Assert-KeyReachedOpenBaoAlone($Run, [hashtable]$Write, [string]$KeyName, [hashtable]$Environment) {
-		$fake = Get-Fake
 		$Write.Arguments | Should -Contain "$KeyName=-"
 		$body = ((Get-StoredSecret $Environment)[$KeyName] -split "`n" | Where-Object { $_ -notmatch '-----' }) -join ''
 		$part = $body.Substring([int]($body.Length / 2), 40)
 		$Write.Stdin -replace "`n", '' | Should -Match ([regex]::Escape($part))
-		$Write.Arguments -join '' | Should -Not -Match ([regex]::Escape($part))
-		($fake.AzInputs -join '') -replace "`n", '' | Should -Not -Match ([regex]::Escape($part))
-		($fake.FileWrites -join '') -replace "`n", '' | Should -Not -Match ([regex]::Escape($part))
-		(($Run.Lines + $Run.Output) -join '') -replace "`n", '' | Should -Not -Match ([regex]::Escape($part))
+		Assert-ShownNowhere $part ($Run.Lines + $Run.Output)
+	}
+
+	# No argument of a command line, nothing Azure's reads, no file the script writes and no text it shows
+	# holds that part of a secret.
+	function Assert-ShownNowhere([string]$Part, [string[]]$Shown) {
+		$fake = Get-Fake
+		$arguments = $fake.BaoWrites | ForEach-Object { $_.Arguments }
+		foreach ($texts in $arguments, $fake.AzInputs, $fake.FileWrites, $Shown) {
+			($texts -join '') -replace "`n", '' | Should -Not -Match ([regex]::Escape($Part))
+		}
+	}
+
+	# Teams' two clients, and no other, hold the scope of the tab's app in advance.
+	function Assert-TeamsClientsAlone([hashtable]$App) {
+		$scope = $App.api.oauth2PermissionScopes | Where-Object { $_.value -ceq $script:TabScope }
+		$clients = $App.api.preAuthorizedApplications
+		$clients.appId | Sort-Object | Should -Be $script:TeamsClients
+		$clients | ForEach-Object { $_.delegatedPermissionIds | Should -Be @($scope.id) }
 	}
 
 	# The thumbprint of a certificate the app lists.
@@ -370,7 +475,8 @@ Describe 'The platform admin''s script for the LINAGORA app' {
 		# Functions rather than mocks: under the script's strict mode, Pester's mock of a command loses
 		# what the script writes on its standard input, the private key.
 		function global:az { Invoke-FakeAz $args }
-		function global:bao { Invoke-FakeBao $args (@($input) -join "`n") }
+		# PowerShell ends each text that it pipes to a program with an end of line.
+		function global:bao { Invoke-FakeBao $args (@($input | ForEach-Object { "$_`n" }) -join '') }
 		Mock Start-Sleep { }
 		Mock Set-Content { Add-FileWrite "$Value"; & (Get-Command Set-Content -CommandType Cmdlet) @PesterBoundParameters }
 	}
@@ -763,6 +869,265 @@ Describe 'The platform admin''s script for the LINAGORA app' {
 			$app = (Get-Fake).Apps[0]
 			$app.web.redirectUris | Should -Be $script:DevRedirectUris
 			Get-DeclaredScopeList $app | Should -Be $script:BridgeScopes
+		}
+	}
+
+	Context "with the address of the Teams Store's tab" {
+		It "lists the changes of the tab's app in a dry run, and changes nothing" {
+			$run = Invoke-Setup -Arguments ($script:Tab + @{ WhatIf = $true })
+
+			$run.Lines | Should -Contain "Create the tab's app, Twake Chat tab, multi-tenant, with no permission and no redirect URI"
+			$run.Lines | Should -Contain ("Give the tab's app the Application ID URI api://chat.example.org/<its client id>, the scope $($script:TabScope), " +
+				"v2.0 tokens and Teams' two clients authorized in advance, $($script:TeamsClients -join ' and ')")
+			$run.Lines | Should -Contain "Create the service principal of the tab's app in the tenant"
+			$run.Lines | Should -Contain ('Add the client secret Twake Chat tab dev, valid eleven months, which goes to OpenBao, ' +
+				'secret/cicd in twake/dev')
+			$run.Lines | Should -Contain 'Dry run: nothing changed.'
+			(Get-Fake).Events | Should -BeNullOrEmpty
+			(Get-Fake).BaoWrites | Should -BeNullOrEmpty
+		}
+
+		It "registers the tab's app beside the two others: multi-tenant, with the tab's Application ID URI, the one scope that the notification service asks of a Teams token, Teams' two clients authorized in advance, v2.0 tokens, no permission, no redirect URI and a service principal" {
+			$run = Invoke-Setup -Arguments $script:Tab
+
+			$app = Get-AppNamed $script:TabName
+			$app.signInAudience | Should -Be 'AzureADMultipleOrgs'
+			$app.identifierUris | Should -BeExactly @("api://chat.example.org/$($app.appId)")
+			$app.api.requestedAccessTokenVersion | Should -Be 2
+			@($app.api.oauth2PermissionScopes).Count | Should -Be 1
+			$scope = $app.api.oauth2PermissionScopes[0]
+			$scope.value | Should -BeExactly $script:TabScope
+			$scope.isEnabled | Should -BeTrue
+			# For tenant admins alone to consent to: a person's own consent gives it to no other client.
+			$scope.type | Should -Be 'Admin'
+			$scope.adminConsentDisplayName | Should -Not -BeNullOrEmpty
+			$scope.adminConsentDescription | Should -Not -BeNullOrEmpty
+			Assert-TeamsClientsAlone $app
+			$app.requiredResourceAccess | Should -BeNullOrEmpty
+			$app.web.redirectUris | Should -BeNullOrEmpty
+			(Get-Fake).ServicePrincipals | Should -Be @($app.appId)
+			(Get-Fake).Apps.Count | Should -Be 3
+			(Get-Fake).Events | Select-Object -Last 5 | Should -Be $script:TabEvents
+			$run.Lines | Should -Contain "The client id of the tab's app: $($app.appId), for MICROSOFT_CLIENT_ID of the notification service and of the Teams app's package."
+		}
+
+		It "puts the client secret of the tab's app in the environment's secret as Entra made it, for less than a year, and shows it nowhere" {
+			$run = Invoke-Setup -Arguments $script:Tab
+
+			$made = (Get-Fake).ClientSecrets
+			$made.Count | Should -Be 1
+			$secret = Get-StoredSecret $script:Dev
+			$secret[$script:TabSecretKey] | Should -BeExactly $made[0]
+			$secret.Keys | Should -Contain $script:DevKeys.PrivateKey
+			Assert-ShownNowhere $made[0] ($run.Lines + $run.Output)
+			$credential = (Get-AppNamed $script:TabName).passwordCredentials[0]
+			$credential.displayName | Should -Be 'Twake Chat tab dev'
+			[DateTimeOffset]$credential.endDateTime | Should -BeGreaterThan ([DateTimeOffset]::UtcNow.AddDays(330))
+			[DateTimeOffset]$credential.endDateTime | Should -BeLessThan ([DateTimeOffset]::UtcNow.AddDays(340))
+		}
+
+		It "changes nothing on a second run, nor on a run without the tab's address" {
+			Invoke-Setup -Arguments $script:Tab | Out-Null
+			(Get-Fake).Events.Clear()
+
+			(Invoke-Setup -Arguments $script:Tab).Lines | Should -Contain 'Nothing to change.'
+			(Invoke-Setup).Lines | Should -Contain 'Nothing to change.'
+
+			(Get-Fake).Events | Should -BeNullOrEmpty
+		}
+
+		It 'tries again each change while Entra does not find the app it has just made' {
+			(Get-Fake).Refusals = @{ 'az rest PATCH' = 1; 'az ad sp create' = 1; 'az rest addPassword' = 1 }
+
+			Invoke-Setup -Arguments $script:Tab | Out-Null
+
+			Should -Invoke Start-Sleep -Times 3 -Exactly
+			(Get-Fake).Events | Select-Object -Last 5 | Should -Be $script:TabEvents
+			(Get-StoredSecret $script:Dev)[$script:TabSecretKey] | Should -BeExactly (Get-Fake).ClientSecrets[0]
+		}
+
+		It 'gives the environment a new client secret when <Case>, and leaves the old one in Entra' -ForEach @(
+			@{ Case = 'OpenBao no longer holds the one Entra lists'; Break = { (Get-StoredSecret $script:Dev).Remove($script:TabSecretKey) } }
+			@{ Case = "OpenBao's is not the one Entra lists"; Break = { (Get-StoredSecret $script:Dev)[$script:TabSecretKey] = 'another' } }
+			@{
+				Case  = 'it ends within thirty days'
+				Break = { (Get-AppNamed $script:TabName).passwordCredentials[0].endDateTime = [DateTimeOffset]::UtcNow.AddDays(29).ToString('o') }
+			}
+		) {
+			Invoke-Setup -Arguments $script:Tab | Out-Null
+			(Get-Fake).Events.Clear()
+			& $Break
+
+			Invoke-Setup -Arguments $script:Tab | Out-Null
+
+			(Get-Fake).Events | Should -Be @('az rest addPassword Twake Chat tab', 'bao kv patch')
+			(Get-AppNamed $script:TabName).passwordCredentials.Count | Should -Be 2
+			(Get-StoredSecret $script:Dev)[$script:TabSecretKey] | Should -BeExactly (Get-Fake).ClientSecrets[1]
+		}
+
+		It 'takes the client secret back from Entra when OpenBao refuses it, and a run once it accepts adds another' {
+			Invoke-Setup | Out-Null
+			(Get-Fake).BaoRefusesWrites = $true
+
+			$failure = { Invoke-Setup -Arguments $script:Tab } |
+				Should -Throw '*Could not add the client secret*OpenBao refused*Entra no longer has it*Run the script again*' -PassThru
+			(Get-AppNamed $script:TabName).passwordCredentials | Should -BeNullOrEmpty
+			Assert-ShownNowhere (Get-Fake).ClientSecrets[0] @("$failure")
+
+			(Get-Fake).BaoRefusesWrites = $false
+			Invoke-Setup -Arguments $script:Tab | Out-Null
+
+			(Get-StoredSecret $script:Dev)[$script:TabSecretKey] | Should -BeExactly (Get-Fake).ClientSecrets[1]
+		}
+
+		It 'names the client secret to remove by hand when OpenBao refuses it and Entra does not take it back' {
+			Invoke-Setup | Out-Null
+			(Get-Fake).BaoRefusesWrites = $true
+			(Get-Fake).Refusals = @{ 'az rest removePassword' = 1 }
+
+			$failure = { Invoke-Setup -Arguments $script:Tab } | Should -Throw '*OpenBao refused*remove it there by hand*' -PassThru
+
+			"$failure" | Should -Match ([regex]::Escape((Get-AppNamed $script:TabName).passwordCredentials[0].keyId))
+		}
+
+		It "completes an app made by hand: multi-tenant, with no permission in place of its own, its scope enabled, Teams' two clients in place of any other, and the tab's URI beside the one it had" {
+			$userRead = ((Get-Fake).GraphScopes | Where-Object { $_.value -eq 'User.Read' }).id
+			$other = '11111111-2222-3333-4444-555555555555'
+			$made = Add-HandMadeApp @{
+				displayName            = $script:TabName
+				signInAudience         = 'AzureADMyOrg'
+				requiredResourceAccess = @(@{
+						resourceAppId  = '00000003-0000-0000-c000-000000000000'
+						resourceAccess = @(@{ id = $userRead; type = 'Scope' })
+					})
+				api                    = @{
+					requestedAccessTokenVersion = $null
+					oauth2PermissionScopes      = @(@{
+							id = '99999999-8888-7777-6666-555555555555'; value = $script:TabScope; type = 'Admin'; isEnabled = $false
+							adminConsentDisplayName = 'Sign in'; adminConsentDescription = 'Sign in to the tab'
+						})
+					preAuthorizedApplications   = @(@{ appId = $other; delegatedPermissionIds = @('99999999-8888-7777-6666-555555555555') })
+				}
+			}
+			$made.identifierUris = @("api://$($made.appId)")
+
+			$run = Invoke-Setup -Arguments $script:Tab
+
+			$run.Lines | Should -Contain "Make the tab's app multi-tenant"
+			$run.Lines | Should -Contain "Declare no permission for the tab's app, in place of: User.Read"
+			$run.Lines | Should -Contain ("Give the tab's app the Application ID URI api://chat.example.org/$($made.appId), the scope $($script:TabScope), " +
+				"v2.0 tokens and Teams' two clients authorized in advance, $($script:TeamsClients -join ' and '), in place of: $other")
+			$app = Get-AppNamed $script:TabName
+			$app.signInAudience | Should -Be 'AzureADMultipleOrgs'
+			$app.requiredResourceAccess | Should -BeNullOrEmpty
+			$app.identifierUris | Should -BeExactly @("api://$($made.appId)", "api://chat.example.org/$($made.appId)")
+			$app.api.requestedAccessTokenVersion | Should -Be 2
+			$app.api.oauth2PermissionScopes.id | Should -Be @('99999999-8888-7777-6666-555555555555')
+			$app.api.oauth2PermissionScopes[0].isEnabled | Should -BeTrue
+			$app.api.oauth2PermissionScopes[0].adminConsentDisplayName | Should -Be 'Sign in'
+			Assert-TeamsClientsAlone $app
+			(Get-Fake).Events | Should -Not -Contain 'az ad app create Twake Chat tab'
+		}
+
+		It "gives an app what it lacks alone, and keeps another scope that it exposes" {
+			Invoke-Setup -Arguments $script:Tab | Out-Null
+			(Get-Fake).Events.Clear()
+			$app = Get-AppNamed $script:TabName
+			$app.api.requestedAccessTokenVersion = 1
+			$app.api.oauth2PermissionScopes += @{ id = '99999999-8888-7777-6666-555555555555'; value = 'another'; isEnabled = $true }
+
+			$run = Invoke-Setup -Arguments $script:Tab
+
+			$run.Lines | Should -Contain "Give the tab's app v2.0 tokens"
+			(Get-Fake).Events | Should -Be @('az rest PATCH Twake Chat tab')
+			$app.api.requestedAccessTokenVersion | Should -Be 2
+			$app.api.oauth2PermissionScopes.value | Sort-Object | Should -Be @($script:TabScope, 'another')
+			$app.identifierUris | Should -BeExactly @("api://chat.example.org/$($app.appId)")
+			Assert-TeamsClientsAlone $app
+		}
+
+		It "refuses an app that serves another address, before it changes anything, and gives this address an app of its own by its id" {
+			Invoke-Setup -Arguments $script:Tab | Out-Null
+			(Get-Fake).Events.Clear()
+			$first = ConvertTo-Json (Get-AppNamed $script:TabName) -Depth 10
+			$elsewhere = @{ TabUrl = 'https://chat.staging.example.org/teams' }
+
+			{ Invoke-Setup $script:Staging $elsewhere } | Should -Throw '*api://chat.example.org/*one tab address*-TabAppId*'
+			(Get-Fake).Events | Should -BeNullOrEmpty
+
+			$second = Add-HandMadeApp @{ displayName = 'Twake Chat tab staging'; signInAudience = 'AzureADMultipleOrgs' }
+			Invoke-Setup $script:Staging ($elsewhere + @{ TabAppId = $second.appId }) | Out-Null
+
+			$second.identifierUris | Should -BeExactly @("api://chat.staging.example.org/$($second.appId)")
+			(Get-StoredSecret $script:Staging)['NOTIFICATION_SERVICE_MICROSOFT_CLIENT_SECRET'] | Should -BeExactly (Get-Fake).ClientSecrets[1]
+			ConvertTo-Json (Get-AppNamed $script:TabName) -Depth 10 | Should -Be $first
+		}
+
+		It "finds the tab's app by its id when the tenant has another of its name" {
+			Invoke-Setup -Arguments $script:Tab | Out-Null
+			$id = (Get-AppNamed $script:TabName).appId
+			Add-HandMadeApp @{ displayName = $script:TabName; signInAudience = 'AzureADMyOrg' } | Out-Null
+
+			{ Invoke-Setup -Arguments $script:Tab } | Should -Throw "*apps named Twake Chat tab: give the tab's with -TabAppId*"
+			$run = Invoke-Setup -Arguments ($script:Tab + @{ TabAppId = $id })
+
+			$run.Lines | Should -Contain 'Nothing to change.'
+		}
+
+		It "refuses the id of the LINAGORA app or of the onboarding app for the tab's, before it changes anything" {
+			Invoke-Setup | Out-Null
+			(Get-Fake).Events.Clear()
+
+			foreach ($name in 'Twake Teams Connect', $script:OnboardingName) {
+				$id = (Get-AppNamed $name).appId
+				{ Invoke-Setup -Arguments ($script:Tab + @{ TabAppId = $id }) } | Should -Throw "*$id*-TabAppId*"
+			}
+			(Get-Fake).Events | Should -BeNullOrEmpty
+		}
+
+		It 'refuses <Case>, which the notification service would refuse too' -ForEach @(
+			@{ Case = 'an address in HTTP'; Address = 'http://chat.example.org/teams' }
+			@{ Case = 'an address with a port'; Address = 'https://chat.example.org:8443/teams' }
+			@{ Case = 'a name alone'; Address = 'chat.example.org' }
+		) {
+			{ Invoke-Setup -Arguments @{ TabUrl = $Address } } | Should -Throw '*in HTTPS and without a port*'
+			(Get-Fake).Events | Should -BeNullOrEmpty
+		}
+
+		It "refuses the id of the tab's app without the tab's address" {
+			{ Invoke-Setup -Arguments @{ TabAppId = [guid]::NewGuid() } } | Should -Throw '*-TabUrl*'
+		}
+	}
+
+	Context 'signed in with an account that is not a work account' {
+		It 'stops before any change, in a dry run too, when a personal Microsoft account would register <Missing>' -ForEach @(
+			@{ Missing = 'Twake Teams Connect' }, @{ Missing = 'Twake Teams Connect onboarding' }, @{ Missing = 'Twake Chat tab' }
+		) {
+			Invoke-Setup -Arguments $script:Tab | Out-Null
+			$fake = Get-Fake
+			$fake.Apps.Remove((Get-AppNamed $Missing)) | Out-Null
+			$fake.Events.Clear()
+			$fake.BaoWrites.Clear()
+			# Graph lists such an account's two identities, the tenant's and Microsoft's.
+			$fake.SignedInIdentities = @(
+				@{ signInType = 'userPrincipalName'; issuer = 'linagora.example.org'; issuerAssignedId = 'jane_mail.example.org#EXT#@linagora.example.org' }
+				@{ signInType = 'federated'; issuer = 'MicrosoftAccount'; issuerAssignedId = $null }
+			)
+
+			foreach ($dryRun in $true, $false) {
+				{ Invoke-Setup -Arguments ($script:Tab + @{ WhatIf = $dryRun }) } |
+					Should -Throw "*personal Microsoft account*sign in with a work account of LINAGORA's tenant, az login --tenant $($script:TenantId)*"
+			}
+
+			$fake.Events | Should -BeNullOrEmpty
+			$fake.BaoWrites | Should -BeNullOrEmpty
+		}
+
+		It 'stops when Microsoft Graph does not say which account it is' {
+			(Get-Fake).SignedInIdentities = @()
+
+			{ Invoke-Setup } | Should -Throw '*lists no identity of the signed-in account*'
+			(Get-Fake).Events | Should -BeNullOrEmpty
 		}
 	}
 
