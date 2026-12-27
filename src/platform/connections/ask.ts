@@ -3,8 +3,9 @@ import { makeUrlUnder } from '../../infra/url.js';
 import type { BridgeRunnerDeps } from '../bridges/creation.js';
 import { findBridge, type BridgeRow } from '../bridges/store.js';
 import { hasHomeTenant, normalizeTenants } from '../bridges/tenants.js';
-import { WAITING_FOR_HOME_TENANT, type ConnectionRole } from '../schema.js';
+import { WAITING_FOR_HOME_TENANT, type ConnectionRole, type ExpectedPerson } from '../schema.js';
 import type { TraceAuthor } from '../trace/store.js';
+import { checkAskedPeople, type AskedPerson, type PersonIssue } from './people.js';
 import { readTenantSetups } from './setups.js';
 import { saveConnection, type ConnectionRow } from './store.js';
 
@@ -27,10 +28,15 @@ export function findRoleRefusal(
 	return role === 'home' && hasHomeTenant(bridge.tenants) ? 'home tenant exists' : null;
 }
 
-// What a URL is asked for: a connection URL, for the role that a tenant takes in the bridge, or an
-// update URL, for a tenant that the bridge holds already.
+// What a URL is asked for: a connection URL, for the role that a tenant takes in the bridge and the
+// people whom it gives access to as it connects, none where the ask chooses nobody, or an update URL, for
+// a tenant that the bridge holds already.
 export type ConnectionRequest =
-	| { readonly kind: 'connect'; readonly role: ConnectionRole }
+	| {
+			readonly kind: 'connect';
+			readonly role: ConnectionRole;
+			readonly people: readonly AskedPerson[];
+	  }
 	| { readonly kind: 'update'; readonly tenantId: string };
 
 // The role of the tenant of the bridge that this id names, or null where the bridge holds none.
@@ -51,6 +57,12 @@ export type AskResult =
 	| { readonly kind: 'not found' }
 	| { readonly kind: 'not running'; readonly bridge: BridgeRow }
 	| { readonly kind: 'home tenant exists'; readonly bridge: BridgeRow }
+	// People whom the bridge would not take on its allowlist as the tenant connects.
+	| {
+			readonly kind: 'invalid people';
+			readonly bridge: BridgeRow;
+			readonly issues: readonly PersonIssue[];
+	  }
 	// An update URL for a tenant that the bridge does not hold.
 	| { readonly kind: 'tenant not found'; readonly bridge: BridgeRow }
 	// An update URL for a tenant whose changes are made by hand, or with the script, as they were: no
@@ -71,10 +83,16 @@ export async function askConnection(
 	if (bridge === null || bridge.state === 'deleted') return { kind: 'not found' };
 	if (!isConnectable(bridge)) return { kind: 'not running', bridge };
 	let role: ConnectionRole;
+	let people: readonly ExpectedPerson[] = [];
 	if (request.kind === 'connect') {
 		const refusal = findRoleRefusal(bridge, request.role);
 		if (refusal !== null) return { kind: refusal, bridge };
+		const checked = checkAskedPeople(bridge, request.people);
+		if (checked.kind === 'invalid') {
+			return { kind: 'invalid people', bridge, issues: checked.issues };
+		}
 		role = request.role;
+		people = checked.people;
 	} else {
 		const held = findHeldRole(bridge, request.tenantId);
 		if (held === null) return { kind: 'tenant not found', bridge };
@@ -93,6 +111,7 @@ export async function askConnection(
 		token,
 		expiresAt: new Date(Date.now() + deps.config.connectionUrlLifetimeMs),
 		...(request.kind === 'update' ? { forTenantId: request.tenantId.toLowerCase() } : {}),
+		people,
 		author
 	});
 	deps.logger.info(
@@ -101,6 +120,7 @@ export async function askConnection(
 			organization: bridge.organizationId,
 			connection: connection.id,
 			role,
+			...(people.length === 0 ? {} : { people: people.length }),
 			...(connection.forTenantId === null ? {} : { forTenantId: connection.forTenantId })
 		},
 		'connection url asked'

@@ -3,7 +3,7 @@ import { z } from 'zod';
 
 import type { Tenant } from '../../config.js';
 import { hashToken } from '../../infra/crypto.js';
-import type { DatabaseHandle } from '../../infra/db.js';
+import type { DatabaseHandle, DatabaseTransaction } from '../../infra/db.js';
 import { INVITATION_SETTINGS } from '../../product/graph/protocol.js';
 import { listChangesWaiting, listRecordedAccounts, type WaitingChange } from './changes.js';
 import { SETUP_PAGE_LIFETIME_MS } from './legs.js';
@@ -33,30 +33,46 @@ export interface TenantSetup {
 	readonly failedStep: SetupStep | null;
 }
 
-export async function saveTenantSetup(
-	database: DatabaseHandle,
-	tenant: { readonly bridgeId: string; readonly tenantId: string },
-	setup: TenantSetup
+// Records, as a session joins the tenant to the bridge, that the tenant is still to set up: `incomplete`,
+// with no step and no page, until the session's own record takes its place (`startTenantSetup`). It is
+// saved with the tenant, so that a bridge that starts in between prepares the tenant's people, and a
+// platform that stops in between leaves a tenant that an update URL finishes. What an earlier session
+// recorded of the same tenant goes, but for the optional permissions, as when a session starts.
+export async function saveSetupToCome(
+	tx: DatabaseTransaction,
+	target: SetupTarget,
+	connectionId: string
 ): Promise<void> {
-	await database.db
+	const values = {
+		state: 'incomplete' as const,
+		failedStep: null,
+		connectionId,
+		pageHash: null,
+		browserCookie: null,
+		browserHash: null,
+		progress: null,
+		startedAt: null,
+		endedAt: null
+	};
+	await tx
 		.insert(tenantSetups)
-		.values({ ...tenant, ...setup })
+		.values({ ...target, ...values })
 		.onConflictDoUpdate({
 			target: [tenantSetups.bridgeId, tenantSetups.tenantId],
-			set: { ...setup, updatedAt: new Date() }
+			set: { ...values, updatedAt: new Date() }
 		});
 }
 
 // A tenant connected by hand has none: a record of an earlier connection of the same tenant would
 // say a session set it up.
 export async function deleteTenantSetup(
-	database: DatabaseHandle,
-	tenant: { readonly bridgeId: string; readonly tenantId: string }
+	tx: DatabaseTransaction,
+	target: SetupTarget
 ): Promise<void> {
-	await database.db
+	await tx
 		.delete(tenantSetups)
 		.where(
-			and(eq(tenantSetups.bridgeId, tenant.bridgeId), eq(tenantSetups.tenantId, tenant.tenantId))
+			and(eq(tenantSetups.bridgeId, target.bridgeId), eq(tenantSetups.tenantId, target.tenantId))
 		);
 }
 
@@ -313,8 +329,9 @@ export async function startTenantSetup(
 		.onConflictDoUpdate({
 			target: [tenantSetups.bridgeId, tenantSetups.tenantId],
 			set: { ...values, updatedAt: new Date() },
-			// A record that has no start, which a session before the platform followed them left, one that
-			// ended, and one that started longer ago than a session runs, are not running.
+			// A record that has no start, which the save of a tenant left for a session that never followed, or
+			// a session from before the platform followed them, one that ended, and one that started longer ago
+			// than a session runs, are not running.
 			...(options.unlessRunning === true
 				? {
 						setWhere: or(

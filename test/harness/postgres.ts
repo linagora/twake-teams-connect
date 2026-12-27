@@ -805,19 +805,58 @@ export async function failConnection(
 	});
 }
 
-// Records that a tenant admin used the connection URL, as the pages of a connection do once the
-// tenant is connected: no interface of the platform makes a use without Microsoft's own sign-in.
+// Records that a tenant admin used the connection URL, now or at the time the test says, as the pages of a
+// connection do once the tenant is connected: no interface of the platform makes a use without
+// Microsoft's own sign-in.
 export async function markConnectionUsed(
 	platformUrl: string,
 	connectionId: string,
-	tenantId: string
+	tenantId: string,
+	usedAt: Date = new Date()
 ): Promise<void> {
 	await withConnection(platformUrl, async (sql) => {
 		await sql`
-			update platform.connections set used_at = now(), tenant_id = ${tenantId}
+			update platform.connections set used_at = ${usedAt}, tenant_id = ${tenantId}
 			where id = ${connectionId}
 		`;
 	});
+}
+
+// The people that the platform keeps with each connection URL of a bridge, by the id of the URL, those of
+// the URLs that serve no more included, which no interface of the platform tells.
+export async function readExpectedPeople(
+	platformUrl: string,
+	bridgeId: string
+): Promise<Readonly<Record<string, unknown>>> {
+	return withConnection(platformUrl, async (sql) => {
+		const rows = await sql<
+			{ id: string; people: unknown }[]
+		>`select id, people from platform.connections where bridge_id = ${bridgeId}`;
+		return Object.fromEntries(rows.map(({ id, people }) => [id, people]));
+	});
+}
+
+// Makes Postgres refuse that a session starts its steps in a tenant, and gives what lifts the refusal: the
+// tenant is saved, and what follows is not, as when the platform stops between the two.
+export async function refuseSetupStarts(platformUrl: string): Promise<() => Promise<void>> {
+	await withConnection(platformUrl, async (sql) => {
+		await sql`
+			create function platform.refuse_setup_start() returns trigger language plpgsql as $$
+			begin
+				if new.started_at is not null then raise exception 'refused by the test'; end if;
+				return new;
+			end $$
+		`;
+		await sql`
+			create trigger refuse_setup_start before insert or update on platform.tenant_setups
+			for each row execute function platform.refuse_setup_start()
+		`;
+	});
+	return () =>
+		withConnection(platformUrl, async (sql) => {
+			await sql`drop trigger refuse_setup_start on platform.tenant_setups`;
+			await sql`drop function platform.refuse_setup_start()`;
+		});
 }
 
 // Brings the last day of a connection URL back to a minute ago, as the days that pass do: the platform

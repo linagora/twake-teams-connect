@@ -118,7 +118,7 @@ export function checkDistinctTenants(tenants: HeldTenants, context: z.Refinement
 	}
 }
 
-const allowlistEntrySchema = z.object({
+export const allowlistEntrySchema = z.object({
 	matrixUserId: z.string().regex(/^@[^:\s]+:\S+$/, 'Not a Matrix user id'),
 	email: z.email('Not an email address'),
 	tenants: z.array(z.string()).min(1, 'No tenant')

@@ -132,6 +132,10 @@ function makeOrganization(
 const OLGA = makeAddress('olga', 'acme');
 const ADAM = makeAddress('adam', 'acme');
 const MOE = makeAddress('moe', 'acme');
+// Nora is named in the asks for a connection URL alone: the platform remembers the people that the
+// directory lists, so that a later test can no longer ask it about them while it does not answer. A
+// partner knows Nora by another address than the directory's.
+const NORA_ELSEWHERE = makeAddress('nora.newcomer', 'acme');
 const MIA = makeAddress('mia', 'acme');
 const ROB = makeAddress('rob', 'acme');
 const DANA = makeAddress('dana', 'acme');
@@ -151,6 +155,7 @@ const DIRECTORY: readonly FakeOrganization[] = [
 		makeUser('moe', 'Moe Moderator', 'moderator', 'acme'),
 		makeUser('mia', 'Mia Member', 'member', 'acme'),
 		makeUser('rob', 'Rob Brown', 'member', 'acme'),
+		makeUser('nora', 'Nora Newcomer', 'member', 'acme'),
 		makeUser('dana', 'Dana Disabled', 'member', 'acme', { disabled: true })
 	]),
 	makeOrganization('globex', 'Globex Corporation', [
@@ -950,6 +955,146 @@ describe('what Twake Pro and the Twake dashboard change in the platform', () => 
 				expect((await readRecordsSince(before)).map(readAuthor)).toEqual(
 					refusals.map(({ actor }) => asTwakePro(actor))
 				);
+				expect(await listPendingConnections('acme')).toEqual([pendingConnection]);
+			});
+
+			it('asks for a URL that gives people access, each at the address of their entry, at the directory’s or at the one that the call gives, names them in the trace, and leaves the allowlist as it is', async () => {
+				const acme = getBridgeId('acme');
+				const before = await readBridge('acme');
+
+				const answer = await callTwakePro(OLGA, 'POST', '/organizations/acme/connections', {
+					role: 'partner',
+					people: [
+						{ matrixUserId: '@adam:acme.example.com' },
+						{ matrixUserId: '@rob:acme.example.com' },
+						{ matrixUserId: '@nora:acme.example.com', email: NORA_ELSEWHERE }
+					]
+				});
+
+				const { connection } = answer.body as Asked;
+				addUrlCanary(connection.url);
+				await expectSample(
+					'twake-pro-connection-asked-with-people',
+					answer,
+					makeMasks(SAMPLE_HOMESERVERS.acme, [
+						[connection.id, SAMPLE_CONNECTION_ID],
+						[connection.url, SAMPLE_CONNECTION_URL]
+					])
+				);
+				const pending = (await platform.callApi('GET', `/bridges/${acme}/connections`)).body as {
+					connections: { id: string; people: unknown }[];
+				};
+				expect(pending.connections.find(({ id }) => id === connection.id)?.people).toEqual([
+					{ matrixUserId: '@adam:acme.example.com', email: ADAM },
+					{ matrixUserId: '@rob:acme.example.com', email: ROB },
+					{ matrixUserId: '@nora:acme.example.com', email: NORA_ELSEWHERE }
+				]);
+				// Nobody has access before the tenant connects.
+				expect(await readBridge('acme')).toEqual(before);
+				// The trace names them by their Matrix accounts, and tells none of their addresses.
+				const [record] = (
+					(await platform.callApi('GET', '/trace?organization=acme&limit=1')).body as {
+						records: { action: string; outcome: string; targets: unknown }[];
+					}
+				).records;
+				expect(record).toMatchObject({ action: 'connection.ask', outcome: 'done' });
+				expect(record?.targets).toEqual([
+					{ kind: 'bridge', id: acme, change: null },
+					{ kind: 'matrix-user', id: '@adam:acme.example.com', change: null },
+					{ kind: 'matrix-user', id: '@rob:acme.example.com', change: null },
+					{ kind: 'matrix-user', id: '@nora:acme.example.com', change: null },
+					{ kind: 'connection', id: connection.id, change: 'added' }
+				]);
+
+				await callTwakePro(OLGA, 'DELETE', `/organizations/acme/connections/${connection.id}`);
+				expect(await listPendingConnections('acme')).toEqual([pendingConnection]);
+			});
+
+			it('gives no URL for people whom the bridge would not take on its allowlist or whom the directory does not list, says for whom, and records each refusal', async () => {
+				const before = await countRecords();
+				const ask = (body: unknown): Promise<ApplicationAnswer> =>
+					callTwakePro(OLGA, 'POST', '/organizations/acme/connections', body);
+				const makePerson = (localpart: string, email?: string) => ({
+					matrixUserId: `@${localpart}:acme.example.com`,
+					...(email === undefined ? {} : { email })
+				});
+
+				// Another address than the one of Adam's entry, Adam's address for Rob, and none for Nora.
+				await expectSample(
+					'refusal-connection-people-invalid',
+					await ask({
+						role: 'partner',
+						people: [
+							makePerson('adam', 'adam@stark.example.com'),
+							makePerson('rob', ADAM),
+							makePerson('nora', 'nora')
+						]
+					})
+				);
+				// An account of another server, whose localpart the directory lists here.
+				expect(
+					await ask({ role: 'partner', people: [{ matrixUserId: '@rob:globex.example.com' }] })
+				).toMatchObject({
+					status: 400,
+					body: {
+						error: 'invalid',
+						issues: [{ matrixUserId: '@rob:globex.example.com', code: 'foreign account' }]
+					}
+				});
+				// Mia is on the allowlist, and Ghost is nobody's.
+				await expectSample(
+					'refusal-connection-people-not-listed',
+					await ask({ role: 'partner', people: [makePerson('mia'), makePerson('ghost')] })
+				);
+				// A body that is not one: a mistyped key, more people than an ask takes, and people for an update
+				// URL, whose session applies the allowlist.
+				for (const body of [
+					{ role: 'partner', people: [{ ...makePerson('rob'), mail: ROB }] },
+					{ role: 'partner', people: Array.from({ length: 101 }, () => makePerson('adam')) },
+					{ tenantId: STARK.id, people: [makePerson('adam')] }
+				]) {
+					await expectSample('refusal-invalid', await ask(body));
+				}
+
+				expect(await readRecordsSince(before)).toEqual(
+					Array.from({ length: 6 }, () => ({
+						action: 'connection.ask',
+						outcome: 'invalid',
+						...asTwakePro(OLGA)
+					}))
+				);
+				expect(await listPendingConnections('acme')).toEqual([pendingConnection]);
+			});
+
+			it('gives a URL for people who are on the allowlist while the directory does not answer, and none for another person, and records which step stopped it', async () => {
+				directory.setAvailable(false);
+				const before = await countRecords();
+
+				const given = await callTwakePro(OLGA, 'POST', '/organizations/acme/connections', {
+					role: 'partner',
+					people: [{ matrixUserId: '@adam:acme.example.com' }]
+				});
+				const refused = await callTwakePro(OLGA, 'POST', '/organizations/acme/connections', {
+					role: 'partner',
+					people: [
+						{ matrixUserId: '@adam:acme.example.com' },
+						{ matrixUserId: `@${randomUUID()}:acme.example.com` }
+					]
+				});
+
+				directory.setAvailable(true);
+				expect(given.status).toBe(201);
+				const { connection } = given.body as Asked;
+				addUrlCanary(connection.url);
+				await expectSample('refusal-directory-unavailable', refused);
+				expect(await readRecordsSince(before)).toEqual([
+					{ action: 'connection.ask', outcome: 'done', ...asTwakePro(OLGA) },
+					{ action: 'connection.ask', outcome: 'failed', ...asTwakePro(OLGA) }
+				]);
+				const { records } = (await platform.callApi('GET', '/trace?organization=acme&limit=1'))
+					.body as { records: unknown[] };
+				expect(records).toEqual([expect.objectContaining({ step: 'directory' })]);
+				await callTwakePro(OLGA, 'DELETE', `/organizations/acme/connections/${connection.id}`);
 				expect(await listPendingConnections('acme')).toEqual([pendingConnection]);
 			});
 

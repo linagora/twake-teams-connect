@@ -31,15 +31,15 @@ What crosses and what does not:
 | Who | What they do |
 | --- | --- |
 | LINAGORA | Turns on the Microsoft Teams section of Twake Pro for your organization, creates and removes its bridge, and runs it. For case 2, runs the service that sends the activity notifications. |
-| You, the organization admin | Ask for the bridge, ask for a connection URL for each tenant and send it, keep the allowlist, follow the bridge in Twake Pro, and tell your people what to expect. |
-| The administrator of your home tenant | Connects the tenant with the connection URL, then assigns the app to the accounts concerned with the update URL, and for case 2 sets up and installs the Teams app. See [the home tenant](home-tenant.md). |
-| The administrator of each partner tenant | Connects the tenant with the connection URL, then creates the guest accounts of your people and assigns the app to them with the update URL. See [a partner tenant](partner-tenant.md). |
+| You, the organization admin | Ask for the bridge, choose the people who get an account in each tenant, ask for a connection URL for each tenant and send it, keep the allowlist, follow the bridge in Twake Pro, and tell your people what to expect. |
+| The administrator of your home tenant | Connects the tenant with the connection URL, whose session also assigns the app to the accounts of the people you chose, applies the later changes with an update URL, and for case 2 sets up and installs the Teams app. See [the home tenant](home-tenant.md). |
+| The administrator of each partner tenant | Connects the tenant with the connection URL, whose session also creates the guest accounts of the people you chose and assigns the app to them, and applies the later changes with an update URL. See [a partner tenant](partner-tenant.md). |
 | The internal users | Open the sign-in URL that the bridge bot sends them, once for each tenant, and sign in to Microsoft: with their organization's Microsoft account if they have one, and otherwise with a code sent to their email address. |
 | The Teams colleagues, for case 2 | Open Twake Chat in Microsoft Teams and sign in to Twake Chat. |
 
 ## The process, in order
 
-Where the platform sets the tenants up, the administrator of each tenant steps in twice: a first time to connect the tenant (steps 2 and 4), and a second time, once the people are on the allowlist, to set their accounts up (step 6).
+Where the platform sets the tenants up, the administrator of each tenant steps in once: you choose the people when you ask for the connection URL, and its one session connects the tenant and sets their accounts up (steps 3 and 4). They step in again, with an update URL, for the people who join or leave later, and for the first ones where the connection URL named nobody (step 6).
 
 ### 1. Ask LINAGORA to turn on Microsoft Teams
 
@@ -47,30 +47,37 @@ Sign in to Twake Pro and open Microsoft Teams in the left menu, under Workplace 
 
 If Twake Pro says that your account cannot manage the Microsoft Teams bridge, ask an owner of your organization to give you access.
 
-### 2. Connect your home tenant
+### 2. Decide who needs an account where
 
-The bridge starts once the home tenant is connected. In Twake Pro, under Connect a tenant, select Get a URL for the home tenant. A window shows the connection URL, with a Copy button. Send it to the administrator of your Microsoft 365 tenant together with the page [the home tenant](home-tenant.md), by email or chat.
+For each internal user, list the tenants where they will have a Microsoft Teams account: your home tenant, where it is their licensed account, and each partner tenant, where it is a guest account. For each person, write down their name and one email address. It must be the address that their Microsoft Teams accounts carry: for a guest account, the address that the invitation goes to, which is their Twake address unless you use another one. It must be able to receive mail, since Microsoft may send the person a code there at the sign-in. An address belongs to one person on the allowlist.
+
+You need this list for the next steps: you choose the people of a tenant when you ask for its connection URL, the allowlist holds these addresses, and the guest accounts are invited at them.
+
+### 3. Connect your home tenant
+
+The bridge starts once the home tenant is connected. In Twake Pro, under Connect a tenant, select Get a URL for the home tenant, and choose the people who have an account in it (step 2). A window shows the connection URL, with a Copy button. Send it to the administrator of your Microsoft 365 tenant together with the page [the home tenant](home-tenant.md), by email or chat.
 
 About the connection URL:
 
 - Twake Pro shows it once and keeps no copy. If you lose it, revoke it in the list Connection URLs not used yet and ask for another.
 - It works once, and it is valid until the date the window shows: seven days after you asked, unless LINAGORA set another time.
-- Send it to the right person and to nobody else: whoever opens it can connect a tenant to your bridge.
-- The page it opens names your organization, the role of the tenant, the permissions the app asks and what happens next, in the language of the browser. Then the administrator signs in to LINAGORA's onboarding app and accepts its consent page, for their own account alone, where the platform sets tenants up, or consents on Microsoft's page to the bridge's app. No Twake account is needed.
+- Send it to the right person and to nobody else: whoever opens it can connect a tenant to your bridge, and reads the email addresses of the people it names.
+- The page it opens names your organization, the role of the tenant, the email addresses of the people you chose, the permissions the app asks and what happens next, in the language of the browser. Then the administrator signs in to LINAGORA's onboarding app and accepts its consent page, for their own account alone, where the platform sets tenants up, or consents on Microsoft's page to the bridge's app. No Twake account is needed.
+
+About the people that a connection URL names:
+
+- You choose them as you add people to the allowlist ([step 5](#5-put-the-people-on-the-allowlist)), a hundred at most for one URL. A person who is on the allowlist already keeps the address of their entry.
+- They join the allowlist for that tenant when it connects, and not before: nobody has access while the URL waits. A person you take off the allowlist meanwhile is taken off the URL too, and gets no access from its session.
+- To change the people of a URL that nobody used yet, revoke it and ask for another. The people you add or remove once the tenant is connected are for an update URL (step 6).
+- Where Twake Pro does not offer the choice yet, ask LINAGORA, who asks for such a URL on the platform. A URL that names nobody still connects its tenant: put the people on the allowlist then (step 5), and have their accounts set up with an update URL (step 6).
 
 Once the tenant is connected, it appears in Twake Pro under Microsoft tenants, with the name and the email domains that Microsoft gave, and the bridge goes to Starting, then to Running after a few minutes. If a connection does not finish, the list Connection URLs not used yet shows the reason of the last attempt under the URL, and what the administrator does about it, which is usually to open the URL again.
 
-The page that ends the administrator's session shows No one for now at the step that assigns the accounts, since the allowlist is still empty. Under What comes next, it tells them to wait for the update URL of step 6: they have nothing to do before it.
-
-### 3. Decide who needs an account where
-
-For each internal user, list the tenants where they will have a Microsoft Teams account: your home tenant, where it is their licensed account, and each partner tenant, where it is a guest account. For each person, write down their name and one email address. It must be the address that their Microsoft Teams accounts carry: for a guest account, the address that the invitation goes to, which is their Twake address unless you use another one. It must be able to receive mail, since Microsoft may send the person a code there at the sign-in. An address belongs to one person on the allowlist.
-
-You need this list for the next steps: the allowlist holds these addresses, and the guest accounts are invited at them.
+The page that ends the administrator's session counts the accounts it assigned among the people you chose, and names those whom it could not assign. Where the URL named nobody, it shows No one for now at the step that assigns the accounts, and tells the administrator, under What comes next, to wait for the update URL of step 6: they have nothing to do before it.
 
 ### 4. Connect each partner tenant
 
-A partner's tenant admin decides to invite your people as guests and to consent: ask them first. For each partner tenant, in Twake Pro, under Connect a tenant, select Get a URL for a partner tenant, and send the partner's tenant admin:
+A partner's tenant admin decides to invite your people as guests and to consent: ask them first. For each partner tenant, in Twake Pro, under Connect a tenant, select Get a URL for a partner tenant, choose the people who get a guest account in it, as for the home tenant, and send the partner's tenant admin:
 
 - the connection URL, with the same rules as above;
 - the page [a partner tenant](partner-tenant.md);
@@ -79,14 +86,14 @@ A partner's tenant admin decides to invite your people as guests and to consent:
 
 The partner page also tells the partner's tenant admin what to pass on to the people of their tenant who chat with your internal users: to find a guest account by its email address, and to pick the entry marked Guest.
 
-The administrator accepts the onboarding app's consent page, or consents to the bridge's app, which connects the tenant. This first session invites no one: the allowlist can name a tenant only once it is connected, so the guest accounts come at step 6. The tenant appears in Twake Pro as a partner tenant. Its name is what your people read in the bridge bot's message and what the allowlist calls the tenant: correct it in Twake Pro, with Correct, if it is not clear. Its email domains matter too: when an internal user asks the bridge bot to open a chat with an address, the bridge looks for the person among those it has already seen, then in the partner tenants whose email domains include that address's domain. Correct them if a partner's people use another domain than the ones Microsoft gave.
+The administrator accepts the onboarding app's consent page: the session connects the tenant, invites a guest account for each person you chose who has none there, and assigns the app to the account of each. Or they consent to the bridge's app, which connects the tenant alone, and do the rest by hand or with the script. The tenant appears in Twake Pro as a partner tenant. Its name is what your people read in the bridge bot's message and what the allowlist calls the tenant: correct it in Twake Pro, with Correct, if it is not clear. Its email domains matter too: when an internal user asks the bridge bot to open a chat with an address, the bridge looks for the person among those it has already seen, then in the partner tenants whose email domains include that address's domain. Correct them if a partner's people use another domain than the ones Microsoft gave.
 
 ### 5. Put the people on the allowlist
 
-The allowlist holds the people who may link their Microsoft Teams accounts. In Twake Pro, open Microsoft Teams, then Allowlist, then Add a person:
+The allowlist holds the people who may link their Microsoft Teams accounts. The people you chose with a connection URL are on it once their tenant is connected: check their entries, and add here the people whom no URL named. In Twake Pro, open Microsoft Teams, then Allowlist, then Add a person:
 
 1. Search your organization's directory by name or address. Type at least two characters: the search starts as you type, or when you select Search, and Show more people lists the next ones.
-2. Pick the person. Check the Email address that Twake Pro proposes: it must be the address that their Microsoft Teams accounts carry (step 3), which for a guest account is the one that the invitation went to.
+2. Pick the person. Check the Email address that Twake Pro proposes: it must be the address that their Microsoft Teams accounts carry (step 2), which for a guest account is the one that the invitation went to.
 3. Under Tenants where this person has a Microsoft Teams account, tick the tenants, and untick those where they have none.
 4. Select Add.
 
@@ -96,7 +103,7 @@ A person who left your organization shows the chip No longer in the directory, a
 
 ### 6. Set the accounts up with the update URL
 
-In a tenant that the platform set up, the people you have just put on the allowlist have no account ready: the app requires assignment, so Microsoft would refuse their sign-in, and the bridge bot tells them that their access is being prepared. For each tenant that the allowlist names, ask for an update URL and send it to the tenant's administrator with the same page as before, [the home tenant](home-tenant.md) or [a partner tenant](partner-tenant.md), which tell what its session does: in your home tenant, it assigns the app to the people's accounts; in a partner tenant, it first invites the guest accounts that are missing. The bridge bot then sends each person their sign-in URL.
+The people whom a connection URL named need nothing more: its session set their accounts up. This step is for the people you put on the allowlist yourself. In a tenant that the platform set up, they have no account ready: the app requires assignment, so Microsoft would refuse their sign-in, and the bridge bot tells them that their access is being prepared. For each tenant that their entries name, ask for an update URL and send it to the tenant's administrator with the same page as before, [the home tenant](home-tenant.md) or [a partner tenant](partner-tenant.md), which tell what its session does: in your home tenant, it assigns the app to the people's accounts; in a partner tenant, it first invites the guest accounts that are missing. The bridge bot then sends each person their sign-in URL.
 
 The URL works as a connection URL does: once, until the date it shows, and you can revoke it. Where Twake Pro does not offer it yet, ask LINAGORA, who asks for it on the platform.
 
@@ -130,9 +137,9 @@ The surest first test: ask a Microsoft Teams user of a tenant where an internal 
 
 | When | You send | To |
 | --- | --- | --- |
-| Step 2 | The connection URL for the home tenant, and [the home tenant](home-tenant.md) | The administrator of your home tenant, and for case 2 the list of the Teams colleagues |
+| Step 3 | The connection URL for the home tenant, and [the home tenant](home-tenant.md) | The administrator of your home tenant, and for case 2 the list of the Teams colleagues |
 | Step 4 | The connection URL for the partner tenant, [a partner tenant](partner-tenant.md), the list of your people with their addresses, and the script if they use it | The administrator of that partner tenant |
-| Step 6, then each time the allowlist changes for a tenant that the platform set up | An update URL for that tenant, and the page of that tenant | The administrator of that tenant |
+| Step 6, each time the allowlist changes for a tenant that the platform set up | An update URL for that tenant, and the page of that tenant | The administrator of that tenant |
 | Step 7 | The message above | The internal users |
 | Step 8 | A word that Twake Chat is among their Microsoft Teams apps | The Teams colleagues |
 
@@ -146,7 +153,7 @@ Everything is under Microsoft Teams in the left menu. The page links to three mo
 | --- | --- | --- |
 | Being created | LINAGORA is creating the bridge | Nothing |
 | Creation stopped | The creation stopped at a step that the page names | Contact us |
-| Waiting for its home tenant | The bridge starts once the home tenant is connected | Get a connection URL for the home tenant (step 2) |
+| Waiting for its home tenant | The bridge starts once the home tenant is connected | Get a connection URL for the home tenant (step 3) |
 | Starting | The home tenant is connected and the bridge starts, which takes a few minutes | Nothing |
 | Start failed | The bridge did not start, at a step that the page names | Contact us |
 | Running | The people on the allowlist can link their Microsoft Teams accounts | Nothing |
@@ -184,7 +191,7 @@ Statements lists the internal users billed for your organization, month by month
 
 **When the access to a tenant is being prepared.** In a tenant that the platform sets up in its tenant admin's session, Microsoft refuses a person's sign-in until the setup has assigned their account to the app and, for a guest account, invited it. Until then the bridge bot gives no sign-in URL for that tenant. It tells the person once, in its first message or in a message of its own, that their access to the tenant is being prepared and that it will write again.
 
-Once the session has made the account ready, the bot writes a message of its own that says the access is ready and gives the tenant's sign-in URL, with what Microsoft asks at it. That is the session of the tenant's update URL ([step 6](#6-set-the-accounts-up-with-the-update-url)).
+Once the session has made the account ready, the bot writes a message of its own that says the access is ready and gives the tenant's sign-in URL, with what Microsoft asks at it. That is the session of the connection URL, for the people it named, and the session of an update URL for the others ([step 6](#6-set-the-accounts-up-with-the-update-url)).
 
 The bot's answers to link, status and chat say that the access is being prepared too. A tenant that its administrator set up by hand is not concerned: the bot gives its URL at once.
 
@@ -235,7 +242,7 @@ LINAGORA registers, in its own Microsoft tenant, a second app next to the one th
 
 An update URL's session signs in to the onboarding app again, for the changes waiting in a tenant that is set up: the consent page shows again, since each session deletes the app when it ends, and the session asks for the permissions that its changes need, as the list below says. It refuses an account of another tenant than the URL's before it writes anything.
 
-A connection URL's page says whether the platform also sets the tenant up, which it does where LINAGORA's settings name the onboarding app. Microsoft's consent page then names the onboarding app and its permissions, and a tenant admin who declines it connects the tenant as before, with Microsoft's own consent to the bridge's app and the setup done by hand. If a step of the session fails, the tenant stays connected, the platform's admin API and its answer for Twake Pro tell that its setup is incomplete, and the page that the tenant admin reads says what they do. If that page never comes, because the platform stopped during the session, the onboarding app's enterprise application may still be in your tenant: delete it from Enterprise applications in the Microsoft Entra admin center, and do the setup by hand.
+A connection URL's page says whether the platform also sets the tenant up, which it does where LINAGORA's settings name the onboarding app. Microsoft's consent page then names the onboarding app and its permissions, and a tenant admin who declines it connects the tenant as before, with Microsoft's own consent to the bridge's app and the setup done by hand. If a step of the session fails, the tenant stays connected, the platform's admin API and its answer for Twake Pro tell that its setup is incomplete, and the page that the tenant admin reads says what they do. If that page never comes, because the platform stopped during the session, the onboarding app's enterprise application may still be in your tenant. Where Twake Pro shows the tenant, an update URL finishes the setup and deletes that application; where it does not, a connection URL starts it again. You can also delete the application from Enterprise applications in the Microsoft Entra admin center, and do the setup by hand.
 
 What the onboarding app may do is what its registration lists, and no more:
 

@@ -4,6 +4,7 @@ import { reportError } from '../../infra/errors.js';
 import type { Logger } from '../../infra/logger.js';
 import type { ConsoleConfig } from '../config.js';
 import type { Directory } from '../directory/directory.js';
+import type { LdapRestError } from '../directory/ldap-rest.js';
 import type { ConsoleAccess, FetchAccess } from './access.js';
 import type { Authenticate } from './authenticator.js';
 import { getCaller } from './caller.js';
@@ -99,6 +100,24 @@ export async function requireAccess(
 		await reply.code(503).send({ error: 'unavailable' });
 		return null;
 	}
+}
+
+// Tells that the directory failed a lookup of the people that a route is about, with the request's id and
+// the application the call comes through.
+export function makeDirectoryFailureReporter(
+	context: ApiContext,
+	request: FastifyRequest,
+	subject: 'allowlist' | 'connection'
+): (error: LdapRestError) => void {
+	const { application } = getCaller(request);
+	return (error) => {
+		reportError(
+			context.logger,
+			error,
+			{ requestId: request.id },
+			`${application} ${subject} directory failed`
+		);
+	};
 }
 
 // The access token of a request that carries one as a bearer token.

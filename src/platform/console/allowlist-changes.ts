@@ -39,12 +39,14 @@ export interface AllowlistChanges {
 	): Promise<AllowlistChange>;
 }
 
-// Why the bridge refused an entry, in a word that the console words itself in each language, for
-// the platform's own words are English: the admin API's issues are the bridge's checks, and none
-// of them names a value.
+// Why the bridge refused an entry, or a person chosen with a connection URL, in a word that the
+// console words itself in each language, for the platform's own words are English: the admin API's
+// issues are the bridge's checks, and none of them names a value. `email differs` is a chosen person's
+// alone, whose entry has another address.
 export const ISSUE_CODES = [
 	'invalid email',
 	'email taken',
+	'email differs',
 	'no tenant',
 	'unknown tenant',
 	'foreign account',
@@ -71,8 +73,12 @@ export type AllowlistChange =
 	| { readonly kind: 'not running'; readonly state: BridgeViewState }
 	| { readonly kind: 'failed'; readonly step: string; readonly isSaved: boolean };
 
-// The step the trace names when the directory cannot tell whether the person is listed.
-const DIRECTORY_STEP = 'directory';
+// What the trace says of a change that the directory stopped, which could not tell whether it lists the
+// people that the change would give access to.
+export const DIRECTORY_FAILURE = {
+	step: 'directory',
+	reason: 'The directory did not answer'
+} as const;
 const ACTION: TraceAction = 'allowlist.set';
 
 // An entry takes an address and the tenants' ids, each of them or none, and nothing else.
@@ -88,13 +94,18 @@ const entryValuesSchema = z.strictObject({
 const CODES_BY_MESSAGE: Readonly<Record<string, IssueCode>> = {
 	'Not an email address': 'invalid email',
 	'Two entries with the same email address': 'email taken',
+	'Not the address of their entry': 'email differs',
 	'No tenant': 'no tenant',
 	'Names an undeclared tenant': 'unknown tenant',
 	"Not an account of the organization's server": 'foreign account'
 };
 
+export function toIssueCode(message: string): IssueCode {
+	return CODES_BY_MESSAGE[message] ?? 'other';
+}
+
 function toIssue({ message }: ChangeIssue): AllowlistIssue {
-	return { code: CODES_BY_MESSAGE[message] ?? 'other' };
+	return { code: toIssueCode(message) };
 }
 
 function isOnAllowlist(bridge: BridgeRow, matrixUserId: string): boolean {
@@ -165,10 +176,7 @@ export function makeAllowlistChanges(bridges: BridgeRunnerDeps): AllowlistChange
 			const isEntry = isOnAllowlist(bridge, matrixUserId);
 			const listing = isEntry ? null : await fetchListing();
 			if (listing?.kind === 'unavailable') {
-				await refuse(author, bridge, organization, 'failed', {
-					step: DIRECTORY_STEP,
-					reason: 'The directory did not answer'
-				});
+				await refuse(author, bridge, organization, 'failed', DIRECTORY_FAILURE);
 				return { kind: 'directory unavailable' };
 			}
 			if (listing?.kind === 'not listed') {

@@ -1,0 +1,20 @@
+{
+  "status": 400,
+  "body": {
+    "error": "invalid",
+    "issues": [
+      {
+        "matrixUserId": "@adam:acme.example.com",
+        "code": "email differs"
+      },
+      {
+        "matrixUserId": "@rob:acme.example.com",
+        "code": "email taken"
+      },
+      {
+        "matrixUserId": "@nora:acme.example.com",
+        "code": "invalid email"
+      }
+    ]
+  }
+}

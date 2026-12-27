@@ -242,11 +242,11 @@ The platform's record, kept for twelve months, of each change made to its bridge
 _Avoid_: audit log, journal, history
 
 **Tenant connection**:
-The act by which a tenant admin, through a connection URL an organization admin gives them, consents to the LINAGORA app and signs in once, so that the platform knows the tenant, its name and its domains, as the home tenant or a partner tenant of the organization's bridge. French: connexion d'un tenant.
+The act by which a tenant admin, through a connection URL an organization admin gives them, consents to the LINAGORA app and signs in once, so that the platform knows the tenant, its name and its domains, as the home tenant or a partner tenant of the organization's bridge, and puts the people chosen with the URL on the allowlist for it. French: connexion d'un tenant.
 _Avoid_: tenant onboarding, tenant registration
 
 **Connection URL**:
-The unguessable URL, serving once and for a limited time, that an organization admin gives a tenant admin for a tenant connection, and that can be revoked before it is used. It is pending until it is used, expires or is revoked. French: URL de connexion.
+The unguessable URL, serving once and for a limited time, that an organization admin gives a tenant admin for a tenant connection, and that can be revoked before it is used. The organization admin may choose with it the people whom the tenant gives access to. It is pending until it is used, expires or is revoked. French: URL de connexion.
 _Avoid_: connection link, consent link, invitation
 
 **Tenant setup**:

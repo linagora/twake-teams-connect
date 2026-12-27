@@ -1,0 +1,12 @@
+{
+  "status": 422,
+  "body": {
+    "error": "not listed",
+    "issues": [
+      {
+        "matrixUserId": "@ghost:acme.example.com",
+        "code": "not listed"
+      }
+    ]
+  }
+}

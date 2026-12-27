@@ -51,6 +51,8 @@ export const GERMAN: Catalogue = {
 			'Sie melden sich noch einmal mit demselben Konto an, damit wir den Namen und die Domänen Ihres Mandanten lesen können: Diese Anmeldung verlangt nur die Berechtigung, Ihr Profil zu lesen, und von ihr wird kein Token gespeichert.',
 			'Diese Seite listet Ihnen anschließend auf, was in Ihrem Mandanten noch zu tun ist.'
 		],
+		peopleByHand:
+			'Was in Ihrem Mandanten noch zu tun ist, betrifft die Konten der Personen, die die Organisation für ihn ausgewählt hat, unter diesen E-Mail-Adressen:',
 		continueLabel: 'Weiter zu Microsoft',
 		validity: (expiresAt, formats) =>
 			`Diese Verbindungs-URL funktioniert nur einmal und läuft am ${formats.date(expiresAt)} ab.`,
@@ -106,6 +108,10 @@ export const GERMAN: Catalogue = {
 			intro: `Sobald Sie zustimmen, richtet die Plattform Ihren Mandanten auch in Ihrer eigenen Sitzung ein: Sie fügt die App ${APP_NAME} zu Ihrem Mandanten hinzu, erteilt ihr die sechs unten genannten Berechtigungen für alle Konten Ihres Mandanten, löscht dann ihre Onboarding-App aus Ihrem Mandanten und behält kein Token.`,
 			homeIntro: `Im Heimatmandanten der Organisation weist die Plattform die App außerdem den Konten der Personen auf der Zulassungsliste der Organisation zu, die sie anhand ihrer E-Mail-Adresse findet, und verlangt dann die Zuweisung, sodass sich nur diese Konten bei der App anmelden können.`,
 			partnerIntro: `In einem Partnermandanten lädt die Plattform außerdem für jede Person der Zulassungsliste der Organisation, deren Eintrag Ihren Mandanten nennt, ein Gastkonto ein: unter der E-Mail-Adresse ihres Eintrags, unter ihrem Namen im Verzeichnis der Organisation und ohne die Einladungs-E-Mail von Microsoft. Danach weist sie die App diesen Konten zu und verlangt die Zuweisung, sodass sich nur diese Konten bei der App anmelden können. Sie legt kein Team an und fügt kein Gastkonto zu einem Team hinzu. Wenn Ihr Mandant einschränkt, wer Gäste einladen darf, braucht Ihr Konto außerdem die Rolle Gastladener (Guest Inviter) oder Benutzer-Administrator (User Administrator) von Microsoft Entra, sonst lehnt Microsoft die Einladungen ab, und die Seite, die auf die Einrichtung folgt, sagt es.`,
+			peopleIntro: {
+				home: `Die Organisation hat diese Personen für Ihren Mandanten ausgewählt. Die Sitzung findet das Konto jeder Person unter der E-Mail-Adresse unten und weist es der App ${APP_NAME} zu, sodass sich die Person bei der App anmelden kann:`,
+				partner: `Die Organisation hat diese Personen für Ihren Mandanten ausgewählt. Die Sitzung findet das Gastkonto jeder Person unter der E-Mail-Adresse unten, lädt eines ein, wo Ihr Mandant keines hat, und weist es der App ${APP_NAME} zu, sodass sich die Person bei der App anmelden kann:`
+			},
 			roles:
 				'Ihr Konto braucht die Microsoft-Entra-Rolle Cloud-Anwendungsadministrator (Cloud Application Administrator) oder Anwendungsadministrator (Application Administrator). Eine Teams-Lizenz braucht es nicht.',
 			onboardingTitle: `Was die Onboarding-App ${APP_NAME} in Ihrem Mandanten darf`,

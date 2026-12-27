@@ -3,6 +3,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { reportError } from '../../infra/errors.js';
 import { readLanguage, sendRenderedPage } from '../../infra/pages.js';
 import type { ConnectionFailure } from '../schema.js';
+import { listPeopleOfTenant } from './changes.js';
 import {
 	openConnection,
 	receiveConsent,
@@ -30,6 +31,7 @@ import {
 	renderUpdatePage
 } from './pages.js';
 import { OPTIONAL_CONSENTS } from './optional-consents.js';
+import { computeExpectedPeople } from './people.js';
 import { readSetupPage } from './setup-run.js';
 import { makeGuestsDigest } from './update.js';
 
@@ -98,6 +100,9 @@ export function registerConnectionRoutes(app: FastifyInstance, deps: ConnectionD
 					organization: opened.bridge.serverName,
 					role: opened.connection.role,
 					expiresAt: opened.connection.expiresAt,
+					addresses: computeExpectedPeople(opened.bridge.allowlist, opened.connection.people).map(
+						({ email }) => email
+					),
 					setup:
 						deps.setup === null
 							? null
@@ -212,6 +217,10 @@ export function registerConnectionRoutes(app: FastifyInstance, deps: ConnectionD
 					role: connected.connection.role,
 					tenantName: connected.tenant.name,
 					progress: connected.progress,
+					// Those whom the URL gave access to, as no entry names a tenant before it connects.
+					addresses: listPeopleOfTenant(connected.bridge, connected.tenant.id).map(
+						({ email }) => email
+					),
 					appId: deps.config.microsoft.client.clientId
 				})
 			);

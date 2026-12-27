@@ -24,6 +24,7 @@ import {
 } from './bridges/states.js';
 import { findBridge, listBridges, listBridgesIn } from './bridges/store.js';
 import { loadPlatformConfig, type PlatformConfig } from './config.js';
+import { makeExpectedPeopleErasure } from './connections/erasure.js';
 import type { ConnectionDeps } from './connections/flow.js';
 import { endInterruptedSetups, SetupRuns } from './connections/setup-run.js';
 import { makeConnectionMicrosoft, makeSignInRedirectUri } from './connections/microsoft.js';
@@ -122,6 +123,7 @@ async function start(config: PlatformConfig, logger: Logger): Promise<void> {
 
 	const linkPeriodsCopy = makeLinkPeriodsCopy(deps);
 	const traceErasure = makeTraceErasure({ database, logger });
+	const expectedPeopleErasure = makeExpectedPeopleErasure({ database, logger });
 
 	const platform = makeConsolePlatform({
 		bridges: deps,
@@ -204,6 +206,7 @@ async function start(config: PlatformConfig, logger: Logger): Promise<void> {
 	// It reads the bridges' databases, whether their processes run yet or not.
 	linkPeriodsCopy.start();
 	traceErasure.start();
+	expectedPeopleErasure.start();
 
 	installShutdown({
 		service: 'platform',
@@ -219,7 +222,11 @@ async function start(config: PlatformConfig, logger: Logger): Promise<void> {
 			{
 				name: 'workers',
 				run: async () => {
-					await Promise.all([linkPeriodsCopy.stop(), traceErasure.stop()]);
+					await Promise.all([
+						linkPeriodsCopy.stop(),
+						traceErasure.stop(),
+						expectedPeopleErasure.stop()
+					]);
 				}
 			},
 			{ name: 'bridges', run: () => processes.stopAll() },

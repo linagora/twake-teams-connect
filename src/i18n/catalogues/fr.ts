@@ -51,6 +51,8 @@ export const FRENCH: Catalogue = {
 			'Vous vous connectez une fois de plus, avec le même compte, pour que nous lisions le nom et les domaines de votre tenant : cette connexion ne demande que la lecture de votre profil, et aucun jeton n’en est gardé.',
 			'Cette page vous liste ensuite ce qu’il reste à faire dans votre tenant.'
 		],
+		peopleByHand:
+			'Ce qu’il reste à faire dans votre tenant concerne les comptes des personnes que l’organisation a choisies pour lui, à ces adresses e-mail :',
 		continueLabel: 'Continuer vers Microsoft',
 		validity: (expiresAt, formats) =>
 			`Cette URL de connexion ne sert qu’une fois et expire le ${formats.date(expiresAt)}.`,
@@ -108,6 +110,10 @@ export const FRENCH: Catalogue = {
 			intro: `Une fois que vous avez consenti, la plateforme prépare aussi votre tenant, dans votre propre session : elle ajoute l’application ${APP_NAME} à votre tenant, lui accorde les six permissions ci-dessous pour tous les comptes de votre tenant, puis supprime de votre tenant son application d’onboarding et ne garde aucun jeton.`,
 			homeIntro: `Dans le tenant d’accueil de l’organisation, la plateforme attribue aussi l’application aux comptes des personnes de la liste d’autorisation de l’organisation, trouvés par leur adresse e-mail, puis exige l’attribution, afin que seuls ces comptes puissent s’y connecter.`,
 			partnerIntro: `Dans un tenant partenaire, la plateforme invite aussi un compte invité pour chaque personne de la liste d’autorisation de l’organisation dont l’entrée nomme votre tenant, à l’adresse e-mail de son entrée et sous son nom dans l’annuaire de l’organisation, sans l’e-mail d’invitation de Microsoft. Elle attribue ensuite l’application à ces comptes et exige l’attribution, pour que seuls ces comptes puissent s’y connecter. Elle ne crée aucune équipe et n’y ajoute aucun compte invité. Si votre tenant limite qui peut inviter des invités, votre compte a aussi besoin du rôle Inviteur d’invités (Guest Inviter) ou Administrateur d’utilisateurs (User Administrator) de Microsoft Entra, sans quoi Microsoft refuse les invitations, et la page qui suit la préparation le dit.`,
+			peopleIntro: {
+				home: `L’organisation a choisi ces personnes pour votre tenant. La session trouve le compte de chacune à l’adresse e-mail ci-dessous et l’attribue à l’application ${APP_NAME}, pour que la personne puisse s’y connecter :`,
+				partner: `L’organisation a choisi ces personnes pour votre tenant. La session trouve le compte invité de chacune à l’adresse e-mail ci-dessous, en invite un là où votre tenant n’en a pas, et l’attribue à l’application ${APP_NAME}, pour que la personne puisse s’y connecter :`
+			},
 			roles:
 				'Votre compte doit avoir le rôle Administrateur d’applications cloud (Cloud Application Administrator) ou Administrateur d’application (Application Administrator) de Microsoft Entra. Il n’a besoin d’aucune licence Teams.',
 			onboardingTitle: `Ce que l’application d’onboarding ${APP_NAME} peut faire dans votre tenant`,

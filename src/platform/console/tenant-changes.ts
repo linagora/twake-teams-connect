@@ -1,16 +1,18 @@
 import type { FastifyRequest } from 'fastify';
 import { z } from 'zod';
 
-import { tenantId as tenantIdSchema, type Tenant } from '../../config.js';
+import { allowlistSchema, tenantId as tenantIdSchema, type Tenant } from '../../config.js';
 import type { BridgeRunnerDeps } from '../bridges/creation.js';
 import { findOrganizationBridge, type BridgeRow } from '../bridges/store.js';
 import type { TenantsOrAllowlist } from '../bridges/tenants-and-allowlist.js';
 import { normalizeTenants } from '../bridges/tenants.js';
 import { runUntilSaved, type EndLogWords } from '../bridges/until-saved.js';
 import { countTenantAccountsMade } from '../connections/accounts.js';
+import type { ConnectionRequest } from '../connections/ask.js';
 import type { SpentReason } from '../connections/pending.js';
+import { askedPeopleSchema, type AskedPerson } from '../connections/people.js';
 import { describeBridgeProgress, type BridgeProgress } from '../connections/tenants.js';
-import { CONNECTION_ROLES, type ConnectionRole } from '../schema.js';
+import { CONNECTION_ROLES, type ConnectionRole, type ExpectedPerson } from '../schema.js';
 import {
 	askConnectionAs,
 	changeTenantsOrAllowlistAs,
@@ -19,6 +21,8 @@ import {
 } from '../trace/changes.js';
 import { recordChange } from '../trace/recording.js';
 import type { TraceAuthor } from '../trace/store.js';
+import { DIRECTORY_FAILURE, toIssueCode, type IssueCode } from './allowlist-changes.js';
+import type { PeopleListing } from './allowlist-people.js';
 import { makeAuthor } from './author.js';
 import { checkCorrection, type TenantIssue } from './tenant-correction.js';
 
@@ -27,8 +31,16 @@ import { checkCorrection, type TenantIssue } from './tenant-correction.js';
 // the change as that person through the platform's traced changes, and answers in codes that the
 // console words in its own languages, never in the platform's.
 export interface TenantChanges {
-	// Asks a connection URL for the organization's bridge, for the role the body names.
-	askConnection(request: FastifyRequest, organization: string, body: unknown): Promise<ConsoleAsk>;
+	// Asks a connection URL for the organization's bridge, for the role the body names and the people it
+	// chooses. `fetchListing` asks the directory about those who are not on the allowlist, as an addition to
+	// it does: a URL is given for nobody whom the directory does not list, and for none while it cannot
+	// tell.
+	askConnection(
+		request: FastifyRequest,
+		organization: string,
+		body: unknown,
+		fetchListing: FetchPeopleListing
+	): Promise<ConsoleAsk>;
 	// Revokes a connection URL of the organization's bridge that is still pending, by its id.
 	revokeConnection(
 		request: FastifyRequest,
@@ -53,20 +65,34 @@ export interface TenantChanges {
 	): Promise<ConsoleTenantChange>;
 }
 
+export type FetchPeopleListing = (matrixUserIds: readonly string[]) => Promise<PeopleListing>;
+
 // A connection URL given, which the answer holds once: the platform keeps a hash of its token.
 export interface GivenConnection {
 	readonly id: string;
 	readonly role: ConnectionRole;
 	// The tenant that an update URL is for, null for a connection URL.
 	readonly tenantId: string | null;
+	// The people chosen with a connection URL, none for an update URL.
+	readonly people: readonly ExpectedPerson[];
 	readonly url: string;
 	readonly expiresAt: string;
 }
 
+// Why no URL is given for a person whom the ask chooses, by their Matrix account.
+export interface AskedPersonIssue {
+	readonly matrixUserId: string;
+	readonly code: IssueCode | 'not listed';
+}
+
 export type ConsoleAsk =
 	| { readonly kind: 'asked'; readonly connection: GivenConnection }
-	// The body names no role of a connection.
-	| { readonly kind: 'invalid' }
+	// The body names no role of a connection, or is not one, which no issue tells; or it chooses people
+	// whom the bridge would not take on its allowlist, each with why.
+	| { readonly kind: 'invalid'; readonly issues: readonly AskedPersonIssue[] }
+	// People whom the directory does not list, and who are not on the allowlist.
+	| { readonly kind: 'not listed'; readonly issues: readonly AskedPersonIssue[] }
+	| { readonly kind: 'directory unavailable' }
 	// The organization has no bridge.
 	| { readonly kind: 'not found' }
 	// The bridge neither runs nor waits for its home tenant.
@@ -125,10 +151,17 @@ export interface TenantChangesDeps {
 	readonly bridges: BridgeRunnerDeps;
 }
 
-// A connection URL is asked for a role, and an update URL for a connected tenant, by its id, and
-// nothing else, so that a mistyped key asks for nothing.
+// How many people a URL may be asked for at once. The directory is searched for each who is not on the
+// allowlist, while the person who asks waits: an update URL takes the people of a larger organization.
+const MAX_ASKED_PEOPLE = 100;
+
+// A connection URL is asked for a role, with the people it chooses if any, and an update URL for a
+// connected tenant, by its id, and nothing else, so that a mistyped key asks for nothing.
 const askBodySchema = z.union([
-	z.strictObject({ role: z.enum(CONNECTION_ROLES) }),
+	z.strictObject({
+		role: z.enum(CONNECTION_ROLES),
+		people: askedPeopleSchema.max(MAX_ASKED_PEOPLE).optional()
+	}),
 	z.strictObject({ tenantId: tenantIdSchema })
 ]);
 
@@ -210,7 +243,7 @@ export function makeTenantChanges({ bridges }: TenantChangesDeps): TenantChanges
 	};
 
 	return {
-		askConnection: async (request, organization, body) => {
+		askConnection: async (request, organization, body, fetchListing) => {
 			const author = makeAuthor(request);
 			const bridge = await findOrganizationBridge(bridges.database, organization);
 			if (bridge === null) {
@@ -225,16 +258,36 @@ export function makeTenantChanges({ bridges }: TenantChangesDeps): TenantChanges
 			const asked = askBodySchema.safeParse(body);
 			if (!asked.success) {
 				await recordInvalidAsk(bridges, author, bridge.id);
-				return { kind: 'invalid' };
+				return { kind: 'invalid', issues: [] };
 			}
-			const result = await askConnectionAs(
-				bridges,
-				author,
-				bridge.id,
-				'role' in asked.data
-					? { kind: 'connect', role: asked.data.role }
-					: { kind: 'update', tenantId: asked.data.tenantId }
-			);
+			let wanted: ConnectionRequest;
+			if ('role' in asked.data) {
+				const found = await findListedPeople(bridge, asked.data.people ?? [], fetchListing);
+				if (found.kind === 'unavailable') {
+					await recordChange(bridges, author, {
+						action: 'connection.ask',
+						organizationId: bridge.organizationId,
+						targets: [{ kind: 'bridge', id: bridge.id, change: null }],
+						outcome: 'failed',
+						...DIRECTORY_FAILURE
+					});
+					return { kind: 'directory unavailable' };
+				}
+				if (found.kind === 'not listed') {
+					await recordInvalidAsk(bridges, author, bridge.id);
+					return {
+						kind: 'not listed',
+						issues: found.matrixUserIds.map((matrixUserId) => ({
+							matrixUserId,
+							code: 'not listed'
+						}))
+					};
+				}
+				wanted = { kind: 'connect', role: asked.data.role, people: found.people };
+			} else {
+				wanted = { kind: 'update', tenantId: asked.data.tenantId };
+			}
+			const result = await askConnectionAs(bridges, author, bridge.id, wanted);
 			switch (result.kind) {
 				case 'asked':
 					return {
@@ -243,9 +296,18 @@ export function makeTenantChanges({ bridges }: TenantChangesDeps): TenantChanges
 							id: result.connection.id,
 							role: result.connection.role,
 							tenantId: result.connection.forTenantId,
+							people: result.connection.people,
 							url: result.url,
 							expiresAt: result.connection.expiresAt.toISOString()
 						}
+					};
+				case 'invalid people':
+					return {
+						kind: 'invalid',
+						issues: result.issues.map(({ matrixUserId, message }) => ({
+							matrixUserId,
+							code: toIssueCode(message)
+						}))
 					};
 				case 'not found':
 				case 'not running':
@@ -322,6 +384,38 @@ export function makeTenantChanges({ bridges }: TenantChangesDeps): TenantChanges
 				staysInTenant: await describeStaying(bridges.database, bridge.id, disconnected)
 			};
 		}
+	};
+}
+
+type ListedPeople =
+	| { readonly kind: 'listed'; readonly people: readonly AskedPerson[] }
+	| { readonly kind: 'not listed'; readonly matrixUserIds: readonly string[] }
+	| { readonly kind: 'unavailable' };
+
+// The people of an ask, each at the address that it gives, or else at the directory's: those who are on the
+// allowlist keep their entry's, and are chosen whatever the directory says of them.
+async function findListedPeople(
+	bridge: BridgeRow,
+	people: readonly AskedPerson[],
+	fetchListing: FetchPeopleListing
+): Promise<ListedPeople> {
+	if (people.length === 0) return { kind: 'listed', people };
+	const entries = new Set(
+		allowlistSchema.parse(bridge.allowlist).map(({ matrixUserId }) => matrixUserId)
+	);
+	const added = people
+		.map(({ matrixUserId }) => matrixUserId)
+		.filter((matrixUserId) => !entries.has(matrixUserId));
+	if (added.length === 0) return { kind: 'listed', people };
+	const listing = await fetchListing([...new Set(added)]);
+	if (listing.kind === 'unavailable') return { kind: 'unavailable' };
+	if (listing.notListed.length > 0) return { kind: 'not listed', matrixUserIds: listing.notListed };
+	return {
+		kind: 'listed',
+		people: people.map(({ matrixUserId, email }) => ({
+			matrixUserId,
+			email: email ?? listing.mails.get(matrixUserId) ?? null
+		}))
 	};
 }
 

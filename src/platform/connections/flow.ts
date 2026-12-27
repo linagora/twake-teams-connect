@@ -30,7 +30,6 @@ import {
 	startSetupRun,
 	type SetupRuns
 } from './setup-run.js';
-import { deleteTenantSetup } from './setups.js';
 import {
 	claimConnection,
 	findConnection,
@@ -299,16 +298,7 @@ export async function receiveSignIn(
 		deps.logger.warn({ ...ids, tenantId: consentedId }, 'connection organization unusable');
 		return fail(deps, 'sign-in', 'unusable organization', opened, consentedId);
 	}
-	const connected = await connectTenant(deps, opened, tenant);
-	// A tenant connected by hand has no record of a session: one left by an earlier connection of the
-	// same tenant would say that a session set it up.
-	if (connected.kind === 'connected') {
-		await deleteTenantSetup(deps.database, {
-			bridgeId: connected.bridge.id,
-			tenantId: connected.tenant.id
-		});
-	}
-	return connected;
+	return connectTenant(deps, opened, tenant);
 }
 
 // What a request to start the session carries of the page's boxes: the digest of the guest accounts that the
@@ -519,10 +509,9 @@ async function receiveOnboarding(
 // Connects the tenant that the session's token reads, then hands the session to the turn that makes the
 // steps, which ends it. A session that does not get that far is ended here, with the deletion of the
 // onboarding app, which leaves none of it in the tenant, and the token goes with it. The tenant is
-// recorded incomplete once it connects, before the first step, so that a platform that stops among the
-// steps leaves it so; a platform that stops between the connection and the record leaves a connected
-// tenant that reads as set up by hand, with the onboarding app still in it: the window is one write
-// wide, and the admin guide tells the tenant admin to delete that app where the page never came.
+// recorded incomplete in the save that connects it, with the people of the URL on the allowlist, so that a
+// platform that stops before the steps, or among them, leaves a tenant that an update URL finishes: its
+// session does the steps, and deletes the onboarding app that this one left.
 //
 // The session of an update URL does the same for a tenant that is connected already: it checks that the
 // account signed in to the tenant that the URL names, which is all it reads there before it writes
@@ -752,7 +741,13 @@ async function connectTenant(
 					// no account to be named by.
 					readAuthor(connection),
 					bridge.id,
-					{ kind: 'connection', connectionId: connection.id, role: connection.role, tenant },
+					{
+						kind: 'connection',
+						connectionId: connection.id,
+						role: connection.role,
+						tenant,
+						isBySession: step === 'onboarding'
+					},
 					listener
 				),
 			END_LOG_WORDS

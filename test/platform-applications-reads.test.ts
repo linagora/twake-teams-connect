@@ -197,16 +197,15 @@ describe('what Twake Pro and the Twake dashboard read of the platform', () => {
 		if (id === undefined) throw new Error('The platform told no id for the bridge');
 		return id;
 	};
-	// A connection URL, for a role, or an update URL, for a connected tenant.
+	// A connection URL, for a role, with the people it gives access to, if it names any, or an update URL,
+	// for a connected tenant.
 	const askConnection = async (
 		bridgeId: string,
-		request: 'home' | 'partner' | { readonly tenantId: string }
+		request:
+			| { readonly role: 'home' | 'partner'; readonly people?: readonly object[] }
+			| { readonly tenantId: string }
 	): Promise<string> => {
-		const asked = await platform.callApi(
-			'POST',
-			`/bridges/${bridgeId}/connections`,
-			typeof request === 'string' ? { role: request } : request
-		);
+		const asked = await platform.callApi('POST', `/bridges/${bridgeId}/connections`, request);
 		expect(asked.status).toBe(201);
 		const { id, url } = asked.body as { id: string; url: string };
 		platform.logGuard.addCanary(url.split('/').at(-1) ?? '');
@@ -375,18 +374,25 @@ describe('what Twake Pro and the Twake dashboard read of the platform', () => {
 			teamsUserId: randomUUID(),
 			brokenAt: BROKEN_AT
 		});
-		// The connection URLs that are not used yet: two for a partner tenant of the bridge that runs,
-		// the second of which a tenant admin tried and refused the consent of, and one for the home
-		// tenant that the other waits for.
-		const acmeConnection = await askConnection(acme, 'partner');
-		const acmeFailedConnection = await askConnection(acme, 'partner');
+		// The connection URLs that are not used yet: two for a partner tenant of the bridge that runs, the
+		// first of which names the people it gives access to, one on the allowlist and one who is not, and
+		// the second of which a tenant admin tried and refused the consent of; and one for the home tenant
+		// that the other waits for.
+		const acmeConnection = await askConnection(acme, {
+			role: 'partner',
+			people: [
+				{ matrixUserId: '@adam:acme.example.com' },
+				{ matrixUserId: '@rob:acme.example.com', email: 'rob@acme.example.com' }
+			]
+		});
+		const acmeFailedConnection = await askConnection(acme, { role: 'partner' });
 		await failConnection(
 			platform.databaseUrl,
 			acmeFailedConnection,
 			'consent refused',
 			CONSENT_REFUSED_AT
 		);
-		const globexConnection = await askConnection(globex, 'home');
+		const globexConnection = await askConnection(globex, { role: 'home' });
 		// An update URL, for the home tenant that a person was added to since its session.
 		const acmeUpdate = await askConnection(acme, { tenantId: ACME_HOME.id });
 

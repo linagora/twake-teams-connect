@@ -51,9 +51,27 @@ export interface ConnectPageView {
 	readonly organization: string;
 	readonly role: ConnectionRole;
 	readonly expiresAt: Date;
+	// The addresses of the people whom the organization admin chose with the URL, which a tenant admin reads
+	// before they sign in, or none.
+	readonly addresses: readonly string[];
 	// Where the button goes, on the platform: it sends the browser to Microsoft's admin consent.
 	readonly continuePath: string;
 	readonly setup: SetupLinks | null;
+}
+
+function renderAddresses(addresses: readonly string[]): string {
+	const items = addresses.map((address) => `<li><code>${escapeHtml(address)}</code></li>`);
+	return `<ul>${items.join('')}</ul>`;
+}
+
+// Whose accounts the steps left to do by hand are for, or nothing where the organization chose nobody.
+function renderPeopleByHand(language: Language, addresses: readonly string[]): readonly string[] {
+	return addresses.length === 0
+		? []
+		: [
+				`<p>${escapeHtml(CATALOGUES[language].connection.peopleByHand)}</p>`,
+				renderAddresses(addresses)
+			];
 }
 
 export function renderConnectPage(language: Language, view: ConnectPageView): RenderedPage {
@@ -75,6 +93,7 @@ export function renderConnectPage(language: Language, view: ConnectPageView): Re
 			`<ul>${permissions.join('')}</ul>`,
 			`<h2>${escapeHtml(text.nextTitle)}</h2>`,
 			`<ol>${next.join('')}</ol>`,
+			...renderPeopleByHand(language, view.addresses),
 			`<p><a class="continue" href="${escapeHtml(view.continuePath)}">${escapeHtml(text.continueLabel)}</a></p>`,
 			`<p class="note">${escapeHtml(text.validity(view.expiresAt, FORMATS[language]))}</p>`
 		])
@@ -106,6 +125,12 @@ function renderSetupConnectPage(
 			`<h2>${escapeHtml(text.setup.title)}</h2>`,
 			`<p>${escapeHtml(text.setup.intro)}</p>`,
 			`<p>${escapeHtml(view.role === 'home' ? text.setup.homeIntro : text.setup.partnerIntro)}</p>`,
+			...(view.addresses.length === 0
+				? []
+				: [
+						`<p>${escapeHtml(text.setup.peopleIntro[view.role])}</p>`,
+						renderAddresses(view.addresses)
+					]),
 			`<p>${escapeHtml(text.setup.roles)}</p>`,
 			`<h2>${escapeHtml(text.setup.onboardingTitle)}</h2>`,
 			`<p>${escapeHtml(text.setup.onboardingIntro)}</p>`,
@@ -213,11 +238,6 @@ export interface UpdatePageView {
 export function renderUpdatePage(language: Language, view: UpdatePageView): RenderedPage {
 	const text = CATALOGUES[language].connection;
 	const { update } = text;
-	const people = view.addresses.map((address) => `<li><code>${escapeHtml(address)}</code></li>`);
-	const departures = view.departures.map(
-		(address) => `<li><code>${escapeHtml(address)}</code></li>`
-	);
-	const guests = view.guests.map((address) => `<li><code>${escapeHtml(address)}</code></li>`);
 	const permissions = view.scopes.map(
 		(scope) =>
 			`<li><code>${escapeHtml(scope)}</code> ${escapeHtml(text.setup.onboardingPermissions[scope])}</li>`
@@ -240,15 +260,18 @@ export function renderUpdatePage(language: Language, view: UpdatePageView): Rend
 			`<h1>${escapeHtml(update.title)}</h1>`,
 			`<p>${escapeHtml(update.intro(view.organization, text.rolePhrase[view.role]))}</p>`,
 			`<h2>${escapeHtml(update.changesTitle)}</h2>`,
-			...(people.length === 0 && departures.length === 0
+			...(view.addresses.length === 0 && view.departures.length === 0
 				? [`<p>${escapeHtml(update.noChanges)}</p>`]
 				: []),
-			...(people.length === 0
+			...(view.addresses.length === 0
 				? []
-				: [`<p>${escapeHtml(update.changesIntro[view.role])}</p>`, `<ul>${people.join('')}</ul>`]),
-			...(departures.length === 0
+				: [
+						`<p>${escapeHtml(update.changesIntro[view.role])}</p>`,
+						renderAddresses(view.addresses)
+					]),
+			...(view.departures.length === 0
 				? []
-				: [`<p>${escapeHtml(update.leftIntro)}</p>`, `<ul>${departures.join('')}</ul>`]),
+				: [`<p>${escapeHtml(update.leftIntro)}</p>`, renderAddresses(view.departures)]),
 			`<h2>${escapeHtml(update.againTitle)}</h2>`,
 			`<p>${escapeHtml(update.again)}</p>`,
 			`<p>${escapeHtml(text.setup.roles)}</p>`,
@@ -274,7 +297,7 @@ export function renderUpdatePage(language: Language, view: UpdatePageView): Rend
 									`<h2>${escapeHtml(update.deleteTitle)}</h2>`,
 									...(view.isListChanged ? [renderAlert(update.deleteChanged, ticksCleared)] : []),
 									`<p>${escapeHtml(update.deleteIntro)}</p>`,
-									`<ul>${guests.join('')}</ul>`,
+									renderAddresses(view.guests),
 									// The accounts listed above that the box does not cover, whatever the reason: the
 									// page does not say it, which would tell who reads it that another organization
 									// names one.
@@ -332,6 +355,8 @@ export interface ConnectedPageView {
 	readonly role: ConnectionRole;
 	readonly tenantName: string;
 	readonly progress: BridgeProgress;
+	// The addresses that the URL's page listed, since the URL that was used opens no page any more.
+	readonly addresses: readonly string[];
 	// The platform's app registration, which the partner tenant's script takes as its -AppId.
 	readonly appId: string;
 }
@@ -352,6 +377,7 @@ export function renderConnectedPage(language: Language, view: ConnectedPageView)
 			`<h2>${escapeHtml(text.leftTitle)}</h2>`,
 			`<p>${escapeHtml(text.leftIntro)}</p>`,
 			`<ol>${steps.map((step) => `<li>${escapeHtml(step)}</li>`).join('')}</ol>`,
+			...renderPeopleByHand(language, view.addresses),
 			...(view.role === 'partner' ? [`<p>${escapeHtml(text.script(view.appId))}</p>`] : [])
 		])
 	};

@@ -48,6 +48,8 @@ export const ENGLISH: Catalogue = {
 			'You sign in once more, with the same account, so that we read your tenant’s name and domains: that sign-in only asks to read your profile, and no token of it is kept.',
 			'This page then lists what is left to do in your tenant.'
 		],
+		peopleByHand:
+			'What is left to do in your tenant concerns the accounts of the people whom the organization chose for it, at these email addresses:',
 		continueLabel: 'Continue to Microsoft',
 		validity: (expiresAt, formats) =>
 			`This connection URL works once and expires on ${formats.date(expiresAt)}.`,
@@ -103,6 +105,10 @@ export const ENGLISH: Catalogue = {
 			intro: `Once you consent, the platform also sets your tenant up, in your own session: it adds the ${APP_NAME} app to your tenant, grants it the six permissions below for every account of your tenant, then deletes its onboarding app from your tenant and keeps no token.`,
 			homeIntro: `In the organization’s home tenant, the platform also assigns the app to the accounts of the people on the organization’s allowlist, found by their email address, and then requires assignment, so that only these accounts can sign in to it.`,
 			partnerIntro: `In a partner tenant, the platform also invites a guest account for each person on the organization’s allowlist whose entry names your tenant, at the email address of their entry and under their name in the organization’s directory, without Microsoft’s invitation email. It then assigns the app to these accounts and requires assignment, so that only they can sign in to it. It makes no team and adds no guest account to one. Where your tenant restricts who may invite guests, your account also needs the Guest Inviter or the User Administrator role of Microsoft Entra, or Microsoft refuses the invitations, and the page that follows the setup says so.`,
+			peopleIntro: {
+				home: `The organization chose these people for your tenant. The session finds the account of each at the email address below and assigns it to the ${APP_NAME} app, so that the person can sign in to it:`,
+				partner: `The organization chose these people for your tenant. The session finds the guest account of each at the email address below, invites one where your tenant has none, and assigns it to the ${APP_NAME} app, so that the person can sign in to it:`
+			},
 			roles:
 				'Your account needs the Cloud Application Administrator or the Application Administrator role of Microsoft Entra. It needs no Teams licence.',
 			onboardingTitle: `What the ${APP_NAME} onboarding app may do in your tenant`,

@@ -299,6 +299,8 @@ describe("the console's tenants of an organization", () => {
 				role: 'home',
 				// A connection URL is for no tenant that is connected: an update URL names its tenant.
 				tenantId: null,
+				// The console asks for a URL that gives access to nobody.
+				people: [],
 				url: expect.stringMatching(
 					/^http:\/\/127\.0\.0\.1:\d+\/connect\/[A-Za-z0-9_-]{43}$/
 				) as string,
