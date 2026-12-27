@@ -2,6 +2,10 @@
 {{- if not (or .Values.notificationService.existingSecret .Values.notificationService.secretEnv) }}
 {{- fail "notificationService.existingSecret or notificationService.secretEnv gives the notification service its secret settings" }}
 {{- end }}
+{{- $config := .Values.notificationService.config }}
+{{- if and $config.microsoftAppTenantId (or $config.homeTenantId $config.homeserverUrl $config.homeserverName) }}
+{{- fail "notificationService.config.microsoftAppTenantId has the notification service go by its tenant registry: leave homeTenantId, homeserverUrl and homeserverName empty" }}
+{{- end }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:

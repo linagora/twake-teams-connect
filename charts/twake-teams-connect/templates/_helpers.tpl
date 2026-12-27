@@ -181,13 +181,24 @@ to start a bridge, which the platform would only find out later */}}
 {{ add (div (int (required "platform.config.shutdownDeadlineMs sets how long the platform takes to stop" .Values.platform.config.shutdownDeadlineMs)) 1000) 10 }}
 {{- end }}
 
+{{- /* The one path at which a homeserver calls a push gateway */}}
+{{- define "twake-teams-connect.notificationService.pushGatewayPath" -}}
+/_matrix/push/v1/notify
+{{- end }}
+
 {{- /* The notification service's settings that are not secret, by variable name. The adapter is
 always Graph, as the bridge's */}}
 {{- define "twake-teams-connect.notificationService.env" -}}
 {{- $config := .Values.notificationService.config -}}
-{{- $pushGatewayUrl := printf "http://%s.%s.svc:%v/_matrix/push/v1/notify" (include "twake-teams-connect.notificationService.name" .) .Release.Namespace .Values.notificationService.service.port -}}
+{{- $ingress := .Values.notificationService.ingress -}}
+{{- $address := printf "http://%s.%s.svc:%v" (include "twake-teams-connect.notificationService.name" .) .Release.Namespace .Values.notificationService.service.port -}}
+{{- if and $ingress.enabled $ingress.pushGateway -}}
+{{- $address = printf "https://%s" $ingress.host -}}
+{{- end -}}
+{{- $pushGatewayUrl := printf "%s%s" $address (include "twake-teams-connect.notificationService.pushGatewayPath" .) -}}
 {{- $settings := dict
   "HOME_TENANT_ID" $config.homeTenantId
+  "MICROSOFT_APP_TENANT_ID" $config.microsoftAppTenantId
   "MICROSOFT_CLIENT_ID" $config.microsoftClientId
   "HOMESERVER_URL" $config.homeserverUrl
   "HOMESERVER_NAME" $config.homeserverName
