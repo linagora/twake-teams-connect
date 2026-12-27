@@ -249,6 +249,14 @@ export const CONNECTION_FAILURES = [
 ] as const;
 export type ConnectionFailure = (typeof CONNECTION_FAILURES)[number];
 
+// A person chosen with a connection URL, who is to have access to the tenant that connects through it:
+// their Matrix account, and the address of their Microsoft account there, as an entry of the allowlist
+// has them. The tenant, which the entry names, is known only once it connects.
+export interface ExpectedPerson {
+	readonly matrixUserId: string;
+	readonly email: string;
+}
+
 // The connection URLs a platform admin asked for, to give a tenant admin. The URL's token is not
 // kept, a hash of it is: whoever reads the database cannot rebuild a URL. A connection stays pending
 // until its tenant is connected, which sets its tenant and its time, until it expires, or until it
@@ -271,6 +279,10 @@ export const connections = platform.table(
 		// The tenant that an update URL is for, null for a connection URL, whose tenant is the one that
 		// connects through it.
 		forTenantId: uuid('for_tenant_id'),
+		// The people chosen with a connection URL, in the order they were given: none for an update URL,
+		// whose people the allowlist names. They are kept while the URL is pending, and erased once it is
+		// used, revoked or expired, or the bridge deleted.
+		people: jsonb('people').$type<readonly ExpectedPerson[]>().notNull().default([]),
 		revokedAt: timestamp('revoked_at', { withTimezone: true }),
 		// Who asked for the URL, as the trace names an author: its use is recorded under them, since
 		// the tenant admin who uses it has no account to be named by.
@@ -371,6 +383,8 @@ export const tenantSetups = platform.table(
 		browserHash: text('browser_hash'),
 		// The steps of the session as they run, and the people it left, for the page.
 		progress: jsonb('progress'),
+		// Null from the save that connects the tenant until the session starts its steps, and for a setup
+		// that the platform did not follow.
 		startedAt: timestamp('started_at', { withTimezone: true }),
 		// Null while the session runs: a session that the platform did not survive is ended by the
 		// platform's next start, still `incomplete`.

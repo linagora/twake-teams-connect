@@ -1,0 +1,1 @@
+ALTER TABLE "platform"."connections" ADD COLUMN "people" jsonb DEFAULT '[]'::jsonb NOT NULL;

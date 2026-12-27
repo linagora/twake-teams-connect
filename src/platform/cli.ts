@@ -25,6 +25,10 @@ const USAGE = [
 	'       platform bridges set-language <bridge id>',
 	"                               --language <the bridge bot's: de, en, es, fr, it, ru or vi>",
 	'       platform bridges connection-url <bridge id> --role <home|partner>',
+	'                               [--people <file of the people the tenant gives access to>]',
+	'                               ([{ "matrixUserId": "@…", "email": "…" }], the address of a person on',
+	'                               the allowlist being optional; without people, the allowlist names',
+	'                               them once the tenant is connected)',
 	'       platform bridges connection-url <bridge id> --tenant <tenant id>',
 	'       platform bridges connection-urls <bridge id>',
 	'       platform bridges revoke-connection-url <bridge id> <connection id>',
@@ -125,15 +129,21 @@ async function readRequest(args: readonly string[]): Promise<ApiRequest> {
 		return { method: 'GET', path: `${bridgePath}/statements/${encodeURIComponent(month)}` };
 	}
 	if (command === 'connection-url') {
-		// A connection URL is for a role, an update URL for a connected tenant: one or the other.
-		const values = readOptions(options, ['role', 'tenant']);
+		// A connection URL is for a role, and may choose its people, and an update URL is for a connected
+		// tenant: one or the other.
+		const values = readOptions(options, ['role', 'people', 'tenant']);
 		const role = values.get('role');
+		const people = values.get('people');
 		const tenant = values.get('tenant');
 		if ((role === undefined) === (tenant === undefined)) throw new CommandLineError('');
+		if (people !== undefined && role === undefined) throw new CommandLineError('');
 		return {
 			method: 'POST',
 			path: `${bridgePath}/connections`,
-			body: role === undefined ? { tenantId: tenant } : { role }
+			body:
+				role === undefined
+					? { tenantId: tenant }
+					: { role, people: people === undefined ? undefined : await readJsonFile(people) }
 		};
 	}
 	if (command === 'connection-urls') {

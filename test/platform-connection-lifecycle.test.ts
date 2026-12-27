@@ -288,6 +288,7 @@ describe('the life of a connection URL', () => {
 				bridgeId: listedId,
 				role,
 				tenantId: null,
+				people: [],
 				createdAt: expect.any(String) as string,
 				expiresAt,
 				failure: null

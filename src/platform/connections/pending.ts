@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import type { BridgeRunnerDeps } from '../bridges/creation.js';
 import { findBridge, type BridgeRow } from '../bridges/store.js';
+import { computeExpectedPeople } from './people.js';
 import {
 	findBridgeConnection,
 	listPendingConnections,
@@ -25,15 +26,23 @@ export type PendingResult =
 	| { readonly kind: 'listed'; readonly connections: readonly ConnectionRow[] }
 	| { readonly kind: 'not found' };
 
-// The connection URLs of a bridge that its tenant admins could still use, the oldest first. A bridge
-// that is deleted has none that can be: it is not found, as for an ask.
+// The connection URLs of a bridge that its tenant admins could still use, the oldest first, with their
+// people as the allowlist has them now. A bridge that is deleted has none that can be: it is not found, as
+// for an ask.
 export async function fetchPendingConnections(
 	deps: Pick<BridgeRunnerDeps, 'database'>,
 	bridgeId: string
 ): Promise<PendingResult> {
 	const bridge = await findBridge(deps.database, bridgeId);
 	if (bridge === null || bridge.state === 'deleted') return { kind: 'not found' };
-	return { kind: 'listed', connections: await listPendingConnections(deps.database, bridge.id) };
+	const pending = await listPendingConnections(deps.database, bridge.id);
+	return {
+		kind: 'listed',
+		connections: pending.map((connection) => ({
+			...connection,
+			people: computeExpectedPeople(bridge.allowlist, connection.people)
+		}))
+	};
 }
 
 export type RevocationResult =

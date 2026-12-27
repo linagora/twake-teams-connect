@@ -1,13 +1,15 @@
-import { and, asc, eq, gt, inArray, isNull, lt, type SQL } from 'drizzle-orm';
+import { and, asc, eq, gt, inArray, isNull, lt, ne, or, sql, type SQL } from 'drizzle-orm';
 
 import { hashToken, type Sealed } from '../../infra/crypto.js';
-import type { DatabaseHandle } from '../../infra/db.js';
+import type { DatabaseHandle, DatabaseTransaction } from '../../infra/db.js';
+import { makeLiveBridgeCondition } from '../bridges/store.js';
 import {
 	connectionAttempts,
 	connections,
 	type ConnectionFailure,
 	type ConnectionRole,
-	type ConnectionStep
+	type ConnectionStep,
+	type ExpectedPerson
 } from '../schema.js';
 import { makeAuthorColumns, type TraceAuthor } from '../trace/store.js';
 
@@ -16,6 +18,12 @@ export type AttemptRow = typeof connectionAttempts.$inferSelect;
 
 // A connection that was just revoked, with the time it was.
 export type RevokedConnectionRow = ConnectionRow & { readonly revokedAt: Date };
+
+// The people of a URL as they are saved: none where the deletion of the bridge has started, which erases
+// those of its URLs.
+function makePeopleValue(bridgeId: string, people: readonly ExpectedPerson[]): SQL {
+	return sql`case when ${makeLiveBridgeCondition(bridgeId)} then ${JSON.stringify(people)}::jsonb else '[]'::jsonb end`;
+}
 
 export async function saveConnection(
 	database: DatabaseHandle,
@@ -26,14 +34,21 @@ export async function saveConnection(
 		readonly expiresAt: Date;
 		// The connected tenant that an update URL is for, none for a connection URL.
 		readonly forTenantId?: string;
+		// The people chosen with a connection URL, none for an update URL.
+		readonly people?: readonly ExpectedPerson[];
 		// Who asked for the URL, whose use is recorded under them.
 		readonly author: TraceAuthor;
 	}
 ): Promise<ConnectionRow> {
-	const { token, author, ...rest } = values;
+	const { token, author, people = [], ...rest } = values;
 	const [saved] = await database.db
 		.insert(connections)
-		.values({ ...rest, ...makeAuthorColumns(author), tokenHash: hashToken(token) })
+		.values({
+			...rest,
+			...makeAuthorColumns(author),
+			tokenHash: hashToken(token),
+			...(people.length === 0 ? {} : { people: makePeopleValue(rest.bridgeId, people) })
+		})
 		.returning();
 	if (saved === undefined) throw new Error('The connection was not saved');
 	return saved;
@@ -93,9 +108,9 @@ export async function listPendingConnections(
 		.orderBy(asc(connections.createdAt), asc(connections.id));
 }
 
-// Revokes a connection of the bridge that is still pending, which then serves no more. Two requests
-// do not both revoke it: the one that finds it used, expired or revoked already, or not the
-// bridge's, gets null.
+// Revokes a connection of the bridge that is still pending, which then serves no more, and whose people
+// are erased. Two requests do not both revoke it: the one that finds it used, expired or revoked already,
+// or not the bridge's, gets null.
 export async function saveConnectionRevoked(
 	database: DatabaseHandle,
 	bridgeId: string,
@@ -104,10 +119,54 @@ export async function saveConnectionRevoked(
 	const now = new Date();
 	const [revoked] = await database.db
 		.update(connections)
-		.set({ revokedAt: now })
+		.set({ revokedAt: now, people: [] })
 		.where(and(eq(connections.id, id), eq(connections.bridgeId, bridgeId), isPending(now)))
 		.returning();
 	return revoked === undefined ? null : { ...revoked, revokedAt: now };
+}
+
+// Erases the people of a connection as its tenant gives them access: the allowlist has them from then on.
+export async function eraseExpectedPeople(tx: DatabaseTransaction, id: string): Promise<void> {
+	await tx.update(connections).set({ people: [] }).where(eq(connections.id, id));
+}
+
+// Takes people off the bridge's connections, as its allowlist lets them go: a tenant that connects later
+// through one of them gives them no access.
+export async function removeExpectedPeople(
+	tx: DatabaseTransaction,
+	bridgeId: string,
+	matrixUserIds: readonly string[]
+): Promise<void> {
+	if (matrixUserIds.length === 0) return;
+	await tx
+		.update(connections)
+		.set({
+			people: sql`(select coalesce(jsonb_agg(person order by place), '[]'::jsonb) from jsonb_array_elements(${connections.people}) with ordinality as chosen(person, place) where person ->> 'matrixUserId' not in ${matrixUserIds})`
+		})
+		.where(and(eq(connections.bridgeId, bridgeId), ne(connections.people, [])));
+}
+
+// Erases the people of the connections that connect nobody any more, and tells how many had some: those
+// that expired, and those used before this time, whose tenant would have taken their people had it been
+// saved. A connection used since is left alone, as its tenant may be about to take them.
+export async function eraseSpentPeople(
+	database: DatabaseHandle,
+	usedBefore: Date
+): Promise<number> {
+	const erased = await database.db
+		.update(connections)
+		.set({ people: [] })
+		.where(
+			and(
+				ne(connections.people, []),
+				or(
+					and(isNull(connections.usedAt), lt(connections.expiresAt, new Date())),
+					lt(connections.usedAt, usedBefore)
+				)
+			)
+		)
+		.returning({ id: connections.id });
+	return erased.length;
 }
 
 // Saves a leg of a connection that Microsoft will send the browser back from, once, under the hash

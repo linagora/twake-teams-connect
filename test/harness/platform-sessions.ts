@@ -4,11 +4,16 @@ import type { FakeMicrosoft } from './fake-microsoft.js';
 import type { RunningPlatform } from './platform.js';
 import { waitUntil } from './wait.js';
 
-// What a tenant admin asks the platform for: the connection URL of a partner or of a home tenant, or the
-// update URL of a tenant that a session set up; or the URL that they hold already, as the one that the page
-// of an incomplete setup gave them.
+// The URL whose session a tenant admin goes through: the connection URL of a partner or of a home tenant,
+// with the people it gives access to, if it names any, or the update URL of a tenant that a session set up;
+// or the URL that they hold already, as the one that the page of an incomplete setup gave them.
 export type SessionAsk =
-	{ readonly role: 'partner' | 'home' } | { readonly tenantId: string } | { readonly url: string };
+	| {
+			readonly role: 'partner' | 'home';
+			readonly people?: readonly { readonly matrixUserId: string; readonly email?: string }[];
+	  }
+	| { readonly tenantId: string }
+	| { readonly url: string };
 
 // How the tenant admin starts the session from the page of its URL: through the link, which an update URL
 // whose page has no box shows, or through the form of its boxes, with the boxes named ticked, as a browser

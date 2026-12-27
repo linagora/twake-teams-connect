@@ -13,8 +13,11 @@ import {
 } from '../../config.js';
 import { summarizeError, type LogIds } from '../../infra/errors.js';
 import { findServerName } from '../../infra/matrix-ids.js';
+import { computeAllowlistWithPeople } from '../connections/people.js';
+import { deleteTenantSetup, saveSetupToCome } from '../connections/setups.js';
+import { eraseExpectedPeople, findConnection, removeExpectedPeople } from '../connections/store.js';
 import { computeConnectedTenants } from '../connections/tenants.js';
-import { WAITING_FOR_HOME_TENANT, type ConnectionRole } from '../schema.js';
+import { WAITING_FOR_HOME_TENANT, type ConnectionRole, type ExpectedPerson } from '../schema.js';
 import {
 	describeFailure,
 	describeReadiness,
@@ -27,7 +30,13 @@ import {
 	type CreationStep
 } from './creation.js';
 import { endLinksAndStop } from './deletion.js';
-import { findBridge, saveBridgeWaiting, saveTenantsAndAllowlist, type BridgeRow } from './store.js';
+import {
+	findBridge,
+	saveBridgeWaiting,
+	saveTenantsAndAllowlist,
+	type BridgeRow,
+	type SaveAlongside
+} from './store.js';
 import { hasHomeTenant, normalizeTenants, waitingTenantsSchema } from './tenants.js';
 
 type TenantsSetting = z.output<typeof tenantsSchema>;
@@ -48,11 +57,11 @@ export interface EntryRequest {
 
 // A change a platform admin asks for: the bridge's tenants, or its allowlist, in the bridge's
 // formats. Tenants without a home tenant make the bridge wait for one. A connection joins a tenant,
-// in its role, to the tenants as they are when the change runs; a correction changes the name and
-// the email domains of one of them, and a disconnection takes one out, which the console asks for,
-// each reading the tenants under the bridge's lock as a connection does, so that none loses a
-// tenant that another change joined meanwhile. An entry is set or taken away in the allowlist as it
-// is then (`null` takes it away).
+// in its role, to the tenants as they are when the change runs, and gives the people of its URL
+// access to it; a correction changes the name and the email domains of one of them, and a
+// disconnection takes one out, which the console asks for, each reading the tenants under the
+// bridge's lock as a connection does, so that none loses a tenant that another change joined
+// meanwhile. An entry is set or taken away in the allowlist as it is then (`null` takes it away).
 export type TenantsOrAllowlist =
 	| { readonly kind: 'tenants'; readonly tenants: unknown }
 	| { readonly kind: 'allowlist'; readonly allowlist: unknown }
@@ -62,6 +71,9 @@ export type TenantsOrAllowlist =
 			readonly connectionId: string;
 			readonly role: ConnectionRole;
 			readonly tenant: Tenant;
+			// Whether the tenant admin's session joins the tenant, which goes on with its setup, or their
+			// consent alone, after which the tenant is set up by hand.
+			readonly isBySession: boolean;
 	  }
 	| {
 			readonly kind: 'entry';
@@ -81,9 +93,17 @@ type EntryChange = Extract<TenantsOrAllowlist, { readonly kind: 'entry' }>;
 type CorrectionChange = Extract<TenantsOrAllowlist, { readonly kind: 'correction' }>;
 type DisconnectionChange = Extract<TenantsOrAllowlist, { readonly kind: 'disconnection' }>;
 
+// The connection that joins a tenant to the bridge's, with the people that its URL gives access to it.
+interface Joining {
+	readonly connection: ConnectionChange;
+	readonly people: readonly ExpectedPerson[];
+}
+
 // A change of one of the bridge's settings, which a connection, an entry, a correction and a
 // disconnection become once they have read the settings.
-type SettingChange = Extract<TenantsOrAllowlist, { readonly kind: 'tenants' | 'allowlist' }>;
+type SettingChange =
+	| { readonly kind: 'tenants'; readonly tenants: unknown; readonly joining?: Joining }
+	| { readonly kind: 'allowlist'; readonly allowlist: unknown };
 
 // What a change that reads the settings asks of them, or why it asks nothing: the bridge has no
 // such tenant or entry, or what it would make is not what the bridge takes.
@@ -148,7 +168,7 @@ export function changeTenantsOrAllowlist(
 		if (change.kind === 'entry' && bridge.state !== 'running') {
 			return { kind: 'not running', bridge };
 		}
-		const requested = readChange(bridge, change);
+		const requested = await readChange(deps, bridge, change);
 		if (requested.kind === 'invalid' || requested.kind === 'not found') return requested;
 		const isWaiting = bridge.state === WAITING_FOR_HOME_TENANT;
 		const losesHomeTenant =
@@ -162,7 +182,7 @@ export function changeTenantsOrAllowlist(
 				const ended = await endLinksAndWait(deps, bridge);
 				if (ended !== null) return ended;
 			}
-			return saveTenantsAndRunSteps(deps, bridge, checked.tenants, listener);
+			return saveTenantsAndRunSteps(deps, bridge, checked.tenants, requested, listener);
 		}
 		if (bridge.state !== 'running') return { kind: 'not running', bridge };
 		return changeRunningBridge(deps, bridge, requested, listener);
@@ -171,13 +191,21 @@ export function changeTenantsOrAllowlist(
 
 // What a change asks of the bridge's settings, read in the bridge's turn: a change of the tenants or
 // of the allowlist asks what it says, and the others read the settings as they are.
-function readChange(bridge: BridgeRow, change: TenantsOrAllowlist): ReadChange {
+async function readChange(
+	deps: BridgeRunnerDeps,
+	bridge: BridgeRow,
+	change: TenantsOrAllowlist
+): Promise<ReadChange> {
 	switch (change.kind) {
 		case 'tenants':
 		case 'allowlist':
 			return change;
-		case 'connection':
-			return readConnection(bridge, change);
+		case 'connection': {
+			// The people are read in the bridge's turn too, which a change of the allowlist may have taken off
+			// the URL since the tenant admin opened it.
+			const url = await findConnection(deps.database, change.connectionId);
+			return readConnection(bridge, change, url?.people ?? []);
+		}
 		case 'entry':
 			return readEntry(bridge, change);
 		case 'correction':
@@ -230,7 +258,11 @@ function readEntry(bridge: BridgeRow, change: EntryChange): ReadChange {
 
 // What a connection asks of the tenants, read in the bridge's turn: the tenants as they are, with
 // the tenant joined in its role, or the refusal of a home tenant to a bridge that has one.
-function readConnection(bridge: BridgeRow, change: ConnectionChange): ReadChange {
+function readConnection(
+	bridge: BridgeRow,
+	change: ConnectionChange,
+	people: readonly ExpectedPerson[]
+): ReadChange {
 	const connected = computeConnectedTenants(
 		normalizeTenants(bridge.tenants),
 		change.role,
@@ -242,7 +274,11 @@ function readConnection(bridge: BridgeRow, change: ConnectionChange): ReadChange
 			issues: [{ path: 'home', message: 'The bridge has a home tenant' }]
 		};
 	}
-	return { kind: 'tenants', tenants: connected.tenants };
+	return {
+		kind: 'tenants',
+		tenants: connected.tenants,
+		joining: { connection: change, people }
+	};
 }
 
 // What a correction asks of the tenants: the tenants as they are, the name and the email domains of
@@ -335,14 +371,21 @@ async function saveTenantsAndRunSteps(
 	deps: BridgeRunnerDeps,
 	bridge: BridgeRow,
 	tenants: HeldTenants,
+	change: SettingChange,
 	listener: ChangeListener
 ): Promise<ChangeResult> {
 	const allowlist = computeAllowlistAfter(
 		allowlistSchema.parse(bridge.allowlist),
 		normalizeTenants(bridge.tenants),
-		tenants
+		tenants,
+		change
 	);
-	const saved = await saveBridgeWaiting(deps.database, bridge.id, { tenants, allowlist });
+	const saved = await saveBridgeWaiting(
+		deps.database,
+		bridge.id,
+		{ tenants, allowlist },
+		makeSaveAlongside(bridge, change, allowlist)
+	);
 	if (saved === null) return { kind: 'not running', bridge };
 	listener.onSaved?.(saved);
 	const steps = await runCreationSteps(deps, saved);
@@ -376,9 +419,44 @@ async function changeRunningBridge(
 		deps,
 		bridge,
 		{ name: change.kind, isUnchanged },
-		() => saveTenantsAndAllowlist(deps.database, bridge.id, checked),
+		() =>
+			saveTenantsAndAllowlist(
+				deps.database,
+				bridge.id,
+				checked,
+				makeSaveAlongside(bridge, change, checked.allowlist)
+			),
 		listener
 	);
+}
+
+// What the platform saves of its own with a change of the bridge's settings. The tenant that joined
+// through a URL took the URL's people, whom the allowlist holds from then on, and is recorded as one to
+// set up where a session joined it, or by no record where it is set up by hand. The people whom a change
+// of the allowlist lets go leave the bridge's URLs too, or the tenant that connects next through one
+// would give them access again. A change of the tenants lets nobody go: an entry that it leaves without a
+// tenant is that of a person who may still be chosen for another.
+function makeSaveAlongside(
+	bridge: BridgeRow,
+	change: SettingChange,
+	allowlist: AllowlistSetting
+): SaveAlongside {
+	return async (tx) => {
+		if (change.kind === 'allowlist') {
+			const kept = new Set(allowlist.map(({ matrixUserId }) => matrixUserId));
+			const letGo = allowlistSchema
+				.parse(bridge.allowlist)
+				.map(({ matrixUserId }) => matrixUserId)
+				.filter((matrixUserId) => !kept.has(matrixUserId));
+			return removeExpectedPeople(tx, bridge.id, letGo);
+		}
+		if (change.joining === undefined) return;
+		const { connectionId, tenant, isBySession } = change.joining.connection;
+		await eraseExpectedPeople(tx, connectionId);
+		const target = { bridgeId: bridge.id, tenantId: tenant.id };
+		if (isBySession) await saveSetupToCome(tx, target, connectionId);
+		else await deleteTenantSetup(tx, target);
+	};
 }
 
 // What a change of a running bridge's settings tells the steps it shares with the others: its name,
@@ -465,7 +543,12 @@ function checkChange(
 		const tenants = tenantsSchema.safeParse(change.tenants);
 		if (!tenants.success)
 			return { kind: 'invalid', issues: tenants.error.issues.map(toChangeIssue) };
-		const allowlist = computeAllowlistAfter(current.allowlist, current.tenants, tenants.data);
+		const allowlist = computeAllowlistAfter(
+			current.allowlist,
+			current.tenants,
+			tenants.data,
+			change
+		);
 		// The allowlist names only tenants the new ones declare, which the bridge checks too.
 		if (computeAllowlistIssues(tenants.data, allowlist).length > 0) {
 			throw new Error('The allowlist that follows the tenants is not one the bridge takes');
@@ -488,24 +571,30 @@ function checkChange(
 // tenant declared again with another id; names a tenant renamed under its id by its new name; and
 // no longer names a removed one, whose links then end at the bridge's start. An entry left without
 // a tenant goes, as the bridge takes no entry without one. Tenants without a home tenant declare
-// their partner tenants alone.
+// their partner tenants alone. A tenant that joins through a URL is named by the entries of the URL's
+// people.
 function computeAllowlistAfter(
 	allowlist: AllowlistSetting,
 	before: HeldTenants,
-	after: HeldTenants
+	after: HeldTenants,
+	change: SettingChange
 ): AllowlistSetting {
 	const findRenamed = (name: string): Tenant | null => {
 		const tenant = findDeclaredTenant(before, name);
 		return listTenants(after).find((candidate) => candidate.id === tenant?.id) ?? null;
 	};
-	return allowlist.flatMap((entry) => {
+	const kept = allowlist.flatMap((entry) => {
 		const names = entry.tenants.flatMap((name) => {
-			const kept = findDeclaredTenant(after, name) ?? findRenamed(name);
-			return kept === null ? [] : [kept.name];
+			const tenant = findDeclaredTenant(after, name) ?? findRenamed(name);
+			return tenant === null ? [] : [tenant.name];
 		});
 		const tenants = [...new Set(names)];
 		return tenants.length === 0 ? [] : [{ ...entry, tenants }];
 	});
+	const joining = change.kind === 'tenants' ? change.joining : undefined;
+	return joining === undefined
+		? kept
+		: computeAllowlistWithPeople(kept, joining.people, joining.connection.tenant.name);
 }
 
 // An entry's account is on the organization's server: the bridge acts for its users alone.

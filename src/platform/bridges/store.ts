@@ -15,9 +15,10 @@ import {
 
 import type { Language } from '../../i18n/languages.js';
 import type { Sealed } from '../../infra/crypto.js';
-import type { DatabaseHandle } from '../../infra/db.js';
+import type { DatabaseHandle, DatabaseTransaction } from '../../infra/db.js';
 import {
 	bridges,
+	connections,
 	tenantAccounts,
 	tenantSetups,
 	WAITING_FOR_HOME_TENANT,
@@ -328,7 +329,8 @@ export async function saveBridgeDeletionFailed(
 
 // Marks the bridge `deleted`, at the deletion's time, and erases its secrets, tenants and
 // allowlist: its row stays, for the statements. The people that its tenants' setups kept go with its
-// allowlist: the account of each, and those that a setup's page named.
+// allowlist: the account of each, and those that a setup's page named. So do the people chosen with a
+// connection URL that no tenant used.
 export async function saveBridgeDeleted(
 	database: DatabaseHandle,
 	id: string,
@@ -351,6 +353,7 @@ export async function saveBridgeDeleted(
 			.where(eq(bridges.id, id))
 			.returning();
 		await tx.delete(tenantAccounts).where(eq(tenantAccounts.bridgeId, id));
+		await tx.update(connections).set({ people: [] }).where(eq(connections.bridgeId, id));
 		await tx
 			.update(tenantSetups)
 			.set({
@@ -367,26 +370,35 @@ export interface TenantsAndAllowlist {
 	readonly allowlist: unknown;
 }
 
+// What a change of the tenants or of the allowlist saves of the platform's own, in the transaction that
+// saves them, so that a bridge that starts afterwards never reads the one without the other.
+export type SaveAlongside = (tx: DatabaseTransaction) => Promise<void>;
+
 // Saves the tenants and allowlist of a bridge that waits for its home tenant, or that is to wait
 // for it, and leaves it waiting, with no failed step: the steps that follow set it again if one
 // fails. Nothing is saved for a bridge that is neither running nor waiting.
 export async function saveBridgeWaiting(
 	database: DatabaseHandle,
 	id: string,
-	{ tenants, allowlist }: TenantsAndAllowlist
+	{ tenants, allowlist }: TenantsAndAllowlist,
+	saveAlongside: SaveAlongside
 ): Promise<BridgeRow | null> {
-	const [saved] = await database.db
-		.update(bridges)
-		.set({
-			state: WAITING_FOR_HOME_TENANT,
-			tenants,
-			allowlist,
-			...NO_FAILURE,
-			updatedAt: new Date()
-		})
-		.where(and(eq(bridges.id, id), inArray(bridges.state, ['running', WAITING_FOR_HOME_TENANT])))
-		.returning();
-	return saved ?? null;
+	return database.db.transaction(async (tx) => {
+		const [saved] = await tx
+			.update(bridges)
+			.set({
+				state: WAITING_FOR_HOME_TENANT,
+				tenants,
+				allowlist,
+				...NO_FAILURE,
+				updatedAt: new Date()
+			})
+			.where(and(eq(bridges.id, id), inArray(bridges.state, ['running', WAITING_FOR_HOME_TENANT])))
+			.returning();
+		if (saved === undefined) return null;
+		await saveAlongside(tx);
+		return saved;
+	});
 }
 
 // Saves the language of a bridge that runs, or waits for its home tenant, or nothing when it is
@@ -409,12 +421,17 @@ export async function saveLanguage(
 export async function saveTenantsAndAllowlist(
 	database: DatabaseHandle,
 	id: string,
-	{ tenants, allowlist }: TenantsAndAllowlist
+	{ tenants, allowlist }: TenantsAndAllowlist,
+	saveAlongside: SaveAlongside
 ): Promise<BridgeRow | null> {
-	const [saved] = await database.db
-		.update(bridges)
-		.set({ tenants, allowlist, updatedAt: new Date() })
-		.where(and(eq(bridges.id, id), eq(bridges.state, 'running')))
-		.returning();
-	return saved ?? null;
+	return database.db.transaction(async (tx) => {
+		const [saved] = await tx
+			.update(bridges)
+			.set({ tenants, allowlist, updatedAt: new Date() })
+			.where(and(eq(bridges.id, id), eq(bridges.state, 'running')))
+			.returning();
+		if (saved === undefined) return null;
+		await saveAlongside(tx);
+		return saved;
+	});
 }

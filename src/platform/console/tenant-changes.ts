@@ -232,7 +232,7 @@ export function makeTenantChanges({ bridges }: TenantChangesDeps): TenantChanges
 				author,
 				bridge.id,
 				'role' in asked.data
-					? { kind: 'connect', role: asked.data.role }
+					? { kind: 'connect', role: asked.data.role, people: [] }
 					: { kind: 'update', tenantId: asked.data.tenantId }
 			);
 			switch (result.kind) {
@@ -247,6 +247,8 @@ export function makeTenantChanges({ bridges }: TenantChangesDeps): TenantChanges
 							expiresAt: result.connection.expiresAt.toISOString()
 						}
 					};
+				case 'invalid people':
+					return { kind: 'invalid' };
 				case 'not found':
 				case 'not running':
 				case 'home tenant exists':

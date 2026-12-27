@@ -16,9 +16,15 @@ import {
 } from './bridges/tenants-and-allowlist.js';
 import { bridgeLanguage, organizationId } from './config.js';
 import { fetchPendingConnections } from './connections/pending.js';
+import { askedPeopleSchema } from './connections/people.js';
 import type { ConnectionRow, RevokedConnectionRow } from './connections/store.js';
 import { describeHeldTenants } from './connections/setups.js';
-import { CONNECTION_ROLES, type ConnectionFailure, type ConnectionRole } from './schema.js';
+import {
+	CONNECTION_ROLES,
+	type ConnectionFailure,
+	type ConnectionRole,
+	type ExpectedPerson
+} from './schema.js';
 import {
 	computeBridgeStatement,
 	computeStatements,
@@ -57,11 +63,12 @@ const bridgeRequestSchema = z.strictObject({
 	tenants: tenantsSchema.optional()
 });
 
-// The tenant a connection URL connects is the bridge's home tenant or one of its partner tenants, and
-// an update URL is for a tenant that the bridge holds already, which it names by its id: one or the
-// other, and nothing else, so that a mistyped key asks for nothing.
+// The tenant a connection URL connects is the bridge's home tenant or one of its partner tenants, with
+// the people it gives access to as it connects, if the ask chooses some, and an update URL is for a tenant
+// that the bridge holds already, which it names by its id: one or the other, and nothing else, so that a
+// mistyped key asks for nothing.
 const connectionRequestSchema = z.union([
-	z.strictObject({ role: z.enum(CONNECTION_ROLES) }),
+	z.strictObject({ role: z.enum(CONNECTION_ROLES), people: askedPeopleSchema.optional() }),
 	z.strictObject({ tenantId })
 ]);
 
@@ -73,6 +80,8 @@ export interface ConnectionView {
 	readonly role: ConnectionRole;
 	// The tenant that an update URL is for, null for a connection URL.
 	readonly tenantId: string | null;
+	// The people chosen with a connection URL, none for an update URL.
+	readonly people: readonly ExpectedPerson[];
 	readonly url: string;
 	readonly expiresAt: string;
 }
@@ -84,6 +93,7 @@ export interface PendingConnectionView {
 	readonly bridgeId: string;
 	readonly role: ConnectionRole;
 	readonly tenantId: string | null;
+	readonly people: readonly ExpectedPerson[];
 	readonly createdAt: string;
 	readonly expiresAt: string;
 	// Why the last attempt through the URL failed, by the words of its page, and when.
@@ -226,7 +236,7 @@ export function registerAdminApi(app: FastifyInstance, deps: BridgeRunnerDeps): 
 					COMMAND_LINE,
 					request.params.id,
 					'role' in parsed.data
-						? { kind: 'connect', role: parsed.data.role }
+						? { kind: 'connect', role: parsed.data.role, people: parsed.data.people ?? [] }
 						: { kind: 'update', tenantId: parsed.data.tenantId }
 				);
 				switch (result.kind) {
@@ -236,9 +246,18 @@ export function registerAdminApi(app: FastifyInstance, deps: BridgeRunnerDeps): 
 							bridgeId: result.connection.bridgeId,
 							role: result.connection.role,
 							tenantId: result.connection.forTenantId,
+							people: result.connection.people,
 							url: result.url,
 							expiresAt: result.connection.expiresAt.toISOString()
 						} satisfies ConnectionView);
+					case 'invalid people':
+						return reply.code(400).send({
+							error: 'invalid',
+							issues: result.issues.map(({ index, field, message }) => ({
+								path: `people.${String(index)}.${field}`,
+								message
+							}))
+						});
 					case 'not found':
 						return sendNotFound(reply);
 					case 'not running':
@@ -342,6 +361,7 @@ function toPendingConnectionView(connection: ConnectionRow): PendingConnectionVi
 		bridgeId: connection.bridgeId,
 		role: connection.role,
 		tenantId: connection.forTenantId,
+		people: connection.people,
 		createdAt: connection.createdAt.toISOString(),
 		expiresAt: connection.expiresAt.toISOString(),
 		failure:

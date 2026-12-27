@@ -374,8 +374,9 @@ async function describeChange(
 	}
 }
 
-// The URL asked is a connection added, and an update URL names the tenant it is for; a refusal touches
-// the bridge's id alone, and the tenant that an update URL named, as the request gave it.
+// The URL asked is a connection added, which names the people chosen with it, by their Matrix accounts,
+// whom nothing gives access to yet, and an update URL names the tenant it is for; a refusal touches the
+// bridge's id alone, and the tenant that an update URL named, as the request gave it.
 async function describeAsk(
 	deps: TraceDeps,
 	bridgeId: string,
@@ -399,10 +400,22 @@ async function describeAsk(
 					...(result.connection.forTenantId === null
 						? []
 						: [{ kind: 'tenant', id: result.connection.forTenantId, change: null } as const]),
+					...result.connection.people.map(({ matrixUserId }): TraceTarget => ({
+						kind: 'matrix-user',
+						id: matrixUserId,
+						change: null
+					})),
 					{ kind: 'connection', id: result.connection.id, change: 'added' }
 				],
 				outcome: 'done'
 			};
+		case 'invalid people':
+			return describeUntouched(
+				CONNECTION_ASK,
+				result.bridge.id,
+				result.bridge.organizationId,
+				'invalid'
+			);
 		case 'not running':
 		case 'home tenant exists':
 		case 'by hand':
