@@ -42,8 +42,8 @@ export async function addTenant(
 // Removes a home tenant and all that the service keeps of it, in one commit; null when the registry
 // does not hold it. Its row goes first, which a request that stores something for the tenant holds
 // until it commits (registry.ts): what came before goes with the tenant, and what comes after finds
-// none. Its activity notifications go before its pairings, the order the send worker takes them in,
-// lest each wait for the other.
+// none. Its sign-in codes go with the row. Its activity notifications go before its pairings, the
+// order the send worker takes them in, lest each wait for the other.
 export async function removeTenant(
 	database: DatabaseHandle,
 	tenantId: string

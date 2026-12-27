@@ -344,6 +344,26 @@ export async function saveOlderPairing(url: string, pairing: OlderPairing): Prom
 	});
 }
 
+// Makes every sign-in code that the notification service holds older by the minutes.
+export async function ageSignInCodes(url: string, minutes: number): Promise<void> {
+	await withConnection(url, async (sql) => {
+		await sql`
+			update notification_service.sign_in_codes
+			set made_at = made_at - make_interval(mins => ${minutes})
+		`;
+	});
+}
+
+// How many sign-in codes the notification service holds.
+export async function countSignInCodes(url: string): Promise<number> {
+	return withConnection(url, async (sql) => {
+		const [row] = await sql<{ count: number }[]>`
+			select count(*)::int as count from notification_service.sign_in_codes
+		`;
+		return row?.count ?? 0;
+	});
+}
+
 // Takes a home tenant out of the notification service's registry, as its command does, while the
 // work goes: the removal ends once a query of the work waits for it.
 export async function removeTenantDuring<T>(

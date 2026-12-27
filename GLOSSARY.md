@@ -203,6 +203,10 @@ _Avoid_: link, binding, mapping
 The home tenants that a notification service serves, each with its organization's homeserver. It says where the Twake Chat tab signs a Teams colleague in: one whose tenant it does not hold neither signs in nor pairs. It holds one home tenant when the Teams app is that tenant's own, and as many as were added to it when the Teams app is the Teams Store's. French: registre des tenants.
 _Avoid_: connected tenants, tenant directory
 
+**Sign-in code**:
+The random value that the notification service gives the Twake Chat tab with a Teams colleague's homeserver, and that the tab hands to the window in which they sign in. For ten minutes, the window gets the same homeserver for it, and so takes none from the page that opened it. It signs nobody in. French: code de connexion.
+_Avoid_: login token, sign-in URL
+
 ## Platform
 
 **Platform**:

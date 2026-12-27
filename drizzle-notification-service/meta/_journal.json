@@ -57,6 +57,13 @@
       "when": 1798328841426,
       "tag": "0007_activity_notification_limit",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1798330821954,
+      "tag": "0008_sign_in_codes",
+      "breakpoints": true
     }
   ]
 }

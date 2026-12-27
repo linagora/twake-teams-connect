@@ -10,9 +10,9 @@ import { makeMetricsServer } from '../infra/metrics.js';
 import { loadNotificationServiceConfig, type NotificationServiceConfig } from './config.js';
 import { makeTeamsAppHealthCheck } from './health.js';
 import { makeNotificationServiceMetrics } from './metrics.js';
-import { makeActivityNotificationPurge } from './modules/activity-notifications/purge.js';
 import { registerPushGateway } from './modules/activity-notifications/push-gateway.js';
 import { makeActivityNotificationWorker } from './modules/activity-notifications/worker.js';
+import { registerHomeserverLookupRoute } from './modules/homeserver-lookup/route.js';
 import { registerPairingRoute } from './modules/pairing/route.js';
 import { makeTenantRegistry } from './modules/tenant-registry/registry.js';
 import { makeTeamsAppGraphAdapter } from './product/graph.js';
@@ -22,6 +22,7 @@ import {
 	makeTeamsAppSimulatorServer,
 	SimulatedMicrosoftForTeamsApp
 } from './product/simulator.js';
+import { makePurge } from './purge.js';
 
 const READINESS_TIMEOUT_MS = 3_000;
 const SENTRY_FLUSH_TIMEOUT_MS = 2_000;
@@ -51,16 +52,16 @@ async function start(config: NotificationServiceConfig, logger: Logger): Promise
 		stuckAfterMs: config.workerStuckMs,
 		maxAgeMs: config.activityNotificationMaxAgeMs
 	});
-	const activityNotificationPurge = makeActivityNotificationPurge({
+	const purge = makePurge({
 		database,
 		logger,
-		retentionMs: config.activityNotificationRetentionMs,
+		activityNotificationRetentionMs: config.activityNotificationRetentionMs,
 		stuckAfterMs: config.workerStuckMs
 	});
 
 	let shuttingDown = false;
 	const app = makeHttpServer({
-		isLive: () => !activityNotificationWorker.isStuck() && !activityNotificationPurge.isStuck(),
+		isLive: () => !activityNotificationWorker.isStuck() && !purge.isStuck(),
 		checkReadiness: makeReadinessCheck(
 			{
 				database: () => database.isAnswering(),
@@ -79,6 +80,17 @@ async function start(config: NotificationServiceConfig, logger: Logger): Promise
 		pairingOutcomes: metrics.pairingOutcomes,
 		logger
 	});
+	// The tab of a deployment that serves one organization knows its homeserver from its own settings.
+	if (config.homeTenant === null) {
+		registerHomeserverLookupRoute(app, {
+			database,
+			adapter: product.adapter,
+			registry,
+			twakeChatOrigin: config.twakeChatOrigin,
+			lookupOutcomes: metrics.lookupOutcomes,
+			logger
+		});
+	}
 	registerPushGateway(app, {
 		database,
 		registry,
@@ -92,7 +104,7 @@ async function start(config: NotificationServiceConfig, logger: Logger): Promise
 	await product.start();
 	await app.listen({ host: config.httpHost, port: config.httpPort });
 	activityNotificationWorker.start();
-	activityNotificationPurge.start();
+	purge.start();
 	installShutdown({
 		service: 'notification service',
 		logger,
@@ -102,7 +114,7 @@ async function start(config: NotificationServiceConfig, logger: Logger): Promise
 		},
 		steps: [
 			{ name: 'activity notifications', run: () => activityNotificationWorker.stop() },
-			{ name: 'activity notification purge', run: () => activityNotificationPurge.stop() },
+			{ name: 'purge', run: () => purge.stop() },
 			{ name: 'http', run: async () => await app.close() },
 			...product.shutdownSteps,
 			{ name: 'metrics', run: async () => await metricsServer.close() },
