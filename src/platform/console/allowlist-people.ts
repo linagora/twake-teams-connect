@@ -126,6 +126,41 @@ export async function fetchListing(
 	}
 }
 
+// What the directory says of the people whom a connection URL is asked for: the address it has for each
+// that it lists, null where it has none, and the accounts of those it does not list; or that it could not
+// tell.
+export type PeopleListing =
+	| {
+			readonly kind: 'answered';
+			readonly mails: ReadonlyMap<string, string | null>;
+			readonly notListed: readonly string[];
+	  }
+	| { readonly kind: 'unavailable' };
+
+// Asks whether the directory lists the people of these Matrix accounts, as `fetchListing` does for one: a
+// few lookups at a time, which stop at the first failure.
+export async function fetchPeopleListing(
+	directory: Directory | null,
+	organizationId: string,
+	matrixUserIds: readonly string[],
+	onFailure: (error: LdapRestError) => void
+): Promise<PeopleListing> {
+	const people = await fetchEntryPeople(directory, organizationId, matrixUserIds, onFailure);
+	if (people.state === 'unavailable' || people.state === 'unconfigured') {
+		return { kind: 'unavailable' };
+	}
+	const mails = new Map<string, string | null>();
+	for (const matrixUserId of matrixUserIds) {
+		const person = people.findPerson(matrixUserId);
+		if (person.state === 'listed') mails.set(matrixUserId, person.mail);
+	}
+	return {
+		kind: 'answered',
+		mails,
+		notListed: matrixUserIds.filter((matrixUserId) => !mails.has(matrixUserId))
+	};
+}
+
 // Asks for the person of each Matrix account in the organization's directory with a search for the
 // account's localpart, and tells who the directory no longer lists. It reads no organization's
 // people whole, since the directory can be large, asks nothing of an empty list, and stops at the

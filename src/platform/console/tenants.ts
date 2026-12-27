@@ -4,7 +4,7 @@ import { findOrganizationBridge } from '../bridges/store.js';
 import { fetchPendingConnections } from '../connections/pending.js';
 import { describeSetUpTenants, type SetUpTenant } from '../connections/setups.js';
 import type { ConnectionRow } from '../connections/store.js';
-import type { ConnectionFailure, ConnectionRole } from '../schema.js';
+import type { ConnectionFailure, ConnectionRole, ExpectedPerson } from '../schema.js';
 
 // What the Tenants section tells of a connection URL its tenant admin could still use: never the
 // URL itself, whose token the platform keeps no copy of.
@@ -13,6 +13,8 @@ export interface PendingConnection {
 	readonly role: ConnectionRole;
 	// The tenant that an update URL is for, null for a connection URL.
 	readonly tenantId: string | null;
+	// The people chosen with a connection URL, as the allowlist has them now, none for an update URL.
+	readonly people: readonly ExpectedPerson[];
 	readonly createdAt: string;
 	readonly expiresAt: string;
 	// Why the last attempt through the URL failed, by the words the pages of a connection use, and
@@ -41,6 +43,7 @@ export function toPendingConnection(connection: ConnectionRow): PendingConnectio
 		id: connection.id,
 		role: connection.role,
 		tenantId: connection.forTenantId,
+		people: connection.people,
 		createdAt: connection.createdAt.toISOString(),
 		expiresAt: connection.expiresAt.toISOString(),
 		failure:

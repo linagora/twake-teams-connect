@@ -1,6 +1,7 @@
 import type { FastifyInstance, FastifyReply } from 'fastify';
 
-import type { ApiContext } from './context.js';
+import { fetchPeopleListing } from './allowlist-people.js';
+import { makeDirectoryFailureReporter, type ApiContext } from './context.js';
 import { getOrganizationScope } from './organization-scope.js';
 import type { ConsoleTenantChange } from './tenant-changes.js';
 
@@ -32,18 +33,34 @@ export function registerOrganizationTenantsChangeRoutes(
 ): void {
 	const { changes } = context.platform;
 
-	// The URL is in this answer alone: the platform keeps a hash of its token.
+	// The URL is in this answer alone: the platform keeps a hash of its token. A refusal that is about
+	// people chosen with the URL names each, with what is wrong as the allowlist's refusals say it.
 	scope.post('/connections', async (request, reply) => {
+		const organization = getOrganizationScope(request);
 		const asked = await changes.askConnection(
 			request,
-			getOrganizationScope(request).id,
-			request.body
+			organization.id,
+			request.body,
+			(matrixUserIds) =>
+				fetchPeopleListing(
+					context.workplaceDirectory,
+					organization.id,
+					matrixUserIds,
+					makeDirectoryFailureReporter(context, request, 'connection')
+				)
 		);
 		switch (asked.kind) {
 			case 'asked':
 				return reply.code(201).send({ connection: asked.connection });
 			case 'invalid':
-				return reply.code(400).send({ error: 'invalid' });
+				return reply.code(400).send({
+					error: 'invalid',
+					...(asked.issues.length === 0 ? {} : { issues: asked.issues })
+				});
+			case 'not listed':
+				return reply.code(422).send({ error: 'not listed', issues: asked.issues });
+			case 'directory unavailable':
+				return reply.code(503).send({ error: 'unavailable' });
 			case 'not found':
 			case 'tenant not found':
 				return reply.code(404).send({ error: asked.kind });

@@ -1,9 +1,7 @@
-import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import type { FastifyInstance, FastifyReply } from 'fastify';
 import { z } from 'zod';
 
-import { reportError } from '../../infra/errors.js';
 import type { AllowlistTenantLink } from '../bridges/allowlist-links.js';
-import type { LdapRestError } from '../directory/ldap-rest.js';
 import type { AllowlistChange } from './allowlist-changes.js';
 import {
 	fetchEntryPeople,
@@ -11,8 +9,7 @@ import {
 	type DirectoryState,
 	type EntryPerson
 } from './allowlist-people.js';
-import { getCaller } from './caller.js';
-import type { ApiContext } from './context.js';
+import { makeDirectoryFailureReporter, type ApiContext } from './context.js';
 import type { BridgeView, TenantsView } from './organization-overview-routes.js';
 import { getOrganizationScope } from './organization-scope.js';
 
@@ -67,23 +64,6 @@ function answerChange(reply: FastifyReply, change: AllowlistChange): FastifyRepl
 	}
 }
 
-// Tells that the directory failed a lookup of the allowlist's people, with the request's id and the
-// application the call comes through.
-function makeDirectoryFailureReporter(
-	context: ApiContext,
-	request: FastifyRequest
-): (error: LdapRestError) => void {
-	const { application } = getCaller(request);
-	return (error) => {
-		reportError(
-			context.logger,
-			error,
-			{ requestId: request.id },
-			`${application} allowlist directory failed`
-		);
-	};
-}
-
 // The allowlist with each person's links, in the organization's scope.
 export function registerOrganizationAllowlistReadRoutes(
 	scope: FastifyInstance,
@@ -104,7 +84,7 @@ export function registerOrganizationAllowlistReadRoutes(
 			context.workplaceDirectory,
 			organization.id,
 			read.entries.map(({ matrixUserId }) => matrixUserId),
-			makeDirectoryFailureReporter(context, request)
+			makeDirectoryFailureReporter(context, request, 'allowlist')
 		);
 		return reply.send({
 			bridge: { state: read.state },
@@ -140,7 +120,7 @@ export function registerOrganizationAllowlistChangeRoutes(
 						context.workplaceDirectory,
 						organization.id,
 						matrixUserId,
-						makeDirectoryFailureReporter(context, request)
+						makeDirectoryFailureReporter(context, request, 'allowlist')
 					)
 			)
 		);
