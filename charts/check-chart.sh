@@ -14,6 +14,9 @@ notification_own_secret=(--set notificationService.enabled=true
 	--set notificationService.secretEnv.DATABASE_URL=postgres://x)
 notification_public=(--set notificationService.ingress.enabled=true
 	--set notificationService.ingress.host=notifications.example.org)
+# It goes by its tenant registry, and serves homeservers outside the cluster.
+notification_registry=(--set notificationService.config.microsoftAppTenantId=00000000-0000-4000-8000-000000000000)
+notification_public_gateway=("${notification_public[@]}" --set notificationService.ingress.pushGateway=true)
 # The platform turned on, alone, with the values it needs and its public address, and with the
 # Secret its secret manager fills, or with its own.
 platform=(--set bridge.enabled=false --set platform.enabled=true
@@ -72,6 +75,15 @@ notification_env_value() {
 	render_notification_deployment "$@" | grep -A1 "^ *- name: $name\$" | sed -n 's/^ *value: //p'
 }
 
+# The values a field takes in the notification service's Ingress, in their order, on one line.
+notification_ingress_values() {
+	local field=$1
+	shift
+	render "${secret[@]}" "${notification_secret[@]}" "$@" \
+		--show-only templates/notification-service/ingress.yaml |
+		sed -n "s/^ *\(- \)\{0,1\}$field: //p" | tr '\n' ' '
+}
+
 # The values a field takes in the rendered manifests, sorted, on one line.
 field_values() {
 	local field=$1
@@ -127,7 +139,8 @@ render "${public[@]}" --set ingress.tlsSecretName=bridge-tls "${own_secret[@]}" 
 	validate
 # The notification service alone, as a sponsor without the bridge runs it.
 helm lint "$chart" --set bridge.enabled=false "${notification_secret[@]}"
-render --set bridge.enabled=false "${notification_own_secret[@]}" "${notification_public[@]}" |
+render --set bridge.enabled=false "${notification_own_secret[@]}" "${notification_registry[@]}" \
+	"${notification_public_gateway[@]}" |
 	validate
 # The platform alone, as LINAGORA runs it for the sponsors.
 helm lint "$chart" "${platform[@]}" "${platform_secret[@]}"
@@ -253,8 +266,22 @@ expect 'notification service probes' \
 	'/health/live /health/live /health/ready '
 expect 'notification service Teams adapter' "$(notification_env_value TEAMS_ADAPTER)" '"graph"'
 
+# It serves the home tenant that the values name with its homeserver, or those of its tenant registry:
+# the chart refuses a mix of the two.
+expect 'tenant registry off' "$(notification_env_value MICROSOFT_APP_TENANT_ID)" ''
+expect 'tenant registry' \
+	"$(notification_env_value MICROSOFT_APP_TENANT_ID "${notification_registry[@]}")" \
+	'"00000000-0000-4000-8000-000000000000"'
+for value in homeTenantId homeserverUrl homeserverName; do
+	expect_refusal "tenant registry beside $value" \
+		'leave homeTenantId, homeserverUrl and homeserverName empty' \
+		"${secret[@]}" "${notification_secret[@]}" "${notification_registry[@]}" \
+		--set "notificationService.config.$value=x"
+done
+
 # The homeserver reaches the push gateway through the notification service's own Service, which
-# the pushers' URL names unless the values name another, and which selects none of the bridge's pods.
+# the pushers' URL names unless the values name another or make the push gateway public, and which
+# selects none of the bridge's pods.
 notification_service_manifest=$(render "${secret[@]}" "${notification_secret[@]}" \
 	--show-only templates/notification-service/service.yaml)
 expect 'notification service Service' \
@@ -270,6 +297,12 @@ expect 'push gateway URL set' \
 	"$(notification_env_value PUSH_GATEWAY_URL \
 		--set notificationService.config.pushGatewayUrl=http://push.example.org/_matrix/push/v1/notify)" \
 	'"http://push.example.org/_matrix/push/v1/notify"'
+expect 'push gateway URL beside the public routes' \
+	"$(notification_env_value PUSH_GATEWAY_URL "${notification_public[@]}")" \
+	'"http://bridge-notification-service.chat.svc:8080/_matrix/push/v1/notify"'
+expect 'public push gateway URL' \
+	"$(notification_env_value PUSH_GATEWAY_URL "${notification_public_gateway[@]}")" \
+	'"https://notifications.example.org/_matrix/push/v1/notify"'
 
 # A setting the values leave empty takes the service's default; one they set reaches the service.
 expect 'activity notification retention default' \
@@ -287,18 +320,30 @@ expect 'pairing max idle set' \
 	"$(notification_env_value PAIRING_MAX_IDLE_SECONDS \
 		--set notificationService.config.pairingMaxIdleSeconds=86400)" '"86400"'
 
-# The notification service's public address takes the tab's requests to pair, or to end a pairing,
-# and nothing else: the push gateway, the probes and the metrics stay inside the cluster.
+# The notification service's public address takes the tab's requests: to pair or to end a pairing, and,
+# with a tenant registry, to learn its homeserver. It takes the homeservers' pushes only where the
+# values ask for it, and the probes and the metrics always stay inside the cluster. Each path is an
+# exact one, which leaves the others to the Twake Chat web client on the same host.
 expect 'notification service private' \
 	"$(render "${secret[@]}" "${notification_secret[@]}" | grep -c '^kind: Ingress$' || true)" '0'
-notification_ingress_manifest=$(render "${secret[@]}" "${notification_secret[@]}" "${notification_public[@]}" \
-	--show-only templates/notification-service/ingress.yaml)
 expect 'notification service public paths' \
-	"$(sed -n 's/^ *- path: //p' <<<"$notification_ingress_manifest" | tr '\n' ' ')" '/pairings '
-expect 'notification service public path type' \
-	"$(sed -n 's/^ *pathType: //p' <<<"$notification_ingress_manifest")" 'Exact'
-expect 'notification service public backend' \
-	"$(grep -A1 'service:' <<<"$notification_ingress_manifest" | sed -n 's/^ *name: //p')" \
+	"$(notification_ingress_values path "${notification_public[@]}")" '/pairings '
+expect 'notification service public paths with a tenant registry' \
+	"$(notification_ingress_values path "${notification_public[@]}" "${notification_registry[@]}")" \
+	'/pairings /homeserver '
+expect 'notification service public push gateway' \
+	"$(notification_ingress_values path "${notification_public_gateway[@]}")" \
+	'/pairings /_matrix/push/v1/notify '
+notification_every_route=("${notification_public_gateway[@]}" "${notification_registry[@]}")
+expect 'notification service every public path' \
+	"$(notification_ingress_values path "${notification_every_route[@]}")" \
+	'/pairings /homeserver /_matrix/push/v1/notify '
+expect 'notification service public path types' \
+	"$(notification_ingress_values pathType "${notification_every_route[@]}")" 'Exact Exact Exact '
+expect 'notification service public backends' \
+	"$(render "${secret[@]}" "${notification_secret[@]}" "${notification_every_route[@]}" \
+		--show-only templates/notification-service/ingress.yaml |
+		grep -A1 'service:' | sed -n 's/^ *name: //p' | sort -u)" \
 	'bridge-notification-service'
 
 # The notification service's secret settings come from a Secret of its own, the platform's, which

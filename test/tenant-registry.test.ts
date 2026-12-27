@@ -352,7 +352,7 @@ describe('the tenant registry', () => {
 		expect(await fetchPairingCount(service.metricsUrl, 'made')).toBe(1);
 	});
 
-	it('takes what a build before it stored as of the home tenant that the settings name, and holds the pairings made since once the settings name none', async () => {
+	it('takes what a build before it stored as of the home tenant that the settings name, and once they name none, rejects every pushkey until the registry holds the home tenant of the pairings made since', async () => {
 		const databaseUrl = await createDatabase(inject('postgresAdminUrl'));
 		await migrateUpTo(
 			databaseUrl,
@@ -384,8 +384,11 @@ describe('the tenant registry', () => {
 		expect(await before.process.stop()).toBe(0);
 
 		const settings = makeRegistrySettings(databaseUrl);
-		await new TenantRegistryCommands(settings).add(tenant);
 		const after = await startReadyService(services(), homeserver(), settings);
+		expect(await postPush(after, makeMessagePush(pushkey, makeMessage()))).toEqual(
+			makeRejection(pushkey)
+		);
+		await new TenantRegistryCommands(settings).add(tenant);
 		expect(await postPush(after, makeMessagePush(pushkey, makeMessage()))).toEqual(ACCEPTED);
 		await waitForSent(after, 1);
 		expect(await postPush(after, makeMessagePush(older.pushkey, makeMessage()))).toEqual(

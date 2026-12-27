@@ -101,18 +101,22 @@ podAnnotations: {}
 notificationService:
   enabled: false
   config:
-    # Required: the home tenant's id.
+    # Whom the service serves: one home tenant, which these three name with its homeserver, or else
+    # every home tenant of its tenant registry, which the bridge admin's commands change while it
+    # runs. The registry takes the id of the tenant that registers the Teams app's Microsoft Entra
+    # app, in the fourth, and the three others left empty.
     homeTenantId: ''
+    homeserverUrl: ''
+    homeserverName: ''
+    microsoftAppTenantId: ''
     # Required: the client id of the Teams app's Microsoft Entra app, not the bridge's.
     microsoftClientId: ''
-    # Required.
-    homeserverUrl: ''
-    # Required.
-    homeserverName: ''
-    # Required: the Twake Chat web client's URL, whose origin alone may pair.
+    # Required: the Twake Chat web client's URL, whose origin alone the service's routes for its
+    # pages answer.
     twakeChatUrl: ''
-    # Defaults to the push gateway behind the notification service's Service, where a homeserver in
-    # the same cluster reaches it.
+    # Defaults to the push gateway's public address where the Ingress serves it, and otherwise to its
+    # address behind the notification service's Service, where a homeserver in the same cluster
+    # reaches it.
     pushGatewayUrl: ''
     # Defaults to 259200, three days: how long after its push an activity notification that has an
     # outcome is kept, well past the homeserver's 24 hours of pushing again what got no answer.
@@ -142,13 +146,17 @@ notificationService:
   service:
     port: 8080
     metricsPort: 9464
-  # The public address of the pairing route, which the Twake Chat tab calls from the browser.
+  # The public address of the routes that the Twake Chat tab calls from the browser: /pairings, and
+  # /homeserver with a tenant registry. The paths are exact, so that the host may be the Twake Chat
+  # web client's own, whose Ingress keeps every other path.
   ingress:
     enabled: false
     className: ''
     host: ''
     annotations: {}
     tlsSecretName: ''
+    # Serves the push gateway there too, for the homeservers outside the cluster.
+    pushGateway: false
   # The bridge's: the notification service has no measurement of its own yet.
   resources:
     requests:
