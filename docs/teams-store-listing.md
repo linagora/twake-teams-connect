@@ -66,6 +66,8 @@ A Microsoft 365 tenant and a Twake organization that serve nothing else, connect
 | New | Member, with a Teams licence | An account that never opened the tab | "Provide at least one account that isn't pre-configured to test the first-run sign-in experience properly." |
 | Correspondent | None | An account that uses Twake Chat in a browser, outside Teams | Writes to the two others, which triggers the activity notifications |
 
+The Twake Chat accounts are in English: the tab takes the language of the account's settings before that of Teams ([run of 2026-12-28](research/2026-12-28-teams-tab-one-address-dev-run.md), section 3). The test organization's homeserver lists the web client's callback page in its `sso.client_whitelist` ([deploy.md](deploy.md#one-service-for-every-home-tenant), step 4), without which each sign-in shows one more page, "Continue to your account".
+
 ## The test notes
 
 In English, for the notes for certification, and as a PDF with a capture for each step on the page "Additional certification info". What stands between angle brackets is filled in on the page itself. No address of an employee: "Our reviewers won't be able to contact you for sign-in information."
@@ -91,7 +93,7 @@ In English, for the notes for certification, and as a PDF with a capture for eac
 >
 > **4. Activity notification of an invitation.** As Correspondent, create a group chat and invite Ready. Ready's Teams shows "`<the correspondent's name>` invites you in Twake Chat".
 >
-> **5. French.** In Teams, set Ready's language to French and start Teams again. The tab, and the two notifications above, are in French.
+> **5. French.** In Teams, set Ready's language to French and start Teams again. The two notifications above are in French, and so is the sign-in screen of a person who opens the app for the first time. Once signed in, the tab goes by the language of the person's Twake Chat account, which they choose in Twake: Ready's is English.
 >
 > **6. Sign out.** In the tab, open the menu, then Settings, then "Sign out". The person leaves Twake Chat alone and stays signed in to Teams, and the activity notifications stop.
 >
