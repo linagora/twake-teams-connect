@@ -26,8 +26,10 @@ Microsoft's pages below were read on 2026-12-27: the [submission guide](https://
 
 The pages that the package and the listing link to are pages of Twake Academy, LINAGORA's public documentation of Twake, in English and in French, which the maintainer publishes. They open without a sign-in. The privacy policy and the terms of use show no price nor subscription and link to none, in their text or in the site's menus: the guidelines refuse that of an app on iOS and Android. The privacy page covers the app itself, by its name, and not a website: "Refer to the app or your service overall and NOT your website." What it has to say of the notification service:
 
-- It keeps the id of the person's Teams account and of their tenant, beside their Twake Chat id, for as long as a session of the tab lasts: a sign-out erases them, and so does a year without a push for that session.
-- For each activity notification, it keeps the name of who wrote or invited, and the id of the chat, until it has sent the notification or given it up, ten minutes at most, then the ids of the event and of the person for three days. The text of a message is never kept, nor sent to Microsoft.
+- It keeps the id of the person's Teams account and of their tenant, beside their Twake Chat id, for as long as a session of the tab lasts: a sign-out erases them, and so does a year without a push for that session. Uninstalling the app does not: Microsoft then refuses the notifications, and the service keeps the ids.
+- For each activity notification, it keeps the name of who wrote or invited, and the id of the chat, until it has sent the notification or given it up, ten minutes at most, then the ids of the event and of the person for three days. The text of a message is never kept, nor sent to Microsoft. Microsoft receives that name, and the id of the chat in the link that opens the tab on it.
+
+Once published, the English pages, which are the ones to give Microsoft, open at `https://twake-academy.twake.app/en/administration/onglet-microsoft-teams/`: that page for `TEAMS_APP_ADMIN_GUIDE_URL`, then `assistance/` for `TEAMS_APP_SUPPORT_URL`, `confidentialite/` for `TEAMS_APP_PRIVACY_URL`, and `conditions/` for `TEAMS_APP_TERMS_URL` and the end user license agreement.
 
 ## The texts
 

@@ -204,7 +204,7 @@ How to read this section:
 
 ### Change 11: Meet the Store's rules on a tab
 
-Each point gives the rule, what the client does today, and the smallest change that meets the rule in the tab. Points 1 to 7 block a submission; points 8 to 10 do not.
+Each point gives the rule, what the client does today, and the smallest change that meets the rule in the tab. Points 1 to 7 and 11 block a submission; points 8 to 10 do not.
 
 1. A sign that the page loads.
    - "Tabs must respond within two seconds or display a loading message or warning." (Must fix), and "Your app must show a graceful failure message on unsupported browsers and operating systems." (Must fix).
@@ -242,8 +242,13 @@ Each point gives the rule, what the client does today, and the smallest change t
 10. Teams' fonts and components.
     - "Tabs must use Teams styled components such as, Teams fonts, type ramps, color palettes, grid system, motion, tone of voice, whenever possible." (Good-to-fix).
     - Today: the client has Twake's own fonts and components. No change is asked.
+11. What overlaps on a phone.
+    - "Content mustn't truncate or overlap within the tab." (Must fix).
+    - Today: RUN, on an iPhone on 2026-12-28 ([run note](research/2026-12-28-teams-tab-one-address-dev-run.md), section 7): the messages show through the header of the chat. With the keyboard open, that header leaves the tab, and an empty band stays over the keyboard. The notice about a new session leaves its second answer a column one word wide.
+    - Change: in the tab, the messages stop at the header and at the message field, the page takes the height that the keyboard leaves, and a notice with several buttons sets them under its words.
+    - RUN, with the draft, in Apple's simulator on 2026-12-28 (iOS 27.2): the header and the last message of the chat stay in sight over the keyboard, and the two answers of the notice stand on one row. Not run on an iPhone.
 
-Draft: [#1834](https://github.com/linagora/twake-space-chat/pull/1834) for points 1 to 8. Nobody has written point 9.
+Draft: [#1834](https://github.com/linagora/twake-space-chat/pull/1834) for points 1 to 8 and 11. Nobody has written point 9.
 
 The client already meets these rules, and they need care when a screen changes: no large logo on the sign-in screen, a sign-out that leaves the person signed in to Teams, a way back from each screen, no horizontal scroll of the whole page, neither a price nor the word "free" on a phone (all Must fix). Whether Microsoft's testers take a video meeting or a Twake Drive file for a core scenario, which "must occur within Teams capabilities", is for the submission to tell.
 
