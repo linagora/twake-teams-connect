@@ -154,7 +154,7 @@ A service that goes ahead of the package gives no activity notification to a Tea
 
 ### One service for every home tenant
 
-The Teams app that LINAGORA publishes in the Teams Store opens one address for every home tenant, that of one Twake Chat web client, and one deployment of the notification service serves them all ([ADR 0014](adr/0014-one-address-and-one-notification-service-for-the-teams-stores-app.md)). The steps above hold, but for what follows. The tests and the chart's check cover it, and no deployment has run it yet ([#503](https://github.com/linagora/twake-teams-connect/issues/503)). The pages cited in this part were read on 2026-12-27.
+The Teams app that LINAGORA publishes in the Teams Store opens one address for every home tenant, that of one Twake Chat web client, and one deployment of the notification service serves them all ([ADR 0014](adr/0014-one-address-and-one-notification-service-for-the-teams-stores-app.md)). The steps above hold, but for what follows. The tests and the chart's check cover it, and Twake's development platform has run it since 2026-12-28, in Teams on the web, for Mac and for Android ([run](research/2026-12-28-teams-tab-one-address-dev-run.md)). The pages cited in this part were read on 2026-12-27.
 
 1. **Its values** name the tenant that registers the app, in place of a home tenant and its homeserver:
 
