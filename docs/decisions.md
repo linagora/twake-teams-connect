@@ -4093,3 +4093,19 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Why: the client's banner stood at the top of each capture of a run of the tab, and has nothing to do with what the image shows.
 - Limits: the client remembers a dismissed banner in the storage of that Teams client alone, so that each Teams client that serves for a capture needs it. Nothing checks it but the eye: whoever makes the images looks at each one.
 - Scope: `docs/teams-store-listing.md` (#504, spec #495).
+
+## 2026-12-28, [Product] Microsoft's testers receive a tenant that LINAGORA has already
+
+- Decision: the Microsoft 365 tenant of the Teams Store's test environment is one that LINAGORA has already, and not a new subscription. From the submission on, it serves the review of the app alone, and the bridge runs there no more. Its security defaults are off, for the testers' accounts, and its administrators keep a second factor, imposed account by account before the defaults went off. This completes the four test accounts of "The Teams Store's listing: the package's own texts, five screenshots with captions, and four test accounts" (2026-12-27).
+- Decided by: the maintainer on 2026-12-28, as the agent recommended for the administrators' second factor
+- Why: that tenant has Teams, licences to spare and the maintainer as its tenant admin, so that LINAGORA pays for and looks after one tenant less. Microsoft counts accounts that ask for a second factor among the common reasons for a failure, and an administrator without one would leave the tenant open.
+- Limits: runs of the bridge left guest accounts and consents there, which go before the submission. Its subscription has to pay for the three licences of the test accounts as long as the app is listed.
+- Scope: `docs/teams-store-listing.md` (#504, #505, spec #495).
+
+## 2026-12-28, [Product] The maintainer validates the Store's legal pages
+
+- Decision: the maintainer validates the texts of the support page, the privacy policy and the terms of use, and publishes them. This replaces the limit of "The Store's support, privacy and terms pages are pages of Twake Academy" (2026-12-28), where the terms waited for LINAGORA's lawyers.
+- Decided by: the maintainer on 2026-12-28
+- Why: the maintainer signs for LINAGORA in Partner Center, and read these texts on 2026-12-28.
+- Limits: their date, and what they say of the hosting, of the error reports and of how long the logs are kept, wait for the production deployment and for the team that runs it.
+- Scope: Twake Academy's pages, `docs/teams-store-listing.md` (#504, #505, spec #495).

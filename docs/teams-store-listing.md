@@ -59,7 +59,7 @@ Five at most for each language, in the order below, in the language of the listi
 
 ## The test environment
 
-A Microsoft 365 tenant and a Twake organization that serve nothing else, connected to each other in the tenant registry, for as long as the app is listed: "You must ensure the provided test accounts or test environment is valid in perpetuity". No account asks for a second factor, on either side, since accounts "that require multifactor authentication to sign in" are among the common reasons for a failure. The tenant lets third-party apps in and custom apps be uploaded, and the app is allowed and installed there before the submission.
+A Microsoft 365 tenant and a Twake organization that serve nothing else from the submission on, connected to each other in the tenant registry, for as long as the app is listed: "You must ensure the provided test accounts or test environment is valid in perpetuity". No account asks for a second factor, on either side, since accounts "that require multifactor authentication to sign in" are among the common reasons for a failure. The tenant lets third-party apps in and custom apps be uploaded, and the app is allowed and installed there before the submission.
 
 | Account | In Teams | In Twake Chat | What it is for |
 | --- | --- | --- | --- |
@@ -69,6 +69,13 @@ A Microsoft 365 tenant and a Twake organization that serve nothing else, connect
 | Correspondent | None | An account that uses Twake Chat in a browser, outside Teams | Writes to the two others, which triggers the activity notifications |
 
 The Twake Chat accounts are in English: the tab takes the language of the account's settings before that of Teams ([run of 2026-12-28](research/2026-12-28-teams-tab-one-address-dev-run.md), section 3). The test organization's homeserver lists the web client's callback page in its `sso.client_whitelist` ([deploy.md](deploy.md#one-service-for-every-home-tenant), step 4), without which each sign-in shows one more page, "Continue to your account".
+
+The tenant is one that LINAGORA has already. Its preparation, run on 2026-12-28 by scripts with its tenant admin's sign-ins, takes four things:
+
+- **Test accounts without a second factor.** Security defaults ask every account for one, and a tenant that needs exceptions turns to Conditional Access, which takes Microsoft Entra ID P1 ([Security defaults](https://learn.microsoft.com/en-us/entra/fundamentals/security-defaults), updated 2026-10-16): they are off. The tenant's own administrators keep a second factor, imposed account by account with `perUserMfaState`, which Microsoft Graph has in its beta alone ([Update authentication method states](https://learn.microsoft.com/en-us/graph/api/authentication-update?view=graph-rest-beta), updated 2025-11-08). RUN: Graph takes it while the defaults are still on, so that no administrator is without a second factor in between. For a few minutes after the defaults go off, Graph still answers that they are on.
+- **An Administrator who does not own the tenant.** Microsoft asks for a second factor from any account that signs in to the Microsoft 365 admin center, the Microsoft Entra admin center or the Azure portal ([Mandatory MFA](https://learn.microsoft.com/en-us/entra/identity/authentication/concept-mandatory-multifactor-authentication), updated 2026-10-06). The Teams admin center is not in its list, and it is all that a Teams Administrator needs here.
+- **Teams' policies**, which let in third-party apps and the custom apps that a person uploads, as the testers do with the package. RUN: on a Mac, `Connect-MicrosoftTeams` (module MicrosoftTeams 8.0.0) stops on a library of Windows, unless it is given `-DisableWAM`.
+- **Three licences**, paid for as long as the app is listed.
 
 ## The test notes
 
