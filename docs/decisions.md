@@ -4085,3 +4085,11 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Why: Microsoft refuses anything commercial, links included, on the privacy policy and the terms of use of an app on iOS and Android ([Teams Store validation guidelines](https://learn.microsoft.com/en-us/microsoftteams/platform/concepts/deploy-and-publish/appsource/prepare/teams-store-validation-guidelines), updated 2026-10-23, read 2026-12-28). Those of twake.app carry the site's menu, with its prices and its subscriptions. Its support page is in English only, and says that Twake Workplace is free to use, where the app's description asks for a paid subscription. Twake Academy's pages open without a sign-in and exist in both languages.
 - Limits: the three pages are still to write. The maintainer reads and publishes them, once LINAGORA's lawyers have read the terms.
 - Scope: `docs/teams-store-listing.md`, the web client's deployment and the package's settings (#495, #499, #504).
+
+## 2026-12-28, [Product] No image of the app shows a notice about the account's security
+
+- Decision: the images of the Teams Store's listing, like those of the guides, show no notice about the security of the account, such as the client's banner that asks to verify the device or the one about a new session. The person verifies the device, or dismisses the notice, before the capture.
+- Decided by: the maintainer on 2026-12-28
+- Why: the client's banner stood at the top of each capture of a run of the tab, and has nothing to do with what the image shows.
+- Limits: the client remembers a dismissed banner in the storage of that Teams client alone, so that each Teams client that serves for a capture needs it. Nothing checks it but the eye: whoever makes the images looks at each one.
+- Scope: `docs/teams-store-listing.md` (#504, spec #495).

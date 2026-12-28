@@ -47,7 +47,7 @@ unzip -p twake-chat.zip fr.json | jq -r '."description.short", ."description.ful
 
 ## The screenshots
 
-Five at most for each language, in the order below, in the language of the listing. Each is a PNG of 1366 by 768 pixels and 1,024 KB at most. The rules that block a submission: the text is legible, Teams' own frame shows around the tab, a caption is written on the image, and the image shows the app as it is. The five cover Teams on the web, on a computer and on a phone: among the [common reasons for a refusal](https://learn.microsoft.com/en-us/microsoftteams/platform/concepts/deploy-and-publish/appsource/common-reasons-for-app-validation-failure) (updated 2026-08-05), "Screenshots of the app's functionality in Teams web, desktop, and mobile clients, if supported, are absent.". The people, their organization and what they write are made up.
+Five at most for each language, in the order below, in the language of the listing. Each is a PNG of 1366 by 768 pixels and 1,024 KB at most. The rules that block a submission: the text is legible, Teams' own frame shows around the tab, a caption is written on the image, and the image shows the app as it is. The five cover Teams on the web, on a computer and on a phone: among the [common reasons for a refusal](https://learn.microsoft.com/en-us/microsoftteams/platform/concepts/deploy-and-publish/appsource/common-reasons-for-app-validation-failure) (updated 2026-08-05), "Screenshots of the app's functionality in Teams web, desktop, and mobile clients, if supported, are absent.". The people, their organization and what they write are made up. No image shows a notice about the account's security, such as the client's banner that asks to verify the device: the person verifies it, or dismisses the notice, before the capture.
 
 | # | Where | What it shows | English caption | French caption |
 | --- | --- | --- | --- | --- |
@@ -99,7 +99,7 @@ In English, for the notes for certification, and as a PDF with a capture for eac
 >
 > **6. Sign out.** In the tab, open the menu, then Settings, then "Sign out". The person leaves Twake Chat alone and stays signed in to Teams, and the activity notifications stop.
 >
-> **7. An organization that is not connected.** In a tenant of your own, install the app and open the tab: it says that the organization is not connected yet, and links to LINAGORA's contact page.
+> **7. An organization that is not connected.** In a tenant of your own, install the app and open the tab: it says that the organization is not connected yet, and links to the app's support page.
 >
 > **The activity notifications.** The app declares two types, `newMessage` and `newInvitation`, and sends one when somebody writes to the person or invites them in Twake Chat, never for the person's own messages. A chat that they muted sends one for a mention of them alone. A person gets ten a minute at most: past that, the latest one of each chat goes, once its turn comes within ten minutes. The app sends them with its own identity, with the resource-specific permission `TeamsActivity.Send.User`, so that Teams shows the app's icon and not the sender's picture: the text names the sender.
 >
