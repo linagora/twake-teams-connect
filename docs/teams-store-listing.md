@@ -24,7 +24,7 @@ Microsoft's pages below were read on 2026-12-27: the [submission guide](https://
 | Availability | Date | As soon as it passes: a date "cannot be changed/updated after the first publish" |
 | Review and publish | Notes for certification | The test notes below, with the accounts' passwords, which nobody writes anywhere else |
 
-The pages that the package and the listing link to open without a sign-in, in every language. The privacy page covers the app itself, by its name, and not a website: "Refer to the app or your service overall and NOT your website." What it has to say of the notification service:
+The pages that the package and the listing link to are pages of Twake Academy, LINAGORA's public documentation of Twake, in English and in French, which the maintainer publishes. They open without a sign-in. The privacy policy and the terms of use show no price nor subscription and link to none, in their text or in the site's menus: the guidelines refuse that of an app on iOS and Android. The privacy page covers the app itself, by its name, and not a website: "Refer to the app or your service overall and NOT your website." What it has to say of the notification service:
 
 - It keeps the id of the person's Teams account and of their tenant, beside their Twake Chat id, for as long as a session of the tab lasts: a sign-out erases them, and so does a year without a push for that session.
 - For each activity notification, it keeps the name of who wrote or invited, and the id of the chat, until it has sent the notification or given it up, ten minutes at most, then the ids of the event and of the person for three days. The text of a message is never kept, nor sent to Microsoft.

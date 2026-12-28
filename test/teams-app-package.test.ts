@@ -241,6 +241,10 @@ describe('the Teams app package', () => {
 			en: 'a paid Twake Chat subscription',
 			fr: 'un abonnement payant à Twake Chat'
 		};
+		const notificationLimits: Readonly<Record<string, readonly string[]>> = {
+			en: ['ten a minute at most', 'a chat that you muted'],
+			fr: ['dix par minute au plus', 'une discussion que vous avez mise en sourdine']
+		};
 		for (const [language, { short, full }] of Object.entries(descriptions)) {
 			// "Keep the short description to one sentence."
 			expect(short).toMatch(/^[^.!?]+\.$/u);
@@ -258,6 +262,8 @@ describe('the Teams app package', () => {
 			expect(full).toContain('](https://example.test/support)');
 			// "Limitations and account dependencies must be called out", such as a "Paid subscription".
 			expect(full).toContain(subscription[language]);
+			// "You must call out notification limitations (if any) in your app long description".
+			expect(notificationLimits[language]?.filter((limit) => !full.includes(limit))).toEqual([]);
 			// "Supported languages must be displayed in the AppSource app description."
 			const languageNames = new Intl.DisplayNames([language], { type: 'language' });
 			for (const declared of Object.keys(descriptions)) {
