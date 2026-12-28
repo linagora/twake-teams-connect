@@ -9,9 +9,9 @@ export interface TeamsAppDescription {
 // What the Teams Store shows of its Teams app, whose rules bound these texts (Teams Store validation
 // guidelines, updated 2026-10-23, read 2026-12-26): a short description of one sentence, without the
 // app's name; a full one, in Markdown and within 500 words, that says whom the app is for, what it
-// does, the accounts it needs, what an administrator does first, its languages and whom to ask; Teams
-// called "Microsoft Teams" the first time; the same content in each language, and the same texts in
-// the listing.
+// does, the accounts and the paid subscription it needs, what an administrator does first, its
+// languages and whom to ask; Teams called "Microsoft Teams" the first time; the same content in each
+// language, and the same texts in the listing.
 const SHORT: Readonly<Record<TeamsAppLanguage, string>> = {
 	en: 'Chat with colleagues who work outside Microsoft Teams, without leaving it.',
 	fr: 'Écrivez aux collègues qui travaillent hors de Microsoft Teams, sans le quitter.'
@@ -31,7 +31,7 @@ const FULL: Readonly<Record<TeamsAppLanguage, (pages: TeamsStorePages) => readon
 		'',
 		'- a work or school account in Microsoft Teams;',
 		'- a Twake Chat account, which your organization gives you;',
-		'- an organization that LINAGORA has connected to this app.',
+		'- an organization with a paid Twake Chat subscription, which LINAGORA has connected to this app.',
 		'',
 		'**First, your administrator:**',
 		'',
@@ -57,7 +57,7 @@ const FULL: Readonly<Record<TeamsAppLanguage, (pages: TeamsStorePages) => readon
 		'',
 		'- un compte professionnel ou scolaire dans Microsoft Teams ;',
 		'- un compte Twake Chat, que votre organisation vous donne ;',
-		'- une organisation que LINAGORA a reliée à cette application.',
+		'- une organisation qui a un abonnement payant à Twake Chat, et que LINAGORA a reliée à cette application.',
 		'',
 		'**D’abord, votre administrateur :**',
 		'',
