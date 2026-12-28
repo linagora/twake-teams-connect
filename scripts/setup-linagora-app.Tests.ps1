@@ -85,9 +85,10 @@ BeforeAll {
 	$script:TeamsClients = @('1fec8e78-bce4-4aaf-ab1b-5451cc387264', '5e3ce6c0-2b1f-4285-8d4b-75ee78787346')
 	# Not the bridges' either: the platform hands them every BRIDGE_ setting.
 	$script:TabSecretKey = 'TWAKE_TEAMS_CONNECT_PLATFORM_NOTIFICATION_SERVICE_MICROSOFT_CLIENT_SECRET'
+	# The scope first, then the clients authorized for it.
 	$script:TabEvents = @(
-		'az ad app create Twake Chat tab', 'az rest PATCH Twake Chat tab', 'az ad sp create Twake Chat tab'
-		'az rest addPassword Twake Chat tab', 'bao kv patch'
+		'az ad app create Twake Chat tab', 'az rest PATCH Twake Chat tab', 'az rest PATCH Twake Chat tab'
+		'az ad sp create Twake Chat tab', 'az rest addPassword Twake Chat tab', 'bao kv patch'
 	)
 
 	# LINAGORA's tenant and OpenBao in memory. A module keeps their state in its own scope, which the
@@ -189,6 +190,11 @@ BeforeAll {
 			$answer = $null
 			switch ($name) {
 				'PATCH' {
+					# Entra authorizes a client in advance for a scope that the app holds before the request alone
+					# (run of 2026-12-28).
+					$held = @($app.api.oauth2PermissionScopes | ForEach-Object { $_.id })
+					$asked = @($body.api.preAuthorizedApplications | ForEach-Object { $_.delegatedPermissionIds })
+					if (@($asked | Where-Object { $held -notcontains $_ }).Count -gt 0) { return Send-Answer 1 }
 					foreach ($property in $body.Keys) { $app[$property] = $body[$property] }
 				}
 				'addPassword' {
@@ -907,7 +913,7 @@ Describe 'The platform admin''s script for the LINAGORA app' {
 			$app.web.redirectUris | Should -BeNullOrEmpty
 			(Get-Fake).ServicePrincipals | Should -Be @($app.appId)
 			(Get-Fake).Apps.Count | Should -Be 3
-			(Get-Fake).Events | Select-Object -Last 5 | Should -Be $script:TabEvents
+			(Get-Fake).Events | Select-Object -Last $script:TabEvents.Count | Should -Be $script:TabEvents
 			$run.Lines | Should -Contain "The client id of the tab's app: $($app.appId), for MICROSOFT_CLIENT_ID of the notification service and of the Teams app's package."
 		}
 
@@ -942,7 +948,7 @@ Describe 'The platform admin''s script for the LINAGORA app' {
 			Invoke-Setup -Arguments $script:Tab | Out-Null
 
 			Should -Invoke Start-Sleep -Times 3 -Exactly
-			(Get-Fake).Events | Select-Object -Last 5 | Should -Be $script:TabEvents
+			(Get-Fake).Events | Select-Object -Last $script:TabEvents.Count | Should -Be $script:TabEvents
 			(Get-StoredSecret $script:Dev)[$script:TabSecretKey] | Should -BeExactly (Get-Fake).ClientSecrets[0]
 		}
 

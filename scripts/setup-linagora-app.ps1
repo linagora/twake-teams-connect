@@ -503,11 +503,11 @@ function Add-EnvironmentCertificate([string]$ClientId, $Definition) {
 	return [pscustomobject]@{ Thumbprint = $built.Thumbprint; NotAfter = $built.NotAfter }
 }
 
-# What Teams' single sign-on asks of the tab's app: the words for what the app lacks, and the body of
-# the request that gives it. The app keeps its other Application ID URIs and scopes, and no other client
-# authorized in advance: "Preauthorize only trusted client applications, as app users won't have the
-# opportunity to decline consent." (Configure your tab app in Microsoft Entra ID, updated 2026-11-03,
-# read 2026-12-27)
+# What Teams' single sign-on asks of the tab's app: the words for what the app lacks, and the bodies of
+# the requests that give it, in order. The app keeps its other Application ID URIs and scopes, and no
+# other client authorized in advance: "Preauthorize only trusted client applications, as app users won't
+# have the opportunity to decline consent." (Configure your tab app in Microsoft Entra ID, updated
+# 2026-11-03, read 2026-12-27)
 function Get-TabSignIn($App, $Definition) {
 	$uri = "api://$($Definition.Domain)/$((Get-Field $App 'appId') ?? '<its client id>')"
 	$uris = Get-List $App 'identifierUris'
@@ -541,16 +541,22 @@ function Get-TabSignIn($App, $Definition) {
 			adminConsentDescription = 'Lets Microsoft Teams sign a person in to the Twake Chat tab with their Teams account.'
 		}
 	}
+	$exposed = [ordered]@{
+		requestedAccessTokenVersion = 2
+		oauth2PermissionScopes      = @($scopes | Where-Object { (Get-Field $_ 'value') -cne $TabScope }) + @($enabled)
+	}
+	$authorizing = [ordered]@{
+		preAuthorizedApplications = @($TeamsClientIds | ForEach-Object { [ordered]@{ appId = $_; delegatedPermissionIds = @($scopeId) } })
+	}
 	return [pscustomobject]@{
 		Lacking = $lacking
-		Body    = [ordered]@{
-			identifierUris = @($uris) + @(if ($uris -notcontains $uri) { $uri })
-			api            = [ordered]@{
-				requestedAccessTokenVersion = 2
-				oauth2PermissionScopes      = @($scopes | Where-Object { (Get-Field $_ 'value') -cne $TabScope }) + @($enabled)
-				preAuthorizedApplications   = @($TeamsClientIds | ForEach-Object { [ordered]@{ appId = $_; delegatedPermissionIds = @($scopeId) } })
-			}
-		}
+		# Entra authorizes a client in advance for a scope that the app holds already, and refuses one that the
+		# same request adds: "Property api.preAuthorizedApplications.delegatedPermissionIds has a Permission Id
+		# that cannot be found in the AppPermissions sets." (run of 2026-12-28)
+		Bodies  = @(
+			if ($null -eq $scope) { [ordered]@{ api = $exposed } }
+			[ordered]@{ identifierUris = @($uris) + @(if ($uris -notcontains $uri) { $uri }); api = $exposed + $authorizing }
+		)
 	}
 }
 
@@ -616,8 +622,9 @@ function Invoke-Change([Change]$Change) {
 			Write-Line "Certificate $($definition.CertificateName): thumbprint $($added.Thumbprint), valid until $($added.NotAfter.ToString('yyyy-MM-dd', $Invariant))."
 		}
 		ExposeSignIn {
-			$body = (Get-TabSignIn $plan.App $definition).Body
-			Invoke-WithRetry { Invoke-Graph 'PATCH' "applications/$($plan.App.id)" $body | Out-Null }
+			foreach ($body in (Get-TabSignIn $plan.App $definition).Bodies) {
+				Invoke-WithRetry { Invoke-Graph 'PATCH' "applications/$($plan.App.id)" $body | Out-Null }
+			}
 		}
 		CreateServicePrincipal {
 			Invoke-WithRetry { Invoke-Az @('ad', 'sp', 'create', '--id', $plan.App.appId) | Out-Null }
