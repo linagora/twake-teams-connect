@@ -4073,7 +4073,15 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 ## 2026-12-28, [Product] The Teams Store's description tells the two limits of the notifications
 
 - Decision: the app's full description says, after what the app does, that a person gets ten notifications a minute at most, and that a chat which they muted in Twake Chat sends one only when someone mentions them there, in English and in French. This completes the descriptions of "The Teams Store's package is a home tenant's, but for its descriptions, its block and two pages" (2026-12-27).
-- Decided by: the agent on 2026-12-28, to be confirmed by the maintainer
+- Decided by: the maintainer on 2026-12-28, as the agent recommended
 - Why: "You must call out notification limitations (if any) in your app long description or in the app's first run experience.", which must be fixed before the Store takes the app ([Teams Store validation guidelines](https://learn.microsoft.com/en-us/microsoftteams/platform/concepts/deploy-and-publish/appsource/prepare/teams-store-validation-guidelines), updated 2026-10-23, read 2026-12-28). Someone who misses the notification of a busy chat, or of one that they muted, reads why there.
 - Limits: the description does not say that, past ten in a minute, the latest notification of each chat goes once its turn comes, nor that one which waits more than ten minutes never goes: the test notes tell the first to Microsoft's testers.
 - Scope: `src/notification-service/teams-store-description.ts` (#504, spec #495).
+
+## 2026-12-28, [Product] The Store's support, privacy and terms pages are pages of Twake Academy
+
+- Decision: the support page, the privacy policy and the terms of use that the Teams Store's listing and package name are pages of Twake Academy, in English and in French, beside the administrators' page. The tab's contact link (`support_url` of the web client's `config.json`) and the package's `TEAMS_APP_SUPPORT_URL` open that support page. This replaces "The tab's contact link goes to Twake's support page" (2026-12-28).
+- Decided by: the maintainer on 2026-12-28, as the agent recommended
+- Why: Microsoft refuses anything commercial, links included, on the privacy policy and the terms of use of an app on iOS and Android ([Teams Store validation guidelines](https://learn.microsoft.com/en-us/microsoftteams/platform/concepts/deploy-and-publish/appsource/prepare/teams-store-validation-guidelines), updated 2026-10-23, read 2026-12-28). Those of twake.app carry the site's menu, with its prices and its subscriptions. Its support page is in English only, and says that Twake Workplace is free to use, where the app's description asks for a paid subscription. Twake Academy's pages open without a sign-in and exist in both languages.
+- Limits: the three pages are still to write. The maintainer reads and publishes them, once LINAGORA's lawyers have read the terms.
+- Scope: `docs/teams-store-listing.md`, the web client's deployment and the package's settings (#495, #499, #504).
