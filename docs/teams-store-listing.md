@@ -12,7 +12,7 @@ Microsoft's pages below were read on 2026-12-27: the [submission guide](https://
 | New offer | Publisher | LINAGORA, enrolled in the Microsoft 365 and Copilot program. It "can't be modified after the offer is created" |
 | Product setup | Listed in the Apple Store | Yes, with LINAGORA's Apple developer id in the account's settings first, or "your app won't be available for acquisition on iOS mobile devices" |
 | Product setup | Microsoft Entra ID or single sign-on | Yes |
-| Product setup | Additional purchases | The maintainer's answer, still to give: whether an organization pays LINAGORA for the Twake Chat that the app needs. If it does, the description says so too |
+| Product setup | Additional purchases | Yes: an organization pays LINAGORA for the Twake Chat that the app needs. The app itself sells nothing, and the description names the subscription among what it needs |
 | Product setup | Customer management system | None |
 | Packages | Package | The zip that the command wrote, unchanged |
 | Properties | Categories | Communication, then Productivity |
@@ -45,15 +45,15 @@ unzip -p twake-chat.zip fr.json | jq -r '."description.short", ."description.ful
 
 ## The screenshots
 
-Five at most for each language, in the order below, in the language of the listing. Each is a PNG of 1366 by 768 pixels and 1,024 KB at most. The rules that block a submission: the text is legible, Teams' own frame shows around the tab, a caption is written on the image, and the image shows the app as it is. One shows a phone, which Microsoft recommends. The people, their organization and what they write are made up.
+Five at most for each language, in the order below, in the language of the listing. Each is a PNG of 1366 by 768 pixels and 1,024 KB at most. The rules that block a submission: the text is legible, Teams' own frame shows around the tab, a caption is written on the image, and the image shows the app as it is. The five cover Teams on the web, on a computer and on a phone: among the [common reasons for a refusal](https://learn.microsoft.com/en-us/microsoftteams/platform/concepts/deploy-and-publish/appsource/common-reasons-for-app-validation-failure) (updated 2026-08-05), "Screenshots of the app's functionality in Teams web, desktop, and mobile clients, if supported, are absent.". The people, their organization and what they write are made up.
 
-| # | What it shows | English caption | French caption |
-| --- | --- | --- | --- |
-| 1 | The tab in Teams: the list of chats, a group chat open | Your Twake Chat chats, right in Teams | Vos discussions Twake Chat, directement dans Teams |
-| 2 | Teams' activity feed with a notification of the app, and the chat it opened | A notification when someone writes to you, and one click to the chat | Une notification quand on vous écrit, et un clic vers la discussion |
-| 3 | A group chat with an image, a file and reactions | Group chats, files and reactions | Discussions de groupe, fichiers et réactions |
-| 4 | The tab in Teams on a phone | On your phone too, in the Teams app | Sur votre téléphone aussi, dans l'application Teams |
-| 5 | The first opening: the sign-in screen | One sign-in, with the account your organization gives you | Une seule connexion, avec le compte que votre organisation vous donne |
+| # | Where | What it shows | English caption | French caption |
+| --- | --- | --- | --- | --- |
+| 1 | Computer | The tab in Teams: the list of chats, a group chat open | Your Twake Chat chats, right in Teams | Vos discussions Twake Chat, directement dans Teams |
+| 2 | Computer | Teams' activity feed with a notification of the app, and the chat it opened | A notification when someone writes to you, and one click to the chat | Une notification quand on vous écrit, et un clic vers la discussion |
+| 3 | Web | A group chat with an image, a file and reactions | Group chats, files and reactions | Discussions de groupe, fichiers et réactions |
+| 4 | Phone | The tab in Teams | On your phone too, in the Teams app | Sur votre téléphone aussi, dans l'application Teams |
+| 5 | Web | The first opening: the sign-in screen | One sign-in, with the account your organization gives you | Une seule connexion, avec le compte que votre organisation vous donne |
 
 ## The test environment
 
@@ -73,6 +73,8 @@ In English, for the notes for certification, and as a PDF with a capture for eac
 > **What the app does.** Twake Chat is LINAGORA's Open Source chat, built on Matrix. Some organizations use it beside Microsoft Teams. This app gives their Teams users their Twake Chat chats in a personal tab, and an activity notification for each new message or invitation. It has no bot, no message extension and no channel tab.
 >
 > **Who can use it.** People whose organization LINAGORA has connected, each with a Twake Chat account that their organization gives them. The test tenant is connected already. The app is allowed, has its admin consent and is installed for the test users.
+>
+> **Purchases.** The app sells nothing. An organization pays LINAGORA for its Twake Chat service, outside the app. The test organization has it: you have nothing to buy or to activate.
 >
 > **Accounts.** None asks for a second factor.
 >

@@ -237,6 +237,10 @@ describe('the Teams app package', () => {
 			en: z.object({ description }).parse(manifest).description,
 			fr: frenchDescription.parse(languageFiles['fr'])
 		};
+		const subscription: Readonly<Record<string, string>> = {
+			en: 'a paid Twake Chat subscription',
+			fr: 'un abonnement payant à Twake Chat'
+		};
 		for (const [language, { short, full }] of Object.entries(descriptions)) {
 			// "Keep the short description to one sentence."
 			expect(short).toMatch(/^[^.!?]+\.$/u);
@@ -252,6 +256,8 @@ describe('the Teams app package', () => {
 			// "Way forward guidance is mandatory for both admin and existing users."
 			expect(full).toContain('](https://example.test/administrators)');
 			expect(full).toContain('](https://example.test/support)');
+			// "Limitations and account dependencies must be called out", such as a "Paid subscription".
+			expect(full).toContain(subscription[language]);
 			// "Supported languages must be displayed in the AppSource app description."
 			const languageNames = new Intl.DisplayNames([language], { type: 'language' });
 			for (const declared of Object.keys(descriptions)) {
