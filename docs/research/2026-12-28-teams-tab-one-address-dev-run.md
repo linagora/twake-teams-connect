@@ -2,8 +2,8 @@
 
 ## 0. How to read this file
 
-- What the run of [#503](https://github.com/linagora/twake-teams-connect/issues/503) showed on Twake's development platform on 2026-12-28, from 07:12 to 07:42 UTC: the Twake Chat tab as the Teams Store's app is to open it, at one address, with one notification service that goes by a tenant registry ([ADR 0014](../adr/0014-one-address-and-one-notification-service-for-the-teams-stores-app.md)). It took place in Teams on the web, in Teams for Mac and in Teams for Android. Teams for iOS was not run.
-- RUN marks what the logs of the two notification services and of the homeserver, the phone's own logs, the screens and the maintainer's answers showed. INFERENCE marks what they suggest without showing it. The maintainer signed in and wrote the messages; the agent opened the tab, clicked and read the logs.
+- What the run of [#503](https://github.com/linagora/twake-teams-connect/issues/503) showed on Twake's development platform on 2026-12-28, from 07:12 to 07:42 UTC, then from 13:38 to 13:48 on an iPhone: the Twake Chat tab as the Teams Store's app is to open it, at one address, with one notification service that goes by a tenant registry ([ADR 0014](../adr/0014-one-address-and-one-notification-service-for-the-teams-stores-app.md)). The morning's part took place in Teams on the web, in Teams for Mac and in Teams for Android (sections 1 to 6), and the afternoon's in Teams for iOS (section 7).
+- RUN marks what the logs of the two notification services and of the homeserver, the phone's own logs, the screens, their captures and the maintainer's answers showed. INFERENCE marks what they suggest without showing it. The maintainer signed in and wrote the messages; the agent opened the tab, clicked and read the logs.
 - Times are UTC, an hour behind Paris time. Neither an address, nor a token, nor a text of an account's chats is in this file.
 
 ## 1. What ran
@@ -47,9 +47,21 @@
 - RUN, 07:42: the twelve checks of the deployment passed again, as before the run: the client's page and settings, the service's three paths from the client's origin and from another, and the push gateway from the internet and from the homeserver.
 - The test tenant stays in the registry.
 
-## 7. For the Teams Store
+## 7. Teams for iOS
 
-- Of the five criteria of #503, four are met, and the first but for Teams for iOS. The maintainer runs iOS once, when the Store's test tenant is ready (answer of 2026-12-28).
+- What ran: the app of section 1, installed for Marc Petit since the morning, with the same service and the same client; Teams from the App Store, in French, on an iPhone 15 with iOS 27.2.1. The phone was lent for the run.
+- RUN: the tab found its homeserver at 13:38:19, the sign-in window opened at 13:38:23, and the pairing came at 13:42:05, six seconds after the identity provider's answer. Nobody typed an address. The minutes between went into finding the account's password.
+- RUN, 13:42:42: a message written in the tab on the iPhone reached the homeserver, encrypted.
+- RUN, 13:43:21.1: the maintainer's message, from Twake Chat in a browser. The service stored one activity notification 0.1 second later, and Microsoft took it at 13:43:22.2, 1.1 seconds after the message. The home tenant's own app sent its own at 13:43:22.1.
+- RUN: iOS showed the banner over the open tab, the phone unlocked, in French: "`<the sender's name>` vous a écrit dans Twake Chat". The two apps' banners lay one over the other, and the activity feed listed both, one under each app's name. The minute of the phone's clock is all that the captures tell of the banner's time.
+- RUN: a tap on it opened the chat of the message, in the tab that was already loaded, and the message was read at 13:43:39. At 13:45:35 and at 13:45:51 the tab loaded anew, without a sign-in, and asked within two seconds for the room of that message by its id. Opened again at 13:47:08, it asked for no room so. INFERENCE: the first two came from the activity feed, and the third from the list of apps.
+- RUN, 13:47:25: the sign-out from the tab's menu ended the pairing at the service (`pairing ended`), with the homeserver's logout.
+- RUN: the captures show two flaws of the client on this phone. Under the chat's header, which floats over the messages, the text of the message that scrolls there shows through the name and the line under it. With the keyboard open, the chat's header has left the top of the screen, and an empty band stays between the message field and the keyboard; the field itself stays in sight and works.
+- Not run: a notification with the phone locked, and the time from the message to the banner.
+
+## 8. For the Teams Store
+
+- The five criteria of #503 are met.
 - [The test notes](../teams-store-listing.md#the-test-notes) said that the tab follows the language of Teams. It follows the account's: they now say so, and the test accounts have to be set in English.
-- For the Twake Chat team: on a phone, the client's banner about a new session leaves its second answer, "No, sign it out", a column one word wide.
-- Not run: a home tenant other than the one that registers the app, with its Teams token and its consent, which the Store's test tenant is to show ([#504](https://github.com/linagora/twake-teams-connect/issues/504)); Teams for iOS and Teams on Windows; an invitation; a sign-out; a homeserver that lists the callback page.
+- For the Twake Chat team: on a phone, the client's banner about a new session leaves its second answer, "No, sign it out", a column one word wide; and the two flaws of section 7. The [validation guidelines](https://learn.microsoft.com/en-us/microsoftteams/platform/concepts/deploy-and-publish/appsource/prepare/teams-store-validation-guidelines) let no content of a tab be cut nor overlap.
+- Not run: a home tenant other than the one that registers the app, with its Teams token and its consent, which the Store's test tenant is to show ([#504](https://github.com/linagora/twake-teams-connect/issues/504)); Teams on Windows; an invitation; a homeserver that lists the callback page.
