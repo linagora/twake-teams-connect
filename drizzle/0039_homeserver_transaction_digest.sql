@@ -1,0 +1,1 @@
+ALTER TABLE "homeserver_transactions" ADD COLUMN "events_digest" text;

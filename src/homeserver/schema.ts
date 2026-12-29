@@ -11,9 +11,12 @@ import {
 } from 'drizzle-orm/pg-core';
 
 // The homeserver transactions already applied. A transaction's id commits in the same database
-// transaction as its effects, so a transaction the homeserver resends changes nothing.
+// transaction as its effects, so a transaction the homeserver resends changes nothing. The digest of
+// its events' ids tells it from a new one that a homeserver restored from a backup gives the same id:
+// it is null for a transaction applied before the bridge kept it, which its id alone names.
 export const homeserverTransactions = pgTable('homeserver_transactions', {
 	id: text('id').primaryKey(),
+	eventsDigest: text('events_digest'),
 	appliedAt: timestamp('applied_at', { withTimezone: true }).notNull().defaultNow()
 });
 

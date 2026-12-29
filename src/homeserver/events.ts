@@ -174,6 +174,8 @@ export type InboundEvent =
 	| OtherMessageEvent;
 
 export interface ParsedTransaction {
+	// The ids of all its events, those the bridge has no use for included.
+	readonly eventIds: readonly string[];
 	readonly events: readonly InboundEvent[];
 	readonly ignored: number;
 }
@@ -188,13 +190,16 @@ export const DOUBLE_PUPPET_MARK = 'com.linagora.twake_teams_connect.double_puppe
 export function parseTransaction(body: unknown): ParsedTransaction | null {
 	const transaction = transactionSchema.safeParse(body);
 	if (!transaction.success) return null;
+	const eventIds: string[] = [];
 	const events: InboundEvent[] = [];
 	for (const raw of transaction.data.events) {
 		const event = roomEventSchema.safeParse(raw);
-		const inbound = event.success ? toInboundEvent(event.data) : null;
+		if (!event.success) continue;
+		eventIds.push(event.data.event_id);
+		const inbound = toInboundEvent(event.data);
 		if (inbound !== null) events.push(inbound);
 	}
-	return { events, ignored: transaction.data.events.length - events.length };
+	return { eventIds, events, ignored: transaction.data.events.length - events.length };
 }
 
 function toInboundEvent(event: RoomEvent): InboundEvent | null {
