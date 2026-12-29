@@ -1,6 +1,11 @@
 import * as Sentry from '@sentry/node';
 import { fileURLToPath } from 'node:url';
 
+import {
+	registerCredentialEnds,
+	watchCredentialEnds,
+	type CredentialEnd
+} from '../infra/credential-ends.js';
 import { connectDatabase, migrateUnderLock, type MigrationHistory } from '../infra/db.js';
 import { summarizeError } from '../infra/errors.js';
 import { makeHttpServer, makeReadinessCheck, type Probes } from '../infra/http.js';
@@ -38,6 +43,8 @@ async function start(config: NotificationServiceConfig, logger: Logger): Promise
 	const database = connectDatabase(config.databaseUrl);
 	await migrateUnderLock(database, MIGRATION_HISTORY);
 	const metrics = makeNotificationServiceMetrics();
+	const credentialEnds = listCredentialEnds(config);
+	registerCredentialEnds(metrics.registry, credentialEnds);
 	const product = makeProductSide(config, logger);
 	const registry = makeTenantRegistry(database, config.homeTenant);
 	const activityNotificationWorker = makeActivityNotificationWorker({
@@ -112,6 +119,13 @@ async function start(config: NotificationServiceConfig, logger: Logger): Promise
 	await app.listen({ host: config.httpHost, port: config.httpPort });
 	activityNotificationWorker.start();
 	purge.start();
+	watchCredentialEnds(logger, credentialEnds);
+	if (credentialEnds.length === 0 && config.teamsAdapter === 'graph') {
+		logger.warn(
+			{ setting: 'MICROSOFT_CLIENT_SECRET_ENDS_ON' },
+			'nothing will warn before the client secret ends'
+		);
+	}
 	installShutdown({
 		service: 'notification service',
 		logger,
@@ -138,6 +152,12 @@ async function start(config: NotificationServiceConfig, logger: Logger): Promise
 		{ httpPort: config.httpPort, metricsPort: config.metricsPort },
 		'notification service started'
 	);
+}
+
+function listCredentialEnds({
+	clientSecretEndsAt: endsAt
+}: NotificationServiceConfig): readonly CredentialEnd[] {
+	return endsAt === null ? [] : [{ credential: 'client_secret', endsAt }];
 }
 
 // What plays Microsoft for the Teams app: its adapter, and what starts and stops with the service,

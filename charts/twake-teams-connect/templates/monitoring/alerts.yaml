@@ -61,6 +61,13 @@ spec:
           annotations:
             summary: Microsoft rejects the credentials of bridge {{ `{{ $labels.bridge }}` }}
             description: The certificate of LINAGORA's app has ended, or its registration no longer holds it.
+        - alert: TeamsConnectCredentialEndsSoon
+          expr: teams_connect_credential_end_timestamp_seconds{ {{- $platform -}} } - time() < 30 * 86400
+          labels:
+            severity: warning
+          annotations:
+            summary: The {{ `{{ $labels.credential }}` }} of LINAGORA's Microsoft app ends in {{ `{{ $value | humanizeDuration }}` }}
+            description: From then on, Microsoft refuses every call that the app makes with it.
         - alert: TeamsConnectSendQueueStuck
           expr: teams_connect_send_queue_pending{ {{- $platform -}} } > 0
           for: 30m
@@ -98,6 +105,13 @@ spec:
           annotations:
             summary: The notification service fails its probe {{ `{{ $labels.probe }}` }}
             description: Its database does not answer, Microsoft gives its app no token, or one of its workers is stuck.
+        - alert: TeamsConnectCredentialEndsSoon
+          expr: teams_connect_credential_end_timestamp_seconds{ {{- $notifications -}} } - time() < 30 * 86400
+          labels:
+            severity: warning
+          annotations:
+            summary: The {{ `{{ $labels.credential }}` }} of the Teams app ends in {{ `{{ $value | humanizeDuration }}` }}
+            description: From then on, the notification service is not ready, so that the tab does not reach it and no activity notification goes.
         - alert: TeamsConnectActivityNotificationsFailing
           expr: sum by (namespace, job) (increase(teams_connect_activity_notifications_total{ {{- $notifications -}} ,outcome=~"failed|dropped"}[1h])) >= 5
           labels:

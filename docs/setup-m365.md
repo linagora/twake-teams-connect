@@ -110,6 +110,18 @@ An Entra app serves one tab address: "Multiple domains per app aren't supported.
 
 Entra took the Application ID URI of a domain that no tenant had verified, in a test tenant, on 2026-12-28. Microsoft supports the format `api://<string>/<appId>`, and an app with v2.0 tokens is among those "exempted by default" from the restrictions that a tenant may set, but a note on the same page asks that the string "use either a verified custom domain or initial domain of your tenant" ([identifier-uri-restrictions](https://learn.microsoft.com/en-us/entra/identity-platform/identifier-uri-restrictions) [2026-12-05]). If Entra refuses the URI in LINAGORA's tenant, the script stops there, and a run after the domain is verified makes the changes left.
 
+### Renewing a certificate or a client secret
+
+A certificate lasts one year and the tab's client secret eleven months, and at its end Microsoft refuses every call that its app makes with it. From thirty days before, the platform and the notification service say so once a day in their logs, the alert `TeamsConnectCredentialEndsSoon` fires ([deploy.md](deploy.md#the-metrics-and-the-alerts)), and the console's home shows the platform admins the certificate as "To renew". Renew it then, in this order, which stops nothing:
+
+1. **Run the script again** for the environment, as in [the platform's app registration](#the-platforms-app-registration), with `-WhatIf` first. It lists one successor for each credential that ends within thirty days. Entra takes the old one beside the new one until you remove it.
+2. **Give the environment the new values**. Where a CI has them in a secret of its own, copy there each certificate with its private key, and the client secret. The new end of the client secret, which the script prints after "valid until", goes in `notificationService.config.microsoftClientSecretEndsOn`.
+3. **Deploy**. The platform and the notification service restart with the new values. No link breaks: "Refresh tokens are bound to a combination of user and client" ([Refresh tokens](https://learn.microsoft.com/en-us/entra/identity-platform/refresh-tokens), updated 2026-12-10, read 2026-12-29), and the app keeps its client id. The bridges catch up on what they missed while they restarted.
+4. **Check the new end**, on the console's home for the certificates, and in the metric `teams_connect_credential_end_timestamp_seconds` for the client secret: the alert stops.
+5. **Remove the old credential** in the Microsoft Entra admin center, under Certificates & secrets of the app. Its name carries the environment, and its end tells it from its successor.
+
+These steps come from the script and from Microsoft's documentation: no run has followed them to the end yet (#553).
+
 ## Connect a tenant through a connection URL
 
 On the platform, a platform admin gives each tenant admin a connection URL, which connects their tenant to an organization's bridge, with no Twake account for the tenant admin and nothing for them to install (spec [#282](https://github.com/linagora/twake-teams-connect/issues/282), ticket [#288](https://github.com/linagora/twake-teams-connect/issues/288)). The page it opens names the organization, the tenant's role and the permissions of the platform's app, sends the tenant admin to Microsoft's admin consent, then has them sign in once, so that the platform reads the tenant's id, name and verified domains and adds the tenant to the bridge's tenants. Microsoft's pages below were read on 2026-12-20; a date in brackets is the page's own `updated_at`.

@@ -3,7 +3,7 @@ import { Link as RouterLink, Navigate } from 'react-router';
 
 import { Link, List, ListItem, Typography } from '@linagora/twake-mui';
 
-import { computeDisplayName, findOnlyOrganization } from '@/domain/person';
+import { computeDisplayName, findOnlyOrganization, hasRole } from '@/domain/person';
 import { useAnalytics } from '@/ui/analytics-context';
 import { readInputKind } from '@/ui/hooks/input-kind';
 import { useDocumentTitle } from '@/ui/hooks/use-document-title';
@@ -12,6 +12,7 @@ import { useMessages } from '@/ui/i18n/use-messages';
 import { makeOrganizationPath } from '@/ui/organization/paths';
 import { useLoadedPerson } from '@/ui/person/queries';
 import { useRoleLabels } from '@/ui/person/use-role-labels';
+import { CredentialsPanel } from '@/ui/sections/home/CredentialsPanel';
 
 export function HomeScreen(): ReactElement {
 	const { t } = useMessages();
@@ -32,7 +33,13 @@ export function HomeScreen(): ReactElement {
 				{t('home.title', { name: computeDisplayName(person) })}
 			</Typography>
 			<Typography data-testid="home-role">{t('home.role', { role: roles })}</Typography>
-			<Typography>{t('home.intro')}</Typography>
+			<Typography className="u-mb-1-half">{t('home.intro')}</Typography>
+			{hasRole(person, 'platform-admin') ? (
+				// A panel takes the height of the block it is in, which here is its own.
+				<div>
+					<CredentialsPanel />
+				</div>
+			) : null}
 			{person.organizations.length === 0 ? null : (
 				<>
 					<Typography component="h2" variant="h6" className="u-mt-1-half" id="home-organizations">

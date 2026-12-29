@@ -4,6 +4,7 @@ import { addAuthorization } from '@linagora/twake-oidc';
 
 import { ConsoleApiError, type ConsoleApi } from '@/application/ports/console-api';
 import { readAllowlist, readAllowlistChange, readDirectoryPage } from '@/adapters/http/allowlist';
+import { readCredentials } from '@/adapters/http/credentials';
 import { readBridgeCreation, readOrganizations } from '@/adapters/http/organizations';
 import { makeTraceSearchParams, readTracePage } from '@/adapters/http/trace';
 import type { AllowlistChange } from '@/domain/allowlist';
@@ -284,6 +285,15 @@ export function makeConsoleApi(apiUrl: string): ConsoleApi {
 				const page = readTracePage(await http.get('trace', { searchParams }).json());
 				if (page === null) throw new ConsoleApiError(null);
 				return page;
+			} catch (error: unknown) {
+				throw toApiError(error);
+			}
+		},
+		fetchCredentials: async () => {
+			try {
+				const credentials = readCredentials(await http.get('credentials').json());
+				if (credentials === null) throw new ConsoleApiError(null);
+				return credentials;
 			} catch (error: unknown) {
 				throw toApiError(error);
 			}

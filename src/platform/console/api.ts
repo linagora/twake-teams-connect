@@ -12,6 +12,7 @@ import {
 	type ConsoleApiDeps,
 	type RouteHook
 } from './context.js';
+import { registerCredentialsRoutes } from './credentials-routes.js';
 import { computeRoles, type Identity } from './identity.js';
 import { registerOrganizationRoutes } from './organization-routes.js';
 import { refuseRoutesOutsideOrganizationScope } from './organization-scope.js';
@@ -73,6 +74,7 @@ export function registerConsoleApi(api: FastifyInstance, deps: ConsoleApiDeps): 
 	registerOrganizationsRoutes(api, context);
 	registerOrganizationRoutes(api, context);
 	registerTraceRoutes(api, context);
+	registerCredentialsRoutes(api, context);
 }
 
 async function sendUnauthorized(reply: FastifyReply, error: 'invalid_token' | null): Promise<void> {

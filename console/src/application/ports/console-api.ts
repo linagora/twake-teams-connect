@@ -1,4 +1,5 @@
 import type { Allowlist, AllowlistChange, DirectoryPage, EntryValues } from '@/domain/allowlist';
+import type { Credential } from '@/domain/credentials';
 import type {
 	Bridge,
 	BridgeValues,
@@ -133,6 +134,8 @@ export interface ConsoleApi {
 	createBridge(organizationId: string, values: BridgeValues): Promise<BridgeCreation>;
 	// A page of the trace of the platform's changes, newest first, as a platform admin reads it.
 	fetchTrace(query: TraceQuery): Promise<TracePage>;
+	// The certificates of LINAGORA's Microsoft apps, for a platform admin alone.
+	fetchCredentials(): Promise<readonly Credential[]>;
 	// The organization's allowlist, with the state of each person's link in each tenant of their
 	// entry and whom the directory no longer lists (organization-allowlist-routes.ts).
 	fetchAllowlist(organizationId: string): Promise<Allowlist>;

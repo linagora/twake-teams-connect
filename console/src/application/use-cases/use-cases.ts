@@ -15,6 +15,7 @@ import type { RevokeConnectionInput } from '@/application/use-cases/revoke-conne
 import type { SaveAllowlistEntryInput } from '@/application/use-cases/save-allowlist-entry';
 import type { SearchDirectoryInput } from '@/application/use-cases/search-directory';
 import type { Allowlist, AllowlistChange, DirectoryPage } from '@/domain/allowlist';
+import type { Credential } from '@/domain/credentials';
 import type { Organization, OrganizationOverview } from '@/domain/organization';
 import type { Person } from '@/domain/person';
 import type { TenantsOverview } from '@/domain/tenants';
@@ -33,6 +34,7 @@ export interface UseCases {
 	listOrganizations(): Promise<readonly Organization[]>;
 	createBridge(input: CreateBridgeInput): Promise<BridgeCreation>;
 	fetchTrace(query: TraceQuery): Promise<TracePage>;
+	fetchCredentials(): Promise<readonly Credential[]>;
 	fetchAllowlist(organizationId: string): Promise<Allowlist>;
 	searchDirectory(input: SearchDirectoryInput): Promise<DirectoryPage>;
 	saveAllowlistEntry(input: SaveAllowlistEntryInput): Promise<AllowlistChange>;

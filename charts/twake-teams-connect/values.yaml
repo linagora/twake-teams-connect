@@ -114,6 +114,9 @@ notificationService:
     microsoftAppTenantId: ''
     # Required: the client id of the Teams app's Microsoft Entra app, not the bridge's.
     microsoftClientId: ''
+    # The day its client secret ends, as '2027-11-29', which scripts/setup-linagora-app.ps1 prints: the
+    # service warns from thirty days before. Without it, nothing does.
+    microsoftClientSecretEndsOn: ''
     # Required: the Twake Chat web client's URL, whose origin alone the service's routes for its
     # pages answer.
     twakeChatUrl: ''

@@ -137,6 +137,7 @@ The chart runs the notification service, which sends Teams colleagues the Twake 
      config:
        homeTenantId: <the home tenant's id>
        microsoftClientId: <the client ID of the Teams app's Microsoft Entra app>
+       microsoftClientSecretEndsOn: '<the day its client secret ends, as 2027-11-29>'
        homeserverUrl: http://synapse.<namespace>.svc:8008
        homeserverName: example.org
        twakeChatUrl: https://chat.example.org
@@ -147,6 +148,8 @@ The chart runs the notification service, which sends Teams colleagues the Twake 
        host: notifications.example.org
        tlsSecretName: notification-service-tls
    ```
+
+   The service cannot read when its client secret ends: `microsoftClientSecretEndsOn` tells it, so that it warns thirty days before ([the metrics and the alerts](#the-metrics-and-the-alerts)). Without that day, it says at its start that nothing will.
 
    The URL that each pusher names, `pushGatewayUrl`, is by default the push gateway behind the notification service's Service, `http://<release>-notification-service.<namespace>.svc:8080/_matrix/push/v1/notify`, where a homeserver in the same cluster reaches it. For a homeserver outside the cluster, `ingress.pushGateway: true` serves the push gateway at the Ingress's host too, and makes that public URL the default.
 4. **One public HTTPS address**, for the pairing route, and for the push gateway where the values ask for it: a DNS name for the Ingress's host, and a certificate for it in `tlsSecretName`. The Twake Chat tab pairs there from the browser, at `/pairings`, and the client's deployment names that host ([twake-chat-client-changes.md](twake-chat-client-changes.md), change 5). The probes and the metrics stay inside the cluster, and so does the push gateway without `ingress.pushGateway`.
@@ -181,6 +184,7 @@ The Teams app that LINAGORA publishes in the Teams Store opens one address for e
      config:
        microsoftAppTenantId: <LINAGORA's tenant id>
        microsoftClientId: <the client ID of the Teams Store's app's Microsoft Entra app>
+       microsoftClientSecretEndsOn: '<the day its client secret ends, which the setup script prints>'
        twakeChatUrl: https://chat.example.org
        teamsAppCatalogId: <the same client ID>
      ingress:
@@ -394,7 +398,8 @@ What each alert asks of the platform admin, `critical` ones at once and `warning
 | `TeamsConnectNotReady`, critical | The platform or the notification service has failed its probe for ten minutes | `/health/ready` names what fails: the database, the public listener, or, for the notification service, `teams`, when Microsoft refuses the app's credentials or is out of reach |
 | `TeamsConnectBridgeCheckFailing`, critical | A bridge has failed one of its three checks for ten minutes: `live`, a worker is stuck; `ready`, it does not reach its database, its homeserver or Microsoft; `metrics`, it does not answer; all three, it does not run | `curl -s localhost:8081/bridges/<id>/health/ready` through a port-forward names what does not answer. For a bridge that does not run, the platform's log says why at each `bridge failed to start`. The platform ends a bridge whose `live` has failed for a minute and a half, and starts it again: when this alert still comes, each new process gets stuck too, and the platform's log says `bridge process stuck, ending it` each time |
 | `TeamsConnectBridgeFailing`, critical | A bridge keeps exiting | `bridges list` names it, and the platform's log holds its lines, with its id as `bridge` |
-| `TeamsConnectCredentialsRejected`, critical | Microsoft rejects the app's credentials: its certificate ended, or its registration no longer holds it | Renew it with `scripts/setup-linagora-app.ps1` ([setup-m365.md](setup-m365.md)), then restart the platform. No link breaks. Until then, what people write in Twake Chat fails, and the bridge bot tells them; the catch-up brings what came from Teams afterwards |
+| `TeamsConnectCredentialsRejected`, critical | Microsoft rejects the app's credentials: its certificate ended, or its registration no longer holds it | Renew it with `scripts/setup-linagora-app.ps1` ([setup-m365.md](setup-m365.md#renewing-a-certificate-or-a-client-secret)), then restart the platform. No link breaks. Until then, what people write in Twake Chat fails, and the bridge bot tells them; the catch-up brings what came from Teams afterwards |
+| `TeamsConnectCredentialEndsSoon`, warning | A certificate of LINAGORA's apps, or the client secret of the Teams app, ends within thirty days: from then on, Microsoft refuses its app, and every bridge stops at once | [Renew it](setup-m365.md#renewing-a-certificate-or-a-client-secret), which stops nothing. The log of the platform, or of the notification service, says it once a day too, and the console's home shows the certificates |
 | `TeamsConnectSendQueueStuck`, warning | Messages have waited for Teams for half an hour | `teams_connect_teams_rate_limited_total` tells whether Microsoft throttles the bridge, and its log what each message waits for |
 | `TeamsConnectMessagesFailing`, warning | Five messages or more failed within an hour, in one direction | The bridge's log gives each one's cause, with its ids. The bridge bot told the people who wrote in Twake Chat; a later catch-up reads again what came from Teams, which nobody was told of |
 | `TeamsConnectActivityNotificationsFailing`, warning | Five activity notifications or more did not reach Teams within an hour | The notification service's log gives Microsoft's answer |

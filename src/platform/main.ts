@@ -1,6 +1,7 @@
 import * as Sentry from '@sentry/node';
 import { fileURLToPath } from 'node:url';
 
+import { registerCredentialEnds, watchCredentialEnds } from '../infra/credential-ends.js';
 import { makeSecretBox } from '../infra/crypto.js';
 import { connectDatabase, migrateUnderLock, type MigrationHistory } from '../infra/db.js';
 import { summarizeError } from '../infra/errors.js';
@@ -35,6 +36,7 @@ import { makeTenantSetupMicrosoft } from './connections/setup-microsoft.js';
 import { registerConnectionRoutes } from './connections/routes.js';
 import { makeConsoleRoutes } from './console/index.js';
 import { makeConsolePlatform } from './console/platform.js';
+import { listCredentialEnds } from './credentials.js';
 import { makeDirectory } from './directory/directory.js';
 import { makeLdapRest } from './directory/ldap-rest.js';
 import { makePlatformMetrics } from './metrics.js';
@@ -64,6 +66,8 @@ async function start(config: PlatformConfig, logger: Logger): Promise<void> {
 	}
 	await followHomeserverPattern(database, config.organizationPatterns.homeserverUrl, logger);
 	const metrics = makePlatformMetrics();
+	const credentialEnds = listCredentialEnds(config);
+	registerCredentialEnds(metrics.registry, credentialEnds);
 	const processes = makeBridgeProcesses({
 		command: config.bridgeCommand,
 		logger,
@@ -215,6 +219,7 @@ async function start(config: PlatformConfig, logger: Logger): Promise<void> {
 	linkPeriodsCopy.start();
 	traceErasure.start();
 	expectedPeopleErasure.start();
+	watchCredentialEnds(logger, credentialEnds);
 
 	installShutdown({
 		service: 'platform',

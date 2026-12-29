@@ -286,6 +286,11 @@ expect 'notification service probes' \
 	"$(render_notification_deployment | sed -n 's/^ *path: //p' | tr '\n' ' ')" \
 	'/health/live /health/live /health/ready '
 expect 'notification service Teams adapter' "$(notification_env_value TEAMS_ADAPTER)" '"graph"'
+expect 'end of its client secret by default' \
+	"$(notification_env_value MICROSOFT_CLIENT_SECRET_ENDS_ON)" ''
+expect 'end of its client secret' \
+	"$(notification_env_value MICROSOFT_CLIENT_SECRET_ENDS_ON \
+		--set-string notificationService.config.microsoftClientSecretEndsOn=2027-11-29)" '"2027-11-29"'
 
 # It serves the home tenant that the values name with its homeserver, or those of its tenant registry:
 # the chart refuses a mix of the two.
