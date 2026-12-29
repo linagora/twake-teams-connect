@@ -236,6 +236,23 @@ Révoquer les sessions de connexion d’un compte invité dans Microsoft Entra n
 
 Pour cesser d’utiliser l’intégration, demandez à LINAGORA de retirer la passerelle avec Contactez-nous. Twake Pro refuse de désactiver l’une ou l’autre des applications de discussion de votre organisation, ou de supprimer l’organisation, tant qu’elle a une passerelle.
 
+## Ce que la passerelle conserve
+
+La passerelle ne conserve ni texte, ni image, ni fichier d’un message : ils restent dans Twake Chat et dans Microsoft Teams. Sa base de données, que LINAGORA exploite, conserve ce qui lui dit qui est lié et quels messages sont passés.
+
+| Quoi | Combien de temps |
+| --- | --- |
+| Une liaison : le compte Twake Chat de la personne, son compte Microsoft et le jeton que Microsoft a donné pour lui, chiffré, avec les adresses des personnes vues dans ses discussions, dont se sert la commande chat | Jusqu’à la fin de la liaison |
+| Quel salon montre quelle discussion | Jusqu’à la fermeture du salon, quand plus aucun collaborateur lié ne participe à la discussion |
+| Les identifiants d’un message passé d’un côté à l’autre, de ses images, de ses fichiers et des réactions à ce message, avec sa date et, pour un message écrit dans Twake Chat, son expéditeur | Un an, sauf si LINAGORA a fixé une autre durée, ou jusqu’à la fermeture du salon |
+| L’adresse d’un fichier envoyé vers Microsoft Teams | Sept jours, sauf si LINAGORA a fixé une autre durée |
+| Les identifiants du travail accompli, comme les notifications envoyées par Microsoft et les appels à Twake Chat | Trente jours |
+| Les périodes pendant lesquelles chaque personne avait une liaison, que comptent les relevés | Après la fin de la liaison aussi, et après le retrait de la passerelle |
+
+Une sauvegarde de la base contient ce que la passerelle a effacé jusqu’à l’expiration de la sauvegarde. Les journaux de LINAGORA nomment aussi les messages par leurs identifiants, jamais par leur texte, et ont leur propre durée de conservation.
+
+Une fois les identifiants d’un message effacés, une modification, une suppression ou une réaction ne passe plus : l’autre côté garde le message tel qu’il était. Le bot de la passerelle le dit à la personne qui le modifie ou le supprime dans Twake Chat ; un message supprimé dans Microsoft Teams reste dans Twake Chat. Une personne dont la liaison est restée rompue plus longtemps que cela ne retrouve pas dans Twake Chat les messages les plus anciens de cette période quand elle se lie de nouveau.
+
 ## L’application d’onboarding de LINAGORA
 
 LINAGORA inscrit, dans son propre tenant Microsoft, une seconde application à côté de celle par laquelle la passerelle agit : l’application d’onboarding. Elle existe pour que la plateforme puisse préparer un tenant pour son administrateur, dans la session de cet administrateur. Là où la page d’une URL de connexion l’offre, l’administrateur du tenant se connecte à l’application d’onboarding et accepte sa page de consentement pour son seul compte. La plateforme ajoute alors l’application de la passerelle au tenant, lui accorde ses six permissions pour tous les comptes du tenant, ce que la page de Microsoft ne montre pas, invite les comptes invités qui manquent dans un tenant partenaire, attribue l’application aux comptes des personnes que la liste d’autorisation nomme pour le tenant, exige l’attribution, supprime l’application d’onboarding du tenant et ne garde aucun jeton. Ce qu’une session laisse, l’administrateur du tenant le fait à la main ou avec un script, comme le disent les pages des tenants. L’application d’onboarding est à part exprès : un consentement à une application couvre toutes les permissions inscrites sur elle, de sorte que le consentement à l’application de la passerelle n’accorde jamais rien de la préparation.

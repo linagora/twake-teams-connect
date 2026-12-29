@@ -17,6 +17,7 @@ import {
 	type Poster
 } from '../../homeserver/gateway.js';
 import type { LogIds } from '../../infra/errors.js';
+import type { Notice } from '../../notices.js';
 import type { LinkAccess } from '../../product/port.js';
 import {
 	fetchMappedEvents,
@@ -37,6 +38,7 @@ import { sendQueue } from './schema.js';
 // events are read from, and Teams.
 export interface ChangeDeps extends LinkAccessDeps {
 	readonly gateway: HomeserverGateway;
+	readonly messageIdRetentionMs: number;
 }
 
 // A queue entry that carries a change: the event of the change, the one it concerns, and who made it.
@@ -79,6 +81,8 @@ export type ChangePreparation =
 			readonly reason: string;
 			readonly ids: LogIds;
 			readonly notifies: boolean;
+			// The notice that answers it when it says more than its kind's.
+			readonly notice?: Notice;
 	  }
 	| { readonly kind: 'postponed'; readonly cause: TemporaryFailure; readonly ids: LogIds };
 
@@ -179,7 +183,7 @@ async function findChangedMessage(
 		entry.teamsChatId,
 		targetId
 	);
-	if (teamsMessageId === null) return stop(await findUnmappedEnd(deps, targetId, ids));
+	if (teamsMessageId === null) return stop(await findUnmappedEnd(deps, target, targetId, ids));
 	const mapped = await fetchMappedEvents(deps.database, entry.teamsChatId, teamsMessageId);
 	if (mapped === null) return stop(end('unsupported', 'message not mapped', ids, false));
 	return {
@@ -190,9 +194,11 @@ async function findChangedMessage(
 
 // A message the bridge has no Teams message for: a send that failed was answered by its own notice,
 // and a send whose outcome is unknown may be in the chat, which the bridge cannot tell and will not
-// change.
+// change. The queue does not hold a message whose ids the purge erased: its author is told that the
+// bridge changes nothing of it in Teams any more (#552).
 async function findUnmappedEnd(
 	deps: ChangeDeps,
+	target: FetchedEvent,
 	targetId: string,
 	ids: LogIds
 ): Promise<ChangePreparation> {
@@ -200,6 +206,12 @@ async function findUnmappedEnd(
 		.select({ state: sendQueue.state })
 		.from(sendQueue)
 		.where(eq(sendQueue.eventId, targetId));
+	if (queued === undefined && target.type === 'm.room.message') {
+		const isErased = Date.now() - target.postedAt.getTime() > deps.messageIdRetentionMs;
+		if (isErased) {
+			return end('unsupported', 'message too old', ids, true, { kind: 'changeTooOld' });
+		}
+	}
 	if (queued === undefined || queued.state === 'failed') {
 		return end('unsupported', 'message never reached Teams', ids, false);
 	}
@@ -282,9 +294,11 @@ function end(
 	outcome: 'unsupported' | 'failed',
 	reason: string,
 	ids: LogIds,
-	notifies: boolean
+	notifies: boolean,
+	notice?: Notice
 ): ChangePreparation {
-	return { kind: 'not_sent', outcome, reason, ids, notifies };
+	const notSent = { kind: 'not_sent', outcome, reason, ids, notifies } as const;
+	return notice === undefined ? notSent : { ...notSent, notice };
 }
 
 function makeEventReadFailure(failure: HomeserverFailure, ids: LogIds): ChangePreparation {

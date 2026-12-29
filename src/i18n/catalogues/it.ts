@@ -721,6 +721,8 @@ export const ITALIAN: Catalogue = {
 				'La Sua modifica non è stata trasmessa a Teams: i Suoi interlocutori in Teams vedono questo messaggio come lo ha inviato.',
 			deletionNotSent:
 				'Questo messaggio non è stato eliminato in Teams: i Suoi interlocutori in Teams lo vedono ancora.',
+			changeTooOld:
+				'Questo messaggio è troppo vecchio perché il bridge lo modifichi o lo elimini in Teams: se vi è arrivato, i Suoi interlocutori in Teams lo vedono ancora com’era.',
 			notSent:
 				'Questo messaggio non è stato inviato a Teams: il bridge non vi trasmette questo tipo di messaggio.',
 			roomForgotten:

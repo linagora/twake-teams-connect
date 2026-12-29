@@ -40,13 +40,21 @@ type MessageEvent = Exclude<InboundEvent, { kind: 'invite' | 'memberRemoval' | '
 // of a room the bridge found encrypted goes, nor gets a notice: the bridge relays the room no more,
 // which its bot said once (#12). A message of a room the bridge does not know gets a notice if the
 // room turns out to be a portal room, which a restore of the database forgot (#551).
-export function makeSendQueueHandler(logger: Logger): EventHandler {
+//
+// In a room older than the retention of the ids, the edit and the deletion of an event the bridge
+// does not know are queued too: the worker tells by the event's age whether the purge erased its ids,
+// and the author learns then that Teams still shows the message as it was (#552).
+export function makeSendQueueHandler(logger: Logger, messageIdRetentionMs: number): EventHandler {
 	return async (tx, event, afterCommit, transactionId) => {
 		if (event.kind === 'invite' || event.kind === 'memberRemoval' || event.kind === 'encryption') {
 			return;
 		}
 		const [room] = await tx
-			.select({ teamsChatId: portalRooms.teamsChatId, encryptedAt: portalRooms.encryptedAt })
+			.select({
+				teamsChatId: portalRooms.teamsChatId,
+				createdAt: portalRooms.createdAt,
+				encryptedAt: portalRooms.encryptedAt
+			})
 			.from(portalRooms)
 			.where(eq(portalRooms.roomId, event.roomId));
 		const { eventId, roomId } = event;
@@ -86,7 +94,8 @@ export function makeSendQueueHandler(logger: Logger): EventHandler {
 			});
 			return;
 		}
-		const queuedKind = await findQueuedKind(tx, event, room.teamsChatId);
+		const mayHoldErasedIds = Date.now() - room.createdAt.getTime() > messageIdRetentionMs;
+		const queuedKind = await findQueuedKind(tx, event, room.teamsChatId, mayHoldErasedIds);
 		if (queuedKind === null) return;
 		const queued = await tx
 			.insert(sendQueue)
@@ -118,8 +127,11 @@ function isMessage({ kind }: MessageEvent): boolean {
 async function findQueuedKind(
 	tx: DatabaseTransaction,
 	event: MessageEvent,
-	teamsChatId: string
+	teamsChatId: string,
+	mayHoldErasedIds: boolean
 ): Promise<QueuedKind | null> {
+	const isToQueue = async (eventId: string): Promise<boolean> =>
+		(await findCarriage(tx, teamsChatId, eventId)) ?? mayHoldErasedIds;
 	switch (event.kind) {
 		case 'reaction':
 			return { kind: 'reaction', annotatedEventId: event.relatesTo };
@@ -131,12 +143,12 @@ async function findQueuedKind(
 			if (redacted?.kind === 'reaction') {
 				return { kind: 'reaction_removal', annotatedEventId: redacted.annotatedEventId };
 			}
-			return (await isMessageCarried(tx, teamsChatId, event.redacts))
+			return (await isToQueue(event.redacts))
 				? { kind: 'deletion', annotatedEventId: event.redacts }
 				: null;
 		}
 		case 'edit':
-			return (await isMessageCarried(tx, teamsChatId, event.replaces))
+			return (await isToQueue(event.replaces))
 				? { kind: 'edit', annotatedEventId: event.replaces }
 				: null;
 		case 'other':
@@ -149,12 +161,13 @@ async function findQueuedKind(
 // Whether the bridge carried the event as a Teams message, or may have: a message of the queue whose
 // send did not fail, since a failed one is in no chat and its own notice answered it, or the first
 // event, an image or a file of a Teams message that the bridge relayed. The queue holds the
-// messages that its internal users sent from Twake Chat, the message map holds what it relayed.
-async function isMessageCarried(
+// messages that its internal users sent from Twake Chat, the message map holds what it relayed; null
+// for an event that neither holds.
+async function findCarriage(
 	tx: DatabaseTransaction,
 	teamsChatId: string,
 	eventId: string
-): Promise<boolean> {
+): Promise<boolean | null> {
 	const [queued] = await tx
 		.select({ kind: sendQueue.kind, state: sendQueue.state })
 		.from(sendQueue)
@@ -169,5 +182,5 @@ async function isMessageCarried(
 		.select({ eventId: relayedImages.eventId })
 		.from(relayedImages)
 		.where(and(eq(relayedImages.teamsChatId, teamsChatId), eq(relayedImages.eventId, eventId)));
-	return image !== undefined;
+	return image === undefined ? null : true;
 }

@@ -120,6 +120,8 @@ export const NOTIFICATION_OUTCOMES = [
 	'system_event',
 	'not_bridged',
 	'unsupported',
+	// The bridge keeps no id of a message this old, and cannot tell whether it relayed it (#552).
+	'too_old',
 	'not_found',
 	'link_ended',
 	'failed',
@@ -138,6 +140,8 @@ export type NotificationOutcome = (typeof NOTIFICATION_OUTCOMES)[number];
 export interface TeamsToMatrixDeps extends LinkAccessDeps, PortalRoomDeps {
 	// How long after the bridge set a reaction in Teams a read of the message may still not list it.
 	readonly reactionListingMs: number;
+	// How long the bridge keeps the ids of a message that crossed.
+	readonly messageIdRetentionMs: number;
 }
 
 // The reactions the bridge set in Teams for a message, as its record held them before the message
@@ -369,6 +373,11 @@ export async function bridgeNotifiedMessage(
 	// A message whose writer undid its deletion is posted again, whole, as new events.
 	const redactedAt = mappedEvents?.redactedAt ?? null;
 	const isRelayed = mapped !== null && redactedAt === null;
+	// A catch-up lists as created a message that a reaction or an edit changed since, whatever its age:
+	// once the purge erased its ids, the portal room would show it a second time.
+	if (mapped === null && Date.now() - message.createdAt.getTime() > deps.messageIdRetentionMs) {
+		return makeHandled('too_old', ids);
+	}
 	const createdBeforeMs = notified.receivedAt.getTime() - message.createdAt.getTime();
 	if (isChange && mapped === null && createdBeforeMs > RECENT_UPDATE_MS) {
 		return makeHandled('unsupported', ids);

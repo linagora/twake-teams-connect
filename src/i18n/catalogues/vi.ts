@@ -711,6 +711,8 @@ export const VIETNAMESE: Catalogue = {
 				'Chỉnh sửa của bạn không được chuyển đến Teams: những người trò chuyện với bạn trong Teams vẫn thấy tin nhắn này như khi bạn gửi.',
 			deletionNotSent:
 				'Tin nhắn này không bị xóa trong Teams: những người trò chuyện với bạn trong Teams vẫn thấy tin nhắn.',
+			changeTooOld:
+				'Tin nhắn này đã quá cũ nên cầu nối không thể chỉnh sửa hay xóa nó trong Teams: nếu tin nhắn đã đến Teams, những người trò chuyện với bạn trong Teams vẫn thấy tin nhắn như cũ.',
 			notSent:
 				'Tin nhắn này không được gửi đến Teams: cầu nối không chuyển loại tin nhắn này đến đó.',
 			roomForgotten:

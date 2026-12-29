@@ -703,6 +703,8 @@ export const ENGLISH: Catalogue = {
 				'Your edit was not passed on to Teams: the other people in the Teams chat see this message as you sent it.',
 			deletionNotSent:
 				'This message was not deleted in Teams: the other people in the Teams chat still see it.',
+			changeTooOld:
+				'This message is too old for the bridge to edit or delete it in Teams: if it reached Teams, the other people in the Teams chat still see it as it was.',
 			notSent:
 				'This message was not sent to Teams: the bridge does not pass this type of message on to Teams.',
 			roomForgotten:

@@ -45,6 +45,7 @@ import { makeRedirectUri, registerSignInRoutes } from './modules/link/sign-in.js
 import { makeMemberChangeHandler } from './modules/member-changes/handlers.js';
 import { makeMemberChangeWorker } from './modules/member-changes/worker.js';
 import { queueBridgeRemoval } from './modules/removal/bridge-removal.js';
+import { makeMessageIdPurge } from './modules/retention/purge.js';
 import { makeRoomReviewWorker } from './modules/room-reviews/worker.js';
 import { deleteEndedSubscriptions, type EndedSubscription } from './modules/subscription/calls.js';
 import { makeSendQueueHandler } from './modules/send-queue/handlers.js';
@@ -144,7 +145,8 @@ async function start(config: Config, logger: Logger): Promise<void> {
 		bridgeLanguage: config.bridgeLanguage,
 		stuckAfterMs,
 		retries: config.retries,
-		reactionListingMs: config.reactionListingMs
+		reactionListingMs: config.reactionListingMs,
+		messageIdRetentionMs: config.messageIdRetentionMs
 	};
 	const inboxWorker = makeInboxWorker(bridgingDeps);
 	const catchUpWorker = makeCatchUpWorker({
@@ -209,6 +211,12 @@ async function start(config: Config, logger: Logger): Promise<void> {
 		lifetimeMs: config.fileUrlLifetimeMs,
 		stuckAfterMs
 	});
+	const messageIdPurge = makeMessageIdPurge({
+		database,
+		logger,
+		retentionMs: config.messageIdRetentionMs,
+		stuckAfterMs
+	});
 	registerReadGauge(metrics.registry, {
 		name: 'teams_connect_send_queue_pending',
 		help: 'Messages waiting in the send queue, read at each scrape',
@@ -253,7 +261,8 @@ async function start(config: Config, logger: Logger): Promise<void> {
 			!roomReviewWorker.isStuck() &&
 			!directChatCheckWorker.isStuck() &&
 			!firstMessageWorker.isStuck() &&
-			!fileUrlPurge.isStuck(),
+			!fileUrlPurge.isStuck() &&
+			!messageIdPurge.isStuck(),
 		checkReadiness: makeReadinessCheck(
 			{
 				database: () => database.isAnswering(),
@@ -298,7 +307,7 @@ async function start(config: Config, logger: Logger): Promise<void> {
 		isBridgeUser: (userId) => gateway.isBridgeUser(userId),
 		handlers: [
 			botHandler,
-			makeSendQueueHandler(logger),
+			makeSendQueueHandler(logger, config.messageIdRetentionMs),
 			makeFileUrlHandler(logger),
 			makeMemberChangeHandler({
 				botUserId: gateway.botUserId,
@@ -365,6 +374,7 @@ async function start(config: Config, logger: Logger): Promise<void> {
 	directChatCheckWorker.start();
 	firstMessageWorker.start();
 	fileUrlPurge.start();
+	messageIdPurge.start();
 	installShutdown({
 		service: 'bridge',
 		logger,
@@ -386,6 +396,7 @@ async function start(config: Config, logger: Logger): Promise<void> {
 			{ name: 'bridge bot direct chat checks', run: () => directChatCheckWorker.stop() },
 			{ name: 'bridge bot first messages', run: () => firstMessageWorker.stop() },
 			{ name: 'file URL purge', run: () => fileUrlPurge.stop() },
+			{ name: 'message id purge', run: () => messageIdPurge.stop() },
 			{ name: 'http', run: async () => await app.close() },
 			...product.shutdownSteps,
 			{ name: 'metrics', run: async () => await metricsServer.close() },

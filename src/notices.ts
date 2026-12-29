@@ -215,6 +215,9 @@ const noticeSchema = z.discriminatedUnion('kind', [
 	// Twake Chat, or to a message of a type the bridge does not carry (#11).
 	z.object({ kind: z.literal('editNotSent') }),
 	z.object({ kind: z.literal('deletionNotSent') }),
+	// In reply to a message that an internal user edited or deleted in Twake Chat once the bridge no
+	// longer held its ids (#552).
+	z.object({ kind: z.literal('changeTooOld') }),
 	z.object({ kind: z.literal('messageNotSent') }),
 	// In reply to a message of a portal room that the bridge no longer knows, since its database was
 	// restored from a backup taken before the room opened (#551).
@@ -463,6 +466,8 @@ export function renderNotice(
 			return messages.editNotSent;
 		case 'deletionNotSent':
 			return messages.deletionNotSent;
+		case 'changeTooOld':
+			return messages.changeTooOld;
 		case 'messageNotSent':
 			return messages.notSent;
 		case 'roomForgotten':

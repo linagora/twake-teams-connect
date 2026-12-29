@@ -5,7 +5,7 @@ import type { Logger } from '../../infra/logger.js';
 import { makeWorker, type Worker } from '../../infra/worker.js';
 import { fileUrls } from './schema.js';
 
-const PURGE_LOCK = 'twake-teams-connect:file-url-purge';
+export const PURGE_LOCK = 'twake-teams-connect:file-url-purge';
 // A pass deletes every expired record at once: a minute between two keeps the store close to the
 // URLs that serve without a query a second, and a lifetime shorter than that, set for tests, is
 // purged within itself.

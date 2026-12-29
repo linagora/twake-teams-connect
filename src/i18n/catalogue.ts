@@ -526,6 +526,9 @@ export interface MessagesTexts {
 	// Twake Chat, or to a message of a type the bridge does not carry.
 	readonly editNotSent: string;
 	readonly deletionNotSent: string;
+	// In reply to a message that an internal user edited or deleted in Twake Chat once the bridge no
+	// longer held its ids: it cannot tell whether the message ever reached Teams.
+	readonly changeTooOld: string;
 	readonly notSent: string;
 	// In reply to a message of a portal room that the bridge no longer knows, since its database was
 	// restored from a backup taken before the room opened: the chat has another room, or gets one with

@@ -76,6 +76,7 @@ Graph: the simulator's control surface, which hands out tokens, would answer any
   "TEAMS_RETRY_SECONDS" $config.teamsRetrySeconds
   "REACTION_LISTING_SECONDS" $config.reactionListingSeconds
   "HOMESERVER_OUTBOX_RETRY_SECONDS" $config.homeserverOutboxRetrySeconds
+  "MESSAGE_ID_RETENTION_SECONDS" $config.messageIdRetentionSeconds
   "SHUTDOWN_DEADLINE_MS" $config.shutdownDeadlineMs
   "SENTRY_ENVIRONMENT" $config.sentryEnvironment
   "SENTRY_RELEASE" (include "twake-teams-connect.imageTag" .)
@@ -170,6 +171,7 @@ to start a bridge, which the platform would only find out later */}}
   "BRIDGE_TEAMS_ADAPTER" "graph"
   "BRIDGE_MICROSOFT_CLIENT_ID" (required "platform.config.bridgeMicrosoftClientId names the platform's app registration, without which no bridge starts" $config.bridgeMicrosoftClientId)
   "BRIDGE_LOG_LEVEL" $config.bridgeLogLevel
+  "BRIDGE_MESSAGE_ID_RETENTION_SECONDS" $config.bridgeMessageIdRetentionSeconds
   "BRIDGE_SENTRY_ENVIRONMENT" $config.sentryEnvironment
   "BRIDGE_SENTRY_RELEASE" $imageTag
 -}}

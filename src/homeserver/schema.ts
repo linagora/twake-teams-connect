@@ -14,11 +14,15 @@ import {
 // transaction as its effects, so a transaction the homeserver resends changes nothing. The digest of
 // its events' ids tells it from a new one that a homeserver restored from a backup gives the same id:
 // it is null for a transaction applied before the bridge kept it, which its id alone names.
-export const homeserverTransactions = pgTable('homeserver_transactions', {
-	id: text('id').primaryKey(),
-	eventsDigest: text('events_digest'),
-	appliedAt: timestamp('applied_at', { withTimezone: true }).notNull().defaultNow()
-});
+export const homeserverTransactions = pgTable(
+	'homeserver_transactions',
+	{
+		id: text('id').primaryKey(),
+		eventsDigest: text('events_digest'),
+		appliedAt: timestamp('applied_at', { withTimezone: true }).notNull().defaultNow()
+	},
+	(table) => [index('homeserver_transactions_applied').on(table.appliedAt)]
+);
 
 // The calls to the homeserver that applied transactions decided, run in id order in each room by
 // the relay. A notice keeps its key and parameters, rendered from the catalogue when it is sent,
@@ -59,6 +63,7 @@ export const homeserverOutbox = pgTable(
 	(table) => [
 		index('homeserver_outbox_pending_rooms')
 			.on(table.roomId, table.id)
-			.where(sql`state = 'pending'`)
+			.where(sql`state = 'pending'`),
+		index('homeserver_outbox_finished').on(table.finishedAt)
 	]
 );

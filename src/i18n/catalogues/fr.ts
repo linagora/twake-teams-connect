@@ -722,6 +722,8 @@ export const FRENCH: Catalogue = {
 				'Votre modification n’a pas été transmise à Teams : vos interlocuteurs Teams voient ce message tel que vous l’avez envoyé.',
 			deletionNotSent:
 				'Ce message n’a pas été supprimé dans Teams : vos interlocuteurs Teams le voient toujours.',
+			changeTooOld:
+				'Ce message est trop ancien pour que la passerelle le modifie ou le supprime dans Teams : s’il y est arrivé, vos interlocuteurs Teams le voient toujours tel qu’il était.',
 			notSent:
 				'Ce message n’a pas été envoyé dans Teams : la passerelle n’y transmet pas ce type de message.',
 			roomForgotten:
