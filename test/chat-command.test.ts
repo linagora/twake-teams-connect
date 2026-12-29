@@ -44,7 +44,7 @@ function computeLogTimeMs(line: LogLine | undefined): number {
 
 describe('the chat command', () => {
 	const stack = useStack({
-		internalUsers: ['iris', 'jade', 'kim', 'lea', 'mia', 'noa', 'owen', 'pia']
+		internalUsers: ['iris', 'jade', 'kim', 'lea', 'mia', 'noa', 'owen', 'pia', 'rosa']
 	});
 	// A fault a test left behind befalls no later test.
 	afterEach(async () => {
@@ -185,6 +185,19 @@ describe('the chat command', () => {
 		expect(answers).toEqual(addresses.map(makeUnsupportedAnswer));
 		expect(await guest.user.matrix.fetchInvites()).toEqual([]);
 		expect(await stack().simulator.listChatsOf(outsiderId)).toEqual([]);
+		expect(stack().logGuard.findViolations(stack().bridge.process)).toEqual([]);
+	});
+
+	it('answers that it cannot open the chat, with the advice to start it from Teams, when Teams refuses the account, and creates nothing', async () => {
+		const guest = await linkGuestWithSubscription(stack(), 'rosa');
+		const sam = await addTeamsMember(stack(), stack().teams.partner, 'Sam');
+		await stack().simulator.scriptFaults('createChat', [{ kind: 'forbidden' }]);
+
+		const answer = await askBot(stack(), guest.user, guest.roomId, `chat ${sam.email}`);
+
+		expect(answer).toBe(makeUnsupportedAnswer(sam.email));
+		expect(await stack().simulator.listChatsOf(sam.id)).toEqual([]);
+		expect(await guest.user.matrix.fetchInvites()).toEqual([]);
 		expect(stack().logGuard.findViolations(stack().bridge.process)).toEqual([]);
 	});
 

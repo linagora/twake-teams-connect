@@ -1568,6 +1568,17 @@ export function describeTeamsAdapterContract(
 			});
 		});
 
+		it("answers UNSUPPORTED to a 1:1's creation Teams forbids the account", async (context) => {
+			const { adapter, guest, scriptFaults } = current();
+			if (scriptFaults === null) return context.skip('The target cannot script faults');
+			const { access } = await fetchLinkedAccess(guest);
+			scriptFaults('createChat', [{ kind: 'forbidden' }]);
+
+			expect(await adapter.createChat(access, guest.type, toIdentity(makePartnerPerson()))).toEqual(
+				{ ok: false, failure: 'UNSUPPORTED' }
+			);
+		});
+
 		it('opens a group chat from the guest account with a partner of its tenant and the licensed account, and lists each member with the role Create chat gives', async () => {
 			const { adapter, guest, licensed } = current();
 			const { link, creator, access } = await fetchCreator(guest);
