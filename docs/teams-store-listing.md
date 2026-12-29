@@ -84,9 +84,13 @@ The tenant is one that LINAGORA has already. Its preparation, run on 2026-12-28 
 
 They name the app as one for organizations alone. Microsoft asks an app that needs an account for a sign-up, and policy 1100.5 spares one for larger organizations that manage these accounts themselves, as long as its screens link to its publisher. The FAQ wants it said there: "If you don't, your app or add-in will be treated as a general Microsoft Marketplace app." In exchange, a search finds the app, and the marketplace's home pages do not show it.
 
+They also answer the two rules that Microsoft leaves to its validators, without a test for either: a tab gives "value beyond hosting an existing website", and an app shows the name of another chat platform only if it gives "specific interoperability" (policy 1140.1.3).
+
 In English, for the notes for certification, and as a PDF with a capture for each step on the page "Additional certification info". What stands between angle brackets is filled in on the page itself. No address of an employee: "Our reviewers won't be able to contact you for sign-in information."
 
 > **What the app does.** Twake Chat is LINAGORA's Open Source chat, built on Matrix. Some organizations use it beside Microsoft Teams. This app gives their Teams users their Twake Chat chats in a personal tab, and an activity notification for each new message or invitation. It has no bot, no message extension and no channel tab.
+>
+> **Why a chat app in Teams.** The app connects the two: people who work in Teams chat with their colleagues who work in Twake Chat, without a second app to watch. This is the interoperability that policy 1140.1.3 names, and Twake Chat's own name and icon tell these chats from those of Teams. The tab does more than show Twake Chat's website: it learns from Teams which organization the person belongs to, Teams' activity feed shows who wrote to them or invited them, and a click there opens that chat in the tab.
 >
 > **Who can use it.** People whose organization LINAGORA has connected, each with a Twake Chat account that their organization gives them. The test tenant is connected already. The app is in the test tenant's app catalog, has its admin consent and is installed for the test users: you have nothing to upload there. In a tenant whose administrator has not consented for everyone, Teams first asks each person for two permissions, their basic profile and access kept over time, which they accept themselves.
 >

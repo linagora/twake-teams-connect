@@ -4141,3 +4141,11 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Why: Teams reads the country of a person's account, its `UsageLocation`, and shows the apps of that country ([submission checklist](https://learn.microsoft.com/en-us/microsoftteams/platform/concepts/deploy-and-publish/appsource/prepare/submission-checklist), updated 2026-08-05, read 2026-12-29). A shorter list would hide the app from the people of a connected organization who work in another country.
 - Limits: the app is in English and in French alone, and opens for the organizations that LINAGORA has connected. Clouds of governments and Teams operated by 21Vianet do not filter by country, says the same page.
 - Scope: `docs/teams-store-listing.md` (#504, #505, spec #495).
+
+## 2026-12-29, [Product] The test notes say why a chat app has its place in Teams
+
+- Decision: the second paragraph of the test notes says that the app gives interoperability between Teams and Twake Chat, which policy 1140.1.3 names, and what the tab does beyond showing Twake Chat's website.
+- Decided by: the agent on 2026-12-29, to be confirmed by the maintainer
+- Why: these two rules decide whether the Teams Store takes the app, and Microsoft's pages give no test for either ([study](research/2026-12-22-teams-store-study.md)). The notes are where the publisher speaks to the validators, and the listing alone does not name the rules.
+- Limits: the judgement is Microsoft's. The installation in one home tenant at a time stays available if it refuses.
+- Scope: `docs/teams-store-listing.md` (#504, #505, spec #495).
