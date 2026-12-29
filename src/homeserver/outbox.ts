@@ -39,6 +39,15 @@ export type HomeserverAction =
 			readonly audience: NoticeAudience;
 			readonly inReplyTo?: string;
 	  }
+	// A notice in a room that the database does not hold: the bridge bot posts it only where the
+	// room's state shows a portal room of this bridge, and says nothing in another.
+	| {
+			readonly kind: 'portalRoomNotice';
+			readonly roomId: string;
+			readonly notice: Notice;
+			readonly audience: NoticeAudience;
+			readonly inReplyTo: string;
+	  }
 	| {
 			readonly kind: 'revokeInvite';
 			readonly roomId: string;
@@ -63,7 +72,7 @@ type OutboxRow = typeof homeserverOutbox.$inferSelect;
 
 // The notice an action has the bridge bot post, and to whom, if it has one.
 function findNoticeOf(action: HomeserverAction): Explanation | null {
-	if (action.kind === 'notice') return action;
+	if (action.kind === 'notice' || action.kind === 'portalRoomNotice') return action;
 	return action.kind === 'revokeInvite' ? (action.explanation ?? null) : null;
 }
 
@@ -78,7 +87,7 @@ export async function enqueueHomeserverAction(
 		roomId: action.roomId,
 		notice: said?.notice ?? null,
 		noticeFor: said?.audience.kind === 'person' ? said.audience.matrixUserId : null,
-		inReplyTo: action.kind === 'notice' ? (action.inReplyTo ?? null) : null,
+		inReplyTo: 'inReplyTo' in action ? (action.inReplyTo ?? null) : null,
 		invitee: findInviteeOf(action)
 	});
 }
@@ -94,6 +103,7 @@ function findInviteeOf(action: HomeserverAction): string | null {
 		case 'join':
 		case 'leave':
 		case 'notice':
+		case 'portalRoomNotice':
 		case 'leaveGhosts':
 			return null;
 	}
@@ -235,28 +245,21 @@ async function perform(deps: OutboxRelayDeps, row: OutboxRow): Promise<void> {
 	logger.warn({ ...ids, ...failure, attempts, delayMs }, 'homeserver call retried');
 }
 
-async function call(
-	{ gateway, fetchNoticeLanguage }: Pick<OutboxRelayDeps, 'gateway' | 'fetchNoticeLanguage'>,
-	row: OutboxRow
-): Promise<HomeserverCallResult | null> {
+type CallDeps = Pick<OutboxRelayDeps, 'gateway' | 'fetchNoticeLanguage'>;
+
+async function call(deps: CallDeps, row: OutboxRow): Promise<HomeserverCallResult | null> {
+	const { gateway, fetchNoticeLanguage } = deps;
 	switch (row.kind) {
 		case 'join':
 			return gateway.joinRoom(row.roomId);
 		case 'leave':
 			return gateway.leaveRoom(row.roomId);
-		case 'notice': {
-			const notice = parseNotice(row.notice);
-			if (notice === null) return null;
-			const names = await fetchRoomNames(gateway, findNoticeRooms(notice));
-			if (!names.ok) return names;
-			const language = await fetchNoticeLanguage(readAudience(row));
-			return gateway.sendNotice(
-				row.roomId,
-				renderNotice(notice, language, names.value),
-				row.matrixTransactionId,
-				row.inReplyTo,
-				null
-			);
+		case 'notice':
+			return postNotice(deps, row);
+		case 'portalRoomNotice': {
+			const portalRoom = await gateway.isInPortalRoom(row.roomId);
+			if (!portalRoom.ok) return portalRoom;
+			return portalRoom.value ? postNotice(deps, row) : { ok: true };
 		}
 		case 'revokeInvite': {
 			if (row.invitee === null) return null;
@@ -281,6 +284,24 @@ async function call(
 		case 'removeFromRoom':
 			return row.invitee === null ? null : gateway.takeOutOfRoom(row.roomId, row.invitee);
 	}
+}
+
+async function postNotice(
+	{ gateway, fetchNoticeLanguage }: CallDeps,
+	row: OutboxRow
+): Promise<HomeserverCallResult | null> {
+	const notice = parseNotice(row.notice);
+	if (notice === null) return null;
+	const names = await fetchRoomNames(gateway, findNoticeRooms(notice));
+	if (!names.ok) return names;
+	const language = await fetchNoticeLanguage(readAudience(row));
+	return gateway.sendNotice(
+		row.roomId,
+		renderNotice(notice, language, names.value),
+		row.matrixTransactionId,
+		row.inReplyTo,
+		null
+	);
 }
 
 // How many rooms' names are read at once: a notice that lists the groups of a person who is in

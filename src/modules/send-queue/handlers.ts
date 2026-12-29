@@ -5,6 +5,7 @@ import { enqueueHomeserverAction } from '../../homeserver/outbox.js';
 import type { EventHandler } from '../../homeserver/transactions.js';
 import type { DatabaseTransaction } from '../../infra/db.js';
 import type { Logger } from '../../infra/logger.js';
+import { isDirectChat } from '../bot/direct-chats.js';
 import { makeMatrixCorrelationId } from '../bridging/correlation.js';
 import { saveOpeningStopped } from '../bridging/portal-room.js';
 import { messageMappings, portalRooms, relayedImages } from '../bridging/schema.js';
@@ -37,7 +38,8 @@ type MessageEvent = Exclude<InboundEvent, { kind: 'invite' | 'memberRemoval' | '
 // again, in another transaction, is logged and queued no more. A message stops the room's opening
 // notice and history if they were still to come, since they would show after it (#11, #98). Nothing
 // of a room the bridge found encrypted goes, nor gets a notice: the bridge relays the room no more,
-// which its bot said once (#12).
+// which its bot said once (#12). A message of a room the bridge does not know gets a notice if the
+// room turns out to be a portal room, which a restore of the database forgot (#551).
 export function makeSendQueueHandler(logger: Logger): EventHandler {
 	return async (tx, event, afterCommit, transactionId) => {
 		if (event.kind === 'invite' || event.kind === 'memberRemoval' || event.kind === 'encryption') {
@@ -47,9 +49,22 @@ export function makeSendQueueHandler(logger: Logger): EventHandler {
 			.select({ teamsChatId: portalRooms.teamsChatId, encryptedAt: portalRooms.encryptedAt })
 			.from(portalRooms)
 			.where(eq(portalRooms.roomId, event.roomId));
-		if (room === undefined) return;
 		const { eventId, roomId } = event;
 		const ids = { transactionId, eventId, roomId, correlationId: makeMatrixCorrelationId(eventId) };
+		if (room === undefined) {
+			if (!isMessage(event) || (await isDirectChat(tx, roomId))) return;
+			await enqueueHomeserverAction(tx, {
+				kind: 'portalRoomNotice',
+				roomId,
+				notice: { kind: 'roomForgotten' },
+				inReplyTo: eventId,
+				audience: { kind: 'person', matrixUserId: event.sender }
+			});
+			afterCommit(async () => {
+				logger.info(ids, 'message of an unknown room not sent to Teams');
+			});
+			return;
+		}
 		if (room.encryptedAt !== null) {
 			afterCommit(async () => {
 				logger.info(ids, 'event of an encrypted portal room not sent to Teams');
@@ -92,6 +107,12 @@ export function makeSendQueueHandler(logger: Logger): EventHandler {
 			);
 		});
 	};
+}
+
+// Whether the event is a message of its own, of a type that the bridge carries or not, rather than a
+// change of another event.
+function isMessage({ kind }: MessageEvent): boolean {
+	return kind !== 'reaction' && kind !== 'redaction' && kind !== 'edit';
 }
 
 async function findQueuedKind(

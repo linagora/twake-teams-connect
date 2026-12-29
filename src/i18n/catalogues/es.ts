@@ -722,6 +722,8 @@ export const SPANISH: Catalogue = {
 				'Este mensaje no se ha eliminado en Teams: sus interlocutores de Teams lo siguen viendo.',
 			notSent:
 				'Este mensaje no se ha enviado a Teams: el puente no transmite este tipo de mensaje.',
+			roomForgotten:
+				'Este mensaje no se ha enviado a Teams: esta sala ya no está conectada a su chat de Teams. Escriba en la sala más reciente de este chat; si aún no existe, se abrirá con el próximo mensaje de Teams.',
 			editNotShown:
 				'Este mensaje se ha modificado en Teams, pero la modificación no se puede mostrar aquí: abra Teams para verla.',
 			inviteRevokedGroup:

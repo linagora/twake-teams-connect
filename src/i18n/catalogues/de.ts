@@ -724,6 +724,8 @@ export const GERMAN: Catalogue = {
 				'Diese Nachricht wurde in Teams nicht gelöscht: Ihre Gesprächspartner in Teams sehen sie weiterhin.',
 			notSent:
 				'Diese Nachricht wurde nicht an Teams gesendet: Die Bridge übermittelt diese Art von Nachrichten nicht dorthin.',
+			roomForgotten:
+				'Diese Nachricht wurde nicht an Teams gesendet: Dieser Raum ist nicht mehr mit seinem Teams-Chat verbunden. Schreiben Sie im neuesten Raum dieses Chats; falls es noch keinen gibt, öffnet er sich mit der nächsten Nachricht aus Teams.',
 			editNotShown:
 				'Diese Nachricht wurde in Teams bearbeitet, aber die Änderung kann hier nicht angezeigt werden: Öffnen Sie Teams, um sie zu sehen.',
 			inviteRevokedGroup:

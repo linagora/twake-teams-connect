@@ -216,6 +216,9 @@ const noticeSchema = z.discriminatedUnion('kind', [
 	z.object({ kind: z.literal('editNotSent') }),
 	z.object({ kind: z.literal('deletionNotSent') }),
 	z.object({ kind: z.literal('messageNotSent') }),
+	// In reply to a message of a portal room that the bridge no longer knows, since its database was
+	// restored from a backup taken before the room opened (#551).
+	z.object({ kind: z.literal('roomForgotten') }),
 	// In reply to a Teams message whose writer edited it in a way the portal room cannot show (#11).
 	z.object({ kind: z.literal('editNotShown') }),
 	// A portal room's first message, before its history: what does not cross (#11). The edits and
@@ -462,6 +465,8 @@ export function renderNotice(
 			return messages.deletionNotSent;
 		case 'messageNotSent':
 			return messages.notSent;
+		case 'roomForgotten':
+			return messages.roomForgotten;
 		case 'editNotShown':
 			return messages.editNotShown;
 		case 'openingNotice':

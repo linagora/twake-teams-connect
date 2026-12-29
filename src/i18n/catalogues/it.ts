@@ -723,6 +723,8 @@ export const ITALIAN: Catalogue = {
 				'Questo messaggio non è stato eliminato in Teams: i Suoi interlocutori in Teams lo vedono ancora.',
 			notSent:
 				'Questo messaggio non è stato inviato a Teams: il bridge non vi trasmette questo tipo di messaggio.',
+			roomForgotten:
+				'Questo messaggio non è stato inviato a Teams: questa stanza non è più collegata alla sua chat di Teams. Scriva nella stanza più recente di questa chat; se non esiste ancora, si aprirà con il prossimo messaggio di Teams.',
 			editNotShown:
 				'Questo messaggio è stato modificato in Teams, ma la modifica non può essere mostrata qui: apra Teams per vederla.',
 			inviteRevokedGroup:

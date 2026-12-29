@@ -527,6 +527,10 @@ export interface MessagesTexts {
 	readonly editNotSent: string;
 	readonly deletionNotSent: string;
 	readonly notSent: string;
+	// In reply to a message of a portal room that the bridge no longer knows, since its database was
+	// restored from a backup taken before the room opened: the chat has another room, or gets one with
+	// the next message that Teams sends.
+	readonly roomForgotten: string;
 	// In reply to a Teams message whose writer edited it in a way the portal room cannot show: to the
 	// whole room, in the bridge's language.
 	readonly editNotShown: string;

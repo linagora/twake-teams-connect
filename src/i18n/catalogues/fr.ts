@@ -724,6 +724,8 @@ export const FRENCH: Catalogue = {
 				'Ce message n’a pas été supprimé dans Teams : vos interlocuteurs Teams le voient toujours.',
 			notSent:
 				'Ce message n’a pas été envoyé dans Teams : la passerelle n’y transmet pas ce type de message.',
+			roomForgotten:
+				'Ce message n’a pas été envoyé dans Teams : ce salon n’est plus relié à sa discussion Teams. Écrivez dans le salon le plus récent de cette discussion ; s’il n’y en a pas encore, il s’ouvrira au prochain message venu de Teams.',
 			editNotShown:
 				'Ce message a été modifié dans Teams, mais la modification ne peut pas être affichée ici : ouvrez Teams pour la voir.',
 			inviteRevokedGroup:

@@ -17,3 +17,13 @@ export async function findLatestDirectChatId(
 		.limit(1);
 	return chat?.roomId ?? null;
 }
+
+// Whether the room is a direct chat with the bridge bot, whoever opened it.
+export async function isDirectChat(tx: DatabaseTransaction, roomId: string): Promise<boolean> {
+	const [chat] = await tx
+		.select({ roomId: botDirectChats.roomId })
+		.from(botDirectChats)
+		.where(eq(botDirectChats.roomId, roomId))
+		.limit(1);
+	return chat !== undefined;
+}

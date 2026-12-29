@@ -1155,6 +1155,14 @@ export async function forgetBotDirectChat(url: string, roomId: string): Promise<
 	});
 }
 
+// Takes the portal room, and what the bridge keeps of it, out of its database, as a restore from a
+// backup older than the room leaves it.
+export async function forgetPortalRoom(url: string, roomId: string): Promise<void> {
+	await withConnection(url, async (sql) => {
+		await sql`delete from portal_rooms where room_id = ${roomId}`;
+	});
+}
+
 // Migrates the database as far as the build whose last migration bears the tag: the rows a test
 // then writes are those that build would have left for the next migrations.
 export async function migrateUpTo(

@@ -4213,3 +4213,11 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Why: a bridge whose worker is stuck still runs, so that nothing started it again: its messages waited until someone restarted the platform, and every bridge with it. The kubelet ends a bridge that runs alone on the same probe, asked as often.
 - Limits: a message whose send was under way when the process ended becomes `unknown`, and its author is told, as after a crash. A bridge that keeps getting stuck starts again each time, after a pause that grows, and shows as `failing`.
 - Scope: `src/platform/bridges/processes.ts`, `src/platform/config.ts` (Lot 7).
+
+## 2026-12-29, [Architecture] The bridge bot answers in a portal room that a restore forgot
+
+- Decision: a message written in a portal room that the bridge's database does not hold gets a notice of the bridge bot, in reply: it did not go to Teams, and the chat's newest room is the one to write in. The bot tells such a room by its state, where the bridge marks each room with its Teams chat. This lifts the first limit of "A restore takes the whole server back, and its limits are written" of the same day.
+- Decided by: the maintainer on 2026-12-29, on the agent's proposal
+- Why: a database restored from a backup forgets the rooms opened since. People went on writing in them, and nothing told them that nobody read them in Teams.
+- Limits: each message gets its notice, as any message that did not go. The room does not close, so that a later restore from a more recent backup finds it as it was. An edit, a deletion or a reaction gets no notice, and neither does a message of a room opened before 2026-12-16, when the bridge began to mark its rooms.
+- Scope: `src/modules/send-queue/handlers.ts`, `src/homeserver/outbox.ts` (#551).
