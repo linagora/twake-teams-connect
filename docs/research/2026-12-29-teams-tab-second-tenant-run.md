@@ -2,7 +2,7 @@
 
 ## 0. How to read this file
 
-- What the run for [#504](https://github.com/linagora/twake-teams-connect/issues/504) showed on Twake's development platform on 2026-12-29, from 06:17 to 08:09 UTC: the Twake Chat tab in a home tenant that does not register its Microsoft Entra app, as each organization that takes the app from the Teams Store will be, in Teams on the web, in Teams for Windows and in Teams for Android. The listing's images and the testers' recording were made during that run.
+- What the run for [#504](https://github.com/linagora/twake-teams-connect/issues/504) showed on Twake's development platform on 2026-12-29, from 06:17 to 08:09 UTC, then in Teams for Windows from 12:44 to 13:27 with the corrected client (section 12): the Twake Chat tab in a home tenant that does not register its Microsoft Entra app, as each organization that takes the app from the Teams Store will be, in Teams on the web, in Teams for Windows and in Teams for Android. The listing's images and the testers' recording were made during that run.
 - RUN marks what the notification service's log, the screens, their captures and films, and the phone's own settings showed. INFERENCE marks what they suggest without showing it. The maintainer signed the test person in to Teams on the three clients, accepted Microsoft's consent, and ran the script that adds the app to the tenant's catalog. The agent opened the tab, wrote the messages as the test people and read the log.
 - Times are UTC, an hour behind Paris time. The people, their organization and their chats are made up. No address, token nor tenant's name is in this file.
 
@@ -70,7 +70,7 @@ The first sight of the limit with Teams itself, twice, when the sample chats wer
 - RUN: while such a chat loads, its header shows the room's id, for an instant, in place of its name.
 - RUN: the language of the sign-in screen, above.
 
-The client's draft [twake-space-chat#1834](https://github.com/linagora/twake-space-chat/pull/1834) corrects the three since the same day. The tab speaks the language of Teams until an account sets its own, and again after a sign-out; it reads at once the chat that a notification opens; and the header keeps the place of a name until the client knows it. RUN, in Chromium, with a page that plays Teams and a local homeserver: the seven end-to-end tests of the tab pass, and those of these points fail on the version of this run. The trial's address serves the corrected version since 09:14. Not run in Teams itself.
+The client's draft [twake-space-chat#1834](https://github.com/linagora/twake-space-chat/pull/1834) corrects the three since the same day. The tab speaks the language of Teams until an account sets its own, and again after a sign-out; it reads at once the chat that a notification opens; and the header keeps the place of a name until the client knows it. RUN, in Chromium, with a page that plays Teams and a local homeserver: the seven end-to-end tests of the tab pass, and those of these points fail on the version of this run. The trial's address serves the corrected version since 09:14, and section 12 is its run in Teams for Windows.
 
 ## 10. What it settles before any submission
 
@@ -83,4 +83,15 @@ The client's draft [twake-space-chat#1834](https://github.com/linagora/twake-spa
 
 - The ten images of the listing, five in each language, and the recording, a minute and forty seconds, exist, made in the clients of section 1. They show the state of the client and the address of the development platform's trial: "The screenshots and the recording show the version submitted" ([teams-store-listing.md](../teams-store-listing.md#before-each-submission)), so that they are to be made again, by the same scripts, once production runs.
 - [The listing's document](../teams-store-listing.md) and [the deployment guide](../deploy.md#one-service-for-every-home-tenant) said that the testers upload the package themselves. A Global Administrator of their tenant adds it to the org catalog, and the registry takes the id it has there.
-- Not run: the app's page in the Teams admin center; an administrator's consent; a homeserver that lists the callback page; a pop-up of Windows itself; Teams for Mac and Teams for iOS in a second tenant.
+- Not run: the app's page in the Teams admin center; an administrator's consent; a homeserver that lists the callback page; a pop-up of Windows itself; Teams on the web in Microsoft Edge (section 12); Teams for Mac and Teams for iOS in a second tenant.
+
+## 12. The corrected client in Teams for Windows, the same day
+
+From 12:44 to 13:27, with the same person, whose Teams is in French and whose Twake Chat is in English. The notification service was main's build `49b23a6`, whose tenant registry holds the app's id of each home tenant's catalog, and the client the draft's build `4c737beb`. The agent signed the test account in to Twake Chat, wrote as Paul Girard and read the log. Teams was open since the morning.
+
+- RUN, 12:44:26: the sign-in screen was in French, the language of Teams. The pairing came at 12:45:01.
+- RUN: a message that the service stored at 12:45:27.0 went to Microsoft a second later. Its line of the activity feed opened the chat in the tab, by the app's id in this tenant's own catalog, and the client read it without a click in the tab: its read receipt came at 12:45:44.
+- The third correction, the place of a name in the header, lasts an instant. Nobody saw it in Teams, and it rests on its end-to-end test.
+- RUN, with the computer overloaded by other work: the chat did not start in the minute that the client gives it, and the tab said "Le chat n'a pas pu démarrer. Rechargez la page." Clicks on the notification, from 13:17 to 13:22, did not start it again. Teams' own reload, in the tab's "…" menu, did at 13:23:27: the chat was open and read seven seconds later, without a new sign-in. Since the build `2eea4bec`, the draft has a button that reloads the tab on that screen.
+- RUN, 13:27, with the client deployed as production is to have it, its `/config.json` mounted over the image's own ([deploy.md](../deploy.md#one-service-for-every-home-tenant), step 2): stored at 13:27:00.7, taken by Microsoft half a second later, opened from the feed at 13:27:06 and read at 13:27:14.9.
+- Teams on the web in Microsoft Edge: Microsoft asked for a sign-in, which this run did not make. RUN, in Microsoft Edge 159.0.4402.78 on Windows 11, in guest mode, with a page that plays Teams and a local homeserver: three of the tab's eight end-to-end tests passed: the whole chat with its pairing, and the chat that a notification opens, with the build `b4797d95`, which differs from `2eea4bec` by a test id and two diagnostic messages; and the language before the sign-in, with `2eea4bec`. The computer then ran out of memory, and the five others did not run there. In Chromium, the eight pass with `2eea4bec`.
