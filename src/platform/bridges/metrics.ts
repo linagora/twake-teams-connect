@@ -36,13 +36,19 @@ export async function fetchBridgeMetrics(
 
 // The platform's metrics and every bridge's, the bridges' with their bridge's id as the label
 // bridge: Prometheus cannot find by itself the addresses of bridges that come and go. A bridge that
-// gives none is left out, and its check says so.
+// gives none is left out, and its check says so, as the checks of a bridge that runs, `runningIds`,
+// and has no process.
 export async function renderPlatformMetrics(
 	metrics: PlatformMetrics,
-	processes: BridgeProcesses
+	processes: BridgeProcesses,
+	runningIds: readonly string[]
 ): Promise<string> {
+	const bridges = new Map<string, BridgeProcess | null>([
+		...runningIds.map((id) => [id, null] as const),
+		...processes.list()
+	]);
 	const answers = await Promise.all(
-		[...processes.list()].map(async ([bridgeId, bridge]) => {
+		[...bridges].map(async ([bridgeId, bridge]) => {
 			const isPassing = async (probe: BridgeProbe): Promise<boolean> =>
 				bridge !== null &&
 				bridge.isRunning() &&

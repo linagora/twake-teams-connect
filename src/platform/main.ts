@@ -10,7 +10,7 @@ import { makeLogger, PLATFORM_SERVICE_NAME, type Logger } from '../infra/logger.
 import { registerMetricsRoute, registerProbesGauge, registerReadGauge } from '../infra/metrics.js';
 import { registerAdminApi } from './api.js';
 import { registerApplications } from './applications/index.js';
-import { startBridge, type BridgeRunnerDeps } from './bridges/creation.js';
+import type { BridgeRunnerDeps } from './bridges/creation.js';
 import { followHomeserverPattern } from './bridges/homeserver-url.js';
 import { changeSealingKey } from './bridges/key-change.js';
 import { makeLinkPeriodsCopy } from './bridges/link-periods.js';
@@ -19,12 +19,13 @@ import { renderPlatformMetrics } from './bridges/metrics.js';
 import { makeToldTenants } from './connections/readiness.js';
 import { makeBridgeProcesses } from './bridges/processes.js';
 import { fetchInterruptedBridgeWork, resumeBridgeWorkAndForget } from './bridges/resume.js';
+import { makeBridgeStarts } from './bridges/starts.js';
 import {
 	BRIDGE_VIEW_STATES,
 	computeBridgeState,
 	computeBridgeStateCounts
 } from './bridges/states.js';
-import { findBridge, listBridges, listBridgesIn } from './bridges/store.js';
+import { listBridges, listBridgesIn } from './bridges/store.js';
 import { loadPlatformConfig, type PlatformConfig } from './config.js';
 import { makeExpectedPeopleErasure } from './connections/erasure.js';
 import type { ConnectionDeps } from './connections/flow.js';
@@ -131,6 +132,7 @@ async function start(config: PlatformConfig, logger: Logger): Promise<void> {
 	const linkPeriodsCopy = makeLinkPeriodsCopy(deps);
 	const traceErasure = makeTraceErasure({ database, logger });
 	const expectedPeopleErasure = makeExpectedPeopleErasure({ database, logger });
+	const bridgeStarts = makeBridgeStarts(deps);
 
 	const platform = makeConsolePlatform({
 		bridges: deps,
@@ -171,7 +173,15 @@ async function start(config: PlatformConfig, logger: Logger): Promise<void> {
 		tokens: config.applications
 	});
 	registerBridgeProxy(internal, processes);
-	registerMetricsRoute(internal, metrics.registry, () => renderPlatformMetrics(metrics, processes));
+	registerMetricsRoute(internal, metrics.registry, async () => {
+		// Without the database, the bridges that have a process show all the same.
+		const running = await listBridgesIn(database, 'running').catch(() => []);
+		return renderPlatformMetrics(
+			metrics,
+			processes,
+			running.map(({ id }) => id)
+		);
+	});
 	await internal.listen({ host: config.httpHost, port: config.internalPort });
 	// Browsers and Graph reach it apart from the internal listener: no probe answers there either.
 	const publicServer = makeServer();
@@ -191,25 +201,12 @@ async function start(config: PlatformConfig, logger: Logger): Promise<void> {
 				})
 	);
 	registerConnectionRoutes(publicServer, connectionDeps);
-	// Read before the platform is ready: from there to its shutdown nothing waits, since a SIGTERM in
-	// between would end it without one.
-	const runningBridges = await listBridgesIn(database, 'running');
 	await publicServer.listen({ host: config.httpHost, port: config.publicPort });
 	publicListening = true;
 
-	// The bridges it runs start again with the platform, each on its own, with the settings saved
-	// last: a change saved since the list was read started its bridge already.
-	for (const { id } of runningBridges) {
-		deps.locks
-			.run(id, async () => {
-				if (processes.find(id)?.isRunning() === true) return;
-				const bridge = await findBridge(database, id);
-				if (bridge?.state === 'running') await startBridge(deps, bridge);
-			})
-			.catch((error: unknown) => {
-				logger.error({ bridge: id, error: summarizeError(error) }, 'bridge failed to start');
-			});
-	}
+	// The platform is ready: from here to its shutdown nothing waits, since a SIGTERM in between
+	// would end it without one.
+	bridgeStarts.start();
 	// The creations and the deletions that the platform's last stop interrupted go on, each on its own.
 	resumeBridgeWorkAndForget(deps, interruptedWork);
 	// It reads the bridges' databases, whether their processes run yet or not.
@@ -232,6 +229,7 @@ async function start(config: PlatformConfig, logger: Logger): Promise<void> {
 				name: 'workers',
 				run: async () => {
 					await Promise.all([
+						bridgeStarts.stop(),
 						linkPeriodsCopy.stop(),
 						traceErasure.stop(),
 						expectedPeopleErasure.stop()

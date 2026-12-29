@@ -4197,3 +4197,11 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Why: the platform's database names the bridges and holds their secrets, and each bridge's database its rooms, its links and its messages: restored at two moments, they would contradict each other. The run of #551 showed one backup of the whole server to be enough.
 - Limits: a room opened since the backup is forgotten, and what someone writes in it reaches nobody, without a notice. The bridge could tell, since the room's state names its chat: that work waits for the maintainer's word. What crossed since the backup shows a second time in Twake Chat.
 - Scope: `docs/deploy.md`, [the run's record](research/2026-12-29-restore-run.md) (#551).
+
+## 2026-12-29, [Architecture] The platform starts a running bridge again when its start failed
+
+- Decision: every thirty seconds, the platform starts each bridge that runs and has no process, as it does at its own start. Until then, the bridge's three checks fail in the platform's metrics.
+- Decided by: the agent on 2026-12-29, to be confirmed by the maintainer
+- Why: this replaces, in "A bridge's process that exits starts again after a pause that doubles, and a bridge that keeps exiting shows as failing", the wait for the bridge's next change or the platform's next start. A platform that starts opens a connection for each of its bridges at once: Postgres may refuse one, whose bridge then stayed stopped, while its state said `running` and no metric showed it.
+- Limits: a failure that lasts writes one line in the log every thirty seconds for each bridge it stops.
+- Scope: `src/platform/bridges/starts.ts`, `src/platform/bridges/metrics.ts` (#550, Lot 7).
