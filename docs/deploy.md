@@ -4,7 +4,7 @@ What the bridge admin and the platform do to run the bridge from its chart, next
 
 ## The build
 
-Each build of `main` publishes the image `ghcr.io/linagora/twake-teams-connect:sha-<X>` and the chart `oci://ghcr.io/linagora/twake-teams-connect`, version `0.1.0-sha-<X>`, where `<X>` is the first seven characters of the commit ([architecture.md](architecture.md#delivery)). A deployment pins both from one build: the chart's version `0.1.0-sha-<X>`, and `image.tag: sha-<X>` in the release's values.
+Each build of `main` publishes the image `ghcr.io/linagora/twake-teams-connect:sha-<X>` and the chart `oci://ghcr.io/linagora/twake-teams-connect`, version `0.1.0-sha-<X>`, where `<X>` is the first seven characters of the commit ([architecture.md](architecture.md#delivery)). A deployment pins both from one build: the chart's version `0.1.0-sha-<X>`, and `image.tag: sha-<X>` in the release's values. When production changes builds, `.github/deployed-images` names the new tags, which a weekly run scans for the advisories published since ([architecture.md](architecture.md#the-images-scan)).
 
 The chart runs one bridge process at a time, as non-root, on a read-only root filesystem, and always with the Graph adapter.
 

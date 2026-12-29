@@ -1,0 +1,3 @@
+# The image tags that production runs, one per line, which a weekly run scans
+# (.github/workflows/deployed-image.yml). Production runs none yet: main's last image stands in.
+latest

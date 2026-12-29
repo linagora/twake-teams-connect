@@ -4221,3 +4221,11 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Why: a database restored from a backup forgets the rooms opened since. People went on writing in them, and nothing told them that nobody read them in Teams.
 - Limits: each message gets its notice, as any message that did not go. The room does not close, so that a later restore from a more recent backup finds it as it was. An edit, a deletion or a reaction gets no notice, and neither does a message of a room opened before 2026-12-16, when the bridge began to mark its rooms.
 - Scope: `src/modules/send-queue/handlers.ts`, `src/homeserver/outbox.ts` (#551).
+
+## 2026-12-29, [Infra] CI scans the image with Grype
+
+- Decision: the job that builds the image scans it with Grype, pinned by its checksum, and fails on a high or critical advisory that has a fix, unless a list tolerates it until a given day. A weekly run scans the images that production runs. The image holds no npm, Corepack nor Yarn.
+- Decided by: the agent on 2026-12-29, to be confirmed by the maintainer
+- Why: `npm audit` reads neither Debian's packages nor Node. Grype finds Node's version in its binary; Trivy's documentation (0.77.0, read 2026-12-29) speaks of Node's packages alone, and its releases and actions carried malware for some hours in March 2026 (GHSA-69fq-xp46-6x23). The first scan found 22 high advisories in the `tar` that npm ships, which nothing in the image runs.
+- Limits: an advisory without a fix passes. A new one may stop a pull request that has nothing to do with it, which the list, with a near day, lets go on. The repository is public, and so are the tags that production runs and what the scan finds in them. Someone has to name the new tags when production changes builds.
+- Scope: `.github/scan-image.sh`, `.github/tolerated-image-advisories`, `.github/deployed-images`, the workflows `image` and `deployed-image`, `Dockerfile` (#555).
