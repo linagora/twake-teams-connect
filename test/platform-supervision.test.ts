@@ -106,7 +106,9 @@ describe("the platform's supervision of its bridges", () => {
 				['org-west', { chartVersion: CHART_VERSION, synapse: westSynapse }]
 			])
 		);
-		platform = await startPlatform(inject('postgresAdminUrl'), workplace);
+		platform = await startPlatform(inject('postgresAdminUrl'), workplace, {
+			settings: { PLATFORM_BRIDGE_LIVE_CHECK_SECONDS: '1' }
+		});
 		east = await startPlatformOrganization(platform, workplace, 'org-east', eastSynapse, 'ana');
 		west = await startPlatformOrganization(platform, workplace, 'org-west', westSynapse, 'ben');
 	}, 600_000);
@@ -334,6 +336,35 @@ describe("the platform's supervision of its bridges", () => {
 			await admin.end();
 		}
 	}, 240_000);
+
+	it('ends a bridge that no longer answers, and starts it again, while the other runs on', async () => {
+		const starts = platform.findBridgeStarts(west.bridge.id).length;
+		const eastStarts = platform.findBridgeStarts(east.bridge.id).length;
+		const stuckLines = (): number =>
+			platform.findBridgeLogLines(west.bridge.id, 'bridge process stuck, ending it').length;
+		const frozen = findLastPid(west.bridge.id);
+		process.kill(frozen, 'SIGSTOP');
+		try {
+			// A bridge that the platform has not seen live yet counts as starting, for three minutes here.
+			await waitUntil(async () => stuckLines() === 1, 'the platform to find the bridge stuck', {
+				timeoutMs: 240_000
+			});
+		} finally {
+			process.kill(frozen, 'SIGCONT');
+		}
+
+		await waitUntil(
+			async () =>
+				platform.findBridgeStarts(west.bridge.id).length === starts + 1 &&
+				findBridgeChecks((await readText(`${platform.internalUrl}/metrics`)).text, west.bridge.id)[
+					'ready'
+				] === 1,
+			'the bridge to be ready again',
+			{ timeoutMs: 60_000 }
+		);
+		expect(platform.findBridgeStarts(east.bridge.id)).toHaveLength(eastStarts);
+		expect(stuckLines()).toBe(1);
+	}, 360_000);
 
 	it('stops its bridges gracefully on SIGTERM, then itself, with exit code 0', async () => {
 		await waitUntil(

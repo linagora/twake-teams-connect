@@ -4205,3 +4205,11 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Why: this replaces, in "A bridge's process that exits starts again after a pause that doubles, and a bridge that keeps exiting shows as failing", the wait for the bridge's next change or the platform's next start. A platform that starts opens a connection for each of its bridges at once: Postgres may refuse one, whose bridge then stayed stopped, while its state said `running` and no metric showed it.
 - Limits: a failure that lasts writes one line in the log every thirty seconds for each bridge it stops.
 - Scope: `src/platform/bridges/starts.ts`, `src/platform/bridges/metrics.ts` (#550, Lot 7).
+
+## 2026-12-29, [Architecture] The platform ends a bridge that is stuck, which then starts again
+
+- Decision: the platform asks each bridge its live probe every thirty seconds, and ends the process after three failures in a row; it starts again as after any exit. A process that was never live has the time that the platform gives a bridge to be ready, ten minutes by default.
+- Decided by: the maintainer on 2026-12-29, on the agent's proposal
+- Why: a bridge whose worker is stuck still runs, so that nothing started it again: its messages waited until someone restarted the platform, and every bridge with it. The kubelet ends a bridge that runs alone on the same probe, asked as often.
+- Limits: a message whose send was under way when the process ended becomes `unknown`, and its author is told, as after a crash. A bridge that keeps getting stuck starts again each time, after a pause that grows, and shows as `failing`.
+- Scope: `src/platform/bridges/processes.ts`, `src/platform/config.ts` (Lot 7).

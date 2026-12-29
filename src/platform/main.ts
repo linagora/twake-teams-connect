@@ -68,7 +68,9 @@ async function start(config: PlatformConfig, logger: Logger): Promise<void> {
 		command: config.bridgeCommand,
 		logger,
 		metrics,
-		portRange: config.bridgePorts
+		portRange: config.bridgePorts,
+		liveCheckMs: config.bridgeLiveCheckMs,
+		startTimeoutMs: config.bridgeReadyTimeoutMs
 	});
 	registerReadGauge(metrics.registry, {
 		name: 'teams_connect_platform_bridges',
