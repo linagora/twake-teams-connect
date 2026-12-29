@@ -35,7 +35,7 @@ az login --tenant <tenant id> --allow-no-subscriptions, and to OpenBao's, bao lo
 the environment's namespace. The script stops before any change when the account is a personal
 Microsoft account, since Microsoft verifies the publisher of no app that one registers. Run it with
 -WhatIf first: the dry run reads only, and lists every change. A run changes nothing that is already
-done. The script prints each app's client id, and no secret.
+done, unless -Renew asks for new credentials. The script prints each app's client id, and no secret.
 
 .PARAMETER TenantId
 LINAGORA's tenant, which Azure's command line is signed in to.
@@ -82,6 +82,11 @@ command of the app's package take as TEAMS_TAB_CONTENT_URL. Entra lets an app se
 The tab's app's client id, to find it by its id when the tenant has more than one app of its name, or
 when it has another name.
 
+.PARAMETER Renew
+Gives the environment a successor to each of its credentials now, as after a leak, and not only to one
+that ends within thirty days. The old ones stay in Entra until you remove them there. Each run with it
+makes others.
+
 .EXAMPLE
 ./setup-linagora-app.ps1 -TenantId <tenant id> -Environment dev -PublicUrl https://teams-connect-platform.example.org -OpenBaoNamespace <namespace> -OpenBaoPath <path> -OpenBaoKeyPrefix <prefix> -WhatIf
 
@@ -101,7 +106,8 @@ param(
 	[guid] $AppId,
 	[guid] $OnboardingAppId,
 	[uri] $TabUrl,
-	[guid] $TabAppId
+	[guid] $TabAppId,
+	[switch] $Renew
 )
 
 Set-StrictMode -Version Latest
@@ -675,7 +681,7 @@ function Get-AppPlan($Definition, $App, $GraphScopes) {
 					"Declare $($Definition.PermissionsDescription), $($Definition.Scopes -join ' '), in place of: $current", $plan))
 		}
 	}
-	if (-not (Test-CertificateInPlace $listedCertificates $stored $Definition)) {
+	if ($Renew -or -not (Test-CertificateInPlace $listedCertificates $stored $Definition)) {
 		$plan.Changes.Add([Change]::new('AddCertificate',
 				"Add the certificate $($Definition.CertificateName), valid one year, whose private key goes to OpenBao, $OpenBaoSecret", $plan))
 	}
@@ -717,7 +723,7 @@ function Get-TabAppPlan($Definition, $App, $GraphScopes) {
 	if ($principals.Count -eq 0) {
 		$plan.Changes.Add([Change]::new('CreateServicePrincipal', "Create the service principal of the $($Definition.ShortName) in the tenant", $plan))
 	}
-	if (-not (Test-ClientSecretInPlace $App $Definition)) {
+	if ($Renew -or -not (Test-ClientSecretInPlace $App $Definition)) {
 		$plan.Changes.Add([Change]::new('AddClientSecret',
 				"Add the client secret $($Definition.SecretName), valid eleven months, which goes to OpenBao, $OpenBaoSecret", $plan))
 	}
@@ -767,9 +773,10 @@ if ($changes.Count -eq 0) {
 					Invoke-Change $change
 				} catch {
 					$what = $change.Line.Substring(0, 1).ToLower() + $change.Line.Substring(1)
+					$again = if ($Renew) { 'it makes every successor again' } else { 'it makes only the changes still to make' }
 					throw [System.Management.Automation.ErrorRecord]::new(
 						[System.Exception]::new(
-							"Could not ${what}: $($_.Exception.Message) Run the script again: it makes only the changes still to make.",
+							"Could not ${what}: $($_.Exception.Message) Run the script again: ${again}.",
 							$_.Exception),
 						'ChangeFailed', 'InvalidOperation', $change)
 				}

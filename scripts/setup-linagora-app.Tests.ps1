@@ -971,6 +971,32 @@ Describe 'The platform admin''s script for the LINAGORA app' {
 			(Get-StoredSecret $script:Dev)[$script:TabSecretKey] | Should -BeExactly (Get-Fake).ClientSecrets[1]
 		}
 
+		It 'gives each credential of the environment a successor with -Renew, leaves the old ones in Entra, and changes nothing else' {
+			Invoke-Setup -Arguments $script:Tab | Out-Null
+			$before = @('BRIDGE', 'ONBOARDING' | ForEach-Object { (Get-StoredPair $script:Dev $_).Thumbprint })
+			(Get-Fake).Events.Clear()
+			$renewal = $script:Tab + @{ Renew = $true }
+
+			(Invoke-Setup -Arguments ($renewal + @{ WhatIf = $true })).Lines | Should -Contain 'Dry run: nothing changed.'
+			(Get-Fake).Events | Should -BeNullOrEmpty
+			Invoke-Setup -Arguments $renewal | Out-Null
+
+			(Get-Fake).Events | Should -Be @(
+				'bao kv patch', 'az ad app credential reset Twake Teams Connect'
+				'bao kv patch', "az ad app credential reset $($script:OnboardingName)"
+				'az rest addPassword Twake Chat tab', 'bao kv patch'
+			)
+			$after = @('BRIDGE', 'ONBOARDING' | ForEach-Object { (Get-StoredPair $script:Dev $_).Thumbprint })
+			$listed = @('Twake Teams Connect', $script:OnboardingName | ForEach-Object { , @((Get-AppNamed $_).keyCredentials) })
+			foreach ($i in 0, 1) {
+				$after[$i] | Should -Not -Be $before[$i]
+				@($listed[$i] | ForEach-Object { Get-Thumbprint $_ }) | Should -Be @($before[$i], $after[$i])
+			}
+			(Get-AppNamed $script:TabName).passwordCredentials.Count | Should -Be 2
+			(Get-StoredSecret $script:Dev)[$script:TabSecretKey] | Should -BeExactly (Get-Fake).ClientSecrets[1]
+			(Invoke-Setup -Arguments $script:Tab).Lines | Should -Contain 'Nothing to change.'
+		}
+
 		It 'takes the client secret back from Entra when OpenBao refuses it, and a run once it accepts adds another' {
 			Invoke-Setup | Out-Null
 			(Get-Fake).BaoRefusesWrites = $true
