@@ -4189,3 +4189,11 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Why: the trial of a restore (#551) lost a message. The homeserver, started again on SQLite, had given its transaction the id of an earlier one, and the bridge dropped it as a duplicate, without a notice. On Postgres the same comes when an organization's Synapse database is restored from a backup: its sequence of ids goes back, and each message that people write goes nowhere until the ids pass the last one that the bridge knows.
 - Limits: a transaction applied before this change counts by its id alone. No run has restored a Synapse on Postgres: that its sequence goes back is read in its code.
 - Scope: `src/homeserver/transactions.ts`, the migration `0039_homeserver_transaction_digest` (#551).
+
+## 2026-12-29, [Operations] A restore takes the whole server back, and its limits are written
+
+- Decision: after a loss, the platform and its bridges restart from one backup of their whole Postgres server, at one moment. The guide tells what that undoes and what to make again. The code looks for nothing that it forgot.
+- Decided by: the agent on 2026-12-29, to be confirmed by the maintainer
+- Why: the platform's database names the bridges and holds their secrets, and each bridge's database its rooms, its links and its messages: restored at two moments, they would contradict each other. The run of #551 showed one backup of the whole server to be enough.
+- Limits: a room opened since the backup is forgotten, and what someone writes in it reaches nobody, without a notice. The bridge could tell, since the room's state names its chat: that work waits for the maintainer's word. What crossed since the backup shows a second time in Twake Chat.
+- Scope: `docs/deploy.md`, [the run's record](research/2026-12-29-restore-run.md) (#551).
