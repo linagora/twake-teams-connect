@@ -4173,3 +4173,11 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Why: Lot 4 asks for the latency (#24), and the pilot needs it. Measured from the moment the bridge receives a message, an hour's outage would show two seconds.
 - Limits: the two ends are read on two clocks, a moment apart at worst, and a negative time counts as zero.
 - Scope: `src/modules/bridging/crossing.ts`, `docs/deploy.md` (#24, Lot 4).
+
+## 2026-12-29, [Architecture] The platform changes its sealing key as it starts, from a setting that names the key before
+
+- Decision: with `PLATFORM_PREVIOUS_SECRET_KEY` set, the platform seals the bridges' secrets again under `PLATFORM_SECRET_KEY` as it starts, before any bridge does. A second start without that setting ends the change. #551 asked for a command.
+- Decided by: the agent on 2026-12-29, to be confirmed by the maintainer
+- Why: a command in the pod would leave a platform that runs with the key it was started with, and bridges created meanwhile sealed under it. A start has every bridge stopped, reads both keys from the Secret that the deployment team changes anyway, and finishes by itself what a stop left.
+- Limits: the bridges stop twice, for the platform's two starts. The code verifiers of connections under way and the update URLs that the pages of incomplete setups show are not sealed again: both are made anew on demand. A backup opens under the key it was made with.
+- Scope: `src/platform/bridges/key-change.ts`, `src/platform/main.ts`, `docs/deploy.md` (#551).

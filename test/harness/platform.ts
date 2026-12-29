@@ -59,6 +59,8 @@ export interface RunningPlatform {
 	// The public listener, where browsers and Graph reach the bridges.
 	readonly publicUrl: string;
 	readonly adminToken: string;
+	// The key that sealed the bridges' secrets from its first start, for a test that changes it.
+	readonly secretKey: string;
 	// Its own database, for a test that seeds what no interface of the platform gives yet.
 	readonly databaseUrl: string;
 	// Its secrets and the bridges' are canaries: a log line holding one fails the test.
@@ -198,6 +200,7 @@ export async function startPlatform(
 	const publicUrl = `http://127.0.0.1:${publicPort}`;
 	const logGuard = new LogGuard();
 	const adminToken = logGuard.addCanary(makeToken());
+	const secretKey = logGuard.addCanary(randomBytes(32).toString('base64'));
 	const databaseUrl = await createDatabase(postgresAdminUrl);
 	await options.prepareDatabase?.(databaseUrl);
 	const launcher = makeLauncher(options.image);
@@ -214,7 +217,7 @@ export async function startPlatform(
 		PUBLIC_PORT: String(publicPort),
 		LOG_LEVEL: 'debug',
 		PLATFORM_ADMIN_TOKEN: adminToken,
-		PLATFORM_SECRET_KEY: logGuard.addCanary(randomBytes(32).toString('base64')),
+		PLATFORM_SECRET_KEY: secretKey,
 		// The test's browser and the simulator's notifications reach the bridges there.
 		PLATFORM_PUBLIC_URL: publicUrl,
 		PLATFORM_INTERNAL_URL: `http://${HOST_FROM_CONTAINERS}:${internalPort}`,
@@ -274,6 +277,7 @@ export async function startPlatform(
 		internalUrl,
 		publicUrl,
 		adminToken,
+		secretKey,
 		databaseUrl,
 		logGuard,
 		callApi: async (method, path, body, headers = { authorization: `Bearer ${adminToken}` }) => {

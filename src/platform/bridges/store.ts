@@ -200,6 +200,29 @@ export async function listBridgesIn(
 	return database.db.select().from(bridges).where(eq(bridges.state, state));
 }
 
+// The bridges whose secrets another key than this one sealed. A deleted bridge has none left.
+export async function listBridgesSealedOtherwise(
+	database: DatabaseHandle,
+	keyId: string
+): Promise<BridgeRow[]> {
+	return database.db
+		.select()
+		.from(bridges)
+		.where(and(ne(bridges.secretsKeyId, keyId), ne(bridges.state, 'deleted')));
+}
+
+// Puts the bridge's secrets, sealed again, in the place of those it has.
+export async function saveSealedSecrets(
+	database: DatabaseHandle,
+	id: string,
+	sealed: Sealed
+): Promise<void> {
+	await database.db
+		.update(bridges)
+		.set({ secrets: sealed.ciphertext, secretsKeyId: sealed.keyId })
+		.where(eq(bridges.id, id));
+}
+
 // The bridges whose homeserver address is the environment's pattern's, or may be: those that follow
 // it, and those made before the platform kept whether they do. A deleted bridge, with no process to
 // start, is none of them.

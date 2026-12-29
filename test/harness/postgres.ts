@@ -557,6 +557,35 @@ export async function setBridgeState(
 	});
 }
 
+// A bridge's secrets as the platform's database keeps them, and the id of the key that sealed them.
+export interface SealedSecrets {
+	readonly id: string;
+	readonly secrets: string;
+	readonly keyId: string;
+}
+
+export async function readSealedSecrets(platformUrl: string): Promise<readonly SealedSecrets[]> {
+	return withConnection(
+		platformUrl,
+		async (sql) =>
+			sql<SealedSecrets[]>`
+				select id, secrets, secrets_key_id as "keyId" from platform.bridges order by created_at
+			`
+	);
+}
+
+// Puts a bridge's secrets back as they were read, which nothing in the platform does.
+export async function writeSealedSecrets(
+	platformUrl: string,
+	{ id, secrets, keyId }: SealedSecrets
+): Promise<void> {
+	await withConnection(platformUrl, async (sql) => {
+		await sql`
+			update platform.bridges set secrets = ${secrets}, secrets_key_id = ${keyId} where id = ${id}
+		`;
+	});
+}
+
 // Records how a session of the platform left a tenant of a bridge, as the session does, with the steps it
 // left and why where a test says them: the progress that the page of the session keeps is then written
 // too, with no step done, since a test of the answers needs no more.

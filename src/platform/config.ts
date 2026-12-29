@@ -142,6 +142,9 @@ const platformSchema = z
 		PLATFORM_TWAKE_PRO_TOKEN: setting(secretToken.optional()),
 		// Seals each bridge's tokens and keys in the platform's database.
 		PLATFORM_SECRET_KEY: setting(encryptionKey),
+		// The key that sealed them before the one above, while the platform seals them again under it
+		// (#551).
+		PLATFORM_PREVIOUS_SECRET_KEY: setting(encryptionKey.optional()),
 		// Where browsers and Graph reach the platform: each bridge's public address is under it.
 		PLATFORM_PUBLIC_URL: setting(httpUrl),
 		// Where the organizations' homeservers reach the internal listener, inside the cluster.
@@ -322,6 +325,8 @@ export interface PlatformConfig {
 	readonly adminToken: string;
 	readonly applications: ApplicationTokens;
 	readonly secretKey: Buffer;
+	// Null unless the platform's key changes.
+	readonly previousSecretKey: Buffer | null;
 	readonly publicUrl: string;
 	readonly internalUrl: string;
 	readonly bridgeCommand: readonly string[];
@@ -381,6 +386,7 @@ export function loadPlatformConfig(env: NodeJS.ProcessEnv): SettingsResult<Platf
 				twakeProToken: values.PLATFORM_TWAKE_PRO_TOKEN ?? null
 			},
 			secretKey: values.PLATFORM_SECRET_KEY,
+			previousSecretKey: values.PLATFORM_PREVIOUS_SECRET_KEY ?? null,
 			publicUrl: values.PLATFORM_PUBLIC_URL,
 			internalUrl: values.PLATFORM_INTERNAL_URL,
 			bridgeCommand: values.PLATFORM_BRIDGE_COMMAND ?? DEFAULT_BRIDGE_COMMAND,
