@@ -70,6 +70,8 @@ The first sight of the limit with Teams itself, twice, when the sample chats wer
 - RUN: while such a chat loads, its header shows the room's id, for an instant, in place of its name.
 - RUN: the language of the sign-in screen, above.
 
+The client's draft [twake-space-chat#1834](https://github.com/linagora/twake-space-chat/pull/1834) corrects the three since the same day. The tab speaks the language of Teams until an account sets its own, and again after a sign-out; it reads at once the chat that a notification opens; and the header keeps the place of a name until the client knows it. RUN, in Chromium, with a page that plays Teams and a local homeserver: the seven end-to-end tests of the tab pass, and those of these points fail on the version of this run. The trial's address serves the corrected version since 09:14. Not run in Teams itself.
+
 ## 10. What it settles before any submission
 
 - The [study of the Teams Store](2026-12-22-teams-store-study.md) left two questions to the submission, since a custom app was not to cross tenants (its section 7, questions 5 and 6). A Global Administrator's upload answers them for a custom app.

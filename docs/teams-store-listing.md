@@ -104,7 +104,7 @@ In English, for the notes for certification, and as a PDF with a capture for eac
 >
 > **4. Activity notification of an invitation.** As Correspondent, create a group chat and invite Ready. Ready's Teams shows "`<the correspondent's name>` invites you in Twake Chat".
 >
-> **5. French.** In Teams on the web or on a computer, set Ready's language to French and start Teams again: the two notifications above are in French. On an Android phone, they follow the phone's language. The tab's sign-in screen goes by the language of the browser or of the device, and then the tab by that of the person's Twake Chat account, which they choose in Twake: Ready's is English.
+> **5. French.** In Teams on the web or on a computer, set Ready's language to French and start Teams again: the two notifications above are in French. On an Android phone, they follow the phone's language. The tab's sign-in screen goes by the language of Teams, and then the tab by that of the person's Twake Chat account, which they choose in Twake: Ready's is English.
 >
 > **6. Sign out.** In the tab, open the menu, then Settings, then "Sign out". The person leaves Twake Chat alone and stays signed in to Teams, and the activity notifications stop.
 >
