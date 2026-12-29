@@ -4222,6 +4222,14 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Limits: a client secret does not tell its end: one that the platform has in a certificate's place gives no warning, and a wrong day in the notification service's settings warns at the wrong time. The console gets this one screen though it only gets fixes ([ADR 0012](adr/0012-the-platforms-screens-in-twake-pro-and-the-twake-dashboard.md)): the Twake dashboard does not show it yet.
 - Scope: `src/infra/credential-ends.ts`, `src/platform/credentials.ts`, `src/notification-service/main.ts`, `console/src/ui/sections/home/`, the chart's alerts, `docs/setup-m365.md` (#553).
 
+## 2026-12-29, [Operations] The setup script renews an environment's credentials at once when asked
+
+- Decision: `-Renew` gives a successor to every credential of the environment, the two certificates and, with `-TabUrl`, the tab's client secret, whatever their end. The old ones stay in Entra until someone removes them there.
+- Decided by: the agent on 2026-12-29, to be confirmed by the maintainer
+- Why: the script makes a successor in the last thirty days only. A key that leaks has to change the same day, and the steps of a renewal are to be tried before the first one is due.
+- Limits: each run with it makes new credentials, after a run that stopped midway too. It renews them all, and not the one that leaked alone.
+- Scope: `scripts/setup-linagora-app.ps1`, `docs/setup-m365.md` (#553).
+
 ## 2026-12-29, [Architecture] The bridge bot answers in a portal room that a restore forgot
 
 - Decision: a message written in a portal room that the bridge's database does not hold gets a notice of the bridge bot, in reply: it did not go to Teams, and the chat's newest room is the one to write in. The bot tells such a room by its state, where the bridge marks each room with its Teams chat. This lifts the first limit of "A restore takes the whole server back, and its limits are written" of the same day.

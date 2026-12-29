@@ -120,6 +120,8 @@ A certificate lasts one year and the tab's client secret eleven months, and at i
 4. **Check the new end**, on the console's home for the certificates, and in the metric `teams_connect_credential_end_timestamp_seconds` for the client secret: the alert stops.
 5. **Remove the old credential** in the Microsoft Entra admin center, under Certificates & secrets of the app. Its name carries the environment, and its end tells it from its successor.
 
+With `-Renew`, the script makes a successor to every credential of the environment at once, whatever its end: after a leak, or to try these steps before the first renewal is due. After a leak, remove the old one as soon as the environment runs with the new one: until then, whoever holds it signs in as the app.
+
 These steps come from the script and from Microsoft's documentation: no run has followed them to the end yet (#553).
 
 ## Connect a tenant through a connection URL
