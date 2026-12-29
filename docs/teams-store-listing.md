@@ -29,7 +29,7 @@ The pages that the package and the listing link to are pages of Twake Academy, L
 - It keeps the id of the person's Teams account and of their tenant, beside their Twake Chat id, for as long as a session of the tab lasts: a sign-out erases them, and so does a year without a push for that session. Uninstalling the app does not: Microsoft then refuses the notifications, and the service keeps the ids.
 - For each activity notification, it keeps the name of who wrote or invited, and the id of the chat, until it has sent the notification or given it up, ten minutes at most, then the ids of the event and of the person for three days. The text of a message is never kept, nor sent to Microsoft. Microsoft receives that name, and the id of the chat in the link that opens the tab on it.
 
-Once published, the English pages, which are the ones to give Microsoft, open at `https://twake-academy.twake.app/en/administration/onglet-microsoft-teams/`: that page for `TEAMS_APP_ADMIN_GUIDE_URL`, then `assistance/` for `TEAMS_APP_SUPPORT_URL`, `confidentialite/` for `TEAMS_APP_PRIVACY_URL`, and `conditions/` for `TEAMS_APP_TERMS_URL` and the end user license agreement.
+Once published, the English pages, which are the ones to give Microsoft, open at `https://twake-academy.twake.app/en/modules/bridge-microsoft-teams/onglet/`: that page for `TEAMS_APP_ADMIN_GUIDE_URL`, then `assistance/` for `TEAMS_APP_SUPPORT_URL`, `confidentialite/` for `TEAMS_APP_PRIVACY_URL`, and `conditions/` for `TEAMS_APP_TERMS_URL` and the end user license agreement.
 
 ## The texts
 
@@ -57,9 +57,11 @@ Five at most for each language, in the order below, in the language of the listi
 | 4 | Phone | The tab in Teams | On your phone too, in the Teams app | Sur votre téléphone aussi, dans l'application Teams |
 | 5 | Web | The first opening: the sign-in screen | One sign-in, with the account your organization gives you | Une seule connexion, avec le compte que votre organisation vous donne |
 
+The ten of 2026-12-29 were made by scripts, with the six test people, in Teams for Windows, Teams on the web and Teams for Android ([run](research/2026-12-29-teams-tab-second-tenant-run.md)). They show the development platform: the same scripts make them again with the version submitted.
+
 ## The test environment
 
-A Microsoft 365 tenant and a Twake organization that serve nothing else from the submission on, connected to each other in the tenant registry, for as long as the app is listed: "You must ensure the provided test accounts or test environment is valid in perpetuity". No account asks for a second factor, on either side, since accounts "that require multifactor authentication to sign in" are among the common reasons for a failure. The tenant lets third-party apps in and custom apps be uploaded, and the app is allowed and installed there before the submission.
+A Microsoft 365 tenant and a Twake organization that serve nothing else from the submission on, connected to each other in the tenant registry, for as long as the app is listed: "You must ensure the provided test accounts or test environment is valid in perpetuity". No account asks for a second factor, on either side, since accounts "that require multifactor authentication to sign in" are among the common reasons for a failure. Before the submission, a Global Administrator of the tenant adds the version submitted to its org catalog, installs it for the test accounts and consents to its permissions for everyone; the tenant registry holds the id that this catalog gave the app ([deploy.md](deploy.md#one-service-for-every-home-tenant), step 3). Nobody else can bring in an app whose Microsoft Entra app another tenant registers ([run of 2026-12-29](research/2026-12-29-teams-tab-second-tenant-run.md), section 2).
 
 | Account | In Teams | In Twake Chat | What it is for |
 | --- | --- | --- | --- |
@@ -74,7 +76,7 @@ The tenant is one that LINAGORA has already. Its preparation, run on 2026-12-28 
 
 - **Test accounts without a second factor.** Security defaults ask every account for one, and a tenant that needs exceptions turns to Conditional Access, which takes Microsoft Entra ID P1 ([Security defaults](https://learn.microsoft.com/en-us/entra/fundamentals/security-defaults), updated 2026-10-16): they are off. The tenant's own administrators keep a second factor, imposed account by account with `perUserMfaState`, which Microsoft Graph has in its beta alone ([Update authentication method states](https://learn.microsoft.com/en-us/graph/api/authentication-update?view=graph-rest-beta), updated 2025-11-08). RUN: Graph takes it while the defaults are still on, so that no administrator is without a second factor in between. For a few minutes after the defaults go off, Graph still answers that they are on.
 - **An Administrator who does not own the tenant.** Microsoft asks for a second factor from any account that signs in to the Microsoft 365 admin center, the Microsoft Entra admin center or the Azure portal ([Mandatory MFA](https://learn.microsoft.com/en-us/entra/identity/authentication/concept-mandatory-multifactor-authentication), updated 2026-10-06). The Teams admin center is not in its list, and it is all that a Teams Administrator needs here.
-- **Teams' policies**, which let in third-party apps and the custom apps that a person uploads, as the testers do with the package. RUN: on a Mac, `Connect-MicrosoftTeams` (module MicrosoftTeams 8.0.0) stops on a library of Windows, unless it is given `-DisableWAM`.
+- **Teams' policies**, which let in third-party apps and custom apps. RUN: on a Mac, `Connect-MicrosoftTeams` (module MicrosoftTeams 8.0.0) stops on a library of Windows, unless it is given `-DisableWAM`.
 - **Three licences**, paid for as long as the app is listed.
 
 ## The test notes
@@ -83,11 +85,11 @@ In English, for the notes for certification, and as a PDF with a capture for eac
 
 > **What the app does.** Twake Chat is LINAGORA's Open Source chat, built on Matrix. Some organizations use it beside Microsoft Teams. This app gives their Teams users their Twake Chat chats in a personal tab, and an activity notification for each new message or invitation. It has no bot, no message extension and no channel tab.
 >
-> **Who can use it.** People whose organization LINAGORA has connected, each with a Twake Chat account that their organization gives them. The test tenant is connected already. The app is allowed, has its admin consent and is installed for the test users.
+> **Who can use it.** People whose organization LINAGORA has connected, each with a Twake Chat account that their organization gives them. The test tenant is connected already. The app is in the test tenant's app catalog, has its admin consent and is installed for the test users: you have nothing to upload there. In a tenant whose administrator has not consented for everyone, Teams first asks each person for two permissions, their basic profile and access kept over time, which they accept themselves.
 >
 > **Purchases.** The app sells nothing. An organization pays LINAGORA for its Twake Chat service, outside the app. The test organization has it: you have nothing to buy or to activate.
 >
-> **Accounts.** None asks for a second factor.
+> **Accounts.** None asks for a second factor. Use a browser profile of its own for each person: Twake's sign-in page remembers the last account.
 >
 > - Administrator, in Teams: `<user name>`, `<password>`.
 > - Ready, in Teams: `<user name>`, `<password>`; in Twake Chat: `<user name>`, `<password>`. It has chats already.
@@ -102,11 +104,11 @@ In English, for the notes for certification, and as a PDF with a capture for eac
 >
 > **4. Activity notification of an invitation.** As Correspondent, create a group chat and invite Ready. Ready's Teams shows "`<the correspondent's name>` invites you in Twake Chat".
 >
-> **5. French.** In Teams, set Ready's language to French and start Teams again. The two notifications above are in French, and so is the sign-in screen of a person who opens the app for the first time. Once signed in, the tab goes by the language of the person's Twake Chat account, which they choose in Twake: Ready's is English.
+> **5. French.** In Teams on the web or on a computer, set Ready's language to French and start Teams again: the two notifications above are in French. On an Android phone, they follow the phone's language. The tab's sign-in screen goes by the language of the browser or of the device, and then the tab by that of the person's Twake Chat account, which they choose in Twake: Ready's is English.
 >
 > **6. Sign out.** In the tab, open the menu, then Settings, then "Sign out". The person leaves Twake Chat alone and stays signed in to Teams, and the activity notifications stop.
 >
-> **7. An organization that is not connected.** In a tenant of your own, install the app and open the tab: it says that the organization is not connected yet, and links to the app's support page.
+> **7. An organization that is not connected.** In a tenant of your own, have a Global Administrator add the package to the app catalog, since Teams takes it from nobody else there, then install the app and open the tab: it says that the organization is not connected yet, and links to the app's support page.
 >
 > **The activity notifications.** The app declares two types, `newMessage` and `newInvitation`, and sends one when somebody writes to the person or invites them in Twake Chat, never for the person's own messages. A chat that they muted sends one for a mention of them alone. A person gets ten a minute at most: past that, the latest one of each chat goes, once its turn comes within ten minutes. The app sends them with its own identity, with the resource-specific permission `TeamsActivity.Send.User`, so that Teams shows the app's icon and not the sender's picture: the text names the sender.
 >
@@ -114,12 +116,13 @@ In English, for the notes for certification, and as a PDF with a capture for eac
 
 ## The recording
 
-One take of three to four minutes in the test environment, in English, without a cut inside a step: the administrator's page of the app in the Teams admin center; New's first opening and sign-in; Ready reading and writing in a group chat; Correspondent writing in a browser beside Teams, the activity notification that arrives and the chat it opens; the same notification on a phone; the sign-out. It goes to the testers alone. A public video in the listing is recommended, not required.
+In the test environment, in English, in six parts under a caption each, without a cut inside a part: the first opening and the sign-in; a group chat, where Ready writes, reacts and sends a file; the activity notification that arrives when Correspondent writes, and the chat it opens; the tab in Teams for Windows; the same notification in Teams for Android, and the chat it opens; the sign-out. The one of 2026-12-29 lasts a hundred seconds, and is made again, by the same scripts, with the version submitted. What an administrator does is in the test notes. It goes to the testers alone. A public video in the listing is recommended, not required.
 
 ## Before each submission
 
 1. The package passes Microsoft's [validation tool](https://dev.teams.microsoft.com/validation), which "automatically checks your app's configurations against the same test cases used during Teams Store validation".
 2. The publisher of the app's Microsoft Entra app is verified ([#510](https://github.com/linagora/twake-teams-connect/issues/510)).
 3. Every link of the package and of the listing opens in a private window.
-4. The test notes are played word for word, on the web, on a computer and on a phone: "App validation is performed across desktop, web, and mobile clients." ([Publish your app](https://learn.microsoft.com/en-us/microsoftteams/platform/concepts/deploy-and-publish/appsource/publish), updated 2026-08-22).
-5. The screenshots and the recording show the version submitted.
+4. The test tenant has the version submitted in its org catalog, with its administrator's consent; the tenant registry and the web client's `TEAMS_APP_IDS` hold the id that the catalog gave it.
+5. The test notes are played word for word, on the web, on a computer and on a phone: "App validation is performed across desktop, web, and mobile clients." ([Publish your app](https://learn.microsoft.com/en-us/microsoftteams/platform/concepts/deploy-and-publish/appsource/publish), updated 2026-08-22).
+6. The screenshots and the recording show the version submitted.
