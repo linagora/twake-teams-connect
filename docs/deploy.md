@@ -11,7 +11,7 @@ The chart runs one bridge process at a time, as non-root, on a read-only root fi
 ## The platform's actions
 
 1. **Access to the package**: on 2026-12-06, `ghcr.io` refused an anonymous pull of `linagora/twake-teams-connect`. The cluster pulls the image with a pull secret for `ghcr.io`, named in `imagePullSecrets`, and whoever installs the chart runs `helm registry login ghcr.io` first, as for `docker run` below.
-2. **A database**: a Postgres database of the bridge's own. The bridge migrates it when it starts, under a lock.
+2. **A database**: a Postgres database of the bridge's own. The bridge migrates it when it starts, under a lock. [A managed Postgres](#a-managed-postgres) asks for more in its URL.
 3. **The secrets**, in the platform's secret manager, as one Secret whose name goes in `existingSecret`, or under `secretEnv` when the platform fills the release's values from its secret manager. Never in a repository in clear.
 
    | Variable | Value |
@@ -99,11 +99,27 @@ The chart runs one bridge process at a time, as non-root, on a read-only root fi
 2. **The bridge bot**: a Twake Chat user invites `@teamsbot:<server name>` (`config.botLocalpart` names it otherwise) to a direct chat. The bot joins, and answers `help` with its commands.
 3. **Graph**: an internal user on the allowlist whose Matrix account exists, which Twake Chat makes when its user first signs in, gets the bot's first message, at the bridge's start or within `config.matrixAccountLookupSeconds`, an hour by default: in the direct chat they have with the bot, or, with an invite, in one it opens, unencrypted; the log line `bridge bot sign-in offers queued` names the chat. They sign in at each sign-in URL it sends, one for each of their tenants not linked yet: two for Alice above. `link` gives the same URLs again. A sign-in URL that answers « Liaison pas encore possible » means the homeserver has not loaded a double-puppeting registration that covers the user, and the logs show `sign-in refused`. The bridge then subscribes to the account's chat messages, and its logs, `kubectl -n <namespace> logs deploy/<release>`, show `subscription created` once Graph has validated the notification URL through the public address, or `subscription call postponed`, with the failure, until it does.
 
+## A managed Postgres
+
+The bridge, the notification service and the platform run on a Postgres that a provider manages, OVHcloud's for example: its clients connect through TLS, and its admin role is not a superuser. On 2026-12-29, on a local Postgres 17.11 that refused connections in clear and gave such a role, the notification service's migrations passed, as did the creation of a bridge's database by the platform, its migrations and its deletion.
+
+- **TLS**: each `postgres://` URL ends with `?sslmode=require`, without which the services connect in clear. It encrypts the connection and does not check the server's certificate. `?sslmode=verify-full&sslrootcert=<path>` checks it against the provider's authority, whose file the chart has no mount for. The platform gives the bridges the options of `PLATFORM_DATABASE_ADMIN_URL`.
+- **The admin role**: OVHcloud's `avnadmin` has `CREATEDB` and `CREATEROLE`, and is not a superuser ([Configure incoming connections](https://github.com/ovh/docs/blob/develop/pages/public_cloud/public_cloud_databases/postgresql_07_prepare_for_incoming_connections/guide.en-gb.md), OVHcloud, read 2026-12-29). That is all the platform asks for. By hand, such a role joins the new role before it makes it a database's owner, which Postgres 16 and later refuse otherwise:
+
+  ```sql
+  CREATE ROLE teamsconnect WITH LOGIN PASSWORD '<password>';
+  GRANT teamsconnect TO CURRENT_USER;
+  CREATE DATABASE teamsconnect OWNER teamsconnect;
+  ```
+
+- **A direct connection**, never a pool in transaction mode: the services hold session-level advisory locks, which that mode never supports ([PgBouncer features](https://www.pgbouncer.org/features.html), read 2026-12-29).
+- **The number of connections**: the platform, each bridge and each replica of the notification service opens up to 28, and closes none that is idle before 30 to 60 minutes. On 2026-12-29, the development platform with its one bridge held seven, and a notification service two. OVHcloud allows about 100 for 4 GB of the node's memory ([PostgreSQL capabilities](https://github.com/ovh/docs/blob/develop/pages/public_cloud/public_cloud_databases/postgresql_01_capabilities/guide.en-gb.md), read 2026-12-29).
+
 ## The notification service
 
 The chart runs the notification service, which sends Teams colleagues the Twake Chat tab's activity notifications, when `notificationService.enabled` is true: from the same image, by its own command, as non-root, on a read-only root filesystem, and always with the Graph adapter. Unlike the bridge's, its upgrade starts the new process before it stops the old one, so that the push gateway keeps answering. A sponsor who runs it without the bridge sets `bridge.enabled: false`, and leaves out the bridge's values. [setup-m365.md](setup-m365.md#the-twake-chat-tabs-teams-app) covers its Microsoft Entra app and its Teams app, and [twake-chat-client-changes.md](twake-chat-client-changes.md) what the Twake Chat web client needs for the tab.
 
-1. **A database**: the bridge's, or one of its own. Its tables keep to the schema `notification_service`, apart from the bridge's, and it migrates them when it starts, under a lock.
+1. **A database**: the bridge's, or one of its own. Its tables keep to the schema `notification_service`, apart from the bridge's, and it migrates them when it starts, under a lock. [A managed Postgres](#a-managed-postgres) asks for more in its URL.
 2. **Its secrets**, in a Secret of its own, whose name goes in `notificationService.existingSecret`, or under `notificationService.secretEnv`, as for the bridge's.
 
    | Variable | Value |
@@ -209,7 +225,7 @@ The Teams app that LINAGORA publishes in the Teams Store opens one address for e
 The chart runs the platform, which runs the bridge of each Twake Workplace B2B organization as a process of its own ([ADR 0009](adr/0009-run-each-sponsors-bridge-as-a-process-of-the-platform.md), [architecture.md](architecture.md#the-platform)), when `platform.enabled` is true and both `bridge.enabled` and `notificationService.enabled` are false: the platform runs the bridges itself, and the chart then renders nothing of the bridge's or the notification service's. It runs one platform at a time, replaced rather than doubled at an upgrade, from the same image, by its own command, as non-root, on a read-only root filesystem, and its bridges always with the Graph adapter. The image needs its pull secret as for the bridge (step 1 above); the platform creates each bridge's database, registrations and tokens itself, which the bridge's other steps do by hand.
 
 1. **A database** of the platform's own. Its tables keep to the schema `platform`, and it migrates them when it starts, under a lock.
-2. **A role that creates the bridges' databases**, with `CREATEROLE` and `CREATEDB`: the platform creates a role and a database `teamsconnect_<id>` for each bridge with it, on that role's server, which each bridge then connects to ([architecture.md](architecture.md#the-platform)).
+2. **A role that creates the bridges' databases**, with `CREATEROLE` and `CREATEDB`: the platform creates a role and a database `teamsconnect_<id>` for each bridge with it, on that role's server, which each bridge then connects to ([architecture.md](architecture.md#the-platform)). The role need not be a superuser, and [a managed Postgres](#a-managed-postgres) has one like it.
 3. **Its secrets**, in a Secret of its own, whose name goes in `platform.existingSecret`, or under `platform.secretEnv`, as for the bridge's.
 
    | Variable | Value |
