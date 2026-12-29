@@ -4149,3 +4149,11 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Why: these two rules decide whether the Teams Store takes the app, and Microsoft's pages give no test for either ([study](research/2026-12-22-teams-store-study.md)). The notes are where the publisher speaks to the validators, and the listing alone does not name the rules.
 - Limits: the judgement is Microsoft's. The installation in one home tenant at a time stays available if it refuses.
 - Scope: `docs/teams-store-listing.md` (#504, #505, spec #495).
+
+## 2026-12-29, [Infra] The lint of the PowerShell scripts gets three tries, of a minute each
+
+- Decision: `.github/lint-scripts.sh` runs PSScriptAnalyzer in a process of its own, ends it after a minute, and starts it again, twice at most, when it gave no report. A warning or an error that it reports fails the job at once.
+- Decided by: the agent on 2026-12-29, to be confirmed by the maintainer
+- Why: PSScriptAnalyzer 1.25 now and then fails on itself, with "Object reference not set to an instance of an object", and then never ends. It did so in two runs on 2026-12-29, each of which held its pull request until the job's ten minutes were over and then had to be started again by hand. Others meet the same failure, and a second try passes ([ad-cyber-range#120](https://github.com/djalv/ad-cyber-range/pull/120), read 2026-12-29). The lint takes 8 to 16 seconds in CI.
+- Limits: the cause is the analyzer's own. Once a version corrects it, the tries can go.
+- Scope: the job `scripts` of `.github/workflows/check.yml`.
