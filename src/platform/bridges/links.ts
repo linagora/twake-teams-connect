@@ -1,3 +1,4 @@
+import { fetchBridgeMetrics } from './metrics.js';
 import type { BridgeProcess } from './processes.js';
 
 // The admin API answers without a bridge's count of links once its metrics take this long.
@@ -8,15 +9,8 @@ const LINKS_METRIC = 'teams_connect_links';
 // The bridge's links, broken ones included, as its metrics count them, or null when its process
 // does not run or its metrics do not answer.
 export async function fetchLinkCount(bridge: BridgeProcess | null): Promise<number | null> {
-	if (bridge === null || !bridge.isRunning()) return null;
-	try {
-		const answer = await fetch(`http://127.0.0.1:${bridge.ports.metrics}/metrics`, {
-			signal: AbortSignal.timeout(METRICS_TIMEOUT_MS)
-		});
-		return answer.ok ? computeSampleSum(await answer.text(), LINKS_METRIC) : null;
-	} catch {
-		return null;
-	}
+	const metrics = await fetchBridgeMetrics(bridge, METRICS_TIMEOUT_MS);
+	return metrics === null ? null : computeSampleSum(metrics, LINKS_METRIC);
 }
 
 // The sum of a metric's samples in Prometheus' text format, or null when it has none.

@@ -10,6 +10,7 @@ import { computeBackoffMs } from '../../infra/worker.js';
 import type { PlatformMetrics } from '../metrics.js';
 import { makeBridgeLocks } from './locks.js';
 import { makeBridgePortPool, type BridgePorts, type PortRange } from './ports.js';
+import { isProbePassing } from './probes.js';
 
 const READINESS_POLL_MS = 500;
 const READINESS_REQUEST_TIMEOUT_MS = 3_000;
@@ -55,6 +56,8 @@ export type BridgeSettingsFor = (ports: BridgePorts) => Record<string, string>;
 export interface BridgeProcesses {
 	start(bridgeId: string, settings: BridgeSettingsFor): Promise<BridgeProcess>;
 	find(bridgeId: string): BridgeProcess | null;
+	// Every bridge it keeps running, by id, with its last process, or null before its first.
+	list(): ReadonlyMap<string, BridgeProcess | null>;
 	getStatus(bridgeId: string): BridgeStatus;
 	// Stops every bridge, and starts none from then on, as the platform stops.
 	stopAll(): Promise<void>;
@@ -256,6 +259,12 @@ export function makeBridgeProcesses(deps: BridgeProcessesDeps): BridgeProcesses 
 				return spawnProcess(supervision);
 			}),
 		find: (bridgeId) => supervisions.get(bridgeId)?.process ?? null,
+		list: () =>
+			new Map(
+				[...supervisions.values()]
+					.filter((supervision) => !supervision.stopped)
+					.map((supervision) => [supervision.bridgeId, supervision.process])
+			),
 		getStatus: (bridgeId) => {
 			const supervision = supervisions.get(bridgeId) ?? null;
 			const started = supervision?.process ?? null;
@@ -307,7 +316,7 @@ function makeStartedProcess(
 			const deadline = Date.now() + timeoutMs;
 			while (Date.now() < deadline) {
 				if (!isRunning()) return 'exited';
-				if (await isReady(ports.http)) return 'ready';
+				if (await isProbePassing(ports.http, 'ready', READINESS_REQUEST_TIMEOUT_MS)) return 'ready';
 				await Promise.race([sleep(READINESS_POLL_MS), end]);
 			}
 			return 'timeout';
@@ -386,15 +395,4 @@ function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
 
 function readCode(error: unknown): string | null {
 	return isRecord(error) && typeof error['code'] === 'string' ? error['code'] : null;
-}
-
-async function isReady(httpPort: number): Promise<boolean> {
-	try {
-		const answer = await fetch(`http://127.0.0.1:${httpPort}/health/ready`, {
-			signal: AbortSignal.timeout(READINESS_REQUEST_TIMEOUT_MS)
-		});
-		return answer.ok;
-	} catch {
-		return false;
-	}
 }

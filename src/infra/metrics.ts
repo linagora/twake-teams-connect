@@ -2,7 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { collectDefaultMetrics, Counter, Gauge, Registry, type LabelValues } from 'prom-client';
 
 import { reportError } from './errors.js';
-import { makeServer } from './http.js';
+import { makeServer, type Probes } from './http.js';
 import type { Logger } from './logger.js';
 
 export interface GaugeSample<T extends string> {
@@ -49,7 +49,7 @@ export function makeRegistry(): Registry {
 
 export function makeMetrics(): Metrics {
 	const registry = makeRegistry();
-	return {
+	const metrics: Metrics = {
 		registry,
 		homeserverTransactions: new Counter({
 			name: 'teams_connect_homeserver_transactions_total',
@@ -152,6 +152,12 @@ export function makeMetrics(): Metrics {
 			registers: [registry]
 		})
 	};
+	// The chart's alerts watch these grow, and Prometheus sees no growth in a series that appears with
+	// its first failure: each starts at zero.
+	metrics.subscriptionCalls.inc({ operation: 'renew', result: 'credentials_rejected' }, 0);
+	metrics.messages.inc({ direction: 'teams_to_matrix', outcome: 'failed' }, 0);
+	metrics.messages.inc({ direction: 'matrix_to_teams', outcome: 'failed' }, 0);
+	return metrics;
 }
 
 // A gauge read at each scrape: every replica shows the same value, and one that counts a queue
@@ -177,15 +183,34 @@ export function registerReadGauge<T extends string>(
 	return gauge;
 }
 
+// What the service's probes answer, so that an alert can tell a service that is not ready without
+// reading Kubernetes' own state.
+export function registerProbesGauge(registry: Registry, probes: Probes, logger: Logger): void {
+	registerReadGauge(registry, {
+		name: 'teams_connect_probe_passing',
+		help: "Whether the service's probe passes (1) or not (0), by probe (live, ready), read at each scrape",
+		labelNames: ['probe'],
+		read: async () => [
+			{ labels: { probe: 'live' }, value: probes.isLive() ? 1 : 0 },
+			{ labels: { probe: 'ready' }, value: (await probes.checkReadiness()).ready ? 1 : 0 }
+		],
+		logger
+	});
+}
+
 // Metrics go out on their own port, apart from the probes and the inbound traffic.
 export function makeMetricsServer(registry: Registry): FastifyInstance {
 	const app = makeServer();
-	registerMetricsRoute(app, registry);
+	registerMetricsRoute(app, registry, () => registry.metrics());
 	return app;
 }
 
-export function registerMetricsRoute(app: FastifyInstance, registry: Registry): void {
+export function registerMetricsRoute(
+	app: FastifyInstance,
+	registry: Registry,
+	render: () => Promise<string>
+): void {
 	app.get('/metrics', async (_request, reply) =>
-		reply.header('content-type', registry.contentType).send(await registry.metrics())
+		reply.header('content-type', registry.contentType).send(await render())
 	);
 }
