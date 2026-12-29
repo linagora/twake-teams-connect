@@ -817,7 +817,10 @@ describe("the console's allowlist, kept from the organization's directory", () =
 			);
 			expect(accounts).toContain(other);
 			expect(accounts).not.toContain(account);
-			expect((await readTrace())[0]).toMatchObject({ outcome: 'not found' });
+			// A change is recorded once it gave the bridge's turn back: the record of the removal may come
+			// after the one of the change that its end let through.
+			const latest = (await readTrace()).slice(0, 3);
+			expect(latest.map(({ outcome }) => outcome).sort()).toEqual(['done', 'done', 'not found']);
 		}, 180_000);
 
 		it("answers 409 for a bridge that is not running, and 404 for an organization that has none, as the admin API's change does", async () => {
