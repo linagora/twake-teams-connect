@@ -17,6 +17,19 @@ export function findHomeOrganization(page: Page, organizationId: string): Locato
 	return page.getByTestId(`home-organization-${organizationId}`);
 }
 
+// When the certificates of LINAGORA's Microsoft apps end, on the home of a platform admin.
+export function findCredentials(page: Page): Locator {
+	return page.getByTestId('credentials');
+}
+
+export function findCredential(page: Page, credential: string): Locator {
+	return page.getByTestId(`credential-${credential}`);
+}
+
+export function findCredentialsUnavailable(page: Page): Locator {
+	return page.getByTestId('credentials-unavailable');
+}
+
 export function findPersonRole(page: Page): Locator {
 	return page.getByTestId('person-role');
 }

@@ -47,7 +47,19 @@
 		"title": "Bienvenue, %{name}",
 		"role": "Votre rôle : %{role}",
 		"intro": "Voici la console de la plateforme Twake Teams Connect. Ses sections apparaîtront ici au fur et à mesure.",
-		"organizations": "Vos organisations"
+		"organizations": "Vos organisations",
+		"credentials": {
+			"title": "Applications Microsoft de LINAGORA",
+			"description": "Dès qu’un certificat expire, Microsoft refuse les appels de son application : renouvelez-le avant.",
+			"bridge": "Certificat de l’application des passerelles",
+			"onboarding": "Certificat de l’application d’onboarding",
+			"endsOn": "Expire le %{date}",
+			"endedOn": "A expiré le %{date}",
+			"valid": "Valide",
+			"ending": "À renouveler",
+			"ended": "Expiré",
+			"unavailable": "La plateforme n’a pas dit quand ils expirent. Rechargez la page."
+		}
 	},
 	"organization": {
 		"navigation": "Organisation",

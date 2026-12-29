@@ -1,4 +1,5 @@
 import { allowlistSchema } from '../../config.js';
+import { computeCredentialState, type CredentialState } from '../../infra/credential-ends.js';
 import { fetchAllowlistLinks, type AllowlistEntryLinks } from '../bridges/allowlist-links.js';
 import type { BridgeRunnerDeps } from '../bridges/creation.js';
 import { computeBridgeState, type BridgeViewState } from '../bridges/states.js';
@@ -7,6 +8,7 @@ import { summarizeBridge, type BridgeSummary } from '../bridges/summary.js';
 import type { ChangeIssue } from '../bridges/tenants-and-allowlist.js';
 import type { OrganizationPatterns } from '../config.js';
 import type { SetUpTenant } from '../connections/setups.js';
+import { listCredentialEnds, type PlatformCredential } from '../credentials.js';
 import type { ControlPlaneApi } from '../organizations/control-plane.js';
 import { makeAdminTracePage, type AdminTracePage } from '../trace/admin-page.js';
 import { parseTraceQuery } from '../trace/query.js';
@@ -73,6 +75,13 @@ export type TraceRead =
 	| { readonly kind: 'page'; readonly page: AdminTracePage }
 	| { readonly kind: 'invalid'; readonly issues: readonly ChangeIssue[] };
 
+// A certificate of one of LINAGORA's apps, with its end in ISO 8601.
+export interface ConsoleCredential {
+	readonly credential: PlatformCredential;
+	readonly endsAt: string;
+	readonly state: CredentialState;
+}
+
 // What a console route reads of the platform, and nothing it could change: with `ConsoleChanges`,
 // the only doors a route has to the platform's own modules (console/README.md).
 export interface ConsoleReads extends StatementReads {
@@ -94,6 +103,8 @@ export interface ConsoleReads extends StatementReads {
 	// What the Tenants section shows of the organization: its bridge's state, its tenants and the
 	// connection URLs not used yet.
 	readOrganizationTenants(organizationId: string): Promise<OrganizationTenantsRead>;
+	// The certificates of LINAGORA's apps, and when each ends.
+	listCredentials(): readonly ConsoleCredential[];
 	// The trace as the Twake dashboard reads it: every record in full, and the filters that narrow it.
 	readDashboardTrace(query: unknown): Promise<DashboardTraceRead>;
 	// The people who made a change of the trace, for the Twake dashboard's filter by person.
@@ -227,6 +238,12 @@ export function makeConsoleReads(deps: ConsoleReadsDeps): ConsoleReads {
 		},
 		readOrganizationTenants: (organizationId) =>
 			readOrganizationTenants(deps.bridges, organizationId),
+		listCredentials: () =>
+			listCredentialEnds(deps.bridges.config).map((end) => ({
+				credential: end.credential,
+				endsAt: end.endsAt.toISOString(),
+				state: computeCredentialState(end)
+			})),
 		...makeTraceReads(deps.bridges.database),
 		...makeOrganizationTraceReads(deps.bridges.database)
 	};

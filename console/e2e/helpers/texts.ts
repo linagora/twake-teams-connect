@@ -24,6 +24,13 @@ export interface Texts {
 
 	readonly organizationAdminRole: string;
 	readonly homeOrganizations: string;
+	// What the home says of a certificate: its name, the day it ends and its state.
+	readonly credentials: {
+		readonly bridgeEnding: string;
+		readonly bridgeEnded: string;
+		readonly onboardingValid: string;
+		readonly unavailable: string;
+	};
 	readonly organizationNavigation: string;
 	readonly organizationWindowTitle: (name: string) => string;
 	readonly organizationDomain: (domain: string) => string;
@@ -245,6 +252,12 @@ export const TEXTS: Readonly<Record<Locale, Texts>> = {
 		},
 		organizationAdminRole: 'Organization admin',
 		homeOrganizations: 'Your organizations',
+		credentials: {
+			bridgeEnding: "Certificate of the bridges' appEnds on January 1, 2028To renew",
+			bridgeEnded: "Certificate of the bridges' appEnded on January 1, 2028Ended",
+			onboardingValid: 'Certificate of the onboarding appEnds on December 24, 2029Valid',
+			unavailable: 'The platform did not tell when they end. Reload the page.'
+		},
 		organizationNavigation: 'Organization',
 		organizationWindowTitle: (name) => `Organization ${name} - Twake Teams Connect`,
 		organizationDomain: (domain) => `Domain: ${domain}`,
@@ -430,6 +443,13 @@ export const TEXTS: Readonly<Record<Locale, Texts>> = {
 		},
 		organizationAdminRole: 'Administrateur de l’organisation',
 		homeOrganizations: 'Vos organisations',
+		credentials: {
+			bridgeEnding:
+				'Certificat de l’application des passerellesExpire le 1er janvier 2028À renouveler',
+			bridgeEnded: 'Certificat de l’application des passerellesA expiré le 1er janvier 2028Expiré',
+			onboardingValid: 'Certificat de l’application d’onboardingExpire le 24 décembre 2029Valide',
+			unavailable: 'La plateforme n’a pas dit quand ils expirent. Rechargez la page.'
+		},
 		organizationNavigation: 'Organisation',
 		organizationWindowTitle: (name) => `Organisation ${name} - Twake Teams Connect`,
 		organizationDomain: (domain) => `Domaine : ${domain}`,

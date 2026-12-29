@@ -6,6 +6,7 @@ import { correctTenant } from '@/application/use-cases/correct-tenant';
 import { createBridge } from '@/application/use-cases/create-bridge';
 import { disconnectTenant } from '@/application/use-cases/disconnect-tenant';
 import { fetchAllowlist } from '@/application/use-cases/fetch-allowlist';
+import { fetchCredentials } from '@/application/use-cases/fetch-credentials';
 import { fetchOrganizationOverview } from '@/application/use-cases/fetch-organization-overview';
 import { fetchOrganizationTenants } from '@/application/use-cases/fetch-organization-tenants';
 import { fetchPerson } from '@/application/use-cases/fetch-person';
@@ -39,6 +40,7 @@ export function makeUseCases({ session, api, analytics }: UseCasesDeps): UseCase
 		listOrganizations: () => listOrganizations(api),
 		createBridge: (input) => createBridge({ api, analytics }, input),
 		fetchTrace: (query) => fetchTrace(api, query),
+		fetchCredentials: () => fetchCredentials(api),
 		fetchAllowlist: (organizationId) => fetchAllowlist(api, organizationId),
 		searchDirectory: (input) => searchDirectory({ api, analytics }, input),
 		saveAllowlistEntry: (input) => saveAllowlistEntry({ api, analytics }, input),

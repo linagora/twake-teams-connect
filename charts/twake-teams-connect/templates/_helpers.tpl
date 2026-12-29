@@ -200,6 +200,7 @@ always Graph, as the bridge's */}}
   "HOME_TENANT_ID" $config.homeTenantId
   "MICROSOFT_APP_TENANT_ID" $config.microsoftAppTenantId
   "MICROSOFT_CLIENT_ID" $config.microsoftClientId
+  "MICROSOFT_CLIENT_SECRET_ENDS_ON" $config.microsoftClientSecretEndsOn
   "HOMESERVER_URL" $config.homeserverUrl
   "HOMESERVER_NAME" $config.homeserverName
   "TWAKE_CHAT_URL" $config.twakeChatUrl

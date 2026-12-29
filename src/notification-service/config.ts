@@ -33,6 +33,14 @@ const notificationServiceSchema = z
 	.object({
 		...serviceShape,
 		TWAKE_CHAT_URL: twakeChatShape.TWAKE_CHAT_URL,
+		// A client secret does not tell its own end, as a certificate does: without this day, nothing
+		// warns before it (#553).
+		MICROSOFT_CLIENT_SECRET_ENDS_ON: setting(
+			z.iso
+				.date('Not a day such as 2027-11-29')
+				.transform((day) => new Date(day))
+				.optional()
+		),
 		TEAMS_APP_CATALOG_ID: setting(teamsAppCatalogId),
 		TEAMS_TAB_ENTITY_ID: tabEntityId,
 		PUSH_GATEWAY_URL: setting(
@@ -138,6 +146,9 @@ export interface NotificationServiceConfig extends ServiceSettings {
 	// The home tenant that the settings name, the service's only one; null when its tenant registry is
 	// the database's.
 	readonly homeTenant: HomeTenant | null;
+	// The day the app's client secret ends, from its first moment in UTC; null when the settings do not
+	// tell it.
+	readonly clientSecretEndsAt: Date | null;
 	readonly tab: TeamsAppTab;
 	// The Twake Chat web client's origin, the only one that the routes of its pages answer.
 	readonly twakeChatOrigin: string;
@@ -167,6 +178,7 @@ export function loadNotificationServiceConfig(
 		value: {
 			...toServiceSettings(values),
 			...toTenants(registry.data),
+			clientSecretEndsAt: values.MICROSOFT_CLIENT_SECRET_ENDS_ON ?? null,
 			tab: { catalogAppId: values.TEAMS_APP_CATALOG_ID, entityId: values.TEAMS_TAB_ENTITY_ID },
 			twakeChatOrigin: new URL(values.TWAKE_CHAT_URL).origin,
 			pushGatewayUrl: values.PUSH_GATEWAY_URL,

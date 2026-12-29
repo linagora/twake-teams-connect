@@ -13,7 +13,7 @@ export interface TestCertificate {
 
 // Made by openssl, which the test machines have, at once: a test file needs it before its stack
 // starts. `-nodes` rather than OpenSSL 3's `-noenc`, which macOS's LibreSSL lacks.
-export function makeTestCertificate(): TestCertificate {
+export function makeTestCertificate(days = 2): TestCertificate {
 	const directory = mkdtempSync(join(tmpdir(), 'ttc-certificate-'));
 	try {
 		const keyFile = join(directory, 'key.pem');
@@ -31,7 +31,7 @@ export function makeTestCertificate(): TestCertificate {
 				'-out',
 				certificateFile,
 				'-days',
-				'2',
+				String(days),
 				'-subj',
 				'/CN=twake-teams-connect-test'
 			],

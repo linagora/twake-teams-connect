@@ -4214,6 +4214,14 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Limits: a message whose send was under way when the process ended becomes `unknown`, and its author is told, as after a crash. A bridge that keeps getting stuck starts again each time, after a pause that grows, and shows as `failing`.
 - Scope: `src/platform/bridges/processes.ts`, `src/platform/config.ts` (Lot 7).
 
+## 2026-12-29, [Operations] The services warn thirty days before a certificate or a client secret ends
+
+- Decision: the platform gives when the certificates of LINAGORA's two apps end as a metric, which an alert reads from thirty days before, as a warning in its log at its start and once a day, and on the console's home for the platform admins. The notification service does the same for its client secret, in its metrics and its log, from a day that its settings give.
+- Decided by: the agent on 2026-12-29, to be confirmed by the maintainer
+- Why: a certificate lasts one year and the client secret eleven months. At its end, Microsoft refuses every call that its app makes with it, and every bridge stops at once. Thirty days before is when the setup script starts making a successor.
+- Limits: a client secret does not tell its end: one that the platform has in a certificate's place gives no warning, and a wrong day in the notification service's settings warns at the wrong time. The console gets this one screen though it only gets fixes ([ADR 0012](adr/0012-the-platforms-screens-in-twake-pro-and-the-twake-dashboard.md)): the Twake dashboard does not show it yet.
+- Scope: `src/infra/credential-ends.ts`, `src/platform/credentials.ts`, `src/notification-service/main.ts`, `console/src/ui/sections/home/`, the chart's alerts, `docs/setup-m365.md` (#553).
+
 ## 2026-12-29, [Architecture] The bridge bot answers in a portal room that a restore forgot
 
 - Decision: a message written in a portal room that the bridge's database does not hold gets a notice of the bridge bot, in reply: it did not go to Teams, and the chat's newest room is the one to write in. The bot tells such a room by its state, where the bridge marks each room with its Teams chat. This lifts the first limit of "A restore takes the whole server back, and its limits are written" of the same day.

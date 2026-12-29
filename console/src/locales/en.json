@@ -47,7 +47,19 @@
 		"title": "Welcome, %{name}",
 		"role": "Your role: %{role}",
 		"intro": "This is the console of the Twake Teams Connect platform. Its sections appear here as they come.",
-		"organizations": "Your organizations"
+		"organizations": "Your organizations",
+		"credentials": {
+			"title": "LINAGORA's Microsoft apps",
+			"description": "Once a certificate ends, Microsoft refuses the calls of its app: renew it before.",
+			"bridge": "Certificate of the bridges' app",
+			"onboarding": "Certificate of the onboarding app",
+			"endsOn": "Ends on %{date}",
+			"endedOn": "Ended on %{date}",
+			"valid": "Valid",
+			"ending": "To renew",
+			"ended": "Ended",
+			"unavailable": "The platform did not tell when they end. Reload the page."
+		}
 	},
 	"organization": {
 		"navigation": "Organization",
