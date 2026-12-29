@@ -273,6 +273,34 @@ export async function ensurePortalRoom(
 	return { ok: true, ghost, roomId: room.value };
 }
 
+// The internal user asks for a 1:1 whose portal room they left, or whose invite they declined: the
+// room's ghost, or the bridge bot in a room handed to it (#17), invites them again (#73), under the
+// chat's lock, which the caller holds. ensurePortalRoom then joins them in their name, as at the
+// room's opening. A user still in the room, or invited to it, gets no new invite, and a room the
+// bridge relays no more, found encrypted (#12), none either. A refusal for good stops the caller
+// too: the user would be told of a room they cannot enter.
+export async function inviteUserBack(
+	deps: PortalRoomDeps,
+	chatId: string,
+	member: Pick<ChatMember, 'teamsUserId'>,
+	userId: string
+): Promise<{ readonly ok: true } | FailedStep> {
+	const room = await fetchPortalRoom(deps.database, chatId);
+	if (room === null || room.isEncrypted) return { ok: true };
+	const { roomId } = room;
+	const ghostUserId = isHeldByBot(room) ? null : deps.ghosts.makeGhostUserId(member.teamsUserId);
+	const membership = await deps.gateway.fetchMembership(ghostUserId, roomId, userId);
+	if (!membership.ok) return { ok: false, step: 'user', failure: membership.failure };
+	if (isJoinedOrInvited(membership.value ?? undefined)) return { ok: true };
+	const invited =
+		ghostUserId === null
+			? await deps.gateway.inviteToRoom(roomId, userId)
+			: await deps.gateway.inviteToRoomAsGhost(ghostUserId, roomId, userId);
+	if (!invited.ok) return { ok: false, step: 'user', failure: invited.failure };
+	deps.internalUserRooms.forget(userId, roomId);
+	return { ok: true };
+}
+
 // Each linked internal user the room invites joins it in their name (#7), before anything is
 // posted there: a 1:1's room, whose ghost reads the membership, as a direct chat with the ghost;
 // a group's, whose bridge bot reads it, as a room. A 1:1's room that follows its chat's members

@@ -356,6 +356,12 @@ export interface HomeserverGateway {
 	// The bridge bot invites the user to a room it created, or a 1:1's whose ghost gave it the room's
 	// power (giveBotPower), or removes them from it.
 	inviteToRoom(roomId: string, userId: string): Promise<HomeserverCallResult>;
+	// The ghost invites the user to a 1:1's room that it created and holds the power of.
+	inviteToRoomAsGhost(
+		ghostUserId: string,
+		roomId: string,
+		userId: string
+	): Promise<HomeserverCallResult>;
 	kickFromRoom(roomId: string, userId: string): Promise<HomeserverCallResult>;
 	// The bridge bot, which holds the room's power levels as its creator, lets a group's linked
 	// internal users invite people and remove those of a lower level, by giving them power level 50,
@@ -799,6 +805,8 @@ export function makeHomeserverGateway(config: Config): HomeserverGateway {
 		leaveRoomAsGhost: (ghostUserId, roomId) =>
 			call('POST', `${room(roomId)}/leave`, {}, ghostUserId),
 		inviteToRoom: (roomId, userId) => call('POST', `${room(roomId)}/invite`, { user_id: userId }),
+		inviteToRoomAsGhost: (ghostUserId, roomId, userId) =>
+			call('POST', `${room(roomId)}/invite`, { user_id: userId }, ghostUserId),
 		kickFromRoom: (roomId, userId) => call('POST', `${room(roomId)}/kick`, { user_id: userId }),
 		ensureMemberRights: async (roomId, linkedUserIds) => {
 			const path = `${room(roomId)}/state/m.room.power_levels`;

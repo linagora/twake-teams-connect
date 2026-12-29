@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
+import { makeOpenedAnswer } from './harness/chat-answers.js';
+import { askBot } from './harness/linking.js';
 import { TestMatrixUser } from './harness/matrix-user.js';
 import { addTeamsUser, linkGuestWithSubscription, waitForInvite } from './harness/portal-rooms.js';
 import { getHomeserverProxy, useStack, type Stack } from './harness/stack.js';
@@ -8,7 +10,7 @@ import { waitForValue } from './harness/wait.js';
 
 describe('linked internal users joined to their portal rooms in their name', () => {
 	const stack = useStack({
-		internalUsers: ['alice', 'bob', 'carol', 'dave', 'erin', 'frank', 'gina'],
+		internalUsers: ['alice', 'bob', 'carol', 'dave', 'erin', 'frank', 'gina', 'hugo', 'ines'],
 		homeserverProxy: true
 	});
 
@@ -65,6 +67,53 @@ describe('linked internal users joined to their portal rooms in their name', () 
 		await waitForBodies(ghost, room.roomId, ['Premier', 'Second']);
 
 		expect(await ghost.fetchMembership(room.roomId, carol.user.matrix.userId)).toBe('leave');
+	});
+
+	it('brings an internal user who left the room of a 1:1 back into it when they ask for the chat, before the answer, without what was written meanwhile', async () => {
+		const hugo = await linkGuestWithSubscription(stack(), 'hugo');
+		const grace = await addTeamsUser(stack(), 'Grace', stack().teams.partner);
+		const chat = await stack().simulator.createChat('oneOnOne', [grace.id, hugo.teamsUserId]);
+		await stack().simulator.postMessage(chat.id, grace.id, '<p>Premier</p>');
+		const room = await waitForInvite(hugo);
+		await waitForBodies(hugo.user.matrix, room.roomId, ['Premier']);
+		await hugo.user.matrix.leaveRoom(room.roomId);
+		const ghost = actAs(stack(), room.inviter);
+		await stack().simulator.postMessage(chat.id, grace.id, '<p>Entre-temps</p>');
+		await waitForBodies(ghost, room.roomId, ['Premier', 'Entre-temps']);
+
+		const answer = await askBot(stack(), hugo.user, hugo.roomId, `chat ${grace.email}`);
+
+		expect(answer).toBe(makeOpenedAnswer(grace.email));
+		expect(await ghost.fetchMembership(room.roomId, hugo.user.matrix.userId)).toBe('join');
+		expect(await hugo.user.matrix.fetchDirectRooms(room.inviter)).toEqual([room.roomId]);
+		await stack().simulator.postMessage(chat.id, grace.id, '<p>Second</p>');
+		await waitForBodies(hugo.user.matrix, room.roomId, ['Premier', 'Second']);
+		const shown = await hugo.user.matrix.fetchRoomMessages(room.roomId);
+		expect(shown.map(({ body }) => body)).not.toContain('Entre-temps');
+	});
+
+	it('sends no new invite to an internal user still invited to the room of the 1:1 they ask for', async () => {
+		const ines = await linkGuestWithSubscription(stack(), 'ines');
+		const grace = await addTeamsUser(stack(), 'Grace', stack().teams.partner);
+		const chat = await stack().simulator.createChat('oneOnOne', [grace.id, ines.teamsUserId]);
+		getHomeserverProxy(stack()).setJoinFault({
+			userId: ines.user.matrix.userId,
+			times: 1,
+			answer: 'forbidden'
+		});
+		await stack().simulator.postMessage(chat.id, grace.id, '<p>Bonjour</p>');
+		const room = await waitForInvite(ines);
+		const ghost = actAs(stack(), room.inviter);
+		await waitForBodies(ghost, room.roomId, ['Bonjour']);
+
+		const answer = await askBot(stack(), ines.user, ines.roomId, `chat ${grace.email}`);
+
+		expect(answer).toBe(makeOpenedAnswer(grace.email));
+		const kinds = await ghost.fetchTimelineKinds(room.roomId);
+		const invites = kinds.filter(
+			({ stateKey, membership }) => stateKey === ines.user.matrix.userId && membership === 'invite'
+		);
+		expect(invites).toHaveLength(1);
 	});
 
 	it('posts the message when the homeserver refuses to join the user, who stays invited, and joins them at the next message of a later process', async () => {
