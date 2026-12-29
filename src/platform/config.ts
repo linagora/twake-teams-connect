@@ -151,6 +151,9 @@ const platformSchema = z
 		PLATFORM_INTERNAL_URL: setting(httpUrl),
 		PLATFORM_BRIDGE_COMMAND: setting(jsonSetting(z.array(z.string().min(1)).min(1)).optional()),
 		PLATFORM_BRIDGE_READY_TIMEOUT_SECONDS: setting(z.coerce.number().int().min(1).default(600)),
+		// How often the platform asks each bridge its live probe, as often as the chart has the kubelet
+		// ask a bridge that runs alone.
+		PLATFORM_BRIDGE_LIVE_CHECK_SECONDS: setting(z.coerce.number().int().min(1).default(30)),
 		// The range of the bridges' ports, three for each process, below the ports Linux gives
 		// outgoing connections by default, net.ipv4.ip_local_port_range's 32768 to 60999, so that
 		// none takes a bridge's port (#272).
@@ -331,6 +334,7 @@ export interface PlatformConfig {
 	readonly internalUrl: string;
 	readonly bridgeCommand: readonly string[];
 	readonly bridgeReadyTimeoutMs: number;
+	readonly bridgeLiveCheckMs: number;
 	readonly bridgePorts: PortRange;
 	readonly controlPlaneUpdateTimeoutMs: number;
 	readonly linkPeriodsCopyMs: number;
@@ -391,6 +395,7 @@ export function loadPlatformConfig(env: NodeJS.ProcessEnv): SettingsResult<Platf
 			internalUrl: values.PLATFORM_INTERNAL_URL,
 			bridgeCommand: values.PLATFORM_BRIDGE_COMMAND ?? DEFAULT_BRIDGE_COMMAND,
 			bridgeReadyTimeoutMs: values.PLATFORM_BRIDGE_READY_TIMEOUT_SECONDS * 1_000,
+			bridgeLiveCheckMs: values.PLATFORM_BRIDGE_LIVE_CHECK_SECONDS * 1_000,
 			bridgePorts: { from: values.PLATFORM_BRIDGE_PORTS_FROM, to: values.PLATFORM_BRIDGE_PORTS_TO },
 			controlPlaneUpdateTimeoutMs: values.PLATFORM_CONTROL_PLANE_UPDATE_TIMEOUT_SECONDS * 1_000,
 			linkPeriodsCopyMs: values.PLATFORM_LINK_PERIODS_COPY_SECONDS * 1_000,

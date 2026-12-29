@@ -30,6 +30,10 @@ const FAILING_EXITS = 2;
 // in a row at most, without counting among its bridge's exits in a row; then it starts again as
 // after any other exit.
 const PORT_IN_USE_RESTARTS = 5;
+// A process whose live probe fails this many times in a row is stuck, as the kubelet has it for a
+// bridge that runs alone.
+const STUCK_FAILURES = 3;
+const LIVE_REQUEST_TIMEOUT_MS = 5_000;
 
 export type Readiness = 'ready' | 'exited' | 'timeout';
 
@@ -52,7 +56,8 @@ export type BridgeSettingsFor = (ports: BridgePorts) => Record<string, string>;
 
 // Each bridge runs as a child process of the platform, with its own settings alone: none of the
 // platform's own secrets reach it (ADR 0009). A process that exits starts again by itself, with
-// the settings of its bridge's last start, until its bridge stops.
+// the settings of its bridge's last start, until its bridge stops. One that is stuck is ended, and
+// starts again the same way.
 export interface BridgeProcesses {
 	start(bridgeId: string, settings: BridgeSettingsFor): Promise<BridgeProcess>;
 	find(bridgeId: string): BridgeProcess | null;
@@ -68,6 +73,10 @@ export interface BridgeProcessesDeps {
 	readonly logger: Logger;
 	readonly metrics: PlatformMetrics;
 	readonly portRange: PortRange;
+	// How often each process is asked its live probe.
+	readonly liveCheckMs: number;
+	// How long a process may take to be live for the first time.
+	readonly startTimeoutMs: number;
 }
 
 // A process the platform started, which it can end alone, its bridge left to start again.
@@ -179,13 +188,33 @@ export function makeBridgeProcesses(deps: BridgeProcessesDeps): BridgeProcesses 
 			},
 			'bridge process started'
 		);
-		restartAfterExit(supervision, started).catch((error: unknown) => {
-			deps.logger.error(
-				{ bridge: bridgeId, error: summarizeError(error) },
-				'bridge process supervision failed'
-			);
-		});
+		for (const watch of [
+			restartAfterExit(supervision, started),
+			endOnceStuck(supervision, started)
+		]) {
+			watch.catch((error: unknown) => {
+				deps.logger.error(
+					{ bridge: bridgeId, error: summarizeError(error) },
+					'bridge process supervision failed'
+				);
+			});
+		}
 		return started;
+	};
+	const endOnceStuck = async (supervision: Supervision, started: StartedProcess): Promise<void> => {
+		const startDeadline = Date.now() + deps.startTimeoutMs;
+		let starting = true;
+		let failures = 0;
+		while (failures < STUCK_FAILURES) {
+			await Promise.race([sleep(deps.liveCheckMs, null, { ref: false }), started.end]);
+			if (!started.isRunning()) return;
+			const live = await isProbePassing(started.ports.http, 'live', LIVE_REQUEST_TIMEOUT_MS);
+			starting &&= !live && Date.now() < startDeadline;
+			failures = live || starting ? 0 : failures + 1;
+		}
+		if (stopping || supervision.stopped) return;
+		deps.logger.error({ bridge: supervision.bridgeId }, 'bridge process stuck, ending it');
+		await started.terminate();
 	};
 	const scheduleRestart = (supervision: Supervision): void => {
 		const pauseMs = computeBackoffMs(supervision.exitsInRow - 1, LONGEST_RESTART_PAUSE_MS);
