@@ -4,7 +4,12 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { hideIssuedTokens, linkAccount } from './harness/linking.js';
 import { parseLogLines, type LogLine } from './harness/log-guard.js';
 import { TestMatrixUser, type TimelineNotice } from './harness/matrix-user.js';
-import { fetchMessageCount, fetchMetric, fetchNotificationCount } from './harness/metrics.js';
+import {
+	fetchCrossings,
+	fetchMessageCount,
+	fetchMetric,
+	fetchNotificationCount
+} from './harness/metrics.js';
 import {
 	addTeamsUser,
 	linkGuestWithSubscription,
@@ -88,6 +93,8 @@ describe('a message an internal user writes in a 1:1 portal room', () => {
 	it("reaches the Teams chat once, as plain text, from the account of the sender's link, and the ghost's messages never go back", async () => {
 		const { metricsUrl } = stack().bridge;
 		const counts = await fetchMessageCounts(metricsUrl);
+		const fromTeams = await fetchCrossings(metricsUrl, 'teams_to_matrix');
+		const toTeams = await fetchCrossings(metricsUrl, 'matrix_to_teams');
 		const guest = await linkGuestWithSubscription(stack(), 'alice');
 		const portal = await openPortalRoom(stack(), guest, 'Grace');
 		const word = stack().logGuard.makeCanary();
@@ -154,6 +161,14 @@ describe('a message an internal user writes in a 1:1 portal room', () => {
 			return now.relayed >= expected.relayed && now.sent >= expected.sent ? now : null;
 		}, 'the messages counted');
 		expect(counted).toEqual(expected);
+		// Each message that crossed has its time measured, from its posting on.
+		const crossedFrom = await fetchCrossings(metricsUrl, 'teams_to_matrix');
+		const crossedTo = await fetchCrossings(metricsUrl, 'matrix_to_teams');
+		expect(crossedFrom.count).toBe(fromTeams.count + 1);
+		expect(crossedTo.count).toBe(toTeams.count + 2);
+		expect(crossedFrom.seconds - fromTeams.seconds).toBeLessThan(60);
+		expect(crossedTo.seconds - toTeams.seconds).toBeGreaterThan(0);
+		expect(crossedTo.seconds - toTeams.seconds).toBeLessThan(60);
 		expect(await dumpDatabase(stack().databaseUrl)).not.toContain(word);
 	});
 

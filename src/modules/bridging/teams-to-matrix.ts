@@ -161,7 +161,7 @@ export type Handling =
 	| {
 			readonly kind: 'handled';
 			readonly outcome: NotificationOutcome;
-			readonly relayed: MappedMessage | null;
+			readonly relayed: FirstRelay | null;
 			readonly images: readonly HandledImage[];
 			readonly reactions: ReactionChanges;
 			readonly ids: LogIds;
@@ -171,6 +171,13 @@ export type Handling =
 	// notification waits for the relink, which reads its message, images included, with the new
 	// access.
 	| { readonly kind: 'waiting'; readonly ids: LogIds };
+
+// A message the portal room shows from now on: what the message map holds of it, and when it was
+// posted in Teams, or null for one that shows again, its deletion undone.
+interface FirstRelay {
+	readonly mapped: MappedMessage;
+	readonly postedAt: Date | null;
+}
 
 type Handled = Extract<Handling, { readonly kind: 'handled' }>;
 type Postponed = Extract<Handling, { readonly kind: 'postponed' }>;
@@ -496,8 +503,8 @@ export async function saveHandling(
 	{ relayed, images, reactions }: Pick<Handled, 'relayed' | 'images' | 'reactions'>
 ): Promise<void> {
 	if (relayed !== null) {
-		await replaceRedactedMapping(tx, relayed);
-		await saveMessageMapping(tx, relayed);
+		await replaceRedactedMapping(tx, relayed.mapped);
+		await saveMessageMapping(tx, relayed.mapped);
 	}
 	await saveHandledImages(tx, images);
 	await saveReactionChanges(tx, reactions);
@@ -1091,13 +1098,16 @@ async function relay(
 			relayed.isRelayed || eventId === null
 				? null
 				: {
-						teamsChatId: message.chatId,
-						teamsMessageId: message.id,
-						eventId,
-						direction: 'teams_to_matrix',
-						// The message crosses as Teams serves it, its edits made: a later update shows only
-						// an edit made after this one.
-						handledEditAt: message.editedAt
+						mapped: {
+							teamsChatId: message.chatId,
+							teamsMessageId: message.id,
+							eventId,
+							direction: 'teams_to_matrix',
+							// The message crosses as Teams serves it, its edits made: a later update shows
+							// only an edit made after this one.
+							handledEditAt: message.editedAt
+						},
+						postedAt: relayed.redactedAt === null ? message.createdAt : null
 					},
 		images: [
 			...shownImages,
@@ -1405,7 +1415,7 @@ async function withReactions(
 	const [eventId, room] = await Promise.all([
 		isRelayed
 			? fetchFirstMappedEventId(deps.database, message.chatId, [message.id])
-			: (handled.relayed?.eventId ?? null),
+			: (handled.relayed?.mapped.eventId ?? null),
 		fetchPortalRoom(deps.database, message.chatId)
 	]);
 	if (eventId === null || room === null) return handled;

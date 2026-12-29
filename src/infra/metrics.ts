@@ -1,5 +1,12 @@
 import type { FastifyInstance } from 'fastify';
-import { collectDefaultMetrics, Counter, Gauge, Registry, type LabelValues } from 'prom-client';
+import {
+	collectDefaultMetrics,
+	Counter,
+	Gauge,
+	Histogram,
+	Registry,
+	type LabelValues
+} from 'prom-client';
 
 import { reportError } from './errors.js';
 import { makeServer, type Probes } from './http.js';
@@ -31,6 +38,7 @@ export interface Metrics {
 	readonly notifications: Counter<'outcome'>;
 	readonly inboxPending: Gauge;
 	readonly messages: Counter<'direction' | 'outcome'>;
+	readonly messageCrossings: Histogram<'direction'>;
 	readonly teamsRateLimited: Counter<'operation'>;
 	readonly teamsRetries: Counter<'operation'>;
 	readonly fileUrlOpenings: Counter<'outcome'>;
@@ -107,6 +115,13 @@ export function makeMetrics(): Metrics {
 			name: 'teams_connect_messages_total',
 			help: 'Messages, by direction (teams_to_matrix, matrix_to_teams) and outcome: relayed to Matrix or sent to Teams, failed, unsupported, unknown, a send that may have reached Teams, or link_broken, a send no link could make while some were broken. From Teams, the notifications of new messages',
 			labelNames: ['direction', 'outcome'],
+			registers: [registry]
+		}),
+		messageCrossings: new Histogram({
+			name: 'teams_connect_message_crossing_seconds',
+			help: 'Seconds a message took to cross, by direction, from its posting to its showing on the other side, the waits of a catch-up or of a retry included. The history a portal room opens with is left out',
+			labelNames: ['direction'],
+			buckets: [1, 2, 3, 5, 10, 30, 60, 300, 900, 3_600],
 			registers: [registry]
 		}),
 		teamsRateLimited: new Counter({

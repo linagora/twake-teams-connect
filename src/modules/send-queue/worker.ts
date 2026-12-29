@@ -40,6 +40,7 @@ import type { BridgeBotRooms } from '../bridging/bot-rooms.js';
 import { findLinkInChat, type ChatLinkDeps } from '../bridging/chat-link.js';
 import { withChatLock } from '../bridging/chat-lock.js';
 import { makeMatrixCorrelationId } from '../bridging/correlation.js';
+import { observeCrossing } from '../bridging/crossing.js';
 import type { GhostDirectory } from '../bridging/ghosts.js';
 import {
 	deleteSentReaction,
@@ -152,8 +153,13 @@ interface ReadySend {
 	readonly linkId: string;
 	readonly access: LinkAccess;
 	readonly content: SentContent;
+	// When its event was posted.
+	readonly postedAt: Date;
 	readonly ids: LogIds;
 }
+
+// The link a send goes through, and when the event it carries was posted.
+type SendSource = Pick<ReadySend, 'linkId' | 'access' | 'postedAt'>;
 
 // What a send carries to Teams: a text, a text that replies to a Teams message with a quote of it,
 // an image with its caption, a file at its file URL with its caption, a reaction to a Teams
@@ -388,7 +394,7 @@ async function sendEntry(
 				return;
 			}
 			const sent = await sendAndRecord(deps, pass.pacer, paced, prepared.access, content);
-			if (sent.ok) await finishSent(deps, entry, sent.value.id, prepared.ids);
+			if (sent.ok) await finishSent(deps, entry, sent.value.id, prepared);
 			else await endFailedSend(deps, entry, content, sent, prepared.ids);
 		});
 	} catch (error: unknown) {
@@ -623,6 +629,8 @@ async function fetchMessageToSend(
 	const eventReader = makeGhostReader(ghostUserId);
 	const read = await deps.gateway.fetchEvent(eventReader, entry.roomId, entry.eventId);
 	if (!read.ok) return makeEventReadFailure(read.failure, ids);
+	const { postedAt } = read.value;
+	const source: SendSource = { ...link, postedAt };
 	if (isChangeEntry(entry)) {
 		const prepared = await prepareChange(
 			deps,
@@ -635,15 +643,15 @@ async function fetchMessageToSend(
 		);
 		if (prepared.kind !== 'ready') return prepared;
 		const { access, change } = prepared;
-		return { kind: 'ready', linkId: link.linkId, access, content: change, ids: prepared.ids };
+		return { kind: 'ready', ...source, access, content: change, ids: prepared.ids };
 	}
 	if (entry.kind !== 'message') {
-		return fetchReactionToSend(deps, entry, link, findOutgoingChange(read.value), ids);
+		return fetchReactionToSend(deps, entry, source, findOutgoingChange(read.value), ids);
 	}
 	const message = findOutgoingMessage(read.value);
 	const reader = { ...entry, ghostUserId };
-	if (message?.kind === 'image') return fetchImageToSend(deps, reader, link, message, ids);
-	if (message?.kind === 'file') return fetchFileToSend(deps, reader, link, message, ids);
+	if (message?.kind === 'image') return fetchImageToSend(deps, reader, source, message, ids);
+	if (message?.kind === 'file') return fetchFileToSend(deps, reader, source, message, ids);
 	const text = message === null ? '' : computeTeamsText(message);
 	// The message was redacted since it was queued, or it is a reply that only quotes: no notice.
 	if (message === null || text === '') {
@@ -658,7 +666,7 @@ async function fetchMessageToSend(
 			: await fetchMappedTeamsMessageId(deps.database, entry.teamsChatId, inReplyTo);
 	const content: SentContent =
 		quotedMessageId === null ? { kind: 'text', text } : { kind: 'reply', quotedMessageId, text };
-	return { kind: 'ready', ...link, content, ids };
+	return { kind: 'ready', ...source, content, ids };
 }
 
 // A reaction goes to the Teams message the bridge carried as the event it annotates, or from it, and
@@ -669,7 +677,7 @@ async function fetchMessageToSend(
 async function fetchReactionToSend(
 	deps: SendQueueWorkerDeps,
 	entry: SendEntry,
-	link: Pick<ReadySend, 'linkId' | 'access'>,
+	link: SendSource,
 	change: OutgoingChange | null,
 	ids: LogIds
 ): Promise<Preparation> {
@@ -717,7 +725,7 @@ async function fetchReactionToSend(
 async function fetchImageToSend(
 	deps: SendQueueWorkerDeps,
 	entry: EventReader,
-	link: Pick<ReadySend, 'linkId' | 'access'>,
+	link: SendSource,
 	image: MatrixImage,
 	ids: LogIds
 ): Promise<Preparation> {
@@ -750,7 +758,7 @@ async function fetchImageToSend(
 async function fetchFileToSend(
 	deps: SendQueueWorkerDeps,
 	entry: EventReader,
-	link: Pick<ReadySend, 'linkId' | 'access'>,
+	link: SendSource,
 	file: MatrixMedia,
 	ids: LogIds
 ): Promise<Preparation> {
@@ -830,7 +838,7 @@ async function finishSent(
 	deps: SendQueueWorkerDeps,
 	entry: SendEntry,
 	teamsMessageId: string,
-	ids: LogIds
+	{ postedAt, ids }: Pick<ReadySend, 'postedAt' | 'ids'>
 ): Promise<void> {
 	await deps.database.db.transaction(async (tx) => {
 		await saveMessageMapping(tx, {
@@ -842,6 +850,7 @@ async function finishSent(
 		await tx.update(sendQueue).set({ state: 'sent' }).where(eq(sendQueue.eventId, entry.eventId));
 	});
 	deps.metrics.messages.inc({ direction: TO_TEAMS, outcome: 'sent' });
+	observeCrossing(deps.metrics, TO_TEAMS, postedAt);
 	deps.logger.info({ ...ids, messageId: teamsMessageId, outcome: 'sent' }, 'message sent');
 }
 

@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { askBot, hideIssuedTokens } from './harness/linking.js';
 import { parseLogLines } from './harness/log-guard.js';
 import { FRENCH_OPENING_NOTICE, type RoomMember } from './harness/matrix-user.js';
-import { fetchMetric } from './harness/metrics.js';
+import { fetchCrossings, fetchMetric } from './harness/metrics.js';
 import {
 	addTeamsUser,
 	joinPortalRoom,
@@ -15,6 +15,7 @@ import {
 } from './harness/portal-rooms.js';
 import type { ChatMessage } from './harness/simulator.js';
 import { useStack, type Stack } from './harness/stack.js';
+import { waitUntil } from './harness/wait.js';
 
 const HISTORY_METRIC = 'teams_connect_history_messages_total';
 
@@ -94,6 +95,7 @@ describe('the history a portal room a Teams message opens shows', () => {
 		const { metricsUrl } = stack().bridge;
 		const relayedBefore =
 			(await fetchMetric(metricsUrl, HISTORY_METRIC, { outcome: 'relayed' })) ?? 0;
+		const crossedBefore = await fetchCrossings(metricsUrl, 'teams_to_matrix');
 
 		const opening = `Nouveau ${stack().logGuard.makeCanary()}`;
 		await simulator.postMessage(chat.id, hugo.id, `<p>${opening}</p>`);
@@ -116,6 +118,13 @@ describe('the history a portal room a Teams message opens shows', () => {
 		expect(await countHistoryReads(stack(), chat.id)).toBe(1);
 		expect(await fetchMetric(metricsUrl, HISTORY_METRIC, { outcome: 'relayed' })).toBe(
 			relayedBefore + 3
+		);
+		// The two messages that came live have their crossing measured, and the history, posted before
+		// the room opened, does not.
+		await waitUntil(
+			async () =>
+				(await fetchCrossings(metricsUrl, 'teams_to_matrix')).count === crossedBefore.count + 2,
+			'the crossings measured'
 		);
 		expect(stack().logGuard.findViolations(stack().bridge.process)).toEqual([]);
 	});

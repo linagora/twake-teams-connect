@@ -4165,3 +4165,11 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Why: Prometheus collected none of the bridge's metrics on the development platform (read 2026-12-29), and a bridge's own address carries an id that it cannot find by itself. One address needs no discovery, and works for a Prometheus without the operator too. No kubelet asks a platform's bridge its liveness, so that a bridge whose worker is stuck ran on with nobody told.
 - Limits: a scrape waits for the slowest bridge, five seconds at most, under the ten seconds that Prometheus gives it by default. The platform does not start again a bridge whose worker is stuck: the alert asks the platform admin to. The thresholds are a first guess, to correct with the pilot's measures.
 - Scope: `src/platform/bridges/metrics.ts`, `charts/twake-teams-connect/templates/monitoring/`, `docs/deploy.md` (#550, Lot 5).
+
+## 2026-12-29, [Product] A message's crossing is measured from its posting, its waits included
+
+- Decision: `teams_connect_message_crossing_seconds` measures, in each direction, the time from a message's posting, by Teams' clock or its homeserver's, to its showing on the other side. A message that a catch-up or a retry carried counts with its whole wait. The history that a portal room opens with, and a message that shows again once its deletion is undone, do not count.
+- Decided by: the agent on 2026-12-29, to be confirmed by the maintainer
+- Why: Lot 4 asks for the latency (#24), and the pilot needs it. Measured from the moment the bridge receives a message, an hour's outage would show two seconds.
+- Limits: the two ends are read on two clocks, a moment apart at worst, and a negative time counts as zero.
+- Scope: `src/modules/bridging/crossing.ts`, `docs/deploy.md` (#24, Lot 4).

@@ -21,6 +21,19 @@ export async function fetchMessageCount(
 	return (await fetchMetric(metricsUrl, 'teams_connect_messages_total', labels)) ?? 0;
 }
 
+// How many messages the bridge measured the crossing of in this direction, and the seconds they took
+// together.
+export async function fetchCrossings(
+	metricsUrl: string,
+	direction: string
+): Promise<{ count: number; seconds: number }> {
+	const name = 'teams_connect_message_crossing_seconds';
+	return {
+		count: (await fetchMetric(metricsUrl, `${name}_count`, { direction })) ?? 0,
+		seconds: (await fetchMetric(metricsUrl, `${name}_sum`, { direction })) ?? 0
+	};
+}
+
 // How many links the bridge counts in this state and of this kind.
 export async function fetchLinkCount(
 	metricsUrl: string,

@@ -24,6 +24,8 @@ export type EventContent = Pick<RoomEvent, 'type' | 'sender' | 'content' | 'reda
 // specification v1.19, Event replacements, read 2026-12-13).
 export type FetchedEvent = EventContent & {
 	readonly replacement: Readonly<Record<string, unknown>> | null;
+	// When it was posted, by its sender's homeserver.
+	readonly postedAt: Date;
 };
 
 // The text the room shows of a text message or an emote: its latest replacement's, or its own; null
