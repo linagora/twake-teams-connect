@@ -101,6 +101,7 @@ const mediaConfig = z
 const eventFetched = roomEventSchema
 	.pick({ type: true, sender: true, content: true, redacts: true })
 	.extend({
+		origin_server_ts: z.number(),
 		unsigned: z
 			.object({
 				'm.relations': z
@@ -112,9 +113,10 @@ const eventFetched = roomEventSchema
 			.optional()
 			.catch(undefined)
 	})
-	.transform(({ unsigned, ...event }): FetchedEvent => ({
+	.transform(({ unsigned, origin_server_ts: postedAt, ...event }): FetchedEvent => ({
 		...event,
-		replacement: unsigned?.['m.relations']?.['m.replace']?.content ?? null
+		replacement: unsigned?.['m.relations']?.['m.replace']?.content ?? null,
+		postedAt: new Date(postedAt)
 	}));
 // A page of the relations endpoint, an event among its events, and a reaction: who set it, and its
 // key.

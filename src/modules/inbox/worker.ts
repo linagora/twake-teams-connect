@@ -7,6 +7,7 @@ import type { Metrics } from '../../infra/metrics.js';
 import { handleDueEntries, makePassDeadline, makeWorker, type Worker } from '../../infra/worker.js';
 import { withChatLock } from '../bridging/chat-lock.js';
 import { makeTeamsCorrelationId } from '../bridging/correlation.js';
+import { observeCrossing } from '../bridging/crossing.js';
 import { NO_REACTION_CHANGES } from '../bridging/reactions.js';
 import {
 	computeNextAttempt,
@@ -34,6 +35,7 @@ import { inbox, RECENT_CHAT_EVENT } from './schema.js';
 const INBOX_LOCK = 'twake-teams-connect:inbox-worker';
 const BATCH_SIZE = 50;
 const POLL_INTERVAL_MS = 1_000;
+const FROM_TEAMS: MessageDirection = 'teams_to_matrix';
 // The outcomes that tell what became of a new Teams message; the others, that it was not one to
 // carry.
 const MESSAGE_OUTCOMES: ReadonlySet<NotificationOutcome> = new Set([
@@ -245,7 +247,11 @@ async function finish(
 	// then filled with an image, counts unsupported, then relayed. An edit or a deletion is no new
 	// message.
 	if ((entry.event === 'created' || relayed !== null) && MESSAGE_OUTCOMES.has(outcome)) {
-		deps.metrics.messages.inc({ direction: 'teams_to_matrix' satisfies MessageDirection, outcome });
+		deps.metrics.messages.inc({ direction: FROM_TEAMS, outcome });
+	}
+	const postedAt = relayed?.postedAt ?? null;
+	if (outcome === 'relayed' && postedAt !== null) {
+		observeCrossing(deps.metrics, FROM_TEAMS, postedAt);
 	}
 	if (outcome === 'failed') {
 		deps.logger.error({ ...ids, outcome }, 'notification failed');

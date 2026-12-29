@@ -372,6 +372,17 @@ What each alert asks of the platform admin, `critical` ones at once and `warning
 
 To check it: in Prometheus, `teams_connect_links` gives the links of each bridge, and `up{namespace="<namespace>"}` its targets.
 
+How long the messages take to cross, in each direction, from their posting to their showing on the other side: the time that 95 % of a week's messages stay under, then the share of them that took at most five seconds.
+
+```promql
+histogram_quantile(0.95, sum by (le, direction) (increase(teams_connect_message_crossing_seconds_bucket[7d])))
+
+sum by (direction) (increase(teams_connect_message_crossing_seconds_bucket{le="5"}[7d]))
+  / sum by (direction) (increase(teams_connect_message_crossing_seconds_count[7d]))
+```
+
+A message that waited for its bridge, for Microsoft or for a person to mend their link counts with its whole wait. The history that a portal room opens with does not count.
+
 ## The sponsor's bridge on the pilot's first day
 
 What the platform admin does to give the sponsor its bridge, once the platform runs in production ([The platform](#the-platform)) with its console ([The console](#the-console)) and Twake Pro ([Twake Pro and the Twake dashboard](#twake-pro-and-the-twake-dashboard)). The sponsor's own part is in the [admin guide](admin-guide/en/README.md), [in French too](admin-guide/fr/README.md), which its organization admin gets before that day. The commands below run as the ones that check the platform, at the end of [The platform](#the-platform).
