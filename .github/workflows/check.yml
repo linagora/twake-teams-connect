@@ -77,10 +77,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Lint
-        run: |
-          $found = Invoke-ScriptAnalyzer -Path scripts -Recurse -Severity Warning, Error
-          $found | Format-List RuleName, ScriptName, Line, Message
-          if ($found) { exit 1 }
+        run: .github/lint-scripts.sh
+        shell: bash
       - name: Test
         run: |
           $configuration = New-PesterConfiguration
