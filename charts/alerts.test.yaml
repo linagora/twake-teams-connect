@@ -1,0 +1,125 @@
+# What the chart's alerts fire on, and what they stay quiet on, as `promtool test rules` checks it.
+# check-chart.sh renders the rules next to this file, for a release named bridge in the namespace chat.
+rule_files:
+  - platform-rules.yaml
+  - notification-rules.yaml
+evaluation_interval: 1m
+tests:
+  - name: a platform, its bridge and a notification service that work
+    interval: 1m
+    input_series:
+      - series: up{namespace="chat",job="bridge-platform"}
+        values: 1x120
+      - series: up{namespace="chat",job="bridge-notification-service"}
+        values: 1x120
+      - series: teams_connect_probe_passing{namespace="chat",job="bridge-platform",probe="ready"}
+        values: 1x120
+      - series: teams_connect_probe_passing{namespace="chat",job="bridge-notification-service",probe="ready"}
+        values: 1x120
+      - series: teams_connect_platform_bridges{namespace="chat",job="bridge-platform",state="failing"}
+        values: 0x120
+      - series: teams_connect_platform_bridge_check_passing{namespace="chat",job="bridge-platform",bridge="a",check="live"}
+        values: 1x120
+      - series: teams_connect_platform_bridge_check_passing{namespace="chat",job="bridge-platform",bridge="a",check="ready"}
+        # A check that fails for less than ten minutes, as while a bridge starts again.
+        values: 1x20 0x5 1x94
+      - series: teams_connect_subscription_calls_total{namespace="chat",job="bridge-platform",bridge="a",operation="renew",result="credentials_rejected"}
+        values: 0x120
+      - series: teams_connect_subscription_calls_total{namespace="chat",job="bridge-platform",bridge="a",operation="renew",result="done"}
+        values: 0+1x120
+      # A queue that empties now and then.
+      - series: teams_connect_send_queue_pending{namespace="chat",job="bridge-platform",bridge="a"}
+        values: 3x20 0 4x20 0 2x20 0 1x20
+      - series: teams_connect_messages_total{namespace="chat",job="bridge-platform",bridge="a",direction="matrix_to_teams",outcome="sent"}
+        values: 0+5x120
+      # A failure now and then: two in an hour.
+      - series: teams_connect_messages_total{namespace="chat",job="bridge-platform",bridge="a",direction="matrix_to_teams",outcome="failed"}
+        values: 0x29 1x30 2x30 3x28
+      - series: teams_connect_activity_notifications_total{namespace="chat",job="bridge-notification-service",outcome="failed"}
+        values: 0x120
+    promql_expr_test:
+      - expr: ALERTS{alertstate="firing"}
+        eval_time: 26m
+      - expr: ALERTS{alertstate="firing"}
+        eval_time: 62m
+      - expr: ALERTS{alertstate="firing"}
+        eval_time: 90m
+
+  - name: a platform and a notification service that give no metrics
+    interval: 1m
+    input_series:
+      - series: up{namespace="chat",job="bridge-platform"}
+        values: 1x10 0x20
+      - series: up{namespace="other",job="bridge-platform"}
+        values: 1x30
+    promql_expr_test:
+      - expr: count by (alertname, severity, job) (ALERTS{alertstate="firing"})
+        eval_time: 20m
+        exp_samples:
+          - labels: '{alertname="TeamsConnectDown", job="bridge-notification-service", severity="critical"}'
+            value: 1
+          - labels: '{alertname="TeamsConnectDown", job="bridge-platform", severity="critical"}'
+            value: 1
+
+  - name: probes that fail
+    interval: 1m
+    input_series:
+      - series: up{namespace="chat",job="bridge-platform"}
+        values: 1x30
+      - series: up{namespace="chat",job="bridge-notification-service"}
+        values: 1x30
+      - series: teams_connect_probe_passing{namespace="chat",job="bridge-platform",probe="ready"}
+        values: 1x5 0x25
+      - series: teams_connect_probe_passing{namespace="chat",job="bridge-notification-service",probe="live"}
+        values: 1x5 0x25
+    promql_expr_test:
+      - expr: count by (alertname, job, probe) (ALERTS{alertstate="firing"})
+        eval_time: 20m
+        exp_samples:
+          - labels: '{alertname="TeamsConnectNotReady", job="bridge-platform", probe="ready"}'
+            value: 1
+          - labels: '{alertname="TeamsConnectNotReady", job="bridge-notification-service", probe="live"}'
+            value: 1
+
+  - name: one bridge of two that fails, whose app credentials Microsoft rejects, whose queue does not empty and whose messages fail
+    interval: 1m
+    input_series:
+      - series: up{namespace="chat",job="bridge-platform"}
+        values: 1x60
+      - series: up{namespace="chat",job="bridge-notification-service"}
+        values: 1x60
+      - series: teams_connect_platform_bridges{namespace="chat",job="bridge-platform",state="failing"}
+        values: 0x5 1x55
+      - series: teams_connect_platform_bridge_check_passing{namespace="chat",job="bridge-platform",bridge="a",check="live"}
+        values: 1x5 0x55
+      - series: teams_connect_platform_bridge_check_passing{namespace="chat",job="bridge-platform",bridge="a",check="ready"}
+        values: 1x60
+      - series: teams_connect_platform_bridge_check_passing{namespace="chat",job="bridge-platform",bridge="b",check="live"}
+        values: 1x60
+      # The first rejection of a bridge that counts them from zero.
+      - series: teams_connect_subscription_calls_total{namespace="chat",job="bridge-platform",bridge="a",operation="renew",result="credentials_rejected"}
+        values: 0x30 1x30
+      - series: teams_connect_send_queue_pending{namespace="chat",job="bridge-platform",bridge="a"}
+        values: 1x60
+      - series: teams_connect_send_queue_pending{namespace="chat",job="bridge-platform",bridge="b"}
+        values: 0x60
+      - series: teams_connect_messages_total{namespace="chat",job="bridge-platform",bridge="a",direction="teams_to_matrix",outcome="failed"}
+        values: 0x20 0+1x40
+      - series: teams_connect_activity_notifications_total{namespace="chat",job="bridge-notification-service",outcome="dropped"}
+        values: 0x20 0+1x40
+    promql_expr_test:
+      - expr: count by (alertname, bridge, direction, severity) (ALERTS{alertstate="firing"})
+        eval_time: 45m
+        exp_samples:
+          - labels: '{alertname="TeamsConnectBridgeCheckFailing", bridge="a", severity="critical"}'
+            value: 1
+          - labels: '{alertname="TeamsConnectBridgeFailing", severity="critical"}'
+            value: 1
+          - labels: '{alertname="TeamsConnectCredentialsRejected", bridge="a", severity="critical"}'
+            value: 1
+          - labels: '{alertname="TeamsConnectSendQueueStuck", bridge="a", severity="warning"}'
+            value: 1
+          - labels: '{alertname="TeamsConnectMessagesFailing", bridge="a", direction="teams_to_matrix", severity="warning"}'
+            value: 1
+          - labels: '{alertname="TeamsConnectActivityNotificationsFailing", severity="warning"}'
+            value: 1

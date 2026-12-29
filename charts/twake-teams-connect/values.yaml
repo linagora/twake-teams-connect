@@ -281,3 +281,15 @@ platform:
     limits:
       memory: 4Gi
   podAnnotations: {}
+
+# For a cluster that runs the Prometheus operator. targets has its Prometheus collect the metrics of
+# the platform, its bridges' included, and of the notification service, whichever the release runs;
+# alerts gives it the rules that docs/deploy.md explains.
+monitoring:
+  targets: false
+  alerts: false
+  # The labels by which the cluster's Prometheus selects both, as `release: <its release>` for the
+  # kube-prometheus-stack chart.
+  labels: {}
+  # Defaults to the Prometheus' own.
+  interval: ''
