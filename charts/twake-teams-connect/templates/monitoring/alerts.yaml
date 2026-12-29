@@ -1,0 +1,109 @@
+{{- if .Values.monitoring.alerts }}
+{{- $platform := printf "namespace=%q,job=%q" .Release.Namespace (include "twake-teams-connect.platform.name" .) }}
+{{- $notifications := printf "namespace=%q,job=%q" .Release.Namespace (include "twake-teams-connect.notificationService.name" .) }}
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: {{ .Release.Name }}-alerts
+  labels:
+    app.kubernetes.io/instance: {{ .Release.Name }}
+    app.kubernetes.io/version: {{ include "twake-teams-connect.imageTag" . | quote }}
+    {{- with .Values.monitoring.labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  groups:
+    # docs/deploy.md says what each alert asks of the platform admin.
+    {{- if .Values.platform.enabled }}
+    - name: twake-teams-connect-platform
+      rules:
+        - alert: TeamsConnectDown
+          expr: absent(up{ {{- $platform -}} } == 1)
+          for: 5m
+          labels:
+            severity: critical
+            # absent() keeps no label of a comparison: without these, the platform's alert and the
+            # notification service's would be one.
+            namespace: {{ .Release.Namespace | quote }}
+            job: {{ include "twake-teams-connect.platform.name" . }}
+          annotations:
+            summary: The Teams platform gives no metrics
+            description: Its pod does not run, or does not answer. No message crosses any bridge meanwhile.
+        - alert: TeamsConnectNotReady
+          expr: teams_connect_probe_passing{ {{- $platform -}} } == 0
+          for: 10m
+          labels:
+            severity: critical
+          annotations:
+            summary: The Teams platform fails its probe {{ `{{ $labels.probe }}` }}
+            description: Its database does not answer, or its public listener is closed.
+        - alert: TeamsConnectBridgeCheckFailing
+          expr: min by (namespace, job, bridge) (teams_connect_platform_bridge_check_passing{ {{- $platform -}} }) == 0
+          for: 10m
+          labels:
+            severity: critical
+          annotations:
+            summary: Bridge {{ `{{ $labels.bridge }}` }} fails a check
+            description: It does not run, one of its workers is stuck, or it does not reach its database, its homeserver or Microsoft.
+        - alert: TeamsConnectBridgeFailing
+          expr: teams_connect_platform_bridges{ {{- $platform -}} ,state="failing"} > 0
+          for: 5m
+          labels:
+            severity: critical
+          annotations:
+            summary: Bridges keep exiting ({{ `{{ $value }}` }})
+            description: The platform starts them again after longer and longer pauses.
+        # A certificate that ended or was replaced: no link refreshes its access any more.
+        - alert: TeamsConnectCredentialsRejected
+          expr: sum by (namespace, job, bridge) (increase(teams_connect_subscription_calls_total{ {{- $platform -}} ,result="credentials_rejected"}[1h])) > 0
+          labels:
+            severity: critical
+          annotations:
+            summary: Microsoft rejects the credentials of bridge {{ `{{ $labels.bridge }}` }}
+            description: The certificate of LINAGORA's app has ended, or its registration no longer holds it.
+        - alert: TeamsConnectSendQueueStuck
+          expr: teams_connect_send_queue_pending{ {{- $platform -}} } > 0
+          for: 30m
+          labels:
+            severity: warning
+          annotations:
+            summary: Messages have waited for Teams on bridge {{ `{{ $labels.bridge }}` }} for half an hour
+            description: Its send queue has not been empty since.
+        - alert: TeamsConnectMessagesFailing
+          expr: sum by (namespace, job, bridge, direction) (increase(teams_connect_messages_total{ {{- $platform -}} ,outcome="failed"}[1h])) >= 5
+          labels:
+            severity: warning
+          annotations:
+            summary: Messages fail on bridge {{ `{{ $labels.bridge }}` }} ({{ `{{ $labels.direction }}` }})
+            description: Five or more within an hour, the limits that the bridge announces left out.
+    {{- end }}
+    {{- if .Values.notificationService.enabled }}
+    - name: twake-teams-connect-notification-service
+      rules:
+        - alert: TeamsConnectDown
+          expr: absent(up{ {{- $notifications -}} } == 1)
+          for: 5m
+          labels:
+            severity: critical
+            namespace: {{ .Release.Namespace | quote }}
+            job: {{ include "twake-teams-connect.notificationService.name" . }}
+          annotations:
+            summary: The notification service gives no metrics
+            description: Its pod does not run, or does not answer. No Teams colleague gets a notification meanwhile.
+        - alert: TeamsConnectNotReady
+          expr: teams_connect_probe_passing{ {{- $notifications -}} } == 0
+          for: 10m
+          labels:
+            severity: critical
+          annotations:
+            summary: The notification service fails its probe {{ `{{ $labels.probe }}` }}
+            description: Its database does not answer, Microsoft gives its app no token, or one of its workers is stuck.
+        - alert: TeamsConnectActivityNotificationsFailing
+          expr: sum by (namespace, job) (increase(teams_connect_activity_notifications_total{ {{- $notifications -}} ,outcome=~"failed|dropped"}[1h])) >= 5
+          labels:
+            severity: warning
+          annotations:
+            summary: Activity notifications do not reach Teams
+            description: Five or more within an hour.
+    {{- end }}
+{{- end }}

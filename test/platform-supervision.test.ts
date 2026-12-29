@@ -23,6 +23,39 @@ interface ListedBridge {
 	readonly links: number | null;
 }
 
+// The bridge's checks in the platform's metrics, by name.
+function findBridgeChecks(metrics: string, bridgeId: string): Readonly<Record<string, number>> {
+	const sample = new RegExp(
+		`^teams_connect_platform_bridge_check_passing\\{bridge="${bridgeId}",check="(\\w+)"\\} (\\d)$`,
+		'gm'
+	);
+	return Object.fromEntries(
+		[...metrics.matchAll(sample)].map(([, check = '', value]) => [check, Number(value)])
+	);
+}
+
+// The metrics that Prometheus' text format would refuse: described twice, or with a sample apart
+// from their description.
+function findSplitMetrics(metrics: string): readonly string[] {
+	const described = new Set<string>();
+	const split = new Set<string>();
+	let current = '';
+	for (const line of metrics.split('\n')) {
+		const type = /^# TYPE (\S+)/.exec(line)?.[1];
+		if (type !== undefined) {
+			if (described.has(type)) split.add(type);
+			described.add(type);
+			current = type;
+			continue;
+		}
+		const sample = /^[^#{\s][^{\s]*/.exec(line)?.[0];
+		if (sample !== undefined && !new RegExp(`^${current}(_bucket|_sum|_count)?$`).test(sample)) {
+			split.add(sample);
+		}
+	}
+	return [...split];
+}
+
 describe("the platform's supervision of its bridges", () => {
 	const organizationIds = ['org-east', 'org-west'] as const;
 	const synapses: OrganizationSynapse[] = [];
@@ -143,10 +176,52 @@ describe("the platform's supervision of its bridges", () => {
 		expect(platformMetrics.status).toBe(200);
 		expect(platformMetrics.text).toContain('teams_connect_platform_bridges{state="running"} 2');
 		expect(platformMetrics.text).toContain('teams_connect_platform_bridges{state="failing"} 0');
+		expect(platformMetrics.text).toContain('teams_connect_probe_passing{probe="ready"} 1');
+		// The same answer holds every bridge's metrics, each sample with its bridge's id.
+		for (const [id, links] of [
+			[bridge.id, 1],
+			[west.bridge.id, 0]
+		] as const) {
+			expect(platformMetrics.text).toContain(
+				`teams_connect_links{bridge="${id}",state="active",kind="guest"} ${links}`
+			);
+			expect(platformMetrics.text).toMatch(
+				new RegExp(`^nodejs_version_info\\{bridge="${id}",`, 'm')
+			);
+			expect(findBridgeChecks(platformMetrics.text, id)).toEqual({ live: 1, ready: 1, metrics: 1 });
+			// An alert that watches a counter grow needs it from zero, before its first failure.
+			expect(platformMetrics.text).toContain(
+				`teams_connect_subscription_calls_total{bridge="${id}",operation="renew",result="credentials_rejected"} 0`
+			);
+		}
+		expect(platformMetrics.text).toMatch(/^nodejs_version_info\{version=/m);
+		expect(findSplitMetrics(platformMetrics.text)).toEqual([]);
 		for (const path of ['/metrics', `/bridges/${bridge.id}/metrics`]) {
 			expect((await fetch(`${platform.publicUrl}${path}`)).status).toBe(404);
 		}
 	}, 300_000);
+
+	it("leaves out the metrics of a bridge that does not answer, whose checks fail, and keeps the other's", async () => {
+		const frozen = findLastPid(west.bridge.id);
+		process.kill(frozen, 'SIGSTOP');
+		try {
+			const { text } = await readText(`${platform.internalUrl}/metrics`);
+
+			expect(findBridgeChecks(text, west.bridge.id)).toEqual({ live: 0, ready: 0, metrics: 0 });
+			expect(text).not.toContain(`teams_connect_links{bridge="${west.bridge.id}"`);
+			expect(findBridgeChecks(text, east.bridge.id)).toEqual({ live: 1, ready: 1, metrics: 1 });
+			expect(text).toContain(`teams_connect_links{bridge="${east.bridge.id}"`);
+		} finally {
+			process.kill(frozen, 'SIGCONT');
+		}
+		await waitUntil(
+			async () =>
+				findBridgeChecks((await readText(`${platform.internalUrl}/metrics`)).text, west.bridge.id)[
+					'metrics'
+				] === 1,
+			"the bridge's metrics, once it runs on"
+		);
+	}, 60_000);
 
 	it('starts a killed bridge again, whose bridge bot answers again, and shows one that keeps exiting as failing, while the other runs on', async () => {
 		if (guest === null) throw new Error('The link was not made');

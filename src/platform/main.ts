@@ -4,16 +4,17 @@ import { fileURLToPath } from 'node:url';
 import { makeSecretBox } from '../infra/crypto.js';
 import { connectDatabase, migrateUnderLock, type MigrationHistory } from '../infra/db.js';
 import { summarizeError } from '../infra/errors.js';
-import { makeHttpServer, makeReadinessCheck, makeServer } from '../infra/http.js';
+import { makeHttpServer, makeReadinessCheck, makeServer, type Probes } from '../infra/http.js';
 import { installShutdown } from '../infra/lifecycle.js';
 import { makeLogger, PLATFORM_SERVICE_NAME, type Logger } from '../infra/logger.js';
-import { registerMetricsRoute, registerReadGauge } from '../infra/metrics.js';
+import { registerMetricsRoute, registerProbesGauge, registerReadGauge } from '../infra/metrics.js';
 import { registerAdminApi } from './api.js';
 import { registerApplications } from './applications/index.js';
 import { startBridge, type BridgeRunnerDeps } from './bridges/creation.js';
 import { followHomeserverPattern } from './bridges/homeserver-url.js';
 import { makeLinkPeriodsCopy } from './bridges/link-periods.js';
 import { makeBridgeLocks } from './bridges/locks.js';
+import { renderPlatformMetrics } from './bridges/metrics.js';
 import { makeToldTenants } from './connections/readiness.js';
 import { makeBridgeProcesses } from './bridges/processes.js';
 import { fetchInterruptedBridgeWork, resumeBridgeWorkAndForget } from './bridges/resume.js';
@@ -143,7 +144,7 @@ async function start(config: PlatformConfig, logger: Logger): Promise<void> {
 	// The probes are on the internal listener, which listens first: ready means the public one
 	// accepts connections too, or a deployment would send people to a port nobody listens on yet.
 	let publicListening = false;
-	const internal = makeHttpServer({
+	const probes: Probes = {
 		isLive: () => true,
 		checkReadiness: makeReadinessCheck(
 			{
@@ -153,7 +154,9 @@ async function start(config: PlatformConfig, logger: Logger): Promise<void> {
 			() => shuttingDown,
 			READINESS_TIMEOUT_MS
 		)
-	});
+	};
+	const internal = makeHttpServer(probes);
+	registerProbesGauge(metrics.registry, probes, logger);
 	registerAdminApi(internal, deps);
 	registerApplications(internal, {
 		logger,
@@ -162,7 +165,7 @@ async function start(config: PlatformConfig, logger: Logger): Promise<void> {
 		tokens: config.applications
 	});
 	registerBridgeProxy(internal, processes);
-	registerMetricsRoute(internal, metrics.registry);
+	registerMetricsRoute(internal, metrics.registry, () => renderPlatformMetrics(metrics, processes));
 	await internal.listen({ host: config.httpHost, port: config.internalPort });
 	// Browsers and Graph reach it apart from the internal listener: no probe answers there either.
 	const publicServer = makeServer();

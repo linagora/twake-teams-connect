@@ -1,0 +1,44 @@
+{{- if and .Values.monitoring.targets .Values.platform.enabled }}
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: {{ include "twake-teams-connect.platform.name" . }}
+  labels:
+    {{- include "twake-teams-connect.platform.labels" . | nindent 4 }}
+    {{- with .Values.monitoring.labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  selector:
+    matchLabels:
+      {{- include "twake-teams-connect.platform.selectorLabels" . | nindent 6 }}
+  endpoints:
+    # The platform's own metrics and those of all its bridges.
+    - port: internal
+      path: /metrics
+      {{- with .Values.monitoring.interval }}
+      interval: {{ . }}
+      {{- end }}
+{{- end }}
+{{- if and .Values.monitoring.targets .Values.notificationService.enabled }}
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: {{ include "twake-teams-connect.notificationService.name" . }}
+  labels:
+    {{- include "twake-teams-connect.notificationService.labels" . | nindent 4 }}
+    {{- with .Values.monitoring.labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  selector:
+    matchLabels:
+      {{- include "twake-teams-connect.notificationService.selectorLabels" . | nindent 6 }}
+  endpoints:
+    - port: metrics
+      path: /metrics
+      {{- with .Values.monitoring.interval }}
+      interval: {{ . }}
+      {{- end }}
+{{- end }}

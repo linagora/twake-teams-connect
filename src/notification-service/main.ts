@@ -3,10 +3,10 @@ import { fileURLToPath } from 'node:url';
 
 import { connectDatabase, migrateUnderLock, type MigrationHistory } from '../infra/db.js';
 import { summarizeError } from '../infra/errors.js';
-import { makeHttpServer, makeReadinessCheck } from '../infra/http.js';
+import { makeHttpServer, makeReadinessCheck, type Probes } from '../infra/http.js';
 import { installShutdown, type ShutdownStep } from '../infra/lifecycle.js';
 import { makeLogger, NOTIFICATION_SERVICE_NAME, type Logger } from '../infra/logger.js';
-import { makeMetricsServer } from '../infra/metrics.js';
+import { makeMetricsServer, registerProbesGauge } from '../infra/metrics.js';
 import { loadNotificationServiceConfig, type NotificationServiceConfig } from './config.js';
 import { makeTeamsAppHealthCheck } from './health.js';
 import { makeNotificationServiceMetrics } from './metrics.js';
@@ -64,7 +64,7 @@ async function start(config: NotificationServiceConfig, logger: Logger): Promise
 	});
 
 	let shuttingDown = false;
-	const app = makeHttpServer({
+	const probes: Probes = {
 		isLive: () => !activityNotificationWorker.isStuck() && !purge.isStuck(),
 		checkReadiness: makeReadinessCheck(
 			{
@@ -74,7 +74,9 @@ async function start(config: NotificationServiceConfig, logger: Logger): Promise
 			() => shuttingDown,
 			READINESS_TIMEOUT_MS
 		)
-	});
+	};
+	const app = makeHttpServer(probes);
+	registerProbesGauge(metrics.registry, probes, logger);
 	registerPairingRoutes(app, {
 		database,
 		adapter: product.adapter,

@@ -4157,3 +4157,11 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Why: PSScriptAnalyzer 1.25 now and then fails on itself, with "Object reference not set to an instance of an object", and then never ends. It did so in two runs on 2026-12-29, each of which held its pull request until the job's ten minutes were over and then had to be started again by hand. Others meet the same failure, and a second try passes ([ad-cyber-range#120](https://github.com/djalv/ad-cyber-range/pull/120), read 2026-12-29). The lint takes 8 to 16 seconds in CI.
 - Limits: the cause is the analyzer's own. Once a version corrects it, the tries can go.
 - Scope: the job `scripts` of `.github/workflows/check.yml`.
+
+## 2026-12-29, [Product] The platform gives every bridge's metrics at its own address, and the chart the targets and the alerts
+
+- Decision: the platform's `/metrics` holds its own metrics and those of every bridge it runs, with the bridge's id as the label `bridge`, and what each bridge's two probes answer. The chart renders a ServiceMonitor for the platform and one for the notification service, and the alerts that `docs/deploy.md` lists, only when its values ask for them.
+- Decided by: the agent on 2026-12-29, to be confirmed by the maintainer
+- Why: Prometheus collected none of the bridge's metrics on the development platform (read 2026-12-29), and a bridge's own address carries an id that it cannot find by itself. One address needs no discovery, and works for a Prometheus without the operator too. No kubelet asks a platform's bridge its liveness, so that a bridge whose worker is stuck ran on with nobody told.
+- Limits: a scrape waits for the slowest bridge, five seconds at most, under the ten seconds that Prometheus gives it by default. The platform does not start again a bridge whose worker is stuck: the alert asks the platform admin to. The thresholds are a first guess, to correct with the pilot's measures.
+- Scope: `src/platform/bridges/metrics.ts`, `charts/twake-teams-connect/templates/monitoring/`, `docs/deploy.md` (#550, Lot 5).

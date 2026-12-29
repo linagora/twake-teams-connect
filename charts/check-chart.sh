@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Lints the chart, validates what it renders against the Kubernetes schemas, and checks what a
-# deployment relies on. Needs helm and kubeconform; CI runs it, and so can a developer.
+# deployment relies on. Needs helm, kubeconform and promtool, which comes with Prometheus; CI runs
+# it, and so can a developer.
 set -euo pipefail
 
 chart="$(dirname "$0")/twake-teams-connect"
@@ -29,6 +30,9 @@ platform_own_secret=(--set platform.secretEnv.DATABASE_URL=postgres://x)
 # Its public address named without an Ingress.
 platform_private=(--set platform.ingress.enabled=false
 	--set platform.config.platformPublicUrl=https://teams.example.org)
+# Prometheus' targets and alerts turned on, with the label its operator selects them by.
+monitoring=(--set monitoring.targets=true --set monitoring.alerts=true
+	--set monitoring.labels.release=obs-stack)
 # The console turned on: Twake's SSO, and the platform admins.
 platform_console=(--set platform.config.ssoIssuer=https://sso.example.org
 	--set 'platform.config.platformAdmins={ada@example.org,bob@example.org}')
@@ -46,12 +50,15 @@ render() {
 # next calls find too.
 schemas=$work/schemas
 mkdir "$schemas"
+# The Prometheus operator's kinds, which Kubernetes' own schemas do not hold.
+operator_schemas='https://raw.githubusercontent.com/datreeio/CRDs-catalog/b2fda0af6c83ddb67f0f3190d0170c5daac622e6/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json'
 validate() {
 	local manifests delay answer
 	manifests=$(cat)
 	for delay in 0 2 5 15 30 60; do
 		sleep "$delay"
 		if answer=$(kubeconform -strict -summary -kubernetes-version 1.31.0 -cache "$schemas" \
+			-schema-location default -schema-location "$operator_schemas" \
 			<<<"$manifests" 2>&1); then
 			echo "$answer"
 			return
@@ -101,6 +108,18 @@ platform_env_value() {
 	local name=$1
 	shift
 	render_platform_deployment "$@" | grep -A1 "^ *- name: $name\$" | sed -n 's/^ *value: //p'
+}
+
+# Prometheus' targets and alerts alone, for the platform or the notification service.
+render_monitoring() {
+	render "$@" --show-only templates/monitoring/servicemonitors.yaml \
+		--show-only templates/monitoring/alerts.yaml
+}
+
+# The alert rules as Prometheus' own file, the one its operator writes from them.
+render_rules() {
+	render "$@" --show-only templates/monitoring/alerts.yaml |
+		sed -n '/^spec:/,$p' | sed '1d; s/^  //'
 }
 
 # The value an environment variable gets in the rendered Deployment, or nothing when it is absent.
@@ -566,5 +585,31 @@ for name in "${platform_secrets[@]}"; do
 	expect "platform $name outside the environment" \
 		"$(render "${platform[@]}" --set "platform.secretEnv.$name=x" | grep -c "^ *- name: $name\$" || true)" '0'
 done
+
+# Prometheus gets no target and no alert unless the values ask for them, since a cluster without its
+# operator refuses these kinds. Asked for, each carries the label its operator selects by, and the
+# platform's target is the one address that gives every bridge's metrics.
+monitoring_kinds='^kind: \(ServiceMonitor\|PrometheusRule\)$'
+expect 'no monitoring by default' \
+	"$(render "${platform[@]}" "${platform_secret[@]}" | grep -c "$monitoring_kinds" || true)" '0'
+expect 'platform alerts alone' \
+	"$(render "${platform[@]}" "${platform_secret[@]}" --set monitoring.alerts=true |
+		grep "$monitoring_kinds" | tr '\n' ' ')" 'kind: PrometheusRule '
+render_monitoring "${platform[@]}" "${platform_secret[@]}" "${monitoring[@]}" | validate
+render_monitoring "${secret[@]}" "${notification_secret[@]}" "${monitoring[@]}" | validate
+platform_monitoring=$(render_monitoring "${platform[@]}" "${platform_secret[@]}" "${monitoring[@]}")
+expect 'platform target' \
+	"$(sed -n 's/^ *- port: //p; s/^ *path: //p' <<<"$platform_monitoring" | tr '\n' ' ')" \
+	'internal /metrics '
+expect 'monitoring labels' "$(grep -c '^    release: obs-stack$' <<<"$platform_monitoring")" '2'
+expect 'notification service target' \
+	"$(render_monitoring "${secret[@]}" "${notification_secret[@]}" "${monitoring[@]}" |
+		sed -n 's/^ *- port: //p; s/^ *path: //p' | tr '\n' ' ')" 'metrics /metrics '
+render_rules "${platform[@]}" "${platform_secret[@]}" "${monitoring[@]}" >"$work/platform-rules.yaml"
+render_rules "${secret[@]}" "${notification_secret[@]}" "${monitoring[@]}" \
+	>"$work/notification-rules.yaml"
+cp "$(dirname "$0")/alerts.test.yaml" "$work"
+promtool check rules "$work/platform-rules.yaml" "$work/notification-rules.yaml"
+promtool test rules "$work/alerts.test.yaml"
 
 echo 'chart check passed'

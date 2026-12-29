@@ -15,7 +15,7 @@ export interface NotificationServiceMetrics {
 
 export function makeNotificationServiceMetrics(): NotificationServiceMetrics {
 	const registry = makeRegistry();
-	return {
+	const metrics: NotificationServiceMetrics = {
 		registry,
 		lookupOutcomes: new Counter({
 			name: 'teams_connect_homeserver_lookups_total',
@@ -61,4 +61,9 @@ export function makeNotificationServiceMetrics(): NotificationServiceMetrics {
 			registers: [registry]
 		})
 	};
+	// The chart's alert watches these grow, and Prometheus sees no growth in a series that appears
+	// with its first failure: each starts at zero.
+	metrics.activityNotificationOutcomes.inc({ outcome: 'failed' }, 0);
+	metrics.activityNotificationOutcomes.inc({ outcome: 'dropped' }, 0);
+	return metrics;
 }
