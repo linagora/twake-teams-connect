@@ -4125,3 +4125,27 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Why: Teams refused the package from a member of that tenant, since another tenant registers its Microsoft Entra app, and took it from a Global Administrator ([run](research/2026-12-29-teams-tab-second-tenant-run.md), section 2). The testers have no such account. Without the administrator's consent, each test account meets a page that calls the app unverified, until its publisher is verified (#510).
 - Limits: the consent of an administrator is not run yet, nor an upload by the test account that is a Teams Administrator. The testers may try the package in tenants of Microsoft's own, on which LINAGORA has no hold.
 - Scope: `docs/teams-store-listing.md`, `docs/deploy.md`, `docs/setup-m365.md` (#504, #505, spec #495).
+
+## 2026-12-29, [Product] The Store's app is submitted as one for organizations alone
+
+- Decision: the test notes say that the app targets organizations only, that a person signs up nowhere in it, since their organization creates their Twake Chat account, and name Microsoft's policy 1100.5. They also say what the tab shows when Teams does not tell who opens it. Before each submission, the notes are played in Microsoft Edge too.
+- Decided by: the agent on 2026-12-29, to be confirmed by the maintainer
+- Why: Microsoft asks an app that needs an account for a sign-up, at no charge on a phone, which LINAGORA does not offer for an organization's Twake Chat. The policy spares an app for larger organizations that manage these accounts, and only an app whose notes say so ([certification policies](https://learn.microsoft.com/en-us/legal/marketplace/certification-policies), updated 2026-11-11, [submission FAQ](https://learn.microsoft.com/en-us/partner-center/marketplace-offers/appsource-submission-faq), updated 2026-10-01, both read 2026-12-29). The [submission guide](https://learn.microsoft.com/en-us/partner-center/marketplace-offers/add-in-submission-guide) (updated 2026-10-01) asks for what to do when single sign-on is unavailable, and policy 1140.4.1 for an app that works in Edge.
+- Limits: the marketplace's home pages do not show such an app; a search does. Whether Twake Chat falls under this policy is Microsoft's to say. No run has opened the tab in Edge.
+- Scope: `docs/teams-store-listing.md` (#504, #505, spec #495).
+
+## 2026-12-29, [Product] The Store lists the app in every country
+
+- Decision: the offer selects all the countries and regions that Partner Center proposes.
+- Decided by: the agent on 2026-12-29, to be confirmed by the maintainer
+- Why: Teams reads the country of a person's account, its `UsageLocation`, and shows the apps of that country ([submission checklist](https://learn.microsoft.com/en-us/microsoftteams/platform/concepts/deploy-and-publish/appsource/prepare/submission-checklist), updated 2026-08-05, read 2026-12-29). A shorter list would hide the app from the people of a connected organization who work in another country.
+- Limits: the app is in English and in French alone, and opens for the organizations that LINAGORA has connected. Clouds of governments and Teams operated by 21Vianet do not filter by country, says the same page.
+- Scope: `docs/teams-store-listing.md` (#504, #505, spec #495).
+
+## 2026-12-29, [Product] The test notes say why a chat app has its place in Teams
+
+- Decision: the second paragraph of the test notes says that the app gives interoperability between Teams and Twake Chat, which policy 1140.1.3 names, and what the tab does beyond showing Twake Chat's website.
+- Decided by: the agent on 2026-12-29, to be confirmed by the maintainer
+- Why: these two rules decide whether the Teams Store takes the app, and Microsoft's pages give no test for either ([study](research/2026-12-22-teams-store-study.md)). The notes are where the publisher speaks to the validators, and the listing alone does not name the rules.
+- Limits: the judgement is Microsoft's. The installation in one home tenant at a time stays available if it refuses.
+- Scope: `docs/teams-store-listing.md` (#504, #505, spec #495).

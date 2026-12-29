@@ -2,7 +2,7 @@
 
 What Partner Center asks for beside the package of the app that LINAGORA publishes in the Teams Store: the answers to its pages, the texts and images of the listing, and what Microsoft's testers receive ([ADR 0014](adr/0014-one-address-and-one-notification-service-for-the-teams-stores-app.md), spec [#495](https://github.com/linagora/twake-teams-connect/issues/495), [#504](https://github.com/linagora/twake-teams-connect/issues/504)). [setup-m365.md](setup-m365.md#the-package-of-the-teams-stores-app) makes the package. The person who signs for LINAGORA fills in the pages and submits.
 
-Microsoft's pages below were read on 2026-12-27: the [submission guide](https://learn.microsoft.com/en-us/partner-center/marketplace-offers/add-in-submission-guide) (updated 2026-10-01), the [submission checklist](https://learn.microsoft.com/en-us/microsoftteams/platform/concepts/deploy-and-publish/appsource/prepare/submission-checklist) (updated 2026-08-14), the [validation guidelines](https://learn.microsoft.com/en-us/microsoftteams/platform/concepts/deploy-and-publish/appsource/prepare/teams-store-validation-guidelines) (updated 2026-10-23), the [advice on listings](https://learn.microsoft.com/en-us/partner-center/marketplace-offers/create-effective-office-store-listings) (updated 2025-09-25) and the [common reasons for a failure](https://learn.microsoft.com/en-us/microsoftteams/platform/concepts/deploy-and-publish/appsource/common-reasons-for-app-validation-failure) (updated 2026-08-05). Nobody has filled in these pages yet: where one differs from what follows, the page is right.
+Microsoft's pages below were read on 2026-12-27: the [submission guide](https://learn.microsoft.com/en-us/partner-center/marketplace-offers/add-in-submission-guide) (updated 2026-10-01), the [submission checklist](https://learn.microsoft.com/en-us/microsoftteams/platform/concepts/deploy-and-publish/appsource/prepare/submission-checklist) (updated 2026-08-14), the [validation guidelines](https://learn.microsoft.com/en-us/microsoftteams/platform/concepts/deploy-and-publish/appsource/prepare/teams-store-validation-guidelines) (updated 2026-10-23), the [advice on listings](https://learn.microsoft.com/en-us/partner-center/marketplace-offers/create-effective-office-store-listings) (updated 2025-09-25) and the [common reasons for a failure](https://learn.microsoft.com/en-us/microsoftteams/platform/concepts/deploy-and-publish/appsource/common-reasons-for-app-validation-failure) (updated 2026-08-05). The [submission FAQ](https://learn.microsoft.com/en-us/partner-center/marketplace-offers/appsource-submission-faq) (updated 2026-10-01) and the [certification policies](https://learn.microsoft.com/en-us/legal/marketplace/certification-policies) (updated 2026-11-11) were read on 2026-12-29. Nobody has filled in these pages yet: where one differs from what follows, the page is right.
 
 ## The offer, page by page
 
@@ -22,6 +22,7 @@ Microsoft's pages below were read on 2026-12-27: the [submission guide](https://
 | Marketplace listings | Languages | English and French, those of the package |
 | Marketplace listings | Texts and images | The two parts below, in each language |
 | Availability | Date | As soon as it passes: a date "cannot be changed/updated after the first publish" |
+| Availability | Countries or regions | All of them: Teams shows an app by the country that a person's account names, and an organization that LINAGORA connects may have people in any |
 | Review and publish | Notes for certification | The test notes below, with the accounts' passwords, which nobody writes anywhere else |
 
 The pages that the package and the listing link to are pages of Twake Academy, LINAGORA's public documentation of Twake, in English and in French, which the maintainer publishes. They open without a sign-in. The privacy policy and the terms of use show no price nor subscription and link to none, in their text or in the site's menus: the guidelines refuse that of an app on iOS and Android. The privacy page covers the app itself, by its name, and not a website: "Refer to the app or your service overall and NOT your website." What it has to say of the notification service:
@@ -81,11 +82,19 @@ The tenant is one that LINAGORA has already. Its preparation, run on 2026-12-28 
 
 ## The test notes
 
+They name the app as one for organizations alone. Microsoft asks an app that needs an account for a sign-up, and policy 1100.5 spares one for larger organizations that manage these accounts themselves, as long as its screens link to its publisher. The FAQ wants it said there: "If you don't, your app or add-in will be treated as a general Microsoft Marketplace app." In exchange, a search finds the app, and the marketplace's home pages do not show it.
+
+They also answer the two rules that Microsoft leaves to its validators, without a test for either: a tab gives "value beyond hosting an existing website", and an app shows the name of another chat platform only if it gives "specific interoperability" (policy 1140.1.3).
+
 In English, for the notes for certification, and as a PDF with a capture for each step on the page "Additional certification info". What stands between angle brackets is filled in on the page itself. No address of an employee: "Our reviewers won't be able to contact you for sign-in information."
 
 > **What the app does.** Twake Chat is LINAGORA's Open Source chat, built on Matrix. Some organizations use it beside Microsoft Teams. This app gives their Teams users their Twake Chat chats in a personal tab, and an activity notification for each new message or invitation. It has no bot, no message extension and no channel tab.
 >
+> **Why a chat app in Teams.** The app connects the two: people who work in Teams chat with their colleagues who work in Twake Chat, without a second app to watch. This is the interoperability that policy 1140.1.3 names, and Twake Chat's own name and icon tell these chats from those of Teams. The tab does more than show Twake Chat's website: it learns from Teams which organization the person belongs to, Teams' activity feed shows who wrote to them or invited them, and a click there opens that chat in the tab.
+>
 > **Who can use it.** People whose organization LINAGORA has connected, each with a Twake Chat account that their organization gives them. The test tenant is connected already. The app is in the test tenant's app catalog, has its admin consent and is installed for the test users: you have nothing to upload there. In a tenant whose administrator has not consented for everyone, Teams first asks each person for two permissions, their basic profile and access kept over time, which they accept themselves.
+>
+> **An app for organizations only.** An organization creates its members' Twake Chat accounts, outside the app. The app therefore offers no sign-up to a person alone: its description and its sign-in screen send them to their administrator or to LINAGORA. See policy 1100.5.
 >
 > **Purchases.** The app sells nothing. An organization pays LINAGORA for its Twake Chat service, outside the app. The test organization has it: you have nothing to buy or to activate.
 >
@@ -96,7 +105,7 @@ In English, for the notes for certification, and as a PDF with a capture for eac
 > - New, in Teams: `<user name>`, `<password>`; in Twake Chat: `<user name>`, `<password>`. It has never opened the app.
 > - Correspondent, in Twake Chat only, at `<the web client's address>`: `<user name>`, `<password>`.
 >
-> **1. First opening.** Sign in to Teams as New, open Twake Chat from the app bar, or from Apps. The tab shows "Sign in with Twake". Select it: a window opens on Twake's sign-in page, where New's Twake Chat account signs in. The window closes, and the tab shows the chats.
+> **1. First opening.** Sign in to Teams as New, open Twake Chat from the app bar, or from Apps. The tab shows "Sign in with Twake". Select it: a window opens on Twake's sign-in page, where New's Twake Chat account signs in. The window closes, and the tab shows the chats. The tab first asks Teams, by single sign-on, which organization the person belongs to. When Teams does not answer, or the person declined its request, the tab says "Teams did not say which organization you belong to": select "Check again" and accept the request.
 >
 > **2. Read and write.** Sign in to Teams as Ready and open the app. Open the group chat, write a message, add a reaction, send a file.
 >
@@ -124,5 +133,5 @@ In the test environment, in English, in six parts under a caption each, without 
 2. The publisher of the app's Microsoft Entra app is verified ([#510](https://github.com/linagora/twake-teams-connect/issues/510)).
 3. Every link of the package and of the listing opens in a private window.
 4. The test tenant has the version submitted in its org catalog, with its administrator's consent; the tenant registry and the web client's `TEAMS_APP_IDS` hold the id that the catalog gave it.
-5. The test notes are played word for word, on the web, on a computer and on a phone: "App validation is performed across desktop, web, and mobile clients." ([Publish your app](https://learn.microsoft.com/en-us/microsoftteams/platform/concepts/deploy-and-publish/appsource/publish), updated 2026-08-22).
+5. The test notes are played word for word, on the web in Microsoft Edge and in Google Chrome, on a computer and on a phone, since policy 1140.4.1 names these two browsers beside Windows, macOS, iOS and Android: "App validation is performed across desktop, web, and mobile clients." ([Publish your app](https://learn.microsoft.com/en-us/microsoftteams/platform/concepts/deploy-and-publish/appsource/publish), updated 2026-08-22).
 6. The screenshots and the recording show the version submitted.
