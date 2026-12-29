@@ -71,6 +71,13 @@
       "when": 1798332268217,
       "tag": "0009_pairing_end",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1798532007470,
+      "tag": "0010_tenant_app_catalog_id",
+      "breakpoints": true
     }
   ]
 }

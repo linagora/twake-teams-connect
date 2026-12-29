@@ -6,7 +6,7 @@ import { httpUrl, isSecureOrLocal, serverName, tenantId } from '../config.js';
 import { connectDatabase, type DatabaseHandle } from '../infra/db.js';
 import { readField, summarizeError } from '../infra/errors.js';
 import { makeLogger, NOTIFICATION_SERVICE_NAME } from '../infra/logger.js';
-import { loadTenantCommandSettings, type HomeTenant } from './config.js';
+import { loadTenantCommandSettings, teamsAppCatalogId, type HomeTenant } from './config.js';
 import { addTenant, listTenants, removeTenant } from './modules/tenant-registry/changes.js';
 
 // The commands on the tenant registry, for the bridge admin: `node
@@ -18,6 +18,7 @@ const USAGE = [
 	'usage: tenants list',
 	'       tenants add --tenant <tenant id> --server-name <the server name in its users’ Matrix ids>',
 	'                   --homeserver-url <the public base URL of the homeserver>',
+	'                   [--teams-app-catalog-id <the Teams app’s id in the tenant’s own app catalog>]',
 	'       tenants remove <tenant id>',
 	'                   (erases its pairings and its activity notifications)'
 ].join('\n');
@@ -30,10 +31,16 @@ const homeserverUrl = httpUrl
 	.transform((url) => new URL(url).origin);
 
 const tenantOptions = z
-	.object({ tenant: tenantId, 'server-name': serverName, 'homeserver-url': homeserverUrl })
+	.object({
+		tenant: tenantId,
+		'server-name': serverName,
+		'homeserver-url': homeserverUrl,
+		'teams-app-catalog-id': teamsAppCatalogId.optional()
+	})
 	.transform((options) => ({
 		id: options.tenant,
-		homeserver: { url: options['homeserver-url'], name: options['server-name'] }
+		homeserver: { url: options['homeserver-url'], name: options['server-name'] },
+		catalogAppId: options['teams-app-catalog-id'] ?? null
 	}));
 
 type Command =
@@ -93,7 +100,12 @@ function readTenant(args: readonly string[]): HomeTenant {
 	try {
 		({ values } = parseArgs({
 			args: [...args],
-			options: { tenant: string, 'server-name': string, 'homeserver-url': string },
+			options: {
+				tenant: string,
+				'server-name': string,
+				'homeserver-url': string,
+				'teams-app-catalog-id': string
+			},
 			strict: true
 		}));
 	} catch (error: unknown) {
@@ -152,8 +164,13 @@ async function runCommand(database: DatabaseHandle, command: Command): Promise<n
 	}
 }
 
-function summarize({ id, homeserver }: HomeTenant): Readonly<Record<string, string>> {
-	return { tenantId: id, serverName: homeserver.name, homeserverUrl: homeserver.url };
+function summarize({ id, homeserver, catalogAppId }: HomeTenant): Readonly<Record<string, string>> {
+	return {
+		tenantId: id,
+		serverName: homeserver.name,
+		homeserverUrl: homeserver.url,
+		...(catalogAppId === null ? {} : { teamsAppCatalogId: catalogAppId })
+	};
 }
 
 function print(value: unknown): void {

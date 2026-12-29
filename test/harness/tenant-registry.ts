@@ -21,12 +21,13 @@ import { waitForValue } from './wait.js';
 
 const COMMAND = 'src/notification-service/tenants-cli.ts';
 
-// A home tenant as a command of the service writes one down: its id, and its organization's
-// homeserver.
+// A home tenant as a command of the service writes one down: its id, its organization's homeserver,
+// and the Teams app's id in its app catalog where the bridge admin gave one.
 const writtenTenant = z.strictObject({
 	tenantId: z.string(),
 	serverName: z.string(),
-	homeserverUrl: z.string()
+	homeserverUrl: z.string(),
+	teamsAppCatalogId: z.string().optional()
 });
 const listedTenant = writtenTenant.extend({ addedAt: z.iso.datetime() });
 const removedTenant = z.strictObject({
@@ -178,7 +179,10 @@ export function makeOptions(tenant: WrittenTenant): string[] {
 		'--server-name',
 		tenant.serverName,
 		'--homeserver-url',
-		tenant.homeserverUrl
+		tenant.homeserverUrl,
+		...(tenant.teamsAppCatalogId === undefined
+			? []
+			: ['--teams-app-catalog-id', tenant.teamsAppCatalogId])
 	];
 }
 
