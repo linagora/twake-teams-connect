@@ -720,6 +720,8 @@ export const SPANISH: Catalogue = {
 				'Su modificación no se ha transmitido a Teams: sus interlocutores de Teams ven este mensaje tal como lo envió.',
 			deletionNotSent:
 				'Este mensaje no se ha eliminado en Teams: sus interlocutores de Teams lo siguen viendo.',
+			changeTooOld:
+				'Este mensaje es demasiado antiguo para que el puente lo modifique o lo elimine en Teams: si llegó a Teams, sus interlocutores de Teams lo siguen viendo tal como estaba.',
 			notSent:
 				'Este mensaje no se ha enviado a Teams: el puente no transmite este tipo de mensaje.',
 			roomForgotten:

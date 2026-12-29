@@ -47,6 +47,7 @@ export const sendQueue = pgTable(
 	(table) => [
 		index('send_queue_pending_chats')
 			.on(table.teamsChatId, table.position)
-			.where(sql`state = 'pending'`)
+			.where(sql`state = 'pending'`),
+		index('send_queue_queued').on(table.queuedAt)
 	]
 );

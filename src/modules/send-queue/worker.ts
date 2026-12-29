@@ -87,6 +87,8 @@ export interface SendQueueWorkerDeps extends ChatLinkDeps {
 	readonly retries: RetrySettings;
 	// The language of what the Teams users of a chat read, as the file details.
 	readonly bridgeLanguage: Language;
+	// How long the bridge keeps the ids of a message that crossed.
+	readonly messageIdRetentionMs: number;
 	// Null when the bridge admin turned file URLs off.
 	readonly fileUrls: FileUrlSettings | null;
 	// Wakes the outbox relay once a notice waits there.
@@ -894,9 +896,8 @@ async function finishNotSent(
 	const { state, level } = ENDINGS[outcome];
 	// The notice of a reaction, an edit or a deletion answers the event it concerns, whatever stopped it.
 	const notice =
-		entry.kind === 'message'
-			? (notSent.notice ?? ENDINGS[outcome].notice)
-			: ENTRY_NOTICES[entry.kind];
+		notSent.notice ??
+		(entry.kind === 'message' ? ENDINGS[outcome].notice : ENTRY_NOTICES[entry.kind]);
 	const ended = await deps.database.db.transaction(async (tx) => {
 		const updated = await tx
 			.update(sendQueue)

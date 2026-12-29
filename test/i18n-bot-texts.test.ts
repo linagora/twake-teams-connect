@@ -462,6 +462,7 @@ const SAMPLES: Samples = {
 	reactionNotTakenBack: [sample({ kind: 'reactionNotTakenBack' })],
 	editNotSent: [sample({ kind: 'editNotSent' })],
 	deletionNotSent: [sample({ kind: 'deletionNotSent' })],
+	changeTooOld: [sample({ kind: 'changeTooOld' })],
 	messageNotSent: [sample({ kind: 'messageNotSent' })],
 	roomForgotten: [sample({ kind: 'roomForgotten' })],
 	editNotShown: [sample({ kind: 'editNotShown' })],

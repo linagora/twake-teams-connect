@@ -394,6 +394,17 @@ const bridgeSchema = z
 				.min(1)
 				.default(24 * 60 * 60)
 		),
+		// A year by default (decisions, 2026-12-29): how long the bridge keeps the ids of a message that
+		// crossed, which a reply, an edit, a deletion or a reaction needs. A message older than that is
+		// never shown for the first time, since the bridge could not tell that it had already. Shorter
+		// serves tests.
+		MESSAGE_ID_RETENTION_SECONDS: setting(
+			z.coerce
+				.number()
+				.int()
+				.min(1)
+				.default(365 * 24 * 60 * 60)
+		),
 		// Off by default. The platform turns it on for the last start of a bridge it deletes (#318):
 		// that start ends every link whatever the allowlist says, and closes the bridge's rooms in
 		// Twake Chat.
@@ -597,6 +608,8 @@ export interface Config extends RegistrationSettings, Omit<ServiceSettings, 'mic
 	// How long after its queuing a call of the homeserver outbox that fails for now is still tried
 	// again.
 	readonly homeserverOutboxRetryMs: number;
+	// How long the bridge keeps the ids of a message that crossed.
+	readonly messageIdRetentionMs: number;
 	// Whether this start is the bridge's last, as the platform starts the bridge it deletes.
 	readonly isBeingRemoved: boolean;
 	// How long after its cursor each link's chats are read again, whatever the notifications.
@@ -666,6 +679,7 @@ export function loadConfig(env: NodeJS.ProcessEnv): SettingsResult<Config> {
 			},
 			reactionListingMs: values.REACTION_LISTING_SECONDS * 1_000,
 			homeserverOutboxRetryMs: values.HOMESERVER_OUTBOX_RETRY_SECONDS * 1_000,
+			messageIdRetentionMs: values.MESSAGE_ID_RETENTION_SECONDS * 1_000,
 			isBeingRemoved: values.BEING_REMOVED,
 			reconciliationMs: values.RECONCILIATION_SECONDS * 1_000,
 			photoRereadMs: values.PHOTO_REREAD_SECONDS * 1_000,

@@ -58,6 +58,9 @@ config:
   teamsRetrySeconds: ''
   reactionListingSeconds: ''
   homeserverOutboxRetrySeconds: ''
+  # Defaults to 31536000, a year: how long the bridge keeps the ids of a message that crossed, after
+  # which an edit, a deletion or a reaction no longer reaches the other side.
+  messageIdRetentionSeconds: ''
   shutdownDeadlineMs: ''
   sentryEnvironment: ''
 
@@ -212,6 +215,9 @@ platform:
     bridgeMicrosoftClientId: ''
     # Defaults to the bridge's, info.
     bridgeLogLevel: ''
+    # Defaults to the bridge's, 31536000, a year: how long each bridge keeps the ids of a message
+    # that crossed.
+    bridgeMessageIdRetentionSeconds: ''
     # The console, which the platform serves under /console once the issuer is set, and the
     # Ingress routes: Twake's SSO as the issuer its discovery document names (HTTPS, except on
     # localhost), the ids of the console's public client and of the platform's confidential client,

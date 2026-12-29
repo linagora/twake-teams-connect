@@ -46,6 +46,7 @@ export const inbox = pgTable(
 			.where(sql`state = 'pending'`),
 		index('inbox_pending_chats')
 			.on(table.chatId, table.id)
-			.where(sql`state = 'pending'`)
+			.where(sql`state = 'pending'`),
+		index('inbox_received').on(table.receivedAt)
 	]
 );

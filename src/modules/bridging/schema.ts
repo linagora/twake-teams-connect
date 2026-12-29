@@ -71,7 +71,10 @@ export const messageMappings = pgTable(
 		// so that each edit is handled once; null before the first.
 		handledEditAt: timestamp('handled_edit_at', { withTimezone: true })
 	},
-	(table) => [primaryKey({ columns: [table.teamsChatId, table.teamsMessageId] })]
+	(table) => [
+		primaryKey({ columns: [table.teamsChatId, table.teamsMessageId] }),
+		index('message_mappings_relayed').on(table.relayedAt)
+	]
 );
 
 // Each image of a Teams message the bridge handled, by a digest of its hosted content's id, which
@@ -89,7 +92,10 @@ export const relayedImages = pgTable(
 		eventId: text('event_id'),
 		handledAt: timestamp('handled_at', { withTimezone: true }).notNull().defaultNow()
 	},
-	(table) => [primaryKey({ columns: [table.teamsChatId, table.teamsMessageId, table.imageKey] })]
+	(table) => [
+		primaryKey({ columns: [table.teamsChatId, table.teamsMessageId, table.imageKey] }),
+		index('relayed_images_handled').on(table.handledAt)
+	]
 );
 
 // Each reaction an internal user set in a portal room that the bridge set in Teams, by its event:
@@ -111,8 +117,11 @@ export const sentReactions = pgTable(
 		reactionType: text('reaction_type').notNull(),
 		sentAt: timestamp('sent_at', { withTimezone: true }).notNull().defaultNow()
 	},
-	// Every notified message looks up the reactions the bridge set to it.
-	(table) => [index('sent_reactions_messages').on(table.teamsChatId, table.teamsMessageId)]
+	(table) => [
+		// Every notified message looks up the reactions the bridge set to it.
+		index('sent_reactions_messages').on(table.teamsChatId, table.teamsMessageId),
+		index('sent_reactions_sent').on(table.sentAt)
+	]
 );
 
 // Each reaction of a Teams user the portal room shows, as that user's ghost's m.reaction: who set
@@ -133,6 +142,7 @@ export const relayedReactions = pgTable(
 	(table) => [
 		primaryKey({
 			columns: [table.teamsChatId, table.teamsMessageId, table.teamsUserId, table.reactionKey]
-		})
+		}),
+		index('relayed_reactions_relayed').on(table.relayedAt)
 	]
 );

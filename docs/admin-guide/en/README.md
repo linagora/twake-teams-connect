@@ -236,6 +236,23 @@ Revoking a guest account's sessions in Microsoft Entra does not end its link: Mi
 
 To stop using the integration, ask LINAGORA to remove the bridge with Contact us. Twake Pro refuses to turn off any chat application of your organization, or to delete the organization, while it has a bridge.
 
+## What the bridge keeps
+
+The bridge keeps no text, image or file of a message: they stay in Twake Chat and in Microsoft Teams. Its database, which LINAGORA runs, keeps what tells it who is linked and which messages crossed.
+
+| What | For how long |
+| --- | --- |
+| A link: the person's Twake Chat account, their Microsoft account and the token that Microsoft gave for it, encrypted, with the addresses of the people seen in their chats, which the chat command uses | Until the link ends |
+| Which room shows which chat | Until the room closes, once no internal user with a link is left in the chat |
+| The identifiers of a message that crossed, of its images and files, and of the reactions to it, with its time and, for a message written in Twake Chat, its sender | A year, unless LINAGORA set another time, or until the room closes |
+| The address of a file sent to Microsoft Teams | Seven days, unless LINAGORA set another time |
+| The identifiers of the work done, such as the notifications that Microsoft sent and the calls to Twake Chat | Thirty days |
+| The periods in which each person had a link, which the statements count | After the link ends too, and after the bridge is removed |
+
+A backup of the database holds what the bridge erased until the backup expires. LINAGORA's logs name the messages by their identifiers too, never by their text, and are kept for a time of their own.
+
+Once a message's identifiers are erased, an edit, a deletion or a reaction no longer crosses: the other side keeps the message as it was. The bridge bot says so to the person who edits or deletes it in Twake Chat; a message deleted in Microsoft Teams stays in Twake Chat. A person whose link stayed broken for longer than that does not find the older messages of that time in Twake Chat when they link again.
+
 ## LINAGORA's onboarding app
 
 LINAGORA registers, in its own Microsoft tenant, a second app next to the one the bridge acts through: the onboarding app. It exists so that the platform can set a tenant up for a tenant admin, in that admin's own session. Where a connection URL's page offers it, the tenant admin signs in to the onboarding app and accepts its consent page for their own account alone. The platform then adds the bridge's app to the tenant, grants it its six permissions for every account of the tenant, which Microsoft's page does not show, invites the guest accounts that a partner tenant lacks, assigns the app to the accounts of the people whom the allowlist names for the tenant, requires assignment, deletes the onboarding app from the tenant and keeps no token. What a session leaves, the tenant admin does by hand or with a script, as the tenant pages say. The onboarding app is apart from the bridge's app on purpose: a consent to an app covers every permission registered on it, so the consent to the bridge's app never grants anything of the setup.

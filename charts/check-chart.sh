@@ -218,6 +218,8 @@ expect 'unset reaction listing' "$(env_value REACTION_LISTING_SECONDS)" ''
 expect 'reaction listing' "$(env_value REACTION_LISTING_SECONDS --set config.reactionListingSeconds=60)" '"60"'
 expect 'unset outbox retry' "$(env_value HOMESERVER_OUTBOX_RETRY_SECONDS)" ''
 expect 'outbox retry' "$(env_value HOMESERVER_OUTBOX_RETRY_SECONDS --set config.homeserverOutboxRetrySeconds=172800)" '"172800"'
+expect 'unset message id retention' "$(env_value MESSAGE_ID_RETENTION_SECONDS)" ''
+expect 'message id retention' "$(env_value MESSAGE_ID_RETENTION_SECONDS --set config.messageIdRetentionSeconds=15768000)" '"15768000"'
 
 # The simulator never runs in a cluster: its control surface hands out tokens.
 expect 'Teams adapter' "$(env_value TEAMS_ADAPTER)" '"graph"'
@@ -496,6 +498,11 @@ expect 'platform Service selector' \
 expect 'platform bridges Teams adapter' "$(platform_env_value BRIDGE_TEAMS_ADAPTER)" '"graph"'
 expect 'platform bridges client id' "$(platform_env_value BRIDGE_MICROSOFT_CLIENT_ID)" \
 	'"00000000-0000-4000-8000-000000000000"'
+expect 'platform bridges unset message id retention' \
+	"$(platform_env_value BRIDGE_MESSAGE_ID_RETENTION_SECONDS)" ''
+expect 'platform bridges message id retention' \
+	"$(platform_env_value BRIDGE_MESSAGE_ID_RETENTION_SECONDS \
+		--set platform.config.bridgeMessageIdRetentionSeconds=15768000)" '"15768000"'
 expect 'platform bridges release' "$(platform_env_value BRIDGE_SENTRY_RELEASE)" '"0.1.0"'
 
 # The public address takes browsers and Graph to the bridges' public paths, which the public

@@ -1392,6 +1392,49 @@ export async function fetchPortalRoomOpenedAt(url: string, roomId: string): Prom
 	});
 }
 
+// The tables that hold the ids of the messages that crossed, with their chat's.
+const CHAT_ID_TABLES = [
+	'message_mappings',
+	'relayed_images',
+	'relayed_reactions',
+	'sent_reactions',
+	'send_queue'
+] as const;
+
+// How many entries each table holds of the messages the bridge carried, of their events, or of what
+// it handled of them.
+export async function countMessageIds(url: string): Promise<Record<string, number>> {
+	return withConnection(url, async (sql) => {
+		const counts: Record<string, number> = {};
+		for (const table of [
+			...CHAT_ID_TABLES,
+			'inbox',
+			'homeserver_outbox',
+			'homeserver_transactions'
+		]) {
+			const [row] = await sql<
+				{ count: number }[]
+			>`select count(*)::int as count from ${sql(table)}`;
+			counts[table] = row?.count ?? 0;
+		}
+		return counts;
+	});
+}
+
+// How many of them are of the chat's messages.
+export async function countChatIds(url: string, chatId: string): Promise<number> {
+	return withConnection(url, async (sql) => {
+		let total = 0;
+		for (const table of CHAT_ID_TABLES) {
+			const [row] = await sql<{ count: number }[]>`
+				select count(*)::int as count from ${sql(table)} where teams_chat_id = ${chatId}
+			`;
+			total += row?.count ?? 0;
+		}
+		return total;
+	});
+}
+
 async function withConnection<T>(url: string, work: (sql: Sql) => Promise<T>): Promise<T> {
 	const sql = postgres(url, { max: 1, onnotice: () => undefined });
 	try {
