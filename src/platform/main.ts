@@ -12,6 +12,7 @@ import { registerAdminApi } from './api.js';
 import { registerApplications } from './applications/index.js';
 import { startBridge, type BridgeRunnerDeps } from './bridges/creation.js';
 import { followHomeserverPattern } from './bridges/homeserver-url.js';
+import { changeSealingKey } from './bridges/key-change.js';
 import { makeLinkPeriodsCopy } from './bridges/link-periods.js';
 import { makeBridgeLocks } from './bridges/locks.js';
 import { renderPlatformMetrics } from './bridges/metrics.js';
@@ -55,6 +56,11 @@ const MIGRATION_HISTORY: MigrationHistory = {
 async function start(config: PlatformConfig, logger: Logger): Promise<void> {
 	const database = connectDatabase(config.databaseUrl);
 	await migrateUnderLock(database, MIGRATION_HISTORY);
+	const secretBox = makeSecretBox(config.secretKey);
+	if (config.previousSecretKey !== null) {
+		const boxes = { previous: makeSecretBox(config.previousSecretKey), current: secretBox };
+		await changeSealingKey(database, boxes, logger);
+	}
 	await followHomeserverPattern(database, config.organizationPatterns.homeserverUrl, logger);
 	const metrics = makePlatformMetrics();
 	const processes = makeBridgeProcesses({
@@ -82,7 +88,7 @@ async function start(config: PlatformConfig, logger: Logger): Promise<void> {
 	const deps: BridgeRunnerDeps = {
 		config,
 		database,
-		secretBox: makeSecretBox(config.secretKey),
+		secretBox,
 		processes,
 		locks: makeBridgeLocks(),
 		told: makeToldTenants(),

@@ -234,6 +234,7 @@ The chart runs the platform, which runs the bridge of each Twake Workplace B2B o
    | `PLATFORM_ADMIN_TOKEN` | At least 32 random characters, such as `openssl rand -hex 32`'s: the platform admins and their command line call the admin API with it |
    | `PLATFORM_DASHBOARD_TOKEN`, `PLATFORM_TWAKE_PRO_TOKEN` | Optional, each as long and as random as the admin token, and different from it and from each other, or the platform stops at startup: the tokens of the Twake dashboard and of Twake Pro, which read the platform and change it on the internal listener ([Twake Pro and the Twake dashboard](#twake-pro-and-the-twake-dashboard)). An application whose token is not set is not served |
    | `PLATFORM_SECRET_KEY` | `openssl rand -base64 32`, kept: the bridges' tokens and keys, sealed in the platform's database, open under it alone |
+   | `PLATFORM_PREVIOUS_SECRET_KEY` | Only while that key changes: the key before it ([A new key for the bridges' secrets](#a-new-key-for-the-bridges-secrets)) |
    | `PLATFORM_DATABASE_ADMIN_URL` | The `postgres://` URL of the role that creates the bridges' databases |
    | `CONTROL_PLANE_TOKEN` | The platform's own token on the chat control plane, at least 16 random characters, such as `openssl rand -hex 32`'s: the same value as the control plane's `TEAMS_CONNECT_TOKEN`, which the deployment team sets |
    | `BRIDGE_MICROSOFT_CLIENT_CERTIFICATE` | The certificate of the platform's app registration (ADR 0010), in PEM, which every bridge signs in with, and the platform itself reads tenants with: the environment's own, which `scripts/setup-linagora-app.ps1` writes to the environment's OpenBao ([setup-m365.md](setup-m365.md#the-platforms-app-registration)) |
@@ -273,6 +274,17 @@ The chart runs the platform, which runs the bridge of each Twake Workplace B2B o
 10. **Its resources**: an estimate, since no platform ran yet. The bridge alone used 234 MiB when idle in the development stack on 2026-12-06, and each bridge is a process of the platform's pod, so that `platform.resources` grows with the bridges: the chart's request holds the platform and a bridge, its limit about a dozen.
 
 To check it: `kubectl -n <namespace> port-forward deploy/<release>-platform 8081`, then `curl -s localhost:8081/health/ready` answers `{"ready":true,"failing":[]}`, or names `database` until the platform's database answers, and `publicListener` until its public listener accepts connections. `kubectl -n <namespace> exec deploy/<release>-platform -- env PLATFORM_URL=http://127.0.0.1:8081 node dist/platform/cli.js bridges list` lists the bridges, with their state and their count of links, and `trace list` the changes made to them, newest first, with their author, their targets and how they ended. The same command with `bridges connection-url <bridge id> --role partner` prints the URL that a tenant admin opens to connect their tenant to that bridge, `bridges connection-urls <bridge id>` lists the URLs of the bridge that are still pending, and `bridges revoke-connection-url <bridge id> <connection id>` revokes one ([setup-m365.md](setup-m365.md#connect-a-tenant-through-a-connection-url)).
+
+## A new key for the bridges' secrets
+
+`PLATFORM_SECRET_KEY` seals each bridge's tokens and keys in the platform's database. To change it, because it leaked or because its time has come:
+
+1. Make the new key: `openssl rand -base64 32`.
+2. In the platform's Secret, put the key in use under `PLATFORM_PREVIOUS_SECRET_KEY` and the new one under `PLATFORM_SECRET_KEY`, then start the platform again: `kubectl -n <namespace> rollout restart deploy/<release>-platform`, which an upgrade of the release does by itself when the keys are under `platform.secretEnv`.
+3. The platform seals each bridge's secrets under the new key before it starts any bridge, and logs `bridge's secrets sealed under the new key` for each, then `the previous key seals no bridge any more`. A platform stopped before that line goes on at its next start. A line `neither key opens the bridge's secrets` names a bridge that a third key sealed, which cannot start: put that key back as the previous one.
+4. Remove `PLATFORM_PREVIOUS_SECRET_KEY` from the Secret, and start the platform again.
+
+The bridges' secrets stay the same, so that no link breaks and no organization's Twake Chat restarts: the bridges stop for the platform's two starts alone. A connection under way in Microsoft's pages starts again from its connection URL, and the page of a setup left incomplete no longer shows its update URL: a platform admin or an organization admin makes another. A backup made before the change opens under the previous key alone: keep that key as long as those backups.
 
 ## The console
 
