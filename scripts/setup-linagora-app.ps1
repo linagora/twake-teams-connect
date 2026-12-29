@@ -335,13 +335,16 @@ function Assert-WorkAccount {
 	}
 }
 
-# Reading the secret is not enough: a key OpenBao lets this shell write but not read would look
-# missing, and every run would make another certificate.
+# Writing the secret is not enough: a key OpenBao lets this shell write but not read would look
+# missing, and every run would make another certificate. Without the patch right, bao kv patch reads the
+# secret and writes it back whole, unless it changed meanwhile (openbao 2.7.4's
+# internal/command/kv_patch.go, read and tried on 2026-12-29).
 function Assert-OpenBaoAccess {
 	$answer = Invoke-Bao @('token', 'capabilities') @("$OpenBaoMount/data/$OpenBaoPath")
 	$allowed = @(if ($null -ne $answer) { $answer.Trim() -split ',\s*' })
-	if (-not ($allowed -contains 'root' -or ($allowed -contains 'read' -and $allowed -contains 'patch'))) {
-		throw "OpenBao does not let this shell read and patch $OpenBaoSecret`: sign in to it, bao login -method=oidc."
+	$writes = $allowed -contains 'patch' -or $allowed -contains 'update'
+	if (-not ($allowed -contains 'root' -or ($allowed -contains 'read' -and $writes))) {
+		throw "OpenBao does not let this shell read and write $OpenBaoSecret`: sign in to it, bao login -method=oidc."
 	}
 }
 

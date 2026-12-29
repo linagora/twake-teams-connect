@@ -1145,10 +1145,13 @@ Describe 'The platform admin''s script for the LINAGORA app' {
 			(Get-Fake).Events | Should -BeNullOrEmpty
 		}
 
-		It 'stops when OpenBao does not let the shell read and patch the secret' {
-			(Get-Fake).BaoCapabilities = 'read, update'
+		It 'stops when OpenBao does not let the shell <Lacks> the secret' -ForEach @(
+			@{ Lacks = 'read'; Capabilities = 'create, list, patch, update' }
+			@{ Lacks = 'write'; Capabilities = 'list, read' }
+		) {
+			(Get-Fake).BaoCapabilities = $Capabilities
 
-			{ Invoke-Setup } | Should -Throw '*read and patch secret/cicd in twake/dev*bao login -method=oidc*'
+			{ Invoke-Setup } | Should -Throw '*read and write secret/cicd in twake/dev*bao login -method=oidc*'
 			(Get-Fake).Events | Should -BeNullOrEmpty
 		}
 
