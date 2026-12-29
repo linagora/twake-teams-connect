@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+import { and, isNotNull, ne, sql } from 'drizzle-orm';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 
 import { isSameSecret } from '../infra/crypto.js';
@@ -63,7 +65,11 @@ export function registerTransactionRoutes(app: FastifyInstance, deps: Transactio
 			}
 			const events = transaction.events.filter((event) => !deps.isBridgeUser(event.sender));
 			try {
-				const { outcome, afterCommit } = await applyTransaction(deps, transactionId, events);
+				const { outcome, afterCommit } = await applyTransaction(
+					deps,
+					{ id: transactionId, eventsDigest: computeEventsDigest(transaction.eventIds) },
+					events
+				);
 				deps.metrics.homeserverTransactions.inc({ outcome });
 				deps.logger.info(
 					{ transactionId, outcome, events: events.length, ignored: transaction.ignored },
@@ -85,9 +91,13 @@ export function registerTransactionRoutes(app: FastifyInstance, deps: Transactio
 	);
 }
 
+function computeEventsDigest(eventIds: readonly string[]): string {
+	return createHash('sha256').update(eventIds.join('\n')).digest('base64url');
+}
+
 async function applyTransaction(
 	deps: TransactionRouteDeps,
-	transactionId: string,
+	{ id, eventsDigest }: { readonly id: string; readonly eventsDigest: string },
 	events: readonly InboundEvent[]
 ): Promise<AppliedTransaction> {
 	const afterCommit: Array<() => Promise<void>> = [];
@@ -97,12 +107,19 @@ async function applyTransaction(
 	const outcome = await deps.database.db.transaction(async (tx): Promise<TransactionOutcome> => {
 		const recorded = await tx
 			.insert(homeserverTransactions)
-			.values({ id: transactionId })
-			.onConflictDoNothing()
+			.values({ id, eventsDigest })
+			.onConflictDoUpdate({
+				target: homeserverTransactions.id,
+				set: { eventsDigest, appliedAt: sql`now()` },
+				setWhere: and(
+					isNotNull(homeserverTransactions.eventsDigest),
+					ne(homeserverTransactions.eventsDigest, eventsDigest)
+				)
+			})
 			.returning({ id: homeserverTransactions.id });
 		if (recorded.length === 0) return 'duplicate';
 		for (const event of events) {
-			for (const handle of deps.handlers) await handle(tx, event, leave, transactionId);
+			for (const handle of deps.handlers) await handle(tx, event, leave, id);
 		}
 		return 'applied';
 	});

@@ -4181,3 +4181,11 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Why: a command in the pod would leave a platform that runs with the key it was started with, and bridges created meanwhile sealed under it. A start has every bridge stopped, reads both keys from the Secret that the deployment team changes anyway, and finishes by itself what a stop left.
 - Limits: the bridges stop twice, for the platform's two starts. The code verifiers of connections under way and the update URLs that the pages of incomplete setups show are not sealed again: both are made anew on demand. A backup opens under the key it was made with.
 - Scope: `src/platform/bridges/key-change.ts`, `src/platform/main.ts`, `docs/deploy.md` (#551).
+
+## 2026-12-29, [Architecture] The bridge knows a homeserver transaction by its id and its events
+
+- Decision: the bridge keeps a digest of each homeserver transaction's event ids with its id. A transaction whose id it knows is a duplicate when its events are the same, and is applied when they are others.
+- Decided by: the agent on 2026-12-29, to be confirmed by the maintainer
+- Why: the trial of a restore (#551) lost a message. The homeserver, started again on SQLite, had given its transaction the id of an earlier one, and the bridge dropped it as a duplicate, without a notice. On Postgres the same comes when an organization's Synapse database is restored from a backup: its sequence of ids goes back, and each message that people write goes nowhere until the ids pass the last one that the bridge knows.
+- Limits: a transaction applied before this change counts by its id alone. No run has restored a Synapse on Postgres: that its sequence goes back is read in its code.
+- Scope: `src/homeserver/transactions.ts`, the migration `0039_homeserver_transaction_digest` (#551).

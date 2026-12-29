@@ -28,6 +28,27 @@ describe('the homeserver transactions', () => {
 		expect(answers.filter((answer) => answer.body?.startsWith('Commandes'))).toHaveLength(1);
 	});
 
+	// Synapse numbers its transactions from its database: restored from a backup, or on SQLite started
+	// again, it gives new transactions the ids of earlier ones.
+	it('applies a transaction with the id of an earlier one and other events, once', async () => {
+		const alice = await stack().registerUser('alice');
+		const roomId = await stack().openDirectChat(alice);
+		const transactionId = randomUUID();
+		const earlier = [makeTextEvent(alice, roomId, 'help')];
+		const later = [makeTextEvent(alice, roomId, 'help')];
+
+		expect(await stack().putTransaction(transactionId, earlier)).toBe(200);
+		expect(await stack().putTransaction(transactionId, later)).toBe(200);
+		expect(await stack().putTransaction(transactionId, later)).toBe(200);
+		await alice.sendText(roomId, 'bonjour');
+		const answers = await waitForValue(async () => {
+			const messages = await alice.fetchMessages(roomId, stack().botUserId);
+			return messages.at(-1)?.body?.startsWith('Commande inconnue') === true ? messages : null;
+		}, 'the answer to the later message');
+
+		expect(answers.filter((answer) => answer.body?.startsWith('Commandes'))).toHaveLength(2);
+	});
+
 	it('keeps nothing of a delivery that fails, so the next one applies the transaction', async () => {
 		const alice = await stack().registerUser('alice');
 		const roomId = await stack().openDirectChat(alice);
