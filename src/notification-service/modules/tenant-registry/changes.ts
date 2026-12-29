@@ -4,6 +4,7 @@ import type { DatabaseHandle } from '../../../infra/db.js';
 import type { HomeTenant } from '../../config.js';
 import { activityNotifications } from '../activity-notifications/schema.js';
 import { pairings } from '../pairing/schema.js';
+import { toHomeTenant } from './registry.js';
 import { tenants } from './schema.js';
 
 export interface RegisteredTenant extends HomeTenant {
@@ -19,21 +20,22 @@ export interface ErasedWithTenant {
 
 export async function listTenants(database: DatabaseHandle): Promise<RegisteredTenant[]> {
 	const rows = await database.db.select().from(tenants).orderBy(tenants.addedAt, tenants.id);
-	return rows.map(({ id, serverName, homeserverUrl, addedAt }) => ({
-		id,
-		homeserver: { url: homeserverUrl, name: serverName },
-		addedAt
-	}));
+	return rows.map((held) => ({ ...toHomeTenant(held), addedAt: held.addedAt }));
 }
 
 // Whether it added the home tenant: the registry keeps one it holds already as it is.
 export async function addTenant(
 	database: DatabaseHandle,
-	{ id, homeserver }: HomeTenant
+	{ id, homeserver, catalogAppId }: HomeTenant
 ): Promise<boolean> {
 	const added = await database.db
 		.insert(tenants)
-		.values({ id, serverName: homeserver.name, homeserverUrl: homeserver.url })
+		.values({
+			id,
+			serverName: homeserver.name,
+			homeserverUrl: homeserver.url,
+			teamsAppCatalogId: catalogAppId
+		})
 		.onConflictDoNothing()
 		.returning({ id: tenants.id });
 	return added.length > 0;

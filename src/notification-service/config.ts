@@ -18,6 +18,10 @@ import {
 // Synapse calls an HTTP pusher's push gateway only at this path (spec #188, Synapse v1.160.0).
 export const PUSH_GATEWAY_PATH = '/_matrix/push/v1/notify';
 
+// The id by which a deep link names the Teams app: in the tenant's org catalog, or, for an app of the
+// Teams Store, in its manifest.
+export const teamsAppCatalogId = z.guid('Not an app id').transform((id) => id.toLowerCase());
+
 // The Twake Chat tab's entity id, which the Teams app's manifest declares and each deep link to the
 // tab names: at most 64 characters in the manifest (Microsoft's schema of manifest 1.17, read
 // 2026-12-17).
@@ -29,7 +33,7 @@ const notificationServiceSchema = z
 	.object({
 		...serviceShape,
 		TWAKE_CHAT_URL: twakeChatShape.TWAKE_CHAT_URL,
-		TEAMS_APP_CATALOG_ID: setting(z.guid('Not an app id')),
+		TEAMS_APP_CATALOG_ID: setting(teamsAppCatalogId),
 		TEAMS_TAB_ENTITY_ID: tabEntityId,
 		PUSH_GATEWAY_URL: setting(
 			httpUrl.refine((url) => new URL(url).pathname === PUSH_GATEWAY_PATH, {
@@ -115,6 +119,8 @@ export interface Homeserver {
 export interface HomeTenant {
 	readonly id: string;
 	readonly homeserver: Homeserver;
+	// The Teams app's id in this tenant's own org catalog; null where the settings' id names it.
+	readonly catalogAppId: string | null;
 }
 
 // What a deep link to the Twake Chat tab names: the app id the Teams admin center gives the Teams
@@ -178,7 +184,7 @@ function toTenants(
 ): Pick<NotificationServiceConfig, 'appTenantId' | 'homeTenant'> {
 	const { HOME_TENANT_ID: id, HOMESERVER_URL: url, HOMESERVER_NAME: name } = values;
 	if (id !== undefined && url !== undefined && name !== undefined) {
-		return { appTenantId: id, homeTenant: { id, homeserver: { url, name } } };
+		return { appTenantId: id, homeTenant: { id, homeserver: { url, name }, catalogAppId: null } };
 	}
 	if (values.MICROSOFT_APP_TENANT_ID === undefined) {
 		throw new Error('The settings name neither a home tenant nor the tenant of the app');

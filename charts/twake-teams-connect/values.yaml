@@ -127,7 +127,8 @@ notificationService:
     # Defaults to 31536000, a year: how long a pairing stays without a push for it, past which it is
     # erased.
     pairingMaxIdleSeconds: ''
-    # Required: the Teams app's id in the organization's app catalog.
+    # Required: the Teams app's id in the organization's app catalog. With microsoftAppTenantId, the
+    # Teams Store's app's: the tenant registry holds the id of a home tenant that has another.
     teamsAppCatalogId: ''
     # Defaults to twake-chat, as the Teams app package's does: both name the same tab.
     teamsTabEntityId: ''

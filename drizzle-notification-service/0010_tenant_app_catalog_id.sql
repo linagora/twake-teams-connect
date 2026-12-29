@@ -1,0 +1,1 @@
+ALTER TABLE "notification_service"."tenants" ADD COLUMN "teams_app_catalog_id" uuid;

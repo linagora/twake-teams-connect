@@ -45,6 +45,7 @@ import {
 	makeRegistrySettings,
 	makeTenantOf,
 	pairInNewTenant,
+	pairInTenant,
 	startRegistryService,
 	TenantRegistryCommands,
 	type PairedColleague,
@@ -145,14 +146,18 @@ describe('the tenant registry', () => {
 			exitCode: 1,
 			stderr: [`The registry does not hold the tenant ${unknownId}`]
 		});
-		const wrong = ['--tenant', 'sponsor', '--homeserver-url', 'http://matrix.sponsor.example/chat'];
+		const wrong = [
+			...['--tenant', 'sponsor', '--homeserver-url', 'http://matrix.sponsor.example/chat'],
+			...['--teams-app-catalog-id', 'twake-chat']
+		];
 		const refused = await registry.run('add', ...wrong);
 		expect(refused.exitCode).toBe(1);
-		expect(refused.stderr.slice(0, 5)).toEqual([
+		expect(refused.stderr.slice(0, 6)).toEqual([
 			'--tenant: Not a tenant id',
 			'--server-name: Missing',
 			'--homeserver-url: Not an https URL',
 			'--homeserver-url: More than the address of a server',
+			'--teams-app-catalog-id: Not an app id',
 			'usage: tenants list'
 		]);
 
@@ -262,6 +267,40 @@ describe('the tenant registry', () => {
 		]);
 		for (const { token } of tokens) getLogGuard().addCanary(token);
 		expect(await isReady(service.httpUrl)).toBe(true);
+	});
+
+	it("links each activity notification to the app's id in the home tenant's own app catalog where the registry holds one, and to the settings' for the others", async () => {
+		const appId = randomUUID();
+		const running = await startRegistryService(services(), homeserver(), {
+			TEAMS_APP_CATALOG_ID: appId
+		});
+		const { service, registry } = running;
+		const appIdInCatalog = randomUUID();
+		const tenant = { ...makeTenantOf(homeserver()), teamsAppCatalogId: appIdInCatalog };
+
+		// The Teams admin center shows ids in lowercase, and an admin may type one otherwise.
+		const typed = { ...tenant, teamsAppCatalogId: appIdInCatalog.toUpperCase() };
+		expect(await registry.add(typed)).toEqual(tenant);
+		expect(await registry.list()).toEqual([{ ...tenant, addedAt: expect.any(String) }]);
+		const { tenantId } = tenant;
+		const withItsOwn = await pairInTenant(running, homeserver(), getLogGuard(), tenantId);
+		const other = await pairColleague(running);
+
+		await postPush(service, makeMessagePush(withItsOwn.pushkey, makeMessage()));
+		await waitForSent(service, 1);
+		await postPush(service, makeMessagePush(other.pushkey, makeMessage()));
+		await waitForSent(service, 2);
+
+		const received = await service.simulator.listActivityNotifications();
+		expect(
+			received.map(({ request, ...notification }) => ({
+				tenantId: notification.tenantId,
+				path: new URL(request.topic.webUrl).pathname
+			}))
+		).toEqual([
+			{ tenantId, path: `/l/entity/${appIdInCatalog}/twake-chat` },
+			{ tenantId: other.tenantId, path: `/l/entity/${appId}/twake-chat` }
+		]);
 	});
 
 	it('takes one object id in two home tenants for two people: each gets their own activity notification of an event, and Microsoft no longer knowing one ends their pairing alone', async () => {

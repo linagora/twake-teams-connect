@@ -16,6 +16,14 @@ export interface TenantRegistry {
 	computeTenantId(column: PgColumn): SQL<string | null>;
 }
 
+export function toHomeTenant(held: typeof tenants.$inferSelect): HomeTenant {
+	return {
+		id: held.id,
+		homeserver: { url: held.homeserverUrl, name: held.serverName },
+		catalogAppId: held.teamsAppCatalogId
+	};
+}
+
 // The registry of the one home tenant that the settings name, which reads nothing from the
 // database, or else the database's, which the bridge admin's commands change while the service runs.
 export function makeTenantRegistry(
@@ -34,9 +42,7 @@ export function makeTenantRegistry(
 	return {
 		findTenant: async (tenantId) => {
 			const [held] = await database.db.select().from(tenants).where(eq(tenants.id, tenantId));
-			return held === undefined
-				? null
-				: { id: held.id, homeserver: { url: held.homeserverUrl, name: held.serverName } };
+			return held === undefined ? null : toHomeTenant(held);
 		},
 		holdTenant: async (tx, tenantId) => {
 			const held = await tx

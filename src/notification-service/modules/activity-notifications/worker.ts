@@ -347,10 +347,12 @@ async function sendActivityNotification(
 	if (roomId === null || senderName === null) {
 		throw new Error('A due activity notification has no room or no sender');
 	}
+	const tenant = await deps.registry.findTenant(tenantId);
+	const tab = { ...deps.tab, catalogAppId: tenant?.catalogAppId ?? deps.tab.catalogAppId };
 	const isAppNotInstalled = await withLogContext(
 		{ correlationId: makeMatrixCorrelationId(eventId) },
 		async () => {
-			const request = makeActivityNotificationRequest(deps.tab, {
+			const request = makeActivityNotificationRequest(tab, {
 				teamsUserId,
 				eventId,
 				kind,
