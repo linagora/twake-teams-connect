@@ -1,5 +1,8 @@
+import { randomBytes } from 'node:crypto';
+import postgres from 'postgres';
 import { afterAll, afterEach, beforeAll, describe, expect, inject, it } from 'vitest';
 
+import { makeToken } from './harness/bridge-process.js';
 import { startFakeWorkplace, type FakeWorkplace } from './harness/fake-workplace.js';
 import { hideIssuedTokens } from './harness/linking.js';
 import {
@@ -294,6 +297,43 @@ describe("the platform's supervision of its bridges", () => {
 			"the bridge's start in the platform's lines"
 		);
 	}, 300_000);
+
+	it('starts the bridges that Postgres refused as the platform started, once it answers, their checks failing until then', async () => {
+		const role = `admin_${randomBytes(4).toString('hex')}`;
+		const password = makeToken();
+		const admin = postgres(inject('postgresAdminUrl'), { max: 1 });
+		try {
+			await admin.unsafe(`create role ${role} superuser nologin password '${password}'`);
+			const adminUrl = new URL(inject('postgresAdminUrl'));
+			adminUrl.username = role;
+			adminUrl.password = password;
+			await platform.restart({ PLATFORM_DATABASE_ADMIN_URL: adminUrl.toString() });
+			const bridgeIds = [east.bridge.id, west.bridge.id];
+			const readChecks = async (): Promise<readonly Readonly<Record<string, number>>[]> => {
+				const { text } = await readText(`${platform.internalUrl}/metrics`);
+				return bridgeIds.map((id) => findBridgeChecks(text, id));
+			};
+			await waitUntil(
+				async () =>
+					bridgeIds.every(
+						(id) => platform.findBridgeLogLines(id, 'bridge failed to start').length > 0
+					),
+				'both starts to fail'
+			);
+			const failing = { live: 0, ready: 0, metrics: 0 };
+			expect(await readChecks()).toEqual([failing, failing]);
+
+			await admin.unsafe(`alter role ${role} login`);
+
+			await waitUntil(
+				async () => (await readChecks()).every((checks) => checks['ready'] === 1),
+				'both bridges to be ready',
+				{ timeoutMs: 120_000 }
+			);
+		} finally {
+			await admin.end();
+		}
+	}, 240_000);
 
 	it('stops its bridges gracefully on SIGTERM, then itself, with exit code 0', async () => {
 		await waitUntil(
