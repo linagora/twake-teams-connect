@@ -324,3 +324,33 @@ The platform answers the reads of Twake Pro and of the Twake dashboard on its in
 To check that the platform's public address serves nothing of this, from outside the cluster and without a token: `curl -s -o /dev/null -w '%{http_code}' https://<host>/dashboard/organizations` and the same for `https://<host>/twake-pro/organizations/<organization id>` answer `404`.
 
 To check it from inside: `kubectl -n <namespace> port-forward deploy/<release>-platform 8081`, then `curl -s -H "Authorization: Bearer $PLATFORM_DASHBOARD_TOKEN" localhost:8081/dashboard/organizations` answers the organizations, and the same call with any other token answers `401`. For Twake Pro, `curl -s -H "Authorization: Bearer $PLATFORM_TWAKE_PRO_TOKEN" -H "x-actor: <the admin's address, URL-encoded>" localhost:8081/twake-pro/organizations/<organization id>` answers the organization for its owner or an admin, and `403` for anyone else.
+
+## The sponsor's bridge on the pilot's first day
+
+What the platform admin does to give the sponsor its bridge, once the platform runs in production ([The platform](#the-platform)) with its console ([The console](#the-console)) and Twake Pro ([Twake Pro and the Twake dashboard](#twake-pro-and-the-twake-dashboard)). The sponsor's own part is in the [admin guide](admin-guide/en/README.md), [in French too](admin-guide/fr/README.md), which its organization admin gets before that day. The commands below run as the ones that check the platform, at the end of [The platform](#the-platform).
+
+The days before, so that the day itself waits for nobody:
+
+1. **The platform answers**: its checks pass, `bridges list` tells no bridge of the sponsor's organization, and the platform admin signs in to the console.
+2. **The organization is ready**: the console's Organizations page lists it as Deployed. The control plane registers no bridge on an organization that is suspended, whose last deployment did not succeed, or that runs a twake chart older than 0.8.20: the deployment team mends that first.
+3. **LINAGORA's two apps are ready**: `scripts/setup-linagora-app.ps1 -WhatIf`, with production's values, has no change to list ([setup-m365.md](setup-m365.md#the-platforms-app-registration)), and Microsoft shows the LINAGORA app's publisher as verified ([ADR 0010](adr/0010-one-verified-linagora-entra-app-for-every-sponsor.md)).
+4. **Twake Pro shows the section**: the Twake team opened it for the organization, and the organization admin sees it there.
+5. **The people are chosen**: the organization admin has the list of the first people, with the tenants where each has an account and the one email address that these accounts carry ([admin guide](admin-guide/en/README.md#2-decide-who-needs-an-account-where), step 2). One of them can try it with you that day.
+6. **The tenant admins are free that day**: the administrator of each tenant holds the Cloud Application Administrator or the Application Administrator role, and the Guest Inviter or the User Administrator role too in a partner tenant that restricts who may invite guests. Each has read the page written for them, [the home tenant](admin-guide/en/home-tenant.md) or [a partner tenant](admin-guide/en/partner-tenant.md).
+
+That day:
+
+1. **Create the bridge.** On the console's Organizations page, select Create the bridge for the organization, check the server name and the two addresses that it proposes, and confirm; or run `bridges create --organization <id> --server-name <name> --homeserver-url <url> --twake-chat-url <url>`. The bridge then waits for its home tenant: it has its database and no registration, so that nothing changed for the organization's people. Its language is French, unless the command names another with `--language`; `bridges set-language` changes it.
+2. **Connect the home tenant.** The organization admin asks for its connection URL in Twake Pro, with the people who have an account there, and sends it to the tenant admin. The URL works once, for seven days by default. When the tenant admin's session has connected the tenant, the platform has the control plane register the bridge, which updates the organization's Twake Chat: its Synapse starts again, since it reads its registrations as it starts, and Twake Chat may not answer for a moment. Agree on an hour that suits the sponsor. On Twake's development platform, on 2026-12-21, the bridge ran 23 seconds after the consent ([test-report.md](test-report.md#platform-console)).
+3. **Check that it runs.** The console shows the bridge as Running, and `bridges show <bridge id>` tells the state `running`, no `failedStep`, and the home tenant.
+4. **Connect each partner tenant**, in the same way, once the bridge runs: a tenant connected while it starts waits for it, and its page may time out though the tenant is connected. The bridge starts again with the tenant in a few seconds, and Synapse does not.
+5. **Follow the first person.** The bridge bot writes to each person of the allowlist in Twake Chat. This one opens the sign-in URL that it sends, and signs in to Microsoft with the account of that tenant: the bot confirms the link, and their Teams chats of the last thirty days show as rooms. They write to a Teams user, who answers, and each message shows on the other side. `bridges list` counts the link.
+
+If something stops:
+
+- **The creation**: the console tells the step that failed, as `bridges show` does, and Create again goes on from there.
+- **A tenant's session**: the page names each step that it left and the roles that the step needs, and gives an update URL that makes the steps left once the account has one of them.
+- **A connection URL**: `bridges connection-urls <bridge id>` tells why a pending one last failed, and `trace list --organization <id>` lists every change and every failure, newest first.
+- **A person whose sign-in is refused** used an account of another tenant, or one whose address is not the one of their allowlist entry. The page tells which ([admin guide](admin-guide/en/README.md#what-an-internal-user-sees)), and the organization admin corrects a wrong address in Twake Pro.
+
+To give up, `bridges delete <bridge id>` ends the links, tells the people in Twake Chat, takes the bridge off the organization's Synapse, which starts again, and erases the bridge's database. It cannot be undone. The people keep their rooms with their history, and the app and the guest accounts stay in the tenants until their admins remove them.
