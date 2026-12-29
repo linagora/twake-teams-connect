@@ -713,6 +713,8 @@ export const VIETNAMESE: Catalogue = {
 				'Tin nhắn này không bị xóa trong Teams: những người trò chuyện với bạn trong Teams vẫn thấy tin nhắn.',
 			notSent:
 				'Tin nhắn này không được gửi đến Teams: cầu nối không chuyển loại tin nhắn này đến đó.',
+			roomForgotten:
+				'Tin nhắn này không được gửi đến Teams: phòng này không còn được kết nối với cuộc trò chuyện Teams của nó. Vui lòng viết trong phòng mới nhất của cuộc trò chuyện này; nếu chưa có, phòng đó sẽ mở khi có tin nhắn tiếp theo từ Teams.',
 			editNotShown:
 				'Tin nhắn này đã được chỉnh sửa trong Teams, nhưng bản chỉnh sửa không thể hiển thị tại đây: vui lòng mở Teams để xem.',
 			inviteRevokedGroup:

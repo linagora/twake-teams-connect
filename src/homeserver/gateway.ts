@@ -395,6 +395,10 @@ export interface HomeserverGateway {
 	giveBotPower(creatorGhostId: string, roomId: string): Promise<HomeserverCallResult>;
 	// The room's members, read as the bridge bot, which must be in the room.
 	listRoomMembers(roomId: string): Promise<HomeserverResult<readonly RoomMembership[]>>;
+	// Whether the bridge bot is in the room and the room is a portal room that this bridge opened, as
+	// its state tells: the bridge created it, and marked it with its Teams chat. A direct chat that the
+	// bot opened has no such mark.
+	isInPortalRoom(roomId: string): Promise<HomeserverResult<boolean>>;
 	// A replacement of the poster's own text message with a new text; its event id. It names the
 	// message it replaces, never a replacement, with the same sender and type (Event replacements,
 	// v1.19, read 2026-12-13); its body, a star before the text as the specification's examples
@@ -877,6 +881,27 @@ export function makeHomeserverGateway(config: Config): HomeserverGateway {
 			});
 			return { ok: true, value: members };
 		},
+		isInPortalRoom: async (roomId) => {
+			const state = await fetchRoomState(roomId);
+			if (!state.ok) return state.failure.status === 403 ? { ok: true, value: false } : state;
+			// A bot that left the room still reads its state: the homeserver refuses it only to one who
+			// "weren't previously a member of the room" (matrix-org/matrix-spec a54c00c, rooms.yaml, read
+			// 2026-12-29).
+			const isIn = state.value.some(
+				({ type, state_key: stateKey, content }) =>
+					type === 'm.room.member' &&
+					stateKey === appservice.botUserId &&
+					content.membership === 'join'
+			);
+			const isOwn = state.value.some(
+				({ type, sender }) => type === 'm.room.create' && appservice.isNamespacedUser(sender)
+			);
+			const isMarked = state.value.some(
+				({ type, state_key: stateKey }) =>
+					type === BRIDGE_INFO_TYPES[0] && stateKey.startsWith(BRIDGE_INFO_KEY_PREFIX)
+			);
+			return { ok: true, value: isIn && isOwn && isMarked };
+		},
 		sendTextEdit: (poster, roomId, eventId, text, matrixTransactionId) =>
 			sendAs(poster, send(roomId, matrixTransactionId), {
 				msgtype: 'm.text',
@@ -1186,6 +1211,9 @@ function makePortalRoomBody(
 	};
 }
 
+const BRIDGE_INFO_TYPES = ['m.bridge', 'uk.half-shot.bridge'] as const;
+const BRIDGE_INFO_KEY_PREFIX = 'com.linagora.twake_teams_connect://msteams/';
+
 // The bridge information of MSC2346, under the proposal's type, m.bridge, and under
 // uk.half-shot.bridge, which the proposal, still open, lets a bridge use in its place
 // (matrix-org/matrix-spec-proposals#2346 at commit 4991806, read 2026-12-16): a client may read
@@ -1196,8 +1224,8 @@ function makeBridgeInfoState(teamsChatId: string, botUserId: string): Record<str
 		protocol: { id: 'msteams', displayname: 'Microsoft Teams' },
 		channel: { id: teamsChatId }
 	};
-	const stateKey = `com.linagora.twake_teams_connect://msteams/${encodeURIComponent(teamsChatId)}`;
-	return ['m.bridge', 'uk.half-shot.bridge'].map((type) => ({
+	const stateKey = `${BRIDGE_INFO_KEY_PREFIX}${encodeURIComponent(teamsChatId)}`;
+	return BRIDGE_INFO_TYPES.map((type) => ({
 		type,
 		state_key: stateKey,
 		content

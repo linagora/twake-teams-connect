@@ -33,6 +33,7 @@ export const homeserverOutbox = pgTable(
 				'join',
 				'leave',
 				'notice',
+				'portalRoomNotice',
 				'revokeInvite',
 				'declineInvite',
 				'leaveGhosts',

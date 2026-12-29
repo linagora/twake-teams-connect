@@ -463,6 +463,7 @@ const SAMPLES: Samples = {
 	editNotSent: [sample({ kind: 'editNotSent' })],
 	deletionNotSent: [sample({ kind: 'deletionNotSent' })],
 	messageNotSent: [sample({ kind: 'messageNotSent' })],
+	roomForgotten: [sample({ kind: 'roomForgotten' })],
 	editNotShown: [sample({ kind: 'editNotShown' })],
 	openingNotice: [
 		sample({ kind: 'openingNotice', editsCross: false }),

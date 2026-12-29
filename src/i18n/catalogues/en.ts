@@ -705,6 +705,8 @@ export const ENGLISH: Catalogue = {
 				'This message was not deleted in Teams: the other people in the Teams chat still see it.',
 			notSent:
 				'This message was not sent to Teams: the bridge does not pass this type of message on to Teams.',
+			roomForgotten:
+				'This message was not sent to Teams: this room is no longer bridged to its Teams chat. Write in the newest room of this chat; if there is none yet, it opens with the next message from Teams.',
 			editNotShown:
 				'This message was edited in Teams, but the edit cannot be shown here: open Teams to see it.',
 			inviteRevokedGroup:
