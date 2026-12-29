@@ -38,10 +38,10 @@ export class InternalUserRooms {
 	}
 
 	// The user joins the room in their name when they are invited to it; one who joined, or left or
-	// declined by themselves, stays as they are (#73). A 1:1's room first joins their direct chats,
-	// so that their client shows it as one from the join on. A refusal for good, which every later
-	// attempt would meet, is returned once; a failure that may pass is returned each time, and the
-	// next attempt reads the room again.
+	// declined by themselves, stays as they are, until they ask for the chat again (#73). A 1:1's
+	// room first joins their direct chats, so that their client shows it as one from the join on. A
+	// refusal for good, which every later attempt would meet, is returned once; a failure that may
+	// pass is returned each time, and the next attempt reads the room again.
 	async ensureJoined(user: UserToJoin, ids: LogIds): Promise<HomeserverCallResult> {
 		const key = makeRoomKey(user.userId, user.roomId);
 		if (this.#ensured.has(key)) return { ok: true };
@@ -70,8 +70,8 @@ export class InternalUserRooms {
 		return joined;
 	}
 
-	// The room invites the user again, as after the bridge bot removed them: the next message reads
-	// their membership there again.
+	// The room invites the user again, as after the bridge bot removed them, or when they ask for a
+	// chat whose room they left (#73): the next message reads their membership there again.
 	forget(userId: string, roomId: string): void {
 		this.#ensured.delete(makeRoomKey(userId, roomId));
 	}

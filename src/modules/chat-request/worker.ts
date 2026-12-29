@@ -19,6 +19,7 @@ import { splitGroupMembers } from '../bridging/member-links.js';
 import {
 	ensureGroupPortalRoom,
 	ensurePortalRoom,
+	inviteUserBack,
 	saveHistoryImported,
 	type PortalRoomDeps,
 	type PortalRoomStep
@@ -185,6 +186,8 @@ async function openChat(
 	// come after their messages, and the rest of a history still to come stops (#98). The room
 	// opens with its opening notice, as any portal room does.
 	const room = await withChatLock(deps.database, chatId, async () => {
+		const invitedBack = await inviteUserBack(deps, chatId, otherMember, request.matrixUserId);
+		if (!invitedBack.ok) return invitedBack;
 		const ensured = await ensurePortalRoom(
 			deps,
 			chatId,
