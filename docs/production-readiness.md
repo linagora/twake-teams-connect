@@ -1,0 +1,223 @@
+# Bilan d'industrialisation
+
+État au 2026-12-29. Ce bilan est le livrable du Lot 5 du [PRD](prd.md). Il propose, pour chaque périmètre du cas 1, un verdict qui ouvre un **pilote** à partir du 4 janvier 2027 ; la généralisation se décide après le pilote ([décisions](decisions.md), 2026-12-17). Le verdict du cas 2, l'onglet Twake Chat dans Teams, est dans l'[étude de faisabilité](feasibility.md) (§10).
+
+Merger ce bilan vaut acceptation des trois premiers verdicts par le mainteneur. Le quatrième, la suppression des licences Microsoft, attend les données du commanditaire sur ses partenaires.
+
+## 1. Verdicts proposés
+
+| Périmètre | Verdict proposé | Ce qui l'empêche d'être un Go |
+|---|---|---|
+| Chats 1:1 | **Conditional Go** | Les conditions communes (§2.1) ; T07, qui n'a pas encore vu le compte d'un inconnu |
+| Chats de groupe | **Conditional Go** | Les conditions communes ; un groupe créé depuis Twake Chat avec des personnes de plusieurs tenants n'a pas été essayé |
+| Inter-tenants | **Conditional Go** | Les conditions communes ; un second tenant partenaire et le tenant du commanditaire n'ont pas été essayés |
+| Suppression des licences Microsoft | **En attente** | Les données du commanditaire (§3.4) ; T11, sans essai réel |
+
+Le pilote reste petit : quelques collaborateurs, dont le commanditaire garde les licences Teams jusqu'au quatrième verdict.
+
+## 2. Conditions
+
+### 2.1 Conditions communes aux trois premiers verdicts
+
+| Condition | Qui la lève | Comment on la vérifie |
+|---|---|---|
+| L'accord écrit du commanditaire au titre de la clause 3(b)(3) des conditions d'utilisation des API Microsoft : le bridge accompagne le passage de ses collaborateurs à Twake Chat ([étude](feasibility.md), §4.13) | Le commanditaire | L'accord signé, sa date consignée dans `docs/decisions.md` |
+| L'avis de son délégué à la protection des données sur la copie des messages des partenaires dans Twake Chat, dont rien ne les avertit dans Teams, et sur les identifiants que garde le bridge (§5.3) | Le commanditaire | L'avis, consigné |
+| La lecture par un juriste du paragraphe 14(b) des engagements européens de Microsoft ([étude](feasibility.md), §11, action 3) | Un juriste, à la demande du mainteneur | Sa conclusion, consignée |
+| La plateforme prête en production ([#248](https://github.com/linagora/twake-teams-connect/issues/248), puis [#249](https://github.com/linagora/twake-teams-connect/issues/249)) | L'équipe de déploiement, qui merge et pose les secrets ; le mainteneur | En staging, le bridge d'une organisation de test, de sa création à un message échangé dans les deux sens ; puis la même vérification en production |
+
+Deux travaux de l'agent, sans lesquels le pilote ne mesurerait rien et ne se relèverait pas d'une perte, sont faits : les métriques, temps de traversée des messages compris, se lisent à une seule adresse, avec des alertes ([#550](https://github.com/linagora/twake-teams-connect/issues/550)), et une restauration a été essayée ([#551](https://github.com/linagora/twake-teams-connect/issues/551)). La mise en staging les vérifie chez l'hébergeur : la collecte et les alertes activées, puis la base restaurée depuis une copie.
+
+### 2.2 Conditions propres à un périmètre
+
+| Périmètre | Condition | Qui la lève | Comment on la vérifie |
+|---|---|---|---|
+| 1:1 | Le compte Twake Chat d'un inconnu, invité dans un salon portail, n'y entre pas (T07) | Le mainteneur, avec un second compte dans l'organisation du bridge | T07 à PASS dans le [rapport de tests](test-report.md) |
+| Groupes | Créer un groupe, y ajouter et en retirer des personnes depuis Twake Chat, avec un compte sous licence et des membres d'un autre tenant ([#18](https://github.com/linagora/twake-teams-connect/issues/18), [#20](https://github.com/linagora/twake-teams-connect/issues/20)) | Le mainteneur, avec un compte sous licence et un autre tenant | Les critères ouverts des deux tickets ; à défaut, la limite est annoncée aux personnes du pilote (§12) |
+| Inter-tenants | Les scénarios rejoués avec les comptes invités d'un même collaborateur dans deux tenants partenaires ([#24](https://github.com/linagora/twake-teams-connect/issues/24)) | Le mainteneur, avec un second tenant partenaire | Les critères du ticket |
+| Inter-tenants | Les politiques du tenant du commanditaire (accès conditionnel, consentement, appareils conformes) laissent le bridge agir ([#25](https://github.com/linagora/twake-teams-connect/issues/25)) | L'administrateur du tenant du commanditaire | Une liaison qui tient et un message dans chaque sens, dans ce tenant |
+
+## 3. Quatre jugements par périmètre
+
+Le PRD (§10) demande de juger à part la faisabilité, la conformité, les licences qui restent et l'exploitabilité. Les essais cités sont ceux du [rapport de tests](test-report.md), sur de vrais tenants.
+
+### 3.1 Chats 1:1
+
+1. **Faisabilité : établie.** Les messages passent dans les deux sens (T01, T02, 2026-12-06). Après un redémarrage, les six messages envoyés pendant l'arrêt arrivent une fois chacun, 39 secondes après la reprise (T04, 2026-12-16). Le bridge attend puis reprend quand Graph le ralentit (T06, 2026-12-15) et prévient la personne quand Microsoft refuse son compte (T05, 2026-12-13). Une liaison a tenu trois jours sans se rompre, avec 52 renouvellements journalisés (T12, 2026-12-15 au 2026-12-18). Réponses, réactions, images, fichiers, historique récent, modifications et suppressions passent aussi ([#98](https://github.com/linagora/twake-teams-connect/issues/98)).
+2. **Conformité : acquise sous les conditions communes.** Le bridge n'utilise que des API documentées de Graph v1.0, après un consentement, avec six permissions déléguées, trois autres que l'administrateur du tenant coche s'il le veut, et aucune permission d'application (T09). Ses journaux ne portent que des identifiants (T10). Aucun texte de message n'est gardé, et les identifiants d'un message partent un an après son passage, ou plus tôt avec son salon (§5.3).
+3. **Licences qui restent : aucune avec un compte invité**, une par collaborateur avec un compte sous licence, réservé au dernier recours ([ADR 0006](adr/0006-act-through-a-guest-account-in-each-partner-tenant.md)).
+4. **Exploitabilité : acquise pour un pilote**, une fois la plateforme en production et ses métriques collectées (§6).
+
+### 3.2 Chats de groupe
+
+1. **Faisabilité : établie pour les groupes créés dans Teams**, partenaires d'un autre tenant compris (T03, T13, 2026-12-12). Le salon suit les membres et le nom du groupe ([#16](https://github.com/linagora/twake-teams-connect/issues/16), [#403](https://github.com/linagora/twake-teams-connect/issues/403)), et un collaborateur ajoute ou retire une personne depuis Twake Chat ([#15](https://github.com/linagora/twake-teams-connect/issues/15)). **À confirmer** pour un groupe créé depuis Twake Chat avec des personnes de plusieurs tenants (§2.2).
+2. **Conformité : comme en 1:1, avec une fragilité.** Graph donne au bridge la liste des membres d'un groupe créé par un partenaire, alors que sa documentation la refuse ([étude](feasibility.md), §4.5 et §10). Si Microsoft applique un jour sa règle, le salon l'annonce et les messages continuent.
+3. **Licences qui restent : comme en 1:1.**
+4. **Exploitabilité : comme en 1:1.** Seul le bridge invite dans un salon portail, et le salon se ferme quand plus aucune liaison ne lit la discussion ([#17](https://github.com/linagora/twake-teams-connect/issues/17)).
+
+### 3.3 Inter-tenants
+
+1. **Faisabilité : établie entre deux tenants indépendants**, en groupe (T08, T13, 2026-12-12) puis en 1:1 dans le tenant partenaire (T08, 2026-12-25). Ni deux tenants partenaires, ni celui du commanditaire n'ont été essayés.
+2. **Conformité : elle dépend aussi de chaque partenaire.** Son administrateur consent au bridge et invite les comptes ; ses politiques peuvent le refuser. Le mainteneur a accepté le 2026-12-04, sans relecture juridique, le risque que Microsoft lise les clauses 3(b)(13) et 3(b)(14) contre un relais par compte invité ([étude](feasibility.md), §10).
+3. **Licences qui restent : aucune chez un partenaire qui accepte les comptes invités.** Ils entrent dans la facturation d'External ID du partenaire, gratuite jusqu'à 50 000 utilisateurs actifs par mois ([étude](feasibility.md), synthèse).
+4. **Exploitabilité : acquise pour un pilote.** Un partenaire se relie par une URL de connexion que son administrateur ouvre une fois ([ADR 0013](adr/0013-the-platform-sets-up-a-tenant-in-its-tenant-admins-session.md)). Plus il y a de partenaires, plus le temps passé avec chaque administrateur pèse : le pilote le mesure.
+
+### 3.4 Suppression des licences Microsoft
+
+1. **Faisabilité : établie par morceaux.** Un compte invité, sans licence, échange en 1:1 et en groupe, et sa liaison tient. Le passage d'un compte sous licence à un compte invité (T11) n'a tourné que sur le simulateur.
+2. **Conformité : l'accord au titre de la clause 3(b)(3) y pèse le plus**, puisque l'usage quitte Teams.
+3. **Licences qui restent : inconnues.** Il manque au commanditaire à dire :
+   - quels tenants partenaires acceptent les comptes invités, et lesquels les refusent ;
+   - combien de collaborateurs parlent à ceux qui les refusent ;
+   - qui se sert encore de Teams pour autre chose que ces chats : réunions qu'il organise, équipes, canaux, applications ;
+   - quel contrat porte ses licences, et à quelle date il se renouvelle.
+4. **Exploitabilité : à juger après le pilote**, sur ses mesures.
+
+## 4. Architecture
+
+LINAGORA fait tourner une plateforme, qui donne à chaque organisation Twake Workplace son bridge : un processus, une base et des jetons à lui ([ADR 0009](adr/0009-run-each-sponsors-bridge-as-a-process-of-the-platform.md)). Le bridge parle à Twake Chat par les API standard de Matrix, et à Teams par Microsoft Graph, au nom de chaque collaborateur lié ([ADR 0001](adr/0001-act-through-each-internal-users-teams-account.md)). Tous les bridges passent par une application Entra de LINAGORA, à laquelle chaque tenant consent ([ADR 0010](adr/0010-one-verified-linagora-entra-app-for-every-sponsor.md)). Le bridge ne garde aucun texte de message : les messages vivent dans Teams et dans la Synapse de l'organisation, en salons non chiffrés ([ADR 0003](adr/0003-unencrypted-portal-rooms-created-by-the-bridge.md)). Le détail est dans [architecture.md](architecture.md).
+
+## 5. Menaces et sécurité
+
+### 5.1 Ce qu'il faut protéger
+
+| Bien | Où il est | Ce qu'il ouvre |
+|---|---|---|
+| Les jetons d'actualisation des liaisons | La base de chaque bridge, scellés (AES-256-GCM) | Les chats Teams de chaque personne liée |
+| Le certificat de l'application de LINAGORA | OpenBao, puis la mémoire de la plateforme | Rien à lui seul : il faut aussi le jeton d'une personne |
+| Le jeton qui écrit au nom des collaborateurs | La base de la plateforme, scellé | N'importe quel compte Twake Chat de l'organisation |
+| La clé qui scelle les secrets des bridges | OpenBao, puis la mémoire de la plateforme | Tous les secrets des bridges, avec leur base |
+| Les jetons du control plane, de l'annuaire, de Twake Pro et du tableau de bord | OpenBao, puis la mémoire de la plateforme | L'enregistrement d'un bridge sur une organisation, l'annuaire, les réglages des bridges |
+| Les identifiants de personnes, de discussions et de messages | La base de chaque bridge | Qui parle à qui, et quand |
+
+### 5.2 Les frontières
+
+- **Internet vers la plateforme.** Un port public ne sert que les pages de connexion des personnes et des tenants, les adresses de fichiers, la console et les notifications de Graph. Tout le reste répond `404`.
+- **Le cluster vers la plateforme.** Un port interne reçoit les homeservers, l'API d'administration, Twake Pro et le tableau de bord, chacun avec son jeton. Les sondes et les métriques y répondent sans jeton, avec des compteurs et aucun identifiant de personne.
+- **La plateforme vers ses bridges.** Un processus par bridge, avec ses seuls réglages, dans le même conteneur et sous le même utilisateur.
+- **La plateforme vers le cluster.** Aucun droit depuis le 2026-12-23 : elle passe par le control plane.
+- **Le bridge vers Microsoft.** Seulement avec les droits que la personne a dans Teams, dans un tenant qui a consenti.
+
+### 5.3 Menaces, protections et ce qui reste
+
+| Menace | Ce qui la contient | Ce qui reste | Suite |
+|---|---|---|---|
+| Un bridge compromis lit les secrets de la plateforme | Conteneur sans privilège ni droit sur le cluster, système de fichiers en lecture seule | Vérifié sur la plateforme de dev le 2026-12-29 : un processus du même utilisateur peut lire l'environnement de la plateforme, donc atteindre tous les bridges. **Accepté pour le pilote** le 2026-12-19 | Avant la généralisation : [#554](https://github.com/linagora/twake-teams-connect/issues/554) |
+| Une personne agit au nom d'une autre | Liste d'autorisation, liaison faite par la personne, tenant et adresse vérifiés, salons fermés | T07 n'a pas vu le compte d'un inconnu | Condition du 1:1 (§2.2) |
+| Le jeton qui écrit au nom des collaborateurs est volé | Scellé, jamais journalisé ; le bridge ne s'en sert que pour une personne liée | Il vaut pour tous les comptes de l'organisation, choix du 2026-12-17 | Suit [#554](https://github.com/linagora/twake-teams-connect/issues/554) |
+| Une fausse notification de Graph | Une valeur secrète par abonnement, comparée en temps constant ; le message est relu dans Graph | Le service ne limite pas le débit de son port public ; la protection de l'Ingress de production n'est pas vérifiée | À vérifier avec [#249](https://github.com/linagora/twake-teams-connect/issues/249) |
+| Une adresse de fichier circule | Adresse impossible à deviner, sept jours, désactivable par l'administrateur | Qui la reçoit ouvre le fichier, choix du 2026-12-12 ([ADR 0008](adr/0008-serve-files-sent-from-twake-chat-at-file-urls.md)) | Aucune |
+| Les identifiants des messages s'accumulent | Aucun texte de message n'est gardé. Les identifiants d'une discussion partent avec son salon, qui se ferme quand plus aucune liaison ne la lit, et ceux d'un message un an après son passage ; la trace du travail fait, après trente jours ([#552](https://github.com/linagora/twake-teams-connect/issues/552)). Supprimer un bridge supprime sa base | Passé un an, un message supprimé dans Teams reste dans Twake Chat. Une sauvegarde garde ce qui est effacé jusqu'à ce qu'elle expire, et les journaux ont leur propre durée | Durées à soumettre au délégué à la protection des données, avec les conditions communes |
+| La base ou la clé qui scelle est perdue | Les sauvegardes du Postgres de production, gardées trois mois ; OpenBao pour la clé, que deux redémarrages changent ; une [restauration](deploy.md#a-restore-from-a-backup) décrite, et essayée sur le simulateur ([compte rendu](research/2026-12-29-restore-run.md)) | La copie de la base chez l'hébergeur n'a pas été essayée. Ce qui a changé depuis la sauvegarde est à refaire : liaisons terminées, listes d'autorisation, bridges créés ou supprimés | En staging, avant le pilote : [#248](https://github.com/linagora/twake-teams-connect/issues/248) |
+| Un certificat ou un secret expire | Trente jours avant, la plateforme et le service de notification le disent chaque jour dans leurs journaux, une alerte part et la console montre la date. `scripts/setup-linagora-app.ps1` fait alors le successeur, ou le jour même après une fuite | Personne n'a encore suivi un renouvellement jusqu'au bout. Les certificats durent un an | Avant la généralisation, un renouvellement essayé une fois sur la plateforme de développement : [#553](https://github.com/linagora/twake-teams-connect/issues/553) |
+| La plateforme a trop de droits sur l'annuaire | Elle n'y fait que deux lectures | Son accès les ouvre tous : l'API de l'annuaire donne tous les droits à un service | L'équipe de l'annuaire, avec [#554](https://github.com/linagora/twake-teams-connect/issues/554) |
+| Une dépendance vulnérable | `npm audit` bloque la CI ; l'image est analysée à chaque construction, puis chaque semaine ([#555](https://github.com/linagora/twake-teams-connect/issues/555)) ; peu de dépendances | Une faille sans correctif ne bloque rien. Deux failles d'une bibliothèque sont tolérées jusqu'au 2027-03-31, parce que le bridge n'appelle pas le code touché | Tenir la liste des versions que la production fait tourner, dès [#249](https://github.com/linagora/twake-teams-connect/issues/249) |
+
+Un audit externe est une condition de la généralisation, pas du pilote ([décisions](decisions.md), 2026-12-17).
+
+## 6. Supervision
+
+**Ce qui existe.** La plateforme et chaque bridge disent s'ils sont prêts et vivants. Ils comptent les messages par sens et par résultat, le temps que chacun met à traverser, les notifications, les liaisons actives ou rompues, les files d'attente, les ralentissements de Microsoft et les redémarrages. Prometheus lit le tout à une seule adresse, et le chart déclare les alertes, avec ce que chacune demande de faire ([deploy.md](deploy.md#the-metrics-and-the-alerts)). Un identifiant suit chaque message dans les journaux, et chaque changement garde son auteur. Sentry, quand son adresse est donnée, reçoit les erreurs, sans contenu ni donnée personnelle.
+
+**Ce qui manque.** La collecte et les alertes sont éteintes tant que les réglages d'un environnement ne les demandent pas : à activer en staging, puis en production, avec la personne que chaque alerte prévient. Le temps de traversée, que le Lot 4 demande de mesurer ([#24](https://github.com/linagora/twake-teams-connect/issues/24)), n'a été relevé que sur le simulateur.
+
+**Cibles à mesurer pendant le pilote.** L'agent les propose ; ce ne sont pas des engagements.
+
+| Mesure | Cible |
+|---|---|
+| Temps de traversée d'un message, dans chaque sens | Moins de 5 secondes pour 95 % des messages |
+| Messages en échec, limites annoncées exclues | Moins de 1 pour 1 000 |
+| Messages perdus sans que personne ne soit prévenu | Aucun |
+| Plateforme prête, en heures ouvrées | 99,5 % |
+| Liaisons rompues, hors changement voulu par une politique | Moins d'une pour vingt personnes et par mois |
+| Réponse à un incident, en heures ouvrées | Moins de quatre heures |
+| Temps passé avec l'administrateur d'un tenant | Moins de trente minutes |
+
+## 7. Exploitation
+
+- **Qui.** Le mainteneur administre la plateforme, en heures ouvrées, sans astreinte. C'est une limite du pilote.
+- **Mettre en service une organisation.** [deploy.md](deploy.md) décrit la première journée. L'administrateur de l'organisation gère ensuite sa liste et ses tenants dans Twake Pro, avec un [guide](admin-guide/fr/README.md) en français et en anglais.
+- **Mettre à jour.** L'équipe de déploiement applique chaque version. La plateforme s'arrête puis repart, et avec elle tous les bridges ; les messages de l'intervalle passent à la reprise (T04).
+- **Se relever.** Un bridge qui s'arrête, se bloque ou manque son démarrage repart seul. La panne de la plateforme arrête tous les bridges ([ADR 0009](adr/0009-run-each-sponsors-bridge-as-a-process-of-the-platform.md)). Une base perdue se restaure en cinq étapes ([deploy.md](deploy.md#a-restore-from-a-backup)).
+- **Mettre fin.** Retirer une personne de la liste termine ses liaisons. Supprimer un bridge termine toutes les liaisons, retire ses enregistrements et supprime sa base, sans retour possible.
+
+**Capacité.** Mesuré sur la plateforme de dev le 2026-12-29 : la plateforme occupe 142 Mio, un bridge de deux liaisons 219 Mio, et sept connexions à Postgres à eux deux. La limite du chart, 4 Gio, laisse place à une douzaine de bridges. Un bridge de 200 liaisons n'a pas été mesuré : à faire avant la généralisation, sur le simulateur. Côté Microsoft, une application envoie 20 messages par seconde dans un tenant et un par seconde et par personne ([étude](feasibility.md), §4.10), loin de ce qu'écrivent 200 personnes.
+
+## 8. Dépendances envers Microsoft
+
+| Dépendance | Si elle change | Comment on le voit |
+|---|---|---|
+| Graph v1.0, sans aucune API bêta | Une version de l'adaptateur | La suite de contrat, lancée à la main par le mainteneur ([#493](https://github.com/linagora/twake-teams-connect/issues/493)) ; les échecs comptés |
+| Des comportements observés contre la documentation : la liste des membres d'un groupe créé par un partenaire | Le salon annonce la limite, les messages continuent | Les refus comptés |
+| Les limites de débit ([étude](feasibility.md), §4.10) | Des messages en retard, puis en échec après huit essais | Les ralentissements comptés |
+| Les conditions d'utilisation des API et la gratuité des API Teams depuis le 2025-08-25 ([étude](feasibility.md), §4.11 et §4.13) | Le modèle entier à revoir | Une relecture à chaque trimestre, à prévoir |
+| L'application Entra de LINAGORA et la vérification de son éditeur | Sans vérification, l'administrateur consent malgré un avertissement ; le pilote peut démarrer ainsi ([ADR 0010](adr/0010-one-verified-linagora-entra-app-for-every-sponsor.md)) | La page de consentement |
+| Les politiques de chaque tenant | Des liaisons rompues ou impossibles | Les liaisons rompues, comptées ; l'avis reçu par la personne |
+
+## 9. Licences pour 200 collaborateurs
+
+| Situation | Licences Teams | Coût public par an |
+|---|---|---|
+| Aujourd'hui : chacun garde un compte sous licence | 200 | 17 784 € HT |
+| Dernier recours : N collaborateurs parlent à un partenaire qui refuse les comptes invités, ou se servent de Teams pour autre chose | N | 88,92 € HT chacun |
+| Cible : tous les partenaires acceptent les comptes invités | 0 | 0 € |
+
+Calculé avec Microsoft Teams seul, 7,41 € HT par utilisateur et par mois en paiement annuel, sur la page [Microsoft Teams pour les grandes entreprises](https://www.microsoft.com/fr-fr/microsoft-teams/compare-microsoft-teams-enterprise-options), lue le 2026-12-29. Le commanditaire peut payer Teams dans une suite, à un autre prix : le gain réel se calcule sur son contrat.
+
+La trajectoire :
+
+1. **Pilote.** Chacun garde sa licence. Les personnes du pilote se lient avec un compte invité partout où un partenaire l'accepte.
+2. **Recensement.** Le commanditaire donne les quatre réponses du §3.4 ; le pilote montre ce que les personnes continuent de faire dans Teams.
+3. **Bascule.** Les comptes invités remplacent les comptes sous licence, partenaire par partenaire, après T11.
+4. **Retrait.** Les licences partent au renouvellement. Pour un contrat de type MCA, Microsoft ne laisse retirer des licences que dans les sept jours qui suivent un achat ou un renouvellement ([Buy or remove licenses](https://learn.microsoft.com/en-us/microsoft-365/commerce/buy-licenses), mise à jour le 2026-12-15, lue le 2026-12-29).
+
+## 10. Coûts d'exploitation
+
+Prix publics d'OVHcloud, hors taxes, lus le 2026-12-29 dans son [catalogue](https://api.ovh.com/1.0/order/catalog/public/cloud?ovhSubsidiary=FR) et sur sa page [PostgreSQL](https://www.ovhcloud.com/fr/public-cloud/postgresql/) : une instance `b3-8` (8 Go) à 0,0512 € l'heure, soit 37,38 € pour 730 heures ; un PostgreSQL de production à 69,28 € par nœud et par mois, avec deux nœuds et quatorze jours de sauvegardes.
+
+| Hypothèse | Par mois | Par collaborateur, à 200 | Par collaborateur, à 20 |
+|---|---|---|---|
+| Une instance et un PostgreSQL pour la plateforme seule | 175,94 € | 0,88 € | 8,80 € |
+| La part qu'elle réserve dans des serveurs partagés, comme prévu : 512 Mio de mémoire et sept connexions sur cent | environ 12 € | 0,06 € | 0,60 € |
+
+À comparer aux 7,41 € d'une licence Teams. Le Postgres de production est partagé : son offre exacte reste à confirmer par l'équipe de déploiement, avec la façon dont ses sauvegardes sont gardées trois mois, plus que les quatorze jours de cette offre.
+
+Ce calcul laisse de côté la première dépense, le temps des personnes : exploitation, assistance, maintenance, et accompagnement de chaque administrateur de tenant. Le pilote le mesure. Aucun prix de vente n'entre dans ce dépôt ([décisions](decisions.md), 2026-12-17).
+
+## 11. Maintenance
+
+- **Le code.** Environ 52 000 lignes de TypeScript hors simulateur, 176 fichiers de tests, douze dépendances d'exécution pour le serveur. La CI rejoue les scénarios sur un vrai Synapse et un Microsoft simulé, en une demi-heure environ.
+- **Ce que la CI ne voit pas.** Un changement chez Microsoft : seule la suite de contrat, lancée à la main sur de vrais tenants, le montre. À lancer avant chaque version de production.
+- **Les dépendances sensibles.** Le SDK Matrix est le fork d'Element, choisi parce que l'original portait des failles ; six avis d'`npm audit` sont tolérés, avec leur raison, dans `.github/tolerated-advisories`.
+- **Les personnes.** Un seul mainteneur, aidé d'un agent. Une seconde personne qui sait exploiter et corriger est une condition de la généralisation.
+- **La licence du code.** Le dépôt n'a pas de fichier `LICENSE` : il attend la vérification des dépendances face à l'AGPL-3.0 et la validation de LINAGORA. À régler avant de livrer le bridge hors de LINAGORA.
+
+## 12. Limites que le pilote accepte
+
+- Un premier 1:1 avec une personne d'un autre tenant, vue seulement par un compte sous licence, ne s'ouvre pas depuis Twake Chat ([#76](https://github.com/linagora/twake-teams-connect/issues/76)).
+- Un groupe créé depuis Twake Chat avec des personnes de plusieurs tenants n'est pas garanti tant que [#18](https://github.com/linagora/twake-teams-connect/issues/18) et [#20](https://github.com/linagora/twake-teams-connect/issues/20) ne l'ont pas essayé ; le créer dans Teams fonctionne.
+- Un fichier GIF passe comme une image, ou comme une adresse au-delà de 3 Mo vers Teams ; aucun essai n'a montré s'il s'y anime, ni ce que devient un GIF choisi dans Teams ([#80](https://github.com/linagora/twake-teams-connect/issues/80)). Un sondage de Twake Chat ne passe pas ([#120](https://github.com/linagora/twake-teams-connect/issues/120)). Un texte et sa pièce jointe, envoyés ensemble dans Teams, arrivent en deux messages ([#121](https://github.com/linagora/twake-teams-connect/issues/121)).
+- La mise en forme du texte, les autocollants, les localisations, les cartes de Teams et les messages antérieurs à l'historique récent ne passent pas : le bot le dit à l'ouverture de chaque salon.
+- Les salons portail ne sont pas chiffrés de bout en bout ([ADR 0003](adr/0003-unencrypted-portal-rooms-created-by-the-bridge.md)).
+- Pas d'astreinte (§7).
+
+Des limites listées le 2026-12-17, [#98](https://github.com/linagora/twake-teams-connect/issues/98) et [#213](https://github.com/linagora/twake-teams-connect/issues/213) sont levées. Des tickets prévus avant le pilote, [#37](https://github.com/linagora/twake-teams-connect/issues/37), [#73](https://github.com/linagora/twake-teams-connect/issues/73) et [#15](https://github.com/linagora/twake-teams-connect/issues/15) sont faits.
+
+## 13. Risques contractuels
+
+| Risque | Position |
+|---|---|
+| Faire quitter une offre de Microsoft avec ses API, sans l'accord du client (clause 3(b)(3)) | Condition commune : l'accord écrit du commanditaire |
+| Contourner le besoin d'une licence, ou redistribuer des données de Graph (clauses 3(b)(13) et 3(b)(14)) | Accepté le 2026-12-04, sans relecture juridique |
+| Garder des données sans politique de conservation (clauses 5(a) à 5(d)) | Les durées sont fixées, et dites dans le guide des administrateurs (§5.3) |
+| La portée des engagements européens pour des lectures en parallèle d'une messagerie concurrente (paragraphe 14(b)) | Condition commune : la lecture d'un juriste |
+| Microsoft change ses conditions, ou retire une API | Non maîtrisable. Le commanditaire peut revenir à ses licences tant qu'il ne les a pas rendues : raison de plus pour attendre la fin du pilote |
+| Un partenaire refuse que ses messages soient copiés dans Twake Chat | Son administrateur consent, ou non. Le bot annonce le bridge dans chaque salon de Twake Chat ; dans Teams, rien ne l'annonce |
+
+## 14. Ce qui décidera la généralisation
+
+1. Les mesures du pilote, face aux cibles du §6.
+2. Le quatrième verdict, avec T11 et les données du commanditaire.
+3. Un audit externe, et les écarts [#553](https://github.com/linagora/twake-teams-connect/issues/553) et [#554](https://github.com/linagora/twake-teams-connect/issues/554) fermés.
+4. La mesure d'un bridge de 200 liaisons (§7).
+5. Une seconde personne capable d'exploiter la plateforme, et la décision d'une astreinte ou non.
