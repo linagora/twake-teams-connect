@@ -22,6 +22,7 @@ Microsoft's pages below were read on 2026-12-27: the [submission guide](https://
 | Marketplace listings | Languages | English and French, those of the package |
 | Marketplace listings | Texts and images | The two parts below, in each language |
 | Availability | Date | As soon as it passes: a date "cannot be changed/updated after the first publish" |
+| Availability | Countries or regions | All of them: Teams shows an app by the country that a person's account names, and an organization that LINAGORA connects may have people in any |
 | Review and publish | Notes for certification | The test notes below, with the accounts' passwords, which nobody writes anywhere else |
 
 The pages that the package and the listing link to are pages of Twake Academy, LINAGORA's public documentation of Twake, in English and in French, which the maintainer publishes. They open without a sign-in. The privacy policy and the terms of use show no price nor subscription and link to none, in their text or in the site's menus: the guidelines refuse that of an app on iOS and Android. The privacy page covers the app itself, by its name, and not a website: "Refer to the app or your service overall and NOT your website." What it has to say of the notification service:
