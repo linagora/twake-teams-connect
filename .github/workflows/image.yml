@@ -67,6 +67,9 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+      # An image with a known high or critical vulnerability that has a fix goes no further. The scan
+      # comes before the registry's login, so that the scanner never holds it.
+      - run: .github/scan-image.sh "$BRIDGE_IMAGE"
       # The stack runs the image just built, and fails rather than pull one from the registry.
       - run: docker compose pull postgres synapse
       - run: docker compose up --no-build --pull never --detach --wait --wait-timeout 300

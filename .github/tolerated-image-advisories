@@ -1,0 +1,7 @@
+# Advisories that the image's scan leaves out, one per line with the last day it does, each group
+# with why (docs/architecture.md, The image's scan).
+
+# domutils 3, which tolerated-advisories explains: neither the bridge nor the Matrix SDK calls what
+# reaches it. To look at again then, if html-to-text or the SDK did not move to domutils 4.
+GHSA-42h4-gpjh-8xhf 2027-03-31
+GHSA-67qx-9g9r-35qr 2027-03-31
