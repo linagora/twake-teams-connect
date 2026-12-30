@@ -229,12 +229,25 @@ If a person cannot link:
 | You | Remove the person from the allowlist | Their links end when the bridge restarts, a few seconds later, and the bridge bot tells them. They leave the rooms of those links' chats. |
 | You | Untick a tenant in their entry with Change | Their link in that tenant ends, and the bridge bot tells them. They leave the rooms of its chats. |
 | You | Disconnect a tenant | See Tenants and connection URLs above. |
+| Your home tenant's admin | Takes back the person's Teams licence | The link of their licensed account breaks within an hour, and the bridge bot tells them. Their rooms stay, with nothing crossing there, and their other links go on. See [Giving back a Teams licence](#giving-back-a-teams-licence) before you take it. |
 | The tenant admin | Disables the person's account in Microsoft Entra | The link breaks the next time the bridge refreshes it, which is for each message and at least every 45 minutes. Enabling the account again lets the person link again. |
 | LINAGORA | Removes the bridge, at your request | Every link ends, and the bot tells each person. Their rooms stay with their history, but nothing crosses any more, and the bot and the Microsoft Teams people leave them. |
 
 Revoking a guest account's sessions in Microsoft Entra does not end its link: Microsoft documents that refresh tokens are not revoked for guest users in the tenant that invited them. Disable the account instead.
 
 To stop using the integration, ask LINAGORA to remove the bridge with Contact us. Twake Pro refuses to turn off any chat application of your organization, or to delete the organization, while it has a bridge.
+
+### Giving back a Teams licence
+
+Someone who uses Teams only for their partners can give their licence back, once each partner can write to them through their guest account in that partner's tenant. A chat opened with their licensed account does not move to a guest account: their partners start a new one, which opens a new room in Twake Chat. Follow this order:
+
+1. Connect the tenant of each partner the person writes to, and add that tenant to their allowlist entry.
+2. The person links their guest account in each of them, with the sign-in URLs the bot sends. When they send it status, each partner tenant must show an active link.
+3. Each partner writes a first time to the guest account, marked Guest in Teams, and makes with it a new group for each group to keep. For a 1:1, the bot then points to the new room in the old one.
+4. Take the Teams licence back in your home tenant. The old rooms can still be read, but nothing crosses there any more.
+5. Untick your home tenant in the person's entry once they no longer need those rooms: they then leave them.
+
+Keep the licence of anyone who still uses Teams for something else, such as the meetings they organize or your organization's channels. This switch has been tried only with a simulator of Microsoft Teams: do it first with one person.
 
 ## What the bridge keeps
 

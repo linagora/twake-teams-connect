@@ -332,6 +332,10 @@ const SAMPLES: Samples = {
 		sample(
 			{ kind: 'linkBroken', tenant: FABRIKAM, url: SECOND_URL, reason: 'QUOTA_REACHED' },
 			() => [FABRIKAM, SECOND_URL]
+		),
+		sample(
+			{ kind: 'linkBroken', tenant: FABRIKAM, url: SECOND_URL, reason: 'ACCOUNT_REFUSED' },
+			(language) => [FABRIKAM, SECOND_URL, ...named(language, 'status')]
 		)
 	],
 	chatUsage: [sample({ kind: 'chatUsage' }, (language) => [chatUsageCommand(language)])],

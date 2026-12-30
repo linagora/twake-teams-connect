@@ -83,6 +83,7 @@ const newMessage = messageContent
 			content !== '' || images.length > 0 || files.length > 0 || cards > 0
 	);
 const consent = z.object({ granted: z.boolean() });
+const teamsLicence = z.object({ licensed: z.boolean() });
 const profilePhoto = z.object({ contentType: z.string().min(1), base64: z.base64() });
 
 type PastedImageInput = z.infer<typeof pastedImage>;
@@ -241,6 +242,20 @@ export function makeSimulatorServer(
 			if (!parsed.success) return reply.code(400).send({ error: 'Expected the roles' });
 			return reply
 				.code(microsoft.setRoles(request.params.userId, parsed.data.roles) ? 204 : 404)
+				.send();
+		}
+	);
+
+	// A tenant admin takes an account's Teams licence away, or gives it back.
+	app.put<{ Params: { userId: string } }>(
+		'/_control/users/:userId/teams-licence',
+		async (request, reply) => {
+			const parsed = teamsLicence.safeParse(request.body);
+			if (!parsed.success)
+				return reply.code(400).send({ error: 'Expected whether it is licensed' });
+			const { licensed } = parsed.data;
+			return reply
+				.code(microsoft.setTeamsLicence(request.params.userId, licensed) ? 204 : 404)
 				.send();
 		}
 	);

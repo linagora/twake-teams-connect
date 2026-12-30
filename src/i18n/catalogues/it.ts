@@ -629,7 +629,9 @@ export const ITALIAN: Catalogue = {
 				SIGN_IN_REQUIRED: (tenant) =>
 					`Il Suo collegamento con ${tenant} è interrotto: Microsoft non consente più al bridge di agire tramite il Suo account Teams. Per ripristinarlo, apra questo indirizzo di accesso e acceda; i messaggi di Teams ricevuti nel frattempo arriveranno in seguito:`,
 				QUOTA_REACHED: (tenant) =>
-					`Il Suo collegamento con ${tenant} è interrotto: Teams rifiuta di inviare al bridge i messaggi delle Sue chat di Teams, come fa quando viene raggiunta una quota di Microsoft, per il Suo account o per ${tenant}. Avvisi l’amministratore del tenant ${tenant}; una volta liberata la quota, apra questo indirizzo di accesso e acceda, e i messaggi di Teams ricevuti nel frattempo arriveranno in seguito:`
+					`Il Suo collegamento con ${tenant} è interrotto: Teams rifiuta di inviare al bridge i messaggi delle Sue chat di Teams, come fa quando viene raggiunta una quota di Microsoft, per il Suo account o per ${tenant}. Avvisi l’amministratore del tenant ${tenant}; una volta liberata la quota, apra questo indirizzo di accesso e acceda, e i messaggi di Teams ricevuti nel frattempo arriveranno in seguito:`,
+				ACCOUNT_REFUSED: (tenant) =>
+					`Il Suo collegamento con ${tenant} è interrotto: Teams nega al bridge tutte le chat del Suo account, come fa per un account senza licenza Teams. Se la Sua organizzazione ha ritirato questa licenza, scriva ai Suoi partner tramite i Suoi account guest nei loro tenant: invii «status» per vedere i Suoi collegamenti. Altrimenti, avvisi l’amministratore del tenant ${tenant}; una volta ripristinato l’accesso, apra questo indirizzo di accesso e acceda, e i messaggi di Teams ricevuti nel frattempo arriveranno in seguito:`
 			}
 		},
 		chats: {

@@ -229,12 +229,25 @@ Si une personne ne peut pas se lier :
 | Vous | Retirez la personne de la liste d’autorisation | Ses liaisons prennent fin quand la passerelle redémarre, quelques secondes plus tard, et le bot de la passerelle la prévient. Elle quitte les salons des discussions de ces liaisons. |
 | Vous | Décochez un tenant dans son entrée avec Modifier | Sa liaison dans ce tenant prend fin, et le bot de la passerelle la prévient. Elle quitte les salons de ses discussions. |
 | Vous | Déconnectez un tenant | Voir Tenants et URL de connexion ci-dessus. |
+| L’administrateur de votre tenant d’accueil | Retire la licence Teams de la personne | La liaison de son compte sous licence se rompt en moins d’une heure, et le bot de la passerelle l’en prévient. Ses salons restent, sans que rien n’y passe, et ses autres liaisons continuent. Voir [Rendre une licence Teams](#rendre-une-licence-teams) avant de la retirer. |
 | L’administrateur du tenant | Désactive le compte de la personne dans Microsoft Entra | La liaison se rompt la prochaine fois que la passerelle la rafraîchit, c’est-à-dire à chaque message et au moins toutes les 45 minutes. Réactiver le compte permet à la personne de se lier de nouveau. |
 | LINAGORA | Retire la passerelle, à votre demande | Toutes les liaisons prennent fin, et le bot prévient chaque personne. Leurs salons restent avec leur historique, mais plus rien ne passe, et le bot et les personnes de Microsoft Teams les quittent. |
 
 Révoquer les sessions de connexion d’un compte invité dans Microsoft Entra ne met pas fin à sa liaison : Microsoft documente que les jetons d’actualisation ne sont pas révoqués pour les utilisateurs invités B2B dans le tenant qui les a invités. Désactivez plutôt le compte.
 
 Pour cesser d’utiliser l’intégration, demandez à LINAGORA de retirer la passerelle avec Contactez-nous. Twake Pro refuse de désactiver l’une ou l’autre des applications de discussion de votre organisation, ou de supprimer l’organisation, tant qu’elle a une passerelle.
+
+### Rendre une licence Teams
+
+Une personne qui ne se sert de Teams que pour ses partenaires peut rendre sa licence, une fois que chacun d’eux peut lui écrire par son compte invité chez lui. Une discussion ouverte avec son compte sous licence ne se transfère pas vers un compte invité : ses partenaires en commencent une nouvelle, qui ouvre un nouveau salon dans Twake Chat. Suivez cet ordre :
+
+1. Connectez le tenant de chaque partenaire à qui la personne écrit, et ajoutez ce tenant à son entrée de la liste d’autorisation.
+2. La personne lie son compte invité dans chacun d’eux, avec les adresses de connexion que le bot lui envoie. Quand elle lui envoie status, chaque tenant partenaire doit y figurer avec une liaison active.
+3. Chaque partenaire écrit une première fois au compte invité, marqué Invité dans Teams, et crée avec lui un nouveau groupe pour chaque groupe à garder. Pour une discussion à deux, le bot indique alors le nouveau salon dans l’ancien.
+4. Retirez la licence Teams dans votre tenant d’accueil. Les anciens salons restent lisibles, mais plus rien n’y passe.
+5. Décochez votre tenant d’accueil dans l’entrée de la personne quand elle n’a plus besoin de ces salons : elle les quitte alors.
+
+Gardez la licence d’une personne qui se sert encore de Teams pour autre chose, comme les réunions qu’elle organise ou les canaux de votre organisation. Ce passage n’a été essayé qu’avec un simulateur de Microsoft Teams : faites-le d’abord avec une seule personne.
 
 ## Ce que la passerelle conserve
 

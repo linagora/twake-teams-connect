@@ -6,6 +6,7 @@ import { MICROSOFT_ASKS } from './harness/languages.js';
 import {
 	askBot,
 	hideIssuedTokens,
+	linkAccount,
 	LINK_BROKEN_NOTICE,
 	readSignInUrls,
 	relinkFromNotice,
@@ -22,12 +23,16 @@ import {
 	linkGuestWithSubscription,
 	startChat,
 	waitForContents,
-	waitForInboxPassToEnd
+	waitForGhosts,
+	waitForInboxPassToEnd,
+	waitForNotices
 } from './harness/portal-rooms.js';
 import { fetchLinkId, isInboxPassRunning, moveCatchUpCursorToNow } from './harness/postgres.js';
 import { useStack } from './harness/stack.js';
 import {
 	fetchSubscriptions,
+	linkBothAccounts,
+	linkHomeAccount,
 	linkPartnerGuest,
 	waitForSubscription
 } from './harness/subscriptions.js';
@@ -44,6 +49,8 @@ const REFRESH_DELAY_MS = 1_000;
 const PDF = Buffer.from('%PDF-1.4\n% A file a Teams user attached.\n%%EOF\n');
 const QUOTA_NOTICE =
 	/^Votre liaison avec .+ est rompue : Teams refuse d’envoyer à la passerelle les messages de vos discussions Teams, comme il le fait quand un quota de Microsoft est atteint/;
+const LICENCE_NOTICE =
+	/^Votre liaison avec .+ est rompue : Teams refuse à la passerelle toutes les discussions de votre compte, comme il le fait pour un compte sans licence Teams/;
 const SIGN_IN_NOTICE =
 	/^Votre liaison avec .+ est rompue : Microsoft ne laisse plus la passerelle agir par votre compte Teams/;
 const CHAT_LINK_BROKEN =
@@ -72,7 +79,10 @@ describe('a broken link', () => {
 			'wes',
 			'xena',
 			'yara',
-			'zack'
+			'zack',
+			'anna',
+			'boris',
+			'clara'
 		]
 	});
 	// The tokens the bridge's refreshes got join the canaries before the logs of a test are checked.
@@ -384,6 +394,89 @@ describe('a broken link', () => {
 		expect(await askBot(stack(), guest.user, guest.roomId, 'status')).toContain(
 			`• ${partner.name} : active`
 		);
+	});
+
+	it('breaks with a notice that names the Teams licence when Teams refuses every chat of its account, keeps its rooms, then brings the Teams messages sent meanwhile once relinked', async () => {
+		const { home } = stack().teams;
+		const licensed = await linkHomeAccount(stack(), 'anna', 'Member');
+		const [grace, hedy] = [
+			await addTeamsUser(stack(), 'Grace'),
+			await addTeamsUser(stack(), 'Hedy')
+		];
+		const chat = await stack().simulator.createChat(
+			'group',
+			[grace.id, hedy.id, licensed.teamsUserId],
+			'Projet'
+		);
+		const makeText = (): string => stack().logGuard.makeCanary();
+		const [before, unsent, meanwhile] = [makeText(), makeText(), makeText()];
+		await stack().simulator.postMessage(chat.id, grace.id, `<p>${before}</p>`);
+		const room = await joinPortalRoom(licensed);
+		await waitForContents(licensed, room, 1);
+		const ghosts = await waitForGhosts(licensed.user.matrix, room.roomId, 2);
+
+		await stack().simulator.setTeamsLicence(licensed.teamsUserId, false);
+		await licensed.user.matrix.sendText(room.roomId, unsent);
+		const notice = await waitForBotMessage(stack(), licensed.user, licensed.roomId, LICENCE_NOTICE);
+		const [answer] = await waitForNotices(stack(), licensed, room);
+		await stack().simulator.postMessage(chat.id, grace.id, `<p>${meanwhile}</p>`);
+		await sleep(SETTLING_MS);
+		const brokenStatus = await askBot(stack(), licensed.user, licensed.roomId, 'status');
+
+		expect(answer?.body).toBe(SEND_LINK_BROKEN);
+		expect(brokenStatus).toContain(`• ${home.name} : rompue`);
+		expect(await waitForGhosts(licensed.user.matrix, room.roomId, 2)).toEqual(ghosts);
+		expect(
+			await licensed.user.matrix.fetchMembership(room.roomId, licensed.user.matrix.userId)
+		).toBe('join');
+		expect(await waitForNotices(stack(), licensed, room)).toHaveLength(1);
+
+		await stack().simulator.setTeamsLicence(licensed.teamsUserId, true);
+		await relinkFromNotice(stack(), licensed.user, notice, home.name);
+		await waitForContents(licensed, room, 2);
+		await sleep(SETTLING_MS);
+		const bodies = (await licensed.user.matrix.fetchRoomMessages(room.roomId)).flatMap(
+			({ sender, body }) => (ghosts.includes(sender) ? [body] : [])
+		);
+		expect(bodies).toEqual([before, meanwhile]);
+		const sent = await stack().simulator.listMessages(chat.id);
+		expect(sent.filter(({ fromId }) => fromId === licensed.teamsUserId)).toEqual([]);
+		const botMessages = await licensed.user.matrix.fetchMessages(
+			licensed.roomId,
+			stack().botUserId
+		);
+		expect(botMessages.filter(({ body }) => LINK_BROKEN_NOTICE.test(body ?? ''))).toHaveLength(1);
+	});
+
+	it('breaks with a notice that names the Teams licence, not a quota, when an account without one is linked', async () => {
+		const { home } = stack().teams;
+		const user = await stack().registerInternalUser('boris');
+		const teamsUserId = await stack().simulator.addUser(home.id, user.entry.email, 'Member');
+		await stack().simulator.setTeamsLicence(teamsUserId, false);
+		const roomId = await linkAccount(stack(), user, home.name);
+		const notice = await waitForBotMessage(stack(), user, roomId, LINK_BROKEN_NOTICE);
+
+		expect(notice.body).toMatch(LICENCE_NOTICE);
+		await stack().simulator.setTeamsLicence(teamsUserId, true);
+		await relinkFromNotice(stack(), user, notice, home.name);
+		await waitForSubscription(stack(), teamsUserId);
+	});
+
+	it('breaks at the next renewal, though its user writes nothing, once the Teams licence of its account is gone, and leaves the link of their guest account', async () => {
+		const { home, partner } = stack().teams;
+		const user = await stack().registerInternalUser('clara');
+		const { licensed } = await linkBothAccounts(stack(), user);
+		const subscription = await waitForSubscription(stack(), licensed.teamsUserId);
+
+		await stack().simulator.setTeamsLicence(licensed.teamsUserId, false);
+		await stack().simulator.sendLifecycleEvent(subscription.id, 'reauthorizationRequired');
+		const notice = await waitForBotMessage(stack(), user, licensed.roomId, LICENCE_NOTICE);
+		const status = await askBot(stack(), user, licensed.roomId, 'status');
+
+		expect(notice.body).toContain(home.name);
+		expect(status).toContain(`• ${home.name} : rompue`);
+		expect(status).toContain(`• ${partner.name} : `);
+		expect(status).not.toContain(`• ${partner.name} : rompue`);
 	});
 
 	it('breaks when Teams refuses the access token of a read, then relays the message it met once relinked', async () => {

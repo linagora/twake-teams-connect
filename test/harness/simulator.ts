@@ -237,6 +237,13 @@ export class SimulatorControl {
 		await this.#send('POST', `/_control/users/${encodeURIComponent(userId)}/roles`, { roles });
 	}
 
+	// A tenant admin takes an account's Teams licence away, or gives it back.
+	async setTeamsLicence(userId: string, licensed: boolean): Promise<void> {
+		await this.#send('PUT', `/_control/users/${encodeURIComponent(userId)}/teams-licence`, {
+			licensed
+		});
+	}
+
 	// Adds a guest account whose invitation is pending, as one a tenant admin invited: its person's
 	// sign-in at the bridge's app accepts the invitation. Returns its Teams user id.
 	async addPendingGuest(

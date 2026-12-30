@@ -721,8 +721,8 @@ export function toRefreshFailure(failure: CallFailure): AdapterResult<never> {
 // feasibility.md). The page names no error code, and no run has met the quota yet, so any 403 at a
 // creation reads as the quota.
 export function toSubscriptionCreationFailure(failure: CallFailure): AdapterResult<never> {
-	return failure.kind === 'answered' && failure.status === 403
-		? { ok: false, failure: 'QUOTA_REACHED' }
+	return isForbidden(failure)
+		? { ok: false, failure: 'QUOTA_REACHED', isForbidden: true }
 		: toAdapterFailure(failure);
 }
 
@@ -750,7 +750,9 @@ function isForbidden(failure: CallFailure): boolean {
 // chat's members (updated 2025-07-23, read 2026-12-24): a 403 reads the same, and a 404 says Graph
 // holds no such chat, user or membership.
 export function toChatCreationFailure(failure: CallFailure): AdapterResult<never> {
-	return isForbidden(failure) ? { ok: false, failure: 'UNSUPPORTED' } : toAdapterFailure(failure);
+	return isForbidden(failure)
+		? { ok: false, failure: 'UNSUPPORTED', isForbidden: true }
+		: toAdapterFailure(failure);
 }
 
 // Create chat gives an existing chat back for a 1:1 only (updated 2025-12-03, read 2026-12-24): a
@@ -758,5 +760,7 @@ export function toChatCreationFailure(failure: CallFailure): AdapterResult<never
 // opened a chat, as a send may have reached its own, and is not made again: UNKNOWN. A 403 reads as a
 // 1:1's.
 export function toGroupChatCreationFailure(failure: CallFailure): AdapterResult<never> {
-	return isForbidden(failure) ? { ok: false, failure: 'UNSUPPORTED' } : toSendFailure(failure);
+	return isForbidden(failure)
+		? { ok: false, failure: 'UNSUPPORTED', isForbidden: true }
+		: toSendFailure(failure);
 }

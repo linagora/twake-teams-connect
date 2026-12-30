@@ -172,14 +172,15 @@ export async function joinBotChat(
 // The bridge bot's message at a link's break, which carries a sign-in URL for its tenant.
 export const LINK_BROKEN_NOTICE = /^Votre liaison avec .+ est rompue/;
 
-// Relinks the user's broken link in the partner tenant through the sign-in URL of the bridge bot's
-// message at the break.
+// Relinks the user's broken link, in the partner tenant unless another is given, through the sign-in
+// URL of the bridge bot's message at the break.
 export async function relinkFromNotice(
 	stack: Stack,
 	user: InternalUser,
-	notice: TimelineMessage
+	notice: TimelineMessage,
+	tenantName: string = stack.teams.partner.name
 ): Promise<Page> {
-	const url = readSignInUrls(stack, notice.body).get(stack.teams.partner.name) ?? '';
+	const url = readSignInUrls(stack, notice.body).get(tenantName) ?? '';
 	return signIn(stack, url, user.entry.email);
 }
 
