@@ -9,7 +9,7 @@
 | Discussions à deux | **Ouvrir le pilote** (Conditional Go) | Voir une personne non autorisée rester hors d'un salon |
 | Discussions de groupe | **Ouvrir le pilote** (Conditional Go) | Créer depuis Twake Chat un groupe de plusieurs tenants |
 | Échanges entre tenants | **Ouvrir le pilote** (Conditional Go) | Rien de plus : une même personne a échangé dans deux tenants à la fois |
-| Retrait des licences Teams | **Attendre** la fin du pilote | Les mesures du pilote et deux réponses du commanditaire (§5) |
+| Retrait des licences Teams | **Attendre** la fin du pilote | Les mesures du pilote, l'avis d'un juriste sur les comptes invités et deux réponses du commanditaire (§5) |
 
 Le mainteneur a accepté les trois premières le 2026-12-30. Le pilote compte quelques collaborateurs, qui gardent leur licence Teams jusqu'à la quatrième.
 
@@ -21,7 +21,7 @@ Le commanditaire achète un service : il signe une fois et fait un geste. Le res
 |---|---|
 | Le commanditaire | Signer le contrat de service. Il contient son accord pour passer de Teams à Twake Chat, que Microsoft exige, et l'annexe RGPD |
 | Le commanditaire | Faire ouvrir une URL de connexion par l'administrateur de son tenant Microsoft. Chaque partenaire en fait autant |
-| LINAGORA | Faire relire ce contrat et les conditions de Microsoft par un juriste |
+| LINAGORA | Faire relire par un juriste ce contrat et, face aux conditions de Microsoft, la copie des messages dans Twake Chat |
 | LINAGORA | Faire les deux essais du §1 |
 | LINAGORA | Mettre la plateforme en production, après un essai complet en préproduction |
 
@@ -48,4 +48,4 @@ Pour LINAGORA, héberger le bridge ou l'onglet coûte une douzaine d'euros par m
 ## 5. Ce qui décidera de la suite
 
 1. **Généraliser**, si les mesures du pilote atteignent leurs [cibles](production-readiness-annex.md#5-supervision), si un audit externe est passé, si les bridges sont isolés les uns des autres ([#554](https://github.com/linagora/twake-teams-connect/issues/554)) et si une seconde personne sait exploiter la plateforme.
-2. **Rendre les licences Teams**, partenaire par partenaire. Le pilote montre quels partenaires acceptent les comptes invités. Le commanditaire dit qui se sert encore de Teams pour autre chose, et quand son contrat se renouvelle.
+2. **Rendre les licences Teams**, partenaire par partenaire, une fois qu'un juriste a confirmé qu'un compte invité suffit ; d'ici là, aucune offre ne promet d'en supprimer. Le pilote montre quels partenaires acceptent les comptes invités. Le commanditaire dit qui se sert encore de Teams pour autre chose, et quand son contrat se renouvelle.

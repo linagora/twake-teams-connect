@@ -10,7 +10,7 @@ Les quatre premières valent pour les trois Conditional Gos.
 |---|---|---|---|
 | Tous | L'accord du commanditaire au titre de la clause 3(b)(3) des conditions d'utilisation des API Microsoft, puisque le bridge accompagne le passage de ses collaborateurs à Twake Chat ([étude](feasibility.md), §4.13) : une clause du contrat de service | Le commanditaire, en signant le contrat que LINAGORA rédige | Le contrat signé, sa date consignée dans `docs/decisions.md` |
 | Tous | L'annexe RGPD du même contrat. Elle dit que les messages des partenaires sont copiés dans Twake Chat, dont rien ne les avertit dans Teams, quels identifiants le bridge garde et combien de temps (§4.3) | Le commanditaire, par la même signature | Le même contrat |
-| Tous | La lecture par un juriste de ce contrat et du paragraphe 14(b) des engagements européens de Microsoft ([étude](feasibility.md), §11, action 3) | LINAGORA | Sa conclusion, consignée |
+| Tous | La lecture par un juriste de ce contrat, de la copie des messages dans Twake Chat (clauses 3(b)(4), 3(b)(14) et 5(b)) et du paragraphe 14(b) des engagements européens de Microsoft ([étude](feasibility.md), §4.13 et §11, action 3) | LINAGORA | Sa conclusion, consignée. Un avis contraire sur la copie arrête le pilote |
 | Tous | La plateforme prête en production ([#248](https://github.com/linagora/twake-teams-connect/issues/248), puis [#249](https://github.com/linagora/twake-teams-connect/issues/249)) | L'équipe de déploiement, qui merge ; le mainteneur | En staging, le bridge d'une organisation de test, de sa création à un message échangé dans les deux sens, les métriques et les alertes activées, et la base restaurée depuis une copie de l'hébergeur ; puis la même vérification en production |
 | 1:1 | Le compte Twake Chat d'un inconnu, invité dans un salon portail, n'y entre pas (T07) | LINAGORA, avec un second compte dans l'organisation du bridge | T07 à PASS dans le [rapport de tests](test-report.md) |
 | Groupes | Créer un groupe, y ajouter et en retirer des personnes depuis Twake Chat, avec un compte sous licence et des membres d'un autre tenant ([#18](https://github.com/linagora/twake-teams-connect/issues/18), [#20](https://github.com/linagora/twake-teams-connect/issues/20)) | LINAGORA, avec un compte sous licence et un autre tenant | Les critères ouverts des deux tickets ; à défaut, la limite est annoncée aux personnes du pilote (§11) |
@@ -38,14 +38,14 @@ Le PRD (§10) demande de juger à part la faisabilité, la conformité, les lice
 ### 2.3 Inter-tenants
 
 1. **Faisabilité : établie entre deux tenants indépendants**, en groupe (T08, T13, 2026-12-12) puis en 1:1 dans le tenant partenaire (T08, 2026-12-25). Un même collaborateur a tenu un compte invité dans chacun des deux à la fois, et ses messages y ont traversé (2026-12-25 et 2026-12-26). Le tenant du commanditaire n'a pas été essayé, ni un groupe qui mêle des membres des deux tenants depuis cette double liaison.
-2. **Conformité : elle dépend aussi de chaque partenaire.** Son administrateur consent au bridge et invite les comptes ; ses politiques peuvent le refuser. Le mainteneur a accepté le 2026-12-04, sans relecture juridique, le risque que Microsoft lise les clauses 3(b)(13) et 3(b)(14) contre un relais par compte invité ([étude](feasibility.md), §10).
+2. **Conformité : elle dépend aussi de chaque partenaire.** Son administrateur consent au bridge et invite les comptes ; ses politiques peuvent le refuser. Microsoft peut lire les clauses 3(b)(13) et 3(b)(14) contre un relais par compte invité : le mainteneur a pris ce risque le 2026-12-04 pour construire et essayer le bridge, et l'avis d'un juriste est attendu (§12).
 3. **Licences qui restent : aucune chez un partenaire qui accepte les comptes invités.** Ils entrent dans la facturation d'External ID du partenaire, gratuite jusqu'à 50 000 utilisateurs actifs par mois ([étude](feasibility.md), synthèse).
 4. **Exploitabilité : acquise pour un pilote.** Un partenaire se relie par une URL de connexion que son administrateur ouvre une fois ([ADR 0013](adr/0013-the-platform-sets-up-a-tenant-in-its-tenant-admins-session.md)). Plus il y a de partenaires, plus le temps passé avec chaque administrateur pèse : le pilote le mesure.
 
 ### 2.4 Suppression des licences Microsoft
 
 1. **Faisabilité : établie par morceaux.** Un compte invité, sans licence, échange en 1:1 et en groupe, et sa liaison tient. Le passage d'un compte sous licence à un compte invité (T11) n'a tourné que sur le simulateur.
-2. **Conformité : couverte par l'accord que porte le contrat** (§1), puisque l'usage quitte Teams.
+2. **Conformité : non établie.** L'accord que porte le contrat couvre le départ de Teams (clause 3(b)(3), §1). Qu'un compte invité discute à deux et en groupe sans licence est notre lecture de la page de Microsoft sur l'accès invité ; ses conditions de licence ne le disent que des canaux et des réunions. L'avis d'un juriste est attendu avant de rendre la première licence.
 3. **Licences qui restent : inconnues.** Le pilote montre quels tenants partenaires acceptent les comptes invités, et combien de collaborateurs parlent à ceux qui les refusent. Le commanditaire donne les deux réponses qu'il est seul à avoir : qui se sert encore de Teams pour autre chose que ces chats (réunions qu'il organise, équipes, canaux, applications), et quel contrat porte ses licences, avec sa date de renouvellement.
 4. **Exploitabilité : à juger après le pilote**, sur ses mesures.
 
@@ -190,7 +190,8 @@ Des limites listées le 2026-12-17, [#98](https://github.com/linagora/twake-team
 | Risque | Position |
 |---|---|
 | Faire quitter une offre de Microsoft avec ses API, sans l'accord du client (clause 3(b)(3)) | Condition commune : l'accord du commanditaire, dans le contrat de service (§1) |
-| Contourner le besoin d'une licence, ou redistribuer des données de Graph (clauses 3(b)(13) et 3(b)(14)) | Accepté le 2026-12-04, sans relecture juridique |
+| Redistribuer ou copier des données de Graph (clauses 3(b)(4) et 3(b)(14)) | Ouvert : un juriste le lit avant le pilote (§1). Le risque pris le 2026-12-04 valait pour construire et essayer le bridge |
+| Contourner le besoin d'une licence (clause 3(b)(13)) | Ouvert, sans arrêter le pilote, où chacun garde sa licence. L'avis d'un juriste vient avant de rendre la première, et aucune offre ne promet d'ici là d'en supprimer |
 | Garder des données sans politique de conservation (clauses 5(a) à 5(d)) | Les durées sont fixées, et dites dans le guide des administrateurs (§4.3) |
 | La portée des engagements européens pour des lectures en parallèle d'une messagerie concurrente (paragraphe 14(b)) | Condition commune : la lecture d'un juriste, à la charge de LINAGORA (§1) |
 | Microsoft change ses conditions, ou retire une API | Non maîtrisable. Le commanditaire peut revenir à ses licences tant qu'il ne les a pas rendues : raison de plus pour attendre la fin du pilote |

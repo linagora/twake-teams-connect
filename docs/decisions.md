@@ -4270,6 +4270,14 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Limits: this replaces two conditions of 2026-12-17, the sponsor's agreement in writing apart from the contract and the opinion of its data protection officer, who reads the annex if the sponsor wishes. A lawyer of LINAGORA's has read neither clause yet. The selling prices stay out of this repository, as decided on 2026-12-17.
 - Scope: `docs/production-readiness.md`, `docs/production-readiness-annex.md`, `docs/prd.md` (Lot 5), `docs/feasibility.md` (§4.13, §10, §11).
 
+## 2026-12-30, [Product] A lawyer reads the copy of messages before the pilot, and guest accounts without a licence before one is given back
+
+- Decision: the documents tell what the project decided apart from how it reads Microsoft's API terms. The risk taken on 2026-12-04 on clauses 3(b)(13) and 3(b)(14) was taken to build the bridge and try it, and does not say that the use is allowed. A lawyer gives an opinion before the pilot on the copy of the messages into Twake Chat (clauses 3(b)(4), 3(b)(14) and 5(b)), and an adverse one stops the pilot. Another one, on guest accounts without a licence in 1:1 and group chats, comes before the first licence is given back, and no offer promises to remove one until then. The admin guide attributes "no extra licence" to Microsoft's page on guest access.
+- Decided by: the agent on 2026-12-30, on the maintainer's request to close the open points of a review of the bridge; to be confirmed
+- Why: "accepted without a legal review" reads as a finding in a public document, which it is not. Microsoft's licensing terms exempt guests in channels and meetings, and say nothing of 1:1 and group chats, and clause 3(b)(15) bars anyone from misleading on the need for a licence, even by omission.
+- Limits: everyone keeps their Teams licence during the pilot, so that the second opinion holds up no pilot. The entries of 2026-12-04 stay as they were written.
+- Scope: `docs/production-readiness.md`, `docs/production-readiness-annex.md`, `docs/feasibility.md` (§4.13, §10, §11), `docs/prd.md`, ADR 0006, the admin guide.
+
 ## 2026-12-30, [Product] The maintainer accepts case 2's Conditional Go
 
 - Decision: the Conditional Go that the feasibility study proposed on 2026-12-19 for case 2, the Twake Chat tab and its activity notifications in Teams, is accepted (#201). Two conditions are left before a pilot: the Twake Chat team delivers its client with the changes that the tab needs, and the sponsor's Microsoft admin installs the app. A renewal of a credential is tried for the first time on the day the production's certificates are made, so that the maintainer signs in once for both (#553).
