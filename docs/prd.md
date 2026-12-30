@@ -13,7 +13,7 @@
 
 ## 1. Mission
 
-Dans le projet **`twake-teams-connect`**, permettre à des personnes qui passent sur Twake Chat (Matrix) de **garder leurs échanges avec celles qui restent sur Microsoft Teams**, **sans que ces dernières aient rien à installer**. L'objectif est la **réduction maximale des licences Teams**, et une licence n'est qu'un dernier recours. Il reste à confirmer, par l'essai d'une licence rendue dans un vrai tenant (T11) et par l'avis d'un juriste : d'ici là, rien ne le promet, ni une offre ni ce dépôt.
+Dans le projet **`twake-teams-connect`**, permettre à des personnes qui passent sur Twake Chat (Matrix) de **garder leurs échanges avec celles qui restent sur Microsoft Teams**, **sans que ces dernières aient rien à installer**. L'objectif est la **réduction maximale des licences Teams**, et une licence n'est qu'un dernier recours. L'essai d'une licence rendue a réussi entre deux tenants d'essai le 2026-12-30 (T11) ; il reste l'avis d'un juriste : d'ici là, rien ne le promet, ni une offre ni ce dépôt.
 
 Deux cas :
 

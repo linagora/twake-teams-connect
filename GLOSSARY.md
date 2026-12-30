@@ -1,6 +1,6 @@
 # twake-teams-connect
 
-The bridge and the Teams app that let people who move to Twake Chat keep chatting with people who stay on Teams: partners in other Microsoft 365 tenants, and colleagues in their own organization. Giving back the Teams licence of those who moved is a goal, which a trial and a lawyer are still to confirm.
+The bridge and the Teams app that let people who move to Twake Chat keep chatting with people who stay on Teams: partners in other Microsoft 365 tenants, and colleagues in their own organization. Giving back the Teams licence of those who moved is a goal: a trial between two test tenants has passed (T11), and a lawyer is still to confirm it.
 
 ## People
 
@@ -58,7 +58,7 @@ The consented association between an internal user's Matrix account and one of t
 _Avoid_: puppet, login, binding
 
 **Broken link**:
-A link through which Microsoft no longer lets the bridge act, as when its account is disabled, no longer sends the bridge the account's Teams messages, as when a quota of Microsoft's is reached, or refuses the account every chat, as it is taken to do once the account has no Teams licence. Its internal user relinks it by signing in again through a sign-in URL of that tenant, once the cause is gone. It keeps its portal rooms meanwhile, and the Teams messages sent then reach them once it is relinked. French: liaison rompue.
+A link through which Microsoft no longer lets the bridge act, as when its account is disabled, no longer sends the bridge the account's Teams messages, as when a quota of Microsoft's is reached, or refuses the account every chat, as once it has no Teams licence. Its internal user relinks it by signing in again through a sign-in URL of that tenant, once the cause is gone. It keeps its portal rooms meanwhile, and the Teams messages sent then reach them once it is relinked. French: liaison rompue.
 _Avoid_: expired link, dead link, revoked link
 
 **Alert**:
