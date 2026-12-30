@@ -702,6 +702,11 @@ export const SPANISH: Catalogue = {
 				'Teams no ha confirmado este mensaje: compruebe en Teams si ha llegado. El puente no lo reenvía, para no duplicarlo.',
 			linkBroken:
 				'Este mensaje no se ha enviado a Teams: su vinculación está rota. Para restablecerla, abra la dirección de inicio de sesión que el bot del puente le envió, o envíele «link»; después, vuelva a enviar este mensaje.',
+			linkBrokenBesideGuest: (url) =>
+				[
+					`Este mensaje no se ha enviado a Teams: la vinculación de su cuenta con licencia está rota. Escriba más bien a esta persona en la sala que pasa por su cuenta de invitado: ${url}`,
+					'Para restablecer su vinculación, abra la dirección de inicio de sesión que el bot del puente le envió, o envíele «link».'
+				].join('\n'),
 			imageTooLarge: (maxMegabytes) =>
 				`Esta imagen no se ha enviado a Teams: supera ${maxMegabytes} MB, el tamaño máximo que el puente puede enviar allí.`,
 			fileNotSent: 'Este archivo no se ha enviado a Teams: el puente no envía archivos allí.',

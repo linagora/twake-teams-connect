@@ -4373,3 +4373,11 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Why: the review they accepted that day already forbids an offer to promise it, and the glossary and the brief said it as a fact. Whoever keeps using Teams for something else keeps a licence in any case.
 - Limits: each partner tenant decides whether it takes guest accounts, so that the goal may stay out of reach with some.
 - Scope: `GLOSSARY.md`, `docs/prd.md` (§1), the admin guides (Giving back a Teams licence).
+
+## 2026-12-30, [Architecture] A refusal that names a licence is about the account, and is no quota
+
+- Decision: amends the decision of 2026-12-13 on Graph's `403` at a subscription's creation, and completes that of 2026-12-30 on an account that Teams refuses every chat. A `403` or a `402` whose message names a licence breaks the link at once, with the notice that names the Teams licence, at a subscription's creation too. A call that names someone else, a chat's creation, an addition or a removal, still asks for the account's chats first, since the licence may be theirs. Any other `403` at a creation stays a quota. A message written in the room of a licensed account whose link is broken gets the link to the guest account's room in reply, when that account's link serves.
+- Decided by: the agent on 2026-12-30, during the run of T11, to be confirmed by the maintainer
+- Why: the run took the Teams licence of a test account back. Eight minutes later, after a new sign-in, Graph served that account its chats and their messages, and refused its subscription alone, in words that name the licence: the bridge told its person that a Microsoft quota was reached. In the old room, it told them to relink, which serves nobody without a licence, while the guest account's room was open.
+- Limits: the words are Microsoft's and may change: the question about the account's chats stays for a refusal without them. With no guest account's room for that Teams user, the reply still speaks of the sign-in URL, and the bot's notice of the broken link says how to write through a guest account.
+- Scope: `src/product/graph/protocol.ts`, `src/modules/link/breaking-adapter.ts`, `src/modules/send-queue/worker.ts`, `src/modules/bridging/guest-account-rooms.ts`, the bot's texts in seven languages, the simulator, `docs/microsoft-events.md`, `docs/architecture.md` (Lot 4).

@@ -416,7 +416,9 @@ export type AdapterFailure =
 // retryAfterMs: the wait Teams asked for before another attempt, in its Retry-After header.
 // isForbidden: Teams answered `403`, as it did to the account removed from a group chat that read a
 // message of it (#17), or `402`, where REFUSED also covers any other answer the adapter does not
-// classify, and UNSUPPORTED what the bridge does not even ask.
+// classify, and UNSUPPORTED what the bridge does not even ask. namesLicence: the words of that
+// refusal name a licence, as they did for an account whose Teams licence was taken back (run of T11,
+// 2026-12-30).
 export type AdapterResult<T> =
 	| { readonly ok: true; readonly value: T }
 	| {
@@ -424,6 +426,7 @@ export type AdapterResult<T> =
 			readonly failure: AdapterFailure;
 			readonly retryAfterMs?: number;
 			readonly isForbidden?: boolean;
+			readonly namesLicence?: boolean;
 	  };
 
 export interface TeamsAdapter {

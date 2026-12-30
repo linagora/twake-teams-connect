@@ -702,6 +702,11 @@ export const ITALIAN: Catalogue = {
 				'Teams non ha confermato questo messaggio: verifichi in Teams se è arrivato. Il bridge non lo reinvia, per non duplicarlo.',
 			linkBroken:
 				'Questo messaggio non è stato inviato a Teams: il Suo collegamento è interrotto. Per ripristinarlo, apra l’indirizzo di accesso che il bot del bridge Le ha inviato, oppure gli invii «link»; invii poi di nuovo questo messaggio.',
+			linkBrokenBesideGuest: (url) =>
+				[
+					`Questo messaggio non è stato inviato a Teams: il collegamento del Suo account con licenza è interrotto. Scriva piuttosto a questa persona nella stanza che passa dal Suo account guest: ${url}`,
+					'Per ripristinare il Suo collegamento, apra l’indirizzo di accesso che il bot del bridge Le ha inviato, oppure gli invii «link».'
+				].join('\n'),
 			imageTooLarge: (maxMegabytes) =>
 				`Questa immagine non è stata inviata a Teams: supera ${maxMegabytes} MB, la dimensione massima che il bridge può inviarvi.`,
 			fileNotSent: 'Questo file non è stato inviato a Teams: il bridge non vi invia file.',

@@ -37,6 +37,17 @@ function makeMoveNotice(tenant: string, roomId: string): string {
 	);
 }
 
+// What the bridge bot answers to a message written in the licensed account's room once its link is
+// broken, while the guest account's still serves.
+function makeGoneNotice(roomId: string): string {
+	return (
+		'Ce message n’a pas été envoyé dans Teams : la liaison de votre compte sous licence est rompue. ' +
+		'Écrivez plutôt à cette personne dans le salon qui passe par votre compte invité : ' +
+		`https://matrix.to/#/${encodeURIComponent(roomId)}?via=${SERVER_NAME}\n` +
+		'Pour rétablir votre liaison, ouvrez l’adresse de connexion que le bot de la passerelle vous a envoyée, ou envoyez-lui link.'
+	);
+}
+
 // The portal room the internal user joins after those given, and the ghost that invited them.
 async function joinNextPortalRoom(
 	links: TwoLinks,
@@ -212,6 +223,8 @@ describe('an internal user who moves to a guest account', () => {
 		await waitForTeamsCopy(stack(), newChat?.id ?? '', links.guest, written);
 		await stack().simulator.postMessage(newChat?.id ?? '', rita.id, '<p>Bien reçu</p>');
 		await waitForContents(links.guest, newRoom, 1);
+		await nina.matrix.sendText(oldRoom.roomId, 'Au mauvais endroit');
+		await waitForRoomMessages(links.licensed, oldRoom.roomId, 5);
 		const status = await askBot(stack(), nina, links.guest.roomId, 'status');
 
 		const bot = stack().botUserId;
@@ -220,7 +233,9 @@ describe('an internal user who moves to a guest account', () => {
 		expect(await fetchTimeline(links, oldRoom)).toEqual([
 			[bot, FRENCH_OPENING_NOTICE],
 			[oldRoom.ghostUserId, 'Avant'],
-			[bot, makeMoveNotice(partner.name, newRoom.roomId)]
+			[bot, makeMoveNotice(partner.name, newRoom.roomId)],
+			[nina.matrix.userId, 'Au mauvais endroit'],
+			[bot, makeGoneNotice(newRoom.roomId)]
 		]);
 		expect([...(newChat?.memberIds ?? [])].sort()).toEqual(
 			[links.guest.teamsUserId, rita.id].sort()

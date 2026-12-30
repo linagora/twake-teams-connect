@@ -14,10 +14,23 @@ import { links } from './schema.js';
 //
 // A call that Teams forbids says little by itself: the account may be out of one chat, write in a
 // message that is not its own, or be past a quota of subscriptions. An account that Teams forbids
-// its list of chats too is refused everything, as one without a Teams licence is taken to be: its
-// link breaks, and the call answers SIGN_IN_REQUIRED, which each caller treats as a broken link's, so
-// that no portal room closes and no message is lost for a refusal that says nothing of the chat.
-// Files and profile photos are not Teams' to refuse.
+// its list of chats too is refused everything, as one without a Teams licence is: its link breaks,
+// and the call answers SIGN_IN_REQUIRED, which each caller treats as a broken link's, so that no
+// portal room closes and no message is lost for a refusal that says nothing of the chat. Files and
+// profile photos are not Teams' to refuse.
+//
+// Teams does not refuse an account without a licence every call at once: eight minutes after the
+// licence was taken back, Teams still listed that account's chats and gave their messages, and
+// refused its subscription alone, in words that name the licence (run of T11, 2026-12-30). Those
+// words are enough by themselves, but in a call that names someone else, whose licence they may be
+// about.
+const NAMES_SOMEONE_ELSE: ReadonlySet<keyof TeamsAdapter> = new Set([
+	'createChat',
+	'createGroupChat',
+	'addMember',
+	'removeMember'
+]);
+
 export function makeLinkBreakingAdapter(adapter: TeamsAdapter, deps: LinkBreakDeps): TeamsAdapter {
 	const breakLinkIfSignInRequired = async <T>(
 		access: LinkAccess,
@@ -40,9 +53,9 @@ export function makeLinkBreakingAdapter(adapter: TeamsAdapter, deps: LinkBreakDe
 		call: Promise<AdapterResult<T>>
 	): Promise<AdapterResult<T>> => {
 		const result = await breakLinkIfSignInRequired(access, operation, call);
-		if (result.ok || result.isForbidden !== true || !(await isRefusedEveryChat(access))) {
-			return result;
-		}
+		if (result.ok || result.isForbidden !== true) return result;
+		const isAccountsLicence = result.namesLicence === true && !NAMES_SOMEONE_ELSE.has(operation);
+		if (!isAccountsLicence && !(await isRefusedEveryChat(access))) return result;
 		await breakAccountLink(deps, access, operation, 'ACCOUNT_REFUSED');
 		return { ok: false, failure: 'SIGN_IN_REQUIRED' };
 	};

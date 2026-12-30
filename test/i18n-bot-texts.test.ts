@@ -453,7 +453,13 @@ const SAMPLES: Samples = {
 	sendFailed: [sample({ kind: 'sendFailed' })],
 	sendUnsupported: [sample({ kind: 'sendUnsupported' })],
 	sendUnknown: [sample({ kind: 'sendUnknown' })],
-	sendLinkBroken: [sample({ kind: 'sendLinkBroken' }, (language) => named(language, 'link'))],
+	sendLinkBroken: [
+		sample({ kind: 'sendLinkBroken', guestRoomUrl: null }, (language) => named(language, 'link')),
+		sample({ kind: 'sendLinkBroken', guestRoomUrl: ROOM_URL }, (language) => [
+			ROOM_URL,
+			...named(language, 'link')
+		])
+	],
 	imageTooLarge: [sample({ kind: 'imageTooLarge', maxMegabytes: 3 }, () => ['3'])],
 	fileNotSent: [sample({ kind: 'fileNotSent' })],
 	imagesNotShown: [1, 2, 5, 21, 1_234].map(imagesNotShown),

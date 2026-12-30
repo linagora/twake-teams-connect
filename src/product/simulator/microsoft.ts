@@ -76,14 +76,15 @@ export type SetupCall = (typeof SETUP_CALLS)[number];
 // never issued in the contract run of 2026-12-13, or a 401 with a claims challenge, which Graph
 // sends only to an app that declared it can handle one (Claims challenges, updated 2026-12-05, read
 // 2026-12-13), which the bridge does not; a 403, as Graph answers a subscription's creation past a
-// quota of subscriptions; a request that never reaches Microsoft; or one whose answer is lost once
-// Microsoft acted on it.
+// quota of subscriptions, or one whose words name a licence, as Graph answered the creation of an
+// account without a Teams licence whose chats it still listed (run of T11, 2026-12-30); a request
+// that never reaches Microsoft; or one whose answer is lost once Microsoft acted on it.
 export type ScriptedFault =
 	| { readonly kind: 'rate_limited'; readonly retryAfterSeconds: number | null }
 	| { readonly kind: 'refused' }
 	| { readonly kind: 'unauthorized' }
 	| { readonly kind: 'claims_challenge' }
-	| { readonly kind: 'forbidden' }
+	| { readonly kind: 'forbidden'; readonly namesLicence?: boolean }
 	| { readonly kind: 'unsent' }
 	| { readonly kind: 'unanswered' };
 
@@ -985,9 +986,11 @@ export class SimulatedMicrosoft {
 
 	// The account that asks Graph for Teams' data: its chats, their messages, its subscription. A 403
 	// says that "the user is not licensed for the data being accessed", among other causes (Resolve
-	// Microsoft Graph authorization errors, updated 2025-08-06, read 2026-12-30): the simulator takes
-	// each of these calls to get it from an account without a Teams licence, which no run has tried,
-	// and to leave its sign-in, its files and the profile photos, which are not Teams', as they were.
+	// Microsoft Graph authorization errors, updated 2025-08-06, read 2026-12-30): the simulator gives it
+	// to each of these calls of an account without a Teams licence, and leaves its sign-in, its files
+	// and the profile photos, which are not Teams', as they were. Teams took minutes to refuse the
+	// calls of such an account, and not all at once (run of T11, 2026-12-30): a scripted fault plays
+	// one refused alone.
 	findTeamsCaller(
 		accessToken: string
 	): { readonly user: SimulatedUser } | { readonly status: 401 | 403 } {

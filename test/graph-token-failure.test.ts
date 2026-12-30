@@ -17,7 +17,8 @@ const answered = (status: number, code: string | null): CallFailure => ({
 	code,
 	errorCodes: [],
 	challenge: null,
-	blockedBy: null
+	blockedBy: null,
+	namesLicence: false
 });
 
 describe("a refusal of Microsoft's token endpoint", () => {
