@@ -1,10 +1,10 @@
-import { and, asc, eq, isNull, lte, or, sql } from 'drizzle-orm';
+import { and, asc, eq, isNotNull, isNull, lte, or, sql } from 'drizzle-orm';
 
 import type { RetrySettings } from '../../config.js';
 import { fetchDatabaseNow, type DatabaseTransaction } from '../../infra/db.js';
 import { reportError, type LogIds } from '../../infra/errors.js';
 import { handleDueEntries, makePassDeadline, makeWorker, type Worker } from '../../infra/worker.js';
-import type { ChatActivity, LinkAccess, ListedMessage, Period } from '../../product/port.js';
+import type { ChatActivity, LinkAccess, Period } from '../../product/port.js';
 import {
 	computeLinkNextAttempt,
 	countRateLimited,
@@ -14,10 +14,12 @@ import {
 	type FailedCall
 } from '../bridging/retry.js';
 import { HISTORY_PERIOD_MS } from '../bridging/portal-room.js';
-import { saveCaughtUpChanges, saveRecentChat, type CaughtUpChange } from '../inbox/caught-up.js';
-import { refreshLinkAccess, type LinkAccessDeps } from '../link/access.js';
+import { saveRecentChat } from '../inbox/caught-up.js';
+import { refreshLinkAccess } from '../link/access.js';
 import { links } from '../link/schema.js';
 import { findRequest, isAnsweredBy } from './catch-ups.js';
+import { computeNextStart, keepLink, saveChanges } from './changes.js';
+import { findRoomsToRead, makeRoomChangesReader, type RoomChangesDeps } from './room-changes.js';
 import { catchUps, type CatchUpReason } from './schema.js';
 
 const CATCH_UP_LOCK = 'twake-teams-connect:catch-up';
@@ -25,13 +27,14 @@ const BATCH_SIZE = 10;
 const POLL_INTERVAL_MS = 1_000;
 const RECONCILIATION: CatchUpReason = 'reconciliation';
 const LINKING: CatchUpReason = 'linking';
+// Graph lists a link's chats by their last message, newest first: every one comes after this date.
+const EVERY_CHAT = new Date(0);
 
-export interface CatchUpWorkerDeps extends LinkAccessDeps {
+// What a read stored waits in the inbox, which onStored wakes.
+export interface CatchUpWorkerDeps extends RoomChangesDeps {
 	readonly retries: RetrySettings;
 	readonly reconciliationMs: number;
 	readonly stuckAfterMs: number;
-	// What a read stored waits in the inbox.
-	readonly onStored: () => void;
 }
 
 type CatchUpRow = typeof catchUps.$inferSelect;
@@ -65,18 +68,15 @@ type ChatRead =
 	| { readonly kind: 'ended' }
 	| { readonly kind: 'failed'; readonly call: FailedCall };
 
-// A change, at the time Teams made it.
-interface TimedChange extends CaughtUpChange {
-	readonly at: Date;
-}
-
 // Teams has no missed event (ADR 0005): the reconciliation reads each link's chats once a day, and
 // a request reads them at once when Graph may have notified nothing for a while (catch-ups.ts). A
 // read lists the chats whose last message came after the cursor, and their messages modified
 // since, within a period that ends when the read starts. What it reads goes to the inbox as
 // notifications would have, and the inbox worker relays it once: the message map tells a message
-// it carried already.
+// it carried already. The portal rooms that a reconciliation leaves to read (room-changes.ts) come
+// after every catch-up that is due, one link at a time, so that a new link waits for one other at most.
 export function makeCatchUpWorker(deps: CatchUpWorkerDeps): Worker {
+	const readRoomsOfOneLink = makeRoomChangesReader(deps);
 	return makeWorker({
 		database: deps.database,
 		logger: deps.logger,
@@ -86,11 +86,14 @@ export function makeCatchUpWorker(deps: CatchUpWorkerDeps): Worker {
 		failureMessage: 'catch-up pass failed',
 		runPass: async (isStopping) => {
 			const isOver = makePassDeadline(deps.stuckAfterMs, isStopping);
-			await handleDueEntries(
-				() => fetchDueCatchUps(deps),
-				(due) => catchUp(deps, due, isOver),
-				isOver
-			);
+			while (!isOver()) {
+				await handleDueEntries(
+					() => fetchDueCatchUps(deps),
+					(due) => catchUp(deps, due, isOver),
+					isOver
+				);
+				if (isOver() || !(await readRoomsOfOneLink(isOver))) return;
+			}
 		}
 	});
 }
@@ -106,7 +109,11 @@ async function fetchDueCatchUps(deps: CatchUpWorkerDeps): Promise<DueCatchUp[]> 
 			and(
 				or(
 					lte(catchUps.nextAttemptAt, now),
-					and(isNull(catchUps.nextAttemptAt), lte(catchUps.cursor, reconciledBefore))
+					and(
+						isNull(catchUps.nextAttemptAt),
+						// A read that a stop of the bridge interrupted goes on.
+						or(isNotNull(catchUps.readingUntil), lte(catchUps.reconciledAt, reconciledBefore))
+					)
 				),
 				// A broken link keeps its cursor until its relink asks for the read.
 				isNull(links.brokenAt)
@@ -196,7 +203,8 @@ async function lockCatchUp(tx: DatabaseTransaction, linkId: string): Promise<Cat
 // request the read answers, or the reconciliation. A new link's read lists, in the same call, the
 // chats whose last message came in the thirty days before the link, whose portal rooms it opens
 // (#38): one whose last message came before the cursor has no change to read, and gets its room's
-// opening at once, in the transaction that starts the read.
+// opening at once, in the transaction that starts the read. The reconciliation lists every chat of the
+// link, and leaves their portal rooms to read.
 async function startReading(
 	deps: CatchUpWorkerDeps,
 	row: CatchUpRow,
@@ -206,9 +214,11 @@ async function startReading(
 	{ readonly ok: true; readonly value: Reading } | { readonly ok: false; readonly call: FailedCall }
 > {
 	const readingUntil = await fetchDatabaseNow(deps.database);
-	const since =
-		expected === LINKING ? new Date(row.cursor.getTime() - HISTORY_PERIOD_MS) : row.cursor;
-	const listed = await deps.adapter.listChatsSince(access, since);
+	const historyStart = new Date(row.cursor.getTime() - HISTORY_PERIOD_MS);
+	const listed = await deps.adapter.listChatsSince(
+		access,
+		computeListedSince(expected, row.cursor, historyStart)
+	);
 	if (!listed.ok) {
 		const call = makeFailedCall('listChatsSince', listed);
 		countRateLimited(deps.metrics, call);
@@ -216,7 +226,9 @@ async function startReading(
 	}
 	const isChanged = ({ lastMessageAt }: ChatActivity): boolean => lastMessageAt > row.cursor;
 	const chatsToRead = listed.value.filter(isChanged).map(({ chatId }) => chatId);
-	const quietChats = listed.value.filter((chat) => !isChanged(chat)).map(({ chatId }) => chatId);
+	const quietChats = listed.value
+		.filter((chat) => !isChanged(chat) && chat.lastMessageAt > historyStart)
+		.map(({ chatId }) => chatId);
 	const reason = await deps.database.db.transaction(async (tx) => {
 		const locked = await lockCatchUp(tx, row.linkId);
 		const request = locked === null ? null : findRequest(locked);
@@ -225,14 +237,40 @@ async function startReading(
 		if (locked !== null && readingReason === LINKING) {
 			for (const chatId of quietChats) await saveRecentChat(tx, row.linkId, chatId);
 		}
+		const reconciliation =
+			readingReason === RECONCILIATION
+				? {
+						reconciledAt: readingUntil,
+						roomsToRead: await findRoomsToRead(
+							tx,
+							listed.value.map(({ chatId }) => chatId),
+							row.reconciledAt
+						)
+					}
+				: {};
 		await tx
 			.update(catchUps)
-			.set({ readingUntil, chatsToRead, readingReason })
+			.set({ readingUntil, chatsToRead, readingReason, ...reconciliation })
 			.where(eq(catchUps.linkId, row.linkId));
 		return readingReason;
 	});
 	if (reason === LINKING && quietChats.length > 0) deps.onStored();
 	return { ok: true, value: { readingUntil, chatsToRead, reason } };
+}
+
+// How far back a read lists the link's chats, by their last message: the history's start for a new
+// link, every chat for the reconciliation, which also reads the portal rooms of the others, and the
+// cursor for the rest.
+function computeListedSince(reason: CatchUpReason, cursor: Date, historyStart: Date): Date {
+	switch (reason) {
+		case 'linking':
+			return historyStart;
+		case 'reconciliation':
+			return EVERY_CHAT;
+		case 'resubscription':
+		case 'restart':
+			return cursor;
+	}
 }
 
 // Stores the changes of the chat's messages within the period in the inbox, then strikes the chat
@@ -245,7 +283,7 @@ async function readChat(
 	reading: ChatReading,
 	chatId: string
 ): Promise<ChatRead> {
-	const { linkId, access, period, ids } = reading;
+	const { linkId, linkedAt, access, period, ids } = reading;
 	const listed = await deps.adapter.listMessagesModified(access, chatId, period);
 	if (!listed.ok) {
 		const call = makeFailedCall('listMessagesModified', listed);
@@ -254,56 +292,35 @@ async function readChat(
 			return { kind: 'failed', call };
 		}
 		deps.metrics.catchUpChatsLeftOut.inc({ failure: call.failure.toLowerCase() });
-		deps.logger.error({ ...ids, chatId, failure: call.failure }, 'chat left out of the catch-up');
+		deps.logger.error({ ...ids, failure: call.failure }, 'chat left out of the catch-up');
 	}
-	const changes = listed.ok ? computeChanges(listed.value, reading.linkedAt) : [];
-	const lasts = await deps.database.db.transaction(async (tx) => {
-		// The changes' link must last until they are stored; unlink waits meanwhile.
-		const [link] = await tx
-			.select({ id: links.id })
-			.from(links)
-			.where(eq(links.id, linkId))
-			.for('key share');
-		if (link === undefined) return false;
+	const changes = await deps.database.db.transaction(async (tx) => {
+		if (!(await keepLink(tx, linkId))) return null;
 		// The room opens with the chat's history before the messages that came since the link.
 		if (reading.opensRooms) await saveRecentChat(tx, linkId, chatId);
-		await saveCaughtUpChanges(tx, linkId, chatId, changes);
+		const saved = listed.ok
+			? await saveChanges(tx, { linkId, linkedAt, chatId, period, messages: listed.value })
+			: 0;
 		await tx
 			.update(catchUps)
 			.set({ chatsToRead: sql`array_remove(${catchUps.chatsToRead}, ${chatId})` })
 			.where(eq(catchUps.linkId, linkId));
-		return true;
+		return saved;
 	});
-	if (!lasts) return { kind: 'ended' };
-	if (changes.length > 0 || reading.opensRooms) deps.onStored();
+	if (changes === null) return { kind: 'ended' };
+	if (changes > 0 || reading.opensRooms) deps.onStored();
 	return { kind: 'stored' };
 }
 
-// The notifications Graph would have sent of the messages created since the link, in the order of
-// the changes: each created, then updated if Teams modified it since. Telling a creation by the
-// time of linking rather than by the period's start keeps a message whose creation and change fall
-// in two periods; a message created before the link is left out: it crosses, if at all, with the
-// history of the portal room a new link's read opens (#38).
-function computeChanges(messages: readonly ListedMessage[], linkedAt: Date): TimedChange[] {
-	const changes = messages.flatMap(({ id, createdAt, lastModifiedAt }): TimedChange[] => {
-		if (createdAt <= linkedAt) return [];
-		const created: TimedChange = { event: 'created', messageId: id, at: createdAt };
-		if (lastModifiedAt <= createdAt) return [created];
-		return [created, { event: 'updated', messageId: id, at: lastModifiedAt }];
-	});
-	return changes.sort((a, b) => a.at.getTime() - b.at.getTime());
-}
-
-// Graph's filter leaves out both ends of a period (port.ts): the next period starts a millisecond
-// before this one ended, so that a message modified at that very moment is read once. A request
-// that came after the read started asks for the next read at once.
+// The cursor moves to where the next period starts. A request that came after the read started asks
+// for the next read at once.
 async function finishReading(
 	deps: CatchUpWorkerDeps,
 	linkId: string,
 	{ readingUntil, reason }: Reading,
 	ids: LogIds
 ): Promise<void> {
-	const cursor = new Date(readingUntil.getTime() - 1);
+	const cursor = computeNextStart(readingUntil);
 	const lasts = await deps.database.db.transaction(async (tx) => {
 		const locked = await lockCatchUp(tx, linkId);
 		// The link ended after its last chat was stored.

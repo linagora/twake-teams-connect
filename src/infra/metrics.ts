@@ -150,7 +150,7 @@ export function makeMetrics(): Metrics {
 		}),
 		catchUpChatsLeftOut: new Counter({
 			name: 'teams_connect_catch_up_chats_left_out_total',
-			help: 'Chats a catch-up left out of its read, their messages unread, by the failure Teams answered the listing of their messages with: refused, not_found or unsupported',
+			help: 'Chats a catch-up left out of its read, their messages unread, by the failure of the listing of their messages: refused, not_found, unsupported, or transient for a portal room, whose next read goes back to where its last one stopped',
 			labelNames: ['failure'],
 			registers: [registry]
 		}),

@@ -1145,8 +1145,9 @@ export class SimulatedChats {
 		}));
 	}
 
-	// Replaces a message of the chat, for a member when one is named, moves its lastModifiedAt and
-	// notifies it, as updated unless the change is another.
+	// Replaces a message of the chat, for a member when one is named, moves its lastModifiedAt, past the
+	// one it had even within the same millisecond, and notifies it, as updated unless the change is
+	// another.
 	async #replaceMessage(
 		chatId: string,
 		messageId: string,
@@ -1160,7 +1161,8 @@ export class SimulatedChats {
 		const message = messages?.[index];
 		if (chat === undefined || messages === undefined || message === undefined) return null;
 		if (memberId !== null && !chat.memberIds.includes(memberId)) return null;
-		const updated: SimulatedMessage = { ...change(message), lastModifiedAt: new Date() };
+		const lastModifiedAt = new Date(Math.max(Date.now(), message.lastModifiedAt.getTime() + 1));
+		const updated: SimulatedMessage = { ...change(message), lastModifiedAt };
 		messages[index] = updated;
 		const deliveries = await this.#graph.notifyMessage(
 			chat.memberIds,

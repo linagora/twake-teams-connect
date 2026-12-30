@@ -15,6 +15,9 @@ import {
 import type { Database, DatabaseHandle, DatabaseTransaction } from '../../infra/db.js';
 import { messageMappings, relayedImages, sentReactions, type MessageDirection } from './schema.js';
 
+// Postgres takes at most 65,535 parameters a statement: a chat's messages are looked up in batches.
+const LOOKUP_BATCH_SIZE = 1_000;
+
 // A reaction the bridge set in Teams for an internal user, by its event.
 export type RecordedReaction = typeof sentReactions.$inferSelect;
 
@@ -133,6 +136,37 @@ export async function findMappedDirection(
 			)
 		);
 	return mapped?.direction ?? null;
+}
+
+// A message of a chat that the bridge carried either way, and whether its events were redacted, as when
+// its writer deleted it in Teams.
+export interface KnownMessage {
+	readonly isRedacted: boolean;
+}
+
+// Those of the chat's messages that the bridge carried, by their ids.
+export async function fetchKnownMessages(
+	tx: DatabaseTransaction,
+	teamsChatId: string,
+	teamsMessageIds: readonly string[]
+): Promise<ReadonlyMap<string, KnownMessage>> {
+	const known = new Map<string, KnownMessage>();
+	for (let start = 0; start < teamsMessageIds.length; start += LOOKUP_BATCH_SIZE) {
+		const rows = await tx
+			.select({ id: messageMappings.teamsMessageId, redactedAt: messageMappings.redactedAt })
+			.from(messageMappings)
+			.where(
+				and(
+					eq(messageMappings.teamsChatId, teamsChatId),
+					inArray(
+						messageMappings.teamsMessageId,
+						teamsMessageIds.slice(start, start + LOOKUP_BATCH_SIZE)
+					)
+				)
+			);
+		for (const { id, redactedAt } of rows) known.set(id, { isRedacted: redactedAt !== null });
+	}
+	return known;
 }
 
 // The events a Teams message the bridge carried either way became: its first event, then those of

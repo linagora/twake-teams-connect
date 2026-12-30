@@ -187,6 +187,8 @@ const HOUR_MS = 60 * 60_000;
 // The run's clock is taken to be within an hour of Microsoft's: the catch-up tests list what came
 // within an hour of the run's time, then bound a list with the times Microsoft gave.
 const RECENT_MS = HOUR_MS;
+// As many as Graph gives in one page: more than any chat of a run holds.
+const LATEST_MESSAGES = 50;
 // How soon Graph lists what it just took is for the run against Graph to find out: the tests wait
 // up to a minute for it.
 const LIST_POLL = { timeout: 60_000, interval: 2_000 };
@@ -255,16 +257,18 @@ export function describeTeamsAdapterContract(
 			links.set(account, { link: kept.link, refreshToken: refreshed.refreshToken });
 			return refreshed.access;
 		};
-		// The chat's messages modified within an hour of the run's time, as the access lists them.
+		// The chat's latest messages, as the access lists them.
 		const fetchRecentMessages = async (
 			access: LinkAccess,
 			chatId: string
-		): Promise<readonly ListedMessage[]> =>
+		): Promise<readonly TeamsMessage[]> =>
 			expectSuccess(
-				await current().adapter.listMessagesModified(access, chatId, {
-					after: new Date(Date.now() - RECENT_MS),
-					before: new Date(Date.now() + RECENT_MS)
-				})
+				await current().adapter.listRecentMessages(
+					access,
+					chatId,
+					new Date(Date.now() + RECENT_MS),
+					LATEST_MESSAGES
+				)
 			);
 		const fetchPerson = async (account: ContractAccount): Promise<ContractPerson> => {
 			const { link } = await fetchKeptLink(current(), links, account);
@@ -895,11 +899,11 @@ export function describeTeamsAdapterContract(
 				before: new Date(split.getTime() + 1)
 			});
 
-			expect(first).toMatchObject({
-				chatId: chat.chatId,
-				sender: { tenantId: chat.other.tenantId, teamsUserId: chat.other.teamsUserId },
-				isSystemEvent: false,
-				body: { contentType: 'html' }
+			expect(first).toEqual({
+				id: chat.messageId,
+				createdAt: expect.any(Date),
+				lastModifiedAt: expect.any(Date),
+				deletedAt: null
 			});
 			const times = read.map(({ lastModifiedAt }) => lastModifiedAt.getTime());
 			expect(times).toEqual([...times].sort((a, b) => a - b));
@@ -1159,6 +1163,37 @@ export function describeTeamsAdapterContract(
 			expect(
 				expectSuccess(await adapter.readMessage(access, chat.chatId, sent.id)).deletedAt
 			).toBeInstanceOf(Date);
+		});
+
+		it("lists a deleted message among those modified since its deletion, as the daily read of a portal room's chat needs", async (context) => {
+			const { adapter, guest } = current();
+			const edit = await fetchEditAccess(guest);
+			if (edit === null) return context.skip('The target gives no access that edits');
+			const { link, access } = await fetchLinkedAccess(guest);
+			const chat = await current().makeOneOnOneChat(link, guest.type);
+			const sent = expectSuccess(
+				await adapter.sendMessage(
+					access,
+					chat.chatId,
+					`À supprimer ${randomBytes(4).toString('hex')}`
+				)
+			);
+			const written = expectSuccess(await adapter.readMessage(access, chat.chatId, sent.id));
+			// Microsoft's own time of the message: only a deletion that moves its last modification
+			// brings it into the period.
+			const period = { after: written.createdAt, before: new Date(Date.now() + RECENT_MS) };
+
+			expectSuccess(await adapter.deleteMessage(edit, chat.chatId, sent.id));
+
+			await expect
+				.poll(
+					async () =>
+						expectSuccess(await adapter.listMessagesModified(access, chat.chatId, period)).find(
+							({ id }) => id === sent.id
+						)?.deletedAt ?? null,
+					LIST_POLL
+				)
+				.toBeInstanceOf(Date);
 		});
 
 		it('answers RATE_LIMITED, TRANSIENT and REFUSED to an edit Microsoft throttles, that never reaches it, or forbids, and TRANSIENT to one whose answer is lost, which took effect and may be made again', async (context) => {
@@ -2353,7 +2388,7 @@ function makeUnknownChatId(): string {
 	return `19:${randomBytes(16).toString('hex')}@thread.v2`;
 }
 
-function expectListed<T extends TeamsMessage>(messages: readonly T[], id: string): T {
+function expectListed<T extends { readonly id: string }>(messages: readonly T[], id: string): T {
 	const listed = messages.find((message) => message.id === id);
 	if (listed === undefined) throw new Error(`The list lacks message ${id}`);
 	return listed;

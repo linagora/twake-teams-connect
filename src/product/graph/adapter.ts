@@ -237,9 +237,39 @@ const listedChatSchema = z
 // A deleted message has its deletion time, "or null if not deleted" (chatMessage, updated
 // 2026-08-05, read 2026-12-05). Whether List messages gives one, and with what body, its page does
 // not say: a deleted message is told apart before its body is read, and comes out null.
-const listedMessageSchema = z.union([
+const recentMessageSchema = z.union([
 	z.object({ deletedDateTime: z.string().min(1) }).transform(() => null),
-	messageSchema.extend({ lastModifiedDateTime: dateTimeSchema })
+	messageSchema
+]);
+
+// The page does not say either whether a deleted message then has its last modification: the time of
+// its deletion stands for one it lacks.
+const listedMessageSchema = z.union([
+	z
+		.object({
+			id: z.string().min(1),
+			createdDateTime: dateTimeSchema,
+			lastModifiedDateTime: dateTimeSchema.nullish(),
+			deletedDateTime: dateTimeSchema
+		})
+		.transform(({ id, createdDateTime, lastModifiedDateTime, deletedDateTime }): ListedMessage => ({
+			id,
+			createdAt: createdDateTime,
+			lastModifiedAt: lastModifiedDateTime ?? deletedDateTime,
+			deletedAt: deletedDateTime
+		})),
+	z
+		.object({
+			id: z.string().min(1),
+			createdDateTime: dateTimeSchema,
+			lastModifiedDateTime: dateTimeSchema
+		})
+		.transform(({ id, createdDateTime, lastModifiedDateTime }): ListedMessage => ({
+			id,
+			createdAt: createdDateTime,
+			lastModifiedAt: lastModifiedDateTime,
+			deletedAt: null
+		}))
 ]);
 
 // Graph sorts a link's chats by their last message, and a chat's messages by their last
@@ -735,17 +765,7 @@ export function makeGraphAdapter(deps: MicrosoftDeps): TeamsAdapter {
 				{ intervalMs: PAGE_INTERVAL_MS }
 			);
 			if (!messages.ok) return toAdapterFailure(messages.failure);
-			const listed = messages.value.flatMap((message): ListedMessage[] =>
-				message === null
-					? []
-					: [
-							{
-								...normalizeMessage(message, chatId, access),
-								lastModifiedAt: message.lastModifiedDateTime
-							}
-						]
-			);
-			return { ok: true, value: listed.reverse() };
+			return { ok: true, value: messages.value.toReversed() };
 		},
 		listRecentMessages: async (access, chatId, before, count) => {
 			// "The createdDateTime property supports the lt operator", with $orderby on the same
@@ -765,7 +785,7 @@ export function makeGraphAdapter(deps: MicrosoftDeps): TeamsAdapter {
 						$filter: `createdDateTime lt ${before.toISOString()}`
 					}
 				},
-				listedMessageSchema,
+				recentMessageSchema,
 				{ isPastRange: () => true }
 			);
 			if (!messages.ok) return toAdapterFailure(messages.failure);

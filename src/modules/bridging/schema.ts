@@ -43,7 +43,11 @@ export const portalRooms = pgTable(
 		// the internal user whose link started (#17): the bot then reads the room's events and holds
 		// its power, which the ghost did. Null while the ghost that created the room holds it, and for
 		// a group's room, which the bot created.
-		handedToBotAt: timestamp('handed_to_bot_at', { withTimezone: true })
+		handedToBotAt: timestamp('handed_to_bot_at', { withTimezone: true }),
+		// The moment up to which the bridge read what changed in the chat, beside the notifications: an
+		// edit or a deletion that Graph never notified is looked for from there, once a day; null before
+		// the first read, which looks for them from the room's opening.
+		changesReadUntil: timestamp('changes_read_until', { withTimezone: true })
 	},
 	(table) => [index('portal_rooms_one_on_one_members').on(table.internalUserId, table.teamsUserId)]
 );

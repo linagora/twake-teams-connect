@@ -560,16 +560,19 @@ function toTeamsMessage(answer: GraphAnswer<SimulatedMessage>): AdapterResult<Te
 	return { ok: true, value: normalizeMessage(answer.value) };
 }
 
-// Graph lists a chat's messages newest first; the port gives the oldest first, and leaves out a
-// deleted message, as the Graph adapter does.
+// Graph lists a chat's messages newest first; the port gives the oldest first. That Graph lists a
+// deleted message, as here, is a hypothesis the contract suite checks (port.ts).
 function toListedMessages(
 	answer: GraphAnswer<readonly SimulatedMessage[]>
 ): AdapterResult<readonly ListedMessage[]> {
 	if (!('value' in answer)) return toAdapterFailure(makeStatusFailure(answer.status));
-	const listed = answer.value.flatMap((message) =>
-		message.deletedAt === null
-			? [{ ...normalizeMessage(message), lastModifiedAt: message.lastModifiedAt }]
-			: []
+	const listed = answer.value.map(
+		({ id, createdAt, lastModifiedAt, deletedAt }): ListedMessage => ({
+			id,
+			createdAt,
+			lastModifiedAt,
+			deletedAt
+		})
 	);
 	return { ok: true, value: listed.reverse() };
 }

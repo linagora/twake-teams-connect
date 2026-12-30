@@ -371,11 +371,15 @@ export interface ChatActivity {
 	readonly lastMessageAt: Date;
 }
 
-// A message as a chat's message list gives it, with when Teams last modified it: its creation, or
-// a change since, "including when a reaction is added or removed" (chatMessage, updated
-// 2026-08-05, read 2026-12-05).
-export interface ListedMessage extends TeamsMessage {
+// A message as a chat's message list gives it: when it was created, when Teams last modified it,
+// which is its creation or a change since, "including when a reaction is added or removed"
+// (chatMessage, updated 2026-08-05, read 2026-12-05), and when its writer deleted it, or null. What it
+// says is read apart, with readMessage.
+export interface ListedMessage {
+	readonly id: string;
+	readonly createdAt: Date;
 	readonly lastModifiedAt: Date;
+	readonly deletedAt: Date | null;
 }
 
 // A period of time without its two ends, as Graph's gt and lt take them on a message's last
@@ -593,8 +597,10 @@ export interface TeamsAdapter {
 	// first.
 	listChatsSince(access: LinkAccess, since: Date): Promise<AdapterResult<readonly ChatActivity[]>>;
 	// receiveEvents: the chat's messages last modified within the period, oldest modification
-	// first, system events included and deleted messages left out: a deletion reaches the bridge
-	// through its notification only.
+	// first, system events and deleted messages included. That Graph lists a deleted message, and that
+	// its deletion moves its last modification, no Microsoft page says (searched 2026-12-30), and the
+	// contract suite checks: were it not so, a deletion would reach the bridge through its notification
+	// only.
 	listMessagesModified(
 		access: LinkAccess,
 		chatId: string,
