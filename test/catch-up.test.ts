@@ -150,7 +150,14 @@ describe('an edit and a deletion whose change notification Graph never sent', ()
 		const contents = await waitForContents(guest, room, 3);
 		await waitForChatReads(stack(), chat.id, 2);
 		const later = await guest.user.matrix.fetchMessageContents(room.roomId, room.ghostUserId);
+		const lines = parseLogLines(stack().bridge.process);
+		const { linkId } = lines.find((line) => line['messageId'] === deleted.messageId) ?? {};
+		const roomReads = lines.filter(
+			(line) => line['msg'] === 'portal rooms read' && line['linkId'] === linkId
+		);
 
+		expect(sumField(roomReads, 'deleted')).toBe(1);
+		expect(sumField(roomReads, 'changes')).toBe(2);
 		expect(redacted.map(({ eventId }) => eventId)).toEqual([shown[1]?.eventId]);
 		expect(contents[2]?.content).toMatchObject({
 			'm.new_content': { body: 'Corrigé' },
@@ -347,6 +354,11 @@ async function countDuplicateNotifications(running: Stack): Promise<number> {
 		}
 	);
 	return counted ?? 0;
+}
+
+// The sum of a count that some of the bridge's log lines give.
+function sumField(lines: readonly LogLine[], field: string): number {
+	return lines.reduce((sum, line) => sum + Number(line[field]), 0);
 }
 
 // How many times the bridge listed a link's chats since a date, as only a catch-up does.
