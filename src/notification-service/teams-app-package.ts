@@ -11,11 +11,12 @@ import { makeTeamsStoreDescription, type TeamsAppDescription } from './teams-sto
 // The version of the manifest that the tab prototype's runs of 2026-12-15 and 2026-12-16 uploaded,
 // installed and opened.
 const MANIFEST_VERSION = '1.17';
-const SCHEMAS = `https://developer.microsoft.com/json-schemas/teams/v${MANIFEST_VERSION}`;
-const MANIFEST_SCHEMA = `${SCHEMAS}/MicrosoftTeams.schema.json`;
+const MANIFEST_SCHEMA = `https://developer.microsoft.com/json-schemas/teams/v${MANIFEST_VERSION}/MicrosoftTeams.schema.json`;
 // "The version number must be the same in the app manifest file schema and additional languages app
 // manifest schema." (Teams Store validation guidelines, updated 2026-10-23, read 2026-12-26).
-const LANGUAGE_FILE_SCHEMA = `${SCHEMAS}/MicrosoftTeams.Localization.schema.json`;
+// Microsoft's app validation tool warns about a language file's schema whose address lacks "en-us",
+// though both addresses serve the same file (run of 2026-12-30).
+const LANGUAGE_FILE_SCHEMA = `https://developer.microsoft.com/en-us/json-schemas/teams/v${MANIFEST_VERSION}/MicrosoftTeams.Localization.schema.json`;
 // It lets the notification service send an activity notification to each Teams colleague for whom
 // the Teams app is installed, and is "always consented to upon installation" (Microsoft's page
 // resource-specific-consent, updated 2026-12-08, read 2026-12-15).

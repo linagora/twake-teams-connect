@@ -138,7 +138,7 @@ describe('the Teams app package', () => {
 		});
 		expect(languageFiles['fr']).toEqual({
 			$schema:
-				'https://developer.microsoft.com/json-schemas/teams/v1.17/MicrosoftTeams.Localization.schema.json',
+				'https://developer.microsoft.com/en-us/json-schemas/teams/v1.17/MicrosoftTeams.Localization.schema.json',
 			'name.short': 'Twake Chat',
 			'name.full': 'Twake Chat',
 			'description.short': 'Vos discussions Twake Chat, dans Teams',
