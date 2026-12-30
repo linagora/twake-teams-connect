@@ -17,7 +17,7 @@ A Teams user in a partner tenant. French: partenaire.
 _Avoid_: external user, guest, federated user
 
 **Sponsor**:
-An organization that moves some of its people to Twake Chat, owns the need and receives the Go / No-Go. Its Microsoft 365 tenant is the home tenant. French: commanditaire.
+An organization that buys the service from LINAGORA to move some of its people to Twake Chat. Its Microsoft 365 tenant is the home tenant. French: commanditaire.
 _Avoid_: client, customer
 
 **Bridge admin**:

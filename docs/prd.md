@@ -172,11 +172,11 @@ Pour le bridge, privilégier un **adaptateur Teams interchangeable** pour isoler
 
 ### Lot 5 — Bilan d'industrialisation
 
-Produire `docs/production-readiness.md`, en français : architecture, menace/sécurité, supervision, exploitation, dépendances Microsoft, licences pour 200 utilisateurs, maintenance, risques contractuels, coûts estimés, limites et trajectoire de réduction des licences.
+Produire `docs/production-readiness.md`, en français, une page qui porte les décisions, et son annexe `docs/production-readiness-annex.md`, qui porte les preuves : architecture, menace/sécurité, supervision, exploitation, dépendances Microsoft, licences pour 200 utilisateurs, maintenance, risques contractuels, coûts estimés, limites et trajectoire de réduction des licences.
 
-Un **verdict** ouvre un **pilote**, au retour du commanditaire début janvier 2027 ; la généralisation se décide après le pilote. Pour chaque périmètre, le bilan juge séparément la faisabilité, la conformité, les licences restantes et l'exploitabilité (§10), avec leurs preuves, et nomme chaque condition d'un Conditional Go, qui la lève et comment on le vérifie ; ce qui attend le commanditaire devient une condition nommée. Le bilan porte aussi le modèle de menace de la plateforme (Lot 7), les cibles de supervision à mesurer pendant le pilote, le coût par collaborateur facturé et les limites que le pilote accepte (`docs/decisions.md`, 2026-12-17).
+Un **verdict** ouvre un **pilote**, au retour du commanditaire début janvier 2027 ; la généralisation se décide après le pilote. Pour chaque périmètre, le bilan juge séparément la faisabilité, la conformité, les licences restantes et l'exploitabilité (§10), avec leurs preuves, et nomme chaque condition d'un Conditional Go, qui la lève et comment on le vérifie ; ce qui attend le commanditaire tient en une signature et un geste (`docs/decisions.md`, 2026-12-30). Le bilan porte aussi le modèle de menace de la plateforme (Lot 7), les cibles de supervision à mesurer pendant le pilote, le coût par collaborateur facturé et les limites que le pilote accepte (`docs/decisions.md`, 2026-12-17).
 
-**Acceptance :** décision Go / Conditional Go / No-Go distincte pour 1:1, groupes, inter-tenants et suppression future des licences Microsoft. Le mainteneur accepte les trois premières en mergeant le bilan ; la quatrième attend les données du commanditaire sur ses partenaires, et le Lot 5 se ferme avec elle.
+**Acceptance :** décision Go / Conditional Go / No-Go distincte pour 1:1, groupes, inter-tenants et suppression future des licences Microsoft. Le mainteneur accepte les trois premières en mergeant le bilan ; la quatrième attend les mesures du pilote et deux réponses du commanditaire, et le Lot 5 se ferme avec elle.
 
 ### Lot 6 — Application Teams pour les collègues Teams (cas 2)
 
