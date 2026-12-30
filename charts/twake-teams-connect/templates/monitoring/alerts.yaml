@@ -53,14 +53,15 @@ spec:
           annotations:
             summary: Bridges keep exiting ({{ `{{ $value }}` }})
             description: The platform starts them again after longer and longer pauses.
-        # A certificate that ended or was replaced: no link refreshes its access any more.
+        # A certificate that ended or was replaced, or an app that Microsoft disabled: no link refreshes
+        # its access any more.
         - alert: TeamsConnectCredentialsRejected
           expr: sum by (namespace, job, bridge) (increase(teams_connect_subscription_calls_total{ {{- $platform -}} ,result="credentials_rejected"}[1h])) > 0
           labels:
             severity: critical
           annotations:
-            summary: Microsoft rejects the credentials of bridge {{ `{{ $labels.bridge }}` }}
-            description: The certificate of LINAGORA's app has ended, or its registration no longer holds it.
+            summary: Microsoft refuses the app of bridge {{ `{{ $labels.bridge }}` }}
+            description: The certificate of LINAGORA's app has ended, its registration no longer holds it, or the app is disabled.
         - alert: TeamsConnectCredentialEndsSoon
           expr: teams_connect_credential_end_timestamp_seconds{ {{- $platform -}} } - time() < 30 * 86400
           labels:
