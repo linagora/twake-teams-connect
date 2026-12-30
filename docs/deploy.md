@@ -446,3 +446,17 @@ If something stops:
 - **A person whose sign-in is refused** used an account of another tenant, or one whose address is not the one of their allowlist entry. The page tells which ([admin guide](admin-guide/en/README.md#what-an-internal-user-sees)), and the organization admin corrects a wrong address in Twake Pro.
 
 To give up, `bridges delete <bridge id>` ends the links, tells the people in Twake Chat, takes the bridge off the organization's Synapse, which starts again, and erases the bridge's database. It cannot be undone. The people keep their rooms with their history, and the app and the guest accounts stay in the tenants until their admins remove them.
+
+## The end of a contract
+
+`bridges delete <bridge id>` ends the service, as above. What the bridge copied stays in the organization's Twake Chat: the portal rooms, with their messages, images and files, belong to the internal users. What becomes of these copies is the sponsor's choice, in writing, since they hold the messages of its partners too, and Microsoft's API terms ask to follow its instruction to return the data or delete them (10(b)):
+
+- **It keeps them**: nothing more to do.
+- **It leaves Twake Chat too**: they go with the organization's Synapse, its media included.
+- **It keeps Twake Chat and asks for their deletion**: once the bridge is deleted, [`scripts/delete-copied-rooms.sh`](../scripts/delete-copied-rooms.sh) deletes them on the organization's Synapse. It needs the access token of a server admin of that Synapse, in `SYNAPSE_ADMIN_TOKEN`, and an address that serves `/_synapse/admin`, such as a port-forward to its Service.
+
+  1. `scripts/delete-copied-rooms.sh http://127.0.0.1:<port>` counts the portal rooms, those that closed long ago included, and the ghosts. It deletes nothing.
+  2. Tell the sponsor how many rooms go, and that its people lose them, with what they wrote there themselves.
+  3. `scripts/delete-copied-rooms.sh http://127.0.0.1:<port> delete` deletes each room with its media, then the names and photos of the ghosts. It cannot be undone. One that stopped halfway goes on where it was when it is run again.
+
+  An image or a file that someone forwarded to another room goes from that room as well, since both show the same media. People's direct chats with the bridge bot, which hold its notices alone, stay, and so do the backups of the homeserver until they expire. The script uses Synapse's [room](https://element-hq.github.io/synapse/latest/admin_api/rooms.html), [media](https://element-hq.github.io/synapse/latest/admin_api/media_admin_api.html) and [user](https://element-hq.github.io/synapse/latest/admin_api/user_admin_api.html) admin APIs, the deletion of a room in its version 2, which its page calls experimental: `test/end-of-contract.test.ts` runs it on the version that the tests pin.

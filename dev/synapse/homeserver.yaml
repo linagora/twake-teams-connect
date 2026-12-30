@@ -28,6 +28,7 @@ trusted_key_servers: []
 suppress_key_server_warning: true
 enable_registration: true
 enable_registration_without_verification: true
+registration_shared_secret: development-only-registration-secret
 # Synapse's pushers call their push gateway through a client that refuses private addresses unless
 # listed here, and a name of which any address is refused. A push gateway that the black-box suite
 # runs on the host is reached through host.docker.internal at private addresses: Docker's bridge
