@@ -16,6 +16,7 @@ import {
 } from 'drizzle-orm/pg-core';
 
 import { DEFAULT_LANGUAGE, LANGUAGES } from '../i18n/languages.js';
+import { AGREEMENT_LANGUAGES, type AgreementText } from './agreement/text.js';
 import type { OptionalConsent } from './connections/optional-consents.js';
 
 // The platform's tables live in a Postgres schema of their own, as the notification service's do.
@@ -148,14 +149,16 @@ export const bridges = platform.table(
 );
 
 // How a change ended, in the admin API's own words: `done`, one of the refusals it answers with
-// (`invalid`, `not found`, `not running`, `exists`, `home tenant exists`, `by hand`, or, for a
-// connection URL that cannot be revoked, `used`, `expired` or `revoked`), or `failed` at a step.
+// (`invalid`, `not found`, `not running`, `exists`, `agreement required`, `home tenant exists`,
+// `by hand`, or, for a connection URL that cannot be revoked, `used`, `expired` or `revoked`), or
+// `failed` at a step.
 export const TRACE_OUTCOMES = [
 	'done',
 	'invalid',
 	'not found',
 	'not running',
 	'exists',
+	'agreement required',
 	'home tenant exists',
 	'by hand',
 	'used',
@@ -214,6 +217,48 @@ export const trace = platform.table(
 		// since the planner reads the index only for a condition that writes it alike.
 		index('trace_by_person').on(sql`lower(${table.authorEmail})`, table.id),
 		...makeAuthorChecks('trace', table)
+	]
+);
+
+// How a sponsor gave its agreement: on the page that its admin reads in Twake Pro, or on paper, which
+// LINAGORA records.
+export const AGREEMENT_FORMS = ['online', 'paper'] as const;
+export type AgreementForm = (typeof AGREEMENT_FORMS)[number];
+
+// The agreement that lets LINAGORA link an organization's people with Microsoft Teams, one for each
+// bridge, since it ends with the service: a bridge made again asks for another. Its row is the proof of
+// it: nothing changes it once it is written, and it stays when the bridge is deleted.
+export const agreements = platform.table(
+	'agreements',
+	{
+		bridgeId: text('bridge_id')
+			.primaryKey()
+			.references(() => bridges.id),
+		form: text('form', { enum: AGREEMENT_FORMS }).notNull(),
+		// What was accepted online: the version of the text, the language it was read in and its very
+		// words, which stay as they were when the platform's text changes.
+		version: text('version'),
+		language: text('language', { enum: AGREEMENT_LANGUAGES }),
+		text: jsonb('text').$type<AgreementText>(),
+		// Who signed on paper. Online, the author is the person who accepted.
+		signatory: text('signatory'),
+		// What the person who accepted or signed is in their organization, in their own words.
+		position: text('position').notNull(),
+		// When it was accepted online, or the day it was signed on paper.
+		acceptedAt: timestamp('accepted_at', { withTimezone: true }).notNull(),
+		recordedAt: timestamp('recorded_at', { withTimezone: true }).notNull().defaultNow(),
+		authorKind: text('author_kind', { enum: TRACE_AUTHOR_KINDS }).notNull(),
+		authorApplication: text('author_application', { enum: TRACE_APPLICATIONS }),
+		authorRole: text('author_role', { enum: TRACE_ROLES }),
+		authorSubject: text('author_subject'),
+		authorEmail: text('author_email')
+	},
+	(table) => [
+		check(
+			'agreements_hold_a_text_or_a_signatory',
+			sql`(${table.form} = 'online' and ${table.version} is not null and ${table.language} is not null and ${table.text} is not null and ${table.signatory} is null) or (${table.form} = 'paper' and ${table.version} is null and ${table.language} is null and ${table.text} is null and ${table.signatory} is not null)`
+		),
+		...makeAuthorChecks('agreements', table)
 	]
 );
 

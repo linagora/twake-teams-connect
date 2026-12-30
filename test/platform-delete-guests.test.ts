@@ -6,6 +6,7 @@ import {
 	makeConsentRedirectUri,
 	makeSignInRedirectUri
 } from '../src/platform/connections/microsoft.js';
+import { signAgreement } from './harness/agreements.js';
 import { Browser, makeBoxesSubmissionUrl, readBoxesForm, type Page } from './harness/browser.js';
 import { getKeyCanary } from './harness/certificates.js';
 import { followSetupPage } from './harness/connections.js';
@@ -248,6 +249,7 @@ describe('the deletion of the guest accounts of the people who left', () => {
 			const { id } = created.body as { id: string };
 			if (organization === ORGANIZATION) bridgeId = id;
 			else otherBridgeId = id;
+			await signAgreement(platform, id);
 		}
 		// The tenant is connected by a session, which finds nobody, and its five people are named, so that the
 		// session that follows invites and assigns them.

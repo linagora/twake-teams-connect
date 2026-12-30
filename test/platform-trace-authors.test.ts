@@ -1,5 +1,6 @@
 import { afterAll, afterEach, beforeAll, describe, expect, inject, it } from 'vitest';
 
+import { signAgreement } from './harness/agreements.js';
 import { visit } from './harness/browser.js';
 import { makeConsoleClient, type ConsoleSession } from './harness/console-client.js';
 import { startFakeHomeserver, type FakeHomeserver } from './harness/fake-homeserver.js';
@@ -299,6 +300,7 @@ describe("the trace's author", () => {
 		});
 		expect(created.status).toBe(201);
 		bridgeId = (created.body as { bridge: { id: string } }).bridge.id;
+		await signAgreement(platform, bridgeId);
 
 		const connection = await ask(ada);
 
@@ -308,6 +310,7 @@ describe("the trace's author", () => {
 				outcome: 'done',
 				author: makeConsoleAuthor(ADA, 'platform-admin')
 			},
+			{ action: 'agreement.accept', outcome: 'done', author: COMMAND_LINE_AUTHOR },
 			{
 				action: 'connection.ask',
 				outcome: 'done',

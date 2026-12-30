@@ -629,6 +629,18 @@ export async function saveTenantSetup(
 	});
 }
 
+// Saves an agreement that an organization admin accepted in Twake Pro on 2026-01-02, on a text that the
+// platform may no longer have, as a build of that time did.
+export async function saveOnlineAgreement(
+	platformUrl: string,
+	bridgeId: string,
+	accepted: { readonly version: string; readonly text: unknown; readonly email: string }
+): Promise<void> {
+	await withConnection(platformUrl, async (sql) => {
+		await sql`insert into platform.agreements (bridge_id, form, version, language, text, position, accepted_at, author_kind, author_application, author_role, author_email) values (${bridgeId}, 'online', ${accepted.version}, 'en', ${JSON.stringify(accepted.text)}::jsonb, 'Head of IT', '2026-01-02T09:00:00Z', 'person', 'twake-pro', 'organization-admin', ${accepted.email})`;
+	});
+}
+
 // Leaves a tenant's setup as a session that started this long ago and never wrote its end does: no end
 // and an old start, which no turn is running behind.
 export async function leaveSetupRunning(

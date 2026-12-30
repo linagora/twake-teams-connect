@@ -101,6 +101,7 @@ const FAILURE_WORDS: Readonly<Record<ConnectionFailure, MessageKey>> = {
 const ASK_REFUSAL_WORDS: Readonly<Record<ConnectionAskRefusal, MessageKey>> = {
 	invalid: 'tenants.connect.refused.invalid',
 	'not found': 'tenants.connect.refused.notFound',
+	'agreement required': 'tenants.connect.refused.agreementRequired',
 	'not running': 'tenants.connect.refused.notRunning',
 	'home tenant exists': 'tenants.connect.refused.homeTenantExists'
 };

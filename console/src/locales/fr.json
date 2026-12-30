@@ -241,6 +241,7 @@
 			"bridgeDelete": "Suppression de passerelle",
 			"tenantsSet": "Modification des tenants",
 			"allowlistSet": "Modification de la liste d’autorisation",
+			"agreementAccept": "Acceptation de l’accord",
 			"connectionAsk": "Demande d’une URL de connexion",
 			"connectionRevoke": "Révocation d’une URL de connexion",
 			"connectionUse": "Utilisation d’une URL de connexion",
@@ -261,6 +262,7 @@
 			"done": "Fait",
 			"invalid": "Refusé : invalide",
 			"notFound": "Refusé : introuvable",
+			"agreementRequired": "Refusé : accord à donner",
 			"notRunning": "Refusé : passerelle à l’arrêt",
 			"exists": "Refusé : existe déjà",
 			"failed": "Échec",
@@ -479,6 +481,7 @@
 			"refused": {
 				"invalid": "La plateforme n’a pas pris la demande. Rechargez la page et réessayez.",
 				"notFound": "Cette organisation n’a pas encore de passerelle.",
+				"agreementRequired": "L’organisation n’a pas encore donné son accord : l’un de ses administrateurs l’accepte dans Twake Pro, à la page Microsoft Teams. Demandez l’URL ensuite.",
 				"notRunning": "La passerelle est en cours de création ou de suppression : un tenant se connecte une fois qu’elle fonctionne ou qu’elle attend son tenant d’accueil.",
 				"homeTenantExists": "L’organisation a déjà un tenant d’accueil : une passerelle n’en a qu’un."
 			}

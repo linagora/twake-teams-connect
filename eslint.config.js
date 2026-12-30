@@ -38,6 +38,11 @@ const UNAUTHORED_CHANGES = [
 		message: 'Use changeLanguageAs, which records the change with its author.'
 	},
 	{
+		regex: String.raw`(^|/)agreement/record(\.js)?$`,
+		importNames: ['recordAgreement'],
+		message: 'Use recordAgreementAs, which records the change with its author.'
+	},
+	{
 		regex: String.raw`(^|/)trace/recording(\.js)?$`,
 		importNames: ['COMMAND_LINE'],
 		message: "The console's changes are the signed-in person's, never the command line's."

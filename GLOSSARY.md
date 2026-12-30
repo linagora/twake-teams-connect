@@ -261,6 +261,10 @@ _Avoid_: setup app, admin app
 The URL, unguessable, serving once and for a limited time, whose session applies every change waiting in a connected tenant's tenant setup. An organization admin asks for it and gives it to the tenant admin, or the page of a session that left steps gives it. It can be revoked before it is used. French: URL de mise à jour.
 _Avoid_: update link, reconnection URL
 
+**Agreement**:
+What a sponsor accepts before a tenant of its organization connects: that the bridge accompanies its people's move from Teams to Twake Chat, and what LINAGORA does with the messages meanwhile. An organization admin accepts it online for the sponsor, or LINAGORA records the one signed on paper. A tenant admin's consent is another thing: it lets LINAGORA's app into one tenant. French: accord.
+_Avoid_: consent, contract, terms of use
+
 **Billed internal user**:
 An internal user who had a link, broken or not, on at least one day of a month, and for whom the platform bills the sponsor that month. French: collaborateur facturé.
 _Avoid_: seat, active user, licence

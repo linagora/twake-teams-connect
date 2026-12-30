@@ -11,6 +11,7 @@ import {
 	INVITE_SCOPE,
 	SESSION_SCOPES
 } from '../src/platform/connections/setup-microsoft.js';
+import { signAgreement } from './harness/agreements.js';
 import { Browser, type Page } from './harness/browser.js';
 import { getKeyCanary } from './harness/certificates.js';
 import { answerOnboardingApp, followSetupPage, followToPlatform } from './harness/connections.js';
@@ -253,6 +254,7 @@ describe('an update URL applies the changes waiting in a tenant that a session s
 		});
 		if (created.status !== 201) throw new Error(`The creation answered ${created.status}`);
 		bridgeId = (created.body as { id: string }).id;
+		await signAgreement(platform, bridgeId);
 
 		// The first sessions, through connection URLs: Fabrikam's does everything, Tailwind's meets a
 		// refusal of the grant, which leaves it incomplete.

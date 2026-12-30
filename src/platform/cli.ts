@@ -24,6 +24,10 @@ const USAGE = [
 	'       platform bridges set-allowlist <bridge id> --allowlist <file, as the bridge reads ALLOWLIST>',
 	'       platform bridges set-language <bridge id>',
 	"                               --language <the bridge bot's: de, en, es, fr, it, ru or vi>",
+	'       platform bridges agreement <bridge id>',
+	'       platform bridges record-agreement <bridge id> --signatory <name> --position <what they are>',
+	'                               --signed-on <YYYY-MM-DD>',
+	'                               (signed on paper: an organization admin accepts it in Twake Pro)',
 	'       platform bridges connection-url <bridge id> --role <home|partner>',
 	'                               [--people <file of the people the tenant gives access to>]',
 	'                               ([{ "matrixUserId": "@…", "email": "…" }], the address of a person on',
@@ -127,6 +131,23 @@ async function readRequest(args: readonly string[]): Promise<ApiRequest> {
 		const [month, ...more] = options;
 		if (month === undefined || more.length > 0) throw new CommandLineError('');
 		return { method: 'GET', path: `${bridgePath}/statements/${encodeURIComponent(month)}` };
+	}
+	if (command === 'agreement') {
+		if (options.length > 0) throw new CommandLineError('');
+		return { method: 'GET', path: `${bridgePath}/agreement` };
+	}
+	if (command === 'record-agreement') {
+		const values = readOptions(options, ['signatory', 'position', 'signed-on']);
+		if (values.size < 3) throw new CommandLineError('');
+		return {
+			method: 'POST',
+			path: `${bridgePath}/agreement`,
+			body: {
+				signatory: values.get('signatory'),
+				position: values.get('position'),
+				signedOn: values.get('signed-on')
+			}
+		};
 	}
 	if (command === 'connection-url') {
 		// A connection URL is for a role, and may choose its people, and an update URL is for a connected

@@ -8,6 +8,7 @@ import {
 	makeConsentRedirectUri,
 	makeSignInRedirectUri
 } from '../src/platform/connections/microsoft.js';
+import { signAgreement } from './harness/agreements.js';
 import { makeToken } from './harness/bridge-process.js';
 import { getKeyCanary } from './harness/certificates.js';
 import { startFakeMicrosoft, type FakeMicrosoft } from './harness/fake-microsoft.js';
@@ -126,6 +127,7 @@ describe('the bridge bot when the entry of a person who has a link names a tenan
 		if (created.status !== 201) throw new Error(`The creation answered ${String(created.status)}`);
 		bridge = makePlatformBridge(platform, synapse, (created.body as { id: string }).id);
 		hideRegistrationTokens(platform, workplace, bridge.id);
+		await signAgreement(platform, bridge.id);
 	}, 300_000);
 
 	afterEach(async () => {

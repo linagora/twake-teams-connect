@@ -1,5 +1,6 @@
 import { makeRandomToken } from '../../infra/crypto.js';
 import { makeUrlUnder } from '../../infra/url.js';
+import { findAgreement } from '../agreement/store.js';
 import type { BridgeRunnerDeps } from '../bridges/creation.js';
 import { findBridge, type BridgeRow } from '../bridges/store.js';
 import { hasHomeTenant, normalizeTenants } from '../bridges/tenants.js';
@@ -56,6 +57,8 @@ export type AskResult =
 	  }
 	| { readonly kind: 'not found' }
 	| { readonly kind: 'not running'; readonly bridge: BridgeRow }
+	// A connection URL for a bridge whose organization has not agreed to be linked with Microsoft Teams.
+	| { readonly kind: 'agreement required'; readonly bridge: BridgeRow }
 	| { readonly kind: 'home tenant exists'; readonly bridge: BridgeRow }
 	// People whom the bridge would not take on its allowlist as the tenant connects.
 	| {
@@ -72,7 +75,9 @@ export type AskResult =
 
 // Gives a URL for a tenant to connect to the bridge in its role, or, for a tenant that a session set
 // up, to apply the changes waiting in it: its token goes to whoever asked in the answer, and nowhere
-// else. The URL keeps its author, whose name its use is recorded under.
+// else. The URL keeps its author, whose name its use is recorded under. No tenant connects before the
+// agreement of the organization (#578), and an update URL, which also takes people out of a tenant, is
+// given without it.
 export async function askConnection(
 	deps: BridgeRunnerDeps,
 	author: TraceAuthor,
@@ -85,6 +90,9 @@ export async function askConnection(
 	let role: ConnectionRole;
 	let people: readonly ExpectedPerson[] = [];
 	if (request.kind === 'connect') {
+		if ((await findAgreement(deps.database, bridge.id)) === null) {
+			return { kind: 'agreement required', bridge };
+		}
 		const refusal = findRoleRefusal(bridge, request.role);
 		if (refusal !== null) return { kind: refusal, bridge };
 		const checked = checkAskedPeople(bridge, request.people);

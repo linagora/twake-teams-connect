@@ -65,6 +65,7 @@ export function registerOrganizationTenantsChangeRoutes(
 			case 'tenant not found':
 				return reply.code(404).send({ error: asked.kind });
 			case 'not running':
+			case 'agreement required':
 			case 'home tenant exists':
 			case 'by hand':
 				return reply.code(409).send({ error: asked.kind });

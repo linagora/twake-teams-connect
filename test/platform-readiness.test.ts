@@ -16,6 +16,7 @@ import {
 	makeConsentRedirectUri,
 	makeSignInRedirectUri
 } from '../src/platform/connections/microsoft.js';
+import { signAgreement } from './harness/agreements.js';
 import { getKeyCanary } from './harness/certificates.js';
 import { startFakeHomeserver, type FakeHomeserver } from './harness/fake-homeserver.js';
 import { startFakeMicrosoft, type FakeMicrosoft } from './harness/fake-microsoft.js';
@@ -253,6 +254,7 @@ describe('the bridge as a tenant setup session ends', () => {
 		});
 		if (created.status !== 201) throw new Error(`The creation answered ${String(created.status)}`);
 		bridgeId = (created.body as { id: string }).id;
+		await signAgreement(platform, bridgeId);
 	}, 300_000);
 
 	afterEach(() => {

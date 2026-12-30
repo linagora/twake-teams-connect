@@ -20,6 +20,7 @@ const ACTION_KEYS: Readonly<Record<TraceAction, MessageKey>> = {
 	'bridge.delete': 'trace.action.bridgeDelete',
 	'tenants.set': 'trace.action.tenantsSet',
 	'allowlist.set': 'trace.action.allowlistSet',
+	'agreement.accept': 'trace.action.agreementAccept',
 	'connection.ask': 'trace.action.connectionAsk',
 	'connection.revoke': 'trace.action.connectionRevoke',
 	'connection.use': 'trace.action.connectionUse',
@@ -32,6 +33,7 @@ const OUTCOME_LABELS: Readonly<Record<TraceOutcome, { key: MessageKey; tone: Sta
 	done: { key: 'trace.outcome.done', tone: 'success' },
 	invalid: { key: 'trace.outcome.invalid', tone: 'warning' },
 	'not found': { key: 'trace.outcome.notFound', tone: 'warning' },
+	'agreement required': { key: 'trace.outcome.agreementRequired', tone: 'warning' },
 	'not running': { key: 'trace.outcome.notRunning', tone: 'warning' },
 	exists: { key: 'trace.outcome.exists', tone: 'warning' },
 	failed: { key: 'trace.outcome.failed', tone: 'error' }

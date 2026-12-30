@@ -103,6 +103,7 @@ export interface TenantsTexts {
 		// What the sentence says of a URL's expiry, around the time that the console writes.
 		readonly expires: RegExp;
 		readonly notRunning: string;
+		readonly agreementRequired: string;
 	};
 	readonly pending: {
 		readonly empty: string;
@@ -340,7 +341,9 @@ export const TEXTS: Readonly<Record<Locale, Texts>> = {
 				copied: 'The URL is copied.',
 				expires: /^It is valid until .+ UTC and works once\.$/,
 				notRunning:
-					'A connection URL can be asked for once the bridge is made, and not while it is being deleted.'
+					'A connection URL can be asked for once the bridge is made, and not while it is being deleted.',
+				agreementRequired:
+					'The organization has not given its agreement yet: one of its admins accepts it in Twake Pro, on the Microsoft Teams page. Ask for the URL after that.'
 			},
 			pending: {
 				empty: 'No connection URL is waiting for a tenant admin.',
@@ -538,7 +541,9 @@ export const TEXTS: Readonly<Record<Locale, Texts>> = {
 				copied: 'L’URL est copiée.',
 				expires: /^Elle est valable jusqu’au .+ UTC et ne sert qu’une fois\.$/,
 				notRunning:
-					'On peut demander une URL de connexion une fois la passerelle créée, et pas pendant sa suppression.'
+					'On peut demander une URL de connexion une fois la passerelle créée, et pas pendant sa suppression.',
+				agreementRequired:
+					'L’organisation n’a pas encore donné son accord : l’un de ses administrateurs l’accepte dans Twake Pro, à la page Microsoft Teams. Demandez l’URL ensuite.'
 			},
 			pending: {
 				empty: 'Aucune URL de connexion n’attend un administrateur du tenant.',

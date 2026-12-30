@@ -11,7 +11,7 @@ Both applications call the platform's internal listener, `INTERNAL_PORT` (8081 b
 | Application | Prefix | Token setting | What it reaches |
 | --- | --- | --- | --- |
 | The Twake dashboard | `/dashboard` | `PLATFORM_DASHBOARD_TOKEN` | Every organization: the list of them with their bridges, one organization, and the creation and the deletion of its bridge; the trace of the platform's changes |
-| Twake Pro | `/twake-pro` | `PLATFORM_TWAKE_PRO_TOKEN` | One organization, for a person the directory lists as its owner or admin: its reads, its trace, in which LINAGORA's people are not named, and its changes of connection URLs, tenants and allowlist |
+| Twake Pro | `/twake-pro` | `PLATFORM_TWAKE_PRO_TOKEN` | One organization, for a person the directory lists as its owner or admin: its reads, its trace, in which LINAGORA's people are not named, its agreement, and its changes of connection URLs, tenants and allowlist |
 
 A prefix is served only when its token is set. A token is at least 32 characters, differs from the other application's and from `PLATFORM_ADMIN_TOKEN`, and the platform does not start otherwise. Neither prefix collides with `/api`, the admin API of the command line, or with `/bridges/`, the bridges' own paths.
 
@@ -141,6 +141,17 @@ Answers, by case:
 - [twake-pro-organization-deleting.json](applications-api-samples/twake-pro-organization-deleting.json)
 - An organization without a bridge has `bridge` null: [twake-pro-organization-without-bridge.json](applications-api-samples/twake-pro-organization-without-bridge.json).
 
+### `GET /twake-pro/organizations/{organizationId}/agreement`
+
+The [agreement](../GLOSSARY.md) that the organization gives before its first tenant connects (#578): its text while nobody accepted it, then what was accepted, and by whom. It is the bridge's: an organization whose bridge was deleted accepts it again for the next one.
+
+Answers, by case:
+
+- To accept, [twake-pro-agreement-to-accept.json](applications-api-samples/twake-pro-agreement-to-accept.json): `version` and `texts`, the text in French (`fr`) and in English (`en`). Each is a `title`, a `commitment`, the `articles`, each with its `title` and `text`, and the words of the two boxes to tick, `confirmations.read` and `confirmations.authority`. Show the one of the person's language, English for any other, whole and as it comes: the words are what is accepted.
+- Accepted in Twake Pro, the body of [twake-pro-agreement-accepted.json](applications-api-samples/twake-pro-agreement-accepted.json): `acceptedAt`, the address of the person, `acceptedBy`, their `position`, and the text as they read it, with its `version` and `language`. It stays the same when the platform's text changes, so that a screen shows this one and not the text of a later version.
+- Signed on paper and recorded by LINAGORA, [twake-pro-agreement-on-paper.json](applications-api-samples/twake-pro-agreement-on-paper.json): `acceptedBy` is then a name, and `version`, `language` and `text` are null.
+- An organization without a bridge has `agreement` null: [twake-pro-agreement-none.json](applications-api-samples/twake-pro-agreement-none.json).
+
 ### `GET /twake-pro/organizations/{organizationId}/tenants`
 
 The bridge's state and the step of its creation that failed last, the tenants it holds, each with how it was set up (`setup`), and the connection URLs not used yet, each by its id and never by its URL, which only the answer that makes it holds. A connection that failed says why, in the words below. `appId` is the LINAGORA app's id, which a partner tenant's script takes as its `-AppId`.
@@ -224,9 +235,17 @@ Twake Pro changes an organization as an organization admin does in the console, 
 
 Each answer that tells a bridge's tenants tells them as they are once the change is saved. What the bridge does next, which takes seconds or minutes, goes on after the answer, and the reads tell it.
 
+#### `POST /twake-pro/organizations/{organizationId}/agreement`
+
+Accepts the agreement for the organization, once, in the name of the person. Body `{ "version": string, "language": "fr" | "en", "position": string, "hasRead": true, "mayCommit": true }`: the `version` that the read gave, the language in which the person read the text, what they are in the organization, on one line of up to 200 characters, and the two boxes, which the person ticks themselves. Send `true` for a box only when it was ticked.
+
+Answer: 201, [twake-pro-agreement-accepted.json](applications-api-samples/twake-pro-agreement-accepted.json), as the read then gives it.
+
+Refusals: [400 `invalid`](applications-api-samples/refusal-invalid.json), also for a box that is not `true`; [404](applications-api-samples/refusal-not-found.json) when the organization has no bridge; [409 `exists`](applications-api-samples/refusal-agreement-exists.json) when it was accepted already, so read it again; [409 `other version`](applications-api-samples/refusal-agreement-other-version.json) when the platform's text changed since the person read it: read it again and show the new one.
+
 #### `POST /twake-pro/organizations/{organizationId}/connections`
 
-Asks for a connection URL, which a tenant admin opens to consent to the LINAGORA app and sign in. Body `{ "role": "home" | "partner", "people"?: [{ "matrixUserId": string, "email"?: string }] }`. The URL is in this answer alone, and nothing gives it again. When a tenant admin uses it, its use is recorded in the name of the person who asked for it.
+Asks for a connection URL, which a tenant admin opens to consent to the LINAGORA app and sign in. The organization has accepted its agreement first. Body `{ "role": "home" | "partner", "people"?: [{ "matrixUserId": string, "email"?: string }] }`. The URL is in this answer alone, and nothing gives it again. When a tenant admin uses it, its use is recorded in the name of the person who asked for it.
 
 `people` chooses the people whom the tenant gives access to, up to 100, so that one session of its tenant admin connects the tenant and sets their accounts up: it invites those who have no account in a partner tenant, uses the guest accounts that exist, and assigns the LINAGORA app to all of them. Without `people`, or with none, the URL connects the tenant for nobody, and the people whom the allowlist names for it afterwards wait for an update URL.
 
@@ -239,7 +258,7 @@ Or asks for an update URL, with the body `{ "tenantId": string }`: the counterpa
 
 Answers: 201, [twake-pro-connection-asked-with-people.json](applications-api-samples/twake-pro-connection-asked-with-people.json) for a connection URL that names people, each with the address that they are set up at, [twake-pro-connection-asked.json](applications-api-samples/twake-pro-connection-asked.json) for one that names nobody, and [twake-pro-update-asked.json](applications-api-samples/twake-pro-update-asked.json) for an update URL, which has the `tenantId` and the `role` of its tenant.
 
-Refusals: [400 `invalid`](applications-api-samples/refusal-invalid.json), also for a body that gives both `role` and `tenantId` or none, and for more than 100 people; 400 `invalid` with `issues`, each the `matrixUserId` of a person and a `code`: `invalid email`, `email taken` (by another entry of the allowlist, or by another person of the URL), `email differs` (from the one of their entry), `foreign account` or `other`, such as a person given twice ([refusal-connection-people-invalid.json](applications-api-samples/refusal-connection-people-invalid.json)); 422 `not listed` with `issues`, one for each person who is not on the allowlist and whom the directory does not list ([refusal-connection-people-not-listed.json](applications-api-samples/refusal-connection-people-not-listed.json)); [503 `unavailable`](applications-api-samples/refusal-directory-unavailable.json) while the directory does not answer about a person who is not on the allowlist; [404](applications-api-samples/refusal-not-found.json) when the organization has no bridge; [404 `tenant not found`](applications-api-samples/refusal-tenant-not-found.json) for an update URL of a tenant that the bridge does not hold; [409 `not running`](applications-api-samples/refusal-not-running.json) when the bridge neither runs nor waits for its home tenant; [409 `home tenant exists`](applications-api-samples/refusal-home-tenant-exists.json) for a home tenant's URL when the bridge has one; [409 `by hand`](applications-api-samples/refusal-tenant-by-hand.json) for an update URL of a tenant whose changes are made by hand: one that no session set up, and any tenant of a platform that names no onboarding app, which runs no session.
+Refusals: [400 `invalid`](applications-api-samples/refusal-invalid.json), also for a body that gives both `role` and `tenantId` or none, and for more than 100 people; 400 `invalid` with `issues`, each the `matrixUserId` of a person and a `code`: `invalid email`, `email taken` (by another entry of the allowlist, or by another person of the URL), `email differs` (from the one of their entry), `foreign account` or `other`, such as a person given twice ([refusal-connection-people-invalid.json](applications-api-samples/refusal-connection-people-invalid.json)); 422 `not listed` with `issues`, one for each person who is not on the allowlist and whom the directory does not list ([refusal-connection-people-not-listed.json](applications-api-samples/refusal-connection-people-not-listed.json)); [503 `unavailable`](applications-api-samples/refusal-directory-unavailable.json) while the directory does not answer about a person who is not on the allowlist; [404](applications-api-samples/refusal-not-found.json) when the organization has no bridge; [409 `agreement required`](applications-api-samples/refusal-agreement-required.json) for a connection URL while the organization has not accepted its agreement, which an update URL does not need; [404 `tenant not found`](applications-api-samples/refusal-tenant-not-found.json) for an update URL of a tenant that the bridge does not hold; [409 `not running`](applications-api-samples/refusal-not-running.json) when the bridge neither runs nor waits for its home tenant; [409 `home tenant exists`](applications-api-samples/refusal-home-tenant-exists.json) for a home tenant's URL when the bridge has one; [409 `by hand`](applications-api-samples/refusal-tenant-by-hand.json) for an update URL of a tenant whose changes are made by hand: one that no session set up, and any tenant of a platform that names no onboarding app, which runs no session.
 
 #### `DELETE /twake-pro/organizations/{organizationId}/connections/{connectionId}`
 
@@ -362,6 +381,7 @@ The answers hold words, never a sentence of the platform's, so that each applica
 | `failedReason` of a bridge | Why that step failed, in the platform's own English sentence, which names the call and the status that failed, such as `The control plane answered 503 to the unregistration of the bridge`, or the kind of the failure; for a change the control plane refuses, the control plane's own English sentence after `The control plane refused the change:`, such as `The control plane refused the change: <organization> is suspended, unsuspend it before changing its Teams bridge`; null when `failedStep` is. It is no word: show it as it comes, for a platform admin to read, as the `reason` of a refusal is |
 | `deployment.status` and `deployment.step` | The control plane's own, such as `succeeded` or `failed`; null when it says none |
 | `controlPlane` | `available`, `unavailable` |
+| An agreement's `state` | `to accept`, `accepted` |
 | A connection's `role` | `home`, `partner`: an update URL has its tenant's |
 | A tenant's `setup` | `done` (the platform's session set it up), `waiting` (a session set it up, and the allowlist asks for something more, which `changes` tells), `incomplete` (a session left steps, which `stepsLeft` tells), `byHand` (no session set it up) |
 | A tenant's `optionalConsents` | `files` (`Files.Read.All`), `photos` (`User.ReadBasic.All`) and `edits` (`Chat.ReadWrite`): the optional permissions of the app's grant that the tenant's last session found given; absent for a tenant that no session set up |
@@ -374,8 +394,8 @@ The answers hold words, never a sentence of the platform's, so that each applica
 | An entry's `person.state` | `listed`, `not listed`, `unknown` |
 | A person's `status` | `active`, `disabled` |
 | A link's `state` | `made`, `broken` (with `brokenAt`), `not made` |
-| A trace record's `action` | `bridge.create`, `bridge.delete`, `tenants.set`, `allowlist.set`, `language.set`, `connection.ask`, `connection.revoke`, `connection.use`, `tenant.setup` |
-| A trace record's `outcome` | `done`; a refusal of the change, `invalid`, `not found`, `not running`, `exists`, `home tenant exists`, `by hand` (an update URL for a tenant that no session set up) and, for a connection URL, `used`, `expired`, `revoked`; or `failed`, at a `step` |
+| A trace record's `action` | `bridge.create`, `bridge.delete`, `tenants.set`, `allowlist.set`, `language.set`, `agreement.accept`, `connection.ask`, `connection.revoke`, `connection.use`, `tenant.setup` |
+| A trace record's `outcome` | `done`; a refusal of the change, `invalid`, `not found`, `not running`, `exists`, `agreement required`, `home tenant exists`, `by hand` (an update URL for a tenant that no session set up) and, for a connection URL, `used`, `expired`, `revoked`; or `failed`, at a `step` |
 | A `tenant.setup` record's `step` | `application`, `grant`, `invitation`, `assignment`, `deletion`, `requirement`, `cleanup`, the first step of a tenant admin's session that was left; the reason is `refused`, `not found`, `rate limited`, `microsoft unavailable`, `unknown`, `sign-in required`, `credentials rejected`, `unsupported` or `quota reached` where Microsoft stopped the step, `guest invite settings` or `cross-tenant access settings` for an invitation that Microsoft refused with an answer that points to that setting of the tenant, `people left` for an invitation or an assignment that left people of the allowlist with no account to use, `assignment left` for a deletion or a requirement not made while an assignment was left or, in a partner tenant, while a lookup of the accounts failed, `platform stopped`, or `bridge removed` for a setup that stopped at its next call because the organization's bridge was being deleted |
 | A trace author's `application` | `command-line`, `console`, `twake-pro`, `dashboard`; null for a record written before the platform kept it |
 | A trace author's `role` | `platform-admin`, `organization-admin`; null for the command line and for a record written before the platform kept it |

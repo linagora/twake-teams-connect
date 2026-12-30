@@ -8,6 +8,7 @@ import {
 } from '../src/platform/connections/microsoft.js';
 import { GRANT_SCOPE, SESSION_SCOPES } from '../src/platform/connections/setup-microsoft.js';
 import { SIGN_IN_SCOPES } from '../src/product/port.js';
+import { signAgreement } from './harness/agreements.js';
 import { Browser, makeSubmissionUrl, readForm, type Page } from './harness/browser.js';
 import { getKeyCanary } from './harness/certificates.js';
 import {
@@ -242,6 +243,7 @@ describe('the platform sets a home tenant up and assigns the accounts of its all
 		});
 		if (created.status !== 201) throw new Error(`The creation answered ${created.status}`);
 		bridgeId = (created.body as { id: string }).id;
+		await signAgreement(platform, bridgeId);
 		const createdAgain = await platform.callApi('POST', '/bridges', {
 			organizationId: SECOND_ORGANIZATION,
 			serverName: SERVER_NAME,
@@ -252,6 +254,7 @@ describe('the platform sets a home tenant up and assigns the accounts of its all
 			throw new Error(`The second creation answered ${createdAgain.status}`);
 		}
 		secondBridgeId = (createdAgain.body as { id: string }).id;
+		await signAgreement(platform, secondBridgeId);
 		const createdEmpty = await platform.callApi('POST', '/bridges', {
 			organizationId: THIRD_ORGANIZATION,
 			serverName: SERVER_NAME,
@@ -262,6 +265,7 @@ describe('the platform sets a home tenant up and assigns the accounts of its all
 			throw new Error(`The third creation answered ${createdEmpty.status}`);
 		}
 		thirdBridgeId = (createdEmpty.body as { id: string }).id;
+		await signAgreement(platform, thirdBridgeId);
 		// The allowlists name the home tenant by the name its organization will give it.
 		for (const id of [bridgeId, secondBridgeId]) {
 			await setBridgeAllowlist(

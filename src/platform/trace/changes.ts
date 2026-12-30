@@ -1,3 +1,5 @@
+import { recordAgreement, type RecordedAgreement } from '../agreement/record.js';
+import type { GivenAgreement } from '../agreement/store.js';
 import {
 	createBridge,
 	resumeCreation,
@@ -29,6 +31,7 @@ import { computeChangeTargets, computeCreationTargets } from './targets.js';
 const CREATION: TraceAction = 'bridge.create';
 const DELETION: TraceAction = 'bridge.delete';
 const LANGUAGE_CHANGE: TraceAction = 'language.set';
+const AGREEMENT: TraceAction = 'agreement.accept';
 const CONNECTION_ASK: TraceAction = 'connection.ask';
 const CONNECTION_REVOCATION: TraceAction = 'connection.revoke';
 
@@ -78,6 +81,48 @@ export function recordInvalidCreation(
 		targets: [],
 		outcome: 'invalid'
 	});
+}
+
+// The agreement of a bridge's organization, accepted online by its admin or signed on paper.
+export function recordAgreementAs(
+	deps: BridgeRunnerDeps,
+	author: TraceAuthor,
+	bridgeId: string,
+	given: GivenAgreement
+): Promise<RecordedAgreement> {
+	return runTraced(deps, author, {
+		action: AGREEMENT,
+		run: () => recordAgreement(deps, author, bridgeId, given),
+		describe: async (result) =>
+			result.kind === 'not found'
+				? describeUntouched(
+						AGREEMENT,
+						bridgeId,
+						await findOrganizationId(deps, bridgeId),
+						result.kind
+					)
+				: describeUntouched(
+						AGREEMENT,
+						result.bridge.id,
+						result.bridge.organizationId,
+						result.kind === 'recorded' ? 'done' : result.kind
+					),
+		describeCrash: async () =>
+			describeUntouched(AGREEMENT, bridgeId, await findOrganizationId(deps, bridgeId), 'failed')
+	});
+}
+
+// An agreement refused before it was recorded, for a request that accepts nothing.
+export async function recordInvalidAgreement(
+	deps: TraceDeps,
+	author: TraceAuthor,
+	bridgeId: string
+): Promise<void> {
+	await recordChange(
+		deps,
+		author,
+		describeUntouched(AGREEMENT, bridgeId, await findOrganizationId(deps, bridgeId), 'invalid')
+	);
 }
 
 // A connection URL asked for, or an update URL, whose author its use is recorded under.
@@ -417,6 +462,7 @@ async function describeAsk(
 				'invalid'
 			);
 		case 'not running':
+		case 'agreement required':
 		case 'home tenant exists':
 		case 'by hand':
 			return named(

@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { afterAll, afterEach, beforeAll, describe, expect, inject, it } from 'vitest';
 
+import { signAgreement } from './harness/agreements.js';
 import {
 	callApplication,
 	UNUSABLE_ACTORS,
@@ -42,6 +43,7 @@ import {
 	type AnswerMasks
 } from './harness/samples.js';
 import { waitUntil } from './harness/wait.js';
+import { AGREEMENT_VERSION } from '../src/platform/agreement/text.js';
 
 // What Twake Pro and the Twake dashboard change in the platform, each answer held to its sample in
 // the docs (docs/applications-api-samples/), and each change to the author it is recorded under:
@@ -91,6 +93,7 @@ const SAMPLE_CONNECTION_ID = '0b5c7e92-3d14-4a68-b9f1-6e8a2c4d7f03';
 const SAMPLE_CONNECTION_URL =
 	'https://teams-connect.example.com/connect/hV3kQ9tZ1sYb7RwXc5Nd2LmEa8Pf4JgU6oTiKqWyBzA';
 const SAMPLE_INSTANTS = {
+	acceptedAt: '2026-12-21T08:40:00.000Z',
 	expiresAt: '2026-12-21T09:30:00.000Z',
 	revokedAt: '2026-12-15T10:12:00.000Z',
 	appliedAt: '2026-12-18T16:45:00.000Z'
@@ -214,8 +217,9 @@ interface Asked {
 	readonly connection: { readonly id: string; readonly url: string };
 }
 
-// The six changes of Twake Pro, each with a body that would change something where the person is let
-// in: the one that asks for a URL asks for a partner's, the one that revokes a URL names a URL that is
+// The seven changes of Twake Pro, each with a body that would change something where the person is let
+// in: the one that accepts the agreement gives all it takes, the one that asks for a URL asks for a
+// partner's, the one that revokes a URL names a URL that is
 // pending, the ones that correct or disconnect a tenant name Acme's partner, and those of the
 // allowlist add a person that the directory lists and take away one the allowlist has.
 interface Change {
@@ -224,7 +228,20 @@ interface Change {
 	readonly path: (pending: string) => string;
 	readonly body?: unknown;
 }
+const ACCEPTANCE = {
+	version: AGREEMENT_VERSION,
+	language: 'fr',
+	position: 'Directrice des systèmes d’information',
+	hasRead: true,
+	mayCommit: true
+} as const;
 const CHANGES: readonly Change[] = [
+	{
+		name: 'accepts the agreement',
+		method: 'POST',
+		path: () => '/agreement',
+		body: ACCEPTANCE
+	},
 	{
 		name: 'asks for a connection URL',
 		method: 'POST',
@@ -489,6 +506,7 @@ describe('what Twake Pro and the Twake dashboard change in the platform', () => 
 			teamsUserId: randomUUID(),
 			brokenAt: null
 		});
+		await signAgreement(platform, acme);
 		const asked = await platform.callApi('POST', `/bridges/${acme}/connections`, {
 			role: 'partner'
 		});
@@ -856,6 +874,99 @@ describe('what Twake Pro and the Twake dashboard change in the platform', () => 
 					await callTwakePro(VAL, 'POST', '/organizations', values)
 				);
 				expect(await readEverything()).toEqual(before);
+			});
+		});
+
+		describe('the agreement', () => {
+			const readAgreement = (actor: string, organization: OrganizationName) =>
+				callTwakePro(actor, 'GET', `/organizations/${organization}/agreement`);
+			const accept = (body: unknown) =>
+				callTwakePro(GUS, 'POST', '/organizations/globex/agreement', body);
+
+			it('gives the text to accept in its two languages, what LINAGORA recorded of a signature on paper, and nothing for an organization without a bridge', async () => {
+				await expectSample('twake-pro-agreement-to-accept', await readAgreement(GUS, 'globex'));
+				await expectSample('twake-pro-agreement-on-paper', await readAgreement(OLGA, 'acme'));
+				await expectSample('twake-pro-agreement-none', await readAgreement(VAL, 'vandelay'));
+			});
+
+			it('gives no connection URL without it, and records the refusal', async () => {
+				const before = await countRecords();
+
+				await expectSample(
+					'refusal-agreement-required',
+					await callTwakePro(GUS, 'POST', '/organizations/globex/connections', { role: 'partner' })
+				);
+
+				expect(await readRecordsSince(before)).toEqual([
+					{ action: 'connection.ask', outcome: 'agreement required', ...asTwakePro(GUS) }
+				]);
+				expect(await listPendingConnections('globex')).toEqual([]);
+			});
+
+			it('takes no acceptance without its two boxes, a position, and the text that is the platform’s, and records each refusal', async () => {
+				const before = await countRecords();
+				const { hasRead, mayCommit, position, ...text } = ACCEPTANCE;
+				const refused = [
+					undefined,
+					{},
+					{ ...text, position, hasRead },
+					{ ...text, position, mayCommit },
+					{ ...ACCEPTANCE, hasRead: false },
+					{ ...ACCEPTANCE, mayCommit: false },
+					{ ...text, hasRead, mayCommit },
+					{ ...ACCEPTANCE, position: '  ' },
+					{ ...ACCEPTANCE, position: 'Directrice\ndes systèmes' },
+					{ ...ACCEPTANCE, position: 'x'.repeat(201) },
+					{ ...ACCEPTANCE, language: 'de' },
+					{ ...ACCEPTANCE, note: 'x' }
+				];
+
+				for (const body of refused) await expectSample('refusal-invalid', await accept(body));
+				await expectSample(
+					'refusal-agreement-other-version',
+					await accept({ ...ACCEPTANCE, version: '2026-01-01' })
+				);
+				await expectSample(
+					'refusal-not-found',
+					await callTwakePro(VAL, 'POST', '/organizations/vandelay/agreement', ACCEPTANCE)
+				);
+
+				expect(await readRecordsSince(before)).toEqual([
+					...[...refused, 'another version'].map(() => ({
+						action: 'agreement.accept',
+						outcome: 'invalid',
+						...asTwakePro(GUS)
+					})),
+					{ action: 'agreement.accept', outcome: 'not found', ...asTwakePro(VAL) }
+				]);
+				await expectSample('twake-pro-agreement-to-accept', await readAgreement(GUS, 'globex'));
+			});
+
+			it('is accepted once, in the name of its person, who reads it again as it was, and may then ask for a URL', async () => {
+				const before = await countRecords();
+
+				const accepted = await accept(ACCEPTANCE);
+				await expectSample('twake-pro-agreement-accepted', accepted, { instants: SAMPLE_INSTANTS });
+				await expectSample(
+					'refusal-agreement-exists',
+					await accept({ ...ACCEPTANCE, position: 'Someone else' })
+				);
+				const asked = await callTwakePro(GUS, 'POST', '/organizations/globex/connections', {
+					role: 'partner'
+				});
+
+				const read = await readAgreement(GUS, 'globex');
+				expect(read.status).toBe(200);
+				expect(read.body).toEqual(accepted.body);
+				expect(asked.status).toBe(201);
+				const { connection } = asked.body as Asked;
+				addUrlCanary(connection.url);
+				expect(await readRecordsSince(before)).toEqual([
+					{ action: 'agreement.accept', outcome: 'done', ...asTwakePro(GUS) },
+					{ action: 'agreement.accept', outcome: 'exists', ...asTwakePro(GUS) },
+					{ action: 'connection.ask', outcome: 'done', ...asTwakePro(GUS) }
+				]);
+				await callTwakePro(GUS, 'DELETE', `/organizations/globex/connections/${connection.id}`);
 			});
 		});
 

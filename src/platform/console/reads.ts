@@ -1,5 +1,7 @@
 import { allowlistSchema } from '../../config.js';
 import { computeCredentialState, type CredentialState } from '../../infra/credential-ends.js';
+import { findAgreement } from '../agreement/store.js';
+import { describeAgreement, type AgreementView } from '../agreement/view.js';
 import { fetchAllowlistLinks, type AllowlistEntryLinks } from '../bridges/allowlist-links.js';
 import type { BridgeRunnerDeps } from '../bridges/creation.js';
 import { computeBridgeState, type BridgeViewState } from '../bridges/states.js';
@@ -103,6 +105,8 @@ export interface ConsoleReads extends StatementReads {
 	// What the Tenants section shows of the organization: its bridge's state, its tenants and the
 	// connection URLs not used yet.
 	readOrganizationTenants(organizationId: string): Promise<OrganizationTenantsRead>;
+	// The agreement of the organization, given or to give, or null for an organization without a bridge.
+	readAgreement(organizationId: string): Promise<AgreementView | null>;
 	// The certificates of LINAGORA's apps, and when each ends.
 	listCredentials(): readonly ConsoleCredential[];
 	// The trace as the Twake dashboard reads it: every record in full, and the filters that narrow it.
@@ -238,6 +242,11 @@ export function makeConsoleReads(deps: ConsoleReadsDeps): ConsoleReads {
 		},
 		readOrganizationTenants: (organizationId) =>
 			readOrganizationTenants(deps.bridges, organizationId),
+		readAgreement: async (organizationId) => {
+			const row = await findOrganizationBridge(deps.bridges.database, organizationId);
+			if (row === null) return null;
+			return describeAgreement(await findAgreement(deps.bridges.database, row.id));
+		},
 		listCredentials: () =>
 			listCredentialEnds(deps.bridges.config).map((end) => ({
 				credential: end.credential,

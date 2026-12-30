@@ -7,6 +7,7 @@ import {
 	makeConsentRedirectUri,
 	makeSignInRedirectUri
 } from '../src/platform/connections/microsoft.js';
+import { signAgreement } from './harness/agreements.js';
 import { Browser } from './harness/browser.js';
 import { getKeyCanary } from './harness/certificates.js';
 import {
@@ -166,7 +167,9 @@ describe('the people chosen with a connection URL', () => {
 			...(tenants === undefined ? {} : { tenants })
 		});
 		if (created.status !== 201) throw new Error(`The creation answered ${String(created.status)}`);
-		return (created.body as { id: string }).id;
+		const { id } = created.body as { id: string };
+		await signAgreement(platform, id);
+		return id;
 	};
 	const ask = (id: string, body: object) =>
 		platform.callApi('POST', `/bridges/${id}/connections`, body);

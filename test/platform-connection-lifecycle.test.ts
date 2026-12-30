@@ -8,6 +8,7 @@ import {
 	makeConsentRedirectUri,
 	makeSignInRedirectUri
 } from '../src/platform/connections/microsoft.js';
+import { signAgreement } from './harness/agreements.js';
 import { type Page } from './harness/browser.js';
 import {
 	answerConsent,
@@ -111,7 +112,9 @@ describe('the life of a connection URL', () => {
 			twakeChatUrl: TWAKE_CHAT_URL
 		});
 		if (created.status !== 201) throw new Error(`The creation answered ${created.status}`);
-		return (created.body as { id: string }).id;
+		const { id } = created.body as { id: string };
+		await signAgreement(target, id);
+		return id;
 	};
 	const ask = (target: RunningPlatform, bridgeId: string, role: string) =>
 		target.callApi('POST', `/bridges/${bridgeId}/connections`, { role });

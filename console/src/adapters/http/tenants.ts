@@ -161,7 +161,8 @@ export function readConnectionAsk(status: number, body: unknown): ConnectionAsk 
 	if (
 		(status === 400 && error === 'invalid') ||
 		(status === 404 && error === 'not found') ||
-		(status === 409 && (error === 'not running' || error === 'home tenant exists'))
+		(status === 409 &&
+			(error === 'agreement required' || error === 'not running' || error === 'home tenant exists'))
 	) {
 		return { kind: 'refused', reason: error };
 	}

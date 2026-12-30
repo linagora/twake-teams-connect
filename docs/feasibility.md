@@ -220,7 +220,7 @@
 
 Conséquences pour A1, par inférence :
 
-- Le commanditaire, titulaire de la licence du tenant d'accueil, donne son accord écrit au titre de 3(b)(3), puisque le bridge accompagne le passage de ses collaborateurs à Twake Chat. Depuis le 2026-12-30, c'est une clause du contrat de service ([décisions](decisions.md)).
+- Le commanditaire, titulaire de la licence du tenant d'accueil, donne son accord écrit au titre de 3(b)(3), puisque le bridge accompagne le passage de ses collaborateurs à Twake Chat. Depuis le 2026-12-30, c'est une clause du contrat de service, confirmée en ligne avant de connecter un premier tenant ([décisions](decisions.md)).
 - Le bridge garde des identifiants, pas les corps de message ([ADR 0003](adr/0003-unencrypted-portal-rooms-created-by-the-bridge.md)), demande les permissions déléguées minimales, n'interroge pas Graph en boucle (§4.3) et efface les données d'une liaison quand elle prend fin.
 - Les messages des partenaires sont copiés dans la Synapse du commanditaire. L'[ADR 039](https://github.com/linagora/twake-adr/blob/e0eab7fb96cec04cb04064aba3efaa2ab3cfe923/adrs/adr-039.md) dit d'un transfert comparable par la fédération Matrix : « Product and legal decision, not infra. » La question relève du délégué à la protection des données du commanditaire ; depuis le 2026-12-30, l'annexe RGPD du contrat de service la porte.
 - Les engagements n'ouvrent ni l'envoi dans Teams ni un relais en temps réel. Le bridge reste soumis aux conditions ordinaires, dont la règle du polling (§4.3) ; l'ADR 0005 n'en dépend pas.
