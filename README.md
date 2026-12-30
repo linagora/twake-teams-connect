@@ -72,4 +72,4 @@ pwsh -c 'Invoke-ScriptAnalyzer -Path scripts -Recurse -Severity Warning, Error'
 pwsh -c 'Invoke-Pester -Path scripts'
 ```
 
-[docs/architecture.md](docs/architecture.md) records how the bridge departs from ADR 068, the architecture of Twake side services, and [AGENTS.md](AGENTS.md) the rules of the repository. [docs/test-report.md](docs/test-report.md) gives the status of the brief's test scenarios, from runs against real Microsoft 365 tenants.
+[docs/architecture.md](docs/architecture.md) records how the bridge departs from ADR 068, the architecture of Twake side services, and [AGENTS.md](AGENTS.md) the rules of the repository. [docs/test-report.md](docs/test-report.md) gives the status of the brief's test scenarios, from runs against real Microsoft 365 tenants. [docs/production-readiness.md](docs/production-readiness.md), in French, weighs from them whether a pilot can start, on which conditions, with which risks and at what cost.

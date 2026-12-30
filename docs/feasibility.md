@@ -218,9 +218,9 @@
 
 Conséquences pour A1, par inférence :
 
-- Le commanditaire, titulaire de la licence du tenant d'accueil, donne son accord écrit au titre de 3(b)(3), puisque le bridge accompagne le passage de ses collaborateurs à Twake Chat.
+- Le commanditaire, titulaire de la licence du tenant d'accueil, donne son accord écrit au titre de 3(b)(3), puisque le bridge accompagne le passage de ses collaborateurs à Twake Chat. Depuis le 2026-12-30, c'est une clause du contrat de service ([décisions](decisions.md)).
 - Le bridge garde des identifiants, pas les corps de message ([ADR 0003](adr/0003-unencrypted-portal-rooms-created-by-the-bridge.md)), demande les permissions déléguées minimales, n'interroge pas Graph en boucle (§4.3) et efface les données d'une liaison quand elle prend fin.
-- Les messages des partenaires sont copiés dans la Synapse du commanditaire. L'[ADR 039](https://github.com/linagora/twake-adr/blob/e0eab7fb96cec04cb04064aba3efaa2ab3cfe923/adrs/adr-039.md) dit d'un transfert comparable par la fédération Matrix : « Product and legal decision, not infra. » La question relève du délégué à la protection des données du commanditaire.
+- Les messages des partenaires sont copiés dans la Synapse du commanditaire. L'[ADR 039](https://github.com/linagora/twake-adr/blob/e0eab7fb96cec04cb04064aba3efaa2ab3cfe923/adrs/adr-039.md) dit d'un transfert comparable par la fédération Matrix : « Product and legal decision, not infra. » La question relève du délégué à la protection des données du commanditaire ; depuis le 2026-12-30, l'annexe RGPD du contrat de service la porte.
 - Les engagements n'ouvrent ni l'envoi dans Teams ni un relais en temps réel. Le bridge reste soumis aux conditions ordinaires, dont la règle du polling (§4.3) ; l'ADR 0005 n'en dépend pas.
 - Le paragraphe 14(b) vise l'usage des données Teams en parallèle d'une messagerie concurrente, ce que fait le bridge en lecture. Savoir si ses lectures déléguées relèvent des Data Export APIs, et ce que cela change aux limites des conditions d'utilisation, demande une lecture juridique, à mener avec l'accord du 3(b)(3).
 
@@ -773,6 +773,8 @@ Les conditions du Conditional Go, à lever avant le pilote :
 | La lecture des conditions de Microsoft (§4.13) | Le commanditaire | Sa conclusion, consignée |
 | Les collaborateurs qui gardent une licence en dernier recours | Le commanditaire | Leur liste |
 
+Depuis le 2026-12-30 ([décisions](decisions.md)), le commanditaire signe un contrat de service et fait un seul geste, l'installation de l'application par son administrateur Teams. Le reste de ce que le tableau lui demande revient à LINAGORA : elle fournit les comptes Twake Chat avec le service, lit les conditions de Microsoft, mesure le pic de messages pendant le pilote et dit dans l'annexe RGPD du contrat ce que Microsoft reçoit.
+
 Pendant le pilote, on mesure les notifications abandonnées (`dropped`) ou en échec (`failed`) et les nouvelles tentatives après un `429` de Graph, que le service compte ou journalise ([architecture](architecture.md)), et le délai des notifications sur mobile, que seuls les collègues Teams voient.
 
 Risques :
@@ -790,7 +792,7 @@ Risques :
 
 1. Accepter ou amender la recommandation finale (§10). La recommandation provisoire est acceptée le 2026-11-13, la finale le 2026-11-14 pour la phase de migration.
 2. Choisir où tourne le récepteur de notifications de l'essai (§8.2, point 5). Il est écrit, hors du dépôt : un script Node.js sans dépendance, `graph-receiver.mjs`, qui écoute sur `127.0.0.1`. Le lancer par `CLIENT_STATE='<clientState de l'étape 2>' PORT=8787 node graph-receiver.mjs`, l'exposer par un tunnel HTTPS temporaire vers ce port, et donner `https://<tunnel>/notifications` comme `notificationUrl` ; `https://<tunnel>/lifecycle` ne sert qu'à un abonnement de plus d'une heure. Choix du 2026-11-13 : une machine de test, derrière un proxy HTTPS, plutôt qu'un tunnel. Fait ; retiré après l'essai, le 2026-11-14.
-3. Obtenir l'accord écrit du commanditaire au titre de la clause 3(b)(3) des conditions d'utilisation des API Microsoft, soumettre à son délégué à la protection des données la copie des messages des partenaires dans Twake Chat, et faire lire par un juriste la portée du paragraphe 14(b) des engagements européens pour le bridge (§4.13). Pour l'après-licence, le 2026-12-04, l'utilisateur renonce à demander à Microsoft si les clauses 3(b)(13) et 3(b)(14) visent un relais par compte invité, et accepte ce risque sans relecture juridique (§10).
+3. Obtenir l'accord écrit du commanditaire au titre de la clause 3(b)(3) des conditions d'utilisation des API Microsoft, soumettre à son délégué à la protection des données la copie des messages des partenaires dans Twake Chat, et faire lire par un juriste la portée du paragraphe 14(b) des engagements européens pour le bridge (§4.13). Depuis le 2026-12-30, l'accord et la copie des messages tiennent dans le contrat de service, que LINAGORA rédige et que le commanditaire signe ([décisions](decisions.md)). Pour l'après-licence, le 2026-12-04, l'utilisateur renonce à demander à Microsoft si les clauses 3(b)(13) et 3(b)(14) visent un relais par compte invité, et accepte ce risque sans relecture juridique (§10).
 
 **Tenant de test (Linagora)**
 
