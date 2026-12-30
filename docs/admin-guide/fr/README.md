@@ -245,32 +245,32 @@ Pour cesser d’utiliser l’intégration, demandez à LINAGORA de retirer la pa
 
 ### Rendre une licence Teams
 
-Une personne qui ne se sert de Teams que pour ses partenaires peut rendre sa licence, une fois que chacun d’eux peut lui écrire par son compte invité chez lui. Une discussion ouverte avec son compte sous licence ne se transfère pas vers un compte invité : ses partenaires en commencent une nouvelle, qui ouvre un nouveau salon dans Twake Chat. Suivez cet ordre :
+Une personne qui ne se sert de Teams que pour ses partenaires peut rendre sa licence, une fois qu’elle a un compte invité chez chacun d’eux. Une discussion ouverte avec son compte sous licence ne se transfère pas vers un compte invité : la personne en ouvre une nouvelle depuis Twake Chat, sans rien demander à ses partenaires. Suivez cet ordre :
 
 1. Connectez le tenant de chaque partenaire à qui la personne écrit, et ajoutez ce tenant à son entrée de la liste d’autorisation.
 2. La personne lie son compte invité dans chacun d’eux, avec les adresses de connexion que le bot lui envoie. Quand elle lui envoie status, chaque tenant partenaire doit y figurer avec une liaison active.
-3. Chaque partenaire écrit une première fois au compte invité, marqué Invité dans Teams, et crée avec lui un nouveau groupe pour chaque groupe à garder. Pour une discussion à deux, le bot indique alors le nouveau salon dans l’ancien.
+3. La personne rouvre chaque discussion : elle envoie au bot chat suivi de l’adresse du partenaire, ou de plusieurs adresses d’un même tenant pour un groupe, puis écrit dans le nouveau salon. Le partenaire reçoit le message dans une nouvelle discussion Teams, où la personne est marquée Invité. Pour une discussion à deux, le bot indique le nouveau salon dans l’ancien. Un groupe qui réunit plusieurs tenants se crée dans Teams, par un partenaire.
 4. Retirez la licence Teams dans votre tenant d’accueil. Les anciens salons restent lisibles, mais plus rien n’y passe.
-5. Décochez votre tenant d’accueil dans l’entrée de la personne quand elle n’a plus besoin de ces salons : elle les quitte alors.
+5. Décochez votre tenant d’accueil dans l’entrée de la personne quand elle n’a plus besoin de ces salons : elle les quitte alors.
 
-Gardez la licence d’une personne qui se sert encore de Teams pour autre chose, comme les réunions qu’elle organise ou les canaux de votre organisation. Ce passage n’a été essayé qu’avec un simulateur de Microsoft Teams : faites-le d’abord avec une seule personne.
+Gardez la licence d’une personne qui se sert encore de Teams pour autre chose, comme les réunions qu’elle organise ou les canaux de votre organisation. Ce passage n’a été essayé qu’avec un simulateur de Microsoft Teams : faites-le d’abord avec une seule personne.
 
 ## Ce que la passerelle conserve
 
-La passerelle ne conserve ni texte, ni image, ni fichier d’un message : ils restent dans Twake Chat et dans Microsoft Teams. Sa base de données, que LINAGORA exploite, conserve ce qui lui dit qui est lié et quels messages sont passés.
+La passerelle ne conserve ni texte, ni image, ni fichier d’un message : ils restent dans Twake Chat et dans Microsoft Teams. Sa base de données, que LINAGORA exploite, conserve ce qui lui dit qui est lié et quels messages sont passés.
 
 | Quoi | Combien de temps |
 | --- | --- |
-| Une liaison : le compte Twake Chat de la personne, son compte Microsoft et le jeton que Microsoft a donné pour lui, chiffré, avec les adresses des personnes vues dans ses discussions, dont se sert la commande chat | Jusqu’à la fin de la liaison |
+| Une liaison : le compte Twake Chat de la personne, son compte Microsoft et le jeton que Microsoft a donné pour lui, chiffré, avec les adresses des personnes vues dans ses discussions, dont se sert la commande chat | Jusqu’à la fin de la liaison |
 | Quel salon montre quelle discussion | Jusqu’à la fermeture du salon, quand plus aucun collaborateur lié ne participe à la discussion |
-| Les identifiants d’un message passé d’un côté à l’autre, de ses images, de ses fichiers et des réactions à ce message, avec sa date et, pour un message écrit dans Twake Chat, son expéditeur | Jusqu’à la fermeture du salon, ou trente jours après la suppression du message ; moins longtemps si LINAGORA a fixé une durée |
+| Les identifiants d’un message passé d’un côté à l’autre, de ses images, de ses fichiers et des réactions à ce message, avec sa date et, pour un message écrit dans Twake Chat, son expéditeur | Jusqu’à la fermeture du salon, ou trente jours après la suppression du message ; moins longtemps si LINAGORA a fixé une durée |
 | L’adresse d’un fichier envoyé vers Microsoft Teams | Sept jours, sauf si LINAGORA a fixé une autre durée |
 | Les identifiants du travail accompli, comme les notifications envoyées par Microsoft et les appels à Twake Chat | Trente jours |
 | Les périodes pendant lesquelles chaque personne avait une liaison, que comptent les relevés | Après la fin de la liaison aussi, et après le retrait de la passerelle |
 
 Une sauvegarde de la base contient ce que la passerelle a effacé jusqu’à l’expiration de la sauvegarde. Les journaux de LINAGORA nomment aussi les messages par leurs identifiants, jamais par leur texte, et ont leur propre durée de conservation.
 
-Un message supprimé dans Microsoft Teams disparaît ainsi de Twake Chat, quel que soit son âge, tant que son salon est ouvert. Si LINAGORA a fixé une durée, une modification, une suppression ou une réaction ne passe plus au-delà : l’autre côté garde le message tel qu’il était, et le bot de la passerelle le dit à la personne qui le modifie ou le supprime dans Twake Chat. Une personne dont la liaison est restée rompue plus longtemps que cette durée ne retrouve pas dans Twake Chat les messages les plus anciens de cette période quand elle se lie de nouveau.
+Un message supprimé dans Microsoft Teams disparaît ainsi de Twake Chat, quel que soit son âge, tant que son salon est ouvert. Si LINAGORA a fixé une durée, une modification, une suppression ou une réaction ne passe plus au-delà : l’autre côté garde le message tel qu’il était, et le bot de la passerelle le dit à la personne qui le modifie ou le supprime dans Twake Chat. Une personne dont la liaison est restée rompue plus longtemps que cette durée ne retrouve pas dans Twake Chat les messages les plus anciens de cette période quand elle se lie de nouveau.
 
 ## L’application d’onboarding de LINAGORA
 
