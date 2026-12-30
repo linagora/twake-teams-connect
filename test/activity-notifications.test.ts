@@ -475,9 +475,64 @@ describe('activity notifications', () => {
 		expect(answer).toEqual({ status: 200, body: { rejected: [pushkey] } });
 		expect(await fetchPushCount(service.metricsUrl, 'rejected_pushkey')).toBe(1);
 		expect(listLogLines(service, 'pushkey rejected')).toEqual([
-			expect.objectContaining({ eventId: message.eventId, roomId: message.roomId })
+			expect.objectContaining({ eventId: message.eventId, roomId: message.roomId, pushkeys: 1 })
 		]);
 		expect(await service.simulator.listActivityNotifications()).toEqual([]);
+	});
+
+	// Anyone may call a public push gateway: what one call costs is bounded, whatever it holds.
+	it('answers 400 alone to a push of more pushers, a longer id or a longer body than a homeserver sends, and counts it', async () => {
+		const service = await startService();
+		const { logGuard } = services();
+		const message = makeNewMessage(logGuard);
+		const pushkey = logGuard.makeCanary();
+		const longBody = { ...message, body: 'a'.repeat(128 * 1_024) };
+
+		const answers = [
+			await postPush(service, { notification: { devices: Array(101).fill({ pushkey }) } }),
+			await postPush(service, {
+				notification: { event_id: `$${'a'.repeat(255)}`, devices: [{ pushkey }] }
+			}),
+			await postPush(service, { notification: { devices: [{ pushkey: 'a'.repeat(513) }] } }),
+			await postPush(service, makeMessagePush(pushkey, longBody))
+		];
+
+		expect(answers).toEqual([BAD_PUSH, BAD_PUSH, BAD_PUSH, BAD_PUSH]);
+		expect(await fetchPushCount(service.metricsUrl, 'bad_request')).toBe(answers.length);
+	});
+
+	it('rejects each pushkey of a push it holds no pairing for, and says so in one log line that counts them', async () => {
+		const service = await startService();
+		const { logGuard } = services();
+		const pushkeys = Array.from({ length: 100 }, () => logGuard.makeCanary());
+		const { eventId, roomId } = makeNewMessage(logGuard);
+
+		const answer = await postPush(service, {
+			notification: {
+				event_id: eventId,
+				room_id: roomId,
+				devices: pushkeys.map((pushkey) => ({ pushkey }))
+			}
+		});
+
+		expect(answer).toEqual({ status: 200, body: { rejected: pushkeys } });
+		expect(await fetchPushCount(service.metricsUrl, 'rejected_pushkey')).toBe(pushkeys.length);
+		expect(listLogLines(service, 'pushkey rejected')).toEqual([
+			expect.objectContaining({ eventId, roomId, pushkeys: pushkeys.length })
+		]);
+	});
+
+	it('cuts the name of who wrote where the homeserver bounds one, whatever a push says', async () => {
+		const service = await startService();
+		const { logGuard } = services();
+		const { session, teamsUserId } = await registerColleague(homeserver(), logGuard);
+		const pushkey = await pairSession(service, session, teamsUserId, logGuard);
+		const senderName = `${logGuard.makeCanary()} ${'e'.repeat(300)}`;
+
+		await postPush(service, makeMessagePush(pushkey, { ...makeNewMessage(logGuard), senderName }));
+
+		const [received] = await waitForActivityNotifications(service, 1);
+		expect(received?.request.previewText.content).toBe(senderName.slice(0, 256));
 	});
 
 	it('answers 400 alone to a body that is not a push, of other fields, not JSON or of another type, and counts it', async () => {

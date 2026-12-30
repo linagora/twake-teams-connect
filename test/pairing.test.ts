@@ -1,3 +1,4 @@
+import { fastify } from 'fastify';
 import { randomUUID } from 'node:crypto';
 import { describe, expect, inject, it } from 'vitest';
 
@@ -224,6 +225,30 @@ describe('pairing', () => {
 		expect(await fetchPairingCount(service.metricsUrl, 'bad_request')).toBe(
 			UNREADABLE_POSTS.length
 		);
+	});
+
+	it('answers 503 alone when the homeserver sends it to another address, which it does not call', async () => {
+		const calls: string[] = [];
+		const elsewhere = fastify();
+		elsewhere.get('/*', async (request, reply) => {
+			calls.push(request.url);
+			return reply.send({ sub: '@someone:elsewhere.test' });
+		});
+		const redirecting = fastify();
+		try {
+			const elsewhereUrl = await elsewhere.listen({ host: '127.0.0.1', port: 0 });
+			redirecting.get('/*', async (_request, reply) => reply.redirect(`${elsewhereUrl}/inside`));
+			const url = await redirecting.listen({ host: '127.0.0.1', port: 0 });
+			const service = await startService({ HOMESERVER_URL: url });
+			const { session, teamsUserId } = await registerColleague(homeserver(), getLogGuard());
+			const tokens = await requestTokens(service, session, { teamsUserId }, getLogGuard());
+
+			expect(await requestPairing(service, tokens)).toEqual(FAILURE);
+			expect(calls).toEqual([]);
+		} finally {
+			await redirecting.close();
+			await elsewhere.close();
+		}
 	});
 
 	it("answers 503 alone while Microsoft's keys or the homeserver do not answer, and pairs once they do", async () => {

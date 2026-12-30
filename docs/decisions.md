@@ -4404,3 +4404,11 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Why: the bridge relays the notifications one at a time and a liveness probe ends a process that does not answer: the conversion of one message must not hold it for longer than the message's size asks. Teams takes "approximately 100 KB per post" ([Limits and specifications for Microsoft Teams](https://learn.microsoft.com/en-us/microsoftteams/limits-specifications-teams), updated 2026-12-15, read 2026-12-31), and `test/plain-text.test.ts` converts one of that size, in each shape that was measured, in well under a second.
 - Limits: a list nested past eight levels shows its deeper items at the eighth level's indentation: the text of the message and its order stay.
 - Scope: `src/modules/bridging/text.ts`, `test/plain-text.test.ts`, `docs/architecture.md`.
+
+## 2026-12-31, [Security] One call of the push gateway costs no more than a homeserver's largest push
+
+- Decision: the notification service's push gateway refuses with `400` a body longer than 128 KiB, a push that names more than a hundred pushers, an id longer than 255 characters or a pushkey longer than 512. It cuts a display name at 256 characters. The pushkeys of no pairing in a push get one log line together, which counts them. The service follows no redirect of the homeserver it asks whose an OpenID token is.
+- Decided by: the agent on 2026-12-31, after a review of the whole code; to be confirmed by the maintainer
+- Why: a public push gateway takes a push from anyone, and the ingress controller limits how many come, not what each costs. Synapse names one pusher in a push, whose content is an event's, 65536 bytes at most. The other bounds are the Matrix specification's, and Synapse's for a display name.
+- Limits: how many calls come stays the ingress controller's to limit, as decided on 2026-12-27. A homeserver whose public address answers with a redirect pairs nobody: the tenant registry names the address that answers.
+- Scope: `src/notification-service/modules/activity-notifications/push-gateway.ts`, `src/notification-service/homeserver/openid.ts`, `docs/architecture.md`, `docs/events.md`.
