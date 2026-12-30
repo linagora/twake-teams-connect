@@ -453,11 +453,30 @@ To give up, `bridges delete <bridge id>` ends the links, tells the people in Twa
 `bridges delete <bridge id>` ends the service, as above. What the bridge copied stays in the organization's Twake Chat: the portal rooms, with their messages, images and files, belong to the internal users. What becomes of these copies is the sponsor's choice, in writing, since they hold the messages of its partners too, and Microsoft's API terms ask to follow its instruction to return the data or delete them (10(b)):
 
 - **It keeps them**: nothing more to do.
-- **It leaves Twake Chat too**: they go with the organization's Synapse, its media included.
-- **It keeps Twake Chat and asks for their deletion**: once the bridge is deleted, [`scripts/delete-copied-rooms.sh`](../scripts/delete-copied-rooms.sh) deletes them on the organization's Synapse. It needs the access token of a server admin of that Synapse, in `SYNAPSE_ADMIN_TOKEN`, and an address that serves `/_synapse/admin`, such as a port-forward to its Service.
+- **It asks for them**: [hand them back](#hand-the-messages-back), which it may ask for at any time.
+- **It leaves Twake Chat too**: once handed back, where it asks for them, they go with the organization's Synapse, its media included.
+- **It keeps Twake Chat and asks for their deletion**: once the bridge is deleted, [delete them](#delete-the-messages).
 
-  1. `scripts/delete-copied-rooms.sh http://127.0.0.1:<port>` counts the portal rooms, those that closed long ago included, and the ghosts. It deletes nothing.
-  2. Tell the sponsor how many rooms go, and that its people lose them, with what they wrote there themselves.
-  3. `scripts/delete-copied-rooms.sh http://127.0.0.1:<port> delete` deletes each room with its media, then the names and photos of the ghosts. It cannot be undone. One that stopped halfway goes on where it was when it is run again.
+[`scripts/copied-rooms.sh`](../scripts/copied-rooms.sh) does both on the organization's Synapse. It needs the access token of a server admin of that Synapse, in `SYNAPSE_ADMIN_TOKEN`, and an address that serves both `/_synapse/admin` and `/_matrix`, such as a port-forward to its Service. `scripts/copied-rooms.sh http://127.0.0.1:<port>` counts the portal rooms, those that closed long ago included, and the ghosts, and changes nothing.
 
-  An image or a file that someone forwarded to another room goes from that room as well, since both show the same media. People's direct chats with the bridge bot, which hold its notices alone, stay, and so do the backups of the homeserver until they expire. The script uses Synapse's [room](https://element-hq.github.io/synapse/latest/admin_api/rooms.html), [media](https://element-hq.github.io/synapse/latest/admin_api/media_admin_api.html) and [user](https://element-hq.github.io/synapse/latest/admin_api/user_admin_api.html) admin APIs, the deletion of a room in its version 2, which its page calls experimental: `test/end-of-contract.test.ts` runs it on the version that the tests pin.
+### Hand the messages back
+
+1. `scripts/copied-rooms.sh http://127.0.0.1:<port> export <folder to make>` writes the portal rooms into a folder that it makes. `index.html` lists them with the people of each. Each room has a folder of its own: `messages.html` to read in a browser, `messages.json` to take the messages over into another tool, and its images and files. What was deleted in Teams or in Twake Chat is not there, an edited message has its last text, and the reactions are left out. The script tells each file that the homeserver no longer has. One that stopped starts again into another folder.
+2. The folder holds private conversations, those of the partners included. Encrypt it, give it to the person that the sponsor named in writing, and delete every copy once they opened it.
+
+The allowlist, the statements and the trace are not in it: the organization admins read them in Twake Pro, the allowlist before the bridge is deleted.
+
+### Delete the messages
+
+1. Tell the sponsor how many rooms go, and that its people lose them, with what they wrote there themselves.
+2. `scripts/copied-rooms.sh http://127.0.0.1:<port> delete` deletes each room with its media, then the names and photos of the ghosts. It cannot be undone. One that stopped halfway goes on where it was when it is run again.
+
+An image or a file that someone forwarded to another room goes from that room as well, since both show the same media. People's direct chats with the bridge bot, which hold its notices alone, stay, and so do the backups of the homeserver until they expire. The script uses Synapse's [room](https://element-hq.github.io/synapse/latest/admin_api/rooms.html), [media](https://element-hq.github.io/synapse/latest/admin_api/media_admin_api.html) and [user](https://element-hq.github.io/synapse/latest/admin_api/user_admin_api.html) admin APIs, the deletion of a room in its version 2, which its page calls experimental: `test/end-of-contract.test.ts` runs it on the version that the tests pin.
+
+### When Microsoft cuts the access
+
+Microsoft may suspend an app's access to its APIs when it chooses to (API terms, 10(a)). Nothing crosses any more, each message written in Twake Chat gets a notice that it was not sent, and `TeamsConnectMessagesFailing` goes off. What was copied stays in Twake Chat, and no link ends: the bridges go on by themselves if Microsoft gives the access back.
+
+1. **Tell each sponsor** the day it stopped, and that its people write in Teams meanwhile, with the licence they keep.
+2. **Stop invoicing from that day.** The statements go on counting the links until the bridge is deleted: LINAGORA leaves the days after the cut out of the invoice itself.
+3. **If the access does not come back**, [hand the messages back](#hand-the-messages-back) to each sponsor within the time that its contract sets, then delete its bridge. Neither needs Microsoft.

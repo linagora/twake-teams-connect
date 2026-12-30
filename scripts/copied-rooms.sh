@@ -1,37 +1,54 @@
 #!/usr/bin/env bash
-# Deletes what a bridge copied into an organization's Twake Chat, when the sponsor asks for it at the
-# end of the contract (docs/deploy.md, "The end of a contract"): each portal room, with its messages,
-# images and files, then the names and the photos of its ghosts. It cannot be undone.
+# Hands back or deletes what a bridge copied into an organization's Twake Chat, as the sponsor asks at
+# the end of the contract (docs/deploy.md, "The end of a contract").
+#
+# "export" writes each portal room into a folder of its own: its messages, to read (messages.html) and
+# to take over (messages.json), and its images and files. index.html lists the rooms. What was deleted
+# is not in it. It deletes nothing.
+#
+# "delete" deletes each portal room, with its messages, images and files, then the names and the photos
+# of the ghosts. It cannot be undone.
 #
 # The homeserver tells which rooms these are, by the bridge bot or the ghost that created them: the
 # bridge forgets a portal room that closed, while the internal user keeps it with its history. The
 # bot's own chats with people stay.
 #
-# Usage: SYNAPSE_ADMIN_TOKEN=<token> scripts/delete-copied-rooms.sh <homeserver address> [delete]
-# SYNAPSE_ADMIN_TOKEN is the access token of a server admin of the organization's Synapse. Without
-# "delete", the script counts what it would delete, and deletes nothing. It needs curl and jq.
+# Usage: SYNAPSE_ADMIN_TOKEN=<token> scripts/copied-rooms.sh <homeserver address>
+#          [export <folder to make> | delete]
+# SYNAPSE_ADMIN_TOKEN is the access token of a server admin of the organization's Synapse. Without an
+# action, the script counts the rooms and the ghosts. It needs curl and jq.
 # BOT_LOCALPART and GHOST_LOCALPART_PREFIX are the bridge's, when it was given others.
 set -euo pipefail
 
 homeserver=${1:?Give the address of the organization\'s Synapse}
 action=${2:-count}
+folder=${3:-}
+page_filter="$(dirname "${BASH_SOURCE[0]}")/copied-room.jq"
 bot="@${BOT_LOCALPART:-teamsbot}:"
 ghost="@${GHOST_LOCALPART_PREFIX:-teams_}"
 : "${SYNAPSE_ADMIN_TOKEN:?Give the access token of a server admin of this Synapse}"
 case $action in
 count | delete) ;;
+export) : "${folder:?Give the folder to make}" ;;
 *)
-  echo "Unknown action: $action. Give \"delete\", or nothing to count only." >&2
+  echo "Unknown action: $action. Give \"export\" or \"delete\", or nothing to count only." >&2
   exit 2
   ;;
 esac
 
-# call <method> <path> [body]: the token goes through a file descriptor, never on a command line.
+# request <path> [curl option]...: the token goes through a file descriptor, never on a command line.
+request() {
+  local path=$1
+  shift
+  curl --silent --show-error --fail-with-body \
+    --header @<(printf 'Authorization: Bearer %s' "$SYNAPSE_ADMIN_TOKEN") "$@" \
+    "${homeserver%/}$path"
+}
+
+# call <method> <path> [body]
 call() {
-  curl --silent --show-error --fail-with-body --max-time 60 --request "$1" \
-    --header @<(printf 'Authorization: Bearer %s' "$SYNAPSE_ADMIN_TOKEN") \
-    --header 'Content-Type: application/json' ${3:+--data "$3"} \
-    "${homeserver%/}/_synapse/admin$2"
+  request "/_synapse/admin$2" --max-time 60 --request "$1" \
+    --header 'Content-Type: application/json' ${3:+--data "$3"}
 }
 
 encode() {
@@ -62,6 +79,48 @@ keep_portal_rooms() {
       echo "$room"
     fi
   done
+}
+
+# download <media> <file>: a media that the homeserver no longer has is told, and does not stop the
+# export of the others.
+download() {
+  local status
+  status=$(request "/_matrix/client/v1/media/download/$1" --max-time 600 --output "$2" \
+    --write-out '%{http_code}' 2>/dev/null) || true
+  case $status in
+  200) ;;
+  404)
+    rm -f "$2"
+    echo "file missing on the homeserver: $1" >&2
+    ;;
+  *)
+    echo "Synapse did not give the media $1: status $status" >&2
+    return 1
+    ;;
+  esac
+}
+
+export_room() {
+  local room=$1 into from='' page files media file
+  into=${room#!}
+  into=$folder/${into%%:*}
+  mkdir "$into"
+  while :; do
+    page=$(call GET "/v1/rooms/$(encode "$room")/messages?dir=f&limit=500${from:+&from=$(encode "$from")}")
+    jq --compact-output '.chunk[]' <<<"$page" >>"$into/events"
+    from=$(jq --raw-output '.end // empty' <<<"$page")
+    if [ -z "$from" ]; then break; fi
+  done
+  jq --slurp --arg bot "$bot" --arg output messages --from-file "$page_filter" "$into/events" \
+    >"$into/messages.json"
+  rm "$into/events"
+  jq --raw-output --arg bot "$bot" --arg output page --from-file "$page_filter" "$into/messages.json" \
+    >"$into/messages.html"
+  mkdir "$into/files"
+  files=$(jq --raw-output '.messages[].file // empty | "\(.media)\t\(.path)"' "$into/messages.json")
+  while IFS=$'\t' read -r media file; do
+    if [ -n "$media" ]; then download "$media" "$into/$file"; fi
+  done <<<"$files"
 }
 
 # A run that stopped halfway left a room that still names the media it deleted.
@@ -105,6 +164,21 @@ room_count=$(grep --count . <<<"$rooms" || true)
 ghost_count=$(grep --count . <<<"$ghosts" || true)
 echo "$room_count portal rooms, $ghost_count ghosts"
 if [ "$action" = count ]; then exit; fi
+
+if [ "$action" = export ]; then
+  if [ "$room_count" = 0 ]; then exit; fi
+  # What people wrote to one another: no other account of this computer reads it.
+  umask 077
+  mkdir "$folder"
+  for room in $rooms; do
+    export_room "$room"
+    echo "room exported: $room"
+  done
+  jq --null-input --raw-output --arg bot "$bot" --arg output index --from-file "$page_filter" \
+    "$folder"/*/messages.json >"$folder/index.html"
+  echo "$room_count rooms exported into $folder"
+  exit
+fi
 
 for room in $rooms; do
   delete_room "$room"
