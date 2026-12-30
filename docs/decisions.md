@@ -4341,3 +4341,11 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Why: Microsoft gives that error for an app that is disabled or absent from the user's tenant (Microsoft Entra authentication and authorization error codes, read 2026-12-30). Read as a plain refusal, it raised no alert of its own, and counted as proof that no link reads a chat: someone who unlinked during a cut had their group's portal room closed for everyone in it.
 - Limits: no run has met it, since only Microsoft or a tenant admin disables an app; that a refresh gets it then is an inference from that page. A tenant admin who takes the app out of their tenant raises the alert too: the report names the link or the tenant that met it.
 - Scope: `src/product/graph/protocol.ts`, the chart's alert (Lot 5).
+
+## 2026-12-30, [Product] The detail that justifies an invoice is kept ten years
+
+- Decision: the link periods, which tell who had a link and from when to when, are kept ten years from the end of the financial year of the invoice that they justify. Once it is settled, LINAGORA's accounting alone reads them.
+- Decided by: the maintainer on 2026-12-30, "10 ans sauf si contraire à la loi française"
+- Why: French law asks for the same time: accounting records and their supporting documents are kept ten years from the end of the financial year (Code de commerce, L123-22; [Service-Public](https://entreprendre.service-public.fr/vosdroits/F10029), read 2026-12-30). A period names an account, which makes it personal data: the CNIL asks for an archive with fewer readers once the invoice is settled.
+- Limits: nothing erases a period yet, nor closes a past year to the applications: the first is due in 2037, and #583 holds both, with the sponsors' agreements.
+- Scope: `platform.link_periods`, `docs/architecture.md` (Lot 5).
