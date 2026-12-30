@@ -245,7 +245,9 @@ To stop using the integration, ask LINAGORA to remove the bridge with Contact us
 
 ### Giving back a Teams licence
 
-Someone who uses Teams only for their partners can give their licence back, once they have a guest account in each partner's tenant. A chat opened with their licensed account does not move to a guest account: they open a new one from Twake Chat, and their partners have nothing to do. Follow this order:
+Ask LINAGORA first whether you can give licences back: a lawyer is still to confirm that a guest account is enough in place of a licence, and this switch has been tried only with a simulator of Microsoft Teams. Start with one person.
+
+The switch suits someone who uses Teams only for their partners, and has a guest account in each partner's tenant. A chat opened with their licensed account does not move to a guest account: they open a new one from Twake Chat, and their partners have nothing to do. Follow this order:
 
 1. Connect the tenant of each partner the person writes to, and add that tenant to their allowlist entry.
 2. The person links their guest account in each of them, with the sign-in URLs the bot sends. When they send it status, each partner tenant must show an active link.
@@ -253,7 +255,7 @@ Someone who uses Teams only for their partners can give their licence back, once
 4. Take the Teams licence back in your home tenant. The old rooms can still be read, but nothing crosses there any more.
 5. Untick your home tenant in the person's entry once they no longer need those rooms: they then leave them.
 
-Keep the licence of anyone who still uses Teams for something else, such as the meetings they organize or your organization's channels. This switch has been tried only with a simulator of Microsoft Teams: do it first with one person.
+Keep the licence of anyone who still uses Teams for something else, such as the meetings they organize or your organization's channels.
 
 ## What the bridge keeps
 
