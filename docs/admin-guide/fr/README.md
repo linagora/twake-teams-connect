@@ -245,7 +245,9 @@ Pour cesser d’utiliser l’intégration, demandez à LINAGORA de retirer la pa
 
 ### Rendre une licence Teams
 
-Une personne qui ne se sert de Teams que pour ses partenaires peut rendre sa licence, une fois qu’elle a un compte invité chez chacun d’eux. Une discussion ouverte avec son compte sous licence ne se transfère pas vers un compte invité : la personne en ouvre une nouvelle depuis Twake Chat, sans rien demander à ses partenaires. Suivez cet ordre :
+Voyez d’abord avec LINAGORA si vous pouvez rendre des licences : un juriste doit encore confirmer qu’un compte invité suffit à la place d’une licence, et ce passage n’a été essayé qu’avec un simulateur de Microsoft Teams. Commencez par une seule personne.
+
+Le passage vaut pour une personne qui ne se sert de Teams que pour ses partenaires, et qui a un compte invité chez chacun d’eux. Une discussion ouverte avec son compte sous licence ne se transfère pas vers un compte invité : la personne en ouvre une nouvelle depuis Twake Chat, sans rien demander à ses partenaires. Suivez cet ordre :
 
 1. Connectez le tenant de chaque partenaire à qui la personne écrit, et ajoutez ce tenant à son entrée de la liste d’autorisation.
 2. La personne lie son compte invité dans chacun d’eux, avec les adresses de connexion que le bot lui envoie. Quand elle lui envoie status, chaque tenant partenaire doit y figurer avec une liaison active.
@@ -253,7 +255,7 @@ Une personne qui ne se sert de Teams que pour ses partenaires peut rendre sa lic
 4. Retirez la licence Teams dans votre tenant d’accueil. Les anciens salons restent lisibles, mais plus rien n’y passe.
 5. Décochez votre tenant d’accueil dans l’entrée de la personne quand elle n’a plus besoin de ces salons : elle les quitte alors.
 
-Gardez la licence d’une personne qui se sert encore de Teams pour autre chose, comme les réunions qu’elle organise ou les canaux de votre organisation. Ce passage n’a été essayé qu’avec un simulateur de Microsoft Teams : faites-le d’abord avec une seule personne.
+Gardez la licence d’une personne qui se sert encore de Teams pour autre chose, comme les réunions qu’elle organise ou les canaux de votre organisation.
 
 ## Ce que la passerelle conserve
 

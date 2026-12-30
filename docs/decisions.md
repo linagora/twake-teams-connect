@@ -4273,7 +4273,7 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 ## 2026-12-30, [Product] A lawyer reads the copy of messages before the pilot, and guest accounts without a licence before one is given back
 
 - Decision: the documents tell what the project decided apart from how it reads Microsoft's API terms. The risk taken on 2026-12-04 on clauses 3(b)(13) and 3(b)(14) was taken to build the bridge and try it, and does not say that the use is allowed. A lawyer gives an opinion before the pilot on the copy of the messages into Twake Chat (clauses 3(b)(4), 3(b)(14) and 5(b)), and an adverse one stops the pilot. Another one, on guest accounts without a licence in 1:1 and group chats, comes before the first licence is given back, and no offer promises to remove one until then. The admin guide attributes "no extra licence" to Microsoft's page on guest access.
-- Decided by: the agent on 2026-12-30, on the maintainer's request to close the open points of a review of the bridge; to be confirmed
+- Decided by: the agent on 2026-12-30, on the maintainer's request to close the open points of a review of the bridge; confirmed by the maintainer on 2026-12-30
 - Why: "accepted without a legal review" reads as a finding in a public document, which it is not. Microsoft's licensing terms exempt guests in channels and meetings, and say nothing of 1:1 and group chats, and clause 3(b)(15) bars anyone from misleading on the need for a licence, even by omission.
 - Limits: everyone keeps their Teams licence during the pilot, so that the second opinion holds up no pilot. The entries of 2026-12-04 stay as they were written.
 - Scope: `docs/production-readiness.md`, `docs/production-readiness-annex.md`, `docs/feasibility.md` (§4.13, §10, §11), `docs/prd.md`, ADR 0006, the admin guide.
@@ -4289,7 +4289,7 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 ## 2026-12-30, [Architecture] The ids of a message live as long as its portal room
 
 - Decision: the bridge keeps the ids of a message that crossed as long as its portal room, so that an edit or a deletion made in Teams reaches Twake Chat however old the message is. The ids of a message deleted on both sides go thirty days after. `MESSAGE_ID_RETENTION_SECONDS` has no default any more: set, it erases every id past an age, as before, for a homeserver that itself erases the messages past an age. This replaces the year of "The bridge erases the ids of a message a year after it crossed" (2026-12-29); the thirty days of the work done stay.
-- Decided by: the agent on 2026-12-30, on the maintainer's request to close the open points of a review of the bridge; to be confirmed
+- Decided by: the agent on 2026-12-30, on the maintainer's request to close the open points of a review of the bridge; confirmed by the maintainer on 2026-12-30
 - Why: Microsoft's API terms ask whoever stores data read through its API to keep them up to date and to delete them with their source (clauses 5(a) to 5(d), `docs/feasibility.md` §4.13), as the agent reads them and no lawyer has yet. After a year, a message deleted in Teams stayed in Twake Chat for good. The ids tell who wrote to whom and when, which the portal room tells too, with the messages: erased before it, they protected nobody.
 - Limits: a deletion undone more than thirty days later does not bring the message back to Twake Chat. The messages of a room that closed stay in it as they were, since no link reads the chat any more. A backup holds what was erased until it expires.
 - Scope: `src/modules/retention/`, `src/config.ts`, the migration `0041_deleted_message_ids`, the chart's values, the admin guide, `docs/architecture.md` (#552, Lot 5).
@@ -4297,7 +4297,7 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 ## 2026-12-30, [Architecture] A bridge reads no other process of the platform's container
 
 - Decision: the image's user runs its programs without being able to read them, and no signal opens Node's debugger, so that no process of the platform's container reads the settings, the memory or the open files of another ([ADR 0015](adr/0015-close-each-process-of-the-platforms-container-to-the-others.md), #554). CI proves it on each image before it is published. The chart offers a NetworkPolicy for the platform, off by default, that leaves its internal listener to the peers that the values list. This lifts the risk that "The platform reads, creates and updates every Secret of the organizations' namespace, and its bridges share its container" (2026-12-19) accepted for the pilot; ADR 0009 stays.
-- Decided by: the agent on 2026-12-30, on the maintainer's request to close the open points of a review of the bridge; to be confirmed
+- Decided by: the agent on 2026-12-30, on the maintainer's request to close the open points of a review of the bridge; confirmed by the maintainer on 2026-12-30
 - Why: that review asks for the isolation of the organizations before a shared production. A pod or a user for each bridge needs rights that the platform does without, where this needs none, and costs 163 MB in the image.
 - Limits: a hacked bridge still stops the others, and shares with them the pod's memory and the certificate of LINAGORA's app; the external audit weighs it. The notification service keeps no NetworkPolicy (2026-12-17). The platform's credential on the directory keeps every right until the directory's deployment limits each service to its routes, which ldap-rest's `core/auth/authzPerRoute` does.
 - Scope: `Dockerfile`, `.github/check-processes-apart.sh`, `src/platform/bridges/processes.ts`, the chart, `docs/deploy.md`, `docs/production-readiness.md` and its annex (#554, Lot 5).
@@ -4305,7 +4305,7 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 ## 2026-12-30, [Architecture] The reconciliation reads what changed in every portal room, once a day
 
 - Decision: once a day and for each link, the reconciliation lists every chat of the link, and no longer only those with a new message, then reads in the chat of each portal room the messages modified since that room's last such read. An edit or a deletion that Graph never notified thus reaches Twake Chat within a day, however long ago the chat's last message came, for a message that opened with the room's history too. A group's chat is read once a day for all its links. The reconciliation has a clock of its own: a read asked for by a restart or a new subscription does not put it off.
-- Decided by: the agent on 2026-12-30, on the maintainer's request to close the open points of a review of the bridge; to be confirmed
+- Decided by: the agent on 2026-12-30, on the maintainer's request to close the open points of a review of the bridge; confirmed by the maintainer on 2026-12-30
 - Why: Graph gives up a notification after four hours, and a chat came back to the catch-up only with a new message. A message deleted in Teams while the bridge was stopped thus stayed in Twake Chat, while Microsoft's API terms ask to delete the data with their source ("The ids of a message live as long as its portal room", above). Microsoft lets an app read a Teams resource without a notification once a day (ADR 0005), hence one list of the chats and one read of each room a day.
 - Limits: that Graph lists a deleted message, and that a deletion moves its last modification, is a hypothesis: no Microsoft page says it (searched on 2026-12-30), and the contract suite asks it of Graph at its next run (#391). A message that a retention rule of Microsoft 365 deletes, rather than a person, was never tried. The read costs one call a day for each portal room and one for every fifty chats of a link, one after the other. A chat that Teams fails to list waits for the next day.
 - Scope: `src/modules/catch-up/`, the port's `listMessagesModified`, the migration `0042_room_changes`, `docs/architecture.md`, `docs/microsoft-events.md` (Lot 5).
@@ -4313,7 +4313,7 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 ## 2026-12-30, [Product] At the end of a contract, the sponsor chooses what becomes of the copied messages
 
 - Decision: when the service ends, the messages that the bridge copied stay in the organization's Twake Chat, or are deleted, as the sponsor asks in writing. `scripts/delete-copied-rooms.sh` deletes them on the organization's Synapse: every portal room, with its media, then the names and photos of the ghosts. People's direct chats with the bridge bot stay. Run without `delete`, it only counts.
-- Decided by: the agent on 2026-12-30, on the maintainer's request to close the open points of a review of the bridge; to be confirmed
+- Decided by: the agent on 2026-12-30, on the maintainer's request to close the open points of a review of the bridge; confirmed by the maintainer on 2026-12-30
 - Why: Microsoft's API terms ask to follow the customer's instruction to return the data or delete them once the use ends (10(b)), and so does article 28(3)(g) of the GDPR of a processor. The homeserver says which rooms the bridge made, since the bridge forgets a room that closed while its internal user keeps it. The bridge's namespaces are exclusive, so that no one else's room is taken for one of its own.
 - Limits: a server admin's access token is the deployment team's to give, and the script is not in the platform's console. The ghosts' accounts stay, without a name or a photo, so that a later bridge of the organization can use them. The backups of the homeserver keep what is deleted until they expire.
 - Scope: `scripts/delete-copied-rooms.sh`, `docs/deploy.md`, `docs/production-readiness-annex.md` (Lot 5).
@@ -4321,7 +4321,7 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 ## 2026-12-30, [Product] The sponsor accepts the agreement online, before a tenant connects
 
 - Decision: the agreement that clause 3(b)(3) of Microsoft's API terms asks of the customer is accepted on a web page during the onboarding. An organization admin reads it in Twake Pro, in French or in English, says what they are in the organization, ticks two boxes, that they read it and that they may commit the organization, and accepts. The platform keeps the text as it was accepted, with its version, the person and the time, and gives no connection URL without it. One agreement serves for one bridge and all its tenants. LINAGORA records from the command line the agreement of a sponsor that signed on paper.
-- Decided by: the maintainer on 2026-12-30 for the web page and who accepts; the agent for the rest, to be confirmed
+- Decided by: the maintainer on 2026-12-30 for the web page and who accepts; the agent for the rest, confirmed by the maintainer on 2026-12-30
 - Why: the sponsor signs the service contract, and the page has the person who runs the onboarding confirm the clause that matters to Microsoft at the moment it takes effect. A refusal at the ask, rather than a reminder, leaves no tenant connected without it.
 - Limits: a lawyer has not read the text yet, and says whether two ticked boxes are enough or an electronic signature is needed. The words can change with their version, and an agreement accepted before keeps its own. LINAGORA answers for the tenants that it sets by hand through the admin API, which asks for no agreement. The platform's console only sends to Twake Pro, since it gets fixes only (ADR 0012). A bridge that existed before keeps its tenants, and its organization accepts the agreement before the next one.
 - Scope: `src/platform/agreement/`, the migration `0019_agreements`, the applications API, the admin API and its command line, the console's words, `docs/deploy.md`, `docs/applications-api.md`, `docs/architecture.md`, `GLOSSARY.md` (#578).
@@ -4329,7 +4329,7 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 ## 2026-12-30, [Product] The copied messages are handed back, on request and when Microsoft cuts the access
 
 - Decision: `scripts/copied-rooms.sh export` writes what a bridge copied into a folder: each portal room, those that closed included, with a page to read, the same messages as JSON, and its images and files. The sponsor may ask for it at any time. When Microsoft cuts the access, LINAGORA stops invoicing from that day, and hands the messages back before it deletes the bridges if the access does not come back. The same script deletes the copies, in place of `scripts/delete-copied-rooms.sh`.
-- Decided by: the maintainer on 2026-12-30 for the end of the invoicing and the hand-back; the agent for the form of the files and the steps, to be confirmed
+- Decided by: the maintainer on 2026-12-30 for the end of the invoicing and the hand-back; the agent for the form of the files and the steps, confirmed by the maintainer on 2026-12-30
 - Why: the messages are the sponsor's, and article 28(3)(g) of the GDPR has a processor return them at its choice. They are in the organization's Synapse, so that Microsoft is needed neither to read them nor to hand them back.
 - Limits: what was deleted is not handed back, nor the reactions; the page shows plain text, whose formatting is in the JSON. The statements go on counting the links during a cut, as a month's rule asks, and LINAGORA leaves the days after it out of the invoice itself. The folder holds private conversations: its encryption and its delivery are the deployment team's gestures.
 - Scope: `scripts/copied-rooms.sh`, `scripts/copied-room.jq`, `docs/deploy.md` (Lot 5).
@@ -4337,7 +4337,7 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 ## 2026-12-30, [Architecture] An app that Microsoft refuses is no link's failure
 
 - Decision: at a refresh or a sign-in, the token endpoint's `unauthorized_client` is `CREDENTIALS_REJECTED`, as `invalid_client` is. It breaks no link, tells nothing of a chat, and raises the alert, whose text names a disabled app beside the certificate.
-- Decided by: the agent on 2026-12-30, while writing what LINAGORA does when Microsoft cuts the access; to be confirmed
+- Decided by: the agent on 2026-12-30, while writing what LINAGORA does when Microsoft cuts the access; confirmed by the maintainer on 2026-12-30
 - Why: Microsoft gives that error for an app that is disabled or absent from the user's tenant (Microsoft Entra authentication and authorization error codes, read 2026-12-30). Read as a plain refusal, it raised no alert of its own, and counted as proof that no link reads a chat: someone who unlinked during a cut had their group's portal room closed for everyone in it.
 - Limits: no run has met it, since only Microsoft or a tenant admin disables an app; that a refresh gets it then is an inference from that page. A tenant admin who takes the app out of their tenant raises the alert too: the report names the link or the tenant that met it.
 - Scope: `src/product/graph/protocol.ts`, the chart's alert (Lot 5).
@@ -4353,7 +4353,7 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 ## 2026-12-30, [Architecture] An account that Teams refuses every chat has its link broken
 
 - Decision: completes the decisions of 2026-12-13 on Graph's `403`. A call of Teams' own that Graph answers `403` has the shared adapter ask for one page of the account's chats. If that is refused too, the link breaks with a reason of its own, and the notice names the Teams licence: a user whose licence was taken back writes through their guest accounts, and one whose licence was not tells the tenant admin and relinks. The portal rooms stay as they are. Otherwise the first answer stands: a quota at a subscription's creation, an account out of one chat, a message that is not the account's.
-- Decided by: the agent on 2026-12-30, while looking for what happens to someone who gives their Teams licence back; to be confirmed
+- Decided by: the agent on 2026-12-30, while looking for what happens to someone who gives their Teams licence back; confirmed by the maintainer on 2026-12-30
 - Why: tried on the simulator, someone in that case read only that their message could not be sent, received nothing more and was never told; one linked without a licence read that a quota was reached, which it was not. The sponsor's aim is to give licences back, so that this is the ordinary end of a licensed account's link.
 - Limits: that Graph answers `403` to such an account is an inference from Microsoft's page on authorization errors: no run has met it, and T11 will. If it answers otherwise, nothing changes from today. Each `403` costs one more call. A guest account that Teams refuses every chat gets the same words.
 - Scope: `src/modules/link/breaking-adapter.ts`, `src/product/graph/protocol.ts`, the bridge bot's notices in seven languages, the simulator, the admin guide (Lot 4).
@@ -4361,7 +4361,15 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 ## 2026-12-30, [Architecture] A 402 of Graph's is read as a 403
 
 - Decision: completes the decision above. A `402` may refuse the account as a `403` does: the shared adapter asks for one page of the account's chats, and breaks the link if that is refused too. A quota at a subscription's creation, and a chat that Teams will not open, stay a `403`'s alone.
-- Decided by: the agent on 2026-12-30; to be confirmed with the decision above
+- Decided by: the agent on 2026-12-30; confirmed by the maintainer on 2026-12-30, with the decision above
 - Why: a page of Microsoft's gave a `402` to an unlicensed user's reads while the Teams APIs were metered. T11 asks a real session of the maintainer: whichever of the two answers Graph gives there, the same session shows the notice.
 - Limits: no run has met a `402`. Two people report to Microsoft a refusal that names the licence, one of them with a `403`.
 - Scope: `src/product/graph/protocol.ts`, `docs/microsoft-events.md` (Lot 4).
+
+## 2026-12-30, [Product] The bridge promises to keep the exchanges with Teams, not to remove a licence
+
+- Decision: the project says that people who move to Twake Chat keep chatting with people who stay on Teams. Giving their Teams licence back stays the goal, as decided on 2026-12-04, but nothing promises it until two things confirm it: a licence taken back in a real tenant from someone who goes on through a guest account (T11), and a lawyer's opinion on guest accounts without a licence.
+- Decided by: the maintainer on 2026-12-30
+- Why: the review they accepted that day already forbids an offer to promise it, and the glossary and the brief said it as a fact. Whoever keeps using Teams for something else keeps a licence in any case.
+- Limits: each partner tenant decides whether it takes guest accounts, so that the goal may stay out of reach with some.
+- Scope: `GLOSSARY.md`, `docs/prd.md` (§1), the admin guides (Giving back a Teams licence).

@@ -9,11 +9,11 @@
 
 **Version :** 0.2 — 4 décembre 2026  
 **Destinataire :** agent de développement Claude Code  
-**Statut :** cadrage de réalisation, avec jalon de faisabilité obligatoire avant implémentation complète ; révisé le 4 décembre 2026 pour viser la réduction maximale des licences Teams
+**Statut :** cadrage de réalisation, avec jalon de faisabilité obligatoire avant implémentation complète ; révisé le 4 décembre 2026 pour viser la réduction maximale des licences Teams, puis le 30 décembre 2026 pour en faire un objectif à confirmer, et non une promesse (§1)
 
 ## 1. Mission
 
-Dans le projet **`twake-teams-connect`**, permettre à des personnes qui passent sur Twake Chat (Matrix) d'**abandonner leur licence Microsoft Teams** tout en continuant d'échanger avec celles qui restent sur Teams, **sans que ces dernières aient rien à installer**. L'objectif est la **réduction maximale des licences Teams** : sans elle, passer de Teams à Twake Chat n'a pas d'intérêt. Une licence Teams n'est qu'un dernier recours.
+Dans le projet **`twake-teams-connect`**, permettre à des personnes qui passent sur Twake Chat (Matrix) de **garder leurs échanges avec celles qui restent sur Microsoft Teams**, **sans que ces dernières aient rien à installer**. L'objectif est la **réduction maximale des licences Teams**, et une licence n'est qu'un dernier recours. Il reste à confirmer, par l'essai d'une licence rendue dans un vrai tenant (T11) et par l'avis d'un juriste : d'ici là, rien ne le promet, ni une offre ni ce dépôt.
 
 Deux cas :
 

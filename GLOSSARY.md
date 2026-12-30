@@ -1,6 +1,6 @@
 # twake-teams-connect
 
-The bridge and the Teams app that let people who moved to Twake Chat drop their Teams licence and still chat with people who stay on Teams: partners in other Microsoft 365 tenants, and colleagues in their own organization.
+The bridge and the Teams app that let people who move to Twake Chat keep chatting with people who stay on Teams: partners in other Microsoft 365 tenants, and colleagues in their own organization. Giving back the Teams licence of those who moved is a goal, which a trial and a lawyer are still to confirm.
 
 ## People
 
@@ -284,5 +284,5 @@ The phase after the proof of concept in which a few of a sponsor's internal user
 _Avoid_: trial, beta, rollout
 
 **Switchover**:
-The moment a partner tenant starts reaching the sponsor's internal users through their guest accounts there, once its tenant admin has invited them and consented to the bridge. An internal user can give up their licensed account once every partner tenant they chat with has switched over. French: bascule.
+The moment a partner tenant starts reaching the sponsor's internal users through their guest accounts there, once its tenant admin has invited them and consented to the bridge. Once every partner tenant that an internal user chats with has switched over, no partner needs that person's licensed account any more. French: bascule.
 _Avoid_: migration, cutover, onboarding
