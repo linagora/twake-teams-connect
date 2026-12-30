@@ -113,7 +113,7 @@ The bridge, the notification service and the platform run on a Postgres that a p
   ```
 
 - **A direct connection**, never a pool in transaction mode: the services hold session-level advisory locks, which that mode never supports ([PgBouncer features](https://www.pgbouncer.org/features.html), read 2026-12-29).
-- **The number of connections**: the platform, each bridge and each replica of the notification service opens up to 28, and closes none that is idle before 30 to 60 minutes. On 2026-12-29, the development platform with its one bridge held seven, and a notification service two. OVHcloud allows about 100 for 4 GB of the node's memory ([PostgreSQL capabilities](https://github.com/ovh/docs/blob/develop/pages/public_cloud/public_cloud_databases/postgresql_01_capabilities/guide.en-gb.md), read 2026-12-29).
+- **The number of connections**: the platform, each bridge and each replica of the notification service opens up to 28, and closes none that is idle before 30 to 60 minutes. On 2026-12-29, the development platform with its one bridge held seven, and a notification service two; on 2026-12-30, a bridge of 200 links under load held 29 at most, on the simulator. OVHcloud allows about 100 for 4 GB of the node's memory ([PostgreSQL capabilities](https://github.com/ovh/docs/blob/develop/pages/public_cloud/public_cloud_databases/postgresql_01_capabilities/guide.en-gb.md), read 2026-12-29).
 
 ## The notification service
 
@@ -390,7 +390,7 @@ monitoring:
 
 `labels` holds what the cluster's Prometheus selects its targets and its rules by, which `kubectl get prometheus -A -o yaml` tells in `serviceMonitorSelector` and `ruleSelector`: without it, Prometheus takes neither and says nothing. A cluster without the operator refuses these objects, so that both are off by default: its Prometheus scrapes the two addresses above from its own configuration.
 
-What each alert asks of the platform admin, `critical` ones at once and `warning` ones within the working day:
+What each alert asks of the platform admin, whom [a page](second-operator.md) trains in about a day, `critical` ones at once and `warning` ones within the working day:
 
 | Alert | What happened | What to do |
 | --- | --- | --- |

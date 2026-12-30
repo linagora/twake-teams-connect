@@ -117,7 +117,21 @@ Un audit externe est une condition de la généralisation, pas du pilote ([déci
 - **Se relever.** Un bridge qui s'arrête, se bloque ou manque son démarrage repart seul. La panne de la plateforme arrête tous les bridges ([ADR 0009](adr/0009-run-each-sponsors-bridge-as-a-process-of-the-platform.md)). Une base perdue se restaure en cinq étapes ([deploy.md](deploy.md#a-restore-from-a-backup)).
 - **Mettre fin.** Retirer une personne de la liste termine ses liaisons. Supprimer un bridge termine toutes les liaisons, retire ses enregistrements et supprime sa base, sans retour possible. Les messages copiés dans Twake Chat restent aux collaborateurs, ou sont supprimés si le commanditaire le demande ([déploiement](deploy.md#the-end-of-a-contract)).
 
-**Capacité.** Mesuré sur la plateforme de dev le 2026-12-29 : la plateforme occupe 142 Mio, un bridge de deux liaisons 219 Mio, et sept connexions à Postgres à eux deux. La limite du chart, 4 Gio, laisse place à une douzaine de bridges. Un bridge de 200 liaisons n'a pas été mesuré : à faire avant la généralisation, sur le simulateur. Côté Microsoft, une application envoie 20 messages par seconde dans un tenant et un par seconde et par personne ([étude](feasibility.md), §4.10), loin de ce qu'écrivent 200 personnes.
+**Capacité.** Mesuré sur la plateforme de dev le 2026-12-29 : la plateforme occupe 142 Mio, un bridge de deux liaisons 219 Mio, et sept connexions à Postgres à eux deux. La limite du chart, 4 Gio, laisse place à une douzaine de bridges.
+
+**Un bridge de 200 liaisons**, la taille du cas 1, a été mesuré le 2026-12-30 sur le simulateur, avec un vrai Synapse et un vrai Postgres, sur un poste de travail. Il a occupé au plus 209 Mio, moins qu'un bridge qui vient de démarrer (269 Mio), et 29 connexions à Postgres.
+
+| 200 messages, un par personne | Tous passés |
+|---|---|
+| Quatre par seconde, dans un sens puis dans l'autre | En moins d'une seconde chacun |
+| Tous à la fois, de Teams vers Twake Chat | En 6 secondes |
+| Tous à la fois, de Twake Chat vers Teams | En 14 secondes : le bridge espace ses envois pour rester sous les limites de Microsoft |
+| Tous à la fois, juste après un redémarrage de 2 secondes | En 10 secondes |
+| Tous à la fois, le premier jour : chacun ouvre un salon | En 40 secondes |
+
+**Postgres limite avant la mémoire.** OVHcloud accepte une centaine de connexions pour 4 Go de mémoire ([deploy.md](deploy.md#a-managed-postgres)) : trois bridges aussi chargés à la fois les prennent presque toutes. Le pilote n'en a qu'un ; prendre un plus gros serveur avant d'en réunir une dizaine.
+
+Ces temps ne comptent ni ceux de Microsoft ni ceux du réseau : le pilote les mesure. Côté Microsoft, une application envoie 20 messages par seconde dans un tenant et un par seconde et par personne ([étude](feasibility.md), §4.10), loin de ce qu'écrivent 200 personnes.
 
 ## 7. Dépendances envers Microsoft
 
@@ -171,7 +185,7 @@ Ce calcul laisse de côté la première dépense, le temps des personnes : explo
 - **Le code.** Environ 52 000 lignes de TypeScript hors simulateur, 176 fichiers de tests, douze dépendances d'exécution pour le serveur. La CI rejoue les scénarios sur un vrai Synapse et un Microsoft simulé, en une demi-heure environ.
 - **Ce que la CI ne voit pas.** Un changement chez Microsoft : seule la suite de contrat, lancée à la main sur de vrais tenants, le montre. À lancer avant chaque version de production.
 - **Les dépendances sensibles.** Le SDK Matrix est le fork d'Element, choisi parce que l'original portait des failles ; six avis d'`npm audit` sont tolérés, avec leur raison, dans `.github/tolerated-advisories`.
-- **Les personnes.** Un seul mainteneur, aidé d'un agent. Une seconde personne qui sait exploiter et corriger est une condition de la généralisation.
+- **Les personnes.** Un seul mainteneur, aidé d'un agent. Une seconde personne qui sait exploiter et corriger est une condition de la généralisation ; [une page](second-operator.md) l'y prépare en une journée environ.
 - **La licence du code.** Le dépôt n'a pas de fichier `LICENSE` : il attend la vérification des dépendances face à l'AGPL-3.0 et la validation de LINAGORA. À régler avant de livrer le bridge hors de LINAGORA.
 
 ## 11. Limites que le pilote accepte
@@ -202,5 +216,4 @@ Des limites listées le 2026-12-17, [#98](https://github.com/linagora/twake-team
 1. Les mesures du pilote, face aux cibles du §5.
 2. Le quatrième verdict, avec T11 et les réponses du commanditaire (§2.4).
 3. Un audit externe, et l'écart [#553](https://github.com/linagora/twake-teams-connect/issues/553) fermé.
-4. La mesure d'un bridge de 200 liaisons (§6).
-5. Une seconde personne capable d'exploiter la plateforme, et la décision d'une astreinte ou non.
+4. Une seconde personne capable d'exploiter la plateforme, et la décision d'une astreinte ou non.
