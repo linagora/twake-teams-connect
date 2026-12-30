@@ -42,6 +42,16 @@ interface Stop {
 	readonly call: FailedCall | null;
 }
 
+// What the read of a portal room brought: the messages that Teams listed as modified since the last one,
+// those of them that it listed as deleted, and the changes stored for the inbox worker.
+interface RoomRead {
+	readonly modified: number;
+	readonly deleted: number;
+	readonly changes: number;
+}
+
+const NOTHING_READ: RoomRead = { modified: 0, deleted: 0, changes: 0 };
+
 // Among the chats a link's reconciliation listed, those whose portal room no reconciliation read since
 // the link's last one: a group's room, which every link in the group lists, is read once a day through
 // one of them. Nothing of a chat whose room the bridge found encrypted crosses (#12).
@@ -120,21 +130,37 @@ async function readRooms(
 	isOver: () => boolean
 ): Promise<Stop | null> {
 	const ids: LogIds = { linkId: link.linkId };
+	const reads: RoomRead[] = [];
 	try {
 		const fresh = await refreshLinkAccess(deps, link.linkId, ids);
 		if (fresh.kind === 'ended') return null;
 		if (fresh.kind === 'failed') return { call: makeFailedCall('refreshAccess', fresh) };
 		for (const chatId of link.roomsToRead) {
 			if (isOver()) return null;
-			const failed = await readRoom(deps, link, fresh.access, chatId);
-			if (failed !== null) return { call: failed };
+			const read = await readRoom(deps, link, fresh.access, chatId);
+			if ('failure' in read) return { call: read };
+			reads.push(read);
 		}
-		deps.logger.info({ ...ids, rooms: link.roomsToRead.length }, 'portal rooms read');
 		return null;
 	} catch (error: unknown) {
 		reportError(deps.logger, error, ids, 'read of portal rooms failed');
 		return { call: null };
+	} finally {
+		if (reads.length > 0) {
+			deps.logger.info({ ...ids, rooms: reads.length, ...sumReads(reads) }, 'portal rooms read');
+		}
 	}
+}
+
+function sumReads(reads: readonly RoomRead[]): RoomRead {
+	return reads.reduce(
+		(sum, read) => ({
+			modified: sum.modified + read.modified,
+			deleted: sum.deleted + read.deleted,
+			changes: sum.changes + read.changes
+		}),
+		NOTHING_READ
+	);
 }
 
 // Stores what changed in the chat since the room's last read, up to the link's reconciliation, and
@@ -146,11 +172,11 @@ async function readRoom(
 	{ linkId, linkedAt, reconciledAt }: LinkWithRooms,
 	access: LinkAccess,
 	chatId: string
-): Promise<FailedCall | null> {
+): Promise<RoomRead | FailedCall> {
 	const room = await fetchUnreadRoom(deps, chatId, reconciledAt);
 	if (room === null) {
 		await deps.database.db.transaction((tx) => strikeOff(tx, linkId, chatId));
-		return null;
+		return NOTHING_READ;
 	}
 	const period: Period = { after: room.since, before: reconciledAt };
 	const listed = await deps.adapter.listMessagesModified(access, chatId, period);
@@ -161,7 +187,7 @@ async function readRoom(
 		deps.metrics.catchUpChatsLeftOut.inc({ failure: call.failure.toLowerCase() });
 		const ids: LogIds = { linkId, roomId: room.roomId, failure: call.failure };
 		deps.logger[isTemporary(call.failure) ? 'warn' : 'error'](ids, 'portal room left unread');
-		return null;
+		return NOTHING_READ;
 	}
 	const changes = await deps.database.db.transaction(async (tx) => {
 		if (!(await keepLink(tx, linkId))) return 0;
@@ -176,7 +202,11 @@ async function readRoom(
 		return saved;
 	});
 	if (changes > 0) deps.onStored();
-	return null;
+	return {
+		modified: listed.value.length,
+		deleted: listed.value.filter(({ deletedAt }) => deletedAt !== null).length,
+		changes
+	};
 }
 
 // The chat's portal room, whose changes are read from its opening the first time; null when the room
