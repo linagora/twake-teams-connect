@@ -4161,7 +4161,7 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 ## 2026-12-29, [Product] The platform gives every bridge's metrics at its own address, and the chart the targets and the alerts
 
 - Decision: the platform's `/metrics` holds its own metrics and those of every bridge it runs, with the bridge's id as the label `bridge`, and what each bridge's two probes answer. The chart renders a ServiceMonitor for the platform and one for the notification service, and the alerts that `docs/deploy.md` lists, only when its values ask for them.
-- Decided by: the agent on 2026-12-29, to be confirmed by the maintainer
+- Decided by: the agent on 2026-12-29, confirmed by the maintainer on 2026-12-30
 - Why: Prometheus collected none of the bridge's metrics on the development platform (read 2026-12-29), and a bridge's own address carries an id that it cannot find by itself. One address needs no discovery, and works for a Prometheus without the operator too. No kubelet asks a platform's bridge its liveness, so that a bridge whose worker is stuck ran on with nobody told.
 - Limits: a scrape waits for the slowest bridge, five seconds at most, under the ten seconds that Prometheus gives it by default. The platform does not start again a bridge whose worker is stuck: the alert asks the platform admin to. The thresholds are a first guess, to correct with the pilot's measures.
 - Scope: `src/platform/bridges/metrics.ts`, `charts/twake-teams-connect/templates/monitoring/`, `docs/deploy.md` (#550, Lot 5).
@@ -4169,7 +4169,7 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 ## 2026-12-29, [Product] A message's crossing is measured from its posting, its waits included
 
 - Decision: `teams_connect_message_crossing_seconds` measures, in each direction, the time from a message's posting, by Teams' clock or its homeserver's, to its showing on the other side. A message that a catch-up or a retry carried counts with its whole wait. The history that a portal room opens with, and a message that shows again once its deletion is undone, do not count.
-- Decided by: the agent on 2026-12-29, to be confirmed by the maintainer
+- Decided by: the agent on 2026-12-29, confirmed by the maintainer on 2026-12-30
 - Why: Lot 4 asks for the latency (#24), and the pilot needs it. Measured from the moment the bridge receives a message, an hour's outage would show two seconds.
 - Limits: the two ends are read on two clocks, a moment apart at worst, and a negative time counts as zero.
 - Scope: `src/modules/bridging/crossing.ts`, `docs/deploy.md` (#24, Lot 4).
@@ -4177,7 +4177,7 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 ## 2026-12-29, [Architecture] The platform changes its sealing key as it starts, from a setting that names the key before
 
 - Decision: with `PLATFORM_PREVIOUS_SECRET_KEY` set, the platform seals the bridges' secrets again under `PLATFORM_SECRET_KEY` as it starts, before any bridge does. A second start without that setting ends the change. #551 asked for a command.
-- Decided by: the agent on 2026-12-29, to be confirmed by the maintainer
+- Decided by: the agent on 2026-12-29, confirmed by the maintainer on 2026-12-30
 - Why: a command in the pod would leave a platform that runs with the key it was started with, and bridges created meanwhile sealed under it. A start has every bridge stopped, reads both keys from the Secret that the deployment team changes anyway, and finishes by itself what a stop left.
 - Limits: the bridges stop twice, for the platform's two starts. The code verifiers of connections under way and the update URLs that the pages of incomplete setups show are not sealed again: both are made anew on demand. A backup opens under the key it was made with.
 - Scope: `src/platform/bridges/key-change.ts`, `src/platform/main.ts`, `docs/deploy.md` (#551).
@@ -4185,7 +4185,7 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 ## 2026-12-29, [Architecture] The bridge knows a homeserver transaction by its id and its events
 
 - Decision: the bridge keeps a digest of each homeserver transaction's event ids with its id. A transaction whose id it knows is a duplicate when its events are the same, and is applied when they are others.
-- Decided by: the agent on 2026-12-29, to be confirmed by the maintainer
+- Decided by: the agent on 2026-12-29, confirmed by the maintainer on 2026-12-30
 - Why: the trial of a restore (#551) lost a message. The homeserver, started again on SQLite, had given its transaction the id of an earlier one, and the bridge dropped it as a duplicate, without a notice. On Postgres the same comes when an organization's Synapse database is restored from a backup: its sequence of ids goes back, and each message that people write goes nowhere until the ids pass the last one that the bridge knows.
 - Limits: a transaction applied before this change counts by its id alone. No run has restored a Synapse on Postgres: that its sequence goes back is read in its code.
 - Scope: `src/homeserver/transactions.ts`, the migration `0039_homeserver_transaction_digest` (#551).
@@ -4193,7 +4193,7 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 ## 2026-12-29, [Operations] A restore takes the whole server back, and its limits are written
 
 - Decision: after a loss, the platform and its bridges restart from one backup of their whole Postgres server, at one moment. The guide tells what that undoes and what to make again. The code looks for nothing that it forgot.
-- Decided by: the agent on 2026-12-29, to be confirmed by the maintainer
+- Decided by: the agent on 2026-12-29, confirmed by the maintainer on 2026-12-30
 - Why: the platform's database names the bridges and holds their secrets, and each bridge's database its rooms, its links and its messages: restored at two moments, they would contradict each other. The run of #551 showed one backup of the whole server to be enough.
 - Limits: a room opened since the backup is forgotten, and what someone writes in it reaches nobody, without a notice. The bridge could tell, since the room's state names its chat: that work waits for the maintainer's word. What crossed since the backup shows a second time in Twake Chat.
 - Scope: `docs/deploy.md`, [the run's record](research/2026-12-29-restore-run.md) (#551).
@@ -4201,7 +4201,7 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 ## 2026-12-29, [Architecture] The platform starts a running bridge again when its start failed
 
 - Decision: every thirty seconds, the platform starts each bridge that runs and has no process, as it does at its own start. Until then, the bridge's three checks fail in the platform's metrics.
-- Decided by: the agent on 2026-12-29, to be confirmed by the maintainer
+- Decided by: the agent on 2026-12-29, confirmed by the maintainer on 2026-12-30
 - Why: this replaces, in "A bridge's process that exits starts again after a pause that doubles, and a bridge that keeps exiting shows as failing", the wait for the bridge's next change or the platform's next start. A platform that starts opens a connection for each of its bridges at once: Postgres may refuse one, whose bridge then stayed stopped, while its state said `running` and no metric showed it.
 - Limits: a failure that lasts writes one line in the log every thirty seconds for each bridge it stops.
 - Scope: `src/platform/bridges/starts.ts`, `src/platform/bridges/metrics.ts` (#550, Lot 7).
@@ -4217,7 +4217,7 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 ## 2026-12-29, [Operations] The services warn thirty days before a certificate or a client secret ends
 
 - Decision: the platform gives when the certificates of LINAGORA's two apps end as a metric, which an alert reads from thirty days before, as a warning in its log at its start and once a day, and on the console's home for the platform admins. The notification service does the same for its client secret, in its metrics and its log, from a day that its settings give.
-- Decided by: the agent on 2026-12-29, to be confirmed by the maintainer
+- Decided by: the agent on 2026-12-29, confirmed by the maintainer on 2026-12-30
 - Why: a certificate lasts one year and the client secret eleven months. At its end, Microsoft refuses every call that its app makes with it, and every bridge stops at once. Thirty days before is when the setup script starts making a successor.
 - Limits: a client secret does not tell its end: one that the platform has in a certificate's place gives no warning, and a wrong day in the notification service's settings warns at the wrong time. The console gets this one screen though it only gets fixes ([ADR 0012](adr/0012-the-platforms-screens-in-twake-pro-and-the-twake-dashboard.md)): the Twake dashboard does not show it yet.
 - Scope: `src/infra/credential-ends.ts`, `src/platform/credentials.ts`, `src/notification-service/main.ts`, `console/src/ui/sections/home/`, the chart's alerts, `docs/setup-m365.md` (#553).
@@ -4225,7 +4225,7 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 ## 2026-12-29, [Operations] The setup script renews an environment's credentials at once when asked
 
 - Decision: `-Renew` gives a successor to every credential of the environment, the two certificates and, with `-TabUrl`, the tab's client secret, whatever their end. The old ones stay in Entra until someone removes them there.
-- Decided by: the agent on 2026-12-29, to be confirmed by the maintainer
+- Decided by: the agent on 2026-12-29, confirmed by the maintainer on 2026-12-30
 - Why: the script makes a successor in the last thirty days only. A key that leaks has to change the same day, and the steps of a renewal are to be tried before the first one is due.
 - Limits: each run with it makes new credentials, after a run that stopped midway too. It renews them all, and not the one that leaked alone.
 - Scope: `scripts/setup-linagora-app.ps1`, `docs/setup-m365.md` (#553).
@@ -4241,7 +4241,7 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 ## 2026-12-29, [Infra] CI scans the image with Grype
 
 - Decision: the job that builds the image scans it with Grype, pinned by its checksum, and fails on a high or critical advisory that has a fix, unless a list tolerates it until a given day. A weekly run scans the images that production runs. The image holds no npm, Corepack nor Yarn.
-- Decided by: the agent on 2026-12-29, to be confirmed by the maintainer
+- Decided by: the agent on 2026-12-29, confirmed by the maintainer on 2026-12-30
 - Why: `npm audit` reads neither Debian's packages nor Node. Grype finds Node's version in its binary; Trivy's documentation (0.77.0, read 2026-12-29) speaks of Node's packages alone, and its releases and actions carried malware for some hours in March 2026 (GHSA-69fq-xp46-6x23). The first scan found 22 high advisories in the `tar` that npm ships, which nothing in the image runs.
 - Limits: an advisory without a fix passes. A new one may stop a pull request that has nothing to do with it, which the list, with a near day, lets go on. The repository is public, and so are the tags that production runs and what the scan finds in them. Someone has to name the new tags when production changes builds.
 - Scope: `.github/scan-image.sh`, `.github/tolerated-image-advisories`, `.github/deployed-images`, the workflows `image` and `deployed-image`, `Dockerfile` (#555).
@@ -4249,7 +4249,7 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 ## 2026-12-29, [Architecture] The bridge erases the ids of a message a year after it crossed
 
 - Decision: `MESSAGE_ID_RETENTION_SECONDS`, a year by default, bounds what the bridge keeps of a message that crossed: its row in the message map, those of its images, files and reactions, and its entry in the send queue. What nothing reads again, the handled entries of the inbox, the finished calls of the homeserver outbox and the homeserver transactions applied, goes after thirty days. A message older than the retention never shows for the first time in Twake Chat. The bridge bot answers the edit or the deletion, in Twake Chat, of a message whose ids are gone, with a notice of its own.
-- Decided by: the agent on 2026-12-29, to be confirmed by the maintainer
+- Decided by: the agent on 2026-12-29, confirmed by the maintainer on 2026-12-30
 - Why: these ids tell who wrote to whom and when, and nothing bounded them as long as a room lived. A year, because a deletion made in Teams reaches Twake Chat only while the bridge holds the ids, and who deletes a message expects it gone: a shorter time would break that promise more often, for ids that take little room.
 - Limits: past the retention, a message deleted in Teams stays in Twake Chat, and a link that stayed broken for longer brings back none of the messages older than it. A reaction taken back in Twake Chat then stays in Teams, without a notice. A backup holds what was erased until it expires.
 - Scope: `src/modules/retention/purge.ts`, `src/modules/bridging/teams-to-matrix.ts`, `src/modules/send-queue/`, the migration `0040_message_id_retention`, the admin guide (#552, Lot 5).
@@ -4257,7 +4257,7 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 ## 2026-12-29, [Product] The production readiness review proposes three Conditional Gos for the pilot
 
 - Decision: `docs/production-readiness.md` proposes a Conditional Go for 1:1, groups and inter-tenant, and leaves the removal of Microsoft licences open until the end of the pilot. It found two works missing for a pilot, both done: Prometheus can read the metrics of every bridge, with the time a message takes to cross (#550), and a restore from a backup was tried (#551). Of the gaps that could wait for the generalisation, the retention of ids (#552), a scan of the image (#555) and a warning before a certificate ends (#553) are built, and bridges kept apart from the platform's secrets (#554) are left. It proposes targets to measure during the pilot, and that the sponsor keeps the licences of the pilot's people until the fourth verdict.
-- Decided by: the agent on 2026-12-29, to be accepted by the maintainer, who merges the review
+- Decided by: the agent on 2026-12-29, accepted by the maintainer on 2026-12-30, who merged the review
 - Why: a pilot that measures nothing cannot decide the generalisation, and one that nobody knows how to restore ends every link with its database. The gap left grows with the number of sponsors, which the pilot keeps small. A licence given back is paid again to come back.
 - Limits: the costs leave out the time of people, which the pilot measures; the largest bridge that ran holds two links.
 - Scope: `docs/production-readiness.md`, `docs/production-readiness-annex.md`, Lot 5.
@@ -4269,3 +4269,11 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Why: who buys a service does not have to prove that it works, and a review that nobody reads to its end decides nothing. A clause that is signed with the order binds as a separate agreement does, and needs no exchange of its own.
 - Limits: this replaces two conditions of 2026-12-17, the sponsor's agreement in writing apart from the contract and the opinion of its data protection officer, who reads the annex if the sponsor wishes. A lawyer of LINAGORA's has read neither clause yet. The selling prices stay out of this repository, as decided on 2026-12-17.
 - Scope: `docs/production-readiness.md`, `docs/production-readiness-annex.md`, `docs/prd.md` (Lot 5), `docs/feasibility.md` (§4.13, §10, §11).
+
+## 2026-12-30, [Product] The maintainer accepts case 2's Conditional Go
+
+- Decision: the Conditional Go that the feasibility study proposed on 2026-12-19 for case 2, the Twake Chat tab and its activity notifications in Teams, is accepted (#201). Two conditions are left before a pilot: the Twake Chat team delivers its client with the changes that the tab needs, and the sponsor's Microsoft admin installs the app. A renewal of a credential is tried for the first time on the day the production's certificates are made, so that the maintainer signs in once for both (#553).
+- Decided by: the maintainer on 2026-12-30, on the agent's recommendation
+- Why: LINAGORA sells the service, so the verdict is its own, as for case 1: a sponsor decides when it signs the contract.
+- Limits: the verdict opens nothing by itself. The sponsor's peak of messages, which the study's ceiling bounds, is measured during the pilot.
+- Scope: `docs/feasibility.md` (§10), `docs/prd.md` (Lot 6), #201, #553.

@@ -8,10 +8,10 @@
 |---|---|---|
 | Discussions à deux | **Ouvrir le pilote** (Conditional Go) | Voir une personne non autorisée rester hors d'un salon |
 | Discussions de groupe | **Ouvrir le pilote** (Conditional Go) | Créer depuis Twake Chat un groupe de plusieurs tenants |
-| Échanges entre tenants | **Ouvrir le pilote** (Conditional Go) | Essayer deux tenants partenaires à la fois |
+| Échanges entre tenants | **Ouvrir le pilote** (Conditional Go) | Rien de plus : une même personne a échangé dans deux tenants à la fois |
 | Retrait des licences Teams | **Attendre** la fin du pilote | Les mesures du pilote et deux réponses du commanditaire (§5) |
 
-Le mainteneur accepte les trois premières en mergeant ce bilan. Le pilote compte quelques collaborateurs, qui gardent leur licence Teams jusqu'à la quatrième.
+Le mainteneur a accepté les trois premières le 2026-12-30. Le pilote compte quelques collaborateurs, qui gardent leur licence Teams jusqu'à la quatrième.
 
 ## 2. Ce qui reste à faire avant d'ouvrir
 
@@ -22,7 +22,7 @@ Le commanditaire achète un service : il signe une fois et fait un geste. Le res
 | Le commanditaire | Signer le contrat de service. Il contient son accord pour passer de Teams à Twake Chat, que Microsoft exige, et l'annexe RGPD |
 | Le commanditaire | Faire ouvrir une URL de connexion par l'administrateur de son tenant Microsoft. Chaque partenaire en fait autant |
 | LINAGORA | Faire relire ce contrat et les conditions de Microsoft par un juriste |
-| LINAGORA | Faire les trois essais du §1 |
+| LINAGORA | Faire les deux essais du §1 |
 | LINAGORA | Mettre la plateforme en production, après un essai complet en préproduction |
 
 ## 3. Ce que le service rapporte
