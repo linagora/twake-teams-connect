@@ -129,6 +129,8 @@ Un audit externe est une condition de la généralisation, pas du pilote ([déci
 | Tous à la fois, juste après un redémarrage de 2 secondes | En 10 secondes |
 | Tous à la fois, le premier jour : chacun ouvre un salon | En 40 secondes |
 
+**Postgres limite avant la mémoire.** OVHcloud accepte une centaine de connexions pour 4 Go de mémoire ([deploy.md](deploy.md#a-managed-postgres)) : trois bridges aussi chargés à la fois les prennent presque toutes. Le pilote n'en a qu'un ; prendre un plus gros serveur avant d'en réunir une dizaine.
+
 Ces temps ne comptent ni ceux de Microsoft ni ceux du réseau : le pilote les mesure. Côté Microsoft, une application envoie 20 messages par seconde dans un tenant et un par seconde et par personne ([étude](feasibility.md), §4.10), loin de ce qu'écrivent 200 personnes.
 
 ## 7. Dépendances envers Microsoft
