@@ -4333,3 +4333,11 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Why: the messages are the sponsor's, and article 28(3)(g) of the GDPR has a processor return them at its choice. They are in the organization's Synapse, so that Microsoft is needed neither to read them nor to hand them back.
 - Limits: what was deleted is not handed back, nor the reactions; the page shows plain text, whose formatting is in the JSON. The statements go on counting the links during a cut, as a month's rule asks, and LINAGORA leaves the days after it out of the invoice itself. The folder holds private conversations: its encryption and its delivery are the deployment team's gestures.
 - Scope: `scripts/copied-rooms.sh`, `scripts/copied-room.jq`, `docs/deploy.md` (Lot 5).
+
+## 2026-12-30, [Architecture] An app that Microsoft refuses is no link's failure
+
+- Decision: at a refresh or a sign-in, the token endpoint's `unauthorized_client` is `CREDENTIALS_REJECTED`, as `invalid_client` is. It breaks no link, tells nothing of a chat, and raises the alert, whose text names a disabled app beside the certificate.
+- Decided by: the agent on 2026-12-30, while writing what LINAGORA does when Microsoft cuts the access; to be confirmed
+- Why: Microsoft gives that error for an app that is disabled or absent from the user's tenant (Microsoft Entra authentication and authorization error codes, read 2026-12-30). Read as a plain refusal, it raised no alert of its own, and counted as proof that no link reads a chat: someone who unlinked during a cut had their group's portal room closed for everyone in it.
+- Limits: no run has met it, since only Microsoft or a tenant admin disables an app; that a refresh gets it then is an inference from that page. A tenant admin who takes the app out of their tenant raises the alert too: the report names the link or the tenant that met it.
+- Scope: `src/product/graph/protocol.ts`, the chart's alert (Lot 5).

@@ -665,9 +665,18 @@ export function toInvitationFailure(failure: CallFailure): InvitationFailure {
 // token endpoint's 401 belongs to a client that failed to authenticate (The OAuth 2.0 Authorization
 // Framework, RFC 6749, section 5.2), not to a link's access token as Graph's does: one without
 // invalid_client stays REFUSED, and the error read below tells a refresh that needs a sign-in.
+//
+// Its unauthorized_client is about the app itself, which is disabled, AADSTS7000112, or is not in the
+// user's tenant (the same page, read 2026-12-30). A refresh is taken to get it when Microsoft cuts
+// LINAGORA's access or a tenant admin takes the app out, which no run has met yet: it says no more of
+// a link than rejected credentials do.
+const APP_ERRORS: ReadonlySet<string> = new Set(['invalid_client', 'unauthorized_client']);
+
 export function toTokenFailure(failure: CallFailure): AdapterResult<never> {
 	if (failure.kind !== 'answered') return toAdapterFailure(failure);
-	if (failure.code === 'invalid_client') return { ok: false, failure: 'CREDENTIALS_REJECTED' };
+	if (failure.code !== null && APP_ERRORS.has(failure.code)) {
+		return { ok: false, failure: 'CREDENTIALS_REJECTED' };
+	}
 	return failure.status === 401 ? { ok: false, failure: 'REFUSED' } : toAdapterFailure(failure);
 }
 
