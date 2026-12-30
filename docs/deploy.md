@@ -390,7 +390,7 @@ monitoring:
 
 `labels` holds what the cluster's Prometheus selects its targets and its rules by, which `kubectl get prometheus -A -o yaml` tells in `serviceMonitorSelector` and `ruleSelector`: without it, Prometheus takes neither and says nothing. A cluster without the operator refuses these objects, so that both are off by default: its Prometheus scrapes the two addresses above from its own configuration.
 
-What each alert asks of the platform admin, `critical` ones at once and `warning` ones within the working day:
+What each alert asks of the platform admin, whom [a page](second-operator.md) trains in about a day, `critical` ones at once and `warning` ones within the working day:
 
 | Alert | What happened | What to do |
 | --- | --- | --- |

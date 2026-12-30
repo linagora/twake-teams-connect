@@ -183,7 +183,7 @@ Ce calcul laisse de côté la première dépense, le temps des personnes : explo
 - **Le code.** Environ 52 000 lignes de TypeScript hors simulateur, 176 fichiers de tests, douze dépendances d'exécution pour le serveur. La CI rejoue les scénarios sur un vrai Synapse et un Microsoft simulé, en une demi-heure environ.
 - **Ce que la CI ne voit pas.** Un changement chez Microsoft : seule la suite de contrat, lancée à la main sur de vrais tenants, le montre. À lancer avant chaque version de production.
 - **Les dépendances sensibles.** Le SDK Matrix est le fork d'Element, choisi parce que l'original portait des failles ; six avis d'`npm audit` sont tolérés, avec leur raison, dans `.github/tolerated-advisories`.
-- **Les personnes.** Un seul mainteneur, aidé d'un agent. Une seconde personne qui sait exploiter et corriger est une condition de la généralisation.
+- **Les personnes.** Un seul mainteneur, aidé d'un agent. Une seconde personne qui sait exploiter et corriger est une condition de la généralisation ; [une page](second-operator.md) l'y prépare en une journée environ.
 - **La licence du code.** Le dépôt n'a pas de fichier `LICENSE` : il attend la vérification des dépendances face à l'AGPL-3.0 et la validation de LINAGORA. À régler avant de livrer le bridge hors de LINAGORA.
 
 ## 11. Limites que le pilote accepte
