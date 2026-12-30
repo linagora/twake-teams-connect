@@ -11,3 +11,9 @@ GHSA-f3vc-4w2g-4762
 GHSA-5pwf-qwq7-cwxj
 GHSA-pvqx-4ghw-x6gp
 GHSA-67qx-9g9r-35qr
+
+# glob 14, which @sentry/node 11 pulls through @sentry/bundler-plugins, for the plugins it gives a
+# bundler (@sentry/node/bundler-plugin/*). No service here goes through a bundler, and none loads
+# them (a run of 2026-12-30: the SDK started and sent an error without loading glob). glob 15.0.5
+# fixes it. It goes once Sentry depends on that version.
+GHSA-ph72-6qx5-m2gq

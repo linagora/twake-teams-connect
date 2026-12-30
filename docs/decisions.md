@@ -4389,3 +4389,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Why: whether a licence can go back carries the whole saving of the first case, and the trial tenant that ran the last sessions was still open. A decision on licences rests on a real tenant, not on a simulator.
 - Limits: one person, one partner tenant and 39 minutes without a licence. It shows what Microsoft lets a guest account do, not what its terms allow: the lawyer's opinion stays a condition before a licence goes back.
 - Scope: `docs/test-report.md`, the review, the glossary, the brief, the admin guides (Lot 4).
+
+## 2026-12-31, [Tech] The check's audits leave out a glob advisory that Sentry pulls and the services never load
+
+- Decision: glob goes to 14.0.9 in the lock file, which fixes two of the three advisories published on 2026-12-30. `.github/tolerated-advisories` lists the third (GHSA-ph72-6qx5-m2gq, moderate) with why. It goes once `@sentry/node` depends on glob 15.0.5 or later.
+- Decided by: the agent on 2026-12-31, as the maintainer decided for domutils on 2026-12-23; to be confirmed by the maintainer
+- Why: only glob 15.0.5 fixes the third, and `@sentry/bundler-plugins`, its latest 11.30.0 included, asks for glob 14. Those plugins serve a bundler, which no service here uses: the SDK started and sent an error without loading glob. The audit otherwise stops every check before its tests.
+- Scope: `package-lock.json`, `.github/tolerated-advisories`.
