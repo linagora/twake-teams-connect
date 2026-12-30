@@ -20,10 +20,17 @@ COPY src ./src
 RUN npm run build && npm prune --omit=dev
 
 FROM node:24-slim
-# The image runs Node alone: what installs packages would only bring the advisories of its own.
+# The image runs Node alone: what installs packages would only bring the advisories of its own. Its
+# user runs the programs that are left, and reads none: Linux then keeps the settings and the memory
+# of each process from the others of that user, as the platform and its bridges are (ADR 0015). The
+# scripts stay readable, since what runs them reads them.
 RUN rm -rf /usr/local/lib/node_modules /opt/yarn-v* /usr/local/bin/npm /usr/local/bin/npx \
-  /usr/local/bin/corepack /usr/local/bin/yarn /usr/local/bin/yarnpkg
-ENV NODE_ENV=production
+  /usr/local/bin/corepack /usr/local/bin/yarn /usr/local/bin/yarnpkg \
+  && find /usr/bin /usr/sbin /usr/local/bin -type f -perm -001 -exec sh -c \
+    'for program; do if head -c 4 "$program" | grep -q "^.ELF"; then chmod 0711 "$program"; fi; done' \
+    sh {} +
+# No signal opens Node's debugger, which would give them away too.
+ENV NODE_ENV=production NODE_OPTIONS=--disable-sigusr1
 WORKDIR /app
 COPY --from=build /app/package.json ./
 COPY --from=build /app/node_modules ./node_modules

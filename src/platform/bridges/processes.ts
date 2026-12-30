@@ -34,6 +34,9 @@ const PORT_IN_USE_RESTARTS = 5;
 // bridge that runs alone.
 const STUCK_FAILURES = 3;
 const LIVE_REQUEST_TIMEOUT_MS = 5_000;
+// Any process of the same user, another bridge included, may send the signal that opens Node's
+// debugger, which gives away the settings of the process it opens in (ADR 0015).
+const NO_DEBUGGER = '--disable-sigusr1';
 
 export type Readiness = 'ready' | 'exited' | 'timeout';
 
@@ -153,8 +156,13 @@ export function makeBridgeProcesses(deps: BridgeProcessesDeps): BridgeProcesses 
 		if (assigned === null) throw new Error('The range of the bridges’ ports has no three left');
 		let child: ChildProcess;
 		try {
+			const settings = supervision.settings(assigned);
 			child = spawn(executable, args, {
-				env: { PATH: process.env['PATH'] ?? '', ...supervision.settings(assigned) },
+				env: {
+					PATH: process.env['PATH'] ?? '',
+					...settings,
+					NODE_OPTIONS: `${settings['NODE_OPTIONS'] ?? ''} ${NO_DEBUGGER}`.trim()
+				},
 				stdio: ['ignore', 'pipe', 'pipe']
 			});
 		} catch (error: unknown) {

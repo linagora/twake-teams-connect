@@ -111,6 +111,9 @@ jobs:
         working-directory: console/e2e
         env:
           E2E_APP_IMAGE: ${{ env.BRIDGE_IMAGE }}
+      # Beside the platform and its bridges, as this image runs them, a process of their user gets
+      # none of their settings (ADR 0015).
+      - run: .github/check-processes-apart.sh "$BRIDGE_IMAGE"
       - run: npx playwright test
         working-directory: console/e2e
       - if: always()

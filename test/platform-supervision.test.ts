@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import { setTimeout as sleep } from 'node:timers/promises';
 import postgres from 'postgres';
 import { afterAll, afterEach, beforeAll, describe, expect, inject, it } from 'vitest';
 
@@ -11,11 +12,21 @@ import {
 	startPlatformOrganization,
 	type PlatformOrganization
 } from './harness/platform-bridge.js';
-import { PLATFORM_BRIDGE_PORTS, startPlatform, type RunningPlatform } from './harness/platform.js';
+import {
+	BRIDGE_COMMAND,
+	PLATFORM_BRIDGE_PORTS,
+	startPlatform,
+	type RunningPlatform
+} from './harness/platform.js';
 import { joinPortalRoom, waitForContents } from './harness/portal-rooms.js';
 import type { LinkedGuest } from './harness/subscriptions.js';
 import { startOrganizationSynapse, type OrganizationSynapse } from './harness/synapse.js';
 import { waitUntil } from './harness/wait.js';
+
+// What each bridge of these tests writes on its standard error as it starts: nothing asks a running
+// one to write there.
+const ERROR_LINE = 'a line on the standard error';
+const WRITE_ERROR_LINE = `data:text/javascript,console.error(${JSON.stringify(ERROR_LINE)})`;
 
 // A bridge as the admin API lists it.
 interface ListedBridge {
@@ -107,7 +118,12 @@ describe("the platform's supervision of its bridges", () => {
 			])
 		);
 		platform = await startPlatform(inject('postgresAdminUrl'), workplace, {
-			settings: { PLATFORM_BRIDGE_LIVE_CHECK_SECONDS: '1' }
+			settings: {
+				PLATFORM_BRIDGE_COMMAND: JSON.stringify(
+					BRIDGE_COMMAND.toSpliced(1, 0, '--import', WRITE_ERROR_LINE)
+				),
+				PLATFORM_BRIDGE_LIVE_CHECK_SECONDS: '1'
+			}
 		});
 		east = await startPlatformOrganization(platform, workplace, 'org-east', eastSynapse, 'ana');
 		west = await startPlatformOrganization(platform, workplace, 'org-west', westSynapse, 'ben');
@@ -137,6 +153,26 @@ describe("the platform's supervision of its bridges", () => {
 			expect(port).toBeGreaterThanOrEqual(PLATFORM_BRIDGE_PORTS.from);
 			expect(port).toBeLessThanOrEqual(PLATFORM_BRIDGE_PORTS.to);
 		}
+	});
+
+	it("writes the standard error of each bridge into its own, with the bridge's id", () => {
+		for (const { bridge } of [east, west]) {
+			expect(platform.findErrorOutput()).toContain(`[bridge ${bridge.id}] ${ERROR_LINE}`);
+		}
+	});
+
+	it('opens no debugger in a bridge, whichever process of its user asks for one', async () => {
+		const pid = findLastPid(east.bridge.id);
+
+		process.kill(pid, 'SIGUSR1');
+
+		// Node says on its standard error that it opens one, or that it could not, at once.
+		await sleep(2_000);
+		expect(platform.findErrorOutput().filter((line) => /debugger|inspector/i.test(line))).toEqual(
+			[]
+		);
+		expect(findLastPid(east.bridge.id)).toBe(pid);
+		expect((await listBridges()).get(east.bridge.id)?.running).toBe(true);
 	});
 
 	it("counts each bridge's links, and serves each bridge's metrics and its own on the internal listener alone", async () => {
@@ -237,14 +273,6 @@ describe("the platform's supervision of its bridges", () => {
 			(await matrix.fetchMessages(roomId, east.bridge.botUserId)).filter((message) =>
 				message.body?.startsWith('Commandes')
 			).length;
-		// Node writes on its standard error that its inspector listens, as SIGUSR1 asks.
-		process.kill(findLastPid(east.bridge.id), 'SIGUSR1');
-		await waitUntil(
-			async () =>
-				platform.findErrorOutput().some((line) => line.startsWith(`[bridge ${east.bridge.id}] `)),
-			"the bridge's standard error in the platform's, with the bridge's id"
-		);
-
 		await killAndWaitForRestart(east.bridge.id);
 
 		const answers = await countAnswers();
