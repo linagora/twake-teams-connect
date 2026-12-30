@@ -31,7 +31,7 @@ What crosses and what does not:
 | Who | What they do |
 | --- | --- |
 | LINAGORA | Turns on the Microsoft Teams section of Twake Pro for your organization, creates and removes its bridge, and runs it. For case 2, runs the service that sends the activity notifications. |
-| You, the organization admin | Ask for the bridge, choose the people who get an account in each tenant, ask for a connection URL for each tenant and send it, keep the allowlist, follow the bridge in Twake Pro, and tell your people what to expect. |
+| You, the organization admin | Ask for the bridge, accept the agreement with LINAGORA for your organization or have it accepted, choose the people who get an account in each tenant, ask for a connection URL for each tenant and send it, keep the allowlist, follow the bridge in Twake Pro, and tell your people what to expect. |
 | The administrator of your home tenant | Connects the tenant with the connection URL, whose session also assigns the app to the accounts of the people you chose, applies the later changes with an update URL, and for case 2 sets up and installs the Teams app. See [the home tenant](home-tenant.md). |
 | The administrator of each partner tenant | Connects the tenant with the connection URL, whose session also creates the guest accounts of the people you chose and assigns the app to them, and applies the later changes with an update URL. See [a partner tenant](partner-tenant.md). |
 | The internal users | Open the sign-in URL that the bridge bot sends them, once for each tenant, and sign in to Microsoft: with their organization's Microsoft account if they have one, and otherwise with a code sent to their email address. |
@@ -54,6 +54,12 @@ For each internal user, list the tenants where they will have a Microsoft Teams 
 You need this list for the next steps: you choose the people of a tenant when you ask for its connection URL, the allowlist holds these addresses, and the guest accounts are invited at them.
 
 ### 3. Connect your home tenant
+
+**The agreement first.** Before the first tenant, a person who may commit your organization accepts an agreement with LINAGORA. It says what your organization authorizes, what becomes of the copied messages, and how to stop. In Twake Pro, under Connect a tenant, they select Read and accept the agreement, read the text, enter their position in the organization, tick the two boxes, then select Accept the agreement. Once is enough for every tenant. Twake Pro then shows who accepted it, in which position and when, and Read the agreement again opens the text that was accepted.
+
+- If you may not commit your organization, ask one of its owners to give access to the section to a person who may, or ask LINAGORA for the agreement to sign on paper: LINAGORA records it once signed.
+- Without the agreement, Twake Pro gives no connection URL. A bridge that ran before it was asked for goes on running, with its tenants and their update URLs.
+- Where Twake Pro does not show the agreement yet, LINAGORA sends it to you to sign.
 
 The bridge starts once the home tenant is connected. In Twake Pro, under Connect a tenant, select Get a URL for the home tenant, and choose the people who have an account in it (step 2). A window shows the connection URL, with a Copy button. Send it to the administrator of your Microsoft 365 tenant together with the page [the home tenant](home-tenant.md), by email or chat.
 
@@ -179,7 +185,7 @@ Microsoft tenants lists the home tenant and the partner tenants, each with its n
 
 ### Trace
 
-Trace lists the changes made to your bridge, newest first: who made them, when and whether they worked. You can filter by Author, Action, From and To, and the trace keeps twelve months. It records the creation and the deletion of the bridge, the changes of tenants, of the allowlist and of the bridge's language, and the asks, the revocations and the uses of connection URLs and of update URLs. The people of LINAGORA appear as LINAGORA, and a failure is told without its technical reason.
+Trace lists the changes made to your bridge, newest first: who made them, when and whether they worked. You can filter by Author, Action, From and To, and the trace keeps twelve months. It records the creation and the deletion of the bridge, the acceptance of the agreement, the changes of tenants, of the allowlist and of the bridge's language, and the asks, the revocations and the uses of connection URLs and of update URLs. The people of LINAGORA appear as LINAGORA, and a failure is told without its technical reason.
 
 ### Statements
 

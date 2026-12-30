@@ -31,7 +31,7 @@ Ce qui passe et ce qui ne passe pas :
 | Qui | Ce qu’il fait |
 | --- | --- |
 | LINAGORA | Active la section Microsoft Teams de Twake Pro pour votre organisation, crée et retire sa passerelle, et la fait fonctionner. Pour le cas 2, fait fonctionner le service qui envoie les notifications d’activité. |
-| L’administrateur de l’organisation, c’est-à-dire vous | Demande la passerelle, choisit les personnes qui ont un compte dans chaque tenant, demande une URL de connexion pour chaque tenant et l’envoie, tient la liste d’autorisation, suit la passerelle dans Twake Pro et dit à ses collaborateurs à quoi s’attendre. |
+| L’administrateur de l’organisation, c’est-à-dire vous | Demande la passerelle, accepte pour l’organisation l’accord avec LINAGORA ou le fait accepter, choisit les personnes qui ont un compte dans chaque tenant, demande une URL de connexion pour chaque tenant et l’envoie, tient la liste d’autorisation, suit la passerelle dans Twake Pro et dit à ses collaborateurs à quoi s’attendre. |
 | L’administrateur de votre tenant d’accueil | Connecte le tenant avec l’URL de connexion, dont la session attribue aussi l’application aux comptes des personnes que vous avez choisies, applique les changements suivants avec une URL de mise à jour et, pour le cas 2, met en place et installe l’application Teams. Voir [Connecter votre tenant d’accueil](home-tenant.md). |
 | L’administrateur de chaque tenant partenaire | Connecte le tenant avec l’URL de connexion, dont la session crée aussi les comptes invités des personnes que vous avez choisies et leur attribue l’application, et applique les changements suivants avec une URL de mise à jour. Voir [Connecter un tenant partenaire](partner-tenant.md). |
 | Les collaborateurs | Ouvrent l’adresse de connexion que le bot de la passerelle leur envoie, une fois pour chaque tenant, et se connectent à Microsoft : avec le compte Microsoft de leur organisation s’ils en ont un, et sinon avec un code envoyé à leur adresse e-mail. |
@@ -54,6 +54,12 @@ Pour chaque collaborateur, listez les tenants où il aura un compte Microsoft Te
 Cette liste vous sert pour les étapes suivantes : vous choisissez les personnes d’un tenant en demandant son URL de connexion, la liste d’autorisation contient ces adresses, et c’est à elles que les comptes invités sont invités.
 
 ### 3. Connecter votre tenant d’accueil
+
+**L’accord d’abord.** Avant le premier tenant, une personne qui a le pouvoir d’engager votre organisation accepte un accord avec LINAGORA. Il dit ce que votre organisation autorise, ce que deviennent les messages copiés et comment arrêter. Dans Twake Pro, sous Connecter un tenant, elle sélectionne Lire et accepter l’accord, lit le texte, saisit sa fonction dans l’organisation, coche les deux cases, puis sélectionne Accepter l’accord. Une seule fois suffit pour tous les tenants. Twake Pro montre ensuite qui l’a accepté, avec quelle fonction et quand, et Relire l’accord rouvre le texte qui a été accepté.
+
+- Si vous n’avez pas ce pouvoir, demandez à un propriétaire de votre organisation de donner accès à la section à une personne qui l’a, ou demandez à LINAGORA l’accord à signer sur papier : LINAGORA l’enregistre une fois signé.
+- Sans l’accord, Twake Pro ne donne aucune URL de connexion. Une passerelle qui fonctionnait avant qu’il soit demandé continue de fonctionner, avec ses tenants et leurs URL de mise à jour.
+- Là où Twake Pro ne montre pas encore l’accord, LINAGORA vous l’envoie à signer.
 
 La passerelle démarre dès que le tenant d’accueil est connecté. Dans Twake Pro, sous Connecter un tenant, sélectionnez Obtenir une URL pour le tenant d’accueil, et choisissez les personnes qui y ont un compte (étape 2). Une fenêtre affiche l’URL de connexion, avec un bouton Copier. Envoyez-la, par e-mail ou par messagerie, à l’administrateur de votre tenant Microsoft 365, avec la page [Connecter votre tenant d’accueil](home-tenant.md).
 
@@ -179,7 +185,7 @@ Tenants Microsoft liste le tenant d’accueil et les tenants partenaires, chacun
 
 ### Trace
 
-Trace liste les changements faits à votre passerelle, le plus récent d’abord : qui les a faits, quand et s’ils ont abouti. Vous pouvez filtrer par Auteur, Action, Du et Au, et la trace garde douze mois. Elle enregistre la création et la suppression de la passerelle, les changements de tenants, de liste d’autorisation et de langue de la passerelle, ainsi que les demandes, les révocations et les utilisations d’URL de connexion et d’URL de mise à jour. Les personnes de LINAGORA apparaissent sous le nom LINAGORA, et un échec est dit sans sa raison technique.
+Trace liste les changements faits à votre passerelle, le plus récent d’abord : qui les a faits, quand et s’ils ont abouti. Vous pouvez filtrer par Auteur, Action, Du et Au, et la trace garde douze mois. Elle enregistre la création et la suppression de la passerelle, l’acceptation de l’accord, les changements de tenants, de liste d’autorisation et de langue de la passerelle, ainsi que les demandes, les révocations et les utilisations d’URL de connexion et d’URL de mise à jour. Les personnes de LINAGORA apparaissent sous le nom LINAGORA, et un échec est dit sans sa raison technique.
 
 ### Relevés
 
