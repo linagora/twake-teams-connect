@@ -288,6 +288,13 @@
       "when": 1798578027197,
       "tag": "0040_message_id_retention",
       "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "7",
+      "when": 1798620325865,
+      "tag": "0041_deleted_message_ids",
+      "breakpoints": true
     }
   ]
 }

@@ -244,14 +244,14 @@ La passerelle ne conserve ni texte, ni image, ni fichier d’un message : ils re
 | --- | --- |
 | Une liaison : le compte Twake Chat de la personne, son compte Microsoft et le jeton que Microsoft a donné pour lui, chiffré, avec les adresses des personnes vues dans ses discussions, dont se sert la commande chat | Jusqu’à la fin de la liaison |
 | Quel salon montre quelle discussion | Jusqu’à la fermeture du salon, quand plus aucun collaborateur lié ne participe à la discussion |
-| Les identifiants d’un message passé d’un côté à l’autre, de ses images, de ses fichiers et des réactions à ce message, avec sa date et, pour un message écrit dans Twake Chat, son expéditeur | Un an, sauf si LINAGORA a fixé une autre durée, ou jusqu’à la fermeture du salon |
+| Les identifiants d’un message passé d’un côté à l’autre, de ses images, de ses fichiers et des réactions à ce message, avec sa date et, pour un message écrit dans Twake Chat, son expéditeur | Jusqu’à la fermeture du salon, ou trente jours après la suppression du message ; moins longtemps si LINAGORA a fixé une durée |
 | L’adresse d’un fichier envoyé vers Microsoft Teams | Sept jours, sauf si LINAGORA a fixé une autre durée |
 | Les identifiants du travail accompli, comme les notifications envoyées par Microsoft et les appels à Twake Chat | Trente jours |
 | Les périodes pendant lesquelles chaque personne avait une liaison, que comptent les relevés | Après la fin de la liaison aussi, et après le retrait de la passerelle |
 
 Une sauvegarde de la base contient ce que la passerelle a effacé jusqu’à l’expiration de la sauvegarde. Les journaux de LINAGORA nomment aussi les messages par leurs identifiants, jamais par leur texte, et ont leur propre durée de conservation.
 
-Une fois les identifiants d’un message effacés, une modification, une suppression ou une réaction ne passe plus : l’autre côté garde le message tel qu’il était. Le bot de la passerelle le dit à la personne qui le modifie ou le supprime dans Twake Chat ; un message supprimé dans Microsoft Teams reste dans Twake Chat. Une personne dont la liaison est restée rompue plus longtemps que cela ne retrouve pas dans Twake Chat les messages les plus anciens de cette période quand elle se lie de nouveau.
+Un message supprimé dans Microsoft Teams disparaît ainsi de Twake Chat, quel que soit son âge, tant que son salon est ouvert. Si LINAGORA a fixé une durée, une modification, une suppression ou une réaction ne passe plus au-delà : l’autre côté garde le message tel qu’il était, et le bot de la passerelle le dit à la personne qui le modifie ou le supprime dans Twake Chat. Une personne dont la liaison est restée rompue plus longtemps que cette durée ne retrouve pas dans Twake Chat les messages les plus anciens de cette période quand elle se lie de nouveau.
 
 ## L’application d’onboarding de LINAGORA
 

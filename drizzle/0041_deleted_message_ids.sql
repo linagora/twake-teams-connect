@@ -1,0 +1,1 @@
+CREATE INDEX "message_mappings_redacted" ON "message_mappings" USING btree ("redacted_at") WHERE redacted_at is not null;

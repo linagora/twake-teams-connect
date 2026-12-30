@@ -27,6 +27,7 @@ import {
 } from '../bridging/message-map.js';
 import { isTemporary, makeFailedCall, type TemporaryFailure } from '../bridging/retry.js';
 import { fetchCachedAccess, type AccessCache, type LinkAccessDeps } from '../link/access.js';
+import { isPastRetention } from '../retention/age.js';
 import { sendQueue } from './schema.js';
 
 // The edits and deletions that internal users make in Twake Chat reach Teams from here (#404): what
@@ -38,7 +39,7 @@ import { sendQueue } from './schema.js';
 // events are read from, and Teams.
 export interface ChangeDeps extends LinkAccessDeps {
 	readonly gateway: HomeserverGateway;
-	readonly messageIdRetentionMs: number;
+	readonly messageIdRetentionMs: number | null;
 }
 
 // A queue entry that carries a change: the event of the change, the one it concerns, and who made it.
@@ -207,8 +208,7 @@ async function findUnmappedEnd(
 		.from(sendQueue)
 		.where(eq(sendQueue.eventId, targetId));
 	if (queued === undefined && target.type === 'm.room.message') {
-		const isErased = Date.now() - target.postedAt.getTime() > deps.messageIdRetentionMs;
-		if (isErased) {
+		if (isPastRetention(target.postedAt, deps.messageIdRetentionMs)) {
 			return end('unsupported', 'message too old', ids, true, { kind: 'changeTooOld' });
 		}
 	}

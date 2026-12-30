@@ -9,6 +9,7 @@ import { isDirectChat } from '../bot/direct-chats.js';
 import { makeMatrixCorrelationId } from '../bridging/correlation.js';
 import { saveOpeningStopped } from '../bridging/portal-room.js';
 import { messageMappings, portalRooms, relayedImages } from '../bridging/schema.js';
+import { isPastRetention } from '../retention/age.js';
 import { sendQueue, type SendKind } from './schema.js';
 
 // What an event of a portal room queues: its kind, and for a reaction, or its taking back, an edit
@@ -41,10 +42,14 @@ type MessageEvent = Exclude<InboundEvent, { kind: 'invite' | 'memberRemoval' | '
 // which its bot said once (#12). A message of a room the bridge does not know gets a notice if the
 // room turns out to be a portal room, which a restore of the database forgot (#551).
 //
-// In a room older than the retention of the ids, the edit and the deletion of an event the bridge
-// does not know are queued too: the worker tells by the event's age whether the purge erased its ids,
-// and the author learns then that Teams still shows the message as it was (#552).
-export function makeSendQueueHandler(logger: Logger, messageIdRetentionMs: number): EventHandler {
+// In a room older than the retention of the ids, where the bridge admin set one, the edit and the
+// deletion of an event the bridge does not know are queued too: the worker tells by the event's age
+// whether the purge erased its ids, and the author learns then that Teams still shows the message as
+// it was (#552).
+export function makeSendQueueHandler(
+	logger: Logger,
+	messageIdRetentionMs: number | null
+): EventHandler {
 	return async (tx, event, afterCommit, transactionId) => {
 		if (event.kind === 'invite' || event.kind === 'memberRemoval' || event.kind === 'encryption') {
 			return;
@@ -94,7 +99,7 @@ export function makeSendQueueHandler(logger: Logger, messageIdRetentionMs: numbe
 			});
 			return;
 		}
-		const mayHoldErasedIds = Date.now() - room.createdAt.getTime() > messageIdRetentionMs;
+		const mayHoldErasedIds = isPastRetention(room.createdAt, messageIdRetentionMs);
 		const queuedKind = await findQueuedKind(tx, event, room.teamsChatId, mayHoldErasedIds);
 		if (queuedKind === null) return;
 		const queued = await tx

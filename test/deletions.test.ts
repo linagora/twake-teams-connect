@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { hideIssuedTokens } from './harness/linking.js';
 import { waitForLogLine } from './harness/log-lines.js';
-import type { RoomMember, TimelineContent, TimelineReaction } from './harness/matrix-user.js';
+import type { RoomMember, TimelineReaction } from './harness/matrix-user.js';
 import { PNG } from './harness/media.js';
 import {
 	addTeamsUser,
@@ -11,6 +11,7 @@ import {
 	startChat,
 	waitForContents,
 	waitForInvite,
+	waitForRedacted,
 	type JoinedRoom,
 	type TeamsUser
 } from './harness/portal-rooms.js';
@@ -172,18 +173,6 @@ async function waitForNoReaction(guest: LinkedGuest, room: JoinedRoom): Promise<
 }
 
 // The ghost's messages in the room once as many as expected were redacted, which keeps them, emptied.
-async function waitForRedacted(
-	guest: LinkedGuest,
-	room: JoinedRoom,
-	expected: number
-): Promise<TimelineContent[]> {
-	return waitForValue(async () => {
-		const contents = await guest.user.matrix.fetchMessageContents(room.roomId, room.ghostUserId);
-		const redacted = contents.filter(({ content }) => Object.keys(content).length === 0);
-		return redacted.length >= expected ? redacted : null;
-	}, `${expected} message(s) of the ghost redacted`);
-}
-
 function isGhostOf(member: RoomMember, teamsUser: TeamsUser): boolean {
 	return member.membership === 'join' && member.displayName === `${teamsUser.displayName} (Teams)`;
 }

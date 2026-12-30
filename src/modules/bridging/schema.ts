@@ -1,3 +1,4 @@
+import { sql } from 'drizzle-orm';
 import { index, pgTable, primaryKey, text, timestamp, uuid } from 'drizzle-orm/pg-core';
 
 import { LINK_KINDS } from '../../notices.js';
@@ -73,7 +74,11 @@ export const messageMappings = pgTable(
 	},
 	(table) => [
 		primaryKey({ columns: [table.teamsChatId, table.teamsMessageId] }),
-		index('message_mappings_relayed').on(table.relayedAt)
+		index('message_mappings_relayed').on(table.relayedAt),
+		// The purge looks every ten minutes for the few messages deleted a month ago.
+		index('message_mappings_redacted')
+			.on(table.redactedAt)
+			.where(sql`redacted_at is not null`)
 	]
 );
 
