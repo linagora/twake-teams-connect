@@ -630,7 +630,9 @@ export const FRENCH: Catalogue = {
 				SIGN_IN_REQUIRED: (tenant) =>
 					`Votre liaison avec ${tenant} est rompue : Microsoft ne laisse plus la passerelle agir par votre compte Teams. Pour la rétablir, ouvrez cette adresse et connectez-vous ; les messages Teams reçus entre-temps arriveront ensuite :`,
 				QUOTA_REACHED: (tenant) =>
-					`Votre liaison avec ${tenant} est rompue : Teams refuse d’envoyer à la passerelle les messages de vos discussions Teams, comme il le fait quand un quota de Microsoft est atteint, pour votre compte ou pour ${tenant}. Prévenez l’administrateur du tenant ${tenant} ; une fois le quota libéré, ouvrez cette adresse et connectez-vous, et les messages Teams reçus entre-temps arriveront ensuite :`
+					`Votre liaison avec ${tenant} est rompue : Teams refuse d’envoyer à la passerelle les messages de vos discussions Teams, comme il le fait quand un quota de Microsoft est atteint, pour votre compte ou pour ${tenant}. Prévenez l’administrateur du tenant ${tenant} ; une fois le quota libéré, ouvrez cette adresse et connectez-vous, et les messages Teams reçus entre-temps arriveront ensuite :`,
+				ACCOUNT_REFUSED: (tenant) =>
+					`Votre liaison avec ${tenant} est rompue : Teams refuse à la passerelle toutes les discussions de votre compte, comme il le fait pour un compte sans licence Teams. Si votre organisation a retiré cette licence, écrivez à vos partenaires par vos comptes invités chez eux : envoyez status pour voir vos liaisons. Sinon, prévenez l’administrateur du tenant ${tenant} ; une fois l’accès rendu, ouvrez cette adresse et connectez-vous, et les messages Teams reçus entre-temps arriveront ensuite :`
 			}
 		},
 		chats: {

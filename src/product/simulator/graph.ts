@@ -71,8 +71,9 @@ export class SimulatedGraph {
 		creation: SubscriptionCreation
 	): Promise<GraphAnswer<SimulatedSubscription>> {
 		await this.#microsoft.waitToAnswer();
-		const user = this.#microsoft.findAccount(accessToken);
-		if (user === null) return { status: 401 };
+		const caller = this.#microsoft.findTeamsCaller(accessToken);
+		if (!('user' in caller)) return caller;
+		const { user } = caller;
 		if (creation.resource !== `/users/${user.id}/chats/getAllMessages`) return { status: 403 };
 		const expiry = this.#acceptExpiry(creation.expirationDateTime);
 		if (expiry === null || creation.includeResourceData) return { status: 400 };
@@ -237,8 +238,9 @@ export class SimulatedGraph {
 		accessToken: string,
 		subscriptionId: string
 	): { readonly subscription: SimulatedSubscription } | { readonly status: 401 | 403 | 404 } {
-		const user = this.#microsoft.findAccount(accessToken);
-		if (user === null) return { status: 401 };
+		const caller = this.#microsoft.findTeamsCaller(accessToken);
+		if (!('user' in caller)) return caller;
+		const { user } = caller;
 		const subscription = this.#subscriptions.get(subscriptionId);
 		if (subscription === undefined) return { status: 404 };
 		if (subscription.userId !== user.id) return { status: 403 };

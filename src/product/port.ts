@@ -415,7 +415,8 @@ export type AdapterFailure =
 
 // retryAfterMs: the wait Teams asked for before another attempt, in its Retry-After header.
 // isForbidden: Teams answered `403`, as it did to the account removed from a group chat that read a
-// message of it (#17), where REFUSED also covers any other answer the adapter does not classify.
+// message of it (#17), where REFUSED also covers any other answer the adapter does not classify, and
+// UNSUPPORTED what the bridge does not even ask.
 export type AdapterResult<T> =
 	| { readonly ok: true; readonly value: T }
 	| {

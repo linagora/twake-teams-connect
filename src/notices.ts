@@ -3,7 +3,6 @@ import { z } from 'zod';
 import { CATALOGUES, type AddTexts, type EndedLinks, type LinkingTexts } from './i18n/catalogue.js';
 import { FORMATS, type Formats } from './i18n/formats.js';
 import type { Language } from './i18n/languages.js';
-import type { AdapterFailure } from './product/port.js';
 
 // What the bridge writes in Matrix, and how each kind reads: in the language of the catalogue it is
 // given, which the caller picks by the notice's audience, a person's own or the bridge's for a whole
@@ -22,12 +21,10 @@ export const LINK_KINDS = ['guest', 'licensed'] as const;
 
 export type LinkKind = (typeof LINK_KINDS)[number];
 
-// What breaks a link: Microsoft refuses its refresh until its user signs in again, or Teams
-// refuses to create its subscription past a quota of subscriptions.
-export const LINK_BREAK_REASONS = [
-	'SIGN_IN_REQUIRED',
-	'QUOTA_REACHED'
-] as const satisfies readonly AdapterFailure[];
+// What breaks a link: Microsoft refuses its refresh until its user signs in again, Teams refuses to
+// create its subscription past a quota of subscriptions, or Teams refuses its account every chat, as
+// it is taken to refuse one without a Teams licence.
+export const LINK_BREAK_REASONS = ['SIGN_IN_REQUIRED', 'QUOTA_REACHED', 'ACCOUNT_REFUSED'] as const;
 
 export type LinkBreakReason = (typeof LINK_BREAK_REASONS)[number];
 

@@ -297,8 +297,9 @@ export class SimulatedChats {
 		creation: ChatCreation
 	): Promise<GraphAnswer<SimulatedChat>> {
 		await this.#microsoft.waitToAnswer();
-		const account = this.#microsoft.findAccount(accessToken);
-		if (account === null) return { status: 401 };
+		const caller = this.#microsoft.findTeamsCaller(accessToken);
+		if (!('user' in caller)) return caller;
+		const account = caller.user;
 		const members = this.#findCreationMembers(account, creation.members);
 		if (members === null) return { status: 404 };
 		if (creation.chatType === 'group') return this.#createGroupChat(account, members);
@@ -918,6 +919,8 @@ export class SimulatedChats {
 	async readChat(accessToken: string, chatId: string): Promise<GraphAnswer<ChatWithMembers>> {
 		await this.#microsoft.waitToAnswer();
 		this.#recordRead(accessToken, 'listMembers', chatId, null);
+		const caller = this.#microsoft.findTeamsCaller(accessToken);
+		if (!('user' in caller)) return caller;
 		const found = this.#findAccountInChat(accessToken, chatId);
 		if ('chat' in found) return this.#serveChat(found.chat);
 		const former = this.#findChatOfFormerMember(accessToken, chatId);
@@ -948,8 +951,9 @@ export class SimulatedChats {
 	async listChats(accessToken: string): Promise<GraphAnswer<readonly ChatWithLastMessage[]>> {
 		await this.#microsoft.waitToAnswer();
 		this.#recordRead(accessToken, 'listChatsSince', null, null);
-		const user = this.#microsoft.findAccount(accessToken);
-		if (user === null) return { status: 401 };
+		const caller = this.#microsoft.findTeamsCaller(accessToken);
+		if (!('user' in caller)) return caller;
+		const { user } = caller;
 		const listed = [...this.#chats.values()].flatMap((chat) => {
 			const lastMessage = this.#messages.get(chat.id)?.at(-1);
 			return chat.memberIds.includes(user.id) && lastMessage !== undefined
@@ -1042,8 +1046,9 @@ export class SimulatedChats {
 	):
 		| { readonly chat: SimulatedChat; readonly user: SimulatedUser }
 		| { readonly status: 401 | 403 | 404 } {
-		const user = this.#microsoft.findAccount(accessToken);
-		if (user === null) return { status: 401 };
+		const caller = this.#microsoft.findTeamsCaller(accessToken);
+		if (!('user' in caller)) return caller;
+		const { user } = caller;
 		const chat = this.#chats.get(chatId);
 		if (chat === undefined) return { status: 404 };
 		if (!chat.memberIds.includes(user.id)) return { status: 403 };
@@ -1058,7 +1063,9 @@ export class SimulatedChats {
 		chatId: string
 	):
 		| { readonly chat: SimulatedChat; readonly user: SimulatedUser }
-		| { readonly status: 401 | 404 } {
+		| { readonly status: 401 | 403 | 404 } {
+		const caller = this.#microsoft.findTeamsCaller(accessToken);
+		if (!('user' in caller)) return caller;
 		const found = this.#findAccountInChat(accessToken, chatId);
 		if ('chat' in found) return found;
 		return { status: found.status === 403 ? 404 : found.status };

@@ -553,7 +553,7 @@ export function describeTeamsAdapterContract(
 					access,
 					makeSubscriptionRequest(current(), new Date(Date.now() + HOUR_MS))
 				)
-			).toEqual({ ok: false, failure: 'QUOTA_REACHED' });
+			).toEqual({ ok: false, failure: 'QUOTA_REACHED', isForbidden: true });
 		});
 
 		it('answers REFUSED to a renewal Teams forbids: a quota refuses creations only', async (context) => {
@@ -1610,7 +1610,7 @@ export function describeTeamsAdapterContract(
 			scriptFaults('createChat', [{ kind: 'forbidden' }]);
 
 			expect(await adapter.createChat(access, guest.type, toIdentity(makePartnerPerson()))).toEqual(
-				{ ok: false, failure: 'UNSUPPORTED' }
+				{ ok: false, failure: 'UNSUPPORTED', isForbidden: true }
 			);
 		});
 
@@ -1757,7 +1757,7 @@ export function describeTeamsAdapterContract(
 
 			expect(
 				await adapter.createGroupChat(access, guest.type, [toIdentity(makePartnerPerson())])
-			).toEqual({ ok: false, failure: 'UNSUPPORTED' });
+			).toEqual({ ok: false, failure: 'UNSUPPORTED', isForbidden: true });
 			expect(await fetchChatIds(access)).toEqual(before);
 		});
 
@@ -1892,7 +1892,8 @@ export function describeTeamsAdapterContract(
 			});
 			expect(await adapter.addMember(access, chatId, toIdentity(added))).toEqual({
 				ok: false,
-				failure: 'UNSUPPORTED'
+				failure: 'UNSUPPORTED',
+				isForbidden: true
 			});
 			expect(await adapter.addMember(access, chatId, toIdentity(added))).toEqual({
 				ok: false,
@@ -1958,7 +1959,8 @@ export function describeTeamsAdapterContract(
 
 			expect(await adapter.removeMember(access, chatId, partnerPerson)).toEqual({
 				ok: false,
-				failure: 'UNSUPPORTED'
+				failure: 'UNSUPPORTED',
+				isForbidden: true
 			});
 
 			expect(await fetchMemberCount(access, chatId)).toBe(3);
@@ -2011,7 +2013,8 @@ export function describeTeamsAdapterContract(
 
 			expect(await adapter.removeMember(access, chatId, removed)).toEqual({
 				ok: false,
-				failure: 'UNSUPPORTED'
+				failure: 'UNSUPPORTED',
+				isForbidden: true
 			});
 			expect(await fetchMemberCount(access, chatId)).toBe(3);
 			expect(await adapter.removeMember(access, chatId, removed)).toEqual({

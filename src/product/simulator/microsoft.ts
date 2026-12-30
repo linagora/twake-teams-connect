@@ -308,6 +308,8 @@ export class SimulatedMicrosoft {
 	// The refresh tokens it issued that no longer serve: used once, or revoked.
 	readonly #retiredRefreshTokens = new Set<string>();
 	readonly #deletedUserIds = new Set<string>();
+	// The accounts whose Teams licence their tenant admin took away, left out of the state a file keeps.
+	readonly #unlicensedUserIds = new Set<string>();
 	readonly #faults = new Map<CallingOperation, ScriptedFault[]>();
 	// The statuses that refuse the next calls of each kind, in order: none for a call that goes through.
 	readonly #setupFaults = new Map<SetupCall, (number | null)[]>();
@@ -952,6 +954,15 @@ export class SimulatedMicrosoft {
 		return this.#deletedUserIds.has(userId);
 	}
 
+	// A tenant admin takes an account's Teams licence away, or gives it back.
+	setTeamsLicence(userId: string, isLicensed: boolean): boolean {
+		const user = this.findUserById(userId);
+		if (user === null) return false;
+		if (isLicensed) this.#unlicensedUserIds.delete(user.id);
+		else this.#unlicensedUserIds.add(user.id);
+		return true;
+	}
+
 	// The account of the tenant, or of any tenant for `organizations`, that carries the address. A
 	// deleted account signs in no more, and leaves its address to an account made after it.
 	#findAccountByEmail(tenantId: string, email: string): SimulatedUser | undefined {
@@ -970,6 +981,19 @@ export class SimulatedMicrosoft {
 
 	findAccount(accessToken: string): SimulatedUser | null {
 		return this.#accessTokens.get(accessToken) ?? null;
+	}
+
+	// The account that asks Graph for Teams' data: its chats, their messages, its subscription. A 403
+	// says that "the user is not licensed for the data being accessed", among other causes (Resolve
+	// Microsoft Graph authorization errors, updated 2025-08-06, read 2026-12-30): the simulator takes
+	// each of these calls to get it from an account without a Teams licence, which no run has tried,
+	// and to leave its sign-in, its files and the profile photos, which are not Teams', as they were.
+	findTeamsCaller(
+		accessToken: string
+	): { readonly user: SimulatedUser } | { readonly status: 401 | 403 } {
+		const user = this.findAccount(accessToken);
+		if (user === null) return { status: 401 };
+		return this.#unlicensedUserIds.has(user.id) ? { status: 403 } : { user };
 	}
 
 	// Whether the access token came from a refresh that asked for FILE_SCOPES. Entra put every scope
@@ -1004,7 +1028,8 @@ export class SimulatedMicrosoft {
 		return [...this.#accessTokens.keys(), ...this.#refreshTokens.keys()];
 	}
 
-	// What a test scripts, faults, delay, health and the client's rejection, is left out.
+	// What a test scripts, faults, delay, health, the client's rejection and the licences taken away, is
+	// left out.
 	getState(): MicrosoftState {
 		return {
 			users: this.#users,

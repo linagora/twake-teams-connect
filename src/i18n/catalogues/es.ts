@@ -629,7 +629,9 @@ export const SPANISH: Catalogue = {
 				SIGN_IN_REQUIRED: (tenant) =>
 					`Su vinculación con ${tenant} está rota: Microsoft ya no permite que el puente actúe mediante su cuenta de Teams. Para restablecerla, abra esta dirección de inicio de sesión e inicie sesión; los mensajes de Teams recibidos entretanto llegarán después:`,
 				QUOTA_REACHED: (tenant) =>
-					`Su vinculación con ${tenant} está rota: Teams se niega a enviar al puente los mensajes de sus chats de Teams, como hace cuando se alcanza una cuota de Microsoft, para su cuenta o para ${tenant}. Avise al administrador del inquilino ${tenant}; una vez liberada la cuota, abra esta dirección de inicio de sesión e inicie sesión, y los mensajes de Teams recibidos entretanto llegarán después:`
+					`Su vinculación con ${tenant} está rota: Teams se niega a enviar al puente los mensajes de sus chats de Teams, como hace cuando se alcanza una cuota de Microsoft, para su cuenta o para ${tenant}. Avise al administrador del inquilino ${tenant}; una vez liberada la cuota, abra esta dirección de inicio de sesión e inicie sesión, y los mensajes de Teams recibidos entretanto llegarán después:`,
+				ACCOUNT_REFUSED: (tenant) =>
+					`Su vinculación con ${tenant} está rota: Teams deniega al puente todos los chats de su cuenta, como hace con una cuenta sin licencia de Teams. Si su organización ha retirado esa licencia, escriba a las organizaciones asociadas mediante sus cuentas de invitado en sus inquilinos: envíe «status» para ver sus vinculaciones. Si no, avise al administrador del inquilino ${tenant}; una vez restablecido el acceso, abra esta dirección de inicio de sesión e inicie sesión, y los mensajes de Teams recibidos entretanto llegarán después:`
 			}
 		},
 		chats: {

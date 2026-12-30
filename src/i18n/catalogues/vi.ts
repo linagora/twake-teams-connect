@@ -621,7 +621,9 @@ export const VIETNAMESE: Catalogue = {
 				SIGN_IN_REQUIRED: (tenant) =>
 					`Liên kết của bạn với tenant ${tenant} bị gián đoạn: Microsoft không còn cho phép cầu nối hành động thông qua tài khoản Teams của bạn. Để khôi phục, vui lòng mở địa chỉ đăng nhập này và đăng nhập; các tin nhắn Teams nhận được trong thời gian đó sẽ đến sau:`,
 				QUOTA_REACHED: (tenant) =>
-					`Liên kết của bạn với tenant ${tenant} bị gián đoạn: Teams từ chối gửi cho cầu nối các tin nhắn trong các cuộc trò chuyện Teams của bạn, như khi đạt hạn mức của Microsoft, đối với tài khoản của bạn hoặc đối với tenant ${tenant}. Vui lòng báo cho quản trị viên của tenant ${tenant}; khi hạn mức được giải phóng, vui lòng mở địa chỉ đăng nhập này và đăng nhập, và các tin nhắn Teams nhận được trong thời gian đó sẽ đến sau:`
+					`Liên kết của bạn với tenant ${tenant} bị gián đoạn: Teams từ chối gửi cho cầu nối các tin nhắn trong các cuộc trò chuyện Teams của bạn, như khi đạt hạn mức của Microsoft, đối với tài khoản của bạn hoặc đối với tenant ${tenant}. Vui lòng báo cho quản trị viên của tenant ${tenant}; khi hạn mức được giải phóng, vui lòng mở địa chỉ đăng nhập này và đăng nhập, và các tin nhắn Teams nhận được trong thời gian đó sẽ đến sau:`,
+				ACCOUNT_REFUSED: (tenant) =>
+					`Liên kết của bạn với tenant ${tenant} bị gián đoạn: Teams từ chối cho cầu nối truy cập mọi cuộc trò chuyện của tài khoản của bạn, như đối với một tài khoản không có giấy phép Teams. Nếu tổ chức của bạn đã thu hồi giấy phép đó, vui lòng viết cho các đối tác thông qua các tài khoản khách của bạn tại tenant của họ: gửi “status” để xem các liên kết của bạn. Nếu không, vui lòng báo cho quản trị viên của tenant ${tenant}; khi quyền truy cập được khôi phục, vui lòng mở địa chỉ đăng nhập này và đăng nhập, và các tin nhắn Teams nhận được trong thời gian đó sẽ đến sau:`
 			}
 		},
 		chats: {

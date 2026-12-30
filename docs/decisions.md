@@ -4349,3 +4349,11 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Why: French law asks for the same time: accounting records and their supporting documents are kept ten years from the end of the financial year (Code de commerce, L123-22; [Service-Public](https://entreprendre.service-public.fr/vosdroits/F10029), read 2026-12-30). A period names an account, which makes it personal data: the CNIL asks for an archive with fewer readers once the invoice is settled.
 - Limits: nothing erases a period yet, nor closes a past year to the applications: the first is due in 2037, and #583 holds both, with the sponsors' agreements.
 - Scope: `platform.link_periods`, `docs/architecture.md` (Lot 5).
+
+## 2026-12-30, [Architecture] An account that Teams refuses every chat has its link broken
+
+- Decision: completes the decisions of 2026-12-13 on Graph's `403`. A call of Teams' own that Graph answers `403` has the shared adapter ask for one page of the account's chats. If that is refused too, the link breaks with a reason of its own, and the notice names the Teams licence: a user whose licence was taken back writes through their guest accounts, and one whose licence was not tells the tenant admin and relinks. The portal rooms stay as they are. Otherwise the first answer stands: a quota at a subscription's creation, an account out of one chat, a message that is not the account's.
+- Decided by: the agent on 2026-12-30, while looking for what happens to someone who gives their Teams licence back; to be confirmed
+- Why: tried on the simulator, someone in that case read only that their message could not be sent, received nothing more and was never told; one linked without a licence read that a quota was reached, which it was not. The sponsor's aim is to give licences back, so that this is the ordinary end of a licensed account's link.
+- Limits: that Graph answers `403` to such an account is an inference from Microsoft's page on authorization errors: no run has met it, and T11 will. If it answers otherwise, nothing changes from today. Each `403` costs one more call. A guest account that Teams refuses every chat gets the same words.
+- Scope: `src/modules/link/breaking-adapter.ts`, `src/product/graph/protocol.ts`, the bridge bot's notices in seven languages, the simulator, the admin guide (Lot 4).

@@ -629,7 +629,9 @@ export const GERMAN: Catalogue = {
 				SIGN_IN_REQUIRED: (tenant) =>
 					`Ihre Verknüpfung mit ${tenant} ist unterbrochen: Microsoft lässt die Bridge nicht mehr über Ihr Teams-Konto handeln. Um sie wiederherzustellen, öffnen Sie diese Anmelde-URL und melden Sie sich an; die zwischenzeitlich eingegangenen Teams-Nachrichten kommen anschließend an:`,
 				QUOTA_REACHED: (tenant) =>
-					`Ihre Verknüpfung mit ${tenant} ist unterbrochen: Teams weigert sich, der Bridge die Nachrichten Ihrer Teams-Chats zu senden, wie es das tut, wenn ein Microsoft-Kontingent erreicht ist, für Ihr Konto oder für ${tenant}. Informieren Sie den Administrator des Mandanten ${tenant}; sobald das Kontingent wieder frei ist, öffnen Sie diese Anmelde-URL und melden Sie sich an, und die zwischenzeitlich eingegangenen Teams-Nachrichten kommen anschließend an:`
+					`Ihre Verknüpfung mit ${tenant} ist unterbrochen: Teams weigert sich, der Bridge die Nachrichten Ihrer Teams-Chats zu senden, wie es das tut, wenn ein Microsoft-Kontingent erreicht ist, für Ihr Konto oder für ${tenant}. Informieren Sie den Administrator des Mandanten ${tenant}; sobald das Kontingent wieder frei ist, öffnen Sie diese Anmelde-URL und melden Sie sich an, und die zwischenzeitlich eingegangenen Teams-Nachrichten kommen anschließend an:`,
+				ACCOUNT_REFUSED: (tenant) =>
+					`Ihre Verknüpfung mit ${tenant} ist unterbrochen: Teams verweigert der Bridge alle Chats Ihres Kontos, wie es das bei einem Konto ohne Teams-Lizenz tut. Wenn Ihre Organisation diese Lizenz entzogen hat, schreiben Sie Ihren Partnern über Ihre Gastkonten in deren Mandanten: Senden Sie „status“, um Ihre Verknüpfungen zu sehen. Andernfalls informieren Sie den Administrator des Mandanten ${tenant}; sobald der Zugriff wieder besteht, öffnen Sie diese Anmelde-URL und melden Sie sich an, und die zwischenzeitlich eingegangenen Teams-Nachrichten kommen anschließend an:`
 			}
 		},
 		chats: {

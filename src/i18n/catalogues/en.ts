@@ -615,7 +615,9 @@ export const ENGLISH: Catalogue = {
 				SIGN_IN_REQUIRED: (tenant) =>
 					`Your link with ${tenant} is broken: Microsoft no longer lets the bridge act through your Teams account. To restore it, open this sign-in URL and sign in; the Teams messages received in the meantime will then arrive:`,
 				QUOTA_REACHED: (tenant) =>
-					`Your link with ${tenant} is broken: Teams refuses to send the bridge the messages from your Teams chats, as it does when a Microsoft quota is reached for your account or for ${tenant}. Notify the tenant admin of ${tenant}; once the quota has been freed up, open this sign-in URL and sign in, and the Teams messages received in the meantime will then arrive:`
+					`Your link with ${tenant} is broken: Teams refuses to send the bridge the messages from your Teams chats, as it does when a Microsoft quota is reached for your account or for ${tenant}. Notify the tenant admin of ${tenant}; once the quota has been freed up, open this sign-in URL and sign in, and the Teams messages received in the meantime will then arrive:`,
+				ACCOUNT_REFUSED: (tenant) =>
+					`Your link with ${tenant} is broken: Teams refuses the bridge every chat of your account, as it does for an account without a Teams licence. If your organization took that licence back, write to your partners through your guest accounts in their tenants: send “status” to see your links. Otherwise, notify the tenant admin of ${tenant}; once the access is restored, open this sign-in URL and sign in, and the Teams messages received in the meantime will then arrive:`
 			}
 		},
 		chats: {
