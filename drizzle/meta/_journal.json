@@ -295,6 +295,13 @@
       "when": 1798620325865,
       "tag": "0041_deleted_message_ids",
       "breakpoints": true
+    },
+    {
+      "idx": 42,
+      "version": "7",
+      "when": 1798621563560,
+      "tag": "0042_room_changes",
+      "breakpoints": true
     }
   ]
 }

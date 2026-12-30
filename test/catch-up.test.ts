@@ -8,7 +8,8 @@ import {
 	addTeamsUser,
 	joinPortalRoom,
 	startChat,
-	waitForContents
+	waitForContents,
+	waitForRedacted
 } from './harness/portal-rooms.js';
 import { ageSubscriptionRenewal } from './harness/postgres.js';
 import { useStack, type Stack } from './harness/stack.js';
@@ -84,13 +85,21 @@ describe('messages whose change notification Graph never sent', () => {
 		expect(contents.map(({ content }) => content['body'])).toEqual(['En retard']);
 	});
 
-	it('leave out a message written before the link, even one Teams modified after it, which the room the link opens shows once, as its history', async () => {
+	it('leave out a message written before the link that the history of its room does not show, even one Teams modified after it', async () => {
 		const user = await stack().registerInternalUser('cara');
 		const { partner } = stack().teams;
 		const teamsUserId = await stack().simulator.addUser(partner.id, user.entry.email, 'Guest');
 		const teamsUser = await addTeamsUser(stack(), 'Dora');
 		const chat = await stack().simulator.createChat('oneOnOne', [teamsUser.id, teamsUserId]);
-		const earlier = await stack().simulator.postMessage(chat.id, teamsUser.id, '<p>Avant</p>');
+		// The history a room opens with goes back thirty days.
+		const longAgo = new Date(Date.now() - 40 * DAY_MS);
+		const older = await stack().simulator.postMessageAt(
+			chat.id,
+			teamsUser.id,
+			'<p>Il y a longtemps</p>',
+			longAgo
+		);
+		await stack().simulator.postMessage(chat.id, teamsUser.id, '<p>Avant</p>');
 		const roomId = await linkAccount(stack(), user, partner.name);
 		const guest = { user, teamsUserId, roomId };
 		await waitForSubscription(stack(), teamsUserId);
@@ -99,20 +108,104 @@ describe('messages whose change notification Graph never sent', () => {
 		await waitForContents(guest, room, 1);
 
 		await stack().simulator.dropNextNotifications(2);
-		await stack().simulator.updateMessage(chat.id, earlier.messageId, '<p>Avant, modifié</p>');
+		await stack().simulator.editMessage(chat.id, older.messageId, '<p>Toujours là</p>');
 		await stack().simulator.postMessage(chat.id, teamsUser.id, '<p>Après</p>');
-		const reads = await countChatListings(stack());
-		await waitUntil(
-			async () => (await countChatListings(stack())) > reads,
-			'a reconciliation once the later message came'
-		);
 		const contents = await waitForContents(guest, room, 2);
+		await waitForChatReads(stack(), chat.id, 2);
+		const later = await guest.user.matrix.fetchMessageContents(room.roomId, room.ghostUserId);
 		const stored = parseLogLines(stack().bridge.process).filter(
-			(line) => line['msg'] === 'inbox item stored' && line['messageId'] === earlier.messageId
+			(line) => line['msg'] === 'inbox item stored' && line['messageId'] === older.messageId
 		);
 
 		expect(contents.map(({ content }) => content['body'])).toEqual(['Avant', 'Après']);
+		expect(later).toHaveLength(2);
 		expect(stored).toEqual([]);
+	});
+});
+
+describe('an edit and a deletion whose change notification Graph never sent', () => {
+	const stack = useStack({
+		internalUsers: ['gina', 'hugo', 'iris'],
+		env: { RECONCILIATION_SECONDS: String(RECONCILIATION_SECONDS) }
+	});
+	afterEach(async () => {
+		await hideIssuedTokens(stack());
+	});
+
+	it('reach the portal room of a chat without a newer message, each once', async () => {
+		const { guest, teamsUser, chat } = await startChat(stack(), 'gina', 'Irma');
+		const { simulator } = stack();
+		const edited = await simulator.postMessage(chat.id, teamsUser.id, '<p>À corriger</p>');
+		const room = await joinPortalRoom(guest);
+		await waitForContents(guest, room, 1);
+		const deleted = await simulator.postMessage(chat.id, teamsUser.id, '<p>À retirer</p>');
+		const shown = await waitForContents(guest, room, 2);
+		// The catch-up reads the chats whose last message came after its cursor: this one's did not.
+		await waitForCatchUps(stack(), 2);
+
+		await simulator.dropNextNotifications(2);
+		await simulator.editMessage(chat.id, edited.messageId, '<p>Corrigé</p>');
+		await simulator.deleteMessage(chat.id, deleted.messageId);
+		const redacted = await waitForRedacted(guest, room, 1);
+		const contents = await waitForContents(guest, room, 3);
+		await waitForChatReads(stack(), chat.id, 2);
+		const later = await guest.user.matrix.fetchMessageContents(room.roomId, room.ghostUserId);
+
+		expect(redacted.map(({ eventId }) => eventId)).toEqual([shown[1]?.eventId]);
+		expect(contents[2]?.content).toMatchObject({
+			'm.new_content': { body: 'Corrigé' },
+			'm.relates_to': { rel_type: 'm.replace', event_id: shown[0]?.eventId }
+		});
+		expect(later).toHaveLength(3);
+	});
+
+	it('reach the portal room the day after one when Teams failed to list the messages of its chat', async () => {
+		const { guest, teamsUser, chat } = await startChat(stack(), 'iris', 'Karl');
+		const { simulator } = stack();
+		const posted = await simulator.postMessage(chat.id, teamsUser.id, '<p>À retirer</p>');
+		const room = await joinPortalRoom(guest);
+		const [shown] = await waitForContents(guest, room, 1);
+		await waitForCatchUps(stack(), 2);
+
+		await simulator.dropNextNotifications(1);
+		await simulator.scriptFaults('listMessagesModified', [{ kind: 'unsent' }]);
+		await simulator.deleteMessage(chat.id, posted.messageId);
+		const redacted = await waitForRedacted(guest, room, 1);
+
+		expect(redacted.map(({ eventId }) => eventId)).toEqual([shown?.eventId]);
+		expect(
+			parseLogLines(stack().bridge.process).filter(
+				(line) => line['msg'] === 'portal room left unread'
+			)
+		).toHaveLength(1);
+	});
+
+	it('reach the portal room for the messages of the history it opened with', async () => {
+		const user = await stack().registerInternalUser('hugo');
+		const { partner } = stack().teams;
+		const { simulator } = stack();
+		const teamsUserId = await simulator.addUser(partner.id, user.entry.email, 'Guest');
+		const teamsUser = await addTeamsUser(stack(), 'Jade');
+		const chat = await simulator.createChat('oneOnOne', [teamsUser.id, teamsUserId]);
+		const edited = await simulator.postMessage(chat.id, teamsUser.id, '<p>À corriger</p>');
+		const deleted = await simulator.postMessage(chat.id, teamsUser.id, '<p>À retirer</p>');
+		const roomId = await linkAccount(stack(), user, partner.name);
+		const guest = { user, teamsUserId, roomId };
+		await waitForSubscription(stack(), teamsUserId);
+		const room = await joinPortalRoom(guest);
+		const shown = await waitForContents(guest, room, 2);
+
+		await simulator.dropNextNotifications(2);
+		await simulator.editMessage(chat.id, edited.messageId, '<p>Corrigé</p>');
+		await simulator.deleteMessage(chat.id, deleted.messageId);
+		const redacted = await waitForRedacted(guest, room, 1);
+		const contents = await waitForContents(guest, room, 3);
+
+		expect(redacted.map(({ eventId }) => eventId)).toEqual([shown[1]?.eventId]);
+		expect(contents[2]?.content).toMatchObject({
+			'm.new_content': { body: 'Corrigé' },
+			'm.relates_to': { rel_type: 'm.replace', event_id: shown[0]?.eventId }
+		});
 	});
 });
 
@@ -186,8 +279,31 @@ describe('messages Graph could not notify while the bridge had no subscription, 
 	});
 });
 
+const DAY_MS = 24 * 60 * 60_000;
 // The catch-up worker's poll.
 const POLL_MS = 1_000;
+
+// Waits for as many more reconciliations, of any link.
+async function waitForCatchUps(running: Stack, count: number): Promise<void> {
+	const before = await countCatchUps(running, 'reconciliation');
+	await waitUntil(
+		async () => (await countCatchUps(running, 'reconciliation')) >= before + count,
+		`${count} more reconciliations`
+	);
+}
+
+// Waits for as many more reads of what changed in the chat, as only a catch-up does.
+async function waitForChatReads(running: Stack, chatId: string, count: number): Promise<void> {
+	const countReads = async (): Promise<number> =>
+		(await running.simulator.listReads()).filter(
+			(read) => read.operation === 'listMessagesModified' && read.chatId === chatId
+		).length;
+	const before = await countReads();
+	await waitUntil(
+		async () => (await countReads()) >= before + count,
+		`${count} more reads of what changed in the chat`
+	);
+}
 
 // A second bridge process on the stack's database, stopped once it started its workers, with the
 // catch-ups its start asked for.
