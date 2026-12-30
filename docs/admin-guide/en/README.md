@@ -244,14 +244,14 @@ The bridge keeps no text, image or file of a message: they stay in Twake Chat an
 | --- | --- |
 | A link: the person's Twake Chat account, their Microsoft account and the token that Microsoft gave for it, encrypted, with the addresses of the people seen in their chats, which the chat command uses | Until the link ends |
 | Which room shows which chat | Until the room closes, once no internal user with a link is left in the chat |
-| The identifiers of a message that crossed, of its images and files, and of the reactions to it, with its time and, for a message written in Twake Chat, its sender | A year, unless LINAGORA set another time, or until the room closes |
+| The identifiers of a message that crossed, of its images and files, and of the reactions to it, with its time and, for a message written in Twake Chat, its sender | Until the room closes, or thirty days after the message is deleted; less if LINAGORA set a time |
 | The address of a file sent to Microsoft Teams | Seven days, unless LINAGORA set another time |
 | The identifiers of the work done, such as the notifications that Microsoft sent and the calls to Twake Chat | Thirty days |
 | The periods in which each person had a link, which the statements count | After the link ends too, and after the bridge is removed |
 
 A backup of the database holds what the bridge erased until the backup expires. LINAGORA's logs name the messages by their identifiers too, never by their text, and are kept for a time of their own.
 
-Once a message's identifiers are erased, an edit, a deletion or a reaction no longer crosses: the other side keeps the message as it was. The bridge bot says so to the person who edits or deletes it in Twake Chat; a message deleted in Microsoft Teams stays in Twake Chat. A person whose link stayed broken for longer than that does not find the older messages of that time in Twake Chat when they link again.
+A message deleted in Microsoft Teams thus disappears from Twake Chat, however old it is, as long as its room is open. If LINAGORA set a time, an edit, a deletion or a reaction no longer crosses past it: the other side keeps the message as it was, and the bridge bot says so to the person who edits or deletes it in Twake Chat. A person whose link stayed broken for longer than that time does not find the older messages of that period in Twake Chat when they link again.
 
 ## LINAGORA's onboarding app
 

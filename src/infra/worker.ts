@@ -10,6 +10,9 @@ export interface WorkerOptions {
 	// One pass runs at a time across the bridge's processes, under this advisory lock.
 	readonly lock: string;
 	readonly pollIntervalMs: number;
+	// How soon the next pass comes after one that the lock, held elsewhere, kept from running: the poll
+	// interval by default, which is long for a worker that shares its lock and seldom runs.
+	readonly heldLockRetryMs?: number;
 	// A pass that runs longer is stuck, and live turns false.
 	readonly stuckAfterMs: number;
 	readonly failureMessage: string;
@@ -70,18 +73,19 @@ export function makeWorker(options: WorkerOptions): Worker {
 	let wakeSignal = new AbortController();
 	let passStartedAt: number | null = null;
 
-	const pause = async (): Promise<void> => {
+	const pause = async (durationMs: number): Promise<void> => {
 		wakeSignal = new AbortController();
 		try {
-			await sleep(options.pollIntervalMs, null, { signal: wakeSignal.signal });
+			await sleep(durationMs, null, { signal: wakeSignal.signal });
 		} catch {
 			wakeRequested = true;
 		}
 	};
-	const runPass = async (): Promise<void> => {
+	// Whether the lock let the pass run, even one that failed.
+	const runPass = async (): Promise<boolean> => {
 		passStartedAt = Date.now();
 		try {
-			await withAdvisoryLockIfFree(options.database.sql, options.lock, () =>
+			return await withAdvisoryLockIfFree(options.database.sql, options.lock, () =>
 				options.runPass(
 					() => stopping,
 					(startedAt) => {
@@ -91,6 +95,7 @@ export function makeWorker(options: WorkerOptions): Worker {
 			);
 		} catch (error: unknown) {
 			reportError(options.logger, error, {}, options.failureMessage);
+			return true;
 		} finally {
 			passStartedAt = null;
 		}
@@ -98,8 +103,9 @@ export function makeWorker(options: WorkerOptions): Worker {
 	const run = async (): Promise<void> => {
 		while (!stopping) {
 			wakeRequested = false;
-			await runPass();
-			if (!wakeRequested && !stopping) await pause();
+			const { pollIntervalMs, heldLockRetryMs = pollIntervalMs } = options;
+			const hasRun = await runPass();
+			if (!wakeRequested && !stopping) await pause(hasRun ? pollIntervalMs : heldLockRetryMs);
 		}
 	};
 

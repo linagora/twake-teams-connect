@@ -16,14 +16,21 @@ import {
 	startChat,
 	waitForContents,
 	waitForNotices,
+	waitForRedacted,
 	waitForTeamsCopy
 } from './harness/portal-rooms.js';
-import { countChatIds, countMessageIds, fetchSendState } from './harness/postgres.js';
+import {
+	ageChatIds,
+	ageNotifications,
+	countChatIds,
+	countMessageIds,
+	fetchSendState
+} from './harness/postgres.js';
 import type { ServiceEnv } from './harness/service-process.js';
 import { useStack, type Stack } from './harness/stack.js';
 import { waitUntil } from './harness/wait.js';
 
-// The default is a year: a second lets a test see what is left once it is over.
+// No retention by default: one of a second lets a test see what is left once it is over.
 const SHORT_RETENTION = { MESSAGE_ID_RETENTION_SECONDS: '1' };
 const REACTION_NOT_SENT = 'Votre réaction à ce message n’a pas pu être transmise à Teams.';
 const CHANGE_TOO_OLD =
@@ -32,7 +39,7 @@ const HANDLED = 'notification handled';
 const PINO_ERROR = 50;
 
 describe('the ids of the messages that crossed', () => {
-	const stack = useStack({ internalUsers: ['ada', 'ben', 'cleo', 'dora'] });
+	const stack = useStack({ internalUsers: ['ada', 'ben', 'cleo', 'dora', 'emil', 'fay'] });
 	// The tokens the bridge's refreshes got join the canaries before the logs of a test are checked.
 	afterEach(async () => {
 		await hideIssuedTokens(stack());
@@ -62,7 +69,60 @@ describe('the ids of the messages that crossed', () => {
 		);
 	});
 
-	it('go once their retention is over, and a change of such a message, from Teams or from Twake Chat, then changes nothing, which the bridge bot tells its author in Twake Chat', async () => {
+	it('live as long as their portal room, so that a message deleted in Teams years after it crossed disappears from Twake Chat', async () => {
+		const { guest, teamsUser, chat } = await startChat(stack(), 'emil', 'Mona');
+		const greeting = await stack().simulator.postMessage(chat.id, teamsUser.id, '<p>Bonjour</p>', [
+			{ id: stack().logGuard.makeCanary(), contentType: 'image/png', bytes: PNG }
+		]);
+		const room = await joinPortalRoom(guest);
+		const shown = await waitForContents(guest, room, 2);
+		const ids = await countChatIds(stack().databaseUrl, chat.id);
+
+		await restartOnceAged(stack(), chat.id, 730);
+		const idsLeft = await countChatIds(stack().databaseUrl, chat.id);
+		await stack().simulator.deleteMessage(chat.id, greeting.messageId);
+		const redacted = await waitForRedacted(guest, room, 2);
+
+		expect(idsLeft).toBe(ids);
+		expect(redacted.map(({ eventId }) => eventId)).toEqual(shown.map(({ eventId }) => eventId));
+	});
+
+	it('go a month after their message was deleted, and leave those of the messages that show', async () => {
+		const { guest, teamsUser, chat } = await startChat(stack(), 'fay', 'Nils');
+		const { simulator } = stack();
+		const deleted = await simulator.postMessage(chat.id, teamsUser.id, '<p>Bonjour</p>', [
+			{ id: stack().logGuard.makeCanary(), contentType: 'image/png', bytes: PNG }
+		]);
+		const room = await joinPortalRoom(guest);
+		const shown = await waitForContents(guest, room, 2);
+		await simulator.postMessage(chat.id, teamsUser.id, '<p>Bonsoir</p>');
+		await waitForContents(guest, room, 3);
+		// The send queue holds what the internal user did to the image, by the image's event.
+		const image = shown[1]?.eventId ?? '';
+		const reaction = await guest.user.matrix.sendReaction(room.roomId, image, '👍');
+		await waitForSent(stack(), reaction);
+		await waitForSent(stack(), await guest.user.matrix.redact(room.roomId, reaction));
+		await simulator.deleteMessage(chat.id, deleted.messageId);
+		await waitForRedacted(guest, room, 2);
+		await waitUntil(
+			async () =>
+				findLogLines(stack(), 'messageId', deleted.messageId, HANDLED).some(
+					({ outcome }) => outcome === 'deleted'
+				),
+			'the deletion handled'
+		);
+		const ids = await countChatIds(stack().databaseUrl, chat.id);
+
+		await restartOnceAged(stack(), chat.id, 29);
+		const idsAfter29Days = await countChatIds(stack().databaseUrl, chat.id);
+		await restartOnceAged(stack(), chat.id, 2);
+		const idsAfter31Days = await countChatIds(stack().databaseUrl, chat.id);
+
+		// Two messages, the image, and the two entries of the send queue; then the message that shows.
+		expect([ids, idsAfter29Days, idsAfter31Days]).toEqual([5, 5, 1]);
+	});
+
+	it('go once the retention that the bridge admin set is over, and a change of such a message, from Teams or from Twake Chat, then changes nothing, which the bridge bot tells its author in Twake Chat', async () => {
 		const { guest, teamsUser, chat } = await startChat(stack(), 'ben', 'Ilse');
 		const { simulator } = stack();
 		const greeting = await simulator.postMessage(chat.id, teamsUser.id, '<p>Bonjour</p>', [
@@ -205,6 +265,28 @@ async function withShortRetention(
 async function restart(stack: Stack, env: ServiceEnv): Promise<void> {
 	expect(await stack.stopBridge()).toBe(0);
 	await stack.startBridgeAgain(env);
+}
+
+// Starts the bridge again with the chat's ids older by the days, and waits for the pass of the purge
+// that its start runs, which says so when it erased something: the notifications handled, made a year
+// older, give it some until it erased them all.
+async function restartOnceAged(stack: Stack, chatId: string, days: number): Promise<void> {
+	await hideIssuedTokens(stack);
+	expect(await stack.stopBridge()).toBe(0);
+	await ageChatIds(stack.databaseUrl, chatId, days);
+	await ageNotifications(stack.databaseUrl, 365);
+	await stack.startBridgeAgain({});
+	await waitUntil(
+		async () => parseLogLines(stack.bridge.process).some(({ msg }) => msg === 'message ids erased'),
+		'a pass of the purge'
+	);
+}
+
+async function waitForSent(stack: Stack, eventId: string): Promise<void> {
+	await waitUntil(
+		async () => (await fetchSendState(stack.databaseUrl, eventId)) === 'sent',
+		'the reaction, or its taking back, in Teams'
+	);
 }
 
 async function waitForNoMessageId(stack: Stack): Promise<void> {

@@ -87,8 +87,9 @@ export interface SendQueueWorkerDeps extends ChatLinkDeps {
 	readonly retries: RetrySettings;
 	// The language of what the Teams users of a chat read, as the file details.
 	readonly bridgeLanguage: Language;
-	// How long the bridge keeps the ids of a message that crossed.
-	readonly messageIdRetentionMs: number;
+	// How long the bridge keeps the ids of a message that crossed, or null for as long as its portal
+	// room.
+	readonly messageIdRetentionMs: number | null;
 	// Null when the bridge admin turned file URLs off.
 	readonly fileUrls: FileUrlSettings | null;
 	// Wakes the outbox relay once a notice waits there.

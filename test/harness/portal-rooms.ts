@@ -142,6 +142,19 @@ export async function waitForContents(
 	}, `${expected} message(s) of the ghost`);
 }
 
+// The ghost's messages in the room that a redaction emptied, once there are as many as expected.
+export async function waitForRedacted(
+	guest: LinkedGuest,
+	room: JoinedRoom,
+	expected: number
+): Promise<TimelineContent[]> {
+	return waitForValue(async () => {
+		const contents = await guest.user.matrix.fetchMessageContents(room.roomId, room.ghostUserId);
+		const redacted = contents.filter(({ content }) => Object.keys(content).length === 0);
+		return redacted.length >= expected ? redacted : null;
+	}, `${expected} message(s) of the ghost redacted`);
+}
+
 // Once the inbox worker runs no pass, as seen at one instant: another may start right after, with
 // no access token yet. A pass keeps the access token it refreshed for a link until it ends, and
 // Graph takes an access token until it expires: a pass that relayed the message a test waited for,

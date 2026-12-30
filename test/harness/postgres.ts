@@ -1435,6 +1435,34 @@ export async function countChatIds(url: string, chatId: string): Promise<number>
 	});
 }
 
+// Makes the ids of the chat's messages older by the days, the time each message's events were redacted
+// included.
+export async function ageChatIds(url: string, chatId: string, days: number): Promise<void> {
+	const times = [
+		['message_mappings', 'relayed_at'],
+		['message_mappings', 'redacted_at'],
+		['relayed_images', 'handled_at'],
+		['relayed_reactions', 'relayed_at'],
+		['sent_reactions', 'sent_at'],
+		['send_queue', 'queued_at']
+	] as const;
+	await withConnection(url, async (sql) => {
+		for (const [table, column] of times) {
+			await sql`
+				update ${sql(table)} set ${sql(column)} = ${sql(column)} - make_interval(days => ${days})
+				where teams_chat_id = ${chatId}
+			`;
+		}
+	});
+}
+
+// Makes the notifications that the inbox holds older by the days.
+export async function ageNotifications(url: string, days: number): Promise<void> {
+	await withConnection(url, async (sql) => {
+		await sql`update inbox set received_at = received_at - make_interval(days => ${days})`;
+	});
+}
+
 async function withConnection<T>(url: string, work: (sql: Sql) => Promise<T>): Promise<T> {
 	const sql = postgres(url, { max: 1, onnotice: () => undefined });
 	try {

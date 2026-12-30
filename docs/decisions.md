@@ -4277,3 +4277,11 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Why: LINAGORA sells the service, so the verdict is its own, as for case 1: a sponsor decides when it signs the contract.
 - Limits: the verdict opens nothing by itself. The sponsor's peak of messages, which the study's ceiling bounds, is measured during the pilot.
 - Scope: `docs/feasibility.md` (§10), `docs/prd.md` (Lot 6), #201, #553.
+
+## 2026-12-30, [Architecture] The ids of a message live as long as its portal room
+
+- Decision: the bridge keeps the ids of a message that crossed as long as its portal room, so that an edit or a deletion made in Teams reaches Twake Chat however old the message is. The ids of a message deleted on both sides go thirty days after. `MESSAGE_ID_RETENTION_SECONDS` has no default any more: set, it erases every id past an age, as before, for a homeserver that itself erases the messages past an age. This replaces the year of "The bridge erases the ids of a message a year after it crossed" (2026-12-29); the thirty days of the work done stay.
+- Decided by: the agent on 2026-12-30, on the maintainer's request to close the open points of a review of the bridge; to be confirmed
+- Why: Microsoft's API terms ask whoever stores data read through its API to keep them up to date and to delete them with their source (clauses 5(a) to 5(d), `docs/feasibility.md` §4.13), as the agent reads them and no lawyer has yet. After a year, a message deleted in Teams stayed in Twake Chat for good. The ids tell who wrote to whom and when, which the portal room tells too, with the messages: erased before it, they protected nobody.
+- Limits: a deletion undone more than thirty days later does not bring the message back to Twake Chat. The messages of a room that closed stay in it as they were, since no link reads the chat any more. A backup holds what was erased until it expires.
+- Scope: `src/modules/retention/`, `src/config.ts`, the migration `0041_deleted_message_ids`, the chart's values, the admin guide, `docs/architecture.md` (#552, Lot 5).

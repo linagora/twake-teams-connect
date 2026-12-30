@@ -26,6 +26,7 @@ import {
 	type LinkAccessDeps
 } from '../link/access.js';
 import { fetchMembersAndSavePeopleSeen } from '../people-seen/people.js';
+import { isPastRetention } from '../retention/age.js';
 import { makeTeamsCorrelationId } from './correlation.js';
 import { showGhostPhotos, showPortalRoomPhoto, type PhotoSource } from './ghost-photos.js';
 import { fetchMemberLinks, makeIsLinked, splitGroupMembers, type LinkRow } from './member-links.js';
@@ -140,8 +141,9 @@ export type NotificationOutcome = (typeof NOTIFICATION_OUTCOMES)[number];
 export interface TeamsToMatrixDeps extends LinkAccessDeps, PortalRoomDeps {
 	// How long after the bridge set a reaction in Teams a read of the message may still not list it.
 	readonly reactionListingMs: number;
-	// How long the bridge keeps the ids of a message that crossed.
-	readonly messageIdRetentionMs: number;
+	// How long the bridge keeps the ids of a message that crossed, or null for as long as its portal
+	// room.
+	readonly messageIdRetentionMs: number | null;
 }
 
 // The reactions the bridge set in Teams for a message, as its record held them before the message
@@ -375,7 +377,7 @@ export async function bridgeNotifiedMessage(
 	const isRelayed = mapped !== null && redactedAt === null;
 	// A catch-up lists as created a message that a reaction or an edit changed since, whatever its age:
 	// once the purge erased its ids, the portal room would show it a second time.
-	if (mapped === null && Date.now() - message.createdAt.getTime() > deps.messageIdRetentionMs) {
+	if (mapped === null && isPastRetention(message.createdAt, deps.messageIdRetentionMs)) {
 		return makeHandled('too_old', ids);
 	}
 	const createdBeforeMs = notified.receivedAt.getTime() - message.createdAt.getTime();
