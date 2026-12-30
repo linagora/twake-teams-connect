@@ -741,7 +741,7 @@ Les interfaces internes de Teams ne sont pas une alternative : elles restent une
 
 T14 et T15 sont restés BLOCKED, avec cet essai pour preuve, jusqu'à l'essai de l'application Teams du Lot 6 (décision du 2026-12-15), qui les fait passer le 2026-12-19 (ci-dessous).
 
-**Cas 2 : verdict proposé, le 2026-12-19** ([#201](https://github.com/linagora/twake-teams-connect/issues/201)), distinct de ceux du cas 1 (PRD, §2 et §10). L'agent le rédige à partir des essais ; le commanditaire décide, et le mainteneur consigne sa décision dans `docs/decisions.md`.
+**Cas 2 : verdict proposé, le 2026-12-19** ([#201](https://github.com/linagora/twake-teams-connect/issues/201)), distinct de ceux du cas 1 (PRD, §2 et §10). L'agent le rédige à partir des essais. Le mainteneur l'accepte le 2026-12-30 ([décisions](decisions.md)).
 
 **Verdict proposé : Conditional Go.** Il ouvre un pilote du cas 2 une fois chacune de ses conditions levée.
 
