@@ -129,7 +129,7 @@ In the test environment, in English, in six parts under a caption each, without 
 
 ## Before each submission
 
-1. The package passes Microsoft's [validation tool](https://dev.teams.microsoft.com/validation), which "automatically checks your app's configurations against the same test cases used during Teams Store validation".
+1. The package passes Microsoft's [validation tool](https://dev.teams.microsoft.com/tools/store-validation), which "automatically checks your app's configurations against the same test cases used during Teams Store validation". The package of the development platform passed on 2026-12-30, with no error and no warning; the account that signed in had a Teams licence and no administrator's role. The package of production, which has another address and another Entra app, passes it again.
 2. The publisher of the app's Microsoft Entra app is verified ([#510](https://github.com/linagora/twake-teams-connect/issues/510)).
 3. Every link of the package and of the listing opens in a private window.
 4. The test tenant has the version submitted in its org catalog, with its administrator's consent; the tenant registry and the web client's `TEAMS_APP_IDS` hold the id that the catalog gave it.
