@@ -65,6 +65,7 @@ import {
 	type TemporaryFailure
 } from '../bridging/retry.js';
 import type { MessageDirection } from '../bridging/schema.js';
+import { fetchGuestRoomUrl } from '../bridging/guest-account-rooms.js';
 import type { AccessCache } from '../link/access.js';
 import { finishChange, prepareChange, type ChangeEntry, type SentChange } from './changes.js';
 import { makeSendPacer, type PacedSend, type SendPacer } from './pacing.js';
@@ -83,6 +84,7 @@ export interface SendQueueWorkerDeps extends ChatLinkDeps {
 	readonly ghosts: GhostDirectory;
 	readonly botRooms: BridgeBotRooms;
 	readonly metrics: Metrics;
+	readonly homeserverName: string;
 	readonly stuckAfterMs: number;
 	readonly retries: RetrySettings;
 	// The language of what the Teams users of a chat read, as the file details.
@@ -142,7 +144,11 @@ const ENDINGS: Readonly<Record<NotSentOutcome, Ending>> = {
 	failed: { state: 'failed', level: 'error', notice: { kind: 'sendFailed' } },
 	unsupported: { state: 'failed', level: 'warn', notice: { kind: 'sendUnsupported' } },
 	unknown: { state: 'unknown', level: 'error', notice: { kind: 'sendUnknown' } },
-	link_broken: { state: 'failed', level: 'warn', notice: { kind: 'sendLinkBroken' } }
+	link_broken: {
+		state: 'failed',
+		level: 'warn',
+		notice: { kind: 'sendLinkBroken', guestRoomUrl: null }
+	}
 };
 
 // What a send needs, once a link of the sender is found in the chat and the text read again.
@@ -898,7 +904,9 @@ async function finishNotSent(
 	// The notice of a reaction, an edit or a deletion answers the event it concerns, whatever stopped it.
 	const notice =
 		notSent.notice ??
-		(entry.kind === 'message' ? ENDINGS[outcome].notice : ENTRY_NOTICES[entry.kind]);
+		(entry.kind === 'message'
+			? await makeMessageNotice(deps, entry, outcome)
+			: ENTRY_NOTICES[entry.kind]);
 	const ended = await deps.database.db.transaction(async (tx) => {
 		const updated = await tx
 			.update(sendQueue)
@@ -931,6 +939,18 @@ async function finishNotSent(
 	}
 	deps.metrics.messages.inc({ direction: TO_TEAMS, outcome });
 	deps.logger[level]({ ...ids, outcome, reason }, 'message not sent');
+}
+
+// A person whose licensed account's link is broken may write to the same Teams user at once, in the
+// room of their guest account's chat.
+async function makeMessageNotice(
+	deps: SendQueueWorkerDeps,
+	entry: SendEntry,
+	outcome: NotSentOutcome
+): Promise<Notice> {
+	return outcome === 'link_broken'
+		? { kind: 'sendLinkBroken', guestRoomUrl: await fetchGuestRoomUrl(deps, entry.teamsChatId) }
+		: ENDINGS[outcome].notice;
 }
 
 // A reaction that goes nowhere, and ends without a notice.

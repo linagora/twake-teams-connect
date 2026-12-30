@@ -589,9 +589,9 @@ export function isAboutLicence(message: string): boolean {
 // How a call to Microsoft failed: an answer with a status other than a success, the wait its
 // Retry-After header asked for, the error code Graph or the token endpoint answered, the AADSTS
 // numbers of a token endpoint's error, the error its WWW-Authenticate challenge named, such as
-// insufficient_claims for a claims challenge, and the setting of the tenant that the words of its
-// message name, where they do; an answer the bridge did not expect; or none, for a request that
-// never left the bridge or one whose answer did not come.
+// insufficient_claims for a claims challenge, the setting of the tenant that the words of its
+// message name, where they do, and whether they name a licence; an answer the bridge did not expect;
+// or none, for a request that never left the bridge or one whose answer did not come.
 export type CallFailure =
 	| {
 			readonly kind: 'answered';
@@ -601,6 +601,7 @@ export type CallFailure =
 			readonly errorCodes: readonly number[];
 			readonly challenge: string | null;
 			readonly blockedBy: InvitationSetting | null;
+			readonly namesLicence: boolean;
 	  }
 	| { readonly kind: 'unexpected' }
 	| { readonly kind: 'unsent' }
@@ -636,10 +637,18 @@ export function toAdapterFailure(failure: CallFailure): FailedResult {
 	if (status === 401) return { ok: false, failure: 'SIGN_IN_REQUIRED' };
 	if (status === 429) return { ok: false, failure: 'RATE_LIMITED', ...wait };
 	if (status >= 500) return { ok: false, failure: 'TRANSIENT', ...wait };
-	if (status === 402 || status === 403) {
-		return { ok: false, failure: 'REFUSED', isForbidden: true };
-	}
+	if (status === 402 || status === 403) return toForbidden(failure, 'REFUSED');
 	return { ok: false, failure: status === 404 ? 'NOT_FOUND' : 'REFUSED' };
+}
+
+function toForbidden(failure: CallFailure, reading: FailedResult['failure']): FailedResult {
+	const namesLicence = failure.kind === 'answered' && failure.namesLicence;
+	return {
+		ok: false,
+		failure: reading,
+		isForbidden: true,
+		...(namesLicence ? { namesLicence } : {})
+	};
 }
 
 // A call's failure as the adapter's result gives it.
@@ -731,10 +740,11 @@ export function toRefreshFailure(failure: CallFailure): AdapterResult<never> {
 // subscriptions, 10 per user and 10,000 per organization, the latter shared by all Teams
 // subscriptions in the tenant (Change notifications overview, updated 2026-04-07, cited in
 // feasibility.md). The page names no error code, and no run has met the quota yet, so any 403 at a
-// creation reads as the quota.
+// creation reads as the quota, but one whose words name a licence, which an account without one got,
+// with the code ExtensionError (run of T11, 2026-12-30).
 export function toSubscriptionCreationFailure(failure: CallFailure): AdapterResult<never> {
-	return isForbidden(failure)
-		? { ok: false, failure: 'QUOTA_REACHED', isForbidden: true }
+	return isForbidden(failure) && !(failure.kind === 'answered' && failure.namesLicence)
+		? toForbidden(failure, 'QUOTA_REACHED')
 		: toAdapterFailure(failure);
 }
 
@@ -762,9 +772,7 @@ function isForbidden(failure: CallFailure): boolean {
 // chat's members (updated 2025-07-23, read 2026-12-24): a 403 reads the same, and a 404 says Graph
 // holds no such chat, user or membership.
 export function toChatCreationFailure(failure: CallFailure): AdapterResult<never> {
-	return isForbidden(failure)
-		? { ok: false, failure: 'UNSUPPORTED', isForbidden: true }
-		: toAdapterFailure(failure);
+	return isForbidden(failure) ? toForbidden(failure, 'UNSUPPORTED') : toAdapterFailure(failure);
 }
 
 // Create chat gives an existing chat back for a 1:1 only (updated 2025-12-03, read 2026-12-24): a
@@ -772,7 +780,5 @@ export function toChatCreationFailure(failure: CallFailure): AdapterResult<never
 // opened a chat, as a send may have reached its own, and is not made again: UNKNOWN. A 403 reads as a
 // 1:1's.
 export function toGroupChatCreationFailure(failure: CallFailure): AdapterResult<never> {
-	return isForbidden(failure)
-		? { ok: false, failure: 'UNSUPPORTED', isForbidden: true }
-		: toSendFailure(failure);
+	return isForbidden(failure) ? toForbidden(failure, 'UNSUPPORTED') : toSendFailure(failure);
 }

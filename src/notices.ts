@@ -195,8 +195,12 @@ const noticeSchema = z.discriminatedUnion('kind', [
 	z.object({ kind: z.literal('sendUnknown') }),
 	// In reply to a message none of the sender's links sent, while one was broken. A group's other
 	// members read it: it names no tenant, and points to the sign-in URL, a secret of the bridge
-	// bot's direct chat with the sender, without carrying it.
-	z.object({ kind: z.literal('sendLinkBroken') }),
+	// bot's direct chat with the sender, without carrying it. In the 1:1's room of a licensed account
+	// that points to the room of a guest account's, whose link still serves, the link to that room.
+	z.object({
+		kind: z.literal('sendLinkBroken'),
+		guestRoomUrl: z.string().nullable().default(null)
+	}),
 	// In reply to an image larger than the bridge sends to Teams, in megabytes, while the bridge
 	// admin turned file URLs off. The homeserver outbox reads back every notice it keeps: a kind
 	// stays while a row may hold it.
@@ -444,7 +448,9 @@ export function renderNotice(
 		case 'sendUnknown':
 			return messages.unknown;
 		case 'sendLinkBroken':
-			return messages.linkBroken;
+			return notice.guestRoomUrl === null
+				? messages.linkBroken
+				: messages.linkBrokenBesideGuest(notice.guestRoomUrl);
 		case 'imageTooLarge':
 			return messages.imageTooLarge(notice.maxMegabytes);
 		case 'fileNotSent':

@@ -702,6 +702,11 @@ export const GERMAN: Catalogue = {
 				'Teams hat diese Nachricht nicht bestätigt: Prüfen Sie in Teams, ob sie angekommen ist. Die Bridge sendet sie nicht erneut, damit sie nicht doppelt ankommt.',
 			linkBroken:
 				'Diese Nachricht wurde nicht an Teams gesendet: Ihre Verknüpfung ist unterbrochen. Um sie wiederherzustellen, öffnen Sie die Anmelde-URL, die der Bridge-Bot Ihnen geschickt hat, oder senden Sie ihm „link“; senden Sie diese Nachricht danach erneut.',
+			linkBrokenBesideGuest: (url) =>
+				[
+					`Diese Nachricht wurde nicht an Teams gesendet: Die Verknüpfung Ihres lizenzierten Kontos ist unterbrochen. Schreiben Sie dieser Person stattdessen in dem Raum, der über Ihr Gastkonto läuft: ${url}`,
+					'Um Ihre Verknüpfung wiederherzustellen, öffnen Sie die Anmelde-URL, die der Bridge-Bot Ihnen geschickt hat, oder senden Sie ihm „link“.'
+				].join('\n'),
 			imageTooLarge: (maxMegabytes) =>
 				`Dieses Bild wurde nicht an Teams gesendet: Es überschreitet ${maxMegabytes} MB, die maximale Größe, die die Bridge dorthin senden kann.`,
 			fileNotSent:

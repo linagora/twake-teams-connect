@@ -82,7 +82,8 @@ describe('a broken link', () => {
 			'zack',
 			'anna',
 			'boris',
-			'clara'
+			'clara',
+			'doris'
 		]
 	});
 	// The tokens the bridge's refreshes got join the canaries before the logs of a test are checked.
@@ -458,6 +459,23 @@ describe('a broken link', () => {
 
 		expect(notice.body).toMatch(LICENCE_NOTICE);
 		await stack().simulator.setTeamsLicence(teamsUserId, true);
+		await relinkFromNotice(stack(), user, notice, home.name);
+		await waitForSubscription(stack(), teamsUserId);
+	});
+
+	// What Graph answered eight minutes after the licence was taken back, to a person who had just
+	// signed in again: the chats, their messages, and a refusal of the subscription alone.
+	it('breaks with a notice that names the Teams licence, not a quota, when Teams refuses in those words the subscription alone', async () => {
+		const { home } = stack().teams;
+		const user = await stack().registerInternalUser('doris');
+		const teamsUserId = await stack().simulator.addUser(home.id, user.entry.email, 'Member');
+		await stack().simulator.scriptFaults('createSubscription', [
+			{ kind: 'forbidden', namesLicence: true }
+		]);
+		const roomId = await linkAccount(stack(), user, home.name);
+		const notice = await waitForBotMessage(stack(), user, roomId, LINK_BROKEN_NOTICE);
+
+		expect(notice.body).toMatch(LICENCE_NOTICE);
 		await relinkFromNotice(stack(), user, notice, home.name);
 		await waitForSubscription(stack(), teamsUserId);
 	});

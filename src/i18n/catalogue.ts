@@ -509,6 +509,9 @@ export interface MessagesTexts {
 	// members read it: it names no tenant, and points to the sign-in URL, a secret of the bridge
 	// bot's direct chat with the sender, without carrying it.
 	readonly linkBroken: string;
+	// The same in the room of a licensed account's 1:1, when the person has a 1:1 with the same Teams
+	// user through a guest account whose link still serves: the link to that chat's portal room.
+	readonly linkBrokenBesideGuest: (url: string) => string;
 	// In reply to an image larger than the bridge sends to Teams, in megabytes, while the bridge
 	// admin turned file URLs off.
 	readonly imageTooLarge: (maxMegabytes: number) => string;

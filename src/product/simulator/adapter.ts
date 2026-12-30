@@ -520,7 +520,8 @@ function makeStatusFailure(status: number): AnsweredFailure {
 		code: null,
 		errorCodes: [],
 		challenge: null,
-		blockedBy: null
+		blockedBy: null,
+		namesLicence: false
 	};
 }
 
@@ -532,7 +533,9 @@ function makeFaultFailure(fault: Exclude<ScriptedFault, { kind: 'unanswered' }>)
 	if (fault.kind === 'claims_challenge') {
 		return { ...makeStatusFailure(401), challenge: 'insufficient_claims' };
 	}
-	if (fault.kind === 'forbidden') return makeStatusFailure(403);
+	if (fault.kind === 'forbidden') {
+		return { ...makeStatusFailure(403), namesLicence: fault.namesLicence ?? false };
+	}
 	const { retryAfterSeconds } = fault;
 	return {
 		...makeStatusFailure(429),

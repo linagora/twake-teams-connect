@@ -138,7 +138,7 @@ const scriptedFaults = z.object({
 				z.object({ kind: z.literal('refused') }),
 				z.object({ kind: z.literal('unauthorized') }),
 				z.object({ kind: z.literal('claims_challenge') }),
-				z.object({ kind: z.literal('forbidden') }),
+				z.object({ kind: z.literal('forbidden'), namesLicence: z.boolean().default(false) }),
 				z.object({ kind: z.literal('unsent') }),
 				z.object({ kind: z.literal('unanswered') })
 			])

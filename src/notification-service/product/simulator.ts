@@ -37,7 +37,8 @@ const PLAIN_ANSWER = {
 	code: null,
 	errorCodes: [],
 	challenge: null,
-	blockedBy: null
+	blockedBy: null,
+	namesLicence: false
 };
 
 const health = z.object({ healthy: z.boolean() });

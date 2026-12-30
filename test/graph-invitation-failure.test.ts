@@ -21,7 +21,8 @@ const answered = (
 	code: null,
 	errorCodes: [],
 	challenge: null,
-	blockedBy
+	blockedBy,
+	namesLicence: false
 });
 
 describe("the setting of a tenant that a refused invitation's message names", () => {

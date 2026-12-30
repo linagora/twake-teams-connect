@@ -703,6 +703,11 @@ export const FRENCH: Catalogue = {
 				'Teams n’a pas confirmé ce message : vérifiez dans Teams s’il est arrivé. La passerelle ne le renvoie pas, pour ne pas le doubler.',
 			linkBroken:
 				'Ce message n’a pas été envoyé dans Teams : votre liaison est rompue. Pour la rétablir, ouvrez l’adresse de connexion que le bot de la passerelle vous a envoyée, ou envoyez-lui link ; renvoyez ensuite ce message.',
+			linkBrokenBesideGuest: (url) =>
+				[
+					`Ce message n’a pas été envoyé dans Teams : la liaison de votre compte sous licence est rompue. Écrivez plutôt à cette personne dans le salon qui passe par votre compte invité : ${url}`,
+					'Pour rétablir votre liaison, ouvrez l’adresse de connexion que le bot de la passerelle vous a envoyée, ou envoyez-lui link.'
+				].join('\n'),
 			imageTooLarge: (maxMegabytes) =>
 				`Cette image n’a pas été envoyée dans Teams : elle dépasse ${maxMegabytes} Mo, la taille que la passerelle peut y envoyer.`,
 			fileNotSent:

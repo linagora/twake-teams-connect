@@ -693,6 +693,11 @@ export const VIETNAMESE: Catalogue = {
 				'Teams chưa xác nhận tin nhắn này: vui lòng kiểm tra trong Teams xem tin nhắn đã đến chưa. Cầu nối không gửi lại tin nhắn, để tránh gửi trùng.',
 			linkBroken:
 				'Tin nhắn này chưa được gửi đến Teams: liên kết của bạn bị gián đoạn. Để khôi phục, vui lòng mở địa chỉ đăng nhập mà bot của cầu nối đã gửi cho bạn, hoặc gửi cho bot “link”; sau đó vui lòng gửi lại tin nhắn này.',
+			linkBrokenBesideGuest: (url) =>
+				[
+					`Tin nhắn này chưa được gửi đến Teams: liên kết của tài khoản có giấy phép của bạn bị gián đoạn. Vui lòng viết cho người này trong phòng sử dụng tài khoản khách của bạn: ${url}`,
+					'Để khôi phục liên kết, vui lòng mở địa chỉ đăng nhập mà bot của cầu nối đã gửi cho bạn, hoặc gửi cho bot “link”.'
+				].join('\n'),
 			imageTooLarge: (maxMegabytes) =>
 				`Ảnh này không được gửi đến Teams: ảnh vượt quá ${maxMegabytes} MB, kích thước tối đa mà cầu nối có thể gửi đến đó.`,
 			fileNotSent: 'Tệp này không được gửi đến Teams: cầu nối không gửi tệp đến đó.',

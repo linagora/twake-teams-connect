@@ -7,6 +7,7 @@ import type { LogIds } from '../../infra/errors.js';
 import type { Logger } from '../../infra/logger.js';
 import type { Notice } from '../../notices.js';
 import type { LinkNoticeSettings } from '../link/breaks.js';
+import { links } from '../link/schema.js';
 import { portalRooms } from './schema.js';
 
 export interface GuestAccountRoomDeps {
@@ -110,6 +111,30 @@ async function findRoomToPoint(
 		.limit(1);
 	if (found === undefined || found.guestTenantId === null) return null;
 	return { ...found, guestTenantId: found.guestTenantId };
+}
+
+// The link to the guest account's room that the chat's own room points to, which a message its broken
+// link did not send names: null without such a room, or when the guest account's link is broken too.
+export async function fetchGuestRoomUrl(
+	{ database, homeserverName }: Pick<GuestAccountRoomDeps, 'database' | 'homeserverName'>,
+	teamsChatId: string
+): Promise<string | null> {
+	const licensed = alias(portalRooms, 'licensed');
+	const guest = alias(portalRooms, 'guest');
+	const [found] = await database.db
+		.select({ roomId: guest.roomId })
+		.from(licensed)
+		.innerJoin(guest, eq(guest.roomId, licensed.pointedRoomId))
+		.innerJoin(
+			links,
+			and(
+				eq(links.matrixUserId, guest.internalUserId),
+				eq(links.tenantId, guest.accountTenantId),
+				isNull(links.brokenAt)
+			)
+		)
+		.where(and(eq(licensed.teamsChatId, teamsChatId), isNull(guest.encryptedAt)));
+	return found === undefined ? null : makeRoomUrl(found.roomId, homeserverName);
 }
 
 // A matrix.to link to the room, through the server that holds it: a link to a room without its

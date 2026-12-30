@@ -399,9 +399,19 @@ function normalizeAnswer<S extends z.ZodType>(
 		const { errorCodes } = error;
 		const code = error.code ?? null;
 		const blockedBy = error.blockedBy ?? null;
+		const namesLicence = error.namesLicence ?? false;
 		return {
 			ok: false,
-			failure: { kind: 'answered', status, retryAfterMs, code, errorCodes, challenge, blockedBy }
+			failure: {
+				kind: 'answered',
+				status,
+				retryAfterMs,
+				code,
+				errorCodes,
+				challenge,
+				blockedBy,
+				namesLicence
+			}
 		};
 	}
 	const parsed = schema.safeParse(answer.body);

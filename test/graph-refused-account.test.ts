@@ -14,14 +14,15 @@ import {
 // account's chats (src/modules/link/breaking-adapter.ts). No Docker: the failures are built as the
 // HTTP client builds them.
 
-const answered = (status: number): CallFailure => ({
+const answered = (status: number, namesLicence = false): CallFailure => ({
 	kind: 'answered',
 	status,
 	retryAfterMs: null,
 	code: null,
 	errorCodes: [],
 	challenge: null,
-	blockedBy: null
+	blockedBy: null,
+	namesLicence
 });
 
 const READINGS = {
@@ -52,6 +53,19 @@ describe('an answer that may refuse the account', () => {
 		expect(toSubscriptionCreationFailure(answered(402))).toMatchObject({ failure: 'REFUSED' });
 		expect(toChatCreationFailure(answered(403))).toMatchObject({ failure: 'UNSUPPORTED' });
 		expect(toChatCreationFailure(answered(402))).toMatchObject({ failure: 'REFUSED' });
+	});
+
+	// Graph answered so, with the code ExtensionError, the subscription of an account whose Teams
+	// licence had been taken back (run of T11, 2026-12-30).
+	it.each(Object.entries(READINGS))('says to %s that its words name a licence', (_call, read) => {
+		expect(read(answered(403, true))).toMatchObject({ isForbidden: true, namesLicence: true });
+		expect(read(answered(403))).not.toHaveProperty('namesLicence');
+	});
+
+	it("is no quota at a subscription's creation when its words name a licence", () => {
+		expect(toSubscriptionCreationFailure(answered(403, true))).toMatchObject({
+			failure: 'REFUSED'
+		});
 	});
 });
 

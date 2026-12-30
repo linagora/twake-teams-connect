@@ -685,6 +685,11 @@ export const ENGLISH: Catalogue = {
 				'Teams did not confirm this message: check in Teams whether it arrived. The bridge does not send it again, so as not to duplicate it.',
 			linkBroken:
 				'This message was not sent to Teams: your link is broken. To restore it, open the sign-in URL the bridge bot sent you, or send it “link”; then send this message again.',
+			linkBrokenBesideGuest: (url) =>
+				[
+					`This message was not sent to Teams: the link of your licensed account is broken. Write to this person instead in the room that goes through your guest account: ${url}`,
+					'To restore your link, open the sign-in URL the bridge bot sent you, or send it “link”.'
+				].join('\n'),
 			imageTooLarge: (maxMegabytes) =>
 				`This image was not sent to Teams: it exceeds ${maxMegabytes} MB, the largest size the bridge can send there.`,
 			fileNotSent: 'This file was not sent to Teams: the bridge does not send files there.',
