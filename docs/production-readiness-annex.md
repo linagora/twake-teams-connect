@@ -194,7 +194,7 @@ Des limites listées le 2026-12-17, [#98](https://github.com/linagora/twake-team
 | Contourner le besoin d'une licence (clause 3(b)(13)) | Ouvert, sans arrêter le pilote, où chacun garde sa licence. L'avis d'un juriste vient avant de rendre la première, et aucune offre ne promet d'ici là d'en supprimer |
 | Garder des données sans politique de conservation (clauses 5(a) à 5(d)) | Les durées sont fixées, et dites dans le guide des administrateurs (§4.3) |
 | La portée des engagements européens pour des lectures en parallèle d'une messagerie concurrente (paragraphe 14(b)) | Condition commune : la lecture d'un juriste, à la charge de LINAGORA (§1) |
-| Microsoft change ses conditions, ou retire une API | Non maîtrisable. Le commanditaire peut revenir à ses licences tant qu'il ne les a pas rendues : raison de plus pour attendre la fin du pilote |
+| Microsoft change ses conditions, ou retire une API | Non maîtrisable. LINAGORA arrête de facturer le jour même, et [rend les messages copiés](deploy.md#when-microsoft-cuts-the-access). Le commanditaire peut revenir à ses licences tant qu'il ne les a pas rendues : raison de plus pour attendre la fin du pilote |
 | Un partenaire refuse que ses messages soient copiés dans Twake Chat | Son administrateur consent, ou non. Le bot annonce le bridge dans chaque salon de Twake Chat ; dans Teams, rien ne l'annonce |
 
 ## 13. Ce qui décidera la généralisation
