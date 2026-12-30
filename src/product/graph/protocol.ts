@@ -578,6 +578,14 @@ export function findInvitationSetting(message: string): InvitationSetting | null
 	return null;
 }
 
+// Whether the message of Graph's refusal names a licence, as "Failed to get license information for
+// the user", which people report to Microsoft (docs/microsoft-events.md). It is told in the logs, for
+// the run that settles what Graph answers to an account without one (T11), and decides nothing: one
+// of those people held a licence, and the sentence may tell a failure of Microsoft's own.
+export function isAboutLicence(message: string): boolean {
+	return /\blicen[cs]e/i.test(message);
+}
+
 // How a call to Microsoft failed: an answer with a status other than a success, the wait its
 // Retry-After header asked for, the error code Graph or the token endpoint answered, the AADSTS
 // numbers of a token endpoint's error, the error its WWW-Authenticate challenge named, such as

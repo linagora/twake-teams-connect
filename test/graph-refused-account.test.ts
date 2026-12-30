@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+	isAboutLicence,
 	toAdapterFailure,
 	toChatCreationFailure,
 	toGroupChatCreationFailure,
@@ -51,5 +52,16 @@ describe('an answer that may refuse the account', () => {
 		expect(toSubscriptionCreationFailure(answered(402))).toMatchObject({ failure: 'REFUSED' });
 		expect(toChatCreationFailure(answered(403))).toMatchObject({ failure: 'UNSUPPORTED' });
 		expect(toChatCreationFailure(answered(402))).toMatchObject({ failure: 'REFUSED' });
+	});
+});
+
+describe('the message of a refusal, of which the logs say only whether it names a licence', () => {
+	it.each([
+		['Failed to get license information for the user.', true],
+		['The user is not LICENSED for the data being accessed.', true],
+		['Insufficient privileges to complete the operation.', false],
+		['', false]
+	])('%j: %s', (message, expected) => {
+		expect(isAboutLicence(message)).toBe(expected);
 	});
 });
