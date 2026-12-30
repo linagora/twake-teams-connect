@@ -12,7 +12,7 @@ Les quatre premières valent pour les trois Conditional Gos.
 | Tous | L'annexe RGPD du même contrat. Elle dit que les messages des partenaires sont copiés dans Twake Chat, dont rien ne les avertit dans Teams, quels identifiants le bridge garde et combien de temps (§4.3) | Le commanditaire, par la même signature | Le même contrat |
 | Tous | La lecture par un juriste de ce contrat, de la copie des messages dans Twake Chat (clauses 3(b)(4), 3(b)(14) et 5(b)) et du paragraphe 14(b) des engagements européens de Microsoft ([étude](feasibility.md), §4.13 et §11, action 3) | LINAGORA | Sa conclusion, consignée. Un avis contraire sur la copie arrête le pilote |
 | Tous | La plateforme prête en production ([#248](https://github.com/linagora/twake-teams-connect/issues/248), puis [#249](https://github.com/linagora/twake-teams-connect/issues/249)) | L'équipe de déploiement, qui merge ; le mainteneur | En staging, le bridge d'une organisation de test, de sa création à un message échangé dans les deux sens, les métriques et les alertes activées, et la base restaurée depuis une copie de l'hébergeur ; puis la même vérification en production |
-| 1:1 | Le compte Twake Chat d'un inconnu, invité dans un salon portail, n'y entre pas (T07) | LINAGORA, avec un second compte dans l'organisation du bridge | T07 à PASS dans le [rapport de tests](test-report.md) |
+| 1:1 | Le compte Twake Chat d'un inconnu, invité dans un salon portail, n'y entre pas (T07). **Levée le 2026-12-30** | LINAGORA, avec un second compte dans l'organisation du bridge | T07 à PASS dans le [rapport de tests](test-report.md) |
 | Groupes | Créer un groupe, y ajouter et en retirer des personnes depuis Twake Chat, avec un compte sous licence et des membres d'un autre tenant ([#18](https://github.com/linagora/twake-teams-connect/issues/18), [#20](https://github.com/linagora/twake-teams-connect/issues/20)) | LINAGORA, avec un compte sous licence et un autre tenant | Les critères ouverts des deux tickets ; à défaut, la limite est annoncée aux personnes du pilote (§11) |
 | Inter-tenants | Un même collaborateur lié par un compte invité dans deux tenants à la fois ([#24](https://github.com/linagora/twake-teams-connect/issues/24)). **Levée les 2026-12-25 et 2026-12-26** | LINAGORA, avec le tenant de test et un tenant d'essai, indépendants | Ses messages ont traversé dans les deux tenants pendant que les deux liaisons tenaient ([rapport de tests](test-report.md#tenant-setup)) |
 | Inter-tenants | Les politiques du tenant du commanditaire (accès conditionnel, consentement, appareils conformes) laissent le bridge agir ([#25](https://github.com/linagora/twake-teams-connect/issues/25)) | L'administrateur de ce tenant, qui ouvre l'URL de connexion ; LINAGORA fait l'essai | Une liaison qui tient et un message dans chaque sens, dans ce tenant |
@@ -44,7 +44,7 @@ Le PRD (§10) demande de juger à part la faisabilité, la conformité, les lice
 
 ### 2.4 Suppression des licences Microsoft
 
-1. **Faisabilité : établie par morceaux.** Un compte invité, sans licence, échange en 1:1 et en groupe, et sa liaison tient. Le passage d'un compte sous licence à un compte invité (T11) n'a tourné que sur le simulateur.
+1. **Faisabilité : établie entre deux tenants d'essai** (T11, 2026-12-30). Une personne est passée d'un compte sous licence à un compte invité, puis sa licence Teams lui a été retirée : Microsoft a refusé son ancien compte en un peu plus de deux minutes, et ses échanges ont continué par le compte invité, à deux et en groupe. Ses partenaires doivent alors lui écrire dans la nouvelle discussion : dans l'ancienne, Teams leur montre leurs messages comme envoyés, et personne ne les lit. Le tenant du commanditaire n'a pas été essayé ([#25](https://github.com/linagora/twake-teams-connect/issues/25)).
 2. **Conformité : non établie.** L'accord que porte le contrat couvre le départ de Teams (clause 3(b)(3), §1). Qu'un compte invité discute à deux et en groupe sans licence est notre lecture de la page de Microsoft sur l'accès invité ; ses conditions de licence ne le disent que des canaux et des réunions. L'avis d'un juriste est attendu avant de rendre la première licence.
 3. **Licences qui restent : inconnues.** Le pilote montre quels tenants partenaires acceptent les comptes invités, et combien de collaborateurs parlent à ceux qui les refusent. Le commanditaire donne les deux réponses qu'il est seul à avoir : qui se sert encore de Teams pour autre chose que ces chats (réunions qu'il organise, équipes, canaux, applications), et quel contrat porte ses licences, avec sa date de renouvellement.
 4. **Exploitabilité : à juger après le pilote**, sur ses mesures.
@@ -79,7 +79,7 @@ LINAGORA fait tourner une plateforme, qui donne à chaque organisation Twake Wor
 | Menace | Ce qui la contient | Ce qui reste | Suite |
 |---|---|---|---|
 | Un bridge compromis atteint les autres | Aucun processus ne lit les réglages, la mémoire ni les fichiers ouverts d'un autre : vérifié sur chaque image avant sa publication ([ADR 0015](adr/0015-close-each-process-of-the-platforms-container-to-the-others.md)). Une base et un rôle Postgres par bridge. Conteneur sans privilège ni droit sur le cluster, système de fichiers en lecture seule | Il garde le certificat de l'application de LINAGORA, commun à tous les bridges, qui n'ouvre aucune discussion à lui seul. Il peut arrêter les autres processus, que la plateforme relance, et recevoir ce qu'elle leur envoie à cet instant | L'audit externe. Un commanditaire qui l'exige a un bridge à lui seul, que le chart déploie déjà |
-| Une personne agit au nom d'une autre | Liste d'autorisation, liaison faite par la personne, tenant et adresse vérifiés, salons fermés | T07 n'a pas vu le compte d'un inconnu | Condition du 1:1 (§1) |
+| Une personne agit au nom d'une autre | Liste d'autorisation, liaison faite par la personne, tenant et adresse vérifiés, salons fermés : une personne non autorisée est restée dehors (T07, 2026-12-30) | Une personne invitée dans un groupe par un membre, puis écartée par le bridge, garde le nom du salon et de ses membres, sans aucun message | Aucune |
 | Le jeton qui écrit au nom des collaborateurs est volé | Scellé, jamais journalisé ; le bridge ne s'en sert que pour une personne liée | Il vaut pour tous les comptes de l'organisation, choix du 2026-12-17 | Aucune : les autres bridges ne peuvent pas le lire (première ligne) |
 | Une fausse notification de Graph | Une valeur secrète par abonnement, comparée en temps constant ; le message est relu dans Graph | Le service ne limite pas le débit de son port public ; la protection de l'Ingress de production n'est pas vérifiée | À vérifier avec [#249](https://github.com/linagora/twake-teams-connect/issues/249) |
 | Une adresse de fichier circule | Adresse impossible à deviner, sept jours, désactivable par l'administrateur | Qui la reçoit ouvre le fichier, choix du 2026-12-12 ([ADR 0008](adr/0008-serve-files-sent-from-twake-chat-at-file-urls.md)) | Aucune |
@@ -164,7 +164,7 @@ La trajectoire du cas 1 :
 
 1. **Pilote.** Chacun garde sa licence. Les personnes du pilote se lient avec un compte invité partout où un partenaire l'accepte.
 2. **Recensement.** Le pilote et les deux réponses du commanditaire disent combien de licences restent (§2.4).
-3. **Bascule.** Les comptes invités remplacent les comptes sous licence, partenaire par partenaire, après T11.
+3. **Bascule.** Les comptes invités remplacent les comptes sous licence, partenaire par partenaire. Chaque personne prévient ses partenaires de lui écrire dans la nouvelle discussion avant que sa licence parte.
 4. **Retrait.** Les licences partent au renouvellement. Pour un contrat de type MCA, Microsoft ne laisse retirer des licences que dans les sept jours qui suivent un achat ou un renouvellement ([Buy or remove licenses](https://learn.microsoft.com/en-us/microsoft-365/commerce/buy-licenses), mise à jour le 2026-12-15, lue le 2026-12-29).
 
 ## 9. Coûts d'exploitation
@@ -214,6 +214,6 @@ Des limites listées le 2026-12-17, [#98](https://github.com/linagora/twake-team
 ## 13. Ce qui décidera la généralisation
 
 1. Les mesures du pilote, face aux cibles du §5.
-2. Le quatrième verdict, avec T11 et les réponses du commanditaire (§2.4).
+2. Le quatrième verdict, avec l'avis du juriste et les réponses du commanditaire (§2.4).
 3. Un audit externe, et l'écart [#553](https://github.com/linagora/twake-teams-connect/issues/553) fermé.
 4. Une seconde personne capable d'exploiter la plateforme, et la décision d'une astreinte ou non.

@@ -235,7 +235,7 @@ If a person cannot link:
 | You | Remove the person from the allowlist | Their links end when the bridge restarts, a few seconds later, and the bridge bot tells them. They leave the rooms of those links' chats. |
 | You | Untick a tenant in their entry with Change | Their link in that tenant ends, and the bridge bot tells them. They leave the rooms of its chats. |
 | You | Disconnect a tenant | See Tenants and connection URLs above. |
-| Your home tenant's admin | Takes back the person's Teams licence | The link of their licensed account breaks within an hour, and the bridge bot tells them. Their rooms stay, with nothing crossing there, and their other links go on. See [Giving back a Teams licence](#giving-back-a-teams-licence) before you take it. |
+| Your home tenant's admin | Takes back the person's Teams licence | The link of their licensed account breaks within an hour, and the bridge bot tells them. Their rooms stay, with nothing crossing there, and their other links go on. If the licence comes back, Microsoft takes a few minutes to recognise it everywhere: the person waits a little before they link again, and starts over if the link breaks once more. See [Giving back a Teams licence](#giving-back-a-teams-licence) before you take it. |
 | The tenant admin | Disables the person's account in Microsoft Entra | The link breaks the next time the bridge refreshes it, which is for each message and at least every 45 minutes. Enabling the account again lets the person link again. |
 | LINAGORA | Removes the bridge, at your request | Every link ends, and the bot tells each person. Their rooms stay with their history, but nothing crosses any more, and the bot and the Microsoft Teams people leave them. |
 
@@ -245,15 +245,16 @@ To stop using the integration, ask LINAGORA to remove the bridge with Contact us
 
 ### Giving back a Teams licence
 
-Ask LINAGORA first whether you can give licences back: a lawyer is still to confirm that a guest account is enough in place of a licence, and this switch has been tried only with a simulator of Microsoft Teams. Start with one person.
+Ask LINAGORA first whether you can give licences back: a lawyer is still to confirm that a guest account is enough in place of a licence. The switch has been tried with one person between two test tenants: start with one person too.
 
-The switch suits someone who uses Teams only for their partners, and has a guest account in each partner's tenant. A chat opened with their licensed account does not move to a guest account: they open a new one from Twake Chat, and their partners have nothing to do. Follow this order:
+The switch suits someone who uses Teams only for their partners, and has a guest account in each partner's tenant. A chat opened with their licensed account does not move to a guest account: they open a new one from Twake Chat, where their partners then write to them. Follow this order:
 
 1. Connect the tenant of each partner the person writes to, and add that tenant to their allowlist entry.
 2. The person links their guest account in each of them, with the sign-in URLs the bot sends. When they send it status, each partner tenant must show an active link.
 3. The person opens each chat again: they send the bot chat followed by the partner's address, or by several addresses of one tenant for a group, then write in the new room. The partner gets the message in a new Teams chat, where the person is marked Guest. For a 1:1, the bot points to the new room in the old one. A group that joins several tenants is made in Teams, by a partner.
-4. Take the Teams licence back in your home tenant. The old rooms can still be read, but nothing crosses there any more.
-5. Untick your home tenant in the person's entry once they no longer need those rooms: they then leave them.
+4. The person asks their partners to write in the new chat from now on. In the old one, Teams will still show a partner's messages as sent, and nobody will read them.
+5. Take the Teams licence back in your home tenant. The old rooms can still be read, but nothing crosses there any more.
+6. Untick your home tenant in the person's entry once they no longer need those rooms: they then leave them.
 
 Keep the licence of anyone who still uses Teams for something else, such as the meetings they organize or your organization's channels.
 

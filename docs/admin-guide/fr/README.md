@@ -235,7 +235,7 @@ Si une personne ne peut pas se lier :
 | Vous | Retirez la personne de la liste d’autorisation | Ses liaisons prennent fin quand la passerelle redémarre, quelques secondes plus tard, et le bot de la passerelle la prévient. Elle quitte les salons des discussions de ces liaisons. |
 | Vous | Décochez un tenant dans son entrée avec Modifier | Sa liaison dans ce tenant prend fin, et le bot de la passerelle la prévient. Elle quitte les salons de ses discussions. |
 | Vous | Déconnectez un tenant | Voir Tenants et URL de connexion ci-dessus. |
-| L’administrateur de votre tenant d’accueil | Retire la licence Teams de la personne | La liaison de son compte sous licence se rompt en moins d’une heure, et le bot de la passerelle l’en prévient. Ses salons restent, sans que rien n’y passe, et ses autres liaisons continuent. Voir [Rendre une licence Teams](#rendre-une-licence-teams) avant de la retirer. |
+| L’administrateur de votre tenant d’accueil | Retire la licence Teams de la personne | La liaison de son compte sous licence se rompt en moins d’une heure, et le bot de la passerelle l’en prévient. Ses salons restent, sans que rien n’y passe, et ses autres liaisons continuent. Si la licence revient, Microsoft met quelques minutes à la reconnaître partout : la personne attend un peu avant de se lier de nouveau, et recommence si la liaison se rompt encore. Voir [Rendre une licence Teams](#rendre-une-licence-teams) avant de la retirer. |
 | L’administrateur du tenant | Désactive le compte de la personne dans Microsoft Entra | La liaison se rompt la prochaine fois que la passerelle la rafraîchit, c’est-à-dire à chaque message et au moins toutes les 45 minutes. Réactiver le compte permet à la personne de se lier de nouveau. |
 | LINAGORA | Retire la passerelle, à votre demande | Toutes les liaisons prennent fin, et le bot prévient chaque personne. Leurs salons restent avec leur historique, mais plus rien ne passe, et le bot et les personnes de Microsoft Teams les quittent. |
 
@@ -245,15 +245,16 @@ Pour cesser d’utiliser l’intégration, demandez à LINAGORA de retirer la pa
 
 ### Rendre une licence Teams
 
-Voyez d’abord avec LINAGORA si vous pouvez rendre des licences : un juriste doit encore confirmer qu’un compte invité suffit à la place d’une licence, et ce passage n’a été essayé qu’avec un simulateur de Microsoft Teams. Commencez par une seule personne.
+Voyez d’abord avec LINAGORA si vous pouvez rendre des licences : un juriste doit encore confirmer qu’un compte invité suffit à la place d’une licence. Ce passage a été essayé avec une personne, entre deux tenants d’essai : commencez vous aussi par une seule personne.
 
-Le passage vaut pour une personne qui ne se sert de Teams que pour ses partenaires, et qui a un compte invité chez chacun d’eux. Une discussion ouverte avec son compte sous licence ne se transfère pas vers un compte invité : la personne en ouvre une nouvelle depuis Twake Chat, sans rien demander à ses partenaires. Suivez cet ordre :
+Le passage vaut pour une personne qui ne se sert de Teams que pour ses partenaires, et qui a un compte invité chez chacun d’eux. Une discussion ouverte avec son compte sous licence ne se transfère pas vers un compte invité : la personne en ouvre une nouvelle depuis Twake Chat, où ses partenaires lui écrivent ensuite. Suivez cet ordre :
 
 1. Connectez le tenant de chaque partenaire à qui la personne écrit, et ajoutez ce tenant à son entrée de la liste d’autorisation.
 2. La personne lie son compte invité dans chacun d’eux, avec les adresses de connexion que le bot lui envoie. Quand elle lui envoie status, chaque tenant partenaire doit y figurer avec une liaison active.
 3. La personne rouvre chaque discussion : elle envoie au bot chat suivi de l’adresse du partenaire, ou de plusieurs adresses d’un même tenant pour un groupe, puis écrit dans le nouveau salon. Le partenaire reçoit le message dans une nouvelle discussion Teams, où la personne est marquée Invité. Pour une discussion à deux, le bot indique le nouveau salon dans l’ancien. Un groupe qui réunit plusieurs tenants se crée dans Teams, par un partenaire.
-4. Retirez la licence Teams dans votre tenant d’accueil. Les anciens salons restent lisibles, mais plus rien n’y passe.
-5. Décochez votre tenant d’accueil dans l’entrée de la personne quand elle n’a plus besoin de ces salons : elle les quitte alors.
+4. La personne demande à ses partenaires de lui écrire désormais dans la nouvelle discussion. Dans l’ancienne, Teams continuera d’afficher leurs messages comme envoyés, et personne ne les lira.
+5. Retirez la licence Teams dans votre tenant d’accueil. Les anciens salons restent lisibles, mais plus rien n’y passe.
+6. Décochez votre tenant d’accueil dans l’entrée de la personne quand elle n’a plus besoin de ces salons : elle les quitte alors.
 
 Gardez la licence d’une personne qui se sert encore de Teams pour autre chose, comme les réunions qu’elle organise ou les canaux de votre organisation.
 

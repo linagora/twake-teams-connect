@@ -6,10 +6,10 @@
 
 | Périmètre | Décision proposée | Ce qui manque encore |
 |---|---|---|
-| Discussions à deux | **Ouvrir le pilote** (Conditional Go) | Voir une personne non autorisée rester hors d'un salon |
+| Discussions à deux | **Ouvrir le pilote** (Conditional Go) | Rien de plus : une personne non autorisée, même invitée, est restée hors des salons |
 | Discussions de groupe | **Ouvrir le pilote** (Conditional Go) | Créer depuis Twake Chat un groupe de plusieurs tenants |
 | Échanges entre tenants | **Ouvrir le pilote** (Conditional Go) | Rien de plus : une même personne a échangé dans deux tenants à la fois |
-| Retrait des licences Teams | **Attendre** la fin du pilote | Les mesures du pilote, l'avis d'un juriste sur les comptes invités et deux réponses du commanditaire (§5) |
+| Retrait des licences Teams | **Attendre** la fin du pilote | L'avis d'un juriste sur les comptes invités, les mesures du pilote et deux réponses du commanditaire (§5). L'essai est fait : sans sa licence, une personne a gardé ses échanges |
 
 Le mainteneur a accepté les trois premières le 2026-12-30. Le pilote compte quelques collaborateurs, qui gardent leur licence Teams jusqu'à la quatrième.
 
@@ -22,7 +22,7 @@ Le commanditaire achète un service : il signe une fois et fait un geste. Le res
 | Le commanditaire | Signer le contrat de service. Il contient son accord pour passer de Teams à Twake Chat, que Microsoft exige, et l'annexe RGPD |
 | Le commanditaire | Faire ouvrir une URL de connexion par l'administrateur de son tenant Microsoft. Chaque partenaire en fait autant |
 | LINAGORA | Faire relire par un juriste ce contrat et, face aux conditions de Microsoft, la copie des messages dans Twake Chat |
-| LINAGORA | Faire les deux essais du §1 |
+| LINAGORA | Faire l'essai du §1 |
 | LINAGORA | Mettre la plateforme en production, après un essai complet en préproduction |
 
 ## 3. Ce que le service rapporte

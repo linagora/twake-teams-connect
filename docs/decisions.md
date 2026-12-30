@@ -4377,7 +4377,15 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 ## 2026-12-30, [Architecture] A refusal that names a licence is about the account, and is no quota
 
 - Decision: amends the decision of 2026-12-13 on Graph's `403` at a subscription's creation, and completes that of 2026-12-30 on an account that Teams refuses every chat. A `403` or a `402` whose message names a licence breaks the link at once, with the notice that names the Teams licence, at a subscription's creation too. A call that names someone else, a chat's creation, an addition or a removal, still asks for the account's chats first, since the licence may be theirs. Any other `403` at a creation stays a quota. A message written in the room of a licensed account whose link is broken gets the link to the guest account's room in reply, when that account's link serves.
-- Decided by: the agent on 2026-12-30, during the run of T11, to be confirmed by the maintainer
+- Decided by: the agent on 2026-12-30, during the run of T11; confirmed by the maintainer on 2026-12-30
 - Why: the run took the Teams licence of a test account back. Eight minutes later, after a new sign-in, Graph served that account its chats and their messages, and refused its subscription alone, in words that name the licence: the bridge told its person that a Microsoft quota was reached. In the old room, it told them to relink, which serves nobody without a licence, while the guest account's room was open.
 - Limits: the words are Microsoft's and may change: the question about the account's chats stays for a refusal without them. With no guest account's room for that Teams user, the reply still speaks of the sign-in URL, and the bot's notice of the broken link says how to write through a guest account.
 - Scope: `src/product/graph/protocol.ts`, `src/modules/link/breaking-adapter.ts`, `src/modules/send-queue/worker.ts`, `src/modules/bridging/guest-account-rooms.ts`, the bot's texts in seven languages, the simulator, `docs/microsoft-events.md`, `docs/architecture.md` (Lot 4).
+
+## 2026-12-30, [Product] T11 runs between two test tenants, before the sponsor's
+
+- Decision: replaces the decision of 2026-12-17 on where T11 runs. It ran on 2026-12-30 between the test tenant, whose licensed account lost its Teams licence for the session, and the trial tenant that invited a guest account for the same person. It passed, and so did T07 in the same session. A run in the sponsor's tenant stays wanted, for its own policies ([#25](https://github.com/linagora/twake-teams-connect/issues/25)).
+- Decided by: the maintainer on 2026-12-30, who gave the go for the session and signed in as the tenant admin of both tenants
+- Why: whether a licence can go back carries the whole saving of the first case, and the trial tenant that ran the last sessions was still open. A decision on licences rests on a real tenant, not on a simulator.
+- Limits: one person, one partner tenant and 39 minutes without a licence. It shows what Microsoft lets a guest account do, not what its terms allow: the lawyer's opinion stays a condition before a licence goes back.
+- Scope: `docs/test-report.md`, the review, the glossary, the brief, the admin guides (Lot 4).
