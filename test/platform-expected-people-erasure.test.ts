@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, afterEach, beforeAll, describe, expect, inject, it } from 'vitest';
 
+import { signAgreement } from './harness/agreements.js';
 import { startFakeHomeserver, type FakeHomeserver } from './harness/fake-homeserver.js';
 import { startFakeWorkplace, type FakeWorkplace } from './harness/fake-workplace.js';
 import { CHART_VERSION } from './harness/platform-bridge.js';
@@ -47,6 +48,7 @@ describe('the erasure of the people chosen with a connection URL', () => {
 		});
 		if (created.status !== 201) throw new Error(`The creation answered ${String(created.status)}`);
 		bridgeId = (created.body as { id: string }).id;
+		await signAgreement(platform, bridgeId);
 	}, 300_000);
 
 	afterEach(() => {

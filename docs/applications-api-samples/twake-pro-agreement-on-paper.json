@@ -1,0 +1,14 @@
+{
+  "status": 200,
+  "body": {
+    "agreement": {
+      "state": "accepted",
+      "acceptedAt": "2026-12-01T12:00:00.000Z",
+      "acceptedBy": "Olivia Martin",
+      "position": "Chief Information Officer",
+      "version": null,
+      "language": null,
+      "text": null
+    }
+  }
+}

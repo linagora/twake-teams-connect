@@ -23,6 +23,8 @@ export interface Seed {
 	// creation stopped at its registration, or one that has its home tenant and did not start, which
 	// all take a deployment that failed.
 	readonly bridge?: 'waiting' | 'failed registration' | 'failed start';
+	// Whether that bridge has the organization's agreement, which it has unless a journey says not.
+	readonly agreement?: boolean;
 	// An organization admin of its own, who administers it alone.
 	readonly admin?: { readonly name: string; readonly organizationName: string };
 }
@@ -42,6 +44,7 @@ export async function seedOrganization(
 			status: seed.status ?? 'succeeded',
 			suspended: seed.suspended ?? false,
 			bridge: seed.bridge ?? null,
+			agreement: seed.agreement ?? true,
 			admin
 		}
 	});

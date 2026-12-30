@@ -50,6 +50,7 @@ export const TRACE_ACTIONS = [
 	'bridge.delete',
 	'tenants.set',
 	'allowlist.set',
+	'agreement.accept',
 	'connection.ask',
 	'connection.revoke',
 	'connection.use',
@@ -62,6 +63,7 @@ export const TRACE_OUTCOMES = [
 	'done',
 	'invalid',
 	'not found',
+	'agreement required',
 	'not running',
 	'exists',
 	'failed'

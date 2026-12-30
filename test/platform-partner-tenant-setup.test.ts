@@ -8,6 +8,7 @@ import {
 } from '../src/platform/connections/microsoft.js';
 import { INVITE_SCOPE, listSessionScopes } from '../src/platform/connections/setup-microsoft.js';
 import { SIGN_IN_SCOPES } from '../src/product/port.js';
+import { signAgreement } from './harness/agreements.js';
 import { Browser, makeSubmissionUrl, readForm, type Page } from './harness/browser.js';
 import { getKeyCanary } from './harness/certificates.js';
 import {
@@ -396,6 +397,7 @@ describe("the platform sets a partner tenant up, invites the guest accounts of i
 		});
 		if (created.status !== 201) throw new Error(`The creation answered ${created.status}`);
 		bridgeId = (created.body as { id: string }).id;
+		await signAgreement(platform, bridgeId);
 		const createdAgain = await platform.callApi('POST', '/bridges', {
 			organizationId: SECOND_ORGANIZATION,
 			serverName: SECOND_SERVER_NAME,
@@ -406,6 +408,7 @@ describe("the platform sets a partner tenant up, invites the guest accounts of i
 			throw new Error(`The second creation answered ${createdAgain.status}`);
 		}
 		secondBridgeId = (createdAgain.body as { id: string }).id;
+		await signAgreement(platform, secondBridgeId);
 		const createdThird = await platform.callApi('POST', '/bridges', {
 			organizationId: THIRD_ORGANIZATION,
 			serverName: THIRD_SERVER_NAME,
@@ -416,6 +419,7 @@ describe("the platform sets a partner tenant up, invites the guest accounts of i
 			throw new Error(`The third creation answered ${createdThird.status}`);
 		}
 		thirdBridgeId = (createdThird.body as { id: string }).id;
+		await signAgreement(platform, thirdBridgeId);
 	}, 300_000);
 
 	afterEach(async () => {

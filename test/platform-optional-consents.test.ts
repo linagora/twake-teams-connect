@@ -8,6 +8,7 @@ import {
 } from '../src/platform/connections/microsoft.js';
 import { GRANT_SCOPE } from '../src/platform/connections/setup-microsoft.js';
 import { EDIT_SCOPES, FILE_SCOPES, PHOTO_SCOPES, SIGN_IN_SCOPES } from '../src/product/port.js';
+import { signAgreement } from './harness/agreements.js';
 import { Browser, makeBoxesSubmissionUrl, readBoxesForm, type Page } from './harness/browser.js';
 import { getKeyCanary } from './harness/certificates.js';
 import { answerOnboardingApp, followSetupPage, followToPlatform } from './harness/connections.js';
@@ -221,6 +222,7 @@ describe('the optional permissions that a tenant admin gives by ticking boxes', 
 			const { id } = created.body as { id: string };
 			if (organization === ORGANIZATION) bridgeId = id;
 			else otherBridgeId = id;
+			await signAgreement(platform, id);
 		}
 		// The first session of the tenant, through the form of the connection URL's page with no box ticked.
 		await session({ role: 'partner' }, { ticked: [] });

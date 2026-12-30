@@ -14,6 +14,7 @@ import {
 	SESSION_SCOPES
 } from '../src/platform/connections/setup-microsoft.js';
 import { SIGN_IN_SCOPES } from '../src/product/port.js';
+import { signAgreement } from './harness/agreements.js';
 import { Browser, makeSubmissionUrl, readForm, type Page } from './harness/browser.js';
 import { getKeyCanary, makeTestCertificate } from './harness/certificates.js';
 import {
@@ -242,6 +243,7 @@ describe('the platform sets a tenant up in its tenant admin’s session', () => 
 		if (created.status !== 201) throw new Error(`The creation answered ${created.status}`);
 		bridge = makePlatformBridge(platform, synapse, (created.body as { id: string }).id);
 		hideRegistrationTokens(platform, workplace, bridge.id);
+		await signAgreement(platform, bridge.id);
 	}, 300_000);
 
 	afterEach(async () => {

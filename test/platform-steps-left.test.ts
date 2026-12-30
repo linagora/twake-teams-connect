@@ -7,6 +7,7 @@ import {
 	makeConsentRedirectUri,
 	makeSignInRedirectUri
 } from '../src/platform/connections/microsoft.js';
+import { signAgreement } from './harness/agreements.js';
 import { Browser, type Page } from './harness/browser.js';
 import { getKeyCanary } from './harness/certificates.js';
 import { answerOnboardingApp, followSetupPage, followToPlatform } from './harness/connections.js';
@@ -203,6 +204,7 @@ describe('a tenant admin whose roles allow part of the setup gets that part done
 		});
 		if (created.status !== 201) throw new Error(`The creation answered ${created.status}`);
 		bridgeId = (created.body as { id: string }).id;
+		await signAgreement(platform, bridgeId);
 	}, 300_000);
 
 	afterEach(async () => {

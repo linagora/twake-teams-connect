@@ -8,6 +8,7 @@ import {
 	makeConsentRedirectUri,
 	makeSignInRedirectUri
 } from '../src/platform/connections/microsoft.js';
+import { signAgreement } from './harness/agreements.js';
 import { makeToken } from './harness/bridge-process.js';
 import { connectAs } from './harness/connections.js';
 import { makeConsoleClient, type ConsoleSession } from './harness/console-client.js';
@@ -203,6 +204,7 @@ describe("the console's tenants of an organization whose bridge runs", () => {
 		});
 		expect(created.status).toBe(201);
 		bridgeId = (created.body as { id: string }).id;
+		await signAgreement(platform, bridgeId);
 		bridge = makePlatformBridge(platform, synapse, bridgeId);
 	}, 300_000);
 

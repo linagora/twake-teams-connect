@@ -97,6 +97,8 @@ export type ConsoleAsk =
 	| { readonly kind: 'not found' }
 	// The bridge neither runs nor waits for its home tenant.
 	| { readonly kind: 'not running' }
+	// The organization has not agreed to be linked with Microsoft Teams.
+	| { readonly kind: 'agreement required' }
 	| { readonly kind: 'home tenant exists' }
 	// The body names a tenant that the organization's bridge does not hold.
 	| { readonly kind: 'tenant not found' }
@@ -311,6 +313,7 @@ export function makeTenantChanges({ bridges }: TenantChangesDeps): TenantChanges
 					};
 				case 'not found':
 				case 'not running':
+				case 'agreement required':
 				case 'home tenant exists':
 				case 'tenant not found':
 				case 'by hand':

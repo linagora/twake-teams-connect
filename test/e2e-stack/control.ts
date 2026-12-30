@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { fastify } from 'fastify';
 import { z } from 'zod';
 
+import { signAgreement } from '../harness/agreements.js';
 import type { FakeLdapRest } from '../harness/fake-ldap-rest.js';
 import type { FakeSso } from '../harness/fake-sso.js';
 import type { FakeDeploymentState, FakeOrganization } from '../harness/fake-workplace.js';
@@ -29,6 +30,8 @@ const organizationSchema = z.strictObject({
 	// creation stopped at its registration, or one that got its home tenant and did not start, as the
 	// control plane holds its deployment failed.
 	bridge: z.enum(['waiting', 'failed registration', 'failed start']).nullable().default(null),
+	// Whether that bridge has the organization's agreement, without which it connects no tenant.
+	agreement: z.boolean().default(true),
 	// The person who administers it in Twake Workplace's directory, and whom the SSO's page offers to
 	// sign in as, with the name the directory gives the organization.
 	admin: z
@@ -74,7 +77,7 @@ export async function startControl(deps: ControlDeps): Promise<Control> {
 	app.post('/organizations', async (request, reply) => {
 		const parsed = organizationSchema.safeParse(request.body);
 		if (!parsed.success) return reply.code(400).send({ error: 'invalid' });
-		const { id, domain, status, suspended, bridge, admin } = parsed.data;
+		const { id, domain, status, suspended, bridge, agreement, admin } = parsed.data;
 		if (deps.organizations.has(id)) return reply.code(409).send({ error: 'exists' });
 		if (bridge?.startsWith('failed') === true && status !== 'failed') {
 			return reply
@@ -114,10 +117,12 @@ export async function startControl(deps: ControlDeps): Promise<Control> {
 			if (created.status !== (bridge === 'failed registration' ? 502 : 201)) {
 				return reply.code(502).send({ error: 'The platform did not make the bridge' });
 			}
+			if (bridge === 'failed registration') return reply.code(201).send({ id });
+			const { id: bridgeId } = createdBridgeSchema.parse(created.body);
+			if (agreement) await signAgreement(deps.platform, bridgeId);
 			if (bridge === 'failed start') {
 				// The home tenant is saved, and the registration that its start asks of the control plane
 				// fails: the bridge keeps waiting, with that step failed.
-				const { id: bridgeId } = createdBridgeSchema.parse(created.body);
 				const tenanted = await deps.platform.callApi('PUT', `/bridges/${bridgeId}/tenants`, {
 					home: { id: randomUUID(), name: 'Seeded tenant', emailDomains: [domain] },
 					partners: []

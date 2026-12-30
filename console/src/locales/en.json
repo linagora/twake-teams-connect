@@ -241,6 +241,7 @@
 			"bridgeDelete": "Bridge deletion",
 			"tenantsSet": "Tenants change",
 			"allowlistSet": "Allowlist change",
+			"agreementAccept": "Agreement accepted",
 			"connectionAsk": "Connection URL asked",
 			"connectionRevoke": "Connection URL revoked",
 			"connectionUse": "Connection URL used",
@@ -261,6 +262,7 @@
 			"done": "Done",
 			"invalid": "Refused: invalid",
 			"notFound": "Refused: not found",
+			"agreementRequired": "Refused: agreement to give",
 			"notRunning": "Refused: bridge not running",
 			"exists": "Refused: already exists",
 			"failed": "Failed",
@@ -479,6 +481,7 @@
 			"refused": {
 				"invalid": "The platform did not take the request. Reload the page and try again.",
 				"notFound": "This organization has no bridge yet.",
+				"agreementRequired": "The organization has not given its agreement yet: one of its admins accepts it in Twake Pro, on the Microsoft Teams page. Ask for the URL after that.",
 				"notRunning": "The bridge is being created or deleted: a tenant can be connected once it runs or waits for its home tenant.",
 				"homeTenantExists": "The organization has a home tenant already: a bridge has one."
 			}

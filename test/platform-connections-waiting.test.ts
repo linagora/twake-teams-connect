@@ -5,6 +5,7 @@ import {
 	makeConsentRedirectUri,
 	makeSignInRedirectUri
 } from '../src/platform/connections/microsoft.js';
+import { signAgreement } from './harness/agreements.js';
 import { visit } from './harness/browser.js';
 import { connectAs } from './harness/connections.js';
 import { startFakeMicrosoft, type FakeMicrosoft } from './harness/fake-microsoft.js';
@@ -114,6 +115,7 @@ describe('a tenant admin connects the home tenant of a bridge that waits for it'
 		});
 		if (created.status !== 201) throw new Error(`The creation answered ${created.status}`);
 		bridgeId = (created.body as { id: string }).id;
+		await signAgreement(platform, bridgeId);
 	}, 300_000);
 
 	afterEach(() => {

@@ -4,6 +4,9 @@ import { z } from 'zod';
 import { httpUrl, serverName, tenantId, tenantsSchema } from '../config.js';
 import { isSameSecret } from '../infra/crypto.js';
 import { reportError } from '../infra/errors.js';
+import { signatureSchema } from './agreement/record.js';
+import { findAgreement } from './agreement/store.js';
+import { describeAgreement } from './agreement/view.js';
 import { fetchAllowlistLinks } from './bridges/allowlist-links.js';
 import type { BridgeRunnerDeps } from './bridges/creation.js';
 import { fetchCopiedLinkPeriods } from './bridges/link-periods.js';
@@ -38,6 +41,8 @@ import {
 	changeTenantsOrAllowlistAs,
 	createBridgeAs,
 	deleteBridgeAs,
+	recordAgreementAs,
+	recordInvalidAgreement,
 	recordInvalidAsk,
 	recordInvalidCreation,
 	revokeConnectionAs
@@ -222,6 +227,32 @@ export function registerAdminApi(app: FastifyInstance, deps: BridgeRunnerDeps): 
 					await changeLanguageAs(deps, COMMAND_LINE, request.params.id, request.body)
 				)
 			);
+			// The agreement of the bridge's organization, without which no connection URL is given: what
+			// was accepted, or the text to accept.
+			api.get<{ Params: { id: string } }>('/bridges/:id/agreement', async (request, reply) => {
+				const bridge = await findBridge(deps.database, request.params.id);
+				if (bridge === null) return sendNotFound(reply);
+				return reply.send(describeAgreement(await findAgreement(deps.database, bridge.id)));
+			});
+			// An agreement signed on paper: its admin accepts it online in Twake Pro.
+			api.post<{ Params: { id: string } }>('/bridges/:id/agreement', async (request, reply) => {
+				const signed = signatureSchema.safeParse(request.body);
+				if (!signed.success) {
+					await recordInvalidAgreement(deps, COMMAND_LINE, request.params.id);
+					return reply
+						.code(400)
+						.send({ error: 'invalid', issues: signed.error.issues.map(toChangeIssue) });
+				}
+				const result = await recordAgreementAs(deps, COMMAND_LINE, request.params.id, signed.data);
+				switch (result.kind) {
+					case 'recorded':
+						return reply.code(201).send(describeAgreement(result.agreement));
+					case 'exists':
+						return reply.code(409).send({ error: result.kind });
+					case 'not found':
+						return sendNotFound(reply);
+				}
+			});
 			// The URL a tenant admin opens to connect their tenant to the bridge, which is only here.
 			api.post<{ Params: { id: string } }>('/bridges/:id/connections', async (request, reply) => {
 				const parsed = connectionRequestSchema.safeParse(request.body);
@@ -264,6 +295,7 @@ export function registerAdminApi(app: FastifyInstance, deps: BridgeRunnerDeps): 
 						return reply
 							.code(409)
 							.send({ error: 'not running', bridge: await toBridgeView(result.bridge) });
+					case 'agreement required':
 					case 'home tenant exists':
 					case 'by hand':
 						return reply.code(409).send({ error: result.kind });

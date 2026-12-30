@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, afterEach, beforeAll, describe, expect, inject, it } from 'vitest';
 
+import { signAgreement } from './harness/agreements.js';
 import { callApplication, type ApplicationAnswer } from './harness/applications.js';
 import { makeToken } from './harness/bridge-process.js';
 import { makeOnboardingSettings } from './harness/certificates.js';
@@ -274,6 +275,7 @@ describe('what Twake Pro and the Twake dashboard read of the platform', () => {
 			},
 			201
 		);
+		await signAgreement(platform, globex);
 		const hooli = await createBridge(
 			{
 				organizationId: 'hooli',
@@ -314,6 +316,7 @@ describe('what Twake Pro and the Twake dashboard read of the platform', () => {
 			},
 			201
 		);
+		await signAgreement(platform, acme);
 		// The platform's session set its home tenant up, with the optional permissions that its tenant admin
 		// ticked, all three, and stopped at a step in its partner's, where its tenant admin ticked none.
 		await saveTenantSetup(platform.databaseUrl, acme, ACME_HOME.id, {

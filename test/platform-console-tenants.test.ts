@@ -5,6 +5,7 @@ import {
 	makeConsentRedirectUri,
 	makeSignInRedirectUri
 } from '../src/platform/connections/microsoft.js';
+import { signAgreement } from './harness/agreements.js';
 import { visit } from './harness/browser.js';
 import { answerConsent, connectAs, followToPlatform, startConsent } from './harness/connections.js';
 import { makeConsoleClient, type ConsoleSession } from './harness/console-client.js';
@@ -110,7 +111,9 @@ describe("the console's tenants of an organization", () => {
 			twakeChatUrl: `https://chat.${organizationId}.example.test`
 		});
 		expect(created.status).toBe(201);
-		return (created.body as { id: string }).id;
+		const { id } = created.body as { id: string };
+		await signAgreement(platform, id);
+		return id;
 	};
 	// The trace of an organization, newest first, as a platform admin reads it.
 	const readTrace = async (organizationId: string): Promise<readonly TracedChange[]> => {

@@ -84,7 +84,8 @@ export type BridgeCreation =
 // Why the platform gave no connection URL: the bridge's state takes none now, or has its home tenant
 // already, or the organization has no bridge, or the request was not one. The platform's own codes,
 // which the console words in each language.
-export type ConnectionAskRefusal = 'invalid' | 'not found' | 'not running' | 'home tenant exists';
+export type ConnectionAskRefusal =
+	'invalid' | 'not found' | 'agreement required' | 'not running' | 'home tenant exists';
 
 export type ConnectionAsk =
 	| { readonly kind: 'asked'; readonly connection: GivenConnection }

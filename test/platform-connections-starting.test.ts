@@ -6,6 +6,7 @@ import {
 	makeConsentRedirectUri,
 	makeSignInRedirectUri
 } from '../src/platform/connections/microsoft.js';
+import { signAgreement } from './harness/agreements.js';
 import { visit, type Page } from './harness/browser.js';
 import { connectAs } from './harness/connections.js';
 import { startFakeMicrosoft, type FakeMicrosoft } from './harness/fake-microsoft.js';
@@ -101,7 +102,9 @@ describe('a tenant admin whose connection starts the bridge', () => {
 			twakeChatUrl: TWAKE_CHAT_URL
 		});
 		if (created.status !== 201) throw new Error(`The creation answered ${created.status}`);
-		return (created.body as { id: string }).id;
+		const { id } = created.body as { id: string };
+		await signAgreement(platform, id);
+		return id;
 	};
 	// A URL for a tenant to connect, with its id, whose token joins the canaries: no log line may hold it.
 	const askConnection = async (

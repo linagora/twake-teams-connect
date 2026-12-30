@@ -6,6 +6,7 @@ import {
 	makeConsentRedirectUri,
 	makeSignInRedirectUri
 } from '../src/platform/connections/microsoft.js';
+import { signAgreement } from './harness/agreements.js';
 import { Browser, type Page } from './harness/browser.js';
 import { getKeyCanary } from './harness/certificates.js';
 import { answerOnboardingApp, followSetupPage, followToPlatform } from './harness/connections.js';
@@ -218,6 +219,7 @@ describe('the departures of a tenant that a session set up', () => {
 			const { id } = created.body as { id: string };
 			if (organization === ORGANIZATION) bridgeId = id;
 			else otherBridgeId = id;
+			await signAgreement(platform, id);
 		}
 		// The first organization's tenant is connected by a session, which finds nobody, and its three people
 		// are named, so that the session that follows invites and assigns them.

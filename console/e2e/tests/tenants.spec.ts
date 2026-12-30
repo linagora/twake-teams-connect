@@ -19,6 +19,7 @@ import {
 	findConnectedTenants,
 	findConnectedTenantsNoHome,
 	findConnectedTenantsNoPartners,
+	findConnectRefused,
 	findCorrectTenantField,
 	findCorrectTenantFieldError,
 	findCorrectTenantRefused,
@@ -393,6 +394,29 @@ for (const locale of LOCALES) {
 			// Gone: the platform's page says that the URL was revoked.
 			expect(revokedAnswer?.status()).toBe(410);
 			await tenantAdminContext.close();
+			await expectNoA11yViolations(page);
+		});
+
+		test('an organization admin is sent to Twake Pro for the agreement, without which no tenant connects', async ({
+			page,
+			request,
+			stack
+		}) => {
+			const organization = await seedOrganization(request, stack, {
+				name: 'no-agreement',
+				bridge: 'waiting',
+				agreement: false,
+				admin: { name: 'Olga Fournier', organizationName: 'Acme Industries' }
+			});
+
+			await page.goto(stack.consoleUrl);
+			await signInAs(page, getAdmin(organization));
+			await findNavigationLink(page, 'tenants').click();
+			await findAskHomeConnection(page).click();
+
+			await expect(findConnectRefused(page)).toHaveText(words.connect.agreementRequired);
+			await expect(findGivenConnectionUrl(page)).toHaveCount(0);
+			await expect(findPendingConnectionsEmpty(page)).toBeVisible();
 			await expectNoA11yViolations(page);
 		});
 
