@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { makeOpenedAnswer } from './harness/chat-answers.js';
 import {
+	askBot,
 	hideIssuedTokens,
 	requestSignInUrls,
 	signIn,
@@ -68,7 +70,7 @@ async function fetchTeamsContents(stack: Stack, chatId: string): Promise<(string
 const DAY_MS = 24 * 60 * 60_000;
 
 describe('an internal user who moves to a guest account', () => {
-	const stack = useStack({ internalUsers: ['lina', 'mona'] });
+	const stack = useStack({ internalUsers: ['lina', 'mona', 'nina'] });
 	afterEach(async () => {
 		await hideIssuedTokens(stack());
 	});
@@ -177,6 +179,58 @@ describe('an internal user who moves to a guest account', () => {
 			[oldRoom.ghostUserId, 'Il y a trois jours'],
 			[bot, makeMoveNotice(partner.name, newRoom.roomId)]
 		]);
+		expect(stack().logGuard.findViolations(stack().bridge.process)).toEqual([]);
+	});
+
+	// What a sponsor that takes a Teams licence back asks of the person, and of no partner of theirs.
+	it('opens the new chat by themselves with the chat command, and goes on in it once the licence of their account is taken back', async () => {
+		const nina = await stack().registerInternalUser('nina');
+		const { home, partner } = stack().teams;
+		const links = await linkBothAccounts(stack(), nina);
+		const [{ id: subscriptionId }, rita] = [
+			await waitForSubscription(stack(), links.licensed.teamsUserId),
+			await addTeamsUser(stack(), 'Rita', partner)
+		];
+		const oldChat = await stack().simulator.createChat('oneOnOne', [
+			rita.id,
+			links.licensed.teamsUserId
+		]);
+		await stack().simulator.postMessage(oldChat.id, rita.id, '<p>Avant</p>');
+		const oldRoom = await joinPortalRoom(links.licensed);
+		await waitForContents(links.licensed, oldRoom, 1);
+
+		const answer = await askBot(stack(), nina, links.guest.roomId, `chat ${rita.email}`);
+		const newRoom = await joinNextPortalRoom(links, [oldRoom]);
+		await waitForRoomMessages(links.licensed, oldRoom.roomId, 3);
+		await stack().simulator.setTeamsLicence(links.licensed.teamsUserId, false);
+		await stack().simulator.sendLifecycleEvent(subscriptionId, 'reauthorizationRequired');
+		await waitForBotMessage(stack(), nina, links.licensed.roomId, /est rompue/);
+		const newChat = (await stack().simulator.listChatsOf(rita.id)).find(
+			({ id }) => id !== oldChat.id
+		);
+		const written = await nina.matrix.sendText(newRoom.roomId, 'Depuis Twake Chat');
+		await waitForTeamsCopy(stack(), newChat?.id ?? '', links.guest, written);
+		await stack().simulator.postMessage(newChat?.id ?? '', rita.id, '<p>Bien reçu</p>');
+		await waitForContents(links.guest, newRoom, 1);
+		const status = await askBot(stack(), nina, links.guest.roomId, 'status');
+
+		const bot = stack().botUserId;
+		expect(answer).toBe(makeOpenedAnswer(rita.email));
+		expect(newRoom.roomId).not.toBe(oldRoom.roomId);
+		expect(await fetchTimeline(links, oldRoom)).toEqual([
+			[bot, FRENCH_OPENING_NOTICE],
+			[oldRoom.ghostUserId, 'Avant'],
+			[bot, makeMoveNotice(partner.name, newRoom.roomId)]
+		]);
+		expect([...(newChat?.memberIds ?? [])].sort()).toEqual(
+			[links.guest.teamsUserId, rita.id].sort()
+		);
+		expect(await fetchTeamsContents(stack(), newChat?.id ?? '')).toEqual([
+			[links.guest.teamsUserId, 'Depuis Twake Chat'],
+			[rita.id, '<p>Bien reçu</p>']
+		]);
+		expect(status).toContain(`• ${home.name} : rompue`);
+		expect(status).not.toContain(`• ${partner.name} : rompue`);
 		expect(stack().logGuard.findViolations(stack().bridge.process)).toEqual([]);
 	});
 });
