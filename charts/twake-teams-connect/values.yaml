@@ -281,6 +281,13 @@ platform:
     host: ''
     annotations: {}
     tlsSecretName: ''
+  # A NetworkPolicy, for a cluster that applies them: the public listener takes anyone, the internal
+  # one the peers of internalFrom alone, written as in the policy's own `from`, and nothing else
+  # reaches the pod. List the organizations' homeservers, Prometheus where it reads the metrics, and
+  # the back ends of Twake Pro and of the Twake dashboard where they have a token.
+  networkPolicy:
+    enabled: false
+    internalFrom: []
   # An estimate, unmeasured: the bridge alone used 234 MiB when idle in the development stack on
   # 2026-12-06, and the platform runs one bridge process per organization in this pod, so that the
   # request holds the platform and a bridge, and the limit about a dozen bridges.

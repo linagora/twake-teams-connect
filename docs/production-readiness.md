@@ -42,10 +42,10 @@ Pour LINAGORA, héberger le bridge ou l'onglet coûte une douzaine d'euros par m
 
 - **Des limites.** La mise en forme, les sondages et les autocollants ne passent pas. Tant que son essai n'est pas fait, un groupe de plusieurs tenants se crée dans Teams. Les salons reliés à Teams ne sont pas chiffrés de bout en bout.
 - **Une dépendance à Microsoft**, qui peut changer ses API ou ses conditions, ou juger qu'un compte invité sert à éviter une licence. Les licences Teams restent donc en place pendant le pilote.
-- **Une isolation incomplète.** Un bridge piraté pourrait atteindre ceux des autres commanditaires : le pilote en réunit très peu.
+- **Un conteneur partagé.** Un bridge piraté ne lit pas les secrets des autres ([ADR 0015](adr/0015-close-each-process-of-the-platforms-container-to-the-others.md)), mais il peut les arrêter : le pilote en réunit très peu.
 - **Une seule personne** pour exploiter et corriger, en heures ouvrées.
 
 ## 5. Ce qui décidera de la suite
 
-1. **Généraliser**, si les mesures du pilote atteignent leurs [cibles](production-readiness-annex.md#5-supervision), si un audit externe est passé, si les bridges sont isolés les uns des autres ([#554](https://github.com/linagora/twake-teams-connect/issues/554)) et si une seconde personne sait exploiter la plateforme.
+1. **Généraliser**, si les mesures du pilote atteignent leurs [cibles](production-readiness-annex.md#5-supervision), si un audit externe, isolation des bridges comprise, est passé et si une seconde personne sait exploiter la plateforme.
 2. **Rendre les licences Teams**, partenaire par partenaire, une fois qu'un juriste a confirmé qu'un compte invité suffit ; d'ici là, aucune offre ne promet d'en supprimer. Le pilote montre quels partenaires acceptent les comptes invités. Le commanditaire dit qui se sert encore de Teams pour autre chose, et quand son contrat se renouvelle.

@@ -461,6 +461,27 @@ expect 'platform grace period after its deadline' \
 	"$(render_platform_deployment --set platform.config.shutdownDeadlineMs=60000 |
 		sed -n 's/^ *terminationGracePeriodSeconds: //p')" '70'
 
+# Asked for, a NetworkPolicy leaves the public listener to anyone and the internal one to the peers
+# that the values list. Without any, it would leave it to anyone too: the chart refuses.
+platform_peers=(--set platform.networkPolicy.enabled=true --set-json
+	'platform.networkPolicy.internalFrom=[{"namespaceSelector":{"matchLabels":{"team":"chat"}}},{"podSelector":{"matchLabels":{"app":"prometheus"}}}]')
+render_network_policy() {
+	render "${platform[@]}" "${platform_secret[@]}" "$@" --show-only templates/platform/networkpolicy.yaml
+}
+expect 'no network policy by default' \
+	"$(render "${platform[@]}" "${platform_secret[@]}" | grep -c '^kind: NetworkPolicy$' || true)" '0'
+expect_refusal 'network policy without peers' 'platform.networkPolicy.internalFrom' \
+	"${platform[@]}" "${platform_secret[@]}" --set platform.networkPolicy.enabled=true
+render_network_policy "${platform_peers[@]}" | validate
+expect 'network policy ports and peers' \
+	"$(render_network_policy "${platform_peers[@]}" |
+		sed -n '/^  ingress:/,$p' | sed -n 's/^ *- port: //p; s/^ *from:$/from/p; s/^ *team: //p; s/^ *app: //p' | tr '\n' ' ')" \
+	'public internal from chat prometheus '
+expect 'network policy pods' \
+	"$(render_network_policy "${platform_peers[@]}" |
+		sed -n '/^  podSelector:/,/^  policyTypes:/s/^ *app.kubernetes.io\/name: //p')" \
+	'twake-teams-connect-platform'
+
 # The organizations' homeservers reach the internal listener through the platform's Service, and
 # browsers and Graph the public one, under the Ingress's host unless the values name another.
 expect 'platform internal URL' "$(platform_env_value PLATFORM_INTERNAL_URL)" \

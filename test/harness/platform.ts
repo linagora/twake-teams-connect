@@ -29,7 +29,7 @@ import { HOST_FROM_CONTAINERS, LISTEN_HOST_FOR_CONTAINERS } from './synapse.js';
 import { waitUntil } from './wait.js';
 
 // The bridges the platform starts run from the sources too, as the tests run every service.
-const BRIDGE_COMMAND = [
+export const BRIDGE_COMMAND: readonly string[] = [
 	process.execPath,
 	'--import',
 	'tsx',

@@ -4294,6 +4294,14 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Limits: a deletion undone more than thirty days later does not bring the message back to Twake Chat. The messages of a room that closed stay in it as they were, since no link reads the chat any more. A backup holds what was erased until it expires.
 - Scope: `src/modules/retention/`, `src/config.ts`, the migration `0041_deleted_message_ids`, the chart's values, the admin guide, `docs/architecture.md` (#552, Lot 5).
 
+## 2026-12-30, [Architecture] A bridge reads no other process of the platform's container
+
+- Decision: the image's user runs its programs without being able to read them, and no signal opens Node's debugger, so that no process of the platform's container reads the settings, the memory or the open files of another ([ADR 0015](adr/0015-close-each-process-of-the-platforms-container-to-the-others.md), #554). CI proves it on each image before it is published. The chart offers a NetworkPolicy for the platform, off by default, that leaves its internal listener to the peers that the values list. This lifts the risk that "The platform reads, creates and updates every Secret of the organizations' namespace, and its bridges share its container" (2026-12-19) accepted for the pilot; ADR 0009 stays.
+- Decided by: the agent on 2026-12-30, on the maintainer's request to close the open points of a review of the bridge; to be confirmed
+- Why: that review asks for the isolation of the organizations before a shared production. A pod or a user for each bridge needs rights that the platform does without, where this needs none, and costs 163 MB in the image.
+- Limits: a hacked bridge still stops the others, and shares with them the pod's memory and the certificate of LINAGORA's app; the external audit weighs it. The notification service keeps no NetworkPolicy (2026-12-17). The platform's credential on the directory keeps every right until the directory's deployment limits each service to its routes, which ldap-rest's `core/auth/authzPerRoute` does.
+- Scope: `Dockerfile`, `.github/check-processes-apart.sh`, `src/platform/bridges/processes.ts`, the chart, `docs/deploy.md`, `docs/production-readiness.md` and its annex (#554, Lot 5).
+
 ## 2026-12-30, [Architecture] The reconciliation reads what changed in every portal room, once a day
 
 - Decision: once a day and for each link, the reconciliation lists every chat of the link, and no longer only those with a new message, then reads in the chat of each portal room the messages modified since that room's last such read. An edit or a deletion that Graph never notified thus reaches Twake Chat within a day, however long ago the chat's last message came, for a message that opened with the room's history too. A group's chat is read once a day for all its links. The reconciliation has a clock of its own: a read asked for by a restart or a new subscription does not put it off.
