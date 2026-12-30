@@ -578,6 +578,14 @@ export function findInvitationSetting(message: string): InvitationSetting | null
 	return null;
 }
 
+// Whether the message of Graph's refusal names a licence, as "Failed to get license information for
+// the user", which people report to Microsoft (docs/microsoft-events.md). It is told in the logs, for
+// the run that settles what Graph answers to an account without one (T11), and decides nothing: one
+// of those people held a licence, and the sentence may tell a failure of Microsoft's own.
+export function isAboutLicence(message: string): boolean {
+	return /\blicen[cs]e/i.test(message);
+}
+
 // How a call to Microsoft failed: an answer with a status other than a success, the wait its
 // Retry-After header asked for, the error code Graph or the token endpoint answered, the AADSTS
 // numbers of a token endpoint's error, the error its WWW-Authenticate challenge named, such as
@@ -615,7 +623,9 @@ export type CallResult<T> =
 // 2026-12-13). A claims challenge comes as a 401 whose challenge names insufficient_claims, and
 // Graph sends one "only if the calling client app declares that it's capable of handling them",
 // which the bridge does not (Claims challenges, updated 2026-12-05, read 2026-12-13): one sent all
-// the same reads as any 401, since only the user's sign-in can satisfy its claims.
+// the same reads as any 401, since only the user's sign-in can satisfy its claims. A 402 reads as a
+// 403, a refusal of the account: a page that Microsoft retired with the metered Teams APIs gave it to
+// the messages read for an unlicensed user (docs/microsoft-events.md); no run has met one.
 export function toAdapterFailure(failure: CallFailure): FailedResult {
 	if (failure.kind === 'unsent' || failure.kind === 'unanswered') {
 		return { ok: false, failure: 'TRANSIENT' };
@@ -626,7 +636,9 @@ export function toAdapterFailure(failure: CallFailure): FailedResult {
 	if (status === 401) return { ok: false, failure: 'SIGN_IN_REQUIRED' };
 	if (status === 429) return { ok: false, failure: 'RATE_LIMITED', ...wait };
 	if (status >= 500) return { ok: false, failure: 'TRANSIENT', ...wait };
-	if (status === 403) return { ok: false, failure: 'REFUSED', isForbidden: true };
+	if (status === 402 || status === 403) {
+		return { ok: false, failure: 'REFUSED', isForbidden: true };
+	}
 	return { ok: false, failure: status === 404 ? 'NOT_FOUND' : 'REFUSED' };
 }
 

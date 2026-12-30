@@ -4357,3 +4357,11 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Why: tried on the simulator, someone in that case read only that their message could not be sent, received nothing more and was never told; one linked without a licence read that a quota was reached, which it was not. The sponsor's aim is to give licences back, so that this is the ordinary end of a licensed account's link.
 - Limits: that Graph answers `403` to such an account is an inference from Microsoft's page on authorization errors: no run has met it, and T11 will. If it answers otherwise, nothing changes from today. Each `403` costs one more call. A guest account that Teams refuses every chat gets the same words.
 - Scope: `src/modules/link/breaking-adapter.ts`, `src/product/graph/protocol.ts`, the bridge bot's notices in seven languages, the simulator, the admin guide (Lot 4).
+
+## 2026-12-30, [Architecture] A 402 of Graph's is read as a 403
+
+- Decision: completes the decision above. A `402` may refuse the account as a `403` does: the shared adapter asks for one page of the account's chats, and breaks the link if that is refused too. A quota at a subscription's creation, and a chat that Teams will not open, stay a `403`'s alone.
+- Decided by: the agent on 2026-12-30; to be confirmed with the decision above
+- Why: a page of Microsoft's gave a `402` to an unlicensed user's reads while the Teams APIs were metered. T11 asks a real session of the maintainer: whichever of the two answers Graph gives there, the same session shows the notice.
+- Limits: no run has met a `402`. Two people report to Microsoft a refusal that names the licence, one of them with a `403`.
+- Scope: `src/product/graph/protocol.ts`, `docs/microsoft-events.md` (Lot 4).

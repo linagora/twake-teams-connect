@@ -9,6 +9,7 @@ import { CLIENT_ASSERTION_TYPE, makeClientAssertion } from '../client-assertion.
 import type { TeamsAdapter } from '../port.js';
 import {
 	findInvitationSetting,
+	isAboutLicence,
 	type CallFailure,
 	type CallResult,
 	type InvitationSetting
@@ -421,22 +422,26 @@ function reportUnexpected(
 	return { ok: false, failure: { kind: 'unexpected' } };
 }
 
-// The error code Graph or the token endpoint answered, the token endpoint's numbered codes, and the
-// setting of the tenant that a Graph message names.
+// The error code Graph or the token endpoint answered, the token endpoint's numbered codes, the
+// setting of the tenant that a Graph message names, and whether it names a licence: the logs keep that
+// much of the message, whose text may name a person.
 interface DescribedError {
 	readonly code?: string;
 	readonly errorCodes: readonly number[];
 	readonly blockedBy?: InvitationSetting;
+	readonly namesLicence?: true;
 }
 
 function describeError(body: unknown): DescribedError {
 	const graph = graphErrorSchema.safeParse(body);
 	if (graph.success) {
-		const blockedBy = findInvitationSetting(graph.data.error.message ?? '');
+		const message = graph.data.error.message ?? '';
+		const blockedBy = findInvitationSetting(message);
 		return {
 			code: graph.data.error.code,
 			errorCodes: [],
-			...(blockedBy === null ? {} : { blockedBy })
+			...(blockedBy === null ? {} : { blockedBy }),
+			...(isAboutLicence(message) ? { namesLicence: true } : {})
 		};
 	}
 	const token = tokenErrorSchema.safeParse(body);
