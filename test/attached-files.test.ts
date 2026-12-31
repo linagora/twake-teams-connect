@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { MOST_SHOWN_NAME_CHARACTERS } from '../src/infra/shown-name.js';
 import { getAttachedFiles, type MessageAttachment } from '../src/product/graph/protocol.js';
 
 // The attachments of a message that name one file, on a sample of the messages Graph may give back.
@@ -36,6 +37,16 @@ describe('the files a message attaches', () => {
 		expect(getAttachedFiles(attachments).map(({ id }) => id)).toEqual(
 			attachments.map(({ id }) => id)
 		);
+	});
+
+	it('are named by one line of what shows, or by the attachment for a name that shows nothing', () => {
+		expect(
+			getAttachedFiles([
+				makeReference('a1', 'plan\r\n\u202Edu\u2069 projet\t.pdf', `${SHARE}/1`),
+				makeReference('a2', '\u200B\u202E\n', `${SHARE}/2`),
+				makeReference('a3', 'b'.repeat(MOST_SHOWN_NAME_CHARACTERS + 1), `${SHARE}/3`)
+			]).map(({ name }) => name)
+		).toEqual(['plan du projet .pdf', 'a2', 'b'.repeat(MOST_SHOWN_NAME_CHARACTERS)]);
 	});
 
 	it('leave out an attachment that is no reference or that Teams has not filled', () => {

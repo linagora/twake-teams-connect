@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
 import { CATALOGUES } from '../src/i18n/catalogue.js';
-import { makeTenantOf, MOST_TENANT_NAME_CHARACTERS } from '../src/platform/connections/tenants.js';
+import { MOST_SHOWN_NAME_CHARACTERS } from '../src/infra/shown-name.js';
+import { makeTenantOf } from '../src/platform/connections/tenants.js';
 
 // The name of a tenant that the platform keeps, which Microsoft gives as the tenant's display name
 // and the bridge writes in its notices, a line for each tenant beside its sign-in URL: it is one
@@ -55,13 +56,13 @@ describe("the name of a tenant that Microsoft's organization gives the platform"
 	});
 
 	it('stops a long name at the most characters, never inside a character nor on a space', () => {
-		const long = makeNamed('a'.repeat(MOST_TENANT_NAME_CHARACTERS + 100));
-		const onASpace = makeNamed(`${'a'.repeat(MOST_TENANT_NAME_CHARACTERS - 1)} ${'b'.repeat(20)}`);
-		const emoji = makeNamed('😀'.repeat(MOST_TENANT_NAME_CHARACTERS + 10));
+		const long = makeNamed('a'.repeat(MOST_SHOWN_NAME_CHARACTERS + 100));
+		const onASpace = makeNamed(`${'a'.repeat(MOST_SHOWN_NAME_CHARACTERS - 1)} ${'b'.repeat(20)}`);
+		const emoji = makeNamed('😀'.repeat(MOST_SHOWN_NAME_CHARACTERS + 10));
 
-		expect(long?.name).toBe('a'.repeat(MOST_TENANT_NAME_CHARACTERS));
-		expect(onASpace?.name).toBe('a'.repeat(MOST_TENANT_NAME_CHARACTERS - 1));
-		expect([...(emoji?.name ?? '')]).toHaveLength(MOST_TENANT_NAME_CHARACTERS);
+		expect(long?.name).toBe('a'.repeat(MOST_SHOWN_NAME_CHARACTERS));
+		expect(onASpace?.name).toBe('a'.repeat(MOST_SHOWN_NAME_CHARACTERS - 1));
+		expect([...(emoji?.name ?? '')]).toHaveLength(MOST_SHOWN_NAME_CHARACTERS);
 		expect(emoji?.name.isWellFormed()).toBe(true);
 	});
 

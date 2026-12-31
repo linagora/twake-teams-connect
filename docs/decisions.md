@@ -4693,3 +4693,11 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Why: the bridge reads an attached file with the account of one link, and the portal room shows it to every internal user of the chat. Teams answers each person by their own right to the file, and the room must not show more than Teams does.
 - Limits: no run has read `createdBy` on a file attached in a chat: where Teams names nobody, or an account other than the writer's, every file takes the longer way. Whether Graph finds, for each member, a file of somebody else's that its writer shares in the chat, before that member opened it once in Teams, is unknown: such a file could be named as one that did not cross, and Teams still opens it. A file left out does not come later. The right is asked as the file crosses: an internal user who joins the chat afterwards reads the room from their invite only, and one who loses their right to the file keeps the copy, as they keep a file they downloaded.
 - Scope: `src/modules/bridging/teams-files.ts`, `src/product/port.ts`, `src/product/graph/adapter.ts`, `src/product/simulator/`, `test/shared-files.test.ts`, `docs/architecture.md`, `docs/admin-guide/`.
+
+## 2026-12-31, [Security] A name that comes from Teams is one line of what shows
+
+- Decision: the name of a person, of a group chat or of a file that Teams gives crosses as one line of what shows, by the rule of the entry "A tenant's name is kept as one line of what shows", with the same 256 characters at most. A file whose name shows nothing is named by its attachment's id, and a chat's topic that shows nothing counts as none.
+- Decided by: the agent on 2026-12-31, after a review of the whole code; to be confirmed by the maintainer
+- Why: whoever is in a chat chooses these names, and the bridge writes them as the name of a room, of who writes and of a file, and in its notices, among words of its own.
+- Limits: the text of a message keeps its characters as they were written. A name that the homeserver holds already changes when the bridge writes it next. The name of a file sent from Twake Chat crosses as its internal user wrote it.
+- Scope: `src/infra/shown-name.ts`, `src/product/graph/`, `src/product/simulator/adapter.ts`, `src/platform/connections/tenants.ts`, `test/shown-names.test.ts`, `test/graph-chat-names.test.ts`, `docs/architecture.md`.

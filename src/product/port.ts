@@ -166,7 +166,8 @@ export function isSameTeamsUser(one: TeamsUser, other: TeamsUser): boolean {
 	);
 }
 
-// A chat member's address, null when Graph gives none, and roles: "The roles of the user such as
+// A chat member's display name, as one line of what shows, their address, null when Graph gives none,
+// and roles: "The roles of the user such as
 // owner, member, or guest" (aadUserConversationMember, updated 2025-11-04, read 2026-12-06), none
 // for "a basic member" (conversationMember, updated 2024-12-23, read 2026-12-06). The runs listed a
 // member as an owner and a guest account as a guest (feasibility study, §8.4, E5, and §8.5, I5).
@@ -178,7 +179,8 @@ export interface ChatMember extends TeamsUser {
 
 export interface ChatMembers {
 	readonly chatType: ChatType;
-	// The subject a group chat's members may give it; null for a 1:1, and for a group without one.
+	// The subject a group chat's members may give it, as one line of what shows; null for a 1:1, and
+	// for a group without one.
 	readonly topic: string | null;
 	readonly members: readonly ChatMember[];
 }
@@ -253,8 +255,8 @@ export interface ServedFile {
 // chat's members: the message names it in an attachment of contentType reference, "and the
 // contentUrl property contains the file URL" (Working with Microsoft Teams messaging APIs in
 // Microsoft Graph, updated 2026-05-02, read 2026-12-06: docs/research/2026-12-06-media-both-ways.md,
-// A.3; run R3, 2026-12-12). Its id in the message, its name, and where it is kept, for the adapter
-// to read it.
+// A.3; run R3, 2026-12-12). Its id in the message, its name, as one line of what shows, and where it
+// is kept, for the adapter to read it.
 export interface MessageFile {
 	readonly id: string;
 	readonly name: string;

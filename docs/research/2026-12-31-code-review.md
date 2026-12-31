@@ -53,6 +53,7 @@ The delivery:
 - [#612](https://github.com/linagora/twake-teams-connect/pull/612): a platform admin turns file URLs off for one organization alone.
 - [#613](https://github.com/linagora/twake-teams-connect/pull/613), [#614](https://github.com/linagora/twake-teams-connect/pull/614): what a bridge or a caller can cost the platform is bounded, and a bridge's Postgres role opens its own database alone.
 - [#615](https://github.com/linagora/twake-teams-connect/pull/615): a file attached in Teams crosses only if each internal user of the chat may open it there.
+- [#617](https://github.com/linagora/twake-teams-connect/pull/617): the name of a person, of a chat or of a file that comes from Teams is one line of what shows.
 
 ## 4. What it leaves
 

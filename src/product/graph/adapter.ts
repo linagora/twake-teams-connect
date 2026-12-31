@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { makeShownName } from '../../infra/shown-name.js';
 import { callSpaced, makeSpacing } from '../../infra/spacing.js';
 import {
 	EDIT_SCOPES,
@@ -191,15 +192,17 @@ const messageToChangeSchema = z
 	}));
 
 // A chat's type, and its topic, which Get chat's examples give as a string for a group chat and as
-// null for a 1:1 (updated 2026-06-19, read 2026-12-12). A missing or blank topic counts as none.
+// null for a 1:1 (updated 2026-06-19, read 2026-12-12), as one line of what shows. A missing topic,
+// or one that shows nothing, counts as none.
 const chatSchema = z.object({
 	chatType: z.string(),
 	topic: z
 		.string()
 		.nullish()
-		.transform((topic) =>
-			topic === undefined || topic === null || topic.trim() === '' ? null : topic
-		)
+		.transform((topic) => {
+			const shown = makeShownName(topic ?? '');
+			return shown === '' ? null : shown;
+		})
 });
 
 // A drive item's size, in bytes (run R3, 2026-12-12), and who made it, an identity set whose user may
@@ -945,7 +948,7 @@ function toChatMember(member: z.output<typeof memberSchema>): ChatMember[] {
 		{
 			tenantId,
 			teamsUserId: userId,
-			displayName: displayName ?? '',
+			displayName: makeShownName(displayName ?? ''),
 			email: email ?? null,
 			roles: roles ?? []
 		}
