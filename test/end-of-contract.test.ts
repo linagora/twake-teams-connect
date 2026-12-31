@@ -1,6 +1,7 @@
 import { execFile } from 'node:child_process';
 import { createHmac } from 'node:crypto';
-import { mkdtemp, readdir, readFile, stat } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, stat } from 'node:fs/promises';
+import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -112,6 +113,180 @@ describe('what a bridge copied, at the end of a contract', () => {
 	});
 });
 
+describe('what the script takes of a homeserver that other servers name rooms and accounts on', () => {
+	it('leaves alone the rooms and the accounts of another server, whatever they are called', async () => {
+		const stub = await startStubHomeserver(
+			[
+				{ id: '!portal:own.test', creator: '@teams_rosa:own.test', bridged: false },
+				{ id: '!chat:own.test', creator: '@teamsbot:own.test', bridged: true },
+				{ id: '!botchat:own.test', creator: '@teamsbot:own.test', bridged: false },
+				{ id: '!../../abroad:evil.test', creator: '@teams_x:evil.test', bridged: false },
+				{ id: '!..:evil.test', creator: '@teamsbot:evil.test', bridged: true },
+				{ id: '!near:own.test.evil.test', creator: '@teams_y:own.test.evil.test', bridged: false }
+			],
+			['@teams_rosa:own.test', '@teams_x:evil.test', '@alice:own.test']
+		);
+		try {
+			// Two levels above the export, where a room named by its id would write.
+			const outside = await mkdtemp(join(tmpdir(), 'end-of-contract-'));
+			const folder = join(outside, 'inner', 'export');
+			await mkdir(join(outside, 'inner'));
+
+			expect(await runScriptAt(stub.address, STUB_TOKEN)).toBe('2 portal rooms, 1 ghosts\n');
+			const exported = await runScriptAt(stub.address, STUB_TOKEN, 'export', folder);
+			expect(exported).toContain('2 rooms exported into ');
+			expect((await readdir(folder)).sort()).toEqual(['chat', 'index.html', 'portal']);
+			expect(await readdir(outside)).toEqual(['inner']);
+			const deleted = await runScriptAt(stub.address, STUB_TOKEN, 'delete');
+			expect(deleted).toContain('2 rooms deleted, the names and photos of 1 ghosts erased\n');
+			expect(stub.requests.filter((request) => /evil|abroad|near/u.test(request))).toEqual([]);
+			expect(
+				stub.requests.filter((request) => request.startsWith('DELETE /_synapse/admin/v2/'))
+			).toEqual([
+				'DELETE /_synapse/admin/v2/rooms/!portal:own.test',
+				'DELETE /_synapse/admin/v2/rooms/!chat:own.test'
+			]);
+			expect(stub.requests.filter((request) => request.startsWith('PUT '))).toEqual([
+				'PUT /_synapse/admin/v2/users/@teams_rosa:own.test'
+			]);
+		} finally {
+			await stub.stop();
+		}
+	});
+
+	it('keeps the folder of each room inside the export, whatever its id holds', async () => {
+		const ids = [
+			'!../../out:own.test',
+			'!..:own.test',
+			'!a/b:own.test',
+			'!a_b:own.test',
+			'!a b*:own.test',
+			'!:own.test',
+			'!fine:own.test'
+		];
+		const stub = await startStubHomeserver(
+			ids.map((id) => ({ id, creator: '@teams_rosa:own.test', bridged: false })),
+			['@teams_rosa:own.test']
+		);
+		try {
+			// Two levels above the export, where a room named by its id would write.
+			const outside = await mkdtemp(join(tmpdir(), 'end-of-contract-'));
+			const folder = join(outside, 'inner', 'export');
+			await mkdir(join(outside, 'inner'));
+
+			const exported = await runScriptAt(stub.address, STUB_TOKEN, 'export', folder);
+
+			const roomFolders = (await readdir(folder)).filter((name) => name !== 'index.html');
+			expect(exported).toContain('7 rooms exported into ');
+			expect(await readdir(outside)).toEqual(['inner']);
+			expect(await readdir(join(outside, 'inner'))).toEqual(['export']);
+			expect(roomFolders).toHaveLength(7);
+			expect(roomFolders.every((name) => /^[A-Za-z0-9_-]+$/u.test(name))).toBe(true);
+			expect(roomFolders).toContain('fine');
+			for (const name of roomFolders) {
+				expect(await readFile(join(folder, name, 'messages.json'), 'utf8')).toContain('Hello');
+			}
+			expect([
+				...(await readFile(join(folder, 'index.html'), 'utf8')).matchAll(/href="([^"/]+)\//gu)
+			]).toHaveLength(7);
+		} finally {
+			await stub.stop();
+		}
+	});
+});
+
+const STUB_TOKEN = 'a-server-admins-token';
+
+interface StubRoom {
+	readonly id: string;
+	readonly creator: string;
+	// A room that shows a Teams chat says so in its state.
+	readonly bridged: boolean;
+}
+
+interface StubHomeserver {
+	readonly address: string;
+	// "<method> <path>" of each request it served, with the ids of rooms and accounts decoded.
+	readonly requests: readonly string[];
+	stop(): Promise<void>;
+}
+
+// A homeserver that answers the requests of the script from lists, as the server named own.test, whose
+// server admin the token belongs to.
+async function startStubHomeserver(
+	rooms: readonly StubRoom[],
+	users: readonly string[]
+): Promise<StubHomeserver> {
+	const requests: string[] = [];
+	const events = (sender: string): object => ({
+		chunk: [
+			{
+				type: 'm.room.message',
+				event_id: '$hello',
+				sender,
+				origin_server_ts: 1_000,
+				content: { msgtype: 'm.text', body: 'Hello' }
+			}
+		]
+	});
+	const server = createServer((request, response) => {
+		const [path = '', query = ''] = (request.url ?? '').split('?');
+		const method = request.method ?? 'GET';
+		requests.push(`${method} ${decodeURIComponent(path)}`);
+		const answer = (status: number, body: object): void => {
+			response.writeHead(status, { 'content-type': 'application/json' });
+			response.end(JSON.stringify(body));
+		};
+		const room = (id: string | undefined): StubRoom | undefined =>
+			rooms.find((candidate) => candidate.id === decodeURIComponent(id ?? ''));
+		if (request.headers.authorization !== `Bearer ${STUB_TOKEN}`) {
+			answer(401, { errcode: 'M_UNKNOWN_TOKEN' });
+			return;
+		}
+		const roomPath = /^\/_synapse\/admin\/v1\/rooms\/([^/]+)\/(state|messages)$/u.exec(path);
+		const mediaPath = /^\/_synapse\/admin\/v1\/room\/([^/]+)\/media$/u.exec(path);
+		const deletePath = /^\/_synapse\/admin\/v2\/rooms\/([^/]+)$/u.exec(path);
+		if (method === 'GET' && path === '/_matrix/client/v3/account/whoami') {
+			answer(200, { user_id: '@admin:own.test' });
+		} else if (method === 'GET' && path === '/_synapse/admin/v1/rooms') {
+			answer(200, { rooms: rooms.map(({ id, creator }) => ({ room_id: id, creator })) });
+		} else if (method === 'GET' && path === '/_synapse/admin/v2/users' && query !== '') {
+			answer(200, { users: users.map((name) => ({ name })) });
+		} else if (method === 'GET' && roomPath?.[2] === 'state' && room(roomPath[1]) !== undefined) {
+			answer(200, { state: room(roomPath[1])?.bridged === true ? [{ type: 'm.bridge' }] : [] });
+		} else if (
+			method === 'GET' &&
+			roomPath?.[2] === 'messages' &&
+			room(roomPath[1]) !== undefined
+		) {
+			answer(200, events(room(roomPath[1])?.creator ?? ''));
+		} else if (method === 'GET' && mediaPath !== null) {
+			answer(200, { local: [], remote: [] });
+		} else if (method === 'DELETE' && deletePath !== null && room(deletePath[1]) !== undefined) {
+			answer(200, { delete_id: 'deletion' });
+		} else if (method === 'GET' && path === '/_synapse/admin/v2/rooms/delete_status/deletion') {
+			answer(200, { status: 'complete' });
+		} else if (method === 'PUT' && path.startsWith('/_synapse/admin/v2/users/')) {
+			answer(200, {});
+		} else if (method === 'DELETE' && /^\/_synapse\/admin\/v1\/users\/[^/]+\/media$/u.test(path)) {
+			answer(200, { total: 0 });
+		} else {
+			answer(404, { errcode: 'M_NOT_FOUND' });
+		}
+	});
+	await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+	const address = server.address();
+	if (address === null || typeof address === 'string') throw new Error('The stub has no port');
+	return {
+		address: `http://127.0.0.1:${address.port}`,
+		requests,
+		stop: () =>
+			new Promise<void>((resolve, reject) => {
+				server.close((error) => (error === undefined ? resolve() : reject(error)));
+			})
+	};
+}
+
 interface ServerAdmin {
 	readonly accessToken: string;
 	call(method: string, path: string, body?: object): Promise<unknown>;
@@ -202,12 +377,20 @@ async function readExport(folder: string): Promise<Export> {
 }
 
 // What the script says, on both of its outputs.
-async function runScript(
+function runScript(
 	running: Stack,
 	accessToken: string,
 	...action: readonly string[]
 ): Promise<string> {
-	const { stdout, stderr } = await promisify(execFile)(SCRIPT, [running.homeserverUrl, ...action], {
+	return runScriptAt(running.homeserverUrl, accessToken, ...action);
+}
+
+async function runScriptAt(
+	address: string,
+	accessToken: string,
+	...action: readonly string[]
+): Promise<string> {
+	const { stdout, stderr } = await promisify(execFile)(SCRIPT, [address, ...action], {
 		env: { ...process.env, SYNAPSE_ADMIN_TOKEN: accessToken }
 	});
 	return stdout + stderr;

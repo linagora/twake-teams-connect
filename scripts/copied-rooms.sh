@@ -11,12 +11,15 @@
 #
 # The homeserver tells which rooms these are, by the bridge bot or the ghost that created them: the
 # bridge forgets a portal room that closed, while the internal user keeps it with its history. The
-# bot's own chats with people stay.
+# bot's own chats with people stay. Only an id that ends with the homeserver's own server name, the
+# one of the token's account, is the bridge's: a room that another server created, and an account
+# that has another server's name, are left alone.
 #
 # Usage: SYNAPSE_ADMIN_TOKEN=<token> scripts/copied-rooms.sh <homeserver address>
 #          [export <folder to make> | delete]
 # SYNAPSE_ADMIN_TOKEN is the access token of a server admin of the organization's Synapse. Without an
-# action, the script counts the rooms and the ghosts. It needs curl and jq.
+# action, the script counts the rooms and the ghosts. It needs curl and jq, and an address that serves
+# /_synapse/admin and /_matrix.
 # BOT_LOCALPART and GHOST_LOCALPART_PREFIX are the bridge's, when it was given others.
 set -euo pipefail
 
@@ -51,6 +54,17 @@ call() {
     --header 'Content-Type: application/json' ${3:+--data "$3"}
 }
 
+# The bot is told by its whole id, which ends with the server name of the token's own account.
+server=$(request /_matrix/client/v3/account/whoami --max-time 60 |
+  jq --raw-output '(.user_id // "") | sub("^@[^:]*:"; "")')
+: "${server:?The token has no server name}"
+bot=$bot$server
+
+# An id is of this homeserver when what follows its first colon is its server name, the whole of it.
+# jq reads the variables of this filter, and the shell none.
+# shellcheck disable=SC2016
+of_this_homeserver='def domain: sub("^@[^:]*:"; ""); def ghost: startswith($ghost) and domain == $server;'
+
 encode() {
   jq --null-input --raw-output --arg value "$1" '$value | @uri'
 }
@@ -61,7 +75,8 @@ list() {
   local from=0 page
   while [ -n "$from" ]; do
     page=$(call GET "$1&limit=500&from=$from") || return
-    jq --raw-output --arg bot "$bot" --arg ghost "$ghost" ".$2[] | $4" <<<"$page" || return
+    jq --raw-output --arg bot "$bot" --arg ghost "$ghost" --arg server "$server" \
+      "$of_this_homeserver .$2[] | $4" <<<"$page" || return
     from=$(jq --raw-output ".$3 // empty" <<<"$page") || return
   done
 }
@@ -71,7 +86,7 @@ list() {
 keep_portal_rooms() {
   local creator room state
   while read -r creator room; do
-    if [[ $creator = "$bot"* ]]; then
+    if [ "$creator" = "$bot" ]; then
       state=$(call GET "/v1/rooms/$(encode "$room")/state?type=m.bridge") || return
       jq --raw-output --arg room "$room" 'select(any(.state[]; .type == "m.bridge")) | $room' \
         <<<"$state" || return
@@ -100,11 +115,25 @@ download() {
   esac
 }
 
+# room_folder <room id>: the folder that a room takes in the export. An id may hold anything, so its
+# name is made of the letters, digits, underscores and hyphens of the id up to its server name, and a
+# name that is empty, or taken already, gets a fixed word or a number.
+room_folder() {
+  local name=${1#!} candidate n=1
+  name=$(printf '%s' "${name%%:*}" | LC_ALL=C tr -c 'A-Za-z0-9_-' _)
+  name=${name:0:100}
+  candidate=${name:-room}
+  while [ -e "$folder/$candidate" ]; do
+    n=$((n + 1))
+    candidate=${name:-room}-$n
+  done
+  echo "$folder/$candidate"
+}
+
 export_room() {
   local room=$1 into from='' page files media file
-  into=${room#!}
-  into=$folder/${into%%:*}
-  mkdir "$into"
+  into=$(room_folder "$room")
+  mkdir -- "$into"
   while :; do
     page=$(call GET "/v1/rooms/$(encode "$room")/messages?dir=f&limit=500${from:+&from=$(encode "$from")}")
     jq --compact-output '.chunk[]' <<<"$page" >>"$into/events"
@@ -155,11 +184,11 @@ delete_room() {
 # jq reads the variables of these filters, and the shell none.
 # shellcheck disable=SC2016
 rooms=$(list '/v1/rooms?order_by=creator' rooms next_batch \
-  '(.creator // "") as $creator | select(($creator | startswith($bot)) or ($creator | startswith($ghost))) | "\($creator) \(.room_id)"' |
+  '(.creator // "") as $creator | select($creator == $bot or ($creator | ghost)) | "\($creator) \(.room_id)"' |
   keep_portal_rooms)
 # shellcheck disable=SC2016
 ghosts=$(list "/v2/users?user_id=$(encode "$ghost")" users next_token \
-  'select(.name | startswith($ghost)) | .name')
+  'select(.name | ghost) | .name')
 room_count=$(grep --count . <<<"$rooms" || true)
 ghost_count=$(grep --count . <<<"$ghosts" || true)
 echo "$room_count portal rooms, $ghost_count ghosts"
@@ -169,22 +198,24 @@ if [ "$action" = export ]; then
   if [ "$room_count" = 0 ]; then exit; fi
   # What people wrote to one another: no other account of this computer reads it.
   umask 077
-  mkdir "$folder"
-  for room in $rooms; do
+  mkdir -- "$folder"
+  while IFS= read -r -u 3 room; do
     export_room "$room"
     echo "room exported: $room"
-  done
+  done 3<<<"$rooms"
   jq --null-input --raw-output --arg bot "$bot" --arg output index --from-file "$page_filter" \
     "$folder"/*/messages.json >"$folder/index.html"
   echo "$room_count rooms exported into $folder"
   exit
 fi
 
-for room in $rooms; do
+while IFS= read -r -u 3 room; do
+  if [ -z "$room" ]; then continue; fi
   delete_room "$room"
   echo "room deleted: $room"
-done
-for user in $ghosts; do
+done 3<<<"$rooms"
+while IFS= read -r -u 3 user; do
+  if [ -z "$user" ]; then continue; fi
   user=$(encode "$user")
   call PUT "/v2/users/$user" '{"displayname": "", "avatar_url": ""}' >/dev/null
   # Synapse deletes a hundred media at a time, the photos among them.
@@ -192,5 +223,5 @@ for user in $ghosts; do
   while [ "$deleted" -gt 0 ]; do
     deleted=$(call DELETE "/v1/users/$user/media" | jq .total)
   done
-done
+done 3<<<"$ghosts"
 echo "$room_count rooms deleted, the names and photos of $ghost_count ghosts erased"
