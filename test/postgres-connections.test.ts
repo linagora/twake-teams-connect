@@ -3,6 +3,7 @@ import postgres from 'postgres';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
 import { z } from 'zod';
 
+import { connectDatabase } from '../src/infra/db.js';
 import { makeTestAuthority, type TestAuthority } from './harness/certificates.js';
 import { startPostgresWithTls, type PostgresServer } from './harness/postgres.js';
 import { runCommandToItsEnd } from './harness/service-process.js';
@@ -24,6 +25,30 @@ describe("the suite's Postgres", () => {
 			expect(answers.map(([row]) => row?.['answer'])).toEqual(clients.map(() => 1));
 		} finally {
 			await Promise.all(clients.map((client) => client.end({ timeout: 1 })));
+		}
+	});
+});
+
+// The settings are read on the connection itself, since no other session sees them. What they do to a
+// client whose machine is lost takes a minute and a half, and a network to cut: a run showed it
+// (docs/decisions.md, 2026-12-31).
+describe('a connection of a service', () => {
+	it('has Postgres end its session, with the locks it holds, a minute and a half after its machine is lost', async () => {
+		const database = connectDatabase(inject('postgresAdminUrl'));
+
+		try {
+			const rows = await database.sql<{ name: string; setting: string }[]>`
+				select name, setting from pg_settings where name like 'tcp%' order by name
+			`;
+
+			expect(Object.fromEntries(rows.map(({ name, setting }) => [name, setting]))).toEqual({
+				tcp_keepalives_count: '3',
+				tcp_keepalives_idle: '60',
+				tcp_keepalives_interval: '10',
+				tcp_user_timeout: '90000'
+			});
+		} finally {
+			await database.close();
 		}
 	});
 });

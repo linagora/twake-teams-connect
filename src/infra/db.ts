@@ -26,12 +26,28 @@ export interface DatabaseHandle {
 	close(): Promise<void>;
 }
 
+// What each connection asks of Postgres for the day its service's machine is lost, with no word to
+// end the session: by default Postgres keeps such a session, and the advisory locks it holds, until
+// the system's TCP gives up, more than two hours on Linux, while the service that starts in its place
+// waits for the same locks. A session silent for a minute is probed every ten seconds, and one whose
+// answers nobody acknowledges is given as long: either ends after a minute and a half.
+const LOST_CLIENT_SETTINGS = {
+	tcp_keepalives_idle: 60,
+	tcp_keepalives_interval: 10,
+	tcp_keepalives_count: 3,
+	tcp_user_timeout: 90_000
+} as const;
+
 export function connectDatabase(url: string): DatabaseHandle {
 	// An advisory lock holds a connection of its own, out of the pool, while it lasts: up to
 	// sixteen at once (architecture.md, Sending). The pool keeps twelve more for the queries made
 	// meanwhile and for the HTTP routes. postgres.js prints server notices on stdout by default,
 	// which would break the JSON log stream.
-	const sql = postgres(url, { max: 28, onnotice: () => undefined });
+	const sql = postgres(url, {
+		max: 28,
+		onnotice: () => undefined,
+		connection: LOST_CLIENT_SETTINGS
+	});
 	return {
 		sql,
 		db: drizzle(sql),

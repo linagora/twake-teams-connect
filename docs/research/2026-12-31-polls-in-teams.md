@@ -13,13 +13,13 @@
 ## 2. The bridge cannot post a poll that people vote in
 
 - The bridge posts in a chat as the linked account, with a delegated token, through [Send chatMessage](https://learn.microsoft.com/en-us/graph/api/chatmessage-post?view=graph-rest-1.0) (updated 2026-05-19). Such a message can hold a card, and one kind of action alone: the page says that Graph supports the OpenUrl action, and that "Bots are required for other card actions."
-- A vote is such an other action: `Action.Execute` and `Action.Submit` send what a person chose to the bot that posted the card ([Card actions](https://learn.microsoft.com/en-us/microsoftteams/platform/task-modules-and-cards/cards/cards-actions), updated 2026-12-22). The bridge has no bot in the chats (ADR 0003): a poll of its own that Teams users vote in is out of reach.
+- A vote is such an other action: `Action.Execute` and `Action.Submit` send what a person chose to the bot that posted the card ([Card actions](https://learn.microsoft.com/en-us/microsoftteams/platform/task-modules-and-cards/cards/cards-actions), updated 2026-12-22). The bridge has no bot in the chats ([ADR 0001](../adr/0001-act-through-each-internal-users-teams-account.md)): a poll of its own that Teams users vote in is out of reach.
 - No Graph call that creates a poll of the Polls app was found. A card whose OpenUrl action leads to a page of the bridge, where the person would vote, stays possible. It would need that page, a way to know the person who opens it, and a way to write their vote in the poll of Twake Chat: that is a product of its own, and no ticket asks for it.
 
 ## 3. What a Teams poll looks like to the bridge
 
 - A card reaches a reader of the chat as an attachment of the message, whose `contentType` names the kind of card ([Teams messaging overview](https://learn.microsoft.com/en-us/graph/teams-messaging-overview), updated 2026-05-02).
-- INFERENCE: a poll of the Polls app is such an attachment, so that the bridge answers it as any element that exists only in Teams, with the notice that tells the person to open Teams (docs/architecture.md, "A Teams message is relayed"). The run of section 5 would show it.
+- INFERENCE: a poll of the Polls app is such an attachment, so that the bridge answers it as any element that exists only in Teams, with the notice that tells the person to open Teams (docs/architecture.md, "Portal rooms"). The run of section 5 would show it.
 
 ## 4. What a Twake Chat poll looks like to the bridge
 
