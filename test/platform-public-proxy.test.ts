@@ -2,6 +2,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { AddressInfo } from 'node:net';
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { makeRandomToken } from '../src/infra/crypto.js';
 import { makeServer } from '../src/infra/http.js';
 import { makeLogger, PLATFORM_SERVICE_NAME } from '../src/infra/logger.js';
 import { renderDocument } from '../src/infra/pages.js';
@@ -238,6 +239,40 @@ describe("the platform's public listener, for what a bridge's answer carries to 
 		expect(simulatedAnswer.status).toBe(302);
 		expect(simulatedAnswer.headers.get('location')).toBe(target.location);
 		expect(realAnswer.status).toBe(502);
+	});
+
+	it("asks a bridge for a sign-in URL by its token alone, 43 characters of base64url, so that no other spelling of a path reaches the bridge's own callback", async () => {
+		const asked: string[] = [];
+		const port = await startBridge((request, response) => {
+			asked.push(request.url ?? '');
+			response.writeHead(200, { 'content-type': 'text/plain' });
+			response.end('the bridge');
+		});
+		const bridgeUrl = await startPublicListener(port);
+		const refused = [
+			// The bridge's own callback, which the platform serves for every bridge, as it is written and
+			// as a path can spell it.
+			'/signin/callback?state=x',
+			'/signin/%63allback?state=x',
+			'/signin/%43allback?state=x',
+			// A token of another length or alphabet.
+			`/signin/${'A'.repeat(42)}`,
+			`/signin/${'A'.repeat(44)}`,
+			`/signin/${'A'.repeat(42)}%41`,
+			`/signin/${'A'.repeat(42)}.`,
+			`/signin/${'A'.repeat(42)}~`,
+			`/signin/${'A'.repeat(43)}/`
+		];
+
+		const statuses: number[] = [];
+		for (const path of refused) statuses.push((await fetch(`${bridgeUrl}${path}`)).status);
+		// A token as the bridge makes them.
+		const made = makeRandomToken();
+		const served = await fetch(`${bridgeUrl}/signin/${made}?from=mail`);
+
+		expect(statuses).toEqual(refused.map(() => 404));
+		expect(served.status).toBe(200);
+		expect(asked).toEqual([`/signin/${made}?from=mail`]);
 	});
 });
 

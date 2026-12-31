@@ -14,9 +14,11 @@ import type { ConsoleRoutes } from './console/index.js';
 // A bridge's public paths, under its public address: its sign-in URLs, its file URLs, and Graph's
 // change notifications and lifecycle events. Its own sign-in callback is not one of them, since
 // the platform serves one for every bridge; the homeserver's transactions, the probes and the
-// metrics stay on the internal listener.
+// metrics stay on the internal listener. A sign-in URL holds a token of 256 random bits, as 43
+// characters of base64url (makeRandomToken): asking for exactly that leaves out any other name,
+// the callback's too under an encoding that the bridge's router reads as its name.
 const PUBLIC_PATHS = [
-	/^\/signin\/(?!callback$)[^/]+$/,
+	/^\/signin\/[A-Za-z0-9_-]{43}$/,
 	/^\/files(\/|$)/,
 	/^\/graph\/(notifications|lifecycle)$/
 ];

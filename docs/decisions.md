@@ -4597,3 +4597,11 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Why: a bridge's pages and files are served under `/bridges/<id>/`, on the origin of the console. ADR 0015 accepts that a bridge taken over stops the others, not that it acts as the console's page for the console's people. The platform says what a browser may do with an answer instead of trusting the bridge's headers, and `sandbox` gives each answer an origin of its own and no script.
 - Limits: a host of its own for the bridges' public paths would separate them from the console fully, and the settings allow none: `PLATFORM_PUBLIC_URL` is the one address of both, and the sign-in callback, the sign-in URLs already sent and the notification URLs of the subscriptions already made carry it. It would take a setting, a second host in the ingress, and both hosts serving the bridges' paths while the URLs already given expire or move. A redirect to Microsoft's sign-in goes through as the bridge wrote it, and a relative one is refused, since no route of a bridge sends one.
 - Scope: `src/platform/bridge-answers.ts`, `src/platform/proxy.ts`, `src/infra/pages.ts`, `src/modules/file-urls/endpoint.ts`, `docs/architecture.md`.
+
+## 2026-12-31, [Security] A sign-in path is forwarded to a bridge only when it holds a sign-in token
+
+- Decision: the public listener forwards `/signin/<token>` only for a token of exactly 43 characters of base64url, which is what a bridge makes.
+- Decided by: the agent on 2026-12-31, after a review of the whole code; to be confirmed by the maintainer
+- Why: the platform's filter and the bridge's router then read one path the same way, and a bridge's own callback is reached only through the platform's, which finds the bridge by the state.
+- Limits: a build whose bridges made tokens of another form would change the filter with them, which one image holds.
+- Scope: `src/platform/proxy.ts`, `test/platform-public-proxy.test.ts`, `docs/architecture.md`.
