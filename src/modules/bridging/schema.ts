@@ -1,5 +1,14 @@
 import { sql } from 'drizzle-orm';
-import { index, pgTable, primaryKey, text, timestamp, uuid } from 'drizzle-orm/pg-core';
+import {
+	bigint,
+	date,
+	index,
+	pgTable,
+	primaryKey,
+	text,
+	timestamp,
+	uuid
+} from 'drizzle-orm/pg-core';
 
 import { LINK_KINDS } from '../../notices.js';
 import { CHAT_TYPES } from '../../product/port.js';
@@ -51,7 +60,11 @@ export const portalRooms = pgTable(
 		// The moment up to which the bridge read what changed in the chat, beside the notifications: an
 		// edit or a deletion that Graph never notified is looked for from there, once a day; null before
 		// the first read, which looks for them from the room's opening.
-		changesReadUntil: timestamp('changes_read_until', { withTimezone: true })
+		changesReadUntil: timestamp('changes_read_until', { withTimezone: true }),
+		// The last UTC day the bridge copied images or files of the chat to the homeserver, and the bytes
+		// it copied that day, which a day bounds (daily-copies.ts); null before the first.
+		copiedOn: date('copied_on'),
+		copiedBytes: bigint('copied_bytes', { mode: 'number' })
 	},
 	(table) => [index('portal_rooms_one_on_one_members').on(table.internalUserId, table.teamsUserId)]
 );

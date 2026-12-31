@@ -1669,6 +1669,37 @@ export async function skipRoomChanges(url: string, chatId: string, seconds: numb
 	});
 }
 
+// Has the bridge count so many bytes of the chat's images and files as copied today, so that a test
+// reaches the day's bound without copying as much.
+export async function setCopiedBytes(url: string, chatId: string, bytes: number): Promise<void> {
+	await withConnection(url, async (sql) => {
+		await sql`
+			update portal_rooms
+			set copied_on = (now() at time zone 'utc')::date, copied_bytes = ${bytes}
+			where teams_chat_id = ${chatId}
+		`;
+	});
+}
+
+// Ends the day of what the bridge copied of the chat: it was copied the day before.
+export async function endCopyDay(url: string, chatId: string): Promise<void> {
+	await withConnection(url, async (sql) => {
+		await sql`
+			update portal_rooms set copied_on = copied_on - 1 where teams_chat_id = ${chatId}
+		`;
+	});
+}
+
+// The bytes of the chat's images and files the bridge counts for the last day it copied some.
+export async function fetchCopiedBytes(url: string, chatId: string): Promise<number | null> {
+	return withConnection(url, async (sql) => {
+		const [room] = await sql<{ bytes: number | null }[]>`
+			select copied_bytes::float8 as bytes from portal_rooms where teams_chat_id = ${chatId}
+		`;
+		return room?.bytes ?? null;
+	});
+}
+
 // Makes the notifications that the inbox holds older by the days.
 export async function ageNotifications(url: string, days: number): Promise<void> {
 	await withConnection(url, async (sql) => {

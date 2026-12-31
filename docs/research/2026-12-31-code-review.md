@@ -68,7 +68,7 @@ For the external audit, first:
 
 - The bridges share one container ([ADR 0015](../adr/0015-close-each-process-of-the-platforms-container-to-the-others.md)): a bridge that is taken over can still stop the others, and holds the certificate of LINAGORA's app.
 - The platform relies on the directory and on the SSO for the roles and the addresses it is given.
-- A copied file has no quota, by chat or by day, besides the homeserver's own.
+- A copied file has no quota, by chat or by day, besides the homeserver's own. Since done, the same day: a chat copies at most 1 GiB of images and files in a day ([architecture.md](../architecture.md)).
 - An image is published without a signature or a list of its components, and the deployments name it by its tag. Since done, the same day: [architecture.md](../architecture.md#delivery) tells how the image and the chart are signed, and [deploy.md](../deploy.md#the-build) how a deployment checks a signature and pins the image by its digest.
 
 Accepted, with their reasons in `docs/decisions.md`: a file URL opens for whoever has it (2026-12-12), and nothing ends at Microsoft a refresh token already taken, but the account's deactivation (T05, 2026-12-13).
