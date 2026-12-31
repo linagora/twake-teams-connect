@@ -244,7 +244,8 @@ const SAMPLES: Samples = {
 						linkKind: 'licensed',
 						broken: false,
 						beingPrepared: false,
-						receivesEvents: true
+						receivesEvents: true,
+						otherAddress: null
 					}
 				]
 			},
@@ -259,28 +260,32 @@ const SAMPLES: Samples = {
 						linkKind: null,
 						broken: false,
 						beingPrepared: false,
-						receivesEvents: true
+						receivesEvents: true,
+						otherAddress: null
 					},
 					{
 						tenant: FABRIKAM,
 						linkKind: 'guest',
 						broken: false,
 						beingPrepared: false,
-						receivesEvents: false
+						receivesEvents: false,
+						otherAddress: null
 					},
 					{
 						tenant: NORTHWIND,
 						linkKind: 'licensed',
 						broken: true,
 						beingPrepared: false,
-						receivesEvents: true
+						receivesEvents: true,
+						otherAddress: null
 					},
 					{
 						tenant: ADATUM,
 						linkKind: 'guest',
 						broken: true,
 						beingPrepared: false,
-						receivesEvents: false
+						receivesEvents: false,
+						otherAddress: null
 					}
 				]
 			},
@@ -295,18 +300,52 @@ const SAMPLES: Samples = {
 						linkKind: 'licensed',
 						broken: false,
 						beingPrepared: false,
-						receivesEvents: true
+						receivesEvents: true,
+						otherAddress: null
 					},
 					{
 						tenant: FABRIKAM,
 						linkKind: null,
 						broken: false,
 						beingPrepared: true,
-						receivesEvents: true
+						receivesEvents: true,
+						otherAddress: null
 					}
 				]
 			},
 			() => [CONTOSO, FABRIKAM]
+		),
+		sample(
+			{
+				kind: 'linkStatus',
+				tenants: [
+					{
+						tenant: CONTOSO,
+						linkKind: 'guest',
+						broken: false,
+						beingPrepared: false,
+						receivesEvents: false,
+						otherAddress: 'ana@contoso.example'
+					}
+				]
+			},
+			() => [CONTOSO, 'ana@contoso.example']
+		)
+	],
+	linkHasOtherAddress: [
+		sample(
+			{
+				kind: 'linkHasOtherAddress',
+				tenant: CONTOSO,
+				accountEmail: 'ana@contoso.example',
+				entryEmail: 'ana.silva@contoso.example'
+			},
+			(language) => [
+				CONTOSO,
+				'ana@contoso.example',
+				'ana.silva@contoso.example',
+				...named(language, `unlink ${CONTOSO}`, 'link', 'chat')
+			]
 		)
 	],
 	unlinked: [

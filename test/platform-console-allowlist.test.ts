@@ -305,7 +305,7 @@ describe("the console's allowlist, kept from the organization's directory", () =
 			};
 			expect(answer.status).toBe(200);
 			expect(entries.find((entry) => entry.matrixUserId === adam)?.tenants).toEqual([
-				{ id: HOME.id, name: HOME.name, link: { state: 'made' } },
+				{ id: HOME.id, name: HOME.name, link: { state: 'made', otherAddress: null } },
 				{
 					id: PARTNER.id,
 					name: PARTNER.name,

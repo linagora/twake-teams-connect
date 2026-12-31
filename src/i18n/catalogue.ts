@@ -381,6 +381,13 @@ export interface EndedLinks {
 	readonly several: boolean;
 }
 
+// What limits an active link: its account cannot receive Teams messages, or is not the one of the
+// address in the person's allowlist entry, whose own address otherAddress then is.
+export interface LinkLimits {
+	readonly receivesEvents: boolean;
+	readonly otherAddress: string | null;
+}
+
 // What the bridge bot says of a person's links and of the bridge itself, in their direct chat with
 // it. A tenant's name sits after a word that says what it is, so that no case or agreement depends
 // on the name. A notice that holds a sign-in URL goes with it, on a line of its own.
@@ -419,15 +426,23 @@ export interface LinkingTexts {
 		readonly unavailable: (tenants: readonly string[], formats: Formats) => string;
 	};
 	readonly allLinked: string;
+	// An active link's line says what limits it.
 	readonly linkStatus: {
 		readonly title: string;
 		readonly none: (tenant: string) => string;
 		// A tenant with no link whose access is being prepared.
 		readonly preparing: (tenant: string) => string;
 		readonly broken: (tenant: string, linkKind: LinkKind) => string;
-		readonly active: (tenant: string, linkKind: LinkKind, receivesEvents: boolean) => string;
+		readonly active: (tenant: string, linkKind: LinkKind, limits: LinkLimits) => string;
 	};
 	readonly unlinked: (tenants: readonly string[]) => string;
+	// Once the person's allowlist entry names another address than their link's account carries: the
+	// link goes on, and how to change it for the account of the entry's address.
+	readonly linkHasOtherAddress: (
+		tenant: string,
+		accountEmail: string,
+		entryEmail: string
+	) => string;
 	readonly linksEndedByAllowlist: (ended: EndedLinks, formats: Formats) => string;
 	// In the direct chat of each person, once the bridge is removed: the bot leaves it.
 	readonly bridgeRemoved: string;

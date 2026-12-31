@@ -37,6 +37,7 @@ import { makeInboxWorker } from './modules/inbox/worker.js';
 import { forgetLanguagesTheAllowlistNoLongerNames } from './modules/language/forget.js';
 import { makeNoticeLanguages } from './modules/language/notice-languages.js';
 import { makeTwakeChatSource } from './modules/language/twake-chat.js';
+import { makeLinkAddressWorker } from './modules/link/addresses.js';
 import { endLinksTheAllowlistNoLongerAllows } from './modules/link/allowlist-ends.js';
 import { makeAllowlist } from './modules/link/allowlist.js';
 import { makeLinkBreakingAdapter } from './modules/link/breaking-adapter.js';
@@ -214,6 +215,13 @@ async function start(config: Config, logger: Logger): Promise<void> {
 		stuckAfterMs,
 		onNoticeQueued: () => relay.wake()
 	});
+	const linkAddressWorker = makeLinkAddressWorker({
+		...subscriptionCalls,
+		database,
+		allowlist,
+		stuckAfterMs,
+		onNoticeQueued: () => relay.wake()
+	});
 	const fileUrlPurge = makeFileUrlPurge({
 		database,
 		logger,
@@ -272,6 +280,7 @@ async function start(config: Config, logger: Logger): Promise<void> {
 			!roomReviewWorker.isStuck() &&
 			!directChatCheckWorker.isStuck() &&
 			!firstMessageWorker.isStuck() &&
+			!linkAddressWorker.isStuck() &&
 			!fileUrlPurge.isStuck() &&
 			!messageIdPurge.isStuck(),
 		checkReadiness: makeReadinessCheck(
@@ -385,6 +394,7 @@ async function start(config: Config, logger: Logger): Promise<void> {
 	roomReviewWorker.start();
 	directChatCheckWorker.start();
 	firstMessageWorker.start();
+	linkAddressWorker.start();
 	fileUrlPurge.start();
 	messageIdPurge.start();
 	installShutdown({
@@ -409,6 +419,7 @@ async function start(config: Config, logger: Logger): Promise<void> {
 			{ name: 'room reviews', run: () => roomReviewWorker.stop() },
 			{ name: 'bridge bot direct chat checks', run: () => directChatCheckWorker.stop() },
 			{ name: 'bridge bot first messages', run: () => firstMessageWorker.stop() },
+			{ name: 'link addresses', run: () => linkAddressWorker.stop() },
 			{ name: 'file URL purge', run: () => fileUrlPurge.stop() },
 			{ name: 'message id purge', run: () => messageIdPurge.stop() },
 			{ name: 'http', run: async () => await app.close() },

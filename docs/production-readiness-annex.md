@@ -64,7 +64,7 @@ LINAGORA fait tourner une plateforme, qui donne à chaque organisation Twake Wor
 | Le jeton qui écrit au nom des collaborateurs | La base de la plateforme, scellé | N'importe quel compte Twake Chat de l'organisation |
 | La clé qui scelle les secrets des bridges | OpenBao, puis la mémoire de la plateforme | Tous les secrets des bridges, avec leur base |
 | Les jetons du control plane, de l'annuaire, de Twake Pro et du tableau de bord | OpenBao, puis la mémoire de la plateforme | L'enregistrement d'un bridge sur une organisation, l'annuaire, les réglages des bridges |
-| Les identifiants de personnes, de discussions et de messages | La base de chaque bridge | Qui parle à qui, et quand |
+| Les identifiants de personnes, de discussions et de messages, les adresses électroniques des comptes liés et des personnes vues dans leurs discussions | La base de chaque bridge | Qui parle à qui, et quand |
 
 ### 4.2 Les frontières
 

@@ -40,6 +40,7 @@ import {
 	makeAuthorizeUrlAt,
 	makeUnverifiedIdentity,
 	type AdapterFailure,
+	type AccountAddress,
 	type AdapterResult,
 	type Capability,
 	type ChatActivity,
@@ -486,6 +487,19 @@ export function makeSimulatorAdapter(options: SimulatorAdapterOptions): TeamsAda
 		readUserPhoto: (access, user) =>
 			callMicrosoft('readUserPhoto', toAdapterFailure, async () =>
 				toImageContent(await chats.readPhoto(access.accessToken, user.teamsUserId))
+			),
+		// The address the account carries now: its tokens hold the one it signed in with.
+		readAccountEmail: (access) =>
+			callMicrosoft(
+				'readAccountEmail',
+				toAdapterFailure,
+				async (): Promise<AdapterResult<AccountAddress>> => {
+					const account = microsoft.findAccount(access.accessToken);
+					const user = account === null ? null : microsoft.findUserById(account.id);
+					return user === null
+						? toAdapterFailure(makeStatusFailure(401))
+						: { ok: true, value: { email: user.email } };
+				}
 			),
 		listMembers: (access, chatId) =>
 			ifCapable(access, 'listMembers', () =>

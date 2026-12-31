@@ -421,6 +421,18 @@ export function describeTeamsAdapterContract(
 			expect(await current().adapter.isHealthy()).toBe(true);
 		});
 
+		it("reads the address the link's account carries, which it signed in with", async () => {
+			const { adapter, guest, licensed } = current();
+			for (const account of [guest, licensed]) {
+				const { access } = await fetchLinkedAccess(account);
+
+				const read = expectSuccess(await adapter.readAccountEmail(access));
+
+				// The outcome alone: a failure's report would print the account's address.
+				expect(read.email.toLowerCase() === account.email.toLowerCase()).toBe(true);
+			}
+		});
+
 		it('refreshes the access of a link, with a refresh token that replaces the one it used', async () => {
 			const { adapter, guest } = current();
 			const connection = expectSuccess(

@@ -4,6 +4,7 @@ import {
 	type HeldTenants,
 	type Tenant
 } from '../../config.js';
+import { findOtherAddress } from '../../modules/link/addresses.js';
 import { fetchLinkSummaries, type LinkSummary } from '../../modules/link/summaries.js';
 import type { BridgeRunnerDeps } from './creation.js';
 import { withBridgeDatabase } from './databases.js';
@@ -11,9 +12,11 @@ import type { BridgeRow } from './store.js';
 import { normalizeTenants } from './tenants.js';
 
 // The words of the admin API for a link: the bridge itself calls `active` what is made here, and
-// holds no row for what is not made.
+// holds no row for what is not made. A link made says the address of its account when it is not the
+// entry's any longer, and null otherwise: the link goes on through that account. A broken link says
+// none, since it takes the account of the entry's address when its user signs in again.
 export type AllowlistLinkState =
-	| { readonly state: 'made' }
+	| { readonly state: 'made'; readonly otherAddress: string | null }
 	| { readonly state: 'broken'; readonly brokenAt: string }
 	| { readonly state: 'not made' };
 
@@ -54,7 +57,10 @@ export async function fetchAllowlistLinks(
 		tenants: listNamedTenants(tenants, entry.tenants).map((tenant) => ({
 			id: tenant.id,
 			name: tenant.name,
-			link: computeLinkState(summaryOf.get(makeLinkKey(entry.matrixUserId, tenant.id)) ?? null)
+			link: computeLinkState(
+				summaryOf.get(makeLinkKey(entry.matrixUserId, tenant.id)) ?? null,
+				entry.email
+			)
 		}))
 	}));
 }
@@ -73,9 +79,11 @@ function listNamedTenants(tenants: HeldTenants, names: readonly string[]): Tenan
 	return [...new Map(named.map((tenant) => [tenant.id, tenant])).values()];
 }
 
-function computeLinkState(summary: LinkSummary | null): AllowlistLinkState {
+function computeLinkState(summary: LinkSummary | null, entryEmail: string): AllowlistLinkState {
 	if (summary === null) return { state: 'not made' };
-	if (summary.brokenAt === null) return { state: 'made' };
+	if (summary.brokenAt === null) {
+		return { state: 'made', otherAddress: findOtherAddress(summary.accountEmail, entryEmail) };
+	}
 	return { state: 'broken', brokenAt: summary.brokenAt.toISOString() };
 }
 

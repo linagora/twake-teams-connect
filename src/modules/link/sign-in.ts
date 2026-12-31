@@ -19,7 +19,7 @@ import { makeCodeChallenge, type TeamsAdapter } from '../../product/port.js';
 import { addCatchUp } from '../catch-up/catch-ups.js';
 import { enqueueReviewsOfStartedLink } from '../room-reviews/queue.js';
 import { addSubscription, restartSubscription } from '../subscription/subscriptions.js';
-import { findAllowedTenant, type Allowlist } from './allowlist.js';
+import { findAllowedTenant, isSameAddress, type Allowlist } from './allowlist.js';
 import { reportBridgeCredentialsRejected } from './bridge-credentials.js';
 import {
 	describeCallbackOutcome,
@@ -273,7 +273,7 @@ async function completeSignIn(
 	}
 	const { account, refreshToken } = connected.value;
 	if (account.tenantId !== tenant.id) return makeOutcome('other tenant', tenant);
-	if (account.email.toLowerCase() !== user.email.toLowerCase()) {
+	if (!isSameAddress(account.email, user.email)) {
 		return {
 			kind: 'other account',
 			tenantId: tenant.id,
@@ -295,7 +295,9 @@ async function completeSignIn(
 		teamsUserId: account.id,
 		refreshToken: sealed.ciphertext,
 		keyId: sealed.keyId,
-		roomId: pending.roomId
+		roomId: pending.roomId,
+		accountEmail: account.email,
+		toldEmail: null
 	};
 	const linkId = await db.transaction(async (tx) => {
 		const id = (await addLink(tx, linkValues)) ?? (await relinkBrokenLink(tx, linkValues));

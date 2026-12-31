@@ -35,6 +35,7 @@ const EXITS_IN_A_ROW = 5;
 // What the admin API answers, as the tests read it.
 interface AnsweredLink {
 	readonly state: string;
+	readonly otherAddress?: string | null;
 	readonly brokenAt?: string;
 }
 
@@ -70,7 +71,7 @@ const ALLOWLIST_SETTING = [
 	}
 ];
 
-const MADE: AnsweredLink = { state: 'made' };
+const MADE: AnsweredLink = { state: 'made', otherAddress: null };
 const NOT_MADE: AnsweredLink = { state: 'not made' };
 
 // An entry as the admin API tells it: each tenant the entry names, once, with the state of the
@@ -205,6 +206,31 @@ describe("the platform's read of the links of an allowlist's entries", () => {
 		});
 	}, 300_000);
 
+	it("tells the address of a link's account once the entry names another, for as long as it does", async () => {
+		const changeEmail = async (email: string): Promise<void> => {
+			const [, ...others] = ALLOWLIST_SETTING;
+			const changed = await platform.callApi('PUT', `/bridges/${bridge.id}/allowlist`, [
+				toAllowlistSetting({ ...ana, email }),
+				...others
+			]);
+			expect(changed.status).toBe(200);
+		};
+
+		await changeEmail(`new.${ana.email}`);
+
+		const changed = await fetchAllowlist();
+		expect(findAnswerLink(changed.body, ana, teams.partner)).toEqual({
+			state: 'made',
+			otherAddress: ana.email
+		});
+		expect(findAnswerLink(changed.body, ana, teams.home)).toEqual(NOT_MADE);
+
+		await changeEmail(ana.email);
+
+		const restored = await fetchAllowlist();
+		expect(findAnswerLink(restored.body, ana, teams.partner)).toEqual(MADE);
+	}, 300_000);
+
 	it('answers an empty list for a bridge whose creation did not end, whose database has no table yet', async () => {
 		const undeployed = await platform.callApi('POST', '/bridges', {
 			organizationId: UNDEPLOYED_ORGANIZATION,
@@ -264,7 +290,7 @@ describe("the platform's read of the links of an allowlist's entries", () => {
 		const answer = await withOnlyLinkColumnsReadable(
 			inject('postgresAdminUrl'),
 			`teamsconnect_${bridge.id}`,
-			['matrix_user_id', 'tenant_id', 'broken_at'],
+			['matrix_user_id', 'tenant_id', 'broken_at', 'account_email'],
 			fetchAllowlist
 		);
 

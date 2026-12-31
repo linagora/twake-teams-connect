@@ -16,8 +16,8 @@ import { links } from './schema.js';
 // message that is not its own, or be past a quota of subscriptions. An account that Teams forbids
 // its list of chats too is refused everything, as one without a Teams licence is: its link breaks,
 // and the call answers SIGN_IN_REQUIRED, which each caller treats as a broken link's, so that no
-// portal room closes and no message is lost for a refusal that says nothing of the chat. Files and
-// profile photos are not Teams' to refuse.
+// portal room closes and no message is lost for a refusal that says nothing of the chat. Files,
+// profile photos and the account's address are not Teams' to refuse.
 //
 // Teams does not refuse an account without a licence every call at once: eight minutes after the
 // licence was taken back, Teams still listed that account's chats and gave their messages, and
@@ -109,6 +109,8 @@ export function makeLinkBreakingAdapter(adapter: TeamsAdapter, deps: LinkBreakDe
 			breakLinkIfSignInRequired(access, 'findFile', adapter.findFile(access, ...rest)),
 		readUserPhoto: (access, ...rest) =>
 			breakLinkIfSignInRequired(access, 'readUserPhoto', adapter.readUserPhoto(access, ...rest)),
+		readAccountEmail: (access) =>
+			breakLinkIfSignInRequired(access, 'readAccountEmail', adapter.readAccountEmail(access)),
 		listMembers: (access, ...rest) =>
 			breakLinkIfRefused(access, 'listMembers', adapter.listMembers(access, ...rest)),
 		listChatsSince: (access, ...rest) =>

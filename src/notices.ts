@@ -107,19 +107,29 @@ const noticeSchema = z.discriminatedUnion('kind', [
 	z.object({
 		kind: z.literal('linkStatus'),
 		// receivesEvents is false for a link whose account cannot receive Teams messages. broken is
-		// missing from the notices the homeserver outbox kept from before it came, as is
-		// beingPrepared, which is true for a tenant with no link whose access is being prepared.
+		// missing from the notices the homeserver outbox kept from before it came, as are
+		// beingPrepared, which is true for a tenant with no link whose access is being prepared, and
+		// otherAddress, the address of the link's account when it is not the allowlist entry's.
 		tenants: z.array(
 			z.object({
 				tenant: z.string(),
 				linkKind: z.enum(LINK_KINDS).nullable(),
 				broken: z.boolean().default(false),
 				beingPrepared: z.boolean().default(false),
-				receivesEvents: z.boolean()
+				receivesEvents: z.boolean(),
+				otherAddress: z.string().nullable().default(null)
 			})
 		)
 	}),
 	z.object({ kind: z.literal('unlinked'), tenants: z.array(z.string()) }),
+	// In the direct chat where the bridge bot confirmed the link, once the user's allowlist entry
+	// names another address than the link's account carries: the link goes on, and how to change it.
+	z.object({
+		kind: z.literal('linkHasOtherAddress'),
+		tenant: z.string(),
+		accountEmail: z.string(),
+		entryEmail: z.string()
+	}),
 	// At the bridge's start, in the direct chat where the bridge bot confirmed them, the links the
 	// allowlist no longer allows ended: their tenants, null for one the bridge no longer declares.
 	z.object({ kind: z.literal('linksEndedByAllowlist'), tenants: z.array(z.string().nullable()) }),
@@ -438,19 +448,23 @@ export function renderNotice(
 		case 'linkStatus':
 			return [
 				linking.linkStatus.title,
-				...notice.tenants.map(({ tenant, linkKind, broken, beingPrepared, receivesEvents }) => {
-					if (linkKind === null) {
-						return beingPrepared
-							? linking.linkStatus.preparing(tenant)
-							: linking.linkStatus.none(tenant);
+				...notice.tenants.map(
+					({ tenant, linkKind, broken, beingPrepared, receivesEvents, otherAddress }) => {
+						if (linkKind === null) {
+							return beingPrepared
+								? linking.linkStatus.preparing(tenant)
+								: linking.linkStatus.none(tenant);
+						}
+						return broken
+							? linking.linkStatus.broken(tenant, linkKind)
+							: linking.linkStatus.active(tenant, linkKind, { receivesEvents, otherAddress });
 					}
-					return broken
-						? linking.linkStatus.broken(tenant, linkKind)
-						: linking.linkStatus.active(tenant, linkKind, receivesEvents);
-				})
+				)
 			].join('\n');
 		case 'unlinked':
 			return linking.unlinked(notice.tenants);
+		case 'linkHasOtherAddress':
+			return linking.linkHasOtherAddress(notice.tenant, notice.accountEmail, notice.entryEmail);
 		case 'linksEndedByAllowlist':
 			return linking.linksEndedByAllowlist(
 				computeEndedLinks(notice.tenants, language),

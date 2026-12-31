@@ -247,6 +247,11 @@ export class SimulatorControl {
 		});
 	}
 
+	// A tenant admin gives an account another address: the account stays the same.
+	async setEmail(userId: string, email: string): Promise<void> {
+		await this.#send('PUT', `/_control/users/${encodeURIComponent(userId)}/email`, { email });
+	}
+
 	// Adds a guest account whose invitation is pending, as one a tenant admin invited: its person's
 	// sign-in at the bridge's app accepts the invitation. Returns its Teams user id.
 	async addPendingGuest(

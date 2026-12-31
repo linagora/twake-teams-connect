@@ -96,6 +96,7 @@ const newMessage = messageContent
 	);
 const consent = z.object({ granted: z.boolean() });
 const teamsLicence = z.object({ licensed: z.boolean() });
+const accountAddress = z.object({ email: z.email() });
 const profilePhoto = z.object({ contentType: z.string().min(1), base64: z.base64() });
 
 type PastedImageInput = z.infer<typeof pastedImage>;
@@ -268,6 +269,18 @@ export function makeSimulatorServer(
 			const { licensed } = parsed.data;
 			return reply
 				.code(microsoft.setTeamsLicence(request.params.userId, licensed) ? 204 : 404)
+				.send();
+		}
+	);
+
+	// A tenant admin gives an account another address.
+	app.put<{ Params: { userId: string } }>(
+		'/_control/users/:userId/email',
+		async (request, reply) => {
+			const parsed = accountAddress.safeParse(request.body);
+			if (!parsed.success) return reply.code(400).send({ error: 'Expected an email' });
+			return reply
+				.code(microsoft.setEmail(request.params.userId, parsed.data.email) ? 204 : 404)
 				.send();
 		}
 	);

@@ -16,7 +16,7 @@
       "state": "running",
       "failedStep": null,
       "exitsInRow": 0,
-      "links": 2,
+      "links": 3,
       "failedReason": null,
       "tenants": {
         "home": {

@@ -65,7 +65,8 @@
             "id": "6f2a1c64-0b5e-4a7d-9d41-1f3c8e5a7b20",
             "name": "Acme Industries",
             "link": {
-              "state": "made"
+              "state": "made",
+              "otherAddress": null
             }
           },
           {
@@ -111,7 +112,8 @@
             "id": "6f2a1c64-0b5e-4a7d-9d41-1f3c8e5a7b20",
             "name": "Acme Industries",
             "link": {
-              "state": "not made"
+              "state": "made",
+              "otherAddress": "dana.former@acme.example.com"
             }
           }
         ]

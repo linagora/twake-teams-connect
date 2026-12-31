@@ -605,13 +605,23 @@ export const RUSSIAN: Catalogue = {
 				preparing: (tenant) => `• ${tenant}: пока нет, ваш доступ подготавливается`,
 				broken: (tenant, linkKind) =>
 					`• ${tenant}: нарушена (${ACCOUNT_KINDS[linkKind]}), отправьте «link», чтобы восстановить ее`,
-				active: (tenant, linkKind, receivesEvents) =>
-					`• ${tenant}: активна (${ACCOUNT_KINDS[linkKind]})${receivesEvents ? '' : ', без получения сообщений Teams'}`
+				active: (tenant, linkKind, { receivesEvents, otherAddress }) =>
+					[
+						`• ${tenant}: активна (${ACCOUNT_KINDS[linkKind]})`,
+						...(otherAddress === null
+							? []
+							: [
+									`через ${otherAddress}, а в списке разрешений для вас указан другой адрес электронной почты`
+								]),
+						...(receivesEvents ? [] : ['без получения сообщений Teams'])
+					].join(', ')
 			},
 			unlinked: (tenants) =>
 				tenants.length > 1
 					? `Связи удалены: ${tenants.join(', ')}. Вы покидаете комнаты этих арендаторов.`
 					: `Связь удалена: ${tenants.join(', ')}. Вы покидаете комнаты этого арендатора.`,
+			linkHasOtherAddress: (tenant, accountEmail, entryEmail) =>
+				`Ваша связь с арендатором ${tenant} использует учетную запись ${accountEmail}, а в списке разрешений моста для вас теперь указан адрес электронной почты ${entryEmail}. Ваша переписка продолжается через эту учетную запись: если в этом арендаторе она верная, ничего делать не нужно. Чтобы перейти на учетную запись ${entryEmail}, отправьте «unlink ${tenant}», затем «link»: вы покинете комнаты этого арендатора и снова откроете свои чаты командой «chat».`,
 			linksEndedByAllowlist: ({ named, removed, several }, formats) => {
 				const removedLabel = formats.plural(removed, {
 					one: `${removed === 1 ? 'одним' : formats.count(removed)} арендатором, удаленным из моста`,

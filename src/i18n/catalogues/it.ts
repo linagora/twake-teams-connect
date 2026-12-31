@@ -598,13 +598,23 @@ export const ITALIAN: Catalogue = {
 				preparing: (tenant) => `• ${tenant}: nessuno per ora, il Suo accesso è in preparazione`,
 				broken: (tenant, linkKind) =>
 					`• ${tenant}: interrotto (${ACCOUNT_KINDS[linkKind]}), invii «link» per ripristinarlo`,
-				active: (tenant, linkKind, receivesEvents) =>
-					`• ${tenant}: attivo (${ACCOUNT_KINDS[linkKind]})${receivesEvents ? '' : ', senza ricezione dei messaggi di Teams'}`
+				active: (tenant, linkKind, { receivesEvents, otherAddress }) =>
+					[
+						`• ${tenant}: attivo (${ACCOUNT_KINDS[linkKind]})`,
+						...(otherAddress === null
+							? []
+							: [
+									`tramite ${otherAddress}, che non è l’indirizzo e-mail della Sua voce nell’elenco di elementi consentiti`
+								]),
+						...(receivesEvents ? [] : ['senza ricezione dei messaggi di Teams'])
+					].join(', ')
 			},
 			unlinked: (tenants) =>
 				tenants.length > 1
 					? `Collegamenti rimossi: ${tenants.join(', ')}. Lei lascia le stanze di questi tenant.`
 					: `Collegamento rimosso: ${tenants.join(', ')}. Lei lascia le stanze di questo tenant.`,
+			linkHasOtherAddress: (tenant, accountEmail, entryEmail) =>
+				`Il Suo collegamento con ${tenant} usa l’account ${accountEmail}, mentre la Sua voce nell’elenco di elementi consentiti del bridge ha ora l’indirizzo e-mail ${entryEmail}. Le Sue conversazioni continuano tramite quell’account: se è quello giusto in quel tenant, non deve fare nulla. Per passare all’account ${entryEmail}, invii «unlink ${tenant}», poi «link»: lascerà le stanze di quel tenant e riaprirà le Sue chat con «chat».`,
 			linksEndedByAllowlist: ({ named, removed, several }, formats) => {
 				const removedLabel = formats.plural(removed, {
 					one: 'un tenant rimosso dal bridge',

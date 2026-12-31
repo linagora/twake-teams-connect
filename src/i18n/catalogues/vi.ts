@@ -593,13 +593,23 @@ export const VIETNAMESE: Catalogue = {
 				preparing: (tenant) => `• ${tenant}: chưa có, quyền truy cập của bạn đang được chuẩn bị`,
 				broken: (tenant, linkKind) =>
 					`• ${tenant}: bị gián đoạn (${ACCOUNT_KINDS[linkKind]}), vui lòng gửi “link” để khôi phục`,
-				active: (tenant, linkKind, receivesEvents) =>
-					`• ${tenant}: đang hoạt động (${ACCOUNT_KINDS[linkKind]})${receivesEvents ? '' : ', không nhận tin nhắn Teams'}`
+				active: (tenant, linkKind, { receivesEvents, otherAddress }) =>
+					[
+						`• ${tenant}: đang hoạt động (${ACCOUNT_KINDS[linkKind]})`,
+						...(otherAddress === null
+							? []
+							: [
+									`thông qua ${otherAddress}, không phải địa chỉ email trong mục của bạn thuộc danh sách cho phép`
+								]),
+						...(receivesEvents ? [] : ['không nhận tin nhắn Teams'])
+					].join(', ')
 			},
 			unlinked: (tenants) =>
 				tenants.length > 1
 					? `Đã xóa liên kết: ${tenants.join(', ')}. Bạn rời khỏi các phòng của các tenant này.`
 					: `Đã xóa liên kết: ${tenants.join(', ')}. Bạn rời khỏi các phòng của tenant này.`,
+			linkHasOtherAddress: (tenant, accountEmail, entryEmail) =>
+				`Liên kết của bạn với tenant ${tenant} đang dùng tài khoản ${accountEmail}, trong khi mục của bạn thuộc danh sách cho phép của cầu nối hiện có địa chỉ email ${entryEmail}. Các trao đổi của bạn vẫn tiếp tục qua tài khoản đó: nếu đó đúng là tài khoản của bạn trong tenant này, bạn không cần làm gì. Để chuyển sang tài khoản ${entryEmail}, vui lòng gửi “unlink ${tenant}”, rồi gửi “link”: bạn sẽ rời khỏi các phòng của tenant này và mở lại các cuộc trò chuyện bằng “chat”.`,
 			linksEndedByAllowlist: ({ named, removed, several }, formats) => {
 				const removedLabel = `${formats.count(removed)} tenant đã bị gỡ khỏi cầu nối`;
 				const list = formats.list(removed === 0 ? named : [...named, removedLabel]);

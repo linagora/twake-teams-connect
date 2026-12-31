@@ -69,6 +69,11 @@ export interface TeamsAccount {
 	readonly email: string;
 }
 
+// The address an account carries now, which its tenant may change.
+export interface AccountAddress {
+	readonly email: string;
+}
+
 export interface SignInRequest {
 	readonly tenantId: string;
 	readonly state: string;
@@ -616,6 +621,8 @@ export interface TeamsAdapter {
 	// tenant, no run checked: the caller takes any failure for a photo it cannot show, UNSUPPORTED
 	// for one larger than MAX_READ_PHOTO_BYTES included.
 	readUserPhoto(access: LinkAccess, user: TeamsUser): Promise<AdapterResult<ImageContent>>;
+	// The address the link's account carries now, as connect gave it when it signed in.
+	readAccountEmail(access: LinkAccess): Promise<AdapterResult<AccountAddress>>;
 	listMembers(access: LinkAccess, chatId: string): Promise<AdapterResult<ChatMembers>>;
 	// receiveEvents: the catch-up read, when notifications may have been lost (#8) and when a link
 	// starts (#38). The link's chats, of any type, whose last message came after the date, newest

@@ -595,7 +595,7 @@ describe('a bridge keeps its links when a platform admin changes its homeserver 
 		const link = (allowlist.body as AnsweredAllowlist).allowlist
 			.find(({ matrixUserId }) => matrixUserId === entry.matrixUserId)
 			?.tenants.find(({ id }) => id === teams.partner.id)?.link;
-		expect(link).toEqual({ state: 'made' });
+		expect(link).toEqual({ state: 'made', otherAddress: null });
 	}, 300_000);
 
 	it('refuses to follow a pattern the platform has not, and leaves the bridge at its address', async () => {

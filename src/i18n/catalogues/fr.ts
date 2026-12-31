@@ -599,13 +599,23 @@ export const FRENCH: Catalogue = {
 					`• ${tenant} : aucune pour l’instant, votre accès est en cours de préparation`,
 				broken: (tenant, linkKind) =>
 					`• ${tenant} : rompue (${ACCOUNT_KINDS[linkKind]}), envoyez link pour la rétablir`,
-				active: (tenant, linkKind, receivesEvents) =>
-					`• ${tenant} : active (${ACCOUNT_KINDS[linkKind]})${receivesEvents ? '' : ', sans réception des messages Teams'}`
+				active: (tenant, linkKind, { receivesEvents, otherAddress }) =>
+					[
+						`• ${tenant} : active (${ACCOUNT_KINDS[linkKind]})`,
+						...(otherAddress === null
+							? []
+							: [
+									`par ${otherAddress}, qui n’est pas l’adresse de votre entrée dans la liste d’autorisation`
+								]),
+						...(receivesEvents ? [] : ['sans réception des messages Teams'])
+					].join(', ')
 			},
 			unlinked: (tenants) =>
 				tenants.length > 1
 					? `Liaisons supprimées : ${tenants.join(', ')}. Vous quittez les salons de ces tenants.`
 					: `Liaison supprimée : ${tenants.join(', ')}. Vous quittez les salons de ce tenant.`,
+			linkHasOtherAddress: (tenant, accountEmail, entryEmail) =>
+				`Votre liaison avec ${tenant} utilise le compte ${accountEmail}, alors que votre entrée dans la liste d’autorisation de la passerelle porte maintenant l’adresse ${entryEmail}. Vos échanges continuent par ce compte : si c’est bien le vôtre dans ce tenant, vous n’avez rien à faire. Pour passer au compte ${entryEmail}, envoyez unlink ${tenant}, puis link : vous quitterez les salons de ce tenant, et rouvrirez vos discussions avec chat.`,
 			linksEndedByAllowlist: ({ named, removed, several }, formats) => {
 				const removedLabel = formats.plural(removed, {
 					one: 'un tenant retiré de la passerelle',

@@ -12,6 +12,7 @@ import {
 	listPreparingTenants,
 	type Allowlist
 } from './allowlist.js';
+import { findOtherAddress } from './addresses.js';
 import { endLinks } from './ends.js';
 import { links } from './schema.js';
 import { saveSignInUrl } from './sign-in-urls.js';
@@ -52,6 +53,7 @@ export function makeLinkCommands(deps: LinkCommandsDeps): LinkCommands {
 					tenantId: links.tenantId,
 					kind: links.kind,
 					brokenAt: links.brokenAt,
+					accountEmail: links.accountEmail,
 					subscriptionState: subscriptions.state
 				})
 				.from(links)
@@ -68,7 +70,8 @@ export function makeLinkCommands(deps: LinkCommandsDeps): LinkCommands {
 						linkKind: link?.kind ?? null,
 						broken: (link?.brokenAt ?? null) !== null,
 						beingPrepared: isBeingPrepared(user, tenant.id, linkedTenantIds),
-						receivesEvents: link?.subscriptionState !== 'unsupported'
+						receivesEvents: link?.subscriptionState !== 'unsupported',
+						otherAddress: findOtherAddress(link?.accountEmail ?? null, user.email)
 					};
 				})
 			};
