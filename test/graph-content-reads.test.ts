@@ -209,14 +209,24 @@ describe('the profile photo that the Graph adapter reads', () => {
 	});
 });
 
-// The drive item's size, which Graph gives first, and where its content is downloaded from.
-function makeFileAnswers(download: () => Response, itemBytes = 10): Answers {
+// Where Graph sends a file's content to be downloaded from.
+function redirectToDownload(): Response {
+	return new Response(null, { status: 302, headers: { location: DOWNLOAD_URL } });
+}
+
+// The drive item's size, which Graph gives first, then where its content is downloaded from, and
+// the download.
+function makeFileAnswers(
+	download: () => Response,
+	itemBytes = 10,
+	redirect: () => Response = redirectToDownload
+): Answers {
 	return (url) => {
 		if (url.startsWith(`${GRAPH_URL}/shares/`) && url.includes('/driveItem?')) {
 			return Response.json({ size: itemBytes });
 		}
 		if (url.startsWith(`${GRAPH_URL}/shares/`) && url.endsWith('/driveItem/content')) {
-			return new Response(null, { status: 302, headers: { location: DOWNLOAD_URL } });
+			return redirect();
 		}
 		if (url === DOWNLOAD_URL) return download();
 		throw new Error(`No answer for ${url}`);
@@ -273,5 +283,47 @@ describe('the file that the Graph adapter reads', () => {
 		expect(summarizeRead(await read())).toEqual({ failure: 'UNSUPPORTED' });
 		expect(log.pulledBytes).toBeLessThanOrEqual(MAX_FILE_BYTES + CHUNK_BYTES);
 		expect(log.wasCancelled).toBe(true);
+	});
+});
+
+// A 401 from Graph tells that the access token of the link is refused, which only a sign-in of its
+// user mends, and the link breaks (decision of 2026-12-13, "A call Graph answers 401 breaks the
+// link"). The host of a download is the file's own, SharePoint for instance, and whoever owns the
+// file picks it: what that host answers says of the file's address, never of the link's session.
+describe('the file that the Graph adapter reads, when an answer refuses it', () => {
+	const read = (): ReturnType<TeamsAdapter['readFile']> =>
+		adapter.readFile(ACCESS, FILE, MAX_FILE_BYTES);
+	const isDownloaded = (): boolean => requests.some(({ url }) => url === DOWNLOAD_URL);
+
+	it('is refused, and its link is not asked to sign in again, when the host of its download answers 401', async () => {
+		stubAnswers(makeFileAnswers(() => new Response(null, { status: 401 })));
+
+		expect(summarizeRead(await read())).toEqual({ failure: 'REFUSED' });
+		expect(isDownloaded()).toBe(true);
+		expect(logLines.join('')).not.toContain(DOWNLOAD_SECRET);
+	});
+
+	it('is asked to sign in again when Graph itself answers 401, and nothing is downloaded', async () => {
+		stubAnswers(
+			makeFileAnswers(
+				() => makeContentResponse({ totalBytes: 10 }, makeLog()),
+				10,
+				() => new Response(null, { status: 401 })
+			)
+		);
+
+		expect(summarizeRead(await read())).toEqual({ failure: 'SIGN_IN_REQUIRED' });
+		expect(isDownloaded()).toBe(false);
+	});
+
+	it.each([
+		[403, 'REFUSED'],
+		[404, 'NOT_FOUND'],
+		[429, 'RATE_LIMITED'],
+		[503, 'TRANSIENT']
+	])('keeps the failure of a %i from the host of its download', async (status, failure) => {
+		stubAnswers(makeFileAnswers(() => new Response(null, { status })));
+
+		expect(summarizeRead(await read())).toEqual({ failure });
 	});
 });

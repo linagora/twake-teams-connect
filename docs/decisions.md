@@ -4541,3 +4541,11 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Why: the bridge holds each content whole in memory. A file's size comes in a call before its download, and its owner may change the file between the two. Microsoft documents no size for a hosted content or a photo that is read (Send chatMessage, updated 2026-05-19, gives 4 MB for a hosted content sent, and Get profilePhoto, updated 2025-11-24, none, both read on 2026-12-31): both bounds are the bridge's, several times what a client sends.
 - Limits: a profile photo past 10 MiB gives its ghost no avatar. The simulator holds no such bound, its images being what a test posts. The JSON of an answer and the body of an error are read whole, within the 30 seconds of a call.
 - Scope: `src/infra/body.ts`, `src/product/port.ts`, `src/product/graph/`, `test/body-limit.test.ts`, `test/graph-content-reads.test.ts`, `docs/architecture.md`.
+
+## 2026-12-31, [Architecture] A `401` of a file's download host breaks no link
+
+- Decision: a `401` from the host that Graph redirects a file's download to is answered refused, not sign-in required: the file is told as not shown and the link stays. Graph's own `401` still breaks the link, as the decision of 2026-12-13, "A call Graph answers 401 breaks the link", says.
+- Decided by: the agent on 2026-12-31, after a review of the whole code; to be confirmed by the maintainer
+- Why: that host never receives the link's access token, so that its `401` says nothing of the link, and a sign-in would mend nothing.
+- Limits: the file is not asked again, though a new redirect of Graph might give an address that works. No run has shown what a download host answers for a file it cannot give, so its other statuses keep the reading of any call.
+- Scope: `src/product/graph/client.ts`, `src/product/graph/adapter.ts`, `test/graph-content-reads.test.ts`, `docs/architecture.md`.

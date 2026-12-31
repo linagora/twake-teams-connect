@@ -214,7 +214,9 @@ export async function fetchGraphContent(
 // 2026-12-12; run R3, 2026-12-12). The bridge follows the redirect itself, so that the link's token
 // goes to Graph only; the download URL, which carries its own authorization, stays out of the logs.
 // The file is read no further than maxBytes, whatever size its drive item gave before: its owner may
-// change it between the two calls.
+// change it between the two calls. The host of the download is not Graph, and the link's token never
+// goes there: its 401 says nothing of the link's session, so it is an answer the bridge did not
+// expect, where Graph's own 401 refuses the token.
 export async function fetchGraphDownload(
 	deps: MicrosoftDeps,
 	operation: Operation,
@@ -233,6 +235,9 @@ export async function fetchGraphDownload(
 		return normalizeAnswer(deps, operation, redirect, contentSchema);
 	}
 	const download = await fetchRawAnswer(deps, operation, location, { method: 'GET' }, { maxBytes });
+	if (!isNoAnswer(download) && download.status === 401) {
+		return reportUnexpected(deps, operation, download);
+	}
 	return normalizeAnswer(deps, operation, download, contentSchema);
 }
 
