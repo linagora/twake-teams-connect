@@ -21,6 +21,22 @@ export interface ChatCommand {
 
 const addressSchema = z.email();
 
+// The most addresses one `chat` command takes, as typed. Teams takes 250 people in a private chat and
+// 200 members added at once (Microsoft Learn, "Limits and specifications for Microsoft Teams",
+// updated 2026-12-15, read 2026-12-31), but the bridge resolves each address with a call of its own
+// and gives each person without a link a ghost, so that the work of a request grows with its
+// addresses: a command typed by hand names far fewer.
+export const MAX_CHAT_ADDRESSES = 20;
+
+// The addresses a `chat` command names, each once, in the order typed with the spelling of its first
+// occurrence, or null when it names none, more than it takes, or a word that is no address.
+export function parseChatAddresses(argument: string): string[] | null {
+	const words = argument.split(/\s+/).filter((word) => word !== '');
+	if (words.length === 0 || words.length > MAX_CHAT_ADDRESSES) return null;
+	if (words.some((word) => !addressSchema.safeParse(word).success)) return null;
+	return removeRepeatedAddresses(words);
+}
+
 type UserLink = Pick<typeof links.$inferSelect, 'id' | 'tenantId' | 'kind'>;
 
 // Takes the request for the chat request worker, which answers once the chat is open or cannot
@@ -32,11 +48,8 @@ export async function requestChat(
 ): Promise<Notice | null> {
 	const user = allowlist.findUser(command.userId);
 	if (user === null) return { kind: 'notOnAllowlist' };
-	const words = command.argument.split(/\s+/).filter((word) => word !== '');
-	if (words.length === 0 || words.some((word) => !addressSchema.safeParse(word).success)) {
-		return { kind: 'chatUsage' };
-	}
-	const emails = removeRepeatedAddresses(words);
+	const emails = parseChatAddresses(command.argument);
+	if (emails === null) return { kind: 'chatUsage' };
 	const userLinks: UserLink[] = await tx
 		.select({ id: links.id, tenantId: links.tenantId, kind: links.kind })
 		.from(links)

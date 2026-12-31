@@ -4549,3 +4549,11 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Why: that host never receives the link's access token, so that its `401` says nothing of the link, and a sign-in would mend nothing.
 - Limits: the file is not asked again, though a new redirect of Graph might give an address that works. No run has shown what a download host answers for a file it cannot give, so its other statuses keep the reading of any call.
 - Scope: `src/product/graph/client.ts`, `src/product/graph/adapter.ts`, `test/graph-content-reads.test.ts`, `docs/architecture.md`.
+
+## 2026-12-31, [Product] The `chat` command takes at most 20 addresses
+
+- Decision: the `chat` command takes at most 20 addresses, counted as typed. With more, the bridge bot answers with how to use the command and stores no request.
+- Decided by: the agent on 2026-12-31, after a review of the whole code; to be confirmed by the maintainer
+- Why: the bridge resolves each address with a call of its own and gives each person without a link a ghost, so that the work of a request grows with its addresses, and a command typed by hand names far fewer. Teams takes 250 people in a private chat ([Limits and specifications for Microsoft Teams](https://learn.microsoft.com/en-us/microsoftteams/limits-specifications-teams), updated 2026-12-15, read 2026-12-31).
+- Limits: the answer does not name the bound. A larger group opens from Teams, and shows in Twake Chat with its first message.
+- Scope: `src/modules/chat-request/command.ts`, `test/chat-command-addresses.test.ts`, `test/chat-command.test.ts`, `docs/architecture.md`.
