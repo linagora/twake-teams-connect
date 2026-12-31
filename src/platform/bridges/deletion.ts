@@ -3,6 +3,8 @@ import type { DatabaseHandle } from '../../infra/db.js';
 import { summarizeError } from '../../infra/errors.js';
 import { fetchLinkCounts } from '../../modules/link/counts.js';
 import { hasRemovalToQueue } from '../../modules/removal/queued.js';
+import { RegistrationRefusedError } from '../organizations/control-plane.js';
+import { ForcedUpdateError } from '../organizations/forced-update.js';
 import type { TraceAuthor } from '../trace/store.js';
 import {
 	BridgeNoticesPendingError,
@@ -32,6 +34,12 @@ const CALLS_POLL_MS = 500;
 // The steps of a bridge's deletion, in order, as a failure names the one it stopped at.
 export type DeletionStep = 'links' | 'registrations' | 'database';
 
+// What a platform admin does when the control plane will not take a bridge off its organization,
+// which only the control plane can: the reason it gives says what stops it, and what is left of the
+// deletion goes on once that is mended and the deletion is asked again.
+const WHAT_TO_DO =
+	'Unsuspend the organization or have its deployment repaired, then ask for the deletion again.';
+
 // A bridge already deleted answers `deleted` too, with `removed` false: this deletion removed
 // nothing, which the trace says.
 export type DeletionResult =
@@ -54,7 +62,9 @@ export type DeletionResult =
 // changes nothing for a deletion that goes on, and clears the failure of one that stopped
 // meanwhile, the step that fails again saving its own. `author`, who asked, is kept with the mark
 // for a platform that starts before the deletion ends, and is none for a deletion that nobody is
-// known to have asked.
+// known to have asked. A bridge that was never registered asks the control plane nothing, so that
+// an organization it refuses to change, as one that is suspended or whose last deployment failed,
+// does not stop the deletion (decisions, 2026-12-31).
 export async function deleteBridge(
 	deps: BridgeRunnerDeps,
 	bridgeId: string,
@@ -73,11 +83,15 @@ export async function deleteBridge(
 		try {
 			await endLinksAndStop(deps, bridge, { beingRemoved: true });
 			step = 'registrations';
-			await deps.registrar.unregister(bridge);
+			if (bridge.mayBeRegistered) {
+				await deps.registrar.unregister(bridge);
+			} else {
+				deps.logger.info(ids, 'bridge never registered, deleted without asking the control plane');
+			}
 			step = 'database';
 			await dropBridgeDatabase(deps.config.databaseAdminUrl, bridge.id);
 		} catch (error: unknown) {
-			const reason = describeFailure(error);
+			const reason = describeDeletionFailure(step, error);
 			deps.logger.warn(
 				{ ...ids, step, reason, error: summarizeError(error) },
 				'bridge deletion failed'
@@ -94,6 +108,18 @@ export async function deleteBridge(
 		deps.logger.info(ids, 'bridge deleted');
 		return { kind: 'deleted', bridge: deleted, removed: true };
 	});
+}
+
+// What a step's failure tells the platform admin: for a registered bridge that the control plane
+// refuses to take off its organization, or holds the deployment stopped for, the control plane's
+// reason, then what to do and in which order.
+function describeDeletionFailure(step: DeletionStep, error: unknown): string {
+	const reason = describeFailure(error);
+	const isHeldByControlPlane =
+		error instanceof RegistrationRefusedError || error instanceof ForcedUpdateError;
+	return step === 'registrations' && isHeldByControlPlane
+		? `${reason.replace(/\.+$/, '')}. ${WHAT_TO_DO}`
+		: reason;
 }
 
 // What the platform asks of a bridge's last start.

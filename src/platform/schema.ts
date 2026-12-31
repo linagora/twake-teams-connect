@@ -116,6 +116,13 @@ export const bridges = platform.table(
 		// Why that step failed, in the platform's own words, which name no person and no address: it goes
 		// and comes with the step.
 		failedReason: text('failed_reason'),
+		// Whether the control plane may hold the bridge's registrations, which only it can take off the
+		// organization's Synapse: saved before each call that may register the bridge, since a call whose
+		// answer was lost may have, and saved false again when the control plane refused the call, which
+		// registered nothing. False only for a bridge that was never registered, whose deletion asks the
+		// control plane nothing, whatever the state of its organization. True for each bridge made before
+		// the platform kept it, of which nothing proves that.
+		mayBeRegistered: boolean('may_be_registered').notNull().default(false),
 		// Who asked for the creation or the deletion that goes on, `creating` or `deleting` with no failed
 		// step, kept as an author is kept anywhere: the platform that starts after a stop goes on with it
 		// and records it under them. None once the work ended or stopped at a step.

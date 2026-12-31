@@ -13,6 +13,9 @@ import {
 import { waitUntil } from './harness/wait.js';
 
 const ORGANIZATION = 'org-checked';
+// What a deletion that the control plane stops tells the platform admin to do, after the reason.
+const WHAT_TO_DO =
+	'Unsuspend the organization or have its deployment repaired, then ask for the deletion again.';
 
 interface AnsweredBridge {
 	readonly id: string;
@@ -102,16 +105,14 @@ describe("the platform and the control plane's check of its updates", () => {
 			status: 502,
 			body: {
 				step: 'registrations',
-				reason:
-					'The control plane failed the update: its deployment of the organization is failed at verify-upgrade'
+				reason: `The control plane failed the update: its deployment of the organization is failed at verify-upgrade. ${WHAT_TO_DO}`
 			}
 		});
 		expect(stopped).toMatchObject({
 			status: 502,
 			body: {
 				step: 'registrations',
-				reason:
-					'The control plane holds the deployment stopped: its deployment of the organization is failed at verify-upgrade',
+				reason: `The control plane holds the deployment stopped: its deployment of the organization is failed at verify-upgrade. ${WHAT_TO_DO}`,
 				bridge: { state: 'deleting' }
 			}
 		});

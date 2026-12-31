@@ -262,6 +262,16 @@ export async function saveHomeserverUrl(
 		.where(and(eq(bridges.id, id), ne(bridges.state, 'deleted')));
 }
 
+// Saves whether the control plane may hold the bridge's registrations, and nothing else of the
+// bridge: the state its steps end in is theirs to save, and a run saves this one around a call.
+export async function saveMayBeRegistered(
+	database: DatabaseHandle,
+	id: string,
+	mayBeRegistered: boolean
+): Promise<void> {
+	await database.db.update(bridges).set({ mayBeRegistered }).where(eq(bridges.id, id));
+}
+
 // A step that failed, and why, in the platform's own words.
 export interface StepFailure {
 	readonly step: string;
