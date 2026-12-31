@@ -4637,3 +4637,11 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Why: Postgres lets every role connect to every database, and hold as many of the server's connections as are free, until it is told otherwise. The platform, the other bridges and the notification service share these connections.
 - Limits: the platform changes no database it did not make: its own, the notification service's and the server's keep what their owners gave them until whoever runs the server applies the statements of `docs/deploy.md`. A role other than the one that made a bridge's database, a monitoring role for example, loses its way into it until it is granted `CONNECT`. A server that holds many bridges needs `max_connections` for the 32 of each at the most.
 - Scope: `src/platform/bridges/databases.ts`, `test/platform-bridge-database-rights.test.ts`, `docs/architecture.md`, `docs/deploy.md`.
+
+## 2026-12-31, [Security] The console's API asks the SSO about a bearer only when it can be a token
+
+- Decision: the console's API asks the SSO about a bearer only if it can be an access token, which RFC 6750 writes with letters, digits and `-._~+/`, then any `=`, at most 8,192 characters, and not again for 30 seconds about a token the SSO refused. The 10,000 latest refusals are kept, by hash, and an SSO that does not answer is asked again.
+- Decided by: the agent on 2026-12-31, after a review of the whole code; to be confirmed by the maintainer
+- Why: the console's API is on the public listener, and a token it has not met costs the SSO two calls and the database a read. A bearer that cannot be a token, or that was refused a moment ago, need not cost more than its first answer.
+- Limits: a token that the SSO refused for a moment stays refused for 30 seconds. The rate of the calls is the ingress's to bound (#249): the platform limits none.
+- Scope: `src/platform/console/authenticator.ts`, `docs/architecture.md`.
