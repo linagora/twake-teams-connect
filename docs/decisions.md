@@ -4677,3 +4677,11 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Why: the tenant's admin sets this name, and the bridge writes it in its notices, on a line beside the tenant's sign-in URL: the line must hold the name and nothing else.
 - Limits: Microsoft documents no maximum length nor set of characters for an organization's display name (Graph, `organization` resource type, updated 2024-11-21, read 2026-12-31): 256 characters is the maximum that it documents for a user's, and the choice is the platform's. A name that is nothing but what is not shown makes no tenant. A name kept before this change stays as it is until its tenant connects again.
 - Scope: `src/platform/connections/tenants.ts`, `test/platform-tenant-names.test.ts`, `docs/architecture.md`.
+
+## 2026-12-31, [Architecture] The platform stops a bridge by its process, and the end of the container ends what is left
+
+- Decision: the platform stops a bridge by signalling its process, and not its process group.
+- Decided by: the agent on 2026-12-31, after a review of the whole code; to be confirmed by the maintainer
+- Why: a bridge's own code starts no process, and in the chart's Deployment the platform is the container's first process, so that the end of the container ends whatever a bridge left. A group reaches only what stays in it, and a bridge in a group of its own would not end with a platform that is killed, outside a container (a probe of 2026-12-31 on a Mac).
+- Limits: a pod for each bridge would bound what a bridge that is taken over leaves running, which ADR 0015 keeps for a sponsor that asks for a bridge of its own. The platform does not revoke at Microsoft the tokens of the links of a bridge that it deletes.
+- Scope: `docs/architecture.md`.
