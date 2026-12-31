@@ -31,6 +31,9 @@ const EMOJIS = new Map<string, (alt: string) => string>([
 ]);
 // An anchor's target is kept when it is one of these, and differs from the anchor's text.
 const SHOWN_PROTOCOLS = new Set(['http:', 'https:', 'mailto:']);
+// A list nested deeper than this indents its items as deep: a message may nest as many lists as it has
+// tags, and the indentation of each item would then follow the square of the message's size.
+const MAX_INDENT_LEVELS = 8;
 
 interface List {
 	readonly ordered: boolean;
@@ -39,8 +42,37 @@ interface List {
 
 interface OpenAnchor {
 	readonly href: string | null;
-	// Where the anchor's text starts in the output.
+	// How many parts the output held when the anchor opened: its text is the parts that follow.
 	readonly start: number;
+}
+
+// Where the output's last line stands, kept as text is appended: it opens to text while it holds
+// spaces only, then at most one list marker, "•" or a number and its dot, then spaces again.
+type LineState = 'indent' | 'number' | 'marked' | 'text';
+
+function advanceLine(state: LineState, text: string, from: number): LineState {
+	let next = state;
+	for (let index = from; index < text.length && next !== 'text'; index += 1) {
+		next = readLineChar(next, text.charAt(index));
+	}
+	return next;
+}
+
+function readLineChar(state: LineState, char: string): LineState {
+	const isDigit = char >= '0' && char <= '9';
+	switch (state) {
+		case 'indent':
+			if (char === ' ') return 'indent';
+			if (char === '•') return 'marked';
+			return isDigit ? 'number' : 'text';
+		case 'number':
+			if (char === '.') return 'marked';
+			return isDigit ? 'number' : 'text';
+		case 'marked':
+			return char === ' ' ? 'marked' : 'text';
+		case 'text':
+			return 'text';
+	}
 }
 
 // A message's body as plain text: HTML, as the Teams client writes it, keeps its line breaks, its
@@ -48,30 +80,42 @@ interface OpenAnchor {
 // its anchors' targets after their text.
 export function computePlainText(body: MessageBody): string {
 	if (body.contentType === 'text') return body.content.trim();
-	let output = '';
+	// The output is kept as parts, with the state of its last line, which each append updates and
+	// nothing reads back: a message may hold as many text nodes as it has characters, and the cost of
+	// each must not grow with what the output holds already.
+	const parts: string[] = [];
+	let lineState: LineState = 'indent';
+	let endsWithNewline = false;
 	let hidden = 0;
 	let preformatted = 0;
 	const lists: List[] = [];
 	const anchors: OpenAnchor[] = [];
 
-	const breakLine = (): void => {
-		if (output !== '' && !output.endsWith('\n')) output += '\n';
+	const append = (text: string): void => {
+		if (text === '') return;
+		parts.push(text);
+		const lastBreak = text.lastIndexOf('\n');
+		lineState = advanceLine(lastBreak === -1 ? lineState : 'indent', text, lastBreak + 1);
+		endsWithNewline = lastBreak === text.length - 1;
 	};
-	const isAtLineStart = (): boolean => /(?:^|\n) *(?:•|\d+\.)? *$/.test(output);
+	const breakLine = (): void => {
+		if (parts.length > 0 && !endsWithNewline) append('\n');
+	};
+	const isAtLineStart = (): boolean => lineState === 'indent' || lineState === 'marked';
 
 	const parser = new Parser(
 		{
 			onopentag: (name, attributes) => {
 				const emoji = EMOJIS.get(name);
 				if (hidden === 0 && emoji !== undefined && attributes['alt'] !== undefined) {
-					output += emoji(attributes['alt']);
+					append(emoji(attributes['alt']));
 				}
 				if (HIDDEN.has(name) || emoji !== undefined) hidden += 1;
 				if (hidden > 0) return;
 				if (name === 'pre') preformatted += 1;
-				if (name === 'br') output += '\n';
+				if (name === 'br') append('\n');
 				if (BLOCKS.has(name)) breakLine();
-				if ((name === 'td' || name === 'th') && !isAtLineStart()) output += ' ';
+				if ((name === 'td' || name === 'th') && !isAtLineStart()) append(' ');
 				if (name === 'ul' || name === 'ol') {
 					const start = Number.parseInt(attributes['start'] ?? '1', 10);
 					lists.push({ ordered: name === 'ol', next: Number.isNaN(start) ? 1 : start });
@@ -83,18 +127,18 @@ export function computePlainText(body: MessageBody): string {
 						marker = `${list.next}. `;
 						list.next += 1;
 					}
-					output += '  '.repeat(Math.max(0, lists.length - 1)) + marker;
+					append('  '.repeat(Math.min(Math.max(0, lists.length - 1), MAX_INDENT_LEVELS)) + marker);
 				}
-				if (name === 'a') anchors.push({ href: attributes['href'] ?? null, start: output.length });
+				if (name === 'a') anchors.push({ href: attributes['href'] ?? null, start: parts.length });
 			},
 			ontext: (text) => {
 				if (hidden > 0) return;
 				if (preformatted > 0) {
-					output += text;
+					append(text);
 					return;
 				}
 				const collapsed = text.replace(/[ \t\n\r\f]+/g, ' ');
-				output += isAtLineStart() ? collapsed.trimStart() : collapsed;
+				append(isAtLineStart() ? collapsed.trimStart() : collapsed);
 			},
 			onclosetag: (name) => {
 				if (HIDDEN.has(name) || EMOJIS.has(name)) hidden -= 1;
@@ -103,9 +147,9 @@ export function computePlainText(body: MessageBody): string {
 				if (name === 'a') {
 					const anchor = anchors.pop();
 					const target = anchor === undefined ? null : findShownTarget(anchor.href);
-					const text = anchor === undefined ? '' : output.slice(anchor.start).trim();
+					const text = anchor === undefined ? '' : parts.slice(anchor.start).join('').trim();
 					if (target !== null && text !== target && `mailto:${text}` !== target) {
-						output += ` (${target})`;
+						append(` (${target})`);
 					}
 				}
 				if (name === 'ul' || name === 'ol') lists.pop();
@@ -117,7 +161,8 @@ export function computePlainText(body: MessageBody): string {
 	);
 	parser.write(body.content);
 	parser.end();
-	return output
+	return parts
+		.join('')
 		.split('\n')
 		.map((line) => line.trimEnd())
 		.join('\n')
