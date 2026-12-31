@@ -15,6 +15,13 @@ FROM node:24-slim AS build
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci
+# The bridge does no end-to-end encryption, but the Matrix SDK loads the native library of its crypto
+# package as soon as it is imported, so the image holds it, and that package's install script
+# downloads it from a GitHub release without a check. The build stops when the file is not the one
+# that docker/matrix-sdk-crypto.sha256 lists for its architecture.
+COPY docker/check-native-library.sh docker/matrix-sdk-crypto.sha256 /tmp/native-library/
+RUN bash /tmp/native-library/check-native-library.sh \
+  node_modules/@matrix-org/matrix-sdk-crypto-nodejs /tmp/native-library/matrix-sdk-crypto.sha256
 COPY tsconfig.json tsconfig.build.json ./
 COPY src ./src
 RUN npm run build && npm prune --omit=dev
