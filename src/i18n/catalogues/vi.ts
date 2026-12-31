@@ -534,6 +534,7 @@ export const VIETNAMESE: Catalogue = {
 			'• status: cho biết trạng thái các liên kết của bạn, theo từng tenant',
 			'• chat <email> [<email> ...]: mở một cuộc trò chuyện Microsoft Teams với những người này',
 			'• add <email>: thêm người này vào một trong các nhóm của bạn được kết nối với Microsoft Teams',
+			'• reopen: mở lại các cuộc trò chuyện của tài khoản có giấy phép của bạn bằng các tài khoản khách của bạn',
 			'• help: hiển thị trợ giúp này'
 		],
 		unknownCommand: 'Lệnh không xác định. Vui lòng gửi “help” để xem các lệnh.',
@@ -623,7 +624,7 @@ export const VIETNAMESE: Catalogue = {
 				QUOTA_REACHED: (tenant) =>
 					`Liên kết của bạn với tenant ${tenant} bị gián đoạn: Teams từ chối gửi cho cầu nối các tin nhắn trong các cuộc trò chuyện Teams của bạn, như khi đạt hạn mức của Microsoft, đối với tài khoản của bạn hoặc đối với tenant ${tenant}. Vui lòng báo cho quản trị viên của tenant ${tenant}; khi hạn mức được giải phóng, vui lòng mở địa chỉ đăng nhập này và đăng nhập, và các tin nhắn Teams nhận được trong thời gian đó sẽ đến sau:`,
 				ACCOUNT_REFUSED: (tenant) =>
-					`Liên kết của bạn với tenant ${tenant} bị gián đoạn: Teams từ chối cho cầu nối truy cập mọi cuộc trò chuyện của tài khoản của bạn, như đối với một tài khoản không có giấy phép Teams. Nếu tổ chức của bạn đã thu hồi giấy phép đó, vui lòng viết cho các đối tác thông qua các tài khoản khách của bạn tại tenant của họ: gửi “status” để xem các liên kết của bạn. Nếu không, vui lòng báo cho quản trị viên của tenant ${tenant}; khi quyền truy cập được khôi phục, vui lòng mở địa chỉ đăng nhập này và đăng nhập, và các tin nhắn Teams nhận được trong thời gian đó sẽ đến sau:`
+					`Liên kết của bạn với tenant ${tenant} bị gián đoạn: Teams từ chối cho cầu nối truy cập mọi cuộc trò chuyện của tài khoản của bạn, như đối với một tài khoản không có giấy phép Teams. Nếu tổ chức của bạn đã thu hồi giấy phép đó, vui lòng gửi “reopen”: các cuộc trò chuyện của bạn với các đối tác sẽ tiếp tục thông qua các tài khoản khách của bạn tại tenant của họ. Nếu không, vui lòng báo cho quản trị viên của tenant ${tenant}; khi quyền truy cập được khôi phục, vui lòng mở địa chỉ đăng nhập này và đăng nhập, và các tin nhắn Teams nhận được trong thời gian đó sẽ đến sau:`
 			}
 		},
 		chats: {
@@ -684,6 +685,64 @@ export const VIETNAMESE: Catalogue = {
 			failed: (email) => `Cầu nối không thể thêm ${email} vào nhóm: vui lòng thử lại sau.`,
 			linkBroken: (email) =>
 				`Cầu nối không thể thêm ${email} vào nhóm: liên kết của bạn bị gián đoạn. Để khôi phục, vui lòng mở địa chỉ đăng nhập đã gửi ở trên, hoặc gửi “link” để nhận một địa chỉ; sau đó vui lòng yêu cầu lại việc thêm này.`
+		},
+		reopenings: {
+			usage: (maxLength, formats) =>
+				`Vui lòng gửi “reopen” để xem các cuộc trò chuyện mà các tài khoản khách của bạn có thể tiếp tục. Sau đó trả lời bằng “reopen yes”, bằng “reopen” kèm các số, hoặc, để đổi một tin nhắn, bằng “reopen new <nội dung>” hay “reopen old <nội dung>”, tối đa ${formats.count(maxLength)} ký tự.`,
+			nothing: 'Bạn không có cuộc trò chuyện nào cần mở lại bằng tài khoản khách.',
+			offer: {
+				chats: (count, formats) =>
+					count === 1
+						? 'Cầu nối có thể mở lại cuộc trò chuyện này bằng tài khoản khách của bạn:'
+						: `Cầu nối có thể mở lại ${formats.count(count)} cuộc trò chuyện này bằng các tài khoản khách của bạn:`,
+				later: (count, formats) =>
+					`Còn ${formats.count(count)} cuộc trò chuyện khác: vui lòng gửi lại “reopen” khi các cuộc trò chuyện này đã được mở.`,
+				newMessage: (message) =>
+					`Trong cuộc trò chuyện mới, cầu nối sẽ viết thay bạn: “${message}”`,
+				oldMessage: (message) => `Sau đó, trong cuộc trò chuyện cũ: “${message}”`,
+				noOldMessage:
+					'Cầu nối sẽ không viết gì trong cuộc trò chuyện cũ: liên kết của tài khoản có giấy phép của bạn bị gián đoạn.',
+				nothingSent: (minutes, formats) =>
+					`Chưa có gì được gửi đi. Vui lòng trả lời trong vòng ${formats.count(minutes)} ${formats.plural(minutes, { other: 'phút' })}:`,
+				yes: {
+					one: '• reopen yes: mở lại cuộc trò chuyện này',
+					several: '• reopen yes: mở lại tất cả các cuộc trò chuyện này'
+				},
+				some: '• reopen 1 2: chỉ mở lại các cuộc trò chuyện mang những số này',
+				newWords: '• reopen new <nội dung>: thay tin nhắn trong cuộc trò chuyện mới',
+				oldWords: '• reopen old <nội dung>: thay tin nhắn trong cuộc trò chuyện cũ',
+				groups:
+					'Các cuộc trò chuyện nhóm không được mở lại: vui lòng nhờ một đối tác thêm tài khoản khách của bạn vào đó.'
+			},
+			lost: (chats, formats) =>
+				`Không có tài khoản khách nào của bạn có thể tiếp tục: ${formats.list(chats)}.`,
+			wrongNumber: (count, formats) =>
+				`Một trong các số này không có trong danh sách: vui lòng trả lời bằng các số từ 1 đến ${formats.count(count)}, hoặc bằng “reopen yes”.`,
+			started: (count, formats) =>
+				count === 1
+					? 'Cầu nối đang mở lại cuộc trò chuyện này: tôi sẽ trả lời bạn khi hoàn tất.'
+					: `Cầu nối đang mở lại ${formats.count(count)} cuộc trò chuyện: tôi sẽ trả lời bạn khi hoàn tất.`,
+			running: (left, formats) =>
+				`Cầu nối đang mở lại các cuộc trò chuyện của bạn, còn ${formats.count(left)}: tôi sẽ trả lời bạn khi hoàn tất.`,
+			done: {
+				reopened: (count, formats) =>
+					count === 1
+						? 'Một cuộc trò chuyện tiếp tục bằng tài khoản khách của bạn, trong phòng mới của nó.'
+						: `${formats.count(count)} cuộc trò chuyện tiếp tục bằng các tài khoản khách của bạn, mỗi cuộc trong phòng mới của nó.`,
+				none: 'Không có cuộc trò chuyện nào được mở lại.',
+				notTold: (chats, formats) =>
+					`Đã mở lại, nhưng tin nhắn đầu tiên của bạn chưa đến được Teams, hoặc Teams chưa xác nhận: ${formats.list(chats)}. Vui lòng viết trong phòng mới của họ: những người này chưa được báo rằng cuộc trò chuyện tiếp tục ở đó.`,
+				notOpened: (chats, formats) =>
+					`Chưa được mở lại: ${formats.list(chats)}. Vui lòng gửi lại “reopen” để thử lại.`
+			},
+			unnamedChat: 'một cuộc trò chuyện không có tên',
+			others: (count, formats) => `${formats.count(count)} cuộc trò chuyện khác`,
+			messages: {
+				inNewChat:
+					'Xin chào, từ nay tôi viết cho bạn từ cuộc trò chuyện này: vui lòng trả lời tôi tại đây.',
+				inOldChat:
+					'Xin chào, tôi sắp ngừng đọc cuộc trò chuyện này. Tôi vừa viết cho bạn trong một cuộc trò chuyện mới: vui lòng trả lời tôi ở đó.'
+			}
 		},
 		messages: {
 			failed: 'Không thể gửi tin nhắn này đến Teams.',

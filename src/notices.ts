@@ -1,6 +1,12 @@
 import { z } from 'zod';
 
-import { CATALOGUES, type AddTexts, type EndedLinks, type LinkingTexts } from './i18n/catalogue.js';
+import {
+	CATALOGUES,
+	type AddTexts,
+	type EndedLinks,
+	type LinkingTexts,
+	type ReopeningsTexts
+} from './i18n/catalogue.js';
 import { FORMATS, type Formats } from './i18n/formats.js';
 import type { Language } from './i18n/languages.js';
 
@@ -8,13 +14,20 @@ import type { Language } from './i18n/languages.js';
 // given, which the caller picks by the notice's audience, a person's own or the bridge's for a whole
 // room (docs/languages.md). Command names stay short English words.
 
-export const COMMAND_NAMES = ['link', 'unlink', 'status', 'chat', 'add', 'help'] as const;
+export const COMMAND_NAMES = ['link', 'unlink', 'status', 'chat', 'add', 'reopen', 'help'] as const;
 
 export type CommandName = (typeof COMMAND_NAMES)[number];
 
 // How long the question of the add command waits for its number, which its text tells, in minutes
 // (docs/decisions.md, 2026-12-26, #436).
 export const ADD_QUESTION_MINUTES = 15;
+
+// How long the offer of the reopen command waits for its answer, which its text tells, in minutes;
+// how many chats it lists at most, and how long a message of the person's own may be, in characters,
+// so that the offer fits in one event of the homeserver (#591).
+export const REOPEN_OFFER_MINUTES = 15;
+export const REOPEN_OFFER_CHATS = 100;
+export const REOPEN_WORDS_LENGTH = 1_000;
 
 // A link acts through a guest account in a partner tenant, or through a licensed account.
 export const LINK_KINDS = ['guest', 'licensed'] as const;
@@ -44,6 +57,16 @@ export type SignInUrls = z.infer<typeof signInUrlList>;
 // account there is not ready, so that the notice gives no sign-in URL of them (#386). A notice that
 // the homeserver outbox kept from before it came names none.
 const preparingTenantList = z.array(z.string()).default([]);
+
+// Chats a notice names, each by its portal room, whose name the outbox reads as it does a group's
+// (#436), and by the tenant of the person it is with, null where the bridge does not know it; and how
+// many more there are than those it names.
+const chatListSchema = z.object({
+	chats: z.array(z.object({ roomId: z.string(), tenant: z.string().nullable() })),
+	more: z.number().int().nonnegative()
+});
+
+export type ChatList = z.infer<typeof chatListSchema>;
 
 const noticeSchema = z.discriminatedUnion('kind', [
 	z.object({ kind: z.literal('help') }),
@@ -189,6 +212,34 @@ const noticeSchema = z.discriminatedUnion('kind', [
 	z.object({ kind: z.literal('addUnsupported'), email: z.string() }),
 	z.object({ kind: z.literal('addFailed'), email: z.string() }),
 	z.object({ kind: z.literal('addLinkBroken'), email: z.string() }),
+	// The reopen command (#591). The offer lists the chats of the person's licensed account that a guest
+	// account of theirs reaches, in the order the bridge kept them for the numbers that answer it, and
+	// those that none reaches. The messages the bridge would write in their name are its own, or the
+	// person's own words, named by the event of the direct chat that holds them, since no message body
+	// waits in the database: the outbox reads it when it sends the notice (findNoticeMessages).
+	z.object({
+		kind: z.literal('reopenOffer'),
+		chats: chatListSchema,
+		lost: chatListSchema,
+		newWordsEventId: z.string().nullable(),
+		oldWordsEventId: z.string().nullable(),
+		// Whether the licensed account can still write in the old chats.
+		tellsOldChats: z.boolean()
+	}),
+	z.object({ kind: z.literal('reopenNothing'), lost: chatListSchema }),
+	z.object({ kind: z.literal('reopenUsage') }),
+	z.object({ kind: z.literal('reopenWrongNumber'), count: z.number().int().positive() }),
+	z.object({ kind: z.literal('reopenStarted'), count: z.number().int().positive() }),
+	// A request of the person goes on already, with chats still to reopen.
+	z.object({ kind: z.literal('reopenRunning'), left: z.number().int().positive() }),
+	// The ending of a request: the chats that go on through a guest account; those that did not open;
+	// and those that opened, while the person's first message did not reach Teams, or may not have.
+	z.object({
+		kind: z.literal('reopenDone'),
+		reopened: z.number().int().nonnegative(),
+		notOpened: chatListSchema,
+		notTold: chatListSchema
+	}),
 	// In reply to a message of a portal room that did not reach Teams, or may have.
 	z.object({ kind: z.literal('sendFailed') }),
 	z.object({ kind: z.literal('sendUnsupported') }),
@@ -273,6 +324,12 @@ export type RoomNames = ReadonlyMap<string, string | null>;
 
 const NO_ROOM_NAMES: RoomNames = new Map();
 
+// The bodies of the messages a notice shows, as the homeserver gives them when it is sent, by event
+// id: null for one that is no text any more, or that the bridge could not read.
+export type MessageBodies = ReadonlyMap<string, string | null>;
+
+const NO_MESSAGES: MessageBodies = new Map();
+
 // The portal rooms a notice names by their ids, whose names its text holds: the outbox reads them
 // from the homeserver just before it renders the notice, since no display name waits in the
 // database.
@@ -283,18 +340,50 @@ export function findNoticeRooms(notice: Notice): readonly string[] {
 		case 'addAdded':
 		case 'addAlready':
 			return [notice.roomId];
+		case 'reopenOffer':
+			return listRooms(notice.chats, notice.lost);
+		case 'reopenNothing':
+			return listRooms(notice.lost);
+		case 'reopenDone':
+			return listRooms(notice.notOpened, notice.notTold);
 		default:
 			return [];
 	}
 }
 
+function listRooms(...lists: readonly ChatList[]): string[] {
+	return lists.flatMap(({ chats }) => chats.map(({ roomId }) => roomId));
+}
+
+// The messages of its own room that a notice shows: the outbox reads them from the homeserver just
+// before it renders the notice, since no message body waits in the database.
+export function findNoticeMessages(notice: Notice): readonly string[] {
+	if (notice.kind !== 'reopenOffer') return [];
+	return [notice.newWordsEventId, notice.oldWordsEventId].filter((eventId) => eventId !== null);
+}
+
+// A message's first word, and the rest of it, trimmed.
+export function cutFirstWord(text: string): { readonly word: string; readonly rest: string } {
+	const trimmed = text.trim();
+	const word = trimmed.split(/\s/u, 1)[0] ?? '';
+	return { word, rest: trimmed.slice(word.length).trim() };
+}
+
+// The person's own words in the message that gave them, "reopen new <text>" or "reopen old <text>":
+// what follows its first two words; null for a message that holds none.
+export function findOwnWords(message: string): string | null {
+	const { rest } = cutFirstWord(cutFirstWord(message).rest);
+	return rest === '' ? null : rest;
+}
+
 export function renderNotice(
 	notice: Notice | ContentNotice,
 	language: Language,
-	roomNames: RoomNames = NO_ROOM_NAMES
+	roomNames: RoomNames = NO_ROOM_NAMES,
+	messageBodies: MessageBodies = NO_MESSAGES
 ): string {
 	const { bot } = CATALOGUES[language];
-	const { linking, chats, messages, rooms, adds } = bot;
+	const { linking, chats, messages, rooms, adds, reopenings } = bot;
 	switch (notice.kind) {
 		case 'help':
 			return bot.help.join('\n');
@@ -427,6 +516,23 @@ export function renderNotice(
 			return adds.failed(notice.email);
 		case 'addLinkBroken':
 			return adds.linkBroken(notice.email);
+		case 'reopenOffer':
+			return renderReopenOffer(reopenings, notice, roomNames, messageBodies, FORMATS[language]);
+		case 'reopenNothing':
+			return [
+				reopenings.nothing,
+				...renderLostChats(reopenings, notice.lost, roomNames, FORMATS[language])
+			].join('\n');
+		case 'reopenUsage':
+			return reopenings.usage(REOPEN_WORDS_LENGTH, FORMATS[language]);
+		case 'reopenWrongNumber':
+			return reopenings.wrongNumber(notice.count, FORMATS[language]);
+		case 'reopenStarted':
+			return reopenings.started(notice.count, FORMATS[language]);
+		case 'reopenRunning':
+			return reopenings.running(notice.left, FORMATS[language]);
+		case 'reopenDone':
+			return renderReopenEnding(reopenings, notice, roomNames, FORMATS[language]);
 		case 'chatOpened':
 			return chats.opened(notice.email);
 		case 'chatUnsupported':
@@ -529,6 +635,114 @@ function renderGroupQuestion(
 		return `${String(index + 1)}. ${name}${opened}`;
 	});
 	return [texts.whichGroup(notice.email, ADD_QUESTION_MINUTES, formats), ...lines].join('\n');
+}
+
+// The longest name a list of chats gives, so that a hundred of them fit in one event, and what the
+// ghosts' names, which name the portal rooms of 1:1s, add to a person's.
+const CHAT_NAME_LENGTH = 80;
+const GHOST_NAME_SUFFIX = ' (Teams)';
+
+// The chats of a list, each by the name of the person it is with and their tenant's: "Ada Lovelace
+// (Contoso)".
+function nameChats(
+	texts: ReopeningsTexts,
+	{ chats }: ChatList,
+	roomNames: RoomNames
+): readonly string[] {
+	return chats.map(({ roomId, tenant }) => {
+		const roomName = findRoomName(roomNames, roomId) ?? texts.unnamedChat;
+		const name = roomName.endsWith(GHOST_NAME_SUFFIX)
+			? roomName.slice(0, -GHOST_NAME_SUFFIX.length)
+			: roomName;
+		const characters = Array.from(name);
+		const shown =
+			characters.length > CHAT_NAME_LENGTH
+				? `${characters.slice(0, CHAT_NAME_LENGTH - 1).join('')}…`
+				: name;
+		return tenant === null ? shown : `${shown} (${tenant})`;
+	});
+}
+
+// The chats a text names in a sentence: how many more there are comes last.
+function listChats(
+	texts: ReopeningsTexts,
+	list: ChatList,
+	roomNames: RoomNames,
+	formats: Formats
+): readonly string[] {
+	const names = nameChats(texts, list, roomNames);
+	return list.more === 0 ? names : [...names, texts.others(list.more, formats)];
+}
+
+function renderLostChats(
+	texts: ReopeningsTexts,
+	lost: ChatList,
+	roomNames: RoomNames,
+	formats: Formats
+): readonly string[] {
+	return lost.chats.length === 0
+		? []
+		: [texts.lost(listChats(texts, lost, roomNames, formats), formats)];
+}
+
+// The offer of the reopen command: the chats, numbered from 1 in the order the notice gives, one to a
+// line; the messages the bridge would write in the person's name, whole; that nothing left yet, and
+// what each answer does; then what the command does not reopen. An offer whose own words are no text
+// any more, as in a message deleted since, promises nothing it could not show, and tells how to use
+// the command.
+function renderReopenOffer(
+	texts: ReopeningsTexts,
+	notice: Extract<Notice, { readonly kind: 'reopenOffer' }>,
+	roomNames: RoomNames,
+	messageBodies: MessageBodies,
+	formats: Formats
+): string {
+	const { offer, messages } = texts;
+	const findMessage = (eventId: string | null, ownMessage: string): string | null =>
+		eventId === null ? ownMessage : findOwnWords(messageBodies.get(eventId) ?? '');
+	const newMessage = findMessage(notice.newWordsEventId, messages.inNewChat);
+	const oldMessage = findMessage(notice.oldWordsEventId, messages.inOldChat);
+	if (newMessage === null || oldMessage === null) {
+		return texts.usage(REOPEN_WORDS_LENGTH, formats);
+	}
+	const names = nameChats(texts, notice.chats, roomNames);
+	const isAlone = names.length === 1;
+	return [
+		offer.chats(names.length, formats),
+		...names.map((name, index) => `${String(index + 1)}. ${name}`),
+		...(notice.chats.more === 0 ? [] : [offer.later(notice.chats.more, formats)]),
+		'',
+		offer.newMessage(newMessage),
+		notice.tellsOldChats ? offer.oldMessage(oldMessage) : offer.noOldMessage,
+		'',
+		offer.nothingSent(REOPEN_OFFER_MINUTES, formats),
+		isAlone ? offer.yes.one : offer.yes.several,
+		...(isAlone ? [] : [offer.some]),
+		offer.newWords,
+		...(notice.tellsOldChats ? [offer.oldWords] : []),
+		'',
+		offer.groups,
+		...renderLostChats(texts, notice.lost, roomNames, formats)
+	].join('\n');
+}
+
+function renderReopenEnding(
+	texts: ReopeningsTexts,
+	notice: Extract<Notice, { readonly kind: 'reopenDone' }>,
+	roomNames: RoomNames,
+	formats: Formats
+): string {
+	const { done } = texts;
+	const list = (chats: ChatList): readonly string[] => listChats(texts, chats, roomNames, formats);
+	const hasOpened = notice.reopened > 0 || notice.notTold.chats.length > 0;
+	return [
+		...(notice.reopened > 0 ? [done.reopened(notice.reopened, formats)] : []),
+		...(hasOpened ? [] : [done.none]),
+		...(notice.notTold.chats.length === 0 ? [] : [done.notTold(list(notice.notTold), formats)]),
+		...(notice.notOpened.chats.length === 0
+			? []
+			: [done.notOpened(list(notice.notOpened), formats)])
+	].join('\n');
 }
 
 // A tenant's sign-in URL on a line of its own, for each tenant a notice names, then the line that

@@ -5,8 +5,11 @@ import { FORMATS } from '../src/i18n/formats.js';
 import {
 	ADD_QUESTION_MINUTES,
 	COMMAND_NAMES,
+	REOPEN_OFFER_MINUTES,
+	REOPEN_WORDS_LENGTH,
 	renderNotice,
 	type ContentNotice,
+	type MessageBodies,
 	type Notice,
 	type RoomNames
 } from '../src/notices.js';
@@ -23,11 +26,13 @@ type Kind = AnyNotice['kind'];
 
 // A notice and what its text must show of it in a language: the tenants, addresses, names and counts
 // it carries, and the commands it names, as they are typed. A notice that names rooms by their ids
-// is rendered with the names of the rooms the sample gives, as the outbox reads them.
+// is rendered with the names of the rooms the sample gives, and one that shows a person's own words
+// with the messages that hold them, as the outbox reads them.
 interface Sample<N extends AnyNotice> {
 	readonly notice: N;
 	readonly shows: (language: Language) => readonly string[];
 	readonly rooms: RoomNames;
+	readonly bodies: MessageBodies;
 }
 
 // A sample or more for each kind of notice, so that a kind added to the bridge fails the type check
@@ -37,9 +42,10 @@ type Samples = { readonly [K in Kind]: readonly Sample<Extract<AnyNotice, { kind
 function sample<N extends AnyNotice>(
 	notice: N,
 	shows: Sample<N>['shows'] = () => [],
-	rooms: RoomNames = new Map()
+	rooms: RoomNames = new Map(),
+	bodies: MessageBodies = new Map()
 ): Sample<N> {
-	return { notice, shows, rooms };
+	return { notice, shows, rooms, bodies };
 }
 
 // Intl separates a number from its unit, and the groups of its digits, with a space of one width
@@ -138,6 +144,28 @@ function imagesNotShown(count: number): Sample<Extract<Notice, { kind: 'imagesNo
 }
 
 const FILE_NAMES = ['rapport.pdf', 'Plan d’été.pptx', 'budget.xlsx'];
+
+// The 1:1s an offer to reopen lists or leaves out, by their portal rooms, which carry their Teams
+// user's name with the ending every one has; and the messages that gave the person's own words.
+const PARTNER_ROOMS: RoomNames = new Map([
+	[ROOM_ONE, 'Ada Lovelace (Teams)'],
+	[ROOM_TWO, 'Grace Hopper (Teams)'],
+	[ROOM_THREE, 'Alan Turing (Teams)']
+]);
+const NO_CHATS = { chats: [], more: 0 };
+const ONE_CHAT = { chats: [{ roomId: ROOM_ONE, tenant: CONTOSO }], more: 0 };
+const TWO_CHATS = {
+	chats: [...ONE_CHAT.chats, { roomId: ROOM_TWO, tenant: FABRIKAM }],
+	more: 1_234
+};
+const LOST_CHATS = { chats: [{ roomId: ROOM_THREE, tenant: null }], more: 2 };
+const NEW_WORDS_EVENT = '$new';
+const OLD_WORDS_EVENT = '$old';
+const OWN_WORDS: MessageBodies = new Map([
+	[NEW_WORDS_EVENT, 'reopen new Salut, c’est par ici\nmaintenant'],
+	[OLD_WORDS_EVENT, 'Reopen  OLD  Je déménage']
+]);
+const OFFER_COMMANDS = ['• reopen yes', '• reopen new', '• reopen old'];
 
 const SAMPLES: Samples = {
 	help: [sample({ kind: 'help' }, () => COMMAND_NAMES.map((command) => `• ${command}`))],
@@ -335,7 +363,7 @@ const SAMPLES: Samples = {
 		),
 		sample(
 			{ kind: 'linkBroken', tenant: FABRIKAM, url: SECOND_URL, reason: 'ACCOUNT_REFUSED' },
-			(language) => [FABRIKAM, SECOND_URL, ...named(language, 'status')]
+			(language) => [FABRIKAM, SECOND_URL, ...named(language, 'reopen')]
 		)
 	],
 	chatUsage: [sample({ kind: 'chatUsage' }, (language) => [chatUsageCommand(language)])],
@@ -436,6 +464,107 @@ const SAMPLES: Samples = {
 			...named(language, 'link')
 		])
 	],
+	reopenOffer: [
+		// One chat, with the bridge's own messages.
+		sample(
+			{
+				kind: 'reopenOffer',
+				chats: ONE_CHAT,
+				lost: NO_CHATS,
+				newWordsEventId: null,
+				oldWordsEventId: null,
+				tellsOldChats: true
+			},
+			(language) => [
+				`1. Ada Lovelace (${CONTOSO})`,
+				...Object.values(CATALOGUES[language].bot.reopenings.messages),
+				FORMATS[language].count(REOPEN_OFFER_MINUTES),
+				...OFFER_COMMANDS
+			],
+			PARTNER_ROOMS
+		),
+		// More chats than one offer lists, one that no guest account reaches, and the person's own words.
+		sample(
+			{
+				kind: 'reopenOffer',
+				chats: TWO_CHATS,
+				lost: LOST_CHATS,
+				newWordsEventId: NEW_WORDS_EVENT,
+				oldWordsEventId: OLD_WORDS_EVENT,
+				tellsOldChats: true
+			},
+			(language) => [
+				`1. Ada Lovelace (${CONTOSO})`,
+				`2. Grace Hopper (${FABRIKAM})`,
+				FORMATS[language].count(TWO_CHATS.more),
+				'Alan Turing',
+				'Salut, c’est par ici maintenant',
+				'Je déménage',
+				...OFFER_COMMANDS,
+				'• reopen 1 2'
+			],
+			PARTNER_ROOMS,
+			OWN_WORDS
+		),
+		// Rooms whose names were not read, and an account that writes no more in the old chats.
+		sample(
+			{
+				kind: 'reopenOffer',
+				chats: { ...TWO_CHATS, more: 1 },
+				lost: NO_CHATS,
+				newWordsEventId: null,
+				oldWordsEventId: OLD_WORDS_EVENT,
+				tellsOldChats: false
+			},
+			(language) => [CONTOSO, FABRIKAM, CATALOGUES[language].bot.reopenings.messages.inNewChat],
+			new Map([[ROOM_ONE, null]]),
+			OWN_WORDS
+		)
+	],
+	reopenNothing: [
+		sample({ kind: 'reopenNothing', lost: NO_CHATS }),
+		sample({ kind: 'reopenNothing', lost: LOST_CHATS }, () => ['Alan Turing'], PARTNER_ROOMS)
+	],
+	reopenUsage: [
+		sample({ kind: 'reopenUsage' }, (language) => [
+			...named(language, 'reopen', 'reopen yes'),
+			'reopen new <',
+			'reopen old <',
+			FORMATS[language].count(REOPEN_WORDS_LENGTH)
+		])
+	],
+	reopenWrongNumber: [3, 1_234].map((count) =>
+		sample({ kind: 'reopenWrongNumber', count }, (language) => [
+			FORMATS[language].count(count),
+			...named(language, 'reopen yes')
+		])
+	),
+	reopenStarted: [1, 2, 1_234].map((count) =>
+		sample({ kind: 'reopenStarted', count }, (language) =>
+			count > 1 ? [FORMATS[language].count(count)] : []
+		)
+	),
+	reopenRunning: [1, 1_234].map((left) =>
+		sample({ kind: 'reopenRunning', left }, (language) => [FORMATS[language].count(left)])
+	),
+	reopenDone: [
+		sample({ kind: 'reopenDone', reopened: 1, notOpened: NO_CHATS, notTold: NO_CHATS }),
+		sample(
+			{ kind: 'reopenDone', reopened: 1_234, notOpened: LOST_CHATS, notTold: ONE_CHAT },
+			(language) => [
+				FORMATS[language].count(1_234),
+				'Alan Turing',
+				`Ada Lovelace (${CONTOSO})`,
+				...named(language, 'reopen')
+			],
+			PARTNER_ROOMS
+		),
+		sample(
+			{ kind: 'reopenDone', reopened: 0, notOpened: ONE_CHAT, notTold: NO_CHATS },
+			(language) => [`Ada Lovelace (${CONTOSO})`, ...named(language, 'reopen')],
+			PARTNER_ROOMS
+		)
+	],
 	chatOpened: [sample({ kind: 'chatOpened', email: EMAIL }, () => [EMAIL])],
 	chatUnsupported: [sample({ kind: 'chatUnsupported', email: EMAIL }, () => [EMAIL])],
 	chatFailed: [sample({ kind: 'chatFailed', email: EMAIL }, () => [EMAIL])],
@@ -511,9 +640,9 @@ describe('every notice of the bridge bot, written in each of the seven languages
 	it.each(LANGUAGES)(
 		'shows the values of each notice and names its commands as they are typed, in %s',
 		(language) => {
-			for (const { notice, shows, rooms } of SAMPLED_NOTICES) {
+			for (const { notice, shows, rooms, bodies } of SAMPLED_NOTICES) {
 				const where = `${notice.kind} ${JSON.stringify(notice)}`;
-				const written = renderNotice(notice, language, rooms);
+				const written = renderNotice(notice, language, rooms, bodies);
 				const text = read(written);
 
 				expect(text, where).not.toBe('');
@@ -556,8 +685,8 @@ describe('every notice of the bridge bot, written in each of the seven languages
 	});
 
 	it('writes each notice differently in each language, so that no catalogue is a copy of another', () => {
-		for (const { notice, rooms } of SAMPLED_NOTICES) {
-			const texts = LANGUAGES.map((language) => renderNotice(notice, language, rooms));
+		for (const { notice, rooms, bodies } of SAMPLED_NOTICES) {
+			const texts = LANGUAGES.map((language) => renderNotice(notice, language, rooms, bodies));
 
 			expect(new Set(texts).size, `${notice.kind} ${JSON.stringify(notice)}`).toBe(
 				LANGUAGES.length
@@ -587,6 +716,55 @@ describe('every notice of the bridge bot, written in each of the seven languages
 				renderNotice({ kind: 'addAdded', email: EMAIL, roomId: ROOM_ONE }, language, rooms),
 				language
 			).not.toContain('\n');
+		}
+	});
+
+	it("keeps a chat's name on its line in an offer to reopen, and shows the person's own words with the lines they wrote", () => {
+		const offer: Notice = {
+			kind: 'reopenOffer',
+			chats: { chats: TWO_CHATS.chats, more: 0 },
+			lost: NO_CHATS,
+			newWordsEventId: NEW_WORDS_EVENT,
+			oldWordsEventId: null,
+			tellsOldChats: true
+		};
+		const rooms: RoomNames = new Map([
+			[ROOM_ONE, 'Ada\n2. Alan (Teams)'],
+			[ROOM_TWO, ' Grace\r\n\t (Teams)']
+		]);
+
+		for (const language of LANGUAGES) {
+			const lines = renderNotice(offer, language, rooms, OWN_WORDS).split('\n');
+
+			expect(lines.slice(1, 4), language).toEqual([
+				`1. Ada 2. Alan (${CONTOSO})`,
+				`2. Grace (${FABRIKAM})`,
+				''
+			]);
+			expect(lines[4], language).toMatch(/Salut, c’est par ici$/u);
+			expect(lines[5], language).toMatch(/^maintenant/u);
+		}
+	});
+
+	it('tells how to use the command again, and offers nothing, once a message that gave the own words of an offer holds none', () => {
+		for (const language of LANGUAGES) {
+			for (const body of [null, 'reopen new', 'help']) {
+				const text = renderNotice(
+					{
+						kind: 'reopenOffer',
+						chats: ONE_CHAT,
+						lost: NO_CHATS,
+						newWordsEventId: NEW_WORDS_EVENT,
+						oldWordsEventId: null,
+						tellsOldChats: true
+					},
+					language,
+					PARTNER_ROOMS,
+					new Map([[NEW_WORDS_EVENT, body]])
+				);
+
+				expect(text, language).toBe(renderNotice({ kind: 'reopenUsage' }, language));
+			}
 		}
 	});
 

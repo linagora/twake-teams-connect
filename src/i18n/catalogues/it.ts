@@ -539,6 +539,7 @@ export const ITALIAN: Catalogue = {
 			'• status: mostra lo stato dei Suoi collegamenti, tenant per tenant',
 			'• chat <e-mail> [<e-mail> ...]: apre una chat di Microsoft Teams con queste persone',
 			'• add <e-mail>: aggiunge questa persona a uno dei Suoi gruppi collegati a Microsoft Teams',
+			'• reopen: riapre con i Suoi account guest le chat del Suo account con licenza',
 			'• help: mostra questo aiuto'
 		],
 		unknownCommand: 'Comando sconosciuto. Invii «help» per vedere i comandi.',
@@ -631,7 +632,7 @@ export const ITALIAN: Catalogue = {
 				QUOTA_REACHED: (tenant) =>
 					`Il Suo collegamento con ${tenant} è interrotto: Teams rifiuta di inviare al bridge i messaggi delle Sue chat di Teams, come fa quando viene raggiunta una quota di Microsoft, per il Suo account o per ${tenant}. Avvisi l’amministratore del tenant ${tenant}; una volta liberata la quota, apra questo indirizzo di accesso e acceda, e i messaggi di Teams ricevuti nel frattempo arriveranno in seguito:`,
 				ACCOUNT_REFUSED: (tenant) =>
-					`Il Suo collegamento con ${tenant} è interrotto: Teams nega al bridge tutte le chat del Suo account, come fa per un account senza licenza Teams. Se la Sua organizzazione ha ritirato questa licenza, scriva ai Suoi partner tramite i Suoi account guest nei loro tenant: invii «status» per vedere i Suoi collegamenti. Altrimenti, avvisi l’amministratore del tenant ${tenant}; una volta ripristinato l’accesso, apra questo indirizzo di accesso e acceda, e i messaggi di Teams ricevuti nel frattempo arriveranno in seguito:`
+					`Il Suo collegamento con ${tenant} è interrotto: Teams nega al bridge tutte le chat del Suo account, come fa per un account senza licenza Teams. Se la Sua organizzazione ha ritirato questa licenza, invii «reopen»: le Sue chat con i Suoi partner continuano tramite i Suoi account guest nei loro tenant. Altrimenti, avvisi l’amministratore del tenant ${tenant}; una volta ripristinato l’accesso, apra questo indirizzo di accesso e acceda, e i messaggi di Teams ricevuti nel frattempo arriveranno in seguito:`
 			}
 		},
 		chats: {
@@ -693,6 +694,63 @@ export const ITALIAN: Catalogue = {
 				`Il bridge non è riuscito ad aggiungere ${email} al gruppo: riprovi più tardi.`,
 			linkBroken: (email) =>
 				`Il bridge non è riuscito ad aggiungere ${email} al gruppo: il Suo collegamento è interrotto. Per ripristinarlo, apra l’indirizzo di accesso inviato sopra, oppure invii «link» per riceverne uno; richieda poi di nuovo questa aggiunta.`
+		},
+		reopenings: {
+			usage: (maxLength, formats) =>
+				`Invii «reopen» per vedere le chat che i Suoi account guest possono riprendere. Risponda poi con «reopen yes», con «reopen» seguito da numeri oppure, per cambiare un messaggio, con «reopen new <testo>» o «reopen old <testo>», con al massimo ${formats.count(maxLength)} caratteri.`,
+			nothing: 'Non ha alcuna chat da riaprire con un account guest.',
+			offer: {
+				chats: (count, formats) =>
+					count === 1
+						? 'Il bridge può riaprire questa chat con il Suo account guest:'
+						: `Il bridge può riaprire queste ${formats.count(count)} chat con i Suoi account guest:`,
+				later: (count, formats) =>
+					`${count === 1 ? 'Ne resta un’altra' : `Ne restano altre ${formats.count(count)}`}: invii di nuovo «reopen» quando queste saranno aperte.`,
+				newMessage: (message) => `Nella nuova chat scriverà a Suo nome: «${message}»`,
+				oldMessage: (message) => `Poi, in quella precedente: «${message}»`,
+				noOldMessage:
+					'Non scriverà nulla in quella precedente: il collegamento del Suo account con licenza è interrotto.',
+				nothingSent: (minutes, formats) =>
+					`Non è ancora stato inviato nulla. Risponda entro ${formats.count(minutes)} ${formats.plural(minutes, { one: 'minuto', other: 'minuti' })}:`,
+				yes: {
+					one: '• reopen yes: riapre questa chat',
+					several: '• reopen yes: riapre tutte queste chat'
+				},
+				some: '• reopen 1 2: riapre solo le chat con questi numeri',
+				newWords: '• reopen new <testo>: sostituisce il messaggio della nuova chat',
+				oldWords: '• reopen old <testo>: sostituisce quello della chat precedente',
+				groups:
+					'Le Sue chat di gruppo non vengono riprese: chieda a un partner di aggiungervi il Suo account guest.'
+			},
+			lost: (chats, formats) =>
+				`Nessuno dei Suoi account guest può riprendere: ${formats.list(chats)}.`,
+			wrongNumber: (count, formats) =>
+				`Uno di questi numeri non è nell’elenco: risponda con numeri da 1 a ${formats.count(count)}, oppure con «reopen yes».`,
+			started: (count, formats) =>
+				count === 1
+					? 'Il bridge sta riaprendo questa chat: Le risponderò a operazione conclusa.'
+					: `Il bridge sta riaprendo ${formats.count(count)} chat: Le risponderò a operazione conclusa.`,
+			running: (left, formats) =>
+				`Il bridge sta già riaprendo le Sue chat, ne restano ${formats.count(left)}: Le risponderò a operazione conclusa.`,
+			done: {
+				reopened: (count, formats) =>
+					count === 1
+						? 'Una chat continua con il Suo account guest, nella sua nuova stanza.'
+						: `${formats.count(count)} chat continuano con i Suoi account guest, ciascuna nella sua nuova stanza.`,
+				none: 'Nessuna chat è stata riaperta.',
+				notTold: (chats, formats) =>
+					`Riaperte, ma il Suo primo messaggio non è arrivato in Teams, o Teams non lo ha confermato: ${formats.list(chats)}. Scriva nella loro nuova stanza: nulla ha ancora avvisato queste persone che la chat continua lì.`,
+				notOpened: (chats, formats) =>
+					`Non riaperte: ${formats.list(chats)}. Invii di nuovo «reopen» per riprovare.`
+			},
+			unnamedChat: 'una chat senza nome',
+			others: (count, formats) => (count === 1 ? 'un’altra' : `altre ${formats.count(count)}`),
+			messages: {
+				inNewChat:
+					'Buongiorno, d’ora in poi Le scrivo da questa chat: La prego di rispondermi qui.',
+				inOldChat:
+					'Buongiorno, presto non leggerò più questa chat. Le ho appena scritto in una nuova: La prego di rispondermi lì.'
+			}
 		},
 		messages: {
 			failed: 'Non è stato possibile inviare questo messaggio a Teams.',

@@ -420,6 +420,15 @@ export interface HomeserverGateway {
 		inReplyTo: string | null,
 		sentAt: Date | null
 	): Promise<HomeserverIdResult>;
+	// A text message written in the internal user's name at their request, which the bridge does not mark
+	// as its own: the homeserver gives it back to the bridge as one they typed, for the send queue to
+	// take to Teams (#591). Its event id.
+	writeAsUser(
+		matrixUserId: string,
+		roomId: string,
+		text: string,
+		matrixTransactionId: string
+	): Promise<HomeserverIdResult>;
 	// Content the poster uploads; its mxc URI.
 	uploadMedia(poster: Poster, upload: MediaUpload): Promise<HomeserverResult<string>>;
 	// The content an mxc URI names, up to the given size, through the authenticated media a client
@@ -915,6 +924,14 @@ export function makeHomeserverGateway(config: Config): HomeserverGateway {
 				body: text,
 				...makeReplyRelation(inReplyTo)
 			}),
+		writeAsUser: async (matrixUserId, roomId, text, matrixTransactionId) =>
+			parseAnswer(
+				await callAsUser('PUT', send(roomId, matrixTransactionId), matrixUserId, {
+					msgtype: 'm.text',
+					body: text
+				}),
+				eventSent
+			),
 		// The upload takes the poster's user_id, as every call of an application service does, and its
 		// bytes as they are (Content repository, v1.19, read 2026-12-06:
 		// docs/research/2026-12-06-media-both-ways.md, C.1).

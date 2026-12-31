@@ -1405,6 +1405,16 @@ export async function ageAddQuestion(url: string, roomId: string, minutes: numbe
 	});
 }
 
+// The same for the offer to reopen chats that the bridge bot made in the direct chat.
+export async function ageReopenOffer(url: string, roomId: string, minutes: number): Promise<void> {
+	await withConnection(url, async (sql) => {
+		await sql`
+			update reopen_offers set offered_at = offered_at - make_interval(mins => ${minutes})
+			where room_id = ${roomId}
+		`;
+	});
+}
+
 // Whether a question waits in the direct chat in the bridge's database: one at most.
 export async function countAddQuestions(url: string, roomId: string): Promise<number> {
 	return withConnection(url, async (sql) => {

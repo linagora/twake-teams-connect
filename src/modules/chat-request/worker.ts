@@ -6,7 +6,6 @@ import { reportError, type LogIds } from '../../infra/errors.js';
 import { handleDueEntries, makePassDeadline, makeWorker, type Worker } from '../../infra/worker.js';
 import type { Notice } from '../../notices.js';
 import {
-	isSameTeamsUser,
 	type AdapterFailure,
 	type LinkAccess,
 	type ResolvedIdentity,
@@ -14,14 +13,11 @@ import {
 	type TeamsUserType
 } from '../../product/port.js';
 import { withChatLock } from '../bridging/chat-lock.js';
-import { showGhostPhotos, showPortalRoomPhoto } from '../bridging/ghost-photos.js';
+import { showGhostPhotos } from '../bridging/ghost-photos.js';
 import { splitGroupMembers } from '../bridging/member-links.js';
 import {
 	ensureGroupPortalRoom,
-	ensurePortalRoom,
-	inviteUserBack,
 	saveHistoryImported,
-	type PortalRoomDeps,
 	type PortalRoomStep
 } from '../bridging/portal-room.js';
 import {
@@ -33,14 +29,10 @@ import {
 	type FailedCall,
 	type TemporaryFailure
 } from '../bridging/retry.js';
-import {
-	fetchCachedAccess,
-	isEditAccessGiven,
-	type AccessCache,
-	type LinkAccessDeps
-} from '../link/access.js';
+import { fetchCachedAccess, isEditAccessGiven, type AccessCache } from '../link/access.js';
 import { links } from '../link/schema.js';
 import { fetchMembersAndSavePeopleSeen, resolveAddress } from '../people-seen/people.js';
+import { openOneOnOne, type OneOnOneOpeningDeps } from './opening.js';
 import { chatRequests } from './schema.js';
 
 export const CHAT_REQUEST_LOCK = 'twake-teams-connect:chat-request-worker';
@@ -52,7 +44,7 @@ const POLL_INTERVAL_MS = 1_000;
 const MAX_BACKOFF_MS = 30_000;
 const REQUEST_BOUNDS = { maxAttempts: 7, maxMs: 2 * 60_000 } as const;
 
-export interface ChatRequestWorkerDeps extends LinkAccessDeps, PortalRoomDeps {
+export interface ChatRequestWorkerDeps extends OneOnOneOpeningDeps {
 	readonly stuckAfterMs: number;
 	readonly onNoticeQueued: () => void;
 }
@@ -131,7 +123,6 @@ async function handleRequest(
 	}
 }
 
-// Create chat names only the chat: its members tell who the other member is, for their ghost.
 async function openChat(
 	deps: ChatRequestWorkerDeps,
 	request: ChatRequest,
@@ -161,67 +152,50 @@ async function openChat(
 		return handleAdapterFailure(call, 'refresh', answerNames, ids);
 	}
 	const { access } = fresh;
-	const accountType = link.kind === 'guest' ? 'Guest' : 'Member';
 	if (answerNames.isGroup) {
+		const accountType = link.kind === 'guest' ? 'Guest' : 'Member';
 		return openGroupChat(deps, request, { access, accountType, accesses, answerNames }, ids);
 	}
 	const resolved = await resolveAddress(deps, request.linkId, access, email);
 	if (!resolved.ok) {
 		return failCall(deps, 'resolveIdentity', resolved, 'resolve', answerNames, ids);
 	}
-	const opened = await deps.adapter.createChat(access, accountType, resolved.value);
-	if (!opened.ok) return failCall(deps, 'createChat', opened, 'create', answerNames, ids);
-	const { chatId } = opened.value;
-	const listed = await fetchMembersAndSavePeopleSeen(deps, request.linkId, access, chatId);
-	if (!listed.ok) return failCall(deps, 'listMembers', listed, 'members', answerNames, ids);
-	const otherMember = listed.value.members.find((member) => !isSameTeamsUser(member, access));
-	if (otherMember === undefined) {
-		return makeAnswered(
-			'failed',
-			{ kind: 'chatFailed', email },
-			{ ...ids, reason: 'no other member' }
-		);
-	}
-	// The internal user opens the chat and writes first: the room imports no history, which would
-	// come after their messages, and the rest of a history still to come stops (#98). The room
-	// opens with its opening notice, as any portal room does.
-	const room = await withChatLock(deps.database, chatId, async () => {
-		const invitedBack = await inviteUserBack(deps, chatId, otherMember, request.matrixUserId);
-		if (!invitedBack.ok) return invitedBack;
-		const ensured = await ensurePortalRoom(
-			deps,
-			chatId,
-			otherMember,
-			{ matrixUserId: request.matrixUserId, kind: link.kind, tenantId: link.tenantId },
-			{
-				historyState: 'imported',
-				sentAt: null,
-				editsCross: () => isEditAccessGiven(deps, request.linkId, accesses, ids)
-			},
-			ids
-		);
-		if (!ensured.ok) return ensured;
-		await saveHistoryImported(deps.database.db, chatId);
-		// The ghost shows its Teams user's photo before they write (#168).
-		const source = { linkId: request.linkId, tenantId: access.tenantId, accesses, ids };
-		await showGhostPhotos(deps, source, ensured.roomId, [otherMember]);
-		await showPortalRoomPhoto(deps, { ...ids, roomId: ensured.roomId }, ensured.ghost.userId);
-		return ensured;
-	});
-	// A room the bridge found encrypted it relays no more (#12): the chat cannot open there again.
-	if (!room.ok && room.step === 'encrypted') {
-		return makeAnswered(
-			'unsupported',
-			{ kind: 'chatEncrypted', email },
-			{ ...ids, portalRoomId: room.roomId, reason: 'portal room encrypted' }
-		);
-	}
-	if (!room.ok) return handleHomeserverFailure(room.failure, room.step, email, ids);
-	return makeAnswered(
-		'opened',
-		{ kind: 'chatOpened', email },
-		{ ...ids, portalRoomId: room.roomId }
+	const opened = await openOneOnOne(
+		deps,
+		{
+			linkId: request.linkId,
+			link: { matrixUserId: request.matrixUserId, kind: link.kind, tenantId: link.tenantId },
+			access,
+			accesses,
+			person: resolved.value
+		},
+		ids
 	);
+	switch (opened.kind) {
+		case 'opened':
+			return makeAnswered(
+				'opened',
+				{ kind: 'chatOpened', email },
+				{ ...ids, portalRoomId: opened.roomId }
+			);
+		case 'callFailed':
+			return handleAdapterFailure(opened.call, opened.step, answerNames, ids);
+		case 'noOtherMember':
+			return makeAnswered(
+				'failed',
+				{ kind: 'chatFailed', email },
+				{ ...ids, reason: 'no other member' }
+			);
+		// A room the bridge found encrypted it relays no more (#12): the chat cannot open there again.
+		case 'encrypted':
+			return makeAnswered(
+				'unsupported',
+				{ kind: 'chatEncrypted', email },
+				{ ...ids, portalRoomId: opened.roomId, reason: 'portal room encrypted' }
+			);
+		case 'roomFailed':
+			return handleHomeserverFailure(opened.failure, opened.step, email, ids);
+	}
 }
 
 // What a group request needs of its link: its access, the type of its account, and what its answers

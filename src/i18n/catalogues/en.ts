@@ -527,6 +527,7 @@ export const ENGLISH: Catalogue = {
 			'• status: shows the state of your links, tenant by tenant',
 			'• chat <email> [<email> ...]: opens a Microsoft Teams chat with these people',
 			'• add <email>: adds this person to one of your groups bridged to Microsoft Teams',
+			'• reopen: reopens the chats of your licensed account through your guest accounts',
 			'• help: shows this help'
 		],
 		unknownCommand: 'Unknown command. Send “help” to see the commands.',
@@ -617,7 +618,7 @@ export const ENGLISH: Catalogue = {
 				QUOTA_REACHED: (tenant) =>
 					`Your link with ${tenant} is broken: Teams refuses to send the bridge the messages from your Teams chats, as it does when a Microsoft quota is reached for your account or for ${tenant}. Notify the tenant admin of ${tenant}; once the quota has been freed up, open this sign-in URL and sign in, and the Teams messages received in the meantime will then arrive:`,
 				ACCOUNT_REFUSED: (tenant) =>
-					`Your link with ${tenant} is broken: Teams refuses the bridge every chat of your account, as it does for an account without a Teams licence. If your organization took that licence back, write to your partners through your guest accounts in their tenants: send “status” to see your links. Otherwise, notify the tenant admin of ${tenant}; once the access is restored, open this sign-in URL and sign in, and the Teams messages received in the meantime will then arrive:`
+					`Your link with ${tenant} is broken: Teams refuses the bridge every chat of your account, as it does for an account without a Teams licence. If your organization took that licence back, send “reopen”: your chats with your partners go on through your guest accounts in their tenants. Otherwise, notify the tenant admin of ${tenant}; once the access is restored, open this sign-in URL and sign in, and the Teams messages received in the meantime will then arrive:`
 			}
 		},
 		chats: {
@@ -676,6 +677,62 @@ export const ENGLISH: Catalogue = {
 			failed: (email) => `The bridge could not add ${email} to the group: try again later.`,
 			linkBroken: (email) =>
 				`The bridge could not add ${email} to the group: your link is broken. To restore it, open the sign-in URL sent above, or send “link” to receive one; then ask for this addition again.`
+		},
+		reopenings: {
+			usage: (maxLength, formats) =>
+				`Send “reopen” to see the chats that your guest accounts can take over. Then answer with “reopen yes”, with “reopen” and numbers, or, to change a message, with “reopen new <text>” or “reopen old <text>”, in at most ${formats.count(maxLength)} characters.`,
+			nothing: 'You have no chat to reopen through a guest account.',
+			offer: {
+				chats: (count, formats) =>
+					count === 1
+						? 'The bridge can reopen this chat through your guest account:'
+						: `The bridge can reopen these ${formats.count(count)} chats through your guest accounts:`,
+				later: (count, formats) =>
+					`${count === 1 ? 'One more follows' : `${formats.count(count)} more follow`}: send “reopen” again once these are open.`,
+				newMessage: (message) => `In the new chat, it will write in your name: “${message}”`,
+				oldMessage: (message) => `Then, in the old one: “${message}”`,
+				noOldMessage:
+					'It will write nothing in the old one: the link of your licensed account is broken.',
+				nothingSent: (minutes, formats) =>
+					`Nothing has been sent yet. Answer within ${formats.count(minutes)} ${formats.plural(minutes, { one: 'minute', other: 'minutes' })}:`,
+				yes: {
+					one: '• reopen yes: reopens this chat',
+					several: '• reopen yes: reopens all these chats'
+				},
+				some: '• reopen 1 2: reopens only the chats with these numbers',
+				newWords: '• reopen new <text>: replaces the message in the new chat',
+				oldWords: '• reopen old <text>: replaces the one in the old chat',
+				groups:
+					'Your group chats are not reopened: ask a partner to add your guest account to them.'
+			},
+			lost: (chats, formats) =>
+				`None of your guest accounts can take over: ${formats.list(chats)}.`,
+			wrongNumber: (count, formats) =>
+				`One of these numbers is not in the list: answer with numbers from 1 to ${formats.count(count)}, or with “reopen yes”.`,
+			started: (count, formats) =>
+				count === 1
+					? 'The bridge is reopening this chat: I will answer you once it is done.'
+					: `The bridge is reopening ${formats.count(count)} chats: I will answer you once it is done.`,
+			running: (left, formats) =>
+				`The bridge is already reopening your chats, with ${formats.count(left)} left: I will answer you once it is done.`,
+			done: {
+				reopened: (count, formats) =>
+					count === 1
+						? 'One chat goes on through your guest account, in its new room.'
+						: `${formats.count(count)} chats go on through your guest accounts, each in its new room.`,
+				none: 'No chat was reopened.',
+				notTold: (chats, formats) =>
+					`Reopened, but your first message did not reach Teams, or Teams did not confirm it: ${formats.list(chats)}. Write in their new room: nothing has told these people yet that the chat goes on there.`,
+				notOpened: (chats, formats) =>
+					`Not reopened: ${formats.list(chats)}. Send “reopen” again to retry.`
+			},
+			unnamedChat: 'a chat without a name',
+			others: (count, formats) => (count === 1 ? 'one other' : `${formats.count(count)} others`),
+			messages: {
+				inNewChat: 'Hello, I now write to you from this chat: please answer me here.',
+				inOldChat:
+					'Hello, I will soon stop reading this chat. I have just written to you in a new one: please answer me there.'
+			}
 		},
 		messages: {
 			failed: 'This message could not be sent to Teams.',
