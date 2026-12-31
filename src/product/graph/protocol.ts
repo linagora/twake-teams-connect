@@ -104,13 +104,18 @@ export interface MessageAttachment {
 }
 
 // The files a message attaches: its attachments of contentType reference, each with the URL of the
-// file (port.ts, MessageFile).
+// file (port.ts, MessageFile). Attachments that name one URL name one file, which is read and
+// uploaded once: the first of them stands for it.
 export function getAttachedFiles(attachments: readonly MessageAttachment[]): MessageFile[] {
-	return attachments.flatMap(({ id, contentType, contentUrl, name }) =>
-		contentType === 'reference' && isFilled(id) && isFilled(contentUrl) && isFilled(name)
-			? [{ id, name, location: contentUrl }]
-			: []
-	);
+	const locations = new Set<string>();
+	return attachments.flatMap(({ id, contentType, contentUrl, name }) => {
+		if (contentType !== 'reference' || !isFilled(id) || !isFilled(contentUrl) || !isFilled(name)) {
+			return [];
+		}
+		if (locations.has(contentUrl)) return [];
+		locations.add(contentUrl);
+		return [{ id, name, location: contentUrl }];
+	});
 }
 
 // The id the Shares API reads a file by, from its URL: "First, use base64 encode the URL.", then

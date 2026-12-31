@@ -4525,3 +4525,11 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Why: a browser may not draw an HEIC photo or an SVG drawing. One type is then not an image for a file and another for a pasted picture.
 - Limits: a pasted image of another type shows in Teams only: the notice tells to open it there.
 - Scope: `src/modules/bridging/`, `test/images.test.ts`, `docs/architecture.md`.
+
+## 2026-12-31, [Security] Attachments of one message that name the same address are one file
+
+- Decision: attachments of one Teams message that name the same address are one file, the first, which the bridge reads and uploads once.
+- Decided by: the agent on 2026-12-31, after a review of the whole code; to be confirmed by the maintainer
+- Why: each copy would be read and uploaded again, up to 100 MiB each, into the homeserver's media store.
+- Limits: two addresses of one file differ for the bridge, which cannot tell them apart without a call to Microsoft: a message may still copy a file once for each address, ten files at most. The bridge keeps no budget of the bytes it copies per chat or per day, which belongs to the homeserver, whose store it is.
+- Scope: `src/product/graph/protocol.ts`, `test/attached-files.test.ts`, `docs/architecture.md`.
