@@ -499,6 +499,10 @@ export const ITALIAN: Catalogue = {
 			return size === null ? until : `${formats.size(size)}, ${until}`;
 		}
 	},
+	poll: {
+		label: 'Sondaggio',
+		howToAnswer: 'Per rispondere, scriva qui la Sua scelta.'
+	},
 	platform: {
 		unknownCallback: {
 			title: 'Accesso sconosciuto',
@@ -807,9 +811,9 @@ export const ITALIAN: Catalogue = {
 		},
 		rooms: {
 			openingNotice:
-				'Questa stanza è collegata a una chat di Microsoft Teams. Non passano da una parte all’altra: la formattazione del testo, i messaggi precedenti della chat di Teams, le modifiche e le eliminazioni fatte qui, i sondaggi, gli adesivi e le posizioni, né le schede e gli altri elementi specifici di Teams.',
+				'Questa stanza è collegata a una chat di Microsoft Teams. Non passano da una parte all’altra: la formattazione del testo, i messaggi precedenti della chat di Teams, le modifiche e le eliminazioni fatte qui, i voti dei sondaggi, gli adesivi e le posizioni, né le schede e gli altri elementi specifici di Teams.',
 			openingNoticeEditsCross:
-				'Questa stanza è collegata a una chat di Microsoft Teams. Non passano da una parte all’altra: la formattazione del testo, i messaggi precedenti della chat di Teams, i sondaggi, gli adesivi e le posizioni, né le schede e gli altri elementi specifici di Teams.',
+				'Questa stanza è collegata a una chat di Microsoft Teams. Non passano da una parte all’altra: la formattazione del testo, i messaggi precedenti della chat di Teams, i voti dei sondaggi, gli adesivi e le posizioni, né le schede e gli altri elementi specifici di Teams.',
 			inviteRevoked:
 				'Invito revocato: solo il bridge invita in questa stanza, e solo le persone della chat di Teams a cui è collegata.',
 			encrypted:

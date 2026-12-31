@@ -4,6 +4,7 @@ import { eq } from 'drizzle-orm';
 import {
 	findOutgoingEdit,
 	findOutgoingMessage,
+	isMessageEvent,
 	isRedactedMessage,
 	stripReplyFallback,
 	type FetchedEvent,
@@ -16,6 +17,7 @@ import {
 	type HomeserverGateway,
 	type Poster
 } from '../../homeserver/gateway.js';
+import type { Language } from '../../i18n/languages.js';
 import type { LogIds } from '../../infra/errors.js';
 import type { Notice } from '../../notices.js';
 import type { LinkAccess } from '../../product/port.js';
@@ -28,6 +30,7 @@ import {
 import { isTemporary, makeFailedCall, type TemporaryFailure } from '../bridging/retry.js';
 import { fetchCachedAccess, type AccessCache, type LinkAccessDeps } from '../link/access.js';
 import { isPastRetention } from '../retention/age.js';
+import { describePoll } from './poll-text.js';
 import { sendQueue } from './schema.js';
 
 // The edits and deletions that internal users make in Twake Chat reach Teams from here (#404): what
@@ -39,6 +42,8 @@ import { sendQueue } from './schema.js';
 // events are read from, and Teams.
 export interface ChangeDeps extends LinkAccessDeps {
 	readonly gateway: HomeserverGateway;
+	// The language of what the Teams users of a chat read, as the text of a poll.
+	readonly bridgeLanguage: Language;
 	readonly messageIdRetentionMs: number | null;
 }
 
@@ -140,7 +145,7 @@ export async function prepareChange(
 	const change =
 		edit === null
 			? await makeDeletion(deps, entry, reader, concerned.value)
-			: makeEdit(edit, concerned.value);
+			: makeEdit(edit, concerned.value, deps.bridgeLanguage);
 	if (!change.ok) return change.end;
 	const fresh = await fetchCachedAccess(deps, linkId, accesses, messageIds, 'edits');
 	if (fresh.kind === 'ended') return end('failed', 'link ended', messageIds, true);
@@ -207,7 +212,7 @@ async function findUnmappedEnd(
 		.select({ state: sendQueue.state })
 		.from(sendQueue)
 		.where(eq(sendQueue.eventId, targetId));
-	if (queued === undefined && target.type === 'm.room.message') {
+	if (queued === undefined && isMessageEvent(target)) {
 		if (isPastRetention(target.postedAt, deps.messageIdRetentionMs)) {
 			return end('unsupported', 'message too old', ids, true, { kind: 'changeTooOld' });
 		}
@@ -222,14 +227,18 @@ async function findUnmappedEnd(
 // the image and the file events that follow it are parts of it, and a file's caption is not carried
 // (run R18, 2026-12-25: the paragraph of a file's link reads back as it was sent, which makes it
 // possible, and leaves it for a later change).
-function makeEdit(edit: OutgoingEdit, concerned: ChangedMessage): Step<SentChange> {
+function makeEdit(
+	edit: OutgoingEdit,
+	concerned: ChangedMessage,
+	language: Language
+): Step<SentChange> {
 	const { target, teamsMessageId, mapped, ids } = concerned;
 	if (mapped.eventIds[0] !== edit.replaces) {
 		return stop(end('unsupported', 'edit of a part of a message', ids, true));
 	}
 	const original = findOutgoingMessage(target);
 	if (original?.kind === 'file') return stop(end('unsupported', 'file caption', ids, true));
-	const text = findEditedText(original, edit.content);
+	const text = findEditedText(original, edit.content, language);
 	if (text === null) return stop(end('unsupported', 'edit not carried', ids, true));
 	// A text cannot be edited into nothing, where the caption of an image can be taken away.
 	if (text === '' && original?.kind !== 'image') {
@@ -265,14 +274,22 @@ async function makeDeletion(
 }
 
 // What the edit makes of the message in Teams, by what the message was: the text of a text or an
-// emote, the caption of an image. A reply's text may open with the fallback that quotes its message,
+// emote, the caption of an image, the text a poll reads as, whole, whatever changed of its question
+// and its answers. A reply's text may open with the fallback that quotes its message,
 // which crosses without it, as for a reply (Rich replies, matrix-org/matrix-spec 974b0b7, read
 // 2026-12-06): an edit carries no reply of its own, so that the original says. Teams has no emote:
 // one reads after an asterisk. An edit that turns a message into another type of one is not
 // carried: the specification lets a text become an emote ("it is legitimate to replace an `m.text`
 // event with an `m.emote`", Event replacements, read 2026-12-24), and no other change.
-function findEditedText(original: OutgoingMessage | null, content: OutgoingMessage): string | null {
+function findEditedText(
+	original: OutgoingMessage | null,
+	content: OutgoingMessage,
+	language: Language
+): string | null {
 	if (original === null) return null;
+	if (original.kind === 'poll') {
+		return content.kind === 'poll' ? describePoll(content, language) : null;
+	}
 	const unquote = (text: string): string =>
 		original.inReplyTo === null ? text : stripReplyFallback(text);
 	if (original.kind === 'image') {

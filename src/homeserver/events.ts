@@ -111,11 +111,23 @@ export interface MatrixFile {
 
 export interface FileEvent extends RoomEventIds, MatrixFile {}
 
+// A poll a Matrix user starts: its question and its answers, each on one line, in the order the room
+// shows them. It crosses as a text (#120), since the bridge can post in Teams, in a user's name, no
+// card that people vote in (docs/research/2026-12-31-polls-in-teams.md).
+export interface MatrixPoll {
+	readonly kind: 'poll';
+	readonly question: string;
+	readonly answers: readonly string[];
+	readonly inReplyTo: string | null;
+}
+
+export interface PollEvent extends RoomEventIds, MatrixPoll {}
+
 // What a file URL can serve: a file, or an image past what the bridge sends to Teams.
 export type MatrixMedia = MatrixImage | MatrixFile;
 
 // What a Matrix user writes that the bridge carries to Teams.
-export type OutgoingMessage = MessageText | MatrixImage | MatrixFile;
+export type OutgoingMessage = MessageText | MatrixImage | MatrixFile | MatrixPoll;
 
 // A reaction a Matrix user sets on an event: the event it annotates and its key.
 export interface MatrixReaction {
@@ -168,6 +180,7 @@ export type InboundEvent =
 	| EmoteEvent
 	| ImageEvent
 	| FileEvent
+	| PollEvent
 	| ReactionEvent
 	| RedactionEvent
 	| EditEvent
@@ -240,31 +253,32 @@ function toInboundEvent(event: RoomEvent): InboundEvent | null {
 // An edit replaces an event named by an m.replace relation (Matrix specification v1.19, Event
 // replacements, read 2026-12-13). A location, an m.room.message of msgtype m.location, a sticker, an
 // m.sticker event, which the specification's Instant Messaging and Sticker Messages modules name
-// (v1.19, its table of contents read 2026-12-13), and a poll's start, which MSC3381 names
-// m.poll.start and, "While this MSC is not considered stable", org.matrix.msc3381.poll.start (read
-// 2026-12-13), are messages the bridge does not carry.
+// (v1.19, its table of contents read 2026-12-13), and a poll whose question or answers the bridge
+// cannot read are messages it does not carry. A message redacted before it reached the bridge says
+// nothing any more.
 function findUncarriedEvent(event: EventContent): MatrixEdit | MatrixOtherMessage | null {
-	if (event.type === 'm.room.message') {
-		const replaced = replacementSchema.safeParse(event.content['m.relates_to']);
-		if (replaced.success) return { kind: 'edit', replaces: replaced.data.event_id };
-		return event.content['msgtype'] === 'm.location' ? { kind: 'other' } : null;
-	}
-	return OTHER_MESSAGE_TYPES.has(event.type) ? { kind: 'other' } : null;
+	if (event.type === 'm.sticker') return { kind: 'other' };
+	if (!isMessageEvent(event) || isRedactedMessage(event)) return null;
+	const replaced = replacementSchema.safeParse(event.content['m.relates_to']);
+	if (replaced.success) return { kind: 'edit', replaces: replaced.data.event_id };
+	const isCarriedType =
+		event.type === 'm.room.message' && event.content['msgtype'] !== 'm.location';
+	return isCarriedType ? null : { kind: 'other' };
 }
 
 const replacementSchema = z.object({ rel_type: z.literal('m.replace'), event_id: z.string() });
 
 // What an edit carries to Teams: the event it replaces and what that event becomes, its
-// `m.new_content`, which a message's content reads as: a text, an emote, or an image or a file with
-// its caption (Matrix specification v1.19, Event replacements, read 2026-12-13). Null for an event
-// that is no edit, and for an edit a redaction emptied.
+// `m.new_content`, which a message's content reads as: a text, an emote, an image or a file with its
+// caption, or a poll (Matrix specification v1.19, Event replacements, read 2026-12-13). Null for an
+// event that is no edit, and for an edit a redaction emptied.
 export interface OutgoingEdit {
 	readonly replaces: string;
 	readonly content: OutgoingMessage;
 }
 
 export function findOutgoingEdit(event: EventContent): OutgoingEdit | null {
-	if (event.type !== 'm.room.message') return null;
+	if (!isMessageEvent(event)) return null;
 	const replaced = replacementSchema.safeParse(event.content['m.relates_to']);
 	const newContent = z.record(z.string(), z.unknown()).safeParse(event.content['m.new_content']);
 	if (!replaced.success || !newContent.success) return null;
@@ -272,11 +286,15 @@ export function findOutgoingEdit(event: EventContent): OutgoingEdit | null {
 	return content === null ? null : { replaces: replaced.data.event_id, content };
 }
 
-const OTHER_MESSAGE_TYPES: ReadonlySet<string> = new Set([
-	'm.sticker',
-	'm.poll.start',
-	'org.matrix.msc3381.poll.start'
-]);
+// The types of a poll's start: MSC3381 names it m.poll.start and, for the rooms whose version does
+// not hold the stable type, which is every room version so far, org.matrix.msc3381.poll.start (merged
+// 2023-12-05, read 2026-12-31).
+const POLL_TYPES: ReadonlySet<string> = new Set(['m.poll.start', 'org.matrix.msc3381.poll.start']);
+
+// Whether the event is of a type that holds a message the bridge may carry, a poll's start included.
+export function isMessageEvent({ type }: EventContent): boolean {
+	return type === 'm.room.message' || POLL_TYPES.has(type);
+}
 
 // A reaction annotates its event with its key, an m.annotation (Matrix specification v1.19,
 // Reactions, read 2026-12-07: docs/research/2026-12-07-beyond-plain-text.md, C.3). A redaction
@@ -302,16 +320,17 @@ const annotationSchema = z.object({
 });
 
 // Whether a redaction emptied the message: "The content object must also be stripped of all keys,
-// unless it is one of the following event types", which m.room.message is not among (Matrix
-// specification v1.19, Room version 11, Redactions, read 2026-12-13). A notice, which holds no
-// message the bridge sends, still holds its keys.
+// unless it is one of the following event types", which neither m.room.message nor a poll's start is
+// among (Matrix specification v1.19, Room version 11, Redactions, read 2026-12-13). A notice, which
+// holds no message the bridge sends, still holds its keys.
 export function isRedactedMessage(event: EventContent): boolean {
-	return event.type === 'm.room.message' && Object.keys(event.content).length === 0;
+	return isMessageEvent(event) && Object.keys(event.content).length === 0;
 }
 
-// A text message, an emote, an image or a file, other than an edit.
+// A text message, an emote, an image, a file or a poll, other than an edit.
 export function findOutgoingMessage(event: EventContent): OutgoingMessage | null {
 	const { content } = event;
+	if (POLL_TYPES.has(event.type)) return isEdit(content) ? null : findPoll(content);
 	if (event.type === 'm.room.message' && content['msgtype'] === 'm.image') {
 		return isEdit(content) ? null : findImage(content);
 	}
@@ -371,6 +390,42 @@ const mediaInfoSchema = z.object({
 	mimetype: z.string().optional().catch(undefined),
 	size: z.number().int().nonnegative().optional().catch(undefined)
 });
+
+// MSC3381 gives a poll's start two shapes (merged 2023-12-05, read 2026-12-31): the question and the
+// answers under the unstable type, which Twake Chat's web client and its mobile app send, or under
+// m.poll. "The array is truncated to 20 maximum options."
+const MAX_POLL_ANSWERS = 20;
+
+function findPoll(content: Readonly<Record<string, unknown>>): MatrixPoll | null {
+	const poll = pollSchema.safeParse(content['org.matrix.msc3381.poll.start'] ?? content['m.poll']);
+	if (!poll.success) return null;
+	const question = findPollText(poll.data.question);
+	const answers = poll.data.answers
+		.slice(0, MAX_POLL_ANSWERS)
+		.map(findPollText)
+		.filter((answer) => answer !== null);
+	if (question === null || answers.length === 0) return null;
+	return { kind: 'poll', question, answers, inReplyTo: findInReplyTo(content) };
+}
+
+const pollSchema = z.object({ question: z.unknown(), answers: z.array(z.unknown()) });
+
+// The text of a question or of an answer: one string in the unstable shape, and in the stable one a
+// list of the same text in several types, whose plain one names its type or none.
+const pollTextSchema = z.object({
+	'org.matrix.msc1767.text': z.string().optional(),
+	'm.text': z.array(z.object({ body: z.string(), mimetype: z.string().optional() })).optional()
+});
+
+// On one line, as a client shows it, so that each answer keeps a line of its own; null for none.
+function findPollText(part: unknown): string | null {
+	const parsed = pollTextSchema.safeParse(part);
+	if (!parsed.success) return null;
+	const { 'org.matrix.msc1767.text': unstable, 'm.text': stable = [] } = parsed.data;
+	const plain = stable.find(({ mimetype = 'text/plain' }) => mimetype === 'text/plain');
+	const text = (unstable ?? plain?.body ?? '').replace(/\s+/gu, ' ').trim();
+	return text === '' ? null : text;
+}
 
 // A text message or an emote, other than an edit. An edit is a message whose body is a fallback
 // for clients that do not apply it, marked by an m.replace relation (Matrix specification, Event

@@ -8,6 +8,7 @@ import {
 	stripReplyFallback,
 	type MatrixImage,
 	type MatrixMedia,
+	type MatrixPoll,
 	type MessageText,
 	type OutgoingChange
 } from '../../homeserver/events.js';
@@ -69,6 +70,7 @@ import { fetchGuestRoomUrl } from '../bridging/guest-account-rooms.js';
 import type { AccessCache } from '../link/access.js';
 import { finishChange, prepareChange, type ChangeEntry, type SentChange } from './changes.js';
 import { makeSendPacer, type PacedSend, type SendPacer } from './pacing.js';
+import { describePoll } from './poll-text.js';
 import { sendQueue, type SendKind, type SendState } from './schema.js';
 
 const SEND_QUEUE_LOCK = 'twake-teams-connect:send-queue-worker';
@@ -87,7 +89,7 @@ export interface SendQueueWorkerDeps extends ChatLinkDeps {
 	readonly homeserverName: string;
 	readonly stuckAfterMs: number;
 	readonly retries: RetrySettings;
-	// The language of what the Teams users of a chat read, as the file details.
+	// The language of what the Teams users of a chat read, as the file details and the text of a poll.
 	readonly bridgeLanguage: Language;
 	// How long the bridge keeps the ids of a message that crossed, or null for as long as its portal
 	// room.
@@ -661,7 +663,7 @@ async function fetchMessageToSend(
 	const reader = { ...entry, ghostUserId };
 	if (message?.kind === 'image') return fetchImageToSend(deps, reader, source, message, ids);
 	if (message?.kind === 'file') return fetchFileToSend(deps, reader, source, message, ids);
-	const text = message === null ? '' : computeTeamsText(message);
+	const text = message === null ? '' : computeTeamsText(message, deps.bridgeLanguage);
 	// The message was redacted since it was queued, or it is a reply that only quotes: no notice.
 	if (message === null || text === '') {
 		return { kind: 'not_sent', outcome: 'failed', reason: 'no text left', ids, notifies: false };
@@ -826,8 +828,9 @@ function computeImageType(served: string, declared: string | null): string | nul
 }
 
 // A reply's text crosses without the fallback that quotes its message. Teams has no emote: one
-// reads as Matrix clients show it, after an asterisk.
-function computeTeamsText(message: MessageText): string {
+// reads as Matrix clients show it, after an asterisk. A poll crosses as a text.
+function computeTeamsText(message: MessageText | MatrixPoll, language: Language): string {
+	if (message.kind === 'poll') return describePoll(message, language);
 	const text = message.inReplyTo === null ? message.text : stripReplyFallback(message.text);
 	return message.kind === 'emote' ? `* ${text}` : text;
 }

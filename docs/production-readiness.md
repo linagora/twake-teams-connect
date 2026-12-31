@@ -40,7 +40,7 @@ Pour LINAGORA, héberger le bridge ou l'onglet coûte une douzaine d'euros par m
 
 ## 4. Ce que le pilote accepte
 
-- **Des limites.** La mise en forme, les sondages et les autocollants ne passent pas. Tant que son essai n'est pas fait, un groupe de plusieurs tenants se crée dans Teams. Les salons reliés à Teams ne sont pas chiffrés de bout en bout.
+- **Des limites.** La mise en forme, les votes des sondages et les autocollants ne passent pas. Tant que son essai n'est pas fait, un groupe de plusieurs tenants se crée dans Teams. Les salons reliés à Teams ne sont pas chiffrés de bout en bout.
 - **Une dépendance à Microsoft**, qui peut changer ses API ou ses conditions, ou juger qu'un compte invité sert à éviter une licence. Les licences Teams restent donc en place pendant le pilote.
 - **Un conteneur partagé.** Un bridge piraté ne lit pas les secrets des autres ([ADR 0015](adr/0015-close-each-process-of-the-platforms-container-to-the-others.md)), mais il peut les arrêter : le pilote en réunit très peu.
 - **Une seule personne** pour exploiter et corriger, en heures ouvrées.
