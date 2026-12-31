@@ -178,7 +178,7 @@ The allowlist of the organization's bridge and its tenants, each with how it was
 
 Answers, by case:
 
-- [twake-pro-allowlist-running.json](applications-api-samples/twake-pro-allowlist-running.json), with people the directory lists, one it lists as disabled, one it no longer lists, one whose account is too short to search for, and a link that is made, one that is broken and ones that are not made.
+- [twake-pro-allowlist-running.json](applications-api-samples/twake-pro-allowlist-running.json), with people the directory lists, one it lists as disabled, one it no longer lists, one whose account is too short to search for, and a link that is made, one made with another address than its entry's, one that is broken and ones that are not made.
 - [twake-pro-allowlist-directory-unavailable.json](applications-api-samples/twake-pro-allowlist-directory-unavailable.json)
 - An organization without a bridge has no allowlist: [twake-pro-allowlist-without-bridge.json](applications-api-samples/twake-pro-allowlist-without-bridge.json).
 
@@ -393,7 +393,7 @@ The answers hold words, never a sentence of the platform's, so that each applica
 | A Twake Pro trace author's `kind` | `person`, `linagora` |
 | An entry's `person.state` | `listed`, `not listed`, `unknown` |
 | A person's `status` | `active`, `disabled` |
-| A link's `state` | `made`, `broken` (with `brokenAt`), `not made` |
+| A link's `state` | `made` (with `otherAddress`: the address of the account it is made with when it is not the entry's any longer, or `null`), `broken` (with `brokenAt`), `not made` |
 | A trace record's `action` | `bridge.create`, `bridge.delete`, `tenants.set`, `allowlist.set`, `language.set`, `file-urls.set`, `homeserver-url.set`, `agreement.accept`, `connection.ask`, `connection.revoke`, `connection.use`, `tenant.setup` |
 | A trace record's `outcome` | `done`; a refusal of the change, `invalid`, `not found`, `not running`, `exists`, `agreement required`, `home tenant exists`, `by hand` (an update URL for a tenant that no session set up) and, for a connection URL, `used`, `expired`, `revoked`; or `failed`, at a `step` |
 | A `tenant.setup` record's `step` | `application`, `grant`, `invitation`, `assignment`, `deletion`, `requirement`, `cleanup`, the first step of a tenant admin's session that was left; the reason is `refused`, `not found`, `rate limited`, `microsoft unavailable`, `unknown`, `sign-in required`, `credentials rejected`, `unsupported` or `quota reached` where Microsoft stopped the step, `guest invite settings` or `cross-tenant access settings` for an invitation that Microsoft refused with an answer that points to that setting of the tenant, `people left` for an invitation or an assignment that left people of the allowlist with no account to use, `assignment left` for a deletion or a requirement not made while an assignment was left or, in a partner tenant, while a lookup of the accounts failed, `platform stopped`, or `bridge removed` for a setup that stopped at its next call because the organization's bridge was being deleted |

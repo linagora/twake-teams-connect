@@ -33,7 +33,10 @@ export const pendingSignIns = pgTable(
 // The refresh token is sealed with the token encryption key, whose id it keeps. The bridge bot
 // tells of the link's limits in the direct chat where it confirmed the link. brokenAt: when
 // Microsoft stopped letting the bridge act through the account, until its user signs in again;
-// the link keeps its portal rooms and its catch-up meanwhile.
+// the link keeps its portal rooms and its catch-up meanwhile. accountEmail: the address the account
+// carried when the bridge last read it, null for a link made before the bridge kept it. toldEmail:
+// the address of the allowlist entry that the bot last told the user their link does not use
+// (addresses.ts).
 export const links = pgTable(
 	'links',
 	{
@@ -46,7 +49,9 @@ export const links = pgTable(
 		keyId: text('key_id').notNull(),
 		roomId: text('room_id').notNull(),
 		linkedAt: timestamp('linked_at', { withTimezone: true }).notNull().defaultNow(),
-		brokenAt: timestamp('broken_at', { withTimezone: true })
+		brokenAt: timestamp('broken_at', { withTimezone: true }),
+		accountEmail: text('account_email'),
+		toldEmail: text('told_email')
 	},
 	(table) => [
 		unique('links_one_per_tenant').on(table.matrixUserId, table.tenantId),

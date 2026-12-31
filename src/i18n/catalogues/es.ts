@@ -598,13 +598,23 @@ export const SPANISH: Catalogue = {
 				preparing: (tenant) => `• ${tenant}: ninguna por ahora, su acceso se está preparando`,
 				broken: (tenant, linkKind) =>
 					`• ${tenant}: rota (${ACCOUNT_KINDS[linkKind]}), envíe «link» para restablecerla`,
-				active: (tenant, linkKind, receivesEvents) =>
-					`• ${tenant}: activa (${ACCOUNT_KINDS[linkKind]})${receivesEvents ? '' : ', sin recepción de mensajes de Teams'}`
+				active: (tenant, linkKind, { receivesEvents, otherAddress }) =>
+					[
+						`• ${tenant}: activa (${ACCOUNT_KINDS[linkKind]})`,
+						...(otherAddress === null
+							? []
+							: [
+									`mediante ${otherAddress}, que no es la dirección de correo electrónico de su entrada en la lista de permitidos`
+								]),
+						...(receivesEvents ? [] : ['sin recepción de mensajes de Teams'])
+					].join(', ')
 			},
 			unlinked: (tenants) =>
 				tenants.length > 1
 					? `Vinculaciones eliminadas: ${tenants.join(', ')}. Usted sale de las salas de esos inquilinos.`
 					: `Vinculación eliminada: ${tenants.join(', ')}. Usted sale de las salas de ese inquilino.`,
+			linkHasOtherAddress: (tenant, accountEmail, entryEmail) =>
+				`Su vinculación con ${tenant} usa la cuenta ${accountEmail}, mientras que su entrada en la lista de permitidos del puente tiene ahora la dirección de correo electrónico ${entryEmail}. Sus conversaciones continúan mediante esa cuenta: si es la correcta en ese inquilino, no tiene que hacer nada. Para pasar a la cuenta ${entryEmail}, envíe «unlink ${tenant}» y después «link»: saldrá de las salas de ese inquilino y volverá a abrir sus chats con «chat».`,
 			linksEndedByAllowlist: ({ named, removed, several }, formats) => {
 				const removedLabel = formats.plural(removed, {
 					one: 'un inquilino retirado del puente',

@@ -598,13 +598,23 @@ export const GERMAN: Catalogue = {
 				preparing: (tenant) => `• ${tenant}: noch keine, Ihr Zugriff wird vorbereitet`,
 				broken: (tenant, linkKind) =>
 					`• ${tenant}: unterbrochen (${ACCOUNT_KINDS[linkKind]}), senden Sie „link“, um sie wiederherzustellen`,
-				active: (tenant, linkKind, receivesEvents) =>
-					`• ${tenant}: aktiv (${ACCOUNT_KINDS[linkKind]})${receivesEvents ? '' : ', ohne Empfang von Teams-Nachrichten'}`
+				active: (tenant, linkKind, { receivesEvents, otherAddress }) =>
+					[
+						`• ${tenant}: aktiv (${ACCOUNT_KINDS[linkKind]})`,
+						...(otherAddress === null
+							? []
+							: [
+									`über ${otherAddress}, nicht über die E-Mail-Adresse Ihres Eintrags in der Zulassungsliste`
+								]),
+						...(receivesEvents ? [] : ['ohne Empfang von Teams-Nachrichten'])
+					].join(', ')
 			},
 			unlinked: (tenants) =>
 				tenants.length > 1
 					? `Verknüpfungen entfernt: ${tenants.join(', ')}. Sie verlassen die Räume dieser Mandanten.`
 					: `Verknüpfung entfernt: ${tenants.join(', ')}. Sie verlassen die Räume dieses Mandanten.`,
+			linkHasOtherAddress: (tenant, accountEmail, entryEmail) =>
+				`Ihre Verknüpfung mit ${tenant} nutzt das Konto ${accountEmail}, während Ihr Eintrag in der Zulassungsliste der Bridge jetzt die E-Mail-Adresse ${entryEmail} hat. Ihr Austausch läuft über dieses Konto weiter: Wenn es in diesem Mandanten das richtige ist, müssen Sie nichts tun. Um zum Konto ${entryEmail} zu wechseln, senden Sie „unlink ${tenant}“ und dann „link“: Sie verlassen damit die Räume dieses Mandanten und öffnen Ihre Chats mit „chat“ wieder.`,
 			linksEndedByAllowlist: ({ named, removed, several }, formats) => {
 				const removedLabel = formats.plural(removed, {
 					one: 'einem aus der Bridge entfernten Mandanten',

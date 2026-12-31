@@ -85,6 +85,11 @@ export function findAllowedTenant(
 	return user === null || tenant === null ? null : { user, tenant };
 }
 
+// Whether two email addresses are the same one: they compare in lowercase.
+export function isSameAddress(one: string, other: string): boolean {
+	return one.toLowerCase() === other.toLowerCase();
+}
+
 // Whether the address belongs to one of the tenant's email domains, which compare in lowercase.
 export function hasEmailDomain(tenant: Tenant, email: string): boolean {
 	const domain = email.slice(email.lastIndexOf('@') + 1).toLowerCase();

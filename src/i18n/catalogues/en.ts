@@ -584,13 +584,23 @@ export const ENGLISH: Catalogue = {
 				preparing: (tenant) => `• ${tenant}: none yet, your access is being prepared`,
 				broken: (tenant, linkKind) =>
 					`• ${tenant}: broken (${ACCOUNT_KINDS[linkKind]}), send “link” to restore it`,
-				active: (tenant, linkKind, receivesEvents) =>
-					`• ${tenant}: active (${ACCOUNT_KINDS[linkKind]})${receivesEvents ? '' : ', not receiving Teams messages'}`
+				active: (tenant, linkKind, { receivesEvents, otherAddress }) =>
+					[
+						`• ${tenant}: active (${ACCOUNT_KINDS[linkKind]})`,
+						...(otherAddress === null
+							? []
+							: [
+									`through ${otherAddress}, which is not the email address in your allowlist entry`
+								]),
+						...(receivesEvents ? [] : ['not receiving Teams messages'])
+					].join(', ')
 			},
 			unlinked: (tenants) =>
 				tenants.length > 1
 					? `Links removed: ${tenants.join(', ')}. You leave the rooms of these tenants.`
 					: `Link removed: ${tenants.join(', ')}. You leave the rooms of this tenant.`,
+			linkHasOtherAddress: (tenant, accountEmail, entryEmail) =>
+				`Your link with ${tenant} uses the account ${accountEmail}, while your entry in the bridge’s allowlist now has the email address ${entryEmail}. Your exchanges go on through that account: if it is the right one in that tenant, you have nothing to do. To move to the account ${entryEmail}, send “unlink ${tenant}”, then “link”: you will leave the rooms of that tenant, and open your chats again with “chat”.`,
 			linksEndedByAllowlist: ({ named, removed, several }, formats) => {
 				const removedLabel = formats.plural(removed, {
 					one: 'a tenant removed from the bridge',

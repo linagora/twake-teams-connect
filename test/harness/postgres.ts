@@ -563,6 +563,8 @@ export interface SeededLink {
 	readonly kind: LinkKind;
 	readonly teamsUserId: string;
 	readonly brokenAt: Date | null;
+	// The address the bridge read of the account; none for a link made before the bridge kept it.
+	readonly accountEmail?: string;
 }
 
 // Writes a link sealed under the key of this id: a bridge refuses to start with a link that another
@@ -578,9 +580,9 @@ export async function saveLink(
 	await withConnection(url.toString(), async (sql) => {
 		await sql`
 			insert into links (matrix_user_id, tenant_id, kind, teams_user_id, refresh_token, key_id,
-				room_id, broken_at)
+				room_id, broken_at, account_email)
 			values (${link.matrixUserId}, ${link.tenantId}, ${link.kind}, ${link.teamsUserId}, 'sealed',
-				${keyId}, '!direct:localhost', ${link.brokenAt})
+				${keyId}, '!direct:localhost', ${link.brokenAt}, ${link.accountEmail ?? null})
 		`;
 	});
 }
@@ -1208,6 +1210,14 @@ export async function fetchLinkId(url: string, teamsUserId: string): Promise<str
 			select id from links where teams_user_id = ${teamsUserId}
 		`;
 		return link?.id ?? null;
+	});
+}
+
+// Takes away the address the bridge read of the link's account, as for a link made before the bridge
+// kept it.
+export async function forgetAccountEmail(url: string, teamsUserId: string): Promise<void> {
+	await withConnection(url, async (sql) => {
+		await sql`update links set account_email = null where teams_user_id = ${teamsUserId}`;
 	});
 }
 

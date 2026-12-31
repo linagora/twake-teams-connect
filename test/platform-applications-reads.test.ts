@@ -360,8 +360,8 @@ describe('what Twake Pro and the Twake dashboard read of the platform', () => {
 			matrixUserId: '@gone:acme.example.com',
 			address: 'gone@acme.example.com'
 		});
-		// An internal user makes a link by signing in at Microsoft, which no test does: two are in the
-		// bridge's database as they would be.
+		// An internal user makes a link by signing in at Microsoft, which no test does: three are in the
+		// bridge's database as they would be. Dana's entry was given another address since.
 		await saveBridgeLink(platform, inject('postgresAdminUrl'), acme, {
 			matrixUserId: '@adam:acme.example.com',
 			tenantId: ACME_HOME.id,
@@ -375,6 +375,14 @@ describe('what Twake Pro and the Twake dashboard read of the platform', () => {
 			kind: 'guest',
 			teamsUserId: randomUUID(),
 			brokenAt: BROKEN_AT
+		});
+		await saveBridgeLink(platform, inject('postgresAdminUrl'), acme, {
+			matrixUserId: '@dana:acme.example.com',
+			tenantId: ACME_HOME.id,
+			kind: 'licensed',
+			teamsUserId: randomUUID(),
+			brokenAt: null,
+			accountEmail: 'dana.former@acme.example.com'
 		});
 		// The connection URLs that are not used yet: two for a partner tenant of the bridge that runs, the
 		// first of which names the people it gives access to, one on the allowlist and one who is not, and
