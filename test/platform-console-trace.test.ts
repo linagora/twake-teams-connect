@@ -279,6 +279,9 @@ describe("the console's trace", () => {
 			'?limit=ten',
 			'?before=0',
 			'?before=next',
+			// Past the integers that a cursor holds exactly: the largest id of 64 bits, and the one after.
+			'?before=9223372036854775807',
+			'?before=9223372036854775808',
 			'?organization=Org%20East',
 			'?org=org-east',
 			'?page=2',
