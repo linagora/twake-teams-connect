@@ -1,0 +1,20 @@
+# @matrix-org/matrix-sdk-crypto-nodejs 0.7.0
+#
+# The sha256 of the native file that this package downloads when npm installs it, for each
+# architecture that the image is built for: linux/amd64, which CI builds, and linux/arm64, which
+# an Apple Silicon computer builds. The Dockerfile checks the file right after npm ci
+# (docker/check-native-library.sh), and the build stops when its digest is not the one listed here
+# for its name.
+#
+# They are the digests of the files of the package's own release,
+# https://github.com/matrix-org/matrix-rust-sdk-crypto-nodejs/releases/tag/v0.7.0: two downloads, hashed
+# apart, gave what GitHub lists as the digest of each asset (gh api
+# repos/matrix-org/matrix-rust-sdk-crypto-nodejs/releases/tags/v0.7.0), read on 2026-12-31.
+#
+# When the package's version changes, the build stops here and so does test/native-library.test.ts.
+# To renew this file for a version, for each name below: download
+# https://github.com/matrix-org/matrix-rust-sdk-crypto-nodejs/releases/download/v<version>/<name>
+# twice, hash each download with sha256sum, compare them with each other and with the digest that
+# the release's API lists for that asset, then put the digest and the version above.
+5a880046c21d6e6997acda6b999e1bc07b0400ceb90be06554fefff6dfe45249  matrix-sdk-crypto.linux-x64-gnu.node
+31c181376af0298bbd91e64ede09685f6830971f41c6158404006c6907d2ddc1  matrix-sdk-crypto.linux-arm64-gnu.node

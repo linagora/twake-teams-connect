@@ -50,7 +50,7 @@ def room:
   | {
       name: ([.[] | select(.type == "m.room.name") | text(.content.name)] | last),
       people: [
-        $names | to_entries[] | select(.key | startswith($bot) | not) | { id: .key, name: .value }
+        $names | to_entries[] | select(.key != $bot) | { id: .key, name: .value }
       ],
       messages: [
         .[]
