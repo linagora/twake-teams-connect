@@ -24,9 +24,25 @@ const LIFECYCLE_PATH = 'graph/lifecycle';
 // in the resource.
 const CHAT_MESSAGE_RESOURCE = /chats\('([^']{1,512})'\)\/messages\('([^']{1,256})'\)/;
 
+// What one request may carry. Microsoft documents no size for the batch of change notifications it
+// posts (Change notifications through webhooks, updated 2026-04-22, and the changeNotificationCollection
+// resource, updated 2026-04-07, read 2026-12-31), so both bounds are the bridge's. The body is what
+// Fastify takes by default, written down since the work of a request follows it. The items go
+// above what a body of that size holds of any that the bridge could admit: one carries a
+// subscription id, a clientState of the bridge's own, a change type and a resource, 234 bytes at the
+// least with the ids Graph uses, so no more than about 4,460 fit. The bound cuts what no subscription
+// sent, and the items past it are not read.
+const REQUEST_BODY_LIMIT = 1024 * 1024;
+export const MAX_ITEMS_PER_REQUEST = 5_000;
+
+// The subscriptions and the links that the one line of a request's drops names, whatever the request
+// holds.
+const MAX_IDS_LOGGED = 10;
+
 const subscriptionId = z.string().min(1).max(256);
 const clientState = z.string().max(256).optional();
-const envelope = z.object({ value: z.array(z.unknown()) });
+// The array is not walked here: the bridge reads the items it takes, one by one.
+const envelope = z.object({ value: z.custom<unknown[]>((value) => Array.isArray(value)) });
 const changeNotification = z.object({
 	subscriptionId,
 	clientState,
@@ -48,14 +64,29 @@ interface SubscriptionItem {
 }
 
 // One of the two URLs Graph posts to: what it accepts, what the inbox keeps of it, the ids that log
-// what was kept, and how it counts what it drops.
+// what was kept, and how it tells and counts what it drops.
 interface InboxRoute<T extends SubscriptionItem> {
 	readonly path: string;
 	readonly kind: InboxKind;
 	readonly schema: z.ZodType<T>;
 	readonly toInboxEvent: (item: T) => InboxEvent;
 	readonly makeStoredIds: (event: InboxEvent) => LogIds;
-	readonly drop: (ids: LogIds, item: T | null) => void;
+	// The message of the one line that tells what a request dropped.
+	readonly droppedMessage: string;
+	// Counts what a request dropped: the items it read, null for one that is not Graph's shape, and
+	// how many it did not read, past the bound.
+	readonly countDropped: (items: ReadonlyArray<T | null>, unread: number) => void;
+}
+
+// What the items of one request dropped, told once the request is read: the work of a request grows
+// with the items it holds, and not with the lines it writes.
+interface Drops<T extends SubscriptionItem> {
+	readonly dropped: Array<T | null>;
+	// The items past the bound, which were not read.
+	readonly unread: number;
+	readonly reasons: Map<string, number>;
+	readonly subscriptionIds: Set<string>;
+	readonly linkIds: Set<string>;
 }
 
 interface Admitted<T extends SubscriptionItem> {
@@ -84,7 +115,9 @@ export function makeNotificationUrls(publicUrl: string): NotificationUrls {
 // carries its subscription's clientState, which stands in for a signature: what an unknown
 // subscription sent, or what carries another clientState, is dropped. The rest waits in the inbox,
 // and Graph gets its answer without the TeamsAdapter being called. A failure gets 500, and Graph
-// posts again.
+// posts again. A request that passes 1 MiB is refused with 413; one that holds more than
+// MAX_ITEMS_PER_REQUEST items gets 202 for the first ones, the others dropped as the rest are, and
+// one line of the log tells everything a request dropped, with its count.
 export function registerNotificationRoutes(
 	app: FastifyInstance,
 	deps: NotificationEndpointDeps
@@ -102,9 +135,9 @@ export function registerNotificationRoutes(
 			typeof chatId === 'string' && typeof messageId === 'string'
 				? { messageId, correlationId: makeTeamsCorrelationId(chatId, messageId) }
 				: {},
-		drop: (ids) => {
-			deps.logger.warn(ids, 'notification dropped');
-			deps.metrics.notifications.inc({ outcome: 'rejected' });
+		droppedMessage: 'notification dropped',
+		countDropped: (items, unread) => {
+			deps.metrics.notifications.inc({ outcome: 'rejected' }, items.length + unread);
 		}
 	});
 	registerInboxRoute(app, deps, {
@@ -113,12 +146,17 @@ export function registerNotificationRoutes(
 		schema: lifecycleNotification,
 		toInboxEvent: (item) => ({ event: item.lifecycleEvent }),
 		makeStoredIds: ({ event }) => ({ lifecycleEvent: event }),
-		drop: (ids, item) => {
-			deps.logger.warn(ids, 'lifecycle event dropped');
-			deps.metrics.lifecycleEvents.inc({
-				event: item?.lifecycleEvent ?? 'unknown',
-				result: 'rejected'
-			});
+		droppedMessage: 'lifecycle event dropped',
+		countDropped: (items, unread) => {
+			const counts = new Map<string, number>();
+			for (const item of items) {
+				const event = item?.lifecycleEvent ?? 'unknown';
+				counts.set(event, (counts.get(event) ?? 0) + 1);
+			}
+			if (unread > 0) counts.set('unknown', (counts.get('unknown') ?? 0) + unread);
+			for (const [event, count] of counts) {
+				deps.metrics.lifecycleEvents.inc({ event, result: 'rejected' }, count);
+			}
 		}
 	});
 }
@@ -128,7 +166,7 @@ function registerInboxRoute<T extends SubscriptionItem>(
 	deps: NotificationEndpointDeps,
 	route: InboxRoute<T>
 ): void {
-	app.post(`/${route.path}`, async (request, reply) => {
+	app.post(`/${route.path}`, { bodyLimit: REQUEST_BODY_LIMIT }, async (request, reply) => {
 		const token = findValidationToken(request.query);
 		if (token !== null) return sendValidationToken(reply, token);
 		const received = envelope.safeParse(request.body);
@@ -165,7 +203,10 @@ async function saveInboxItems<T extends SubscriptionItem>(
 	items: readonly unknown[],
 	requestId: string
 ): Promise<void> {
-	const admitted = await admit(deps, parseEach(route.schema, items), route.drop);
+	const taken = items.slice(0, MAX_ITEMS_PER_REQUEST);
+	const drops = makeDrops<T>(items.length - taken.length);
+	const admitted = await admit(deps, parseEach(route.schema, taken), drops);
+	reportDrops(deps, route, drops, requestId);
 	if (admitted.length === 0) return;
 	const rows = admitted.map(({ item, linkId }) => ({
 		kind: route.kind,
@@ -192,13 +233,66 @@ function parseEach<T extends SubscriptionItem>(
 	});
 }
 
-// Keeps what a known subscription sent with its clientState; drops the rest, logging ids only.
+function makeDrops<T extends SubscriptionItem>(unread: number): Drops<T> {
+	return {
+		dropped: [],
+		unread,
+		reasons: new Map(),
+		subscriptionIds: new Set(),
+		linkIds: new Set()
+	};
+}
+
+function recordDrop<T extends SubscriptionItem>(
+	drops: Drops<T>,
+	item: T | null,
+	reason: string,
+	linkId: string | null
+): void {
+	drops.dropped.push(item);
+	drops.reasons.set(reason, (drops.reasons.get(reason) ?? 0) + 1);
+	if (item !== null) addUpToLogLimit(drops.subscriptionIds, item.subscriptionId);
+	if (linkId !== null) addUpToLogLimit(drops.linkIds, linkId);
+}
+
+function addUpToLogLimit(ids: Set<string>, id: string): void {
+	if (ids.size < MAX_IDS_LOGGED) ids.add(id);
+}
+
+// One line for everything a request dropped, with the count of each reason and some of the ids,
+// and the count of the metric; never a clientState, a resource or anything else the request wrote.
+function reportDrops<T extends SubscriptionItem>(
+	deps: NotificationEndpointDeps,
+	route: InboxRoute<T>,
+	drops: Drops<T>,
+	requestId: string
+): void {
+	const dropped = drops.dropped.length + drops.unread;
+	if (dropped === 0) return;
+	const reasons = new Map(drops.reasons);
+	if (drops.unread > 0) reasons.set('too many items', drops.unread);
+	deps.logger.warn(
+		{
+			requestId,
+			kind: route.kind,
+			dropped,
+			reasons: Object.fromEntries(reasons),
+			subscriptionIds: [...drops.subscriptionIds],
+			linkIds: [...drops.linkIds]
+		},
+		route.droppedMessage
+	);
+	route.countDropped(drops.dropped, drops.unread);
+}
+
+// Keeps what a known subscription sent with its clientState; drops the rest, for the request's one
+// line to tell.
 async function admit<T extends SubscriptionItem>(
 	deps: NotificationEndpointDeps,
 	items: ReadonlyArray<T | null>,
-	drop: (ids: LogIds, item: T | null) => void
+	drops: Drops<T>
 ): Promise<Array<Admitted<T>>> {
-	const ids = items.flatMap((item) => (item === null ? [] : [item.subscriptionId]));
+	const ids = [...new Set(items.flatMap((item) => (item === null ? [] : [item.subscriptionId])))];
 	const known =
 		ids.length === 0
 			? []
@@ -211,22 +305,25 @@ async function admit<T extends SubscriptionItem>(
 					})
 					.from(subscriptions)
 					.where(inArray(subscriptions.subscriptionId, ids));
+	const knownById = new Map<string, (typeof known)[number]>();
+	for (const subscription of known) {
+		if (subscription.subscriptionId !== null) {
+			knownById.set(subscription.subscriptionId, subscription);
+		}
+	}
 	const admitted: Array<Admitted<T>> = [];
 	for (const item of items) {
 		if (item === null) {
-			drop({ reason: 'malformed' }, null);
+			recordDrop(drops, null, 'malformed', null);
 			continue;
 		}
-		const subscription = known.find(
-			(candidate) => candidate.subscriptionId === item.subscriptionId
-		);
+		const subscription = knownById.get(item.subscriptionId);
 		if (subscription === undefined) {
-			drop({ subscriptionId: item.subscriptionId, reason: 'unknown subscription' }, item);
+			recordDrop(drops, item, 'unknown subscription', null);
 			continue;
 		}
 		if (!isExpectedClientState(deps.secretBox, subscription, item.clientState)) {
-			const reason = 'client state mismatch';
-			drop({ subscriptionId: item.subscriptionId, linkId: subscription.linkId, reason }, item);
+			recordDrop(drops, item, 'client state mismatch', subscription.linkId);
 			continue;
 		}
 		admitted.push({ item, linkId: subscription.linkId });

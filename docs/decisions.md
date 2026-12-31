@@ -4557,3 +4557,11 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Why: the bridge resolves each address with a call of its own and gives each person without a link a ghost, so that the work of a request grows with its addresses, and a command typed by hand names far fewer. Teams takes 250 people in a private chat ([Limits and specifications for Microsoft Teams](https://learn.microsoft.com/en-us/microsoftteams/limits-specifications-teams), updated 2026-12-15, read 2026-12-31).
 - Limits: the answer does not name the bound. A larger group opens from Teams, and shows in Twake Chat with its first message.
 - Scope: `src/modules/chat-request/command.ts`, `test/chat-command-addresses.test.ts`, `test/chat-command.test.ts`, `docs/architecture.md`.
+
+## 2026-12-31, [Security] A request on Graph's two paths holds at most 1 MiB and 5,000 items, and writes one line
+
+- Decision: a request posted to the notification or the lifecycle path holds at most 1 MiB, else it gets `413`, and the bridge reads its first 5,000 items. Those past that are dropped unread, counted as rejected, and answered `202` as the rest of the request is. One line of the log, `notification dropped` or `lifecycle event dropped`, tells everything a request dropped: how many, how many for each reason, and ten subscription ids and ten link ids at most.
+- Decided by: the agent on 2026-12-31, after a review of the whole code; to be confirmed by the maintainer
+- Why: the two paths are public, and a request is read before anything proves it Graph's. Microsoft documents no size for a batch of change notifications (Change notifications through webhooks, updated 2026-04-22, and the changeNotificationCollection resource, updated 2026-04-07, read 2026-12-31): both bounds are the bridge's. An item the bridge could admit measures 234 bytes with ids of the lengths Graph uses, so that about 4,460 fit in a megabyte: the second bound cuts only what no subscription sent.
+- Limits: the bridge limits no rate of requests, which belongs in front of it.
+- Scope: `src/modules/inbox/endpoint.ts`, `test/notification-requests.test.ts`, `docs/architecture.md`.
