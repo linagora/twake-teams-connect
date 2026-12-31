@@ -14,6 +14,20 @@ import { pairings } from '../pairing/schema.js';
 import type { TenantRegistry } from '../tenant-registry/registry.js';
 import { activityNotifications, type ActivityNotificationKind } from './schema.js';
 
+// Anyone may call a public push gateway, so that one call costs no more than the largest push a
+// homeserver makes. A push holds its event's content, which the service leaves out, and an event is
+// at most 65536 bytes long.
+const BODY_LIMIT_BYTES = 128 * 1_024;
+// Synapse names one pusher in a push, and the API lets a homeserver name all those of a person.
+const MAX_DEVICES = 100;
+// The Matrix specification's bounds of an identifier and of a pushkey, and Synapse's of a display
+// name (v1.160.0, all read 2026-12-31).
+const MAX_ID_LENGTH = 255;
+const MAX_PUSHKEY_LENGTH = 512;
+const MAX_NAME_LENGTH = 256;
+
+const matrixId = z.string().min(1).max(MAX_ID_LENGTH);
+
 // What the service reads of a push, in the form Synapse sends by default (Synapse v1.160.0's HTTP
 // pusher, read 2026-12-17): the event, its room and type, the display name of who sent it, for a
 // member event its membership and whether the pusher's user is its target, and the pushkey of each
@@ -22,13 +36,21 @@ import { activityNotifications, type ActivityNotificationKind } from './schema.j
 // first, which the service never reads, stores or logs.
 const push = z.object({
 	notification: z.object({
-		event_id: z.string().min(1).optional(),
-		room_id: z.string().min(1).optional(),
+		event_id: matrixId.optional(),
+		room_id: matrixId.optional(),
 		type: z.string().nullish(),
-		sender_display_name: z.string().min(1).optional(),
+		// A member event may hold a longer name than a profile: it is cut, since the message counts.
+		sender_display_name: z
+			.string()
+			.min(1)
+			.transform((name) => [...name].slice(0, MAX_NAME_LENGTH).join(''))
+			.optional(),
 		membership: z.string().optional(),
 		user_is_target: z.boolean().optional(),
-		devices: z.array(z.object({ pushkey: z.string().min(1) })).min(1)
+		devices: z
+			.array(z.object({ pushkey: z.string().min(1).max(MAX_PUSHKEY_LENGTH) }))
+			.min(1)
+			.max(MAX_DEVICES)
 	})
 });
 
@@ -47,12 +69,21 @@ interface PushedActivity {
 // What a push brought one of its pushers: an activity notification stored for the Teams user of the
 // pusher's pairing; nothing, for one stored already, a badge or a push of anything else; or, for a
 // pushkey of no pairing, its rejection, on which the homeserver drops the pusher.
-type PushResult =
-	| {
-			readonly outcome: 'stored' | 'duplicate' | 'badge' | 'ignored';
-			readonly pairingId: string;
-	  }
-	| { readonly outcome: 'rejected_pushkey'; readonly pushkey: string };
+type PushResult = PairingResult | Rejection;
+
+interface PairingResult {
+	readonly outcome: 'stored' | 'duplicate' | 'badge' | 'ignored';
+	readonly pairingId: string;
+}
+
+interface Rejection {
+	readonly outcome: 'rejected_pushkey';
+	readonly pushkey: string;
+}
+
+function isRejection(result: PushResult): result is Rejection {
+	return result.outcome === 'rejected_pushkey';
+}
 
 const LOG_MESSAGES: Readonly<Record<PushResult['outcome'], string>> = {
 	stored: 'activity notification stored',
@@ -86,7 +117,7 @@ export function registerPushGateway(app: FastifyInstance, deps: PushGatewayDeps)
 			countUnreadable(deps, request.id);
 			return reply.code(400).send();
 		});
-		scope.post(PUSH_GATEWAY_PATH, async (request, reply) => {
+		scope.post(PUSH_GATEWAY_PATH, { bodyLimit: BODY_LIMIT_BYTES }, async (request, reply) => {
 			const parsed = push.safeParse(request.body);
 			if (!parsed.success) {
 				countUnreadable(deps, request.id);
@@ -99,14 +130,9 @@ export function registerPushGateway(app: FastifyInstance, deps: PushGatewayDeps)
 			} catch (error: unknown) {
 				return answerFailure(deps, reply, error, makePushIds(notification));
 			}
-			results.forEach((result) => {
-				countAndLog(deps, notification, result);
-			});
+			countAndLog(deps, notification, results);
 			if (results.some(({ outcome }) => outcome === 'stored')) deps.onStored();
-			const rejected = results.flatMap((result) =>
-				result.outcome === 'rejected_pushkey' ? [result.pushkey] : []
-			);
-			return reply.send({ rejected });
+			return reply.send({ rejected: results.filter(isRejection).map(({ pushkey }) => pushkey) });
 		});
 	});
 }
@@ -231,12 +257,20 @@ function makePushIds(notification: PushNotification): LogIds {
 	};
 }
 
+// One line for each pairing, and one for all the pushkeys of none, which anyone may send in number.
 function countAndLog(
 	deps: PushGatewayDeps,
 	notification: PushNotification,
-	result: PushResult
+	results: readonly PushResult[]
 ): void {
-	deps.pushOutcomes.inc({ outcome: result.outcome });
-	const pairing = result.outcome === 'rejected_pushkey' ? {} : { pairingId: result.pairingId };
-	deps.logger.info({ ...makePushIds(notification), ...pairing }, LOG_MESSAGES[result.outcome]);
+	const ids = makePushIds(notification);
+	let rejected = 0;
+	for (const result of results) {
+		deps.pushOutcomes.inc({ outcome: result.outcome });
+		if (isRejection(result)) rejected += 1;
+		else deps.logger.info({ ...ids, pairingId: result.pairingId }, LOG_MESSAGES[result.outcome]);
+	}
+	if (rejected > 0) {
+		deps.logger.info({ ...ids, pushkeys: rejected }, LOG_MESSAGES.rejected_pushkey);
+	}
 }

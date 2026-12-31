@@ -19,7 +19,8 @@ export type OpenIdVerdict =
 // Asks the organization's homeserver, and no other, whose an OpenID token is. The userinfo endpoint
 // answers the token's owner as sub, or 401 for a token it does not know or that expired, and the
 // caller "MUST validate that the returned user ID is on the server they called" (Matrix
-// Server-Server API v1.19, read 2026-12-16).
+// Server-Server API v1.19, read 2026-12-16). The service calls the address the registry gives and no
+// other: a homeserver that sends it elsewhere did not answer.
 export async function fetchOpenIdTokenOwner(
 	homeserver: Homeserver,
 	token: string
@@ -28,7 +29,10 @@ export async function fetchOpenIdTokenOwner(
 	url.searchParams.set('access_token', token);
 	let response: Response;
 	try {
-		response = await fetch(url, { signal: AbortSignal.timeout(USERINFO_TIMEOUT_MS) });
+		response = await fetch(url, {
+			redirect: 'error',
+			signal: AbortSignal.timeout(USERINFO_TIMEOUT_MS)
+		});
 	} catch {
 		return { ok: false, failure: 'TRANSIENT', status: null };
 	}
