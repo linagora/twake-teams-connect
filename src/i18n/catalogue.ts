@@ -582,6 +582,8 @@ export interface MessagesTexts {
 	readonly imagesNotShown: (count: number, formats: Formats) => string;
 	readonly filesNotShown: (names: readonly string[], formats: Formats) => string;
 	readonly attachmentsNotShown: string;
+	// In reply to a Teams message longer than an event of a room may be, whose beginning is shown.
+	readonly textCut: string;
 	// In reply to a message the bridge sent to Teams, which an internal user edited or deleted in
 	// Twake Chat, or to a message of a type the bridge does not carry.
 	readonly editNotSent: string;
