@@ -1,5 +1,7 @@
+import type { DatabaseHandle } from '../../infra/db.js';
 import { reportError, type LogIds } from '../../infra/errors.js';
 import type { BridgeRunnerDeps } from '../bridges/creation.js';
+import { makeRepeatedRefusals, type RepeatedRefusals } from './repeats.js';
 import {
 	saveTraceRecord,
 	type NewTraceRecord,
@@ -8,6 +10,19 @@ import {
 } from './store.js';
 
 export type TraceDeps = Pick<BridgeRunnerDeps, 'database' | 'logger'>;
+
+// The refusals met lately, for the platform's one database: a trace's callers share no object but the
+// database's handle.
+const refusalsOfDatabase = new WeakMap<DatabaseHandle, RepeatedRefusals>();
+
+function findRepeatedRefusals(database: DatabaseHandle): RepeatedRefusals {
+	let refusals = refusalsOfDatabase.get(database);
+	if (refusals === undefined) {
+		refusals = makeRepeatedRefusals();
+		refusalsOfDatabase.set(database, refusals);
+	}
+	return refusals;
+}
 
 // The admin API trusts its token alone, which the command line holds: a change made through it
 // has the command line as its author.
@@ -19,7 +34,8 @@ export const COMMAND_LINE: TraceAuthor = {
 
 // Records a change once it ended, with its author, in one call. A change that is made stays made
 // whatever happens to its record, so that a record that cannot be written is reported, and never
-// fails the change's answer.
+// fails the change's answer. A refusal that a person met lately, for the same thing, is not
+// recorded again (repeats.ts).
 export async function recordChange(
 	deps: TraceDeps,
 	author: TraceAuthor,
@@ -40,7 +56,14 @@ export async function recordDescribedChange(
 	try {
 		record = await describe();
 		if (record === null) return;
-		await saveTraceRecord(deps.database, author, record);
+		const claim = findRepeatedRefusals(deps.database).claim(author, record);
+		if (claim === null) return;
+		try {
+			await saveTraceRecord(deps.database, author, record);
+		} catch (error: unknown) {
+			claim.release();
+			throw error;
+		}
 	} catch (error: unknown) {
 		reportError(deps.logger, error, makeLostRecordIds(action, record), 'change not recorded');
 	}

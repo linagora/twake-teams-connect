@@ -170,6 +170,31 @@ describe("the platform's console API", () => {
 		expect(sso.introspections - before).toBe(1);
 	});
 
+	it('refuses a bearer that cannot be an access token without asking the SSO', async () => {
+		const before = sso.introspections;
+
+		const answers = await Promise.all(
+			['%41', 'a;b', '"quoted"', '<script>', 'a'.repeat(9_000)].map((bearer) => callWith(bearer))
+		);
+
+		expect(answers.map(({ status }) => status)).toEqual([401, 401, 401, 401, 401]);
+		expect(answers.map(({ headers }) => headers.get('www-authenticate'))).toEqual(
+			Array.from({ length: 5 }, () => 'Bearer error="invalid_token"')
+		);
+		expect(sso.introspections).toBe(before);
+	});
+
+	it('asks the SSO once about an access token it refused, however often it comes again', async () => {
+		const before = sso.introspections;
+		const unknown = 'a-token-that-the-sso-never-issued';
+
+		const statuses: number[] = [];
+		for (let call = 0; call < 5; call += 1) statuses.push((await callWith(unknown)).status);
+
+		expect(statuses).toEqual([401, 401, 401, 401, 401]);
+		expect(sso.introspections - before).toBe(1);
+	});
+
 	it('answers an unknown path of the API with 404 and no page', async () => {
 		const { accessToken } = signIn(ADMIN);
 

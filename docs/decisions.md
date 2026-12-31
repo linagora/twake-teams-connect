@@ -4637,3 +4637,51 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Why: Postgres lets every role connect to every database, and hold as many of the server's connections as are free, until it is told otherwise. The platform, the other bridges and the notification service share these connections.
 - Limits: the platform changes no database it did not make: its own, the notification service's and the server's keep what their owners gave them until whoever runs the server applies the statements of `docs/deploy.md`. A role other than the one that made a bridge's database, a monitoring role for example, loses its way into it until it is granted `CONNECT`. A server that holds many bridges needs `max_connections` for the 32 of each at the most.
 - Scope: `src/platform/bridges/databases.ts`, `test/platform-bridge-database-rights.test.ts`, `docs/architecture.md`, `docs/deploy.md`.
+
+## 2026-12-31, [Security] The console's API asks the SSO about a bearer only when it can be a token
+
+- Decision: the console's API asks the SSO about a bearer only if it can be an access token, which RFC 6750 writes with letters, digits and `-._~+/`, then any `=`, at most 8,192 characters, and not again for 30 seconds about a token the SSO refused. The 10,000 latest refusals are kept, by hash, and an SSO that does not answer is asked again.
+- Decided by: the agent on 2026-12-31, after a review of the whole code; to be confirmed by the maintainer
+- Why: the console's API is on the public listener, and a token it has not met costs the SSO two calls and the database a read. A bearer that cannot be a token, or that was refused a moment ago, need not cost more than its first answer.
+- Limits: a token that the SSO refused for a moment stays refused for 30 seconds. The rate of the calls is the ingress's to bound (#249): the platform limits none.
+- Scope: `src/platform/console/authenticator.ts`, `docs/architecture.md`.
+
+## 2026-12-31, [Security] The trace records a refusal that a person repeats once in ten minutes
+
+- Decision: the trace records a refusal that a person meets again, of the same action in the same organization, with the same outcome, step and reason and the same kinds of target, once in ten minutes, the way a connection URL's failures already are. The platform remembers the latest thousand by a digest, and compares no id of a target, which the person chooses. Every change that was made, a record that tells one included, and every refusal that the command line meets, is recorded as before.
+- Decided by: the agent on 2026-12-31, after a review of the whole code; to be confirmed by the maintainer
+- Why: each refusal adds a row to the trace, which every organization shares and which is kept twelve months: a page or a script that repeats one would fill it with the same line.
+- Limits: two refusals that differ only by what the record leaves out, such as the id of a tenant or the person whom an allowlist entry named, are one for the trace, which keeps the first. The memory is the process's: a restart records each refusal once more.
+- Scope: `src/platform/trace/repeats.ts`, `src/platform/trace/recording.ts`, `docs/architecture.md`.
+
+## 2026-12-31, [Security] The platform refuses a control plane token shorter than 16 characters
+
+- Decision: the platform stops at its start on a `CONTROL_PLANE_TOKEN` shorter than 16 characters, as the deploy guide already asked, and says which setting is wrong and why, never the value.
+- Decided by: the agent on 2026-12-31, after a review of the whole code; to be confirmed by the maintainer
+- Why: this token is the only proof that the chat control plane has of the platform's calls.
+- Limits: the length is all that the platform checks: whoever installs it draws the token at random.
+- Scope: `src/platform/config.ts`, `docs/architecture.md`, `docs/deploy.md`.
+
+## 2026-12-31, [Product] A bridge holds at most 100 connection URLs that nobody used yet
+
+- Decision: a bridge holds at most 100 connection URLs that nobody used yet. The next ask, from the console, Twake Pro or the Twake dashboard, is refused with `409` and `{ "error": "too many pending" }`, which the trace records as invalid, until a URL is used, revoked or has expired. The command line, which holds the admin token, is not limited.
+- Decided by: the agent on 2026-12-31, after a review of the whole code; to be confirmed by the maintainer
+- Why: each URL that waits is a row of one table and an entry of the list that the console reads. A bridge connects a tenant or a few, so that a hundred waiting URLs are not a need.
+- Limits: the platform counts the URLs before an ask, so that asks that come together pass the limit together, once. A screen that does not know the answer yet shows it as any refusal.
+- Scope: `src/platform/connections/ask.ts`, `src/platform/connections/store.ts`, `src/platform/console/organization-tenants-routes.ts`, `src/platform/console/tenant-changes.ts`, `docs/applications-api.md`, `docs/architecture.md`.
+
+## 2026-12-31, [Security] A tenant's name is kept as one line of what shows
+
+- Decision: the name of a tenant that Microsoft gives is kept as one line of what shows: whitespace and control characters, the line and paragraph separators included, become one space, the format characters are dropped but the joiners that scripts and emoji need, and the name stops at 256 characters.
+- Decided by: the agent on 2026-12-31, after a review of the whole code; to be confirmed by the maintainer
+- Why: the tenant's admin sets this name, and the bridge writes it in its notices, on a line beside the tenant's sign-in URL: the line must hold the name and nothing else.
+- Limits: Microsoft documents no maximum length nor set of characters for an organization's display name (Graph, `organization` resource type, updated 2024-11-21, read 2026-12-31): 256 characters is the maximum that it documents for a user's, and the choice is the platform's. A name that is nothing but what is not shown makes no tenant. A name kept before this change stays as it is until its tenant connects again.
+- Scope: `src/platform/connections/tenants.ts`, `test/platform-tenant-names.test.ts`, `docs/architecture.md`.
+
+## 2026-12-31, [Architecture] The platform stops a bridge by its process, and the end of the container ends what is left
+
+- Decision: the platform stops a bridge by signalling its process, and not its process group.
+- Decided by: the agent on 2026-12-31, after a review of the whole code; to be confirmed by the maintainer
+- Why: a bridge's own code starts no process, and in the chart's Deployment the platform is the container's first process, so that the end of the container ends whatever a bridge left. A group reaches only what stays in it, and a bridge in a group of its own would not end with a platform that is killed, outside a container (a probe of 2026-12-31 on a Mac).
+- Limits: a pod for each bridge would bound what a bridge that is taken over leaves running, which ADR 0015 keeps for a sponsor that asks for a bridge of its own. The platform does not revoke at Microsoft the tokens of the links of a bridge that it deletes.
+- Scope: `docs/architecture.md`.

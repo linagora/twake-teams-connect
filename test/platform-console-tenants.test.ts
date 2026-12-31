@@ -343,7 +343,7 @@ describe("the console's tenants of an organization", () => {
 			});
 		});
 
-		it("refuses what asks for no connection, and records each refusal under the person's name: no role, no bridge, a bridge that takes no tenant, a home tenant it has", async () => {
+		it("refuses what asks for no connection, and records the refusals under the person's name, those that say the same once: no role, no bridge, a bridge that takes no tenant, a home tenant it has", async () => {
 			const noRole = await ivan.call('POST', '/organizations/initech/connections', {
 				role: 'owner'
 			});
@@ -382,8 +382,8 @@ describe("the console's tenants of an organization", () => {
 						({ action, author }) => action === 'connection.ask' && author.email === person.email
 					)
 					.map(({ outcome, targets }) => ({ outcome, kinds: targets.map(({ kind }) => kind) }));
+			// Ivan's two refusals of a body that asks for no connection say the same to the trace.
 			expect(await outcomes('initech', IVAN)).toEqual([
-				{ outcome: 'invalid', kinds: ['bridge'] },
 				{ outcome: 'invalid', kinds: ['bridge'] },
 				{ outcome: 'done', kinds: ['bridge', 'connection'] }
 			]);
@@ -493,7 +493,9 @@ describe("the console's tenants of an organization", () => {
 			expect(unknown).toMatchObject({ status: 404, body: { error: 'not found' } });
 			expect(notAnId).toMatchObject({ status: 404, body: { error: 'not found' } });
 			expect(other).toMatchObject({ status: 404, body: { error: 'not found' } });
-			// Initech's URL is still pending, and each refusal is recorded by its outcome.
+			// Initech's URL is still pending, and the refusals are recorded by their outcome: a URL that is
+			// another organization's says the same to the trace as one that is nobody's, which it holds once,
+			// then the refusal of the URL revoked already, and the revocation that made it so.
 			const initech = await ivan.call('GET', '/organizations/initech/tenants');
 			expect(initech.body).toMatchObject({
 				connections: expect.arrayContaining([expect.objectContaining({ id: otherId })]) as unknown[]
@@ -501,7 +503,7 @@ describe("the console's tenants of an organization", () => {
 			const outcomes = (await readTrace('acme'))
 				.filter(({ action }) => action === 'connection.revoke')
 				.map(({ outcome }) => outcome);
-			expect(outcomes.slice(0, 4)).toEqual(['not found', 'not found', 'not found', 'revoked']);
+			expect(outcomes.slice(0, 4)).toEqual(['not found', 'not found', 'revoked', 'done']);
 		});
 
 		it("is the scope's: an admin of another organization revokes nothing", async () => {
@@ -716,17 +718,13 @@ describe("the console's tenants of an organization", () => {
 			expect(notAnId).toMatchObject({ status: 404, body: { error: 'not found' } });
 			expect(noBridge).toMatchObject({ status: 404, body: { error: 'not found' } });
 			expect(await readPartners()).toEqual(before);
-			// Each refusal is recorded under the person's name, by the word the API answers it with.
+			// The refusals are recorded under the person's name, by the word the API answers them with: the
+			// seven of a correction that the bridge would refuse say the same to the trace, which holds one,
+			// and a tenant that the bridge does not hold, and a text that is no id, are two others.
 			const records = (await readTrace('acme')).filter(({ action }) => action === 'tenants.set');
-			expect(records.slice(0, 9).map(({ outcome }) => outcome)).toEqual([
+			expect(records.slice(0, 3).map(({ outcome }) => outcome)).toEqual([
 				'not found',
 				'not found',
-				'invalid',
-				'invalid',
-				'invalid',
-				'invalid',
-				'invalid',
-				'invalid',
 				'invalid'
 			]);
 		});
@@ -798,7 +796,9 @@ describe("the console's tenants of an organization", () => {
 		});
 
 		it('refuses a tenant the bridge does not hold, or one of another organization, and records the refusal', async () => {
-			const again = await disconnect(olga, 'acme', NORTHWIND_TRADERS.id);
+			// A platform admin disconnects the tenant that is gone: Olga met the same refusals in the tests
+			// above, which the trace holds once.
+			const again = await disconnect(ada, 'acme', NORTHWIND_TRADERS.id);
 			const unknown = await disconnect(olga, 'acme', randomUUID());
 			const notAnId = await disconnect(olga, 'acme', 'not-an-id');
 			const ofAnotherOrganization = await disconnect(ivan, 'initech', FABRIKAM.id);
@@ -807,18 +807,15 @@ describe("the console's tenants of an organization", () => {
 			for (const answer of [again, unknown, notAnId, ofAnotherOrganization, noBridge]) {
 				expect(answer).toMatchObject({ status: 404, body: { error: 'not found' } });
 			}
-			const refused = (await readTrace('acme'))
-				.filter(({ action }) => action === 'tenants.set')
-				.slice(0, 3);
-			expect(refused.map(({ outcome }) => outcome)).toEqual([
-				'not found',
-				'not found',
-				'not found'
-			]);
-			expect(refused[2]?.targets).toEqual([
-				{ kind: 'bridge', id: acmeBridgeId, change: null },
-				{ kind: 'tenant', id: NORTHWIND_TRADERS.id, change: null }
-			]);
+			const [refused] = (await readTrace('acme')).filter(({ action }) => action === 'tenants.set');
+			expect(refused).toMatchObject({
+				outcome: 'not found',
+				author: { kind: 'person', email: ADA.email },
+				targets: [
+					{ kind: 'bridge', id: acmeBridgeId, change: null },
+					{ kind: 'tenant', id: NORTHWIND_TRADERS.id, change: null }
+				]
+			});
 			const read = await olga.call('GET', '/organizations/acme/tenants');
 			expect(read.body).toMatchObject({ tenants: { partners: [{ id: FABRIKAM.id }] } });
 		});
